@@ -4362,6 +4362,7 @@ void FPythonScriptPlugin::OnPreGarbageCollect()
 	PyUtil::CollectGarbage();
 	PyGenUtil::FreeUnreferencedRetiredMembers();
 	FreeUnreferencedRetiredPythonGeneratedClassDefs();
+	FPyWrapperTypeRegistry::Get().FreeUnusedRetiredDelegateMetaData();
 }
 
 #if WITH_EDITOR

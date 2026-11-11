@@ -9,6 +9,9 @@
 #include "UObject/FieldPath.h"
 #include "Templates/Function.h"
 #include "Misc/TVariant.h"
+
+#include <atomic>
+
 #include "PyWrapperDelegate.generated.h"
 
 /**
@@ -151,6 +154,9 @@ struct TPyWrapperDelegateMetaData : public FPyWrapperBaseMetaData
 
 	/** Generated class type used to wrap Python callables for this delegate type */
 	TObjectPtr<const UClass> PythonCallableForDelegateClass;
+
+	/** Calls through this meta-data that are still running, which keep it alive if its type is rebuilt meanwhile */
+	std::atomic<int32> NumCallsInProgress = 0;
 };
 
 /** Type for all Unreal exposed delegate instances */

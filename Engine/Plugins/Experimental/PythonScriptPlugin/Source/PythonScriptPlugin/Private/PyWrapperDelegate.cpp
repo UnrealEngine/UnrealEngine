@@ -15,6 +15,7 @@
 #include "UObject/SparseDelegate.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Templates/Casts.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PyWrapperDelegate)
 
@@ -26,6 +27,9 @@ DEFINE_FUNCTION(UPythonCallableForDelegate::CallPythonNative)
 	// Note: This function *must not* return until InvokePythonCallableFromUnrealFunctionThunk has been called, as we need to step over the correct amount of data from the bytecode stack!
 
 	const UFunction* Func = Stack.CurrentNativeFunction;
+
+	// The callable may rebuild its delegate type and get unbound, which would leave nothing else keeping this proxy alive
+	TStrongObjectPtr<UPythonCallableForDelegate> KeepAliveDuringCall(P_THIS);
 
 	// Execute Python code within this block
 	{
@@ -172,6 +176,15 @@ bool PythonArgsToDelegate_ObjectAndName(PyObject* InArgs, const PyGenUtil::FGene
 
 	OutDelegate.BindUFunction(Obj, FuncName);
 	return true;
+}
+
+/** Remember the function a delegate was just bound to by name, so a rebuild of the signature can unbind it if it no longer matches */
+void AddPythonBoundFunctionName(const PyGenUtil::FGeneratedWrappedFunction& InDelegateSignature, const FScriptDelegate& InDelegate)
+{
+	if (InDelegate.GetUObject())
+	{
+		FPyWrapperTypeRegistry::Get().AddPythonBoundFunctionName(InDelegateSignature.Func, InDelegate.GetFunctionName());
+	}
 }
 
 bool PythonArgsToPythonCallable(PyObject* InArgs, PyObject*& OutPyCallable, const TCHAR* InFuncCtxt, const TCHAR* InErrorCtxt)
@@ -432,6 +445,20 @@ struct TPyWrapperDelegateInvocation
 			return nullptr;
 		}
 
+		// Keeps this meta-data, and the signature below, alive if a bound function rebuilds this delegate's type
+		MetaDataType* MetaData = MetaDataType::GetMetaData(Py_TYPE(InSelf));
+		if (MetaData)
+		{
+			++MetaData->NumCallsInProgress;
+		}
+		ON_SCOPE_EXIT
+		{
+			if (MetaData)
+			{
+				--MetaData->NumCallsInProgress;
+			}
+		};
+
 		const PyGenUtil::FGeneratedWrappedFunction& DelegateSignature = MetaDataType::GetDelegateSignature(InSelf);
 		if (!DelegateSignature.Func)
 		{
@@ -455,11 +482,54 @@ struct TPyWrapperDelegateInvocation
 			return nullptr;
 		}
 
-		PY_UFUNCTION_STACK(DelegateParams, DelegateSignature.Func);
-		PyGenUtil::ApplyParamDefaults(DelegateParams.GetMemory(), DelegateSignature.InputParams);
+		// The proxy's copy of the signature keeps its properties when a recompile destroys the signature's, so the values can still be destroyed
+		const UFunction* ParamLayoutFunc = DelegateSignature.Func;
+		if (const UClass* PythonCallableForDelegateClass = MetaData ? MetaData->PythonCallableForDelegateClass.Get() : nullptr)
+		{
+			if (const UFunction* PythonCallableFunc = PythonCallableForDelegateClass->FindFunctionByName(UPythonCallableForDelegate::GeneratedFuncName))
+			{
+				ParamLayoutFunc = PythonCallableFunc;
+			}
+		}
+		PY_UFUNCTION_STACK(DelegateParams, ParamLayoutFunc);
+
+		// Same for the values written in and read back, since converting an argument or running the callable can recompile the Blueprint
+		const TArray<PyGenUtil::FGeneratedWrappedMethodParameter>* InputParams = &DelegateSignature.InputParams;
+		const TArray<PyGenUtil::FGeneratedWrappedMethodParameter>* OutputParams = &DelegateSignature.OutputParams;
+		TArray<PyGenUtil::FGeneratedWrappedMethodParameter> ParamLayoutInputParams;
+		TArray<PyGenUtil::FGeneratedWrappedMethodParameter> ParamLayoutOutputParams;
+		if (ParamLayoutFunc != DelegateSignature.Func)
+		{
+			// Matched in the order the signature lists its inputs and outputs
+			ParamLayoutInputParams = DelegateSignature.InputParams;
+			ParamLayoutOutputParams = DelegateSignature.OutputParams;
+			int32 InputIndex = 0;
+			int32 OutputIndex = 0;
+
+			const FProperty* ReturnProp = ParamLayoutFunc->GetReturnProperty();
+			if (ReturnProp && ParamLayoutOutputParams.Num() > 0)
+			{
+				ParamLayoutOutputParams[OutputIndex++].ParamProp = ReturnProp;
+			}
+
+			for (TFieldIterator<const FProperty> ParamIt(ParamLayoutFunc); ParamIt; ++ParamIt)
+			{
+				if (PyUtil::IsInputParameter(*ParamIt) && InputIndex < ParamLayoutInputParams.Num())
+				{
+					ParamLayoutInputParams[InputIndex++].ParamProp = *ParamIt;
+				}
+				if (PyUtil::IsOutputParameter(*ParamIt) && OutputIndex < ParamLayoutOutputParams.Num())
+				{
+					ParamLayoutOutputParams[OutputIndex++].ParamProp = *ParamIt;
+				}
+			}
+			InputParams = &ParamLayoutInputParams;
+			OutputParams = &ParamLayoutOutputParams;
+		}
+		PyGenUtil::ApplyParamDefaults(DelegateParams.GetMemory(), *InputParams);
 		for (int32 ParamIndex = 0; ParamIndex < Params.Num(); ++ParamIndex)
 		{
-			const PyGenUtil::FGeneratedWrappedMethodParameter& ParamDef = DelegateSignature.InputParams[ParamIndex];
+			const PyGenUtil::FGeneratedWrappedMethodParameter& ParamDef = (*InputParams)[ParamIndex];
 
 			PyObject* PyValue = Params[ParamIndex];
 			if (PyValue)
@@ -475,9 +545,18 @@ struct TPyWrapperDelegateInvocation
 		{
 			return nullptr;
 		}
+
+		// A recompile while converting the arguments may have changed the parameters the bound functions now expect
+		const PyGenUtil::FGeneratedWrappedFunction& CurrentSignature = MetaDataType::GetDelegateSignature(InSelf);
+		if (CurrentSignature.Func != DelegateSignature.Func && (!CurrentSignature.Func || !CurrentSignature.Func->IsSignatureCompatibleWith(ParamLayoutFunc)))
+		{
+			PyUtil::SetPythonError(PyExc_RuntimeError, InSelf, TEXT("Cannot call the delegate because its parameters changed while its arguments were converted"));
+			return nullptr;
+		}
+
 		const DelegateType Delegate = WrapperType::GetDelegate(InSelf);
 		FDelegateInvocation::Call(Delegate, DelegateParams.GetMemory());
-		return PyGenUtil::PackReturnValues(DelegateParams.GetMemory(), DelegateSignature.OutputParams, *PyUtil::GetErrorContext(InSelf), TEXT("delegate"));
+		return PyGenUtil::PackReturnValues(DelegateParams.GetMemory(), *OutputParams, *PyUtil::GetErrorContext(InSelf), TEXT("delegate"));
 	}
 };
 
@@ -849,9 +928,10 @@ PyTypeObject InitializePyWrapperDelegateType()
 			{
 				// Anything else is assumed to be an object and name pair
 				if (!PyDelegateUtil::PythonArgsToDelegate_ObjectAndName(InArgs, DelegateSignature, *InSelf->DelegateInstance, TEXT("call"), *PyUtil::GetErrorContext(InSelf)))
-			{
-				return -1;
-			}
+				{
+					return -1;
+				}
+				PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, *InSelf->DelegateInstance);
 			}
 
 			return 0;
@@ -973,6 +1053,8 @@ PyTypeObject InitializePyWrapperDelegateType()
 			{
 				return nullptr;
 			}
+
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, *InSelf->DelegateInstance);
 
 			Py_RETURN_NONE;
 		}
@@ -1129,6 +1211,7 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				{
 					return -1;
 				}
+				PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
 			}
 
 			return 0;
@@ -1230,6 +1313,8 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 				return nullptr;
 			}
 
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
+
 			Py_RETURN_NONE;
 		}
 
@@ -1282,6 +1367,8 @@ PyTypeObject InitializePyWrapperMulticastDelegateType()
 			{
 				return nullptr;
 			}
+
+			PyDelegateUtil::AddPythonBoundFunctionName(DelegateSignature, Delegate);
 
 			Py_RETURN_NONE;
 		}
