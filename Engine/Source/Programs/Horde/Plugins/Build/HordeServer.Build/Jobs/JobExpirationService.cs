@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
+using HordeServer.Notifications;
 using HordeServer.Streams;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -21,6 +22,7 @@ namespace HordeServer.Jobs
 		public static readonly TimeSpan StepTimeout = TimeSpan.FromHours(24.0);
 
 		readonly IJobCollection _jobCollection;
+		readonly INotificationTriggerCollection _triggerCollection;
 		readonly IClock _clock;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ITicker _ticker;
@@ -29,11 +31,12 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobExpirationService(IJobCollection jobCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobExpirationService> logger)
+		public JobExpirationService(IJobCollection jobCollection, INotificationTriggerCollection triggerCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<JobExpirationService> logger)
 		{
 			_clock = clock;
 			_buildConfig = buildConfig;
 			_jobCollection = jobCollection;
+			_triggerCollection = triggerCollection;
 			_ticker = clock.AddSharedTicker<JobExpirationService>(TimeSpan.FromHours(1.0), TickAsync, logger);
 			_logger = logger;
 		}
@@ -94,6 +97,15 @@ namespace HordeServer.Jobs
 
 							if (await job.TryDeleteAsync(cancellationToken))
 							{
+								try
+								{
+									await JobService.DeleteNotificationTriggersAsync(_triggerCollection, job, cancellationToken);
+								}
+								catch (Exception ex) when (ex is not OperationCanceledException)
+								{
+									_logger.LogWarning(ex, "Unable to delete notification triggers for expired job {JobId}", job.Id);
+								}
+
 								int age = (int)(currentTime - job.CreateTimeUtc).TotalDays;
 								_logger.LogDebug("Deleted job {JobId} ({NumDays}d >= {ExpireDays}d)", job.Id, age, expireAfterDays);
 								consecutiveFailures = 0;

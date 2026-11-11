@@ -9,6 +9,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using HordeServer.Jobs;
@@ -82,6 +83,31 @@ namespace HordeServer.Tests.Jobs
 
 			newJob = await JobCollection.GetAsync(job.Id);
 			Assert.IsNull(newJob);
+		}
+
+		[TestMethod]
+		public async Task JobExpiryDeletesNotificationTriggersAsync()
+		{
+			await ServiceProvider.GetRequiredService<JobExpirationService>().StartAsync(default);
+
+			IJob job = await CreateJobAsync();
+
+			NotificationTriggerId jobTriggerId = new NotificationTriggerId(BinaryIdUtils.CreateNew());
+			NotificationTriggerId stepTriggerId = new NotificationTriggerId(BinaryIdUtils.CreateNew());
+			await NotificationTriggerCollection.FindOrAddAsync(jobTriggerId, default);
+			await NotificationTriggerCollection.FindOrAddAsync(stepTriggerId, default);
+
+			job = Deref(await job.TryUpdateJobAsync(notificationTriggerId: jobTriggerId));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newNotificationTriggerId: stepTriggerId));
+
+			Assert.IsNotNull(await NotificationTriggerCollection.GetAsync(jobTriggerId, default));
+			Assert.IsNotNull(await NotificationTriggerCollection.GetAsync(stepTriggerId, default));
+
+			await Clock.AdvanceAsync(TimeSpan.FromDays(3.0));
+
+			Assert.IsNull(await JobCollection.GetAsync(job.Id));
+			Assert.IsNull(await NotificationTriggerCollection.GetAsync(jobTriggerId, default));
+			Assert.IsNull(await NotificationTriggerCollection.GetAsync(stepTriggerId, default));
 		}
 
 		[TestMethod]

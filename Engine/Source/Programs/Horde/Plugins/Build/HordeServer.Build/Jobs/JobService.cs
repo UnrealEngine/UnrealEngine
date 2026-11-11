@@ -318,6 +318,19 @@ namespace HordeServer.Jobs
 			}
 
 			// Remove all the triggers from it
+			await DeleteNotificationTriggersAsync(_triggerCollection, job, cancellationToken);
+
+			return true;
+		}
+
+		/// <summary>
+		/// Deletes the notification triggers belonging to a job and its steps
+		/// </summary>
+		/// <param name="triggerCollection">Collection to delete the triggers from</param>
+		/// <param name="job">The job that has been deleted</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task DeleteNotificationTriggersAsync(INotificationTriggerCollection triggerCollection, IJob job, CancellationToken cancellationToken)
+		{
 			List<NotificationTriggerId> triggerIds = new List<NotificationTriggerId>();
 			if (job.NotificationTriggerId != null)
 			{
@@ -330,9 +343,7 @@ namespace HordeServer.Jobs
 					triggerIds.Add(step.NotificationTriggerId.Value);
 				}
 			}
-			await _triggerCollection.DeleteAsync(triggerIds, cancellationToken);
-
-			return true;
+			await triggerCollection.DeleteAsync(triggerIds, cancellationToken);
 		}
 
 		/// <summary>
