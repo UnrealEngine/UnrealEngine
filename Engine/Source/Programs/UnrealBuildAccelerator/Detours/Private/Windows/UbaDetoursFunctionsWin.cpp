@@ -715,6 +715,10 @@ bool g_exitMessageSent;
 void SendExitMessage(DWORD exitCode, u64 startTime);
 void AttachLazyDetours();
 
+// Set with the combase detours (AttachLazyDetours). Importing them would load ole32.dll into every detoured process
+Atomic<decltype(CoTaskMemAlloc)*> g_coTaskMemAlloc;
+Atomic<decltype(CoTaskMemFree)*> g_coTaskMemFree;
+
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
 
@@ -1051,23 +1055,106 @@ int DetourAttachFunctions(bool runningRemote)
 	return 0;
 }
 
+static void AttachLazyDetoursPass();
+
+// Set once every group is attached and its hooks are committed. The True_ pointers are set before the commit, so they can't serve
+static Atomic<bool> s_lazyDetoursAttached;
+
 // Detours for dlls that UbaDetours does not import. Attached at startup if the tool imports the dll, otherwise after the load
 // that brings it in (directly or as an import of another dll). Called after every module load until all are attached.
 // SHGetKnownFolderPath is used by Metal.exe and must always execute on host, CoCreateInstance finds the visual studio setup for lld-link
 void AttachLazyDetours()
 {
+	if (s_lazyDetoursAttached.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	// A module loaded by the attach itself (a forwarder or a DllMain) comes back here on the same thread. It is attached by
+	// another pass, since the pass that loaded it looked up the modules before
+	thread_local bool t_attaching;
+	thread_local bool t_attachSkipped;
+	if (t_attaching)
+	{
+		t_attachSkipped = true;
+		return;
+	}
+	t_attaching = true;
+	auto attachingGuard = MakeGuard([&](){ t_attaching = false; });
+	do
+	{
+		t_attachSkipped = false;
+		AttachLazyDetoursPass();
+	}
+	while (t_attachSkipped);
+}
+
+static void AttachLazyDetoursPass()
+{
+	// The addresses are resolved without holding the loader lock. GetProcAddress waits for module loads in progress on other threads,
+	// and a load that brings in one of these dlls needs the loader lock to finish, so resolving under the lock deadlocks against it.
+	// The True_ checks here only skip work; the checks under the lock below decide whether to attach
+	StringView dbgHelpName = TCV("dbghelp.dll");
+	StringView imageHlpName = TCV("imagehlp.dll");
+	StringView shell32Name = TCV("shell32.dll");
+	StringView combaseName = TCV("combase.dll"); // Implements CoCreateInstance, ole32 forwards to it
+	HMODULE dbgHelpModule = NULL;
+	HMODULE imageHlpModule = NULL;
+	HMODULE shell32Module = NULL;
+	HMODULE combaseModule = NULL;
+	{
+		ULONG disp;
+		PVOID cookie;
+		LdrLockLoaderLock(0, &disp, &cookie);
+		auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
+		if (g_isRunningWine && !True_SymLoadModuleExW)
+		{
+			dbgHelpModule = FindModuleInLoaderList(dbgHelpName);
+		}
+		if (g_isRunningWine && !True_ImageGetDigestStream)
+		{
+			imageHlpModule = FindModuleInLoaderList(imageHlpName);
+		}
+		if (!True_SHGetKnownFolderPath)
+		{
+			shell32Module = FindModuleInLoaderList(shell32Name);
+		}
+		if (!True_CoCreateInstance)
+		{
+			combaseModule = FindModuleInLoaderList(combaseName);
+			if (!combaseModule)
+			{
+				combaseName = TCV("ole32.dll");
+				combaseModule = FindModuleInLoaderList(combaseName);
+			}
+		}
+	}
+
+	if (!dbgHelpModule && !imageHlpModule && !shell32Module && !combaseModule)
+	{
+		return;
+	}
+
+	// No module reference is needed: GetProcAddress holds one while it resolves and returns null for a module unloaded since,
+	// and the attach below checks under the loader lock that the module is still loaded at the same address
+	SymLoadModuleExWFunc* symLoadModuleExW = dbgHelpModule ? (SymLoadModuleExWFunc*)(void*)GetProcAddress(dbgHelpModule, "SymLoadModuleExW") : nullptr;
+	ImageGetDigestStreamFunc* imageGetDigestStream = imageHlpModule ? (ImageGetDigestStreamFunc*)(void*)GetProcAddress(imageHlpModule, "ImageGetDigestStream") : nullptr;
+	#define DETOURED_FUNCTION(Func) decltype(True_##Func) resolved##Func = shell32Module ? (decltype(True_##Func))(void*)GetProcAddress(shell32Module, #Func) : nullptr;
+	DETOURED_FUNCTIONS_SHELL32
+	#undef DETOURED_FUNCTION
+	#define DETOURED_FUNCTION(Func) decltype(True_##Func) resolved##Func = combaseModule ? (decltype(True_##Func))(void*)GetProcAddress(combaseModule, #Func) : nullptr;
+	DETOURED_FUNCTIONS_COMBASE
+	#undef DETOURED_FUNCTION
+	decltype(CoTaskMemAlloc)* coTaskMemAlloc = combaseModule ? (decltype(CoTaskMemAlloc)*)(void*)GetProcAddress(combaseModule, "CoTaskMemAlloc") : nullptr;
+	decltype(CoTaskMemFree)* coTaskMemFree = combaseModule ? (decltype(CoTaskMemFree)*)(void*)GetProcAddress(combaseModule, "CoTaskMemFree") : nullptr;
+
 	// Detours allows one transaction at a time per process and modules can be loaded on several threads at once. Uses the loader lock
-	// since callers can already hold it (LoadLibrary from DllMain), so a separate lock could deadlock against it
+	// since callers can already hold it (LoadLibrary from DllMain), so a separate lock could deadlock against it. Holding it also keeps
+	// the modules loaded, and one unloaded since it was resolved is no longer in the loader list
 	ULONG disp;
 	PVOID cookie;
 	LdrLockLoaderLock(0, &disp, &cookie);
 	auto lockGuard = MakeGuard([&](){ LdrUnlockLoaderLock(0, cookie); });
-
-	static bool s_attaching; // Module loaded by the attach itself, on the same thread
-	if (s_attaching)
-		return;
-	s_attaching = true;
-	auto attachingGuard = MakeGuard([&](){ s_attaching = false; });
 
 	// The hooks patch the module's code and the set True_ pointers prevent attaching again, so an unload and reload would bypass
 	// them (and wine's detach at shutdown would write to unmapped memory). Pinned like the imports these used to be
@@ -1079,66 +1166,57 @@ void AttachLazyDetours()
 		};
 
 	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
-	if (g_isRunningWine && !True_SymLoadModuleExW)
+	if (symLoadModuleExW && !True_SymLoadModuleExW && FindModuleInLoaderList(dbgHelpName) == dbgHelpModule)
 	{
-		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("dbghelp.dll")))
-		{
-			True_SymLoadModuleExW = (SymLoadModuleExWFunc*)(void*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
-			UBA_ASSERT(True_SymLoadModuleExW);
-			DetourTransactionBegin();
-			DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
-			DetourTransactionCommit();
-			pinModule(moduleHandle);
-		}
+		True_SymLoadModuleExW = symLoadModuleExW;
+		DetourTransactionBegin();
+		DetourAttachFunction((PVOID*)&True_SymLoadModuleExW, Detoured_SymLoadModuleExW, "SymLoadModuleExW");
+		DetourTransactionCommit();
+		pinModule(dbgHelpModule);
 	}
 
 	// ImageGetDigestStream is buggy in wine so we have to detour it for ShaderCompileWorker
-	if (g_isRunningWine && !True_ImageGetDigestStream)
+	if (imageGetDigestStream && !True_ImageGetDigestStream && FindModuleInLoaderList(imageHlpName) == imageHlpModule)
 	{
-		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("imagehlp.dll")))
-		{
-			True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)(void*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
-			UBA_ASSERT(True_ImageGetDigestStream);
-			DetourTransactionBegin();
-			DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
-			DetourTransactionCommit();
-			pinModule(moduleHandle);
-		}
+		True_ImageGetDigestStream = imageGetDigestStream;
+		DetourTransactionBegin();
+		DetourAttachFunction((PVOID*)&True_ImageGetDigestStream, Detoured_ImageGetDigestStream, "ImageGetDigestStream");
+		DetourTransactionCommit();
+		pinModule(imageHlpModule);
 	}
 
-	if (!True_SHGetKnownFolderPath)
+	if (resolvedSHGetKnownFolderPath && !True_SHGetKnownFolderPath && FindModuleInLoaderList(shell32Name) == shell32Module)
 	{
-		if (HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("shell32.dll")))
-		{
-			DetourTransactionBegin();
-			#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
-			DETOURED_FUNCTIONS_SHELL32
-			#undef DETOURED_FUNCTION
-			#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
-			DETOURED_FUNCTIONS_SHELL32
-			#undef DETOURED_FUNCTION
-			DetourTransactionCommit();
-			pinModule(moduleHandle);
-		}
+		DetourTransactionBegin();
+		#define DETOURED_FUNCTION(Func) True_##Func = resolved##Func;
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
+		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
+		DetourTransactionCommit();
+		pinModule(shell32Module);
 	}
 
-	if (!True_CoCreateInstance)
+	if (resolvedCoCreateInstance && !True_CoCreateInstance && FindModuleInLoaderList(combaseName) == combaseModule)
 	{
-		HMODULE moduleHandle = GetLoadedModuleNoSyscall(TCV("combase.dll")); // Implements CoCreateInstance, ole32 forwards to it
-		if (!moduleHandle)
-			moduleHandle = GetLoadedModuleNoSyscall(TCV("ole32.dll"));
-		if (moduleHandle)
-		{
-			DetourTransactionBegin();
-			#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))(void*)GetProcAddress(moduleHandle, #Func);
-			DETOURED_FUNCTIONS_COMBASE
-			#undef DETOURED_FUNCTION
-			#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
-			DETOURED_FUNCTIONS_COMBASE
-			#undef DETOURED_FUNCTION
-			DetourTransactionCommit();
-			pinModule(moduleHandle);
-		}
+		// Set before the hooks go live: objects from Detoured_CoCreateInstance free their strings with g_coTaskMemFree
+		g_coTaskMemAlloc = coTaskMemAlloc;
+		g_coTaskMemFree = coTaskMemFree;
+		DetourTransactionBegin();
+		#define DETOURED_FUNCTION(Func) True_##Func = resolved##Func;
+		DETOURED_FUNCTIONS_COMBASE
+		#undef DETOURED_FUNCTION
+		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+		DETOURED_FUNCTIONS_COMBASE
+		#undef DETOURED_FUNCTION
+		DetourTransactionCommit();
+		pinModule(combaseModule);
+	}
+
+	if (True_SHGetKnownFolderPath && True_CoCreateInstance && (!g_isRunningWine || (True_SymLoadModuleExW && True_ImageGetDigestStream)))
+	{
+		s_lazyDetoursAttached.store(true, std::memory_order_release);
 	}
 }
 
