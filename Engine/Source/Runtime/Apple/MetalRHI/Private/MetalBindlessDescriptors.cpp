@@ -50,8 +50,11 @@ static IRDescriptorTableEntry CreateDescriptor(MTL::Texture* Texture)
 
 static IRDescriptorTableEntry CreateDescriptor(FMetalBuffer* Buffer, const uint32_t ExtraOffset = 0)
 {
+	const uint32 Length = Buffer->GetLength();
+	checkf(ExtraOffset <= Length, TEXT("Buffer descriptor offset %u is past the end of the %u byte buffer."), ExtraOffset, Length);
+
 	IRDescriptorTableEntry DescriptorData{};
-	IRDescriptorTableSetBuffer(&DescriptorData, Buffer->GetGPUAddress() + ExtraOffset, Buffer->GetLength());
+	IRDescriptorTableSetBuffer(&DescriptorData, Buffer->GetGPUAddress() + ExtraOffset, Length - ExtraOffset);
 	return DescriptorData;
 }
 
