@@ -9,10 +9,12 @@
 #include "UAFCompilationScope.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "CoreGlobals.h"
 #include "Engine/PreviewMeshCollection.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Templates/UnrealTemplate.h"
 #include "UAF/UAFAssetData.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/Viewport/ViewportSceneDescription.h"
@@ -103,6 +105,10 @@ void FUAFViewportControllerBase::StopListeningForChanges()
 
 void FUAFViewportControllerBase::BuildPreview()
 {
+	// A compile can run inside the transaction of a graph edit, and the compile rebuilds the preview.
+	// If the transaction records the preview, an undo restores an old preview actor next to the current one.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
 	UObject* Asset = WeakPreviewedAsset.Get();
 	if (!Asset)
 	{
@@ -176,7 +182,11 @@ void FUAFViewportControllerBase::AddMeshToPreview(UObject* InAsset, USkeletalMes
 		return;
 	}
 
-	AActor* PreviewActor = PreviewWorld->SpawnActor<AActor>(AActor::StaticClass());
+	// Not transactional, so that no later transaction records the preview actor either
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+
+	AActor* PreviewActor = PreviewWorld->SpawnActor<AActor>(AActor::StaticClass(), SpawnParameters);
 	if (!PreviewActor)
 	{
 		UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to spawn preview actor");
@@ -228,6 +238,10 @@ void FUAFViewportControllerBase::AddMeshToPreview(UObject* InAsset, USkeletalMes
 
 void FUAFViewportControllerBase::DestroyPreview(FAdvancedPreviewScene* InPreviewScene)
 {
+	// A compile that starts inside the transaction of a graph edit destroys the preview.
+	// If the transaction records the destroy, an undo restores the destroyed preview actor.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+
 	for (const TWeakObjectPtr<UUAFComponent>& WeakPreviewComponent : PreviewComponents)
 	{
 		UUAFComponent* PreviewComponent = WeakPreviewComponent.Get();
