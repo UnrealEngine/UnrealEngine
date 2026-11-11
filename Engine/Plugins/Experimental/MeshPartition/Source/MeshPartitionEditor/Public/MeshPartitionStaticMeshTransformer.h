@@ -250,6 +250,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt", meta = (EditCondition = "bApplyMeshSkirt"))
 	FMeshSkirtSettings MeshSkirtSettings;
 
+	// Extrapolate the surface UVs across the skirt instead of copying the boundary UVs, so skirt triangles get a valid
+	// tangent basis matching the surface.
+	UPROPERTY(EditAnywhere, Category = "Static Mesh|Skirt", meta = (EditCondition = "bApplyMeshSkirt"))
+	bool bExtrapolateSkirtUVs = false;
+
 	UPROPERTY(EditAnywhere, Category = "Nanite")
 	bool bUseNanite = true;
 

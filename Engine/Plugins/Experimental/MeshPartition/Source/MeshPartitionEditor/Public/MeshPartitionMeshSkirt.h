@@ -51,7 +51,7 @@ public:
 	float BoundaryMinPerimeter = 1000.f;
 };
 
-UE_API void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings);
+UE_API void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs = false);
 
 } // namespace UE::MeshPartition
 

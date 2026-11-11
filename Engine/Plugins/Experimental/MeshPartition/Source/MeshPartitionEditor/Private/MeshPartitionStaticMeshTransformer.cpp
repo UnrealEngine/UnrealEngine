@@ -339,6 +339,7 @@ void FStaticMeshTransformer::GatherDependencies(MeshPartition::IDependencyInterf
 		InDependencies += MeshSkirtSettings.PushDirection;
 		InDependencies += MeshSkirtSettings.VertexSnapTolerance;
 		InDependencies += MeshSkirtSettings.BoundaryMinPerimeter;
+		InDependencies += bExtrapolateSkirtUVs;
 	}
 	InDependencies += bUseNanite;
 	InDependencies += NaniteFallbackMode;
@@ -445,7 +446,7 @@ UE::Tasks::FTask FStaticMeshTransformer::StartStaticMeshBuild(MeshPartition::FTr
 
 		if (bApplyMeshSkirt)
 		{
-			MeshPartition::AddMeshSkirt(*ModifiedMeshData, MeshSkirtSettings);
+			MeshPartition::AddMeshSkirt(*ModifiedMeshData, MeshSkirtSettings, bExtrapolateSkirtUVs);
 		}
 		
 		MeshDataToConvert = ModifiedMeshData;

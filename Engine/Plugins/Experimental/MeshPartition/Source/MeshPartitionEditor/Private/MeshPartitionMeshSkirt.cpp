@@ -6,11 +6,12 @@
 
 #include "IndexTypes.h"
 #include "MeshAdapter/MeshBoundaries.h"
+#include "VectorUtil.h"
 
 namespace UE::MeshPartition
 {
 
-void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings)
+void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings, bool bInExtrapolateUVs)
 {
 	using namespace UE::Geometry;
 
@@ -60,19 +61,64 @@ void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings
 		return SourcePos + OffDir * InSettings.Width + UsePushDirection * InSettings.PushDown;
 	};
 
-	// Create a skirt vertex and copy per-vertex attributes from the specified source VID
-	auto CreateSkirtVertex = [&InOutMeshData, &WeightLayerNames, NumSourceUVChannels](const FVector3d& NewPos, int32 SourceVID) -> int32
+	// Create a skirt vertex for boundary vertex SourceVID, a corner of boundary triangle TID with boundary edge (SourceVID, EdgeOtherVID).
+	// Normal and weights are copied. UVs (all channels) are copied, or if bInExtrapolateUVs, extrapolated through the boundary triangle's
+	// position->UV map at the skirt position unfolded (hinged about the boundary edge) into the triangle's plane. Unfolding, rather than
+	// projecting, preserves the full offset length, so push-down-only skirts still get non-degenerate UVs.
+	auto CreateSkirtVertex = [&InOutMeshData, &WeightLayerNames, NumSourceUVChannels, bInExtrapolateUVs](const FVector3d& NewPos, int32 SourceVID, int32 EdgeOtherVID, int32 TID) -> int32
 	{
+		auto InterpolateUV = [](const FVector3d& Bary, const FVector2f& A, const FVector2f& B, const FVector2f& C)
+		{
+			return FVector2f(Bary.X * FVector2d(A) + Bary.Y * FVector2d(B) + Bary.Z * FVector2d(C));
+		};
+
+		const FIndex3i Tri = InOutMeshData.GetTriangle(TID);
+		bool bCopyUVs = true;
+		FVector3d Bary;
+		const int32 SourceCorner = Tri.IndexOf(SourceVID);
+		const int32 OtherCorner = Tri.IndexOf(EdgeOtherVID);
+		if (bInExtrapolateUVs && SourceCorner != INDEX_NONE && OtherCorner != INDEX_NONE && SourceCorner != OtherCorner)
+		{
+			const FVector3d P0 = InOutMeshData.GetVertex(SourceVID);
+			const FVector3d P1 = InOutMeshData.GetVertex(EdgeOtherVID);
+			const FVector3d P2 = InOutMeshData.GetVertex(Tri[3 - SourceCorner - OtherCorner]);
+
+			FVector3d EdgeDir = P1 - P0;
+			FVector3d TriNormal = EdgeDir ^ (P2 - P0);
+			if (EdgeDir.Normalize() && TriNormal.Normalize())
+			{
+				// In-plane direction perpendicular to the boundary edge, pointing away from the triangle
+				FVector3d OutDir = EdgeDir ^ TriNormal;
+				if (OutDir.Dot(P2 - P0) > 0.)
+				{
+					OutDir = -OutDir;
+				}
+				// Rotate the offset about the boundary edge into the plane: keep the along-edge component, swing the rest to OutDir
+				const FVector3d Offset = NewPos - P0;
+				const double AlongEdge = Offset.Dot(EdgeDir);
+				const double AcrossLength = (Offset - AlongEdge * EdgeDir).Length();
+				const FVector3d UnfoldedPos = P0 + AlongEdge * EdgeDir + AcrossLength * OutDir;
+
+				Bary = VectorUtil::BarycentricCoords(UnfoldedPos, InOutMeshData.GetVertex(Tri.A), InOutMeshData.GetVertex(Tri.B), InOutMeshData.GetVertex(Tri.C), /*bOutDegenerate*/ bCopyUVs);
+			}
+		}
+
+		if (bCopyUVs) // not extrapolating, or degenerate boundary triangle
+		{
+			Bary = FVector3d::Zero();
+			Bary[SourceCorner] = 1.; // copy the boundary vertex UVs
+		}
+
 		const int32 NewVID = InOutMeshData.AppendVertex(NewPos);
-		// Copy attribute values from source to the new vertex
 		for (const FName& LayerName : WeightLayerNames)
 		{
 			InOutMeshData.SetWeightLayerValue(LayerName, NewVID, InOutMeshData.GetWeightLayerValue(LayerName, SourceVID));
 		}
-		InOutMeshData.SetChannelUV(NewVID, InOutMeshData.GetChannelUV(SourceVID));
+		InOutMeshData.SetChannelUV(NewVID, InterpolateUV(Bary, InOutMeshData.GetChannelUV(Tri.A), InOutMeshData.GetChannelUV(Tri.B), InOutMeshData.GetChannelUV(Tri.C)));
 		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
 		{
-			InOutMeshData.SetVertexUV(NewVID, InOutMeshData.GetVertexUV(SourceVID, ChannelIdx), ChannelIdx);
+			InOutMeshData.SetVertexUV(NewVID, InterpolateUV(Bary,
+				InOutMeshData.GetVertexUV(Tri.A, ChannelIdx), InOutMeshData.GetVertexUV(Tri.B, ChannelIdx), InOutMeshData.GetVertexUV(Tri.C, ChannelIdx)), ChannelIdx);
 		}
 		// We directly copy the source vertex normal also (to keep skirt geometry shading consistent, regardless of the skirt geometry)
 		InOutMeshData.SetVertexNormal(NewVID, InOutMeshData.GetVertexNormal(SourceVID));
@@ -95,8 +141,15 @@ void AddMeshSkirt(FMeshData& InOutMeshData, const FMeshSkirtSettings& InSettings
 		{
 			return { NonWeldedBoundaryVID, *Found };
 		}
+		// Cached per boundary vertex: where it touches two boundary triangles, the first visited (loop order) provides the UVs
 		const FVector3d SkirtPos = ComputeSkirtPos(Ctx.WeldedVID, Ctx.WeldedPrev, Ctx.WeldedNext);
-		const int32 NewSkirtVID = CreateSkirtVertex(SkirtPos, NonWeldedBoundaryVID);
+		// EdgeTID's boundary edge joins this vertex to one of its loop neighbours (either is a valid boundary edge if both are on the tri)
+		int32 EdgeOtherVID = GetTriCornerAtWeldedPos(Ctx.EdgeTID, Ctx.WeldedPrev);
+		if (EdgeOtherVID == INDEX_NONE || EdgeOtherVID == NonWeldedBoundaryVID)
+		{
+			EdgeOtherVID = GetTriCornerAtWeldedPos(Ctx.EdgeTID, Ctx.WeldedNext);
+		}
+		const int32 NewSkirtVID = CreateSkirtVertex(SkirtPos, NonWeldedBoundaryVID, EdgeOtherVID, Ctx.EdgeTID);
 		BoundaryToSkirtVID.Add(NonWeldedBoundaryVID, NewSkirtVID);
 		return { NonWeldedBoundaryVID, NewSkirtVID };
 	};
