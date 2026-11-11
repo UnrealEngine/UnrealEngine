@@ -16,6 +16,9 @@
 #include "EdGraph/EdGraph.h"
 #include "UAF/AnimTree/UAFAnimTreeGraphEditorUtils.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Editor/Transactor.h"
 #include "Kismet2/CompilerResultsLog.h"
 #include "Misc/OutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -1675,6 +1678,98 @@ namespace UE::UAF::AnimNode::Tests
 		const FPinConnectionResponse IndirectLoopResponse = Schema->CanCreateConnection(
 			Blend->GetOutputPin(), SecondLeaf->GetOutputPin());
 		TestEqual(TEXT("Two outputs cannot connect"), IndirectLoopResponse.Response, CONNECT_RESPONSE_DISALLOW);
+
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimTreeGraph_BreakLinkIsUndoable, "Animation.AnimNext.Editor.AnimTree.BreakLinkIsUndoable", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimTreeGraph_BreakLinkIsUndoable::RunTest(const FString& InParameters)
+	{
+		// The graph editor calls the schema directly to break a link, from the pin context menu, an Alt+click or a Ctrl+drag.
+		// So the schema opens the undo transaction, or Ctrl+Z skips the edit and undoes an older one.
+		// A local pointer with an explicit test keeps static analysis from flagging GEditor as null.
+		UEditorEngine* Editor = GEditor;
+		if (Editor == nullptr || Editor->Trans == nullptr)
+		{
+			AddError(TEXT("The test needs the editor transaction buffer"));
+			return false;
+		}
+
+		UTransactor* Transactor = Editor->Trans;
+
+		struct FBreakCase
+		{
+			const TCHAR* Name;
+			const TCHAR* ExpectedTitle;
+			bool bBreakAllLinks;
+		};
+
+		const FBreakCase BreakCases[] =
+		{
+			{ TEXT("BreakSinglePinLink"), TEXT("Break Pin Link"), false },
+			{ TEXT("BreakPinLinks"), TEXT("Break Pin Links"), true },
+		};
+
+		const FName ModifierInputName = GET_MEMBER_NAME_CHECKED(FUAFModifierAnimNodeDesc, Input);
+
+		for (const FBreakCase& BreakCase : BreakCases)
+		{
+			FTestAnimTree Tree;
+			UUAFAnimTreeEdGraphNode* Leaf = AddNode(*Tree.Graph, FUAFSequencePlayerNodeDesc());
+			UUAFAnimTreeEdGraphNode* Scale = AddNode(*Tree.Graph, FUAFScalePlayRateNodeDesc());
+			UEdGraphPin* ScaleInputPin = Scale->GetInputPin(ModifierInputName);
+			UEdGraphPin* LeafOutputPin = Leaf->GetOutputPin();
+			Link(*Leaf, ScaleInputPin);
+			Link(*Scale, Tree.GetOutputNodePin());
+
+			// The queue also holds the undone transactions, and a new transaction removes them.
+			// So count only the transactions that can be undone.
+			const int32 NumUndoableBefore = Transactor->GetQueueLength() - Transactor->GetUndoCount();
+
+			const UEdGraphSchema* Schema = Tree.Graph->GetSchema();
+			if (BreakCase.bBreakAllLinks)
+			{
+				Schema->BreakPinLinks(*ScaleInputPin, /*bSendsNodeNotification*/ true);
+			}
+			else
+			{
+				Schema->BreakSinglePinLink(ScaleInputPin, LeafOutputPin);
+			}
+
+			TestFalse(FString::Printf(TEXT("%s: the link is broken"), BreakCase.Name), ScaleInputPin->LinkedTo.Contains(LeafOutputPin));
+
+			// Without a new transaction, an undo reverts an older transaction that this test does not own.
+			const int32 NumUndoableAfter = Transactor->GetQueueLength() - Transactor->GetUndoCount();
+			if (!TestEqual(FString::Printf(TEXT("%s: the break makes one undo transaction"), BreakCase.Name), NumUndoableAfter, NumUndoableBefore + 1))
+			{
+				continue;
+			}
+
+			TestEqual(FString::Printf(TEXT("%s: the undo transaction has the expected title"), BreakCase.Name),
+				Transactor->GetUndoContext().Title.ToString(), FString(BreakCase.ExpectedTitle));
+
+			// As a compile does, so that the test can see the undo mark the graph again.
+			Tree.Graph->bModifiedSinceCompile = false;
+
+			if (!TestTrue(FString::Printf(TEXT("%s: the undo succeeds"), BreakCase.Name), Editor->UndoTransaction()))
+			{
+				continue;
+			}
+
+			// An undo can replace the pins of a node, so get them again.
+			UEdGraphPin* RestoredScaleInputPin = Scale->GetInputPin(ModifierInputName);
+			UEdGraphPin* RestoredLeafOutputPin = Leaf->GetOutputPin();
+			if (!TestNotNull(FString::Printf(TEXT("%s: the input pin exists after the undo"), BreakCase.Name), RestoredScaleInputPin)
+				|| !TestNotNull(FString::Printf(TEXT("%s: the output pin exists after the undo"), BreakCase.Name), RestoredLeafOutputPin))
+			{
+				continue;
+			}
+
+			TestTrue(FString::Printf(TEXT("%s: the undo restores the link on the input pin"), BreakCase.Name), RestoredScaleInputPin->LinkedTo.Contains(RestoredLeafOutputPin));
+			TestTrue(FString::Printf(TEXT("%s: the undo restores the link on the output pin"), BreakCase.Name), RestoredLeafOutputPin->LinkedTo.Contains(RestoredScaleInputPin));
+			TestTrue(FString::Printf(TEXT("%s: the undo marks the graph for compile"), BreakCase.Name), Tree.Graph->bModifiedSinceCompile);
+		}
 
 		return true;
 	}
