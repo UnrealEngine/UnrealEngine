@@ -2188,6 +2188,9 @@ public class WasmPlatform : Platform
 		});
 		FileReference BatFile = FileReference.Combine(ArchiveRoot, $"Play_{Game}{LauncherSuffix}.bat");
 		FileReference ShFile = FileReference.Combine(ArchiveRoot, $"play-{Game.ToLowerInvariant()}{LauncherSuffix}.sh");
+		// Launchers from an earlier package may be read-only (a Perforce checkout, a copy from a read-only share)
+		FileReference.MakeWriteable(BatFile);
+		FileReference.MakeWriteable(ShFile);
 		File.WriteAllText(BatFile.FullName, Bat, new UTF8Encoding(false));
 		File.WriteAllText(ShFile.FullName, Sh, new UTF8Encoding(false));
 		if (!OperatingSystem.IsWindows())
