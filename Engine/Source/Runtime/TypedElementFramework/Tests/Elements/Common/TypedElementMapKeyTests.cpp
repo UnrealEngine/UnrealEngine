@@ -166,6 +166,50 @@ namespace UE::Editor::DataStorage::Tests::Private
 			CHECK_MESSAGE(TEXT("Fractional values hashed the same"), FMapKey(0.25).CalculateHash() != FMapKey(0.75).CalculateHash());
 		}
 
+		SECTION("Hash key (FString)")
+		{
+			// Strings hash by their exact characters, so strings differing only in case are different keys
+			const FMapKey Key(FString(TEXT("TestString")));
+			const FMapKey OtherCase(FString(TEXT("teststring")));
+			const FMapKeyView View(TEXTVIEW("TestString"));
+			const FMapKeyView OtherCaseView(TEXTVIEW("teststring"));
+			CHECK_MESSAGE(TEXT("Key and view of the same string don't compare equal"), Key == View);
+			CHECK_MESSAGE(TEXT("Key and view of the same string don't hash the same"), Key.CalculateHash() == View.CalculateHash());
+			CHECK_MESSAGE(TEXT("Keys differing only in case compared equal"), !(Key == OtherCase));
+			CHECK_MESSAGE(TEXT("Key and view differing only in case compared equal"), !(Key == OtherCaseView));
+			CHECK_MESSAGE(TEXT("View and key differing only in case compared equal"), !(OtherCaseView == Key));
+			CHECK_MESSAGE(TEXT("Views differing only in case compared equal"), !(View == OtherCaseView));
+		}
+
+		SECTION("Hash key (FSoftObjectPath)")
+		{
+			// Soft object paths compare case-insensitively, sub-path included, so they hash that way too
+			const FSoftObjectPath OtherCase(FTopLevelAssetPath(FName("fmapkey_testpackage"), FName("FMAPKEY_TESTASSET")), TEXT("fmapkey_testsubpath"));
+			const FMapKey Key(TestPath);
+			const FMapKey OtherCaseKey(OtherCase);
+			CHECK_MESSAGE(TEXT("Paths differing only in case compared different"), Key == OtherCaseKey);
+			CHECK_MESSAGE(TEXT("Paths differing only in case hashed differently"), Key.CalculateHash() == OtherCaseKey.CalculateHash());
+			CHECK_MESSAGE(TEXT("Key and view of paths differing only in case hashed differently"), Key.CalculateHash() == FMapKeyView(OtherCase).CalculateHash());
+			const FString LongSubPath = FString::ChrN(100, TEXT('S'));
+			const FMapKey LongKey(FSoftObjectPath(TestPath.GetAssetPath(), LongSubPath));
+			const FMapKey LongOtherCaseKey(FSoftObjectPath(TestPath.GetAssetPath(), LongSubPath.ToLower()));
+			CHECK_MESSAGE(TEXT("Long sub-paths differing only in case hashed differently"), LongKey.CalculateHash() == LongOtherCaseKey.CalculateHash());
+			CHECK_MESSAGE(TEXT("Different sub-paths hashed the same"), Key.CalculateHash() != LongKey.CalculateHash());
+		}
+
+		SECTION("Hash key (key issue)")
+		{
+			// Key issues hash their description by its exact characters, so descriptions differing only in case are different keys
+			const FKeyIssue Issue(TEXT("TestIssue"));
+			const FKeyIssue OtherCaseIssue(TEXT("testissue"));
+			const FMapKey Key(Issue);
+			const FMapKey OtherCaseKey(OtherCaseIssue);
+			CHECK_MESSAGE(TEXT("Key and view of the same issue don't compare equal"), Key == FMapKeyView(Issue));
+			CHECK_MESSAGE(TEXT("Keys differing only in case compared equal"), !(Key == OtherCaseKey));
+			CHECK_MESSAGE(TEXT("Key and view differing only in case compared equal"), !(Key == FMapKeyView(OtherCaseIssue)));
+			CHECK_MESSAGE(TEXT("Views differing only in case compared equal"), !(FMapKeyView(Issue) == FMapKeyView(OtherCaseIssue)));
+		}
+
 		//
 		// Copy
 		//

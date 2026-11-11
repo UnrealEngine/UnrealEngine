@@ -31,8 +31,21 @@ namespace UE::Editor::DataStorage
 			FTopLevelAssetPath TopLevelAssetPath = Value->GetAssetPath();
 			uint64 Hash = TopLevelAssetPath.GetPackageName().ToUnstableInt();
 			Hash = CityHash128to64({ Hash, TopLevelAssetPath.GetAssetName().ToUnstableInt() });
-			const FString& SubPath = Value->GetSubPathString();
-			return CityHash64WithSeed(reinterpret_cast<const char*>(*SubPath), SubPath.Len() * sizeof(**SubPath), Hash);
+			// Soft object paths compare their sub-path case-insensitively, so it is hashed lowercased, in chunks on the
+			// stack, whatever its length.
+			const FUtf8String& SubPath = Value->GetSubPathUtf8String();
+			constexpr int32 ChunkLen = 64;
+			UTF8CHAR Chunk[ChunkLen];
+			for (int32 ChunkStart = 0; ChunkStart < SubPath.Len(); ChunkStart += ChunkLen)
+			{
+				const int32 Count = FMath::Min(ChunkLen, SubPath.Len() - ChunkStart);
+				for (int32 Index = 0; Index < Count; ++Index)
+				{
+					Chunk[Index] = TChar<UTF8CHAR>::ToLower(SubPath[ChunkStart + Index]);
+				}
+				Hash = CityHash64WithSeed(reinterpret_cast<const char*>(Chunk), Count * sizeof(UTF8CHAR), Hash);
+			}
+			return Hash;
 		}
 		uint64 operator()(const TUniquePtr<FSoftObjectPath>& Value) { return operator()(Value.Get()); }
 		uint64 operator()(const FKeyIssue& Value)
@@ -158,6 +171,20 @@ namespace UE::Editor::DataStorage
 			return Local ? *Local == Other : false;
 		}
 
+		// Strings hash by their exact characters, so they compare case-sensitively to match.
+		bool operator()(const FString& Other)
+		{
+			const FString* Local = Key.TryGet<FString>();
+			return Local ? Local->Equals(Other, ESearchCase::CaseSensitive) : false;
+		}
+
+		// Key issues hash their description by its exact characters, so it compares case-sensitively to match.
+		bool operator()(const FKeyIssue& Other)
+		{
+			const FKeyIssue* Local = Key.TryGet<FKeyIssue>();
+			return Local ? Local->Description.Equals(Other.Description, ESearchCase::CaseSensitive) : false;
+		}
+
 		bool operator()(const TUniquePtr<FSoftObjectPath>& Other)
 		{
 			if (const TUniquePtr<FSoftObjectPath>* Local = Key.TryGet<TUniquePtr<FSoftObjectPath>>())
@@ -188,28 +215,30 @@ namespace UE::Editor::DataStorage
 			return Local ? *Local == Other : false;
 		}
 
+		// Key issues hash their description by its exact characters, so it compares case-sensitively to match.
 		bool operator()(const FKeyIssue& Other)
 		{
 			const FKeyIssueView* Local = Key.TryGet<FKeyIssueView>();
-			return Local ? *Local == Other : false;
+			return Local ? Local->Description.Equals(Other.Description, ESearchCase::CaseSensitive) : false;
 		}
 
 		bool operator()(const FKeyIssueView& Other)
 		{
 			const FKeyIssueView* Local = Key.TryGet<FKeyIssueView>();
-			return Local ? *Local == Other : false;
+			return Local ? Local->Description.Equals(Other.Description, ESearchCase::CaseSensitive) : false;
 		}
 
+		// Strings hash by their exact characters, so they compare case-sensitively to match.
 		bool operator()(const FString& Other)
 		{
 			const FStringView* Local = Key.TryGet<FStringView>();
-			return Local ? *Local == Other : false;
+			return Local ? Local->Equals(Other, ESearchCase::CaseSensitive) : false;
 		}
 
 		bool operator()(const FStringView& Other)
 		{
 			const FStringView* Local = Key.TryGet<FStringView>();
-			return Local ? *Local == Other : false;
+			return Local ? Local->Equals(Other, ESearchCase::CaseSensitive) : false;
 		}
 
 		bool operator()(const FName& Other)
