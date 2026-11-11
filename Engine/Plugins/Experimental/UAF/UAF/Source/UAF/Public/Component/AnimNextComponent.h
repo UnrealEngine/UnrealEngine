@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IClockProvider.h"
 #include "ISystemOutputAdapter.h"
 #include "Components/ActorComponent.h"
 #include "Module/SystemReference.h"
@@ -89,7 +90,7 @@ enum class EUAFSkeletalMeshComponentOutputMode : uint8
 };
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapter
+class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapter, public UE::UAF::IClockProvider
 {
 	GENERATED_BODY()
 
@@ -114,6 +115,9 @@ class UUAFComponent : public UActorComponent, public UE::UAF::ISystemOutputAdapt
 	virtual FInputData GetInputData() const override;
 	virtual void SignalOutputWritten(const UE::UAF::FModuleTaskContext& InContext) override;
 	virtual void SignalOutputFinalized(const UE::UAF::FModuleTaskContext& InContext) override;
+
+	// IClockProvider interface
+	virtual float GetClockDeltaTime(float InTickDeltaTime) const override;
 	
 public:
 	// Sets a system variable's value.
@@ -281,7 +285,7 @@ public:
 	// Run any event of the system by name in place, including User Defined Events, which do not tick
 	// Not thread safe: the caller must make sure the system's events are not running; see FSystemReference::RunEventByName_ThreadUnsafe
 	// @param	InEventName			The event to run. Logs a warning if the system has no such event
-	// @param	InDeltaTime			The delta time to run the event with
+	// @param	InDeltaTime			The clock delta time for this event call, with actor time scaling applied
 	// @return true if the event ran
 	UAF_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime);
 

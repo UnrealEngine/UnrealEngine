@@ -341,9 +341,24 @@ bool FUAFRigVMComponent::CallFunction(const UE::UAF::FFunctionCall& InCall)
 		return false;
 	}
 
-	// Cross-VM dispatch: propagate frame-level state (delta time, owning object, draw interface) into the target VM's context so its functions see matching state. Same-VM is a no-op.
-	const float DeltaTime = InstanceAssetEntry.ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>().GetDeltaTime<float>();
+	// Cross-VM dispatch: give the target VM's context the caller's frame state (delta time, owning object, draw interface).
+	// Functions run on the System's delta time, as hosted instances have none; Get Scaled Delta Time gives the node-scaled one.
+	FRigVMExtendedExecuteContext* DeltaTimeSource = &InstanceAssetEntry.ExtendedExecuteContext;
+	if (FAnimNextModuleInstance* RootInstance = AssetInstance.GetRootInstance(); RootInstance != nullptr && RootInstance != &AssetInstance)
+	{
+		FUAFRigVMComponent* RootComponent = RootInstance->TryGetComponent<FUAFRigVMComponent>();
+		if (RootComponent != nullptr && RootComponent->InstanceAssetEntry.VM != nullptr)
+		{
+			DeltaTimeSource = &RootComponent->InstanceAssetEntry.ExtendedExecuteContext;
+		}
+	}
+	const float DeltaTime = DeltaTimeSource->GetPublicDataSafe<FAnimNextExecuteContext>().GetDeltaTime<float>();
 	FUAFAssetContextData ContextData(AssetInstance, Function->EventName, DeltaTime);
+
+	// Taken before the target context is prepared, so a call into a System function made mid-event, or a re-entrant call made while
+	// the target VM runs (e.g. GetValue from an anim node), leaves the target's frame state as it found it. Matches the InvokeEntry opcode.
+	FRigVMExecuteContext& TargetPublicData = TargetContext->GetPublicData<>();
+	TGuardValue<FRigVMExecuteContext> PublicDataGuard(TargetPublicData, TargetPublicData);
 	PrepareTargetExecuteContextForCall(*TargetContext, ContextData);
 	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>(), ContextData);
 
@@ -453,11 +468,7 @@ bool FUAFRigVMComponent::CallFunctionOnAsset(const FAnimNextRigVMFunctionData& F
 		}
 	}
 
-	// Guard the public context data to support re-entrant calls (e.g. when GetValue is called
-	// from an anim node during an ongoing VM execution). Matches the InvokeEntry opcode pattern.
-	FRigVMExecuteContext& ContextPublicData = InTargetContext.GetPublicData<>();
-	TGuardValue<FRigVMExecuteContext> PublicDataGuard(ContextPublicData, ContextPublicData);
-
+	// CallFunction guards the public context data, from before it prepared the context
 	VM->ExecuteVM(InTargetContext, Function.EventName);
 
 	for (int32 OutputIndex = 0; OutputIndex < InCall.Outputs.Num(); ++OutputIndex)
@@ -881,22 +892,20 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 	}
 	check(TargetContext->VMHash == VM->GetVMHash());
 
+	// Cross-VM: guard public data from before the context is prepared, so a re-entrant dispatch restores it for the outer call
+	TOptional<TGuardValue<FRigVMExecuteContext>> PublicDataGuard;
+	if (OwnerAsset != nullptr)
+	{
+		FRigVMExecuteContext& ContextPublicData = TargetContext->GetPublicData<>();
+		PublicDataGuard.Emplace(ContextPublicData, ContextPublicData);
+	}
+
 	This.PrepareTargetExecuteContextForCall(*TargetContext, InContextData);
 
 	FAnimNextExecuteContext& TargetUAFContext = TargetContext->GetPublicDataSafe<FAnimNextExecuteContext>();
 	UE::UAF::FScopedExecuteContextData ContextDataScope(TargetUAFContext, InContextData);
 
-	if (OwnerAsset != nullptr)
-	{
-		// Cross-VM: Guard public data so a re-entrant dispatch restores it for the outer call.
-		FRigVMExecuteContext& ContextPublicData = TargetContext->GetPublicData<>();
-		TGuardValue<FRigVMExecuteContext> PublicDataGuard(ContextPublicData, ContextPublicData);
-		VM->ExecuteVM(*TargetContext, EventName);
-	}
-	else
-	{
-		VM->ExecuteVM(*TargetContext, EventName);
-	}
+	VM->ExecuteVM(*TargetContext, EventName);
 }
 
 TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()

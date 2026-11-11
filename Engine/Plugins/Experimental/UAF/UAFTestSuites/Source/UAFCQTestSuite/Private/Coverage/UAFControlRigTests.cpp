@@ -36,6 +36,18 @@
 #include "UAFTestsUtilities.h"
 #include "UAFTestBlueprintLibrary.h"
 #include "AnimNode/RigUnit_RunAnimNode_v2.h"
+#include "AnimationDataSource.h"
+#include "AnimNode/RigUnit_UAFGetScaledDeltaTime.h"
+#include "RigUnit_UAFControlRigGetScaledDeltaTime.h"
+#include "RigVMModel/Nodes/RigVMUnitNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAFAssetInstance.h"
+#include "UAFScaledDeltaTimeDataSource.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
+#include "RigVMFunctions/Animation/RigVMFunction_GetDeltaTime.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Graph/RigUnit_UAFWriteSystemOutput.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
@@ -203,6 +215,128 @@ namespace UE::UAF::Coverage::ControlRig
 		}
 		return *reinterpret_cast<const float*>(Variable.GetMemory());
 	}
+
+	inline constexpr float ScaledDeltaTimeFrameDelta = 0.1f;
+	inline const FName ObservedDeltaName(TEXT("ObservedDelta"));
+	inline const FName ObservedValidName(TEXT("ObservedValid"));
+	inline const FName ObservedRigDeltaName(TEXT("ObservedRigDelta"));
+
+	// Makes the rig's Forwards Solve write Get Scaled Delta Time into the private variables ObservedDelta and ObservedValid, and its own
+	// Delta Time into ObservedRigDelta. The rig zeroes its Delta Time once it has run, so it can only be observed during the run.
+	inline bool AddScaledDeltaTimeReader(UControlRigBlueprint* RigBlueprint)
+	{
+		if (RigBlueprint->AddMemberVariable(ObservedDeltaName, TEXT("float"), /*bIsPublic*/ false, /*bIsReadOnly*/ false, TEXT("-1.0")).IsNone()
+			|| RigBlueprint->AddMemberVariable(ObservedValidName, TEXT("bool"), /*bIsPublic*/ false, /*bIsReadOnly*/ false, TEXT("False")).IsNone()
+			|| RigBlueprint->AddMemberVariable(ObservedRigDeltaName, TEXT("float"), /*bIsPublic*/ false, /*bIsReadOnly*/ false, TEXT("-1.0")).IsNone())
+		{
+			return false;
+		}
+
+		URigVMController* Controller = RigBlueprint->GetOrCreateController();
+		if (Controller == nullptr)
+		{
+			return false;
+		}
+
+		URigVMNode* BeginNode = nullptr;
+		for (URigVMNode* Node : Controller->GetGraph()->GetNodes())
+		{
+			const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node);
+			if (UnitNode != nullptr && UnitNode->GetScriptStruct() == FRigUnit_BeginExecution::StaticStruct())
+			{
+				BeginNode = Node;
+			}
+		}
+		if (BeginNode == nullptr)
+		{
+			BeginNode = Controller->AddUnitNode(FRigUnit_BeginExecution::StaticStruct(), TEXT("Execute"), FVector2D::ZeroVector, FString(), false);
+		}
+
+		URigVMUnitNode* ReadNode = Controller->AddUnitNode(FRigUnit_UAFControlRigGetScaledDeltaTime::StaticStruct(), TEXT("Execute"),
+			FVector2D(0.0, 200.0), FString(), false);
+		URigVMVariableNode* SetDelta = Controller->AddVariableNode(ObservedDeltaName, TEXT("float"), nullptr, /*bIsGetter*/ false, FString(),
+			FVector2D(300.0, 0.0), FString(), false);
+		URigVMVariableNode* SetValid = Controller->AddVariableNode(ObservedValidName, TEXT("bool"), nullptr, /*bIsGetter*/ false, FString(),
+			FVector2D(600.0, 0.0), FString(), false);
+		URigVMUnitNode* RigDeltaNode = Controller->AddUnitNode(FRigVMFunction_GetDeltaTime::StaticStruct(), TEXT("Execute"),
+			FVector2D(600.0, 200.0), FString(), false);
+		URigVMVariableNode* SetRigDelta = Controller->AddVariableNode(ObservedRigDeltaName, TEXT("float"), nullptr, /*bIsGetter*/ false,
+			FString(), FVector2D(900.0, 0.0), FString(), false);
+		if (BeginNode == nullptr || ReadNode == nullptr || SetDelta == nullptr || SetValid == nullptr || RigDeltaNode == nullptr
+			|| SetRigDelta == nullptr)
+		{
+			return false;
+		}
+
+		return Controller->AddLink(BeginNode->FindExecutePin(), SetDelta->FindExecutePin(), false)
+			&& Controller->AddLink(SetDelta->FindExecutePin(), SetValid->FindExecutePin(), false)
+			&& Controller->AddLink(SetValid->FindExecutePin(), SetRigDelta->FindExecutePin(), false)
+			&& Controller->AddLink(RigDeltaNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_GetDeltaTime, Result)),
+				SetRigDelta->FindPin(TEXT("Value")), false)
+			&& Controller->AddLink(ReadNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_UAFControlRigGetScaledDeltaTime, ScaledDeltaTime)),
+				SetDelta->FindPin(TEXT("Value")), false)
+			&& Controller->AddLink(ReadNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_UAFControlRigGetScaledDeltaTime, bValid)),
+				SetValid->FindPin(TEXT("Value")), false);
+	}
+
+	// What RunRigUnderAPlayRate saw
+	struct FScaledDeltaTimeRun
+	{
+		bool bRigCreated = false;
+		bool bHasDataSource = false;
+		float ObservedDelta = -2.0f;
+		bool bObservedValid = false;
+	};
+
+	// Creates the rig through a Control Rig node, updates the node under InPlayRate and runs the rig once
+	inline FScaledDeltaTimeRun RunRigUnderAPlayRate(UClass* InRigClass, float InPlayRate)
+	{
+		FScaledDeltaTimeRun Run;
+		if (InRigClass == nullptr)
+		{
+			return Run;
+		}
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(InRigClass)));
+
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFCov_ScaledDeltaTimeHost"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, ScaledDeltaTimeFrameDelta);
+			Node = Desc.CreateInstance(Context);
+			UControlRig* ControlRig = FindControlRigOuteredTo(HostObject.Get());
+			if (ControlRig != nullptr)
+			{
+				Run.bRigCreated = true;
+				Run.bHasDataSource = ControlRig->GetDataSourceRegistry()->ContainsSource(UUAFScaledDeltaTimeDataSource::Key);
+
+				Context.PushPlayRate(InPlayRate);
+				static_cast<FUAFControlRig*>(Node.GetReference())->PreUpdate(Context);
+				Context.PopPlayRate();
+				ControlRig->Evaluate_AnyThread();
+
+				if (const FFloatProperty* DeltaProperty = FindFProperty<FFloatProperty>(ControlRig->GetClass(), ObservedDeltaName))
+				{
+					Run.ObservedDelta = DeltaProperty->GetPropertyValue_InContainer(ControlRig);
+				}
+				if (const FBoolProperty* ValidProperty = FindFProperty<FBoolProperty>(ControlRig->GetClass(), ObservedValidName))
+				{
+					Run.bObservedValid = ValidProperty->GetPropertyValue_InContainer(ControlRig);
+				}
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+		return Run;
+	}
 }
 
 TEST_CLASS(FUAFControlRigTests, "Animation.UAF.Coverage.ControlRig")
@@ -266,6 +400,146 @@ TEST_CLASS(FUAFControlRigTests, "Animation.UAF.Coverage.ControlRig")
 		ASSERT_THAT(IsNotNull(Bindings, TEXT("Desc has reflected InputBindings")));
 		ASSERT_THAT(IsTrue(GetBindingType(*Bindings, TEXT("CovWritable")) == FBindableFloat::StaticStruct(), TEXT("The writable public float gets a pin")));
 		ASSERT_THAT(IsTrue(GetBindingType(*Bindings, TEXT("CovReadOnly")) == nullptr, TEXT("The read-only public float gets no pin")));
+	}
+
+	// The UAF Get Scaled Delta Time runs on the UAF execute context, which a Control Rig graph doesn't derive from, so a rig can't place
+	// it. A rig reads the delta scaled by the play rates above its UAF Control Rig node through the Control Rig Get Scaled Delta Time.
+	TEST_METHOD(UAFGetScaledDeltaTime_CannotBePlacedInAControlRig_ControlRigGetScaledDeltaTimeCan)
+	{
+		using namespace UE::UAF::Coverage::ControlRig;
+
+		UControlRigBlueprint* RigBlueprint = MakeLegacyRig(TEXT("CR_UAFNodePlacement"));
+		ASSERT_THAT(IsNotNull(RigBlueprint, TEXT("Legacy Control Rig blueprint created")));
+		ON_SCOPE_EXIT { DiscardLegacyRig(RigBlueprint); };
+
+		URigVMController* Controller = RigBlueprint->GetOrCreateController();
+		ASSERT_THAT(IsNotNull(Controller, TEXT("The rig's graph has a controller")));
+
+		TestRunner->AddExpectedMessagePlain(TEXT("ExecuteContext struct 'AnimNextExecuteContext' is not supported"), ELogVerbosity::Error,
+			EAutomationExpectedMessageFlags::Contains, 1);
+		ASSERT_THAT(IsNull(Controller->AddUnitNode(FRigUnit_UAFGetScaledDeltaTime::StaticStruct(), TEXT("Execute"), FVector2D::ZeroVector,
+			FString(), false), TEXT("The rig refuses the UAF Get Scaled Delta Time")));
+		ASSERT_THAT(IsNotNull(Controller->AddUnitNode(FRigUnit_UAFControlRigGetScaledDeltaTime::StaticStruct(), TEXT("Execute"),
+			FVector2D::ZeroVector, FString(), false), TEXT("The rig accepts the Control Rig Get Scaled Delta Time")));
+	}
+
+	// A rig placing Get Scaled Delta Time and run by the UAF Control Rig node reads the node's delta, scaled by the play rate above it
+	TEST_METHOD(GetScaledDeltaTime_InARigRunByUAF_ReadsTheScaledDeltaTime)
+	{
+		using namespace UE::UAF::Coverage::ControlRig;
+
+		UControlRigBlueprint* RigBlueprint = MakeLegacyRig(TEXT("CR_ReadsScaledDeltaTime"));
+		ASSERT_THAT(IsNotNull(RigBlueprint, TEXT("Legacy Control Rig blueprint created")));
+		ON_SCOPE_EXIT { DiscardLegacyRig(RigBlueprint); };
+		ASSERT_THAT(IsTrue(AddScaledDeltaTimeReader(RigBlueprint), TEXT("The rig's Forwards Solve writes Get Scaled Delta Time to variables")));
+		FKismetEditorUtilities::CompileBlueprint(RigBlueprint);
+
+		const FScaledDeltaTimeRun Run = RunRigUnderAPlayRate(RigBlueprint->GeneratedClass, 2.0f);
+		ASSERT_THAT(IsTrue(Run.bRigCreated, TEXT("The node creates a rig instance")));
+		ASSERT_THAT(IsTrue(Run.bHasDataSource, TEXT("A rig that reads the scaled delta time gets its data source")));
+		ASSERT_THAT(IsTrue(Run.bObservedValid, TEXT("Get Scaled Delta Time finds the data source")));
+		ASSERT_THAT(IsNear(ScaledDeltaTimeFrameDelta * 2.0f, Run.ObservedDelta, UE_KINDA_SMALL_NUMBER,
+			TEXT("Get Scaled Delta Time reads the delta scaled by the play rate")));
+	}
+
+	// A rig run outside UAF has no data source, so the node returns 0 and false rather than a value that looks valid
+	TEST_METHOD(GetScaledDeltaTime_InARigNotRunByUAF_ReturnsZero)
+	{
+		using namespace UE::UAF::Coverage::ControlRig;
+
+		UControlRigBlueprint* RigBlueprint = MakeLegacyRig(TEXT("CR_ScaledDeltaTimeWithoutUAF"));
+		ASSERT_THAT(IsNotNull(RigBlueprint, TEXT("Legacy Control Rig blueprint created")));
+		ON_SCOPE_EXIT { DiscardLegacyRig(RigBlueprint); };
+		ASSERT_THAT(IsTrue(AddScaledDeltaTimeReader(RigBlueprint), TEXT("The rig's Forwards Solve writes Get Scaled Delta Time to variables")));
+		FKismetEditorUtilities::CompileBlueprint(RigBlueprint);
+
+		TStrongObjectPtr<UControlRig> ControlRig(NewObject<UControlRig>(GetTransientPackage(), RigBlueprint->GeneratedClass));
+		ControlRig->Initialize(true);
+		ControlRig->SetDeltaTime(ScaledDeltaTimeFrameDelta);
+		ControlRig->Evaluate_AnyThread();
+
+		// The variables are private, so read through reflection rather than the rig's public variables
+		const FFloatProperty* DeltaProperty = FindFProperty<FFloatProperty>(ControlRig->GetClass(), ObservedDeltaName);
+		const FBoolProperty* ValidProperty = FindFProperty<FBoolProperty>(ControlRig->GetClass(), ObservedValidName);
+		ASSERT_THAT(IsNotNull(DeltaProperty, TEXT("The rig has the delta time variable")));
+		ASSERT_THAT(IsNotNull(ValidProperty, TEXT("The rig has the valid variable")));
+		ASSERT_THAT(IsFalse(ValidProperty->GetPropertyValue_InContainer(ControlRig.Get()), TEXT("Without UAF there is no scaled delta time")));
+		ASSERT_THAT(IsNear(0.0f, DeltaProperty->GetPropertyValue_InContainer(ControlRig.Get()), UE_KINDA_SMALL_NUMBER,
+			TEXT("Get Scaled Delta Time returns 0")));
+	}
+
+	// End to end in a System on a time dilated actor: the rig advances at the clock delta time, which has the actor's time dilation
+	// but not the play rate above the Control Rig node, and Get Scaled Delta Time reads the delta with the play rate applied
+	TEST_METHOD(ControlRigInASystem_AdvancesAtTheClockDeltaTime_AndReadsTheScaledDeltaTime)
+	{
+		using namespace UE::UAF;
+		using namespace UE::UAF::Coverage::ControlRig;
+		using namespace UE::UAF::Coverage::RigEval;
+
+		constexpr float TimeDilation = 0.5f;
+		constexpr float PlayRate = 2.0f;
+
+		USkeletalMesh* Mesh = LoadCubeMesh();
+		ASSERT_THAT(IsNotNull(Mesh, TEXT("SkeletalCube must load")));
+		TStrongObjectPtr<UAnimSequence> Sequence(MakeAnimatedSequence(Mesh->GetSkeleton(), TEXT("UAFCovCRClockDeltaTime")));
+
+		UControlRigBlueprint* RigBlueprint = MakeLegacyRig(TEXT("CR_ClockDeltaTimeInASystem"));
+		ASSERT_THAT(IsNotNull(RigBlueprint, TEXT("Legacy Control Rig blueprint created")));
+		ON_SCOPE_EXIT { DiscardLegacyRig(RigBlueprint); };
+		ASSERT_THAT(IsTrue(AddScaledDeltaTimeReader(RigBlueprint), TEXT("The rig's Forwards Solve writes Get Scaled Delta Time to variables")));
+		FKismetEditorUtilities::CompileBlueprint(RigBlueprint);
+
+		TInstancedStruct<FUAFAnimNodeDesc> RigNode;
+		FUAFControlRigModifierDesc& RigDesc = RigNode.InitializeAs<FUAFControlRigModifierDesc>();
+		RigDesc.Input = MakeSequencePlayer(Sequence.Get(), 0.0f);
+		RigDesc.SetControlRigReference(FControlRigAssetStrongReference(TSubclassOf<UControlRig>(RigBlueprint->GeneratedClass)));
+
+		TInstancedStruct<FUAFAnimNodeDesc> Tree;
+		FUAFScalePlayRateNodeDesc& ScalePlayRateDesc = Tree.InitializeAs<FUAFScalePlayRateNodeDesc>();
+		ScalePlayRateDesc.PlayRateMultiplier.SetConstantValue(PlayRate);
+		ScalePlayRateDesc.Input = MoveTemp(RigNode);
+
+		FEvalWorld EvalWorld;
+		ASSERT_THAT(IsTrue(EvalWorld.Init(TEXT("UAFCovCRClockDeltaTime"))));
+		const FAnimatedActor Animated = EvalWorld.Spawn(Mesh, Tree);
+		ASSERT_THAT(IsNotNull(Animated.UAF));
+		Animated.Actor->CustomTimeDilation = TimeDilation;
+		EvalWorld.Tick(3, ScaledDeltaTimeFrameDelta);
+
+		UControlRig* ControlRig = FindControlRigOuteredTo(Animated.UAF);
+		ASSERT_THAT(IsNotNull(ControlRig, TEXT("The System instanced the rig")));
+		// The variables are private, so read through reflection rather than the rig's public variables
+		const FFloatProperty* RigDeltaProperty = FindFProperty<FFloatProperty>(ControlRig->GetClass(), ObservedRigDeltaName);
+		const FFloatProperty* DeltaProperty = FindFProperty<FFloatProperty>(ControlRig->GetClass(), ObservedDeltaName);
+		const FBoolProperty* ValidProperty = FindFProperty<FBoolProperty>(ControlRig->GetClass(), ObservedValidName);
+		ASSERT_THAT(IsNotNull(RigDeltaProperty, TEXT("The rig has the rig delta time variable")));
+		ASSERT_THAT(IsNotNull(DeltaProperty, TEXT("The rig has the delta time variable")));
+		ASSERT_THAT(IsNotNull(ValidProperty, TEXT("The rig has the valid variable")));
+		ASSERT_THAT(IsNear(ScaledDeltaTimeFrameDelta * TimeDilation, RigDeltaProperty->GetPropertyValue_InContainer(ControlRig),
+			UE_KINDA_SMALL_NUMBER, TEXT("The rig advances at the clock delta time: the actor's time dilation, without the play rate")));
+		ASSERT_THAT(IsTrue(ValidProperty->GetPropertyValue_InContainer(ControlRig), TEXT("Get Scaled Delta Time finds the data source")));
+		ASSERT_THAT(IsNear(ScaledDeltaTimeFrameDelta * TimeDilation * PlayRate, DeltaProperty->GetPropertyValue_InContainer(ControlRig),
+			UE_KINDA_SMALL_NUMBER, TEXT("Get Scaled Delta Time reads the clock delta time scaled by the play rate")));
+
+		// The rig's data sources are made on a worker, and one left flagged Async would keep the world alive
+		const TWeakObjectPtr<UWorld> WeakWorld(EvalWorld.World);
+		EvalWorld.Teardown();
+		ASSERT_THAT(IsFalse(WeakWorld.IsValid(), TEXT("The world is collected once torn down")));
+	}
+
+	// Rigs that don't read the scaled delta time pay nothing for it
+	TEST_METHOD(GetScaledDeltaTime_RigWithoutTheNode_GetsNoDataSource)
+	{
+		using namespace UE::UAF::Coverage::ControlRig;
+
+		UControlRigBlueprint* RigBlueprint = MakeLegacyRig(TEXT("CR_IgnoresScaledDeltaTime"));
+		ASSERT_THAT(IsNotNull(RigBlueprint, TEXT("Legacy Control Rig blueprint created")));
+		ON_SCOPE_EXIT { DiscardLegacyRig(RigBlueprint); };
+		FKismetEditorUtilities::CompileBlueprint(RigBlueprint);
+
+		const FScaledDeltaTimeRun Run = RunRigUnderAPlayRate(RigBlueprint->GeneratedClass, 2.0f);
+		ASSERT_THAT(IsTrue(Run.bRigCreated, TEXT("The node creates a rig instance")));
+		ASSERT_THAT(IsFalse(Run.bHasDataSource, TEXT("A rig without Get Scaled Delta Time gets no data source")));
 	}
 
 	// CovID: G4-007 - the same rule for a runtime (UControlRigRuntimeAsset) rig authored through its editor asset.

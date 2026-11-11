@@ -79,6 +79,7 @@ public class UAFCQTestSuite : ModuleRules
 				"AnimGen",
 				"AnimDatabase",
 				"ACLPlugin",
+				"AnimationCore",
 				"ControlRig",
 				"PoseSearch",
 				"UAFPoseSearch",

@@ -452,6 +452,76 @@ namespace UE::UAF::AnimNode::Tests::ControlRigNode
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_UpdateGivesTheRigTheClockDeltaTime,
+		"Animation.UAF.AnimNode.ControlRig.Update.GivesTheRigTheClockDeltaTime",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	// A rig advances at the clock delta time, ignoring the play rates above the Control Rig node, unless
+	// a.UAF.ControlRig.UseScaledDeltaTime asks for the scaled delta. This graph has no System, so its update delta stands in for the clock.
+	bool FControlRigNode_UpdateGivesTheRigTheClockDeltaTime::RunTest(const FString& InParameters)
+	{
+		IConsoleVariable* UseScaledDeltaTime = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UAF.ControlRig.UseScaledDeltaTime"));
+		if (!TestNotNull(TEXT("The Control Rig module registers a.UAF.ControlRig.UseScaledDeltaTime"), UseScaledDeltaTime))
+		{
+			return false;
+		}
+
+		// Set at the priority it already has, so the test does not raise it for the rest of the session
+		const int32 PreviousUseScaledDeltaTime = UseScaledDeltaTime->GetInt();
+		const EConsoleVariableFlags Priority = static_cast<EConsoleVariableFlags>(UseScaledDeltaTime->GetFlags() & ECVF_SetByMask);
+		ON_SCOPE_EXIT
+		{
+			UseScaledDeltaTime->Set(PreviousUseScaledDeltaTime, Priority);
+		};
+
+		const TStrongObjectPtr<UControlRigRuntimeAsset> Asset = MakeRigAsset({});
+
+		FUAFControlRigDesc Desc;
+		Desc.SetControlRigReference(MakeReference(Asset));
+
+		// A unique package per run, as in WritesABoundConstantIntoTheRig
+		const FName HostPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/UAFControlRigNodeTest_ScaledDeltaTime"));
+		TStrongObjectPtr<UPackage> HostObject(CreatePackage(*HostPackageName.ToString()));
+		FUAFAssetInstance AssetInstance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFAnimNodePtr Node;
+
+		constexpr float FrameDelta = 0.1f;
+		constexpr float PlayRate = 2.0f;
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, FrameDelta);
+
+			Node = Desc.CreateInstance(Context);
+			UControlRig* ControlRig = FindControlRigOuteredTo(HostObject.Get());
+			if (TestNotNull(TEXT("The node creates a rig instance"), ControlRig))
+			{
+				FUAFControlRig* ControlRigNode = static_cast<FUAFControlRig*>(Node.GetReference());
+
+				UseScaledDeltaTime->Set(0, Priority);
+				Context.PushPlayRate(PlayRate);
+				ControlRigNode->PreUpdate(Context);
+				Context.PopPlayRate();
+				TestNearlyEqual(TEXT("By default the rig's delta time ignores the play rate"), ControlRig->GetDeltaTime(), FrameDelta,
+					UE_KINDA_SMALL_NUMBER);
+
+				UseScaledDeltaTime->Set(1, Priority);
+				Context.PushPlayRate(PlayRate);
+				ControlRigNode->PreUpdate(Context);
+				Context.PopPlayRate();
+				TestNearlyEqual(TEXT("With UseScaledDeltaTime the rig's delta time is scaled by the play rate"), ControlRig->GetDeltaTime(),
+					FrameDelta * PlayRate, UE_KINDA_SMALL_NUMBER);
+			}
+		}
+
+		// A node must be destroyed inside a live update context
+		{
+			FUAFAnimGraphUpdateContext Context(HostObject.Get(), &AssetInstance, GCReferences, 0.0f);
+			Node = nullptr;
+		}
+
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigNode_ValidateChecksTheRigKind, "Animation.UAF.AnimNode.ControlRig.Validate.ChecksTheRigKind", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	// Each Control Rig descriptor must accept a rig of its own kind and fail the compile for a rig of the

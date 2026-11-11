@@ -50,6 +50,7 @@ struct FModuleEventTickFunction;
 struct FUAFInputVariableContext;
 class FAnimNextModuleImpl;
 class ISystemOutputAdapter;
+class IClockProvider;
 }
 
 namespace UE::UAF::Tests
@@ -67,6 +68,7 @@ struct FUAFImmediateNotifyTests;
 struct FUAFEventParametersTests;
 struct FRigVMUserDefinedEventTraitTests;
 struct FUAFAnimNodeEvalCQTests;
+struct FUAFClockDeltaTimeTests;
 
 namespace UE::UAF
 {
@@ -101,6 +103,7 @@ private:
 	friend struct ::FUAFEventParametersTests;
 	friend struct ::FRigVMUserDefinedEventTraitTests;
 	friend struct ::FUAFAnimNodeEvalCQTests;
+	friend struct ::FUAFClockDeltaTimeTests;
 	friend UEntitySkeletonModifierStackImpl;
 	friend FEntitySkeletonModifierSystemFragment;
 	friend FMeshEntityComponentImpl_Skinned;
@@ -142,6 +145,10 @@ private:
 	// reference pose/LOD and drives the adapter's output. Used to run a system as a modifier-stack layer.
 	// Should be called only from the game thread.
 	UE_API void BindOutputToAdapter(UE::UAF::ISystemOutputAdapter& InAdapter) const;
+
+	// Bind this system to the clock its host supplies, which its events then run on. The provider must outlive the system.
+	// Should be called only from the game thread, before the system first runs.
+	UE_API void BindClockToProvider(const UE::UAF::IClockProvider& InProvider) const;
 
 	// Enables or disables the system
 	// This operation is deferred until just before the next world tick (FWorldDelegates::OnWorldPreActorTick)
@@ -198,6 +205,7 @@ private:
 	// (including the system's own ticking), and the caller must keep the system alive for the call. The caller is responsible
 	// for ordering against the system's own tick and for any locking; nothing here checks for it.
 	// @param	InEventName		The entry to run
+	// @param	InDeltaTime		The clock delta time for this event call, with actor time scaling applied
 	// @return true if the event ran. False if the system is invalid, has not run its Initialize event yet, or has no entry named InEventName.
 	UE_API bool RunEventByName_ThreadUnsafe(FName InEventName, float InDeltaTime) const;
 
