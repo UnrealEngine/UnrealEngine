@@ -231,14 +231,6 @@ namespace UE::AIAssistant
 			// so do the messages telling the agent its results are kept under these ids;
 			// without this they would all read as absent.
 			Shared->Outcomes = MoveTemp(Spent->Outcomes);
-			// The spent toolset's timers would fire into nothing once it goes.
-			for (TPair<FString, FHeldOutcomes>& Held : Spent->HeldOutcomes)
-			{
-				FTSTicker::RemoveTicker(Held.Value.DebounceTicker);
-				Held.Value.DebounceTicker.Reset();
-			}
-			Shared->HeldOutcomes = MoveTemp(Spent->HeldOutcomes);
-			Shared->RestartIdleOutcomeDebounces();
 		}
 		// Overwrites the entry this replaces, so there is nothing to remove above.
 		SharedToolsets().Add(&Registry, Shared);
@@ -253,7 +245,6 @@ namespace UE::AIAssistant
 				return !Attached.IsValid() || Attached.Pin() == Application;
 			});
 		Applications.Add(Application.ToWeakPtr());
-		RestartIdleOutcomeDebounces();
 	}
 
 	void FToolCallToolset::RecordOutcome(
@@ -268,55 +259,11 @@ namespace UE::AIAssistant
 		Outcome.Result = Result.HasError() ? Result.GetError() : Result.GetValue();
 	}
 
-	void FToolCallToolset::HoldOutcome(
+	void FToolCallToolset::SendOutcome(
 		const FString& ConversationId, TArray<FMessageContent>&& Content)
 	{
-		FHeldOutcomes& Held = HeldOutcomes.FindOrAdd(ConversationId);
-		Held.Content.Append(MoveTemp(Content));
-		RestartOutcomeDebounce(ConversationId, Held);
-	}
-
-	void FToolCallToolset::RestartOutcomeDebounce(
-		const FString& ConversationId, FHeldOutcomes& Held)
-	{
-		FTSTicker::RemoveTicker(Held.DebounceTicker);
-		Held.DebounceTicker = FTSTicker::GetCoreTicker().AddTicker(
-			FTickerDelegate::CreateLambda(
-				[WeakThis = AsWeak(), ConversationId](float) -> bool
-				{
-					const TSharedPtr<FToolCallToolset> This = WeakThis.Pin();
-					if (This)
-					{
-						This->SendHeldOutcomes(ConversationId);
-					}
-					return false;
-				}),
-			OutcomeDebounceSeconds);
-	}
-
-	void FToolCallToolset::RestartIdleOutcomeDebounces()
-	{
-		for (TPair<FString, FHeldOutcomes>& Held : HeldOutcomes)
-		{
-			if (!Held.Value.DebounceTicker.IsValid())
-			{
-				RestartOutcomeDebounce(Held.Key, Held.Value);
-			}
-		}
-	}
-
-	void FToolCallToolset::SendHeldOutcomes(const FString& ConversationId)
-	{
-		FHeldOutcomes* Held = HeldOutcomes.Find(ConversationId);
-		if (!Held)
-		{
-			return;
-		}
-		// This ticker is the one firing, and it removes itself by returning false.
-		Held->DebounceTicker.Reset();
-
-		// The newest, because a reconnect attaches the replacement before it releases the
-		// application it replaces.
+		// A reconnect attaches the replacement before releasing the original application.
+		// Select the replacement so delivery uses the active page.
 		TSharedPtr<FWebApplication> Application;
 		for (int32 Index = Applications.Num() - 1; Index >= 0 && !Application; --Index)
 		{
@@ -324,12 +271,14 @@ namespace UE::AIAssistant
 		}
 		if (!Application)
 		{
-			// Kept for the next application to attach, which restarts the timer.
+			// The completion callback keeps the reporting application alive during this call.
+			// That application detaches from this toolset in its destructor.
+			UE_LOGF(LogAIAssistant, Warning,
+				"%d backgrounded tool call outcome(s) for conversation '%ls' were dropped: "
+				"no assistant application is attached",
+				Content.Num(), *ConversationId);
 			return;
 		}
-
-		TArray<FMessageContent> Content = MoveTemp(Held->Content);
-		HeldOutcomes.Remove(ConversationId);
 		Application->SendBackgroundedOutcomes(ConversationId, MoveTemp(Content));
 	}
 

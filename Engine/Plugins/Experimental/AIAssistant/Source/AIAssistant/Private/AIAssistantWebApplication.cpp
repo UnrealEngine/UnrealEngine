@@ -1195,21 +1195,9 @@ namespace UE::AIAssistant
 			}
 		}
 
-		// Already answered as aborted when a stop reached it while its tool was still
-		// running, and the conversation takes one response per call. Posting into it would
-		// put a user message in after that answer: the frontend answers a user message by
-		// starting another generation, so a user's stop would undo itself, and the update
-		// that message carries clears the conversation's cancellation so Dispatch stops
-		// vetoing that generation's calls.
-		//
-		// Both stops arrive here the same way, through Answer - the user's, and the agent's
-		// on a call still inside its blocking window, which CancelRecord answers because it
-		// had not been answered yet. The one that does not is a call the agent stops after
-		// it backgrounded: the window answered that one, so Answer leaves it alone, it is
-		// not aborted, and its outcome is still owed and falls through to the report below.
-		// A user's stop cannot reach a backgrounded call at all. What the tool produced is
-		// kept above whenever anything can read it back, which is the same condition the
-		// message would have used to decide whether to carry it.
+		// Calls aborted during their blocking window already received a terminal response.
+		// A call cancelled after backgrounding still reports completion because its earlier
+		// response only described running work.
 		if (bWasAborted)
 		{
 			UE_LOGF(LogAIAssistant, Verbose,
@@ -1233,19 +1221,9 @@ namespace UE::AIAssistant
 			TEXT("Tool call '%s' settled as backgrounded with backgrounding disabled"),
 			*ToolName);
 
-		// Reported even when the user stopped the generation this call was made in. Doing so
-		// is answered as a message, which starts another generation, so a tool landing after
-		// a stop can set the conversation going again. That is accepted rather than guarded
-		// against: holding the report back needs the editor to know the stop still stands
-		// when the tool lands, minutes later, and it cannot. The conversation's cancellation
-		// is cleared by the re-fetch the frontend makes immediately after a stop, and nothing
-		// marks a resume, so every test for it is wrong in one direction or the other -
-		// reporting into a stopped conversation, or silently dropping a report the agent was
-		// told to expect. Reporting is the one that loses nothing.
-		//
-		// Held on the toolset rather than sent: with no call left open, the frontend starts a
-		// generation for the first outcome it is given, so outcomes landing close together
-		// would each start one. Without a toolset there is nothing to hold it on.
+		// Report completion immediately. The frontend batches outcomes until the active
+		// stream and open tool calls finish. After a stop or failed turn, queued outcomes
+		// wait for the next prompt. Otherwise an idle conversation can start a turn at once.
 		FAddMessageToConversationOptions Outcome = CreateBackgroundedToolOutcomeMessage(
 			ToolName, ToolCallId, ConversationId, ToolResult, CanFetchToolCallResults());
 		if (!ToolCallToolset)
@@ -1254,10 +1232,10 @@ namespace UE::AIAssistant
 			return;
 		}
 		UE_LOGF(LogAIAssistant, Verbose,
-			"Backgrounded tool call '%ls' (id %ls) finished; holding its outcome for "
+			"Backgrounded tool call '%ls' (id %ls) finished; reporting its outcome to "
 			"conversation '%ls'",
 			*ToolName, *ToolCallId, *ConversationId);
-		ToolCallToolset->HoldOutcome(ConversationId, MoveTemp(Outcome.Message.MessageContent));
+		ToolCallToolset->SendOutcome(ConversationId, MoveTemp(Outcome.Message.MessageContent));
 	}
 
 	void FWebApplication::SendBackgroundedOutcomes(

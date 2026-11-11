@@ -24,17 +24,22 @@ namespace UE::AIAssistant
 		const FString& ToolName, const FString& ToolCallId, const FString& ConversationId,
 		bool bResultCanBeFetched);
 
+	/** Protocol name for a backgrounded call's completion event. */
+	inline constexpr const TCHAR* ToolOutcomeEventName = TEXT("tool_outcome");
+
 	/**
-	 * Report the outcome of a tool call that was already answered as backgrounded.
+	 * Build a hidden user message containing one tool_outcome event.
 	 *
-	 * A hidden user message rather than a tool response, because a tool call is
-	 * answered exactly once and this call's answer has been sent.
+	 * The original call already received its running response. The event reports
+	 * completion without requesting a tool response.
 	 *
-	 * @param bResultCanBeFetched Whether a tool the agent is offered can read the kept
-	 *        result back by id. Offered, not merely registered: a project allow-list can
-	 *        leave the toolset registered with every tool in it filtered out. False carries
-	 *        the result in the message instead, which is the only way it reaches the agent
-	 *        at all when nothing can be asked for it.
+	 * @param ToolName The name of the tool that completed.
+	 * @param ToolCallId The completed call's ID, included in the event's arguments.
+	 * @param ConversationId The ID of the conversation that made the call.
+	 * @param ToolResult The tool's result or error.
+	 * @param bResultCanBeFetched Whether an offered tool can retrieve the stored result by ID.
+	 *        Project filtering can exclude a registered tool from the agent's schema.
+	 *        When false, the event includes the result or error.
 	 */
 	FAddMessageToConversationOptions CreateBackgroundedToolOutcomeMessage(
 		const FString& ToolName, const FString& ToolCallId,

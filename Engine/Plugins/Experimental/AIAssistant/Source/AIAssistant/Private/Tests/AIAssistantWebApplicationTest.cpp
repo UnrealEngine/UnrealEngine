@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/Array.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
@@ -30,6 +31,7 @@
 #include "AIAssistantMessageUtils.h"
 #include "AIAssistantMessages.h"
 #include "AIAssistantToolCallToolset.h"
+#include "AIAssistantToolResponse.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
@@ -61,6 +63,21 @@ namespace UE::AIAssistant
 		MessageContentItem.Content.Emplace<FTextMessageContent>();
 		MessageContentItem.Content.Get<FTextMessageContent>().Text = TEXT("hello");
 		return Options;
+	}
+
+	// Parse a tool_outcome event's arguments. Return null for other content or invalid JSON.
+	static TSharedPtr<FJsonObject> ParseToolOutcomeArguments(const FMessageContent& Content)
+	{
+		const FToolCallContent* Event = Content.Content.TryGet<FToolCallContent>();
+		if (!Event || Event->Name != ToolOutcomeEventName)
+		{
+			return nullptr;
+		}
+		TSharedPtr<FJsonObject> Arguments;
+		const TSharedRef<TJsonReader<>> Reader =
+			TJsonReaderFactory<>::Create(Event->ArgumentsRawJson);
+		FJsonSerializer::Deserialize(Reader, Arguments);
+		return Arguments;
 	}
 
 	// Create a navigation request for opening a link in the main frame.
@@ -3162,7 +3179,7 @@ namespace UE::AIAssistant
 				Parsed->GetStringField(TEXT("detail")).Contains(QuotedToolName));
 		});
 
-		It(TEXT("reports a backgrounded call's outcome as hidden context when it lands"), [this]
+		It(TEXT("reports a backgrounded call's outcome as a hidden tool_outcome event"), [this]
 		{
 			WebApplication->ProcessToolCallContent(
 				MakeToolCallContent(
@@ -3172,20 +3189,39 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 
 			if (!TestEqual(TEXT("OneOutcomeMessage"),
-				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
 			const FMessageContent& Content =
 				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
-			(void)TestEqual(TEXT("IsText"), Content.ContentType, EMessageContentType::Text);
-			(void)TestFalse(TEXT("HiddenFromUser"), Content.bVisibleToUser);
-			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
-			if (!TestNotNull(TEXT("Text"), Text)) return;
-			(void)TestTrue(TEXT("NamesTheTool"),
-				Text->Text.Contains(TEXT("Sandwich.SpreadPeanutButter")));
-			(void)TestTrue(TEXT("SaysItFinished"), Text->Text.Contains(TEXT("finished")));
-			(void)TestTrue(TEXT("SaysItSucceeded"), Text->Text.Contains(TEXT("succeeded")));
+			TestEqual(TEXT("IsToolCall"), Content.ContentType, EMessageContentType::ToolCall);
+			TestFalse(TEXT("HiddenFromUser"), Content.bVisibleToUser);
+			const FToolCallContent* Event = Content.Content.TryGet<FToolCallContent>();
+			if (!TestNotNull(TEXT("Event"), Event))
+			{
+				return;
+			}
+			// The literal checks the protocol name independently of the implementation's constant.
+			TestEqual(TEXT("Name"), Event->Name, FString(TEXT("tool_outcome")));
+			TestFalse(TEXT("WithoutAToolCallId"), Event->ToolCallId.IsSet());
+			TestTrue(TEXT("ResponseNotRequired"),
+				Event->ResponseRequired.IsSet() && !Event->ResponseRequired.GetValue());
+
+			const TSharedPtr<FJsonObject> Arguments = ParseToolOutcomeArguments(Content);
+			if (!TestTrue(TEXT("ArgumentsAreJson"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestEqual(TEXT("NamesTheCall"),
+				Arguments->GetStringField(TEXT("toolCallId")), MakeToolCallId(1, 1));
+			TestEqual(TEXT("NamesTheTool"),
+				Arguments->GetStringField(TEXT("toolName")),
+				FString(TEXT("Sandwich.SpreadPeanutButter")));
+			TestTrue(TEXT("Succeeded"), Arguments->GetBoolField(TEXT("succeeded")));
+			TestFalse(TEXT("WithoutTheResult"), Arguments->HasField(TEXT("result")));
 		});
 
 		It(TEXT("answers every unfinished call when the page resets"), [this]
@@ -3483,11 +3519,7 @@ namespace UE::AIAssistant
 
 		It(TEXT("still reports a backgrounded call's outcome after the user stops"), [this]
 		{
-			// The stop never reached this call, so nothing about it was answered by the
-			// stop and its outcome is still owed. Reporting does start another generation,
-			// because the frontend answers a message with one - accepted, because the
-			// alternative needs the editor to know the stop still stands when the tool
-			// lands, and nothing tells it that.
+			// The spy records delivery to the page, independently of frontend turn scheduling.
 			WebApplication->ProcessMessage(
 				MakeAgentToolCallMessage(1, {
 					MakeToolCallContent(
@@ -3499,7 +3531,6 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 
 			TestEqual(TEXT("OutcomeStillReported"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 1);
@@ -3548,11 +3579,9 @@ namespace UE::AIAssistant
 			TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
 		});
 
-		It(TEXT("carries the result inline when no tool is registered to fetch it"), [this]
+		It(TEXT("includes the error in the event when no tool is registered to fetch it"),
+			[this]
 		{
-			// Keeping the result out of the message is a saving only while something can
-			// read it back. With no toolset registered there is nothing to ask, so holding
-			// it back would lose it outright - including the error of a failed call.
 			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
 
 			WebApplication->ProcessToolCallContent(
@@ -3569,24 +3598,52 @@ namespace UE::AIAssistant
 			{
 				return;
 			}
-			const FMessageContent& Content =
-				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
-			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
-			if (!TestNotNull(TEXT("Text"), Text) || !Text)
+			const TSharedPtr<FJsonObject> Arguments = ParseToolOutcomeArguments(
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0]);
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
 			{
 				return;
 			}
-			TestTrue(TEXT("CarriesTheError"),
-				Text->Text.Contains(TEXT("Sandwich caught fire")));
+			TestFalse(TEXT("Failed"), Arguments->GetBoolField(TEXT("succeeded")));
+			TestEqual(TEXT("IncludesTheError"),
+				Arguments->GetStringField(TEXT("error")),
+				FString(TEXT("Sandwich caught fire, somehow")));
+		});
+
+		It(TEXT("includes the result in the event when no tool is registered to fetch it"),
+			[this]
+		{
+			FAIAssistantWebApplicationAccessor::DetachToolCallToolset(*WebApplication);
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			if (!TestEqual(TEXT("OneOutcomeMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Arguments = ParseToolOutcomeArguments(
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0]);
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestTrue(TEXT("Succeeded"), Arguments->GetBoolField(TEXT("succeeded")));
+			TestEqual(TEXT("IncludesTheResult"),
+				Arguments->GetStringField(TEXT("result")),
+				FString(FFakeToolset::SUCCESSFUL_RESULT));
 		});
 
 		It(TEXT("reports a backgrounded call the agent stopped"), [this]
 		{
-			// Suppressing the report exists to stop a user's Stop undoing itself: a user
-			// message posted after it restarts generation and clears the cancellation. An
-			// agent stopping one of its own calls cancels no conversation, so that reason
-			// does not apply - and the agent was promised a report it would otherwise have
-			// to poll for.
+			// Cancellation after the running response still permits a completion event.
 			WebApplication->ProcessMessage(
 				MakeAgentToolCallMessage(1, {
 					MakeToolCallContent(
@@ -3599,13 +3656,12 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 
 			TestEqual(TEXT("OutcomeStillReported"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 1);
 		});
 
-		It(TEXT("reports a backgrounded call's failure as hidden context"), [this]
+		It(TEXT("reports a backgrounded call's failure as a tool_outcome event"), [this]
 		{
 			WebApplication->ProcessToolCallContent(
 				MakeToolCallContent(
@@ -3615,21 +3671,22 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 
 			if (!TestEqual(TEXT("OneOutcomeMessage"),
-				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
-			const FMessageContent& Content =
-				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
-			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
-			if (!TestNotNull(TEXT("Text"), Text)) return;
-			(void)TestTrue(TEXT("SaysItFailed"), Text->Text.Contains(TEXT("failed")));
-			TestTrue(TEXT("NamesTheCall"),
-				Text->Text.Contains(MakeToolCallId(1, 1)));
-			// The error itself is kept for the agent to fetch by id rather than pushed into
-			// the conversation, which a large result would otherwise flood.
-			TestFalse(TEXT("WithoutTheError"),
-				Text->Text.Contains(TEXT("Sandwich caught fire")));
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Arguments = ParseToolOutcomeArguments(
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0]);
+			if (!TestTrue(TEXT("IsAToolOutcomeEvent"), Arguments.IsValid()))
+			{
+				return;
+			}
+			TestFalse(TEXT("Failed"), Arguments->GetBoolField(TEXT("succeeded")));
+			TestEqual(TEXT("NamesTheCall"),
+				Arguments->GetStringField(TEXT("toolCallId")), MakeToolCallId(1, 1));
+			TestFalse(TEXT("WithoutTheError"), Arguments->HasField(TEXT("error")));
 		});
 
 		It(TEXT("completes staging when a backgrounded tool actually finishes"), [this]
@@ -3686,7 +3743,6 @@ namespace UE::AIAssistant
 			WebApplication->AddUserMessageToConversationCalls.Reset();
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 
 			if (!TestEqual(TEXT("OneOutcomeMessage"),
 				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
@@ -3700,8 +3756,7 @@ namespace UE::AIAssistant
 
 		It(TEXT("warns when a backgrounded call's outcome cannot be delivered"), [this]
 		{
-			// The outcome is a backgrounded call's only channel, so a dropped delivery must
-			// not be silent.
+			// Delivery failures must be visible in the editor log.
 			WebApplication->ProcessToolCallContent(
 				MakeToolCallContent(
 					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
@@ -3715,7 +3770,6 @@ namespace UE::AIAssistant
 				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
 
 			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-			FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
 		});
 
 		Describe(TEXT("when backgrounded outcomes land"), [this]
@@ -3732,45 +3786,19 @@ namespace UE::AIAssistant
 				WebApplication->AddUserMessageToConversationCalls.Reset();
 			});
 
-			It(TEXT("holds an outcome until the debounce delay passes"), [this]
+			It(TEXT("sends each outcome as soon as its call finishes"), [this]
 			{
+				// Assert delivery before advancing the ticker to detect an added delay.
 				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-				FTSTicker::GetCoreTicker().Tick(
-					FToolCallToolset::OutcomeDebounceSeconds - 0.5f);
 
-				TestEqual(TEXT("HeldInsideTheDelay"),
-					WebApplication->AddUserMessageToConversationCalls.Num(), 0);
-
-				FTSTicker::GetCoreTicker().Tick(1.0f);
-
-				TestEqual(TEXT("SentOnceTheDelayPassed"),
+				TestEqual(TEXT("FirstSentOnLanding"),
 					WebApplication->AddUserMessageToConversationCalls.Num(), 1);
-			});
 
-			It(TEXT("sends outcomes that land within the debounce delay as one message"), [this]
-			{
-				const float MostOfTheDelay =
-					FToolCallToolset::OutcomeDebounceSeconds - 1.0f;
-
-				ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-				FTSTicker::GetCoreTicker().Tick(MostOfTheDelay);
 				FindToolCallPromise(TEXT("SpreadJelly"))->SetValue(
 					MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-				FTSTicker::GetCoreTicker().Tick(MostOfTheDelay);
 
-				TestEqual(TEXT("HeldPastTheFirstOutcomesDelay"),
-					WebApplication->AddUserMessageToConversationCalls.Num(), 0);
-
-				FTSTicker::GetCoreTicker().Tick(1.5f);
-
-				if (!TestEqual(TEXT("OneMessage"),
-					WebApplication->AddUserMessageToConversationCalls.Num(), 1))
-				{
-					return;
-				}
-				const FMessage& Posted =
-					WebApplication->AddUserMessageToConversationCalls[0].Message;
-				TestEqual(TEXT("CarriesBothOutcomes"), Posted.MessageContent.Num(), 2);
+				TestEqual(TEXT("SecondSentOnLanding"),
+					WebApplication->AddUserMessageToConversationCalls.Num(), 2);
 			});
 		});
 
@@ -5650,14 +5678,12 @@ void FAIAssistantToolCallToolsetSpec::Define()
 			FFakeToolset::SUCCESSFUL_RESULT);
 	});
 
-	It(TEXT("sends a held outcome through the application that replaced its own"), [this]
+	It(TEXT("sends an outcome through the application that is replacing its own"), [this]
 	{
 		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
 		FTSTicker::GetCoreTicker().Tick(10.0f);
-		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
-		// A reconnect inside the debounce delay: the replacement attaches before the
-		// application that landed the outcome is released.
+		// Both applications remain alive when the call finishes.
 		FSpyWebApplicationWithTracker Replacement(*this, FString());
 		Replacement.WebApplication->SetRegistry(Registry);
 		if (!TestTrue(TEXT("ReplacementInitialized"), Replacement.EnsureInitialized()))
@@ -5666,11 +5692,11 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		}
 		Replacement.WebApplication->bCallBaseAddUserMessageToConversation = false;
 		Replacement.WebApplication->RegisterToolCallToolset();
-		WebApplication.Reset();
-		Tracker.Reset();
+		WebApplication->AddUserMessageToConversationCalls.Reset();
+		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
 
-		FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
-
+		TestEqual(TEXT("NotSentByTheReplacedApplication"),
+			WebApplication->AddUserMessageToConversationCalls.Num(), 0);
 		if (!TestEqual(TEXT("SentByTheReplacement"),
 			Replacement.WebApplication->AddUserMessageToConversationCalls.Num(), 1))
 		{
@@ -5679,38 +5705,7 @@ void FAIAssistantToolCallToolsetSpec::Define()
 		TestEqual(TEXT("IsTheOutcome"),
 			Replacement.WebApplication->AddUserMessageToConversationCalls[0]
 				.Message.MessageContent[0].ContentType,
-			EMessageContentType::Text);
-	});
-
-	It(TEXT("keeps a held outcome for the next application when none is attached"), [this]
-	{
-		DispatchCall(1, TEXT("SpreadPeanutButter"), TEXT("conv-1"));
-		FTSTicker::GetCoreTicker().Tick(10.0f);
-		PeanutButterCall->EmplaceValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-
-		// Closing the assistant tab inside the debounce delay leaves nothing to send through
-		// when it runs out.
-		Toolset.Reset();
-		WebApplication.Reset();
-		Tracker.Reset();
-		FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
-
-		FSpyWebApplicationWithTracker Replacement(*this, FString());
-		Replacement.WebApplication->SetRegistry(Registry);
-		if (!TestTrue(TEXT("ReplacementInitialized"), Replacement.EnsureInitialized()))
-		{
-			return;
-		}
-		Replacement.WebApplication->bCallBaseAddUserMessageToConversation = false;
-		Replacement.WebApplication->RegisterToolCallToolset();
-
-		TestEqual(TEXT("HeldUntilTheDelayRestarts"),
-			Replacement.WebApplication->AddUserMessageToConversationCalls.Num(), 0);
-
-		FTSTicker::GetCoreTicker().Tick(FToolCallToolset::OutcomeDebounceSeconds);
-
-		TestEqual(TEXT("SentByTheReplacement"),
-			Replacement.WebApplication->AddUserMessageToConversationCalls.Num(), 1);
+			EMessageContentType::ToolCall);
 	});
 
 	It(TEXT("leaves a toolset that still has an application holding its own results"), [this]

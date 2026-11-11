@@ -85,35 +85,35 @@ namespace UE::AIAssistant
 		Options.Message.MessageRole = EMessageRole::User;
 		FMessageContent& MessageContent = Options.Message.MessageContent.Emplace_GetRef();
 		MessageContent.bVisibleToUser = false;
-		MessageContent.ContentType = EMessageContentType::Text;
-		MessageContent.Content.Emplace<FTextMessageContent>();
+		MessageContent.ContentType = EMessageContentType::ToolCall;
+		MessageContent.Content.Emplace<FToolCallContent>();
 
-		// Says that the call finished and how it went, but not what it produced: a tool's
-		// result can be large and the agent may not need it, so it stays in the editor under
-		// the call's id rather than being pushed into every conversation that backgrounds
-		// one. The id is named rather than the tool that reads it, because which tools can
-		// act on an id depends on what is registered.
-		//
-		// Unless nothing can read it back, in which case the result goes in the message
-		// after all. Keeping it out is a saving only while it is still reachable; with no
-		// tool to ask, holding it back would lose it - including the error a failed call
-		// reported, which is the one the agent most needs.
-		FString& Text = MessageContent.Content.Get<FTextMessageContent>().Text;
-		if (bResultCanBeFetched)
+		const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+		Arguments->SetStringField(TEXT("toolCallId"), ToolCallId);
+		Arguments->SetStringField(TEXT("toolName"), ToolName);
+		Arguments->SetBoolField(TEXT("succeeded"), ToolResult.HasValue());
+		// Fetchable results stay in the editor to keep large payloads out of model context.
+		// Otherwise the event is the agent's only way to receive the result or error.
+		if (!bResultCanBeFetched)
 		{
-			Text = FString::Printf(
-				TEXT("The backgrounded tool call '%s' (id %s) has finished. It %s. Its "
-					"result is kept in the editor under that id."),
-				*ToolName, *ToolCallId,
-				ToolResult.HasValue() ? TEXT("succeeded") : TEXT("failed"));
-			return Options;
+			if (ToolResult.HasValue())
+			{
+				Arguments->SetStringField(TEXT("result"), ToolResult.GetValue());
+			}
+			else
+			{
+				Arguments->SetStringField(TEXT("error"), ToolResult.GetError());
+			}
 		}
-		Text = FString::Printf(
-			TEXT("The backgrounded tool call '%s' (id %s) has finished. It %s"),
-			*ToolName, *ToolCallId,
-			ToolResult.HasValue()
-				? *FString::Printf(TEXT("succeeded with result: %s"), *ToolResult.GetValue())
-				: *FString::Printf(TEXT("failed with error: %s"), *ToolResult.GetError()));
+
+		// The event identifies the completed call in its arguments. TCS requires an unset
+		// outer ToolCallId and an explicit ResponseRequired=false for the event itself.
+		FToolCallContent& Event = MessageContent.Content.Get<FToolCallContent>();
+		Event.Name = ToolOutcomeEventName;
+		Event.ResponseRequired.Emplace(false);
+		const TSharedRef<TJsonWriter<>> Writer =
+			TJsonWriterFactory<>::Create(&Event.ArgumentsRawJson);
+		FJsonSerializer::Serialize(Arguments, Writer);
 		return Options;
 	}
 }
