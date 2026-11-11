@@ -18,7 +18,7 @@ public:
 	void Initialize(const TSharedRef<FGenericWindowDefinition>& InDefinition, bool bShowImmediately);
 
 	virtual void ReshapeWindow(int32 X, int32 Y, int32 Width, int32 Height) override;
-	/** Marks the window destroyed: it stays in the application's list, but is no longer the canvas's window */
+	/** Marks the window destroyed: it is no longer the canvas's window (its SWindow may hold it a little longer) */
 	virtual void Destroy() override { bDestroyed = true; }
 	virtual bool GetFullScreenInfo(int32& X, int32& Y, int32& Width, int32& Height) const override;
 	virtual void Show() override { bIsVisible = true; }
@@ -81,7 +81,9 @@ public:
 	/** Pointer lock follows Slate: on for high-precision (captured, hidden-cursor) input, off when a cursor is shown */
 	virtual void SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow) override;
 	virtual bool IsUsingHighPrecisionMouseMode() const override { return bHighPrecisionMouse; }
-	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
+	/** None: every window draws into the one canvas and only Slate knows where each is and which is on top, so Slate finds
+	 *  the window under the pointer itself (a native window named here would be the only one Slate hit-tests) */
+	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override { return nullptr; }
 	virtual FModifierKeysState GetModifierKeys() const override;
 	virtual EWindowTransparency GetWindowTransparencySupport() const override { return EWindowTransparency::None; }
 	virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
@@ -117,7 +119,6 @@ private:
 	 *  replaces it, and only after it is destroyed does the next such window take over (a game window made again) */
 	TWeakPtr<FWasmWindow> CanvasWindow;
 
-	TArray<TSharedRef<FWasmWindow>> Windows;
 	TSharedPtr<class FWasmGamepad> Gamepad;
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
 	bool bHasLoadedInputPlugins = false;

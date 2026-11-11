@@ -560,7 +560,8 @@ void FWasmApplication::InitializeWindow(const TSharedRef<FGenericWindow>& InWind
 {
 	const TSharedRef<FWasmWindow> Window = StaticCastSharedRef<FWasmWindow>(InWindow);
 	Window->Initialize(InDefinition, bShowImmediately);
-	Windows.Add(Window);
+	// The application keeps no list of windows: each one lives as long as its SWindow holds it, so a destroyed one (a closed
+	// menu or tooltip) goes away with its SWindow
 	// The canvas's window is remembered: the first Normal, regular window, until it is destroyed (then the next one, a game
 	// window made again). It gets one size check on the next pump: a turn of the phone before the resize callback was
 	// registered (its event had no listener) or before this window existed left the canvas and the window at the page's first
@@ -583,11 +584,6 @@ TSharedPtr<FGenericWindow> FWasmApplication::GetCanvasWindow() const
 {
 	const TSharedPtr<FWasmWindow> Window = CanvasWindow.Pin();
 	return (Window.IsValid() && !Window->bDestroyed) ? TSharedPtr<FGenericWindow>(Window) : TSharedPtr<FGenericWindow>();
-}
-
-TSharedPtr<FGenericWindow> FWasmApplication::GetWindowUnderCursor()
-{
-	return Windows.Num() > 0 ? TSharedPtr<FGenericWindow>(Windows.Last()) : TSharedPtr<FGenericWindow>();
 }
 
 FModifierKeysState FWasmApplication::GetModifierKeys() const
@@ -632,7 +628,9 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 	// The first events always (a boot log shows input arrived), every event with Wasm.InputLog 1
 	static int32 Logged = 0;
 	const bool bLogAll = CVarWasmInputLog.GetValueOnGameThread() != 0;
-	const TSharedPtr<FGenericWindow> Window = GetWindowUnderCursor();
+	// Mouse-down and touch-start events name no window: Slate finds the window under the pointer (GetWindowUnderCursor), and
+	// the window handed to these only goes to SetCapture, which this application leaves as GenericApplication's no-op
+	const TSharedPtr<FGenericWindow> NoWindow;
 	for (const FEvent& Event : Events)
 	{
 		switch (Event.Type)
@@ -669,7 +667,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		case FEvent::EType::MouseDown:
 			bMouseSeen = true;
 			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
-			MessageHandler->OnMouseDown(Window, MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
+			MessageHandler->OnMouseDown(NoWindow, MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
 			break;
 		case FEvent::EType::MouseUp:
 			bMouseSeen = true;
@@ -690,7 +688,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			MessageHandler->OnMouseWheel(Event.DY, FVector2D(Event.X, Event.Y));
 			break;
 		case FEvent::EType::TouchStart:
-			MessageHandler->OnTouchStarted(Window, FVector2D(Event.X, Event.Y), 1.0f, Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			MessageHandler->OnTouchStarted(NoWindow, FVector2D(Event.X, Event.Y), 1.0f, Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 			break;
 		case FEvent::EType::TouchMove:
 			MessageHandler->OnTouchMoved(FVector2D(Event.X, Event.Y), 1.0f, Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
