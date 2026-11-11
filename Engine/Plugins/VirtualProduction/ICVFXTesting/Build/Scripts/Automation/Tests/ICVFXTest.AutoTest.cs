@@ -43,11 +43,6 @@ namespace ICVFXTest
 			return base.GetConfiguration().Nanite;
 		}
 
-		public ICVFXTestConfig GetBaseConfiguration()
-		{
-			return base.GetConfiguration();
-		}
-
 		public virtual string GetDisplayConfigPath()
 		{
 			return base.GetConfiguration().DisplayConfigPath;
