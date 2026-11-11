@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
 #include "MockDataStream.h"
@@ -45,6 +48,21 @@ private:
 protected:
 	void AddMockDataStreamDefinition(bool bValid = true);
 	UMockDataStream* CreateMockStream(const UMockDataStream::FFunctionCallSetup* Setup = nullptr);
+
+	struct FMockStreamSpec
+	{
+		FName Name;
+		bool bIndependent = false;
+		FName RateGroup;
+		bool bDynamic = false;
+		UMockDataStream::FFunctionCallSetup Setup;
+	};
+
+	/** Mock streams registered in this order, so with consecutive stream indices. */
+	TArray<UMockDataStream*> CreateMockStreams(TConstArrayView<FMockStreamSpec> Specs);
+
+	/** One BeginWrite, WriteData and EndWrite of the manager in WriteMode at NowSeconds; the packet's record, or nullptr if it wrote nothing. */
+	const FDataStreamRecord* WritePacket(EDataStreamWriteMode WriteMode, double NowSeconds, UDataStream::EWriteResult* OutWriteResult = nullptr, float RoundTripTimeSeconds = 0.0f, float PacketLossRatio = 0.0f, float ConnectionMaxBytesPerSecond = 0.0f);
 	FNetSerializationContext& CreateDataStreamContext();
 	void InitBitStreamReaderFromWriter();
 
@@ -58,7 +76,7 @@ protected:
 	FNetSerializationContext DataStreamContext;
 	FNetBitStreamReader BitStreamReader;
 	FNetBitStreamWriter BitStreamWriter;
-	alignas(16) uint8 BitStreamStorage[128];
+	alignas(16) uint8 BitStreamStorage[2048];
 };
 
 FTestMessage& operator<<(FTestMessage& Ar, const UDataStream::EWriteResult WriteResult);
@@ -216,6 +234,616 @@ UE_NET_TEST_FIXTURE(FTestDataStream, DataStreamGetsUpdateCall)
 	}
 }
 
+/** The independent stream rate settings the tests below expect, whatever the defaults are. */
+class FScopedIndependentRateSettings
+{
+public:
+	static constexpr float InitialBytesPerSecond = 4096.0f;
+	static constexpr float BurstSeconds = 0.1f;
+
+private:
+	FScopedCVar<const TCHAR*> Enable{TEXT("net.Iris.DataStream.Independent.Enable"), TEXT("1"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> InitialRate{TEXT("net.Iris.DataStream.Independent.InitialBytesPerSecond"), TEXT("4096"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> MinRate{TEXT("net.Iris.DataStream.Independent.MinBytesPerSecond"), TEXT("1024"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> MaxRate{TEXT("net.Iris.DataStream.Independent.MaxBytesPerSecond"), TEXT("65536"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> Increase{TEXT("net.Iris.DataStream.Independent.IncreaseBytesPerSecondPerSecond"), TEXT("1024"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> MildDecrease{TEXT("net.Iris.DataStream.Independent.MildDecreaseFactor"), TEXT("0.75"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> SevereDecrease{TEXT("net.Iris.DataStream.Independent.SevereDecreaseFactor"), TEXT("0.5"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> SevereLossRatio{TEXT("net.Iris.DataStream.Independent.SevereLossRatio"), TEXT("0.1"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> SevereRoundTripInflation{TEXT("net.Iris.DataStream.Independent.SevereRoundTripInflation"), TEXT("2"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> Burst{TEXT("net.Iris.DataStream.Independent.BurstSeconds"), TEXT("0.1"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> InFlight{TEXT("net.Iris.DataStream.Independent.MaxPacketsInFlight"), TEXT("64"), "IndependentRateSettings"};
+	FScopedCVar<const TCHAR*> MinWrite{TEXT("net.Iris.DataStream.Independent.MinWriteBytes"), TEXT("0"), "IndependentRateSettings"};
+};
+
+static UMockDataStream::FFunctionCallSetup MakeMockSetup(UDataStream::EWriteResult WriteResult, uint32 BitCount)
+{
+	UMockDataStream::FFunctionCallSetup Setup = {};
+	Setup.WriteDataReturnValue = WriteResult;
+	Setup.WriteDataBitCount = BitCount;
+	Setup.bWriteDataFillsAvailableBits = BitCount == 0U;
+	return Setup;
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamWritesInWhatTheOtherStreamsLeave)
+{
+	FScopedIndependentRateSettings Settings;
+
+	constexpr uint32 SharedBits = 100U;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)},
+		FMockStreamSpec{.Name = "MockShared", .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, SharedBits)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	UDataStream::EWriteResult WriteResult = UDataStream::EWriteResult::NoData;
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Full, 1.0, &WriteResult);
+	UE_NET_ASSERT_NE(Record, nullptr);
+
+	const UMockDataStream::FFunctionCallStatus& Independent = Mocks[0]->GetFunctionCallStatus();
+	const UMockDataStream::FFunctionCallStatus& Shared = Mocks[1]->GetFunctionCallStatus();
+	// The shared stream, although registered after it, gets the packet first.
+	UE_NET_ASSERT_GE(Shared.WriteDataBitsAvailable, Independent.WriteDataBitsAvailable + SharedBits);
+	UE_NET_ASSERT_GT(Independent.WriteDataBitsWritten, 0U);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentBitsInLastPacket(), Independent.WriteDataBitsWritten);
+	// The independent stream's data doesn't make the other streams' batch longer.
+	UE_NET_ASSERT_EQ(unsigned(WriteResult), unsigned(UDataStream::EWriteResult::Ok));
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, StreamsAreReadInTheOrderTheyAreWritten)
+{
+	FScopedIndependentRateSettings Settings;
+
+	UMockDataStream::FFunctionCallSetup IndependentSetup = MakeMockSetup(UDataStream::EWriteResult::Ok, 0U);
+	IndependentSetup.bWriteDataFillsAvailableBits = false;
+	IndependentSetup.bWriteDataWritesMagicValue = true;
+	IndependentSetup.WriteDataRecordMagicValue = 0x1DE9E9DEU;
+	UMockDataStream::FFunctionCallSetup SharedSetup = IndependentSetup;
+	SharedSetup.WriteDataRecordMagicValue = 0x5AA5ED00U;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = IndependentSetup},
+		FMockStreamSpec{.Name = "MockShared", .Setup = SharedSetup}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Full, 1.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+
+	InitBitStreamReaderFromWriter();
+	DataStreamManager->ReadData(DataStreamContext);
+	UE_NET_ASSERT_FALSE(DataStreamContext.HasErrorOrOverflow());
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().ReadDataMagicValue, IndependentSetup.WriteDataRecordMagicValue);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().ReadDataMagicValue, SharedSetup.WriteDataRecordMagicValue);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamGetsEndWriteWhenTheSharedWriteHasNoData)
+{
+	FScopedIndependentRateSettings Settings;
+
+	UMockDataStream::FFunctionCallSetup SharedSetup = MakeMockSetup(UDataStream::EWriteResult::Ok, 0U);
+	SharedSetup.BeginWriteReturnValue = UDataStream::EWriteResult::NoData;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockShared", .Setup = SharedSetup},
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 64U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+	WritePacket(EDataStreamWriteMode::Full, 0.5);
+	Mocks[1]->ResetFunctionCallStatus();
+
+	// The channel calls EndWrite only after a BeginWrite that reports data.
+	for (EDataStreamWriteMode WriteMode : {EDataStreamWriteMode::Full, EDataStreamWriteMode::PostTickDispatch})
+	{
+		UDataStream::FBeginWriteParameters Params;
+		Params.WriteMode = WriteMode;
+		Params.CurrentTimeSeconds = 1.0;
+		UE_NET_ASSERT_EQ(DataStreamManager->BeginWrite(Params), UDataStream::EWriteResult::NoData);
+	}
+	const UMockDataStream::FFunctionCallStatus& Status = Mocks[1]->GetFunctionCallStatus();
+	UE_NET_ASSERT_EQ(Status.BeginWriteWithDataCallCount, 2U);
+	UE_NET_ASSERT_EQ(Status.EndWriteCallCount, 2U);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentPacketsStopAtTheInFlightLimitWithinOneWrite)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> MaxInFlight(TEXT("net.Iris.DataStream.Independent.MaxPacketsInFlight"), TEXT("2"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 64U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	UDataStream::FBeginWriteParameters Params;
+	Params.WriteMode = EDataStreamWriteMode::Independent;
+	Params.CurrentTimeSeconds = 1.0;
+	UE_NET_ASSERT_NE(DataStreamManager->BeginWrite(Params), UDataStream::EWriteResult::NoData);
+	uint32 PacketsWritten = 0U;
+	for (int32 Attempt = 0; Attempt < 5; ++Attempt)
+	{
+		FNetSerializationContext& Context = CreateDataStreamContext();
+		const FDataStreamRecord* Record = nullptr;
+		if (DataStreamManager->WriteData(Context, Record) != UDataStream::EWriteResult::NoData)
+		{
+			++PacketsWritten;
+		}
+	}
+	DataStreamManager->EndWrite();
+	UE_NET_ASSERT_EQ(PacketsWritten, 2U);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentSendInfo("MockIndependent")->IndependentPacketsInFlight, 2U);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentPacketHoldsOnlyIndependentStreams)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockShared", .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)},
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 64U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().WriteDataCallCount, 0U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().WriteDataCallCount, 1U);
+
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_NE(SendInfo, nullptr);
+	UE_NET_ASSERT_EQ(SendInfo->IndependentPacketsInFlight, 1U);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentSendInfo("MockShared"), nullptr);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+	SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_EQ(SendInfo->IndependentPacketsInFlight, 0U);
+	UE_NET_ASSERT_EQ(SendInfo->PacketsDelivered, 1U);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamIsHeldToItsRate)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	// A new rate group starts with one burst of credit.
+	const uint32 BurstBits = static_cast<uint32>(FScopedIndependentRateSettings::InitialBytesPerSecond * FScopedIndependentRateSettings::BurstSeconds * 8.0f);
+	UDataStream::EWriteResult WriteResult = UDataStream::EWriteResult::NoData;
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0, &WriteResult);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	UE_NET_ASSERT_LE(Mocks[0]->GetFunctionCallStatus().WriteDataBitsWritten, BurstBits);
+	UE_NET_ASSERT_GE(Mocks[0]->GetFunctionCallStatus().WriteDataBitsWritten, BurstBits - 8U);
+	// Held back by its credit, so it gets no more packets now.
+	UE_NET_ASSERT_EQ(unsigned(WriteResult), unsigned(UDataStream::EWriteResult::Ok));
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+
+	const FDataStreamRecord* Second = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_EQ(Second, nullptr);
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().WriteDataCallCount, 1U);
+
+	// Held back, it earns credit at a higher rate.
+	const FDataStreamRecord* Later = WritePacket(EDataStreamWriteMode::Independent, 1.05);
+	UE_NET_ASSERT_NE(Later, nullptr);
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_NE(SendInfo, nullptr);
+	UE_NET_ASSERT_GT(SendInfo->BytesPerSecond, FScopedIndependentRateSettings::InitialBytesPerSecond);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Later);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamsOfARateGroupShareItsRate)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockFirst", .bIndependent = true, .RateGroup = "Group", .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)},
+		FMockStreamSpec{.Name = "MockSecond", .bIndependent = true, .RateGroup = "Group", .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)},
+		FMockStreamSpec{.Name = "MockOwnGroup", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 3);
+
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	// The first stream of the group takes the group's credit; the stream with a group of its own has its own.
+	UE_NET_ASSERT_GT(Mocks[0]->GetFunctionCallStatus().WriteDataBitsWritten, 0U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().WriteDataCallCount, 0U);
+	UE_NET_ASSERT_GT(Mocks[2]->GetFunctionCallStatus().WriteDataBitsWritten, 0U);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamWritesItsSmallestUnitWhenAnyCreditIsLeft)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> MinWrite(TEXT("net.Iris.DataStream.Independent.MinWriteBytes"), TEXT("256"));
+
+	// Like a chunked stream: 200 bytes at a time or nothing.
+	UMockDataStream::FFunctionCallSetup ChunkedSetup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 1600U);
+	ChunkedSetup.WriteDataMinBitsAvailable = 1600U;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockFirst", .bIndependent = true, .RateGroup = "Group", .Setup = ChunkedSetup},
+		FMockStreamSpec{.Name = "MockSecond", .bIndependent = true, .RateGroup = "Group", .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	if (const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0))
+	{
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+	}
+
+	// The next 1/60 s refill of the 4096 B/s rate is under the first stream's 200 bytes; it writes them at once, in debt.
+	const uint32 SecondCallsBefore = Mocks[1]->GetFunctionCallStatus().WriteDataCallCount;
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0 + 1.0 / 60.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().WriteDataBitsWritten, 1600U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().WriteDataCallCount, SecondCallsBefore);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+
+	// The debt is paid back before the group writes again.
+	UE_NET_ASSERT_EQ(WritePacket(EDataStreamWriteMode::Independent, 1.0 + 2.0 / 60.0), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, LostIndependentPacketLowersTheRate)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 64U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Record);
+
+	const FDataStreamIndependentSendInfo* SendInfo = DataStreamManager->GetIndependentSendInfo("MockIndependent");
+	UE_NET_ASSERT_NE(SendInfo, nullptr);
+	UE_NET_ASSERT_EQ(SendInfo->PacketsLost, 1U);
+	UE_NET_ASSERT_LT(SendInfo->BytesPerSecond, FScopedIndependentRateSettings::InitialBytesPerSecond);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentPacketsInFlightAreCapped)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> InFlight(TEXT("net.Iris.DataStream.Independent.MaxPacketsInFlight"), TEXT("2"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	const FDataStreamRecord* First = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	const FDataStreamRecord* Second = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	const FDataStreamRecord* Third = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(First, nullptr);
+	UE_NET_ASSERT_NE(Second, nullptr);
+	UE_NET_ASSERT_EQ(Third, nullptr);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, First);
+	const FDataStreamRecord* AfterAck = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(AfterAck, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Second);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, AfterAck);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamSendsLikeTheOthersWhenDisabled)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> Enable(TEXT("net.Iris.DataStream.Independent.Enable"), TEXT("0"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	UE_NET_ASSERT_EQ(WritePacket(EDataStreamWriteMode::Independent, 1.0), nullptr);
+
+	UDataStream::EWriteResult WriteResult = UDataStream::EWriteResult::NoData;
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Full, 1.0, &WriteResult);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentBitsInLastPacket(), 0U);
+	UE_NET_ASSERT_EQ(unsigned(WriteResult), unsigned(UDataStream::EWriteResult::HasMoreData));
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, PacketOnlyIndependentStreamsWroteToIsSent)
+{
+	FScopedIndependentRateSettings Settings;
+
+	// The shared stream reports data in BeginWrite, then writes nothing.
+	UMockDataStream::FFunctionCallSetup SharedSetup = {};
+	SharedSetup.WriteDataReturnValue = UDataStream::EWriteResult::NoData;
+	constexpr uint32 IndependentBits = 40U;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockShared", .Setup = SharedSetup},
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, IndependentBits)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	UDataStream::EWriteResult WriteResult = UDataStream::EWriteResult::NoData;
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Full, 1.0, &WriteResult);
+	UE_NET_ASSERT_NE(Record, nullptr);
+	UE_NET_ASSERT_NE(unsigned(WriteResult), unsigned(UDataStream::EWriteResult::NoData));
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentBitsInLastPacket(), IndependentBits);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentPacketIsReadByItsStreams)
+{
+	FScopedIndependentRateSettings Settings;
+
+	UMockDataStream::FFunctionCallSetup IndependentSetup = MakeMockSetup(UDataStream::EWriteResult::Ok, 0U);
+	IndependentSetup.bWriteDataFillsAvailableBits = false;
+	IndependentSetup.bWriteDataWritesMagicValue = true;
+	IndependentSetup.WriteDataRecordMagicValue = 0x0E1D0E1DU;
+	UMockDataStream::FFunctionCallSetup SharedSetup = IndependentSetup;
+	SharedSetup.WriteDataRecordMagicValue = 0x5A5A5A5AU;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockShared", .Setup = SharedSetup},
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = IndependentSetup}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Record, nullptr);
+
+	InitBitStreamReaderFromWriter();
+	DataStreamManager->ReadData(DataStreamContext);
+	UE_NET_ASSERT_FALSE(DataStreamContext.HasErrorOrOverflow());
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().ReadDataCallCount, 0U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().ReadDataCallCount, 1U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().ReadDataMagicValue, IndependentSetup.WriteDataRecordMagicValue);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Record);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentPacketsLeaveStreamStateChangesToTheOthers)
+{
+	FScopedIndependentRateSettings Settings;
+
+	UMockDataStream::FFunctionCallSetup IdleSetup = {};
+	IdleSetup.BeginWriteReturnValue = UDataStream::EWriteResult::NoData;
+	IdleSetup.WriteDataReturnValue = UDataStream::EWriteResult::NoData;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)},
+		FMockStreamSpec{.Name = "MockDynamic", .bDynamic = true, .Setup = IdleSetup}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+	UE_NET_ASSERT_EQ(unsigned(DataStreamManager->GetStreamState("MockDynamic")), unsigned(UDataStream::EDataStreamState::PendingCreate));
+
+	const FDataStreamRecord* IndependentRecord = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(IndependentRecord, nullptr);
+	UE_NET_ASSERT_EQ(unsigned(DataStreamManager->GetStreamState("MockDynamic")), unsigned(UDataStream::EDataStreamState::PendingCreate));
+
+	// The create request goes in the next of the other streams' packets.
+	const FDataStreamRecord* StateRecord = WritePacket(EDataStreamWriteMode::Full, 1.0);
+	UE_NET_ASSERT_NE(StateRecord, nullptr);
+	UE_NET_ASSERT_EQ(unsigned(DataStreamManager->GetStreamState("MockDynamic")), unsigned(UDataStream::EDataStreamState::WaitOnCreateConfirmation));
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, IndependentRecord);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, StateRecord);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, PausedIndependentStreamDoesNotWrite)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+	DataStreamManager->SetSendStatus("MockIndependent", EDataStreamSendStatus::Pause);
+
+	UE_NET_ASSERT_EQ(WritePacket(EDataStreamWriteMode::Independent, 1.0), nullptr);
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().WriteDataCallCount, 0U);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentStreamWithoutCreditIsLeftOutOfSharedPackets)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockShared", .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)},
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 2);
+
+	const FDataStreamRecord* First = WritePacket(EDataStreamWriteMode::Full, 1.0);
+	const FDataStreamRecord* Second = WritePacket(EDataStreamWriteMode::Full, 1.0);
+	UE_NET_ASSERT_NE(First, nullptr);
+	UE_NET_ASSERT_NE(Second, nullptr);
+	UE_NET_ASSERT_EQ(Mocks[0]->GetFunctionCallStatus().WriteDataCallCount, 2U);
+	UE_NET_ASSERT_EQ(Mocks[1]->GetFunctionCallStatus().WriteDataCallCount, 1U);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentBitsInLastPacket(), 0U);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, First);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Second);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, LostAndDiscardedIndependentPacketsLeaveTheWindow)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	const FDataStreamRecord* Lost = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	const FDataStreamRecord* Discarded = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Lost, nullptr);
+	UE_NET_ASSERT_NE(Discarded, nullptr);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentSendInfo("MockIndependent")->IndependentPacketsInFlight, 2U);
+
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Lost);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Discard, Discarded);
+	UE_NET_ASSERT_EQ(DataStreamManager->GetIndependentSendInfo("MockIndependent")->IndependentPacketsInFlight, 0U);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsAtMostOncePerRoundTrip)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	constexpr float RoundTripTimeSeconds = 0.2f;
+	const FDataStreamRecord* First = WritePacket(EDataStreamWriteMode::Independent, 1.0, nullptr, RoundTripTimeSeconds);
+	const FDataStreamRecord* Second = WritePacket(EDataStreamWriteMode::Independent, 1.0, nullptr, RoundTripTimeSeconds);
+	UE_NET_ASSERT_NE(First, nullptr);
+	UE_NET_ASSERT_NE(Second, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, First);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Second);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 3072);
+
+	const FDataStreamRecord* RoundTripLater = WritePacket(EDataStreamWriteMode::Independent, 1.01 + RoundTripTimeSeconds, nullptr, RoundTripTimeSeconds);
+	UE_NET_ASSERT_NE(RoundTripLater, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, RoundTripLater);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2304);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsMoreOnALossyConnection)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	// Half of SevereLossRatio: halfway between the mild 0.75 and the severe 0.5.
+	const FDataStreamRecord* HalfSevere = WritePacket(EDataStreamWriteMode::Independent, 1.0, nullptr, 0.0f, 0.05f);
+	UE_NET_ASSERT_NE(HalfSevere, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, HalfSevere);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2560);
+
+	const FDataStreamRecord* Severe = WritePacket(EDataStreamWriteMode::Independent, 2.0, nullptr, 0.0f, 0.3f);
+	UE_NET_ASSERT_NE(Severe, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Severe);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 1280);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDropsMoreWhileTheRoundTripIsInflated)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	const FDataStreamRecord* Baseline = WritePacket(EDataStreamWriteMode::Independent, 1.0, nullptr, 0.05f);
+	UE_NET_ASSERT_NE(Baseline, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Baseline);
+
+	// 1.5 times the lowest round trip, half of SevereRoundTripInflation 2.
+	const FDataStreamRecord* Inflated = WritePacket(EDataStreamWriteMode::Independent, 2.0, nullptr, 0.075f);
+	UE_NET_ASSERT_NE(Inflated, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Inflated);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 2560);
+
+	const FDataStreamRecord* Doubled = WritePacket(EDataStreamWriteMode::Independent, 3.0, nullptr, 0.2f);
+	UE_NET_ASSERT_NE(Doubled, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Doubled);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 1280);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStaysAboveItsFloor)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	for (int32 Loss = 0; Loss < 20; ++Loss, NowSeconds += 0.5)
+	{
+		const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, NowSeconds);
+		UE_NET_ASSERT_NE(Record, nullptr);
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Record);
+	}
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 1024);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateStaysUnderItsCeiling)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> MaxRate(TEXT("net.Iris.DataStream.Independent.MaxBytesPerSecond"), TEXT("6000"));
+	FScopedCVar<const TCHAR*> Increase(TEXT("net.Iris.DataStream.Independent.IncreaseBytesPerSecondPerSecond"), TEXT("100000"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	double NowSeconds = 1.0;
+	for (int32 Tick = 0; Tick < 10; ++Tick, NowSeconds += 0.1)
+	{
+		if (const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, NowSeconds))
+		{
+			DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+		}
+	}
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 6000);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateCeilingIsTheConnectionRateLimit)
+{
+	FScopedIndependentRateSettings Settings;
+	FScopedCVar<const TCHAR*> MaxRate(TEXT("net.Iris.DataStream.Independent.MaxBytesPerSecond"), TEXT("0"));
+	FScopedCVar<const TCHAR*> Increase(TEXT("net.Iris.DataStream.Independent.IncreaseBytesPerSecondPerSecond"), TEXT("100000"));
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	constexpr float ConnectionMaxBytesPerSecond = 6000.0f;
+	double NowSeconds = 1.0;
+	for (int32 Tick = 0; Tick < 10; ++Tick, NowSeconds += 0.1)
+	{
+		if (const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, NowSeconds, nullptr, 0.0f, 0.0f, ConnectionMaxBytesPerSecond))
+		{
+			DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+		}
+	}
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 6000);
+
+	// A lower limit later, such as a lowered MaxClientRate, lowers the rate with it.
+	if (const FDataStreamRecord* Record = WritePacket(EDataStreamWriteMode::Independent, NowSeconds, nullptr, 0.0f, 0.0f, 5000.0f))
+	{
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Record);
+	}
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 5000);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IndependentRateDoesNotRiseRightAfterALoss)
+{
+	FScopedIndependentRateSettings Settings;
+
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = MakeMockSetup(UDataStream::EWriteResult::HasMoreData, 0U)}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	const FDataStreamRecord* Lost = WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	UE_NET_ASSERT_NE(Lost, nullptr);
+	DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Lost, Lost);
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 3072);
+
+	// Held back again, but too soon after the loss to raise the rate.
+	if (const FDataStreamRecord* Soon = WritePacket(EDataStreamWriteMode::Independent, 1.05))
+	{
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Soon);
+	}
+	UE_NET_ASSERT_EQ(static_cast<int32>(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond), 3072);
+
+	if (const FDataStreamRecord* Later = WritePacket(EDataStreamWriteMode::Independent, 1.2))
+	{
+		DataStreamManager->ProcessPacketDeliveryStatus(EPacketDeliveryStatus::Delivered, Later);
+	}
+	UE_NET_ASSERT_GT(DataStreamManager->GetIndependentSendInfo("MockIndependent")->BytesPerSecond, 3072.0f);
+}
+
+UE_NET_TEST_FIXTURE(FTestDataStream, IdleIndependentStreamSavesAtMostOneBurstOfCredit)
+{
+	FScopedIndependentRateSettings Settings;
+
+	UMockDataStream::FFunctionCallSetup IdleSetup = MakeMockSetup(UDataStream::EWriteResult::Ok, 8U);
+	IdleSetup.BeginWriteReturnValue = UDataStream::EWriteResult::NoData;
+	const TArray<UMockDataStream*> Mocks = CreateMockStreams({
+		FMockStreamSpec{.Name = "MockIndependent", .bIndependent = true, .Setup = IdleSetup}});
+	UE_NET_ASSERT_EQ(Mocks.Num(), 1);
+
+	WritePacket(EDataStreamWriteMode::Independent, 1.0);
+	WritePacket(EDataStreamWriteMode::Independent, 10.0);
+	const uint32 BurstBytes = static_cast<uint32>(FScopedIndependentRateSettings::InitialBytesPerSecond * FScopedIndependentRateSettings::BurstSeconds);
+	UE_NET_ASSERT_LE(DataStreamManager->GetIndependentSendInfo("MockIndependent")->CreditBytes, BurstBytes);
+}
+
 // FTestDataStream implementation
 FTestDataStream::FTestDataStream()
 : FNetworkAutomationTestSuiteFixture()
@@ -289,6 +917,62 @@ UMockDataStream* FTestDataStream::CreateMockStream(const UMockDataStream::FFunct
 	}
 
 	return Stream;
+}
+
+TArray<UMockDataStream*> FTestDataStream::CreateMockStreams(TConstArrayView<FMockStreamSpec> Specs)
+{
+	for (const FMockStreamSpec& Spec : Specs)
+	{
+		FDataStreamDefinition Definition = {};
+		CreateMockDataStreamDefinition(Definition, true);
+		Definition.DataStreamName = Spec.Name;
+		Definition.bIndependentBandwidth = Spec.bIndependent;
+		Definition.IndependentRateGroup = Spec.RateGroup;
+		Definition.bDynamicCreate = Spec.bDynamic;
+		CurrentDataStreamDefinitions->Add(Definition);
+	}
+	DataStreamDefinitions->FixupDefinitions();
+
+	TArray<UMockDataStream*> Mocks;
+	for (const FMockStreamSpec& Spec : Specs)
+	{
+		DataStreamManager->CreateStream(Spec.Name);
+		UMockDataStream* Mock = StaticCast<UMockDataStream*>(DataStreamManager->GetStream(Spec.Name));
+		if (Mock == nullptr)
+		{
+			return {};
+		}
+		Mock->SetFunctionCallSetup(Spec.Setup);
+		Mocks.Add(Mock);
+	}
+	return Mocks;
+}
+
+const FDataStreamRecord* FTestDataStream::WritePacket(EDataStreamWriteMode WriteMode, double NowSeconds, UDataStream::EWriteResult* OutWriteResult, float RoundTripTimeSeconds, float PacketLossRatio, float ConnectionMaxBytesPerSecond)
+{
+	UDataStream::FBeginWriteParameters Params;
+	Params.WriteMode = WriteMode;
+	Params.CurrentTimeSeconds = NowSeconds;
+	Params.RoundTripTimeSeconds = RoundTripTimeSeconds;
+	Params.PacketLossRatio = PacketLossRatio;
+	Params.ConnectionMaxBytesPerSecond = ConnectionMaxBytesPerSecond;
+	const FDataStreamRecord* Record = nullptr;
+	UDataStream::EWriteResult WriteResult = UDataStream::EWriteResult::NoData;
+	if (DataStreamManager->BeginWrite(Params) != UDataStream::EWriteResult::NoData)
+	{
+		FNetSerializationContext& Context = CreateDataStreamContext();
+		WriteResult = DataStreamManager->WriteData(Context, Record);
+		if (WriteResult == UDataStream::EWriteResult::NoData)
+		{
+			Record = nullptr;
+		}
+	}
+	DataStreamManager->EndWrite();
+	if (OutWriteResult)
+	{
+		*OutWriteResult = WriteResult;
+	}
+	return Record;
 }
 
 FNetSerializationContext& FTestDataStream::CreateDataStreamContext()

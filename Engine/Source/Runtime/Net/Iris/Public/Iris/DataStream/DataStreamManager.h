@@ -77,7 +77,7 @@ public:
 	// DataStreamManager specifics
 
 	/**
-	 * Returns true of the stream of with the specified name is present in the UDataStreamDefintions
+	 * Returns true of the stream of with the specified name is present in the UDataStreamDefinitions
 	*/
 	IRISCORE_API static bool IsKnownStreamDefinition(const FName StreamName);
 
@@ -121,6 +121,17 @@ public:
 
 	/** Get the send status of an already created data stream. Returns Pause if the stream isn't created. */
 	IRISCORE_API EDataStreamSendStatus GetSendStatus(const FName StreamName) const;
+
+	/** The send state of an independent stream's rate group, or nullptr for a stream that isn't independent or isn't created. */
+	UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed.")
+	IRISCORE_API const FDataStreamIndependentSendInfo* GetIndependentSendInfo(const FName StreamName) const;
+
+	/**
+	 * Bits that independent streams wrote into the packet of the last WriteData call. They are sent on top of the connection's
+	 * bandwidth limit, so the caller takes them off the connection's bandwidth accounting.
+	 */
+	UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed.")
+	IRISCORE_API uint32 GetIndependentBitsInLastPacket() const;
 
 	UE::Net::Private::FNetExports& GetNetExports();
 

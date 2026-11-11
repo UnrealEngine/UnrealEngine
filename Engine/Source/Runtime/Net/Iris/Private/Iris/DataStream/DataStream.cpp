@@ -63,6 +63,11 @@ const UDataStream::EDataStreamState UDataStream::GetState() const
 	}
 }
 
+const FDataStreamIndependentSendInfo* UDataStream::GetIndependentSendInfo() const
+{
+	return DataStreamInitParameters.DataStreamManager ? DataStreamInitParameters.DataStreamManager->GetIndependentSendInfo(GetDataStreamName()) : nullptr;
+}
+
 void UDataStream::RequestClose()
 {
 	if (DataStreamInitParameters.DataStreamManager)

@@ -19,14 +19,31 @@ public:
 		uint32 ProcessPacketDeliveryStatusCallCount;
 		uint32 ProcessPacketDeliveryStatusMagicValue;
 		uint32 UpdateCallCount;
+		// The bits the last WriteData call could write, and wrote.
+		uint32 WriteDataBitsAvailable;
+		uint32 WriteDataBitsWritten;
+		// The value the last ReadData call read, with bWriteDataWritesMagicValue.
+		uint32 ReadDataMagicValue;
+		// BeginWrite calls that returned data, and EndWrite calls.
+		uint32 BeginWriteWithDataCallCount;
+		uint32 EndWriteCallCount;
 	};
 
 	struct FFunctionCallSetup
 	{
+		// BeginWrite
+		EWriteResult BeginWriteReturnValue = EWriteResult::HasMoreData;
+
 		// WriteData
 		EWriteResult WriteDataReturnValue;
 		uint32 WriteDataBitCount;
 		uint32 WriteDataRecordMagicValue;
+		// Write every bit the stream is given, instead of WriteDataBitCount.
+		bool bWriteDataFillsAvailableBits = false;
+		// Write WriteDataRecordMagicValue, which ReadData reads back, instead of WriteDataBitCount.
+		bool bWriteDataWritesMagicValue = false;
+		// Like a chunked stream: with fewer bits than this available, write nothing and report more data.
+		uint32 WriteDataMinBitsAvailable = 0U;
 
 		// ReadData
 		uint32 ReadDataBitCount;
@@ -37,6 +54,8 @@ public:
 	inline void ResetFunctionCallStatus() { CallStatus = FFunctionCallStatus({}); }
 
 protected:
+	virtual EWriteResult BeginWrite(const FBeginWriteParameters& Params) override;
+	virtual void EndWrite() override;
 	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& context, FDataStreamRecord const*& OutRecord) override;
 	virtual void ReadData(UE::Net::FNetSerializationContext& context) override;
 	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) override;

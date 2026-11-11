@@ -36,6 +36,17 @@ struct FDataStreamDefinition
 	UPROPERTY()
 	bool bDynamicCreate = false;
 
+	// Send on top of the connection's bandwidth limit, whatever the other streams send: the stream writes after every other stream into
+	// what's left of each packet, then into packets of its own while it still has data, at a rate its rate group lowers on packet loss.
+	// TEMP: independent bandwidth is an experiment for Verse <predicts> (SOL-10438), not the intended design for data stream rate control. Rate groups are
+	// expected to get settings of their own and to work with the connection's congestion control; don't build on this one.
+	UPROPERTY()
+	bool bIndependentBandwidth = false;
+
+	// Independent streams naming the same rate group share one send rate. None gives the stream a rate of its own.
+	UPROPERTY()
+	FName IndependentRateGroup;
+
 	// Get the assigned stream index
 	int32 GetStreamIndex() const;
 

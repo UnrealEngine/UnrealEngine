@@ -2,6 +2,7 @@
 
 #include "Iris/DataStream/DataStreamManager.h"
 #include "Iris/DataStream/DataStreamDefinitions.h"
+#include "Iris/DataStream/DataStreamRateController.h"
 #include "Iris/Core/IrisLog.h"
 #include "Net/Core/Misc/ResizableCircularQueue.h"
 #include "Iris/PacketControl/PacketNotification.h"
@@ -15,6 +16,83 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataStreamManager)
 
 #define UE_LOG_DATASTREAM_CONN(Verbosity, Format, ...)  UE_LOGF(LogIris, Verbosity, "DataStreamManager: R:%u :C%u " Format, InitParameters.ReplicationSystemId, InitParameters.ConnectionId, ##__VA_ARGS__)
+
+// TEMP: independent bandwidth is an experiment for Verse <predicts> (SOL-10438), not the intended design for data stream rate control. Rate groups
+// are expected to get settings of their own, per net driver, instead of these process-wide cvars.
+namespace UE::Net::Private
+{
+	static bool bDataStreamIndependentBandwidthEnabled = true;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentBandwidthEnabled(
+		TEXT("net.Iris.DataStream.Independent.Enable"),
+		bDataStreamIndependentBandwidthEnabled,
+		TEXT("Send streams with FDataStreamDefinition::bIndependentBandwidth on top of the connection's bandwidth limit, at their rate group's rate. 0 sends them like every other stream, within the limit."));
+
+	static int32 DataStreamIndependentMaxPacketsInFlight = 64;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMaxPacketsInFlight(
+		TEXT("net.Iris.DataStream.Independent.MaxPacketsInFlight"),
+		DataStreamIndependentMaxPacketsInFlight,
+		TEXT("Most packets of the independent streams' own that a connection may have unacknowledged, so they can't fill the packet sequence window the other streams need."));
+
+	static float DataStreamIndependentInitialBytesPerSecond = 65536.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentInitialBytesPerSecond(
+		TEXT("net.Iris.DataStream.Independent.InitialBytesPerSecond"),
+		DataStreamIndependentInitialBytesPerSecond,
+		TEXT("Send rate an independent stream rate group starts at, in bytes per second. Read when the group is created."));
+
+	static float DataStreamIndependentMinBytesPerSecond = 8192.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMinBytesPerSecond(
+		TEXT("net.Iris.DataStream.Independent.MinBytesPerSecond"),
+		DataStreamIndependentMinBytesPerSecond,
+		TEXT("Lowest send rate packet loss can bring an independent stream rate group to, in bytes per second. Read when the group is created."));
+
+	static float DataStreamIndependentMaxBytesPerSecond = 0.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMaxBytesPerSecond(
+		TEXT("net.Iris.DataStream.Independent.MaxBytesPerSecond"),
+		DataStreamIndependentMaxBytesPerSecond,
+		TEXT("Highest send rate of an independent stream rate group, in bytes per second. 0 uses the connection's rate limit (the net driver's MaxClientRate). Read when the group is created."));
+
+	static float DataStreamIndependentIncreaseBytesPerSecondPerSecond = 16384.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentIncreaseBytesPerSecondPerSecond(
+		TEXT("net.Iris.DataStream.Independent.IncreaseBytesPerSecondPerSecond"),
+		DataStreamIndependentIncreaseBytesPerSecondPerSecond,
+		TEXT("How fast an independent stream rate group's send rate rises while it has more to send than its rate allows. Read when the group is created."));
+
+	static float DataStreamIndependentMildDecreaseFactor = 0.9f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMildDecreaseFactor(
+		TEXT("net.Iris.DataStream.Independent.MildDecreaseFactor"),
+		DataStreamIndependentMildDecreaseFactor,
+		TEXT("An independent stream rate group's send rate is multiplied by this when one of its packets is lost while the connection has no other loss and no round trip inflation, at most once per round trip. Read when the group is created."));
+
+	static float DataStreamIndependentSevereDecreaseFactor = 0.5f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereDecreaseFactor(
+		TEXT("net.Iris.DataStream.Independent.SevereDecreaseFactor"),
+		DataStreamIndependentSevereDecreaseFactor,
+		TEXT("An independent stream rate group's send rate is multiplied by this on a packet loss once the connection's loss ratio reaches SevereLossRatio or its round trip time reaches SevereRoundTripInflation; in between, the factor is interpolated from MildDecreaseFactor. Read when the group is created."));
+
+	static float DataStreamIndependentSevereLossRatio = 0.1f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereLossRatio(
+		TEXT("net.Iris.DataStream.Independent.SevereLossRatio"),
+		DataStreamIndependentSevereLossRatio,
+		TEXT("Connection packet loss ratio, 0 to 1, at which an independent stream rate group's send rate gets SevereDecreaseFactor on a loss. Read when the group is created."));
+
+	static float DataStreamIndependentSevereRoundTripInflation = 2.0f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentSevereRoundTripInflation(
+		TEXT("net.Iris.DataStream.Independent.SevereRoundTripInflation"),
+		DataStreamIndependentSevereRoundTripInflation,
+		TEXT("Round trip time, as a multiple of the lowest one the rate group has seen, at which an independent stream rate group's send rate gets SevereDecreaseFactor on a loss. Read when the group is created."));
+
+	static int32 DataStreamIndependentMinWriteBytes = 256;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMinWriteBytes(
+		TEXT("net.Iris.DataStream.Independent.MinWriteBytes"),
+		DataStreamIndependentMinWriteBytes,
+		TEXT("An independent stream may write this many bytes whenever its rate group has any credit left, putting the group's credit into debt, so a stream whose smallest write is larger than a tick's refill, such as a chunked stream's chunk, still sends at once. 0 holds every stream to the credit left."));
+
+	static float DataStreamIndependentBurstSeconds = 0.1f;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentBurstSeconds(
+		TEXT("net.Iris.DataStream.Independent.BurstSeconds"),
+		DataStreamIndependentBurstSeconds,
+		TEXT("Most send credit an independent stream rate group saves while idle, in seconds of its rate. Read when the group is created."));
+}
 
 class UDataStreamManager::FImpl
 {
@@ -50,6 +128,9 @@ public:
 	ECreateDataStreamResult CreateStream(const FName StreamName, ECreateDataStreamFlags Flags = ECreateDataStreamFlags::None);
 	void CloseStream(const FName StreamName);
 
+	const FDataStreamIndependentSendInfo* GetIndependentSendInfo(const FName StreamName) const;
+	uint32 GetIndependentBitsInLastPacket() const { return IndependentBitsInLastPacket; }
+
 	const UDataStream* GetStream(const FName StreamName) const;
 	UDataStream* GetStream(const FName StreamName);
 
@@ -80,6 +161,18 @@ private:
 		uint32 DataStreamMask;
 		// What streams carried state changes in last record
 		uint32 DataStreamStateMask;
+		// Independent stream rate groups that wrote to the packet.
+		uint32 RateGroupMask;
+		// The packet held only independent streams' data.
+		bool bIndependentOnly;
+	};
+
+	/** The independent streams sharing one send rate. */
+	struct FRateGroup
+	{
+		FName Name;
+		UE::Net::Private::FDataStreamRateController RateController;
+		mutable FDataStreamIndependentSendInfo SendInfo;
 	};
 
 	void InitRecordStorage();
@@ -90,11 +183,16 @@ private:
 	EDataStreamState GetStreamState(uint32 StreamIndex) const;
 	ECreateDataStreamResult CreateStreamFromDefinition(const FDataStreamDefinition& Definition, ECreateDataStreamFlags Flags);
 	ECreateDataStreamResult CreateStreamFromIndex(int32 StreamIndex);
+	int32 FindOrAddRateGroup(FName GroupName);
+	/** Every registered stream index, the streams that aren't independent first: the order streams are written and read in on both ends. */
+	void UpdateStreamWriteOrder();
+	bool IsIndependentStream(uint32 StreamIndex) const { return StreamRateGroup.IsValidIndex(StreamIndex) && StreamRateGroup[StreamIndex] != INDEX_NONE; }
 	void MarkStreamStateDirty(uint32 StreamIndex);
 	void HandleReceivedStreamState(UE::Net::FNetSerializationContext& Context, uint32 StreamIndex, EDataStreamState RecvdState);
 
 private:
 	static constexpr uint32 MaxStreamCount = 32U;
+	static constexpr int32 MaxRateGroupCount = 32;
 	static constexpr uint32 StreamCountBitCount = 5U; // Enough for 32 streams
 	static constexpr uint32 StreamStateBitCount = 4U; // Enough for 16 states
 
@@ -104,6 +202,17 @@ private:
 	TArray<TObjectPtr<UDataStream>> Streams;
 	TArray<EDataStreamSendStatus> StreamSendStatus;
 	TArray<EDataStreamState> StreamState;
+	// The rate group of each independent stream, INDEX_NONE for the others.
+	TArray<int32> StreamRateGroup;
+	TArray<uint32> StreamWriteOrder;
+	TArray<FRateGroup> RateGroups;
+	UE::Net::EDataStreamWriteMode CurrentWriteMode = UE::Net::EDataStreamWriteMode::Full;
+	double CurrentTimeSeconds = 0.0;
+	float RoundTripTimeSeconds = 0.0f;
+	float PacketLossRatio = 0.0f;
+	float ConnectionMaxBytesPerSecond = 0.0f;
+	uint32 IndependentPacketsInFlight = 0U;
+	uint32 IndependentBitsInLastPacket = 0U;
 	TArray<FRecord> RecordStorage;
 	TResizableCircularQueue<FRecord*> Records;
 	UDataStream::FInitParameters InitParameters;
@@ -216,6 +325,16 @@ EDataStreamSendStatus UDataStreamManager::GetSendStatus(const FName StreamName) 
 	return Impl->GetSendStatus(StreamName);
 }
 
+const FDataStreamIndependentSendInfo* UDataStreamManager::GetIndependentSendInfo(const FName StreamName) const
+{
+	return Impl->GetIndependentSendInfo(StreamName);
+}
+
+uint32 UDataStreamManager::GetIndependentBitsInLastPacket() const
+{
+	return Impl->GetIndependentBitsInLastPacket();
+}
+
 UE::Net::Private::FNetExports& UDataStreamManager::GetNetExports()
 {
 	return Impl->GetNetExports();
@@ -271,6 +390,9 @@ void UDataStreamManager::FImpl::Deinit()
 	Streams.Reset();
 	StreamSendStatus.Reset();
 	StreamState.Reset();
+	StreamRateGroup.Reset();
+	StreamWriteOrder.Reset();
+	RateGroups.Reset();
 }
 
 void UDataStreamManager::FImpl::Update(const FUpdateParameters& Params)
@@ -307,9 +429,34 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::BeginWrite(const UDa
 
 	TObjectPtr<UDataStream>* StreamData = Streams.GetData();
 	const EDataStreamSendStatus* SendStatusData = StreamSendStatus.GetData();
-	const EDataStreamState* StreamStateData = StreamState.GetData();
 
-	UDataStream::EWriteResult CombinedWriteResult = DirtyStreamsMask == 0U ? UDataStream::EWriteResult::NoData : UDataStream::EWriteResult::HasMoreData;
+	CurrentWriteMode = Params.WriteMode;
+	RoundTripTimeSeconds = Params.RoundTripTimeSeconds;
+	PacketLossRatio = Params.PacketLossRatio;
+	ConnectionMaxBytesPerSecond = Params.ConnectionMaxBytesPerSecond;
+	for (FRateGroup& RateGroup : RateGroups)
+	{
+		RateGroup.RateController.SetConnectionMaxBytesPerSecond(ConnectionMaxBytesPerSecond);
+	}
+	if (Params.CurrentTimeSeconds > 0.0)
+	{
+		CurrentTimeSeconds = Params.CurrentTimeSeconds;
+		for (FRateGroup& RateGroup : RateGroups)
+		{
+			RateGroup.RateController.Refill(CurrentTimeSeconds, RoundTripTimeSeconds);
+		}
+	}
+
+	const bool bIndependentEnabled = UE::Net::Private::bDataStreamIndependentBandwidthEnabled;
+	const bool bOwnPackets = Params.WriteMode == UE::Net::EDataStreamWriteMode::Independent;
+	if (bOwnPackets && (!bIndependentEnabled || IndependentPacketsInFlight >= static_cast<uint32>(FMath::Max(UE::Net::Private::DataStreamIndependentMaxPacketsInFlight, 0))))
+	{
+		return EWriteResult::NoData;
+	}
+
+	// Stream state changes go in the other write modes' packets.
+	UDataStream::EWriteResult CombinedWriteResult = (DirtyStreamsMask == 0U || bOwnPackets) ? UDataStream::EWriteResult::NoData : UDataStream::EWriteResult::HasMoreData;
+	bool bExcludedStreamBeganWrite = false;
 
 	for (SIZE_T StreamIt = 0, StreamEndIt = StreamCount; StreamIt != StreamEndIt; ++StreamIt)
 	{
@@ -320,8 +467,36 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::BeginWrite(const UDa
 			continue;
 		}
 
+		const bool bIndependent = bIndependentEnabled && IsIndependentStream(static_cast<uint32>(StreamIt));
+		if (bOwnPackets && !bIndependent)
+		{
+			continue;
+		}
+
 		const EWriteResult WriteResult = Stream->BeginWrite(Params);
+
+		// An independent stream's data never makes the other streams' batch longer: it gets packets of its own instead.
+		if (bIndependent)
+		{
+			UE::Net::Private::FDataStreamRateController& RateController = RateGroups[StreamRateGroup[static_cast<int32>(StreamIt)]].RateController;
+			const bool bOutOfCredit = RateController.GetCreditBits() == 0U;
+			if (bOutOfCredit && WriteResult == EWriteResult::HasMoreData)
+			{
+				RateController.NoteHeldBack();
+			}
+			if (!bOwnPackets || bOutOfCredit)
+			{
+				bExcludedStreamBeganWrite |= WriteResult != EWriteResult::NoData;
+				continue;
+			}
+		}
 		CombinedWriteResult = (CombinedWriteResult == EWriteResult::HasMoreData || WriteResult == EWriteResult::HasMoreData) ? EWriteResult::HasMoreData : WriteResult;
+	}
+
+	// The channel only calls EndWrite after a write it was told has data, so close the write here for a stream whose data was left out.
+	if (CombinedWriteResult == EWriteResult::NoData && bExcludedStreamBeganWrite)
+	{
+		EndWrite();
 	}
 
 	return CombinedWriteResult;
@@ -334,11 +509,12 @@ void UDataStreamManager::FImpl::EndWrite()
 	TObjectPtr<UDataStream>* StreamData = Streams.GetData();
 	const EDataStreamSendStatus* SendStatusData = StreamSendStatus.GetData();
 
+	const bool bOwnPackets = CurrentWriteMode == UE::Net::EDataStreamWriteMode::Independent;
 	for (SIZE_T StreamIt = 0, StreamEndIt = StreamCount; StreamIt != StreamEndIt; ++StreamIt)
 	{
 		UDataStream* Stream = StreamData[StreamIt];
 		const EDataStreamSendStatus SendStatus = SendStatusData[StreamIt];
-		if (SendStatus == EDataStreamSendStatus::Pause)
+		if (SendStatus == EDataStreamSendStatus::Pause || (bOwnPackets && !IsIndependentStream(static_cast<uint32>(StreamIt))))
 		{
 			continue;
 		}
@@ -365,8 +541,18 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 		return EWriteResult::NoData;
 	}
 
+	IndependentBitsInLastPacket = 0U;
+	const bool bIndependentEnabled = UE::Net::Private::bDataStreamIndependentBandwidthEnabled;
+	const bool bOwnPacket = CurrentWriteMode == UE::Net::EDataStreamWriteMode::Independent;
+	if (bOwnPacket && (!bIndependentEnabled || IndependentPacketsInFlight >= static_cast<uint32>(FMath::Max(UE::Net::Private::DataStreamIndependentMaxPacketsInFlight, 0))))
+	{
+		return EWriteResult::NoData;
+	}
+
 	FRecord TempRecord;
 	TempRecord.DataStreamRecords.SetNumZeroed(StreamCount);
+	TempRecord.RateGroupMask = 0U;
+	TempRecord.bIndependentOnly = bOwnPacket;
 	FDataStreamRecord const** TempStreamRecords = TempRecord.DataStreamRecords.GetData();
 
 	FNetBitStreamWriter ManagerStream = Context.GetBitStreamWriter()->CreateSubstream();
@@ -375,7 +561,7 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 	// Will be rewritten later to contain a bit mask for all streams that have written data.
 	ManagerStream.WriteBits(0U, StreamCount);
 
-	const bool bHasStreamsWithDirtyState = DirtyStreamsMask != 0U;
+	const bool bHasStreamsWithDirtyState = DirtyStreamsMask != 0U && !bOwnPacket;
 	if (ManagerStream.WriteBool(bHasStreamsWithDirtyState))
 	{
 		ManagerStream.WriteBits(DirtyStreamsMask, StreamCount);
@@ -440,9 +626,16 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 		FNetExportContext::FBatchExports CurrentPacketBatchExports;
 		FNetExports::FExportScope ExportScope = NetExports.MakeExportScope(Context, CurrentPacketBatchExports);
 
+		const bool bWriteIndependentStreams = bOwnPacket || CurrentWriteMode == UE::Net::EDataStreamWriteMode::Full;
+
 		uint32 DataStreamMask = 0;
-		for (uint32 StreamIt = 0U, StreamEndIt = StreamCount, CurrentStreamMask = 1U; StreamIt != StreamEndIt; ++StreamIt, CurrentStreamMask += CurrentStreamMask)
+		for (const uint32 StreamIt : StreamWriteOrder)
 		{
+			if (StreamIt >= static_cast<uint32>(StreamCount))
+			{
+				continue;
+			}
+			const uint32 CurrentStreamMask = 1U << StreamIt;
 			UDataStream* Stream = StreamData[StreamIt];
 			const EDataStreamSendStatus SendStatus = SendStatusData[StreamIt];
 			if (SendStatus == EDataStreamSendStatus::Pause)
@@ -457,7 +650,27 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 				continue;
 			}
 
-			FNetBitStreamWriter SubBitStream = ManagerStream.CreateSubstream();
+			// With independent bandwidth off, an independent stream is written like the others, in the same order.
+			const bool bIndependent = bIndependentEnabled && IsIndependentStream(StreamIt);
+			if (bIndependent ? !bWriteIndependentStreams : bOwnPacket)
+			{
+				continue;
+			}
+
+			const uint32 BitsLeft = ManagerStream.GetBitsLeft();
+			FRateGroup* RateGroup = bIndependent ? &RateGroups[StreamRateGroup[StreamIt]] : nullptr;
+			const uint32 CreditBits = RateGroup ? RateGroup->RateController.GetCreditBits() : BitsLeft;
+			if (RateGroup && CreditBits == 0U)
+			{
+				RateGroup->RateController.NoteHeldBack();
+				continue;
+			}
+			// Some credit left lets a stream write at least MinWriteBytes, such as a whole chunk of a chunked stream, so it never waits
+			// for credit to build up while later streams of its group spend every refill. The group's credit goes into debt for it.
+			const uint32 MinWriteBits = static_cast<uint32>(FMath::Max(UE::Net::Private::DataStreamIndependentMinWriteBytes, 0)) * 8U;
+			const uint32 MaxBits = FMath::Min(BitsLeft, FMath::Max(CreditBits, RateGroup ? MinWriteBits : 0U));
+
+			FNetBitStreamWriter SubBitStream = ManagerStream.CreateSubstream(MaxBits);
 			FNetSerializationContext SubContext = Context.MakeSubContext(&SubBitStream);
 
 			const FDataStreamRecord* SubRecord = nullptr;
@@ -489,7 +702,29 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 				ensureMsgf(SubRecord == nullptr, TEXT("DataStream '%s' provided a record despite not writing any data."), ToCStr(Stream->GetFName().GetPlainNameString()));
 			}
 
+			const uint32 BitsWritten = SubBitStream.GetPosBits();
 			ManagerStream.CommitSubstream(SubBitStream);
+
+			if (RateGroup)
+			{
+				RateGroup->RateController.Spend(BitsWritten);
+				IndependentBitsInLastPacket += BitsWritten;
+				if (BitsWritten > 0U)
+				{
+					TempRecord.RateGroupMask |= 1U << StreamRateGroup[StreamIt];
+				}
+				const bool bHeldBackByCredit = WriteResult == EWriteResult::HasMoreData && MaxBits < BitsLeft;
+				if (bHeldBackByCredit)
+				{
+					RateGroup->RateController.NoteHeldBack();
+				}
+
+				// Only the independent streams' own packets continue for their data.
+				if (!bOwnPacket || bHeldBackByCredit)
+				{
+					continue;
+				}
+			}
 
 			// Set CombinedWriteResult to HasMoreData if any of the result variables is HasMoreData, otherwise take the WriteResult, which will be 'Ok'.
 			CombinedWriteResult = (CombinedWriteResult == EWriteResult::HasMoreData || WriteResult == EWriteResult::HasMoreData) ? EWriteResult::HasMoreData : WriteResult;
@@ -500,6 +735,7 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 			Context.GetBitStreamWriter()->DiscardSubstream(ManagerStream);
 			// Technically we could also return EWriteResult::HasMoreData
 			CombinedWriteResult = EWriteResult::NoData;
+			IndependentBitsInLastPacket = 0U;
 		}
 		else
 		{
@@ -513,10 +749,23 @@ UDataStreamManager::EWriteResult UDataStreamManager::FImpl::WriteData(UE::Net::F
 				Context.GetBitStreamWriter()->CommitSubstream(ManagerStream);
 			}
 
+			// A packet with a record must be sent, also when only streams that don't decide whether the batch continues wrote to it.
+			if (CombinedWriteResult == EWriteResult::NoData)
+			{
+				CombinedWriteResult = EWriteResult::Ok;
+			}
+
 			// Fixup and store record
 			TempRecord.DataStreamMask = DataStreamMask;
-			TempRecord.DataStreamStateMask = DirtyStreamsMask;
-			DirtyStreamsMask = 0U;
+			TempRecord.DataStreamStateMask = bHasStreamsWithDirtyState ? DirtyStreamsMask : 0U;
+			if (bHasStreamsWithDirtyState)
+			{
+				DirtyStreamsMask = 0U;
+			}
+			if (bOwnPacket)
+			{
+				++IndependentPacketsInFlight;
+			}
 
 			FRecord*& Record = Records.Enqueue_GetRef();
 			*Record = MoveTemp(TempRecord);
@@ -885,9 +1134,9 @@ void UDataStreamManager::FImpl::ReadData(UE::Net::FNetSerializationContext& Cont
 		}
 	}
 
-	for (uint32 StreamIt = 0, StreamEndIt = StreamCount, Mask = 1U; StreamIt != StreamEndIt; ++StreamIt, Mask += Mask)
+	for (const uint32 StreamIt : StreamWriteOrder)
 	{
-		if (DataStreamMask & Mask)
+		if (StreamIt < StreamCount && (DataStreamMask & (1U << StreamIt)))
 		{
 			// We should always have a DataStream here.
 			UDataStream* DataStream = StreamData[StreamIt];
@@ -911,6 +1160,26 @@ void UDataStreamManager::FImpl::ProcessPacketDeliveryStatus(UE::Net::EPacketDeli
 
 	// Process delivery notifications for our NetExports
 	NetExports.ProcessPacketDeliveryStatus(Status);
+
+	if (Record->bIndependentOnly)
+	{
+		IndependentPacketsInFlight = IndependentPacketsInFlight > 0U ? IndependentPacketsInFlight - 1U : 0U;
+	}
+	for (int32 GroupIndex = 0; GroupIndex < RateGroups.Num(); ++GroupIndex)
+	{
+		if ((Record->RateGroupMask & (1U << GroupIndex)) == 0U)
+		{
+			continue;
+		}
+		if (Status == UE::Net::EPacketDeliveryStatus::Delivered)
+		{
+			RateGroups[GroupIndex].RateController.OnPacketDelivered();
+		}
+		else if (Status == UE::Net::EPacketDeliveryStatus::Lost)
+		{
+			RateGroups[GroupIndex].RateController.OnPacketLost(CurrentTimeSeconds, RoundTripTimeSeconds, PacketLossRatio);
+		}
+	}
 
 	// Forward the call to each DataStream that was included in the record.
 	const uint32 DataStreamMask = Record->DataStreamMask;
@@ -1059,7 +1328,13 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromDefinition(co
 		Streams.SetNum(RequiredStreamCount, EAllowShrinking::No);
 		StreamSendStatus.SetNumZeroed(RequiredStreamCount, EAllowShrinking::No);
 		StreamState.SetNumZeroed(RequiredStreamCount, EAllowShrinking::No);
+		while (StreamRateGroup.Num() < RequiredStreamCount)
+		{
+			StreamRateGroup.Add(INDEX_NONE);
+		}
 	}
+	StreamRateGroup[WantedStreamIndex] = Definition.bIndependentBandwidth ? FindOrAddRateGroup(Definition.IndependentRateGroup.IsNone() ? Definition.DataStreamName : Definition.IndependentRateGroup) : INDEX_NONE;
+	UpdateStreamWriteOrder();
 
 	UDataStream* Stream = nullptr;
 
@@ -1127,6 +1402,76 @@ ECreateDataStreamResult UDataStreamManager::FImpl::CreateStreamFromIndex(int32 S
 	}
 
 	return ECreateDataStreamResult::Error_MissingDefinition;
+}
+
+int32 UDataStreamManager::FImpl::FindOrAddRateGroup(FName GroupName)
+{
+	const int32 Existing = RateGroups.IndexOfByPredicate([GroupName](const FRateGroup& RateGroup) { return RateGroup.Name == GroupName; });
+	if (Existing != INDEX_NONE)
+	{
+		return Existing;
+	}
+	if (!ensureMsgf(RateGroups.Num() < MaxRateGroupCount, TEXT("Too many independent data stream rate groups; '%s' sends like the other streams."), *GroupName.ToString()))
+	{
+		return INDEX_NONE;
+	}
+
+	using namespace UE::Net::Private;
+	FDataStreamRateControllerConfig Config;
+	Config.InitialBytesPerSecond = DataStreamIndependentInitialBytesPerSecond;
+	Config.MinBytesPerSecond = DataStreamIndependentMinBytesPerSecond;
+	Config.MaxBytesPerSecond = DataStreamIndependentMaxBytesPerSecond;
+	Config.IncreaseBytesPerSecondPerSecond = DataStreamIndependentIncreaseBytesPerSecondPerSecond;
+	Config.MildDecreaseFactor = DataStreamIndependentMildDecreaseFactor;
+	Config.SevereDecreaseFactor = DataStreamIndependentSevereDecreaseFactor;
+	Config.SevereLossRatio = DataStreamIndependentSevereLossRatio;
+	Config.SevereRoundTripInflation = DataStreamIndependentSevereRoundTripInflation;
+	Config.BurstSeconds = DataStreamIndependentBurstSeconds;
+
+	FRateGroup& RateGroup = RateGroups.AddDefaulted_GetRef();
+	RateGroup.Name = GroupName;
+	RateGroup.RateController.Init(Config);
+	RateGroup.RateController.SetConnectionMaxBytesPerSecond(ConnectionMaxBytesPerSecond);
+	if (CurrentTimeSeconds > 0.0)
+	{
+		RateGroup.RateController.Refill(CurrentTimeSeconds, RoundTripTimeSeconds);
+	}
+	return RateGroups.Num() - 1;
+}
+
+void UDataStreamManager::FImpl::UpdateStreamWriteOrder()
+{
+	StreamWriteOrder.Reset();
+	for (const bool bIndependent : {false, true})
+	{
+		for (int32 StreamIndex = 0; StreamIndex < StreamRateGroup.Num(); ++StreamIndex)
+		{
+			if (IsIndependentStream(StreamIndex) == bIndependent)
+			{
+				StreamWriteOrder.Add(static_cast<uint32>(StreamIndex));
+			}
+		}
+	}
+}
+
+const FDataStreamIndependentSendInfo* UDataStreamManager::FImpl::GetIndependentSendInfo(const FName StreamName) const
+{
+	const int32 StreamIndex = Streams.IndexOfByPredicate(FindStreamByName(StreamName));
+	if (StreamIndex == INDEX_NONE || !IsIndependentStream(StreamIndex))
+	{
+		return nullptr;
+	}
+
+	const FRateGroup& RateGroup = RateGroups[StreamRateGroup[StreamIndex]];
+	FDataStreamIndependentSendInfo& SendInfo = RateGroup.SendInfo;
+	SendInfo.BytesPerSecond = RateGroup.RateController.GetBytesPerSecond();
+	SendInfo.CreditBytes = RateGroup.RateController.GetCreditBytes();
+	SendInfo.PacketsDelivered = RateGroup.RateController.GetPacketsDelivered();
+	SendInfo.PacketsLost = RateGroup.RateController.GetPacketsLost();
+	SendInfo.IndependentPacketsInFlight = IndependentPacketsInFlight;
+	SendInfo.RoundTripTimeSeconds = RoundTripTimeSeconds;
+	SendInfo.ConnectionPacketLossRatio = PacketLossRatio;
+	return &SendInfo;
 }
 
 inline const UDataStream* UDataStreamManager::FImpl::GetStream(const FName StreamName) const

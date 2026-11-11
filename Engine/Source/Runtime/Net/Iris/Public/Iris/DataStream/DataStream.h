@@ -29,8 +29,31 @@ namespace UE::Net
 
 		// Only write debug data that should not count against bandwidth limits
 		DebugData,
+
+		// Only independent streams write, into packets of their own on top of the connection's bandwidth limit. @see FDataStreamDefinition::bIndependentBandwidth
+		Independent UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed."),
 	};
 }
+
+/**
+ * The send state of an independent stream's rate group, which the stream can read to adapt what it sends.
+ * @see FDataStreamDefinition::bIndependentBandwidth, UDataStream::GetIndependentSendInfo
+ */
+struct FDataStreamIndependentSendInfo
+{
+	/** The rate group's current send rate, lowered on packet loss and raised while the group wants to send more. */
+	float BytesPerSecond = 0.0f;
+	/** What the rate group may still send now. */
+	uint32 CreditBytes = 0U;
+	/** The rate group's packets acknowledged and lost since the connection opened. */
+	uint32 PacketsDelivered = 0U;
+	uint32 PacketsLost = 0U;
+	/** Packets of the independent streams' own not yet acknowledged or lost, over all rate groups. */
+	uint32 IndependentPacketsInFlight = 0U;
+	/** The connection's round trip time and the share of its outgoing packets recently lost. */
+	float RoundTripTimeSeconds = 0.0f;
+	float ConnectionPacketLossRatio = 0.0f;
+};
 
 /**
  * Base struct for data stream records which are returned with WriteData calls and provided to ProcessPacketDeliveryStatus calls.
@@ -129,6 +152,16 @@ public:
 
 		// Default to sending 1 packet per write. If 0 = unlimited packets
 		uint32 MaxPackets = 1U;
+
+		// A clock in seconds that only moves forward, from which independent streams earn their send credit. 0 leaves the credit unchanged.
+		double CurrentTimeSeconds = 0.0;
+
+		// The connection's round trip time and the share of its outgoing packets recently lost, for independent streams' rate control.
+		float RoundTripTimeSeconds = 0.0f;
+		float PacketLossRatio = 0.0f;
+
+		// The connection's configured rate limit in bytes per second, such as the net driver's MaxClientRate. Independent streams' ceiling unless net.Iris.DataStream.Independent.MaxBytesPerSecond overrides it; 0 if unknown.
+		float ConnectionMaxBytesPerSecond = 0.0f;
 	};
 
 	struct FUpdateParameters
@@ -216,6 +249,10 @@ public:
 
 	/** Get the current state of the DataStream. */
 	IRISCORE_API const UDataStream::EDataStreamState GetState() const;
+
+	/** The send state of this stream's rate group, or nullptr if the stream isn't independent. @see FDataStreamDefinition::bIndependentBandwidth */
+	UE_EXPERIMENTAL(6.0, "Independent data stream bandwidth is a temporary experiment for Verse <predicts>; it will change or be removed.")
+	IRISCORE_API const FDataStreamIndependentSendInfo* GetIndependentSendInfo() const;
 
 protected:
 	/** Access init parameters. */

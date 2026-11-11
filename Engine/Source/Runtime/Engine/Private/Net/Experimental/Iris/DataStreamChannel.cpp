@@ -48,6 +48,12 @@ namespace UE::Net::Private
 	static FAutoConsoleVariableRef CVarReplicationWriterMaxAllowedPacketsIfNotHugeObject(TEXT("net.Iris.ReplicationWriterMaxAllowedPacketsIfNotHugeObject"), GReplicationWriterMaxAllowedPacketsIfNotHugeObject,
 		TEXT("Allow ReplicationWriter to overcommit data if we have more data to write."));
 
+	static int32 DataStreamIndependentMaxPacketsPerTick = 16;
+	static FAutoConsoleVariableRef CVarDataStreamIndependentMaxPacketsPerTick(
+		TEXT("net.Iris.DataStream.Independent.MaxPacketsPerTick"),
+		DataStreamIndependentMaxPacketsPerTick,
+		TEXT("Most packets of their own the independent data streams of a connection may send in one tick, on top of the connection's bandwidth limit. Their rate group's send credit is what limits them; this only caps a burst. 0 sends none: they only use what the other streams leave of each packet."));
+
 	static FName ReceivedBunchTransactionName("UDataStreamChannel::ReceivedBunch");
 
 	static uint32 GetWritablePayloadBytes(const UNetConnection& Connection)
@@ -258,15 +264,15 @@ void UDataStreamChannel::Tick()
 	}
 
 	// We probably want separate bandwidth management for iris as we are not pre-filling sendbuffer before call to NetReady.
-	if (!IsNetReady())
-	{
-		return;
-	}
+	const bool bNetReady = IsNetReady();
 
 	// Wait for channel to open
 	if (!bHandshakeComplete)
 	{
-		SendOpenBunch();
+		if (bNetReady)
+		{
+			SendOpenBunch();
+		}
 		return;
 	}
 
@@ -277,11 +283,11 @@ void UDataStreamChannel::Tick()
 	IRIS_PROFILER_SCOPE(UDataStreamChannel_Tick);
 	LLM_SCOPE_BYTAG(Iris);
 
-	const bool bWroteData = WriteData(EDataStreamWriteMode::Full);
+	const bool bWroteData = bNetReady && WriteData(EDataStreamWriteMode::Full);
 
 #if UE_NET_IRIS_ALLOW_DEBUG_DATA
 	// If we have debugdata, we write it as separate packets.
-	if (DataStreamManager->HasDebugDataToSend() && !IsPacketWindowFull())
+	if (bNetReady && DataStreamManager->HasDebugDataToSend() && !IsPacketWindowFull())
 	{
 		// Need to flush
 		if (bWroteData)
@@ -292,6 +298,12 @@ void UDataStreamChannel::Tick()
 		WriteData(EDataStreamWriteMode::DebugData);
 	}
 #endif
+
+	// Independent streams send on top of the connection's bandwidth limit, so also on ticks the connection is over it.
+	if (UE::Net::Private::DataStreamIndependentMaxPacketsPerTick > 0 && !IsPacketWindowFull() && !Connection->IsClosingOrClosed())
+	{
+		WriteData(EDataStreamWriteMode::Independent);
+	}
 }
 
 bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
@@ -308,7 +320,12 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	UDataStream::FBeginWriteParameters BeginWriteParams
 	{
 		.WriteMode = WriteMode,
+		.CurrentTimeSeconds = Connection->Driver ? Connection->Driver->GetElapsedTime() : 0.0,
+		.RoundTripTimeSeconds = Connection->AvgLag,
+		.PacketLossRatio = Connection->GetOutLossPercentage().GetAvgLossPercentage(),
+		.ConnectionMaxBytesPerSecond = Connection->Driver ? static_cast<float>(Connection->Driver->MaxClientRate) : 0.0f,
 	};
+	const bool bIndependentPackets = WriteMode == EDataStreamWriteMode::Independent;
 
 	const SIZE_T RecordCount = WriteRecords.Count();
 
@@ -331,6 +348,10 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		}
 #endif
 	}
+	else if (bIndependentPackets)
+	{
+		BeginWriteParams.MaxPackets = static_cast<uint32>(FMath::Max(UE::Net::Private::DataStreamIndependentMaxPacketsPerTick, 0));
+	}
 	else
 	{
 		// Only allow 1 packet for PostTickDispatch
@@ -348,7 +369,7 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	// Currently we want to use a full bunch so we flush if we have to
 	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS;
 
-	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes, &ScopedNetStatsContext]() -> UDataStream::EWriteResult
+	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, bIndependentPackets, MaxBunchBits, MaxBytes, &ScopedNetStatsContext]() -> UDataStream::EWriteResult
 	{
 		if (bNeedsPreSendFlush)
 		{
@@ -363,7 +384,9 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 			Connection->WriteBitsToSendBuffer(nullptr, 0);
 		}
 
-		const uint32 WriteBytes = FPlatformMath::Min(MaxBytes, UE::Net::Private::GetWritablePayloadBytes(*Connection));
+		// The independent streams' own packets don't wait for the connection's bandwidth limit.
+		const uint32 OverheadBytes = static_cast<uint32>(FMath::Max(0, Connection->PacketOverhead));
+		const uint32 WriteBytes = bIndependentPackets ? (MaxBytes > OverheadBytes ? AlignDown(MaxBytes - OverheadBytes, 4U) : 0U) : FPlatformMath::Min(MaxBytes, UE::Net::Private::GetWritablePayloadBytes(*Connection));
 		if (WriteBytes == 0U)
 		{
 			return UDataStream::EWriteResult::NoData;
@@ -432,6 +455,15 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		{
 			Connection->QueuedBits = PreSendBunchQueuedBits - Connection->SendBuffer.GetNumBits();
 		}
+		// Independent streams' data is sent on top of the bandwidth limit: their own packets, overhead included, and what they added to the others' packets.
+		else if (bIndependentPackets)
+		{
+			Connection->QueuedBits = PreSendBunchQueuedBits - Connection->SendBuffer.GetNumBits() - FMath::Max(0, Connection->PacketOverhead) * 8;
+		}
+		else
+		{
+			Connection->QueuedBits -= static_cast<int32>(DataStreamManager->GetIndependentBitsInLastPacket());
+		}
 
 #if UE_NET_TRACE_ENABLED
 		// Since we steal the connection collector, we need to clear it out before the bunch goes out of scope
@@ -464,12 +496,15 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 	}
 
 	bool bContinueWriting = false;
+	uint32 PacketCount = 0U;
 	do 
 	{
 		// Write data until we are not allowed to write more
 		const UDataStream::EWriteResult Result = WriteDataFunction();
+		++PacketCount;
 
-		if (Result == UDataStream::EWriteResult::HasMoreData && IsNetReady() && !IsPacketWindowFull())
+		const bool bMayWriteMorePackets = bIndependentPackets ? PacketCount < BeginWriteParams.MaxPackets : IsNetReady();
+		if (Result == UDataStream::EWriteResult::HasMoreData && bMayWriteMorePackets && !IsPacketWindowFull())
 		{
 			bContinueWriting = true;
 		}
