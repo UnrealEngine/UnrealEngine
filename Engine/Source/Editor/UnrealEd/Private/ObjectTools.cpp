@@ -3,6 +3,9 @@
 
 #include "ObjectTools.h"
 #include "Algo/RemoveIf.h"
+#include "CoreGlobals.h"
+#include "Misc/Optional.h"
+#include "Templates/UnrealTemplate.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "UObject/UnrealType.h"
@@ -1007,6 +1010,14 @@ namespace ObjectTools
 		if (GEditor != nullptr)
 		{
 			GEditor->GetSelectedObjects()->Deselect(Object);
+		}
+
+		// Keep a level copy out of any open transaction (a script's, for instance). Undo can't remove the new asset, it would only
+		// turn every copied object back into its freshly constructed state, leaving a persistent level without its model.
+		TOptional<TGuardValue<ITransaction*>> SuppressTransaction;
+		if (Object->IsA<UWorld>())
+		{
+			SuppressTransaction.Emplace(GUndo, nullptr);
 		}
 
 		UObject* DupObject = NULL;
