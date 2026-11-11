@@ -1157,11 +1157,24 @@ namespace
 			return (VertexA == InOther.VertexA && VertexB == InOther.VertexB) ||
 				   (VertexB == InOther.VertexA && VertexA == InOther.VertexB);
 		}
+		
+		/** Returns a key identifying the edge between two vertices, independent of the order of the vertices. */
+		[[nodiscard]] static uint64 MakeKey(FVertexID InVertexA, FVertexID InVertexB)
+		{
+			const uint32 ValueA = static_cast<uint32>(InVertexA.GetValue());
+			const uint32 ValueB = static_cast<uint32>(InVertexB.GetValue());
+			return (static_cast<uint64>(FMath::Min(ValueA, ValueB)) << 32) | static_cast<uint64>(FMath::Max(ValueA, ValueB));
+		}
+
+		[[nodiscard]] uint32 GetTypeHash() const
+		{
+			return ::GetTypeHash(MakeKey(VertexA, VertexB));
+		}
 	};
 
 	uint32 GetTypeHash(const FWingedEdge& InEdge)
 	{
-		return ::GetTypeHash(InEdge.VertexA.GetValue()) ^ ::GetTypeHash(InEdge.VertexB.GetValue());
+		return InEdge.GetTypeHash();
 	}
 }
 
