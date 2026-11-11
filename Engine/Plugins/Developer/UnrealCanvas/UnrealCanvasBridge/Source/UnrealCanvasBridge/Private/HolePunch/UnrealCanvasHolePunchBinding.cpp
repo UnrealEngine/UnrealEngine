@@ -236,6 +236,27 @@ static void ParseStandInCamera(const FJsonObject& Obj, FUnrealCanvasHolePunchRec
 	Out.StandInCameraLookAt = FVector(LookAt[0], LookAt[1], LookAt[2]);
 }
 
+TOptional<FUnrealCanvasPunchLight> FUnrealCanvasPunchLight::Parse(const FJsonObject& Obj)
+{
+	const TSharedPtr<FJsonObject>* Light = nullptr;
+	double Intensity = 0.0;
+	double Yaw = 0.0;
+	double Pitch = 0.0;
+	if (!Obj.TryGetObjectField(TEXT("light"), Light)
+		|| !(*Light)->TryGetNumberField(TEXT("intensity"), Intensity) || !FMath::IsFinite(Intensity)
+		|| !(*Light)->TryGetNumberField(TEXT("yaw"), Yaw) || !FMath::IsFinite(Yaw)
+		|| !(*Light)->TryGetNumberField(TEXT("pitch"), Pitch) || !FMath::IsFinite(Pitch))
+	{
+		return {};
+	}
+	FUnrealCanvasPunchLight Out;
+	Out.Key.Intensity = static_cast<float>(FMath::Clamp(Intensity, 0.0, 20.0));
+	Out.Key.Yaw = static_cast<float>(FMath::Clamp(Yaw, -180.0, 180.0));
+	Out.Key.Pitch = static_cast<float>(FMath::Clamp(Pitch, -90.0, 90.0));
+	(*Light)->TryGetBoolField(TEXT("floor"), Out.bFloor);
+	return Out;
+}
+
 static TArray<TSharedPtr<FJsonValue>> MakeTripleValue(double X, double Y, double Z)
 {
 	return { MakeShared<FJsonValueNumber>(X), MakeShared<FJsonValueNumber>(Y), MakeShared<FJsonValueNumber>(Z) };
@@ -282,6 +303,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 	ParseMediaSurfaceFields(*Obj, R);
 	ParseCamera(*Obj, R);
 	ParseStandInCamera(*Obj, R);
+	R.Light = FUnrealCanvasPunchLight::Parse(*Obj);
 
 	TArray<FUnrealCanvasHolePunchRect> NewSurfaces;
 	const TArray<TSharedPtr<FJsonValue>>* Extra = nullptr;

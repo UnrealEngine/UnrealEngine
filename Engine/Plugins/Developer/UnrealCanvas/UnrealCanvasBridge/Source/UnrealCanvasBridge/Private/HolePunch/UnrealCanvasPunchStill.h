@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "HolePunch/UnrealCanvasHolePunchBinding.h"
 #include "Math/IntPoint.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 
 /**
@@ -26,8 +28,11 @@ struct FUnrealCanvasPunchStillRequest
 	bool bRecenter = false;
 	/** The picture's size in pixels, the card's: a wide picture frames farther, as a wide punch does. */
 	FIntPoint Size = FIntPoint(512, 512);
+	/** The page's light, as the rect's `light`: unset, the asset viewer profile's. */
+	TOptional<FUnrealCanvasPunchLight> Light;
 
-	/** Reads `{"view","file","hash","src"?,"recenter"?,"w"?,"h"?}`, clamping the size. False when it names no content. */
+	/** Reads `{"view","file","hash","src"?,"recenter"?,"w"?,"h"?,"light"?}`, clamping the size. False when it names no
+	 *  content. */
 	static bool Parse(const FString& Json, FUnrealCanvasPunchStillRequest& Out);
 
 	/** Requests with the same key draw the same picture. */

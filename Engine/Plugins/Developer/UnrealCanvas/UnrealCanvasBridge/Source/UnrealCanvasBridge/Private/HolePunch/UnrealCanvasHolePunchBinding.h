@@ -15,6 +15,36 @@
 class FJsonObject;
 class SWidget;
 
+/** A key light in place of the asset viewer profile's, as the Lighting menu sets it: its intensity, and its yaw and
+ *  pitch in degrees, a rotator's, the way the light shines. */
+struct FUnrealCanvasPunchKeyLight
+{
+	float Intensity = 0.0f;
+	float Yaw = 0.0f;
+	float Pitch = 0.0f;
+
+	bool operator==(const FUnrealCanvasPunchKeyLight& Other) const
+	{
+		return Intensity == Other.Intensity && Yaw == Other.Yaw && Pitch == Other.Pitch;
+	}
+};
+
+/** The page's light for 3D views (the app's viewer3DLight): a key light, and whether the floor shows. */
+struct FUnrealCanvasPunchLight
+{
+	FUnrealCanvasPunchKeyLight Key;
+	bool bFloor = true;
+
+	bool operator==(const FUnrealCanvasPunchLight& Other) const
+	{
+		return Key == Other.Key && bFloor == Other.bFloor;
+	}
+
+	/** Obj's `light` ({"intensity","yaw","pitch","floor"?}), its numbers clamped to the Lighting menu's ranges: all
+	 *  three numbers or none. */
+	static TOptional<FUnrealCanvasPunchLight> Parse(const FJsonObject& Obj);
+};
+
 /** Latest hole-punch rect reported by the web UI. Coordinates are CSS pixels
  *  in the page's viewport space. They match the browser widget's Slate local
  *  units only at Application Scale 1; the panel converts them with Dpr. */
@@ -157,6 +187,10 @@ struct FUnrealCanvasHolePunchRect
 	bool bHasStandInCamera = false;
 	FVector StandInCameraLocation = FVector::ZeroVector;
 	FVector StandInCameraLookAt = FVector::ZeroVector;
+	/** 3D content only: the page's light (probe `light` field). Unset, the view
+	 *  keeps the asset viewer profile's light. Presentation state, outside the
+	 *  signature. */
+	TOptional<FUnrealCanvasPunchLight> Light;
 };
 
 /**

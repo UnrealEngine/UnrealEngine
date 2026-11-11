@@ -21,6 +21,7 @@
 #include "HolePunch/UnrealCanvasPunchContentHandler.h"
 #include "HolePunch/UnrealCanvasPunchFrameCapture.h"
 #include "HolePunch/UnrealCanvasPunchFraming.h"
+#include "HolePunch/UnrealCanvasPunchPreviewScene.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
@@ -71,12 +72,16 @@ bool FUnrealCanvasPunchStillRequest::Parse(const FString& Json, FUnrealCanvasPun
 			FMath::Max(MinSize, FMath::RoundToInt32(Width * Scale)),
 			FMath::Max(MinSize, FMath::RoundToInt32(Height * Scale)));
 	}
+	Out.Light = FUnrealCanvasPunchLight::Parse(*Object);
 	return !Out.View.IsEmpty() && !Out.File.IsEmpty();
 }
 
 FString FUnrealCanvasPunchStillRequest::GetKey() const
 {
-	return FString::Printf(TEXT("%s|%s|%s|%s|%d|%dx%d"), *View, *File, *Hash, *SrcFile, bRecenter ? 1 : 0, Size.X, Size.Y);
+	const FString LightKey = Light.IsSet()
+		? FString::Printf(TEXT("%g,%g,%g,%d"), Light->Key.Intensity, Light->Key.Yaw, Light->Key.Pitch, Light->bFloor ? 1 : 0)
+		: FString();
+	return FString::Printf(TEXT("%s|%s|%s|%s|%d|%dx%d|%s"), *View, *File, *Hash, *SrcFile, bRecenter ? 1 : 0, Size.X, Size.Y, *LightKey);
 }
 
 namespace UE::UnrealCanvas::PunchStill::Private
@@ -103,19 +108,14 @@ namespace UE::UnrealCanvas::PunchStill::Private
 		return Textures;
 	}
 
-	/** The punch's preview scene (FAdvancedPreviewScene, the same profile), noting the primitives the content
+	/** The punch's preview scene (FUnrealCanvasPunchPreviewScene, the same profile), noting the primitives the content
 	 *  handlers add to it: what a still waits on to compile and stream. */
-	class FStillScene final : public FAdvancedPreviewScene
+	class FStillScene final : public FUnrealCanvasPunchPreviewScene
 	{
 	public:
-		FStillScene()
-			: FAdvancedPreviewScene(FPreviewScene::ConstructionValues())
-		{
-		}
-
 		virtual void AddComponent(UActorComponent* Component, const FTransform& LocalToWorld, bool bAttachToRoot = false) override
 		{
-			FAdvancedPreviewScene::AddComponent(Component, LocalToWorld, bAttachToRoot);
+			FUnrealCanvasPunchPreviewScene::AddComponent(Component, LocalToWorld, bAttachToRoot);
 			if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
 			{
 				ContentComponents.Add(Primitive);
@@ -482,8 +482,10 @@ namespace UE::UnrealCanvas::PunchStill::Private
 			const FUnrealCanvasPunchStillRequest& Request = Queue[0].Request;
 			Chosen->SetRecentered(Request.bRecenter);
 			Chosen->ApplyParts(Asset, Parts);
-			// Splats are self-lit: no floor. The HDRI backdrop never shows in the punch, only its lighting.
-			Scene->SetFloorVisibility(!Chosen->WantsSplatEnvironment(), /*bDirect*/ true);
+			// Lit as the punch lights it: the page's light, else the profile's. The HDRI backdrop never shows in the
+			// punch, only its lighting.
+			Scene->SetKeyLight(Request.Light.IsSet() ? TOptional<FUnrealCanvasPunchKeyLight>(Request.Light->Key) : TOptional<FUnrealCanvasPunchKeyLight>());
+			Scene->SetFloor(Request.Light, Chosen->WantsSplatEnvironment());
 			Scene->SetEnvironmentVisibility(false, /*bDirect*/ true);
 
 			EnsureViewport(Request.Size);

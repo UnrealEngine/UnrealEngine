@@ -16,8 +16,8 @@
 #include "SEditorViewport.h"
 #include "UObject/WeakObjectPtr.h"
 
-class FAdvancedPreviewScene;
 class FUnrealCanvasHolePunchViewportClient;
+class FUnrealCanvasPunchPreviewScene;
 class UUnrealCanvasHolePunchBinding;
 
 namespace UE::UnrealCanvas::HolePunch
@@ -97,7 +97,7 @@ protected:
 	virtual void OnFocusViewportToSelection() override;
 
 private:
-	TSharedPtr<FAdvancedPreviewScene> PreviewScene;
+	TSharedPtr<FUnrealCanvasPunchPreviewScene> PreviewScene;
 	TSharedPtr<FUnrealCanvasHolePunchViewportClient> Client;
 	TWeakObjectPtr<UUnrealCanvasHolePunchBinding> Binding;
 	TWeakPtr<SWidget> KeyForwardTarget;

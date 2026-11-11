@@ -44,6 +44,17 @@ bool FUnrealCanvasPunchStillRequestTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("No size parses"), FUnrealCanvasPunchStillRequest::Parse(TEXT("{\"view\":\"mesh\",\"file\":\"a.glb\"}"), Request));
 	TestEqual(TEXT("No size: the default"), Request.Size, FIntPoint(512, 512));
 	TestFalse(TEXT("No recenter: off"), Request.bRecenter);
+	TestFalse(TEXT("No light: the profile's"), Request.Light.IsSet());
+	const FString ProfileLitKey = Request.GetKey();
+
+	TestTrue(TEXT("A lit request parses"), FUnrealCanvasPunchStillRequest::Parse(
+		TEXT("{\"view\":\"mesh\",\"file\":\"a.glb\",\"light\":{\"intensity\":4,\"yaw\":30,\"pitch\":-20,\"floor\":false}}"), Request));
+	if (TestTrue(TEXT("The page's light is taken"), Request.Light.IsSet()))
+	{
+		TestEqual(TEXT("Its intensity"), Request.Light->Key.Intensity, 4.0f);
+		TestFalse(TEXT("Its floor"), Request.Light->bFloor);
+	}
+	TestNotEqual(TEXT("A still in another light has another key"), Request.GetKey(), ProfileLitKey);
 
 	TestFalse(TEXT("No file names no content"), FUnrealCanvasPunchStillRequest::Parse(TEXT("{\"view\":\"mesh\"}"), Request));
 	TestFalse(TEXT("No view names no content"), FUnrealCanvasPunchStillRequest::Parse(TEXT("{\"file\":\"a.glb\"}"), Request));
