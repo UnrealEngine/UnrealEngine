@@ -3624,25 +3624,25 @@ void FMediaPlayerFacade::ReceiveMediaEvent(EMediaEvent Event)
 
 			case EMediaEvent::Internal_VideoSamplesAvailable:
 			{
-				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video samples ARE available");
+				UE_LOGF(LogMediaUtils, VeryVerbose, "Video samples ARE available (Player=%ls)", *PlayerGuid.ToString());
 				VideoSampleAvailability = 1;
 				break;
 			}
 			case EMediaEvent::Internal_VideoSamplesUnavailable:
 			{
-				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Video samples are NOT available");
+				UE_LOGF(LogMediaUtils, VeryVerbose, "Video samples are NOT available (Player=%ls)", *PlayerGuid.ToString());
 				VideoSampleAvailability = 0;
 				break;
 			}
 			case EMediaEvent::Internal_AudioSamplesAvailable:
 			{
-				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Audio samples ARE available");
+				UE_LOGF(LogMediaUtils, VeryVerbose, "Audio samples ARE available (Player=%ls)", *PlayerGuid.ToString());
 				AudioSampleAvailability = 1;
 				break;
 			}
 			case EMediaEvent::Internal_AudioSamplesUnavailable:
 			{
-				UE_LOGF(LogMediaUtils, VeryVerbose, "PlayerFacade: Audio samples are NOT available");
+				UE_LOGF(LogMediaUtils, VeryVerbose, "Audio samples are NOT available (Player=%ls)", *PlayerGuid.ToString());
 				AudioSampleAvailability = 0;
 				break;
 			}

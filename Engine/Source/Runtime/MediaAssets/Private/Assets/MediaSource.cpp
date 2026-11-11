@@ -96,7 +96,7 @@ UMediaSource* UMediaSource::SpawnMediaSourceForString(const FString& MediaPath, 
 	{
 		if (!MediaSource->Validate())
 		{
-			UE_LOGF(LogMediaAssets, Error, "Failed to validate %ls", *MediaUtils::Redact(MediaPath));
+			UE_LOGF(LogMediaAssets, Error, "Media source failed validation (Url=%ls)", *MediaUtils::Redact(MediaPath));
 			MediaSource = nullptr;
 		}
 	}

@@ -702,7 +702,8 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 		return false;
 	}
 
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenSource %ls", *GetFName().ToString(), *MediaSource->GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "Opening media source asset (Source=%ls, SourceClass=%ls, Player=%ls)",
+		*MediaSource->GetFName().ToString(), *MediaSource->GetClass()->GetName(), *GetGuid().ToString());
 
 	if (!MediaSource->Validate())
 	{
@@ -921,7 +922,8 @@ bool UMediaPlayer::SetNativeVolume(float Volume)
 
 bool UMediaPlayer::SetTrackFormat(EMediaPlayerTrack TrackType, int32 TrackIndex, int32 FormatIndex)
 {
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetTrackFormat %ls %i %i", *GetFName().ToString(), *UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex, FormatIndex);
+	UE_LOGF(LogMediaAssets, Verbose, "Setting track format (Track=%ls, TrackIndex=%i, FormatIndex=%i, Player=%ls)",
+		*UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex, FormatIndex, *GetGuid().ToString());
 	return PlayerFacade->SetTrackFormat((EMediaTrackType)TrackType, TrackIndex, FormatIndex);
 }
 
@@ -952,7 +954,7 @@ bool UMediaPlayer::SetViewRotation(const FRotator& Rotation, bool Absolute)
 
 void UMediaPlayer::SetTimeDelay(FTimespan InTimeDelay)
 {
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetTimeDelay %ls", *GetFName().ToString(), *InTimeDelay.ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "Setting time delay (Delay=%ls, Player=%ls)", *InTimeDelay.ToString(), *GetGuid().ToString());
 	PlayerFacade->TimeDelay = InTimeDelay;
 }
 
@@ -1401,7 +1403,9 @@ public:
 				{
 					if (bSawSeekCompleted)
 					{
-						UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after seek completed. Success: %d, %ls", OutSuccess, *MediaUtils::RedactURL(URL));
+						UE_LOGF(LogMediaAssets, Verbose,
+							"Latent media open completed after seek (Url=%ls, Player=%ls)",
+							*MediaUtils::RedactURL(URL), *MediaPlayer->GetGuid().ToString());
 						OutSuccess = true;
 						Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 						return;
@@ -1420,7 +1424,9 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after opened event. Success: %d, %ls", OutSuccess, *MediaUtils::RedactURL(URL));
+					UE_LOGF(LogMediaAssets, Verbose,
+						"Latent media open completed (Url=%ls, Player=%ls)",
+						*MediaUtils::RedactURL(URL), *MediaPlayer->GetGuid().ToString());
 					OutSuccess = true;
 					Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 					return;
