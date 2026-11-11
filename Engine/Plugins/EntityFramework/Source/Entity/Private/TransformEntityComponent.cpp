@@ -836,16 +836,20 @@ bool transform_component::TryConsumeReplicatedTransform()
 		return false;
 	}
 
-	/** The handler owns the correction: the current GlobalTransformInternal goes back into local space over the received value. */
-	LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).GetRelativeTransform(GetDependentTransform())), this);
 	return true;
 }
 
-void transform_component::OnRep_LocalTransformInternal()
+void transform_component::OnRep_LocalTransformInternal(const FVTransform& PreviousLocalTransform)
 {
 	/** A tracked entity keeps its prediction; its owner compares the received state against the matching frame and corrects through a resim. */
 	if (TryConsumeReplicatedTransform())
 	{
+		/**
+		 * Iris wrote the received value over LocalTransformInternal.
+		 * The handler owning the correction, the local transform it replaced goes back.
+		 * That is what Iris hands the RepNotify while net.Iris.UsePrevReceivedStateForOnReps is off.
+		 */
+		LocalTransformInternal.Set(PreviousLocalTransform, this);
 		return;
 	}
 

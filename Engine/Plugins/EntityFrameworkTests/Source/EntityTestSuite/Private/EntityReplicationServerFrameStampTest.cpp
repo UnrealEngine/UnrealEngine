@@ -22,7 +22,7 @@
 namespace FEntityTest
 {
 
-/** Gives server transform writes a fixed frame, and records the stamped transforms a client hands it without claiming them. */
+/** Gives server transform writes a fixed frame, and records the stamped transforms a client hands it, claiming them only while bClaims is set. */
 class FServerFrameStampTestHandler final : public IReplicatedMovementHandler
 {
 public:
@@ -35,7 +35,7 @@ public:
 		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics) override
 	{
 		Received.Add({ Replicated, ServerFrame });
-		return false;
+		return bClaims;
 	}
 
 	int32 CountReceived(const UObject* Replicated, int32 ServerFrame) const
@@ -49,6 +49,7 @@ public:
 	}
 
 	int32 CurrentFrame = INDEX_NONE;
+	bool bClaims = false;
 	TArray<TPair<const UObject*, int32>> Received;
 };
 
@@ -157,6 +158,20 @@ BEGIN_DEFINE_SPEC(FEntityReplication_ServerFrameStamp, "SceneGraph.Replication(E
 		Result.TransformComponent->SetLocalFTransform(InitialLocalTransform);
 
 		ServerSimulation->AddEntitiesNative({ Result.Entity });
+
+		return Result;
+	}
+
+	/** A replicated child of Parent with its own transform. */
+	FTestEntity CreateServerChild(const FTestEntity& Parent, const FTransform& InitialLocalTransform)
+	{
+		FTestEntity Result;
+		Result.Entity = NewObject<verse::entity>(ServerContext.World);
+		Result.Entity->CreateComponentNative<verse::replication_component>()->SetAlwaysRelevant(true);
+		Result.TransformComponent = Result.Entity->GetOrCreateComponentByType<verse::transform_component>();
+		Result.TransformComponent->SetLocalFTransform(InitialLocalTransform);
+
+		Parent.Entity->AddEntitiesNative({ Result.Entity });
 
 		return Result;
 	}
@@ -416,6 +431,43 @@ void FEntityReplication_ServerFrameStamp::Define()
 		FTestEntity ClientIneligible = FindClientEntity(IneligibleEntity);
 		ENTITY_TEST_LARGER_THAN(TEXT("Client: the handler receives the eligible entity's frame"), ClientHandler.CountReceived(ClientEligible.TransformComponent, TestFrame), 0);
 		ENTITY_TEST_EQUAL(TEXT("Client: the ineligible entity's transform does not reach the handler"), ClientHandler.CountReceived(ClientIneligible.TransformComponent), 0);
+	});
+
+	It("Keeps its local transform when the handler claims an Iris update under a moved parent", [this]()
+	{
+		ServerHandler.CurrentFrame = TestFrame;
+		StampCVar->Set(true);
+
+		FTestEntity ServerParent = CreateServerEntity();
+		const FTransform ChildStart(FQuat::Identity, FVector(100.0, 0.0, 0.0), FVector(2.0, 2.0, 2.0));
+		FTestEntity ServerChild = CreateServerChild(ServerParent, ChildStart);
+		TestWorld->TickAll();
+
+		FTestEntity ClientParent = FindClientEntity(ServerParent);
+		FTestEntity ClientChild = FindClientEntity(ServerChild);
+		ENTITY_TEST_NOT_NULL(TEXT("Client parent transform component exists"), ClientParent.TransformComponent);
+		ENTITY_TEST_NOT_NULL(TEXT("Client child transform component exists"), ClientChild.TransformComponent);
+
+		// Read ahead of the parent's move: a getter re-evaluates a pending parent change, which the net receive never does.
+		const FTransform ChildLocal = ClientChild.TransformComponent->GetLocalFTransform();
+		ENTITY_TEST_TRUE(TEXT("Client: the child starts at its replicated local transform"), ChildLocal.Equals(ChildStart));
+
+		// The server writes the child under a frame of its own, so the handler's record tells this update from the first one.
+		ServerHandler.CurrentFrame = OtherTestFrame;
+		ServerChild.TransformComponent->SetLocalFTransform(FTransform(FQuat::Identity, FVector(200.0, 0.0, 0.0), FVector(3.0, 3.0, 3.0)));
+
+		// The parent moves, and the child's global transform waits for the next transform pass, which runs after the net receive.
+		const FTransform ParentMove(FVector(0.0, 500.0, 0.0));
+		ClientParent.TransformComponent->SetLocalFTransform(ParentMove);
+
+		// Iris writes the update over the child's local transform before the handler is asked, so a claim puts back the one it replaced.
+		ClientHandler.bClaims = true;
+		TestWorld->TickAll();
+		ClientHandler.bClaims = false;
+		ENTITY_TEST_LARGER_THAN(TEXT("Client: the handler received the Iris update"), ClientHandler.CountReceived(ClientChild.TransformComponent, OtherTestFrame), 0);
+
+		const FTransform ClaimedLocal = ClientChild.TransformComponent->GetLocalFTransform();
+		TestTrue(FString::Printf(TEXT("Client: the claimed update leaves the child at the local transform it had, scale included (expected %s, actual %s)"), *ChildLocal.ToString(), *ClaimedLocal.ToString()), ClaimedLocal.Equals(ChildLocal));
 	});
 }
 

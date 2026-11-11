@@ -3,6 +3,7 @@
 
 #include "Component.h"
 #include "Entity.h"
+#include "SpatialMath/Transform.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/ObjectKey.h"
 
@@ -56,11 +57,19 @@ public:
 	ENTITYTESTSUITE_API void OnRep_VarFloat();
 	verse::TPtr<double> VarFloat;
 
+	// Replicated transform from verse, its RepNotify takes the previous value
+	ENTITYTESTSUITE_API void OnRep_VarTransform(const FVTransform& PreviousVarTransform);
+	verse::TPtr<FVTransform> VarTransform;
+
 	// Replicated UObject from verse
 	verse::TPtr<TOptional<TNonNullPtr<verse::test_replication_object>>> TestReplicatedSubObject;
 
 	// OnRep counter
 	uint32 OnRepVarFloatCount = 0;
+
+	// OnRep counter, and the previous value the last call received
+	uint32 OnRepVarTransformCount = 0;
+	FTransform OnRepPreviousVarTransform;
 
 	// When enabled will cause BeginSimulation to spawn an entity parented to this entity
 	bool bSpawnEntityInBeginSimulation = false;

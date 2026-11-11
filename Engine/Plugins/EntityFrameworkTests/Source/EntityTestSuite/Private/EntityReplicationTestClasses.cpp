@@ -105,6 +105,12 @@ void test_replication_component::OnRep_VarFloat()
 	OnRepVarFloatCount++;
 }
 
+void test_replication_component::OnRep_VarTransform(const FVTransform& PreviousVarTransform)
+{
+	OnRepPreviousVarTransform = VerseSpatialMath::GetFTransform(PreviousVarTransform);
+	OnRepVarTransformCount++;
+}
+
 void test_replication_component::OnBeginSimulation()
 {
 	Super::OnBeginSimulation();

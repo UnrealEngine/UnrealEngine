@@ -4,6 +4,7 @@ using { /Verse.org/Assets }
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/SpatialMath }
 using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @hide_in_editor
@@ -13,6 +14,12 @@ test_replication_component<native><epic_internal> := class<final_super>(componen
     var VarFloat<native>:float = 0.0
 
     OnRep_VarFloat<native>():void
+
+    # Replicated with a RepNotify that takes the previous value, the way transform_component's local transform is.
+    @replicated("RepNotify")
+    var VarTransform<native>:transform = transform{}
+
+    OnRep_VarTransform<native>(PreviousVarTransform:transform):void
 
     @replicated("")
     var<private> TestReplicatedSubObject<native><epic_internal>:?test_replication_object = false

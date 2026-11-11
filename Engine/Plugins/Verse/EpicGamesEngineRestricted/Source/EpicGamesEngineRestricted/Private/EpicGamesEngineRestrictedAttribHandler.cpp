@@ -119,6 +119,14 @@ bool FEpicGamesEngineRestrictedAttribHandler::ProcessAttribute(const CAttributeV
 					}
 				}
 
+#if WITH_VERSE_VM
+				// TODO(SOL-10474): VerseVM creates no UFunction for a method that takes a struct parameter (see VClass::MaybeCreateUFunctionForCallee), so a RepNotify that takes the property's previous value cannot be resolved there and the property replicates without it. Acceptable while VerseVM does not run on clients. Remove this skip once VerseVM can call such a method.
+				if (RepNotifyFunc == nullptr && !bGroupedRepNotify)
+				{
+					return true;
+				}
+#endif // WITH_VERSE_VM
+
 				if (RepNotifyFunc == nullptr)
 				{
 					OutErrorMessages.Add(FString::Printf(TEXT("Replicated property was marked with %s, but its method %s was not found."), bGroupedRepNotify ? *MetaData_GroupedRepNotify : *MetaData_RepNotify, *RepNotifyMethod.ToString()));

@@ -248,7 +248,7 @@ private:
 
 	void OnTransformUpdated(ETransformChangedSignal TransformChangedSignal = ETransformChangedSignal::Signal);
 
-	ENTITY_API void OnRep_LocalTransformInternal();
+	ENTITY_API void OnRep_LocalTransformInternal(const FVTransform& PreviousLocalTransform);
 	ENTITY_API void OnRep_OriginProxyInternal();
 
 	/** Client: let the world's movement handler (if present) claim the received LocalTransform. Hands over the component's local space, which the handler's source for this object also reads. Returns true when the handler consumed it. */

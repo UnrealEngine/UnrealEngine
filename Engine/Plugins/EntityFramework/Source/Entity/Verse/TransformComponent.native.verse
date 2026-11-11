@@ -141,7 +141,7 @@ transform_component<native><public> := class<final><final_super>(component):
                     _ => Err("shouldn't get here. unknown member name")
             _ => Err("shouldn't get here. unknown member name")
         set LocalTransform = Transform
-    OnRep_LocalTransformInternal<private><native>():void
+    OnRep_LocalTransformInternal<private><native>(PreviousLocalTransform:transform):void
 
     # Origin
     @doc("alternate origin than the default parent entity")

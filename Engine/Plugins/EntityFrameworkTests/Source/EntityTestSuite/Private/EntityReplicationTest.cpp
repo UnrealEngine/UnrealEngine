@@ -14,6 +14,7 @@
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphUtil.h"
 #include "SceneGraphNetAPI.h"
+#include "SpatialMath/Transform.h"
 #include "TransformEntityComponent.h"
 
 #include "Engine/Level.h"
@@ -294,6 +295,26 @@ void FEntityReplication_Basic::Define()
 			ENTITY_TEST_EQUAL(TEXT("Entity component float not replicated correctly"), ClientEntity.TestComponent->VarFloat.Get(), 9999.0);
 			ENTITY_TEST_EQUAL(TEXT("Entity component float repcount is not correct"), ClientEntity.TestComponent->OnRepVarFloatCount, 1);
 		});
+
+#if !WITH_VERSE_VM
+		// TODO(SOL-10474): VerseVM creates no UFunction for a method that takes a struct parameter, so there this RepNotify is never resolved or called. Compile this spec for VerseVM once it does.
+		It("RepNotify previous value", [this]()
+		{
+			const FTransform FirstTransform(FQuat::Identity, FVector(100.0, 0.0, 0.0));
+			const FTransform SecondTransform(FQuat(FVector::UpVector, UE_HALF_PI), FVector(300.0, 50.0, 0.0), FVector(2.0));
+
+			ServerEntity.TestComponent->VarTransform.Set(VerseSpatialMath::CreateFromFTransform(FirstTransform), ServerEntity.TestComponent);
+			TestWorld->TickAll();
+			ENTITY_TEST_EQUAL(TEXT("RepNotify count after the first transform"), ClientEntity.TestComponent->OnRepVarTransformCount, 1);
+
+			ServerEntity.TestComponent->VarTransform.Set(VerseSpatialMath::CreateFromFTransform(SecondTransform), ServerEntity.TestComponent);
+			TestWorld->TickAll();
+			ENTITY_TEST_EQUAL(TEXT("RepNotify count after the second transform"), ClientEntity.TestComponent->OnRepVarTransformCount, 2);
+
+			const FTransform& PreviousTransform = ClientEntity.TestComponent->OnRepPreviousVarTransform;
+			TestTrue(FString::Printf(TEXT("RepNotify received the first transform as the previous value (expected %s, actual %s)"), *FirstTransform.ToString(), *PreviousTransform.ToString()), PreviousTransform.Equals(FirstTransform));
+		});
+#endif // !WITH_VERSE_VM
 
 		It("Test property replication on subobject", [this]()
 		{
