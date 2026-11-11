@@ -99,8 +99,18 @@ typedef FWasmPlatformTypes FPlatformTypes;
 
 #define PLATFORM_RETURN_ADDRESS_FOR_CALLSTACKTRACING	PLATFORM_RETURN_ADDRESS
 #define PLATFORM_BREAK()								__builtin_trap()
-// A store to a small address does not fault in WebAssembly (it overwrites the bottom of the main thread's stack): trap instead
-#define UE_FORCE_CRASH_AT_OFFSET(x)						__builtin_trap()
+// A store to a small address does not fault in WebAssembly (it overwrites the bottom of the main thread's stack): trap instead.
+// The trap sits in a function that is not declared noreturn, as the store is an ordinary statement on other platforms, so code
+// after a forced crash stays reachable to the compiler (unreachable code is an error in engine modules). Always inlined, so
+// the trap stays in the caller, as before
+namespace UE::Wasm::Private
+{
+	__attribute__((always_inline)) inline void ForceCrashTrap()
+	{
+		__builtin_trap();
+	}
+}
+#define UE_FORCE_CRASH_AT_OFFSET(x)						::UE::Wasm::Private::ForceCrashTrap()
 #define PLATFORM_CODE_SECTION(Name)
 
 // Function type macros.
