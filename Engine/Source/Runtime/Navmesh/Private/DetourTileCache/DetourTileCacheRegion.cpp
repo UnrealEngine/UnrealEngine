@@ -1550,6 +1550,11 @@ static void MergeAndCompressRegions(dtTileCacheAlloc* alloc, dtTileCacheLayer& l
 
 static void FreeRegions(dtTileCacheAlloc* alloc, dtLayerMonotoneRegion* regs, int nregs)
 {
+//@UE BEGIN: a failed allocation leaves regs null with nregs already set.
+	if (!regs)
+		return;
+//@UE END
+
 	// destroy all elements to free internal rcIntArray allocations
 	for (int i = 0; i < nregs; i++)
 	{

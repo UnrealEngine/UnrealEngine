@@ -2127,7 +2127,7 @@ void ARecastNavMesh::FinishBatchQuery() const
 
 FBox ARecastNavMesh::GetNavMeshBounds() const
 {
-	FBox Bounds;
+	FBox Bounds(ForceInit);
 	if (RecastNavMeshImpl)
 	{
 		Bounds = RecastNavMeshImpl->GetNavMeshBounds();
@@ -3177,6 +3177,7 @@ ENavigationQueryResult::Type ARecastNavMesh::CalcPathLengthAndCost(const FVector
 		if ((PathStart - PathEnd).IsNearlyZero() == true)
 		{
 			OutPathLength = 0.;
+			OutPathCost = 0.;
 			Result = ENavigationQueryResult::Success;
 		}
 		else

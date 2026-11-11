@@ -511,7 +511,7 @@ struct dtMeshTile
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 	dtCluster* clusters;						///< Cluster data
-	unsigned short* polyClusters;				///< Cluster Id for each ground type polygon [Size: dtMeshHeader::polyCount]
+	unsigned short* polyClusters;				///< Cluster Id for each ground type polygon [Size: dtMeshHeader::offMeshBase]
 
 	/// Dynamic links array (indices starting from DT_CLINK_FIRST)
 	dtChunkArray<dtClusterLink, DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER, DT_CLUSTER_LINK_CHUNK_SIZE> dynamicLinksC;

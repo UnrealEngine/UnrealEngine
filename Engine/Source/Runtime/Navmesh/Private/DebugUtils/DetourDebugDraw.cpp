@@ -590,10 +590,11 @@ void duDebugDrawNavMeshClusters(struct duDebugDraw* dd, const dtNavMesh& mesh)
 	for (int i = 0; i < mesh.getMaxTiles(); ++i)
 	{
 		const dtMeshTile* tile = mesh.getTile(i);
-		if (!tile->header) continue;
+		if (!tile->header || !tile->polyClusters) continue;
 
 		dtPolyRef base = mesh.getPolyRefBase(tile);
-		for (int ip = 0; ip < tile->header->polyCount; ip++)
+		// polyClusters holds one entry per ground poly, so off-mesh polys have no cluster to draw.
+		for (int ip = 0; ip < tile->header->offMeshBase; ip++)
 		{
 			duDebugDrawNavMeshPoly(dd, mesh, base | (dtPolyRef)ip, duIntToCol(tile->polyClusters[ip],255));
 		}
@@ -608,9 +609,9 @@ void duDebugDrawNavMeshCluster(struct duDebugDraw* dd, const dtNavMesh& mesh, dt
 	const unsigned int clusterIdx = mesh.decodeClusterIdCluster(ref);
 	const dtPolyRef base = mesh.getPolyRefBase(tile);
 
-	if (tile->header)
+	if (tile && tile->header && tile->polyClusters)
 	{
-		for (int ip = 0; ip < tile->header->polyCount; ip++)
+		for (int ip = 0; ip < tile->header->offMeshBase; ip++)
 		{
 			if (tile->polyClusters[ip] == clusterIdx)
 				duDebugDrawNavMeshPoly(dd, mesh, base | (dtPolyRef)ip, col);

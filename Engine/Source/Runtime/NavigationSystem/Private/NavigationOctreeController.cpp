@@ -15,6 +15,7 @@ void FNavigationOctreeController::Reset()
 		NavOctree = nullptr;
 	}
 	PendingUpdates.Empty(32);
+	OctreeParentChildNodesMap.Empty();
 }
 
 bool FNavigationOctreeController::HasPendingUpdateForElement(const FNavigationElementHandle Element) const

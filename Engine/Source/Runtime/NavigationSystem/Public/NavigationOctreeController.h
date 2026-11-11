@@ -142,7 +142,18 @@ inline bool FNavigationOctreeController::IsValidElement(const FOctreeElementId2&
 
 void FNavigationOctreeController::AddChild(const FNavigationElementHandle Parent, const TSharedRef<const FNavigationElement>& Child)
 {
-	OctreeParentChildNodesMap.AddUnique(Parent, Child);
+	// Replaces the element under Parent that has Child's handle, or adds Child if there is none.
+	const FNavigationElementHandle ChildHandle = Child->GetHandle();
+	for (auto It = OctreeParentChildNodesMap.CreateKeyIterator(Parent); It; ++It)
+	{
+		if (It.Value()->GetHandle() == ChildHandle)
+		{
+			It.Value() = Child;
+			return;
+		}
+	}
+
+	OctreeParentChildNodesMap.Add(Parent, Child);
 }
 
 void FNavigationOctreeController::RemoveChild(const FNavigationElementHandle Parent, const TSharedRef<const FNavigationElement>& Child)
