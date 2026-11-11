@@ -99,15 +99,11 @@ void UMassNetClientSubsystem::Deinitialize()
 	}
 	NetIDToEntity.Empty();
 
-	// Copied before iterating. DestroyClientEntity leaves ClientProxies alone today (client entities
-	// carry no FMassNetReplicationFragment, so UMassNetDeregistrationObserver never fires), but putting
-	// the rep fragment on client entities would make the destroy re-enter this list.
-	TArray<TObjectPtr<UMassNetGenericProxy>> ClientProxiesSnapshot = ClientProxies;
-	for (UMassNetGenericProxy* Proxy : ClientProxiesSnapshot)
+	// The entity manager owns the client entities and releases them at its own teardown, so only the handles are cleared here.
+	for (UMassNetGenericProxy* Proxy : ClientProxies)
 	{
-		if (Proxy && Proxy->ClientEntityHandle.IsValid())
+		if (Proxy)
 		{
-			DestroyClientEntity(Proxy->ClientEntityHandle);
 			Proxy->ClientEntityHandle = FMassEntityHandle();
 		}
 	}
