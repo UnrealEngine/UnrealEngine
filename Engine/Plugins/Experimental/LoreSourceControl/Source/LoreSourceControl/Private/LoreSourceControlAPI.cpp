@@ -3863,12 +3863,7 @@ bool RunBranchMergeResolveMine(
 			if (FLoreFileStageFileEventDataView FileEvent = Event.AsFileStageFile())
 			{
 				const FString AbsolutePath = ToPath(InRepositoryRoot, FileEvent.GetPath());
-
-				const bool bIsFile = !FPathViews::GetExtension(AbsolutePath).IsEmpty();
-				if (bIsFile)
-				{
-					OutFiles.Emplace(AbsolutePath);
-				}
+				OutFiles.Emplace(AbsolutePath);
 			}
 		};
 
@@ -3919,12 +3914,7 @@ bool RunBranchMergeResolveTheirs(
 			if (FLoreFileStageFileEventDataView FileEvent = Event.AsFileStageFile())
 			{
 				const FString AbsolutePath = ToPath(InRepositoryRoot, FileEvent.GetPath());
-
-				const bool bIsFile = !FPathViews::GetExtension(AbsolutePath).IsEmpty();
-				if (bIsFile)
-				{
-					OutFiles.Emplace(AbsolutePath);
-				}
+				OutFiles.Emplace(AbsolutePath);
 			}
 		};
 
@@ -5281,12 +5271,7 @@ bool RunFileStage(
 			else if (FLoreFileStageFileEventDataView FileEvent = Event.AsFileStageFile())
 			{
 				const FString AbsolutePath = ToPath(InRepositoryRoot, FileEvent.GetPath());
-
-				const bool bIsFile = !FPathViews::GetExtension(AbsolutePath).IsEmpty();
-				if (bIsFile)
-				{
-					OutFiles.Emplace(AbsolutePath);
-				}
+				OutFiles.Emplace(AbsolutePath);
 			}
 		};
 
