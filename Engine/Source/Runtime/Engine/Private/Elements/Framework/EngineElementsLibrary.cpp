@@ -322,6 +322,18 @@ void UEngineElementsLibrary::DestroyUnreachableEditorObjectElements()
 	{
 		if (Registry)
 		{
+			// The registry only removes the element's data later, after this GC has purged the object, so stop pointing at it.
+			// Anything still holding a handle (e.g. a selection set) would otherwise read freed memory, as would the debug id
+			// built when the data is removed.
+			FObjectElementData& ElementData = EditorElement.GetDataChecked();
+#if DO_CHECK
+			// The owner holds one reference. Name the object now, as the removal-time log can no longer read it.
+			if (EditorElement.Private_GetInternalData()->GetRefCount() > 1)
+			{
+				UE_LOGF(LogCore, Warning, "Object element for '%ls' is still externally referenced while its object is garbage collected.", *ElementData.Object->GetFullName());
+			}
+#endif	// DO_CHECK
+			ElementData.Object = nullptr;
 			Registry->DestroyElement(EditorElement);
 		}
 		else
