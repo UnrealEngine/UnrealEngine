@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "K2Node_BreakStruct.h"
 #include "K2Node_CallArrayFunction.h"
+#include "K2Node_CallFunction.h"
 #include "K2Node_CastByteToEnum.h"
 #include "K2Node_ClassDynamicCast.h"
 #include "K2Node_DynamicCast.h"
@@ -22,6 +23,7 @@
 #include "K2Node_Select.h"
 #include "K2Node_SetFieldsInStruct.h"
 #include "K2Node_MakeStruct.h"
+#include "K2Node_Self.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Internationalization/StringTableRegistry.h"
@@ -48,6 +50,28 @@ static void ExpectConditionCalls(FAutomationTestBase& Test, UBlueprint& Blueprin
 	const UK2Node_CallFunction* Call = Source ? Cast<UK2Node_CallFunction>(Source->GetOwningNode()) : nullptr;
 	const UFunction* Target = Call ? Call->GetTargetFunction() : nullptr;
 	Test.TestEqual(TEXT("the Branch condition comes from the function"), Target ? Target->GetName() : FString(), FString(FunctionName));
+}
+
+// Checks that the one SetActorHiddenInGame call carries its positional on bNewHidden and wires the target pin only when asked.
+static void ExpectHiddenCall(FAutomationTestBase& Test, UBlueprint& Blueprint, bool bTargetWired)
+{
+	Test.TestEqual(TEXT("one call"), CountCallsTo(Blueprint, TEXT("SetActorHiddenInGame")), 1);
+	for (UEdGraphNode* Node : PageNodes(Blueprint))
+	{
+		const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+		const UFunction* Target = Call ? Call->GetTargetFunction() : nullptr;
+		if (!Target || Target->GetFName() != GET_FUNCTION_NAME_CHECKED(AActor, SetActorHiddenInGame))
+		{
+			continue;
+		}
+		check(Call);
+		const UEdGraphPin* Hidden = Call->FindPin(TEXT("bNewHidden"), EGPD_Input);
+		Test.TestTrue(TEXT("the positional landed on bNewHidden"), Hidden && Hidden->DefaultValue == TEXT("true"));
+		const UEdGraphPin* SelfPin = Call->FindPin(UEdGraphSchema_K2::PN_Self, EGPD_Input);
+		const bool bWired = SelfPin && SelfPin->LinkedTo.Num() == 1 && SelfPin->LinkedTo[0]->GetOwningNode()->IsA<UK2Node_Self>();
+		Test.TestEqual(TEXT("the target pin is wired to a self node"), bWired, bTargetWired);
+		Test.TestTrue(TEXT("the target pin carries no stray link"), SelfPin && SelfPin->LinkedTo.Num() == (bTargetWired ? 1 : 0));
+	}
 }
 
 // Checks that the sole Format Text node has exactly these argument pins, each wired.
@@ -1100,6 +1124,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 						{
 							continue;
 						}
+						check(Pin);
 						Test.TestTrue(FString::Printf(TEXT("element pin %s holds the annotated type"), Element),
 							Pin->PinType.PinSubCategoryObject.Get() == UStaticMeshComponent::StaticClass());
 						Test.TestEqual(FString::Printf(TEXT("element pin %s kept its operand"), Element), Pin->LinkedTo.Num(), 1);
@@ -1315,6 +1340,38 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"    (`self.K2_SetActorLocation` (stale _origin))\n"
 				"    (else\n"
 				"      (bind _origin (`self.DslBounds`)))))\n"), true, WithBounds, {}, EntryScope(TEXT("DslForward")) },
+
+			// Positional arguments on a member call: the hidden target pin is skipped unless the document supplies it.
+			{ TEXT("a positional on a self call lands on the first visible pin, not the hidden target"), TEXT(
+				"(event `DslSelfPos`\n"
+				"  (`self.SetActorHiddenInGame` true))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectHiddenCall(Test, *Result.Asset, false);
+				},
+				EntryScope(TEXT("DslSelfPos")) },
+
+			{ TEXT("every positional filling a member call, the target included"), TEXT(
+				"(event `DslSelfAll`\n"
+				"  (`Actor.SetActorHiddenInGame` self true))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectHiddenCall(Test, *Result.Asset, true);
+				},
+				EntryScope(TEXT("DslSelfAll")), TEXT(
+				"(event `DslSelfAll`\n"
+				"  (`self.SetActorHiddenInGame` self true))\n") },
+
+			{ TEXT("a keyword self beside a positional that skips the hidden target"), TEXT(
+				"(event `DslSelfKeyword`\n"
+				"  (`self.SetActorHiddenInGame` true :`self` self))\n"), true, {},
+				[](FAutomationTestBase& Test, const FCaseResult& Result)
+				{
+					ExpectHiddenCall(Test, *Result.Asset, true);
+				},
+				EntryScope(TEXT("DslSelfKeyword")), TEXT(
+				"(event `DslSelfKeyword`\n"
+				"  (`self.SetActorHiddenInGame` self true))\n") },
 		};
 
 		RoundTrip.RefusedCases = {
@@ -1966,6 +2023,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{
 				return;
 			}
+			check(Blueprint);
 			AddVariable(*Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
 			const FString RawName = FStructureEditorUtils::GetVarDesc(Stats.Get())[0].VarName.ToString();
 			const FString RawDoc = FString::Printf(TEXT(
@@ -1994,6 +2052,7 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			{
 				return;
 			}
+			check(Blueprint);
 			AddVariable(*Blueprint, TEXT("DslStats"), StructType(Stats.Get()));
 			const FString RawName = FStructureEditorUtils::GetVarDesc(Stats.Get())[1].VarName.ToString();
 			const FString RawDoc = FString::Printf(TEXT(
@@ -2010,6 +2069,252 @@ void FBlueprintDslRoundTripDataSpec::Define()
 			if (TestFalse(TEXT("the read succeeds"), Read.HasError()))
 			{
 				TestEqual(TEXT("the read binds the selected member"), Read.GetValue().Dsl, SelectedLabelDoc);
+			}
+		});
+	});
+
+	Describe(TEXT("EnabledState"), [this]()
+	{
+		const FString Scope = EntryScope(TEXT("DslEnabled"));
+		// The call carries no development-only metadata, so a fresh one is Enabled.
+		const auto FirstCall = [](UBlueprint& Blueprint) -> UEdGraphNode*
+		{
+			UEdGraphNode* const* Found = Nodes(Blueprint).FindByPredicate([](UEdGraphNode* Node) { return Node->IsA<UK2Node_CallFunction>(); });
+			return Found ? *Found : nullptr;
+		};
+		const FString PlainDoc = TEXT(
+			"(event `DslEnabled`\n"
+			"  (`self.K2_DestroyActor`))\n");
+
+		It(TEXT("a disabled call reads and writes its enabled state"), [this, Scope, PlainDoc, FirstCall]()
+		{
+			for (const ENodeEnabledState State : { ENodeEnabledState::Disabled, ENodeEnabledState::DevelopmentOnly })
+			{
+				FTempBlueprints Temps;
+				ON_SCOPE_EXIT { Temps.Release(); };
+				UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledState"));
+				const FString Context = LexToString(State);
+				if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, PlainDoc, Scope).HasError()))
+				{
+					return;
+				}
+				UEdGraphNode* Print = FirstCall(*Blueprint);
+				if (!TestNotNull(*Context, Print))
+				{
+					return;
+				}
+				check(Print);
+				Print->SetEnabledState(State);
+				const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+					BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), Scope, /*bIncludePositions*/ false);
+				if (!TestFalse(*Context, Read.HasError()))
+				{
+					return;
+				}
+				const FString Spelled = FString::Printf(TEXT(":!enabledstate %s"), LexToString(State));
+				TestTrue(FString::Printf(TEXT("the read spells %s (got: %s)"), *Spelled, *Read.GetValue().Dsl),
+					Read.GetValue().Dsl.Contains(Spelled, ESearchCase::CaseSensitive));
+
+				Print->SetEnabledState(ENodeEnabledState::Enabled);
+				// The editor's own edit would stale the Read's session on a later frame; this test runs in one.
+				UE::GraphDsl::FGraphDslService::Get().GetSessionManager().InvalidateAsset(Blueprint->GetPathName());
+				const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, Scope);
+				if (TestFalse(FString::Printf(TEXT("the write of %s succeeds (got: %s)"), *Context, Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+				{
+					UEdGraphNode* WrittenPrint = FirstCall(*Blueprint);
+					TestTrue(FString::Printf(TEXT("the node is %s again"), *Context),
+						WrittenPrint && WrittenPrint->GetDesiredEnabledState() == State);
+					TestEqual(TEXT("the text is stable"), Written.GetValue().Dsl, Read.GetValue().Dsl);
+				}
+			}
+		});
+
+		It(TEXT("a development-only function's own state is not spelled"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateDevOnly"));
+			const FString Doc = TEXT(
+				"(event `DslEnabled`\n"
+				"  (`KismetSystemLibrary.PrintString` \"x\"))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Doc, EntryScope(TEXT("DslEnabled")));
+			if (TestFalse(TEXT("the write succeeds"), Written.HasError()))
+			{
+				TestEqual(TEXT("the read prints no state"), Written.GetValue().Dsl, Doc);
+			}
+		});
+
+		It(TEXT("a failed write keeps a user-set disabled state"), [this, PlainDoc, FirstCall]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateRollback"));
+			if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, PlainDoc, GraphScope()).HasError()))
+			{
+				return;
+			}
+			UEdGraphNode* Call = FirstCall(*Blueprint);
+			if (!TestNotNull(TEXT("the call"), Call))
+			{
+				return;
+			}
+			check(Call);
+			Call->SetEnabledState(ENodeEnabledState::Disabled, /*bUserAction*/ true);
+			const FString Doc = PlainDoc + TEXT("\n(event `DslBroken`\n  (goto _nowhere))\n");
+			TestTrue(TEXT("the write is refused"), WriteDoc(*Blueprint, Doc, GraphScope()).HasError());
+			UEdGraphNode* After = FirstCall(*Blueprint);
+			TestTrue(TEXT("the call is still disabled by the user"),
+				After && After->GetDesiredEnabledState() == ENodeEnabledState::Disabled && After->HasUserSetTheEnabledState());
+		});
+
+		It(TEXT("omitting the enabled state enables a taken-over node"), [this, Scope, PlainDoc, FirstCall]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateOmitted"));
+			if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, PlainDoc, Scope).HasError()))
+			{
+				return;
+			}
+			UEdGraphNode* Print = FirstCall(*Blueprint);
+			if (!TestNotNull(TEXT("the print"), Print))
+			{
+				return;
+			}
+			check(Print);
+			Print->SetEnabledState(ENodeEnabledState::Disabled);
+			UE::GraphDsl::FGraphDslService::Get().GetSessionManager().InvalidateAsset(Blueprint->GetPathName());
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, PlainDoc, Scope);
+			if (TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				UEdGraphNode* Taken = FirstCall(*Blueprint);
+				TestTrue(TEXT("the print is enabled"), Taken && Taken->GetDesiredEnabledState() == ENodeEnabledState::Enabled);
+			}
+		});
+
+		It(TEXT("an unknown enabled state is refused"), [this, Scope, PlainDoc, FirstCall]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateUnknown"));
+			if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, PlainDoc, Scope).HasError()))
+			{
+				return;
+			}
+			const TArray<FString> PathsBefore = NodePaths(*Blueprint);
+			const FString Doc = TEXT(
+				"(event `DslEnabled`\n"
+				"  (`self.K2_DestroyActor` :!enabledstate Off))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Doc, Scope);
+			if (TestTrue(TEXT("the write is refused"), Written.HasError()))
+			{
+				const FString Error = Written.GetError().FormatForModel();
+				TestTrue(FString::Printf(TEXT("as malformed metadata (got: %s)"), *Error),
+					TestKit::HasErrorCode(Error, BlueprintDsl::ErrorCodes::MalformedMeta));
+			}
+			TestEqual(TEXT("the graph is unchanged"), NodePaths(*Blueprint), PathsBefore);
+			UEdGraphNode* Print = FirstCall(*Blueprint);
+			TestTrue(TEXT("the print is still enabled"), Print && Print->GetDesiredEnabledState() == ENodeEnabledState::Enabled);
+		});
+
+		// A positioned read puts :!pos on the selector and the state on the node it wraps.
+		It(TEXT("a selected output's positioned read writes back its disabled state"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateSelector"));
+			const FString SelectorScope = EntryScope(TEXT("DslSelected"));
+			const FString Doc = TEXT(
+				"(event `DslSelected`\n"
+				"  (bind _max (`.Max` (break `Box` (`KismetMathLibrary.MakeBox` (1.0 2.0 3.0) (4.0 5.0 6.0)))))\n"
+				"  (`self.K2_SetActorLocation` _max)\n"
+				"  (`self.K2_SetActorLocation` _max))\n");
+			if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, Doc, SelectorScope).HasError()))
+			{
+				return;
+			}
+			const auto FindBreak = [](UBlueprint& InBlueprint) -> UEdGraphNode*
+			{
+				UEdGraphNode* const* Found = Nodes(InBlueprint).FindByPredicate([](UEdGraphNode* Node) { return Node->IsA<UK2Node_BreakStruct>(); });
+				return Found ? *Found : nullptr;
+			};
+			UEdGraphNode* Break = FindBreak(*Blueprint);
+			if (!TestNotNull(TEXT("the break"), Break))
+			{
+				return;
+			}
+			check(Break);
+			// A break that hides members reads through a selector even for its first output.
+			UK2Node_BreakStruct* BreakStruct = CastChecked<UK2Node_BreakStruct>(Break);
+			for (FOptionalPinFromProperty& Record : BreakStruct->ShowPinForProperties)
+			{
+				Record.bShowPin = Record.PropertyName == FName(TEXT("Max"));
+			}
+			BreakStruct->ReconstructNode();
+			Break->SetEnabledState(ENodeEnabledState::Disabled, /*bUserAction*/ true);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), SelectorScope, /*bIncludePositions*/ true);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			const FString& Text = Read.GetValue().Dsl;
+			TestTrue(FString::Printf(TEXT("the read selects the member, spells the state, and places the selector (got: %s)"), *Text),
+				Text.Contains(TEXT("(`.Max` (break"), ESearchCase::CaseSensitive)
+				&& Text.Contains(TEXT(":!enabledstate Disabled) :!pos ["), ESearchCase::CaseSensitive));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Text, SelectorScope);
+			if (TestFalse(FString::Printf(TEXT("the write back succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				UEdGraphNode* After = FindBreak(*Blueprint);
+				TestTrue(TEXT("the break is still disabled by the user"),
+					After && After->GetDesiredEnabledState() == ENodeEnabledState::Disabled && After->HasUserSetTheEnabledState());
+			}
+		});
+
+		It(TEXT("a disabled component access reads and writes its enabled state"), [this]()
+		{
+			FTempBlueprints Temps;
+			ON_SCOPE_EXIT { Temps.Release(); };
+			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("EnabledStateComponent"));
+			const FString ComponentScope = EntryScope(TEXT("DslComponent"));
+			const FString Doc = TEXT(
+				"(event `DslComponent`\n"
+				"  (`self.SetActorTickInterval` (.x (`self.K2_GetActorLocation`))))\n");
+			if (!TestFalse(TEXT("the plain write succeeds"), WriteDoc(*Blueprint, Doc, ComponentScope).HasError()))
+			{
+				return;
+			}
+			const auto FindBreakVector = [](UBlueprint& InBlueprint) -> UEdGraphNode*
+			{
+				UEdGraphNode* const* Found = Nodes(InBlueprint).FindByPredicate([](UEdGraphNode* Node)
+				{
+					const UK2Node_CallFunction* Call = Cast<UK2Node_CallFunction>(Node);
+					return Call && Call->GetFunctionName() == FName(TEXT("BreakVector"));
+				});
+				return Found ? *Found : nullptr;
+			};
+			UEdGraphNode* Break = FindBreakVector(*Blueprint);
+			if (!TestNotNull(TEXT("the break"), Break))
+			{
+				return;
+			}
+			check(Break);
+			Break->SetEnabledState(ENodeEnabledState::Disabled, /*bUserAction*/ true);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), ComponentScope, /*bIncludePositions*/ false);
+			if (!TestFalse(TEXT("the read succeeds"), Read.HasError()))
+			{
+				return;
+			}
+			TestTrue(FString::Printf(TEXT("the read spells the state on the access (got: %s)"), *Read.GetValue().Dsl),
+				Read.GetValue().Dsl.Contains(TEXT("(.x (`self.K2_GetActorLocation`) :!enabledstate Disabled)"), ESearchCase::CaseSensitive));
+			// The editor's own edit would stale the Read's session on a later frame; this test runs in one.
+			FGraphDslService::Get().GetSessionManager().InvalidateAsset(Blueprint->GetPathName());
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, Read.GetValue().Dsl, ComponentScope);
+			if (TestFalse(FString::Printf(TEXT("the write back succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				UEdGraphNode* After = FindBreakVector(*Blueprint);
+				TestTrue(TEXT("the break is still disabled"), After && After->GetDesiredEnabledState() == ENodeEnabledState::Disabled);
 			}
 		});
 	});

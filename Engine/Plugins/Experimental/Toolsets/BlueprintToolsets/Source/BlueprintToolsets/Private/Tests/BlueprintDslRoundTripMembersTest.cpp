@@ -8,12 +8,14 @@
 
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorLibrary.h"
+#include "Editor.h"
 #include "GameFramework/InputSettings.h"
 #include "InputCoreTypes.h"
 #include "K2Node_AddComponent.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_BaseAsyncTask.h"
 #include "K2Node_CallDelegate.h"
+#include "K2Node_CallParentFunction.h"
 #include "K2Node_ClearDelegate.h"
 #include "K2Node_ComponentBoundEvent.h"
 #include "K2Node_CreateDelegate.h"
@@ -161,6 +163,56 @@ namespace BlueprintDslRoundTripMembersTestScope
 
 using namespace BlueprintDslTest;
 using namespace UE::GraphDsl;
+
+	// The Blueprint's event-graph text, or the error that stopped the read.
+	static FString ReadEventGraph(FAutomationTestBase& Test, UBlueprint& Blueprint)
+	{
+		const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
+			BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint.GetPathName(), GraphScope(), /*bIncludePositions*/ false);
+		if (Read.HasError())
+		{
+			Test.AddError(FString::Printf(TEXT("the read failed: %s"), *Read.GetError().FormatForModel()));
+			return FString();
+		}
+		return Read.GetValue().Dsl;
+	}
+
+	static TArray<UK2Node_Event*> EventsOf(UBlueprint& Blueprint)
+	{
+		TArray<UK2Node_Event*> Events;
+		for (UEdGraphNode* Node : PageNodes(Blueprint))
+		{
+			if (UK2Node_Event* Event = Cast<UK2Node_Event>(Node))
+			{
+				Events.Add(Event);
+			}
+		}
+		return Events;
+	}
+
+	static int32 GhostNodeCount(UBlueprint& Blueprint)
+	{
+		return PageNodes(Blueprint).FilterByPredicate([](const UEdGraphNode* Node) { return Node->IsAutomaticallyPlacedGhostNode(); }).Num();
+	}
+
+	static int32 CallParentCount(UBlueprint& Blueprint)
+	{
+		return PageNodes(Blueprint).FilterByPredicate([](const UEdGraphNode* Node) { return Node->IsA<UK2Node_CallParentFunction>(); }).Num();
+	}
+
+	// A Blueprint whose parent implements Event, so its placeholder for Event calls the parent's.
+	static UBlueprint* MakeChildWithGhostOverride(FTempBlueprints& Temp, FAutomationTestBase& Test, const TCHAR* Event = TEXT("ReceiveBeginPlay"))
+	{
+		UBlueprint* Parent = Temp.Make(TEXT("DslGhosts"), TEXT("Parent"));
+		const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Parent, FString::Printf(TEXT("(event `self.%s`)\n"), Event), GraphScope());
+		if (!Test.TestFalse(TEXT("the parent's BeginPlay is written"), Written.HasError()) || !Parent->GeneratedClass)
+		{
+			return nullptr;
+		}
+		UBlueprint* Child = Temp.MakeWithDefaultEvents(TEXT("DslGhosts"), TEXT("Child"), Parent->GeneratedClass);
+		Test.TestTrue(TEXT("the child places a placeholder parent call"), CallParentCount(*Child) > 0);
+		return Child;
+	}
 
 // Round trips for members, entries, parameters, delegates, components, input events, and macros.
 BEGIN_DEFINE_SPEC(FBlueprintDslRoundTripMembersSpec, "GraphDsl.Blueprint.RoundTrip.Members", BlueprintDslTest::SpecFlags)
@@ -1512,6 +1564,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{
 				return;
 			}
+			check(Entry);
 			TestEqual(TEXT("the entry keeps only its own parameter"), Entry->UserDefinedPins.Num(), 1);
 			TestNull(TEXT("the declared parameter is gone"), Entry->FindPin(FName(TEXT("Extra")), EGPD_Output));
 			TestTrue(TEXT("the declared local is gone"), Entry->LocalVariables.IsEmpty());
@@ -1604,6 +1657,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{
 				return;
 			}
+			check(Brush);
 			const FString DefaultBefore = Brush->DefaultValue;
 			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
 				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslBrush"), /*bIncludePositions*/ false);
@@ -1675,6 +1729,7 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{
 				return;
 			}
+			check(Odd);
 			const FString DefaultBefore = Odd->DefaultValue;
 			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
 				BlueprintDsl::FBlueprintDslDomain::Get(), Blueprint->GetPathName(), TEXT("DslOdd"), /*bIncludePositions*/ false);
@@ -1713,6 +1768,8 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			{
 				return;
 			}
+			check(FlagsLocal);
+			check(LabelsLocal);
 			const FString FlagsBefore = FlagsLocal->DefaultValue;
 			const FString LabelsBefore = LabelsLocal->DefaultValue;
 			const TValueOrError<FGraphDslResult, FGraphDslError> Read = FGraphDslService::Get().Read(
@@ -1795,6 +1852,244 @@ void FBlueprintDslRoundTripMembersSpec::Define()
 			const UK2Node_FunctionEntry* Entry = FunctionEntryOf(*Blueprint, TEXT("DslBig"));
 			const UEdGraphPin* Big = Entry ? Entry->FindPin(FName(TEXT("Big")), EGPD_Output) : nullptr;
 			TestEqual(TEXT("the parameter's default changed"), Big ? Big->DefaultValue : FString(), FString(TEXT("9007199254740993")));
+		});
+	});
+
+	Describe(TEXT("Placeholder events"), [this]()
+	{
+		AfterEach([this]()
+		{
+			Temp.Release();
+		});
+
+		It(TEXT("a new actor Blueprint reads with no entries"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.MakeWithDefaultEvents(TEXT("DslGhosts"), TEXT("Fresh"));
+			TestTrue(TEXT("the editor placed disabled events"), GhostNodeCount(*Blueprint) > 0);
+			const FString Text = ReadEventGraph(*this, *Blueprint);
+			TestFalse(FString::Printf(TEXT("the read lists no entry (got: %s)"), *Text), Text.Contains(TEXT("(event"), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("a child Blueprint's ghost override reads empty"), [this]()
+		{
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this);
+			if (!Child)
+			{
+				return;
+			}
+			const FString Text = ReadEventGraph(*this, *Child);
+			TestFalse(FString::Printf(TEXT("the read lists no entry (got: %s)"), *Text), Text.Contains(TEXT("(event"), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("writing an event claims its ghost"), [this]()
+		{
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this);
+			if (!Child)
+			{
+				return;
+			}
+			const int32 GhostsBefore = GhostNodeCount(*Child);
+			const int32 NodesBefore = PageNodes(*Child).Num();
+			const FString Doc = TEXT("(event `self.ReceiveBeginPlay`\n  (`KismetSystemLibrary.PrintString` \"hi\"))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Child, Doc, GraphScope());
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				return;
+			}
+			const TArray<UK2Node_Event*> Events = EventsOf(*Child).FilterByPredicate([](const UK2Node_Event* Event)
+			{
+				return Event->EventReference.GetMemberName() == FName(TEXT("ReceiveBeginPlay"));
+			});
+			if (TestEqual(TEXT("one BeginPlay event"), Events.Num(), 1))
+			{
+				TestTrue(TEXT("the event is enabled"), Events[0]->IsNodeEnabled());
+				TestFalse(TEXT("the event is no longer a placeholder"), Events[0]->IsAutomaticallyPlacedGhostNode());
+				TestTrue(TEXT("the placeholder's comment is cleared"), Events[0]->NodeComment.IsEmpty());
+			}
+			TestEqual(TEXT("no node calls the parent's BeginPlay"), CallParentCount(*Child), 0);
+			TestEqual(TEXT("the other placeholders are untouched"), GhostNodeCount(*Child), GhostsBefore - 2);
+			// The placeholder parent call is replaced by the print.
+			TestEqual(TEXT("one node per wire the text names"), PageNodes(*Child).Num(), NodesBefore);
+
+			const FString Read = ReadEventGraph(*this, *Child);
+			TestEqual(TEXT("the read spells the written text"), Read, Doc);
+			const TValueOrError<FGraphDslResult, FGraphDslError> Again = WriteDoc(*Child, Read, GraphScope());
+			if (TestFalse(TEXT("the second write succeeds"), Again.HasError()))
+			{
+				TestEqual(TEXT("a second round trip is stable"), ReadEventGraph(*this, *Child), Doc);
+			}
+		});
+
+		It(TEXT("writing an event with parameters deletes its placeholder parent call"), [this]()
+		{
+			// The parent call is linked through DeltaSeconds as well as exec, and wiring the body enables linked placeholders.
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this, TEXT("ReceiveTick"));
+			if (!Child)
+			{
+				return;
+			}
+			const FString Doc = TEXT("(event `self.ReceiveTick`\n  (`KismetSystemLibrary.PrintString` \"hi\"))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Child, Doc, GraphScope());
+			if (TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				TestEqual(TEXT("no node calls the parent's Tick"), CallParentCount(*Child), 0);
+			}
+		});
+
+		It(TEXT("a body that reads the placeholder's parameter still deletes its parent call"), [this]()
+		{
+			// Wiring DeltaSeconds converts the placeholder, and through its links the parent call, into real nodes.
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this, TEXT("ReceiveTick"));
+			if (!Child)
+			{
+				return;
+			}
+			const FString Doc = TEXT("(event `self.ReceiveTick`\n  (`self.SetActorTickInterval` DeltaSeconds))\n");
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Child, Doc, GraphScope());
+			if (TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				TestEqual(TEXT("no node calls the parent's Tick"), CallParentCount(*Child), 0);
+			}
+		});
+
+		It(TEXT("a failed write keeps an existing entry's enabled state"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslGhosts"), TEXT("EntryRollback"));
+			if (!TestFalse(TEXT("the entry is written"), WriteDoc(*Blueprint, TEXT("(event `DslKeep`)\n"), GraphScope()).HasError()))
+			{
+				return;
+			}
+			const FString Doc = TEXT(
+				"(event `DslKeep` :!enabledstate Disabled)\n"
+				"\n"
+				"(event `DslBroken`\n"
+				"  (goto _nowhere))\n");
+			TestTrue(TEXT("the write is refused"), WriteDoc(*Blueprint, Doc, GraphScope()).HasError());
+			const TArray<UK2Node_Event*> Kept = EventsOf(*Blueprint).FilterByPredicate([](const UK2Node_Event* Event)
+			{
+				return Event->CustomFunctionName == FName(TEXT("DslKeep"));
+			});
+			if (TestEqual(TEXT("one DslKeep event"), Kept.Num(), 1))
+			{
+				TestEqual(TEXT("it is still enabled"), Kept[0]->GetDesiredEnabledState(), ENodeEnabledState::Enabled);
+			}
+		});
+
+		It(TEXT("undoing a write restores an entry's enabled state"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslGhosts"), TEXT("EntryUndo"));
+			if (!TestFalse(TEXT("the entry is written"), WriteDoc(*Blueprint, TEXT("(event `DslKeep`)\n"), GraphScope()).HasError())
+				|| !TestFalse(TEXT("the disabled entry is written"), WriteDoc(*Blueprint, TEXT("(event `DslKeep` :!enabledstate Disabled)\n"), GraphScope()).HasError())
+				|| !TestNotNull(TEXT("the editor"), GEditor))
+			{
+				return;
+			}
+			GEditor->UndoTransaction();
+			const TArray<UK2Node_Event*> Kept = EventsOf(*Blueprint).FilterByPredicate([](const UK2Node_Event* Event)
+			{
+				return Event->CustomFunctionName == FName(TEXT("DslKeep"));
+			});
+			if (TestEqual(TEXT("one DslKeep event"), Kept.Num(), 1))
+			{
+				TestEqual(TEXT("it is enabled again"), Kept[0]->GetDesiredEnabledState(), ENodeEnabledState::Enabled);
+			}
+		});
+
+		It(TEXT("a full write that omits ghosts keeps them"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.MakeWithDefaultEvents(TEXT("DslGhosts"), TEXT("Omitted"));
+			const int32 GhostsBefore = GhostNodeCount(*Blueprint);
+			if (!TestTrue(TEXT("the editor placed disabled events"), GhostsBefore > 0))
+			{
+				return;
+			}
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint, TEXT("(event `DslCustom`)\n"), GraphScope());
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				return;
+			}
+			TestEqual(TEXT("every placeholder is still a placeholder"), GhostNodeCount(*Blueprint), GhostsBefore);
+		});
+
+		It(TEXT("a failed write leaves a claimed ghost intact"), [this]()
+		{
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this);
+			if (!Child)
+			{
+				return;
+			}
+			const int32 GhostsBefore = GhostNodeCount(*Child);
+			const int32 ParentCallsBefore = CallParentCount(*Child);
+			const FString Doc = TEXT(
+				"(event `self.ReceiveBeginPlay`\n"
+				"  (`KismetSystemLibrary.PrintString` \"hi\"))\n"
+				"\n"
+				"(event `DslBroken`\n"
+				"  (goto _nowhere))\n");
+			TestTrue(TEXT("the write is refused"), WriteDoc(*Child, Doc, GraphScope()).HasError());
+			TestEqual(TEXT("both placeholders are still there"), GhostNodeCount(*Child), GhostsBefore);
+			TestEqual(TEXT("the placeholder parent call is still there"), CallParentCount(*Child), ParentCallsBefore);
+			const TArray<UK2Node_Event*> BeginPlays = EventsOf(*Child).FilterByPredicate([](const UK2Node_Event* Event)
+			{
+				return Event->EventReference.GetMemberName() == FName(TEXT("ReceiveBeginPlay"));
+			});
+			if (TestEqual(TEXT("one BeginPlay event"), BeginPlays.Num(), 1))
+			{
+				TestTrue(TEXT("it is still a placeholder"), BeginPlays[0]->IsAutomaticallyPlacedGhostNode());
+			}
+		});
+
+		It(TEXT("a ghost linked to a non-ghost reads its disabled state"), [this]()
+		{
+			UBlueprint* Child = MakeChildWithGhostOverride(Temp, *this);
+			if (!Child)
+			{
+				return;
+			}
+			for (UEdGraphNode* Node : PageNodes(*Child))
+			{
+				if (Node->IsA<UK2Node_CallParentFunction>())
+				{
+					Node->SetEnabledState(ENodeEnabledState::Enabled, /*bUserAction*/ true);
+				}
+			}
+			const FString Text = ReadEventGraph(*this, *Child);
+			TestTrue(FString::Printf(TEXT("the read spells the disabled event (got: %s)"), *Text),
+				Text.Contains(TEXT("(event `self.ReceiveBeginPlay` :!enabledstate Disabled"), ESearchCase::CaseSensitive));
+		});
+
+		It(TEXT("a ghost entry written disabled becomes a user-set disabled node"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.MakeWithDefaultEvents(TEXT("DslGhosts"), TEXT("SpelledDisabled"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint,
+				TEXT("(event `self.ReceiveBeginPlay` :!enabledstate Disabled)\n"), GraphScope());
+			if (!TestFalse(FString::Printf(TEXT("the write succeeds (got: %s)"), Written.HasError() ? *Written.GetError().FormatForModel() : TEXT("")), Written.HasError()))
+			{
+				return;
+			}
+			const TArray<UK2Node_Event*> BeginPlays = EventsOf(*Blueprint).FilterByPredicate([](const UK2Node_Event* Event)
+			{
+				return Event->EventReference.GetMemberName() == FName(TEXT("ReceiveBeginPlay"));
+			});
+			if (TestEqual(TEXT("one BeginPlay event"), BeginPlays.Num(), 1))
+			{
+				TestEqual(TEXT("it is disabled"), BeginPlays[0]->GetDesiredEnabledState(), ENodeEnabledState::Disabled);
+				TestTrue(TEXT("by the user"), BeginPlays[0]->HasUserSetTheEnabledState());
+				TestFalse(TEXT("so it is not a placeholder"), BeginPlays[0]->IsAutomaticallyPlacedGhostNode());
+			}
+		});
+
+		It(TEXT("an unknown enabled state on an entry head is refused"), [this]()
+		{
+			UBlueprint* Blueprint = Temp.Make(TEXT("DslGhosts"), TEXT("EntryUnknown"));
+			const TValueOrError<FGraphDslResult, FGraphDslError> Written = WriteDoc(*Blueprint,
+				TEXT("(event `DslUnknownState` :!enabledstate Off)\n"), GraphScope());
+			if (TestTrue(TEXT("the write is refused"), Written.HasError()))
+			{
+				const FString Error = Written.GetError().FormatForModel();
+				TestTrue(FString::Printf(TEXT("as malformed metadata (got: %s)"), *Error),
+					TestKit::HasErrorCode(Error, BlueprintDsl::ErrorCodes::MalformedMeta));
+			}
 		});
 	});
 }
