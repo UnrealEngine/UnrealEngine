@@ -98,6 +98,23 @@ namespace
 			*RefPath, *GetPropertyDisplayName(Property)));
 	}
 
+	// Looks up the asset SoftPath names. The Asset Registry lists a Blueprint under its own path
+	// (/Game/BP.BP) and only resolves its generated class path (/Game/BP.BP_C) while that class is
+	// loaded, so an unresolved generated class path is looked up through its Blueprint.
+	FAssetData GetAssetBySoftPath(const IAssetRegistry& AssetRegistry, const FSoftObjectPath& SoftPath)
+	{
+		FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(SoftPath);
+		if (!AssetData.IsValid() && SoftPath.IsAsset())
+		{
+			FString AssetName = SoftPath.GetAssetName();
+			if (AssetName.RemoveFromEnd(TEXT("_C")))
+			{
+				AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(FTopLevelAssetPath(SoftPath.GetLongPackageFName(), FName(AssetName))));
+			}
+		}
+		return AssetData;
+	}
+
 	// Helper to validate soft reference type without loading the asset
 	bool ValidateSoftReferenceType(
 		const FString& RefPath,
@@ -661,7 +678,7 @@ namespace UE::ToolsetRegistry
 					// No specific class constraint, so we can only check if asset exists
 					FAssetRegistryModule& AssetRegistryModule =
 						FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-					FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(RefPath));
+					FAssetData AssetData = GetAssetBySoftPath(AssetRegistryModule.Get(), FSoftObjectPath(RefPath));
 
 					// Permissive: only log warning if not found, don't error
 					if (!AssetData.IsValid())
