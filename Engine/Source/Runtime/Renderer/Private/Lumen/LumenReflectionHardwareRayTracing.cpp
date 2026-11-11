@@ -142,7 +142,6 @@ class FLumenReflectionHardwareRayTracing : public FLumenHardwareRayTracingShader
 		SHADER_PARAMETER(uint32, HitLightingForceOpaque)
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
 		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
-		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(uint32, UseReflectionCaptures)
 
@@ -466,7 +465,6 @@ void DispatchRayGenOrComputeShader(
 		Parameters->HitLightingForceOpaque = LumenHardwareRayTracing::UseHitLightingForceOpaque();
 		Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
 		Parameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
-		Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
 		Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 		Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();
 		
@@ -692,7 +690,6 @@ class FRayTracedTranslucencyHardwareRayTracing : public FLumenHardwareRayTracing
 		SHADER_PARAMETER(uint32, TranslucencyForceOpaque)	
 		SHADER_PARAMETER(uint32, HitLightingShadowMode)
 		SHADER_PARAMETER(uint32, HitLightingShadowTranslucencyMode)
-		SHADER_PARAMETER(uint32, HitLightingDirectLighting)
 		SHADER_PARAMETER(uint32, HitLightingSkylight)
 		SHADER_PARAMETER(uint32, UseReflectionCaptures)
 		
@@ -816,7 +813,6 @@ namespace RayTracedTranslucency
 			Parameters->TranslucencyForceOpaque = RayTracedTranslucency::UseForceOpaque();
 			Parameters->HitLightingShadowMode = LumenHardwareRayTracing::GetHitLightingShadowMode();
 			Parameters->HitLightingShadowTranslucencyMode = LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode();
-			Parameters->HitLightingDirectLighting = LumenHardwareRayTracing::UseHitLightingDirectLighting() ? 1 : 0;
 			Parameters->HitLightingSkylight = LumenHardwareRayTracing::UseHitLightingSkylight(DiffuseIndirectMethod) ? 1 : 0;
 			Parameters->UseReflectionCaptures = LumenHardwareRayTracing::UseReflectionCapturesForHitLighting();
 

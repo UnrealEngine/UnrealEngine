@@ -57,7 +57,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenPTWorldCacheSampleMaterial)
 
 	Context.bUseReflectionCaptures = false;
 	Context.bHitLightingSkylight = false;
-	Context.bHitLightingDirectLighting = false;
 	Context.HitLightingShadowMode = 0;
 	Context.bForceOpaque = true;
 

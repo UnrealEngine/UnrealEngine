@@ -290,7 +290,6 @@ RaytracingAccelerationStructure FarFieldTLAS;
 uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
 uint HitLightingShadowTranslucencyMode;
-uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 float NearFieldSceneRadius;
 float NearFieldMaxTraceDistance;
@@ -395,7 +394,6 @@ void TraceRadianceCacheProbeTexel(
 		FRayTracedLightingResult Result = CreateRayTracedLightingResult(Ray);
 		#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
 		{
-			Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 			Context.bHitLightingSkylight = HitLightingSkylight != 0;
 			Context.bUseReflectionCaptures = false;
 			Context.bForceOpaque = HitLightingForceOpaque;

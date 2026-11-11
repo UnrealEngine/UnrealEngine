@@ -51,7 +51,6 @@ RaytracingAccelerationStructure FarFieldTLAS;
 uint HitLightingForceOpaque;
 uint HitLightingShadowMode;
 uint HitLightingShadowTranslucencyMode;
-uint HitLightingDirectLighting;
 uint HitLightingSkylight;
 float MaxTraceDistance;
 float NearFieldSceneRadius;
@@ -184,7 +183,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 		{
 			#if RAY_TRACING_PASS == RAY_TRACING_PASS_HIT_LIGHTING
 			{
-				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;
 				Context.bHitLightingSkylight = HitLightingSkylight != 0;
 				Context.bUseReflectionCaptures = false;
 				Context.bForceOpaque = HitLightingForceOpaque;

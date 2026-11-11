@@ -50,13 +50,6 @@ static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingAllowed
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
-static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingDirectLighting(
-	TEXT("r.Lumen.HardwareRayTracing.HitLighting.DirectLighting"),
-	1,
-	TEXT("Whether to calculate direct lighting when doing Hit Lighting or sample it from the Surface Cache."),
-	ECVF_RenderThreadSafe | ECVF_Scalability
-);
-
 static TAutoConsoleVariable<int32> CVarLumenHardwareRayTracingHitLightingShadowMode(
 	TEXT("r.Lumen.HardwareRayTracing.HitLighting.ShadowMode"),
 	RAY_TRACING_SHADOWS_TYPE_SOFT,
@@ -286,11 +279,6 @@ uint32 LumenHardwareRayTracing::GetHitLightingShadowTranslucencyMode()
 bool LumenHardwareRayTracing::UseHitLightingForceOpaque()
 {
 	return CVarLumenHardwareRayTracingHitLightingForceOpaque.GetValueOnRenderThread() != 0;
-}
-
-bool LumenHardwareRayTracing::UseHitLightingDirectLighting()
-{
-	return CVarLumenHardwareRayTracingHitLightingDirectLighting.GetValueOnRenderThread() != 0;
 }
 
 bool LumenHardwareRayTracing::UseHitLightingSkylight(EDiffuseIndirectMethod DiffuseIndirectMethod)
