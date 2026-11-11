@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test preload Go symlink creation, stat/open errors, readlink, and host output publication with Go and UbaCli.
+"""Test preload Go symlink creation, stat/statx/open errors, readlink, and host output publication with Go and UbaCli.
 
 Builds an unstripped, dynamically linked Linux/amd64 probe.
 Go and Python are host-side test tools, with no added worker prerequisites.

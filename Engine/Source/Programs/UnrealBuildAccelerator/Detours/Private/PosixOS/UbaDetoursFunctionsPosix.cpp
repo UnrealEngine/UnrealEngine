@@ -385,24 +385,24 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 // Shared_stat template body moved to UbaDetoursSharedPosix.inl (alongside the other Shared_* templates).
 
 #if PLATFORM_LINUX
-int LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf)
+int LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf, int& error)
 {
 	pathname = ResolveProcSelfFd(pathname);
 	StringBuffer<> temp;
 	const char* resolvedPath = ResolvePath(dirfd, pathname, temp);
 	if (!resolvedPath)
 	{
-		int res = (int)Real_statx(errno, dirfd, pathname, flags, mask, statxbuf);
-		if (res < 0 && errno == EAGAIN) // tmpfs EAGAIN backoff (~500ms cap)
+		int res = (int)Real_statx(error, dirfd, pathname, flags, mask, statxbuf);
+		if (res < 0 && error == EAGAIN) // tmpfs EAGAIN backoff (~500ms cap)
 		{
 			struct timespec ts;
 			ts.tv_sec = 0;
 			long usec = 100;
-			for (int retries = 0; retries < 25 &&res < 0 && errno == EAGAIN; ++retries)
+			for (int retries = 0; retries < 25 &&res < 0 && error == EAGAIN; ++retries)
 			{
 				ts.tv_nsec = usec * 1000;
 				nanosleep(&ts, nullptr);
-				res = (int)Real_statx(errno, dirfd, pathname, flags, mask, statxbuf);
+				res = (int)Real_statx(error, dirfd, pathname, flags, mask, statxbuf);
 				usec *= 2;
 				if (usec > 50000) usec = 50000;
 			}
@@ -412,10 +412,10 @@ int LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int fl
 	}
 	bool trueStatCalled = false;
 	struct stat st;
-	int res = Shared_stat(funcName, resolvedPath, &st, [&](const char* path, struct stat*) -> int
+	int res = Shared_stat(funcName, resolvedPath, &st, error, [&](const char* path, struct stat*) -> int
 		{
 			trueStatCalled = true;
-			return (int)Real_statx(errno, AT_FDCWD, path, flags, mask, statxbuf);
+			return (int)Real_statx(error, AT_FDCWD, path, flags, mask, statxbuf);
 		}, (flags & AT_SYMLINK_NOFOLLOW) == 0);
 	if (trueStatCalled)
 		return res;
@@ -2574,7 +2574,7 @@ UBA_EXPORT int UBA_WRAPPER(__lxstat64)(int ver, const char* file, struct stat64*
 UBA_EXPORT int UBA_WRAPPER(statx)(int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf)
 {
 	UBA_INIT_DETOUR(statx, dirfd, pathname, flags, mask, statxbuf);
-	return LdpreloadStatx("statx", dirfd, pathname, flags, mask, statxbuf);
+	return LdpreloadStatx("statx", dirfd, pathname, flags, mask, statxbuf, errno);
 }
 #endif
 
@@ -3470,7 +3470,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	}
 
 	case SYS_statx:
-		return LdpreloadStatx("syscall.statx", (int)(long)(uintptr_t)a1, (const char*)a2, (int)(long)(uintptr_t)a3, (unsigned int)(uintptr_t)a4, (struct statx*)a5);
+		return LdpreloadStatx("syscall.statx", (int)(long)(uintptr_t)a1, (const char*)a2, (int)(long)(uintptr_t)a3, (unsigned int)(uintptr_t)a4, (struct statx*)a5, errno);
 
 #ifdef SYS_access
 	case SYS_access:

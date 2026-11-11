@@ -740,7 +740,7 @@ static void InstallGoSignalHandlers()
 } // namespace uba
 
 // File-local externs into UbaDetoursFunctionsPosix.cpp (defined at global scope after `using namespace uba`). Used only by the GoHandle* bodies below.
-int  LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf);
+int  LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf, int& error);
 int  Shared_DeleteFile(const char* funcName, const char* pathname);
 bool LdpreloadSnapshot(int fd, uba::u64& outSize, uba::u64& outLastWritten, uba::u32& outAttributes);
 
@@ -792,8 +792,9 @@ static bool GoHandleStatx(int dirfd, const char* path, int flags, unsigned int m
 	if (!GoHandlesPath(dirfd, path))
 		return false;
 	// Force AT_FDCWD so LdpreloadStatx's FixPath resolves relatives against g_virtualWorkingDir.
-	*result = LdpreloadStatx("statx(go)", AT_FDCWD, path, flags, mask, statxbuf);
-	*errOut = (*result < 0) ? errno : 0;
+	int capturedErr = 0;
+	*result = LdpreloadStatx("statx(go)", AT_FDCWD, path, flags, mask, statxbuf, capturedErr);
+	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
 }
 
