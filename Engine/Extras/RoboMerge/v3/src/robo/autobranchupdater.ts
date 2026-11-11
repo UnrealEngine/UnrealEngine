@@ -200,7 +200,9 @@ export class AutoBranchUpdater implements Bot {
 		await Promise.all(
 			Array.from(uniqueUsers.values())
 				 .map(userInfo => userInfo.emailPromise
-				 .then(email => email ? slackMessages.addUserToChannel(email, RoboArgs.slackAlertChannel) : undefined)))
+				 .then(email => email ? slackMessages.addUserToChannel(email, RoboArgs.slackAlertChannel) : null)
+				 .then(errorMsg => slackMessages.postInviteAlert(errorMsg))
+				 .catch(err => this.abuLogger.printException(err, 'Could not post invite alert'))))
 
 		const userMessages = await Promise.all(
 			Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {

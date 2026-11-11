@@ -463,52 +463,55 @@ export class SlackMessages {
 		.catch(err => console.error('Error posting non-conflict to Slack! ' + err.toString()))
 	}
 
-	async addUserToChannel(emailAddress: string, channel: string, externalUser? :boolean)
+	/** Returns the alert to post if the invite failed. The caller posts it, so it can
+	 *  link the thread the user was being invited for once that exists. */
+	async addUserToChannel(emailAddress: string, channel: string, externalUser? :boolean): Promise<string | null>
 	{
-		if (!isUserAKnownBot(emailAddress)) {
-			const user = await this.getSlackUser(emailAddress)
-			if (user) {
-				const result = await this.slack.addUserToChannel(user, channel, externalUser)
-				if (!result.ok) {
-					if (result.error === "already_in_channel") { /* this is expected and fine */ }
-					else if (result.error === "failed_for_some_users") { 
-						if (result.failed_user_ids[user] === "unable_to_add_user_to_public_channel" ||
-						    result.failed_user_ids[user] === "already_in_channel") {
-							/* this is expected and fine */ 
-						}
-						else {
-							const errorMsg = `Error inviting ${emailAddress} (${user}) to channel <#${channel}>: ${result.error}\n${JSON.stringify(result.failed_user_ids)}`
-							this.smLogger.error(errorMsg)
-							postToRobomergeAlerts(errorMsg)
-						}
-					}
-					else if (result.error === "user_is_restricted") {
-						// This an external user so we need to use the admin invite and validate that the channel ends in -ext
-						const channelInfo = await this.slack.getChannelInfo(channel)
-						if (!channelInfo.channel) {
-							const errorMsg = `Failed to get name of channel ${channel} when inviting user ${emailAddress} (${user})`
-							this.smLogger.error(errorMsg)
-							postToRobomergeAlerts(errorMsg)
-						}
-						else if (channelInfo.channel.name.endsWith('-ext')) {
-							await this.addUserToChannel(emailAddress, channel, true)
-						}
-						else {
-							this.smLogger.error(`Cannot invite external user ${emailAddress} (${user}) to restricted channel ${channel}`)
-						}
-					}
-					else {
-						const errorMsg = `Error inviting ${emailAddress} (${user}) to channel <#${channel}>: ${result.error}`
-						this.smLogger.error(errorMsg)
-						postToRobomergeAlerts(errorMsg)
-					}
-				}
+		if (isUserAKnownBot(emailAddress)) {
+			return null
+		}
+		const user = await this.getSlackUser(emailAddress)
+		if (!user) {
+			const errorMsg = `Unable to add ${emailAddress} to channel <#${channel}>`
+			this.smLogger.error(errorMsg)
+			return errorMsg
+		}
+		const result = await this.slack.addUserToChannel(user, channel, externalUser)
+		if (result.ok || result.error === "already_in_channel") {
+			return null
+		}
+		if (result.error === "failed_for_some_users") {
+			if (result.failed_user_ids[user] === "unable_to_add_user_to_public_channel" ||
+			    result.failed_user_ids[user] === "already_in_channel") {
+				return null
 			}
-			else {
-				const errorMsg = `Unable to add ${emailAddress} to channel <#${channel}>`
+			const errorMsg = `Error inviting ${emailAddress} (${user}) to channel <#${channel}>: ${result.error}\n${JSON.stringify(result.failed_user_ids)}`
+			this.smLogger.error(errorMsg)
+			return errorMsg
+		}
+		if (result.error === "user_is_restricted") {
+			// This an external user so we need to use the admin invite and validate that the channel ends in -ext
+			const channelInfo = await this.slack.getChannelInfo(channel)
+			if (!channelInfo.channel) {
+				const errorMsg = `Failed to get name of channel ${channel} when inviting user ${emailAddress} (${user})`
 				this.smLogger.error(errorMsg)
-				postToRobomergeAlerts(errorMsg)
+				return errorMsg
 			}
+			if (channelInfo.channel.name.endsWith('-ext')) {
+				return this.addUserToChannel(emailAddress, channel, true)
+			}
+			this.smLogger.error(`Cannot invite external user ${emailAddress} (${user}) to restricted channel ${channel}`)
+			return null
+		}
+		const errorMsg = `Error inviting ${emailAddress} (${user}) to channel <#${channel}>: ${result.error}`
+		this.smLogger.error(errorMsg)
+		return errorMsg
+	}
+
+	/** Post an addUserToChannel failure, linking the thread the invite was for */
+	async postInviteAlert(errorMsg: string | null, threadLink?: string) {
+		if (errorMsg) {
+			await postToRobomergeAlerts(threadLink ? `${errorMsg}\nThread: ${threadLink}` : errorMsg)
 		}
 	}
 
@@ -835,16 +838,28 @@ export class BotNotifications implements BotEventHandler {
 
 		const branchArg = targetBranch ? targetBranch.name : blockage.failure.kind
 		for (const channel of channelsToPostTo) {
-			for (const user of usersToInvite) {
-				this.slackMessages.addUserToChannel(user, channel)
-					.catch(err => this.botNotificationsLogger.printException(err, `Error adding ${user} to channel ${channel}`))
-			}
-			for (const messageToPost of messagesToPost) {
-				if (messageToPost.reply) {
-					await this.slackMessages.postReply(changeInfo.cl, branchArg, { ...messageToPost.message, channel })
+			// Invite before posting so the mention pings them; report failures once the thread exists to link it
+			const invites = [...usersToInvite].map(user => this.slackMessages!.addUserToChannel(user, channel)
+				.catch(err => {
+					this.botNotificationsLogger.printException(err, `Error adding ${user} to channel ${channel}`)
+					return null
+				}))
+			let channelThreadLink: string | undefined
+			try {
+				for (const messageToPost of messagesToPost) {
+					if (messageToPost.reply) {
+						await this.slackMessages.postReply(changeInfo.cl, branchArg, { ...messageToPost.message, channel })
+					}
+					else {
+						channelThreadLink = (await this.slackMessages.postOrUpdate(changeInfo.cl, branchArg, { ...messageToPost.message, channel }))?.permalink
+						threadLinks.push(channelThreadLink)
+					}
 				}
-				else {
-					threadLinks.push((await this.slackMessages.postOrUpdate(changeInfo.cl, branchArg, { ...messageToPost.message, channel }))?.permalink)
+			}
+			finally {
+				for (const invite of invites) {
+					invite.then(errorMsg => this.slackMessages!.postInviteAlert(errorMsg, channelThreadLink))
+						.catch(err => this.botNotificationsLogger.printException(err, `Error posting invite alert for channel ${channel}`))
 				}
 			}
 		}
@@ -1047,7 +1062,9 @@ export class BotNotifications implements BotEventHandler {
 							exclusiveLockSlackUser = `<@${slackId}> `
 						}
 						for (const channel of channels) {
-							this.slackMessages.addUserToChannel(exclusiveLockUserEmail, channel)
+							const slackMessages = this.slackMessages
+							Promise.all([slackMessages.addUserToChannel(exclusiveLockUserEmail, channel), slackMessages.find(cl, branchArg, channel).catch(() => undefined)])
+								.then(([errorMsg, thread]) => slackMessages.postInviteAlert(errorMsg, thread?.permalink))
 								.catch(err => this.botNotificationsLogger.printException(err, `Error adding ${exclusiveLockUserEmail} to channel ${channel}`))
 						}
 					}
