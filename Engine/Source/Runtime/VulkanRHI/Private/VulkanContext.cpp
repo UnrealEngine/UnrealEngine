@@ -651,6 +651,9 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 
 			VulkanRHI::vkCmdExecuteCommands(ParentCommandBuffer.GetHandle(), CommandBufferHandles.Num(), CommandBufferHandles.GetData());
 
+			// Executing secondary command buffers leaves the descriptor sets of the parent undefined
+			ParentCommandBuffer.InvalidateBoundDescriptorSets();
+
 			ParentPayload.Merge(*MergedPayload);
 			delete MergedPayload;
 		}

@@ -407,6 +407,8 @@ void FVulkanCommandBuffer::ResetCurrentState()
 
 	CurrentPipelineHandle = VK_NULL_HANDLE;
 
+	InvalidateBoundDescriptorSets();
+
 	CurrentPushConstants.SetNumUninitialized(FVulkanBindlessDescriptorManager::RequiredPushDataSize / sizeof(uint32));
 	FMemory::Memset(CurrentPushConstants.GetData(), 0xFF, CurrentPushConstants.NumBytes());
 }
@@ -445,6 +447,65 @@ void FVulkanCommandBuffer::Reset()
 	}
 }
 
+static int32 DescriptorSetCacheIndex(VkPipelineBindPoint BindPoint)
+{
+	switch (BindPoint)
+	{
+	case VK_PIPELINE_BIND_POINT_GRAPHICS:	return 0;
+	case VK_PIPELINE_BIND_POINT_COMPUTE:	return 1;
+	default:								return INDEX_NONE;
+	}
+}
+
+bool FVulkanCommandBuffer::UpdateBoundDescriptorSets(VkPipelineBindPoint BindPoint,
+	VkPipelineLayout Layout,
+	uint32 FirstSet,
+	uint32 NumSets,
+	const VkDescriptorSet* Sets,
+	uint32 NumDynamicOffsets,
+	const uint32* DynamicOffsets)
+{
+	const int32 CacheIndex = DescriptorSetCacheIndex(BindPoint);
+	if (CacheIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	FBoundDescriptorSets& Bound = BoundDescriptorSets[CacheIndex];
+
+	// Sets bound with a different layout are never considered current, which covers the sets that an incompatible layout disturbs
+	if (Bound.Layout == Layout &&
+		Bound.FirstSet == FirstSet &&
+		Bound.Sets.Num() == (int32)NumSets &&
+		Bound.DynamicOffsets.Num() == (int32)NumDynamicOffsets)
+	{
+		if (FMemory::Memcmp(Bound.Sets.GetData(), Sets, NumSets * sizeof(VkDescriptorSet)) == 0 &&
+			(NumDynamicOffsets == 0 || FMemory::Memcmp(Bound.DynamicOffsets.GetData(), DynamicOffsets, NumDynamicOffsets * sizeof(uint32)) == 0))
+		{
+			return true;
+		}
+	}
+
+	Bound.Layout = Layout;
+	Bound.FirstSet = FirstSet;
+	Bound.Sets.SetNumUninitialized(NumSets, EAllowShrinking::No);
+	FMemory::Memcpy(Bound.Sets.GetData(), Sets, NumSets * sizeof(VkDescriptorSet));
+	Bound.DynamicOffsets.SetNumUninitialized(NumDynamicOffsets, EAllowShrinking::No);
+	if (NumDynamicOffsets > 0)
+	{
+		FMemory::Memcpy(Bound.DynamicOffsets.GetData(), DynamicOffsets, NumDynamicOffsets * sizeof(uint32));
+	}
+	return false;
+}
+
+void FVulkanCommandBuffer::InvalidateBoundDescriptorSets()
+{
+	for (FBoundDescriptorSets& Bound : BoundDescriptorSets)
+	{
+		Bound.Reset();
+	}
+}
+
 void FVulkanCommandBuffer::BindDescriptorHeapIfNeeded()
 {
 	if (!bHasBoundDescriptorHeap)
@@ -462,6 +523,12 @@ void FVulkanCommandBuffer::BindDescriptorHeapIfNeeded()
 			VulkanRHI::vkCmdBindSamplerHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetSamplerBindHeapInfo());
 			VulkanRHI::vkCmdBindResourceHeapEXT(CommandBufferHandle, &BindlessDescriptorManager->GetResourceBindHeapInfo());
 			bHasBoundDescriptorHeap = true;
+		}
+
+		// Heaps and descriptor buffers take over from the sets of regular pipelines on every bind point, those need to be bound again
+		if (bHasBoundDescriptorHeap)
+		{
+			InvalidateBoundDescriptorSets();
 		}
 	}
 }

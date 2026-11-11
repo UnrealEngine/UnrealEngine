@@ -172,6 +172,17 @@ public:
 	void BindGraphicsShaderObjects(TArrayView<VkShaderEXT> ShaderObjects, TArrayView<VkShaderStageFlagBits> ShaderStages);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash);
 
+	// True when the requested binding is already current and the caller can skip vkCmdBindDescriptorSets, records the binding otherwise
+	bool UpdateBoundDescriptorSets(VkPipelineBindPoint BindPoint,
+		VkPipelineLayout Layout,
+		uint32 FirstSet,
+		uint32 NumSets,
+		const VkDescriptorSet* Sets,
+		uint32 NumDynamicOffsets,
+		const uint32* DynamicOffsets);
+
+	void InvalidateBoundDescriptorSets();
+
 	void SetStaticUniformBufferPushConstants(TConstArrayView<uint32> StaticUniformBuffers);
 	void SetBindingPushConstants(EShaderFrequency Frequency, uint64 GlobalsAddressOrFirstBinding, TConstArrayView<uint32> Bindings);
 
@@ -187,6 +198,27 @@ private:
 	FVulkanCommandBufferPool& CommandBufferPool;
 
 	VkPipeline CurrentPipelineHandle = VK_NULL_HANDLE;
+
+	// The descriptor sets last bound with vkCmdBindDescriptorSets, so that an identical rebind can be skipped
+	struct FBoundDescriptorSets
+	{
+		VkPipelineLayout Layout = VK_NULL_HANDLE;
+		uint32 FirstSet = 0;
+		TArray<VkDescriptorSet, TInlineAllocator<8>> Sets;
+		TArray<uint32, TInlineAllocator<8>> DynamicOffsets;
+
+		void Reset()
+		{
+			Layout = VK_NULL_HANDLE;
+			FirstSet = 0;
+			Sets.Reset();
+			DynamicOffsets.Reset();
+		}
+	};
+
+	// Graphics and compute track separately; other bind points are not cached.
+	FBoundDescriptorSets BoundDescriptorSets[2];
+
 	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
 	TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> CurrentGraphicsShaderObjects;
 	VkShaderStageFlags CurrentGraphicsShaderObjectStages = 0;

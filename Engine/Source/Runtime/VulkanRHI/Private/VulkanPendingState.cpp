@@ -390,7 +390,7 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 		CurrentPipeline->Bind(Context.GetCommandBuffer());
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
+			CurrentState->BindDescriptorSets(Context.GetCommandBuffer());
 		}
 	}
 }
@@ -483,7 +483,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
+			CurrentState->BindDescriptorSets(Context.GetCommandBuffer());
 		}
 	}
 

@@ -176,7 +176,7 @@ protected:
 		}
 		BoundUniformBlocks.Reset();
 	}
-	inline void Bind(VkCommandBuffer CmdBuffer, VkPipelineLayout PipelineLayout, VkPipelineBindPoint BindPoint)
+	inline void Bind(FVulkanCommandBuffer& CmdBuffer, VkPipelineLayout PipelineLayout, VkPipelineBindPoint BindPoint)
 	{
 		// Bindless will replace with global sets
 		if (!bUseBindless && UsedSetsMask)
@@ -185,7 +185,17 @@ protected:
 			const uint32 NumSets = 32 - FMath::CountLeadingZeros(UsedSetsMask) - FirstSet;
 			check(FirstSet + NumSets <= (uint32)DescriptorSetHandles.Num());
 
-			VulkanRHI::vkCmdBindDescriptorSets(CmdBuffer,
+			// Skips vkCmdBindDescriptorSets when the sets and dynamic offsets
+			// already bound match the ones being requested.
+			if (CmdBuffer.UpdateBoundDescriptorSets(BindPoint,
+					PipelineLayout,
+					FirstSet, NumSets, &DescriptorSetHandles[FirstSet],
+					(uint32)DynamicOffsets.Num(), DynamicOffsets.GetData()))
+			{
+				return;
+			}
+
+			VulkanRHI::vkCmdBindDescriptorSets(CmdBuffer.GetHandle(),
 				BindPoint,
 				PipelineLayout,
 				FirstSet, NumSets, &DescriptorSetHandles[FirstSet],
@@ -293,7 +303,7 @@ public:
 	// Descriptor heaps only, false when the shader has no uniform buffers
 	bool GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData);
 
-	void BindDescriptorSets(VkCommandBuffer CmdBuffer)
+	void BindDescriptorSets(FVulkanCommandBuffer& CmdBuffer)
 	{
 		Bind(CmdBuffer, ComputePipelineState->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
 	}
@@ -348,7 +358,7 @@ public:
 	// Descriptor heaps only, false when the stage has no shader or the shader has no uniform buffers
 	bool GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData);
 
-	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
+	inline void BindDescriptorSets(FVulkanCommandBuffer& CmdBuffer)
 	{
 		Bind(CmdBuffer, GraphicsPipelineState->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS);
 	}

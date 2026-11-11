@@ -1728,6 +1728,9 @@ void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBu
 
 	ImmediateContext.GetPendingComputeState()->Reset();
 	ImmediateContext.GetPendingGfxState()->Reset();
+
+	// The external work may have bound its own descriptor sets
+	ImmediateContext.GetCommandBuffer().InvalidateBoundDescriptorSets();
 }
 
 void FVulkanDynamicRHI::RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line)
