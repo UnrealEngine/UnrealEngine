@@ -2,11 +2,16 @@
 
 #include "DebugDrawViewExtension.h"
 
+// Macro comes from DebugDrawViewExtension.h. When off, nothing below compiles into the target - no render/shader
+// includes, no view extension, no shader types. (The shaders still cook: the cook commandlet runs WITH_EDITOR, where the macro is on.)
+#if UE_DEBUG_RENDERING_ENABLED
+
 #include "Algo/Sort.h"
 #include "CommonRenderResources.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugDrawCVarNames.h"
 #include "DebugDrawInternal.h"
+#include "Engine/EngineTypes.h"
 #include "FXRenderingUtils.h"
 #include "GlobalShader.h"
 #include "Misc/MemStack.h"
@@ -17,6 +22,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
+#include "RHIStrings.h"
 #include "SceneInterface.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneTexturesConfig.h"
@@ -43,6 +49,10 @@ namespace UE::DebugDraw::Private
 		SHADER_PARAMETER(FVector2f, ViewportSizePx)
 		SHADER_PARAMETER(float, NearClippingDistance)
 		SHADER_PARAMETER(uint32, LineCount)
+		// Orthographic views have clip.w == 1 for every vertex, so the shader must skip the near-plane W clip for them; see MainVS in DebugDrawLine.usf.
+		SHADER_PARAMETER(uint32, bIsPerspectiveProjection)
+		// Orthographic thick lines billboard around this axis instead of toward the camera position.
+		SHADER_PARAMETER(FVector3f, ViewForward)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -230,6 +240,32 @@ namespace UE::DebugDraw::Private
 		return true;
 	}
 
+	// Family-level capture gate applied by PostRenderViewFamily_RenderThread. Checks the per-view capture flags AND the family's SceneCaptureSource:
+	// captures that rebuild views (e.g. Show Mesh Edges) drop the flags, leaving the source as the only discriminator.
+	// Blocklist data-capture sources rather than allowlisting final color: nDisplay uses SCS_SceneColorHDR for real
+	// display families (postprocess disabled or lightcard mode) that must keep debug draws.
+	static bool IsFamilyAllowed(const FSceneViewFamily& Family)
+	{
+		for (const FSceneView* View : Family.Views)
+		{
+			if (View != nullptr && (View->bIsSceneCapture || View->bIsReflectionCapture || View->bIsPlanarReflection))
+			{
+				return false;
+			}
+		}
+		switch (Family.SceneCaptureSource)
+		{
+		case SCS_SceneColorSceneDepth:
+		case SCS_SceneDepth:
+		case SCS_DeviceDepth:
+		case SCS_Normal:
+		case SCS_BaseColor:
+			return false;
+		default:
+			return true;
+		}
+	}
+
 	// Per-frame back-to-front sort of WD-Translucent primitives.
 	// Without this, two overlapping translucents render in submission order and the second one paints over the first
 	// - so a sphere submitted before a box always appears 'behind' the box even when geometrically in front of it.
@@ -370,7 +406,9 @@ FDebugDrawViewExtension::FDebugDrawViewExtension(const FAutoRegister& AutoReg)
 
 bool FDebugDrawViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
-	return true;
+	// A null Scene carries no feature level to test; PostRenderViewFamily_RenderThread re-checks, and a family with no Scene
+	// reports GMaxRHIFeatureLevel rather than letting an unsupported level through.
+	return Context.Scene == nullptr || AreShadersSupported(Context.Scene->GetFeatureLevel());
 }
 
 void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
@@ -390,6 +428,29 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	FrameDepthTexture_RT = nullptr;
 	FrameAtlasPageTextures_RT.Reset();
 	bAnyAtlasPageValid_RT = false;
+
+	// Must bail after the reset above, not before: the Frame*_RT references belong to the previous builder and must not survive into this family.
+	// Leaving FrameTargetTexture_RT null also returns PostRenderView_RenderThread through its own check, covering the line / triangle / text passes.
+	const ERHIFeatureLevel::Type FeatureLevel = InViewFamily.GetFeatureLevel();
+	if (!AreShadersSupported(FeatureLevel))
+	{
+		static bool bWarnedUnsupportedFeatureLevel = false;
+		if (!bWarnedUnsupportedFeatureLevel)
+		{
+			bWarnedUnsupportedFeatureLevel = true;
+			FString FeatureLevelName;
+			GetFeatureLevelName(FeatureLevel, FeatureLevelName);
+			UE_LOGF(LogDebugDraw, Log, "%hs: feature level %ls cannot run the DebugDraw shaders; shapes submitted to this view family are dropped.",
+				__FUNCTION__, *FeatureLevelName);
+		}
+		return;
+	}
+
+	// Load-bearing for data-capture families: their rebuilt views carry no capture flags, so IsViewAllowed alone would let them draw. See IsFamilyAllowed.
+	if (!IsFamilyAllowed(InViewFamily))
+	{
+		return;
+	}
 
 	const FFrameData_RT& FrameData = GetFrameData_RT();
 	// FrameData persists across multiple PostRenderViewFamily calls within one frame so multi-window / multi-view-family rendering all sees the same data.
@@ -445,6 +506,14 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	FrameTargetTexture_RT = TryCreateViewFamilyTexture(GraphBuilder, InViewFamily);
 	if (!FrameTargetTexture_RT)
 	{
+		return;
+	}
+	// Every pass below (shaders, PSOs, the scene-depth copy) is single-sample and cannot bind a multisampled target, so reject it here.
+	// This guard is load-bearing, not merely defensive:
+	// IsFamilyAllowed admits nDisplay display families (which can render into MSAA targets) without any per-view capture flag to catch them.
+	if (FrameTargetTexture_RT->Desc.NumSamples > 1)
+	{
+		FrameTargetTexture_RT = nullptr;
 		return;
 	}
 
@@ -659,7 +728,6 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 		const FSceneView* PrimaryView = InViewFamily.Views.Num() > 0 ? InViewFamily.Views[0] : nullptr;
 		if (PrimaryView)
 		{
-			const ERHIFeatureLevel::Type FeatureLevel = InViewFamily.GetFeatureLevel();
 			AddCopySceneDepthPass(GraphBuilder, FrameDepthTexture_RT, *PrimaryView, FeatureLevel);
 		}
 	}
@@ -844,6 +912,8 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 		Parameters->ViewportSizePx = ViewportSizePx;
 		Parameters->NearClippingDistance = static_cast<float>(InView.NearClippingDistance);
 		Parameters->LineCount = LineCount;
+		Parameters->bIsPerspectiveProjection = InView.ViewMatrices.IsPerspectiveProjection() ? 1u : 0u;
+		Parameters->ViewForward = FVector3f(InView.GetViewDirection());
 		Parameters->RenderTargets[0] = FRenderTargetBinding(FrameTargetTexture_RT, ERenderTargetLoadAction::ELoad);
 		if (State.bAttachDepth)
 		{
@@ -1031,3 +1101,5 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 	IssueLinePass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 	IssueTextPass(static_cast<int32>(EPoolTier::AlwaysOnTop));
 }
+
+#endif // UE_DEBUG_RENDERING_ENABLED
