@@ -7,6 +7,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "HAL/PlatformFile.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "IDirectoryWatcher.h"
@@ -463,6 +464,9 @@ void UContentBrowserFileDataSource::AddFileMount(const FName InFileMountPath, co
 		}
 
 		// Watch this path for changes
+		// FPaths::DirectoryExists can pass for folders that only exist within mounted pak files (eg, when running against cooked
+		// data), and the directory watcher requires a physical directory
+		if (IPlatformFile::GetPlatformPhysical().DirectoryExists(*FileMountDiskPath))
 		{
 			static const FName NAME_DirectoryWatcher = "DirectoryWatcher";
 			FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(NAME_DirectoryWatcher);
