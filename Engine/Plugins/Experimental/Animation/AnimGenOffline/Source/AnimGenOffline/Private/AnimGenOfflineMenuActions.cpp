@@ -84,6 +84,9 @@
 
 namespace UE::AnimGenOffline
 {
+	static TWeakPtr<SDockTab> PendingSettingsTab;
+	static TWeakPtr<FActiveTimerHandle> PendingSettingsTimer;
+
 	class FCharacterAdditionProgressContent : public INotificationWidget
 	{
 	public:
@@ -1647,6 +1650,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineMenuActions::OnOpenAnimGenOfflineSettings()
 	{
+		CancelPendingSettingsSelection();
 		// Opening preferences can refresh the registered settings, so select the page again after the window initializes.
 		ISettingsModule* SettingsModule = FModuleManager::LoadModulePtr<ISettingsModule>("Settings");
 		if (!SettingsModule)
@@ -1666,8 +1670,11 @@ namespace UE::AnimGenOffline
 		{
 			return;
 		}
-		SettingsTab->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([](double CurrentTime, float DeltaTime)
+		PendingSettingsTab = SettingsTab;
+		PendingSettingsTimer = SettingsTab->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([](double CurrentTime, float DeltaTime)
 		{
+			PendingSettingsTab.Reset();
+			PendingSettingsTimer.Reset();
 			ISettingsModule* ActiveSettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 			const UAnimGenOfflineEditorSettings* ActiveSettings = GetDefault<UAnimGenOfflineEditorSettings>();
 			if (ActiveSettingsModule && ActiveSettings)
@@ -1676,6 +1683,18 @@ namespace UE::AnimGenOffline
 			}
 			return EActiveTimerReturnType::Stop;
 		}));
+	}
+
+	void FAnimGenOfflineMenuActions::CancelPendingSettingsSelection()
+	{
+		const TSharedPtr<SDockTab> SettingsTab = PendingSettingsTab.Pin();
+		const TSharedPtr<FActiveTimerHandle> SettingsTimer = PendingSettingsTimer.Pin();
+		PendingSettingsTab.Reset();
+		PendingSettingsTimer.Reset();
+		if (SettingsTab && SettingsTimer)
+		{
+			SettingsTab->UnRegisterActiveTimer(SettingsTimer.ToSharedRef());
+		}
 	}
 
 } // namespace UE::AnimGenOffline
