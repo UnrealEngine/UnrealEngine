@@ -810,6 +810,14 @@ bool ULevelEditorSubsystem::LoadLevel(const FString& AssetPath, ELevelEditorUnsa
 		return false;
 	}
 
+	// LoadMap refuses it too, but only after the unsaved level changes are saved, and with a dialog that scripts don't see
+	FText LoadedMapErrorMessage;
+	if (!FEditorFileUtils::CanOpenLoadedMap(FPackageName::ObjectPathToPackageName(ObjectPath), LoadedMapErrorMessage))
+	{
+		UE::LevelEditor::Private::ReportLoadLevelError(FString::Printf(TEXT("LoadLevel: %s"), *LoadedMapErrorMessage.ToString()));
+		return false;
+	}
+
 	const UWorld* EditorWorld = UnrealEditorSubsystem->GetEditorWorld();
 	if (EditorWorld && !UE::LevelEditor::Private::HandleUnsavedLevelChanges(*EditorWorld, UnsavedChangesPolicy, ObjectPath))
 	{

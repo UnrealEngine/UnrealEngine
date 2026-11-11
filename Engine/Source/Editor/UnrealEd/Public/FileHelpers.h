@@ -279,6 +279,14 @@ public:
 	static UNREALED_API bool AttemptUnloadInactiveWorldPackage(UPackage* PackageToUnload, FText& OutErrorMessage);
 
 	/**
+	 * Returns false if LoadMap can't open the specified map because of the state its world is loaded in: a world already
+	 * initialized outside the level editor that was never saved or has unsaved changes stays loaded through the map
+	 * transition, and only a world that was never initialized can be opened from memory.
+	 * When returning false, OutErrorMessage is supplied with a display string describing the reason why the map can't be opened.
+	 */
+	static UNREALED_API bool CanOpenLoadedMap(const FString& LongMapPackageName, FText& OutErrorMessage);
+
+	/**
 	 * Prompts the user to save the current map if necessary, the presents a load dialog and
 	 * loads a new map if selected by the user.
 	 */

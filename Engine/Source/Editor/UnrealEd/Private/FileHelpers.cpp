@@ -3126,6 +3126,38 @@ bool FEditorFileUtils::AttemptUnloadInactiveWorldPackage(UPackage* PackageToUnlo
 	return true;
 }
 
+bool FEditorFileUtils::CanOpenLoadedMap(const FString& LongMapPackageName, FText& OutErrorMessage)
+{
+	UPackage* MapPackage = FindPackage(nullptr, *LongMapPackageName);
+	if (!MapPackage)
+	{
+		return true;
+	}
+
+	const UWorld* World = UWorld::FindWorldInPackage(MapPackage);
+	if (!World)
+	{
+		World = UWorld::FollowWorldRedirectorInPackage(MapPackage);
+	}
+
+	// Follows UEditorEngine::Map_Load: it tears down the level being edited and reuses a loaded world only if it was never
+	// initialized. It unloads any other world to load it again from disk, but skips newly created packages, and
+	// UPackageTools::UnloadPackages skips dirty ones.
+	if (!World || World == GEditor->GetEditorWorldContext().World() || !World->HasEverBeenInitialized())
+	{
+		return true;
+	}
+
+	const UPackage* WorldPackage = World->GetPackage();
+	if (!WorldPackage->HasAnyPackageFlags(PKG_NewlyCreated) && !WorldPackage->IsDirty())
+	{
+		return true;
+	}
+
+	OutErrorMessage = FText::Format(LOCTEXT("LoadedMapNeedsSaving", "The level {0} has unsaved changes and needs to be saved before it can be opened."), FText::FromString(LongMapPackageName));
+	return false;
+}
+
 /**
  * Prompts the user to save the current map if necessary, the presents a load dialog and
  * loads a new map if selected by the user.
@@ -3324,6 +3356,14 @@ bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, b
 		Extension = FPackageName::GetMapPackageExtension();
 	}
 	Filename += Extension;
+
+	// Refused before anything is torn down, since a failed map load replaces the current level with a new map
+	FText LoadedMapErrorMessage;
+	if (!CanOpenLoadedMap(LongMapPackageName, LoadedMapErrorMessage))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LoadedMapErrorMessage);
+		return false;
+	}
 
 	// If a PIE world exists, warn the user that the PIE session will be terminated.
 	// Abort if the user refuses to terminate the PIE session.
