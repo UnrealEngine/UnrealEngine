@@ -58,8 +58,14 @@ TestPhysicsHook<epic_internal> := module:
         vector3{Left:=1.0,Up:=Inf,Forward:=3.0}
         vector3{Left:=1.0,Up:=2.0,Forward:=-Inf}
 
-    # UE-397945: long enough for an applied impulse, force or torque to show in the velocity read on the game thread.
+    # UE-397945: how long a check that expects NO change in velocity waits before reading it. A check that expects a
+    # change waits with AwaitSpeed instead, because a GC stall on the new VM can delay the next physics step past any
+    # fixed wait.
     NonFiniteApplyWaitSeconds:float = 0.2
+
+    # How long AwaitSpeed and AwaitUp wait for a physics result before the test's own check runs anyway. They poll
+    # every 0.2 s and return as soon as the result shows, so a passing test does not wait this long.
+    PhysicsResultTimeoutSeconds:float = 2.0
 
     # UE-397166: tolerance for velocities that come from two different ways of applying the same impulse or force.
     # The two ways do the calculation in a different order, so rounding error can make the results different.
@@ -68,13 +74,20 @@ TestPhysicsHook<epic_internal> := module:
     # UE-400981: tolerance for a speed that the physics simulation has reduced to a limit.
     MaxVelocityTolerance:float = 0.01
 
-    # UE-393168: a sphere that falls freely for SetDynamicFallSeconds falls about 120 cm under default gravity. The
-    # tests require at least SetDynamicMinFallDistance (in centimeters), so that a sphere that does not move fails.
-    SetDynamicFallSeconds:float = 0.5
+    # UE-393168: the SetDynamic tests require the sphere to fall at least this far, in centimeters, so that a sphere
+    # that does not move fails. A free fall covers it in about 0.32 s under default gravity.
     SetDynamicMinFallDistance:float = 50.0
 
     # UE-393168: relative tolerance when comparing the masses of two identical spheres
     MassRelativeTolerance:float = 0.001
+
+    # Test_ApplyLinearImpulse requires the sphere to rise at least this far, in centimeters. A sphere that does not
+    # move stays exactly at its start, so a check that it only did not fall would pass it.
+    ApplyLinearImpulseMinRise:float = 10.0
+
+    # Test_GravityGroupIndex requires the sphere to move at least this far sideways, in centimeters. The C++ spec
+    # sets gravity group 1 to 10 cm/s^2, so the sphere moves about 0.8 cm in the 0.4 seconds the test waits.
+    GravityGroupMinSideDistance:float = 0.1
 
     @available{MinUploadedAtFNVersion := 4100}
     physics_test<epic_internal><native> := enum<open>:
@@ -155,6 +168,14 @@ TestPhysicsHook<epic_internal> := module:
         Test_SameFrameRemoveVisibleToOverlapQuery
         Test_SameFrameRemoveVisibleToSweepQuery
         Test_SameFrameAddedChildVisibleToOverlapQuery
+        # Test_GravityGroupIndex is left out on purpose: it needs C++ to set gravity group 1's gravity first,
+        # so physics_test_visualizer_component cannot run it. The C++ spec calls the method directly.
+        Test_Handles_EntityHandle
+        Test_Handles_ComponentHandle
+        Test_Handles_MeshPartHandle
+        Test_Handles_MakeMeshPartHandle
+        Test_Handles_DummyMeshPartHandle
+        Test_Handles_FromSweepQuery
         Test_FindOverlapHits_UsesQueryScale
         Test_FindOverlapHits_QueryScaleReplacesEntityScale
         Test_FindSweepHits_UsesQueryScale
@@ -211,6 +232,9 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_MoverSeesOwnSameFrameAddedExit => "Test_MoverSeesOwnSameFrameAddedExit"
             physics_test.Test_StationaryListenerSeesPlacedMoverExit => "Test_StationaryListenerSeesPlacedMoverExit"
             physics_test.Test_LateListenerSeesPlacedMoverExit => "Test_LateListenerSeesPlacedMoverExit"
+            physics_test.Test_FindOverlapHits_DynamicMeshPart_Single => "Test_FindOverlapHits_DynamicMeshPart_Single"
+            physics_test.Test_FindOverlapHits_DynamicMeshParts_Multiple => "Test_FindOverlapHits_DynamicMeshParts_Multiple"
+            physics_test.Test_FindOverlapHits_DynamicMeshPart_AfterRemoval => "Test_FindOverlapHits_DynamicMeshPart_AfterRemoval"
             physics_test.Test_CollisionEventsStopAfterRemoveFromParent => "Test_CollisionEventsStopAfterRemoveFromParent"
             physics_test.Test_FindSweepHits_DynamicMeshParts => "Test_FindSweepHits_DynamicMeshParts"
             physics_test.Test_SetLinearVelocity_NonFinite => "Test_SetLinearVelocity_NonFinite"
@@ -247,6 +271,12 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_SameFrameRemoveVisibleToOverlapQuery => "Test_SameFrameRemoveVisibleToOverlapQuery"
             physics_test.Test_SameFrameRemoveVisibleToSweepQuery => "Test_SameFrameRemoveVisibleToSweepQuery"
             physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery => "Test_SameFrameAddedChildVisibleToOverlapQuery"
+            physics_test.Test_Handles_EntityHandle => "Test_Handles_EntityHandle"
+            physics_test.Test_Handles_ComponentHandle => "Test_Handles_ComponentHandle"
+            physics_test.Test_Handles_MeshPartHandle => "Test_Handles_MeshPartHandle"
+            physics_test.Test_Handles_MakeMeshPartHandle => "Test_Handles_MakeMeshPartHandle"
+            physics_test.Test_Handles_DummyMeshPartHandle => "Test_Handles_DummyMeshPartHandle"
+            physics_test.Test_Handles_FromSweepQuery => "Test_Handles_FromSweepQuery"
             physics_test.Test_FindOverlapHits_UsesQueryScale => "Test_FindOverlapHits_UsesQueryScale"
             physics_test.Test_FindOverlapHits_QueryScaleReplacesEntityScale => "Test_FindOverlapHits_QueryScaleReplacesEntityScale"
             physics_test.Test_FindSweepHits_UsesQueryScale => "Test_FindSweepHits_UsesQueryScale"
@@ -586,6 +616,26 @@ TestPhysicsHook<epic_internal> := module:
         Condition<override>():logic =
             if (Target.GetParent[]) then false else true
 
+    # Succeeds once the speed of Dyn is above Speed, or below it when Above is false. Angular picks the angular speed.
+    # A test waits on this, not on one Sleep, before reading a velocity that only a physics step changes. On the New VM
+    # a Verse garbage collection often makes the first frame of a test last 0.4 s or more. A short Sleep then ends after
+    # that one frame, and physics simulates at most p.MaxPhysicsDeltaTime per frame, so it may not have stepped yet.
+    @experimental
+    cond_speed_timeout<internal> := class<internal>(cond_timeout):
+        # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+        @available{MinUploadedAtFNVersion := 4100}
+        Dyn<internal>:has_dynamics
+        Speed<internal>:float
+        Above<internal>:logic = true
+        Angular<internal>:logic = false
+        Condition<override>():logic =
+            Velocity:vector3 = if (Angular?) then Dyn.GetAngularVelocity() else Dyn.GetLinearVelocity()
+            if (Above?):
+                if (Velocity.Length() > Speed) then return true
+            else:
+                if (Velocity.Length() < Speed) then return true
+            return false
+
     @experimental
     # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
     @available{MinUploadedAtFNVersion := 4100}
@@ -792,6 +842,18 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SameFrameRemoveVisibleToSweepQuery()
                 physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery =>
                     set Result = Test_SameFrameAddedChildVisibleToOverlapQuery()
+                physics_test.Test_Handles_EntityHandle =>
+                    set Result = Test_Handles_EntityHandle()
+                physics_test.Test_Handles_ComponentHandle =>
+                    set Result = Test_Handles_ComponentHandle()
+                physics_test.Test_Handles_MeshPartHandle =>
+                    set Result = Test_Handles_MeshPartHandle()
+                physics_test.Test_Handles_MakeMeshPartHandle =>
+                    set Result = Test_Handles_MakeMeshPartHandle()
+                physics_test.Test_Handles_DummyMeshPartHandle =>
+                    set Result = Test_Handles_DummyMeshPartHandle()
+                physics_test.Test_Handles_FromSweepQuery =>
+                    set Result = Test_Handles_FromSweepQuery()
                 physics_test.Test_FindOverlapHits_UsesQueryScale =>
                     set Result = Test_FindOverlapHits_UsesQueryScale()
                 physics_test.Test_FindOverlapHits_QueryScaleReplacesEntityScale =>
@@ -939,6 +1001,42 @@ TestPhysicsHook<epic_internal> := module:
                 return Cond.Await()
             return false
 
+        # Waits until the speed of Part is above Threshold, or below it when Above is false, for at most
+        # PhysicsResultTimeoutSeconds. The caller's own check runs after it, so a timeout still fails with the real
+        # values. See cond_speed_timeout for why a single Sleep is not enough.
+        @experimental
+        # Depends on `/Verse.org/SceneGraph/has_dynamics`, which is gated at `41.00`.
+        @available{MinUploadedAtFNVersion := 4100}
+        AwaitSpeed<private>(Part:has_dynamics, Threshold:float, ?Above:logic = true, ?Angular:logic = false)<suspends>:void =
+            Cond := cond_speed_timeout:
+                Timeout := PhysicsResultTimeoutSeconds
+                Dyn := Part
+                Speed := Threshold
+                Above := Above
+                Angular := Angular
+            Cond.Await()
+
+        # Waits until the global Up of Target is above Threshold, or below it when Above is false, for at most
+        # PhysicsResultTimeoutSeconds. Same reason as AwaitSpeed.
+        @experimental
+        AwaitUp<private>(Target:entity, Threshold:float, ?Above:logic = true)<suspends>:void =
+            if (Above?):
+                RiseCond := cond_comparison_timeout(entity, float):
+                    Timeout := PhysicsResultTimeoutSeconds
+                    Data := Target
+                    GetA := EntityGetTransformUpAxis
+                    ABComparison := ABComparisonGtFloat
+                    B := Threshold
+                RiseCond.Await()
+            else:
+                FallCond := cond_comparison_timeout(entity, float):
+                    Timeout := PhysicsResultTimeoutSeconds
+                    Data := Target
+                    GetA := EntityGetTransformUpAxis
+                    ABComparison := ABComparisonLtFloat
+                    B := Threshold
+                FallCond.Await()
+
         # ----------------------------------------------------------------------
         # Tests
         # ----------------------------------------------------------------------
@@ -1042,11 +1140,13 @@ TestPhysicsHook<epic_internal> := module:
                 GroundMesh := Init_Ground(Sim, ?Translation:=LocationOffset)
                 # Run
                 SphereMesh.Body.SetDynamic(true)
+                if (SphereMesh.Body.GetDynamic() = false) then return Fail("SphereMesh.Body.SetDynamic(true) didn't set dynamic to true")
                 SphereMesh.Body.ApplyLinearImpulse(Impulse)
-                Sleep(0.3)
+                AwaitUp(SphereMesh.Entity, SphereMesh.Entity.GetGlobalTransform().Translation.Up + ApplyLinearImpulseMinRise)
                 FinalPos:vector3 = SphereMesh.Entity.GetLocalTransform().Translation
-                if (SphereMesh.Entity.GetLocalTransform().Translation.Up < StartingPos.Up) then return Fail("Sphere didn't travel upwards when upwards impulse of {Impulse} was applied. Started at translation {StartingPos}, now at {FinalPos}")
-                return Succeed(?AdditionalInfo := "Final sphere position: {SphereMesh.Entity.GetLocalTransform().Translation}")
+                Rise:float = FinalPos.Up - StartingPos.Up
+                if (Rise < ApplyLinearImpulseMinRise) then return Fail("Sphere didn't travel upwards when upwards impulse of {Impulse} was applied. Started at translation {StartingPos}, now at {FinalPos}. Rose {Rise}, expected at least {ApplyLinearImpulseMinRise}")
+                return Succeed(?AdditionalInfo := "Final sphere position: {FinalPos}. Rose {Rise}")
             return Fail("Failed to find simulation entity")
 
         # Make sure physics' API's move in accordance to UEFN'S Left-Up-Forward right-handed coordinate system
@@ -1211,7 +1311,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid impulse must change the velocity. Otherwise the checks below cannot detect an applied impulse.
                 SphereMesh.Body.ApplyLinearImpulse(vector3{Left:=0.0,Up:=100.0,Forward:=0.0})
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER)
                 ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulse with a valid impulse didn't change the velocity")
 
@@ -1238,7 +1338,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid impulse must change the angular velocity. Otherwise the checks below cannot detect an applied impulse.
                 SphereMesh.Body.ApplyAngularImpulse(vector3{Left:=0.0,Up:=10.0,Forward:=0.0})
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER, ?Angular := true)
                 ValidResult:vector3 = SphereMesh.Body.GetAngularVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyAngularImpulse with a valid impulse didn't change the angular velocity")
 
@@ -1265,7 +1365,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid force must change the velocity. Otherwise the checks below cannot detect an applied force.
                 SphereMesh.Body.ApplyForce(vector3{Left:=0.0,Up:=10000.0,Forward:=0.0})
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER)
                 ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyForce with a valid force didn't change the velocity")
 
@@ -1292,7 +1392,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid torque must change the angular velocity. Otherwise the checks below cannot detect an applied torque.
                 SphereMesh.Body.ApplyTorque(vector3{Left:=0.0,Up:=500.0,Forward:=0.0})
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER, ?Angular := true)
                 ValidResult:vector3 = SphereMesh.Body.GetAngularVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyTorque with a valid torque didn't change the angular velocity")
 
@@ -1465,7 +1565,8 @@ TestPhysicsHook<epic_internal> := module:
                 # The angular impulse is in kg m^2/s, so the offset is converted to meters
                 SphereReference.Body.ApplyAngularImpulse(CrossProduct(Offset / 100.0, Impulse))
                 SphereAtCenter.Body.ApplyLinearImpulseAtPosition(Impulse, SphereAtCenter.Entity.GetGlobalTransform().Translation)
-                Sleep(NonFiniteApplyWaitSeconds)
+                # The three spheres step together, so once the reference sphere turns, the others have their results too
+                AwaitSpeed(SphereReference.Body, UE_KINDA_SMALL_NUMBER, ?Angular := true)
 
                 ExpectedLinearVelocity:vector3 = SphereReference.Body.GetLinearVelocity()
                 ExpectedAngularVelocity:vector3 = SphereReference.Body.GetAngularVelocity()
@@ -1507,7 +1608,8 @@ TestPhysicsHook<epic_internal> := module:
                 # The torque is in N m, so the offset is converted to meters
                 SphereReference.Body.ApplyTorque(CrossProduct(Offset / 100.0, Force))
                 SphereAtCenter.Body.ApplyForceAtPosition(Force, SphereAtCenter.Entity.GetGlobalTransform().Translation)
-                Sleep(NonFiniteApplyWaitSeconds)
+                # The three spheres step together, so once the reference sphere turns, the others have their results too
+                AwaitSpeed(SphereReference.Body, UE_KINDA_SMALL_NUMBER, ?Angular := true)
 
                 ExpectedLinearVelocity:vector3 = SphereReference.Body.GetLinearVelocity()
                 ExpectedAngularVelocity:vector3 = SphereReference.Body.GetAngularVelocity()
@@ -1576,7 +1678,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid impulse must change the velocity. Otherwise the checks below cannot detect an applied impulse.
                 SphereMesh.Body.ApplyLinearImpulseAtPosition(ValidImpulse, ValidPosition)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER)
                 ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyLinearImpulseAtPosition with a valid impulse didn't change the velocity")
 
@@ -1615,7 +1717,7 @@ TestPhysicsHook<epic_internal> := module:
                 # Run
                 # A valid force must change the velocity. Otherwise the checks below cannot detect an applied force.
                 SphereMesh.Body.ApplyForceAtPosition(ValidForce, ValidPosition)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER)
                 ValidResult:vector3 = SphereMesh.Body.GetLinearVelocity()
                 if (ValidResult.IsAlmostZero[UE_KINDA_SMALL_NUMBER]) then return Fail("ApplyForceAtPosition with a valid force didn't change the velocity")
 
@@ -1660,13 +1762,13 @@ TestPhysicsHook<epic_internal> := module:
                 if (not (LimitResult.IsFinite[] and Abs(LimitResult - Limit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("GetMaxLinearVelocity returned {LimitResult} after SetMaxLinearVelocity({Limit})")
                 # The simulation reduces the speed on the next step. Linear damping can then make it slightly smaller.
                 SphereMesh.Body.SetLinearVelocity(FastVelocity)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, Limit + MaxVelocityTolerance, ?Above := false)
                 LimitedSpeed:float = SphereMesh.Body.GetLinearVelocity().Length()
                 if (not (LimitedSpeed <= Limit + MaxVelocityTolerance and LimitedSpeed >= 0.9 * Limit)) then return Fail("With a limit of {Limit}, the speed was {LimitedSpeed}")
 
                 SphereMesh.Body.SetMaxLinearVelocity(0.0)
                 SphereMesh.Body.SetLinearVelocity(FastVelocity)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER, ?Above := false)
                 StoppedSpeed:float = SphereMesh.Body.GetLinearVelocity().Length()
                 if (StoppedSpeed > UE_KINDA_SMALL_NUMBER) then return Fail("With a limit of 0.0, the speed was {StoppedSpeed}")
 
@@ -1703,13 +1805,13 @@ TestPhysicsHook<epic_internal> := module:
                 if (not (LimitResult.IsFinite[] and Abs(LimitResult - Limit) <= UE_KINDA_SMALL_NUMBER)) then return Fail("GetMaxAngularVelocity returned {LimitResult} after SetMaxAngularVelocity({Limit})")
                 # The simulation reduces the angular speed on the next step
                 SphereMesh.Body.SetAngularVelocity(FastAngularVelocity)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, Limit + MaxVelocityTolerance, ?Above := false, ?Angular := true)
                 LimitedSpeed:float = SphereMesh.Body.GetAngularVelocity().Length()
                 if (not (LimitedSpeed <= Limit + MaxVelocityTolerance and LimitedSpeed >= 0.9 * Limit)) then return Fail("With a limit of {Limit}, the angular speed was {LimitedSpeed}")
 
                 SphereMesh.Body.SetMaxAngularVelocity(0.0)
                 SphereMesh.Body.SetAngularVelocity(FastAngularVelocity)
-                Sleep(NonFiniteApplyWaitSeconds)
+                AwaitSpeed(SphereMesh.Body, UE_KINDA_SMALL_NUMBER, ?Above := false, ?Angular := true)
                 StoppedSpeed:float = SphereMesh.Body.GetAngularVelocity().Length()
                 if (StoppedSpeed > UE_KINDA_SMALL_NUMBER) then return Fail("With a limit of 0.0, the angular speed was {StoppedSpeed}")
 
@@ -1791,7 +1893,7 @@ TestPhysicsHook<epic_internal> := module:
                 if (not SphereMesh.Body.GetDynamic()?) then return Fail("GetDynamic returned false after SetDynamic(true)")
 
                 StartUp:float = SphereMesh.Entity.GetGlobalTransform().Translation.Up
-                Sleep(SetDynamicFallSeconds)
+                AwaitUp(SphereMesh.Entity, StartUp - SetDynamicMinFallDistance, ?Above := false)
                 EndUp:float = SphereMesh.Entity.GetGlobalTransform().Translation.Up
                 # The velocity and mass are in the failure message, to help find the cause
                 Velocity:vector3 = SphereMesh.Body.GetLinearVelocity()
@@ -1853,7 +1955,8 @@ TestPhysicsHook<epic_internal> := module:
 
                 ReferenceSphere.Body.ApplyLinearImpulse(Impulse)
                 TestSphere.Body.ApplyLinearImpulse(Impulse)
-                Sleep(NonFiniteApplyWaitSeconds)
+                # Both spheres step together, so once the reference sphere moves, the test sphere has its result too
+                AwaitSpeed(ReferenceSphere.Body, UE_KINDA_SMALL_NUMBER)
                 ReferenceVelocity:vector3 = ReferenceSphere.Body.GetLinearVelocity()
                 TestVelocity:vector3 = TestSphere.Body.GetLinearVelocity()
                 if (not IsFiniteAndAlmostEqual[TestVelocity, ReferenceVelocity, AtPositionVelocityTolerance]) then return Fail("An impulse gave the velocity {TestVelocity}. Expected {ReferenceVelocity}, the velocity of the same sphere with collision")
@@ -3027,9 +3130,11 @@ TestPhysicsHook<epic_internal> := module:
                 # Wait for the system to come to rest
                 block:
                     if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        # Loosened from 0.01, which a resting body can jitter above (see AwaitDynamicRest)
                         Cond := cond_rest_timeout:
                             Dyn := SphereMeshDyn
                             Timeout := 5.0
+                            Epsilon := 1.0
                         CondSuccess:logic = Cond.Await()
                         if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
                     else:
@@ -3073,9 +3178,11 @@ TestPhysicsHook<epic_internal> := module:
                 set TestEventListeners += array{ LeftRightCubeMesh.Right.GetBeginCollisionEvent().Subscribe(CollisionEventMeshPartFiltering_RightHit) }
                 block:
                     if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
+                        # Loosened from 0.01, which a resting body can jitter above (see AwaitDynamicRest)
                         Cond := cond_rest_timeout:
                             Dyn := SphereMeshDyn
                             Timeout := 5.0
+                            Epsilon := 1.0
                         CondSuccess:logic = Cond.Await()
                         if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
                     else:
@@ -3124,9 +3231,11 @@ TestPhysicsHook<epic_internal> := module:
                         # ShapesCol has associated shapes, so it should detect collisions
                         set TestEventListeners += array{ ShapesCol.GetBeginCollisionEvent().Subscribe(CollisionEventNOOP_Valid) }
                         block:
+                            # Loosened from 0.01, which a resting body can jitter above (see AwaitDynamicRest)
                             Cond := cond_rest_timeout:
                                 Dyn := SphereMeshDyn
                                 Timeout := 5.0
+                                Epsilon := 1.0
                             CondSuccess:logic = Cond.Await()
                             if(not CondSuccess?) then return Fail("cond_rest_timeout timeout.")
                         if (CollisionEventNOOP_NOOPGotHit = true) then return Fail("Mesh.Bodies' collision events didn't NOOP despite having no associated shapes.")
@@ -3422,11 +3531,12 @@ TestPhysicsHook<epic_internal> := module:
 
         # How many of Spheres have fallen below their spawn height. The fall is the evidence the
         # mesh_parts really went dynamic; a sphere that never moved would still sit inside the volume.
+        # The spawn height includes LocationOffset, which physics_test_component sets in live sessions.
         @experimental
         CountFallenSpheres<epic_internal>(Spheres:[]test_physics_sphere_mesh_component):int =
             var Fallen:int = 0
             for (Sphere : Spheres):
-                if (Sphere.Entity.GetLocalTransform().Translation.Up < DynamicSphereDropUp):
+                if (Sphere.Entity.GetLocalTransform().Translation.Up < DynamicSphereDropUp + LocationOffset.Up):
                     set Fallen += 1
             Fallen
 
@@ -4049,7 +4159,7 @@ TestPhysicsHook<epic_internal> := module:
                 return Succeed()
             return Fail("Failed to find simulation entity")
 
-        # Note: Cannot be run through physics_test_visualizer_component. Setting the value of gravity on a gravity group is still C++ only. Assumes gravity will be to the left.
+        # Note: Cannot be run through physics_test_visualizer_component. Setting the value of gravity on a gravity group is still C++ only. The C++ spec points gravity group 1 along engine +Y, which is -Left.
         @experimental
         Test_GravityGroupIndex<epic_internal><native_callable>()<suspends>:test_physics_result =
             if:
@@ -4065,8 +4175,8 @@ TestPhysicsHook<epic_internal> := module:
                 PreLeft:float = StartingPos.Left
                 Sleep(0.4);
                 PostLeft:float = SphereMesh.Entity.GetLocalTransform().Translation.Left
-                if (PreLeft = PostLeft) then return Fail("Sphere did not travel side to side. Was at {PreLeft}, now {PostLeft}")
-                return Succeed()
+                if (Abs(PostLeft - PreLeft) < GravityGroupMinSideDistance) then return Fail("Sphere did not travel side to side. Was at {PreLeft}, now {PostLeft}. Expected a move of at least {GravityGroupMinSideDistance}")
+                return Succeed(?AdditionalInfo := "Left went from {PreLeft} to {PostLeft}")
             return Fail("Failed to find simulation entity")
 
         # Handle tests: construction and accessors only; access-denied paths can't be authored yet.
