@@ -2,8 +2,10 @@
 
 #include "UnrealCanvasBridgeSettingsCustomization.h"
 
+#include "Install/UnrealCanvasInstallState.h"
 #include "UnrealCanvasBridgeModule.h"
 #include "UnrealCanvasBridgeSettings.h"
+#include "UnrealCanvasSettingsVisibility.h"
 #include "UnrealCanvasTargetDropdown.h"
 
 #include "DetailCategoryBuilder.h"
@@ -38,12 +40,6 @@ void FUnrealCanvasBridgeSettingsCustomization::CustomizeDetails(IDetailLayoutBui
 {
 	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] FUnrealCanvasBridgeSettingsCustomization::CustomizeDetails firing.");
 
-	// ── Version Selection custom rows ──────────────────────────────────────────
-	// All three controls (Mode, Pinned Version, Refresh Versions) live in a dedicated
-	// "Version Selection" category so they appear adjacent in the details panel.
-	IDetailCategoryBuilder& VersionCat = DetailBuilder.EditCategory(
-		TEXT("Version Selection"), FText::GetEmpty(), ECategoryPriority::Important);
-
 	PinHandle  = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, SelectedVersionFolder));
 	ModeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, VersionSelectionMode));
 
@@ -64,6 +60,78 @@ void FUnrealCanvasBridgeSettingsCustomization::CustomizeDetails(IDetailLayoutBui
 				this, &FUnrealCanvasBridgeSettingsCustomization::RebuildVersionOptions);
 		}
 	}
+
+	int32 NumListedVersions = 0;
+	for (const TSharedPtr<FUnrealCanvasVersionInfo>& Option : VersionOptions)
+	{
+		if (Option.IsValid() && !Option->bIsGroupHeader)
+		{
+			++NumListedVersions;
+		}
+	}
+
+	// Decided when the page opens, so a group never drops out from under an edit.
+	const UE::UnrealCanvasBridge::FUnrealCanvasSettingsVisibility Visibility = UE::UnrealCanvasBridge::DecideSettingsVisibility(
+		UE::UnrealCanvasBridge::ListsAllBuildSettings(),
+		*GetDefault<UUnrealCanvasBridgeSettings>(),
+		NumListedVersions,
+		UE::UnrealCanvasBridge::GetInstallRoot());
+
+	if (Visibility.bVersionSelection)
+	{
+		AddVersionSelectionRows(DetailBuilder);
+	}
+	else
+	{
+		DetailBuilder.HideProperty(ModeHandle);
+		DetailBuilder.HideProperty(ShowPreviewHandle);
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, bShowVersionToolbar));
+	}
+
+	if (!Visibility.bBuildSource)
+	{
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, BuildSource));
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, ArtifactoryServerUrl));
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, BuildsSearchPaths));
+	}
+
+	if (!Visibility.bDeveloperMode)
+	{
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, bUseDeveloperMode));
+		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, DeveloperModeURL));
+	}
+
+	// Project category: per-user target override
+	IDetailCategoryBuilder& ProjectCat = DetailBuilder.EditCategory(
+		TEXT("Project"), FText::GetEmpty(), ECategoryPriority::Important);
+
+	OverrideHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, ProjectTargetOverride));
+	DetailBuilder.HideProperty(OverrideHandle);
+
+	const FString UseDefaultOption = TEXT("(use project default)");
+	const TSharedPtr<FString> InitiallySelectedOverride = UnrealCanvasTargetDropdown::BuildOptions(
+		UseDefaultOption, GetDefault<UUnrealCanvasBridgeSettings>()->ProjectTargetOverride, OverrideOptions);
+
+	ProjectCat.AddCustomRow(LOCTEXT("ProjectTargetOverrideRow", "Project Target Override"))
+	.NameContent()
+	[
+		OverrideHandle->CreatePropertyNameWidget()
+	]
+	.ValueContent()
+	.MinDesiredWidth(300.0f)
+	[
+		UnrealCanvasTargetDropdown::Make(
+			&OverrideOptions, InitiallySelectedOverride, OverrideHandle, UseDefaultOption,
+			[]() { return GetDefault<UUnrealCanvasBridgeSettings>()->ProjectTargetOverride; },
+			&OverrideCombo)
+	];
+}
+
+void FUnrealCanvasBridgeSettingsCustomization::AddVersionSelectionRows(IDetailLayoutBuilder& DetailBuilder)
+{
+	// Mode, Pinned Version and Refresh Versions share one category so they sit together on the page.
+	IDetailCategoryBuilder& VersionCat = DetailBuilder.EditCategory(
+		TEXT("Version Selection"), FText::GetEmpty(), ECategoryPriority::Important);
 
 	VersionCat.AddCustomRow(LOCTEXT("PinnedVersionRow", "Pinned Version"))
 	.NameContent()
@@ -123,31 +191,6 @@ void FUnrealCanvasBridgeSettingsCustomization::CustomizeDetails(IDetailLayoutBui
 			"Re-read the build server's list (Artifactory) or re-scan the builds folders (Local paths). In Latest mode this may also download a newer build or restart the server if the resolved version changes."))
 		.OnClicked(this, &FUnrealCanvasBridgeSettingsCustomization::HandleRefreshVersionsClicked)
 		.Text(LOCTEXT("Refresh", "Refresh"))
-	];
-
-	// ── Project category: per-user target override ─────────────────────────────
-	IDetailCategoryBuilder& ProjectCat = DetailBuilder.EditCategory(
-		TEXT("Project"), FText::GetEmpty(), ECategoryPriority::Important);
-
-	OverrideHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UUnrealCanvasBridgeSettings, ProjectTargetOverride));
-	DetailBuilder.HideProperty(OverrideHandle);
-
-	const FString UseDefaultOption = TEXT("(use project default)");
-	const TSharedPtr<FString> InitiallySelectedOverride = UnrealCanvasTargetDropdown::BuildOptions(
-		UseDefaultOption, GetDefault<UUnrealCanvasBridgeSettings>()->ProjectTargetOverride, OverrideOptions);
-
-	ProjectCat.AddCustomRow(LOCTEXT("ProjectTargetOverrideRow", "Project Target Override"))
-	.NameContent()
-	[
-		OverrideHandle->CreatePropertyNameWidget()
-	]
-	.ValueContent()
-	.MinDesiredWidth(300.0f)
-	[
-		UnrealCanvasTargetDropdown::Make(
-			&OverrideOptions, InitiallySelectedOverride, OverrideHandle, UseDefaultOption,
-			[]() { return GetDefault<UUnrealCanvasBridgeSettings>()->ProjectTargetOverride; },
-			&OverrideCombo)
 	];
 }
 

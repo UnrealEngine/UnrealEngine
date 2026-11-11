@@ -13,7 +13,8 @@ class IPropertyHandle;
 
 // Customizes the UUnrealCanvasBridgeSettings details panel in Editor Preferences >
 // Plugins > Unreal Canvas Bridge with a Version Selection category (pinned-version
-// dropdown, build server status, refresh button).
+// dropdown, build server status, refresh button), and leaves out the build settings
+// that hold no choice on this engine (UnrealCanvasSettingsVisibility.h).
 class FUnrealCanvasBridgeSettingsCustomization : public IDetailCustomization
 {
 public:
@@ -25,6 +26,9 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
 private:
+	/** Add the Version Selection category with its pinned-version dropdown, build server status and refresh button. */
+	void AddVersionSelectionRows(IDetailLayoutBuilder& DetailBuilder);
+
 	void OnVersionPickedFromSettings(TSharedPtr<FUnrealCanvasVersionInfo> NewVersion);
 	FReply HandleRefreshVersionsClicked();
 
