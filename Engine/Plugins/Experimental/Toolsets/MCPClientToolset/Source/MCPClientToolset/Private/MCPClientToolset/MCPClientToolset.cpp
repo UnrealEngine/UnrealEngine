@@ -802,6 +802,11 @@ TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	Params->SetStringField(TEXT("name"), ToolName);
 	Params->SetObjectField(TEXT("arguments"), InputJson);
 
+	// Include a progress token so the server can send progress during a long call, avoiding the inactivity timeout.
+	TSharedPtr<FJsonObject> RequestMetadata = MakeShared<FJsonObject>();
+	RequestMetadata->SetStringField(TEXT("progressToken"), FGuid::NewGuid().ToString());
+	Params->SetObjectField(TEXT("_meta"), RequestMetadata);
+
 	return SendRequest(TEXT("tools/call"), Params)
 		.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> Response) -> TValueOrError<FString, FString>
 		{
