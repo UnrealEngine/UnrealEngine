@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Package uepaths is the single source of truth for the on-disk layout that the
-// EpicClang tools share: locating the UE project root, and deriving the
-// intermediate build and install directories that the build script writes and
-// the other tools read back.
+// Package uepaths is the shared on-disk layout for the EpicClang tools. It
+// locates the UE project root and derives the intermediate build and install
+// directories that the build script writes and the other tools read back.
 //
-// All functions here return real on-disk paths in forward-slash form. The
-// substDrive alias that the build script maps for reproducible builds is a
-// separate concern; see SubstDrive.
+// Every function returns a real path in forward-slash form. For the substDrive
+// alias used by reproducible builds, see SubstDrive.
 package uepaths
 
 import (
@@ -19,14 +17,13 @@ import (
 	"strings"
 
 	"epicgames.com/epicclang/Scripts/utils/platform"
+	"sort"
 )
 
-// SubstDrive is the virtual drive letter that the build script maps onto the
-// project root via the Windows "subst" command so that every source path fed
-// into the compiler is identical across machines. Absolute paths recorded in
-// the build's debug info (and therefore in the PDBs) are spelled with this
-// drive, so the symbolize tool rewrites this prefix back to the real project
-// root when reporting source locations.
+// SubstDrive is the virtual drive the build script maps onto the project root,
+// so that every source path fed to the compiler is identical across machines.
+// Debug info records paths spelled with this drive, so the symbolize tool
+// rewrites the prefix back to the real project root.
 const SubstDrive = "L:"
 
 // projectRootMarker is the file whose presence identifies the UE project root.
@@ -79,32 +76,69 @@ func LLVMDir(root string, version int) string {
 	return path.Join(Intermediate(root), fmt.Sprintf("llvm-%d", version))
 }
 
-// TargetTree returns the per-target, per-build-type tree beneath an LLVM
-// version, e.g. .../llvm-20/clang-release. target is the build target name
-// ("clang" or "compiler-rt") and buildType is the lowercase cmake build type
-// ("release", "debug", ...).
-func TargetTree(root string, version int, target, buildType string) string {
-	return path.Join(LLVMDir(root, version), fmt.Sprintf("%s-%s", target, buildType))
+// TargetTree returns the per-target, per-build-type, per-sysroot tree beneath an
+// LLVM version, e.g. .../llvm-20/clang-release-rockylinux8. target is "clang" or
+// "compiler-rt", buildType is the lowercase cmake build type, and sysrootTag
+// names the sysroot generation.
+//
+// One LLVM version can be built against several sysroot generations. Those
+// builds share a source checkout but no object files, since the sysroot feeds
+// every Linux-target compile, so without the tag they would overwrite each other
+// in place. The checkout therefore sits outside this tree, under LLVMDir.
+func TargetTree(root string, version int, target, buildType, sysrootTag string) string {
+	return path.Join(LLVMDir(root, version), fmt.Sprintf("%s-%s-%s", target, buildType, sysrootTag))
+}
+
+// TargetTrees returns every per-target tree on disk for an LLVM version and
+// build type, across all sysroot generations, for callers locating a host binary
+// that is identical whichever sysroot produced it. Tagged trees come first,
+// followed by one named without a sysroot tag if present. Returns nil when the
+// version directory does not exist, so callers can range over the result.
+//
+// The directory is listed rather than globbed, so glob metacharacters in the
+// project root cannot hide trees that exist.
+func TargetTrees(root string, version int, target, buildType string) []string {
+	dir := LLVMDir(root, version)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	untagged := fmt.Sprintf("%s-%s", target, buildType)
+	var tagged []string
+	hasUntagged := false
+	for _, e := range entries {
+		switch name := e.Name(); {
+		case !e.IsDir():
+		case name == untagged:
+			hasUntagged = true
+		case strings.HasPrefix(name, untagged+"-"):
+			tagged = append(tagged, path.Join(dir, name))
+		}
+	}
+	sort.Strings(tagged)
+	if hasUntagged {
+		tagged = append(tagged, path.Join(dir, untagged))
+	}
+	return tagged
 }
 
 // BuildDir returns the cmake build directory for a target and flavor, e.g.
-// .../clang-release/build/windows-x64. flavor is the host flavor for clang
+// .../clang-release-rockylinux8/build/windows-x64. flavor is the host flavor for clang
 // builds (windows-x64, linux-arm64, ...) or the target triple for compiler-rt.
-func BuildDir(root string, version int, target, buildType, flavor string) string {
-	return path.Join(TargetTree(root, version, target, buildType), "build", flavor)
+func BuildDir(root string, version int, target, buildType, sysrootTag, flavor string) string {
+	return path.Join(TargetTree(root, version, target, buildType, sysrootTag), "build", flavor)
 }
 
 // InstallDir returns the cmake install directory for a target and flavor, e.g.
-// .../clang-release/install/windows-x64.
-func InstallDir(root string, version int, target, buildType, flavor string) string {
-	return path.Join(TargetTree(root, version, target, buildType), "install", flavor)
+// .../clang-release-rockylinux8/install/windows-x64.
+func InstallDir(root string, version int, target, buildType, sysrootTag, flavor string) string {
+	return path.Join(TargetTree(root, version, target, buildType, sysrootTag), "install", flavor)
 }
 
 // DeployRoot returns the directory the built toolchain is deployed to for a
-// host operating system, e.g. <root>/Engine/Binaries/Win64/EpicClang. Each LLVM
-// version occupies a numbered subdirectory beneath it. An unhandled operating
-// system is a programming error rather than a condition to recover from, so it
-// panics.
+// host operating system, e.g. <root>/Engine/Binaries/Win64/EpicClang, with one
+// numbered subdirectory per LLVM version. Panics on an unhandled OS, which is a
+// programming error rather than a condition to recover from.
 func DeployRoot(root string, hostOS platform.OS) string {
 	switch hostOS {
 	case platform.Windows:

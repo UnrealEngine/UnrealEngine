@@ -620,9 +620,17 @@ namespace UnrealBuildTool
 					string? internalSdkPath = UEBuildPlatform.GetSDK(UnrealTargetPlatform.Linux)!.GetInternalSDKPath();
 					if (internalSdkPath != null)
 					{
+						// The symbolizer runs on the target, so take it from the target architecture's tree. The
+						// internal SDK path names the default host architecture's tree, which is its sibling, and
+						// remains the fallback for an SDK that does not carry the target's tree.
 						DirectoryReference internalSdkPathRef = new(internalSdkPath);
+						DirectoryReference targetSdkPathRef = DirectoryReference.Combine(internalSdkPathRef.ParentDirectory!, _architecture.LinuxName);
 
-						FileReference symbolizerSourcePath = FileReference.Combine(internalSdkPathRef, "bin/llvm-symbolizer");
+						FileReference symbolizerSourcePath = FileReference.Combine(targetSdkPathRef, "bin/llvm-symbolizer");
+						if (!FileReference.Exists(symbolizerSourcePath))
+						{
+							symbolizerSourcePath = FileReference.Combine(internalSdkPathRef, "bin/llvm-symbolizer");
+						}
 						FileReference symbolizerTargetPath = FileReference.Combine(exeDir, "llvm-symbolizer");
 
 						runtimeDependencies.Add(new RuntimeDependency(symbolizerTargetPath, StagedFileType.NonUFS));
@@ -633,16 +641,13 @@ namespace UnrealBuildTool
 				// Stage the sanitizer runtime .so next to the binary for shared-libsan builds.
 				if (Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) && LinuxInfo.BaseLinuxPath != null)
 				{
-					string archSubDir = _architecture == UnrealArch.Arm64
-						? "linux"
-						: "x86_64-unknown-linux-gnu";
 					string archSuffix = _architecture == UnrealArch.Arm64
 						? "aarch64"
 						: "x86_64";
 
 					DirectoryReference runtimeDir = DirectoryReference.Combine(
 						LinuxInfo.BaseLinuxPath, "lib", "clang",
-						Info.ClangVersion.Major.ToString(), "lib", archSubDir);
+						Info.ClangVersion.Major.ToString(), "lib", GetCompilerRtLibSubDir(_architecture));
 
 					List<string> sanitizerNames = [];
 					if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
@@ -719,17 +724,27 @@ namespace UnrealBuildTool
 
 				if (CrossCompiling())
 				{
-					// x64 only replaced the linux folder with arch, while on arm64 its still linux
-					if (linkEnvironment.Architecture == UnrealArch.Arm64)
-					{
-						arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/linux\"");
-					}
-					else
-					{
-						arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/x86_64-unknown-linux-gnu\"");
-					}
+					arguments.Add($"-Wl,-rpath=\"{LinuxInfo.BaseLinuxPath}/lib/clang/{Info.ClangVersion.Major}/lib/{GetCompilerRtLibSubDir(linkEnvironment.Architecture)}\"");
 				}
 			}
+		}
+
+		/// <summary>
+		/// Returns the directory under lib/clang/&lt;major&gt;/lib that holds the compiler-rt runtimes for an architecture.
+		/// Toolchains place them per target triple, except older arm64 toolchains, whose runtimes were built
+		/// outside the LLVM tree and so landed in lib/linux with arch-suffixed names.
+		/// </summary>
+		/// <param name="architecture">The target architecture</param>
+		/// <returns>The triple, or "linux" for a toolchain that has no per-triple directory</returns>
+		private string GetCompilerRtLibSubDir(UnrealArch architecture)
+		{
+			string perTargetSubDir = architecture.LinuxName;
+			if (LinuxInfo.BaseLinuxPath != null &&
+				!DirectoryReference.Exists(DirectoryReference.Combine(LinuxInfo.BaseLinuxPath, "lib", "clang", Info.ClangVersion.Major.ToString(), "lib", perTargetSubDir)))
+			{
+				return "linux";
+			}
+			return perTargetSubDir;
 		}
 
 		protected override void GetLinkArguments_Debugging(LinkEnvironment linkEnvironment, List<string> arguments)

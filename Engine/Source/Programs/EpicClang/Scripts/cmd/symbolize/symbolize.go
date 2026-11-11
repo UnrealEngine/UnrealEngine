@@ -179,7 +179,15 @@ flags:
 		return err
 	}
 
-	buildBin := path.Join(uepaths.BuildDir(root, version, "clang", *buildType, flavor), "bin")
+	// Same reasoning as findSymbolizer: take the first build tree present for this
+	// version, whichever sysroot it was built against.
+	buildBin := ""
+	for _, tree := range uepaths.TargetTrees(root, version, "clang", *buildType) {
+		if candidate := path.Join(tree, "build", flavor, "bin"); fs.IsDir(candidate) {
+			buildBin = candidate
+			break
+		}
+	}
 
 	logf("project root:  %s", root)
 	logf("build tree:    %s", buildBin)
@@ -456,6 +464,11 @@ func (r *objResolver) resolve(moduleName string) (string, uint64, error) {
 func (r *objResolver) lookup(moduleName string) objInfo {
 	objPath := r.override
 	if objPath == "" {
+		// Without a build tree the joined path would be relative and resolve
+		// against the working directory, which could pick up an unrelated binary.
+		if r.buildBin == "" {
+			return objInfo{err: fmt.Errorf("no intermediate build tree found for %q; build the toolchain or pass -obj", moduleName)}
+		}
 		buildName, ok := deployedToBuildBinary[moduleName]
 		if !ok {
 			return objInfo{err: fmt.Errorf("no known intermediate binary for %q", moduleName)}
@@ -505,8 +518,14 @@ func findSymbolizer(root string, version int, buildType, override string) (strin
 	}
 	candidates := []string{
 		path.Join(uepaths.DeployBinDir(root, platform.Windows, version, platform.X64), "llvm-symbolizer.exe"),
-		path.Join(uepaths.BuildDir(root, version, "clang", buildType, "windows-x64"), "bin", "llvm-symbolizer.exe"),
-		path.Join(uepaths.InstallDir(root, version, "clang", buildType, "windows-x64"), "bin", "llvm-symbolizer.exe"),
+	}
+	// One LLVM version can have a build tree per sysroot generation, but
+	// llvm-symbolizer is a host tool and the sysroot only affects Linux-target
+	// output, so take whichever tree is on disk.
+	for _, tree := range uepaths.TargetTrees(root, version, "clang", buildType) {
+		candidates = append(candidates,
+			path.Join(tree, "build", "windows-x64", "bin", "llvm-symbolizer.exe"),
+			path.Join(tree, "install", "windows-x64", "bin", "llvm-symbolizer.exe"))
 	}
 	for _, c := range candidates {
 		if fs.IsFile(c) {

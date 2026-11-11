@@ -5,6 +5,7 @@
 #include "AutoRTFM/Defines.h"
 
 #include <type_traits>
+#include <utility> // std::declval
 
 namespace AutoRTFM
 {

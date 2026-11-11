@@ -48,6 +48,12 @@ tree are in [StyleGuide.md](StyleGuide.md).
     - [Directory Layout](#directory-layout)
     - [PGO (Profile-Guided Optimization)](#pgo-profile-guided-optimization)
     - [Working on LLVM Source Changes](#working-on-llvm-source-changes)
+  - [Linux Toolchain](#linux-toolchain)
+    - [Sysroots](#sysroots)
+    - [C++ Standard Library](#c-standard-library)
+    - [Bundles](#bundles)
+    - [Distribution through AutoSDK](#distribution-through-autosdk)
+    - [Adding a Sysroot Generation](#adding-a-sysroot-generation)
   - [Command-Line Tools](#command-line-tools)
     - [Symbolizing Crashes](#symbolizing-crashes)
     - [Why go.mod and go.work](#why-gomod-and-gowork)
@@ -121,7 +127,7 @@ The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
 git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`.
 Each file carries the hooks for one feature rather than the hooks from one
 change, so a feature's patch grows as the feature does. The series currently
-holds eleven files.
+holds thirteen files.
 
 | Patch | Purpose |
 |-------|---------|
@@ -136,6 +142,8 @@ holds eleven files.
 | `0009-Apply-ASan-config-after-default-options-callback.patch` | Upstream cherry-pick that honours the allocator settings returned by `__asan_default_options()` |
 | `0010-Split-long-CodeView-build-info-command-lines.patch` | Spreads an over-long recorded command line across CodeView records instead of truncating it |
 | `0011-MergeICmps-Bail-out-when-memcmp-is-not-emittable.patch` | Stops MergeICmps from crashing when the module already has a `memcmp` that is not a function with memcmp's prototype |
+| `0012-Install-custom-libcxx-without-the-POSIX-env-binary.patch` | Lets compiler-rt install its private libc++ on a Windows host, which has no `env` |
+| `0013-Allow-selecting-a-linker-for-libFuzzer-s-partial-lib.patch` | Lets the libFuzzer partial link pick a linker, which a Windows host must do |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
@@ -169,6 +177,12 @@ result.
 - **`UE_SDKS_ROOT`** environment variable -- must point to the UE SDK root directory
 - **Perforce (`p4`)** -- required for deployment steps
 - **Git** -- required for fetching LLVM source
+- **An elevated prompt** on Windows, with the Visual Studio environment set up
+- **A sysroot** for the generation being built, under `$UE_SDKS_ROOT/Sysroots/Linux`
+  by default (see [Sysroots](#sysroots))
+- **NSIS** (optional) -- needed only to produce the Windows installer from the
+  `bundle` action. It is looked for in `C:/Program Files (x86)/NSIS/Bin` unless
+  `NSIS_BIN` names another directory, and the installer is skipped without it.
 
 The script automatically locates other tools (CMake, Ninja, Python) from the UE
 engine tree.
@@ -195,7 +209,8 @@ only those phases.
 | `genpgo` | no | Builds a PGO-instrumented compiler, compiles the profiling targets with it, and merges the resulting profraw files into profdata |
 | `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` (Windows x64/arm64, Linux x64/arm64) |
 | `test` | yes | Runs the lit test suite (both with and without `-autortfm-verify`). Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests) |
-| `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them |
+| `bundle` | no | Assembles the distributable Linux toolchain from a previous build. See [Bundles](#bundles) |
+| `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them into the default changelist |
 
 Examples:
 ```bash
@@ -213,6 +228,9 @@ build.bat test AutoRTFM/Linkage/ICFFoldSafety.cpp
 
 # Deploy only (copies previously built artifacts)
 build.bat deploy
+
+# Full rebuild, then assemble the distributable Linux toolchain
+build.bat clean build test bundle
 
 # Generate PGO profile data
 build.bat genpgo
@@ -300,24 +318,33 @@ The build script performs these steps in order:
    `LLVM_INTEGRATED_CRT_ALLOC` for improved Windows build performance (release
    builds only).
 
-3. **Build compiler-rt** -- Builds runtime libraries for four target
-   architectures:
+3. **Resolve the sysroot** -- Locates the sysroot generation named by the
+   version's `sysrootTag` in the sysroot store and extracts its HostWin64 tree
+   into `Engine/Intermediate/EpicClang/sysroots/<tag>/`. Extraction is skipped
+   while the archive is unchanged. A missing sysroot fails here, before any
+   compiling. See [Sysroots](#sysroots).
+
+4. **Build compiler-rt** -- Builds runtime libraries for four target
+   architectures, including the libFuzzer, XRay and ORC runtimes:
    - `x86_64-pc-windows-msvc`
    - `aarch64-pc-windows-msvc`
    - `x86_64-unknown-linux-gnu`
    - `aarch64-unknown-linux-gnueabi`
 
-4. **Build Clang host toolchains** -- Builds Clang, LLD, and clang-tools-extra
+5. **Build libc++** -- Builds static libc++ and libc++abi for each Linux target
+   against the sysroot. See [C++ Standard Library](#c-standard-library).
+
+6. **Build Clang host toolchains** -- Builds Clang, LLD, and clang-tools-extra
    (for clangd) once per host in `hostsToBuild`. A host is the platform the
    compiler binaries run on: Windows x64, Windows arm64, Linux x64, and Linux
    arm64. The Windows x64 host is built natively with a bootstrap Clang from
    `$UE_SDKS_ROOT`; the other three are cross-built from that same x64 machine
    and reuse its native LLVM tools (tblgen, etc.) via `-DLLVM_NATIVE_TOOL_DIR`.
    The Windows arm64 host uses the aarch64 import libraries and
-   `CrossCompileForWindowsArm64Toolchain.cmake`; the Linux hosts use the
-   CarefullyRedist cross toolchain and `CrossCompileForLinuxToolchain.cmake`,
-   with the target triple, sysroot, and zlib flavor selected by host
-   architecture. Key CMake settings common to all hosts:
+   `CrossCompileForWindowsArm64Toolchain.cmake`. The Linux hosts are
+   cross-built with the bootstrap Clang against the extracted sysroot through
+   `CrossCompileForLinuxToolchain.cmake`, with the target triple and zlib
+   flavor selected by host architecture. Key CMake settings common to all hosts:
    - LLVM projects: `clang;lld`, plus `clang-tools-extra` for clangd on
      everything but a PGO-instrumented build
    - Targets: `AArch64;X86`
@@ -333,7 +360,7 @@ The build script performs these steps in order:
    builds. The native Windows x64 host also links the rpmalloc CRT allocator
    for build performance.
 
-5. **Run tests** -- Executes the lit test suite in `Engine/Source/Programs/EpicClang/Lit/` twice:
+7. **Run tests** -- Executes the lit test suite in `Engine/Source/Programs/EpicClang/Lit/` twice:
    - Once with `-autortfm-verify` enabled (full verification)
    - Once without verification
 
@@ -345,7 +372,7 @@ The build script performs these steps in order:
    a single test while working on it. See
    [Running Specific Tests](#running-specific-tests).
 
-6. **Deploy** -- Copies the built binaries to the deployment directories, one
+8. **Deploy** -- Copies the built binaries to the deployment directories, one
    root per host operating system:
    - Windows: `Engine/Binaries/Win64/EpicClang/<version>/`
    - Linux: `Engine/Binaries/Linux/EpicClang/<version>/`
@@ -368,19 +395,30 @@ same sources can disagree on it only if they disagree on the bytes.
 ### Directory Layout
 
 ```
+$UE_SDKS_ROOT/Sysroots/Linux/<tag>/  # Sysroot store, one directory per generation
+  sysroot-<tag>-HostWin64.zip         #   (UE_SYSROOTS_ROOT overrides the root)
+  sysroot-<tag>-HostLinux.zip
+
 Engine/Intermediate/EpicClang/
   llvm-repo/                          # Clean LLVM git checkout (fetch-only)
   rpmalloc/                           # rpmalloc source
+  sysroots/<tag>/HostWin64/           # Sysroot extracted for compiling
   llvm-20/
     source/                           # LLVM source with patches applied
-    compiler-rt-release/
+    compiler-rt-release-<tag>/
       build/<triple>/                 # compiler-rt build artifacts, per target triple
       install/<triple>/               # compiler-rt install, per target triple
-    clang-release/
+    libcxx-release-<tag>/
+      build/<triple>/                 # libc++ build, per Linux target triple
+      install/<triple>/               # libc++ install, per Linux target triple
+    clang-release-<tag>/
       build/<host>/                   # Clang build, per host flavor (e.g. windows-x64,
                                       #   windows-arm64, linux-x64, linux-arm64)
       install/<host>/                 # Clang install, per host flavor
       test/windows-x64/               # Test output (native host only)
+    bundle/
+      Host{Win64,Linux}/<version>/    # Staged bundle trees
+      out/                            # Finished installer, zip and tar.gz
 
 Engine/Source/Programs/EpicClang/
   go.mod                              # Go module (epicgames.com/epicclang)
@@ -452,6 +490,88 @@ so extending a feature means amending its commit rather than adding another one.
   with a descriptive message, which becomes the patch subject, then run
   `build.bat`, which exports the new commit as a numbered patch file and
   reconciles it.
+
+---
+
+## Linux Toolchain
+
+The toolchain UE builds Linux targets with is two independently versioned
+artifacts. A sysroot, tagged by distro, supplies the C library, the kernel
+headers and the GNU cross tools. The compiler, tagged by LLVM version, is
+EpicClang. The `bundle` action joins them into the toolchain named
+`<revision>_clang-<llvm>-<tag>`, for example `v26_clang-20.1.8-rockylinux8`.
+
+### Sysroots
+
+`Engine/Build/BatchFiles/Linux/Toolchain/RunMe.sh` produces the sysroots, building
+them with crosstool-ng in a Docker container. A sysroot changes only when the
+minimum supported distro does, so it is rebuilt rarely and lives outside any UE
+stream, in a store under `$UE_SDKS_ROOT/Sysroots/Linux` that `UE_SYSROOTS_ROOT`
+can override.
+
+Each generation holds one archive per host, because the GNU cross tools in
+`bin/` are host-specific. They stay archives because the sysroot contains
+headers whose names differ only in case, which neither a case-insensitive
+Perforce server nor an unpacked tree on Windows can hold. The build extracts the
+HostWin64 archive into the intermediate directory to compile against, and
+bundling stages straight from the archives.
+
+### C++ Standard Library
+
+The sysroot does not carry libc++. The build compiles static libc++ and
+libc++abi for each Linux target against the sysroot, without LLVM's unwinder,
+and installs them under `libcxx-release-<tag>/install/<triple>`. The lit suite
+takes its C++ headers from there through the `LIBCXX_X64_DIR` and
+`LIBCXX_AARCH64_DIR` parameters, and bundling stages them into each target tree.
+
+### Bundles
+
+`build.bat bundle` assembles the distributable toolchain from a previous build
+and writes three archives to `Engine/Intermediate/EpicClang/llvm-<N>/bundle/out/`.
+
+| Archive | Use |
+|---------|-----|
+| `<version>.exe` | Installer for Windows hosts. Requires NSIS. |
+| `<version>-windows.zip` | The same Windows-hosted toolchain as a plain archive |
+| `native-linux-<version>.tar.gz` | Toolchain for Linux hosts |
+
+Each holds a directory per target triple, combining the sysroot, the Clang tools
+Unix.cmake resolves by name, the clang resource directory with its compiler-rt
+runtimes, and libc++. The root also carries the sysroot's `build/` provenance and
+a `ToolchainVersion.txt`. This is the layout Unix.cmake, LinuxToolChain.cs and
+SetupToolchain.sh read.
+
+Bundles are produced for the x64 hosts. On Windows, staging marks the directories
+holding case-colliding headers as case sensitive before writing into them, which
+needs an elevated prompt. The installer script refuses to compile without
+`TOOLCHAIN_VERSION`, so it is built only through `bundle`.
+
+### Distribution through AutoSDK
+
+CarefullyRedist carries the installer under HostWin64 and the tar.gz under
+HostLinux, alongside the hooks in `Engine/Build/BatchFiles/Linux/Toolchain/AutoSDK/`.
+`setup.bat` runs the installer silently into the version directory with `/NOENV`,
+and `setup.sh` extracts the archive in place. Either way the toolchain lives at
+`<autoSDKRoot>/<version>/<triple>/`, and `unsetup.bat` and `unsetup.sh` remove
+what the matching setup hook installed.
+
+`/NOENV` marks an install that AutoSDK manages, so the installer claims nothing
+machine-wide: no Add/Remove Programs entry and no `LINUX_MULTIARCH_ROOT`.
+AutoSDK supplies the environment per build through `OutputEnvVars.txt` and
+removes the toolchain through `unsetup.bat`, which runs `uninstall.exe`
+directly. A licensee installing by hand gets both, and uninstalling that way
+clears `LINUX_MULTIARCH_ROOT` only when it still points at the install being
+removed.
+
+`Engine/Config/Linux/Linux_SDK.json` names the toolchain versions UBT accepts, and
+`LinuxToolChain.cs` carries the matching clang version gate, so the two must
+agree.
+
+### Adding a Sysroot Generation
+
+A second `allLLVMVersions` entry differing only in `sysrootTag` builds the same
+LLVM against another generation. The two share the source checkout and the patch
+series, and the tag in each build tree's name keeps their artifacts apart.
 
 ---
 

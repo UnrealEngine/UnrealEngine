@@ -117,20 +117,20 @@ var (
 	// Paths for the build directory.
 	// Variables "${Blah}" will be expanded to other paths in the same structure.
 	unexpandedRootPaths = RootPaths{
-		Intermediate:         "${ProjectRoot}/Engine/Intermediate/EpicClang",
-		EpicClang:            "${ProjectRoot}/Engine/Source/Programs/EpicClang",
-		PatchDir:             "${EpicClang}/Patches",
-		ProfDataDir:          "${EpicClang}/ProfData",
-		CMakeFiles:           "${EpicClang}/CMake",
-		Lit:                  "${EpicClang}/Lit",
-		ZLib:                 "${ProjectRoot}/Engine/Source/ThirdParty/zlib/1.3",
-		LLVMCleanRepo:        "${Intermediate}/llvm-repo",
-		RpmallocSource:       "${Intermediate}/rpmalloc",
-		Bootstrap:            "${UESdksRoot}/HostWin64/Win64/LLVM/18.1.8",
-		CarefullyRedist:      "${UESdksRoot}/HostWin64",
-		CarefullyRedistLinux: "${CarefullyRedist}/Linux_x64/v25_clang-18.1.0-rockylinux8",
-		VSInclude:            "${CarefullyRedist}/Win64/VS2022/14.38.33130/INCLUDE",
-		WindowsKitInclude:    "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/include/10.0.22621.0",
+		Intermediate:      "${ProjectRoot}/Engine/Intermediate/EpicClang",
+		EpicClang:         "${ProjectRoot}/Engine/Source/Programs/EpicClang",
+		PatchDir:          "${EpicClang}/Patches",
+		ProfDataDir:       "${EpicClang}/ProfData",
+		CMakeFiles:        "${EpicClang}/CMake",
+		Lit:               "${EpicClang}/Lit",
+		ZLib:              "${ProjectRoot}/Engine/Source/ThirdParty/zlib/1.3",
+		LLVMCleanRepo:     "${Intermediate}/llvm-repo",
+		RpmallocSource:    "${Intermediate}/rpmalloc",
+		Bootstrap:         "${UESdksRoot}/HostWin64/Win64/LLVM/18.1.8",
+		CarefullyRedist:   "${UESdksRoot}/HostWin64",
+		SysrootsRoot:      "${UESdksRoot}/Sysroots/Linux",
+		VSInclude:         "${CarefullyRedist}/Win64/VS2022/14.38.33130/INCLUDE",
+		WindowsKitInclude: "${CarefullyRedist}/Win64/Windows Kits/10.0.22621.0/include/10.0.22621.0",
 		// Per-architecture import libraries, passed as explicit /libpath: flags so
 		// the link does not depend on an ambient LIB env var. x64 is always
 		// required; arm64 is only needed when cross-building the arm64 host.
@@ -143,6 +143,7 @@ var (
 		CMakeBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/CMake/bin",
 		NinjaBin:               "${ProjectRoot}/Engine/Extras/ThirdPartyNotUE/ninja-build",
 		UbaBin:                 "${ProjectRoot}/Engine/Binaries/Win64/UnrealBuildAccelerator/x64",
+		NSISBin:                "C:/Program Files (x86)/NSIS/Bin",
 		PythonBin:              "${ProjectRoot}/Engine/Binaries/ThirdParty/Python3/Win64",
 		// LinuxDeployDir and WindowsDeployDir are filled in from uepaths once the
 		// project root is known; see run.
@@ -153,6 +154,9 @@ var (
 			major:      20,
 			minor:      1,
 			patch:      8,
+			revision:   "v26",
+			sysrootTag: "rockylinux8",
+
 			patchDir:   "LLVM20",
 			profdata:   "llvm20-instrumented.profdata",
 			deployToP4: true,
@@ -190,6 +194,15 @@ var (
 		"llvm-strip",
 		"llvm-symbolizer",
 		"llvm-undname",
+	}
+
+	// The libc++ runtimes to build. Like compiler-rt these are target
+	// artifacts, built once by the Windows x64 bootstrap and deployed under
+	// their host OS root's lib/<arch>. Linux targets only: Windows targets use
+	// the MSVC STL, so there is no libc++ to produce for them.
+	libCxxTargets = []compilerRTTarget{
+		{tripleLinuxX64, platform.Linux, platform.X64},
+		{tripleLinuxArm64, platform.Linux, platform.Arm64},
 	}
 
 	// The set of host toolchains to build and deploy. A host is the platform
@@ -233,6 +246,30 @@ func (h HostType) deployRoot(paths RootPaths) string {
 	}
 }
 
+// sysrootDirName returns the per-host directory name used inside the sysroot
+// store. These names are chosen by the sysroot producer
+// (Engine/Build/BatchFiles/Linux/Toolchain/build_linux_toolchain.sh) and match
+// the //Depot/CarefullyRedist host split.
+//
+// This collapses windowsX64/windowsArm64 onto one name and linuxX64/linuxArm64
+// onto another. That is correct for now: the sysroot is only produced for x64
+// hosts, and assembleBundle rejects arm64 hosts outright.
+func (h HostType) sysrootDirName() string {
+	if h.os == platform.Linux {
+		return "HostLinux"
+	}
+	return "HostWin64"
+}
+
+// exeExt returns the executable suffix for binaries that run on this host.
+// Unix.cmake computes the same value as TOOL_EXT from WIN32.
+func (h HostType) exeExt() string {
+	if h.os == platform.Linux {
+		return ""
+	}
+	return ".exe"
+}
+
 // compilerRTTarget describes one compiler-rt runtime build. triple is the target
 // triple (also the build/install flavor and EPIC_CLANG_ARCH); os is the target
 // operating system, which selects the deploy root, and arch (platform.X64 or
@@ -246,20 +283,58 @@ type compilerRTTarget struct {
 var errErrorAlreadyPrinted = fmt.Errorf("an error occurred (see previous messages)")
 
 type RootPaths struct {
-	ProjectRoot            string
-	Intermediate           string
-	EpicClang              string
-	PatchDir               string
-	ProfDataDir            string
-	CMakeFiles             string
-	Lit                    string
-	LLVMCleanRepo          string
-	RpmallocSource         string
-	ZLib                   string
-	UESdksRoot             string
-	Bootstrap              string
-	CarefullyRedist        string
-	CarefullyRedistLinux   string
+	ProjectRoot    string
+	Intermediate   string
+	EpicClang      string
+	PatchDir       string
+	ProfDataDir    string
+	CMakeFiles     string
+	Lit            string
+	LLVMCleanRepo  string
+	RpmallocSource string
+	ZLib           string
+	UESdksRoot     string
+
+	// Bootstrap is the host compiler everything here is built with. The
+	// runtimes set the floor, not LLVM: each libc++ release rejects host
+	// compilers older than roughly its own version minus two
+	// (libcxx/include/__configuration/compiler.h).
+	//
+	// It is independent of allLLVMVersions, since the toolchain being built is
+	// usually newer than anything available to build it with. Raise it when
+	// the libc++ floor moves, and not before: a newer host compiler reports
+	// warnings that LLVM_ENABLE_WERROR turns into failures in the out-of-tree
+	// sources, and it invalidates the PGO profile in ProfData until genpgo
+	// regenerates it.
+	Bootstrap       string
+	CarefullyRedist string
+
+	// SysrootsRoot is the root of the sysroot store, one directory per
+	// generation, named by distro tag. Each generation holds two forms for its
+	// two consumers.
+	//
+	//   <root>/rockylinux8/sysroot-rockylinux8-Host{Linux,Win64}.zip
+	//       Read by bundling (see sysrootArchive). It stays an archive because
+	//       the sysroot holds headers whose names differ only in case, and both
+	//       an unpacked tree on Windows and a checkin to a case-insensitive
+	//       server keep only one of each pair.
+	//   <root>/rockylinux8/HostWin64/<target triple>/
+	//       Read by the compiler build as CAREFULLY_REDIST_DIR (see sysrootDir),
+	//       unpacked because clang wants --sysroot. The case-colliding headers
+	//       are not missed here, since nothing in LLVM includes them.
+	//
+	// The host split exists because the sysroot carries host-specific GNU cross
+	// tools in bin/ (Unix.cmake resolves <triple>-ranlib and friends from
+	// there, with a .exe suffix on Windows).
+	//
+	// Sysroots come from Engine/Build/BatchFiles/Linux/Toolchain/RunMe.sh and
+	// live outside any UE stream so one copy serves many. Override with
+	// UE_SYSROOTS_ROOT. They are not under CarefullyRedist's Host<X> trees,
+	// which are sorted by consuming host: here "Host" names the toolchain being
+	// produced, so assembling the Linux bundle on Windows reads the HostLinux
+	// archive and no single Host<X> tree fits.
+	SysrootsRoot string
+
 	VSInclude              string
 	WindowsKitInclude      string
 	VSLibX64               string
@@ -273,16 +348,45 @@ type RootPaths struct {
 	UbaBin                 string
 	PythonBin              string
 	LinuxDeployDir         string
-	WindowsDeployDir       string
+
+	// NSISBin holds makensis. NSIS is not part of the engine tree and is not
+	// installed on every build machine, so the bundle step skips installer
+	// creation when it is absent. Override with NSIS_BIN.
+	NSISBin string
+
+	WindowsDeployDir string
 }
 
 type LLVMVersion struct {
-	major      int
-	minor      int
-	patch      int
+	major int
+	minor int
+	patch int
+
+	// revision is the Epic toolchain revision, e.g. "v26". Together with the
+	// LLVM semantic version and sysrootTag it forms the toolchain version
+	// identifier (see toolchainVersion), which is the single string naming a
+	// toolchain release and selects both the LLVM to fetch and the sysroot to
+	// build against.
+	revision string
+
+	// sysrootTag names the sysroot generation this toolchain builds against,
+	// e.g. "rockylinux8". It is the trailing component of the toolchain version
+	// identifier and selects a directory under SysrootsRoot. Sysroots change
+	// only when the minspec OS changes, so this moves far less often than the
+	// LLVM version.
+	sysrootTag string
+
 	patchDir   string
 	profdata   string
 	deployToP4 bool
+}
+
+// toolchainVersion returns the toolchain version identifier, e.g.
+// "v26_clang-20.1.8-rockylinux8". This is the name a released toolchain is
+// published under, and the single identifier from which the LLVM version and
+// the sysroot generation are both derived.
+func (v LLVMVersion) toolchainVersion() string {
+	return fmt.Sprintf("%s_clang-%s-%s", v.revision, v.semver(), v.sysrootTag)
 }
 
 // patchFile holds the filename and content of a single patch.
@@ -435,6 +539,19 @@ flags:
 	// read the deployed toolchain back share one definition of the layout.
 	rootPaths.WindowsDeployDir = uepaths.DeployRoot(projectRoot, platform.Windows)
 	rootPaths.LinuxDeployDir = uepaths.DeployRoot(projectRoot, platform.Linux)
+	// The sysroot store lives outside any UE stream, so one copy can serve
+	// builds of many streams. Its location is therefore configuration rather
+	// than a tree-relative path: UE_SYSROOTS_ROOT overrides the default. Empty
+	// counts as unset, here and for NSIS_BIN below.
+	if sysrootsRoot := os.Getenv("UE_SYSROOTS_ROOT"); sysrootsRoot != "" {
+		rootPaths.SysrootsRoot = filepath.ToSlash(sysrootsRoot)
+	}
+
+	// NSIS lives outside the engine tree at a machine-specific location, so
+	// allow its default install path to be overridden the same way.
+	if nsisBin := os.Getenv("NSIS_BIN"); nsisBin != "" {
+		rootPaths.NSISBin = filepath.ToSlash(nsisBin)
+	}
 
 	// Create any root directories that may be missing.
 	for _, path := range []string{
@@ -459,6 +576,13 @@ flags:
 		"WindowsKitLibUcrtArm64": true,
 		"WindowsKitLibUmArm64":   true,
 		"UbaBin":                 true,
+		// Only Linux targets need a sysroot, and the store existing says
+		// nothing about whether the specific generation a toolchain wants is
+		// present. Validated per LLVM version in build() instead.
+		"SysrootsRoot": true,
+		// NSIS is an optional external dependency; absence only costs the
+		// Windows installer, not the rest of the build.
+		"NSISBin": true,
 	}
 
 	// Check all paths use forward slashes and that the required ones exist.
@@ -536,6 +660,7 @@ type Actions struct {
 	GenPGO bool
 	Build  bool
 	Test   bool
+	Bundle bool
 	Deploy bool
 }
 
@@ -567,8 +692,9 @@ type Builder struct {
 
 func (v LLVMVersion) name() string { return fmt.Sprintf("llvm-%d", v.major) }
 
-// buildNinja returns the ninja executable used to build the `all` target:
-// UbaNinja.exe (distributed via Horde) when -uba is set, otherwise local ninja.
+// buildNinja returns the ninja executable used to build the `all` target. That
+// is UbaNinja.exe, distributed via Horde, when -uba is set, and local ninja
+// otherwise.
 // The cmake configure and install steps always run locally, not via UbaNinja.
 func (b *Builder) buildNinja() string {
 	if b.useUBA {
@@ -594,12 +720,114 @@ func (v LLVMVersion) semver() string {
 	return fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch)
 }
 
+// realSysrootDir returns the unpacked sysroot the compiler builds against, as a
+// real filesystem path. ensureSysrootExtracted unpacks it from the store's
+// archive, so the store itself holds archives alone and never an unpacked tree
+// that a case-insensitive Perforce server would strip headers from.
+//
+// Keyed by distro tag rather than LLVM version, since every toolchain built
+// against a generation shares the sysroot and per-version copies would duplicate
+// a gigabyte. The store keeps per-host trees for their host-specific bin/
+// tools, and the compiler build needs only the shared sysroot
+// content, so HostWin64 is as good as either.
+func (b *Builder) realSysrootDir(llvmVersion LLVMVersion) string {
+	return path.Join(b.paths.Intermediate, "sysroots", llvmVersion.sysrootTag, "HostWin64")
+}
+
+// sysrootDir returns realSysrootDir expressed via substDrive, so that the paths
+// cmake records into compiled outputs are stable across drives and checkouts.
+// Use realSysrootDir for file operations, this for anything handed to cmake.
+func (b *Builder) sysrootDir(llvmVersion LLVMVersion) string {
+	return substDrive + strings.TrimPrefix(b.realSysrootDir(llvmVersion), b.paths.ProjectRoot)
+}
+
+// ensureSysrootExtracted unpacks the HostWin64 sysroot archive into the
+// intermediate directory, if it is not already there for this archive.
+//
+// Re-extracting costs about a gigabyte of writes and would touch every mtime,
+// forcing a full rebuild, so the work is skipped when the stamp recorded beside
+// the tree still matches the archive's size and modification time. Replacing
+// the archive with a new sysroot generation therefore re-extracts; re-running
+// the build does not.
+func (b *Builder) ensureSysrootExtracted(llvmVersion LLVMVersion) error {
+	archive := b.sysrootArchive(llvmVersion, windowsX64)
+	info, err := os.Stat(archive)
+	if err != nil {
+		return fmt.Errorf("sysroot archive for toolchain %v not found at '%v'.\n"+
+			"Produce it with Engine/Build/BatchFiles/Linux/Toolchain/RunMe.sh, then place\n"+
+			"sysroot-%v-HostWin64.zip in '%v/%v/'.\n"+
+			"Alternatively point UE_SYSROOTS_ROOT at a store that contains it.\n"+
+			"Sysroot store currently: '%v'",
+			llvmVersion.toolchainVersion(), archive,
+			llvmVersion.sysrootTag, b.paths.SysrootsRoot, llvmVersion.sysrootTag,
+			b.paths.SysrootsRoot)
+	}
+
+	dst := b.realSysrootDir(llvmVersion)
+	stamp := dst + ".stamp"
+	want := fmt.Sprintf("%v %v", info.Size(), info.ModTime().UTC().Format(time.RFC3339Nano))
+	if isDir(dst) {
+		if got, err := os.ReadFile(stamp); err == nil && string(got) == want {
+			return nil
+		}
+	}
+
+	return b.do(fmt.Sprintf("extracting sysroot '%v'", llvmVersion.sysrootTag), func() error {
+		if err := os.RemoveAll(dst); err != nil {
+			return fmt.Errorf("failed to clear '%v': %w", dst, err)
+		}
+		if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("failed to clear '%v': %w", stamp, err)
+		}
+		// Case sensitivity for the same reason bundling needs it, so that the
+		// extracted tree is a faithful copy of the archive. Nothing in LLVM
+		// includes the case-colliding headers, but a tree that quietly differs
+		// from its archive is a bad thing to hand a compiler.
+		if err := b.mkdirCaseSensitive(dst); err != nil {
+			return err
+		}
+		for _, triple := range []string{tripleLinuxX64, tripleLinuxArm64} {
+			target := path.Join(dst, triple)
+			if err := b.mkdirCaseSensitive(target); err != nil {
+				return err
+			}
+			if err := b.extractSysrootTarget(archive, "HostWin64", triple, target); err != nil {
+				return fmt.Errorf("failed to extract %v from '%v': %w", triple, archive, err)
+			}
+		}
+		return os.WriteFile(stamp, []byte(want), 0666)
+	})
+}
+
+// sysrootHostDir returns the sysroot tree for a specific build host, e.g.
+// <store>/rockylinux8/HostLinux. Unlike sysrootDir — which always resolves
+// HostWin64 because compilation happens on Windows — bundling needs every host's
+// tree, since each carries its own host-native GNU cross tools in bin/.
+func (b *Builder) sysrootHostDir(llvmVersion LLVMVersion, host HostType) string {
+	return path.Join(b.paths.SysrootsRoot, llvmVersion.sysrootTag, host.sysrootDirName())
+}
+
 // builds the specific LLVM version
 func (b *Builder) build(llvmVersion LLVMVersion) error {
 	if err := b.ensureSubst(llvmVersion); err != nil {
 		return err
 	}
 	defer b.tearDownSubst()
+
+	// The sysroot is an input this script never creates, and the store may hold
+	// several generations. Resolving it up front means a missing or stale one
+	// fails here, naming the toolchain version and how to produce it, rather
+	// than surfacing later as a confusing compile error.
+	//
+	// Only the actions that read the unpacked tree need it. Compiling passes it
+	// as CAREFULLY_REDIST_DIR and lit as SYSROOT_*_DIR, while bundling stages
+	// straight from the archive, so unpacking a gigabyte for a bundle-only run
+	// would be wasted.
+	if b.actions.Build || b.actions.Test {
+		if err := b.ensureSysrootExtracted(llvmVersion); err != nil {
+			return err
+		}
+	}
 
 	if err := b.syncLLVMSource(llvmVersion); err != nil {
 		return err
@@ -615,6 +843,14 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		for _, target := range compilerRTTargets {
 			b.do(fmt.Sprintf("building compiler-rt for %v", target.triple), func() error {
 				return b.buildCompilerRT(llvmVersion, target)
+			})
+		}
+	}
+
+	if b.actions.Clean || b.actions.Build {
+		for _, target := range libCxxTargets {
+			b.do(fmt.Sprintf("building libc++ for %v", target.triple), func() error {
+				return b.buildLibCxx(llvmVersion, target)
 			})
 		}
 	}
@@ -677,6 +913,25 @@ func (b *Builder) build(llvmVersion LLVMVersion) error {
 		}
 	}
 
+	// Assemble distributable bundles. Separate from the build loop above: a
+	// bundle merges the sysroot with a finished clang and libc++ install, so
+	// every host's build must have completed first.
+	if b.actions.Bundle {
+		for _, host := range hostsToBuild {
+			if host.arch != platform.X64 {
+				b.log("bundle: skipping %v (x64 hosts only for now)", host)
+				continue
+			}
+			b.do(fmt.Sprintf("bundle for %v", host), func() error {
+				root, err := b.assembleBundle(llvmVersion, host)
+				if err != nil {
+					return err
+				}
+				return b.writeBundleArchives(llvmVersion, host, root)
+			})
+		}
+	}
+
 	return b.err
 }
 
@@ -686,6 +941,7 @@ type BuildTarget string
 const (
 	compilerRT = BuildTarget("compiler-rt")
 	clang      = BuildTarget("clang")
+	libCxx     = BuildTarget("libcxx")
 )
 
 // maps substDrive onto the project root. We map at the project root (not at
@@ -696,14 +952,14 @@ const (
 // out-of-tree absolute source paths into per-drive output dirs, and the mangled
 // string is recorded in each .obj's COFF symbol table, defeating byte-identicality.
 //
-// If substDrive is already mapped, we consult the PID file under
-// paths.Intermediate to decide how to proceed:
+// If substDrive is already mapped, the PID file under paths.Intermediate
+// decides how to proceed.
 //
-//   - No PID file: another tool owns the mapping. Refuse to start.
-//   - PID file present, owner no longer running: the previous build crashed or
-//     was Ctrl-C'd without running its teardown. Reclaim the mapping.
-//   - PID file present, owner still running: a concurrent build is in
-//     progress. Poll until it finishes, then proceed.
+//   - With no PID file, another tool owns the mapping, so refuse to start.
+//   - With a PID file whose owner is gone, the owning build crashed or was
+//     interrupted without running its teardown, so reclaim the mapping.
+//   - With a PID file whose owner is alive, a concurrent build is in progress,
+//     so poll until it finishes and then proceed.
 //
 // Paired with tearDownSubst at build() exit so the alias does not leak across
 // branch switches.
@@ -911,23 +1167,58 @@ func (b *Builder) sourceDir(llvmVersion LLVMVersion) string {
 	return path.Join(b.intermediateDir(llvmVersion), "source")
 }
 
+// targetTree returns the per-target, per-build-type, per-sysroot directory name
+// beneath the LLVM version directory, e.g. "clang-release-rockylinux8".
+//
+// The sysroot tag is part of the name so that two toolchains built from the same
+// LLVM version against different sysroot generations do not share object files.
+// Everything that compiles for a Linux target consumes the sysroot, and the
+// Linux-hosted compilers are cross-built against it, so the trees genuinely
+// differ; without the tag the second build would overwrite the first in place and
+// still look like it succeeded. The shared source checkout stays above this, at
+// intermediateDir/source.
+func (b *Builder) targetTree(llvmVersion LLVMVersion, target BuildTarget) string {
+	return fmt.Sprintf("%v-%v-%v", target, b.cmakeBuildType, llvmVersion.sysrootTag)
+}
+
 // returns the build directory path for the given LLVM version.
 func (b *Builder) buildDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
-	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "build", flavor)
+	return path.Join(b.intermediateDir(llvmVersion), b.targetTree(llvmVersion, target), "build", flavor)
 }
 
 // returns the install directory path for the given LLVM version. Use this in
 // cmake-facing contexts (CMAKE_INSTALL_PREFIX) where the path is recorded
 // into compiled outputs and must therefore go through substDrive.
 func (b *Builder) installDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
-	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "install", flavor)
+	return path.Join(b.intermediateDir(llvmVersion), b.targetTree(llvmVersion, target), "install", flavor)
 }
 
 // realInstallDir returns the on-disk install directory, bypassing substDrive.
 // Use this when the path is just being passed to filesystem operations
 // (file copies, p4 ops) that don't bake it into any compiled output.
 func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
-	return uepaths.InstallDir(b.paths.ProjectRoot, llvmVersion.major, string(target), b.cmakeBuildType, flavor)
+	return uepaths.InstallDir(b.paths.ProjectRoot, llvmVersion.major, string(target), b.cmakeBuildType, llvmVersion.sysrootTag, flavor)
+}
+
+// bundleStageDir returns the staging directory for an assembled toolchain
+// bundle, e.g. <intermediate>/bundle/HostWin64/v26_clang-20.1.8-rockylinux8.
+// The version directory is the bundle root: the Linux tarball stores it as its
+// single top-level entry, and NSIS packages its contents.
+//
+// Uses realIntermediateDir, not intermediateDir: these paths are only handed to
+// filesystem operations, never baked into compiled output, so they must bypass
+// substDrive (see the comment on realInstallDir above).
+func (b *Builder) bundleStageDir(llvmVersion LLVMVersion, host HostType) string {
+	return path.Join(b.realIntermediateDir(llvmVersion), "bundle",
+		host.sysrootDirName(), llvmVersion.toolchainVersion())
+}
+
+// bundleOutputDir returns where finished distributable archives are written,
+// e.g. <intermediate>/bundle/out. Kept beside the staging trees rather than in
+// the deploy directory: these are release artifacts for the CDN and the
+// installer, not files that go into Perforce.
+func (b *Builder) bundleOutputDir(llvmVersion LLVMVersion) string {
+	return path.Join(b.realIntermediateDir(llvmVersion), "bundle", "out")
 }
 
 // deployVersionDir returns the P4 deploy directory for the host operating
@@ -964,7 +1255,7 @@ func (b *Builder) deployTargetLibDir(host HostType, llvmVersion LLVMVersion, tar
 
 // returns the test output directory path for the given LLVM version.
 func (b *Builder) testDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
-	return path.Join(b.intermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "test", flavor)
+	return path.Join(b.intermediateDir(llvmVersion), b.targetTree(llvmVersion, target), "test", flavor)
 }
 
 // buildVersionFileName is the file UnrealBuildTool reads from a deployed EpicClang
@@ -1045,44 +1336,34 @@ func (b *Builder) substedCmakeArgs(args []string) []string {
 // asmSimulateIDMSVC pins CMAKE_ASM_SIMULATE_ID for the clang-cl based Windows
 // configurations, which is what keeps the generated ninja files stable.
 //
-// CMake's Ninja generator decides between native backslashes and forward
-// slashes for the paths it writes into build.ninja by asking, for each enabled
-// language, whether the compiler is GCC-like on Windows. The test in
-// cmGlobalNinjaGenerator treats any compiler whose id ends in "Clang" as
-// GCC-like unless its CMAKE_<LANG>_SIMULATE_ID is "MSVC". CMake detects that
-// clang-cl simulates MSVC, but CMakeDetermineASMCompiler does not persist
-// CMAKE_ASM_SIMULATE_ID into the CMakeASMCompiler.cmake it writes, unlike the C
-// and CXX equivalents. The configure that detects the compilers therefore sees
-// the value and picks backslashes, while every later run over the same cache
-// sees it empty and picks forward slashes. Ninja re-runs cmake that cached way
-// through its own regeneration rule whenever a cmake input changes, so a build
-// tree flips spelling behind our backs and rebuilds everything.
+// cmGlobalNinjaGenerator picks backslashes or forward slashes for the paths in
+// build.ninja by treating any compiler whose id ends in "Clang" as GCC-like
+// unless CMAKE_<LANG>_SIMULATE_ID is "MSVC", and CMakeDetermineASMCompiler does
+// not persist that variable the way C and CXX do. The configure that detects the
+// compilers therefore picks backslashes while later runs over the same cache
+// pick forward slashes, and ninja re-runs cmake on any input change, so the tree
+// flips spelling and rebuilds everything.
 //
-// The flip is not cosmetic. Clang derives the hash it embeds in the MS-ABI
-// mangling of anonymous namespaces from the main file path exactly as spelled on
-// the command line, and no prefix-map option rewrites it, so the two spellings
-// produce different mangled names and different objects from identical sources.
-// Seeding the cache with the value CMake itself detects makes both runs agree,
-// so a build tree yields the same artifacts however many times it has been
-// configured and on whichever machine it was created.
+// That is not cosmetic. Clang hashes the main file path as spelled on the
+// command line into the MS-ABI mangling of anonymous namespaces, and no
+// prefix-map rewrites it, so the two spellings give different objects from
+// identical sources.
 const asmSimulateIDMSVC = `-DCMAKE_ASM_SIMULATE_ID=MSVC`
 
 // windowsLinkerFlags are the lld-link options shared by every Windows link the
 // build performs, for both the .exe and the .dll outputs.
 //
 // /Brepro makes lld-link write a hash of the image contents into the COFF
-// header's TimeDateStamp field, and into the matching field of each
-// IMAGE_DEBUG directory entry, in place of the wall-clock time. That is what
-// keeps the images reproducible, and it also gives each of them a distinct
-// stamp.
+// header's TimeDateStamp and the matching field of each IMAGE_DEBUG directory
+// entry, in place of the wall-clock time. That keeps the images reproducible and
+// gives each a distinct stamp.
 //
-// Do not add a /timestamp: option alongside it. lld-link honors whichever of
-// the two comes last on the command line, and an explicit /timestamp: clears
-// the repro flag, which would pin the field to one value across every image a
-// build produces and bring the shadowing back.
+// Do not add a /timestamp: option alongside it. lld-link honors whichever comes
+// last, and an explicit /timestamp: clears the repro flag, pinning the field to
+// one value across every image a build produces.
 //
-// /PDBALTPATH:%_PDB% embeds only the PDB basename, rather than the absolute
-// build path, in the IMAGE_DEBUG directory's RSDS entry.
+// /PDBALTPATH:%_PDB% embeds the PDB basename rather than the absolute build path
+// in the IMAGE_DEBUG directory's RSDS entry.
 const windowsLinkerFlags = `/Brepro /PDBALTPATH:%_PDB%`
 
 // performs a git fetch of the LLVM source and syncs patches between the source
@@ -1111,9 +1392,9 @@ func (b *Builder) syncLLVMSource(llvmVersion LLVMVersion) error {
 		return fmt.Errorf("failed to check working tree status:\n%w", err)
 	}
 	if strings.TrimSpace(out) != "" {
-		if b.actions.Deploy {
-			return fmt.Errorf("LLVM source has uncommitted changes and deploy is active.\n" +
-				"Please commit or stash your changes before building with deploy.")
+		if b.actions.Deploy || b.actions.Bundle {
+			return fmt.Errorf("LLVM source has uncommitted changes and deploy or bundle is active.\n" +
+				"Please commit or stash your changes before building with deploy or bundle.")
 		}
 		b.log("WARNING: LLVM source has uncommitted changes that will not be captured in patches")
 	}
@@ -1418,6 +1699,37 @@ func (b *Builder) syncRpmallocSource() error {
 	})
 }
 
+// crossToolchainEnv returns the fallback environment that
+// CrossCompileForLinuxToolchain.cmake reads when its -D definitions are absent.
+//
+// compiler-rt's libFuzzer configures a private libc++ as a nested
+// ExternalProject. That child cmake inherits CMAKE_TOOLCHAIN_FILE but not the
+// -D arguments, so the toolchain file would resolve the compiler to
+// "/bin/clang.exe" and fail. It does inherit this environment.
+//
+// The build step needs it as well as the configure step, since ExternalProject
+// does its configure work at build time.
+func (b *Builder) crossToolchainEnv(llvmVersion LLVMVersion, triple string) map[string]string {
+	// Values must match the -D arguments exactly, including the substDrive
+	// rewrite that substedCmakeArgs applies. EPIC_CLANG_PROJECT_ROOT is the one
+	// that actually differs: it feeds -ffile-prefix-map, so an unsubstituted
+	// value here would stop matching the paths the nested build compiles under
+	// and leak absolute paths into the private libc++ objects.
+	realRoot := filepath.ToSlash(b.paths.ProjectRoot)
+	nativeRoot := filepath.FromSlash(realRoot)
+	subst := func(v string) string {
+		v = strings.ReplaceAll(v, realRoot, substDrive)
+		return strings.ReplaceAll(v, nativeRoot, substDrive)
+	}
+	return map[string]string{
+		"EPIC_TOOLCHAIN_CAREFULLY_REDIST_DIR":    subst(b.sysrootDir(llvmVersion)),
+		"EPIC_TOOLCHAIN_BOOTSTRAP_INSTALL_DIR":   subst(b.paths.Bootstrap),
+		"EPIC_TOOLCHAIN_EPIC_CLANG_ARCH":         triple,
+		"EPIC_TOOLCHAIN_EPIC_CLANG_PROJECT_ROOT": subst(b.paths.ProjectRoot),
+		"EPIC_TOOLCHAIN_EPIC_CLANG_SDK_ROOT":     subst(b.paths.UESdksRoot),
+	}
+}
+
 // builds the compiler-rt for the given LLVM version and target
 func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarget) error {
 	sourceDir := path.Join(b.sourceDir(llvmVersion), "compiler-rt")
@@ -1448,15 +1760,10 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		`-DEPIC_CLANG_ARCH=` + target.triple,
 		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
 		`-DLLVM_CONFIG_PATH=${Bootstrap}/bin/llvm-config.exe`,
-		`-DCOMPILER_RT_BUILD_ORC=OFF`,
-		`-DCOMPILER_RT_BUILD_LIBFUZZER=OFF`,
 		`-DSANITIZER_COMMON_LINK_FLAGS=-fuse-ld=lld`,
 		`-DSCUDO_LINK_FLAGS=-fuse-ld=lld`,
 		`-DCMAKE_INSTALL_PREFIX=` + installDir,
-		`-DCOMPILER_RT_BUILD_XRAY=OFF`,
 		`-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON`,
-		`-DCOMPILER_RT_BUILD_ORC=OFF`,
-		`-DCOMPILER_RT_BUILD_LIBFUZZER=OFF`,
 		`-DCMAKE_CXX_STANDARD=17`, // Force C++17
 
 		// Emit un-suffixed runtime names under lib/<triple> (per-target layout),
@@ -1467,21 +1774,39 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 
 		// Pin the install library directory that compiler-rt would otherwise
 		// derive from LLVM_ENABLE_PER_TARGET_RUNTIME_DIR. base-config-ix.cmake
-		// publishes COMPILER_RT_INSTALL_LIBRARY_DIR through a plain
-		// set(... CACHE PATH ...), which writes a value only when the cache entry is
-		// absent, so the directory is fixed by whatever the flag happened to be on
-		// the very first configure of a build tree and no later reconfigure can
-		// change it. A tree whose cache holds the non-per-target value therefore
-		// installs into lib/<os>/<triple>, because get_compiler_rt_install_dir still
-		// appends the triple to it, and the runtimes land somewhere deploy does not
-		// look for them. Passing the value on the command line overrides the cache,
-		// which makes the install layout a function of these arguments alone and
-		// spares an existing build tree from having to be wiped.
+		// publishes COMPILER_RT_INSTALL_LIBRARY_DIR with set(... CACHE PATH ...),
+		// which writes only when the entry is absent, so a build tree is fixed by
+		// whatever the flag was on its first configure and no reconfigure can
+		// change it. A tree holding the non-per-target value installs into
+		// lib/<os>/<triple>, where deploy does not look. Passing it on the command
+		// line overrides the cache and spares an existing tree from being wiped.
 		`-DCOMPILER_RT_INSTALL_LIBRARY_DIR:PATH=lib`,
 
 		// Build all compiler-rt sanitizer libraries.
 		"-DCOMPILER_RT_BUILD_SANITIZERS=ON",
 		"-DCOMPILER_RT_SANITIZERS_TO_BUILD=all",
+
+		// libFuzzer, XRay and ORC, so the toolchain carries
+		// libclang_rt.fuzzer*.a, libclang_rt.xray*.a and liborc_rt.a.
+		// LinuxTargetRules.bEnableLibFuzzer and -EnableLibFuzzer emit
+		// -fsanitize=fuzzer, which fails at link without the fuzzer runtime.
+		// XRay and ORC have no in-tree consumers, but a licensee passing
+		// -fxray-instrument would not show up in a search.
+		//
+		// These reach the Perforce deploy as well as the bundle, since
+		// copySharedResources copies <rtInstall>/lib/<triple> wholesale, adding
+		// roughly ten .a files per target architecture to what is checked in.
+		`-DCOMPILER_RT_BUILD_LIBFUZZER=ON`,
+		`-DCOMPILER_RT_BUILD_XRAY=ON`,
+		`-DCOMPILER_RT_BUILD_ORC=ON`,
+
+		// libFuzzer merges its private libc++ into the fuzzer runtimes with a
+		// relocatable link that receives only the per-arch compile flags, so it
+		// cannot otherwise be told which linker to use and falls back to
+		// searching for the target's default one. There is no such linker on a
+		// Windows host. See Patches/LLVM20/0013 for the cache variable this
+		// feeds, which is empty upstream.
+		`-DCOMPILER_RT_PARTIAL_LINK_FLAGS=-fuse-ld=lld`,
 
 		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
 		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
@@ -1499,7 +1824,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 	case platform.Linux:
 		cmakeArgs = append(cmakeArgs,
 			`-DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON`,
-			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
+			`-DCAREFULLY_REDIST_DIR=`+b.sysrootDir(llvmVersion),
 			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
 			`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
 			`-DLLVM_ENABLE_ZLIB=FORCE_ON`,
@@ -1538,9 +1863,9 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 
 		// Suppress the per-.obj S_ENVBLOCK CodeView record that otherwise
 		// embeds the full clang invocation (including absolute -I and
-		// -resource-dir paths) into every object - those paths leak the
-		// project root verbatim and -fdebug-prefix-map does not rewrite
-		// them since they are flag values, not file references.
+		// -resource-dir paths) into every object. Those paths leak the project
+		// root verbatim, and -fdebug-prefix-map does not rewrite them because
+		// they are flag values rather than file references.
 		codeViewFlags := ` -gno-codeview-command-line`
 
 		sysIncludeFlags := `/X`
@@ -1635,9 +1960,11 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 
 	// Reconfigure cmake if the hash of the arguments does not match the cached
 	// hash.
+	toolchainEnv := b.crossToolchainEnv(llvmVersion, target.triple)
+
 	reconfigureCmake := func() error {
 		return b.do("configuring cmake", func() error {
-			_, err := b.invoke(b.tools.cmake, sourceDir, cmakeArgs...)
+			_, err := b.invokeWithEnv(b.tools.cmake, sourceDir, toolchainEnv, cmakeArgs...)
 			return err
 		})
 	}
@@ -1650,7 +1977,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 
 	if b.actions.Build {
 		b.do("building", func() error {
-			_, err := b.invoke(b.buildNinja(), buildDir, "all")
+			_, err := b.invokeWithEnv(b.buildNinja(), buildDir, toolchainEnv, "all")
 			return err
 		})
 		b.do("installing", func() error {
@@ -1659,6 +1986,107 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		})
 	}
 	return nil
+}
+
+// builds libc++ and libc++abi for the given LLVM version and Linux target.
+// libc++ is a target artifact: it is built once with the Windows x64 bootstrap
+// regardless of which host compilers are produced, exactly like compiler-rt.
+func (b *Builder) buildLibCxx(llvmVersion LLVMVersion, target compilerRTTarget) error {
+	sourceDir := path.Join(b.sourceDir(llvmVersion), "runtimes")
+	buildDir := b.buildDir(llvmVersion, libCxx, target.triple)
+	installDir := b.installDir(llvmVersion, libCxx, target.triple)
+
+	if b.actions.Clean {
+		b.do("cleaning", func() error {
+			if err := os.RemoveAll(buildDir); err != nil {
+				return err
+			}
+			return os.RemoveAll(installDir)
+		})
+	}
+
+	if !b.actions.Build {
+		return nil
+	}
+
+	cmakeArgs := []string{
+		"-S" + sourceDir,
+		"-B" + buildDir,
+		"-GNinja",
+		"-DCMAKE_MAKE_PROGRAM=" + b.tools.ninja,
+		`-DCMAKE_BUILD_TYPE:STRING=` + strings.ToUpper(b.cmakeBuildType),
+		`-DEPIC_CLANG_ARCH=` + target.triple,
+		`-DCAREFULLY_REDIST_DIR=` + b.sysrootDir(llvmVersion),
+		`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
+		`-DCMAKE_TOOLCHAIN_FILE=${CMakeFiles}/CrossCompileForLinuxToolchain.cmake`,
+		`-DCMAKE_INSTALL_PREFIX=` + installDir,
+
+		// Static only, and without LLVM's unwinder, which is the shape the
+		// toolchain ships.
+		`-DLLVM_ENABLE_RUNTIMES=libcxx;libcxxabi`,
+		`-DLIBCXXABI_USE_LLVM_UNWINDER=OFF`,
+		`-DLIBCXX_ENABLE_SHARED=OFF`,
+		`-DLIBCXXABI_ENABLE_SHARED=OFF`,
+
+		// These static archives are linked into the engine's .so modules, so
+		// every object has to be position independent. The vanilla toolchain
+		// got this for free by building the runtimes as part of a full LLVM
+		// build, where LLVM_ENABLE_PIC=ON propagates down; configuring the
+		// runtimes standalone inherits nothing. Without it the archive cannot
+		// link into any shared library: "relocation R_X86_64_PC32 cannot be
+		// used against symbol __cxa_terminate_handler; recompile with -fPIC",
+		// plus "R_X86_64_TPOFF32 ... cannot be used with -shared" from the
+		// local-exec TLS model that non-PIC compilation selects.
+		`-DCMAKE_POSITION_INDEPENDENT_CODE=ON`,
+
+		// Reproducible builds, matching the other targets.
+		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
+		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
+		`-DEPIC_CLANG_PROJECT_ROOT=` + b.paths.ProjectRoot,
+		`-DEPIC_CLANG_SDK_ROOT=` + b.paths.UESdksRoot,
+		`-DLLVM_APPEND_VC_REV=OFF`,
+	}
+
+	cmakeArgs, err := expandList(cmakeArgs, structToMap(b.paths))
+	if err != nil {
+		return err
+	}
+	cmakeArgs = b.substedCmakeArgs(cmakeArgs)
+
+	// Same fallback environment the compiler-rt build exports, for the same
+	// reason: a child CMake process that re-reads the toolchain file without our
+	// -D arguments can still recover them. The toolchain file's
+	// CMAKE_TRY_COMPILE_PLATFORM_VARIABLES covers try_compile specifically; this
+	// covers the general case, and costs nothing when the -D arguments are there.
+	toolchainEnv := b.crossToolchainEnv(llvmVersion, target.triple)
+
+	reconfigureCmake := func() error {
+		return b.do("configuring cmake", func() error {
+			_, err := b.invokeWithEnv(b.tools.cmake, sourceDir, toolchainEnv, cmakeArgs...)
+			return err
+		})
+	}
+
+	cmakeArgHash := hash(strings.Join(cmakeArgs, "|^|"))
+	cachedArgHashPath := path.Join(buildDir, "cmake-arg-hash.txt")
+	if err := b.runIfHashDiffers(cmakeArgHash, cachedArgHashPath, reconfigureCmake); err != nil {
+		return err
+	}
+
+	// Build and install are split, matching buildCompilerRT. The `all` target
+	// goes through buildNinja() so it is distributed via UbaNinja when -uba is
+	// set, while the install step always runs locally through cmake. This
+	// function needs no b.actions.Build guard, because it has already returned
+	// early if Build is not set. buildCompilerRT needs one because it must also
+	// admit GenPGO.
+	b.do("building", func() error {
+		_, err := b.invokeWithEnv(b.buildNinja(), buildDir, toolchainEnv, "all")
+		return err
+	})
+	return b.do("installing", func() error {
+		_, err := b.invoke(b.tools.cmake, buildDir, "-P", "cmake_install.cmake")
+		return err
+	})
 }
 
 type ClangBuildConfig struct {
@@ -1783,6 +2211,14 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		// Treat warnings as errors
 		"-DLLVM_ENABLE_WERROR=ON",
 
+		// Nothing here builds or ships the LLVM microbenchmarks, and their
+		// vendored google-benchmark copy does not compile under the warning set
+		// LLVM_ENABLE_WERROR above turns fatal: as of LLVM 22 its sysinfo.cc has a
+		// default label on a switch that covers every PROCESSOR_CACHE_TYPE
+		// enumerator, which -Wcovered-switch-default rejects. The option defaults
+		// to ON upstream, so it has to be turned off explicitly.
+		`-DLLVM_INCLUDE_BENCHMARKS=OFF`,
+
 		`-DLLVM_USE_RELATIVE_PATHS_IN_FILES=TRUE`,
 		`-DLLVM_USE_RELATIVE_PATHS_IN_DEBUG_INFO=TRUE`,
 		`-DLLVM_ENABLE_DIA_SDK=OFF`,
@@ -1804,7 +2240,7 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 	case platform.Linux:
 		arch := linuxHostTriple(cfg.Host.arch)
 		cmakeArgs = append(cmakeArgs,
-			`-DCAREFULLY_REDIST_DIR=${CarefullyRedistLinux}`,
+			`-DCAREFULLY_REDIST_DIR=`+b.sysrootDir(cfg.Version),
 			`-DBOOTSTRAP_INSTALL_DIR=${Bootstrap}`,
 			`-DEPIC_CLANG_ARCH=`+arch,
 			`-DLLVM_NATIVE_TOOL_DIR=`+nativeToolDir,
@@ -1853,12 +2289,12 @@ func (b *Builder) buildClang(cfg ClangBuildConfig) error {
 		cxxFlags += " -Wno-microsoft-template"
 
 		// When consuming PGO data, suppress the per-function hash-mismatch
-		// warning. It fires for every function whose IR hash does not match
-		// the profile - includes utility tools (FileCheck, etc.) and any
-		// code not exercised by the profiling workload. LLVM_ENABLE_WERROR=ON
-		// would otherwise turn each into a build-breaking error.
-		// -no-pgo-warn-mismatch is targeted at this specific case.
-		// "unknown function" is already off by default (PGOWarnMissing).
+		// warning. It fires for every function whose IR hash does not match the
+		// profile, which covers the utility tools such as FileCheck and any code
+		// the profiling workload does not exercise. LLVM_ENABLE_WERROR=ON would
+		// otherwise turn each one into a build-breaking error.
+		// -no-pgo-warn-mismatch targets this specific case, and the
+		// "unknown function" warning is already off by default (PGOWarnMissing).
 		if cfg.PGOTarget != "" && isFile(cfg.PGOTarget) {
 			cFlags += " -mllvm -no-pgo-warn-mismatch"
 			cxxFlags += " -mllvm -no-pgo-warn-mismatch"
@@ -2180,8 +2616,13 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 		`--verbose`,
 		`--param`, `OUTPUT_DIR=`+testDir,
 		`--param`, `EPIC_CLANG_PROJECT_ROOT=`+b.paths.ProjectRoot,
-		`--param`, `SYSROOT_X64_DIR=${CarefullyRedistLinux}/x86_64-unknown-linux-gnu`,
-		`--param`, `SYSROOT_AARCH64_DIR=${CarefullyRedistLinux}/aarch64-unknown-linux-gnueabi`,
+		`--param`, `SYSROOT_X64_DIR=`+b.sysrootDir(cfg.Version)+`/x86_64-unknown-linux-gnu`,
+		`--param`, `SYSROOT_AARCH64_DIR=`+b.sysrootDir(cfg.Version)+`/aarch64-unknown-linux-gnueabi`,
+		// libc++ is built here rather than shipped inside the sysroot, so its
+		// headers are a separate parameter. lit compiles with -nostdinc++, so
+		// this is the only C++ header path the tests get.
+		`--param`, `LIBCXX_X64_DIR=`+b.realInstallDir(cfg.Version, libCxx, tripleLinuxX64),
+		`--param`, `LIBCXX_AARCH64_DIR=`+b.realInstallDir(cfg.Version, libCxx, tripleLinuxArm64),
 		`--param`, `WINDOWS_SYSTEM_INCLUDES=`+strings.Join(b.windowsSystemIncludes(), ";"),
 	)
 
@@ -2506,6 +2947,7 @@ func (b *Builder) deploy() error {
 // tools used by the build script
 type Tools struct {
 	cmake    string
+	makensis string
 	git      string
 	ninja    string
 	p4       string
@@ -2528,6 +2970,7 @@ func findTools(rootPaths RootPaths) (Tools, error) {
 		{name: "p4", path: &tools.p4},
 		{name: "python", path: &tools.python, dir: rootPaths.PythonBin},
 		{name: "UbaNinja", path: &tools.ubaNinja, dir: rootPaths.UbaBin, optional: true},
+		{name: "makensis", path: &tools.makensis, dir: rootPaths.NSISBin, optional: true},
 	} {
 		if tool.dir != "" {
 			path := path.Join(tool.dir, tool.name+".exe")
@@ -2582,6 +3025,20 @@ func (b *Builder) fetchTag(repo string, remote string, tag string) error {
 			return fmt.Errorf("failed to add remote '%v' at '%v'\n%w", remote, repo, err)
 		}
 	}
+
+	// Nothing here constrains the working tree's line endings, so on Windows git
+	// checks the source out with CRLF. That is deliberate: every consumer that
+	// cares is already handled closer to where it matters, and forcing LF here
+	// would only re-introduce a dependency on the state of an existing checkout.
+	//
+	//   - Patch files are P4 type text, so the depot always holds LF and each
+	//     client syncs the endings it wants; applyAndCachePatches additionally
+	//     rewrites patch content to LF before handing it to "git apply".
+	//   - The Linux bundle's headers are normalized at staging time, in
+	//     normalizeBundleLineEndings, which also covers the headers CMake
+	//     generates during the libc++ install and that no git setting can reach.
+	//   - The Windows bundle is only ever consumed on Windows, where CRLF
+	//     headers are unremarkable.
 	if _, err := b.invoke(b.tools.git, repo, "fetch", "origin", fmt.Sprintf("refs/tags/%[1]v:refs/tags/%[1]v", tag)); err != nil {
 		return fmt.Errorf("failed to fetch tag '%v' at '%v'\n%w", tag, repo, err)
 	}
@@ -3068,8 +3525,8 @@ func stripPatchMetadata(content string) string {
 // look like when the patch was generated, so they churn every time an earlier
 // patch in the series is touched and they go stale the moment a patch file is
 // hand-edited. "git apply" locates text hunks by their surrounding context and
-// never consults them, so dropping the line yields a patch that applies exactly
-// as before while sparing us the volatile metadata. Any file mode a patch needs
+// never consults them, so dropping the line yields a patch that still applies
+// correctly and carries no volatile metadata. Any file mode a patch needs
 // to communicate is carried by the "new file mode" or "old mode"/"new mode"
 // lines, which are left in place.
 //
@@ -3094,12 +3551,29 @@ func hashPatch(content string) string {
 // Returns the full commit message (subject + optional body).
 func extractCommitMessage(content string) string {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
-	// Extract subject
+	// Extract subject. A subject longer than about 78 characters is folded by
+	// "git format-patch" onto continuation lines in the RFC 2822 style, where
+	// the break replaces a space and the continuation line begins with the space
+	// that was there. Those are unfolded back into one line before the result is
+	// used as a commit subject. Exporting a commit whose subject stopped at the
+	// fold would rename the patch file and leave the series permanently out of
+	// sync with itself, re-exporting on every build.
 	subject := ""
 	if idx := strings.Index(content, "Subject: "); idx >= 0 {
-		end := strings.Index(content[idx:], "\n")
-		if end >= 0 {
-			subject = content[idx+len("Subject: ") : idx+end]
+		rest := content[idx+len("Subject: "):]
+		for {
+			end := strings.Index(rest, "\n")
+			if end < 0 {
+				subject += rest
+				break
+			}
+			subject += rest[:end]
+			rest = rest[end+1:]
+			// A continuation line starts with whitespace; anything else ends
+			// the header, including the blank line before the body.
+			if !strings.HasPrefix(rest, " ") && !strings.HasPrefix(rest, "\t") {
+				break
+			}
 		}
 	}
 	if subject == "" {
