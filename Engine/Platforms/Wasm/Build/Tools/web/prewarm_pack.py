@@ -23,7 +23,9 @@ runs on), the capture's canvas format, the in-flight cap and the per-frame modul
 (wasm-cache.json and wasm-manifest.json) and its Brotli sibling as UAT packaged the stage. Every command reads a packaged
 stage: wasm-cache.json marks one whose lists match its files (UAT's Package writes it last; a stage command removes it,
 and the run step then packages the stage again), and install, like Package, removes it before it changes the stage and
-writes it last (update_stage_binaries.py does not follow this rule yet).
+writes it last (update_stage_binaries.py does not follow this rule yet). One UAT command or web tool works on a stage at
+a time: install holds the stage's lock (stage_lock.py) from before it reads the stage until after its last write, make
+for its whole run, and either is refused (exit 3) while another holds it.
 Tiers are the page's ids (wasm-compat.js): forward (mobile is its old name), deferred and desktop, one pack per shader format.
 `make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier (by default
 every tier the stage's wasm-tiers.json lists) with
@@ -43,7 +45,11 @@ import os
 import re
 import sys
 import tempfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # stage_lock.py, beside this file (-I leaves its folder out)
+import stage_lock  # noqa: E402
 
 FORMAT = {"desktop": "SF_WEBGPU_SM5", "forward": "SF_WEBGPU_ES3_1", "deferred": "SF_WEBGPU_ES3_1_DEFERRED"}
 PLATFORM = {"desktop": "SP_WEBGPU_SM5", "forward": "SP_WEBGPU_ES3_1", "deferred": "SP_WEBGPU_ES3_1_DEFERRED"}
@@ -438,7 +444,33 @@ def write_list(stage: Path, name: str, entries, with_brotli: bool, missing: list
     write_sibling(path, data, with_brotli and name == "wasm-manifest.json", same and fresh_sibling(path), missing)
 
 
+@contextmanager
+def holding(stage: Path):
+    """The stage's lock (stage_lock.py) for the with block, from before it reads the stage until after its last write:
+    refused (exit 3, changing nothing) while another UAT command or web tool holds it. A folder that is no packaged stage
+    (no wasm-cache.json) and has no lock file is refused first, so no lock file is made beside it; one with a
+    lock file may be a stage another command is restaging (its lists, or the whole folder, gone for now), so its lock is
+    tried, and the refusal names it"""
+    lock = stage_lock.lock_path(stage)
+    if not (lock is not None and lock.exists()) and not (
+            stage.is_dir() and (stage / "wasm-cache.json").is_file()):
+        read_listing(stage)   # refuses it: no wasm-cache.json
+    with ExitStack() as held:
+        try:
+            held.enter_context(stage_lock.hold(stage))
+        except stage_lock.StageLockError as refusal:
+            print(f"prewarm_pack: {refusal}", file=sys.stderr)
+            raise SystemExit(3) from None
+        yield
+
+
 def install(stage: Path, packs):
+    """install_packs while this run holds the stage's lock (holding)"""
+    with holding(stage):
+        return install_packs(stage, packs)
+
+
+def install_packs(stage: Path, packs):
     """Each pack into <Project>/Content/ of the staged build, and every pack the stage holds listed with its own bytes in
     both of its file lists: its size and sha1 in wasm-cache.json (the page's and the service worker's, which serves the
     file with that size) and in wasm-manifest.json (UAT lists every file it staged there, a pack too; the page and the
@@ -447,8 +479,7 @@ def install(stage: Path, packs):
     says which. The given packs are checked against the stage's stamp before anything is written, so a pack for another
     build leaves the stage as it was. Then wasm-cache.json goes first and is written last, as UAT's Package does: an install
     that stops part way leaves a stage without it, which the run step packages again, never lists naming the old pack.
-    Two web tools (install, update_stage_binaries.py), or a web tool and a stage or package command, on one stage at once
-    are not supported: each writes the lists it read."""
+    The caller holds the stage's lock (install)."""
     entries, manifest, with_brotli = read_stage(stage)
     project = project_of(entries)
     by_url = {e.get("url"): e for e in entries}
@@ -499,14 +530,27 @@ def install(stage: Path, packs):
     return done
 
 
+def stage_folder(args) -> Path:
+    """The stage folder of an install or make, in one spelling (stage_lock.stage_path, as UAT names it, taken once) for the
+    lock and for every read and write, so that a '..' after a link, or a short name of a folder a restage has removed for a
+    moment, cannot make them two folders"""
+    return Path(stage_lock.stage_path(args.stage))
+
+
 def cmd_install(args):
-    print(json.dumps(install(Path(args.stage), args.pack), indent=2))
+    print(json.dumps(install(stage_folder(args), args.pack), indent=2))
     return 0
 
 
 def cmd_make(args):
+    stage = stage_folder(args)
+    with holding(stage):   # the stage its loads capture is the one it installs into
+        return make(args, stage)
+
+
+def make(args, stage: Path):
+    """cmd_make's work on the stage folder (stage_folder), while this run holds its lock"""
     import subprocess
-    stage = Path(args.stage).resolve()
     read_stage(stage)   # a stage install cannot read stops make before its loads
     work = Path(args.work).resolve() if args.work else stage.parent / (stage.name + "-prewarm")
     webrun = Path(__file__).resolve().parent / "webrun.py"
@@ -550,7 +594,7 @@ def cmd_make(args):
         report["pack"] = str(target)
         print(json.dumps(report, indent=2), flush=True)
         packs.append(target)
-    install(stage, packs)
+    install(stage, packs)   # the folder the loads captured and the lock is held for
     if args.project_dir:
         keep = Path(args.project_dir) / "Build" / "Wasm" / "PipelinePrewarm"
         keep.mkdir(parents=True, exist_ok=True)
@@ -656,7 +700,7 @@ def selftest():
     capped, report3 = build([capture], "s", after_ready=1.0, max_pipelines=2)
     assert [p["id"] for p in capped["pipelines"]] == ["r3", "c4"] and report3["pipelines_dropped_by_cap"] == 1, capped["pipelines"]
     with tempfile.TemporaryDirectory() as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp) / "Wasm"   # its lock file goes beside it, inside the temporary folder
         (stage / "G" / "Content").mkdir(parents=True)
         listing = [{"url": "G/Binaries/Wasm/G.wasm", "size": 1, "sha1": "a", "br": 0}]
         (stage / "wasm-cache.json").write_text(json.dumps(listing), encoding="utf-8")
@@ -733,7 +777,7 @@ def selftest():
     for old_pack, with_br, module in ((True, True, True), (True, True, False), (False, True, True), (False, True, False),
                                       (True, False, True), (True, False, False)):
         with tempfile.TemporaryDirectory() as tmp:
-            stage = Path(tmp)
+            stage = Path(tmp) / "Wasm"
             listing, manifest = uat_stage(stage, old_pack, with_br)
             real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
             pack_file, other_build = stage / "pack.json", stage / "other.json"
@@ -783,7 +827,7 @@ def selftest():
     # stage without it): install removes it before its first change and writes it last, so one that stops part way leaves
     # no mark, and every command refuses a stage without it (staged again since its last package)
     with tempfile.TemporaryDirectory() as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp) / "Wasm"
         listing, _ = uat_stage(stage, True, True)
         real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
         pack_file = stage / "pack.json"
@@ -818,6 +862,56 @@ def selftest():
         finally:
             globals()["replace_file"] = real_replace
         assert order[-1] == "wasm-cache.json" and "wasm-manifest.json" in order, order
+    # One UAT command or web tool works on a stage at a time (stage_lock.py): while another process holds the stage's
+    # lock, install is refused, names the lock file and changes nothing; once the process ends (killed here) install goes
+    # on, and it lets the lock go when it is done
+    import subprocess
+    holder_code = ("import sys; sys.path.insert(0, sys.argv[1]); import stage_lock\n"
+                   "with stage_lock.hold(sys.argv[2]):\n"
+                   "    print('held', flush=True)\n"
+                   "    sys.stdin.read()\n")
+
+    def holder(stage):
+        process = subprocess.Popen([sys.executable, "-I", "-B", "-c", holder_code, str(Path(__file__).resolve().parent), str(stage)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        return process, process.stdout.readline().strip()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp) / "Wasm"
+        listing, _ = uat_stage(stage, True, True)
+        real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
+        pack_file = stage / "pack.json"
+        pack_file.write_text(json.dumps(real), encoding="utf-8")
+        process, said = holder(stage)
+        try:
+            assert said == "held", said
+            files = contents(stage)
+            import contextlib
+            import io
+            told = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(told):
+                    install(stage, [pack_file])
+                raise AssertionError("an install ran beside another writer")
+            except SystemExit as refusal:
+                assert refusal.code == 3 and "another UAT command or web tool" in told.getvalue() \
+                    and "Wasm.lock is held" in told.getvalue(), (refusal.code, told.getvalue())
+            assert contents(stage) == files, "an install refused for the lock changed the stage"
+        finally:
+            process.kill()
+            process.wait()
+        import time
+        for _ in range(50):   # the lock goes as the killed process ends (on a network share, a moment later)
+            try:
+                run_install(stage, [pack_file], True)
+                break
+            except SystemExit:
+                time.sleep(0.1)
+        assert (stage / url).read_bytes() == pack_file.read_bytes(), "no install after the holder ended"
+        process, said = holder(stage)   # the install let the lock go
+        process.kill()
+        process.wait()
+        assert said == "held", said
     print("prewarm_pack selftest: ok")
     return 0
 
