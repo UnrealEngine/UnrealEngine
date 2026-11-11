@@ -116,9 +116,11 @@ namespace UnrealToolbox.Tests
 			Assert.True(restored.IsInstallReady);
 			Assert.True(restored.TryGetOperationDeployment(out _));
 			restarted.AutoUpdate = true;
-			MarketplaceToolDeployment newer = MakeMarketplaceDeployment("0000000000000000000000f9", "9", _ => throw new InvalidOperationException("Pending setup must not be replaced."));
+			MarketplaceToolDeployment newer = MakeMarketplaceDeployment("0000000000000000000000f9", "9", _ => throw new InvalidOperationException("An automatic update must not replace pending setup."));
 			ApplyAndFlush(restarted, MakeTool(id, "Post install retry", latest: newer, source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde")));
 			Assert.Null(GetDeploymentTaskOrNull(restarted, id));
+			// With no different release on offer, Retry reruns setup from the active package.
+			ApplyAndFlush(restarted, MakeTool(id, "Post install retry", latest: deployment, source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde")));
 			using ToolsWindowItemViewModel retry = new ToolsWindowItemViewModel(restored, restarted);
 			Assert.Equal("Retry", retry.StatusText);
 			await retry.StatusBadgeCommandAsync();
@@ -129,6 +131,315 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(1, extractions);
 			Assert.Equal(3, runner.Starts);
 			Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+		}
+
+		// A release that fixes a failing setup action must be able to install while that setup is pending.
+		// A newer release that cannot install must leave the retained release and its pending setup unchanged.
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PostInstallationPendingSetupAllowsManualUpdateToNewerRelease(bool failExtraction)
+		{
+			ToolId id = new ToolId("post-install-newer-release");
+			bool failSetup = true;
+			string? currentAtSetup = null;
+			PostInstallationProcessRunner runner = new PostInstallationProcessRunner();
+			runner.OnStart = () =>
+			{
+				currentAtSetup = ReadPostInstallationState().GetProperty("current").GetProperty("id").GetString();
+				return failSetup ? throw new IOException("Controlled setup failure") : new CompletedProcessHandle();
+			};
+			await using ToolCatalog catalog = CreatePostInstallationCatalog(runner);
+			catalog.AutoUpdate = false;
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			MarketplaceToolDeployment first = MakeMarketplaceDeployment("0000000000000000000000e1", "1", directory => WritePostInstallationPackage(directory));
+			int nextExtractions = 0;
+			MarketplaceToolDeployment next = MakeMarketplaceDeployment("0000000000000000000000e2", "2", directory =>
+			{
+				nextExtractions++;
+				if (failExtraction)
+				{
+					throw new IOException("Controlled extraction failure");
+				}
+				WritePostInstallationPackage(directory);
+			});
+			ApplyAndFlush(catalog, MakeTool(id, "Newer release during setup", latest: first, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(first.Id, item.Current?.Id);
+			Assert.True(ReadPostInstallationState().GetProperty("postInstallPending").GetBoolean());
+			Assert.Equal(1, runner.Starts);
+
+			failSetup = false;
+			ApplyAndFlush(catalog, MakeTool(id, "Newer release during setup", latest: next, source: source));
+			using ToolsWindowItemViewModel retry = new ToolsWindowItemViewModel(item, catalog);
+			Assert.Equal("Retry", retry.StatusText);
+			await retry.StatusBadgeCommandAsync();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+
+			// The failed-extraction state below equals the state the first failed setup left.
+			// Only this count proves that Retry attempted the newer release.
+			Assert.Equal(1, nextExtractions);
+			MarketplaceToolDeployment expected = failExtraction ? first : next;
+			Assert.Equal(expected.Id, item.Current?.Id);
+			JsonElement persisted = ReadPostInstallationState();
+			Assert.Equal(expected.Id.ToString(), persisted.GetProperty("current").GetProperty("id").GetString());
+			if (failExtraction)
+			{
+				Assert.True(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				Assert.True(persisted.GetProperty("postInstallPending").GetBoolean());
+				Assert.Equal(1, runner.Starts);
+			}
+			else
+			{
+				Assert.Null(item.Pending);
+				Assert.False(persisted.TryGetProperty("postInstallPending", out _));
+				Assert.Equal(2, runner.Starts);
+				Assert.Equal(next.Id.ToString(), currentAtSetup);
+			}
+		}
+
+		// Replacing a release that has install commands runs its uninstall command, and a failed install
+		// then leaves the tool uninstalled. Retry must only rerun setup for such a tool.
+		[Fact]
+		public async Task PostInstallationPendingSetupKeepsReleaseThatHasInstallCommands()
+		{
+			static void WritePackage(DirectoryInfo directory)
+			{
+				WritePostInstallationPackage(directory);
+				string manifestFile = Path.Combine(directory.FullName, "Toolbox.json");
+				ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(File.ReadAllText(manifestFile), ToolManifestJson.SerializerOptions)!;
+				config.InstallCommand = new ToolCommand { FileName = "install.exe" };
+				config.UninstallCommand = new ToolCommand { FileName = "uninstall.exe" };
+				File.WriteAllText(manifestFile, JsonSerializer.Serialize(config, ToolManifestJson.SerializerOptions));
+			}
+
+			ToolId id = new ToolId("post-install-install-commands");
+			bool failSetup = true;
+			PostInstallationProcessRunner runner = new PostInstallationProcessRunner();
+			List<string> GetCommands() => runner.Launches.ConvertAll(launch => Path.GetFileName(Assert.IsType<CapturedLaunch>(launch).Executable));
+			runner.OnStart = () => failSetup && GetCommands()[^1] == "finalize.exe" ? throw new IOException("Controlled setup failure") : new CompletedProcessHandle();
+			await using ToolCatalog catalog = CreatePostInstallationCatalog(runner);
+			catalog.AutoUpdate = false;
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			MarketplaceToolDeployment first = MakeMarketplaceDeployment("0000000000000000000000e3", "1", WritePackage);
+			int nextExtractions = 0;
+			MarketplaceToolDeployment next = MakeMarketplaceDeployment("0000000000000000000000e4", "2", directory =>
+			{
+				nextExtractions++;
+				WritePackage(directory);
+			});
+			ApplyAndFlush(catalog, MakeTool(id, "Install commands during setup", latest: first, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(first.Id, item.Current?.Id);
+			Assert.True(ReadPostInstallationState().GetProperty("postInstallPending").GetBoolean());
+			Assert.Equal(new[] { "install.exe", "finalize.exe" }, GetCommands());
+
+			failSetup = false;
+			ApplyAndFlush(catalog, MakeTool(id, "Install commands during setup", latest: next, source: source));
+			using ToolsWindowItemViewModel retry = new ToolsWindowItemViewModel(item, catalog);
+			Assert.Equal("Retry", retry.StatusText);
+			await retry.StatusBadgeCommandAsync();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+
+			Assert.Equal(new[] { "install.exe", "finalize.exe", "finalize.exe" }, GetCommands());
+			Assert.Equal(0, nextExtractions);
+			Assert.Equal(first.Id, item.Current?.Id);
+			Assert.Null(item.Pending);
+			Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PostInstallationPendingSetupFinishesRetainedSetupBeforeOfferedUpdateCommand(bool cleanupRequestFails)
+		{
+			ToolId id = new ToolId("post-install-offered-update");
+			bool failSetup = true;
+			bool failCleanup = false;
+			PostInstallationProcessRunner runner = new PostInstallationProcessRunner();
+			runner.OnStart = () => failSetup ? throw new IOException("Controlled setup failure") : new CompletedProcessHandle();
+			List<string> GetCommands() => runner.Launches.ConvertAll(launch => Path.GetFileName(Assert.IsType<CapturedLaunch>(launch).Executable));
+			CapturingTelemetry telemetry = new CapturingTelemetry("test-session");
+			await using ToolCatalog catalog = CreatePostInstallationCatalog(runner, requestCleanup: () =>
+			{
+				if (failCleanup)
+				{
+					throw new IOException("Controlled cleanup request failure");
+				}
+			}, telemetry: telemetry);
+			catalog.AutoUpdate = false;
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			MarketplaceToolDeployment first = MakeMarketplaceDeployment("0000000000000000000000d4", "1", directory => WritePostInstallationPackage(directory));
+			MarketplaceToolDeployment next = MakeMarketplaceDeployment("0000000000000000000000d5", "2", directory =>
+			{
+				WritePostInstallationPackage(directory);
+				string manifestFile = Path.Combine(directory.FullName, "Toolbox.json");
+				ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(File.ReadAllText(manifestFile), ToolManifestJson.SerializerOptions)!;
+				config.UpdateCommand = new ToolCommand { FileName = "update.exe" };
+				File.WriteAllText(manifestFile, JsonSerializer.Serialize(config, ToolManifestJson.SerializerOptions));
+			});
+			ApplyAndFlush(catalog, MakeTool(id, "Offered update during setup", latest: first, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			Assert.True(ReadPostInstallationState().GetProperty("postInstallPending").GetBoolean());
+
+			failSetup = false;
+			failCleanup = cleanupRequestFails;
+			ApplyAndFlush(catalog, MakeTool(id, "Offered update during setup", latest: next, source: source));
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(new[] { "finalize.exe", "finalize.exe" }, GetCommands());
+			Assert.Equal(first.Id, item.Current?.Id);
+			if (cleanupRequestFails)
+			{
+				Assert.True(item.CanRetrySaving);
+				await catalog.SetAutoUpdateOverrideAsync(id, false);
+				Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+				failCleanup = false;
+				await item.RetrySavingAsync();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+				catalog.UpdateMainThread();
+				Assert.False(item.CanRetrySaving);
+			}
+			Assert.Null(item.Pending);
+			Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+			// The rerun installed nothing, so telemetry must not report an install of the offered release.
+			Assert.DoesNotContain(GetCompletionEvents(telemetry), x => String.Equals(x.Properties["deploymentId"] as string, next.Id.ToString(), StringComparison.Ordinal));
+
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(new[] { "finalize.exe", "finalize.exe", "update.exe", "finalize.exe" }, GetCommands());
+			Assert.Equal(next.Id, item.Current?.Id);
+			Assert.Null(item.Pending);
+			Assert.True(Assert.IsType<bool>(GetCompletionEvent(telemetry, next.Id).Properties["success"]));
+		}
+
+		[Fact]
+		public async Task PostInstallationFailedSetupRerunKeepsOfferedUpdateEligibleForAutomaticUpdate()
+		{
+			ToolId id = new ToolId("post-install-offered-update-failure");
+			bool failSetup = true;
+			PostInstallationProcessRunner runner = new PostInstallationProcessRunner();
+			runner.OnStart = () => failSetup ? throw new IOException("Controlled setup failure") : new CompletedProcessHandle();
+			List<string> GetCommands() => runner.Launches.ConvertAll(launch => Path.GetFileName(Assert.IsType<CapturedLaunch>(launch).Executable));
+			CapturingTelemetry telemetry = new CapturingTelemetry("test-session");
+			await using ToolCatalog catalog = CreatePostInstallationCatalog(runner, telemetry: telemetry);
+			catalog.AutoUpdate = false;
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			MarketplaceToolDeployment first = MakeMarketplaceDeployment("0000000000000000000000d6", "1", directory => WritePostInstallationPackage(directory));
+			MarketplaceToolDeployment next = MakeMarketplaceDeployment("0000000000000000000000d7", "2", directory =>
+			{
+				WritePostInstallationPackage(directory);
+				string manifestFile = Path.Combine(directory.FullName, "Toolbox.json");
+				ToolConfig config = JsonSerializer.Deserialize<ToolConfig>(File.ReadAllText(manifestFile), ToolManifestJson.SerializerOptions)!;
+				config.UpdateCommand = new ToolCommand { FileName = "update.exe" };
+				File.WriteAllText(manifestFile, JsonSerializer.Serialize(config, ToolManifestJson.SerializerOptions));
+			});
+			ApplyAndFlush(catalog, MakeTool(id, "Offered update during failed setup", latest: first, source: source));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+
+			// The setup of the installed release fails again. That failure says nothing about the offered release.
+			ApplyAndFlush(catalog, MakeTool(id, "Offered update during failed setup", latest: next, source: source));
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(new[] { "finalize.exe", "finalize.exe" }, GetCommands());
+			Assert.Equal(first.Id, item.Current?.Id);
+			Assert.True(ReadPostInstallationState().GetProperty("postInstallPending").GetBoolean());
+			Assert.DoesNotContain(GetCompletionEvents(telemetry), x => String.Equals(x.Properties["deploymentId"] as string, next.Id.ToString(), StringComparison.Ordinal));
+
+			failSetup = false;
+			item.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+
+			// A release marked as failed is skipped by automatic updates until restart. The offered release never ran, so it must still update.
+			catalog.AutoUpdate = true;
+			ApplyAndFlush(catalog, MakeTool(id, "Offered update during failed setup", latest: next, source: source));
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+			catalog.UpdateMainThread();
+			Assert.Equal(new[] { "finalize.exe", "finalize.exe", "finalize.exe", "update.exe", "finalize.exe" }, GetCommands());
+			Assert.Equal(next.Id, item.Current?.Id);
+		}
+
+		[Fact]
+		public async Task PostInstallationPendingLauncherCleanupAllowsNewerArchiveAfterRestart()
+		{
+			static void WritePackage(DirectoryInfo directory)
+			{
+				ToolConfig config = new ToolConfig { RunCommand = new ToolCommand { FileName = "app.exe" } };
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), JsonSerializer.Serialize(config, ToolManifestJson.SerializerOptions));
+				File.WriteAllText(Path.Combine(directory.FullName, "app.exe"), "inert test fixture");
+			}
+
+			ToolId id = new ToolId("post-install-empty-launchers-pending");
+			bool failCleanup = true;
+			bool launcherRegistered = false;
+			int completions = 0;
+			Action<string, IReadOnlyDictionary<string, ToolLauncher>?> complete = (_, launchers) =>
+			{
+				completions++;
+				if (failCleanup && launchers is not { Count: > 0 })
+				{
+					throw new IOException("Controlled launcher cleanup failure");
+				}
+				launcherRegistered = launchers is { Count: > 0 };
+			};
+			ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde");
+			MarketplaceToolDeployment first = MakeMarketplaceDeployment("0000000000000000000000d1", "1", directory => WritePostInstallationPackage(directory, postInstall: false));
+			MarketplaceToolDeployment second = MakeMarketplaceDeployment("0000000000000000000000d2", "2", WritePackage);
+			await using (ToolCatalog catalog = CreatePostInstallationCatalog(complete: complete))
+			{
+				catalog.AutoUpdate = false;
+				ApplyAndFlush(catalog, MakeTool(id, "Pending launcher cleanup", latest: first, source: source));
+				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+				await item.InstallAsync(new ManagedToolInstallRequest(_toolsDir.FullName));
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+				Assert.True(launcherRegistered);
+				ApplyAndFlush(catalog, MakeTool(id, "Pending launcher cleanup", latest: second, source: source));
+				item.Install();
+				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, id));
+				catalog.UpdateMainThread();
+				Assert.Equal(second.Id, item.Current?.Id);
+				Assert.True(ReadPostInstallationState().GetProperty("postInstallPending").GetBoolean());
+				Assert.True(launcherRegistered);
+				Assert.Equal(2, completions);
+			}
+
+			failCleanup = false;
+			int nextExtractions = 0;
+			MarketplaceToolDeployment next = MakeMarketplaceDeployment("0000000000000000000000d3", "3", directory =>
+			{
+				nextExtractions++;
+				WritePackage(directory);
+			});
+			await using ToolCatalog restarted = CreatePostInstallationCatalog(complete: complete);
+			restarted.AutoUpdate = false;
+			ApplyAndFlush(restarted, MakeTool(id, "Pending launcher cleanup", latest: next, source: source));
+			IToolCatalogItem restored = Assert.Single(((IToolCatalog)restarted).Items);
+			restored.Install();
+			await WaitForDeploymentTaskAsync(GetDeploymentTask(restarted, id));
+			restarted.UpdateMainThread();
+			Assert.Equal(1, nextExtractions);
+			Assert.Equal(next.Id, restored.Current?.Id);
+			Assert.Null(restored.Pending);
+			Assert.False(ReadPostInstallationState().TryGetProperty("postInstallPending", out _));
+			Assert.False(launcherRegistered);
+			Assert.Equal(3, completions);
 		}
 
 		[Fact]

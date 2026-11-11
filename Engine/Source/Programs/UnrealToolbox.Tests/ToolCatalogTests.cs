@@ -9543,6 +9543,7 @@ namespace UnrealToolbox.Tests
 					false,
 					null!,
 					false,
+					false,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9565,6 +9566,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					false,
 					CancellationToken.None
 				})!;
@@ -9611,6 +9613,7 @@ namespace UnrealToolbox.Tests
 					false,
 					null!,
 					false,
+					false,
 					CancellationToken.None
 				})!;
 				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
@@ -9633,6 +9636,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					false,
 					CancellationToken.None
 				})!;
@@ -9672,6 +9676,7 @@ namespace UnrealToolbox.Tests
 				false,
 				null!,
 				false,
+				false,
 				CancellationToken.None
 			})!;
 			await updateTask;
@@ -9703,6 +9708,7 @@ namespace UnrealToolbox.Tests
 					null!,
 					false,
 					null!,
+					false,
 					false,
 					CancellationToken.None
 				})!;
@@ -10154,6 +10160,7 @@ namespace UnrealToolbox.Tests
 				null!,
 				false,
 				null!,
+				false,
 				false,
 				CancellationToken.None
 			})!;

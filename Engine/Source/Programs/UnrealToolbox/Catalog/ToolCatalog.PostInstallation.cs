@@ -18,8 +18,8 @@ namespace UnrealToolbox
 				["UNREAL_TOOLBOX_CLI"] = Path.Combine(AppContext.BaseDirectory, "cli", OperatingSystem.IsWindows() ? "UnrealToolbox.Cli.exe" : "UnrealToolbox.Cli"),
 			};
 
-		static bool IsManagedPortable(ToolConfig config, ToolConfig? previous = null)
-			=> (config.Launchers is { Count: > 0 } || config.PostInstallCommand != null || previous?.Launchers is { Count: > 0 }) && config.InstallCommand == null
+		static bool IsManagedPortable(ToolConfig config, ToolConfig? previous = null, bool postInstallPending = false)
+			=> (config.Launchers is { Count: > 0 } || config.PostInstallCommand != null || previous?.Launchers is { Count: > 0 } || postInstallPending) && config.InstallCommand == null
 				&& config.UpdateCommand == null && config.UninstallCommand == null;
 
 		static MarketplaceToolDeployment CreatePostInstallationRetry(CurrentToolDeploymentInfo current)

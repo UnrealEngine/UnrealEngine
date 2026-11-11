@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -167,7 +168,8 @@ namespace UnrealToolbox
 			}
 		}
 
-		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, IReadOnlyDictionary<string, string>? extractedMsiSha256, CancellationToken cancellationToken)
+		// setupOnly becomes true when the call only reruns the pending setup of the installed release and leaves deploymentInfo uninstalled.
+		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, ToolOperationContext operationContext, IReadOnlyDictionary<string, string>? extractedMsiSha256, StrongBox<bool> setupOnly, CancellationToken cancellationToken)
 		{
 			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ThrowIfLifecycleTransitionBlocked(stateBeforeInstall);
@@ -216,7 +218,7 @@ namespace UnrealToolbox
 			ToolCommand? updateCommand = toolConfig.UpdateCommand;
 			string? legacyMsiProductId = stateBeforeInstall.MsiProductId;
 			bool isLegacyMsi = _isWindows() && !String.IsNullOrEmpty(legacyMsiProductId);
-			bool isManagedPortable = manifestInstaller == null && !isLegacyMsi && IsManagedPortable(toolConfig, stateBeforeInstall.Current?.Config);
+			bool isManagedPortable = manifestInstaller == null && !isLegacyMsi && IsManagedPortable(toolConfig, stateBeforeInstall.Current?.Config, stateBeforeInstall.PostInstallPending);
 			bool isInPlaceUpdate = stateBeforeInstall.Current != null
 				&& stateBeforeInstall.Current.Id != deploymentInfo.Id
 				&& stateBeforeInstall.CurrentMsiProductCode == null
@@ -236,6 +238,15 @@ namespace UnrealToolbox
 			if (manifestInstaller != null)
 			{
 				return await InstallManifestMsiAsync(item, toolDir, deploymentInfo, manifestInstaller, installKind, operationContext, extractedMsiSha256, cancellationToken);
+			}
+			if (stateBeforeInstall.PostInstallPending && stateBeforeInstall.Current is { } retained
+				&& (isInPlaceUpdate || toolConfig.InstallCommand != null))
+			{
+				setupOnly.Value = true;
+				operationContext.InstallKind = ToolboxTelemetryInstallKind.DownloadOnly;
+				operationContext.RequiresElevation = retained.Config.RequiresElevation;
+				return await CompletePostInstallationAsync(item,
+					new ToolOperationResult(true, ToolboxTelemetryErrorKind.None, null, ToolboxTelemetryInstallKind.DownloadOnly, retained.Config.RequiresElevation), operationContext, cancellationToken);
 			}
 			if (isManagedPortable)
 			{
@@ -402,7 +413,7 @@ namespace UnrealToolbox
 				{
 					Pending = null,
 					Current = current,
-					PostInstallPending = toolConfig.PostInstallCommand != null || toolConfig.Launchers is { Count: > 0 } || stateBeforeInstall.Current?.Config.Launchers is { Count: > 0 },
+					PostInstallPending = stateBeforeInstall.PostInstallPending || toolConfig.PostInstallCommand != null || toolConfig.Launchers is { Count: > 0 } || stateBeforeInstall.Current?.Config.Launchers is { Count: > 0 },
 					CurrentMsiProductCode = installedLegacyInstance?.ProductCode,
 					CurrentMsiUpgradeCode = null,
 					CurrentMsiInstallContext = installedLegacyInstance?.Context,

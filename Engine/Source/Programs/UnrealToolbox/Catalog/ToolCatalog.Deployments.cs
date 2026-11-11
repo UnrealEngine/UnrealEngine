@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
@@ -224,6 +225,19 @@ namespace UnrealToolbox
 			}
 		}
 
+		static bool IsInstalledManagedPortable(ItemState state)
+			=> !state.IsManifestMsi && !IsLegacyMsi(state)
+				&& state.ToolOwnedIntegration == null && state.InvalidToolOwnedState == null
+				&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+				&& state.Current?.Config is { Installer: null } config && IsManagedPortable(config, postInstallPending: state.PostInstallPending);
+
+		// A release that fixes a failing setup action must be able to install. Rerunning setup alone
+		// would repeat the retained release's failure on every Update.
+		// Only a managed archive qualifies. Replacing any other installation runs its uninstall, update,
+		// or Windows Installer step, and a failure after the uninstall step leaves the tool uninstalled.
+		static bool ReplacesPendingSetup(ItemState state, MarketplaceToolDeployment? offered)
+			=> offered is { IsCached: false } && state.Current is { } retained && offered.Id != retained.Id && IsInstalledManagedPortable(state);
+
 		void UpdateMarketplaceDeployment(Item item, MarketplaceToolDeployment deployment, bool isAutomaticUpdate = false, Guid? operationId = null, bool requestedByMcp = false)
 		{
 			lock (_workerThreadLockObject)
@@ -234,7 +248,10 @@ namespace UnrealToolbox
 					{
 						return;
 					}
-					deployment = CreatePostInstallationRetry(retained);
+					if (!ReplacesPendingSetup(item._state, deployment))
+					{
+						deployment = CreatePostInstallationRetry(retained);
+					}
 				}
 				if (item._state.LifecycleTransitionBlocked || item._state.SaveRecovery != null || (!isAutomaticUpdate && ShouldIgnoreManualDeployment(item)) || ((isAutomaticUpdate || !CanResumeRetainedMsi(item._state, deployment.Id)) && !TryBeginMsiLifecycleOperation(item)))
 				{
@@ -277,7 +294,7 @@ namespace UnrealToolbox
 				ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
 				item._deploymentTask = new DeploymentTask(deploymentInfo,
 					CreateManagedActivity(item, deploymentInfo, null, isAutomaticUpdate ? ToolActivityOrigin.Automatic : ToolActivityOrigin.User,
-						token => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, null, requestedByMcp, token), operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
+						token => UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedToolsRoot, usesCustomManagedRoot, null, requestedByMcp, isAutomaticUpdate, token), operationId), lastDeploymentTask, usesCustomManagedRoot, isAutomaticUpdate);
 				UpdateStateAndNotify(item, state => state with
 				{
 					Pending = new PendingToolDeploymentInfo(false, $"Preparing {deployment.Version}", deploymentInfo),
@@ -314,7 +331,7 @@ namespace UnrealToolbox
 						return;
 					}
 					deployment = state.LatestMarketplace;
-					if (state.PostInstallPending && state.Current is { } retained)
+					if (state.PostInstallPending && state.Current is { } retained && !ReplacesPendingSetup(state, deployment))
 					{
 						deployment = CreatePostInstallationRetry(retained);
 					}
@@ -462,7 +479,7 @@ namespace UnrealToolbox
 			}
 
 			queueCompletion?.TrySetResult();
-			await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, usesCustomManagedRoot, operation, requestedByMcp, cancellationToken);
+			await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, normalizedRoot, usesCustomManagedRoot, operation, requestedByMcp, isAutomaticUpdate: false, cancellationToken);
 		}
 
 		string GetDefaultManagedToolsRoot()
@@ -720,7 +737,7 @@ namespace UnrealToolbox
 			RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), result, usesCustomManagedRoot);
 		}
 
-		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, ToolboxSentry.Operation? parentOperation, bool requestedByMcp, CancellationToken cancellationToken)
+		async Task UpdateMarketplaceDeploymentAsync(Item item, MarketplaceToolDeployment deployment, ToolDeploymentInfo deploymentInfo, string? managedToolsRoot, bool usesCustomManagedRoot, ToolboxSentry.Operation? parentOperation, bool requestedByMcp, bool isAutomaticUpdate, CancellationToken cancellationToken)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			ItemState previousState = GetItemStateSnapshot(item);
@@ -745,7 +762,8 @@ namespace UnrealToolbox
 					return;
 				}
 				mutation = AcquireToolMutation(item.Id.ToString());
-				if (previousState.PostInstallPending && currentBeforeUpdate is { Dir: not null })
+				// An automatic update that was queued before setup became pending only reruns setup.
+				if (previousState.PostInstallPending && currentBeforeUpdate is { Dir: not null } && (isAutomaticUpdate || !ReplacesPendingSetup(previousState, deployment)))
 				{
 					ThrowIfToolProcessRunning(currentBeforeUpdate.Dir);
 					ToolOperationResult retryResult = await CompletePostInstallationAsync(item,
@@ -910,11 +928,12 @@ namespace UnrealToolbox
 				{
 					return;
 				}
+				StrongBox<bool> setupOnly = new StrongBox<bool>();
 				using (ToolboxSentry.Operation? stage = _sentry.StartChild("deployment.apply"))
 				{
 					try
 					{
-						operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, extractedMsiSha256, cancellationToken);
+						operationResult = await InstallAsync(item, toolDir, deploymentInfo, operationContext, extractedMsiSha256, setupOnly, cancellationToken);
 						CompleteSentryToolOperation(stage, operationResult);
 					}
 					catch (Exception ex)
@@ -924,7 +943,9 @@ namespace UnrealToolbox
 					}
 				}
 				operationResult = operationResult with { FailureStage = operationResult.Success ? null : ToolboxTelemetryFailureStage.DeploymentApplication };
-				if (!operationResult.Success && operationResult.ErrorKind != ToolboxTelemetryErrorKind.MsiBusy)
+				// A setup rerun never installed the offered release, so its outcome belongs to the installed release and the offered release stays eligible.
+				ToolDeploymentInfo recordedDeployment = setupOnly.Value && currentBeforeUpdate != null ? currentBeforeUpdate : deploymentInfo;
+				if (!operationResult.Success && !setupOnly.Value && operationResult.ErrorKind != ToolboxTelemetryErrorKind.MsiBusy)
 				{
 					// A failed release usually fails the same way again, and each retry can show the elevation prompt again, so automatic updates skip it until a restart or a new release.
 					// This includes a returned Cancelled, such as a declined msiexec elevation prompt or Cancel in the installer window, so the prompt or the installer does not open again on every refresh. A busy Windows Installer (1618) clears on its own.
@@ -933,7 +954,7 @@ namespace UnrealToolbox
 				try
 				{
 					failureStage = ToolboxTelemetryFailureStage.StatePersistence;
-					if (!operationResult.Success || item._state.Current?.Config is not { } config || !IsManagedPortable(config, previousState.Current?.Config))
+					if (!operationResult.Success || item._state.Current?.Config is not { } config || !IsManagedPortable(config, previousState.Current?.Config, previousState.PostInstallPending))
 					{
 						await SaveStateAsync(CancellationToken.None);
 					}
@@ -942,6 +963,11 @@ namespace UnrealToolbox
 						// Setup may retire the old application. Recovery must retain the committed deployment.
 						previousState = GetItemStateSnapshot(item);
 						operationResult = await CompletePostInstallationAsync(item, operationResult, operationContext, cancellationToken);
+						previousState = GetItemStateSnapshot(item);
+					}
+					else if (operationResult.Success && previousState.PostInstallPending)
+					{
+						// InstallAsync finished the setup of the retained release. Recovery must not mark that setup pending again.
 						previousState = GetItemStateSnapshot(item);
 					}
 					failureStage = ToolboxTelemetryFailureStage.CleanupRequest;
@@ -957,11 +983,11 @@ namespace UnrealToolbox
 						? operationResult with { Success = false, ErrorKind = ClassifyErrorKind(ex), FailureStage = failureStage }
 						: operationResult;
 					CompleteSentryToolOperation(operation, failureResult);
-					RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
+					RecordToolOperation(item, recordedDeployment, isUpdate, GetElapsedMilliseconds(stopwatch), failureResult, usesCustomManagedRoot);
 					return;
 				}
 				CompleteSentryToolOperation(operation, operationResult);
-				RecordToolOperation(item, deploymentInfo, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
+				RecordToolOperation(item, recordedDeployment, isUpdate, GetElapsedMilliseconds(stopwatch), operationResult, usesCustomManagedRoot);
 
 				if (operationResult.Success && item._state.Current?.Config.RunCommand?.GetWorkspaceTemplate() != null)
 				{

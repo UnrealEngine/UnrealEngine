@@ -58,10 +58,7 @@ namespace UnrealToolbox
 				{
 					return status with { Ok = false, State = "unavailable", Message = "The requested update is no longer available. Refresh Toolbox and try again." };
 				}
-				bool managedPortable = !state.IsManifestMsi && !IsLegacyMsi(state)
-					&& state.ToolOwnedIntegration == null && state.InvalidToolOwnedState == null
-					&& state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
-					&& state.Current?.Config is { Installer: null } config && IsManagedPortable(config);
+				bool managedPortable = IsInstalledManagedPortable(state);
 				// Keep fresh installs and externally owned updates on their existing paths.
 				if (!_isWindows() || !(managedPortable || (state.IsManifestMsi && state.HasValidManifestMsiPolicy && state.CurrentMsiManualInstall)))
 				{
@@ -150,7 +147,7 @@ namespace UnrealToolbox
 								_logger.LogWarning(exception, "Deferred update of tool {ToolId} could not wait for application exit", item.Id);
 								return;
 							}
-							await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedRoot, customRoot, null, requestedByMcp: false, cancellationToken);
+							await UpdateMarketplaceDeploymentAsync(item, deployment, deploymentInfo, managedRoot, customRoot, null, requestedByMcp: false, isAutomaticUpdate: false, cancellationToken);
 							// Validation can return before replacing the wait state. Preserve later MSI recovery states.
 							UpdateStateAndNotify(item, current => ReferenceEquals(current.Pending, waitingForExit)
 								? current with { Pending = waitingForExit with { Failed = true, Message = current.LifecycleError ?? "The update could not start. Check Toolbox and retry." } }
