@@ -172,7 +172,13 @@ namespace UE::GameFeatures
 		TEXT("Enable batch processing when processing multiple plugins and specified in protocol options."));
 
 	// TODO: FIXME: For now, allow dedicated servers to have missing dependencies
-	constexpr bool bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default = !!UE_SERVER;
+	// Uncooked editors load dependencies from loose packages or generate them at runtime (e.g. Verse VNI packages),
+	// so they can never be resolved from an on-demand package store.
+#if UE_SERVER || (WITH_EDITOR && !UE_IS_COOKED_EDITOR)
+	constexpr bool bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default = true;
+#else
+	constexpr bool bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default = false;
+#endif
 	/*extern*/ TAutoConsoleVariable<bool> CVarAllowMissingOnDemandDependencies(TEXT("GameFeaturePlugin.AllowMissingOnDemandDependencies"),
 		bGameFeaturePlugin_AllowMissingOnDemandDependencies_Default,
 		TEXT("Don't fail on missing on demand (IAD) asset dependencies"));
