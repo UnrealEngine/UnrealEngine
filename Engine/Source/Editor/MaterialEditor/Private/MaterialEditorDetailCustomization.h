@@ -95,15 +95,44 @@ public:
 	virtual void CustomizeDetails( IDetailLayoutBuilder& DetailLayout ) override;
 
 private:
+	/** One row of the parameter name dropdown */
+	struct FParameterListItem
+	{
+		enum class EKind : uint8
+		{
+			Scalar,
+			Vector,
+			/** Non-selectable group title */
+			Header,
+			/** Shown when there is nothing to pick */
+			None,
+		};
+
+		FName ParameterName;
+		/** Id of parameter to pick. A scalar and a vector can share a name but Ids are unique. */
+		FGuid ParameterId;
+		FText Label;
+		EKind Kind;
+	};
+	using FParameterListItemPtr = TSharedPtr<FParameterListItem>;
+
 	/** Populates the group name that this parameter details uses */
 	void PopulateParameters(const FString& FilterText);
 
 	/** Functions used to make the custom combo button with editable text */
-	TSharedRef< ITableRow > MakeDetailsGroupViewWidget( TSharedPtr<FString> Item, const TSharedRef< STableViewBase >& OwnerTable );
-	void OnSelectionChanged( TSharedPtr<FString> ProposedSelection, ESelectInfo::Type SelectInfo );
+	TSharedRef< ITableRow > MakeDetailsGroupViewWidget( FParameterListItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable );
+	void OnSelectionChanged( FParameterListItemPtr ProposedSelection, ESelectInfo::Type SelectInfo );
 	void OnFilterTextChanged(const FText& InFilterText);
+	/** Rebuilds the dropdown from the collection's current state each time it opens */
+	void OnParameterMenuOpened();
 
 	FText GetToolTipText() const;
+	/** The collection currently assigned, or null if none or multiple different ones are selected */
+	class UMaterialParameterCollection* GetCollection() const;
+	/** The parameter the edited nodes use (their stored ParameterId), or null if there is no single valid one */
+	const struct FCollectionParameterBase* GetSelectedParameter(FParameterListItem::EKind& OutKind) const;
+	/** Type of the parameter the node currently points at, or None if there is no single valid one (always None for Collection Transform nodes) */
+	FParameterListItem::EKind GetSelectedParameterKind() const;
 	FText GetParameterNameString() const;
 	bool IsParameterNameComboEnabled() const;
 	void OnCollectionChanged();
@@ -115,13 +144,16 @@ private:
 	/** The property handle to the parameter name */
 	TSharedPtr<class IPropertyHandle> ParameterNamePropertyHandle;
 
+	/** The nodes being edited; their ParameterId is not exposed as a property, so it is read and written directly */
+	TArray<TWeakObjectPtr<UObject>> EditedObjects;
+
 	TWeakPtr<SComboButton> ParameterComboButton;
-	TWeakPtr<SListView<TSharedPtr<FString>>> ParameterListView;
+	TWeakPtr<SListView<FParameterListItemPtr>> ParameterListView;
 	/** Text entry to filter parameters */
 	TSharedPtr<class SSearchBox> ParameterSearchBox;
 
-	/** A list of all parameter names to choose from */
-	TArray<TSharedPtr<FString>> ParametersSource;
+	/** The dropdown rows: parameters to choose from, plus group headers when grouped */
+	TArray<FParameterListItemPtr> ParametersSource;
 
 	/** Whether to include scalars in this detail customization */
 	bool bIncludeScalars;

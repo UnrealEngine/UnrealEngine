@@ -18020,7 +18020,11 @@ void UMaterialExpressionCollectionParameter::PostEditChangeProperty(FPropertyCha
 
 	if (Collection)
 	{
-		ParameterId = Collection->GetParameterId(ParameterName);
+		// A scalar and a vector can share a name, so keep the current Id while it still points at a parameter with this name
+		if (Collection->GetParameterName(ParameterId) != ParameterName)
+		{
+			ParameterId = Collection->GetParameterId(ParameterName);
+		}
 	}
 	else
 	{
@@ -18168,7 +18172,11 @@ void UMaterialExpressionCollectionTransform::PostEditChangeProperty(FPropertyCha
 
 	if (Collection)
 	{
-		ParameterId = Collection->GetParameterId(ParameterName);
+		// A scalar and a vector can share a name, so keep the current Id while it still points at a parameter with this name
+		if (Collection->GetParameterName(ParameterId) != ParameterName)
+		{
+			ParameterId = Collection->GetParameterId(ParameterName);
+		}
 	}
 	else
 	{

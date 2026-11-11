@@ -56,6 +56,12 @@
 #include "Widgets/Views/STableRow.h"
 #include "Styling/AppStyle.h"
 #include "ScopedTransaction.h"
+#include "Widgets/Images/SImage.h"
+#include "MaterialGraph/MaterialGraphSchema.h"
+#include "Shader/ShaderTypes.h"
+#include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCollectionTransform.h"
+#include "Algo/AllOf.h"
 
 static TAutoConsoleVariable<bool> CVarMaterialEdUseGroupCustomUI(
 	TEXT("r.MaterialEditor.UseGroupsCustomUI"),
@@ -638,6 +644,68 @@ void FMaterialExpressionParameterDetails::OnSliderMinMaxEdited()
 	}
 }
 
+namespace UE::MaterialEditor::Private
+{
+	// Scalar/vector type pill: same shape and colors as typed variables in Blueprints and float/vector wires in the material graph
+	TSharedRef<SWidget> MakeCollectionParameterTypeIcon(TAttribute<bool> bIsVector)
+	{
+		return SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("Kismet.VariableList.TypeIcon"))
+			.ColorAndOpacity_Lambda([bIsVector]() -> FSlateColor
+			{
+				return UMaterialGraphSchema::GetColorForConnectionType(bIsVector.Get() ? UE::Shader::EValueType::Float4 : UE::Shader::EValueType::Float1);
+			})
+			.ToolTipText_Lambda([bIsVector]()
+			{
+				return bIsVector.Get() ? LOCTEXT("CollectionVectorParameterType", "Vector") : LOCTEXT("CollectionScalarParameterType", "Scalar");
+			});
+	}
+
+	// Finds a parameter in the collection or its bases by Id, which is unique even when a scalar and a vector share a name
+	const FCollectionParameterBase* FindCollectionParameterById(const UMaterialParameterCollection& Collection, const FGuid& ParameterId, bool& bOutIsVector)
+	{
+		if (!ParameterId.IsValid())
+		{
+			return nullptr;
+		}
+
+		auto HasId = [&ParameterId](const FCollectionParameterBase& Parameter) { return Parameter.Id == ParameterId; };
+		for (const UMaterialParameterCollection* Level = &Collection; Level; Level = Level->GetBaseParameterCollection())
+		{
+			if (const FCollectionScalarParameter* Scalar = Level->ScalarParameters.FindByPredicate(HasId))
+			{
+				bOutIsVector = false;
+				return Scalar;
+			}
+			if (const FCollectionVectorParameter* Vector = Level->VectorParameters.FindByPredicate(HasId))
+			{
+				bOutIsVector = true;
+				return Vector;
+			}
+		}
+
+		return nullptr;
+	}
+
+	// Both collection node types store their parameter the same way, without a shared base class for it
+	bool GetCollectionNodeParameter(UObject* Object, FName*& OutName, FGuid*& OutId)
+	{
+		if (UMaterialExpressionCollectionParameter* Node = Cast<UMaterialExpressionCollectionParameter>(Object))
+		{
+			OutName = &Node->ParameterName;
+			OutId = &Node->ParameterId;
+			return true;
+		}
+		if (UMaterialExpressionCollectionTransform* Node = Cast<UMaterialExpressionCollectionTransform>(Object))
+		{
+			OutName = &Node->ParameterName;
+			OutId = &Node->ParameterId;
+			return true;
+		}
+		return false;
+	}
+}
+
 TSharedRef<IDetailCustomization> FMaterialExpressionCollectionParameterDetails::MakeInstance(bool bInIncludeScalars)
 {
 	return MakeShareable( new FMaterialExpressionCollectionParameterDetails(bInIncludeScalars) );
@@ -648,16 +716,81 @@ FMaterialExpressionCollectionParameterDetails::FMaterialExpressionCollectionPara
 {
 }
 
+UMaterialParameterCollection* FMaterialExpressionCollectionParameterDetails::GetCollection() const
+{
+	if (!CollectionPropertyHandle.IsValid() || !CollectionPropertyHandle->IsValidHandle())
+	{
+		return nullptr;
+	}
+
+	UObject* CollectionObject = nullptr;
+	if (CollectionPropertyHandle->GetValue(CollectionObject) != FPropertyAccess::Success)
+	{
+		return nullptr;
+	}
+
+	return Cast<UMaterialParameterCollection>(CollectionObject);
+}
+
+const FCollectionParameterBase* FMaterialExpressionCollectionParameterDetails::GetSelectedParameter(FParameterListItem::EKind& OutKind) const
+{
+	const UMaterialParameterCollection* Collection = GetCollection();
+	if (!Collection)
+	{
+		return nullptr;
+	}
+
+	// Use the Id the nodes compile with rather than resolving their name, which can be shared by a scalar and a vector
+	TOptional<FGuid> SelectedId;
+	for (const TWeakObjectPtr<UObject>& Object : EditedObjects)
+	{
+		FName* ParameterName = nullptr;
+		FGuid* ParameterId = nullptr;
+		if (!UE::MaterialEditor::Private::GetCollectionNodeParameter(Object.Get(), ParameterName, ParameterId)
+			|| (SelectedId.IsSet() && SelectedId.GetValue() != *ParameterId))
+		{
+			return nullptr;
+		}
+		SelectedId = *ParameterId;
+	}
+
+	bool bIsVector = false;
+	const FCollectionParameterBase* Parameter = SelectedId.IsSet()
+		? UE::MaterialEditor::Private::FindCollectionParameterById(*Collection, SelectedId.GetValue(), bIsVector)
+		: nullptr;
+
+	// Collection Transform nodes can only use vectors
+	if (!Parameter || (!bIsVector && !bIncludeScalars))
+	{
+		return nullptr;
+	}
+
+	OutKind = bIsVector ? FParameterListItem::EKind::Vector : FParameterListItem::EKind::Scalar;
+	return Parameter;
+}
+
 FText FMaterialExpressionCollectionParameterDetails::GetToolTipText() const
 {
-	if (ParametersSource.Num() == 1)
+	if (!GetCollection())
 	{
 		return LOCTEXT("SpecifyCollection", "Specify a Collection to get parameter options");
 	}
-	else
+
+	FParameterListItem::EKind Kind;
+	const FCollectionParameterBase* Parameter = GetSelectedParameter(Kind);
+	if (!Parameter)
 	{
 		return LOCTEXT("ChooseParameter", "Choose a parameter from the collection");
 	}
+
+	// An empty text shows no tooltip, which fits a chosen parameter that has no description
+	return FText::FromString(Parameter->Description);
+}
+
+FMaterialExpressionCollectionParameterDetails::FParameterListItem::EKind FMaterialExpressionCollectionParameterDetails::GetSelectedParameterKind() const
+{
+	FParameterListItem::EKind Kind = FParameterListItem::EKind::None;
+	return bIncludeScalars && GetSelectedParameter(Kind) ? Kind : FParameterListItem::EKind::None;
 }
 
 FText FMaterialExpressionCollectionParameterDetails::GetParameterNameString() const
@@ -711,6 +844,7 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 	check(ParameterNamePropertyHandle.IsValid());
 	CollectionPropertyHandle = DetailLayout.GetProperty( "Collection" );
 	check(CollectionPropertyHandle.IsValid());
+	DetailLayout.GetObjectsBeingCustomized(EditedObjects);
 
 	// Register a changed callback on the collection property since we need to update the PropertyName vertical box when it changes
 	FSimpleDelegate OnCollectionChangedDelegate = FSimpleDelegate::CreateSP( this, &FMaterialExpressionCollectionParameterDetails::OnCollectionChanged );
@@ -722,7 +856,7 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 	PopulateParameters(TEXT(""));
 
 	TSharedPtr<SComboButton> NewComboButton;
-	TSharedPtr<SListView<TSharedPtr<FString>>> NewListView;
+	TSharedPtr<SListView<FParameterListItemPtr>> NewListView;
 
 	// This isn't strictly speaking customized, but we need it to appear before the "Parameter Name" property, 
 	// so we manually add it and set MarkHiddenByCustomization on it to avoid it being automatically added
@@ -739,11 +873,29 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 	[
 		SAssignNew(NewComboButton, SComboButton)
 		.IsEnabled(this, &FMaterialExpressionCollectionParameterDetails::IsParameterNameComboEnabled)
+		.ToolTipText(this, &FMaterialExpressionCollectionParameterDetails::GetToolTipText)
+		.OnComboBoxOpened(this, &FMaterialExpressionCollectionParameterDetails::OnParameterMenuOpened)
 		.ContentPadding(0)
 		.ButtonContent()
 		[
-			SNew(STextBlock)
-			.Text(this, &FMaterialExpressionCollectionParameterDetails::GetParameterNameString )
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SBox)
+				.Visibility_Lambda([this]() { return GetSelectedParameterKind() != FParameterListItem::EKind::None ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					UE::MaterialEditor::Private::MakeCollectionParameterTypeIcon(TAttribute<bool>::CreateLambda([this]() { return GetSelectedParameterKind() == FParameterListItem::EKind::Vector; }))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(this, &FMaterialExpressionCollectionParameterDetails::GetParameterNameString )
+			]
 		]
 		.MenuContent()
 		[
@@ -759,18 +911,17 @@ void FMaterialExpressionCollectionParameterDetails::CustomizeDetails( IDetailLay
 			.AutoHeight()
 			.MaxHeight(400.0f)
 			[
-				SAssignNew(NewListView, SListView<TSharedPtr<FString>>)
+				SAssignNew(NewListView, SListView<FParameterListItemPtr>)
 				.ListItemsSource(&ParametersSource)
 				.OnGenerateRow(this, &FMaterialExpressionCollectionParameterDetails::MakeDetailsGroupViewWidget)
 				.OnSelectionChanged(this, &FMaterialExpressionCollectionParameterDetails::OnSelectionChanged)
+				.OnIsSelectableOrNavigable_Lambda([](FParameterListItemPtr Item) { return Item.IsValid() && Item->Kind != FParameterListItem::EKind::Header; })
 			]
 		]
 	];
 
 	ParameterComboButton = NewComboButton;
 	ParameterListView = NewListView;
-
-	NewComboButton->SetToolTipText(GetToolTipText());
 }
 
 void FMaterialExpressionCollectionParameterDetails::PopulateParameters(const FString& TextFilter)
@@ -796,49 +947,186 @@ void FMaterialExpressionCollectionParameterDetails::PopulateParameters(const FSt
 
 	if (Collection)
 	{
-		TArray<FName> NameList;
-		if (bIncludeScalars)
-		{
-			Collection->GetParameterNames(NameList, /*bVectorParameters=*/ false);
-		}
-		Collection->GetParameterNames(NameList, /*bVectorParameters=*/ true);
+		using EKind = FParameterListItem::EKind;
 
-		NameList.Sort([](const FName& A, const FName& B) 
+		TArray<FParameterListItemPtr> Items;
+		auto AddItem = [&TextFilter, &Items](const FCollectionParameterBase& Parameter, EKind Kind)
 		{
-			return A.LexicalLess(B);
+			const FString NameString = Parameter.ParameterName.ToString();
+			if (TextFilter.Len() == 0 || NameString.Contains(TextFilter))
+			{
+				Items.Add(MakeShared<FParameterListItem>(FParameterListItem{ Parameter.ParameterName, Parameter.Id, FText::FromString(NameString), Kind }));
+			}
+		};
+
+		// Walk the collection and its bases directly, so each row knows the Id of its exact parameter
+		for (const UMaterialParameterCollection* Level = Collection; Level; Level = Level->GetBaseParameterCollection())
+		{
+			if (bIncludeScalars)
+			{
+				for (const FCollectionScalarParameter& Parameter : Level->ScalarParameters)
+				{
+					AddItem(Parameter, EKind::Scalar);
+				}
+			}
+			for (const FCollectionVectorParameter& Parameter : Level->VectorParameters)
+			{
+				AddItem(Parameter, EKind::Vector);
+			}
+		}
+
+		// Only Collection Parameter nodes can hold both kinds; Collection Transform nodes keep the plain list
+		const bool bGrouped = bIncludeScalars;
+
+		Items.Sort([bGrouped](const FParameterListItemPtr& A, const FParameterListItemPtr& B)
+		{
+			if (bGrouped && A->Kind != B->Kind)
+			{
+				return A->Kind < B->Kind;
+			}
+			return A->ParameterName.LexicalLess(B->ParameterName);
 		});
 
-		for (const FName& Name : NameList)
+		EKind CurrentGroup = EKind::Header;	// No parameter has this kind, so the first one opens a group
+		for (const FParameterListItemPtr& Item : Items)
 		{
-			TSharedPtr<FString> ParamNameString = MakeShareable(new FString(Name.ToString()));
-			if (TextFilter.Len() == 0 || ParamNameString->Contains(TextFilter))
+			if (bGrouped && CurrentGroup != Item->Kind)
 			{
-				ParametersSource.Add(ParamNameString);
+				CurrentGroup = Item->Kind;
+				const FText HeaderText = Item->Kind == EKind::Scalar
+					? LOCTEXT("CollectionScalarParametersHeader", "Scalars")
+					: LOCTEXT("CollectionVectorParametersHeader", "Vectors");
+				ParametersSource.Add(MakeShared<FParameterListItem>(FParameterListItem{ NAME_None, FGuid(), HeaderText, EKind::Header }));
 			}
+			ParametersSource.Add(Item);
 		}
 	}
 
 	if (ParametersSource.Num() == 0)
 	{
-		ParametersSource.Add(MakeShareable(new FString(LOCTEXT("NoParameter", "None").ToString())));
+		ParametersSource.Add(MakeShared<FParameterListItem>(FParameterListItem{ NAME_None, FGuid(), LOCTEXT("NoParameter", "None"), FParameterListItem::EKind::None }));
 	}
 }
 
-TSharedRef< ITableRow > FMaterialExpressionCollectionParameterDetails::MakeDetailsGroupViewWidget( TSharedPtr<FString> Item, const TSharedRef< STableViewBase >& OwnerTable )
+TSharedRef< ITableRow > FMaterialExpressionCollectionParameterDetails::MakeDetailsGroupViewWidget( FParameterListItemPtr Item, const TSharedRef< STableViewBase >& OwnerTable )
 {
-	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+	using EKind = FParameterListItem::EKind;
+
+	if (Item->Kind == EKind::Header)
+	{
+		return SNew(STableRow<FParameterListItemPtr>, OwnerTable)
+			.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.NoHoverTableRow"))
+			.ShowSelection(false)
+			.Padding(FMargin(2.0f, 4.0f, 2.0f, 2.0f))
+			[
+				SNew(STextBlock)
+				.Text(Item->Label)
+				.Font(IDetailLayoutBuilder::GetDetailFontBold())
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			];
+	}
+
+	const bool bIsParameter = Item->Kind == EKind::Scalar || Item->Kind == EKind::Vector;
+	const bool bIsVector = Item->Kind == EKind::Vector;
+
+	FText Description;
+	if (const UMaterialParameterCollection* Collection = bIsParameter ? GetCollection() : nullptr)
+	{
+		bool bFoundIsVector = false;
+		const FCollectionParameterBase* Parameter = UE::MaterialEditor::Private::FindCollectionParameterById(*Collection, Item->ParameterId, bFoundIsVector);
+		Description = Parameter ? FText::FromString(Parameter->Description) : FText::GetEmpty();
+	}
+
+	TSharedRef<SHorizontalBox> RowContent = SNew(SHorizontalBox);
+
+	// Collection Transform nodes only list vectors, so the type is not worth showing there
+	if (bIsParameter && bIncludeScalars)
+	{
+		RowContent->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(0.0f, 0.0f, 4.0f, 0.0f)
 		[
-			SNew(STextBlock) .Text(FText::FromString(*Item.Get()))
+			UE::MaterialEditor::Private::MakeCollectionParameterTypeIcon(bIsVector)
+		];
+	}
+
+	RowContent->AddSlot()
+	.VAlign(VAlign_Center)
+	[
+		SNew(STextBlock)
+		.Text(Item->Label)
+	];
+
+	return SNew(STableRow<FParameterListItemPtr>, OwnerTable)
+		.ToolTipText(Description)
+		[
+			RowContent
 		];
 }
 
-void FMaterialExpressionCollectionParameterDetails::OnSelectionChanged( TSharedPtr<FString> ProposedSelection, ESelectInfo::Type /*SelectInfo*/ )
+void FMaterialExpressionCollectionParameterDetails::OnSelectionChanged( FParameterListItemPtr ProposedSelection, ESelectInfo::Type /*SelectInfo*/ )
 {
-	if (ProposedSelection.IsValid())
+	if (!ProposedSelection.IsValid() || ProposedSelection->Kind == FParameterListItem::EKind::Header)
 	{
-		ParameterNamePropertyHandle->SetValue(*ProposedSelection.Get());
-		ParameterListView.Pin()->ClearSelection();
-		ParameterComboButton.Pin()->SetIsOpen(false);
+		return;
+	}
+
+	// Pin before applying: a property change could rebuild the details view and release these widgets
+	TSharedPtr<SListView<FParameterListItemPtr>> ListView = ParameterListView.Pin();
+	TSharedPtr<SComboButton> ComboButton = ParameterComboButton.Pin();
+
+	// Picking what the nodes already use changes nothing, so skip the transaction and material recompile
+	const bool bAlreadySelected = EditedObjects.Num() > 0 && Algo::AllOf(EditedObjects, [&ProposedSelection](const TWeakObjectPtr<UObject>& Object)
+	{
+		FName* ParameterName = nullptr;
+		FGuid* ParameterId = nullptr;
+		return UE::MaterialEditor::Private::GetCollectionNodeParameter(Object.Get(), ParameterName, ParameterId)
+			&& *ParameterName == ProposedSelection->ParameterName
+			&& *ParameterId == ProposedSelection->ParameterId;
+	});
+
+	// Write the name and the exact Id together. Setting only the name through the handle would let a same-named parameter of the
+	// other type win when the node resolves it, and would send no change at all when only the Id differs (same name, other type).
+	if (!bAlreadySelected)
+	{
+		{
+			FScopedTransaction Transaction(LOCTEXT("SetCollectionParameter", "Set Collection Parameter"));
+			ParameterNamePropertyHandle->NotifyPreChange();
+			for (const TWeakObjectPtr<UObject>& Object : EditedObjects)
+			{
+				FName* ParameterName = nullptr;
+				FGuid* ParameterId = nullptr;
+				if (UE::MaterialEditor::Private::GetCollectionNodeParameter(Object.Get(), ParameterName, ParameterId))
+				{
+					*ParameterName = ProposedSelection->ParameterName;
+					*ParameterId = ProposedSelection->ParameterId;
+				}
+			}
+			// The node's PostEditChangeProperty keeps the Id because it matches the name
+			ParameterNamePropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+		ParameterNamePropertyHandle->NotifyFinishedChangingProperties();
+	}
+
+	if (ListView.IsValid())
+	{
+		ListView->ClearSelection();
+	}
+	if (ComboButton.IsValid())
+	{
+		ComboButton->SetIsOpen(false);
+	}
+}
+
+void FMaterialExpressionCollectionParameterDetails::OnParameterMenuOpened()
+{
+	// The collection can be edited while this panel stays open (descriptions, renames, added or removed parameters).
+	// Rebuilding the items also rebuilds the rows, which the list would otherwise reuse with their old names and tooltips.
+	PopulateParameters(ParameterSearchBox.IsValid() ? ParameterSearchBox->GetText().ToString() : FString());
+	if (TSharedPtr<SListView<FParameterListItemPtr>> ListView = ParameterListView.Pin())
+	{
+		ListView->RequestListRefresh();
 	}
 }
 

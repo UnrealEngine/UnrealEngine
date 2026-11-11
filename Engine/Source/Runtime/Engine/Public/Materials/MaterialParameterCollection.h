@@ -36,6 +36,12 @@ struct FCollectionParameterBase
 	/** Uniquely identifies the parameter, used for fixing up materials that reference this parameter when renaming. */
 	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
 	FGuid Id;
+
+#if WITH_EDITORONLY_DATA
+	/** What this parameter is used for */
+	UPROPERTY(EditAnywhere, Category=Parameter)
+	FString Description;
+#endif
 };
 
 /** A scalar parameter */
