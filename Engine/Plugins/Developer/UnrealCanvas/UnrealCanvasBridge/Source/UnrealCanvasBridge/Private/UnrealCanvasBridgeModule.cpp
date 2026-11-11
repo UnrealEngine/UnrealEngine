@@ -323,6 +323,8 @@ void FUnrealCanvasBridgeModule::LateStartup()
 	// which builds are already installed, so the first index response cannot start a
 	// download of a build this machine already has.
 	RefreshRemoteCatalog(/*bUserInitiated=*/false);
+	bLaunchCatalogRequested = true;
+	SettleLaunchUpdateCheck();
 
 	// Watch for server crashes and auto-restart (check every 2 seconds)
 	WatchdogHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -1244,6 +1246,16 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Active version: %ls (%ls)",
 		*ActiveVersionFolder, *Resolved->GetDisplayText().ToString());
 
+	// ActiveVersionFolder is set first so the install keeps the resolved build from being
+	// pruned: it is the fallback should the update fail.
+	if (MaybeStartPerforceLaunchUpdate())
+	{
+		// Failed is the state the panel turns into the installing card once it sees the installer busy.
+		SetServerState(EUnrealCanvasServerState::Failed, NSLOCTEXT("UnrealCanvasBridge", "UpdatingPerforceBuild",
+			"Updating Unreal Canvas to the server included with the plugin."));
+		return;
+	}
+
 	// Use the absolute path captured at discovery time so the active version
 	// resolves regardless of which builds-path it came from.
 	ServerExe = UE::UnrealCanvasBridge::GetServerExecutablePath(Resolved->FolderPath);
@@ -1732,6 +1744,44 @@ UE::UnrealCanvasBridge::EUnrealCanvasInstallAction FUnrealCanvasBridgeModule::Ev
 		OutReason);
 }
 
+TOptional<UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo> FUnrealCanvasBridgeModule::FindPerforceUpdate() const
+{
+	using namespace UE::UnrealCanvasBridge;
+
+	// Developer mode runs the dev server, not the installed build an update would replace.
+	FText Reason;
+	if (GetDefault<UUnrealCanvasBridgeSettings>()->bUseDeveloperMode
+		|| EvaluateInstallAction(Reason) != EUnrealCanvasInstallAction::UpdateAvailable)
+	{
+		return {};
+	}
+
+	TOptional<FUnrealCanvasReleaseInfo> Manifest = LoadReleaseManifest();
+	const FUnrealCanvasVersionInfo* Active = VersionManager.FindVersion(ActiveVersionFolder);
+	if (!Manifest.IsSet() || !Active)
+	{
+		return {};
+	}
+
+	// The manifest syncs freely but the zips are often filtered out of a client view,
+	// and an update that cannot install must not claim to be in the workspace.
+	const FUnrealCanvasPlatformAsset* Asset = Manifest->FindPlatform(GetRunningPlatformKey());
+	if (!Asset || !FPaths::FileExists(FUnrealCanvasInstaller::GetPackageZipPath(*Asset)))
+	{
+		return {};
+	}
+
+	// UpdateAvailable means the Perforce build is not installed, not that it is newer:
+	// a plugin synced back to an older payload must not be offered as an update.
+	const Private::FServerVersion Offered = Private::ParseSemver(Manifest->ServerVersion);
+	const Private::FServerVersion Running = Private::ParseSemver(Active->UnrealCanvasServerVersion);
+	if (Running.IsAtLeast(Offered.Major, Offered.Minor, Offered.Patch))
+	{
+		return {};
+	}
+	return Manifest;
+}
+
 UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams FUnrealCanvasBridgeModule::BuildAssetInvocationParams(
 	const FString& VersionFolder) const
 {
@@ -1791,11 +1841,34 @@ void FUnrealCanvasBridgeModule::HandleServerInstallFinished(bool bSuccess, FText
 {
 	const bool bWasAutomatic = bAutoInstallInFlight;
 	bAutoInstallInFlight = false;
+	const bool bWasLaunchUpdate = bLaunchUpdateInFlight;
+	bLaunchUpdateInFlight = false;
 	const FString PinTarget = MoveTemp(PinAfterInstallVersion);
 	PinAfterInstallVersion.Reset();
 
 	if (!bSuccess)
 	{
+		// A Perforce launch update held back the server, so start the build it would have
+		// replaced. Not while LaunchServer is still in the call that rejected the install
+		// synchronously: that launch goes on to start it. Deferred a tick so the panel
+		// shows the failure before the restart's state change replaces it.
+		if (bWasLaunchUpdate && GetServerState() == EUnrealCanvasServerState::Failed && !ActiveVersionFolder.IsEmpty())
+		{
+			UE_LOGF(LogUnrealCanvasBridge, Warning, "[UnrealCanvasBridge] The launch update failed; starting %ls instead: %ls",
+				*ActiveVersionFolder, *Reason.ToString());
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+			{
+				FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge"));
+				if (Module && !Module->bShutDown && Module->GetServerState() == EUnrealCanvasServerState::Failed)
+				{
+					Module->RestartServer();
+				}
+				return false;
+			}));
+			SettleLaunchUpdateCheck();
+			return;
+		}
+
 		constexpr int32 MaxAutoInstallLockRetries = 20;
 		if (bWasAutomatic && Installer.DidLastInstallFailOnLock() && !AutoInstallRetryHandle.IsValid()
 			&& AutoInstallLockRetries < MaxAutoInstallLockRetries)
@@ -1810,6 +1883,7 @@ void FUnrealCanvasBridgeModule::HandleServerInstallFinished(bool bSuccess, FText
 				{
 					Module->AutoInstallRetryHandle.Reset();
 					Module->RefreshAndResolve();
+					Module->SettleLaunchUpdateCheck();
 				}
 				return false;
 			}), 30.0f);
@@ -1818,6 +1892,7 @@ void FUnrealCanvasBridgeModule::HandleServerInstallFinished(bool bSuccess, FText
 		// can learn why there is still no Unreal Canvas.
 		LastRemoteInstallError = Reason;
 		ReportNoInstalledBuild();
+		SettleLaunchUpdateCheck();
 		return;
 	}
 	LastRemoteInstallError = FText::GetEmpty();
@@ -1859,8 +1934,8 @@ void FUnrealCanvasBridgeModule::HandleServerInstallFinished(bool bSuccess, FText
 	// An automatic update that landed while a build is serving waits for the user: a
 	// restart now would drop whatever they are doing in Unreal Canvas. Set before the rescan
 	// below, whose resolution honours it. Nothing serving (first install, a failed
-	// server) or a build the user picked switches at once, as before.
-	if (bWasAutomatic && PinTarget.IsEmpty() && !ActiveVersionFolder.IsEmpty()
+	// server), a build the user picked, or one found at launch switches at once.
+	if (bWasAutomatic && !bWasLaunchUpdate && PinTarget.IsEmpty() && !ActiveVersionFolder.IsEmpty()
 		&& GetServerState() != EUnrealCanvasServerState::Failed)
 	{
 		SetPendingUpdate(Installer.GetLastInstallVersion());
@@ -1873,15 +1948,18 @@ void FUnrealCanvasBridgeModule::HandleServerInstallFinished(bool bSuccess, FText
 	// again, since the scan can outlive it.
 	RefreshAndResolve_Async([](bool bChanged)
 	{
-		if (bChanged)
+		FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge"));
+		if (!Module)
 		{
 			return;
 		}
-		FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge"));
-		if (Module && Module->GetServerState() == EUnrealCanvasServerState::Failed)
+		if (!bChanged && Module->GetServerState() == EUnrealCanvasServerState::Failed)
 		{
 			Module->RestartServer();
 		}
+		// After the resolve, which is what starts any build-server update still to come
+		// at launch, such as one that waited for a Perforce launch update to finish.
+		Module->SettleLaunchUpdateCheck();
 	});
 }
 
@@ -2044,6 +2122,7 @@ void FUnrealCanvasBridgeModule::HandleRemoteCatalogChanged()
 	RebuildRemoteVersions();
 	MaybeStartAutoInstall();
 	ReportNoInstalledBuild();
+	SettleLaunchUpdateCheck();
 }
 
 void FUnrealCanvasBridgeModule::ReportNoInstalledBuild()
@@ -2184,7 +2263,44 @@ void FUnrealCanvasBridgeModule::MaybeStartAutoInstall()
 
 	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] %ls is on the build server and not installed; downloading it.",
 		*Desired->Version);
+	bLaunchUpdateInFlight = bLaunchUpdateCheckPending;
 	StartRemoteInstall(Desired.GetValue(), /*bPinWhenInstalled=*/false, /*bAutomatic=*/true);
+}
+
+bool FUnrealCanvasBridgeModule::MaybeStartPerforceLaunchUpdate()
+{
+	// A pin is the user's choice of build, and resolution would not move off it anyway.
+	// A manifest fetch in flight would start a build-server install that this one blocks.
+	if (!bLaunchUpdateCheckPending || bRemoteManifestFetchInFlight
+		|| GetDefault<UUnrealCanvasBridgeSettings>()->VersionSelectionMode != EUnrealCanvasVersionSelectionMode::Latest
+		|| !FindPerforceUpdate().IsSet())
+	{
+		return false;
+	}
+
+	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] The plugin carries a newer Unreal Canvas than %ls; updating before launch.",
+		*ActiveVersionFolder);
+	// Set before the install starts, which can report a rejection synchronously.
+	bLaunchUpdateInFlight = true;
+	if (!MaybeStartPerforceAutoInstall())
+	{
+		bLaunchUpdateInFlight = false;
+		return false;
+	}
+	return true;
+}
+
+void FUnrealCanvasBridgeModule::SettleLaunchUpdateCheck()
+{
+	using namespace UE::UnrealCanvasBridge;
+
+	if (!bLaunchUpdateCheckPending || !bLaunchCatalogRequested || bLaunchUpdateInFlight || AutoInstallRetryHandle.IsValid()
+		|| RemoteCatalog->GetStatus() == FUnrealCanvasRemoteCatalog::EStatus::Fetching)
+	{
+		return;
+	}
+	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Launch update check finished; later updates wait for a restart.");
+	bLaunchUpdateCheckPending = false;
 }
 
 bool FUnrealCanvasBridgeModule::MaybeStartPerforceAutoInstall()
@@ -2260,8 +2376,10 @@ void FUnrealCanvasBridgeModule::StartRemoteInstall(const UE::UnrealCanvasBridge:
 			if (bAutomatic)
 			{
 				Module->AttemptedAutoInstallVersions.Remove(Version);
+				Module->bLaunchUpdateInFlight = false;
 			}
 			Module->MaybeStartAutoInstall();
+			Module->SettleLaunchUpdateCheck();
 			return;
 		}
 
@@ -2321,6 +2439,9 @@ void FUnrealCanvasBridgeModule::SetPendingUpdate(const FString& Version)
 		FText::FromString(PendingUpdateVersion)));
 	Info.bFireAndForget = false;
 	Info.ExpireDuration = 0.0f;
+	// The buttons below show only in the pending state; without it the toast has no
+	// buttons and, never expiring, could not be closed at all.
+	Info.DefaultState = SNotificationItem::CS_Pending;
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
 		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateRestartNow", "Restart now"),
 		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateRestartNowTip", "Restart Unreal Canvas on the new build"),
@@ -2332,8 +2453,8 @@ void FUnrealCanvasBridgeModule::SetPendingUpdate(const FString& Version)
 			}
 		})));
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
-		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateLater", "Later"),
-		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateLaterTip", "Keep the current build; the update applies the next time the editor starts"),
+		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateDismiss", "Dismiss"),
+		NSLOCTEXT("UnrealCanvasBridge", "PendingUpdateDismissTip", "Keep the current build; the update applies the next time the editor starts"),
 		FSimpleDelegate::CreateLambda([]()
 		{
 			if (FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>(TEXT("UnrealCanvasBridge")))
@@ -2479,6 +2600,11 @@ void FUnrealCanvasBridgeModule::HandleRemoteInstallNotStarted(const FString& Ver
 	UE_LOGF(LogUnrealCanvasBridge, Warning, "[UnrealCanvasBridge] Could not install %ls from the build server: %ls",
 		*Version, *Reason.ToString());
 	LastRemoteInstallError = Reason;
+	if (bAutomatic)
+	{
+		bLaunchUpdateInFlight = false;
+	}
+	SettleLaunchUpdateCheck();
 
 	if (ActiveVersionFolder.IsEmpty())
 	{

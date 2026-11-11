@@ -1394,42 +1394,15 @@ void SUnrealCanvasPanel::RefreshUpdateOffer()
 
 	OfferedUpdateVersion.Reset();
 
-	// Developer mode runs the dev server, not the installed build an update would replace.
-	if (GetDefault<UUnrealCanvasBridgeSettings>()->bUseDeveloperMode)
-	{
-		return;
-	}
-
 	// A panel opened while an install runs only learns of it from the installer.
 	FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
-	FText Reason;
-	if (!Module
-		|| Module->GetInstaller().IsInstalling()
-		|| Module->EvaluateInstallAction(Reason) != EUnrealCanvasInstallAction::UpdateAvailable)
+	if (!Module || Module->GetInstaller().IsInstalling())
 	{
 		return;
 	}
 
-	const TOptional<FUnrealCanvasReleaseInfo> Manifest = LoadReleaseManifest();
-	const FUnrealCanvasVersionInfo* Active = Module->VersionManager.FindVersion(Module->GetActiveVersionFolder());
-	if (!Manifest.IsSet() || !Active)
-	{
-		return;
-	}
-
-	// The manifest syncs freely but the zips are often filtered out of a client view,
-	// and an update that cannot install must not claim to be in the workspace.
-	const FUnrealCanvasPlatformAsset* Asset = Manifest->FindPlatform(GetRunningPlatformKey());
-	if (!Asset || !FPaths::FileExists(FUnrealCanvasInstaller::GetPackageZipPath(*Asset)))
-	{
-		return;
-	}
-
-	// UpdateAvailable means the Perforce build is not installed, not that it is newer:
-	// a plugin synced back to an older payload must not be offered as an update.
-	const Private::FServerVersion Offered = Private::ParseSemver(Manifest->ServerVersion);
-	const Private::FServerVersion Running = Private::ParseSemver(Active->UnrealCanvasServerVersion);
-	if (Running.IsAtLeast(Offered.Major, Offered.Minor, Offered.Patch))
+	const TOptional<FUnrealCanvasReleaseInfo> Manifest = Module->FindPerforceUpdate();
+	if (!Manifest.IsSet())
 	{
 		return;
 	}
