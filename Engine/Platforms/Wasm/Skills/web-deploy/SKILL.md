@@ -56,9 +56,10 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    Wasm on RC2 (UE-410387 J1), and so did the QFE default with `AllToolsets` on. On Dev-Release-5.9 a Third Person project
    with `AIAssistant` and `ToolsetRegistry` on also cooked for Wasm, and one whose `.uproject` turns `AllToolsets` on stopped
    the cook with "Asset manager settings do not include a rule for assets of type GameFeatureData" (what to do:
-   `Docs/GettingStarted.md`, Make a project). Plugins the web cannot run: `OnlineSubsystemUtils` (enabled by default) and
-   `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32 and wasm64), but online subsystems do not run
-   in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in the `.uproject` (`--web-ready` does it).
+   `Docs/GettingStarted.md`, Make a project). Keep `OnlineSubsystemUtils` (enabled by default; its `IpNetDriver` joins a
+   server through the WebSocket relay) on for Wasm. It and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt
+   for wasm32 and wasm64). `--web-ready` is accepted for compatibility and changes no plugin settings; it adds no Wasm deny
+   rules.
 4. A Blueprint-only project that enables a plugin the engine does not enable by default (the stock templates do, for example
    `GameplayStateTree`) cannot run on the engine's prebuilt `UnrealGame`: it needs its own game target, which UnrealBuildTool
    makes as a temporary target named after the project. `BuildCookRun -build` (step 3) builds it; if you build steps yourself,
