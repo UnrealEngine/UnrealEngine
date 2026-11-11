@@ -1,12 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NessUObjectBindings.h"
+#include "NessBindEnum.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "Algo/Find.h"
 
 namespace Ness::UE
 {
+
+static constexpr ELeafWidth WidthOfUnderlyingType(UEnum::EUnderlyingType Type)
+{
+	return static_cast<ELeafWidth>(static_cast<uint8>(Type) & 3);
+}
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::int8)   == ELeafWidth::B8);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::int16)  == ELeafWidth::B16);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::int32)  == ELeafWidth::B32);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::int64)  == ELeafWidth::B64);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::uint8)  == ELeafWidth::B8);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::uint16) == ELeafWidth::B16);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::uint32) == ELeafWidth::B32);
+static_assert(WidthOfUnderlyingType(UEnum::EUnderlyingType::uint64) == ELeafWidth::B64);
+
+ELeafWidth WidthOfEnum(const UEnum* Enum)
+{
+	const UEnum::EUnderlyingType Type = Enum->GetUnderlyingType();
+	checkf(Type <= UEnum::EUnderlyingType::uint64, TEXT("Enum '%s' has an invalid underlying type %u"), *Enum->GetPathName(), static_cast<uint32>(Type));
+	return WidthOfUnderlyingType(Type);
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -49,6 +70,8 @@ static bool FitsInWidth(int64 Value, ELeafWidth Width)
 	// or the Value should survive a truncation + sign-extension roundtrip
 	return (Value >> Bits) == 0 || Value == (static_cast<int64>(static_cast<uint64>(Value) << Shift) >> Shift);
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 void DropEnum(const UEnum* Enum)
 {

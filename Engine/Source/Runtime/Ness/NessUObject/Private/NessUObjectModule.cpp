@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessBindEnum.h"
 #include "NessBindInstancedStruct.h"
 #include "NessFTextBindings.h"
+#include "NessLog.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindings.h"
 #include "NessUObjectMetaBindingsInternal.h"

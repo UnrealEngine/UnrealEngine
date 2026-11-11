@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectRuntime.h"
+#include "NessBindEnum.h"
+#include "NessLog.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindings.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "Logging/StructuredLog.h"
 #include "StructUtils/UserDefinedStruct.h"

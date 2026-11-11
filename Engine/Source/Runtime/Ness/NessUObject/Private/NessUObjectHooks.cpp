@@ -6,8 +6,8 @@
 
 #include "NessDrainBinding.h"
 #include "NessLinker.h"
+#include "NessLog.h"
 #include "NessRoundtripTest.h"
-#include "NessUObjectBindings.h"
 #include "NessUObjectLoad.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"

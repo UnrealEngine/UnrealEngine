@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectBindings.h"
+#include "NessLog.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRoundtripTest.h"

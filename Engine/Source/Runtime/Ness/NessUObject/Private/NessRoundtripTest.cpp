@@ -3,10 +3,12 @@
 #include "NessRoundtripTest.h"
 
 #include "NessBindBatch.h"
+#include "NessBindEnum.h"
 #include "NessBuild.h"
 #include "NessBuildSchema.h"
 #include "NessDrainBinding.h"
 #include "NessLoadMember.h"
+#include "NessLog.h"
 #include "NessMount.h"
 #include "NessParse.h"
 #include "NessPrint.h"

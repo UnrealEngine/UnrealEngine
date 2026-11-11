@@ -4,6 +4,7 @@
 
 #include "NessBind.h"
 #include "NessLinker.h"
+#include "NessLog.h"
 #include "NessMount.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRestoreOverridableInternal.h"

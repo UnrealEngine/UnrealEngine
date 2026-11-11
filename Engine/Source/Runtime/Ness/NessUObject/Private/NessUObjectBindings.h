@@ -3,11 +3,8 @@
 #pragma once
 
 #include "NessUObjectBindingsInternal.h"
-#include "Logging/LogMacros.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
-
-DECLARE_LOG_CATEGORY_EXTERN(LogNessUObject, Log, All);
 
 class FProperty;
 
@@ -50,27 +47,6 @@ void			BindStructDefaults(FBindId Id, const UStruct* Struct);
 void			DropStruct(const UStruct* Struct);
 // Binds data defined and compiled-in structs, first dropping any other struct holding their name's id
 void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
-
-bool			DeclareEnum(FEnumId Id, const UEnum* Enum);
-// Enum counterpart of DropStruct
-void			DropEnum(const UEnum* Enum);
-// Enum counterpart of BindNewStructs
-void			DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums);
-
-inline ELeafWidth WidthOfEnum(const UEnum* Enum)
-{
-	using UnderlyingType = std::underlying_type_t<UEnum::EUnderlyingType>;
-	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int8)   == 0);
-	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int64)  == 3);
-	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint8)  == 4);
-	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint64) == 7);
-
-	using enum ELeafWidth;
-	static constexpr ELeafWidth Widths[8] = { B8, B16, B32, B64, B8, B16, B32, B64 };
-	UnderlyingType Value = static_cast<UnderlyingType>(Enum->GetUnderlyingType());
-	check(0 <= Value && Value < 8);
-	return Widths[Value];
-}
 
 bool			ShouldBind(const FProperty* Property);
 
