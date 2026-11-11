@@ -27,6 +27,7 @@ struct AUTORTFM_DISABLE VTupleType : VType
 	UVerseStruct* GetOrCreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced);
 	COREUOBJECT_API void AddUStruct(FAllocationContext Context, UPackage* Package, UVerseStruct* Struct);
 	void RemoveUStruct(FAccessContext Context, UPackage* Package);
+	COREUOBJECT_API bool HasUStruct(FAccessContext Context, UPackage* Package);
 
 	COREUOBJECT_API static VTupleType& New(FAllocationContext Context, VProgram& Program, VUniqueString& InMangledName, int32 InNumElements, bool& bOutNew);
 

@@ -21,6 +21,7 @@
 #include "VerseRuntimeTests.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
+#include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMBytecode.h"
@@ -33,10 +34,13 @@
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
+#include "VerseVM/VVMTupleType.h"
+#include "VerseVM/VVMType.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -534,6 +538,47 @@ template <typename TCellType>
 AUTORTFM_DISABLE void TestSerialization(FRunningContext Context)
 {
 	TestSerialization(Context, &CreateSample<TCellType>(Context));
+}
+
+// Round-trips a package that uses a tuple type, then verifies that unloading the loaded package
+// unregisters the tuple's UStruct for that package.
+AUTORTFM_DISABLE void TestPackageUsedTupleTypes(FRunningContext Context)
+{
+	VUniqueString& PackageName = VUniqueString::New(Context, "VerseRuntimeTests/SerializationUsedTupleTypesBinary");
+	check(GlobalProgram->LookupPackage(PackageName.AsStringView()) == nullptr);
+
+	VPackage& Package = VPackage::New(Context, PackageName, VUniqueString::New(Context, "/VerseRuntimeTests"), 0);
+	UPackage* const UEPackage = Package.GetOrCreateUPackage(Context);
+	check(UEPackage != nullptr);
+
+	bool bNew = false;
+	VTupleType& TupleType = VTupleType::New(Context, *GlobalProgram, VUniqueString::New(Context, "SerializationTestTupleBinary"), 2, bNew);
+	check(bNew);
+	TupleType.GetElements()[0].Set(Context, *VLogicType::Singleton);
+	TupleType.GetElements()[1].Set(Context, *VChar8Type::Singleton);
+	Package.NotifyUsedTupleType(Context, &TupleType);
+
+	const TArray<uint8> Buffer = TestSerializationOut<FBinaryArchiveFormatter>(Context, &Package);
+	VCell* const LoadedCell = TestSerializationIn<FBinaryArchiveFormatter>(Context, Buffer);
+	VPackage& LoadedPackage = LoadedCell->StaticCast<VPackage>();
+	check(&LoadedPackage != &Package);
+	check(GlobalProgram->LookupPackage(PackageName.AsStringView()) == &LoadedPackage);
+	check(LoadedPackage.GetUPackage() == UEPackage);
+
+	TArray<VTupleType*> LoadedUsedTupleTypes;
+	LoadedPackage.ForEachUsedTupleType(Context, [&LoadedUsedTupleTypes](VTupleType* UsedTupleType) {
+		LoadedUsedTupleTypes.Add(UsedTupleType);
+	});
+	checkf(LoadedUsedTupleTypes.Num() == 1 && LoadedUsedTupleTypes[0] == &TupleType,
+		TEXT("Expected the loaded package to use exactly the original tuple type, found %d used tuple type(s)"), LoadedUsedTupleTypes.Num());
+
+	// Registers through UVerseStruct::Link, the same path a tuple struct loaded from cooked data takes.
+	TupleType.GetOrCreateUStruct(Context, UEPackage, /*bIsInstanced*/ false);
+	check(TupleType.HasUStruct(Context, UEPackage));
+
+	GlobalProgram->RemovePackage(Context, PackageName.AsStringView());
+	check(GlobalProgram->LookupPackage(PackageName.AsStringView()) == nullptr);
+	check(!TupleType.HasUStruct(Context, UEPackage));
 }
 
 struct FContextDepthTestVistor : Verse::FAbstractVisitor
@@ -1132,6 +1177,14 @@ void FVerseVMSerializationTestFixture::Define()
 		});
 	});
 #endif // !UE_WITH_CONSTINIT_UOBJECT
+
+	Describe("VPackage", [this]() FORCENOINLINE {
+		It("keeps used tuple types across a round trip so unloading removes their UStructs", [this]() FORCENOINLINE {
+			WithRunningContextAndFrankenGC([this](FRunningContext Context) {
+				SerializerTest::TestPackageUsedTupleTypes(Context);
+			});
+		});
+	});
 
 	Describe("Named Parameter Serialization", [this]() FORCENOINLINE {
 		It("Named Parameter Serialization", [this]() FORCENOINLINE {

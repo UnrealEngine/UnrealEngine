@@ -81,6 +81,12 @@ void VTupleType::RemoveUStruct(FAccessContext Context, UPackage* Package)
 	NativeTypes.Remove(Package);
 }
 
+bool VTupleType::HasUStruct(FAccessContext Context, UPackage* Package)
+{
+	FCellUniqueLock Lock(Mutex);
+	return NativeTypes.Contains(Package);
+}
+
 UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, UPackage* Package, bool bIsInstanced)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();

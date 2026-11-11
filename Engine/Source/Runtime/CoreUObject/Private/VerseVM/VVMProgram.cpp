@@ -63,19 +63,18 @@ void VProgram::AddPackage(FAllocationContext Context, VUniqueString& Name, VPack
 
 void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackageName)
 {
-	// Lock while modifying PackageMap/LoadingImportMap/ImportMap/ShapeMap from the main thread
-	FCellUniqueLock Lock(Mutex);
-
-	TOptional<VValue> RemovedValue = PackageMap.RemoveValue(Context, VersePackageName);
-	if (RemovedValue)
+	TOptional<VValue> RemovedValue;
 	{
-		VPackage& RemovedPackage = RemovedValue->StaticCast<VPackage>();
-		RemovedPackage.ResetRedirects();
+		// Lock while modifying PackageMap/LoadingImportMap/ImportMap/ShapeMap from the main thread
+		FCellUniqueLock Lock(Mutex);
 
-		// TODO(SOL-8667): These should be weak maps so we don't have to iterate through them here.
-		RemovedPackage.ForEachUsedTupleType(Context, [this, Context, &RemovedPackage](VTupleType* UsedTupleType) {
-			UsedTupleType->RemoveUStruct(Context, RemovedPackage.GetUPackage());
-		});
+		RemovedValue = PackageMap.RemoveValue(Context, VersePackageName);
+		if (!RemovedValue)
+		{
+			return;
+		}
+
+		VPackage& RemovedPackage = RemovedValue->StaticCast<VPackage>();
 		RemovedPackage.ForEachUsedImport([this](VNamedType* TypeWithImport) {
 			UField* ImportedType = TypeWithImport->GetUETypeChecked<UField>();
 			LoadingImportMap.Remove(FTopLevelAssetPath(ImportedType));
@@ -83,6 +82,14 @@ void VProgram::RemovePackage(FAccessContext Context, FUtf8StringView VersePackag
 			ShapeMap.Remove(ImportedType);
 		});
 	}
+
+	VPackage& RemovedPackage = RemovedValue->StaticCast<VPackage>();
+	RemovedPackage.ResetRedirects();
+
+	// TODO(SOL-8667): These should be weak maps so we don't have to iterate through them here.
+	RemovedPackage.ForEachUsedTupleType(Context, [Context, &RemovedPackage](VTupleType* UsedTupleType) {
+		UsedTupleType->RemoveUStruct(Context, RemovedPackage.GetUPackage());
+	});
 }
 
 void VProgram::AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType)

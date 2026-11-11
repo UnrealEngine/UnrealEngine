@@ -9,6 +9,7 @@
 #include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/Inline/VVMPackageInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -133,6 +134,33 @@ void VPackage::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 			if (Visitor.IsLoading())
 			{
 				AddSessionMap(Context, SessionMap.StaticCast<VRef>());
+			}
+		}
+	});
+
+	// Serialize used tuple types so a package loaded from cooked data can remove its tuple UStructs from them when it is unloaded.
+	TArray<VTupleType*> ScratchUsedTupleTypes;
+	if (!Visitor.IsLoading())
+	{
+		ForEachUsedTupleType(Context, [&ScratchUsedTupleTypes](VTupleType* UsedTupleType) {
+			ScratchUsedTupleTypes.Add(UsedTupleType);
+		});
+	}
+	int32 ScratchNumUsedTupleTypes = ScratchUsedTupleTypes.Num();
+	Visitor.Visit(ScratchNumUsedTupleTypes, TEXT("NumUsedTupleTypes"));
+	Visitor.VisitArray(TEXT("UsedTupleTypes"), [this, Context, &Visitor, &ScratchUsedTupleTypes, ScratchNumUsedTupleTypes] {
+		for (int32 I = 0; I < ScratchNumUsedTupleTypes; ++I)
+		{
+			VCell* UsedTupleType = nullptr;
+			if (!Visitor.IsLoading())
+			{
+				UsedTupleType = ScratchUsedTupleTypes[I];
+			}
+
+			Visitor.Visit(UsedTupleType, TEXT(""));
+			if (Visitor.IsLoading())
+			{
+				NotifyUsedTupleType(Context, &UsedTupleType->StaticCast<VTupleType>());
 			}
 		}
 	});
