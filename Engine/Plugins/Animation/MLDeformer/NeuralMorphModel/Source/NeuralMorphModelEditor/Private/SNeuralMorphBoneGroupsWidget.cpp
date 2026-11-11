@@ -324,9 +324,9 @@ namespace UE::NeuralMorphModel
 		{
 			for (const TSharedPtr<FNeuralMorphBoneGroupsTreeElement>& BoneItem : SelectedBones)
 			{
-				if (BoneItem.IsValid() && BoneItem->ParentGroup.IsValid())
+				const TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ParentGroup = BoneItem ? BoneItem->ParentGroup.Pin() : nullptr;
+				if (BoneItem && ParentGroup)
 				{
-					const TSharedPtr<FNeuralMorphBoneGroupsTreeElement>& ParentGroup = BoneItem->ParentGroup.Pin();
 
 					if (BoneItem->Name.IsNone())
 					{
@@ -522,7 +522,6 @@ namespace UE::NeuralMorphModel
 				TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ItemElement = MakeShared<FNeuralMorphBoneGroupsTreeElement>();
 				ItemElement->Name = BoneName;
 				ItemElement->TextColor = bBoneHasError ? FSlateColor(ErrorColor) : FSlateColor::UseForeground();
-				ItemElement->GroupBoneIndex = BoneIndex;
 				AddElement(ItemElement, GroupElement);
 
 				bGroupHasError |= bBoneHasError;
@@ -584,7 +583,8 @@ namespace UE::NeuralMorphModel
 				(
 					[this]()
 					{
-						return WeakTreeElement.IsValid() ? WeakTreeElement.Pin()->TextColor : FSlateColor::UseForeground();
+						const TSharedPtr<FNeuralMorphBoneGroupsTreeElement> TreeElement = WeakTreeElement.Pin();
+						return TreeElement ? TreeElement->TextColor : FSlateColor::UseForeground();
 					}
 				)
 			], 
@@ -594,9 +594,10 @@ namespace UE::NeuralMorphModel
 
 	FText SNeuralMorphBoneGroupsTreeRowWidget::GetName() const
 	{
-		if (WeakTreeElement.IsValid())
+		const TSharedPtr<FNeuralMorphBoneGroupsTreeElement> TreeElement = WeakTreeElement.Pin();
+		if (TreeElement)
 		{
-			return FText::FromName(WeakTreeElement.Pin()->Name);
+			return FText::FromName(TreeElement->Name);
 		}
 		return FText();
 	}

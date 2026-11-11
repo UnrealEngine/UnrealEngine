@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-
 namespace UnrealBuildTool.Rules
 {
 	public class MLDeformerFrameworkEditor : ModuleRules
@@ -18,6 +16,9 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Core",
+					"CoreUObject",
+					"EditorSubsystem",
+					"ToolsetCore",
 					"SequencerWidgets"
 				}
 			);
@@ -35,7 +36,8 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"EditorFramework",
 					"UnrealEd",
-					"CoreUObject",
+					"AssetTools",
+					"AsyncFunctionResult",
 					"Engine",
 					"Slate",
 					"SlateCore",
@@ -53,6 +55,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"RHI",
 					"Json",
+					"JsonUtilities",
 					"AssetDefinition",
 					"SkeletalMeshDescription",
 					"ApplicationCore",

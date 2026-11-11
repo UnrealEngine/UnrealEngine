@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-
 namespace UnrealBuildTool.Rules
 {
 	public class NearestNeighborModelEditor : ModuleRules
@@ -11,7 +9,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Core"
+					"Core",
+					"EditorSubsystem"
 				}
 			);
 
@@ -33,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"MLDeformerFrameworkEditor",
 					"NearestNeighborModel",
 					"Projects",
+					"Json",
 					"PropertyEditor",
 					"ToolWidgets",
 					"ComputeFramework",

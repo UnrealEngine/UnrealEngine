@@ -22,7 +22,6 @@ void UNearestNeighborModelInputInfo::ExtractBoneRotations(USkeletalMeshComponent
     {
         const FName BoneName = GetBoneName(Index);
         const int32 SkelMeshBoneIndex = SkelMeshComponent->GetBoneIndex(BoneName);
-        FVector RotationVector = FVector::Zero();
         if(SkelMeshBoneIndex != INDEX_NONE)
         {
             BoneRotations[Index] = BoneTransforms[SkelMeshBoneIndex].GetRotation();

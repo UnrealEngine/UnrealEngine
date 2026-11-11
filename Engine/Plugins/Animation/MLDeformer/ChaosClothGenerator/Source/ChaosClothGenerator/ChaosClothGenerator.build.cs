@@ -25,7 +25,9 @@ public class ChaosClothGenerator : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core"
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -38,6 +40,7 @@ public class ChaosClothGenerator : ModuleRules
 				"ChaosClothAssetEngine",
 				"Engine",
 				"GeometryCache",
+				"Json",
 				"MeshDescription",
 				"MLDeformerFramework",
 				"MLDeformerFrameworkEditor",

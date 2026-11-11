@@ -214,7 +214,6 @@ namespace UE::MLDeformer::TrainingDataProcessor
 				TSharedPtr<FBoneGroupTreeElement> ItemElement = MakeShared<FBoneGroupTreeElement>();
 				ItemElement->Name = BoneName.ToString();
 				ItemElement->TextColor = bBoneHasError ? FSlateColor(ErrorColor) : FSlateColor::UseForeground();
-				ItemElement->GroupBoneIndex = BoneIndex;
 				AddElement(ItemElement, GroupElement);
 
 				bGroupHasError |= bBoneHasError;

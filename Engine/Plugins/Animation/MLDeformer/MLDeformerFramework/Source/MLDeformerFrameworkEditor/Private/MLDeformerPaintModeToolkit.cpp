@@ -154,7 +154,6 @@ namespace UE::MLDeformer
 	void FMLDeformerPaintModeToolkit::RegisterPalettes()
 	{
 		const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
-		const TSharedPtr<FUICommandList> CommandList = GetToolkitCommands();
 	
 		ToolkitSections = MakeShared<FToolkitSections>();
 

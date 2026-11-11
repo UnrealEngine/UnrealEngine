@@ -36,6 +36,7 @@ namespace UE::NeuralMorphModel
 		// FMLDeformerEditorModel overrides.
 		UE_API virtual void Init(const InitSettings& Settings) override;
 		UE_API virtual ETrainingResult Train() override;
+		UE_API virtual bool RegenerateDefaultMasks(int32 HierarchyDepth) override;
 		UE_API virtual void InitInputInfo(UMLDeformerInputInfo* InputInfo) override;
 		UE_API virtual FText GetOverlayText() const override;
 		UE_API virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -51,6 +52,7 @@ namespace UE::NeuralMorphModel
 
 		// FMLDeformerMorphModelEditorModel overrides.
 		UE_API virtual const TArrayView<const float> GetMaskForMorphTarget(int32 MorphTargetIndex) const override;
+		UE_API virtual bool GetCurrentInputMaskWeights(FName InputType, FName InputName, TArray<float>& OutWeights, FString& OutError) override;
 		virtual bool IsInputMaskingSupported() const override	{ return true; }
 		// ~FMLDeformerMorphModelEditorModel overrides.
 

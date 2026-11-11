@@ -30,20 +30,25 @@ namespace UE::DetailPoseModel
 
 	void FDetailPoseModelEditorActor::Tick() const
 	{
-		if (!GeomCacheComponent || !GeomCacheComponent->GetGeometryCache() || !TrackedComponent.IsValid())
+		const UMLDeformerComponent* Component = TrackedComponent.Get();
+		if (!GeomCacheComponent || !Component)
 		{
 			return;
 		}
 
-		const UDetailPoseModelInstance* ModelInstance = Cast<UDetailPoseModelInstance>(TrackedComponent->GetModelInstance());
+		const UGeometryCache* GeomCache = GeomCacheComponent->GetGeometryCache();
+		if (!GeomCache)
+		{
+			return;
+		}
+		const UDetailPoseModelInstance* ModelInstance = Cast<UDetailPoseModelInstance>(Component->GetModelInstance());
 		if (ModelInstance)
 		{
-			const UGeometryCache* GeomCache = GeomCacheComponent->GetGeometryCache();
 			const int32 FrameIndex = ModelInstance->GetBestDetailPoseIndex();
-			if (FrameIndex >= 0 && FrameIndex <= (GeomCache->GetEndFrame() - GeomCache->GetStartFrame() + 1))
+			if (FrameIndex >= 0 && int64(FrameIndex) < (int64(GeomCache->GetEndFrame()) - GeomCache->GetStartFrame() + 1))
 			{
 				GeomCacheComponent->SetManualTick(true);
-				const float NewTimeValue = GeomCacheComponent->GetTimeAtFrame(FrameIndex);
+				const float NewTimeValue = GeomCacheComponent->GetTimeAtFrame(FrameIndex + GeomCache->GetStartFrame());
 				const float CurrentTime = GeomCacheComponent->GetAnimationTime();
 				if (FMath::Abs(NewTimeValue - CurrentTime) > 0.00001f)
 				{

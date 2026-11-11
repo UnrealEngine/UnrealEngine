@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "MLDeformerSampler.h"
+#include "MLDeformerGeomCacheReader.h"
 #include "MLDeformerModel.h"
 #include "MLDeformerGeomCacheHelpers.h"
 #include "UObject/ObjectPtr.h"
@@ -53,6 +54,8 @@ namespace UE::MLDeformer
 
 		/** The geometry cache mesh data reusable buffers. One for each MeshMapping.*/
 		TArray<FGeometryCacheMeshData> GeomCacheMeshDatas;
+
+		FMLDeformerGeomCacheReader GeometryCacheReader;
 
 		/** Geom cache track names for which no mesh can be found inside the skeletal mesh. */
 		TArray<FString> FailedImportedMeshNames; 

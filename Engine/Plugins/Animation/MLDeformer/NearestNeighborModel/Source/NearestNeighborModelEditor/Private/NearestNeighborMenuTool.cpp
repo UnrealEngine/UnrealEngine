@@ -147,7 +147,7 @@ namespace UE::NearestNeighborModel
 				return Params;
 			}
 
-			virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const
+			virtual TSharedPtr<FWorkflowTabFactory> GetTabSummoner(const TSharedRef<FMLDeformerEditorToolkit>& Toolkit) const override
 			{
 				return MakeShared<FTabSummoner>(Tool, Toolkit);
 			}

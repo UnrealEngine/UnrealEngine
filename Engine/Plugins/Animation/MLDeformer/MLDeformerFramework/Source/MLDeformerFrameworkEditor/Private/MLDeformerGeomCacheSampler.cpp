@@ -26,6 +26,7 @@ namespace UE::MLDeformer
 {
 	void FMLDeformerGeomCacheSampler::Init(FMLDeformerEditorModel* InModel, int32 InAnimIndex)
 	{
+		GeometryCacheReader.Reset();
 		FMLDeformerSampler::Init(InModel, InAnimIndex);
 
 		if (!TargetMeshActor)
@@ -46,6 +47,7 @@ namespace UE::MLDeformer
 
 		FMLDeformerGeomCacheTrainingInputAnim* GeomCacheAnim = static_cast<FMLDeformerGeomCacheTrainingInputAnim*>(EditorModel->GetTrainingInputAnim(InAnimIndex));
 		UGeometryCache* GeomCache = GeomCacheAnim->GetGeometryCache();
+		GeometryCacheReader.Init(GeomCache);
 		GeometryCacheComponent->SetGeometryCache(GeomCache);
 		GeometryCacheComponent->SetManualTick(true);
 		GeometryCacheComponent->SetVisibility(false);
@@ -70,17 +72,31 @@ namespace UE::MLDeformer
 		// This will also calculate the skinned positions if the delta space is set to PostSkinning.
 		FMLDeformerSampler::Sample(InAnimFrameIndex);
 		
-		const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent.Get() ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr;
+		if (!SkeletalMeshComponent || !GeometryCacheComponent)
+		{
+			VertexDeltas.Reset();
+			return;
+		}
+		const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset();
 		UGeometryCache* GeometryCache = GeometryCacheComponent->GetGeometryCache();
-		if (SkeletalMeshComponent && SkeletalMesh && GeometryCacheComponent && GeometryCache)
+		if (SkeletalMesh && GeometryCache)
 		{
 			const FTransform& AlignmentTransform = Model->GetAlignmentTransform();
 
 			// For all mesh mappings we found.
 			constexpr int32 LODIndex = 0;
 			const FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+			const FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+			const FSkinWeightVertexBuffer* SkinWeightBufferPtr = SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
+			if (!MeshDescription || !RenderData || !SkinWeightBufferPtr || !RenderData->LODRenderData.IsValidIndex(LODIndex))
+			{
+				VertexDeltas.Reset();
+				return;
+			}
 			const FSkeletalMeshConstAttributes MeshAttributes(*MeshDescription);
 			const FSkeletalMeshAttributes::FSourceGeometryPartVertexOffsetAndCountConstRef GeoPartOffsetAndCounts = MeshAttributes.GetSourceGeometryPartVertexOffsetAndCounts();
+			const FSkeletalMeshLODRenderData& SkelMeshLODData = RenderData->LODRenderData[LODIndex];
+			const FSkinWeightVertexBuffer& SkinWeightBuffer = *SkinWeightBufferPtr;
 			
 			for (int32 MeshMappingIndex = 0; MeshMappingIndex < MeshMappings.Num(); ++MeshMappingIndex)
 			{
@@ -90,19 +106,21 @@ namespace UE::MLDeformer
 				const int32 NumVertices = GeoPartInfo[1];
 				
 				UGeometryCacheTrack* Track = GeometryCache->Tracks[MeshMapping.TrackIndex];
+				if (!Track)
+				{
+					continue;
+				}
 
 				// Sample the mesh data of the geom cache.
 				FGeometryCacheMeshData& GeomCacheMeshData = GeomCacheMeshDatas[MeshMappingIndex];
-				if (!Track->GetMeshDataAtSampleIndex(InAnimFrameIndex, GeomCacheMeshData))
+				if (!GeometryCacheReader.ReadMeshData(Track, InAnimFrameIndex, GeomCacheMeshData))
 				{
 					continue;
 				}
 
 				// Calculate the vertex deltas.
-				const FSkeletalMeshLODRenderData& SkelMeshLODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
-				const FSkinWeightVertexBuffer& SkinWeightBuffer = *SkeletalMeshComponent->GetSkinWeightBuffer(LODIndex);
-
-				ParallelFor(TEXT("GeomCacheSampler_Sample"), NumVertices, 250, [&](int32 VertexIndex)
+				ParallelForTemplate(TEXT("GeomCacheSampler_Sample"), NumVertices, 250,
+					[this, StartImportedVertex, &MeshMapping, &GeomCacheMeshData, &SkelMeshLODData, &SkinWeightBuffer, &AlignmentTransform](int32 VertexIndex)
 				{
 					const int32 SkinnedVertexIndex = StartImportedVertex + VertexIndex;
 					const int32 GeomCacheVertexIndex = MeshMapping.SkelMeshToTrackVertexMap[VertexIndex];
@@ -124,8 +142,7 @@ namespace UE::MLDeformer
 								const FMatrix44f InvSkinningTransform = CalcInverseSkinningTransform(RenderVertexIndex, SkelMeshLODData, SkinWeightBuffer);
 
 								// Calculate the pre-skinning data.
-								const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-								const FVector3f UnskinnedPosition = LODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(RenderVertexIndex);
+								const FVector3f UnskinnedPosition = SkelMeshLODData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(RenderVertexIndex);
 								const FVector3f GeomCacheVertexPos = (FVector3f)AlignmentTransform.TransformPosition((FVector)GeomCacheMeshData.Positions[GeomCacheVertexIndex]);
 								const FVector3f PreSkinningTargetPos = InvSkinningTransform.TransformPosition(GeomCacheVertexPos);
 								Delta = PreSkinningTargetPos - UnskinnedPosition;
@@ -135,8 +152,7 @@ namespace UE::MLDeformer
 								const FVector3f SkinnedVertexPos = SkinnedVertexPositions[SkinnedVertexIndex];
 								const FVector3f GeomCacheVertexPos = (FVector3f)AlignmentTransform.TransformPosition((FVector)GeomCacheMeshData.Positions[GeomCacheVertexIndex]);
 								const FVector3f WorldDelta = GeomCacheVertexPos - SkinnedVertexPos;
-								const FSkeletalMeshLODRenderData& LODData = SkeletalMesh->GetResourceForRendering()->LODRenderData[0];
-								Delta = CalcDualQuaternionDelta(RenderVertexIndex, WorldDelta, LODData, SkinWeightBuffer);
+								Delta = CalcDualQuaternionDelta(RenderVertexIndex, WorldDelta, SkelMeshLODData, SkinWeightBuffer);
 							}
 						}
 						else if (VertexDeltaSpace == EVertexDeltaSpace::PostSkinning)

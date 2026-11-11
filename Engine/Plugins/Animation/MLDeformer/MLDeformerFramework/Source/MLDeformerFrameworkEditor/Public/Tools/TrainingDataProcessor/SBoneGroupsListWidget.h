@@ -52,7 +52,6 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		TWeakPtr<FBoneGroupTreeElement> ParentGroup;
 		FSlateColor TextColor;
 		int32 GroupIndex = INDEX_NONE;
-		int32 GroupBoneIndex = INDEX_NONE;
 	};
 
 

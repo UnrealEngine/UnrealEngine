@@ -54,7 +54,6 @@ namespace UE::NeuralMorphModel
 		TWeakPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup;
 		FSlateColor TextColor;
 		int32 GroupIndex = INDEX_NONE;
-		int32 GroupCurveIndex = INDEX_NONE;
 	};
 
 
