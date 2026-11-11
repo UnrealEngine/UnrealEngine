@@ -100,7 +100,7 @@ bool UMediaPlayer::CanPlaySource(UMediaSource* MediaSource)
 
 bool UMediaPlayer::CanPlayUrl(const FString& Url)
 {
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.CanPlayUrl %ls", *GetFName().ToString(), *Url);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.CanPlayUrl %ls", *GetFName().ToString(), *MediaUtils::RedactURL(Url));
 
 	if (Url.IsEmpty())
 	{
@@ -634,7 +634,7 @@ bool UMediaPlayer::OpenFile(const FString& FilePath)
 {
 	Close();
 
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenFile %ls", *GetFName().ToString(), *FilePath);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenFile %ls", *GetFName().ToString(), *MediaUtils::RedactURL(FilePath));
 
 	EnsurePlaylist();
 
@@ -678,7 +678,7 @@ bool UMediaPlayer::OpenPlaylistIndex(UMediaPlaylist* InPlaylist, int32 Index)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::Redact(MediaSource->GetUrl()));
 		return false;
 	}
 
@@ -706,7 +706,7 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::Redact(MediaSource->GetUrl()));
 		return false;
 	}
 
@@ -714,7 +714,7 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 
 	if (Playlist == nullptr)
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to create playlist on opening media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to create playlist on opening media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::RedactURL(MediaSource->GetUrl()));
 		return false;
 	}
 
@@ -749,7 +749,7 @@ bool UMediaPlayer::OpenUrl(const FString& Url)
 {
 	Close();
 
-	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenUrl %ls", *GetFName().ToString(), *Url);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenUrl %ls", *GetFName().ToString(), *MediaUtils::RedactURL(Url));
 
 	EnsurePlaylist();
 
@@ -1309,7 +1309,7 @@ public:
 			InMediaPlayer->OnMediaEvent().AddRaw(this, &FLatentOpenMediaSourceAction::HandleMediaPlayerEvent);
 			if (!InMediaPlayer->OpenSourceWithOptions(InMediaSource, InOptions))
 			{
-				UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Failed initial open: %ls", *URL);
+				UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Failed initial open: %ls", *MediaUtils::RedactURL(URL));
 				bSawError = true;
 			}
 		}
@@ -1361,28 +1361,28 @@ public:
 	{
 		if (bSawMediaOpenFailed)
 		{
-			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Saw media open failed event. %ls", *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Saw media open failed event. %ls", *MediaUtils::RedactURL(URL));
 			FailedOperation(Response);
 			return;
 		}
 
 		if (!MediaPlayer.IsValid() || MediaPlayer.IsStale())
 		{
-			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player object was deleted. %ls", *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player object was deleted. %ls", *MediaUtils::RedactURL(URL));
 			FailedOperation(Response);
 			return;
 		}
 
 		if (bSawError || MediaPlayer->HasError())
 		{
-			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is in Error state. %ls", *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is in Error state. %ls", *MediaUtils::RedactURL(URL));
 			FailedOperation(Response);
 			return;
 		}
 
 		if (MediaPlayer->IsClosed())
 		{
-			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is closed. %ls", *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is closed. %ls", *MediaUtils::RedactURL(URL));
 			FailedOperation(Response);
 			return;
 		}
@@ -1393,7 +1393,7 @@ public:
 		}
 		else if (MediaPlayer->IsReady())
 		{
-			UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: IsReady() ... %ls", *URL);
+			UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: IsReady() ... %ls", *MediaUtils::RedactURL(URL));
 
 			if (bSawMediaOpened)
 			{
@@ -1401,7 +1401,7 @@ public:
 				{
 					if (bSawSeekCompleted)
 					{
-						UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after seek completed. Success: %d, %ls", OutSuccess, *URL);
+						UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after seek completed. Success: %d, %ls", OutSuccess, *MediaUtils::RedactURL(URL));
 						OutSuccess = true;
 						Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 						return;
@@ -1411,7 +1411,7 @@ public:
 						if (Options.SeekTime < FTimespan::FromSeconds(0) || Options.SeekTime > MediaPlayer->GetDuration())
 						{
 							UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player seeking to time out of bounds. Seek: %ls, Duration: %ls, URL: %ls",
-								*Options.SeekTime.ToString(), *MediaPlayer->GetDuration().ToString(), *URL);
+								*Options.SeekTime.ToString(), *MediaPlayer->GetDuration().ToString(), *MediaUtils::RedactURL(URL));
 							FailedOperation(Response);
 							return;
 						}
@@ -1420,7 +1420,7 @@ public:
 				}
 				else
 				{
-					UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after opened event. Success: %d, %ls", OutSuccess, *URL);
+					UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after opened event. Success: %d, %ls", OutSuccess, *MediaUtils::RedactURL(URL));
 					OutSuccess = true;
 					Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 					return;
@@ -1440,7 +1440,7 @@ public:
 		TimeRemaining -= Response.ElapsedTime();
 		if (TimeRemaining <= 0.0f)
 		{
-			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Timed out. %ls", *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Timed out. %ls", *MediaUtils::RedactURL(URL));
 			FailedOperation(Response);
 			return;
 		}

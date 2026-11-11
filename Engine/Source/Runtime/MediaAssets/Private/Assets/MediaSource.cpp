@@ -4,6 +4,7 @@
 
 #include "IMediaAssetsModule.h"
 #include "MediaAssetsPrivate.h"
+#include "MediaHelpers.h"
 #include "MediaTexture.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/Paths.h"
@@ -95,7 +96,7 @@ UMediaSource* UMediaSource::SpawnMediaSourceForString(const FString& MediaPath, 
 	{
 		if (!MediaSource->Validate())
 		{
-			UE_LOGF(LogMediaAssets, Error, "Failed to validate %ls", *MediaPath);
+			UE_LOGF(LogMediaAssets, Error, "Failed to validate %ls", *MediaUtils::Redact(MediaPath));
 			MediaSource = nullptr;
 		}
 	}

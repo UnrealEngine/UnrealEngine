@@ -1120,13 +1120,13 @@ void FPlaylistReaderDASH::HandleCompletedRequests(const FTimeValue& TimeNow)
 			if (retryInMillisec >= 0)
 			{
 				// Try again
-				LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Failed to download %s (%s) from %s, retrying..."), cr[i]->GetRequestTypeName(), *cr[i]->Url.URL, *req->GetErrorString()));
+				LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Failed to download %s (\"%s\") from %s, retrying..."), cr[i]->GetRequestTypeName(), *cr[i]->Url.URL, *req->GetErrorString()));
 				EnqueueResourceRetryRequest(cr[i], TimeNow + FTimeValue().SetFromMilliseconds(retryInMillisec));
 			}
 			else
 			{
 				// Give up. Notify caller of failure.
-				LogMessage(IInfoLog::ELevel::Error, FString::Printf(TEXT("Failed to download %s (%s) from %s, giving up."), cr[i]->GetRequestTypeName(), *cr[i]->Url.URL, *req->GetErrorString()));
+				LogMessage(IInfoLog::ELevel::Error, FString::Printf(TEXT("Failed to download %s (\"%s\") from %s, giving up."), cr[i]->GetRequestTypeName(), *cr[i]->Url.URL, *req->GetErrorString()));
 				cr[i]->CompleteCallback.ExecuteIfBound(cr[i], false);
 			}
 		}

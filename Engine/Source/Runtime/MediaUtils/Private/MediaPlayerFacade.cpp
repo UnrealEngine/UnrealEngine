@@ -1909,7 +1909,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 
 		if (Factory == nullptr)
 		{
-			UE_LOGF(LogMediaUtils, Error, "Could not find desired player %ls for %ls", *PlayerName.ToString(), *Url);
+			UE_LOGF(LogMediaUtils, Error, "Could not find desired player %ls for %ls", *PlayerName.ToString(), *MediaUtils::RedactURL(Url));
 		}
 
 		return Factory;
@@ -1921,7 +1921,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 	const TArray<IMediaPlayerFactory*>& PlayerFactories = MediaModule->GetPlayerFactories();
 	if (PlayerFactories.Num() == 0)
 	{
-		UE_LOGF(LogMediaUtils, Error, "Cannot play %ls: no media player plug-ins are installed and enabled in this project", *Url);
+		UE_LOGF(LogMediaUtils, Error, "Cannot play %ls: no media player plug-ins are installed and enabled in this project", *MediaUtils::RedactURL(Url));
 		return nullptr;
 	}
 	const TArray<MediaUtils::FMediaPlayerFactoryPlayability> Ranked = MediaUtils::RankPlayerFactories(*MediaModule, Url, Options, false);
@@ -1933,7 +1933,7 @@ IMediaPlayerFactory* FMediaPlayerFacade::GetPlayerFactoryForUrl(const FString& U
 	// No suitable player found!
 	//
 	const FString RunningPlatformName(FPlatformProperties::IniPlatformName());
-	UE_LOGF(LogMediaUtils, Error, "Cannot play %ls, because none of the enabled media player plug-ins support it:", *Url);
+	UE_LOGF(LogMediaUtils, Error, "Cannot play %ls, because none of the enabled media player plug-ins support it:", *MediaUtils::RedactURL(Url));
 	for (IMediaPlayerFactory* Factory : PlayerFactories)
 	{
 		if (Factory->SupportsPlatform(RunningPlatformName))
@@ -2318,7 +2318,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 					UE_LOGF(LogMediaUtils, Error, "Blocking media playback timed out on range [%ls (seq:%d, loop:%d), %ls (seq:%d, loop:%d)]. Disabling it for this playback session. URL:%ls",
 						*TimeRange.GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetLowerBoundValue().GetSequenceIndex(), TimeRange.GetLowerBoundValue().GetLoopIndex(),
 						*TimeRange.GetUpperBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")), TimeRange.GetUpperBoundValue().GetSequenceIndex(), TimeRange.GetUpperBoundValue().GetLoopIndex(),
-						*Url);
+						*MediaUtils::RedactURL(Url));
 					BlockOnRangeDisabled = true;
 					break;
 				}

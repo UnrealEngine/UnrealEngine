@@ -2,6 +2,7 @@
 
 #include "MediaPlaylist.h"
 #include "MediaAssetsPrivate.h"
+#include "MediaHelpers.h"
 
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
@@ -58,7 +59,7 @@ bool UMediaPlaylist::AddUrl(const FString& Url)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to validate URL %ls", *Url);
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate URL %ls", *MediaUtils::Redact(Url));
 
 		return false;
 	}

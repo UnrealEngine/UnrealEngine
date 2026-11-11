@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ElectraPlayer.h"
+#include "MediaHelpers.h"
 #include "ElectraPlayerPrivate.h"
 #include "Misc/Optional.h"
 #include "Misc/SecureHash.h"
@@ -158,56 +159,6 @@ namespace ElectraMediaOptions
 	}
 
 }
-
-//-----------------------------------------------------------------------------
-
-#if UE_BUILD_SHIPPING
-#define HIDE_URLS_FROM_LOG	1
-#else
-#define HIDE_URLS_FROM_LOG	0
-#endif
-
-static FString SanitizeMessage(FString InMessage)
-{
-#if !HIDE_URLS_FROM_LOG
-	return MoveTemp(InMessage);
-#else
-	int32 searchPos = 0;
-	while(1)
-	{
-		static FString SchemeStr(TEXT("://"));
-		static FString DotDotDotStr(TEXT("..."));
-		static FString TermChars(TEXT("'\",; "));
-		int32 schemePos = InMessage.Find(SchemeStr, ESearchCase::IgnoreCase, ESearchDir::FromStart, searchPos);
-		if (schemePos != INDEX_NONE)
-		{
-			schemePos += SchemeStr.Len();
-			// There may be a generic user message following a potential URL that we do not want to clobber.
-			// We search for any next character that tends to end a URL in a user message, like one of ['",; ]
-			int32 EndPos = InMessage.Len();
-			int32 Start = schemePos;
-			while(Start < EndPos)
-			{
-				int32 pos;
-				if (TermChars.FindChar(InMessage[Start], pos))
-				{
-					break;
-				}
-				++Start;
-			}
-			InMessage.RemoveAt(schemePos, Start-schemePos);
-			InMessage.InsertAt(schemePos, DotDotDotStr);
-			searchPos = schemePos + SchemeStr.Len();
-		}
-		else
-		{
-			break;
-		}
-	}
-	return InMessage;
-#endif
-}
-
 
 //-----------------------------------------------------------------------------
 
@@ -693,7 +644,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		SetPlaybackTimeRange(CurrentPlaybackRange);
 	}
 	// Issue load of the playlist.
-	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open(%ls)", PlayerUniqueID, *SanitizeMessage(MediaUrl));
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open(%ls)", PlayerUniqueID, *MediaUtils::RedactURL(MediaUrl));
 	CurrentPlayer->AdaptivePlayer->LoadManifest(MediaUrl);
 
 	return true;
@@ -1260,7 +1211,7 @@ void FElectraPlayer::HandlePlayerEventOpenSource(const FString& URL)
 	PlayerState.State = EMediaState::Preparing;
 	DeferredMediaEvents.Enqueue(EMediaEvent::MediaConnecting);
 
-	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Opening stream at \"%ls\"", PlayerUniqueID, *SanitizeMessage(URL));
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Opening stream at \"%ls\"", PlayerUniqueID, *MediaUtils::RedactURL(URL));
 
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
@@ -1281,7 +1232,7 @@ void FElectraPlayer::HandlePlayerEventOpenSource(const FString& URL)
 
 void FElectraPlayer::HandlePlayerEventReceivedMainPlaylist(const FString& EffectiveURL)
 {
-	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Received main playlist from \"%ls\"", PlayerUniqueID, *SanitizeMessage(EffectiveURL));
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Received main playlist from \"%ls\"", PlayerUniqueID, *MediaUtils::RedactURL(EffectiveURL));
 
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
@@ -1758,7 +1709,7 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 	}
 	if (SegmentDownloadStats.bWasSuccessful)
 	{
-		UE_LOGF(LogElectraPlayer, VeryVerbose, "[%u] Downloaded %ls segment at bitrate %d: Playback time = %.3fs, duration = %.3fs, download time = %.3fs, URL=%ls \"%ls\"", PlayerUniqueID, Electra::GetStreamTypeName(SegmentDownloadStats.StreamType), SegmentDownloadStats.Bitrate, SegmentDownloadStats.PresentationTime, SegmentDownloadStats.Duration, SegmentDownloadStats.TimeToDownload, *SegmentDownloadStats.Range, *SanitizeMessage(SegmentDownloadStats.URL.URL));
+		UE_LOGF(LogElectraPlayer, VeryVerbose, "[%u] Downloaded %ls segment at bitrate %d: Playback time = %.3fs, duration = %.3fs, download time = %.3fs, URL=%ls \"%ls\"", PlayerUniqueID, Electra::GetStreamTypeName(SegmentDownloadStats.StreamType), SegmentDownloadStats.Bitrate, SegmentDownloadStats.PresentationTime, SegmentDownloadStats.Duration, SegmentDownloadStats.TimeToDownload, *SegmentDownloadStats.Range, *MediaUtils::RedactURL(SegmentDownloadStats.URL.URL));
 	}
 	else if (SegmentDownloadStats.bWasAborted)
 	{
@@ -1766,7 +1717,7 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 	}
 	if (!SegmentDownloadStats.bWasSuccessful || SegmentDownloadStats.RetryNumber)
 	{
-		UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls segment download issue (%ls): retry:%d, success:%d, aborted:%d, filler:%d", PlayerUniqueID, Electra::Metrics::GetSegmentTypeString(SegmentDownloadStats.SegmentType), *SegmentDownloadStats.FailureReason, SegmentDownloadStats.RetryNumber, SegmentDownloadStats.bWasSuccessful, SegmentDownloadStats.bWasAborted, SegmentDownloadStats.bInsertedFillerData);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls segment download issue (%ls): retry:%d, success:%d, aborted:%d, filler:%d", PlayerUniqueID, Electra::Metrics::GetSegmentTypeString(SegmentDownloadStats.SegmentType), *MediaUtils::RedactURLSubstrings(SegmentDownloadStats.FailureReason), SegmentDownloadStats.RetryNumber, SegmentDownloadStats.bWasSuccessful, SegmentDownloadStats.bWasAborted, SegmentDownloadStats.bInsertedFillerData);
 
 		if (SegmentDownloadStats.FailureReason.Len())
 		{
@@ -2221,8 +2172,8 @@ void FElectraPlayer::HandlePlayerEventError(const FString& ErrorReason)
 		Statistics.LastError = ErrorReason;
 	}
 	// Note: we do not change Statistics.LastState to something like 'error' because we want to know the state the player was in when it errored.
-	UE_LOGF(LogElectraPlayer, Error, "[%u] ReportError: \"%ls\"", PlayerUniqueID, *SanitizeMessage(ErrorReason));
-	Statistics.AddMessageToHistory(FString::Printf(TEXT("Error: %s"), *SanitizeMessage(ErrorReason)));
+	UE_LOGF(LogElectraPlayer, Error, "[%u] ReportError: \"%ls\"", PlayerUniqueID, *MediaUtils::RedactURLSubstrings(ErrorReason));
+	Statistics.AddMessageToHistory(FString::Printf(TEXT("Error: %s"), *MediaUtils::RedactURLSubstrings(ErrorReason)));
 	FString MessageHistory;
 	for(auto &msg : Statistics.MessageHistoryBuffer)
 	{
@@ -2244,7 +2195,7 @@ void FElectraPlayer::HandlePlayerEventError(const FString& ErrorReason)
 
 void FElectraPlayer::HandlePlayerEventLogMessage(Electra::IInfoLog::ELevel InLogLevel, const FString& InLogMessage, int64 InPlayerWallclockMilliseconds)
 {
-	FString m(SanitizeMessage(InLogMessage));
+	FString m(MediaUtils::RedactURLSubstrings(InLogMessage));
 	switch(InLogLevel)
 	{
 		case Electra::IInfoLog::ELevel::Error:
@@ -2397,7 +2348,7 @@ void FElectraPlayer::LogStatistics()
 		PlayerUniqueID,
 		*FString::Printf(TEXT("%s"), *AnalyticsOSVersion),
 		*AnalyticsGPUType,
-		*SanitizeMessage(Statistics.InitialURL),
+		*MediaUtils::RedactURL(Statistics.InitialURL),
 		Statistics.TimeToLoadMainPlaylist,
 		Statistics.TimeToLoadStreamPlaylists,
 		Statistics.InitialBufferingDuration,
@@ -2437,7 +2388,7 @@ void FElectraPlayer::LogStatistics()
 		Statistics.MaxVideoDropsPerInterval,
 		Statistics.VideoDropIntervalMs,
 		Statistics.VideoNumIntervals ? ((int64)Statistics.VideoNumIntervalsWithDrops * 10000 / Statistics.VideoNumIntervals) / 100.0 : 0.0,
-		*SanitizeMessage(Statistics.CurrentlyActivePlaylistURL),
+		*MediaUtils::RedactURL(Statistics.CurrentlyActivePlaylistURL),
 		Statistics.CurrentlyActiveResolutionWidth,
 		Statistics.CurrentlyActiveResolutionHeight,
 		*Statistics.LastState,
@@ -2447,7 +2398,7 @@ void FElectraPlayer::LogStatistics()
 		Statistics.NumErrTimeouts,
 		Statistics.NumErrConnDrops,
 		Statistics.NumErrOther,
-		*SanitizeMessage(Statistics.LastError)
+		*MediaUtils::RedactURLSubstrings(Statistics.LastError)
 	);
 
 	if (Statistics.LastError.Len())
@@ -2458,7 +2409,7 @@ void FElectraPlayer::LogStatistics()
 			MessageHistory.Append(FString::Printf(TEXT("%8.3f: %s"), msg.TimeSinceStart, *msg.Message));
 			MessageHistory.Append(TEXT("\n"));
 		}
-		UE_LOGF(LogElectraPlayer, Verbose, "Most recent log messages:\n%ls", *MessageHistory);
+		UE_LOGF(LogElectraPlayer, Verbose, "Most recent log messages:\n%ls", *MediaUtils::RedactURLSubstrings(MessageHistory));
 	}
 }
 

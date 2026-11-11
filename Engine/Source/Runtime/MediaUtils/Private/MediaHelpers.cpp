@@ -140,4 +140,158 @@ namespace MediaUtils
 
 		return TEXT("Unknown");
 	}
+
+
+#if UE_BUILD_SHIPPING
+	namespace RedactPrivate
+	{
+		bool IsSchemeChar(TCHAR Char)
+		{
+			return (Char >= TEXT('a') && Char <= TEXT('z')) || (Char >= TEXT('A') && Char <= TEXT('Z')) || (Char >= TEXT('0') && Char <= TEXT('9'))
+				|| Char == TEXT('+') || Char == TEXT('-') || Char == TEXT('.');
+		}
+
+		/**
+		 * Finds the first URL in a text: a "://" with the scheme characters before it, or a "data:" that does not follow a scheme character.
+		 * OutRedactedURL gets a fixed label of a known scheme followed by "...", or only "...". It never contains characters of the text.
+		 */
+		bool FindFirstURL(const FString& Text, int32& OutStartPos, FString& OutRedactedURL)
+		{
+			const int32 SeparatorPos = Text.Find(TEXT("://"), ESearchCase::CaseSensitive);
+			int32 SchemePos = SeparatorPos;
+			while (SchemePos > 0 && IsSchemeChar(Text[SchemePos - 1]))
+			{
+				--SchemePos;
+			}
+
+			int32 DataPos = Text.Find(TEXT("data:"), ESearchCase::IgnoreCase);
+			while (DataPos > 0 && IsSchemeChar(Text[DataPos - 1]))
+			{
+				DataPos = Text.Find(TEXT("data:"), ESearchCase::IgnoreCase, ESearchDir::FromStart, DataPos + 1);
+			}
+
+			if (DataPos != INDEX_NONE && (SeparatorPos == INDEX_NONE || DataPos < SchemePos))
+			{
+				OutStartPos = DataPos;
+				OutRedactedURL = TEXT("data:...");
+				return true;
+			}
+			if (SeparatorPos == INDEX_NONE)
+			{
+				return false;
+			}
+
+			static const TCHAR* const KnownSchemes[] = { TEXT("https"), TEXT("http"), TEXT("file"), TEXT("rtsp"), TEXT("rtmp"), TEXT("srt"), TEXT("udp"), TEXT("ftp") };
+			const int32 SchemeLen = SeparatorPos - SchemePos;
+			OutStartPos = SchemePos;
+			OutRedactedURL = TEXT("...");
+			for (const TCHAR* Scheme : KnownSchemes)
+			{
+				if (FCString::Strlen(Scheme) == SchemeLen && FCString::Strnicmp(*Text + SchemePos, Scheme, SchemeLen) == 0)
+				{
+					OutRedactedURL = FString::Printf(TEXT("%s://..."), Scheme);
+					break;
+				}
+			}
+			return true;
+		}
+	}
+#endif
+
+
+	FString RedactURL(const FString& Url)
+	{
+#if UE_BUILD_SHIPPING
+		// The result is a fixed string, so no part of the input can reach the log. A URL with a known scheme keeps the scheme label.
+		if (Url.IsEmpty())
+		{
+			return Url;
+		}
+
+		int32 StartPos = INDEX_NONE;
+		FString RedactedURL;
+		if (RedactPrivate::FindFirstURL(Url, StartPos, RedactedURL) && StartPos == 0)
+		{
+			return RedactedURL;
+		}
+		return TEXT("...");
+#else
+		return Url;
+#endif
+	}
+
+
+	FString RedactURLSubstrings(const FString& Text)
+	{
+#if UE_BUILD_SHIPPING
+		// A URL ends at the first space or '"'. A valid URL cannot contain them unencoded, so a valid URL is always fully redacted,
+		// and the message text after the URL is kept. Other whitespace does not end it, because a local file path can contain a tab.
+		// A "data:" URL has no "://", so it is found by its scheme.
+		auto IsUrlEnd = [](TCHAR Char)
+		{
+			return Char == TEXT(' ') || Char == TEXT('"');
+		};
+
+		// One pass over the text, so the cost is linear also for a text with many URLs.
+		const int32 Len = Text.Len();
+		FString Result;
+		Result.Reserve(Len);
+		int32 CopyPos = 0;
+		int32 Pos = 0;
+		while (Pos < Len)
+		{
+			int32 PayloadPos = INDEX_NONE;
+			if (Text[Pos] == TEXT(':') && Pos + 2 < Len && Text[Pos + 1] == TEXT('/') && Text[Pos + 2] == TEXT('/'))
+			{
+				PayloadPos = Pos + 3;
+			}
+			else if (Pos + 5 <= Len && FCString::Strnicmp(*Text + Pos, TEXT("data:"), 5) == 0 && (Pos == 0 || !RedactPrivate::IsSchemeChar(Text[Pos - 1])))
+			{
+				PayloadPos = Pos + 5;
+			}
+
+			if (PayloadPos == INDEX_NONE)
+			{
+				++Pos;
+				continue;
+			}
+
+			// Keep the scheme and "://" (or "data:"), and replace the rest of the URL with "...".
+			Result.Append(*Text + CopyPos, PayloadPos - CopyPos);
+			Result.Append(TEXT("..."));
+			Pos = PayloadPos;
+			while (Pos < Len && !IsUrlEnd(Text[Pos]))
+			{
+				++Pos;
+			}
+			CopyPos = Pos;
+		}
+		Result.Append(*Text + CopyPos, Len - CopyPos);
+		return Result;
+#else
+		return Text;
+#endif
+	}
+
+
+	FString Redact(FString InString, const TCHAR* RedactedString)
+	{
+#if UE_BUILD_SHIPPING
+		InString.Empty();
+		InString.Append(RedactedString);
+#endif
+		return MoveTemp(InString);
+	}
+
+
+	FString Redact(FString InString)
+	{
+#if UE_BUILD_SHIPPING
+		for (int32 Index = 0; Index < InString.Len(); ++Index)
+		{
+			InString[Index] = '-';
+		}
+#endif
+		return MoveTemp(InString);
+	}
 }

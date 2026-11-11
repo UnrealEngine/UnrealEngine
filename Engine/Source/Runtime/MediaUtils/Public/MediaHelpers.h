@@ -74,4 +74,46 @@ namespace MediaUtils
 	 * @see EventToString, StateToString
 	 */
 	MEDIAUTILS_API FString TrackTypeToString(EMediaTrackType TrackType);
+
+	/**
+	 * Redact a URL so it is safe to write to the log.
+	 *
+	 * In Shipping builds the result is "<scheme>://..." for a URL with a known scheme (http, https, file, rtsp,
+	 * rtmp, srt, udp, ftp), "data:..." for a data URL, and "..." for any other non-empty string (for example a
+	 * local file path). No part of the input is copied, so the host, path, query and data payload never reach
+	 * the log. Other builds return the input unchanged. Use RedactURLSubstrings for text that contains URLs.
+	 *
+	 * @param Url The URL.
+	 * @return The string to log.
+	 */
+	MEDIAUTILS_API FString RedactURL(const FString& Url);
+
+	/**
+	 * Redact each URL inside a text (for example a player message) so it is safe to write to the log.
+	 *
+	 * In Shipping builds each URL keeps its "scheme://" or "data:", and the rest of the URL up to the next
+	 * space or '"' is replaced with "...". The text around the URLs is kept. Other builds return the
+	 * input unchanged. Use RedactURL for a string that is only a URL.
+	 *
+	 * @param Text The text that can contain URLs.
+	 * @return The string to log.
+	 */
+	MEDIAUTILS_API FString RedactURLSubstrings(const FString& Text);
+
+	/**
+	 * Redact a string by replacing it in shipping builds.
+	 *
+	 * @param InString The string that should be redacted in shipping builds.
+	 * @param RedactedString Replacement for shipping builds.
+	 * @return Redacted string in shipping builds, original string in non shipping builds.
+	 */
+	MEDIAUTILS_API FString Redact(FString InString, const TCHAR* RedactedString);
+
+	/**
+	 * Redact a string by replacing it with '-' characters in shipping builds.
+	 *
+	 * @param InString The string that should be redacted in shipping builds.
+	 * @return Redacted string in shipping builds, original string in non shipping builds.
+	 */
+	MEDIAUTILS_API FString Redact(FString InString);
 }
