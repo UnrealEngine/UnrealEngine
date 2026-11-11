@@ -82,7 +82,13 @@ namespace HordeServer.Agents.Leases
 			public byte[] Payload { get; set; }
 			public LeaseOutcome Outcome { get; set; }
 			public LeaseMetricsDocument? Metrics { get; set; }
-			
+
+			/// <summary>
+			/// Kind of lease, derived from the payload at creation. Null for leases created before this field existed. Not indexed.
+			/// </summary>
+			[BsonIgnoreIfNull]
+			public string? Kind { get; set; }
+
 			[BsonRepresentation(BsonType.Int64)]
 			public LeaseOutcomeReason OutcomeReason { get; set; } = LeaseOutcomeReason.None;
 
@@ -112,6 +118,7 @@ namespace HordeServer.Agents.Leases
 				LogId = logId;
 				StartTime = startTime;
 				Payload = payload;
+				Kind = LeaseKinds.FromPayload(payload);
 			}
 		}
 

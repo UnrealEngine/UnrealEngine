@@ -4,7 +4,14 @@ extern alias HordeAgent;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Sessions;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
+using HordeCommon.Rpc.Tasks;
 using HordeServer.Agents.Leases;
+using HordeServer.Server;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
+using MongoDB.Driver;
 
 namespace HordeServer.Tests.Agents.Leases;
 
@@ -130,6 +137,98 @@ public class LeaseCollectionTests : ComputeTestSetup
 		Assert.IsNull(projected.Metrics);
 		Assert.AreEqual("lease1", projected.Name);
 		Assert.AreEqual(LeaseOutcome.Success, projected.Outcome);
+	}
+
+	[TestMethod]
+	public async Task Kind_FromPayload_Async()
+	{
+		(IMessage Message, string Kind)[] cases =
+		[
+			(new ExecuteJobTask(), "ExecuteJobTask"),
+			(new ComputeTask(), "ComputeTask"),
+			(new ConformTask(), "ConformTask"),
+			(new UpgradeTask(), "UpgradeTask"),
+			(new ShutdownTask(), "ShutdownTask"),
+			(new RestartTask(), "RestartTask"),
+		];
+
+		for (int idx = 0; idx < cases.Length; idx++)
+		{
+			LeaseId id = LeaseId.Parse($"aaaaaaaaaaaaaaaaaaaaaaa{idx}");
+			await CreateLeaseAsync(id, "lease", Any.Pack(cases[idx].Message).ToByteArray());
+
+			ILease? lease = await LeaseCollection.GetAsync(id);
+			Assert.AreEqual(cases[idx].Kind, lease!.Kind);
+
+			lease = (await LeaseCollection.GetManySummariesAsync([id]))[id];
+			Assert.AreEqual(cases[idx].Kind, lease.Kind);
+		}
+
+		Assert.AreEqual("ExecuteJobTask", LeaseKinds.ExecuteJob);
+		Assert.AreEqual("ComputeTask", LeaseKinds.Compute);
+		Assert.AreEqual("ConformTask", LeaseKinds.Conform);
+		Assert.AreEqual("UpgradeTask", LeaseKinds.Upgrade);
+		Assert.AreEqual("ShutdownTask", LeaseKinds.Shutdown);
+		Assert.AreEqual("RestartTask", LeaseKinds.Restart);
+	}
+
+	[TestMethod]
+	public async Task Kind_ForeignMessageType_UsesItsName_Async()
+	{
+		ILease lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1", Any.Pack(new StringValue { Value = "x" }).ToByteArray());
+		Assert.AreEqual("google.protobuf.StringValue", lease.Kind);
+		Assert.AreEqual("google.protobuf.StringValue", (await LeaseCollection.GetAsync(lease.Id))!.Kind);
+	}
+
+	[TestMethod]
+	public async Task Kind_UnparseableOrEmptyPayload_IsNull_Async()
+	{
+		ILease lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "lease1", [1, 2, 3, 4, 5]);
+		Assert.IsNull(lease.Kind);
+		Assert.IsNull((await LeaseCollection.GetAsync(lease.Id))!.Kind);
+
+		lease = await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaab"), "lease2", []);
+		Assert.IsNull(lease.Kind);
+	}
+
+	[TestMethod]
+	public void Kind_TypeUrlEdgeCases()
+	{
+		Assert.AreEqual("ComputeTask", LeaseKinds.FromPayload(new Any { TypeUrl = "type.googleapis.com/ComputeTask" }.ToByteArray()));
+		Assert.AreEqual("ComputeTask", LeaseKinds.FromPayload(new Any { TypeUrl = "type.example.com/a/b/ComputeTask" }.ToByteArray()));
+		Assert.AreEqual("ComputeTask", LeaseKinds.FromPayload(new Any { TypeUrl = "/ComputeTask" }.ToByteArray()));
+		Assert.IsNull(LeaseKinds.FromPayload(new Any { TypeUrl = "type.googleapis.com/" }.ToByteArray()));
+		Assert.IsNull(LeaseKinds.FromPayload(new Any { TypeUrl = "ComputeTask" }.ToByteArray()));
+		Assert.IsNull(LeaseKinds.FromPayload(new Any().ToByteArray()));
+		Assert.IsNull(LeaseKinds.FromPayload([]));
+	}
+
+	[TestMethod]
+	public async Task Kind_StoredAsStringAndOmittedWhenUnknown_Async()
+	{
+		IMongoCollection<BsonDocument> raw = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("Leases");
+
+		await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "known", Any.Pack(new ComputeTask()).ToByteArray());
+		await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaab"), "unknown", [1, 2, 3]);
+
+		BsonDocument known = await raw.Find(Builders<BsonDocument>.Filter.Eq("Name", "known")).FirstAsync();
+		Assert.AreEqual("ComputeTask", known["Kind"].AsString);
+
+		BsonDocument unknown = await raw.Find(Builders<BsonDocument>.Filter.Eq("Name", "unknown")).FirstAsync();
+		Assert.IsFalse(unknown.Contains("Kind"));
+	}
+
+	[TestMethod]
+	public async Task Kind_LegacyDocumentWithoutKind_Deserializes_Async()
+	{
+		IMongoCollection<BsonDocument> raw = ServiceProvider.GetRequiredService<IMongoService>().GetCollection<BsonDocument>("Leases");
+		await CreateLeaseAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"), "legacy", Any.Pack(new ComputeTask()).ToByteArray());
+		await raw.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("Name", "legacy"), Builders<BsonDocument>.Update.Unset("Kind"));
+
+		ILease? lease = await LeaseCollection.GetAsync(LeaseId.Parse("aaaaaaaaaaaaaaaaaaaaaaaa"));
+		Assert.IsNotNull(lease);
+		Assert.IsNull(lease.Kind);
+		Assert.AreEqual("legacy", lease.Name);
 	}
 
 	private Task<ILease> CreateLeaseAsync()

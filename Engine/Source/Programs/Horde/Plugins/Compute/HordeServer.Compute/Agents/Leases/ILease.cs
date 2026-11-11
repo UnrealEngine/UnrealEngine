@@ -72,6 +72,11 @@ namespace HordeServer.Agents.Leases
 		public ReadOnlyMemory<byte> Payload { get; }
 
 		/// <summary>
+		/// Kind of this lease (full protobuf message name of the payload, see LeaseKinds), recorded at creation. Null for leases created before the kind was recorded, or with an unparseable payload.
+		/// </summary>
+		public string? Kind { get; }
+
+		/// <summary>
 		/// Outcome of the lease
 		/// </summary>
 		public LeaseOutcome Outcome { get; }
