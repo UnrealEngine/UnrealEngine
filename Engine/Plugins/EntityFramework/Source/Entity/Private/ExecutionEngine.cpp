@@ -277,11 +277,7 @@ void UWorldExecutionSubsystem::AddPendingPhysicsTransformPush(const UWorld* Worl
 	}
 
 	// One push per node: a second hand-over for the same connector replaces the first
-	Subsystem->PendingPhysicsTransformPushes.RemoveAllSwap([&Connector](const FPendingPhysicsTransformPush& Pending)
-		{
-			return Pending.Connector == Connector;
-		});
-	Subsystem->PendingPhysicsTransformPushes.Add({ FUpdateConnectorWeak(Connector), MoveTemp(Push) });
+	Subsystem->PendingPhysicsTransformPushes.Add(FUpdateConnectorWeak(Connector), MoveTemp(Push));
 }
 
 void UWorldExecutionSubsystem::RemovePendingPhysicsTransformPush(const UWorld* World, const FUpdateConnector& Connector)
@@ -292,10 +288,7 @@ void UWorldExecutionSubsystem::RemovePendingPhysicsTransformPush(const UWorld* W
 		return;
 	}
 
-	Subsystem->PendingPhysicsTransformPushes.RemoveAllSwap([&Connector](const FPendingPhysicsTransformPush& Pending)
-		{
-			return Pending.Connector == Connector;
-		});
+	Subsystem->PendingPhysicsTransformPushes.Remove(FUpdateConnectorWeak(Connector));
 }
 
 void UWorldExecutionSubsystem::PrunePlacedPhysicsTransformPushes()
@@ -314,10 +307,13 @@ void UWorldExecutionSubsystem::PrunePlacedPhysicsTransformPushes()
 	}
 
 	// A placed node is the graph's from now on; a stale connector has no node left to push for
-	PendingPhysicsTransformPushes.RemoveAllSwap([Manager](const FPendingPhysicsTransformPush& Pending)
+	for (auto It = PendingPhysicsTransformPushes.CreateIterator(); It; ++It)
+	{
+		if (!Manager->IsAwaitingPlacement(It.Key()))
 		{
-			return !Manager->IsAwaitingPlacement(Pending.Connector);
-		});
+			It.RemoveCurrent();
+		}
+	}
 }
 
 void UWorldExecutionSubsystem::RunPendingPhysicsTransformPushes()
@@ -329,10 +325,15 @@ void UWorldExecutionSubsystem::RunPendingPhysicsTransformPushes()
 	}
 
 	// Run from a copy: a push is free to add or remove entries
-	TArray<FPendingPhysicsTransformPush, TInlineAllocator<8>> Pushes(PendingPhysicsTransformPushes);
-	for (const FPendingPhysicsTransformPush& Pending : Pushes)
+	TArray<TFunction<void()>, TInlineAllocator<8>> Pushes;
+	Pushes.Reserve(PendingPhysicsTransformPushes.Num());
+	for (const TPair<FUpdateConnectorWeak, TFunction<void()>>& Pending : PendingPhysicsTransformPushes)
 	{
-		Pending.Push();
+		Pushes.Add(Pending.Value);
+	}
+	for (const TFunction<void()>& Push : Pushes)
+	{
+		Push();
 	}
 }
 

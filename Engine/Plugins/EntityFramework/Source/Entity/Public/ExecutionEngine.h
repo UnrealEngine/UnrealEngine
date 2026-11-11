@@ -204,18 +204,13 @@ protected:
 	 * Released before the TransformComputation link it is ordered after, the phase, and the window it anchors to.
 	 */
 	FUpdateConnector PhysicsTransformUpdateLink;
-	/** A push standing in for a PhysicsTransformUpdate node until that node is placed; see AddPendingPhysicsTransformPush. */
-	struct FPendingPhysicsTransformPush
-	{
-		/** The push node's handle, weak so the entry may outlive the node without tripping the connected-at-destruction ensure. */
-		FUpdateConnectorWeak Connector;
-		TFunction<void()> Push;
-	};
 	/**
+	 * Pushes standing in for PhysicsTransformUpdate nodes until they are placed; see AddPendingPhysicsTransformPush.
+	 * Keyed by the push node's handle, weak so the entry may outlive the node without tripping the connected-at-destruction ensure.
 	 * Pruned of placed nodes on every flush and at the end of every frame, so it holds at most the meshes added since
 	 * the last Execute, whether or not a query ran and whether or not the on-query flush is enabled.
 	 */
-	TArray<FPendingPhysicsTransformPush> PendingPhysicsTransformPushes;
+	TMap<FUpdateConnectorWeak, TFunction<void()>> PendingPhysicsTransformPushes;
 
 	/** Drops the pending pushes whose node the graph has taken over, or whose connector went stale; clears everything once the subsystem has no manager. */
 	void PrunePlacedPhysicsTransformPushes();
