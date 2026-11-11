@@ -269,7 +269,7 @@ void UTakeRecorderSources::RebuildRecordedActorsCache()
 
 	for (const UTakeRecorderSource* Source : Sources)
 	{
-		AActor* RecordedActor = nullptr;
+		TObjectPtr<AActor> RecordedActor = nullptr;
 		if (Source && Source->bEnabled && Source->GetRecordedActor(RecordedActor))
 		{
 			// Added even when null, so a query for a null actor matches an enabled source whose actor has not resolved.

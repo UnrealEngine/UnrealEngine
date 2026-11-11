@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "UObject/ObjectPtr.h"
 #include "Textures/SlateIcon.h"
 #include "Serializers/MovieSceneManifestSerialization.h"
 #include "TakeRecorderSources.h"
@@ -297,7 +298,7 @@ public:
 	 * @param OutActor  The actor this source records. Null if this source records no actor, and also if its actor has not resolved.
 	 * @return True if this source records an actor, whether or not that actor has resolved.
 	 */
-	virtual bool GetRecordedActor(AActor*& OutActor) const
+	virtual bool GetRecordedActor(TObjectPtr<AActor>& OutActor) const
 	{
 		OutActor = nullptr;
 		return false;
