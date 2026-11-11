@@ -1877,6 +1877,8 @@ TEMPLATE_TEST_CASE("MutexTests.Contention", "",
 {
 	using namespace std::chrono_literals;
 	using MutexType = TestType;
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
 
 	SECTION("Nested closed contention retries and releases earlier locks")
 	{
@@ -2027,6 +2029,8 @@ TEMPLATE_TEST_CASE("MutexTests.CloseFromOpenContentionRetries", "",
 {
 	using namespace std::chrono_literals;
 	using MutexType = TestType;
+	// Suppress retry logs during deliberate contention.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
 	constexpr bool bIsShared = std::is_same_v<MutexType, UE::FTransactionallySafeSharedMutex> ||
 		std::is_same_v<MutexType, UE::FTransactionallySafeSharedRecursiveMutex>;
 	AUTORTFM_SCOPED_DISABLE_RETRY(); // Disable artificial retries, not CascadingRetryTransaction().

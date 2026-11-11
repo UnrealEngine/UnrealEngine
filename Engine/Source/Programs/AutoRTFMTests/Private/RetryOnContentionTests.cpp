@@ -7,7 +7,7 @@
 // - open code inside a transaction, e.g. a UE_AUTORTFM_OPEN block;
 // - the VerseVM's pattern: TransactThenOpen, StartTransaction() from the open, natives called through Close();
 // - an on-commit handler.
-// Each test reports what it observed with CATCH_WARN before asserting, since a failed REQUIRE ends the process.
+// Each test attaches what it observed with CATCH_INFO, so a failing assertion prints it.
 
 #include "AutoRTFM.h"
 #include "AutoRTFMTestUtils.h"
@@ -15,10 +15,12 @@
 #include "Async/TransactionallySafeMutex.h"
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Tests/EnsureScope.h"
 
 #include <atomic>
 #include <chrono>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -140,12 +142,14 @@ struct FObservations
 		}
 	}
 
-	void Report(const char* What) const
+	std::string Describe(const char* What) const
 	{
-		CATCH_WARN(What << ": body runs " << NumBodyRuns << ", locked-region runs " << NumLockedRegionRuns
+		std::ostringstream Stream;
+		Stream << What << ": body runs " << NumBodyRuns << ", locked-region runs " << NumLockedRegionRuns
 			<< ", exclusion violations " << NumExclusionViolations << ", ensures " << NumEnsures
 			<< ", mutex locked afterwards " << bMutexLockedAfterwards << (Extra.empty() ? "" : ", ") << Extra
-			<< (GEnsureLog.empty() ? "" : "; ensures: ") << GEnsureLog);
+			<< (GEnsureLog.empty() ? "" : "; ensures: ") << GEnsureLog;
+		return Stream.str();
 	}
 };
 
@@ -195,6 +199,8 @@ TEMPLATE_TEST_CASE("RetryOnContention.ClosedLock", "", RETRY_ON_CONTENTION_MUTEX
 {
 	using MutexType = TestType;
 	AUTORTFM_SCOPED_DISABLE_RETRY();
+	// Suppress the mutex's retry log; this test retries on purpose.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
 
 	MutexType Mutex;
 	FObservations Obs;
@@ -224,7 +230,7 @@ TEMPLATE_TEST_CASE("RetryOnContention.ClosedLock", "", RETRY_ON_CONTENTION_MUTEX
 		bHolderTimedOut = Holder.TimedOut();
 	}
 	Obs.bMutexLockedAfterwards = IsMutexLocked(Mutex);
-	Obs.Report("closed lock");
+	CATCH_INFO(Obs.Describe("closed lock"));
 
 	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(!bHolderTimedOut);
@@ -261,7 +267,7 @@ TEMPLATE_TEST_CASE("RetryOnContention.OpenLockInTransaction", "", RETRY_ON_CONTE
 		Obs.NumEnsures = Ensures.GetCount();
 	}
 	Obs.bMutexLockedAfterwards = IsMutexLocked(Mutex);
-	Obs.Report("open lock in transaction");
+	CATCH_INFO(Obs.Describe("open lock in transaction"));
 
 	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(Obs.NumExclusionViolations == 0);
@@ -277,6 +283,8 @@ TEMPLATE_TEST_CASE("RetryOnContention.VMNativeLock", "", RETRY_ON_CONTENTION_MUT
 {
 	using MutexType = TestType;
 	AUTORTFM_SCOPED_DISABLE_RETRY();
+	// Suppress the mutex's retry log; this test retries on purpose.
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogCore, ELogVerbosity::Warning);
 
 	MutexType Mutex;
 	FObservations Obs;
@@ -338,7 +346,7 @@ TEMPLATE_TEST_CASE("RetryOnContention.VMNativeLock", "", RETRY_ON_CONTENTION_MUT
 	Obs.bMutexLockedAfterwards = IsMutexLocked(Mutex);
 	Obs.Extra = "failed natives " + std::to_string(NumFailedNatives) + ", not transactional after native " +
 		std::to_string(NumNotTransactionalAfterNative) + ", first failed native status " + FirstFailedNativeStatus;
-	Obs.Report("VM native lock");
+	CATCH_INFO(Obs.Describe("VM native lock"));
 
 	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(!bHolderTimedOut);
@@ -390,7 +398,7 @@ TEMPLATE_TEST_CASE("RetryOnContention.VMInterpreterLock", "", RETRY_ON_CONTENTIO
 	}
 	Obs.bMutexLockedAfterwards = IsMutexLocked(Mutex);
 	Obs.Extra = "not transactional after lock " + std::to_string(NumNotTransactionalAfterLock);
-	Obs.Report("VM interpreter lock");
+	CATCH_INFO(Obs.Describe("VM interpreter lock"));
 
 	REQUIRE(NumNotTransactionalAfterLock == 0);
 	REQUIRE(Obs.NumExclusionViolations == 0);
@@ -423,7 +431,7 @@ TEMPLATE_TEST_CASE("RetryOnContention.LockInOnCommit", "", RETRY_ON_CONTENTION_M
 		Obs.NumEnsures = Ensures.GetCount();
 	}
 	Obs.bMutexLockedAfterwards = IsMutexLocked(Mutex);
-	Obs.Report("lock in on-commit");
+	CATCH_INFO(Obs.Describe("lock in on-commit"));
 
 	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(Obs.NumLockedRegionRuns == 1);
