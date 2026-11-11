@@ -15,11 +15,7 @@
     <ProjectReference Include="..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
     <ProjectReference Include="..\..\UnrealBuildTool\UnrealBuildTool.csproj" />
     <ProjectReference Include="..\..\AutomationTool\AutomationUtils\AutomationUtils.Automation.csproj" />
-    <ProjectReference Include="..\..\AutomationTool\Scripts\AutomationScripts.Automation.csproj" />
     <ProjectReference Include="..\..\AutomationTool\Gauntlet\Gauntlet.Automation.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="MySql.Data" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Utility\" />
