@@ -114,6 +114,30 @@ void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const b
 	}
 }
 
+void MarkParentForEvaluation(const UTransformableHandle* InParentHandle)
+{
+	if (!IsValid(InParentHandle) || !InParentHandle->IsValid())
+	{
+		return;
+	}
+
+	const USceneComponent* ParentComponent = Cast<USceneComponent>(InParentHandle->GetTarget().Get());
+	if (!ParentComponent)
+	{
+		return;
+	}
+
+	constexpr bool bRecursive = true;
+	if (InParentHandle->IsA<UTransformableComponentHandle>())
+	{
+		MarkComponentForEvaluation(ParentComponent, bRecursive);
+	}
+	else
+	{
+		MarkComponentForEvaluation(ParentComponent->GetAttachParent(), bRecursive);
+	}
+}
+
 FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName)
 {
 	return EvaluateGlobalTransform(InSceneComponent, InSocketName);
