@@ -134,7 +134,8 @@ public sealed class TempStorageTests : IDisposable
 		Assert.IsTrue(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [Key] = "0" }, "1"));
 
 		// Names are matched case-insensitively, as Windows does for the step's child processes
-		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(new Dictionary<string, string> { [Key.ToLowerInvariant()] = "1" }, none, null));
-		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [Key.ToLowerInvariant()] = "1" }, null));
+		const string LowerKey = "ue_horde_disable_extract_flush"; // Lowercase form of HordeEnvKeys.DisableExtractFlush
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(new Dictionary<string, string> { [LowerKey] = "1" }, none, null));
+		Assert.IsFalse(JobExecutor.ShouldFlushExtractedFiles(none, new Dictionary<string, string> { [LowerKey] = "1" }, null));
 	}
 }
