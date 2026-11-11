@@ -142,7 +142,7 @@ FMetaHumanStyleSet::FMetaHumanStyleSet()
 	// Authentication Menu
 	Set("MetaHumanSDKEditor.AuthenticationMenuFont", FCoreStyle::GetDefaultFontStyle("Bold", 8));
 
-	FButtonStyle AuthenticationMenuButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("MetaHumanAuthenticationMenu"));
+	FButtonStyle AuthenticationMenuButtonStyle;
 	AuthenticationMenuButtonStyle.SetNormal(FSlateRoundedBoxBrush(FLinearColor::Transparent, 8.f));
 	AuthenticationMenuButtonStyle.SetHovered(FSlateRoundedBoxBrush(FLinearColor(.02f, .02f, .02f, 1.f), 8.f));
 	AuthenticationMenuButtonStyle.SetPressed(FSlateRoundedBoxBrush(FLinearColor(.02f, .02f, .02f, 1.f), 8.f));
