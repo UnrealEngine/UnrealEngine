@@ -179,6 +179,21 @@ struct FPlayCheckPlayerInputs
 	TArray<FPlayCheckDriveInput> Inputs;
 };
 
+/** One player's own route, for DriveAlongPath's PlayerRoutes. */
+USTRUCT()
+struct FPlayCheckPlayerRoute
+{
+	GENERATED_BODY()
+
+	/** The player's number, as its PIE window title shows it. */
+	UPROPERTY()
+	int32 Player = INDEX_NONE;
+
+	/** That player's points in the order walked: world locations at feet height, each with an optional radius. */
+	UPROPERTY()
+	TArray<FPlayCheckRoutePoint> Points;
+};
+
 /** One player's drive, started by a call that drove one or several players. */
 USTRUCT()
 struct FPlayCheckPlayerDrive
@@ -363,7 +378,8 @@ public:
 /**
  * Plays the player in the running game through the project's own input (Enhanced Input actions, keys, legacy mappings)
  * for a budget of frames or world seconds, on one or several players, so a PlayCheck capture shows real gameplay.
- * Also aims the view at a target, waits on frames, checks a clear path, plays montages and sets time dilation. Prefer
+ * Also aims the view at a target, walks a character along a route, waits on frames, checks a clear path, plays montages
+ * and sets time dilation. Prefer
  * it to InputToolset when filming: captures record what it sends. In the editor, read the PlayCheck skill
  * (AgentSkillToolset) first.
  */
@@ -509,9 +525,62 @@ public:
 		int32 Frames = 120, const FString& Action = TEXT(""), const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
+	 * Walks a player's character along world points through the project's own 2D move input (the move role), steering a little ahead on the
+	 * path every tick and sending the move relative to the control yaw as it stands. It never sets the control rotation, never moves the pawn
+	 * itself and never jumps. A point is reached within its radius with the feet within the character's step height of its height, or once
+	 * passed; steps up to the step height and walking down to a lower point just work; Speed 1 runs at full speed and less walks. To sprint
+	 * or crouch while it walks, HoldInput that action alongside it as a second drive. The look: what the camera shows is the game's own
+	 * (its controller decides how the view follows the pawn), so pick what the route does with the look input -- Travel (the default) turns
+	 * the view toward where it walks at most 6 degrees a tick, as AimAt turns it, for following the walk from the player's camera; Keep sends
+	 * no look input, so the character strafes or turns itself as the game makes it, for a fixed heading or a camera the game drives; Target
+	 * holds the view on lookTarget (an actor) or lookLocation, one of which it needs, for staging a shot. Starts on the next tick and returns
+	 * at once. WaitForDrive completes once it stands on the ground within the last point's radius and will come to rest there (it brakes
+	 * until it will), and fails with a report when it stalls, never assisting it: no progress over StallSeconds; blocked by something taller
+	 * than the step height (named, with the height of its top);
+	 * 3 m off its path, or fallen below it; moved by something else; its move ignored, or not read as (right, forward); or out of time.
+	 * GetRouteStatus gives the points reached, the events and that report, while it walks and after; UpdateRoute changes the points;
+	 * ReleaseInputs cancels it. Points are WORLD coordinates at FEET height (a navmesh path's points are), so points laid out in a level
+	 * placed turned or moved must be transformed first. A Character with CharacterMovement only. Its move and look are refused to other
+	 * drives while it walks, and it is refused a move or look a running drive holds. Pass exactly one of Points and PlayerRoutes.
+	 * @param Points The route, in walking order, e.g. [{location: {x: 1200, y: 0, z: 0}}, {location: {x: 1200, y: 800, z: 32}, radius: 40}]; given with Players, each player walks it.
+	 * @param Options How to walk it, every field optional: look (Travel, Keep or Target; Default is Travel), lookTarget (an actor's object name) or lookLocation for Target, speed (more than 0, at most 1: 1 is full speed), acceptRadius (0 is the capsule radius + 30), finalRadius (0 is acceptRadius), stallSeconds (2), timeoutSeconds (0 is twice the walk at the speed asked plus 10, at most 300), moveAction and lookAction when a role is ambiguous.
+	 * @param Players Player numbers as ListPlayers reports them, each walking Points from the same frame; empty walks the first client. Only with Points.
+	 * @param PlayerRoutes Per player: its number and its own points, e.g. [{player: 1, points: [...]}, {player: 2, points: [...]}], all starting on the same frame.
+	 * @return The started drives, one per player; pass a DriveId to WaitForDrive, GetRouteStatus or UpdateRoute.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Points = "", CPP_Default_Options = "", CPP_Default_Players = "",
+		CPP_Default_PlayerRoutes = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted DriveAlongPath(const TOptional<TArray<FPlayCheckRoutePoint>>& Points = TOptional<TArray<FPlayCheckRoutePoint>>(),
+		const TOptional<FPlayCheckRouteOptions>& Options = TOptional<FPlayCheckRouteOptions>(), const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(),
+		const TOptional<TArray<FPlayCheckPlayerRoute>>& PlayerRoutes = TOptional<TArray<FPlayCheckPlayerRoute>>());
+
+	/**
+	 * Replaces the points a running DriveAlongPath route has left, walked from the first of them (one the character already stands at is
+	 * reached on the next tick): to re-plan around something, or to walk a long route in parts. The drive, its timeout and its input go on
+	 * unbroken, and its progress is measured afresh. Refused for a drive that has ended or is not a route.
+	 * @param DriveId The route's drive id, as DriveAlongPath returned it.
+	 * @param Points The new points in walking order, world coordinates at feet height, as DriveAlongPath takes them.
+	 * @return True once the route walks the new points.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static bool UpdateRoute(int32 DriveId, const TArray<FPlayCheckRoutePoint>& Points);
+
+	/**
+	 * Reports a DriveAlongPath route, while it walks and after it ends: its state (Walking, Arrived, Stalled, TimedOut, Cancelled,
+	 * Failed), the point it walks to and how many it reached, where the character's feet are and how fast it goes, every point reached
+	 * with its frame, and a stall's report: the reason, where it stopped, the point it was walking to, the floor under it and what blocks
+	 * the way. Starts and changes nothing.
+	 * @param DriveId The route's drive id, as DriveAlongPath returned it.
+	 * @return The route's status.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckRouteStatus GetRouteStatus(int32 DriveId);
+
+	/**
 	 * Completes once a drive's last input frame has ticked -- at once when it already finished. Fails if the
 	 * drive was cancelled or interfered with, released by the safety ceiling (input still held after 7200 frames
-	 * and 240 real seconds), or play ended under it.
+	 * and 240 real seconds; a route's scales with its timeout), or play ended under it; an aim that ends off target
+	 * and a route that stalls or times out fail too.
 	 * @param DriveId The id a drive tool returned; it names its player.
 	 * @return The frames and world seconds the drive covered, and the player it ran on.
 	 */

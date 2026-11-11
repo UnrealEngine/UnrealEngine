@@ -4,6 +4,8 @@
 #include "PlayCheckModule.h"
 #include "Application/ThrottleManager.h"
 #include "CollisionQueryParams.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/ShapeComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "EnhancedActionKeyMapping.h"
@@ -81,9 +83,119 @@ namespace PlayCheckDrive
 	// Ticks in a row an axis asked for a visible turn and the view did not turn, after which it counts as held (a pitch clamp).
 	constexpr int32 AimStalledTicks = 3;
 
+	// Routes. Pure pursuit steers toward the point this far ahead along the path: a quarter second of the speed it walks at, within these
+	// bounds.
+	constexpr double RouteLookAheadSeconds = 0.25;
+	constexpr double RouteMinLookAhead = 100.0;
+	constexpr double RouteMaxLookAhead = 250.0;
+
+	// Travel turns the view toward the path this far ahead, at least, so it turns into a corner before the walk does; Travel and Target hold
+	// still within the tolerance.
+	constexpr double RouteLookPointDistance = 300.0;
+	constexpr double RouteLookToleranceDegrees = 2.0;
+
+	// The default AcceptRadius is the collision shape's radius plus this.
+	constexpr double RouteAcceptRadiusMargin = 30.0;
+
+	// Slack on the step height when the feet are compared with a point's height, for the gap a movement keeps above a floor.
+	constexpr double RouteHeightSkin = 5.0;
+
+	// A point passed between ticks is reached within this much travel beside its leg, beyond twice the shape's radius.
+	constexpr double RoutePassedTravelSeconds = 0.1;
+
+	// A corner sharper than this is never taken as passed from the leg after it, which doubles back over the one before.
+	constexpr double RouteHairpinDegrees = 120.0;
+
+	// A corner sharper than this slows the walk as it comes up, to this fraction of its speed at the sharpest: a character turns over about
+	// 1/GroundFriction seconds, so a sharp corner taken at speed swings wide.
+	constexpr double RouteCornerSlowDegrees = 45.0;
+	constexpr double RouteCornerMinSpeedFraction = 0.4;
+
+	// Over StallSeconds, the walk must cover at least this fraction of the ground its move input asked for.
+	constexpr double RouteMinProgressFraction = 0.3;
+
+	// Farther than this from its leg, horizontally, is off the route.
+	constexpr double RouteMaxLateralError = 300.0;
+
+	// Moving toward where it steers at under this fraction of the speed asked for, for this long, sends a sweep ahead for what blocks it.
+	constexpr double RoutePinnedSpeedFraction = 0.25;
+	constexpr double RoutePinnedSeconds = 0.5;
+
+	// A tick that moved the pawn more than twice what its speed carries, plus this, moved it some other way.
+	constexpr double RouteTeleportMargin = 100.0;
+
+	// World seconds, over at least RouteMinJudgedTicks ticks, a move was sent that the pawn took no acceleration from, or accelerated more
+	// than RouteMismatchDegrees away from.
+	constexpr double RouteIgnoredMoveSeconds = 0.15;
+	constexpr double RouteMismatchedMoveSeconds = 0.15;
+	constexpr int32 RouteMinJudgedTicks = 3;
+	constexpr double RouteMismatchDegrees = 60.0;
+
+	// A move under this fraction of the input the route pushes is too small to judge the game's response to (it is easing off).
+	constexpr double RouteMinJudgedMoveFraction = 0.3;
+
+	// The default timeout: the path's length at the speed asked this many times over, plus some seconds.
+	constexpr double RouteTimeoutFactor = 2.0;
+	constexpr double RouteTimeoutSlackSeconds = 10.0;
+
+	// A fall is allowed the time a fall from where it began to the lowest point left would take, plus this.
+	constexpr double RouteFallMarginSeconds = 1.0;
+
+	// The blocker's top is looked for this far above the step height.
+	constexpr double RouteBlockerProbeHeight = 400.0;
+
+	// The ground under a point is looked for this far down, for the note on a point in the air.
+	constexpr double RouteGroundProbeDepth = 1000.0;
+
+	// The largest radius a point or a route takes.
+	constexpr double MaxRouteRadius = 10000.0;
+
+	// How many finished routes keep their status for GetRouteStatus, and how many events a route keeps.
+	constexpr int32 MaxFinishedRoutes = 32;
+	constexpr int32 MaxRouteEvents = 512;
+
 	double DegreesBetween(const FVector& FirstDirection, const FVector& SecondDirection)
 	{
 		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FirstDirection | SecondDirection, -1.0, 1.0)));
+	}
+
+	double DegreesBetween2D(const FVector2D& First, const FVector2D& Second)
+	{
+		return DegreesBetween(FVector(First.GetSafeNormal(), 0.0), FVector(Second.GetSafeNormal(), 0.0));
+	}
+
+	// How far a character moving at Speed slides to a stop with no move input, CharacterMovement braking it by Friction times its speed and
+	// by Deceleration: Speed/Friction - (Deceleration/Friction^2) ln(1 + Friction Speed/Deceleration). With nothing braking it, a second's travel.
+	double StopDistance(const double Speed, const double Friction, const double Deceleration)
+	{
+		if (Speed <= 0.0)
+		{
+			return 0.0;
+		}
+		if (Friction <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Deceleration > UE_KINDA_SMALL_NUMBER ? Speed * Speed / (2.0 * Deceleration) : Speed;
+		}
+		if (Deceleration <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Speed / Friction;
+		}
+		return Speed / Friction - Deceleration / (Friction * Friction) * FMath::Loge(1.0 + Friction * Speed / Deceleration);
+	}
+
+	// Where on an actor a view is turned to: the middle of its root shape (a character's capsule, a mesh), which animation does not move;
+	// for a root with no shape, the middle of all its parts; for an actor with none, its location.
+	FVector AimPointOf(const AActor& Actor)
+	{
+		const UPrimitiveComponent* const RootShape = Cast<UPrimitiveComponent>(Actor.GetRootComponent());
+		if (RootShape != nullptr && !RootShape->Bounds.BoxExtent.IsNearlyZero())
+		{
+			return RootShape->Bounds.Origin;
+		}
+		FVector BoundsOrigin;
+		FVector BoundsExtent;
+		Actor.GetActorBounds(false, BoundsOrigin, BoundsExtent);
+		return BoundsExtent.IsNearlyZero() ? Actor.GetActorLocation() : BoundsOrigin;
 	}
 
 	const TCHAR* const PlayEndedError = TEXT("play ended, or the world changed, before it finished");
@@ -1440,10 +1552,35 @@ namespace PlayCheckDrive
 }
 
 // ============================================================================
-// Aims: the look steered every tick until the view is on its target.
+// Steering: a drive that sets what its channels send every tick -- an aim, or a route.
 // ============================================================================
 
-struct FPlayCheckDriveManager::FAim
+struct FPlayCheckDriveManager::FSteering
+{
+	virtual ~FSteering() = default;
+
+	// Called by Advance once the tick has been recorded and before any channel sends its next value. False, with the reason, when the
+	// drive cannot go on.
+	virtual bool Advance(const FDrive& Drive, int64 Frame, FString& OutError) = 0;
+
+	// Its goal is met, or it gave up without failing the drive: its channels stop now.
+	virtual bool IsStopping() const = 0;
+
+	// Why a drive whose channels have all finished, its last advance on Frame, failed; empty when it met its goal.
+	virtual FString DescribeEnd(const FDrive& Drive, int64 Frame) = 0;
+
+	// What the drive's result says beyond what its channels say.
+	virtual void AddToResult(const FDrive& Drive, FPlayCheckDriveResult& OutResult) const = 0;
+
+	// The drive has ended as Outcome says; Error is empty exactly when it completed.
+	virtual void OnEnded(const FDrive& Drive, EOutcome Outcome, const FString& Error) {}
+
+	virtual FRoute* AsRoute() { return nullptr; }
+};
+
+// The look an aim or a route steers: how far a unit of each axis turns the view, learned from how the view turns, and the values that
+// close the angle to what the view is turned toward.
+struct FPlayCheckDriveManager::FLookSteer
 {
 	// Yaw or pitch: how far a unit of its look value turns the view, as measured, and the value set for the next tick.
 	struct FAxis
@@ -1468,8 +1605,21 @@ struct FPlayCheckDriveManager::FAim
 		int32 StalledTicks = 0;
 	};
 
-	// Reads the view and the target as the last tick left them. False, with the reason, once there is nothing to aim with or at.
-	bool Measure(FRotator& OutViewRotation, FString& OutError);
+	// Takes the look channels PrepareInjection made from FirstChannel on: the look action's one, or the MouseX and MouseY keys' two.
+	void Bind(const FDrive& Drive, int32 FirstChannel, const UInputAction* Action);
+
+	// Reads the view as the last tick left it, and the angle to AimPoint. False, with the reason, once there is nothing to turn.
+	bool Measure(const FVector& AimPoint, FRotator& OutViewRotation, FString& OutError);
+
+	// The same toward a heading: the view's yaw turned to WantedYaw, its pitch left as it is.
+	bool MeasureHeading(double WantedYaw, FRotator& OutViewRotation, FString& OutError);
+
+	// Whether the world ticked unpaused since the last call. A frame it did not tick (play paused in the editor), or ticked paused, which
+	// runs no look bindings, read nothing that was sent: nothing is learned from it.
+	bool ConsumeWorldTick(const UWorld& World);
+
+	// Whether the look's channels still send what is set.
+	bool IsSteering() const;
 
 	// Learns each axis's degrees per unit from the turn the view made for the value the tick that just ran carried.
 	void Learn(const FRotator& ViewRotation);
@@ -1478,30 +1628,16 @@ struct FPlayCheckDriveManager::FAim
 	void Steer();
 	void SetValues(double YawValue, double PitchValue);
 
-	// Called by Advance once the tick has been recorded and before any channel sends its next value. False, with the reason, when
-	// the aim cannot go on; bStopping says it is on target and its channels stop now.
-	bool Advance(const FDrive& Drive, int64 Frame, FString& OutError);
-
-	bool IsOnTarget() const { return ErrorDegrees >= 0.0 && ErrorDegrees <= ToleranceDegrees; }
-
-	// On target, and still within the tolerance a tick from now, with the target moving on as it did over the last tick, were the view
-	// to turn on as it did (input a game smooths, or a camera that lags, carries it on after the look stops); and, when a tick follows
-	// the stop before the drive ends, were the view to stop there.
-	bool IsSettledOnTarget(const FRotator& ViewRotation) const;
-
-	// Why a drive that ended off target failed, FramesUsed ticks after it started.
-	FString DescribeMiss(int64 FramesUsed) const;
-
 	// Why an axis is no use: probed up to AimMaxLookValue without the view turning.
 	FString DescribeUnresponsive(const FAxis& Axis) const;
 
-	// What the aim measured of the game's look, for the result's notes.
+	// What was measured of the game's look, for the result's notes.
 	FString DescribeResponse() const;
 
 	TWeakObjectPtr<APlayerController> Controller;
-	TWeakObjectPtr<const AActor> TargetActor;
-	bool bTargetsActor = false;
-	FVector TargetLocation = FVector::ZeroVector;
+
+	// What the log calls the look, and what its messages call the target.
+	FString Label;
 	FString TargetName;
 	double ToleranceDegrees = 1.0;
 
@@ -1521,22 +1657,296 @@ struct FPlayCheckDriveManager::FAim
 	double AngleLeft[2] = { 0.0, 0.0 };
 	FRotator WantedRotation = FRotator::ZeroRotator;
 
-	// The point aimed at and the pawn's location as last measured, and the yaw and pitch the target moved across the view over the
-	// last tick by its own motion and the pawn's, which the next value leads it by.
+	// The point aimed at and the pawn's location as last measured (or the heading wanted), and the yaw and pitch the target moved across
+	// the view over the last tick by its own motion and the pawn's, which the next value leads it by.
 	TOptional<FVector> LastAimPoint;
 	TOptional<FVector> LastPawnLocation;
+	TOptional<double> LastWantedYaw;
 	double TargetTurn[2] = { 0.0, 0.0 };
+
+	// The world's real clock at the last advance: a frame the world did not tick (play paused in the editor) carries no turn to learn from.
+	double LastWorldRealSeconds = 0.0;
+};
+
+// ============================================================================
+// Aims: the look steered every tick until the view is on its target.
+// ============================================================================
+
+struct FPlayCheckDriveManager::FAim : FSteering
+{
+	// The point aimed at, as the last tick left it. False, with the reason, once there is nothing to aim with or at.
+	bool ResolveAimPoint(FVector& OutAimPoint, FString& OutError) const;
+
+	// False, with the reason, when the aim cannot go on; bStopping says it is on target and its channels stop now.
+	virtual bool Advance(const FDrive& Drive, int64 Frame, FString& OutError) override;
+	virtual bool IsStopping() const override { return bStopping; }
+
+	// The view as the aim's last tick left it decides: off target, its frames ran out, or the view turned away once its look stopped.
+	virtual FString DescribeEnd(const FDrive& Drive, int64 Frame) override;
+
+	// What the aim measured tells a later look how far a value turns the view in this game.
+	virtual void AddToResult(const FDrive& Drive, FPlayCheckDriveResult& OutResult) const override;
+
+	bool IsOnTarget() const { return Look.ErrorDegrees >= 0.0 && Look.ErrorDegrees <= Look.ToleranceDegrees; }
+
+	// On target, and still within the tolerance a tick from now, with the target moving on as it did over the last tick, were the view
+	// to turn on as it did (input a game smooths, or a camera that lags, carries it on after the look stops); and, when a tick follows
+	// the stop before the drive ends, were the view to stop there.
+	bool IsSettledOnTarget(const FRotator& ViewRotation) const;
+
+	// Why a drive that ended off target failed, FramesUsed ticks after it started.
+	FString DescribeMiss(int64 FramesUsed) const;
+
+	FLookSteer Look;
+	TWeakObjectPtr<const AActor> TargetActor;
+	bool bTargetsActor = false;
+	FVector TargetLocation = FVector::ZeroVector;
 
 	// The drive's last advance comes a tick after the stop, when the look's input queues a tick ahead (a key, or forced input queued
 	// after the world tick), so the result reads the view a tick later.
 	bool bTrailingTick = true;
 
-	// The world's real clock at the last advance: a frame the world did not tick (play paused in the editor) carries no turn to learn from.
-	double LastWorldRealSeconds = 0.0;
-
 	// On target: the channels stop, and the frame it was first found there.
 	bool bStopping = false;
 	int64 OnTargetFrame = INDEX_NONE;
+};
+
+// ============================================================================
+// Routes: a pawn's move steered along world points, and its look as asked.
+// ============================================================================
+
+// A pawn as the tick that just ran left it, read live: what every pawn has, then what its movement model reads.
+struct FPlayCheckDriveManager::FRouteSense
+{
+	// The bottom of its collision shape, the shape's horizontal radius and half its height, and the control rotation.
+	FVector Feet = FVector::ZeroVector;
+	double ShapeRadius = 0.0;
+	double ShapeHalfHeight = 0.0;
+	FRotator ControlRotation = FRotator::ZeroRotator;
+
+	// From its movement model, which reads them once the fields above are filled. FloorZ is the floor it stands on, the feet when it has
+	// none; bGrounded says it is settled where a walk can end (on the ground, for a walking model); HeightTolerance is how far from a point's
+	// height its feet may be and still reach it (a walker's step height and the gap it keeps above a floor).
+	double FloorZ = 0.0;
+	double HeightTolerance = 0.0;
+	FVector Velocity = FVector::ZeroVector;
+	FVector Acceleration = FVector::ZeroVector;
+	double Speed = 0.0;
+	bool bGrounded = false;
+	bool bFalling = false;
+	FString ModeName;
+	double StepHeight = 0.0;
+	double MaxSpeed = 0.0;
+	double MinAnalogSpeed = 0.0;
+	double GravityZ = 0.0;
+
+	// Where the pawn would come to rest were it sent no move from now on, as its movement brakes.
+	FVector StopPoint = FVector::ZeroVector;
+};
+
+// What a route reads of how its pawn moves beyond what every pawn has, and how it composes the move it sends: everything that depends on the
+// kind of movement the pawn has. Make picks one when the route is prepared, and a pawn none reads is refused there.
+struct FPlayCheckDriveManager::FRouteMovement
+{
+	virtual ~FRouteMovement() = default;
+
+	// The model for Pawn's movement, or null with the reason.
+	static TUniquePtr<FRouteMovement> Make(const APawn& Pawn, FString& OutReason);
+
+	// Whether Action can carry the move this model composes; false with the reason.
+	virtual bool CanSendMove(const UInputAction& Action, FString& OutReason) const = 0;
+
+	// The move action's value that sends the pawn toward WorldDirection at Magnitude, 0..1, with the control rotation as it stands, and the
+	// world direction and size of move it means (a walker's has no height).
+	virtual FVector ComposeMove(const FVector& WorldDirection, double Magnitude, const FRotator& ControlRotation, FVector& OutWorldMove) const = 0;
+
+	// How the move action's value is read, for a report that the game reads it otherwise.
+	virtual const TCHAR* DescribeMoveConvention() const = 0;
+
+	// Fills the movement part of Sense, once SensePawn has filled the rest.
+	virtual void Sense(FRouteSense& OutSense) const = 0;
+
+	// Whether the pawn stands on floors, so a point well above the ground under it can never be reached.
+	virtual bool StandsOnFloors() const = 0;
+
+	// The floor under the pawn, for a report.
+	virtual void DescribeFloor(FPlayCheckRouteStall& OutReport) const = 0;
+
+	// Whether a surface a sweep hit is one the pawn moves up rather than into.
+	virtual bool IsWalkable(const FHitResult& Hit) const = 0;
+
+	// The collision query the pawn's own movement makes.
+	virtual void InitCollisionParams(FCollisionQueryParams& OutQueryParams, FCollisionResponseParams& OutResponseParams) const = 0;
+};
+
+// A Character's CharacterMovement: it walks and falls, steps up to MaxStepHeight, brakes by friction and deceleration, and reads its move as
+// (right, forward) relative to the control yaw, as the third-person template and Lyra do.
+struct FPlayCheckDriveManager::FCharacterRouteMovement : FRouteMovement
+{
+	virtual bool CanSendMove(const UInputAction& Action, FString& OutReason) const override;
+	virtual FVector ComposeMove(const FVector& WorldDirection, double Magnitude, const FRotator& ControlRotation, FVector& OutWorldMove) const override;
+	virtual const TCHAR* DescribeMoveConvention() const override { return TEXT("(right, forward) relative to the control yaw"); }
+	virtual void Sense(FRouteSense& OutSense) const override;
+	virtual bool StandsOnFloors() const override { return true; }
+	virtual void DescribeFloor(FPlayCheckRouteStall& OutReport) const override;
+	virtual bool IsWalkable(const FHitResult& Hit) const override;
+	virtual void InitCollisionParams(FCollisionQueryParams& OutQueryParams, FCollisionResponseParams& OutResponseParams) const override;
+
+	// Its CharacterMovement, which a Character has from its construction; the route checks the character is alive before reading it.
+	const UCharacterMovementComponent& GetMovement() const;
+
+	TWeakObjectPtr<const ACharacter> Character;
+};
+
+struct FPlayCheckDriveManager::FRoute : FSteering
+{
+	// The world seconds, the distance left along the route and the travel its move had asked for in all, at one tick.
+	struct FProgressSample
+	{
+		double WorldSeconds = 0.0;
+		double Remaining = 0.0;
+		double AskedTravel = 0.0;
+	};
+
+	virtual bool Advance(const FDrive& Drive, int64 Frame, FString& OutError) override;
+	virtual bool IsStopping() const override { return bArrived; }
+
+	// Its budget ran out (or the safety ceiling cut it short) before it arrived: a timeout, reported as a stall is.
+	virtual FString DescribeEnd(const FDrive& Drive, int64 Frame) override;
+	virtual void AddToResult(const FDrive& Drive, FPlayCheckDriveResult& OutResult) const override;
+	virtual void OnEnded(const FDrive& Drive, EOutcome Outcome, const FString& Error) override;
+	virtual FRoute* AsRoute() override { return this; }
+
+	// Reads the pawn: its collision shape and control rotation, then its movement model. False, with the reason, once it is no longer the
+	// pawn the route walks.
+	bool SensePawn(FRouteSense& OutSense, FString& OutReason) const;
+
+	// Takes Points as the points left, their radii resolved, walked from the first with its leg starting at the feet.
+	void TakePoints(TConstArrayView<FPlayCheckRoutePoint> Points, const FRouteSense& Sense);
+
+	// UpdateRoute: the points left replaced. False, with the reason, once the pawn is no longer the route's.
+	bool Replace(const FDrive& Drive, TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError);
+
+	// Sets the move and the look for the next tick, from the start; called once the drive is prepared. False, with the reason, when the
+	// look cannot turn toward what it is asked to.
+	bool Start(const UWorld& World, const FRouteSense& Sense, FString& OutError);
+
+	bool IsFinal(const int32 Index) const { return Index == Status.Points.Num() - 1; }
+
+	// Whether the leg after point Index climbs or drops more than the feet may be off a point's height: a stair, a ramp or a ledge.
+	bool ChangesHeightAfter(const int32 Index, const FRouteSense& Sense) const
+	{
+		return !IsFinal(Index) && FMath::Abs(Status.Points[Index + 1].Location->Z - Status.Points[Index].Location->Z) > Sense.HeightTolerance;
+	}
+
+	// Whether point Index is reached: the feet near it horizontally, within the step height of its height, anywhere along the way they moved
+	// from InOutSweptFrom over the tick that just ran, or, but for the last point, passed along its leg. The last point needs the pawn settled
+	// (on the ground, when it walks) within its radius, and its stop there too. Once reached, InOutSweptFrom is where the feet met it, so the
+	// next point is looked for only along the way they went on from there.
+	bool IsReached(int32 Index, const FRouteSense& Sense, FVector& InOutSweptFrom) const;
+
+	// The length left along the route from the feet: to the point it walks to, then along every leg after it.
+	double RemainingLength(const FVector& Feet) const;
+
+	// How far along the leg it walks the feet are, 0..1, measured horizontally.
+	double AlongLeg(const FVector& Feet) const;
+
+	// Distance on from the feet's place along the leg it walks, across the legs after it. With bKeepCorners, not round a corner until the
+	// feet are within its radius, and never into a leg that climbs or drops more than the step height, so the walk cuts no corner wider
+	// than a point's radius and meets a stair or a ramp lined up with it.
+	FVector PointAlongPath(const FRouteSense& Sense, double Distance, bool bKeepCorners) const;
+
+	// Sets the move the next tick carries, through the movement model, and the heading Travel turns toward.
+	void Steer(const FRouteSense& Sense);
+
+	// The look for the next tick, as LookMode asks. False, with the reason, when it cannot go on.
+	bool AdvanceLook(const FDrive& Drive, FString& OutError);
+
+	// The checks that stall a walk not in the air. False, with the report as OutError, on a stall.
+	bool CheckSettled(const FDrive& Drive, int64 Frame, const FRouteSense& Sense, double WorldDelta, double WorldSeconds, FString& OutError);
+
+	// Sweeps the pawn's own collision shape, its step height left out, ahead along Heading, and fills the report's blocker.
+	void SweepAhead(const FRouteSense& Sense, const FVector& Heading, FPlayCheckRouteStall& OutReport) const;
+
+	// What blocks the way ahead, as SweepAhead found it, and how high its top is against the step height.
+	FString DescribeBlocker(const FPlayCheckRouteStall& Report, const FRouteSense& Sense) const;
+
+	// The report of the walk as it stands, for Reason, with Why saying what happened, and its words.
+	FPlayCheckRouteStall MakeReport(int64 Frame, const FRouteSense& Sense, const TCHAR* Reason, const FString& Why) const;
+	FString DescribeReport(const FPlayCheckRouteStall& Report, const FString& Why) const;
+
+	// Records a stall as State, its report the drive's error in OutError: the event and the log, with the move and the look stopped. Returns
+	// false, for Advance to fail the drive with.
+	bool StallWalk(const FDrive& Drive, FPlayCheckRouteStall&& Report, EPlayCheckRouteState State, FString& OutError);
+
+	void AddEvent(EPlayCheckRouteEventKind Kind, int32 PointIndex, int64 Frame, const FVector& Position, const FString& Text = FString());
+
+	// The status as it stands, with the pawn as last read.
+	FPlayCheckRouteStatus GetStatus(const FDrive& Drive) const;
+
+	// The speed the pawn moves at for a move of Magnitude, as CharacterMovement turns analog input into speed.
+	static double AskedSpeed(const FRouteSense& Sense, double Magnitude);
+
+	TWeakObjectPtr<APawn> Pawn;
+	TWeakObjectPtr<APlayerController> Controller;
+	TUniquePtr<FRouteMovement> Movement;
+
+	// The move channel.
+	PlayCheckDrive::FInjectedActionInput* Move = nullptr;
+
+	// The look as resolved, and the look Travel and Target steer; Target's actor, or, when it has none, its location.
+	EPlayCheckRouteLook LookMode = EPlayCheckRouteLook::Keep;
+	FLookSteer Look;
+	TWeakObjectPtr<const AActor> LookActor;
+	bool bLooksAtActor = false;
+	FVector LookLocation = FVector::ZeroVector;
+
+	// Target's actor went: no look input is sent from then on.
+	bool bLookTargetLost = false;
+
+	double AcceptRadius = 0.0;
+	double FinalRadius = 0.0;
+	double SpeedFraction = 1.0;
+	double StallSeconds = 2.0;
+
+	// Status.Points are the points as it walks them, radii resolved; Status.CurrentPoint the one it walks to, from LegStart.
+	FPlayCheckRouteStatus Status;
+	FVector LegStart = FVector::ZeroVector;
+
+	// The pawn as the last advance read it, for the next one and for a status after it has gone.
+	FRouteSense LastSense;
+	double LastWorldSeconds = 0.0;
+
+	// The move sent for the next tick, as the move action's value and as the world direction and magnitude it meant, and the same for the
+	// tick that just ran.
+	FVector SentMove = FVector::ZeroVector;
+	FVector SentWorldMove = FVector::ZeroVector;
+	FVector CarriedMove = FVector::ZeroVector;
+	FVector CarriedWorldMove = FVector::ZeroVector;
+
+	// The yaw Travel turns the view toward.
+	double HeadingYaw = 0.0;
+
+	// Progress over the stall window, which the travel its moves asked for is measured against.
+	TArray<FProgressSample> Progress;
+	double AskedTravel = 0.0;
+
+	double PinnedSeconds = 0.0;
+	double IgnoredMoveSeconds = 0.0;
+	int32 IgnoredMoveTicks = 0;
+	double MismatchedMoveSeconds = 0.0;
+	int32 MismatchedMoveTicks = 0;
+
+	// Falling: when it began, and how long a fall from there could last.
+	bool bFalling = false;
+	double FallStartWorldSeconds = 0.0;
+	double FallLimitSeconds = 0.0;
+
+	bool bArrived = false;
+
+	// Notes for the result: a look the game does not turn, a look target gone.
+	bool bNotedUnresponsiveLook = false;
+	TArray<FString> Notes;
 };
 
 // ============================================================================
@@ -1568,8 +1978,13 @@ struct FPlayCheckDriveManager::FDrive
 	FPlayCheckPlayerRef Player;
 	TArray<TUniquePtr<FChannel>> Channels;
 
-	// Set for an aim, which steers every channel the drive holds.
-	TUniquePtr<FAim> Aim;
+	// Set for an aim or a route, which steers every channel the drive holds.
+	TUniquePtr<FSteering> Steering;
+
+	// The safety ceiling: input still held once the drive has spanned more than this many frames AND real seconds is released. A route's
+	// is scaled to its own budget.
+	int64 CeilingFrames = MaxDriveFrames;
+	double CeilingRealSeconds = MaxDriveRealSeconds;
 	int64 StartFrame = 0;
 	int64 LastFrame = 0;
 	double StartSeconds = 0.0;
@@ -1619,37 +2034,28 @@ struct FPlayCheckDriveManager::FDeferredRelease
 	bool bSent = false;
 };
 
-bool FPlayCheckDriveManager::FAim::Measure(FRotator& OutViewRotation, FString& OutError)
+void FPlayCheckDriveManager::FLookSteer::Bind(const FDrive& Drive, const int32 FirstChannel, const UInputAction* const Action)
+{
+	if (Action != nullptr)
+	{
+		LookAction = static_cast<PlayCheckDrive::FInjectedActionInput*>(Drive.Channels[FirstChannel].Get());
+		Axes[0] = { .Name = TEXT("yaw"), .InputName = FString::Printf(TEXT("%s x"), *Action->GetName()) };
+		Axes[1] = { .Name = TEXT("pitch"), .InputName = FString::Printf(TEXT("%s y"), *Action->GetName()) };
+		return;
+	}
+	YawKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[FirstChannel].Get());
+	PitchKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[FirstChannel + 1].Get());
+	Axes[0] = { .Name = TEXT("yaw"), .InputName = YawKey->Name };
+	Axes[1] = { .Name = TEXT("pitch"), .InputName = PitchKey->Name };
+}
+
+bool FPlayCheckDriveManager::FLookSteer::Measure(const FVector& AimPoint, FRotator& OutViewRotation, FString& OutError)
 {
 	const APlayerController* const LiveController = Controller.Get();
 	if (LiveController == nullptr)
 	{
-		OutError = TEXT("the player controller it aimed went away");
+		OutError = TEXT("the player controller whose view it turned went away");
 		return false;
-	}
-	FVector AimPoint = TargetLocation;
-	if (bTargetsActor)
-	{
-		const AActor* const Actor = TargetActor.Get();
-		if (!IsValid(Actor))
-		{
-			OutError = FString::Printf(TEXT("%s, the actor it aimed at, is gone (destroyed, or its level streamed out)"), *TargetName);
-			return false;
-		}
-		// The middle of its root shape (a character's capsule, a mesh), which animation does not move; for a root with no shape, the
-		// middle of all its parts; for an actor with none, its location.
-		const UPrimitiveComponent* const RootShape = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
-		if (RootShape != nullptr && !RootShape->Bounds.BoxExtent.IsNearlyZero())
-		{
-			AimPoint = RootShape->Bounds.Origin;
-		}
-		else
-		{
-			FVector BoundsOrigin;
-			FVector BoundsExtent;
-			Actor->GetActorBounds(false, BoundsOrigin, BoundsExtent);
-			AimPoint = BoundsExtent.IsNearlyZero() ? Actor->GetActorLocation() : BoundsOrigin;
-		}
 	}
 	// The view as the camera manager last updated it: where the player's window looks from, which a camera rig may offset from the pawn.
 	FVector ViewLocation;
@@ -1678,19 +2084,43 @@ bool FPlayCheckDriveManager::FAim::Measure(FRotator& OutViewRotation, FString& O
 	return true;
 }
 
-bool FPlayCheckDriveManager::FAim::IsSettledOnTarget(const FRotator& ViewRotation) const
+bool FPlayCheckDriveManager::FLookSteer::MeasureHeading(const double WantedYaw, FRotator& OutViewRotation, FString& OutError)
 {
-	if (!IsOnTarget())
+	const APlayerController* const LiveController = Controller.Get();
+	if (LiveController == nullptr)
 	{
+		OutError = TEXT("the player controller whose view it turned went away");
 		return false;
 	}
-	const FVector TargetNext = FRotator(WantedRotation.Pitch + TargetTurn[1], WantedRotation.Yaw + TargetTurn[0], 0.0).Vector();
-	const FVector ViewTurnedOn = FRotator(ViewRotation.Pitch + LastTurn[1], ViewRotation.Yaw + LastTurn[0], 0.0).Vector();
-	return (!bTrailingTick || PlayCheckDrive::DegreesBetween(ViewRotation.Vector(), TargetNext) <= ToleranceDegrees)
-		&& PlayCheckDrive::DegreesBetween(ViewTurnedOn, TargetNext) <= ToleranceDegrees;
+	FVector ViewLocation;
+	LiveController->GetPlayerViewPoint(ViewLocation, OutViewRotation);
+	WantedRotation = FRotator(FRotator::NormalizeAxis(OutViewRotation.Pitch), WantedYaw, 0.0);
+	AngleLeft[0] = FRotator::NormalizeAxis(WantedYaw - OutViewRotation.Yaw);
+	AngleLeft[1] = 0.0;
+	ErrorDegrees = FMath::Abs(AngleLeft[0]);
+	// A heading that turns as the path bends is led by its last tick's turn, as a moving target is.
+	TargetTurn[0] = FRotator::NormalizeAxis(WantedYaw - LastWantedYaw.Get(WantedYaw));
+	TargetTurn[1] = 0.0;
+	LastWantedYaw = WantedYaw;
+	return true;
 }
 
-void FPlayCheckDriveManager::FAim::Learn(const FRotator& ViewRotation)
+bool FPlayCheckDriveManager::FLookSteer::ConsumeWorldTick(const UWorld& World)
+{
+	const double WorldRealSeconds = World.GetRealTimeSeconds();
+	const bool bWorldTicked = WorldRealSeconds != LastWorldRealSeconds && !World.IsPaused();
+	LastWorldRealSeconds = WorldRealSeconds;
+	return bWorldTicked;
+}
+
+bool FPlayCheckDriveManager::FLookSteer::IsSteering() const
+{
+	return LookAction != nullptr
+		? LookAction->State == FChannel::EState::Running
+		: YawKey->State == FChannel::EState::Running || PitchKey->State == FChannel::EState::Running;
+}
+
+void FPlayCheckDriveManager::FLookSteer::Learn(const FRotator& ViewRotation)
 {
 	const double Turned[2] = { FRotator::NormalizeAxis(ViewRotation.Yaw - LastViewRotation.Yaw), FRotator::NormalizeAxis(ViewRotation.Pitch - LastViewRotation.Pitch) };
 	LastViewRotation = ViewRotation;
@@ -1710,7 +2140,7 @@ void FPlayCheckDriveManager::FAim::Learn(const FRotator& ViewRotation)
 			if (bVisible)
 			{
 				Axis.DegreesPerUnit = Turned[AxisIndex] / Axis.Value;
-				UE_LOGF(LogPlayCheck, Log, "aim at %ls: %ls %g turned the view %.3f degrees of %ls, so %.4g degrees per unit", *TargetName, *Axis.InputName,
+				UE_LOGF(LogPlayCheck, Log, "%ls: %ls %g turned the view %.3f degrees of %ls, so %.4g degrees per unit", *Label, *Axis.InputName,
 					Axis.Value, Turned[AxisIndex], Axis.Name, Axis.DegreesPerUnit);
 				continue;
 			}
@@ -1725,11 +2155,11 @@ void FPlayCheckDriveManager::FAim::Learn(const FRotator& ViewRotation)
 			if (Axis.Probe >= PlayCheckDrive::AimMaxLookValue)
 			{
 				Axis.bUnresponsive = true;
-				UE_LOGF(LogPlayCheck, Log, "aim at %ls: %ls; the axis is left alone", *TargetName, *DescribeUnresponsive(Axis));
+				UE_LOGF(LogPlayCheck, Log, "%ls: %ls; the axis is left alone", *Label, *DescribeUnresponsive(Axis));
 				continue;
 			}
 			Axis.Probe = FMath::Min(Axis.Probe * PlayCheckDrive::AimProbeGrowth, PlayCheckDrive::AimMaxLookValue);
-			UE_LOGF(LogPlayCheck, Verbose, "aim at %ls: %ls %g turned the view %.3f degrees of %ls, too little to measure; probing with %g", *TargetName,
+			UE_LOGF(LogPlayCheck, Verbose, "%ls: %ls %g turned the view %.3f degrees of %ls, too little to measure; probing with %g", *Label,
 				*Axis.InputName, Axis.Value, Turned[AxisIndex], Axis.Name, Axis.Probe);
 			continue;
 		}
@@ -1750,7 +2180,7 @@ void FPlayCheckDriveManager::FAim::Learn(const FRotator& ViewRotation)
 	}
 }
 
-void FPlayCheckDriveManager::FAim::Steer()
+void FPlayCheckDriveManager::FLookSteer::Steer()
 {
 	double Values[2] = { 0.0, 0.0 };
 	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
@@ -1775,7 +2205,7 @@ void FPlayCheckDriveManager::FAim::Steer()
 	SetValues(Values[0], Values[1]);
 }
 
-void FPlayCheckDriveManager::FAim::SetValues(const double YawValue, const double PitchValue)
+void FPlayCheckDriveManager::FLookSteer::SetValues(const double YawValue, const double PitchValue)
 {
 	Axes[0].Value = YawValue;
 	Axes[1].Value = PitchValue;
@@ -1789,100 +2219,7 @@ void FPlayCheckDriveManager::FAim::SetValues(const double YawValue, const double
 	PitchKey->Value = PitchValue;
 }
 
-bool FPlayCheckDriveManager::FAim::Advance(const FDrive& Drive, const int64 Frame, FString& OutError)
-{
-	FRotator ViewRotation;
-	if (!Measure(ViewRotation, OutError))
-	{
-		return false;
-	}
-	const bool bSteering = LookAction != nullptr
-		? LookAction->State == FChannel::EState::Running
-		: YawKey->State == FChannel::EState::Running || PitchKey->State == FChannel::EState::Running;
-	// The world did not tick (play paused in the editor), or ticked paused, which runs no look bindings: nothing sent was read, so
-	// nothing is learned, and no value is held over it, or the ones sent meanwhile would pile up for the tick that reads them.
-	const UWorld* const World = Drive.World.Get();
-	check(World);
-	const double WorldRealSeconds = World->GetRealTimeSeconds();
-	const bool bWorldTicked = WorldRealSeconds != LastWorldRealSeconds && !World->IsPaused();
-	LastWorldRealSeconds = WorldRealSeconds;
-	if (!bWorldTicked)
-	{
-		if (bSteering && !bStopping)
-		{
-			SetValues(0.0, 0.0);
-		}
-		return true;
-	}
-	Learn(ViewRotation);
-	if (bStopping || !bSteering)
-	{
-		return true;
-	}
-	if (IsSettledOnTarget(ViewRotation))
-	{
-		SetValues(0.0, 0.0);
-		bStopping = true;
-		OnTargetFrame = Frame;
-		UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: on target on frame %lld, %.2f degrees from %ls after %lld frame(s)", Drive.Id, Drive.Player.Number,
-			Frame, ErrorDegrees, *TargetName, Frame - Drive.StartFrame);
-		return true;
-	}
-	// An axis that does not turn the view is left alone while the other closes the angle; with none left that can, the aim fails now.
-	const FAxis* Unresponsive = nullptr;
-	bool bAnyAxisTurns = false;
-	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
-	{
-		if (FMath::Abs(AngleLeft[AxisIndex]) <= 0.5 * ToleranceDegrees)
-		{
-			continue;
-		}
-		if (Axes[AxisIndex].bUnresponsive)
-		{
-			Unresponsive = &Axes[AxisIndex];
-		}
-		else
-		{
-			bAnyAxisTurns = true;
-		}
-	}
-	if (Unresponsive != nullptr && !bAnyAxisTurns)
-	{
-		OutError = FString::Printf(TEXT("%s; it stopped %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)"), *DescribeUnresponsive(*Unresponsive),
-			ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], ToleranceDegrees);
-		return false;
-	}
-	Steer();
-	UE_LOGF(LogPlayCheck, Verbose, "drive %d on player %d: frame %lld, %.2f degrees from %ls (yaw %.2f, pitch %.2f left); next %ls %g, %ls %g", Drive.Id,
-		Drive.Player.Number, Frame, ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], *Axes[0].InputName, Axes[0].Value, *Axes[1].InputName, Axes[1].Value);
-	return true;
-}
-
-FString FPlayCheckDriveManager::FAim::DescribeMiss(const int64 FramesUsed) const
-{
-	if (OnTargetFrame != INDEX_NONE)
-	{
-		return FString::Printf(TEXT("it was on target on frame %lld, but the view was %.2f degrees from %s (yaw %.2f, pitch %.2f) once its look input ")
-			TEXT("stopped -- the target moved on, or something other than the look turns the view (camera lag or smoothing, the game itself)"), OnTargetFrame,
-			ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1]);
-	}
-	FString Stalled;
-	for (const FAxis& Axis : Axes)
-	{
-		if (Axis.bUnresponsive)
-		{
-			Stalled += FString::Printf(TEXT("; %s"), *DescribeUnresponsive(Axis));
-		}
-		else if (Axis.StalledTicks >= PlayCheckDrive::AimStalledTicks)
-		{
-			Stalled += FString::Printf(TEXT("; the view stopped turning in %s, as at a limit the game holds it to"), Axis.Name);
-		}
-	}
-	return FString::Printf(TEXT("its %lld frame(s) ran out %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)%s -- give it more frames or a ")
-		TEXT("wider tolerance"), FramesUsed, ErrorDegrees, *TargetName, AngleLeft[0], AngleLeft[1], ToleranceDegrees, *Stalled);
-}
-
-FString FPlayCheckDriveManager::FAim::DescribeUnresponsive(const FAxis& Axis) const
+FString FPlayCheckDriveManager::FLookSteer::DescribeUnresponsive(const FAxis& Axis) const
 {
 	const APlayerController* const LiveController = Controller.Get();
 	check(LiveController);
@@ -1896,7 +2233,7 @@ FString FPlayCheckDriveManager::FAim::DescribeUnresponsive(const FAxis& Axis) co
 		LiveController->IsLookInputIgnored() ? TEXT("; the controller ignores look input (IgnoreLookInput)") : TEXT(""), *ViewHint);
 }
 
-FString FPlayCheckDriveManager::FAim::DescribeResponse() const
+FString FPlayCheckDriveManager::FLookSteer::DescribeResponse() const
 {
 	TArray<FString> Measured;
 	for (const FAxis& Axis : Axes)
@@ -1906,6 +2243,1007 @@ FString FPlayCheckDriveManager::FAim::DescribeResponse() const
 			: FString::Printf(TEXT("%s not measured (%s)"), Axis.Name, *Axis.InputName));
 	}
 	return FString::Printf(TEXT("look response measured: %s"), *FString::Join(Measured, TEXT(", ")));
+}
+
+bool FPlayCheckDriveManager::FAim::ResolveAimPoint(FVector& OutAimPoint, FString& OutError) const
+{
+	if (!Look.Controller.IsValid())
+	{
+		OutError = TEXT("the player controller it aimed went away");
+		return false;
+	}
+	OutAimPoint = TargetLocation;
+	if (!bTargetsActor)
+	{
+		return true;
+	}
+	const AActor* const Actor = TargetActor.Get();
+	if (!IsValid(Actor))
+	{
+		OutError = FString::Printf(TEXT("%s, the actor it aimed at, is gone (destroyed, or its level streamed out)"), *Look.TargetName);
+		return false;
+	}
+	OutAimPoint = PlayCheckDrive::AimPointOf(*Actor);
+	return true;
+}
+
+bool FPlayCheckDriveManager::FAim::IsSettledOnTarget(const FRotator& ViewRotation) const
+{
+	if (!IsOnTarget())
+	{
+		return false;
+	}
+	const FVector TargetNext = FRotator(Look.WantedRotation.Pitch + Look.TargetTurn[1], Look.WantedRotation.Yaw + Look.TargetTurn[0], 0.0).Vector();
+	const FVector ViewTurnedOn = FRotator(ViewRotation.Pitch + Look.LastTurn[1], ViewRotation.Yaw + Look.LastTurn[0], 0.0).Vector();
+	return (!bTrailingTick || PlayCheckDrive::DegreesBetween(ViewRotation.Vector(), TargetNext) <= Look.ToleranceDegrees)
+		&& PlayCheckDrive::DegreesBetween(ViewTurnedOn, TargetNext) <= Look.ToleranceDegrees;
+}
+
+bool FPlayCheckDriveManager::FAim::Advance(const FDrive& Drive, const int64 Frame, FString& OutError)
+{
+	FVector AimPoint;
+	FRotator ViewRotation;
+	if (!ResolveAimPoint(AimPoint, OutError) || !Look.Measure(AimPoint, ViewRotation, OutError))
+	{
+		return false;
+	}
+	const bool bSteering = Look.IsSteering();
+	// Nothing sent was read over a frame the world did not tick, so nothing is learned, and no value is held over it, or the ones sent
+	// meanwhile would pile up for the tick that reads them.
+	const UWorld* const World = Drive.World.Get();
+	check(World);
+	if (!Look.ConsumeWorldTick(*World))
+	{
+		if (bSteering && !bStopping)
+		{
+			Look.SetValues(0.0, 0.0);
+		}
+		return true;
+	}
+	Look.Learn(ViewRotation);
+	if (bStopping || !bSteering)
+	{
+		return true;
+	}
+	if (IsSettledOnTarget(ViewRotation))
+	{
+		Look.SetValues(0.0, 0.0);
+		bStopping = true;
+		OnTargetFrame = Frame;
+		UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: on target on frame %lld, %.2f degrees from %ls after %lld frame(s)", Drive.Id, Drive.Player.Number,
+			Frame, Look.ErrorDegrees, *Look.TargetName, Frame - Drive.StartFrame);
+		return true;
+	}
+	// An axis that does not turn the view is left alone while the other closes the angle; with none left that can, the aim fails now.
+	const FLookSteer::FAxis* Unresponsive = nullptr;
+	bool bAnyAxisTurns = false;
+	for (int32 AxisIndex = 0; AxisIndex < 2; ++AxisIndex)
+	{
+		if (FMath::Abs(Look.AngleLeft[AxisIndex]) <= 0.5 * Look.ToleranceDegrees)
+		{
+			continue;
+		}
+		if (Look.Axes[AxisIndex].bUnresponsive)
+		{
+			Unresponsive = &Look.Axes[AxisIndex];
+		}
+		else
+		{
+			bAnyAxisTurns = true;
+		}
+	}
+	if (Unresponsive != nullptr && !bAnyAxisTurns)
+	{
+		OutError = FString::Printf(TEXT("%s; it stopped %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)"), *Look.DescribeUnresponsive(*Unresponsive),
+			Look.ErrorDegrees, *Look.TargetName, Look.AngleLeft[0], Look.AngleLeft[1], Look.ToleranceDegrees);
+		return false;
+	}
+	Look.Steer();
+	UE_LOGF(LogPlayCheck, Verbose, "drive %d on player %d: frame %lld, %.2f degrees from %ls (yaw %.2f, pitch %.2f left); next %ls %g, %ls %g", Drive.Id,
+		Drive.Player.Number, Frame, Look.ErrorDegrees, *Look.TargetName, Look.AngleLeft[0], Look.AngleLeft[1], *Look.Axes[0].InputName, Look.Axes[0].Value,
+		*Look.Axes[1].InputName, Look.Axes[1].Value);
+	return true;
+}
+
+FString FPlayCheckDriveManager::FAim::DescribeEnd(const FDrive& Drive, const int64 Frame)
+{
+	return IsOnTarget() ? FString() : DescribeMiss(Frame - Drive.StartFrame);
+}
+
+FString FPlayCheckDriveManager::FAim::DescribeMiss(const int64 FramesUsed) const
+{
+	if (OnTargetFrame != INDEX_NONE)
+	{
+		return FString::Printf(TEXT("it was on target on frame %lld, but the view was %.2f degrees from %s (yaw %.2f, pitch %.2f) once its look input ")
+			TEXT("stopped -- the target moved on, or something other than the look turns the view (camera lag or smoothing, the game itself)"), OnTargetFrame,
+			Look.ErrorDegrees, *Look.TargetName, Look.AngleLeft[0], Look.AngleLeft[1]);
+	}
+	FString Stalled;
+	for (const FLookSteer::FAxis& Axis : Look.Axes)
+	{
+		if (Axis.bUnresponsive)
+		{
+			Stalled += FString::Printf(TEXT("; %s"), *Look.DescribeUnresponsive(Axis));
+		}
+		else if (Axis.StalledTicks >= PlayCheckDrive::AimStalledTicks)
+		{
+			Stalled += FString::Printf(TEXT("; the view stopped turning in %s, as at a limit the game holds it to"), Axis.Name);
+		}
+	}
+	return FString::Printf(TEXT("its %lld frame(s) ran out %.2f degrees from %s (yaw %.2f, pitch %.2f left, tolerance %g)%s -- give it more frames or a ")
+		TEXT("wider tolerance"), FramesUsed, Look.ErrorDegrees, *Look.TargetName, Look.AngleLeft[0], Look.AngleLeft[1], Look.ToleranceDegrees, *Stalled);
+}
+
+void FPlayCheckDriveManager::FAim::AddToResult(const FDrive& Drive, FPlayCheckDriveResult& OutResult) const
+{
+	OutResult.AimErrorDegrees = Look.ErrorDegrees;
+	const FString Response = Look.DescribeResponse();
+	UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d ended %.2f degrees from its target; %ls", Drive.Id, *Drive.Description, Drive.Player.Number,
+		Look.ErrorDegrees, *Response);
+	OutResult.Notes.Add(Response);
+}
+
+TUniquePtr<FPlayCheckDriveManager::FRouteMovement> FPlayCheckDriveManager::FRouteMovement::Make(const APawn& Pawn, FString& OutReason)
+{
+	// Each kind of movement a route can read is one case here.
+	const ACharacter* const Character = Cast<ACharacter>(&Pawn);
+	const UCharacterMovementComponent* const CharacterMovement = Character != nullptr ? Character->GetCharacterMovement() : nullptr;
+	if (CharacterMovement != nullptr)
+	{
+		// The walking model reads a character on its feet or in the air; one swimming, flying or in a mode of the game's own moves otherwise.
+		if (CharacterMovement->IsSwimming() || CharacterMovement->IsFlying() || CharacterMovement->MovementMode == MOVE_Custom)
+		{
+			OutReason = FString::Printf(TEXT("%s is %s, which a route does not walk -- it walks a Character on its feet; wait for it to land, or drive it ")
+				TEXT("with HoldInput or DriveInputs"), *Pawn.GetName(), *CharacterMovement->GetMovementName());
+			return nullptr;
+		}
+		TUniquePtr<FCharacterRouteMovement> Model = MakeUnique<FCharacterRouteMovement>();
+		Model->Character = Character;
+		return Model;
+	}
+	const UPawnMovementComponent* const PawnMovement = Pawn.GetMovementComponent();
+	OutReason = FString::Printf(TEXT("%s is a %s moved by %s, and a route has no movement model for it: it reads a Character's CharacterMovement (its ")
+		TEXT("floor, step height, speed and braking) -- drive this pawn with HoldInput or DriveInputs instead"), *Pawn.GetName(), *Pawn.GetClass()->GetName(),
+		PawnMovement != nullptr ? *FString::Printf(TEXT("a %s"), *PawnMovement->GetClass()->GetName()) : TEXT("no movement component"));
+	return nullptr;
+}
+
+const UCharacterMovementComponent& FPlayCheckDriveManager::FCharacterRouteMovement::GetMovement() const
+{
+	const ACharacter* const LiveCharacter = Character.Get();
+	check(LiveCharacter);
+	const UCharacterMovementComponent* const CharacterMovement = LiveCharacter->GetCharacterMovement();
+	check(CharacterMovement);
+	return *CharacterMovement;
+}
+
+bool FPlayCheckDriveManager::FCharacterRouteMovement::CanSendMove(const UInputAction& Action, FString& OutReason) const
+{
+	if (Action.ValueType == EInputActionValueType::Axis2D)
+	{
+		return true;
+	}
+	OutReason = FString::Printf(TEXT("%s is %s %s action, and a Character's route sends its move as (right, forward) -- name the 2D move action ")
+		TEXT("(MoveAction)"), *Action.GetName(), Action.ValueType == EInputActionValueType::Boolean ? TEXT("a") : TEXT("an"), GetValueTypeName(Action));
+	return false;
+}
+
+FVector FPlayCheckDriveManager::FCharacterRouteMovement::ComposeMove(const FVector& WorldDirection, const double Magnitude, const FRotator& ControlRotation,
+	FVector& OutWorldMove) const
+{
+	// (right, forward) relative to the control yaw as it stands, which is what the game's move binding reads it against on the next tick.
+	const FVector2D Direction = FVector2D(WorldDirection).GetSafeNormal();
+	const double YawRadians = FMath::DegreesToRadians(ControlRotation.Yaw);
+	const FVector2D Forward(FMath::Cos(YawRadians), FMath::Sin(YawRadians));
+	const FVector2D Right(-FMath::Sin(YawRadians), FMath::Cos(YawRadians));
+	OutWorldMove = FVector(Direction, 0.0) * Magnitude;
+	return FVector(Direction | Right, Direction | Forward, 0.0) * Magnitude;
+}
+
+void FPlayCheckDriveManager::FCharacterRouteMovement::Sense(FRouteSense& OutSense) const
+{
+	const UCharacterMovementComponent& CharacterMovement = GetMovement();
+	OutSense.Velocity = CharacterMovement.Velocity;
+	OutSense.Acceleration = CharacterMovement.GetCurrentAcceleration();
+	OutSense.Speed = CharacterMovement.Velocity.Size2D();
+	OutSense.bGrounded = CharacterMovement.IsMovingOnGround();
+	OutSense.bFalling = CharacterMovement.IsFalling();
+	OutSense.FloorZ = OutSense.Feet.Z - (OutSense.bGrounded && CharacterMovement.CurrentFloor.bBlockingHit ? CharacterMovement.CurrentFloor.GetDistanceToFloor() : 0.0f);
+	OutSense.ModeName = CharacterMovement.GetMovementName();
+	OutSense.StepHeight = CharacterMovement.MaxStepHeight;
+	OutSense.HeightTolerance = CharacterMovement.MaxStepHeight + PlayCheckDrive::RouteHeightSkin;
+	OutSense.MaxSpeed = CharacterMovement.GetMaxSpeed();
+	OutSense.MinAnalogSpeed = CharacterMovement.GetMinAnalogSpeed();
+	OutSense.GravityZ = CharacterMovement.GetGravityZ();
+	// With no move input CharacterMovement brakes by its friction, times BrakingFrictionFactor, and by its braking deceleration.
+	const double BrakingFriction = (CharacterMovement.bUseSeparateBrakingFriction ? CharacterMovement.BrakingFriction : CharacterMovement.GroundFriction)
+		* FMath::Max(0.0f, CharacterMovement.BrakingFrictionFactor);
+	const double StoppingDistance = PlayCheckDrive::StopDistance(OutSense.Speed, FMath::Max(0.0, BrakingFriction), FMath::Max(0.0f, CharacterMovement.GetMaxBrakingDeceleration()));
+	OutSense.StopPoint = OutSense.Feet + CharacterMovement.Velocity.GetSafeNormal2D() * StoppingDistance;
+}
+
+void FPlayCheckDriveManager::FCharacterRouteMovement::DescribeFloor(FPlayCheckRouteStall& OutReport) const
+{
+	const FFindFloorResult& Floor = GetMovement().CurrentFloor;
+	OutReport.bFloorWalkable = Floor.bWalkableFloor;
+	if (Floor.bBlockingHit)
+	{
+		OutReport.FloorSlopeDegrees = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Floor.HitResult.ImpactNormal.Z, -1.0, 1.0)));
+		OutReport.FloorActor = GetNameSafe(Floor.HitResult.GetActor());
+	}
+}
+
+bool FPlayCheckDriveManager::FCharacterRouteMovement::IsWalkable(const FHitResult& Hit) const
+{
+	return GetMovement().IsWalkable(Hit);
+}
+
+void FPlayCheckDriveManager::FCharacterRouteMovement::InitCollisionParams(FCollisionQueryParams& OutQueryParams, FCollisionResponseParams& OutResponseParams) const
+{
+	GetMovement().InitCollisionParams(OutQueryParams, OutResponseParams);
+}
+
+double FPlayCheckDriveManager::FRoute::AskedSpeed(const FRouteSense& Sense, const double Magnitude)
+{
+	if (Magnitude <= UE_KINDA_SMALL_NUMBER)
+	{
+		return 0.0;
+	}
+	return FMath::Max(Sense.MaxSpeed * FMath::Min(Magnitude, 1.0), Sense.MinAnalogSpeed);
+}
+
+bool FPlayCheckDriveManager::FRoute::SensePawn(FRouteSense& OutSense, FString& OutReason) const
+{
+	const APawn* const LivePawn = Pawn.Get();
+	const APlayerController* const LiveController = Controller.Get();
+	if (!IsValid(LivePawn))
+	{
+		OutReason = TEXT("the pawn it walked is gone (it died, or the game destroyed or replaced it)");
+		return false;
+	}
+	if (LiveController == nullptr)
+	{
+		OutReason = FString::Printf(TEXT("the player controller that walked %s went away"), *LivePawn->GetName());
+		return false;
+	}
+	if (LiveController->GetPawn() != LivePawn)
+	{
+		OutReason = FString::Printf(TEXT("%s now possesses %s instead of %s, so the walk stopped rather than steer a different pawn"), *LiveController->GetName(),
+			*GetNameSafe(LiveController->GetPawn()), *LivePawn->GetName());
+		return false;
+	}
+	// PrepareRoute refuses a pawn with no collision shape at its root.
+	const UShapeComponent* const Body = Cast<UShapeComponent>(LivePawn->GetRootComponent());
+	check(Body);
+	const FVector Extent = Body->GetCollisionShape().GetExtent();
+	OutSense.ShapeRadius = FMath::Max(Extent.X, Extent.Y);
+	OutSense.ShapeHalfHeight = Extent.Z;
+	OutSense.Feet = Body->GetComponentLocation() - FVector(0.0, 0.0, Extent.Z);
+	OutSense.ControlRotation = LiveController->GetControlRotation();
+	Movement->Sense(OutSense);
+	return true;
+}
+
+void FPlayCheckDriveManager::FRoute::TakePoints(const TConstArrayView<FPlayCheckRoutePoint> Points, const FRouteSense& Sense)
+{
+	Status.Points = TArray<FPlayCheckRoutePoint>(Points);
+	for (int32 PointIndex = 0; PointIndex < Status.Points.Num(); ++PointIndex)
+	{
+		// The foot or the top of a climb or a drop is met lined up with the leg after it, within the shape's radius, unless it was given a
+		// radius of its own.
+		FPlayCheckRoutePoint& Point = Status.Points[PointIndex];
+		if (Point.Radius <= 0.0)
+		{
+			Point.Radius = IsFinal(PointIndex) ? FinalRadius
+				: ChangesHeightAfter(PointIndex, Sense) ? FMath::Min(AcceptRadius, Sense.ShapeRadius) : AcceptRadius;
+		}
+	}
+	Status.CurrentPoint = 0;
+	LegStart = Sense.Feet;
+	Progress.Reset();
+	PinnedSeconds = 0.0;
+	IgnoredMoveSeconds = 0.0;
+	IgnoredMoveTicks = 0;
+	MismatchedMoveSeconds = 0.0;
+	MismatchedMoveTicks = 0;
+}
+
+bool FPlayCheckDriveManager::FRoute::Start(const UWorld& World, const FRouteSense& Sense, FString& OutError)
+{
+	LastSense = Sense;
+	LastWorldSeconds = World.GetTimeSeconds();
+	const FVector2D FirstLeg(*Status.Points[Status.CurrentPoint].Location - Sense.Feet);
+	HeadingYaw = FirstLeg.IsNearlyZero() ? Sense.ControlRotation.Yaw : FMath::RadiansToDegrees(FMath::Atan2(FirstLeg.Y, FirstLeg.X));
+	Steer(Sense);
+	if (LookMode == EPlayCheckRouteLook::Keep)
+	{
+		return true;
+	}
+	FRotator ViewRotation;
+	const bool bMeasured = LookMode == EPlayCheckRouteLook::Travel
+		? Look.MeasureHeading(HeadingYaw, ViewRotation, OutError)
+		: Look.Measure(bLooksAtActor ? PlayCheckDrive::AimPointOf(*LookActor.Get()) : LookLocation, ViewRotation, OutError);
+	if (!bMeasured)
+	{
+		return false;
+	}
+	Look.LastViewRotation = ViewRotation;
+	Look.Steer();
+	return true;
+}
+
+bool FPlayCheckDriveManager::FRoute::IsReached(const int32 Index, const FRouteSense& Sense, FVector& InOutSweptFrom) const
+{
+	const FPlayCheckRoutePoint& Point = Status.Points[Index];
+	const FVector2D Feet(Sense.Feet);
+	const FVector2D Where(*Point.Location);
+	const double Distance = FVector2D::Distance(Feet, Where);
+	// The feet near the point's height as well, so a stair top is not reached from the floor under it.
+	const bool bAtHeight = FMath::Abs(Sense.Feet.Z - Point.Location->Z) <= Sense.HeightTolerance;
+	// The last point is reached settled within its radius, and only once the pawn will also come to rest within it: until then the walk
+	// sends no move, so it brakes.
+	if (IsFinal(Index))
+	{
+		return bAtHeight && Sense.bGrounded && Distance <= Point.Radius && FVector2D::Distance(FVector2D(Sense.StopPoint), Where) <= Point.Radius;
+	}
+	// Any other point is reached when the feet came within its radius, at its height, anywhere along their way over the tick that just ran:
+	// a low frame rate carries a walk through a small radius between two ticks.
+	const FVector2D SweptFrom(InOutSweptFrom);
+	const FVector2D Swept = Feet - SweptFrom;
+	const double SweptLengthSquared = Swept.SizeSquared();
+	const double Nearest = SweptLengthSquared > UE_KINDA_SMALL_NUMBER ? FMath::Clamp(((Where - SweptFrom) | Swept) / SweptLengthSquared, 0.0, 1.0) : 1.0;
+	const FVector Closest = FMath::Lerp(InOutSweptFrom, Sense.Feet, Nearest);
+	if (FVector2D::Distance(FVector2D(Closest), Where) <= Point.Radius && FMath::Abs(Closest.Z - Point.Location->Z) <= Sense.HeightTolerance)
+	{
+		InOutSweptFrom = Closest;
+		return true;
+	}
+	if (!bAtHeight)
+	{
+		return false;
+	}
+	// Passed outside its radius, as a walk that swings wide of a small one or cuts across inside a corner does: no farther from the
+	// point than the tolerance, and beyond it along its leg, or near the leg's end and already on the next leg (unless that leg doubles
+	// back). The tolerance is twice the radius, or twice the shape's radius and a tenth of a second's travel; the radius alone at the foot
+	// or the top of a climb or a drop, which the walk must line up with.
+	const double Tolerance = ChangesHeightAfter(Index, Sense)
+		? Point.Radius
+		: FMath::Max(2.0 * Point.Radius, 2.0 * Sense.ShapeRadius + PlayCheckDrive::RoutePassedTravelSeconds * Sense.Speed);
+	if (Distance > Tolerance)
+	{
+		return false;
+	}
+	const FVector2D From(LegStart);
+	const FVector2D Leg = Where - From;
+	const double LegLength = Leg.Size();
+	if (LegLength < 1.0)
+	{
+		return false;
+	}
+	const FVector2D Unit = Leg / LegLength;
+	const double Along = (Feet - From) | Unit;
+	if (Along >= LegLength)
+	{
+		InOutSweptFrom = Sense.Feet;
+		return true;
+	}
+	const FVector2D NextLeg = FVector2D(*Status.Points[Index + 1].Location) - Where;
+	const double NextLength = NextLeg.Size();
+	if (NextLength < 1.0 || PlayCheckDrive::DegreesBetween2D(Leg, NextLeg) > PlayCheckDrive::RouteHairpinDegrees)
+	{
+		return false;
+	}
+	const FVector2D NextUnit = NextLeg / NextLength;
+	const double AlongNext = (Feet - Where) | NextUnit;
+	if (AlongNext > 0.0 && AlongNext <= NextLength && FMath::Abs((Feet - Where) ^ NextUnit) <= Tolerance)
+	{
+		InOutSweptFrom = Sense.Feet;
+		return true;
+	}
+	return false;
+}
+
+double FPlayCheckDriveManager::FRoute::RemainingLength(const FVector& Feet) const
+{
+	double Length = FVector::Dist(Feet, *Status.Points[Status.CurrentPoint].Location);
+	for (int32 Index = Status.CurrentPoint + 1; Index < Status.Points.Num(); ++Index)
+	{
+		Length += FVector::Dist(*Status.Points[Index - 1].Location, *Status.Points[Index].Location);
+	}
+	return Length;
+}
+
+double FPlayCheckDriveManager::FRoute::AlongLeg(const FVector& Feet) const
+{
+	const FVector2D Leg(*Status.Points[Status.CurrentPoint].Location - LegStart);
+	const double LegLengthSquared = Leg.SizeSquared();
+	return LegLengthSquared > 1.0 ? FMath::Clamp((FVector2D(Feet - LegStart) | Leg) / LegLengthSquared, 0.0, 1.0) : 1.0;
+}
+
+FVector FPlayCheckDriveManager::FRoute::PointAlongPath(const FRouteSense& Sense, const double Distance, const bool bKeepCorners) const
+{
+	int32 Index = Status.CurrentPoint;
+	FVector From = FMath::Lerp(LegStart, *Status.Points[Index].Location, AlongLeg(Sense.Feet));
+	double Left = Distance;
+	while (true)
+	{
+		const FVector& To = *Status.Points[Index].Location;
+		const double ToEnd = FVector2D::Distance(FVector2D(From), FVector2D(To));
+		if (Left <= ToEnd)
+		{
+			return ToEnd > UE_KINDA_SMALL_NUMBER ? From + (To - From) * (Left / ToEnd) : To;
+		}
+		if (IsFinal(Index) || (bKeepCorners && (ToEnd > Status.Points[Index].Radius || ChangesHeightAfter(Index, Sense))))
+		{
+			return To;
+		}
+		Left -= ToEnd;
+		From = To;
+		++Index;
+	}
+}
+
+void FPlayCheckDriveManager::FRoute::Steer(const FRouteSense& Sense)
+{
+	const int32 Target = Status.CurrentPoint;
+	const FPlayCheckRoutePoint& Point = Status.Points[Target];
+	const FVector2D Feet(Sense.Feet);
+	const double LookAhead = FMath::Clamp(Sense.Speed * PlayCheckDrive::RouteLookAheadSeconds, PlayCheckDrive::RouteMinLookAhead,
+		PlayCheckDrive::RouteMaxLookAhead);
+	FVector2D Direction = (FVector2D(PointAlongPath(Sense, LookAhead, true)) - Feet).GetSafeNormal();
+	if (Direction.IsZero())
+	{
+		Direction = (FVector2D(*Point.Location) - Feet).GetSafeNormal();
+	}
+	double Magnitude = Direction.IsZero() ? 0.0 : SpeedFraction;
+	const double ToPoint = FVector2D::Distance(Feet, FVector2D(*Point.Location));
+	if (IsFinal(Target))
+	{
+		// No move once stopping now would bring it to rest in the inner half of the last point's radius, or while it is inside the radius but
+		// would slide out of it: it brakes there, and is steered back as soon as it is outside.
+		const double StopToPoint = FVector2D::Distance(FVector2D(Sense.StopPoint), FVector2D(*Point.Location));
+		if (StopToPoint <= 0.5 * Point.Radius || (ToPoint <= Point.Radius && StopToPoint > Point.Radius))
+		{
+			Magnitude = 0.0;
+		}
+	}
+	else
+	{
+		// A character turns over about 1/GroundFriction seconds, so a sharp corner taken at speed swings wide: it slows as one comes up.
+		const FVector2D Into = FVector2D(*Point.Location) - FVector2D(LegStart);
+		const FVector2D OutOf = FVector2D(*Status.Points[Target + 1].Location) - FVector2D(*Point.Location);
+		const double SlowDistance = FMath::Max(LookAhead, 0.3 * AskedSpeed(Sense, SpeedFraction));
+		if (!Into.IsNearlyZero() && !OutOf.IsNearlyZero() && ToPoint < SlowDistance)
+		{
+			const double Corner = PlayCheckDrive::DegreesBetween2D(Into, OutOf);
+			const double Sharpness = FMath::Clamp((Corner - PlayCheckDrive::RouteCornerSlowDegrees) / (180.0 - PlayCheckDrive::RouteCornerSlowDegrees), 0.0, 1.0);
+			Magnitude *= 1.0 - (1.0 - PlayCheckDrive::RouteCornerMinSpeedFraction) * Sharpness * (1.0 - ToPoint / SlowDistance);
+		}
+	}
+	SentMove = Movement->ComposeMove(FVector(Direction, 0.0), Magnitude, Sense.ControlRotation, SentWorldMove);
+	Move->Value = SentMove;
+
+	// Travel looks along the path a little farther on than the walk steers, so the view turns into a corner as the walk does; right at the
+	// last point it keeps the heading it has.
+	const FVector2D Ahead = FVector2D(PointAlongPath(Sense, FMath::Max(2.0 * LookAhead, PlayCheckDrive::RouteLookPointDistance), false)) - Feet;
+	if (Ahead.Size() > 2.0 * Sense.ShapeRadius)
+	{
+		HeadingYaw = FMath::RadiansToDegrees(FMath::Atan2(Ahead.Y, Ahead.X));
+	}
+}
+
+bool FPlayCheckDriveManager::FRoute::AdvanceLook(const FDrive& Drive, FString& OutError)
+{
+	if (LookMode == EPlayCheckRouteLook::Keep)
+	{
+		return true;
+	}
+	FRotator ViewRotation;
+	if (LookMode == EPlayCheckRouteLook::Target)
+	{
+		const AActor* const Actor = LookActor.Get();
+		if (bLookTargetLost)
+		{
+			return true;
+		}
+		if (bLooksAtActor && !IsValid(Actor))
+		{
+			Notes.Add(FString::Printf(TEXT("Target: %s, the actor it held the view on, went (destroyed, or its level streamed out), so the walk went on with no ")
+				TEXT("look input from then on"), *Look.TargetName));
+			UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: %ls", Drive.Id, Drive.Player.Number, *Notes.Last());
+			bLookTargetLost = true;
+			Look.SetValues(0.0, 0.0);
+			return true;
+		}
+		if (!Look.Measure(bLooksAtActor ? PlayCheckDrive::AimPointOf(*Actor) : LookLocation, ViewRotation, OutError))
+		{
+			return false;
+		}
+	}
+	else if (!Look.MeasureHeading(HeadingYaw, ViewRotation, OutError))
+	{
+		return false;
+	}
+	const UWorld* const World = Drive.World.Get();
+	check(World);
+	const bool bSteering = Look.IsSteering();
+	if (!Look.ConsumeWorldTick(*World))
+	{
+		if (bSteering)
+		{
+			Look.SetValues(0.0, 0.0);
+		}
+		return true;
+	}
+	Look.Learn(ViewRotation);
+	if (!bSteering)
+	{
+		return true;
+	}
+	const FLookSteer::FAxis* const Unresponsive = Look.Axes[0].bUnresponsive ? &Look.Axes[0] : Look.Axes[1].bUnresponsive ? &Look.Axes[1] : nullptr;
+	if (Unresponsive != nullptr && !bNotedUnresponsiveLook)
+	{
+		bNotedUnresponsiveLook = true;
+		Notes.Add(FString::Printf(TEXT("%s: %s, so the walk went on with that axis left alone (Look Keep sends no look input at all)"),
+			*UEnum::GetDisplayValueAsText(LookMode).ToString(), *Look.DescribeUnresponsive(*Unresponsive)));
+	}
+	Look.Steer();
+	return true;
+}
+
+bool FPlayCheckDriveManager::FRoute::Advance(const FDrive& Drive, const int64 Frame, FString& OutError)
+{
+	if (bArrived)
+	{
+		return true;
+	}
+	FRouteSense Sense;
+	FString LostReason;
+	if (!SensePawn(Sense, LostReason))
+	{
+		return StallWalk(Drive, MakeReport(Frame, LastSense, TEXT("pawn_lost"), LostReason), EPlayCheckRouteState::Failed, OutError);
+	}
+	const UWorld* const World = Drive.World.Get();
+	check(World);
+	const double WorldSeconds = World->GetTimeSeconds();
+	const double WorldDelta = WorldSeconds - LastWorldSeconds;
+	// The world did not advance (paused, or not ticked): nothing moved, so nothing is judged, and the move is held as it was for the tick
+	// that next runs.
+	if (WorldDelta <= 0.0)
+	{
+		LastSense = Sense;
+		return AdvanceLook(Drive, OutError);
+	}
+	LastWorldSeconds = WorldSeconds;
+	CarriedMove = SentMove;
+	CarriedWorldMove = SentWorldMove;
+	const FRouteSense Previous = LastSense;
+	LastSense = Sense;
+
+	// Only what its speed carries it moves it, give or take the step up or down a floor snaps it by.
+	const double Moved = FVector::Dist(Sense.Feet, Previous.Feet);
+	const double Carried = 2.0 * FMath::Max(Sense.Velocity.Size(), Previous.Velocity.Size()) * WorldDelta + Sense.StepHeight + PlayCheckDrive::RouteTeleportMargin;
+	if (Moved > Carried)
+	{
+		return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("teleported"), FString::Printf(TEXT("it was moved %.0f cm in one tick of %.3f world s, from %s, far ")
+			TEXT("more than its speed (%.0f cm/s) carries it -- something other than the walk moved it: a teleport, a respawn, a moving platform or a push ")
+			TEXT("from the game"), Moved, WorldDelta, *Previous.Feet.ToCompactString(), FMath::Max(Sense.Velocity.Size(), Previous.Velocity.Size()))),
+			EPlayCheckRouteState::Stalled, OutError);
+	}
+
+	// Every point reached on this tick, in order along the way the feet went: several at a low frame rate.
+	FVector SweptFrom = Previous.Feet;
+	while (IsReached(Status.CurrentPoint, Sense, SweptFrom))
+	{
+		const int32 Reached = Status.CurrentPoint;
+		++Status.PointsReached;
+		AddEvent(EPlayCheckRouteEventKind::PointReached, Reached, Frame, Sense.Feet);
+		if (IsFinal(Reached))
+		{
+			bArrived = true;
+			Status.State = EPlayCheckRouteState::Arrived;
+			Status.CurrentPoint = Status.Points.Num();
+			AddEvent(EPlayCheckRouteEventKind::Arrived, Reached, Frame, Sense.Feet);
+			SentMove = FVector::ZeroVector;
+			SentWorldMove = FVector::ZeroVector;
+			Move->Value = FVector::ZeroVector;
+			if (LookMode != EPlayCheckRouteLook::Keep)
+			{
+				Look.SetValues(0.0, 0.0);
+			}
+			UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: arrived at points[%d] %ls on frame %lld, %.2f world s after it started, feet at %ls (%.0f cm from it), %.0f cm/s",
+				Drive.Id, Drive.Player.Number, Reached, *Status.Points[Reached].Location->ToCompactString(), Frame, WorldSeconds - Drive.StartSeconds,
+				*Sense.Feet.ToCompactString(), FVector2D::Distance(FVector2D(Sense.Feet), FVector2D(*Status.Points[Reached].Location)), Sense.Speed);
+			return true;
+		}
+		UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: reached points[%d] %ls of %d on frame %lld, feet at %ls", Drive.Id, Drive.Player.Number, Reached,
+			*Status.Points[Reached].Location->ToCompactString(), Status.Points.Num(), Frame, *Sense.Feet.ToCompactString());
+		LegStart = *Status.Points[Reached].Location;
+		++Status.CurrentPoint;
+	}
+
+	if (Sense.bFalling)
+	{
+		// No progress is asked of a fall, which a route crossing a launcher or dropping to a lower point makes, for as long as a fall from
+		// where it began to the lowest point left could last.
+		if (!bFalling)
+		{
+			bFalling = true;
+			FallStartWorldSeconds = WorldSeconds - WorldDelta;
+			Progress.Reset();
+			PinnedSeconds = 0.0;
+			IgnoredMoveSeconds = 0.0;
+			IgnoredMoveTicks = 0;
+			MismatchedMoveSeconds = 0.0;
+			MismatchedMoveTicks = 0;
+			double Lowest = Sense.Feet.Z;
+			for (int32 Index = Status.CurrentPoint; Index < Status.Points.Num(); ++Index)
+			{
+				Lowest = FMath::Min(Lowest, Status.Points[Index].Location->Z);
+			}
+			const double Gravity = FMath::Max(-Sense.GravityZ, 1.0);
+			const double Rise = FMath::Max(Sense.Velocity.Z, 0.0);
+			FallLimitSeconds = (Rise + FMath::Sqrt(Rise * Rise + 2.0 * Gravity * (Sense.Feet.Z - Lowest))) / Gravity + PlayCheckDrive::RouteFallMarginSeconds;
+			UE_LOGF(LogPlayCheck, Verbose, "drive %d on player %d: falling from %ls at %.0f cm/s up on frame %lld; a fall to the lowest point left lasts at most %.2f world s",
+				Drive.Id, Drive.Player.Number, *Sense.Feet.ToCompactString(), Sense.Velocity.Z, Frame, FallLimitSeconds);
+		}
+		const double LegHeight = FMath::Lerp(LegStart.Z, Status.Points[Status.CurrentPoint].Location->Z, AlongLeg(Sense.Feet));
+		const double Floor = Sense.Feet.Z + Sense.HeightTolerance;
+		bool bLowerPointLeft = false;
+		for (int32 Index = Status.CurrentPoint; Index < Status.Points.Num(); ++Index)
+		{
+			bLowerPointLeft |= Status.Points[Index].Location->Z <= Floor;
+		}
+		if (Sense.Feet.Z < LegHeight - Sense.HeightTolerance && !bLowerPointLeft)
+		{
+			return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("off_route"), FString::Printf(TEXT("it fell %.0f cm below its leg, and no point of the route ")
+				TEXT("is that low -- it walked or was pushed off an edge the route does not go down"), LegHeight - Sense.Feet.Z)), EPlayCheckRouteState::Stalled,
+				OutError);
+		}
+		if (WorldSeconds - FallStartWorldSeconds > FallLimitSeconds)
+		{
+			return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("fell"), FString::Printf(TEXT("it has been falling for %.2f world s, longer than a fall from where ")
+				TEXT("it began to the lowest point left could last (%.2f s) -- it fell off or through the world, or something holds it in the air"),
+				WorldSeconds - FallStartWorldSeconds, FallLimitSeconds)), EPlayCheckRouteState::Stalled, OutError);
+		}
+	}
+	else
+	{
+		if (bFalling)
+		{
+			bFalling = false;
+			UE_LOGF(LogPlayCheck, Verbose, "drive %d on player %d: landed at %ls (%ls) on frame %lld after %.2f world s", Drive.Id, Drive.Player.Number,
+				*Sense.Feet.ToCompactString(), *Sense.ModeName, Frame, WorldSeconds - FallStartWorldSeconds);
+		}
+		if (!CheckSettled(Drive, Frame, Sense, WorldDelta, WorldSeconds, OutError))
+		{
+			return false;
+		}
+	}
+	Steer(Sense);
+	return AdvanceLook(Drive, OutError);
+}
+
+bool FPlayCheckDriveManager::FRoute::CheckSettled(const FDrive& Drive, const int64 Frame, const FRouteSense& Sense, const double WorldDelta, const double WorldSeconds,
+	FString& OutError)
+{
+	const double Asked = CarriedWorldMove.Size();
+	const FVector AskedHeading = CarriedWorldMove.GetSafeNormal();
+	const bool bJudged = Asked >= PlayCheckDrive::RouteMinJudgedMoveFraction * SpeedFraction;
+	const FString& MoveName = Move->Name;
+
+	// Whether the game reads the move as asked: the acceleration the pawn's movement took on the tick that just ran, from the move that tick
+	// carried, against the direction that move meant. Counted in world seconds, over a few ticks at least, so neither a high frame rate nor a
+	// low one makes a moment's hold a stall.
+	if (bJudged && Sense.Acceleration.IsNearlyZero())
+	{
+		IgnoredMoveSeconds += WorldDelta;
+		++IgnoredMoveTicks;
+	}
+	else
+	{
+		IgnoredMoveSeconds = 0.0;
+		IgnoredMoveTicks = 0;
+	}
+	const bool bMismatched = bJudged && !Sense.Acceleration.IsNearlyZero()
+		&& PlayCheckDrive::DegreesBetween(Sense.Acceleration.GetSafeNormal(), AskedHeading) > PlayCheckDrive::RouteMismatchDegrees;
+	MismatchedMoveSeconds = bMismatched ? MismatchedMoveSeconds + WorldDelta : 0.0;
+	MismatchedMoveTicks = bMismatched ? MismatchedMoveTicks + 1 : 0;
+	if (IgnoredMoveSeconds >= PlayCheckDrive::RouteIgnoredMoveSeconds && IgnoredMoveTicks >= PlayCheckDrive::RouteMinJudgedTicks)
+	{
+		const APlayerController* const LiveController = Controller.Get();
+		check(LiveController);
+		return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("move_ignored"), FString::Printf(TEXT("for %.2f world s (%d ticks) %s was sent at %.2f and the ")
+			TEXT("pawn's movement took no acceleration from it (in %s) -- the game does not move it with this input now: something holds it (a montage, an ")
+			TEXT("ability, a menu, a disabled movement mode)%s"), IgnoredMoveSeconds, IgnoredMoveTicks, *MoveName, Asked, *Sense.ModeName,
+			LiveController->IsMoveInputIgnored() ? TEXT(", and the controller ignores move input (IgnoreMoveInput)") : TEXT(""))), EPlayCheckRouteState::Stalled,
+			OutError);
+	}
+	if (MismatchedMoveSeconds >= PlayCheckDrive::RouteMismatchedMoveSeconds && MismatchedMoveTicks >= PlayCheckDrive::RouteMinJudgedTicks)
+	{
+		return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("move_mismatch"), FString::Printf(TEXT("for %.2f world s (%d ticks) the pawn accelerated toward ")
+			TEXT("yaw %.0f when %s %s meant yaw %.0f, %.0f degrees off -- the game does not read this move as the route sends it, %s (the control yaw ")
+			TEXT("is %.0f), so the walk cannot steer with it"), MismatchedMoveSeconds, MismatchedMoveTicks,
+			FMath::RadiansToDegrees(FMath::Atan2(Sense.Acceleration.Y, Sense.Acceleration.X)), *MoveName, *CarriedMove.ToCompactString(),
+			FMath::RadiansToDegrees(FMath::Atan2(AskedHeading.Y, AskedHeading.X)), PlayCheckDrive::DegreesBetween(Sense.Acceleration.GetSafeNormal(), AskedHeading),
+			Movement->DescribeMoveConvention(), Sense.ControlRotation.Yaw)), EPlayCheckRouteState::Stalled, OutError);
+	}
+
+	// Off the route: too far beside the leg it walks.
+	const FVector OnLeg = FMath::Lerp(LegStart, *Status.Points[Status.CurrentPoint].Location, AlongLeg(Sense.Feet));
+	const double Beside = FVector2D::Distance(FVector2D(Sense.Feet), FVector2D(OnLeg));
+	if (Beside > PlayCheckDrive::RouteMaxLateralError)
+	{
+		return StallWalk(Drive, MakeReport(Frame, Sense, TEXT("off_route"), FString::Printf(TEXT("it is %.0f cm beside its leg from %s, more than %.0f -- something ")
+			TEXT("pushed it aside, or it slid along something away from the route"), Beside, *LegStart.ToCompactString(), PlayCheckDrive::RouteMaxLateralError)),
+			EPlayCheckRouteState::Stalled, OutError);
+	}
+
+	// Pinned: making little headway where it steers, so the way ahead is swept for what blocks it.
+	const double AskedCmPerSecond = AskedSpeed(Sense, Asked);
+	const double Headway = Sense.Velocity | AskedHeading;
+	PinnedSeconds = bJudged && Headway < PlayCheckDrive::RoutePinnedSpeedFraction * AskedCmPerSecond ? PinnedSeconds + WorldDelta : 0.0;
+	if (PinnedSeconds >= PlayCheckDrive::RoutePinnedSeconds)
+	{
+		FPlayCheckRouteStall Report = MakeReport(Frame, Sense, TEXT("blocked"), FString());
+		SweepAhead(Sense, AskedHeading, Report);
+		if (!Report.BlockingActor.IsEmpty())
+		{
+			Report.Text = DescribeReport(Report, DescribeBlocker(Report, Sense));
+			return StallWalk(Drive, MoveTemp(Report), EPlayCheckRouteState::Stalled, OutError);
+		}
+	}
+
+	// No progress: over the last StallSeconds of world time, the route left must shrink by a good part of the ground its move asked for.
+	AskedTravel += AskedCmPerSecond * WorldDelta;
+	const double Remaining = RemainingLength(Sense.Feet);
+	Progress.Add({ .WorldSeconds = WorldSeconds, .Remaining = Remaining, .AskedTravel = AskedTravel });
+	int32 WindowStart = INDEX_NONE;
+	for (int32 SampleIndex = Progress.Num() - 1; SampleIndex >= 0; --SampleIndex)
+	{
+		if (Progress[SampleIndex].WorldSeconds <= WorldSeconds - StallSeconds + PlayCheckDrive::SecondsTolerance)
+		{
+			WindowStart = SampleIndex;
+			break;
+		}
+	}
+	if (WindowStart == INDEX_NONE)
+	{
+		return true;
+	}
+	Progress.RemoveAt(0, WindowStart);
+	const FProgressSample& Oldest = Progress[0];
+	const double AskedOver = AskedTravel - Oldest.AskedTravel;
+	const double Covered = Oldest.Remaining - Remaining;
+	if (AskedOver <= 1.0 || Covered >= PlayCheckDrive::RouteMinProgressFraction * AskedOver)
+	{
+		return true;
+	}
+	FPlayCheckRouteStall Report = MakeReport(Frame, Sense, TEXT("no_progress"), FString());
+	SweepAhead(Sense, AskedHeading, Report);
+	FString Why = FString::Printf(TEXT("over the last %.2f world s it came %.0f cm nearer the end of the route, under %.0f%% of the %.0f cm its move asked for"),
+		WorldSeconds - Oldest.WorldSeconds, Covered, 100.0 * PlayCheckDrive::RouteMinProgressFraction, AskedOver);
+	if (!Report.BlockingActor.IsEmpty())
+	{
+		Why += FString::Printf(TEXT("; %s"), *DescribeBlocker(Report, Sense));
+	}
+	Report.Text = DescribeReport(Report, Why);
+	return StallWalk(Drive, MoveTemp(Report), EPlayCheckRouteState::Stalled, OutError);
+}
+
+void FPlayCheckDriveManager::FRoute::SweepAhead(const FRouteSense& Sense, const FVector& Heading, FPlayCheckRouteStall& OutReport) const
+{
+	if (Heading.IsZero())
+	{
+		return;
+	}
+	const APawn* const LivePawn = Pawn.Get();
+	check(LivePawn);
+	const UShapeComponent* const Body = Cast<UShapeComponent>(LivePawn->GetRootComponent());
+	const UWorld* const World = LivePawn->GetWorld();
+	check(Body && World);
+	// The pawn's own collision, as its movement sweeps it.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PlayCheckRouteAhead), false, LivePawn);
+	FCollisionResponseParams ResponseParams;
+	Movement->InitCollisionParams(QueryParams, ResponseParams);
+	const ECollisionChannel Channel = Body->GetCollisionObjectType();
+	// A capsule with its bottom lifted by the step height: a step it walks up does not block it, and anything taller does.
+	FCollisionShape Shape = Body->GetCollisionShape();
+	double Lift = 0.0;
+	if (Shape.IsCapsule() && Sense.StepHeight > 0.0)
+	{
+		const double LiftedHalfHeight = FMath::Max(static_cast<double>(Shape.GetCapsuleRadius()), Shape.GetCapsuleHalfHeight() - 0.5 * Sense.StepHeight);
+		Lift = Shape.GetCapsuleHalfHeight() - LiftedHalfHeight;
+		Shape.SetCapsule(Shape.GetCapsuleRadius(), static_cast<float>(LiftedHalfHeight));
+	}
+	const FVector Center = Body->GetComponentLocation() + FVector(0.0, 0.0, Lift);
+	const double Reach = Sense.ShapeRadius + FMath::Max(PlayCheckDrive::RouteMinLookAhead * 0.3, Sense.MaxSpeed * PlayCheckDrive::RouteLookAheadSeconds);
+	FHitResult Hit;
+	if (!World->SweepSingleByChannel(Hit, Center - Heading * 2.0, Center + Heading * Reach, Body->GetComponentQuat(), Channel, Shape, QueryParams, ResponseParams))
+	{
+		return;
+	}
+	// A slope it can walk up, or a face it only grazes, does not block it.
+	if (Movement->IsWalkable(Hit) || (Hit.ImpactNormal.GetSafeNormal2D() | Heading) > -0.3)
+	{
+		return;
+	}
+	OutReport.BlockingActor = GetNameSafe(Hit.GetActor());
+#if WITH_EDITOR
+	if (const AActor* const Blocker = Hit.GetActor(); Blocker != nullptr && Blocker->GetActorLabel() != Blocker->GetName())
+	{
+		OutReport.BlockingActorLabel = Blocker->GetActorLabel();
+	}
+#endif
+	OutReport.BlockingComponent = GetNameSafe(Hit.GetComponent());
+	OutReport.BlockingNormal = Hit.ImpactNormal;
+	// Its top: a line down onto it just inside the face the sweep hit, from under any ceiling over the near side of that face, which a line
+	// up finds, so a roof is not taken for the blocker's top. One that starts inside it leaves the top above where the line starts; one that
+	// finds nothing above the step height leaves it unmeasured.
+	const FVector Outside = Hit.ImpactPoint - Heading * 2.0;
+	double ProbeTopZ = Sense.FloorZ + Sense.StepHeight + PlayCheckDrive::RouteBlockerProbeHeight;
+	FHitResult Ceiling;
+	if (World->LineTraceSingleByChannel(Ceiling, FVector(Outside.X, Outside.Y, Sense.FloorZ + Sense.StepHeight), FVector(Outside.X, Outside.Y, ProbeTopZ), Channel,
+		QueryParams, ResponseParams) && !Ceiling.bStartPenetrating)
+	{
+		ProbeTopZ = Ceiling.ImpactPoint.Z - 2.0;
+	}
+	OutReport.ProbedHeight = ProbeTopZ - Sense.FloorZ;
+	const FVector Inside = Hit.ImpactPoint + Heading * 2.0;
+	FHitResult Top;
+	const bool bHitTop = World->LineTraceSingleByChannel(Top, FVector(Inside.X, Inside.Y, ProbeTopZ), FVector(Inside.X, Inside.Y, Sense.FloorZ), Channel, QueryParams,
+		ResponseParams);
+	const double TopHeight = bHitTop && !Top.bStartPenetrating ? Top.ImpactPoint.Z - Sense.FloorZ : -1.0;
+	OutReport.BlockingTopHeight = TopHeight > Sense.StepHeight ? TopHeight : -1.0;
+	OutReport.bBlockerAboveProbe = bHitTop && Top.bStartPenetrating;
+}
+
+FString FPlayCheckDriveManager::FRoute::DescribeBlocker(const FPlayCheckRouteStall& Report, const FRouteSense& Sense) const
+{
+	const FString Label = Report.BlockingActorLabel.IsEmpty() ? FString() : FString::Printf(TEXT("'%s', "), *Report.BlockingActorLabel);
+	const FString Blocker = FString::Printf(TEXT("%s (%s%s) blocks the way ahead, facing %s"), *Report.BlockingActor, *Label, *Report.BlockingComponent,
+		*Report.BlockingNormal.ToCompactString());
+	if (Report.BlockingTopHeight < 0.0)
+	{
+		return Report.bBlockerAboveProbe
+			? FString::Printf(TEXT("%s, its top more than %.0f cm above the floor -- the walk cannot pass it"), *Blocker, Report.ProbedHeight)
+			: FString::Printf(TEXT("%s, higher than the %.0f cm the pawn steps up, its top not found -- the walk cannot pass it"), *Blocker, Sense.StepHeight);
+	}
+	return FString::Printf(TEXT("%s, its top %.0f cm above the floor: higher than the %.0f cm the pawn steps up -- the walk cannot pass it"), *Blocker,
+		Report.BlockingTopHeight, Sense.StepHeight);
+}
+
+FPlayCheckRouteStall FPlayCheckDriveManager::FRoute::MakeReport(const int64 Frame, const FRouteSense& Sense, const TCHAR* const Reason, const FString& Why) const
+{
+	FPlayCheckRouteStall Report;
+	Report.Reason = Reason;
+	Report.Frame = Frame;
+	Report.Position = Sense.Feet;
+	Report.Speed = Sense.Speed;
+	Report.MovementMode = Sense.ModeName;
+	Report.TargetIndex = FMath::Min(Status.CurrentPoint, Status.Points.Num() - 1);
+	Report.TargetLocation = *Status.Points[Report.TargetIndex].Location;
+	Report.TargetDistance = FVector2D::Distance(FVector2D(Sense.Feet), FVector2D(Report.TargetLocation));
+	Report.TargetHeight = Report.TargetLocation.Z - Sense.Feet.Z;
+	// The pawn may be the thing that went.
+	if (IsValid(Pawn.Get()))
+	{
+		Movement->DescribeFloor(Report);
+	}
+	Report.Text = DescribeReport(Report, Why);
+	return Report;
+}
+
+FString FPlayCheckDriveManager::FRoute::DescribeReport(const FPlayCheckRouteStall& Report, const FString& Why) const
+{
+	const FString Floor = Report.FloorActor.IsEmpty()
+		? FString(TEXT("no floor found under it"))
+		: FString::Printf(TEXT("on %s floor %s (%.0f degrees)"), Report.bFloorWalkable ? TEXT("walkable") : TEXT("unwalkable"), *Report.FloorActor, Report.FloorSlopeDegrees);
+	return FString::Printf(TEXT("stalled (%s) walking to points[%d] %s of %d: %s. Its feet are at %s, %.0f cm from that point and %.0f cm %s it; %s, %s, at %.0f cm/s"),
+		*Report.Reason, Report.TargetIndex, *Report.TargetLocation.ToCompactString(), Status.Points.Num(), *Why, *Report.Position.ToCompactString(), Report.TargetDistance,
+		FMath::Abs(Report.TargetHeight), Report.TargetHeight >= 0.0 ? TEXT("below") : TEXT("above"), *Report.MovementMode, *Floor, Report.Speed);
+}
+
+bool FPlayCheckDriveManager::FRoute::StallWalk(const FDrive& Drive, FPlayCheckRouteStall&& Report, const EPlayCheckRouteState State, FString& OutError)
+{
+	Status.State = State;
+	AddEvent(EPlayCheckRouteEventKind::Stalled, Report.TargetIndex, Report.Frame, Report.Position, Report.Reason);
+	UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: %ls", Drive.Id, Drive.Player.Number, *Report.Text);
+	Status.StallReport = MoveTemp(Report);
+	SentMove = FVector::ZeroVector;
+	SentWorldMove = FVector::ZeroVector;
+	Move->Value = FVector::ZeroVector;
+	if (LookMode != EPlayCheckRouteLook::Keep)
+	{
+		Look.SetValues(0.0, 0.0);
+	}
+	OutError = Status.StallReport.Text;
+	return false;
+}
+
+void FPlayCheckDriveManager::FRoute::AddEvent(const EPlayCheckRouteEventKind Kind, const int32 PointIndex, const int64 Frame, const FVector& Position, const FString& Text)
+{
+	if (Status.Events.Num() >= PlayCheckDrive::MaxRouteEvents)
+	{
+		Status.Events.RemoveAt(0);
+	}
+	FPlayCheckRouteEvent& Event = Status.Events.AddDefaulted_GetRef();
+	Event.Kind = Kind;
+	Event.PointIndex = PointIndex;
+	Event.Frame = Frame;
+	Event.Position = Position;
+	Event.Text = Text;
+}
+
+FString FPlayCheckDriveManager::FRoute::DescribeEnd(const FDrive& Drive, const int64 Frame)
+{
+	if (bArrived)
+	{
+		return FString();
+	}
+	const FString Ended = Drive.CutShort.IsEmpty()
+		? FString::Printf(TEXT("its %.0f world s ran out"), Status.TimeoutSeconds)
+		: FString(TEXT("the safety ceiling cut it short (the world clock is paused or crawling)"));
+	FString Error;
+	StallWalk(Drive, MakeReport(Frame, LastSense, TEXT("timeout"), FString::Printf(TEXT("%s after %lld frame(s), before it arrived, having reached %d point(s) ")
+		TEXT("-- give it a longer TimeoutSeconds (at most %g), or check the way with MeasureClearRun"), *Ended, Frame - Drive.StartFrame, Status.PointsReached,
+		FPlayCheckDriveManager::MaxRouteSeconds)), EPlayCheckRouteState::TimedOut, Error);
+	return Error;
+}
+
+void FPlayCheckDriveManager::FRoute::AddToResult(const FDrive& Drive, FPlayCheckDriveResult& OutResult) const
+{
+	OutResult.Notes.Append(Notes);
+	const FString LookNote = LookMode == EPlayCheckRouteLook::Keep ? FString(TEXT("no look input was sent")) : Look.DescribeResponse();
+	if (LookMode != EPlayCheckRouteLook::Keep)
+	{
+		OutResult.Notes.Add(LookNote);
+	}
+	UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d: %d point(s) reached of %d, %ls; %ls", Drive.Id, *Drive.Description, Drive.Player.Number,
+		Status.PointsReached, Status.Points.Num(), *UEnum::GetDisplayValueAsText(Status.State).ToString(), *LookNote);
+}
+
+void FPlayCheckDriveManager::FRoute::OnEnded(const FDrive& Drive, const EOutcome Outcome, const FString& Error)
+{
+	// A drive that ends with an error did not arrive, whatever its last tick found, unless the route itself said why it stopped.
+	const bool bRouteSaidWhy = Status.State == EPlayCheckRouteState::Stalled || Status.State == EPlayCheckRouteState::TimedOut
+		|| Status.State == EPlayCheckRouteState::Cancelled;
+	if (Outcome != EOutcome::Completed && !bRouteSaidWhy)
+	{
+		Status.State = Outcome == EOutcome::Cancelled ? EPlayCheckRouteState::Cancelled : EPlayCheckRouteState::Failed;
+	}
+	Status.Error = Error;
+}
+
+bool FPlayCheckDriveManager::FRoute::Replace(const FDrive& Drive, const TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError)
+{
+	FRouteSense Sense;
+	if (!SensePawn(Sense, OutError))
+	{
+		return false;
+	}
+	TakePoints(Points, Sense);
+	const int64 Frame = static_cast<int64>(GFrameCounter);
+	AddEvent(EPlayCheckRouteEventKind::Updated, 0, Frame, Sense.Feet);
+	// A fall under way is timed afresh, from here to the lowest of the new points.
+	bFalling = false;
+	// The heading jumps to the new path: no lead from the old one.
+	Look.LastWantedYaw.Reset();
+	UE_LOGF(LogPlayCheck, Log, "drive %d on player %d: route updated on frame %lld to %d point(s), walking to points[0] %ls from feet at %ls", Drive.Id,
+		Drive.Player.Number, Frame, Status.Points.Num(), *Status.Points[0].Location->ToCompactString(), *Sense.Feet.ToCompactString());
+	return true;
+}
+
+FPlayCheckRouteStatus FPlayCheckDriveManager::FRoute::GetStatus(const FDrive& Drive) const
+{
+	FPlayCheckRouteStatus Current = Status;
+	Current.DriveId = Drive.Id;
+	Current.PlayerNumber = Drive.Player.Number;
+	Current.Position = LastSense.Feet;
+	Current.Speed = LastSense.Speed;
+	Current.MovementMode = LastSense.ModeName;
+	Current.WorldSeconds = Drive.LastWorldSeconds - Drive.StartSeconds;
+	return Current;
 }
 
 FPlayCheckDriveManager::FPlayCheckDriveManager() = default;
@@ -1927,6 +3265,11 @@ FString FPlayCheckDriveManager::FInjectionRequest::GetInputName() const
 
 bool FPlayCheckDriveManager::ValidateBudget(const TCHAR* const What, const double Seconds, const int32 Frames, FString& OutError)
 {
+	return ValidateBudgetWithin(What, Seconds, Frames, MaxDriveSeconds, OutError);
+}
+
+bool FPlayCheckDriveManager::ValidateBudgetWithin(const TCHAR* const What, const double Seconds, const int32 Frames, const double MaxSeconds, FString& OutError)
+{
 	if (!FMath::IsFinite(Seconds) || Seconds < 0.0)
 	{
 		OutError = FString::Printf(TEXT("%s: seconds must be a finite number >= 0, got %g"), What, Seconds);
@@ -1942,9 +3285,9 @@ bool FPlayCheckDriveManager::ValidateBudget(const TCHAR* const What, const doubl
 		OutError = FString::Printf(TEXT("%s: pass seconds > 0 (world seconds) or frames > 0; whichever is reached first ends it"), What);
 		return false;
 	}
-	if (Seconds > MaxDriveSeconds)
+	if (Seconds > MaxSeconds)
 	{
-		OutError = FString::Printf(TEXT("%s: seconds must not exceed %g, got %g"), What, MaxDriveSeconds, Seconds);
+		OutError = FString::Printf(TEXT("%s: seconds must not exceed %g, got %g"), What, MaxSeconds, Seconds);
 		return false;
 	}
 	if (Frames > MaxDriveFrames)
@@ -2000,6 +3343,12 @@ void FPlayCheckDriveManager::RecordPlayer(FDrive& Drive, UWorld& World, APlayerC
 bool FPlayCheckDriveManager::PrepareInjection(UWorld& World, APlayerController& Controller, const TArray<FInjectionRequest>& Requests,
 	const FString& Description, FPreparedDrive& OutDrive, FString& OutError)
 {
+	return PrepareInputs(World, Controller, Requests, Description, MaxDriveSeconds, OutDrive, OutError);
+}
+
+bool FPlayCheckDriveManager::PrepareInputs(UWorld& World, APlayerController& Controller, const TArray<FInjectionRequest>& Requests,
+	const FString& Description, const double MaxSeconds, FPreparedDrive& OutDrive, FString& OutError)
+{
 	check(!Requests.IsEmpty());
 	TUniquePtr<FDrive> Drive = MakeUnique<FDrive>();
 	Drive->Description = Description;
@@ -2039,7 +3388,7 @@ bool FPlayCheckDriveManager::PrepareInjection(UWorld& World, APlayerController& 
 		check((Request.Action != nullptr) != Request.Key.IsValid());
 		// A budget that can never be spent would hold the input until the safety ceiling.
 		FString BudgetError;
-		if (!ValidateBudget(*Description, Request.Seconds, Request.Frames, BudgetError))
+		if (!ValidateBudgetWithin(*Description, Request.Seconds, Request.Frames, MaxSeconds, BudgetError))
 		{
 			OutError = FString::Printf(TEXT("player %d: %s"), PlayerNumber, *BudgetError);
 			return false;
@@ -2293,51 +3642,419 @@ bool FPlayCheckDriveManager::PrepareAim(UWorld& World, APlayerController& Contro
 
 	FDrive& Drive = *OutDrive.Drive;
 	TUniquePtr<FAim> Aim = MakeUnique<FAim>();
-	Aim->Controller = &Controller;
+	FLookSteer& Look = Aim->Look;
+	Look.Controller = &Controller;
 	Aim->TargetActor = Request.Actor;
 	Aim->bTargetsActor = bTargetsActor;
 	Aim->TargetLocation = Request.Location;
-	Aim->TargetName = bTargetsActor ? Request.Actor->GetName() : Request.Location.ToCompactString();
-	Aim->ToleranceDegrees = Request.ToleranceDegrees;
-	Aim->LastWorldRealSeconds = World.GetRealTimeSeconds();
+	Look.TargetName = bTargetsActor ? Request.Actor->GetName() : Request.Location.ToCompactString();
+	Look.Label = FString::Printf(TEXT("aim at %s"), *Look.TargetName);
+	Look.ToleranceDegrees = Request.ToleranceDegrees;
+	Look.LastWorldRealSeconds = World.GetRealTimeSeconds();
 	for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
 	{
 		Channel->bSteered = true;
 	}
 	// PrepareInjection makes one channel per request, in order.
+	check(Drive.Channels.Num() == (LookAction != nullptr ? 1 : 2));
+	Look.Bind(Drive, 0, LookAction);
 	if (LookAction != nullptr)
 	{
-		check(Drive.Channels.Num() == 1);
-		Aim->LookAction = static_cast<PlayCheckDrive::FInjectedActionInput*>(Drive.Channels[0].Get());
-		Aim->bTrailingTick = !Aim->LookAction->bReassertedAtConsumeTime;
-		Aim->Axes[0] = { .Name = TEXT("yaw"), .InputName = FString::Printf(TEXT("%s x"), *LookAction->GetName()) };
-		Aim->Axes[1] = { .Name = TEXT("pitch"), .InputName = FString::Printf(TEXT("%s y"), *LookAction->GetName()) };
-	}
-	else
-	{
-		check(Drive.Channels.Num() == 2);
-		Aim->YawKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[0].Get());
-		Aim->PitchKey = static_cast<PlayCheckDrive::FKeyInput*>(Drive.Channels[1].Get());
-		Aim->Axes[0] = { .Name = TEXT("yaw"), .InputName = Aim->YawKey->Name };
-		Aim->Axes[1] = { .Name = TEXT("pitch"), .InputName = Aim->PitchKey->Name };
+		Aim->bTrailingTick = !Look.LookAction->bReassertedAtConsumeTime;
 	}
 
+	FVector AimPoint;
 	FRotator ViewRotation;
 	FString MeasureError;
-	if (!Aim->Measure(ViewRotation, MeasureError))
+	if (!Aim->ResolveAimPoint(AimPoint, MeasureError) || !Look.Measure(AimPoint, ViewRotation, MeasureError))
 	{
 		OutError = FString::Printf(TEXT("player %d: %s: %s"), Drive.Player.Number, *Description, *MeasureError);
 		OutDrive = FPreparedDrive();
 		return false;
 	}
-	Aim->LastViewRotation = ViewRotation;
+	Look.LastViewRotation = ViewRotation;
 	// Whether it is on target is decided once a tick has run: a view on target now may not be once a moving target has moved on.
-	Aim->Steer();
+	Look.Steer();
 	UE_LOGF(LogPlayCheck, Log, "player %d: %ls: the view (%ls) is %.2f degrees from the target, %.2f of yaw and %.2f of pitch, steered through %ls and %ls",
-		Drive.Player.Number, *Description, *ViewRotation.ToCompactString(), Aim->ErrorDegrees, Aim->AngleLeft[0], Aim->AngleLeft[1], *Aim->Axes[0].InputName,
-		*Aim->Axes[1].InputName);
-	Drive.Aim = MoveTemp(Aim);
+		Drive.Player.Number, *Description, *ViewRotation.ToCompactString(), Look.ErrorDegrees, Look.AngleLeft[0], Look.AngleLeft[1], *Look.Axes[0].InputName,
+		*Look.Axes[1].InputName);
+	Drive.Steering = MoveTemp(Aim);
 	return true;
+}
+
+bool FPlayCheckDriveManager::ValidateRoutePoints(const TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError)
+{
+	if (Points.IsEmpty())
+	{
+		OutError = TEXT("a route needs at least one point, e.g. [{location: {x: 500, y: 0, z: 0}}]: world coordinates at feet height");
+		return false;
+	}
+	if (Points.Num() > MaxRoutePoints)
+	{
+		OutError = FString::Printf(TEXT("a route takes at most %d points, got %d -- walk a longer one in parts with UpdateRoute"), MaxRoutePoints, Points.Num());
+		return false;
+	}
+	for (int32 PointIndex = 0; PointIndex < Points.Num(); ++PointIndex)
+	{
+		const FPlayCheckRoutePoint& Point = Points[PointIndex];
+		if (!Point.Location.IsSet())
+		{
+			OutError = FString::Printf(TEXT("points[%d] has no location -- give every point one, e.g. {location: {x: 500, y: 0, z: 0}}"), PointIndex);
+			return false;
+		}
+		if (Point.Location->ContainsNaN())
+		{
+			OutError = FString::Printf(TEXT("points[%d]: the location must be finite, got %s"), PointIndex, *Point.Location->ToString());
+			return false;
+		}
+		if (!FMath::IsFinite(Point.Radius) || Point.Radius < 0.0 || Point.Radius > PlayCheckDrive::MaxRouteRadius)
+		{
+			OutError = FString::Printf(TEXT("points[%d]: the radius must be 0 (the route's own) up to %g, got %g"), PointIndex, PlayCheckDrive::MaxRouteRadius, Point.Radius);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool FPlayCheckDriveManager::ValidateRouteOptions(const FPlayCheckRouteOptions& Options, FString& OutError)
+{
+	for (const TPair<const TCHAR*, double>& Radius : { TPair<const TCHAR*, double>(TEXT("AcceptRadius"), Options.AcceptRadius),
+		TPair<const TCHAR*, double>(TEXT("FinalRadius"), Options.FinalRadius) })
+	{
+		if (!FMath::IsFinite(Radius.Value) || Radius.Value < 0.0 || Radius.Value > PlayCheckDrive::MaxRouteRadius)
+		{
+			OutError = FString::Printf(TEXT("%s must be 0 (from the capsule) up to %g, got %g"), Radius.Key, PlayCheckDrive::MaxRouteRadius, Radius.Value);
+			return false;
+		}
+	}
+	if (!FMath::IsFinite(Options.Speed) || Options.Speed <= 0.0 || Options.Speed > 1.0)
+	{
+		OutError = FString::Printf(TEXT("Speed must be more than 0 and at most 1, a fraction of the walk speed, got %g"), Options.Speed);
+		return false;
+	}
+	if (!FMath::IsFinite(Options.StallSeconds) || Options.StallSeconds < MinRouteStallSeconds || Options.StallSeconds > MaxRouteStallSeconds)
+	{
+		OutError = FString::Printf(TEXT("StallSeconds must be %g..%g world s, got %g"), MinRouteStallSeconds, MaxRouteStallSeconds, Options.StallSeconds);
+		return false;
+	}
+	if (!FMath::IsFinite(Options.TimeoutSeconds) || Options.TimeoutSeconds < 0.0 || Options.TimeoutSeconds > MaxRouteSeconds)
+	{
+		OutError = FString::Printf(TEXT("TimeoutSeconds must not exceed %g world s, a route's cap, got %g; 0 picks one from the path's length"), MaxRouteSeconds,
+			Options.TimeoutSeconds);
+		return false;
+	}
+	if (Options.Look != EPlayCheckRouteLook::Default && Options.Look != EPlayCheckRouteLook::Travel && Options.Look != EPlayCheckRouteLook::Keep
+		&& Options.Look != EPlayCheckRouteLook::Target)
+	{
+		OutError = TEXT("Look must be Default, Travel, Keep or Target");
+		return false;
+	}
+	if (Options.LookLocation.IsSet() && Options.LookLocation->ContainsNaN())
+	{
+		OutError = FString::Printf(TEXT("LookLocation must be finite, got %s"), *Options.LookLocation->ToString());
+		return false;
+	}
+	const bool bNamesLookTarget = !Options.LookTarget.IsEmpty() || Options.LookLocation.IsSet();
+	if (Options.Look == EPlayCheckRouteLook::Target && !bNamesLookTarget)
+	{
+		OutError = TEXT("Look Target holds the view on LookTarget (an actor's name) or LookLocation (a world location) -- give one");
+		return false;
+	}
+	if (!Options.LookTarget.IsEmpty() && Options.LookLocation.IsSet())
+	{
+		OutError = TEXT("Look Target holds the view on LookTarget (an actor's name) or LookLocation (a world location) -- give one, not both");
+		return false;
+	}
+	if (Options.Look != EPlayCheckRouteLook::Target && bNamesLookTarget)
+	{
+		OutError = TEXT("LookTarget and LookLocation go with Look Target, which holds the view on them -- pass Look Target, or leave them out");
+		return false;
+	}
+	if (Options.Look == EPlayCheckRouteLook::Keep && !Options.LookAction.IsEmpty())
+	{
+		OutError = TEXT("LookAction goes with a look that turns the view (Travel or Target); Keep sends no look input");
+		return false;
+	}
+	return true;
+}
+
+EPlayCheckRouteLook FPlayCheckDriveManager::ResolveRouteLook(const EPlayCheckRouteLook Requested, const bool bPlayerPossessed)
+{
+	if (Requested != EPlayCheckRouteLook::Default)
+	{
+		return Requested;
+	}
+	// A player's camera follows its own view, which faces the way the walk goes; a pawn no player possesses is filmed, if at all, by a shot
+	// PlayCheck stages, so its camera is left alone unless asked.
+	return bPlayerPossessed ? EPlayCheckRouteLook::Travel : EPlayCheckRouteLook::Keep;
+}
+
+bool FPlayCheckDriveManager::PrepareRoute(UWorld& World, APlayerController& Controller, const FRouteRequest& Request, const FString& Description,
+	FPreparedDrive& OutDrive, FString& OutError)
+{
+	FPlayCheckPlayer Player;
+	UE::PlayCheck::FindPlayerForWorld(World, Player);
+	FString Error;
+	if (!ValidateRoutePoints(Request.Points, Error) || !ValidateRouteOptions(Request.Options, Error))
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s"), Player.Number, *Description, *Error);
+		return false;
+	}
+	const FPlayCheckRouteOptions& Options = Request.Options;
+	const EPlayCheckRouteLook LookMode = ResolveRouteLook(Options.Look, Controller.IsPlayerController());
+	const bool bSteersLook = LookMode != EPlayCheckRouteLook::Keep;
+	const UInputAction* const MoveAction = Request.MoveAction;
+	check(MoveAction);
+	const UInputAction* const LookAction = bSteersLook ? Request.LookAction : nullptr;
+	if (LookAction != nullptr && LookAction->ValueType != EInputActionValueType::Axis2D && LookAction->ValueType != EInputActionValueType::Axis3D)
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s is %s %s action, and %s turns the view's yaw with a look action's x -- name a 2D look action ")
+			TEXT("(LookAction), or pass Look Keep"), Player.Number, *Description, *LookAction->GetName(), LookAction->ValueType == EInputActionValueType::Boolean
+			? TEXT("a") : TEXT("an"), GetValueTypeName(*LookAction), *UEnum::GetDisplayValueAsText(LookMode).ToString());
+		return false;
+	}
+	const bool bLooksAtActor = LookMode == EPlayCheckRouteLook::Target && !Request.LookActor.IsExplicitlyNull();
+	if (bLooksAtActor && !Request.LookActor.IsValid())
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: the actor to hold the view on is gone"), Player.Number, *Description);
+		return false;
+	}
+	APawn* const Pawn = Controller.GetPawn();
+	if (Pawn == nullptr)
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s possesses no pawn to walk"), Player.Number, *Description, *Controller.GetName());
+		return false;
+	}
+	// The one place a pawn's kind of movement is decided: a pawn no model reads is refused here, and everything after reads the model.
+	TUniquePtr<FRouteMovement> Movement = FRouteMovement::Make(*Pawn, Error);
+	if (!Movement.IsValid() || !Movement->CanSendMove(*MoveAction, Error))
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s"), Player.Number, *Description, *Error);
+		return false;
+	}
+	if (Cast<UShapeComponent>(Pawn->GetRootComponent()) == nullptr)
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s has no collision shape (a capsule, a sphere or a box) at its root, which a route sweeps and ")
+			TEXT("measures its feet from"), Player.Number, *Description, *Pawn->GetName());
+		return false;
+	}
+
+	TUniquePtr<FRoute> Route = MakeUnique<FRoute>();
+	Route->Pawn = Pawn;
+	Route->Controller = &Controller;
+	Route->Movement = MoveTemp(Movement);
+	Route->LookMode = LookMode;
+	Route->LookActor = Request.LookActor;
+	Route->bLooksAtActor = bLooksAtActor;
+	// The caller resolves LookTarget into LookActor; a Target that holds the view on no actor holds it on LookLocation.
+	check(LookMode != EPlayCheckRouteLook::Target || bLooksAtActor || Options.LookLocation.IsSet());
+	Route->LookLocation = Options.LookLocation.Get(FVector::ZeroVector);
+	FRouteSense Sense;
+	verify(Route->SensePawn(Sense, Error));
+	Route->AcceptRadius = Options.AcceptRadius > 0.0 ? Options.AcceptRadius : Sense.ShapeRadius + PlayCheckDrive::RouteAcceptRadiusMargin;
+	Route->FinalRadius = Options.FinalRadius > 0.0 ? Options.FinalRadius : Route->AcceptRadius;
+	Route->SpeedFraction = Options.Speed;
+	Route->StallSeconds = Options.StallSeconds;
+	Route->TakePoints(Request.Points, Sense);
+
+	double PathLength = FVector::Dist(Sense.Feet, *Request.Points[0].Location);
+	for (int32 PointIndex = 1; PointIndex < Request.Points.Num(); ++PointIndex)
+	{
+		PathLength += FVector::Dist(*Request.Points[PointIndex - 1].Location, *Request.Points[PointIndex].Location);
+	}
+	const double WalkSpeed = FRoute::AskedSpeed(Sense, Options.Speed);
+	if (WalkSpeed <= 0.0)
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s's movement gives it no speed to move at (%s, max speed %g)"), Player.Number, *Description,
+			*Pawn->GetName(), *Sense.ModeName, Sense.MaxSpeed);
+		return false;
+	}
+	const double WalkSeconds = PathLength / WalkSpeed;
+	if (WalkSeconds > MaxRouteSeconds)
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: the path is %.0f cm long, %.0f world s at %.0f cm/s, more than the %g world s a route may take -- walk it ")
+			TEXT("in parts (UpdateRoute, or several DriveAlongPath calls)"), Player.Number, *Description, PathLength, WalkSeconds, WalkSpeed, MaxRouteSeconds);
+		return false;
+	}
+	const double TimeoutSeconds = Options.TimeoutSeconds > 0.0
+		? Options.TimeoutSeconds
+		: FMath::Min(WalkSeconds * PlayCheckDrive::RouteTimeoutFactor + PlayCheckDrive::RouteTimeoutSlackSeconds, MaxRouteSeconds);
+	Route->Status.TimeoutSeconds = TimeoutSeconds;
+
+	// The move first, then the look, each budgeted on the route's timeout in world seconds.
+	TArray<FInjectionRequest> Requests;
+	FInjectionRequest& MoveRequest = Requests.AddDefaulted_GetRef();
+	MoveRequest.Action = MoveAction;
+	MoveRequest.Seconds = TimeoutSeconds;
+	MoveRequest.AskedName = Request.MoveAskedName;
+	if (bSteersLook && LookAction != nullptr)
+	{
+		FInjectionRequest& LookRequest = Requests.AddDefaulted_GetRef();
+		LookRequest.Action = LookAction;
+		LookRequest.Seconds = TimeoutSeconds;
+		LookRequest.AskedName = Request.LookAskedName;
+	}
+	else if (bSteersLook)
+	{
+		for (const FKey& Key : { EKeys::MouseX, EKeys::MouseY })
+		{
+			FInjectionRequest& LookRequest = Requests.AddDefaulted_GetRef();
+			LookRequest.Key = Key;
+			LookRequest.Seconds = TimeoutSeconds;
+			LookRequest.AskedName = Key.GetFName().ToString();
+		}
+	}
+	if (!PrepareInputs(World, Controller, Requests, Description, MaxRouteSeconds, OutDrive, OutError))
+	{
+		return false;
+	}
+
+	FDrive& Drive = *OutDrive.Drive;
+	// PrepareInputs makes one channel per request, in order, and the route sets every one of them every tick.
+	check(Drive.Channels.Num() == Requests.Num());
+	for (const TUniquePtr<FChannel>& Channel : Drive.Channels)
+	{
+		Channel->bSteered = true;
+	}
+	// The ceiling scales with the route's own budget, as the general one does with the general drive cap.
+	Drive.CeilingRealSeconds = 2.0 * FMath::Max(TimeoutSeconds, MaxDriveSeconds);
+	Drive.CeilingFrames = static_cast<int64>(FMath::CeilToDouble(MaxDriveFrames * FMath::Max(1.0, TimeoutSeconds / MaxDriveSeconds)));
+	Route->Move = static_cast<PlayCheckDrive::FInjectedActionInput*>(Drive.Channels[0].Get());
+	if (bSteersLook)
+	{
+		FLookSteer& Look = Route->Look;
+		Look.Controller = &Controller;
+		Look.TargetName = LookMode == EPlayCheckRouteLook::Travel ? FString(TEXT("the way it walks"))
+			: bLooksAtActor ? Request.LookActor->GetName() : Route->LookLocation.ToCompactString();
+		Look.Label = FString::Printf(TEXT("route look of player %d"), Drive.Player.Number);
+		Look.ToleranceDegrees = PlayCheckDrive::RouteLookToleranceDegrees;
+		Look.LastWorldRealSeconds = World.GetRealTimeSeconds();
+		Look.Bind(Drive, 1, LookAction);
+	}
+	if (!Route->Start(World, Sense, Error))
+	{
+		OutError = FString::Printf(TEXT("player %d: %s: %s"), Player.Number, *Description, *Error);
+		OutDrive = FPreparedDrive();
+		return false;
+	}
+
+	// A point floating above the ground under it is never reached by a pawn that stands on floors: its feet must come within the step
+	// height of a point's height.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(PlayCheckRoutePoints), false, Pawn);
+	FCollisionResponseParams ResponseParams;
+	Route->Movement->InitCollisionParams(QueryParams, ResponseParams);
+	const ECollisionChannel CollisionChannel = CastChecked<UShapeComponent>(Pawn->GetRootComponent())->GetCollisionObjectType();
+	TArray<FString> Floating;
+	for (int32 PointIndex = 0; PointIndex < Route->Status.Points.Num() && Route->Movement->StandsOnFloors(); ++PointIndex)
+	{
+		const FVector& Location = *Route->Status.Points[PointIndex].Location;
+		FHitResult Ground;
+		if (World.LineTraceSingleByChannel(Ground, Location + FVector(0.0, 0.0, Sense.StepHeight), Location - FVector(0.0, 0.0, PlayCheckDrive::RouteGroundProbeDepth),
+			CollisionChannel, QueryParams, ResponseParams) && !Ground.bStartPenetrating
+			&& Location.Z - Ground.ImpactPoint.Z > Sense.HeightTolerance)
+		{
+			Floating.Add(FString::Printf(TEXT("points[%d] is %.0f cm above the ground under it"), PointIndex, Location.Z - Ground.ImpactPoint.Z));
+		}
+	}
+	if (!Floating.IsEmpty())
+	{
+		Drive.StartNotes.Add({ .Text = FString::Printf(TEXT("%s, more than the %.0f cm the pawn steps: a point is at feet height, on the floor, and one in the ")
+			TEXT("air is never reached"), *FString::Join(Floating, TEXT("; ")), Sense.StepHeight) });
+	}
+	if (WalkSeconds > TimeoutSeconds)
+	{
+		Drive.StartNotes.Add({ .Text = FString::Printf(TEXT("the path is %.0f cm, %.1f world s at %.0f cm/s, longer than its %g s TimeoutSeconds, so it times out ")
+			TEXT("before it can arrive"), PathLength, WalkSeconds, WalkSpeed, TimeoutSeconds) });
+	}
+	UE_LOGF(LogPlayCheck, Log, "player %d: %ls: %d point(s), %.0f cm of path from feet at %ls, about %.1f world s at %.0f cm/s; timeout %.0f world s, safety ceiling %lld "
+		"frames and %.0f real s; accept radius %.0f, last %.0f; stall after %.2f world s; move through %ls, look %ls%ls", Drive.Player.Number, *Description,
+		Route->Status.Points.Num(), PathLength, *Sense.Feet.ToCompactString(), WalkSeconds, WalkSpeed, TimeoutSeconds, Drive.CeilingFrames, Drive.CeilingRealSeconds,
+		Route->AcceptRadius, Route->FinalRadius, Route->StallSeconds, *MoveAction->GetName(), *UEnum::GetDisplayValueAsText(LookMode).ToString(),
+		bSteersLook ? *FString::Printf(TEXT(" through %s and %s toward %s"), *Route->Look.Axes[0].InputName, *Route->Look.Axes[1].InputName, *Route->Look.TargetName)
+		: TEXT(" (no look input)"));
+	Drive.Steering = MoveTemp(Route);
+	return true;
+}
+
+FPlayCheckDriveManager::FRoute* FPlayCheckDriveManager::FindRunningRoute(const int32 DriveId, FDrive*& OutDrive)
+{
+	for (const TUniquePtr<FDrive>& Drive : RunningDrives)
+	{
+		if (Drive->Id == DriveId && Drive->Steering.IsValid())
+		{
+			OutDrive = Drive.Get();
+			return Drive->Steering->AsRoute();
+		}
+	}
+	return nullptr;
+}
+
+bool FPlayCheckDriveManager::UpdateRoute(const int32 DriveId, const TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError)
+{
+	FString Error;
+	if (!ValidateRoutePoints(Points, Error))
+	{
+		OutError = FString::Printf(TEXT("drive %d: %s"), DriveId, *Error);
+		return false;
+	}
+	if (bWalkingDrives)
+	{
+		OutError = TEXT("a route cannot be updated from inside the drive manager (a debug binding a driven key ran tried to) -- update it from a call of its own");
+		return false;
+	}
+	FDrive* Drive = nullptr;
+	FRoute* const Route = FindRunningRoute(DriveId, Drive);
+	if (Route == nullptr)
+	{
+		if (const FPlayCheckRouteStatus* const Finished = FinishedRoutes.FindByPredicate([DriveId](const FPlayCheckRouteStatus& Status) { return Status.DriveId == DriveId; }))
+		{
+			OutError = FString::Printf(TEXT("drive %d's route has already ended (%s) -- start another with DriveAlongPath"), DriveId,
+				*UEnum::GetDisplayValueAsText(Finished->State).ToString());
+		}
+		else if (RunningDrives.ContainsByPredicate([DriveId](const TUniquePtr<FDrive>& Running) { return Running->Id == DriveId; }))
+		{
+			OutError = FString::Printf(TEXT("drive %d is not a route; UpdateRoute changes the points of a DriveAlongPath drive"), DriveId);
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("no running drive has id %d"), DriveId);
+		}
+		return false;
+	}
+	if (Drive->bEnded || Drive->bCancelRequested || Route->IsStopping() || Route->Move->State != FChannel::EState::Running)
+	{
+		OutError = FString::Printf(TEXT("drive %d's route is ending (%s) -- start another with DriveAlongPath"), DriveId, *UEnum::GetDisplayValueAsText(Route->Status.State).ToString());
+		return false;
+	}
+	if (!Route->Replace(*Drive, Points, Error))
+	{
+		OutError = FString::Printf(TEXT("drive %d: %s"), DriveId, *Error);
+		return false;
+	}
+	return true;
+}
+
+bool FPlayCheckDriveManager::GetRouteStatus(const int32 DriveId, FPlayCheckRouteStatus& OutStatus, FString& OutError) const
+{
+	for (const TUniquePtr<FDrive>& Drive : RunningDrives)
+	{
+		if (const FRoute* const Route = Drive->Id == DriveId && Drive->Steering.IsValid() ? Drive->Steering->AsRoute() : nullptr)
+		{
+			OutStatus = Route->GetStatus(*Drive);
+			return true;
+		}
+	}
+	if (const FPlayCheckRouteStatus* const Finished = FinishedRoutes.FindByPredicate([DriveId](const FPlayCheckRouteStatus& Status) { return Status.DriveId == DriveId; }))
+	{
+		OutStatus = *Finished;
+		return true;
+	}
+	const bool bKnownDrive = RunningDrives.ContainsByPredicate([DriveId](const TUniquePtr<FDrive>& Running) { return Running->Id == DriveId; })
+		|| FinishedDrives.ContainsByPredicate([DriveId](const FFinishedDrive& Finished) { return Finished.Result.DriveId == DriveId; });
+	OutError = bKnownDrive
+		? FString::Printf(TEXT("drive %d is not a route; GetRouteStatus reports DriveAlongPath drives"), DriveId)
+		: FString::Printf(TEXT("no running or recently finished route has id %d"), DriveId);
+	return false;
 }
 
 FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FChannel& Channel, int32& OutHolderId) const
@@ -2385,7 +4102,7 @@ FString FPlayCheckDriveManager::DescribeHeldInput(const FDrive& Drive, const FCh
 		}
 		else if ((*Held)->bSteered || Channel.bSteered)
 		{
-			Reason = TEXT("an aim steers its look every tick, so it neither takes over a held look nor hands its own over");
+			Reason = TEXT("an aim steers its look, and a route its move and look, every tick, so neither takes over a held input nor hands its own over");
 		}
 		else if ((*Held)->CanHandOverTo(Channel, Reason))
 		{
@@ -2730,7 +4447,7 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 	const double WorldDelta = World->GetDeltaSeconds();
 	const double Elapsed = WorldSeconds - Drive.StartSeconds;
 	const double RealElapsed = EngineClockSeconds - Drive.StartRealSeconds;
-	const bool bPastCeiling = FramesCovered > MaxDriveFrames && RealElapsed > MaxDriveRealSeconds;
+	const bool bPastCeiling = FramesCovered > Drive.CeilingFrames && RealElapsed > Drive.CeilingRealSeconds;
 	Drive.LastFrame = Frame;
 	Drive.LastWorldSeconds = WorldSeconds;
 
@@ -2751,12 +4468,13 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 		CloseRecordedInputs(Drive, Frame + 1, true);
 	};
 
-	// An aim reads the turn the tick made and sets what its channels send next, or stops them on target.
-	if (Drive.Aim.IsValid() && !Drive.Aim->Advance(Drive, Frame, Drive.Failure))
+	// An aim reads the turn the tick made and a route where the character went, and each sets what its channels send next, or stops them
+	// once its goal is met.
+	if (Drive.Steering.IsValid() && !Drive.Steering->Advance(Drive, Frame, Drive.Failure))
 	{
 		return true;
 	}
-	const bool bAimStops = Drive.Aim.IsValid() && Drive.Aim->bStopping;
+	const bool bSteeringStops = Drive.Steering.IsValid() && Drive.Steering->IsStopping();
 
 	// A channel that queued nothing for the next tick is done the moment it stops.
 	const auto StopChannel = [&Drive](FChannel& Channel)
@@ -2783,7 +4501,7 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 		}
 		else if (Channel->State == FChannel::EState::Running)
 		{
-			const bool bBudgetEnds = bAimStops || (Channel->bReassertedAtConsumeTime
+			const bool bBudgetEnds = bSteeringStops || (Channel->bReassertedAtConsumeTime
 				? Channel->IsBudgetSpent(FramesCovered - 1, Elapsed)
 				: Channel->IsLastFrame(FramesCovered, Elapsed, WorldDelta));
 			if (bBudgetEnds)
@@ -2829,10 +4547,10 @@ bool FPlayCheckDriveManager::Advance(FDrive& Drive, const int64 Frame)
 	}
 	const bool bFinished = Drive.Channels.ContainsByPredicate([](const TUniquePtr<FChannel>& Channel) { return Channel->State == FChannel::EState::Finished; })
 		&& !Drive.Channels.ContainsByPredicate([](const TUniquePtr<FChannel>& Channel) { return Channel->State != FChannel::EState::Finished; });
-	// The view as the aim's last tick left it decides: off target, its frames ran out, or the view turned away once its look stopped.
-	if (bFinished && Drive.Aim.IsValid() && !Drive.Aim->IsOnTarget())
+	// What its steering found as its last tick left it decides: an aim off target, a route that never arrived.
+	if (bFinished && Drive.Steering.IsValid())
 	{
-		Drive.Failure = Drive.Aim->DescribeMiss(Frame - Drive.StartFrame);
+		Drive.Failure = Drive.Steering->DescribeEnd(Drive, Frame);
 	}
 	return bFinished;
 }
@@ -3024,14 +4742,18 @@ void FPlayCheckDriveManager::Finish(const int32 DriveIndex, const EOutcome Outco
 	Finished.Result.Notes.Append(ChannelNotes);
 	// Logged when the input was handed over.
 	Finished.Result.Notes.Append(Drive->HandOverNotes);
-	// What the aim measured tells a later look how far a value turns the view in this game.
-	if (Drive->Aim.IsValid())
+	if (Drive->Steering.IsValid())
 	{
-		Finished.Result.AimErrorDegrees = Drive->Aim->ErrorDegrees;
-		const FString Response = Drive->Aim->DescribeResponse();
-		UE_LOGF(LogPlayCheck, Log, "drive %d (%ls) on player %d ended %.2f degrees from its target; %ls", Drive->Id, *Drive->Description, Drive->Player.Number,
-			Drive->Aim->ErrorDegrees, *Response);
-		Finished.Result.Notes.Add(Response);
+		Drive->Steering->OnEnded(*Drive, Outcome, Error);
+		Drive->Steering->AddToResult(*Drive, Finished.Result);
+		if (const FRoute* const Route = Drive->Steering->AsRoute())
+		{
+			FinishedRoutes.Add(Route->GetStatus(*Drive));
+			if (FinishedRoutes.Num() > PlayCheckDrive::MaxFinishedRoutes)
+			{
+				FinishedRoutes.RemoveAt(0);
+			}
+		}
 	}
 	// A drive that did not complete reaches its watchers as the error alone, so its notes travel with it.
 	if (!Finished.Error.IsEmpty() && !Finished.Result.Notes.IsEmpty())

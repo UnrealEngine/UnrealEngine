@@ -391,6 +391,78 @@ namespace
 		return false;
 	}
 
+	// The move a route walks with: the action Options names, else the move role. False, having raised the tool error, when none resolves.
+	bool ResolveRouteMove(const FPlayCheckPlayer& Player, const APlayerController& Controller, const FString& Action, FPlayCheckDriveManager::FRouteRequest& OutRequest)
+	{
+		const FString Role = Action.IsEmpty() ? FString(TEXT("move")) : Action;
+		FString Error;
+		OutRequest.MoveAction = FPlayCheckDriveManager::ResolveAction(Role, FPlayCheckDriveManager::GetActiveInputActions(Controller), Error);
+		OutRequest.MoveAskedName = Role;
+		if (OutRequest.MoveAction != nullptr)
+		{
+			return true;
+		}
+		RaiseToolError(FString::Printf(TEXT("DriveAlongPath: player %d: %s -- a route walks through the player's 2D move action (ListInputActions lists the ")
+			TEXT("actions; name it in options.moveAction when the move role is ambiguous) -- no player was driven."), Player.Number, *Error));
+		return false;
+	}
+
+	// The look a route's Travel or Target turns: the action Options names, else the look role; with no look action at all, the mouse keys a
+	// legacy look reads (LookAction left null). False, having raised the tool error, when there is neither or the role is ambiguous.
+	bool ResolveRouteLookAction(const FPlayCheckPlayer& Player, const APlayerController& Controller, const FString& Action, FPlayCheckDriveManager::FRouteRequest& OutRequest)
+	{
+		const FString Role = Action.IsEmpty() ? FString(TEXT("look")) : Action;
+		FString Error;
+		OutRequest.LookAction = FPlayCheckDriveManager::ResolveAction(Role, FPlayCheckDriveManager::GetActiveInputActions(Controller), Error);
+		OutRequest.LookAskedName = Role;
+		if (OutRequest.LookAction != nullptr)
+		{
+			return true;
+		}
+		if (!Action.IsEmpty() || Error.Contains(TEXT("is ambiguous")))
+		{
+			RaiseToolError(FString::Printf(TEXT("DriveAlongPath: player %d: %s -- name the look action in options.lookAction, or pass options.look Keep to leave ")
+				TEXT("the view alone -- no player was driven."), Player.Number, *Error));
+			return false;
+		}
+		if (ReadsLegacyMouseLook(Controller))
+		{
+			UE_LOGF(LogPlayCheckToolset, Log, "DriveAlongPath: player %d has no look action (%ls), but its input reads MouseX and MouseY the legacy way, so the route's "
+				"look steers those keys", Player.Number, *Error);
+			return true;
+		}
+		RaiseToolError(FString::Printf(TEXT("DriveAlongPath: player %d: %s; and no legacy axis mapping or key binding its input binds reads both MouseX and ")
+			TEXT("MouseY, so the route has no look to turn -- pass options.look Keep to walk sending no look input -- no player was driven."), Player.Number, *Error));
+		return false;
+	}
+
+	// The actor a route's Target holds the view on: Options' LookTarget in the player's own world, unless it is empty and LookLocation is
+	// used. False, having raised the tool error, for an actor that does not exist or turns with the player's own view.
+	bool ResolveRouteLookTarget(const FPlayCheckPlayer& Player, const APlayerController& Controller, const FString& ActorName,
+		FPlayCheckDriveManager::FRouteRequest& OutRequest)
+	{
+		if (ActorName.IsEmpty())
+		{
+			return true;
+		}
+		const AActor* const TargetActor = FindActorNamed(GetPlayerWorld(Player), ActorName);
+		if (TargetActor == nullptr)
+		{
+			RaiseToolError(FString::Printf(TEXT("DriveAlongPath: no actor named %s exists in player %d's world (options.lookTarget) -- no player was driven."), *ActorName,
+				Player.Number));
+			return false;
+		}
+		const APawn* const OwnPawn = Controller.GetPawn();
+		if (TargetActor == OwnPawn || TargetActor == Controller.GetViewTarget() || (OwnPawn != nullptr && TargetActor->IsAttachedTo(OwnPawn)))
+		{
+			RaiseToolError(FString::Printf(TEXT("DriveAlongPath: %s moves with player %d's view (it is the player's own pawn, something attached to it, or its ")
+				TEXT("view target), so no view holds on it -- name another actor in options.lookTarget, or a location -- no player was driven."), *ActorName, Player.Number));
+			return false;
+		}
+		OutRequest.LookActor = TargetActor;
+		return true;
+	}
+
 	// To the viewing controller by name: with no player given, the engine picks the world's first, which in
 	// a dedicated-server PIE world can be a remote client's with no HUD to draw the overlay.
 	void ExecuteConsoleCommand(APlayerController& Controller, const FString& Command)
@@ -957,6 +1029,156 @@ FPlayCheckDriveStarted UPlayCheckDriveToolset::AimAt(const FString& Actor, const
 		PendingDrives.Add(MoveTemp(Pending));
 	}
 	return UE::PlayCheckToolset::StartDrives(TEXT("AimAt"), PendingDrives);
+}
+
+FPlayCheckDriveStarted UPlayCheckDriveToolset::DriveAlongPath(const TOptional<TArray<FPlayCheckRoutePoint>>& Points, const TOptional<FPlayCheckRouteOptions>& Options,
+	const TOptional<TArray<int32>>& Players, const TOptional<TArray<FPlayCheckPlayerRoute>>& PlayerRoutes)
+{
+	if (Points.IsSet() == PlayerRoutes.IsSet())
+	{
+		UE::PlayCheckToolset::RaiseToolError(Points.IsSet()
+			? TEXT("DriveAlongPath: pass Points or PlayerRoutes, not both -- Points walks every player in Players along one route, PlayerRoutes gives each player its own.")
+			: TEXT("DriveAlongPath: pass Points, e.g. [{location: {x: 1200, y: 0, z: 0}}], or PlayerRoutes, e.g. [{player: 1, points: [...]}, {player: 2, points: [...]}]."));
+		return FPlayCheckDriveStarted();
+	}
+	if (PlayerRoutes.IsSet() && Players.IsSet() && !Players->IsEmpty())
+	{
+		UE::PlayCheckToolset::RaiseToolError(TEXT("DriveAlongPath: Players goes with Points; PlayerRoutes names its own players."));
+		return FPlayCheckDriveStarted();
+	}
+	const FPlayCheckRouteOptions RouteOptions = Options.Get(FPlayCheckRouteOptions());
+	FString Error;
+	if (!FPlayCheckDriveManager::ValidateRouteOptions(RouteOptions, Error))
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("DriveAlongPath: options: %s."), *Error));
+		return FPlayCheckDriveStarted();
+	}
+
+	// Each target player with the points it walks, in the order the caller named them, every route checked before any player resolves.
+	TArray<TPair<FPlayCheckPlayer, const TArray<FPlayCheckRoutePoint>*>> Targets;
+	if (Points.IsSet())
+	{
+		if (!FPlayCheckDriveManager::ValidateRoutePoints(Points.GetValue(), Error))
+		{
+			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("DriveAlongPath: %s."), *Error));
+			return FPlayCheckDriveStarted();
+		}
+		TArray<FPlayCheckPlayer> Resolved;
+		if (!UE::PlayCheckToolset::RequirePlayers(Players, Resolved))
+		{
+			return FPlayCheckDriveStarted();
+		}
+		for (const FPlayCheckPlayer& Player : Resolved)
+		{
+			Targets.Emplace(Player, &Points.GetValue());
+		}
+	}
+	else
+	{
+		if (PlayerRoutes->IsEmpty())
+		{
+			UE::PlayCheckToolset::RaiseToolError(TEXT("DriveAlongPath: PlayerRoutes names no player."));
+			return FPlayCheckDriveStarted();
+		}
+		TArray<int32> Numbers;
+		for (const FPlayCheckPlayerRoute& Entry : PlayerRoutes.GetValue())
+		{
+			if (Numbers.Contains(Entry.Player))
+			{
+				UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("DriveAlongPath: player %d is named more than once in PlayerRoutes; give each player one route."), Entry.Player));
+				return FPlayCheckDriveStarted();
+			}
+			if (!FPlayCheckDriveManager::ValidateRoutePoints(Entry.Points, Error))
+			{
+				UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("DriveAlongPath: player %d's route: %s."), Entry.Player, *Error));
+				return FPlayCheckDriveStarted();
+			}
+			Numbers.Add(Entry.Player);
+		}
+		TArray<FPlayCheckPlayer> Resolved;
+		if (!UE::PlayCheckToolset::RequirePlayers(TOptional<TArray<int32>>(Numbers), Resolved))
+		{
+			return FPlayCheckDriveStarted();
+		}
+		for (const FPlayCheckPlayerRoute& Entry : PlayerRoutes.GetValue())
+		{
+			const FPlayCheckPlayer* const Player = Resolved.FindByPredicate([&Entry](const FPlayCheckPlayer& Candidate) { return Candidate.Number == Entry.Player; });
+			check(Player);
+			Targets.Emplace(*Player, &Entry.Points);
+		}
+	}
+
+	// Every player's pawn, move and look are resolved in its own world before any drive starts.
+	TArray<UE::PlayCheckToolset::FPendingDrive> PendingDrives;
+	for (const TPair<FPlayCheckPlayer, const TArray<FPlayCheckRoutePoint>*>& Target : Targets)
+	{
+		const FPlayCheckPlayer& Player = Target.Key;
+		APlayerController* const Controller = UE::PlayCheckToolset::RequirePlayerController(Player);
+		if (Controller == nullptr || UE::PlayCheckToolset::RequirePawn(Player, *Controller) == nullptr)
+		{
+			return FPlayCheckDriveStarted();
+		}
+		FPlayCheckDriveManager::FRouteRequest Request;
+		Request.Points = *Target.Value;
+		Request.Options = RouteOptions;
+		if (!UE::PlayCheckToolset::ResolveRouteMove(Player, *Controller, RouteOptions.MoveAction, Request))
+		{
+			return FPlayCheckDriveStarted();
+		}
+		UE::PlayCheckToolset::FPendingDrive Pending;
+		Pending.Player = Player;
+		Pending.Inputs.Add(Request.MoveAction->GetName());
+		const EPlayCheckRouteLook LookMode = FPlayCheckDriveManager::ResolveRouteLook(RouteOptions.Look, Controller->IsPlayerController());
+		if (LookMode == EPlayCheckRouteLook::Target && !UE::PlayCheckToolset::ResolveRouteLookTarget(Player, *Controller, RouteOptions.LookTarget, Request))
+		{
+			return FPlayCheckDriveStarted();
+		}
+		if (LookMode != EPlayCheckRouteLook::Keep)
+		{
+			if (!UE::PlayCheckToolset::ResolveRouteLookAction(Player, *Controller, RouteOptions.LookAction, Request))
+			{
+				return FPlayCheckDriveStarted();
+			}
+			if (Request.LookAction != nullptr)
+			{
+				Pending.Inputs.Add(Request.LookAction->GetName());
+			}
+			else
+			{
+				Pending.Inputs.Append({ EKeys::MouseX.GetFName().ToString(), EKeys::MouseY.GetFName().ToString() });
+			}
+		}
+		const FString Description = FString::Printf(TEXT("walk %d point(s) to %s"), Request.Points.Num(), *Request.Points.Last().Location->ToCompactString());
+		if (!FPlayCheckModule::GetDriveManager().PrepareRoute(UE::PlayCheckToolset::GetPlayerWorld(Player), *Controller, Request, Description, Pending.Prepared, Error))
+		{
+			UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("DriveAlongPath: %s -- no player was driven."), *Error));
+			return FPlayCheckDriveStarted();
+		}
+		PendingDrives.Add(MoveTemp(Pending));
+	}
+	return UE::PlayCheckToolset::StartDrives(TEXT("DriveAlongPath"), PendingDrives);
+}
+
+bool UPlayCheckDriveToolset::UpdateRoute(const int32 DriveId, const TArray<FPlayCheckRoutePoint>& Points)
+{
+	FString Error;
+	if (!FPlayCheckModule::GetDriveManager().UpdateRoute(DriveId, Points, Error))
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("UpdateRoute: %s."), *Error));
+		return false;
+	}
+	return true;
+}
+
+FPlayCheckRouteStatus UPlayCheckDriveToolset::GetRouteStatus(const int32 DriveId)
+{
+	FPlayCheckRouteStatus Status;
+	FString Error;
+	if (!FPlayCheckModule::GetDriveManager().GetRouteStatus(DriveId, Status, Error))
+	{
+		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("GetRouteStatus: %s."), *Error));
+	}
+	return Status;
 }
 
 UPlayCheckDriveAsyncResult* UPlayCheckDriveToolset::WaitForDrive(const int32 DriveId)

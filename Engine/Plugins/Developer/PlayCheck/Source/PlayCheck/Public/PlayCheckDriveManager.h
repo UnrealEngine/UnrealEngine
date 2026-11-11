@@ -80,6 +80,280 @@ struct FPlayCheckDriveResult
 	double AimErrorDegrees = -1.0;
 };
 
+// What a route does with the player's view as it walks. What the camera then shows is the game's: its controller decides how the view
+// follows the pawn and the look.
+UENUM(BlueprintType)
+enum class EPlayCheckRouteLook : uint8
+{
+	// Travel for a pawn a player possesses, which is every pawn a route walks today; Keep for one no player possesses.
+	Default,
+	// Turns the view's yaw toward where the walk goes, at most 6 degrees a tick, through the project's own look input as AimAt turns it;
+	// its pitch is left alone.
+	Travel,
+	// Sends no look input at all. The move is still sent relative to the control yaw, so the pawn strafes, backs up or turns itself
+	// however the game makes it.
+	Keep,
+	// Holds the view on LookTarget (an actor) or LookLocation while it walks, through the look input as AimAt does: for staging a shot.
+	Target,
+};
+
+// Where a route stands.
+UENUM(BlueprintType)
+enum class EPlayCheckRouteState : uint8
+{
+	Walking,
+	// On the ground within its last point's radius: the drive completed.
+	Arrived,
+	// It stopped making progress, or something other than the walk moved it; StallReport says why.
+	Stalled,
+	// Its TimeoutSeconds ran out before it arrived.
+	TimedOut,
+	// Ended by ReleaseInputs.
+	Cancelled,
+	// Ended by something other than the route itself: its input interfered with, the pawn replaced, play ending.
+	Failed,
+};
+
+UENUM(BlueprintType)
+enum class EPlayCheckRouteEventKind : uint8
+{
+	PointReached,
+	// UpdateRoute replaced the points it had left; PointIndex is where it picked the new ones up.
+	Updated,
+	Stalled,
+	Arrived,
+};
+
+// One point of a route.
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRoutePoint
+{
+	GENERATED_BODY()
+
+	// A world location in Unreal units at FEET height: on the floor where the pawn stands there, not its middle. World coordinates, so a
+	// route laid out in a level that is placed turned or moved must have its points transformed first. Every point needs one; a route's
+	// own points, as GetRouteStatus reports them, always have one.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	TOptional<FVector> Location;
+
+	// How near, horizontally in Unreal units, counts as reached; 0 uses the route's AcceptRadius (FinalRadius for its last point).
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double Radius = 0.0;
+};
+
+// How a route is walked; every field has a default.
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRouteOptions
+{
+	GENERATED_BODY()
+
+	// How near a point counts as reached, horizontally in Unreal units; 0 is the character's capsule radius plus 30.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double AcceptRadius = 0.0;
+
+	// The same for the last point, which the character must also stand on the ground within; 0 is AcceptRadius.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double FinalRadius = 0.0;
+
+	// Travel turns the view toward where it walks, Keep sends no look input, Target holds the view on LookTarget or LookLocation; Default
+	// is Travel for a player's pawn.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	EPlayCheckRouteLook Look = EPlayCheckRouteLook::Default;
+
+	// With Look Target: the actor to hold the view on, by its object name in the player's own world; empty holds it on LookLocation.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	FString LookTarget;
+
+	// With Look Target and no LookTarget: the world location to hold the view on, in Unreal units.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	TOptional<FVector> LookLocation;
+
+	// How hard the move input is pushed, (0, 1]: 1 is full speed (a run, in most games), less an analog walk.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double Speed = 1.0;
+
+	// World seconds over which a walk that covers under 30% of the ground its move input asked for counts as stalled, 0.25..60.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double StallSeconds = 2.0;
+
+	// World seconds it may take at most, up to 300; 0 is twice the path's length at the speed asked, plus 10.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	double TimeoutSeconds = 0.0;
+
+	// The 2D move action to drive, when ListInputActions says the move role is ambiguous; empty resolves the move role.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	FString MoveAction;
+
+	// The look action Travel and Target drive, when the look role is ambiguous; empty resolves the look role.
+	UPROPERTY(BlueprintReadWrite, Category = "PlayCheck|Route")
+	FString LookAction;
+};
+
+// Something that happened on a route.
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRouteEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	EPlayCheckRouteEventKind Kind = EPlayCheckRouteEventKind::PointReached;
+
+	// The point it concerns, in the route's points as they stood then.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 PointIndex = INDEX_NONE;
+
+	// The engine frame it was found on, the counter a manifest row's engine_frame uses.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int64 Frame = 0;
+
+	// Where the character's feet were.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FVector Position = FVector::ZeroVector;
+
+	// For a stall, its reason.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString Text;
+};
+
+// Why a route stalled, as measured where it stopped.
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRouteStall
+{
+	GENERATED_BODY()
+
+	// Empty while it has not stalled; else one of blocked, no_progress, off_route, fell, teleported, move_ignored, move_mismatch,
+	// pawn_lost, timeout.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString Reason;
+
+	// The whole report in words, as the drive's error gives it.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString Text;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int64 Frame = 0;
+
+	// The character's feet.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FVector Position = FVector::ZeroVector;
+
+	// The point it was walking to, and where it is.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 TargetIndex = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FVector TargetLocation = FVector::ZeroVector;
+
+	// Horizontal distance to that point, and how far it is above the feet (negative below).
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double TargetDistance = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double TargetHeight = 0.0;
+
+	// CharacterMovement's movement mode, e.g. Walking or Falling.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString MovementMode;
+
+	// The floor CharacterMovement last found under it: whether it is walkable, its slope in degrees, its actor.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	bool bFloorWalkable = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double FloorSlopeDegrees = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString FloorActor;
+
+	// What its own capsule, swept ahead with its step height left out, hits in the way it walks, by its object name; empty when nothing.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString BlockingActor;
+
+	// That actor's label in the editor's outliner, when it has one that differs from its name.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString BlockingActorLabel;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString BlockingComponent;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FVector BlockingNormal = FVector::ZeroVector;
+
+	// How far the blocker's top is above the floor the character stands on; -1 when there is no blocker or its top was not found.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double BlockingTopHeight = -1.0;
+
+	// The blocker reaches above where its top was looked for, ProbedHeight above the floor (the step height and 4 m more, or just under a
+	// ceiling over the way), so BlockingTopHeight is -1.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	bool bBlockerAboveProbe = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double ProbedHeight = 0.0;
+
+	// Horizontal speed, Unreal units per second.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double Speed = 0.0;
+};
+
+// A route drive as GetRouteStatus reports it, while it runs and after it ends.
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckRouteStatus
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 DriveId = 0;
+
+	// The number in the PIE window title of the player it walks.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 PlayerNumber = INDEX_NONE;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	EPlayCheckRouteState State = EPlayCheckRouteState::Walking;
+
+	// The index of the point it walks to; the number of points once it has arrived.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 CurrentPoint = 0;
+
+	// How many points it has reached, over every UpdateRoute.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	int32 PointsReached = 0;
+
+	// The route's points as they stand, UpdateRoute's included.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	TArray<FPlayCheckRoutePoint> Points;
+
+	// The character's feet, its horizontal speed in Unreal units per second, and CharacterMovement's mode, as last measured.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FVector Position = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double Speed = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString MovementMode;
+
+	// World seconds since it started, and the most it may take.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double WorldSeconds = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	double TimeoutSeconds = 0.0;
+
+	// Each point reached, each UpdateRoute, the stall and the arrival, oldest first.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	TArray<FPlayCheckRouteEvent> Events;
+
+	// Why it stalled or timed out; Reason is empty otherwise.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FPlayCheckRouteStall StallReport;
+
+	// Why it ended, when it did not arrive: the drive's error. Empty while it walks and once it has arrived.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Route")
+	FString Error;
+};
+
 // A running drive as GetActiveDrives reports it.
 struct FPlayCheckActiveDriveInfo
 {
@@ -202,6 +476,16 @@ struct FPlayCheckDebugBinding
 // the value the tick that just ran carried, learns the game's degrees per unit of look from that, sign included,
 // and sets the next value to close the angle left, until the view is within its tolerance of the target or its
 // frames run out. It never writes the control rotation. Its look is neither taken over nor handed over.
+//
+// A route steers a pawn's move action every tick along world points, and by default its look as an aim does: pure pursuit of a
+// point a little ahead on the path, the move sent relative to the control yaw, read live each tick. What depends on the kind of
+// movement the pawn has (its modes, floor, step height, speed and braking) comes from a movement model picked when the route is
+// prepared; a pawn none reads is refused. A point is reached with the feet near its height as well as near it, or once passed
+// along its leg. It arrives, completing the drive, settled within the last point's radius once its movement will also come to rest
+// there; when the walk stops making progress, or something other than the walk moves the pawn, it stalls and fails, never
+// assisting it, its report naming what it found. A route may run for up to MaxRouteSeconds of world time, its safety ceiling
+// scaled to its own budget. Like an aim's look, its move and look are neither taken over nor handed over; any other input, such
+// as a sprint, a drive of its own holds beside it.
 class FPlayCheckDriveManager
 {
 public:
@@ -211,6 +495,10 @@ public:
 	static constexpr double MaxClearanceDistance = 20000.0;
 	static constexpr double MinAimToleranceDegrees = 0.1;
 	static constexpr double MaxAimToleranceDegrees = 30.0;
+	static constexpr double MaxRouteSeconds = 300.0;
+	static constexpr double MinRouteStallSeconds = 0.25;
+	static constexpr double MaxRouteStallSeconds = 60.0;
+	static constexpr int32 MaxRoutePoints = 1000;
 
 	// Called once, on the game thread, when a drive or a wait ends. Error is empty on success.
 	using FOnDriveFinished = TFunction<void(const FPlayCheckDriveResult& Result, const FString& Error)>;
@@ -252,6 +540,25 @@ public:
 
 		double ToleranceDegrees = 1.0;
 		int32 Frames = 0;
+	};
+
+	struct FRouteRequest
+	{
+		// The 2D move action, read as (right, forward) relative to the control yaw, as the third-person template and Lyra read theirs.
+		const UInputAction* MoveAction = nullptr;
+		FString MoveAskedName;
+
+		// Travel and Target only: the 2D look action to steer, or null for the MouseX and MouseY keys of a legacy look.
+		const UInputAction* LookAction = nullptr;
+		FString LookAskedName;
+
+		// Target only: the actor the view is held on, or, when unset, the options' LookLocation.
+		TWeakObjectPtr<const AActor> LookActor;
+
+		TArray<FPlayCheckRoutePoint> Points;
+
+		// The names in it (MoveAction, LookAction, LookTarget) are ones the caller has already resolved into the fields above.
+		FPlayCheckRouteOptions Options;
 	};
 
 	struct FDrive;
@@ -312,6 +619,29 @@ public:
 
 	// Validates an aim's tolerance the way PrepareAim does.
 	static UE_API bool ValidateAimTolerance(double ToleranceDegrees, FString& OutError);
+
+	// A route (see the class comment) for the player's possessed pawn: PrepareInjection's checks and channels for the move and the look
+	// (unless it keeps the view), and the first values they send. A pawn no movement model reads, a move action that model cannot send, a
+	// look action that is not 2D or 3D, bad points or options, a TimeoutSeconds over MaxRouteSeconds and a path too long to walk within it
+	// are refused. False with the reason in OutError.
+	UE_API bool PrepareRoute(UWorld& World, APlayerController& Controller, const FRouteRequest& Request, const FString& Description,
+		FPreparedDrive& OutDrive, FString& OutError);
+
+	// Validates a route's points and options the way PrepareRoute does.
+	static UE_API bool ValidateRoutePoints(TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError);
+	static UE_API bool ValidateRouteOptions(const FPlayCheckRouteOptions& Options, FString& OutError);
+
+	// The look a route takes for Requested: Default is Travel for a pawn a player possesses, and Keep for one none does, whose camera a
+	// route leaves alone unless asked; any other look is itself.
+	static UE_API EPlayCheckRouteLook ResolveRouteLook(EPlayCheckRouteLook Requested, bool bPlayerPossessed);
+
+	// Replaces the points a running route has left with Points, walked from the first of them (one the pawn already stands at is reached
+	// on the next tick); the drive, its budget and its input record go on unbroken, and its progress is measured afresh. A finished drive,
+	// one that is not a route and bad points are refused. False with the reason in OutError.
+	UE_API bool UpdateRoute(int32 DriveId, TConstArrayView<FPlayCheckRoutePoint> Points, FString& OutError);
+
+	// A running or recently finished route's status. False with the reason in OutError for any other drive id.
+	UE_API bool GetRouteStatus(int32 DriveId, FPlayCheckRouteStatus& OutStatus, FString& OutError) const;
 
 	// Start every prepared drive on this tick, or none of them: every input each one holds is checked against
 	// the inputs running drives hold and against the rest of the batch before any input is applied or handed
@@ -445,10 +775,26 @@ private:
 	struct FWait;
 	struct FFinishedDrive;
 	struct FDeferredRelease;
+	struct FSteering;
+	struct FLookSteer;
 	struct FAim;
+	struct FRouteSense;
+	struct FRouteMovement;
+	struct FCharacterRouteMovement;
+	struct FRoute;
 
 	// Records the player World belongs to on a drive being prepared, for its errors and its result.
 	static void RecordPlayer(FDrive& Drive, UWorld& World, APlayerController& Controller);
+
+	// PrepareInjection with each request's seconds allowed up to MaxSeconds.
+	bool PrepareInputs(UWorld& World, APlayerController& Controller, const TArray<FInjectionRequest>& Requests, const FString& Description,
+		double MaxSeconds, FPreparedDrive& OutDrive, FString& OutError);
+
+	// ValidateBudget with seconds allowed up to MaxSeconds.
+	static bool ValidateBudgetWithin(const TCHAR* What, double Seconds, int32 Frames, double MaxSeconds, FString& OutError);
+
+	// The running route with that id and its drive, or null.
+	FRoute* FindRunningRoute(int32 DriveId, FDrive*& OutDrive);
 
 	// The refusal for a channel whose input a running drive already holds and cannot hand over to it, or whose release from a
 	// drive that just ended the game has not read yet; empty when the input is free, or when OutHolderId (0 otherwise) names the
@@ -528,6 +874,9 @@ private:
 
 	// Recently finished drives, so a watch that arrives after the drive ended still gets its result.
 	TArray<FFinishedDrive> FinishedDrives;
+
+	// The last status of recently finished routes, for GetRouteStatus.
+	TArray<FPlayCheckRouteStatus> FinishedRoutes;
 
 	TMultiMap<int32, FOnDriveFinished> Watchers;
 
