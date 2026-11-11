@@ -8,11 +8,19 @@
 #include "Math/UnrealMathUtility.h"
 #include "Templates/AlignmentTemplates.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "HAL/MemoryBase.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "ProfilingDebugging/MemoryTrace.h"
 #include <atomic>
+#include <emscripten/console.h>
 #include <emscripten/em_asm.h>
 #include <emscripten/emmalloc.h>
 #include <emscripten/heap.h>
+#include <emscripten/threading.h>
 #include <malloc.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -216,6 +224,134 @@ void* FWasmPlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 void FWasmPlatformMemory::BinnedFreeToOS(void* Ptr, SIZE_T Size)
 {
 	free(Ptr);
+}
+
+namespace UE::Wasm::Memory::Private
+{
+	/** An out-of-memory error: the allocation that failed */
+	struct FOutOfMemoryError
+	{
+		uint64 Size = 0;
+		uint32 Alignment = 0;
+	};
+
+	/** 0: no out-of-memory error yet; 1: the first caller has claimed it and is writing its error; 2: the error is written.
+	 *  The first caller is the one whose claim succeeds. Set once, never cleared */
+	std::atomic<uint32> GOutOfMemoryState{0};
+	/** The first caller's error, by value (no pointer to a stack that could end), readable once the state is 2 */
+	std::atomic<uint64> GFirstOutOfMemorySize{0};
+	std::atomic<uint32> GFirstOutOfMemoryAlignment{0};
+
+	/**
+	 * Ends the page with Error as the fatal error output device does (WasmPlatformOutputDevices.cpp): "Fatal error: <message>",
+	 * the harness marker "HARNESS ABORT <message>", abort. Without the stack walk, the log, any allocation, lock or wait, so any
+	 * thread can call it whatever the others are doing. The message is Core's ("Ran out of memory allocating ..."), which the
+	 * page's error card keys on (Build/Template/wasm-play.js classifyLine: kind 'out-of-memory')
+	 */
+	[[noreturn]] void EndOutOfMemory(const FOutOfMemoryError& Error)
+	{
+		char Message[160];
+		snprintf(Message, sizeof(Message), "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u.",
+			(unsigned long long)Error.Size, double(Error.Size) / (1024 * 1024), Error.Alignment);
+		char Line[192];
+		snprintf(Line, sizeof(Line), "Fatal error: %s", Message);
+		emscripten_err(Line);
+		snprintf(Line, sizeof(Line), "HARNESS ABORT %s", Message);
+		emscripten_out(Line);
+		abort();
+	}
+}
+
+void FWasmPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
+{
+	using namespace UE::Wasm::Memory::Private;
+
+	FOutOfMemoryError Mine;
+	Mine.Size = Size;
+	Mine.Alignment = Alignment;
+	uint32 State = 0;
+	if (GOutOfMemoryState.compare_exchange_strong(State, 1, std::memory_order_acq_rel, std::memory_order_acquire))
+	{
+		GFirstOutOfMemorySize.store(Size, std::memory_order_relaxed);
+		GFirstOutOfMemoryAlignment.store(Alignment, std::memory_order_relaxed);
+		GOutOfMemoryState.store(2, std::memory_order_release);
+	}
+	else
+	{
+		// A later caller: another thread, or this one again (the first caller's report ran out of memory). The first caller
+		// may still be reporting, or may have ended its thread without ending the page: end the page with its error now. Its
+		// two stores take nanoseconds after its claim, so a bounded spin covers them; past it (the first caller stopped
+		// between its claim and its stores) this caller's own error is used rather than waiting
+		for (int32 Spin = 0; Spin < 100000 && GOutOfMemoryState.load(std::memory_order_acquire) != 2; ++Spin)
+		{
+		}
+		if (GOutOfMemoryState.load(std::memory_order_acquire) == 2)
+		{
+			Mine.Size = GFirstOutOfMemorySize.load(std::memory_order_relaxed);
+			Mine.Alignment = GFirstOutOfMemoryAlignment.load(std::memory_order_relaxed);
+		}
+		EndOutOfMemory(Mine);
+	}
+
+	// Update memory stats before we enter the crash handler (as the generic version)
+	OOMAllocationSize = Size;
+	OOMAllocationAlignment = Alignment;
+	bIsOOM = true;
+
+	if (emscripten_is_main_browser_thread())
+	{
+		// The browser main thread runs the other threads' proxied work and delivers their output: the log's panic flush, the
+		// allocator's stats and the delegates can wait on a thread that waits on it, and the page would freeze
+		EndOutOfMemory(Mine);
+	}
+
+	// The generic version's report (GenericPlatformMemory.cpp), without its one-time static
+	if (GLog)
+	{
+		GLog->Panic();
+	}
+
+	const int ErrorMsgSize = 256;
+	TCHAR ErrorMsg[ErrorMsgSize];
+	FPlatformMisc::GetSystemErrorMessage(ErrorMsg, ErrorMsgSize, 0);
+
+	FPlatformMemoryStats PlatformMemoryStats = FPlatformMemory::GetStats();
+	if (BackupOOMMemoryPool)
+	{
+		const uint32 BackupPoolSize = FPlatformMemory::GetBackMemoryPoolSize();
+		FPlatformMemory::BinnedFreeToOS(BackupOOMMemoryPool, BackupPoolSize);
+		UE_LOGF(LogMemory, Warning, "Freeing %d bytes (%.1f MiB) from backup pool to handle out of memory.", BackupPoolSize, double(BackupPoolSize) / (1024 * 1024));
+
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, BackupOOMMemoryPool));
+		MemoryTrace_Free((uint64)BackupOOMMemoryPool, EMemoryTraceRootHeap::SystemMemory);
+	}
+
+	UE_LOGF(LogMemory, Warning, "MemoryStats:"
+		"\n\tAvailablePhysical %llu (%.2f GiB)"
+		"\n\t AvailableVirtual %llu (%.2f GiB)"
+		"\n\t     UsedPhysical %llu (%.2f GiB)"
+		"\n\t PeakUsedPhysical %llu (%.2f GiB)"
+		"\n\t      UsedVirtual %llu (%.2f GiB)"
+		"\n\t  PeakUsedVirtual %llu (%.2f GiB)",
+		(uint64)PlatformMemoryStats.AvailablePhysical, double(PlatformMemoryStats.AvailablePhysical) / (1024 * 1024 * 1024),
+		(uint64)PlatformMemoryStats.AvailableVirtual, double(PlatformMemoryStats.AvailableVirtual) / (1024 * 1024 * 1024),
+		(uint64)PlatformMemoryStats.UsedPhysical, double(PlatformMemoryStats.UsedPhysical) / (1024 * 1024 * 1024),
+		(uint64)PlatformMemoryStats.PeakUsedPhysical, double(PlatformMemoryStats.PeakUsedPhysical) / (1024 * 1024 * 1024),
+		(uint64)PlatformMemoryStats.UsedVirtual, double(PlatformMemoryStats.UsedVirtual) / (1024 * 1024 * 1024),
+		(uint64)PlatformMemoryStats.PeakUsedVirtual, double(PlatformMemoryStats.PeakUsedVirtual) / (1024 * 1024 * 1024)
+	);
+	if (BackupOOMMemoryPool && GLog)
+	{
+		UE::Private::GMalloc->DumpAllocatorStats(*GLog);
+	}
+
+	// let any registered handlers go
+	FCoreDelegates::GetOutOfMemoryDelegate().Broadcast();
+
+	// ErrorMsg might be unrelated to OoM error in some cases as the code that calls OnOutOfMemory could have called other system functions that modified errno
+	UE_LOGF(LogMemory, Fatal, "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u. Last error msg: %ls.", Size, double(Size) / (1024 * 1024), Alignment, ErrorMsg);
+	// Unreachable (the fatal error output device aborts); the page must still end, so not the generic SleepInfinite
+	EndOutOfMemory(Mine);
 }
 
 FWasmPlatformMemory::FPlatformVirtualMemoryBlock FWasmPlatformMemory::FPlatformVirtualMemoryBlock::AllocateVirtual(size_t Size, size_t InAlignment)
