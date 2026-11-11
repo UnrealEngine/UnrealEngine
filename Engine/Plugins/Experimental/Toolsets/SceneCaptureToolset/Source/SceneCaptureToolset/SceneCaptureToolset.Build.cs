@@ -16,7 +16,6 @@ public class SceneCaptureToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ToolsetRegistry",
-				"ToolsetCore",
 				// The recording tools' async result derives from UAsyncFunctionResult.
 				"AsyncFunctionResult",
 			}
@@ -36,6 +35,7 @@ public class SceneCaptureToolset : ModuleRules
 				"Renderer",
 				"Slate",
 				"SlateCore",
+				"ToolsetCore",
 			}
 		);
 
