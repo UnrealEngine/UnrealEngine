@@ -18,6 +18,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundDynamicOperatorTransactor.h"
+#include "MetasoundFrontend.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
@@ -32,10 +33,32 @@
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundVertex.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "Templates/Function.h"
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundBuilderBase)
 
+namespace Metasound::Engine::BuilderBasePrivate
+{
+	// Adds an edge that connects only by setting a vertex data type. TryAddEdgeWithDataTypeInference logs an error when it refuses
+	// a connectable edge. A caller logs its own warning for any refusal.
+	bool TryAddEdgeWithDataTypeInference(FMetaSoundFrontendDocumentBuilder& InBuilder, FMetasoundFrontendEdge&& InNewEdge,
+		TFunctionRef<void()> InModifyDocument)
+	{
+		using namespace Metasound::Frontend;
+
+		if (InBuilder.GetConnectability(InNewEdge).Connectable != FConnectability::EConnectable::Yes)
+		{
+			return false;
+		}
+
+		InModifyDocument();
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bAdded = InBuilder.TryAddEdgeWithDataTypeInference(MoveTemp(InNewEdge), true);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		return bAdded;
+	}
+} // namespace Metasound::Engine::BuilderBasePrivate
 
 void UMetaSoundBuilderBase::BeginDestroy()
 {
@@ -497,7 +520,15 @@ void UMetaSoundBuilderBase::ConnectNodes(const FMetaSoundBuilderNodeOutputHandle
 	}
 	else
 	{
-		UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodes' failed: '%ls'", *GetName(), *LexToString(InvalidEdgeReason));
+		if (Metasound::Engine::BuilderBasePrivate::TryAddEdgeWithDataTypeInference(Builder, MoveTemp(NewEdge),
+			[this]() { ModifyDocumentAsset(); }))
+		{
+			OutResult = EMetaSoundBuilderResult::Succeeded;
+		}
+		else
+		{
+			UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodes' failed: '%ls'", *GetName(), *LexToString(InvalidEdgeReason));
+		}
 	}
 }
 
@@ -588,7 +619,16 @@ void UMetaSoundBuilderBase::ConnectNodeOutputToGraphOutput(FName GraphOutputName
 		}
 		else
 		{
-			UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodeOutputToGraphOutput' failed: '%ls'", *GetName(), *LexToString(InvalidEdgeReason));
+			if (Metasound::Engine::BuilderBasePrivate::TryAddEdgeWithDataTypeInference(Builder, MoveTemp(NewEdge),
+				[this]() { ModifyDocumentAsset(); }))
+			{
+				OutResult = EMetaSoundBuilderResult::Succeeded;
+			}
+			else
+			{
+				UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodeOutputToGraphOutput' failed: '%ls'", *GetName(),
+					*LexToString(InvalidEdgeReason));
+			}
 		}
 	}
 }
@@ -633,7 +673,16 @@ void UMetaSoundBuilderBase::ConnectNodeInputToGraphInput(FName GraphInputName, c
 		}
 		else
 		{
-			UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodeInputToGraphInput' failed: '%ls'", *GetName(), *LexToString(InvalidEdgeReason));
+			if (Metasound::Engine::BuilderBasePrivate::TryAddEdgeWithDataTypeInference(Builder, MoveTemp(NewEdge),
+				[this]() { ModifyDocumentAsset(); }))
+			{
+				OutResult = EMetaSoundBuilderResult::Succeeded;
+			}
+			else
+			{
+				UE_LOGF(LogMetaSound, Warning, "Builder '%ls' 'ConnectNodeInputToGraphInput' failed: '%ls'", *GetName(),
+					*LexToString(InvalidEdgeReason));
+			}
 		}
 	}
 }

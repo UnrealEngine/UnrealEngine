@@ -32,12 +32,23 @@ struct FMetaSoundPolyTestNodeConfiguration : public FMetaSoundFrontendNodeConfig
 
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
 
-	// Both vertices carry SelectedType, so either direction resolves to the same selection.
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
-	virtual bool TrySetConcreteInputDataType(const FName InDataType) override;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	virtual FMetaSoundFrontendSettableDataTypes GetSettableVertexDataTypes(const FMetasoundFrontendClass& InClass,
+		const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection) const override;
 
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
-	virtual bool TrySetConcreteOutputDataType(const FName InDataType) override;
+protected:
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	virtual bool ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+		FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const override;
+
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	virtual bool ApplyVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, const FMetaSoundFrontendVertexDataTypeResolution& InResolution) override;
+
+public:
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
 namespace Metasound::Test::PolyTestNode

@@ -75,7 +75,9 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 		// Perform the internal node replacement update on a given node
 		// Not exposed directly to users, see subclasses for the data that users can customize
-		UE_INTERNAL virtual void Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID, const FGuid* InPageID = nullptr) const = 0;
+		// Returns false, logs an error, and leaves the document unchanged if the update fails.
+		UE_INTERNAL virtual bool Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID,
+			const FGuid* InPageID = nullptr) const = 0;
 #endif // if WITH_EDITORONLY_DATA
 	};
 
@@ -91,7 +93,14 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		
 		UE_API virtual bool ShouldAutoApply() const override;
 		
-		UE_INTERNAL UE_API virtual void Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID, const FGuid* InPageID) const final override;
+		UE_INTERNAL UE_API virtual bool Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID,
+			const FGuid* InPageID) const final override;
+
+		// Whether the replacement node may have a vertex with no data type. If not, Update fails instead.
+		virtual bool AllowsUnsetVertices() const
+		{
+			return true;
+		}
 
 		// Data (ex. connections, defaults, node configuration) to be reapplied to the new node after it has been updated
 		// This represents the data we want applied to the new node (ex. new node configuration), which is not necessarily just what we currently have (though in simplest case those are the same)

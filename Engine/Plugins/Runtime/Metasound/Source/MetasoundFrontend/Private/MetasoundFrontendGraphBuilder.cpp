@@ -57,6 +57,9 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendGraph& PagedGraph;
 			const FBuildContext& BuildContext;
 			const FBuildDocumentContext& BuildDocumentContext;
+
+			// Nodes AddNodesToGraph omits for an unset vertex. AddEdgesToGraph skips them and their edges.
+			TSet<FGuid> OmittedNodeIDs;
 		};
 
 		bool InterfacesHaveEqualSize(const FMetasoundFrontendClassInterface& InClassInterface, const FMetasoundFrontendNodeInterface& InNodeInterface)
@@ -622,14 +625,61 @@ namespace Metasound::Frontend
 			UE_LOGF(LogMetaSound, Error, "Metasound '%ls': Failed to create node [NodeID:%ls, NodeName:%ls] from registry [Class: %ls %ls]", *InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
 		}
 
+		const FMetasoundFrontendVertex* FindUnsetVertex(const FMetasoundFrontendNode& InNode)
+		{
+			auto IsUnset = [](const FMetasoundFrontendVertex& InVertex) { return InVertex.IsUnset(); };
+			const FMetasoundFrontendVertex* UnsetInput = InNode.Interface.Inputs.FindByPredicate(IsUnset);
+			return UnsetInput ? UnsetInput : InNode.Interface.Outputs.FindByPredicate(IsUnset);
+		}
+
+		void LogOmittedConnectedNode(const FString& InAssetName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InNodeClass,
+			const FMetasoundFrontendVertex& InUnsetVertex)
+		{
+			UE_LOGF(LogMetaSound, Display,
+				"Metasound '%ls': Omitted node [NodeID:%ls, NodeName:%ls] and its edges because vertex '%ls' has no data type [Class: %ls %ls]",
+				*InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InUnsetVertex.Name.ToString(),
+				*InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
+		}
+
 		bool AddNodesToGraph(FBuildGraphContext& InGraphContext)
 		{
+			// Filled on the first node with an unset vertex, so a graph without one never walks its edges here.
+			TSet<FGuid> ConnectedNodeIDs;
+			bool bConnectedNodeIDsFound = false;
+			auto IsNodeConnected = [&InGraphContext, &ConnectedNodeIDs, &bConnectedNodeIDsFound](const FGuid& InNodeID)
+			{
+				if (!bConnectedNodeIDsFound)
+				{
+					for (const FMetasoundFrontendEdge& Edge : InGraphContext.PagedGraph.Edges)
+					{
+						ConnectedNodeIDs.Add(Edge.FromNodeID);
+						ConnectedNodeIDs.Add(Edge.ToNodeID);
+					}
+					bConnectedNodeIDsFound = true;
+				}
+				return ConnectedNodeIDs.Contains(InNodeID);
+			};
+
 			for (const FMetasoundFrontendNode& FrontendNode : InGraphContext.PagedGraph.Nodes)
 			{
 				const FMetasoundFrontendClass* FrontendNodeClass = InGraphContext.BuildDocumentContext.FrontendClasses.FindRef(FrontendNode.ClassID);
 
 				if (ensure(nullptr != FrontendNodeClass))
 				{
+					// An unset vertex has no data type to build an operator for. The operator build asserts if a typed reference
+					// binds to one.
+					if (const FMetasoundFrontendVertex* UnsetVertex = FindUnsetVertex(FrontendNode))
+					{
+#if !UE_BUILD_SHIPPING
+						if (IsNodeConnected(FrontendNode.GetID()))
+						{
+							LogOmittedConnectedNode(InGraphContext.BuildContext.AssetPath.ToString(), FrontendNode, *FrontendNodeClass, *UnsetVertex);
+						}
+#endif
+						InGraphContext.OmittedNodeIDs.Add(FrontendNode.GetID());
+						continue;
+					}
+
 					const FGraphBuilder::FCreateNodeParams CreateNodeParams
 					{
 						.FrontendNode = FrontendNode,
@@ -700,6 +750,11 @@ namespace Metasound::Frontend
 			// Add nodes to NodeID/VertexID map
 			for (const FMetasoundFrontendNode& Node : InGraphContext.PagedGraph.Nodes)
 			{
+				if (InGraphContext.OmittedNodeIDs.Contains(Node.GetID()))
+				{
+					continue;
+				}
+
 				const INode* CoreNode = InGraphContext.Graph->FindNode(Node.GetID());
 				if (nullptr == CoreNode)
 				{
@@ -720,6 +775,12 @@ namespace Metasound::Frontend
 
 			for (const FMetasoundFrontendEdge& Edge : InGraphContext.PagedGraph.Edges)
 			{
+				// AddNodesToGraph already reported the omitted node.
+				if (InGraphContext.OmittedNodeIDs.Contains(Edge.FromNodeID) || InGraphContext.OmittedNodeIDs.Contains(Edge.ToNodeID))
+				{
+					continue;
+				}
+
 				const FNodeIDVertexID DestinationKey(Edge.ToNodeID, Edge.ToVertexID);
 				const FCoreNodeAndFrontendVertex* DestinationNodeAndVertex = NodeDestinationsByID.Find(DestinationKey);
 
@@ -1006,7 +1067,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return Node;
 	}
-
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(
 		const FMetasoundFrontendGraphClass& InGraph,

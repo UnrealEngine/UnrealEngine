@@ -9,6 +9,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
+#include "MetasoundVertex.h"
 
 // Forward Declarations
 class FMetasoundAssetBase;
@@ -87,6 +88,20 @@ namespace Metasound
 		// Does not create proxies, so no thread restrictions. 
 		FVertexInterface CreateDefaultVertexInterfaceFromClassNoProxy(const FMetasoundFrontendClass& InNodeClass);
 
+		// The data type a source or destination vertex takes so the edge can connect.
+		// FMetaSoundFrontendDocumentBuilder::GetConnectability reports it.
+		struct FInferredVertexInfo
+		{
+			FGuid NodeID;
+			FName VertexName;
+			Metasound::EVertexDirection Direction = Metasound::EVertexDirection::Input;
+
+			// The inferred data type
+			FName DataType;
+			// The inferred access type
+			EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Reference;
+		};
+
 		// Struct that indicates whether an input and an output can be connected,
 		// and whether an intermediate node is necessary to connect the two.
 		struct FConnectability
@@ -103,7 +118,8 @@ namespace Metasound
 				None,
 				IncompatibleDataTypes,
 				CausesLoop,
-				IncompatibleAccessTypes
+				IncompatibleAccessTypes,
+				ConflictsWithExistingEdges //< Changing the data type would break an existing connection
 			};
 
 			EConnectable Connectable = EConnectable::No;

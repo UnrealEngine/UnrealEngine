@@ -53,6 +53,10 @@ namespace Metasound::Editor
 		static const FName PinCategoryTrigger;
 		static const FName PinCategoryWaveTable;
 
+		// Category of a pin whose vertex has no data type. No data type registers this category, so no pin with a data type shares its
+		// color.
+		static const FName PinCategoryUnset;
+
 		// Returns whether the given name is an internally-managed MetaSound pin category
 		static bool IsInternalMetaSoundPinCategory(FName InPinCategoryName);
 

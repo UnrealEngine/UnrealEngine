@@ -585,7 +585,10 @@ namespace Metasound
 					if (HasInterfaceUpdate(InOutBuilderToTransform, InNodeID, InPageID))
 					{
 						TSharedRef<FBaseNodeUpdateTransform> Transform = MakeShared<FBaseNodeUpdateTransform>(InCurrentNodeKey);
-						Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
+						if (!Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID))
+						{
+							return false;
+						}
 						if (InOutAutoUpdateReasonString)
 						{
 							*InOutAutoUpdateReasonString = TEXT("Interface change detected");
@@ -599,7 +602,10 @@ namespace Metasound
 				{
 					// Out of date, so use default update transform to highest registry minor version
 					TSharedRef<FBaseNodeUpdateTransform> Transform = MakeShared<FBaseNodeUpdateTransform>(InHighestRegistryVersionKey);
-					Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
+					if (!Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID))
+					{
+						return false;
+					}
 					if (InOutAutoUpdateReasonString)
 					{
 						*InOutAutoUpdateReasonString = TEXT("Default minor version update to ") + InHighestRegistryVersionKey.Version.ToString();
@@ -617,7 +623,10 @@ namespace Metasound
 			const TSharedPtr<const FBaseNodeUpdateTransform> Transform = INodeClassRegistry::Get()->FindCustomNodeUpdateTransform(InCurrentNodeRegistryKey.ClassName, InCurrentNodeRegistryKey.Version.Major);
 			if (Transform && Transform->ShouldAutoApply())
 			{
-				Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID);
+				if (!Transform->Update(InOutBuilderToTransform, InNodeID, &InPageID))
+				{
+					return false;
+				}
 				OutNewNodeRegistryKey = Transform->GetNewNodeClassKey();
 				return true;
 			}

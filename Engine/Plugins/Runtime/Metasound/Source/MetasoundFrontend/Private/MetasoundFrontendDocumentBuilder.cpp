@@ -22,10 +22,12 @@
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendGraphLinter.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundFrontendVertexDataTypeInference.h"
 #include "MetasoundTrace.h"
 #include "MetasoundVariableNodes.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -705,28 +707,49 @@ namespace Metasound::Frontend
 			TArray<FMetasoundFrontendClassOutput> OutputsToRemove;
 		};
 
-		bool TryGetRetypedClassInterface(const FNodeClassRegistryKey& InClassKey, TFunctionRef<bool(FMetaSoundFrontendNodeConfiguration&)> InRetype, FMetasoundFrontendClassInterface& OutInterface)
+		FString GetNodeDebugName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InNodeID, const FGuid& InPageID)
 		{
-			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(InClassKey);
-			if (!Configuration.IsValid() || !InRetype(Configuration.GetMutable()))
+			const FMetasoundFrontendNode* Node = InBuilder.FindNode(InNodeID, &InPageID);
+			return Node ? Node->Name.ToString() : InNodeID.ToString();
+		}
+
+		FString DescribeEdge(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendEdge& InEdge, const FGuid& InPageID)
+		{
+			const FMetasoundFrontendVertex* Output = InBuilder.FindNodeOutput(InEdge.FromNodeID, InEdge.FromVertexID, &InPageID);
+			const FMetasoundFrontendVertex* Input = InBuilder.FindNodeInput(InEdge.ToNodeID, InEdge.ToVertexID, &InPageID);
+			return FString::Printf(TEXT("from output '%s' of node '%s' to input '%s' of node '%s'"),
+				Output ? *Output->Name.ToString() : *InEdge.FromVertexID.ToString(), *GetNodeDebugName(InBuilder, InEdge.FromNodeID, InPageID),
+				Input ? *Input->Name.ToString() : *InEdge.ToVertexID.ToString(), *GetNodeDebugName(InBuilder, InEdge.ToNodeID, InPageID));
+		}
+
+		// Describes why GetConnectability refuses an edge, for an error message. A refusal with no reason falls back to why the edge is
+		// invalid as it is.
+		FString DescribeConnectabilityRefusal(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FConnectability& InConnectability,
+			const FMetasoundFrontendEdge& InEdge, const FGuid& InPageID)
+		{
+			if (InConnectability.Connectable == FConnectability::EConnectable::YesWithConverterNode)
 			{
-				return false;
+				return TEXT("the data types connect only through a converter node");
 			}
 
-			FMetasoundFrontendClass RegisteredClass;
-			if (!INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(InClassKey, RegisteredClass))
+			switch (InConnectability.Reason)
 			{
-				return false;
-			}
+				case FConnectability::EReason::IncompatibleDataTypes:
+					return TEXT("the data types are incompatible");
 
-			const TInstancedStruct<FMetasoundFrontendClassInterface> ConfiguredInterface = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
-			if (!ConfiguredInterface.IsValid())
-			{
-				return false;
-			}
+				case FConnectability::EReason::IncompatibleAccessTypes:
+					return TEXT("the access types are incompatible");
 
-			OutInterface = ConfiguredInterface.Get();
-			return true;
+				case FConnectability::EReason::CausesLoop:
+					return TEXT("the edge would close a loop");
+
+				case FConnectability::EReason::ConflictsWithExistingEdges:
+					return TEXT("setting the data type of a vertex would change or remove a vertex that has an edge");
+
+				case FConnectability::EReason::None:
+				default:
+					return FString::Printf(TEXT("the edge is not valid (%s)"), *LexToString(InBuilder.IsValidEdge(InEdge, &InPageID)));
+			}
 		}
 	} // namespace DocumentBuilderPrivate
 
@@ -998,6 +1021,192 @@ void FMetaSoundFrontendDocumentBuilder::AddEdge(FMetasoundFrontendEdge&& InNewEd
 	Graph.Edges.Add(MoveTemp(InNewEdge));
 	const int32 NewIndex = Graph.Edges.Num() - 1;
 	DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnEdgeAdded.Broadcast(NewIndex);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::TryAddEdgeWithDataTypeInference(FMetasoundFrontendEdge InNewEdge, bool bInReplaceExisting,
+	TArray<Metasound::Frontend::FInferredVertexInfo>* OutInferredVertexDataTypes, const FGuid* InPageID)
+{
+	using namespace Metasound::Frontend;
+
+	if (OutInferredVertexDataTypes)
+	{
+		OutInferredVertexDataTypes->Reset();
+	}
+
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	const FMetasoundFrontendGraph& Graph = GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID);
+	TOptional<FMetasoundFrontendEdge> ReplacedEdge;
+	if (const int32* ReplacedEdgeIndex = DocumentCache->GetEdgeCache(PageID).FindEdgeIndexToNodeInput(InNewEdge.ToNodeID, InNewEdge.ToVertexID))
+	{
+		ReplacedEdge = Graph.Edges[*ReplacedEdgeIndex];
+	}
+
+	if (ReplacedEdge.IsSet() && !bInReplaceExisting)
+	{
+		UE_LOGF(LogMetaSound, Error, "Failed to add edge %ls in MetaSound '%ls': the destination input already has an edge.",
+			*DocumentBuilderPrivate::DescribeEdge(*this, InNewEdge, PageID), *GetDebugName());
+		return false;
+	}
+
+	if (FGraphLinter::DoesConnectionCauseLoop(*this, InNewEdge.FromNodeID, InNewEdge.ToNodeID, &PageID))
+	{
+		UE_LOGF(LogMetaSound, Error, "Failed to add edge %ls in MetaSound '%ls': the edge causes a loop.",
+			*DocumentBuilderPrivate::DescribeEdge(*this, InNewEdge, PageID), *GetDebugName());
+		return false;
+	}
+
+	if (IsValidEdge(InNewEdge, &PageID) == EInvalidEdgeReason::None)
+	{
+		if (ReplacedEdge.IsSet())
+		{
+			RemoveEdgeToNodeInput(InNewEdge.ToNodeID, InNewEdge.ToVertexID, &PageID);
+		}
+		AddEdge(MoveTemp(InNewEdge), &PageID);
+		return true;
+	}
+
+	TArray<FInferredVertexInfo> InferredVertexDataTypes;
+	const FConnectability Connectability = GetConnectability(InNewEdge, &PageID, &InferredVertexDataTypes);
+	if ((Connectability.Connectable != FConnectability::EConnectable::Yes) || InferredVertexDataTypes.IsEmpty())
+	{
+		UE_LOGF(LogMetaSound, Error, "Failed to add edge %ls in MetaSound '%ls': %ls.",
+			*DocumentBuilderPrivate::DescribeEdge(*this, InNewEdge, PageID), *GetDebugName(),
+			*DocumentBuilderPrivate::DescribeConnectabilityRefusal(*this, Connectability, InNewEdge, PageID));
+		return false;
+	}
+
+	// Setting a data type can remove an edge on the retyped nodes, and a failed set restores only the nodes.
+	TArray<FMetasoundFrontendEdge> SavedEdges = Graph.Edges.FilterByPredicate(
+		[&InferredVertexDataTypes](const FMetasoundFrontendEdge& InEdge)
+		{
+			return InferredVertexDataTypes.ContainsByPredicate([&InEdge](const FInferredVertexInfo& InInferred)
+			{
+				return (InInferred.NodeID == InEdge.FromNodeID) || (InInferred.NodeID == InEdge.ToNodeID);
+			});
+		});
+	if (ReplacedEdge.IsSet())
+	{
+		SavedEdges.AddUnique(*ReplacedEdge);
+		RemoveEdgeToNodeInput(InNewEdge.ToNodeID, InNewEdge.ToVertexID, &PageID);
+	}
+
+	if (!SetInferredVertexDataTypes(InNewEdge, InferredVertexDataTypes, PageID))
+	{
+		for (FMetasoundFrontendEdge& SavedEdge : SavedEdges)
+		{
+			if (ContainsEdge(SavedEdge, &PageID))
+			{
+				continue;
+			}
+
+			if (CanAddEdge(SavedEdge, &PageID))
+			{
+				AddEdge(MoveTemp(SavedEdge), &PageID);
+			}
+			else
+			{
+				UE_LOGF(LogMetaSound, Error, "Failed to restore edge %ls in MetaSound '%ls' after setting inferred vertex data types failed.",
+					*DocumentBuilderPrivate::DescribeEdge(*this, SavedEdge, PageID), *GetDebugName());
+			}
+		}
+		return false;
+	}
+
+	AddEdge(MoveTemp(InNewEdge), &PageID);
+	if (OutInferredVertexDataTypes)
+	{
+		*OutInferredVertexDataTypes = MoveTemp(InferredVertexDataTypes);
+	}
+	return true;
+}
+
+bool FMetaSoundFrontendDocumentBuilder::SetInferredVertexDataTypes(const FMetasoundFrontendEdge& InEdge,
+	TConstArrayView<Metasound::Frontend::FInferredVertexInfo> InInferredVertexDataTypes, const FGuid& InPageID)
+{
+	using namespace Metasound::Frontend;
+
+	// Set the inferred data types one at a time. All have to succeed together or else everything is reverted. 
+	TArray<FMetasoundFrontendNode, TInlineAllocator<2>> SavedNodes;
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>, TInlineAllocator<2>> Configurations;
+	TArray<TInstancedStruct<FMetasoundFrontendClassInterface>, TInlineAllocator<2>> ClassInterfaces;
+	for (const FInferredVertexInfo& Inferred : InInferredVertexDataTypes)
+	{
+		const FMetasoundFrontendNode* Node = FindNode(Inferred.NodeID, &InPageID);
+		check(Node);
+		const FMetasoundFrontendClass* Class = FindDependency(Node->ClassID);
+		check(Class);
+
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& Configuration = Configurations.Add_GetRef(Node->Configuration);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const bool bSet = Configuration.GetMutable().TrySetVertexDataType(*Class, *Node, Inferred.VertexName, Inferred.Direction, Inferred.DataType);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!bSet)
+		{
+			UE_LOGF(LogMetaSound, Error,
+				"Failed to add edge %ls in MetaSound '%ls': configuration %ls of node '%ls' refused to set vertex '%ls' to data type %ls.",
+				*DocumentBuilderPrivate::DescribeEdge(*this, InEdge, InPageID), *GetDebugName(),
+				*GetNameSafe(Node->Configuration.GetScriptStruct()), *Node->Name.ToString(), *Inferred.VertexName.ToString(),
+				*Inferred.DataType.ToString());
+			return false;
+		}
+
+		TInstancedStruct<FMetasoundFrontendClassInterface>& ClassInterface =
+			ClassInterfaces.Add_GetRef(Configuration.Get().OverrideDefaultInterface(*Class));
+		if (!ClassInterface.IsValid())
+		{
+			UE_LOGF(LogMetaSound, Error,
+				"Failed to add edge %ls in MetaSound '%ls': the configuration of node '%ls' gives no class interface after setting vertex '%ls' "
+				"to data type %ls.",
+				*DocumentBuilderPrivate::DescribeEdge(*this, InEdge, InPageID), *GetDebugName(), *Node->Name.ToString(),
+				*Inferred.VertexName.ToString(), *Inferred.DataType.ToString());
+			return false;
+		}
+		SavedNodes.Add(*Node);
+	}
+
+	// Commits through ApplyClassInterfaceToNode, so listeners such as the live transactor see a configuration update.
+	const FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(InPageID);
+	const int32 NumEdgesBeforeCommit = Graph.Edges.Num();
+	for (int32 Index = 0; Index < SavedNodes.Num(); ++Index)
+	{
+		const FGuid& NodeID = SavedNodes[Index].GetID();
+		FindNodeInternal(NodeID, &InPageID)->Configuration = MoveTemp(Configurations[Index]);
+		ApplyClassInterfaceToNode(NodeID, MoveTemp(ClassInterfaces[Index]), &InPageID);
+	}
+
+	// A removed edge means a configuration's change list missed a vertex the setter changed.
+	const bool bRemovedEdges = (Graph.Edges.Num() != NumEdgesBeforeCommit);
+	const EInvalidEdgeReason InvalidReason = IsValidEdge(InEdge, &InPageID);
+	if (!bRemovedEdges && (InvalidReason == EInvalidEdgeReason::None))
+	{
+		return true;
+	}
+
+	if (bRemovedEdges)
+	{
+		UE_LOGF(LogMetaSound, Error,
+			"Failed to add edge %ls in MetaSound '%ls': setting the inferred data types removed edges, so the nodes are restored.",
+			*DocumentBuilderPrivate::DescribeEdge(*this, InEdge, InPageID), *GetDebugName());
+	}
+	else
+	{
+		UE_LOGF(LogMetaSound, Error,
+			"Failed to add edge %ls in MetaSound '%ls': the edge is not valid once the inferred data types are set (%ls), so the nodes are restored.",
+			*DocumentBuilderPrivate::DescribeEdge(*this, InEdge, InPageID), *GetDebugName(), *LexToString(InvalidReason));
+	}
+
+	// The document caches find a node by its index, so each node is restored in place, field by field. The saved node interface keeps
+	// every vertex ID. Applying the saved override broadcasts the update again for the listeners of the commit.
+	for (FMetasoundFrontendNode& SavedNode : SavedNodes)
+	{
+		const FGuid NodeID = SavedNode.GetID();
+		FMetasoundFrontendNode* Node = FindNodeInternal(NodeID, &InPageID);
+		Node->Configuration = MoveTemp(SavedNode.Configuration);
+		Node->Interface = MoveTemp(SavedNode.Interface);
+		Node->InputLiterals = MoveTemp(SavedNode.InputLiterals);
+		ApplyClassInterfaceToNode(NodeID, MoveTemp(SavedNode.ClassInterfaceOverride), &InPageID);
+	}
+	return false;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::AddNamedEdges(const TSet<Metasound::Frontend::FNamedEdge>& EdgesToMake, TArray<const FMetasoundFrontendEdge*>* OutNewEdges, bool bReplaceExistingConnections, const FGuid* InPageID)
@@ -4106,9 +4315,11 @@ EMetasoundFrontendVertexAccessType FMetaSoundFrontendDocumentBuilder::GetNodeOut
 			auto IsVertexID = [&InVertexID](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == InVertexID; };
 			if (const FMetasoundFrontendVertex* Vertex = Node.Interface.Outputs.FindByPredicate(IsVertexID))
 			{
-				auto IsClassInput = [VertexName = Vertex->Name](const FMetasoundFrontendClassInput& Output) { return Output.Name == VertexName; };
+				// Typed as FMetasoundFrontendClassOutput so the search does not convert each class output to a temporary input. That
+				// conversion builds defaults through the data type registry and logs an error for an untyped output.
+				auto IsClassOutput = [VertexName = Vertex->Name](const FMetasoundFrontendClassOutput& Output) { return Output.Name == VertexName; };
 				const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
-				if (const FMetasoundFrontendClassOutput* ClassOutput = ClassInterface.Outputs.FindByPredicate(IsClassInput))
+				if (const FMetasoundFrontendClassOutput* ClassOutput = ClassInterface.Outputs.FindByPredicate(IsClassOutput))
 				{
 					return ClassOutput->AccessType;
 				}
@@ -4527,9 +4738,16 @@ Metasound::Frontend::EInvalidEdgeReason FMetaSoundFrontendDocumentBuilder::IsVal
 	return EInvalidEdgeReason::None;
 }
 
-Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID) const
+Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID,
+	TArray<Metasound::Frontend::FInferredVertexInfo>* OutInferredVertexDataTypes) const
 {
+	using namespace Metasound;
 	using namespace Metasound::Frontend;
+
+	if (OutInferredVertexDataTypes)
+	{
+		OutInferredVertexDataTypes->Reset();
+	}
 
 	FConnectability OutConnectability;
 	OutConnectability.Connectable = FConnectability::EConnectable::No;
@@ -4548,30 +4766,58 @@ Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConne
 	const FName& InputDataType = InputVertex->TypeName;
 	const FName& OutputDataType = OutputVertex->TypeName;
 
-	if (InputDataType.IsNone())
+	// Data type inference runs after the direct connection check and before a converter. It needs a source or destination node with a configuration.
+	const EMetasoundFrontendVertexAccessType OutputAccessType = GetNodeOutputAccessType(InEdge.FromNodeID, InEdge.FromVertexID, InPageID);
+	const EMetasoundFrontendVertexAccessType InputAccessType = GetNodeInputAccessType(InEdge.ToNodeID, InEdge.ToVertexID, InPageID);
+	FConnectability::EReason InferenceRefusal = FConnectability::EReason::None;
+	TArray<FInferredVertexInfo> InferredVertexDataTypes;
+	bool bConnectsByInference = false;
+	if (InputDataType.IsNone() || !CanConnectVertexDataTypes(OutputDataType, OutputAccessType, InputDataType, InputAccessType))
 	{
-		OutConnectability.Connectable = FConnectability::EConnectable::No;
-		OutConnectability.Reason = FConnectability::EReason::IncompatibleDataTypes;
+		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+		bConnectsByInference = VertexDataTypeInference::TryInferVertexDataTypes(*this, InEdge, PageID, InferredVertexDataTypes, InferenceRefusal);
 	}
-	else if (!FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(
-		GetNodeOutputAccessType(InEdge.FromNodeID, InEdge.FromVertexID, InPageID),
-		GetNodeInputAccessType(InEdge.ToNodeID, InEdge.ToVertexID, InPageID)))
-	{
-		OutConnectability.Connectable = FConnectability::EConnectable::No;
-		OutConnectability.Reason = FConnectability::EReason::IncompatibleAccessTypes;
-	}
-	else if (Metasound::IsCastable(OutputDataType, InputDataType))
+
+	if (bConnectsByInference)
 	{
 		OutConnectability.Connectable = FConnectability::EConnectable::Yes;
 		OutConnectability.Reason = FConnectability::EReason::None;
 	}
 	else
 	{
-		OutConnectability.PossibleConverterNodeClasses = FMetasoundFrontendRegistryContainer::Get()->GetPossibleConverterNodes(OutputDataType, InputDataType);
-
-		if (OutConnectability.PossibleConverterNodeClasses.Num() > 0)
+		if (InputDataType.IsNone())
 		{
-			OutConnectability.Connectable = FConnectability::EConnectable::YesWithConverterNode;
+			OutConnectability.Connectable = FConnectability::EConnectable::No;
+			OutConnectability.Reason = FConnectability::EReason::IncompatibleDataTypes;
+		}
+		else if (!FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, InputAccessType))
+		{
+			OutConnectability.Connectable = FConnectability::EConnectable::No;
+			OutConnectability.Reason = FConnectability::EReason::IncompatibleAccessTypes;
+		}
+		else if (Metasound::IsCastable(OutputDataType, InputDataType))
+		{
+			OutConnectability.Connectable = FConnectability::EConnectable::Yes;
+			OutConnectability.Reason = FConnectability::EReason::None;
+		}
+		else
+		{
+			OutConnectability.PossibleConverterNodeClasses =
+				FMetasoundFrontendRegistryContainer::Get()->GetPossibleConverterNodes(OutputDataType, InputDataType);
+
+			if (OutConnectability.PossibleConverterNodeClasses.Num() > 0)
+			{
+				OutConnectability.Connectable = FConnectability::EConnectable::YesWithConverterNode;
+			}
+		}
+
+		// An access type or edge conflict found by inference explains the refusal better than the plain data type check. A configuration
+		// that refuses the data type leaves the reason unchanged.
+		const bool bInferenceGotPastTheDataType = (InferenceRefusal == FConnectability::EReason::IncompatibleAccessTypes)
+			|| (InferenceRefusal == FConnectability::EReason::ConflictsWithExistingEdges);
+		if ((OutConnectability.Connectable == FConnectability::EConnectable::No) && bInferenceGotPastTheDataType)
+		{
+			OutConnectability.Reason = InferenceRefusal;
 		}
 	}
 
@@ -4581,7 +4827,13 @@ Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConne
 		{
 			OutConnectability.Connectable = FConnectability::EConnectable::No;
 			OutConnectability.Reason = FConnectability::EReason::CausesLoop;
+			bConnectsByInference = false;
 		}
+	}
+
+	if (OutInferredVertexDataTypes && bConnectsByInference)
+	{
+		*OutInferredVertexDataTypes = MoveTemp(InferredVertexDataTypes);
 	}
 
 	return OutConnectability;
@@ -4589,32 +4841,56 @@ Metasound::Frontend::FConnectability FMetaSoundFrontendDocumentBuilder::GetConne
 
 bool FMetaSoundFrontendDocumentBuilder::CanConnectVertexTypes(FName InOutputTypeName, EMetasoundFrontendVertexAccessType InOutputAccessType, FName InInputTypeName, EMetasoundFrontendVertexAccessType InInputAccessType)
 {
-	return Metasound::IsCastable(InOutputTypeName, InInputTypeName)
-		&& FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(InOutputAccessType, InInputAccessType);
+	return Metasound::Frontend::CanConnectVertexDataTypes(InOutputTypeName, InOutputAccessType, InInputTypeName, InInputAccessType);
 }
 
-bool FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteInputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface)
+bool FMetaSoundFrontendDocumentBuilder::CanSetClassVertexToConnect(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey,
+	Metasound::EVertexDirection InDirection, FName InDraggedDataType, EMetasoundFrontendVertexAccessType InDraggedAccessType)
 {
+	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	return DocumentBuilderPrivate::TryGetRetypedClassInterface(InClassKey, [InDataType](FMetaSoundFrontendNodeConfiguration& InOutConfiguration)
+	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundFrontendDocumentBuilder::CanSetClassVertexToConnect);
+
+	// A template or graph class creates no configuration.
+	if ((InClassKey.Type != EMetasoundFrontendClassType::External) || InDraggedDataType.IsNone())
+	{
+		return false;
+	}
+
+	const INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = Registry.CreateFrontendNodeConfiguration(InClassKey);
+	FMetasoundFrontendClass RegisteredClass;
+	if (!Configuration.IsValid() || !Registry.FindFrontendClassFromRegistered(InClassKey, RegisteredClass))
+	{
+		return false;
+	}
+
+	// The class presents its vertices through the configuration, so a Cat node's vertices follow its format.
+	const FMetasoundFrontendNode PresentingNode(RegisteredClass, MoveTemp(Configuration));
+	const FMetaSoundFrontendNodeConfiguration& PresentingConfiguration = PresentingNode.Configuration.Get();
+	auto CanSetToConnect = [&RegisteredClass, &PresentingNode, &PresentingConfiguration, InDirection, InDraggedDataType, InDraggedAccessType](
+		const FMetasoundFrontendClassVertex& InVertex)
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		return InOutConfiguration.TrySetConcreteInputDataType(InDataType);
+		const FName SettableDataType = PresentingConfiguration.FindSettableVertexDataType(RegisteredClass, PresentingNode,
+			InVertex.Name, InDirection, InDraggedDataType);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-	}, OutInterface);
-}
+		if (SettableDataType.IsNone())
+		{
+			return false;
+		}
 
-bool FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteOutputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface)
-{
-	using namespace Metasound::Frontend;
+		const EMetasoundFrontendVertexAccessType AccessType = FMetasoundFrontendClassVertex::GetEffectiveAccessType(InVertex.AccessType);
+		return (InDirection == EVertexDirection::Input)
+			? CanConnectVertexDataTypes(InDraggedDataType, InDraggedAccessType, SettableDataType, AccessType)
+			: CanConnectVertexDataTypes(SettableDataType, AccessType, InDraggedDataType, InDraggedAccessType);
+	};
 
-	return DocumentBuilderPrivate::TryGetRetypedClassInterface(InClassKey, [InDataType](FMetaSoundFrontendNodeConfiguration& InOutConfiguration)
-	{
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		return InOutConfiguration.TrySetConcreteOutputDataType(InDataType);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-	}, OutInterface);
+	const FMetasoundFrontendClassInterface& Interface = RegisteredClass.GetInterfaceForNode(PresentingNode);
+	return (InDirection == EVertexDirection::Input)
+		? Algo::AnyOf(Interface.Inputs, CanSetToConnect)
+		: Algo::AnyOf(Interface.Outputs, CanSetToConnect);
 }
 
 void FMetaSoundFrontendDocumentBuilder::IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID)
@@ -5147,7 +5423,15 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNo
 				FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates;
 				const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnRemovingNodeInputLiteral = NodeDelegates.OnRemovingNodeInputLiteral;
 				const int32 LastIndex = Node.InputLiterals.Num() - 1;
-				OnRemovingNodeInputLiteral.Broadcast(*NodeIndex, VertexIndex, LastIndex);
+
+				// The swap moves the last literal into LiteralIndex, so its notifications name the vertex it belongs to.
+				const FGuid& MovedVertexID = Node.InputLiterals[LastIndex].VertexID;
+				const int32 MovedVertexIndex = Node.Interface.Inputs.IndexOfByPredicate(
+					[&MovedVertexID](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == MovedVertexID; });
+				if (MovedVertexIndex != INDEX_NONE)
+				{
+					OnRemovingNodeInputLiteral.Broadcast(*NodeIndex, MovedVertexIndex, LastIndex);
+				}
 				if (LiteralIndex != LastIndex)
 				{
 					OnRemovingNodeInputLiteral.Broadcast(*NodeIndex, VertexIndex, LiteralIndex);
@@ -5159,10 +5443,10 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNo
 				Document.Metadata.ModifyContext.AddNodeIDModified(Node.GetID());
 #endif // WITH_EDITORONLY_DATA
 
-				if (LiteralIndex != LastIndex)
+				if ((LiteralIndex != LastIndex) && (MovedVertexIndex != INDEX_NONE))
 				{
 					const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnNodeInputLiteralSet = NodeDelegates.OnNodeInputLiteralSet;
-					OnNodeInputLiteralSet.Broadcast(*NodeIndex, VertexIndex, LiteralIndex);
+					OnNodeInputLiteralSet.Broadcast(*NodeIndex, MovedVertexIndex, LiteralIndex);
 				}
 				return true;
 			}
@@ -7048,6 +7332,17 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeInputDefault(const FGuid& InNodeI
 		int32 VertexIndex = Node.Interface.Inputs.IndexOfByPredicate(IsVertex);
 		if (VertexIndex != INDEX_NONE)
 		{
+			// A literal needs a data type. An unset vertex has none until it is set or inferred.
+			const FMetasoundFrontendVertex& Input = Node.Interface.Inputs[VertexIndex];
+			if (Input.IsUnset())
+			{
+				UE_LOGF(LogMetaSound, Error,
+					"Cannot set the default of input '%ls' on node '%ls' in MetaSound '%ls': the input has no data type. "
+					"Set or infer its data type first.",
+					*Input.Name.ToString(), *Node.Name.ToString(), *GetDebugName());
+				return false;
+			}
+
 			FMetasoundFrontendVertexLiteral NewVertexLiteral;
 			NewVertexLiteral.VertexID = InVertexID;
 			NewVertexLiteral.Value = InLiteral;
@@ -7464,6 +7759,28 @@ bool FMetaSoundFrontendDocumentBuilder::SwapGraphOutput(const FMetasoundFrontend
 
 bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(const FGuid& InNodeID, const FGuid* InPageID)
 {
+	const FMetasoundFrontendNode* Node = FindNode(InNodeID, InPageID);
+	if (!Node)
+	{
+		return false;
+	}
+
+	const FMetasoundFrontendClass* Class = FindDependency(Node->ClassID);
+	check(Class);
+
+	// A node without a configuration gets an empty override, so it presents the class's default interface.
+	TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
+	if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Node->Configuration.GetPtr())
+	{
+		ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(*Class);
+	}
+
+	return ApplyClassInterfaceToNode(InNodeID, MoveTemp(ClassInterfaceOverride), InPageID);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::ApplyClassInterfaceToNode(const FGuid& InNodeID,
+	TInstancedStruct<FMetasoundFrontendClassInterface> InClassInterfaceOverride, const FGuid* InPageID)
+{
 	using namespace Metasound::Frontend;
 
 	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
@@ -7480,19 +7797,8 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 	const FMetasoundFrontendClass* Class = FindDependency(Node.ClassID);
 	check(Class);
 
-	// Update class interface override
-	if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Node.Configuration.GetPtr())
-	{
-		Node.ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(*Class);
-	}
-	else
-	{
-		// Set class interface override back to default if no node configuration
-		Node.ClassInterfaceOverride = TInstancedStruct<FMetasoundFrontendClassInterface>();
-	}
-
-	// Update node interface
-	const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(Node);
+	// Stored before the update, so every reader of GetInterfaceForNode sees the interface the node interface follows.
+	Node.ClassInterfaceOverride = MoveTemp(InClassInterfaceOverride);
 
 	// Update notifies us per changed vertex; keep the connection when it is still valid (a
 	// poly-compatible retype) and drop it otherwise (incompatible retype, or the vertex was
@@ -7500,6 +7806,10 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 	auto OnInputRemoved = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeInput)
 	{
 		RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, &PageID);
+
+		// Update leaves node-level literals in place, and a literal keyed to a VertexID the node no
+		// longer has would otherwise outlive its vertex. The vertex still exists while this runs.
+		RemoveNodeInputDefault(InNodeID, InNodeInput.VertexID, &PageID);
 	};
 
 	auto OnOutputRemoved = [this, &InNodeID, &PageID](const FMetasoundFrontendVertex& InNodeOutput)
@@ -7550,7 +7860,8 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 		}
 	};
 
-	const bool bInterfaceUpdated = Node.Interface.Update(ClassInterface, OnInputRemoved, OnOutputRemoved, OnInputTypeChanged, OnOutputTypeChanged);
+	const bool bInterfaceUpdated = Node.Interface.Update(Class->GetInterfaceForNode(Node), OnInputRemoved, OnOutputRemoved, OnInputTypeChanged,
+		OnOutputTypeChanged);
 
 	DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates.OnNodeConfigurationUpdated.Broadcast(*NodeIndex);
 

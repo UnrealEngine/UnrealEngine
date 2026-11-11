@@ -3,6 +3,7 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistryKey.h"
+#include "MetasoundVertex.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -56,8 +57,19 @@ struct FMetasoundEnumConversion : public FMetaSoundFrontendNodeConfiguration
 	UE_EXPERIMENTAL_OVERRIDE(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 
-	UE_EXPERIMENTAL_OVERRIDE(6.0, "Polymorphic converter configuration is still under development")
-	UE_API virtual bool TrySetConcreteOutputDataType(const FName InDataType) override;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	/** Listed with every enum data type for the output vertex. Fixed for every other vertex. */
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	UE_API virtual FMetaSoundFrontendSettableDataTypes GetSettableVertexDataTypes(const FMetasoundFrontendClass& InClass,
+		const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection) const override;
+
+protected:
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	UE_API virtual bool ApplyVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, const FMetaSoundFrontendVertexDataTypeResolution& InResolution) override;
+
+public:
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// Exercise the node once per registered enum rather than once unconfigured (which builds a no-op).

@@ -10,6 +10,7 @@
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
+#include "MetasoundVertex.h"
 #include "StructUtils/InstancedStruct.h"
 
 // Changing a CAT node's Format retypes its CAT vertex and reshapes its speaker vertices. These pin
@@ -50,21 +51,27 @@ namespace Metasound::Test::CatConfigReconnect
 		Output
 	};
 
-	static bool TrySetNodeFormat(UMetaSoundSourceBuilder& InBuilder, const FMetaSoundNodeHandle& InNode, const FMetasoundFrontendClassName& InClassName, const FName InFormat, const EVertexSide InSide)
+	// Sets the format on the CAT vertex of a default configuration, then applies the configuration to the node.
+	static bool TrySetNodeFormat(UMetaSoundSourceBuilder& InBuilder, const FMetaSoundNodeHandle& InNode,
+		const FMetasoundFrontendClassName& InClassName, const FName InFormat, const EVertexSide InSide)
 	{
 		using namespace Metasound::Frontend;
 
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration =
-			INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(MakeNodeKey(InClassName));
-		if (!Configuration.IsValid())
+		const INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+		FMetasoundFrontendClass RegisteredClass;
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = Registry.CreateFrontendNodeConfiguration(MakeNodeKey(InClassName));
+		if (!Configuration.IsValid() || !Registry.FindFrontendClassFromRegistered(MakeNodeKey(InClassName), RegisteredClass))
 		{
 			return false;
 		}
 
+		const bool bIsInput = (InSide == EVertexSide::Input);
+		const FName CatVertexName = bIsInput ? CatInputName : CatOutputName;
+		const EVertexDirection CatVertexDirection = bIsInput ? EVertexDirection::Input : EVertexDirection::Output;
+		const FMetasoundFrontendNode Node(RegisteredClass, Configuration);
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = InSide == EVertexSide::Input
-			? Configuration.GetMutable().TrySetConcreteInputDataType(InFormat)
-			: Configuration.GetMutable().TrySetConcreteOutputDataType(InFormat);
+		const bool bRetyped = Configuration.GetMutable().TrySetVertexDataType(RegisteredClass, Node, CatVertexName, CatVertexDirection,
+			InFormat);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		return bRetyped && InBuilder.GetBuilder().SetNodeConfiguration(InNode.NodeID, MoveTemp(Configuration));

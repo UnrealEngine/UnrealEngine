@@ -24,6 +24,9 @@
  * OverrideDefaultInterface() looks up the FClassInterface from the node
  * registry and calls CreateVertexInterface() with the stored configurations,
  * producing a FMetasoundFrontendClassInterface with the correct vertex layout.
+ * 
+ * GetSettableVertexDataTypes, CanSetVertexDataType and TrySetVertexDataType
+ * provide an API for changing the data type of a vertex when it is possible. 
  */
 USTRUCT()
 struct FMetaSoundDynamicInterfaceNodeConfiguration : public FMetaSoundFrontendNodeConfiguration
@@ -44,6 +47,28 @@ struct FMetaSoundDynamicInterfaceNodeConfiguration : public FMetaSoundFrontendNo
 
 	UE_EXPERIMENTAL_OVERRIDE(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	/** Listed with the variant's data types for a variant vertex, and unset allowed. The answer is the same for every node of the
+	 * class, so it covers every sub-interface instance the maximum allows. Fixed for every other vertex and for a variant with no
+	 * data types. Only a vertex inside the stored instance counts can be set. */
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	UE_API virtual FMetaSoundFrontendSettableDataTypes GetSettableVertexDataTypes(const FMetasoundFrontendClass& InClass,
+		const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection) const override;
+
+protected:
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	UE_API virtual bool ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+		FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const override;
+
+	UE_EXPERIMENTAL_OVERRIDE(6.0, "Node configuration data type API is still under development")
+	UE_API virtual bool ApplyVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection,
+		const FMetaSoundFrontendVertexDataTypeResolution& InResolution) override;
+
+public:
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** A bounded set of configurations covering the class interface's variant types and

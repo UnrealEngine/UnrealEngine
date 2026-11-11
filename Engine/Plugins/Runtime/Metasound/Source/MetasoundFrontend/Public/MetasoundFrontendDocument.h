@@ -32,6 +32,7 @@
 // Forward Declarations
 struct FMetasoundFrontendClass;
 struct FMetasoundFrontendClassInterface;
+struct FMetasoundFrontendNode;
 struct FMetaSoundFrontendDocumentBuilder;
 
 enum class EMetasoundFrontendClassType : uint8;
@@ -463,6 +464,12 @@ struct FMetasoundFrontendVertex
 	UPROPERTY()
 	FGuid VertexID;
 
+	// Returns true if the vertex has no data type.
+	bool IsUnset() const
+	{
+		return TypeName.IsNone();
+	}
+
 	// Returns true if vertices have equal name & type.
 	static UE_API bool IsFunctionalEquivalent(const FMetasoundFrontendVertex& InLHS, const FMetasoundFrontendVertex& InRHS);
 
@@ -605,6 +612,7 @@ struct FMetasoundFrontendNodeInterface
 		FOnVertexChanged OnInputTypeChanged,
 		FOnVertexChanged OnOutputTypeChanged);
 
+
 	// Input vertices to node.
 	UPROPERTY()
 	TArray<FMetasoundFrontendVertex> Inputs;
@@ -617,6 +625,79 @@ struct FMetasoundFrontendNodeInterface
 	UPROPERTY()
 	TArray<FMetasoundFrontendVertex> Environment;
 };
+
+/** Whether a node configuration can set the data type of a vertex. */
+enum class UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development") EMetaSoundFrontendSettableDataTypeKind : uint8
+{
+	Fixed,					//< The vertex data type cannot be changed.
+	Listed,					//< The vertex can be set to a listed data type.
+	Any,					//< The vertex can be set to any registered data type.
+	Polymorphic,			//< The vertex can be set to any registered data type castable to the base data type.
+	PolymorphicConcrete		//< As Polymorphic, but the vertex holds a concrete data type. An output resolves an abstract data type to its default.
+};
+
+/** How a vertex changes when a node configuration sets a vertex data type. */
+enum class UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development") EMetaSoundFrontendVertexChangeKind : uint8
+{
+	Retyped,	//< The vertex stays and takes a new data type.
+	Added,		//< The vertex is new, because the node's interface grows with the data type.
+	Removed		//< The vertex goes away, because the node's interface shrinks with the data type.
+};
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+/** Description of how a vertex changed.
+ *
+ * If Kind is "Added", then the description applies to the new vertex.
+ * If Kind is "Removed", then the description applies to the removed vertex.
+ * If Kind is "Retyped", then the description applies to the new data type of the vertex. 
+ */
+struct UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development") FMetaSoundFrontendVertexDataTypeChange
+{
+	FName VertexName;
+	Metasound::EVertexDirection Direction = Metasound::EVertexDirection::Input;
+	FName DataType;
+	EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Reference;
+	EMetaSoundFrontendVertexChangeKind Kind = EMetaSoundFrontendVertexChangeKind::Retyped;
+};
+
+/** The data types a node configuration can set on a vertex. */
+struct UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development") FMetaSoundFrontendSettableDataTypes
+{
+	EMetaSoundFrontendSettableDataTypeKind Kind = EMetaSoundFrontendSettableDataTypeKind::Fixed;
+
+	// Listed only.
+	TArray<FName> ListedDataTypes;
+
+	// Polymorphic and PolymorphicConcrete only.
+	FName BaseDataType;
+
+	// Whether NAME_None unsets the vertex.
+	bool bAllowsUnset = false;
+
+	static UE_API FMetaSoundFrontendSettableDataTypes MakeFixed();
+	static UE_API FMetaSoundFrontendSettableDataTypes MakeListed(TArray<FName> InDataTypes, bool bInAllowsUnset = false);
+	static UE_API FMetaSoundFrontendSettableDataTypes MakeAny(bool bInAllowsUnset = false);
+	static UE_API FMetaSoundFrontendSettableDataTypes MakePolymorphic(FName InBaseDataType);
+	static UE_API FMetaSoundFrontendSettableDataTypes MakePolymorphicConcrete(FName InBaseDataType);
+
+	/** Returns true if the vertex can hold InDataType. Never true for NAME_None or for an abstract data type under PolymorphicConcrete. */
+	UE_API bool Contains(FName InDataType) const;
+
+	/** Returns true if the vertex can take InRequest, and the data type it then holds. A PolymorphicConcrete output resolves an
+	 * abstract request to its default concrete data type. NAME_None resolves to NAME_None if bAllowsUnset. */
+	UE_API bool Resolve(FName InRequest, Metasound::EVertexDirection InDirection, FName& OutResolved) const;
+
+	/** The data type to set so the vertex connects to a vertex of InConnectedDataType, or NAME_None if there is none. */
+	UE_API FName FindSettable(Metasound::EVertexDirection InDirection, FName InConnectedDataType) const;
+};
+
+/** The data type a vertex will hold, and every vertex the set retypes, adds, or removes. */
+struct UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development") FMetaSoundFrontendVertexDataTypeResolution
+{
+	FName DataType;
+	TArray<FMetaSoundFrontendVertexDataTypeChange> Changes;
+};
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 /** 
 * Struct for configuring a node. You can inherit from this 
@@ -659,11 +740,33 @@ struct FMetaSoundFrontendNodeConfiguration
 	UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
 
-	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
-	UE_API virtual bool TrySetConcreteOutputDataType(const FName InDataType);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	/** Reports the data types the vertex can be set to. InNode is the node this configuration belongs to. For an answer about the
+	 * class, pass a node made with FMetasoundFrontendNode(InClass, Configuration). Default: Fixed. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API virtual FMetaSoundFrontendSettableDataTypes GetSettableVertexDataTypes(const FMetasoundFrontendClass& InClass,
+		const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection) const;
 
-	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
-	UE_API virtual bool TrySetConcreteInputDataType(const FName InDataType);
+	/** Returns true if the vertex can be set to InDataType, and fills OutChanges with every vertex the set retypes, adds, or removes.
+	 * Mutates nothing. NAME_None unsets the vertex only where the configuration supports an unset vertex. Each change reports the
+	 * data type the vertex gets. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API bool CanSetVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+		TArray<FMetaSoundFrontendVertexDataTypeChange>* OutChanges = nullptr) const;
+
+	/** Sets the vertex data type if CanSetVertexDataType allows it. On success, OverrideDefaultInterface returns the updated class
+	 * interface. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API bool TrySetVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType);
+
+	/** The data type to set so the vertex connects to a vertex of InConnectedDataType, or NAME_None if there is none. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API FName FindSettableVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InConnectedDataType) const;
+
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 	/** Build the configurations to exercise in the automated per-node tests. Each entry is a
@@ -673,6 +776,31 @@ struct FMetaSoundFrontendNodeConfiguration
 	 * instantiation. */
 	UE_API virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const;
 #endif // WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+protected:
+	/** Adds every vertex InNewInterface retypes, adds, or removes relative to InCurrentInterface, matched by vertex name and direction.
+	 * The requested vertex is Retyped even if its data type stays the same, or Added if InCurrentInterface lacks it. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	static UE_API void AddInterfaceChanges(const FMetasoundFrontendClassInterface& InCurrentInterface,
+		const FMetasoundFrontendClassInterface& InNewInterface, FName InRequestedVertexName, Metasound::EVertexDirection InRequestedDirection,
+		TArray<FMetaSoundFrontendVertexDataTypeChange>& OutChanges);
+
+	/** Whether the vertex can take InDataType, the data type it will hold, and the changes. Mutates nothing. CanSetVertexDataType
+	 * and TrySetVertexDataType call it. Default: refuses a vertex InNode lacks, resolves through GetSettableVertexDataTypes, and
+	 * retypes the requested vertex. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API virtual bool ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+		FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const;
+
+private:
+	/** Stores InResolution.DataType. TrySetVertexDataType calls it after ResolveVertexDataType succeeds. A configuration whose
+	 * support answer is not Fixed must override it. Default: ensures and refuses. */
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API virtual bool ApplyVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+		FName InVertexName, Metasound::EVertexDirection InDirection, const FMetaSoundFrontendVertexDataTypeResolution& InResolution);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
 
@@ -986,6 +1114,9 @@ struct FMetasoundFrontendClassVertex : public FMetasoundFrontendVertex
 
 	// Whether vertex access types are compatible when connecting from an output to an input 
 	static UE_API bool CanConnectVertexAccessTypes(EMetasoundFrontendVertexAccessType InFromType, EMetasoundFrontendVertexAccessType InToType);
+
+	// Returns InAccessType, or Reference if it is Unset. A vertex with no declared access type is accessed by reference.
+	static UE_API EMetasoundFrontendVertexAccessType GetEffectiveAccessType(EMetasoundFrontendVertexAccessType InAccessType);
 };
 
 
@@ -1233,6 +1364,7 @@ public:
 	// Description of class environment variables.
 	UPROPERTY(VisibleAnywhere, Category = CustomView)
 	TArray<FMetasoundFrontendClassEnvironmentVariable> Environment;
+
 
 private:
 	UPROPERTY(Transient)
@@ -2159,6 +2291,11 @@ namespace Metasound::Frontend
 
 	// Convert access type between enums
 	METASOUNDFRONTEND_API EVertexAccessType FrontendVertexAccessTypeToCoreVertexAccessType(EMetasoundFrontendVertexAccessType InAccessType);
+
+	// Returns whether an output of the given data type and access type can connect, without a converter,
+	// to an input of the given data type and access type.
+	UE_API bool CanConnectVertexDataTypes(FName InOutputDataType, EMetasoundFrontendVertexAccessType InOutputAccessType,
+		FName InInputDataType, EMetasoundFrontendVertexAccessType InInputAccessType);
 
 	// Returns invalid characters that cannot be included in member names.
 	METASOUNDFRONTEND_API const FString& GetInvalidMemberNameCharacters();

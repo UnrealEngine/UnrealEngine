@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CatNodeConfigTestUtils.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
+#include "MetasoundVertex.h"
 #include "Misc/AutomationTest.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -21,6 +23,9 @@ namespace Metasound::CatNodeOptionFilter::Tests
 	static const FMetasoundFrontendClassName BreakNodeClassName { "Experimental", "CatBreakOperator", "" };
 	static const FMetasoundFrontendClassName MakeNodeClassName { "Experimental", "CatMakeOperator", "" };
 
+	static const FName BreakFormatVertexName = "Input";
+	static const FName MakeFormatVertexName = "Output";
+
 	static TInstancedStruct<FMetaSoundFrontendNodeConfiguration> MakeBreakNodeConfiguration()
 	{
 		using namespace Metasound::Frontend;
@@ -29,18 +34,32 @@ namespace Metasound::CatNodeOptionFilter::Tests
 		return INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(BreakNodeKey);
 	}
 
+	using Metasound::Test::CatNodeConfig::MakeNodePresenting;
+
+	static bool TrySetFormat(FMetaSoundFrontendNodeConfiguration& InOutConfiguration, const FMetasoundFrontendClass& InRegisteredClass,
+		const FName InVertexName, const EVertexDirection InDirection, const FName InDataType)
+	{
+		const TInstancedStruct<FMetasoundFrontendClassInterface> Presented = InOutConfiguration.OverrideDefaultInterface(InRegisteredClass);
+		const FMetasoundFrontendClassInterface& CurrentInterface = Presented.IsValid() ? Presented.Get() : InRegisteredClass.GetDefaultInterface();
+		const FMetasoundFrontendNode CurrentNode = MakeNodePresenting(InRegisteredClass, CurrentInterface);
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		return InOutConfiguration.TrySetVertexDataType(InRegisteredClass, CurrentNode, InVertexName, InDirection, InDataType);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
 	static bool TryRetypeBreakInput(const FName InDataType, bool& bOutRetyped)
 	{
+		using namespace Metasound::Frontend;
+
 		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = MakeBreakNodeConfiguration();
-		if (!Configuration.IsValid())
+		const FNodeClassRegistryKey BreakNodeKey(EMetasoundFrontendClassType::External, BreakNodeClassName, 1, 0);
+		FMetasoundFrontendClass RegisteredClass;
+		if (!Configuration.IsValid() || !INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(BreakNodeKey, RegisteredClass))
 		{
 			return false;
 		}
 
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		bOutRetyped = Configuration.GetMutable().TrySetConcreteInputDataType(InDataType);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
+		bOutRetyped = TrySetFormat(Configuration.GetMutable(), RegisteredClass, BreakFormatVertexName, EVertexDirection::Input, InDataType);
 		return true;
 	}
 
@@ -93,18 +112,16 @@ namespace Metasound::CatNodeOptionFilter::Tests
 			return false;
 		}
 
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = Configuration.GetMutable().TrySetConcreteInputDataType(MonoFormat);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		if (!TestTrue(TEXT("CAT Break accepts a concrete format"), bRetyped))
-		{
-			return false;
-		}
-
 		const FNodeClassRegistryKey BreakNodeKey(EMetasoundFrontendClassType::External, BreakNodeClassName, 1, 0);
 		FMetasoundFrontendClass RegisteredClass;
 		if (!TestTrue(TEXT("CAT Break node is registered"),
 			INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(BreakNodeKey, RegisteredClass)))
+		{
+			return false;
+		}
+
+		const bool bRetyped = TrySetFormat(Configuration.GetMutable(), RegisteredClass, BreakFormatVertexName, EVertexDirection::Input, MonoFormat);
+		if (!TestTrue(TEXT("CAT Break accepts a concrete format"), bRetyped))
 		{
 			return false;
 		}
@@ -140,17 +157,16 @@ namespace Metasound::CatNodeOptionFilter::Tests
 			return false;
 		}
 
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = Configuration.GetMutable().TrySetConcreteOutputDataType(AbstractStereoFormat);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		if (!TestTrue(TEXT("CAT Make accepts an abstract format on its output"), bRetyped))
+		FMetasoundFrontendClass RegisteredClass;
+		if (!TestTrue(TEXT("CAT Make node is registered"),
+			INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey, RegisteredClass)))
 		{
 			return false;
 		}
 
-		FMetasoundFrontendClass RegisteredClass;
-		if (!TestTrue(TEXT("CAT Make node is registered"),
-			INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(MakeNodeKey, RegisteredClass)))
+		const bool bRetyped = TrySetFormat(Configuration.GetMutable(), RegisteredClass, MakeFormatVertexName, EVertexDirection::Output,
+			AbstractStereoFormat);
+		if (!TestTrue(TEXT("CAT Make accepts an abstract format on its output"), bRetyped))
 		{
 			return false;
 		}

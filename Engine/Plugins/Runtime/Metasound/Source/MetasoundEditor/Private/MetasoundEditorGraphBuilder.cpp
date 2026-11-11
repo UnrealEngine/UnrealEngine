@@ -184,6 +184,21 @@ namespace Metasound
 				FGraphBuilder::SynchronizeNodes(InBuilder, OutGraph);
 				FGraphBuilder::SynchronizeConnections(InBuilder, OutGraph);
 			}
+
+			// A vertex with no data type takes the unset pin category and draws in the unset pin color.
+			FEdGraphPinType GetPinTypeForDataType(FName InDataType)
+			{
+				FEdGraphPinType PinType;
+				if (InDataType.IsNone())
+				{
+					PinType.PinCategory = FMetaSoundGraphPanelPinFactory::PinCategoryUnset;
+				}
+				else if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InDataType))
+				{
+					PinType = *RegisteredPinType;
+				}
+				return PinType;
+			}
 		} // namespace GraphBuilderPrivate
 
 		bool FGraphBuilder::CanInspectPin(const UEdGraphPin* InPin)
@@ -938,6 +953,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
+		bool FGraphBuilder::IsPinVertexUnset(const UEdGraphPin& InPin)
+		{
+			if (!Cast<UMetasoundEditorGraphNode>(InPin.GetOwningNodeUnchecked()))
+			{
+				return false;
+			}
+
+			const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderFromPinChecked(InPin).GetConstBuilder();
+			const FMetasoundFrontendVertex* Vertex = GetPinVertex(Builder, &InPin);
+			return Vertex && Vertex->IsUnset();
+		}
+
 		FText FGraphBuilder::GetPinTooltip(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin)
 		{
 			if (!InPin)
@@ -1450,8 +1477,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(Document);
 			ClassInput.NodeID = FDocumentIDGenerator::Get().CreateNodeID(Document);
 
-			// Can be unset if attempting to mirror parameters from a reroute, so default to reference
-			ClassInput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;
+			// Can be unset if attempting to mirror parameters from a reroute.
+			ClassInput.AccessType = FMetasoundFrontendClassVertex::GetEffectiveAccessType(InParams.AccessType);
 
 			// Should always have at least one value
 			if (InDefaultLiterals.IsEmpty())
@@ -1491,8 +1518,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ClassOutput.VertexID = FGuid::NewGuid();
 			ClassOutput.NodeID = FGuid::NewGuid();
 
-			// Can be unset if attempting to mirror parameters from a reroute, so default to reference
-			ClassOutput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;
+			// Can be unset if attempting to mirror parameters from a reroute.
+			ClassOutput.AccessType = FMetasoundFrontendClassVertex::GetEffectiveAccessType(InParams.AccessType);
 
 			return ClassOutput;
 		}
@@ -1775,12 +1802,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			using namespace Frontend;
 
-			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InVertex.TypeName))
-			{
-				PinType = *RegisteredPinType;
-			}
-
+			const FEdGraphPinType PinType = GraphBuilderPrivate::GetPinTypeForDataType(InVertex.TypeName);
 			UEdGraphPin* NewPin = InEditorNode.CreatePin(Direction, PinType, InVertex.Name);
 			if (ensure(NewPin))
 			{
@@ -1829,12 +1851,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		bool FGraphBuilder::SynchronizePinType(const IMetasoundEditorModule& InEditorModule, UEdGraphPin& InPin, const FName InDataType)
 		{
-			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InDataType))
-			{
-				PinType = *RegisteredPinType;
-			}
-
+			const FEdGraphPinType PinType = GraphBuilderPrivate::GetPinTypeForDataType(InDataType);
 			if (InPin.PinType != PinType)
 			{
 				InPin.PinType = PinType;
@@ -2565,6 +2582,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (!ensure(InputVertex))
 			{
 				return false;
+			}
+
+			// A literal needs a data type, so an unset pin holds no literal.
+			if (InputVertex->IsUnset())
+			{
+				InPin.DefaultValue.Reset();
+				return OldValue != InPin.DefaultValue;
 			}
 
 			FMetasoundFrontendVertexHandle InputHandle = GetPinVertexHandle(InBuilder, &InPin);

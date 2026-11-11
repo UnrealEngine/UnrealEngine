@@ -201,25 +201,92 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundPolyTestNodeConfigu
 		FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::PolyTestNodePrivate::GetVertexInterface(TypeName)));
 }
 
-bool FMetaSoundPolyTestNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+namespace Metasound::PolyTestNodePrivate
 {
-	return TrySetConcreteOutputDataType(InDataType);
-}
+	static constexpr EMetaSoundPolyTestType SelectableDataTypes[] = { EMetaSoundPolyTestType::Base, EMetaSoundPolyTestType::DerivedA,
+		EMetaSoundPolyTestType::DerivedB };
 
-bool FMetaSoundPolyTestNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
-{
-	using namespace Metasound::Test::PolyTestNode;
-
-	for (const EMetaSoundPolyTestType Candidate : { EMetaSoundPolyTestType::Base, EMetaSoundPolyTestType::DerivedA, EMetaSoundPolyTestType::DerivedB })
+	// Both vertices carry SelectedType, so either one sets it.
+	static bool IsSettableVertex(FName InVertexName, EVertexDirection InDirection)
 	{
-		if (GetDataTypeName(Candidate) == InDataType)
-		{
-			SelectedType = Candidate;
-			return true;
-		}
+		return ((InVertexName == FName(InputName)) && (InDirection == EVertexDirection::Input))
+			|| ((InVertexName == FName(OutputName)) && (InDirection == EVertexDirection::Output));
 	}
 
-	return false;
+	static TOptional<EMetaSoundPolyTestType> FindSelection(const FName InDataType)
+	{
+		for (const EMetaSoundPolyTestType Candidate : SelectableDataTypes)
+		{
+			if (Test::PolyTestNode::GetDataTypeName(Candidate) == InDataType)
+			{
+				return Candidate;
+			}
+		}
+		return {};
+	}
 }
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetaSoundPolyTestNodeConfiguration::GetSettableVertexDataTypes(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName InVertexName, Metasound::EVertexDirection InDirection) const
+{
+	using namespace Metasound::PolyTestNodePrivate;
+
+	if (!IsSettableVertex(InVertexName, InDirection))
+	{
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
+	}
+
+	TArray<FName> DataTypes;
+	for (const EMetaSoundPolyTestType Candidate : SelectableDataTypes)
+	{
+		DataTypes.Add(Metasound::Test::PolyTestNode::GetDataTypeName(Candidate));
+	}
+	return FMetaSoundFrontendSettableDataTypes::MakeListed(MoveTemp(DataTypes));
+}
+
+bool FMetaSoundPolyTestNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass,
+	const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+	FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	using namespace Metasound;
+	using namespace Metasound::PolyTestNodePrivate;
+
+	if (!Super::ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, OutResolution))
+	{
+		return false;
+	}
+
+	// Each entry describes the vertex OverrideDefaultInterface presents for the new selection.
+	OutResolution.Changes.Reset();
+	const FVertexInterface ConfiguredInterface = GetVertexInterface(OutResolution.DataType);
+	for (const FInputDataVertex& Input : ConfiguredInterface.GetInputInterface())
+	{
+		OutResolution.Changes.Add({ Input.VertexName, EVertexDirection::Input, Input.DataTypeName,
+			Frontend::CoreVertexAccessTypeToFrontendVertexAccessType(Input.AccessType), EMetaSoundFrontendVertexChangeKind::Retyped });
+	}
+
+	for (const FOutputDataVertex& Output : ConfiguredInterface.GetOutputInterface())
+	{
+		OutResolution.Changes.Add({ Output.VertexName, EVertexDirection::Output, Output.DataTypeName,
+			Frontend::CoreVertexAccessTypeToFrontendVertexAccessType(Output.AccessType), EMetaSoundFrontendVertexChangeKind::Retyped });
+	}
+	return true;
+}
+
+bool FMetaSoundPolyTestNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/,
+	const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	const TOptional<EMetaSoundPolyTestType> Selection = Metasound::PolyTestNodePrivate::FindSelection(InResolution.DataType);
+	if (!Selection.IsSet())
+	{
+		return false;
+	}
+
+	SelectedType = *Selection;
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

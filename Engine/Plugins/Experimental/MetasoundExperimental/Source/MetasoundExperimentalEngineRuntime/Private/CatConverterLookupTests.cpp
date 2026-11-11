@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CatNodeConfigTestUtils.h"
 #include "MetasoundChannelAgnosticDataSchemas.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
+#include "MetasoundVertex.h"
 #include "Misc/AutomationTest.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -65,6 +69,8 @@ namespace Metasound::CatConverterLookup::Tests
 		return true;
 	}
 
+	using Metasound::Test::CatNodeConfig::MakeNodePresenting;
+
 	/** Kept distinct from Refused so a negative check cannot pass because the configuration was never
 	 *  built - a version bump on the cast node would otherwise silently retire those assertions.
 	 */
@@ -75,21 +81,27 @@ namespace Metasound::CatConverterLookup::Tests
 		Narrowed
 	};
 
+	// Sets the cast node's output format on a default configuration from the registry.
 	static ENarrowOutcome NarrowOnto(const FName InDataType)
 	{
 		using namespace Metasound::Frontend;
 
+		const INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
 		const FNodeClassRegistryKey CastNodeKey(EMetasoundFrontendClassType::External, CastNodeClassName, 1, 0);
-		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration =
-			INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(CastNodeKey);
-
-		if (!Configuration.IsValid())
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = Registry.CreateFrontendNodeConfiguration(CastNodeKey);
+		FMetasoundFrontendClass RegisteredClass;
+		if (!Configuration.IsValid() || !Registry.FindFrontendClassFromRegistered(CastNodeKey, RegisteredClass))
 		{
 			return ENarrowOutcome::NoConfiguration;
 		}
 
+		const FName CastOutputName = "Output";
+		const TInstancedStruct<FMetasoundFrontendClassInterface> Presented = Configuration.Get().OverrideDefaultInterface(RegisteredClass);
+		const FMetasoundFrontendClassInterface& CurrentInterface = Presented.IsValid() ? Presented.Get() : RegisteredClass.GetDefaultInterface();
+		const FMetasoundFrontendNode CurrentNode = MakeNodePresenting(RegisteredClass, CurrentInterface);
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bNarrowed = Configuration.GetMutable().TrySetConcreteOutputDataType(InDataType);
+		const bool bNarrowed = Configuration.GetMutable().TrySetVertexDataType(RegisteredClass, CurrentNode,
+			CastOutputName, EVertexDirection::Output, InDataType);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		return bNarrowed ? ENarrowOutcome::Narrowed : ENarrowOutcome::Refused;

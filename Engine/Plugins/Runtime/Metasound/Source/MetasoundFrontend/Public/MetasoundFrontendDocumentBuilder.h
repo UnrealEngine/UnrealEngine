@@ -36,6 +36,7 @@ namespace Metasound::Frontend
 {
 	// Forward Declarations
 	struct FConnectability;
+	struct FInferredVertexInfo;
 	struct FMetaSoundClassInfo;
 
 	class INodeTemplate;
@@ -206,7 +207,18 @@ public:
 	// Adds new dependency to MetaSound. Typically not necessary to call directly as dependencies are added automatically via registry when nodes are added, and can be removed when no longer referenced (see 'RemoveUnusedDependencies`).
 	UE_API const FMetasoundFrontendClass* AddDependency(FMetasoundFrontendClass NewDependency);
 
+	// Adds a valid edge to an unconnected destination input. Use CanAddEdge first, or TryAddEdgeWithDataTypeInference for an edge
+	// that needs its vertex data types set.
 	UE_API void AddEdge(FMetasoundFrontendEdge&& InNewEdge, const FGuid* InPageID = nullptr);
+
+	// Adds the edge. An edge that is not valid as it is connects only if GetConnectability infers vertex data types for it and the
+	// node configurations set them. With bInReplaceExisting, the edge replaces the destination input's edge. Otherwise a connected
+	// destination input refuses. On failure, the configurations, interfaces and edges of the nodes are restored.
+	// OutInferredVertexDataTypes lists the vertices set.
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	UE_API bool TryAddEdgeWithDataTypeInference(FMetasoundFrontendEdge InNewEdge, bool bInReplaceExisting,
+		TArray<Metasound::Frontend::FInferredVertexInfo>* OutInferredVertexDataTypes = nullptr, const FGuid* InPageID = nullptr);
+
 	UE_API bool AddNamedEdges(const TSet<Metasound::Frontend::FNamedEdge>& ConnectionsToMake, TArray<const FMetasoundFrontendEdge*>* OutEdgesCreated = nullptr, bool bReplaceExistingConnections = true, const FGuid* InPageID = nullptr);
 	UE_API bool AddEdgesByNodeClassInterfaceBindings(const FGuid& InFromNodeID, const FGuid& InToNodeID, bool bReplaceExistingConnections = true, const FGuid* InPageID = nullptr);
 	UE_API bool AddEdgesFromMatchingInterfaceNodeOutputsToGraphOutputs(const FGuid& InNodeID, TArray<const FMetasoundFrontendEdge*>& OutEdgesCreated, bool bReplaceExistingConnections = true, const FGuid* InPageID = nullptr);
@@ -442,23 +454,21 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
 	// Returns whether the given edge's output can connect to its input, reporting compatibility,
-	// the reason for any incompatibility, and any converter node classes that could bridge mismatched
-	// data types.
-	UE_API Metasound::Frontend::FConnectability GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
+	// the reason for any incompatibility, any vertices where their data types would be inferred,
+	// and any converter node classes that could bridge mismatched data types.
+	UE_API Metasound::Frontend::FConnectability GetConnectability(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr,
+		TArray<Metasound::Frontend::FInferredVertexInfo>* OutInferredVertexDataTypes = nullptr) const;
 
-	// Returns whether an output of the given type and access type can connect directly (without a converter)
-	// to an input of the given type and access type.
+	// Forwards to Metasound::Frontend::CanConnectVertexDataTypes.
 	static UE_API bool CanConnectVertexTypes(FName InOutputTypeName, EMetasoundFrontendVertexAccessType InOutputAccessType, FName InInputTypeName, EMetasoundFrontendVertexAccessType InInputAccessType);
 
-	// Returns the interface a registered class would present if its default configuration retyped an input to the given type.
-	// False if the class has no configuration or the configuration refuses the type.
-	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
-	static UE_API bool TryGetClassInterfaceWithConcreteInputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface);
-
-	// Returns the interface a registered class would present if its default configuration retyped an output to the given type.
-	// False if the class has no configuration or the configuration refuses the type.
-	UE_EXPERIMENTAL(6.0, "Polymorphic converter configuration is still under development")
-	static UE_API bool TryGetClassInterfaceWithConcreteOutputType(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey, FName InDataType, FMetasoundFrontendClassInterface& OutInterface);
+	// Returns true if a registered External class's default configuration can set a vertex in InDirection to connect to a dragged
+	// vertex of InDraggedDataType and InDraggedAccessType. An input vertex takes the dragged vertex as its source, and an output
+	// vertex is its source. Gets the class and a configuration from the node class registry on every call and keeps neither.
+	// Returns false for a template or graph class, a class with no node configuration, and a NAME_None InDraggedDataType.
+	UE_EXPERIMENTAL(6.0, "Node configuration data type API is still under development")
+	static UE_API bool CanSetClassVertexToConnect(const Metasound::Frontend::FNodeClassRegistryKey& InClassKey,
+		Metasound::EVertexDirection InDirection, FName InDraggedDataType, EMetasoundFrontendVertexAccessType InDraggedAccessType);
 
 #if WITH_EDITOR
 	// Returns mutable struct view of document template if set. Internal use only to avoid
@@ -926,6 +936,16 @@ private:
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(EMetasoundFrontendClassType InClassType, const Metasound::Frontend::FNodeRegistryKey& InClassKey) const;
 	
 	bool AddInterfaceInternal(FName InterfaceName, bool bAddUserModifiableInterfaceOnly = true, const FMetaSoundFrontendDocumentBuilder* ReferenceBuilder = nullptr);
+
+	// Stores the class interface override on the node, then updates the node interface to match it. An empty override means the
+	// class's default interface. Returns true on success.
+	bool ApplyClassInterfaceToNode(const FGuid& InNodeID, TInstancedStruct<FMetasoundFrontendClassInterface> InClassInterfaceOverride,
+		const FGuid* InPageID = nullptr);
+
+	// Sets the data types of the vertices in InInferredVertexDataTypes, without adding the edge. Failure restores the configurations
+	// and interfaces of the nodes, logs and returns false. The caller restores any edge the attempt removed.
+	bool SetInferredVertexDataTypes(const FMetasoundFrontendEdge& InEdge,
+		TConstArrayView<Metasound::Frontend::FInferredVertexInfo> InInferredVertexDataTypes, const FGuid& InPageID);
 
 	FMetasoundFrontendNode* AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, Metasound::Frontend::FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
 	FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);

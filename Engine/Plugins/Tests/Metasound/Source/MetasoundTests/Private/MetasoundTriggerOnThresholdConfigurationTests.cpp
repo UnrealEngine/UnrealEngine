@@ -2,9 +2,9 @@
 
 #include "Algo/Find.h"
 #include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
+#include "MetasoundVertex.h"
 #include "Misc/AutomationTest.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -26,6 +26,30 @@ namespace MetasoundTriggerOnThresholdConfigurationTestsPrivate
 
 		return Input ? Input->TypeName : FName();
 	}
+
+	bool TryGetRegistered(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& OutConfiguration, FMetasoundFrontendClass& OutClass)
+	{
+		using namespace Metasound::Frontend;
+
+		const INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+		OutConfiguration = Registry.CreateFrontendNodeConfiguration(GetNodeKey());
+		return OutConfiguration.IsValid() && Registry.FindFrontendClassFromRegistered(GetNodeKey(), OutClass);
+	}
+
+	FMetasoundFrontendNode MakeNodePresenting(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInterface& InInterface)
+	{
+		FMetasoundFrontendNode Node(InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration>());
+		Node.ClassInterfaceOverride = TInstancedStruct<FMetasoundFrontendClassInterface>::Make(InInterface);
+		Node.Interface = FMetasoundFrontendNodeInterface(InInterface);
+		return Node;
+	}
+
+	FMetasoundFrontendNode MakeCurrentNode(const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InConfiguration,
+		const FMetasoundFrontendClass& InClass)
+	{
+		const TInstancedStruct<FMetasoundFrontendClassInterface> Presented = InConfiguration.Get().OverrideDefaultInterface(InClass);
+		return MakeNodePresenting(InClass, Presented.IsValid() ? Presented.Get() : InClass.GetDefaultInterface());
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundTriggerOnThresholdRetypesFromInputTest,
@@ -33,6 +57,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundTriggerOnThresholdRetypesFromInputTes
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FMetasoundTriggerOnThresholdRetypesFromInputTest::RunTest(const FString&)
 {
+	using namespace Metasound;
 	using namespace MetasoundTriggerOnThresholdConfigurationTestsPrivate;
 
 	struct FPairing { const TCHAR* InType; const TCHAR* ThresholdType; };
@@ -45,10 +70,18 @@ bool FMetasoundTriggerOnThresholdRetypesFromInputTest::RunTest(const FString&)
 
 	for (const FPairing& Pairing : Pairings)
 	{
-		FMetasoundFrontendClassInterface Interface;
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+		FMetasoundFrontendClass Class;
+		if (!TestTrue(TEXT("Trigger On Threshold offers a configuration"), TryGetRegistered(Configuration, Class)))
+		{
+			return false;
+		}
+
+		const FMetasoundFrontendNode Node = MakeCurrentNode(Configuration, Class);
 
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = FMetaSoundFrontendDocumentBuilder::TryGetClassInterfaceWithConcreteInputType(GetNodeKey(), Pairing.InType, Interface);
+		const bool bRetyped = Configuration.GetMutable().TrySetVertexDataType(Class, Node, "In", EVertexDirection::Input,
+			FName(Pairing.InType));
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (!TestTrue(FString::Printf(TEXT("Retypes to accept %s"), Pairing.InType), bRetyped))
@@ -56,6 +89,13 @@ bool FMetasoundTriggerOnThresholdRetypesFromInputTest::RunTest(const FString&)
 			continue;
 		}
 
+		const TInstancedStruct<FMetasoundFrontendClassInterface> Presented = Configuration.Get().OverrideDefaultInterface(Class);
+		if (!TestTrue(FString::Printf(TEXT("%s presents an interface"), Pairing.InType), Presented.IsValid()))
+		{
+			continue;
+		}
+
+		const FMetasoundFrontendClassInterface& Interface = Presented.Get();
 		TestEqual(FString::Printf(TEXT("%s In type"), Pairing.InType), FindInputType(Interface, "In"), FName(Pairing.InType));
 		TestEqual(FString::Printf(TEXT("%s Threshold type"), Pairing.InType), FindInputType(Interface, "Threshold"), FName(Pairing.ThresholdType));
 	}
@@ -68,21 +108,23 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetasoundTriggerOnThresholdRefusesUnsupportedI
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FMetasoundTriggerOnThresholdRefusesUnsupportedInputTest::RunTest(const FString&)
 {
-	using namespace Metasound::Frontend;
+	using namespace Metasound;
 	using namespace MetasoundTriggerOnThresholdConfigurationTestsPrivate;
 
-	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(GetNodeKey());
-	if (!TestTrue(TEXT("Trigger On Threshold offers a configuration"), Configuration.IsValid()))
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+	FMetasoundFrontendClass Class;
+	if (!TestTrue(TEXT("Trigger On Threshold offers a configuration"), TryGetRegistered(Configuration, Class)))
 	{
 		return false;
 	}
 
 	const TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Original = Configuration;
+	const FMetasoundFrontendNode Node = MakeCurrentNode(Configuration, Class);
 
 	for (const FName DataType : { FName("Bool"), FName("Trigger"), FName() })
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bRetyped = Configuration.GetMutable().TrySetConcreteInputDataType(DataType);
+		const bool bRetyped = Configuration.GetMutable().TrySetVertexDataType(Class, Node, "In", EVertexDirection::Input, DataType);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		TestFalse(FString::Printf(TEXT("Refuses '%s'"), *DataType.ToString()), bRetyped);

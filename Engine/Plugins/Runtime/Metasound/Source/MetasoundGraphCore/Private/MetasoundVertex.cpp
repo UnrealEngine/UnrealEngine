@@ -1022,6 +1022,55 @@ namespace Metasound
 		return nullptr;
 	}
 
+	const FVariantDescription* FClassInterface::FindVariantDescription(const FVertexName& InVertexName, EVertexDirection InDirection) const
+	{
+		const bool bIsInput = (InDirection == EVertexDirection::Input);
+		const FVariantDescription* DeclaredVariant = bIsInput
+			? FindVariantDescriptionForInput(InVertexName)
+			: FindVariantDescriptionForOutput(InVertexName);
+		if (DeclaredVariant || !SubInterfaceSchema)
+		{
+			return DeclaredVariant;
+		}
+
+		// Instance N of a sub-interface, counted from zero, renumbers the declared names with name number N + 1.
+		const int32 NameNumber = InVertexName.GetNumber();
+		if (NameNumber <= 1)
+		{
+			return nullptr;
+		}
+		const uint32 InstanceIndex = static_cast<uint32>(NameNumber - 1);
+
+		const FVertexName DeclaredVertexName(InVertexName, NAME_NO_NUMBER_INTERNAL);
+		const int32 DeclaredIndex = bIsInput
+			? Inputs.IndexOfByPredicate(VertexPrivate::TEqualVertexName<FInputDataVertex>(DeclaredVertexName))
+			: Outputs.IndexOfByPredicate(VertexPrivate::TEqualVertexName<FOutputDataVertex>(DeclaredVertexName));
+		if (DeclaredIndex == INDEX_NONE)
+		{
+			return nullptr;
+		}
+
+		const TArray<VertexPrivate::FSubInterfaceClassLayout>& Layouts = bIsInput
+			? SubInterfaceSchema->InputSubInterfaceLayouts
+			: SubInterfaceSchema->OutputSubInterfaceLayouts;
+		for (const VertexPrivate::FSubInterfaceClassLayout& Layout : Layouts)
+		{
+			if ((DeclaredIndex >= Layout.Begin) && (DeclaredIndex < Layout.End))
+			{
+				const FSubInterfaceDescription* Description = Algo::FindBy(SubInterfaceSchema->SubInterfaces, Layout.SubInterfaceName,
+					&FSubInterfaceDescription::SubInterfaceName);
+				if (Description && (InstanceIndex < Description->Max))
+				{
+					return bIsInput
+						? FindVariantDescriptionForInput(DeclaredVertexName)
+						: FindVariantDescriptionForOutput(DeclaredVertexName);
+				}
+				return nullptr;
+			}
+		}
+		return nullptr;
+	}
+
 	namespace VertexPrivate
 	{
 		template<typename ElementType, typename ArrayType>

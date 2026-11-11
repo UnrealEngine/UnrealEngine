@@ -4,6 +4,7 @@
 
 #include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundChannelAgnosticType.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeConfigurationTestOptions.h"
@@ -51,6 +52,12 @@ namespace Metasound
 
 		// Linkage.
 		const FLazyName FCatCastingOperatorData::OperatorDataTypeName = TEXT("FCatCastingOperatorData");
+
+		// Only the output takes a data type. The input is always the CAT base data type.
+		static bool IsSettableVertex(FName InVertexName, EVertexDirection InDirection)
+		{
+			return (InDirection == EVertexDirection::Output) && (InVertexName == METASOUND_GET_PARAM_NAME(OutputToCat));
+		}
 	}
 
 	static TDataWriteReference<FChannelAgnosticType>
@@ -302,10 +309,14 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatCastingNodeConfiguration::OverrideDefaultInterface(
 	const FMetasoundFrontendClass& InNodeClass) const
 {
+	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(CreateClassInterface(ToType));
+}
+
+FMetasoundFrontendClassInterface FMetaSoundCatCastingNodeConfiguration::CreateClassInterface(FName InFormat)
+{
 	static const FName DefaultInput = TEXT("Cat");
-	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(
-		FMetasoundFrontendClassInterface::GenerateClassInterface(
-			Metasound::FCatCastingOperator::GetInterface(DefaultInput,  Metasound::AddCatNamespaceToName(ToType))));
+	return FMetasoundFrontendClassInterface::GenerateClassInterface(
+		Metasound::FCatCastingOperator::GetInterface(DefaultInput, Metasound::AddCatNamespaceToName(InFormat)));
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatCastingNodeConfiguration::GetOperatorData() const
@@ -317,25 +328,42 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatCastingNodeConfiguration
 		);
 }
 
-bool FMetaSoundCatCastingNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetaSoundCatCastingNodeConfiguration::GetSettableVertexDataTypes(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName InVertexName, Metasound::EVertexDirection InDirection) const
 {
-	if (InDataType.IsNone())
+	using namespace Metasound;
+
+	if (!CatCastingPrivate::IsSettableVertex(InVertexName, InDirection))
+	{
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
+	}
+
+	return FMetaSoundFrontendSettableDataTypes::MakePolymorphicConcrete(GetMetasoundDataTypeName<FChannelAgnosticType>());
+}
+
+bool FMetaSoundCatCastingNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType, FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	if (!Super::ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, OutResolution))
 	{
 		return false;
 	}
 
-	// An abstract destination resolves to its concrete default rather than being refused: that child
-	// is castable back to the pin's own type, so the cast binds where refusing would have offered the
-	// conversion and then done nothing.
-	const Audio::FChannelTypeFamily* Channel = Audio::GetChannelRegistry().FindConcreteChannel(InDataType);
-	if (!Channel)
-	{
-		return false;
-	}
-
-	ToType = Channel->GetName();
+	// The format reshapes the interface. The interface diff also reports the requested vertex.
+	OutResolution.Changes.Reset();
+	AddInterfaceChanges(InClass.GetInterfaceForNode(InNode), CreateClassInterface(OutResolution.DataType), InVertexName, InDirection,
+		OutResolution.Changes);
 	return true;
 }
+
+bool FMetaSoundCatCastingNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/, const FMetasoundFrontendNode& /*InNode*/,
+	FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/, const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	ToType = InResolution.DataType;
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatCastingNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const

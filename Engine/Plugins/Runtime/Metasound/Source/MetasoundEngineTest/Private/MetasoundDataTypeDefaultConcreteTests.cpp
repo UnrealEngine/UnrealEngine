@@ -24,8 +24,8 @@ namespace Metasound::Test::DataTypeDefaultConcreteTests
 	{
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const Frontend::IDataTypeRegistryEntry* Entry = GetRegistry().FindDefaultConcreteDataType(InDataType);
-		return Entry ? Entry->GetDataTypeInfo().DataTypeName : NAME_None;
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		return Entry ? Entry->GetDataTypeInfo().DataTypeName : FName();
 	}
 
 	// The CAT data types only register when MetasoundExperimental is enabled.

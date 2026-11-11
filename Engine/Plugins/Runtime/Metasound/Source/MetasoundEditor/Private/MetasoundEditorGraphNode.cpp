@@ -2,6 +2,7 @@
 
 #include "MetasoundEditorGraphNode.h"
 
+#include "Algo/AnyOf.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
 #include "EdGraph/EdGraphPin.h"
@@ -61,6 +62,19 @@ namespace Metasound::Editor
 			TEXT("If enabled, shows debug data such as node IDs, vertex IDs, vertex names, and class names when hovering over node titles and pins in the MetaSound asset editor.\n")
 			TEXT("0: Disabled (default), !0: Enabled"),
 			ECVF_Default);
+
+		bool IsNodeConnected(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode)
+		{
+			const FGuid& NodeID = InNode.GetID();
+			const bool bInputConnected = Algo::AnyOf(InNode.Interface.Inputs, [&InBuilder, &NodeID](const FMetasoundFrontendVertex& InVertex)
+			{
+				return InBuilder.IsNodeInputConnected(NodeID, InVertex.VertexID);
+			});
+			return bInputConnected || Algo::AnyOf(InNode.Interface.Outputs, [&InBuilder, &NodeID](const FMetasoundFrontendVertex& InVertex)
+			{
+				return InBuilder.IsNodeOutputConnected(NodeID, InVertex.VertexID);
+			});
+		}
 	} // GraphNodePrivate
 } // Metasound::Editor
 
@@ -656,10 +670,11 @@ Metasound::Frontend::FDataTypeRegistryInfo UMetasoundEditorGraphNode::GetPinData
 	const FMetasoundFrontendVertexHandle Handle = FGraphBuilder::GetPinVertexHandle(Builder, &InPin);
 	if (Handle.IsSet())
 	{
+		// An unset vertex has no data type, so its pin reports empty info.
 		if (InPin.Direction == EGPD_Input)
 		{
 			const FMetasoundFrontendVertex* Vertex = Builder.FindNodeInput(Handle.NodeID, Handle.VertexID);
-			if (Vertex)
+			if (Vertex && !Vertex->IsUnset())
 			{
 				IDataTypeRegistry::Get().GetDataTypeInfo(Vertex->TypeName, DataTypeInfo);
 			}
@@ -667,7 +682,7 @@ Metasound::Frontend::FDataTypeRegistryInfo UMetasoundEditorGraphNode::GetPinData
 		else // InPin.Direction == EGPD_Output
 		{
 			const FMetasoundFrontendVertex* Vertex = Builder.FindNodeOutput(Handle.NodeID, Handle.VertexID);
-			if (Vertex)
+			if (Vertex && !Vertex->IsUnset())
 			{
 				IDataTypeRegistry::Get().GetDataTypeInfo(Vertex->TypeName, DataTypeInfo);
 			}
@@ -1694,6 +1709,28 @@ void UMetasoundEditorGraphExternalNode::Validate(const FMetaSoundFrontendDocumen
 					*Metadata.GetVersion().ToString(),
 					*HighestRegistryClass.Metadata.GetVersion().ToString()
 				}));
+		}
+	}
+
+	// 9. The graph build leaves out a node with an unset vertex. The build reports the node only when an edge touches it. An
+	// unconnected unset node shows nothing, like any unreachable node. A failure found above takes precedence.
+	if (!OutResult.GetIsInvalid())
+	{
+		auto IsUnset = [](const FMetasoundFrontendVertex& InVertex) { return InVertex.IsUnset(); };
+		const FMetasoundFrontendVertex* UnsetVertex = Node->Interface.Inputs.FindByPredicate(IsUnset);
+		if (!UnsetVertex)
+		{
+			UnsetVertex = Node->Interface.Outputs.FindByPredicate(IsUnset);
+		}
+		if (UnsetVertex)
+		{
+			if (GraphNodePrivate::IsNodeConnected(InBuilder, *Node))
+			{
+				const FText Message = FText::Format(LOCTEXT("MetaSoundNode_UnsetConnectedNodeFormat",
+					"Pin '{0}' has no data type, so this connected node is left out of the built graph. "
+					"Connect a pin that has a data type to it, or set its data type in the node's details."), FText::FromName(UnsetVertex->Name));
+				OutResult.SetMessage(EMessageSeverity::Warning, Message.ToString());
+			}
 		}
 	}
 #endif // WITH_EDITOR

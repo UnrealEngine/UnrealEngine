@@ -96,7 +96,7 @@ namespace Metasound::Experimental::DynamicInterface
 			}
 		}
 
-		// An unsupported selection leaves the vertex unresolved, and the node falls back to its first declared type.
+		// An unsupported selection leaves the vertex unset, which fails the update unless the spec allows unset vertices.
 		for (const TPair<FName, FName>& Selection : Spec->VariantSelections)
 		{
 			const FVariantDescription* Description = Algo::FindBy(ClassInterface.GetVariantDescriptions(), Selection.Key,
@@ -111,7 +111,7 @@ namespace Metasound::Experimental::DynamicInterface
 			{
 				UE_LOGF(LogMetaSound, Warning,
 					"MetaSound node update to '%ls' sets variant '%ls' to unsupported data type '%ls'. "
-					"The vertex will resolve to the first declared type instead.",
+					"The vertex stays unset, which fails the update unless the spec allows unset vertices.",
 					*NewClassString, *Selection.Key.ToString(), *Selection.Value.ToString());
 			}
 		}

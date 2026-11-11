@@ -42,6 +42,9 @@ namespace Metasound::Experimental::NodeUpdate
 		// Old vertex name -> new. Unlisted names are unchanged.
 		TMap<FName, FName> InputVertexRemap;
 		TMap<FName, FName> OutputVertexRemap;
+
+		// If false, an update that leaves a vertex with no data type fails and keeps the old node.
+		bool bAllowUnsetVertices = false;
 	};
 
 	// Applies one update spec.
@@ -62,6 +65,8 @@ namespace Metasound::Experimental::NodeUpdate
 
 		// Never auto-applied.
 		METASOUNDEXPERIMENTALRUNTIME_API virtual bool ShouldAutoApply() const override;
+
+		METASOUNDEXPERIMENTALRUNTIME_API virtual bool AllowsUnsetVertices() const override;
 
 	protected:
 		// Runs the spec's ConfigureReplacement.

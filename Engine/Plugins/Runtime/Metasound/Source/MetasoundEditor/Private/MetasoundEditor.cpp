@@ -697,13 +697,20 @@ namespace Metasound
 
 			bool TryConnectToHoveredPin(UMetasoundEditorGraphNode* InNewGraphNode)
 			{
-				if (!GetHoveredPin())
+				UEdGraphPin* PinUnderCursor = GetHoveredPin();
+				if (!PinUnderCursor)
+				{
+					return false;
+				}
+
+				// The hover refuses an unset pin, so the drop leaves it unconnected.
+				if (FGraphBuilder::IsPinVertexUnset(*PinUnderCursor))
 				{
 					return false;
 				}
 
 				FEdGraphPinHandle FromPin = InNewGraphNode->GetPinAt(0);
-				FEdGraphPinHandle ToPin = GetHoveredPin();
+				FEdGraphPinHandle ToPin = PinUnderCursor;
 
 				if ((FromPin.GetPin() != nullptr) && (ToPin.GetPin() != nullptr))
 				{
@@ -6182,7 +6189,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
 				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu(); ensure(TargetPin))
 				{
-					return TargetPin->Direction == EGPD_Input;
+					return TargetPin->Direction == EGPD_Input && SchemaUtils::CanPromotePin(*TargetPin);
 				}
 			}
 			return false;
@@ -6212,7 +6219,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
 				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu(); ensure(TargetPin))
 				{
-					return TargetPin->Direction == EGPD_Output;
+					return TargetPin->Direction == EGPD_Output && SchemaUtils::CanPromotePin(*TargetPin);
 				}
 			}
 			return false;
@@ -6237,6 +6244,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteToVariable()
 		{
+			if (MetasoundGraphEditor.IsValid())
+			{
+				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu())
+				{
+					return SchemaUtils::CanPromotePin(*TargetPin);
+				}
+			}
 			return true;
 		}
 
@@ -6275,7 +6289,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 				if (TargetPin->Direction == EGPD_Input)
 				{
-					return true;
+					return SchemaUtils::CanPromotePin(*TargetPin);
 				}
 			}
 			return false;
@@ -6308,7 +6322,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				UEdGraphNode* Node = Cast<UEdGraphNode>(*NodeIt);
 				for (const UEdGraphPin* Pin : Node->Pins)
 				{
-					if (Pin->Direction == EGPD_Input && !Pin->HasAnyConnections())
+					if (Pin->Direction == EGPD_Input && !Pin->HasAnyConnections() && SchemaUtils::CanPromotePin(*Pin))
 					{
 						Counter += 1;
 						break;
@@ -6342,7 +6356,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 				for (UEdGraphPin* Pin : EdGraphNode->Pins)
 				{
-					if (Pin->Direction != EGPD_Input || Pin->HasAnyConnections())
+					if (Pin->Direction != EGPD_Input || Pin->HasAnyConnections() || !SchemaUtils::CanPromotePin(*Pin))
 					{
 						continue;
 					}
@@ -6428,7 +6442,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				UEdGraphNode* EdGraphNode = Cast<UEdGraphNode>(*NodeIt);
 				for (UEdGraphPin* Pin : EdGraphNode->Pins)
 				{
-					if (Pin->Direction == EGPD_Input && !Pin->HasAnyConnections())
+					if (Pin->Direction == EGPD_Input && !Pin->HasAnyConnections() && SchemaUtils::CanPromotePin(*Pin))
 					{
 						// Get type name from pin
 						FMetasoundFrontendVertexHandle InputVertexHandle = FGraphBuilder::GetPinVertexHandle(DocBuilder, Pin);

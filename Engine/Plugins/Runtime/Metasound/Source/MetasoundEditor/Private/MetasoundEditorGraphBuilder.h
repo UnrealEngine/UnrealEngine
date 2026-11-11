@@ -176,6 +176,9 @@ namespace Metasound
 			static FMetasoundFrontendVertexHandle GetPinVertexHandle(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin);
 			static const FMetasoundFrontendVertex* GetPinVertex(const FMetaSoundFrontendDocumentBuilder& InBuilder, const UEdGraphPin* InPin, const FMetasoundFrontendNode** Node = nullptr);
 
+			// Returns true if the pin belongs to a MetaSound node and its vertex has no data type.
+			static bool IsPinVertexUnset(const UEdGraphPin& InPin);
+
 			// Returns the hover/tooltip text for the given editor pin. Graph input/output member nodes use
 			// the owning graph member's description; all other nodes use the vertex's class interface
 			// description. Input pins are resolved directly; output pins are resolved through any reroute nodes.

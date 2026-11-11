@@ -4,6 +4,7 @@
 
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "MetasoundChannelAgnosticType.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundNodeRegistrationMacro.h"
@@ -87,7 +88,12 @@ namespace Metasound
 				MoveTemp(OutputInterface)
 			};
 		}
-		
+
+		static bool IsSettableVertex(FName InVertexName, EVertexDirection InDirection)
+		{
+			return (InDirection == EVertexDirection::Input) && (InVertexName == METASOUND_GET_PARAM_NAME(InputFromCat));
+		}
+
 		class FCatBreakOperatorData final : public TOperatorData<FCatBreakOperatorData>
 		{
 		public:
@@ -284,8 +290,12 @@ namespace Metasound
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundCatBreakNodeConfiguration::OverrideDefaultInterface(
 	const FMetasoundFrontendClass& InNodeClass) const
 {
-	using namespace Metasound::CatBreakNodePrivate;
-	return  TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(MakeClassInterface(Format)));
+	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(CreateClassInterface(Format));
+}
+
+FMetasoundFrontendClassInterface FMetaSoundCatBreakNodeConfiguration::CreateClassInterface(FName InFormat)
+{
+	return FMetasoundFrontendClassInterface::GenerateClassInterface(Metasound::CatBreakNodePrivate::MakeClassInterface(InFormat));
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatBreakNodeConfiguration::GetOperatorData() const
@@ -297,23 +307,41 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatBreakNodeConfiguration::
 	);
 }
 
-bool FMetaSoundCatBreakNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetaSoundCatBreakNodeConfiguration::GetSettableVertexDataTypes(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName InVertexName, Metasound::EVertexDirection InDirection) const
 {
-	// Reroute pins carry no type, and the channel registry asserts rather than missing on one.
-	if (InDataType.IsNone())
+	using namespace Metasound;
+
+	if (!CatBreakNodePrivate::IsSettableVertex(InVertexName, InDirection))
+	{
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
+	}
+
+	return FMetaSoundFrontendSettableDataTypes::MakePolymorphicConcrete(GetMetasoundDataTypeName<FChannelAgnosticType>());
+}
+
+bool FMetaSoundCatBreakNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType, FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	if (!Super::ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, OutResolution))
 	{
 		return false;
 	}
 
-	// Not FindConcreteChannel, which would resolve an abstract format to a default child the caller's pin cannot bind to.
-	const Audio::FChannelTypeFamily* Channel = Audio::GetChannelRegistry().FindChannel(InDataType);
-	if (!Channel || Channel->IsAbstract())
-	{
-		return false;
-	}
-
-	Format = Channel->GetName();
+	// The format reshapes the interface. The interface diff also reports the requested vertex.
+	OutResolution.Changes.Reset();
+	AddInterfaceChanges(InClass.GetInterfaceForNode(InNode), CreateClassInterface(OutResolution.DataType), InVertexName, InDirection,
+		OutResolution.Changes);
 	return true;
 }
+
+bool FMetaSoundCatBreakNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/, const FMetasoundFrontendNode& /*InNode*/,
+	FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/, const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	Format = InResolution.DataType;
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #undef LOCTEXT_NAMESPACE // 

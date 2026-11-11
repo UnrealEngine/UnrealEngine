@@ -35,6 +35,7 @@ namespace Metasound::Editor
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryTimeArray = GetMetasoundDataTypeName<TArray<FTime>>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryTrigger = GetMetasoundDataTypeName<FTrigger>();
 	const FName FMetaSoundGraphPanelPinFactory::PinCategoryWaveTable = GetMetasoundDataTypeName<WaveTable::FWaveTable>();
+	const FName FMetaSoundGraphPanelPinFactory::PinCategoryUnset = "unset";
 
 	// Is this datatype name a Channel Agnostic Type (CAT)?
 	static bool IsCatDataTypeName(const FName InDataTypeName)
@@ -233,6 +234,11 @@ namespace Metasound::Editor
 		if (InPinType.PinCategory == PinCategoryWaveTable)
 		{
 			return Settings->WaveTablePinTypeColor;
+		}
+
+		if (InPinType.PinCategory == PinCategoryUnset)
+		{
+			return Settings->UnsetPinTypeColor;
 		}
 
 		// Check registered custom pin colors

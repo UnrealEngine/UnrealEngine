@@ -27,6 +27,12 @@ namespace Metasound
 		TArray<FName> DataTypes; //< Array of supported data types.
 	};
 
+	/** Denotes whether a vertex belongs to the input or output interface */
+	enum class EVertexDirection : uint8
+	{
+		Input,
+		Output
+	};
 
 	namespace VertexPrivate
 	{
@@ -67,12 +73,7 @@ namespace Metasound
 			uint16 End = 0; //< Exclusive. 
 		};
 
-		/** Denotes whether a vertex belongs to the input or output interface */
-		enum class EVertexDirection : uint8
-		{
-			Input,
-			Output
-		};
+		using EVertexDirection = Metasound::EVertexDirection;
 
 		/** A key for placing input and output vertices in a shared container. */
 		struct FVertexKey
@@ -1201,6 +1202,11 @@ namespace Metasound
 		/** Return a variant description for a given output vertex if the vertex
 		 * is associated with a variant. */
 		UE_API const FVariantDescription* FindVariantDescriptionForOutput(const FVertexName& InVertexName) const;
+
+		/** Return a variant description for a given vertex if the vertex is associated with a variant. The
+		 * vertex may be declared on the class or belong to a later sub-interface instance within the
+		 * sub-interface's maximum. */
+		UE_API const FVariantDescription* FindVariantDescription(const FVertexName& InVertexName, EVertexDirection InDirection) const;
 
 		/** Returns true if this class interface contains sub-interface definitions. */
 		bool ContainsSubInterfaces() const { return SubInterfaceSchema && !SubInterfaceSchema->SubInterfaces.IsEmpty(); }

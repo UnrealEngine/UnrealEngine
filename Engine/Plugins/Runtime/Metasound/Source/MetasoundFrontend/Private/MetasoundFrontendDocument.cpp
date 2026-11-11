@@ -12,6 +12,7 @@
 #include "Logging/LogMacros.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontend.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendDocumentVersioning.h"
@@ -19,6 +20,7 @@
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundLog.h"
 #include "MetasoundParameterTransmitter.h"
+#include "MetasoundPolymorphic.h"
 #include "MetasoundVertex.h"
 
 #if WITH_EDITORONLY_DATA
@@ -688,16 +690,318 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::
 	return {};
 }
 
-bool FMetaSoundFrontendNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendSettableDataTypes::MakeFixed()
 {
-	// Most nodes have a fixed output type and cannot be narrowed onto a derived pin.
+	return FMetaSoundFrontendSettableDataTypes();
+}
+
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendSettableDataTypes::MakeListed(TArray<FName> InDataTypes, bool bInAllowsUnset)
+{
+	FMetaSoundFrontendSettableDataTypes Result;
+	Result.Kind = EMetaSoundFrontendSettableDataTypeKind::Listed;
+	Result.ListedDataTypes = MoveTemp(InDataTypes);
+	Result.bAllowsUnset = bInAllowsUnset;
+	return Result;
+}
+
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendSettableDataTypes::MakeAny(bool bInAllowsUnset)
+{
+	FMetaSoundFrontendSettableDataTypes Result;
+	Result.Kind = EMetaSoundFrontendSettableDataTypeKind::Any;
+	Result.bAllowsUnset = bInAllowsUnset;
+	return Result;
+}
+
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendSettableDataTypes::MakePolymorphic(FName InBaseDataType)
+{
+	FMetaSoundFrontendSettableDataTypes Result;
+	Result.Kind = EMetaSoundFrontendSettableDataTypeKind::Polymorphic;
+	Result.BaseDataType = InBaseDataType;
+	return Result;
+}
+
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendSettableDataTypes::MakePolymorphicConcrete(FName InBaseDataType)
+{
+	FMetaSoundFrontendSettableDataTypes Result;
+	Result.Kind = EMetaSoundFrontendSettableDataTypeKind::PolymorphicConcrete;
+	Result.BaseDataType = InBaseDataType;
+	return Result;
+}
+
+bool FMetaSoundFrontendSettableDataTypes::Contains(FName InDataType) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+
+	if (InDataType.IsNone())
+	{
+		return false;
+	}
+
+	const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
+	switch (Kind)
+	{
+		case EMetaSoundFrontendSettableDataTypeKind::Listed:
+			return ListedDataTypes.Contains(InDataType);
+
+		case EMetaSoundFrontendSettableDataTypeKind::Any:
+			return DataTypeRegistry.IsRegistered(InDataType);
+
+		case EMetaSoundFrontendSettableDataTypeKind::Polymorphic:
+			return DataTypeRegistry.IsRegistered(InDataType) && IsCastable(InDataType, BaseDataType);
+
+		case EMetaSoundFrontendSettableDataTypeKind::PolymorphicConcrete:
+		{
+			// A concrete data type is its own default.
+			const IDataTypeRegistryEntry* DefaultConcrete = DataTypeRegistry.FindDefaultConcreteDataType(InDataType);
+			return DefaultConcrete && (DefaultConcrete->GetDataTypeInfo().DataTypeName == InDataType) && IsCastable(InDataType, BaseDataType);
+		}
+
+		case EMetaSoundFrontendSettableDataTypeKind::Fixed:
+		default:
+			return false;
+	}
+}
+
+bool FMetaSoundFrontendSettableDataTypes::Resolve(FName InRequest, Metasound::EVertexDirection InDirection, FName& OutResolved) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Frontend;
+
+	OutResolved = NAME_None;
+	if (InRequest.IsNone())
+	{
+		return bAllowsUnset;
+	}
+
+	const bool bResolvesAbstract = (Kind == EMetaSoundFrontendSettableDataTypeKind::PolymorphicConcrete)
+		&& (InDirection == EVertexDirection::Output);
+	FName Resolved = InRequest;
+	if (bResolvesAbstract)
+	{
+		const IDataTypeRegistryEntry* DefaultConcrete = IDataTypeRegistry::Get().FindDefaultConcreteDataType(InRequest);
+		Resolved = DefaultConcrete ? DefaultConcrete->GetDataTypeInfo().DataTypeName : FName();
+	}
+	if (!Contains(Resolved))
+	{
+		return false;
+	}
+
+	OutResolved = Resolved;
+	return true;
+}
+
+FName FMetaSoundFrontendSettableDataTypes::FindSettable(Metasound::EVertexDirection InDirection, FName InConnectedDataType) const
+{
+	using namespace Metasound;
+
+	if (InConnectedDataType.IsNone())
+	{
+		return NAME_None;
+	}
+
+	switch (Kind)
+	{
+		case EMetaSoundFrontendSettableDataTypeKind::Any:
+			return Contains(InConnectedDataType) ? InConnectedDataType : FName();
+
+		case EMetaSoundFrontendSettableDataTypeKind::Listed:
+		{
+			if (Contains(InConnectedDataType))
+			{
+				return InConnectedDataType;
+			}
+
+			// Data flows from an output to an input. An input vertex must accept the connected data type.
+			// An output vertex must produce a data type the connected vertex accepts.
+			for (const FName& ListedDataType : ListedDataTypes)
+			{
+				const bool bIsCastable = (InDirection == EVertexDirection::Input)
+					? IsCastable(InConnectedDataType, ListedDataType)
+					: IsCastable(ListedDataType, InConnectedDataType);
+				if (bIsCastable)
+				{
+					return ListedDataType;
+				}
+			}
+			return NAME_None;
+		}
+
+		case EMetaSoundFrontendSettableDataTypeKind::Polymorphic:
+		case EMetaSoundFrontendSettableDataTypeKind::PolymorphicConcrete:
+		{
+			if (InDirection == EVertexDirection::Input)
+			{
+				return Contains(InConnectedDataType) ? InConnectedDataType : FName();
+			}
+
+			// An output vertex produces a data type the connected input accepts: the connected data type when it is in the tree, or
+			// the base when the connected data type is an ancestor of the tree.
+			FName Produced;
+			if (IsCastable(InConnectedDataType, BaseDataType))
+			{
+				Produced = InConnectedDataType;
+			}
+			else if (IsCastable(BaseDataType, InConnectedDataType))
+			{
+				Produced = BaseDataType;
+			}
+
+			FName Resolved;
+			return Resolve(Produced, InDirection, Resolved) ? Resolved : FName();
+		}
+
+		case EMetaSoundFrontendSettableDataTypeKind::Fixed:
+		default:
+			return NAME_None;
+	}
+}
+
+FMetaSoundFrontendSettableDataTypes FMetaSoundFrontendNodeConfiguration::GetSettableVertexDataTypes(const FMetasoundFrontendClass& InClass,
+	const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection) const
+{
+	return FMetaSoundFrontendSettableDataTypes::MakeFixed();
+}
+
+bool FMetaSoundFrontendNodeConfiguration::CanSetVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType, TArray<FMetaSoundFrontendVertexDataTypeChange>* OutChanges) const
+{
+	if (OutChanges)
+	{
+		OutChanges->Reset();
+	}
+
+	FMetaSoundFrontendVertexDataTypeResolution Resolution;
+	if (!ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, Resolution))
+	{
+		return false;
+	}
+
+	if (OutChanges)
+	{
+		*OutChanges = MoveTemp(Resolution.Changes);
+	}
+	return true;
+}
+
+bool FMetaSoundFrontendNodeConfiguration::TrySetVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType)
+{
+	FMetaSoundFrontendVertexDataTypeResolution Resolution;
+	return ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, Resolution)
+		&& ApplyVertexDataType(InClass, InNode, InVertexName, InDirection, Resolution);
+}
+
+FName FMetaSoundFrontendNodeConfiguration::FindSettableVertexDataType(const FMetasoundFrontendClass& InClass,
+	const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection, FName InConnectedDataType) const
+{
+	return GetSettableVertexDataTypes(InClass, InNode, InVertexName, InDirection).FindSettable(InDirection, InConnectedDataType);
+}
+
+namespace Metasound::DocumentPrivate
+{
+	static const FMetasoundFrontendClassVertex* FindClassVertex(const FMetasoundFrontendClassInterface& InInterface, FName InVertexName,
+		EVertexDirection InDirection)
+	{
+		auto HasName = [InVertexName](const FMetasoundFrontendClassVertex& InVertex)
+		{
+			return InVertex.Name == InVertexName;
+		};
+
+		if (InDirection == EVertexDirection::Input)
+		{
+			return InInterface.Inputs.FindByPredicate(HasName);
+		}
+		return InInterface.Outputs.FindByPredicate(HasName);
+	}
+} // namespace Metasound::DocumentPrivate
+
+bool FMetaSoundFrontendNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType, FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	const FMetasoundFrontendClassVertex* ClassVertex = Metasound::DocumentPrivate::FindClassVertex(InClass.GetInterfaceForNode(InNode),
+		InVertexName, InDirection);
+	if (!ClassVertex)
+	{
+		return false;
+	}
+
+	if (!GetSettableVertexDataTypes(InClass, InNode, InVertexName, InDirection).Resolve(InDataType, InDirection, OutResolution.DataType))
+	{
+		return false;
+	}
+
+	FMetaSoundFrontendVertexDataTypeChange& Change = OutResolution.Changes.AddDefaulted_GetRef();
+	Change.VertexName = InVertexName;
+	Change.Direction = InDirection;
+	Change.DataType = OutResolution.DataType;
+	Change.AccessType = FMetasoundFrontendClassVertex::GetEffectiveAccessType(ClassVertex->AccessType);
+	Change.Kind = EMetaSoundFrontendVertexChangeKind::Retyped;
+	return true;
+}
+
+bool FMetaSoundFrontendNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendNode& InNode,
+	FName InVertexName, Metasound::EVertexDirection InDirection, const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	// TrySetVertexDataType calls this only after ResolveVertexDataType accepts, so reaching it means a settable answer has no setter.
+	ensureMsgf(false, TEXT("Node configuration of class '%s' resolves vertex '%s' to %s but does not override ApplyVertexDataType."),
+		*InClass.Metadata.GetClassName().ToString(), *InVertexName.ToString(), *InResolution.DataType.ToString());
 	return false;
 }
 
-bool FMetaSoundFrontendNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+namespace Metasound::DocumentPrivate
 {
-	// Most nodes have a fixed input type and cannot be retyped to accept an unrelated pin.
-	return false;
+	template<typename ClassVertexType>
+	static void AddDirectionChanges(const TArray<ClassVertexType>& InCurrentVertices, const TArray<ClassVertexType>& InNewVertices,
+		const FMetasoundFrontendClassInterface& InCurrentInterface, const FMetasoundFrontendClassInterface& InNewInterface,
+		EVertexDirection InDirection, FName InRequestedVertexName, EVertexDirection InRequestedDirection,
+		TArray<FMetaSoundFrontendVertexDataTypeChange>& OutChanges)
+	{
+		auto AddChange = [InDirection, &OutChanges](const FMetasoundFrontendClassVertex& InVertex, EMetaSoundFrontendVertexChangeKind InKind)
+		{
+			FMetaSoundFrontendVertexDataTypeChange& Change = OutChanges.AddDefaulted_GetRef();
+			Change.VertexName = InVertex.Name;
+			Change.Direction = InDirection;
+			Change.DataType = InVertex.TypeName;
+			Change.AccessType = FMetasoundFrontendClassVertex::GetEffectiveAccessType(InVertex.AccessType);
+			Change.Kind = InKind;
+		};
+
+		for (const ClassVertexType& NewVertex : InNewVertices)
+		{
+			const FMetasoundFrontendClassVertex* CurrentVertex = FindClassVertex(InCurrentInterface, NewVertex.Name, InDirection);
+			const bool bIsRequested = (NewVertex.Name == InRequestedVertexName) && (InDirection == InRequestedDirection);
+			if (!CurrentVertex)
+			{
+				AddChange(NewVertex, EMetaSoundFrontendVertexChangeKind::Added);
+			}
+			else if ((CurrentVertex->TypeName != NewVertex.TypeName) || bIsRequested)
+			{
+				AddChange(NewVertex, EMetaSoundFrontendVertexChangeKind::Retyped);
+			}
+		}
+
+		for (const ClassVertexType& CurrentVertex : InCurrentVertices)
+		{
+			if (!FindClassVertex(InNewInterface, CurrentVertex.Name, InDirection))
+			{
+				AddChange(CurrentVertex, EMetaSoundFrontendVertexChangeKind::Removed);
+			}
+		}
+	}
+} // namespace Metasound::DocumentPrivate
+
+void FMetaSoundFrontendNodeConfiguration::AddInterfaceChanges(const FMetasoundFrontendClassInterface& InCurrentInterface,
+	const FMetasoundFrontendClassInterface& InNewInterface, FName InRequestedVertexName, Metasound::EVertexDirection InRequestedDirection,
+	TArray<FMetaSoundFrontendVertexDataTypeChange>& OutChanges)
+{
+	using namespace Metasound;
+	using namespace Metasound::DocumentPrivate;
+
+	AddDirectionChanges<FMetasoundFrontendClassInput>(InCurrentInterface.Inputs, InNewInterface.Inputs, InCurrentInterface, InNewInterface,
+		EVertexDirection::Input, InRequestedVertexName, InRequestedDirection, OutChanges);
+	AddDirectionChanges<FMetasoundFrontendClassOutput>(InCurrentInterface.Outputs, InNewInterface.Outputs, InCurrentInterface, InNewInterface,
+		EVertexDirection::Output, InRequestedVertexName, InRequestedDirection, OutChanges);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -793,6 +1097,11 @@ bool FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(EMetasoundFronte
 	}
 
 	return true;
+}
+
+EMetasoundFrontendVertexAccessType FMetasoundFrontendClassVertex::GetEffectiveAccessType(EMetasoundFrontendVertexAccessType InAccessType)
+{
+	return (InAccessType == EMetasoundFrontendVertexAccessType::Unset) ? EMetasoundFrontendVertexAccessType::Reference : InAccessType;
 }
 
 FMetasoundFrontendInterfaceUClassOptions::FMetasoundFrontendInterfaceUClassOptions(const Audio::FParameterInterface::FClassOptions& InOptions)
@@ -1910,6 +2219,13 @@ const TCHAR* LexToString(EMetasoundFrontendVertexAccessType InVertexAccess)
 
 namespace Metasound::Frontend
 {
+	bool CanConnectVertexDataTypes(FName InOutputDataType, EMetasoundFrontendVertexAccessType InOutputAccessType,
+		FName InInputDataType, EMetasoundFrontendVertexAccessType InInputAccessType)
+	{
+		return IsCastable(InOutputDataType, InInputDataType)
+			&& FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(InOutputAccessType, InInputAccessType);
+	}
+
 	bool StringToClassType(const FString& InString, EMetasoundFrontendClassType& OutClassType)
 	{
 		if (const EMetasoundFrontendClassType* FoundClassType = ClassTypePrivate::ClassTypeCStringToEnum.Find(*InString))

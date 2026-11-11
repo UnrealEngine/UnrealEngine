@@ -121,6 +121,11 @@ namespace Metasound::Experimental
 
 			return VertexInterface;
 		}
+
+		static bool IsInputValueVertex(FName InVertexName, EVertexDirection InDirection)
+		{
+			return InDirection == EVertexDirection::Input && InVertexName == METASOUND_GET_PARAM_NAME(InputValue);
+		}
 	}
 
 	// Tests int32 and float once per block, and Audio once per frame.
@@ -422,24 +427,63 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundTriggerOnThresholdN
 	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(*VertexInterface));
 }
 
-bool FMetaSoundTriggerOnThresholdNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetaSoundTriggerOnThresholdNodeConfiguration::GetSettableVertexDataTypes(
+	const FMetasoundFrontendClass& /*InClass*/, const FMetasoundFrontendNode& /*InNode*/, FName InVertexName,
+	Metasound::EVertexDirection InDirection) const
 {
 	using namespace Metasound;
 	using namespace Metasound::Experimental::ConfigurableTriggerOnThresholdNodePrivate;
 
-	// Matches In only. Float and Audio share a Float Threshold.
-	const bool bIsSupported = ForEachDataType([InDataType]<typename ValueType>()
+	if (!IsInputValueVertex(InVertexName, InDirection))
 	{
-		return GetMetasoundDataTypeName<ValueType>() == InDataType;
-	});
-
-	if (bIsSupported)
-	{
-		DataType = InDataType;
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
 	}
 
-	return bIsSupported;
+	TArray<FName> DataTypes;
+	ForEachDataType([&DataTypes]<typename ValueType>()
+	{
+		DataTypes.Add(GetMetasoundDataTypeName<ValueType>());
+		return false;
+	});
+
+	return FMetaSoundFrontendSettableDataTypes::MakeListed(MoveTemp(DataTypes));
 }
+
+bool FMetaSoundTriggerOnThresholdNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass,
+	const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+	FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Experimental::ConfigurableTriggerOnThresholdNodePrivate;
+
+	if (!Super::ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, OutResolution))
+	{
+		return false;
+	}
+
+	// Threshold follows In, except Audio uses a Float Threshold.
+	const TOptional<FVertexInterface> VertexInterface = CreateVertexInterface(OutResolution.DataType);
+	if (!VertexInterface.IsSet())
+	{
+		return false;
+	}
+
+	// The interface diff also reports the requested vertex.
+	OutResolution.Changes.Reset();
+	AddInterfaceChanges(InClass.GetInterfaceForNode(InNode), FMetasoundFrontendClassInterface::GenerateClassInterface(*VertexInterface),
+		InVertexName, InDirection, OutResolution.Changes);
+	return true;
+}
+
+bool FMetaSoundTriggerOnThresholdNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/,
+	const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	DataType = InResolution.DataType;
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundTriggerOnThresholdNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const

@@ -61,8 +61,14 @@ namespace Metasound
 		// Linkage.
 		const FLazyName FEnumOperatorData::OperatorDataTypeName = TEXT("FEnumOperatorData");
 
-		/** Every registered data type that carries an enum interface. Shared by the editor dropdown
-		 *  and by the automated node tests.
+		static bool IsEnumDataType(const FName InDataType)
+		{
+			const Frontend::IDataTypeRegistry& Registry = Frontend::IDataTypeRegistry::Get();
+			return Registry.IsRegistered(InDataType) && Registry.GetEnumInterfaceForDataType(InDataType).IsValid();
+		}
+
+		/** Every registered data type that carries an enum interface. Shared by the editor dropdown,
+		 *  the vertex data type API, and the automated node tests.
 		 */
 		TArray<FName> GetRegisteredEnumDataTypeNames()
 		{
@@ -74,7 +80,7 @@ namespace Metasound
 			TArray<FName> EnumNames;
 			for (const FName Name : AllNames)
 			{
-				if (IDataTypeRegistry::Get().GetEnumInterfaceForDataType(Name).IsValid())
+				if (IsEnumDataType(Name))
 				{
 					EnumNames.Add(Name);
 				}
@@ -541,13 +547,25 @@ TArray<FPropertyTextFName> UMetasoundEnumOptionsHelper::GetCastingOptions()
 	return Options;
 }
 
+namespace Metasound::EnumConversionPrivate
+{
+	static FVertexInterface CreateConfiguredVertexInterface(const FName InEnumDataType)
+	{
+		return FIntToEnumOperator::GetVertexInterface(InEnumDataType.IsNone() ? GetMetasoundDataTypeName<FEnumBase>() : InEnumDataType);
+	}
+
+	static bool IsSettableVertex(FName InVertexName, EVertexDirection InDirection)
+	{
+		return (InDirection == EVertexDirection::Output) && (InVertexName == EnumConversion::GetOutputVertexName());
+	}
+}
+
 TInstancedStruct<FMetasoundFrontendClassInterface> FMetasoundEnumConversion::OverrideDefaultInterface(const FMetasoundFrontendClass& /*InNodeClass*/) const
 {
-	using namespace Metasound;
+	using namespace Metasound::EnumConversionPrivate;
 
-	const FName ResolvedType = EnumType.IsNone() ? GetMetasoundDataTypeName<FEnumBase>() : EnumType;
 	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(
-		FMetasoundFrontendClassInterface::GenerateClassInterface(FIntToEnumOperator::GetVertexInterface(ResolvedType)));
+		FMetasoundFrontendClassInterface::GenerateClassInterface(CreateConfiguredVertexInterface(EnumType)));
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetasoundEnumConversion::GetOperatorData() const
@@ -556,18 +574,26 @@ TSharedPtr<const Metasound::IOperatorData> FMetasoundEnumConversion::GetOperator
 	return MakeShared<FEnumOperatorData>(EnumType);
 }
 
-bool FMetasoundEnumConversion::TrySetConcreteOutputDataType(const FName InDataType)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetasoundEnumConversion::GetSettableVertexDataTypes(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName InVertexName, Metasound::EVertexDirection InDirection) const
 {
-	using namespace Metasound::Frontend;
+	using namespace Metasound::EnumConversionPrivate;
 
-	if (!IDataTypeRegistry::Get().GetEnumInterfaceForDataType(InDataType).IsValid())
+	if (!IsSettableVertex(InVertexName, InDirection))
 	{
-		return false;
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
 	}
+	return FMetaSoundFrontendSettableDataTypes::MakeListed(GetRegisteredEnumDataTypeNames());
+}
 
-	EnumType = InDataType;
+bool FMetasoundEnumConversion::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/, const FMetasoundFrontendNode& /*InNode*/,
+	FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/, const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	EnumType = InResolution.DataType;
 	return true;
 }
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetasoundEnumConversion::CreateTestConfigurations(const FMetasoundFrontendClass& /*InNodeClass*/) const

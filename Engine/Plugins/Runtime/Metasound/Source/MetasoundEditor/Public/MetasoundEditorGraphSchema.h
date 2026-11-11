@@ -88,6 +88,10 @@ namespace Metasound::Editor
 
 	namespace SchemaUtils
 	{
+		// Returns whether the pin can be promoted to a graph input, output, or variable. A graph member needs a data type, so an
+		// unset pin cannot.
+		UE_API bool CanPromotePin(const UEdGraphPin& InPin);
+
 		UEdGraphNode* PromoteToInput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode, TOptional<FMetasoundFrontendLiteral> Literal = {});
 		UEdGraphNode* PromoteToOutput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);
 		UEdGraphNode* PromoteToVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);

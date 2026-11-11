@@ -245,6 +245,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = PinColors)
 	FLinearColor WaveTablePinTypeColor;
 
+	/** Color of a pin with no data type set */
+	UPROPERTY(EditAnywhere, config, Category = PinColors)
+	FLinearColor UnsetPinTypeColor;
+
 	/** Native node class title color */
 	UPROPERTY(EditAnywhere, config, Category = NodeTitleColors)
 	FLinearColor NativeNodeTitleColor;

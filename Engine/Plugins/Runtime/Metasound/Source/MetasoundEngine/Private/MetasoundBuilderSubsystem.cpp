@@ -88,6 +88,19 @@ namespace Metasound::Engine
 
 			return nullptr;
 		}
+
+		// The live graph omits every node the graph build omits, such as a node with an unset vertex. Check this before a transaction
+		// names a node. The transactor reports a missing node as an error.
+		bool LiveGraphHoldsNode(const Metasound::DynamicGraph::FDynamicOperatorTransactor& InTransactor, const FGuid& InNodeID)
+		{
+			return InTransactor.GetGraph().FindNode(InNodeID) != nullptr;
+		}
+
+		bool HasUnsetVertex(const FMetasoundFrontendNode& InNode)
+		{
+			auto IsUnset = [](const FMetasoundFrontendVertex& InVertex) { return InVertex.IsUnset(); };
+			return InNode.Interface.Inputs.ContainsByPredicate(IsUnset) || InNode.Interface.Outputs.ContainsByPredicate(IsUnset);
+		}
 	} // namespace BuilderSubsystemPrivate
 } // namespace Metasound::Engine
 
@@ -206,6 +219,7 @@ void UMetaSoundSourceBuilder::OnLiveComponentFinished(UAudioComponent* AudioComp
 
 bool UMetaSoundSourceBuilder::AddEdgeToTransactor(const FMetasoundFrontendEdge& NewEdge, Metasound::DynamicGraph::FDynamicOperatorTransactor& Transactor) const
 {
+	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
 	const FMetaSoundFrontendDocumentBuilder& DocBuilder = GetConstBuilder();
@@ -255,6 +269,13 @@ bool UMetaSoundSourceBuilder::AddEdgeToTransactor(const FMetasoundFrontendEdge& 
 			}
 		}
 	#endif // WITH_EDITOR
+
+		// The live graph omits an edge to or from an omitted node, as the graph build does.
+		if (!BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, NewEdge.FromNodeID)
+			|| !BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, NewEdge.ToNodeID))
+		{
+			return true;
+		}
 
 		Transactor.AddDataEdge(NewEdge.FromNodeID, FromNodeOutput->Name, NewEdge.ToNodeID, ToNodeInput->Name);
 		return true;
@@ -606,6 +627,13 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 		}
 #endif // WITH_EDITOR
 
+		// The graph build omits a node with an unset vertex, so the live graph does too. OnNodeConfigurationUpdated adds the node once
+		// it has data types.
+		if (Metasound::Engine::BuilderSubsystemPrivate::HasUnsetVertex(AddedNode))
+		{
+			return true;
+		}
+
 		FGraphBuilder::FCreateNodeParams CreateNodeParams
 		{
 			.FrontendNode = AddedNode,
@@ -659,6 +687,15 @@ void UMetaSoundSourceBuilder::OnNodeConfigurationUpdated(int32 NodeIndex) const
 		}
 #endif // WITH_EDITOR
 
+		// A node joins the live graph when its vertices get data types and leaves it when one becomes unset. A node absent from the live graph is
+		// added rather than replaced.
+		const FGuid& NodeID = FrontendConfigNode.GetID();
+		const bool bIsLive = Metasound::Engine::BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, NodeID);
+		if (Metasound::Engine::BuilderSubsystemPrivate::HasUnsetVertex(FrontendConfigNode))
+		{
+			return bIsLive ? Transactor.RemoveNode(NodeID) : true;
+		}
+
 		FGraphBuilder::FCreateNodeParams ReplacementNodeParams
 		{
 			.FrontendNode = FrontendConfigNode,
@@ -678,20 +715,23 @@ void UMetaSoundSourceBuilder::OnNodeConfigurationUpdated(int32 NodeIndex) const
 			return false;
 		}
 
-		const bool bRemovedNode = Transactor.RemoveNode(FrontendConfigNode.GetID());
-		if (!bRemovedNode)
+		if (bIsLive)
 		{
-			return false;
+			const bool bRemovedNode = Transactor.RemoveNode(NodeID);
+			if (!bRemovedNode)
+			{
+				return false;
+			}
 		}
 
-		const bool bAddedNode = Transactor.AddNode(FrontendConfigNode.GetID(), MoveTemp(ConfiguredNode));
+		const bool bAddedNode = Transactor.AddNode(NodeID, MoveTemp(ConfiguredNode));
 		if (!bAddedNode)
 		{
 			return false;
 		}
 
-		// Removal and then readding the given node via the transactor indirectly:
-		// a. Removes edges to the node, so they must be readded
+		// Adding the node via the transactor, or removing and then readding it, indirectly:
+		// a. Leaves the node without edges, so they must be added
 		bool bEdgesAdded = true;
 		{
 			auto AddConnectedEdges = [&](const TArray<FMetasoundFrontendVertex>& InVertices)
@@ -709,15 +749,43 @@ void UMetaSoundSourceBuilder::OnNodeConfigurationUpdated(int32 NodeIndex) const
 
 			AddConnectedEdges(FrontendConfigNode.Interface.Inputs);
 			AddConnectedEdges(FrontendConfigNode.Interface.Outputs);
+
+#if WITH_EDITOR
+			// AddEdgeToTransactor skips an edge into a template node. The template's outgoing edges carry this node's output downstream.
+			for (const FMetasoundFrontendVertex& Output : FrontendConfigNode.Interface.Outputs)
+			{
+				for (const FMetasoundFrontendEdge* Edge : Builder.FindEdges(NodeID, Output.VertexID))
+				{
+					const FMetasoundFrontendNode* ToNode = Builder.FindNode(Edge->ToNodeID);
+					const FMetasoundFrontendClass* ToClass = ToNode ? Builder.FindDependency(ToNode->ClassID) : nullptr;
+					if (!ToClass || (ToClass->Metadata.GetType() != EMetasoundFrontendClassType::Template))
+					{
+						continue;
+					}
+
+					for (const FMetasoundFrontendVertex& TemplateOutput : ToNode->Interface.Outputs)
+					{
+						for (const FMetasoundFrontendEdge* TemplateEdge : Builder.FindEdges(ToNode->GetID(), TemplateOutput.VertexID))
+						{
+							bEdgesAdded &= AddEdgeToTransactor(*TemplateEdge, Transactor);
+						}
+					}
+				}
+			}
+#endif // WITH_EDITOR
 		}
 
-		// b. Removes literals, so they must be readded
+		// b. Leaves the node without literals, so they must be added
 		bool bLiteralsSet = true;
 		for (const FMetasoundFrontendVertexLiteral& VertexLiteral : FrontendConfigNode.InputLiterals)
 		{
 			if (const FMetasoundFrontendVertex* Input = Builder.FindNodeInput(FrontendConfigNode.GetID(), VertexLiteral.VertexID))
 			{
-				bLiteralsSet &= AddNodeInputLiteralToTransactor(FrontendConfigNode, *Input, VertexLiteral.Value, Transactor);
+				// Setting a value on a connected input disconnects its edge in the live graph.
+				if (!Builder.IsNodeInputConnected(FrontendConfigNode.GetID(), Input->VertexID))
+				{
+					bLiteralsSet &= AddNodeInputLiteralToTransactor(FrontendConfigNode, *Input, VertexLiteral.Value, Transactor);
+				}
 			}
 			else
 			{
@@ -742,6 +810,12 @@ void UMetaSoundSourceBuilder::OnNodeInputLiteralSet(int32 NodeIndex, int32 Verte
 	{
 		ExecuteAuditionableTransaction([this, &Node, &Input, &LiteralIndex](FDynamicOperatorTransactor& Transactor)
 		{
+			// A node the live graph omits gets its literals when OnNodeConfigurationUpdated adds it.
+			if (!Metasound::Engine::BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, Node.GetID()))
+			{
+				return true;
+			}
+
 			const FMetasoundFrontendLiteral& InputDefault = Node.InputLiterals[LiteralIndex].Value;
 			return AddNodeInputLiteralToTransactor(Node, Input, InputDefault, Transactor);
 		});
@@ -846,6 +920,15 @@ void UMetaSoundSourceBuilder::OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIn
 			}
 #endif // WITH_EDITOR
 
+			// The live graph has no edges to an omitted node. An unset input has no default literal, and OnNodeConfigurationUpdated then
+			// removes its node and edges.
+			if (!BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, EdgeBeingRemoved.FromNodeID)
+				|| !BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, EdgeBeingRemoved.ToNodeID)
+				|| ToNodeInput->IsUnset())
+			{
+				return true;
+			}
+
 			const FMetasoundFrontendLiteral* InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, EdgeBeingRemoved.ToNodeID, ToNodeInput->Name);
 			if (ensureAlwaysMsgf(InputDefault, TEXT("Could not dynamically assign default literal upon removing edge: literal should be assigned by either the frontend document's input or the class definition")))
 			{
@@ -948,7 +1031,10 @@ void UMetaSoundSourceBuilder::OnRemoveSwappingNode(int32 SwapIndex, int32 LastIn
 #endif // WITH_EDITOR
 
 		const FGuid& NodeID = NodeBeingRemoved.GetID();
-		Transactor.RemoveNode(NodeID);
+		if (Metasound::Engine::BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, NodeID))
+		{
+			Transactor.RemoveNode(NodeID);
+		}
 		return true;
 	});
 }
@@ -969,6 +1055,13 @@ void UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral(int32 NodeIndex, int32 
 			using namespace Metasound;
 			using namespace Metasound::Engine;
 			using namespace Metasound::Frontend;
+
+			// An omitted node has no value to reset. An unset input has no default, and OnNodeConfigurationUpdated then removes its node
+			// from the live graph.
+			if (!BuilderSubsystemPrivate::LiveGraphHoldsNode(Transactor, Node.GetID()) || Input.IsUnset())
+			{
+				return true;
+			}
 
 			const FMetasoundFrontendLiteral* InputDefault = BuilderSubsystemPrivate::TryResolveNodeInputDefault(Builder, Node.GetID(), Input.Name);
 			if (ensureAlwaysMsgf(InputDefault,

@@ -4,13 +4,25 @@
 #include "Algo/Find.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendTransform.h"
+#include "MetasoundLog.h"
 
 #define UE_API METASOUNDFRONTEND_API
 
 namespace Metasound::Frontend
 {
 #if WITH_EDITORONLY_DATA
+	namespace NodeUpdateTransformPrivate
+	{
+		const FMetasoundFrontendVertex* FindUnsetVertex(const FMetasoundFrontendNode& InNode)
+		{
+			auto IsUnset = [](const FMetasoundFrontendVertex& InVertex) { return InVertex.IsUnset(); };
+			const FMetasoundFrontendVertex* UnsetInput = InNode.Interface.Inputs.FindByPredicate(IsUnset);
+			return UnsetInput ? UnsetInput : InNode.Interface.Outputs.FindByPredicate(IsUnset);
+		}
+	}
+
 	FBaseNodeUpdateTransform::FBaseNodeUpdateTransform(const FNodeClassRegistryKey& InNewNodeClassKey)
 	: NewNodeClassKey(InNewNodeClassKey)
 	{
@@ -28,7 +40,7 @@ namespace Metasound::Frontend
 		return NewNodeClassKey;
 	}
 	
-	void FBaseNodeUpdateTransform::Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID, const FGuid* InPageID) const
+	bool FBaseNodeUpdateTransform::Update(FMetaSoundFrontendDocumentBuilder& InOutBuilder, const FGuid InNodeID, const FGuid* InPageID) const
 	{
 		using namespace NodeReplacement;
 
@@ -39,6 +51,35 @@ namespace Metasound::Frontend
 		
 		const FNodeClassRegistryKey OldNodeClassKey = FNodeClassRegistryKey(OldClass->Metadata);
 		FNodeUpdateTransformData NodeUpdateTransformData = CreateNodeUpdateTransformData(InOutBuilder, InNodeID, InPageID);
+
+		if (!AllowsUnsetVertices())
+		{
+			FMetasoundFrontendClass NewClass;
+			if (!INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(NewNodeClassKey, NewClass))
+			{
+				UE_LOGF(LogMetaSound, Error, "Failed to update node '%ls' of class '%ls' to '%ls': Class not found",
+					*OldNode->Name.ToString(), *OldNodeClassKey.ToString(), *NewNodeClassKey.ToString());
+				return false;
+			}
+
+			// Matches the configuration ApplyNodeInstanceReplacementData keeps on the new node.
+			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> NewConfiguration =
+				INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(NewNodeClassKey);
+			const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& ReplacementConfiguration =
+				NodeUpdateTransformData.NodeReplacementData.Configuration;
+			if (ReplacementConfiguration.GetScriptStruct() == NewConfiguration.GetScriptStruct())
+			{
+				NewConfiguration = ReplacementConfiguration;
+			}
+
+			const FMetasoundFrontendNode ReplacementNode(NewClass, MoveTemp(NewConfiguration));
+			if (const FMetasoundFrontendVertex* UnsetVertex = NodeUpdateTransformPrivate::FindUnsetVertex(ReplacementNode))
+			{
+				UE_LOGF(LogMetaSound, Error, "Failed to update node '%ls' of class '%ls' to '%ls': Vertex '%ls' would have no data type",
+					*OldNode->Name.ToString(), *OldNodeClassKey.ToString(), *NewNodeClassKey.ToString(), *UnsetVertex->Name.ToString());
+				return false;
+			}
+		}
 
 		InOutBuilder.RemoveNode(InNodeID, InPageID);
 	
@@ -73,6 +114,8 @@ namespace Metasound::Frontend
 					*DebugAssetPath,  *OldNodeClassKey.ToString(), *NewNodeClassKey.ToString(), *OutputPin.Get<0>().ToString(), *OutputPin.Get<1>().ToString());
 			}
 		}
+
+		return true;
 	}
 
 	bool FBaseNodeUpdateTransform::ShouldAutoApply() const

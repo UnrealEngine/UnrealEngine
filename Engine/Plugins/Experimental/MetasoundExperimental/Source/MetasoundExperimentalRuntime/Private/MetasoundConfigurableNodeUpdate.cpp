@@ -122,6 +122,11 @@ namespace Metasound::Experimental::NodeUpdate
 		return false;
 	}
 
+	bool FNodeUpdateTransform::AllowsUnsetVertices() const
+	{
+		return Spec->bAllowUnsetVertices;
+	}
+
 	void FNodeUpdateTransform::ConfigureReplacement(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InOutConfiguration) const
 	{
 		if (Spec->ConfigureReplacement && !Spec->ConfigureReplacement(InOutConfiguration))

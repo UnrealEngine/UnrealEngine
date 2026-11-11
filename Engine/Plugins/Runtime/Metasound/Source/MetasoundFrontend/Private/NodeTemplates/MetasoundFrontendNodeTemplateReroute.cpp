@@ -449,7 +449,10 @@ namespace Metasound::Frontend
 					}
 				}
 
-				if (!bHandled)
+				// The live graph omits a node with an unset vertex, and so omits its edges.
+				const bool bLiveGraphHoldsNodes = OutTransactor.GetGraph().FindNode(RerouteOutputPair.Node->GetID())
+					&& OutTransactor.GetGraph().FindNode(ReroutedInputOwningNodes[Index]->GetID());
+				if (!bHandled && bLiveGraphHoldsNodes)
 				{
 					OutTransactor.AddDataEdge(
 						RerouteOutputPair.Node->GetID(),
@@ -530,7 +533,10 @@ namespace Metasound::Frontend
 					}
 				}
 
-				if (!bHandled)
+				// The live graph omits a node with an unset vertex, and so omits its edges.
+				const bool bLiveGraphHoldsNodes = OutTransactor.GetGraph().FindNode(RerouteOutputPair.Node->GetID())
+					&& OutTransactor.GetGraph().FindNode(ReroutedInputOwningNodes[Index]->GetID());
+				if (!bHandled && bLiveGraphHoldsNodes)
 				{
 					if (const FMetasoundFrontendLiteral* DefaultLiteral = TransactionContext.ResolveActiveNodeInputDefault(RerouteOutputPair.Node->GetID(), RerouteOutputPair.Vertex->Name))
 					{

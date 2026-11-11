@@ -129,6 +129,13 @@ namespace Metasound::Experimental
 
 			return VertexInterface;
 		}
+
+		// In and Out Value always share DataType, so either one retypes the node.
+		static bool IsValueVertex(FName InVertexName, EVertexDirection InDirection)
+		{
+			return (InDirection == EVertexDirection::Input && InVertexName == METASOUND_GET_PARAM_NAME(InputValue))
+				|| (InDirection == EVertexDirection::Output && InVertexName == METASOUND_GET_PARAM_NAME(OutputValue));
+		}
 	}
 
 	// Int32 and Float map all pins in their own type; Audio maps an audio In to an audio Out Value through block-rate Float ranges.
@@ -417,35 +424,63 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundMapRangeNodeConfigu
 	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(*VertexInterface));
 }
 
-bool FMetaSoundMapRangeNodeConfiguration::TrySetConcreteInputDataType(const FName InDataType)
-{
-	return TrySetDataType(InDataType);
-}
-
-bool FMetaSoundMapRangeNodeConfiguration::TrySetConcreteOutputDataType(const FName InDataType)
-{
-	return TrySetDataType(InDataType);
-}
-
-bool FMetaSoundMapRangeNodeConfiguration::TrySetDataType(const FName InDataType)
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+FMetaSoundFrontendSettableDataTypes FMetaSoundMapRangeNodeConfiguration::GetSettableVertexDataTypes(
+	const FMetasoundFrontendClass& /*InClass*/, const FMetasoundFrontendNode& /*InNode*/, FName InVertexName,
+	Metasound::EVertexDirection InDirection) const
 {
 	using namespace Metasound;
 	using namespace Metasound::Experimental::ConfigurableMapRangeNodePrivate;
 
-	// Matches In and Out Value, which always share a type. The range pins follow from DataType in
-	// OverrideDefaultInterface, so Audio still gets Float ranges.
-	const bool bIsSupported = ForEachDataType([InDataType]<typename ValueType>()
+	if (!IsValueVertex(InVertexName, InDirection))
 	{
-		return GetMetasoundDataTypeName<ValueType>() == InDataType;
-	});
-
-	if (bIsSupported)
-	{
-		DataType = InDataType;
+		return FMetaSoundFrontendSettableDataTypes::MakeFixed();
 	}
 
-	return bIsSupported;
+	TArray<FName> DataTypes;
+	ForEachDataType([&DataTypes]<typename ValueType>()
+	{
+		DataTypes.Add(GetMetasoundDataTypeName<ValueType>());
+		return false;
+	});
+
+	return FMetaSoundFrontendSettableDataTypes::MakeListed(MoveTemp(DataTypes));
 }
+
+bool FMetaSoundMapRangeNodeConfiguration::ResolveVertexDataType(const FMetasoundFrontendClass& InClass,
+	const FMetasoundFrontendNode& InNode, FName InVertexName, Metasound::EVertexDirection InDirection, FName InDataType,
+	FMetaSoundFrontendVertexDataTypeResolution& OutResolution) const
+{
+	using namespace Metasound;
+	using namespace Metasound::Experimental::ConfigurableMapRangeNodePrivate;
+
+	if (!Super::ResolveVertexDataType(InClass, InNode, InVertexName, InDirection, InDataType, OutResolution))
+	{
+		return false;
+	}
+
+	// In, Out Value and the range pins all follow DataType, except Audio uses Float ranges.
+	const TOptional<FVertexInterface> VertexInterface = CreateVertexInterface(OutResolution.DataType);
+	if (!VertexInterface.IsSet())
+	{
+		return false;
+	}
+
+	// The interface diff also reports the requested vertex.
+	OutResolution.Changes.Reset();
+	AddInterfaceChanges(InClass.GetInterfaceForNode(InNode), FMetasoundFrontendClassInterface::GenerateClassInterface(*VertexInterface),
+		InVertexName, InDirection, OutResolution.Changes);
+	return true;
+}
+
+bool FMetaSoundMapRangeNodeConfiguration::ApplyVertexDataType(const FMetasoundFrontendClass& /*InClass*/,
+	const FMetasoundFrontendNode& /*InNode*/, FName /*InVertexName*/, Metasound::EVertexDirection /*InDirection*/,
+	const FMetaSoundFrontendVertexDataTypeResolution& InResolution)
+{
+	DataType = InResolution.DataType;
+	return true;
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_DEV_AUTOMATION_TESTS
 TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundMapRangeNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
