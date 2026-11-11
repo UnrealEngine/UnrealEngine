@@ -722,6 +722,8 @@ namespace uba
 
 
 #if PLATFORM_LINUX
+	VN(SessionTempBin, TC("mkdir=.uba mkdir=.uba/sessions mkdir=.uba/sessions/test mkdir=.uba/sessions/test/temp mkdir=.uba/sessions/test/temp/bin write=.uba/sessions/test/temp/bin/a,DATA rename=.uba/sessions/test/temp/bin/a,session_temp_result read=session_temp_result,DATA"), TC("read=session_temp_result,DATA"))
+	VN(SessionRootBin, TC("mkdir=bin mkdir=bin/.uba mkdir=bin/.uba/sessions mkdir=bin/.uba/sessions/test mkdir=bin/.uba/sessions/test/temp write=bin/.uba/sessions/test/temp/a,DATA rename=bin/.uba/sessions/test/temp/a,session_root_result read=session_root_result,DATA"), TC("read=session_root_result,DATA"))
 	VN(MP_DirVisible,
 		TC("mkdir=mp_d touch=mp_d/x"),
 		TC("isdir=mp_d isfile=mp_d/x listcontains=mp_d,x"))

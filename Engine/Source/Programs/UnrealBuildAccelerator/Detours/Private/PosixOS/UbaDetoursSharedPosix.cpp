@@ -74,28 +74,16 @@ bool CanDetour2(uba::StringView file)
 		if (file.StartsWith("/usr/lib64") || file.StartsWith("/lib64"))
 			return false;
 
-	// UBA's own session staging dirs (where stub-patched binaries live —
-	// path pattern <build-root>/.uba/sessions/<timestamp>/bin/.../<hash>)
-	// are NOT build artifacts. UBA's dirtable doesn't track them, so a
-	// detoured openat of the staged binary itself returns ENOENT and Go
-	// programs that resolve os.Executable() to look at sibling files
-	// fail (observed: licenseMetadataRule reading rsp file ends up with
-	// "flag needs an argument: -o"). Match the substring anywhere in
-	// the path because users can put their build root anywhere.
-	//
-	// IMPORTANT: only exclude the bin/ subtree, NOT the entire .uba/
-	// session. Sibling paths under the same session — most notably
-	// `<session>/temp/<id>/` (UBA sets TMPDIR there for child
-	// processes) — MUST be detoured. Otherwise opens in TMPDIR aren't
-	// tracked, the file's closeId is never registered with the host's
-	// dirtable, and a subsequent rename(2) on it returns ENOENT in
-	// Shared_rename's Rpc_GetEntryInformation lookup. Python's
-	// `_write_atomic` (used by py_compile in every precompilePython
-	// edge) fails this way: it writes a temp file to TMPDIR, closes,
-	// and renames over the destination — the rename can't find the
-	// just-closed source if it wasn't tracked.
-	if (file.Contains("/.uba/sessions/") && file.Contains("/bin/"))
-		return false;
+	// Only the session's immediate bin subtree contains untracked staged binaries.
+	// Temp paths and build roots containing another bin component must stay tracked.
+	const char* sessionPrefix = file.data;
+	while (uba::Contains(sessionPrefix, "/.uba/sessions/", true, &sessionPrefix))
+	{
+		const char* sessionChild = strchr(sessionPrefix + sizeof("/.uba/sessions/") - 1, '/');
+		++sessionPrefix;
+		if (sessionChild && uba::StartsWith(sessionChild, "/bin", true) && (!sessionChild[4] || sessionChild[4] == '/'))
+			return false;
+	}
 
 	return true;
 }
