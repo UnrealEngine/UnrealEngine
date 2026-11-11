@@ -2681,38 +2681,6 @@ FName FLoreCheckInWorker::GetName() const
 void FLoreCheckInWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
 {
 	check(IsInGameThread());
-
-	// Make sure the cache is up-to-date before doing an FCheckIn. This is generally done via FUpdateStatus on the project root.
-	TArray<FSourceControlStateRef> SCCStates;
-	if (InContext.Files.Num() > 0)
-	{
-		FLoreSourceControlModule::Get().GetProvider().GetState(InContext.Files, SCCStates, EStateCacheUsage::Use);
-	}
-	else
-	{
-		SCCStates = FLoreSourceControlModule::Get().GetProvider().GetCachedStateByPredicate(
-			[&RepositoryRoot = InContext.RepositoryRoot](const FSourceControlStateRef& InState)
-			{
-				const bool bIsRelevant = 
-					InState->IsAdded() ||
-					InState->IsModified() ||
-					InState->IsDeleted() ||
-					InState->IsConflicted() ||
-					InState->IsCheckedOut() ||
-					InState->IsCheckedOutOther();
-				return bIsRelevant && FPathViews::IsParentPathOf(RepositoryRoot, InState->GetFilename());
-			}
-		);
-	}
-	
-	// Convert to Lore source control states.
-	OutContext.States = CastStates(SCCStates);
-
-	// Filter out the ignored ones as they won't be part of the commit.
-	OutContext.States = FilterIgnoredStates(OutContext.States);
-
-	// Filter out the unchanged ones as they won't be part of the commit.
-	OutContext.States = FilterUnchangedStates(OutContext.States);
 }
 
 bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
@@ -2721,6 +2689,12 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 
 	check(InContext.Operation->GetName() == GetName());
 	TSharedRef<const FCheckIn, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FCheckIn>(InContext.Operation);
+
+	if (InContext.Files.Num() == 0)
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;	
+	}
 
 	if (!LoreSourceControlHelpers::CacheMinimalState(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 	{
@@ -2782,27 +2756,23 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 	}
 
-	if (OutContext.States.Num() > 0)
+	// TODO: Once lock checking happens on the server, this can be removed.
+	if (!LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States))
 	{
-		for (const FLoreSourceControlState& State : OutContext.States)
-		{
-			OutContext.AffectedFiles.Add(State.GetFilename());
-		}
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
 	}
 
 	// Check if any of the files is checked out by another user.
-	if (OutContext.States.Num() > 0)
+	const bool bAnyLockedByOther = Algo::AnyOf(OutContext.States, [](const FLoreSourceControlState& LoreState) { return LoreState.IsCheckedOutOther(); });
+	if (bAnyLockedByOther)
 	{
-		const bool bAnyLockedByOther = Algo::AnyOf(OutContext.States, [](const FLoreSourceControlState& LoreState) { return LoreState.IsCheckedOutOther(); });
-		if (bAnyLockedByOther)
-		{
-			TArray<FString> CheckedOutFiles;
-			LoreSourceControlOperationsUtils::ProcessCheckedOutOther(InContext.RepositoryRoot, OutContext.States, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, CheckedOutFiles);
+		TArray<FString> CheckedOutFiles;
+		LoreSourceControlOperationsUtils::ProcessCheckedOutOther(InContext.RepositoryRoot, OutContext.States, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, CheckedOutFiles);
 
-			OutContext.bConflictResolution = true; // An ACQUIRE conflict.
-			OutContext.bCommandSuccessful = false;
-			return OutContext.bCommandSuccessful;
-		}
+		OutContext.bConflictResolution = true; // An ACQUIRE conflict.
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
 	}
 
 	bool bCommitSuccessful = false;
@@ -2818,7 +2788,6 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const FString BranchParentId = LoreSourceControlCached::GetBranchParentId(InContext.RepositoryRoot, BranchId);
 
 		// Create the revision on the parent branch.
-		if (OutContext.States.Num() > 0)
 		{
 			bCommitSuccessful = LoreSourceControlAPI::RunBranchMergeInto(InContext.RepositoryRoot, BranchParentId, Operation->GetDescription().ToString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles, CreatedRevisionId);
 		}
@@ -2885,12 +2854,12 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const FString BranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, DefaultBranchId);
 		if (BranchHeadIdLocal == FString() && BranchHeadIdRemote == FString())
 		{
-			LoreSourceControlAPI::RunFileStage(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles);
+			LoreSourceControlAPI::RunFileStage(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles);
 		}
 
 		// File Metadata.
 		// Needs to happen after staging the files.
-		if (OutContext.States.Num() > 0)
+		if (OutContext.AffectedFiles.Num() > 0)
 		{
 			TArray<FString> DummyMessages;
 			TArray<FString> DummyWarnings;
@@ -2919,6 +2888,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 
 		// Revision Metadata.
+		if (OutContext.AffectedFiles.Num() > 0)
 		{
 			TArray<FString> Keys;
 			TArray<FString> Values;
@@ -2937,7 +2907,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 
 		// Create the snapshot.
-		if (OutContext.States.Num() > 0)
+		if (OutContext.AffectedFiles.Num() > 0)
 		{
 			bCommitSuccessful = LoreSourceControlAPI::RunRevisionCommit(InContext.RepositoryRoot, Operation->GetDescription().ToString(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles, CreatedRevisionId);
 		}
@@ -3034,16 +3004,14 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		LoreSourceControlCached::SetLocalRewound(InContext.RepositoryRoot, false);
 	}
 
-	if (OutContext.AffectedFiles.Num() > 0)
+	OutContext.AffectedFiles.Append(InContext.Files);
+	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
-		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
-		{
-			LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot, 1), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
-		}
-		else
-		{
-			LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot, 1), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
-		}
+		LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot, 1), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+	}
+	else
+	{
+		LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot, 1), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 	}
 
 	FLoreSourceControlModule::Get().GetCheckoutStatusCache().Invalidate(InContext.RepositoryRoot, OutContext.States);
