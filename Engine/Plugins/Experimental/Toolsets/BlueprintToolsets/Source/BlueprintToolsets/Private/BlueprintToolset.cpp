@@ -7,6 +7,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "BlueprintEditorLibrary/BlueprintGraphEditor.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+#include "BlueprintProbeScope.h"
 #include "Components/ActorComponent.h"
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraph.h"
@@ -1905,20 +1906,18 @@ FBlueprintNodeInfo UBlueprintToolset::GetNodeTypePins(UEdGraph* Graph, const FSt
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Graph must not be null."));
 		return {};
 	}
-	FPreservePackageDirty Guard(Cast<UBlueprint>(Graph->GetOuter()));
+	UBlueprint* Blueprint = Graph->GetTypedOuter<UBlueprint>();
+	TOptional<UE::BlueprintToolsets::FBlueprintProbeScope> ProbeScope;
+	if (Blueprint)
+	{
+		ProbeScope.Emplace(*Blueprint);
+	}
 	UEdGraphNode* Node = CreateNode(Graph, TypeId, FIntPoint::ZeroValue, nullptr);
 	if (!Node)
 	{
 		return {};
 	}
-	FBlueprintNodeInfo Info = GetNodeInfo(Node);
-	if (UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(Graph))
-	{
-		TArray<UK2Node*> ToRemove;
-		if (UK2Node* K2Node = Cast<UK2Node>(Node)) { ToRemove.Add(K2Node); }
-		Editor->RemoveNodes(ToRemove);
-	}
-	return Info;
+	return GetNodeInfo(Node);
 }
 
 TArray<FString> UBlueprintToolset::FindNodeCategories(UEdGraph* Graph, TOptional<FString> CategoryFilter, TOptional<TArray<FBlueprintPinID>> ContextPins)

@@ -1288,13 +1288,14 @@ namespace UE::GraphDsl::BlueprintDsl
 		{
 			static const FDslMetaKeywordDesc Table[] =
 			{
-				{ TEXT("event"),     EventToken,     EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("an event name: the custom event a Create Event node binds") },
-				{ TEXT("label"),     LabelToken,     EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a label name that (goto ...) forms target") },
-				{ TEXT("type"),      TypeToken,      EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the terminal (element) type a wildcard container node resolved to") },
-				{ TEXT("valuetype"), ValueTypeToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the second terminal type of a two-terminal container, such as a map's value type") },
-				{ TEXT("signature"), SignatureToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("a function reference like `Owner.Member` whose parameters the entry borrows") },
-				{ TEXT("via"),       ViaToken,       EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("the exec input pin the flow enters, when it is not the node's first one") },
-				{ TEXT("pure"),      PureToken,      EDslMetaValueShape::Bool, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("true for the pure form of a node that has both, such as a cast: no exec pins, and the value plus a success output") },
+				{ TEXT("event"),        EventToken,        EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("an event name: the custom event a Create Event node binds") },
+				{ TEXT("label"),        LabelToken,        EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a label name that (goto ...) forms target") },
+				{ TEXT("type"),         TypeToken,         EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the terminal (element) type a wildcard container node resolved to") },
+				{ TEXT("valuetype"),    ValueTypeToken,    EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ false, TEXT("a pin type like \"Actor Object Reference\": the second terminal type of a two-terminal container, such as a map's value type") },
+				{ TEXT("signature"),    SignatureToken,    EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("a function reference like `Owner.Member` whose parameters the entry borrows") },
+				{ TEXT("via"),          ViaToken,          EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("the exec input pin the flow enters, when it is not the node's first one") },
+				{ TEXT("pure"),         PureToken,         EDslMetaValueShape::Bool, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("true for the pure form of a node that has both, such as a cast: no exec pins, and the value plus a success output") },
+				{ TEXT("enabledstate"), EnabledStateToken, EDslMetaValueShape::Name, /*bAdvisory*/ false, /*bServiceOwned*/ false, /*bRefuse*/ true,  TEXT("Disabled, or DevelopmentOnly set by the user: the node's enabled state; omitted otherwise") },
 			};
 			return Table;
 		}
@@ -1341,6 +1342,32 @@ namespace UE::GraphDsl::BlueprintDsl
 			Items.Add(FDslForm::MakeSymbol(PureToken));
 			Items.Add(FDslForm::MakeBool(true));
 		}
+
+		void AppendEnabledState(TArray<FDslForm>& Items, ENodeEnabledState State)
+		{
+			Items.Add(FDslForm::MakeSymbol(EnabledStateToken));
+			Items.Add(FDslForm::MakeSymbol(LexToString(State)));
+		}
+
+		bool SpellsEnabledState(const UEdGraphNode& Node)
+		{
+			const ENodeEnabledState State = Node.GetDesiredEnabledState();
+			return State == ENodeEnabledState::Disabled
+				|| (State == ENodeEnabledState::DevelopmentOnly && Node.HasUserSetTheEnabledState());
+		}
+
+		bool ParseEnabledState(const FString& Text, ENodeEnabledState& OutState)
+		{
+			for (const ENodeEnabledState Candidate : { ENodeEnabledState::Enabled, ENodeEnabledState::Disabled, ENodeEnabledState::DevelopmentOnly })
+			{
+				if (Text.Equals(LexToString(Candidate), ESearchCase::IgnoreCase))
+				{
+					OutState = Candidate;
+					return true;
+				}
+			}
+			return false;
+		}
 	}
 
 	const TArray<FString>& SupportedMetaKeywords()
@@ -1349,13 +1376,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		 *  is deliberately absent: this list doubles as the call-position capability list in
 		 *  ApplyMetaArgs, and the key belongs to entry heads only (EntryMetaKeywords). */
 		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned"), TEXT("event"),
-			TEXT("label"), TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure") };
+			TEXT("label"), TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure"), TEXT("enabledstate") };
 		return Keywords;
 	}
 
 	const TArray<FString>& EntryMetaKeywords()
 	{
-		static const TArray<FString> Keywords = { TEXT("signature") };
+		static const TArray<FString> Keywords = { TEXT("signature"), TEXT("enabledstate") };
 		return Keywords;
 	}
 
@@ -1375,14 +1402,14 @@ namespace UE::GraphDsl::BlueprintDsl
 	{
 		// Real node calls without the create-delegate op accept everything but :!event.
 		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned"), TEXT("label"),
-			TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure") };
+			TEXT("via"), TEXT("type"), TEXT("valuetype"), TEXT("pure"), TEXT("enabledstate") };
 		return Keywords;
 	}
 
 	const TArray<FString>& SugarMetaKeywords()
 	{
-		// Expression shorthand accepts only advisory metadata (:!pos, :!pinned).
-		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned") };
+		// Expression shorthand accepts :!pos, :!pinned and :!enabledstate.
+		static const TArray<FString> Keywords = { TEXT("pos"), TEXT("pinned"), TEXT("enabledstate") };
 		return Keywords;
 	}
 	TArray<UEdGraphNode*> NodesInBoxRect(const UEdGraphNode* Box, TArrayView<UEdGraphNode* const> Nodes,

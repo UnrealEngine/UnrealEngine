@@ -6,6 +6,7 @@
 #include "BlueprintDslErrorCodes.h"
 #include "BlueprintDslOps.h"
 #include "BlueprintReferences/BlueprintReferenceGrammar.h"
+#include "EdGraph/EdGraphNode.h"
 #include "GraphDsl/DslCommentHeader.h"
 #include "GraphDsl/DslForm.h"
 #include "GraphDsl/DslFormArgs.h"
@@ -27,6 +28,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		inline constexpr const TCHAR* SignatureToken = TEXT(":!signature");
 		inline constexpr const TCHAR* ViaToken = TEXT(":!via");
 		inline constexpr const TCHAR* PureToken = TEXT(":!pure");
+		inline constexpr const TCHAR* EnabledStateToken = TEXT(":!enabledstate");
 
 		TConstArrayView<FDslMetaKeywordDesc> Keywords();
 
@@ -49,6 +51,17 @@ namespace UE::GraphDsl::BlueprintDsl
 
 		// Appends :!pure true, marking the pure form of a node that also has an exec form.
 		void AppendPure(TArray<FDslForm>& Items);
+
+		// Appends :!enabledstate with State spelled as the engine names it.
+		void AppendEnabledState(TArray<FDslForm>& Items, ENodeEnabledState State);
+
+		// Reads a state's spelling, ignoring case. False when Text names no state.
+		bool ParseEnabledState(const FString& Text, ENodeEnabledState& OutState);
+
+		/** Whether a node's enabled state is one a text has to spell: anything but Enabled, except the
+		 *  development-only state the engine gives a node on its own, such as a call to a development-only
+		 *  function, which every fresh node of that kind already has. */
+		bool SpellsEnabledState(const UEdGraphNode& Node);
 	}
 
 	inline constexpr const TCHAR* ExecType = TEXT("Exec");
@@ -167,8 +180,8 @@ namespace UE::GraphDsl::BlueprintDsl
 
 	const TArray<FString>& SupportedMetaKeywords();
 
-	/** The ':!' keywords an entry head takes. Only :!signature, and only here: it selects the
-	 *  entry kind, so the core table refuses it anywhere else instead of dropping it. */
+	/** The ':!' keywords an entry head takes: :!enabledstate, and :!signature, which selects the
+	 *  entry kind and so is refused anywhere else instead of dropped. */
 	const TArray<FString>& EntryMetaKeywords();
 
 	// The default exec input a plain wire or (goto ...) without a pin argument enters.
@@ -177,7 +190,7 @@ namespace UE::GraphDsl::BlueprintDsl
 	// Real node calls without the create-delegate op accept everything but :!event.
 	const TArray<FString>& CallMetaKeywords();
 
-	// Expression shorthand accepts only advisory metadata (:!pos, :!pinned).
+	// Expression shorthand accepts :!pos, :!pinned and :!enabledstate.
 	const TArray<FString>& SugarMetaKeywords();
 
 	// Table lookups are case-sensitive; FString-keyed maps are not.

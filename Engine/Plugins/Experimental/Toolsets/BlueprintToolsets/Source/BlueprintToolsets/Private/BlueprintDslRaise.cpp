@@ -19,6 +19,35 @@ namespace UE::GraphDsl::BlueprintDsl
 		// Control character reserved for temporary stale-reference fixups.
 		constexpr TCHAR StaleFixupMarker = TEXT('\x01');
 
+		// Whether Entry and everything linked to it, directly or through other nodes, is an automatically placed ghost.
+		bool LinksOnlyGhostNodes(const UEdGraphNode& Entry)
+		{
+			TSet<const UEdGraphNode*> Visited;
+			TArray<const UEdGraphNode*> Pending = { &Entry };
+			while (!Pending.IsEmpty())
+			{
+				const UEdGraphNode* Node = Pending.Pop();
+				if (!Visited.Contains(Node))
+				{
+					Visited.Add(Node);
+					if (!Node->IsAutomaticallyPlacedGhostNode())
+					{
+						return false;
+					}
+					for (const UEdGraphPin* Pin : Node->Pins)
+					{
+						for (const UEdGraphPin* Linked : Pin->LinkedTo)
+						{
+							if (const UEdGraphNode* Owner = Linked ? Linked->GetOwningNodeUnchecked() : nullptr)
+							{
+								Pending.Add(Owner);
+							}
+						}
+					}
+				}
+			}
+			return true;
+		}
 	}
 
 	// Add position metadata only where the diff planner can edit the bind precisely.
@@ -136,7 +165,8 @@ namespace UE::GraphDsl::BlueprintDsl
 				{
 					continue;
 				}
-				if (Record.bHasExecOut && !Record.bHasExecIn)
+				// Placeholder events the editor places never read: nothing in their chain is the author's.
+				if (Record.bHasExecOut && !Record.bHasExecIn && !LinksOnlyGhostNodes(*Node))
 				{
 					Result.Add(Node);
 				}
@@ -1183,6 +1213,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				Meta::AppendSignature(EntryForm.Items, SignatureSpelling);
 			}
+			AppendEnabledStateMeta(Info, EntryForm);
 			// Node configuration (input event flags) prints as keyword arguments before the signature sections.
 			for (const TPair<FString, FString>& Pair : Info.Config)
 			{

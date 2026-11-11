@@ -1130,6 +1130,7 @@ namespace UE::GraphDsl::BlueprintDsl
 		CollectBreakGotoLabels(Forms, LabelsEnteredViaBreak);
 		RunCreatedNodes.Reset();
 		RunValuedNodes.Reset();
+		GhostClaims.Reset();
 		PreexistingCustomEvents.Reset();
 		AdoptedNodes.Reset();
 		ReusableByEntry.Reset();
@@ -1250,6 +1251,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			 *  the function whose parameters the entry borrows; it is what makes a dotted label the
 			 *  handler's own function name rather than a member path. */
 			FString SignatureSpelling;
+			TOptional<ENodeEnabledState> SpelledState;
 			int32 AfterMeta = 2;
 			while (Form.Items.Num() > AfterMeta && Form.Items[AfterMeta].IsMetaKeyword())
 			{
@@ -1285,6 +1287,24 @@ namespace UE::GraphDsl::BlueprintDsl
 						return FailAndRollback();
 					}
 					SignatureSpelling = Value.Name;
+				}
+				if (Value.Is(Meta::EnabledStateToken))
+				{
+					ENodeEnabledState State = ENodeEnabledState::Enabled;
+					if (SpelledState.IsSet())
+					{
+						Fail(ErrorCodes::MalformedMeta, EGraphDslErrorKind::BadArgs, FString::Printf(
+							TEXT("(%s %s ...) carries more than one %s"), *Head.StringValue, *Name, Meta::EnabledStateToken), Form.Line);
+						return FailAndRollback();
+					}
+					if (!Meta::ParseEnabledState(Value.Name, State))
+					{
+						Fail(ErrorCodes::MalformedMeta, EGraphDslErrorKind::BadArgs, FString::Printf(
+							TEXT("(%s %s ...): %s takes Enabled, Disabled, or DevelopmentOnly, got `%s`"),
+							*Head.StringValue, *Name, Meta::EnabledStateToken, *Value.Name), Form.Line);
+						return FailAndRollback();
+					}
+					SpelledState = State;
 				}
 				AfterMeta += 2;
 			}
@@ -1452,6 +1472,14 @@ namespace UE::GraphDsl::BlueprintDsl
 				const FBlueprintDslNodeInfo EventInfo = OpNodeInfo(EventNode);
 				// Remember where this entry sits so the caller can restore it after compiling.
 				PlacedEntries.Emplace(EventNode, EventInfo.Position);
+				if (EventNode->IsAutomaticallyPlacedGhostNode() && SpelledState.Get(ENodeEnabledState::Enabled) == ENodeEnabledState::Enabled)
+				{
+					PlanGhostClaim(EventNode, SpelledState);
+				}
+				else
+				{
+					ApplyEnabledState(EventNode, SpelledState);
+				}
 			}
 			if (bFailed)
 			{
@@ -1665,6 +1693,12 @@ namespace UE::GraphDsl::BlueprintDsl
 			return FailAndRollback();
 		}
 
+		CommitGhostClaims();
+		if (bFailed)
+		{
+			return FailAndRollback();
+		}
+
 		if (Snapshot.IsSet())
 		{
 			DeleteStale(Snapshot.GetValue(), RestrictPaths.IsSet() ? &RestrictPaths.GetValue() : nullptr);
@@ -1724,6 +1758,7 @@ namespace UE::GraphDsl::BlueprintDsl
 				}
 			}
 			OutSnapshot.NodeNotes.Add(Path, { Info.Note, Info.bNotePinned });
+			OutSnapshot.EnabledStates.Add(Path, { Node->GetDesiredEnabledState(), Node->HasUserSetTheEnabledState() });
 		}
 		if (Setup.bWithCommentBoxes)
 		{
@@ -1809,6 +1844,15 @@ namespace UE::GraphDsl::BlueprintDsl
 						break;
 					}
 				}
+			}
+		}
+		// The user-set flag is part of the state: it is what separates a placeholder from a node the user disabled.
+		for (const TPair<FString, FGraphSnapshot::FEnabledState>& Saved : Snapshot.EnabledStates)
+		{
+			UEdGraphNode* const* Node = PathToNode.Find(Saved.Key);
+			if (Node && ((*Node)->GetDesiredEnabledState() != Saved.Value.State || (*Node)->HasUserSetTheEnabledState() != Saved.Value.bUserSet))
+			{
+				(*Node)->SetEnabledState(Saved.Value.State, Saved.Value.bUserSet);
 			}
 		}
 		for (const TPair<FString, FGraphSnapshot::FNodeNote>& Saved : Snapshot.NodeNotes)
@@ -1993,6 +2037,11 @@ namespace UE::GraphDsl::BlueprintDsl
 		for (UEdGraphNode* Node : OpGetNodes())
 		{
 			if (!StalePaths.Contains(Node->GetPathName()))
+			{
+				continue;
+			}
+			// Placeholder nodes never read, so a write that omits them has not dropped them.
+			if (Node->IsAutomaticallyPlacedGhostNode())
 			{
 				continue;
 			}
