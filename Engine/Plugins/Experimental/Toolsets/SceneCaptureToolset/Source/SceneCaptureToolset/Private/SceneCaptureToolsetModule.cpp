@@ -7,6 +7,7 @@
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "SceneCaptureToolset.h"
+#include "RenderResourceCaptureSubsystem.h"
 #include "SceneCaptureToolsetValidation.h"
 
 class FSceneCaptureToolsetModule : public IModuleInterface
@@ -26,6 +27,7 @@ class FSceneCaptureToolsetModule : public IModuleInterface
 		}
 #endif
 		UToolsetRegistry::RegisterToolsetClass(USceneCaptureToolset::StaticClass());
+		UToolsetRegistry::RegisterToolsetClass(URenderResourceCaptureSubsystem::StaticClass());
 
 		UE::SceneCaptureToolset::ValidateSfgVisualizeFlagNames();
 		UToolsetRegistry::EnableCookedRuntimeSupport("SceneCaptureToolset");
@@ -33,6 +35,7 @@ class FSceneCaptureToolsetModule : public IModuleInterface
 
 	virtual void ShutdownModule() override
 	{
+		UToolsetRegistry::UnregisterToolsetClass(URenderResourceCaptureSubsystem::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(USceneCaptureToolset::StaticClass());
 #if WITH_EDITOR
 		UE::SceneCaptureToolset::Recording::StopTrackingEditorViewportInteraction();
