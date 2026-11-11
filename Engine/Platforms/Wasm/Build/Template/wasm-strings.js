@@ -7,4 +7,7 @@
 // broke (kind 'network', UE-411928):
 //   'The connection was lost.'
 //   'The connection to the game server was lost while the game was downloading. Reload to continue the download.'
+// A key with %s keeps it in its translation: the page fills it in after the lookup, in order (the stop card's file line,
+// wasm-play.js fileProblemText: 'A file of the game is missing (or incomplete) on this site: %s. Upload it again.' gets the file's
+// path and why, e.g. "MyGame/Content/Paks/pakchunk0-Wasm.ucas (HTTP 404)"; '%s of %s bytes' the bytes the host sent and the list's)
 window.ueStrings = window.ueStrings || {};
