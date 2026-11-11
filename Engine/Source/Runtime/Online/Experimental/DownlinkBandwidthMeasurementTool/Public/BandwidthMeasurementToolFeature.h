@@ -3,13 +3,11 @@
 
 // This header must only include Core headers.
 //
-// DownlinkBandwidthManager consumes this interface through PrivateIncludePathModuleNames, so it
-// compiles this header without linking or depending on DownlinkBandwidthMeasurementTool. That
-// module depends on Engine, and Engine depends on DownlinkBandwidthManager transitively via
-// IoStoreOnDemand, so a real dependency would form a circular module reference.
+// DownlinkBandwidthAllocator consumes this interface through PrivateIncludePathModuleNames, so it
+// compiles this header without linking or depending on DownlinkBandwidthMeasurementTool, and finds
+// the implementation at runtime through IModularFeatures.
 //
-// Adding an Engine or CoreUObject include here will break DownlinkBandwidthManager. Keep the
-// UCLASS and anything else that needs Engine in DownlinkBandwidthMeasurementToolSubsystem.h.
+// Keep the UCLASS and anything else that needs Engine in DownlinkBandwidthMeasurementToolSubsystem.h.
 
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"

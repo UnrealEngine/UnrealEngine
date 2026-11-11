@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DownlinkBandwidthManagerConfig.h"
-#include "DownlinkBandwidthManager.h"
-#include "HAL/IConsoleManager.h"
+#include "DownlinkBandwidthAllocatorConfig.h"
+#include "DownlinkBandwidthAllocatorSubsystem.h"
+#include "Engine/Engine.h"
+#include "Misc/OutputDevice.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DownlinkBandwidthAllocatorConfig)
 
 namespace DLBWConfigPreset
 {
@@ -18,9 +21,9 @@ namespace DLBWConfigPreset
 		return true;
 	}
 
-	bool ImportPriorityValue(const FString& Text, TOptional<UE::BandwidthManager::EBandwidthPriority>& OutValue)
+	bool ImportPriorityValue(const FString& Text, TOptional<UE::BandwidthAllocatorInterface::EBandwidthPriority>& OutValue)
 	{
-		for (UE::BandwidthManager::EBandwidthPriority Priority : { UE::BandwidthManager::HighPriority, UE::BandwidthManager::MediumPriority, UE::BandwidthManager::LowPriority, UE::BandwidthManager::WhenAvailable })
+		for (UE::BandwidthAllocatorInterface::EBandwidthPriority Priority : { UE::BandwidthAllocatorInterface::HighPriority, UE::BandwidthAllocatorInterface::MediumPriority, UE::BandwidthAllocatorInterface::LowPriority, UE::BandwidthAllocatorInterface::WhenAvailable })
 		{
 			if (Text.Equals(LexToString(Priority), ESearchCase::IgnoreCase))
 			{
@@ -133,29 +136,26 @@ bool FBandwidthAllocatorConfigPreset::ImportTextItem(const TCHAR*& Buffer, int32
 		FString Value;
 		if (!Entry.Split(TEXT("="), &Key, &Value) || !DLBWConfigPreset::ImportField(*this, Key.TrimStartAndEnd(), Value.TrimStartAndEnd()))
 		{
-			UE_LOGF(LogDownlinkBandwidthManager, Warning, "FBandwidthAllocatorConfigPreset: Ignoring '%ls' in ConfigPresets entry %ls", *Entry, *Line);
+			UE_LOGF(LogDownlinkBandwidthAllocator, Warning, "FBandwidthAllocatorConfigPreset: Ignoring '%ls' in ConfigPresets entry %ls", *Entry, *Line);
 		}
 	}
 
 	if (Name.IsNone())
 	{
-		UE_LOGF(LogDownlinkBandwidthManager, Warning, "FBandwidthAllocatorConfigPreset: ConfigPresets entry has no Name, so net.DLBW.ConfigPreset cannot select it: %ls", *Line);
+		UE_LOGF(LogDownlinkBandwidthAllocator, Warning, "FBandwidthAllocatorConfigPreset: ConfigPresets entry has no Name, so net.DLBW.ConfigPreset cannot select it: %ls", *Line);
 	}
 
 	return true;
 }
 
-void UDownlinkBandwidthManagerConfig::PostReloadConfig(class FProperty* PropertyThatWasLoaded)
+void UDownlinkBandwidthAllocatorConfig::PostReloadConfig(class FProperty* PropertyThatWasLoaded)
 {
-	SetConfigurableValues();
-}
+	Super::PostReloadConfig(PropertyThatWasLoaded);
 
-void UDownlinkBandwidthManagerConfig::SetConfigurableValues()
-{
-	FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
-	if (Manager)
+	UDownlinkBandwidthAllocatorSubsystem::MarkConfigPresetsChanged();
+
+	if (UDownlinkBandwidthAllocatorSubsystem* Allocator = GEngine ? GEngine->GetEngineSubsystem<UDownlinkBandwidthAllocatorSubsystem>() : nullptr)
 	{
-		Manager->SetGameplayBandwidthCapMinimum(MinimumGameplayReservedBandwidthInKbps);
-		Manager->MarkConfigPresetsChanged();
+		Allocator->ApplyAllocatorConfig();
 	}
 }

@@ -388,7 +388,7 @@ int32 GIaxMinimumBandwidthInKiBPerSecond = 256;
 static FAutoConsoleVariableRef CVar_IaxMinimumBandwidthInKiBPerSecond(
 	TEXT("iax.DLBWMinimumBandwidthInKiBPerSecond"),
 	GIaxMinimumBandwidthInKiBPerSecond,
-	TEXT("When using the DownlinkBandwidthManager to provide bandwidth values, guarantee a minimum of at least this value in Kibibytes/second (after conversion from Kilobits/second)")
+	TEXT("When using the Bandwidth Allocator to provide bandwidth values, guarantee a minimum of at least this value in Kibibytes/second (after conversion from Kilobits/second)")
 );
 
 bool GAllowOverSubscriptionOfBandwidthForDLBW = true;
@@ -409,7 +409,7 @@ bool GApplyHttpRateLimitDuringNonGameplayForDLBW = false;
 static FAutoConsoleVariableRef CVar_ApplyHttpRateLimitDuringNonGameplay(
 	TEXT("iax.ApplyHttpRateLimitDuringNonGameplayForDLBW"),
 	GApplyHttpRateLimitDuringNonGameplayForDLBW,
-	TEXT("When using the DownlinkBandwidthManager to provide bandwidth values, the bandwidth will also be used during NonGameplay periods such as the FrontEnd")
+	TEXT("When using the Bandwidth Allocator to provide bandwidth values, the bandwidth will also be used during NonGameplay periods such as the FrontEnd")
 );
 
 bool GLegacyBatchSorting = false;
@@ -1908,10 +1908,12 @@ private:
 	FDelegateHandle                         OnBandwidthAllocatorReadyHandle;
 	std::atomic<bool>                       bGuranteedBandwidthValueSet = false;
 
-	/** Tracks the current state of the game, as provided by FDownlinkBandwidthAllocatorInterface */
+	/** Tracks the current state of the game, as provided by IDownlinkBandwidthAllocatorInterface */
 	std::atomic<EGameState>					GameState = EGameState::Idle;
 	/** State management to prevent multiple subscriptions to  the bandwidth allocator */
 	std::atomic<bool>						bHasSubscribedToBandwidthAllocator = false;
+	/** The allocator this dispatcher subscribed to. Allocator callbacks run under the allocator's lock, so they use this rather than the modular feature lookup */
+	std::atomic<IDownlinkBandwidthAllocatorInterface*>	SubscribedBandwidthAllocator = nullptr;
 	/** Shared with the deferred EndOfEngineInit registration, which cannot be unregistered */
 	TSharedRef<std::atomic<bool>>           bIsAlive = MakeShared<std::atomic<bool>>(true);
 
@@ -2002,14 +2004,14 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 				return;
 			}
 
-			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface();
 			if (BAInterface)
 			{
-				SubscribeToBandwidthManager(UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName, BAInterface);
+				SubscribeToBandwidthManager(IDownlinkBandwidthAllocatorInterface::GetModularFeatureName(), BAInterface);
 			}
 			else
 			{
-				OnBandwidthInterfaceRegistrationHandle = FDownlinkBandwidthAllocatorInterface::ListenForInterfaceCreation([this](const FName& FeatureName, IModularFeature* InFeature)
+				OnBandwidthInterfaceRegistrationHandle = IDownlinkBandwidthAllocatorInterface::ListenForInterfaceCreation([this](const FName& FeatureName, IModularFeature* InFeature)
 					{
 						if (!bHasSubscribedToBandwidthAllocator.load())
 						{
@@ -2045,7 +2047,7 @@ FHttpDispatcher::~FHttpDispatcher()
 
 	CVar_DLBWBandwidthOverride->ClearOnChangedCallback();
 
-	FDownlinkBandwidthAllocatorInterface::UnBindFromInterfaceCreationCheck(OnBandwidthInterfaceRegistrationHandle);
+	IDownlinkBandwidthAllocatorInterface::UnBindFromInterfaceCreationCheck(OnBandwidthInterfaceRegistrationHandle);
 	OnBandwidthInterfaceRegistrationHandle.Reset();
 
 	// Exit() is skipped when Init() fails, so make sure the allocator no longer references this
@@ -2077,18 +2079,20 @@ bool FHttpDispatcher::Init()
 
 void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IModularFeature* InFeature)
 {
-	FDownlinkBandwidthAllocatorInterface* BAInterface = static_cast<FDownlinkBandwidthAllocatorInterface*>(InFeature);
+	IDownlinkBandwidthAllocatorInterface* BAInterface = static_cast<IDownlinkBandwidthAllocatorInterface*>(InFeature);
 
-	if (FeatureName != UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName || !BAInterface)
+	if (FeatureName != IDownlinkBandwidthAllocatorInterface::GetModularFeatureName() || !BAInterface)
 	{
 		// Function called with inapproriate Feature pointer
 		return;
 	}
 
+	SubscribedBandwidthAllocator.store(BAInterface);
+
 	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
-			if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+			if (IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface())
 			{
 				int32 NewMin;
 				ConsoleVariable->GetValue(NewMin);
@@ -2109,7 +2113,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IMod
 				return;
 			}
 
-			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			IDownlinkBandwidthAllocatorInterface* BAInterface = SubscribedBandwidthAllocator.load();
 			if (BAInterface && !bGuranteedBandwidthValueSet.exchange(true))
 			{
 				BAInterface->ChangeServiceGuaranteedBandwidth(ServiceName, static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / UE::IoStore::KilobitToKibibyte));
@@ -2119,7 +2123,7 @@ void FHttpDispatcher::SubscribeToBandwidthManager(const FName& FeatureName, IMod
 	BAInterface->SetServiceCallback(ServiceName,
 		[this](int32 AllottedBandwidthKbps)
 		{
-			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			IDownlinkBandwidthAllocatorInterface* BAInterface = SubscribedBandwidthAllocator.load();
 			if (!BAInterface)
 			{
 				return;
@@ -2208,7 +2212,7 @@ void FHttpDispatcher::UnsubscribeFromBandwidthManager()
 		return;
 	}
 
-	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+	if (IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface())
 	{
 		BAInterface->UnregisterFromBandwidthAllocator(TEXT("HttpDispatcher"));
 
@@ -2218,6 +2222,8 @@ void FHttpDispatcher::UnsubscribeFromBandwidthManager()
 		BAInterface->UnBindFromAllocatorIsReady(OnBandwidthAllocatorReadyHandle);
 		OnBandwidthAllocatorReadyHandle.Reset();
 	}
+
+	SubscribedBandwidthAllocator.store(nullptr);
 #endif // !UE_SERVER
 }
 

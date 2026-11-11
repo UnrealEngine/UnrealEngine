@@ -10,10 +10,15 @@ public class DownlinkBandwidthAllocator : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"BandwidthDebugDelegates",
 			"Core",
 			"CoreUObject",
-			"DownlinkBandwidthManager", // Stage 1 migration needed, will be removed later: see UE-383757
 			"Engine",
+		});
+
+		// BandwidthMeasurementToolFeature.h is required without linking its implementation
+		PrivateIncludePathModuleNames.AddRange(new string[] {
+			"DownlinkBandwidthMeasurementTool",
 		});
 	}
 }

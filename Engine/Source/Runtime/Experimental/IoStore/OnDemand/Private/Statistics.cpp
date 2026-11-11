@@ -1332,7 +1332,7 @@ void FOnDemandIoBackendStats::UpdateHttpThroughputStats()
 	GHttpThroughputTimeMs.Add(TimeMs);
 
 #if !UE_SERVER
-	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+	if (IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface())
 	{
 		const double ThroughputRateBPS = TimeMs > 0 ? static_cast<double>(Bytes) / (static_cast<double>(TimeMs) / 1000.0) : 0.0;
 		const int32 ThroughputRateKbps = FMath::RoundToInt32(ThroughputRateBPS / UE::BandwidthAllocatorInterface::KilobitsToBytesConversionValue);

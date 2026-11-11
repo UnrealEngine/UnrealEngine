@@ -1,11 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "CoreMinimal.h"
-#include "DownlinkBandwidthManager.h"
 
-#include "DownlinkBandwidthManagerConfig.generated.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
+#include "UObject/NameTypes.h"
+#include "UObject/Object.h"
+#include "DownlinkBandwidthAllocatorSubsystem.h"
 
-#define UE_API DOWNLINKBANDWIDTHMANAGER_API
+#include "DownlinkBandwidthAllocatorConfig.generated.h"
+
+#define UE_API DOWNLINKBANDWIDTHALLOCATOR_API
 
 /**
  * Overrides from a config preset for one registered service, matched by service name.
@@ -16,8 +21,8 @@ struct FBandwidthAllocatorServiceOverride
 	FString ServiceName;
 	TOptional<int32> BandwidthThrottleLimitInKbps;
 	TOptional<int32> GuaranteedBandwidthInKbps;
-	TOptional<UE::BandwidthManager::EBandwidthPriority> InGameplayPriority;
-	TOptional<UE::BandwidthManager::EBandwidthPriority> IdleGameplayPriority;
+	TOptional<UE::BandwidthAllocatorInterface::EBandwidthPriority> InGameplayPriority;
+	TOptional<UE::BandwidthAllocatorInterface::EBandwidthPriority> IdleGameplayPriority;
 };
 
 /**
@@ -58,17 +63,15 @@ struct TStructOpsTypeTraits<FBandwidthAllocatorConfigPreset> : public TStructOps
 };
 
 UCLASS(config = Engine, MinimalAPI)
-class UDownlinkBandwidthManagerConfig : public UObject
+class UDownlinkBandwidthAllocatorConfig : public UObject
 {
 	GENERATED_BODY()
 public:
-	UDownlinkBandwidthManagerConfig() {};
+	UDownlinkBandwidthAllocatorConfig() {};
 
 	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
 
-	void SetConfigurableValues();
-
-	// The per platform configurable amount to act as the smallest amount of bandwidth 
+	// The per platform configurable amount to act as the smallest amount of bandwidth
 	// to use for preserving gameplay traffic bandwidth availability.
 	UPROPERTY(Config)
 	int32 MinimumGameplayReservedBandwidthInKbps = 500;
@@ -81,4 +84,5 @@ public:
 	UPROPERTY(Config)
 	TArray<FBandwidthAllocatorConfigPreset> ConfigPresets;
 };
+
 #undef UE_API

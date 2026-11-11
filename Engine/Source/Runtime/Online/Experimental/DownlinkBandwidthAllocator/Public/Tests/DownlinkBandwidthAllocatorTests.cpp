@@ -4,21 +4,21 @@
 
 #if WITH_AUTOMATION_TESTS
 
+#include "DownlinkBandwidthAllocatorConfig.h"
+#include "DownlinkBandwidthAllocatorInterface.h"
 #include "DownlinkBandwidthAllocatorSubsystem.h"
-#include "DownlinkBandwidthManager.h"
-#include "DownlinkBandwidthManagerConfig.h"
+#include "Engine/Engine.h"
+#include "Misc/App.h"
 #include "Tests/DownlinkBandwidthAllocatorTestUtils.h"
 
 // Automation tests for the downlink bandwidth allocator, Engine side.
 //
-// Uses FBandwidthAllocatorSubsystemHarness to create/destroy the Subsystem, and 
-// FBandwidthAllocatorTestFixture to interface with the DownlinkBandwidthManager
-// The Reactive tests drive the Reactive Gameplay Protection windows directly through FDownlinkBandwidthManagerTestAccessor
+// FBandwidthAllocatorTestFixture creates a standalone allocator for each test, so the live allocator is left alone.
+// The Reactive tests drive the Reactive Gameplay Protection windows directly through FDownlinkBandwidthAllocatorTestAccessor
 
-using UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorSubsystemHarness;
 using UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorTestConfig;
 using UE::DownlinkBandwidthAllocator::Tests::FBandwidthAllocatorTestFixture;
-using UE::DownlinkBandwidthAllocator::Tests::FDownlinkBandwidthManagerTestAccessor;
+using UE::DownlinkBandwidthAllocator::Tests::FDownlinkBandwidthAllocatorTestAccessor;
 using UE::DownlinkBandwidthAllocator::Tests::FServiceResponseData;
 using UE::DownlinkBandwidthAllocator::Tests::CompleteReactiveWindow;
 using UE::DownlinkBandwidthAllocator::Tests::SetReactiveBandwidthUsageKbps;
@@ -27,9 +27,9 @@ namespace DLBWTests
 {
 	inline constexpr EAutomationTestFlags DLBWTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
 
-	constexpr int32 InvalidServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+	constexpr int32 InvalidServiceHandle = UE::BandwidthAllocatorInterface::InvalidServiceHandle;
 
-	using EProbeDirection = UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection;
+	using EProbeDirection = UE::BandwidthAllocatorInterface::EReactiveGameplayProtectionProbeStateDirection;
 
 	// With the default 10 segments, 4000 Kbps lowest segment and exponent of 2, this gives ratings from 4000 to 40000 Kbps
 	constexpr int32 ReactiveCapKbps = 40000;
@@ -54,18 +54,18 @@ namespace DLBWTests
 	}
 
 	// Builds the ratings, and sets a bandwidth usage well above the almost-zero threshold so only ping and packet loss drive the decision
-	void PrepareReactiveManager(double UsageKbps = 20000.0)
+	void PrepareReactiveAllocator(double UsageKbps = 20000.0)
 	{
-		FDownlinkBandwidthManagerTestAccessor::SetIncomingBandwidthCap(ReactiveCapKbps);
+		FDownlinkBandwidthAllocatorTestAccessor::SetIncomingBandwidthCap(ReactiveCapKbps);
 		SetReactiveBandwidthUsageKbps(UsageKbps);
 	}
 
-	// Completes a baseline window, sets the probe state, then completes one window that the manager compares against the baseline
+	// Completes a baseline window, sets the probe state, then completes one window that the allocator compares against the baseline
 	void RunReactiveDecision(EProbeDirection StartDirection, int32 StartSegment, float BaselinePing, float BaselinePacketLoss, float Ping, float PacketLoss)
 	{
 		double Time = ReactiveStartTime;
 		CompleteReactiveWindow(Time, BaselinePing, BaselinePacketLoss);
-		FDownlinkBandwidthManagerTestAccessor::SetProbeState(StartSegment, StartDirection);
+		FDownlinkBandwidthAllocatorTestAccessor::SetProbeState(StartSegment, StartDirection);
 		CompleteReactiveWindow(Time, Ping, PacketLoss);
 	}
 
@@ -75,9 +75,9 @@ namespace DLBWTests
 	}
 
 	// Uses the same priority for both gameplay states so the result does not depend on the allocator's current state
-	UE::BandwidthManager::FManagedServiceConfigurableData MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority Priority, int32 ThrottleLimitKbps = 0, int32 GuaranteedKbps = 0)
+	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority Priority, int32 ThrottleLimitKbps = 0, int32 GuaranteedKbps = 0)
 	{
-		UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfig;
+		UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig;
 		ServiceConfig.InGameplayPriority = Priority;
 		ServiceConfig.IdleGameplayPriority = Priority;
 		ServiceConfig.BandwidthThrottleLimitInKbps = ThrottleLimitKbps;
@@ -86,6 +86,17 @@ namespace DLBWTests
 	}
 
 	constexpr int32 DistributionCapKbps = 40000;
+
+	// A service signup with High priority in both gameplay states
+	UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData MakeSignup(const TCHAR* ServiceName)
+	{
+		UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData Signup;
+		Signup.ServiceName = ServiceName;
+		Signup.bActiveConnection = true;
+		Signup.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+		Signup.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+		return Signup;
+	}
 
 	// A whole proportion with both gameplay protections off keeps the budget at exactly the cap, so the expected shares are exact
 	FBandwidthAllocatorTestConfig MakeDistributionConfig(float PriorityWeightFactor)
@@ -104,27 +115,32 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWSubsystemCreatedOnEngine, "System.Engine.O
 
 bool FDLBWSubsystemCreatedOnEngine::RunTest(const FString& Parameters)
 {
-	FBandwidthAllocatorSubsystemHarness Harness(*this);
+	UTEST_NOT_NULL("An engine exists", GEngine);
 
-	UDownlinkBandwidthAllocatorSubsystem* Subsystem = Harness.GetSubsystem();
-	UTEST_NOT_NULL("Harness built the allocator subsystem", Subsystem);
+	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+	{
+		AddInfo(TEXT("This process cannot render, so the allocator subsystem is not created."));
+		return true;
+	}
 
-	UTEST_TRUE("Subsystem belongs to the Engine", Subsystem->IsA(UEngineSubsystem::StaticClass()));
+	UDownlinkBandwidthAllocatorSubsystem* Subsystem = GEngine->GetEngineSubsystem<UDownlinkBandwidthAllocatorSubsystem>();
+	UTEST_NOT_NULL("The engine created the allocator subsystem", Subsystem);
+	UTEST_TRUE("The allocator is registered as the modular feature", IDownlinkBandwidthAllocatorInterface::GetInterface() == Subsystem);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWRegisteredServiceReceivesAllocation, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.RegisteredServiceReceivesAllocation", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWRegisteredServiceReceivesAllocation, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.RegisteredServiceReceivesAllocation", DLBWTests::DLBWTestFlags)
 
 bool FDLBWRegisteredServiceReceivesAllocation::RunTest(const FString& Parameters)
 {
 	FBandwidthAllocatorTestFixture Fixture(*this);
 
-	UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfig;
-	ServiceConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
-	ServiceConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
+	UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfig;
+	ServiceConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
+	ServiceConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.ReceivesAllocation"), ServiceConfig, true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.ReceivesAllocation"), ServiceConfig, true);
 	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
@@ -143,132 +159,132 @@ bool FDLBWRegisteredServiceReceivesAllocation::RunTest(const FString& Parameters
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveFirstWindowSkipsDecision, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.FirstWindowSkipsDecision", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveFirstWindowSkipsDecision, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.FirstWindowSkipsDecision", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveFirstWindowSkipsDecision::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
-	FDownlinkBandwidthManagerTestAccessor::SetProbeState(5, EProbeDirection::IncreasingBandwidth);
+	FDownlinkBandwidthAllocatorTestAccessor::SetProbeState(5, EProbeDirection::IncreasingBandwidth);
 
 	double Time = DLBWTests::ReactiveStartTime;
 	CompleteReactiveWindow(Time, 50.0f, 0.0f);
 
-	UTEST_NOT_NULL("The first window completed", FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow());
-	UTEST_EQUAL("Rating is unchanged", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 5);
-	UTEST_EQUAL("Direction is unchanged", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
-	UTEST_EQUAL("Limit is the current rating", static_cast<int32>(FDownlinkBandwidthManagerTestAccessor::GetReactiveLimitKbps()), FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds()[5]);
+	UTEST_NOT_NULL("The first window completed", FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow());
+	UTEST_EQUAL("Rating is unchanged", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 5);
+	UTEST_EQUAL("Direction is unchanged", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
+	UTEST_EQUAL("Limit is the current rating", static_cast<int32>(FDownlinkBandwidthAllocatorTestAccessor::GetReactiveLimitKbps()), FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds()[5]);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingDecreasesWhenPingIsWorse, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.RatingDecreasesWhenPingIsWorse", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingDecreasesWhenPingIsWorse, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.RatingDecreasesWhenPingIsWorse", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveRatingDecreasesWhenPingIsWorse::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::HoldingBandwidth, 5, 50.0f, 0.0f, 100.0f, 0.0f);
 
-	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 4);
-	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
-	UTEST_EQUAL("Limit follows the new rating", static_cast<int32>(FDownlinkBandwidthManagerTestAccessor::GetReactiveLimitKbps()), FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds()[4]);
+	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 4);
+	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
+	UTEST_EQUAL("Limit follows the new rating", static_cast<int32>(FDownlinkBandwidthAllocatorTestAccessor::GetReactiveLimitKbps()), FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds()[4]);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactivePacketLossWorseOverridesBetterPing, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.PacketLossWorseOverridesBetterPing", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactivePacketLossWorseOverridesBetterPing, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.PacketLossWorseOverridesBetterPing", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactivePacketLossWorseOverridesBetterPing::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::HoldingBandwidth, 5, 100.0f, 0.0f, 50.0f, 0.2f);
 
-	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 4);
-	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
+	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 4);
+	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingKeepsDecreasingWhilstPingIsBetter, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.RatingKeepsDecreasingWhilstPingIsBetter", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingKeepsDecreasingWhilstPingIsBetter, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.RatingKeepsDecreasingWhilstPingIsBetter", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveRatingKeepsDecreasingWhilstPingIsBetter::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::DecreasingBandwidth, 5, 100.0f, 0.0f, 50.0f, 0.0f);
 
-	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 4);
-	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
+	UTEST_EQUAL("Rating drops one segment", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 4);
+	UTEST_EQUAL("Direction is decreasing", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::DecreasingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingIncreasesIfHoldingAndPingIsBetter, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.RatingIncreasesIfHoldingAndPingIsBetter", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingIncreasesIfHoldingAndPingIsBetter, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.RatingIncreasesIfHoldingAndPingIsBetter", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveRatingIncreasesIfHoldingAndPingIsBetter::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::HoldingBandwidth, 5, 100.0f, 0.0f, 50.0f, 0.0f);
 
-	UTEST_EQUAL("Rating rises one segment", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 6);
-	UTEST_EQUAL("Direction is increasing", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
+	UTEST_EQUAL("Rating rises one segment", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 6);
+	UTEST_EQUAL("Direction is increasing", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingHoldsIfPreviouslyDecreasingAndPingIsEqual, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.RatingHoldsIfPreviouslyDecreasingAndPingIsEqual", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingHoldsIfPreviouslyDecreasingAndPingIsEqual, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.RatingHoldsIfPreviouslyDecreasingAndPingIsEqual", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveRatingHoldsIfPreviouslyDecreasingAndPingIsEqual::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::DecreasingBandwidth, 5, 50.0f, 0.0f, 50.0f, 0.0f);
 
-	UTEST_EQUAL("Rating is unchanged", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 5);
-	UTEST_EQUAL("Direction is holding", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
+	UTEST_EQUAL("Rating is unchanged", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 5);
+	UTEST_EQUAL("Direction is holding", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingIncreasesIfPreviouslyHoldingAndPingIsEqual, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.RatingIncreasesIfPreviouslyHoldingAndPingIsEqual", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveRatingIncreasesIfPreviouslyHoldingAndPingIsEqual, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.RatingIncreasesIfPreviouslyHoldingAndPingIsEqual", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveRatingIncreasesIfPreviouslyHoldingAndPingIsEqual::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::HoldingBandwidth, 5, 50.0f, 0.0f, 50.0f, 0.0f);
 
-	UTEST_EQUAL("Rating rises one segment", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 6);
-	UTEST_EQUAL("Direction is increasing", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
+	UTEST_EQUAL("Rating rises one segment", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 6);
+	UTEST_EQUAL("Direction is increasing", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::IncreasingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveUsageAlmostZeroHolds, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.UsageAlmostZeroHolds", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveUsageAlmostZeroHolds, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.UsageAlmostZeroHolds", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveUsageAlmostZeroHolds::RunTest(const FString& Parameters)
 {
@@ -277,47 +293,47 @@ bool FDLBWReactiveUsageAlmostZeroHolds::RunTest(const FString& Parameters)
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
 
 	// Below half of the lowest rating, which counts as almost zero
-	DLBWTests::PrepareReactiveManager(500.0);
+	DLBWTests::PrepareReactiveAllocator(500.0);
 
 	DLBWTests::RunReactiveDecision(EProbeDirection::DecreasingBandwidth, 5, 50.0f, 0.0f, 100.0f, 0.0f);
 
-	UTEST_EQUAL("Rating is unchanged even though ping is worse", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 5);
-	UTEST_EQUAL("Direction is holding", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
+	UTEST_EQUAL("Rating is unchanged even though ping is worse", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 5);
+	UTEST_EQUAL("Direction is holding", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveClampsAtLowestAndHighestRating, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.ClampsAtLowestAndHighestRating", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveClampsAtLowestAndHighestRating, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.ClampsAtLowestAndHighestRating", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveClampsAtLowestAndHighestRating::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig());
-	DLBWTests::PrepareReactiveManager();
+	DLBWTests::PrepareReactiveAllocator();
 
-	const int32 HighestRating = FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds().Num() - 1;
+	const int32 HighestRating = FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds().Num() - 1;
 
 	double Time = DLBWTests::ReactiveStartTime;
 	CompleteReactiveWindow(Time, 100.0f, 0.0f);
 
-	FDownlinkBandwidthManagerTestAccessor::SetProbeState(0, EProbeDirection::DecreasingBandwidth);
+	FDownlinkBandwidthAllocatorTestAccessor::SetProbeState(0, EProbeDirection::DecreasingBandwidth);
 	CompleteReactiveWindow(Time, 150.0f, 0.0f);
 
-	UTEST_EQUAL("Rating stays at the lowest rating", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), 0);
-	UTEST_EQUAL("Direction is holding at the lowest rating", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
+	UTEST_EQUAL("Rating stays at the lowest rating", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), 0);
+	UTEST_EQUAL("Direction is holding at the lowest rating", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
 
 	// Lower than every window so far, so the quality is better
-	FDownlinkBandwidthManagerTestAccessor::SetProbeState(HighestRating, EProbeDirection::HoldingBandwidth);
+	FDownlinkBandwidthAllocatorTestAccessor::SetProbeState(HighestRating, EProbeDirection::HoldingBandwidth);
 	CompleteReactiveWindow(Time, 30.0f, 0.0f);
 
-	UTEST_EQUAL("Rating stays at the highest rating", FDownlinkBandwidthManagerTestAccessor::GetRatingSegment(), HighestRating);
-	UTEST_EQUAL("Direction is holding at the highest rating", DLBWTests::AsInt(FDownlinkBandwidthManagerTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
+	UTEST_EQUAL("Rating stays at the highest rating", FDownlinkBandwidthAllocatorTestAccessor::GetRatingSegment(), HighestRating);
+	UTEST_EQUAL("Direction is holding at the highest rating", DLBWTests::AsInt(FDownlinkBandwidthAllocatorTestAccessor::GetProbeDirection()), DLBWTests::AsInt(EProbeDirection::HoldingBandwidth));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveDynamicConfigOverridesCVars, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.DynamicConfigOverridesCVars", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveDynamicConfigOverridesCVars, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.DynamicConfigOverridesCVars", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveDynamicConfigOverridesCVars::RunTest(const FString& Parameters)
 {
@@ -329,29 +345,29 @@ bool FDLBWReactiveDynamicConfigOverridesCVars::RunTest(const FString& Parameters
 	Fixture.SetCVar(TEXT("net.DLBW.ReactiveGameplayNumRatingSegments"), TEXT("8"));
 	Fixture.SetCVar(TEXT("net.DLBW.ReactiveGameplayWindowCount"), TEXT("3"));
 
-	FDownlinkBandwidthManagerTestAccessor::UpdateDefinedConfigFromCVars();
-	FDownlinkBandwidthManagerTestAccessor::UpdateDefinedConfigFromDynamicConfig();
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromCVars();
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateDefinedConfigFromDynamicConfig();
 
-	const FBandwidthAllocatorDefinedConfig& DefinedConfig = FDownlinkBandwidthManagerTestAccessor::GetDefinedConfig();
+	const FBandwidthAllocatorDefinedConfig& DefinedConfig = FDownlinkBandwidthAllocatorTestAccessor::GetDefinedConfig();
 	UTEST_TRUE("Dynamic config enables the feature", DefinedConfig.EnableReactiveGameplayProtection);
 	UTEST_EQUAL("Dynamic config overrides the segment count", DefinedConfig.ReactiveGameplayNumRatingSegments, 5);
 	UTEST_EQUAL("Unset dynamic values keep the console variable", DefinedConfig.ReactiveGameplayWindowCount, 3);
-	UTEST_EQUAL("Ratings are rebuilt from the dynamic segment count", FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds().Num(), 5);
+	UTEST_EQUAL("Ratings are rebuilt from the dynamic segment count", FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds().Num(), 5);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveTelemetryReportsRatingStats, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Reactive.TelemetryReportsRatingStats", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWReactiveTelemetryReportsRatingStats, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Reactive.TelemetryReportsRatingStats", DLBWTests::DLBWTestFlags)
 
 bool FDLBWReactiveTelemetryReportsRatingStats::RunTest(const FString& Parameters)
 {
 	using DLBWTests::EProbeDirection;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeReactiveConfig(true));
-	DLBWTests::PrepareReactiveManager(3000.0);
+	DLBWTests::PrepareReactiveAllocator(3000.0);
 
-	const TArray<int32>& Thresholds = FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds();
-	FDownlinkBandwidthManagerTestAccessor::SetProbeState(2, EProbeDirection::DecreasingBandwidth);
+	const TArray<int32>& Thresholds = FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds();
+	FDownlinkBandwidthAllocatorTestAccessor::SetProbeState(2, EProbeDirection::DecreasingBandwidth);
 
 	// Each window has worse ping than the last, so the rating steps down from 2 and then holds at 0.
 	// The first window has no target rating, so telemetry counts the four windows after it, with targets 2, 1, 0 and 0.
@@ -362,25 +378,25 @@ bool FDLBWReactiveTelemetryReportsRatingStats::RunTest(const FString& Parameters
 	TArray<float> CountedPingDiffs;
 	TArray<float> WorseQualityPings;
 	CompleteReactiveWindow(Time, 70.0f, 0.0f);
-	CountedPingDiffs.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPingDiff);
-	WorseQualityPings.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPing);
+	CountedPingDiffs.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPingDiff);
+	WorseQualityPings.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPing);
 	CompleteReactiveWindow(Time, 90.0f, 0.0f);
-	CountedPingDiffs.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPingDiff);
-	WorseQualityPings.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPing);
+	CountedPingDiffs.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPingDiff);
+	WorseQualityPings.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPing);
 
 	// Below 10% of the 4000 Kbps target, so this window counts as low usage and its ping diff is excluded.
 	// It is also below the almost-zero threshold, so the decision holds instead of stepping down.
 	SetReactiveBandwidthUsageKbps(100.0);
 	CompleteReactiveWindow(Time, 110.0f, 0.0f);
-	const float ExcludedPingDiff = FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPingDiff;
-	const float LowUsagePing = FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPing;
+	const float ExcludedPingDiff = FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPingDiff;
+	const float LowUsagePing = FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPing;
 
 	SetReactiveBandwidthUsageKbps(3000.0);
 	CompleteReactiveWindow(Time, 130.0f, 0.0f);
-	CountedPingDiffs.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPingDiff);
-	WorseQualityPings.Add(FDownlinkBandwidthManagerTestAccessor::GetPreviousWindow()->AvgPing);
+	CountedPingDiffs.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPingDiff);
+	WorseQualityPings.Add(FDownlinkBandwidthAllocatorTestAccessor::GetPreviousWindow()->AvgPing);
 
-	const FBandwidthAllocatorTelemetry Telemetry = FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot();
+	const FBandwidthAllocatorTelemetry Telemetry = FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot();
 
 	const double TargetKbpsSum = static_cast<double>(Thresholds[2]) + Thresholds[1] + Thresholds[0] + Thresholds[0];
 	const float ExpectedPingDiff = (CountedPingDiffs[0] + CountedPingDiffs[1] + CountedPingDiffs[2]) / 3.0f;
@@ -405,35 +421,35 @@ bool FDLBWReactiveTelemetryReportsRatingStats::RunTest(const FString& Parameters
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInactiveServiceGetsMinimumBandwidth, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.InactiveServiceGetsMinimumBandwidth", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInactiveServiceGetsMinimumBandwidth, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.InactiveServiceGetsMinimumBandwidth", DLBWTests::DLBWTestFlags)
 
 bool FDLBWInactiveServiceGetsMinimumBandwidth::RunTest(const FString& Parameters)
 {
 	FBandwidthAllocatorTestFixture Fixture(*this);
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.InactiveMinimum"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.InactiveMinimum"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
 	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
 	UTEST_TRUE("Active service received a positive allocation", Fixture.GetServiceAllocationKbps(Handle) > 0);
 
 	// Redistributes on its own when the flag changes, so no Tick is needed.
-	FDownlinkBandwidthManagerTestAccessor::SetActivationForService(Handle, false);
+	FDownlinkBandwidthAllocatorTestAccessor::SetActivationForService(Handle, false);
 
-	UTEST_EQUAL("Inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(Handle), static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+	UTEST_EQUAL("Inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(Handle), static_cast<int32>(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps));
 
 	const FServiceResponseData* ResponseData = Fixture.GetServiceResponseData(Handle);
 	UTEST_NOT_NULL("Service has response data", ResponseData);
-	UTEST_EQUAL("Allocator reported the minimum to the service", ResponseData->LastAllocationKbps, static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+	UTEST_EQUAL("Allocator reported the minimum to the service", ResponseData->LastAllocationKbps, static_cast<int32>(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps));
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWHighPriorityBucketGetsLargestShare, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.HighPriorityBucketGetsLargestShare", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWHighPriorityBucketGetsLargestShare, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.HighPriorityBucketGetsLargestShare", DLBWTests::DLBWTestFlags)
 
 bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	constexpr int32 CapKbps = 40000;
 
@@ -451,14 +467,14 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-	const UE::BandwidthManager::FServiceHandleID FirstHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
-	const UE::BandwidthManager::FServiceHandleID FirstMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
-	const UE::BandwidthManager::FServiceHandleID FirstLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID FirstHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID FirstMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID FirstLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.FirstLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
 
 	UTEST_NOT_EQUAL("Registered the first high priority service", FirstHigh, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the first medium priority service", FirstMedium, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the first low priority service", FirstLow, DLBWTests::InvalidServiceHandle);
-	UTEST_EQUAL("These three are the only registered services", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 3);
+	UTEST_EQUAL("These three are the only registered services", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 3);
 
 	Fixture.Tick();
 
@@ -480,14 +496,14 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 	constexpr int32 SoleSlackKbps = 3 * RoundingSlackKbpsPerService;
 	UTEST_TRUE("Three services between them take the whole cap", SoleTotalKbps >= CapKbps - SoleSlackKbps && SoleTotalKbps <= CapKbps);
 
-	const UE::BandwidthManager::FServiceHandleID SecondHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
-	const UE::BandwidthManager::FServiceHandleID SecondMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
-	const UE::BandwidthManager::FServiceHandleID SecondLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID SecondHigh = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondHigh"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID SecondMedium = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondMedium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID SecondLow = Fixture.RegisterService(TEXT("DLBWTest.Weighting.SecondLow"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
 
 	UTEST_NOT_EQUAL("Registered the second high priority service", SecondHigh, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the second medium priority service", SecondMedium, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the second low priority service", SecondLow, DLBWTests::InvalidServiceHandle);
-	UTEST_EQUAL("All six services are registered", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 6);
+	UTEST_EQUAL("All six services are registered", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 6);
 
 	Fixture.Tick();
 
@@ -527,17 +543,17 @@ bool FDLBWHighPriorityBucketGetsLargestShare::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionWeightFactorSetsBucketShare, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.WeightFactorSetsBucketShare", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionWeightFactorSetsBucketShare, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.WeightFactorSetsBucketShare", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionWeightFactorSetsBucketShare::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.6f));
 
-	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Factor.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Factor.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
-	const UE::BandwidthManager::FServiceHandleID Low = Fixture.RegisterService(TEXT("DLBWTest.Factor.Low"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Factor.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Factor.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Low = Fixture.RegisterService(TEXT("DLBWTest.Factor.Low"), DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
 	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the low priority service", Low, DLBWTests::InvalidServiceHandle);
@@ -551,16 +567,16 @@ bool FDLBWDistributionWeightFactorSetsBucketShare::RunTest(const FString& Parame
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionSingleBucketTakesWholeBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.SingleBucketTakesWholeBudget", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionSingleBucketTakesWholeBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.SingleBucketTakesWholeBudget", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionSingleBucketTakesWholeBudget::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.6f));
 
-	const UE::BandwidthManager::FServiceHandleID First = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.First"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
-	const UE::BandwidthManager::FServiceHandleID Second = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.Second"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID First = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.First"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Second = Fixture.RegisterService(TEXT("DLBWTest.SingleBucket.Second"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
 	UTEST_NOT_EQUAL("Registered the first service", First, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the second service", Second, DLBWTests::InvalidServiceHandle);
 
@@ -572,16 +588,16 @@ bool FDLBWDistributionSingleBucketTakesWholeBudget::RunTest(const FString& Param
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionUnusedShareTricklesDown, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.UnusedShareTricklesDown", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionUnusedShareTricklesDown, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.UnusedShareTricklesDown", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionUnusedShareTricklesDown::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
 
-	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Trickle.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Trickle.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Trickle.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Trickle.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
 	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
 
@@ -593,16 +609,16 @@ bool FDLBWDistributionUnusedShareTricklesDown::RunTest(const FString& Parameters
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionGuaranteedMinimumOversubscribes, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.GuaranteedMinimumOversubscribes", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionGuaranteedMinimumOversubscribes, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.GuaranteedMinimumOversubscribes", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionGuaranteedMinimumOversubscribes::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
 
-	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 0, 30000), true);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 0, 30000), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Guaranteed.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
 	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
 
@@ -614,16 +630,16 @@ bool FDLBWDistributionGuaranteedMinimumOversubscribes::RunTest(const FString& Pa
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionReportedUsageReducesTrickle, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.ReportedUsageReducesTrickle", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionReportedUsageReducesTrickle, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.ReportedUsageReducesTrickle", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionReportedUsageReducesTrickle::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
 
-	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Usage.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Usage.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.Usage.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority, 5000), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.Usage.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
 	UTEST_NOT_EQUAL("Registered the high priority service", High, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
 
@@ -631,7 +647,7 @@ bool FDLBWDistributionReportedUsageReducesTrickle::RunTest(const FString& Parame
 	UTEST_EQUAL("Before usage is reported, Medium takes the unused High share", Fixture.GetServiceAllocationKbps(Medium), 35000);
 
 	// Reporting usage does not redistribute on its own, so a Tick is needed.
-	FDownlinkBandwidthManagerTestAccessor::UpdateServiceUtilizationBandwidth(High, 15000);
+	FDownlinkBandwidthAllocatorTestAccessor::UpdateServiceUtilizationBandwidth(High, 15000);
 	Fixture.Tick();
 
 	UTEST_EQUAL("High stays at its throttle limit", Fixture.GetServiceAllocationKbps(High), 5000);
@@ -640,13 +656,13 @@ bool FDLBWDistributionReportedUsageReducesTrickle::RunTest(const FString& Parame
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.ThrottleBelowGuaranteedUsesGuaranteed", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.ThrottleBelowGuaranteedUsesGuaranteed", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed::RunTest(const FString& Parameters)
 {
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.ThrottleBelowGuaranteed"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority, 1000, 3000), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.ThrottleBelowGuaranteed"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority, 1000, 3000), true);
 	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
@@ -656,28 +672,28 @@ bool FDLBWDistributionThrottleBelowGuaranteedUsesGuaranteed::RunTest(const FStri
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionInactiveServiceLeavesItsBucket, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.Distribution.InactiveServiceLeavesItsBucket", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDistributionInactiveServiceLeavesItsBucket, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.Distribution.InactiveServiceLeavesItsBucket", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDistributionInactiveServiceLeavesItsBucket::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
 
-	const UE::BandwidthManager::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), false);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID High = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.High"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), false);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.InactiveBucket.Medium"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
 	UTEST_NOT_EQUAL("Registered the inactive high priority service", High, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium priority service", Medium, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
 
-	UTEST_EQUAL("The inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(High), static_cast<int32>(UE::BandwidthManager::MinimumEnforcementBandwidthKbps));
+	UTEST_EQUAL("The inactive service is held at the enforcement minimum", Fixture.GetServiceAllocationKbps(High), static_cast<int32>(UE::BandwidthAllocatorInterface::MinimumEnforcementBandwidthKbps));
 	UTEST_EQUAL("Medium is the only bucket, so it takes the whole cap", Fixture.GetServiceAllocationKbps(Medium), DLBWTests::DistributionCapKbps);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWThrottleLimitClampsAllocation, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ThrottleLimitClampsAllocation", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWThrottleLimitClampsAllocation, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ThrottleLimitClampsAllocation", DLBWTests::DLBWTestFlags)
 
 bool FDLBWThrottleLimitClampsAllocation::RunTest(const FString& Parameters)
 {
@@ -686,9 +702,9 @@ bool FDLBWThrottleLimitClampsAllocation::RunTest(const FString& Parameters)
 	// Far below the share a sole service gets from the default cap, so the throttle is what binds.
 	constexpr int32 ThrottleLimitKbps = 64;
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Throttled"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority, ThrottleLimitKbps), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Throttled"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority, ThrottleLimitKbps), true);
 	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
-	UTEST_EQUAL("This is the only registered service", FDownlinkBandwidthManagerTestAccessor::GetNumRegisteredServices(), 1);
+	UTEST_EQUAL("This is the only registered service", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 1);
 
 	Fixture.Tick();
 
@@ -697,7 +713,7 @@ bool FDLBWThrottleLimitClampsAllocation::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDynamicConfigAppliesEveryField, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.DynamicConfigAppliesEveryField", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWDynamicConfigAppliesEveryField, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.DynamicConfigAppliesEveryField", DLBWTests::DLBWTestFlags)
 
 bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 {
@@ -728,7 +744,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-	const FBandwidthAllocatorDefinedConfig& Defined = FDownlinkBandwidthManagerTestAccessor::GetDefinedConfig();
+	const FBandwidthAllocatorDefinedConfig& Defined = FDownlinkBandwidthAllocatorTestAccessor::GetDefinedConfig();
 
 	UTEST_FALSE("Enforcement applied", Defined.EnableEnforceBandwidth);
 	UTEST_EQUAL("Bandwidth proportion applied", Defined.BandwidthProportionToUse, 0.375f);
@@ -756,7 +772,7 @@ bool FDLBWDynamicConfigAppliesEveryField::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayReserveReducesTheBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.GameplayReserveReducesTheBudget", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayReserveReducesTheBudget, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.GameplayReserveReducesTheBudget", DLBWTests::DLBWTestFlags)
 
 bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
 {
@@ -776,7 +792,7 @@ bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
 	{
 		FBandwidthAllocatorTestFixture Fixture(*this, IdleConfig);
 
-		const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.Idle"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+		const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.Idle"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
 		UTEST_NOT_EQUAL("Registered the idle service", Handle, DLBWTests::InvalidServiceHandle);
 
 		Fixture.Tick();
@@ -788,7 +804,7 @@ bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
 
 	FBandwidthAllocatorTestFixture Fixture(*this, GameplayConfig);
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.InGameplay"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Reserve.InGameplay"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
 	UTEST_NOT_EQUAL("Registered the gameplay service", Handle, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
@@ -802,7 +818,7 @@ bool FDLBWGameplayReserveReducesTheBudget::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayPaddingRampsWithLatency, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.GameplayPaddingRampsWithLatency", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWGameplayPaddingRampsWithLatency, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.GameplayPaddingRampsWithLatency", DLBWTests::DLBWTestFlags)
 
 bool FDLBWGameplayPaddingRampsWithLatency::RunTest(const FString& Parameters)
 {
@@ -849,13 +865,13 @@ bool FDLBWGameplayPaddingRampsWithLatency::RunTest(const FString& Parameters)
 		// A fresh fixture per case leaves the previous score at zero, which opens the scoring delta gate and keeps an earlier case's recovery ramp out of this one.
 		FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-		const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(FString::Printf(TEXT("DLBWTest.Padding.%s"), Case.Name), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+		const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(FString::Printf(TEXT("DLBWTest.Padding.%s"), Case.Name), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
 		TestNotEqual(FString::Printf(TEXT("Registered the %s service"), Case.Name), Handle, DLBWTests::InvalidServiceHandle);
 
-		FDownlinkBandwidthManagerTestAccessor::RecordGameplayBandwidthProtectionScoring(0.0f, BaselinePingMS, Case.AveragePingVarianceMS);
+		FDownlinkBandwidthAllocatorTestAccessor::RecordGameplayBandwidthProtectionScoring(0.0f, BaselinePingMS, Case.AveragePingVarianceMS);
 		Fixture.Tick();
 
-		const FBandwidthAllocatorTelemetry Telemetry = FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot();
+		const FBandwidthAllocatorTelemetry Telemetry = FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot();
 
 		AddInfo(FString::Printf(TEXT("%s: variance %.1f ms scored %.4f, padding %d Kbps, service received %d Kbps"), Case.Name, Case.AveragePingVarianceMS, Telemetry.AverageGameplayNetworkingScorePercentage, Telemetry.AdditionalGameplayBandwidthPaddingKbps, Fixture.GetServiceAllocationKbps(Handle)));
 	}
@@ -863,37 +879,37 @@ bool FDLBWGameplayPaddingRampsWithLatency::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWTelemetryCountersReset, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.TelemetryCountersReset", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWTelemetryCountersReset, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.TelemetryCountersReset", DLBWTests::DLBWTestFlags)
 
 bool FDLBWTelemetryCountersReset::RunTest(const FString& Parameters)
 {
 	FBandwidthAllocatorTestFixture Fixture(*this);
 
-	const UE::BandwidthManager::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Telemetry"), DLBWTests::MakeServiceConfig(UE::BandwidthManager::EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Handle = Fixture.RegisterService(TEXT("DLBWTest.Telemetry"), DLBWTests::MakeServiceConfig(UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority), true);
 	UTEST_NOT_EQUAL("Registered the service", Handle, DLBWTests::InvalidServiceHandle);
 
 	Fixture.Tick();
-	UTEST_TRUE("Ticking recorded a decision", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().DecisionCount > 0);
+	UTEST_TRUE("Ticking recorded a decision", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().DecisionCount > 0);
 
-	FDownlinkBandwidthManagerTestAccessor::ResetTelemetryCounters();
+	FDownlinkBandwidthAllocatorTestAccessor::ResetTelemetryCounters();
 
-	const FBandwidthAllocatorTelemetry AfterReset = FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot();
+	const FBandwidthAllocatorTelemetry AfterReset = FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot();
 	UTEST_EQUAL("Reset cleared the decision count", AfterReset.DecisionCount, 0);
 	UTEST_EQUAL("Reset cleared the reallocation count", AfterReset.ReallocationCount, 0);
 	UTEST_EQUAL("Reset cleared the error count", AfterReset.AllocatorErrors, 0);
 
 	Fixture.Tick();
-	UTEST_EQUAL("One tick records one decision", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().DecisionCount, 1);
+	UTEST_EQUAL("One tick records one decision", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().DecisionCount, 1);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetLoadsFromIni, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.LoadsFromIni", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetLoadsFromIni, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.LoadsFromIni", DLBWTests::DLBWTestFlags)
 
 bool FDLBWConfigPresetLoadsFromIni::RunTest(const FString& Parameters)
 {
 	const FName PresetName(DLBWTests::UnitTestPresetName);
-	const FBandwidthAllocatorConfigPreset* Preset = GetDefault<UDownlinkBandwidthManagerConfig>()->ConfigPresets.FindByPredicate(
+	const FBandwidthAllocatorConfigPreset* Preset = GetDefault<UDownlinkBandwidthAllocatorConfig>()->ConfigPresets.FindByPredicate(
 		[PresetName](const FBandwidthAllocatorConfigPreset& Candidate)
 		{
 			return Candidate.Name == PresetName;
@@ -919,15 +935,15 @@ bool FDLBWConfigPresetLoadsFromIni::RunTest(const FString& Parameters)
 	const FBandwidthAllocatorServiceOverride* Promoted = Preset->ServiceOverrides.FindByPredicate(
 		[](const FBandwidthAllocatorServiceOverride& Candidate) { return Candidate.ServiceName == DLBWTests::PresetPromotedServiceName; });
 	UTEST_NOT_NULL("Promoted service override exists", Promoted);
-	UTEST_TRUE("Promoted service gameplay priority is High", Promoted->InGameplayPriority == UE::BandwidthManager::EBandwidthPriority::HighPriority);
-	UTEST_TRUE("Promoted service idle priority is High", Promoted->IdleGameplayPriority == UE::BandwidthManager::EBandwidthPriority::HighPriority);
+	UTEST_TRUE("Promoted service gameplay priority is High", Promoted->InGameplayPriority == UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority);
+	UTEST_TRUE("Promoted service idle priority is High", Promoted->IdleGameplayPriority == UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority);
 	UTEST_FALSE("Promoted service throttle stays unset", Promoted->BandwidthThrottleLimitInKbps.IsSet());
 	UTEST_FALSE("Promoted service guaranteed stays unset", Promoted->GuaranteedBandwidthInKbps.IsSet());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetOverridesDynamicConfig, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.OverridesDynamicConfig", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetOverridesDynamicConfig, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.OverridesDynamicConfig", DLBWTests::DLBWTestFlags)
 
 bool FDLBWConfigPresetOverridesDynamicConfig::RunTest(const FString& Parameters)
 {
@@ -938,10 +954,10 @@ bool FDLBWConfigPresetOverridesDynamicConfig::RunTest(const FString& Parameters)
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-	const FBandwidthAllocatorDefinedConfig& DefinedConfig = FDownlinkBandwidthManagerTestAccessor::GetDefinedConfig();
+	const FBandwidthAllocatorDefinedConfig& DefinedConfig = FDownlinkBandwidthAllocatorTestAccessor::GetDefinedConfig();
 	UTEST_EQUAL("Preset overrides the dynamic config", DefinedConfig.ReactiveGameplayNumRatingSegments, 7);
 	UTEST_EQUAL("Fields the preset does not set keep the dynamic config value", DefinedConfig.ReactiveGameplayWindowCount, 4);
-	UTEST_EQUAL("Ratings are rebuilt from the preset segment count", FDownlinkBandwidthManagerTestAccessor::GetRatingThresholds().Num(), 7);
+	UTEST_EQUAL("Ratings are rebuilt from the preset segment count", FDownlinkBandwidthAllocatorTestAccessor::GetRatingThresholds().Num(), 7);
 
 	Fixture.Tick();
 	UTEST_EQUAL("Preset still wins after the Tick rebuild", DefinedConfig.ReactiveGameplayNumRatingSegments, 7);
@@ -949,7 +965,7 @@ bool FDLBWConfigPresetOverridesDynamicConfig::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetCapOverridesCVar, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.CapOverridesCVar", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetCapOverridesCVar, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.CapOverridesCVar", DLBWTests::DLBWTestFlags)
 
 bool FDLBWConfigPresetCapOverridesCVar::RunTest(const FString& Parameters)
 {
@@ -960,24 +976,24 @@ bool FDLBWConfigPresetCapOverridesCVar::RunTest(const FString& Parameters)
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 	Fixture.Tick();
 
-	UTEST_EQUAL("Preset cap wins over net.DLBW.CapOverrideKbps and is scaled by the preset proportion", FDownlinkBandwidthManagerTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 250);
+	UTEST_EQUAL("Preset cap wins over net.DLBW.CapOverrideKbps and is scaled by the preset proportion", FDownlinkBandwidthAllocatorTestAccessor::GetTelemetrySnapshot().EffectiveBandwidthKbps, 250);
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServiceThrottleOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.ServiceThrottleOverrideAppliesByName", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServiceThrottleOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.ServiceThrottleOverrideAppliesByName", DLBWTests::DLBWTestFlags)
 
 bool FDLBWConfigPresetServiceThrottleOverrideAppliesByName::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestConfig Config;
 	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-	const UE::BandwidthManager::FServiceHandleID Throttled = Fixture.RegisterService(DLBWTests::PresetThrottledServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
-	const UE::BandwidthManager::FServiceHandleID Unthrottled = Fixture.RegisterService(TEXT("DLBWTest.UnthrottledService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Throttled = Fixture.RegisterService(DLBWTests::PresetThrottledServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Unthrottled = Fixture.RegisterService(TEXT("DLBWTest.UnthrottledService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::HighPriority), true);
 	UTEST_NOT_EQUAL("Registered the throttled service", Throttled, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the unthrottled service", Unthrottled, DLBWTests::InvalidServiceHandle);
 
@@ -989,19 +1005,19 @@ bool FDLBWConfigPresetServiceThrottleOverrideAppliesByName::RunTest(const FStrin
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServicePriorityOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Manager.ConfigPreset.ServicePriorityOverrideAppliesByName", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWConfigPresetServicePriorityOverrideAppliesByName, "System.Engine.Online.DownlinkBandwidthAllocator.Allocator.ConfigPreset.ServicePriorityOverrideAppliesByName", DLBWTests::DLBWTestFlags)
 
 bool FDLBWConfigPresetServicePriorityOverrideAppliesByName::RunTest(const FString& Parameters)
 {
-	using UE::BandwidthManager::EBandwidthPriority;
+	using UE::BandwidthAllocatorInterface::EBandwidthPriority;
 
 	FBandwidthAllocatorTestConfig Config;
 	Config.ConfigPresetName = FString(DLBWTests::UnitTestPresetName);
 
 	FBandwidthAllocatorTestFixture Fixture(*this, Config);
 
-	const UE::BandwidthManager::FServiceHandleID Promoted = Fixture.RegisterService(DLBWTests::PresetPromotedServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
-	const UE::BandwidthManager::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.MediumService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Promoted = Fixture.RegisterService(DLBWTests::PresetPromotedServiceName, DLBWTests::MakeServiceConfig(EBandwidthPriority::LowPriority), true);
+	const UE::BandwidthAllocatorInterface::FServiceHandleID Medium = Fixture.RegisterService(TEXT("DLBWTest.MediumService"), DLBWTests::MakeServiceConfig(EBandwidthPriority::MediumPriority), true);
 	UTEST_NOT_EQUAL("Registered the promoted service", Promoted, DLBWTests::InvalidServiceHandle);
 	UTEST_NOT_EQUAL("Registered the medium service", Medium, DLBWTests::InvalidServiceHandle);
 
@@ -1014,6 +1030,147 @@ bool FDLBWConfigPresetServicePriorityOverrideAppliesByName::RunTest(const FStrin
 	Fixture.Tick();
 
 	UTEST_TRUE("Without the preset the registered Low priority applies again", Fixture.GetServiceAllocationKbps(Promoted) < Fixture.GetServiceAllocationKbps(Medium));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInterfaceSignupWhileInactiveIsQueued, "System.Engine.Online.DownlinkBandwidthAllocator.Interface.SignupWhileInactiveIsQueued", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInterfaceSignupWhileInactiveIsQueued::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+	IDownlinkBandwidthAllocatorInterface* Interface = Fixture.GetAllocator();
+	const FString ServiceName = TEXT("DLBWTest.QueuedService");
+
+	Interface->InitiateAllocatorSignup(DLBWTests::MakeSignup(*ServiceName));
+	UTEST_EQUAL("The signup waits while the allocator is inactive", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 0);
+	UTEST_EQUAL("One signup is pending", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingSignups(), 1);
+	UTEST_FALSE("An inactive allocator reports the service as unregistered", Interface->IsServiceCurrentlyRegistered(ServiceName));
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	UTEST_EQUAL("Ready registers the queued signup", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 1);
+	UTEST_EQUAL("Nothing is left pending", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingSignups(), 0);
+	UTEST_TRUE("The ready allocator reports the service as registered", Interface->IsServiceCurrentlyRegistered(ServiceName));
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInterfaceCallbackBeforeSignupIsDelivered, "System.Engine.Online.DownlinkBandwidthAllocator.Interface.CallbackBeforeSignupIsDelivered", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInterfaceCallbackBeforeSignupIsDelivered::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+	IDownlinkBandwidthAllocatorInterface* Interface = Fixture.GetAllocator();
+	const FString ServiceName = TEXT("DLBWTest.LateSignup");
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	Fixture.Tick();
+
+	TSharedRef<FServiceResponseData> Response = MakeShared<FServiceResponseData>();
+	Interface->SetServiceCallback(ServiceName, FBandwidthAllocatorTestFixture::MakeResponseCallback(Response));
+	UTEST_EQUAL("The callback waits for its service", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingServiceCallbacks(), 1);
+	UTEST_EQUAL("Nothing is delivered before the signup", Response->UpdateCount, 0);
+
+	Interface->InitiateAllocatorSignup(DLBWTests::MakeSignup(*ServiceName));
+	UTEST_EQUAL("The signup consumed the waiting callback", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingServiceCallbacks(), 0);
+	UTEST_TRUE("The callback received an allocation", Response->UpdateCount > 0);
+	UTEST_TRUE("The allocation is positive", Response->LastAllocationKbps > 0);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInterfaceReadyListenerFiresOnceWhenAlreadyReady, "System.Engine.Online.DownlinkBandwidthAllocator.Interface.ReadyListenerFiresOnceWhenAlreadyReady", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInterfaceReadyListenerFiresOnceWhenAlreadyReady::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+	IDownlinkBandwidthAllocatorInterface* Interface = Fixture.GetAllocator();
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+
+	int32 ReadyCount = 0;
+	int32 NotReadyCount = 0;
+	const FDelegateHandle Handle = Interface->IsBandwidthAllocatorReady([&ReadyCount, &NotReadyCount](const bool bIsReady)
+		{
+			++(bIsReady ? ReadyCount : NotReadyCount);
+		});
+	UTEST_EQUAL("Binding after ready fires once", ReadyCount, 1);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	UTEST_EQUAL("A repeated ready broadcast does not fire again", ReadyCount, 1);
+	UTEST_EQUAL("No not-ready notification", NotReadyCount, 0);
+
+	Interface->UnBindFromAllocatorIsReady(Handle);
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
+	UTEST_EQUAL("An unbound listener is not notified", NotReadyCount, 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInterfaceReadyListenerRefiresAfterReactivation, "System.Engine.Online.DownlinkBandwidthAllocator.Interface.ReadyListenerRefiresAfterReactivation", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInterfaceReadyListenerRefiresAfterReactivation::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this);
+	IDownlinkBandwidthAllocatorInterface* Interface = Fixture.GetAllocator();
+
+	int32 ReadyCount = 0;
+	int32 NotReadyCount = 0;
+	const FDelegateHandle Handle = Interface->IsBandwidthAllocatorReady([&ReadyCount, &NotReadyCount](const bool bIsReady)
+		{
+			++(bIsReady ? ReadyCount : NotReadyCount);
+		});
+	UTEST_EQUAL("Binding while inactive does not fire", ReadyCount + NotReadyCount, 0);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	UTEST_EQUAL("The first activation fires ready", ReadyCount, 1);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
+	UTEST_EQUAL("Deactivation fires not-ready", NotReadyCount, 1);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	UTEST_EQUAL("The second activation fires ready again", ReadyCount, 2);
+
+	Interface->UnBindFromAllocatorIsReady(Handle);
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWInterfaceUnregisterRemovesPendingAndTracked, "System.Engine.Online.DownlinkBandwidthAllocator.Interface.UnregisterRemovesPendingAndTracked", DLBWTests::DLBWTestFlags)
+
+bool FDLBWInterfaceUnregisterRemovesPendingAndTracked::RunTest(const FString& Parameters)
+{
+	FBandwidthAllocatorTestFixture Fixture(*this, DLBWTests::MakeDistributionConfig(0.7f));
+	IDownlinkBandwidthAllocatorInterface* Interface = Fixture.GetAllocator();
+	const FString QueuedName = TEXT("DLBWTest.QueuedThenUnregistered");
+	const FString TrackedName = TEXT("DLBWTest.TrackedThenUnregistered");
+
+	TSharedRef<FServiceResponseData> Response = MakeShared<FServiceResponseData>();
+	Interface->SetServiceCallback(QueuedName, FBandwidthAllocatorTestFixture::MakeResponseCallback(Response));
+	Interface->InitiateAllocatorSignup(DLBWTests::MakeSignup(*QueuedName));
+	UTEST_EQUAL("The signup is pending", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingSignups(), 1);
+	UTEST_EQUAL("The callback is pending", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingServiceCallbacks(), 1);
+
+	Interface->UnregisterFromBandwidthAllocator(QueuedName);
+	UTEST_EQUAL("Unregister drops the pending signup", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingSignups(), 0);
+	UTEST_EQUAL("Unregister drops the pending callback", FDownlinkBandwidthAllocatorTestAccessor::GetNumPendingServiceCallbacks(), 0);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(true);
+	UTEST_EQUAL("Nothing registers once ready", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 0);
+
+	Interface->InitiateAllocatorSignup(DLBWTests::MakeSignup(*TrackedName));
+	UTEST_EQUAL("The ready allocator registers the signup", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 1);
+
+	Interface->UnregisterFromBandwidthAllocator(TrackedName);
+	UTEST_EQUAL("Unregister removes the tracked service", FDownlinkBandwidthAllocatorTestAccessor::GetNumRegisteredServices(), 0);
+	UTEST_EQUAL("The service handle is gone", FDownlinkBandwidthAllocatorTestAccessor::GetServiceHandleByName(TrackedName), UE::BandwidthAllocatorInterface::InvalidServiceHandle);
+
+	FDownlinkBandwidthAllocatorTestAccessor::SetInterfaceReady(false);
 
 	return true;
 }

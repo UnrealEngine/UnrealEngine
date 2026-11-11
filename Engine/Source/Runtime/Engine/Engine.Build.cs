@@ -34,7 +34,6 @@ public class Engine : ModuleRules
 			"RHI",
 			"Shaders",
 			"DownlinkBandwidthAllocator",
-			"DownlinkBandwidthManager", // To be removed during stage 2 of BA migration, see: UE-383757
 		]);
 
 		PrivateIncludePaths.AddRange([
@@ -54,7 +53,6 @@ public class Engine : ModuleRules
 			"Advertising",
 			"AutomationWorker",
 			"DownlinkBandwidthAllocator",
-			"DownlinkBandwidthManager", // To be removed during stage 2 of BA migration, see: UE-383757
 		]);
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bCompileAgainstEditor)

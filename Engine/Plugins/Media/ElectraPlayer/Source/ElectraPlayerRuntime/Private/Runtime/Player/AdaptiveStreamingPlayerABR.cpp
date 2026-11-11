@@ -225,7 +225,7 @@ namespace Electra
 			// Number of instances has changed, so we invalidate the previous distributions to force a recalculation.
 			BAPreviousAllocatedBW = -1;
 
-			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface();
 			if (!BAInterface)
 			{
 				return;
@@ -255,7 +255,7 @@ namespace Electra
 
 			// To check if BA has usable values we check if it has made any measurement
 			// until there's a dedicated method to determine this.
-			FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
+			IDownlinkBandwidthAllocatorInterface* BAInterface = IDownlinkBandwidthAllocatorInterface::GetInterface();
 			if (!BAInterface)
 			{
 				return;
@@ -296,14 +296,14 @@ namespace Electra
 
 				UE::BandwidthAllocatorInterface::FBandwidthServiceInitialData TestConfig;
 				TestConfig.ServiceName = BAServiceName;
-				TestConfig.bActiveConnection = false;
+				TestConfig.bActiveConnection = bActiveInstances;
 				TestConfig.GuaranteedBandwidthInKbps = static_cast<int32>(BandwidthSum / 1000);
 				TestConfig.InGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 				TestConfig.IdleGameplayPriority = UE::BandwidthAllocatorInterface::EBandwidthPriority::HighPriority;
 
-				BAInterface->InitiateAllocatorSignup(TestConfig);
+				BAInterface->InitiateAllocatorSignup(MoveTemp(TestConfig));
 
-				BAInterface->SetServiceCallback(TestConfig.ServiceName,
+				BAInterface->SetServiceCallback(BAServiceName,
 					[](int32 AllottedBandwidthKbps)
 					{
 						UE_LOGF(LogElectraPlayer, Log, "FAdaptiveStreamSelector: Bandwidth allocator assigned %d Kbps, asked for %d Kbps", AllottedBandwidthKbps, (int32)(BARequestedBW / 1000));

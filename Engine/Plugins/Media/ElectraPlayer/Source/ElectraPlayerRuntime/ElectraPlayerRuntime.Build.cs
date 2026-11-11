@@ -57,7 +57,6 @@ namespace UnrealBuildTool.Rules
 			    PrivateDefinitions.Add("ELECTRA_ENABLE_BANDWIDTH_ALLOCATOR=1");
 			    PrivateDependencyModuleNames.AddRange(
 				    new string[] {
-					    "DownlinkBandwidthManager",
                         "DownlinkBandwidthAllocator",
                         "DownlinkBandwidthMeasurementTool"
 				});

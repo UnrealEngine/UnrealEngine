@@ -7,49 +7,19 @@
 #if WITH_AUTOMATION_TESTS
 
 #include "DownlinkBandwidthAllocatorSubsystem.h"
-#include "DownlinkBandwidthManager.h"
-#include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeLock.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace UE::DownlinkBandwidthAllocator::Tests
 {
-	/** What the allocator reported back to one service through FOnBandwidthUpdate. */
+	/** What the allocator reported back to one service through FOnBandwidthUpdateCallback. */
 	struct FServiceResponseData
 	{
 		int32 LastAllocationKbps = 0;
 		int32 UpdateCount = 0;
-	};
-
-	/**
-	 * Builds one allocator subsystem with no world and no map.
-	 *
-	 * Creates an AllocatorSubsystem with appropriate Outers
-	 */
-	struct FBandwidthAllocatorSubsystemHarness
-	{
-		explicit FBandwidthAllocatorSubsystemHarness(FAutomationTestBase& InTest)
-			: Test(InTest)
-		{
-			if (GEngine == nullptr)
-			{
-				Test.AddError(TEXT("No engine available to own the harness subsystem."));
-				return;
-			}
-
-			Subsystem.Reset(NewObject<UDownlinkBandwidthAllocatorSubsystem>(GEngine));
-		}
-
-		FBandwidthAllocatorSubsystemHarness(const FBandwidthAllocatorSubsystemHarness&) = delete;
-		FBandwidthAllocatorSubsystemHarness& operator=(const FBandwidthAllocatorSubsystemHarness&) = delete;
-
-		UDownlinkBandwidthAllocatorSubsystem* GetSubsystem() const { return Subsystem.Get(); }
-
-	private:
-		FAutomationTestBase& Test;
-
-		TStrongObjectPtr<UDownlinkBandwidthAllocatorSubsystem> Subsystem;
 	};
 
 	/** Console variables the fixture owns for the lifetime of one test. */
@@ -115,11 +85,155 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		TOptional<FString> ConfigPresetName;
 	};
 
+	/** Reaches the protected and private state of the allocator the current fixture owns, including the Reactive Gameplay Protection state. */
+	struct FDownlinkBandwidthAllocatorTestAccessor
+	{
+		/** The allocator the live FBandwidthAllocatorTestFixture created. Only one fixture may be alive at a time. */
+		static UDownlinkBandwidthAllocatorSubsystem& GetAllocator()
+		{
+			check(FixtureAllocator);
+			return *FixtureAllocator;
+		}
+
+		static void SetIncomingBandwidthCap(int32 Kbps)
+		{
+			GetAllocator().SetIncomingBandwidthCap(Kbps);
+		}
+
+		static void UpdateDefinedConfigFromCVars()
+		{
+			GetAllocator().UpdateDefinedConfigFromCVars();
+		}
+
+		static void UpdateDefinedConfigFromDynamicConfig()
+		{
+			GetAllocator().UpdateDefinedConfigFromDynamicConfig();
+		}
+
+		static const FBandwidthAllocatorDefinedConfig& GetDefinedConfig()
+		{
+			return GetAllocator().GetDefinedConfig();
+		}
+
+		static FBandwidthAllocatorTelemetry GetTelemetrySnapshot()
+		{
+			return GetAllocator().GetTelemetrySnapshot();
+		}
+
+		/** Sets the bandwidth usage the reactive windows average, in Kbps, in place of the usage the services report. */
+		static void SetBandwidthUsageKbps(double UsageKbps)
+		{
+			GetAllocator().CurrentBandwidthUsageKbps = UsageKbps;
+		}
+
+		static void CalculateReactiveGameplayBandwidth(float Ping, float PacketLoss, double Time)
+		{
+			GetAllocator().CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+		}
+
+		static UE::BandwidthAllocatorInterface::EReactiveGameplayProtectionProbeStateDirection GetProbeDirection()
+		{
+			return GetAllocator().CurrentWindowProbeStateDirection;
+		}
+
+		static int32 GetRatingSegment()
+		{
+			return GetAllocator().CurrentWindowProbeStateBandwidthRatingSegment;
+		}
+
+		static const TArray<int32>& GetRatingThresholds()
+		{
+			return GetAllocator().BandwidthRatingThresholdKbpsList;
+		}
+
+		static double GetReactiveLimitKbps()
+		{
+			return GetAllocator().ReactiveProtectionBandwidthLimitKbps;
+		}
+
+		/** The window completed most recently, or nullptr before the first window completes. */
+		static const UE::BandwidthAllocatorInterface::FReactiveBandwidthWindowMeasurement* GetPreviousWindow()
+		{
+			const UDownlinkBandwidthAllocatorSubsystem& Allocator = GetAllocator();
+			return Allocator.ReactiveBandwidthWindowList.IsValidIndex(Allocator.PrevWindowIndex) ? &Allocator.ReactiveBandwidthWindowList[Allocator.PrevWindowIndex] : nullptr;
+		}
+
+		static void SetProbeState(int32 Segment, UE::BandwidthAllocatorInterface::EReactiveGameplayProtectionProbeStateDirection Direction)
+		{
+			UDownlinkBandwidthAllocatorSubsystem& Allocator = GetAllocator();
+			Allocator.CurrentWindowProbeStateBandwidthRatingSegment = Segment;
+			Allocator.CurrentWindowProbeStateDirection = Direction;
+		}
+
+		static void SetActivationForService(UE::BandwidthAllocatorInterface::FServiceHandleID Handle, bool bActive)
+		{
+			GetAllocator().SetActivationForService(Handle, bActive);
+		}
+
+		static void UpdateServiceUtilizationBandwidth(UE::BandwidthAllocatorInterface::FServiceHandleID Handle, int32 UtilizationKbps)
+		{
+			GetAllocator().UpdateServiceUtilizationBandwidth(Handle, UtilizationKbps);
+		}
+
+		static void ChangeServicePriority(UE::BandwidthAllocatorInterface::FServiceHandleID Handle, UE::BandwidthAllocatorInterface::EBandwidthPriority Priority, UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState State)
+		{
+			GetAllocator().ChangeServicePriority(Handle, Priority, State);
+		}
+
+		static int32 GetNumRegisteredServices()
+		{
+			return GetAllocator().GetNumRegisteredServices();
+		}
+
+		/** Stands in for the per-frame sample the game feeds the gameplay protection scoring. */
+		static void RecordGameplayBandwidthProtectionScoring(float PacketLossProportion, float BaselinePingMS, float AveragePingVarianceMS)
+		{
+			UE::BandwidthAllocatorInterface::FGameplayBandwidthProtectionScoring Scoring;
+			Scoring.PacketLossProportion = PacketLossProportion;
+			Scoring.BaselinePingMS = BaselinePingMS;
+			Scoring.AveragePingVarianceMS = AveragePingVarianceMS;
+
+			GetAllocator().RecordGameplayBandwidthProtectionScoring(Scoring);
+		}
+
+		static void ResetTelemetryCounters()
+		{
+			GetAllocator().ResetTelemetryCounters();
+		}
+
+		/** Opens or closes the interface the way an activation or deactivation does, without the polling tick or the measurement tool. */
+		static void SetInterfaceReady(bool bIsReady)
+		{
+			GetAllocator().SetInterfaceReady(bIsReady);
+		}
+
+		static int32 GetNumPendingSignups()
+		{
+			UDownlinkBandwidthAllocatorSubsystem& Allocator = GetAllocator();
+			UE::TScopeLock Lock(Allocator.Mutex);
+			return Allocator.PendingSignups.Num();
+		}
+
+		static int32 GetNumPendingServiceCallbacks()
+		{
+			UDownlinkBandwidthAllocatorSubsystem& Allocator = GetAllocator();
+			UE::TScopeLock Lock(Allocator.Mutex);
+			return Allocator.PendingServiceCallbacks.Num();
+		}
+
+		static UE::BandwidthAllocatorInterface::FServiceHandleID GetServiceHandleByName(const FString& ServiceName)
+		{
+			return GetAllocator().GetServiceHandleByName(ServiceName);
+		}
+
+		static inline UDownlinkBandwidthAllocatorSubsystem* FixtureAllocator = nullptr;
+	};
+
 	/**
-	 * Puts the allocator singleton into a known state for one test, and restores it afterwards.
+	 * Creates a standalone allocator for one test, configures it, and restores the console variables afterwards.
 	 *
-	 * Construction resets the manager so the test owns the whole budget with no registered
-	 * services, then applies the config. Destruction undoes both.
+	 * The allocator is never initialized as an engine subsystem, so it registers no modular feature and runs no polling tick.
+	 * The live allocator keeps its services and state while the test runs.
 	 */
 	struct FBandwidthAllocatorTestFixture
 	{
@@ -128,21 +242,10 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			: Test(InTest)
 			, Config(InConfig)
 		{
-			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
-			if (Manager)
-			{
-				Manager->ResetInternalState();
+			check(FDownlinkBandwidthAllocatorTestAccessor::FixtureAllocator == nullptr);
 
-				const int32 SurvivingServices = Manager->GetNumRegisteredServices();
-				if (SurvivingServices != 0)
-				{
-					Test.AddError(FString::Printf(TEXT("Allocator still holds %d service(s) after a reset; the test cannot own the budget."), SurvivingServices));
-				}
-			}
-			else
-			{
-				Test.AddError(FString::Printf(TEXT("Manager pointer returned null during fixture construction.")));
-			}
+			Allocator.Reset(NewObject<UDownlinkBandwidthAllocatorSubsystem>(GetTransientPackage()));
+			FDownlinkBandwidthAllocatorTestAccessor::FixtureAllocator = Allocator.Get();
 
 			ApplyConfig();
 		}
@@ -154,17 +257,14 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 
 			IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(FixtureConsoleVariableTag, ECVF_SetByTemp);
 
-			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
-			if (Manager)
-			{
-				Manager->ResetInternalState();
-				Manager->Tick();
-				Manager->ResetTelemetryCounters();
-			}
+			FDownlinkBandwidthAllocatorTestAccessor::FixtureAllocator = nullptr;
+			Allocator.Reset();
 		}
 
 		FBandwidthAllocatorTestFixture(const FBandwidthAllocatorTestFixture&) = delete;
 		FBandwidthAllocatorTestFixture& operator=(const FBandwidthAllocatorTestFixture&) = delete;
+
+		UDownlinkBandwidthAllocatorSubsystem* GetAllocator() const { return Allocator.Get(); }
 
 		/**
 		 * Overrides one console variable for the lifetime of the fixture.
@@ -184,37 +284,26 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 
 		/**
 		 * Registers a service the fixture owns.
-		 * Returns UE_INVALID_BANDWIDTH_SERVICE_HANDLE when the name is already taken.
+		 * Returns UE::BandwidthAllocatorInterface::InvalidServiceHandle when the name is already taken.
 		 */
-		UE::BandwidthManager::FServiceHandleID RegisterService(
+		UE::BandwidthAllocatorInterface::FServiceHandleID RegisterService(
 			const FString& ServiceName,
-			const UE::BandwidthManager::FManagedServiceConfigurableData& ServiceConfig,
+			const UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData& ServiceConfig,
 			bool bStartActive)
 		{
-			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
-			if (!Manager)
-			{
-				Test.AddError(FString::Printf(TEXT("Service name '%s' attempted to register with a nullptr manager."), *ServiceName));
-				return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
-			}
-
-			UE::BandwidthManager::FManagedServiceConfigurableData ServiceConfigCopy = ServiceConfig;
+			UE::BandwidthAllocatorInterface::FManagedServiceConfigurableData ServiceConfigCopy = ServiceConfig;
 
 			// Shared with the callback, so it outlives a fixture the allocator still holds.
 			TSharedRef<FServiceResponseData> ResponseData = MakeShared<FServiceResponseData>();
 
-			const UE::BandwidthManager::FServiceHandleID Handle =
-				Manager->RegisterMonitoredService(
+			const UE::BandwidthAllocatorInterface::FServiceHandleID Handle =
+				Allocator->RegisterMonitoredService(
 					ServiceName,
 					ServiceConfigCopy,
 					bStartActive,
-					[ResponseData](int32&& AllocatedKbps)
-					{
-						ResponseData->LastAllocationKbps = AllocatedKbps;
-						ResponseData->UpdateCount++;
-					});
+					MakeResponseCallback(ResponseData));
 
-			if (Handle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+			if (Handle == UE::BandwidthAllocatorInterface::InvalidServiceHandle)
 			{
 				return Handle;
 			}
@@ -223,7 +312,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			if (OwnedServiceIds.Contains(Handle))
 			{
 				Test.AddError(FString::Printf(TEXT("Service name '%s' is already registered; pick a name unique to this test."), *ServiceName));
-				return UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
+				return UE::BandwidthAllocatorInterface::InvalidServiceHandle;
 			}
 
 			OwnedServiceIds.Add(Handle);
@@ -231,23 +320,30 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 			return Handle;
 		}
 
-		const FServiceResponseData* GetServiceResponseData(UE::BandwidthManager::FServiceHandleID Handle) const
+		/** A callback that records every allocation it receives into ResponseData. */
+		static UE::BandwidthAllocatorInterface::FOnBandwidthUpdateCallback MakeResponseCallback(const TSharedRef<FServiceResponseData>& ResponseData)
+		{
+			return [ResponseData](int32&& AllocatedKbps)
+				{
+					ResponseData->LastAllocationKbps = AllocatedKbps;
+					ResponseData->UpdateCount++;
+				};
+		}
+
+		const FServiceResponseData* GetServiceResponseData(UE::BandwidthAllocatorInterface::FServiceHandleID Handle) const
 		{
 			const TSharedRef<FServiceResponseData>* Found = ServiceResponses.Find(Handle);
 			return Found != nullptr ? &Found->Get() : nullptr;
 		}
 
 		/** Current allocation for one service, read from the allocator rather than from the callback. */
-		int32 GetServiceAllocationKbps(UE::BandwidthManager::FServiceHandleID Handle) const
+		int32 GetServiceAllocationKbps(UE::BandwidthAllocatorInterface::FServiceHandleID Handle) const
 		{
-			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
+			for (const FBandwidthServiceSnapshot& Snapshot : Allocator->GetServiceSnapshots())
 			{
-				for (const FBandwidthServiceSnapshot& Snapshot : Manager->GetServiceSnapshots())
+				if (Snapshot.ServiceID == Handle)
 				{
-					if (Snapshot.ServiceID == Handle)
-					{
-						return Snapshot.AllotedBandwidthKbps;
-					}
+					return Snapshot.AllotedBandwidthKbps;
 				}
 			}
 
@@ -257,10 +353,7 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		/** Drives one allocator re-evaluation. */
 		void Tick()
 		{
-			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
-			{
-				Manager->Tick();
-			}
+			Allocator->Tick();
 		}
 
 	private:
@@ -305,154 +398,35 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 				SetCVar(TEXT("net.DLBW.ConfigPreset"), Config.ConfigPresetName.GetValue());
 			}
 
-			// Apply manager-only config params
-			if (FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get())
+			// Apply allocator-only config params
+			if (Config.GameplayReserveKbps.IsSet())
 			{
-				if (Config.GameplayReserveKbps.IsSet())
-				{
-					Manager->SetGameplayBandwidthCap(Config.GameplayReserveKbps.GetValue());
-				}
-				if (Config.GameplayReserveMinimumKbps.IsSet())
-				{
-					Manager->SetGameplayBandwidthCapMinimum(Config.GameplayReserveMinimumKbps.GetValue());
-				}
-				if (Config.bInGameplay.IsSet())
-				{
-					Manager->SetDistributionGameplayState(Config.bInGameplay.GetValue()
-						? UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay
-						: UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay);
-				}
-
-				// Apply everything defined in the DynamicConfig
-				Manager->UpdateDefinedConfigFromCVars();
-				Manager->SetDynamicConfig(Config.DynamicConfig);
-				Manager->UpdateDefinedConfigFromDynamicConfig();
+				Allocator->SetGameplayBandwidthCap(Config.GameplayReserveKbps.GetValue());
 			}
+			if (Config.GameplayReserveMinimumKbps.IsSet())
+			{
+				Allocator->SetGameplayBandwidthCapMinimum(Config.GameplayReserveMinimumKbps.GetValue());
+			}
+			if (Config.bInGameplay.IsSet())
+			{
+				Allocator->SetDistributionGameplayState(Config.bInGameplay.GetValue()
+					? UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::InGameplay
+					: UE::BandwidthAllocatorInterface::EBandwidthDistributionPriorityState::IdleGameplay);
+			}
+
+			// Apply everything defined in the DynamicConfig
+			Allocator->UpdateDefinedConfigFromCVars();
+			Allocator->SetDynamicConfig(Config.DynamicConfig);
+			Allocator->UpdateDefinedConfigFromDynamicConfig();
 		}
 
 		FAutomationTestBase& Test;
 		FBandwidthAllocatorTestConfig Config;
 
-		TArray<UE::BandwidthManager::FServiceHandleID> OwnedServiceIds;
-		TMap<UE::BandwidthManager::FServiceHandleID, TSharedRef<FServiceResponseData>> ServiceResponses;
-	};
+		TStrongObjectPtr<UDownlinkBandwidthAllocatorSubsystem> Allocator;
 
-	/** Reaches the protected and private state of the manager singleton, including the Reactive Gameplay Protection state. */
-	struct FDownlinkBandwidthManagerTestAccessor
-	{
-		/** The manager singleton, which the module creates at startup. */
-		static FDownlinkBandwidthManager& GetManager()
-		{
-			FDownlinkBandwidthManager* Manager = FDownlinkBandwidthManager::Get();
-			check(Manager);
-			return *Manager;
-		}
-
-		static void SetIncomingBandwidthCap(int32 Kbps)
-		{
-			GetManager().SetIncomingBandwidthCap(Kbps);
-		}
-
-		static void UpdateDefinedConfigFromCVars()
-		{
-			GetManager().UpdateDefinedConfigFromCVars();
-		}
-
-		static void UpdateDefinedConfigFromDynamicConfig()
-		{
-			GetManager().UpdateDefinedConfigFromDynamicConfig();
-		}
-
-		static const FBandwidthAllocatorDefinedConfig& GetDefinedConfig()
-		{
-			return GetManager().GetDefinedConfig();
-		}
-
-		static FBandwidthAllocatorTelemetry GetTelemetrySnapshot()
-		{
-			return GetManager().GetTelemetrySnapshot();
-		}
-
-		/** Sets the bandwidth usage the reactive windows average, in Kbps, in place of the usage the services report. */
-		static void SetBandwidthUsageKbps(double UsageKbps)
-		{
-			GetManager().CurrentBandwidthUsageKbps = UsageKbps;
-		}
-
-		static void CalculateReactiveGameplayBandwidth(float Ping, float PacketLoss, double Time)
-		{
-			GetManager().CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
-		}
-
-		static UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection GetProbeDirection()
-		{
-			return GetManager().CurrentWindowProbeStateDirection;
-		}
-
-		static int32 GetRatingSegment()
-		{
-			return GetManager().CurrentWindowProbeStateBandwidthRatingSegment;
-		}
-
-		static const TArray<int32>& GetRatingThresholds()
-		{
-			return GetManager().BandwidthRatingThresholdKbpsList;
-		}
-
-		static double GetReactiveLimitKbps()
-		{
-			return GetManager().ReactiveProtectionBandwidthLimitKbps;
-		}
-
-		/** The window completed most recently, or nullptr before the first window completes. */
-		static const UE::BandwidthManager::FReactiveBandwidthWindowMeasurement* GetPreviousWindow()
-		{
-			const FDownlinkBandwidthManager& Manager = GetManager();
-			return Manager.ReactiveBandwidthWindowList.IsValidIndex(Manager.PrevWindowIndex) ? &Manager.ReactiveBandwidthWindowList[Manager.PrevWindowIndex] : nullptr;
-		}
-
-		static void SetProbeState(int32 Segment, UE::BandwidthManager::EReactiveGameplayProtectionProbeStateDirection Direction)
-		{
-			FDownlinkBandwidthManager& Manager = GetManager();
-			Manager.CurrentWindowProbeStateBandwidthRatingSegment = Segment;
-			Manager.CurrentWindowProbeStateDirection = Direction;
-		}
-
-		static void SetActivationForService(UE::BandwidthManager::FServiceHandleID Handle, bool bActive)
-		{
-			GetManager().SetActivationForService(Handle, bActive);
-		}
-
-		static void UpdateServiceUtilizationBandwidth(UE::BandwidthManager::FServiceHandleID Handle, int32 UtilizationKbps)
-		{
-			GetManager().UpdateServiceUtilizationBandwidth(Handle, UtilizationKbps);
-		}
-
-		static void ChangeServicePriority(UE::BandwidthManager::FServiceHandleID Handle, UE::BandwidthManager::EBandwidthPriority Priority, UE::BandwidthManager::EBandwidthDistributionPriorityState State)
-		{
-			GetManager().ChangeServicePriority(Handle, Priority, State);
-		}
-
-		static int32 GetNumRegisteredServices()
-		{
-			return GetManager().GetNumRegisteredServices();
-		}
-
-		/** Stands in for the per-frame sample the game feeds the gameplay protection scoring. */
-		static void RecordGameplayBandwidthProtectionScoring(float PacketLossProportion, float BaselinePingMS, float AveragePingVarianceMS)
-		{
-			UE::BandwidthManager::FGameplayBandwidthProtectionScoring Scoring;
-			Scoring.PacketLossProportion = PacketLossProportion;
-			Scoring.BaselinePingMS = BaselinePingMS;
-			Scoring.AveragePingVarianceMS = AveragePingVarianceMS;
-
-			GetManager().RecordGameplayBandwidthProtectionScoring(Scoring);
-		}
-
-		static void ResetTelemetryCounters()
-		{
-			GetManager().ResetTelemetryCounters();
-		}
+		TArray<UE::BandwidthAllocatorInterface::FServiceHandleID> OwnedServiceIds;
+		TMap<UE::BandwidthAllocatorInterface::FServiceHandleID, TSharedRef<FServiceResponseData>> ServiceResponses;
 	};
 
 	/**
@@ -464,17 +438,17 @@ namespace UE::DownlinkBandwidthAllocator::Tests
 		for (int32 SampleIndex = 0; SampleIndex < 10; ++SampleIndex)
 		{
 			Time += 0.05;
-			FDownlinkBandwidthManagerTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+			FDownlinkBandwidthAllocatorTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
 		}
 
 		Time += 1.0;
-		FDownlinkBandwidthManagerTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
+		FDownlinkBandwidthAllocatorTestAccessor::CalculateReactiveGameplayBandwidth(Ping, PacketLoss, Time);
 	}
 
 	/** Sets the bandwidth usage the reactive windows average, in Kbps. */
 	inline void SetReactiveBandwidthUsageKbps(double UsageKbps)
 	{
-		FDownlinkBandwidthManagerTestAccessor::SetBandwidthUsageKbps(UsageKbps);
+		FDownlinkBandwidthAllocatorTestAccessor::SetBandwidthUsageKbps(UsageKbps);
 	}
 }
 
