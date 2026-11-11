@@ -174,6 +174,30 @@ private:
 	FCriticalSection* pFileCS = nullptr;
 };
 
+/**
+ * Locks two files in a global order (by path), so operations locking the same two files can't deadlock by taking
+ * them in opposite orders. Anything that waits for a file lock while holding a different one must use this.
+ */
+class FManagedStorageScopeFileLockPair
+{
+public:
+	FManagedStorageScopeFileLockPair(const FPersistentManagedFile& FileA, const FPersistentManagedFile& FileB)
+		: FirstLock(IsLockedFirst(FileA, FileB) ? FileA : FileB)
+		, SecondLock(IsLockedFirst(FileA, FileB) ? FileB : FileA)
+	{
+	}
+
+private:
+	static bool IsLockedFirst(const FPersistentManagedFile& FileA, const FPersistentManagedFile& FileB)
+	{
+		// Case-insensitive, matching how the lock registry identifies files
+		return FileA.FullFilename.Compare(FileB.FullFilename, ESearchCase::IgnoreCase) <= 0;
+	}
+
+	FManagedStorageScopeFileLock FirstLock;
+	FManagedStorageScopeFileLock SecondLock;
+};
+
 enum class EPersistentStorageManagerFileSizeFlags : uint8
 {
 	None = 0,
@@ -1264,27 +1288,31 @@ public:
 
 			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
 
-			TArray<TPair<FPersistentManagedFile, FManagedStorageScopeFileLock>> FileLocks;
-			FileLocks.Reserve(Filenames.Num());
+			// Resolved before the delete. A platform that maps paths (e.g. Nintendo's shortened paths) drops a file's
+			// mapping when it is deleted, so resolving afterwards would give a different path than the tracked one.
+			TArray<FPersistentManagedFile> ManagedFiles;
+			ManagedFiles.Reserve(Filenames.Num());
 			for (const TCHAR* Filename : Filenames)
 			{
-				FPersistentManagedFile ManagedFile = Manager.TryManageFile(Filename);
-				FileLocks.Emplace(ManagedFile, MoveTemp(ManagedFile));
+				ManagedFiles.Add(Manager.TryManageFile(Filename));
 			}
 
 			bool bSuccess = BaseClass::DeleteFiles(Filenames);
 
-			const int32 Count = Filenames.Num();
-			for (int32 i = 0; i < Count; i++)
+			// Each file is reconciled under its own lock after the delete, with nothing else held. Locking the whole
+			// batch across the delete could deadlock with an operation locking some of the same files in another order.
+			for (FPersistentManagedFile& ManagedFile : ManagedFiles)
 			{
-				if (!BaseClass::FileExists(Filenames[i]))
+				FManagedStorageScopeFileLock ScopeFileLock(ManagedFile);
+
+				if (!BaseClass::FileExists(*ManagedFile.FullFilename))
 				{
-					UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *(FileLocks[i].Key.FullFilename));
-					Manager.RemoveFileFromManager(FileLocks[i].Key);
+					UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *ManagedFile.FullFilename);
+					Manager.RemoveFileFromManager(ManagedFile);
 				}
 				else
 				{
-					UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *(FileLocks[i].Key.FullFilename));
+					UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *ManagedFile.FullFilename);
 				}
 			}
 
@@ -1304,8 +1332,7 @@ public:
 		FPersistentManagedFile ManagedTo = Manager.TryManageFile(To);
 		FPersistentManagedFile ManagedFrom = Manager.TryManageFile(From);
 
-		FManagedStorageScopeFileLock ScopeFileLockTo(ManagedTo);
-		FManagedStorageScopeFileLock ScopeFileLockFrom(ManagedFrom);
+		FManagedStorageScopeFileLockPair ScopeFileLocks(ManagedTo, ManagedFrom);
 
 		const int64 SizeFrom = this->FileSize(From);
 		if (SizeFrom < 0)
@@ -1540,13 +1567,15 @@ public:
 
 			FPersistentStorageManager& Manager = FPersistentStorageManager::Get();
 
-			// Access Categories directly. We will take the registry lock for all affected categories.
-			// We need to consider other threads adding the directory while we are trying to remove it.
+			// The delete runs without any of our locks, and every file it may have removed is then reconciled under its
+			// own lock. Holding the registries or every file lock across the delete could deadlock with a thread that
+			// holds one file lock and needs another (CopyFile, MoveFile, or an OpenWrite nested inside them).
+			const bool bSuccess = BaseClass::DeleteDirectoryRecursively(Directory);
+
 			const FPersistentStorageManager::FCategoryInfo& CategoryInfo = Manager.GetCategories();
 
 			FString FullDirectory = ManagedStorageInternal::MakeAbsPath(Directory);
 
-			TArray<FScopeLock> LockRegistryLocks;
 			TArray<FPersistentManagedFile> Files;
 
 			for (int32 CategoryIndex = 0; CategoryIndex < CategoryInfo.GetCategories().Num(); ++CategoryIndex)
@@ -1572,10 +1601,10 @@ public:
 					continue;
 				}
 
-				// This doesn't "lock" a catgory. It keeps new file locks from being added or removed for files in 
-				// the category while we transact.
-				LockRegistryLocks.Emplace(Category.GetLockRegistry().GetRegistryLock());
-				
+				// This doesn't "lock" a category. It keeps file locks from being added or removed while we look, so an
+				// operation that overlapped the delete is found either as a tracked file or as a held lock.
+				FScopeLock RegistryLock(Category.GetLockRegistry().GetRegistryLock());
+
 				auto AddFilesInDirectory = [&FullDirectory, &Files, CategoryIndex](const FString& FilePath)
 				{
 					if (ManagedStorageInternal::IsUnderDirectory(FilePath, FullDirectory))
@@ -1588,26 +1617,15 @@ public:
 
 				Category.ForEachFile(AddFilesInDirectory);
 
-				// Also add check for any in-flight files that may have taken out a lock but may not be added to the category yet.
-				// We need to lock those files so we don't race with adding them.
+				// Also add any in-flight files that have taken out a lock but may not be added to the category yet.
 				Category.GetLockRegistry().ForEachFile(UE::DeferLock, AddFilesInDirectory);
 			}
 
-			// FCriticalSection is reentrant so we can do while holding the category registry lock
-			TArray<FManagedStorageScopeFileLock> FilesLocks;
-			FilesLocks.Reserve(Files.Num());
-			for (const FPersistentManagedFile& File : Files)
-			{
-				FilesLocks.Emplace(File);
-			}
-
-			const bool bSuccess = BaseClass::DeleteDirectoryRecursively(Directory);
-			
-			// Ok for other operations on affected categories at this point. We still have locks on all possibly removed files.
-			LockRegistryLocks.Reset();
-
 			for (FPersistentManagedFile& File : Files)
 			{
+				// Waits for an operation still in flight on the file. No registry is held, so that operation can finish.
+				FManagedStorageScopeFileLock ScopeFileLock(File);
+
 				if (!BaseClass::FileExists(*File.FullFilename))
 				{
 					UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *File.FullFilename);
@@ -1643,8 +1661,7 @@ public:
 			return false;
 		}
 
-		FManagedStorageScopeFileLock ScopeFileLockTo(ManagedTo);
-		FManagedStorageScopeFileLock ScopeFileLockFrom(ManagedFrom);
+		FManagedStorageScopeFileLockPair ScopeFileLocks(ManagedTo, ManagedFrom);
 
 		const int64 SizeFrom = this->FileSize(From);
 		if (SizeFrom < 0)
