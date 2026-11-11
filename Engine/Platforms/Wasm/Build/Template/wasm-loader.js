@@ -555,6 +555,19 @@ async function swKilled() {
         .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); earlyFrom = "browser's HTTP cache"; return r; })
         .catch(() => fetch(earlyListed.url, { credentials: 'same-origin' }))));
   };
+  // the game's module as the stop card names it (wasm-play.js stopLead: a compile error of a module cut short)
+  window.ueModuleFile = earlyListed ? earlyListed.url : '';
+  // The bytes the fallback compiles are checked against the list first: a host that has the module cut short (an upload that
+  // stopped) or not at all is named on the card as a missing file (wasm-play.js noteFileProblem), not as the raw CompileError
+  // (an HTTP error is told before its body is read: a body that fails to arrive does not hide it)
+  const moduleBytes = (r) => {
+    const tell = (got) => window.ueFileProblem({ path: earlyListed.url, status: r.status || 0, expected: earlyListed.size || 0, got });
+    if (!r.ok) tell(-1);
+    return r.arrayBuffer().then((bytes) => {
+      if (r.ok && earlyListed.size && bytes.byteLength < earlyListed.size) tell(bytes.byteLength);
+      return bytes;
+    });
+  };
   const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
     ? WebAssembly.compileStreaming(earlyResponse()).catch((e) => {
       console.log('PAGE WASM_EARLY compile failed, compiling from bytes: ' + e);
@@ -562,7 +575,7 @@ async function swKilled() {
       return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => {
         const m = mismatchOf(r);
         if (m) { onMismatch(m); throw Object.assign(new Error('the game module differs from wasm-cache.json'), { mismatch: true }); }
-        return r.arrayBuffer();
+        return moduleBytes(r);
       }).then((bytes) => WebAssembly.compile(bytes));
     })
     : null;

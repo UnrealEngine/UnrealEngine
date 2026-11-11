@@ -1003,12 +1003,71 @@ function retryBroken() {
   for (const key of broken) failed.delete(key);
   broken.clear();
 }
-function problem(key, text, network = false) {
+function problem(key, text, network = false, file = null) {
   failed.add(key);
   if (network) broken.add(key);
   else broken.delete(key);   // (the latest failure decides: one that is not the network's is not tried again)
   errors.push(key + ': ' + text);
   post({ type: 'log', text: 'SW ERROR ' + key + ': ' + text });
+  // (file: kept for the log line's caller; a page is told by its reads' answers, fileAnswered, not by a fill's failure: a fill
+  // whose staged part failed, or one the read's network fallback then serves whole, is no missing file of the page)
+}
+// A listed file the host does not have (HTTP 4xx or 5xx) or has cut short (fewer bytes than the list says): the page's stop card
+// names it (wasm-play.js 'file-problem'), whatever the engine fails with later (UE-411936: a missing .ucas ended as "The game
+// ended with code 1.", a missing global shader file as "native code called abort()"). Once per file and reading client (a
+// page's engine reads from its own Workers): a page that loads after the report (a reload: the file is failed, so its reads go
+// to the network) gets it from its own reads' answers (fileAnswered). path: the file's URL below this worker's scope, as the
+// stage holds it
+const fileProblems = new Set();   // page|url?v=sha1|status|got posted, and url?v=sha1|status|got logged
+// clients: the ids whose reads got the answer (a page, or one of its engine's Workers): only their pages are told (another tab,
+// of this build or another, is not stopped by this page's file). The promise is the delivery's: the read's event holds it
+function fileProblem(url, { status = 0, expected = 0, got = -1, sha1 = '' } = {}, clients = []) {
+  const scope = self.registration.scope;
+  const report = { type: 'file-problem', url, path: url.startsWith(scope) ? url.slice(scope.length) : url, status, expected, got };
+  const what = [url + '?v=' + sha1, status, got].join('|');
+  const bytes = `${got >= 0 ? got : '?'} of ${expected} bytes`;
+  if (!fileProblems.has(what)) post({ type: 'log', text: `SW FILE_PROBLEM ${report.path}: ` + (status === 416 ? 'HTTP 416, ' + bytes : status >= 400 ? 'HTTP ' + status : bytes) });
+  fileProblems.add(what);
+  // each reader's page: a page itself, or the page an engine Worker is matched to (manifestFor matches it to the newest live
+  // page); a reader whose page is unknown is told itself (a Worker's message reaches no page, and no other tab is told)
+  return Promise.all(clients.filter(Boolean).map(async (id) => {
+    if (!bound.has(id) && !workerPage.has(id)) await manifestFor(id).catch(() => null);
+    const page = bound.has(id) ? id : workerPage.get(id) || id;
+    if (fileProblems.has(page + '|' + what)) return;
+    fileProblems.add(page + '|' + what);
+    const client = await self.clients.get(page).catch(() => null);
+    if (client) client.postMessage(report);
+  }));
+}
+// A listed file's answer from the network: an error status (a 416: rangeRefused) or a whole or ranged answer whose length is
+// not the list's size is reported (fileProblem); an encoded body's length says nothing about its size
+function fileAnswered(url, entry, response, client, range) {
+  if (!response || !entry) return null;
+  if (response.status === 416) return rangeRefused(url, entry, response, client, range);
+  if (response.status >= 400) return fileProblem(url, { status: response.status, expected: entry.size || 0, sha1: entry.sha1 }, [client]);
+  // (from this worker, or encoded; and a file the list gives no size cannot be short)
+  if (!entry.size || response.headers.get('X-UE-Cache') || response.headers.get('Content-Encoding')) return null;
+  const total = response.status === 206 ? /\/(\d+)$/.exec(response.headers.get('Content-Range') || '') : null;
+  const length = response.status === 200 ? Number(response.headers.get('Content-Length') || NaN) : NaN;
+  const got = total ? Number(total[1]) : length;
+  return Number.isFinite(got) && got < entry.size ? fileProblem(url, { status: response.status, expected: entry.size, got, sha1: entry.sha1 }, [client]) : null;
+}
+
+// A 416 for a listed file's read (range: the read's Range header). A range that starts inside the list's size is one the host's
+// copy is too short for: the file is cut short, reported as a short file (got: the size its Content-Range: bytes */<size> gives,
+// else unknown). One that starts at or past the list's size is this page's own read past the file's end: a console line, no
+// report (the worker's own 416 too, slice). The worker's own answers and encoded ones say nothing about the host's file
+function rangeRefused(url, entry, response, client, range) {
+  if (response.headers.get('Content-Encoding')) return null;
+  const start = /^bytes=(\d+)-/.exec(range || '');
+  if (start && Number(start[1]) < entry.size) {
+    if (response.headers.get('X-UE-Cache')) return null;
+    const total = /^bytes \*\/(\d+)$/.exec((response.headers.get('Content-Range') || '').trim());
+    return fileProblem(url, { status: 416, expected: entry.size, got: total ? Number(total[1]) : -1, sha1: entry.sha1 }, [client]);
+  }
+  const scope = self.registration.scope;
+  post({ type: 'log', text: `SW RANGE_PAST_END ${url.startsWith(scope) ? url.slice(scope.length) : url} ${range || '(no range)'}: HTTP 416, the list says ${entry.size} bytes (not reported)` });
+  return null;
 }
 // A body that differs from wasm-cache.json (UE-411539: the page booted on it with READY and only a worker line showed it).
 // The game's code (its script and module, isCode) is hashed as it arrives, so the outcome is known with its last byte; a body
@@ -1560,7 +1619,12 @@ function fill(url, entry) {
       problem(key, `${e} (no response: the host or the connection is gone)`, true);
       return null;
     }
-    if (!response.ok || (resuming && response.status !== 206)) { problem(key, 'HTTP ' + response.status); return null; }
+    if (!response.ok || (resuming && response.status !== 206)) {
+      problem(key, 'HTTP ' + response.status, false,
+        // (a resume starts inside the list's size: its 416 is a host copy cut short there, as rangeRefused has it)
+        response.status >= 400 ? { url, status: response.status, expected: entry.size } : null);
+      return null;
+    }
     // (a successful answer with no body is a failed load too: its reads, the module's streamed one included, go to the network)
     if (!response.body) { problem(key, 'HTTP ' + response.status + ' with no body'); return null; }
     if (resuming) post({ type: 'log', text: 'SW RESUME ' + url.split('/').pop() + ' at ' + resumeAt + ' (' + kept.length + ' pieces kept)' });
@@ -1743,7 +1807,13 @@ function fill(url, entry) {
       // pieces are hashed
       writing.then((sha1) => sha1 || null, (e) => (e && e.got) || null).then((sha1) => mismatch(key, 'data', url, entry, { size: blob.size, sha1 }));
       writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
-      problem(key, `size ${blob.size}, the list says ${entry.size} (Content-Encoding ${response.headers.get('Content-Encoding')})`);
+      problem(key, `size ${blob.size}, the list says ${entry.size} (Content-Encoding ${response.headers.get('Content-Encoding')})`, false,
+        blob.size < entry.size ? { url, status: response.status, expected: entry.size, got: blob.size } : null);
+      // the module's whole body (not of staged pieces or parts) shorter than the list: the host's file is cut short, and the page's
+      // read of it was this load's stream (moduleStream), which saw no other answer, so the pages are told here. Another file's
+      // short fill is told by its reads, which go to the network (fileAnswered)
+      // (no page is told from the fill: the page's retry of the module reads it from the network, whose answer is the report,
+      // fileAnswered, so a fill cut short that the retry then gets whole names nothing)
       return null;
     }
     blobs.set(key, blob);
@@ -1974,9 +2044,10 @@ self.addEventListener('fetch', (event) => {
   }
   // The fetch backend asks for <directory>//<name>: collapse repeated slashes in the path before the lookup
   const url = request.url.split('?')[0].split('#')[0].replace(/([^:\/])\/{2,}/g, '$1/');
+  let listed = null;
   event.respondWith((async () => {
     const map = await manifestFor(event.clientId);
-    const entry = map.get(url);
+    const entry = listed = map.get(url);
     if (!entry) return fetch(request).then((r) => isolated(r, request));
     // The fetch backend's size probe (HEAD, Range: bytes=0-) is answered from the list, so a host's precompressed
     // .br can never report a compressed length
@@ -2046,5 +2117,9 @@ self.addEventListener('fetch', (event) => {
     }
     const filled = await filling;
     return filled ? slice(key, filled, range, url, event.clientId) : codeMismatch(key, entry) ? refuse(key, entry) : toNetwork(key, range);
-  })());
+  })().then((response) => {
+    const told = fileAnswered(url, listed, response, event.clientId, request.headers.get('Range'));
+    if (told) holdFor(event, told);   // the pages are told before the worker may stop
+    return response;
+  }));
 });
