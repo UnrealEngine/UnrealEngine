@@ -823,6 +823,12 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Screenshot_CapturesWidget)
 	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs rendering; Screenshot_WithoutRenderingRaisesError covers -nullrhi."));
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
