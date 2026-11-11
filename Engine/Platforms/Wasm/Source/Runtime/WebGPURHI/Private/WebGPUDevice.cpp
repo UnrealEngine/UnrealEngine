@@ -376,15 +376,36 @@ public:
 			const bool bAsync = Executor.PendingAsync.load() > 0;
 			Executor.WorkEvent->Wait(bAsync ? 1 : 50);
 			Executor.Drain();
-			if (Executor.Instance && Executor.PendingAsync.load() > 0)
-			{
-				wgpuInstanceProcessEvents(Executor.Instance);
-			}
+			Executor.PumpEvents();   // outside any closure; Drain also pumps between closures
 		}
+		// The loop ends without a further pump of its own (the in-drain pump also stops once bStop is set); callbacks pumped
+		// before that, including right after Shutdown's closure, still run. Callbacks still pending here are never delivered
 		Executor.Drain();
 		return 0;
 	}
 };
+
+bool FWebGPUExecutor::PumpEvents()
+{
+#if !PLATFORM_WASM
+	if (Instance && PendingAsync.load() > 0)
+	{
+#if !UE_BUILD_SHIPPING
+		const double Start = FPlatformTime::Seconds();
+		PreviousPumpStart = CurrentPumpStart;
+		CurrentPumpStart = Start;
+#endif
+		wgpuInstanceProcessEvents(Instance);
+		LastPumpSeconds = FPlatformTime::Seconds();
+#if !UE_BUILD_SHIPPING
+		GWebGPUWaitStats.PumpCount.fetch_add(1, std::memory_order_relaxed);
+		GWebGPUWaitStats.PumpMicros.fetch_add(uint64((LastPumpSeconds - Start) * 1.0e6), std::memory_order_relaxed);
+#endif
+		return true;
+	}
+#endif
+	return false;
+}
 
 void FWebGPUExecutor::Start()
 {
@@ -733,7 +754,20 @@ void FWebGPUExecutor::Drain()
 			return;
 		}
 #else
+		// Native (drains never nest here: only the executor loop drains): between two closures nothing is on the stack and no
+		// hand-over lock is held, as at the top of the loop. Right after a present (its work-done paces the render thread) or
+		// once 1 ms has passed since the last pump, the callbacks Dawn has ready run here, so a callback waits about 1 ms plus
+		// the longest closure for the executor while producers keep the queue full. Once bStop is set this
+		// pump stops (a closure that ran before it was set, Shutdown's included, can still be followed by one)
+		const bool bAfterPresent = bYieldAfterCurrent;
 		bYieldAfterCurrent = false;
+		if (PendingAsync.load(std::memory_order_relaxed) > 0 && !bStop.load(std::memory_order_relaxed)
+			&& (bAfterPresent || FPlatformTime::Seconds() - LastPumpSeconds >= 0.001) && PumpEvents())
+		{
+#if !UE_BUILD_SHIPPING
+			GWebGPUWaitStats.PumpInDrainCount.fetch_add(1, std::memory_order_relaxed);
+#endif
+		}
 #endif
 	}
 }
@@ -1946,6 +1980,7 @@ void FWebGPUDynamicRHI::Shutdown()
 	delete Context;
 	Context = nullptr;
 	GIsRHIInitialized = false;
+	GWebGPURHI = nullptr;   // RHIExit deletes this RHI next: a resource destroyed later must not reach it
 }
 
 IRHICommandContext* FWebGPUDynamicRHI::RHIGetDefaultContext()
@@ -1955,7 +1990,10 @@ IRHICommandContext* FWebGPUDynamicRHI::RHIGetDefaultContext()
 
 FDynamicRHI::FRHIFinalizeContextsResult FWebGPUDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
 {
-	// One context, executed as recorded: finalizing submits what it recorded
+	// One context, executed as recorded: finalizing submits what it recorded. The end of every translate chain, on the
+	// translating thread like the render-pass boundaries: it also drops the references the executor handed back, so a
+	// stream without render passes (readbacks only) does not keep them
+	UE::WebGPU::ReleaseDeferred();
 	if (Context)
 	{
 		Context->Flush();
@@ -1978,12 +2016,13 @@ void FWebGPUDynamicRHI::RHIBlockUntilGPUIdle()
 	GWebGPUExecutor.Enqueue([Done]()
 	{
 		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor; this waiter holds the async count
 		Callback.userdata1 = Done;
 		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*) { static_cast<FEvent*>(User1)->Trigger(); };
 		wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
 	});
 	{
+		check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the callback this waits for: it would deadlock
 		FWebGPUScopedWait Timed(EWebGPUWait::GpuIdle);
 		Done->Wait();
 	}

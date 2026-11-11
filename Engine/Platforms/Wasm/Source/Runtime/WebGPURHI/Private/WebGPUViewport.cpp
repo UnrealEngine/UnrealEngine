@@ -6,6 +6,7 @@
 #include "Misc/CommandLine.h"
 #include "WebGPUQueries.h"
 #include "WebGPUBindGroups.h"
+#include "Misc/ScopeExit.h"
 #if PLATFORM_WASM
 #include <emscripten/em_asm.h>
 #endif
@@ -337,8 +338,11 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	RHICmdList.EnqueueLambda(TEXT("WebGPU present"), [this, Keep = TRefCountPtr<FWebGPUViewport>(Viewport), BackBuffer = Viewport->BackBuffer, Frame](FRHICommandListBase&)
 	{
 		Context->Flush();
-		GWebGPUExecutor.Enqueue([Target = Keep.GetReference(), BackBuffer, Frame]()   // no reference: see ~FWebGPUViewport
+		GWebGPUExecutor.Enqueue([Target = Keep.GetReference(), BackBuffer, Frame]() mutable   // no reference: see ~FWebGPUViewport
 		{
+			// the back buffer can be the last reference (RHIResizeViewport replaces Viewport->BackBuffer): handed back although
+			// exception 1 of DeferReleaseResource's rule (WebGPUBindGroups.h) would allow dropping it
+			ON_SCOPE_EXIT { DeferRelease(BackBuffer); };
 			if (Frame <= 3 || Frame % 120 == 0)
 			{
 				UE_LOG(LogWebGPU, Display, TEXT("present frame %llu (%ux%u)"), Frame, Target->SizeX, Target->SizeY);
@@ -363,7 +367,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 			// ahead of the GPU while Dawn holds every queued frame's uploads and descriptor heaps (c3-2/c3-3's device losses)
 			GWebGPUExecutor.BeginAsync();
 			WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
-			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+			Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 			struct FDone { TSharedRef<std::atomic<uint64>, ESPMode::ThreadSafe> Completed; uint64 Frame; double PresentedAt; };
 			Callback.userdata1 = new FDone{ Target->FramesCompleted, Frame, FPlatformTime::Seconds() };
 			Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
@@ -379,6 +383,10 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 				GWebGPUWaitStats.DoneSumMicros.fetch_add(Us);
 				uint64 Max = GWebGPUWaitStats.DoneMaxMicros.load();
 				while (Us > Max && !GWebGPUWaitStats.DoneMaxMicros.compare_exchange_weak(Max, Us)) {}
+#if !UE_BUILD_SHIPPING
+				GWebGPUWaitStats.DoneTotalCount.fetch_add(1, std::memory_order_relaxed);
+				GWebGPUWaitStats.DoneTotalMicros.fetch_add(Us, std::memory_order_relaxed);
+#endif
 				delete Held;
 				GWebGPUExecutor.EndAsync();
 			};
@@ -389,8 +397,11 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	// At most two frames in flight: presented and, unless -WebGPUNoGpuPacing (the old bound, for A/B runs), GPU-complete.
 	// (A measured run on an NVIDIA L4: Chrome on Linux fires onSubmittedWorkDone 50-67 ms after a
 	// present with 3 ms of GPU work, so the GPU bound held frames at 40 ms p95; without it frame p95 was 8.35 ms but the lag
-	// grew to 14 frames): the GPU-complete bound allows -WebGPUGpuPacingSlack=<n> frames past completion (Wasm 4, native 0,
-	// where work-done is prompt), so frames pace on presents and the GPU lag stays bounded. 4 won a sweep of the values
+	// grew to 14 frames): the GPU-complete bound allows -WebGPUGpuPacingSlack=<n> frames past completion (Wasm 4, native 0:
+	// natively the executor runs a work-done callback within about 1 ms plus the longest closure (or the executor loop's 1 ms
+	// idle wait) of the GPU finishing, as it pumps events between closures and right after each present,
+	// FWebGPUExecutor::PumpEvents), so frames pace on presents and
+	// the GPU lag stays bounded. 4 won a sweep of the values
 	// (a measured run: p50 11.8, p95 31.6, p99 45.3 ms, 9.2 frames over 100 ms a minute; 6 was 12.9, 35.9, 47.7, 14.5)
 	static const bool bNoGpuPacing = FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoGpuPacing"));
 	static const uint64 GpuSlack = []()
@@ -415,6 +426,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	}
 	if (Viewport->FramesSubmitted.load() > Retired() + 2)
 	{
+		check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the work-done callbacks this waits for: it would deadlock
 		FWebGPUScopedWait Timed(EWebGPUWait::FramesInFlight);
 		while (Viewport->FramesSubmitted.load() > Retired() + 2)
 		{

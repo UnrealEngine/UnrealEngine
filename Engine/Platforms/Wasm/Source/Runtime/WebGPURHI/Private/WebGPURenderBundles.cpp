@@ -168,11 +168,7 @@ namespace UE::WebGPU
 			}
 			Request->SetupMicros = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request->IssuedCycles) * 1000.0;
 			WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
-#if PLATFORM_WASM
-			Info.mode = WGPUCallbackMode_AllowSpontaneous;
-#else
-			Info.mode = WGPUCallbackMode_AllowProcessEvents;
-#endif
+			Info.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 			Info.userdata1 = Request;
 			Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
 			{

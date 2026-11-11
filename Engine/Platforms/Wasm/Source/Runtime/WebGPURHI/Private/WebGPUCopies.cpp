@@ -114,9 +114,26 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 	{
 		// A copy into a readback texture goes to a mapped buffer, submitted and mapped at once, so the readback's fence and
 		// RHIMapStagingSurface find the bytes on the CPU (FRHIGPUTextureReadback was a synchronous read at Lock)
-		const uint32 Generation = ReadbackDest->ReadbackIssued.fetch_add(1) + 1;
-		GWebGPUExecutor.Enqueue([Source = TRefCountPtr<FWebGPUTexture>(static_cast<FWebGPUTexture*>(SourceTexture->GetTextureBaseRHI())),
-			Dest = TRefCountPtr<FWebGPUTexture>(ReadbackDest), CopyInfo, Generation, this]() mutable
+		FWebGPUTexture* SourceBase = static_cast<FWebGPUTexture*>(SourceTexture->GetTextureBaseRHI());
+		const uint32 Generation = ReadbackDest->Readback->Issued.fetch_add(1) + 1;
+		// The memory this copy's map reads into (UE's tight layout of the copied region), taken and sized here on the issuing
+		// thread: the map callback allocates no readback memory and never writes what RHIMapStagingSurface reads.
+		// Known limitation, unchanged from before: the copy lands in its own tight layout from byte 0, while
+		// RHIMapStagingSurface reports the destination's mip-0 extent and row pitch. Every destination-placement field of the
+		// copy is ignored here: DestPosition, DestMipIndex, DestSliceIndex and NumSlices > 1, so a copy narrower than the
+		// destination, placed at an offset, into another mip or slice, or of several slices maps back misplaced (a follow-up
+		// places each copy in the destination's layout)
+		TArray<uint8> Landing;
+		{
+			const FRHITextureDesc& SourceDesc = SourceBase->GetDesc();
+			const FPixelFormatInfo& Info = GPixelFormats[SourceDesc.Format];
+			const uint32 Width = CopyInfo.Size.X > 0 ? uint32(CopyInfo.Size.X) : uint32(FMath::Max(SourceDesc.Extent.X >> CopyInfo.SourceMipIndex, 1));
+			const uint32 Height = CopyInfo.Size.Y > 0 ? uint32(CopyInfo.Size.Y) : uint32(FMath::Max(SourceDesc.Extent.Y >> CopyInfo.SourceMipIndex, 1));
+			Landing = ReadbackDest->Readback->TakeLanding(FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX) * Info.BlockBytes
+				* FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY));
+		}
+		GWebGPUExecutor.Enqueue([Source = TRefCountPtr<FWebGPUTexture>(SourceBase), Dest = TRefCountPtr<FWebGPUTexture>(ReadbackDest), CopyInfo, Generation, this,
+			Landing = MoveTemp(Landing)]() mutable
 		{
 			ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // released once the GPU work that uses it is done
 			const FRHITextureDesc& SourceDesc = Source->GetDesc();
@@ -127,6 +144,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			const uint32 Columns = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX), Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
 			// rows as the WebGPU texture stores them (A8 as RGBA8, unorm16 as 32-bit floats: wider than UE's), handed out in UE's
 			const uint32 TightPitch = Columns * Info.BlockBytes, Pitch = Align(Columns * WebGPUStoredBlockBytes(SourceDesc.Format), 256u);
+			check(uint64(Landing.Num()) == uint64(TightPitch) * Rows);   // the same size as on the issuing thread
 			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 			Desc.size = uint64(Pitch) * Rows;
 			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
@@ -149,47 +167,71 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			// readers (staging surfaces: engine screenshots) would see red and blue swapped
 			const bool bSwapRB = Source->bIsBackBuffer && Source->Viewport && Source->Viewport->SurfaceFormat == WGPUTextureFormat_RGBA8Unorm
 				&& SourceDesc.Format == PF_B8G8R8A8;
-			struct FMapRequest { TRefCountPtr<FWebGPUTexture> Keep; WGPUBuffer Staging; uint32 Rows, TightPitch, Pitch, Generation, Columns; EPixelFormat Format; bool bSwapRB; };
-			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, Columns, SourceDesc.Format, bSwapRB };
+			struct FMapRequest
+			{
+				TRefCountPtr<FWebGPUTexture> Keep; WGPUBuffer Staging; uint32 Rows, TightPitch, Pitch, Generation, Columns; EPixelFormat Format; bool bSwapRB;
+				TArray<uint8> Bytes;
+#if !UE_BUILD_SHIPPING
+				double SubmittedAt = FPlatformTime::Seconds();   // the frame loop's pacing counters, read by a paired base-against-change comparison; nothing gates on them (submit to callback)
+#endif
+			};
+			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, Columns, SourceDesc.Format, bSwapRB, MoveTemp(Landing) };
 			GWebGPUExecutor.BeginAsync();
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+			Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 			Callback.userdata1 = Request;
 			Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 			{
 				FMapRequest* Map = static_cast<FMapRequest*>(User1);
-				FWebGPUTexture* Owner = Map->Keep.GetReference();
-				// Read without the bindings' wasm-heap copy of the mapping (WebGPUReadStoredRows). As before, ReadbackBytes changes only
-				// after a successful map; a read that fails then leaves the whole readback zeroed, rows already read included; no log line
-				bool bRead = false;
-				if (Status == WGPUMapAsyncStatus_Success)
+#if !UE_BUILD_SHIPPING
+				GWebGPUWaitStats.AddMapLatency(Map->SubmittedAt);
+				GWebGPUWaitStats.AddCallbackWait(GWebGPUExecutor.GetPreviousPumpStart());
+#endif
+				// Read without the bindings' wasm-heap copy of the mapping (WebGPUReadStoredRows), into the request's own memory,
+				// never into what a reader holds. Only a successful map whose read succeeded hands bytes over: a failed read counts
+				// as a failed map (the map logs it), never zeros over a good copy
+				const bool bWasMapped = Status == WGPUMapAsyncStatus_Success;
+				bool bMapped = bWasMapped;
+#if !UE_BUILD_SHIPPING
+				if (WebGPUTestFailsMap(Map->Generation))
 				{
-					Owner->ReadbackBytes.SetNumUninitialized(int32(Map->TightPitch * Map->Rows));
-					bRead = WebGPUReadStoredRows(Map->Staging, Map->Format, Map->Rows, Map->Columns, Map->Pitch, Owner->ReadbackBytes.GetData(),
-						Map->TightPitch);
-					if (!bRead)
+					bMapped = false;
+					FMemory::Memset(Map->Bytes.GetData(), 0xDB, Map->Bytes.Num());   // poison: a failed map must never be read
+				}
+#endif
+				bool bRead = false;
+				if (bMapped)
+				{
+					bRead = WebGPUReadStoredRows(Map->Staging, Map->Format, Map->Rows, Map->Columns, Map->Pitch, Map->Bytes.GetData(), Map->TightPitch);
+#if !UE_BUILD_SHIPPING
+					if (bRead && WebGPUTestFailsMapRead(Map->Generation))
 					{
-						FMemory::Memzero(Owner->ReadbackBytes.GetData(), Owner->ReadbackBytes.Num());
+						bRead = false;
+						FMemory::Memset(Map->Bytes.GetData(), 0xDB, Map->Bytes.Num());   // poison: a failed read must never be published
 					}
+#endif
+					bMapped = bRead;
 				}
 				if (bRead && Map->bSwapRB)
 				{
-					uint8* Bytes = Owner->ReadbackBytes.GetData();
-					for (int32 At = 0; At + 3 < Owner->ReadbackBytes.Num(); At += 4)
+					uint8* Bytes = Map->Bytes.GetData();
+					for (int32 At = 0; At + 3 < Map->Bytes.Num(); At += 4)
 					{
 						Swap(Bytes[At], Bytes[At + 2]);
 					}
 				}
-				if (Status == WGPUMapAsyncStatus_Success)
+				if (bWasMapped)
 				{
 					wgpuBufferUnmap(Map->Staging);
 				}
 				// destroyed, not only released: a released map-read buffer keeps its mapping memory until a garbage collection
 				WebGPUDeferDestroy(Map->Staging);
-				uint32 Ready = Owner->ReadbackReady.load();
-				while (Ready < Map->Generation && !Owner->ReadbackReady.compare_exchange_weak(Ready, Map->Generation)) {}
-				DeferRelease(Map->Keep);
-				delete Map;
+				WebGPUFinishMapHandOver(Map->Generation, [Map, bMapped]()
+				{
+					Map->Keep->Readback->HandOver(Map->Generation, bMapped, Map->Bytes);
+					DeferRelease(Map->Keep);
+					delete Map;   // frees any memory the hand-over left (the spare was full), on the executor
+				});
 				GWebGPUExecutor.EndAsync();
 			};
 			wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Rows, Callback);
