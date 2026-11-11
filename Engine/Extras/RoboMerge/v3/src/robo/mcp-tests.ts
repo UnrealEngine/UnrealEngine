@@ -1205,6 +1205,31 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(branchQuery.tags.split(',').sort().join() === 'fn,fte' && branchQuery.writeTags === 'fn',
 			'reads carry every tag, and the tags cached for Slack actions are the write tags')
 
+		// The caller each message carries to the bot process (see common/caller.ts)
+		const callers: {msg: string, caller: any}[] = []
+		const callerStub = (msg: string, args?: any[], caller?: any) => {
+			callers.push({ msg, caller })
+			return stub(msg, args)
+		}
+		const agentHeaders = {'user-agent': 'claude-code/2.1.0 (cli)'}
+		await __secureAppForTest(cookieFor(['GW']), callerStub, undefined, '', agentHeaders).getBranches()
+		assert(JSON.stringify(callers.find(c => c.msg === 'getBranches')!.caller) === '{"channel":"web","user":"ann"}',
+			`a cookie request is web, with no agent even when its User-Agent names one: ${JSON.stringify(callers)}`)
+		callers.length = 0
+		await __secureAppForTest(cookieFor(['GW']), callerStub).nodeOp()
+		assert(JSON.stringify(callers.find(c => c.msg === 'doNodeOp')!.caller) === '{"channel":"web","user":"ann","write":true}',
+			`a node op route is marked as a write, so its request is the user's own: ${JSON.stringify(callers)}`)
+		callers.length = 0
+		await __secureAppForTest(cookieFor(['GW']), callerStub, undefined,
+			JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'get_branches', arguments: {}}}), agentHeaders).mcp()
+		assert(callers.length > 0 && callers.every(c => JSON.stringify(c.caller) === '{"channel":"mcp","user":"ann","agent":"claude-code"}'),
+			`every message of an MCP call is mcp, with the agent from the User-Agent: ${JSON.stringify(callers)}`)
+		callers.length = 0
+		await __secureAppForTest(cookieFor(['GW']), callerStub, undefined,
+			JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'get_branches', arguments: {}}}),
+			{...agentHeaders, 'x-robomerge-agent': 'nightly-triage'}).mcp()
+		assert(callers.length > 0 && callers.every(c => c.caller.agent === 'nightly-triage'), 'X-Robomerge-Agent wins over the User-Agent')
+
 		const mcpCall = async (cookie: string, method: string, params: any) => {
 			const body = JSON.stringify({jsonrpc: '2.0', id: 1, method, params})
 			const route = await __secureAppForTest(cookie, stub, 'https://robomerge.test/mcp', body).mcp()

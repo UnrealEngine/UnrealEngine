@@ -11,6 +11,8 @@ import { VersionReader } from './version';
 import { decodeP4Path, makeRegexFromPerforcePath } from './p4util';
 import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
+import { currentScope, p4ProgramArgs } from './caller';
+import { callerStats, p4CommandName } from './caller-stats';
 
 type Type = 'string' | 'integer' | 'boolean'
 
@@ -510,6 +512,12 @@ let printTempCounter = 0
 export const getRunningPerforceCommands = () => [...runningPerforceCommands]
 export const P4_FORCE = '-f';
 const robomergeVersion = `v${VersionReader.getBuildNumber()}`
+
+// -zprog/-zversion name the caller and are for the p4 server only. Error text is logged and posted, and Node's
+// "Command failed: <p4> <args>" repeats the whole command, so this takes them out of the whole text.
+export function withoutProgramArgs(text: string) {
+	return text.replace(/ -zprog=\S+| -zversion=\S+/g, '')
+}
 
 const MIN_SERVER_VERSION: number = 2020.1
 
@@ -2529,7 +2537,7 @@ export class PerforceContext {
 			args = ['-p', opts.serverAddress, ...args]
 		}
 
-		args = ['-zprog=robomerge', '-zversion=' + robomergeVersion, ...args]
+		args = [...p4ProgramArgs(robomergeVersion), ...args]
 
 		return args
 	}
@@ -2561,10 +2569,18 @@ export class PerforceContext {
 
 		const opts = optsIn || {}
 
+		const scope = currentScope()
+		const caller = scope && scope.caller
+		if (scope) {
+			++scope.p4Commands
+		}
+		const command = p4CommandName(args)
 		args = PerforceContext._getP4Cmd(roboWorkspace, args, optsIn)
+		// -zprog/-zversion name the caller and are for the p4 server only: never in logs, P4 Tasks or errors
+		const shownArgs = args.filter(arg => !arg.startsWith('-zprog=') && !arg.startsWith('-zversion='))
 
 		// log what we're running
-		let cmd_rec = new CommandRecord(logger, 'p4 ' + args.join(' '));
+		let cmd_rec = new CommandRecord(logger, 'p4 ' + shownArgs.join(' '));
 		// 	logger.verbose("Executing: " + cmd_rec.cmd);
 		runningPerforceCommands.add(cmd_rec);
 
@@ -2580,7 +2596,7 @@ export class PerforceContext {
 			options.cwd = workspace.directory;
 		}
 
-		const cmdForLog = `  cmd: ${p4exe} ${args.join(' ')} ` + (options.cwd ? `(from ${options.cwd})` : '')
+		const cmdForLog = `  cmd: ${p4exe} ${shownArgs.join(' ')} ` + (options.cwd ? `(from ${options.cwd})` : '')
 		if (!opts.quiet) {
 			logger.info(cmdForLog)
 		}
@@ -2607,7 +2623,7 @@ export class PerforceContext {
 						errstr += "STDOUT:\n" + PerforceContext._truncateErrorMessage(stdout) + "\n";
 						if (opts.stdin)
 							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
-						fail([new Error(errstr), stderr.toString().replace(newline_rex, '\n')]);
+						fail([new Error(withoutProgramArgs(errstr)), stderr.toString().replace(newline_rex, '\n')]);
 					}
 					else if (err) {
 						let errstr = "P4 Error: " + cmd_rec.cmd + "\n" + err.toString() + "\n";
@@ -2622,7 +2638,7 @@ export class PerforceContext {
 						if (opts.stdin)
 							errstr += "STDIN:\n" + PerforceContext._truncateErrorMessage(opts.stdin) + "\n";
 
-						fail([new Error(errstr), stdout ? stdout.toString() : '']);
+						fail([new Error(withoutProgramArgs(errstr)), stdout ? stdout.toString() : '']);
 					}
 					else {
 						const response = stdout.toString().replace(newline_rex, '\n')
@@ -2701,7 +2717,11 @@ export class PerforceContext {
 			})
 		}
 
-		return doExecFile(optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3)
+		const result = doExecFile(optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3)
+		// once per command, retries included
+		const record = (failed: boolean) => callerStats.recordP4(caller, command, Date.now() - cmd_rec.start.valueOf(), failed)
+		result.then(() => record(false), () => record(true))
+		return result
 	}
 
 	private _execP4(roboWorkspace: RoboWorkspace, args: string[], optsIn?: ExecOpts) {
@@ -2790,7 +2810,7 @@ export class PerforceContext {
 							.filter((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || Object.hasOwn(r,'level')))
 							.map((r) => r.data)
 							.join('')
-			const cmd = `p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`
+			const cmd = withoutProgramArgs(`p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`)
 			throw [new Error(`P4 Error: ${cmd}\n${error}`), error.replace(newline_rex, '\n')]
 		}
 
@@ -2872,7 +2892,7 @@ export class PerforceContext {
 		}
 
 		if (result.length == 1 && Object.hasOwn(result[0],'data') && Object.hasOwn(result[0],'generic') && Object.hasOwn(result[0],'severity')) {
-			const cmd = `p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`
+			const cmd = withoutProgramArgs(`p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`)
 			throw [new Error(`P4 Error: ${cmd}\n${result[0]['data']}`), result[0]['data'].replace(newline_rex, '\n')]
 		}
 

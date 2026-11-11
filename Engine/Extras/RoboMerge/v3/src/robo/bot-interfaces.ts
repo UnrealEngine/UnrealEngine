@@ -4,6 +4,7 @@ import { Branch, BranchArg, BranchGraphInterface, OperationResult, ShelfSubmitRe
 import { BlockagePauseInfoMinimal, BranchStatus } from "./status-types"
 import { TickJournal } from "./tick-journal";
 import { Membership } from "./targets";
+import { Caller } from "../common/caller";
 
 
 export interface Bot {
@@ -114,5 +115,6 @@ export type ReconsiderArgs = {
 export type QueuedChange = Partial<ReconsiderArgs> & {
 	cl: number
 	who: string
-	timestamp: number 
+	timestamp: number
+	caller?: Caller // the request that queued it, so its merge's p4 commands are put down to that caller
 }

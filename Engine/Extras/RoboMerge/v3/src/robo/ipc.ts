@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { Caller, CallerScope, makeCaller, runAsRoboMerge, runInScope } from '../common/caller';
+import { callerStats } from '../common/caller-stats';
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
 import { getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
@@ -40,6 +42,8 @@ export interface Message {
 	name: string
 	args?: any[]
 	userPrivileges?: string[]
+	// who the request is for; none for the watchdog's own messages
+	caller?: Caller
 
 	cbid?: string
 }
@@ -68,7 +72,40 @@ export class IPC {
 	constructor(private robo: RoboMerge) {
 	}
 
+	// Every p4 command the message runs is put down to its caller (see common/caller.ts)
 	async handle(msg: Message): Promise<OperationReturnType> {
+		const caller = msg.caller && IPC.callerFor(msg)
+		if (!caller) {
+			return runAsRoboMerge(() => this.dispatch(msg))
+		}
+		const start = Date.now()
+		const scope = new CallerScope(caller)
+		let result: OperationReturnType | undefined
+		try {
+			result = await runInScope(scope, () => this.dispatch(msg))
+			return result
+		}
+		finally {
+			callerStats.recordRequest(caller, Date.now() - start, !result || result.statusCode >= 400, scope.p4Commands > 0)
+		}
+	}
+
+	// The operations doOperation runs. The operation comes from the request URL, so anything else is counted as 'unknown'.
+	static readonly OPERATIONS: ReadonlySet<string> = new Set(['pause', 'unpause', 'retry', 'skip', 'set_last_cl', 'set_gate_cl',
+		'set_temp_gate', 'remove_temp_gate', 'reconsider', 'acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp',
+		'stompchanges', 'verifyunlock', 'unlockchanges', 'approve', 'submit_shelf', 'approveinfo', 'bypassgatewindow'])
+
+	// op is the node or edge operation for those, else the message's name. A Slack action names its user only in its arguments.
+	private static callerFor(msg: Message) {
+		const args = msg.args || []
+		const operation = msg.name === 'doNodeOp' ? args[2] : msg.name === 'doEdgeOp' ? args[3] : undefined
+		const query: Query | undefined = msg.name === 'doNodeOp' ? args[3] : msg.name === 'doEdgeOp' ? args[4] : undefined
+		const op = operation === undefined ? msg.name : IPC.OPERATIONS.has(operation) ? operation : 'unknown'
+		const who = msg.name === 'getWorkspaces' ? args[0] : query && query.who
+		return makeCaller({...msg.caller, op, user: msg.caller!.user || who})
+	}
+
+	private async dispatch(msg: Message): Promise<OperationReturnType> {
 		switch (msg.name) {
 			case 'getBranches': return this.getBranches(msg.args && msg.args[0])
 			case 'getBranch': return this.getBranch(msg.args![0] as string, msg.args![1] as string,
@@ -106,6 +143,7 @@ export class IPC {
 			case 'redactLogLines': return this.redactLogLines(msg.args![0] as (Query | undefined), msg.args![1] as LogEntry[])
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
+			case 'getCallerStats': return this.getCallerStats(msg.args![0] as string | undefined)
 
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,
@@ -268,7 +306,7 @@ export class IPC {
 		}
 
 		const dispatchContext: SlackDispatchContext = {
-			sendMessage: (msg, args) => this.handle({name: msg, args}),
+			sendMessage: (msg, args) => this.handle({name: msg, args, caller: {channel: 'slack'}}),
 			botToken: RoboArgs.vault.slackTokens?.bot,
 			slackDomain: RoboArgs.args.slackDomain,
 			logger: this.ipcLogger
@@ -297,6 +335,20 @@ export class IPC {
 		catch {
 			return {statusCode: 500, message: `Unable to send message to "${user}"`}
 		}
+	}
+
+	private static readonly CALLER_STATS_WINDOWS = new Map<string, number | null>([
+		['1h', 60 * 60 * 1000],
+		['24h', 24 * 60 * 60 * 1000],
+		['all', null]
+	])
+
+	private getCallerStats(window?: string): OperationReturnType {
+		const windowMs = IPC.CALLER_STATS_WINDOWS.get(window || '1h')
+		if (windowMs === undefined) {
+			return {statusCode: 400, message: `Unknown window "${window}": use ${[...IPC.CALLER_STATS_WINDOWS.keys()].join(', ')}`}
+		}
+		return {...OPERATION_SUCCESS, data: callerStats.view(windowMs)}
 	}
 
 	private async getWorkspaces(username: string, serverID: string, userEmail?: string): Promise<OperationReturnType> {

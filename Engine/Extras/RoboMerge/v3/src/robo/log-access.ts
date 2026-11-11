@@ -6,6 +6,7 @@
 // the tags in `nonBotLogTags` can read; admin is always one of them. P4 Tasks follows
 // the same rules.
 
+import { Caller } from '../common/caller'
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelValues } from '../common/logger'
 import { LogEntry, LogFields, LogStore } from '../common/log-store'
 import { Status } from './status'
@@ -388,18 +389,18 @@ export async function readLogs(store: LogStore, plan: LogPlan, redact: Redactor)
 	}
 }
 
-type SendMessage = (name: string, args?: any[]) => any
+type SendMessage = (name: string, args?: any[], caller?: Caller) => any
 
 // The web process holds every log line: its own, plus the bot process's, which that process
 // forwards (see ContextualLogger.setStoreSink). So getLogs is answered here, from `store`; the bot
 // process still decides what the caller may read and masks the paths. While it is down or starting,
 // only an admin, who is never masked, can read; anyone else gets its reply (null when absent).
 export function answerLogQueriesFrom(store: LogStore, send: SendMessage): SendMessage {
-	return (name, args) => name === 'getLogs' ? readLogsVia(store, send, args![0]) : send(name, args)
+	return (name, args, caller) => name === 'getLogs' ? readLogsVia(store, send, args![0], caller) : send(name, args, caller)
 }
 
-async function readLogsVia(store: LogStore, send: SendMessage, query: any) {
-	const planned = await send('planLogQuery', [query])
+async function readLogsVia(store: LogStore, send: SendMessage, query: any, caller?: Caller) {
+	const planned = await send('planLogQuery', [query], caller)
 	if ((!planned || planned.statusCode === 503) && query && (query.tags || '').split(',').includes(ADMIN_TAG)) {
 		const fromStore = planFromStore(store, query)
 		if (!fromStore.ok) {
@@ -417,7 +418,7 @@ async function readLogsVia(store: LogStore, send: SendMessage, query: any) {
 		if (lines.length === 0) {
 			return lines
 		}
-		const redacted = await send('redactLogLines', [query, lines])
+		const redacted = await send('redactLogLines', [query, lines], caller)
 		if (!redacted || redacted.statusCode !== 200) {
 			refused = true
 			refusal = redacted || null

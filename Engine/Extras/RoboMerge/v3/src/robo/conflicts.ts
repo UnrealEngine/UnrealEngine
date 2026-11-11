@@ -37,7 +37,10 @@ const MAX_SNAPSHOT_ENTRIES = 500
 const TRANSIENT_PATTERNS: [RegExp, string][] = [
 	[/-c\s+\d+/g, '-c <CL>'],                  // p4 submit hint with rotating CL
 	[/\bchange \d+\b/gi, 'change <CL>'],       // generic p4 "change N" references
-	[/-zversion=v[0-9a-f]+/g, '-zversion=<VER>'], // bot binary hash rotates on redeploy
+	// error text no longer has these (see withoutProgramArgs), but snapshots saved before that do;
+	// the version rotated on redeploy anyway
+	[/\s*-zprog=\S+/g, ''],
+	[/\s*-zversion=\S+/g, ''],
 	[/^\s*(?:STDERR|STDOUT):\s*$/gm, ''],      // section labels emitted by exec wrappers
 	[/\s+/g, ' '],                             // collapse whitespace runs (apply last)
 ]
@@ -69,6 +72,13 @@ function buildDetailsSnapshot(blockage: Blockage): { snapshot: string[], truncat
 	}
 	const truncated = entries.length > MAX_SNAPSHOT_ENTRIES
 	return { snapshot: entries.slice(0, MAX_SNAPSHOT_ENTRIES), truncated }
+}
+
+// A saved description snapshot run through today's normalization, so a pattern added since it was saved
+// doesn't read as a change. Normalizing twice gives the same text.
+function currentSnapshot(conflict: PersistentConflict) {
+	const snapshot = conflict.detailsSnapshot!
+	return conflict.kind === 'Merge conflict' || conflict.kind === 'Exclusive check-out' ? snapshot : snapshot.map(normalizeForFingerprint)
 }
 
 function makePersistentConflict(blockage: Blockage): PersistentConflict {
@@ -267,7 +277,7 @@ export class Conflicts {
 				// Only compare when both snapshots are present — avoids false positives after
 				// a service restart or BSON-shrink that cleared the persisted snapshot
 				const snapshotChanged = oldConflict.detailsSnapshot && replacement.detailsSnapshot
-					? JSON.stringify(oldConflict.detailsSnapshot) !== JSON.stringify(replacement.detailsSnapshot)
+					? JSON.stringify(currentSnapshot(oldConflict)) !== JSON.stringify(replacement.detailsSnapshot)
 					: false
 
 				// maintain certain fields case-by-case

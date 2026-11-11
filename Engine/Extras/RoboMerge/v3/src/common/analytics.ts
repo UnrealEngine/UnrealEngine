@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ANALYTICS_SIMPLE_COUNTERS, newTickJournal, SimpleCounters, TickJournal } from '../robo/tick-journal';
+import { CallerRow, callerStats, Counts } from './caller-stats';
 import { ContextualLogger } from './logger';
 
 const INFLUX_URL = '<influx end-point goes here>';
@@ -57,13 +58,19 @@ function sanitizeTag(value: string) {
 	return value.replace(/\W/g, '') || 'unknown'
 }
 
+// Keeps the dots in user names, and '*' for the shared web row; none of these characters need escaping in a tag value
+function callerTag(value: string) {
+	return value.replace(/[^A-Za-z0-9._@*-]/g, '_') || 'none'
+}
+
 export class Analytics {
 
 	// hostInfo should be a stable name identifying this Robomerge instance, set via
 	// ROBO_HOST_INFO. Prefer it over the machine hostname, which when running in a container
 	// is typically regenerated on every deploy, making series hard to follow over time.
 	// deployment is reported as a separate tag so dashboards can filter on it directly.
-	constructor(private hostInfo: string, deployment: string, private analyticsLogger?: ContextualLogger) {
+	// proc tells apart the caller lines of the bot and watchdog processes, which both run p4; same names as event=mem
+	constructor(private hostInfo: string, deployment: string, private analyticsLogger?: ContextualLogger, private proc = 'main') {
 		this._linePrefix = `${MEASUREMENT},host=${sanitizeTag(hostInfo)},deployment=${sanitizeTag(deployment)},`;
 
 		this.flushInterval = setInterval(() => this.flush(), FLUSH_ANALYTICS_INTERVAL_SECONDS * 1000);
@@ -146,12 +153,34 @@ export class Analytics {
 		}
 		this.perforceRetries = 0
 
-		if (lines.length !== 0) {
-			this._post(lines.join('\n'));
+		const callerLines = this.callerLines(callerStats.takeUnreported())
+
+		if (lines.length !== 0 || callerLines.length !== 0) {
+			this._post(lines.join('\n'), callerLines.join('\n'));
 		}
 
 		// clear all the buffers
 		this.accumulators = new Map;
+	}
+
+	// Per caller: event=caller for the totals, event=caller_op per request op, event=caller_p4 per p4 command.
+	// Channel 'core' is RoboMerge's own work.
+	callerLines(rows: CallerRow[]) {
+		const lines: string[] = []
+		const fields = (counts: Counts) => `requests=${counts.requests},request_ms=${counts.requestMs},request_failures=${counts.requestFailures},` +
+			`p4_commands=${counts.p4Commands},p4_ms=${counts.p4Ms},p4_failures=${counts.p4Failures}`
+		for (const row of rows) {
+			const prefix = this._linePrefix + `proc=${this.proc},channel=${callerTag(row.channel)},user=${callerTag(row.user)},agent=${callerTag(row.agent)},`
+			lines.push(prefix + `event=caller ${fields(row.totals)}`)
+			for (const op in row.ops) {
+				lines.push(prefix + `event=caller_op,op=${callerTag(op)} ${fields(row.ops[op])}`)
+			}
+			for (const command in row.commands) {
+				const counts = row.commands[command]
+				lines.push(prefix + `event=caller_p4,command=${callerTag(command)} p4_commands=${counts.p4Commands},p4_ms=${counts.p4Ms},p4_failures=${counts.p4Failures}`)
+			}
+		}
+		return lines
 	}
 
 	reportActivity(bot: string, activity: Map<string, TickJournal>, outsideOfTick?: boolean) {
@@ -216,18 +245,21 @@ export class Analytics {
 		clearTimeout(this.flushInterval)
 	}
 
-	private _post(body: string) {
+	// callerBody names users and agents, so it is sent but never logged
+	private _post(body: string, callerBody = '') {
 		// Only report when an instance name was explicitly configured. Dev boxes and test
 		// containers have no route to the metrics endpoint, and their numbers aren't wanted
 		// mixed in with the deployed instances' anyway.
 		if (this.hostInfo === '__TEST__' || !process.env.ROBO_HOST_INFO) {
-			this.analyticsLogger!.info(body)
+			if (body) {
+				this.analyticsLogger!.info(body)
+			}
 			return
 		}
 
 		fetch(INFLUX_URL, {
 			method: 'POST',
-			body
+			body: [body, callerBody].filter(Boolean).join('\n')
 		})
 		.catch(error => this.analyticsLogger!.printException(error, 'Analytics error'));
 	}

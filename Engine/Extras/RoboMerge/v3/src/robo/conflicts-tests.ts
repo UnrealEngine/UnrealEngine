@@ -3,7 +3,7 @@ import { ContextualLogger } from '../common/logger'
 import { Branch } from './branch-interfaces'
 import { BotConfig } from './branchdefs'
 import { PersistentConflict, Resolution } from './conflict-interfaces'
-import { Conflicts } from './conflicts'
+import { Conflicts, normalizeForFingerprint } from './conflicts'
 import { BotEventTriggers } from './events'
 import { Context } from './settings'
 
@@ -84,6 +84,29 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 		assert(unblocked.length === 1 && !unblocked[0].targetBranchName && unblocked[0].resolution === Resolution.SKIPPED,
 			'only the node\'s blockage is reported, as skipped')
 		assert(!!find(conflicts, 200, 'Dev-PerfB'), 'an edge blocked by the same cl keeps its conflict')
+	}
+
+	{
+		const own = 'P4 Error: p4 -zprog=robomerge -zversion=v3f9c2a1 -p edge:1666 -u robo integrate //a/... //b/...'
+		const requested = 'P4 Error: p4 -zprog=robomerge-mcp -zversion=v77aa01;op=reconsider;user=fred;agent=claude-code -p edge:1666 -u robo integrate //a/... //b/...'
+		const now = 'P4 Error: p4 -p edge:1666 -u robo integrate //a/... //b/...'
+		assert(normalizeForFingerprint(own) === normalizeForFingerprint(requested) && normalizeForFingerprint(own) === normalizeForFingerprint(now),
+			'the same failure has the same fingerprint whoever asked for the merge, across a redeploy, and with or without -zprog/-zversion')
+
+		// a snapshot saved before error text dropped -zprog/-zversion is not a change of circumstances
+		const saved = {...conflict(300, 'Dev-Physics'), kind: 'Integration error',
+			detailsSnapshot: ['P4 Error: p4 -zprog=robomerge -zversion=<VER> -p edge:1666 -u robo integrate //a/... //b/...']} as PersistentConflict
+		const persistence = { get: () => [saved], set: () => {} } as unknown as Context
+		const triggers = new BotEventTriggers('TEST', {} as BotConfig)
+		let changed = 0
+		triggers.onBlockageStatusChanged(() => ++changed)
+		const conflicts = new Conflicts(NODE, triggers, persistence, '', false, logger)
+		const blockage = (description: string) => ({ action: { branch: physics }, change: { branch: { upperName: NODE }, cl: 300, source_cl: 300 },
+			failure: { kind: 'Integration error', description }, owner: 'a', time: new Date }) as any
+		conflicts.updateBlockage(blockage(now))
+		assert(changed === 0, 'an old-style saved snapshot matches the same error today')
+		conflicts.updateBlockage(blockage('P4 Error: p4 -p edge:1666 -u robo integrate //a/... //c/...'))
+		assert(changed === 1, 'a real change is still reported')
 	}
 
 	logger.info(`Conflicts: ${assertions - fails}/${assertions} passed`)

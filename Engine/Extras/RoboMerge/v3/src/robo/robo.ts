@@ -6,6 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Analytics } from '../common/analytics';
 import { Arg, readProcessArgs } from '../common/args';
+import { Caller } from '../common/caller';
 import { _setTimeout } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { Mailer } from '../common/mailer';
@@ -661,7 +662,7 @@ if (!args.noIPC) {
 }
 else {
 	const sendMessage = answerLogQueriesFrom(ContextualLogger.store,
-		(name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`)));
+		(name: string, args?: any[], caller?: Caller) => ipc.handle({name, args, caller}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`)));
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
@@ -765,7 +766,7 @@ async function main(logger: ContextualLogger) {
 
 	startBots(logger);
 
-	const sendMessage = (name: string, args?: any[]) => ipc.handle({name, args}).catch((err: any) => logger.error(`IPC error! ${err.toString()}\n${err.stack}`))
+	const sendMessage = (name: string, args?: any[]) => ipc.handle({name, args, caller: {channel: 'slack'}}).catch((err: any) => logger.error(`IPC error! ${err.toString()}\n${err.stack}`))
 	if (RoboArgs.hasSocketMode) {
 		logger.info(`Starting Slack Socket Mode (externalUrl='${args.externalUrl}', botToken=${RoboArgs.vault.slackTokens?.bot ? 'present' : 'MISSING'})`)
 		const socket = new SlackSocket(RoboArgs.vault.slackAppToken!, args.externalUrl, {

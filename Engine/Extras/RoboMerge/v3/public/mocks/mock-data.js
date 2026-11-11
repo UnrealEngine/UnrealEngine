@@ -512,4 +512,46 @@
 		{ time: new Date(hoursAgo(9)).toISOString(),  target: 'Dev-Pootle', sourceCl: 53120010, newCl: 0,        outcome: 'redundant', fileCount: 0, detail: '', swarmURL: SWARM },
 		{ time: new Date(hoursAgo(26)).toISOString(), target: 'Dev-Beta',   sourceCl: 52990777, newCl: 52990801, outcome: 'restored',  fileCount: 1, detail: '', swarmURL: SWARM }
 	];
+
+	// Admin swallowed-integration-collision fixtures. Shape matches src/robo/integration-collision-log.ts.
+	window.__mockCollisionLog = [
+		{ time: new Date(hoursAgo(2)).toISOString(), edge: 'Main -> Dev-Perkin', sourceCl: 53190011, collidingCl: 53190040, fileCount: 3,
+			outcome: 'reclaimed-retry-pending', detail: 'Merging CL 53190011 from Main', swarmURL: SWARM }
+	];
+
+	// Admin caller-activity fixtures. Shape matches CallerStats.view() in src/common/caller-stats.ts.
+	const counts = (requests, requestMs, requestFailures, p4Commands, p4Ms, p4Failures) =>
+		({ requests, requestMs, requestFailures, p4Commands, p4Ms, p4Failures });
+	window.__mockCallerStats = {
+		since: hoursAgo(1),
+		now: Date.now(),
+		rows: [
+			{ channel: 'core', user: '', agent: '', lastSeen: Date.now() - 20 * 1000,
+				totals: counts(0, 0, 0, 5120, 2_410_000, 37), ops: {},
+				commands: { changes: counts(0, 0, 0, 2300, 610_000, 0), integrate: counts(0, 0, 0, 410, 980_000, 22),
+					describe: counts(0, 0, 0, 1900, 420_000, 3), submit: counts(0, 0, 0, 90, 400_000, 12) } },
+			{ channel: 'mcp', user: 'jane.doe', agent: 'claude-code', lastSeen: Date.now() - 3 * 60 * 1000,
+				totals: counts(212, 905_000, 4, 3380, 1_120_000, 61),
+				ops: { trackChange: counts(140, 820_000, 2, 3100, 1_050_000, 58), getBranches: counts(70, 21_000, 0, 0, 0, 0),
+					reconsider: counts(2, 64_000, 2, 280, 70_000, 3) },
+				commands: { describe: counts(0, 0, 0, 1400, 300_000, 0), integrated: counts(0, 0, 0, 1210, 640_000, 40),
+					changes: counts(0, 0, 0, 770, 180_000, 21) } },
+			{ channel: 'api', user: 'build.bot', agent: 'python-requests', lastSeen: Date.now() - 11 * 60 * 1000,
+				totals: counts(36, 52_000, 0, 72, 31_000, 0),
+				ops: { submitShelfAs: counts(36, 52_000, 0, 72, 31_000, 0) },
+				commands: { describe: counts(0, 0, 0, 36, 9_000, 0), unshelve: counts(0, 0, 0, 36, 22_000, 0) } },
+			{ channel: 'web', user: '*', agent: '', lastSeen: Date.now() - 5 * 1000,
+				totals: counts(41_300, 620_000, 12, 0, 0, 0),
+				ops: { getBranches: counts(38_900, 580_000, 10, 0, 0, 0), getBranch: counts(2_400, 40_000, 2, 0, 0, 0) },
+				commands: {} },
+			{ channel: 'web', user: '', agent: '', lastSeen: Date.now() - 2 * 60 * 60 * 1000,
+				totals: counts(14, 6_200, 0, 42, 5_100, 0),
+				ops: { preview: counts(14, 6_200, 0, 42, 5_100, 0) },
+				commands: { print: counts(0, 0, 0, 42, 5_100, 0) } },
+			{ channel: 'web', user: 'john.smith', agent: '', lastSeen: Date.now() - 40 * 60 * 1000,
+				totals: counts(5, 3_700, 1, 9, 4_000, 0),
+				ops: { stompchanges: counts(3, 3_500, 1, 9, 4_000, 0), pause: counts(2, 200, 0, 0, 0, 0) },
+				commands: { where: counts(0, 0, 0, 6, 2_500, 0), opened: counts(0, 0, 0, 3, 1_500, 0) } }
+		]
+	};
 })();

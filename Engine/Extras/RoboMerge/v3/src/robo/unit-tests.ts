@@ -8,6 +8,7 @@ import { runTests as botMigration_runTests } from './bot-migration-tests';
 import { runTests as botMigrationChain_runTests } from './bot-migration-chain-tests';
 import { runTests as allowlistFilter_runTests } from './changelistfilter-allowlist-tests';
 import { runTests as perforceGroupFilter_runTests } from './changelistfilter-perforcegroup-tests';
+import { runTests as caller_runTests } from './caller-tests';
 import { runTests as conflicts_runTests } from './conflicts-tests';
 import { runTests as gate_runTests } from './gate';
 import { runTests as integrationCollisionLog_runTests } from './integration-collision-log-tests';
@@ -62,7 +63,8 @@ const tests = [
 	logRedact_runTests,
 	allowlistFilter_runTests,
 	perforceGroupFilter_runTests,
-	statusViews_runTests
+	statusViews_runTests,
+	caller_runTests
 ]
 
 async function run() {

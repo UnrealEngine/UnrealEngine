@@ -3,6 +3,7 @@
 import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
 import { _nextTick, allSettledOrThrow } from '../common/helper';
+import { currentCaller } from '../common/caller';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
@@ -910,6 +911,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		const request: QueuedChange = {cl: changenum, who: instigator, timestamp: Date.now(), ...(additionalArgs || {})}
+		const caller = currentCaller()
+		if (caller) {
+			request.caller = caller
+		}
 		this.queuedChanges.push(request);
 		this.persistQueuedChanges();
 		return request

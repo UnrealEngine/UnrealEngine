@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as Sentry from '@sentry/node';
+import { runAsCaller, runAsRoboMerge } from '../common/caller';
 import { ContextualLogger } from '../common/logger';
 import { Mailer } from '../common/mailer';
 import { PerforceContext } from '../common/perforce';
@@ -486,7 +487,8 @@ export class GraphBot implements BotEventHandler {
 		for (const [node, request] of toStart) {
 			this.dispatchedRequests.add(request)
 			const user = (request.who || '').toLowerCase()
-			const task = (this.requestsByUser.get(user) || Promise.resolve()).then(() => this.runQueuedRequest(node, request))
+			// the merge's p4 commands are the requester's, whether a request or a tick started it
+			const task = (this.requestsByUser.get(user) || Promise.resolve()).then(() => runAsCaller(request.caller, () => this.runQueuedRequest(node, request)))
 			this.requestsByUser.set(user, task)
 			this.runningRequests.add(task)
 			started.set(request, task)
@@ -589,7 +591,12 @@ export class GraphBot implements BotEventHandler {
 		postToRobomergeAlerts(`@here ${msg}:\n\`\`\`${errStr}\`\`\``)
 	}
 
-	private async startBotsAsync() {
+	// The bots, their tick loop and whatever they start are RoboMerge's own work, also when a Restart request starts them
+	private startBotsAsync() {
+		return runAsRoboMerge(() => this.startBotsAsRoboMerge())
+	}
+
+	private async startBotsAsRoboMerge() {
 		if (!this.waitTime) {
 			throw new Error('runbots must be called before startBots')
 		}

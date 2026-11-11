@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { Analytics } from '../common/analytics';
 import { Arg, readProcessArgs } from '../common/args';
+import { Caller } from '../common/caller';
 import { closeSentry } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { initializePerforce } from '../common/perforce';
@@ -133,7 +134,7 @@ class Watchdog {
 	constructor() {
 		// expose a webserver that can be used to check status
 		this.statusServer = new RoboServer(args.externalUrl,
-			answerLogQueriesFrom(ContextualLogger.store, (name: string, args?: any[]) => this.sendMessage(name, args)),
+			answerLogQueriesFrom(ContextualLogger.store, (name: string, args?: any[], caller?: Caller) => this.sendMessage(name, args, caller)),
 			() => this.watchdogLogger.getLogTail(), () => this.getLastCrash(), () => this.stopBot(), () => this.startBot(), args.behindLoadBalancer
 		)
 
@@ -188,13 +189,13 @@ class Watchdog {
 		return this.lastCrash
 	}
 
-	sendMessage(name: string, args?: any[]) {
+	sendMessage(name: string, args?: any[], caller?: Caller) {
 		return new Promise<Object | null>((done, _fail) => {
 			if (this.child && !this.paused) {
 				// send the message
 				let cbid = this.nextCbId++
 				this.cbMap.set(cbid, done)
-				this.child.send({cbid, name, args})
+				this.child.send({cbid, name, args, caller})
 			}
 			else {
 				done(null)

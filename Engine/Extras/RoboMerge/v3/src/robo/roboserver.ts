@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import { Marked, Parser, Renderer, RendererObject, Tokens } from 'marked';
 import * as querystring from 'querystring';
 import { Arg, readProcessArgs } from '../common/args';
+import { Caller, CallerChannel, makeCaller } from '../common/caller';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
@@ -213,7 +214,7 @@ function SecureHandler(verb: string, route: RegExp | string, opts?: SecureReques
 }
 
 interface BackendFunctions {
-	sendMessage: (msg: string, args?: any[]) => any,
+	sendMessage: (msg: string, args?: any[], caller?: Caller) => any,
 	getLogTail: Function | null
 	getLastCrash: Function
 	stopBot: Function
@@ -222,7 +223,7 @@ interface BackendFunctions {
 
 export class RoboServer {
 
-	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[]) => any, getLogTail: Function | null,
+	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[], caller?: Caller) => any, getLogTail: Function | null,
 		getLastCrash: Function, stopBot: Function, startBot: Function, behindLoadBalancer?: boolean) {
 		this.server = new WebServer(this.roboserverLogger, behindLoadBalancer)
 		this.functions = {
@@ -287,6 +288,10 @@ class RoboWebApp implements AppInterface {
 	private readonly webAppLogger: ContextualLogger
 	private authData: AuthData | null = null
 	private renewedAuthToken: string | null = null
+	// signed in with an Okta access token rather than the auth cookie
+	private bearerAuth = false
+	// the route changes something (see SecureHandler)
+	private writeRequest = false
 
 	// could put access to various parts of request in an App base class?
 	constructor(
@@ -961,7 +966,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			writeTags: access.writeTags,
 			p4Users: await this.currentP4Users(),
 			knownKeys: Session.getBotGroupKeys(this.authData.tags),
-			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args)
+			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args, 'mcp')
 		}
 
 		const contentType = this.request.headers?.['content-type']
@@ -975,7 +980,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		const ceiling = mcpCeiling()
 		let reported: any
 		try {
-			const result = await this.sendMessage('getMcpMode')
+			const result = await this.sendMessage('getMcpMode', undefined, 'mcp')
 			reported = result && result.data
 		}
 		catch (err) {
@@ -1166,6 +1171,13 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		return (await this.sendMessage('getIntegrationCollisionLog')).data
 	}
 
+	// ?window=1h (default), 24h or all
+	@SecureHandler('GET', '/api/admin/caller-stats', {requiredTags: ['admin']})
+	async getCallerStats() {
+		const result = await this.sendMessage('getCallerStats', [this.request.url.searchParams.get('window') || undefined])
+		return result && result.statusCode === 200 ? result.data : result
+	}
+
 	@SecureHandler('POST', '/api/crashserver', {requiredTags: ['admin']})
 	async crashServer() {
 		if (!this.authData) {
@@ -1298,6 +1310,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 	}
 
 	public async redirect(secureServer: boolean, requiredTags?: string[], isWrite = false) {
+		this.writeRequest = isWrite
 		if (secureServer) {
 			const authResult = await this.resolveCookieOrBearerAuth()
 			if (authResult) {
@@ -1488,6 +1501,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		const tags = Session.groupsToTags(groups)
 
 		this.authData = {user, displayName, tags, p4Groups: Session.p4GroupsOf(groups)}
+		this.bearerAuth = true
 
 		lastLoginDiagByUser.set(user, {
 			at: new Date().toISOString(),
@@ -1500,7 +1514,24 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		return null
 	}
 
-	private sendMessage(msg: string, args?: any[]): OperationReturnType | Promise<OperationReturnType> {
+	// Who the bot process puts this request's p4 commands down to (see common/caller.ts). A route that needs no
+	// sign-in (e.g. /preview) is a web caller with no user, so its p4 load is not counted as RoboMerge's own.
+	private caller(channel?: CallerChannel): Caller | undefined {
+		const resolved = channel || (this.bearerAuth ? 'api' : 'web')
+		return makeCaller({channel: resolved, user: this.authData && this.authData.user, agent: resolved === 'web' ? undefined : this.agentName(),
+			write: this.writeRequest})
+	}
+
+	// The name a programmatic client gives itself, else the product in its User-Agent ("claude-code" from "claude-code/2.1.0")
+	private agentName() {
+		const header = (name: string) => {
+			const value = this.request.headers?.[name]
+			return Array.isArray(value) ? value[0] : value
+		}
+		return header('x-robomerge-agent') || (header('user-agent') || '').split(/[\/\s]/)[0]
+	}
+
+	private sendMessage(msg: string, args?: any[], channel?: CallerChannel): OperationReturnType | Promise<OperationReturnType> {
 		// Standard way to capture sendMessage errors
 		const captureError = (err: Error) => {
 			if (err) {
@@ -1517,7 +1548,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 
 		let returnVal
 		try {
-			returnVal = this.functions.sendMessage(msg, args)
+			returnVal = this.functions.sendMessage(msg, args, this.caller(channel))
 		}
 		catch (err) {
 			captureError(err as Error)
@@ -1746,8 +1777,9 @@ export async function __cookieAuthForTest(cookies: string) {
 }
 
 // Test hook: secure handlers called through their decorators, signed in by the auth cookie.
-export function __secureAppForTest(cookies: string, sendMessage: (msg: string, args?: any[]) => any, url = 'https://robomerge.test/api/test', mcpBody = '') {
-	const app: any = new RoboWebApp({url: new URL(url), cookies, headers: {'content-type': 'application/json'}, reqData: mcpBody} as any, true,
+export function __secureAppForTest(cookies: string, sendMessage: (msg: string, args?: any[], caller?: Caller) => any, url = 'https://robomerge.test/api/test', mcpBody = '',
+	headers: {[name: string]: string} = {}) {
+	const app: any = new RoboWebApp({url: new URL(url), cookies, headers: {'content-type': 'application/json', ...headers}, reqData: mcpBody} as any, true,
 		{sendMessage} as any, 'https://robomerge.test', new ContextualLogger('SecureAppTest'))
 	return {
 		nodeOp: (): Promise<any> => app.nodeOp('bot', 'node', 'pause'),
