@@ -3,6 +3,7 @@
 #include "WaveformEditorModule.h"
 
 #include "Audio/AudioSpeakers.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/WavFormatUtils.h"
 #include "Editor.h"
@@ -51,7 +52,7 @@ namespace WaveformAnalysis
 			Audio::ArrayPcm16ToFloat(MakeArrayView((int16*)ImportedRawPCMData.GetData(), NumWaveformSamples), AudioBuffer);
 
 			const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(AudioBuffer);
-			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedChannelOrder.Num(), GetLoudnessChannelLayout(*SoundWave, ImportedChannelOrder));
+			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedChannelOrder.Num(), GetLoudnessChannelWeights(*SoundWave, ImportedChannelOrder));
 
 			SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 
@@ -73,13 +74,13 @@ namespace WaveformAnalysis
 		return true;
 	}
 
-	TArray<EAudioMixerChannel::Type> GetLoudnessChannelLayout(const USoundWave& SoundWave, TConstArrayView<EAudioSpeakers> ImportedChannelOrder)
+	TArray<float> GetLoudnessChannelWeights(const USoundWave& SoundWave, TConstArrayView<EAudioSpeakers> ImportedChannelOrder)
 	{
-		if (SoundWave.bIsAmbisonics)
+		if (SoundWave.bIsAmbisonics && ImportedChannelOrder.Num() == Audio::ChannelUtils::NumFirstOrderAmbisonicChannels)
 		{
-			return {};
+			return Audio::ChannelUtils::GetFirstOrderAmbisonicChannelWeights();
 		}
-		return WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ImportedChannelOrder));
+		return Audio::ChannelUtils::GetChannelWeights(WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ImportedChannelOrder)));
 	}
 }
 

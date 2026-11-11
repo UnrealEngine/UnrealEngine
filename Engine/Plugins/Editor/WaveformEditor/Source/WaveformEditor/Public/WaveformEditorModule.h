@@ -4,7 +4,6 @@
 
 #include "IWaveformEditorModule.h"
 #include "Audio/AudioSpeakers.h"
-#include "AudioMixerChannel.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
@@ -20,8 +19,11 @@ namespace WaveformAnalysis
 	 */
 	bool AnalyzeSoundWaveLoudness(UObject* Object, bool bMarkDirty = true);
 
-	/** Speaker layout for GetLUFS from a wave's imported channel order. Empty for ambisonics, whose channels aren't speaker feeds. */
-	TArray<EAudioMixerChannel::Type> GetLoudnessChannelLayout(const USoundWave& SoundWave, TConstArrayView<EAudioSpeakers> ImportedChannelOrder);
+	/**
+	 * GetLUFS channel weights for a wave's imported channel order: each speaker's BS.1770 weight, or W alone for
+	 * first-order ambisonics, whose channels are soundfield components rather than speaker feeds.
+	 */
+	TArray<float> GetLoudnessChannelWeights(const USoundWave& SoundWave, TConstArrayView<EAudioSpeakers> ImportedChannelOrder);
 }
 
 class FWaveformEditorModule : public IWaveformEditorModule

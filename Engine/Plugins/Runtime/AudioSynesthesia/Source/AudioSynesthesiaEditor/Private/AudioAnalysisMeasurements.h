@@ -17,13 +17,16 @@ namespace Audio::AnalysisSubsystem
 {
 	/**
 	 * Measures interleaved float audio into OutReport, leaving Sound and bRendered to the caller. ChannelOrder gives each
-	 * channel's speaker, which sets its BS.1770 weight. OnsetSettings is required when Settings.bAnalyzeOnsets is set.
-	 * Safe to call off the game thread. Returns false, with OutReport incomplete, once bCanceled is set.
+	 * channel's speaker, which sets its BS.1770 weight and its name. bIsFirstOrderAmbisonic, which needs four channels,
+	 * instead names them W, Y, Z and X and measures loudness on W alone (ChannelUtils::GetFirstOrderAmbisonicChannelWeights).
+	 * OnsetSettings is required when Settings.bAnalyzeOnsets is set. Safe to call off the game thread. Returns false, with
+	 * OutReport incomplete, once bCanceled is set.
 	 */
 	bool Analyze(
 		TConstArrayView<float> Interleaved,
 		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const bool bIsFirstOrderAmbisonic,
 		const FAudioAnalysisSettings& Settings,
 		const FOnsetNRTSettings* OnsetSettings,
 		const std::atomic<bool>& bCanceled,
@@ -31,14 +34,15 @@ namespace Audio::AnalysisSubsystem
 
 	/**
 	 * Measures Other minus Reference, both interleaved float audio with the channels of ChannelOrder, into OutReport,
-	 * leaving the sounds to the caller. Safe to call off the game thread. Returns false, with OutReport incomplete, once
-	 * bCanceled is set.
+	 * leaving the sounds to the caller. Channels are named as Analyze names them. Safe to call off the game thread.
+	 * Returns false, with OutReport incomplete, once bCanceled is set.
 	 */
 	bool AnalyzeDifference(
 		TConstArrayView<float> Reference,
 		TConstArrayView<float> Other,
 		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const bool bIsFirstOrderAmbisonic,
 		const FAudioDifferenceSettings& Settings,
 		const std::atomic<bool>& bCanceled,
 		FAudioDifferenceReport& OutReport);

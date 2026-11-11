@@ -143,4 +143,12 @@ namespace Audio::ChannelUtils
 		}
 		return Weights;
 	}
+
+	TArray<float> GetFirstOrderAmbisonicChannelWeights()
+	{
+		TArray<float> Weights;
+		Weights.SetNumZeroed(NumFirstOrderAmbisonicChannels);
+		Weights[0] = 1.f;
+		return Weights;
+	}
 } // namespace Audio::ChannelUtils

@@ -8,6 +8,7 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "AudioAnalysisMeasurements.h"
 #include "AudioEditorScriptingUtils.h"
+#include "DSP/AudioChannelUtils.h"
 #include "DSP/FloatArrayMath.h"
 #include "HAL/PlatformTime.h"
 #include "IWaveformTransformation.h"
@@ -207,6 +208,8 @@ namespace Audio::AnalysisSubsystem
 		TArray<uint8> Pcm16;
 		float SampleRate = 0.f;
 		TArray<EAudioSpeakers> ChannelOrder;
+		// As the mixer plays it: its four channels are AmbiX components in the quad slots, not speaker feeds.
+		bool bIsFirstOrderAmbisonic = false;
 		TArray<FTransformationPtr> Transformations;
 	};
 
@@ -248,6 +251,7 @@ namespace Audio::AnalysisSubsystem
 			return false;
 		}
 		OutAudio.SampleRate = static_cast<float>(SampleRate);
+		OutAudio.bIsFirstOrderAmbisonic = Wave.bIsAmbisonics && OutAudio.ChannelOrder.Num() == ChannelUtils::NumFirstOrderAmbisonicChannels;
 		OutAudio.Transformations = Wave.CreateTransformations();
 		return true;
 	}
@@ -414,7 +418,7 @@ namespace Audio::AnalysisSubsystem
 				}
 
 				const FOnsetNRTSettings* OnsetSettings = Analysis->OnsetSettings.GetPtrOrNull();
-				Analysis->bAnalyzed = Analyze(Samples, Analysis->Audio.SampleRate, Analysis->Audio.ChannelOrder, Settings, OnsetSettings, *bCanceled, Analysis->Report);
+				Analysis->bAnalyzed = Analyze(Samples, Analysis->Audio.SampleRate, Analysis->Audio.ChannelOrder, Analysis->Audio.bIsFirstOrderAmbisonic, Settings, OnsetSettings, *bCanceled, Analysis->Report);
 			});
 			InFlight.Add({ Index, MoveTemp(Analysis), MoveTemp(Task) });
 		}
@@ -591,7 +595,8 @@ namespace Audio::AnalysisSubsystem
 					GetFunctionName(), *ToDisplayPath(Reference.Get()), *ToDisplayPath(Other.Get()), NewComparison->ReferenceAudio.SampleRate, NewComparison->OtherAudio.SampleRate));
 				return false;
 			}
-			if (NewComparison->ReferenceAudio.ChannelOrder != NewComparison->OtherAudio.ChannelOrder)
+			if (NewComparison->ReferenceAudio.ChannelOrder != NewComparison->OtherAudio.ChannelOrder
+				|| NewComparison->ReferenceAudio.bIsFirstOrderAmbisonic != NewComparison->OtherAudio.bIsFirstOrderAmbisonic)
 			{
 				Result->SetError(FString::Printf(TEXT("%s: '%s' and '%s' have different speaker layouts"), GetFunctionName(), *ToDisplayPath(Reference.Get()), *ToDisplayPath(Other.Get())));
 				return false;
@@ -612,6 +617,7 @@ namespace Audio::AnalysisSubsystem
 					OtherSamples,
 					NewComparison->ReferenceAudio.SampleRate,
 					NewComparison->ReferenceAudio.ChannelOrder,
+					NewComparison->ReferenceAudio.bIsFirstOrderAmbisonic,
 					Settings,
 					*bCanceled,
 					NewComparison->Report);

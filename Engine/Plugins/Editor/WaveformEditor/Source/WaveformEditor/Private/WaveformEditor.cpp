@@ -2063,7 +2063,7 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	const Audio::FAlignedFloatBuffer AudioBuffer(TransformedPCMData.GetData() + StartSample, FMath::Clamp(EndSample - StartSample, 0, TransformedPCMData.Num() - StartSample));
 
 	const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(AudioBuffer);
-	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels, WaveformAnalysis::GetLoudnessChannelLayout(*SoundWave, WaveformView.DataProvider->GetImportedChannelOrder()));
+	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels, WaveformAnalysis::GetLoudnessChannelWeights(*SoundWave, WaveformView.DataProvider->GetImportedChannelOrder()));
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 

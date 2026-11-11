@@ -4,7 +4,6 @@
 
 #include "LoudnessFactory.h"
 #include "Algo/MaxElement.h"
-#include "DSP/AudioChannelUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "LKFSNRTFactory.h"
 #include "MeterFactory.h"
@@ -13,8 +12,8 @@
 static TAutoConsoleVariable<bool> CVarWeightChannelsBySourceLayout(
 	TEXT("au.Loudness.WeightChannelsBySourceLayout"),
 	true,
-	TEXT("When true, Sound Wave LUFS weighs each channel by the speaker it feeds.\n")
-	TEXT("When false, by the mixer's channel order, which counts a quad wave's surrounds as center and LFE."),
+	TEXT("When true, Sound Wave LUFS weighs each channel by the speaker it feeds, and an ambisonic wave's by W alone.\n")
+	TEXT("When false, by the mixer's channel order, which counts a quad wave's surrounds as center and LFE, and an ambisonic wave's W, Y and Z."),
 	ECVF_Default);
 
 namespace WaveformAudioAnalysis
@@ -151,14 +150,14 @@ namespace WaveformAudioAnalysis
 		return DbValue;
 	}
 
-	float GetLUFS(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels, TConstArrayView<EAudioMixerChannel::Type> ChannelLayout)
+	float GetLUFS(const Audio::FAlignedFloatBuffer& InputAudio, float SampleRate, int32 NumChannels, TConstArrayView<float> ChannelWeights)
 	{
 		Audio::FLKFSNRTFactory Factory;
 		Audio::FAnalyzerNRTParameters AnalyzerParameters(SampleRate, NumChannels);
 		Audio::FLKFSNRTSettings LKFSSettings;
-		if (ChannelLayout.Num() == NumChannels && CVarWeightChannelsBySourceLayout.GetValueOnAnyThread())
+		if (ChannelWeights.Num() == NumChannels && CVarWeightChannelsBySourceLayout.GetValueOnAnyThread())
 		{
-			LKFSSettings.ChannelWeights = Audio::ChannelUtils::GetChannelWeights(ChannelLayout);
+			LKFSSettings.ChannelWeights = TArray<float>(ChannelWeights);
 		}
 
 		TUniquePtr<Audio::IAnalyzerNRTResult> Result = Factory.NewResult();

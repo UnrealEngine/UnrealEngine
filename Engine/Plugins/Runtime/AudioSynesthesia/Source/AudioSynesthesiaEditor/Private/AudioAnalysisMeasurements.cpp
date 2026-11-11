@@ -60,9 +60,33 @@ namespace Audio::AnalysisSubsystem
 			return FMath::IsFinite(Lufs) ? FMath::Max(Lufs, FloorDb) : FloorDb;
 		}
 
-		static FName GetChannelName(TConstArrayView<EAudioMixerChannel::Type> Speakers, int32 Channel)
+		// The importers keep first-order ambisonics in AmbiX order in the quad slots.
+		static TArray<FName> GetChannelNames(TConstArrayView<EAudioSpeakers> ChannelOrder, bool bIsFirstOrderAmbisonic)
 		{
-			return Speakers.Num() == 1 ? FName(TEXT("Mono")) : EAudioMixerChannel::ToName(Speakers[Channel]);
+			if (bIsFirstOrderAmbisonic)
+			{
+				return { FName(TEXT("W")), FName(TEXT("Y")), FName(TEXT("Z")), FName(TEXT("X")) };
+			}
+			if (ChannelOrder.Num() == 1)
+			{
+				return { FName(TEXT("Mono")) };
+			}
+			TArray<FName> Names;
+			Algo::Transform(WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder)), Names, &EAudioMixerChannel::ToName);
+			check(Names.Num() == ChannelOrder.Num());
+			return Names;
+		}
+
+		// Weighs each channel by its own speaker rather than the mixer's channel order.
+		static TArray<float> GetLoudnessWeights(TConstArrayView<EAudioSpeakers> ChannelOrder, bool bIsFirstOrderAmbisonic)
+		{
+			if (bIsFirstOrderAmbisonic)
+			{
+				return ChannelUtils::GetFirstOrderAmbisonicChannelWeights();
+			}
+			TArray<float> Weights = ChannelUtils::GetChannelWeights(WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder)));
+			check(Weights.Num() == ChannelOrder.Num());
+			return Weights;
 		}
 
 		// K-weighted energy of the whole sound in back-to-back analysis windows, the last one zero-padded and scaled back
@@ -143,9 +167,9 @@ namespace Audio::AnalysisSubsystem
 		class FChunkMeasurements
 		{
 		public:
-			FChunkMeasurements(float SampleRate, TConstArrayView<EAudioMixerChannel::Type> Speakers, const FAudioAnalysisSettings& Settings, const FOnsetNRTSettings* OnsetSettings)
-				: NumChannels(Speakers.Num())
-				, LoudnessSettings(MakeLoudnessSettings(Speakers))
+			FChunkMeasurements(float SampleRate, TConstArrayView<float> LoudnessWeights, const FAudioAnalysisSettings& Settings, const FOnsetNRTSettings* OnsetSettings)
+				: NumChannels(LoudnessWeights.Num())
+				, LoudnessSettings(MakeLoudnessSettings(LoudnessWeights))
 				, LoudnessWorker(FAnalyzerNRTParameters(SampleRate, NumChannels), LoudnessSettings)
 				, UngatedLoudness(SampleRate, NumChannels, LoudnessSettings)
 				, TruePeak(NumChannels)
@@ -216,11 +240,10 @@ namespace Audio::AnalysisSubsystem
 			}
 
 		private:
-			// Weighs each channel by its own speaker rather than the mixer's channel order.
-			static FLKFSNRTSettings MakeLoudnessSettings(TConstArrayView<EAudioMixerChannel::Type> Speakers)
+			static FLKFSNRTSettings MakeLoudnessSettings(TConstArrayView<float> LoudnessWeights)
 			{
 				FLKFSNRTSettings Settings;
-				Settings.ChannelWeights = ChannelUtils::GetChannelWeights(Speakers);
+				Settings.ChannelWeights = TArray<float>(LoudnessWeights);
 				return Settings;
 			}
 
@@ -372,7 +395,7 @@ namespace Audio::AnalysisSubsystem
 			}
 		}
 
-		static void FillChannels(const FChunkMeasurements& Measurements, TConstArrayView<EAudioMixerChannel::Type> Speakers, FAudioAnalysisReport& OutReport)
+		static void FillChannels(const FChunkMeasurements& Measurements, TConstArrayView<FName> ChannelNames, FAudioAnalysisReport& OutReport)
 		{
 			const int32 NumFrames = Measurements.NumFrames;
 			const int32 NumChannels = Measurements.NumChannels;
@@ -388,7 +411,7 @@ namespace Audio::AnalysisSubsystem
 				const FChannelStats& Stats = Measurements.ChannelStats[Channel];
 
 				FAudioChannelAnalysis& ChannelAnalysis = OutReport.Channels.AddDefaulted_GetRef();
-				ChannelAnalysis.ChannelName = GetChannelName(Speakers, Channel);
+				ChannelAnalysis.ChannelName = ChannelNames[Channel];
 				ChannelAnalysis.IntegratedLoudnessLufs = GetGatedLoudness(LoudnessResult.GetChannelLoudnessArray(Channel), LoudnessResult.FindAggregateLoudnessStats(Channel));
 				ChannelAnalysis.SamplePeakDb = AmplitudeToDb(Stats.MaxAbs);
 				ChannelAnalysis.TruePeakDb = AmplitudeToDb(Stats.TruePeak);
@@ -669,6 +692,7 @@ namespace Audio::AnalysisSubsystem
 		TConstArrayView<float> Interleaved,
 		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const bool bIsFirstOrderAmbisonic,
 		const FAudioAnalysisSettings& Settings,
 		const FOnsetNRTSettings* OnsetSettings,
 		const std::atomic<bool>& bCanceled,
@@ -678,6 +702,7 @@ namespace Audio::AnalysisSubsystem
 
 		const int32 NumChannels = ChannelOrder.Num();
 		check(NumChannels > 0);
+		check(!bIsFirstOrderAmbisonic || NumChannels == ChannelUtils::NumFirstOrderAmbisonicChannels);
 		check(SampleRate > 0.f);
 		check(Interleaved.Num() % NumChannels == 0);
 		check(!Settings.bAnalyzeOnsets || OnsetSettings);
@@ -688,9 +713,7 @@ namespace Audio::AnalysisSubsystem
 		OutReport.NumFrames = NumFrames;
 		OutReport.DurationSeconds = NumFrames / SampleRate;
 
-		const TArray<EAudioMixerChannel::Type> Speakers = WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder));
-		check(Speakers.Num() == NumChannels);
-		FChunkMeasurements Measurements(SampleRate, Speakers, Settings, OnsetSettings);
+		FChunkMeasurements Measurements(SampleRate, GetLoudnessWeights(ChannelOrder, bIsFirstOrderAmbisonic), Settings, OnsetSettings);
 		for (int32 ChunkStart = 0; ChunkStart < NumFrames; ChunkStart += ChunkFrames)
 		{
 			if (bCanceled.load(std::memory_order_relaxed))
@@ -707,7 +730,7 @@ namespace Audio::AnalysisSubsystem
 		Measurements.Finish();
 
 		FillLoudness(Measurements, Settings, OutReport);
-		FillChannels(Measurements, Speakers, OutReport);
+		FillChannels(Measurements, GetChannelNames(ChannelOrder, bIsFirstOrderAmbisonic), OutReport);
 		FillSilence(Measurements, SampleRate, OutReport);
 		FillStereo(Measurements, OutReport);
 		FillOnsets(Measurements, OutReport);
@@ -719,6 +742,7 @@ namespace Audio::AnalysisSubsystem
 		TConstArrayView<float> Other,
 		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const bool bIsFirstOrderAmbisonic,
 		const FAudioDifferenceSettings& Settings,
 		const std::atomic<bool>& bCanceled,
 		FAudioDifferenceReport& OutReport)
@@ -727,6 +751,7 @@ namespace Audio::AnalysisSubsystem
 
 		const int32 NumChannels = ChannelOrder.Num();
 		check(NumChannels > 0);
+		check(!bIsFirstOrderAmbisonic || NumChannels == ChannelUtils::NumFirstOrderAmbisonicChannels);
 		check(SampleRate > 0.f);
 		check(Reference.Num() % NumChannels == 0);
 		check(Other.Num() % NumChannels == 0);
@@ -793,15 +818,14 @@ namespace Audio::AnalysisSubsystem
 			}
 		}
 
-		const TArray<EAudioMixerChannel::Type> Speakers = WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder));
-		check(Speakers.Num() == NumChannels);
+		const TArray<FName> ChannelNames = GetChannelNames(ChannelOrder, bIsFirstOrderAmbisonic);
 		double SumOfAllSquares = 0.0;
 		float MaxAbsDifference = 0.f;
 		OutReport.Channels.Reset(NumChannels);
 		for (int32 Channel = 0; Channel < NumChannels; ++Channel)
 		{
 			FAudioChannelDifference& ChannelDifference = OutReport.Channels.AddDefaulted_GetRef();
-			ChannelDifference.ChannelName = GetChannelName(Speakers, Channel);
+			ChannelDifference.ChannelName = ChannelNames[Channel];
 			ChannelDifference.MaxDifferenceDb = AmplitudeToDb(ChannelMaxAbsDifferences[Channel]);
 			ChannelDifference.ResidualRmsDb = OutReport.NumFramesCompared > 0 ? PowerToDb(ChannelSumsOfSquares[Channel] / OutReport.NumFramesCompared) : FloorDb;
 			ChannelDifference.DifferenceRegions = ChannelRegions[Channel].Finish(SampleRate);

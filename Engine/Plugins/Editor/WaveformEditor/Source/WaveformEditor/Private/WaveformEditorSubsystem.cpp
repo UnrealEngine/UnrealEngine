@@ -235,7 +235,7 @@ namespace UE::WaveformEditorSubsystem::Private
 		}
 
 		const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(Buffer);
-		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels, WaveformAnalysis::GetLoudnessChannelLayout(SoundWave, ChannelOrder));
+		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels, WaveformAnalysis::GetLoudnessChannelWeights(SoundWave, ChannelOrder));
 		SoundWave.SetLoudnessValues(LUFS, SamplePeakDB);
 
 		IAssetRegistry::GetChecked().AssetUpdateTags(&SoundWave, EAssetRegistryTagsCaller::FullUpdate);

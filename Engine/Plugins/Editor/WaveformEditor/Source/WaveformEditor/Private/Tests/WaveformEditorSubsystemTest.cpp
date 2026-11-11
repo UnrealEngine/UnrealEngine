@@ -8,6 +8,7 @@
 #include "Audio/AudioSpeakers.h"
 #include "AudioEditorModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Containers/ArrayView.h"
 #include "Editor.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
@@ -46,8 +47,8 @@ BEGIN_DEFINE_SPEC(
 		return Samples;
 	}
 
-	// Quad as the importer stores it: one mono WAV per slot (FL, FR, LS, RS). Only ToneChannel has the sine.
-	USoundWave* MakeQuadWave(int32 ToneChannel)
+	// Quad as the importer stores it: one mono WAV per slot (FL, FR, LS, RS). Only the ToneChannels have the sine.
+	static USoundWave* MakeQuadWave(TConstArrayView<int32> ToneChannels)
 	{
 		static constexpr EAudioSpeakers QuadSpeakers[] = { SPEAKER_FrontLeft, SPEAKER_FrontRight, SPEAKER_LeftSurround, SPEAKER_RightSurround };
 		constexpr int32 NumQuadChannels = UE_ARRAY_COUNT(QuadSpeakers);
@@ -63,7 +64,7 @@ BEGIN_DEFINE_SPEC(
 		TArray<uint8> StoredFiles;
 		for (int32 Channel = 0; Channel < NumQuadChannels; ++Channel)
 		{
-			const TArray<int16>& Samples = Channel == ToneChannel ? Sine : Silence;
+			const TArray<int16>& Samples = ToneChannels.Contains(Channel) ? Sine : Silence;
 			TArray<uint8> ChannelFile;
 			SerializeWaveFile(ChannelFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
 			Wave->ChannelOffsets[QuadSpeakers[Channel]] = StoredFiles.Num();
@@ -410,7 +411,7 @@ void FWaveformEditorSubsystemSpec::Define()
 			// A surround weighs sqrt(2), +1.51 dB.
 			for (const int32 SurroundChannel : { 2, 3 })
 			{
-				USoundWave* Quad = MakeQuadWave(SurroundChannel);
+				USoundWave* Quad = MakeQuadWave({ SurroundChannel });
 				TestEqual(TEXT("Raised error"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
 				TestEqual(*FString::Printf(TEXT("LUFS of the sine on quad channel %d over the mono sine"), SurroundChannel), Quad->LUFS - MonoLUFS, 1.505f, 0.05f);
 			}
@@ -425,12 +426,12 @@ void FWaveformEditorSubsystemSpec::Define()
 			const float MonoLUFS = Source->LUFS;
 
 			// The third slot of the mixer's order is the center, which weighs 1.
-			USoundWave* Quad = MakeQuadWave(2);
+			USoundWave* Quad = MakeQuadWave({ 2 });
 			TestEqual(TEXT("Raised error for the quad wave"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
 			TestEqual(TEXT("LUFS of the sine on quad channel 2 over the mono sine"), Quad->LUFS - MonoLUFS, 0.f, 0.05f);
 		});
 
-		It(TEXT("weighs an ambisonic wave's channels by the mixer's channel order, as before"), [this]()
+		It(TEXT("measures an ambisonic wave on W alone, wherever the sound is"), [this]()
 		{
 			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
 
@@ -438,11 +439,30 @@ void FWaveformEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
 			const float MonoLUFS = Source->LUFS;
 
-			// Ambisonics is stored in the quad slots, but its channels are soundfield components, not speaker feeds.
-			USoundWave* Ambisonic = MakeQuadWave(2);
+			// AmbiX keeps W, Y, Z, X in the quad slots. A sound straight ahead, to the left or overhead has the same signal
+			// in W and in X, Y or Z.
+			for (const int32 DirectionChannel : { 3, 1, 2 })
+			{
+				USoundWave* Ambisonic = MakeQuadWave({ 0, DirectionChannel });
+				Ambisonic->bIsAmbisonics = true;
+				TestEqual(TEXT("Raised error for the ambisonic wave"), CaptureRaised([this, Ambisonic]() { Subsystem->AnalyzeLoudness(Ambisonic); }), FString());
+				TestEqual(*FString::Printf(TEXT("LUFS of the sine on W and ambisonic channel %d over the mono sine"), DirectionChannel), Ambisonic->LUFS - MonoLUFS, 0.f, 0.05f);
+			}
+		});
+
+		It(TEXT("weighs an ambisonic wave's channels by the mixer's channel order with the source layout killswitch off"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// W and Y sit in the front left and front right slots, which weigh 1 each, +3.01 dB.
+			USoundWave* Ambisonic = MakeQuadWave({ 0, 1 });
 			Ambisonic->bIsAmbisonics = true;
 			TestEqual(TEXT("Raised error for the ambisonic wave"), CaptureRaised([this, Ambisonic]() { Subsystem->AnalyzeLoudness(Ambisonic); }), FString());
-			TestEqual(TEXT("LUFS of the sine on ambisonic channel 2 over the mono sine"), Ambisonic->LUFS - MonoLUFS, 0.f, 0.05f);
+			TestEqual(TEXT("LUFS of the sine on W and Y over the mono sine"), Ambisonic->LUFS - MonoLUFS, 3.01f, 0.05f);
 		});
 
 		It(TEXT("can be undone"), [this]()

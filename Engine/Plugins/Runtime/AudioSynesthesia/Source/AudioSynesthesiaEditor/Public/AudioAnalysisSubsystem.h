@@ -51,7 +51,7 @@ public:
 	 * audio after transformations. Raises before doing any work if either is None, can't be read or has no imported audio,
 	 * if their sample rates or channel counts differ, if a setting is out of range, and while the editor shuts down; the
 	 * result fails if either's imported audio can't be loaded or is damaged (naming the reason), their transformations
-	 * change their sample rate or channel count, or their speaker layouts differ.
+	 * change their sample rate or channel count, or their speaker layouts differ (an ambisonic and a quad sound do).
 	 */
 	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
 	UE_API UAudioDifferenceResult* AnalyzeSoundWaveDifference(USoundWave* Reference, USoundWave* Other, const FAudioDifferenceSettings& Settings);

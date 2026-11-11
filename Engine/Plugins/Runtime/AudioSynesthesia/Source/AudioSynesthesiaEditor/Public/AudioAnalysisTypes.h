@@ -46,7 +46,7 @@ struct FAudioChannelAnalysis
 {
 	GENERATED_BODY()
 
-	/** Speaker position, in the sound's own channel order: Mono, or the mixer's name for it (FrontLeft, FrontRight, FrontCenter, LowFrequency, SideLeft, SideRight, BackLeft, BackRight). */
+	/** Speaker position, in the sound's own channel order: Mono, or the mixer's name for it (FrontLeft, FrontRight, FrontCenter, LowFrequency, SideLeft, SideRight, BackLeft, BackRight). An ambisonic sound's channels are its AmbiX components W, Y, Z and X. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName ChannelName;
 
@@ -91,7 +91,9 @@ struct FAudioLoudnessCurvePoint
 /**
  * Loudness, peak and defect measurements of one sound. dB values are dBFS unless named otherwise. Every dB, LUFS or LU
  * value that is mathematically undefined holds FloorDb: the loudness and peak of digital silence, and the gated
- * loudness of a sound too short for a 400 ms block. Loudness channel weights follow the sound's own speaker layout.
+ * loudness of a sound too short for a 400 ms block. Loudness channel weights follow the sound's own speaker layout. An
+ * ambisonic sound (bIsAmbisonics, four channels) is measured on W alone, so it reads the same from any direction: an
+ * engine convention, as BS.1770 has no method for scene-based audio.
  */
 USTRUCT(meta = (PythonType))
 struct FAudioAnalysisReport

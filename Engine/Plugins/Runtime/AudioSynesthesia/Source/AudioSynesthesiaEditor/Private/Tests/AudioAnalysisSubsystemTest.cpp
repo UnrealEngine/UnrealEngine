@@ -128,10 +128,11 @@ BEGIN_DEFINE_SPEC(
 		return Wave;
 	}
 
-	// Imports generated audio the way a user would, so the wave also gets the stored LUFS and peak.
-	USoundWave* ImportWave(int32 NumChannels, float Seconds, const FSampleFunction& Sample, uint32 ChannelMask = 0, const FString& Folder = TestFolder, int32 WaveSampleRate = SampleRate)
+	// Imports generated audio the way a user would, so the wave also gets the stored LUFS and peak. The importer reads
+	// the name's suffix, so "_ambix" imports four channels as ambisonics.
+	USoundWave* ImportWave(int32 NumChannels, float Seconds, const FSampleFunction& Sample, uint32 ChannelMask = 0, const FString& Folder = TestFolder, int32 WaveSampleRate = SampleRate, const TCHAR* NameSuffix = TEXT(""))
 	{
-		const FString Name = FString::Printf(TEXT("SW_AudioAnalysisSpec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+		const FString Name = FString::Printf(TEXT("SW_AudioAnalysisSpec_%s%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short), NameSuffix);
 		const FString File = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / Name + TEXT(".wav"));
 		const int32 NumFrames = FMath::RoundToInt32(Seconds * WaveSampleRate);
 		if (!TestTrue(TEXT("Wrote test wave"), FFileHelper::SaveArrayToFile(MakeWaveFile(NumChannels, NumFrames, Sample, ChannelMask, WaveSampleRate), *File)))
@@ -144,6 +145,17 @@ BEGIN_DEFINE_SPEC(
 		USoundWave* Wave = FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor").ImportSoundWave(Package, Name, File);
 		Created.Add(Wave);
 		TestNotNull(TEXT("Imported wave"), Wave);
+		return Wave;
+	}
+
+	// First-order ambisonics in AmbiX order: W, Y, Z, X.
+	USoundWave* ImportAmbiXWave(float Seconds, const FSampleFunction& Sample)
+	{
+		USoundWave* Wave = ImportWave(4, Seconds, Sample, MaskQuad, TestFolder, SampleRate, TEXT("_ambix"));
+		if (Wave)
+		{
+			TestTrue(TEXT("Imported as ambisonics"), static_cast<bool>(Wave->bIsAmbisonics));
+		}
 		return Wave;
 	}
 
@@ -852,6 +864,71 @@ void FAudioAnalysisSubsystemSpec::Define()
 				const FAudioChannelAnalysis& Surround = Report.Channels[RightSurroundChannel];
 				TestEqual(TEXT("Surround weighs 1.41"), Report.IntegratedLoudnessLufs, Surround.IntegratedLoudnessLufs + 1.505f, 0.01f);
 				TestTrue(TEXT("The stored LUFS gives the surround no weight"), Wave->LUFS == -std::numeric_limits<float>::infinity());
+			});
+		});
+
+		LatentIt(TEXT("measures an ambisonic sound on W alone, wherever the sound is"), [this](const FDoneDelegate& Done)
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
+			// A sound straight ahead, to the left or overhead has the same signal in W and in X, Y or Z.
+			TArray<USoundWave*> Waves;
+			for (const int32 DirectionChannel : { 3, 1, 2 })
+			{
+				Waves.Add(ImportAmbiXWave(1.f, [DirectionChannel](int32 Frame, int32 Channel)
+				{
+					return Channel == 0 || Channel == DirectionChannel ? Sine(Frame, 1000.f, SineAmplitude) : 0.f;
+				}));
+			}
+			if (Waves.Contains(nullptr))
+			{
+				Done.Execute();
+				return;
+			}
+			Analyze(Waves, FAudioAnalysisSettings(), Done, [this, Waves](const TArray<FAudioAnalysisReport>& Reports)
+			{
+				const TArray<FName> ExpectedNames = { TEXT("W"), TEXT("Y"), TEXT("Z"), TEXT("X") };
+				for (int32 WaveIndex = 0; WaveIndex < Reports.Num(); ++WaveIndex)
+				{
+					const FAudioAnalysisReport& Report = Reports[WaveIndex];
+					if (!TestEqual(TEXT("Channel reports"), Report.Channels.Num(), ExpectedNames.Num()))
+					{
+						continue;
+					}
+					for (int32 Channel = 0; Channel < ExpectedNames.Num(); ++Channel)
+					{
+						TestEqual(FString::Printf(TEXT("Wave %d channel %d name"), WaveIndex, Channel), Report.Channels[Channel].ChannelName, ExpectedNames[Channel]);
+					}
+					TestEqual(FString::Printf(TEXT("Wave %d integrated loudness"), WaveIndex), Report.IntegratedLoudnessLufs, SineLufs, LufsTolerance);
+					TestEqual(FString::Printf(TEXT("Wave %d weighs W alone"), WaveIndex), Report.IntegratedLoudnessLufs, Report.Channels[0].IntegratedLoudnessLufs, 0.01f);
+					TestEqual(FString::Printf(TEXT("Wave %d integrated loudness matches the stored LUFS"), WaveIndex), Report.IntegratedLoudnessLufs, Waves[WaveIndex]->LUFS, 1e-4f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("still measures an ambisonic sound on W alone with the source layout killswitch off"), [this](const FDoneDelegate& Done)
+		{
+			// Held until the analysis is done, so the report is made with the killswitch off too.
+			const TSharedRef<TOptional<FScopedCVar<bool>>> WeightBySourceLayout = MakeShared<TOptional<FScopedCVar<bool>>>();
+			WeightBySourceLayout->Emplace(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+			const FDoneDelegate DoneAndRestore = FDoneDelegate::CreateLambda([Done, WeightBySourceLayout]()
+			{
+				WeightBySourceLayout->Reset();
+				Done.Execute();
+			});
+			// A sound to the left: the same signal in W and Y.
+			USoundWave* Wave = ImportAmbiXWave(1.f, [](int32 Frame, int32 Channel)
+			{
+				return Channel <= 1 ? Sine(Frame, 1000.f, SineAmplitude) : 0.f;
+			});
+			AnalyzeOne(Wave, FAudioAnalysisSettings(), DoneAndRestore, [this, Wave](const FAudioAnalysisReport& Report)
+			{
+				if (!TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 4))
+				{
+					return;
+				}
+				TestEqual(TEXT("Weighs W alone"), Report.IntegratedLoudnessLufs, Report.Channels[0].IntegratedLoudnessLufs, 0.01f);
+				// The mixer's channel order weighs the front left and front right slots, W and Y, by 1 each.
+				TestEqual(TEXT("The stored LUFS weighs W and Y"), Wave->LUFS, Report.IntegratedLoudnessLufs + 3.01f, 0.05f);
 			});
 		});
 
@@ -1896,6 +1973,42 @@ void FAudioAnalysisSubsystemSpec::Define()
 			ExpectDifferenceFailure(Quad, Moved, Done, FString::Printf(
 				TEXT("AnalyzeSoundWaveDifference: '%s' and '%s' have different speaker layouts"),
 				*UE::Audio::EditorScripting::ToDisplayPath(Quad), *UE::Audio::EditorScripting::ToDisplayPath(Moved)));
+		});
+
+		LatentIt(TEXT("names an ambisonic sound's channels W, Y, Z and X"), [this](const FDoneDelegate& Done)
+		{
+			const FSampleFunction Tone = [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			};
+			USoundWave* Reference = ImportAmbiXWave(0.5f, Tone);
+			USoundWave* Other = ImportAmbiXWave(0.5f, Tone);
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestTrue(TEXT("Bit-identical"), Report.bBitIdentical);
+				const TArray<FName> ExpectedNames = { TEXT("W"), TEXT("Y"), TEXT("Z"), TEXT("X") };
+				if (TestEqual(TEXT("Channel reports"), Report.Channels.Num(), ExpectedNames.Num()))
+				{
+					for (int32 Channel = 0; Channel < ExpectedNames.Num(); ++Channel)
+					{
+						TestEqual(FString::Printf(TEXT("Channel %d name"), Channel), Report.Channels[Channel].ChannelName, ExpectedNames[Channel]);
+					}
+				}
+			});
+		});
+
+		LatentIt(TEXT("fails the result for an ambisonic sound and a quad sound"), [this](const FDoneDelegate& Done)
+		{
+			const FSampleFunction Tone = [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			};
+			// Both keep their channels in the same quad slots.
+			USoundWave* Ambisonic = ImportAmbiXWave(0.5f, Tone);
+			USoundWave* Quad = ImportWave(4, 0.5f, Tone, MaskQuad);
+			ExpectDifferenceFailure(Ambisonic, Quad, Done, FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: '%s' and '%s' have different speaker layouts"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Ambisonic), *UE::Audio::EditorScripting::ToDisplayPath(Quad)));
 		});
 
 		LatentIt(TEXT("fails the result when the imported audio has different sample rates"), [this](const FDoneDelegate& Done)
