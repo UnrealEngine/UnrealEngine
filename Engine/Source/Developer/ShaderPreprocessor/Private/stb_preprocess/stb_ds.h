@@ -29,14 +29,6 @@ COMPILE-TIME OPTIONS
 	 with the "stbds_" prefix. If these names conflict with the names in your
 	 code, define this flag.
 
-  #define STBDS_SIPHASH_2_4
-
-	 By default stb_ds.h hashes using a weaker variant of SipHash and a custom hash for
-	 4- and 8-byte keys. On 64-bit platforms, you can define the above flag to force
-	 stb_ds.h to use specification-compliant SipHash-2-4 for all keys. Doing so makes
-	 hash table insertion about 20% slower on 4- and 8-byte keys, 5% slower on
-	 64-byte keys, and 10% slower on 256-byte keys on my test computer.
-
   #define STBDS_UNIT_TESTS
 
 	 Defines a function stbds_unit_tests() that checks the functioning of the data structures.
@@ -132,26 +124,17 @@ DOCUMENTATION
 		  Returns the number of total elements the array can contain without
 		  needing to be reallocated.
 
-  Hash maps & String hash maps
+  String hash maps
 
-	Given T is a structure type: struct { TK key; TV value; }. Note that some
-	functions do not require TV value and can have other fields. For string
-	hash maps, TK must be 'char *'.
+	This copy of stb_ds only supports hash maps keyed by strings (the binary-key
+	hm* API of upstream stb_ds has been removed). Given T is a structure type:
+	struct { char* key; TV value; }.
 
 	Special interface:
-
 
 	  stbds_hash_string:
 		size_t stbds_hash_string(char *str, size_t seed);
 		  Returns a hash value for a string.
-
-	  stbds_hash_bytes:
-		size_t stbds_hash_bytes(void *p, size_t len, size_t seed);
-		  These functions hash an arbitrary number of bytes. The function
-		  uses a custom hash for 4- and 8-byte data, and a weakened version
-		  of SipHash for everything else. On 64-bit platforms you can get
-		  specification-compliant SipHash-2-4 on all data by defining
-		  STBDS_SIPHASH_2_4, at a significant cost in speed.
 
 	Non-function interface:
 
@@ -163,99 +146,33 @@ DOCUMENTATION
 
 	Function interface (actually macros):
 
-	  hmfree
 	  shfree
-		void hmfree(T*);
 		void shfree(T*);
 		  Frees the hashmap and sets the pointer to NULL.
 
-	  hmlen
-	  shlen
-		ptrdiff_t hmlen(T*)
-		ptrdiff_t shlen(T*)
-		  Returns the number of elements in the hashmap.
-
-	  hmlenu
-	  shlenu
-		size_t hmlenu(T*)
-		size_t shlenu(T*)
-		  Returns the number of elements in the hashmap.
-
-	  hmgeti
 	  shgeti
-	  hmgeti_ts
-		ptrdiff_t hmgeti(T*, TK key)
 		ptrdiff_t shgeti(T*, char* key)
-		ptrdiff_t hmgeti_ts(T*, TK key, ptrdiff_t tempvar)
 		  Returns the index in the hashmap which has the key 'key', or -1
 		  if the key is not present.
 
-	  hmget
-	  hmget_ts
 	  shget
-		TV hmget(T*, TK key)
 		TV shget(T*, char* key)
-		TV hmget_ts(T*, TK key, ptrdiff_t tempvar)
-		  Returns the value corresponding to 'key' in the hashmap.
+		  Returns the value corresponding to 'key' in the hashmap, or a
+		  zero-initialized value if the key is not present.
 		  The structure must have a 'value' field
 
-	  hmgets
-	  shgets
-		T hmgets(T*, TK key)
-		T shgets(T*, char* key)
-		  Returns the structure corresponding to 'key' in the hashmap.
-
-	  hmgetp
 	  shgetp
-	  hmgetp_ts
-	  hmgetp_null
-	  shgetp_null
-		T* hmgetp(T*, TK key)
 		T* shgetp(T*, char* key)
-		T* hmgetp_ts(T*, TK key, ptrdiff_t tempvar)
-		T* hmgetp_null(T*, TK key)
-		T* shgetp_null(T*, char *key)
 		  Returns a pointer to the structure corresponding to 'key' in
-		  the hashmap. Functions ending in "_null" return NULL if the key
-		  is not present in the hashmap; the others return a pointer to a
-		  structure holding the default value (but not the searched-for key).
+		  the hashmap. If the key is not present, returns a pointer to a
+		  zero-initialized default structure (which does not hold the key).
 
-	  hmdefault
-	  shdefault
-		TV hmdefault(T*, TV value)
-		TV shdefault(T*, TV value)
-		  Sets the default value for the hashmap, the value which will be
-		  returned by hmget/shget if the key is not present.
-
-	  hmdefaults
-	  shdefaults
-		TV hmdefaults(T*, T item)
-		TV shdefaults(T*, T item)
-		  Sets the default struct for the hashmap, the contents which will be
-		  returned by hmgets/shgets if the key is not present.
-
-	  hmput
 	  shput
-		TV hmput(T*, TK key, TV value)
 		TV shput(T*, char* key, TV value)
 		  Inserts a <key,value> pair into the hashmap. If the key is already
 		  present in the hashmap, updates its value.
 
-	  hmputs
-	  shputs
-		T hmputs(T*, T item)
-		T shputs(T*, T item)
-		  Inserts a struct with T.key into the hashmap. If the struct is already
-		  present in the hashmap, updates it.
-
-	  hmdel
-	  shdel
-		int hmdel(T*, TK key)
-		int shdel(T*, char* key)
-		  If 'key' is in the hashmap, deletes its entry and returns 1.
-		  Otherwise returns 0.
-
-	Function interface (actually macros) for strings only:
+	  Entries cannot be deleted; free the whole hashmap instead.
 
 	  sh_new_strdup
 		void sh_new_strdup(T*);
@@ -268,9 +185,10 @@ DOCUMENTATION
 		  Overwrites the existing pointer with a newly allocated
 		  string hashmap which will automatically allocate each string
 		  key to a string arena. Every string key ever used by this
-		  hash table remains in the arena until the arena is freed.
-		  Additionally, any key which is deleted and reinserted will
-		  be allocated multiple times in the string arena.
+		  hash table remains in the arena until the hashmap is freed.
+
+	  If neither is called, the hashmap stores the caller's key pointers
+	  directly, so the strings must outlive the hashmap.
 
 NOTES
 
@@ -282,27 +200,14 @@ NOTES
 	function which updates it, the function must return back the new
 	pointer to the caller. This is the price of trying to do this in C.
 
-  * The following are the only functions that are thread-safe on a single data
-	structure, i.e. can be run in multiple threads simultaneously on the same
-	data structure
-		hmlen        shlen
-		hmlenu       shlenu
-		hmget_ts     shget_ts
-		hmgeti_ts    shgeti_ts
-		hmgets_ts    shgets_ts
-
-  * You iterate over the contents of a dynamic array and a hashmap in exactly
-	the same way, using arrlen/hmlen/shlen:
-
-	  for (i=0; i < arrlen(foo); ++i)
-		 ... foo[i] ...
+  * None of the hashmap operations are thread-safe, including lookups: shget
+	and shgeti write the found index into the hashmap header.
 
   * All operations except arrins/arrdel are O(1) amortized, but individual
 	operations can be slow, so these data structures may not be suitable
 	for real time use. Dynamic arrays double in capacity as needed, so
-	elements are copied an average of once. Hash tables double/halve
-	their size as needed, with appropriate hysteresis to maintain O(1)
-	performance.
+	elements are copied an average of once. Hash tables double their size
+	as needed to maintain O(1) performance.
 
 NOTES - DYNAMIC ARRAY
 
@@ -316,36 +221,23 @@ NOTES - DYNAMIC ARRAY
 
 NOTES - HASH MAP
 
-  * For compilers other than GCC and clang (e.g. Visual Studio), for hmput/hmget/hmdel
-	and variants, the key must be an lvalue (so the macro can take the address of it).
-	Extensions are used that eliminate this requirement if you're using C99 and later
-	in GCC or clang, or if you're using C++ in GCC. But note that this can make your
-	code less portable.
+  * To test for presence of a key in a hashmap, just do 'shgeti(foo,key) >= 0'.
 
-  * To test for presence of a key in a hashmap, just do 'hmgeti(foo,key) >= 0'.
+  * New keys are always added at the end of the array, so the iteration order
+	of a hashmap is its insertion order:
 
-  * The iteration order of your data in the hashmap is determined solely by the
-	order of insertions and deletions. In particular, if you never delete, new
-	keys are always added at the end of the array. This will be consistent
-	across all platforms and versions of the library. However, you should not
-	attempt to serialize the internal hash table, as the hash is not consistent
-	between different platforms, and may change with future versions of the library.
+	  for (i=0; i < arrlen(foo); ++i)
+		 ... foo[i] ...
 
-  * Use sh_new_arena() for string hashmaps that you never delete from. Initialize
-	with NULL if you're managing the memory for your strings, or your strings are
-	never freed (at least until the hashmap is freed). Otherwise, use sh_new_strdup().
-	@TODO: make an arena variant that garbage collects the strings with a trivial
-	copy collector into a new arena whenever the table shrinks / rebuilds. Since
-	current arena recommendation is to only use arena if it never deletes, then
-	this can just replace current arena implementation.
+	You should not attempt to serialize the internal hash table, as the hash is
+	not consistent between different platforms.
 
-  * If adversarial input is a serious concern and you're on a 64-bit platform,
-	enable STBDS_SIPHASH_2_4 (see the 'Compile-time options' section), and ensure
-	values returned by STB_LCG_NEXT function implementation are strong random numbers.
+  * If adversarial input is a serious concern, ensure values returned by the
+	STB_LCG_NEXT implementation are strong random numbers (see stb_common.h).
 
   * The default value for the hash table is stored in foo[-1], so if you
-	use code like 'hmget(T,k)->value = 5' you can accidentally overwrite
-	the value stored by hmdefault if 'k' is not present.
+	use code like 'shgetp(T,k)->value = 5' you can accidentally overwrite
+	the default value if 'k' is not present.
 
 CREDITS
 
@@ -399,37 +291,11 @@ CREDITS
 #define arrcapnonull stbds_arrcapnonull
 #define arrsetcap stbds_arrsetcap
 
-#define hmput stbds_hmput
-#define hmputs stbds_hmputs
-#define hmget stbds_hmget
-#define hmget_ts stbds_hmget_ts
-#define hmgets stbds_hmgets
-#define hmgetp stbds_hmgetp
-#define hmgetp_ts stbds_hmgetp_ts
-#define hmgetp_null stbds_hmgetp_null
-#define hmgeti stbds_hmgeti
-#define hmgeti_ts stbds_hmgeti_ts
-#define hmdel stbds_hmdel
-#define hmlen stbds_hmlen
-#define hmlenu stbds_hmlenu
-#define hmfree stbds_hmfree
-#define hmdefault stbds_hmdefault
-#define hmdefaults stbds_hmdefaults
-
 #define shput stbds_shput
-#define shputi stbds_shputi
-#define shputs stbds_shputs
 #define shget stbds_shget
 #define shgeti stbds_shgeti
-#define shgets stbds_shgets
 #define shgetp stbds_shgetp
-#define shgetp_null stbds_shgetp_null
-#define shdel stbds_shdel
-#define shlen stbds_shlen
-#define shlenu stbds_shlenu
 #define shfree stbds_shfree
-#define shdefault stbds_shdefault
-#define shdefaults stbds_shdefaults
 #define sh_new_arena stbds_sh_new_arena
 #define sh_new_strdup stbds_sh_new_strdup
 
@@ -448,8 +314,7 @@ extern "C"
 {
 #endif
 
-	// these are the hash functions used internally if you want to test them or use them for other purposes
-	extern size_t stbds_hash_bytes(void* p, size_t len, size_t seed);
+	// this is the hash function used internally if you want to test it or use it for other purposes
 	extern size_t stbds_hash_string(char* str, size_t seed);
 
 	// this is a simple string arena allocator, initialize with e.g. 'stbds_string_arena my_arena={0}'.
@@ -469,49 +334,18 @@ extern "C"
 	// inverted pair otherwise becomes an enormous allocation request rather than a diagnosable failure.
 	extern ptrdiff_t stbds_arrcheckcount(ptrdiff_t count);
 	extern void* stbds_arrinlinef(size_t* buf, size_t elemsize, size_t elemcount);
-	extern void* stbds_arrinline_suballocf(void* a, size_t min_capacity);
 	extern void* stbds_arrgrowf(void* a, size_t elemsize, size_t addlen, size_t min_cap);
 	extern void stbds_hmfree_func(void* p, size_t elemsize);
-	extern void* stbds_hmget_key(void* a, size_t elemsize, void* key, size_t keysize, int mode);
-	extern void* stbds_hmget_key_ts(void* a, size_t elemsize, void* key, size_t keysize, ptrdiff_t* temp, int mode);
-	extern void* stbds_hmput_default(void* a, size_t elemsize);
-	extern void* stbds_hmput_key(void* a, size_t elemsize, void* key, size_t keysize, int mode);
-	extern void* stbds_hmdel_key(void* a, size_t elemsize, void* key, size_t keysize, size_t keyoffset, int mode);
+	extern void* stbds_hmget_key(void* a, size_t elemsize, char* key);
+	extern void* stbds_hmput_key(void* a, size_t elemsize, char* key);
 	extern void* stbds_shmode_func(size_t elemsize, int mode);
 
 #ifdef __cplusplus
 }
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
-#define STBDS_HAS_TYPEOF
-#ifdef __cplusplus
-//#define STBDS_HAS_LITERAL_ARRAY  // this is currently broken for clang
-#endif
-#endif
-
-#if !defined(__cplusplus)
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
-#define STBDS_HAS_LITERAL_ARRAY
-#endif
-#endif
-
-// this macro takes the address of the argument, but on gcc/clang can accept rvalues
-#if defined(STBDS_HAS_LITERAL_ARRAY) && defined(STBDS_HAS_TYPEOF)
-#if __clang__
-#define STBDS_ADDRESSOF(typevar, value) ((__typeof__(typevar)[1]){value})  // literal array decays to pointer to value
-#else
-#define STBDS_ADDRESSOF(typevar, value) ((typeof(typevar)[1]){value})  // literal array decays to pointer to value
-#endif
-#else
-#define STBDS_ADDRESSOF(typevar, value) &(value)
-#endif
-
-#define STBDS_OFFSETOF(var, field) ((char*)&(var)->field - (char*)(var))
-
 #define stbds_header(t) ((stbds_array_header*)(t)-1)
 #define stbds_temp(t) stbds_header(t)->temp
-#define stbds_temp_key(t) (*(char**)stbds_header(t)->hash_table)
 
 // Macro to reserve inline stack memory storage for an array
 #define stbds_arrinline(a, a_type, n) \
@@ -525,10 +359,7 @@ extern "C"
 	a = (a_type*)(((stbds_array_header*)(&__buf ## a[0])) + 1)
 
 // Allow a single inline storage buffer to be used for multiple sub-allocations.  Trims current allocation to what's used and returns a new allocation with the remainder if enough capacity exists.
-#define stbds_arrinline_suballoc(a, a_type, min_capacity) \
-	a = (a_type*)stbds_arrinline_suballocf(a, min_capacity)
-
-// Inline simplified version of above that only works on character type.  Avoids elemsize multiply/divide math and call overhead.
+// The logic is specialized for the character type.  Avoids elemsize multiply/divide math and call overhead.
 #define stbds_arrinline_suballoc_char(a, min_capacity) \
 	do {																						    \
 		if (a && stbds_header(a)->inlinealloc)														\
@@ -587,78 +418,14 @@ extern "C"
 
 #define stbds_arrgrow(a, b, c) ((a) = stbds_arrgrowf_wrapper((a), sizeof *(a), (b), (c)))
 
-#define stbds_hmput(t, k, v)                                                                                                                      \
-	((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (void*)STBDS_ADDRESSOF((t)->key, (k)), sizeof(t)->key, 0), (t)[stbds_temp((t)-1)].key = (k), \
-	 (t)[stbds_temp((t)-1)].value = (v))
-
-#define stbds_hmputs(t, s) ((t) = stbds_hmput_key_wrapper((t), sizeof *(t), &(s).key, sizeof(s).key, STBDS_HM_BINARY), (t)[stbds_temp((t)-1)] = (s))
-
-#define stbds_hmgeti(t, k) \
-	((t) = stbds_hmget_key_wrapper((t), sizeof *(t), (void*)STBDS_ADDRESSOF((t)->key, (k)), sizeof(t)->key, STBDS_HM_BINARY), stbds_temp((t)-1))
-
-#define stbds_hmgeti_ts(t, k, temp) \
-	((t) = stbds_hmget_key_ts_wrapper((t), sizeof *(t), (void*)STBDS_ADDRESSOF((t)->key, (k)), sizeof(t)->key, &(temp), STBDS_HM_BINARY), (temp))
-
-#define stbds_hmgetp(t, k) ((void)stbds_hmgeti(t, k), &(t)[stbds_temp((t)-1)])
-
-#define stbds_hmgetp_ts(t, k, temp) ((void)stbds_hmgeti_ts(t, k, temp), &(t)[temp])
-
-#define stbds_hmdel(t, k)                                                                                                                                 \
-	(((t) = stbds_hmdel_key_wrapper((t), sizeof *(t), (void*)STBDS_ADDRESSOF((t)->key, (k)), sizeof(t)->key, STBDS_OFFSETOF((t), key), STBDS_HM_BINARY)), \
-	 (t) ? stbds_temp((t)-1) : 0)
-
-#define stbds_hmdefault(t, v) ((t) = stbds_hmput_default_wrapper((t), sizeof *(t)), (t)[-1].value = (v))
-
-#define stbds_hmdefaults(t, s) ((t) = stbds_hmput_default_wrapper((t), sizeof *(t)), (t)[-1] = (s))
-
-#define stbds_hmfree(p) ((void)((p) != NULL ? stbds_hmfree_func((p)-1, sizeof *(p)), 0 : 0), (p) = NULL)
-
-#define stbds_hmgets(t, k) (*stbds_hmgetp(t, k))
-#define stbds_hmget(t, k) (stbds_hmgetp(t, k)->value)
-#define stbds_hmget_ts(t, k, temp) (stbds_hmgetp_ts(t, k, temp)->value)
-#define stbds_hmlen(t) ((t) ? (ptrdiff_t)stbds_header((t)-1)->length - 1 : 0)
-#define stbds_hmlenu(t) ((t) ? stbds_header((t)-1)->length - 1 : 0)
-#define stbds_hmgetp_null(t, k) (stbds_hmgeti(t, k) == -1 ? NULL : &(t)[stbds_temp((t)-1)])
-
-#define stbds_shput(t, k, v) ((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(t)->key, STBDS_HM_STRING), (t)[stbds_temp((t)-1)].value = (v))
-
-#define stbds_shputi(t, k, v) \
-	((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(t)->key, STBDS_HM_STRING), (t)[stbds_temp((t)-1)].value = (v), stbds_temp((t)-1))
-
-#define stbds_shputs(t, s)                                                                                                          \
-	((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (void*)(s).key, sizeof(s).key, STBDS_HM_STRING), (t)[stbds_temp((t)-1)] = (s), \
-	 (t)[stbds_temp((t)-1)].key = stbds_temp_key((t)-1))  // above line overwrites whole structure, so must rewrite key here if it was allocated internally
-
-#define stbds_pshput(t, p) \
-	((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (void*)(p)->key, sizeof(p)->key, STBDS_HM_PTR_TO_STRING), (t)[stbds_temp((t)-1)] = (p))
-
-#define stbds_shgeti(t, k) ((t) = stbds_hmget_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(t)->key, STBDS_HM_STRING), stbds_temp((t)-1))
-
-#define stbds_pshgeti(t, k) ((t) = stbds_hmget_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(*(t))->key, STBDS_HM_PTR_TO_STRING), stbds_temp((t)-1))
-
+#define stbds_shput(t, k, v) ((t) = stbds_hmput_key_wrapper((t), sizeof *(t), (char*)(k)), (t)[stbds_temp((t)-1)].value = (v))
+#define stbds_shgeti(t, k) ((t) = stbds_hmget_key_wrapper((t), sizeof *(t), (char*)(k)), stbds_temp((t)-1))
 #define stbds_shgetp(t, k) ((void)stbds_shgeti(t, k), &(t)[stbds_temp((t)-1)])
-
-#define stbds_pshget(t, k) ((void)stbds_pshgeti(t, k), (t)[stbds_temp((t)-1)])
-
-#define stbds_shdel(t, k) \
-	(((t) = stbds_hmdel_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(t)->key, STBDS_OFFSETOF((t), key), STBDS_HM_STRING)), (t) ? stbds_temp((t)-1) : 0)
-#define stbds_pshdel(t, k)                                                                                                                \
-	(((t) = stbds_hmdel_key_wrapper((t), sizeof *(t), (void*)(k), sizeof(*(t))->key, STBDS_OFFSETOF(*(t), key), STBDS_HM_PTR_TO_STRING)), \
-	 (t) ? stbds_temp((t)-1) : 0)
+#define stbds_shget(t, k) (stbds_shgetp(t, k)->value)
+#define stbds_shfree(p) ((void)((p) != NULL ? stbds_hmfree_func((p)-1, sizeof *(p)), 0 : 0), (p) = NULL)
 
 #define stbds_sh_new_arena(t) ((t) = stbds_shmode_func_wrapper(t, sizeof *(t), STBDS_SH_ARENA))
 #define stbds_sh_new_strdup(t) ((t) = stbds_shmode_func_wrapper(t, sizeof *(t), STBDS_SH_STRDUP))
-
-#define stbds_shdefault(t, v) stbds_hmdefault(t, v)
-#define stbds_shdefaults(t, s) stbds_hmdefaults(t, s)
-
-#define stbds_shfree stbds_hmfree
-#define stbds_shlenu stbds_hmlenu
-
-#define stbds_shgets(t, k) (*stbds_shgetp(t, k))
-#define stbds_shget(t, k) (stbds_shgetp(t, k)->value)
-#define stbds_shgetp_null(t, k) (stbds_shgeti(t, k) == -1 ? NULL : &(t)[stbds_temp((t)-1)])
-#define stbds_shlen stbds_hmlen
 
 typedef struct
 {
@@ -695,12 +462,8 @@ struct stbds_string_arena
 	unsigned char mode;	 // this isn't used by the string arena itself
 };
 
-#define STBDS_HM_BINARY 0
-#define STBDS_HM_STRING 1
-
 enum
 {
-	STBDS_SH_NONE,
 	STBDS_SH_DEFAULT,
 	STBDS_SH_STRDUP,
 	STBDS_SH_ARENA
@@ -715,29 +478,14 @@ static T* stbds_arrgrowf_wrapper(T* a, size_t elemsize, size_t addlen, size_t mi
 	return (T*)stbds_arrgrowf((void*)a, elemsize, addlen, min_cap);
 }
 template <class T>
-static T* stbds_hmget_key_wrapper(T* a, size_t elemsize, void* key, size_t keysize, int mode)
+static T* stbds_hmget_key_wrapper(T* a, size_t elemsize, char* key)
 {
-	return (T*)stbds_hmget_key((void*)a, elemsize, key, keysize, mode);
+	return (T*)stbds_hmget_key((void*)a, elemsize, key);
 }
 template <class T>
-static T* stbds_hmget_key_ts_wrapper(T* a, size_t elemsize, void* key, size_t keysize, ptrdiff_t* temp, int mode)
+static T* stbds_hmput_key_wrapper(T* a, size_t elemsize, char* key)
 {
-	return (T*)stbds_hmget_key_ts((void*)a, elemsize, key, keysize, temp, mode);
-}
-template <class T>
-static T* stbds_hmput_default_wrapper(T* a, size_t elemsize)
-{
-	return (T*)stbds_hmput_default((void*)a, elemsize);
-}
-template <class T>
-static T* stbds_hmput_key_wrapper(T* a, size_t elemsize, void* key, size_t keysize, int mode)
-{
-	return (T*)stbds_hmput_key((void*)a, elemsize, key, keysize, mode);
-}
-template <class T>
-static T* stbds_hmdel_key_wrapper(T* a, size_t elemsize, void* key, size_t keysize, size_t keyoffset, int mode)
-{
-	return (T*)stbds_hmdel_key((void*)a, elemsize, key, keysize, keyoffset, mode);
+	return (T*)stbds_hmput_key((void*)a, elemsize, key);
 }
 template <class T>
 static T* stbds_shmode_func_wrapper(T*, size_t elemsize, int mode)
@@ -747,10 +495,7 @@ static T* stbds_shmode_func_wrapper(T*, size_t elemsize, int mode)
 #else
 #define stbds_arrgrowf_wrapper stbds_arrgrowf
 #define stbds_hmget_key_wrapper stbds_hmget_key
-#define stbds_hmget_key_ts_wrapper stbds_hmget_key_ts
-#define stbds_hmput_default_wrapper stbds_hmput_default
 #define stbds_hmput_key_wrapper stbds_hmput_key
-#define stbds_hmdel_key_wrapper stbds_hmdel_key
 #define stbds_shmode_func_wrapper(t, e, m) stbds_shmode_func(e, m)
 #endif
 
