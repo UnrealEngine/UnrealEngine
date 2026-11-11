@@ -1083,11 +1083,28 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 			TestFalse(TEXT("ClaudeCode"), Available.Agents[1].bSelectable);
 			TestTrue(TEXT("ClaudeCodeInstallHint"), Available.Agents[1].StatusText.Get(FString()).Contains(TEXT("npm install")));
+			TestEqualSensitive(TEXT("ClaudeCodeStatus"), Available.Agents[1].Status.Get(FString()), FString(TEXT("not_found")));
 			TestTrue(TEXT("Codex"), Available.Agents[2].bSelectable);
 			TestFalse(TEXT("CodexStatusText"), Available.Agents[2].StatusText.IsSet());
+			TestFalse(TEXT("CodexStatus"), Available.Agents[2].Status.IsSet());
 			TestTrue(TEXT("OpenCode"), Available.Agents[4].bSelectable);
+			TestEqualSensitive(TEXT("OpenCodeStatus"), Available.Agents[4].Status.Get(FString()), FString(TEXT("not_approved")));
 			TestFalse(TEXT("Custom"), Available.Agents[5].bSelectable);
+			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("no_command")));
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
+		});
+
+		It(TEXT("Reports a Custom command the editor refuses to run"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+
+			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			{
+				TestTrue(TEXT("CustomSelectable"), Available.Agents[5].bSelectable);
+				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("refused")));
+			}
 		});
 
 		It(TEXT("Names a Custom agent after its program"), [this]() -> void

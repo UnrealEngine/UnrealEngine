@@ -736,16 +736,19 @@ namespace UE::AIAssistant
 			{
 			case EResolvedAgentState::NotFound:
 				Entry.bSelectable = false;
+				Entry.Status = TEXT("not_found");
 				Entry.StatusText = DescribeMissingProgram(
 					Preset.Agent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
 				break;
 			// The page offers approval for both, and a refused command explains itself in the status text.
 			case EResolvedAgentState::Refused:
 				Entry.bSelectable = true;
+				Entry.Status = TEXT("refused");
 				Entry.StatusText = Resolved.Problem.ToString();
 				break;
 			case EResolvedAgentState::NotApproved:
 				Entry.bSelectable = true;
+				Entry.Status = TEXT("not_approved");
 				Entry.StatusText = FText::Format(
 					LOCTEXT("AgentNeedsApproval", "The editor asks before it runs {0}."),
 					FText::FromString(FormatCommandLine(Resolved.Agent))).ToString();
@@ -755,6 +758,7 @@ namespace UE::AIAssistant
 				break;
 			default:
 				Entry.bSelectable = false;
+				Entry.Status = TEXT("no_command");
 				Entry.StatusText = LOCTEXT("StatusNoCommand", "Enter the program for the Custom agent.").ToString();
 				break;
 			}
