@@ -11,6 +11,7 @@ namespace Ness::UE
 
 void FVerseStringBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const
 {
+#if WITH_VERSE_BPVM
 	const FUtf8String* const* Payload = reinterpret_cast<const FUtf8String* const*>(Range);
 	if (*Payload)
 	{
@@ -22,6 +23,15 @@ void FVerseStringBinding::SaveLeaves(const void* Range, FLeafRangeAllocator& Out
 		FUtf8String Empty;
 		TStringBinding<FUtf8String>::SaveLeaves(&Empty, Out);
 	}
+#else
+	// Under the Verse VM, FNativeString holds its FUtf8String directly rather than behind a shared pointer
+	const Verse::FNativeString& Src = *static_cast<const Verse::FNativeString*>(Range);
+	if (const int32 Len = GetNum(Src); Len > 0)
+	{
+		char8_t* Utf8 = Out.AllocateRange<char8_t>(Len);
+		FMemory::Memcpy(Utf8, GetData(Src), Len);
+	}
+#endif
 }
 
 void FVerseStringBinding::LoadLeaves(void* Range, FLeafRangeLoadView Items) const
@@ -43,10 +53,17 @@ void FVerseStringBinding::LoadLeaves(void* Range, FLeafRangeLoadView Items) cons
 
 bool FVerseStringBinding::DiffLeaves(const void* RangeA, const void* RangeB) const
 {
+#if WITH_VERSE_BPVM
 	FUtf8String Empty;
 	const FUtf8String* A = *reinterpret_cast<const FUtf8String* const*>(RangeA);
 	const FUtf8String* B = *reinterpret_cast<const FUtf8String* const*>(RangeB);
 	return TStringBinding<FUtf8String>::DiffLeaves(A ? A : &Empty, B ? B : &Empty);
+#else
+	// Bytewise like TStringBinding, FNativeString::Equals would stop at embedded NULs
+	const Verse::FNativeString& A = *static_cast<const Verse::FNativeString*>(RangeA);
+	const Verse::FNativeString& B = *static_cast<const Verse::FNativeString*>(RangeB);
+	return Diff(A.Len(), B.Len(), GetData(A), GetData(B), sizeof(Verse::FNativeString::ElementType));
+#endif
 }
 
 FStringBindings::FStringBindings()
