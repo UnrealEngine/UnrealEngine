@@ -2,6 +2,7 @@
 
 #include "WasmIoWorker.h"
 #include <emscripten/emscripten.h>
+#include <emscripten/em_asm.h>
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <atomic>
@@ -12,9 +13,85 @@
 // Runs on the browser main thread: makes the IO worker from its own source and hands it the memory and a channel name of this
 // page's (a BroadcastChannel reaches every same-origin page). The worker sets *Ready to 1 once it listens. Returns the
 // channel's number, 0 if the worker could not be made
-EM_JS(int, WasmIoWorker_Create, (double Ready), {
+EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 	function IoWorkerMain() {
 		var Memory = null;
+		// A file read's fetch. Network failures are tagged where they happen: the browser's fetch() and body reads fail with a
+		// TypeError for a network error (any browser's wording), so such an error is marked Network, and NoResponse when no
+		// response came. The stall rule is the worker's, not a fetch's: while a fetch is open and counting, no byte (headers or
+		// body) on ANY open fetch for IoStallMs aborts the counting ones, which then fail the same way. One clock
+		// (performance.now) that every arriving byte resets, so a read that only waits (queued behind the host's other connections,
+		// or held by the data cache worker) while other reads bring bytes is never stalled, and a slow read that keeps bringing
+		// bytes never fails. On a page the data cache worker (sw.js) controls, a fetch counts only once its headers came: sw.js
+		// answers with headers once it has the data, or holds the read for its own whole-file load, so a wait before them is
+		// that load's, not the network's. (60361806's range-read rule, StallMs in FetchRanges, is per batch: check the two together)
+		var IoStallMs = 20000;
+		// whether the page's data cache worker answers this worker's fetches: the page says so (a 'controlled' message, at the start
+		// and on each controllerchange: Start()); a dedicated worker in Chromium has no navigator.serviceWorker to ask
+		var bControlled = false;
+		var OpenFetches = [];      // the open file fetches: {Counting, Stall}
+		var LastByte = 0, StallTimer = 0;
+		var Progress = function() { LastByte = performance.now(); };
+		var Counting = function() { return OpenFetches.filter(function(F) { return F.Counting; }); };
+		var WatchStall = function() {
+			StallTimer = 0;
+			var Watched = Counting();
+			if (!Watched.length) return;
+			var Quiet = performance.now() - LastByte;
+			if (Quiet < IoStallMs) { StallTimer = setTimeout(WatchStall, IoStallMs - Quiet); return; }
+			for (var Index = 0; Index < Watched.length; ++Index) Watched[Index].Stall();
+		};
+		var StartCounting = function(Open) {
+			if (Open.Counting) return;
+			if (!Counting().length) LastByte = performance.now();   // the clock starts with the first counting fetch
+			Open.Counting = true;
+			if (!StallTimer) StallTimer = setTimeout(WatchStall, Math.max(0, IoStallMs - (performance.now() - LastByte)));
+		};
+		var Fetch = function(Url, Init) {
+			var Abort = typeof AbortController !== "undefined" ? new AbortController() : null;
+			var bStalled = false, bAnswered = false, BodyFailure = null;
+			var Open = { Counting: false, Stall: function() { bStalled = true; if (Abort) Abort.abort(); } };
+			OpenFetches.push(Open);
+			if (!bControlled) StartCounting(Open);
+			var Done = function() {
+				var At = OpenFetches.indexOf(Open);
+				if (At >= 0) OpenFetches.splice(At, 1);
+			};
+			var Tag = function(Failure) {
+				if (bStalled) Failure = new TypeError("Failed to fetch (no bytes for " + IoStallMs / 1000 + " s)");
+				if (Failure instanceof TypeError) {
+					Failure.Network = true;
+					Failure.NoResponse = !bAnswered;
+				}
+				return Failure;
+			};
+			return fetch(Url, Abort ? Object.assign({}, Init || {}, { signal: Abort.signal }) : Init).then(function(Response) {
+				bAnswered = true;
+				Progress();
+				StartCounting(Open);
+				// (an HTTP error answer is whole once it came: its body, left unread, is no open fetch for the stall clock)
+				if (!Response.body || !Response.ok) { Done(); return Response; }
+				// the body as it arrives: each chunk is progress, and its failure is tagged as the fetch's
+				var Source = Response.body.getReader();
+				var Body = new ReadableStream({
+					pull: async function(Controller) {
+						var Part;
+						try { Part = await Source.read(); } catch (Failure) { Done(); BodyFailure = Tag(Failure); throw BodyFailure; }
+						if (Part.done) { Done(); Controller.close(); return; }
+						Progress();
+						Controller.enqueue(Part.value);
+					},
+					cancel: function(Reason) { Done(); return Source.cancel(Reason); }
+				});
+				return { ok: Response.ok, status: Response.status, type: Response.type, url: Response.url, headers: Response.headers, body: Body,
+					// (the worker's own Response class; its rejection is the body's tagged failure: Chromium rejects it with a new
+					// "TypeError: Failed to fetch" that has lost the cut or stall it came from)
+					arrayBuffer: function() { return new self.Response(Body).arrayBuffer().catch(function(Failure) { throw BodyFailure || Tag(Failure); }); } };
+			}, function(Failure) {
+				Done();
+				throw Tag(Failure);
+			});
+		};
 		var Utf8 = function(Address) {
 			var Bytes = new Uint8Array(Memory.buffer);
 			var End = Address;
@@ -81,7 +158,16 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			var Start = function(Index) {
 				var Url = Utf8(Spec[Index * 5]);
 				var Offset = Spec[Index * 5 + 1], Size = Spec[Index * 5 + 2], First = Spec[Index * 5 + 3], Count = Spec[Index * 5 + 4];
-				fetch(Url, { headers: { "Range": "bytes=" + Offset + "-" + (Offset + Size - 1) } }).then(function(Response) {
+				// (an open fetch of the worker's stall clock, as a file read's: its bytes keep the clock from running out for the file
+				// reads that wait behind it; it is not aborted by that clock, the dispatcher's batch keeps its own time limit)
+				var Close = function() { var At = OpenFetches.indexOf(Open); if (At >= 0) OpenFetches.splice(At, 1); };
+				// (a range that stalls leaves the clock: the file reads after it get their own 20 s, not a clock already run out)
+				var Open = { Counting: false, Stall: function() { Close(); } };
+				OpenFetches.push(Open);
+				if (!bControlled) StartCounting(Open);
+				fetch(Url, { headers: { "Range": "bytes=" + Offset + "-" + (Offset + Size - 1) } }).then(async function(Response) {
+					Progress();
+					StartCounting(Open);
 					if (Response.status !== 206) {
 						if (Response.body) Response.body.cancel();
 						throw new Error("status " + Response.status);
@@ -94,8 +180,20 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 						console.error("LogIoDispatcher: Error: range read " + Url + " asked bytes " + Offset + "-" + (Offset + Size - 1) + ", the host answered " + Answered);
 						throw new Error("Content-Range " + Answered);
 					}
-					return Response.arrayBuffer();
-				}).then(function(Data) {
+					if (!Response.body) return new ArrayBuffer(0);
+					// read as it arrives: each piece is progress
+					var Reader = Response.body.getReader(), Pieces = [], Received = 0;
+					for (;;) {
+						var Part = await Reader.read();
+						if (Part.done) break;
+						if (Part.value.byteLength > 0) Progress();
+						Pieces.push(Part.value);
+						Received += Part.value.byteLength;
+					}
+					var Whole = new Uint8Array(Received), At = 0;
+					for (var Piece = 0; Piece < Pieces.length; ++Piece) { Whole.set(Pieces[Piece], At); At += Pieces[Piece].byteLength; }
+					return Whole.buffer;
+				}).finally(Close).then(function(Data) {
 					if (Data.byteLength !== Size) throw new Error("got " + Data.byteLength + " of " + Size + " bytes");
 					if (Atomics.load(new Int32Array(Memory.buffer, Request.Generation, 1), 0) !== Request.Expected) return Settle(Index, false);
 					var Targets = new Float64Array(Memory.buffer, Request.Dests, (First + Count) * 2);
@@ -138,7 +236,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 		var FirstFetch = async function(Url, ChunkSize) {
 			var SizeOnly = Url.split(/[?#]/)[0].toLowerCase().endsWith(".ucas");
 			var Asked = "bytes=0-" + (SizeOnly ? 0 : ChunkSize * 2 - 1);
-			var First = await fetch(Url, { headers: { "Range": Asked } });
+			var First = await Fetch(Url, { headers: { "Range": Asked } });
 			var Size = NaN, Data, Total, bNoRanges = false;
 			if (First.status === 416) {
 				// A range past the end gets the bytes up to it (RFC 9110); a host that refuses it instead still says the size
@@ -154,7 +252,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 				// bytes=0-0 lies inside any file that isn't empty, so a host refusing it refuses ranges: read the container whole
 				if (Size > 0 && SizeOnly) return { Size: Size, Chunks: [], ChunkSize: ChunkSize, NoRanges: true };
 				var Again = Size > 0 && Size < ChunkSize * 2 ? "bytes=0-" + (Size - 1) : "";
-				First = await fetch(Url, Again ? { headers: { "Range": Again } } : {});
+				First = await Fetch(Url, Again ? { headers: { "Range": Again } } : {});
 				if (Again && First.status === 200) {
 					// the host ignored the range inside the file: that is the whole file
 					Again = "";
@@ -163,7 +261,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 					if (First.body) First.body.cancel();
 					console.warn("WasmFS fetch: " + Url + " refused bytes=0-" + (Size - 1) + " (status " + First.status + "); reading the whole file");
 					Again = "";
-					First = await fetch(Url, {});
+					First = await Fetch(Url, {});
 				}
 				// the ranged refetch must be a 206, the whole-file one a 200 (not a cached partial answer)
 				if (Again ? First.status !== 206 : First.status !== 200) {
@@ -249,7 +347,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 					return FetchChunks(Url, Info, Offset, Length);
 				}
 				var Work = (async function() {
-					var Whole200 = await fetch(Url);
+					var Whole200 = await Fetch(Url);
 					if (Whole200.status !== 200) {
 						if (Whole200.body) Whole200.body.cancel();
 						console.error("WasmFS fetch: " + Url + " (a host that refuses ranges) got status " + Whole200.status + " for the whole file");
@@ -273,7 +371,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 				}
 				return;
 			}
-			var Response = await fetch(Url, { headers: { "Range": "bytes=" + Start + "-" + (End - 1) } });
+			var Response = await Fetch(Url, { headers: { "Range": "bytes=" + Start + "-" + (End - 1) } });
 			if (!Response.ok) throw Fail(Response.status);
 			var Bytes = new Uint8Array(await Response.arrayBuffer());
 			// Only a 206 starting at Start and covering the range is sliced; a 200 of the whole file is cut to it; else an error.
@@ -296,8 +394,73 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			Atomics.store(Flag, 0, 1);
 			Atomics.notify(Flag, 0);
 		};
-		// Bytes read, or -1 (the file is missing) or -2 (any other failure)
-		var ReadFile = async function(Request) {
+		// UE-413185: a fetch the network broke (the browser's fetch rejected, or the body stopped with a read error, each a TypeError
+		// that Fetch tags) is not a file problem. Answered as one (-2, EBADF), the engine retried it at once, failed the
+		// package load and went on without it: Lyra's game mode then used the null experience class and the worker trapped ("null
+		// function", "memory access out of bounds") behind "The game stopped". Such a read is tried again after 0.25, 0.5, 1 and 2 s;
+		// one that still fails tells the page the connection is gone (its lost-connection card, 'ue-error' kind 'network', once)
+		// and is not answered: its thread waits, so the engine never runs on without the data. A file the host refuses (an HTTP
+		// status, a wrong range) still fails as before
+		var NetworkRetryMs = [250, 500, 1000, 2000];
+		var bNetworkLost = false;
+		var LostFlag = 0;   // the engine's flag (WasmIoWorker.cpp GNetworkLost): set to 1 when the connection is lost
+		var ProbeUrl = "";      // the page's own URL, from the page ('controlled' message): never the starting thread's script
+		var ProbeWaiters = [];  // decisions waiting for it
+		// A fetch another origin refuses (CORS) rejects with the same TypeError as a cut connection, before any response. So once
+		// the retries are spent, a fetch that got no response counts as a lost connection only when the browser is offline or a
+		// HEAD of the page's own URL fails too (no answer within 5 s counts as failed); while the page's host answers, the read is a
+		// file problem and fails as before. A body cut off after its response came is always the network
+		var Reachable = async function() {
+			if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+			if (!ProbeUrl) {
+				// a failure before the page's URL came: its decision waits for it, up to 5 s; still none, the probe is not made and
+				// the connection counts as lost (the behaviour without a probe)
+				var Waited = 0;
+				await Promise.race([new Promise(function(Resolve) { ProbeWaiters.push(Resolve); }),
+					new Promise(function(Resolve) { Waited = setTimeout(Resolve, 5000); })]);
+				clearTimeout(Waited);
+				if (!ProbeUrl) return false;
+			}
+			var Timer = 0;
+			var Abort = typeof AbortController !== "undefined" ? new AbortController() : null;
+			var Late = new Promise(function(Resolve) { Timer = setTimeout(function() { if (Abort) Abort.abort(); Resolve(false); }, 5000); });
+			var Asked = fetch(ProbeUrl, Abort ? { method: "HEAD", cache: "no-store", signal: Abort.signal } : { method: "HEAD", cache: "no-store" })
+				.then(function() { return true; }, function() { return false; });
+			var Reached = await Promise.race([Asked, Late]);
+			clearTimeout(Timer);
+			return Reached;
+		};
+		var NetworkLost = function(Failure) { return !!(Failure && Failure.Network); };   // tagged by Fetch
+		// (Final: no try is left; a request whose earlier try failed on the network ends here whatever its last try failed with)
+		var OnNetworkLost = async function(Request, Failure, Attempt, Again, Final) {
+			Request.NetworkFailure = Failure;
+			Request.bBodyCut = Request.bBodyCut || !Failure.NoResponse;   // (a body cut on any try is the network's, whatever came after)
+			if (!Final && !bNetworkLost && Attempt < NetworkRetryMs.length) {
+				await new Promise(function(Resolve) { setTimeout(Resolve, NetworkRetryMs[Attempt]); });
+				return Again(Request, Attempt + 1);
+			}
+			// (checked again after the probe: another request may have found the connection lost meanwhile, and then this one waits)
+			if (!bNetworkLost && Failure && Failure.NoResponse && !Request.bBodyCut && await Reachable() && !bNetworkLost) {
+				var Which = Request.Url.split(/[?#]/)[0];
+				console.error("WasmFS fetch: " + Which + " failed (" + Failure + ") while the page's host answers: a file problem (another origin's CORS?), not a lost connection");
+				Answer(Request.Reply, -2);
+				return;
+			}
+			if (!bNetworkLost) {
+				bNetworkLost = true;
+				var What = Request.Url.split(/[?#]/)[0] + (Request.Kind === "read" ? " at " + Request.Offset + "+" + Request.Length : " (size)");
+				console.error("LogWasm: Error: the connection to the game server was lost (" + Failure + ", reading " + What + " after " + (Attempt + 1) + " tries): file reads wait from now on");
+				// the engine's thread that waits for a file tells the page (WasmIoWorker.cpp TellNetworkLost): the thread that made this
+				// worker can be a pthread with no window and no free event loop
+				if (LostFlag) {
+					var Lost = new Int32Array(Memory.buffer, LostFlag, 1);
+					Atomics.store(Lost, 0, 1);
+					Atomics.notify(Lost, 0);
+				}
+			}
+		};
+		// Bytes read, or -1 (the file is missing) or -2 (any other failure); no answer once the connection is lost (OnNetworkLost)
+		var ReadFile = async function(Request, Attempt) {
 			try {
 				var Info = await FileInfo(Request.Url, Request.ChunkSize);
 				await FetchChunks(Request.Url, Info, Request.Offset, Request.Length);
@@ -311,13 +474,19 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 				}
 				Answer(Request.Reply, Math.max(0, Length));
 			} catch (Failure) {
+				if (NetworkLost(Failure)) return OnNetworkLost(Request, Failure, Attempt || 0, ReadFile);
+				// a retry of a read the network broke that then fails otherwise (a body cut short, then a plain error): still the network's
+				if (Request.NetworkFailure) return OnNetworkLost(Request, Request.NetworkFailure, Attempt || 0, ReadFile, true);
 				Answer(Request.Reply, Failure && Failure.Status === 404 ? -1 : -2);
 			}
 		};
-		var FileSize = async function(Request) {
+		var FileSize = async function(Request, Attempt) {
 			try {
 				Answer(Request.Reply, (await FileInfo(Request.Url, Request.ChunkSize)).Size);
 			} catch (Failure) {
+				// (a size the network failed is no empty file: answered 0, the engine read a mounted .pak as invalid)
+				if (NetworkLost(Failure)) return OnNetworkLost(Request, Failure, Attempt || 0, FileSize);
+				if (Request.NetworkFailure) return OnNetworkLost(Request, Request.NetworkFailure, Attempt || 0, FileSize, true);
 				Answer(Request.Reply, -2);
 			}
 		};
@@ -325,11 +494,24 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 		onmessage = function(Init) {
 			Memory = Init.data.Memory;
 			Sizes = Init.data.Sizes || {};
+			LostFlag = Init.data.Lost || 0;
+			// (Controlled: given by a test; else whether this worker's fetches go to the page's data cache worker)
+			bControlled = Init.data.Controlled !== undefined ? !!Init.data.Controlled
+				: !!(typeof navigator !== "undefined" && navigator.serviceWorker && navigator.serviceWorker.controller);
 			var Channel = new BroadcastChannel(Init.data.Channel);
 			Channel.onmessage = function(Event) {
 				if (Event.data.Kind === "ranges") FetchRanges(Event.data);
 				else if (Event.data.Kind === "read") ReadFile(Event.data);
 				else if (Event.data.Kind === "size") FileSize(Event.data);
+				else if (Event.data.Kind === "controlled") {
+					bControlled = !!Event.data.Controlled;
+					if (typeof Event.data.Probe === "string" && Event.data.Probe) {
+						ProbeUrl = Event.data.Probe;   // the page's own URL
+						var Waiting = ProbeWaiters;
+						ProbeWaiters = [];
+						for (var Each = 0; Each < Waiting.length; ++Each) Waiting[Each]();
+					}
+				}
 			};
 			var Flag = new Int32Array(Memory.buffer, Init.data.Ready, 1);
 			Atomics.store(Flag, 0, 1);
@@ -352,7 +534,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 				try { Sizes[new URL(Entry.url, location.href).href] = Entry.size; } catch (Failure) {}
 			}
 		}
-		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes });
+		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes, Lost: Lost });
 		Module["ueIoWorker"] = IoWorker;
 		return ChannelNumber;
 	} catch (Failure) {
@@ -387,10 +569,26 @@ namespace UE::WasmIoWorker
 	{
 		std::atomic<int32> GReady{0};
 		int32 GChannel = 0;
+		/** 1 once the IO worker found the connection lost, 2 once the page was told (TellNetworkLost) */
+		std::atomic<int32> GNetworkLost{0};
 
 		void CreateOnMainThread(void* Arg)
 		{
-			*static_cast<int32*>(Arg) = WasmIoWorker_Create(double(UPTRINT(&GReady)));
+			*static_cast<int32*>(Arg) = WasmIoWorker_Create(double(UPTRINT(&GReady)), double(UPTRINT(&GNetworkLost)));
+		}
+
+		/** The page's lost-connection card ('ue-error' kind network, wasm-play.js), once, from the browser main thread */
+		void TellNetworkLost()
+		{
+			int32 Found = 1;
+			if (GNetworkLost.compare_exchange_strong(Found, 2))
+			{
+				MAIN_THREAD_ASYNC_EM_ASM({
+					if (typeof window !== "undefined" && window.dispatchEvent) {
+						window.dispatchEvent(new CustomEvent("ue-error", { detail: { kind: "network", message: "TypeError: Failed to fetch (a game file read after the start)" } }));
+					}
+				});
+			}
 		}
 	}
 
@@ -416,6 +614,27 @@ namespace UE::WasmIoWorker
 				emscripten_futex_wait(&GReady, 0, 1000.0);
 			}
 			GChannel = Channel;
+			// From the page (the browser main thread), on the IO worker's channel: the page's own URL, which the worker asks with a HEAD
+			// to tell a lost connection from a refused file (this thread's location can be a pthread's script); and whether the game's
+			// data cache worker (sw.js beside the page, as wasm-loader.js registers it) answers its fetches, now and on each change of
+			// the page's controller (a dedicated worker in Chromium has no navigator.serviceWorker; another service worker on the
+			// origin does not count)
+			MAIN_THREAD_ASYNC_EM_ASM({
+				if (typeof BroadcastChannel === "undefined" || typeof location === "undefined") return;
+				var Name = "ue-io-" + $0;
+				var Page = String(location.href).split("#")[0];
+				var Container = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
+				var Ours = function() {
+					var Controller = Container && Container.controller;
+					if (!Controller) return false;
+					try { return String(Controller.scriptURL).split("?")[0] === new URL("sw.js", Page).href.split("?")[0]; } catch (Failure) { return false; }
+				};
+				var Tell = function() {
+					try { new BroadcastChannel(Name).postMessage({ Kind: "controlled", Controlled: Ours(), Probe: Page }); } catch (Failure) {}
+				};
+				Tell();
+				if (Container) Container.addEventListener("controllerchange", Tell);
+			}, Channel);
 			return true;
 		}();
 		return bStarted;
@@ -449,6 +668,11 @@ namespace UE::WasmIoWorker
 			// No time limit, like the WasmFS proxy thread this replaces: a read has nowhere else to come from
 			while (Reply.Flag.load() == 0)
 			{
+				// a read the worker holds because the connection is lost: the page is told from here (TellNetworkLost)
+				if (GNetworkLost.load() == 1)
+				{
+					TellNetworkLost();
+				}
 				emscripten_futex_wait(&Reply.Flag, 0, 1000.0);
 			}
 			return Reply.Result;
