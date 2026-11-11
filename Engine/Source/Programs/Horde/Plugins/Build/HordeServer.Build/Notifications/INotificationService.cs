@@ -106,6 +106,17 @@ namespace HordeServer.Notifications
 		Task<bool> UpdateSubscriptionsAsync(NotificationTriggerId triggerId, ClaimsPrincipal user, bool? email, bool? slack, CancellationToken cancellationToken);
 
 		/// <summary>
+		/// Updates a user's subscription to a trigger. For a caller that has already decided which user to subscribe, such as
+		/// a service account that started a job on behalf of that user.
+		/// </summary>
+		/// <param name="triggerId">The trigger to subscribe to</param>
+		/// <param name="userId">The user to subscribe</param>
+		/// <param name="email">Whether to receive email notifications</param>
+		/// <param name="slack">Whether to receive Slack notifications</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		Task UpdateSubscriptionsAsync(NotificationTriggerId triggerId, UserId userId, bool? email, bool? slack, CancellationToken cancellationToken);
+
+		/// <summary>
 		/// Gets the current subscriptions for a user
 		/// </summary>
 		/// <param name="triggerId"></param>

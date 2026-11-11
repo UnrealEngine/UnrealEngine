@@ -16,6 +16,7 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Auditing;
 using HordeServer.Commits;
@@ -184,6 +185,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("CodeChange", codeCommitId?.ToString());
 			span.SetAttribute("PreflightChange", options.PreflightCommitId?.ToString());
 			span.SetAttribute("StartedByUserId", options.StartedByUserId.ToString());
+			span.SetAttribute("StartedViaUserId", options.StartedViaUserId.ToString());
 			span.SetAttribute("Priority", options.Priority.ToString());
 			span.SetAttribute("ShowUgsBadges", options.ShowUgsBadges);
 			span.SetAttribute("NotificationChannel", options.NotificationChannel ?? "null");
@@ -229,7 +231,15 @@ namespace HordeServer.Jobs
 
 			await _jobTaskSource.UpdateUgsBadgesAsync(newJob, graph, new List<(LabelState, LabelOutcome)>(), cancellationToken);
 
-			if (options.StartedByUserId != null)
+			if (options.StartedViaUserId != null)
+			{
+				_logger.LogInformation("Job {JobId} started by {StartedViaUserId} for {StartedByUserId}", newJob.Id, options.StartedViaUserId, options.StartedByUserId);
+				_jobs.JobAudit(newJob.Id, "Job started by {StartedViaUserId} for {StartedByUserId}", options.StartedViaUserId, options.StartedByUserId);
+			}
+
+			// The pinned jobs and the template options are the user's own. A job that a service account started for them, as a
+			// user it named or as its owner, leaves both alone.
+			if (options.StartedByUserId != null && options.StartedViaUserId == null)
 			{
 				await _userCollection.UpdateSettingsAsync(options.StartedByUserId.Value, addPinnedJobIds: new[] { newJob.Id }, templateOptions: new UpdateUserJobTemplateOptions { StreamId = streamConfig.Id, TemplateId = templateRefId, TemplateHash = templateHash.ToString(), Arguments = options.Arguments }, cancellationToken: cancellationToken);
 			}
@@ -271,6 +281,12 @@ namespace HordeServer.Jobs
 				}
 				if (job.StartedByUserId != newJob.StartedByUserId)
 				{
+					continue;
+				}
+				if (job.StartedViaUserId != newJob.StartedViaUserId)
+				{
+					// A job that a service account started on behalf of a user only replaces that service account's earlier job for the
+					// same user. It does not abort a job the user started themselves, which the service account may not be allowed to do.
 					continue;
 				}
 				if (String.Join(",", job.Arguments) != String.Join(",", newJob.Arguments))
@@ -1070,21 +1086,23 @@ namespace HordeServer.Jobs
 						(JobStepState state, JobStepOutcome outcome) = job.GetTargetState();
 						if (state == JobStepState.Completed)
 						{
-							if (job.AutoSubmit && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
+							// A job that a service account started on behalf of a user it named is never submitted automatically. The requests that
+							// would set the flag on one are refused; this is the last line of defence.
+							if (job.AutoSubmit && !job.IsStartedOnBehalfOfUser() && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
 							{
 								job = await AutoSubmitChangeAsync(streamConfig, job, graph, cancellationToken);
 							}
-							else if (job.StartedByUserId.HasValue && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
+							else if (job.GetActingUserId() is UserId actingUserId && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
 							{
 								// Only tag P4 changelists (numeric preflight commit IDs), not hash-based revisions
 								int? p4Change = job.PreflightCommitId?.TryGetPerforceChange();
 								if (p4Change != null)
 								{
-									IUserSettings settings = await _userCollection.GetSettingsAsync(job.StartedByUserId.Value, cancellationToken);
+									IUserSettings settings = await _userCollection.GetSettingsAsync(actingUserId, cancellationToken);
 									if (settings.AlwaysTagPreflightCL)
 									{
-										_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
-										_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+										_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, actingUserId);
+										_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, actingUserId);
 										await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, p4Change.Value, x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
 									}
 								}
@@ -1357,6 +1375,18 @@ namespace HordeServer.Jobs
 					CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 					options.PreflightCommitId = newJob.PreflightCommitId;
 					options.PreflightDescription = newJob.PreflightDescription;
+
+					// A job that a service account started on behalf of a user it named is never submitted automatically. The job that
+					// it chains preflights the same change, so it carries the same claim, and so does any job chained after that one.
+					foreach (IAclClaim claim in newJob.Claims)
+					{
+						if (String.Equals(claim.Type, HordeClaimTypes.OnBehalfOf, StringComparison.OrdinalIgnoreCase))
+						{
+							options.Claims.Add(new AclClaimConfig(claim.Type, claim.Value));
+							_jobs.JobAudit(chainedJobId, "Chained from job {JobId}, which was started on behalf of user {UserId}. This job is subject to the same restrictions.", newJob.Id, claim.Value);
+						}
+					}
+
 					template.GetDefaultParameters(options.Parameters, true);
 					template.GetArgumentsForParameters(options.Parameters, options.Arguments);
 

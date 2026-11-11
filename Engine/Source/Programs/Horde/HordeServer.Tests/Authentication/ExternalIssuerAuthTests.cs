@@ -14,6 +14,7 @@ using EpicGames.Horde.Acls;
 using EpicGames.Horde.Users;
 using HordeServer.Acls;
 using HordeServer.Authentication;
+using HordeServer.Configuration;
 using HordeServer.Plugins;
 using HordeServer.Server;
 using HordeServer.ServiceAccounts;
@@ -174,6 +175,19 @@ namespace HordeServer.Tests.Authentication
 			Assert.AreEqual(s_userId.ToString(), principal.FindFirst(HordeClaimTypes.UserId)!.Value);
 			Assert.AreEqual(HordeClaimTypes.CurrentVersion, principal.FindFirst(HordeClaimTypes.Version)!.Value);
 			Assert.IsNull(principal.FindFirst(HordeClaimTypes.ExternalRole));
+		}
+
+		[TestMethod]
+		public async Task AuthenticatedPrincipalIsRecognisedAsAServiceAccountAsync()
+		{
+			// The on-behalf-of header is only honoured for a principal that an external issuer authenticated, which is told by the
+			// authentication type that the handler gives the identity
+			AuthenticateResult result = await AuthenticateAsync($"Bearer {CreateToken(NewSubject())}");
+			Assert.IsTrue(result.Succeeded, result.Failure?.Message);
+
+			ClaimsPrincipal? serviceAccount = OnBehalfOf.FindServiceAccount(result.Principal!);
+			Assert.IsNotNull(serviceAccount);
+			Assert.AreEqual(s_userId, serviceAccount.GetUserId());
 		}
 
 		[TestMethod]
@@ -697,6 +711,160 @@ namespace HordeServer.Tests.Authentication
 		}
 
 		[TestMethod]
+		public void ExternalRoleCanStartJobsOnBehalfOfAUser()
+		{
+			// Starting a job for a named user is not impersonation: the job is attributed to the user, and the service account's own
+			// permissions still decide what may be started. The actions belong to the Build plugin, which this project does not
+			// reference, so they are named here.
+			ExternalRoleConfig role = new ExternalRoleConfig { Id = "bots", Owner = "Owner", Members = ["corp:team.bot-bot"] };
+			AclAction[] actions = [new AclAction("CreateJob"), new AclAction("CreateJobOnBehalfOf")];
+			Assert.IsFalse(actions.Any(x => ExternalRoleConfig.ReservedActions.Contains(x)));
+			CreateGlobalConfigWithAcl([role], new AclEntryConfig(new AclClaimConfig(HordeClaimTypes.ExternalRole, "bots"), [.. actions]));
+
+			// Acting as another principal stays reserved
+			AclEntryConfig impersonate = new AclEntryConfig(new AclClaimConfig(HordeClaimTypes.ExternalRole, "bots"), [.. actions, ServerAclAction.Impersonate]);
+			Assert.ThrowsExactly<InvalidOperationException>(() => CreateGlobalConfigWithAcl([role], impersonate));
+		}
+
+		static Mock<ILogger> CreateLogger()
+		{
+			Mock<ILogger> logger = new Mock<ILogger>();
+			logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+			return logger;
+		}
+
+		static void VerifyWarning(Mock<ILogger> logger, string text, Times times)
+			=> logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains(text, StringComparison.Ordinal)), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+
+		[TestMethod]
+		public async Task OwnerOfAnAccountIsAddedToThePrincipalAsync()
+		{
+			// The owner comes from the global config. The job controller reads it from the principal to decide who a job that
+			// the account starts is recorded as started by.
+			string subject = NewSubject();
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.ExternalAccounts = [new ExternalAccountConfig { Subject = $"corp:{subject}", Owner = "jane.doe" }];
+			globalConfig.PostLoad(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], []);
+
+			// A claim of that type in the token is not what sets it
+			Claim[] extraClaims = [new Claim(HordeClaimTypes.ExternalOwner, "someone.else")];
+
+			AuthenticateResult result = await AuthenticateAsync($"Bearer {CreateToken(subject, extraClaims: extraClaims)}", globalConfig: globalConfig);
+			Assert.IsTrue(result.Succeeded, result.Failure?.Message);
+			CollectionAssert.AreEqual(new[] { "jane.doe" }, result.Principal!.FindAll(HordeClaimTypes.ExternalOwner).Select(x => x.Value).ToArray());
+			Assert.IsTrue(OnBehalfOf.TryFindOwnedAccount(result.Principal!, s_userId, out ClaimsIdentity? account, out string? ownerLogin));
+			Assert.AreEqual("jane.doe", ownerLogin);
+			Assert.AreSame(result.Principal!.Identity, account);
+
+			// An account with no entry has no owner, whatever its token says
+			result = await AuthenticateAsync($"Bearer {CreateToken(NewSubject(), extraClaims: extraClaims)}", globalConfig: globalConfig);
+			Assert.IsTrue(result.Succeeded, result.Failure?.Message);
+			Assert.IsNull(result.Principal!.FindFirst(HordeClaimTypes.ExternalOwner));
+			Assert.IsFalse(OnBehalfOf.TryFindOwnedAccount(result.Principal!, s_userId, out _, out _));
+		}
+
+		[TestMethod]
+		public async Task ExternalAccountsAreReadFromTheConfigFileAsync()
+		{
+			// The section as the documentation shows it, read the way the server reads its config files
+			const string Json = """
+				{
+					"externalAccounts": [
+						{ "subject": "corp:bot", "owner": "jane.doe" }
+					],
+					"externalRoles": [
+						{ "id": "build-automation", "owner": "Build team", "members": [ "corp:bot" ] }
+					]
+				}
+				""";
+
+			InMemoryConfigSource source = new InMemoryConfigSource();
+			Uri uri = new Uri("memory:///globals.json");
+			source.Add(uri, Encoding.UTF8.GetBytes(Json));
+
+			ConfigContext context = new ConfigContext(JsonUtils.DefaultSerializerOptions, new Dictionary<string, IConfigSource> { ["memory"] = source }, NullLogger.Instance);
+			GlobalConfig globalConfig = await context.ReadAsync<GlobalConfig>(uri, CancellationToken.None);
+			globalConfig.PostLoad(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], []);
+
+			Assert.AreEqual("jane.doe", globalConfig.FindExternalAccountOwner("corp:bot"));
+			Assert.AreEqual(1, globalConfig.FindExternalRolesForSubject("corp:bot").Count);
+
+			// The owner of the role is a different thing, and is not what jobs are attributed to
+			Assert.AreEqual("Build team", globalConfig.ExternalRoles[0].Owner);
+		}
+
+		[TestMethod]
+		public void ExternalAccountValidation()
+		{
+			static GlobalConfig Load(params ExternalAccountConfig[] accounts)
+			{
+				GlobalConfig globalConfig = new GlobalConfig();
+				globalConfig.ExternalAccounts = accounts.ToList();
+				globalConfig.PostLoad(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], []);
+				return globalConfig;
+			}
+
+			GlobalConfig valid = Load(new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "jane.doe" }, new ExternalAccountConfig { Subject = "corp:team.bot-b", Owner = "jane.doe" });
+			Assert.AreEqual("jane.doe", valid.FindExternalAccountOwner("corp:team.bot-a"));
+			Assert.AreEqual("jane.doe", valid.FindExternalAccountOwner("corp:team.bot-b"));
+
+			// Subjects are matched exactly, as role members are
+			Assert.IsNull(valid.FindExternalAccountOwner("corp:TEAM.bot-a"));
+			Assert.IsNull(valid.FindExternalAccountOwner("corp:team.bot-c"));
+
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Owner = "jane.doe" }));
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a" }));
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "  " }));
+
+			// Subjects and logins are matched exactly, so a stray space is refused rather than left to match nothing
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = " jane.doe" }));
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a ", Owner = "jane.doe" }));
+
+			// An account is owned by a person, not by another account
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "corp:team.bot-b" }));
+
+			// One owner for each account
+			Assert.ThrowsExactly<InvalidOperationException>(() => Load(new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "jane.doe" }, new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "john.doe" }));
+
+			// A list written as null in the config file is an empty one
+			GlobalConfig empty = new GlobalConfig();
+			empty.ExternalAccounts = null!;
+			empty.PostLoad(new ServerSettings(), [], []);
+			Assert.IsNull(empty.FindExternalAccountOwner("corp:team.bot-a"));
+		}
+
+		[TestMethod]
+		public void AccountWithoutAnOwnerIsWarnedAbout()
+		{
+			Mock<ILogger> logger = CreateLogger();
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.ExternalRoles = [new ExternalRoleConfig { Id = "bots", Owner = "Build team", Members = ["corp:team.bot-a", "corp:team.bot-b"] }];
+			globalConfig.ExternalAccounts = [new ExternalAccountConfig { Subject = "corp:team.bot-a", Owner = "jane.doe" }, new ExternalAccountConfig { Subject = "typo:team.bot-c", Owner = "jane.doe" }];
+			globalConfig.PostLoad(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], [], logger.Object);
+
+			// An account that holds a role and has no owner starts jobs as itself, which nothing else would point out
+			VerifyWarning(logger, "'corp:team.bot-b' holds a role and has no owner", Times.Once());
+			VerifyWarning(logger, "'corp:team.bot-a' holds a role and has no owner", Times.Never());
+
+			// Neither mistake stops the config loading
+			VerifyWarning(logger, "External account 'typo:team.bot-c' does not start with the subject prefix", Times.Once());
+			Assert.AreEqual("jane.doe", globalConfig.FindExternalAccountOwner("corp:team.bot-a"));
+		}
+
+		[TestMethod]
+		public void AnEntryForTheOwnerOfAnAccountCannotGrantAReservedAction()
+		{
+			// Every account that a user owns carries a claim with that user's login. An entry that matched it would grant
+			// its actions to those accounts.
+			AclEntryConfig entry = new AclEntryConfig(new AclClaimConfig(HordeClaimTypes.ExternalOwner, "jane.doe"), [ServerAclAction.IssueBearerToken]);
+			Assert.ThrowsExactly<InvalidOperationException>(() => CreateGlobalConfigWithAcl(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], entry));
+
+			// Other actions can be granted that way
+			CreateGlobalConfigWithAcl(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], new AclEntryConfig(new AclClaimConfig(HordeClaimTypes.ExternalOwner, "jane.doe"), [ViewAction]));
+		}
+
+		[TestMethod]
 		public void ExternalRoleMembersMatchExactly()
 		{
 			GlobalConfig globalConfig = CreateGlobalConfig([new ExternalRoleConfig { Id = "bots", Owner = "Owner", Members = ["corp:org.bot"] }]);
@@ -716,8 +884,8 @@ namespace HordeServer.Tests.Authentication
 			globalConfig.PostLoad(new ServerSettings { ExternalIssuers = [CreateIssuerConfig()] }, [], [], logger.Object);
 
 			// A mistake in a role must not stop the config loading, but it must not be silent either
-			logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("typo:team.bot-b", StringComparison.Ordinal)), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
-			logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("corp:team.bot-a", StringComparison.Ordinal)), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
+			logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("lists member 'typo:team.bot-b'", StringComparison.Ordinal)), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+			logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("lists member 'corp:team.bot-a'", StringComparison.Ordinal)), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Never);
 			Assert.AreEqual(1, globalConfig.FindExternalRolesForSubject("typo:team.bot-b").Count);
 		}
 

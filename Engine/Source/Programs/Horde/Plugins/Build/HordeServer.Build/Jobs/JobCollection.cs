@@ -85,6 +85,7 @@ namespace HordeServer.Jobs
 			ContentHash? IJob.TemplateHash => _document.TemplateHash;
 			ContentHash IJob.GraphHash => _document.GraphHash;
 			UserId? IJob.StartedByUserId => _document.StartedByUserId;
+			UserId? IJob.StartedViaUserId => _document.StartedViaUserId;
 			UserId? IJob.AbortedByUserId => _document.AbortedByUserId;
 			string? IJob.CancellationReason => _document.CancellationReason;
 
@@ -473,6 +474,9 @@ namespace HordeServer.Jobs
 			public UserId? StartedByUserId { get; set; }
 
 			[BsonIgnoreIfNull]
+			public UserId? StartedViaUserId { get; set; }
+
+			[BsonIgnoreIfNull]
 			public BisectTaskId? StartedByBisectTaskId { get; set; }
 
 			[BsonIgnoreIfNull, BsonElement("StartedByUser")]
@@ -622,6 +626,7 @@ namespace HordeServer.Jobs
 				PreflightCommitId = options.PreflightCommitId;
 				PreflightDescription = options.PreflightDescription;
 				StartedByUserId = options.StartedByUserId;
+				StartedViaUserId = options.StartedViaUserId;
 				StartedByBisectTaskId = options.StartedByBisectTaskId;
 				Priority = options.Priority ?? Priority.Normal;
 				AutoSubmit = options.AutoSubmit ?? false;
@@ -894,6 +899,7 @@ namespace HordeServer.Jobs
 			indexes.Add(keys => keys.Ascending(x => x.PreflightChange));
 			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.CreateTimeUtc)));
 			indexes.Add(keys => keys.Ascending(x => x.StartedByUserId));
+			indexes.Add(MongoIndex.Create<JobDocument>(keys => keys.Ascending(x => x.StartedViaUserId), sparse: true));
 			indexes.Add(keys => keys.Descending(x => x.SchedulePriority));
 			indexes.Add(_startedByBisectTaskIdIndex = MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.StartedByBisectTaskId), sparse: true));
 			_jobs = mongoService.GetCollection<JobDocument>("Jobs", indexes);
@@ -1056,6 +1062,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("PreflightCommitId", options.PreflightCommitId?.ToString());
 			span.SetAttribute("PreflightStartedByUser", options.PreflightStartedByUser?.ToString());
 			span.SetAttribute("StartedByUser", options.StartedByUser?.ToString());
+			span.SetAttribute("StartedViaUser", options.StartedViaUser?.ToString());
 			span.SetAttribute("MinCreateTime", options.MinCreateTime);
 			span.SetAttribute("MaxCreateTime", options.MaxCreateTime);
 			span.SetAttribute("Target", options.Target);
@@ -1300,6 +1307,12 @@ namespace HordeServer.Jobs
 				{
 					filter &= filterBuilder.Eq(x => x.StartedByUserId, options.StartedByUser);
 				}
+			}
+			if (options.StartedViaUser != null)
+			{
+				// The index on this field is sparse, and some databases only use a sparse index for a query that tests for the field
+				filter &= filterBuilder.Exists(x => x.StartedViaUserId);
+				filter &= filterBuilder.Eq(x => x.StartedViaUserId, options.StartedViaUser);
 			}
 			if (options.MinCreateTime != null)
 			{

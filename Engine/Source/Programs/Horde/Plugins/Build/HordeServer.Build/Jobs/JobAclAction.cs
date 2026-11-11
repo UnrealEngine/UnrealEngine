@@ -15,6 +15,11 @@ namespace HordeServer.Jobs
 		public static AclAction CreateJob { get; } = new AclAction("CreateJob");
 
 		/// <summary>
+		/// Lets a service account from an external issuer name the user a new job is started for. The job is attributed to that user; the service account still needs CreateJob, and the job runs with the service account's permissions.
+		/// </summary>
+		public static AclAction CreateJobOnBehalfOf { get; } = new AclAction("CreateJobOnBehalfOf");
+
+		/// <summary>
 		/// Rename a job, modify its priority, etc...
 		/// </summary>
 		public static AclAction UpdateJob { get; } = new AclAction("UpdateJob");

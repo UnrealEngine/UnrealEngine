@@ -77,7 +77,7 @@ const AutosubmitInfo: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ jobDe
             <Stack style={{ paddingTop: 8 }}>
                <Checkbox label={`Automatically submit changelist ${preflightCL} upon preflight success`}
                   checked={state.autoSubmit}
-                  disabled={state.inflight || (jobData.startedByUserInfo?.id !== dashboard.userId)}
+                  disabled={state.inflight || (jobData.startedByUserInfo?.id !== dashboard.userId) || !!jobData.startedViaUserInfo}
                   onChange={(ev, checked) => {
 
                      const value = !!checked;

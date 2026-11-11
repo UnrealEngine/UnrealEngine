@@ -297,6 +297,12 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect")]
 		public async Task<ActionResult<CreateBisectTaskResponse>> CreateAsync([FromBody] CreateBisectTaskRequest create, CancellationToken cancellationToken = default)
 		{
+			// A bisect task starts jobs, which a job that was started on behalf of a user may not do
+			if (OnBehalfOf.IsFromJobStartedOnBehalfOf(User))
+			{
+				return Forbid("A job that was started on behalf of a user, or chained from one, cannot start a bisect task");
+			}
+
 			if (_staticConfig.Value.DisableBisection)
 			{
 				return BadRequest("Bisection is currently disabled");
@@ -421,6 +427,12 @@ namespace HordeServer.Jobs.Bisect
 		[Route("/api/v1/bisect/{bisectTaskId}")]
 		public async Task<ActionResult> UpdateAsync([FromRoute] BisectTaskId bisectTaskId, [FromBody] UpdateBisectTaskRequest request, CancellationToken cancellationToken)
 		{
+			// Restarting a task, or changing the commits and jobs it considers, also leads to jobs being started
+			if (OnBehalfOf.IsFromJobStartedOnBehalfOf(User))
+			{
+				return Forbid("A job that was started on behalf of a user, or chained from one, cannot change a bisect task");
+			}
+
 			if (_staticConfig.Value.DisableBisection)
 			{
 				return BadRequest("Bisection is currently disabled");

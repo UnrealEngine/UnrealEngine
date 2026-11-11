@@ -99,6 +99,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` | Ability to start new jobs |
+| `CreateJobOnBehalfOf` | Lets a service account from an external issuer name the user a new job is started for. The job is attributed to that user; the service account still needs CreateJob, and the job runs with the service account's permissions. |
 | `UpdateJob` | Rename a job, modify its priority, etc... |
 | `DeleteJob` | Delete a job properties |
 | `ExecuteJob` | Allows updating a job metadata (name, changelist number, step properties, new groups, job states, etc...). Typically granted to agents. Not user facing. |
@@ -227,6 +228,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -398,6 +400,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -569,6 +572,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -740,6 +744,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -917,6 +922,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -1107,6 +1113,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -1303,6 +1310,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |
@@ -1506,6 +1514,7 @@
 | Name | Description |
 | ---- | ----------- |
 | `CreateJob` |  |
+| `CreateJobOnBehalfOf` |  |
 | `UpdateJob` |  |
 | `DeleteJob` |  |
 | `ExecuteJob` |  |

@@ -139,6 +139,12 @@ namespace HordeServer.Users
 		}
 
 		/// <inheritdoc/>
+		public Task<IReadOnlyList<IUser>> FindUsersByEmailAsync(string email, int maxResults, CancellationToken cancellationToken)
+		{
+			return Task.FromResult<IReadOnlyList<IUser>>(Array.Empty<IUser>());
+		}
+
+		/// <inheritdoc/>
 		public async Task<IUser> FindOrAddUserByLoginAsync(string login, string? name, string? email, CancellationToken cancellationToken)
 		{
 			ClaimDocument newPrimaryClaim = new ClaimDocument(ClaimTypes.Name, login);

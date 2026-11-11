@@ -17,6 +17,7 @@ Name | Description
 `resolveSecrets` | `boolean`<br>Whether to enable resolving secrets in config properties
 `acl` | [AclConfig](#aclconfig)<br>Access control list
 `externalRoles` | [ExternalRoleConfig](#externalroleconfig)`[]`<br>Roles granted to principals from external issuers (see the ExternalIssuers server setting). ACL entries match a role through the http://epicgames.com/ue/horde/external-role claim.
+`externalAccounts` | [ExternalAccountConfig](#externalaccountconfig)`[]`<br>Service accounts from external issuers, each with the user who owns it. A job that an account starts without naming a user is recorded as started by its owner.
 
 ## ConfigInclude
 
@@ -774,3 +775,12 @@ Name | Description
 `owner` | `string`<br>Team or person accountable for the role and its members
 `claims` | [AclClaimConfig](#aclclaimconfig)`[]`<br>Additional claims granted to members, for example the claims of a service account being migrated. Of Horde's own claim types only role, group, perforce-user and service-account are allowed, since Horde reads the others directly. Neither the admin claim nor a claim that an ACL entry uses to grant one of  is allowed.
 `members` | `string[]`<br>External subjects that hold this role, in the form "{prefix}:{subject}" (see )
+
+## ExternalAccountConfig
+
+A service account from an external issuer, and the user who answers for it
+
+Name | Description
+---- | -----------
+`subject` | `string`<br>The account, as an external subject in the form "{prefix}:{subject}" (see )
+`owner` | `string`<br>Login of the Horde user who owns the account. A job that the account starts without naming a user is recorded as started by the owner, through the account; the account's own permissions still decide what it may start. If no user has this login, the job is recorded as started by the account and a warning is logged.

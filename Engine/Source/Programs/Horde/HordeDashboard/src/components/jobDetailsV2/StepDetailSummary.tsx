@@ -11,6 +11,7 @@ import { getHordeStyling } from '../../styles/Styles';
 import { getBatchText } from '../JobDetailCommon';
 import { JobDataView, JobDetailsV2 } from './JobDetailsViewCommon';
 import { getStepMessageInfo } from './JobDetailsUtils';
+import { escapeMarkdown, getJobStartedByMarkdown } from '../../base/utilities/jobUtils';
 import { SummaryReports } from './SummaryReports';
 
 const sideRail: ISideRailLink = { text: "Summary", url: "rail_step_summary" };
@@ -63,7 +64,7 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
    const text: string[] = [];
 
    if (jobData) {
-      text.push(`Job created by ${jobData.startedByUserInfo ? jobData.startedByUserInfo.name : "scheduler"}`);
+      text.push(`Job created by ${getJobStartedByMarkdown(jobData)}`);
    }
 
    let batchIncluded = false;
@@ -89,7 +90,7 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
 
       let msg = `This is a retry of a [previous step](/job/${jobDetails.jobId!}?step=${pstep.id})`;
       if (pstep.retriedByUserInfo) {
-         msg += ` started by ${pstep.retriedByUserInfo?.name}`;
+         msg += ` started by ${escapeMarkdown(pstep.retriedByUserInfo.name)}`;
       }
 
       text.push(msg);
@@ -99,9 +100,9 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
    if (step.retriedByUserInfo) {
       const retryId = jobDetails.getRetryStepId(step.id);
       if (retryId) {
-         text.push(`[Step was retried by ${step.retriedByUserInfo.name}](/job/${jobDetails.jobId!}?step=${retryId})`);
+         text.push(`[Step was retried by ${escapeMarkdown(step.retriedByUserInfo.name)}](/job/${jobDetails.jobId!}?step=${retryId})`);
       } else {
-         text.push(`Step was retried by ${step.retriedByUserInfo.name}`);
+         text.push(`Step was retried by ${escapeMarkdown(step.retriedByUserInfo.name)}`);
       }
    }
 
@@ -110,10 +111,10 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
       let aborted = "";
       if (step.abortedByUserInfo) {
          aborted = "This step was canceled";
-         aborted += ` by ${step.abortedByUserInfo.name}.`;
+         aborted += ` by ${escapeMarkdown(step.abortedByUserInfo.name)}.`;
       } else if (jobData?.abortedByUserInfo) {
          aborted = "The job was canceled";
-         aborted += ` by ${jobData?.abortedByUserInfo.name}.`;
+         aborted += ` by ${escapeMarkdown(jobData.abortedByUserInfo.name)}.`;
       } else {
          aborted = "This step was canceled by Horde";
 

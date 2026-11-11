@@ -8,6 +8,7 @@ import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getNiceTime } from '../../base/utilities/timeUtils';
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
+import { getJobStartedByText } from '../../base/utilities/jobUtils';
 import { SummaryReports } from './SummaryReports';
 import { getHordeStyling } from '../../styles/Styles';
 import dashboard from 'horde/backend/Dashboard';
@@ -101,7 +102,7 @@ export const SummaryPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({ 
 
    const timeStr = getNiceTime(jobData.createTime);
 
-   let jobText = `Job created ${timeStr} by ${jobData.startedByUserInfo ? jobData.startedByUserInfo.name : "scheduler"} and `;
+   let jobText = `Job created ${timeStr} by ${getJobStartedByText(jobData)} and `;
 
    if (jobDetails.aborted) {
       jobText += "was canceled";

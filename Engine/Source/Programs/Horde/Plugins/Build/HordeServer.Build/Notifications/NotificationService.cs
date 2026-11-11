@@ -234,9 +234,15 @@ namespace HordeServer.Notifications
 				return false;
 			}
 
-			INotificationTrigger trigger = await _triggerCollection.FindOrAddAsync(triggerId, cancellationToken);
-			await _triggerCollection.UpdateSubscriptionsAsync(trigger, userId.Value, email, slack, cancellationToken);
+			await UpdateSubscriptionsAsync(triggerId, userId.Value, email, slack, cancellationToken);
 			return true;
+		}
+
+		/// <inheritdoc/>
+		public async Task UpdateSubscriptionsAsync(NotificationTriggerId triggerId, UserId userId, bool? email, bool? slack, CancellationToken cancellationToken)
+		{
+			INotificationTrigger trigger = await _triggerCollection.FindOrAddAsync(triggerId, cancellationToken);
+			await _triggerCollection.UpdateSubscriptionsAsync(trigger, userId, email, slack, cancellationToken);
 		}
 
 		/// <inheritdoc/>
@@ -568,7 +574,7 @@ namespace HordeServer.Notifications
 			{
 				if (job.PreflightCommitId != null)
 				{
-					if (userToNotify.Id != job.StartedByUserId)
+					if (userToNotify.Id != job.GetActingUserId())
 					{
 						continue;
 					}
@@ -712,26 +718,30 @@ namespace HordeServer.Notifications
 			int warnings = job.Batches.Sum(x => x.Steps.Count(y => y.Outcome == JobStepOutcome.Warnings));
 			bool firstFailure = step.Outcome == JobStepOutcome.Failure && failures == 1;
 			bool firstWarning = step.Outcome == JobStepOutcome.Warnings && failures == 0 && warnings == 1;
-			if (job.StartedByUserId.HasValue && !usersToNotify.Any(x => x.Id == job.StartedByUserId))
+
+			// The author is the user that started the job. For a job that is attributed to the owner of a service account it is the
+			// account, so the owner is not sent a message for each job the account starts.
+			UserId? authorUserId = job.GetActingUserId();
+			if (authorUserId.HasValue && !usersToNotify.Any(x => x.Id == authorUserId))
 			{
 				if (firstFailure || firstWarning)
 				{					
-					IUser? authorUser = await _userCollection.GetUserAsync(job.StartedByUserId.Value, cancellationToken);
+					IUser? authorUser = await _userCollection.GetUserAsync(authorUserId.Value, cancellationToken);
 					if (authorUser != null)
 					{
-						_logger.LogInformation("Author {AuthorUserId} is not in notify list but step outcome is {JobStepOutcome}, adding them to the list...", job.StartedByUserId, step.Outcome);
+						_logger.LogInformation("Author {AuthorUserId} is not in notify list but step outcome is {JobStepOutcome}, adding them to the list...", authorUserId, step.Outcome);
 						List<IUser> newUsersToNotify = usersToNotify.ToList();
 						newUsersToNotify.Add(authorUser);
 						usersToNotify = newUsersToNotify;
 					}
 					else
 					{
-						_logger.LogWarning("Author {AuthorUserId} is not in notify list, step outcome is {JobStepOutcome}, though unable to find in user collection", job.StartedByUserId, step.Outcome);
+						_logger.LogWarning("Author {AuthorUserId} is not in notify list, step outcome is {JobStepOutcome}, though unable to find in user collection", authorUserId, step.Outcome);
 					}
 				}
 				else
 				{
-					_logger.LogInformation("Author {AuthorUserId} is not in notify list, step outcome is {JobStepOutcome}, not adding to list with failure count: {JobStepFailures} and warning count: {JobStepWarnings}...", job.StartedByUserId, step.Outcome, failures, warnings);
+					_logger.LogInformation("Author {AuthorUserId} is not in notify list, step outcome is {JobStepOutcome}, not adding to list with failure count: {JobStepFailures} and warning count: {JobStepWarnings}...", authorUserId, step.Outcome, failures, warnings);
 				}
 			}
 
@@ -740,7 +750,7 @@ namespace HordeServer.Notifications
 			{
 				if (job.PreflightCommitId != null)
 				{
-					if (slackUser.Id != job.StartedByUserId)
+					if (slackUser.Id != authorUserId)
 					{
 						continue;
 					}
@@ -869,9 +879,10 @@ namespace HordeServer.Notifications
 					IReadOnlyList<IUser> usersToNotify = await GetUsersToNotifyAsync(eventId, triggerId, fireTrigger, cancellationToken);
 
 					// filter preflight label notifications to only include initiator
-					if (usersToNotify.Count > 0 && job.PreflightCommitId != null && job.StartedByUserId != null)
+					UserId? labelAuthorUserId = job.GetActingUserId();
+					if (usersToNotify.Count > 0 && job.PreflightCommitId != null && labelAuthorUserId != null)
 					{
-						usersToNotify = usersToNotify.Where(x => x.Id == job.StartedByUserId).ToList();
+						usersToNotify = usersToNotify.Where(x => x.Id == labelAuthorUserId).ToList();
 					}
 
 					if (usersToNotify.Count > 0)

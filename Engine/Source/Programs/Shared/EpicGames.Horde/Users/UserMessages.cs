@@ -303,7 +303,8 @@ namespace EpicGames.Horde.Users
 		public string? Email { get; set; }
 
 		/// <summary>
-		/// The user login [DEPRECATED]
+		/// The user login. The dashboard shows it for a service account that started a job on behalf of a user, because unlike
+		/// the name it cannot be chosen by the account.
 		/// </summary>
 		public string? Login { get; set; }
 

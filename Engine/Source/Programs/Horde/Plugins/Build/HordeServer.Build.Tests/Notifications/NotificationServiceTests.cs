@@ -13,6 +13,7 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Configuration;
@@ -59,6 +60,15 @@ namespace HordeServer.Tests.Notifications
 		public List<JobScheduledNotification> JobScheduledNotifications { get; } = new();
 		public int JobScheduledCallCount { get; set; }
 
+		// The step notifications received so far. They arrive on the notification service's thread.
+		public List<JobNotificationInformation> SnapshotJobStepNotifications()
+		{
+			lock (JobStepNotifications)
+			{
+				return JobStepNotifications.ToList();
+			}
+		}
+
 		public Task NotifyJobScheduledAsync(List<JobScheduledNotification> notifications, CancellationToken cancellationToken)
 		{
 			JobScheduledNotifications.AddRange(notifications);
@@ -69,14 +79,20 @@ namespace HordeServer.Tests.Notifications
 		public Task NotifyJobStepCompleteAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
 		{
 			JobNotificationInformation jobNotificationInformation = new JobNotificationInformation(job, batch, step, node, jobStepEventData, usersToNotify);
-			JobStepNotifications.Add(jobNotificationInformation);
+			lock (JobStepNotifications)
+			{
+				JobStepNotifications.Add(jobNotificationInformation);
+			}
 			return Task.CompletedTask;
 		}
 
 		public Task NotifyJobStepAbortedAsync(IEnumerable<IUser>? usersToNotify, IJob job, IJobStepBatch batch, IJobStep step, INode node, List<ILogEventData> jobStepEventData, CancellationToken cancellationToken)
 		{
 			JobNotificationInformation jobNotificationInformation = new JobNotificationInformation(job, batch, step, node, jobStepEventData, usersToNotify);
-			JobStepNotifications.Add(jobNotificationInformation);
+			lock (JobStepNotifications)
+			{
+				JobStepNotifications.Add(jobNotificationInformation);
+			}
 			return Task.CompletedTask;
 		}
 
@@ -185,7 +201,7 @@ namespace HordeServer.Tests.Notifications
 			});
 		}
 
-		async Task<IJob> CreateJobAsync()
+		async Task<IJob> CreateJobAsync(Action<CreateJobOptions>? configure = null)
 		{
 			Mock<ITemplate> templateMock = new Mock<ITemplate>(MockBehavior.Strict);
 			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
@@ -195,6 +211,7 @@ namespace HordeServer.Tests.Notifications
 			CreateJobOptions options = new CreateJobOptions();
 			options.Arguments.Add("-Target=Publish Client");
 			options.Arguments.Add("-Target=Post-Publish Client");
+			configure?.Invoke(options);
 
 			List<NewGroup> newGroups = new List<NewGroup>();
 
@@ -401,6 +418,72 @@ namespace HordeServer.Tests.Notifications
 
 			// Validate that we received our job completion notification
 			await ValidateJobNotificationAsync(fakeSink, job, JobState.Complete);
+		}
+
+		[TestMethod]
+		public async Task OwnerOfAServiceAccountIsNotSentFailuresAsync()
+		{
+			await UpdateGlobalConfigAsync();
+
+			FakeNotificationSink fakeSink = ServiceProvider.GetRequiredService<FakeNotificationSink>();
+
+			NotificationService service = (NotificationService)ServiceProvider.GetRequiredService<INotificationService>();
+			await service._ticker.StartAsync();
+
+			IUser jane = await UserCollection.FindOrAddUserByLoginAsync("jane.doe");
+			IUser bot = await UserCollection.FindOrAddUserByLoginAsync("corp:acme.build-bot");
+
+			// Fails the first step of a new job, and returns the users that were sent the failure
+			async Task<List<UserId>> FailFirstStepAsync(Action<CreateJobOptions> configure)
+			{
+				IJob job = await CreateJobAsync(configure);
+				job = await RunBatchAsync(job, 0);
+				job = await RunStepAsync(job, 0, 0, JobStepOutcome.Failure);
+
+				DateTime endTime = DateTime.Now + TimeSpan.FromSeconds(30.0);
+				while (DateTime.Now < endTime)
+				{
+					// A step is also announced without users, for the channels that follow the job. The one sent to users is the one wanted here.
+					JobNotificationInformation? notification = fakeSink.SnapshotJobStepNotifications().FirstOrDefault(x => x.Job.Id == job.Id && x.UsersToNotify != null);
+					if (notification != null)
+					{
+						return notification.UsersToNotify!.Select(x => x.Id).ToList();
+					}
+					await Task.Delay(100);
+				}
+				Assert.Fail("No step notification was sent");
+				return [];
+			}
+
+			// For a preflight, the users that are sent a failure are narrowed down to the one that the job is acting for. That is
+			// a second place where the choice between the owner and the account is made, so each case is tried with and without one.
+			int preflightChange = 5000;
+			foreach (bool preflight in new[] { false, true })
+			{
+				void Configure(CreateJobOptions options, UserId? startedVia, bool namedUser)
+				{
+					options.StartedByUserId = jane.Id;
+					options.StartedViaUserId = startedVia;
+					if (namedUser)
+					{
+						options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, jane.Id.ToString()));
+					}
+					if (preflight)
+					{
+						options.PreflightCommitId = CommitId.FromPerforceChange(preflightChange++);
+					}
+				}
+
+				// A user is sent the first failure of a job they started
+				CollectionAssert.AreEqual(new[] { jane.Id }, await FailFirstStepAsync(x => Configure(x, null, false)), $"own job, preflight: {preflight}");
+
+				// So is a user that a service account named when it started the job
+				CollectionAssert.AreEqual(new[] { jane.Id }, await FailFirstStepAsync(x => Configure(x, bot.Id, true)), $"job for a named user, preflight: {preflight}");
+
+				// The owner of a service account is not sent the failures of the jobs it starts. They go to the account, as they did
+				// before those jobs were attributed to the owner.
+				CollectionAssert.AreEqual(new[] { bot.Id }, await FailFirstStepAsync(x => Configure(x, bot.Id, false)), $"job attributed to the owner, preflight: {preflight}");
+			}
 		}
 
 		[TestMethod]

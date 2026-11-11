@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Security.Claims;
 using EpicGames.Core;
+using EpicGames.Horde;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
@@ -43,6 +45,7 @@ namespace HordeServer.Jobs
 	/// </summary>
 	[ApiController]
 	[Authorize]
+	[RejectUnsupportedOnBehalfOf]
 	[Route("[controller]")]
 	public class JobsController : HordeControllerBase
 	{
@@ -85,12 +88,21 @@ namespace HordeServer.Jobs
 		}
 
 		/// <summary>
-		/// Creates a new job
+		/// Creates a new job.
+		///
+		/// A service account from an external issuer that holds CreateJobOnBehalfOf for the template may send the
+		/// X-Horde-On-Behalf-Of header (see <see cref="HordeHttpHeaders.OnBehalfOf"/>) with the login or email address of a user.
+		/// The job is then recorded as started by that user, through the service account. The service account's own permissions
+		/// decide whether the job may be created, and the job runs with them.
+		///
+		/// Without the header, a job from a service account that the global config gives an owner is recorded as started by the
+		/// owner, through the service account, when the account may start the job by itself.
 		/// </summary>
 		/// <param name="create">Properties of the new job</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Id of the new job</returns>
 		[HttpPost]
+		[SupportsOnBehalfOf]
 		[Route("/api/v1/jobs")]
 		public async Task<ActionResult<CreateJobResponse>> CreateJobAsync([FromBody] CreateJobRequest create, CancellationToken cancellationToken = default)
 		{
@@ -102,6 +114,13 @@ namespace HordeServer.Jobs
 			if (!streamConfig.Authorize(JobAclAction.CreateJob, User))
 			{
 				return Forbid(JobAclAction.CreateJob, streamConfig.Id);
+			}
+
+			// The token that a job's steps run with carries the claims of whoever started the job. For a job that a service account
+			// started on behalf of a user it also carries this claim, and may not start further jobs.
+			if (OnBehalfOf.IsFromJobStartedOnBehalfOf(User))
+			{
+				return Forbid("A job that was started on behalf of a user, or chained from one, cannot start other jobs");
 			}
 
 			if (create.RunAsScheduler == true && !_buildConfig.Value.Authorize(ServerAclAction.Debug, User))
@@ -121,6 +140,56 @@ namespace HordeServer.Jobs
 			if (!templateRefConfig.Authorize(JobAclAction.CreateJob, User))
 			{
 				return Forbid(JobAclAction.CreateJob, streamConfig.Id);
+			}
+
+			// A service account from an external issuer may name the user that the job is started for
+			ClaimsPrincipal? serviceAccount = null;
+			IUser? onBehalfOfUser = null;
+			if (OnBehalfOf.IsRequested(Request))
+			{
+				serviceAccount = OnBehalfOf.FindServiceAccount(User);
+				if (serviceAccount == null || serviceAccount.GetUserId() == null)
+				{
+					return Forbid("The {Header} header can only be used by a service account from an external issuer", HordeHttpHeaders.OnBehalfOf);
+				}
+
+				// The service account's own permissions decide, even if the request carried a second credential
+				if (!streamConfig.Authorize(JobAclAction.CreateJob, serviceAccount) || !templateRefConfig.Authorize(JobAclAction.CreateJob, serviceAccount))
+				{
+					return Forbid(JobAclAction.CreateJob, streamConfig.Id);
+				}
+				if (!templateRefConfig.Authorize(JobAclAction.CreateJobOnBehalfOf, serviceAccount))
+				{
+					return Forbid("User does not have {Action} permission for template {TemplateId} in stream {StreamId}", JobAclAction.CreateJobOnBehalfOf, templateRefId, streamConfig.Id);
+				}
+
+				if (create.RunAsScheduler == true)
+				{
+					return BadRequest("The {Header} header cannot be used with RunAsScheduler", HordeHttpHeaders.OnBehalfOf);
+				}
+				if (create.AutoSubmit == true)
+				{
+					// Submitting is the user's decision, and they did not make this request
+					return BadRequest("A job that is started on behalf of a user cannot be submitted automatically");
+				}
+
+				// After the permission checks, so that a caller without the permission cannot find out which users exist
+				OnBehalfOfResult onBehalfOf = await OnBehalfOf.ResolveUserAsync(Request, _userCollection, cancellationToken);
+				if (onBehalfOf.User == null)
+				{
+					return BadRequest("{Message}", onBehalfOf.Error ?? String.Empty);
+				}
+				onBehalfOfUser = onBehalfOf.User;
+			}
+
+			// A job that was started on behalf of a user cannot have child jobs
+			if (create.ParentJobId != null)
+			{
+				IJob? parentJob = await _jobService.GetJobAsync(JobId.Parse(create.ParentJobId), cancellationToken);
+				if (parentJob != null && parentJob.IsStartedOnBehalfOfUser())
+				{
+					return BadRequest("Job {JobId} was started on behalf of a user, or chained from such a job, and cannot have child jobs", parentJob.Id);
+				}
 			}
 
 			ITemplate? template = await _templateCollection.GetOrAddAsync(templateRefConfig);
@@ -264,11 +333,35 @@ namespace HordeServer.Jobs
 			options.UpdateIssues = updateIssues;
 			options.ParentJobId = create.ParentJobId == null ? null : JobId.Parse(create.ParentJobId);
 			options.ParentJobStepId = create.ParentJobStepId == null ? null : JobStepId.Parse(create.ParentJobStepId);
-			if (!create.RunAsScheduler.HasValue || !create.RunAsScheduler.Value)
+			if (onBehalfOfUser != null && serviceAccount != null)
+			{
+				// Attributed to the named user. The job still runs with the service account's claims, plus the one that stops its
+				// steps from starting other jobs.
+				options.StartedByUserId = onBehalfOfUser.Id;
+				options.StartedViaUserId = serviceAccount.GetUserId();
+				options.Claims.AddRange(serviceAccount.Claims.Select(x => new AclClaimConfig(x)));
+				options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, onBehalfOfUser.Id.ToString()));
+			}
+			else if (!create.RunAsScheduler.HasValue || !create.RunAsScheduler.Value)
 			{
 				options.StartedByUserId = User.GetUserId();
 				options.Claims.AddRange(User.Claims.Select(x => new AclClaimConfig(x)));
-			}			
+
+				// A service account from an external issuer that did not name a user starts the job for its owner. Only who the job
+				// is attributed to changes: it is not restricted as a job started on behalf of a named user is.
+				if (options.StartedByUserId != null && OnBehalfOf.TryFindOwnedAccount(User, options.StartedByUserId.Value, out ClaimsIdentity? account, out string? ownerLogin))
+				{
+					IUser? owner = await FindOwnerForNewJobAsync(account, ownerLogin, options.StartedByUserId.Value, streamConfig, templateRefConfig, cancellationToken);
+					if (owner != null)
+					{
+						// The job runs with the account's claims, and no others that the request carried
+						options.StartedViaUserId = options.StartedByUserId;
+						options.StartedByUserId = owner.Id;
+						options.Claims.Clear();
+						options.Claims.AddRange(account.Claims.Select(x => new AclClaimConfig(x)));
+					}
+				}
+			}
 			options.JobOptions ??= create.JobOptions;
 
 			if (create.AdditionalArguments != null)
@@ -324,7 +417,16 @@ namespace HordeServer.Jobs
 
 			// Create the job
 			IJob job = await _jobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, name, commitId, codeCommitId, options, cancellationToken);
-			await UpdateNotificationsAsync(job.Id, new UpdateNotificationsRequest { Slack = true }, cancellationToken);
+			if (onBehalfOfUser != null)
+			{
+				// The permission to start the job for this user covers subscribing them to it. For a preflight only the user that
+				// started the job is notified, so subscribing the service account would notify nobody.
+				await SubscribeUserToJobAsync(job, onBehalfOfUser.Id, cancellationToken);
+			}
+			else
+			{
+				await UpdateNotificationsAsync(job.Id, new UpdateNotificationsRequest { Slack = true }, cancellationToken);
+			}
 
 			// Record what the shelf contained when it was preflighted, so tooling can compare it against a
 			// user's current shelf and tell them to re-run. Only Perforce preflights produce a fingerprint,
@@ -353,6 +455,43 @@ namespace HordeServer.Jobs
 			}
 
 			return new CreateJobResponse(job.Id.ToString());
+		}
+
+		// Subscribes a user to the Slack notifications of a job, without regard to what the caller may subscribe to
+		async Task SubscribeUserToJobAsync(IJob job, UserId userId, CancellationToken cancellationToken)
+		{
+			NotificationTriggerId triggerId = job.NotificationTriggerId ?? new NotificationTriggerId(BinaryIdUtils.CreateNew());
+
+			IJob? newJob = await _jobService.UpdateJobAsync(job, null, null, null, null, triggerId, null, null, cancellationToken: cancellationToken);
+			if (newJob != null)
+			{
+				await _notificationService.UpdateSubscriptionsAsync(triggerId, userId, null, true, cancellationToken);
+			}
+		}
+
+		// Finds the user that a job from a service account with an owner is recorded as started by. Null leaves the job recorded as
+		// started by the account itself, as it was before accounts had owners.
+		async Task<IUser?> FindOwnerForNewJobAsync(ClaimsIdentity account, string ownerLogin, UserId accountUserId, StreamConfig streamConfig, TemplateRefConfig templateRefConfig, CancellationToken cancellationToken)
+		{
+			string? subject = account.FindFirst(HordeClaimTypes.ExternalSubject)?.Value;
+
+			// The owner answers for what the account itself may start. A request can carry a second credential, and the checks
+			// that let this job through were made against every credential on the request.
+			ClaimsPrincipal accountAlone = new ClaimsPrincipal(account);
+			if (!streamConfig.Authorize(JobAclAction.CreateJob, accountAlone) || !templateRefConfig.Authorize(JobAclAction.CreateJob, accountAlone))
+			{
+				_logger.LogWarning("Service account {Account} may not start template {TemplateId} in stream {StreamId} without another credential. The job is recorded as started by the account, not by its owner {Owner}.", subject, templateRefConfig.Id, streamConfig.Id, ownerLogin);
+				return null;
+			}
+
+			IUser? owner = await _userCollection.FindUserByLoginAsync(ownerLogin, cancellationToken);
+			if (owner == null || owner.Id == accountUserId || OnBehalfOf.IsExternalSubjectLogin(owner.Login))
+			{
+				_logger.LogWarning("Service account {Account} has the owner {Owner}, which is not the login of a user. The job is recorded as started by the account.", subject, ownerLogin);
+				return null;
+			}
+
+			return owner;
 		}
 
 		async ValueTask<CommitIdWithOrder> GetChangeToBuildAsync(CreateJobRequest create, StreamId streamId, ITemplate template, ShelfInfo? shelfInfo, ICommitCollection commits, CancellationToken cancellationToken)
@@ -433,6 +572,10 @@ namespace HordeServer.Jobs
 			if (!streamConfig.Authorize(JobAclAction.UpdateJob, User))
 			{
 				return Forbid(JobAclAction.UpdateJob, jobId);
+			}
+			if (request.AutoSubmit == true && job.IsStartedOnBehalfOfUser())
+			{
+				return BadRequest("Job {JobId} was started on behalf of a user, or chained from such a job, and cannot be submitted automatically", jobId);
 			}
 
 			// Convert legacy behavior of clearing out the argument to setting the aborted flag
@@ -677,6 +820,10 @@ namespace HordeServer.Jobs
 			}
 
 			GetJobResponse response = CreateGetJobResponse(job, startedByUserInfo, abortedByUserInfo, canUpdate);
+			if (job.StartedViaUserId != null)
+			{
+				response.StartedViaUserInfo = (await _userCollection.GetCachedUserAsync(job.StartedViaUserId.Value, cancellationToken))?.ToThinApiResponse();
+			}
 			if (includeBatches || includeLabels)
 			{
 				if (includeBatches)
@@ -1277,6 +1424,7 @@ namespace HordeServer.Jobs
 		/// <param name="preflightOnly">Whether to only include preflight jobs</param>
 		/// <param name="preflightChange">The preflighted changelist</param>
 		/// <param name="startedByUserId">User id for which to include jobs</param>
+		/// <param name="startedViaUserId">User id of a service account, to find the jobs that it started on behalf of users</param>
 		/// <param name="preflightStartedByUserId">User id for which to include preflight jobs</param>
 		/// <param name="minCreateTime">Minimum creation time</param>
 		/// <param name="maxCreateTime">Maximum creation time</param>
@@ -1306,6 +1454,7 @@ namespace HordeServer.Jobs
 			[FromQuery] CommitId? preflightChange = null,
 			[FromQuery] string? preflightStartedByUserId = null,
 			[FromQuery] string? startedByUserId = null,
+			[FromQuery] string? startedViaUserId = null,
 			[FromQuery] DateTimeOffset? minCreateTime = null,
 			[FromQuery] DateTimeOffset? maxCreateTime = null,
 			[FromQuery] DateTimeOffset? modifiedBefore = null,
@@ -1365,12 +1514,22 @@ namespace HordeServer.Jobs
 				startedByUserIdValue = UserId.Parse(startedByUserId);
 			}
 
+			UserId? startedViaUserIdValue = null;
+			if (startedViaUserId != null)
+			{
+				if (!UserId.TryParse(startedViaUserId, out UserId parsedStartedViaUserId))
+				{
+					return BadRequest("'{Value}' is not the id of a user. Use the id in startedViaUserInfo of a job that the account started.", startedViaUserId);
+				}
+				startedViaUserIdValue = parsedStartedViaUserId;
+			}
+
 			IReadOnlyList<IJob> jobs;
 			try
 			{
 				jobs = await _jobService.FindJobsAsync(new FindJobOptions(jobIdValues, streamIdValue, name, templateRefIds, minChange,
 					maxChange, preflightChange, preflightOnly, includePreflight, preflightStartedByUserIdValue, startedByUserIdValue, minCreateTime?.UtcDateTime, maxCreateTime?.UtcDateTime, Target: target, State: state, Outcome: outcome,
-					ModifiedBefore: modifiedBefore, ModifiedAfter: modifiedAfter, MaxScanCount: MaxFindJobsScanCount), index, count, cancellationToken);
+					ModifiedBefore: modifiedBefore, ModifiedAfter: modifiedAfter, MaxScanCount: MaxFindJobsScanCount, StartedViaUser: startedViaUserIdValue), index, count, cancellationToken);
 			}
 			catch (JobScanLimitExceededException ex)
 			{

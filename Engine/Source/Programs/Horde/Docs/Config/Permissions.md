@@ -124,6 +124,9 @@ and tools, read secrets, or use the administrator and debug actions: `IssueBeare
 `UpdateReplicator`, `UploadTool`, `UploadSoftware`, `DeleteSoftware`, `CreateNotice`, `UpdateNotice`, `DeleteNotice`,
 `WriteBlobs`, `WriteRefs`, `DeleteRefs`, `WriteAliases`, `DeleteAliases`, `ViewSecret` and `Debug`.
 
+`CreateJobOnBehalfOf` is not one of them. It records a user as the starter of a job without giving the service account
+any of that user's permissions. See [Starting a job on behalf of a user](#starting-a-job-on-behalf-of-a-user).
+
 When external issuers or roles are configured, the config does not load if an ACL entry in any scope, or one of Horde's
 built-in roles, grants one of them to an external role, to a claim a role confers, to the identity of a member, to any
 external subject (even one that no role lists), or to every principal through the version claim. Horde ACLs have no deny
@@ -186,6 +189,138 @@ The issuer `https://auth.example.com` manages the service account `acme.reporter
    | `POST /api/v1/jobs`, starting a job | `403`: the bot is known, but `CreateJob` is not granted. |
    | `GET /api/v1/jobs/<job id>` with a token issued more than `MaxTokenAge` ago | `401`. Exchange the credential again for a new token. |
    | Any request with a token from an issuer that is not configured | Not handled by this issuer's handler, usually `401`. |
+
+#### The owner of a service account
+
+Each service account can be given an owner: the user who answers for it. List the account in the `externalAccounts`
+section of `globals.json`, with the login of that user:
+
+```json
+"externalAccounts": [
+    { "subject": "corp:bot", "owner": "jane.doe" }
+]
+```
+
+A job that the account starts is then recorded as started by its owner, with the account recorded beside them. The
+dashboard shows "by Jane Doe via corp:bot". Only the attribution changes:
+
+* The account's own permissions decide what it may start, and the job runs with the account's claims. The owner's
+  permissions are not consulted.
+* The account can do everything it could do without an owner: submit automatically, and start other jobs and bisect
+  tasks from its steps. Jobs that its steps start are attributed in the same way, to the owner that the account had
+  when the job those steps belong to was started.
+* The owner is not sent anything for these jobs, and their pinned jobs and saved template parameters are left alone.
+  Notifications follow the account, as they do for an account with no owner. For a preflight, where only the starter
+  of the job is notified, that is still the account: an owner who subscribes to the account's preflight is not sent
+  its notifications.
+
+The owner is a person. An entry with no subject, no owner, a subject that is listed twice, a subject or an owner that
+starts or ends with a space, or an owner with the form of an external subject stops the config loading. An account whose
+subject does not start with the prefix of a configured issuer, and an account that holds a role and has no owner, are
+reported as warnings.
+
+Whether a user has the owner's login is checked when a job is started. If none does, the job is recorded as started by
+the account itself and a warning is logged. The same happens when the job was only allowed by a second credential on
+the request: the owner answers for what the account itself may start.
+
+The account's principal carries an `http://epicgames.com/ue/horde/external-owner` claim with the owner's login. An ACL
+entry can match it. Like the other claims of an external principal, it cannot be used to grant one of the actions
+listed above. For attributing a job, the claim counts only where Horde put it: on a principal that an external issuer
+authenticated, and on the token that the steps of the account's jobs run with. The same claim from any other source
+is ignored.
+
+The `owner` of a role is separate. It names the team or person accountable for the role, as text, and is not used to
+attribute jobs.
+
+#### Starting a job on behalf of a user
+
+A service account from an external issuer can name the user that a job is started for, instead of its owner, by
+sending the `X-Horde-On-Behalf-Of` header with `POST /api/v1/jobs`. The job is recorded as started by that user, with the service
+account recorded beside them. The dashboard shows "by Jane Doe via corp:bot", naming the service account by its login,
+and the job response carries both `startedByUserInfo` and `startedViaUserInfo`.
+
+The header changes who the job is attributed to. It does not change what the caller may do:
+
+* The service account's own permissions decide whether the job can be started. It needs `CreateJob` for the stream and
+  the template, and `CreateJobOnBehalfOf` for the template. No default profile or built-in role includes
+  `CreateJobOnBehalfOf`: it has to be granted by name. The named user's permissions are not consulted, and the job runs
+  with the service account's claims.
+* The named user is subscribed to the job's notifications. The service account does not need `CreateSubscription` for
+  that. Notifications that only go to the starter of a job, such as those for a preflight, reach the user.
+* The user's settings are not changed: the job is not pinned for them, and their saved template parameters are not
+  overwritten. Their preference to tag a preflighted changelist still applies to the job.
+* The job is never submitted automatically. `autoSubmit` is refused when the job is started and afterwards.
+* A job started this way cannot start other jobs or bisect tasks, and no job can name it as its parent. Jobs that the
+  template chains after it are still started. They preflight the same change, so they are not submitted automatically
+  either, and the same limits on starting jobs apply to them.
+
+Horde does not check that the named user asked for the job. Grant `CreateJobOnBehalfOf` only to a service account that
+is trusted to name the right user. To review what a service account has started for users, whether named in the
+header or as its owner, list the jobs with `GET /api/v1/jobs?startedViaUserId=<id>`, where the id is the
+`startedViaUserInfo.id` of any such job. The search returns the 100 most recent jobs unless `count` and `index` say
+otherwise. The audit log of each of those jobs records both identities.
+
+The value of the header is the login of an existing Horde user, or an email address that exactly one user has. A value
+that is the login of one user and the email address of another is refused: name the user by a value that only they
+have. An email address is matched against what Horde has recorded for each user, which can come from version control as
+well as from sign-in, so a login is the dependable way to name someone. Naming someone does not create a user, and a
+service account from an external issuer cannot be named.
+
+`CreateJob` is checked for the stream and then for the template, so grant it on the stream or higher.
+`CreateJobOnBehalfOf` is checked for the template: grant it on a template to let the role name users for that template
+only, or on the stream to cover every template in it. This lets the `build-automation` role start jobs in one stream,
+and name users for one of its templates:
+
+```json
+"streams": [
+    {
+        "id": "ue5-main",
+        "acl": {
+            "entries": [
+                {
+                    "claim": { "type": "http://epicgames.com/ue/horde/external-role", "value": "build-automation" },
+                    "actions": [ "CreateJob" ]
+                }
+            ]
+        },
+        "templates": [
+            {
+                "id": "presubmit",
+                "acl": {
+                    "entries": [
+                        {
+                            "claim": { "type": "http://epicgames.com/ue/horde/external-role", "value": "build-automation" },
+                            "actions": [ "CreateJobOnBehalfOf" ]
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+]
+```
+
+```
+POST /api/v1/jobs HTTP/1.1
+Host: horde.example.com
+Authorization: Bearer eyJ...
+X-Horde-On-Behalf-Of: jane.doe
+Content-Type: application/json
+
+{"streamId":"ue5-main","templateId":"presubmit"}
+```
+
+| Request | Result |
+| ------- | ------ |
+| The request above, from a service account with `CreateJob` and `CreateJobOnBehalfOf` | `200`. The job is started for the named user. |
+| The same, without `CreateJobOnBehalfOf` | `403`, whether or not the named user exists. |
+| The header names nobody, more than one user, or a service account | `400`. No job is started. |
+| The request also sets `autoSubmit` | `400`. No job is started. |
+| The header from any other caller, including a user and the token that a job's steps run with | `403`. |
+| The header on another job endpoint that changes something, such as aborting a job | `400`. Those endpoints do not support the header, and would otherwise record the change against the service account. |
+| The header on a request that only reads | Ignored, so a client can send it with every read. |
+
+Endpoints outside `/api/v1/jobs` ignore the header.
 
 ## Access Control Lists
 

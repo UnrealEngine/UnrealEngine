@@ -3,6 +3,7 @@
 import { JobStepBatchState, JobStepState, JobStepError, JobStepOutcome } from "horde/backend/Api";
 import { getBatchText } from "horde/components/JobDetailCommon";
 import { JobDetailsV2 } from "horde/components/jobDetailsV2/JobDetailsViewCommon";
+import { escapeMarkdown, getJobStartedByMarkdown } from "./jobUtils";
 import { getBatchInitElapsedAligned, getNiceTime, getStepElapsedAligned, getStepETA, getStepTimingDelta, getStepFinishTime } from "./timeUtils";
 import { NavigateFunction } from "react-router-dom";
 
@@ -75,7 +76,7 @@ export const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string)
     const text: string[] = [];
 
     if (jobDetails.jobData) {
-        text.push(`Job created by ${jobDetails.jobData.startedByUserInfo ? jobDetails.jobData.startedByUserInfo.name : "scheduler"}`);
+        text.push(`Job created by ${getJobStartedByMarkdown(jobDetails.jobData)}`);
     }
 
     const batchText = () => {
@@ -93,9 +94,9 @@ export const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string)
     if (step.retriedByUserInfo) {
         const retryId = jobDetails.getRetryStepId(step.id);
         if (retryId) {
-            text.push(`[Step was retried by ${step.retriedByUserInfo.name}](/job/${jobDetails.jobId!}?step=${retryId})`);
+            text.push(`[Step was retried by ${escapeMarkdown(step.retriedByUserInfo.name)}](/job/${jobDetails.jobId!}?step=${retryId})`);
         } else {
-            text.push(`Step was retried by ${step.retriedByUserInfo.name}`);
+            text.push(`Step was retried by ${escapeMarkdown(step.retriedByUserInfo.name)}`);
         }
     }
 
@@ -104,10 +105,10 @@ export const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string)
         let aborted = "";
         if (step.abortedByUserInfo) {
             aborted = "This step was canceled";
-            aborted += ` by ${step.abortedByUserInfo.name}.`;
+            aborted += ` by ${escapeMarkdown(step.abortedByUserInfo.name)}.`;
         } else if (jobDetails.jobData?.abortedByUserInfo) {
             aborted = "The job was canceled";
-            aborted += ` by ${jobDetails.jobData?.abortedByUserInfo.name}.`;
+            aborted += ` by ${escapeMarkdown(jobDetails.jobData.abortedByUserInfo.name)}.`;
         } else {
             aborted = "This step was canceled by Horde";
 

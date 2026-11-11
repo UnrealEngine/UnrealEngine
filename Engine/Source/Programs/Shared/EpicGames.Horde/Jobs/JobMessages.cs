@@ -635,6 +635,11 @@ namespace EpicGames.Horde.Jobs
 		public GetThinUserInfoResponse? StartedByUserInfo { get; set; }
 
 		/// <summary>
+		/// The service account that started this job on behalf of <see cref="StartedByUserInfo"/>. Null if the user started the job themselves.
+		/// </summary>
+		public GetThinUserInfoResponse? StartedViaUserInfo { get; set; }
+
+		/// <summary>
 		/// Bisection task id that started this job
 		/// </summary>
 		public BisectTaskId? StartedByBisectTaskId { get; set; }

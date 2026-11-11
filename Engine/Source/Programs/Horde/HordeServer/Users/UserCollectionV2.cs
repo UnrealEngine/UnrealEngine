@@ -308,6 +308,15 @@ namespace HordeServer.Users
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<IUser>> FindUsersByEmailAsync(string email, int maxResults, CancellationToken cancellationToken)
+		{
+			string emailUpper = email.ToUpperInvariant();
+			FilterDefinition<UserDocument> filter = Builders<UserDocument>.Filter.Eq(x => x.EmailUpper, emailUpper) & Builders<UserDocument>.Filter.Ne(x => x.Hidden, true);
+			List<UserDocument> users = await _users.Find(filter).Limit(maxResults).ToListAsync(cancellationToken);
+			return users;
+		}
+
+		/// <inheritdoc/>
 		public async Task<IUser> FindOrAddUserByLoginAsync(string login, string? name, string? email, CancellationToken cancellationToken)
 		{
 			UserId newUserId = new UserId(BinaryIdUtils.CreateNew());

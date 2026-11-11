@@ -328,6 +328,7 @@ export type JobQuery = {
 	includePreflight?: boolean;
 	preflightStartedByUserId?: string;
 	startedByUserId?: string;
+	startedViaUserId?: string;
 	minCreateTime?: string;
 	maxCreateTime?: string;
 	modifiedAfter?: string;
@@ -1475,6 +1476,9 @@ export type GetJobResponse = {
 
 	/** The user that started this job */
 	startedByUserInfo?: GetThinUserInfoResponse;
+
+	/** The service account that started this job on behalf of startedByUserInfo. Unset if the user started the job themselves. */
+	startedViaUserInfo?: GetThinUserInfoResponse;
 
 	/** The user that started this job */
 	abortedByUserInfo?: GetThinUserInfoResponse;
@@ -3866,6 +3870,9 @@ export type GetThinUserInfoResponse = {
 
 	/**  The user's email address */
 	email: string;
+
+	/** The user's login. Shown for a service account that started a job on behalf of a user. */
+	login?: string;
 
 }
 

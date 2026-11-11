@@ -10,6 +10,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using HordeCommon.Rpc.Messages;
+using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Artifacts;
 using HordeServer.Jobs;
@@ -19,6 +20,9 @@ using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
+using HordeServer.Utilities;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -346,13 +350,324 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual("-Target=targete", templateSettings.Arguments[0]);
 		}
 
-		private async Task<IJob> CreatePreflightJobAsync(Fixture fixture, string templateRefId, string templateHash, string startedByUserName, int preflightChange, string[] arguments)
+		[TestMethod]
+		public async Task JobStartedOnBehalfOfAUserOnlyReplacesTheSameServiceAccountsJobAsync()
+		{
+			// Scenario: A user and two service accounts acting for that user preflight the same change with the same template and arguments
+			// Expected: A new job only replaces the earlier job from the same starter, so a service account cannot abort a job the user started
+
+			Fixture fixture = await CreateFixtureAsync();
+
+			const string Bot = "corp:acme.build-bot";
+			const string OtherBot = "corp:acme.other-bot";
+
+			string[] args = { "-Target=bogus" };
+			IJob ownJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, args);
+			IJob botJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, args, Bot);
+			IJob otherBotJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, args, OtherBot);
+
+			Assert.IsNull((await JobService.GetJobAsync(ownJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(botJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(otherBotJob.Id))!.AbortedByUserId);
+
+			IJob newBotJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, args, Bot);
+
+			Assert.IsNull((await JobService.GetJobAsync(ownJob.Id))!.AbortedByUserId);
+			Assert.AreEqual(KnownUsers.System, (await JobService.GetJobAsync(botJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(otherBotJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(newBotJob.Id))!.AbortedByUserId);
+
+			IJob newOwnJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, args);
+
+			Assert.AreEqual(KnownUsers.System, (await JobService.GetJobAsync(ownJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(otherBotJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(newBotJob.Id))!.AbortedByUserId);
+			Assert.IsNull((await JobService.GetJobAsync(newOwnJob.Id))!.AbortedByUserId);
+		}
+
+		[TestMethod]
+		public async Task JobStartedOnBehalfOfAUserLeavesTheirSettingsAloneAsync()
+		{
+			// Scenario: A user starts a preflight, then a service account starts another one on their behalf
+			// Expected: Only the job the user started is pinned for them, and their template settings keep the arguments they chose
+
+			Fixture fixture = await CreateFixtureAsync();
+
+			const string Bot = "corp:acme.build-bot";
+
+			IJob ownJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1000, new[] { "-Target=own" });
+			IJob botJob = await CreatePreflightJobAsync(fixture, "tpl-ref-1", "tpl-hash-1", "elvis", 1001, new[] { "-Target=bot" }, Bot);
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("elvis");
+			IUser bot = await UserCollection.FindOrAddUserByLoginAsync(Bot);
+
+			// Both ids are stored with the job
+			botJob = (await JobService.GetJobAsync(botJob.Id))!;
+			Assert.AreEqual(user.Id, botJob.StartedByUserId);
+			Assert.AreEqual(bot.Id, botJob.StartedViaUserId);
+			Assert.IsNull((await JobService.GetJobAsync(ownJob.Id))!.StartedViaUserId);
+
+			IUserSettings settings = await UserCollection.GetSettingsAsync(user.Id);
+			CollectionAssert.AreEqual(new[] { ownJob.Id }, settings.PinnedJobIds.ToArray());
+			Assert.IsNotNull(settings.JobTemplateSettings);
+			Assert.AreEqual(1, settings.JobTemplateSettings.Count);
+			Assert.AreEqual("-Target=own", settings.JobTemplateSettings[0].Arguments[0]);
+
+			// Nor is anything recorded for the service account
+			IUserSettings botSettings = await UserCollection.GetSettingsAsync(bot.Id);
+			Assert.AreEqual(0, botSettings.PinnedJobIds.Count);
+			Assert.IsTrue(botSettings.JobTemplateSettings == null || botSettings.JobTemplateSettings.Count == 0);
+		}
+
+		[TestMethod]
+		public async Task JobStartedOnBehalfOfAUserIsNeverSubmittedAutomaticallyAsync()
+		{
+			// Scenario: Three preflights with the auto-submit flag complete successfully. A user started one, a service account started
+			// one for its owner, and a service account started one on behalf of a user that it named.
+			// Expected: The last one does not attempt the submit. The requests that would set the flag on it are refused by the
+			// controller; this is the service's own guard, for a flag that got there some other way.
+
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId = new TemplateId("template1");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId, Name = "Test Template" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = new ProjectId("ue5") };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+			await SetConfigAsync(globalConfig);
+
+			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+			IGraph graph = await GraphCollection.AddAsync(template);
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("elvis");
+			IUser bot = await UserCollection.FindOrAddUserByLoginAsync("corp:acme.build-bot");
+
+			async Task<IJob> RunPreflightAsync(int preflightChange, IUser? startedVia, bool namedUser)
+			{
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(preflightChange);
+				options.AutoSubmit = true;
+				options.StartedByUserId = user.Id;
+				options.StartedViaUserId = startedVia?.Id;
+				if (namedUser)
+				{
+					// What the job controller stores on a job that a service account starts with the on-behalf-of header
+					options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, user.Id.ToString()));
+				}
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				Assert.IsTrue(job.AutoSubmit);
+
+				job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+				job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+				return Deref(await JobService.GetJobAsync(job.Id));
+			}
+
+			// The Perforce stub cannot submit, and the failed attempt is recorded on the job
+			IJob ownJob = await RunPreflightAsync(999, null, false);
+			Assert.IsNotNull(ownJob.AutoSubmitMessage);
+			Assert.IsFalse(ownJob.IsStartedOnBehalfOfUser());
+			Assert.AreEqual(user.Id, ownJob.GetActingUserId());
+
+			// Attributing a job to the owner of a service account takes nothing away from the account
+			IJob ownerJob = await RunPreflightAsync(1000, bot, false);
+			Assert.IsNotNull(ownerJob.AutoSubmitMessage);
+			Assert.IsFalse(ownerJob.IsStartedOnBehalfOfUser());
+			Assert.AreEqual(bot.Id, ownerJob.GetActingUserId());
+
+			IJob namedUserJob = await RunPreflightAsync(1001, bot, true);
+			Assert.IsNull(namedUserJob.AutoSubmitMessage);
+			Assert.IsNull(namedUserJob.AutoSubmitChange);
+			Assert.IsTrue(namedUserJob.IsStartedOnBehalfOfUser());
+			Assert.AreEqual(user.Id, namedUserJob.GetActingUserId());
+		}
+
+		// Sets a config with one stream that has the given templates
+		async Task<StreamConfig> SetStreamConfigAsync(params TemplateRefConfig[] templates)
+		{
+			StreamConfig streamConfig = new StreamConfig { Id = new StreamId("ue5-main") };
+			streamConfig.Templates.AddRange(templates);
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = templates.Select(x => x.Id).ToList() });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = new ProjectId("ue5") };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+			await SetConfigAsync(globalConfig);
+			return streamConfig;
+		}
+
+		// Runs the first step of a job to a successful finish, and returns the job as it is stored afterwards
+		async Task<IJob> CompleteFirstStepAsync(IJob job, StreamConfig streamConfig)
+		{
+			job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+			job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+			job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+			return Deref(await JobService.GetJobAsync(job.Id));
+		}
+
+		[TestMethod]
+		public async Task PreflightTagPreferenceFollowsTheUserWhoIsActingAsync()
+		{
+			// Scenario: Preflights complete successfully. A user has asked for their preflighted changes to be tagged, and a service
+			// account has not. Then the two preferences are swapped.
+			// Expected: The preference of the user applies to a job that they started, and to one that a service account started on
+			// their behalf. A job that is attributed to them as the owner of the account follows the account's preference, as it did
+			// before such jobs were attributed to owners.
+
+			TemplateId templateRefId = new TemplateId("template1");
+			StreamConfig streamConfig = await SetStreamConfigAsync(new TemplateRefConfig { Id = templateRefId, Name = "Test Template" });
+
+			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+			IGraph graph = await GraphCollection.AddAsync(template);
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("elvis");
+			IUser bot = await UserCollection.FindOrAddUserByLoginAsync("corp:acme.build-bot");
+
+			async Task<bool> IsTaggedAsync(int preflightChange, IUser? startedVia, bool namedUser)
+			{
+				CreateJobOptions options = new CreateJobOptions();
+				options.PreflightCommitId = CommitId.FromPerforceChange(preflightChange);
+				options.StartedByUserId = user.Id;
+				options.StartedViaUserId = startedVia?.Id;
+				if (namedUser)
+				{
+					options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, user.Id.ToString()));
+				}
+
+				IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				job = await CompleteFirstStepAsync(job, streamConfig);
+
+				List<(int Change, string Description)> updates = PerforceService.UpdatedDescriptions.Where(x => x.Change == preflightChange).ToList();
+				Assert.IsTrue(updates.All(x => x.Description.Contains($"#preflight {job.Id}", StringComparison.Ordinal)));
+				return updates.Count > 0;
+			}
+
+			await UserCollection.UpdateSettingsAsync(user.Id, alwaysTagPreflightCL: true);
+			Assert.IsTrue(await IsTaggedAsync(2000, null, false), "own job");
+			Assert.IsTrue(await IsTaggedAsync(2001, bot, true), "job for a named user");
+			Assert.IsFalse(await IsTaggedAsync(2002, bot, false), "job attributed to the owner");
+
+			await UserCollection.UpdateSettingsAsync(user.Id, alwaysTagPreflightCL: false);
+			await UserCollection.UpdateSettingsAsync(bot.Id, alwaysTagPreflightCL: true);
+			Assert.IsFalse(await IsTaggedAsync(2003, null, false), "own job");
+			Assert.IsFalse(await IsTaggedAsync(2004, bot, true), "job for a named user");
+			Assert.IsTrue(await IsTaggedAsync(2005, bot, false), "job attributed to the owner");
+		}
+
+		[TestMethod]
+		public async Task JobChainedFromAJobStartedOnBehalfOfAUserCarriesItsRestrictionsAsync()
+		{
+			// Scenario: A service account starts a preflight from a template that chains a second template, which chains a third. It
+			// does so once on behalf of a user that it names, and once for its owner.
+			// Expected: A chained job preflights the same change. The jobs chained from the first preflight carry the claim that keeps
+			// them from being submitted automatically, all the way down the chain. The jobs chained from the second do not.
+
+			TemplateId templateRefId1 = new TemplateId("template1");
+			TemplateId templateRefId2 = new TemplateId("template2");
+			TemplateId templateRefId3 = new TemplateId("template3");
+
+			StreamConfig streamConfig = await SetStreamConfigAsync(
+				new TemplateRefConfig { Id = templateRefId1, Name = "First", ChainedJobs = [new ChainedJobTemplateConfig { TemplateId = templateRefId2, Trigger = "Setup Build" }] },
+				new TemplateRefConfig { Id = templateRefId2, Name = "Second", ChainedJobs = [new ChainedJobTemplateConfig { TemplateId = templateRefId3, Trigger = "Setup Build" }] },
+				new TemplateRefConfig { Id = templateRefId3, Name = "Third" });
+
+			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+			IGraph graph = await GraphCollection.AddAsync(template);
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("elvis");
+			IUser bot = await UserCollection.FindOrAddUserByLoginAsync("corp:acme.build-bot");
+
+			// Runs the first job, then the job chained from it, and returns the second and third jobs
+			async Task<(IJob Second, IJob Third)> RunChainAsync(int preflightChange, bool namedUser)
+			{
+				CreateJobOptions options = new CreateJobOptions(streamConfig.Templates[0]);
+				options.PreflightCommitId = CommitId.FromPerforceChange(preflightChange);
+				options.StartedByUserId = user.Id;
+				options.StartedViaUserId = bot.Id;
+				if (namedUser)
+				{
+					options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, user.Id.ToString()));
+				}
+
+				IJob first = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+				first = await CompleteFirstStepAsync(first, streamConfig);
+
+				IJob second = Deref(await JobService.GetJobAsync(first.ChainedJobs[0].JobId!.Value));
+				Assert.AreEqual(templateRefId2, second.TemplateId);
+				Assert.AreEqual(first.PreflightCommitId, second.PreflightCommitId);
+				second = await CompleteFirstStepAsync(second, streamConfig);
+
+				IJob third = Deref(await JobService.GetJobAsync(second.ChainedJobs[0].JobId!.Value));
+				Assert.AreEqual(templateRefId3, third.TemplateId);
+				Assert.AreEqual(first.PreflightCommitId, third.PreflightCommitId);
+				return (second, third);
+			}
+
+			// Chained from a job that was started on behalf of a named user
+			(IJob second, IJob third) = await RunChainAsync(3000, true);
+			foreach (IJob chained in new[] { second, third })
+			{
+				Assert.IsTrue(chained.IsStartedOnBehalfOfUser(), chained.Name);
+				CollectionAssert.AreEqual(new[] { (HordeClaimTypes.OnBehalfOf, user.Id.ToString()) }, chained.Claims.Select(x => (x.Type, x.Value)).ToArray(), chained.Name);
+
+				// As any chained job, nobody started it
+				Assert.IsNull(chained.StartedByUserId);
+				Assert.IsNull(chained.StartedViaUserId);
+				Assert.IsNull(chained.GetActingUserId());
+			}
+
+			// The request to submit it automatically is refused
+			ObjectResult? refused = await JobsController.UpdateJobAsync(second.Id, new UpdateJobRequest { AutoSubmit = true }) as ObjectResult;
+			Assert.IsNotNull(refused);
+			Assert.AreEqual(StatusCodes.Status400BadRequest, refused.StatusCode);
+			StringAssert.Contains(refused.Value?.ToString() ?? String.Empty, "cannot be submitted automatically", StringComparison.Ordinal);
+			Assert.IsFalse(Deref(await JobService.GetJobAsync(second.Id)).AutoSubmit);
+
+			// And if the flag gets there some other way, the submit is not attempted
+			third = Deref(await JobService.UpdateJobAsync(third, autoSubmit: true));
+			Assert.IsTrue(third.AutoSubmit);
+			third = await CompleteFirstStepAsync(third, streamConfig);
+			Assert.IsNull(third.AutoSubmitMessage);
+			Assert.IsNull(third.AutoSubmitChange);
+
+			// Chained from a job that is attributed to the owner of the account: not restricted
+			(second, third) = await RunChainAsync(3001, false);
+			Assert.IsFalse(second.IsStartedOnBehalfOfUser());
+			Assert.IsFalse(third.IsStartedOnBehalfOfUser());
+			Assert.AreEqual(0, second.Claims.Count);
+			Assert.IsInstanceOfType<OkResult>(await JobsController.UpdateJobAsync(second.Id, new UpdateJobRequest { AutoSubmit = true }));
+
+			// The Perforce stub cannot submit, and the failed attempt is recorded on the job
+			third = Deref(await JobService.UpdateJobAsync(third, autoSubmit: true));
+			third = await CompleteFirstStepAsync(third, streamConfig);
+			Assert.IsNotNull(third.AutoSubmitMessage);
+		}
+
+		private async Task<IJob> CreatePreflightJobAsync(Fixture fixture, string templateRefId, string templateHash, string startedByUserName, int preflightChange, string[] arguments, string? startedViaUserName = null)
 		{
 			IUser user = await UserCollection.FindOrAddUserByLoginAsync(startedByUserName);
 
 			CreateJobOptions options = new CreateJobOptions();
 			options.PreflightCommitId = CommitId.FromPerforceChange(preflightChange);
 			options.StartedByUserId = user.Id;
+			if (startedViaUserName != null)
+			{
+				options.StartedViaUserId = (await UserCollection.FindOrAddUserByLoginAsync(startedViaUserName)).Id;
+			}
 			options.Arguments.AddRange(arguments);
 
 			return await JobService.CreateJobAsync(

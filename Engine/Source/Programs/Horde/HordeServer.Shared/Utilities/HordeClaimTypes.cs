@@ -90,6 +90,12 @@ namespace HordeServer.Utilities
 		public const string ExternalSubject = Prefix + "external-subject";
 
 		/// <summary>
+		/// Claim naming the login of the user who owns a service account from an external issuer. The server sets it from the
+		/// global config when the account signs in, never from the account's token.
+		/// </summary>
+		public const string ExternalOwner = Prefix + "external-owner";
+
+		/// <summary>
 		/// Claim that ACL entries match to grant access to a service account. Set from the claims of the account.
 		/// </summary>
 		public const string ServiceAccount = Prefix + "service-account";
@@ -98,6 +104,13 @@ namespace HordeServer.Utilities
 		/// Claim for an external role granted through the global config. Values are role ids.
 		/// </summary>
 		public const string ExternalRole = Prefix + "external-role";
+
+		/// <summary>
+		/// Claim stored on a job that a service account started on behalf of a user, and on the jobs chained from it, and so
+		/// carried by the token that the steps of those jobs run with. The value is the id of that user. A principal that holds
+		/// it cannot start jobs, or create or change bisect tasks, which start jobs.
+		/// </summary>
+		public const string OnBehalfOf = Prefix + "on-behalf-of";
 
 		/// <summary>
 		/// Claim identifying an agent as executing a particular lease

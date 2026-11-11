@@ -167,7 +167,7 @@ namespace HordeServer.Authentication
 			}
 
 			GlobalConfig globalConfig = serviceProvider.GetRequiredService<IOptionsMonitor<GlobalConfig>>().CurrentValue;
-			context.Principal = new ClaimsPrincipal(CreateIdentity(externalSubject, userId, globalConfig.FindExternalRolesForSubject(externalSubject), _config.AuthenticationScheme));
+			context.Principal = new ClaimsPrincipal(CreateIdentity(externalSubject, userId, globalConfig.FindExternalRolesForSubject(externalSubject), _config.AuthenticationScheme, globalConfig.FindExternalAccountOwner(externalSubject)));
 		}
 
 		/// <summary>
@@ -275,7 +275,12 @@ namespace HordeServer.Authentication
 		/// <summary>
 		/// Creates the identity for an authenticated external subject
 		/// </summary>
-		internal static ClaimsIdentity CreateIdentity(string externalSubject, UserId userId, IReadOnlyList<ExternalRoleConfig> roles, string authenticationType)
+		/// <param name="externalSubject">The subject, in the form "{prefix}:{subject}"</param>
+		/// <param name="userId">Id of the Horde user for the subject</param>
+		/// <param name="roles">External roles that the subject holds</param>
+		/// <param name="authenticationType">Name of the scheme that authenticated the subject</param>
+		/// <param name="ownerLogin">Login of the user who owns the subject, if the global config names one</param>
+		internal static ClaimsIdentity CreateIdentity(string externalSubject, UserId userId, IReadOnlyList<ExternalRoleConfig> roles, string authenticationType, string? ownerLogin = null)
 		{
 			List<Claim> claims = new List<Claim>();
 			claims.Add(new Claim(ClaimTypes.Name, externalSubject));
@@ -283,6 +288,10 @@ namespace HordeServer.Authentication
 			claims.Add(new Claim(HordeClaimTypes.UserId, userId.ToString()));
 			claims.Add(new Claim(HordeClaimTypes.User, externalSubject));
 			claims.Add(new Claim(HordeClaimTypes.ExternalSubject, externalSubject));
+			if (!String.IsNullOrEmpty(ownerLogin))
+			{
+				claims.Add(new Claim(HordeClaimTypes.ExternalOwner, ownerLogin));
+			}
 
 			foreach (ExternalRoleConfig role in roles)
 			{

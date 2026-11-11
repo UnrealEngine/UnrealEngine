@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using HordeServer.Users;
 
 namespace HordeServer.Authentication
 {
@@ -75,9 +76,10 @@ namespace HordeServer.Authentication
 		static readonly string[] s_defaultNameClaims = ["name", "preferred_username"];
 
 		/// <summary>
-		/// Name of the authentication scheme registered for this issuer
+		/// Name of the authentication scheme registered for this issuer. Also the authentication type of the identities it
+		/// creates, which is how a request from one of its service accounts is recognised (see <see cref="OnBehalfOf.FindServiceAccount"/>).
 		/// </summary>
-		public string AuthenticationScheme => $"ExternalIssuer:{Name}";
+		public string AuthenticationScheme => $"{OnBehalfOf.ExternalIssuerSchemePrefix}{Name}";
 
 		/// <summary>
 		/// Prefix applied to subjects from this issuer

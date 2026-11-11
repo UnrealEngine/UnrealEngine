@@ -18,6 +18,7 @@ using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Ugs;
 using EpicGames.Horde.Users;
+using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA1716
@@ -73,6 +74,13 @@ namespace EpicGames.Horde.Jobs
 		/// Id of the user that started this job
 		/// </summary>
 		public UserId? StartedByUserId { get; }
+
+		/// <summary>
+		/// Id of the service account that started this job for <see cref="StartedByUserId"/>: either a user that the account
+		/// named, or the account's owner. Null if the user started the job themselves. The job was authorized with the service
+		/// account's permissions, not the user's.
+		/// </summary>
+		public UserId? StartedViaUserId { get; }
 
 		/// <summary>
 		/// Id of the user that aborted this job. Set to null if the job is not aborted.
@@ -407,6 +415,24 @@ namespace EpicGames.Horde.Jobs
 	/// </summary>
 	public static class JobExtensions
 	{
+		/// <summary>
+		/// Tests whether a service account started the job on behalf of a user that it named, rather than for itself or for its
+		/// owner. Such a job stores the claim that stops its steps from starting other jobs, and is never submitted automatically.
+		/// A job that such a job chains stores the claim too, and this is true for it.
+		/// </summary>
+		/// <param name="job">The job document</param>
+		public static bool IsStartedOnBehalfOfUser(this IJob job)
+			=> job.Claims.Any(x => String.Equals(x.Type, HordeClaimTypes.OnBehalfOf, StringComparison.OrdinalIgnoreCase));
+
+		/// <summary>
+		/// Gets the user whose notifications and preferences apply to the job. That is the user who started it, including a user
+		/// that a service account named. For a job that is attributed to the owner of a service account it is the account, as it
+		/// was before such jobs were attributed to owners: the owner answers for the account, and did not ask for the job.
+		/// </summary>
+		/// <param name="job">The job document</param>
+		public static UserId? GetActingUserId(this IJob job)
+			=> (job.StartedViaUserId != null && !job.IsStartedOnBehalfOfUser()) ? job.StartedViaUserId : job.StartedByUserId;
+
 		/// <summary>
 		/// Gets the current job state
 		/// </summary>

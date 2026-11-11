@@ -29,6 +29,9 @@ namespace HordeServer.Jobs
 		/// <inheritdoc cref="IJob.StartedByUserId"/>
 		public UserId? StartedByUserId { get; set; }
 
+		/// <inheritdoc cref="IJob.StartedViaUserId"/>
+		public UserId? StartedViaUserId { get; set; }
+
 		/// <inheritdoc cref="IJob.StartedByBisectTaskId"/>
 		public BisectTaskId? StartedByBisectTaskId { get; set; }
 
@@ -260,6 +263,7 @@ namespace HordeServer.Jobs
 	/// <param name="BatchState">One or more batches matches this state</param>
 	/// <param name="ExcludeUserJobs">Whether to exclude user jobs from the find</param>
 	/// <param name="ExcludeCancelled">Whether to exclude cancelled jobs</param>
+	/// <param name="StartedViaUser">Id of a service account, to find the jobs that it started on behalf of users</param>
 	/// <param name="MaxScanCount">Maximum number of jobs to examine when filtering by target, state, outcome or cancellation. Exceeding it throws <see cref="JobScanLimitExceededException"/>. Unlimited if null.</param>
 	public record class FindJobOptions
 	(
@@ -284,7 +288,8 @@ namespace HordeServer.Jobs
 		JobStepBatchState? BatchState = null,
 		bool? ExcludeUserJobs = null,
 		bool? ExcludeCancelled = null,
-		int? MaxScanCount = null
+		int? MaxScanCount = null,
+		UserId? StartedViaUser = null
 	);
 
 	/// <summary>

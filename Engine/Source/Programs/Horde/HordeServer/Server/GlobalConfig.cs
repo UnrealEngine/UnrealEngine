@@ -108,6 +108,12 @@ namespace HordeServer.Server
 		public List<ExternalRoleConfig> ExternalRoles { get; set; } = new List<ExternalRoleConfig>();
 
 		/// <summary>
+		/// Service accounts from external issuers, each with the user who owns it. A job that an account starts without naming a
+		/// user is recorded as started by its owner.
+		/// </summary>
+		public List<ExternalAccountConfig> ExternalAccounts { get; set; } = new List<ExternalAccountConfig>();
+
+		/// <summary>
 		/// Accessor for the ACL scope lookup
 		/// </summary>
 		[JsonIgnore]
@@ -124,6 +130,15 @@ namespace HordeServer.Server
 		/// <param name="externalSubject">External subject, in the form "{prefix}:{subject}"</param>
 		public IReadOnlyList<ExternalRoleConfig> FindExternalRolesForSubject(string externalSubject)
 			=> _externalRolesBySubject.TryGetValue(externalSubject, out List<ExternalRoleConfig>? roles) ? roles : [];
+
+		private readonly Dictionary<string, string> _externalOwnerBySubject = new Dictionary<string, string>(StringComparer.Ordinal);
+
+		/// <summary>
+		/// Gets the login of the user who owns an external subject, if the config names one
+		/// </summary>
+		/// <param name="externalSubject">External subject, in the form "{prefix}:{subject}"</param>
+		public string? FindExternalAccountOwner(string externalSubject)
+			=> _externalOwnerBySubject.TryGetValue(externalSubject, out string? owner) ? owner : null;
 
 		/// <inheritdoc cref="AclConfig.Authorize(AclAction, ClaimsPrincipal)"/>
 		public bool Authorize(AclAction action, ClaimsPrincipal user)
@@ -196,6 +211,7 @@ namespace HordeServer.Server
 			Dashboard.PostLoad();
 			Timeouts.PostLoad();
 			PostLoadExternalRoles(serverSettings, logger);
+			PostLoadExternalAccounts(serverSettings, logger);
 
 			_aclLookup.Clear();
 			BuildAclScopeLookup(Acl, _aclLookup);
@@ -212,7 +228,7 @@ namespace HordeServer.Server
 				// subject, which starts with the prefix of the issuer. An entry for a role id that no config defines grants nothing, and is
 				// checked if a role of that id is added. The user id claim is assigned at first sign-in, so an entry for one cannot be
 				// matched here.
-				CheckNoReservedActions("External principals", claim => IsClaimOfType(claim, HordeClaimTypes.ExternalSubject) || IsClaimOfType(claim, HordeClaimTypes.Version) || IsExternalSubjectIdentityClaim(claim, serverSettings));
+				CheckNoReservedActions("External principals", claim => IsClaimOfType(claim, HordeClaimTypes.ExternalSubject) || IsClaimOfType(claim, HordeClaimTypes.ExternalOwner) || IsClaimOfType(claim, HordeClaimTypes.Version) || IsExternalSubjectIdentityClaim(claim, serverSettings));
 			}
 
 			HashSet<string> roleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -277,6 +293,56 @@ namespace HordeServer.Server
 						_externalRolesBySubject.Add(member, memberRoles);
 					}
 					memberRoles.Add(role);
+				}
+			}
+		}
+
+		void PostLoadExternalAccounts(ServerSettings serverSettings, ILogger? logger)
+		{
+			_externalOwnerBySubject.Clear();
+
+			// A list written as null in the config file replaces the empty default
+			ExternalAccounts ??= new List<ExternalAccountConfig>();
+
+			for (int idx = 0; idx < ExternalAccounts.Count; idx++)
+			{
+				ExternalAccountConfig? account = ExternalAccounts[idx];
+				if (account == null || String.IsNullOrWhiteSpace(account.Subject))
+				{
+					throw new InvalidOperationException($"External account at index {idx} has no Subject");
+				}
+				if (String.IsNullOrWhiteSpace(account.Owner))
+				{
+					throw new InvalidOperationException($"External account '{account.Subject}' has no Owner");
+				}
+				if (!String.Equals(account.Subject, account.Subject.Trim(), StringComparison.Ordinal) || !String.Equals(account.Owner, account.Owner.Trim(), StringComparison.Ordinal))
+				{
+					// Subjects and logins are matched exactly, so a stray space would leave the account without its owner
+					throw new InvalidOperationException($"External account '{account.Subject}' has a Subject or an Owner that starts or ends with a space");
+				}
+				if (account.Owner.Contains(':', StringComparison.Ordinal))
+				{
+					// Logins of this form are the subjects of external issuers. An account is owned by a person.
+					throw new InvalidOperationException($"External account '{account.Subject}' has the owner '{account.Owner}', which is not the login of a person");
+				}
+				if (!_externalOwnerBySubject.TryAdd(account.Subject, account.Owner))
+				{
+					throw new InvalidOperationException($"External account '{account.Subject}' is defined more than once");
+				}
+
+				if (!serverSettings.ExternalIssuers.Any(x => account.Subject.StartsWith(x.EffectiveSubjectPrefix + ":", StringComparison.Ordinal)))
+				{
+					// Not an error, for the same reason as a role member with an unknown prefix
+					logger?.LogWarning("External account '{Subject}' does not start with the subject prefix of any configured external issuer", account.Subject);
+				}
+			}
+
+			// An account that holds a role and has no owner starts jobs as itself. Say so, since nothing else would.
+			foreach (string member in _externalRolesBySubject.Keys)
+			{
+				if (!_externalOwnerBySubject.ContainsKey(member))
+				{
+					logger?.LogWarning("External subject '{Member}' holds a role and has no owner in externalAccounts. Jobs it starts are recorded as started by the account itself.", member);
 				}
 			}
 		}

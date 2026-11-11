@@ -5,6 +5,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 using HordeServer.Server;
+using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -61,6 +62,10 @@ namespace HordeServer.Authentication
 
 			Options.TokenValidationParameters.ValidateIssuerSigningKey = true;
 			Options.TokenValidationParameters.IssuerSigningKeys = new[] { globals.JwtSigningKey, globals.RsaSigningKey };
+
+			// Label the identity as coming from a token that this server issued. Without this it has the same authentication
+			// type as an identity from any other bearer token, and plugins cannot see which scheme authenticated a request.
+			Options.TokenValidationParameters.AuthenticationType = OnBehalfOf.ServerTokenAuthenticationType;
 
 			// Silent fail if this JWT is not issued by the server
 			string? token;

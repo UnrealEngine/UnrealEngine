@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics.Metrics;
+using System.IdentityModel.Tokens.Jwt;
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
@@ -14,6 +15,7 @@ using EpicGames.Horde.Users;
 using Google.Protobuf.WellKnownTypes;
 using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
+using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Jobs;
@@ -21,6 +23,7 @@ using HordeServer.Projects;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Ugs;
+using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -336,6 +339,41 @@ namespace HordeServer.Tests.Jobs
 			};
 
 			return fixture;
+		}
+
+		[TestMethod]
+		public async Task StepTokenCarriesTheClaimsOfTheJobAsync()
+		{
+			// The token that a job's steps run with carries every claim stored on the job. One of them is what stops a job
+			// that a service account started on behalf of a user from starting other jobs, so it must reach the token.
+			Fixture fixture = await CreateFixtureAsync();
+			IPool pool = await CreatePoolAsync(new PoolConfig { Name = Fixture.PoolName, EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
+
+			IAgent agent = fixture.Agent1;
+			agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions { Enabled = true, ExplicitPools = [pool.Id] }));
+
+			IUser user = await UserCollection.FindOrAddUserByLoginAsync("jane.doe");
+
+			CreateJobOptions options = new CreateJobOptions { Priority = Priority.Highest };
+			options.Claims.Add(new AclClaimConfig(HordeClaimTypes.ExternalRole, "build-automation"));
+			options.Claims.Add(new AclClaimConfig(HordeClaimTypes.OnBehalfOf, user.Id.ToString()));
+			IJob job = await JobService.CreateJobAsync(null, fixture.StreamConfig!, fixture.TemplateRefId1, fixture.Template.Hash, fixture.Graph, "started on behalf of a user", CommitIdWithOrder.FromPerforceChange(1000001), CommitIdWithOrder.FromPerforceChange(1000002), options);
+
+			List<string> properties = [$"{KnownPropertyNames.WorkingDiskFreeSpace}={4096L * 1024 * 1024}"];
+			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(properties), null));
+
+			await JobTaskSource.TickAsync(CancellationToken.None);
+
+			Task<CreateLeaseOptions?> lease = Deref(await JobTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			CreateLeaseOptions? leaseResult = await lease.WaitAsync(CancellationToken.None);
+			Assert.IsNotNull(leaseResult);
+
+			ExecuteJobTask task = leaseResult.Payload is Any any ? any.Unpack<ExecuteJobTask>() : (ExecuteJobTask)leaseResult.Payload;
+			Assert.AreEqual(job.Id.ToString(), task.JobId);
+
+			JwtSecurityToken token = new JwtSecurityTokenHandler().ReadJwtToken(task.Token);
+			Assert.IsTrue(token.Claims.Any(x => x.Type == HordeClaimTypes.OnBehalfOf && x.Value == user.Id.ToString()));
+			Assert.IsTrue(token.Claims.Any(x => x.Type == HordeClaimTypes.ExternalRole && x.Value == "build-automation"));
 		}
 
 		[TestMethod]

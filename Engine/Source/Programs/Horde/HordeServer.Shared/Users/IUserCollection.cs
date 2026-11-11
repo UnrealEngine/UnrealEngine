@@ -58,6 +58,16 @@ namespace HordeServer.Users
 		Task<IUser?> FindUserByEmailAsync(string email, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Finds the users with a given email address. Email addresses are not unique, so a caller that needs one particular
+		/// user can ask for two results and tell whether the address is ambiguous.
+		/// </summary>
+		/// <param name="email">Email for the users</param>
+		/// <param name="maxResults">Maximum number of users to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>The users with that address, in no particular order</returns>
+		Task<IReadOnlyList<IUser>> FindUsersByEmailAsync(string email, int maxResults, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Find or add a user with the given claims. Claims will be updated if the user exists.
 		/// </summary>
 		/// <param name="login">Login id of the user</param>

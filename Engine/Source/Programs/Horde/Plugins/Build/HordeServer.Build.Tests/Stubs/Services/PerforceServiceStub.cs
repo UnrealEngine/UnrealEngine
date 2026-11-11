@@ -282,8 +282,14 @@ namespace HordeServer.Tests.Stubs.Services
 			return Task.CompletedTask;
 		}
 
+		/// <summary>
+		/// The changes whose descriptions were updated, with what the update made of an empty description
+		/// </summary>
+		public ConcurrentQueue<(int Change, string Description)> UpdatedDescriptions { get; } = new ConcurrentQueue<(int Change, string Description)>();
+
 		public Task UpdateChangelistDescriptionAsync(string clusterName, int change, Func<string, string> description, CancellationToken cancellationToken)
 		{
+			UpdatedDescriptions.Enqueue((change, description(String.Empty)));
 			return Task.CompletedTask;
 		}
 
