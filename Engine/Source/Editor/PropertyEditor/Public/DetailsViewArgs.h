@@ -118,6 +118,8 @@ struct FDetailsViewArgs
 	bool bShowHiddenPropertiesWhilePlayingOption : 1;	
 	/** If true, the name area will be created but will not be displayed so it can be placed in a custom location.  */
 	bool bCustomNameAreaLocation : 1;
+	/** If true, the name area is also shown when every selected object is a class default object. It is hidden for them by default. */
+	bool bShowNameAreaForClassDefaultObjects : 1;
 	/** If true, the filter area will be created but will not be displayed so it can be placed in a custom location.  */
 	bool bCustomFilterAreaLocation : 1;
 	/** If false, the current properties editor will never display the favorite system */
@@ -177,6 +179,7 @@ public:
 		, bShowDifferingPropertiesOption(false)
 		, bShowHiddenPropertiesWhilePlayingOption(true)
 		, bCustomNameAreaLocation(false)
+		, bShowNameAreaForClassDefaultObjects(false)
 		, bCustomFilterAreaLocation(false)
 		, bAllowFavoriteSystem(false)	
 		, bAllowMultipleTopLevelObjects(false)

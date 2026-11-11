@@ -501,6 +501,9 @@ void SActorDetails::Construct(
 	DetailsViewArgs.NotifyHook = GUnrealEd;
 	DetailsViewArgs.ViewIdentifier = TabIdentifier;
 	DetailsViewArgs.bCustomNameAreaLocation = true;
+	// The level editor can select class default objects that are placed in the level to be edited there (e.g. the root of a prefab edited in place),
+	// and the name area holds the actor header (component tree, add component button, lock) that is still needed for them
+	DetailsViewArgs.bShowNameAreaForClassDefaultObjects = true;
 	DetailsViewArgs.bCustomFilterAreaLocation = true;
 	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Hide;
 	DetailsViewArgs.HostCommandList = InCommandList;
