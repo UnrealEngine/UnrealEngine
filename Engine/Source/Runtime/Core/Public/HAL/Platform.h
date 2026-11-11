@@ -693,6 +693,13 @@
 #define PLATFORM_SUPPORTS_DYNAMIC_SHADER_PRELOADING (!UE_SERVER)
 #endif
 
+// The platform's stage keeps some shader libraries (.ushaderbytecode) outside its paks and IoStore containers, as loose files.
+// The runtime then opens a library the containers do not hold from its loose file (RenderCore ShouldLookForLooseCookedChunks),
+// and the pak platform file lets .ushaderbytecode be read from disk (FPakPlatformFile::Initialize)
+#ifndef PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES
+#define PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES 0
+#endif
+
 #ifndef PLATFORM_USES_UNFAIR_LOCKS
 	#define PLATFORM_USES_UNFAIR_LOCKS 0
 #endif
