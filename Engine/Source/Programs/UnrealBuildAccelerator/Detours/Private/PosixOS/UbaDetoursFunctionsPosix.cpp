@@ -182,7 +182,7 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 	Shared_close(funcName, oldFd, []() { return 0; }, LdpreloadSnapshot); // retire UBA state; glibc closes oldFd inside trueFreopen below
 
 	SharedOpenPrep prep;
-	Shared_prepareOpen(funcName, file, flags, openMode, trueOpen, prep);
+	Shared_prepareOpen(funcName, file, flags, openMode, errno, trueOpen, prep);
 
 	#if UBA_DEBUG_LOG_ENABLED
 	const char* isWriteStr = prep.isWrite ? " WRITE" : ""; (void)isWriteStr;

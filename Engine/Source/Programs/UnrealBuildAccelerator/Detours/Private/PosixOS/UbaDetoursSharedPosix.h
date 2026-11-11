@@ -191,7 +191,7 @@ namespace uba
 	};
 
 	template<typename TrueOpen>
-	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen, SharedOpenPrep& prep);
+	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep);
 
 	template<typename TrueOpen>
 	int Shared_open(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen);

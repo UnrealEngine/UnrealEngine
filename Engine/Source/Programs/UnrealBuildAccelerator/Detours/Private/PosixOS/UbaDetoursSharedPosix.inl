@@ -129,7 +129,7 @@ namespace uba
 	// FixPath / CanDetour2 / Rpc_GetEntryOffset / Rpc_CreateFileW / dirtable
 	// lookups / DEBUG_LOG_DETOURED entries).
 	template<typename TrueOpen>
-	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, const TrueOpen& trueOpen, SharedOpenPrep& prep)
+	void Shared_prepareOpen(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, SharedOpenPrep& prep)
 	{
 		UBA_ASSERTF(file && *file, "%s called with null/empty path", funcName); // fail here, not later in IsMemoryHandle
 
@@ -321,10 +321,14 @@ namespace uba
 			!(flags & O_TRUNC) && !IsWrittenFile(prep.entryInfo.dirTableOffset);
 		if (preserveExisting)
 		{
-			int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY | O_NONBLOCK, mode, trueOpen);
+			int readFd = Shared_open(funcName, prep.fileName.data, O_RDONLY | O_NONBLOCK, mode, error, trueOpen,
+				[funcName](int fd, const SharedOpenPrep& readPrep)
+				{
+					CreateFileTableEntry(fd, readPrep, readPrep.isDirectoryEntry, funcName, readPrep.tempFileName);
+				});
 			if (readFd < 0)
 			{
-				prep.err = errno;
+				prep.err = error;
 				prep.action = SharedOpenAction::Error;
 				return;
 			}
@@ -665,7 +669,7 @@ namespace uba
 	int Shared_open(const char* funcName, const char* file, int flags, int mode, int& error, const TrueOpen& trueOpen, const RegisterFd& registerFd)
 	{
 		SharedOpenPrep prep;
-		Shared_prepareOpen(funcName, file, flags, mode, trueOpen, prep);
+		Shared_prepareOpen(funcName, file, flags, mode, error, trueOpen, prep);
 
 		#if UBA_DEBUG_LOG_ENABLED
 		const char* isWriteStr = prep.isWrite ? " WRITE" : ""; (void)isWriteStr;

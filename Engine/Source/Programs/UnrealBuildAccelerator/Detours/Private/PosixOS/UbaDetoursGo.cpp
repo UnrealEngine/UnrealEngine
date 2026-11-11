@@ -759,11 +759,13 @@ static bool GoHandleOpenat(int dirfd, const char* path, int flags, int mode, lon
 	if (!GoHandlesPath(dirfd, path))
 		return false;
 	int capturedErr = 0;
-	*result = Shared_open("openat(go)", path, flags, mode,
+	*result = Shared_open("openat(go)", path, flags, mode, capturedErr,
 		[&capturedErr](const char* realFile, int flg, int mod) -> int {
 			RawSyscallResult r = RawSyscallDirect(SYS_openat, AT_FDCWD, (long)realFile, flg, mod);
 			if (r.r1 < 0 && r.r1 >= -4095) { capturedErr = (int)(-r.r1); return -1; }
 			return (int)r.r1;
+		}, [](int fd, const SharedOpenPrep& prep) {
+			CreateFileTableEntry(fd, prep, prep.isDirectoryEntry, "openat(go)", prep.tempFileName);
 		});
 	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
