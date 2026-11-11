@@ -4744,51 +4744,62 @@ bool ULandscapeInfo::GetLandscapeExtent(int32& MinX, int32& MinY, int32& MaxX, i
 // Extent is measured in quads, matching GetLandscapeExtent.
 FIntRect ULandscapeInfo::GetCompleteLandscapeExtent() const
 {
-	FIntRect Extent(MAX_int32, MAX_int32, MIN_int32, MIN_int32);
-	ALandscape* Landscape = LandscapeActor.Get();
+	FIntRect Extent;
 
-	// In WP mode, examine each proxy
-	if (Landscape && Landscape->GetWorld() && Landscape->GetWorld()->GetWorldPartition())
+	// Get extent of all loaded components
+	GetLandscapeExtent(Extent);
+
+	// In WP mode, add the grid cell of each unloaded proxy
+	ForEachUnloadedProxyDesc([&Extent](const FLandscapeActorDesc& LandscapeActorDesc)
 	{
-		FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Landscape->GetWorld()->GetWorldPartition(), [this, &Extent, Landscape](const FWorldPartitionActorDescInstance* ActorDescInstance)
-		{
-			FLandscapeActorDesc* LandscapeActorDesc = (FLandscapeActorDesc*)ActorDescInstance->GetActorDesc();
-			ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor());
+		const int32 GridSize = IntCastChecked<int32>(LandscapeActorDesc.GridSize);
+		const int32 X = IntCastChecked<int32>(LandscapeActorDesc.GridIndexX);
+		const int32 Y = IntCastChecked<int32>(LandscapeActorDesc.GridIndexY);
+		const FIntRect DescExtent(X * GridSize, Y * GridSize, (X + 1) * GridSize, (Y + 1) * GridSize);
 
-			if (LandscapeProxy && (LandscapeProxy->GetGridGuid() == LandscapeGuid))
-			{
-				// Prioritize extent of loaded proxies, as the ActorDesc is not updated after edits until the level is saved.
-				// Note that the parent ALandscape actor will have an extent in the ActorDesc (which does not match the true extent) but usually
-				// no components.  That will hit this case and return false from GetLandscapeExtent.  Ignore this phantom extent.
-				FIntRect ProxyExtent;
-				bool bRet = GetLandscapeExtent(LandscapeProxy, ProxyExtent);
-				if (bRet)
-				{
-					Extent.Union(ProxyExtent);
-				}
-			}
-			else if(LandscapeActorDesc->GridGuid == LandscapeGuid)
-			{
-				// If not loaded, use the values from the FLandscapeActorDesc
-				int32 GridSize = IntCastChecked<int32>(LandscapeActorDesc->GridSize);
-				int32 X = IntCastChecked<int32>(LandscapeActorDesc->GridIndexX);
-				int32 Y = IntCastChecked<int32>(LandscapeActorDesc->GridIndexY);
-				FIntRect DescExtent(X * GridSize, Y * GridSize,
-					(X + 1) * GridSize, (Y + 1) * GridSize);
-
-				Extent.Union(DescExtent);
-			}
-
-			return true;
-		});
-	}
-	else
-	{
-		// Otherwise use the extent straight from the components.
-		GetLandscapeExtent(Extent);
-	}
+		Extent.Union(DescExtent);
+		return true;
+	});
 
 	return Extent;
+}
+
+void ULandscapeInfo::ForEachUnloadedProxyDesc(TFunctionRef<bool(const FLandscapeActorDesc&)> Fn) const
+{
+	const ALandscape* Landscape = LandscapeActor.Get();
+	const UWorld* World = Landscape ? Landscape->GetWorld() : nullptr;
+	UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
+	if (!WorldPartition)
+	{
+		return;
+	}
+
+	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(WorldPartition, [this, &Fn](const FWorldPartitionActorDescInstance* ActorDescInstance)
+	{
+		const FLandscapeActorDesc* LandscapeActorDesc = static_cast<const FLandscapeActorDesc*>(ActorDescInstance->GetActorDesc());
+		if (LandscapeActorDesc->GridGuid != LandscapeGuid)
+		{
+			return true;
+		}
+
+		if (const ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor()))
+		{
+			// A destroyed proxy is still returned by the actor desc until deletion is saved.
+			// Check whether proxy object is flagged as garbage to determine if it's deleted.
+			const bool bIsDeleted = !IsValidChecked(LandscapeProxy);
+
+			// Unloading does not destroy the proxy, it only drops it from the level. The proxy object stays until it's GCd, so a valid
+			// pointer does not mean it is loaded. Check registration state to determine if it's loaded.
+			const bool bIsLoaded = LandscapeProxy->bIsRegisteredWithLandscapeInfo;
+
+			if (bIsDeleted || bIsLoaded)
+			{
+				return true;
+			}
+		}
+
+		return Fn(*LandscapeActorDesc);
+	});
 }
 
 bool ULandscapeInfo::GetLandscapeXYComponentBounds(FIntRect& OutXYComponentBounds) const
