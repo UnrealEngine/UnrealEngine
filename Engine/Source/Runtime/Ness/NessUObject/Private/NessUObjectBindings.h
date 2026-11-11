@@ -9,16 +9,13 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNessUObject, Log, All);
 
-class FField;
 class FProperty;
 
 namespace Ness
 {
 enum class EMemberPresence : uint8;
-struct FSaveContext;
 struct FSchemaBinding;
 struct FStructDeclaration;
-struct FStructSchemaHandle;
 } // namespace Ness
 namespace Ness::UE
 {
@@ -48,21 +45,11 @@ const UClass*	FindEffectiveClass(const UClass* InClass);
 // Nearest struct in InStruct's super chain (self included) with bindable content, or InStruct itself when the whole chain is empty
 const UScriptStruct*	GetEffectiveStruct(const UScriptStruct* InStruct);
 
-bool			IsTypeNative(FType Type);
-bool			IsStaticArrayType(FType Type);
-
-// Helpers for native UField and FProperty meta bindings
-FOptionalBindId	GetStructDefaultInstanceId(const UStruct* Struct);
-void			CacheParametricProperties(const UStruct* Struct);
-bool			BindStructSchema(FBindId Id, const UStruct* Struct);
 void			BindStructDefaults(FBindId Id, const UStruct* Struct);
 // Drops what Struct is bound as, looked up by pointer rather than by its current name. No-op if it isn't bound
 void			DropStruct(const UStruct* Struct);
 // Binds data defined and compiled-in structs, first dropping any other struct holding their name's id
 void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
-
-// Destroys bindings dropped while read schemas were mounted, once none are, temporary API
-void			DrainBindings();
 
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);
 // Enum counterpart of DropStruct

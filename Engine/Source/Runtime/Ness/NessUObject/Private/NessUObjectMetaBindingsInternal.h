@@ -211,8 +211,12 @@ inline FScopeId GetUEModule(TTypename<EPropertyFlags>)			{ return Ness::UE::GIds
 inline FScopeId GetUEModule(TTypename<UEnum::ECppForm>)			{ return Ness::UE::FIds::IndexNested(UEnum::StaticClass()); }
 inline FScopeId GetUEModule(TTypename<UEnum::EUnderlyingType>)	{ return Ness::UE::FIds::IndexNested(UEnum::StaticClass()); }
 } // namespace Ness
+
 namespace Ness::UE
 {
+
+FOptionalBindId		GetStructDefaultInstanceId(const UStruct* Struct);
+void				CacheParametricProperties(const UStruct* Struct);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings

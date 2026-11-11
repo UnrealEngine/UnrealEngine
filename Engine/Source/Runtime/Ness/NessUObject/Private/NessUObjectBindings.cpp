@@ -25,46 +25,6 @@ static EMemberPresence GetOccupancy(const UStruct* Struct)
 	return EMemberPresence::AllowSparse;
 }
 
-//todo: improved solution to determine native
-bool IsTypeNative(FType Type)
-{
-	FScopeId Scope = Type.Scope;
-	if (Scope != NoId)
-	{
-		while (!Scope.IsFlat())
-		{
-			Scope = GIds.Indexer.Resolve(Scope.AsNested()).Outer;
-		}
-		FSensitiveName Name = GIds.Indexer.ResolveName(Scope.AsFlat().Name);
-		if (!Name.ToName().GetPlainNameString().StartsWith("/Script"))
-		{
-			return false;
-		}
-	}
-	if (Type.Name.IsParametric())
-	{
-		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
-		for (FType ParamType : View.GetParameters())
-		{
-			if (!IsTypeNative(ParamType))
-			{
-				return false;
-			}
-		}
-	}
-	return true;
-}
-
-bool IsStaticArrayType(FType Type)
-{
-	if (Type.Name.IsParametric())
-	{
-		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
-		return View.Name && View.Name.Get() == GIds.Ranges.StaticArray;
-	}
-	return false;
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 static EPropertyFlags GDontBind;
@@ -216,7 +176,7 @@ static bool IsUnsupported(const UStruct* Struct)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool BindStructSchema(FBindId Id, const UStruct* Struct)
+static bool BindStructSchema(FBindId Id, const UStruct* Struct)
 {
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
@@ -309,14 +269,6 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	if (BindStructSchema(Id, Struct))
 	{
 		BindStructDefaults(Id, Struct);
-	}
-}
-
-void DrainBindings()
-{
-	if (GUE.Factories)
-	{
-		GUE.Factories->ExpiredBindings.Drain();
 	}
 }
 

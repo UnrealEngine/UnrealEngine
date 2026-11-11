@@ -474,6 +474,16 @@ void UnbindStaticArray(FBindId Id, FProperty* Prop)
 	GUE.Factories->Arrays.UnbindStaticArray(Id, ArrayDim, ElementSize);
 }
 
+static bool IsStaticArrayType(FType Type)
+{
+	if (Type.Name.IsParametric())
+	{
+		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
+		return View.Name && View.Name.Get() == GIds.Ranges.StaticArray;
+	}
+	return false;
+}
+
 void UnbindMember(FStructMemberBinding MemberStruct, FProperty* Prop)
 {
 	// Ignore Super type member

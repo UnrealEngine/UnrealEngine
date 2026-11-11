@@ -31,4 +31,7 @@ private:
 	TArray<TUniquePtr<FRefCountedItemRangeBinding>>		Ranges;
 };
 
+// Destroys bindings dropped while read schemas were mounted, once none are, temporary API
+void	DrainBindings();
+
 } // namespace Ness::UE

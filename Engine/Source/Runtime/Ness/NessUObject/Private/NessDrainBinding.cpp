@@ -2,7 +2,9 @@
 
 #include "NessDrainBinding.h"
 #include "NessMount.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindings.h"
+#include "NessUObjectRuntime.h"
 #include "NessUObjectStatsInternal.h"
 #include "Logging/StructuredLog.h"
 
@@ -72,6 +74,14 @@ void FBindingDrainQueue::NotePark()
 	if (Num() > Stats.PeakParkedBindings.load(std::memory_order_relaxed))
 	{
 		Stats.PeakParkedBindings.store(Num(), std::memory_order_relaxed);
+	}
+}
+
+void DrainBindings()
+{
+	if (GUE.Factories)
+	{
+		GUE.Factories->ExpiredBindings.Drain();
 	}
 }
 

@@ -104,6 +104,36 @@ TArray<FSensitiveName> ReadStableNames(FByteReader& It)
 	return Names;
 }
 
+//todo: improved solution to determine native
+static bool IsTypeNative(FType Type)
+{
+	FScopeId Scope = Type.Scope;
+	if (Scope != NoId)
+	{
+		while (!Scope.IsFlat())
+		{
+			Scope = GIds.Indexer.Resolve(Scope.AsNested()).Outer;
+		}
+		FSensitiveName Name = GIds.Indexer.ResolveName(Scope.AsFlat().Name);
+		if (!Name.ToName().GetPlainNameString().StartsWith("/Script"))
+		{
+			return false;
+		}
+	}
+	if (Type.Name.IsParametric())
+	{
+		FParametricTypeView View = GIds.Indexer.Resolve(Type.Name.AsParametric());
+		for (FType ParamType : View.GetParameters())
+		{
+			if (!IsTypeNative(ParamType))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 static bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs)
 {
 	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.

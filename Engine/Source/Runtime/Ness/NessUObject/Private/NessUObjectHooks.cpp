@@ -4,6 +4,7 @@
 
 #if UE_WITH_NESS
 
+#include "NessDrainBinding.h"
 #include "NessLinker.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindings.h"
