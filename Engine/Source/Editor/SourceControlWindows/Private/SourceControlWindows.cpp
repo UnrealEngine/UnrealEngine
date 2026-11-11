@@ -3,6 +3,7 @@
 #include "SourceControlWindows.h"
 #include "SSourceControlSubmit.h"
 #include "SSourceControlCheckedOutDialog.h"
+#include "Algo/AnyOf.h"
 #include "AssetViewUtils.h"
 #include "FileHelpers.h"
 #include "ISourceControlModule.h"
@@ -15,6 +16,7 @@
 #include "Logging/TokenizedMessage.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -357,11 +359,13 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		// Get any files pending delete
 		const TSet<FSourceControlStateRef> StatesSet(States);
 		TArray<FSourceControlStateRef> PendingDeleteItems = SourceControlProvider.GetCachedStateByPredicate(
-			[&StatesSet](const FSourceControlStateRef& State)
+			[&StatesSet, &InPendingDeletePaths](const FSourceControlStateRef& State)
 			{ 
 				return State->IsDeleted() 
 					// if the states already contains the pending delete do not bother appending it
-					&& !StatesSet.Contains(State);
+					&& !StatesSet.Contains(State)
+					// if the state is outside any of the pending delete paths do not bother appending it
+					&& Algo::AnyOf(InPendingDeletePaths, [&State](const FString& Path) { return FPathViews::IsParentPathOf(Path, State->GetFilename()); });
 			}
 		);
 
