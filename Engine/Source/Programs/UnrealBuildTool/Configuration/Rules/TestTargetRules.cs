@@ -514,7 +514,6 @@ namespace UnrealBuildTool
 			if (bCodeCoverage)
 			{
 				bCodeCoverageOptimized = bCodeCoverageMethodOnly;
-				bUsePDBFiles = bCodeCoverageMethodOnly;
 				WindowsPlatform.bStripUnreferencedSymbols = true;
 				WindowsPlatform.bMergeIdenticalCOMDATs = false;
 			}
