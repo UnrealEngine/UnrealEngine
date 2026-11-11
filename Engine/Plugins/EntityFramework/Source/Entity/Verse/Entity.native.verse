@@ -71,6 +71,7 @@ entity<native><public> := class<concrete><unique><transacts><castable>(base_enti
     GetComponents<native><public><final>()<reads><predicts>:[]component
 
     @doc("Adds the provided components to the entity.\n{
+         }  * A component should only be added to the entity it was constructed with. Adding it to a different entity is not supported and should not be relied upon.\n{
          }  * If a component is not allowed to be added to this entity it is skipped.\n{
          }  Note: When called during the AddedToScene or BeginSimulation phase, it will make sure the added component has achieved the corresponding phase.\n{
          }  * Components are added following these rules:\n{

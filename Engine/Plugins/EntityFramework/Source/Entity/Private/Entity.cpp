@@ -3194,7 +3194,8 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 		if (UE::Entity::Private::WouldReparentComponent(NewComponent, ExistingEntity, this)
 			&& UE::Entity::Private::GetComponentReparentingBehavior() == UE::Entity::Private::EComponentReparentingBehavior::Warn)
 		{
-			UE_LOGF(LogEntity, Warning, "The component(%ls) belongs to entity(%ls) and should not be moved to entity(%ls). Please update the calling code.",
+			UE_LOGF(LogEntity, Error, "The component(%ls) belongs to entity(%ls) and should not be moved to entity(%ls)."
+			 						   " This is an unsupported workflow that will be disallowed in future versions! Please update the calling code.",
 				*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
 		}
 

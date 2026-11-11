@@ -366,6 +366,7 @@ public:
 
 	/**
 	 * Adds a list of components to this entity, skipping the components CanAddComponent rejects.
+	 *  A component should only be added to the entity it was constructed with. Adding the component to a different entity results in undefined behavior.
 	 * @note When called during the Initialize, AddedToScene or BeginSimulation phase, it will make sure the added component has achieved the corresponding phase.
 	 * @param NewComponents List of all the components to add
 	 * @return true if all components were successfully added, false otherwise
