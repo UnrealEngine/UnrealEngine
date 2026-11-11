@@ -19,6 +19,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphMassWorldSupport.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundConcurrency.h"
@@ -120,7 +121,11 @@ namespace verse
 			return EPresentation::None;
 		}
 
-		return UE::SceneGraphConfig::bMassAudioEnabled && UE::SceneGraphAPI::Mass::IsMassEnabled() ? EPresentation::Mass : EPresentation::AudioComponent;
+		// The world has to host Mass as well: elsewhere nothing consumes the fragments.
+		const bool bPresentsThroughMass = UE::SceneGraphConfig::bMassAudioEnabled
+			&& UE::SceneGraphAPI::Mass::IsMassEnabled()
+			&& UE::SceneGraphMass::DoesWorldHostMassEntities(this);
+		return bPresentsThroughMass ? EPresentation::Mass : EPresentation::AudioComponent;
 	}
 
 	void sound_component::OnInitializedInternal()

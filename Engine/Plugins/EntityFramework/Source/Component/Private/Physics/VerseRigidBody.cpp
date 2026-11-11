@@ -16,6 +16,7 @@
 #include "Physics/VersePhysicsScene.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SceneGraphMassCVarNames.h"
+#include "SceneGraphMassWorldSupport.h"
 #include "TransformEntityComponent.h"
 
 namespace verse
@@ -429,10 +430,12 @@ namespace verse
 
 		ApplyInteractionTraceResponse();
 
-		if (VerseRigidBody::Private::bEnableInitializationInMass && UE::SceneGraphAPI::Mass::IsMassEnabled())
+		// Deferred to Mass only where the world hosts it: elsewhere no processor completes the body.
+		verse::entity* Entity = GetOwner()->GetEntity();
+		if (VerseRigidBody::Private::bEnableInitializationInMass
+			&& UE::SceneGraphAPI::Mass::IsMassEnabled()
+			&& UE::SceneGraphMass::DoesWorldHostMassEntities(Entity))
 		{
-			verse::entity* Entity = GetOwner()->GetEntity();
-
 			FMassPhysicsBodyInstanceFragment BodyFragment(SharedBodyInstance.ToSharedRef());
 			BodyFragment.BodyInstanceOwnerObject = GetOwner();
 			BodyFragment.ChaosUserDefinedEntity = ChaosUserData;
