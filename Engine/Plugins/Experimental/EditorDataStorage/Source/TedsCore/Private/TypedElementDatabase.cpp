@@ -2206,8 +2206,9 @@ void UEditorDataStorage::TickCooperativeTasks()
 	const FTimespan MinTimePerTick = FTimespan::FromMilliseconds(CooperativeTasks_MinTimePerFrameMs.GetValueOnGameThread());
 	// Minimum amount of time that needs to be left in order for a task to run. This is to prevent there being a few
 	// nanoseconds left that are used by a task that takes several milliseconds. Without continuous analysis this
-	// value is a guess
-	const FTimespan MinTimePerTask = FTimespan::FromMilliseconds(CooperativeTasks_MinTimePerTaskMs.GetValueOnGameThread());
+	// value is a guess. Capped at the per tick minimum so every tick has room for at least one task.
+	const FTimespan MinTimePerTask = FMath::Clamp(
+		FTimespan::FromMilliseconds(CooperativeTasks_MinTimePerTaskMs.GetValueOnGameThread()), FTimespan::Zero(), MinTimePerTick);
 	// The expected duration per frame.
 	int64 TargetFrameRate = FMath::Clamp(CooperativeTasks_TargetFrameRate.GetValueOnGameThread(), 16, 120);
 	const FTimespan TargetFrameDuration = FTimespan::FromMilliseconds(1000.0 / static_cast<double>(TargetFrameRate));
@@ -2271,7 +2272,8 @@ void UEditorDataStorage::TickCooperativeTasks()
 		int32 CurrentTaskIndex = 0;
 		
 		uint64 ProcessingStartTime = FPlatformTime::Cycles64();
-		while (CurrentTaskIndex < CooperativeTasks.Num())
+		LastFrameCooperativeTickDuration = 0;
+		while (CurrentTaskIndex < CooperativeTasks.Num() && LastFrameCooperativeTickDuration <= RemainingTime - MinTimePerTask)
 		{
 			FCooperativeTask& CurrentTask = CooperativeTasks[CurrentTaskIndex];
 			// Make sure that tasks aren't run multiple times per frame and eat up cycles from lower priority tasks
@@ -2280,25 +2282,24 @@ void UEditorDataStorage::TickCooperativeTasks()
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(
 					*FString::Printf(TEXT("[TEDS] Tick time sliced tasks: '%s'"), *CurrentTask.Name.ToString()));
 
-				// Run the task.
+				// Measure only the task specifically going over time, not the cost of any bookkeeping.
+				uint64 TaskStartTime = FPlatformTime::Cycles64();
+				// Only the time earlier tasks left is handed out, so the tasks together stay within the remaining time.
+				const FTimespan TaskTimeAllowance = RemainingTime - LastFrameCooperativeTickDuration;
+
+				CurrentTask.Callback(TaskTimeAllowance);
+				CurrentTask.Order = CurrentTask.OrderResetValue;
+				CurrentTask.bHasRun = true;
+
+				FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
+				if (TaskDuration > TaskTimeAllowance + OverBudgetReportThreshold)
 				{
-					// Measure only the task specifically going over time, not the cost of any bookkeeping.
-					uint64 TaskStartTime = FPlatformTime::Cycles64();
-
-					CurrentTask.Callback(RemainingTime);
-					CurrentTask.Order = CurrentTask.OrderResetValue;
-					CurrentTask.bHasRun = true;
-
-					FTimespan TaskDuration(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - TaskStartTime)));
-					if (TaskDuration > RemainingTime + OverBudgetReportThreshold)
-					{
-						// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
-						// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
-						// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
-						// a pattern of frequent runs going over budget.
-						UE_LOGF(LogEditorDataStorage, Verbose, "Time sliced task: '%ls' took %.2fms, but was allotted %.2fms",
-							*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
-					}
+					// Report this as verbose and not a warning because it's expected that when the frame behaves erratic during loading or
+					// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
+					// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
+					// a pattern of frequent runs going over budget.
+					UE_LOGF(LogEditorDataStorage, Verbose, "Time sliced task: '%ls' took %.2fms, but was allotted %.2fms",
+						*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), TaskTimeAllowance.GetTotalMilliseconds());
 				}
 
 				// Find the new slot to put the processed task in by bubbling it up the queue.
@@ -2320,10 +2321,6 @@ void UEditorDataStorage::TickCooperativeTasks()
 			}
 
 			LastFrameCooperativeTickDuration = FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - ProcessingStartTime));
-			if (LastFrameCooperativeTickDuration >= RemainingTime)
-			{
-				break;
-			}
 		}
 
 		bRunningCooperativeUpdate = false;
