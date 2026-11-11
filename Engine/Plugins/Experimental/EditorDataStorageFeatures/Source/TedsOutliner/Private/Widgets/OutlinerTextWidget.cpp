@@ -5,11 +5,13 @@
 #include "ActorEditorUtils.h"
 #include "ISceneOutliner.h"
 #include "ITedsTableViewer.h"
+#include "SSceneOutliner.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -25,6 +27,32 @@
 
 namespace UE::Editor::Outliner::TextWidget::Private
 {
+	// Actions to take after the label is renamed
+	void OnPostRename(DataStorage::ICoreProvider* DataStorage, DataStorage::RowHandle WidgetRow, DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+		
+		const RowHandle ViewerRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		if (ViewerRow != InvalidRowHandle)
+		{
+			if (const FTableViewerReferenceColumn* ReferenceColumn = DataStorage->GetColumn<FTableViewerReferenceColumn>(ViewerRow))
+			{
+				if (TSharedPtr<ITableViewer> TableViewer = ReferenceColumn->TableViewerWeak.Pin())
+				{
+					TableViewer->ScrollIntoViewAfterRefresh(Row);
+				}
+			}
+			// The Outliner applies pending item actions when it processes the rename
+			else if (const FTedsOutlinerPendingItemActionsColumn* PendingActionsColumn = DataStorage->GetColumn<FTedsOutlinerPendingItemActionsColumn>(ViewerRow))
+			{
+				if (PendingActionsColumn->OnRegisterPendingItemActions)
+				{
+					PendingActionsColumn->OnRegisterPendingItemActions->Broadcast(Row, SceneOutliner::ENewItemAction::ScrollIntoView);
+				}
+			}
+		}
+	}
+
 	// We are using an inheritance based model with a custom SWidget class just so we can manage lifetimes of delegates easier using BindSP
 	class SOutlinerEditableTextWidget : public SInlineEditableTextBlock
 	{
@@ -57,7 +85,7 @@ namespace UE::Editor::Outliner::TextWidget::Private
 
 			SInlineEditableTextBlock::Construct(
 				SInlineEditableTextBlock::FArguments()
-				.OnTextCommitted_Static(&FOutlinerTextWidgetConstructor::OnCommitText, DataStorage, DataRow)
+				.OnTextCommitted_Static(&FOutlinerTextWidgetConstructor::OnCommitText, DataStorage, DataRow, WidgetRow)
 				.OnVerifyTextChanged_Static(&FOutlinerTextWidgetConstructor::OnVerifyText)
 				.Text(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
 				.ToolTipText(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
@@ -217,9 +245,11 @@ void FOutlinerTextWidgetConstructor::OnCommitText(
 	const FText& NewText,
 	ETextCommit::Type,
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow)
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow)
 {
 	FString NewLabelText = NewText.ToString();
+	bool bLabelChanged = false;
 
 	// This callback happens on the game thread so it's safe to directly call into the data storage.
 	if (FTypedElementLabelHashColumn* LabelHashColumn = DataStorage->GetColumn<FTypedElementLabelHashColumn>(TargetRow))
@@ -228,9 +258,15 @@ void FOutlinerTextWidgetConstructor::OnCommitText(
 	}
 	if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
 	{
+		bLabelChanged = !LabelColumn->Label.Equals(NewLabelText, ESearchCase::CaseSensitive);
 		LabelColumn->Label = MoveTemp(NewLabelText);
 	}
 	DataStorage->AddColumn<FTypedElementSyncBackToWorldTag>(TargetRow);
+	
+	if (bLabelChanged)
+	{
+		UE::Editor::Outliner::TextWidget::Private::OnPostRename(DataStorage, WidgetRow, TargetRow);
+	}
 }
 
 bool FOutlinerTextWidgetConstructor::OnVerifyText(const FText& Label, FText& ErrorMessage)

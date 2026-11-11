@@ -1488,6 +1488,11 @@ void FTedsOutlinerImpl::PostDataStorageUpdate()
 				if (bRenamed || bCachedFilteredFlag != ExistingItem->Flags.bIsFilteredOut)
 				{
 					SceneOutliner->OnItemLabelChanged(ExistingItem, false);
+
+					if (bRenamed)
+					{
+						ItemRenamedEvent.Broadcast(ExistingItem);
+					}
 				}
 			}
 			// If the item doesn't exist, create a dummy item to see if it would match the current search/filter queries and should be actually added
@@ -1608,6 +1613,11 @@ UTypedElementSelectionSet* FTedsOutlinerImpl::GetSelectionSet() const
 FOnTedsOutlinerSelectionChanged& FTedsOutlinerImpl::OnSelectionChanged()
 {
 	return OnTedsOutlinerSelectionChanged;
+}
+
+FOnTedsOutlinerItemRenamed& FTedsOutlinerImpl::OnItemRenamed()
+{
+	return ItemRenamedEvent;
 }
 
 ISceneOutlinerHierarchy::FHierarchyChangedEvent& FTedsOutlinerImpl::OnHierarchyChanged()

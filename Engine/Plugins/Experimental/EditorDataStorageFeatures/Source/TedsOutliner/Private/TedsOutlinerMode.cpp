@@ -112,6 +112,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	TedsOutlinerImpl = MakeShared<FTedsOutlinerImpl>(InParams, this, false /* bHybridMode */);
 	TedsOutlinerImpl->Init();
 	TedsOutlinerImpl->OnSelectionChanged().AddRaw(this, &FTedsOutlinerMode::OnSelectionChanged);
+	TedsOutlinerImpl->OnItemRenamed().AddRaw(this, &FTedsOutlinerMode::OnItemRenamed);
 
 	if (ICoreProvider* Storage = TedsOutlinerImpl->GetStorage())
 	{
@@ -206,6 +207,7 @@ FTedsOutlinerMode::~FTedsOutlinerMode()
 			}
 		}
 		TedsOutlinerImpl->OnSelectionChanged().RemoveAll(this);
+		TedsOutlinerImpl->OnItemRenamed().RemoveAll(this);
 		TedsOutlinerImpl->UnregisterQueries();
 	}
 }
@@ -219,7 +221,24 @@ void FTedsOutlinerMode::Rebuild()
 void FTedsOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
 {
 	++TedsOutlinerItemCount;
+	ApplyPendingItemActions(Item);
+}
 
+void FTedsOutlinerMode::OnItemRenamed(FSceneOutlinerTreeItemPtr Item)
+{
+	if (SceneOutliner && Item.IsValid() && !SceneOutliner->GetTree().IsItemSelected(Item))
+	{
+		if (const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
+		{
+			PendingItemActionsByRow.Remove(TedsItem->GetRowHandle());
+		}
+		return;
+	}
+	ApplyPendingItemActions(Item);
+}
+
+void FTedsOutlinerMode::ApplyPendingItemActions(const FSceneOutlinerTreeItemPtr& Item)
+{
 	// Replicate the flag handling in SSceneOutliner::AddItemToTree
 	if (SceneOutliner && !PendingItemActionsByRow.IsEmpty() && Item.IsValid())
 	{

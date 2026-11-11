@@ -89,6 +89,14 @@ namespace UE::Editor::DataStorage
 		Model->GetOnModelChanged().AddLambda([this]()
 		{
 			TileView->RequestListRefresh();
+			if (PendingRowToScrollTo != InvalidRowHandle)
+			{
+				if (IsSelected(PendingRowToScrollTo))
+				{
+					ScrollIntoView(PendingRowToScrollTo);
+				}
+				PendingRowToScrollTo = InvalidRowHandle;
+			}
 		});
 
 		CreateTileWidgetConstructor();
@@ -158,6 +166,11 @@ namespace UE::Editor::DataStorage
 	{
 		FTedsRowHandle TedsRowHandle = Row;
 		TileView->RequestScrollIntoView(TedsRowHandle);
+	}
+
+	void STedsTileViewer::ScrollIntoViewAfterRefresh(RowHandle Row)
+	{
+		PendingRowToScrollTo = Row;
 	}
 
 	void STedsTileViewer::ClearSelection() const

@@ -64,6 +64,7 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
 	DECLARE_DELEGATE_ThreeParams(FOnBindCommands, const TSharedRef<FUICommandList>& /* CommandList */, SSceneOutliner* /* Outliner */, FTedsOutlinerImpl* /* OutlinerImpl */);
 	DECLARE_DELEGATE_OneParam(FMarkItemForRename, DataStorage::RowHandle /* Row */);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTedsOutlinerItemRenamed, FSceneOutlinerTreeItemPtr /* Item */);
 	// Lets type-aware code contribute legacy (non-TEDS) drag-drop operations for the dragged rows, so drop
 	// targets that have not been TEDS-ified can still consume drags originating from the TEDS Outliner. The
 	// returned operations are bundled into a composite alongside the FTedsDragDropOp by the mode.
@@ -306,6 +307,9 @@ public:
 	// Set the selection type to broadcast with the next OnSelectionChanged event
 	UE_API void SetPendingSelectionType(ESelectInfo::Type InSelectionType);
 
+	// Delegate fired after an item has been renamed
+	UE_API FOnTedsOutlinerItemRenamed& OnItemRenamed();
+
 	// Delegate fired when the hierarchy changes due to item addition/removal/move
 	UE_API ISceneOutlinerHierarchy::FHierarchyChangedEvent& OnHierarchyChanged();
 
@@ -507,6 +511,7 @@ protected:
 	FDelegateHandle OnTextFilteredChangedHandle;
 	
 	FOnTedsOutlinerSelectionChanged OnTedsOutlinerSelectionChanged;
+	FOnTedsOutlinerItemRenamed ItemRenamedEvent;
 
 	// Scene Outliner specific constructors
 	ISceneOutlinerMode* SceneOutlinerMode;

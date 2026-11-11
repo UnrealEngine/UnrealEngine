@@ -28,6 +28,9 @@ namespace UE::Editor::DataStorage
     	// Scroll the input row into view in the table viewer
         virtual void ScrollIntoView(RowHandle Row) const = 0;
 
+    	// Scroll the input row into view once the table viewer has refreshed
+    	virtual void ScrollIntoViewAfterRefresh(RowHandle Row) { ScrollIntoView(Row); }
+
     	// Deselect all items in the table viewer
         virtual void ClearSelection() const = 0;
 

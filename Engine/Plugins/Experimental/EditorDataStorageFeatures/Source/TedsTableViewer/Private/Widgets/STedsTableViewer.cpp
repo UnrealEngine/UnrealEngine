@@ -167,6 +167,14 @@ namespace UE::Editor::DataStorage
 		}
 		
 		ListView->RequestListRefresh();
+		if (PendingRowToScrollTo != InvalidRowHandle)
+		{
+			if (IsSelected(PendingRowToScrollTo))
+			{
+				ScrollIntoView(PendingRowToScrollTo);
+			}
+			PendingRowToScrollTo = InvalidRowHandle;
+		}
 		CreateInternalWidget();
 	}
 
@@ -446,6 +454,11 @@ namespace UE::Editor::DataStorage
 		ListView->RequestScrollIntoView(TedsRowHandle);
 	}
 
+	void STedsTableViewer::ScrollIntoViewAfterRefresh(RowHandle Row)
+	{
+		PendingRowToScrollTo = Row;
+	}
+	
 	void STedsTableViewer::ClearSelection() const
 	{
 		ListView->ClearSelection();

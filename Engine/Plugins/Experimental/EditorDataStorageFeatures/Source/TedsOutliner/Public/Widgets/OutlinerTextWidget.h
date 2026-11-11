@@ -44,7 +44,8 @@ public:
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
 	//! Updates the label columns with the given text.
-	static TEDSOUTLINER_API void OnCommitText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
+	static TEDSOUTLINER_API void OnCommitText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
 	static TEDSOUTLINER_API bool OnVerifyText(const FText& Label, FText& ErrorMessage);
 
 protected:

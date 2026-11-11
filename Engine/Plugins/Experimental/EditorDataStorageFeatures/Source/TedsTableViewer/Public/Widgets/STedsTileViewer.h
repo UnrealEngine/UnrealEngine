@@ -101,6 +101,8 @@ namespace UE::Editor::DataStorage
 		// Scroll the given row into view in the table viewer
 		TEDSTABLEVIEWER_API virtual void ScrollIntoView(RowHandle Row) const override;
 
+		TEDSTABLEVIEWER_API virtual void ScrollIntoViewAfterRefresh(RowHandle Row) override;
+
 		// Deselect all items in the table viewer
 		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
 
@@ -153,6 +155,9 @@ namespace UE::Editor::DataStorage
 
 		// Our model class
 		TSharedPtr<FTedsTableViewerModel> Model;
+
+		// Row to scroll into view after the next model change refreshes the rows
+		RowHandle PendingRowToScrollTo = InvalidRowHandle;
 
 		// Delegate fired when the selection changes
 		FOnSelectionChanged OnSelectionChanged;

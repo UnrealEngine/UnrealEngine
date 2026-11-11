@@ -213,6 +213,14 @@ namespace UE::Editor::DataStorage
 		}
 		
 		TreeView->RequestListRefresh();
+		if (PendingRowToScrollTo != InvalidRowHandle)
+		{
+			if (IsSelected(PendingRowToScrollTo))
+			{
+				ScrollIntoView(PendingRowToScrollTo);
+			}
+			PendingRowToScrollTo = InvalidRowHandle;
+		}
 		CreateInternalWidget();
 	}
 
@@ -506,6 +514,11 @@ namespace UE::Editor::DataStorage
 	{
 		FTedsRowHandle TedsRowHandle = Row;
 		TreeView->RequestScrollIntoView(TedsRowHandle);
+	}
+
+	void SHierarchyViewer::ScrollIntoViewAfterRefresh(RowHandle Row)
+	{
+		PendingRowToScrollTo = Row;
 	}
 
 	void SHierarchyViewer::ClearSelection() const

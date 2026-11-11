@@ -728,7 +728,7 @@ private:
 public:
 	/** Miscellaneous helper functions */
 
-	/** Scroll the specified item into view */
+	/** Scroll the specified item into view. If a sort is pending, the scroll is replayed after the sort is complete. */
 	UE_API void ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item);
 
 	UE_API virtual void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded) override;
@@ -1010,6 +1010,9 @@ private:
 
 	/** The tree item that is currently pending a rename */
 	TWeakPtr<ISceneOutlinerTreeItem> PendingRenameItem;
+
+	/** Item whose scroll into view was requested while a sort was pending, replayed once that sort has run */
+	TWeakPtr<ISceneOutlinerTreeItem> PendingScrollAfterSortItem;
 
 	TMap<FName, const FSlateBrush*> CachedIcons;
 

@@ -2054,6 +2054,11 @@ void SSceneOutliner::ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item)
 		OutlinerTreeView->SetItemExpansion(Parent->AsShared(), true);
 		Parent = Parent->GetParent();
 	}
+	
+	if (bSortDirty)
+	{
+		PendingScrollAfterSortItem = Item;
+	}
 	OutlinerTreeView->RequestScrollIntoView(Item);
 }
 
@@ -2590,6 +2595,16 @@ void SSceneOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurr
 			OutlinerTreeView->RequestTreeRefresh();
 			bSortDirty = false;
 
+			if (const FSceneOutlinerTreeItemPtr ItemToScroll = PendingScrollAfterSortItem.Pin())
+			{
+				const FSceneOutlinerTreeItemPtr* ItemInTree = TreeItemMap.Find(ItemToScroll->GetID());
+				if (ItemInTree && *ItemInTree == ItemToScroll && !ItemToScroll->Flags.bIsFilteredOut)
+				{
+					OutlinerTreeView->RequestScrollIntoView(ItemToScroll);
+				}
+			}
+			PendingScrollAfterSortItem.Reset();
+			
 			// Reset both timers
 			SortOutlinerTimer = SCENE_OUTLINER_RESORT_TIMER;
 			UIRefreshDelay = 0.0f;

@@ -138,7 +138,8 @@ void FOutlinerEntityTextWidgetConstructor::OnCommitEntityText(
 	const FText& NewText,
 	ETextCommit::Type Type,
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow)
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow)
 {
 	// Check if the original Entity name has an id suffix and append it to the new name.
 	if (FTypedElementLabelColumn* LabelColumn = DataStorage->GetColumn<FTypedElementLabelColumn>(TargetRow))
@@ -152,12 +153,12 @@ void FOutlinerEntityTextWidgetConstructor::OnCommitEntityText(
 			check(Result.SuffixIndex > 0 && Result.SuffixIndex < CurrentLabel.Len());
 			const FString Suffix = CurrentLabel.Right(CurrentLabel.Len() - Result.SuffixIndex);
 			const FText AdjustedNewText = FText::FromString(NewText.ToString() + Suffix);
-			Super::OnCommitText(AdjustedNewText, Type, DataStorage, TargetRow);
+			Super::OnCommitText(AdjustedNewText, Type, DataStorage, TargetRow, WidgetRow);
 			return;
 		}
 	}
 
-	Super::OnCommitText(NewText, Type, DataStorage, TargetRow);
+	Super::OnCommitText(NewText, Type, DataStorage, TargetRow, WidgetRow);
 }
 
 bool FOutlinerEntityTextWidgetConstructor::OnVerifyEntityText(const FText& NewText, FText& OutErrorMessage)
@@ -218,7 +219,7 @@ TSharedPtr<SWidget> FOutlinerEntityTextWidgetConstructor::CreateEditableWidget(
 	// Get the editable name widget from our super and overwrite slate attributes as needed.
 	TSharedPtr<SInlineEditableTextBlock> NameTextBlock = Super::CreateEditableTextBlock(DataStorage, TargetRow, WidgetRow);
 	NameTextBlock->SetText(EntityNameAttr);
-	NameTextBlock->SetOnTextCommitted(FOnTextCommitted::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnCommitEntityText, DataStorage, TargetRow));
+	NameTextBlock->SetOnTextCommitted(FOnTextCommitted::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnCommitEntityText, DataStorage, TargetRow, WidgetRow));
 	NameTextBlock->SetOnVerifyTextChanged(FOnVerifyTextChanged::CreateStatic(&FOutlinerEntityTextWidgetConstructor::OnVerifyEntityText));
 	NameTextBlock->SetHighlightText(MakeNameHighlightAttr(EntityNameAttr, EntitySuffixAttr, FullHighlightAttr));
 

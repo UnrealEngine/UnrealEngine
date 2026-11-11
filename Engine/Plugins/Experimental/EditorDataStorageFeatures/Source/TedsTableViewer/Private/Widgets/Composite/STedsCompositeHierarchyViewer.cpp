@@ -326,6 +326,11 @@ namespace UE::Editor::DataStorage
 		HierarchyViewer->ScrollIntoView(Row);
 	}
 
+	void STedsCompositeHierarchyViewer::ScrollIntoViewAfterRefresh(RowHandle Row)
+	{
+		HierarchyViewer->ScrollIntoViewAfterRefresh(Row);
+	}
+
 	void STedsCompositeHierarchyViewer::ClearSelection() const
 	{
 		HierarchyViewer->ClearSelection();

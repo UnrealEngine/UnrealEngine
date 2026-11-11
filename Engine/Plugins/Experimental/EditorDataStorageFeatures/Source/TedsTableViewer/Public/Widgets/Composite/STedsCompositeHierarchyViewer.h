@@ -165,6 +165,8 @@ namespace UE::Editor::DataStorage
 		// Scroll the given row into view in the table viewer
 		TEDSTABLEVIEWER_API virtual void ScrollIntoView(RowHandle Row) const override;
 
+		TEDSTABLEVIEWER_API virtual void ScrollIntoViewAfterRefresh(RowHandle Row) override;
+
 		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
 		
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;

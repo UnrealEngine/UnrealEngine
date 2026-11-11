@@ -37,7 +37,8 @@ public:
 protected:
 	//! This is basically an override of the static OnCommitText from the OutlinerTextWidget.
 	//! We append the universally unique id suffix here, before committing the text as a new name.
-	static void OnCommitEntityText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
+	static void OnCommitEntityText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow);
 
 	//! Extends the static OnVerifyText from the OutlinerTextWidget: the edited name part must also be a legal Verse identifier.
 	static bool OnVerifyEntityText(const FText& NewText, FText& OutErrorMessage);

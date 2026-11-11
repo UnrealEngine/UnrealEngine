@@ -244,6 +244,8 @@ namespace UE::Editor::DataStorage
 		// Scroll the given row into view in the table viewer
 		TEDSTABLEVIEWER_API virtual void ScrollIntoView(RowHandle Row) const override;
 
+		TEDSTABLEVIEWER_API virtual void ScrollIntoViewAfterRefresh(RowHandle Row) override;
+		
 		TEDSTABLEVIEWER_API virtual void ClearSelection() const override;
 		
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
@@ -330,6 +332,9 @@ namespace UE::Editor::DataStorage
 
 		// Unique identifier for this Hierarchy
 		FName TableViewerIdentifier;
+		
+		// Row to scroll into view after the next model change refreshes the rows
+		RowHandle PendingRowToScrollTo = InvalidRowHandle;
 		
 		// The actual ListView widget that displays the rows
 		TSharedPtr<STedsTreeView> TreeView;
