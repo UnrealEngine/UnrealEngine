@@ -32,6 +32,21 @@ struct FWasmPlatformMemory : public FGenericPlatformMemory
 	static CORE_API bool PageProtect(void* const Ptr, const SIZE_T Size, const bool bCanRead, const bool bCanWrite);
 	static CORE_API void* BinnedAllocFromOS(SIZE_T Size);
 	static CORE_API void BinnedFreeToOS(void* Ptr, SIZE_T Size);
+	/**
+	 * Ends the program with an out-of-memory error; never returns and never waits. Replaces the generic version, which reports
+	 * once inside a function-local static's initializer: on the web the first caller leaves that initializer through a
+	 * JavaScript exception (the fatal error's abort), so the static's guard stays pending and every later caller waited on it
+	 * forever; when that was the browser main thread the page froze without its error card (UE-412389).
+	 * The first caller (an atomic flag) sets the OOM statics and, off the browser main thread, reports as the generic version
+	 * does: the log's panic mode, the backup pool, the memory stats, the out-of-memory delegate, then the fatal error "Ran out
+	 * of memory allocating ...". On the browser main thread, which must not wait for another thread (the log, the allocator's
+	 * stats and the delegates can), it ends the page at once with that error. Any later caller, on any thread (the first one's
+	 * own report running out of memory too included), ends the page at once with the first caller's error once that caller has
+	 * stored it (a bounded spin covers the few instructions between its claim and its stores); a later caller that finds the
+	 * first one stopped inside that window ends the page with its own error rather than wait.
+	 * Any thread may call it, the browser main thread included (the WebGPU RHI's out-of-memory stop).
+	 */
+	[[noreturn]] static CORE_API void OnOutOfMemory(uint64 Size, uint32 Alignment);
 
 	/**
 	 * WebAssembly has no virtual memory: a "reservation" is one aligned malloc of the whole size, and commit and decommit do
