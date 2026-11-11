@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindString.h"
+#include "NessCastUE.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->Strings
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNativeString.h"
 

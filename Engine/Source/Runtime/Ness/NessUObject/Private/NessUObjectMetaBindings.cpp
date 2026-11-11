@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectMetaBindingsInternal.h"
+#include "NessCastUE.h"
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindings.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"

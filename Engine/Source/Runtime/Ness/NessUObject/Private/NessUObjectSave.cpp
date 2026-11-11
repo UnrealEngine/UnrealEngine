@@ -2,10 +2,11 @@
 
 #include "NessUObjectSave.h"
 
+#include "NessBindStruct.h"
 #include "NessBuildSchema.h"
 #include "NessDeclareMember.h"
 #include "NessLinker.h"
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessUObjectPacketInternal.h"

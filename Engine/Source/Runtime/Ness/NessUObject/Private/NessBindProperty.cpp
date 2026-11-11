@@ -3,9 +3,11 @@
 #include "NessBindArray.h"
 #include "NessBindEnum.h"
 #include "NessBindOverridableContainer.h"
+#include "NessBindStruct.h"
+#include "NessCastUE.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessVisitMember.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Class.h"

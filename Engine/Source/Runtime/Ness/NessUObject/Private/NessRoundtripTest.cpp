@@ -4,6 +4,7 @@
 
 #include "NessBindBatch.h"
 #include "NessBindEnum.h"
+#include "NessBindStruct.h"
 #include "NessBuild.h"
 #include "NessBuildSchema.h"
 #include "NessDrainBinding.h"
@@ -15,7 +16,7 @@
 #include "NessPropertyBindingFactories.h"
 #include "NessSave.h"
 #include "NessSpecify.h"
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDiffInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectHooks.h"

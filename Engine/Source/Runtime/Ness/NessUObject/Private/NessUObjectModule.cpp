@@ -2,10 +2,11 @@
 
 #include "NessBindEnum.h"
 #include "NessBindInstancedStruct.h"
+#include "NessBindStruct.h"
 #include "NessFTextBindings.h"
 #include "NessLog.h"
 #include "NessRoundtripTest.h"
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessVisualize.h"
 #include "Ness/NessUObjectHooksInternal.h"
@@ -43,7 +44,6 @@ namespace Ness::UE
 {
 
 void			SetEngineHooks(EHookMode Mode);
-void			SetPropertyBindMode(EBindMode Mode);
 EBindMode		GetBindModeFromCommandLine();
 EHookMode		GetNessHookModeFromCommandLine();
 bool			IsNessCommandlineEnabled();

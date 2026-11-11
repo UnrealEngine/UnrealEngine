@@ -6,7 +6,7 @@
 //
 // Only meant for temporary workarounds and API exploration, not intended for shipping use.
 // Everything here is expected to be replaced by a proper public API or made private.
-// Module-private declarations belong in Private/NessUObjectBindings.h, not here.
+// Module-private declarations belong in Private headers, not here.
 
 #include "NessTypes.h"
 

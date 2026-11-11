@@ -2,8 +2,8 @@
 
 #include "NessBindArray.h"
 #include "NessBindContainerHelper.h"
+#include "NessCastUE.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories->BindScratch
-#include "NessUObjectBindings.h"
 #include "UObject/UnrealType.h"
 
 namespace Ness::UE

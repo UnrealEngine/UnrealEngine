@@ -3,7 +3,7 @@
 #include "NessBindInterface.h"
 #include "NessBindContainerHelper.h"
 #include "NessPropertyBindingFactories.h"
-#include "NessUObjectBindings.h"
+#include "NessUObjectBindingsInternal.h"
 #include "UObject/UnrealType.h"
 
 namespace Ness::UE

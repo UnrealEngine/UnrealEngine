@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectDiffInternal.h"
+#include "NessBindStruct.h"
 #include "NessInternalPrivateMemberPtr.h"
 #include "NessRoundtripTest.h"
 #include "NessSaveOverridableInternal.h"
-#include "NessUObjectBindings.h"
 #include "Algo/Transform.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
