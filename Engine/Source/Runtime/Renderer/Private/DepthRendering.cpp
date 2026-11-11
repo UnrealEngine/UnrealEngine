@@ -836,7 +836,7 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 	}
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	RenderTargetsInfo.NumSamples = 1;
+	RenderTargetsInfo.NumSamples = SceneTexturesConfig.NumSamples;
 
 	ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 	SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
