@@ -35,7 +35,7 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void PipelineRunsXUnitTests()
 		{
-			Assert.True(true);
+			// A pass shows that the pipeline discovers and runs xUnit tests.
 		}
 
 		[AvaloniaFact]
@@ -227,12 +227,11 @@ namespace UnrealToolbox.Tests
 				DownloadProgressWindow downloadProgressWindow = new DownloadProgressWindow();
 				windows.Add(downloadProgressWindow);
 
-				Assert.NotNull(generalSettingsPage);
-				Assert.NotNull(toolsView);
+				Assert.NotNull(generalSettingsPage.Content);
 				Assert.True(Assert.IsType<ToolsWindowViewModel>(toolsView.DataContext).ShowInstalledOnly);
-				Assert.NotNull(gitHubMarketplaceSettingsPage);
-				Assert.NotNull(downloadOptionsWindow);
-				Assert.NotNull(downloadProgressWindow);
+				Assert.NotNull(gitHubMarketplaceSettingsPage.Content);
+				Assert.NotNull(downloadOptionsWindow.Content);
+				Assert.NotNull(downloadProgressWindow.Content);
 			}
 			finally
 			{
@@ -250,16 +249,14 @@ namespace UnrealToolbox.Tests
 			FANavigationView navigationView = new FANavigationView();
 			FANavigationViewItem item = new FANavigationViewItem { Content = "General", IconSource = icon };
 			FASymbolIcon symbolIcon = new FASymbolIcon { Symbol = FASymbol.Help };
-			FAContentDialog dialog = new FAContentDialog();
-			FAProgressRing progressRing = new FAProgressRing();
+			_ = new FAContentDialog();
+			_ = new FAProgressRing();
 
 			navigationView.MenuItems.Add(item);
 
 			Assert.Same(item, navigationView.MenuItems[0]);
 			Assert.Equal(FASymbol.Help, symbolIcon.Symbol);
 			Assert.Equal(FASymbol.Help, ((FASymbolIconSource)icon).Symbol);
-			Assert.NotNull(dialog);
-			Assert.NotNull(progressRing);
 		}
 
 		[AvaloniaFact]
