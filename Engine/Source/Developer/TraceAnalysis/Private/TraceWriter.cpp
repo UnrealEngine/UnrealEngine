@@ -1247,8 +1247,20 @@ void FTraceWriter::WriteEvent(const FTraceWriterEventBuilder& Builder, const FTr
 	else // Sync
 	{
 		FEventHeaderSync* EventHeader = (FEventHeaderSync*)Buffer;
-		FMemory::Memcpy(((uint8*)EventHeader->Data) - 3, &NextSerial, sizeof(NextSerial)); // FEventHeaderSync::SerialHigh,SerialLow
-		++NextSerial;
+		if (CurrentThreadId == uint32(ETransportTid::PseudoImportants))
+		{
+			// Synchronized events on the pseudo-importants (OnConnect) thread are dispatched as unsynchronized
+			// by the analysis (their serial is ignored), so they must not consume a serial number. Otherwise,
+			// it would introduce a gap in the serial sequence of the normal threads, stalling analysis.
+			// Similar to TraceLog, a serial value of 0 is used for these events.
+			constexpr uint32 PseudoImportantSerial = 0;
+			FMemory::Memcpy(((uint8*)EventHeader->Data) - 3, &PseudoImportantSerial, sizeof(PseudoImportantSerial)); // FEventHeaderSync::SerialHigh,SerialLow
+		}
+		else
+		{
+			FMemory::Memcpy(((uint8*)EventHeader->Data) - 3, &NextSerial, sizeof(NextSerial)); // FEventHeaderSync::SerialHigh,SerialLow
+			++NextSerial;
+		}
 		EventHeader->Uid = uint16(EventInfo.GetId() << EKnownEventUids::_UidShift) | EKnownEventUids::Flag_TwoByteUid;
 		Buffer += sizeof(FEventHeaderSync);
 	}
