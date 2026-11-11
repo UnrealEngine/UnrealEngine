@@ -45,7 +45,7 @@ class UNetBlobHandler : public UObject, public INetBlobReceiver
 	GENERATED_BODY()
 
 public:
-	virtual ~UNetBlobHandler();
+	IRISCORE_API virtual ~UNetBlobHandler();
 
 	/** Create a blob that the handler can process. Forwards to the virtual CreateNetBlob. */
 	TRefCountPtr<FNetBlob> CreateNetBlob(UE::Net::ENetBlobFlags Flags) const;
@@ -60,7 +60,7 @@ public:
 	IRISCORE_API virtual void RemoveConnection(uint32 ConnectionId);
 
 protected:
-	UNetBlobHandler();	
+	IRISCORE_API UNetBlobHandler();
 
 private:
 	// INetBlobReceiver

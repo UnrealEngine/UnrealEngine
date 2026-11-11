@@ -177,10 +177,10 @@ protected:
 	IRISCORE_API virtual ~FNetBlob();
 
 	/** Override to return the object references that need to be exported. */
-	virtual TArrayView<const FNetObjectReference> GetNetObjectReferenceExports() const;
+	IRISCORE_API virtual TArrayView<const FNetObjectReference> GetNetObjectReferenceExports() const;
 
 	/** Override to return NetTokenExports that need to be exported, mostly relevant for pre-serialized blobs. */
-	virtual TArrayView<const FNetToken> GetNetTokenExports() const;
+	IRISCORE_API virtual TArrayView<const FNetToken> GetNetTokenExports() const;
 
 	/** Serializes the state if there's a valid descriptor and state buffer. */
 	IRISCORE_API void SerializeBlob(FNetSerializationContext& Context) const;
@@ -214,7 +214,7 @@ public:
 	const FNetObjectReference& GetTargetObjectReference() const { return TargetObjectReference; }
 
 protected:
-	virtual ~FNetObjectAttachment();
+	IRISCORE_API virtual ~FNetObjectAttachment();
 
 	/** Serializes the owner and subobject reference. */
 	IRISCORE_API void SerializeObjectReference(FNetSerializationContext& Context) const;

@@ -51,11 +51,11 @@ protected:
 	IRISCORE_API void InternalDeserialize(FNetSerializationContext& Context);
 
 private:
-	virtual void SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const override final;
-	virtual void DeserializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) override final;
+	IRISCORE_API virtual void SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const override final;
+	IRISCORE_API virtual void DeserializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) override final;
 
-	virtual void Serialize(FNetSerializationContext& Context) const override final;
-	virtual void Deserialize(FNetSerializationContext& Context) override final;
+	IRISCORE_API virtual void Serialize(FNetSerializationContext& Context) const override final;
+	IRISCORE_API virtual void Deserialize(FNetSerializationContext& Context) override final;
 
 	TArray<uint32> RawData;
 	uint32 RawDataBitCount;
