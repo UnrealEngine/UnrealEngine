@@ -77,7 +77,7 @@ public:
 	  * @param Port       The listener's bound port
 	  * @param DeltaTime  The time in seconds since the last tick
 	  */
-	 HTTPSERVER_API void TickListener(uint32 Port, float DeltaTime);
+	 UE_INTERNAL HTTPSERVER_API void TickListener(uint32 Port, float DeltaTime);
 
 	 /**
 	  * Starts all listeners

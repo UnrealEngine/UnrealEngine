@@ -68,7 +68,7 @@ public:
 	 * Keeps the server responsive while a modal loop stalls the core ticker.
 	 * While execution is blocked, requests that would run tool or resource-provider code are refused with a retryable error.
 	 */
-	MODELCONTEXTPROTOCOL_API void TickDuringModalLoop(float DeltaTime);
+	UE_INTERNAL MODELCONTEXTPROTOCOL_API void TickDuringModalLoop(float DeltaTime);
 
 	UE_DEPRECATED(6.0, "Use Start() instead.")
 	void StartServer(uint32 Port, const FString& UrlPath) { Start(Port, UrlPath); }
