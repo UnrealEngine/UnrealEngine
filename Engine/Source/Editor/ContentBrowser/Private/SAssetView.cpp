@@ -5879,7 +5879,21 @@ bool SAssetView::AssetVerifyRenameCommit(const TSharedPtr<FAssetViewItem>& Item,
 
 void SAssetView::AssetRenameBegin(const TSharedPtr<FAssetViewItem>& Item, const FString& NewName, const FSlateRect& MessageAnchor)
 {
-	check(!RenamingAsset.IsValid());
+	// The inline editor raises OnBeginTextEdit every time it receives keyboard focus, not once per rename.
+	if (const TSharedPtr<FAssetViewItem> CurrentRenamingAsset = RenamingAsset.Pin())
+	{
+		if (CurrentRenamingAsset == Item)
+		{
+			return;
+		}
+
+		// The previous rename was never committed or canceled. Close it instead of leaving two editors open.
+		ensureMsgf(false, TEXT("Renaming '%s' while the rename of '%s' is still open. Canceling the previous rename."),
+			*Item->GetItem().GetItemName().ToString(),
+			*CurrentRenamingAsset->GetItem().GetItemName().ToString());
+		CancelPendingRename();
+	}
+
 	RenamingAsset = Item;
 
 	OnInteractDuringFiltering();
