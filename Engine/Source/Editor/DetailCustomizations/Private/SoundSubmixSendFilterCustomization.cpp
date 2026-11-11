@@ -6,6 +6,8 @@
 #include "IDetailChildrenBuilder.h"
 #include "Math/UnitConversion.h"
 #include "PropertyHandle.h"
+#include "Widgets/Input/NumericTypeInterface.h"
+#include "Widgets/Input/NumericUnitTypeInterface.inl"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 namespace UE::SoundSubmixSendFilterCustomization::Private
