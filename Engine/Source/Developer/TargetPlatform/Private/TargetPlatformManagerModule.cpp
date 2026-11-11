@@ -370,6 +370,10 @@ static bool NeedsToRunSetupPlatformsUBT()
 
 void LaunchUBTValidatePlatformsProc(FName PlatformName = NAME_None)
 {
+#if UE_IS_COOKED_EDITOR && !AUTOSDKS_ENABLED
+	// Cooked editors for external use ship without UBT, so the launch could only fail and warn.
+	return;
+#else
 	FString UBTParams(TEXT("-Mode=ValidatePlatforms -OutputSDKs "));
 	if (PlatformName == NAME_None)
 	{
@@ -404,6 +408,7 @@ void LaunchUBTValidatePlatformsProc(FName PlatformName = NAME_None)
 			UE_LOGF(LogTargetPlatformManager, Warning, "AutoSDK is enabled (UE_SDKS_ROOT is set), but failed to run UBT to check SDK status! Check your installation.");
 		}
 	}
+#endif
 }
 
 // kick off a call to UBT nice and early so that it's results are hopefully ready when needed
