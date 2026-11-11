@@ -8,6 +8,22 @@
 #define UE_DF_FORCE_FP32_OPS 1
 #endif
 
+// True when the single layer water main pass both writes depth and performs the opacity mask discard
+// itself. The main pass only writes depth when there is no SLW depth prepass (see
+// SingleLayerWaterRendering.cpp, DepthWrite_StencilNop), and SINGLE_LAYER_WATER_NO_DISCARD is only set
+// when that prepass runs, so the two conditions coincide. [earlydepthstencil] must not be used there:
+// it would commit the depth before clip() can reject the pixel, leaving depth behind for masked out
+// pixels for anything that later samples scene depth. See UE-358884.
+#define SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE (MATERIAL_SHADINGMODEL_SINGLELAYERWATER && MATERIALBLENDING_MASKED && !SINGLE_LAYER_WATER_NO_DISCARD)
+
+// Ask for early test with late write instead. That keeps the depth test in front of the shader, so
+// the virtual texture feedback UAV writes are still rejected for occluded pixels, while leaving the
+// depth write until after the discard. Must be defined before including Platform.ush; same pattern as
+// FrontLayerTranslucency.usf.
+#if SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+#define COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE 1
+#endif
+
 #include "Common.ush"
 
 #ifndef ADAPTIVE_VOLUMETRIC_SHADOW_MAP
@@ -2850,6 +2866,11 @@ void FPixelShaderInOut_MainPS(
 #elif COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
 	// If we support early depth test with late write behaviour then use it since we may be using discard, or modifying depth
 	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+#elif SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+	// Requested via COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE at the top of this file. Expands to
+	// nothing where the platform has no early-test/late-write support, which leaves the default of
+	// testing and writing after the shader - still correct, just without the early rejection.
+	#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
 #elif !OUTPUT_PIXEL_DEPTH_OFFSET && !(EDITOR_ALPHA2COVERAGE && MATERIALBLENDING_MASKED)
 	#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 #endif
@@ -2863,6 +2884,11 @@ void FPixelShaderInOut_MainPS(
 		#define PIXELSHADER_EARLYDEPTHSTENCIL EARLYDEPTHSTENCIL
 	#elif COMPILER_SUPPORTS_DEPTHSTENCIL_EARLYTEST_LATEWRITE
 		// If we support early depth test with late write behaviour then use it since we may be using discard, or modifying depth
+		#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
+	#elif SINGLE_LAYER_WATER_MASKED_DEPTH_WRITE && !OUTPUT_PIXEL_DEPTH_OFFSET
+		// Requested via COMPILER_FORCE_DEPTHSTENCIL_EARLYTEST_LATEWRITE at the top of this file. Expands to
+		// nothing where the platform has no early-test/late-write support, which leaves the default of
+		// testing and writing after the shader - still correct, just without the early rejection.
 		#define PIXELSHADER_EARLYDEPTHSTENCIL DEPTHSTENCIL_EARLYTEST_LATEWRITE
 	#elif !OUTPUT_PIXEL_DEPTH_OFFSET
 		// Otherwise we can only use early depth test if not modifying depth
