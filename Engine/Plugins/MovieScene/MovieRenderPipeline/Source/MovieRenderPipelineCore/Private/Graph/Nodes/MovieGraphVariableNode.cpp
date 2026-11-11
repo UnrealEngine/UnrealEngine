@@ -170,6 +170,53 @@ void UMovieGraphVariableNode::UpdateOutputPin(UMovieGraphMember* ChangedVariable
 	OnNodeChangedDelegate.Broadcast(this);
 }
 
+void UMovieGraphVariableNode::UpdateVariableAssignmentsForContext(UMovieGraphConfig* InRootGraph, const FMovieGraphTraversalContext& InContext)
+{
+	const TObjectPtr<UMoviePipelineExecutorJob> PrimaryJob = InContext.Job;
+	const TObjectPtr<UMoviePipelineExecutorShot> Shot = InContext.Shot;
+
+	if (!InRootGraph || (!PrimaryJob && !Shot))
+	{
+		return;
+	}
+
+	TSet<UMovieGraphConfig*> GraphHierarchy = {InRootGraph};
+	InRootGraph->GetAllContainedSubgraphs(GraphHierarchy);
+
+	TSet<UMovieGraphConfig*> ShotGraphHierarchy;
+	if (Shot)
+	{
+		if (UMovieGraphConfig* ShotGraph = Shot->GetGraphPreset())
+		{
+			ShotGraphHierarchy = {ShotGraph};
+			ShotGraph->GetAllContainedSubgraphs(ShotGraphHierarchy);
+		}
+	}
+
+	// These are the same containers that ContextHasEnabledAssignmentForVariable() looks in
+	for (const UMovieGraphConfig* Graph : GraphHierarchy)
+	{
+		if (Shot)
+		{
+			if (ShotGraphHierarchy.Contains(Graph))
+			{
+				Shot->GetOrCreateJobVariableAssignmentsForGraph(Graph);
+			}
+
+			if (PrimaryJob)
+			{
+				constexpr bool bIsForPrimaryOverrides = true;
+				Shot->GetOrCreateJobVariableAssignmentsForGraph(Graph, bIsForPrimaryOverrides);
+			}
+		}
+
+		if (PrimaryJob)
+		{
+			PrimaryJob->GetOrCreateJobVariableAssignmentsForGraph(Graph);
+		}
+	}
+}
+
 bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObjectPtr<UMovieGraphVariable> InGraphVariable, const FMovieGraphTraversalContext* InContext, TObjectPtr<UMovieJobVariableAssignmentContainer>& OutVariableAssignment)
 {
 	if (!InContext)
@@ -210,20 +257,20 @@ bool UMovieGraphVariableNode::ContextHasEnabledAssignmentForVariable(const TObje
 
 		if (bOwningGraphInShotHierarchy)
 		{
-			ShotVariableAssignments = Shot->GetOrCreateJobVariableAssignmentsForGraph(OwningGraph);
+			ShotVariableAssignments = Shot->FindJobVariableAssignmentsForGraph(OwningGraph);
 		}
 
 		// The shot can also override variables on the primary job's graph (in addition to the shot-level ones above)
 		if (PrimaryJob && bAllowShotOverrides)
 		{
 			constexpr bool bIsForPrimaryOverrides = true;
-			ShotVariableAssignments_PrimaryOverrides = Shot->GetOrCreateJobVariableAssignmentsForGraph(OwningGraph, bIsForPrimaryOverrides);
+			ShotVariableAssignments_PrimaryOverrides = Shot->FindJobVariableAssignmentsForGraph(OwningGraph, bIsForPrimaryOverrides);
 		}
 	}
 
 	if (PrimaryJob)
 	{
-		JobVariableAssignments = PrimaryJob->GetOrCreateJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph());
+		JobVariableAssignments = PrimaryJob->FindJobVariableAssignmentsForGraph(InGraphVariable->GetOwningGraph());
 	}
 	
 	// Check the shot job first for an enabled job variable assignment for this variable. Shot jobs take precedence over primary jobs.

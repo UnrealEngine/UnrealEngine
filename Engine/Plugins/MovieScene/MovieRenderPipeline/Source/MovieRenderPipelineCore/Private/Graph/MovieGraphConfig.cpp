@@ -2783,6 +2783,9 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 
 	OutError.Empty();
 
+	// Done once up front because variables are resolved many times during the traversal, and those lookups do not update the assignments
+	UMovieGraphVariableNode::UpdateVariableAssignmentsForContext(this, InContext);
+
 	// Create the evaluated config with the transient package as the outer. The transient package is used here in order to avoid some potentially
 	// tricky GC-related issues. Evaluated configs are frequently held via TStrongObjectPtr, which means they're added to the root set. This will cause
 	// everything in the evaluated config's outer chain to not be GC'd until the strong object ptr is deleted. If there's an issue in the pipeline

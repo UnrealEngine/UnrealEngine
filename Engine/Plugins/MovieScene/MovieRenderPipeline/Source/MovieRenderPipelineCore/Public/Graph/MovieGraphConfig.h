@@ -637,7 +637,7 @@ public:
 	 * if used outside of blueprints, be sure to keep a reference to it in order to prevent it from being garbage collected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(ReturnDisplayName = "Variable Exists"))
-	bool GetVariableValueByName(
+	UE_API bool GetVariableValueByName(
 		UPARAM(DisplayName = "Variable Name") const FString& InVariableName,
 		UPARAM(DisplayName = "Value Container") UMovieGraphValueContainer*& OutVariableValue) const;
 
@@ -647,14 +647,14 @@ public:
 	 * representation of the variable value. Returns true if a variable with the provided name exists, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph", meta=(ReturnDisplayName = "Variable Exists"))
-	bool GetVariableStringValueByName(
+	UE_API bool GetVariableStringValueByName(
 		UPARAM(DisplayName = "Variable Name") const FString& InVariableName,
 		UPARAM(DisplayName = "Default Value") const FString& InDefaultValue,
 		UPARAM(DisplayName = "String Value") FString& OutVariableValue) const;
 
 	/** Gets all of the graphs that were included in the evaluation process. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	const TArray<UMovieGraphConfig*>& GetEvaluatedGraphs() const;
+	UE_API const TArray<UMovieGraphConfig*>& GetEvaluatedGraphs() const;
 	
 public:
 	/** Mapping between named branches (at the root of the config) and their evaluated values. */
