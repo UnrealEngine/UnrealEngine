@@ -13,8 +13,6 @@ static bool HasAny(uint64 Flags)
 	return (Mask & Flags) != 0;
 }
 
-// Property CASTCLASS groupings shared by the per-property dispatch (NessBindProperty.cpp) and the
-// binding-kind files that need to recognize their own inner leaf types (NessBindArray.cpp, NessBindString.cpp).
 static constexpr uint64 LeafMask =			CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty| CASTCLASS_FBoolProperty;
 static constexpr uint64 IntSMask =			CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property;
 static constexpr uint64 IntUMask =			CASTCLASS_FByteProperty | CASTCLASS_FUInt16Property | CASTCLASS_FUInt32Property | CASTCLASS_FUInt64Property;

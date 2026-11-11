@@ -220,8 +220,6 @@ inline EPropertyKind GetPropertyKind(FMemberBinding In)
 }
 
 // @pre Binding.InnermostId isn't lowered
-// Shared with NessBindArray.cpp (BindStaticArray), NessBindMap.cpp (FPairBindings::BindImpl) and
-// NessBindProperty.cpp (FPropertyBinder::BindMember).
 FMemberSpec ToSpec(FMemberBinding Binding);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

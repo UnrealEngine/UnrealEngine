@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "NessBindStruct.h"
+
 #include "NessBindArray.h"
 #include "NessBindEnum.h"
 #include "NessBindOverridableContainer.h"
-#include "NessBindStruct.h"
 #include "NessCastUE.h"
 #include "NessLog.h"
 #include "NessPropertyBindingFactories.h" // GUE.Factories
