@@ -7055,7 +7055,7 @@ bool UClass::HotReloadPrivateStaticClass(
 	void* OldVTable = *(void**)CDO;
 
 
-	//@todo safe? ClassFlags = InClassFlags | CLASS_Native;
+	//@todo safe? ClassFlags = InClassFlags | CLASS_Native; or something like ClassFlags = (ClassFlags & ~CLASS_CppTypeTraits) | (InClassFlags & CLASS_CppTypeTraits) | CLASS_Native?
 	//@todo safe? ClassCastFlags = InClassCastFlags;
 	//@todo safe? ClassConfigName = InConfigName;
 	ClassConstructorType OldClassConstructor = ClassConstructor;

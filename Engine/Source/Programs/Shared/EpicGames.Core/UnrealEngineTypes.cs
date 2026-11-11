@@ -146,9 +146,9 @@ namespace EpicGames.Core
 		Optional = 0x00000010u,
 
 		/// <summary>
-		/// 
+		/// Class overrides UObject::Serialize. Derived from the C++ type at registration, not inherited, only relevant for native classes
 		/// </summary>
-		MatchedSerializers = 0x00000020u,
+		HasSerializer = 0x00000020u,
 
 		/// <summary>
 		/// Indicates that the config settings for this class will be saved to Project/User*.ini (similar to "GlobalUserConfig")
@@ -306,7 +306,7 @@ namespace EpicGames.Core
 		/// </summary>
 		SaveInCompiledInClasses = Abstract | DefaultConfig | GlobalUserConfig | ProjectUserConfig | PerPlatformConfig | Config | Transient | Optional | Native | Partial | NotPlaceable | PerObjectConfig |
 			ConfigDoNotCheckDefaults | EditInlineNew | CollapseCategories | Interface | DefaultToInstanced | HasInstancedReference | Hidden | Deprecated |
-			HideDropDown | Intrinsic | Const | MinimalAPI | RequiredAPI | MatchedSerializers | NeedsDeferredDependencyLoading,
+			HideDropDown | Intrinsic | Const | MinimalAPI | RequiredAPI | HasSerializer | NeedsDeferredDependencyLoading,
 	};
 
 	/// <summary>

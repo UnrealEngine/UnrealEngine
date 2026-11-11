@@ -18,7 +18,7 @@ enum class ETextAssetCommandletMode
 	RoundTrip,
 	LoadBinary,
 	LoadText,
-	FindMismatchedSerializers,
+	FindSerializers,
 	GenerateSchema
 };
 

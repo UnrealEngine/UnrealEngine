@@ -1666,7 +1666,7 @@ static class UhtCodeGeneratorClass
 						.Append($"\t\t.ClassConstructor = InternalConstructor<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
 						.Append($"\t\t.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<{classObj.Namespace.FullSourceName}{classObj.SourceName}>,\r\n")
 						.Append($"\t\t.CppClassStaticFunctions = FUObjectCppClassStaticFunctions::ForClass<{classObj.Namespace.FullSourceName}{classObj.SourceName}>(),\r\n")
-						.Append($"\t\t.ClassFlags = (EClassFlags)0x{(uint)classFlags:X8}u,\r\n")
+						.Append($"\t\t.ClassFlags = (EClassFlags)0x{(uint)classFlags:X8}u | TCppClassTypeTraits<{classObj.Namespace.FullSourceName}{classObj.SourceName}>::ClassFlags,\r\n")
 						.Append($"\t\t.ClassCastFlags = {classObj.Namespace.FullSourceName}{classObj.SourceName}::StaticAllClassCastFlags(),\r\n") // Propagate cast flags at compile time
 						.Append("\t\t.CppClassTypeInfo = &UHT_STATICS::StaticCppClassTypeInfo,\r\n");
 					if (hasNativeFunctions)
@@ -1785,7 +1785,7 @@ static class UhtCodeGeneratorClass
 				builder.Append("\t\t\t\t").Append(registerNativesFuncName).Append(",\r\n");
 				builder.Append("\t\t\t\tDataSizeOf<TClass>(),\r\n");
 				builder.Append("\t\t\t\talignof(TClass),\r\n");
-				builder.Append("\t\t\t\tTClass::StaticClassFlags,\r\n");
+				builder.Append("\t\t\t\tTClass::StaticClassFlags | TCppClassTypeTraits<TClass>::ClassFlags,\r\n");
 				builder.Append("\t\t\t\tTClass::StaticClassCastFlags(),\r\n");
 				builder.Append("\t\t\t\tTClass::StaticConfigName(),\r\n");
 				builder.Append("\t\t\t\t(UClass::ClassConstructorType)InternalConstructor<TClass>,\r\n");

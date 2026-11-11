@@ -218,8 +218,8 @@ enum EClassFlags
 	CLASS_Transient			  = 0x00000008u,
 	/** This object type may not be available in certain context. (i.e. game runtime or in certain configuration). Optional class data is saved separately to other object types. (i.e. might use sidecar files) */
 	CLASS_Optional            = 0x00000010u,
-	/** */
-	CLASS_MatchedSerializers  = 0x00000020u,
+	/** Class overrides UObject::Serialize. Derived from the C++ type at registration, not inherited, only relevant for native classes */
+	CLASS_HasSerializer       = 0x00000020u,
 	/** Indicates that the config settings for this class will be saved to Project/User*.ini (similar to CLASS_GlobalUserConfig) */
 	CLASS_ProjectUserConfig	  = 0x00000040u,
 	/** Class is a native class - native interfaces will have CLASS_Native set, but not RF_MarkAsNative */
@@ -297,8 +297,11 @@ ENUM_CLASS_FLAGS(EClassFlags);
 /** These flags will be cleared by the compiler when the class is parsed during script compilation */
 #define CLASS_RecompilerClear ((EClassFlags)(CLASS_Inherit | CLASS_Abstract | CLASS_Native | CLASS_Intrinsic | CLASS_TokenStreamAssembled))
 
+/** Class flags TCppClassTypeTraits derives from the C++ type, never loaded or saved */
+#define CLASS_CppTypeTraits ((EClassFlags)(CLASS_HasSerializer))
+
 /** These flags will never be loaded or saved */
-#define CLASS_ShouldNeverBeLoaded ((EClassFlags)(CLASS_Native | CLASS_Partial | CLASS_Optional | CLASS_Intrinsic | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp))
+#define CLASS_ShouldNeverBeLoaded ((EClassFlags)(CLASS_Native | CLASS_Partial | CLASS_Optional | CLASS_Intrinsic | CLASS_CppTypeTraits | CLASS_TokenStreamAssembled | CLASS_ReplicationDataIsSetUp))
 
 /** These flags will be inherited from the base class only for non-intrinsic classes */
 #define CLASS_ScriptInherit ((EClassFlags)(CLASS_Inherit | CLASS_EditInlineNew | CLASS_CollapseCategories))
@@ -330,7 +333,7 @@ ENUM_CLASS_FLAGS(EClassFlags);
 	CLASS_Const | \
 	CLASS_MinimalAPI | \
 	CLASS_RequiredAPI | \
-	CLASS_MatchedSerializers | \
+	CLASS_HasSerializer | \
 	CLASS_NeedsDeferredDependencyLoading))
 
 #define CLASS_AllFlags ((EClassFlags)0xFFFFFFFFu)
@@ -1862,7 +1865,10 @@ using FTypeConstructFunc = UObject*(ETypeConstructPhase);
 	Class declaration macros.
 -----------------------------------------------------------------------------*/
 
-namespace UE::CoreUObject::Private { struct FSerializerClassTraits; }
+namespace UE::CoreUObject::Private
+{
+	struct FSerializerClassTraits;
+}
 
 #define DECLARE_CLASS( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TRequiredAPI ) \
 	TRequiredAPI static UClass* GetPrivateStaticClass(ETypeConstructPhase); \
@@ -2296,7 +2302,7 @@ private:
 				TClass::StaticRegisterNatives##TClass, \
 				DataSizeOf<TClass>(), \
 				alignof(TClass), \
-				TClass::StaticClassFlags, \
+				TClass::StaticClassFlags | TCppClassTypeTraits<TClass>::ClassFlags, \
 				TClass::StaticClassCastFlags(), \
 				TClass::StaticConfigName(), \
 				(UClass::ClassConstructorType)InternalConstructor<TClass>, \
@@ -2395,7 +2401,7 @@ private:
 			.ClassConstructor = InternalConstructor<TClass>, \
 			.ClassVTableHelperCtorCaller = InternalVTableHelperCtorCaller<TClass>, \
 			.CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass), \
-			.ClassFlags = TClass::StaticClassFlags, \
+			.ClassFlags = TClass::StaticClassFlags | TCppClassTypeTraits<TClass>::ClassFlags, \
 			.ClassCastFlags = TClass::StaticAllClassCastFlags(), \
 			.CppClassTypeInfo = &Z_StaticCppClassTypeInfo_##TClass, \
 			.ClassWithin = UE::Private::GetConstInitClass<TClass::WithinClass>(), \

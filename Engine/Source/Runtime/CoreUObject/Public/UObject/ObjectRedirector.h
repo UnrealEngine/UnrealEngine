@@ -31,7 +31,7 @@ UE_DEFINE_INTRINSIC_CLASS_CONSTINIT_ACCESSOR(UObjectRedirector, UE_API);
  */
 class UObjectRedirector : public UObject
 {
-	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UObjectRedirector, UObject, CLASS_MatchedSerializers, TEXT("/Script/CoreUObject"), CASTCLASS_None, UE_API)
+	DECLARE_CASTED_CLASS_INTRINSIC_WITH_API(UObjectRedirector, UObject, CLASS_None, TEXT("/Script/CoreUObject"), CASTCLASS_None, UE_API)
 
 	// Variables.
 	UObject*		DestinationObject;
@@ -48,7 +48,7 @@ class UObjectRedirector : public UObject
 
 	// UObject interface.
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	void Serialize(FArchive& Ar) override;
+	DECLARE_FARCHIVE_SERIALIZER(UObjectRedirector, NO_API)
 	void Serialize(FStructuredArchive::FRecord Record) override;
 	virtual bool NeedsLoadForEditorGame() const override;
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;

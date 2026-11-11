@@ -340,8 +340,9 @@ void UVerseClass::Serialize(FArchive& Ar)
 	if (IsUHTNativeLoad(this, Ar))
 	{
 		FSetUHTNativeLoadSerializeContext SetSerializeContext(this);
+		const EClassFlags CppTypeFlags = ClassFlags & CLASS_CppTypeTraits;
 		Super::Serialize(Ar);
-		ClassFlags |= CLASS_Native;
+		ClassFlags |= CLASS_Native | CppTypeFlags;
 	}
 	else
 	{

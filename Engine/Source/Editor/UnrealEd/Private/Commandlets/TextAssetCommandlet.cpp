@@ -42,13 +42,13 @@ bool HashFile(const TCHAR* InFilename, FSHAHash& OutHash)
 	return false;
 }
 
-void FindMismatchedSerializers()
+void FindSerializers()
 {
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
-		if (!It->HasAnyClassFlags(CLASS_MatchedSerializers))
+		if (It->HasAnyClassFlags(CLASS_HasSerializer))
 		{
-			UE_LOGF(LogTextAsset, Display, "Class Mismatched Serializers: %ls", *It->GetName());
+			UE_LOGF(LogTextAsset, Display, "Class Has Serializer: %ls", *It->GetName());
 		}
 	}
 }
@@ -309,8 +309,8 @@ bool UTextAssetCommandlet::DoTextAssetProcessing(const FProcessingArgs& InArgs)
 
 	switch (InArgs.ProcessingMode)
 	{
-	case ETextAssetCommandletMode::FindMismatchedSerializers:
-		FindMismatchedSerializers();
+	case ETextAssetCommandletMode::FindSerializers:
+		FindSerializers();
 		return true;
 
 	case ETextAssetCommandletMode::GenerateSchema:

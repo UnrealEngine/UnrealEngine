@@ -114,13 +114,12 @@ public:
 	template<typename TClass>
 	static void BindUClass(UVerseClass* UeClass, const TSharedRef<ISolarisRuntime>& BindingRuntime, FVniTypeRegistration& Registration)
 	{
-		static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<TClass>(),
-			"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
-
 		BindUStruct<TClass>(UeClass, BindingRuntime, Registration);
 
 		UeClass->ClassConstructor = InternalConstructor<TClass>;
 		UeClass->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass);
+		// The Verse class is the UClass of this native type, so it carries the class flags derived from the C++ type
+		UeClass->ClassFlags |= TCppClassTypeTraits<TClass>::ClassFlags;
 
 		if (!ensureAlwaysMsgf(!UeClass->GetDefaultObject(false), TEXT("CDO generated prior to class \'%s\' binding -- this is bad, and may indicate that there are malformed instances."), *UeClass->GetName()))
 		{
@@ -176,15 +175,14 @@ public:
 	template<typename TClass>
 	static bool BindVClass(UVerseClass* UeStruct, FVniTypeRegistration& Registration)
 	{
-		static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<TClass>(),
-			"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
-
 		if (!BindVStruct<TClass>(UeStruct, Registration)) { return false; }
 
 		UClass* UeClass = CastChecked<UClass>(UeStruct);
 
 		UeClass->ClassConstructor = InternalConstructor<TClass>;
 		UeClass->CppClassStaticFunctions = UOBJECT_CPPCLASS_STATICFUNCTIONS_FORCLASS(TClass);
+		// The Verse class is the UClass of this native type, so it carries the class flags derived from the C++ type
+		UeClass->ClassFlags |= TCppClassTypeTraits<TClass>::ClassFlags;
 
 		return true;
 	}

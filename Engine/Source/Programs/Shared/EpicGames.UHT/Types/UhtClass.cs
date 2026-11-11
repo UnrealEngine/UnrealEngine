@@ -847,12 +847,6 @@ namespace EpicGames.UHT.Types
 				case UhtResolvePhase.Bases:
 					UhtClass? superClass = SuperClass;
 
-					// Force the MatchedSerializers on for anything being exported
-					if (!ClassExportFlags.HasAnyFlags(UhtClassExportFlags.NoExport))
-					{
-						ClassFlags |= EClassFlags.MatchedSerializers;
-					}
-
 					// Collect all the referenced interfaces
 					if (_verseInterfaces?.Count > 0)
 					{

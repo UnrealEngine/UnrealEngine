@@ -3784,6 +3784,10 @@ struct TCppClassTypeTraitsBase
 
 	static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<CPPCLASS>(),
 		"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
+
+	/** Class flags derived from the C++ type, added at registration to the flags UHT parsed */
+	static constexpr EClassFlags ClassFlags = UE::CoreUObject::Private::FSerializerClassTraits::HasSerializer<CPPCLASS>() ? CLASS_HasSerializer : CLASS_None;
+	static_assert((ClassFlags & ~CLASS_CppTypeTraits) == CLASS_None, "Class flags derived from the C++ type have to be listed in CLASS_CppTypeTraits");
 };
 
 

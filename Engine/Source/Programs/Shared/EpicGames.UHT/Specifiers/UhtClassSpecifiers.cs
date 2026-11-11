@@ -336,17 +336,6 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
-		private static void MatchedSerializersSpecifier(UhtSpecifierContext specifierContext)
-		{
-			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
-			{
-				specifierContext.MessageSite.LogError("The 'MatchedSerializers' class specifier is only valid in the NoExportTypes.h file");
-			}
-			UhtClass classObj = (UhtClass)specifierContext.Type;
-			classObj.AddClassFlags(EClassFlags.MatchedSerializers);
-		}
-
-		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.None)]
 		private static void InterfaceSpecifier(UhtSpecifierContext specifierContext)
 		{
 			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
