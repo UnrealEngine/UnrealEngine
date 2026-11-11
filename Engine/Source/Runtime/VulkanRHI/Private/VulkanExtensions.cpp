@@ -742,8 +742,19 @@ public:
 
 	virtual void HandleCoreFeaturesAndProperties(FVulkanPhysicalDeviceFeatures& PhysicalDeviceFeatures, FVulkanPhysicalDeviceProperties& PhysicalDeviceProperties, FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		if (PhysicalDeviceFeatures.GetCore12().shaderOutputLayer && 
-			PhysicalDeviceFeatures.GetCore12().shaderOutputViewportIndex)
+		const VkPhysicalDeviceVulkan12Features& Vulkan12Features = PhysicalDeviceFeatures.GetCore12();
+		bRequirementsPassed = (Vulkan12Features.shaderOutputLayer == VK_TRUE) && (Vulkan12Features.shaderOutputViewportIndex == VK_TRUE);
+
+		// Shaders compiled for a Vulkan 1.1 target (SM5, and ES3.1 which includes mobile previews in an SM6 editor) write the layer and viewport index
+		// from vertex shaders with ShaderViewportIndexLayerEXT.  Only the extension name enables that capability, the Vulkan 1.2 features only cover the
+		// ShaderLayer/ShaderViewportIndex capabilities emitted for SM6.  The name can only be enabled when the driver lists it, which it may skip once promoted.
+		if (bSupported)
+		{
+			SetExternallyActivated();
+		}
+
+		const bool bOnlyUsesSM6Shaders = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) && !GIsEditor;
+		if (bRequirementsPassed && (bSupported || bOnlyUsesSM6Shaders))
 		{
 			GRHISupportsArrayIndexFromAnyShader = true;
 		}
