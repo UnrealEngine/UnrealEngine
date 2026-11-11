@@ -679,7 +679,7 @@ void FIncrementalValidatePackageWriter::UpdatePackageModifiedStatus(FUpdatePacka
 		if (Context.bIncrementallyUnmodified)
 		{
 			SetPackageStatus(Context.PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed);
-			Context.bInOutShouldIncrementallySkip = false;
+			Context.bOutRecookRequested = true;
 		}
 		else
 		{
@@ -693,14 +693,15 @@ void FIncrementalValidatePackageWriter::UpdatePackageModifiedStatus(FUpdatePacka
 			}
 			if (!bKnownGenerator && bReadOnly)
 			{
-				Context.bInOutShouldIncrementallySkip = true;
+				Context.bOutSkipRequested = true;
 			}
 		}
 		break;
 	case EPhase::Phase1:
 		// Save the incrementally unmodified packages to verify their diffs. Skip the non-generator incrementally
 		// modified packages. Do not skip generator packages; we need to save them to test their generated packages.
-		Context.bInOutShouldIncrementallySkip = !Context.bIncrementallyUnmodified && !bKnownGenerator;
+		Context.bOutSkipRequested = !Context.bIncrementallyUnmodified && !bKnownGenerator;
+		Context.bOutRecookRequested = !Context.bOutSkipRequested;
 		if (!Context.bIncrementallyUnmodified)
 		{
 			if (Context.bPreviouslyCooked)
@@ -725,10 +726,11 @@ void FIncrementalValidatePackageWriter::UpdatePackageModifiedStatus(FUpdatePacka
 		// from phase1, so we can test whether they are indeterministic. Always save generators so we can
 		// test their generated packages.
 		EPackageStatus PackageStatus = GetPackageStatus(Context.PackageName);
-		Context.bInOutShouldIncrementallySkip =
+		Context.bOutSkipRequested =
 			(PackageStatus == EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified
 				|| PackageStatus == EPackageStatus::DeclaredUnmodified_FoundModified_OnIgnoreList)
 			&& !bKnownGenerator;
+		Context.bOutRecookRequested = !Context.bOutSkipRequested;
 		break;
 	}
 	default:
@@ -736,12 +738,16 @@ void FIncrementalValidatePackageWriter::UpdatePackageModifiedStatus(FUpdatePacka
 		break;
 	}
 
-	FUpdatePackageModifiedStatusContext InnerContext = Context;
-	InnerContext.bIncrementallyUnmodified = Context.bInOutShouldIncrementallySkip;
-	InnerContext.bInOutShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
+	FUpdatePackageModifiedStatusContext InnerContext;
+	InnerContext.PackageName = Context.PackageName;
+	InnerContext.bIncrementallyUnmodified = Context.bIncrementallyUnmodified;
+	InnerContext.bPreviouslyCooked = Context.bPreviouslyCooked;
 	Inner->UpdatePackageModifiedStatus(InnerContext);
-	checkf(InnerContext.bInOutShouldIncrementallySkip == InnerContext.bIncrementallyUnmodified,
-		TEXT("FIncrementalValidatePackageWriter is not supported with an Inner that modifies bInOutShouldIncrementallySkip."));
+	// The phase alone decides which packages are saved, so a recook requested by the Inner is ignored. FZenStoreWriter
+	// requests the recook of a package whose loose additional files are missing from disk; validation cooks do not
+	// restore those files.
+	checkf(!InnerContext.bOutSkipRequested,
+		TEXT("FIncrementalValidatePackageWriter is not supported with an Inner that requests an incremental skip."));
 }
 
 void FIncrementalValidatePackageWriter::BeginCook(const FCookInfo& Info)

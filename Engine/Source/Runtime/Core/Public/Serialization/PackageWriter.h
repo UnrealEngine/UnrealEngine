@@ -529,11 +529,20 @@ public:
 		FName PackageName;
 		bool bIncrementallyUnmodified = false;
 		bool bPreviouslyCooked = false;
-		bool bInOutShouldIncrementallySkip = false;
+		/** Set by the PackageWriter to save the package even if it is incrementally unmodified. */
+		bool bOutRecookRequested = false;
+		/** Set by the PackageWriter to skip the package even if it is incrementally modified. */
+		bool bOutSkipRequested = false;
+
+		/** Whether the package should be incrementally skipped, given bIncrementallyUnmodified and the requests. */
+		bool ShouldSkip() const
+		{
+			return bOutSkipRequested || (!bOutRecookRequested && bIncrementallyUnmodified);
+		}
 	};
 	/**
 	 * During incremental cooking, signal the cooked package has been checked for changes,
-	 * and decide whether it should be incrementally skipped.
+	 * and request a recook or skip of it if the PackageWriter disagrees with bIncrementallyUnmodified.
 	 */
 	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
 	{

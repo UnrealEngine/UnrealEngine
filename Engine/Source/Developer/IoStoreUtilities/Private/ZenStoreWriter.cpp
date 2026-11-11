@@ -221,6 +221,18 @@ static bool IsValidZenStoreShardId(FStringView ShardId)
 	return bHasLetterOrDigit;
 }
 
+// A manifest server path is relative to the server root unless the file is on another drive.
+static FString GetServerPathOnDisk(const FString& ServerRootPath, FStringView ServerPath)
+{
+	FString FilePath(ServerPath);
+	if (FPaths::IsRelative(FilePath))
+	{
+		FilePath = ServerRootPath / FilePath;
+		FPaths::CollapseRelativeDirectories(FilePath);
+	}
+	return FilePath;
+}
+
 // Note that this is destructive - we yank out the buffer memory from the 
 // IoBuffer into the FSharedBuffer
 FSharedBuffer IoBufferToSharedBuffer(FIoBuffer& InBuffer)
@@ -736,6 +748,23 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 								PackageStoreEntries.Add(MoveTemp(Entry));
 								FOplogCookInfo& CookInfo = CookedPackagesInfo.Add_GetRef({ PackageName });
 								PackageNameToIndex.Add(PackageName, Index);
+
+								TArray<FString> LooseFilePaths;
+								for (FCbFieldView FileField : OplogObj["files"])
+								{
+									FCbObjectView FileObj = FileField.AsObjectView();
+									FUtf8StringView ServerPath = FileObj["serverpath"].AsString();
+									if (ServerPath.IsEmpty() || !FileObj["data"].AsHash().IsZero())
+									{
+										continue;
+									}
+
+									LooseFilePaths.Add(GetServerPathOnDisk(ZenFileSystemManifest->ServerRootPath(), FString(ServerPath)));
+								}
+								if (!LooseFilePaths.IsEmpty())
+								{
+									LooseAdditionalFiles.Add(PackageName, MoveTemp(LooseFilePaths));
+								}
 
 								for (FCbFieldView Field : OplogObj)
 								{
@@ -1285,6 +1314,7 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			OplogEntryDesc.EndArray();
 		}
 
+		TArray<FString> CommittedLooseFilePaths;
 		if (bComputeValidPackage && PackageState->FileData.Num())
 		{
 			OplogEntryDesc.BeginArray("files");
@@ -1308,6 +1338,7 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 				if (IsLocalConnection)
 				{
 					OplogEntryDesc << "data" << FIoHash::Zero;
+					CommittedLooseFilePaths.Add(GetServerPathOnDisk(ZenFileSystemManifest->ServerRootPath(), File.ZenManifestServerPath));
 				}
 				else
 				{
@@ -1382,6 +1413,14 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			FOplogCookInfo& CookInfo = CookedPackagesInfo[EntryIndex];
 			CookInfo.bUpToDate = true;
 			CookInfo.Attachments = MoveTemp(CookInfoAttachments);
+			if (CommittedLooseFilePaths.IsEmpty())
+			{
+				LooseAdditionalFiles.Remove(CommitInfo.PackageName);
+			}
+			else
+			{
+				LooseAdditionalFiles.Add(CommitInfo.PackageName, MoveTemp(CommittedLooseFilePaths));
+			}
 		}
 
 		TIoStatusOr<uint64> Status = HttpClient->AppendOp(OplogEntry);
@@ -1873,6 +1912,7 @@ void FZenStoreWriter::RemoveCookedPackages(TArrayView<const FName> PackageNamesT
 		{
 			PackageIndicesToKeep.Remove(*Idx);
 		}
+		LooseAdditionalFiles.Remove(PackageName);
 	}
 
 	const int32 NumPackagesToKeep = PackageIndicesToKeep.Num();
@@ -1906,6 +1946,7 @@ void FZenStoreWriter::RemoveCookedPackages()
 	PackageStoreEntries.Empty();
 	CookedPackagesInfo.Empty();
 	PackageNameToIndex.Empty();
+	LooseAdditionalFiles.Empty();
 }
 
 void FZenStoreWriter::UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context)
@@ -1929,6 +1970,22 @@ void FZenStoreWriter::UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusCo
 				UE_LOGF(LogZenStoreWriter, Verbose, "UpdatePackageModifiedStatus called with package %ls that is not in the oplog.",
 					*Context.PackageName.ToString());
 			}
+			return;
+		}
+
+		// The package's oplog entry references these files only by path, and only saving the package writes them again;
+		// skipping it while one is missing would drop that file from the staged output. The entry is not reported up to
+		// date, and an up-to-date status from an earlier session is cleared, so cook-on-the-fly clients wait for the
+		// recook's commit instead of reading the incomplete entry.
+		const TArray<FString>* LooseFilePaths = LooseAdditionalFiles.Find(Context.PackageName);
+		const FString* MissingFile = LooseFilePaths
+			? Algo::FindByPredicate(*LooseFilePaths, [](const FString& FilePath) { return !FPaths::FileExists(FilePath); }) : nullptr;
+		if (MissingFile)
+		{
+			UE_LOGF(LogZenStoreWriter, Display, "Requesting recook of unmodified package %ls: its additional file '%ls' from the previous cook is missing.",
+				*Context.PackageName.ToString(), **MissingFile);
+			Context.bOutRecookRequested = true;
+			CookedPackagesInfo[*Index].bUpToDate = false;
 			return;
 		}
 
@@ -2048,12 +2105,30 @@ TFuture<FCbObject> FZenStoreWriter::WriteMPCookMessageForPackage(FName PackageNa
 bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message)
 {
 	TArray<FString> AdditionalFiles;
+	TArray<FString> LooseFilePaths;
 	if (LoadFromCompactBinary(Message["AdditionalFiles"], AdditionalFiles))
 	{
 		UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
 		for (const FString& Filename : AdditionalFiles)
 		{
-			ZenFileSystemManifest->CreateManifestEntry(Filename);
+			const FZenFileSystemManifestEntry& ManifestEntry = ZenFileSystemManifest->CreateManifestEntry(Filename);
+			if (IsLocalConnection)
+			{
+				LooseFilePaths.Add(GetServerPathOnDisk(ZenFileSystemManifest->ServerRootPath(), ManifestEntry.ServerPath));
+			}
+		}
+	}
+	{
+		// The CookWorker's commit replaced the package's oplog entry; track the loose files of that entry, as
+		// CommitPackageInternal does for packages committed by this process.
+		FWriteScopeLock _(EntriesLock);
+		if (LooseFilePaths.IsEmpty())
+		{
+			LooseAdditionalFiles.Remove(PackageName);
+		}
+		else
+		{
+			LooseAdditionalFiles.Add(PackageName, MoveTemp(LooseFilePaths));
 		}
 	}
 

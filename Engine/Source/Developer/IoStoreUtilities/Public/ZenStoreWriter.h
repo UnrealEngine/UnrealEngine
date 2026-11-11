@@ -304,6 +304,11 @@ private:
 	TArray<FPackageStoreEntryResource>	PackageStoreEntries;
 	TArray<FOplogCookInfo>				CookedPackagesInfo;
 	TMap<FName, int32>					PackageNameToIndex;
+	/**
+	 * Disk paths of the additional files in each package's current oplog entry that hold only a server path (no content
+	 * in ZenServer), keyed by package name; they are read from disk. Guarded by EntriesLock.
+	 */
+	TMap<FName, TArray<FString>>		LooseAdditionalFiles;
 
 	UE::FMutex				ZenFileSystemManifestMutex;
 	TUniquePtr<FZenFileSystemManifest>	ZenFileSystemManifest;

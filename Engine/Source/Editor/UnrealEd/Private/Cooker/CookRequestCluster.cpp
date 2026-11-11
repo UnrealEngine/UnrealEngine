@@ -2518,9 +2518,11 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::DecideWhetherToSkip(in
 			check(!bIncrementallyUnmodified || !QueryPlatformData.bIncrementallyModifiedInstigated);
 			Context.bIncrementallyUnmodified = bIncrementallyUnmodified;
 			Context.bPreviouslyCooked = bPreviouslyCooked;
-			Context.bInOutShouldIncrementallySkip = bShouldIncrementallySkip;
 			PackageWriter->UpdatePackageModifiedStatus(Context);
-			bShouldIncrementallySkip = Context.bInOutShouldIncrementallySkip;
+			// Not Context.ShouldSkip(): the recook decided above for an unmodified package stands unless the
+			// PackageWriter requests the skip.
+			bShouldIncrementallySkip = Context.bOutSkipRequested
+				|| (bShouldIncrementallySkip && !Context.bOutRecookRequested);
 		}
 
 		TRefCountPtr<FGenerationHelper> ParentGenerationHelper;

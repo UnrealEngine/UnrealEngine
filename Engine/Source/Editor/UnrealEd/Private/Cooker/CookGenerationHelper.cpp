@@ -3237,16 +3237,13 @@ void FCookGenerationInfo::LegacyIterativeCookValidateOrClear(FGenerationHelper& 
 	{
 		PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
 	}
-	bool bShouldLegacyIterativelySkip = bOutLegacyIterativeUnmodified;
 	ICookedPackageWriter& PackageWriter = COTFS.FindOrCreatePackageWriter(TargetPlatform);
 	ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
 	Context.PackageName = PackageData->GetPackageName();
 	Context.bIncrementallyUnmodified = bOutLegacyIterativeUnmodified;
 	Context.bPreviouslyCooked = true;
-	Context.bInOutShouldIncrementallySkip = bShouldLegacyIterativelySkip;
 	PackageWriter.UpdatePackageModifiedStatus(Context);
-	bShouldLegacyIterativelySkip = Context.bInOutShouldIncrementallySkip;
-	if (bShouldLegacyIterativelySkip)
+	if (Context.ShouldSkip())
 	{
 		PackageData->SetPlatformCooked(TargetPlatform, ECookResult::Succeeded);
 		TConstArrayView<const ITargetPlatform*> SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();

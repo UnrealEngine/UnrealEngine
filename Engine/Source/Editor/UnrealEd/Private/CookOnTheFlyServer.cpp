@@ -7816,7 +7816,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 			bool bCookByTheBook = IsCookByTheBookMode();
 			auto UpdateCookedPackage = [this, TargetPlatform, bCookByTheBook, &Difference, &IdenticalCookedNum,
 				&ModifiedCookedNum, &PackageWriter, &bFirstPlatform, &PackagesToRemove]
-			(const FName PackageName, bool bRequireExists, bool bLegacyIterativelyUnmodified)
+			(const FName PackageName, bool bRequireExists, bool bLegacyIterativelyUnmodified, bool bGeneratorSkipped)
 			{
 				++(bLegacyIterativelyUnmodified ? IdenticalCookedNum : ModifiedCookedNum);
 				FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName, bRequireExists);
@@ -7826,14 +7826,14 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 					{
 						PackageData->FindOrAddPlatformData(TargetPlatform).SetIncrementallyUnmodified(true);
 					}
-					bool bShouldLegacyIterativeSkip = bLegacyIterativelyUnmodified;
 					ICookedPackageWriter::FUpdatePackageModifiedStatusContext Context;
 					Context.PackageName = PackageName;
 					Context.bIncrementallyUnmodified = bLegacyIterativelyUnmodified;
 					Context.bPreviouslyCooked = true;
-					Context.bInOutShouldIncrementallySkip = bShouldLegacyIterativeSkip;
 					PackageWriter.UpdatePackageModifiedStatus(Context);
-					bShouldLegacyIterativeSkip = Context.bInOutShouldIncrementallySkip;
+					// Only its generator can save a generated package, so it stays skipped with its skipped generator
+					// even if the PackageWriter requested its recook.
+					bool bShouldLegacyIterativeSkip = Context.ShouldSkip() || bGeneratorSkipped;
 					if (bShouldLegacyIterativeSkip && !bLegacyIterativelyUnmodified)
 					{
 						// Override the PackageWriter's request to skip the modified generator package, because we
@@ -7875,10 +7875,12 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 				switch (Pair.Value)
 				{
 				case EDifference::IdenticalCooked:
-					UpdateCookedPackage(PackageName, true /* bRequireExists */, true /* bLegacyIterativelyUnmodified */);
+					UpdateCookedPackage(PackageName, true /* bRequireExists */, true /* bLegacyIterativelyUnmodified */,
+						false /* bGeneratorSkipped */);
 					break;
 				case EDifference::ModifiedCooked:
-					UpdateCookedPackage(PackageName, true /* bRequireExists */, false /* bLegacyIterativelyUnmodified */);
+					UpdateCookedPackage(PackageName, true /* bRequireExists */, false /* bLegacyIterativelyUnmodified */,
+						false /* bGeneratorSkipped */);
 					break;
 				case EDifference::RemovedCooked:
 					PackagesToRemove.Add(PackageName);
@@ -7920,7 +7922,8 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 				{
 					for (const TPair<FName, FAssetPackageData>& GeneratedPair : Iter->Value.Generated)
 					{
-						UpdateCookedPackage(GeneratedPair.Key, false /* bRequireExists */, true /* bLegacyIterativelyUnmodified */);
+						UpdateCookedPackage(GeneratedPair.Key, false /* bRequireExists */, true /* bLegacyIterativelyUnmodified */,
+							true /* bGeneratorSkipped */);
 					}
 					Iter.RemoveCurrent();
 				}
