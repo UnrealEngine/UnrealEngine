@@ -25,18 +25,24 @@
     .wasm), as the list gives it or at its own URL: application/wasm; the page fetches it with CORS, so on the page's
     origin nothing more, on another origin (a redirect) Access-Control-Allow-Origin for the page; a whole-file GET whose
     decoded length is its listed size
+  - not yet judged: webdoctor does not hash a whole .wasm or compare a whole game script's listed size, and without
+    --hash-containers it reads a game script listed with parts as 2-byte ranges, unhashed. With the data cache, the
+    page refuses each of these when the file is listed with a 40-hex sha1: a code file (a .js or .wasm under
+    Binaries/Wasm) whose size or sha1 differs from the list is fetched once more, and the page stops if it still
+    differs; without the data cache the page itself checks only the game script
   - bodies webdoctor hashes or sizes (the game script, the whole .wasm, whole .wasm parts) are requested offering gzip and
     deflate only and decoded, so every Python reads the same bytes; a coding webdoctor did not offer is noted, not judged,
     and a body that does not decode fails. A listed "br" (the staged .br's size) is judged by a GET offering br: a br answer
     of another length fails on a host that sent the plain GET with no Content-Encoding (a host of stored files, whose .br
-    browsers run) and is a note on one that compressed it on the fly
+    browsers get) and is a note on one that compressed it on the fly
   - every entry listed with "parts" (a host's per-file limit) is hosted only as its parts, which the data cache fetches in
     order and joins (sw.js fetchWhole()), so the entry needs a url and a sha1, a list of parts and no "late" tag (the page
     stops on a late file in parts). Each part webdoctor can build as the page does (a url of plain segments and a
     40-hex sha1; any other part fails by name) answers at <folder><url>?v=<sha1>, not with an HTML page, with its listed
     size, on the page's origin or allowing the page, and the parts add up to the entry's listed size. The .wasm's parts
     are read whole (each decoded to its listed size, at most the .wasm's, and one byte) and joined, and the joined bytes
-    hash to the .wasm's sha1 when it is 40 hex digits (sw.js sha1Matches()); a container's parts are read as a 2-byte
+    hash to the .wasm's sha1 when it is 40 hex digits (sw.js fill() hashes a code file as it arrives: its hasher gate
+    and differs()); a container's parts are read as a 2-byte
     range each (without Content-Encoding, as every range answer), sized by their
     Content-Range (or a 200's Content-Length), and their contents are not hashed unless --hash-containers reads them
     whole as the .wasm's are (a stale part of the right size is what a partial redeploy leaves)
@@ -343,7 +349,9 @@ def cors_refused(final, h, page_origin):
 
 
 def sha1_of(entry):
-    """The entry's sha1 as the data cache compares it (sw.js sha1Matches(): 40 hex digits, either case), lower-cased, or None."""
+    """The entry's sha1 as the data cache compares it: a string of 40 hex digits, either case (fill()'s hasher gate and
+    differs() for a code file, sha1Of() for a container), lower-cased, or None. A value those convert with String()
+    first, such as a list of one 40-hex string, is not read (no list UAT writes holds one)."""
     sha1 = entry.get('sha1')
     return sha1.lower() if isinstance(sha1, str) and re.fullmatch(r'[0-9A-Fa-f]{40}', sha1) else None
 
@@ -533,7 +541,7 @@ def doctor(base, hash_containers=False):
             '; '.join(dropped[:5]) + (f'; {len(dropped)} in all' if len(dropped) > 5 else ''), None)
     unmatched = [f'{f["url"]}: {why}' for f in files if indexed(f) for why in (listed_size(f)[1],) if why]
     if unmatched:
-        add(False, 'every size the data cache compares is a byte count (sw.js fill() drops a file whose size is not its listed one)',
+        add(False, 'every size the data cache compares is a byte count (sw.js refuses a code file listed with a 40-hex sha1 whose size is not its listed one, and does not store a data file of another size)',
             '; '.join(unmatched[:5]) + (f'; {len(unmatched)} in all' if len(unmatched) > 5 else ''), None)
     # The page reads wasm-manifest.json, the files the engine mounts (url, size, late; check_stage.py checks that both lists
     # agree), first on every load and stops without it. The files the engine reads from the host: with a list, the data
@@ -553,7 +561,9 @@ def doctor(base, hash_containers=False):
         wasm-loader.js read it only for progress and the HTTP-cache estimate: sw.js wire = entry.br || entry.size,
         wasm-loader.js wire(f)). plain: the headers of the GET that offered only gzip and deflate. When that answer came
         back with no Content-Encoding, the host serves stored files, so browsers, which offer br, get its stored .br: a
-        br answer of another length is a stale copy they run, and fails. When it came back coded, the host compresses on
+        br answer of another length is a stale copy they get (the page refuses a code file listed with a 40-hex sha1
+        whose bytes still differ once fetched again), and
+        fails. When it came back coded, the host compresses on
         the fly and is right to send other bytes, so a mismatch is a note. Known limit: a host that compresses only with
         br on the fly and sends identity to gzip and deflate is judged as storing files."""
         listed_br = count(entry.get('br'))
@@ -569,7 +579,7 @@ def doctor(base, hash_containers=False):
         add(same or not coded or not stored, f'{name}\'s br copy matches the staged .br',
             (f'{url}: {listed_br} bytes, listed br {listed_br}' if same else
              f'{url}: not served br to a request offering it' if not coded else
-             f'{url}: served br with {got}, listed br {listed_br}: a stale stored .br, which browsers run (they offer br); judged '
+             f'{url}: served br with {got}, listed br {listed_br}: a stale stored .br, which browsers get (they offer br); judged '
              'a stored copy because the GET offering gzip and deflate came back with no Content-Encoding; re-upload the .br '
              'files from the same build' if stored else
              f'{url}: served br with {got}, listed br {listed_br}; a note only: the GET offering gzip and deflate came back '
@@ -630,13 +640,14 @@ def doctor(base, hash_containers=False):
         bad_coding = js_kind == UNDECODABLE
         add(js_s == 200 and ok and not bad_coding, what, f'{script}: {js_s} {js_h.get("content-type")} {len(js_body)} bytes' + fallback +
             (f'; loads {route}' if js_s == 200 and not bad_coding else '') + (f'; {js_coding}' if js_coding else ''), (js_s, js_h, (200,)))
-        # A listed script read whole is hashed as the .wasm's parts are (the decoded bytes, a 40-hex sha1 only): a stale copy
-        # on the host would run against a .wasm it does not match. A script without such a sha1, or served with a coding
+        # A listed script read whole is hashed as the .wasm's parts are (the decoded bytes, a 40-hex sha1 only): the page
+        # refuses a stale copy (wasm-loader.js bodyDiffers(); sw.js differs() for the data cache's): it fetches it once more
+        # with cache: 'reload' and stops if it still differs. A script without such a sha1, or served with a coding
         # webdoctor does not decode, is not hashed (the script check says so)
         listed_sha1 = sha1_of(listed_script) if listed_script else None
         if listed_sha1 and js_s == 200 and ERROR not in js_h and js_data is not None:
             digest = hashlib.sha1(js_data).hexdigest()
-            add(digest == listed_sha1, 'the listed game script hashes to its sha1 (a stale copy runs against another .wasm)',
+            add(digest == listed_sha1, 'the listed game script hashes to its sha1 (the page fetches a stale copy once more, then stops)',
                 f'{script}: sha1 {digest}, listed {listed_sha1}', None)
         if listed_script and js_s == 200:
             br_copy(script, listed_script, 'the game script', js_h)
@@ -784,12 +795,14 @@ def doctor(base, hash_containers=False):
         else:
             add(not cut and (listed is None or total == listed), f'{name}\'s parts add up to its listed size',
                 f'{size_text}, listed {listed}' if listed is not None else f'{size_text}, no size listed', failed)
-        # sw.js stores the joined file only when it hashes to the .wasm's sha1 (sha1Matches(), a 40-hex sha1 only). Judged
+        # sw.js hashes a code file's joined parts as they arrive (fill()'s hasher gate, a 40-hex sha1 only) and refuses one
+        # that differs (differs(): fetched once more, and the page stops if it still differs); a container's are hashed
+        # when stored (sha1Of()), and one that differs is not stored. Judged
         # when every part answered and was read to its end; otherwise the checks above fail with the reason
         if whole and failed is None and not cut and not unjudged and not bad_codings:
             sha1 = sha1_of(entry)
             digest = digest.hexdigest()
-            add(sha1 is None or digest == sha1, f'{name}\'s joined parts hash to its sha1 (sw.js sha1Matches())',
+            add(sha1 is None or digest == sha1, f'{name}\'s joined parts hash to its sha1 (as the data cache hashes them)',
                 'not compared: its sha1 is not 40 hex digits, and the data cache does not compare it either' if sha1 is None else
                 f'sha1 {digest}, listed {sha1}', None)
 
@@ -2111,7 +2124,7 @@ def listing_test():
                (KJS, 'contents not hashed (served with Content-Encoding: br, not offered)'),
                'a listed script served br although webdoctor offered only gzip, deflate is not hashed, with a note (never a failure)'),
               ([wasm_entry(), dict(script_entry, br=2), pak_entry], None, {}, {'coded': {'/G.js': 'stale-br-stub-if-asked'}},
-               {'the game script\'s br copy matches': 'a stale stored .br, which browsers run'}, None,
+               {'the game script\'s br copy matches': 'a stale stored .br, which browsers get'}, None,
                'a static host (its plain answer uncoded) with a stale stored .br of the script fails by name, naming both lengths'),
               ([wasm_entry(), dict(script_entry, br=2), pak_entry], None, {}, {'coded': {'/G.js': 'gzip-or-stale-br'}}, {},
                ('the game script\'s br copy matches', 'a note only: the GET offering gzip and deflate came back gzip'),
@@ -2263,7 +2276,25 @@ def page_rules_test():
              ('sw.js', "await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, { cache: 'no-store' });", 'part_url()'),
              ('sw.js', 'if (!response.ok) return response;', 'through_parts(): a part that does not answer stops the join'),
              ('sw.js', 'if (entry.size && blob.size !== entry.size) {', 'listed_size()'),
-             ('sw.js', 'if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return true;', 'through_parts(): the joined hash'),
+             ('sw.js', 'if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return null;', 'through_parts(), sha1_of(): a sha1 that is not 40 hex digits is not compared (sha1Of(): a container, or any file listed so)'),
+             ('sw.js', "const hasher = isCode(url) && /^[0-9a-f]{40}$/i.test(entry.sha1 || '') ? new Sha1() : null;",
+              'through_parts(), doctor(): the hash of a code file, fill()\'s hasher gate'),
+             ('sw.js', 'const isCode = (url) => /\\/Binaries\\/Wasm\\/[^/]+\\.(?:js|wasm)$/.test(url);',
+              'through_parts(), doctor(): which files are code (isCode())'),
+             ('sw.js', "if (!isCode(url) || !/^[0-9a-f]{40}$/i.test(entry.sha1 || '') || entry.size > MAX_CACHED_FILE_BYTES) return Promise.resolve(false);",
+              'through_parts(), doctor(): a code file the worker reads without storing it (uncachedCode()\'s gate)'),
+             ('sw.js', 'if (got !== null && got !== entry.sha1.toLowerCase()) throw',
+              'through_parts(), sha1_of(): a sha1 that sha1Of() gives null for is not compared (the .wasm\'s default verdict too)'),
+             ('sw.js', "const { parts, got } = await fetchHashed(key, url, entry, 'reload');",
+              'doctor(), through_parts(): a code file that differs is fetched once more (refetchCode())'),
+             ('sw.js', "mismatch(key, 'code', url, entry, shown);",
+              'doctor(), through_parts(): a code file that still differs is reported to the page (refetchCode())'),
+             ('wasm-loader.js', "  if (m.kind === 'code') { codeStopped = true; failKind('mismatch', mismatchText(m)); return; }",
+              'doctor(), through_parts(): the page stops on a code file that differs (onMismatch())'),
+             ('wasm-loader.js', "        response = await fetch(scriptUrl, { cache: 'reload' });",
+              'doctor(): the listed game script that differs is fetched once more (the page\'s own check)'),
+             ('sw.js', 'const differs = (got, entry) => (!!entry.size && got.size !== entry.size) || got.sha1 !== String(entry.sha1).toLowerCase();',
+              'through_parts(), doctor(), listed_size(): a code file that differs in size or sha1, differs()'),
              ('sw.js', '(Array.isArray(list) ? keepList(list) : killSwitch(list))', 'doctor(): the kill switch'),
              ('wasm-loader.js', "if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }", 'doctor(): the kill switch'),
              ('wasm-loader.js', 'const splitLate = splitFiles.find((f) => f.late);', 'through_parts(): a late file in parts'),
@@ -2281,7 +2312,11 @@ def page_rules_test():
              ('wasm-loader.js', "const scriptUrl = listed ? listed.url : project + '/Binaries/Wasm/' + game + '.js';",
               'doctor(): the kill-switch script (UE-412638)'),
              ('wasm-loader.js', '  script.src = scriptUrl;', 'doctor(): the script by URL (no CORS)'),
-             ('wasm-loader.js', '      const response = await fetch(scriptUrl);', 'doctor(): the script fetched (CORS)'),
+             ('wasm-loader.js', '      let response = await fetch(scriptUrl);', 'doctor(): the script fetched (CORS)'),
+             ('wasm-loader.js', "  if (!listed || !/^[0-9a-f]{40}$/i.test(listed.sha1 || '') || !(window.crypto && crypto.subtle)) return null;",
+              'doctor(): the listed game script hashes (the page\'s own check, bodyDiffers())'),
+             ('wasm-loader.js', '  return sha1 === listed.sha1.toLowerCase() && (!listed.size || bytes.byteLength === listed.size) ? null : { size: bytes.byteLength, sha1 };',
+              'doctor(): the listed game script hashes (the page\'s own check, bodyDiffers())'),
              ('wasm-loader.js', """      const readsBlob = /Module\\[["']mainScriptUrlOrBlob["']\\]|Module\\.mainScriptUrlOrBlob\\b/.test(text)""",
               'doctor(): when the page loads the script from its Blob'),
              ('wasm-loader.js', "        script.src = window.Module.mainScriptUrlOrBlob = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));",
