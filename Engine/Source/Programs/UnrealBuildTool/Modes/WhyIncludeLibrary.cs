@@ -78,8 +78,11 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// A module of the target. UnrecordedSources are the sources a normal build compiles that IWYU mode does not, so no .wio records them.
+		/// Directories are every directory UBT folds into the module, its own Directory first; VniGeneratedCodeDirectory is where VNI writes
+		/// the module's Verse glue, null for a module without Verse.
 		/// </summary>
-		public record ManifestModule(string Name, string Type, string? HostType, string? Plugin, string Directory, string IntermediateDirectory, string[] ApiMacros, string? GeneratedCodeDirectory, string? Binary, bool CPlusPlus, string[][] Dependencies, string[] CircularlyReferenced, string[] UnrecordedSources);
+		public record ManifestModule(string Name, string Type, string? HostType, string? Plugin, string Directory, string IntermediateDirectory, string[] ApiMacros, string? GeneratedCodeDirectory, string? Binary, bool CPlusPlus, string[][] Dependencies, string[] CircularlyReferenced, string[] UnrecordedSources,
+			string[] Directories, string? VniGeneratedCodeDirectory);
 
 		/// <summary>
 		/// A module's precompiled header decisions in a normal build: PCH usage, private and shared PCH headers, the shared PCH it uses and
@@ -143,8 +146,18 @@ namespace UnrealBuildTool
 			(string Wio, string? Source, bool bHeaderCheck)[] units,
 			(string Module, string? PCHUsage, string? PrivatePCH, string? SharedPCH, string? UsesSharedPCH, string? PCHVariant, string? PrivatePCHDependencies, string? SharedPCHDependencies, string? PCHDependenciesConfiguration)[] pch,
 			Action<int, string> log);
+		delegate bool WriteManifestWithModuleDirectoriesEntry(string manifest, string keyHeader,
+			(string Target, string TargetType, string Platform, string Configuration, string Architecture, int WioFormat, string RootDirectory, string EngineDirectory, string? Project, bool bMonolithic, bool bMergeModules) target,
+			(string File, string Type, bool bAllowExports, string[] Modules)[] binaries,
+			(string Name, string Type, string? HostType, string? Plugin, string Directory, string IntermediateDirectory, string[] ApiMacros, string? GeneratedCodeDirectory, string? Binary, bool bCPlusPlus, string[][] Dependencies, string[] CircularlyReferenced, string[] UnrecordedSources)[] modules,
+			(string Wio, string? Source, bool bHeaderCheck)[] units,
+			(string Module, string? PCHUsage, string? PrivatePCH, string? SharedPCH, string? UsesSharedPCH, string? PCHVariant, string? PrivatePCHDependencies, string? SharedPCHDependencies, string? PCHDependenciesConfiguration)[]? pch,
+			(string Module, string? VniGeneratedCodeDirectory, string[] Directories)[] moduleDirectories,
+			Action<int, string> log);
 		delegate int[] OrderByDurationEntry(string historyFile, string?[] actionKeys, Action<int, string> log);
 		delegate void RecordDurationsEntry(string historyFile, (string Key, double Milliseconds, string? ExecutingHost, bool bSucceeded)[] rows, Action<int, string> log);
+		delegate void SetVfsRootsEntry(string[] vfs, string[] local);
+		delegate void SetManifestWorkingDirectoryEntry(string? workingDirectory);
 
 		static ReadWioEntry s_boundReadWio = null!;
 		static ReadWioWithoutReasonsEntry? s_boundReadWioWithoutReasons;
@@ -178,13 +191,16 @@ namespace UnrealBuildTool
 		static WriteManifestEntry s_boundWriteManifest = null!;
 		static WriteManifestWithPchEntry? s_boundWriteManifestWithPch;
 		static WriteManifestWithPchDependenciesEntry? s_boundWriteManifestWithPchDependencies;
+		static WriteManifestWithModuleDirectoriesEntry? s_boundWriteManifestWithModuleDirectories;
 		static OrderByDurationEntry? s_boundOrderByDuration;
 		static RecordDurationsEntry? s_boundRecordDurations;
+		static SetVfsRootsEntry? s_boundSetVfsRoots;
+		static SetManifestWorkingDirectoryEntry? s_boundSetManifestWorkingDirectory;
 
 		/// <summary>
 		/// Whether the manifest can carry the modules' precompiled header decisions
 		/// </summary>
-		public static bool WritesPch => s_boundWriteManifestWithPch != null || s_boundWriteManifestWithPchDependencies != null;
+		public static bool WritesPch => s_boundWriteManifestWithPch != null || s_boundWriteManifestWithPchDependencies != null || s_boundWriteManifestWithModuleDirectories != null;
 
 		/// <summary>
 		/// Whether the dll can order actions by their past durations and record them
@@ -207,6 +223,34 @@ namespace UnrealBuildTool
 		public static void RecordDurations(string historyFile, (string Key, double Milliseconds, string? ExecutingHost, bool bSucceeded)[] rows, Action<int, string> log)
 		{
 			s_boundRecordDurations!(historyFile, rows, log);
+		}
+
+		/// <summary>
+		/// Whether the dll can map the virtual paths a VFS build writes into its .wio back to local ones
+		/// </summary>
+		public static bool MapsVfsRoots => s_boundSetVfsRoots != null;
+
+		/// <summary>
+		/// Gives the dll the build's VFS roots (vfs[i] is the virtual spelling of local[i]), so every path ReadWio reports is local. Needs
+		/// MapsVfsRoots.
+		/// </summary>
+		public static void SetVfsRoots(string[] vfs, string[] local)
+		{
+			s_boundSetVfsRoots!(vfs, local);
+		}
+
+		/// <summary>
+		/// Whether the dll writes the compile actions' working directory into the manifest
+		/// </summary>
+		public static bool WritesWorkingDirectory => s_boundSetManifestWorkingDirectory != null;
+
+		/// <summary>
+		/// Gives the dll the directory the compile actions ran in (the virtual spelling under VFS), written into the manifest as
+		/// WorkingDirectory so relative response file and dependency file paths resolve. A dll without the entry writes none.
+		/// </summary>
+		public static void SetManifestWorkingDirectory(string? workingDirectory)
+		{
+			s_boundSetManifestWorkingDirectory?.Invoke(workingDirectory);
 		}
 
 		/// <summary>
@@ -431,6 +475,12 @@ namespace UnrealBuildTool
 			(string, string, bool, string[])[] binaryTuples = [.. binaries.Select(x => (x.File, x.Type, x.AllowExports, x.Modules))];
 			(string, string, string?, string?, string, string, string[], string?, string?, bool, string[][], string[], string[])[] moduleTuples = [.. modules.Select(x => (x.Name, x.Type, x.HostType, x.Plugin, x.Directory, x.IntermediateDirectory, x.ApiMacros, x.GeneratedCodeDirectory, x.Binary, x.CPlusPlus, x.Dependencies, x.CircularlyReferenced, x.UnrecordedSources))];
 			(string, string?, bool)[] unitTuples = [.. units.Select(x => (x.Wio, x.Source, x.HeaderCheck))];
+			if (s_boundWriteManifestWithModuleDirectories != null)
+			{
+				return s_boundWriteManifestWithModuleDirectories(manifest, keyHeader, targetTuple, binaryTuples, moduleTuples, unitTuples,
+					pch?.Select(x => (x.Module, x.PchUsage, x.PrivatePCH, x.SharedPCH, x.UsesSharedPCH, x.PchVariant, x.PrivatePCHDependencies, x.SharedPCHDependencies, x.PchDependenciesConfiguration)).ToArray(),
+					[.. modules.Select(x => (x.Name, x.VniGeneratedCodeDirectory, x.Directories))], log);
+			}
 			if (pch != null && s_boundWriteManifestWithPchDependencies != null)
 			{
 				return s_boundWriteManifestWithPchDependencies(manifest, keyHeader, targetTuple, binaryTuples, moduleTuples, unitTuples,
@@ -538,8 +588,11 @@ namespace UnrealBuildTool
 			s_boundWriteManifest = writeManifestMethod!;
 			s_boundWriteManifestWithPch = writeManifestWithPchMethod;
 			s_boundWriteManifestWithPchDependencies = writeManifestWithPchDependenciesMethod;
+			s_boundWriteManifestWithModuleDirectories = BindOptional<WriteManifestWithModuleDirectoriesEntry>(entryType, "WriteManifestWithModuleDirectories", ref error);
 			s_boundOrderByDuration = BindOptional<OrderByDurationEntry>(entryType, "OrderByDuration", ref error);
 			s_boundRecordDurations = BindOptional<RecordDurationsEntry>(entryType, "RecordDurations", ref error);
+			s_boundSetVfsRoots = BindOptional<SetVfsRootsEntry>(entryType, "SetVfsRoots", ref error);
+			s_boundSetManifestWorkingDirectory = BindOptional<SetManifestWorkingDirectoryEntry>(entryType, "SetManifestWorkingDirectory", ref error);
 			return null;
 		}
 

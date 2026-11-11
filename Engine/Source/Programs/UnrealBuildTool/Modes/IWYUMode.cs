@@ -588,14 +588,14 @@ namespace UnrealBuildTool
 		public FileReference? WhyIncludeDurationHistory = null;
 
 		// Tells the WhyIncludeService serving manifest, if one listens, which .wio files changed, and waits until it answers from them
-		async Task NotifyWhyIncludeServiceAsync(FileReference manifest, IReadOnlyCollection<string> changedWio, bool manifestChanged, ILogger logger)
+		async Task NotifyWhyIncludeServiceAsync(FileReference manifest, IReadOnlyCollection<string> changedWio, CppRootPaths? vfsRoots, bool manifestChanged, ILogger logger)
 		{
 			if (NoWhyIncludeNotify)
 			{
 				logger.LogInformation("Not notifying WhyIncludeService (-NoWhyIncludeNotify)");
 				return;
 			}
-			double? buildSeconds = await WhyIncludeLibrary.NotifyAsync(manifest.FullName, [.. changedWio], manifestChanged, Math.Max(1, WhyIncludeNotifyTimeout), WhyIncludeLog(logger));
+			double? buildSeconds = await WhyIncludeLibrary.NotifyAsync(manifest.FullName, [.. changedWio.Select(x => ToWhyIncludePath(x, vfsRoots))], manifestChanged, Math.Max(1, WhyIncludeNotifyTimeout), WhyIncludeLog(logger));
 			_loopTimes.ServiceBuild = buildSeconds ?? 0.0;
 		}
 
@@ -604,14 +604,127 @@ namespace UnrealBuildTool
 			FileReference.Combine(makefile.ProjectIntermediateDirectory, $"{target.TargetName}.WhyInclude.json");
 
 		// UnrealBuildTool's part of the key the dll keeps beside the manifest
-		static string GetWhyIncludeKeyHeader(TargetMakefile makefile, List<WhyIncludeLibrary.Unit> units, TargetDescriptor descriptor)
+		static string GetWhyIncludeKeyHeader(TargetMakefile makefile, List<WhyIncludeLibrary.Unit> units, TargetDescriptor descriptor, CppRootPaths? vfsRoots, string? workingDirectory)
 		{
 			string normalMakefiles = String.Join(" ", new[] { descriptor.Configuration, UnrealTargetConfiguration.Development }.Distinct().Select(configuration =>
 			{
 				FileInfo normal = TargetMakefile.GetLocation(descriptor.ProjectFile, descriptor.Name, descriptor.Platform, descriptor.Architectures, configuration, UnrealIntermediateEnvironment.Default).ToFileInfo();
 				return $"{configuration}={(normal.Exists ? normal.LastWriteTimeUtc.Ticks : 0)}";
 			}));
-			return $"UnrealBuildTool {typeof(IWYUMode).Assembly.ManifestModule.ModuleVersionId}\nRootDirectory {Unreal.RootDirectory.FullName}\nMakefileCreated {makefile.CreateTimeUtc.Ticks}\nUnits {units.Count}\nNormalMakefiles {normalMakefiles}\n";
+			string keyHeader = $"UnrealBuildTool {typeof(IWYUMode).Assembly.ManifestModule.ModuleVersionId}\nRootDirectory {Unreal.RootDirectory.FullName}\nMakefileCreated {makefile.CreateTimeUtc.Ticks}\nUnits {units.Count}\nNormalMakefiles {normalMakefiles}\n";
+			if (workingDirectory != null && WhyIncludeLibrary.WritesWorkingDirectory)
+			{
+				keyHeader += $"WorkingDirectory {workingDirectory}\n";
+			}
+			return vfsRoots == null ? keyHeader : keyHeader + String.Concat(GetWhyIncludeVfsRoots(vfsRoots).Select(x => $"VfsRoot {x.Id} {x.Vfs} {x.Local}\n"));
+		}
+
+		// The directory the compile actions producing a .wio run in, in the spelling their paths use (the virtual one under VFS), forward slashes and no
+		// trailing slash; null when there is none. The service resolves the relative include and dependency file paths of the response files against it.
+		internal static string? FindWhyIncludeWorkingDirectory(IEnumerable<IExternalAction> actions)
+		{
+			foreach (IExternalAction action in actions)
+			{
+				if (action.ProducedItems.Any(x => x.Name.EndsWith(".wio", StringComparison.Ordinal)))
+				{
+					string directory = action.RootPaths.UseVfs && action.RootPaths.GetVfsOverlayPath(action.WorkingDirectory, out string? vfsPath) ? vfsPath : action.WorkingDirectory.FullName;
+					return directory.Replace('\\', '/').TrimEnd('/');
+				}
+			}
+			return null;
+		}
+
+		// The VFS roots the compile actions producing a .wio were spelled with, null when they do not use VFS
+		internal static CppRootPaths? FindWhyIncludeVfsRoots(IEnumerable<IExternalAction> actions)
+		{
+			CppRootPaths? vfsRoots = null;
+			HashSet<CppRootPaths> merged = new(ReferenceEqualityComparer.Instance);
+			foreach (IExternalAction action in actions)
+			{
+				if (action.RootPaths.UseVfs && action.ProducedItems.Any(x => x.Name.EndsWith(".wio", StringComparison.Ordinal)) && merged.Add(action.RootPaths))
+				{
+					if (vfsRoots == null)
+					{
+						vfsRoots = new CppRootPaths(action.RootPaths);
+					}
+					else
+					{
+						vfsRoots.Merge(action.RootPaths);
+					}
+				}
+			}
+			return vfsRoots;
+		}
+
+		// Each VFS root's name and its virtual and local directory, with forward slashes and no trailing slash
+		internal static List<(string Id, string Vfs, string Local)> GetWhyIncludeVfsRoots(CppRootPaths vfsRoots) =>
+			[.. vfsRoots.Select(x => (x.vfs.GetDirectoryName(), x.vfs.FullName.Replace('\\', '/').TrimEnd('/'), x.local.FullName.Replace('\\', '/').TrimEnd('/')))];
+
+		// How the target's .wio files spell a path: its virtual path when it is under a VFS root, else the path itself
+		internal static string ToWhyIncludePath(FileSystemReference reference, CppRootPaths? vfsRoots) =>
+			vfsRoots != null && vfsRoots.GetVfsOverlayPath(reference, out string? vfsPath) ? vfsPath : reference.FullName;
+
+		[return: NotNullIfNotNull(nameof(path))]
+		static string? ToWhyIncludePath(string? path, CppRootPaths? vfsRoots) =>
+			path == null || vfsRoots == null ? path : ToWhyIncludePath(new FileReference(path), vfsRoots);
+
+		// Where <Target>.WhyInclude.Vfs.json goes, beside the manifest: the VFS roots WhyIncludeService maps the manifest's and the .wio files' virtual paths with
+		internal static FileReference GetWhyIncludeVfsRootsLocation(FileReference manifest) => manifest.ChangeExtension(".Vfs.json");
+
+		// The content of <Target>.WhyInclude.Vfs.json
+		internal static byte[] GetWhyIncludeVfsRootsJson(CppRootPaths vfsRoots)
+		{
+			using MemoryStream stream = new();
+			using (Utf8JsonWriter writer = new(stream))
+			{
+				writer.WriteStartObject();
+				writer.WriteNumber("SchemaVersion", 1);
+				writer.WriteStartArray("Roots");
+				foreach ((string id, string vfs, string local) in GetWhyIncludeVfsRoots(vfsRoots))
+				{
+					writer.WriteStartObject();
+					writer.WriteString("Id", id);
+					writer.WriteString("Vfs", vfs);
+					writer.WriteString("Local", local);
+					writer.WriteEndObject();
+				}
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
+			return stream.ToArray();
+		}
+
+		// Writes <Target>.WhyInclude.Vfs.json beside the manifest if its content differs from the file on disk, and deletes it when the target does not use VFS
+		internal static void WriteWhyIncludeVfsRoots(FileReference manifest, CppRootPaths? vfsRoots, ILogger logger)
+		{
+			FileReference location = GetWhyIncludeVfsRootsLocation(manifest);
+			if (vfsRoots == null)
+			{
+				if (FileReference.Exists(location))
+				{
+					FileReference.Delete(location);
+					logger.LogInformation("Deleted {Location}: the target does not use VFS", location);
+				}
+				return;
+			}
+			byte[] content = GetWhyIncludeVfsRootsJson(vfsRoots);
+			if (!FileReference.Exists(location) || !FileReference.ReadAllBytes(location).AsSpan().SequenceEqual(content))
+			{
+				DirectoryReference.CreateDirectory(location.Directory);
+				FileReference.WriteAllBytes(location, content);
+				logger.LogInformation("Wrote {Location}", location);
+			}
+		}
+
+		// Gives the dll the VFS roots before it reads any .wio, so the paths it reports are local
+		static void SetWhyIncludeVfsRoots(CppRootPaths vfsRoots)
+		{
+			if (!WhyIncludeLibrary.MapsVfsRoots)
+			{
+				throw new BuildException("{0} has no SetVfsRoots, which reading the .wio files of a target using VFS (bUseVFS) needs; update Engine/Extras/WhyInclude or run with -NoVFS", WhyIncludeLibrary.FileName);
+			}
+			List<(string Id, string Vfs, string Local)> roots = GetWhyIncludeVfsRoots(vfsRoots);
+			WhyIncludeLibrary.SetVfsRoots([.. roots.Select(x => x.Vfs)], [.. roots.Select(x => x.Local)]);
 		}
 
 		// Finds every compile action of the makefile producing a .wio, whether it is outdated or not, with its source file and whether it is a header check
@@ -666,7 +779,7 @@ namespace UnrealBuildTool
 		}
 
 		// Writes the target's WhyInclude.json if its content differs from the file on disk, and logs where it is
-		static bool WriteWhyIncludeManifest(Func<UEBuildTarget> getTarget, TargetDescriptor descriptor, BuildConfiguration buildConfiguration, TargetMakefile makefile, List<WhyIncludeLibrary.Unit> units, WhyIncludeLibrary.ReusableManifest? reuse, ILogger logger)
+		static bool WriteWhyIncludeManifest(Func<UEBuildTarget> getTarget, TargetDescriptor descriptor, BuildConfiguration buildConfiguration, TargetMakefile makefile, List<WhyIncludeLibrary.Unit> units, CppRootPaths? vfsRoots, WhyIncludeLibrary.ReusableManifest? reuse, ILogger logger)
 		{
 			if (reuse != null && WhyIncludeLibrary.IsManifestUnchanged(reuse, units.Count, WhyIncludeLog(logger)))
 			{
@@ -690,14 +803,24 @@ namespace UnrealBuildTool
 			Dictionary<string, DirectoryReference> moduleToGeneratedCodeDir = makefile.UObjectModules.ToDictionary(x => x.ModuleName, x => x.GeneratedCodeDirectory.Location, StringComparer.Ordinal);
 			List<WhyIncludeLibrary.ManifestPch>? pch = WhyIncludeLibrary.WritesPch ? GetWhyIncludePchDecisions(descriptor, buildConfiguration, logger) : null;
 			HashSet<string> unitSources = new(units.Select(x => x.Source).OfType<string>(), StringComparer.Ordinal);
-			return WhyIncludeLibrary.WriteManifest(GetWhyIncludeManifestLocation(makefile, target).FullName, GetWhyIncludeKeyHeader(makefile, units, descriptor),
+			// With VFS the manifest spells every path the way the .wio files do, virtually; <Target>.WhyInclude.Vfs.json maps them back
+			string Spell(FileSystemReference reference) => ToWhyIncludePath(reference, vfsRoots);
+			string? SpellOptional(FileSystemReference? reference) => reference == null ? null : Spell(reference);
+			if (vfsRoots != null)
+			{
+				units = units.ConvertAll(x => x with { Wio = ToWhyIncludePath(x.Wio, vfsRoots), Source = ToWhyIncludePath(x.Source, vfsRoots) });
+				pch = pch?.ConvertAll(x => x with { PrivatePCH = ToWhyIncludePath(x.PrivatePCH, vfsRoots), SharedPCH = ToWhyIncludePath(x.SharedPCH, vfsRoots),
+					PrivatePCHDependencies = ToWhyIncludePath(x.PrivatePCHDependencies, vfsRoots), SharedPCHDependencies = ToWhyIncludePath(x.SharedPCHDependencies, vfsRoots) });
+			}
+			return WhyIncludeLibrary.WriteManifest(GetWhyIncludeManifestLocation(makefile, target).FullName, GetWhyIncludeKeyHeader(makefile, units, descriptor, vfsRoots, FindWhyIncludeWorkingDirectory(makefile.Actions)),
 				new WhyIncludeLibrary.ManifestTarget(target.TargetName, target.TargetType.ToString(), target.Platform.ToString(), target.Configuration.ToString(), target.Architectures.ToString(), IWYUToolChain.WioFormatVersion,
-					Unreal.RootDirectory.FullName, Unreal.EngineDirectory.FullName, target.ProjectFile?.FullName, target.ShouldCompileMonolithic(), target.Rules.bMergeModules),
-				target.Binaries.Select(x => new WhyIncludeLibrary.ManifestBinary(x.OutputFilePath.FullName, x.Type.ToString(), x.AllowExports, [.. x.Modules.Select(module => module.Name)])),
-				nameToModule.Values.Select(x => new WhyIncludeLibrary.ManifestModule(x.Name, x.Rules.Type.ToString(), GetWhyIncludeHostType(x, target), x.Rules._plugin?.Name, x.ModuleDirectory.FullName, x.IntermediateDirectory.FullName,
-					[.. x.GetEmptyApiMacros()], moduleToGeneratedCodeDir.GetValueOrDefault(x.Name)?.FullName, x.Binary?.OutputFilePath.FullName, x.Rules.Type == ModuleRules.ModuleType.CPlusPlus,
+					Spell(Unreal.RootDirectory), Spell(Unreal.EngineDirectory), SpellOptional(target.ProjectFile), target.ShouldCompileMonolithic(), target.Rules.bMergeModules),
+				target.Binaries.Select(x => new WhyIncludeLibrary.ManifestBinary(Spell(x.OutputFilePath), x.Type.ToString(), x.AllowExports, [.. x.Modules.Select(module => module.Name)])),
+				nameToModule.Values.Select(x => new WhyIncludeLibrary.ManifestModule(x.Name, x.Rules.Type.ToString(), GetWhyIncludeHostType(x, target), x.Rules._plugin?.Name, Spell(x.ModuleDirectory), Spell(x.IntermediateDirectory),
+					[.. x.GetEmptyApiMacros()], SpellOptional(moduleToGeneratedCodeDir.GetValueOrDefault(x.Name)), SpellOptional(x.Binary?.OutputFilePath), x.Rules.Type == ModuleRules.ModuleType.CPlusPlus,
 					[.. GetWhyIncludeDependencyLists(x).Select(list => list.Select(module => module.Name).ToArray())], [.. x.Rules.CircularlyReferencedDependentModules],
-					GetWhyIncludeUnrecordedSources(x, target, unitSources, logger))),
+					[.. GetWhyIncludeUnrecordedSources(x, target, unitSources, logger).Select(source => ToWhyIncludePath(source, vfsRoots))], [.. x.ModuleDirectories.Select(directory => Spell(directory.Location))],
+					SpellOptional(x is UEBuildModuleCPP { HasVerse: true } cpp ? cpp.GeneratedCodeDirectoryVNI : null))),
 				units, pch, WhyIncludeLog(logger));
 		}
 
@@ -1534,9 +1657,16 @@ namespace UnrealBuildTool
 					// Every compile unit goes into the WhyInclude.json, whatever is built or filtered below
 					List<WhyIncludeLibrary.Unit>? manifestUnits = whyInclude ? FindWhyIncludeUnits(makefile) : null;
 					wioLanguages = FindWioLanguages(makefile);
+					CppRootPaths? vfsRoots = FindWhyIncludeVfsRoots(makefile.Actions);
+					if (vfsRoots != null && (!manifestOnly || WhyIncludeLibrary.MapsVfsRoots))
+					{
+						SetWhyIncludeVfsRoots(vfsRoots);
+					}
+					string? whyIncludeWorkingDirectory = FindWhyIncludeWorkingDirectory(makefile.Actions);
+					WhyIncludeLibrary.SetManifestWorkingDirectory(whyIncludeWorkingDirectory);
 					// The manifest on disk when it is what writing it again gives; a deferred target is then never needed
 					WhyIncludeLibrary.ReusableManifest? reusableManifest = manifestUnits != null
-						? WhyIncludeLibrary.FindReusableManifest(makefile.ProjectIntermediateDirectory.FullName, GetWhyIncludeKeyHeader(makefile, manifestUnits, descriptor)) : null;
+						? WhyIncludeLibrary.FindReusableManifest(makefile.ProjectIntermediateDirectory.FullName, GetWhyIncludeKeyHeader(makefile, manifestUnits, descriptor, vfsRoots, whyIncludeWorkingDirectory)) : null;
 					UEBuildTarget GetManifestTarget()
 					{
 						if (manifestTarget == null)
@@ -1562,6 +1692,10 @@ namespace UnrealBuildTool
 					}
 					FileReference? manifestLocation = manifestTarget != null ? GetWhyIncludeManifestLocation(makefile, manifestTarget)
 						: reusableManifest != null ? new FileReference(reusableManifest.Manifest) : null;
+					if (manifestLocation != null)
+					{
+						WriteWhyIncludeVfsRoots(manifestLocation, vfsRoots, logger);
+					}
 					// The .wio files the build rewrote or deleted, null when nothing was built
 					List<string>? changedWio = null;
 					if (dependencyCache != null)
@@ -1575,8 +1709,8 @@ namespace UnrealBuildTool
 						catch when (recorder != null && manifestLocation != null)
 						{
 							// The failed actions' .wio are gone or rewritten; the service must not keep answering from the deleted ones
-							bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
-							await NotifyWhyIncludeServiceAsync(manifestLocation, recorder.ChangedWio, manifestChanged, logger);
+							bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, vfsRoots, reusableManifest, logger);
+							await NotifyWhyIncludeServiceAsync(manifestLocation, recorder.ChangedWio, vfsRoots, manifestChanged, logger);
 							throw;
 						}
 						finally
@@ -1603,7 +1737,7 @@ namespace UnrealBuildTool
 							logger.LogInformation("Run {WriteActionsYaml} with UbaCli, then run IWYU mode again with -NoCompile", WriteActionsYaml);
 							if (whyInclude)
 							{
-								WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
+								WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, vfsRoots, reusableManifest, logger);
 								// No .wio was produced yet; the -NoCompile run after UbaCli tells the service
 								logger.LogInformation("Not notifying WhyIncludeService: the .wio files are produced by the actions yaml");
 							}
@@ -1618,11 +1752,11 @@ namespace UnrealBuildTool
 					}
 					if (whyInclude)
 					{
-						bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, reusableManifest, logger);
+						bool manifestChanged = WriteWhyIncludeManifest(GetManifestTarget, targetDescriptors[0], buildConfiguration, makefile, manifestUnits!, vfsRoots, reusableManifest, logger);
 						_loopTimes.Manifest = LoopTimings.Lap(ref phaseStart);
 						_loopTimes.ManifestWritten = manifestChanged;
 						// Without a build (-NoCompile, eg. after running the actions yaml with UbaCli) this run does not know which .wio changed, so the service compares them all
-						await NotifyWhyIncludeServiceAsync(manifestLocation!, changedWio ?? manifestUnits!.ConvertAll(x => x.Wio), manifestChanged, logger);
+						await NotifyWhyIncludeServiceAsync(manifestLocation!, changedWio ?? manifestUnits!.ConvertAll(x => x.Wio), vfsRoots, manifestChanged, logger);
 						_loopTimes.Notify = LoopTimings.Lap(ref phaseStart);
 						_loopTimes.Log(logger);
 					}

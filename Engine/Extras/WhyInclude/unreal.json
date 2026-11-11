@@ -4,7 +4,7 @@
 	"platformSdks": [
 		{
 			"name": "Windows",
-			"directories": ["Windows Kits/**"],
+			"directories": ["Windows Kits/**", "UEVFS/WinSDK/**"],
 			"scopeIndependent": ["ucrt/**"],
 			"wrapperHeader": "Windows/WindowsHWrapper.h",
 			"scopeWrappers": [
@@ -51,6 +51,7 @@
 	"headerCompileExclusionLineMarkers": ["UE_DEPRECATED_HEADER"],
 	"moduleBuildFileSuffixes": [".Build.cs"],
 	"moduleHeaderCompileExclusionLineMarkers": ["IWYUSupport = IWYUSupport.None"],
+	"moduleDirectoryAdoptionLineMarkers": ["ConditionalAddModuleDirectory("],
 	"ignoredIncludeLineMarkers": ["HEADER_UNIT_IGNORE"],
 	"includeRootDirectories": ["Public", "Classes"],
 	"headerHarnessSourceSuffixes": [".cpp", ".cxx", ".cc", ".c"],
