@@ -159,7 +159,6 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 	// That lives on the group entity this pass creates.
 	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
 	EntityQuery.AddRequirement<FMassPrimitiveRenderStateFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
-	EntityQuery.AddRequirement<FMassTypeElementFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>(EMassFragmentPresence::None);
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
@@ -380,7 +379,6 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 			const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = Context.GetConstSharedFragmentPtr<FMassOverrideMaterialsFragment>();
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TConstArrayView<FMassRenderTransformOverrideFragment> RenderTransformOverrideFragments = Context.GetFragmentView<FMassRenderTransformOverrideFragment>();
-			const TConstArrayView<FMassTypeElementFragment> TypeElementFragments = Context.GetFragmentView<FMassTypeElementFragment>();
 #if WITH_EDITOR
 			const FMassEditorVisualizationFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationFragment>();
 #else
@@ -437,11 +435,11 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				ISMInfoFragment.bMirrorSplit = bSplitMirrored;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(RenderTransform.ToMatrixWithScale());
 				ISMDescFragment.NumLiveInstances++;
+				const FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
 #if WITH_EDITOR
-				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(TypeElementFragments.Num() ? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
+				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(Context.GetEntityManagerChecked(), EntityHandle));
 #endif // WITH_EDITOR
 
-				const FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
 				FMassArchetypeSharedFragmentValues SharedValues;
 				SharedValues.Add(LinkedISMEntityFragment);
 				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), MoveTemp(ISMInfoFragment));

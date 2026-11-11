@@ -4,6 +4,7 @@
 
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Mass/EntityFragments.h"
+#include "Mass/EntityManager.h"
 #include "StaticMeshSceneProxyDesc.h"
 
 struct FTransformFragment;
@@ -41,6 +42,28 @@ const UStaticMesh* FMassRenderStaticMeshFragment::GetStaticMesh() const
 // HTypeElementHandleHitProxy
 //----------------------------------------------------------------------//
 IMPLEMENT_HIT_PROXY(HTypeElementHandleHitProxy, HHitProxy);
+
+HTypeElementHandleHitProxy::HTypeElementHandleHitProxy(const FMassEntityManager& InEntityManager, const FMassEntityHandle InEntityHandle
+	, const int32 InMaterialIndex, const int32 InSectionIndex)
+	: HHitProxy(HPP_World)
+	, SectionIndex(InSectionIndex)
+	, MaterialIndex(InMaterialIndex)
+	, EntityManager(InEntityManager.AsWeak())
+	, EntityHandle(InEntityHandle)
+{
+}
+
+FTypedElementHandle HTypeElementHandleHitProxy::GetElementHandle() const
+{
+	const TSharedPtr<const FMassEntityManager> PinnedEntityManager = EntityManager.Pin();
+	if (!PinnedEntityManager.IsValid() || !PinnedEntityManager->IsEntityActive(EntityHandle))
+	{
+		return FTypedElementHandle();
+	}
+
+	const FMassTypeElementFragment* TypeElementFragment = PinnedEntityManager->GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle);
+	return TypeElementFragment != nullptr ? TypeElementFragment->TypeElementHandle : FTypedElementHandle();
+}
 
 EMouseCursor::Type HTypeElementHandleHitProxy::GetMouseCursor()
 {

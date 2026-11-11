@@ -7,9 +7,11 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Mass/EntityElementTypes.h"
+#include "Mass/EntityHandle.h"
 #include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "SceneTypes.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "VT/RuntimeVirtualTextureEnum.h"
 
@@ -17,6 +19,7 @@
 
 class URuntimeVirtualTexture;
 struct FInstancedStaticMeshSceneProxyDesc;
+struct FMassEntityManager;
 struct FMassRenderStateHelper;
 struct FStaticMeshSceneProxyDesc;
 struct FTransformFragment;
@@ -284,27 +287,18 @@ struct TMassFragmentTraits<FMassRenderStaticMeshFragment> final
 
 #if WITH_EDITOR
 /**
- * Hit proxy to use along with the FMassTypeElementFragment
+ * Hit proxy of an entity carrying a FMassTypeElementFragment.
+ * Reads the typed element from the fragment when picked.
+ * The renderer frees a hit proxy with its primitive, which can be after the game thread destroyed the element's owner.
+ * A proxy whose entity is gone, or carries no fragment, resolves to no element.
  */
 struct HTypeElementHandleHitProxy : public HHitProxy
 {
 	DECLARE_HIT_PROXY();
 
-	HTypeElementHandleHitProxy(const FTypedElementHandle& InElementHandle) :
-		HHitProxy(HPP_World),
-		ElementHandle(InElementHandle)
-	{
-	}
+	UE_API HTypeElementHandleHitProxy(const FMassEntityManager& InEntityManager, FMassEntityHandle InEntityHandle
+		, int32 InMaterialIndex = INDEX_NONE, int32 InSectionIndex = INDEX_NONE);
 
-	HTypeElementHandleHitProxy(const FTypedElementHandle& InElementHandle, int32 InMaterialIndex, int32 InSectionIndex) :
-		HHitProxy(HPP_World),
-		ElementHandle(InElementHandle),
-		SectionIndex(InSectionIndex),
-		MaterialIndex(InMaterialIndex)
-	{
-	}
-
-	FTypedElementHandle ElementHandle;
 	int32 SectionIndex = -1;
 	int32 MaterialIndex = -1;
 
@@ -313,12 +307,14 @@ struct HTypeElementHandleHitProxy : public HHitProxy
 		return false;
 	}
 
-	virtual FTypedElementHandle GetElementHandle() const override
-	{
-		return ElementHandle;
-	}
+	/** Resolves through the entity manager, whose fragment storage is not synchronized, so call it from the game thread outside Mass processing. */
+	UE_API virtual FTypedElementHandle GetElementHandle() const override;
 
 	virtual EMouseCursor::Type GetMouseCursor() override;
+
+private:
+	TWeakPtr<const FMassEntityManager> EntityManager;
+	FMassEntityHandle EntityHandle;
 };
 #endif // WITH_EDITOR
 

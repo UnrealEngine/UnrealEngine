@@ -896,9 +896,9 @@ void FMassPrimitiveRenderStateHelper::GetStreamingRenderAssetInfo(FStreamingText
 #if WITH_EDITOR
 HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(const int32 SectionIndex, const int32 MaterialIndex)
 {
-	if (const FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
+	if (GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle) != nullptr)
 	{
-		return new HTypeElementHandleHitProxy(TypeElementFragment->TypeElementHandle, MaterialIndex, SectionIndex);
+		return new HTypeElementHandleHitProxy(GetEntityManager(), EntityHandle, MaterialIndex, SectionIndex);
 	}
 	return nullptr;
 }
@@ -907,9 +907,9 @@ HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(const int32 Secti
 HHitProxy* FMassPrimitiveRenderStateHelper::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
 {
 #if WITH_EDITOR
-	if (const FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
+	if (GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle) != nullptr)
 	{
-		HTypeElementHandleHitProxy* HitProxy = new HTypeElementHandleHitProxy(TypeElementFragment->TypeElementHandle);
+		HTypeElementHandleHitProxy* HitProxy = new HTypeElementHandleHitProxy(GetEntityManager(), EntityHandle);
 		OutHitProxies.Add(HitProxy);
 		return HitProxy;
 	}
