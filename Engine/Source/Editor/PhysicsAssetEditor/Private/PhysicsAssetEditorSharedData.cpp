@@ -3,6 +3,7 @@
 #include "PhysicsAssetEditorSharedData.h"
 #include "PhysicsAssetEditorAggGeomUtils.h"
 #include "Animation/MirrorDataTable.h"
+#include "Animation/Skeleton.h"
 #include "Chaos/GeometryQueries.h"
 #include "Chaos/Box.h"
 #include "Chaos/Capsule.h"
@@ -3550,14 +3551,18 @@ void FPhysicsAssetEditorSharedData::EnableSimulation(bool bEnableSimulation)
 
 			// Disable main solver physics
 			EditorSkelComp->SetAllBodiesSimulatePhysics(false);
-
-			// make sure we enable the preview animation is any compatible with the skeleton
-			if (PreviewAnimationAsset && EditorSkelComp->GetSkeletalMeshAsset() && PreviewAnimationAsset->GetSkeleton() == EditorSkelComp->GetSkeletalMeshAsset()->GetSkeleton())
+			
+			// Enable the preview animation if it is compatible with the skeleton.
 			{
-				EditorSkelComp->EnablePreview(true, PreviewAnimationAsset);
-				EditorSkelComp->Play(true);
+				const USkeleton* AnimationSkeleton = PreviewAnimationAsset ? PreviewAnimationAsset->GetSkeleton() : nullptr;
+				const USkeleton* MeshSkeleton = EditorSkelComp->GetSkeletalMeshAsset() ? EditorSkelComp->GetSkeletalMeshAsset()->GetSkeleton() : nullptr;
+				if (AnimationSkeleton && MeshSkeleton && MeshSkeleton->IsCompatibleForEditor(AnimationSkeleton))
+				{
+					EditorSkelComp->EnablePreview(true, PreviewAnimationAsset);
+					EditorSkelComp->Play(true);
+				}
 			}
-
+			
 			// Add the floor
 			TSharedPtr<IPersonaPreviewScene> Scene = PreviewScene.Pin();
 			if (Scene != nullptr)
