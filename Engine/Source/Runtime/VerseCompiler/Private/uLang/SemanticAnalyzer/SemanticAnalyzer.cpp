@@ -664,7 +664,6 @@ public:
         , _Symbol_generator(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Generator)))
         , _TaskName(InProgram->GetSymbols()->AddChecked(GetReservedSymbol(EReservedSymbol::Task)))
         , _InnateMacros(InProgram)
-        , _DeferredTaskAllocator(FMemStackBase::EPageSize::Large)
     {
         // The build's dialect to begin with; DesugarVstTopLevel raises it to BPVerse if any package is.
         _Program->_Dialect = _BuildParams._Dialect;
@@ -4374,11 +4373,13 @@ public:
                     _DeferredTasks[Pri]._Tail = nullptr;
                 }
                 _Context = Move(Task->_Context);
-                Task->Run();
+                Task->_Run(Task);
                 DeleteDeferredTask(Task);
             }
             else
             {
+                // Flush as every task of this priority has run and been destroyed, so the arena holds nothing live
+                _DeferredTasks[Pri]._Allocator.Flush();
                 Pri = EDeferredPri(size_t(Pri) +  1);
                 _CurrentTaskPhase = Pri;
             }
@@ -23466,7 +23467,8 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void EnqueueDeferredTask(EDeferredPri Pri, TFunction<void()>&& TaskBlock)
+    template<typename FunctionType>
+    void EnqueueDeferredTask(EDeferredPri Pri, FunctionType&& TaskBlock)
     {
         if (Pri <= _CurrentTaskPhase && _CurrentTaskPhase != Deferred__Invalid)
         {
@@ -23474,19 +23476,22 @@ private:
         }
         else
         {
-            SDeferredTask* Task = (SDeferredTask*)_DeferredTaskAllocator.PushBytes(sizeof(SDeferredTask), alignof(SDeferredTask));
-            new(Task) SDeferredTask;
+            using TaskType = TDeferredTask<std::decay_t<FunctionType>>;
+            SDeferredTaskList& TaskList = _DeferredTasks[Pri];
+            TaskType* Task = (TaskType*)TaskList._Allocator.PushBytes(sizeof(TaskType), alignof(TaskType));
+            new(Task) TaskType(uLang::ForwardArg<FunctionType>(TaskBlock));
             Task->NextTask = nullptr;
-            if (_DeferredTasks[Pri]._Tail)
+            if (TaskList._Tail)
             {
-                _DeferredTasks[Pri]._Tail->NextTask = Task;
-                _DeferredTasks[Pri]._Tail = Task;
+                TaskList._Tail->NextTask = Task;
+                TaskList._Tail = Task;
             }
             else
             {
-                _DeferredTasks[Pri]._Head = _DeferredTasks[Pri]._Tail = Task;
+                TaskList._Head = TaskList._Tail = Task;
             }
-            Task->Run = Move(TaskBlock);
+            Task->_Run = [](SDeferredTask* Task) { static_cast<TaskType*>(Task)->_TaskBlock(); };
+            Task->_Destroy = [](SDeferredTask* Task) { static_cast<TaskType*>(Task)->~TaskType(); };
             Task->_Context = _Context;
         }
     }
@@ -23495,8 +23500,8 @@ private:
     struct SDeferredTask;
     void DeleteDeferredTask(SDeferredTask* Task)
     {
-        Task->~SDeferredTask();
-        // Arena allocator never releases memory
+        Task->_Destroy(Task);
+        // Storage is reclaimed when this priority's arena is flushed
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -23878,8 +23883,18 @@ private:
     struct SDeferredTask
     {
         SDeferredTask* NextTask;
-        TFunction<void()> Run;
+        void (*_Run)(SDeferredTask* Task);
+        void (*_Destroy)(SDeferredTask* Task);
         SContext _Context;
+    };
+
+    template<typename TaskBlockType>
+    struct TDeferredTask : SDeferredTask
+    {
+        TaskBlockType _TaskBlock;
+
+        template<typename FunctionType>
+        explicit TDeferredTask(FunctionType&& InTaskBlock) : _TaskBlock(uLang::ForwardArg<FunctionType>(InTaskBlock)) {}
     };
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -23887,10 +23902,10 @@ private:
     {
         SDeferredTask* _Head{nullptr};
         SDeferredTask* _Tail{nullptr};
+        FMemStackBase _Allocator{FMemStackBase::EPageSize::Large};
     };
 
-    SDeferredTaskList _DeferredTasks[Deferred__Num]; // Singly linked lists of tasks
-    FMemStackBase _DeferredTaskAllocator;
+    SDeferredTaskList _DeferredTasks[Deferred__Num]; // Singly linked lists of tasks, each with its own arena
 
     // Extra information for `CFunction` needed during semantic analysis
     struct SFunctionVertex
