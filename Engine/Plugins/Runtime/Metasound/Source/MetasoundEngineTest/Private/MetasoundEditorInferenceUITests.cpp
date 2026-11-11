@@ -10,6 +10,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "Editor.h"
 #include "Editor/Transactor.h"
+#include "Internationalization/Text.h"
 #include "IMetasoundEditor.h"
 #include "Logging/TokenizedMessage.h"
 #include "Metasound.h"
@@ -268,10 +269,14 @@ namespace Metasound::Test::EditorInferenceUI
 		return true;
 	}
 
-	// Returns the node warning for a connected node with an untyped vertex named InVertexName.
+	// Returns the node warning for a connected node with an untyped vertex named InVertexName, in the active culture. The namespace,
+	// key, and source string must match the editor's LOCTEXT in UMetasoundEditorGraphExternalNode.
 	static FString GetUnsetConnectedNodeWarningText(FName InVertexName)
 	{
-		return FString::Printf(TEXT("Pin '%s' has no data type, so this connected node is left out of the built graph."), *InVertexName.ToString());
+		const FText Format = NSLOCTEXT("MetaSoundEditor", "MetaSoundNode_UnsetConnectedNodeFormat",
+			"Pin '{0}' has no data type, so this connected node is left out of the built graph. "
+			"Connect a pin that has a data type to it, or set its data type in the node's details.");
+		return FText::Format(Format, FText::FromName(InVertexName)).ToString();
 	}
 
 	// A schema query result for a fixture node class, so the place-from-menu action can add one.
@@ -379,7 +384,8 @@ namespace Metasound::Test::EditorInferenceUI
 	}
 } // namespace Metasound::Test::EditorInferenceUI
 
-TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
+TEST_CLASS_WITH_FLAGS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 {
 	Metasound::Test::EditorInferenceUI::FTestContext Context;
 	Metasound::Test::EditorInferenceUI::FSourceAndTarget Nodes;
@@ -435,7 +441,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				const FMetaSoundFrontendDocumentBuilder& Builder = GetAssetBuilder(Context);
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows the source output")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows the target input")));
 				ASSERT_THAT(AreEqual(GetInputDataType(Builder, Nodes.TargetID, DataTypeApi::GetInputName()), FName(),
 					TEXT("The target starts unset")));
 
@@ -500,7 +507,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows the source output")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows the target input")));
 
 				const bool bConnected = TargetIn->GetSchema()->TryCreateConnection(SourceOut, TargetIn);
 				ASSERT_THAT(IsTrue(bConnected, TEXT("TryCreateConnection connects the typed output to the unset input")));
@@ -526,7 +534,9 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				UEdGraphPin* SourceOutAfter = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetInAfter = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
 				UEdGraphPin* TargetOutAfter = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(SourceOutAfter && TargetInAfter && TargetOutAfter, TEXT("The pins remain after the retype")));
+				ASSERT_THAT(IsNotNull(SourceOutAfter, TEXT("The pins remain after the retype")));
+				ASSERT_THAT(IsNotNull(TargetInAfter, TEXT("The pins remain after the retype")));
+				ASSERT_THAT(IsNotNull(TargetOutAfter, TEXT("The pins remain after the retype")));
 				ASSERT_THAT(IsTrue(TargetInAfter->PinType == SourceOutAfter->PinType,
 					FString::Printf(TEXT("The target's input pin is float (%s)"), *DescribePinType(TargetInAfter))));
 				ASSERT_THAT(IsTrue(TargetOutAfter->PinType == SourceOutAfter->PinType,
@@ -559,7 +569,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
 				const UEdGraphPin* TargetOut = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(TargetIn && TargetOut, TEXT("The pins remain after undo")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The pins remain after undo")));
+				ASSERT_THAT(IsNotNull(TargetOut, TEXT("The pins remain after undo")));
 				ASSERT_THAT(AreEqual(TargetOut->PinType.PinCategory, FName("unset"), TEXT("The target's output pin is unset again")));
 
 				ASSERT_THAT(IsTrue(GEditor->RedoTransaction(), TEXT("Redo runs")));
@@ -584,7 +595,9 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				const UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
 				const UEdGraphPin* TargetOut = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn && TargetOut, TEXT("The pins remain after redo")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The pins remain after redo")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The pins remain after redo")));
+				ASSERT_THAT(IsNotNull(TargetOut, TEXT("The pins remain after redo")));
 				ASSERT_THAT(IsTrue(TargetIn->PinType == SourceOut->PinType, TEXT("The target's input pin is float again")));
 				ASSERT_THAT(IsTrue(TargetOut->PinType == SourceOut->PinType, TEXT("The target's output pin is float again")));
 				ASSERT_THAT(IsTrue(TargetIn->LinkedTo.Contains(SourceOut), TEXT("The editor pins are linked again")));
@@ -617,7 +630,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows the source output")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows the target input")));
 				const UEdGraphSchema* Schema = TargetIn->GetSchema();
 				ASSERT_THAT(IsTrue(Schema->TryCreateConnection(SourceOut, TargetIn), TEXT("The connection infers float")));
 
@@ -629,7 +643,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* SourceOutTyped = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetInTyped = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOutTyped && TargetInTyped, TEXT("The pins remain after the retype")));
+				ASSERT_THAT(IsNotNull(SourceOutTyped, TEXT("The pins remain after the retype")));
+				ASSERT_THAT(IsNotNull(TargetInTyped, TEXT("The pins remain after the retype")));
 				Schema->BreakSinglePinLink(SourceOutTyped, TargetInTyped);
 
 				FMetaSoundFrontendDocumentBuilder& BuilderAfter = GetAssetBuilder(Context);
@@ -648,7 +663,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The pins remain")));
 				ASSERT_THAT(IsTrue(TargetIn->LinkedTo.IsEmpty(), TEXT("The input pin is unlinked")));
 				ASSERT_THAT(IsTrue(TargetIn->PinType == SourceOut->PinType,
 					FString::Printf(TEXT("The input pin is still float (%s)"), *DescribePinType(TargetIn))));
@@ -701,7 +717,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows the source output")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows the target input")));
 				ASSERT_THAT(IsTrue(TargetIn->GetSchema()->TryCreateConnection(SourceOut, TargetIn), TEXT("The schema connects through a converter")));
 
 				FMetaSoundFrontendDocumentBuilder& BuilderAfter = GetAssetBuilder(Context);
@@ -709,7 +726,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const FMetasoundFrontendVertex* SourceOutVertex = BuilderAfter.FindNodeOutput(Nodes.SourceID, DataTypeApi::GetOutputName());
 				const FMetasoundFrontendVertex* TargetInVertex = BuilderAfter.FindNodeInput(Nodes.TargetID, DataTypeApi::GetInputName());
-				ASSERT_THAT(IsTrue(SourceOutVertex && TargetInVertex, TEXT("The source and destination vertices remain")));
+				ASSERT_THAT(IsNotNull(SourceOutVertex, TEXT("The source and destination vertices remain")));
+				ASSERT_THAT(IsNotNull(TargetInVertex, TEXT("The source and destination vertices remain")));
 
 				TArray<const FMetasoundFrontendNode*> ConverterNodes;
 				const TArray<const FMetasoundFrontendVertex*> ConverterInputs = BuilderAfter.FindNodeInputsConnectedToNodeOutput(Nodes.SourceID,
@@ -722,8 +740,9 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				const FMetasoundFrontendNode* FeedingNode = nullptr;
 				const FMetasoundFrontendVertex* ConverterOutput = BuilderAfter.FindNodeOutputConnectedToNodeInput(Nodes.TargetID,
 					TargetInVertex->VertexID, &FeedingNode);
-				ASSERT_THAT(IsTrue(ConverterOutput && FeedingNode && FeedingNode->GetID() == Converter->GetID(),
-					TEXT("The converter feeds the destination input")));
+				ASSERT_THAT(IsNotNull(ConverterOutput, TEXT("The destination input is connected")));
+				ASSERT_THAT(IsNotNull(FeedingNode, TEXT("The destination input has a feeding node")));
+				ASSERT_THAT(IsTrue(FeedingNode->GetID() == Converter->GetID(), TEXT("The converter feeds the destination input")));
 
 				ASSERT_THAT(AreEqual(ConverterInputs[0]->TypeName, SourceOutVertex->TypeName,
 					TEXT("The converter input carries the source data type")));
@@ -734,7 +753,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* ConverterOutPin = FindPin(Context, Converter->GetID(), ConverterOutput->Name, EGPD_Output);
 				const UEdGraphPin* TargetInAfter = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(ConverterOutPin && TargetInAfter, TEXT("The editor shows the converter's output pin")));
+				ASSERT_THAT(IsNotNull(ConverterOutPin, TEXT("The editor shows the converter's output pin")));
+				ASSERT_THAT(IsNotNull(TargetInAfter, TEXT("The editor shows the converter's output pin")));
 				ASSERT_THAT(IsTrue(ConverterOutPin->PinType == TargetInAfter->PinType, TEXT("The converter's output pin shows the new data type")));
 				ASSERT_THAT(IsTrue(TargetInAfter->LinkedTo.Contains(ConverterOutPin), TEXT("The editor links the converter to the destination")));
 			});
@@ -789,7 +809,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* SourceOutAfter = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* NewIn = FindPin(Context, NewNodeID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOutAfter && NewIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOutAfter, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(NewIn, TEXT("The editor shows both pins")));
 				ASSERT_THAT(IsTrue(NewIn->PinType == SourceOutAfter->PinType, TEXT("The new node's input pin shows float")));
 				ASSERT_THAT(IsTrue(NewIn->LinkedTo.Contains(SourceOutAfter), TEXT("The editor pins are linked")));
 			});
@@ -820,24 +841,33 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				FLinearColor UnsetColor;
 				FLinearColor FloatColor;
+				FLinearColor TriggerColor;
 				ASSERT_THAT(IsTrue(FindEditorSettingsColor("UnsetPinTypeColor", UnsetColor), TEXT("The settings have an unset pin color")));
 				ASSERT_THAT(IsTrue(FindEditorSettingsColor("FloatPinTypeColor", FloatColor), TEXT("The settings have a float pin color")));
-				ASSERT_THAT(IsFalse(UnsetColor.Equals(FloatColor), TEXT("The unset color differs from the float color")));
+				ASSERT_THAT(IsTrue(FindEditorSettingsColor("TriggerPinTypeColor", TriggerColor), TEXT("The settings have a trigger pin color")));
+				if (UnsetColor.Equals(FloatColor))
+				{
+					AddWarning(TEXT("The configured unset and float pin colors are equal, so the color checks cannot tell an unset pin from a float pin"));
+				}
 
 				const UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
 				const UEdGraphPin* TargetOut = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* TargetTrigger = FindPin(Context, Nodes.TargetID, DataTypeApi::GetTriggerName(), EGPD_Input);
 				const UEdGraphPin* SourceIn = FindPin(Context, Nodes.SourceID, DataTypeApi::GetInputName(), EGPD_Input);
 				const UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(TargetIn && TargetOut && TargetTrigger && SourceIn && SourceOut, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(TargetOut, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(TargetTrigger, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(SourceIn, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows every pin")));
 
 				const UEdGraphSchema* Schema = TargetIn->GetSchema();
 				ASSERT_THAT(IsTrue(Schema->GetPinTypeColor(TargetIn->PinType).Equals(UnsetColor), TEXT("An unset input draws in the unset color")));
 				ASSERT_THAT(IsTrue(Schema->GetPinTypeColor(TargetOut->PinType).Equals(UnsetColor), TEXT("An unset output draws in the unset color")));
 				ASSERT_THAT(IsTrue(Schema->GetPinTypeColor(SourceIn->PinType).Equals(FloatColor), TEXT("A float input keeps the float color")));
 				ASSERT_THAT(IsTrue(Schema->GetPinTypeColor(SourceOut->PinType).Equals(FloatColor), TEXT("A float output keeps the float color")));
-				ASSERT_THAT(IsFalse(Schema->GetPinTypeColor(TargetTrigger->PinType).Equals(UnsetColor),
-					TEXT("The typed trigger input on the unset node does not draw in the unset color")));
+				ASSERT_THAT(IsTrue(Schema->GetPinTypeColor(TargetTrigger->PinType).Equals(TriggerColor),
+					TEXT("The typed trigger input on the unset node draws in the trigger color")));
 			});
 	}
 
@@ -866,7 +896,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
 				UEdGraphPin* SourceIn = FindPin(Context, Nodes.SourceID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(TargetIn && SourceIn, TEXT("The editor shows both inputs")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows both inputs")));
+				ASSERT_THAT(IsNotNull(SourceIn, TEXT("The editor shows both inputs")));
 
 				const UEdGraphSchema* Schema = TargetIn->GetSchema();
 				ASSERT_THAT(IsTrue(Schema->ShouldHidePinDefaultValue(TargetIn), TEXT("The unset input hides its literal editor")));
@@ -903,7 +934,10 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				UEdGraphPin* TargetOut = FindPin(Context, Nodes.TargetID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* SourceIn = FindPin(Context, Nodes.SourceID, DataTypeApi::GetInputName(), EGPD_Input);
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
-				ASSERT_THAT(IsTrue(TargetIn && TargetOut && SourceIn && SourceOut, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(TargetOut, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(SourceIn, TEXT("The editor shows every pin")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows every pin")));
 
 				ASSERT_THAT(IsFalse(Metasound::Editor::SchemaUtils::CanPromotePin(*TargetIn), TEXT("An unset input cannot be promoted")));
 				ASSERT_THAT(IsFalse(Metasound::Editor::SchemaUtils::CanPromotePin(*TargetOut), TEXT("An unset output cannot be promoted")));
@@ -970,7 +1004,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 			{
 				UMetasoundEditorGraphNode* TargetNode = EditorUtils::FindEditorGraphNode(Context.Patch, Nodes.TargetID);
 				UMetasoundEditorGraphNode* SourceNode = EditorUtils::FindEditorGraphNode(Context.Patch, Nodes.SourceID);
-				ASSERT_THAT(IsTrue(TargetNode && SourceNode, TEXT("The editor shows both nodes")));
+				ASSERT_THAT(IsNotNull(TargetNode, TEXT("The editor shows both nodes")));
+				ASSERT_THAT(IsNotNull(SourceNode, TEXT("The editor shows both nodes")));
 				ASSERT_THAT(IsTrue(TargetNode->ErrorType != EMessageSeverity::Warning,
 					FString::Printf(TEXT("The unconnected target shows no warning ('%s')"), *TargetNode->ErrorMsg)));
 				ASSERT_THAT(IsTrue(SourceNode->ErrorType != EMessageSeverity::Warning,
@@ -997,7 +1032,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UMetasoundEditorGraphNode* TargetNode = EditorUtils::FindEditorGraphNode(Context.Patch, Nodes.TargetID);
 				const UMetasoundEditorGraphNode* SourceNode = EditorUtils::FindEditorGraphNode(Context.Patch, Nodes.SourceID);
-				ASSERT_THAT(IsTrue(TargetNode && SourceNode, TEXT("The editor shows both nodes")));
+				ASSERT_THAT(IsNotNull(TargetNode, TEXT("The editor shows both nodes")));
+				ASSERT_THAT(IsNotNull(SourceNode, TEXT("The editor shows both nodes")));
 
 				const FString ExpectedWarning = GetUnsetConnectedNodeWarningText(DataTypeApi::GetInputName());
 				ASSERT_THAT(IsTrue(TargetNode->bHasCompilerMessage, TEXT("The warning is shown on the node")));
@@ -1006,7 +1042,7 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				ASSERT_THAT(IsTrue(SourceNode->ErrorType != EMessageSeverity::Warning,
 					FString::Printf(TEXT("The unconnected unset node shows no warning ('%s')"), *SourceNode->ErrorMsg)));
-				ASSERT_THAT(IsFalse(SourceNode->ErrorMsg.Contains(TEXT("has no data type")),
+				ASSERT_THAT(IsFalse(SourceNode->ErrorMsg.Contains(ExpectedWarning),
 					TEXT("The unconnected node shows no unset message")));
 
 				// Once the edge is gone the node is unconnected again, and the warning goes.
@@ -1025,7 +1061,7 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 			{
 				const UMetasoundEditorGraphNode* TargetNode = EditorUtils::FindEditorGraphNode(Context.Patch, Nodes.TargetID);
 				ASSERT_THAT(IsNotNull(TargetNode));
-				ASSERT_THAT(IsFalse(TargetNode->ErrorMsg.Contains(TEXT("has no data type")),
+				ASSERT_THAT(IsFalse(TargetNode->ErrorMsg.Contains(GetUnsetConnectedNodeWarningText(Metasound::Test::NodeConfigDataTypeApiFixtures::GetInputName())),
 					FString::Printf(TEXT("The node shows no unset message once unconnected ('%s')"), *TargetNode->ErrorMsg)));
 			});
 	}
@@ -1069,7 +1105,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* SourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, InferenceFixtures::GetProbeInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOut, TEXT("The editor shows the source output")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows the target input")));
 				const FEdGraphPinType UnsetPinType = TargetIn->PinType;
 
 				// The schema asks GetConnectability once, and TryAddEdgeWithDataTypeInference asks it again, before it sets the data type.
@@ -1096,7 +1133,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* SourceOutAfter = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* TargetInAfter = FindPin(Context, Nodes.TargetID, InferenceFixtures::GetProbeInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOutAfter && TargetInAfter, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(SourceOutAfter, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(TargetInAfter, TEXT("The pins remain")));
 				ASSERT_THAT(IsTrue(TargetInAfter->LinkedTo.IsEmpty() && SourceOutAfter->LinkedTo.IsEmpty(), TEXT("The editor pins are not linked")));
 				ASSERT_THAT(IsTrue(TargetInAfter->PinType == UnsetPinType, TEXT("The target's input pin is still unset")));
 			});
@@ -1142,7 +1180,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* NewSourceOut = FindPin(Context, ExtraID, DataTypeApi::GetOutputName(), EGPD_Output);
 				UEdGraphPin* TargetIn = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(NewSourceOut && TargetIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(NewSourceOut, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(TargetIn, TEXT("The editor shows both pins")));
 
 				const FPinConnectionResponse Response = TargetIn->GetSchema()->CanCreateConnection(NewSourceOut, TargetIn);
 				ASSERT_THAT(IsTrue(Response.Response == CONNECT_RESPONSE_BREAK_OTHERS_B,
@@ -1167,7 +1206,9 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 				const UEdGraphPin* OldSourceOut = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* NewSourceOutAfter = FindPin(Context, ExtraID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* TargetInAfter = FindPin(Context, Nodes.TargetID, DataTypeApi::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(OldSourceOut && NewSourceOutAfter && TargetInAfter, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(OldSourceOut, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(NewSourceOutAfter, TEXT("The pins remain")));
+				ASSERT_THAT(IsNotNull(TargetInAfter, TEXT("The pins remain")));
 				ASSERT_THAT(AreEqual(TargetInAfter->LinkedTo.Num(), 1, TEXT("The input has one link")));
 				ASSERT_THAT(IsTrue(TargetInAfter->LinkedTo.Contains(NewSourceOutAfter), TEXT("The input is linked to the new source")));
 				ASSERT_THAT(IsFalse(OldSourceOut->LinkedTo.Contains(TargetInAfter), TEXT("The old link is broken")));
@@ -1231,7 +1272,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* StereoMakeOut = FindPin(Context, Nodes.SourceID, MakeOutputName, EGPD_Output);
 				UEdGraphPin* MonoBreakIn = FindPin(Context, Nodes.TargetID, BreakInputName, EGPD_Input);
-				ASSERT_THAT(IsTrue(StereoMakeOut && MonoBreakIn, TEXT("The editor shows the widening pins")));
+				ASSERT_THAT(IsNotNull(StereoMakeOut, TEXT("The editor shows the widening pins")));
+				ASSERT_THAT(IsNotNull(MonoBreakIn, TEXT("The editor shows the widening pins")));
 				ASSERT_THAT(IsTrue(MonoBreakIn->GetSchema()->TryCreateConnection(StereoMakeOut, MonoBreakIn),
 					TEXT("Stereo connects to the mono Break")));
 				ASSERT_THAT(AreEqual(CountFrontendOutputs(Nodes.TargetID), 2, TEXT("The widened Break has two outputs")));
@@ -1239,7 +1281,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				UEdGraphPin* MonoMakeOut = FindPin(Context, ExtraID, MakeOutputName, EGPD_Output);
 				UEdGraphPin* StereoBreakIn = FindPin(Context, SecondExtraID, BreakInputName, EGPD_Input);
-				ASSERT_THAT(IsTrue(MonoMakeOut && StereoBreakIn, TEXT("The editor shows the narrowing pins")));
+				ASSERT_THAT(IsNotNull(MonoMakeOut, TEXT("The editor shows the narrowing pins")));
+				ASSERT_THAT(IsNotNull(StereoBreakIn, TEXT("The editor shows the narrowing pins")));
 				ASSERT_THAT(IsTrue(StereoBreakIn->GetSchema()->TryCreateConnection(MonoMakeOut, StereoBreakIn),
 					TEXT("Mono connects to the stereo Break")));
 				ASSERT_THAT(AreEqual(CountFrontendOutputs(SecondExtraID), 1, TEXT("The narrowed Break has one output")));
@@ -1357,7 +1400,8 @@ TEST_CLASS(MetasoundEditorInferenceUITests, "Audio.Metasound.Editor.Inference")
 
 				const UEdGraphPin* SourceOutAfter = FindPin(Context, Nodes.SourceID, DataTypeApi::GetOutputName(), EGPD_Output);
 				const UEdGraphPin* NewIn = FindPin(Context, NewNodeID, DataTypeSupport::GetInputName(), EGPD_Input);
-				ASSERT_THAT(IsTrue(SourceOutAfter && NewIn, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(SourceOutAfter, TEXT("The editor shows both pins")));
+				ASSERT_THAT(IsNotNull(NewIn, TEXT("The editor shows both pins")));
 				ASSERT_THAT(IsTrue(SourceOutAfter->PinType == NewIn->PinType, TEXT("The dragged pin shows the new data type")));
 				ASSERT_THAT(IsTrue(NewIn->LinkedTo.Contains(SourceOutAfter), TEXT("The editor pins are linked")));
 			});

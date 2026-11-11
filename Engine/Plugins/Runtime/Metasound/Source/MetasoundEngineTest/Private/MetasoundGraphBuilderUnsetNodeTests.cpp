@@ -330,6 +330,16 @@ namespace Metasound::Test::GraphBuilderUnsetNodeTests
 		return true;
 	}
 
+	// True if any line of InLines, at any captured verbosity, names the node.
+	static bool HasLineNamingNode(const TArray<FLoggedLine>& InLines, const FGuid& InNodeID)
+	{
+		const FString NodeID = InNodeID.ToString();
+		return InLines.ContainsByPredicate([&NodeID](const FLoggedLine& InLine)
+		{
+			return InLine.Message.Contains(NodeID);
+		});
+	}
+
 	// Builds operators for the graph the way a non-dynamic source does, with every validation enabled.
 	static TUniquePtr<FMetasoundGenerator> CreateGenerator(const FFrontendGraph& InGraph)
 	{
@@ -380,7 +390,27 @@ namespace Metasound::Test::GraphBuilderUnsetNodeTests
 		});
 	}
 
-	// True if the frontend graph holds a core node for every node of the document's build page, and a data edge for every edge.
+	static const FMetasoundFrontendVertex* FindDocumentVertex(const FMetasoundFrontendGraph& InDocumentGraph, const FGuid& InNodeID,
+		const FGuid& InVertexID, EVertexDirection InDirection)
+	{
+		const FMetasoundFrontendNode* Node = InDocumentGraph.Nodes.FindByPredicate([&InNodeID](const FMetasoundFrontendNode& InNode)
+		{
+			return InNode.GetID() == InNodeID;
+		});
+		if (!Node)
+		{
+			return nullptr;
+		}
+
+		const TArray<FMetasoundFrontendVertex>& Vertices = (InDirection == EVertexDirection::Input) ? Node->Interface.Inputs : Node->Interface.Outputs;
+		return Vertices.FindByPredicate([&InVertexID](const FMetasoundFrontendVertex& InVertex)
+		{
+			return InVertex.VertexID == InVertexID;
+		});
+	}
+
+	// True if the frontend graph holds a core node for every node of the document's build page, and a data edge with the same
+	// endpoints for every edge.
 	static bool HasEveryNodeAndEdge(const FFrontendGraph& InGraph, const FMetasoundFrontendGraph& InDocumentGraph)
 	{
 		for (const FMetasoundFrontendNode& Node : InDocumentGraph.Nodes)
@@ -390,7 +420,35 @@ namespace Metasound::Test::GraphBuilderUnsetNodeTests
 				return false;
 			}
 		}
-		return InGraph.GetDataEdges().Num() == InDocumentGraph.Edges.Num();
+
+		if (InGraph.GetDataEdges().Num() != InDocumentGraph.Edges.Num())
+		{
+			return false;
+		}
+
+		for (const FMetasoundFrontendEdge& Edge : InDocumentGraph.Edges)
+		{
+			const INode* FromNode = InGraph.FindNode(Edge.FromNodeID);
+			const INode* ToNode = InGraph.FindNode(Edge.ToNodeID);
+			const FMetasoundFrontendVertex* FromVertex = FindDocumentVertex(InDocumentGraph, Edge.FromNodeID, Edge.FromVertexID, EVertexDirection::Output);
+			const FMetasoundFrontendVertex* ToVertex = FindDocumentVertex(InDocumentGraph, Edge.ToNodeID, Edge.ToVertexID, EVertexDirection::Input);
+			if (!FromNode || !ToNode || !FromVertex || !ToVertex)
+			{
+				return false;
+			}
+
+			const bool bHasEdge = InGraph.GetDataEdges().ContainsByPredicate(
+				[FromNode, ToNode, FromVertex, ToVertex](const FDataEdge& InDataEdge)
+				{
+					return (InDataEdge.From.Node == FromNode) && (InDataEdge.From.Vertex.VertexName == FromVertex->Name)
+						&& (InDataEdge.To.Node == ToNode) && (InDataEdge.To.Vertex.VertexName == ToVertex->Name);
+				});
+			if (!bHasEdge)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 } // namespace Metasound::Test::GraphBuilderUnsetNodeTests
 
@@ -431,6 +489,8 @@ TEST_CLASS(MetasoundGraphBuilderUnsetNodeTests, "Audio.Metasound.GraphBuilder.Un
 		ASSERT_THAT(IsNotNull(Graph->FindNode(SineID), TEXT("The sine node is in the frontend graph")));
 		ASSERT_THAT(IsTrue(LoggedOnlyDisplay(Logged, {}),
 			FString::Printf(TEXT("The build logs nothing at Warning or above:%s"), *DescribeLines(Logged))));
+		ASSERT_THAT(IsFalse(HasLineNamingNode(Logged, UnsetID),
+			FString::Printf(TEXT("The build logs no line naming the unset node:%s"), *DescribeLines(Logged))));
 	}
 
 	// Building operators for this graph with the unset node kept aborts a Development build.

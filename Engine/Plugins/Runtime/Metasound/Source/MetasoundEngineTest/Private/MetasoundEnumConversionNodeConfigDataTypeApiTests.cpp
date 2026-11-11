@@ -432,6 +432,7 @@ TEST_CLASS(MetasoundEnumConversionDataTypeApiTests, "Audio.Metasound.NodeConfig.
 			for (const FMetaSoundFrontendVertexDataTypeChange& Change : Changes)
 			{
 				const FString ChangedVertex = DescribeVertex(Change.VertexName, Change.Direction);
+				ASSERT_THAT(AreEqual(EMetaSoundFrontendVertexChangeKind::Retyped, Change.Kind, ChangedVertex));
 				const FMetasoundFrontendClassVertex* ClassVertex = FindClassVertex(After.Get(), Change.VertexName, Change.Direction);
 				ASSERT_THAT(IsNotNull(ClassVertex, ChangedVertex));
 				ASSERT_THAT(AreEqual(Change.DataType, ClassVertex->TypeName, ChangedVertex));

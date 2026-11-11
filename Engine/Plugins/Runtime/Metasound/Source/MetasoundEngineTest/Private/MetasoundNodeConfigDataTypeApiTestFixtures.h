@@ -14,7 +14,7 @@
 #include "MetasoundNodeConfigDataTypeApiTestFixtures.generated.h"
 
 // Test nodes for the node configuration data type API. FScopedTestNodes registers them only for its own lifetime. Their operators
-// bind no vertex, so the automated node sweep would fail them.
+// bind only the output, so the automated node sweep would fail them.
 
 /** Configuration of the Any vertex test node. Its input and output share one data type, and it can be any registered data type. */
 USTRUCT()

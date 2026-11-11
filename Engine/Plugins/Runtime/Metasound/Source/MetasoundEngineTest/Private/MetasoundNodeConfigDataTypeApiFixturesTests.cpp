@@ -485,10 +485,12 @@ namespace Metasound::Test::NodeConfigDataTypeApiFixturesTests
 	}
 
 	using FImplementerSetVisitor = TFunctionRef<void(const FString& InName, FMetaSoundFrontendNodeConfiguration& InConfiguration,
-		const FMetasoundFrontendClass& InClass, FName InVertexName, EVertexDirection InDirection, FName InDataType)>;
+		const FMetasoundFrontendClass& InClass, FName InVertexName, EVertexDirection InDirection, FName InDataType,
+		const FMetasoundFrontendClassInterface& InExpectedAfter)>;
 
 	// Visits one set per implementer reachable from this module, each on a fresh configuration. Each set changes the requested
-	// vertex's data type, as the change list check requires. Needs the polymorphic test node and the fixture nodes registered.
+	// vertex's data type, as the change list check requires. InExpectedAfter is the interface of a second configuration put in
+	// the set's target state directly. Needs the polymorphic test node and the fixture nodes registered.
 	// Returns a description of every implementer it could not create.
 	static TArray<FString> ForEachImplementerSet(FImplementerSetVisitor InVisit)
 	{
@@ -497,15 +499,17 @@ namespace Metasound::Test::NodeConfigDataTypeApiFixturesTests
 
 		TArray<FString> SetupFailures;
 		auto VisitRegistered = [&InVisit, &SetupFailures](const FString& InName, const Frontend::FNodeClassRegistryKey& InKey,
-			TFunctionRef<bool(FConfigurationStruct&)> InPrepare, FName InVertexName, EVertexDirection InDirection, FName InDataType)
+			TFunctionRef<bool(FConfigurationStruct&)> InPrepare, FName InVertexName, EVertexDirection InDirection, FName InDataType,
+			TFunctionRef<bool(FConfigurationStruct&)> InPrepareExpected)
 		{
 			FRegisteredNode Node = CreateRegisteredNode(InKey);
-			if (!Node.IsValid() || !InPrepare(Node.Configuration))
+			FRegisteredNode ExpectedNode = CreateRegisteredNode(InKey);
+			if (!Node.IsValid() || !InPrepare(Node.Configuration) || !ExpectedNode.IsValid() || !InPrepareExpected(ExpectedNode.Configuration))
 			{
 				SetupFailures.Add(FString::Printf(TEXT("%s: the registry creates no configuration of the expected struct"), *InName));
 				return;
 			}
-			InVisit(InName, Node.GetConfiguration(), Node.Class, InVertexName, InDirection, InDataType);
+			InVisit(InName, Node.GetConfiguration(), Node.Class, InVertexName, InDirection, InDataType, ExpectedNode.CreateClassInterface());
 		};
 
 		auto SelectVariantDataType = [](FName InDataType)
@@ -575,37 +579,45 @@ namespace Metasound::Test::NodeConfigDataTypeApiFixturesTests
 		const FName EnumOutput = EnumConversion::GetOutputVertexName();
 
 		VisitRegistered(TEXT("Dynamic configuration, float to FTime"), GetRegistryKey(ETestNode::FloatTimeVariant),
-			SelectVariantDataType(FloatDataType), FixtureOutput, Output, TimeDataType);
+			SelectVariantDataType(FloatDataType), FixtureOutput, Output, TimeDataType, SelectVariantDataType(TimeDataType));
 		VisitRegistered(TEXT("Dynamic configuration, float to unset"), GetRegistryKey(ETestNode::FloatTimeVariant),
-			SelectVariantDataType(FloatDataType), FixtureInput, Input, NAME_None);
+			SelectVariantDataType(FloatDataType), FixtureInput, Input, NAME_None, SelectVariantDataType(NAME_None));
 		VisitRegistered(TEXT("Dynamic configuration, concrete enum to the enum base"), GetRegistryKey(ETestNode::EnumBaseVariant),
-			SelectVariantDataType(GetTestEnumDataTypeName()), FixtureOutput, Output, GetEnumBaseDataTypeName());
+			SelectVariantDataType(GetTestEnumDataTypeName()), FixtureOutput, Output, GetEnumBaseDataTypeName(),
+			SelectVariantDataType(GetEnumBaseDataTypeName()));
 		VisitRegistered(TEXT("Unset variant configuration, unset to int32"), GetRegistryKey(ETestNode::UnsetVariant),
-			SelectVariantDataType(NAME_None), FixtureInput, Input, GetInt32DataTypeName());
+			SelectVariantDataType(NAME_None), FixtureInput, Input, GetInt32DataTypeName(), SelectVariantDataType(GetInt32DataTypeName()));
 		VisitRegistered(TEXT("Enum conversion, unconfigured to a concrete enum"), EnumConversion::GetIntToEnumNodeClassKey(),
-			SetEnumDataType(NAME_None), EnumOutput, Output, GetTestEnumDataTypeName());
+			SetEnumDataType(NAME_None), EnumOutput, Output, GetTestEnumDataTypeName(), SetEnumDataType(GetTestEnumDataTypeName()));
 		VisitRegistered(TEXT("Polymorphic test configuration, through the input"), GetPolyTestNodeKey(),
-			SelectPolyDataType(EMetaSoundPolyTestType::Base), PolyInput, Input, GetPolyDataTypeName(EMetaSoundPolyTestType::DerivedA));
+			SelectPolyDataType(EMetaSoundPolyTestType::Base), PolyInput, Input, GetPolyDataTypeName(EMetaSoundPolyTestType::DerivedA),
+			SelectPolyDataType(EMetaSoundPolyTestType::DerivedA));
 		VisitRegistered(TEXT("Polymorphic test configuration, through the output"), GetPolyTestNodeKey(),
-			SelectPolyDataType(EMetaSoundPolyTestType::DerivedA), PolyOutput, Output, GetPolyDataTypeName(EMetaSoundPolyTestType::DerivedB));
+			SelectPolyDataType(EMetaSoundPolyTestType::DerivedA), PolyOutput, Output, GetPolyDataTypeName(EMetaSoundPolyTestType::DerivedB),
+			SelectPolyDataType(EMetaSoundPolyTestType::DerivedB));
 		VisitRegistered(TEXT("Any vertex configuration, unset to float"), GetRegistryKey(ETestNode::AnyVertex), SetAnyDataType(NAME_None),
-			FixtureInput, Input, FloatDataType);
+			FixtureInput, Input, FloatDataType, SetAnyDataType(FloatDataType));
 		VisitRegistered(TEXT("Any vertex configuration, float to unset"), GetRegistryKey(ETestNode::AnyVertex), SetAnyDataType(FloatDataType),
-			FixtureOutput, Output, NAME_None);
+			FixtureOutput, Output, NAME_None, SetAnyDataType(NAME_None));
 
 		{
 			const FMetasoundFrontendClass Class = MakeMatchedInputsClass();
 			FMatchedInputsTestConfiguration Configuration;
 			Configuration.RightDataType = FloatDataType;
+			FMatchedInputsTestConfiguration Expected = Configuration;
+			Expected.LeftDataType = FloatDataType;
 			InVisit(TEXT("Matched inputs configuration, unset to the other input's data type"), Configuration, Class, LeftName, Input,
-				FloatDataType);
+				FloatDataType, DataTypeApiChecks::CreateClassInterface(Expected, Class));
 		}
 
 		{
 			const FMetasoundFrontendClass Class = MakeSupportOnlyClass();
 			FSupportOnlyTestConfiguration Configuration;
 			Configuration.InputDataType = FloatDataType;
-			InVisit(TEXT("Support only configuration, float to int32"), Configuration, Class, PolyInput, Input, GetInt32DataTypeName());
+			FSupportOnlyTestConfiguration Expected;
+			Expected.InputDataType = GetInt32DataTypeName();
+			InVisit(TEXT("Support only configuration, float to int32"), Configuration, Class, PolyInput, Input, GetInt32DataTypeName(),
+				DataTypeApiChecks::CreateClassInterface(Expected, Class));
 		}
 
 		return SetupFailures;
@@ -963,7 +975,8 @@ TEST_CLASS(MetasoundNodeConfigDataTypeApiFixturesTests, "Audio.Metasound.NodeCon
 		ASSERT_THAT(IsTrue(TestNodes.IsValid() && TestNodes->IsRegistered(), TEXT("Fixture nodes registered in BEFORE_EACH")));
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		UMetaSoundPatchBuilder* PatchBuilder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder(BuilderName, Result);
-		ASSERT_THAT(IsTrue(PatchBuilder != nullptr && Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
+		ASSERT_THAT(IsNotNull(PatchBuilder, TEXT("CreatePatchBuilder returns a builder")));
+		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("CreatePatchBuilder succeeded")));
 
 		// The builder registry holds a transient builder, and its document, until it finishes building.
 		const FMetasoundFrontendClassName BuilderClassName =
@@ -1088,7 +1101,7 @@ TEST_CLASS(MetasoundNodeConfigDataTypeApiFixturesTests, "Audio.Metasound.NodeCon
 		int32 NumVisited = 0;
 		const TArray<FString> SetupFailures = ForEachImplementerSet([&Mismatches, &NumVisited](const FString& InName,
 			FMetaSoundFrontendNodeConfiguration& InConfiguration, const FMetasoundFrontendClass& InClass, FName InVertexName,
-			EVertexDirection InDirection, FName InDataType)
+			EVertexDirection InDirection, FName InDataType, const FMetasoundFrontendClassInterface& /*InExpectedAfter*/)
 		{
 			++NumVisited;
 			const FMetasoundFrontendClassInterface Before = DataTypeApiChecks::CreateClassInterface(InConfiguration, InClass);
@@ -1117,7 +1130,7 @@ TEST_CLASS(MetasoundNodeConfigDataTypeApiFixturesTests, "Audio.Metasound.NodeCon
 		int32 NumVisited = 0;
 		const TArray<FString> SetupFailures = ForEachImplementerSet([&Mismatches, &NumVisited](const FString& InName,
 			FMetaSoundFrontendNodeConfiguration& InConfiguration, const FMetasoundFrontendClass& InClass, FName InVertexName,
-			EVertexDirection InDirection, FName InDataType)
+			EVertexDirection InDirection, FName InDataType, const FMetasoundFrontendClassInterface& InExpectedAfter)
 		{
 			++NumVisited;
 
@@ -1131,7 +1144,7 @@ TEST_CLASS(MetasoundNodeConfigDataTypeApiFixturesTests, "Audio.Metasound.NodeCon
 			const FMetasoundFrontendClassInterface Before = DataTypeApiChecks::CreateClassInterface(InConfiguration, InClass);
 			const DataTypeApiChecks::FSetResult Set =
 				DataTypeApiChecks::SetVertexDataType(InConfiguration, InClass, Before, InVertexName, InDirection, InDataType);
-			for (const FString& Mismatch : DataTypeApiChecks::FindDerivedInterfaceMismatches(InConfiguration, InClass, Set))
+			for (const FString& Mismatch : DataTypeApiChecks::FindDerivedInterfaceMismatches(InExpectedAfter, InClass, Set))
 			{
 				Mismatches.Add(FString::Printf(TEXT("%s: %s"), *InName, *Mismatch));
 			}

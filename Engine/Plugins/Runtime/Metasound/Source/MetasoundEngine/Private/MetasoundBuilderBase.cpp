@@ -41,13 +41,17 @@
 namespace Metasound::Engine::BuilderBasePrivate
 {
 	// Adds an edge that connects only by setting a vertex data type. TryAddEdgeWithDataTypeInference logs an error when it refuses
-	// a connectable edge. A caller logs its own warning for any refusal.
+	// a connectable edge. A caller logs its own warning for any refusal. InModifyDocument runs only for an edge that inference
+	// connects, so an edge refused up front leaves the asset clean. A configuration that refuses the set after this check still
+	// leaves it modified, with the document rolled back.
 	bool TryAddEdgeWithDataTypeInference(FMetaSoundFrontendDocumentBuilder& InBuilder, FMetasoundFrontendEdge&& InNewEdge,
 		TFunctionRef<void()> InModifyDocument)
 	{
 		using namespace Metasound::Frontend;
 
-		if (InBuilder.GetConnectability(InNewEdge).Connectable != FConnectability::EConnectable::Yes)
+		TArray<FInferredVertexInfo> InferredVertexDataTypes;
+		const FConnectability Connectability = InBuilder.GetConnectability(InNewEdge, nullptr, &InferredVertexDataTypes);
+		if ((Connectability.Connectable != FConnectability::EConnectable::Yes) || InferredVertexDataTypes.IsEmpty())
 		{
 			return false;
 		}

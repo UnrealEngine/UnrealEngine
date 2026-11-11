@@ -288,6 +288,9 @@ namespace Metasound::Test::NodeConfigInferenceFixtures
 
 	private:
 		FMetaSoundFrontendDocumentBuilder& Builder;
+
+		// The page bound at construction. The destructor unbinds from it even if the build page changes in between.
+		FGuid PageID;
 		FDelegateHandle ConfigurationHandle;
 		FDelegateHandle EdgeAddedHandle;
 		FDelegateHandle EdgeRemovedHandle;

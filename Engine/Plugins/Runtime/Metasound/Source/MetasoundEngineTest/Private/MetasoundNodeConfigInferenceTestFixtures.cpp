@@ -641,13 +641,14 @@ namespace Metasound::Test::NodeConfigInferenceFixtures
 
 	FScopedBuilderEventRecorder::FScopedBuilderEventRecorder(FMetaSoundFrontendDocumentBuilder& InBuilder)
 		: Builder(InBuilder)
+		, PageID(InBuilder.GetBuildPageID())
 	{
-		Frontend::FGraphModifyDelegates& GraphDelegates = Builder.GetDocumentDelegates().FindGraphDelegatesChecked(Builder.GetBuildPageID());
+		Frontend::FGraphModifyDelegates& GraphDelegates = Builder.GetDocumentDelegates().FindGraphDelegatesChecked(PageID);
 
 		ConfigurationHandle = GraphDelegates.NodeDelegates.OnNodeConfigurationUpdated.AddLambda([this](int32 InNodeIndex)
 		{
 			Kinds.Add(TEXT("ConfigurationUpdated"));
-			NodeIDs.Add(Builder.FindConstBuildGraphChecked().Nodes[InNodeIndex].GetID());
+			NodeIDs.Add(Builder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID).Nodes[InNodeIndex].GetID());
 			Edges.Add(FMetasoundFrontendEdge());
 		});
 
@@ -655,7 +656,7 @@ namespace Metasound::Test::NodeConfigInferenceFixtures
 		{
 			Kinds.Add(TEXT("EdgeAdded"));
 			NodeIDs.Add(FGuid());
-			Edges.Add(Builder.FindConstBuildGraphChecked().Edges[InEdgeIndex]);
+			Edges.Add(Builder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID).Edges[InEdgeIndex]);
 		});
 
 		// Broadcast before the edge is removed, so it can still be read.
@@ -663,13 +664,13 @@ namespace Metasound::Test::NodeConfigInferenceFixtures
 		{
 			Kinds.Add(TEXT("EdgeRemoved"));
 			NodeIDs.Add(FGuid());
-			Edges.Add(Builder.FindConstBuildGraphChecked().Edges[InEdgeIndex]);
+			Edges.Add(Builder.GetConstDocumentChecked().RootGraph.FindConstGraphChecked(PageID).Edges[InEdgeIndex]);
 		});
 	}
 
 	FScopedBuilderEventRecorder::~FScopedBuilderEventRecorder()
 	{
-		Frontend::FGraphModifyDelegates& GraphDelegates = Builder.GetDocumentDelegates().FindGraphDelegatesChecked(Builder.GetBuildPageID());
+		Frontend::FGraphModifyDelegates& GraphDelegates = Builder.GetDocumentDelegates().FindGraphDelegatesChecked(PageID);
 		GraphDelegates.NodeDelegates.OnNodeConfigurationUpdated.Remove(ConfigurationHandle);
 		GraphDelegates.EdgeDelegates.OnEdgeAdded.Remove(EdgeAddedHandle);
 		GraphDelegates.EdgeDelegates.OnRemoveSwappingEdge.Remove(EdgeRemovedHandle);

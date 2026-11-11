@@ -15,6 +15,8 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundTime.h"
 #include "MetasoundTrigger.h"
+#include "MetasoundVertexData.h"
+#include "Misc/Optional.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundNodeConfigDataTypeApiTestFixtures"
 
@@ -132,10 +134,24 @@ namespace Metasound::Test::NodeConfigDataTypeApiFixtures
 			}
 		};
 
+		// Binds only the output, to a default value of the node's data type, so a live connection from it has a data reference to read.
 		template<typename NodeTraits>
 		class TOperator : public FNoOpOperator
 		{
 		public:
+			explicit TOperator(TOptional<FAnyDataReference>&& InOutput)
+				: Output(MoveTemp(InOutput))
+			{
+			}
+
+			virtual void BindOutputs(FOutputVertexInterfaceData& InVertexData) override
+			{
+				if (Output.IsSet())
+				{
+					InVertexData.BindVertex(GetOutputName(), *Output);
+				}
+			}
+
 			static const FNodeClassMetadata& GetNodeInfo()
 			{
 				auto Create = []() -> FNodeClassMetadata
@@ -161,8 +177,19 @@ namespace Metasound::Test::NodeConfigDataTypeApiFixtures
 
 			static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 			{
-				return MakeUnique<TOperator>();
+				TOptional<FAnyDataReference> Output;
+				const FOutputDataVertex* OutputVertex = InParams.Node.GetVertexInterface().GetOutputInterface().Find(GetOutputName());
+				if (OutputVertex && !OutputVertex->DataTypeName.IsNone())
+				{
+					const Frontend::IDataTypeRegistry& DataTypeRegistry = Frontend::IDataTypeRegistry::Get();
+					Output = DataTypeRegistry.CreateDataReference(OutputVertex->DataTypeName, EDataReferenceAccessType::Write,
+						DataTypeRegistry.CreateDefaultLiteral(OutputVertex->DataTypeName), InParams.OperatorSettings);
+				}
+				return MakeUnique<TOperator>(MoveTemp(Output));
 			}
+
+		private:
+			TOptional<FAnyDataReference> Output;
 		};
 
 		static Frontend::FModuleInfo GetModuleInfo()

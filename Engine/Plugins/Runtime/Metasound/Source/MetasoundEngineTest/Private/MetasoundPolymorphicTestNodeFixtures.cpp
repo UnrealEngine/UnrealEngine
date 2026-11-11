@@ -2,6 +2,7 @@
 
 #include "MetasoundPolymorphicTestNodeFixtures.h"
 
+#include "Algo/AllOf.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
@@ -191,12 +192,17 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	{
 		using namespace FixturesPrivate;
 
-		bIsRegistered = RegisterTestNode<ETestNode::PolymorphicCat>()
-			& RegisterTestNode<ETestNode::PolymorphicStereo>()
-			& RegisterTestNode<ETestNode::PolymorphicConcreteCat>()
-			& RegisterTestNode<ETestNode::PolymorphicConcreteStereo>()
-			& RegisterTestNode<ETestNode::ListedMonoStereo>()
-			& RegisterTestNode<ETestNode::ListedMono>();
+		// Registers every node even when one fails, so the destructor can unregister whichever succeeded.
+		const bool bRegisteredResults[] =
+		{
+			RegisterTestNode<ETestNode::PolymorphicCat>(),
+			RegisterTestNode<ETestNode::PolymorphicStereo>(),
+			RegisterTestNode<ETestNode::PolymorphicConcreteCat>(),
+			RegisterTestNode<ETestNode::PolymorphicConcreteStereo>(),
+			RegisterTestNode<ETestNode::ListedMonoStereo>(),
+			RegisterTestNode<ETestNode::ListedMono>()
+		};
+		bIsRegistered = Algo::AllOf(bRegisteredResults);
 	}
 
 	FScopedTestNodes::~FScopedTestNodes()

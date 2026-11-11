@@ -119,8 +119,10 @@ TEST_CLASS(MetasoundNodeConfigDanglingRerouteTests, "Audio.Metasound.NodeConfig.
 			const FGuid VariantID = InferenceFixtures::AddNodeOfClass(Builder, DataTypeSupportFixtures::GetClassName(TestNode));
 			const FGuid RerouteID = AddDanglingFloatReroute(Builder);
 			ASSERT_THAT(IsTrue(RerouteID.IsValid() && VariantID.IsValid(), FString::Printf(TEXT("%s: the nodes are added"), *Description)));
+			ASSERT_THAT(IsTrue(FindVertexDataType(Builder, VariantID, DataTypeSupportFixtures::GetOutputName(), EVertexDirection::Output).IsNone(),
+				FString::Printf(TEXT("%s: the variant output starts unset"), *Description)));
 
-			FMetasoundFrontendEdge Edge = InferenceFixtures::MakeEdge(Builder, VariantID, DataTypeSupportFixtures::GetOutputName(), RerouteID,
+			FMetasoundFrontendEdge Edge = InferenceFixtures::MakeEdge(Builder, VariantID,DataTypeSupportFixtures::GetOutputName(), RerouteID,
 				GetRerouteVertexName());
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(Edge), true);
@@ -158,7 +160,7 @@ TEST_CLASS(MetasoundNodeConfigUnsetRegistrationTests, "Audio.Metasound.NodeConfi
 			Frontend::INodeClassRegistry::GetChecked().CreateFrontendNodeConfiguration(Key);
 		const FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration =
 			Configuration.GetPtr<FMetaSoundDynamicInterfaceNodeConfiguration>();
-		ASSERT_THAT(IsTrue(DynamicConfiguration != nullptr, TEXT("The registry creates a dynamic interface configuration")));
+		ASSERT_THAT(IsNotNull(DynamicConfiguration, TEXT("The registry creates a dynamic interface configuration")));
 		ASSERT_THAT(IsTrue(DynamicConfiguration->VariantSelections.IsEmpty(), TEXT("The configuration selects no data type")));
 
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -182,7 +184,7 @@ TEST_CLASS(MetasoundNodeConfigUnsetRegistrationTests, "Audio.Metasound.NodeConfi
 		const FGuid NodeID =
 			InferenceFixtures::AddNodeOfClass(Builder, DataTypeSupportFixtures::GetClassName(DataTypeSupportFixtures::ETestNode::Reregistered));
 		const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID);
-		ASSERT_THAT(IsTrue(Node != nullptr, TEXT("The node is added")));
+		ASSERT_THAT(IsNotNull(Node, TEXT("The node is added")));
 		ASSERT_THAT(IsNotNull(Metasound::Test::NodeConfigDataTypeApiFixtures::FindUnsetVertex(*Node), TEXT("The node starts with unset vertices")));
 
 		const FGuid InputNodeID = InferenceFixtures::AddGraphInput(Builder, "FloatIn", GetFloatDataTypeName());
@@ -193,7 +195,7 @@ TEST_CLASS(MetasoundNodeConfigUnsetRegistrationTests, "Audio.Metasound.NodeConfi
 		ASSERT_THAT(IsTrue(bAdded, TEXT("A float graph input connects")));
 
 		Node = Builder.FindNode(NodeID);
-		ASSERT_THAT(IsTrue(Node != nullptr));
+		ASSERT_THAT(IsNotNull(Node));
 		ASSERT_THAT(IsNull(Metasound::Test::NodeConfigDataTypeApiFixtures::FindUnsetVertex(*Node), TEXT("The connection sets every variant vertex")));
 		ASSERT_THAT(AreEqual(GetFloatDataTypeName(), FindVertexDataType(Builder, NodeID, DataTypeSupportFixtures::GetOutputName(),
 			EVertexDirection::Output), TEXT("The shared variant output takes the same data type")));

@@ -21,6 +21,8 @@
 // Covers data type inference through the UMetaSoundBuilderBase graph input and output connect functions while the builder auditions
 // with live updates, and the frontend graph built after Builder API inference. The live callbacks send each document change to the
 // dynamic operator transactor. The transactor logs an Error for a transaction on a node it does not hold, and any Error fails the test.
+// The live graph is private to the source, so a test cannot check that it holds the inferred node and edge. The live builder skips an
+// edge to a node the live graph omits, so the edge alone logs no error if the node never joined.
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
@@ -162,6 +164,7 @@ TEST_CLASS(MetasoundBuilderInferenceLiveTests, "Audio.Metasound.Builder.Inferenc
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		Source.GetObject().ConnectNodeOutputToGraphOutput("FloatOut", GetOutputHandle(Edge), Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("ConnectNodeOutputToGraphOutput succeeds")));
+		ASSERT_THAT(IsFalse(TestRunner->HasAnyErrors(), TEXT("The live update logs no error")));
 		const TArray<FString> Problems = FindFloatInferenceProblems(Builder, UnsetID);
 		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Printf(TEXT("float is inferred: %s"), *FString::Join(Problems, TEXT("; ")))));
 		ASSERT_THAT(IsTrue(Builder.ContainsEdge(Edge), TEXT("The document holds the edge")));
@@ -195,6 +198,7 @@ TEST_CLASS(MetasoundBuilderInferenceLiveTests, "Audio.Metasound.Builder.Inferenc
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		Source.GetObject().ConnectNodeInputToGraphInput("FloatIn", GetInputHandle(Edge), Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("ConnectNodeInputToGraphInput succeeds")));
+		ASSERT_THAT(IsFalse(TestRunner->HasAnyErrors(), TEXT("The live update logs no error")));
 		const TArray<FString> Problems = FindFloatInferenceProblems(Builder, UnsetID);
 		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Printf(TEXT("float is inferred: %s"), *FString::Join(Problems, TEXT("; ")))));
 		ASSERT_THAT(IsTrue(Builder.ContainsEdge(Edge), TEXT("The document holds the edge")));

@@ -196,19 +196,25 @@ namespace Metasound::Test::NodeConfigDataTypeApiChecks
 		const FMetasoundFrontendNode Node = MakeNodePresenting(InClass, InBefore);
 		FSetResult Result;
 		Result.bCanSet = InOutConfiguration.CanSetVertexDataType(InClass, Node, InVertexName, InDirection, InDataType, &Result.Changes);
-		Result.ClassInterface = InOutConfiguration.TrySetVertexDataType(InClass, Node, InVertexName, InDirection, InDataType)
-			? InOutConfiguration.OverrideDefaultInterface(InClass) : TInstancedStruct<FMetasoundFrontendClassInterface>();
+		Result.bTrySet = InOutConfiguration.TrySetVertexDataType(InClass, Node, InVertexName, InDirection, InDataType);
+		if (Result.bTrySet)
+		{
+			Result.ClassInterface = InOutConfiguration.OverrideDefaultInterface(InClass);
+		}
 		return Result;
 	}
 
 	TArray<FString> FindSetAgreementMismatches(const FSetResult& InSet)
 	{
 		TArray<FString> Mismatches;
-		const bool bSet = InSet.ClassInterface.IsValid();
-		if (InSet.bCanSet != bSet)
+		if (InSet.bCanSet != InSet.bTrySet)
 		{
 			Mismatches.Add(FString::Printf(TEXT("CanSetVertexDataType answered %s and TrySetVertexDataType %s"),
-				InSet.bCanSet ? TEXT("true") : TEXT("false"), bSet ? TEXT("returned an interface") : TEXT("refused")));
+				InSet.bCanSet ? TEXT("true") : TEXT("false"), InSet.bTrySet ? TEXT("true") : TEXT("false")));
+		}
+		if (InSet.bTrySet && !InSet.ClassInterface.IsValid())
+		{
+			Mismatches.Add(TEXT("TrySetVertexDataType succeeded but the configuration returns no class interface"));
 		}
 		return Mismatches;
 	}
@@ -304,7 +310,7 @@ namespace Metasound::Test::NodeConfigDataTypeApiChecks
 		return Mismatches;
 	}
 
-	TArray<FString> FindDerivedInterfaceMismatches(const FMetaSoundFrontendNodeConfiguration& InMutatedConfiguration,
+	TArray<FString> FindDerivedInterfaceMismatches(const FMetasoundFrontendClassInterface& InExpected,
 		const FMetasoundFrontendClass& InClass, const FSetResult& InSet)
 	{
 		using namespace ChecksPrivate;
@@ -321,14 +327,11 @@ namespace Metasound::Test::NodeConfigDataTypeApiChecks
 			return Mismatches;
 		}
 
-		// A configuration that does not override the interface leaves the node with the class's own.
-		const TInstancedStruct<FMetasoundFrontendClassInterface> Override = InMutatedConfiguration.OverrideDefaultInterface(InClass);
-		const FMetasoundFrontendClassInterface& Derived = Override.IsValid() ? Override.Get() : InClass.GetDefaultInterface();
 		const FMetasoundFrontendClassInterface& Returned = InSet.ClassInterface.Get();
 
 		// The input check compares the input defaults as well.
-		AddEquivalenceMismatches(Returned.Inputs, Derived.Inputs, TEXT("input"), Mismatches);
-		AddEquivalenceMismatches(Returned.Outputs, Derived.Outputs, TEXT("output"), Mismatches);
+		AddEquivalenceMismatches(Returned.Inputs, InExpected.Inputs, TEXT("input"), Mismatches);
+		AddEquivalenceMismatches(Returned.Outputs, InExpected.Outputs, TEXT("output"), Mismatches);
 		return Mismatches;
 	}
 

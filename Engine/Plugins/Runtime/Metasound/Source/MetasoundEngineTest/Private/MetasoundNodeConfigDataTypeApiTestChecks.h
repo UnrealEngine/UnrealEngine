@@ -30,6 +30,9 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	{
 		bool bCanSet = false;
 
+		// What TrySetVertexDataType returned.
+		bool bTrySet = false;
+
 		// The change list CanSetVertexDataType reported.
 		TArray<FMetaSoundFrontendVertexDataTypeChange> Changes;
 
@@ -55,9 +58,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	TArray<FString> FindChangeListMismatches(const FMetasoundFrontendClassInterface& InBefore, FName InVertexName, EVertexDirection InDirection,
 		const FSetResult& InSet);
 
-	/** For an External class, the returned interface matches the interface InMutatedConfiguration derives through
-	 * OverrideDefaultInterface. The check compares each vertex and each input default. A class of any other class type passes. */
-	TArray<FString> FindDerivedInterfaceMismatches(const FMetaSoundFrontendNodeConfiguration& InMutatedConfiguration,
+	/** For an External class, the returned interface matches InExpected, the interface of a configuration put in the set's target
+	 * state directly. The check compares each vertex and each input default. A class of any other class type passes. */
+	TArray<FString> FindDerivedInterfaceMismatches(const FMetasoundFrontendClassInterface& InExpected,
 		const FMetasoundFrontendClass& InClass, const FSetResult& InSet);
 
 	/** One line per mismatch, for a test's failure message. */

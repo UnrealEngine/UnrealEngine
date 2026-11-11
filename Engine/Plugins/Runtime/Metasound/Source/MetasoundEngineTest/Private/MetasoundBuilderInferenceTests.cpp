@@ -486,6 +486,7 @@ TEST_CLASS(MetasoundBuilderInferenceTests, "Audio.Metasound.Builder.Inference")
 		EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 		Source.GetObject().ConnectNodes(GetOutputHandle(Edge), GetInputHandle(Edge), Result);
 		ASSERT_THAT(IsTrue(Result == EMetaSoundBuilderResult::Succeeded, TEXT("ConnectNodes infers float")));
+		ASSERT_THAT(IsFalse(TestRunner->HasAnyErrors(), TEXT("The live update logs no error")));
 		const TArray<FString> Problems = FindFloatInferenceProblems(Builder, UnsetID);
 		ASSERT_THAT(IsTrue(Problems.IsEmpty(), FString::Printf(TEXT("float is inferred: %s"), *JoinLines(Problems))));
 		ASSERT_THAT(IsTrue(Builder.ContainsEdge(Edge), TEXT("The document holds the edge")));
