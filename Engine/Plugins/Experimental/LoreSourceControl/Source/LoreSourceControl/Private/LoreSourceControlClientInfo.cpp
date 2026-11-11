@@ -590,9 +590,6 @@ void FLoreSourceControlClientInfo::OnProjectSubFolderChanged(const TArray<FFileC
 			ProjectChanges.Add(Filename);
 		}
 
-		// Files edited outside the editor never reach the package save path, so this watcher is the only signal that can back them up.
-		const bool bScheduleBackup = FLoreSourceControlModule::Get().GetAutoBackupOnExternalSave();
-
-		FLoreSourceControlModule::Get().GetProvider().UpdateSavesCache(Filenames, TArray<FString>(), bScheduleBackup);
+		FLoreSourceControlModule::Get().GetProvider().UpdateSavesCache(Filenames, TArray<FString>());
 	}
 }

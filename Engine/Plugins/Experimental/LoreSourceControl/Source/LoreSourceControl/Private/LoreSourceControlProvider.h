@@ -95,12 +95,8 @@ public:
 	/** Update the conflicts cache */
 	void UpdateConflictsCache(const TArray<FString>& InNoConflicts, const TArray<FString>& InRemainingConflicts, const TArray<FString>& InUpcomingConflicts);
 
-	/**
-	 * Update the saves cache.
-	 * @param	bScheduleBackup		Also schedule an automatic backup for the repositories owning InModifications.
-	 *								Only pass true for changes that represent an actual save.
-	 */
-	void UpdateSavesCache(const TArray<FString>& InModifications, const TArray<FString>& InNoModifications, bool bScheduleBackup = false);
+	/** Update the saves cache */
+	void UpdateSavesCache(const TArray<FString>& InModifications, const TArray<FString>& InNoModifications);
 	void UpdateSavesCache(const FString& InModification);
 
 	/** Update the state cache with lock info */

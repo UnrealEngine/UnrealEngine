@@ -918,17 +918,14 @@ void FLoreSourceControlProvider::Tick()
 			const FDateTime Now = FDateTime::UtcNow();
 			if (Now > TimeSaveScheduled)
 			{
-				if (const FString* RepositoryRoot = SaveScheduled.FindArbitraryElement())
-				{
-					EConcurrency::Type Concurrency = CVarLoreRevisionControlOptimizeAsynchronousSave.GetValueOnGameThread()
-						? EConcurrency::Asynchronous
-						: EConcurrency::Synchronous;
+				EConcurrency::Type Concurrency = CVarLoreRevisionControlOptimizeAsynchronousSave.GetValueOnGameThread()
+					? EConcurrency::Asynchronous
+					: EConcurrency::Synchronous;
 
-					if (Execute(ISourceControlOperation::Create<FSave>(), SavesUpcoming.Array(), Concurrency) == ECommandResult::Succeeded)
-					{
-						SavesUpcoming.Empty();
-						SaveScheduled.Remove(*RepositoryRoot);
-					}
+				if (Execute(ISourceControlOperation::Create<FSave>(), SavesUpcoming.Array(), Concurrency) == ECommandResult::Succeeded)
+				{
+					SavesUpcoming.Empty();
+					SaveScheduled.Empty();
 				}
 			}
 		}
@@ -1836,20 +1833,26 @@ void FLoreSourceControlProvider::UpdateLockCache(const TArray<FString>& InLocked
 	}
 }
 
-void FLoreSourceControlProvider::UpdateSavesCache(const TArray<FString>& InModifications, const TArray<FString>& InNoModifications, bool bScheduleBackup)
+void FLoreSourceControlProvider::UpdateSavesCache(const TArray<FString>& InModifications, const TArray<FString>& InNoModifications)
 {
 	check(IsInGameThread());
+
+	const bool bAutoBackupOnSave = FLoreSourceControlModule::Get().GetAutoBackupOnSave();
+	const bool bAutoBackupOnExternalSave = FLoreSourceControlModule::Get().GetAutoBackupOnExternalSave();
 
 	TSet<FString> RepositoryRoots;
 	for (const FString& Filename : InModifications)
 	{
-		if (LoreSourceControlUtils::IsUnderSourceControlLocation(Filename))
+		const bool bIsUnderSourceControl = LoreSourceControlUtils::IsUnderSourceControlLocation(Filename);
+		if (bIsUnderSourceControl)
 		{
 			SavesUpcoming.Emplace(Filename);
 
-			if (bScheduleBackup)
+			const bool bIsPackage = FPackageName::IsPackageFilename(Filename);
+			const bool bQueueSaveForPackage = (bAutoBackupOnSave && bIsPackage);
+			const bool bQueueSaveForExternal = (bAutoBackupOnExternalSave && !bIsPackage);
+			if (bQueueSaveForPackage || bQueueSaveForExternal)
 			{
-				// A batch can span repositories, so collect the distinct roots and schedule each once below.
 				const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(Filename);
 				if (!RepositoryRoot.IsEmpty())
 				{
@@ -1858,13 +1861,13 @@ void FLoreSourceControlProvider::UpdateSavesCache(const TArray<FString>& InModif
 			}
 		}
 	}
-	for (const FString& RepositoryRoot : RepositoryRoots)
-	{
-		ScheduleSave(RepositoryRoot);
-	}
 	for (const FString& Filename : InNoModifications)
 	{
 		SavesUpcoming.Remove(Filename);
+	}
+	for (const FString& RepositoryRoot : RepositoryRoots)
+	{
+		ScheduleSave(RepositoryRoot);
 	}
 }
 
