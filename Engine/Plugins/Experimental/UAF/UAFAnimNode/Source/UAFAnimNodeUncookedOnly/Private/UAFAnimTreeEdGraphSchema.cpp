@@ -676,4 +676,32 @@ void UUAFAnimTreeEdGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Ass
 	}
 }
 
+namespace UE::UAF::UncookedOnly::AnimTreeGraph::Private
+{
+	// Whether a link edit can open an undo transaction.
+	// The transaction buffer is game thread only, and a load on the async loading thread can break links.
+	// This copies UEdGraphSchemaImpl::ShouldActuallyTransact, which EdGraphSchema_K2.cpp keeps private.
+	static bool ShouldTransactLinkEdit()
+	{
+		return !IsInAsyncLoadingThread();
+	}
+}
+
+void UUAFAnimTreeEdGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotification) const
+{
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
+	// UEdGraphPin::BreakLinkTo calls Modify on the nodes at both ends, so the transaction records both of them.
+	const FScopedTransaction Transaction(LOCTEXT("BreakPinLinksTransaction", "Break Pin Links"), Private::ShouldTransactLinkEdit());
+	Super::BreakPinLinks(TargetPin, bSendsNodeNotification);
+}
+
+void UUAFAnimTreeEdGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const
+{
+	using namespace UE::UAF::UncookedOnly::AnimTreeGraph;
+
+	const FScopedTransaction Transaction(LOCTEXT("BreakSinglePinLinkTransaction", "Break Pin Link"), Private::ShouldTransactLinkEdit());
+	Super::BreakSinglePinLink(SourcePin, TargetPin);
+}
+
 #undef LOCTEXT_NAMESPACE
