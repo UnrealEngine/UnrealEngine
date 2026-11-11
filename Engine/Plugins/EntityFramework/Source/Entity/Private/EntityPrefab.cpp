@@ -405,7 +405,8 @@ TArray<UObject*> UEntityPrefab::FindStrayPackageObjects() const
 TArray<FString> UEntityPrefab::FindOtherPrefabObjectsInPackage(FName PackageName, FName AssetName, const UBlueprint* InPrefab)
 {
 	TArray<FString> OtherObjectNames;
-	if (PackageName.IsNone())
+	// Script packages cannot hold a prefab, but they hold the default objects of UEntityPrefab and of the generated class types
+	if (PackageName.IsNone() || FPackageName::IsScriptPackage(WriteToString<FName::StringBufferSize>(PackageName)))
 	{
 		return OtherObjectNames;
 	}
