@@ -297,10 +297,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 	if (UPackage* Package = FindPackage(nullptr, *PackageName))
 	{
 		Package->ClearFlags(RF_Standalone);
-		if (Definition)
-		{
-			Definition->ClearFlags(RF_Standalone);
-		}
+		Definition->ClearFlags(RF_Standalone);
 		ResetLoaders(Package);
 		Package->MarkAsGarbage();
 	}
