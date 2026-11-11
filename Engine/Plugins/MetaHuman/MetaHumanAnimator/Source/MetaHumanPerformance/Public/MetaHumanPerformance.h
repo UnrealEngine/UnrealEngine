@@ -128,7 +128,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIdentityChanged, class UMetaHumanIdentity* InIdentity);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeMeshChanged, class USkeletalMesh* InVisualizeMesh);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeObjectChanged, class UObject* InVisualizeObject);
-	DECLARE_MULTICAST_DELEGATE(FOnSkeletonParamsChanged);
+	DECLARE_MULTICAST_DELEGATE(FOnBodyParamsChanged);
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnDepthChanged, float InDepthDataNear, float InDepthDataFar, float InDepthMeshNear, float InDepthMeshFar);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFrameRangeChanged, int32 InStartFrame, int32 InEndFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRealtimeAudioChanged, bool bInRealtimeAudio);
@@ -151,7 +151,7 @@ public:
 	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnVisualizeObjectChanged instead.")
 	FOnVisualizeMeshChanged& OnVisualizeMeshChanged() { return OnVisualizeMeshChangedDelegate; }
 	FOnVisualizeObjectChanged& OnVisualizeObjectChanged() { return OnVisualizeObjectChangedDelegate; }
-	FOnSkeletonParamsChanged& OnSkeletonParamsChanged() { return OnSkeletonParamsChangedDelegate; }
+	FOnBodyParamsChanged& OnBodyParamsChanged() { return OnBodyParamsChangedDelegate; }
 	FOnFrameRangeChanged& OnFrameRangeChanged() { return OnFrameRangeChangedDelegate; }
 	FOnRealtimeAudioChanged& OnRealtimeAudioChanged() { return OnRealtimeAudioChangedDelegate; }
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
@@ -234,14 +234,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetVisualizationObject", Category = "Visualization", meta = (GetAssetFilter = "ShouldFilterVisualizationObject"))
 	TObjectPtr<class UObject> VisualizationObject;
 
-	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbShowSkeleton", Category = "Visualization")
-	bool bShowSkeleton = true;
+	/** Show the performer's body, the SMPL-FN body the body tracker solved for */
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetbShowBody", Category = "Visualization")
+	bool bShowBody = true;
 
-	UPROPERTY(EditAnywhere, BlueprintSetter = "SetSkeletonOffset", Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
-	FVector SkeletonOffset = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyOffset", Category = "Visualization", meta = (EditCondition = "bShowBody"))
+	FVector BodyOffset = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, BlueprintSetter = "SetSkeletonColor", Category = "Visualization", meta = (EditCondition = "bShowSkeleton"))
-	FColor SkeletonColor = FColor::Purple;
+	UPROPERTY(EditAnywhere, BlueprintSetter = "SetBodyColor", Category = "Visualization", meta = (EditCondition = "bShowBody"))
+	FColor BodyColor = FColor(70, 150, 165);
 
 	/** Head movement type */
 	UPROPERTY(EditAnywhere, BlueprintSetter = "SetHeadMovementMode", Category = "Visualization", meta = (EditCondition = "!bBodyTracking", EditConditionHides))
@@ -489,15 +490,11 @@ public:
 	TArray<uint8> AdditionalBodyTrackerData;
 
 	/**
-	 * Height, in metres, that the body solver lifted the shaped SMPL-X rest pose by so its feet sit
-	 * at y = 0. RawBodyAnimationSMPLXTranslation is relative to that floor-origin rest pose, so a
-	 * consumer expecting standard pelvis-origin SMPL-X has to add this to the translation. Shape
-	 * dependent, so it is only meaningful for the solve that produced it. Zero when unsolved.
-	 * Written by the solve, so it is only valid once processing has completed: read during
-	 * processing it gives zero, or the value from the previous solve.
+	 * True when the loaded performance held body animation in a format from before SMPL-FN. That body
+	 * animation is discarded, and the performance needs reprocessing from scratch to get it back.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "Body Animation")
-	float RawBodyAnimationSMPLXHeightOffset = 0.0f;
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Body Animation")
+	bool bNeedsBodyReprocess = false;
 
 	// Export options
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Processing")
@@ -692,7 +689,7 @@ private:
 	FOnIdentityChanged OnIdentityChangedDelegate;
 	FOnVisualizeMeshChanged OnVisualizeMeshChangedDelegate;
 	FOnVisualizeObjectChanged OnVisualizeObjectChangedDelegate;
-	FOnSkeletonParamsChanged OnSkeletonParamsChangedDelegate;
+	FOnBodyParamsChanged OnBodyParamsChangedDelegate;
 	FOnFrameRangeChanged OnFrameRangeChangedDelegate;
 	FOnRealtimeAudioChanged OnRealtimeAudioChangedDelegate;
 	FOnFrameProcessed OnFrameProcessedDelegate;
@@ -841,13 +838,13 @@ private:
 	METAHUMANPERFORMANCE_API void SetVisualizationObject(UObject* InVisualizationObject);
 
 	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetbShowSkeleton(bool bInShowSkeleton);
+	METAHUMANPERFORMANCE_API void SetbShowBody(bool bInShowBody);
 
 	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetSkeletonOffset(FVector InSkeletonOffset);
+	METAHUMANPERFORMANCE_API void SetBodyOffset(FVector InBodyOffset);
 
 	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetSkeletonColor(FColor InSkeletonColor);
+	METAHUMANPERFORMANCE_API void SetBodyColor(FColor InBodyColor);
 
 	UFUNCTION(BlueprintSetter)
 	METAHUMANPERFORMANCE_API void SetHeadMovementMode(EPerformanceHeadMovementMode InHeadMovementMode);

@@ -279,7 +279,7 @@ static void GetNumberOfFramesWithBodyAnimationAndSummary(
 
         const int64 AnimationDataIndex = FirstAnimationDataIndex + FrameIndex;
         const bool bHasDataInArray = (AnimationDataIndex >= 0 && AnimationDataIndex < InPerformance->AnimationData.Num());
-        if (bHasDataInArray && !InPerformance->AnimationData[AnimationDataIndex].BodyAnimationData.IsEmpty())
+        if (bHasDataInArray && InPerformance->AnimationData[AnimationDataIndex].ContainsData(EFrameAnimationDataType::Body))
         {
             ++OutNumberOfFrames;
         }
