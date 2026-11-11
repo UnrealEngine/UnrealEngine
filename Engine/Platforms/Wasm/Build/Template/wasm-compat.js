@@ -450,7 +450,15 @@ window.ueCompat = (() => {
       }
       resolveSet(chosenSet);
       const missingFormats = required.filter((f) => !adapter.features.has(f));
-      if (!message && missingFormats.length) {
+      // a desktop GPU on a stage of the ASTC set alone (the Wasm_ASTC cook flavor) that misses only ASTC features and has the BC
+      // feature each one stands for (texture-compression-astc -> -bc, -astc-sliced-3d -> -bc-sliced-3d), as the Wasm variant asks
+      // for them: the page hosts the phone build, which is the site's stop (below, once the GPU limits, which the Wasm variant
+      // needs too, pass)
+      const phoneBuild = !handheld && !textureSets.length && missingFormats.length > 0
+        && !required.some((f) => f.startsWith('texture-compression-bc'))
+        && missingFormats.every((f) => f.startsWith('texture-compression-astc') && adapter.features.has(f.replace('texture-compression-astc', 'texture-compression-bc')));
+      let kind;
+      if (!message && missingFormats.length && !phoneBuild) {
         // a phone's or tablet's GPU: most offer ASTC and no BC, so the line says which set this build would need
         const what = browser().device === 'tablet' ? 'tablet' : 'phone';
         message = handheld && missingFormats.includes('texture-compression-bc')
@@ -473,9 +481,15 @@ window.ueCompat = (() => {
             + '). A newer browser or GPU driver may report higher limits.';
         }
       }
+      if (!message && phoneBuild) {
+        kind = 'site';
+        message = 'This page hosts the phone build of the game (the Wasm_ASTC cook flavor, ASTC textures), and this GPU lacks the ASTC '
+          + 'texture features it needs in WebGPU (' + missingFormats.join(', ') + '). Desktop browsers need the Wasm variant, whose BC '
+          + 'textures this GPU supports.';
+      }
       // ?bench=: the bench page prepares its script before the game starts (wasm-bench.js)
       if (!message && window.ueBench) message = await window.ueBench.wait;
-      return { message, adapter: summary };
+      return { message, adapter: summary, ...(kind ? { kind } : {}) };
     })();
     return probed;
   }
