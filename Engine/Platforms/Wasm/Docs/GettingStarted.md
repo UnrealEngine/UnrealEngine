@@ -223,7 +223,7 @@ template's Blueprints need.
   | `--variant <Name>` | Blueprint templates only, such as `TP_ThirdPersonBP` (the C++ template already holds every variant): add a variant's content, as the dialog's **Variants** list does. `--template <Template> --list-variants` prints them. |
   | `--detail High\|Standard` | The detail level of the template's shared content (default: the template's own). |
   | `--web-setting <Key>=<Value>` | Write one more key into the web settings section (section 3). Repeat it for more keys. |
-  | `--web-ready` | Turn `OnlineSubsystemUtils` and `OnlineSubsystemNull` off for Wasm only (online subsystems do not run in a browser). |
+  | `--web-ready` | Accepted for compatibility; it changes no plugin settings. `OnlineSubsystemUtils`, whose `IpNetDriver` joins a server through the relay (section 7), and `OnlineSubsystemNull` stay enabled. |
   | `--force` | Replace an existing `--out` folder. |
   | `--engine-root <folder>` | The folder that holds `Engine/` and `Templates/` (default: the engine the script is in). |
 
@@ -718,7 +718,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | Elements missing or flickering the first time they appear | Pipelines compiling on first use. Add a prewarm list (section 8). |
 | Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
 | Multiplayer: `WEB SOCKETS relay error` / `relay closed` | Make sure the relay is running and reachable at the page's host on port 8889, or set `-WebRelay=`. If the relay logs `refused`, the server address is outside `--allow`. If it logs `refused_origin`, add the page's site with `--origin`. An `https` page needs a `wss` relay (`--tls-cert`/`--tls-key`). |
-| Link fails on undefined `opus_*` | Voice links the libOpus the platform ships. If your engine lacks it, add `"PlatformDenyList": ["Wasm"]` to the `OnlineSubsystemUtils` and `OnlineSubsystemNull` plugin entries in the `.uproject`. |
+| Link fails on undefined `opus_*` | Voice links the libOpus the platform ships (`Engine/Platforms/Wasm/Build/ThirdParty/libOpus`, wasm32 and wasm64). If your engine lacks it, build it with `Engine/Platforms/Wasm/Build/BuildThirdParty.py libOpus` (wasm32, the default) and `Engine/Platforms/Wasm/Build/BuildThirdParty.py --arch wasm64 libOpus`; the script finds emscripten through `--emsdk`, `WASM_EMSDK_ROOT` or `EMSDK` (section 2). Do not deny `OnlineSubsystemUtils` on Wasm instead: that removes `IpNetDriver`, and the game can no longer join a server (section 7). |
 | The cook fails with "Asset manager settings do not include a rule for assets of type GameFeatureData", or (in earlier builds) crashes in a toolset (`ToolsetRegistry`, `FObjectFunctionToolCall`) | `AllToolsets` or toolset plugins are on. Turn them off in the project (section 9). |
 | The link runs out of memory | Link one target at a time, and cut unused plugins and modules. |
 | The deploy plan is blocked by the release scan | Package with `-clientconfig=Shipping`, and keep debug files in `Wasm-Debug`. |
