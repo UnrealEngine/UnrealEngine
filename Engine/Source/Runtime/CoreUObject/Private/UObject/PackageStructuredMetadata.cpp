@@ -366,6 +366,30 @@ namespace Private
 		}
 		return true;
 	}
+
+	/**
+	 * Path of an export: package and first name below it as the asset path, the rest joined with '.' as the subpath, the names
+	 * taken as saved. Unlike parsing GetObjectPathName, nothing is validated or normalized.
+	 */
+	static FSoftObjectPath MakeObjectPath(const FIndex& Index, FPackageIndex ExportIndex)
+	{
+		TArray<FName, TInlineAllocator<8>> PathNames;
+		// An export's chain holds at least its package and itself
+		if (!Index.HasTables() || !CollectNames(Index, ExportIndex, PathNames) || PathNames.Num() < 2)
+		{
+			return FSoftObjectPath();
+		}
+		TUtf8StringBuilder<256> SubPath;
+		for (int32 NameIndex = 2; NameIndex < PathNames.Num(); ++NameIndex)
+		{
+			if (NameIndex > 2)
+			{
+				SubPath << '.';
+			}
+			SubPath << PathNames[NameIndex];
+		}
+		return FSoftObjectPath(FTopLevelAssetPath(PathNames[0], PathNames[1]), FUtf8String(SubPath.ToView()));
+	}
 } // namespace Private
 
 FString FIndex::GetObjectPathName(FPackageIndex PackageIndex) const
@@ -718,50 +742,81 @@ bool FReader::Open(const FPackageSource& Source)
 	NewIndex->Names = Source.Names;
 	NewIndex->PackageName = Source.PackageName;
 
+	// Entries share a few struct imports: each is resolved once
+	struct FResolvedStruct
+	{
+		FTopLevelAssetPath Path;
+		const UScriptStruct* Struct = nullptr;
+	};
+	TMap<int32, FResolvedStruct, TInlineSetAllocator<4>> StructsByImport;
 	Entries.Reserve(NewIndex->Entries.Num());
 	for (const FEntry& Entry : NewIndex->Entries)
 	{
-		FString StructPath = NewIndex->GetStructPath(Entry);
-		const UScriptStruct* Struct = ResolveStruct(StructPath);
-		const int32 EntryIndex = Entries.Add({ FSoftObjectPath(NewIndex->GetObjectPathName(Entry.ObjectIndex)), FTopLevelAssetPath(StructPath), Struct });
-		EntriesByObjectPath.Add(Entries[EntryIndex].ObjectPath, EntryIndex);
+		const FResolvedStruct* Resolved = StructsByImport.Find(Entry.StructIndex.ToImport());
+		if (!Resolved)
+		{
+			const FString StructPath = NewIndex->GetStructPath(Entry);
+			Resolved = &StructsByImport.Add(Entry.StructIndex.ToImport(), { FTopLevelAssetPath(StructPath), ResolveStruct(StructPath) });
+		}
+		Entries.Add({ Private::MakeObjectPath(*NewIndex, Entry.ObjectIndex), Resolved->Path, Resolved->Struct });
 	}
 	Archive = Source.Archive;
 	Index = MoveTemp(NewIndex);
 	return true;
 }
 
-const FEntry* FReader::FindEntry(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const
+int32 FReader::FindEntryIndex(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const
 {
 	if (!Index || !Struct)
 	{
-		return nullptr;
+		return INDEX_NONE;
 	}
-	// Entries match the index's one to one
+	// Built on demand: a reader walking GetEntries() with ReadEntry never needs it
+	if (EntriesByObjectPath.IsEmpty() && !Entries.IsEmpty())
+	{
+		EntriesByObjectPath.Reserve(Entries.Num());
+		for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
+		{
+			EntriesByObjectPath.Add(Entries[EntryIndex].ObjectPath, EntryIndex);
+		}
+	}
 	for (TMultiMap<FSoftObjectPath, int32>::TConstKeyIterator It = EntriesByObjectPath.CreateConstKeyIterator(ObjectPath); It; ++It)
 	{
 		if (Entries[It.Value()].Struct == Struct)
 		{
-			return &Index->Entries[It.Value()];
+			return It.Value();
 		}
 	}
-	return nullptr;
+	return INDEX_NONE;
+}
+
+bool FReader::ReadEntryInto(int32 EntryIndex, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
+{
+	// Entries match the index's one to one
+	return Private::ReadPayloadInto(*Archive, *Index, Index->Entries[EntryIndex], const_cast<UScriptStruct*>(Entries[EntryIndex].Struct), OutMemory, OutUnresolvedObjectPaths);
 }
 
 bool FReader::Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, FInstancedStruct& OutStruct, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
 {
-	if (!FindEntry(ObjectPath, Struct))
+	const int32 EntryIndex = FindEntryIndex(ObjectPath, Struct);
+	if (EntryIndex == INDEX_NONE)
 	{
 		return false;
 	}
 	OutStruct.InitializeAs(Struct);
-	return Read(ObjectPath, Struct, OutStruct.GetMutableMemory(), OutUnresolvedObjectPaths);
+	return ReadEntryInto(EntryIndex, OutStruct.GetMutableMemory(), OutUnresolvedObjectPaths);
 }
 
 bool FReader::Read(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
 {
-	const FEntry* Entry = OutMemory ? FindEntry(ObjectPath, Struct) : nullptr;
-	return Entry && Private::ReadPayloadInto(*Archive, *Index, *Entry, const_cast<UScriptStruct*>(Struct), OutMemory, OutUnresolvedObjectPaths);
+	const int32 EntryIndex = OutMemory ? FindEntryIndex(ObjectPath, Struct) : INDEX_NONE;
+	return EntryIndex != INDEX_NONE && ReadEntryInto(EntryIndex, OutMemory, OutUnresolvedObjectPaths);
+}
+
+bool FReader::ReadEntry(int32 EntryIndex, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const
+{
+	return Index && OutMemory && Entries.IsValidIndex(EntryIndex) && Entries[EntryIndex].Struct
+		&& ReadEntryInto(EntryIndex, OutMemory, OutUnresolvedObjectPaths);
 }
 
 } // namespace UE::PackageStructuredMetadata

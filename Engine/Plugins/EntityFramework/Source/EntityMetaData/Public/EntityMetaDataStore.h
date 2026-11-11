@@ -429,6 +429,8 @@ namespace UE::EntityMetaData
 		void ClearOwner(int32 Slot);
 
 		void Link(int32 Parent, int32 Slot);
+		/** Link, with the record's absent ancestors already known (FindNearestAncestor collects them). */
+		void Link(int32 Parent, int32 Slot, TConstArrayView<FSoftObjectPath> AbsentAncestors);
 		void Unlink(int32 Slot);
 		/** Visits the outer paths between the record and its parent (all of them for a root): ancestors not in the store. */
 		void ForEachAbsentAncestor(int32 Slot, TFunctionRef<void(const FSoftObjectPath& AncestorPath)> Visitor) const;
@@ -436,7 +438,8 @@ namespace UE::EntityMetaData
 		void FindAdoptions(const FSoftObjectPath& Path, TArray<int32>& OutSlots) const;
 		/** Moves the records that sit under Slot's path below its current parent into its children. */
 		void AdoptDescendants(int32 Slot, FEntityMetaDataChanges* OutChanges);
-		int32 FindNearestAncestor(const FSoftObjectPath& Path) const;
+		/** The closest record above Path; OutAbsentAncestors gets the outer paths passed on the way, which are not in the store. */
+		int32 FindNearestAncestor(const FSoftObjectPath& Path, TArray<FSoftObjectPath, TInlineAllocator<4>>& OutAbsentAncestors) const;
 
 		bool HasSameMetadata(int32 Slot, const TArray<FPackageMetadataStruct>& Metadata) const;
 		void SetMetadata(int32 Slot, const TArray<FPackageMetadataStruct>& Metadata);

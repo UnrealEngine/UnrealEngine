@@ -1065,6 +1065,133 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			CHECK(BadRowSection.GetEntries().IsEmpty());
 		}
 	}
+
+	SECTION("FReader reads every entry by index or by path")
+	{
+		IConsoleVariable* TableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled"));
+		REQUIRE(TableCVar != nullptr);
+		const bool bTableWasEnabled = TableCVar->GetBool();
+		TableCVar->Set(true, ECVF_SetByCode);
+		ON_SCOPE_EXIT { TableCVar->Set(bTableWasEnabled, ECVF_SetByCode); };
+
+		// Two levels below an export, so the object path has a dotted subpath
+		UObject* ObjBSubDeep = NewObject<UPackageStructuredMetadataTestObject>(ObjBSub, TEXT("Deep"));
+		// An external object, whose chain is rooted in an import (its level in another package)
+		UPackage* MapPackage = CreatePackage(TEXT("/Temp/PackageStructuredMetadataTest/ReaderMap"));
+		MapPackage->SetFlags(RF_Transient);
+		UObject* World = NewObject<UPackageStructuredMetadataTestObject>(MapPackage, TEXT("ReaderMap"));
+		UObject* PersistentLevel = NewObject<UPackageStructuredMetadataTestObject>(World, TEXT("PersistentLevel"));
+		UObject* ExternalObject = NewObject<UPackageStructuredMetadataTestObject>(PersistentLevel, TEXT("ExternalObject"));
+		ExternalObject->SetExternalPackage(Package);
+
+		TArray<uint8> TableBytes;
+		FMemoryWriter Ar(TableBytes, /*bIsPersistent*/ true);
+		uint32 Preamble = 0xdeadbeef;
+		Ar << Preamble;
+
+		FPackageOffsetTableBuilder Builder;
+		const uint32 PrimarySize = Builder.WritePrimary(Ar);
+		REQUIRE(PrimarySize > 0);
+		const int64 TableOffset = Ar.Tell() - PrimarySize;
+
+		FPackageFileSummary TableSummary = MakeCurrentSummary();
+		{
+			FPackageOffsetTableBuilder::FSpanScope Span = Builder.Open(SpotName, Ar);
+			FBuilder SpanBuilder;
+			SpanBuilder.Add(ObjA, FConstStructView::Make(A));
+			SpanBuilder.Add(ObjBSub, FConstStructView::Make(A));
+			SpanBuilder.Add(ObjBSub, FConstStructView::Make(B));
+			SpanBuilder.Add(ObjBSubDeep, FConstStructView::Make(A));
+			SpanBuilder.Add(ObjC, FConstStructView::Make(C));
+			SpanBuilder.Add(ExternalObject, FConstStructView::Make(B));
+			REQUIRE(SpanBuilder.Build(MapObject, MapSoftObjectPath, MapName) == 6);
+			TableSummary.SetCustomVersionContainer(SpanBuilder.GetCustomVersions());
+			SpanBuilder.WriteTo(Ar);
+		}
+		const int64 EndOfFile = Ar.Tell();
+		Ar.Seek(TableOffset);
+		REQUIRE(Builder.WritePrimary(Ar) == PrimarySize);
+		Ar.Seek(EndOfFile);
+		TableSummary.OffsetTableOffset = (uint32)TableOffset;
+
+		FMemoryReader Reader(TableBytes, /*bIsPersistent*/ true);
+		FPackageOffsetTable Table;
+		REQUIRE(TableSummary.ReadOffsetTable(Reader, Table));
+
+		FPackageSource Source;
+		Source.Archive = &Reader;
+		Source.Summary = &TableSummary;
+		Source.OffsetTable = &Table;
+		Source.ImportMap = Tables.ImportMap;
+		Source.ExportMap = Tables.ExportMap;
+		Source.SoftObjectPaths = Tables.SoftObjectPaths;
+		Source.Names = Tables.Names;
+		Source.PackageName = Tables.GetPackageName();
+		FReader Section;
+		REQUIRE(Section.Open(Source));
+
+		// Export order (Deep and ExternalObject became exports after ObjC); object paths match the objects' own
+		const TConstArrayView<FReader::FEntryInfo> Entries = Section.GetEntries();
+		REQUIRE(Entries.Num() == 6);
+		const UScriptStruct* StructA = FPackageStructuredMetadataTestStructA::StaticStruct();
+		CHECK(Entries[0].ObjectPath == FSoftObjectPath(ObjA));
+		CHECK(Entries[1].ObjectPath == FSoftObjectPath(ObjBSub));
+		CHECK(Entries[1].ObjectPath.ToString() == ObjBSub->GetPathName());
+		CHECK(Entries[3].ObjectPath == FSoftObjectPath(ObjC));
+		CHECK(Entries[4].ObjectPath == FSoftObjectPath(ObjBSubDeep));
+		CHECK(Entries[4].ObjectPath.ToString() == ObjBSubDeep->GetPathName());
+		CHECK(Entries[5].ObjectPath == FSoftObjectPath(ExternalObject));
+		CHECK(Entries[5].ObjectPath.ToString() == ExternalObject->GetPathName());
+		CHECK(Entries[0].Struct == StructA);
+		CHECK(Entries[1].Struct == StructA);
+		CHECK(Entries[2].Struct == FPackageStructuredMetadataTestStructB::StaticStruct());
+		CHECK(Entries[3].Struct == FPackageStructuredMetadataTestStructC::StaticStruct());
+		CHECK(Entries[4].Struct == StructA);
+		CHECK(Entries[0].StructPath == StructA->GetStructPathName());
+		CHECK(Entries[4].StructPath == StructA->GetStructPathName());
+
+		// By index, in any order
+		FPackageStructuredMetadataTestStructC ReadC;
+		REQUIRE(Section.ReadEntry(3, &ReadC));
+		CHECK(ReadC.Versioned.Value == 7);
+		FPackageStructuredMetadataTestStructB ReadSubB;
+		REQUIRE(Section.ReadEntry(2, &ReadSubB));
+		CHECK(ReadSubB.Transform.Equals(B.Transform));
+		FPackageStructuredMetadataTestStructA ReadDeepA;
+		REQUIRE(Section.ReadEntry(4, &ReadDeepA));
+		CHECK(ReadDeepA == A);
+		FPackageStructuredMetadataTestStructB ReadExternalB;
+		REQUIRE(Section.ReadEntry(5, &ReadExternalB));
+		CHECK(ReadExternalB.Transform.Equals(B.Transform));
+		CHECK_FALSE(Section.ReadEntry(6, &ReadDeepA));
+		CHECK_FALSE(Section.ReadEntry(INDEX_NONE, &ReadDeepA));
+		CHECK_FALSE(Section.ReadEntry(0, nullptr));
+
+		// By path after by index
+		FPackageStructuredMetadataTestStructB ByPathB;
+		REQUIRE(Section.Read(FSoftObjectPath(ObjBSub), ByPathB));
+		CHECK(ByPathB.Transform.Equals(B.Transform));
+		CHECK_FALSE(Section.Read(FSoftObjectPath(ObjA), ByPathB));
+		FInstancedStruct ByPathC;
+		REQUIRE(Section.Read(FSoftObjectPath(ObjC), FPackageStructuredMetadataTestStructC::StaticStruct(), ByPathC));
+		CHECK(ByPathC.Get<FPackageStructuredMetadataTestStructC>().Versioned.Value == 7);
+
+		FPackageStructuredMetadataTestStructB ByPathExternalB;
+		REQUIRE(Section.Read(FSoftObjectPath(ExternalObject), ByPathExternalB));
+
+		// Reopening starts over: a package without the section has no entries, and no paths left from the previous one
+		FPackageOffsetTable EmptyTable;
+		FPackageSource EmptySource = Source;
+		EmptySource.OffsetTable = &EmptyTable;
+		REQUIRE(Section.Open(EmptySource));
+		CHECK(Section.GetEntries().IsEmpty());
+		CHECK_FALSE(Section.Read(FSoftObjectPath(ObjBSub), ByPathB));
+		REQUIRE(Section.Open(Source));
+		FPackageStructuredMetadataTestStructA ReadA;
+		REQUIRE(Section.ReadEntry(0, &ReadA));
+		CHECK(ReadA == A);
+		REQUIRE(Section.Read(FSoftObjectPath(ObjBSub), ByPathB));
+	}
 #endif // WITH_OFFSET_TABLE
 }
 

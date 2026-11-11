@@ -301,8 +301,10 @@ namespace Private
 			}
 		}
 
-		for (const UE::PackageStructuredMetadata::FReader::FEntryInfo& Entry : MetadataReader.GetEntries())
+		const TConstArrayView<UE::PackageStructuredMetadata::FReader::FEntryInfo> Entries = MetadataReader.GetEntries();
+		for (int32 EntryIndex = 0; EntryIndex < Entries.Num(); ++EntryIndex)
 		{
+			const UE::PackageStructuredMetadata::FReader::FEntryInfo& Entry = Entries[EntryIndex];
 			if (!Entry.Struct || Entry.ObjectPath.IsNull())
 			{
 				if (!Entry.Struct)
@@ -324,7 +326,7 @@ namespace Private
 			FInstancedStruct Value;
 			Value.InitializeAs(Entry.Struct);
 			UnresolvedObjectPaths.Reset();
-			bool bRead = MetadataReader.Read(Entry.ObjectPath, Entry.Struct, Value.GetMutableMemory(), &UnresolvedObjectPaths);
+			bool bRead = MetadataReader.ReadEntry(EntryIndex, Value.GetMutableMemory(), &UnresolvedObjectPaths);
 			if (bRead && Context.Options.bLoadReferencedObjects && !UnresolvedObjectPaths.IsEmpty())
 			{
 				// The reader never loads: load what it could not find, then read again so the references resolve
@@ -334,7 +336,7 @@ namespace Private
 				}
 				Value.InitializeAs(Entry.Struct);
 				UnresolvedObjectPaths.Reset();
-				bRead = MetadataReader.Read(Entry.ObjectPath, Entry.Struct, Value.GetMutableMemory(), &UnresolvedObjectPaths);
+				bRead = MetadataReader.ReadEntry(EntryIndex, Value.GetMutableMemory(), &UnresolvedObjectPaths);
 			}
 			if (!bRead)
 			{

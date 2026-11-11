@@ -19,13 +19,14 @@ namespace Private
 	/** Last segment of an object path: the sub-object name, or the asset name for a top-level asset. */
 	static FName GetLeafName(const FSoftObjectPath& Path)
 	{
-		const FString& SubPath = Path.GetSubPathString();
+		// The stored UTF-8 subpath: the FString accessor converts on every call
+		const FUtf8StringView SubPath = Path.GetSubPathUtf8String();
 		if (SubPath.IsEmpty())
 		{
 			return Path.GetAssetFName();
 		}
 		int32 LastDot = INDEX_NONE;
-		return SubPath.FindLastChar(TEXT('.'), LastDot) ? FName(*SubPath.Mid(LastDot + 1)) : FName(*SubPath);
+		return FName(SubPath.FindLastChar('.', LastDot) ? SubPath.RightChop(LastDot + 1) : SubPath);
 	}
 
 	/**
@@ -253,15 +254,16 @@ FEntityMetaDataStore::FEntityMetaDataStore()
 
 FSoftObjectPath FEntityMetaDataStore::GetOuterPath(const FSoftObjectPath& Path)
 {
-	const FString& SubPath = Path.GetSubPathString();
+	// The stored UTF-8 subpath: the FString accessor converts on every call
+	const FUtf8StringView SubPath = Path.GetSubPathUtf8String();
 	if (SubPath.IsEmpty())
 	{
 		return FSoftObjectPath();
 	}
 	int32 LastDot = INDEX_NONE;
-	if (SubPath.FindLastChar(TEXT('.'), LastDot))
+	if (SubPath.FindLastChar('.', LastDot))
 	{
-		return FSoftObjectPath::ConstructFromAssetPathAndSubpath(Path.GetAssetPath(), SubPath.Left(LastDot));
+		return FSoftObjectPath(Path.GetAssetPath(), FUtf8String(SubPath.Left(LastDot)));
 	}
 	return FSoftObjectPath::ConstructFromAssetPath(Path.GetAssetPath());
 }
@@ -278,7 +280,8 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 		Stale.Append(*Owned);
 	}
 
-	// A parent's path is a strict prefix of its children's paths: shorter paths first adds parents before their children
+	// A parent shares its children's asset path and its subpath is a strict prefix of theirs: shorter subpaths first adds parents
+	// before their children
 	TArray<int32> Order;
 	TArray<int32> PathLengths;
 	{
@@ -288,7 +291,7 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 		for (int32 EntityIdx = 0; EntityIdx < Contents.Entities.Num(); ++EntityIdx)
 		{
 			Order.Add(EntityIdx);
-			PathLengths.Add(Contents.Entities[EntityIdx].Path.ToString().Len());
+			PathLengths.Add(Contents.Entities[EntityIdx].Path.GetSubPathUtf8String().Len());
 		}
 		Algo::StableSort(Order, [&PathLengths](int32 A, int32 B)
 		{
@@ -307,11 +310,10 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 		bool bChanged = false;
 	};
 	TArray<FPlannedEntity> Plan;
-	Plan.Reserve(Order.Num());
-	TSet<int32> PlannedSlots;
-	TSet<FSoftObjectPath> PlannedAdds;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ApplyPackage_Plan);
+		Plan.Reserve(Order.Num());
+		TSet<int32> PlannedSlots;
 		for (const int32 EntityIdx : Order)
 		{
 			const FPackageEntity& Entity = Contents.Entities[EntityIdx];
@@ -320,15 +322,11 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 				continue;
 			}
 
+			// An add listed twice is planned twice: the update adds the first only
 			const int32* Found = IndexByPath.Find(Entity.Path);
 			if (!Found)
 			{
-				bool bAlreadyPlanned = false;
-				PlannedAdds.Add(Entity.Path, &bAlreadyPlanned);
-				if (!bAlreadyPlanned)
-				{
-					Plan.Add(FPlannedEntity{ EntityIdx });
-				}
+				Plan.Add(FPlannedEntity{ EntityIdx });
 				continue;
 			}
 
@@ -398,7 +396,11 @@ void FEntityMetaDataStore::ApplyPackage(const FPackageContents& Contents, FEntit
 			const FPackageEntity& Entity = Contents.Entities[Planned.EntityIdx];
 			if (Planned.Slot == INDEX_NONE)
 			{
-				AddRecord(Entity, PackageIndex, OutChanges);
+				// Absent when planned, so present now only if added for an earlier entity with this path: the first wins
+				if (!IndexByPath.Contains(Entity.Path))
+				{
+					AddRecord(Entity, PackageIndex, OutChanges);
+				}
 				continue;
 			}
 			if (!Planned.bChanged)
@@ -612,7 +614,10 @@ int32 FEntityMetaDataStore::AddRecord(const FPackageEntity& Entity, uint32 Packa
 	SetOwner(Slot, PackageIndex);
 	SetMetadata(Slot, Entity.Metadata);
 
-	Link(FindNearestAncestor(Entity.Path), Slot);
+	// One walk up the outers finds the parent and the absent ancestors below it
+	TArray<FSoftObjectPath, TInlineAllocator<4>> AbsentAncestors;
+	const int32 Parent = FindNearestAncestor(Entity.Path, AbsentAncestors);
+	Link(Parent, Slot, AbsentAncestors);
 	AdoptDescendants(Slot, OutChanges);
 
 	if (OutChanges)
@@ -684,6 +689,15 @@ void FEntityMetaDataStore::ClearOwner(int32 Slot)
 
 void FEntityMetaDataStore::Link(int32 Parent, int32 Slot)
 {
+	Link(Parent, Slot, {});
+	ForEachAbsentAncestor(Slot, [this, Slot](const FSoftObjectPath& AncestorPath)
+	{
+		RecordsByAbsentAncestor.Add(AncestorPath, Slot);
+	});
+}
+
+void FEntityMetaDataStore::Link(int32 Parent, int32 Slot, TConstArrayView<FSoftObjectPath> AbsentAncestors)
+{
 	FEntityRecord& Record = Records[Slot];
 	Record.Parent = Parent;
 	int32& First = Parent == INDEX_NONE ? FirstRoot : Records[Parent].FirstChild;
@@ -704,10 +718,10 @@ void FEntityMetaDataStore::Link(int32 Parent, int32 Slot)
 		++RootCount;
 	}
 
-	ForEachAbsentAncestor(Slot, [this, Slot](const FSoftObjectPath& AncestorPath)
+	for (const FSoftObjectPath& AncestorPath : AbsentAncestors)
 	{
 		RecordsByAbsentAncestor.Add(AncestorPath, Slot);
-	});
+	}
 }
 
 void FEntityMetaDataStore::Unlink(int32 Slot)
@@ -785,14 +799,17 @@ void FEntityMetaDataStore::AdoptDescendants(int32 Slot, FEntityMetaDataChanges* 
 	}
 }
 
-int32 FEntityMetaDataStore::FindNearestAncestor(const FSoftObjectPath& Path) const
+int32 FEntityMetaDataStore::FindNearestAncestor(const FSoftObjectPath& Path, TArray<FSoftObjectPath, TInlineAllocator<4>>& OutAbsentAncestors) const
 {
-	for (FSoftObjectPath OuterPath = GetOuterPath(Path); !OuterPath.IsNull(); OuterPath = GetOuterPath(OuterPath))
+	// The same outers ForEachAbsentAncestor visits once the record is linked under the result
+	OutAbsentAncestors.Reset();
+	for (FSoftObjectPath OuterPath = GetOuterPath(Path); !OuterPath.IsNull(); OuterPath = GetOuterPath(OutAbsentAncestors.Last()))
 	{
 		if (const int32* Found = IndexByPath.Find(OuterPath))
 		{
 			return *Found;
 		}
+		OutAbsentAncestors.Add(MoveTemp(OuterPath));
 	}
 	return INDEX_NONE;
 }
@@ -1138,7 +1155,7 @@ SIZE_T FEntityMetaDataStore::GetAllocatedSize() const
 		+ IndexByPath.GetAllocatedSize() + RecordsByAbsentAncestor.GetAllocatedSize() + UnresolvedObjectPaths.GetAllocatedSize();
 	for (const FEntityRecord& Record : Records)
 	{
-		Size += Record.Metadata.GetAllocatedSize() + Record.Path.GetSubPathString().GetAllocatedSize();
+		Size += Record.Metadata.GetAllocatedSize() + Record.Path.GetSubPathUtf8String().GetAllocatedSize();
 	}
 	for (const TPair<uint32, TSet<int32>>& Pair : RecordsByPackage)
 	{

@@ -406,6 +406,70 @@ namespace EntityMetaDataTests
 				TestStoreInvariants(Store);
 			});
 
+			// A listener only adds announcements: the store and the reported changes are the same without one
+			It("BuildsTheSameStoreWithOrWithoutAListener", [this]()
+			{
+				// X arrives before its ancestors, then the world package takes it over and lists A twice; N comes last
+				FPackageContents External = MakeContents(ExternalPackage);
+				AddMetadata(AddEntity(External, XPath, /*bExternalPackage*/ true), MakeTransformMetadata(MakeTranslation(5.0)));
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, BPath);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), MakeTransformMetadata(MakeTranslation(1.0)));
+				AddMetadata(AddEntity(World, APath), MakeTransformMetadata(MakeTranslation(2.0)));
+				AddMetadata(AddEntity(World, XPath), MakeTransformMetadata(MakeTranslation(6.0)));
+				FPackageContents Other = MakeContents(TEXT("/Temp/EntityMetaDataTest/N"));
+				AddEntity(Other, NXPath, /*bExternalPackage*/ true);
+				AddEntity(Other, NPath, /*bExternalPackage*/ true);
+
+				FEntityMetaDataStore Silent;
+				FEntityMetaDataStore Listened;
+				int32 NumAnnounced = 0;
+				Listened.OnChanging().AddLambda([&NumAnnounced](const FEntityMetaDataStore&, const FEntityMetaDataPendingChanges&)
+				{
+					++NumAnnounced;
+				});
+				for (const FPackageContents* Contents : { &External, &World, &Other })
+				{
+					FEntityMetaDataChanges SilentChanges;
+					FEntityMetaDataChanges ListenedChanges;
+					Silent.ApplyPackage(*Contents, &SilentChanges);
+					Listened.ApplyPackage(*Contents, &ListenedChanges);
+					const FString Package = Contents->PackageName.ToString();
+					TestEqual(*(TEXT("Same added ids: ") + Package), SilentChanges.Added, ListenedChanges.Added);
+					TestEqual(*(TEXT("Same updated ids: ") + Package), SilentChanges.Updated, ListenedChanges.Updated);
+					TestEqual(*(TEXT("Same reparented ids: ") + Package), SilentChanges.Reparented, ListenedChanges.Reparented);
+					TestTrue(*(TEXT("Nothing removed: ") + Package), SilentChanges.Removed.IsEmpty() && ListenedChanges.Removed.IsEmpty());
+				}
+				TestTrue(TEXT("The listened store announced its changes"), NumAnnounced > 0);
+
+				TestEqual(TEXT("Same number of entities"), Silent.Num(), Listened.Num());
+				TestEqual(TEXT("Same number of roots"), Silent.NumRoots(), Listened.NumRoots());
+				for (const TCHAR* Path : { LevelPath, APath, BPath, XPath, NPath, NXPath })
+				{
+					const FEntityMetaDataId SilentId = Silent.FindEntity(FSoftObjectPath(Path));
+					const FEntityMetaDataId ListenedId = Listened.FindEntity(FSoftObjectPath(Path));
+					if (!TestTrue(*FString::Printf(TEXT("%s is in both"), Path), SilentId.IsSet() && ListenedId.IsSet()))
+					{
+						continue;
+					}
+					TestEqual(*FString::Printf(TEXT("Same id for %s"), Path), SilentId, ListenedId);
+					TestEqual(*FString::Printf(TEXT("Same parent for %s"), Path), Silent.GetParent(SilentId), Listened.GetParent(ListenedId));
+					TestEqual(*FString::Printf(TEXT("Same package for %s"), Path), Silent.GetPackageName(SilentId), Listened.GetPackageName(ListenedId));
+					TestEqual(*FString::Printf(TEXT("Same transform for %s"), Path), GetTranslation(Silent, SilentId), GetTranslation(Listened, ListenedId));
+				}
+				TestEqual(TEXT("The first A wins"), GetTranslation(Silent, Silent.FindEntity(FSoftObjectPath(APath))), 1.0);
+				TestEqual(TEXT("The world package took X over"), Silent.GetPackageName(Silent.FindEntity(FSoftObjectPath(XPath))), FName(WorldPackage));
+				TestEqual(TEXT("X under A"), Silent.GetParent(Silent.FindEntity(FSoftObjectPath(XPath))), Silent.FindEntity(FSoftObjectPath(APath)));
+				TestEqual(TEXT("NX under N"), Silent.GetParent(Silent.FindEntity(FSoftObjectPath(NXPath))), Silent.FindEntity(FSoftObjectPath(NPath)));
+
+				TArray<FEntityMetaDataDiff> Diffs;
+				CompareStores(Silent, Listened, FCompareOptions(), Diffs);
+				TestEqual(TEXT("CompareStores finds no difference"), Diffs.Num(), 0);
+				TestStoreInvariants(Silent);
+				TestStoreInvariants(Listened);
+			});
+
 			It("UpdatesChangedEntitiesInPlace", [this]()
 			{
 				FPackageContents World = MakeContents(WorldPackage);

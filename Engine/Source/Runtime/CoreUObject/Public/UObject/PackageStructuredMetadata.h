@@ -78,14 +78,21 @@ public:
 		return Read(ObjectPath, TBaseStructure<T>::Get(), &OutValue, OutUnresolvedObjectPaths);
 	}
 
+	/**
+	 * Reads the payload of GetEntries()[EntryIndex] into OutMemory, an instance of its Struct. False if the reader is not open, the
+	 * index is out of range, OutMemory is null, the struct is unknown or the payload is corrupt.
+	 */
+	COREUOBJECT_API bool ReadEntry(int32 EntryIndex, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths = nullptr) const;
+
 private:
-	const FEntry* FindEntry(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const;
+	int32 FindEntryIndex(const FSoftObjectPath& ObjectPath, const UScriptStruct* Struct) const;
+	bool ReadEntryInto(int32 EntryIndex, void* OutMemory, TArray<FSoftObjectPath>* OutUnresolvedObjectPaths) const;
 
 	FArchive* Archive = nullptr;
 	TUniquePtr<FIndex> Index;
 	TArray<FEntryInfo> Entries;
-	/** Entry indices by object path. */
-	TMultiMap<FSoftObjectPath, int32> EntriesByObjectPath;
+	/** Entry indices by object path, built by the first read by path. */
+	mutable TMultiMap<FSoftObjectPath, int32> EntriesByObjectPath;
 	/** The linker's name map as FNames. */
 	TArray<FName> LinkerNames;
 };
