@@ -28,10 +28,4 @@
     <ProjectReference Include="..\AutomationUtils\AutomationUtils.Automation.csproj" />
     <ProjectReference Include="..\Apple\Apple.Automation.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="System.Resources.Extensions" />
-    <!-- Required by Ionic.Zip.Reduced -->
-    <PackageReference Include="System.Security.Permissions" />
-    <PackageReference Include="System.Drawing.Common" />
-  </ItemGroup>
 </Project>
