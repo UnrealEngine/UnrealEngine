@@ -27,7 +27,8 @@ placeholders until more hardware is measured.
 
 The desktop tier (`SP_WEBGPU_SM5`, with Lumen) is experimental and not part of Preview 1: the page never picks it, and
 `?tier=desktop` runs it only on a stage cooked with `bTargetDesktopTier=True` and a GPU with subgroups, clip distances
-and texture-formats-tier2.
+and texture-formats-tier2. It never runs in a Linux browser: Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of its
+GPU process on each indirect compute dispatch, which halved the tier's frame rate, so Linux gets a mobile tier.
 
 | Rendering feature | Web (every tier) |
 |---|---|

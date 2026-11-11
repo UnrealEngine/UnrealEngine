@@ -17,7 +17,6 @@
 #include "../ForwardShadowingCommon.ush"
 #include "../LightDataUniforms.ush"
 #include "SurfaceCache/LumenSurfaceCache.ush"
-
 #if LIGHT_FUNCTION
 	#include "/Engine/Generated/Material.ush"
 	#include "../LightFunctionCommon.ush"
@@ -84,8 +83,8 @@ void LumenSceneDirectLightingShadowMaskFromLightAttenuationCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	// The slot's group count (light tiles x groups per light tile) bounds the groups with work, whether the dispatch is
-	// indirect (wrapped or not) or the web tier's direct dispatch of an upper bound
+	// The slot's group count (light tiles x groups per light tile) bounds the groups with work, whether the indirect
+	// dispatch is wrapped or not
 	uint SlotIndex = bUseLightTilesPerLightType != 0 && LIGHT_TYPE > 0 ? LIGHT_TYPE - 1 : NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
 	const uint LinearGroupId = GetLightTileSlotLinearGroupId(GroupId, SlotIndex);
 	if (LinearGroupId == 0xFFFFFFFFu)

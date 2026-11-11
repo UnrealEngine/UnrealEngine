@@ -10,7 +10,6 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "LumenRadianceCache.h"
 #include "LumenSceneLighting.h"
-#include "LumenWebDirectDispatch.h"
 #include "LumenTracingUtils.h"
 #include "LumenHardwareRayTracingCommon.h"
 #include "BlueNoise.h"
@@ -286,7 +285,6 @@ class FBuildRadiosityTilesCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
@@ -367,7 +365,6 @@ class FLumenRadiosityDistanceFieldTracingCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenCardTracingParameters, TracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
@@ -466,7 +463,6 @@ class FLumenRadiositySpatialFilterProbeRadiance : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
@@ -512,7 +508,6 @@ class FLumenRadiosityConvertToSH : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -541,7 +536,6 @@ class FLumenRadiosityIntegrateCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
@@ -717,12 +711,6 @@ void LumenRadiosity::AddRadiosityPass(
 	const uint32 CardTileSizeInProbes = Lumen::CardTileSize / RadiosityFrameTemporaries.ProbeSpacing;
 	const uint32 RadiosityTileSizeInProbes = RadiosityTileSize / RadiosityFrameTemporaries.ProbeSpacing;
 
-	// CPU upper bounds of the radiosity indirect arguments (LumenRadiosityIndirectArgsCS), for the direct dispatches on web shader
-	// platforms: a view has at most MaxRadiosityTiles radiosity tiles (its section of RadiosityTiles), each of
-	// RadiosityTileSizeInProbes^2 probes of HemisphereProbeResolution^2 traces
-	const uint64 WebDirectDispatchMaxProbes = (uint64)MaxRadiosityTiles * FMath::Square<uint64>(RadiosityTileSizeInProbes);
-	const uint64 WebDirectDispatchMaxTraces = WebDirectDispatchMaxProbes * FMath::Square<uint64>(RadiosityFrameTemporaries.HemisphereProbeResolution);
-
 	// Setup common radiosity tracing parameters
 	FLumenRadiosityTexelTraceParameters RadiosityTexelTraceParameters;
 	{
@@ -781,19 +769,14 @@ void LumenRadiosity::AddRadiosityPass(
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FBuildRadiosityTilesCS>();
 
-		// SetCardPageIndexIndirectArgsCS writes 4 groups per card page index. BuildCardsUpdateList adds a page only while its tiles
-		// fit in MaxUpdateTiles (a page has at least one tile), and at most one index per element of CardPageIndexData
-		const uint64 MaxCardPagesToUpdate = FMath::Min<uint64>(CardUpdateContext.MaxUpdateTiles, CardUpdateContext.CardPageIndexData->Desc.NumElements);
-
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("BuildRadiosityTiles"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			CardUpdateContext.DispatchCardPageIndicesIndirectArgs,
-			FLumenCardUpdateContext::EIndirectArgOffset::ThreadPerTile,
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(4 * MaxCardPagesToUpdate), 1, 1));
+			FLumenCardUpdateContext::EIndirectArgOffset::ThreadPerTile);
 	}
 
 	// Setup indirect args for future passes
@@ -899,10 +882,7 @@ void LumenRadiosity::AddRadiosityPass(
 			PermutationVector.Set<FLumenRadiosityDistanceFieldTracingCS::FProbeOcclusion>(RadiosityFrameTemporaries.bUseProbeOcclusion);
 			auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiosityDistanceFieldTracingCS>(PermutationVector);
 
-			// NumTracesDiv32 or NumTracesDiv64 groups, matching the FThreadGroupSize32 permutation
-			const uint64 WebDirectDispatchMaxTracingGroups = FMath::DivideAndRoundUp<uint64>(WebDirectDispatchMaxTraces, Lumen::UseThreadGroupSize32() ? 32 : 64);
-
-			LumenWebDirectDispatch::AddPass(
+			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("DistanceFieldTracing %ux%u probes at %u spacing",
 					RadiosityFrameTemporaries.HemisphereProbeResolution,
@@ -912,8 +892,7 @@ void LumenRadiosity::AddRadiosityPass(
 				ComputeShader,
 				PassParameters,
 				RadiosityIndirectArgs,
-				(uint32)(Lumen::UseThreadGroupSize32() ? ERadiosityIndirectArgs::NumTracesDiv32 : ERadiosityIndirectArgs::NumTracesDiv64) + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
-				FIntVector(LumenWebDirectDispatch::ToGroupCount(WebDirectDispatchMaxTracingGroups), 1, 1));
+				(uint32)(Lumen::UseThreadGroupSize32() ? ERadiosityIndirectArgs::NumTracesDiv32 : ERadiosityIndirectArgs::NumTracesDiv64) + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters));
 		}
 	}
 
@@ -947,16 +926,14 @@ void LumenRadiosity::AddRadiosityPass(
 			PermutationVector.Set<FLumenRadiositySpatialFilterProbeRadiance::FKernelSize>(FMath::Clamp<int32>(GLumenRadiositySpatialFilterProbesKernelSize, 0, 2));
 			auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiositySpatialFilterProbeRadiance>(PermutationVector);
 
-			// NumTracesDiv64 groups
-			LumenWebDirectDispatch::AddPass(
+			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("SpatialFilterProbes"),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				RadiosityIndirectArgs,
-				(uint32)ERadiosityIndirectArgs::NumTracesDiv64 + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
-				FIntVector(LumenWebDirectDispatch::ToGroupCount(FMath::DivideAndRoundUp<uint64>(WebDirectDispatchMaxTraces, 64)), 1, 1));
+				(uint32)ERadiosityIndirectArgs::NumTracesDiv64 + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters));
 		}
 
 		RadiosityTexelTraceParameters.TraceRadianceAtlas = FilteredTraceRadianceAtlas;
@@ -981,16 +958,14 @@ void LumenRadiosity::AddRadiosityPass(
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiosityConvertToSH>();
 
-		// ThreadPerProbe: DivideAndRoundUp64(NumProbes) groups
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("ConvertToSH"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			RadiosityIndirectArgs,
-			(uint32)ERadiosityIndirectArgs::ThreadPerProbe + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters),
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(FMath::DivideAndRoundUp<uint64>(WebDirectDispatchMaxProbes, 64)), 1, 1));
+			(uint32)ERadiosityIndirectArgs::ThreadPerProbe + OriginIndex * (uint32)ERadiosityIndirectArgs::MAX * sizeof(FRHIDispatchIndirectParameters));
 	}
 
 	FRDGTextureUAVRef RadiosityAtlasUAV = GraphBuilder.CreateUAV(FrameTemporaries.IndirectLightingAtlas, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -1018,16 +993,14 @@ void LumenRadiosity::AddRadiosityPass(
 		PermutationVector.Set<FLumenRadiosityIntegrateCS::FTemporalAccumulation>(LumenRadiosity::UseTemporalAccumulation());
 		auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiosityIntegrateCS>(PermutationVector);
 
-		// One group per card tile, at most the CardTiles element count
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("Integrate"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchCardTilesIndirectArgs,
-			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile,
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(CardTiles->Desc.NumElements), 1, 1));
+			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
 	}
 
 	// Note: extracting source TraceRadianceAtlas and not the filtered one

@@ -213,6 +213,17 @@ namespace
 	int32 GWebGPURequestThrew = 0;
 	ANSICHAR GWebGPURequestThrowReason[512] = {};
 }
+
+// Whether the game runs in a desktop Linux browser: a Linux user agent that is not Android or ChromeOS, and, where Chromium gives
+// one, a platform hint that agrees (the page's onLinux, wasm-compat.js). The navigator of a Worker has both
+EM_JS(int, WebGPUIsLinuxBrowser, (), {
+	var Ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+	if (!/Linux/.test(Ua) || /Android|CrOS/.test(Ua)) {
+		return 0;
+	}
+	var Hint = navigator.userAgentData && navigator.userAgentData.platform;
+	return !Hint || Hint === 'Linux' ? 1 : 0;
+});
 #else
 static int WebGPUAdapterHasInfo()
 {
@@ -220,6 +231,11 @@ static int WebGPUAdapterHasInfo()
 }
 static void WebGPURequestEnter(int)
 {
+}
+// A native Dawn run is not a browser
+static int WebGPUIsLinuxBrowser()
+{
+	return 0;
 }
 #endif
 
@@ -1589,9 +1605,15 @@ void FWebGPUDynamicRHI::Init()
 
 	// Why the running tier runs, for the tier line below
 	FString TierReason;
-	// The desktop tier, when asked for (WebGPUWantsDesktopTier) and the device has it; otherwise the
-	// mobile tier as before
-	if (WebGPUWantsDesktopTier())
+	// The desktop tier, when asked for (WebGPUWantsDesktopTier), outside a Linux browser and the device has it; otherwise the
+	// mobile tier as before. Not in a Linux browser: Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of its GPU process on
+	// each indirect compute dispatch, which halved the desktop tier's frame rate in Lyra, against about 9 us on Windows
+	if (WebGPUWantsDesktopTier() && WebGPUIsLinuxBrowser() != 0)
+	{
+		UE_LOGF(LogWebGPU, Warning, "-WebGPUSM5: the desktop tier does not run in a Linux browser, so the mobile tier (SP_WEBGPU_ES3_1) runs");
+		TierReason = TEXT("no desktop tier in a Linux browser");
+	}
+	else if (WebGPUWantsDesktopTier())
 	{
 		const EShaderPlatform SM5Platform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_SM5")));
 		FString Missing;
@@ -1626,8 +1648,8 @@ void FWebGPUDynamicRHI::Init()
 			// device-profile priority, so -WebGPUSM5 alone runs the tier; -dpcvars and the command line still override
 			{
 				// The command line wins: -dpcvars (DPCVars=, DPCVar=, ForceDPCVars=) is applied at device-profile init, before the
-				// RHI, at the same priority, so a cvar it names keeps its value (a test's indirect arm: -dpcvars=r.Lumen.WebDirectDispatch=0
-				// was overridden by this section)
+				// RHI, at the same priority, so a cvar it names keeps its value (a test arm's -dpcvars=r.AntiAliasingMethod=4 would
+				// otherwise be overridden by this section)
 				TSet<FString> FromCommandLine;
 				for (const TCHAR* Tag : { TEXT("DPCVars="), TEXT("DPCVar="), TEXT("ForceDPCVars=") })
 				{

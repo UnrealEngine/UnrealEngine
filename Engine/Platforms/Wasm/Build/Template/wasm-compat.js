@@ -688,10 +688,12 @@ window.ueCompat = (() => {
   // ("@nodesktop", startArgs), and forward only for a "@mobile" set
   let setNoDesktop = false;
   let setMobileOnly = false;
+  // No desktop tier in a Linux browser (the WebGPU RHI refuses it there too): Chrome on Linux (NVIDIA L4, Vulkan) spent about
+  // 1.3 ms of its GPU process on each indirect compute dispatch, which halved the tier's frame rate in Lyra
   function stageHas(stage) {
     const platforms = stage && Array.isArray(stage.shaderPlatforms) ? stage.shaderPlatforms : [];
     return {
-      sm5: !setNoDesktop && !setMobileOnly && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
+      sm5: !setNoDesktop && !setMobileOnly && !onLinux() && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
       deferred: !setMobileOnly && !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
     };
   }
@@ -771,7 +773,7 @@ window.ueCompat = (() => {
     const causes = [];
     let want = choice;
     if (want === 'desktop') {
-      if (!sm5) causes.push('this build has no desktop renderer' + (setNoDesktop ? ' for this texture set' : ''));
+      if (!sm5) causes.push(onLinux() ? 'the desktop renderer does not run in a Linux browser' : 'this build has no desktop renderer' + (setNoDesktop ? ' for this texture set' : ''));
       else if (desktopMissing.length) causes.push('the GPU lacks the desktop renderer\'s ' + desktopMissing.join(', '));
       if (!causes.length) return { tier: 'desktop', why: label };
       if (browser().name === 'Firefox') {

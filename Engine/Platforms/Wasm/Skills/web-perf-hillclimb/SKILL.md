@@ -163,7 +163,8 @@ Desktop tier at Medium 3.6 to 12.7 new-frame FPS, mobile tier at High 19.7 to 27
 presenting each frame once (a frame-gate fix), the canvas in the browser's preferred format, enough buffered occlusion
 frames for query results to arrive in time (a project setting of 2 made every query stale), translucency lighting volume
 slices drawn into one atlas pass instead of one pass per slice, and Lumen's indirect compute dispatches issued as direct
-dispatches on the web. Measured and rejected there: GPU pacing slack 1-3, fewer queue submits, deduplicated pass state,
+dispatches on the web (since removed: the per-dispatch cost was Linux's alone, about 9 us on Windows Chrome, and the
+desktop tier no longer runs in a Linux browser). Measured and rejected there: GPU pacing slack 1-3, fewer queue submits, deduplicated pass state,
 compute-pass merging, view distance, foliage, screen percentage and mobile shadow settings (all within noise).
 
 ## Report

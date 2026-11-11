@@ -2,12 +2,10 @@
 
 #include "VT/VirtualTextureFeedbackResource.h"
 
-#include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
 #include "GPUFeedbackCompaction.h"
 #include "RenderGraphUtils.h"
 #include "RenderResource.h"
-#include "RHIGlobals.h"
 #include "SceneView.h"
 #include "VT/VirtualTextureFeedbackBuffer.h"
 #include "VT/VirtualTextureScalability.h"
@@ -36,15 +34,6 @@ static FAutoConsoleVariableRef CVarVirtualTextureFeedbackCompactionFactor(
 	GVirtualTextureFeedbackCompactionFactor,
 	TEXT("A division factor to apply to the size of the virtual texture feedback compaction buffer ")
 	TEXT("to account for compaction of duplicate page ids."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackWebDirectDispatch(
-	TEXT("r.VT.FeedbackWebDirectDispatch"),
-	1,
-	TEXT("On web shader platforms, build the feedback hash table with a direct dispatch over the whole feedback buffer\n")
-	TEXT("instead of an indirect dispatch. The web GPU API validates every indirect dispatch with work of its own, and the\n")
-	TEXT("hash table shader already skips the elements past the feedback count, so the result is the same.\n")
-	TEXT("No effect on other shader platforms."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarVirtualTextureFeedbackCompaction(
@@ -198,21 +187,12 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableKeyBuffer, PF_R32_UINT), 0);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(HashTableElementCountBuffer, PF_R32_UINT), 0);
 
+	FRDGBufferRef BuildHashTableIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("VirtualTexture.BuildHashTableIndirectArgs"));
+
 	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
 
-	// On web shader platforms the hash table build is a direct dispatch over the whole feedback buffer: the shader skips the
-	// elements past the feedback count, so it does exactly the work of the indirect dispatch without the API's validation of it.
-	const FIntVector BuildHashTableDirectGroupCount = FComputeShaderUtils::GetGroupCount((int32)FeedbackBufferSize, (int32)FBuildFeedbackHashTableCS::GetGroupSize());
-	const bool bBuildHashTableDirect = IsWebGPUShaderPlatform(GShaderPlatformForFeatureLevel[FeatureLevel])
-		&& CVarVirtualTextureFeedbackWebDirectDispatch.GetValueOnRenderThread() != 0
-		&& BuildHashTableDirectGroupCount.X > 0
-		&& BuildHashTableDirectGroupCount.X <= GRHIMaxDispatchThreadGroupsPerDimension.X;
-
-	FRDGBufferRef BuildHashTableIndirectArgBuffer = bBuildHashTableDirect ? nullptr : GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("VirtualTexture.BuildHashTableIndirectArgs"));
-
 	// Set indirect dispatch arguments for hash table building.
-	if (!bBuildHashTableDirect)
 	{
 		FBuildFeedbackHashTableIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FBuildFeedbackHashTableIndirectArgsCS::FParameters>();
 
@@ -257,25 +237,13 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FBuildFeedbackHashTableCS>(PermutationVector);
 
-		if (bBuildHashTableDirect)
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("Build feedback hash table"),
-				ComputeShader,
-				PassParameters,
-				BuildHashTableDirectGroupCount);
-		}
-		else
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("Build feedback hash table"),
-				ComputeShader,
-				PassParameters,
-				BuildHashTableIndirectArgBuffer,
-				0);
-		}
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("Build feedback hash table"),
+			ComputeShader,
+			PassParameters,
+			BuildHashTableIndirectArgBuffer,
+			0);
 	}
 
 	// Compact hash table into an array of unique feedback elements.
