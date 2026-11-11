@@ -18,6 +18,7 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "NativeInputVariableTestTypes.h"
+#include "ObjectTools.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
@@ -137,6 +138,10 @@ namespace UE::UAF::Tests::SharedVariableReferences
 TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 {
 	TArray<UObject*> OpenedAssets;
+
+	// The factories create standalone assets, so garbage collection alone never frees them
+	TArray<UObject*> CreatedAssets;
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
 	BEFORE_EACH()
@@ -152,6 +157,14 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 			AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
 		}
 		OpenedAssets.Reset();
+
+		// Reverse creation order deletes importers before the assets they import
+		for (int32 Index = CreatedAssets.Num() - 1; Index >= 0; --Index)
+		{
+			ObjectTools::DeleteSingleObject(CreatedAssets[Index]);
+		}
+		CreatedAssets.Reset();
+
 		UE::UAF::Tests::FUtils::CleanupAfterTests();
 	}
 
@@ -161,6 +174,7 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		UUAFSystem* System = Cast<UUAFSystem>(Created);
 		if (System != nullptr)
 		{
+			CreatedAssets.Add(System);
 			System->SetFlags(RF_Transactional);
 			AssetEditorSubsystem->OpenEditorForAsset(System);
 			OpenedAssets.Add(System);
@@ -177,6 +191,10 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 		{
 			return nullptr;
 		}
+
+		// Tracked before anything can fail, so an early return still cleans it up
+		CreatedAssets.Add(SharedVariables);
+
 		SharedVariables->SetFlags(RF_Transactional);
 		for (const FName VariableName : InFloatVariableNames)
 		{
@@ -356,6 +374,7 @@ TEST_CLASS(FSharedVariableReferenceTests, "Animation.UAF.Functional")
 			TEXT("ST_ImportsSystem"));
 		UAnimNextStateTree* StateTree = Cast<UAnimNextStateTree>(Created);
 		ASSERT_THAT(IsNotNull(StateTree));
+		CreatedAssets.Add(StateTree);
 		ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(StateTree, System), TEXT("A UAF State Tree can reference a UAF System")));
 		UUAFTestBlueprintLibrary::RecompileVM(StateTree);
 		ASSERT_THAT(IsTrue(IsVisibleFrom(StateTree, TEXT("isMoving"), System)));
