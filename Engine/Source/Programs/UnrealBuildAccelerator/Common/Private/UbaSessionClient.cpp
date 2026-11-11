@@ -346,6 +346,9 @@ namespace uba
 			destFile.Append(p);
 		}
 
+		if (IsWindows && isAbsolute) // Dlls with same name can be loaded from different dirs by full path, keep them apart by content
+			return WriteBinFile(out, destFile, newKey, CasKeyString(newKey), fileAttributes);
+
 		StringBuffer<> applicationDirLower;
 		applicationDirLower.Append(applicationDir).MakeLower();
 		KeyToString keyStr(ToStringKey(applicationDirLower));
@@ -646,7 +649,7 @@ namespace uba
 		return m_environmentVariables;
 	}
 
-	bool SessionClient::WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes)
+	bool SessionClient::WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const StringView& applicationDir, u32 fileAttributes)
 	{
 		UBA_ASSERT(fileAttributes);
 

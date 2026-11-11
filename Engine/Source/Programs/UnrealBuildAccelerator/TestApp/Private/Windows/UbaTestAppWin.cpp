@@ -98,6 +98,14 @@ static int VRunVerb(const wchar_t* arg)
 	if (VEq(arg,nL,L"rmdir"))    return RemoveDirectoryW(v) ? 0 : VErr(L"rmdir %s", v);
 	if (VEq(arg,nL,L"unlink"))   return DeleteFileW(v) ? 0 : VErr(L"unlink %s", v);
 	if (VEq(arg,nL,L"shelldelete")) return VShellDelete(v);
+	if (VEq(arg,nL,L"loadlib")) // loadlib=path,expected TimeDateStamp
+	{
+		wchar_t p[512], ts[64]; VSplit(v, p, 512, ts, 64);
+		HMODULE m = LoadLibraryW(p);
+		if (!m) return VErr(L"loadlib %s", p);
+		DWORD got = ((IMAGE_NT_HEADERS*)((BYTE*)m + ((IMAGE_DOS_HEADER*)m)->e_lfanew))->FileHeader.TimeDateStamp;
+		return got == (DWORD)_wtoi(ts) ? 0 : VErr(L"loadlib %s timestamp got=%u want=%s", p, got, ts);
+	}
 	if (VEq(arg,nL,L"touch"))
 	{
 		HANDLE h = CreateFileW(v, GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);

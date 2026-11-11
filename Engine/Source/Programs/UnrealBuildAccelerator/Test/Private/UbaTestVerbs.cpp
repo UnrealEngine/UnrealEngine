@@ -197,6 +197,51 @@ namespace uba
 #else
 	// Rooted (\x) and drive relative (X:x) paths resolve against the virtual working dir like Windows does, and directory handles report their name
 	VN(WinPathTypes,            TC("mkdir=wpt write=wpt/f.txt,x winpaths=wpt"), TC("winpaths=wpt"))
+
+	// Two different dlls with the same name loaded by full path from different dirs must not end up as the same file on the remote
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, SameNameDllDifferentDirs)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& rp, uintptr_t)
+	{
+		StringBuffer<> verbs[2];
+		for (u32 i = 1; i <= 2; ++i)
+		{
+			// Minimal dll without imports and entry point. TimeDateStamp is what makes the two differ
+			alignas(tchar) u8 image[0x400] = {};
+			auto& dos = *(IMAGE_DOS_HEADER*)image;
+			dos.e_magic = IMAGE_DOS_SIGNATURE;
+			dos.e_lfanew = sizeof(dos);
+			auto& nt = *(IMAGE_NT_HEADERS64*)(image + sizeof(dos));
+			nt.Signature = IMAGE_NT_SIGNATURE;
+			nt.FileHeader.Machine = IsHostArm ? IMAGE_FILE_MACHINE_ARM64 : IMAGE_FILE_MACHINE_AMD64;
+			nt.FileHeader.NumberOfSections = 1;
+			nt.FileHeader.TimeDateStamp = i;
+			nt.FileHeader.SizeOfOptionalHeader = sizeof(nt.OptionalHeader);
+			nt.FileHeader.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE | IMAGE_FILE_LARGE_ADDRESS_AWARE | IMAGE_FILE_DLL;
+			auto& opt = nt.OptionalHeader;
+			opt.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+			opt.ImageBase = 0x230000000;
+			opt.SectionAlignment = 0x1000;
+			opt.FileAlignment = 0x200;
+			opt.MajorOperatingSystemVersion = opt.MajorSubsystemVersion = 6;
+			opt.SizeOfImage = 0x2000;
+			opt.SizeOfHeaders = 0x200;
+			opt.Subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI;
+			opt.DllCharacteristics = IMAGE_DLLCHARACTERISTICS_NX_COMPAT;
+			opt.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
+			auto& section = *IMAGE_FIRST_SECTION(&nt);
+			memcpy(section.Name, ".rdata", 6);
+			section.Misc.VirtualSize = section.SizeOfRawData = 0x200;
+			section.VirtualAddress = 0x1000;
+			section.PointerToRawData = 0x200;
+			section.Characteristics = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
+
+			StringBuffer<> dll;
+			CHECK_TRUE(CreateTestFile(dll, logger, ToView(wd), i == 1 ? TCV("dir1/same.dll") : TCV("dir2/same.dll"), StringView((const tchar*)image, sizeof(image)/sizeof(tchar))));
+			verbs[i - 1].Append(TCV("loadlib=")).Append(dll).Append(',').AppendValue(i);
+		}
+		for (auto& verb : verbs) // Separate process per dll
+			CHECK_TRUE(RunV(logger, wd, rp, verb.data));
+		return true;
+	}
 #endif
 	VN(ReadAfterRename,         TC("write=r1.txt,one rename=r1.txt,r2.txt read=r2.txt,one rename=r2.txt,r3.txt read=r3.txt,one"))
 	// AOSP sbox pattern: parent dirs created in-process were never materialized on host before rename → MoveFile RPC ENOENT-asserts in UbaFile.cpp:954.
