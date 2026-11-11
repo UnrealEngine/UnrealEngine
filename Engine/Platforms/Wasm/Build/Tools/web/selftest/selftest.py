@@ -6,7 +6,8 @@ result_v1.py and markers.py end to end in headless Chrome with --disable-gpu.
 Cases: a boot run with the engine markers; a cold+warm pair on one origin; the older spellings (?legacy=1: UE_BOOT, HARNESS
 READY, HARNESS EXIT, LOADTIME); a run the harness stops by stop_after_ready from a project fixtures file; a hard reload
  that must reach READY again; and three failures that must fail
-with the right reason and exit code (WebGPU error, UE_RUN DONE 1, an abort). Needs Python 3.10+, Playwright and Chrome.
+with the right reason and exit code (WebGPU error, UE_RUN DONE 1, an abort). Before the browser cases, encoding_selftest.py
+checks serve.py's Brotli negotiation over HTTP (--only encoding runs it alone). Needs Python 3.10+, Playwright and Chrome.
 """
 
 from __future__ import annotations
@@ -95,6 +96,19 @@ def main(argv=None) -> int:
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="ue59-web-selftest-"))
     out.mkdir(parents=True, exist_ok=True)
     summary, failed = [], 0
+    if not args.only or "encoding" in args.only.split(","):
+        # serve.py's Brotli negotiation (Accept-Encoding tokens and q-values), over HTTP without a browser
+        try:
+            done = subprocess.run([sys.executable, str(HERE / "encoding_selftest.py")], capture_output=True, text=True,
+                                  timeout=120)
+            ok = done.returncode == 0
+            fails = "; ".join(l for l in done.stdout.splitlines() if l.startswith("FAIL "))
+            detail = f"exit {done.returncode}: {fails or done.stderr.strip()[-300:]}"
+        except subprocess.TimeoutExpired:
+            ok, detail = False, "no answer within 120 s"
+        failed += not ok
+        summary.append(f"{'encoding':12} {'PASS' if ok else 'FAIL ' + detail}")
+        print(summary[-1], flush=True)
     for name, extra, want, checks in CASES:
         if args.only and name not in args.only.split(","):
             continue
