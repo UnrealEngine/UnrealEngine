@@ -16,7 +16,7 @@ static FFakeGenericManifestReader MakeGeneratedManifest()
 	FFakeGenericManifestReader Manifest;
 	Manifest.ActionIsByAI = { true };
 	Manifest.ActionData.SoftwareAgent = TEXT("epic-genmedia: Gemini 3 Pro Image (GenMedia) 1");
-	Manifest.ActionData.Parameters.Emplace(TEXT("com.merlin.prompt"), TEXT("A chair on a white background."));
+	Manifest.ActionData.Parameters.Emplace(TEXT("com.epicgames.unrealcanvas.prompt"), TEXT("A chair on a white background."));
 	return Manifest;
 }
 }
@@ -33,7 +33,7 @@ bool FProvenanceDescribeToolAndParametersTest::RunTest(const FString& Parameters
 	if (TestEqual(TEXT("Detail lines"), Text.Detail.Num(), 2))
 	{
 		TestEqual(TEXT("Tool"), Text.Detail[0], FString(TEXT("Tool: epic-genmedia: Gemini 3 Pro Image (GenMedia) 1")));
-		TestEqual(TEXT("Parameter"), Text.Detail[1], FString(TEXT("com.merlin.prompt: A chair on a white background.")));
+		TestEqual(TEXT("Parameter"), Text.Detail[1], FString(TEXT("com.epicgames.unrealcanvas.prompt: A chair on a white background.")));
 	}
 	return true;
 }
