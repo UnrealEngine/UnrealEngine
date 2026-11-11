@@ -31,6 +31,12 @@ namespace TransformableHandleUtils
 	 */
 	CONSTRAINTS_API void MarkComponentForEvaluation(const USceneComponent* InSceneComponent, const bool bRecursive = false);
 
+	/**
+	 * Mark the skeletal mesh components a constraint parent depends on for animation evaluation.
+	 * Component handles mark their target and its attach parents, other handles only their target's attach parents.
+	 */
+	CONSTRAINTS_API void MarkParentForEvaluation(const UTransformableHandle* InParentHandle);
+
 	UE_DEPRECATED(5.8, "Use TransformableHandleUtils::EvaluateGlobalTransform instead")
 	CONSTRAINTS_API FTransform GetGlobalTransform(USceneComponent* InSceneComponent, const FName InSocketName);
 	
