@@ -1,0 +1,93 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+bool SolvePCGMaterialCacheUVToSurface(FMaterialCacheField Field, uint TagOffset, float MipLevel, float2 TargetUV, inout FDFVector3 Position)
+{
+	const float DeterminantMin    = 1e-30f;
+	const float NormalLengthSqMin = 0.5f;
+
+	for (uint Iteration = 0u; Iteration < MaxIterations; Iteration++)
+	{
+		// Left the field?
+		float2 UV = SampleMaterialCacheFieldUVAnalytic(Field, Position);
+		if (IsMaterialCacheFieldUVMiss(UV))
+		{
+			return false;
+		}
+
+		// Nothing resident?
+		float2 PhysicalUV;
+		if (!GetPCGMaterialCachePhysicalUV(TagOffset, MipLevel, UV, PhysicalUV))
+		{
+			return false;
+		}
+
+		// Unwritten texel?
+		const float3 Normal = SamplePCGMaterialCacheGeometricNormal(PhysicalUV);
+		if (!(dot(Normal, Normal) > NormalLengthSqMin))
+		{
+			return false;
+		}
+
+		// Onto the cached surface
+		const float Distance = GetMaterialCacheSurfaceDistance(Field, Position, UV, Normal, SamplePCGMaterialCachePackedPlane(PhysicalUV), 0.0f);
+		if (!isfinite(Distance))
+		{
+			return false;
+		}
+
+		Position = DFFastAdd(Position, -Normal * Distance);
+
+		UV = SampleMaterialCacheFieldUVAnalytic(Field, Position);
+		if (IsMaterialCacheFieldUVMiss(UV))
+		{
+			return false;
+		}
+
+		// Close enough?
+		const float2 Residual = TargetUV - UV;
+		if (all(abs(Residual) <= UVTolerance) && abs(Distance) <= Tolerance)
+		{
+			return true;
+		}
+
+		// UV Jacobian along the surface
+		float3 TangentU;
+		float3 TangentV;
+		MaterialCacheTangentFrame(Normal, TangentU, TangentV);
+
+		const float2 UVAlongU = SampleMaterialCacheFieldUVAnalytic(Field, DFFastAdd(Position, TangentU * StepSize));
+		const float2 UVAlongV = SampleMaterialCacheFieldUVAnalytic(Field, DFFastAdd(Position, TangentV * StepSize));
+		if (IsMaterialCacheFieldUVMiss(UVAlongU) || IsMaterialCacheFieldUVMiss(UVAlongV))
+		{
+			return false;
+		}
+
+		const float2 DerivativeU = (UVAlongU - UV) / StepSize;
+		const float2 DerivativeV = (UVAlongV - UV) / StepSize;
+		const float  Determinant = DerivativeU.x * DerivativeV.y - DerivativeV.x * DerivativeU.y;
+
+		// Degenerate?
+		if (abs(Determinant) < DeterminantMin)
+		{
+			return false;
+		}
+
+		// Newton step, clamped
+		float2 Step = float2(
+			DerivativeV.y * Residual.x - DerivativeV.x * Residual.y,
+			DerivativeU.x * Residual.y - DerivativeU.y * Residual.x
+		) / Determinant;
+
+		// Blown up?
+		if (!all(isfinite(Step)))
+		{
+			return false;
+		}
+
+		Step *= min(1.0f, MaxStep / max(length(Step), DeterminantMin));
+		Position = DFFastAdd(Position, TangentU * Step.x + TangentV * Step.y);
+	}
+
+	return false;
+}

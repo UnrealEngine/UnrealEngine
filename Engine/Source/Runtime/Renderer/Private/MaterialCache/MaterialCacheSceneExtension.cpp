@@ -8,6 +8,7 @@
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheField.h"
 #include "MaterialCache/MaterialCacheFieldProvider.h"
+#include "MaterialCache/MaterialCacheFieldParameters.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "ShaderParameterMacros.h"
@@ -23,28 +24,6 @@ IMPLEMENT_SCENE_EXTENSION(FMaterialCacheSceneExtension);
 
 DECLARE_MEMORY_STAT(TEXT("Scene primitives"), STAT_MaterialCacheCpu_ScenePrimitives, STATGROUP_MaterialCacheCPU);
 DECLARE_MEMORY_STAT(TEXT("Scene field tree"), STAT_MaterialCacheCpu_SceneFieldTree, STATGROUP_MaterialCacheCPU);
-
-BEGIN_SHADER_PARAMETER_STRUCT(FMaterialCacheFieldParameters, RENDERER_API)
-	/** Local field data*/
-	SHADER_PARAMETER_TEXTURE(Texture3D<float4>, FieldAtlas)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldEntries)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldMomentsBlocks)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldMoments)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, FieldOccupancyMips)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldLeafSlots)
-	SHADER_PARAMETER(FVector3f, FieldInvAtlasSize)
-
-	/** Global field data*/
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint4>, FieldGlobalGrid)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint>, FieldGlobalGridNodes)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldGlobalGridContests)
-	SHADER_PARAMETER_SRV(StructuredBuffer<uint2>, FieldGlobalGridLeaves)
-	SHADER_PARAMETER(FVector3f, FieldGlobalGridOriginHigh)
-	SHADER_PARAMETER(FVector3f, FieldGlobalGridOriginLow)
-	SHADER_PARAMETER(float, FieldGlobalGridInvCellSize)
-	SHADER_PARAMETER(uint32, FieldGlobalGridResolution)
-	SHADER_PARAMETER(uint32, FieldGlobalGridSlotsPerCellLog2)
-END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FMaterialCacheFieldParameters, MaterialCacheField, RENDERER_API)
 
@@ -80,6 +59,11 @@ static void GetDefaultMaterialCacheFieldParameters(FMaterialCacheFieldParameters
 }
 
 IMPLEMENT_SCENE_UB_STRUCT(FMaterialCacheFieldParameters, MaterialCacheField, GetDefaultMaterialCacheFieldParameters);
+
+void GetMaterialCacheFieldParameters(FMaterialCacheFieldParameters& OutParameters)
+{
+	GetMaterialCacheFieldParameters(FMaterialCacheFieldProvider::Get().GetBindingData(), FMaterialCacheGlobalFieldGridBindingData(), OutParameters);
+}
 
 static TSharedPtr<const FMaterialCacheFieldData> GetPrimitiveMaterialCacheField(const FPrimitiveSceneProxy* Proxy)
 {

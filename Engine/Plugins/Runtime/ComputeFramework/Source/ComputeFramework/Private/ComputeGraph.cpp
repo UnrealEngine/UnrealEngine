@@ -1141,7 +1141,8 @@ FString UComputeGraph::BuildKernelSource(
 	FString& OutHashKey,
 	TMap<FString, FString>& OutGeneratedSources,
 	FComputeKernelDefinitionSet& OutDefinitionSet,
-	FComputeKernelPermutationVector& OutPermutationVector) const
+	FComputeKernelPermutationVector& OutPermutationVector,
+	TSet<const FShaderParametersMetadata*>& OutUniformBuffers) const
 {
 	FString HLSL;
 	FSHA1 HashState;
@@ -1203,6 +1204,7 @@ FString UComputeGraph::BuildKernelSource(
 			// Get define and permutation info for each data provider.
 			DataInterface->GetDefines(OutDefinitionSet);
 			DataInterface->GetPermutations(OutPermutationVector);
+			DataInterface->GetUniformBuffers(OutUniformBuffers);
 
 			// Add contribution from the data provider to the final hash key.
 			DataInterface->GetShaderHash(OutHashKey);
@@ -1338,7 +1340,8 @@ void UComputeGraph::CacheResourceShadersForRendering(uint32 CompilationFlags)
 
 		FString ShaderEntryPoint = Kernel->KernelSource->EntryPoint;
 		FString ShaderFriendlyName = GetOuter()->GetName() / GetFName().GetPlainNameString() / ShaderEntryPoint;
-		FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
+		TSet<const FShaderParametersMetadata*> UniformBuffers;
+		FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector, UniformBuffers);
 		FShaderParametersMetadata* ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *ShaderParameterMetadataAllocations);
 
 		const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
@@ -1360,6 +1363,7 @@ void UComputeGraph::CacheResourceShadersForRendering(uint32 CompilationFlags)
 			ShaderParameterMetadata,
 			GetOutermost()->GetFName());
 
+		KernelResource->SetUniformBuffers(UniformBuffers);
 		KernelResource->OnCompilationComplete().BindUObject(this, &UComputeGraph::ShaderCompileCompletionCallback);
 
 		CacheShadersForResource(ShaderPlatform, nullptr, CompilationFlags, KernelResource);
@@ -1450,7 +1454,8 @@ void UComputeGraph::BeginCacheForCookedPlatformData(ITargetPlatform const* Targe
 
 			FString ShaderEntryPoint = KernelSource->EntryPoint;
 			FString ShaderFriendlyName = GetOuter()->GetName() + TEXT("_") + ShaderEntryPoint;
-			FString ShaderSource = BuildKernelSource(KernelIndex, *KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
+			TSet<const FShaderParametersMetadata*> UniformBuffers;
+			FString ShaderSource = BuildKernelSource(KernelIndex, *KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector, UniformBuffers);
 
 			for (int32 ShaderFormatIndex = 0; ShaderFormatIndex < ShaderFormats.Num(); ++ShaderFormatIndex)
 			{
@@ -1474,6 +1479,8 @@ void UComputeGraph::BeginCacheForCookedPlatformData(ITargetPlatform const* Targe
 					ShaderParameterMetadataAllocations,
 					ShaderParameterMetadata,
 					GetOutermost()->GetFName());
+
+				KernelResource->SetUniformBuffers(UniformBuffers);
 
 				const uint32 CompilationFlags = uint32(EComputeKernelCompilationFlags::Synchronous);
 				CacheShadersForResource(ShaderPlatform, TargetPlatform, CompilationFlags, KernelResource.Get());

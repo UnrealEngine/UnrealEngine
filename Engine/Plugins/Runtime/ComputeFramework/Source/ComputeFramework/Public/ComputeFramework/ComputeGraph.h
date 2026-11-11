@@ -182,7 +182,8 @@ private:
 		FString& OutHashKey,
 		TMap<FString, FString>& OutGeneratedSources,
 		FComputeKernelDefinitionSet& OutDefinitionSet,
-		FComputeKernelPermutationVector& OutPermutationVector) const;
+		FComputeKernelPermutationVector& OutPermutationVector,
+		TSet<const FShaderParametersMetadata*>& OutUniformBuffers) const;
 
 	/** Cache shader resources for all kernels in the graph. */
 	void CacheResourceShadersForRendering(uint32 CompilationFlags);

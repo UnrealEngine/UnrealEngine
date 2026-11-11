@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+[numthreads(64, 1, 1)]
+void PCGMaterialCacheGPUCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	if (ThreadIndex >= GetNumThreads().x)
+	{
+		return;
+	}
+
+	uint InDataIndex, InElementIndex;
+	uint OutDataIndex, OutElementIndex;
+	if (!In_GetThreadData(ThreadIndex, InDataIndex, InElementIndex) || !Out_GetThreadData(ThreadIndex, OutDataIndex, OutElementIndex))
+	{
+		return;
+	}
+
+	// Removed upstream?
+	if (In_IsPointRemoved(InDataIndex, InElementIndex))
+	{
+		Out_RemovePoint(OutDataIndex, OutElementIndex);
+		return;
+	}
+
+	PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, In, OutDataIndex, OutElementIndex, InDataIndex, InElementIndex, /*bMetadataOnly=*/false, /*bInitNonCopiedAttributes=*/true);
+
+	// Miss until sampled, an upstream sampler may have hit
+	Out_SetBool(OutDataIndex, OutElementIndex, HitAttributeId, false);
+
+	// Unknown section?
+	const uint SectionIndex = (uint)In_GetInt(InDataIndex, InElementIndex, SectionIndexAttributeId);
+	if (SectionIndex >= PCGMaterialCache_ReadSectionCount() || TagOffsets[SectionIndex] == MATERIAL_CACHE_FIELD_INVALID_TAG)
+	{
+		return;
+	}
+
+	// Unprojected?
+	const float2 UV = In_GetFloat2(InDataIndex, InElementIndex, UVAttributeId);
+	if (UVAttributeId < 0 || IsMaterialCacheFieldUVMiss(UV))
+	{
+		return;
+	}
+
+	// Nothing resident?
+	float2 PhysicalUV;
+	if (!GetPCGMaterialCachePhysicalUV(TagOffsets[SectionIndex], MipLevels[SectionIndex], UV, PhysicalUV))
+	{
+		return;
+	}
+
+	float4 Values[PCG_MATERIAL_CACHE_SAMPLE_ATTRIBUTE_COUNT];
+	ReadPCGMaterialCacheAttributes(PhysicalUV, Values);
+	WritePCGMaterialCacheGPUAttributes(OutDataIndex, OutElementIndex, Values);
+
+	Out_SetBool(OutDataIndex, OutElementIndex, HitAttributeId, true);
+}

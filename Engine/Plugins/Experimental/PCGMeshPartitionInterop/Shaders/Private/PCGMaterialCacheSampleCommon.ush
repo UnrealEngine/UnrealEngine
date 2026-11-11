@@ -1,0 +1,26 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+bool GetPCGMaterialCachePhysicalUV(uint TagOffset, float MipLevel, float2 UV, out float2 OutPhysicalUV)
+{
+	OutPhysicalUV = 0.0f;
+
+	const VTPageTableUniform PageTableUniform = MaterialCacheUnpackPageTableUniform(TagBuffer[TagOffset].PackedUniform);
+	VTPageTableResult        PageTableResult  = (VTPageTableResult)0;
+
+	// Exactly the requested mip, no view bias
+	if (IsValid(PageTableUniform))
+	{
+		const float2 PageUV = ApplyAddressMode(UV * PageTableUniform.UVScale, VTADDRESSMODE_CLAMP, VTADDRESSMODE_CLAMP);
+		TextureLoadVirtualPageTableInternal(PageTableResult, PageTable, PageTableUniform, PageUV, (int)floor(MipLevel));
+	}
+
+	// Nothing resident?
+	if (!IsValid(PageTableResult, 0u))
+	{
+		return false;
+	}
+
+	OutPhysicalUV = VTComputePhysicalUVs(PageTableResult, 0u, VTUniform_Unpack(PhysicalUniform));
+	return true;
+}

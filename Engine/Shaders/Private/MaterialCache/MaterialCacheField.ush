@@ -6,6 +6,34 @@
 #include "/Engine/Private/MaterialCache/MaterialCacheFieldMoments.ush"
 #include "/Engine/Private/MaterialCache/MaterialCacheFieldLeafTree.ush"
 
+#ifndef MATERIAL_CACHE_FIELD_ENTRIES
+#define MATERIAL_CACHE_FIELD_ENTRIES Scene.MaterialCacheField.FieldEntries
+#endif // MATERIAL_CACHE_FIELD_ENTRIES
+
+#ifndef MATERIAL_CACHE_FIELD_OCCUPANCY_MIPS
+#define MATERIAL_CACHE_FIELD_OCCUPANCY_MIPS Scene.MaterialCacheField.FieldOccupancyMips
+#endif // MATERIAL_CACHE_FIELD_OCCUPANCY_MIPS
+
+#ifndef MATERIAL_CACHE_FIELD_MOMENTS_BLOCKS
+#define MATERIAL_CACHE_FIELD_MOMENTS_BLOCKS Scene.MaterialCacheField.FieldMomentsBlocks
+#endif // MATERIAL_CACHE_FIELD_MOMENTS_BLOCKS
+
+#ifndef MATERIAL_CACHE_FIELD_MOMENTS
+#define MATERIAL_CACHE_FIELD_MOMENTS Scene.MaterialCacheField.FieldMoments
+#endif // MATERIAL_CACHE_FIELD_MOMENTS
+
+#ifndef MATERIAL_CACHE_FIELD_ATLAS
+#define MATERIAL_CACHE_FIELD_ATLAS Scene.MaterialCacheField.FieldAtlas
+#endif // MATERIAL_CACHE_FIELD_ATLAS
+
+#ifndef MATERIAL_CACHE_FIELD_INV_ATLAS_SIZE
+#define MATERIAL_CACHE_FIELD_INV_ATLAS_SIZE Scene.MaterialCacheField.FieldInvAtlasSize
+#endif // MATERIAL_CACHE_FIELD_INV_ATLAS_SIZE
+
+#ifndef MATERIAL_CACHE_FIELD_ATLAS_SAMPLER
+#define MATERIAL_CACHE_FIELD_ATLAS_SAMPLER View.SharedBilinearClampedSampler
+#endif // MATERIAL_CACHE_FIELD_ATLAS_SAMPLER
+
 #define MATERIAL_CACHE_FIELD_SENTINEL_UNORM (65534.5f / 65535.0f)
 #define MATERIAL_CACHE_FIELD_UV_MISS        (-1.0f)
 
@@ -95,19 +123,19 @@ FMaterialCacheField UnpackMaterialCacheField(
 FMaterialCacheField LoadMaterialCacheFieldEntries(uint Base)
 {
 	FMaterialCacheField Out = UnpackMaterialCacheFieldBase(
-		Scene.MaterialCacheField.FieldEntries[Base + 0],
-		Scene.MaterialCacheField.FieldEntries[Base + 1],
-		Scene.MaterialCacheField.FieldEntries[Base + 2],
-		Scene.MaterialCacheField.FieldEntries[Base + 3]
+		MATERIAL_CACHE_FIELD_ENTRIES[Base + 0],
+		MATERIAL_CACHE_FIELD_ENTRIES[Base + 1],
+		MATERIAL_CACHE_FIELD_ENTRIES[Base + 2],
+		MATERIAL_CACHE_FIELD_ENTRIES[Base + 3]
 	);
 
 	// Placement is only required for non axis-aligned fields, the dense volume for dense ones
 	if (Out.bPlacement || !Out.bSparse)
 	{
 		UnpackMaterialCacheFieldExtended(Out,
-			Scene.MaterialCacheField.FieldEntries[Base + 4],
-			Scene.MaterialCacheField.FieldEntries[Base + 5],
-			Scene.MaterialCacheField.FieldEntries[Base + 6]
+			MATERIAL_CACHE_FIELD_ENTRIES[Base + 4],
+			MATERIAL_CACHE_FIELD_ENTRIES[Base + 5],
+			MATERIAL_CACHE_FIELD_ENTRIES[Base + 6]
 		);
 	}
 
@@ -200,7 +228,7 @@ bool IsMaterialCacheFieldCellOccupied(FMaterialCacheField Field, uint3 Cell)
 {
 	const uint Bit = GetMaterialCacheFieldCellFlat(Field, Cell);
 
-	return (Scene.MaterialCacheField.FieldOccupancyMips[Field.OccupancyOffset + (Bit >> MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_LOG2)] & (1u << (Bit & MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_MASK))) != 0u;
+	return (MATERIAL_CACHE_FIELD_OCCUPANCY_MIPS[Field.OccupancyOffset + (Bit >> MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_LOG2)] & (1u << (Bit & MATERIAL_CACHE_FIELD_OCCUPANCY_WORD_MASK))) != 0u;
 }
 
 bool LoadMaterialCacheFieldMoments(FMaterialCacheField Field, uint3 Cell, out FMaterialCacheFieldMoments OutMoments)
@@ -209,7 +237,7 @@ bool LoadMaterialCacheFieldMoments(FMaterialCacheField Field, uint3 Cell, out FM
 
 	uint Bit;
 	const uint  BlockIndex = MaterialCacheFieldMomentsBlockIndex(Cell, Field.CellGrid, Bit);
-	const uint4 Block      = Scene.MaterialCacheField.FieldMomentsBlocks[Field.MomentsBlocksOffset + BlockIndex];
+	const uint4 Block      = MATERIAL_CACHE_FIELD_MOMENTS_BLOCKS[Field.MomentsBlocksOffset + BlockIndex];
 
 	// Any moments?
 	if (!MaterialCacheFieldMomentsBlockHas(Block, Bit))
@@ -217,7 +245,7 @@ bool LoadMaterialCacheFieldMoments(FMaterialCacheField Field, uint3 Cell, out FM
 		return false;
 	}
 
-	return UnpackMaterialCacheFieldMoments(Scene.MaterialCacheField.FieldMoments[Field.MomentsOffset + MaterialCacheFieldMomentsIndex(Block, Bit)], OutMoments);
+	return UnpackMaterialCacheFieldMoments(MATERIAL_CACHE_FIELD_MOMENTS[Field.MomentsOffset + MaterialCacheFieldMomentsIndex(Block, Bit)], OutMoments);
 }
 
 bool IsMaterialCacheFieldSentinel(float4 Value)
@@ -300,9 +328,9 @@ bool SampleMaterialCacheField(FMaterialCacheField Field, FDFVector3 AbsoluteWorl
 	}
 
 	// Sample trilinear field
-	OutValue = Scene.MaterialCacheField.FieldAtlas.SampleLevel(
-		View.SharedBilinearClampedSampler,
-		Texel * Scene.MaterialCacheField.FieldInvAtlasSize,
+	OutValue = MATERIAL_CACHE_FIELD_ATLAS.SampleLevel(
+		MATERIAL_CACHE_FIELD_ATLAS_SAMPLER,
+		Texel * MATERIAL_CACHE_FIELD_INV_ATLAS_SIZE,
 		0
 	);
 
@@ -324,14 +352,14 @@ bool SampleMaterialCacheFieldAnalytic(FMaterialCacheField Field, FDFVector3 Abso
 	const float3 LerpAlphas  = frac(CornerTexel);
 
 	// Sample corners manually
-	const float4 V000 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 0, 0), 0));
-	const float4 V001 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 0, 1), 0));
-	const float4 V010 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 1, 0), 0));
-	const float4 V011 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(0, 1, 1), 0));
-	const float4 V100 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 0, 0), 0));
-	const float4 V101 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 0, 1), 0));
-	const float4 V110 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 1, 0), 0));
-	const float4 V111 = Scene.MaterialCacheField.FieldAtlas.Load(int4(Corner + int3(1, 1, 1), 0));
+	const float4 V000 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(0, 0, 0), 0));
+	const float4 V001 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(0, 0, 1), 0));
+	const float4 V010 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(0, 1, 0), 0));
+	const float4 V011 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(0, 1, 1), 0));
+	const float4 V100 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(1, 0, 0), 0));
+	const float4 V101 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(1, 0, 1), 0));
+	const float4 V110 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(1, 1, 0), 0));
+	const float4 V111 = MATERIAL_CACHE_FIELD_ATLAS.Load(int4(Corner + int3(1, 1, 1), 0));
 
 	// Handle interpolation from corners
 	const float4 V00 = lerp(V000, V001, LerpAlphas.z);

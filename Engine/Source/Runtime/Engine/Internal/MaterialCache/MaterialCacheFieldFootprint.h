@@ -36,9 +36,22 @@ struct FMaterialCacheFieldFootprint
 	TArray<FMaterialCacheFieldFootprintNode> Nodes;
 };
 
+struct FMaterialCacheFieldFootprintRegion
+{
+	/** Conservative UV bounds of the region */
+	FBox2f UVRect = FBox2f(ForceInit);
+
+	/** Region touches a cut cell */
+	bool bCut = false;
+};
+
 UE_API bool BuildMaterialCacheFieldFootprint(const FMaterialCacheFieldDesc& Desc, const FMaterialCacheFieldBlobView& Blob, FMaterialCacheFieldFootprint& OutFootprint);
 
 UE_API bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut);
+
+UE_API bool QueryMaterialCacheFieldFootprintRegions(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, bool bSplitRegions, TArray<FMaterialCacheFieldFootprintRegion>& OutRegions);
+
+UE_API bool QueryMaterialCacheFieldFootprintLeaves(const FMaterialCacheFieldData& Field, const FVector2f& UV, TArray<FBox>& OutWorldBoxes);
 
 UE_API bool SerializeMaterialCacheFieldFootprint(FArchive& Ar, TSharedPtr<const FMaterialCacheFieldFootprint>& InOutFootprint);
 

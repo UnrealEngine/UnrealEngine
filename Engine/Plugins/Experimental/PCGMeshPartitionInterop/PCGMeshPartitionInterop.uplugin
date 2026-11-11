@@ -38,6 +38,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ComputeFramework",
+			"Enabled": true
+		},
+		{
 			"Name": "MeshPartition",
 			"Enabled": true
 		},

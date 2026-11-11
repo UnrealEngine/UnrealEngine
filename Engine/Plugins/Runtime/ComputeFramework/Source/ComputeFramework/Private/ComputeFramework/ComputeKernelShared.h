@@ -484,6 +484,16 @@ public:
 	{
 		return ShaderParameterMetadata;
 	}
+
+	void SetUniformBuffers(const TSet<const FShaderParametersMetadata*>& InUniformBuffers)
+	{
+		UniformBuffers = InUniformBuffers;
+	}
+
+	const TSet<const FShaderParametersMetadata*>& GetUniformBuffers() const
+	{
+		return UniformBuffers;
+	}
 	
 	COMPUTEFRAMEWORK_API TShaderRef<FComputeKernelShader> GetShader(int32 PermutationId) const;
 	COMPUTEFRAMEWORK_API TShaderRef<FComputeKernelShader> GetShaderGameThread(int32 PermutationId) const;
@@ -547,6 +557,9 @@ private:
 
 	/** Shader parameter metadata. It is expected that object is owned by ShaderParameterMetadataAllocations.  */
 	FShaderParametersMetadata const* ShaderParameterMetadata;
+
+	/** Uniform buffers declared in the compilation */
+	TSet<const FShaderParametersMetadata*> UniformBuffers;
 
 	/** Compilation flags. */
 	uint32 KernelFlags = 0;

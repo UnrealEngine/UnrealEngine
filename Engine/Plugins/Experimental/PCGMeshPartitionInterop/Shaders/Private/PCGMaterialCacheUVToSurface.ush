@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+[numthreads(64, 1, 1)]
+void PCGMaterialCacheGPUCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	if (ThreadIndex >= GetNumThreads().x)
+	{
+		return;
+	}
+
+	uint InDataIndex, InElementIndex;
+	uint OutDataIndex, OutElementIndex;
+	if (!In_GetThreadData(ThreadIndex, InDataIndex, InElementIndex) || !Out_GetThreadData(ThreadIndex, OutDataIndex, OutElementIndex))
+	{
+		return;
+	}
+
+	// Removed upstream?
+	if (In_IsPointRemoved(InDataIndex, InElementIndex))
+	{
+		Out_RemovePoint(OutDataIndex, OutElementIndex);
+		return;
+	}
+
+	PCG_COPY_ATTRIBUTES_TO_OUTPUT(Out, In, OutDataIndex, OutElementIndex, InDataIndex, InElementIndex, /*bMetadataOnly=*/false, /*bInitNonCopiedAttributes=*/true);
+
+	// Unknown section?
+	const uint SectionIndex = (uint)In_GetInt(InDataIndex, InElementIndex, SectionIndexAttributeId);
+	if (SectionIndex >= PCGMaterialCache_ReadSectionCount() || TagOffsets[SectionIndex] == MATERIAL_CACHE_FIELD_INVALID_TAG)
+	{
+		Out_RemovePoint(OutDataIndex, OutElementIndex);
+		return;
+	}
+
+	// Unprojected?
+	const float2 UV = In_GetFloat2(InDataIndex, InElementIndex, UVAttributeId);
+	if (UVAttributeId < 0 || IsMaterialCacheFieldUVMiss(UV))
+	{
+		Out_RemovePoint(OutDataIndex, OutElementIndex);
+		return;
+	}
+
+	const uint MaxSeeds = 4u;
+
+	const uint                TagOffset = TagOffsets[SectionIndex];
+	const FMaterialCacheField Field     = LoadMaterialCacheField(TagOffset);
+	const float3              Position  = In_GetPosition(InDataIndex, InElementIndex);
+
+	// Footprint seeds, or the point itself
+	const bool   bSeeded   = SeedCountAttributeId >= 0;
+	const uint   SeedCount = bSeeded ? min((uint)max(In_GetInt(InDataIndex, InElementIndex, SeedCountAttributeId), 0), MaxSeeds) : 1u;
+	const float3 BoxMin    = bSeeded ? In_GetFloat3(InDataIndex, InElementIndex, SeedBoxMinAttributeId) : Position - SeedRadius;
+	const float3 BoxMax    = bSeeded ? In_GetFloat3(InDataIndex, InElementIndex, SeedBoxMaxAttributeId) : Position + SeedRadius;
+
+	// First seed that lands
+	for (uint SeedIndex = 0u; SeedIndex < SeedCount; SeedIndex++)
+	{
+		FDFVector3 Solved = MakeDFVector3(bSeeded ? In_GetFloat3(InDataIndex, InElementIndex, SeedAttributeIds[SeedIndex]) : Position, 0.0f);
+		if (!SolvePCGMaterialCacheUVToSurface(Field, TagOffset, MipLevels[SectionIndex], UV, Solved))
+		{
+			continue;
+		}
+
+		// Outside the uv's leaves? Another chart owns that root
+		const float3 Landed = DFDemote(Solved);
+		if (any(Landed < BoxMin - Tolerance) || any(Landed > BoxMax + Tolerance))
+		{
+			continue;
+		}
+
+		Out_SetPosition(OutDataIndex, OutElementIndex, Landed);
+		return;
+	}
+
+	Out_RemovePoint(OutDataIndex, OutElementIndex);
+}

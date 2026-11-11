@@ -163,6 +163,7 @@ void FComputeKernelShaderType::BeginCompileShader(
 	UE_LOGF(LogComputeFramework, Verbose, "%ls", *InKernel->GetHLSLSource());
 	
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InPlatform);
+	UE::ShaderParameters::AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InKernel->GetUniformBuffers());
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 

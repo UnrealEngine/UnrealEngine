@@ -8,6 +8,8 @@
 
 static constexpr float GMaterialCacheFieldFootprintLeafSize = 400.0f;
 static constexpr float GMaterialCacheFieldFootprintUVTolerance = 1.0f / 16.0f;
+static constexpr float GMaterialCacheFieldFootprintRegionMergeGap = 1.0f / 256.0f;
+static constexpr float GMaterialCacheFieldFootprintSeedUVSlack = 1.0f / 4096.0f;
 static constexpr int32 GMaterialCacheFieldFootprintMaxLeavesLog2 = 18;
 static constexpr uint32 GMaterialCacheFieldFootprintUVBits = 16u;
 static constexpr uint32 GMaterialCacheFieldFootprintUVMask = (1u << GMaterialCacheFieldFootprintUVBits) - 1u;
@@ -483,11 +485,8 @@ static FBox2f DequantizeFootprintBox(const FMaterialCacheFieldFootprintNode& Nod
 	return FBox2f(UnpackFootprintUV(Node.PackedMin) * Scale, UnpackFootprintUV(Node.PackedMax) * Scale);
 }
 
-bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut)
+static bool CollectFootprintRegions(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, bool bSplitRegions, TArray<FMaterialCacheFieldFootprintRegion>& OutRegions)
 {
-	bOutCut   = false;
-	OutUVRect = FBox2f(ForceInit);
-
 	if (!Field.Footprint.IsValid() || Field.Footprint->Nodes.IsEmpty() || !WorldBounds.IsValid)
 	{
 		return false;
@@ -560,11 +559,12 @@ bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, cons
 
 		const uint32 Mask = (Node.PackedChildren >> GMaterialCacheFieldFootprintMaskShift) & GMaterialCacheFieldFootprintMaskBits;
 
-		// Inside, or nothing finer?
-		if (bInside || Mask == 0)
+		// Inside, or nothing finer? Splitting descends so separate islands stay apart
+		if ((bInside && !bSplitRegions) || Mask == 0)
 		{
-			OutUVRect += DequantizeFootprintBox(Node);
-			bOutCut   |= (Node.PackedChildren & GMaterialCacheFieldFootprintCutBit) != 0;
+			FMaterialCacheFieldFootprintRegion& Region = OutRegions.AddDefaulted_GetRef();
+			Region.UVRect = DequantizeFootprintBox(Node);
+			Region.bCut   = (Node.PackedChildren & GMaterialCacheFieldFootprintCutBit) != 0;
 			continue;
 		}
 
@@ -583,7 +583,173 @@ bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, cons
 		}
 	}
 
+	return !OutRegions.IsEmpty();
+}
+
+static void MergeFootprintRegions(TArray<FMaterialCacheFieldFootprintRegion>& InOutRegions)
+{
+	TArray<FMaterialCacheFieldFootprintRegion> Merged;
+	TArray<int32>                              Active;
+
+	// Sweep along U, a grown rect can reach new neighbours so repeat until stable
+	for (bool bMerged = true; bMerged;)
+	{
+		bMerged = false;
+
+		InOutRegions.Sort([](const FMaterialCacheFieldFootprintRegion& A, const FMaterialCacheFieldFootprintRegion& B) { return A.UVRect.Min.X < B.UVRect.Min.X; });
+
+		Merged.Reset();
+		Active.Reset();
+
+		for (const FMaterialCacheFieldFootprintRegion& Region : InOutRegions)
+		{
+			int32 Target = INDEX_NONE;
+
+			for (int32 i = Active.Num() - 1; i >= 0; --i)
+			{
+				const FBox2f& Candidate = Merged[Active[i]].UVRect;
+
+				// Passed it along U?
+				if (Candidate.Max.X + GMaterialCacheFieldFootprintRegionMergeGap < Region.UVRect.Min.X)
+				{
+					Active.RemoveAtSwap(i, EAllowShrinking::No);
+					continue;
+				}
+
+				if (Target == INDEX_NONE && Candidate.ExpandBy(GMaterialCacheFieldFootprintRegionMergeGap).Intersect(Region.UVRect))
+				{
+					Target = Active[i];
+				}
+			}
+
+			if (Target == INDEX_NONE)
+			{
+				Active.Add(Merged.Add(Region));
+				continue;
+			}
+
+			Merged[Target].UVRect += Region.UVRect;
+			Merged[Target].bCut   |= Region.bCut;
+			bMerged = true;
+		}
+
+		Swap(InOutRegions, Merged);
+	}
+}
+
+bool QueryMaterialCacheFieldFootprint(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, FBox2f& OutUVRect, bool& bOutCut)
+{
+	bOutCut   = false;
+	OutUVRect = FBox2f(ForceInit);
+
+	TArray<FMaterialCacheFieldFootprintRegion> Regions;
+	if (!CollectFootprintRegions(Field, WorldBounds, false, Regions))
+	{
+		return false;
+	}
+
+	for (const FMaterialCacheFieldFootprintRegion& Region : Regions)
+	{
+		OutUVRect += Region.UVRect;
+		bOutCut   |= Region.bCut;
+	}
+
 	return OutUVRect.bIsValid;
+}
+
+bool QueryMaterialCacheFieldFootprintRegions(const FMaterialCacheFieldData& Field, const FBox& WorldBounds, bool bSplitRegions, TArray<FMaterialCacheFieldFootprintRegion>& OutRegions)
+{
+	OutRegions.Reset();
+
+	if (!CollectFootprintRegions(Field, WorldBounds, bSplitRegions, OutRegions))
+	{
+		return false;
+	}
+
+	// Split? Merge only what overlaps or nearly touches
+	if (bSplitRegions)
+	{
+		MergeFootprintRegions(OutRegions);
+		return true;
+	}
+
+	FMaterialCacheFieldFootprintRegion Union;
+	for (const FMaterialCacheFieldFootprintRegion& Region : OutRegions)
+	{
+		Union.UVRect += Region.UVRect;
+		Union.bCut   |= Region.bCut;
+	}
+
+	OutRegions.Reset();
+	OutRegions.Add(Union);
+
+	return true;
+}
+
+bool QueryMaterialCacheFieldFootprintLeaves(const FMaterialCacheFieldData& Field, const FVector2f& UV, TArray<FBox>& OutWorldBoxes)
+{
+	OutWorldBoxes.Reset();
+
+	if (!Field.Footprint.IsValid() || Field.Footprint->Nodes.IsEmpty())
+	{
+		return false;
+	}
+
+	const FMaterialCacheFieldFootprint& Footprint = *Field.Footprint;
+	const FIntVector& Splits = Footprint.LeafSplits;
+
+	TArray<FIntVector4, TInlineAllocator<64>> Stack;
+	TArray<int32, TInlineAllocator<64>> StackNodes;
+	Stack.Add(FIntVector4(0, 0, 0, 0));
+	StackNodes.Add(0);
+
+	while (!Stack.IsEmpty())
+	{
+		const FIntVector4 Entry     = Stack.Pop(EAllowShrinking::No);
+		const int32       NodeIndex = StackNodes.Pop(EAllowShrinking::No);
+		const FIntVector  Coord(Entry.X, Entry.Y, Entry.Z);
+		const int32       Depth = Entry.W;
+		const FMaterialCacheFieldFootprintNode& Node = Footprint.Nodes[NodeIndex];
+
+		// UV outside the node?
+		if (!DequantizeFootprintBox(Node).ExpandBy(GMaterialCacheFieldFootprintSeedUVSlack).IsInsideOrOn(UV))
+		{
+			continue;
+		}
+
+		const uint32 Mask = (Node.PackedChildren >> GMaterialCacheFieldFootprintMaskShift) & GMaterialCacheFieldFootprintMaskBits;
+
+		// Nothing finer? World box of the node
+		if (Mask == 0)
+		{
+			const FVector Size = FVector(1.0) / FVector(GetFootprintLevelDims(Splits, Depth));
+
+			FBox& Box = OutWorldBoxes.Emplace_GetRef(ForceInit);
+			for (int32 Corner = 0; Corner < MATERIAL_CACHE_FIELD_CELL_CORNERS; ++Corner)
+			{
+				const FVector Normalized = (FVector(Coord) + FVector(Corner & 1, (Corner >> 1) & 1, Corner >> 2)) * Size;
+				Box += Field.LocalToWorld.TransformPosition(FVector(Field.Desc.Offset) + Normalized / FVector(Field.Desc.InvExtent));
+			}
+
+			continue;
+		}
+
+		const uint32 FirstChild = Node.PackedChildren & GMaterialCacheFieldFootprintChildMask;
+
+		for (int32 Child = 0; Child < MATERIAL_CACHE_FIELD_CELL_CORNERS; ++Child)
+		{
+			if ((Mask & (1u << Child)) == 0)
+			{
+				continue;
+			}
+
+			const FIntVector ChildCoord = GetFootprintChildCoord(Splits, Depth, Coord, Child);
+			Stack.Add(FIntVector4(ChildCoord.X, ChildCoord.Y, ChildCoord.Z, Depth + 1));
+			StackNodes.Add(static_cast<int32>(FirstChild + FMath::CountBits(Mask & ((1u << Child) - 1u))));
+		}
+	}
+
+	return !OutWorldBoxes.IsEmpty();
 }
 
 bool SerializeMaterialCacheFieldFootprint(FArchive& Ar, TSharedPtr<const FMaterialCacheFieldFootprint>& InOutFootprint)

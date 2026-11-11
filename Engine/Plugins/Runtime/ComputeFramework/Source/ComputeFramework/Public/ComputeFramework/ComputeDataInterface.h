@@ -10,6 +10,7 @@
 struct FComputeKernelDefinitionSet;
 struct FComputeKernelPermutationVector;
 struct FShaderFunctionDefinition;
+class FShaderParametersMetadata;
 struct FShaderParametersMetadataAllocations;
 class FShaderParametersMetadataBuilder;
 class UComputeDataProvider;
@@ -49,6 +50,8 @@ public:
 	virtual void GetStructDeclarations(TSet<FString>& OutStructsSeen, TArray<FString>& OutStructs) const {}
 	/** Gather the shader code for this data provider. */
 	virtual void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const {}
+	/** Gather the uniform buffers referenced by the shader code, declared in any connected kernel's compilation */
+	virtual void GetUniformBuffers(TSet<const FShaderParametersMetadata*>& OutUniformBuffers) const {}
 	/** Whether a GPU->CPU readback should be scheduled after this data is used as a kernel output. */
 	virtual bool GetRequiresReadback() const { return false; }
 	/** Whether PreSubmit should be called when this data is used as a kernel output. */

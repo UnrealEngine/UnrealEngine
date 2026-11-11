@@ -84,9 +84,9 @@ struct FPCGKernelAttributeTable
 
 	FPCGKernelAttributeTable() = default;
 
-	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const;
+	PCG_API int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const;
 
-	int32 GetAttributeId(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType) const;
+	PCG_API int32 GetAttributeId(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType) const;
 
 	/** Adds an attribute of given name and type. Returns index or INDEX_NONE if add failed (happens if max table size reached). */
 	int32 AddAttribute(const FPCGKernelAttributeKey& Key);

@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "/Engine/Private/DoubleFloat.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheField.ush"
+#include "/Engine/Private/MaterialCache/MaterialCacheMaterialCommon.ush"
+
+struct FMaterialCacheFieldProjection
+{
+	FMaterialCacheField Field;
+	FDFVector3          Position;
+	float2              UV;
+	uint                Iteration;
+	bool                bConverged;
+	bool                bValid;
+};
+
+FMaterialCacheFieldProjection BeginMaterialCacheFieldProjection(FMaterialCacheField Field, FDFVector3 QueryPosition)
+{
+	FMaterialCacheFieldProjection Out = (FMaterialCacheFieldProjection)0;
+
+	// Hit slots pin one leaf, the walk moves between leaves
+	Out.Field              = LoadMaterialCacheFieldHeader(Field);
+	Out.Field.bDirectSlot  = 0u;
+	Out.Position           = QueryPosition;
+	Out.UV                 = SampleMaterialCacheFieldUVAnalytic(Out.Field, QueryPosition);
+	Out.bValid             = !IsMaterialCacheFieldUVMiss(Out.UV);
+	return Out;
+}
+
+bool StepMaterialCacheFieldProjection(inout FMaterialCacheFieldProjection State, float3 Normal, float PackedPlane, float Tolerance)
+{
+	// Left the field?
+	if (!State.bValid)
+	{
+		return true;
+	}
+
+	// Project onto the plane of the current texel
+	const float Distance = GetMaterialCacheSurfaceDistance(State.Field, State.Position, State.UV, Normal, PackedPlane, 0.0f);
+	State.Position = DFFastAdd(State.Position, -Normal * Distance);
+	State.Iteration++;
+
+	// Remap at the projected point
+	State.UV     = SampleMaterialCacheFieldUVAnalytic(State.Field, State.Position);
+	State.bValid = !IsMaterialCacheFieldUVMiss(State.UV);
+
+	// Close enough?
+	State.bConverged = State.bValid && abs(Distance) <= Tolerance;
+
+	return State.bConverged || !State.bValid;
+}
