@@ -17,6 +17,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(Void)
 		CASE(Primitive)
 		CASE(Aggregate)
+		CASE(Tuple)
 		CASE(UserType)
 		CASE(Texture2D)
 		CASE(TextureCube)
@@ -147,6 +148,16 @@ FType FType::MakeAggregate(const FAggregate* InAggregate)
 	FType Type{};
 	Type.Kind = ETypeKind::Aggregate;
 	Type.Aggregate = InAggregate;
+	return Type;
+}
+
+FType FType::MakeTuple(const FTupleType* InTupleType)
+{
+	check(InTupleType);
+
+	FType Type{};
+	Type.Kind = ETypeKind::Tuple;
+	Type.Tuple = InTupleType;
 	return Type;
 }
 
@@ -288,12 +299,43 @@ FString FType::GetSpelling() const
 	{
 		return TypeAggregate->Name.ToString();
 	}
+	else if (const FTupleType* TupleType = AsTuple())
+	{
+		FString Spelling = TEXT("tuple<");
+		for (int32 Index = 0; Index < TupleType->Elements.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				Spelling.Append(TEXT(", "));
+			}
+			Spelling.Append(TupleType->Elements[Index].GetSpelling());
+		}
+		Spelling.AppendChar(TEXT('>'));
+		return Spelling;
+	}
 	else if (const FUserType* UserTypeDescriptor = AsUserType())
 	{
 		return UserTypeDescriptor->GetSpelling();
 	}
 
 	return TypeKindToString(Kind);
+}
+
+int32 FType::GetNumComponents() const
+{
+	if (IsPrimitive())
+	{
+		return Primitive.NumComponents();
+	}
+	else if (const FAggregate* TypeAggregate = AsAggregate())
+	{
+		return TypeAggregate->Attributes.Num();
+	}
+	else if (const FTupleType* TupleType = AsTuple())
+	{
+		return TupleType->Elements.Num();
+	}
+	return 0;
 }
 
 FType FPrimitive::ToScalarKind(EScalarKind InScalarKind) const
@@ -352,6 +394,7 @@ UE::Shader::EValueType FType::ToValueType() const
 			}
 
 		case ETypeKind::Aggregate:
+		case ETypeKind::Tuple:
 			return EValueType::Struct;
 
 		default:
@@ -372,6 +415,8 @@ bool FType::operator==(FType Other) const
 			return Primitive == Other.Primitive;
 		case ETypeKind::Aggregate: 
 			return Aggregate == Other.Aggregate;
+		case ETypeKind::Tuple:
+			return Tuple == Other.Tuple;
 		case ETypeKind::UserType:
 			return UserType == Other.UserType;
 		default: return true;
@@ -395,6 +440,10 @@ uint32 GetTypeHash(const FType& T)
 	else if (T.Kind == ETypeKind::Aggregate)
 	{
 		Hash = HashCombine(Hash, ::GetTypeHash(T.Aggregate));
+	}
+	else if (T.Kind == ETypeKind::Tuple)
+	{
+		Hash = HashCombine(Hash, ::GetTypeHash(T.Tuple));
 	}
 	else if (T.Kind == ETypeKind::UserType)
 	{

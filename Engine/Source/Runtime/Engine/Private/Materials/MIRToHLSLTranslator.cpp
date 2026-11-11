@@ -582,20 +582,27 @@ struct FEntryPointCodeGen
 				// Remember the mapping between this instruction and its local index
 				InstrToLocalIndex.Add(Instr, LocalIndex);
 
-				// Print the local declaration "<Type> _<LocalIndex>", e.g. "float4 _3" or "MaterialFloat4 _3"
-				// if the value resolved to half precision.
-				LowerLocalDeclarationType(Instr);
-				Printer << TEXTVIEW(" _") << LocalIndex;
-				
-				// If this instruction doesn't use a phi value, we'll immediately assign its local to its result so output the "="
-				// E.g., if Instr is a branch, we will set its value inside the generate "if" {} scopes, so no need for a "=" now.
-				if (InstructionUsesPhiValue(Instr))
+				if (Instr->Type.AsTuple())
 				{
-					Printer << EndOfStatement;
+					LowerTupleLocalDeclaration(Instr, LocalIndex);
 				}
 				else
 				{
-					Printer << TEXTVIEW(" = ");
+					// Print the local declaration "<Type> _<LocalIndex>", e.g. "float4 _3" or "MaterialFloat4 _3"
+					// if the value resolved to half precision.
+					LowerLocalDeclarationType(Instr);
+					Printer << TEXTVIEW(" _") << LocalIndex;
+
+					// If this instruction doesn't use a phi value, we'll immediately assign its local to its result so output the "="
+					// E.g., if Instr is a branch, we will set its value inside the generate "if" {} scopes, so no need for a "=" now.
+					if (InstructionUsesPhiValue(Instr))
+					{
+						Printer << EndOfStatement;
+					}
+					else
+					{
+						Printer << TEXTVIEW(" = ");
+					}
 				}
 			}
 
@@ -725,6 +732,89 @@ struct FEntryPointCodeGen
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
 	}
 
+	// Tuples have no HLSL type. Instead, each live element of a tuple instruction gets a local of its own, named after the
+	// instruction local and the element index, e.g. "float3 _4_0; float2 _4_1;". Elements are declared at full precision.
+	void LowerTupleLocalDeclaration(const MIR::FInstruction* Instr, int32 LocalIndex)
+	{
+		TConstArrayView<MIR::FType> Elements = Instr->Type.AsTuple()->Elements;
+		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
+		{
+			if (Instr->IsComponentLive(ElementIndex, CurrentEntryPointIndex))
+			{
+				EmitTypeAtPrecision(Elements[ElementIndex], /* bIsHalf */ false);
+				Printer << TEXT(' ');
+				PrintTupleElementLocal(LocalIndex, ElementIndex);
+				Printer << EndOfStatement;
+			}
+		}
+	}
+
+	// Prints the identifier of the local holding element ElementIndex of the tuple stored in LocalIndex.
+	void PrintTupleElementLocal(int32 LocalIndex, int32 ElementIndex)
+	{
+		Printer << TEXT('_') << LocalIndex << TEXT('_') << ElementIndex;
+	}
+
+	// Lowers element ElementIndex of a tuple value.
+	void LowerTupleElement(const MIR::FValue* Tuple, int32 ElementIndex)
+	{
+		check(Tuple->Type.AsTuple());
+
+		// Stage switches and side effects are inlined, so they have no locals of their own: read through them.
+		if (const MIR::FStageSwitch* StageSwitch = Tuple->As<MIR::FStageSwitch>())
+		{
+			LowerTupleElement(StageSwitch->Args[CurrentStage], ElementIndex);
+			return;
+		}
+		if (const MIR::FSideEffect* SideEffect = Tuple->As<MIR::FSideEffect>())
+		{
+			LowerTupleElement(SideEffect->PassthroughValue, ElementIndex);
+			return;
+		}
+
+		const MIR::FInstruction* Instr = MIR::AsInstruction(Tuple);
+		check(Instr);
+		if (const uint32* LocalIndex = InstrToLocalIndex.Find(Instr))
+		{
+			PrintTupleElementLocal(*LocalIndex, ElementIndex);
+		}
+		else
+		{
+			// A composite not lowered yet, e.g. the argument of the branch arm currently being lowered.
+			const MIR::FComposite* Composite = Tuple->As<MIR::FComposite>();
+			check(Composite && Composite->GetComponents()[ElementIndex]);
+			LowerValue(Composite->GetComponents()[ElementIndex]);
+		}
+	}
+
+	// Assigns each element of Source live in Target to the corresponding element local of TargetLocal.
+	void LowerTupleAssignment(const MIR::FInstruction* Target, int32 TargetLocal, const MIR::FValue* Source)
+	{
+		check(Target && Source);
+		const MIR::FComposite* SourceComposite = Source->As<MIR::FComposite>();
+		const int32 NumElements = Target->Type.AsTuple()->Elements.Num();
+		for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+		{
+			// Composites built by branch collapsing leave the elements they don't carry null.
+			if (!Target->IsComponentLive(ElementIndex, CurrentEntryPointIndex) || (SourceComposite && !SourceComposite->GetComponents()[ElementIndex]))
+			{
+				continue;
+			}
+
+			PrintTupleElementLocal(TargetLocal, ElementIndex);
+			Printer << TEXTVIEW(" = ");
+			if (SourceComposite == Target)
+			{
+				LowerValue(SourceComposite->GetComponents()[ElementIndex]);
+			}
+			else
+			{
+				LowerTupleElement(Source, ElementIndex);
+			}
+			Printer << EndOfStatement;
+		}
+	}
+
 	// The precision the operands of the instruction currently being emitted are actually read at.  A half instruction only
 	// casts its operands to half when one of them is already half.  With all-full operands it runs at full precision instead
 	// and narrows only its result.  The goal is to achieve slightly more conservative precision behavior, but for binary
@@ -764,6 +854,8 @@ struct FEntryPointCodeGen
 
 	ENoOp LowerValue(const MIR::FValue* Value)
 	{
+		checkf(!Value->Type.AsTuple(), TEXT("Tuple values have no HLSL representation and must be lowered per element (see LowerTupleElement)."));
+
 		// @jason.hoerner this is okay as this is simply emitting the instruction that reads the preshader result.
 		if (Value->Analysis_PreshaderOffset && Value->HasFlags(MIR::EValueFlags::PreshaderOut))
 		{
@@ -1330,6 +1422,10 @@ struct FEntryPointCodeGen
 		{
 			LowerAggregateComposite(Composite, Aggregate, InstrToLocalIndex[Composite]);
 		}
+		else if (Composite->Type.AsTuple())
+		{
+			LowerTupleAssignment(Composite, InstrToLocalIndex[Composite], Composite);
+		}
 		else
 		{
 			UE_MIR_UNREACHABLE();
@@ -1806,11 +1902,12 @@ struct FEntryPointCodeGen
 			const MIR::FInstruction* ArgInstruction = MIR::AsInstruction(Arg);
 			const MIR::FComposite* ArgComposite = Arg->As<MIR::FComposite>();
 			const bool bAggregateComposite = ArgComposite && Arg->Type.AsAggregate();
+			const bool bTupleComposite = ArgComposite && Arg->Type.AsTuple();
 
 			// Keep precision-changing and shared results in their own locals.
 			const bool bSamePrecision = !Arg->Type.IsPrimitive() || Arg->HasFlags(MIR::EValueFlags::Analysis_Half) == Branch->HasFlags(MIR::EValueFlags::Analysis_Half);
 			const bool bDirectAssignment = ArgInstruction
-				&& (Arg->Type.IsPrimitive() || bAggregateComposite)
+				&& (Arg->Type.IsPrimitive() || bAggregateComposite || bTupleComposite)
 				&& ArgInstruction->GetBlock(CurrentEntryPointIndex) == &Block
 				&& ArgInstruction->GetNumUsers(CurrentEntryPointIndex) == 1
 				&& InstructionNeedsLocal(ArgInstruction)
@@ -1825,6 +1922,10 @@ struct FEntryPointCodeGen
 				if (bAggregateComposite)
 				{
 					LowerAggregateComposite(ArgComposite, ArgComposite->Type.AsAggregate(), Local);
+				}
+				else if (Arg->Type.AsTuple())
+				{
+					LowerTupleAssignment(Branch, Local, Arg);
 				}
 				else
 				{
@@ -1893,6 +1994,10 @@ struct FEntryPointCodeGen
 			LowerValue(Subscript->Arg);
 			Printer << TEXT('.');
 			PrintUserIdentifier(Printer, Aggregate->Attributes[Subscript->Index].Name.ToString());
+		}
+		else if (Subscript->Arg->Type.AsTuple())
+		{
+			LowerTupleElement(Subscript->Arg, Subscript->Index);
 		}
 		else
 		{
@@ -2872,6 +2977,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_Branch:
 				return true;
 			case MIR::VK_Composite:
+				return Instr->Type.IsCompound();
 			case MIR::VK_Loop:
 				return Instr->Type.AsAggregate() != nullptr;
 			default:

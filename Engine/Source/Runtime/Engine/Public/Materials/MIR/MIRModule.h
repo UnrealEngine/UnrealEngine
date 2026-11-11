@@ -255,6 +255,10 @@ public:
 	// Stores a user-defined string and returns a view of it.
 	FStringView InternString(FStringView InString);
 
+	// Returns the tuple type with the given element types, recording it if this is the first request. Equal element lists
+	// return the same descriptor, so tuple types compare by address. Elements must be primitive.
+	const FTupleType* FindOrAddTupleType(TConstArrayView<FType> Elements);
+
 	// Checks if the module is valid (i.e., contains no errors).
 	bool IsValid() const { return Errors.IsEmpty(); }
 
@@ -329,6 +333,17 @@ private:
 
 	// Stores the set of user generated interned strings in this module.
 	TSet<FStringView> InternedStrings;
+
+	// Matches tuple descriptors by their element types.
+	struct FTupleTypeKeyFuncs : BaseKeyFuncs<const FTupleType*, TConstArrayView<FType>>
+	{
+		static TConstArrayView<FType> GetSetKey(const FTupleType* TupleType);
+		static bool Matches(TConstArrayView<FType> A, TConstArrayView<FType> B);
+		static uint32 GetKeyHash(TConstArrayView<FType> Key);
+	};
+
+	// The tuple types recorded in this module (see FindOrAddTupleType).
+	TSet<const FTupleType*, FTupleTypeKeyFuncs> TupleTypes;
 
 	// Environment define names for shader compilation in this module.
 	// @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.

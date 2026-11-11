@@ -22,6 +22,7 @@ enum class ETypeKind : uint8
 	Void,  		// The void type, representing no value.
 	Primitive, 	// A numeric, vector, or matrix type (e.g. float, float4, float4x4).
 	Aggregate,	// An aggregate declared in the module (see FAggregate).
+	Tuple,		// An ordered list of primitive elements recorded in the module (see FTupleType).
 	UserType,	// A user-defined type.
 
 	// Opaque Objects
@@ -251,6 +252,9 @@ struct FType
 	// Returns the aggregate type associated with the given aggregate declaration.
 	UE_API static FType MakeAggregate(const FAggregate* Aggregate);
 
+	// Returns the tuple type associated with the given tuple descriptor, which must be recorded in the module (see FModule::FindOrAddTupleType).
+	UE_API static FType MakeTuple(const FTupleType* TupleType);
+
 	// Returns the user-defined type associated with the given descriptor.
 	UE_API static FType MakeUserType(const FUserType* UserType);
 
@@ -314,7 +318,14 @@ struct FType
 	// Returns whether values of this type can be merged across dynamic branches.
 	bool SupportsPhi() const
 	{
-		return IsPrimitive() || Is(ETypeKind::Aggregate);
+		return IsPrimitive() || IsCompound();
+	}
+
+	// Returns whether this is an aggregate or a tuple: a type whose components are separate values of their own type,
+	// each tracked independently by live analysis.
+	bool IsCompound() const
+	{
+		return Is(ETypeKind::Aggregate) || Is(ETypeKind::Tuple);
 	}
 
 	// Returns true if the given type is a primitive that supports arithmetic operations.
@@ -386,6 +397,15 @@ struct FType
 	// If this is an aggregate type, returns its declaration. Otherwise, returns nullptr.
 	const FAggregate* AsAggregate() const { return Is(ETypeKind::Aggregate) ? Aggregate : nullptr; }
 
+	// If this is a tuple type, returns its descriptor. Otherwise, returns nullptr.
+	const FTupleType* AsTuple() const
+	{
+		return Is(ETypeKind::Tuple) ? Tuple : nullptr;
+	}
+
+	// Returns the number of components of a primitive, aggregate or tuple type. Other types have no components and return zero.
+	UE_API int32 GetNumComponents() const;
+
 	// If this is a user type, returns its descriptor. Otherwise, returns nullptr.
 	const FUserType* AsUserType() const
 	{
@@ -416,6 +436,9 @@ private:
 
 		// Pointer to the aggregate declaration (see FAggregate).
 		const FAggregate* Aggregate;
+
+		// Pointer to the module-owned tuple descriptor (see FTupleType).
+		const FTupleType* Tuple;
 
 		// Pointer to the user-owned type descriptor.
 		const FUserType* UserType;
@@ -496,6 +519,15 @@ struct FAggregate
 
 	// Returns whether all specified flags are set on the attribute at AttributeIndex.
 	bool HasAttributeFlags(int32 AttributeIndex, EAggregateAttributeFlags InFlags) const { return EnumHasAllFlags(Attributes[AttributeIndex].Flags, InFlags); }
+};
+
+// Describes a tuple: an ordered list of primitive element types. Tuples are recorded and deduplicated by the module
+// (see FModule::FindOrAddTupleType), so two tuple types are equal exactly when their descriptors are the same object.
+// The module owns the descriptor and its elements, which live as long as the module.
+struct FTupleType
+{
+	// The element types in order. Each is a primitive.
+	TConstArrayView<FType> Elements;
 };
 
 } // namespace MIR

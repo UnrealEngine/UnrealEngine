@@ -57,6 +57,7 @@ namespace MIR
 	struct FPrimitive;
 	struct FSetMaterialOutput;
 	struct FSubgraphContext;
+	struct FTupleType;
 	struct FType;
 	struct FValue;
 	struct FValueRef;

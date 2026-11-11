@@ -34,6 +34,7 @@ void FModule::Empty()
 	EnvironmentDefines.Empty();
 	IntegerEnvironmentDefines.Empty();
 	InternedStrings.Empty();
+	TupleTypes.Empty();
 	ParameterIdToData.Empty();
 	ParameterInfoToId.Empty();
 	Statistics = {};
@@ -99,6 +100,59 @@ FStringView FModule::InternString(FStringView InString)
 	InternedStrings.AddByHash(KeyHash, View);
 
 	return View;
+}
+
+TConstArrayView<FType> FModule::FTupleTypeKeyFuncs::GetSetKey(const FTupleType* TupleType)
+{
+	return TupleType->Elements;
+}
+
+bool FModule::FTupleTypeKeyFuncs::Matches(TConstArrayView<FType> A, TConstArrayView<FType> B)
+{
+	if (A.Num() != B.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < A.Num(); ++Index)
+	{
+		if (A[Index] != B[Index])
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+uint32 FModule::FTupleTypeKeyFuncs::GetKeyHash(TConstArrayView<FType> Key)
+{
+	uint32 Hash = ::GetTypeHash(Key.Num());
+	for (const FType& Element : Key)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Element));
+	}
+	return Hash;
+}
+
+const FTupleType* FModule::FindOrAddTupleType(TConstArrayView<FType> Elements)
+{
+	const uint32 KeyHash = FTupleTypeKeyFuncs::GetKeyHash(Elements);
+	if (const FTupleType* const* Existing = TupleTypes.FindByHash(KeyHash, Elements))
+	{
+		return *Existing;
+	}
+
+	for (const FType& Element : Elements)
+	{
+		checkf(Element.IsPrimitive() && !Element.GetPrimitive().IsColumnVector(), TEXT("Tuple elements must be primitive and not column vectors, got '%s'."), *Element.GetSpelling());
+	}
+
+	// The descriptor and its elements live in the module allocator, as FType is trivially destructible.
+	FType* StoredElements = reinterpret_cast<FType*>(Allocator.PushBytes(sizeof(FType) * Elements.Num(), alignof(FType)));
+	FMemory::Memcpy(StoredElements, Elements.GetData(), sizeof(FType) * Elements.Num());
+
+	FTupleType* TupleType = new (Allocator.PushBytes(sizeof(FTupleType), alignof(FTupleType))) FTupleType{ TConstArrayView<FType>{ StoredElements, Elements.Num() } };
+	TupleTypes.AddByHash(KeyHash, TupleType);
+	return TupleType;
 }
 
 void FModule::AddError(UMaterialExpression* Source, FString Message, uint32 ReportIndex)

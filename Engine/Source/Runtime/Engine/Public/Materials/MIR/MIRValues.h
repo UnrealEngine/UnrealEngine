@@ -791,7 +791,8 @@ struct FSideEffect : TInstruction<VK_SideEffect, 2>
 
 // An aggregate of other values.
 //
-// A dimensional is a fixed array of other values. This value is used to model vectors and matrices.
+// A dimensional is a fixed array of other values. This value is used to model vectors and matrices, as well as values
+// of aggregate and tuple types, which hold one component per attribute or element.
 struct FComposite : TInstruction<VK_Composite, 0>
 {
 	// Returns the constant array of component values.

@@ -302,7 +302,7 @@ static void MarkPreshaderOutFringe(FPreshaderEmitter* Preshader, MIR::FValue* Va
 		// MaterialAttributes component) pruned upstream. Materializing it would read its unanalyzed components.
 		// This skip runs after the mask update above so a uniform reached only through a pruned slot still records its
 		// used components.
-		// NOTE: for HasPerComponentUses values (aggregate composites) this continue can be transiently hit for
+		// NOTE: for HasPerComponentUses values (aggregate and tuple composites) this continue can be transiently hit for
 		// a seemingly pruned operand that becomes live on a later iteration.
 		if (!Use->IsAnalyzedInAnyStage())
 		{
@@ -458,6 +458,70 @@ static const MIR::FAggregateAttribute* GetAggregateSubscriptWithPrecisionMarkup(
 		 EnumHasAnyFlags(Aggregate->Attributes[Subscript->Index].Flags, MIR::EAggregateAttributeFlags::HalfPrecision | MIR::EAggregateAttributeFlags::FullPrecision)) ? &Aggregate->Attributes[Subscript->Index] : nullptr;
 }
 
+// Whether Value reads an element out of a tuple. Tuple elements are stored in full precision locals.
+static bool IsTupleElementRead(const MIR::FValue* Value)
+{
+	const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
+	return Subscript && Subscript->Arg && Subscript->Arg->Type.AsTuple();
+}
+
+// Calls Visit on each value element Index of a tuple value can come from, looking through branches, side effects and stage
+// switches. Visits each tuple value once, as tuple values can be shared.
+template <typename TVisit>
+static void VisitTupleElementSources(MIR::FValue* Tuple, int32 Index, TVisit&& Visit)
+{
+	TArray<MIR::FValue*, TInlineAllocator<8>> Stack{ Tuple };
+	TSet<MIR::FValue*, DefaultKeyFuncs<MIR::FValue*>, TInlineSetAllocator<8>> Visited;
+	while (!Stack.IsEmpty())
+	{
+		MIR::FValue* Value = Stack.Pop();
+		bool bAlreadyVisited = false;
+		Visited.Add(Value, &bAlreadyVisited);
+		if (bAlreadyVisited)
+		{
+			continue;
+		}
+
+		if (MIR::FComposite* Composite = Value->As<MIR::FComposite>())
+		{
+			if (MIR::FValue* Element = Composite->GetComponents()[Index])
+			{
+				Visit(Element);
+			}
+		}
+		else if (MIR::FBranch* Branch = Value->As<MIR::FBranch>())
+		{
+			Stack.Push(Branch->TrueArg);
+			Stack.Push(Branch->FalseArg);
+		}
+		else if (MIR::FSideEffect* SideEffect = Value->As<MIR::FSideEffect>())
+		{
+			Stack.Push(SideEffect->PassthroughValue);
+		}
+		else if (MIR::FStageSwitch* StageSwitch = Value->As<MIR::FStageSwitch>())
+		{
+			for (MIR::FValue* Arg : StageSwitch->Args)
+			{
+				if (Arg && Arg->Type.AsTuple())
+				{
+					Stack.Push(Arg);
+				}
+			}
+		}
+	}
+}
+
+// Whether element Index of a tuple value comes from an Unbounded value. Elements are analyzed before the reads out of them.
+static bool IsTupleElementUnbounded(MIR::FValue* Tuple, int32 Index)
+{
+	bool bIsUnbounded = false;
+	VisitTupleElementSources(Tuple, Index, [&bIsUnbounded](const MIR::FValue* Element)
+	{
+		bIsUnbounded |= EnumHasAnyFlags(Element->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
+	});
+	return bIsUnbounded;
+}
+
 // Resolve EValueFlags::Analysis_Half for a single value, given that all of its inputs have already been resolved
 // by earlier Analyze() calls in dependency order.  Also handles propagation of EPrecisionFlags::Unbounded and
 // EValueFlags::Analysis_BoundedOutput.
@@ -484,6 +548,14 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	// All bounded output LWC functions implicitly demote to float, so further demotion to half precision will
 	// only be applied to the float output for that case, never to the LWC input.
 	bool bIsUnbounded = EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
+
+	// Tuples have no precision of their own, so a read out of one looks through it to the values the element comes from.
+	if (!bIsUnbounded && IsTupleElementRead(Value))
+	{
+		const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
+		bIsUnbounded = IsTupleElementUnbounded(Subscript->Arg, Subscript->Index);
+	}
+
 	if (!bIsUnbounded)
 	{
 		// Texture reads and externs with an explicit output policy own their precision independently of operands.
@@ -538,6 +610,13 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 	// Half precision only applies to 32-bit float values. Doubles (LWC) stay full, and are only processed above so they
 	// can relay the Unbounded flag.
 	if (!Value->Type.IsFloat())
+	{
+		return;
+	}
+
+	// Tuple elements are stored in full precision locals, so a read out of one stays Full even if marked Half. The
+	// backward pass relays the markup to the values the element comes from instead.
+	if (IsTupleElementRead(Value))
 	{
 		return;
 	}
@@ -733,6 +812,12 @@ static bool BackwardPass_CanAdjust(const MIR::FValue* Value)
 		// A read out of an aggregate attribute that declares a precision is pinned by that declaration, and so is a
 		// barrier just like explicit author markup above.  The type implicitly comes from the struct member's declaration,
 		// and can't be adjusted.
+		return false;
+	}
+
+	if (IsTupleElementRead(Value))
+	{
+		// Tuple elements are stored in full precision locals, so a read out of one is pinned Full.
 		return false;
 	}
 
@@ -1941,14 +2026,17 @@ struct MIR::Internal::FModuleAnalyzer
 				BackwardPass_SeedTexCoordFull(Value);
 			}
 
-			if (!BackwardPass_VotesOnOperands(Value))
+			// Tuples have no precision of their own, so a read out of one relays the votes it received to the values its
+			// element comes from.
+			const bool bRelaysVotes = IsTupleElementRead(Value);
+			if (!bRelaysVotes && !BackwardPass_VotesOnOperands(Value))
 			{
 				continue;
 			}
 
 			// In Full-only mode, Half consumers don't stamp votes (no one would ever read them).
 			const bool bThisIsHalf = Value->HasFlags(MIR::EValueFlags::Analysis_Half);
-			if (bThisIsHalf && !bAllowHalfDemotion)
+			if (!bRelaysVotes && bThisIsHalf && !bAllowHalfDemotion)
 			{
 				continue;
 			}
@@ -1956,6 +2044,24 @@ struct MIR::Internal::FModuleAnalyzer
 			// Precision seed gate.
 			if (!EnumHasAnyFlags(Value->PrecisionFlags, SeedOrVoteMask))
 			{
+				continue;
+			}
+
+			if (bRelaysVotes)
+			{
+				// Full wins as elsewhere: explicit Full markup, a material output not marked Half, and Unbounded (which is
+				// never narrowed) all relay Full.
+				const bool bRelaysFull = EnumHasAnyFlags(Value->PrecisionFlags, VotedFull | MIR::EPrecisionFlags::FullRequested | MIR::EPrecisionFlags::Unbounded)
+					|| (EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::MaterialOutput) && !EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::HalfRequested));
+				const MIR::EPrecisionFlags RelayedVoteBit = bRelaysFull ? VotedFull : VotedHalf;
+				const MIR::FSubscript* Subscript = Value->As<MIR::FSubscript>();
+				VisitTupleElementSources(Subscript->Arg, Subscript->Index, [RelayedVoteBit](MIR::FValue* Element)
+				{
+					if (Element->Type.IsFloat() && !Element->IsConstant())
+					{
+						Element->PrecisionFlags |= RelayedVoteBit;
+					}
+				});
 				continue;
 			}
 

@@ -411,8 +411,8 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 	switch (Kind)
 	{
 		case VK_Composite:
-			// Aggregate Composite: bit UseIndex of ConsumerMask gates whether the attribute is read at all. Primitive Composite needs every component whole.
-			if (Type.AsAggregate())
+			// Aggregate and tuple Composite: bit UseIndex of ConsumerMask gates whether the component is read at all. Primitive Composite needs every component whole.
+			if (Type.IsCompound())
 			{
 				return ((ConsumerMask >> UseIndex) & FComponentMask(1)) ? AllComponentsMask : 0;
 			}
@@ -436,13 +436,13 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 			return 0;
 
 		case VK_SideEffect:
-			// Use 0 is the passthrough value, whose aggregate components are read with the consumer's mask; use 1 is the
-			// side effect itself, read whole.
-			return UseIndex == 0 && Type.AsAggregate() ? ConsumerMask : AllComponentsMask;
+			// Use 0 is the passthrough value, whose aggregate or tuple components are read with the consumer's mask; use 1 is
+			// the side effect itself, read whole.
+			return UseIndex == 0 && Type.IsCompound() ? ConsumerMask : AllComponentsMask;
 
 		case VK_StageSwitch:
-			// Each use is the value in one stage, whose aggregate components are read with the consumer's mask.
-			return Type.AsAggregate() ? ConsumerMask : AllComponentsMask;
+			// Each use is the value in one stage, whose aggregate or tuple components are read with the consumer's mask.
+			return Type.IsCompound() ? ConsumerMask : AllComponentsMask;
 
 		default:
 			// Opaque kinds read each use as a whole.
@@ -452,9 +452,9 @@ FComponentMask FValue::GetMaskReadFromUse(int32 UseIndex, FComponentMask Consume
 
 bool FValue::HasPerComponentUses() const
 {
-	// Aggregate composites, branches, loops, side effects and stage switches read their uses per attribute; everything else
-	// reads the same use components regardless of which output bits are live.
-	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.AsAggregate();
+	// Aggregate and tuple composites, branches, side effects and stage switches, and aggregate loops, read their uses per
+	// component; everything else reads the same use components regardless of which output bits are live. Loops are never tuples.
+	return (Kind == VK_Composite || Kind == VK_Branch || Kind == VK_Loop || Kind == VK_SideEffect || Kind == VK_StageSwitch) && Type.IsCompound();
 }
 
 FComponentMask FValue::GetLiveComponents(int32 EntryPointIndex) const
@@ -952,19 +952,8 @@ TComposite<1> GCompositeNatvisPrototype;
 
 TConstArrayView<FValue*> FComposite::GetComponents() const
 {
-	int32 NumComponents;
-	if (TOptional<FPrimitive> Primitive = Type.AsPrimitive())
-	{
-		NumComponents = Primitive->NumComponents();
-	}
-	else if (const FAggregate* Aggregate = Type.AsAggregate())
-	{
-		NumComponents = Aggregate->Attributes.Num();
-	}
-	else
-	{
-		UE_MIR_UNREACHABLE();
-	}
+	check(Type.IsPrimitive() || Type.IsCompound());
+	const int32 NumComponents = Type.GetNumComponents();
 
 	auto Ptr = static_cast<const TComposite<1>*>(this)->Components;
 	return { Ptr, NumComponents };

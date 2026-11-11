@@ -704,13 +704,13 @@ struct FDebugDumpIRState
 		}
 	}
 
-	// Composite use list. Aggregate composites render sparsely as "index: <type> <ref>" for live, non-null
+	// Composite use list. Aggregate and tuple composites render sparsely as "index: <type> <ref>" for live, non-null
 	// components only. Primitive composites keep positional layout, with dead lanes as "disabled" and missing
 	// components as "null" so the partial liveness mask is visible at a glance.
 	void AppendCompositeUses(const FComposite* Composite)
 	{
 		TConstArrayView<FValue*> Components = Composite->GetComponents();
-		const bool bIsAggregate = Composite->Type.AsAggregate() != nullptr;
+		const bool bIsCompound = Composite->Type.IsCompound();
 
 		bool bAddComma = false;
 		for (int32 i = 0; i < Components.Num(); ++i)
@@ -718,7 +718,7 @@ struct FDebugDumpIRState
 			const bool bLive = Composite->IsComponentLive(i, CurrentEntryPointIndex);
 			const FValue* Component = Components[i];
 
-			if (bIsAggregate)
+			if (bIsCompound)
 			{
 				if (!bLive || !Component)
 				{

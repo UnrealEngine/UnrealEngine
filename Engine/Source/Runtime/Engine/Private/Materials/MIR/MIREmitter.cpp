@@ -2,6 +2,7 @@
 
 #include "Materials/MIR/MIREmitter.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Count.h"
 #include "Algo/Find.h"
@@ -283,8 +284,47 @@ static void TryMarkCompositeAsUniform(FComposite& Composite)
 }
 
 // Emits a prototype value into the module, deduplicating if an identical value was already emitted.
+// Returns the error value if Prototype uses a tuple but can't handle one, null otherwise. Tuples have no representation of
+// their own, so only instructions that decompose them or pass them through can use them.
+static FValueRef CheckTupleUses(FEmitter& Emitter, FValue& Prototype)
+{
+	// Poison values only retain the operands of an error.
+	if (Prototype.Type.IsPoison())
+	{
+		return {};
+	}
+
+	switch (Prototype.Kind)
+	{
+		case VK_Branch:
+		case VK_Subscript:
+		case VK_StageSwitch:
+		case VK_SideEffect:
+			return {};
+		default:
+			break;
+	}
+
+	// The backend lowers tuple values element-wise, which only these kinds (and the tuple composite) support.
+	checkf(!Prototype.Type.AsTuple() || Prototype.Kind == VK_Composite, TEXT("A '%s' instruction cannot produce a tuple."), LexToString(Prototype.Kind));
+
+	for (FValue* Use : Prototype.GetUses())
+	{
+		if (Use && Use->Type.AsTuple())
+		{
+			return Emitter.Errorf(Use, TEXT("A value of type '%s' cannot be used by a '%s' instruction. Tuples can only be subscripted, branched or passed through."), *Use->Type.GetSpelling(), LexToString(Prototype.Kind));
+		}
+	}
+	return {};
+}
+
 static FValueRef EmitPrototype(FEmitter& Emitter, FValue& Prototype)
 {
+	if (FValueRef ErrorValue = CheckTupleUses(Emitter, Prototype))
+	{
+		return ErrorValue;
+	}
+
 	if (FComposite* Composite = Prototype.As<FComposite>())
 	{
 		TryMarkCompositeAsUniform(*Composite);
@@ -536,6 +576,28 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 	if (A == B)
 	{
 		return A;
+	}
+
+	// Tuples of the same arity have the tuple of the common types of their elements.
+	const FTupleType* TupleA = A.AsTuple();
+	const FTupleType* TupleB = B.AsTuple();
+	if (TupleA || TupleB)
+	{
+		if (!TupleA || !TupleB || TupleA->Elements.Num() != TupleB->Elements.Num())
+		{
+			return FType::MakePoison();
+		}
+
+		TTemporaryArray<FType> ElementTypes{ TupleA->Elements.Num() };
+		for (int32 Index = 0; Index < ElementTypes.Num(); ++Index)
+		{
+			ElementTypes[Index] = TryGetCommonType(TupleA->Elements[Index], TupleB->Elements[Index]);
+			if (ElementTypes[Index].IsPoison())
+			{
+				return FType::MakePoison();
+			}
+		}
+		return TupleType(ElementTypes);
 	}
 
 	// Primitive types can only be constructed from other primitive types.
@@ -1080,7 +1142,8 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 			// reference.  The wrap's MarkupFlags participates in dedup, so a future fold with different markup
 			// produces a separate wrap.  Don't generate these casts for Preshaders (Uniform), as Preshaders don't
 			// support the precision cast node, and adding one would prevent downstream math from evaluating as a Preshader.
-			if (Value.bPassthrough && !Value->IsConstant() && !Value->HasFlags(EValueFlags::Uniform))
+			// A tuple has no precision of its own, so mark up its elements, which reads out of it return.
+			if (Value->Type.AsTuple() || (Value.bPassthrough && !Value->IsConstant() && !Value->HasFlags(EValueFlags::Uniform)))
 			{
 				Value = PrecisionCast(Value, PrecisionMarkup);
 			}
@@ -1973,6 +2036,16 @@ void FEmitter::FPrivate::SetCustomOutputs(FEmitter& Emitter, FStringView Name, T
 		return;
 	}
 
+	// Custom outputs are declared with the type of their value, and tuples have no type in the generated code.
+	for (int32 i = 0; i < Args.Num(); ++i)
+	{
+		if (Args[i] && Args[i]->Type.AsTuple())
+		{
+			ReportStructuralError(FString::Printf(TEXT("Custom output '%.*s%d' cannot be a tuple."), Name.Len(), Name.GetData(), i));
+			return;
+		}
+	}
+
 	const int32 NumEmitted = static_cast<int32>(Algo::CountIf(Args, &FValueRef::IsValid));
 	if (NumEmitted == 0)
 	{
@@ -2400,6 +2473,56 @@ FValueRef FEmitter::Aggregate(const FAggregate* InAggregate, FValueRef InPrototy
 	}
 
 	return Aggregate(InAggregate, InPrototype, AttributeValues);
+}
+
+FType FEmitter::TupleType(TConstArrayView<FType> Elements)
+{
+	return FType::MakeTuple(Module->FindOrAddTupleType(Elements));
+}
+
+FValueRef FEmitter::Tuple(TConstArrayView<FValueRef> Elements)
+{
+	check(!Elements.IsEmpty());
+
+	if (IsAnyNull(Elements))
+	{
+		return {};
+	}
+	if (FValueRef ErrorValue = Check(Elements))
+	{
+		return ErrorValue;
+	}
+
+	// ComponentMask dictates the maximum number of elements a tuple can have.
+	if (Elements.Num() > MaxComponentsPerValue)
+	{
+		return Errorf({}, TEXT("Tuple number of elements (%d) exceeds maximum allowed (%d)."), Elements.Num(), MaxComponentsPerValue);
+	}
+
+	TTemporaryArray<FType> ElementTypes{ Elements.Num() };
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		if (FValueRef Element = CheckIsPrimitive(Elements[Index]); Element.IsPoison())
+		{
+			return Element;
+		}
+
+		// Column vectors only exist transiently (e.g. transposed for a matrix multiply) and most of the backend doesn't
+		// handle them as values of their own.
+		if (Elements[Index]->Type.GetPrimitive().IsColumnVector())
+		{
+			return Errorf(Elements[Index], TEXT("Tuple element %d of type '%s' is a column vector, which tuples don't support."), Index, *Elements[Index]->Type.GetSpelling());
+		}
+		ElementTypes[Index] = Elements[Index]->Type;
+	}
+
+	FComposite* TupleValue = MakeCompositePrototype(*this, TupleType(ElementTypes), Elements.Num());
+	TArrayView<FValue*> Components = TupleValue->GetMutableComponents();
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		Components[Index] = Elements[Index];
+	}
+	return EmitPrototype(*this, *TupleValue);
 }
 
 /*--------------------------------- Operator emission ---------------------------------*/
@@ -4224,8 +4347,8 @@ static FValueRef EmitBranchRaw(FEmitter& Em, FValueRef Condition, FValueRef True
 	return EmitPrototype(Em, Proto);
 }
 
-// Decomposes an aggregate into a temporary composite holding one subscript per attribute.
-static FComposite const* DecomposeAggregateValue(FEmitter& Em, FValueRef Value, int32 NumComponents)
+// Decomposes an aggregate or tuple into a temporary composite holding one subscript per component.
+static FComposite const* DecomposeCompoundValue(FEmitter& Em, FValueRef Value, int32 NumComponents)
 {
 	FComposite* Composite = MakeCompositePrototype(Em, Value->Type, NumComponents);
 	TArrayView<FValue*> Components = Composite->GetMutableComponents();
@@ -4236,28 +4359,28 @@ static FComposite const* DecomposeAggregateValue(FEmitter& Em, FValueRef Value, 
 	return Composite;
 }
 
-// Branches over aggregates are emitted per component rather than over the whole struct.
+// Branches over aggregates and tuples are emitted per component rather than over the whole value.
 // Components that are identical across arms (pointer-equal due to deduplication) are extracted directly and skip the branch entirely.
 // Components of attributes flagged EAggregateAttributeFlags::BranchSeparately get a branch of their own.
-// Everything else is fused into a single branch so the arms keep sharing their blocks. 
+// Everything else is fused into a single branch so the arms keep sharing their blocks.
 // Since branch instruction emission is deferred, it is skipped when nothing differs.
-static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
+static FValueRef TryCollapseCompoundBranchComponents(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
 {
 	const FType Type = True->Type;
-	const FAggregate* Aggregate = Type.AsAggregate();
 
-	// Only aggregates have per-attribute components worth collapsing across arms.
-	if (!Aggregate)
+	// Only aggregates and tuples have per-component values worth collapsing across arms.
+	if (!Type.IsCompound())
 	{
 		return {};
 	}
 
-	const int32 NumComponents = Aggregate->Attributes.Num();
+	const FAggregate* Aggregate = Type.AsAggregate();
+	const int32 NumComponents = Type.GetNumComponents();
 	auto IsBranchedSeparately = [Aggregate](int32 Index)
 	{
-		return Aggregate->HasAttributeFlags(Index, EAggregateAttributeFlags::BranchSeparately);
+		return Aggregate && Aggregate->HasAttributeFlags(Index, EAggregateAttributeFlags::BranchSeparately);
 	};
-	const bool bHasSeparatelyBranchedAttributes = Algo::AnyOf(Aggregate->Attributes, [](const FAggregateAttribute& Attribute)
+	const bool bHasSeparatelyBranchedAttributes = Aggregate && Algo::AnyOf(Aggregate->Attributes, [](const FAggregateAttribute& Attribute)
 	{
 		return EnumHasAnyFlags(Attribute.Flags, EAggregateAttributeFlags::BranchSeparately);
 	});
@@ -4272,8 +4395,8 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 		{
 			return {};
 		}
-		TrueAsComposite = TrueAsComposite ? TrueAsComposite : DecomposeAggregateValue(Em, True, NumComponents);
-		FalseAsComposite = FalseAsComposite ? FalseAsComposite : DecomposeAggregateValue(Em, False, NumComponents);
+		TrueAsComposite = TrueAsComposite ? TrueAsComposite : DecomposeCompoundValue(Em, True, NumComponents);
+		FalseAsComposite = FalseAsComposite ? FalseAsComposite : DecomposeCompoundValue(Em, False, NumComponents);
 	}
 
 	TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
@@ -4282,10 +4405,12 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 
 	// Unassigned Optional attributes stay null. Generate an error if one branch writes such an
 	// attribute while the other leaves it null, to prevent uninitialized data from being read.
+	// Tuple elements are never null.
 	for (int32 i = 0; i < NumComponents; ++i)
 	{
 		if ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr))
 		{
+			check(Aggregate);
 			return Em.Errorf({}, TEXT("Attribute '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
 		}
 	}
@@ -4360,6 +4485,16 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 	return EmitPrototype(Em, *Result);
 }
 
+// Returns whether Value is a tuple composite whose elements are all constant and can be selected (select doesn't take matrices).
+static bool IsTupleOfConstants(const FValue* Value)
+{
+	const FComposite* Composite = Value->As<FComposite>();
+	return Composite && Composite->Type.AsTuple() && Algo::AllOf(Composite->GetComponents(), [](const FValue* Element)
+	{
+		return Element && Element->IsConstant() && !Element->Type.IsMatrix();
+	});
+}
+
 // Try to fold or rewrite a branch into something cheaper. Returns an invalid FValueRef if no
 // transformation applied, in which case the caller should emit the branch as-is.
 static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef True, FValueRef False)
@@ -4387,8 +4522,20 @@ static FValueRef TryTransformBranch(FEmitter& Em, FValueRef Condition, FValueRef
 		return *PushedUp;
 	}
 
-	// Aggregate branches whose arms share components can drop the branch on the shared ones.
-	if (FValueRef Result = TryCollapseAggregateBranchComponents(Em, Condition, True, False))
+	// Tuples of constants select each element rather than branching, as constant primitives do.
+	if (IsTupleOfConstants(True) && IsTupleOfConstants(False))
+	{
+		const int32 NumElements = True->Type.GetNumComponents();
+		TTemporaryArray<FValueRef> Elements{ NumElements };
+		for (int32 Index = 0; Index < NumElements; ++Index)
+		{
+			Elements[Index] = Em.Branch(Condition, Em.Subscript(True, Index), Em.Subscript(False, Index));
+		}
+		return Em.Tuple(Elements);
+	}
+
+	// Aggregate and tuple branches whose arms share components can drop the branch on the shared ones.
+	if (FValueRef Result = TryCollapseCompoundBranchComponents(Em, Condition, True, False))
 	{
 		return Result;
 	}
@@ -4608,6 +4755,15 @@ FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 
 		SubscriptType = Aggregate->Attributes[Index].Type;
 	}
+	else if (const FTupleType* ValueTuple = Value->Type.AsTuple())
+	{
+		if (!ValueTuple->Elements.IsValidIndex(Index))
+		{
+			return Errorf(Value, TEXT("Element index %d is out of range for tuple '%s'."), Index, *Value->Type.GetSpelling());
+		}
+
+		SubscriptType = ValueTuple->Elements[Index];
+	}
 	else if (TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive())
 	{
 		SubscriptType = PrimitiveType->ToScalar();
@@ -4660,6 +4816,20 @@ FValueRef FEmitter::PrecisionCast(FValueRef Value, MIR::EPrecisionFlags MarkupFl
 	if (Value.IsNullOrPoison())
 	{
 		return Value;
+	}
+
+	// Tuples have no precision of their own, so mark up each element instead. Like the callers of this function, leave
+	// constants and uniforms alone, as preshaders don't support the precision cast.
+	if (const FTupleType* ValueTuple = Value->Type.AsTuple())
+	{
+		TTemporaryArray<FValueRef> Elements{ ValueTuple->Elements.Num() };
+		for (int32 Index = 0; Index < Elements.Num(); ++Index)
+		{
+			const FValueRef Element = Subscript(Value, Index);
+			const bool bCanWrap = !Element->IsConstant() && !Element->HasFlags(EValueFlags::Uniform);
+			Elements[Index] = bCanWrap ? PrecisionCast(Element, MarkupFlags) : Element;
+		}
+		return Value.To(Tuple(Elements));
 	}
 
 	// Only primitives can be wrapped. A texture-like value (a texture through an FSideEffect, or a VT source extern) must stay
@@ -4993,6 +5163,23 @@ static FValueRef CastToPrimitive(FEmitter& Emitter, FValueRef Value, FType Targe
 	return Value.ToInvalid();
 }
 
+// Casts a tuple to a tuple of the same arity by casting each element. Returns FInvalid if the value is not such a tuple.
+static FValueRef CastToTuple(FEmitter& Emitter, FValueRef Value, const FTupleType* TargetTuple)
+{
+	const FTupleType* ValueTuple = Value->Type.AsTuple();
+	if (!ValueTuple || ValueTuple->Elements.Num() != TargetTuple->Elements.Num())
+	{
+		return Value.ToInvalid();
+	}
+
+	TTemporaryArray<FValueRef> Elements{ TargetTuple->Elements.Num() };
+	for (int32 Index = 0; Index < Elements.Num(); ++Index)
+	{
+		Elements[Index] = Emitter.Cast(Emitter.Subscript(Value, Index), TargetTuple->Elements[Index]);
+	}
+	return Value.To(Emitter.Tuple(Elements));
+}
+
 FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 {
 	if (Value.IsNullOrPoison())
@@ -5020,6 +5207,10 @@ FValueRef FEmitter::Cast(FValueRef Value, FType TargetType)
 	if (TargetType.AsPrimitive())
 	{
 		Result = CastToPrimitive(*this, Value, TargetType);
+	}
+	else if (const FTupleType* TargetTuple = TargetType.AsTuple())
+	{
+		Result = CastToTuple(*this, Value, TargetTuple);
 	}
 
 	if (Result->IsInvalid())
@@ -6017,6 +6208,32 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 		case VK_Subscript:
 		{
 			FSubscript* AsSubscript = Value->As<FSubscript>();
+
+			// A tuple isn't differentiable as a whole (its other elements may not even be float), so differentiate the
+			// element read out of each arm instead. Subscripts of tuple composites fold to the element and stage switches
+			// are hoisted, leaving branches and side effects.
+			if (AsSubscript->Arg->Type.AsTuple())
+			{
+				// A missing stage's error is deferred to analysis, reported only if this element is live.
+				if (AsSubscript->Arg->IsA(VK_AnalysisError))
+				{
+					return Value;
+				}
+				const int32 Index = AsSubscript->Index;
+				if (const FBranch* TupleBranch = AsSubscript->Arg->As<FBranch>())
+				{
+					const FValueRef TrueDerivative = AnalyticalPartialDerivativeImpl(E, E.Subscript(TupleBranch->TrueArg, Index), Axis, bReportErrors);
+					const FValueRef FalseDerivative = AnalyticalPartialDerivativeImpl(E, E.Subscript(TupleBranch->FalseArg, Index), Axis, bReportErrors);
+					return E.Branch(TupleBranch->ConditionArg, TrueDerivative, FalseDerivative);
+				}
+				if (const FSideEffect* TupleSideEffect = AsSubscript->Arg->As<FSideEffect>())
+				{
+					const FValueRef ElementDerivative = AnalyticalPartialDerivativeImpl(E, E.Subscript(TupleSideEffect->PassthroughValue, Index), Axis, bReportErrors);
+					return ElementDerivative.IsValid() ? E.SideEffect(ElementDerivative, TupleSideEffect->SideEffectValue) : ElementDerivative;
+				}
+				return bReportErrors ? E.Errorf(Value, TEXT("Cannot differentiate an element of this tuple.")) : FValueRef{};
+			}
+
 			return E.Subscript(AnalyticalPartialDerivativeImpl(E, AsSubscript->Arg, Axis, bReportErrors), AsSubscript->Index);
 		}
 
@@ -6175,6 +6392,13 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 
 static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)
 {
+	// Function signatures are spelled in the generated code, where tuples have no type.
+	checkf(!Desc.ReturnType.AsTuple(), TEXT("Function '%.*s' cannot return a tuple."), Desc.Name.Len(), Desc.Name.GetData());
+	for (uint32 i = 0; i < Desc.GetNumParameters(); ++i)
+	{
+		checkf(!Desc.Parameters[i].Type.AsTuple(), TEXT("Parameter %u of function '%.*s' cannot be a tuple."), i, Desc.Name.Len(), Desc.Name.GetData());
+	}
+
 	Function.Kind = Kind;
 	Function.Name = Desc.Name;
 	Function.NumInputOnlyParams = Desc.NumInputOnlyParams;

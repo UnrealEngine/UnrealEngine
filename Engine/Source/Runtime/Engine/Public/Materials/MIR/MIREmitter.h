@@ -851,6 +851,21 @@ public:
 	// Unassigned attributes use the value in the prototype (if provided) or default initialized otherwise.
 	[[nodiscard]] UE_API FValueRef Aggregate(const FAggregate* InAggregate, FValueRef InPrototype, TConstArrayView<FAttributeAssignment> AttributeAssignments);
 
+	// Returns the tuple type with the given primitive element types, recorded and deduplicated in the module.
+	[[nodiscard]] UE_API FType TupleType(TConstArrayView<FType> Elements);
+
+	// Constructs a tuple value holding the given elements in order. Its type is the tuple of the element types.
+	// Elements must be primitive. Returns null if any element is null, and the error value if any is poison or not primitive.
+	[[nodiscard]] UE_API FValueRef Tuple(TConstArrayView<FValueRef> Elements);
+
+	// Constructs a tuple value from two or more elements, see Tuple(TConstArrayView<FValueRef>).
+	template <typename... TValueRefs>
+	[[nodiscard]] FValueRef Tuple(FValueRef First, FValueRef Second, TValueRefs... Rest)
+	{
+		const FValueRef Elements[] = { First, Second, FValueRef(Rest)... };
+		return Tuple(TConstArrayView<FValueRef>(Elements));
+	}
+
 	// Emits a mathematical operation instruction with given operator and arguments.
 	// Note: This function will try to simplify the operation at translation time if possible.
 	//       The returned value is therefore not guaranteed to be an FOperator instruction instance.
@@ -912,8 +927,8 @@ public:
 	[[nodiscard]] UE_API FValueRef ApplyTextureAddressMode(FValueRef TexCoord, TextureAddress AddressX, TextureAddress AddressY, TextureAddress AddressZ);
 	
 	// Extracts the component with given index from the given argument value.
-	// The argument value must be a scalar or a vector primitive type, otherwise it returns the error value (see Error).
-	// Note that if no error occurred, the returned value is guaranteed to be a primitive scalar.
+	// The argument value must be a primitive, an aggregate or a tuple, otherwise it returns the error value
+	// (see Error). Primitives yield a scalar, aggregates the attribute and tuples the element at Index.
 	[[nodiscard]] UE_API FValueRef Subscript(FValueRef Value, int32 Index);
 
 	// Wraps Value in a precision only passthrough whose PrecisionFlags can be set independently of the original value.
