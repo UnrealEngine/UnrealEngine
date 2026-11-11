@@ -117,7 +117,7 @@ function showUnsupported(stop) {
 function fail(message, stop) {
   if (failed || recovering) return;
   // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name)
-  const kind = stop === 'file' ? null : classifyLine(String(message));
+  const kind = stop === 'file' ? null : classifyLine(String(message)) || (abortMemory(String(message)) ? 'out-of-memory' : null);
   if (kind) { failKind(kind, String(message)); return; }
   // (a stop's own card wins: a page opened from disk fails its fetches too)
   if (!stop && networkLost(String(message))) {
@@ -376,12 +376,20 @@ window.addEventListener('ue-error', (event) => {
   const d = event.detail || {};
   if (d.kind && d.kind !== 'page') failKind(d.kind, d.message);
 });
-// Lines that name a failure the player should hear about
+// Lines that name a failure the player should hear about. A printed line opens the out-of-memory card only when it is a stop:
+// "Ran out of memory" (the platform's, the RHI's and the graphics device's stops) or TraceLog's "OOM allocating <n> bytes" at
+// the start of a line, after one or two "Fatal error: " or "HARNESS ABORT " (the fatal output device's lines, which the error
+// stream can print twice), after the fatal line's "[File:...] [Line: n]" and its line break, or after LogMemory's or
+// LogTrace's fatal prefix; and Emscripten's "Cannot enlarge memory" and its "Aborted(OOM)". A line that only carries the text
+// (a WebGPU error the RHI or the bindings print with the browser's "Out of memory", "Freeing ... to handle out of memory")
+// opens no card. An abort's message keeps the whole pattern (fail)
 function classifyLine(t) {
   if (/WEBGPU ERROR device lost|WebGPU device lost/.test(t)) return 'device-lost';
-  if (/Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t)) return 'out-of-memory';
+  if (/(?:^(?:HARNESS ABORT )?(?:Fatal error: ){0,2}|\[Line: \d+\]\s+|^(?:\[[^\]\n]*\])*Log(?:Memory|Trace): Fatal(?: error)?: )(?:Ran out of memory|OOM allocating \d)|^Cannot enlarge memory|^Aborted\((?:OOM\b|Cannot enlarge memory)/m.test(t)) return 'out-of-memory';
   return null;
 }
+// An abort's message (onAbort, the window's error event): any text that names running out of memory
+function abortMemory(t) { return /Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t); }
 
 // A line under the bar that stays while loading (browser advice, a compat warning)
 function notice(text) {
