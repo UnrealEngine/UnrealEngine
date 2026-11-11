@@ -248,6 +248,10 @@ const CALLER_COLUMNS = [
 
 const callerTable = {
 	view: null,
+	timeouts: [],
+	timingOut: null, // the row whose timeout editor is open
+	rowDraft: null,  // what is typed in it
+	addDraft: null,  // what is typed in Add timeout, while it is open
 	sortKey: 'p4Ms',
 	descending: true,
 	expanded: new Set() // rows left open stay open across a refresh or a re-sort
@@ -319,6 +323,7 @@ function renderCallerHead() {
 			})
 			.appendTo($row);
 	});
+	$('<th>').appendTo($row); // timeout actions
 	$('#callerStatsHead').empty().append($row);
 }
 
@@ -346,7 +351,7 @@ function renderCallerStats() {
 
 	$('#callerShown').text(all.length === 0 ? '' : `Showing ${rows.length} of ${all.length}`);
 	if (rows.length === 0) {
-		$('<tr>').append($('<td>').attr('colspan', CALLER_COLUMNS.length).addClass('text-muted')
+		$('<tr>').append($('<td>').attr('colspan', CALLER_COLUMNS.length + 1).addClass('text-muted')
 			.text(all.length === 0 ? 'Nothing recorded in this window.' : 'No callers match the filter.')).appendTo($body);
 		return;
 	}
@@ -370,8 +375,9 @@ function renderCallerStats() {
 			const v = c.value(r);
 			$('<td>').text(c.show ? c.show(v, r) : v).appendTo($row);
 		});
+		$row.append(timeoutCell(r, key));
 
-		const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length);
+		const $cell = $('<td>').attr('colspan', CALLER_COLUMNS.length + 1);
 		if (Object.keys(r.ops || {}).length > 0) {
 			$cell.append(callerBreakdown('Operation', r.ops, true));
 		}
@@ -382,7 +388,11 @@ function renderCallerStats() {
 			if (callerTable.expanded.has(key)) callerTable.expanded.delete(key);
 			else callerTable.expanded.add(key);
 		});
-		$body.append($row, $detail);
+		$body.append($row);
+		if (callerTable.timingOut === key) {
+			$body.append(timeoutEditor(r));
+		}
+		$body.append($detail);
 	});
 
 	// Totals for the rows shown
@@ -397,6 +407,7 @@ function renderCallerStats() {
 	};
 	const $total = $('<tr>').css('font-weight', 'bold');
 	CALLER_COLUMNS.forEach(c => $('<td>').text(totals[c.key]).appendTo($total));
+	$('<td>').appendTo($total);
 	$body.append($total);
 }
 
@@ -409,6 +420,234 @@ function loadCallerStats() {
 		.fail(xhr => showAdminMessage('Failed to load caller activity: ' + (xhr.responseText || xhr.statusText), true));
 }
 
+// Caller timeouts: an agent on one gets 429s for its Bearer-token requests (see src/robo/caller-timeouts.ts)
+function renderCallerTimeouts(list) {
+	callerTable.timeouts = list || [];
+	renderCallerStats();
+	$('#callerTimeoutsCount').text('(' + callerTable.timeouts.length + ' active)');
+	const $body = $('#callerTimeoutsBody').empty();
+	if (!list || list.length === 0) {
+		$('<tr>').append($('<td colspan="7">').addClass('text-muted').text('No agent is timed out.')).appendTo($body);
+	}
+	(list || []).forEach(t => {
+		const $row = $('<tr>');
+		$('<td>').text(t.user || '(any user)').toggleClass('text-muted', !t.user).appendTo($row);
+		$('<td>').text(t.agent || '(any agent)').toggleClass('text-muted', !t.agent).appendTo($row);
+		$('<td>').text(t.until ? new Date(t.until).toLocaleString() : 'Permanent').appendTo($row);
+		$('<td>').text(t.reason).appendTo($row);
+		$('<td>').text(t.by).appendTo($row);
+		$('<td>').text(new Date(t.at).toLocaleString()).appendTo($row);
+		$('<td>').append($('<button>').addClass('btn btn-sm btn-secondary').text('Lift')
+			.on('click', () => liftCallerTimeout(t.user, t.agent))).appendTo($row);
+		$body.append($row);
+	});
+	$body.append(addTimeoutRow());
+}
+
+// The last row of the timeouts table: for a timeout no activity row offers, e.g. an agent whoever runs it
+function addTimeoutRow() {
+	const $cell = $('<td colspan="7">');
+	// what is typed lives in callerTable.addDraft, so a re-render (e.g. after a refused set) keeps it
+	const draft = callerTable.addDraft;
+	if (!draft) {
+		$('<button>').addClass('btn btn-sm btn-outline-danger').text('Add timeout...')
+			.on('click', () => {
+				callerTable.addDraft = newTimeoutDraft({ user: '', agent: '' });
+				renderCallerTimeouts(callerTable.timeouts);
+				$('#callerTimeoutsBody input[type="text"]').first().focus();
+			})
+			.appendTo($cell);
+		return $('<tr>').append($cell);
+	}
+	const $form = $('<div>').addClass('form-inline').appendTo($cell);
+	const field = (name, placeholder) => $('<input type="text">').attr('placeholder', placeholder).val(draft[name])
+		.addClass('form-control form-control-sm').css('margin-right', '1em').on('input', function () { draft[name] = $(this).val(); });
+	$form.append($('<label>').css('margin-right', '0.5em').text('User'), field('user', '(any user) e.g. *.contractor'),
+		$('<label>').css('margin-right', '0.5em').text('Agent'), field('agent', '(any agent) e.g. claude*'),
+		$('<span>').css('margin-right', '0.5em').text('for'), durationControls(draft));
+	$('<button>').addClass('btn btn-sm btn-danger').css('margin-right', '0.5em').text('Time out')
+		.on('click', () => {
+			const user = draft.user.trim(), agent = draft.agent.trim();
+			if (coversEveryName(user) && coversEveryName(agent)) {
+				showAdminMessage('Give a user, an agent or both: a timeout cannot cover every agent of every user.', true);
+				return;
+			}
+			applyCallerTimeout(user, agent, draft, () => callerTable.addDraft = null);
+		})
+		.appendTo($form);
+	$('<button>').addClass('btn btn-sm btn-secondary').text('Cancel')
+		.on('click', () => {
+			callerTable.addDraft = null;
+			renderCallerTimeouts(callerTable.timeouts);
+		})
+		.appendTo($form);
+	return $('<tr>').append($cell);
+}
+
+// As set() in caller-timeouts.ts: a blank, or only * and ? with a *, covers every name
+const coversEveryName = pattern => pattern === '' || (/^[*?]+$/.test(pattern) && pattern.includes('*'));
+
+function newTimeoutDraft(fields) {
+	return { ...fields, amount: '1', unit: '60', reason: '' };
+}
+
+// Duration (minutes, hours, days or permanent) and reason, for both ways of setting a timeout, kept in the draft
+function durationControls(draft) {
+	const $amount = $('<input type="number" min="1">').val(draft.amount).prop('disabled', draft.unit === 'permanent')
+		.addClass('form-control form-control-sm').css({ width: '5rem', 'margin-right': '0.3em' })
+		.on('input', () => draft.amount = $amount.val());
+	const $unit = $('<select>').addClass('form-control form-control-sm').css('margin-right', '1em');
+	[['1', 'minutes'], ['60', 'hours'], ['1440', 'days'], ['permanent', 'permanent']].forEach(([value, label]) =>
+		$('<option>').attr('value', value).text(label).appendTo($unit));
+	$unit.val(draft.unit).on('change', () => {
+		draft.unit = $unit.val();
+		$amount.prop('disabled', draft.unit === 'permanent');
+	});
+	const $reason = $('<input type="text" placeholder="reason (the agent is told this)">').val(draft.reason)
+		.addClass('form-control form-control-sm').css({ width: '20rem', 'margin-right': '1em' })
+		.on('input', () => draft.reason = $reason.val());
+	return $([$amount[0], $unit[0], $reason[0]]);
+}
+
+const draftMinutes = draft => draft.unit === 'permanent' ? null : Number(draft.amount) * Number(draft.unit);
+
+function loadCallerTimeouts() {
+	$.get('/api/admin/caller-timeouts')
+		.done(data => renderCallerTimeouts(data))
+		.fail(xhr => showAdminMessage('Failed to load caller timeouts: ' + (xhr.responseText || xhr.statusText), true));
+}
+
+const describeTarget = (user, agent) =>
+	!user ? 'agent ' + agent + ' (any user)' : agent ? user + ' (agent ' + agent + ')' : user + ' (any agent)';
+
+// A timeout's user or agent pattern against a name, as patternMatches in caller-timeouts.ts: the whole name, case
+// ignored, * any run of characters, ? any one, '' any name. Goes back only to the last *, so it is never slow.
+function patternMatches(pattern, name) {
+	if (!pattern) return true;
+	const p = pattern.toLowerCase(), n = name.toLowerCase();
+	let pi = 0, ni = 0, star = -1, starNi = 0;
+	while (ni < n.length) {
+		if (pi < p.length && (p[pi] === '?' || p[pi] === n[ni])) { ++pi; ++ni; }
+		else if (pi < p.length && p[pi] === '*') { star = pi++; starNi = ni; }
+		else if (star >= 0) { pi = star + 1; ni = ++starNi; }
+		else return false;
+	}
+	while (pi < p.length && p[pi] === '*') ++pi;
+	return pi === p.length;
+}
+
+// The timeout refusing this row's requests, chosen as activeTimeout in caller-timeouts.ts does: the permanent one,
+// else the one that runs longest
+function rowTimeout(r) {
+	const now = Date.now();
+	let found;
+	callerTable.timeouts.forEach(t => {
+		if ((t.until === null || Date.parse(t.until) > now) && patternMatches(t.user, r.user) && patternMatches(t.agent, r.agent) &&
+			(!found || t.until === null || (found.until !== null && Date.parse(t.until) > Date.parse(found.until)))) {
+			found = t;
+		}
+	});
+	return found;
+}
+
+// Only agents (api and mcp: a Bearer token) can be timed out
+function timeoutCell(r, key) {
+	const $td = $('<td>').css('white-space', 'nowrap').on('click', e => e.stopPropagation());
+	if ((r.channel !== 'api' && r.channel !== 'mcp') || !r.user) {
+		return $td;
+	}
+	const timeout = rowTimeout(r);
+	if (timeout) {
+		$('<span>').addClass('badge badge-danger').css('margin-right', '0.5em')
+			.text(timeout.until ? 'Timed out until ' + new Date(timeout.until).toLocaleString() : 'Timed out permanently')
+			.attr('title', 'Set by ' + timeout.by + ' on ' + describeTarget(timeout.user, timeout.agent))
+			.appendTo($td);
+		$('<button>').addClass('btn btn-sm btn-secondary').text('Lift')
+			.on('click', () => liftCallerTimeout(timeout.user, timeout.agent)).appendTo($td);
+		if (timeout.reason) {
+			$('<div>').addClass('text-muted').css({ 'font-size': '0.85em', 'white-space': 'normal' }).text(timeout.reason).appendTo($td);
+		}
+		return $td;
+	}
+	$('<button>').addClass('btn btn-sm btn-outline-danger').text('Time out')
+		.on('click', () => {
+			const opening = callerTable.timingOut !== key;
+			callerTable.timingOut = opening ? key : null;
+			// with no agent name, all of the user's agents is the only choice
+			callerTable.rowDraft = opening ? newTimeoutDraft({ all: !r.agent }) : null;
+			renderCallerStats();
+		})
+		.appendTo($td);
+	return $td;
+}
+
+// Opened under the row by its Time out button; what is typed lives in callerTable.rowDraft, so a re-render keeps it
+function timeoutEditor(r) {
+	const draft = callerTable.rowDraft;
+	const $form = $('<div>').addClass('form-inline');
+	const $all = $('<input type="checkbox">').prop('checked', draft.all).prop('disabled', !r.agent)
+		.on('change', () => draft.all = $all.prop('checked'));
+	const $allLabel = $('<label>').css('margin-right', '1em')
+		.attr('title', 'An agent picks its own name, so a timeout on one name can be got round by changing it')
+		.append($all, document.createTextNode(' all of ' + r.user + '\'s agents'));
+
+	$form.append($('<span>').css('margin-right', '0.5em').text('Time out ' + (r.agent ? r.agent + ' (' + r.user + ')' : r.user) + ' for'),
+		durationControls(draft), $allLabel);
+	$('<button>').addClass('btn btn-sm btn-danger').css('margin-right', '0.5em').text('Time out')
+		.on('click', () => applyCallerTimeout(r.user, draft.all ? '' : r.agent, draft, () => {
+			callerTable.timingOut = null;
+			callerTable.rowDraft = null;
+		}))
+		.appendTo($form);
+	$('<button>').addClass('btn btn-sm btn-secondary').text('Cancel')
+		.on('click', () => {
+			callerTable.timingOut = null;
+			callerTable.rowDraft = null;
+			renderCallerStats();
+		})
+		.appendTo($form);
+	return $('<tr>').append($('<td>').attr('colspan', CALLER_COLUMNS.length + 1).append($form));
+}
+
+// done runs once the timeout is set, to close the form it came from
+function applyCallerTimeout(user, agent, draft, done) {
+	const minutes = draftMinutes(draft);
+	const params = { user, agent, reason: draft.reason };
+	if (minutes === null) {
+		params.permanent = 'true';
+	}
+	else {
+		params.minutes = minutes;
+	}
+	const who = describeTarget(user, agent);
+	$.post('/api/admin/caller-timeouts?' + $.param(params))
+		.done(data => {
+			showAdminMessage('Timed out ' + who + '.', false);
+			done();
+			renderCallerTimeouts(data && data.data);
+		})
+		.fail(xhr => {
+			showAdminMessage('Could not time out ' + who + ': ' + (xhr.responseText || xhr.statusText), true);
+			loadCallerTimeouts();
+		});
+}
+
+async function liftCallerTimeout(user, agent) {
+	if (!await confirmAsync('Lift the timeout on ' + describeTarget(user, agent) + '?', {okLabel: 'Lift'})) {
+		return;
+	}
+	$.post('/api/admin/caller-timeouts/lift?' + $.param({ user, agent }))
+		.done(data => {
+			showAdminMessage('Lifted the timeout on ' + describeTarget(user, agent) + '.', false);
+			renderCallerTimeouts(data && data.data);
+		})
+		.fail(xhr => {
+			// e.g. it ran out, or another admin lifted it, since the page loaded
+			showAdminMessage('Could not lift the timeout: ' + (xhr.responseText || xhr.statusText), true);
+			loadCallerTimeouts();
+		});
+}
+
 $(function() {
 	loadTweakables();
 	loadBackoutLog();
@@ -416,6 +655,7 @@ $(function() {
 	// before the first load, which filters on it
 	buildChannelMenu();
 	loadCallerStats();
+	loadCallerTimeouts();
 	$('#callerWindow').on('change', loadCallerStats);
 	$('#callerRefresh').on('click', loadCallerStats);
 	$('#callerChannels').on('change', 'input', function () {

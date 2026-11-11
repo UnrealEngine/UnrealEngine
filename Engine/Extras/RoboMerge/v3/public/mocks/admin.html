@@ -37,6 +37,38 @@
 			if (url.startsWith('/api/admin/caller-stats')) return reply(window.__mockCallerStats);
 			if (url === '/api/admin/integration-collision-log') return reply(window.__mockCollisionLog);
 
+			// Caller timeouts, behaving as src/robo/caller-timeouts.ts does: GET lists the active ones,
+			// POST ?user=&agent=&minutes=|permanent=true&reason= sets one, POST /lift?user=&agent= lifts one
+			const timeoutMatch = url.match(/^\/api\/admin\/caller-timeouts(\/lift)?(?:\?(.*))?$/);
+			if (timeoutMatch) {
+				const refuse = (status, text) => $.Deferred().reject({ status, statusText: String(status), responseText: text }).promise();
+				const now = Date.now();
+				let list = window.__mockCallerTimeouts = window.__mockCallerTimeouts.filter(t => t.until === null || Date.parse(t.until) > now);
+				if ((settings.type || settings.method || 'GET').toUpperCase() === 'GET') return reply(list);
+				const q = new URLSearchParams(timeoutMatch[2] || '');
+				const clean = v => { const p = (v || '').trim().replace(/[^A-Za-z0-9._@*?-]/g, '_').replace(/\*+/g, '*').slice(0, 64); return p === '*' ? '' : p; };
+				const user = clean(q.get('user')), agent = clean(q.get('agent'));
+				const same = t => t.user.toLowerCase() === user.toLowerCase() && t.agent.toLowerCase() === agent.toLowerCase();
+				if (timeoutMatch[1]) {
+					if (!list.some(same)) return refuse(404, 'No such timeout');
+					list = list.filter(t => !same(t));
+				}
+				else {
+					const every = p => p === '' || (/^[*?]+$/.test(p) && p.includes('*'));
+					if (every(user) && every(agent)) return refuse(400, 'A user or an agent is needed: a timeout cannot cover every agent of every user');
+					const minutes = Number(q.get('minutes'));
+					const until = q.get('permanent') === 'true' ? null : now + minutes * 60 * 1000;
+					if (until !== null && !(minutes > 0 && isFinite(new Date(until).getTime()))) {
+						return refuse(400, 'The duration must be a number of minutes above 0 that ends at a real date, or permanent');
+					}
+					list = list.filter(t => !same(t));
+					list.push({ user, agent, reason: (q.get('reason') || '').trim(), by: 'mock.admin', at: new Date(now).toISOString(),
+						until: until === null ? null : new Date(until).toISOString() });
+				}
+				window.__mockCallerTimeouts = list;
+				return reply({ statusCode: 200, message: 'OK', data: list });
+			}
+
 			// POST /api/admin/tweakables/<key>?value=<v> -- mutate the fixture so
 			// the drift badge and value update live, mirroring the real handler
 			// (which returns the fresh view wrapped in { data }).
@@ -155,6 +187,32 @@
 	</div>
 
 	<div class="tab-pane" id="callersPane" role="tabpanel" aria-labelledby="callers-tab">
+	<details id="callerTimeoutsSection" style="margin-bottom: 1em;">
+	<summary><h5 style="display: inline;">Timeouts <span id="callerTimeoutsCount" class="text-muted"></span></h5></summary>
+	<p>Use Time out on an api or mcp row in the activity table below, or Add timeout at the bottom of this
+	list for one no row offers, such as an agent whoever runs it. An agent on a timeout gets HTTP 429 for every
+	request it makes with a Bearer token until the time runs out. The same person in a browser or Slack is never
+	affected. A timeout can cover all of a user's agents, since an agent picks its own name and could get round a
+	timeout on one name by changing it. In Add timeout, user and agent match the whole name, ignoring case:
+	* is any run of characters and ? any one, so <code>claude*</code> covers claude-code and claude-desktop.
+	Kept across restarts.</p>
+	<table class="table table-sm" id="callerTimeoutsTable">
+		<thead>
+			<tr>
+				<th>User</th>
+				<th>Agent</th>
+				<th>Until</th>
+				<th>Reason</th>
+				<th>Set by</th>
+				<th>Set at</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody id="callerTimeoutsBody"></tbody>
+	</table>
+	</details>
+
+	<h5>Activity</h5>
 	<p>What each caller asked the bot process for and the p4 commands that ran for it.
 	<em>core</em> is RoboMerge's own work. A queued merge (reconsider, stomp, approve, shelf)
 	counts against whoever asked for it. Web page loads and refreshes that ran no p4 commands,

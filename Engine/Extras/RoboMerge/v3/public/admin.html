@@ -137,6 +137,32 @@
 	</div>
 
 	<div class="tab-pane" id="callersPane" role="tabpanel" aria-labelledby="callers-tab">
+	<details id="callerTimeoutsSection" style="margin-bottom: 1em;">
+	<summary><h5 style="display: inline;">Timeouts <span id="callerTimeoutsCount" class="text-muted"></span></h5></summary>
+	<p>Use Time out on an api or mcp row in the activity table below, or Add timeout at the bottom of this
+	list for one no row offers, such as an agent whoever runs it. An agent on a timeout gets HTTP 429 for every
+	request it makes with a Bearer token until the time runs out. The same person in a browser or Slack is never
+	affected. A timeout can cover all of a user's agents, since an agent picks its own name and could get round a
+	timeout on one name by changing it. In Add timeout, user and agent match the whole name, ignoring case:
+	* is any run of characters and ? any one, so <code>claude*</code> covers claude-code and claude-desktop.
+	Kept across restarts.</p>
+	<table class="table table-sm" id="callerTimeoutsTable">
+		<thead>
+			<tr>
+				<th>User</th>
+				<th>Agent</th>
+				<th>Until</th>
+				<th>Reason</th>
+				<th>Set by</th>
+				<th>Set at</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody id="callerTimeoutsBody"></tbody>
+	</table>
+	</details>
+
+	<h5>Activity</h5>
 	<p>What each caller asked the bot process for and the p4 commands that ran for it.
 	<em>core</em> is RoboMerge's own work. A queued merge (reconsider, stomp, approve, shelf)
 	counts against whoever asked for it. Web page loads and refreshes that ran no p4 commands,

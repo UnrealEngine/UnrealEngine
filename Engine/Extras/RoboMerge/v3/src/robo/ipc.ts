@@ -24,6 +24,7 @@ import { authorizeBackout } from './backout-policy';
 import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
+import { CallerTimeoutRequest, callerTimeouts, describeTarget } from './caller-timeouts';
 import { getBackoutRestoreLog } from './backout-restore-log';
 import { getIntegrationCollisionLog } from './integration-collision-log';
 import { ADMIN_TAG, listLogSources, listP4Tasks, planLogQuery, viewerRedactor } from './log-access';
@@ -144,6 +145,9 @@ export class IPC {
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
 			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
 			case 'getCallerStats': return this.getCallerStats(msg.args![0] as string | undefined)
+			case 'getCallerTimeouts': return this.getCallerTimeouts()
+			case 'setCallerTimeout': return this.setCallerTimeout(msg.args![0] as CallerTimeoutRequest, msg.args![1] as string)
+			case 'liftCallerTimeout': return this.liftCallerTimeout(msg.args![0] as string, msg.args![1] as string, msg.args![2] as string)
 
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,
@@ -349,6 +353,43 @@ export class IPC {
 			return {statusCode: 400, message: `Unknown window "${window}": use ${[...IPC.CALLER_STATS_WINDOWS.keys()].join(', ')}`}
 		}
 		return {...OPERATION_SUCCESS, data: callerStats.view(windowMs)}
+	}
+
+	private getCallerTimeouts(): OperationReturnType {
+		if (!callerTimeouts.loaded) {
+			return {statusCode: 503, message: 'Timeouts have not loaded yet'}
+		}
+		return {...OPERATION_SUCCESS, data: callerTimeouts.list()}
+	}
+
+	// Admin only (the web layer checks); the log line leaves out who was timed out, Slack's admin channel has it
+	private async setCallerTimeout(request: CallerTimeoutRequest, who: string): Promise<OperationReturnType> {
+		const timeout = await callerTimeouts.set(request, who)
+		if ('statusCode' in timeout) {
+			return timeout
+		}
+		this.ipcLogger.info(`Caller timeout set by ${who}`)
+		this.postToAdminChannel(`:no_entry: *${who}* timed out ${describeTarget(timeout, true)} ` +
+			(timeout.until ? `until ${timeout.until}` : 'permanently') + (timeout.reason ? `: ${timeout.reason}` : ''))
+		return this.getCallerTimeouts()
+	}
+
+	private async liftCallerTimeout(user: string, agent: string, who: string): Promise<OperationReturnType> {
+		const lifted = await callerTimeouts.lift(user, agent)
+		if ('statusCode' in lifted) {
+			return lifted
+		}
+		this.ipcLogger.info(`Caller timeout lifted by ${who}`)
+		this.postToAdminChannel(`:white_check_mark: *${who}* lifted the timeout on ${describeTarget(lifted, true)}`)
+		return this.getCallerTimeouts()
+	}
+
+	private postToAdminChannel(message: string) {
+		const channel = RoboArgs.slackAdminChannel
+		if (channel) {
+			postMessageToChannel(message, channel).catch(err =>
+				this.ipcLogger.printException(err, 'Failed to post a caller timeout change to Slack'))
+		}
 	}
 
 	private async getWorkspaces(username: string, serverID: string, userEmail?: string): Promise<OperationReturnType> {

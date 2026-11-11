@@ -17,6 +17,7 @@ import { migrateBetweenBots, MigrationBot } from './bot-migration';
 import { addBranchGraph, Graph, GraphAPI } from './graph';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { Branch } from './branch-interfaces';
+import { callerTimeouts, fileBackend, mongoBackend } from './caller-timeouts';
 import { Gate } from './gate';
 import { GraphBot } from './graphbot';
 import { IPC, Message } from './ipc';
@@ -743,6 +744,17 @@ async function _initGraphBots(logger: ContextualLogger) {
 	}
 }
 
+// Tried again every minute until it works, since until then no timeout is enforced
+async function loadCallerTimeouts(logger: ContextualLogger) {
+	try {
+		await callerTimeouts.load(RoboArgs.useMongo ? mongoBackend() : fileBackend(path.join(args.persistenceDir, 'caller-timeouts.json')))
+	}
+	catch (err) {
+		logger.printException(err, 'Could not load the caller timeouts, so none are enforced and none can be set; trying again in a minute')
+		setTimeout(() => loadCallerTimeouts(logger), 60 * 1000)
+	}
+}
+
 async function main(logger: ContextualLogger) {
 	while (true) {
 		try {
@@ -761,6 +773,8 @@ async function main(logger: ContextualLogger) {
 	setGlobalAnalytics(new Analytics(args.hostInfo!, args.epicDeployment))
 	robo = new RoboMerge;
 	ipc = new IPC(robo);
+
+	await loadCallerTimeouts(logger)
 
 	await init(logger);
 

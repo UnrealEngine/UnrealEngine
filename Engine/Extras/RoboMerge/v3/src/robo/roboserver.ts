@@ -8,6 +8,7 @@ import { Caller, CallerChannel, makeCaller } from '../common/caller';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
+import { activeTimeout, CallerTimeout, describeTarget } from './caller-timeouts';
 import { OperationReturnType } from './ipc';
 import { MCPContext } from './mcp-dispatch';
 import { serveMcpRequest } from './mcp-jsonrpc';
@@ -108,6 +109,12 @@ const BEARER_GROUPS_CACHE_TTL_MS = 5 * 60 * 1000
 // mode is held here to keep it applied. Only setTweakable clears it: from here a
 // respawn and a reset both look like the bot reporting the deployed value.
 let lastLoweredMcpMode: MCPMode | undefined
+
+// The admins' caller timeouts as the bot process last gave them: fetched for the first Bearer request, then replaced
+// by each change, which all come through the admin routes here. Expiry is checked per request.
+let callerTimeoutCache: CallerTimeout[] | null = null
+// Only from the admin page: an admin's agent, renamed to get past its own timeout, could otherwise lift it
+const AGENTS_CANNOT_CHANGE_TIMEOUTS = {statusCode: 403 /* Forbidden */, message: 'Caller timeouts can only be changed from the admin page'}
 
 function mcpCeiling(): MCPMode {
 	return parseMCPMode(ENVIRONMENT.mcpMode) ?? 'off'
@@ -1178,6 +1185,41 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		return result && result.statusCode === 200 ? result.data : result
 	}
 
+	@SecureHandler('GET', '/api/admin/caller-timeouts', {requiredTags: ['admin']})
+	async getCallerTimeouts() {
+		const result = this.keepCallerTimeouts(await this.sendMessage('getCallerTimeouts'))
+		return result && result.statusCode === 200 ? result.data : result
+	}
+
+	// ?user=&agent= (empty for any agent)&minutes= or &permanent=true, and &reason=
+	@SecureHandler('POST', '/api/admin/caller-timeouts', {requiredTags: ['admin']})
+	async setCallerTimeout() {
+		if (this.bearerAuth) {
+			return AGENTS_CANNOT_CHANGE_TIMEOUTS
+		}
+		const query = this.getQueryFromSecure()
+		const request = {user: query.user || '', agent: query.agent || '', minutes: query.permanent === 'true' ? null : Number(query.minutes),
+			reason: query.reason || ''}
+		return this.keepCallerTimeouts(await this.sendMessage('setCallerTimeout', [request, this.authData!.user]))
+	}
+
+	// ?user=&agent=
+	@SecureHandler('POST', '/api/admin/caller-timeouts/lift', {requiredTags: ['admin']})
+	async liftCallerTimeout() {
+		if (this.bearerAuth) {
+			return AGENTS_CANNOT_CHANGE_TIMEOUTS
+		}
+		const query = this.getQueryFromSecure()
+		return this.keepCallerTimeouts(await this.sendMessage('liftCallerTimeout', [query.user || '', query.agent || '', this.authData!.user]))
+	}
+
+	private keepCallerTimeouts(result: OperationReturnType) {
+		if (result && result.statusCode === 200) {
+			callerTimeoutCache = result.data
+		}
+		return result
+	}
+
 	@SecureHandler('POST', '/api/crashserver', {requiredTags: ['admin']})
 	async crashServer() {
 		if (!this.authData) {
@@ -1345,6 +1387,13 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			return this.loginRedirect()
 		}
 
+		if (this.bearerAuth) {
+			const refusal = await this.timeoutRefusal()
+			if (refusal) {
+				return refusal
+			}
+		}
+
 		// A write carries only the tags the caller may write with, here and in what the handler sends on.
 		if (isWrite) {
 			const access = await this.callerAccess()
@@ -1376,6 +1425,36 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			['Cache-Control', 'no-store'],
 			['Pragma', 'no-cache']
 		] as [string, string][]}
+	}
+
+	// Only an agent (a Bearer token) is refused; the same person in a browser is not. While the bot process can't say
+	// which timeouts there are, nothing is refused: a request that needs the bot will fail by itself.
+	private async timeoutRefusal() {
+		if (!callerTimeoutCache) {
+			let result
+			try {
+				result = await this.functions.sendMessage('getCallerTimeouts')
+			}
+			catch {
+				return null
+			}
+			if (!result || result.statusCode !== 200) {
+				return null
+			}
+			callerTimeoutCache = result.data as CallerTimeout[]
+		}
+		const now = Date.now()
+		const timeout = activeTimeout(callerTimeoutCache, this.authData!.user, this.agentName(), now)
+		if (!timeout) {
+			return null
+		}
+		const headers: [string, string][] = [['Cache-Control', 'no-store']]
+		if (timeout.until) {
+			headers.push(['Retry-After', String(Math.ceil((Date.parse(timeout.until) - now) / 1000))])
+		}
+		return {statusCode: 429 /* Too Many Requests */, headers, message: `A RoboMerge admin (${timeout.by}) has timed out ` +
+			`${describeTarget(timeout)} ${timeout.until ? 'until ' + timeout.until : 'until further notice'}` +
+			`${timeout.reason ? ': ' + timeout.reason : ''}. Requests from a browser still work.`}
 	}
 
 	// Resolve auth for a request: prefer the RoboMerge `auth` cookie, then an
@@ -1786,8 +1865,19 @@ export function __secureAppForTest(cookies: string, sendMessage: (msg: string, a
 		restartBot: (): Promise<any> => app.restartBot('bot'),
 		getBranches: (): Promise<any> => app.getBranches(),
 		whoami: (): Promise<any> => app.whoami(),
-		mcp: (): Promise<any> => app.mcp()
+		mcp: (): Promise<any> => app.mcp(),
+		setCallerTimeout: (): Promise<any> => app.setCallerTimeout(),
+		liftCallerTimeout: (): Promise<any> => app.liftCallerTimeout(),
+		// signed in as if with a Bearer token
+		asAgent() {
+			app.bearerAuth = true
+			return this
+		}
 	}
+}
+
+export function __forgetCallerTimeoutsForTest() {
+	callerTimeoutCache = null
 }
 
 export const __mcpRouteForTest: {verb: string, route: RegExp, secure: boolean, opts?: SecureRequestOpts} = {
