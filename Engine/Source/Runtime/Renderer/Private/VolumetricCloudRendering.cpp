@@ -2465,8 +2465,10 @@ static void GetOutputTexturesWithFallback(
 	}
 }
 
-void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, FInstanceCullingManager& InstanceCullingManager, const FIntPoint& CloudViewportSize)
+void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, FCloudRenderContext& CloudRC, FInstanceCullingManager& InstanceCullingManager, const FIntRect& CloudViewportRect)
 {
+	const FIntPoint CloudViewportSize = CloudViewportRect.Size();
+
 	check(CloudRC.MainView);
 	check(CloudRC.CloudInfo);
 	check(CloudRC.CloudVolumeMaterialProxy);
@@ -2595,7 +2597,7 @@ void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, F
 		bool bSampleVirtualShadowMap = (!bCloudDebugViewModeEnabled && !bSkipAtmosphericLightShadowmap && CVarVolumetricCloudShadowSampleAtmosphericLightShadowmap.GetValueOnRenderThread() > 0);
 
 		FRenderVolumetricCloudRenderViewCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderVolumetricCloudRenderViewCS::FParameters>();
-		PassParameters->OutputViewRect = FVector4f(0.f, 0.f, CloudViewportSize.X, CloudViewportSize.Y);
+		PassParameters->OutputViewRect = FVector4f(CloudViewportRect.Min.X, CloudViewportRect.Min.Y, CloudViewportRect.Max.X, CloudViewportRect.Max.Y);
 		PassParameters->bBlendCloudColor = !bShouldViewRenderVolumetricRenderTarget && !bCloudDebugViewModeEnabled && !CloudRC.bDisableCloudBlending;
 		PassParameters->TargetCubeFace = CloudRC.RenderTargets.Output[0].GetArraySlice();
 		PassParameters->VolumetricCloudRenderViewParamsUB = CloudPassUniformBuffer;
@@ -2681,9 +2683,9 @@ void FSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& GraphBuilder, F
 			RenderViewPassParameters,
 			ERDGPassFlags::Raster,
 			[RenderViewPassParameters, Scene = Scene, &MainView, bCloudDebugViewModeEnabled,
-			bShouldViewRenderVolumetricRenderTarget, CloudVolumeMaterialProxy, bSkipAtmosphericLightShadowmap, bSecondAtmosphereLightEnabled, CloudViewportSize](FRHICommandListImmediate& RHICmdList)
+			bShouldViewRenderVolumetricRenderTarget, CloudVolumeMaterialProxy, bSkipAtmosphericLightShadowmap, bSecondAtmosphereLightEnabled, CloudViewportRect](FRHICommandListImmediate& RHICmdList)
 			{
-				RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)CloudViewportSize.X, (float)CloudViewportSize.Y, 1.0f);
+				RHICmdList.SetViewport((float)CloudViewportRect.Min.X, (float)CloudViewportRect.Min.Y, 0.0f, (float)CloudViewportRect.Max.X, (float)CloudViewportRect.Max.Y, 1.0f);
 
 				DrawDynamicMeshPass(MainView, RHICmdList,
 					[&MainView, bShouldViewRenderVolumetricRenderTarget, bSkipAtmosphericLightShadowmap, bSecondAtmosphereLightEnabled,
@@ -2836,7 +2838,6 @@ bool FSceneRenderer::RenderVolumetricCloud(
 				CloudRC.TracingCoordToFullResPixelCoordScaleBias = FUintVector4(1, 1, 0, 0);
 				CloudRC.NoiseFrameIndexModPattern = ViewInfo.CachedViewUniformShaderParameters->StateFrameIndexMod8;
 
-				FIntPoint CloudDefaultRtSize(0, 0);
 				bool bAccumulateAlphaHoldOut = false;
 
 				if (bShouldViewRenderVolumetricCloudRenderTarget)
@@ -2852,8 +2853,6 @@ bool FSceneRenderer::RenderVolumetricCloud(
 						const FIntVector4& EnvironmentComponentFlags = ViewInfo.CachedViewUniformShaderParameters->EnvironmentComponentsFlags;
 						bAccumulateAlphaHoldOut = VRT.GetMode() == 3 &&  (IsSkyAtmosphereHoldout(EnvironmentComponentFlags) || IsVolumetricCloudHoldout(EnvironmentComponentFlags) || IsExponentialFogHoldout(EnvironmentComponentFlags));
 					}
-
-					CloudDefaultRtSize = DestinationRT->Desc.Extent;
 
 					if (bShouldUseHighQualityAerialPerspective)
 					{
@@ -2914,8 +2913,6 @@ bool FSceneRenderer::RenderVolumetricCloud(
 
 					DestinationRT = SceneTextures.Color.Target;
 					const FIntPoint RtSize = SceneTextures.Config.Extent;
-
-					CloudDefaultRtSize = RtSize;
 
 					if (bShouldUseHighQualityAerialPerspective)
 					{
@@ -2993,8 +2990,12 @@ bool FSceneRenderer::RenderVolumetricCloud(
 				CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 				CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
 
-				FIntPoint ViewRectSize = ViewInfo.ViewState && bShouldViewRenderVolumetricCloudRenderTarget ? ViewInfo.ViewState->VolumetricCloudRenderTarget.GetCurrentVolumetricTracingViewRect() : CloudDefaultRtSize;
-				RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, ViewRectSize);
+				// The volumetric render target is allocated per view, so our viewport is always (0,0) aligned.
+				// Otherwise, we have a single texture shared between views, and need proper view rects.
+				const FIntRect CloudViewportRect = ViewInfo.ViewState && bShouldViewRenderVolumetricCloudRenderTarget
+					? FIntRect(FIntPoint::ZeroValue, ViewInfo.ViewState->VolumetricCloudRenderTarget.GetCurrentVolumetricTracingViewRect())
+					: ViewInfo.ViewRect;
+				RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, CloudViewportRect);
 
 				// Render high quality sky light shaft on clouds.
 				if (bShouldUseHighQualityAerialPerspective)
