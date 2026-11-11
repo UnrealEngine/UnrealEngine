@@ -44,6 +44,9 @@ public:
 	FString GetDisplayName() const override final						{ return "Detail Pose Model"; }
 	UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override final;
 	UMLDeformerInputInfo* CreateInputInfo() override final;
+#if WITH_EDITOR
+	virtual bool IsSettingActive(FName PropertyName) const override final;
+#endif
 	// ~END UMLDeformerModel overrides.
 
 	// UNeuralMorphModel overrides.
@@ -64,11 +67,12 @@ public:
 	UAnimSequence* GetDetailPosesAnimSequence() const;
 	UGeometryCache* GetDetailPosesGeomCache() const;
 
-	static FName GetDetailPosesAnimSequencePropertyName()				{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesAnimSequence); }
-	static FName GetDetailPosesGeomCachePropertyName()					{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, DetailPosesGeomCache); }
-	static FName GetBlendSpeedPropertyName()							{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, BlendSpeed); }
-	static FName GetUseRBFBlendingPropertyName()						{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, bUseRBF); }
-	static FName GetRBFRangePropertyName()								{ return GET_MEMBER_NAME_CHECKED(UDetailPoseModel, RBFRange); }
+	// These getters are defined in the cpp file on purpose, as inline definitions can cause unresolved symbols in monolithic builds.
+	static FName GetDetailPosesAnimSequencePropertyName();
+	static FName GetDetailPosesGeomCachePropertyName();
+	static FName GetBlendSpeedPropertyName();
+	static FName GetUseRBFBlendingPropertyName();
+	static FName GetRBFRangePropertyName();
 #endif
 
 private:

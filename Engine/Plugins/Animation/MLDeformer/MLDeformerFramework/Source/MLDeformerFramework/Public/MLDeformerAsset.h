@@ -31,7 +31,11 @@ public:
 	 * Get the ML Deformer model that is being applied by this asset.
 	 * @return A pointer to the model.
 	 */
-	UMLDeformerModel* GetModel() const			{ return Model.Get(); }
+	UFUNCTION(meta = (PythonCallable), Category = "ML Deformer")
+	UMLDeformerModel* GetModel() const
+	{
+		return Model.Get();
+	}
 
 	/**
 	 * Set the ML Deformer model that is used by this deformer asset.

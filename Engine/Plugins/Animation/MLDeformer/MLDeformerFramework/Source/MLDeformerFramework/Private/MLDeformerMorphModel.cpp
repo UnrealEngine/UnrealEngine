@@ -151,10 +151,13 @@ void UMLDeformerMorphModel::PostLoad()
 	if (CurrentInputInfo && !CurrentInputInfo->IsA<UMLDeformerMorphModelInputInfo>())
 	{
 		UMLDeformerMorphModelInputInfo* MorphInputInfo = Cast<UMLDeformerMorphModelInputInfo>(CreateInputInfo());
-		MorphInputInfo->CopyMembersFrom(CurrentInputInfo);
-		CurrentInputInfo->ConditionalBeginDestroy();
 		check(MorphInputInfo); // The input info class should be inherited from the UMLDeformerMorphModelInputInfo class.
-		SetInputInfo(MorphInputInfo);
+		if (MorphInputInfo)
+		{
+			MorphInputInfo->CopyMembersFrom(CurrentInputInfo);
+			CurrentInputInfo->MarkAsGarbage();
+			SetInputInfo(MorphInputInfo);
+		}
 	}
 
 	UpdateStatistics();

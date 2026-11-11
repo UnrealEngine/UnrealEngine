@@ -11,14 +11,8 @@
 struct FExternalMorphSetWeights;
 class USkeletalMeshComponent;
 
-/**
- * The model instance for the UMLDeformerMorphModel.
- * This instance will assume the neural network outputs a set of weights, one for each morph target.
- * The weights of the morph targets in the external morph target set related to the ID of the model will
- * be set to the weights that the neural network outputs.
- * The first morph target contains the means, which need to always be added to the results. Therefore the 
- * weight of the first morph target will always be forced to a value of 1.
- */
+/** Base instance for morph models that apply neural network weights to an external morph target set.
+ * The first target stores the mean deformation and its weight follows the overall model weight. */
 UCLASS(MinimalAPI)
 class UMLDeformerMorphModelInstance
 	: public UMLDeformerModelInstance
@@ -29,6 +23,7 @@ public:
 	// UMLDeformerModelInstance overrides.
 	UE_API virtual void Init(USkeletalMeshComponent* SkelMeshComponent) override;
 	UE_API virtual void PostMLDeformerComponentInit() override;
+	UE_API virtual void Release() override;
 	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void HandleZeroModelWeight() override;
 	UE_API virtual bool IsValidForDataProvider() const override;

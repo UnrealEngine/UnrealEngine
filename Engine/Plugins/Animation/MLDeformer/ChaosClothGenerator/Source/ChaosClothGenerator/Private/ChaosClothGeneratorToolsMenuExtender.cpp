@@ -20,7 +20,12 @@ namespace UE::Chaos::ClothGenerator
 	{
 		void SpawnTab(UE::MLDeformer::FMLDeformerEditorToolkit& Toolkit)
 		{
-			TSharedPtr<SDockTab> Tab = Toolkit.GetAssociatedTabManager()->TryInvokeTab(FName(FChaosClothGeneratorTabSummoner::TabID));
+			const TSharedPtr<FTabManager> TabManager = Toolkit.GetAssociatedTabManager();
+			if (!TabManager)
+			{
+				return;
+			}
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FName(FChaosClothGeneratorTabSummoner::TabID));
 			if (!Tab.IsValid())
 			{
 				return;

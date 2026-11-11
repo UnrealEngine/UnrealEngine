@@ -312,9 +312,9 @@ namespace UE::NeuralMorphModel
 		{
 			for (const TSharedPtr<FNeuralMorphCurveGroupsTreeElement>& CurveItem : SelectedCurves)
 			{
-				if (CurveItem.IsValid() && CurveItem->ParentGroup.IsValid())
+				const TSharedPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup = CurveItem ? CurveItem->ParentGroup.Pin() : nullptr;
+				if (CurveItem && ParentGroup)
 				{
-					TSharedPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup = CurveItem->ParentGroup.Pin();
 
 					if (CurveItem->Name.IsNone())
 					{
@@ -486,7 +486,6 @@ namespace UE::NeuralMorphModel
 				TSharedPtr<FNeuralMorphCurveGroupsTreeElement> ItemElement = MakeShared<FNeuralMorphCurveGroupsTreeElement>();
 				ItemElement->Name = CurveName;
 				ItemElement->TextColor = bCurveHasError ? FSlateColor(ErrorColor) : FSlateColor::UseForeground();
-				ItemElement->GroupCurveIndex = CurveIndex;
 				AddElement(ItemElement, GroupElement);
 
 				bGroupHasError |= bCurveHasError;
@@ -548,7 +547,8 @@ namespace UE::NeuralMorphModel
 				(
 					[this]()
 					{
-						return WeakTreeElement.IsValid() ? WeakTreeElement.Pin()->TextColor : FSlateColor::UseForeground();
+						const TSharedPtr<FNeuralMorphCurveGroupsTreeElement> TreeElement = WeakTreeElement.Pin();
+						return TreeElement ? TreeElement->TextColor : FSlateColor::UseForeground();
 					}
 				)
 			], 
@@ -558,9 +558,10 @@ namespace UE::NeuralMorphModel
 
 	FText SNeuralMorphCurveGroupsTreeRowWidget::GetName() const
 	{
-		if (WeakTreeElement.IsValid())
+		const TSharedPtr<FNeuralMorphCurveGroupsTreeElement> TreeElement = WeakTreeElement.Pin();
+		if (TreeElement)
 		{
-			return FText::FromName(WeakTreeElement.Pin()->Name);
+			return FText::FromName(TreeElement->Name);
 		}
 		return FText();
 	}

@@ -104,17 +104,15 @@ namespace UE::Chaos::FleshGenerator
 		using Private::ParseFrames;
 		using Private::Range;
 
-		// add back debugging support
-		TaskResource->FramesToSimulate = Range(Properties->AnimationSequence->GetNumberOfSampledKeys());
-		if (Properties->FramesToSimulate.Len() > 0)
-		{
-			TaskResource->FramesToSimulate = ParseFrames(Properties->FramesToSimulate);
-		}
+		TaskResource->FramesToSimulate = Properties->FramesToSimulate.Len() > 0
+			? ParseFrames(Properties->FramesToSimulate)
+			: Range(Properties->AnimationSequence->GetNumberOfSampledKeys());
 
 
 		const int32 NumFrames = TaskResource->FramesToSimulate.Num();
 		if (NumFrames == 0)
 		{
+			TaskResource.Reset();
 			PendingAction = EFleshGeneratorActions::NoAction;
 			return;
 		}

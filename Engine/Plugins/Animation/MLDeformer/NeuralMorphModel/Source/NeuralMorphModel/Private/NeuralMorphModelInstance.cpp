@@ -18,6 +18,10 @@ void UNeuralMorphModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 	Super::Init(SkelMeshComponent);
 
 	UNeuralMorphModel* MorphModel = Cast<UNeuralMorphModel>(Model);
+	if (!MorphModel)
+	{
+		return;
+	}
 	UNeuralMorphNetwork* MorphNetwork = MorphModel->GetNeuralMorphNetwork();
 	NetworkInstance = MorphNetwork ? MorphNetwork->CreateInstance() : nullptr;
 
@@ -33,8 +37,15 @@ void UNeuralMorphModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 
 void UNeuralMorphModelInstance::FillNetworkInputs()
 {
-	check(NetworkInstance);
+	if (!NetworkInstance)
+	{
+		return;
+	}
 	UNeuralMorphNetwork* MorphNetwork = Cast<UNeuralMorphNetwork>(NetworkInstance->GetOuter());
+	if (!MorphNetwork)
+	{
+		return;
+	}
 
 	// Write the input bone transforms.
 	float* MainInputs = NetworkInstance->GetInputs().GetData();
@@ -64,7 +75,6 @@ void UNeuralMorphModelInstance::FillNetworkInputs()
 		// Write the bone transforms.
 		int32 Offset = 0;
 		float* GroupNetworkInputs = NetworkInstance->GetGroupInputs().GetData();
-		const int32 NumBoneGroups = BoneGroupIndices.Num();
 		for (int32 Index = 0; Index < BoneGroupIndices.Num(); ++Index)
 		{
 			const int32 BoneIndex = BoneGroupIndices[Index];
@@ -122,7 +132,15 @@ void UNeuralMorphModelInstance::FillNetworkInputs()
 int64 UNeuralMorphModelInstance::SetCurveValues(float* OutputBuffer, int64 OutputBufferSize, int64 StartIndex)
 {
 	UNeuralMorphModel* MorphModel = Cast<UNeuralMorphModel>(Model);
+	if (!MorphModel)
+	{
+		return StartIndex;
+	}
 	UNeuralMorphNetwork* MorphNetwork = MorphModel->GetNeuralMorphNetwork();
+	if (!MorphNetwork)
+	{
+		return StartIndex;
+	}
 
 	const UMLDeformerInputInfo* InputInfo = Model->GetInputInfo();
 
@@ -169,35 +187,67 @@ bool UNeuralMorphModelInstance::SetupInputs()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNeuralMorphModelInstance::SetupInputs)
 
-	// Make sure we have a valid network.
 	UNeuralMorphModel* MorphModel = Cast<UNeuralMorphModel>(Model);
+	if (!MorphModel)
+	{
+		return false;
+	}
 	UNeuralMorphNetwork* MorphNetwork = MorphModel->GetNeuralMorphNetwork();
-	if (MorphNetwork == nullptr || MorphNetwork->GetMainModel() == nullptr)
-	{		
-		return false;
-	}
-
-	// Some additional safety checks.
-	if (SkeletalMeshComponent == nullptr ||
-		SkeletalMeshComponent->GetSkeletalMeshAsset() == nullptr ||
-		!bIsCompatible)
+	const UMLDeformerInputInfo* InputInfo = MorphModel->GetInputInfo();
+	if (!MorphNetwork || !MorphNetwork->GetMainModel() || !InputInfo || !NetworkInstance ||
+		&NetworkInstance->GetNeuralNetwork() != MorphNetwork)
 	{
 		return false;
 	}
 
-	// If the neural network expects a different number of inputs, do nothing.
-	const int64 NumNeuralNetInputs = MorphNetwork->GetNumInputs();
-	const int32 NumFloatsPerBone = 6;
+	if (!SkeletalMeshComponent || !SkeletalMeshComponent->GetSkeletalMeshAsset() || !bIsCompatible)
+	{
+		return false;
+	}
+
+	const int32 NumBones = InputInfo->GetNumBones();
+	const int32 NumCurves = InputInfo->GetNumCurves();
+	const int32 NumFloatsPerBone = MorphModel->GetNumFloatsPerBone();
 	const int32 NumFloatsPerCurve = MorphNetwork->GetNumFloatsPerCurve();
-	const int64 NumDeformerAssetInputs = Model->GetInputInfo()->CalcNumNeuralNetInputs(NumFloatsPerBone, NumFloatsPerCurve);
-	if (NumNeuralNetInputs != NumDeformerAssetInputs)
+	const int64 NumMainInputs = static_cast<int64>(NumBones) * NumFloatsPerBone + static_cast<int64>(NumCurves) * NumFloatsPerCurve;
+	if (NumFloatsPerBone != 6 ||
+		NumFloatsPerCurve != (MorphNetwork->GetMode() == ENeuralMorphMode::Local ? 6 : 1) ||
+		NumMainInputs <= 0 || NumMainInputs != MorphNetwork->GetNumMainInputs() ||
+		NumMainInputs != NetworkInstance->GetInputs().Num() ||
+		NumMainInputs != MorphNetwork->GetInputMeans().Num() ||
+		NumMainInputs != MorphNetwork->GetInputStds().Num() ||
+		TrainingBoneTransforms.Num() != NumBones || AssetBonesToSkelMeshMappings.Num() != NumBones ||
+		NetworkInstance->GetOutputs().Num() != MorphNetwork->GetNumOutputs())
 	{
 		return false;
 	}
 
-	// Set the actual network input values.
-	FillNetworkInputs();
+	const int64 NumGroupInputs = MorphNetwork->GetGroupModel() ?
+		(static_cast<int64>(BoneGroupIndices.Num()) + CurveGroupIndices.Num()) * 6 : 0;
+	if (NumGroupInputs != MorphNetwork->GetNumGroupInputs() ||
+		NumGroupInputs != NetworkInstance->GetGroupInputs().Num())
+	{
+		return false;
+	}
+	if (MorphNetwork->GetGroupModel())
+	{
+		for (int32 BoneIndex : BoneGroupIndices)
+		{
+			if (BoneIndex != INDEX_NONE && (BoneIndex < 0 || BoneIndex >= NumBones))
+			{
+				return false;
+			}
+		}
+		for (int32 CurveIndex : CurveGroupIndices)
+		{
+			if (CurveIndex != INDEX_NONE && (CurveIndex < 0 || CurveIndex >= NumCurves))
+			{
+				return false;
+			}
+		}
+	}
 
+	FillNetworkInputs();
 	return true;
 }
 
@@ -207,6 +257,10 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	CSV_SCOPED_TIMING_STAT(MLDeformer, NeuralMorphExecute);
 
 	UNeuralMorphModel* MorphModel = Cast<UNeuralMorphModel>(Model);
+	if (!MorphModel)
+	{
+		return;
+	}
 	UNeuralMorphNetwork* MorphNetwork = MorphModel->GetNeuralMorphNetwork();
 	if (MorphNetwork == nullptr)
 	{
@@ -247,7 +301,7 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	// Perform inference on the neural network, this updates its output values.
 	NetworkInstance->Run();
 
-	// Set the first morph target, which represents the means, to a weight of 1.0, as it always needs to be fully active.
+	// The mean morph follows the overall deformer weight rather than a neural network output.
 	WeightData->Weights[0] = ModelWeight;
 
 	// Update all generated morph target weights with the values calculated by our neural network.
@@ -260,9 +314,7 @@ void UNeuralMorphModelInstance::Execute(float ModelWeight)
 	// This can prevent 'exploding' weight values when we have network inputs that are far away from inputs we seen during training.
 	if (MorphModel->IsMorphWeightClampingEnabled())
 	{
-		// Start at weights[1], because the first item contains the morph weight that represents the mean.
-		// And we don't want to clamp that one as it cannot go out of bounds, as it is basically always 1.0 if the deformer is fully active.
-		// The ClampMorphTargetWeights method will modify the values in the array.
+		// The mean morph follows ModelWeight rather than a learned range, so only network outputs are clamped.
 		TArrayView<float> WeightsArray(&WeightData->Weights[1], NumNetworkWeights);
 		MorphModel->ClampMorphTargetWeights(WeightsArray);
 	}

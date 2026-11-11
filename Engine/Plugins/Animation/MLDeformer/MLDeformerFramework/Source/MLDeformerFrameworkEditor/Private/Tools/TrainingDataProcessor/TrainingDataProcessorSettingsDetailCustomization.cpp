@@ -356,7 +356,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 
 			// Get the skeleton used by the output animation.
 			USkeleton* OutputAnimSkeleton = nullptr;
-			if (TrainingDataProcessorSettings->OutputAnimSequence.IsValid())
+			if (TrainingDataProcessorSettings->OutputAnimSequence.IsLoaded())
 			{
 				if (TrainingDataProcessorSettings->OutputAnimSequence.LoadSynchronous())
 				{

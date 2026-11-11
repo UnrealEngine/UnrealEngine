@@ -20,7 +20,12 @@ namespace UE::Chaos::FleshGenerator
 	{
 		void SpawnTab(UE::MLDeformer::FMLDeformerEditorToolkit& Toolkit)
 		{
-			TSharedPtr<SDockTab> Tab = Toolkit.GetAssociatedTabManager()->TryInvokeTab(FName(FChaosFleshGeneratorTabSummoner::TabID));
+			const TSharedPtr<FTabManager> TabManager = Toolkit.GetAssociatedTabManager();
+			if (!TabManager)
+			{
+				return;
+			}
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FName(FChaosFleshGeneratorTabSummoner::TabID));
 			if (!Tab.IsValid())
 			{
 				return;

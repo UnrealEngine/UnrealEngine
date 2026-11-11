@@ -147,8 +147,6 @@ namespace UE::MLDeformer
 
 	TSharedRef<SWidget> SCurveSelectionWidget::CreateSkeletonWidgetMenu()
 	{
-		bool bMultipleValues = false;
-
 		TSharedRef<SCurvePickerWidget> ListWidget = SNew(SCurvePickerWidget)
 			.OnCurveNamePicked(this, &SCurveSelectionWidget::OnSelectionChanged)
 			.OnGetSkeletalMesh(OnGetSkeletalMesh);

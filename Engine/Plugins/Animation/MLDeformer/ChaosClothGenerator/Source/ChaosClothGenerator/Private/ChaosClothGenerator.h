@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Async/AsyncWork.h"
 #include "TickableEditorObject.h"
 #include "UObject/StrongObjectPtr.h"
@@ -36,6 +38,10 @@ namespace UE::Chaos::ClothGenerator
 
 		UClothGeneratorProperties& GetProperties() const;
 		void RequestAction(EClothGeneratorActions Action);
+		FString ValidateSettings(const UClothGeneratorProperties* Settings) const;
+		bool BeginGeneration(const UClothGeneratorProperties* Settings, bool bSaveOutput);
+		FString GetStatusJson() const;
+		void CancelGeneration();
 	private:
 		struct FSimResource;
 		struct FTaskResource;
@@ -54,6 +60,12 @@ namespace UE::Chaos::ClothGenerator
 
 		TStrongObjectPtr<UClothGeneratorProperties> Properties;
 		EClothGeneratorActions PendingAction = EClothGeneratorActions::NoAction;
+		FString State = TEXT("Idle");
+		FString LastError;
+		TArray<int32> SourceFrames;
+		int32 OutputSamples = 0;
+		bool bSaveGeneratedOutput = true;
+		bool bCancellationRequested = false;
 		TUniquePtr<FTaskResource> TaskResource;	
 	};
 };

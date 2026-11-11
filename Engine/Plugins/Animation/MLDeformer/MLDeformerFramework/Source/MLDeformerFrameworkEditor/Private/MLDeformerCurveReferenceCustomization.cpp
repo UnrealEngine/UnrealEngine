@@ -44,7 +44,6 @@ namespace UE::MLDeformer
 		UMLDeformerModel* DeformerModel = Cast<UMLDeformerModel>(Objects[0]);
 		check(DeformerModel);
 
-		bool bInvalidSkeletonIsError = false;
 		SkeletalMesh = DeformerModel->GetSkeletalMesh();
 	}
 

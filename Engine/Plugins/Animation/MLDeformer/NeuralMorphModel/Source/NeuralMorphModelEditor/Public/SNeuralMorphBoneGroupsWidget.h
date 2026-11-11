@@ -53,7 +53,6 @@ namespace UE::NeuralMorphModel
 		TWeakPtr<FNeuralMorphBoneGroupsTreeElement> ParentGroup;
 		FSlateColor TextColor;
 		int32 GroupIndex = INDEX_NONE;
-		int32 GroupBoneIndex = INDEX_NONE;
 	};
 
 

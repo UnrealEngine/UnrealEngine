@@ -264,9 +264,16 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 	UpdateCompatibilityStatus();
 }
 
-void UMLDeformerModelInstance::UpdateCompatibilityStatus()
+void UMLDeformerModelInstance::UpdateCompatibilityStatus(bool bLogIssues)
 {
-	bIsCompatible = SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset() && CheckCompatibility(SkeletalMeshComponent.Get(), true).IsEmpty();
+	bIsCompatible = false;
+	ErrorText.Reset();
+	USkeletalMeshComponent* MeshComponent = SkeletalMeshComponent.Get();
+	if (!Model || !Model->GetInputInfo() || !MeshComponent || !MeshComponent->GetSkeletalMeshAsset())
+	{
+		return;
+	}
+	bIsCompatible = CheckCompatibility(MeshComponent, bLogIssues).IsEmpty();
 }
 
 FString UMLDeformerModelInstance::CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues)
@@ -468,12 +475,16 @@ bool UMLDeformerModelInstance::IsValidForDataProvider() const
 
 bool UMLDeformerModelInstance::HasValidTransforms() const
 {
-	if (!SkeletalMeshComponent)
+	if (!SkeletalMeshComponent || !Model)
 	{
 		return false;
 	}
 
 	USkeletalMeshComponent* FinalSkeletalMeshComponent = GetFinalSkeletalMeshComponent();
+	if (!FinalSkeletalMeshComponent)
+	{
+		return false;
+	}
 	const USkinnedMeshComponent* LeaderPoseComponent = FinalSkeletalMeshComponent->LeaderPoseComponent.Get();
 	if (LeaderPoseComponent)
 	{

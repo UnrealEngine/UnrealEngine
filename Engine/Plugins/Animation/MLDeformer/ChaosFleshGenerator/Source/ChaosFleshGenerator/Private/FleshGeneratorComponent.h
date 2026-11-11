@@ -24,7 +24,7 @@ public:
 	UFleshGeneratorComponent(const FObjectInitializer& ObjectInitializer);
 	~UFleshGeneratorComponent();
 
-	/** Pose the cloth component using component space transforms. */
+	/** Applies component space transforms to the skeletal component driving the flesh simulation. */
     void Pose(USkeletalGeneratorComponent& InSkeletalComponent, const TArray<FTransform>& InComponentSpaceTransforms);
 protected:
 	//~ Begin UActorComponent Interface

@@ -180,9 +180,16 @@ namespace UE::NearestNeighborModel
 							else
 							{
 								UNearestNeighborTrainingModel* TrainingModel = FHelpers::NewDerivedObject<UNearestNeighborTrainingModel>();
-								TrainingModel->Init(EditorModel.Get());
-								const int32 ResultInt = TrainingModel->KmeansClusterPoses(KMeansData);
-								Result = ToOpFlag(ResultInt);
+								if (TrainingModel)
+								{
+									TrainingModel->Init(EditorModel.Get());
+									Result = ToOpFlag(TrainingModel->KmeansClusterPoses(KMeansData));
+									TrainingModel->Release();
+								}
+								else
+								{
+									Result = EOpFlag::Error;
+								}
 							}
 
 							const FText WindowTitle = LOCTEXT("KmeansWindowTitle", "Extraction Results");

@@ -168,7 +168,10 @@ namespace UE::Chaos::FleshGenerator
 						TWeakObjectPtr<UFleshGeneratorProperties> Properties = Private::GetProperties(DetailBuilder);
 						const UObject* const NamingAsset = Properties.IsValid() ? Properties->SkeletalMeshAsset.Get() : nullptr;
 						UGeometryCache* const NewGeometryCache = Private::NewGeometryCacheDialog(NamingAsset);
-						Property->SetValue(NewGeometryCache);
+						if (NewGeometryCache)
+						{
+							Property->SetValue(NewGeometryCache);
+						}
 						return FReply::Handled();
 					})
 				]

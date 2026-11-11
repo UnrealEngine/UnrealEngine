@@ -400,7 +400,7 @@ void UNearestNeighborModelInstance::RunNearestNeighborModel(float DeltaTime, flo
 	if (NumMorphTargets == NumNetworkWeights + 1 + TotalNumNeighbors)
 	{
 		InitInstanceData(NumMorphTargets);
-		bNeedsReset = PreviousWeights.Num() != NumMorphTargets;
+		bNeedsReset = bNeedsReset || PreviousWeights.Num() != NumMorphTargets;
 		if (bNeedsReset)
 		{
 			PreviousWeights.SetNumZeroed(NumMorphTargets);

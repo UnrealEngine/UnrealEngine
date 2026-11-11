@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
-
 namespace UnrealBuildTool.Rules
 {
 	public class DetailPoseModelEditor : ModuleRules
@@ -33,7 +31,9 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"ToolWidgets",
 					"DeveloperSettings",
-					"GeometryCache"
+					"GeometryCache",
+					"RenderCore",
+					"RHI"
 				}
 			);
 

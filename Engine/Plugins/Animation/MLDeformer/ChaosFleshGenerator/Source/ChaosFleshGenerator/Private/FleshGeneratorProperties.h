@@ -18,7 +18,7 @@ struct FFleshGeneratorSolverTimingGroup
 {
 	GENERATED_USTRUCT_BODY()
 
-		/* Frame rate of the training animation (FrameDeltaTime = 1/FrameRate) */
+		/* Simulation and output frame rate (FrameDeltaTime = 1 / FrameRate). */
 		UPROPERTY(EditAnywhere, Category = "SolverTiming", meta = (Min = 1))
 		float FrameRate = 24.;
 
@@ -46,7 +46,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Input)
 	TObjectPtr<USkinnedAsset> SkeletalMeshAsset;
 
-	/* Chaos cloth asset used in simulation. This should be different from the skeletal mesh asset. */
+	/* Flesh asset providing the rest collection for simulation. */
 	UPROPERTY(EditAnywhere, Category = Input)
 	TObjectPtr<UFleshAsset> FleshAsset;
 

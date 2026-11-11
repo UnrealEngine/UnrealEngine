@@ -734,7 +734,8 @@ namespace UE::NeuralMorphModel
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		const UNeuralMorphInputInfo* InputInfo = Cast<const UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 
-		const FName GroupName = Element->IsGroup() ? Element->Name : Element->ParentGroup.Pin()->Name;
+		const TSharedPtr<FNeuralMorphBoneGroupsTreeElement> ParentGroup = Element->ParentGroup.Pin();
+		const FName GroupName = Element->IsGroup() ? Element->Name : (ParentGroup ? ParentGroup->Name : NAME_None);
 		int32 MaskVizItemIndex = INDEX_NONE;
 		if (GroupName.IsValid() && !GroupName.IsNone())
 		{
@@ -765,7 +766,8 @@ namespace UE::NeuralMorphModel
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		UNeuralMorphInputInfo* InputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 
-		const FName GroupName = Element->IsGroup() ? Element->Name : Element->ParentGroup.Pin()->Name;
+		const TSharedPtr<FNeuralMorphCurveGroupsTreeElement> ParentGroup = Element->ParentGroup.Pin();
+		const FName GroupName = Element->IsGroup() ? Element->Name : (ParentGroup ? ParentGroup->Name : NAME_None);
 		int32 MaskVizItemIndex = INDEX_NONE;
 		if (GroupName.IsValid() && !GroupName.IsNone())
 		{
