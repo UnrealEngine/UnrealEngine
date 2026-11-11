@@ -5071,6 +5071,23 @@ public:
 			return false;
 		}
 
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+		// The pipeline cache hash includes these, so equality must too, or PSOs that differ only in specialization constants are returned for each other.
+		if (BoundShaderState.VertexShaderSpecializationConstants != rhs.BoundShaderState.VertexShaderSpecializationConstants ||
+			BoundShaderState.PixelShaderSpecializationConstants != rhs.BoundShaderState.PixelShaderSpecializationConstants
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+			|| BoundShaderState.MeshShaderSpecializationConstants != rhs.BoundShaderState.MeshShaderSpecializationConstants
+			|| BoundShaderState.AmplificationShaderSpecializationConstants != rhs.BoundShaderState.AmplificationShaderSpecializationConstants
+#endif
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+			|| BoundShaderState.GeometryShaderSpecializationConstants != rhs.BoundShaderState.GeometryShaderSpecializationConstants
+#endif
+			)
+		{
+			return false;
+		}
+#endif
+
 		return true;
 	}
 
