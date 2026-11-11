@@ -658,7 +658,8 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
       return null;
    };
 
-   const forcePreflights = dashboard.showPreflights || !!jobTab?.showPreflights || tab?.toLowerCase() === "swarm" || tab?.toLowerCase() === "presubmit" || tab?.toLowerCase() === "services";
+   // The Show All Preflights preference reaches this view through filter.showOthersPreflights, which defaults to it
+   const forcePreflights = !!jobTab?.showPreflights || tab?.toLowerCase() === "swarm" || tab?.toLowerCase() === "presubmit" || tab?.toLowerCase() === "services";
    let preflightStartedByUserId: string | undefined;
 
    if (!forcePreflights && !filter.showOthersPreflights) {

@@ -306,7 +306,8 @@ const StreamViewInner: React.FC = observer(() => {
    const navigate = useNavigate();
    const query = useQuery();
 
-   const [showOthersPreflights, setShowOthersPreflights] = useState<boolean | undefined>(dashboard.showPreflights);
+   // Held by the dashboard store for the browser session, and defaults to the Show All Preflights preference
+   const showOthersPreflights = dashboard.showOthersPreflights;
 
    const [shown, setShown] = useState(query.get("newbuild") ? true : false);
    const [searchParams] = useSearchParams();
@@ -489,7 +490,7 @@ const StreamViewInner: React.FC = observer(() => {
                text: 'Show preflights for all users',
                iconProps: { iconName: showOthersPreflights ? 'Tick' : "" },
                onClick: () => {
-                  setShowOthersPreflights(!showOthersPreflights);
+                  dashboard.setShowOthersPreflights(!showOthersPreflights);
                }
             }
          ]
@@ -505,7 +506,7 @@ const StreamViewInner: React.FC = observer(() => {
    const windowWidth = windowSize.width;
 
    const simpleFilter: JobFilterSimple = {
-      showOthersPreflights: !!showOthersPreflights,
+      showOthersPreflights: showOthersPreflights,
       filterKeyword: filter
    }
 

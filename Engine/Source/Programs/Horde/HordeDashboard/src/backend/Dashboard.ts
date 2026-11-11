@@ -34,6 +34,26 @@ export enum UserPlatform {
     Other = "Other"
 }
 
+const showOthersPreflightsSessionKey = "horde_show_others_preflights";
+
+// Reads the stream view choice saved earlier in this browser session; undefined when none was made or storage is unavailable.
+function readSessionShowOthersPreflights(): boolean | undefined {
+
+    try {
+        const value = sessionStorage.getItem(showOthersPreflightsSessionKey);
+        if (value === "true") {
+            return true;
+        }
+        if (value === "false") {
+            return false;
+        }
+    } catch (reason) {
+        // No storage, the preference alone decides.
+    }
+
+    return undefined;
+}
+
 export class Dashboard {
 
     constructor() {
@@ -445,10 +465,34 @@ export class Dashboard {
 
     setShowPreflights(value: boolean | undefined) {
         this.setPreference(DashboardPreference.ShowPreflights, value ? "true" : "false");
+        // Setting the preference replaces a stream view choice made earlier in the session, so the views follow the new value.
+        this.setShowOthersPreflights(undefined);
     }
 
     get showPreflights(): boolean {
         return this.preferences.get(DashboardPreference.ShowPreflights) === 'true';
+    }
+
+    /** Whether stream views list preflights started by other users: the choice made this session, otherwise the ShowPreflights preference. */
+    get showOthersPreflights(): boolean {
+        return this.sessionShowOthersPreflights ?? this.showPreflights;
+    }
+
+    /** Sets the stream view choice for this browser session; undefined clears it, falling back to the ShowPreflights preference. */
+    @action
+    setShowOthersPreflights(value: boolean | undefined) {
+
+        this.sessionShowOthersPreflights = value;
+
+        try {
+            if (value === undefined) {
+                sessionStorage.removeItem(showOthersPreflightsSessionKey);
+            } else {
+                sessionStorage.setItem(showOthersPreflightsSessionKey, value ? "true" : "false");
+            }
+        } catch (reason) {
+            // Storage can be blocked by browser policy; the choice then lasts until the page reloads.
+        }
     }
 
     setCompactViews(value: boolean | undefined) {
@@ -777,6 +821,11 @@ export class Dashboard {
     }
 
     requestLogout = false;
+
+    // The stream view's "Show preflights for all users" choice, mirrored to sessionStorage so it survives navigation and reload.
+    // Observable because the views that read it are not subscribed to the update counter.
+    @observable
+    private sessionShowOthersPreflights: boolean | undefined = readSessionShowOthersPreflights();
 
     serverSettingsChanged: boolean = false;
 
