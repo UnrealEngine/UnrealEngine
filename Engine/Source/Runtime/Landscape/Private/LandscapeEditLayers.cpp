@@ -7152,12 +7152,15 @@ bool ALandscape::SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRe
 		return true;  //nothing to render
 	}
 	
-	// Expecting to be already initialized for BatchMerge.
-	check(bLandscapeLayersAreInitialized);
-
 	if (!CanUpdateLayersContent())
 	{
 		return false;
+	}
+
+	// Tool strokes are processed before the landscape ticks, so a pending layers re-initialization may not have run yet.
+	if (!bLandscapeLayersAreInitialized)
+	{
+		InitializeLayers();
 	}
 
 	UWorld* World = GetWorld();
@@ -7211,12 +7214,15 @@ bool ALandscape::SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRe
 		return true;  //nothing to render
 	}
 
-	// Expecting to be already initialized for BatchMerge.
-	check(bLandscapeLayersAreInitialized);
-
 	if (!CanUpdateLayersContent())
 	{
 		return false;
+	}
+
+	// Tool strokes are processed before the landscape ticks, so a pending layers re-initialization may not have run yet.
+	if (!bLandscapeLayersAreInitialized)
+	{
+		InitializeLayers();
 	}
 
 	UWorld* World = GetWorld();
