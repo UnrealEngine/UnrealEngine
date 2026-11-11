@@ -311,6 +311,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints) // Ambient lighting volume tints baked for the directional light pass when inlined sky lighting, a dummy texture otherwise.
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	RDG_TEXTURE_ACCESS(ColorGradingLUT, ERHIAccess::SRVGraphics)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -338,6 +339,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredLightingPassParameters,)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BentNormalAOTexture)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -347,6 +349,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredLocalLightPassParameters,)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
 	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
@@ -404,6 +407,7 @@ struct FMobileDeferredPassSetup
 	TRDGUniformBufferBinding<FMobileBasePassUniformParameters> MobileBasePass;
 	TUniformBufferBinding<FMobileReflectionCaptureShaderData> ReflectionCapture;
 	TRDGUniformBufferBinding<FAmbientLightingVolumeUniformParameters> ALV;
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlas;
 	FMobileAmbientLightingVolumeBakedTintsParameters AmbientLightingVolumeBakedTints;
 	FRDGTextureRef BentNormalAOTexture = nullptr;
 	FRenderTargetBindingSlots RenderTargets;
@@ -2857,6 +2861,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		PassParameters->HalfResLocalFogVolumeDepthSRV = View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepthSRV;
 		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 		PassParameters->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTextures.IsEmpty() ? nullptr : AmbientLightingVolumeBakedTintsTextures[ViewContext.ViewIndex]);
+		PassParameters->LightFunctionAtlas = LightFunctionAtlas.GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
 		PassParameters->RenderTargets = BasePassRenderTargets;
 		PassParameters->RenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
@@ -2910,7 +2915,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				RHICmdList.NextSubpass();
 				if (bRenderDeferredLighting)
 				{
-					MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints);
+					MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->LightFunctionAtlas.GetUniformBuffer(), PassParameters->AmbientLightingVolumeBakedTints);
 				}
 
 				if (bUsingPixelLocalStorage)
@@ -3332,6 +3337,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 		MutablePassSetup->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 		MutablePassSetup->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+		MutablePassSetup->LightFunctionAtlas = LightFunctionAtlas.GetLightFunctionAtlasGlobalParameters(GraphBuilder, View.LightFunctionAtlasViewData.GetViewIndex());
 		MutablePassSetup->AmbientLightingVolumeBakedTints = GetMobileAmbientLightingVolumeBakedTintsParameters(GraphBuilder, AmbientLightingVolumeBakedTintsTextures.IsEmpty() ? nullptr : AmbientLightingVolumeBakedTintsTextures[ViewContext.ViewIndex]);
 		MutablePassSetup->BentNormalAOTexture = DynamicBentNormalAOTexture;
 		MutablePassSetup->RenderTargets = MakeMobileDeferredShadingRenderTargets(BasePassRenderTargets);
@@ -3361,6 +3367,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 					PassParameters->ALV = PassSetup.ALV;
 					PassParameters->AmbientLightingVolumeBakedTints = PassSetup.AmbientLightingVolumeBakedTints;
 					PassParameters->BentNormalAOTexture = PassSetup.BentNormalAOTexture;
+					PassParameters->LightFunctionAtlas = PassSetup.LightFunctionAtlas;
 					PassParameters->RenderTargets = PassSetup.RenderTargets;
 					const EMobileSSRQuality MobileSSRQuality = PassSetup.MobileSSRQuality;
 					GraphBuilder.AddPass(
@@ -3370,7 +3377,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 						[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
 						{
 							FViewInfo& View = *ViewContext.ViewInfo;
-							MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->AmbientLightingVolumeBakedTints, PassParameters->BentNormalAOTexture);
+							MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->LightFunctionAtlas.GetUniformBuffer(), PassParameters->AmbientLightingVolumeBakedTints, PassParameters->BentNormalAOTexture);
 						});
 				}
 
@@ -3394,14 +3401,15 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 							PassParameters->MobileBasePass = PassSetup.MobileBasePass;
 							PassParameters->ReflectionCapture = PassSetup.ReflectionCapture;
 							PassParameters->ALV = PassSetup.ALV;
+							PassParameters->LightFunctionAtlas = PassSetup.LightFunctionAtlas;
 							PassParameters->RenderTargets = PassSetup.RenderTargets;
 							GraphBuilder.AddPass(
 								RDG_EVENT_NAME("PointLightShadowPass"),
 								PassParameters,
 								ERDGPassFlags::Raster,
-								[this, &View, LightSceneInfo](FRHICommandList& RHICmdList)
+								[this, &View, LightSceneInfo, PassParameters](FRHICommandList& RHICmdList)
 								{
-									MobileDeferredRenderLocalLight(RHICmdList, *Scene, View, LightSceneInfo, VisibleLightInfos);
+									MobileDeferredRenderLocalLight(RHICmdList, *Scene, View, LightSceneInfo, VisibleLightInfos, PassParameters->LightFunctionAtlas.GetUniformBuffer());
 								});
 						}
 					}

@@ -12,6 +12,7 @@
 #include "RHIResourceUtils.h"
 #include "PlanarReflectionRendering.h"
 #include "LightFunctionRendering.h"
+#include "LightFunctionAtlas.h"
 #include "LightRendering.h"
 #include "MobileLightRendering.h"
 #include "LocalLightSceneProxy.h"
@@ -107,6 +108,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER(FVector2f, LightFunctionParameters2)
 	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
 	SHADER_PARAMETER(float, LightFeatureFade)
+	SHADER_PARAMETER(uint32, DirLightFunctionAtlasLightIndex)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FContactShadowParameters, ContactShadow)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -123,7 +125,8 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 	class FShadowQuality				: SHADER_PERMUTATION_RANGE_INT("MOBILE_SHADOW_QUALITY", 1, 3); // not using Quality=0
 	class FEnableAmbientLightingVolume : SHADER_PERMUTATION_BOOL("ENABLE_AMBIENT_LIGHTING_VOLUME");   // Needed to fully remove the extra cost of ALV when non are present in the scene. This adds a few permutation for every light function materials.
 	class FAmbientLightingVolumeBilinearUpsample : SHADER_PERMUTATION_BOOL("AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE");
-	
+	class FLightFunctionAtlasDim		: SHADER_PERMUTATION_BOOL("MOBILE_USE_LIGHT_FUNCTION_ATLAS"); // Samples the light function atlas, only compiled for the default light function material.
+
 	using FPermutationDomain = TShaderPermutationDomain<
 		FEnableShadingModelSupport,
 		FEnableClustredLights, 
@@ -132,13 +135,15 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		FEnableCSM, 
 		FShadowQuality,
 		FEnableAmbientLightingVolume,
-		FAmbientLightingVolumeBilinearUpsample>;
+		FAmbientLightingVolumeBilinearUpsample,
+		FLightFunctionAtlasDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FMobileDirectionalLightShaderParameters, MobileDirectionalLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileAmbientLightingVolumeBakedTintsParameters, AmbientLightingVolumeBakedTints)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -199,6 +204,13 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		}
 		
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		// The atlas variant does not evaluate the light function material, so only the default material variant is ever bound.
+		if (PermutationVector.Get<FLightFunctionAtlasDim>() && !Parameters.MaterialParameters.bIsDefaultMaterial)
+		{
+			return false;
+		}
+
 		// Compile out the shader if this permutation gets remapped.
 		if (RemapPermutationVector(PermutationVector, Parameters.Platform) != PermutationVector)
 		{
@@ -215,7 +227,8 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		bool bDynamicShadows, 
 		bool bSkyLight, 
 		bool bScreenSpaceShadowMask,
-		bool bEnableALVs)
+		bool bEnableALVs,
+		bool bUseLightFunctionAtlas)
 	{
 		EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 		bool bUseClusteredLights = UseClusteredDeferredShading(ShaderPlatform);
@@ -238,6 +251,7 @@ class FMobileDirectionalLightFunctionPS : public FMaterialShader
 		}
 
 		PermutationVector.Set<FAmbientLightingVolumeBilinearUpsample>(PermutationVector.Get<FEnableAmbientLightingVolume>() && PlatformUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
+		PermutationVector.Set<FLightFunctionAtlasDim>(bUseLightFunctionAtlas);
 
 		return PermutationVector;
 	}
@@ -270,13 +284,15 @@ public:
 	class FCapsuleLightDim					: SHADER_PERMUTATION_BOOL("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT");
 	class FLightClipPlanesDim				: SHADER_PERMUTATION_BOOL("USE_LIGHT_CLIP_PLANES");
 	class FSimpleShadingDim					: SHADER_PERMUTATION_BOOL("MOBILE_LOCAL_LIGHT_SIMPLE_SHADING");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FLightClipPlanesDim, FSimpleShadingDim>;
+	class FLightFunctionAtlasDim			: SHADER_PERMUTATION_BOOL("MOBILE_USE_LIGHT_FUNCTION_ATLAS"); // Samples the light function atlas, only compiled for the default light function material.
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FLightClipPlanesDim, FSimpleShadingDim, FLightFunctionAtlasDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightClipBoxParameters, ClipBox)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileMovableLocalLightShadowParameters, MobileMovableLocalLightShadow)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
@@ -292,6 +308,12 @@ public:
 
 		// Simplified shading drops the light function, so only the default material variant is ever bound.
 		if (PermutationVector.Get<FSimpleShadingDim>() && !Parameters.MaterialParameters.bIsDefaultMaterial)
+		{
+			return false;
+		}
+
+		// The atlas variant does not evaluate the light function material, so only the default material variant is ever bound.
+		if (PermutationVector.Get<FLightFunctionAtlasDim>() && !Parameters.MaterialParameters.bIsDefaultMaterial)
 		{
 			return false;
 		}
@@ -341,6 +363,8 @@ public:
 				PermutationVector.Set<FIESProfileDim>(false);
 				PermutationVector.Set<FCapsuleLightDim>(false);
 				PermutationVector.Set<FEnableShadingModelSupport>(false);
+				// Simplified shading drops the light function
+				PermutationVector.Set<FLightFunctionAtlasDim>(false);
 			}
 		}
 
@@ -557,6 +581,17 @@ static void GetLightMaterial(const FCachedLightMaterial& DefaultLightMaterial, c
 	OutShader = MaterialShaderMap->GetShader<ShaderType>(PermutationId);
 }
 
+// Whether a light samples its light function from the light function atlas (default light function material + atlas permutation)
+// rather than evaluating its light function material inline. Non-compatible materials and lights without an atlas slot keep the material path.
+static bool MobileLightUsesLightFunctionAtlas(const FViewInfo& View, const FLightSceneProxy* Proxy)
+{
+	return View.Family->EngineShowFlags.LightFunctions
+		&& LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting)
+		&& Proxy->GetLightFunctionMaterial() != nullptr
+		&& Proxy->HasValidLightFunctionAtlasSlot()
+		&& CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::ES3_1, Proxy);
+}
+
 uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
 {
 	// Matches GetMobileShadingModelStencilValue: custom shading models set the lit bit DEFAULTLIT plus SHADINGMODELS
@@ -764,7 +799,8 @@ static void RenderDirectionalLight(
 	const FLightSceneInfo& DirectionalLight, 
 	uint32 LightingChannel, 
 	bool bInlineReflectionAndSky,
-	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints)
+	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer)
 {
 	FString LightNameWithLevel;
 	FSceneRenderer::GetLightNameForDrawEvent(DirectionalLight.Proxy, LightNameWithLevel);
@@ -775,9 +811,11 @@ static void RenderDirectionalLight(
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 
 	TShaderMapRef<FPostProcessVS> VertexShader(View.ShaderMap);
-	
+
+	// When sampling the atlas, the default light function material is used with the atlas permutation.
+	const bool bUseLightFunctionAtlas = MobileLightUsesLightFunctionAtlas(View, DirectionalLight.Proxy);
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
-	if (View.Family->EngineShowFlags.LightFunctions)
+	if (View.Family->EngineShowFlags.LightFunctions && !bUseLightFunctionAtlas)
 	{
 		LightFunctionMaterialProxy = DirectionalLight.Proxy->GetLightFunctionMaterial();
 	}
@@ -786,6 +824,8 @@ static void RenderDirectionalLight(
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.AmbientLightingVolumeBakedTints = AmbientLightingVolumeBakedTints;
 	PassParameters.ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+	PassParameters.LightFunctionAtlas = LightFunctionAtlasUniformBuffer;
+	PassParameters.MobileDeferredCommonParameters.DirLightFunctionAtlasLightIndex = bUseLightFunctionAtlas ? DirectionalLight.Proxy->GetLightFunctionAtlasLightIndex() : 0;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
 	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
@@ -848,7 +888,8 @@ static void RenderDirectionalLight(
 			bDynamicShadows,
 			bEnableSkyLight,
 			bMobileUsesShadowMaskTexture,
-			bEnableALVs
+			bEnableALVs,
+			bUseLightFunctionAtlas
 		);
 		FCachedLightMaterial LightMaterial;
 		TShaderRef<FMobileDirectionalLightFunctionPS> PixelShader;
@@ -894,7 +935,8 @@ static int RenderDirectionalLights(
 	const FCachedLightMaterial& DefaultLightMaterial, 
 	EMobileSSRQuality MobileSSRQuality,
 	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
-	FRDGTextureRef DynamicBentNormalAOTexture)
+	FRDGTextureRef DynamicBentNormalAOTexture,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer)
 {
 	uint32 NumLights = 0;
 	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
@@ -924,7 +966,7 @@ static int RenderDirectionalLights(
 		FLightSceneInfo* DirectionalLight = Scene.GetMobileDirectionalLightForView(ChannelIdx, View);
 		if (DirectionalLight)
 		{
-			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, AmbientLightingVolumeBakedTints);
+			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, AmbientLightingVolumeBakedTints, LightFunctionAtlasUniformBuffer);
 		}
 	}
 
@@ -1015,6 +1057,7 @@ static void CollectLocalLightDrawCommands(
 	int32 NumPasses,
 	float FeatureFade,
 	bool bSimpleShading,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer,
 	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator>& OutCommands)
 {
 	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
@@ -1045,13 +1088,16 @@ static void CollectLocalLightDrawCommands(
 
 	const bool bUseIESTexture = !bSimplified && View.Family->EngineShowFlags.TexturedLightProfiles && LightSceneInfo.Proxy->GetIESTextureResource();
 
+	// When sampling the atlas, the default light function material is used with the atlas permutation.
+	const bool bUseLightFunctionAtlas = !bSimplified && MobileLightUsesLightFunctionAtlas(View, LightSceneInfo.Proxy);
 	const FMaterialRenderProxy* LightFunctionMaterialProxy = nullptr;
-	if (!bSimplified && View.Family->EngineShowFlags.LightFunctions)
+	if (!bSimplified && !bUseLightFunctionAtlas && View.Family->EngineShowFlags.LightFunctions)
 	{
 		LightFunctionMaterialProxy = LightSceneInfo.Proxy->GetLightFunctionMaterial();
 	}
 
 	PassParameters.Light = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
+	PassParameters.LightFunctionAtlas = LightFunctionAtlasUniformBuffer;
 	PassParameters.ClipBox = GetLightClipBoxParameters(View, *static_cast<const FLocalLightSceneProxy*>(LightSceneInfo.Proxy));
 	// The simplified tiers shade every light as punctual, so shrink the area shape towards that as the light approaches them
 	PassParameters.Light.SourceRadius *= FeatureFade;
@@ -1091,6 +1137,7 @@ static void CollectLocalLightDrawCommands(
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(!PassParameters.Light.ClipAmountMax.IsZero() || !PassParameters.Light.ClipAmountMin.IsZero());
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FSimpleShadingDim>(bSimplified);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FLightFunctionAtlasDim>(bUseLightFunctionAtlas);
 
 		FCachedLightMaterial LightMaterial;
 		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader[PassIndex]);
@@ -1201,7 +1248,8 @@ void MobileDeferredRenderLocalLight(
 	const FScene& Scene,
 	const FViewInfo& View,
 	const FLightSceneInfo& LightSceneInfo,
-	const FVisibleLightInfoArray& VisibleLightInfos)
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer)
 {
 	// Default material for light rendering
 	FCachedLightMaterial DefaultMaterial;
@@ -1215,7 +1263,7 @@ void MobileDeferredRenderLocalLight(
 	const bool bSimpleShading = LightSceneInfo.Proxy->GetLightRenderingQuality() != ELightRenderingQuality::High;
 	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator> Commands;
 	// Quality-selected tiers do not fade
-	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, 1.0f, bSimpleShading, Commands);
+	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, 1.0f, bSimpleShading, LightFunctionAtlasUniformBuffer, Commands);
 	RenderLocalLightCommands(RHICmdList, View, Commands, NumPasses);
 }
 
@@ -1228,6 +1276,7 @@ void MobileDeferredShadingPass(
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer,
 	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
 	FRDGTextureRef DynamicBentNormalAOTexture)
 {
@@ -1241,7 +1290,7 @@ void MobileDeferredShadingPass(
 	DefaultMaterial.Material = DefaultMaterial.MaterialProxy->GetMaterialNoFallback(ERHIFeatureLevel::ES3_1);
 	check(DefaultMaterial.Material);
 
-	int NumDirLights = RenderDirectionalLights(RHICmdList, Scene, View, DefaultMaterial, MobileSSRQuality, AmbientLightingVolumeBakedTints, DynamicBentNormalAOTexture);
+	int NumDirLights = RenderDirectionalLights(RHICmdList, Scene, View, DefaultMaterial, MobileSSRQuality, AmbientLightingVolumeBakedTints, DynamicBentNormalAOTexture, LightFunctionAtlasUniformBuffer);
 	
 	EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const bool bMobileUseClusteredDeferredShading = UseClusteredDeferredShading(ShaderPlatform) && NumDirLights > 0;
@@ -1311,7 +1360,7 @@ void MobileDeferredShadingPass(
 			continue;
 		}
 
-		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, Classification.FeatureFade, Classification.Tier != EMobileLocalLightTier::Near, LocalLightCommands);
+		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, Classification.FeatureFade, Classification.Tier != EMobileLocalLightTier::Near, LightFunctionAtlasUniformBuffer, LocalLightCommands);
 	}
 
 	if (NumViews > 1)
@@ -1384,6 +1433,9 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 	const EShaderPlatform ShaderPlatform = AllowRuntimeFeatureLevelSwitch() ? SceneTexturesConfig.ShaderPlatform : GMaxRHIShaderPlatform;
 	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows);
 
+	// The light function atlas permutation only exists for the default light function material
+	bool bLightFunctionAtlas = false;
+
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs)
 		{
@@ -1410,6 +1462,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FShadowQuality>(FMath::Clamp(ShadowQuality, 1, 3));
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FEnableAmbientLightingVolume>(bEnableALVs);
 			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FAmbientLightingVolumeBilinearUpsample>(bEnableALVs && PlatformUsesAmbientLightingVolumeBilinearUpsample(ShaderPlatform));
+			PermutationVector.Set<FMobileDirectionalLightFunctionPS::FLightFunctionAtlasDim>(bLightFunctionAtlas);
 
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileDirectionalLightFunctionPS>(PermutationVector.ToDimensionValueId());
@@ -1518,26 +1571,35 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 		};
 
-	// int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs
-	AddPSOInitializer(0, true,	false,	3, true,	false);
-	AddPSOInitializer(1, true,	false,	3, true,	false);
-	AddPSOInitializer(0, false,	true,	0, false,	false);
-	AddPSOInitializer(0, true,	false,	0, false,	false);
-	AddPSOInitializer(1, true,	false,	0, false,	false);
-	AddPSOInitializer(0, false,	false,	0, false,	false);
-	AddPSOInitializer(1, false, false,	0, false,	false);
-	AddPSOInitializer(0, true,	true,	0, false,	false);
-
-	if (ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
+	auto AddPSOInitializers = [&]()
 	{
-		// Same as above but only when bInlineReflectionAndSky is true.
-		AddPSOInitializer(0, true,	false,	3, true,	true);
-		AddPSOInitializer(1, true,	false,	3, true,	true);
-		AddPSOInitializer(0, true,	false,	0, false,	true);
-		AddPSOInitializer(1, true,	false,	0, false,	true);
-		AddPSOInitializer(0, true,	true,	0, false,	true);
-	}
+		// int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere, bool bEnableALVs
+		AddPSOInitializer(0, true,	false,	3, true,	false);
+		AddPSOInitializer(1, true,	false,	3, true,	false);
+		AddPSOInitializer(0, false,	true,	0, false,	false);
+		AddPSOInitializer(0, true,	false,	0, false,	false);
+		AddPSOInitializer(1, true,	false,	0, false,	false);
+		AddPSOInitializer(0, false,	false,	0, false,	false);
+		AddPSOInitializer(1, false, false,	0, false,	false);
+		AddPSOInitializer(0, true,	true,	0, false,	false);
 
+		if (ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
+		{
+			// Same as above but only when bInlineReflectionAndSky is true.
+			AddPSOInitializer(0, true,	false,	3, true,	true);
+			AddPSOInitializer(1, true,	false,	3, true,	true);
+			AddPSOInitializer(0, true,	false,	0, false,	true);
+			AddPSOInitializer(1, true,	false,	0, false,	true);
+			AddPSOInitializer(0, true,	true,	0, false,	true);
+		}
+	};
+
+	AddPSOInitializers();
+	if (Material.IsDefaultMaterial())
+	{
+		bLightFunctionAtlas = true;
+		AddPSOInitializers();
+	}
 }
 
 void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
@@ -1556,6 +1618,9 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 	const EShaderPlatform ShaderPlatform = AllowRuntimeFeatureLevelSwitch() ? SceneTexturesConfig.ShaderPlatform : GMaxRHIShaderPlatform;
 
+	// The light function atlas permutation only exists for the default light function material
+	bool bLightFunctionAtlas = false;
+
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading)
 		{
@@ -1571,6 +1636,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(bClipPlanes);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FSimpleShadingDim>(bSimpleShading);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FLightFunctionAtlasDim>(bLightFunctionAtlas && !bSimpleShading);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileRadialLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
@@ -1671,35 +1737,49 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 	bool bAllowCapsuleLights = (CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0);
 
-	for (int32 ClipPlanes = 0; ClipPlanes < 2; ++ClipPlanes)
+	auto AddPSOInitializers = [&]()
 	{
-		const bool bClipPlanes = (ClipPlanes != 0);
-
-		// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
-		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
-		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
-
-		// Simplified shadowed lights (Medium quality) only use the default-lit pass.
-		// TryGetShaders drops these silently on platforms where the shadowed permutation does not exist.
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, true, true);
-		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, true, true);
-
-		if (bAllowCapsuleLights)
+		for (int32 ClipPlanes = 0; ClipPlanes < 2; ++ClipPlanes)
 		{
-			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
-			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
-			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
-			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
+			const bool bClipPlanes = (ClipPlanes != 0);
 
-			AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
-			AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
+			// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes, bool bShouldCastShadow, bool bSimpleShading
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, false, false);
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false, bClipPlanes, false, false);
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false, bClipPlanes, false, false);
+			AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
+			AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, false, false);
+
+			// Simplified shadowed lights (Medium quality) only use the default-lit pass.
+			// TryGetShaders drops these silently on platforms where the shadowed permutation does not exist.
+			// They drop the light function, so they have no light function atlas variant.
+			if (!bLightFunctionAtlas)
+			{
+				AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes, true, true);
+				AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes, true, true);
+			}
+
+			if (bAllowCapsuleLights)
+			{
+				AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
+				AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true, bClipPlanes, false, false);
+				AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
+				AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true, bClipPlanes, false, false);
+
+				AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
+				AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes, false, false);
+			}
 		}
+	};
+
+	AddPSOInitializers();
+	if (Material.IsDefaultMaterial())
+	{
+		bLightFunctionAtlas = true;
+		AddPSOInitializers();
 	}
 }
 

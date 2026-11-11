@@ -60,6 +60,15 @@
 
 #include "/Engine/Private/AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
 
+// Light function sampled from the light function atlas instead of evaluating the light function material inline. Only compiled for the default light function material.
+// Not using USE_LIGHT_FUNCTION_ATLAS because DeferredLightingCommon.ush would then also apply it in AccumulateDynamicLighting while here we have specialised LightFeatureFade to account for and the dir light atlas index is pass as an explicit parameter..
+#ifndef MOBILE_USE_LIGHT_FUNCTION_ATLAS
+#define MOBILE_USE_LIGHT_FUNCTION_ATLAS 0
+#endif
+#if MOBILE_USE_LIGHT_FUNCTION_ATLAS
+#include "LightFunctionAtlas/LightFunctionAtlasCommon.usf"
+#endif
+
 #ifndef RADIAL_LIGHT_TYPE
 #define RADIAL_LIGHT_TYPE 0
 #endif
@@ -85,10 +94,26 @@ float ContactShadowLength;
 uint bContactShadowLengthInWS;
 float ContactShadowCastingIntensity;
 float ContactShadowNonCastingIntensity;
+// Only used by the directional light, local lights read it from the light parameters
+uint DirLightFunctionAtlasLightIndex;
 
-half ComputeLightFunctionMultiplier(float3 TranslatedWorldPosition)
+// The light function atlas can be colored (COLORED_LIGHT_FUNCTION_ATLAS), the inline material evaluation is greyscale.
+#if MOBILE_USE_LIGHT_FUNCTION_ATLAS
+#define FMobileLightFunctionMultiplier FLightFunctionColor
+#else
+#define FMobileLightFunctionMultiplier half
+#endif
+
+// LightType is a compile time constant, used to specialise the light function atlas sampling.
+FMobileLightFunctionMultiplier ComputeLightFunctionMultiplier(float3 TranslatedWorldPosition, uint InLightFunctionAtlasLightIndex, uint LightType)
 {
-#if USE_LIGHT_FUNCTION	
+#if MOBILE_USE_LIGHT_FUNCTION_ATLAS
+	// The atlas permutation is only used for lights with a valid atlas slot.
+	// Fade distance and disabled brightness are already applied when sampling the atlas
+	FLightFunctionColor LightFunctionColor = GetLocalLightFunctionCommonSpecialised(TranslatedWorldPosition, InLightFunctionAtlasLightIndex, LightType);
+	// Fade to no light function at all, matching the simplified tiers this light is approaching
+	return lerp(1.0, LightFunctionColor, half(LightFeatureFade));
+#elif USE_LIGHT_FUNCTION
 	float4 LightVector = mul(float4(TranslatedWorldPosition, 1.0), TranslatedWorldToLight);
 	LightVector.xyz /= LightVector.w;
 
@@ -387,7 +412,7 @@ void MobileDirectionalLightPS(
 	const float Dither = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8);
 	AccumulateDirectionalLighting(GBuffer, TranslatedWorldPosition, CameraVector, ScreenPosition, DynamicShadowFactors, Dither, DirectionalLightShadow, DirectLighting);
 	// LightFunction should only affect direct lighting result
-	DirectLighting.TotalLight *= ComputeLightFunctionMultiplier(TranslatedWorldPosition);
+	DirectLighting.TotalLight *= ComputeLightFunctionMultiplier(TranslatedWorldPosition, DirLightFunctionAtlasLightIndex, LIGHT_TYPE_DIRECTIONAL);
 
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
@@ -595,7 +620,7 @@ void MobileRadialLightPS(
 	float SurfaceShadow = 0;
 	const float Dither = InterleavedGradientNoise(SVPos.xy, View.StateFrameIndexMod8);
 	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);
-	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition);
+	half3 Color = DirectLighting.TotalLight * ComputeLightFunctionMultiplier(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex, RADIAL_LIGHT_TYPE);
 #endif
 
 	// MobileHDR applies PreExposure in tonemapper

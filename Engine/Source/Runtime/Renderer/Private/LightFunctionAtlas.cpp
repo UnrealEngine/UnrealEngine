@@ -299,7 +299,13 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	bool bMegaLightsRequestsLF = false;
 	bool bLumenRequestsLF = false;
 	bool bLumenPTRequestsLF = false;
-	if (bLightFunctionAtlasEnabled)
+	if (bLightFunctionAtlasEnabled && GetFeatureLevelShadingPath(ViewFamily.GetFeatureLevel()) == EShadingPath::Mobile)
+	{
+		// On mobile, only the deferred light passes sample the atlas.
+		bDeferredlightingRequestsLF = GDeferredUsesLightFunctionAtlas > 0 && IsMobileDeferredShadingEnabled(ViewFamily.GetShaderPlatform());
+		bLightFunctionAtlasEnabled = bDeferredlightingRequestsLF;
+	}
+	else if (bLightFunctionAtlasEnabled)
 	{
 		bVolumetricFogRequestsLF 	= bShouldRenderVolumetricFog && GVolumetricFogUsesLightFunctionAtlas > 0;
 		bDeferredlightingRequestsLF	= GDeferredUsesLightFunctionAtlas > 0;
@@ -706,7 +712,7 @@ void FLightFunctionAtlas::AllocateTexture2DAtlas(FRDGBuilder& GraphBuilder)
 		FIntPoint(AtlasResolution, AtlasResolution),
 		LightFunctionAtlasFormat == 0 ? PF_R8 : PF_R8G8B8A8,
 		FClearValueBinding::Black,
-		ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable,
+		ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable,
 		MipCount),
 		TEXT("LightFunction.Atlas"),
 		ERDGTextureFlags::MultiFrame);

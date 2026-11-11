@@ -53,6 +53,9 @@ extern float GetLightFadeFactor(const FSceneView& View, const FLightSceneProxy* 
 extern uint32 GetShadowedBits(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas = false);
 extern FDeferredLightUniformStruct GetDeferredLightParameters(const FViewInfo& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas=false, uint32 LightFlags=0);
 
+// Whether the light function material of a light is compatible with the light function atlas (e.g. does not sample depth or world position).
+extern bool CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::Type FeatureLevel, const FLightSceneProxy* Proxy);
+
 inline void SetDeferredLightParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const TShaderUniformBufferParameter<FDeferredLightUniformStruct>& DeferredLightUniformBufferParameter, 

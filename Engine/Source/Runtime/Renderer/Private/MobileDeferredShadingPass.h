@@ -25,7 +25,8 @@ void MobileDeferredRenderLocalLight(
 	const FScene& Scene,
 	const FViewInfo& View,
 	const FLightSceneInfo& LightSceneInfo,
-	const FVisibleLightInfoArray& VisibleLightInfos);
+	const FVisibleLightInfoArray& VisibleLightInfos,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer);
 
 void MobileDeferredShadingPass(
 	FRHICommandList& RHICmdList,
@@ -36,5 +37,6 @@ void MobileDeferredShadingPass(
 	const FSortedLightSetSceneInfo& SortedLightSet,
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	EMobileSSRQuality MobileSSRQuality,
+	TRDGUniformBufferRef<LightFunctionAtlas::FLightFunctionAtlasGlobalParameters> LightFunctionAtlasUniformBuffer,
 	const FMobileAmbientLightingVolumeBakedTintsParameters& AmbientLightingVolumeBakedTints,
 	FRDGTextureRef DynamicBentNormalAOTexture = nullptr);
