@@ -1446,6 +1446,14 @@ namespace UnrealBuildTool
 
 			AddExceptionArguments(compileEnvironment, arguments);
 
+			if (compileEnvironment.RootPaths.UseVfs)
+			{
+				// As in a VFS clang compile: the include paths above are virtual, so the driver must not add the local MSVC and Windows SDK directories it finds itself
+				arguments.Add("-vctoolsdir=.");
+				arguments.Add("-winsdkdir=.");
+				arguments.Add("-winsysroot=.");
+			}
+
 			// This is a bit messed up. Since include-what-you-use exe and this path does not really match.
 			// But some code includes cpuid.h behind #if PLATFORM_COMPILER_CLANG so we need this folder to find that file
 			AddClangResourceDirArgument(compileEnvironment, arguments);
@@ -4014,21 +4022,8 @@ namespace UnrealBuildTool
 		{
 			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
 
-			globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
-			globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
-
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
-			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
-			{
-				globalCompileEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
-				globalLinkEnvironment.RootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
-
-				globalCompileEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
-				globalLinkEnvironment.RootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
-			}
-			globalCompileEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
-			globalLinkEnvironment.RootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
+			AddToolChainRootPaths(globalCompileEnvironment.RootPaths);
+			AddToolChainRootPaths(globalLinkEnvironment.RootPaths);
 
 			if (target.WindowsPlatform.LinkReproDir != null)
 			{
@@ -4048,6 +4043,21 @@ namespace UnrealBuildTool
 			{
 				EpicGames.UBA.Utils.RegisterPathHash(new(target.WindowsPlatform.DiaSdkDir), EnvVars.ToolChainVersion.ToString());
 			}
+		}
+
+		/// <summary>
+		/// Registers the compiler, toolchain and Windows SDK directories as root paths (IWYUToolChain compiles with this toolchain's include paths, so it registers them too)
+		/// </summary>
+		internal void AddToolChainRootPaths(CppRootPaths rootPaths)
+		{
+			rootPaths.AddFolderName(CppRootPathFolder.Compiler, EnvVars.Compiler.IsMSVC() ? "MSVC" : EnvVars.Compiler.ToString());
+			rootPaths[CppRootPathFolder.Compiler] = EnvVars.CompilerDir;
+			if (EnvVars.CompilerDir != EnvVars.ToolChainDir)
+			{
+				rootPaths.AddFolderName(CppRootPathFolder.Toolchain, EnvVars.ToolChain.IsMSVC() ? "MSVC" : EnvVars.ToolChain.ToString());
+				rootPaths[CppRootPathFolder.Toolchain] = EnvVars.ToolChainDir;
+			}
+			rootPaths[CppRootPathFolder.WinSDK] = EnvVars.WindowsSdkDir;
 		}
 
 		public override void ModifyBuildProducts(ReadOnlyTargetRules target, UEBuildBinary binary, IEnumerable<string> libraries, IEnumerable<UEBuildBundleResource> bundleResources, Dictionary<FileReference, BuildProductType> buildProducts)

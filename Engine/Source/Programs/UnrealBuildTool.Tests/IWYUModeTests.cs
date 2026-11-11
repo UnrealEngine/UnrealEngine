@@ -7,9 +7,11 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool.Tests;
 
@@ -8700,5 +8702,134 @@ public class IWYUModeTests
 		// With no forward declaration spelled, the added ones get their own block after the adds, splitting the file's pair of blank lines there
 		written = IWYUMode.AddToFileWithoutIncludes([.. pragmaLines[..2].Concat(pragmaLines[3..])], [.. pragmaLines[..2].Concat(pragmaLines[3..])], [], null, ["class FText;"]);
 		CollectionAssert.AreEqual(new[] { "#pragma once", "", "class FText;", "", pragmaLines[4] }, written);
+	}
+
+	// The roots of a VFS IWYU compile on Win64: the engine root, the clang and MSVC directories, and WhyInclude's own directory under the root as the platform SDK
+	private static CppRootPaths VfsRoots(DirectoryReference root, bool useVfs = true)
+	{
+		CppRootPaths roots = new() { UseVfs = useVfs, TargetUsesVfs = useVfs };
+		roots[CppRootPathFolder.Root] = root;
+		roots.AddFolderName(CppRootPathFolder.Compiler, "Clang");
+		roots[CppRootPathFolder.Compiler] = DirectoryReference.Combine(root.ParentDirectory!, "LLVM");
+		roots.AddFolderName(CppRootPathFolder.PlatformSDK, "Win64SDK");
+		roots[CppRootPathFolder.PlatformSDK] = DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude");
+		return roots;
+	}
+
+	private static Action WioCompile(DirectoryReference root, string name, CppRootPaths roots)
+	{
+		Action action = new(ActionType.Compile) { RootPaths = roots };
+		action.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(root, "Intermediate", name + ".wio")));
+		return action;
+	}
+
+	private static string Slashed(FileSystemReference reference) => reference.FullName.Replace('\\', '/');
+
+	[TestMethod]
+	public void TestVfsRootsAreThoseTheWioCompilesAreSpelledWith()
+	{
+		DirectoryReference root = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), "IWYUModeTests", "Root");
+		CppRootPaths first = VfsRoots(root);
+		CppRootPaths second = VfsRoots(root);
+		second.AddFolderName(CppRootPathFolder.Toolchain, "MSVC");
+		second[CppRootPathFolder.Toolchain] = DirectoryReference.Combine(root.ParentDirectory!, "MSVC");
+		// A link action's roots, and those of a compile writing no .wio, are not what any .wio is spelled with
+		Action link = new(ActionType.Link) { RootPaths = new() { UseVfs = true } };
+		link.RootPaths.AddExtraPath(("Other", DirectoryReference.Combine(root.ParentDirectory!, "Other").FullName));
+		link.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(root, "Binaries", "A.exe")));
+
+		CppRootPaths? vfsRoots = IWYUMode.FindWhyIncludeVfsRoots([link, WioCompile(root, "A.cpp", first), WioCompile(root, "B.cpp", first), WioCompile(root, "C.cpp", second)]);
+		Assert.IsNotNull(vfsRoots);
+		string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
+		CollectionAssert.AreEqual(new[]
+		{
+			("Root", vfs + "/Root", Slashed(root)),
+			("Clang", vfs + "/Clang", Slashed(DirectoryReference.Combine(root.ParentDirectory!, "LLVM"))),
+			("MSVC", vfs + "/MSVC", Slashed(DirectoryReference.Combine(root.ParentDirectory!, "MSVC"))),
+			("Win64SDK", vfs + "/Win64SDK", Slashed(DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude"))),
+		}, IWYUMode.GetWhyIncludeVfsRoots(vfsRoots));
+
+		// Without VFS the .wio files spell local paths, and there is nothing to map
+		Assert.IsNull(IWYUMode.FindWhyIncludeVfsRoots([WioCompile(root, "A.cpp", VfsRoots(root, useVfs: false))]));
+	}
+
+	[TestMethod]
+	public void TestManifestWorkingDirectoryIsSpelledAsTheWioCompilesSpellIt()
+	{
+		DirectoryReference root = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), "IWYUModeTests", "Root");
+		DirectoryReference workingDirectory = DirectoryReference.Combine(root, "Engine", "Source");
+		string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
+
+		// A compile writing no .wio does not decide it
+		Action other = new(ActionType.Compile) { RootPaths = VfsRoots(root), WorkingDirectory = root };
+		other.ProducedItems.Add(FileItem.GetItemByFileReference(FileReference.Combine(root, "Intermediate", "A.obj")));
+		Action vfsCompile = WioCompile(root, "A.cpp", VfsRoots(root));
+		vfsCompile.WorkingDirectory = workingDirectory;
+		Assert.AreEqual(vfs + "/Root/Engine/Source", IWYUMode.FindWhyIncludeWorkingDirectory([other, vfsCompile]));
+
+		// Without VFS it is the local directory, with forward slashes and no trailing slash
+		Action localCompile = WioCompile(root, "A.cpp", VfsRoots(root, useVfs: false));
+		localCompile.WorkingDirectory = workingDirectory;
+		Assert.AreEqual(Slashed(workingDirectory), IWYUMode.FindWhyIncludeWorkingDirectory([localCompile]));
+
+		Assert.IsNull(IWYUMode.FindWhyIncludeWorkingDirectory([other]));
+	}
+
+	[TestMethod]
+	public void TestManifestPathsAreSpelledAsTheWioFilesSpellThem()
+	{
+		DirectoryReference root = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), "IWYUModeTests", "Root");
+		CppRootPaths vfsRoots = VfsRoots(root);
+		string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
+		// The root itself is the root's virtual directory, and WhyInclude's directory is under the root, which comes first
+		Assert.AreEqual(vfs + "/Root", IWYUMode.ToWhyIncludePath(root, vfsRoots));
+		Assert.AreEqual(vfs + "/Root/Engine/Source/Runtime/Core/Public/CoreMinimal.h", IWYUMode.ToWhyIncludePath(FileReference.Combine(root, "Engine", "Source", "Runtime", "Core", "Public", "CoreMinimal.h"), vfsRoots));
+		Assert.AreEqual(vfs + "/Root/Engine/Extras/WhyInclude/WhyInclude.imp", IWYUMode.ToWhyIncludePath(FileReference.Combine(root, "Engine", "Extras", "WhyInclude", "WhyInclude.imp"), vfsRoots));
+		Assert.AreEqual(vfs + "/Clang/lib/clang/20/include", IWYUMode.ToWhyIncludePath(DirectoryReference.Combine(root.ParentDirectory!, "LLVM", "lib", "clang", "20", "include"), vfsRoots));
+		// A path under no root stays local, and without VFS every path does
+		FileReference outside = FileReference.Combine(root.ParentDirectory!, "Outside", "A.h");
+		Assert.AreEqual(outside.FullName, IWYUMode.ToWhyIncludePath(outside, vfsRoots));
+		Assert.AreEqual(root.FullName, IWYUMode.ToWhyIncludePath(root, null));
+		Assert.AreEqual(root.FullName, IWYUMode.ToWhyIncludePath(root, VfsRoots(root, useVfs: false)));
+	}
+
+	[TestMethod]
+	public void TestVfsRootsAreWrittenBesideTheManifestOnlyWithVfs()
+	{
+		DirectoryReference directory = DirectoryReference.Combine(new DirectoryReference(Path.GetTempPath()), $"IWYUModeTests_{Guid.NewGuid():N}");
+		DirectoryReference root = DirectoryReference.Combine(directory, "Root");
+		FileReference manifest = FileReference.Combine(directory, "Intermediate", "BlankProgram.WhyInclude.json");
+		FileReference location = IWYUMode.GetWhyIncludeVfsRootsLocation(manifest);
+		Assert.AreEqual(FileReference.Combine(directory, "Intermediate", "BlankProgram.WhyInclude.Vfs.json"), location);
+		try
+		{
+			CppRootPaths vfsRoots = VfsRoots(root);
+			string vfs = Slashed(CppRootPaths.VfsRootDirectory.ParentDirectory!);
+			IWYUMode.WriteWhyIncludeVfsRoots(manifest, vfsRoots, NullLogger.Instance);
+			Assert.AreEqual("{\"SchemaVersion\":1,\"Roots\":["
+				+ $"{{\"Id\":\"Root\",\"Vfs\":\"{vfs}/Root\",\"Local\":\"{Slashed(root)}\"}},"
+				+ $"{{\"Id\":\"Clang\",\"Vfs\":\"{vfs}/Clang\",\"Local\":\"{Slashed(DirectoryReference.Combine(directory, "LLVM"))}\"}},"
+				+ $"{{\"Id\":\"Win64SDK\",\"Vfs\":\"{vfs}/Win64SDK\",\"Local\":\"{Slashed(DirectoryReference.Combine(root, "Engine", "Extras", "WhyInclude"))}\"}}]}}",
+				FileReference.ReadAllText(location));
+
+			// The same roots leave the file as it is
+			DateTime written = DateTime.UtcNow.AddHours(-1);
+			File.SetLastWriteTimeUtc(location.FullName, written);
+			IWYUMode.WriteWhyIncludeVfsRoots(manifest, VfsRoots(root), NullLogger.Instance);
+			Assert.AreEqual(written, File.GetLastWriteTimeUtc(location.FullName));
+
+			// A target not using VFS has none, so a file left by an earlier VFS build is deleted
+			IWYUMode.WriteWhyIncludeVfsRoots(manifest, null, NullLogger.Instance);
+			Assert.IsFalse(FileReference.Exists(location));
+			IWYUMode.WriteWhyIncludeVfsRoots(manifest, null, NullLogger.Instance);
+			Assert.IsFalse(FileReference.Exists(location));
+		}
+		finally
+		{
+			if (DirectoryReference.Exists(directory))
+			{
+				DirectoryReference.Delete(directory, true);
+			}
+		}
 	}
 }

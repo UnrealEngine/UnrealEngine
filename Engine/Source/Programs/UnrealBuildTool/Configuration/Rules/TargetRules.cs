@@ -3652,7 +3652,6 @@ namespace UnrealBuildTool
 				bDisableLinking = true; // No linking in iwyu builds
 				CppCompileWarningSettings.UnusedWarningLevel = WarningLevel.Off; // Disable warnings to avoid extra noise
 				bUsePCHFiles = false; // No pch for iwyu
-				bUseVFS = false; // Do not use vfs because IWYUMode can't handle virtual paths (yet)
 				bUseUnityBuild = false; // No unity for iwyu
 				CppStandard = CppStandardVersion.Cpp23; // Must be set to 23 to handle function default values same as msvc
 				CppStandardEngine = CppStandardVersion.Cpp23; // Must be set to 23 to handle function default values same as msvc

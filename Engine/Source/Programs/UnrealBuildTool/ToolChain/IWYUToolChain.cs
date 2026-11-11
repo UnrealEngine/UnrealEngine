@@ -8,8 +8,8 @@ namespace UnrealBuildTool
 {
 	class IWYUToolChain : ClangToolChain
 	{
-		private readonly List<string> _crossCompilingArguments = [];
-		private readonly string _iwyuMappingFile;
+		private DirectoryReference? _linuxSysroot;
+		private DirectoryReference? _linuxClangResourceIncludeDir;
 		private readonly FileItem _iwyuMappingFileItem;
 		private readonly UnrealTargetPlatform _targetPlatform;
 		private readonly ISPCToolChain _innerToolChain;
@@ -76,7 +76,6 @@ namespace UnrealBuildTool
 
 			FileReference iwyuMappingFileLocation = FileReference.Combine(s_whyIncludePath.Directory, "ue_mapping.imp");
 			_iwyuMappingFileItem = FileItem.GetItemByFileReference(iwyuMappingFileLocation);
-			_iwyuMappingFile = iwyuMappingFileLocation.ToNormalizedPath();
 		}
 
 		private bool IsAppleTarget => _targetPlatform == UnrealTargetPlatform.Mac || _targetPlatform == UnrealTargetPlatform.IOS;
@@ -85,7 +84,12 @@ namespace UnrealBuildTool
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules target, CppCompileEnvironment globalCompileEnvironment, LinkEnvironment globalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
-			if (IsAppleTarget)
+			if (_targetPlatform == UnrealTargetPlatform.Win64)
+			{
+				// The MSVC and Windows SDK include paths go through these roots like they do in a VFS clang compile
+				((VCToolChain)_innerToolChain).AddToolChainRootPaths(globalCompileEnvironment.RootPaths);
+			}
+			else if (IsAppleTarget)
 			{
 				// The Apple toolchain builds the compile arguments, so it needs its own global state too (and registers the Xcode root path)
 				_innerToolChain.SetUpGlobalEnvironment(target, globalCompileEnvironment, globalLinkEnvironment);
@@ -138,16 +142,12 @@ namespace UnrealBuildTool
 					throw new BuildException("IWYU for Linux targets needs the engine Linux toolchain. Set LINUX_MULTIARCH_ROOT or install the Linux SDK");
 				}
 
-				SourceFileMetadataCache metadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
-				CppCompileEnvironment crossCompileEnvironment = new(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), metadataCache);
-
-				_crossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(baseLinuxPath, crossCompileEnvironment.RootPaths)}\"");
-
 				FileReference clangPath = FileReference.Combine(baseLinuxPath, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
 				ClangToolChainInfo compilerToolChainInfo = new(baseLinuxPath, clangPath, null!, Logger);
 
-				DirectoryReference systemPath = DirectoryReference.Combine(baseLinuxPath, "lib", "clang", compilerToolChainInfo.ClangVersion.Major.ToString(), "include");
-				_crossCompilingArguments.Add(GetSystemIncludePathArgument(systemPath, crossCompileEnvironment));
+				// Spelled per compile environment (GetCompileArguments_Global) so they go through its VFS roots
+				_linuxSysroot = baseLinuxPath;
+				_linuxClangResourceIncludeDir = DirectoryReference.Combine(baseLinuxPath, "lib", "clang", compilerToolChainInfo.ClangVersion.Major.ToString(), "include");
 			}
 
 			if (!FileReference.Exists(s_whyIncludePath))
@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 			arguments.Add(GetPreprocessorDefinitionArgument("UE_DIRECT_HEADER_COMPILE=1"));
 			arguments.Add(GetPreprocessorDefinitionArgument("PLATFORM_COMPILER_IWYU=1"));
 
-			arguments.Add("-Xiwyu --mapping_file=" + _iwyuMappingFile);
+			arguments.Add("-Xiwyu --mapping_file=" + NormalizeCommandLinePath(_iwyuMappingFileItem, compileEnvironment.RootPaths));
 			arguments.Add("-Xiwyu --no_default_mappings");
 			arguments.Add("-Xiwyu --prefix_header_includes=keep");
 			arguments.Add("-Xiwyu --cxx17ns");
@@ -303,7 +303,11 @@ namespace UnrealBuildTool
 					if (true)//CrossCompiling())
 					{
 						arguments.Add($"-target {compileEnvironment.Architecture.LinuxName}");        // Set target triple
-						arguments.AddRange(_crossCompilingArguments);
+						if (_linuxSysroot != null && _linuxClangResourceIncludeDir != null)
+						{
+							arguments.Add($"--sysroot=\"{NormalizeCommandLinePath(_linuxSysroot, compileEnvironment.RootPaths)}\"");
+							arguments.Add(GetSystemIncludePathArgument(_linuxClangResourceIncludeDir, compileEnvironment));
+						}
 					}
 
 					if (compileEnvironment.HideSymbolsByDefault)
@@ -437,7 +441,7 @@ namespace UnrealBuildTool
 
 			compileAction.PrerequisiteItems.Add(_iwyuMappingFileItem);
 
-			arguments.Add($"-Xiwyu --write_json_path=\"{fileItem.AbsolutePath.Replace('\\', '/')}\"");
+			arguments.Add($"-Xiwyu --write_json_path=\"{NormalizeCommandLinePath(fileItem, compileEnvironment.RootPaths)}\"");
 			// Per action, not in the shared response file, so tools that rewrite an action's response file see it
 			arguments.Add("-Xiwyu --project_options=whyinclude:unreal.json");
 			bool isHeaderCpp = sourceFile.HasExtension(".cpp") && sourceFile.Name.EndsWith(".h.cpp", StringComparison.Ordinal);
@@ -447,7 +451,7 @@ namespace UnrealBuildTool
 				{
 					foreach (FileItem inlinedFile in inlinedFiles)
 					{
-						arguments.Add($"-Xiwyu --check_also=\"{inlinedFile.FullName.Replace('\\', '/')}\"");
+						arguments.Add($"-Xiwyu --check_also=\"{NormalizeCommandLinePath(inlinedFile, compileEnvironment.RootPaths)}\"");
 					}
 				}
 
@@ -473,7 +477,7 @@ namespace UnrealBuildTool
 				arguments.Add($"-Xiwyu --check_also=*/{sourceFile.Location.GetFileNameWithoutAnyExtensions()}.generated.h");
 				if (compileEnvironment.HeaderCppGeneratedCppMap != null && compileEnvironment.HeaderCppGeneratedCppMap.TryGetValue(sourceFile, out FileItem? generatedCppFile))
 				{
-					arguments.Add($"-Xiwyu --include_for=\"{generatedCppFile.FullName.Replace('\\', '/')}\"");
+					arguments.Add($"-Xiwyu --include_for=\"{NormalizeCommandLinePath(generatedCppFile, compileEnvironment.RootPaths)}\"");
 				}
 			}
 			// The returned item only names the response file (<X>.iwyu.rsp); the output is <X>.wio
