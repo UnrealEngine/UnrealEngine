@@ -1007,8 +1007,10 @@ namespace FPackedMeshBuilderTests
 				// The report logs one error per line (condition, message, "Handled ensure", the callstack, blank
 				// separators, and the "stack for UAT" markers when the editor runs with -CrashForUAT, as Gauntlet does),
 				// so the log side is only silenced and the positive check goes through the ensure delegate instead, the
-				// same way FSceneGraphMassMeshPathChangeReportedTest does.
+				// same way FSceneGraphMassMeshPathChangeReportedTest does. A separate "Script Stack" warning precedes the
+				// report only once script has run on the game thread, so it is optional.
 				AddExpectedErrorPlain(TEXT("RebuildInPlace requires PackedMesh's package to be fully loaded first"), EAutomationExpectedErrorFlags::Contains, -1);
+				AddExpectedError(TEXT("Script Stack"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedError(TEXT("Stack: "), EAutomationExpectedErrorFlags::Contains, 1);
