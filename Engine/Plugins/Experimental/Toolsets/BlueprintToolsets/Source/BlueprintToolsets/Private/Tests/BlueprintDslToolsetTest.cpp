@@ -5,7 +5,13 @@
 #include "BlueprintDslTestFixture.h"
 #include "BlueprintDslToolset.h"
 
+#include "Editor.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "K2Node_CustomEvent.h"
 #include "K2Node_IfThenElse.h"
+#include "K2Node_Self.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 // Unity builds concatenate files; scoping keeps these using-directives out of later files.
@@ -245,6 +251,36 @@ void FBlueprintDslToolsetSpec::Define()
 			TestEqualSensitive(TEXT("unchanged"), Read(Blueprint).Dsl, Baseline.Dsl);
 		});
 
+		It(TEXT("undoing an edit that disables an existing entry enables it again"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("UndoState"));
+			Write(Blueprint, TEXT("(event UndoState\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			const FGraphDslReadResult Before = Read(Blueprint);
+			FString Head;
+			if (!TestTrue(TEXT("the read has a head line"), Before.Dsl.Split(TEXT("\n"), &Head, nullptr)))
+			{
+				return;
+			}
+			Edit(Blueprint, Head, Head + TEXT(" :!enabledstate Disabled"), Before.Revision);
+			const auto FindEvent = [Blueprint]() -> UK2Node_CustomEvent*
+			{
+				TArray<UK2Node_CustomEvent*> Events;
+				FBlueprintEditorUtils::GetAllNodesOfClass(Blueprint, Events);
+				UK2Node_CustomEvent* const* Found = Events.FindByPredicate([](const UK2Node_CustomEvent* Event) { return Event->CustomFunctionName == FName(TEXT("UndoState")); });
+				return Found ? *Found : nullptr;
+			};
+			const UK2Node_CustomEvent* Edited = FindEvent();
+			if (!TestTrue(TEXT("the edit disabled the entry"), Edited && Edited->GetDesiredEnabledState() == ENodeEnabledState::Disabled)
+				|| !TestNotNull(TEXT("the editor"), GEditor))
+			{
+				return;
+			}
+			check(GEditor);
+			GEditor->UndoTransaction();
+			const UK2Node_CustomEvent* Undone = FindEvent();
+			TestTrue(TEXT("the entry is enabled again"), Undone && Undone->GetDesiredEnabledState() == ENodeEnabledState::Enabled);
+		});
+
 		// The pin probe creates and removes a template node without staling the session.
 		It(TEXT("keeps a session editable across a schema query"), [this]()
 		{
@@ -253,6 +289,107 @@ void FBlueprintDslToolsetSpec::Define()
 			const FString Revision = Read(Blueprint).Revision;
 			UBlueprintDslToolset::Schema(Blueprint->GetPathName(), TEXT("KismetSystemLibrary.PrintString"));
 			TestTrue(TEXT("edited"), Edit(Blueprint, TEXT("\"a\""), TEXT("\"b\""), Revision).Dsl.Contains(TEXT("\"b\"")));
+		});
+	});
+
+	// A write compiles inside its transaction, and undoing a compile must not take the class's placed actors with it.
+	Describe(TEXT("Placed actors"), [this]()
+	{
+		const auto PlacedCount = [](const UBlueprint* Blueprint)
+		{
+			const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			int32 Count = 0;
+			for (const AActor* Actor : World && World->PersistentLevel ? World->PersistentLevel->Actors : TArray<TObjectPtr<AActor>>())
+			{
+				Count += IsValid(Actor) && Actor->IsA(Blueprint->GeneratedClass) ? 1 : 0;
+			}
+			return Count;
+		};
+		const auto Place = [](const UBlueprint* Blueprint, int32 Count)
+		{
+			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			for (int32 Index = 0; World && Index < Count; ++Index)
+			{
+				World->SpawnActor<AActor>(Blueprint->GeneratedClass);
+			}
+		};
+		const auto RemovePlaced = [](const UBlueprint* Blueprint)
+		{
+			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			for (AActor* Actor : World && World->PersistentLevel ? TArray<TObjectPtr<AActor>>(World->PersistentLevel->Actors) : TArray<TObjectPtr<AActor>>())
+			{
+				if (IsValid(Actor) && Actor->IsA(Blueprint->GeneratedClass))
+				{
+					World->DestroyActor(Actor);
+				}
+			}
+		};
+
+		It(TEXT("a refused write keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedRefused"));
+			Write(Blueprint, TEXT("(event PlacedRefused\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			if (!TestEqual(TEXT("three placed"), PlacedCount(Blueprint), 3))
+			{
+				return;
+			}
+			Refuses(TEXT("Bad arguments:"), TEXT("_a"), [&]()
+			{
+				Write(Blueprint, TEXT("(event PlacedRefused\n\t(bind _a 1.0)\n\t(bind _a 2.0))\n"));
+			});
+			TestEqual(TEXT("still three placed"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
+		});
+
+		It(TEXT("a write that fails to apply keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedApply"));
+			Write(Blueprint, TEXT("(event PlacedApply\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			Refuses(TEXT("Apply failed:"), TEXT("is not a reference"), [&]()
+			{
+				Write(Blueprint, TEXT("(event PlacedApply\n\t(NoSuch|NodeType))\n"));
+			});
+			TestEqual(TEXT("still three placed"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
+		});
+
+		It(TEXT("undoing a write keeps the Blueprint's placed actors"), [this, PlacedCount, Place, RemovePlaced]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("PlacedUndo"));
+			Write(Blueprint, TEXT("(event PlacedUndo\n\t(KismetSystemLibrary.PrintString \"a\"))\n"));
+			Place(Blueprint, 3);
+			Write(Blueprint, TEXT("(event PlacedUndo\n\t(KismetSystemLibrary.PrintString \"b\"))\n"));
+			if (!TestEqual(TEXT("three placed after the write"), PlacedCount(Blueprint), 3) || !TestNotNull(TEXT("the editor"), GEditor))
+			{
+				return;
+			}
+			check(GEditor);
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("still three placed after undo"), PlacedCount(Blueprint), 3);
+			RemovePlaced(Blueprint);
+		});
+	});
+
+	Describe(TEXT("Read"), [this]()
+	{
+		It(TEXT("reads without dirtying the Blueprint"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("ReadClean"));
+			Write(Blueprint, TEXT(
+				"(event ReadClean\n"
+				"\t(setmembers `Margin` :`StructRef` (make `Margin` 1.0) :`Top` 2.0))\n"));
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			Blueprint->GetOutermost()->SetDirtyFlag(false);
+			if (!TestEqual(TEXT("compiled before the read"), Blueprint->Status, BS_UpToDate)
+				|| !TestFalse(TEXT("clean before the read"), Blueprint->GetOutermost()->IsDirty()))
+			{
+				return;
+			}
+			TestFalse(TEXT("the read produced text"), Read(Blueprint).Dsl.IsEmpty());
+			TestEqual(TEXT("status after the read"), Blueprint->Status, BS_UpToDate);
+			TestFalse(TEXT("package clean after the read"), Blueprint->GetOutermost()->IsDirty());
 		});
 	});
 
@@ -510,6 +647,120 @@ void FBlueprintDslToolsetSpec::Define()
 			TestEqual(TEXT("rebuilt entry anchor"), PosOf(EventOf(*A, TEXT("Second"))), SecondBefore);
 			const FString After = Read(A).Dsl;
 			TestTrue(TEXT("entry order"), After.Find(TEXT("First")) < After.Find(TEXT("Second")));
+		});
+
+		// Nodes no entry reaches are invisible to the document, so a scoped write or edit over their neighbours must not drop them.
+		It(TEXT("leaves a disconnected exec island alone"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Island"));
+			Write(Blueprint, TEXT(
+				"(event Keep\n"
+				"\t(KismetSystemLibrary.PrintString \"keep\"))\n"
+				"\n"
+				"(event Gone\n"
+				"\t(KismetSystemLibrary.PrintString \"island\"))\n"));
+			UEdGraphNode* Orphaned = EventOf(*Blueprint, TEXT("Gone"));
+			if (!TestNotNull(TEXT("the event to orphan"), Orphaned))
+			{
+				return;
+			}
+			check(Orphaned);
+			Orphaned->BreakAllNodeLinks();
+			Orphaned->GetGraph()->RemoveNode(Orphaned);
+			UEdGraphNode* Island = PrintOf(*Blueprint, TEXT("island"));
+			if (!TestNotNull(TEXT("the island statement"), Island))
+			{
+				return;
+			}
+			const FString Scope = EntryScope(TEXT("Keep"));
+			const FGraphDslReadResult Scoped = Read(Blueprint, Scope);
+			const FGraphDslWriteResult Rewritten = Write(Blueprint, Scoped.Dsl.Replace(TEXT("\"keep\""), TEXT("\"kept\"")), Scope);
+			TestTrue(TEXT("the scoped write applied"), Rewritten.Dsl.Contains(TEXT("\"kept\"")));
+			TestTrue(TEXT("the island survives the scoped write"), Nodes(*Blueprint).Contains(Island));
+			const FGraphDslWriteResult Edited = Edit(Blueprint, TEXT("\"kept\""), TEXT("\"again\""), Read(Blueprint, Scope).Revision, Scope);
+			TestTrue(TEXT("the edit applied"), Edited.Dsl.Contains(TEXT("\"again\"")));
+			TestTrue(TEXT("the island survives the edit"), Nodes(*Blueprint).Contains(Island));
+		});
+
+		/** A write rebuilds the entry's statement nodes; an edit applies only the changed lines, so
+		 *  it is the path that must leave every node it does not touch, and the self node a member
+		 *  call reaches its target through, exactly as it was. */
+		It(TEXT("edits a member call on self without creating or deleting a node"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("EditSelf"));
+			const FString Scope = EntryScope(TEXT("EditSelf"));
+			Write(Blueprint, TEXT(
+				"(event EditSelf\n"
+				"\t(Actor.SetActorHiddenInGame self true))\n"), Scope);
+			const TArray<FString> Before = NodePaths(*Blueprint);
+			const FGraphDslWriteResult Unchanged = Edit(Blueprint, TEXT("self true"), TEXT("self true"), Read(Blueprint, Scope).Revision, Scope);
+			TestEqual(TEXT("the node set after an edit that changes nothing"), NodePaths(*Blueprint), Before);
+			const FGraphDslWriteResult Changed = Edit(Blueprint, TEXT("self true"), TEXT("self false"), Unchanged.Revision, Scope);
+			TestTrue(TEXT("the literal changed"), Changed.Dsl.Contains(TEXT("self false")));
+			TestEqual(TEXT("the node count after an edit that changes a literal"), Nodes(*Blueprint).Num(), Before.Num());
+			TestEqual(TEXT("one self node serves the call"), Nodes(*Blueprint).FilterByPredicate([](const UEdGraphNode* Node) { return Node->IsA<UK2Node_Self>(); }).Num(), 1);
+		});
+
+		// Control forms carry no node comment in the document, so an edit that changes nothing must not clear one.
+		It(TEXT("keeps a hand-set Branch comment through an edit that changes nothing"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("EditBranch"));
+			const FString Scope = EntryScope(TEXT("EditBranch"));
+			Write(Blueprint, TEXT(
+				"(event EditBranch\n"
+				"\t(if (KismetMathLibrary.RandomBool)\n"
+				"\t\t(KismetSystemLibrary.PrintString \"yes\")\n"
+				"\t\t(else\n"
+				"\t\t\t(KismetSystemLibrary.PrintString \"no\"))))\n"), Scope);
+			UK2Node_IfThenElse* Branch = nullptr;
+			for (UEdGraphNode* Node : Nodes(*Blueprint))
+			{
+				if (UK2Node_IfThenElse* Found = Cast<UK2Node_IfThenElse>(Node))
+				{
+					Branch = Found;
+				}
+			}
+			if (!TestNotNull(TEXT("the Branch"), Branch))
+			{
+				return;
+			}
+			check(Branch);
+			Branch->NodeComment = TEXT("hand note");
+			Branch->bCommentBubbleVisible = true;
+			const TArray<FString> Before = NodePaths(*Blueprint);
+			Edit(Blueprint, TEXT("\"yes\""), TEXT("\"yes\""), Read(Blueprint, Scope).Revision, Scope);
+			TestEqual(TEXT("the node set"), NodePaths(*Blueprint), Before);
+			TestTrue(TEXT("the Branch is the same node"), Nodes(*Blueprint).Contains(Branch));
+			TestEqual(TEXT("the comment text"), Branch->NodeComment, FString(TEXT("hand note")));
+			TestTrue(TEXT("the bubble stays shown"), Branch->bCommentBubbleVisible);
+		});
+
+		// A box the document does not represent is the user's own; a scoped write or edit must not delete it.
+		It(TEXT("leaves a standalone comment box in place"), [this]()
+		{
+			UBlueprint* Blueprint = Make(TEXT("Standalone"));
+			const FString Scope = EntryScope(TEXT("Standalone"));
+			Write(Blueprint, TEXT(
+				"(event Standalone\n"
+				"\t(KismetSystemLibrary.PrintString \"one\"))\n"), Scope);
+			UEdGraph* Graph = FBlueprintEditorUtils::FindEventGraph(Blueprint);
+			UEdGraphNode_Comment* Box = NewObject<UEdGraphNode_Comment>(Graph);
+			Graph->AddNode(Box, /*bFromUI*/ false, /*bSelectNewNode*/ false);
+			Box->CreateNewGuid();
+			Box->PostPlacedNewNode();
+			Box->NodeComment = TEXT("Standalone box");
+			Box->NodePosX = 5000;
+			Box->NodePosY = 5000;
+			Box->NodeWidth = 400;
+			Box->NodeHeight = 200;
+			const FGraphDslReadResult Baseline = Read(Blueprint, Scope);
+			TestFalse(TEXT("the document does not show the box"), Baseline.Dsl.Contains(TEXT("Standalone box")));
+			Write(Blueprint, Baseline.Dsl, Scope);
+			TestTrue(TEXT("the box survives a scoped write"), Boxes(*Blueprint).Contains(Box));
+			Edit(Blueprint, TEXT("\"one\""), TEXT("\"two\""), Read(Blueprint, Scope).Revision, Scope);
+			TestTrue(TEXT("the box survives an edit"), Boxes(*Blueprint).Contains(Box));
+			TestEqual(TEXT("and stays alone"), Boxes(*Blueprint).Num(), 1);
+			TestEqual(TEXT("with its text"), Box->NodeComment, FString(TEXT("Standalone box")));
 		});
 	});
 

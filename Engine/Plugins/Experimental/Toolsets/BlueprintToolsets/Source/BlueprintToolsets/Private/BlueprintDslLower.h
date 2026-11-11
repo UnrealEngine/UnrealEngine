@@ -113,6 +113,12 @@ namespace UE::GraphDsl::BlueprintDsl
 				bool bPinned = false;
 			};
 			TMap<FString, FNodeNote> NodeNotes;
+			struct FEnabledState
+			{
+				ENodeEnabledState State = ENodeEnabledState::Enabled;
+				bool bUserSet = false;
+			};
+			TMap<FString, FEnabledState> EnabledStates;
 			TSet<FString> PreExistingCommentPaths;
 		};
 
@@ -367,9 +373,19 @@ namespace UE::GraphDsl::BlueprintDsl
 		/** Types a wildcard terminal half from its operands when they are all literals of one
 		 *  kind, the type a literal spells. True when the node was retyped. */
 		bool RetypeFromLiterals(UEdGraphNode* Node, const TArray<const FDslForm*>& Forms, bool bValueHalf);
-		// bAllowEvent is true only for node calls that can create a delegate.
-		void ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent);
+		/** bAllowEvent is true only for node calls that can create a delegate. bOwnsNode is false for a form that
+		 *  describes a node another form created, which applies only a state it spells. */
+		void ApplyMetaArgs(UEdGraphNode* Node, const TMap<FDslName, FDslForm>& MetaArgs, const FString& ContextTypeId, bool bAllowEvent, bool bOwnsNode = true);
 		void ApplyStmtNote(UEdGraphNode* Node, const FString* StmtNote);
+		/** Applies a spelled enabled state. A text that spells none leaves a node whose state a read would
+		 *  not print as it is, and returns any other to the state a fresh node has, so a node the write
+		 *  takes over never keeps a state the text doesn't carry. */
+		static void ApplyEnabledState(UEdGraphNode* Node, const TOptional<ENodeEnabledState>& Spelled);
+		/** Notes that the write takes the placeholder event Entry over, as placing the event from the palette does.
+		 *  Nothing changes until CommitGhostClaims, so a write that fails leaves the placeholder as it was. */
+		void PlanGhostClaim(UEdGraphNode* Entry, const TOptional<ENodeEnabledState>& Spelled);
+		/** Deletes the placeholder nodes linked to each planned entry, enables it and clears its placeholder note. */
+		void CommitGhostClaims();
 		TOptional<FBlueprintDslPinRef> EvalBinop(const FDslForm& Form, FBindings& Bindings, FLowerCtx& Ctx, const FString* StmtNote = nullptr);
 		// The scalar category an operand brings to an operator; Unknown for a neutral int literal.
 		EBpPinCategory OperandCategory(const FDslForm& Arg, const FBlueprintDslPinRef& Source);
@@ -440,6 +456,13 @@ namespace UE::GraphDsl::BlueprintDsl
 		TSet<UEdGraphNode*> SeveredAnchors;
 		// The graph's nodes when the write began, in graph order.
 		TArray<UEdGraphNode*> PreexistingNodes;
+		struct FGhostClaim
+		{
+			UEdGraphNode* Entry = nullptr;
+			TOptional<ENodeEnabledState> Spelled;
+			TSet<UEdGraphNode*> Ghosts;
+		};
+		TArray<FGhostClaim> GhostClaims;
 		// Per entry of the document, its held nodes by reference, each list in node path order.
 		TMap<UEdGraphNode*, TMap<FString, TArray<UEdGraphNode*>>> ReusableByEntry;
 		// The entry whose body is being lowered; forms take over only its held nodes.

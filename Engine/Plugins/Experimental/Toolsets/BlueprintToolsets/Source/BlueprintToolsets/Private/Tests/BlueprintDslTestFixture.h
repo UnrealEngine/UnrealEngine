@@ -150,6 +150,7 @@ namespace BlueprintDslTest
 			const UEdGraphPin* Pin = Operator->FindPin(FName(Operand), EGPD_Input);
 			if (Test.TestNotNull(FString::Printf(TEXT("operand pin %s"), Operand), Pin))
 			{
+				check(Pin);
 				Test.TestEqual(FString::Printf(TEXT("operand %s took the literal's type"), Operand),
 					Pin->PinType.PinCategory, Category);
 			}
@@ -350,13 +351,13 @@ namespace BlueprintDslTest
 	{
 		TArray<TWeakObjectPtr<UBlueprint>> Fixtures;
 
-		UBlueprint* Make(UPackage* Package, const TCHAR* AssetName)
+		UBlueprint* Make(UPackage* Package, const TCHAR* AssetName, UClass* ParentClass = AActor::StaticClass())
 		{
 			Package->ClearFlags(RF_Transient);
 			// Use a fresh name because the spec may run repeatedly in one editor session.
 			const FName Unique = MakeUniqueObjectName(Package, UBlueprint::StaticClass(), FName(AssetName));
 			UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
-				AActor::StaticClass(), Package, Unique, BPTYPE_Normal,
+				ParentClass, Package, Unique, BPTYPE_Normal,
 				UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			Fixtures.Add(Blueprint);
 			return Blueprint;
@@ -393,12 +394,18 @@ namespace BlueprintDslTest
 		FBlueprintFixtures Fixtures;
 		TArray<TUniquePtr<UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprint>>> Assets;
 
-		UBlueprint* Make(const TCHAR* Prefix, const TCHAR* Name)
+		// A Blueprint as the editor creates it, with the disabled placeholder events it places in the event graph.
+		UBlueprint* MakeWithDefaultEvents(const TCHAR* Prefix, const TCHAR* Name, UClass* ParentClass = AActor::StaticClass())
 		{
 			Assets.Add(MakeUnique<UE::GraphDsl::TestKit::TGraphDslAssetFixture<UBlueprint>>(
 				*FString::Printf(TEXT("/Temp/%s_%s"), Prefix, Name), Name,
-				[this](UPackage* Package, const TCHAR* AssetName) { return Fixtures.Make(Package, AssetName); }));
-			UBlueprint* Blueprint = Assets.Last()->Asset;
+				[this, ParentClass](UPackage* Package, const TCHAR* AssetName) { return Fixtures.Make(Package, AssetName, ParentClass); }));
+			return Assets.Last()->Asset;
+		}
+
+		UBlueprint* Make(const TCHAR* Prefix, const TCHAR* Name)
+		{
+			UBlueprint* Blueprint = MakeWithDefaultEvents(Prefix, Name);
 			ClearEventGraphs(*Blueprint);
 			return Blueprint;
 		}
