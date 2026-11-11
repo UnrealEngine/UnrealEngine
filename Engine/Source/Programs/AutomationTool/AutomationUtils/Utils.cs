@@ -494,11 +494,15 @@ namespace AutomationTool
 					{
 						if (File.Exists(SourceName))
 						{
-							File.Copy(SourceName, TargetName, overwrite: true);
-							if (!OperatingSystem.IsWindows())
+							// File.Copy refuses to copy a file onto itself, and the retry below would then delete the target, which is the source.
+							if (!IsSameFilePath(SourceName, TargetName))
 							{
-								// Permissions may not be the same as the source file if the umask filters it, and/or if the file is overwritten
-								File.SetUnixFileMode(TargetName, File.GetUnixFileMode(SourceName));
+								File.Copy(SourceName, TargetName, overwrite: true);
+								if (!OperatingSystem.IsWindows())
+								{
+									// Permissions may not be the same as the source file if the umask filters it, and/or if the file is overwritten
+									File.SetUnixFileMode(TargetName, File.GetUnixFileMode(SourceName));
+								}
 							}
 						}
 						else
@@ -568,6 +572,38 @@ namespace AutomationTool
 			while (Result == false && ++Attempts < MaxAttempts);
 
 			return Result;
+		}
+
+		/// <summary>
+		/// Checks whether two paths name the same file by comparing their full paths with the platform's case rules. A link or subst drive that reaches the file by another path isn't detected.
+		/// </summary>
+		/// <returns>False if either path is malformed, leaving the copy to report it.</returns>
+		internal static bool IsSameFilePath(string SourceName, string TargetName)
+		{
+			try
+			{
+				return new FileReference(SourceName) == new FileReference(TargetName);
+			}
+			catch (ArgumentException)
+			{
+				return false;
+			}
+		}
+
+		/// <summary>
+		/// Checks whether two paths name the same directory by comparing their full paths with the platform's case rules. A link or subst drive that reaches the directory by another path isn't detected.
+		/// </summary>
+		/// <returns>False if either path is malformed, leaving the copy to report it.</returns>
+		internal static bool IsSameDirectoryPath(string SourceName, string TargetName)
+		{
+			try
+			{
+				return new DirectoryReference(SourceName) == new DirectoryReference(TargetName);
+			}
+			catch (ArgumentException)
+			{
+				return false;
+			}
 		}
 
 

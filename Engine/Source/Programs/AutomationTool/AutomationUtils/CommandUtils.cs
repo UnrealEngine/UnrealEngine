@@ -1226,6 +1226,12 @@ namespace AutomationTool
 			Source = ConvertSeparators(PathSeparator.Default, Source);
 			Dest = ConvertSeparators(PathSeparator.Default, Dest);
 
+			// Deleting the destination below would delete the source.
+			if (InternalUtils.SafeFileExists(Source, true) && InternalUtils.IsSameFilePath(Source, Dest))
+			{
+				return;
+			}
+
 			String DestDirName = "";
 			try
 			{
@@ -1285,6 +1291,13 @@ namespace AutomationTool
 		{
 			Source = ConvertSeparators(PathSeparator.Default, Source);
 			Dest = ConvertSeparators(PathSeparator.Default, Dest);
+
+			// Deleting the destination below would delete the source.
+			if (InternalUtils.SafeFileExists(Source, true) && InternalUtils.IsSameFilePath(Source, Dest))
+			{
+				return true;
+			}
+
 			if (InternalUtils.SafeFileExists(Dest, true))
 			{
 				InternalUtils.SafeDeleteFile(Dest, bQuiet);
@@ -1441,11 +1454,17 @@ namespace AutomationTool
 		/// <returns>True if the operation was successful, false otherwise.</returns>
 		public static bool CopyDirectory_NoExceptions(string Source, string Dest, CopyDirectoryOptions Options)
 		{
-			bool bQuiet = !Options.HasFlag(CopyDirectoryOptions.SuppressLogging);
+			bool bQuiet = Options.HasFlag(CopyDirectoryOptions.SuppressLogging);
 
 			Source = ConvertSeparators(PathSeparator.Default, Source);
 			Dest = ConvertSeparators(PathSeparator.Default, Dest);
 			Dest = Dest.TrimEnd(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
+
+			// Deleting the destination below would delete the source.
+			if (InternalUtils.SafeDirectoryExists(Source, true) && InternalUtils.IsSameDirectoryPath(Source, Dest))
+			{
+				return true;
+			}
 
 			// if we want to overwrite directories, and it already exists, delete it first
 			if (!Options.HasFlag(CopyDirectoryOptions.KeepExistingDirectories) && InternalUtils.SafeDirectoryExists(Dest))
