@@ -372,7 +372,7 @@ void UNavCollision::GetNavigationModifier(FCompositeNavModifier& Modifier, const
 
 	if (TriMeshCollision.VertexBuffer.Num() > 0)
 	{
-		AddModFunc(TriMeshCollision.VertexBuffer, 0, TriMeshCollision.VertexBuffer.Num() - 1);
+		AddModFunc(TriMeshCollision.VertexBuffer, 0, TriMeshCollision.VertexBuffer.Num());
 	}
 }
 

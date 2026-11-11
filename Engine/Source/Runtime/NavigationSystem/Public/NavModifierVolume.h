@@ -43,6 +43,7 @@ protected:
 #if WITH_EDITOR
 	FDelegateHandle OnNavAreaRegisteredDelegateHandle;
 	FDelegateHandle OnNavAreaUnregisteredDelegateHandle;
+	FDelegateHandle TransformUpdatedDelegateHandle;
 #endif
 
 public:

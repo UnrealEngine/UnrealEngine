@@ -92,7 +92,12 @@ void ANavModifierVolume::PostRegisterAllComponents()
 
 	if (RootComponent)
 	{
-		RootComponent->TransformUpdated.AddLambda([this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
+		// Registration can run again with no unregister in between, so the previous binding is removed first.
+		RootComponent->TransformUpdated.Remove(TransformUpdatedDelegateHandle);
+
+		// The lambda is bound to this actor so that RemoveAll(this) finds it at unregister.
+		TransformUpdatedDelegateHandle = RootComponent->TransformUpdated.AddWeakLambda(this
+			, [this](USceneComponent*, EUpdateTransformFlags, ETeleportType)
 			{
 				FNavigationSystem::UpdateActorData(*this);
 			});

@@ -79,6 +79,8 @@ void FNavigationPath::InternalResetNavigationPath()
 	bIsReady = false;
 	bIsPartial = false;
 	bReachedSearchLimit = false;
+	bErrorStartLocationNonNavigable = false;
+	bErrorEndLocationNonNavigable = false;
 	bObservingGoalActor = GoalActor.IsValid();
 
 	// keep:
@@ -502,7 +504,11 @@ void UNavigationPath::DrawDebug(UCanvas* Canvas, APlayerController*)
 {
 	if (SharedPath.IsValid())
 	{
-		SharedPath->DebugDraw(SharedPath->GetNavigationDataUsed(), DebugDrawingColor, Canvas, /*bPersistent=*/false, -1.f);
+		// The path holds its navigation data weakly, and DebugDraw needs it to get the world.
+		if (const ANavigationData* NavData = SharedPath->GetNavigationDataUsed())
+		{
+			SharedPath->DebugDraw(NavData, DebugDrawingColor, Canvas, /*bPersistent=*/false, -1.f);
+		}
 	}
 }
 
