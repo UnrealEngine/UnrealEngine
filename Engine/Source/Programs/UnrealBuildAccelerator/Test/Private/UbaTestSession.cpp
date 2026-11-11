@@ -447,6 +447,33 @@ namespace uba
 		return RunRemote(logger, testRootDir, RunTestAppTests);
 	}
 
+	#if PLATFORM_LINUX
+	UBA_TEST(Session, DynamicExecutableWithoutStaticCache)
+	{
+		const char* staticTest = getenv("UBA_TEST_STATIC");
+		TString savedStaticTest = staticTest ? staticTest : "";
+		auto restoreStaticTest = MakeGuard([&]() { if (staticTest) setenv("UBA_TEST_STATIC", savedStaticTest.c_str(), 1); else unsetenv("UBA_TEST_STATIC"); });
+		CHECK_TRUE(unsetenv("UBA_TEST_STATIC") == 0);
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
+		{
+			CHECK_TRUE(CreateTestFile(logger, ToView(session.GetSessionDir()), TCV("bin"), TCV("blocked")));
+
+			// Use the dynamic executable even when UBA_TEST_STATIC is enabled.
+			StringBuffer<MaxPath> app;
+			CHECK_TRUE(GetDirectoryOfCurrentModule(logger, app));
+			app.EnsureEndsWithSlash().Append(TCV("UbaTestApp"));
+			ProcessStartInfo info;
+			info.application = app.data;
+			info.workingDir = workingDir;
+			info.arguments = TC("write=cache-check,ok read=cache-check,ok");
+			ProcessHandle process = runProcess(info);
+			CHECK_TRUE(process.IsValid() && process.WaitForExit(GetTimeoutTime()));
+			CHECK_TRUE(process.GetExitCode() == 0);
+			return true;
+		});
+	}
+	#endif
+
 #if PLATFORM_WINDOWS
 	UBA_TEST_LOCAL_AND_REMOTE(Session, VfsPathNames)(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t)
 	{

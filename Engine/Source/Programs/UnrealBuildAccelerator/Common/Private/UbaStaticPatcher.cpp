@@ -160,7 +160,7 @@ namespace uba
 			ReadLE(image, OffEShnum,     eShnum);
 			if (eShoff == 0 || eShentsize != ShdrEntSize || eShnum == 0)
 				return false;
-			if (eShoff + u64(eShnum) * ShdrEntSize > imageSize)
+			if (eShoff > imageSize || u64(eShnum) * ShdrEntSize > imageSize - eShoff)
 				return false;
 
 			u64 symtabOff = 0, symtabSize = 0;
@@ -193,7 +193,8 @@ namespace uba
 			ReadLE(strShdr, ShOffSize,   strSize);
 			if (strType != ShtStrtab || strSize == 0)
 				return false;
-			if (strOffset + strSize > imageSize || symtabOff + symtabSize > imageSize)
+			if (strOffset > imageSize || strSize > imageSize - strOffset ||
+				symtabOff > imageSize || symtabSize > imageSize - symtabOff)
 				return false;
 
 			out.symtabOff  = symtabOff;
@@ -372,12 +373,12 @@ namespace uba
 			ReadLE(image, OffEPhnum,     ePhnum);
 			if (ePhentsize != PhdrEntSize)
 				return ~0ULL;
+			if (ePhoff > imageSize || u64(ePhnum) * PhdrEntSize > imageSize - ePhoff)
+				return ~0ULL;
 
 			for (u16 i = 0; i < ePhnum; ++i)
 			{
 				u64 phdrOff = ePhoff + u64(i) * PhdrEntSize;
-				if (phdrOff + PhdrEntSize > imageSize)
-					return ~0ULL;
 				u32 pType = 0;
 				u64 pOffset = 0, pVaddr = 0, pFilesz = 0;
 				ReadLE(image, phdrOff +  0, pType);
@@ -386,7 +387,9 @@ namespace uba
 				ReadLE(image, phdrOff + 32, pFilesz);
 				if (pType != PtLoad)
 					continue;
-				if (vaddr >= pVaddr && vaddr < pVaddr + pFilesz)
+				if (pOffset > imageSize || pFilesz > imageSize - pOffset)
+					return ~0ULL;
+				if (vaddr >= pVaddr && vaddr - pVaddr < pFilesz)
 					return pOffset + (vaddr - pVaddr);
 			}
 			return ~0ULL;
@@ -542,12 +545,12 @@ namespace uba
 			ReadLE(data, OffEPhnum, ePhnum);
 			if (ePhentsize != PhdrEntSize)
 				return false;
+			if (ePhoff > size || u64(ePhnum) * PhdrEntSize > size - ePhoff)
+				return false;
 
 			for (u16 i = 0; i < ePhnum; ++i)
 			{
 				u64 phdrOff = ePhoff + u64(i) * PhdrEntSize;
-				if (phdrOff + sizeof(u32) > size)
-					return false;
 				u32 pType = 0;
 				ReadLE(data, phdrOff, pType);
 				if (pType == PtInterp)

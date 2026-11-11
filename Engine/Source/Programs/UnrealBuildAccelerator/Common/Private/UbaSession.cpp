@@ -4993,17 +4993,17 @@ namespace uba
 		}
 		binary.handled = true;
 
-		StringBuffer<> temp;
-		temp.Append(m_sessionDir).Append(TCV("bin/1111/"));
-		if (!m_storage.CreateDirectory(temp.data))
-			return false;
-
 		FileAccessor sourceFile(m_logger, in.CheckTerminated());
 		if (!sourceFile.OpenMemoryRead())
 			return false;
 
 		if (!BinaryRequiresPatching(m_logger, in, sourceFile.GetData(), sourceFile.GetSize()))
 			return true;
+
+		StringBuffer<> temp;
+		temp.Append(m_sessionDir).Append(TCV("bin/1111/"));
+		if (!m_storage.CreateDirectory(temp.data))
+			return false;
 
 		StringBuffer<> stubPath;
 		if (!GetDirectoryOfCurrentModule(m_logger, stubPath))

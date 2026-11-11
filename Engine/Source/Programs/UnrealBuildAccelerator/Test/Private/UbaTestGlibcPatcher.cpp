@@ -251,6 +251,32 @@ namespace uba
 		}
 	}
 
+	UBA_TEST(GlibcPatcher, MalformedElfRanges)
+	{
+		SynthLayout layout;
+		CHECK_TRUE(BuildSyntheticElf(layout));
+		u64 shoff = 0;
+		memcpy(&shoff, layout.bytes.data() + 40, sizeof(shoff));
+		struct Mutation { u64 offset; u64 value; };
+		const Mutation mutations[] = {
+			{32, ~u64(0) - 2}, // Program headers
+			{40, ~u64(0) - 31}, // Section headers
+			{shoff + 3 * 64 + 24, ~u64(0) - 15}, // Symbol offset
+			{shoff + 3 * 64 + 32, ~u64(0) - 15}, // Symbol size
+			{shoff + 4 * 64 + 24, ~u64(0) - 15}, // String offset
+			{shoff + 4 * 64 + 32, ~u64(0) - 15}, // String size
+			{64 + 8, ~u64(0) - 2}, // Segment offset
+			{64 + 32, ~u64(0) - 1}, // Segment size
+		};
+		for (const Mutation& mutation : mutations)
+		{
+			Vector<u8> bytes = layout.bytes;
+			memcpy(bytes.data() + mutation.offset, &mutation.value, sizeof(mutation.value));
+			CHECK_TRUE(!BinaryRequiresPatching(logger, TCV("malformed.elf"), bytes.data(), u32(bytes.size())));
+		}
+		return true;
+	}
+
 #endif // PLATFORM_LINUX
 
 	UBA_TEST(GlibcPatcher, Basic)
