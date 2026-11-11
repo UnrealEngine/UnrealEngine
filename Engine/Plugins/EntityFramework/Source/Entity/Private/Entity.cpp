@@ -2527,6 +2527,10 @@ void entity::TearDownForReInstantiation(TNotNull<const UWorld*> InWorld)
 		}
 	}
 
+	// Reinstancing never takes the replaced entity through RemovingFromScene, which is where its Mass entity is otherwise destroyed.
+	// Freeing the entity's Mass state only forgets the handle.
+	UE::SceneGraphAPI::Mass::DestroyMassEntity(this);
+
 	NotificationState = EEntityNotificationState::TearedDown;
 }
 #endif // WITH_EDITOR

@@ -303,7 +303,10 @@ namespace UE::SceneGraphAPI::Mass
 	 */
 	UE_API void MarkMassEntityPendingDestroy(TNotNull<verse::entity*> Entity);
 
-	/** Destroys the Mass entity associated with the owning entity. Called when the owning entity is removed from the scene. */
+	/**
+	 * Destroys the Mass entity associated with the owning entity.
+	 * Called when the owning entity is removed from the scene, or torn down to be replaced by reinstancing.
+	 */
 	UE_API void DestroyMassEntity(TNotNull<verse::entity*> Entity);
 
 	/** Frees the per-entity Mass aggregator state. Called when the owning entity is uninitialized or destroyed. */
