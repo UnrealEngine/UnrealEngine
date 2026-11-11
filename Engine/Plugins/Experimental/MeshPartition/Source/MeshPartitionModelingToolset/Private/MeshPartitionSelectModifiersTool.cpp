@@ -53,6 +53,9 @@ namespace MeshPartitionSelectModifiersToolLocals
 	/** Click behavior modifier that makes a click add to the pending selection instead of replacing it. */
 	constexpr int32 ShiftModifierID = 2;
 
+	/** Minimum half-extent of a region box on each axis, in cm. */
+	constexpr double MinRegionBoxHalfExtent = 2.0;
+
 	/** @return The priority layers the target Mesh Partition declares, in stack order. Empty without a target or a definition. */
 	TConstArrayView<FName> GetDeclaredLayers(const USelectModifiersToolProperties& InProperties)
 	{
@@ -307,21 +310,31 @@ namespace MeshPartitionSelectModifiersToolLocals
 		}
 	}
 
-	/** Appends the region an edit tool would open InModifier on: its edit volume when editable, else its build bounds. */
+	/** Appends the region an edit tool would open InModifier on: its edit volume when editable, else its build bounds.
+	    Each box is thickened to MinRegionBoxHalfExtent on every axis. */
 	void AppendModifierRegionBoxes(const MeshPartition::UModifierComponent& InModifier, TArray<Geometry::FOrientedBox3d>& OutBoxes)
 	{
+		const int32 FirstAppendedIndex = OutBoxes.Num();
+
 		if (const MeshPartition::UEditableModifierBase* EditableModifier = Cast<const MeshPartition::UEditableModifierBase>(&InModifier))
 		{
 			OutBoxes.Append(EditableModifier->GetBoundsForEdit());
-			return;
+		}
+		else
+		{
+			for (const FBox& Bounds : InModifier.ComputeBounds())
+			{
+				if (Bounds.IsValid)
+				{
+					OutBoxes.Emplace(Geometry::FAxisAlignedBox3d(Bounds));
+				}
+			}
 		}
 
-		for (const FBox& Bounds : InModifier.ComputeBounds())
+		for (int32 BoxIndex = FirstAppendedIndex; BoxIndex < OutBoxes.Num(); ++BoxIndex)
 		{
-			if (Bounds.IsValid)
-			{
-				OutBoxes.Emplace(Geometry::FAxisAlignedBox3d(Bounds));
-			}
+			FVector3d& Extents = OutBoxes[BoxIndex].Extents;
+			Extents = FVector3d::Max(Extents.GetAbs(), FVector3d(MinRegionBoxHalfExtent));
 		}
 	}
 
