@@ -123,6 +123,7 @@ public:
 	 * @param Transform World transform for the new entity (a transform component is added for it);
 	 *        relative to the prefab root when creating inside a prefab.
 	 * @param Name Desired entity name; empty auto-generates one. Treated as a prefix inside a prefab.
+	 *        Outside a prefab, a number is appended when a sibling already shows the name (Door, then Door2).
 	 * @param ParentEntity The entity to create under; omit to create at the persistent level's root.
 	 *        Required to create inside a prefab, which has no level to fall back on.
 	 * @return The created entity.
@@ -213,7 +214,7 @@ public:
 	 *
 	 * @param Entity The target entity. A prefab's own root, entities inherited from a prefab
 	 *        instance, and engine-owned roots are refused.
-	 * @param NewName The new name. Omit the uniquifying suffix; the entity keeps its own.
+	 * @param NewName The new name, without the uniquifying suffix, which the entity keeps. Siblings may share a name.
 	 * @return The renamed entity.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
