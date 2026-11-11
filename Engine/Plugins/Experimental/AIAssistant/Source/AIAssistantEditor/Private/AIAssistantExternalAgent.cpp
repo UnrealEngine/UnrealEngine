@@ -1250,13 +1250,21 @@ namespace UE::AIAssistant
 		{
 		case EAIAssistantConversationUpdateType::Started:
 			GeneratingConversations.Add(Event.ConversationId);
+			StoppedConversations.Remove(Event.ConversationId);
 			break;
 		case EAIAssistantConversationUpdateType::Complete:
+		{
 			GeneratingConversations.Remove(Event.ConversationId);
-			LastCompleteSeconds = NowSeconds;
+			// The page also reports a stopped turn complete, right after Stopped. A stopped turn has no next round.
+			if (StoppedConversations.Remove(Event.ConversationId) == 0)
+			{
+				LastCompleteSeconds = NowSeconds;
+			}
 			break;
+		}
 		case EAIAssistantConversationUpdateType::Stopped:
 			GeneratingConversations.Remove(Event.ConversationId);
+			StoppedConversations.Add(Event.ConversationId);
 			break;
 		default:
 			break;
@@ -1282,6 +1290,7 @@ namespace UE::AIAssistant
 	void FExternalAgentSwitchWait::Reset()
 	{
 		GeneratingConversations.Reset();
+		StoppedConversations.Reset();
 		LastCompleteSeconds.Reset();
 		LastEventSeconds.Reset();
 	}

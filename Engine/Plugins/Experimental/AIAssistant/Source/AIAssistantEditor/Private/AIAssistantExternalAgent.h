@@ -268,6 +268,8 @@ namespace UE::AIAssistant
 	private:
 		// Conversations the page reported started and not yet complete or stopped.
 		TSet<FConversationId> GeneratingConversations;
+		// Conversations the page reported stopped. The Complete it sends right after ends no round.
+		TSet<FConversationId> StoppedConversations;
 		TOptional<double> LastCompleteSeconds;
 		TOptional<double> LastEventSeconds;
 		double RequestedSeconds = 0.0;

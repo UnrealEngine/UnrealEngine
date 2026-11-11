@@ -911,6 +911,37 @@ void FAIAssistantExternalAgentTest::Define()
 			TestFalse(TEXT("Waits after the stop"), Wait.ShouldWait(3.0));
 		});
 
+		It(TEXT("Switches at once after a stop that the page then reports complete"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 3.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 3.0);
+
+			TestFalse(TEXT("Waits after the stop"), Wait.ShouldWait(3.0));
+		});
+
+		It(TEXT("Waits for a next round after a Complete whose start it did not see"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			TestTrue(TEXT("Waits for a next round"), Wait.ShouldWait(3.0));
+		});
+
+		It(TEXT("Waits for a next round after a stopped conversation starts and completes a new turn"), [this]() -> void
+		{
+			FExternalAgentSwitchWait Wait;
+			Wait.HandleSwitchRequested(0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Stopped), 0.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Started), 1.0);
+			Wait.HandleConversationUpdated(MakeUpdate(TEXT("a"), EUpdate::Complete), 2.0);
+
+			TestTrue(TEXT("Waits for a next round"), Wait.ShouldWait(2.5));
+		});
+
 		It(TEXT("Waits for a next round after a round completes, then switches"), [this, NextRound]() -> void
 		{
 			FExternalAgentSwitchWait Wait;
