@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "XRCreativeITFRenderComponent.h"
+#include "HitProxies.h"
 #include "MeshElementCollector.h"
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveDrawingUtils.h"
@@ -97,6 +98,9 @@ namespace UE::XRCreative::Private
 
 		virtual bool IsHitTesting() override { return false; }
 		virtual void SetHitProxy(HHitProxy* HitProxy) override { };
+		virtual void SetHitProxy(FHitProxyId HitProxyId) override
+		{
+		}
 		virtual void RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource) override { ensure(false); }
 		virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) override { ensure(false); }
 		virtual int32 DrawMesh(const FMeshBatch& Mesh) override { ensure(false); return 0; }

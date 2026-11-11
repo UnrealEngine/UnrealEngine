@@ -154,7 +154,7 @@ private:
 	struct FSegmentProxy
 	{
 		ULandscapeSplineSegment* Owner;
-		TRefCountPtr<HHitProxy> HitProxy;
+		FHitProxyId HitProxyId;
 		TArray<FLandscapeSplineInterpPoint> Points;
 		uint32 bSelected : 1;
 	};
@@ -163,7 +163,7 @@ private:
 	struct FControlPointProxy
 	{
 		ULandscapeSplineControlPoint* Owner;
-		TRefCountPtr<HHitProxy> HitProxy;
+		FHitProxyId HitProxyId;
 		FVector Location;
 		TArray<FLandscapeSplineInterpPoint> Points;
 		// Controls sprite scaling based on segment width, may be removed in favor of project settings as sole scale factor
@@ -193,7 +193,6 @@ public:
 			{
 				FSegmentProxy SegmentProxy;
 				SegmentProxy.Owner = Segment;
-				SegmentProxy.HitProxy = nullptr;
 				SegmentProxy.Points = Segment->GetPoints();
 				SegmentProxy.bSelected = Segment->IsSplineSelected();
 				Segments.Add(SegmentProxy);
@@ -207,7 +206,6 @@ public:
 			{
 				FControlPointProxy ControlPointProxy;
 				ControlPointProxy.Owner = ControlPoint;
-				ControlPointProxy.HitProxy = nullptr;
 				ControlPointProxy.Location = ControlPoint->Location;
 				ControlPointProxy.Points = ControlPoint->GetPoints();
 				ControlPointProxy.SpriteScale = FMath::Clamp<float>(ControlPoint->Width != 0 ? ControlPoint->Width / 8 : ControlPoint->SideFalloff / 4, 10, 1000);
@@ -222,13 +220,15 @@ public:
 		OutHitProxies.Reserve(OutHitProxies.Num() + Segments.Num() + ControlPoints.Num());
 		for (FSegmentProxy& Segment : Segments)
 		{
-			Segment.HitProxy = new HLandscapeSplineProxy_Segment(Segment.Owner);
-			OutHitProxies.Add(Segment.HitProxy);
+			HHitProxy* HitProxy = new HLandscapeSplineProxy_Segment(Segment.Owner);
+			Segment.HitProxyId = HitProxy->Id;
+			OutHitProxies.Add(HitProxy);
 		}
 		for (FControlPointProxy& ControlPoint : ControlPoints)
 		{
-			ControlPoint.HitProxy = new HLandscapeSplineProxy_ControlPoint(ControlPoint.Owner);
-			OutHitProxies.Add(ControlPoint.HitProxy);
+			HHitProxy* HitProxy = new HLandscapeSplineProxy_ControlPoint(ControlPoint.Owner);
+			ControlPoint.HitProxyId = HitProxy->Id;
+			OutHitProxies.Add(HitProxy);
 		}
 		return nullptr;
 	}
@@ -275,7 +275,7 @@ public:
 						NewPoint.FalloffRight = MyLocalToWorld.TransformPosition(NewPoint.FalloffRight);
 
 						// Draw lines from the last keypoint.
-						PDI->SetHitProxy(Segment.HitProxy);
+						PDI->SetHitProxy(Segment.HitProxyId);
 
 						// center line
 						PDI->DrawLine(OldPoint.Center, NewPoint.Center, SegmentColor, DepthPriority, 0.0f, DepthBias);
@@ -322,7 +322,7 @@ public:
 						}
 						
 						const FLinearColor ControlPointSpriteColor = ControlPoint.bSelected ? SelectedControlPointSpriteColor : FLinearColor::White;
-						PDI->SetHitProxy(ControlPoint.HitProxy);
+						PDI->SetHitProxy(ControlPoint.HitProxyId);
 #if WITH_EDITORONLY_DATA
 						ControlPointSpriteScale *= UBillboardComponent::EditorScale;
 #endif
@@ -384,7 +384,7 @@ public:
 							NewPoint.FalloffLeft  = MyLocalToWorld.TransformPosition(NewPoint.FalloffLeft);
 							NewPoint.FalloffRight = MyLocalToWorld.TransformPosition(NewPoint.FalloffRight);
 
-							PDI->SetHitProxy(ControlPoint.HitProxy);
+							PDI->SetHitProxy(ControlPoint.HitProxyId);
 
 							// center line
 							PDI->DrawLine(ControlPointLocation, NewPoint.Center, ControlPointColor, DepthPriority, 0.0f, DepthBias);

@@ -55,7 +55,7 @@ namespace UE::StateStream::Private
 		StateStreamTime GetInterpolatedTime() const {return InterpolatedTime;}
 
 		/** Index of the oldest tick this proxy retains, published after each GarbageCollectData. Any thread. */
-		uint32 GetOldestRetainedTickIndex() const { return OldestRetainedTickIndex.load(std::memory_order_acquire); }
+		virtual uint32 GetOldestRetainedTickIndex() const override { return OldestRetainedTickIndex.load(std::memory_order_acquire); }
 
 		/** Stop holding back the producer's reclaim for good. Only once this proxy's consumer is gone: its next
 		 *  GarbageCollectData would lower the watermark again. */

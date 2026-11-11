@@ -50,7 +50,7 @@ struct FWaterBodyRenderData
 
 #if WITH_WATER_SELECTION_SUPPORT
 	/** Hit proxy for this waterbody */
-	TRefCountPtr<HHitProxy> HitProxy = nullptr;
+	FHitProxyId HitProxyId;
 
 	/** Whether the water body actor is selected or not */
 	bool bWaterBodySelected = false;
@@ -66,7 +66,7 @@ struct FWaterBodyRenderData
 				WaterBodyIndex			== Other.WaterBodyIndex &&
 				WaterBodyType			== Other.WaterBodyType
 #if WITH_WATER_SELECTION_SUPPORT
-				&& HitProxy == Other.HitProxy
+				&& HitProxyId == Other.HitProxyId
 				&& bWaterBodySelected == Other.bWaterBodySelected
 #endif // WITH_WATER_SELECTION_SUPPORT
 				; 
@@ -214,11 +214,6 @@ struct FWaterQuadTree
 
 	/** Total memory dynamically allocated by this object */
 	uint32 GetAllocatedSize() const { return NodeData.GetAllocatedSize() + WaterMaterials.GetAllocatedSize() + WaterBodyRasterInfos.GetAllocatedSize() + BreadthFirstOrder.GetAllocatedSize() + FarMeshData.GetAllocatedSize(); }
-
-#if WITH_WATER_SELECTION_SUPPORT
-	/** Obtain all possible hit proxies (proxies of all the water bodies) */
-	void GatherHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) const;
-#endif // WITH_WATER_SELECTION_SUPPORT
 
 	TArray<FBoxSphereBounds> ComputeNodeBounds(int32 MaxNumBounds, float OcclusionCullExpandBoundsAmountXY, bool bIncludeFarMeshTiles, int32* OutFarMeshOffset) const;
 

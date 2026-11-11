@@ -153,7 +153,7 @@ namespace ViewAdjustedStaticMeshGizmoComponentLocals
 							if (GIsEditor)
 							{
 								bSectionIsSelected = Section.bSelected;
-								MeshBatch.BatchHitProxyId = Section.HitProxy ? Section.HitProxy->Id : FHitProxyId();
+								MeshBatch.BatchHitProxyId = Section.HitProxyId;
 							}
 #endif
 

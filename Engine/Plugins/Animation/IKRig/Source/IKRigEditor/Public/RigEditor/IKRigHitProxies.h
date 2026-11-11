@@ -14,7 +14,6 @@ struct HIKRigEditorBoneProxy : public HHitProxy
 	HIKRigEditorBoneProxy(const FName& InBoneName);
 
 	virtual EMouseCursor::Type GetMouseCursor() override;
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override;
 };
 
 struct HIKRigEditorGoalProxy : public HHitProxy
@@ -26,5 +25,4 @@ struct HIKRigEditorGoalProxy : public HHitProxy
 	HIKRigEditorGoalProxy(const FName& InGoalName);
 
 	virtual EMouseCursor::Type GetMouseCursor() override;
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override;
 };

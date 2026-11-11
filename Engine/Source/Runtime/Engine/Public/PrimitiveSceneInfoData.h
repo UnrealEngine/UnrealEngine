@@ -3,8 +3,10 @@
 #pragma once 
 
 #include "AutoRTFM.h"
+#include "Containers/Array.h"
 #include "CoreGlobals.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "HitProxies.h"
 #include "PrimitiveComponentId.h"
 #include "Templates/RefCounting.h"
 
@@ -158,6 +160,21 @@ struct FPrimitiveSceneInfoData
 	 *
 	 */
 	FActorLastRenderTime* OwnerLastRenderTimePtr = nullptr;
+
+#if WITH_EDITOR
+	/**
+	 * Hit proxies created when the primitive is added to the scene. Owned here so that they die on the game thread with the primitive's
+	 * removal, before the objects they reference can be garbage collected; the renderer only holds their ids. Always empty by the time
+	 * an owner that lives on the render thread destroys this struct.
+	 */
+	TArray<TRefCountPtr<HHitProxy>> HitProxies;
+#endif
+
+	/**
+	 * Drops the hit proxies. A removal running on a parallel end-of-frame task hands them to the game thread instead, since hit proxy
+	 * lookups return raw pointers that are only safe while destruction is confined to the game thread.
+	 */
+	ENGINE_API void ReleaseHitProxies();
 
 	ENGINE_API void SetLastRenderTime(float InLastRenderTime, bool bUpdateLastRenderTimeOnScreen) const;
 

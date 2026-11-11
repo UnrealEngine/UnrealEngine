@@ -49,6 +49,10 @@ public:
 		return GameProducer.Get();
 	}
 
+	/** Debug: true when the latest tick sealed on this world's streams was published and every consumer interpolated to it.
+	 *  Game thread, with the render thread flushed; readbacks assert it so their pixels mean what the producer state says. */
+	UE_API bool HaveConsumersReachedLatestTick() const;
+
 protected:
 	//~ Begin UWorldSubsystem interface
 	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;

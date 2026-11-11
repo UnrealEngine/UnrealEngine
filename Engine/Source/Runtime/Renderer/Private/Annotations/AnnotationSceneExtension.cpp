@@ -464,7 +464,7 @@ void FAnnotationSceneExtensionRenderer::BuildSprites(const FViewInfo& View, FSim
 			continue;
 		}
 
-		OutElements.SetHitProxy(Owner ? Owner->HitProxy.GetReference() : nullptr);
+		OutElements.SetHitProxy(Owner ? Owner->HitProxyId : FHitProxyId());
 		OutElements.DrawSprite(
 			Origin,
 			SizeX,

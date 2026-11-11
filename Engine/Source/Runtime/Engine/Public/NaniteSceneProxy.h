@@ -242,7 +242,7 @@ public:
 		FMaterialRenderProxy* ShadingMaterialProxy = nullptr;
 
 	#if WITH_EDITOR
-		HHitProxy* HitProxy = nullptr;
+		FHitProxyId HitProxyId;
 	#endif
 		int32 MaterialIndex = INDEX_NONE;
 		float MaxWPOExtent = 0.0f;
@@ -725,7 +725,6 @@ protected:
 				: MaterialProxy(nullptr)
 			#if WITH_EDITOR
 				, bSelected(false)
-				, HitProxy(nullptr)
 			#endif
 			{}
 
@@ -736,8 +735,8 @@ protected:
 			/** True if this section should be rendered as selected (editor only). */
 			bool bSelected;
 
-			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
-			HHitProxy* HitProxy;
+			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy id on each mesh. */
+			FHitProxyId HitProxyId;
 		#endif
 
 		#if WITH_EDITORONLY_DATA

@@ -1465,8 +1465,8 @@ FORCENOINLINE HHitProxy* FSceneProxy::CreateHitProxies(IPrimitiveComponent* Comp
 					HitProxy = new HHitProxy(HPP_World);
 				}
 
-				check(!Section.HitProxy);
-				Section.HitProxy = HitProxy;
+				check(Section.HitProxyId == FHitProxyId());
+				Section.HitProxyId = HitProxy->Id;
 				OutHitProxies.Add(HitProxy);
 			}
 			break;
@@ -2787,8 +2787,8 @@ HHitProxy* FSkinnedSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, 
 
 				if (ActorHitProxy)
 				{
-					check(!Section.HitProxy);
-					Section.HitProxy = ActorHitProxy;
+					check(Section.HitProxyId == FHitProxyId());
+					Section.HitProxyId = ActorHitProxy->Id;
 					OutHitProxies.Add(ActorHitProxy);
 				}
 			}

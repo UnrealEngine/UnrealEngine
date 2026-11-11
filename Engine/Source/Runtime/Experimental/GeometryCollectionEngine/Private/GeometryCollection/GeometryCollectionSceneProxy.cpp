@@ -823,15 +823,6 @@ FGeometryCollectionSceneProxy::FGeometryCollectionSceneProxy(UGeometryCollection
 	bUsesSubSections = Component->GetIsTransformSelectionMode() && MeshDescription.SubSections.Num();
 	// Enable bone hit selection proxies if we are in the rigid body picker or in the fracture modes.
 	bEnableBoneSelection = Component->GetEnableBoneSelection();
-
-	if (bEnableBoneSelection || bUsesSubSections)
-	{
-		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
-		{
-			HGeometryCollection* HitProxy = new HGeometryCollection(Component, TransformIndex);
-			HitProxies.Add(HitProxy);
-		}
-	}
 #endif
 
 #if WITH_EDITOR
@@ -893,7 +884,7 @@ void FGeometryCollectionSceneProxy::CreateRenderThreadResources(FRHICommandListB
 #endif
 
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
-	if (MeshDescription.NumVertices && HitProxies.Num())
+	if (MeshDescription.NumVertices && HitProxyIds.Num())
 	{
 		// Create buffer containing per vertex hit proxy IDs.
 		HitProxyIdBuffer.Init(MeshDescription.NumVertices);
@@ -906,8 +897,8 @@ void FGeometryCollectionSceneProxy::CreateRenderThreadResources(FRHICommandListB
 			// In that case we can come here the first time with too few hit proxy objects for the bone map which hasn't updated.
 			// But we then enter here a second time with the render data correct.
 			int16 ProxyIndex = BoneMapData[i];
-			ProxyIndex = HitProxies.IsValidIndex(ProxyIndex) ? ProxyIndex : 0;
-			HitProxyIdBuffer.VertexColor(i) = HitProxies[ProxyIndex]->Id.GetColor();
+			ProxyIndex = HitProxyIds.IsValidIndex(ProxyIndex) ? ProxyIndex : 0;
+			HitProxyIdBuffer.VertexColor(i) = HitProxyIds[ProxyIndex].GetColor();
 		});
 
 		void* VertexBufferData = RHICmdList.LockBuffer(HitProxyIdBuffer.VertexBufferRHI, 0, HitProxyIdBuffer.GetNumVertices() * HitProxyIdBuffer.GetStride(), RLM_WriteOnly);
@@ -1208,7 +1199,19 @@ FPrimitiveViewRelevance FGeometryCollectionSceneProxy::GetViewRelevance(const FS
 HHitProxy* FGeometryCollectionSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies)
 {
 	HHitProxy* DefaultHitProxy = FPrimitiveSceneProxy::CreateHitProxies(Component, OutHitProxies);
-	OutHitProxies.Append(HitProxies);
+
+	if (bEnableBoneSelection || bUsesSubSections)
+	{
+		UGeometryCollectionComponent* GeometryCollectionComponent = CastChecked<UGeometryCollectionComponent>(Component);
+		HitProxyIds.Reset(NumTransforms);
+		for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+		{
+			HHitProxy* HitProxy = new HGeometryCollection(GeometryCollectionComponent, TransformIndex);
+			HitProxyIds.Add(HitProxy->Id);
+			OutHitProxies.Add(HitProxy);
+		}
+	}
+
 	return DefaultHitProxy;
 }
 #endif
@@ -1269,7 +1272,7 @@ uint32 FGeometryCollectionSceneProxy::GetAllocatedSize() const
 		+ (ColorVertexBuffer.GetAllowCPUAccess() ? ColorVertexBuffer.GetStride() * ColorVertexBuffer.GetNumVertices() : 0)
 #endif
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
-		+ HitProxies.GetAllocatedSize()
+		+ HitProxyIds.GetAllocatedSize()
 		+ (HitProxyIdBuffer.GetAllowCPUAccess() ? HitProxyIdBuffer.GetStride() * HitProxyIdBuffer.GetNumVertices() : 0)
 #endif
 		;
@@ -1423,26 +1426,11 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 	if (bEnableBoneSelection)
 	{
-		// Generate a hit proxy per geometry section so that we can perform per bone hit tests.
 		HitProxyMode = EHitProxyMode::PerInstance;
-		HitProxies.Reserve(NumGeometry);
-		for (int32 GeometryIndex = 0; GeometryIndex < NumGeometry; ++GeometryIndex)
-		{
-			HGeometryCollection* HitProxy = new HGeometryCollection(Component, GeometryIndex);
-			HitProxies.Add(HitProxy);
-		}
 	}
-	else if (AActor* Actor = Component->GetOwner())
+	else if (Component->GetOwner())
 	{
-		// Generate default material hit proxies for simple selection.
 		HitProxyMode = Nanite::FSceneProxyBase::EHitProxyMode::MaterialSection;
-		for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
-		{
-			FMaterialSection& Section = MaterialSections[SectionIndex];
-			HHitProxy* HitProxy = new HActor(Actor, Component, SectionIndex, SectionIndex);
-			Section.HitProxy = HitProxy;
-			HitProxies.Add(HitProxy);
-		}
 	}
 #endif
 
@@ -1531,8 +1519,36 @@ FPrimitiveViewRelevance FNaniteGeometryCollectionSceneProxy::GetViewRelevance(co
 HHitProxy* FNaniteGeometryCollectionSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
 {
 	LLM_SCOPE_BYTAG(Nanite);
-	OutHitProxies.Append(HitProxies);
-	return Super::CreateHitProxies(Component, OutHitProxies);
+
+	if (bEnableBoneSelection)
+	{
+		// Generate a hit proxy per geometry section so that we can perform per bone hit tests.
+		UGeometryCollectionComponent* GeometryCollectionComponent = CastChecked<UGeometryCollectionComponent>(Component);
+		for (int32 GeometryIndex = 0; GeometryIndex < GeometryNaniteData.Num(); ++GeometryIndex)
+		{
+			OutHitProxies.Add(new HGeometryCollection(GeometryCollectionComponent, GeometryIndex));
+		}
+	}
+	else if (AActor* Actor = Component->GetOwner())
+	{
+		// Generate default material hit proxies for simple selection.
+		for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
+		{
+			HHitProxy* HitProxy = new HActor(Actor, Component, SectionIndex, SectionIndex);
+			MaterialSections[SectionIndex].HitProxyId = HitProxy->Id;
+			OutHitProxies.Add(HitProxy);
+		}
+	}
+
+	HHitProxy* DefaultHitProxy = Super::CreateHitProxies(Component, OutHitProxies);
+
+	if (bEnableBoneSelection)
+	{
+		// The constructor built the instance editor data before the per bone hit proxy ids existed.
+		UpdateInstanceSceneDataBuffers(Component->GetRenderMatrix());
+	}
+
+	return DefaultHitProxy;
 }
 #endif
 
@@ -1641,7 +1657,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 		if (bEnableBoneSelection)
 		{
-			ProxyData.InstanceEditorData.Emplace(FInstanceEditorData::Pack(HitProxies[TransformToGeometryIndex]->Id.GetColor(), false));
+			const FHitProxyId HitProxyId = HitProxyIds.IsValidIndex(TransformToGeometryIndex) ? HitProxyIds[TransformToGeometryIndex] : FHitProxyId();
+			ProxyData.InstanceEditorData.Emplace(FInstanceEditorData::Pack(HitProxyId.GetColor(), false));
 		}
 #endif
 	}

@@ -65,10 +65,10 @@ FTypedElementHandle HActor::GetElementHandle() const
 	return FTypedElementHandle();
 }
 
-bool HActor::AlwaysAllowsTranslucentPrimitives() const
+bool HActor::AlwaysAllowsTranslucentSelect(const UPrimitiveComponent* InPrimComponent)
 {
 #if WITH_EDITOR
-	return PrimComponent && PrimComponent->bAlwaysAllowTranslucentSelect;
+	return InPrimComponent && InPrimComponent->bAlwaysAllowTranslucentSelect;
 #else
 	return false;
 #endif
@@ -77,11 +77,6 @@ bool HActor::AlwaysAllowsTranslucentPrimitives() const
 EMouseCursor::Type HTranslucentActor::GetMouseCursor()
 {
 	return EMouseCursor::Crosshairs;
-}
-
-bool HTranslucentActor::AlwaysAllowsTranslucentPrimitives() const
-{
-	return true;
 }
 
 #if !UE_BUILD_SHIPPING

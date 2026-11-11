@@ -57,7 +57,7 @@ private:
 	FManagedArrayCollection* ConstantData = nullptr;
 	UMaterialInterface* RenderMaterial = nullptr;
 #if WITH_EDITOR
-	TArray<HHitProxy*> LocalHitProxies;
+	TArray<FHitProxyId> LocalHitProxyIds;
 #endif
 	UMaterialInterface* GetRenderMaterial() const;
 

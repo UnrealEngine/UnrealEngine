@@ -390,6 +390,7 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 		FFastGeoDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy(), Scene);
 
 		PrimitiveSceneData.SceneProxy = nullptr;
+		PrimitiveSceneData.ReleaseHitProxies();
 
 		ProxyState = EProxyCreationState::None;
 

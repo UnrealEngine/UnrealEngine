@@ -50,11 +50,13 @@ namespace UE::StateStream
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(StateStream::EndProducerTick);
 		check(bIsInTick);
+#if UE_STATESTREAM_ALLOW_TICK_FUSING
 		if (CloseMode == ETickCloseMode::AllowFuse && Manager->FuseLaneTick(LaneId))
 		{
 			CSV_CUSTOM_STAT(StateStream, FusedTicks, 1, ECsvCustomStatOp::Accumulate);
 			return;
 		}
+#endif
 
 		// Built in full before CloseLaneTick so a consumer never observes part of the lane's snapshot.
 		const TArray<IStateStream*>& LaneStreams = Manager->GetStateStreams(LaneId);

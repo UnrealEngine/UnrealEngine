@@ -1344,8 +1344,8 @@ HHitProxy* FStaticMeshSceneProxy::CreateHitProxies(IPrimitiveComponent* Componen
 				FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 
 				// Set the hitproxy.
-				check(Section.HitProxy == NULL);
-				Section.HitProxy = HitProxy;
+				check(Section.HitProxyId == FHitProxyId());
+				Section.HitProxyId = HitProxy->Id;
 
 				OutHitProxies.Add(HitProxy);
 			}
@@ -1395,7 +1395,7 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 				if (GIsEditor)
 				{
 					bIsMeshElementSelected = Section.bSelected;
-					PDI->SetHitProxy(Section.HitProxy);
+					PDI->SetHitProxy(Section.HitProxyId);
 				}
 			#endif
 
@@ -1550,7 +1550,7 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 					if( GIsEditor )
 					{
 						bIsMeshElementSelected = Section.bSelected;
-						PDI->SetHitProxy(Section.HitProxy);
+						PDI->SetHitProxy(Section.HitProxyId);
 					}
 #endif // WITH_EDITOR
 
@@ -1804,7 +1804,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 										const FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 
 										bSectionIsSelected = Section.bSelected || (bIsWireframeView && bProxyIsSelected);
-										MeshElement.BatchHitProxyId = Section.HitProxy ? Section.HitProxy->Id : FHitProxyId();
+										MeshElement.BatchHitProxyId = Section.HitProxyId;
 									}
 								#endif
 								

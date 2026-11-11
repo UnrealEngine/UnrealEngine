@@ -79,19 +79,30 @@ struct FPrimitiveSceneInfoAdapter
 {
 	void CreateHitProxies()
 	{
+#if WITH_EDITOR
 		if (PrimitiveComponentInterface)
 		{
+			SceneData->HitProxies.Reset();
+			HHitProxy* DefaultHitProxy = nullptr;
+
 			// Support for legacy path for proxy creation, if not handled it'll internally invoke the IPrimitiveComponentInterface path
 			if (UPrimitiveComponent* PrimitiveComponent =  PrimitiveComponentInterface->GetUObject<UPrimitiveComponent>())
 			{
-				DefaultHitProxy = SceneProxy->CreateHitProxies(PrimitiveComponent, HitProxies);
+				DefaultHitProxy = SceneProxy->CreateHitProxies(PrimitiveComponent, SceneData->HitProxies);
 			}
-			else 
+			else
 			{
 				// For all other implementers
-				DefaultHitProxy = SceneProxy->CreateHitProxies(PrimitiveComponentInterface, HitProxies);
+				DefaultHitProxy = SceneProxy->CreateHitProxies(PrimitiveComponentInterface, SceneData->HitProxies);
+			}
+
+			if (DefaultHitProxy)
+			{
+				check(SceneData->HitProxies.Contains(DefaultHitProxy));
+				DefaultHitProxyId = DefaultHitProxy->Id;
 			}
 		}
+#endif
 	}
 
 	FPrimitiveSceneInfoAdapter(UPrimitiveComponent* InComponent)
@@ -154,9 +165,7 @@ struct FPrimitiveSceneInfoAdapter
 	FPrimitiveComponentId LightingAttachmentComponentId;
 	EComponentMobility::Type Mobility;
 
-	// mutable so that hit proxies can be moved to final destination
-	mutable TArray<TRefCountPtr<HHitProxy>> HitProxies;
-	HHitProxy* DefaultHitProxy = nullptr;
+	FHitProxyId DefaultHitProxyId;
 
 	FPrimitiveSceneInfoData* SceneData;
 	UPrimitiveComponent* Component;
@@ -168,7 +177,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	Proxy(InAdapter.SceneProxy),
 	PrimitiveComponentId(InAdapter.ComponentId),
 	GpuLodInstanceRadius(0),
-	DefaultDynamicHitProxy(NULL),
+	DefaultDynamicHitProxyId(InAdapter.DefaultHitProxyId),
 	LastRenderTime(-FLT_MAX),
 	LightList(NULL),
 	Scene(InScene),
@@ -188,22 +197,8 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	check(Proxy);
 	check(SceneData);
 
-	LightingAttachmentRoot  = InAdapter.LightingAttachmentComponentId;	
+	LightingAttachmentRoot  = InAdapter.LightingAttachmentComponentId;
 
-	// Only create hit proxies in the Editor as that's where they are used.
-	if (GIsEditor)
-	{
-		// Create a dynamic hit proxy for the primitive. 
-		DefaultDynamicHitProxy = InAdapter.DefaultHitProxy;		
-		HitProxies = MoveTemp(InAdapter.HitProxies);
-
-		if( DefaultDynamicHitProxy )
-		{
-			check(HitProxies.Contains(DefaultDynamicHitProxy));
-			DefaultDynamicHitProxyId = DefaultDynamicHitProxy->Id;
-		}
-	}
-	
 	LODParentComponentId = InAdapter.LODParentComponentId;
 
 	if (FInstanceCullingContext::IsGPUCullingEnabled())
@@ -979,7 +974,7 @@ bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDi
 
 uint32 FPrimitiveSceneInfo::GetMemoryFootprint()
 {
-	return sizeof( *this ) + HitProxies.GetAllocatedSize();
+	return sizeof( *this );
 }
 
 int32 FPrimitiveSceneInfo::GetLightmapDataOffset() const

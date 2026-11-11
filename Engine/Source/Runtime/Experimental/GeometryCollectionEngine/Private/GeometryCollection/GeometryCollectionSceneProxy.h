@@ -289,7 +289,7 @@ class FGeometryCollectionSceneProxy final : public FPrimitiveSceneProxy, private
 #if GEOMETRYCOLLECTION_EDITOR_SELECTION
 	bool bUsesSubSections = false;
 	bool bEnableBoneSelection = false;
-	TArray<TRefCountPtr<HHitProxy>> HitProxies;
+	TArray<FHitProxyId> HitProxyIds;
 	FColorVertexBuffer HitProxyIdBuffer;
 #endif
 
@@ -415,10 +415,6 @@ protected:
 	uint32 bHasMaterialErrors : 1;
 	uint32 bRequiresGPUSceneUpdate : 1;
 	uint32 bEnableBoneSelection : 1;
-	
-#if GEOMETRYCOLLECTION_EDITOR_SELECTION
-	TArray<TRefCountPtr<HHitProxy>> HitProxies;
-#endif
 
 	FInstanceSceneDataBuffers InstanceSceneDataBuffersImpl;
 

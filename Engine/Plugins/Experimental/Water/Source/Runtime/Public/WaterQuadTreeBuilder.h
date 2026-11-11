@@ -2,6 +2,7 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "HitProxies.h"
 
 class HHitProxy;
 class FStaticMeshRenderData;
@@ -31,6 +32,8 @@ public:
 		TArray<FBox> RiverBoxes;
 #if WITH_WATER_SELECTION_SUPPORT
 		TRefCountPtr<HHitProxy> HitProxy = nullptr;
+		/** Set from HitProxy by AddWaterBody, kept when ReleaseHitProxies drops the reference. */
+		FHitProxyId HitProxyId;
 		bool bWaterBodySelected = false;
 #endif // WITH_WATER_SELECTION_SUPPORT
 	};
@@ -40,6 +43,9 @@ public:
 	bool BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, const FVector2D& GridPosition) const;
 #if WITH_WATER_SELECTION_SUPPORT
 	void GatherHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies) const;
+
+	/** Hit proxies must die on the game thread, so a copy used on the render thread keeps only their ids. Call on the game thread. */
+	void ReleaseHitProxies();
 #endif // WITH_WATER_SELECTION_SUPPORT
 	bool IsGPUQuadTree() const;
 	float GetLeafSize() const;

@@ -217,7 +217,7 @@ bool FViewportContext::VisitCoveredObjects(TConstArrayView<FPixelMask> InMasks, 
 	TArray<FEditorContextCoveredObject> Objects;
 	TMap<TPair<UObject*, UObject*>, int32> ObjectIndices;
 	TMap<FColor, int32> ObjectIndicesByColor;
-	auto FindObjectIndex = [&Objects, &ObjectIndices, &ObjectIndicesByColor](FColor InColor)->int32
+	auto FindObjectIndex = [&Objects, &ObjectIndices, &ObjectIndicesByColor, &SceneViewport](FColor InColor)->int32
 		{
 			if (const int32* const FoundIndex = ObjectIndicesByColor.Find(InColor))
 			{
@@ -225,7 +225,7 @@ bool FViewportContext::VisitCoveredObjects(TConstArrayView<FPixelMask> InMasks, 
 			}
 
 			int32 ObjectIndex = INDEX_NONE;
-			const TPair<UObject*, UObject*> Object = Private::GetHitProxyObject(GetHitProxyById(FHitProxyId(InColor)));
+			const TPair<UObject*, UObject*> Object = Private::GetHitProxyObject(SceneViewport->ResolveHitProxy(FHitProxyId(InColor)));
 			if (Object.Key)
 			{
 				ObjectIndex = ObjectIndices.FindOrAdd(Object, Objects.Num());

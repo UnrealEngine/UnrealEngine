@@ -149,6 +149,12 @@ void TSimpleElementCollector<AllocatorType>::SetHitProxy(HHitProxy* HitProxy)
 }
 
 template <typename AllocatorType>
+void TSimpleElementCollector<AllocatorType>::SetHitProxy(FHitProxyId InHitProxyId)
+{
+	HitProxyId = InHitProxyId;
+}
+
+template <typename AllocatorType>
 void TSimpleElementCollector<AllocatorType>::DrawSprite(
 	const FVector& Position,
 	float SizeX,

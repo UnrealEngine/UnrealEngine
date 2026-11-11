@@ -1536,6 +1536,8 @@ TEST_CASE("StateStream::RetireOnlyConsumerType", "[StateStream]")
 	Producer.EndProducerTick((MaxRetainedTicks + 11) * 100.0);
 }
 
+#if UE_STATESTREAM_ALLOW_TICK_FUSING
+
 TEST_CASE("StateStream::TickFusingStalledConsumer", "[StateStream]")
 {
 	using namespace UE::StateStream;
@@ -1693,6 +1695,8 @@ TEST_CASE("StateStream::ForceCloseFusedTick", "[StateStream]")
 	Producer.EndProducerTick(LastTick + 1, ETickCloseMode::Force);
 	CHECK(!Producer.IsInTick());
 }
+
+#endif // UE_STATESTREAM_ALLOW_TICK_FUSING
 
 TEST_CASE("StateStream::LaneThreadValidatorWrite", "[StateStream]")
 {
@@ -2167,6 +2171,8 @@ TEST_CASE("StateStream::TickPoolReuse", "[StateStream]")
 	Producer.EndProducerTick(50);
 }
 
+#if UE_STATESTREAM_ALLOW_TICK_FUSING
+
 TEST_CASE("StateStream::TickFusingSharedLane", "[StateStream]")
 {
 	using namespace UE::StateStream;
@@ -2234,6 +2240,8 @@ TEST_CASE("StateStream::TickFusingSharedLane", "[StateStream]")
 
 	Consumer.RemoveStateStreams({BaseStreamPtr->GetStreamId(), SecondStreamPtr->GetStreamId()});
 }
+
+#endif // UE_STATESTREAM_ALLOW_TICK_FUSING
 
 TEST_CASE("StateStream::RepeatFrameAfterExactLanding", "[StateStream]")
 {

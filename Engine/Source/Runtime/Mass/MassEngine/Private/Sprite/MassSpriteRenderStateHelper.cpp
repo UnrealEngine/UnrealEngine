@@ -189,9 +189,13 @@ EMassRenderStateCreateResult FMassSpriteRenderStateHelper::CreateRenderStateAfte
 		}
 
 		TArray<TRefCountPtr<HHitProxy>> HitProxies;
+		AnnotationHitProxy = CreatePrimitiveHitProxies(HitProxies);
 		UE::StateStream::Annotation::FOwnerComponent OwnerComponent;
 		OwnerComponent.OwnerPrimitiveId = GetPrimitiveSceneId();
-		OwnerComponent.HitProxy = CreatePrimitiveHitProxies(HitProxies);
+		if (AnnotationHitProxy)
+		{
+			OwnerComponent.HitProxyId = AnnotationHitProxy->Id;
+		}
 		AnnotationHandle.SetComponentData(MoveTemp(OwnerComponent));
 
 		WriteAnnotationComponents(EMassRenderStateChange::RenderStateDirty);
@@ -217,6 +221,7 @@ void FMassSpriteRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateCon
 	if (AnnotationHandle.IsHandleValid())
 	{
 		AnnotationHandle.ReleaseEntityData();
+		AnnotationHitProxy.SafeRelease();
 		return;
 	}
 	Super::DestroyRenderState(Context);
@@ -227,6 +232,7 @@ void FMassSpriteRenderStateHelper::InvalidateRenderState(FMassDestroyRenderState
 	if (AnnotationHandle.IsHandleValid())
 	{
 		AnnotationHandle.ReleaseEntityData();
+		AnnotationHitProxy.SafeRelease();
 		RemoveSceneProxyCreatedTag();
 		return;
 	}

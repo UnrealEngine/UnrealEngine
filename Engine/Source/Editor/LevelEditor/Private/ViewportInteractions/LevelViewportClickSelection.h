@@ -39,7 +39,7 @@ private:
 	// Holds no reference to the proxy. A held reference keeps the proxy in the global hit proxy array after the
 	// viewport's hit proxy map releases it, and code that iterates GetAllHitProxies() then reads a dangling Actor;
 	// reporting the proxy's objects to GC instead keeps the hovered actor's world from unloading.
-	// The id can resolve to null, or to a newer proxy that reused the index.
+	// The id is resolved through the viewport, which rejects a newer proxy that reused the index.
 	FHitProxyId LastProxyId;
 };
 

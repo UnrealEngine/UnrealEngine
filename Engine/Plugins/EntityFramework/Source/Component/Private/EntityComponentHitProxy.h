@@ -35,7 +35,6 @@ struct HEntityComponentHitProxy : public HHitProxy
 	int32 SectionIndex = INDEX_NONE;
 	int32 MaterialIndex = INDEX_NONE;
 
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override;
 	virtual FTypedElementHandle GetElementHandle() const override;
 	virtual EMouseCursor::Type GetMouseCursor() override;
 };

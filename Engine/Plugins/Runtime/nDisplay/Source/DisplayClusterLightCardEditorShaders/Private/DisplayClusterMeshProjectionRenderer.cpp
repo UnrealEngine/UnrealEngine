@@ -769,6 +769,8 @@ public:
 		, HitProxyConsumer(InHitProxyConsumer)
 	{ }
 
+	using FSimpleElementCollector::SetHitProxy;
+
 	virtual void SetHitProxy(HHitProxy* HitProxy) override
 	{
 		FSimpleElementCollector::SetHitProxy(HitProxy);

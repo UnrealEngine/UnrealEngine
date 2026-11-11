@@ -149,7 +149,7 @@ public:
 	float SampleSizeY = 0.0f;
 	bool bHeightmapRendering = false;
 	bool bIsValid = false;
-	HHitProxy* HitProxy = nullptr;
+	FHitProxyId HitProxyId;
 	FMatrix MeshRT;
 	FVector FrustumVerts[8];
 	TArray<FVector> SampledPositions;
@@ -256,7 +256,8 @@ public:
 	virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override
 	{
 		ALandscapeGizmoActiveActor* Gizmo = CastChecked<ALandscapeGizmoActiveActor>(Component->GetOwner());
-		HitProxy = new HTranslucentActor(Gizmo, Component);
+		HHitProxy* HitProxy = new HTranslucentActor(Gizmo, Component);
+		HitProxyId = HitProxy->Id;
 		OutHitProxies.Add(HitProxy);
 
 		// by default we're not clickable, to allow the preview heightmap to be non-clickable (only the bounds frame)
@@ -321,7 +322,7 @@ public:
 							MeshBuilder.AddTriangle( Idx, Idx+3, Idx+2 );
 						}
 
-						MeshBuilder.GetMesh(FMatrix::Identity, GizmoRenderProxy, SDPG_World, true, false, false, ViewIndex, Collector, HitProxy);
+						MeshBuilder.GetMesh(FMatrix::Identity, GizmoRenderProxy, SDPG_World, true, false, true, ViewIndex, Collector, HitProxyId);
 					}
 
 					if (bHeightmapRendering)

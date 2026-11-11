@@ -395,17 +395,12 @@ struct HIKRetargetEditorChainProxy : public HHitProxy
 	FName TargetChainName;
 	
 	HIKRetargetEditorChainProxy(const FName& InTargetChainName)
-		: HHitProxy(HPP_World)
+		: HHitProxy(HPP_World, true)
 		, TargetChainName(InTargetChainName) {}
 
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 #endif

@@ -82,3 +82,8 @@ UE::StateStream::IStateStream* UStateStreamSubsystem::InternalGetStateStream(con
 	return StateStreamManager.IsValid() ? StateStreamManager->GetStreamPointer(InterfaceId) : nullptr;
 }
 
+bool UStateStreamSubsystem::HaveConsumersReachedLatestTick() const
+{
+	return !StateStreamManager.IsValid() || StateStreamManager->HaveConsumersReachedLatestTick();
+}
+

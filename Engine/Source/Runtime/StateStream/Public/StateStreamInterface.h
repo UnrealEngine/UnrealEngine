@@ -73,6 +73,13 @@ public:
 	/** Release the ticks interpolation no longer needs. Ends the frame: the next InterpolateFrameData starts a new one. */
 	virtual void GarbageCollectData() = 0;
 
+	/** Index of the oldest tick this proxy still retains, published by GarbageCollectData. Any thread. Equal to the newest
+	 *  published tick's index once a frame interpolated exactly at that tick and ended. */
+	virtual uint32 GetOldestRetainedTickIndex() const
+	{
+		return 0;
+	}
+
 	virtual ~IConsumerProxy() = default;
 };
 

@@ -1000,7 +1000,7 @@ bool FWidget::IsWidgetDisabled() const
 }
 
 HWidgetAxis::HWidgetAxis(EAxisList::Type InAxis, bool InbDisabled, EHitProxyPriority InHitProxy)
-	: HHitProxy(InHitProxy)
+	: HHitProxy(InHitProxy, true)
 	, Axis(InAxis)
 	, bDisabled(InbDisabled)
 {
@@ -1013,9 +1013,4 @@ EMouseCursor::Type HWidgetAxis::GetMouseCursor()
 		return EMouseCursor::SlashedCircle;
 	}
 	return EMouseCursor::CardinalCross;
-}
-
-bool HWidgetAxis::AlwaysAllowsTranslucentPrimitives() const
-{
-	return true;
 }

@@ -28,7 +28,12 @@ void FWaterQuadTreeBuilder::Init(const FBox2D& InWaterZoneBounds2D, const FIntPo
 
 void FWaterQuadTreeBuilder::AddWaterBody(const FWaterBody& WaterBody)
 {
+#if WITH_WATER_SELECTION_SUPPORT
+	FWaterBody& AddedWaterBody = WaterBodies.Add_GetRef(WaterBody);
+	AddedWaterBody.HitProxyId = AddedWaterBody.HitProxy ? AddedWaterBody.HitProxy->Id : FHitProxyId();
+#else
 	WaterBodies.Add(WaterBody);
+#endif // WITH_WATER_SELECTION_SUPPORT
 }
 
 bool FWaterQuadTreeBuilder::BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, const FVector2D& GridPosition) const
@@ -107,7 +112,7 @@ bool FWaterQuadTreeBuilder::BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, co
 		RenderData.BoundsMaxZ = WaterBody.Bounds.GetBox().Max.Z;
 		RenderData.WaterBodyType = static_cast<int8>(WaterBody.Type);
 #if WITH_WATER_SELECTION_SUPPORT
-		RenderData.HitProxy = WaterBody.HitProxy;
+		RenderData.HitProxyId = WaterBody.HitProxyId;
 		RenderData.bWaterBodySelected = WaterBody.bWaterBodySelected;
 #endif // WITH_WATER_SELECTION_SUPPORT
 
@@ -201,6 +206,14 @@ void FWaterQuadTreeBuilder::GatherHitProxies(TArray<TRefCountPtr<HHitProxy>>& Ou
 	for (const FWaterBody& WaterBody : WaterBodies)
 	{
 		OutHitProxies.Add(WaterBody.HitProxy);
+	}
+}
+
+void FWaterQuadTreeBuilder::ReleaseHitProxies()
+{
+	for (FWaterBody& WaterBody : WaterBodies)
+	{
+		WaterBody.HitProxy = nullptr;
 	}
 }
 #endif // WITH_WATER_SELECTION_SUPPORT

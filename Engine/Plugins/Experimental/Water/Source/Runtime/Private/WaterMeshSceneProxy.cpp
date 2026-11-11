@@ -168,6 +168,10 @@ FWaterMeshSceneProxy::FWaterMeshSceneProxy(UWaterMeshComponent* Component)
 	, WaterQuadTreeBuilder(Component->GetWaterQuadTreeBuilder())
 	, bIsLocalOnlyTessellationEnabled(Component->IsLocalOnlyTessellationEnabled())
 {
+#if WITH_WATER_SELECTION_SUPPORT
+	WaterQuadTreeBuilder.ReleaseHitProxies();
+#endif // WITH_WATER_SELECTION_SUPPORT
+
 	// Need to enable single pass GetDynamicMeshElements, as the function uses all Views together to compute visible water tiles
 	bSinglePassGDME = true;
 
@@ -1179,7 +1183,8 @@ bool FWaterMeshSceneProxy::HasSubprimitiveOcclusionQueries() const
 #if WITH_WATER_SELECTION_SUPPORT
 HHitProxy* FWaterMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies)
 {
-	WaterQuadTreeBuilder.GatherHitProxies(OutHitProxies);
+	// The proxy's own copy of the builder holds ids only.
+	CastChecked<UWaterMeshComponent>(Component)->GetWaterQuadTreeBuilder().GatherHitProxies(OutHitProxies);
 
 	// No default hit proxy.
 	return nullptr;
@@ -1393,9 +1398,9 @@ void FViewWaterQuadTree::BuildGPUQuadTree(FRDGBuilder& GraphBuilder)
 		{
 			FColor HitProxyColor = FColor(0, 0, 0, 0);
 #if WITH_WATER_SELECTION_SUPPORT
-			if (RenderData.HitProxy)
+			if (RenderData.HitProxyId.IsValid())
 			{
-				HitProxyColor = RenderData.HitProxy->Id.GetColor();
+				HitProxyColor = RenderData.HitProxyId.GetColor();
 				HitProxyColor.A = RenderData.bWaterBodySelected ? 255 : 0;
 			}
 #endif

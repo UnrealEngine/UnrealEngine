@@ -872,8 +872,8 @@ namespace EditorSceneExtensionImpl
 					{
 						if (Section.bSelected)
 						{
-							check(Section.HitProxy);
-							const uint32 HitProxyID = Section.HitProxy->Id.GetColor().ToPackedABGR();
+							check(Section.HitProxyId.IsValid());
+							const uint32 HitProxyID = Section.HitProxyId.GetColor().ToPackedABGR();
 							SelectionGroup.HitProxyIds.Add(HitProxyID);
 							SelectionGroup.OverlayColor = GetSelectionColor(GEngine->GetSelectedMaterialColor(), Section.bSelected, NaniteProxy->IsHovered());
 						}

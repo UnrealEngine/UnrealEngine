@@ -10,7 +10,6 @@
 #include "Math/Vector2D.h"
 #include "PrimitiveComponentId.h"
 #include "StateStream/Annotation/AnnotationEntity.h"
-#include "Templates/RefCounting.h"
 
 class UTexture2D;
 
@@ -71,8 +70,8 @@ namespace UE::StateStream::Annotation
 		/** Owning actor ids, for owner-only-see and owner-no-see. */
 		TArray<uint32> ActorOwners;
 
-		/** Created by the producer, of whatever hit proxy type it needs. */
-		TRefCountPtr<HHitProxy> HitProxy;
+		/** Id of a hit proxy the producer owns and releases with the entity; stream history outlives the entity and is torn down on the render thread. */
+		FHitProxyId HitProxyId;
 	};
 
 	/** A camera-facing icon at the transform's origin, scaled by the transform's maximum axis scale. */

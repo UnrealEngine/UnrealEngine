@@ -46,21 +46,23 @@ struct HActor : public HHitProxy
 	int32 MaterialIndex;
 
 	HActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent )
-		: Actor( InActor ) 
+		: HHitProxy( HPP_World, AlwaysAllowsTranslucentSelect( InPrimComponent ) )
+		, Actor( InActor )
 		, PrimComponent( InPrimComponent )
 		, SectionIndex( -1 )
 		, MaterialIndex( -1 )
 		{}
 
 	HActor(AActor* InActor, const UPrimitiveComponent* InPrimComponent, int32 InSectionIndex, int32 InMaterialIndex)
-		: Actor( InActor )
+		: HHitProxy( HPP_World, AlwaysAllowsTranslucentSelect( InPrimComponent ) )
+		, Actor( InActor )
 		, PrimComponent( InPrimComponent )
 		, SectionIndex(InSectionIndex)
 		, MaterialIndex( InMaterialIndex )
 		{}
 
-	HActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority) 
-		: HHitProxy( InPriority )
+	HActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority)
+		: HHitProxy( InPriority, AlwaysAllowsTranslucentSelect( InPrimComponent ) )
 		, Actor( InActor )
 		, PrimComponent( InPrimComponent )
 		, SectionIndex( -1 )
@@ -68,7 +70,7 @@ struct HActor : public HHitProxy
 		{}
 
 	HActor(AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority, int32 InSectionIndex, int32 InMaterialIndex)
-		: HHitProxy(InPriority)
+		: HHitProxy(InPriority, AlwaysAllowsTranslucentSelect(InPrimComponent))
 		, Actor(InActor)
 		, PrimComponent(InPrimComponent)
 		, SectionIndex(InSectionIndex)
@@ -78,7 +80,18 @@ struct HActor : public HHitProxy
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	ENGINE_API virtual EMouseCursor::Type GetMouseCursor() override;
 	ENGINE_API virtual FTypedElementHandle GetElementHandle() const override;
-	ENGINE_API bool AlwaysAllowsTranslucentPrimitives() const override;
+
+protected:
+	HActor(AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority, bool bInAlwaysAllowsTranslucentPrimitives)
+		: HHitProxy(InPriority, bInAlwaysAllowsTranslucentPrimitives)
+		, Actor(InActor)
+		, PrimComponent(InPrimComponent)
+		, SectionIndex(-1)
+		, MaterialIndex(-1)
+		{}
+
+private:
+	static ENGINE_API bool AlwaysAllowsTranslucentSelect(const UPrimitiveComponent* InPrimComponent);
 };
 
 //
@@ -124,16 +137,15 @@ struct HStaticMeshVert : public HHitProxy
 struct HTranslucentActor : public HActor
 {
 	DECLARE_HIT_PROXY( ENGINE_API )
-	HTranslucentActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent ) 
-		: HActor( InActor, InPrimComponent ) 
+	HTranslucentActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent )
+		: HActor( InActor, InPrimComponent, HPP_World, true )
 		{}
 
-	HTranslucentActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority) 
-		: HActor(InActor, InPrimComponent, InPriority)
+	HTranslucentActor( AActor* InActor, const UPrimitiveComponent* InPrimComponent, EHitProxyPriority InPriority)
+		: HActor(InActor, InPrimComponent, InPriority, true)
 		{}
 
 	ENGINE_API virtual EMouseCursor::Type GetMouseCursor() override;
-	ENGINE_API virtual bool AlwaysAllowsTranslucentPrimitives() const override;
 };
 
 

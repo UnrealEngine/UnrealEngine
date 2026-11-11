@@ -879,10 +879,7 @@ bool FHitProxyMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 			}
 		}
 
-		if (const HHitProxy* HitProxy = GetHitProxyById(HitProxyId))
-		{
-			bAddTranslucentPrimitive = HitProxy->AlwaysAllowsTranslucentPrimitives();
-		}
+		bAddTranslucentPrimitive = HitProxyId.AlwaysAllowsTranslucentPrimitives();
 	}
 
 	bool bResult = true;

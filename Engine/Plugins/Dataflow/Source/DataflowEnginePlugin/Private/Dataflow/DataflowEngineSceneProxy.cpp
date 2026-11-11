@@ -84,7 +84,7 @@ HHitProxy* FDataflowEngineSceneProxy::CreateHitProxies(UPrimitiveComponent* Comp
 	if (Facade.NumTriangles() > 0)
 	{
 		OutHitProxies.Add(new HDataflowDefault(Component->GetOwner(), Component));
-		LocalHitProxies.Add(OutHitProxies.Last());
+		LocalHitProxyIds.Add(OutHitProxies.Last()->Id);
 
 		const FDataflowSelectionState& State = DataflowComponent->GetSelectionState();
 		if (State.Mode == FDataflowSelectionState::EMode::DSS_Dataflow_Object)
@@ -96,8 +96,8 @@ HHitProxy* FDataflowEngineSceneProxy::CreateHitProxies(UPrimitiveComponent* Comp
 			for (int i = 0; i < NumGeom; i++)
 			{
 				OutHitProxies.Add(new HDataflowNode(Component->GetOwner(), Component, NodeName[i], i));
-				LocalHitProxies.Add(OutHitProxies.Last());
-				GeometryHitProxyIndex[i] = LocalHitProxies.Num() - 1;
+				LocalHitProxyIds.Add(OutHitProxies.Last()->Id);
+				GeometryHitProxyIndex[i] = LocalHitProxyIds.Num() - 1;
 			}
 		}
 		else if (State.Mode == FDataflowSelectionState::EMode::DSS_Dataflow_Vertex)
@@ -108,8 +108,8 @@ HHitProxy* FDataflowEngineSceneProxy::CreateHitProxies(UPrimitiveComponent* Comp
 			for (int i = 0; i < NumVerts; i++)
 			{
 				OutHitProxies.Add(new HDataflowVertex(Component->GetOwner(), Component, i));
-				LocalHitProxies.Add(OutHitProxies.Last());
-				VertexHitProxyIndex[i] = LocalHitProxies.Num() - 1;
+				LocalHitProxyIds.Add(OutHitProxies.Last()->Id);
+				VertexHitProxyIndex[i] = LocalHitProxyIds.Num() - 1;
 			}
 		}
 	}
@@ -289,11 +289,11 @@ void FDataflowEngineSceneProxy::GetMeshDynamicMeshElements(int32 ViewIndex, FMes
 #if WITH_EDITOR
 		if (State.Mode == FDataflowSelectionState::EMode::DSS_Dataflow_Object)
 		{
-			Mesh.BatchHitProxyId = LocalHitProxies[GeometryHitProxyIndex[MeshBatchData.GeomIndex]]->Id;
+			Mesh.BatchHitProxyId = LocalHitProxyIds[GeometryHitProxyIndex[MeshBatchData.GeomIndex]];
 		}
 		else
 		{
-			Mesh.BatchHitProxyId = LocalHitProxies[0]->Id;
+			Mesh.BatchHitProxyId = LocalHitProxyIds[0];
 		}
 #endif
 		Collector.AddMesh(ViewIndex, Mesh);
@@ -442,7 +442,7 @@ void FDataflowEngineSceneProxy::GetDynamicInstancedVertexMeshElements(int32 View
 				BatchElement.MaxVertexIndex = VertexBatchData.MaxVertexIndex;
 
 #if WITH_EDITOR
-				Mesh.BatchHitProxyId = LocalHitProxies[VertexHitProxyIndex[VertexBatchData.VertexIndex]]->Id;
+				Mesh.BatchHitProxyId = LocalHitProxyIds[VertexHitProxyIndex[VertexBatchData.VertexIndex]];
 #endif
 				Collector.AddMesh(ViewIndex, Mesh);
 			}

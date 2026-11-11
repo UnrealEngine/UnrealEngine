@@ -310,16 +310,11 @@ struct HIKRetargetEditorRootProxy : public HHitProxy
 	DECLARE_HIT_PROXY( IKRIG_API );
 	
 	HIKRetargetEditorRootProxy()
-		: HHitProxy(HPP_World){}
+		: HHitProxy(HPP_World, true){}
 
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 #endif

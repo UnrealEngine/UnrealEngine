@@ -197,7 +197,9 @@ void ULevelViewportClickSelection::OnBeginHover(const FInputDeviceRay& DevicePos
 
 bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
-	const TRefCountPtr<HHitProxy> LastProxy = GetHitProxyById(LastProxyId);
+	FEditorViewportClientBase* ClientBase = GetEditorViewportClient();
+	FViewport* Viewport = ClientBase ? ClientBase->Viewport : nullptr;
+	const TRefCountPtr<HHitProxy> LastProxy = Viewport ? Viewport->ResolveHitProxy(LastProxyId) : nullptr;
 	LastProxyId = FHitProxyId();
 
 	if (LastProxy.IsValid())

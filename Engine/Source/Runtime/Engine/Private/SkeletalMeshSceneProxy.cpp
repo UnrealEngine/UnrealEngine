@@ -596,8 +596,8 @@ HHitProxy* FSkeletalMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Compon
 					}
 
 					// Set the hitproxy.
-					check(LODSection.SectionElements[SectionIndex].HitProxy == NULL);
-					LODSection.SectionElements[SectionIndex].HitProxy = ActorHitProxy;
+					check(LODSection.SectionElements[SectionIndex].HitProxyId == FHitProxyId());
+					LODSection.SectionElements[SectionIndex].HitProxyId = ActorHitProxy->Id;
 					OutHitProxies.Add(ActorHitProxy);
 				}
 			}
@@ -656,7 +656,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 				#if WITH_EDITOR
 					if (GIsEditor)
 					{
-						PDI->SetHitProxy(SectionElementInfo.HitProxy);
+						PDI->SetHitProxy(SectionElementInfo.HitProxyId);
 					}
 				#endif // WITH_EDITOR
 
@@ -1153,7 +1153,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			FMeshBatchElement& BatchElement = Mesh.Elements[0];
 
 		#if WITH_EDITOR
-			Mesh.BatchHitProxyId = SectionElementInfo.HitProxy ? SectionElementInfo.HitProxy->Id : FHitProxyId();
+			Mesh.BatchHitProxyId = SectionElementInfo.HitProxyId;
 
 			if (bSectionSelected && bCanHighlightSelectedSections)
 			{

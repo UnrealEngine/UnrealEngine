@@ -345,7 +345,7 @@ HHitProxy* FGroomSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TA
 	{
 		FMaterialSection& Section = MaterialSections[SectionIndex];
 		HHitProxy* HitProxy = new ::HActor(Component->GetOwner(), Component, SectionIndex, SectionIndex);
-		Section.HitProxy = HitProxy;
+		Section.HitProxyId = HitProxy->Id;
 		OutHitProxies.Add(HitProxy);
 	}
 

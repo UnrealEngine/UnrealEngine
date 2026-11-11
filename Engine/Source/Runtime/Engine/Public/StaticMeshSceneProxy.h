@@ -231,8 +231,8 @@ protected:
 			/** True if this section should be rendered as selected (editor only). */
 			bool bSelected = false;
 
-			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
-			HHitProxy* HitProxy = nullptr;
+			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy id on each mesh. */
+			FHitProxyId HitProxyId;
 		#endif
 			
 			// The material index from the component. Used by the texture streaming accuracy viewmodes.

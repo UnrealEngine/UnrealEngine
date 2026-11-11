@@ -454,6 +454,42 @@ bool FStateStreamManager::OpenLaneTick(uint32 LaneId)
 	return true;
 }
 
+bool FStateStreamManager::HaveConsumersReachedLatestTick()
+{
+	// A fused close would leave sealed writes unpublished, which neither the newest published tick nor the watermark reflects,
+	// and the resume that follows clears bIsFused before a readback could look at it.
+	static_assert(!UE_STATESTREAM_ALLOW_TICK_FUSING, "Track whether the last close published, across the resume, before enabling tick fusing");
+
+	for (Private::FStateStreamLane& Lane : Lanes)
+	{
+		UE::TUniqueLock Lock(Lane.ConsumerLock);
+		for (const Private::FStreamSubscription& Subscription : Lane.Subscriptions)
+		{
+			if (!Subscription.Consumer)
+			{
+				continue;
+			}
+
+			const UE::StateStream::FPublishedProducerTick* Newest = Lane.NewestTicks.FindByPredicate(
+				[&Subscription](const UE::StateStream::FPublishedProducerTick& Entry) { return Entry.Stream == Subscription.Stream; });
+			if (!Newest || !Newest->Tick)
+			{
+				continue;
+			}
+
+			// GC leaves the consumer retaining only the ticks its last window needed, so a frame that interpolated exactly at the
+			// newest tick retains that tick alone.
+			if (Subscription.Stream->GetConsumerProxy(Subscription.ConsumerTypeId).GetOldestRetainedTickIndex() != Newest->Tick->TickIndex)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+#if UE_STATESTREAM_ALLOW_TICK_FUSING
+
 bool FStateStreamManager::FuseLaneTick(uint32 LaneId)
 {
 	check(LaneId < Private::MaxLanes);
@@ -509,6 +545,7 @@ bool FStateStreamManager::FuseLaneTick(uint32 LaneId)
 	}
 	return true;
 }
+#endif // UE_STATESTREAM_ALLOW_TICK_FUSING
 
 void FStateStreamManager::CloseLaneTick(uint32 LaneId, TArray<UE::StateStream::FPublishedProducerTick>&& Batch)
 {

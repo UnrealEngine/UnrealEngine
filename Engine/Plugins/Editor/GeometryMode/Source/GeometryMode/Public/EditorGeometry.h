@@ -342,7 +342,8 @@ struct HGeomPolyProxy : public HHitProxy
 	int32				PolyIndex;
 
 	HGeomPolyProxy(FGeomObjectPtr InGeomObject, int32 InPolyIndex):
-		HHitProxy(HPP_UI),
+		// Geometry mode does not function unless its hit proxies are always selectable.
+		HHitProxy(HPP_UI, true),
 		GeomObjectWeakPtr(InGeomObject),
 		PolyIndex(InPolyIndex)
 	{}
@@ -352,19 +353,6 @@ struct HGeomPolyProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	/**
-	 * Method that specifies whether the hit proxy *always* allows translucent primitives to be associated with it or not,
-	 * regardless of any other engine/editor setting. For example, if translucent selection was disabled, any hit proxies
-	 * returning true would still allow translucent selection. In this specific case, true is always returned because geometry
-	 * mode hit proxies always need to be selectable or geometry mode will not function correctly.
-	 *
-	 * @return	true if translucent primitives are always allowed with this hit proxy; false otherwise
-	 */
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 
@@ -380,7 +368,7 @@ struct HGeomEdgeProxy : public HHitProxy
 	int32				EdgeIndex;
 
 	HGeomEdgeProxy(FGeomObjectPtr InGeomObject, int32 InEdgeIndex):
-		HHitProxy(HPP_UI),
+		HHitProxy(HPP_UI, true),
 		GeomObjectWeakPtr(InGeomObject),
 		EdgeIndex(InEdgeIndex)
 	{}
@@ -390,19 +378,6 @@ struct HGeomEdgeProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	/**
-	 * Method that specifies whether the hit proxy *always* allows translucent primitives to be associated with it or not,
-	 * regardless of any other engine/editor setting. For example, if translucent selection was disabled, any hit proxies
-	 * returning true would still allow translucent selection. In this specific case, true is always returned because geometry
-	 * mode hit proxies always need to be selectable or geometry mode will not function correctly.
-	 *
-	 * @return	true if translucent primitives are always allowed with this hit proxy; false otherwise
-	 */
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 
@@ -419,7 +394,7 @@ struct HGeomVertexProxy : public HHitProxy
 	int32				VertexIndex;
 
 	HGeomVertexProxy(FGeomObjectPtr InGeomObject, int32 InVertexIndex):
-		HHitProxy(HPP_UI),
+		HHitProxy(HPP_UI, true),
 		GeomObjectWeakPtr(InGeomObject),
 		VertexIndex(InVertexIndex)
 	{}
@@ -429,18 +404,5 @@ struct HGeomVertexProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	/**
-	 * Method that specifies whether the hit proxy *always* allows translucent primitives to be associated with it or not,
-	 * regardless of any other engine/editor setting. For example, if translucent selection was disabled, any hit proxies
-	 *  returning true would still allow translucent selection. In this specific case, true is always returned because geometry
-	 * mode hit proxies always need to be selectable or geometry mode will not function correctly.
-	 *
-	 * @return	true if translucent primitives are always allowed with this hit proxy; false otherwise
-	 */
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };

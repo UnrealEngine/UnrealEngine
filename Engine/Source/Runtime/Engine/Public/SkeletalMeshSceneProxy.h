@@ -255,9 +255,6 @@ protected:
 		: Material( InMaterial )
 		, bEnableShadowCasting( bInEnableShadowCasting )
 		, UseMaterialIndex( InUseMaterialIndex )
-#if WITH_EDITOR
-		, HitProxy(NULL)
-#endif
 		, PerSectionOverlayMaterial(InPerSectionOverlayMaterial)
 		{}
 		
@@ -270,8 +267,8 @@ protected:
 		int32 UseMaterialIndex;
 
 #if WITH_EDITOR
-		/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
-		HHitProxy* HitProxy;
+		/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy id on each mesh. */
+		FHitProxyId HitProxyId;
 #endif
 
 		IMaterial* PerSectionOverlayMaterial;

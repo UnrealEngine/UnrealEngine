@@ -298,6 +298,7 @@ void FMassPrimitiveRenderStateHelper::DestroyRenderState(FMassDestroyRenderState
 		FMassDestroyRenderStateContext::DestroyProxy(Context, GetSceneProxy(), Scene);
 
 		PrimitiveSceneData.SceneProxy = nullptr;
+		PrimitiveSceneData.ReleaseHitProxies();
 
 		ProxyState = EProxyCreationState::None;
 

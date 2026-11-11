@@ -302,11 +302,6 @@ struct HTypeElementHandleHitProxy : public HHitProxy
 	int32 SectionIndex = -1;
 	int32 MaterialIndex = -1;
 
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return false;
-	}
-
 	/** Resolves through the entity manager, whose fragment storage is not synchronized, so call it from the game thread outside Mass processing. */
 	UE_API virtual FTypedElementHandle GetElementHandle() const override;
 

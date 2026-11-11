@@ -20,7 +20,7 @@ struct HPhysicsAssetEditorEdBoneProxy : public HHitProxy
 	int32							PrimIndex;
 
 	HPhysicsAssetEditorEdBoneProxy(int32 InBodyIndex, EAggCollisionShape::Type InPrimType, int32 InPrimIndex)
-		: HHitProxy(HPP_World)
+		: HHitProxy(HPP_World, true)
 		, BodyIndex(InBodyIndex)
 		, PrimType(InPrimType)
 		, PrimIndex(InPrimIndex) {}
@@ -28,11 +28,6 @@ struct HPhysicsAssetEditorEdBoneProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 
@@ -43,18 +38,13 @@ struct HPhysicsAssetEditorEdCoMProxy : public HHitProxy
 	int32							BodyIndex;
 
 	HPhysicsAssetEditorEdCoMProxy(const int32 InBodyIndex)
-		: HHitProxy(HPP_World)
+		: HHitProxy(HPP_World, true)
 		, BodyIndex(InBodyIndex)
 	{}
 
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 
@@ -65,17 +55,12 @@ struct HPhysicsAssetEditorEdConstraintProxy : public HHitProxy
 	int32							ConstraintIndex;
 
 	HPhysicsAssetEditorEdConstraintProxy(int32 InConstraintIndex)
-		: HHitProxy(HPP_Foreground)
+		: HHitProxy(HPP_Foreground, true)
 		, ConstraintIndex(InConstraintIndex) {}
 
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };
 
@@ -86,11 +71,6 @@ struct HPhysicsAssetEditorEdBoneNameProxy : public HHitProxy
 	int32			BoneIndex;
 
 	HPhysicsAssetEditorEdBoneNameProxy(int32 InBoneIndex)
-		: HHitProxy(HPP_Foreground)
+		: HHitProxy(HPP_Foreground, true)
 		, BoneIndex(InBoneIndex) {}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
-	}
 };

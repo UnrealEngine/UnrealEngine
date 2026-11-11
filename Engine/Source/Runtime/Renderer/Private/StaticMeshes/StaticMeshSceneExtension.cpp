@@ -358,20 +358,9 @@ public:
 	{}
 
 	// FStaticPrimitiveDrawInterface.
-	virtual void SetHitProxy(HHitProxy* HitProxy) final override
+	virtual void SetHitProxy(FHitProxyId HitProxyId) final override
 	{
-		CurrentHitProxy = HitProxy;
-
-		if (HitProxy)
-		{
-			// Only use static scene primitive hit proxies in the editor.
-			if (GIsEditor)
-			{
-				// Keep a reference to the hit proxy from the FPrimitiveSceneInfo, to ensure it isn't deleted while the static mesh still
-				// uses its id.
-				PrimitiveSceneInfo->HitProxies.Add(HitProxy);
-			}
-		}
+		CurrentHitProxyId = HitProxyId;
 	}
 
 	virtual void ReserveMemoryForMeshes(int32 MeshNum) override
@@ -397,7 +386,7 @@ public:
 			FStaticMeshBatch& StaticMesh = Entry.Meshes.Emplace_GetRef(
 				PrimitiveSceneInfo,
 				Mesh,
-				CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId()
+				CurrentHitProxyId
 			);
 
 			StaticMesh.PreparePrimitiveUniformBuffer(PrimitiveSceneProxy, FeatureLevel);
@@ -443,7 +432,7 @@ public:
 private:
 	FPrimitiveSceneInfo* PrimitiveSceneInfo;
 	FStaticMeshSceneExtension::FStaticMeshes& Entry;
-	TRefCountPtr<HHitProxy> CurrentHitProxy;
+	FHitProxyId CurrentHitProxyId;
 };
 
 void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
@@ -469,7 +458,7 @@ void FStaticMeshSceneExtension::AddStaticMeshes(FRHICommandListBase& RHICmdList)
 		UE::MaterialInstance::FScopedRenderProxyDependent DependencyScope(&Scene, SceneInfo);
 		// Cache the primitive's static mesh elements.
 		FBatchingSPDI BatchingSPDI(SceneInfo, Entry);
-		BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxy);
+		BatchingSPDI.SetHitProxy(SceneInfo->DefaultDynamicHitProxyId);
 		SceneInfo->Proxy->DrawStaticElements(&BatchingSPDI);
 		Entry.Meshes.Shrink();
 		Entry.Relevances.Shrink();

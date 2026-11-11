@@ -49,12 +49,19 @@ inline void FViewElementPDI::SetHitProxy(HHitProxy* HitProxy)
 {
 	// Change the current hit proxy.
 	CurrentHitProxy = HitProxy;
+	CurrentHitProxyId = HitProxy ? HitProxy->Id : FHitProxyId();
 
 	if(HitProxyConsumer && HitProxy)
 	{
 		// Notify the hit proxy consumer of the new hit proxy.
 		HitProxyConsumer->AddHitProxy(HitProxy);
 	}
+}
+
+inline void FViewElementPDI::SetHitProxy(FHitProxyId HitProxyId)
+{
+	CurrentHitProxy = nullptr;
+	CurrentHitProxyId = HitProxyId;
 }
 
 inline void FViewElementPDI::RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource)
@@ -104,7 +111,7 @@ inline void FViewElementPDI::DrawSprite(
 		SizeY,
 		Sprite,
 		Color,
-		CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId(),
+		CurrentHitProxyId,
 		U, UL, V, VL,
 		BlendMode,
 		OpacityMaskRefVal
@@ -134,7 +141,7 @@ inline void FViewElementPDI::DrawLine(
 		Start,
 		End,
 		Color,
-		CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId(),
+		CurrentHitProxyId,
 		Thickness,
 		DepthBias,
 		bScreenSpace
@@ -157,7 +164,7 @@ inline void FViewElementPDI::DrawTranslucentLine(
 		Start,
 		End,
 		Color,
-		CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId(),
+		CurrentHitProxyId,
 		Thickness,
 		DepthBias,
 		bScreenSpace
@@ -186,7 +193,7 @@ inline void FViewElementPDI::DrawPoint(
 		Position,
 		ScaledPointSize,
 		Color,
-		CurrentHitProxy ? CurrentHitProxy->Id : FHitProxyId()
+		CurrentHitProxyId
 	);
 }
 
@@ -248,9 +255,9 @@ inline int32 FViewElementPDI::DrawMesh(const FMeshBatch& Mesh)
 	{
 		uint8 DPGIndex = Mesh.DepthPriorityGroup;
 		FMeshBatch* NewMesh = new FMeshBatch(Mesh);
-		if( CurrentHitProxy != nullptr )
+		if (CurrentHitProxyId != FHitProxyId())
 		{
-			NewMesh->BatchHitProxyId = CurrentHitProxy->Id;
+			NewMesh->BatchHitProxyId = CurrentHitProxyId;
 		}
 
 		if (RecordedElements)

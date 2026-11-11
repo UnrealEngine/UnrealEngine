@@ -19,7 +19,7 @@ struct HIKRetargetEditorBoneProxy : public HHitProxy
 		const FName& InBoneName,
 		const int32 InBoneIndex,
 		ERetargetSourceOrTarget InSourceOrTarget)
-		: HHitProxy(HPP_World),
+		: HHitProxy(HPP_World, true),
 		BoneName(InBoneName),
 		BoneIndex(InBoneIndex),
 		SourceOrTarget(InSourceOrTarget){}
@@ -27,10 +27,5 @@ struct HIKRetargetEditorBoneProxy : public HHitProxy
 	virtual EMouseCursor::Type GetMouseCursor() override
 	{
 		return EMouseCursor::Crosshairs;
-	}
-
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override
-	{
-		return true;
 	}
 };

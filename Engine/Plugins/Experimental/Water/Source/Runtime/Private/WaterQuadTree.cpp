@@ -95,7 +95,7 @@ void FWaterQuadTree::FNode::AddNodeForRender(const FNodeData& InNodeData, const 
 
 #if WITH_WATER_SELECTION_SUPPORT
 	// Instance Hit Proxy ID
-	FLinearColor HitProxyColor = InWaterBodyRenderData.HitProxy->Id.GetColor().ReinterpretAsLinear();
+	FLinearColor HitProxyColor = InWaterBodyRenderData.HitProxyId.GetColor().ReinterpretAsLinear();
 	StagingData.Data[2].X = HitProxyColor.R;
 	StagingData.Data[2].Y = HitProxyColor.G;
 	StagingData.Data[2].Z = HitProxyColor.B;
@@ -885,16 +885,6 @@ bool FWaterQuadTree::QueryTileBoundsAtLocation(const FVector2D& InWorldLocationX
 	OutWorldBounds = FBox(ForceInit);
 	return false;
 }
-
-#if WITH_WATER_SELECTION_SUPPORT
-void FWaterQuadTree::GatherHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) const
-{
-	for(const FWaterBodyRenderData& WaterBodyRenderData : NodeData.WaterBodyRenderData)
-	{
-		OutHitProxies.Add(WaterBodyRenderData.HitProxy);
-	}
-}
-#endif //WITH_WATER_SELECTION_SUPPORT
 
 TArray<FBoxSphereBounds> FWaterQuadTree::ComputeNodeBounds(int32 MaxNumBounds, float OcclusionCullExpandBoundsAmountXY, bool bIncludeFarMeshTiles, int32* OutFarMeshOffset) const
 {

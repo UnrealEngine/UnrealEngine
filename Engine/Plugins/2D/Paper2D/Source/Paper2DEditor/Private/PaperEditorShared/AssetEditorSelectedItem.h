@@ -97,13 +97,12 @@ struct HSpriteSelectableObjectHitProxy : public HHitProxy
 	TSharedPtr<FSelectedItem> Data;
 
 	HSpriteSelectableObjectHitProxy(TSharedPtr<FSelectedItem> InData)
-		: HHitProxy(InData->IsBackgroundObject() ? HPP_World : HPP_UI)
+		: HHitProxy(InData->IsBackgroundObject() ? HPP_World : HPP_UI, true)
 		, Data(InData)
 	{
 	}
 
 	// HHitProxy interface
-	virtual bool AlwaysAllowsTranslucentPrimitives() const override { return true; }
 	virtual EMouseCursor::Type GetMouseCursor() override { return Data->GetMouseCursor(); }
 	// End of HHitProxy interface
 };

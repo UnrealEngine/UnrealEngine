@@ -102,12 +102,35 @@ public:
 	 */
 	ENGINE_API FColor GetColor() const;
 
+	/** True unless this is the default (none) or the invisible ID. */
+	bool IsValid() const
+	{
+		return Index != INDEX_NONE && Index != InvisibleIndex;
+	}
+
+	/**
+	 * Whether the hit proxy *always* allows translucent primitives to be associated with it, regardless of any other
+	 * engine/editor setting. Fixed when the hit proxy is constructed, so it can be read without the hit proxy object.
+	 * Carried beside the index, not in the color: the color bits pass through to the GPU untouched, and the editor
+	 * selection pass routes overlay colors through this type.
+	 */
+	bool AlwaysAllowsTranslucentPrimitives() const
+	{
+		return IsValid() && bAlwaysAllowsTranslucentPrimitives;
+	}
+
 	/**
 	 * Maps a hit proxy ID to its hit proxy.  If the ID doesn't map to a valid hit proxy, NULL is returned.
 	 * @param ID - The hit proxy ID to match.
 	 * @return The hit proxy with matching ID, or NULL if no match.
 	 */
 	friend ENGINE_API class HHitProxy* GetHitProxyById(FHitProxyId Id);
+
+	/**
+	 * As GetHitProxyById, but also returns null if the hit proxy was created after MaxCreationSerial (see GetHitProxyCreationSerial),
+	 * i.e., it reused the index of the hit proxy that was rendered.
+	 */
+	friend ENGINE_API class HHitProxy* GetHitProxyById(FHitProxyId Id, uint64 MaxCreationSerial);
 
 	friend bool operator==(FHitProxyId X, FHitProxyId Y)
 	{
@@ -120,13 +143,26 @@ public:
 	}
 
 private:
-	
+	static constexpr int32 InvisibleIndex = INDEX_NONE - 1;
+
+	/** The 24 bits of the index that reach the hit proxy buffer; the alpha byte of a read-back color is ignored. */
+	static constexpr int32 RenderedIndexMask = 0x00FFFFFF;
+
 	/** Initialization constructor. */
-	FHitProxyId(int32 InIndex): Index(InIndex) {}
+	FHitProxyId(int32 InIndex, bool bInAlwaysAllowsTranslucentPrimitives = false)
+		: Index(InIndex)
+		, bAlwaysAllowsTranslucentPrimitives(bInAlwaysAllowsTranslucentPrimitives)
+	{
+	}
 
 	/** A uniquely identifying index for the hit proxy. */
 	int32 Index;
+
+	bool bAlwaysAllowsTranslucentPrimitives = false;
 };
+
+/** The creation serial of the most recently created hit proxy. Hit proxies created later have greater serials. */
+ENGINE_API uint64 GetHitProxyCreationSerial();
 
 /**
  * Base class for detecting user-interface hits.
@@ -152,8 +188,16 @@ public:
 	/** The hit proxy's ID. */
 	FHitProxyId Id;
 
-	ENGINE_API HHitProxy(EHitProxyPriority InPriority = HPP_World);
-	HHitProxy(EHitProxyPriority InPriority, EHitProxyPriority InOrthoPriority);
+	/** A copy would share Id, so destroying it would unregister the original. */
+	UE_NONCOPYABLE(HHitProxy)
+
+	/** @param bInAlwaysAllowsTranslucentPrimitives - See FHitProxyId::AlwaysAllowsTranslucentPrimitives. */
+	ENGINE_API HHitProxy(EHitProxyPriority InPriority = HPP_World, bool bInAlwaysAllowsTranslucentPrimitives = false);
+	HHitProxy(EHitProxyPriority InPriority, EHitProxyPriority InOrthoPriority, bool bInAlwaysAllowsTranslucentPrimitives = false);
+
+	/**
+	 * Must run on the game thread. 
+	 */
 	ENGINE_API virtual ~HHitProxy();
 	virtual void AddReferencedObjects( FReferenceCollector& Collector ) {}
 
@@ -168,24 +212,12 @@ public:
 	ENGINE_API virtual EMouseCursor::Type GetMouseCursor();
 
 	/**
-	 * Method that specifies whether the hit proxy *always* allows translucent primitives to be associated with it or not,
-	 * regardless of any other engine/editor setting. For example, if translucent selection was disabled, any hit proxies
-	 * returning true would still allow translucent selection.
-	 *
-	 * @return	true if translucent primitives are always allowed with this hit proxy; false otherwise
-	 */
-	virtual bool AlwaysAllowsTranslucentPrimitives() const
-	{
-		return false;
-	}
-
-	/**
 	 * Get the element handle associated with this hit proxy, if any.
 	 */
 	ENGINE_API virtual FTypedElementHandle GetElementHandle() const;
 
 private:
-	void InitHitProxy();
+	void InitHitProxy(bool bInAlwaysAllowsTranslucentPrimitives);
 };
 
 // Dynamically cast a HHitProxy object type-safely.

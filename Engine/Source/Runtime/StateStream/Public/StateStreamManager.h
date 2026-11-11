@@ -19,6 +19,12 @@
 #define UE_STATESTREAM_DEBUG !UE_BUILD_SHIPPING
 #endif
 
+/** Tick fusing (FStateStreamManager::FuseLaneTick) folds writes past the retained-tick cap into the still-open tick. Off: a
+ *  consumer that runs every frame never reaches the cap, and readbacks such as hit proxies rely on every seal publishing. */
+#ifndef UE_STATESTREAM_ALLOW_TICK_FUSING
+#define UE_STATESTREAM_ALLOW_TICK_FUSING 0
+#endif
+
 STATESTREAM_API DECLARE_LOG_CATEGORY_EXTERN(LogStateStream, Log, All);
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(STATESTREAM_API, StateStream);
@@ -58,9 +64,11 @@ public:
 	 *  a fused tick, whose streams are still open. */
 	[[nodiscard]] UE_API bool OpenLaneTick(uint32 LaneId);
 
+#if UE_STATESTREAM_ALLOW_TICK_FUSING
 	/** Instead of closing, keep the lane's tick open when one of its streams is at its retained-tick cap, so
 	 *  memory stays bounded while nothing collects. Returns true when fused; the caller then skips the close. */
 	[[nodiscard]] UE_API bool FuseLaneTick(uint32 LaneId);
+#endif
 
 	/** Close this lane's tick and hand each consumer the part of Batch on the streams it reads, under
 	 *  ConsumerLock so none can be destroyed between being chosen and being called. */
@@ -116,6 +124,11 @@ public:
 
 	/** Fetch the state stream for this id, or null until its producer writes it here */
 	UE_API IStateStream* GetStreamPointer(uint32 TypeId);
+
+	/** Debug: true when every subscribed consumer's last frame interpolated each of its streams exactly at the latest
+	 *  sealed tick and ended, judged by the retained-tick watermark its GC publishes. Readbacks assert this after their
+	 *  flush, since their pixels are decoded against the producer's current state. Any thread. */
+	UE_API bool HaveConsumersReachedLatestTick();
 
 private:
 

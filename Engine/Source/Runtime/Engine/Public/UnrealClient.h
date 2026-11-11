@@ -536,7 +536,13 @@ public:
 	 * If the hit proxies are not cached, this will call ViewportClient->Draw with a hit-testing canvas.
 	 */
 	ENGINE_API void EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHitProxy*)> InCallback);
-	
+
+	/**
+	 * Maps an ID read back from the hit proxy map to its hit proxy. Returns null if the hit proxy is gone, or if it was created
+	 * after the hit proxy map was rendered and so reused the index of the one that was rendered.
+	 */
+	ENGINE_API HHitProxy* ResolveHitProxy(FHitProxyId HitProxyId) const;
+
 	/**
 	 * Retrieves the interface to the viewport's frame, if it has one.
 	 * @return The viewport's frame interface.
@@ -744,6 +750,17 @@ protected:
 		const FTextureRHIRef& GetHitProxyTexture(void) const		{ return RenderTargetTextureRHI; }
 		const FTextureRHIRef& GetHitProxyCPUTexture(void) const		{ return HitProxyCPUTexture; }
 
+		void SetRenderSerial(uint64 InRenderSerial)
+		{
+			RenderSerial = InRenderSerial;
+		}
+
+		/** The hit proxy creation serial when the map was last rendered, see GetHitProxyCreationSerial. */
+		uint64 GetRenderSerial() const
+		{
+			return RenderSerial;
+		}
+
 	private:
 
 		/** The width of the hit proxy map. */
@@ -751,6 +768,8 @@ protected:
 
 		/** The height of the hit proxy map. */
 		uint32 SizeY;
+
+		uint64 RenderSerial = 0;
 
 		/** References to the hit proxies cached by the hit proxy map. */
 		TArray<TRefCountPtr<HHitProxy> > HitProxies;

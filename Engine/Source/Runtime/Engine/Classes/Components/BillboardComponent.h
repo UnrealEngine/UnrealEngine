@@ -111,6 +111,11 @@ class UBillboardComponent : public UPrimitiveComponent
 private:
 	/** Valid while the sprite renders as an annotation, decided per render state creation; the scene proxy is not created then. */
 	UE::StateStream::Annotation::FAnnotationHandle AnnotationHandle;
+
+#if WITH_EDITOR
+	/** The hit proxy the annotation draws with, released with the annotation entity rather than with stream history. */
+	TRefCountPtr<HHitProxy> AnnotationHitProxy;
+#endif
 };
 
 

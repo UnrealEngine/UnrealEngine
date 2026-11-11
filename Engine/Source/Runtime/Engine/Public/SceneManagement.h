@@ -1307,7 +1307,8 @@ class FStaticPrimitiveDrawInterface
 public:
 	virtual ~FStaticPrimitiveDrawInterface() = default;
 
-	virtual void SetHitProxy(HHitProxy* HitProxy) = 0;
+	/** Static meshes are cached on the render thread, so they hold the id only; the primitive's hit proxies are owned by its FPrimitiveSceneInfoData. */
+	virtual void SetHitProxy(FHitProxyId HitProxyId) = 0;
 
 	/**
 	  * Reserve memory for specified number of meshes in order to minimize number of allocations inside DrawMesh.
@@ -1331,6 +1332,7 @@ public:
 	ENGINE_API ~TSimpleElementCollector();
 
 	ENGINE_API virtual void SetHitProxy(HHitProxy* HitProxy) override;
+	ENGINE_API virtual void SetHitProxy(FHitProxyId InHitProxyId) override;
 	virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased = false, bool bThickLines = false) override {}
 
 	ENGINE_API virtual void DrawSprite(

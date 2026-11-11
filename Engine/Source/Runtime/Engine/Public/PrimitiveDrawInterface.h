@@ -5,6 +5,7 @@
 #include "Math/MathFwd.h"
 
 class FDynamicPrimitiveResource;
+class FHitProxyId;
 class FSceneView;
 class FTexture;
 class HHitProxy;
@@ -30,6 +31,9 @@ public:
 
 	virtual bool IsHitTesting() = 0;
 	virtual void SetHitProxy(HHitProxy* HitProxy) = 0;
+
+	/** For hit proxies owned elsewhere, e.g. by the primitive's game thread owner when drawing on the render thread. Takes no reference. */
+	virtual void SetHitProxy(FHitProxyId HitProxyId) = 0;
 
 	virtual void RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource) = 0;
 

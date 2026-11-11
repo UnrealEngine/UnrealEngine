@@ -9,11 +9,6 @@
 
 IMPLEMENT_HIT_PROXY(HEntityComponentHitProxy, HHitProxy);
 
-bool HEntityComponentHitProxy::AlwaysAllowsTranslucentPrimitives() const
-{
-	return false;
-}
-
 FTypedElementHandle HEntityComponentHitProxy::GetElementHandle() const
 {
 #if WITH_EDITOR

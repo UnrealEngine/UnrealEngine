@@ -438,11 +438,11 @@ namespace UE::BillboardAnnotation
 		return EditorState;
 	}
 
-	static FOwnerComponent MakeBillboardOwner(const UBillboardComponent& Billboard, HHitProxy* HitProxy)
+	static FOwnerComponent MakeBillboardOwner(const UBillboardComponent& Billboard, const FHitProxyId HitProxyId)
 	{
 		FOwnerComponent OwnerComponent;
 		OwnerComponent.OwnerPrimitiveId = Billboard.GetPrimitiveSceneId();
-		OwnerComponent.HitProxy = HitProxy;
+		OwnerComponent.HitProxyId = HitProxyId;
 
 		if (Billboard.bOnlyOwnerSee || Billboard.bOwnerNoSee)
 		{
@@ -479,19 +479,23 @@ FPrimitiveSceneProxy* UBillboardComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	HHitProxy* HitProxy = nullptr;
-	TArray<TRefCountPtr<HHitProxy>> HitProxies;
+	FHitProxyId HitProxyId;
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		HitProxy = GetPrimitiveComponentInterface()->CreatePrimitiveHitProxies(HitProxies);
+		TArray<TRefCountPtr<HHitProxy>> HitProxies;
+		AnnotationHitProxy = GetPrimitiveComponentInterface()->CreatePrimitiveHitProxies(HitProxies);
+		if (AnnotationHitProxy)
+		{
+			HitProxyId = AnnotationHitProxy->Id;
+		}
 	}
 #endif
 
 	AnnotationHandle.SetComponentData(FTransformComponent{ GetComponentTransform() });
 	AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardVisibility(*this));
 	AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardEditorState(*this));
-	AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardOwner(*this, HitProxy));
+	AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardOwner(*this, HitProxyId));
 	AnnotationHandle.SetComponentData(UE::BillboardAnnotation::MakeBillboardSprite(*this));
 	return nullptr;
 }
@@ -517,6 +521,9 @@ void UBillboardComponent::DestroyRenderState_Concurrent()
 	{
 		AnnotationHandle.ReleaseEntityData();
 	}
+#if WITH_EDITOR
+	AnnotationHitProxy.SafeRelease();
+#endif
 	Super::DestroyRenderState_Concurrent();
 }
 

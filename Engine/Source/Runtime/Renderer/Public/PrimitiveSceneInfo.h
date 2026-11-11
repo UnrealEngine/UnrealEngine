@@ -124,12 +124,6 @@ public:
 	/** The sphere radius to use for per instance GPU Lodding. Will be 0.f if GPU LOD isn't enabled on this primitive. */
 	float GpuLodInstanceRadius;
 
-	/** The hit proxies used by the primitive. */
-	TArray<TRefCountPtr<HHitProxy> > HitProxies;
-
-	/** The hit proxy which is used to represent the primitive's dynamic elements. */
-	HHitProxy* DefaultDynamicHitProxy;
-
 	/** The ID of the hit proxy which is used to represent the primitive's dynamic elements. */
 	FHitProxyId DefaultDynamicHitProxyId;
 

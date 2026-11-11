@@ -4,6 +4,7 @@
 
 #if WITH_EDITOR
 
+#include "HitProxies.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
 #include "Misc/NotNull.h"
@@ -125,6 +126,9 @@ private:
 
 	/** Valid while the icon renders as an annotation instead of a proxy, decided at each render state creation. */
 	UE::StateStream::Annotation::FAnnotationHandle AnnotationHandle;
+
+	/** The hit proxy the annotation draws with, released with the annotation entity rather than with stream history. */
+	TRefCountPtr<HHitProxy> AnnotationHitProxy;
 };
 
 #endif // WITH_EDITOR

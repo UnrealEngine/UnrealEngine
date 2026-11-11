@@ -43,7 +43,9 @@
 #include "RHIUtilities.h"
 #include "RHIFramePacing.h"
 #include "Engine/CoreSettings.h"
+#include "Engine/World.h"
 #include "RenderTimer.h"
+#include "StateStream/StateStreamSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 
@@ -2024,6 +2026,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const bool bIsRenderingStereo = GEngine->IsStereoscopic3D( this );
 
 	bool bFetchHitProxyBytes = !bIsRenderingStereo && ( !bHitProxiesCached || (SizeY*SizeX) != CachedHitProxyData.Num() );
+	bool bRenderedHitProxies = false;
 
 	if (bIsRenderingStereo)
 	{
@@ -2063,6 +2066,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		Canvas.Flush_GameThread();
 
+		HitProxyMap.SetRenderSerial(GetHitProxyCreationSerial());
+
 		//Resolve surface to texture.
 		FHitProxyMap* HitProxyMapPtr = &HitProxyMap;
 		ENQUEUE_RENDER_COMMAND(UpdateHitProxyRTCommand)(
@@ -2075,6 +2080,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Cache the hit proxies for the next GetHitProxyMap call.
 		bHitProxiesCached = true;
+		bRenderedHitProxies = true;
 	}
 
 	if (bFetchHitProxyBytes)
@@ -2106,6 +2112,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				);
 			});
 		FlushRenderingCommands();
+
+#if DO_CHECK
+		// The pixels are resolved against the registry as it is now, so the render must have drawn the state stream tick sealed for
+		// it: that seal must have published (no fused lane) and the flush must have carried the consumer to it.
+		if (bRenderedHitProxies)
+		{
+			if (const UWorld* ReadbackWorld = ViewportClientPtr->GetWorld())
+			{
+				if (const UStateStreamSubsystem* StateStreamSubsystem = ReadbackWorld->GetSubsystem<UStateStreamSubsystem>())
+				{
+					checkf(StateStreamSubsystem->HaveConsumersReachedLatestTick(), TEXT("Hit proxy readback rendered a state stream snapshot older than the tick sealed for it"));
+				}
+			}
+		}
+#endif
 	}
 
 	return CachedHitProxyData;
@@ -2132,9 +2153,14 @@ void FViewport::GetHitProxyMap(FIntRect InRect,TArray<HHitProxy*>& OutMap)
 		for(int32 X = InRect.Min.X ;X < InRect.Max.X; X++)
 		{
 			FHitProxyId HitProxyId(SourceData[X]);
-			OutMap.Add(GetHitProxyById(HitProxyId));
+			OutMap.Add(ResolveHitProxy(HitProxyId));
 		}
 	}
+}
+
+HHitProxy* FViewport::ResolveHitProxy(FHitProxyId HitProxyId) const
+{
+	return GetHitProxyById(HitProxyId, HitProxyMap.GetRenderSerial());
 }
 
 HHitProxy* FViewport::GetHitProxy(int32 X, int32 Y)
@@ -2259,7 +2285,7 @@ void FViewport::EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHi
 		for (int32 X = InRect.Min.X; X < InRect.Max.X; X = X < InRect.Max.X-1 ? FMath::Min(InRect.Max.X-1, X+Step) : ++X)
 		{
 			FHitProxyId HitProxyId(SourceData[X]);
-			HHitProxy* HitProxy = GetHitProxyById(HitProxyId);
+			HHitProxy* HitProxy = ResolveHitProxy(HitProxyId);
 
 			if (HitProxy && !InCallback(HitProxy))
 			{
