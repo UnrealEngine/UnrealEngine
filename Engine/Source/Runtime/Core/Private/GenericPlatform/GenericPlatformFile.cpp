@@ -35,6 +35,11 @@ bool FPakFileExt::IsOnDemandContainerToc(const TCHAR* Filename)
 	return FStringView(Filename).EndsWith(OnDemandContainerToc, ESearchCase::IgnoreCase);
 }
 
+bool FPakFileExt::IsContainerTocPatch(const TCHAR* Filename)
+{
+	return FStringView(Filename).EndsWith(TEXTVIEW("_P.utoc"), ESearchCase::IgnoreCase);
+}
+
 class FGenericBaseRequest;
 class FGenericAsyncReadFileHandle;
 
