@@ -33,6 +33,7 @@ protected:
 	UE_API virtual bool ApplyAsset(UUAFComponent* InComponent, UObject* InAsset) const;
 
 	// Destroys the preview and builds it again at once, which spawns the preview actors.
+	// An open transaction does not record the preview, so an undo does not restore an old preview actor.
 	// Call it after a change to what ApplyAsset produces, when no compile announces the change.
 	// Call it only between OnEnter and OnExit.
 	// Outside them, it logs a warning and builds nothing.
