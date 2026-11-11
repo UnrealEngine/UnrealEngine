@@ -167,6 +167,10 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 		OutFunctions.Add(Sig);
 	}
 
+	// Add functions take IndexPos from UnitToFloatIndex and bin by floor(IndexPos):
+	// cell j holds the particles between the centers of cells j and j+1.
+	// Queries must use the same index function as the add.
+
 	// AddParticle(Enabled, IndexPos, ParticleIndex, AcquireTag) -> Success
 	{
 		FNiagaraFunctionSignature Sig;
@@ -210,7 +214,7 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 
 	// AddParticleToOverlappedCells(Enabled, IndexPos, ParticleIndex, AcquireTag) -> Success
 	// Writes the particle to all 8 cells in the 2x2x2 positive neighborhood from floor(IndexPos).
-	// For asymmetric gather (P2G rasterization with trilinear kernel). Requires MaxCellsPerParticle >= 8.
+	// For P2G rasterization with a single-cell gather. Requires MaxCellsPerParticle >= 8.
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = AddParticleToOverlappedCellsFunctionName;
@@ -231,7 +235,7 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 	}
 
 	// AddParticleToNeighborCells(Enabled, IndexPos, ParticleIndex, AcquireTag) -> Success
-	// Writes the particle to all 27 cells in the 3x3x3 neighborhood centered on round(IndexPos).
+	// Writes the particle to all 27 cells in the 3x3x3 neighborhood centered on floor(IndexPos).
 	// For symmetric bilateral queries (PBD constraints) with single-cell query. Requires MaxCellsPerParticle >= 27.
 	{
 		FNiagaraFunctionSignature Sig;
@@ -289,9 +293,8 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 	}
 
 	// UnitToCellCornerFloatIndex(Unit) -> Index
-	// Like UnitToFloatIndex but without the -0.5 center offset.
-	// Returns indices where cell boundaries align with integers, suitable for floor()-based cell assignment.
-	// Use with AddParticle (which uses floor) for correct -1 to 0 asymmetric gather in P2G rasterization.
+	// Like UnitToFloatIndex but without the -0.5 center offset, so floor() gives the containing cell.
+	// Not for the Add functions: it shifts their cells by half a cell.
 	{
 		FNiagaraFunctionSignature Sig;
 		Sig.Name = UnitToCellCornerFloatIndexFunctionName;
@@ -425,8 +428,7 @@ bool UNiagaraDataInterfaceNeighborQuery::GetFunctionHLSL(const FNiagaraDataInter
 		return true;
 	}
 
-	// UnitToCellCornerFloatIndex — like UnitToFloatIndex but without the -0.5 center offset.
-	// Cell boundaries land on integers so floor() gives the correct cell index.
+	// UnitToCellCornerFloatIndex: like UnitToFloatIndex but without the -0.5 center offset.
 	if (FunctionInfo.DefinitionName == UnitToCellCornerFloatIndexFunctionName)
 	{
 		static const TCHAR* FormatSample = TEXT(R"(

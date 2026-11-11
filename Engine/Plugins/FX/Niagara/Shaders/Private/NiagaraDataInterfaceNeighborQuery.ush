@@ -56,7 +56,7 @@ Buffer<int>		{ParameterName}_AcquireTagList;
 #define NQ_DIST_MAX  ((1 << NQ_DIST_BITS) - 2)  // highest valid quantized value (e.g. 62 when NQ_DIST_BITS=6)
 
 // Quantize squared distance from IndexPos to CellCoord (NQ index-space units) → [0, NQ_DIST_MAX].
-// 0.75 = (sqrt(3)/2)^2 = squared half-diagonal of a unit NQ cell (max for round-based assignment).
+// 3 = squared diagonal of a unit NQ cell (max for floor-based assignment).
 // Squared distance avoids sqrt; monotonic so sort order is preserved.
 // Multi-cell variants may exceed this; they saturate to NQ_DIST_MAX, sorting last — correct.
 uint ComputeNQSqDistQuantized_{ParameterName}(float3 IndexPos, int3 CellCoord)
@@ -105,6 +105,8 @@ void MaxCellsPerParticle_{ParameterName}(out int OutMaxCellsPerParticle)
 
 /* -----------------------------------------------------------------
  * Write functions (output stage — pass 1 cell assignment)
+ * IndexPos is from UnitToFloatIndex; cells are floor(IndexPos), so cell j
+ * holds the particles between the centers of cells j and j+1.
  * -----------------------------------------------------------------
  */
 
