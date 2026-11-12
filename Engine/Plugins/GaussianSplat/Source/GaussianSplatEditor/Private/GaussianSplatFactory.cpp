@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GaussianSplatFactory.h"
+#include "GaussianSplatAnalytics.h"
 #include "GaussianSplatImportOptions.h"
 #include "GaussianSplatImportValidation.h"
 #include "GaussianSplat.h"
@@ -17,6 +18,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Editor.h"
@@ -810,16 +812,27 @@ UGaussianSplatFactory::UGaussianSplatFactory(const FObjectInitializer& ObjectIni
 
 UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
 {
+	const UGaussianSplatImportOptions* Options = ImportOptions ? ImportOptions.Get() : GetDefault<UGaussianSplatImportOptions>();
+	GaussianSplatAnalytics::FImportEvent Event(GaussianSplatAnalytics::EImportOperation::Import, Type, *Options);
+	return ImportBuffer(InClass, InParent, InName, Flags, GetCurrentFilename(), Type, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn, Event);
+}
+
+UObject* UGaussianSplatFactory::ImportBuffer(
+	UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags,
+	const FString& Filename, const FString& Extension, TConstArrayView64<uint8> Buffer,
+	FFeedbackContext* Warn, GaussianSplatAnalytics::FImportEvent& Event
+)
+{
 	const double StartSeconds = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
 	{
-		const double DurationSections = FPlatformTime::Seconds() - StartSeconds;
-		UE_LOGF(LogTemp, Log, "Splat import took %f seconds", DurationSections);
+		Event.ImportDurationMs = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
+		UE_LOGF(LogTemp, Log, "Splat import took %f seconds", Event.ImportDurationMs / 1000.0);
 	};
 
 	UGaussianSplat* SplatData = NewObject<UGaussianSplat>(InParent, InClass, InName, Flags);
 
-	SplatData->GetAssetImportData()->Update(GetCurrentFilename());
+	SplatData->GetAssetImportData()->Update(Filename);
 
 	const UGaussianSplatImportOptions* Options = ImportOptions ? ImportOptions.Get() : GetDefault<UGaussianSplatImportOptions>();
 
@@ -827,9 +840,9 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 	FGaussianSplatBuilder SplatBuilder;
 	EGaussianSplatImportCoordinateSpace FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::None;
 
-	if (Type == FString(TEXT("spz")))
+	if (Extension.Equals(TEXT("spz"), ESearchCase::IgnoreCase))
 	{
-		if (GaussianSplatFactoryPrivate::ReadSPZFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
+		if (GaussianSplatFactoryPrivate::ReadSPZFile(Options, SplatBuilder, Buffer, Warn) == false)
 		{
 			Warn->Logf(ELogVerbosity::Warning, TEXT("Failed to import SPZ file"));
 			return nullptr;
@@ -837,13 +850,17 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 		FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::RH_RUB;
 	}
 	// PLY format
-	else if (Type == FString(TEXT("ply")))
+	else if (Extension.Equals(TEXT("ply"), ESearchCase::IgnoreCase))
 	{
-		if (GaussianSplatFactoryPrivate::ReadPLYFile(Options, SplatBuilder, MakeArrayView64(Buffer, BufferEnd - Buffer), Warn) == false)
+		if (GaussianSplatFactoryPrivate::ReadPLYFile(Options, SplatBuilder, Buffer, Warn) == false)
 		{
 			return nullptr;
 		}
 		FormatCoordinateSpace = EGaussianSplatImportCoordinateSpace::RH_RDF;
+	}
+	else
+	{
+		return nullptr;
 	}
 
 	// Calculate the bounds and set the data if it's valid a failure here is unlikely
@@ -862,6 +879,7 @@ UObject* UGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* In
 	{
 		GaussianSplat::SortMortonOrder(SplatBuilder);
 		SplatData->SetData(SplatBuilder);
+		Event.SetSuccess(*SplatData);
 		return SplatData;
 	}
 
@@ -897,6 +915,10 @@ EReimportResult::Type UGaussianSplatFactory::Reimport(UObject* InObject)
 	}
 
 	const FString Filename = SplatData->GetAssetImportData()->GetFirstFilename();
+	const UGaussianSplatImportOptions* Options = ImportOptions ? ImportOptions.Get() : GetDefault<UGaussianSplatImportOptions>();
+	GaussianSplatAnalytics::FImportEvent Event(
+		GaussianSplatAnalytics::EImportOperation::Reimport, FPaths::GetExtension(Filename), *Options
+	);
 	if (Filename.IsEmpty() || !FPaths::FileExists(Filename))
 	{
 		return EReimportResult::Failed;
@@ -905,13 +927,9 @@ EReimportResult::Type UGaussianSplatFactory::Reimport(UObject* InObject)
 	TArray<uint8> Data;
 	if (FFileHelper::LoadFileToArray(Data, *Filename))
 	{
-		const uint8* Buffer = Data.GetData();
-		const uint8* BufferEnd = Buffer + Data.Num();
-
-		if (FactoryCreateBinary(SplatData->GetClass(), SplatData->GetOuter(), SplatData->GetFName(), SplatData->GetFlags(), nullptr, *FPaths::GetExtension(Filename), Buffer, BufferEnd, GWarn))
+		if (ImportBuffer(SplatData->GetClass(), SplatData->GetOuter(), SplatData->GetFName(), SplatData->GetFlags(),
+			Filename, FPaths::GetExtension(Filename), Data, GWarn, Event))
 		{
-			SplatData->GetAssetImportData()->Update(Filename);
-
 			return EReimportResult::Succeeded;
 		}
 	}

@@ -43,8 +43,10 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"AdvancedPreviewScene",
+					"Analytics",
 					"EditorViewport",
 					"InputCore",
+					"TypedElementFramework",
 					"ToolMenus"
 				}
 			);
