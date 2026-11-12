@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -68,17 +69,13 @@ namespace UBACloud.Tests
 			Assert.AreEqual(0, offenders.Length, string.Join(", ", offenders));
 		}
 
+		static string SourceDir([CallerFilePath] string thisFile = "")
+			=> Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "UBACloud");
+
 		[TestMethod]
 		public void Sdk_namespaces_only_under_Providers()
 		{
-			DirectoryInfo? root = new DirectoryInfo(AppContext.BaseDirectory);
-			while (root != null && !File.Exists(Path.Combine(root.FullName, "UBACloud.sln")))
-			{
-				root = root.Parent;
-			}
-			Assert.IsNotNull(root, "UBACloud.sln not found above the test binary");
-
-			string source = Path.Combine(root.FullName, "UBACloud");
+			string source = SourceDir();
 			Regex sdkUsing = new Regex(@"^\s*using\s+(Google|Amazon|Azure)\.", RegexOptions.Multiline);
 			Regex allowed = new Regex(@"[\\/]Providers[\\/](Gcp|Aws|Azure)[\\/]");
 
