@@ -52,7 +52,7 @@
 
 TAutoConsoleVariable<bool> CVarShowEntitySpreadsheetMenu(
 	TEXT("EntityEditor.EnableEntitySpreadsheet"),
-	false,
+	true,
 	TEXT("When true, shows the 'Edit Selection in Spreadsheet' entry in the actor/outliner/prefab editor context menus."));
 
 namespace UE::EntityEditor
