@@ -134,7 +134,7 @@ namespace FPackedMeshEditorTests
 		 */
 		void UseNewMapWorld()
 		{
-			const FString PackageName = FString::Printf(TEXT("/Temp/PackedMeshEditorTests/Map_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			const FString PackageName = FString::Printf(TEXT("/Temp/PackedMeshEditorTests/Map_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 			MapFilename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetMapPackageExtension());
 			MapPackage = CreatePackage(*PackageName);
 			MapPackage->MarkAsFullyLoaded();
@@ -196,7 +196,7 @@ namespace FPackedMeshEditorTests
 		/** A standalone packed mesh of two cubes in its own /Temp package, as prefab conversion would produce; AfterEach unloads it through ForceDeleteObjects on AssetsToDelete rather than through RF_Transient. */
 		UPackedMesh* MakeStandalonePackedMesh()
 		{
-			const FString Name = FString::Printf(TEXT("PackedMeshEditorTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+			const FString Name = FString::Printf(TEXT("PackedMeshEditorTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 			UPackage* Package = CreatePackage(*(TEXT("/Temp/PackedMeshEditorTests/") + Name));
 			FPackedMeshBuildInput Input;
 			for (int32 Index = 0; Index < 2; ++Index)
