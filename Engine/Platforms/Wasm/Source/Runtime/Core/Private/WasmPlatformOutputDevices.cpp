@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// A fatal error prints the message and the call stack, then the harness marker
-// `HARNESS ABORT <message>`, then aborts. The log file's name: one no other instance of the page holds.
+// A fatal error writes its crash context for the page's crash report (WasmPlatformCrashContext.cpp), prints the message and
+// the call stack, then the harness marker `HARNESS ABORT <message>`, then aborts. The log file's name: one no other instance
+// of the page holds.
 
 #include "WasmPlatformOutputDevices.h"
+#include "WasmPlatformCrashContext.h"
 #include "WasmStartup.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"
@@ -41,6 +43,10 @@ namespace
 		{
 			FCString::Strncpy(GErrorHist, Msg, UE_ARRAY_COUNT(GErrorHist) - 5);
 			FCString::StrncatTruncateDest(GErrorHist, UE_ARRAY_COUNT(GErrorHist), TEXT("\r\n\r\n"));
+
+			// First, while the engine is still intact: the crash context into the block the page reads after the abort
+			// (this function is the innermost frame to leave out)
+			UE::Wasm::CrashReport::WriteFatalContext(Msg, 1);
 
 			ANSICHAR StackTrace[16384] = {};
 			FPlatformStackWalk::StackWalkAndDump(StackTrace, sizeof(StackTrace), 1);

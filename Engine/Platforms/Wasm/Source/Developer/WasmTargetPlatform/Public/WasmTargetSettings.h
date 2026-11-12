@@ -34,6 +34,18 @@ enum class EWasmMobilePolicy : uint8
 };
 
 UENUM(BlueprintType)
+enum class EWasmCrashReportFormat : uint8
+{
+	/** CrashReportClient's upload (the Data Router format: a zlib-compressed CR1 container of CrashContext.runtime-xml, the
+	 *  log and WasmCrashInfo.json, with its AppID/AppVersion/AppEnvironment/UploadType/UserID query), which the engine's crash
+	 *  pipeline accepts */
+	CrashReportClient,
+	/** One JSON POST: kind, message, the last engine lines, browser and GPU, the binaries' sha1s, the crash context's type,
+	 *  GUID and call stack, and the context itself */
+	Json,
+};
+
+UENUM(BlueprintType)
 enum class EWasmPersistentStorage : uint8
 {
 	/** Ask the browser to keep the game's files at page load */
@@ -243,14 +255,38 @@ public:
 
 	// ---- Error reports ---------------------------------------------------------------------------------------
 
-	/** An https endpoint that takes a JSON POST when the game stops with an error (kind, message, last engine lines, browser
-	 *  and GPU; no query string, no cookies). Empty: no reports */
+	/** An https endpoint that takes the crash report when the game stops with an error, in every build configuration
+	 *  (Shipping too): the engine's crash context, the log and the browser's details, masked (no command line, query string or
+	 *  cookies; Docs/CrashReporting.md). Empty: nothing is ever uploaded */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	FString CrashReportUrl;
 
 	/** True: the error card offers "Send a report" and nothing leaves before the click. False: the report goes at once */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportAsksFirst = true;
+
+	/** What CrashReportUrl takes: one JSON POST (the default, the format the page sent before), or CrashReportClient's upload
+	 *  (a crash backend such as the Data Router) */
+	UPROPERTY(EditAnywhere, config, Category = "Error reports")
+	EWasmCrashReportFormat CrashReportFormat = EWasmCrashReportFormat::Json;
+
+	/** Also report the engine's first four distinct ensures, as non-fatal reports (only when bCrashReportAsksFirst is False:
+	 *  the game goes on, so nobody is asked) */
+	UPROPERTY(EditAnywhere, config, Category = "Error reports")
+	bool bCrashReportEnsures = false;
+
+	/** Also report a stop that ran out of memory (the page's out-of-memory card, or the engine's OutOfMemory crash context). Off
+	 *  by default: on phones and tablets most of them are the browser's memory limit for the tab, not a bug */
+	UPROPERTY(EditAnywhere, config, Category = "Error reports")
+	bool bCrashReportOutOfMemory = false;
+
+	/** Also send the game's log, the crash context's game data (as written) and the last engine lines (masked, up to 300 characters each) (as CrashReportClient's
+	 *  bSendLogFile on other platforms). Off by default: a report carries the crash context, without its game data, its
+	 *  call stack and the browser's details only */
+	UPROPERTY(EditAnywhere, config, Category = "Error reports")
+	bool bCrashReportIncludeLog = false;
+	// (the crash symbols' bWritePsym and bPsymLines are UnrealBuildTool's, in the ini's own [WasmCrashSymbols] section: saving
+	// these settings rewrites this section, and would drop keys that are not settings here; Docs/CrashReporting.md)
 
 	// ---- Renderer -----------------------------------------------------------------------------------------------------
 

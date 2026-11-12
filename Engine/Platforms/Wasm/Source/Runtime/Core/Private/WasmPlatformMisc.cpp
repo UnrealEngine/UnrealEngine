@@ -2,6 +2,7 @@
 // Misc OS functions on Wasm.
 
 #include "WasmPlatformMisc.h"
+#include "WasmPlatformCrashContext.h"
 #include "WasmStartup.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
@@ -50,7 +51,9 @@ namespace UE::Wasm::Private
 
 void FWasmPlatformMisc::PlatformPreInit()
 {
+	// (the generic version starts the crash context's session)
 	FGenericPlatformMisc::PlatformPreInit();
+	UE::Wasm::CrashReport::Initialize();
 }
 
 /** The renderer tier the page picked: -WebGPUNoSM5 the mobile tier, -WebGPUSM5 the desktop tier, else the project's
@@ -129,6 +132,8 @@ void FWasmPlatformMisc::PlatformInit()
 	{
 		UE::ConfigUtilities::ApplyCVarSettingsFromIni(TEXT("WebGPU.ES3_1.Startup"), *GEngineIni, ECVF_SetByDeviceProfile);
 	}
+	// The crash context's session as the config has it now, for a crash that never reaches C++ (a wasm trap) from here on
+	UE::Wasm::CrashReport::UpdateSessionTemplate();
 }
 
 int32 FWasmPlatformMisc::NumberOfCoresIncludingHyperthreads()
