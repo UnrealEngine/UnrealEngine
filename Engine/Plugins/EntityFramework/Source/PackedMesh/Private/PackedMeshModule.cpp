@@ -13,6 +13,35 @@
 #include "PackedMeshRetiredRenderStates.h"
 #include "VersePackedMesh.h"
 
+#if WITH_EDITORONLY_DATA
+#include "MetaData/MeshMaterialSlots.h"
+
+/**
+ * The slot reader of UPackedMesh, registered under the key of its implementation factory: the material slots are the packed mesh's unique
+ * materials, as FMeshEntityComponentImpl_PackedMesh reads them (GetNumMaterials, GetMaterialSlotIndex).
+ */
+static UE::SceneGraph::MeshMaterialSlots::FSlotReader MakePackedMeshSlotReader()
+{
+	UE::SceneGraph::MeshMaterialSlots::FSlotReader SlotReader;
+	SlotReader.GetNumSlots = [](const UObject& Asset) -> int32
+	{
+		const UPackedMesh* PackedMesh = Cast<UPackedMesh>(&Asset);
+		return PackedMesh != nullptr ? PackedMesh->UniqueMaterials.Num() : 0;
+	};
+	SlotReader.GetSlotIndex = [](const UObject& Asset, FName SlotName) -> int32
+	{
+		const UPackedMesh* PackedMesh = Cast<UPackedMesh>(&Asset);
+		return PackedMesh != nullptr ? PackedMesh->GetUniqueMaterialSlotIndex(SlotName) : INDEX_NONE;
+	};
+	SlotReader.GetSlotMaterial = [](const UObject& Asset, int32 SlotIndex) -> UMaterialInterface*
+	{
+		const UPackedMesh* PackedMesh = Cast<UPackedMesh>(&Asset);
+		return PackedMesh != nullptr && PackedMesh->UniqueMaterials.IsValidIndex(SlotIndex) ? PackedMesh->UniqueMaterials[SlotIndex].Get() : nullptr;
+	};
+	return SlotReader;
+}
+#endif // WITH_EDITORONLY_DATA
+
 #if WITH_VERSE_COMPILER
 #include "ISolarisModule.h"
 #endif
@@ -45,6 +74,9 @@ void FPackedMeshModule::StartupModule()
 	{
 		return MakeUnique<FMeshEntityComponentPhysicsImpl_PackedMesh>(Owner);
 	});
+#if WITH_EDITORONLY_DATA
+	UE::SceneGraph::MeshMaterialSlots::RegisterSlotReader(PackedMeshImplKey, MakePackedMeshSlotReader());
+#endif // WITH_EDITORONLY_DATA
 
 	// The batch render states are the component's primitives; Component resolves the single-primitive implementations.
 	UClass* MeshComponentClass = verse::mesh_component::StaticClass();
@@ -110,6 +142,9 @@ void FPackedMeshModule::ShutdownModule()
 	UE::SceneGraph::PackedMesh::ShutdownRetiredBatchRenderStates();
 	UE::SceneGraph::PackedMesh::ShutdownRetiredBodyInstanceOwners();
 
+#if WITH_EDITORONLY_DATA
+	UE::SceneGraph::MeshMaterialSlots::UnregisterSlotReader(PackedMeshImplKey);
+#endif // WITH_EDITORONLY_DATA
 	verse::mesh_component::UnregisterDefaultPhysicsImplementation(PackedMeshImplKey);
 	verse::mesh_component::UnregisterDefaultImplementation(PackedMeshImplKey);
 }

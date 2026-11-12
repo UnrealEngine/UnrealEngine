@@ -35,6 +35,10 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "SpatialMath/Transform.h"
 
+#if WITH_EDITORONLY_DATA
+#include "MetaData/MeshMaterialSlots.h"
+#endif // WITH_EDITORONLY_DATA
+
 FEntitySkinnedAssetImplFragment::FEntitySkinnedAssetImplFragment(TNotNull<verse::mesh_component*> InOwner)
 	: OwnerComponent(InOwner)
 {
@@ -425,21 +429,51 @@ FPrimitiveSceneProxy* FMeshEntityComponentImpl_Skinned::CreateSceneProxy()
 	return nullptr;
 }
 
-int32 FMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlotName) const
+int32 FMeshEntityComponentImpl_Skinned::FindSkinnedAssetSlotIndex(const USkinnedAsset& InAsset, FName InSlotName)
 {
-	if (USkinnedAsset* SkinnedAsset = GetSkinnedAsset())
+	const TArray<FSkeletalMaterial>& MaterialsArray = InAsset.GetMaterials();
+	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsArray.Num(); ++MaterialIndex)
 	{
-		const TArray<FSkeletalMaterial>& MaterialsArray = SkinnedAsset->GetMaterials();
-		for (int32 MaterialIndex = 0; MaterialIndex < MaterialsArray.Num(); ++MaterialIndex)
+		if (InSlotName == MaterialsArray[MaterialIndex].MaterialSlotName)
 		{
-			if (InMaterialSlotName == MaterialsArray[MaterialIndex].MaterialSlotName)
-			{
-				return MaterialIndex;
-			}
+			return MaterialIndex;
 		}
 	}
-
 	return INDEX_NONE;
+}
+
+#if WITH_EDITORONLY_DATA
+UE::SceneGraph::MeshMaterialSlots::FSlotReader FMeshEntityComponentImpl_Skinned::MakeMaterialSlotReader()
+{
+	UE::SceneGraph::MeshMaterialSlots::FSlotReader SlotReader;
+	SlotReader.GetNumSlots = [](const UObject& Asset) -> int32
+	{
+		const USkinnedAsset* SkinnedAsset = Cast<USkinnedAsset>(&Asset);
+		return SkinnedAsset != nullptr ? SkinnedAsset->GetMaterials().Num() : 0;
+	};
+	SlotReader.GetSlotIndex = [](const UObject& Asset, FName SlotName) -> int32
+	{
+		const USkinnedAsset* SkinnedAsset = Cast<USkinnedAsset>(&Asset);
+		return SkinnedAsset != nullptr ? FindSkinnedAssetSlotIndex(*SkinnedAsset, SlotName) : int32(INDEX_NONE);
+	};
+	SlotReader.GetSlotMaterial = [](const UObject& Asset, int32 SlotIndex) -> UMaterialInterface*
+	{
+		const USkinnedAsset* SkinnedAsset = Cast<USkinnedAsset>(&Asset);
+		if (SkinnedAsset == nullptr)
+		{
+			return nullptr;
+		}
+		const TArray<FSkeletalMaterial>& MaterialsArray = SkinnedAsset->GetMaterials();
+		return MaterialsArray.IsValidIndex(SlotIndex) ? MaterialsArray[SlotIndex].MaterialInterface.Get() : nullptr;
+	};
+	return SlotReader;
+}
+#endif // WITH_EDITORONLY_DATA
+
+int32 FMeshEntityComponentImpl_Skinned::GetMaterialSlotIndex(FName InMaterialSlotName) const
+{
+	USkinnedAsset* SkinnedAsset = GetSkinnedAsset();
+	return SkinnedAsset != nullptr ? FindSkinnedAssetSlotIndex(*SkinnedAsset, InMaterialSlotName) : INDEX_NONE;
 }
 
 void FMeshEntityComponentImpl_Skinned::SetMaterialSlotHidden(FName InMaterialSlotName, bool bHidden)

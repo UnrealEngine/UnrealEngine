@@ -10,6 +10,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshEntityComponent.h"
+#include "MeshMassVisualization.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassRenderTransformFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
@@ -50,13 +51,6 @@ namespace UE::SceneGraphMass
 		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component.GetCustomPrimitiveData().Data.IsEmpty();
 		return !bUsesCustomPrimitiveData;
 	}
-
-	// An invisible mesh still gets a render state when it casts a hidden shadow or affects indirect lighting while hidden,
-	// the two flags FMassPrimitiveRenderStateHelper::ShouldCreateRenderState honors on a hidden primitive.
-	static bool ShouldPublishVisualization(const verse::mesh_component& Component)
-	{
-		return Component.IsVisible() || Component.GetCastHiddenShadow() || Component.GetAffectIndirectLightingWhileHidden();
-	}
 } // UE::SceneGraphMass
 
 void FMeshEntityComponentImpl_Mass::AddToWorld()
@@ -74,7 +68,7 @@ void FMeshEntityComponentImpl_Mass::AddToWorld()
 		FMassStaticMeshFragment StaticMeshFragment(StaticMesh);
 		UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Entity, FInstancedStruct::Make(StaticMeshFragment));
 
-		if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
+		if (UE::SceneGraph::MeshVisualization::ShouldPublishMassVisualization(*Component))
 		{
 			SetupVisualizationMeshFragment(Entity, Component);
 
@@ -185,7 +179,7 @@ void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
 	}
 
 	bool bChanged = false;
-	if (UE::SceneGraphMass::ShouldPublishVisualization(*Component))
+	if (UE::SceneGraph::MeshVisualization::ShouldPublishMassVisualization(*Component))
 	{
 		bChanged = SetupVisualizationMeshFragment(Entity, Component);
 
@@ -468,24 +462,7 @@ bool FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(TArray<TOb
 void FMeshEntityComponentImpl_Mass::BuildVisualizationMeshFragment(TNotNull<const verse::mesh_component*> Component,
 	FMassVisualizationMeshFragment& OutFragment)
 {
-	// An invisible mesh reaches here only to keep its hidden shadow or hidden indirect lighting, so it is not drawn.
-	OutFragment.HiddenInGame = Component->GetHiddenInGame() || !Component->IsVisible();
-	OutFragment.CastShadow = Component->GetCastShadow();
-	OutFragment.CastShadowAsTwoSided = Component->GetCastShadowAsTwoSided();
-	OutFragment.CastHiddenShadow = Component->GetCastHiddenShadow();
-	OutFragment.AffectDynamicIndirectLighting = Component->GetAffectDynamicIndirectLighting();
-	OutFragment.AffectIndirectLightingWhileHidden = Component->GetAffectIndirectLightingWhileHidden();
-	OutFragment.ReceivesDecals = Component->GetReceivesDecals();
-	OutFragment.TranslucencySortPriority = Component->GetTranslucencySortPriority();
-	OutFragment.NeverDistanceCull = Component->GetNeverDistanceCull();
-	OutFragment.CastFarShadow = Component->GetCastFarShadow();
-	OutFragment.CastInsetShadow = Component->GetCastInsetShadow();
-	OutFragment.CastContactShadow = Component->GetCastContactShadow();
-	OutFragment.RenderCustomDepth = Component->GetRenderCustomDepth();
-	OutFragment.CustomDepthStencilValue = Component->GetCustomDepthStencilValue();
-	OutFragment.LightingChannels = Component->GetLightingChannels();
-	OutFragment.VisibleInReflections = Component->GetVisibleInReflections();
-	OutFragment.VisibleInRayTracing = Component->GetVisibleInRayTracing();
+	UE::SceneGraph::MeshVisualization::BuildMassVisualization(*Component, OutFragment);
 }
 
 bool FMeshEntityComponentImpl_Mass::BuildOverrideMaterialsFragment(TNotNull<const verse::mesh_component*> Component,

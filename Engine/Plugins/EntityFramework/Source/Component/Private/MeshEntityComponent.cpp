@@ -12,6 +12,9 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "MeshLightingChannels.h"
+#include "MeshMassVisualization.h"
+#include "MetaData/MeshMaterialSlots.h"
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
@@ -22,6 +25,7 @@
 #include "MeshEntityComponentBaseImpl.h"
 #include "MeshEntityComponentImpl.h"
 #include "MeshEntityComponentPhysicsImpl.h"
+#include "MeshEntityComponentImplementations.h"
 #include "MeshPart.h"
 #include "MeshPartPhysicsAssociation.h"
 #include "NaniteSceneProxy.h"
@@ -164,20 +168,18 @@ namespace verse {
 	template<typename TFunc>
 	static void ForEachMaterialProperty(verse::mesh_component* InComponent, TFunc&& Visitor)
 	{
-		// Map from the mesh_component generated material fields to the material slots
+		// Map from the mesh_component generated material fields to the material slots. Walks only the generated classes derived
+		// from the native mesh_component (from the component's class up to the first native-bound class), which is where slot fields
+		// are declared; see UE::SceneGraph::MeshMaterialSlots::IsSlotField.
 		UVerseClass* CurrentClass = Cast<UVerseClass>(InComponent->GetClass());
 		while (CurrentClass != nullptr && !CurrentClass->IsNativeBound())
 		{
 			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
 			{
 				FProperty* Property = *It;
-				if (Property && (Property->GetPropertyFlags() & CPF_Net))
+				if (Property && UE::SceneGraph::MeshMaterialSlots::IsSlotField(*Property))
 				{
-					const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
-					if (ObjectProperty && ObjectProperty->PropertyClass->IsChildOf<verse::material>())
-					{
-						Visitor(ObjectProperty);
-					}
+					Visitor(CastField<FObjectProperty>(Property));
 				}
 			}
 			CurrentClass = Cast<UVerseClass>(CurrentClass->GetSuperClass());
@@ -223,7 +225,7 @@ namespace verse {
 		if (UObject* MeshAsset = GetUEAsset())
 		{
 			SelectedImplKey = MeshAsset->GetClass()->GetFName();
-			ImplFactory = GMeshEntityComponentImplementationsMap.Find(SelectedImplKey);
+			ImplFactory = FindDefaultImplementationFactory(SelectedImplKey);
 		}
 
 		if (ImplFactory && bWantsImplementation.Get())
@@ -357,7 +359,7 @@ namespace verse {
 		if (Impl)
 		{
 			RefreshMaterialCache();
-			if (Enabled.Get() && IsAllowedByDetailMode())
+			if (UE::SceneGraph::MeshVisualization::ShouldAddToWorld(*this))
 			{
 				Impl->AddToWorld();
 
@@ -1823,11 +1825,7 @@ namespace verse {
 
 	FLightingChannels mesh_component::GetLightingChannels() const
 	{
-		FLightingChannels LightingChannels;
-		LightingChannels.bChannel0 = GetAffectedByLightingChannel0();
-		LightingChannels.bChannel1 = GetAffectedByLightingChannel1();
-		LightingChannels.bChannel2 = GetAffectedByLightingChannel2();
-		return LightingChannels;
+		return UE::SceneGraph::MeshVisualization::MakeLightingChannels(GetAffectedByLightingChannel0(), GetAffectedByLightingChannel1(), GetAffectedByLightingChannel2());
 	}
 
 	void mesh_component::SetTranslucencySortPriority(const int64 InTranslucencySortPriority)
@@ -2013,22 +2011,6 @@ namespace verse {
 		}
 	}
 
-	bool mesh_component::IsAllowedByDetailMode() const
-	{
-		// Read directly from the CVar instead of GetCachedScalabilityCVars() - the cache is refreshed
-		// by a CVar sink that runs end-of-frame, so it lags one change behind when called from inside
-		// the OnScalabilitySettingsChanged delegate
-		static const IConsoleVariable* DetailModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DetailMode"));
-
-		int32 WorldDetailMode = static_cast<int32>(Edetail_mode::Epic);
-		if (ensureMsgf(DetailModeCVar != nullptr, TEXT("Failed to find r.DetailMode console variable")))
-		{
-			WorldDetailMode = DetailModeCVar->GetInt();
-		}
-
-		return static_cast<int32>(DetailMode.Get()) <= WorldDetailMode;
-	}
-
 	void mesh_component::RefreshWorldPresence()
 	{
 		const bool bComponentInScene = IsInScene().IsSet();
@@ -2037,7 +2019,7 @@ namespace verse {
 			return;
 		}
 
-		const bool bWantImplInWorld = Enabled.Get() && IsAllowedByDetailMode();
+		const bool bWantImplInWorld = UE::SceneGraph::MeshVisualization::ShouldAddToWorld(*this);
 		const bool bImplInWorld = Impl->IsAddedToWorld();
 
 		if (bWantImplInWorld && !bImplInWorld)
@@ -2080,6 +2062,11 @@ namespace verse {
 	void mesh_component::UnregisterDefaultImplementation(FName InAssetClassName)
 	{
 		GMeshEntityComponentImplementationsMap.Remove(InAssetClassName);
+	}
+
+	const mesh_component::FImplementationFactory* FindDefaultImplementationFactory(FName InAssetClassName)
+	{
+		return GMeshEntityComponentImplementationsMap.Find(InAssetClassName);
 	}
 
 	void mesh_component::RegisterDefaultPhysicsImplementation(FName InAssetClassName, FPhysicsImplementationFactory InFactory)

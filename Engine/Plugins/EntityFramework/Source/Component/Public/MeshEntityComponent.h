@@ -108,6 +108,18 @@ namespace verse {
 		/** Gets an asset pointer from the Mesh assets, could be null, static mesh or skinned asset */
 		UE_API virtual UObject* GetUEAsset() const;
 
+#if WITH_EDITORONLY_DATA
+		/**
+		 * Whether the component renders the asset its Mesh field references. False for a class that generates its own mesh and ignores that
+		 * field (capsule_mesh_component). Depends only on the class, so it can be asked of the class default object, without initializing a
+		 * component or loading a mesh.
+		 */
+		virtual bool DrawsMeshAsset() const
+		{
+			return true;
+		}
+#endif // WITH_EDITORONLY_DATA
+
 		/** Verse material setters and getters */
 		UE_API void SetMaterial(const TObjectPtr<verse::material>& InMaterial, int32 Index);
 		UE_API verse::material* GetMaterial(int32 Index = 0) const;
@@ -272,6 +284,7 @@ namespace verse {
 		bool GetVisibleInReflections() const { return VisibleInReflections.Get(); }
 		bool GetVisibleInRayTracing() const { return VisibleInRayTracing.Get(); }
 		Edetail_mode GetDetailMode() const { return DetailMode.Get(); }
+		bool GetEnabled() const { return Enabled.Get(); }
 
 		UE_API void SetTranslucencySortPriority(int64 InTranslucencySortPriority);
 		UE_API void SetAffectDynamicIndirectLighting(bool InAffectDynamicIndirectLighting);
@@ -571,10 +584,8 @@ namespace verse {
 		bool HasMeshParts();
 		bool InitMeshParts();
 
-		// Returns true if the component's DetailMode is allowed by the r.DetailMode scalability tier
-		bool IsAllowedByDetailMode() const;
-
-		// Adds or removes the impl from the world to match `Enabled() && IsAllowedByDetailMode() && IsInScene()`
+		// Adds or removes the impl from the world to match UE::SceneGraph::MeshVisualization::ShouldAddToWorld (enabled, and the DetailMode
+		// allowed by the r.DetailMode scalability tier) while the component is in the scene
 		// If the impl stays in the world, calls its OnDetailModeChanged() instead
 		void RefreshWorldPresence();
 

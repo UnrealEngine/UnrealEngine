@@ -5,6 +5,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Assets/AssetTypes.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -12,9 +15,16 @@
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentImpl_Mass.h"
 #include "MeshEntityComponentImpl_Static.h"
+#include "MeshEntityComponentImplementations.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "SceneTypes.h"
 #include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectIterator.h"
+
+#if WITH_EDITORONLY_DATA
+#include "MetaData/MeshMaterialSlots.h"
+#endif // WITH_EDITORONLY_DATA
 
 #define MESH_IMPL_PARITY_TEST_ROOT "System.Engine.EntityFramework.Component.Mesh.ImplParity"
 
@@ -28,7 +38,8 @@
  * asserted equal here, against the same component state.
  *
  * Covered so far: material slot queries, body setup and bounds. Extend this fixture
- * as more of the Mass impl reaches parity.
+ * as more of the Mass impl reaches parity. Material slot queries are also checked
+ * against the slot readers of every implementation (MaterialSlotResolvers).
  */
 namespace MeshEntityComponentImplParityTests
 {
@@ -63,6 +74,48 @@ static void TestBoundsEqual(FAutomationTestBase& Test, const FString& What, cons
 	Test.TestEqual(What + TEXT(" (radius)"), Actual.SphereRadius, Expected.SphereRadius);
 }
 
+#if WITH_EDITORONLY_DATA
+/** The slot names an asset lists itself, in slot order, for the asset classes whose API this module sees; empty for the others. */
+static TArray<FName> ListSlotNames(const UObject& InAsset)
+{
+	TArray<FName> SlotNames;
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(&InAsset))
+	{
+		for (const FStaticMaterial& Material : StaticMesh->GetStaticMaterials())
+		{
+			SlotNames.Add(Material.MaterialSlotName);
+		}
+	}
+	else if (const USkinnedAsset* SkinnedAsset = Cast<USkinnedAsset>(&InAsset))
+	{
+		for (const FSkeletalMaterial& Material : SkinnedAsset->GetMaterials())
+		{
+			SlotNames.Add(Material.MaterialSlotName);
+		}
+	}
+	return SlotNames;
+}
+
+/**
+ * Checks one implementation, whose owner draws InAsset, against the slot reader of InAsset's class: same slot count, and the same index for
+ * every slot name of the asset, for no name and for a name the asset does not have.
+ */
+static void TestImplAgainstSlotReader(FAutomationTestBase& InTest, const FString& InWhat, const FMeshEntityComponentBaseImpl& InImpl, const UObject& InAsset)
+{
+	using namespace UE::SceneGraph;
+
+	InTest.TestEqual(InWhat + TEXT(": slot count"), InImpl.GetNumMaterials(), MeshMaterialSlots::GetNumSlots(InAsset));
+
+	TArray<FName> SlotNames = ListSlotNames(InAsset);
+	SlotNames.Add(NAME_None);
+	SlotNames.Add(TEXT("__NoSuchMaterialSlot__"));
+	for (const FName SlotName : SlotNames)
+	{
+		InTest.TestEqual(FString::Printf(TEXT("%s: slot '%s' index"), *InWhat, *SlotName.ToString()), InImpl.GetMaterialSlotIndex(SlotName), MeshMaterialSlots::GetSlotIndex(InAsset, SlotName));
+	}
+}
+#endif // WITH_EDITORONLY_DATA
+
 } // namespace MeshEntityComponentImplParityTests
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityMaterialSlotsTest, MESH_IMPL_PARITY_TEST_ROOT ".MaterialSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -95,6 +148,15 @@ bool FMeshEntityComponentImplParityMaterialSlotsTest::RunTest(const FString& Par
 	TestEqual(TEXT("GetMaterialSlotIndex rejects unknown slot"), Fixture.MassImpl->GetMaterialSlotIndex(UnknownSlotName), INDEX_NONE);
 
 	TestEqual(TEXT("GetBodySetup parity"), Fixture.MassImpl->GetBodySetup(), Fixture.StaticImpl->GetBodySetup());
+
+#if WITH_EDITORONLY_DATA
+	// A slot name listed twice maps to its first slot, in both implementations and in the slot reader.
+	UStaticMesh* RepeatedNameMesh = CreateStaticMeshWithSlotNames({"SlotA", "SlotB", "SlotA"});
+	FParityFixture RepeatedNameFixture(RepeatedNameMesh);
+	TestEqual(TEXT("GetMaterialSlotIndex maps a repeated name to its first slot"), RepeatedNameFixture.MassImpl->GetMaterialSlotIndex("SlotA"), 0);
+	TestImplAgainstSlotReader(*this, TEXT("Repeated slot name (Mass implementation)"), *RepeatedNameFixture.MassImpl, *RepeatedNameMesh);
+	TestImplAgainstSlotReader(*this, TEXT("Repeated slot name (Static implementation)"), *RepeatedNameFixture.StaticImpl, *RepeatedNameMesh);
+#endif // WITH_EDITORONLY_DATA
 
 	return true;
 }
@@ -212,6 +274,107 @@ bool FMeshEntityComponentImplParityNonStaticMeshAssetTest::RunTest(const FString
 
 	return true;
 }
+
+#if WITH_EDITORONLY_DATA
+/**
+ * The material slot readers (UE::SceneGraph::MeshMaterialSlots) agree with the mesh_component implementations: for every asset class
+ * with a slot reader, the implementation the component creates for that class (its registered factory) answers the same slot count and the
+ * same slot name to index, on real assets of the class.
+ *
+ * Why: the implementations read slots from their asset directly, on every material refresh, while the slot readers answer the callers that
+ * have no implementation (the entity metadata). That makes two definitions of "slot" per asset class: this test keeps the two the same. A
+ * class with a slot reader but no asset listed here fails, so a new slot reader gets its check.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityMaterialSlotResolversTest, MESH_IMPL_PARITY_TEST_ROOT ".MaterialSlotResolvers", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshEntityComponentImplParityMaterialSlotResolversTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshEntityComponentImplParityTests;
+	using namespace UE::SceneGraph;
+
+	// Real assets per asset class. A class with no asset in the engine content is checked on its default object: a landscape
+	// collision component has no slots, a groom without material groups has one, whatever the object, and a packed mesh without unique
+	// materials has none.
+	TMap<FName, TArray<const TCHAR*>> AssetPaths;
+	AssetPaths.Add(UStaticMesh::StaticClass()->GetFName(), { TEXT("/Engine/BasicShapes/Cube.Cube"), TEXT("/Engine/EngineMeshes/SM_MatPreviewMesh_01.SM_MatPreviewMesh_01") });
+	AssetPaths.Add(USkeletalMesh::StaticClass()->GetFName(), { TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube") });
+	const TSet<FName> DefaultObjectClasses = { TEXT("LandscapeHeightfieldCollisionComponent"), TEXT("GroomAsset"), TEXT("PackedMesh") };
+
+	// Every asset class with a slot reader: the slot reader is found from an object of the class, its default object. A slot reader's key is
+	// the name of a native asset class (the key of a mesh_component implementation factory), so a native class's default object is made when
+	// it does not exist yet. A loaded class has a slot reader exactly when it has an implementation factory; a slot reader registered under
+	// a name no loaded class has is not found here.
+	TArray<UClass*> ResolvedClasses;
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		const UObject* Default = It->HasAnyClassFlags(CLASS_Native) ? It->GetDefaultObject() : It->GetDefaultObject(/*bCreateIfNeeded*/ false);
+		const bool bHasSlotReader = Default != nullptr && MeshMaterialSlots::FindSlotReader(*Default) != nullptr;
+		if (bHasSlotReader != (verse::FindDefaultImplementationFactory(It->GetFName()) != nullptr))
+		{
+			AddError(FString::Printf(TEXT("'%s' has %s"), *It->GetName(), bHasSlotReader ? TEXT("a slot reader but no mesh_component implementation") : TEXT("a mesh_component implementation but no slot reader")));
+		}
+		if (bHasSlotReader)
+		{
+			ResolvedClasses.Add(*It);
+		}
+	}
+	UTEST_TRUE(TEXT("UStaticMesh has a slot reader"), ResolvedClasses.Contains(UStaticMesh::StaticClass()));
+
+	for (UClass* Class : ResolvedClasses)
+	{
+		const FName ClassName = Class->GetFName();
+		const verse::mesh_component::FImplementationFactory* Factory = verse::FindDefaultImplementationFactory(ClassName);
+		if (!TestNotNull(FString::Printf(TEXT("'%s' has a mesh_component implementation"), *ClassName.ToString()), Factory))
+		{
+			continue;
+		}
+
+		TArray<UObject*> Assets;
+		if (const TArray<const TCHAR*>* Paths = AssetPaths.Find(ClassName))
+		{
+			for (const TCHAR* Path : *Paths)
+			{
+				UObject* Asset = FSoftObjectPath(Path).TryLoad();
+				if (TestTrue(FString::Printf(TEXT("'%s' loads as a %s"), Path, *ClassName.ToString()), Asset != nullptr && Asset->GetClass() == Class))
+				{
+					Assets.Add(Asset);
+				}
+			}
+		}
+		else if (DefaultObjectClasses.Contains(ClassName))
+		{
+			Assets.Add(Class->GetDefaultObject());
+		}
+		else
+		{
+			AddError(FString::Printf(TEXT("No asset to check the '%s' slot reader on: list real assets of the class in this test"), *ClassName.ToString()));
+		}
+
+		AddInfo(FString::Printf(TEXT("'%s' slot reader checked on %d object(s)"), *ClassName.ToString(), Assets.Num()));
+		for (UObject* Asset : Assets)
+		{
+			FParityFixture Fixture(Asset);
+			const FString What = FString::Printf(TEXT("'%s' (%s implementation)"), *Asset->GetPathName(), *ClassName.ToString());
+			TestEqual(What + TEXT(": the component draws the asset"), Fixture.Component->GetUEAsset(), Asset);
+
+			const TUniquePtr<FMeshEntityComponentBaseImpl> Impl = (*Factory)(*Fixture.Component);
+			if (TestTrue(What + TEXT(": the factory creates an implementation"), Impl.IsValid()))
+			{
+				TestImplAgainstSlotReader(*this, What, *Impl, *Asset);
+			}
+
+			// A static mesh has two implementations, the factory creating one of them depending on the Mass rendering setting.
+			if (Class == UStaticMesh::StaticClass())
+			{
+				TestImplAgainstSlotReader(*this, FString::Printf(TEXT("'%s' (Mass implementation)"), *Asset->GetPathName()), *Fixture.MassImpl, *Asset);
+				TestImplAgainstSlotReader(*this, FString::Printf(TEXT("'%s' (Static implementation)"), *Asset->GetPathName()), *Fixture.StaticImpl, *Asset);
+			}
+		}
+	}
+
+	return true;
+}
+#endif // WITH_EDITORONLY_DATA
 
 #undef MESH_IMPL_PARITY_TEST_ROOT
 

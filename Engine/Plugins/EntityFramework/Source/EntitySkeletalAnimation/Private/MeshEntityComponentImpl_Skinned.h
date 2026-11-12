@@ -14,6 +14,10 @@
 
 #include "MeshEntityComponentImpl_Skinned.generated.h"
 
+#if WITH_EDITORONLY_DATA
+namespace UE::SceneGraph::MeshMaterialSlots { struct FSlotReader; }
+#endif // WITH_EDITORONLY_DATA
+
 namespace verse
 {
 class modifier_stack;
@@ -93,6 +97,14 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 		: FMeshEntityComponentImpl(InOwner)
 	{
 	}
+
+	/**
+	 * The material slots of a skinned asset, read from the asset alone. Registered for USkeletalMesh next to the implementation; answers as
+	 * GetNumMaterials and GetMaterialSlotIndex do.
+	 */
+#if WITH_EDITORONLY_DATA
+	static UE::SceneGraph::MeshMaterialSlots::FSlotReader MakeMaterialSlotReader();
+#endif // WITH_EDITORONLY_DATA
 
 	friend FEntitySkeletalAnimationModule;
 	friend FSkinnedMeshComponentHelper;
@@ -213,4 +225,8 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	uint8 bIncludeComponentLocationIntoBounds : 1 = false;
 	uint8 bHideSkin : 1 = false;
 	uint8 bHasSkeletalAnimation : 1 = false;
+
+private:
+	/** Index of the material slot named InSlotName in InAsset's materials, INDEX_NONE when it has none. */
+	static int32 FindSkinnedAssetSlotIndex(const USkinnedAsset& InAsset, FName InSlotName);
 };

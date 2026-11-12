@@ -14,21 +14,59 @@
 #include "SceneGraphMassWorldSupport.h"
 #include "PresentationOrigin.h"
 
+#if WITH_EDITORONLY_DATA
+#include "MetaData/MeshMaterialSlots.h"
+#endif // WITH_EDITORONLY_DATA
+
 #include "Component.gen.ipp"
 
 namespace UE::SceneGraphConfig
 {
 	static bool bMassRenderingEnabled = true;
 
+	/**
+	 * The key the static mesh implementation factory and slot reader are registered and unregistered under: the asset class's name.
+	 * Taken from the class on first use, which is module startup, and kept, so that module shutdown never needs StaticClass().
+	 */
+	static FName GetStaticMeshAssetClassName()
+	{
+		static const FName Name = UStaticMesh::StaticClass()->GetFName();
+		return Name;
+	}
+
+#if WITH_EDITORONLY_DATA
+	/** The slot reader for UStaticMesh, answering as this module's static mesh implementations (Static and Mass) do. */
+	static UE::SceneGraph::MeshMaterialSlots::FSlotReader MakeStaticMeshSlotReader()
+	{
+		UE::SceneGraph::MeshMaterialSlots::FSlotReader SlotReader;
+		SlotReader.GetNumSlots = [](const UObject& Asset) -> int32
+		{
+			const UStaticMesh* Mesh = Cast<UStaticMesh>(&Asset);
+			return Mesh != nullptr ? Mesh->GetStaticMaterials().Num() : 0;
+		};
+		SlotReader.GetSlotIndex = [](const UObject& Asset, FName SlotName) -> int32
+		{
+			const UStaticMesh* Mesh = Cast<UStaticMesh>(&Asset);
+			return Mesh != nullptr ? Mesh->GetMaterialIndex(SlotName) : int32(INDEX_NONE);
+		};
+		SlotReader.GetSlotMaterial = [](const UObject& Asset, int32 SlotIndex) -> UMaterialInterface*
+		{
+			const UStaticMesh* Mesh = Cast<UStaticMesh>(&Asset);
+			return Mesh != nullptr ? Mesh->GetMaterial(SlotIndex) : nullptr;
+		};
+		return SlotReader;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	static void RegisterMeshComponentDefaultImplementation()
 	{
-		verse::mesh_component::UnregisterDefaultImplementation("StaticMesh");
+		verse::mesh_component::UnregisterDefaultImplementation(GetStaticMeshAssetClassName());
 
 		IConsoleVariable* CreateMassEntityOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.CreateMassEntityOverride"));
 
 		if (bMassRenderingEnabled || FParse::Param(FCommandLine::Get(), TEXT("UseSceneGraphMassRendering")))
 		{
-			verse::mesh_component::RegisterDefaultImplementation("StaticMesh",
+			verse::mesh_component::RegisterDefaultImplementation(GetStaticMeshAssetClassName(),
 				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
 				{
 					// The Mass implementation needs the world's Mass entity manager.
@@ -47,7 +85,7 @@ namespace UE::SceneGraphConfig
 		}
 		else
 		{
-			verse::mesh_component::RegisterDefaultImplementation("StaticMesh",
+			verse::mesh_component::RegisterDefaultImplementation(GetStaticMeshAssetClassName(),
 				[](verse::mesh_component& Owner) -> TUniquePtr<FMeshEntityComponentBaseImpl>
 				{
 					return MakeUnique<FMeshEntityComponentImpl_Static>(Owner);
@@ -106,6 +144,9 @@ void FComponentModule::StartupModule()
 	}});
 
 	UE::SceneGraphConfig::RegisterMeshComponentDefaultImplementation();
+#if WITH_EDITORONLY_DATA
+	UE::SceneGraph::MeshMaterialSlots::RegisterSlotReader(UE::SceneGraphConfig::GetStaticMeshAssetClassName(), UE::SceneGraphConfig::MakeStaticMeshSlotReader());
+#endif // WITH_EDITORONLY_DATA
 
 	// Register presentation_origin to handle transform's graph dependency.
 	PresentationOriginClass = verse::presentation_origin::StaticClass();
@@ -123,7 +164,10 @@ void FComponentModule::ShutdownModule()
 {
 	IPrimitiveComponent::RemoveImplementer(PrimitiveComponentImplementer);
 	IStaticMeshComponent::RemoveImplementer(StaticMeshComponentImplementer);
-	verse::mesh_component::UnregisterDefaultImplementation("StaticMesh");
+	verse::mesh_component::UnregisterDefaultImplementation(UE::SceneGraphConfig::GetStaticMeshAssetClassName());
+#if WITH_EDITORONLY_DATA
+	UE::SceneGraph::MeshMaterialSlots::UnregisterSlotReader(UE::SceneGraphConfig::GetStaticMeshAssetClassName());
+#endif // WITH_EDITORONLY_DATA
 
 	FOriginConnectorRegistry::Unregister(PresentationOriginClass);
 }

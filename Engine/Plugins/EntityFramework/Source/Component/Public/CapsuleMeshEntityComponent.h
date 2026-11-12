@@ -33,6 +33,14 @@ namespace verse {
 
 		//~Begin mesh_component interface
 		UE_API virtual UObject* GetUEAsset() const override;
+
+#if WITH_EDITORONLY_DATA
+		/** The capsule draws the mesh it generates at initialize (GenerateCapsuleMesh), not the asset of its Mesh wrapper. */
+		virtual bool DrawsMeshAsset() const override
+		{
+			return false;
+		}
+#endif // WITH_EDITORONLY_DATA
 		//~End mesh_component interface
 
 		UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
