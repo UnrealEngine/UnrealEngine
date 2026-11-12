@@ -620,9 +620,15 @@ bool UMediaPlayer::Next()
 			? Playlist->GetRandom(PlaylistIndex)
 			: Playlist->GetNext(PlaylistIndex);
 
-		if ((NextSource != nullptr) && NextSource->Validate() && PlayerFacade->Open(NextSource->GetUrl(), NextSource))
+		const bool bValidSource = (NextSource != nullptr) && NextSource->Validate();
+		if (bValidSource && PlayerFacade->Open(NextSource->GetUrl(), NextSource))
 		{
 			return true;
+		}
+
+		if (!bValidSource)
+		{
+			UE_LOGF(LogMediaAssets, Warning, "Skipped invalid playlist entry (Index=%d, Player=%ls)", PlaylistIndex, *GetGuid().ToString());
 		}
 	}
 
@@ -678,7 +684,7 @@ bool UMediaPlayer::OpenPlaylistIndex(UMediaPlaylist* InPlaylist, int32 Index)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::Redact(MediaSource->GetUrl()));
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::RedactURL(MediaSource->GetUrl()));
 		return false;
 	}
 
@@ -707,7 +713,7 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::Redact(MediaSource->GetUrl()));
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaUtils::RedactURL(MediaSource->GetUrl()));
 		return false;
 	}
 

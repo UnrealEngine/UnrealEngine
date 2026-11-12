@@ -59,7 +59,7 @@ bool UMediaPlaylist::AddUrl(const FString& Url)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOGF(LogMediaAssets, Error, "Media playlist entry failed validation (Url=%ls)", *MediaUtils::Redact(Url));
+		UE_LOGF(LogMediaAssets, Error, "Media playlist entry failed validation (Url=%ls)", *MediaUtils::RedactURL(Url));
 
 		return false;
 	}

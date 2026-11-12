@@ -422,7 +422,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		if (InPlayerOptions->Loop != EMediaPlayerOptionBooleanOverride::UseMediaPlayerSetting)
 		{
 			bEnableLooping = InPlayerOptions->Loop == EMediaPlayerOptionBooleanOverride::Enabled;
-			UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Setting initial loop state to %ls", PlayerUniqueID, bEnableLooping ? TEXT("enabled") : TEXT("disabled"));
+			UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Setting initial loop state to %ls", PlayerUniqueID, bEnableLooping.GetValue() ? TEXT("enabled") : TEXT("disabled"));
 		}
 		if (InPlayerOptions->SeekTimeType != EMediaPlayerOptionSeekTimeType::Ignored)
 		{
@@ -644,7 +644,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		SetPlaybackTimeRange(CurrentPlaybackRange);
 	}
 	// Issue load of the playlist.
-	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open(%ls)", PlayerUniqueID, *MediaUtils::RedactURL(MediaUrl));
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open(%ls) (Player=%ls)", PlayerUniqueID, *MediaUtils::RedactURL(MediaUrl), *PlayerGuid.ToString());
 	CurrentPlayer->AdaptivePlayer->LoadManifest(MediaUrl);
 
 	return true;
