@@ -154,7 +154,7 @@ namespace BuildGraph.Tasks
 			string moduleName = String.IsNullOrEmpty(_parameters.ModuleName) ? null : _parameters.ModuleName;
 			if (moduleName != null)
 			{
-				if (moduleName.IndexOfAny(new char[] { '/', '\\' }) >= 0 || moduleName.Any(Char.IsControl) || Path.IsPathRooted(moduleName))
+				if (moduleName.AsSpan().ContainsAny('/', '\\') || moduleName.Any(Char.IsControl) || Path.IsPathRooted(moduleName))
 				{
 					throw new AutomationException("Symbol generation failed: ModuleName '{0}' must be a plain file name", moduleName);
 				}
