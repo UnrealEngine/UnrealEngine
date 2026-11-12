@@ -140,7 +140,8 @@ uint32 GetMaxDownsampleFactor()
 	return 2;
 }
 
-uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor)
+template <typename IndirectArgsType>
+uint32 GetClosureTileIndirectArgsOffsetInternal(uint32 InDownsampleFactor)
 {
 	// Args buffer is arranged as follow:
 	// 0 : DownsampleFactor=1 (1x1)
@@ -150,7 +151,17 @@ uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor)
 	check(InDownsampleFactor <= GetMaxDownsampleFactor());
 	const uint32 ClampedDownsampleFactor = FMath::Clamp(InDownsampleFactor, 1u, GetMaxDownsampleFactor());
 	const uint32 Offset = ClampedDownsampleFactor - 1u;
-	return Offset * sizeof(FRHIDispatchIndirectParameters);
+	return Offset * sizeof(IndirectArgsType);
+}
+
+uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor)
+{
+	return GetClosureTileIndirectArgsOffsetInternal<FRHIDispatchIndirectParameters>(InDownsampleFactor);
+}
+
+uint32 GetClosureTileRaytracingIndirectArgsOffset(uint32 InDownsampleFactor)
+{
+	return GetClosureTileIndirectArgsOffsetInternal<FRHIDispatchRaysIndirectParameters>(InDownsampleFactor);
 }
 
 bool IsStochasticLightingActive(EShaderPlatform InPlatform)
@@ -343,7 +354,7 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 			Out.LayerCount  = LayerCount;
 			Out.ClosureTilePerThreadDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTilePerThreadDispatchIndirectBuffer"));
 			Out.ClosureTileDispatchIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTileDispatchIndirectBuffer"));
-			Out.ClosureTileRaytracingIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTileRaytracingIndirectBuffer"));
+			Out.ClosureTileRaytracingIndirectBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchRaysIndirectParameters>(GetMaxDownsampleFactor()+1), TEXT("Substrate.SubstrateClosureTileRaytracingIndirectBuffer"));
 			Out.ClosureTileCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, 1), TEXT("Substrate.ClosureTileCount"));
 			Out.ClosureTileBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, MaxTileCount), TEXT("Substrate.ClosureTileBuffer"));
 		}

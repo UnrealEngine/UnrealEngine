@@ -36,9 +36,9 @@ void NDIAsyncGpuTrace_IssueAsyncRayTrace(
 		Out_IsQueryValid = true;
 
 		// we want to keep track of the maximum index used
-		InterlockedMax(RWRayTraceCounts[RayTraceCountsOffset + 0], In_QueryID + 1);
-		RWRayTraceCounts[RayTraceCountsOffset + 1] = 1;
-		RWRayTraceCounts[RayTraceCountsOffset + 2] = 1;
+		InterlockedMax(RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(0)], In_QueryID + 1);
+		RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(1)] = 1;
+		RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(2)] = 1;
 	}
 }
 
@@ -47,12 +47,12 @@ void NDIAsyncGpuTrace_ReserveRayTraceIndex(uint MaxRayTraceCount, RWBuffer<uint>
 	Out_StartQueryID = -1;
 	Out_IndicesValid = false;
 
-	if ((In_TraceCount + RWRayTraceCounts[RayTraceCountsOffset + 0]) <= MaxRayTraceCount)
+	if ((In_TraceCount + RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(0)]) <= MaxRayTraceCount)
 	{
 		uint RequestIndex = 0;
-		InterlockedAdd(RWRayTraceCounts[RayTraceCountsOffset + 0], In_TraceCount, RequestIndex);
-		RWRayTraceCounts[RayTraceCountsOffset + 1] = 1;
-		RWRayTraceCounts[RayTraceCountsOffset + 2] = 1;
+		InterlockedAdd(RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(0)], In_TraceCount, RequestIndex);
+		RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(1)] = 1;
+		RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(2)] = 1;
 
 		if ((In_TraceCount + RequestIndex) <= MaxRayTraceCount)
 		{
@@ -62,7 +62,7 @@ void NDIAsyncGpuTrace_ReserveRayTraceIndex(uint MaxRayTraceCount, RWBuffer<uint>
 		else
 		{
 			// Our InterlockedAdd pushed the count past capacity; clamp it back so consumers never see more than MaxRayTraceCount.
-			InterlockedMin(RWRayTraceCounts[RayTraceCountsOffset + 0], MaxRayTraceCount);
+			InterlockedMin(RWRayTraceCounts[RayTraceCountsOffset + GetDispatchRaysIndirectArgDwordOffset(0)], MaxRayTraceCount);
 		}
 	}
 }

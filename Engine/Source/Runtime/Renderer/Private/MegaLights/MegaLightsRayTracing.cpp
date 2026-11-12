@@ -553,8 +553,7 @@ namespace MegaLights
 		NumTracesDiv128 = 0 * sizeof(FRHIDispatchIndirectParameters),
 		NumTracesDiv64 = 1 * sizeof(FRHIDispatchIndirectParameters),
 		NumTracesDiv32 = 2 * sizeof(FRHIDispatchIndirectParameters),
-		NumTraces = 3 * sizeof(FRHIDispatchIndirectParameters),
-		MAX = 4
+		MAX = 3
 	};
 
 	FCompactedTraceParameters CompactMegaLightsTraces(
@@ -763,6 +762,7 @@ class FInitCompactedTraceTexelIndirectArgsCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDispatchRaysIndirectArgs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1290,6 +1290,10 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
 		MEGALIGHTS_RESOURCE_NAME("CompactedTraceTexelIndirectArgs"));
 
+	FRDGBufferRef CompactedTraceTexelDispatchRaysIndirectArgs = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchRaysIndirectParameters>(1),
+		MEGALIGHTS_RESOURCE_NAME("CompactedTraceTexelDispatchRaysIndirectArgs"));
+
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedTraceTexelAllocator, PF_R32_UINT), 0, ComputePassFlags);
 
 	// Compact light sample traces before tracing
@@ -1328,6 +1332,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		FInitCompactedTraceTexelIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitCompactedTraceTexelIndirectArgsCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWIndirectArgs = GraphBuilder.CreateUAV(CompactedTraceTexelIndirectArgs);
+		PassParameters->RWDispatchRaysIndirectArgs = GraphBuilder.CreateUAV(CompactedTraceTexelDispatchRaysIndirectArgs);
 		PassParameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FInitCompactedTraceTexelIndirectArgsCS>();
@@ -1345,6 +1350,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 	Parameters.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 	Parameters.CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
 	Parameters.IndirectArgs = CompactedTraceTexelIndirectArgs;
+	Parameters.DispatchRaysIndirectArgs = CompactedTraceTexelDispatchRaysIndirectArgs;
 	return Parameters;
 }
 
@@ -1366,6 +1372,10 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 	FRDGBufferRef CompactedTraceTexelIndirectArgs = GraphBuilder.CreateBuffer(
 		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)ECompactedTraceIndirectArgs::MAX),
 		TEXT("MegaLights.CompactedVolumeTraceTexelIndirectArgs"));
+
+	FRDGBufferRef CompactedTraceTexelDispatchRaysIndirectArgs = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchRaysIndirectParameters>(1),
+		TEXT("MegaLights.CompactedVolumeTraceTexelDispatchRaysIndirectArgs"));
 
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CompactedTraceTexelAllocator, PF_R32_UINT), 0, ComputePassFlags);
 
@@ -1402,6 +1412,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 		FInitCompactedTraceTexelIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInitCompactedTraceTexelIndirectArgsCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWIndirectArgs = GraphBuilder.CreateUAV(CompactedTraceTexelIndirectArgs);
+		PassParameters->RWDispatchRaysIndirectArgs = GraphBuilder.CreateUAV(CompactedTraceTexelDispatchRaysIndirectArgs);
 		PassParameters->CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FInitCompactedTraceTexelIndirectArgsCS>();
@@ -1419,6 +1430,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 	Parameters.CompactedTraceTexelAllocator = GraphBuilder.CreateSRV(CompactedTraceTexelAllocator, PF_R32_UINT);
 	Parameters.CompactedTraceTexelData = GraphBuilder.CreateSRV(CompactedTraceTexelData, PF_R32_UINT);
 	Parameters.IndirectArgs = CompactedTraceTexelIndirectArgs;
+	Parameters.DispatchRaysIndirectArgs = CompactedTraceTexelDispatchRaysIndirectArgs;
 	return Parameters;
 }
 
@@ -1942,8 +1954,8 @@ void MegaLights::RayTraceLightSamples(
 					View,
 					PermutationVector,
 					PassParameters,
-					PassParameters->CompactedTraceParameters.IndirectArgs,
-					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
+					PassParameters->CompactedTraceParameters.DispatchRaysIndirectArgs,
+					/*IndirectArgsOffset*/ 0,
 					ComputePassFlags);
 			}
 		}
@@ -2001,8 +2013,8 @@ void MegaLights::RayTraceLightSamples(
 				View,
 				PermutationVector,
 				PassParameters,
-				PassParameters->CompactedTraceParameters.IndirectArgs,
-				(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
+				PassParameters->CompactedTraceParameters.DispatchRaysIndirectArgs,
+				/*IndirectArgsOffset*/ 0,
 				ComputePassFlags);
 		}
 #endif // RHI_RAYTRACING

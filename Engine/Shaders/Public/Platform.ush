@@ -1106,6 +1106,29 @@ void WriteDispatchIndirectArgs(RWBuffer<uint> RWIndirectDispatchArgsBuffer, in u
 	WriteDispatchIndirectArgs(RWIndirectDispatchArgsBuffer, InIndex, InIndirectArg.x, InIndirectArg.y, InIndirectArg.z);
 }
 
+#ifndef DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE
+	// Size in bytes of each indirect rays dispatch dimension argument. Must match PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE in C++.
+	#define DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE	4
+
+	// sizeof(FRHIDispatchRaysIndirectParameters) / sizeof(uint)
+	#define DISPATCH_RAYS_INDIRECT_UINT_COUNT	DISPATCH_INDIRECT_UINT_COUNT
+
+	uint GetDispatchRaysIndirectArgDwordOffset(uint ArgIndex)
+	{
+		return ArgIndex;
+	}
+
+	void WriteDispatchRaysIndirectArgs(RWBuffer<uint> RWIndirectDispatchArgsBuffer, in uint InIndex, in uint InIndirectArgX, in uint InIndirectArgY, in uint InIndirectArgZ)
+	{
+		WriteDispatchIndirectArgs(RWIndirectDispatchArgsBuffer, InIndex, InIndirectArgX, InIndirectArgY, InIndirectArgZ);
+	}
+#endif // #ifndef DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE
+
+void WriteDispatchRaysIndirectArgs(RWBuffer<uint> RWIndirectDispatchArgsBuffer, in uint InIndex, in uint3 InIndirectArg)
+{
+	WriteDispatchRaysIndirectArgs(RWIndirectDispatchArgsBuffer, InIndex, InIndirectArg.x, InIndirectArg.y, InIndirectArg.z);
+}
+
 // sizeof(FRHIDrawIndirectParameters) / sizeof(uint)
 #define DRAW_INDIRECT_UINT_COUNT 4
 
