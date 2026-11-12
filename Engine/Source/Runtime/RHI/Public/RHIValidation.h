@@ -695,7 +695,7 @@ public:
 		RHI->RHIMapStagingSurface(Texture, Fence, OutData, OutWidth, OutHeight, GPUIndex);
 	}
 
-	/** call after a succesful RHIMapStagingSurface() call */
+	/** call after a successful RHIMapStagingSurface() call */
 	// FlushType: Flush Immediate (seems wrong)
 	virtual void RHIUnmapStagingSurface(FRHITexture* Texture, uint32 GPUIndex = 0) override final
 	{

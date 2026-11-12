@@ -2685,7 +2685,7 @@ public:
 		int32 MaxUsedHitRecordIndex = -1;
 
 #if ENABLE_RESIDENCY_MANAGEMENT
-		// Track all persistent resources with number of refs accross all records (when ref reaches 0 then it doesn't need be tracked anymore)
+		// Track all persistent resources with number of refs across all records (when ref reaches 0 then it doesn't need be tracked anymore)
 		TMap<TRefCountPtr<FD3D12Resource>, int32> PersistentReferencedResources;
 
 		// Track last reference to base shader resources because PersistentReferencedResources could have the last reference to the d3d12 resource
