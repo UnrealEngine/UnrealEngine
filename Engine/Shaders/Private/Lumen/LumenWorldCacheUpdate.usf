@@ -65,11 +65,16 @@ void LumenWorldCacheUpdateCS(
 		FWorldCacheEntryState EntryState = LoadWorldCacheEntryState(EntryIndex);
 		const bool bNewEntry = EntryState.NumFramesAccumulated == 0;
 
-		float3 Lighting;
-		const bool bUsedThisFrame = GetWorldCacheAccumulatedLighting(EntryIndex, Lighting);
+		const uint NumAccumulatedSamplesThisFrame = RWLumenWorldCacheAccumulation[EntryIndex].w;
 
-		if (bUsedThisFrame)
+		if (NumAccumulatedSamplesThisFrame > 0)
 		{
+			float3 Lighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheAccumulation[EntryIndex].xyz, NumAccumulatedSamplesThisFrame);
+
+		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+			float3 IndirectLighting = ResolveWorldCacheAccumulation(RWLumenWorldCacheIndirectAccumulation[EntryIndex], NumAccumulatedSamplesThisFrame);
+		#endif
+
 			uint HistoryEntryIndex = EntryIndex;
 			uint HistoryNumFramesAccumulated = EntryState.NumFramesAccumulated;
 
@@ -92,15 +97,23 @@ void LumenWorldCacheUpdateCS(
 			{
 				const float HistoryWeight = 1.0 - 1.0 / NumFramesAccumulated;
 				Lighting = lerp(Lighting, LoadWorldCacheLighting(HistoryEntryIndex), HistoryWeight);
+
+			#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+				IndirectLighting = lerp(IndirectLighting, LoadWorldCacheIndirectLighting(HistoryEntryIndex), HistoryWeight);
+			#endif
 			}
 
 			EntryState.NumFramesAccumulated = NumFramesAccumulated;
 
-			const float RandomScalar = Rand16ToFloat(Rand2DPCG16(uint2(EntryIndex, LumenWorldCacheFrameIndex)).x);
-			RWLumenWorldCacheLighting[EntryIndex] = PackWorldCacheLighting(Lighting, RandomScalar);
+			const uint2 Random16 = Rand2DPCG16(uint2(EntryIndex, LumenWorldCacheFrameIndex));
+			RWLumenWorldCacheLighting[EntryIndex] = PackWorldCacheLighting(Lighting, Rand16ToFloat(Random16.x));
+
+		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+			RWLumenWorldCacheIndirectLighting[EntryIndex] = PackWorldCacheLighting(IndirectLighting, Rand16ToFloat(Random16.y));
+		#endif
 		}
 
-		EntryState.NumFramesUnused = bUsedThisFrame ? 0 : min(EntryState.NumFramesUnused + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED);
+		EntryState.NumFramesUnused = NumAccumulatedSamplesThisFrame > 0 ? 0 : min(EntryState.NumFramesUnused + 1, LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED);
 
 		const bool bEvict = EntryState.NumFramesUnused >= NumFramesToKeepUnusedEntries;
 		if (bEvict)
@@ -108,6 +121,10 @@ void LumenWorldCacheUpdateCS(
 			RWLumenWorldCacheHashKeys[EntryIndex] = LUMEN_WORLD_CACHE_INVALID_HASH_KEY;
 			RWLumenWorldCacheEntryState[EntryIndex] = 0;
 			RWLumenWorldCacheLighting[EntryIndex] = 0.0f;
+
+		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+			RWLumenWorldCacheIndirectLighting[EntryIndex] = 0.0f;
+		#endif
 		}
 		else
 		{
@@ -116,20 +133,22 @@ void LumenWorldCacheUpdateCS(
 
 		#if DEBUG_MODE
 		{
-			const uint NumSamples = RWLumenWorldCacheAccumulation[EntryIndex].w;
-
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_ENTRIES, bEvict ? 0 : 1);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED, bUsedThisFrame ? 1 : 0);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW, bUsedThisFrame && bNewEntry ? 1 : 0);
+			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_USED, NumAccumulatedSamplesThisFrame > 0 ? 1 : 0);
+			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_NEW, NumAccumulatedSamplesThisFrame > 0 && bNewEntry ? 1 : 0);
 			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED, bEvict ? 1 : 0);
-			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES, NumSamples);
+			AddDebugStat(LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_SAMPLES, NumAccumulatedSamplesThisFrame);
 		}
 		#endif
 
 		// Accumulation buffer is persistent in order to avoid a per frame clear. Instead we clear only entries used this frame.
-		if (bUsedThisFrame)
+		if (NumAccumulatedSamplesThisFrame > 0)
 		{
 			RWLumenWorldCacheAccumulation[EntryIndex] = 0;
+
+		#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+			RWLumenWorldCacheIndirectAccumulation[EntryIndex] = 0;
+		#endif
 		}
 	}
 }

@@ -20,6 +20,9 @@
 #if LUMEN_WORLD_CACHE_RW
 RWBuffer<uint> RWLumenWorldCacheEntryState;
 RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
+	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+		RWStructuredBuffer<uint3> RWLumenWorldCacheIndirectAccumulation;
+	#endif
 #endif
 
 uint LumenWorldCacheFrameIndex;
@@ -95,6 +98,17 @@ FWorldCacheEntryState LoadWorldCacheEntryState(uint EntryIndex)
 	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[EntryIndex]);
 }
 
+uint3 QuantizeWorldCacheAccumulation(float3 Lighting)
+{
+	const float3 PreExposedLighting = Lighting * View.PreExposure;
+	return (uint3)max(PreExposedLighting * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE + 0.5, 0.0);
+}
+
+float3 ResolveWorldCacheAccumulation(uint3 FixedPointLightingSum, uint Weight)
+{
+	return float3(FixedPointLightingSum) * View.OneOverPreExposure / (Weight * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE);
+}
+
 void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
 {
 	if (Weight > 0)
@@ -102,15 +116,7 @@ void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
 		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].w, Weight);
 	}
 
-	float3 PreExposedLighting = Lighting * View.PreExposure;
-
-	const float MaxLighting = max3(PreExposedLighting.x, PreExposedLighting.y, PreExposedLighting.z);
-	if (MaxLighting > LumenWorldCacheMaxRayIntensity)
-	{
-		PreExposedLighting *= LumenWorldCacheMaxRayIntensity / MaxLighting;
-	}
-
-	const uint3 FixedPointLighting = (uint3)max(PreExposedLighting * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE + 0.5, 0.0);
+	const uint3 FixedPointLighting = QuantizeWorldCacheAccumulation(Lighting);
 
 	if (FixedPointLighting.x > 0)
 	{
@@ -128,19 +134,26 @@ void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
 	}
 }
 
-bool GetWorldCacheAccumulatedLighting(uint EntryIndex, out float3 OutLighting)
+void AccumulateWorldCacheIndirectLighting(uint EntryIndex, float3 Radiance)
 {
-	const uint4 Accumulation = RWLumenWorldCacheAccumulation[EntryIndex];
-	const uint Weight = Accumulation.w;
+#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+	const uint3 FixedPointRadiance = QuantizeWorldCacheAccumulation(Radiance);
 
-	OutLighting = 0.0;
-
-	if (Weight > 0)
+	if (FixedPointRadiance.x > 0)
 	{
-		OutLighting = float3(Accumulation.xyz) * View.OneOverPreExposure / (Weight * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE);
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].x, FixedPointRadiance.x);
 	}
 
-	return Weight > 0;
+	if (FixedPointRadiance.y > 0)
+	{
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].y, FixedPointRadiance.y);
+	}
+
+	if (FixedPointRadiance.z > 0)
+	{
+		InterlockedAdd(RWLumenWorldCacheIndirectAccumulation[EntryIndex].z, FixedPointRadiance.z);
+	}
+#endif
 }
 
 uint FindOrInsertWorldCacheEntry(float3 TranslatedWorldPosition, float3 WorldNormal)

@@ -344,7 +344,9 @@ uint64 FLumenWorldCacheState::GetGPUSizeBytes(bool bLogSizes) const
 		GetBufferGPUSizeBytes(HashKeys, bLogSizes) +
 		GetBufferGPUSizeBytes(EntryState, bLogSizes) +
 		GetBufferGPUSizeBytes(Lighting, bLogSizes) +
-		GetBufferGPUSizeBytes(Accumulation, bLogSizes);
+		GetBufferGPUSizeBytes(Accumulation, bLogSizes) +
+		GetBufferGPUSizeBytes(IndirectLighting, bLogSizes) +
+		GetBufferGPUSizeBytes(IndirectAccumulation, bLogSizes);
 }
 
 /** FLumenSceneData GPU size queries */

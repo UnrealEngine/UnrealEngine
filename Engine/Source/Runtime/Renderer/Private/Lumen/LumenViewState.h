@@ -337,6 +337,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> EntryState;
 	TRefCountPtr<FRDGPooledBuffer> Lighting;
 	TRefCountPtr<FRDGPooledBuffer> Accumulation;
+	TRefCountPtr<FRDGPooledBuffer> IndirectLighting;
+	TRefCountPtr<FRDGPooledBuffer> IndirectAccumulation;
 
 	uint32 MaxEntries = 0;
 	EPixelFormat LightingFormat = PF_Unknown;
