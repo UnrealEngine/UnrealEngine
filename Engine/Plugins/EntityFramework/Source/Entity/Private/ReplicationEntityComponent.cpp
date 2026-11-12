@@ -970,10 +970,19 @@ void replication_component::RegisterTransformConnector()
 {
 	if (CachedTransformComponent && !OnTransformChangedConnector.IsConnected())
 	{
-		// Marks the entity net-dirty right after the TransformComputation graph
-		FUpdateDependencies Deps;
-		Deps.SignaledBy.Add(CachedTransformComponent->GetTransformChangedConnector());
-		OnTransformChangedConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &replication_component::OnTransformChanged, Deps);
+		if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
+		{
+			// Marks the entity net-dirty right after the TransformComputation graph, so its world location replicates
+			FUpdateDependencies Deps;
+			Deps.SignaledBy.Add(CachedTransformComponent->GetTransformChangedConnector());
+			OnTransformChangedConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(GetWorld()).RegisterObject(this, &replication_component::OnTransformChanged, Deps);
+		}
+		else
+		{
+			// A client does not replicate the entity out, so the mark would do nothing there and the node is not registered.
+			// Still register the transform's changed connector: the transform graph is built with or without it, and consumers that register later need it.
+			CachedTransformComponent->GetTransformChangedConnector();
+		}
 	}
 }
 
