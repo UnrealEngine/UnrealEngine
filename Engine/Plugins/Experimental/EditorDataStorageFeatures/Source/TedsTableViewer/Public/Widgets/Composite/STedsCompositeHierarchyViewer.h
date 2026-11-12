@@ -122,6 +122,9 @@ namespace UE::Editor::DataStorage
 		// Optional status-bar text shown in a footer below the viewer. When unbound and empty, no footer is rendered.
 		SLATE_ATTRIBUTE(FText, StatusBarText)
 
+		// Optional content placed at the start of the row above the hierarchy aligned with the search box and filter buttons.
+		SLATE_NAMED_SLOT(FArguments, ToolbarLeftContent)
+
 		// Fired when the inner hierarchy viewer's model changes (rows added/removed, hierarchy or visibility updates).
 		SLATE_EVENT(FSimpleDelegate, OnModelChanged)
 

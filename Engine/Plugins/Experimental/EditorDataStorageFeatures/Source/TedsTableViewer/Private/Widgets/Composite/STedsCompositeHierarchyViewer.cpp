@@ -73,6 +73,8 @@ namespace UE::Editor::DataStorage
 		const bool bFilteringEnabled = InArgs._EnableFiltering;
 		const bool bSearchingEnabled = InArgs._EnableSearching;
 		const bool bSettingsEnabled = InArgs._EnableSettings;
+		const bool bHasToolbarLeftContent = InArgs._ToolbarLeftContent.Widget != SNullWidget::NullWidget;
+		const bool bHasSearchOrFilter = bFilteringEnabled || bSearchingEnabled;
 
 		bShowFilteredOutParentHierarchy = InArgs._ShowFilteredParentHierarchy;
 		
@@ -81,7 +83,7 @@ namespace UE::Editor::DataStorage
 		QueryNode = HierarchyViewerArgs._AllNodeProvider;
 		CompositeQueryNode = QueryNode;
 		
-		if(bFilteringEnabled || bSearchingEnabled)
+		if(bHasSearchOrFilter || bHasToolbarLeftContent)
 		{
 			// Box containing the default search + filter widgets
 			TSharedPtr<SHorizontalBox> FilterSearchBar = SNew(SHorizontalBox);
@@ -136,6 +138,17 @@ namespace UE::Editor::DataStorage
 				}
 			}
 
+			if (bHasToolbarLeftContent)
+			{
+				FilterSearchBar->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(2.0f)
+				[
+					InArgs._ToolbarLeftContent.Widget
+				];
+			}
+
 			// Add Filter Menu Button before Search Box if it was successfully created
 			if (FilterBar)
 			{
@@ -178,7 +191,7 @@ namespace UE::Editor::DataStorage
 				];
 			}
 
-			if (bSettingsEnabled)
+			if (bSettingsEnabled && bHasSearchOrFilter)
 			{
 				// View mode combo button
 				FilterSearchBar->AddSlot()
