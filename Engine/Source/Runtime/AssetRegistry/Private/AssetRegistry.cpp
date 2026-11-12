@@ -7061,12 +7061,6 @@ bool ReadAssetFile(FPackageReader& PackageReader, IAssetRegistry::FLoadPackageRe
 				InOutData.DataDependencies.Emplace(Dependency.PackageName);
 			}
 		}
-
-		if (InOutData.bGetSoftObjectPaths)
-		{
-			InOutData.SoftObjectPaths.Reset();
-			PackageReader.GetSoftObjectPaths(InOutData.SoftObjectPaths);
-		}
 	}
 
 	// Cleanup the allocated asset data
