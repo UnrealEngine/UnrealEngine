@@ -791,7 +791,7 @@ namespace UnrealBuildBase
 			}
 
 			// Are all referenced build records valid?
-			foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
+			foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.AllProjectReferences)
 			{
 				FileReference fullProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath, projectPath.Directory.FullName));
 				ValidateBuildRecordRecursively(buildRecords, fullProjectPath, hook, logger);

@@ -28,7 +28,8 @@ namespace EpicGames.Core
 
 		/// <summary>
 		/// Content hash (XxHash3) of the referenced project's target assembly, used to accept the
-		/// reference when the build time differs but the assembly is unchanged
+		/// reference when the build time differs but the assembly is unchanged, and to tell whether
+		/// this project's copy of the assembly is out of date.
 		/// </summary>
 		public ulong? TargetHash { get; set; }
 
@@ -49,7 +50,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 13;
+		public static readonly int CurrentVersion = 14;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -93,6 +94,11 @@ namespace EpicGames.Core
 		public string TargetConfiguration { get; set; } = CurrentConfiguration;
 
 		/// <summary>
+		/// Whether the project is a plugin.
+		/// </summary>
+		public bool IsPluginProject { get; set; }
+
+		/// <summary>
 		/// Content hash (XxHash3) of the deps.json of the host the project was last built by, whose assemblies are left out
 		/// of the outputs of script modules and UBT plugins (see <see cref="ICsProjBuildHook.GetHostDepsFileHash"/>). Null
 		/// for other projects, and until a build succeeds.
@@ -118,9 +124,14 @@ namespace EpicGames.Core
 		public string? RefAssemblyPath { get; set; }
 
 		/// <summary>
-		/// Paths to referenced projects and the target build time in that project
+		/// Projects this one references directly, stored as relative paths.
 		/// </summary>
-		public List<CsProjBuildRecordRef> ProjectReferencesAndTimes { get; set; } = [];
+		public List<string> DirectProjectReferences { get; set; } = [];
+
+		/// <summary>
+		/// Every project this one references directly or transitively, along with build time and content hash.
+		/// </summary>
+		public List<CsProjBuildRecordRef> AllProjectReferences { get; set; } = [];
 
 		/// <summary>
 		/// file dependencies. Any globs are resolved

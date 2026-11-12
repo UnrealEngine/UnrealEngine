@@ -104,8 +104,8 @@ namespace EpicGames.MsBuild
 			// Projects referenced by reused records must still be considered for evaluation - they are what
 			// invalidated the reused records in the first place and will not be discovered by loading
 			IEnumerable<FileReference> reusableReferences = hook.ReusableBuildRecords.Values
-				.SelectMany(x => x.BuildRecord.ProjectReferencesAndTimes
-					.Select(r => new FileReference(Path.GetFullPath(r.ProjectPath, x.ProjectFile.Directory.FullName))));
+				.SelectMany(x => x.BuildRecord.DirectProjectReferences
+					.Select(r => new FileReference(Path.GetFullPath(r, x.ProjectFile.Directory.FullName))));
 
 			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
 
@@ -218,6 +218,7 @@ namespace EpicGames.MsBuild
 					TargetPath = targetPath,
 					TargetBuildTime = hook.GetLastWriteTime(project.DirectoryPath, targetPath),
 					RefAssemblyPath = String.IsNullOrEmpty(targetRefPath) ? null : ToRecordPath(Path.GetRelativePath(project.DirectoryPath, Path.GetFullPath(targetRefPath, project.DirectoryPath))),
+					IsPluginProject = String.Equals(project.GetPropertyValue("IsUnrealPluginProject"), "true", StringComparison.OrdinalIgnoreCase),
 					ProjectPath = ToRecordPath(Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath))
 				};
 
@@ -246,8 +247,9 @@ namespace EpicGames.MsBuild
 				);
 
 				// Project references
-				buildRecord.ProjectReferencesAndTimes.AddRange(project.GetItems("ProjectReference")
-					.Select(x => new CsProjBuildRecordRef { ProjectPath = ToRecordPath(Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude) })
+				buildRecord.DirectProjectReferences.AddRange(project.GetItems("ProjectReference")
+					.Select(x => ToRecordPath(Path.IsPathRooted(x.EvaluatedInclude) ? Path.GetRelativePath(project.DirectoryPath, x.EvaluatedInclude) : x.EvaluatedInclude))
+					.Distinct(StringComparer.OrdinalIgnoreCase)
 				);
 
 				// Dependency files
@@ -287,6 +289,8 @@ namespace EpicGames.MsBuild
 					buildRecord.EnvironmentVariables.Add(name, null);
 				}
 			}
+
+			UpdateAllProjectReferences(buildRecords);
 
 			logger.LogDebug("Generate {Count} projects build records time: {TimeSeconds:0.00} s", projects.Count, stopwatch.Elapsed.TotalSeconds);
 
@@ -344,7 +348,7 @@ namespace EpicGames.MsBuild
 					demoted = false;
 					foreach (CsProjBuildRecordEntry entry in buildRecords.Values.Where(x => x.Status == CsProjBuildRecordStatus.Valid))
 					{
-						foreach (CsProjBuildRecordRef reference in entry.BuildRecord.ProjectReferencesAndTimes)
+						foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
 						{
 							FileReference referencePath = new(Path.GetFullPath(reference.ProjectPath, entry.ProjectFile.Directory.FullName));
 							if (overriddenProjects.Contains(referencePath))
@@ -396,17 +400,29 @@ namespace EpicGames.MsBuild
 					allChangesGated = false;
 				}
 
-				if (allChangesGated && changedProjects.Count < wrapperProjects.Count)
+				// A plugin holding an out-of-date copy of another project's assembly has to be built whatever the gate finds, so
+				// every out-of-date project is built at once rather than the changed ones first
+				(FileReference Project, FileReference Reference)? staleCopy = allChangesGated
+					? FindStaleCopy(wrapperProjects.Except(changedProjects), changedProjects.ToHashSet(), buildRecords)
+					: null;
+				if (staleCopy != null)
+				{
+					logger.LogInformation(
+						"{Project} holds an out-of-date copy of {Reference}",
+						staleCopy.Value.Project.GetFileNameWithoutExtension(),
+						staleCopy.Value.Reference.GetFileNameWithoutExtension());
+				}
+
+				if (allChangesGated && staleCopy == null && changedProjects.Count < wrapperProjects.Count)
 				{
 					// Build the projects whose own content changed first. The others are out of date only through their
 					// references, and if each still compiles against the reference assemblies (public API) it was last built
-					// against, msbuild would no-op it, so they are skipped; otherwise every out-of-date project is built below.
-					// That has to be compared with what each was built against rather than with the reference assemblies
-					// before this build, because another build into the same obj directory may already have written the new
-					// ones: UBT building its plugins, or BuildUBT and BuildUAT on a stream without the root
-					// Directory.Build.props. Dependents do not need fresh copies of the rebuilt assemblies: script module
-					// dependencies are resolved from the dependency's own output location at load time, so any stale
-					// copy-local duplicates are never loaded.
+					// against, msbuild would only replace the copies in its output of assemblies rebuilt since. They're
+					// skipped if no plugin among them holds such a copy, which could be loaded in place of the new build.
+					// Otherwise every out-of-date project is built below. That has to be compared with what each was built
+					// against rather than with the reference assemblies before this build, because another build into the
+					// same obj directory may already have written the new ones: UBT building its plugins, or BuildUBT and
+					// BuildUAT on a stream without the root Directory.Build.props.
 					if (changedProjects.Count > 0)
 					{
 						logger.LogInformation("Building {Count} changed projects (of {Total} out-of-date)...", changedProjects.Count, wrapperProjects.Count);
@@ -500,7 +516,7 @@ namespace EpicGames.MsBuild
 				Dictionary<FileReference, ulong?> refAssemblyHashes = [];
 				foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
 				{
-					foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
+					foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.AllProjectReferences)
 					{
 						FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
 						if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
@@ -574,7 +590,7 @@ namespace EpicGames.MsBuild
 			Dictionary<FileReference, ulong?> currentHashes = [];
 			foreach (FileReference project in projects)
 			{
-				foreach (CsProjBuildRecordRef reference in buildRecords[project].BuildRecord.ProjectReferencesAndTimes)
+				foreach (CsProjBuildRecordRef reference in buildRecords[project].BuildRecord.AllProjectReferences)
 				{
 					FileReference referencePath = FileReference.Combine(project.Directory, reference.ProjectPath);
 					if (!buildRecords.TryGetValue(referencePath, out CsProjBuildRecordEntry? referenceEntry))
@@ -604,6 +620,110 @@ namespace EpicGames.MsBuild
 				}
 			}
 			return null;
+		}
+
+		/// <summary>
+		/// Finds a plugin whose output holds an out-of-date copy of a referenced project's assembly: one that a changed project
+		/// is about to replace, or one rebuilt since the plugin was last built.
+		/// </summary>
+		/// <param name="projects">Projects to check</param>
+		/// <param name="changedProjects">Projects about to be built because their own content changed</param>
+		/// <param name="buildRecords">Build records of the projects and of everything they reference</param>
+		/// <returns>The first such plugin and its reference, or null if every copy is current</returns>
+		internal static (FileReference Project, FileReference Reference)? FindStaleCopy(
+			IEnumerable<FileReference> projects,
+			IReadOnlySet<FileReference> changedProjects,
+			IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
+		{
+			foreach (FileReference project in projects)
+			{
+				CsProjBuildRecordEntry entry = buildRecords[project];
+				foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
+				{
+					// A reference whose hash this plugin never recorded can't be shown to be the build it copied
+					FileReference referencePath = FileReference.Combine(project.Directory, reference.ProjectPath);
+					if (buildRecords.TryGetValue(referencePath, out CsProjBuildRecordEntry? referenceEntry)
+						&& HoldsCopyOf(entry, referenceEntry)
+						&& (changedProjects.Contains(referencePath) || reference.TargetHash == null || reference.TargetHash != referenceEntry.BuildRecord.TargetHash))
+					{
+						return (project, referencePath);
+					}
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Mutates build records by setting <see cref="CsProjBuildRecord.AllProjectReferences"/> to the direct and
+		/// transitive dependencies for each project using the direct project references.
+		/// </summary>
+		/// <param name="buildRecords">Build records of every project and of everything they reference</param>
+		internal static void UpdateAllProjectReferences(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
+		{
+			Dictionary<FileReference, List<CsProjBuildRecordRef>> allReferences = [];
+			foreach ((FileReference projectFile, CsProjBuildRecordEntry entry) in buildRecords)
+			{
+				Dictionary<FileReference, CsProjBuildRecordRef> recorded = [];
+				foreach (CsProjBuildRecordRef reference in entry.BuildRecord.AllProjectReferences)
+				{
+					recorded.TryAdd(new FileReference(Path.GetFullPath(reference.ProjectPath, projectFile.Directory.FullName)), reference);
+				}
+				allReferences.Add(projectFile, [.. FindAllReferencedProjects(projectFile, buildRecords)
+					.Select(x => recorded.TryGetValue(x, out CsProjBuildRecordRef? reference) ? reference : new CsProjBuildRecordRef { ProjectPath = ToRecordPath(Path.GetRelativePath(projectFile.Directory.FullName, x.FullName)) })
+					.OrderBy(x => x.ProjectPath, StringComparer.Ordinal)]);
+			}
+			foreach ((FileReference projectFile, List<CsProjBuildRecordRef> references) in allReferences)
+			{
+				buildRecords[projectFile].BuildRecord.AllProjectReferences = references;
+			}
+		}
+
+		/// <summary>
+		/// Whether a plugin's output holds a copy of a referenced project's assembly. Only plugin outputs are loaded from: a
+		/// library's output holds copies that nothing loads, and projects referencing the library copy each assembly from
+		/// its own project's output. Plugin outputs leave out the host's assemblies, so a plugin holds no copy of most of its
+		/// references.
+		/// </summary>
+		/// <param name="entry">Build record of the project</param>
+		/// <param name="referenceEntry">Build record of the referenced project</param>
+		private static bool HoldsCopyOf(CsProjBuildRecordEntry entry, CsProjBuildRecordEntry referenceEntry)
+		{
+			if (!entry.BuildRecord.IsPluginProject)
+			{
+				return false;
+			}
+			DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!).Directory;
+			return FileReference.Exists(FileReference.Combine(outputDirectory, Path.GetFileName(referenceEntry.BuildRecord.TargetPath!)));
+		}
+
+		/// <summary>
+		/// Every project a project references, directly or through the projects it references, from each one's direct references
+		/// </summary>
+		/// <param name="project">Project to start from</param>
+		/// <param name="buildRecords">Build records of the project and of everything it references</param>
+		/// <returns>The referenced projects, each once</returns>
+		private static List<FileReference> FindAllReferencedProjects(FileReference project, IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> buildRecords)
+		{
+			List<FileReference> referencedProjects = [];
+			HashSet<FileReference> visited = [project];
+			Queue<FileReference> pending = new([project]);
+			while (pending.TryDequeue(out FileReference? current))
+			{
+				if (!buildRecords.TryGetValue(current, out CsProjBuildRecordEntry? entry))
+				{
+					continue;
+				}
+				foreach (string reference in entry.BuildRecord.DirectProjectReferences)
+				{
+					FileReference referencePath = new(Path.GetFullPath(reference, current.Directory.FullName));
+					if (visited.Add(referencePath))
+					{
+						referencedProjects.Add(referencePath);
+						pending.Enqueue(referencePath);
+					}
+				}
+			}
+			return referencedProjects;
 		}
 
 		/// <summary>
