@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test preload Go symlink creation, stat/statx/open errors, readlink, and host output publication with Go and UbaCli.
+"""Test preload Go symlink creation, stat/statx/open/unlink errors, readlink, and host output publication with Go and UbaCli.
 
 Builds an unstripped, dynamically linked Linux/amd64 probe.
 Go and Python are host-side test tools, with no added worker prerequisites.
@@ -64,7 +64,8 @@ def main():
         for name, content in outputs.items():
             if (work / name).is_symlink() or (work / name).read_text() != content:
                 publication_errors.append(name)
-        for name in ("new", "s88-empty-target", "s266-empty-target", "s88-null-target", "s266-null-target"):
+        for name in ("new", "s88-empty-target", "s266-empty-target", "s88-null-target", "s266-null-target",
+                     "unlink-file", "unlink-absolute", "unlink-link"):
             if os.path.lexists(work / name):
                 publication_errors.append(name)
         passed = (proc.returncode == 0 and "PASS preload Go symlink creation:" in log_path.read_text()

@@ -741,7 +741,6 @@ static void InstallGoSignalHandlers()
 
 // File-local externs into UbaDetoursFunctionsPosix.cpp (defined at global scope after `using namespace uba`). Used only by the GoHandle* bodies below.
 int  LdpreloadStatx(const char* funcName, int dirfd, const char* pathname, int flags, unsigned int mask, struct statx* statxbuf, int& error);
-int  Shared_DeleteFile(const char* funcName, const char* pathname);
 bool LdpreloadSnapshot(int fd, uba::u64& outSize, uba::u64& outLastWritten, uba::u32& outAttributes);
 
 namespace uba {
@@ -804,8 +803,11 @@ static bool GoHandleUnlinkat(int dirfd, const char* path, int flags, long* resul
 		return false; // directory removal — not a tracked file operation
 	if (!GoHandlesPath(dirfd, path))
 		return false;
-	*result = Shared_DeleteFile("unlinkat(go)", path);
-	*errOut = (*result < 0) ? errno : 0;
+	int capturedErr = 0;
+	*result = Shared_deleteFile("unlinkat(go)", path, capturedErr, [&capturedErr](const char* realPath) {
+		return Real_unlink(capturedErr, realPath);
+	});
+	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
 }
 
