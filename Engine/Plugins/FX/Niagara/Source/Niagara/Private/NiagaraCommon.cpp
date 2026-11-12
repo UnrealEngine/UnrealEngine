@@ -811,6 +811,23 @@ bool FNiagaraVariableAttributeBinding::ResetBindingToDefault(const FNiagaraParam
 	return true;
 }
 
+bool FNiagaraVariableAttributeBinding::RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context)
+{
+	const FVersionedNiagaraEmitterBase Emitter = Context.Emitter != nullptr ? *Context.Emitter : FVersionedNiagaraEmitterBase();
+	return RenameVariableIfMatching(OldParameter, NewParameter, Emitter, Context.SourceMode);
+}
+
+bool FNiagaraVariableAttributeBinding::RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	const FVersionedNiagaraEmitterBase Emitter = Context.Emitter != nullptr ? *Context.Emitter : FVersionedNiagaraEmitterBase();
+	if (Default == nullptr || !Matches(Parameter, Emitter, Context.SourceMode))
+	{
+		return false;
+	}
+	ResetToDefault(*static_cast<const FNiagaraVariableAttributeBinding*>(Default), Emitter, Context.SourceMode);
+	return true;
+}
+
 bool FNiagaraVariableAttributeBinding::SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context)
 {
 	const FVersionedNiagaraEmitterBase Emitter = Context.Emitter != nullptr ? *Context.Emitter : FVersionedNiagaraEmitterBase();
@@ -2090,6 +2107,26 @@ void FNiagaraVariableDataInterfaceBinding::GatherConstraints(const FNiagaraParam
 bool FNiagaraVariableDataInterfaceBinding::ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
 {
 	BoundVariable.SetName(NAME_None);
+	return true;
+}
+
+bool FNiagaraVariableDataInterfaceBinding::RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context)
+{
+	if (!(FNiagaraVariableBase(BoundVariable) == OldParameter))
+	{
+		return false;
+	}
+	BoundVariable = NewParameter;
+	return true;
+}
+
+bool FNiagaraVariableDataInterfaceBinding::RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	if (!(FNiagaraVariableBase(BoundVariable) == Parameter))
+	{
+		return false;
+	}
+	BoundVariable = FNiagaraVariable();
 	return true;
 }
 

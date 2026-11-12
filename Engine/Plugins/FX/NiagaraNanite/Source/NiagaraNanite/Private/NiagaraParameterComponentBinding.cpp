@@ -2,6 +2,7 @@
 
 #include "NiagaraParameterComponentBinding.h"
 #include "NiagaraConstants.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraTypes.h"
 
 #if WITH_EDITORONLY_DATA
@@ -38,6 +39,11 @@ namespace NiagaraParameterComponentBindingPrivate
 		Builder.AppendChar('.');
 		Builder.AppendChar(Component);
 		return FName(Builder.ToView());
+	}
+
+	FString GetEmitterName(const FNiagaraParameterBindingContext& Context)
+	{
+		return Context.Emitter != nullptr && Context.Emitter->Emitter != nullptr ? Context.Emitter->Emitter->GetUniqueEmitterName() : FString();
 	}
 
 	bool SplitComponent(FName DisplayName, const TCHAR* ComponentNames, FName& OutBaseName, int32& OutComponent)
@@ -153,6 +159,28 @@ bool FNiagaraParameterComponentBinding::SetConstantValue(FConstStructView Value)
 	}
 	FMemory::Memmove(&DefaultValue, Value.GetMemory(), sizeof(DefaultValue));
 	return true;
+}
+
+void FNiagaraParameterComponentBinding::RenameEmitter(const FNiagaraParameterBindingContext& Context)
+{
+	if (Context.Emitter != nullptr && Context.Emitter->Emitter != nullptr)
+	{
+		OnRenameEmitter(Context.Emitter->Emitter->GetUniqueEmitterName());
+	}
+}
+
+bool FNiagaraParameterComponentBinding::RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context)
+{
+	const FNiagaraVariableBase Previous = AliasedParameter;
+	OnRenameVariable(OldParameter, NewParameter, NiagaraParameterComponentBindingPrivate::GetEmitterName(Context));
+	return !(AliasedParameter == Previous);
+}
+
+bool FNiagaraParameterComponentBinding::RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	const FNiagaraVariableBase Previous = AliasedParameter;
+	OnRemoveVariable(Parameter, NiagaraParameterComponentBindingPrivate::GetEmitterName(Context));
+	return !(AliasedParameter == Previous);
 }
 
 void FNiagaraParameterComponentBinding::OnRenameEmitter(FStringView EmitterName)

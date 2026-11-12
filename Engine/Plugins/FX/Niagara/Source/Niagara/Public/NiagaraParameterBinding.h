@@ -60,10 +60,18 @@ struct FNiagaraParameterBinding : public FNiagaraParameterBindingInterface
 	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return IsSetToDefault(); }
 	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 
+	// Need the context's emitter, as OnRenameVariable and OnRemoveVariable do; a context without one changes nothing.
+	NIAGARA_API virtual void RenameEmitter(const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+
 	NIAGARA_API FString ToString() const;
 
+	UE_DEPRECATED(6.0, "Use UE::Niagara::ParameterBindings::RenameEmitter, which reaches every binding type")
 	static NIAGARA_API void ForEachRenameEmitter(UObject* InObject, FStringView EmitterName);
+	UE_DEPRECATED(6.0, "Use UE::Niagara::ParameterBindings::RenameParameter, which reaches every binding type")
 	static NIAGARA_API void ForEachRenameVariable(UObject* InObject, const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, FStringView EmitterName);
+	UE_DEPRECATED(6.0, "Use UE::Niagara::ParameterBindings::RemoveParameter, which reaches every binding type")
 	static NIAGARA_API void ForEachRemoveVariable(UObject* InObject, const FNiagaraVariableBase& OldVariable, FStringView EmitterName);
 
 	virtual bool HasDefaultValueEditorOnly() const { return false; }

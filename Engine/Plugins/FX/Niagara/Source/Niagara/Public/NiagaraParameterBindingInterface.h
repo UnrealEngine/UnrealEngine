@@ -5,6 +5,7 @@
 #include "Containers/ArrayView.h"
 #include "Misc/EnumClassFlags.h"
 #include "StructUtils/StructView.h"
+#include "Templates/Function.h"
 #include "NiagaraTypes.h"
 
 #include "NiagaraParameterBindingInterface.generated.h"
@@ -126,5 +127,29 @@ struct FNiagaraParameterBindingInterface
 	virtual FNiagaraTypeDefinition GetConstantTypeDef() const { return FNiagaraTypeDefinition(); }
 	virtual FConstStructView GetConstantValue() const { return FConstStructView(); }
 	virtual bool SetConstantValue(FConstStructView Value) { return false; }
+
+	/** Re-resolves an Emitter namespace binding against the context's emitter after that emitter is renamed. */
+	virtual void RenameEmitter(const FNiagaraParameterBindingContext& Context) {}
+
+	/** @return Whether the binding was bound to OldParameter and now follows NewParameter. */
+	virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) { return false; }
+
+	/** Unbinds, or restores the default, when bound to Parameter. Default is as for ResetBindingToDefault, and null when the owner has none. */
+	virtual bool RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) { return false; }
 #endif
 };
+
+#if WITH_EDITORONLY_DATA
+namespace UE::Niagara::ParameterBindings
+{
+	/** How an owner reads one of its bindings: a renderer by its source mode, a simulation stage's particle state binding as particles, anything else as emitter. */
+	NIAGARA_API ENiagaraRendererSourceDataMode GetBindingSourceMode(const UObject& Owner, const FNiagaraParameterBindingInterface& Binding);
+
+	/** Every binding the owner holds, nested ones included, follows the rename. The owner is not modified; callers do that. */
+	NIAGARA_API void RenameEmitter(UObject& Owner, const FVersionedNiagaraEmitterBase& Emitter);
+	NIAGARA_API void RenameParameter(UObject& Owner, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FVersionedNiagaraEmitterBase& Emitter);
+
+	/** FindDefault supplies the default for bindings that use their owner's (UsesOwnerDefault), or null to leave such a binding alone. */
+	NIAGARA_API void RemoveParameter(UObject& Owner, const FNiagaraVariableBase& Parameter, const FVersionedNiagaraEmitterBase& Emitter, TFunctionRef<const FNiagaraParameterBindingInterface*(const FNiagaraParameterBindingInterface& Binding)> FindDefault);
+}
+#endif

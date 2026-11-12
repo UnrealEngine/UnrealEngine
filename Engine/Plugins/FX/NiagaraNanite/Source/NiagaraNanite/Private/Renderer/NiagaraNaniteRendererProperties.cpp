@@ -484,12 +484,6 @@ void UNiagaraNaniteRendererProperties::RenameVariable(const FNiagaraVariableBase
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
 	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-
-	const FString EmitterName = InEmitter.Emitter ? InEmitter.Emitter->GetUniqueEmitterName() : FString();
-	for (FNiagaraFloatParameterComponentBinding& Binding : PerInstanceDataBindings)
-	{
-		Binding.OnRenameVariable(OldVariable, NewVariable, EmitterName);
-	}
 #endif
 }
 
@@ -498,26 +492,7 @@ void UNiagaraNaniteRendererProperties::RemoveVariable(const FNiagaraVariableBase
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
 	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
-
-	const FString EmitterName = InEmitter.Emitter ? InEmitter.Emitter->GetUniqueEmitterName() : FString();
-	for (FNiagaraFloatParameterComponentBinding& Binding : PerInstanceDataBindings)
-	{
-		Binding.OnRemoveVariable(OldVariable, EmitterName);
-	}
 #endif
-}
-
-void UNiagaraNaniteRendererProperties::RenameEmitter(const FName& InOldName, const UNiagaraEmitter* InRenamedEmitter)
-{
-	Super::RenameEmitter(InOldName, InRenamedEmitter);
-
-	if (InRenamedEmitter)
-	{
-		for (FNiagaraFloatParameterComponentBinding& Binding : PerInstanceDataBindings)
-		{
-			Binding.OnRenameEmitter(InRenamedEmitter->GetUniqueEmitterName());
-		}
-	}
 }
 #endif // WITH_EDITORONLY_DATA
 

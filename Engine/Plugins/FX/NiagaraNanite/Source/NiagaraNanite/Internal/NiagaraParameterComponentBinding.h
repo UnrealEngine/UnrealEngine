@@ -55,6 +55,10 @@ struct NIAGARANANITE_API FNiagaraParameterComponentBinding : public FNiagaraPara
 	virtual FNiagaraTypeDefinition GetConstantTypeDef() const override { return GetTypeDef(); }
 	virtual FConstStructView GetConstantValue() const override;
 	virtual bool SetConstantValue(FConstStructView Value) override;
+
+	virtual void RenameEmitter(const FNiagaraParameterBindingContext& Context) override;
+	virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
+	virtual bool RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 #endif
 };
 

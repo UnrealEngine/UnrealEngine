@@ -516,7 +516,7 @@ void UNiagaraRendererProperties::RenameEmitter(const FName& InOldName, const UNi
 	UpdateSourceModeDerivates(SourceMode);
 	if (InRenamedEmitter)
 	{
-		FNiagaraParameterBinding::ForEachRenameEmitter(this, InRenamedEmitter->GetUniqueEmitterName());
+		UE::Niagara::ParameterBindings::RenameEmitter(*this, FVersionedNiagaraEmitterBase(const_cast<UNiagaraEmitter*>(InRenamedEmitter), FGuid()));
 	}
 }
 
@@ -1101,52 +1101,28 @@ void UNiagaraRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldV
 
 void UNiagaraRendererProperties::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitterBase& InEmitter)
 {
-	for (TFieldIterator<FStructProperty> PropIt(GetClass()); PropIt; ++PropIt)
-	{
-		FStructProperty* StructProp = *PropIt;
-		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
-		{
-			continue;
-		}
-
-		if (FNiagaraVariableAttributeBinding* Binding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(this))
-		{
-			Binding->RenameVariableIfMatching(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
-		}
-	}
-
-	if (InEmitter.Emitter)
-	{
-		FNiagaraParameterBinding::ForEachRenameVariable(this, OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
-	}
+	UE::Niagara::ParameterBindings::RenameParameter(*this, OldVariable, NewVariable, InEmitter);
 }
 
 void UNiagaraRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable,const FVersionedNiagaraEmitterBase& InEmitter)
 {
-	for (TFieldIterator<FStructProperty> PropIt(GetClass()); PropIt; ++PropIt)
-	{
-		FStructProperty* StructProp = *PropIt;
-		if (!StructProp || !StructProp->Struct || !StructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
+	const UPTRINT Start = reinterpret_cast<UPTRINT>(this);
+	const UPTRINT End = Start + GetClass()->GetStructureSize();
+	const uint8* DefaultObject = reinterpret_cast<const uint8*>(GetClass()->GetDefaultObject());
+	UE::Niagara::ParameterBindings::RemoveParameter(
+		*this,
+		OldVariable,
+		InEmitter,
+		[Start, End, DefaultObject](const FNiagaraParameterBindingInterface& Binding) -> const FNiagaraParameterBindingInterface*
 		{
-			continue;
+			const UPTRINT Address = reinterpret_cast<UPTRINT>(&Binding);
+			if (Address < Start || Address >= End)
+			{
+				return nullptr;
+			}
+			return reinterpret_cast<const FNiagaraParameterBindingInterface*>(DefaultObject + (Address - Start));
 		}
-
-		FNiagaraVariableAttributeBinding* Binding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(this);
-		if (!Binding || !Binding->Matches(OldVariable, InEmitter, GetCurrentSourceMode()))
-		{
-			continue;
-		}
-
-		if ( const FNiagaraVariableAttributeBinding* DefaultBinding = StructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(GetClass()->GetDefaultObject()) )
-		{
-			Binding->ResetToDefault(*DefaultBinding, InEmitter, GetCurrentSourceMode());
-		}
-	}
-
-	if (InEmitter.Emitter)
-	{
-		FNiagaraParameterBinding::ForEachRemoveVariable(this, OldVariable, InEmitter.Emitter->GetUniqueEmitterName());
-	}
+	);
 }
 
 #endif

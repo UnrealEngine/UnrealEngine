@@ -21,16 +21,23 @@
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraParameterBindingInterface.h"
+#include "NiagaraParameterPanelTypes.h"
+#include "NiagaraParameterReferences.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSimulationStageBase.h"
+#include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "ParameterBindings/NiagaraParameterBindingResolver.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "ViewModels/NiagaraEmitterHandleViewModel.h"
+#include "ViewModels/NiagaraParameterPanelViewModel.h"
+#include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 namespace NiagaraParameterBindingInterfaceTestsPrivate
 {
@@ -765,6 +772,93 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 		});
 	});
 
+	Describe("Rename and remove", [this]()
+	{
+		It("follows a renamed parameter on top-level and nested renderer bindings, then restores their defaults on removal", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(1);
+			const FNiagaraVariableBase Position = Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position"));
+			const FNiagaraVariableBase LOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+			TestTrue("The position binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding, Position));
+			TestTrue("The nested LOD binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD));
+
+			const FNiagaraVariableBase MovedPosition = Variable(Position.GetType(), TEXT("Emitter.MovedPosition"));
+			const FNiagaraVariableBase MovedLOD = Variable(LOD.GetType(), TEXT("Emitter.MovedLOD"));
+			MeshRenderer->RenameVariable(Position, MovedPosition, EmitterBase);
+			MeshRenderer->RenameVariable(LOD, MovedLOD, EmitterBase);
+			TestEqual("The attribute binding follows the rename", MeshRenderer->PositionBinding.GetAliasedParameter().GetName(), MovedPosition.GetName());
+			TestEqual("The nested parameter binding follows the rename", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName(), MovedLOD.GetName());
+			TestTrue("It resolves against the emitter", MeshRenderer->Meshes[0].LODLevelBinding.GetResolvedParameter().IsInNameSpace(Source->GetUniqueEmitterName()));
+
+			MeshRenderer->RemoveVariable(MovedPosition, EmitterBase);
+			MeshRenderer->RemoveVariable(MovedLOD, EmitterBase);
+			TestTrue("The attribute binding is back at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*MeshRenderer, MeshRenderer->PositionBinding));
+			TestTrue("The nested parameter binding is back at its default", MeshRenderer->Meshes[0].LODLevelBinding.IsSetToDefault());
+		});
+
+		It("resolves an attribute binding renamed in its aliased form exactly as a direct set would", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			const FNiagaraVariableBase Position = Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position"));
+			TestTrue("The position binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding, Position));
+			MeshRenderer->RenameVariable(Position, Variable(Position.GetType(), TEXT("Emitter.MovedPosition")), EmitterBase);
+
+			FNiagaraVariableAttributeBinding Expected = MeshRenderer->PositionBinding;
+			Expected.SetValue(FName(TEXT("Emitter.MovedPosition")), EmitterBase, MeshRenderer->GetCurrentSourceMode());
+			TestTrue("The aliased form matches", MeshRenderer->PositionBinding.GetAliasedParameter() == Expected.GetAliasedParameter());
+			TestTrue("The resolved form matches", MeshRenderer->PositionBinding.GetResolvedParameter() == Expected.GetResolvedParameter());
+			TestTrue("The data set form matches", MeshRenderer->PositionBinding.GetDataSetBindableVariable() == Expected.GetDataSetBindableVariable());
+			TestTrue("The source matches", MeshRenderer->PositionBinding.GetBindingSourceMode() == Expected.GetBindingSourceMode());
+		});
+
+		It("follows an Emitter namespace rename on a parameter binding only from the emitter it resolves against", [this]()
+		{
+			TStrongObjectPtr<UNiagaraEmitter> OtherEmitter(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+			OtherEmitter->SetUniqueEmitterName(TEXT("OtherEmitter"));
+			const FVersionedNiagaraEmitterBase OtherBase = FVersionedNiagaraEmitter(OtherEmitter.Get(), OtherEmitter->GetExposedVersion().VersionGuid).ToBase();
+			TestNotEqual("The emitters have different names", OtherEmitter->GetUniqueEmitterName(), Source->GetUniqueEmitterName());
+
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(1);
+			const FNiagaraVariableBase LOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+			TestTrue("The nested LOD binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD));
+
+			MeshRenderer->RenameVariable(LOD, Variable(LOD.GetType(), TEXT("Emitter.MovedLOD")), OtherBase);
+			TestEqual("Another emitter's rename is ignored", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName(), LOD.GetName());
+		});
+
+		It("re-resolves Emitter namespace bindings when the emitter is renamed", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			MeshRenderer->Meshes.SetNum(1);
+			const FNiagaraVariableBase LOD = Variable(FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), TEXT("Emitter.LOD"));
+			TestTrue("The nested LOD binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD));
+
+			const FName OldName(Source->GetUniqueEmitterName());
+			TestTrue("The emitter is renamed", Source->SetUniqueEmitterName(TEXT("RenamedEmitter")));
+			MeshRenderer->RenameEmitter(OldName, Source.Get());
+			TestEqual("The aliased form is unchanged", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName(), LOD.GetName());
+			TestEqual("The resolved form follows the new name", MeshRenderer->Meshes[0].LODLevelBinding.GetResolvedParameter().GetName(), FName(TEXT("RenamedEmitter.LOD")));
+		});
+
+		It("leaves bindings to other parameters alone", [this]()
+		{
+			UNiagaraMeshRendererProperties* MeshRenderer = NewObject<UNiagaraMeshRendererProperties>(Source.Get(), NAME_None, RF_Transactional);
+			const FNiagaraVariableBase Position = Variable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Emitter.Position"));
+			TestTrue("The position binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->PositionBinding, Position));
+			MeshRenderer->RenameVariable(Variable(Position.GetType(), TEXT("Emitter.Other")), Variable(Position.GetType(), TEXT("Emitter.Renamed")), EmitterBase);
+			MeshRenderer->RemoveVariable(Variable(Position.GetType(), TEXT("Emitter.Other")), EmitterBase);
+			TestEqual("The binding is unchanged", MeshRenderer->PositionBinding.GetAliasedParameter().GetName(), Position.GetName());
+		});
+
+		It("reads a simulation stage's particle state binding as particles and its other bindings as emitter", [this]()
+		{
+			TestTrue("Particle state", UE::Niagara::ParameterBindings::GetBindingSourceMode(*Stage, Stage->ParticleIterationStateBinding) == ENiagaraRendererSourceDataMode::Particles);
+			TestTrue("Enabled", UE::Niagara::ParameterBindings::GetBindingSourceMode(*Stage, Stage->EnabledBinding) == ENiagaraRendererSourceDataMode::Emitter);
+		});
+	});
+
 	Describe("Nanite per-instance bindings", [this]()
 	{
 		It("binds one entry to one component of a vector parameter, as the panel does", [this]()
@@ -828,6 +922,21 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			const FNiagaraVariableBase Renamed = Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Renamed"));
 			CastChecked<UNiagaraRendererProperties>(NaniteRenderer)->RenameVariable(Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar")), Renamed, EmitterBase);
 			TestTrue("A renamed float reports the new name with no component suffix", Entry(1).GetAliasedParameter() == Renamed);
+
+			const FName OldEmitterName(Source->GetUniqueEmitterName());
+			TestTrue("The emitter is renamed", Source->SetUniqueEmitterName(TEXT("RenamedNaniteEmitter")));
+			CastChecked<UNiagaraRendererProperties>(NaniteRenderer)->RenameEmitter(OldEmitterName, Source.Get());
+			TestEqual("The binding re-resolves against the renamed emitter", ReadVariableName(1, TEXT("ResolvedParameter")), FName(TEXT("RenamedNaniteEmitter.Renamed")));
+
+			int32 Reported = 0;
+			FNiagaraParameterReferenceWalk::ForEachReference(NaniteRenderer, [&Reported, &Entry, &Renamed](const FNiagaraParameterReference& Reference)
+			{
+				Reported += Reference.Kind == ENiagaraParameterBindingKind::BindingInterface && Reference.Binding == &Entry(1) && Reference.Parameter.GetName().ToString().EndsWith(TEXT(".Renamed")) && Reference.AliasedParameter == Renamed ? 1 : 0;
+			});
+			TestEqual("The reference walk reports the per-instance binding once, with its aliased name", Reported, 1);
+
+			CastChecked<UNiagaraRendererProperties>(NaniteRenderer)->RemoveVariable(Renamed, EmitterBase);
+			TestTrue("Removing the parameter unbinds it", Entry(1).GetAliasedParameter().GetName().IsNone());
 
 			FNiagaraFloat Constant;
 			Constant.Value = 2.5f;
@@ -1119,6 +1228,169 @@ void FNiagaraParameterBindingNotificationSpec::Define()
 		{
 			TestTrue("An edit after cleanup still succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, FNiagaraVariableBase(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"))));
 		}
+	});
+}
+
+BEGIN_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec, "Niagara.Editor.ParameterBindingInterface.Panel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	TStrongObjectPtr<UNiagaraSystem> System;
+	TSharedPtr<FNiagaraSystemViewModel> Model;
+	TSharedPtr<FNiagaraSystemToolkitParameterPanelViewModel> Panel;
+	UNiagaraMeshRendererProperties* MeshRenderer = nullptr;
+	UNiagaraSpriteRendererProperties* SpriteRenderer = nullptr;
+	UNiagaraSimulationStageGeneric* Stage = nullptr;
+	const FNiagaraVariableBase LOD{ FNiagaraTypeDefinition::GetIntDef().ToStaticDef(), FName("Emitter.TestLOD") };
+	const FNiagaraVariableBase Count{ FNiagaraTypeDefinition::GetIntDef(), FName("Emitter.TestCount") };
+	const FNiagaraVariableBase Color{ FNiagaraTypeDefinition::GetColorDef(), FName("Particles.TestColor") };
+
+	TOptional<FNiagaraParameterPanelItem> FindItem(const FNiagaraVariableBase& Parameter) const
+	{
+		for (const FNiagaraParameterPanelItem& Item : Panel->GetViewedParameterItems())
+		{
+			if (Item.GetVariable() == Parameter)
+			{
+				return Item;
+			}
+		}
+		return {};
+	}
+
+	bool RenameInPanel(const FNiagaraVariableBase& Parameter, FName NewName)
+	{
+		TOptional<FNiagaraParameterPanelItem> Item = FindItem(Parameter);
+		if (!TestTrue(*FString::Printf(TEXT("The panel lists %s"), *Parameter.GetName().ToString()), Item.IsSet()))
+		{
+			return false;
+		}
+		FText Reason;
+		if (!Panel->GetCanRenameParameterAndToolTip(*Item, FText::FromName(NewName), false, Reason))
+		{
+			AddInfo(FString::Printf(TEXT("The panel shows %s as locked: %s"), *Parameter.GetName().ToString(), *Reason.ToString()));
+			Item->bExternallyReferenced = false;
+		}
+		Panel->RenameParameter(*Item, NewName);
+		return true;
+	}
+
+	bool DeleteInPanel(const FNiagaraVariableBase& Parameter)
+	{
+		TOptional<FNiagaraParameterPanelItem> Item = FindItem(Parameter);
+		if (!TestTrue(*FString::Printf(TEXT("The panel lists %s"), *Parameter.GetName().ToString()), Item.IsSet()))
+		{
+			return false;
+		}
+		FText Reason;
+		if (!Panel->GetCanDeleteParameterAndToolTip(*Item, Reason))
+		{
+			AddInfo(FString::Printf(TEXT("The panel shows %s as undeletable: %s"), *Parameter.GetName().ToString(), *Reason.ToString()));
+			Item->bExternallyReferenced = false;
+		}
+		Panel->DeleteParameters({ *Item });
+		return true;
+	}
+
+	FString EmitterName() const
+	{
+		return System->GetEmitterHandle(0).GetInstance().Emitter->GetUniqueEmitterName();
+	}
+END_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec)
+
+void FNiagaraParameterBindingPanelSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		UNiagaraEmitter* Emitter = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
+		TestTrue("The stack writes are added", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Emitter, { LOD, Count, Color }));
+		UE::Niagara::AssetOperations::AddSimulationStage(FVersionedNiagaraEmitter(Emitter, Emitter->GetExposedVersion().VersionGuid), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
+		Emitter->AddRenderer(NewObject<UNiagaraMeshRendererProperties>(Emitter, NAME_None, RF_Transactional), Emitter->GetExposedVersion().VersionGuid);
+		Emitter->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(Emitter, NAME_None, RF_Transactional), Emitter->GetExposedVersion().VersionGuid);
+		System.Reset(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Emitter));
+
+		FVersionedNiagaraEmitterData* EmitterData = System->GetEmitterHandle(0).GetEmitterData();
+		for (UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+		{
+			MeshRenderer = MeshRenderer != nullptr ? MeshRenderer : Cast<UNiagaraMeshRendererProperties>(Renderer);
+			SpriteRenderer = SpriteRenderer != nullptr ? SpriteRenderer : Cast<UNiagaraSpriteRendererProperties>(Renderer);
+		}
+		Stage = NiagaraParameterBindingInterfaceTestsPrivate::FirstStage(*System);
+		if (!TestNotNull("The mesh renderer is copied", MeshRenderer) || !TestNotNull("The sprite renderer is copied", SpriteRenderer) || !TestNotNull("The stage is copied", Stage))
+		{
+			return;
+		}
+		MeshRenderer->Meshes.SetNum(1);
+		TestTrue("The LOD binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD));
+		TestTrue("The colour binds", UE::Niagara::AssetOperations::SetParameterBinding(*SpriteRenderer, SpriteRenderer->ColorBinding, Color));
+		TestTrue("The iteration count binds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count));
+
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(*System, Options);
+		Panel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(Model.ToSharedRef());
+		Panel->Init({});
+		Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+	});
+
+	AfterEach([this]()
+	{
+		if (System.IsValid())
+		{
+			System->KillAllActiveCompilations();
+		}
+		if (Panel.IsValid())
+		{
+			Panel->Cleanup();
+		}
+		if (Model.IsValid())
+		{
+			Model->Cleanup();
+		}
+		Panel.Reset();
+		Model.Reset();
+		MeshRenderer = nullptr;
+		SpriteRenderer = nullptr;
+		Stage = nullptr;
+		System.Reset();
+	});
+
+	It("follows a panel rename of a stack-written parameter on renderer and stage bindings, through undo and redo", [this]()
+	{
+		if (!RenameInPanel(LOD, FName("Emitter.RenamedLOD")) || !RenameInPanel(Count, FName("Emitter.RenamedCount")) || !RenameInPanel(Color, FName("Particles.RenamedColor")))
+		{
+			return;
+		}
+		TestEqual("The LOD binding follows", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName(), FName("Emitter.RenamedLOD"));
+		TestEqual("It resolves against the emitter", MeshRenderer->Meshes[0].LODLevelBinding.GetResolvedParameter().GetName(), FName(*(EmitterName() + TEXT(".RenamedLOD"))));
+		TestEqual("The stage binding follows", Stage->NumIterations.GetAliasedParameter().GetName(), FName("Emitter.RenamedCount"));
+		TestEqual("The colour binding follows", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), FName("Particles.RenamedColor"));
+
+		System->WaitForCompilationComplete(false, false);
+		TestTrue("Undo succeeds", GEditor->UndoTransaction());
+		TestEqual("Undo restores the colour binding", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), Color.GetName());
+		TestTrue("Redo succeeds", GEditor->RedoTransaction());
+		TestEqual("Redo renames the colour binding again", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), FName("Particles.RenamedColor"));
+	});
+
+	It("re-resolves Emitter namespace bindings when the emitter is renamed from its handle", [this]()
+	{
+		Model->GetEmitterHandleViewModels()[0]->SetName(FName("PanelRenamedEmitter"));
+		TestEqual("The emitter is renamed", EmitterName(), FString(TEXT("PanelRenamedEmitter")));
+		TestEqual("The LOD keeps its aliased name", MeshRenderer->Meshes[0].LODLevelBinding.GetAliasedParameter().GetName(), LOD.GetName());
+		TestEqual("The LOD resolves against the new name", MeshRenderer->Meshes[0].LODLevelBinding.GetResolvedParameter().GetName(), FName("PanelRenamedEmitter.TestLOD"));
+		TestEqual("The stage binding resolves against the new name", Stage->NumIterations.GetResolvedParameter().GetName(), FName("PanelRenamedEmitter.TestCount"));
+	});
+
+	It("resets renderer and stage bindings when a stack-written parameter is deleted from the panel", [this]()
+	{
+		if (!DeleteInPanel(LOD) || !DeleteInPanel(Count) || !DeleteInPanel(Color))
+		{
+			return;
+		}
+		TestTrue("The LOD binding is back at its default", MeshRenderer->Meshes[0].LODLevelBinding.IsSetToDefault());
+		TestTrue("The stage binding is unbound", Stage->NumIterations.GetAliasedParameter().GetName().IsNone());
+		TestTrue("The colour binding is back at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*SpriteRenderer, SpriteRenderer->ColorBinding));
 	});
 }
 

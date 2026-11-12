@@ -157,71 +157,35 @@ bool UNiagaraSimulationStageGeneric::FillCompilationData(TArray<FNiagaraSimulati
 
 void UNiagaraSimulationStageGeneric::RenameEmitter(const FName& InOldName, const UNiagaraEmitter* InRenamedEmitter)
 {
-	FNiagaraParameterBinding::ForEachRenameEmitter(this, InRenamedEmitter->GetUniqueEmitterName());
+	if (InRenamedEmitter)
+	{
+		UE::Niagara::ParameterBindings::RenameEmitter(*this, FVersionedNiagaraEmitterBase(const_cast<UNiagaraEmitter*>(InRenamedEmitter), FGuid()));
+	}
 }
 
 void UNiagaraSimulationStageGeneric::RenameVariable(const FNiagaraVariableBase& OldVariable, const FNiagaraVariableBase& NewVariable, const FVersionedNiagaraEmitter& InEmitter)
 {
-	FNiagaraParameterReferenceWalk::ForEachReference(this, [this, &OldVariable, &NewVariable, &InEmitter](const FNiagaraParameterReference& Reference)
-	{
-		switch (Reference.Kind)
-		{
-		case ENiagaraParameterBindingKind::ParameterBinding:
-			static_cast<FNiagaraParameterBinding*>(Reference.Binding)->OnRenameVariable(OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
-			break;
-		case ENiagaraParameterBindingKind::VariableAttributeBinding:
-		{
-			FNiagaraVariableAttributeBinding& Binding = *static_cast<FNiagaraVariableAttributeBinding*>(Reference.Binding);
-			const ENiagaraRendererSourceDataMode SourceMode = &Binding == &ParticleIterationStateBinding ? ENiagaraRendererSourceDataMode::Particles : ENiagaraRendererSourceDataMode::Emitter;
-			Binding.RenameVariableIfMatching(OldVariable, NewVariable, InEmitter.ToBase(), SourceMode);
-			break;
-		}
-		case ENiagaraParameterBindingKind::VariableDataInterfaceBinding:
-			if (Reference.Parameter == OldVariable)
-			{
-				static_cast<FNiagaraVariableDataInterfaceBinding*>(Reference.Binding)->BoundVariable = NewVariable;
-			}
-			break;
-		default:
-			break;
-		}
-	});
+	UE::Niagara::ParameterBindings::RenameParameter(*this, OldVariable, NewVariable, InEmitter.ToBase());
 }
 
 void UNiagaraSimulationStageGeneric::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter)
 {
-	FNiagaraParameterReferenceWalk::ForEachReference(this, [this, &OldVariable, &InEmitter](const FNiagaraParameterReference& Reference)
-	{
-		switch (Reference.Kind)
+	FNiagaraVariableAttributeBinding DefaultBinding;
+	UE::Niagara::ParameterBindings::RemoveParameter(
+		*this,
+		OldVariable,
+		InEmitter.ToBase(),
+		[this, &DefaultBinding](const FNiagaraParameterBindingInterface& Binding) -> const FNiagaraParameterBindingInterface*
 		{
-		case ENiagaraParameterBindingKind::ParameterBinding:
-			static_cast<FNiagaraParameterBinding*>(Reference.Binding)->OnRemoveVariable(OldVariable, InEmitter.Emitter->GetUniqueEmitterName());
-			break;
-		case ENiagaraParameterBindingKind::VariableAttributeBinding:
-		{
-			FNiagaraVariableAttributeBinding& Binding = *static_cast<FNiagaraVariableAttributeBinding*>(Reference.Binding);
-			const bool bParticleState = &Binding == &ParticleIterationStateBinding;
-			const ENiagaraRendererSourceDataMode SourceMode = bParticleState ? ENiagaraRendererSourceDataMode::Particles : ENiagaraRendererSourceDataMode::Emitter;
-			if (Binding.Matches(OldVariable, InEmitter.ToBase(), SourceMode))
-			{
-				// Stage attributes are unbound by default except for the particle state attribute.
-				const FNiagaraVariableBase DefaultVariable = bParticleState ? NiagaraSimulationStageLocal::GetDefaultParticleStateBinding() : FNiagaraVariableBase(Binding.GetType(), NAME_None);
-				FNiagaraVariableAttributeBinding DefaultBinding;
-				DefaultBinding.Setup(DefaultVariable, DefaultVariable, SourceMode);
-				Binding.ResetToDefault(DefaultBinding, InEmitter.ToBase(), SourceMode);
-			}
-			break;
+			// Stage attributes are unbound by default except for the particle state attribute.
+			const bool bParticleState = static_cast<const void*>(&Binding) == static_cast<const void*>(&ParticleIterationStateBinding);
+			const FNiagaraVariableAttributeBinding& AttributeBinding = static_cast<const FNiagaraVariableAttributeBinding&>(Binding);
+			const FNiagaraVariableBase DefaultVariable = bParticleState ? NiagaraSimulationStageLocal::GetDefaultParticleStateBinding() : FNiagaraVariableBase(AttributeBinding.GetType(), NAME_None);
+			DefaultBinding = FNiagaraVariableAttributeBinding();
+			DefaultBinding.Setup(DefaultVariable, DefaultVariable, UE::Niagara::ParameterBindings::GetBindingSourceMode(*this, Binding));
+			return &DefaultBinding;
 		}
-		case ENiagaraParameterBindingKind::VariableDataInterfaceBinding:
-			if (Reference.Parameter == OldVariable)
-			{
-				static_cast<FNiagaraVariableDataInterfaceBinding*>(Reference.Binding)->BoundVariable = FNiagaraVariable();
-			}
-			break;
-		default:
-			break;
-		}
-	});
+	);
 }
 #endif //WITH_EDITORONLY_DATA
 

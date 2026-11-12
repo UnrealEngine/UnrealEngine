@@ -823,10 +823,6 @@ void UNiagaraRibbonRendererProperties::RenameVariable(const FNiagaraVariableBase
 {
 	Super::RenameVariable(OldVariable, NewVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
-	if (InEmitter.Emitter)
-	{
-		RibbonInterfaceBinding.OnRenameVariable(OldVariable, NewVariable, InEmitter.Emitter->GetUniqueEmitterName());
-	}
 	MaterialParameters.RenameVariable(OldVariable, NewVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }
@@ -835,10 +831,6 @@ void UNiagaraRibbonRendererProperties::RemoveVariable(const FNiagaraVariableBase
 {
 	Super::RemoveVariable(OldVariable, InEmitter);
 #if WITH_EDITORONLY_DATA
-	if (InEmitter.Emitter)
-	{
-		RibbonInterfaceBinding.OnRemoveVariable(OldVariable, InEmitter.Emitter->GetUniqueEmitterName());
-	}
 	MaterialParameters.RemoveVariable(OldVariable, InEmitter, GetCurrentSourceMode());
 #endif
 }

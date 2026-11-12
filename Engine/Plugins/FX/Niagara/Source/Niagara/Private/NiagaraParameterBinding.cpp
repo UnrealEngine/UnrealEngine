@@ -3,6 +3,7 @@
 #include "NiagaraParameterBinding.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterface.h"
+#include "NiagaraEmitterBase.h"
 #include "NiagaraParameterReferences.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterBinding)
@@ -23,6 +24,43 @@ namespace NiagaraParameterBindingPrivate
 			}
 		);
 	}
+
+	const UNiagaraEmitterBase* GetEmitter(const FNiagaraParameterBindingContext& Context)
+	{
+		return Context.Emitter != nullptr ? Context.Emitter->Emitter : nullptr;
+	}
+}
+
+void FNiagaraParameterBinding::RenameEmitter(const FNiagaraParameterBindingContext& Context)
+{
+	if (const UNiagaraEmitterBase* Emitter = NiagaraParameterBindingPrivate::GetEmitter(Context))
+	{
+		OnRenameEmitter(Emitter->GetUniqueEmitterName());
+	}
+}
+
+bool FNiagaraParameterBinding::RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context)
+{
+	const UNiagaraEmitterBase* Emitter = NiagaraParameterBindingPrivate::GetEmitter(Context);
+	if (Emitter == nullptr)
+	{
+		return false;
+	}
+	const FNiagaraVariableBase Previous = AliasedParameter;
+	OnRenameVariable(OldParameter, NewParameter, Emitter->GetUniqueEmitterName());
+	return !(AliasedParameter == Previous);
+}
+
+bool FNiagaraParameterBinding::RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context)
+{
+	const UNiagaraEmitterBase* Emitter = NiagaraParameterBindingPrivate::GetEmitter(Context);
+	if (Emitter == nullptr)
+	{
+		return false;
+	}
+	const FNiagaraVariableBase Previous = AliasedParameter;
+	OnRemoveVariable(Parameter, Emitter->GetUniqueEmitterName());
+	return !(AliasedParameter == Previous);
 }
 
 void FNiagaraParameterBinding::OnRenameEmitter(FStringView EmitterName)

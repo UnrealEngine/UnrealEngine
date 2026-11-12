@@ -236,20 +236,7 @@ FResolvedParameterBinding::FResolvedParameterBinding(UObject& InOwner, const FNi
 	Context.Owner = &InOwner;
 	Context.Emitter = &Emitter;
 	Context.Property = Location.BindingProperty;
-
-	if (const UNiagaraRendererProperties* RendererProperties = Cast<UNiagaraRendererProperties>(&InOwner))
-	{
-		Context.SourceMode = RendererProperties->GetCurrentSourceMode();
-	}
-	else if (Location.ContainerStruct == nullptr && Location.Binding->SupportsImplicitBindingSource())
-	{
-		const bool bIsParticleProperty = FindDefault()->GetResolvedParameter().IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString);
-		Context.SourceMode = bIsParticleProperty ? ENiagaraRendererSourceDataMode::Particles : ENiagaraRendererSourceDataMode::Emitter;
-	}
-	else
-	{
-		Context.SourceMode = ENiagaraRendererSourceDataMode::Emitter;
-	}
+	Context.SourceMode = UE::Niagara::ParameterBindings::GetBindingSourceMode(InOwner, *Location.Binding);
 }
 
 FResolvedParameterBinding::~FResolvedParameterBinding() = default;

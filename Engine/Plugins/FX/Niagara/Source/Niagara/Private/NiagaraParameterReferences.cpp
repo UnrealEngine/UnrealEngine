@@ -83,6 +83,14 @@ namespace NiagaraParameterReferencesPrivate
 			return true;
 		}
 
+		if (Struct->IsChildOf(FNiagaraParameterBindingInterface::StaticStruct()))
+		{
+			const FNiagaraParameterBindingInterface* Binding = static_cast<const FNiagaraParameterBindingInterface*>(ValuePtr);
+			Reference.AliasedParameter = Binding->GetAliasedParameter();
+			Visit(State, Reference, Binding->GetResolvedParameter(), ENiagaraParameterBindingKind::BindingInterface);
+			return true;
+		}
+
 		if (Struct->IsChildOf(FNiagaraScriptVariableBinding::StaticStruct()))
 		{
 			const FNiagaraScriptVariableBinding* Binding = static_cast<const FNiagaraScriptVariableBinding*>(ValuePtr);

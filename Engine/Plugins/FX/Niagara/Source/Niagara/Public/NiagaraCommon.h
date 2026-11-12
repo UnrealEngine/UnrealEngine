@@ -1395,6 +1395,8 @@ struct FNiagaraVariableAttributeBinding : public FNiagaraParameterBindingInterfa
 	virtual bool UsesOwnerDefault() const override { return true; }
 	NIAGARA_API virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override;
 	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 #endif
 
 	bool IsParticleBinding() const { return bIsCachedParticleValue; }
@@ -1544,6 +1546,8 @@ struct FNiagaraVariableDataInterfaceBinding : public FNiagaraParameterBindingInt
 	// Reset unbinds, as FNiagaraDataInterfaceBindingCustomization does.
 	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return BoundVariable.GetName().IsNone(); }
 	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
+	NIAGARA_API virtual bool RemoveParameter(const FNiagaraVariableBase& Parameter, const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 #endif
 
 	UPROPERTY()

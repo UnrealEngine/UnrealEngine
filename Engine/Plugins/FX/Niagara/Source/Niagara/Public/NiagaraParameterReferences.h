@@ -23,6 +23,8 @@ enum class ENiagaraParameterBindingKind : uint8
 	ScriptVariableBinding,
 	Distribution,
 	DistributionExpression,
+	/** Any other FNiagaraParameterBindingInterface, such as a plugin's; Binding points at one. */
+	BindingInterface,
 };
 
 /** A binding with no parameter set is still reported, so check Parameter before treating it as a usage. */
