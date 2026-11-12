@@ -84,7 +84,7 @@ void FRigLogicEditor::GetAssetRegistryTagsForDNA(FAssetRegistryTagsContext Conte
 
 		if (DNAName.IsEmpty())
 		{
-			DNAName = TEXT("No DNA");
+			DNAName = TEXT("None");
 		}
 
 		Context.AddTag(UObject::FAssetRegistryTag("DNA", DNAName, UObject::FAssetRegistryTag::TT_Alphabetical));
