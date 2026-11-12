@@ -95,8 +95,8 @@ static bool GNaniteRayTracingMeasuredCutCapacities = false;
 static FAutoConsoleVariableRef CVarNaniteRayTracingMeasuredCutCapacities(
 	TEXT("r.RayTracing.Nanite.MeasuredCutCapacities"),
 	GNaniteRayTracingMeasuredCutCapacities,
-	TEXT("Whether to reserve the CLAS addresses of every assembly part BLAS from the cluster count its cut emitted in a previous frame (plus headroom), capped by its cut bound.\n")
-	TEXT("Reserves fewer addresses, but a part whose cut outgrows its reservation is missing from the ray tracing scene until the measurement catches up.\n")
+	TEXT("Whether to reserve the CLAS addresses of every assembly part and assembly collapse slot BLAS from the cluster count its cut emitted in a previous frame (plus headroom), capped by its cut bound.\n")
+	TEXT("Reserves fewer addresses, but a part whose cut outgrows its reservation is missing from the ray tracing scene until the measurement catches up, and a collapse slot falls back to the base and its parts.\n")
 	TEXT("0 = always reserve the cut bound, which never overflows."),
 	ECVF_RenderThreadSafe
 );
@@ -114,6 +114,31 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingShareAssemblyPartBLAS(
 			FGlobalComponentRecreateRenderStateContext Context;
 		}
 	),
+	ECVF_RenderThreadSafe
+);
+
+static bool GNaniteRayTracingAssemblyCollapseSlot = true;
+static FAutoConsoleVariableRef CVarNaniteRayTracingAssemblyCollapseSlot(
+	TEXT("r.RayTracing.Nanite.Assemblies.CollapseSlot"),
+	GNaniteRayTracingAssemblyCollapseSlot,
+	TEXT("Whether Nanite assemblies can build a second BLAS: the base mesh cut at the error at which no assembly part instance is left.\n")
+	TEXT("Instances at or past that error can then use a single TLAS instance instead of one per assembly part instance."),
+	ECVF_RenderThreadSafe
+);
+
+static bool GNaniteRayTracingAssemblyCollapseSlotForceBuild = false;
+static FAutoConsoleVariableRef CVarNaniteRayTracingAssemblyCollapseSlotForceBuild(
+	TEXT("r.RayTracing.Nanite.Assemblies.CollapseSlot.Debug.ForceBuild"),
+	GNaniteRayTracingAssemblyCollapseSlotForceBuild,
+	TEXT("Debug: build the collapse slot of every referenced assembly whose reference error is below its collapse error, even if no instance can use it."),
+	ECVF_RenderThreadSafe
+);
+
+static float GNaniteRayTracingAssemblyCollapseSlotDebugErrorScale = 1.0f;
+static FAutoConsoleVariableRef CVarNaniteRayTracingAssemblyCollapseSlotDebugErrorScale(
+	TEXT("r.RayTracing.Nanite.Assemblies.CollapseSlot.Debug.ErrorScale"),
+	GNaniteRayTracingAssemblyCollapseSlotDebugErrorScale,
+	TEXT("Debug: scales the collapse slot cut error. Below 1 the cut reaches assembly part instances, which the collapse guard stat must report, and the slot is then neither cached nor used."),
 	ECVF_RenderThreadSafe
 );
 
@@ -371,6 +396,7 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Max Total CLAS Count"), STAT_NaniteRayTrac
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Max CLAS Per BLAS Count"), STAT_NaniteRayTracingBLASMaxCLASPerBLASCount, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Assembly Part Reserved Clusters"), STAT_NaniteRayTracingBLASAssemblyPartReservedClusters, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Assembly Part Cut Cluster Bounds"), STAT_NaniteRayTracingBLASAssemblyPartCutClusterBounds, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Assembly Collapse Slot Reserved Clusters"), STAT_NaniteRayTracingBLASCollapseSlotReservedClusters, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Overflowed Cut Requests"), STAT_NaniteRayTracingBLASOverflowedCutRequests, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Cut Cluster Bound Violations"), STAT_NaniteRayTracingBLASCutClusterBoundViolations, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Shared Assembly Parts"), STAT_NaniteRayTracingBLASSharedAssemblyParts, STATGROUP_NaniteRayTracing);
@@ -565,6 +591,14 @@ namespace Nanite
 			SHADER_PARAMETER(float, OffscreenMinCutError)
 			SHADER_PARAMETER(float, ReferenceErrorMinDistance)
 			SHADER_PARAMETER(float, RcpQualityScale)
+
+			SHADER_PARAMETER(uint32, UseCollapseSlot)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CollapseErrors)
+			SHADER_PARAMETER(uint32, NumCollapseErrors)
+			SHADER_PARAMETER(float, CollapseErrorScale)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWInstanceCollapseBits)
+			SHADER_PARAMETER(uint32, NumInstanceCollapseWords)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCollapseRequested)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -582,6 +616,54 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingCalculateReferenceErrorCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "CalculateReferenceErrorCS", SF_Compute);
+
+	class FNaniteRayTracingComputeAssemblyCollapseErrorCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingComputeAssemblyCollapseErrorCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingComputeAssemblyCollapseErrorCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingCollapseErrorScanItem>, ScanItems)
+			SHADER_PARAMETER(uint32, NumScanItems)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWCollapseErrors)
+			SHADER_PARAMETER(uint32, NumCollapseErrors)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingComputeAssemblyCollapseErrorCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "ComputeAssemblyCollapseErrorCS", SF_Compute);
+
+	class FNaniteRayTracingPatchCollapseCutErrorsCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingPatchCollapseCutErrorsCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingPatchCollapseCutErrorsCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FGeometryClusterCutRequest>, RWCutRequests)
+			SHADER_PARAMETER(uint32, NumCutRequests)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, CollapseErrors)
+			SHADER_PARAMETER(uint32, NumCollapseErrors)
+			SHADER_PARAMETER(float, CollapseErrorScale)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingPatchCollapseCutErrorsCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "PatchCollapseCutErrorsCS", SF_Compute);
 
 	class FNaniteRayTracingStreamOutClusterCS : public FNaniteRayTracingCLASGlobalShader
 	{
@@ -767,10 +849,13 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddressesBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
+			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASClusterCounts)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CollapseRequested)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 
@@ -804,6 +889,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheMetadata>, BLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CollapseRequested)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 			SHADER_PARAMETER(float, CacheRelativeErrorTolerance)
 
@@ -867,6 +953,8 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, MaxAssemblyPartSeeds)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASRebuildFlags)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWTraversalStats)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
@@ -939,13 +1027,14 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FGeometryClusterCutRequest>, CutRequests)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CollapseRequested)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASCacheRequest)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWResourceData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingASCacheMetadata>, RWBLASCacheMetadata)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingASCacheEntry>, BLASCacheAllocationTable)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
 			SHADER_PARAMETER(uint32, BLASCacheEnabled)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutStatsBuffer)
@@ -1817,6 +1906,11 @@ namespace Nanite
 				PendingAssemblyPartDataUpload.Add(Id);
 				PendingAssemblyPartDataUploadCount += Data->GetAssemblyPartDataSize();
 			}
+
+			if (Data->HasCollapseSlot())
+			{
+				PendingCollapseErrorScans.Add(Id);
+			}
 		}
 		else
 		{
@@ -2150,7 +2244,7 @@ namespace Nanite
 		return CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.Views"), PackedViews);
 	}
 	
-	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
+	void FRayTracingManager::UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FGPUScene& GPUScene, FIntPoint RasterTextureSize)
 	{
 		// Demand-driven CLAS force enables DriveStreaming since the signal "this page is referenced by ray tracing" is produced from the ray tracing streaming traversal.
 		const bool bRunStreamingTraversal = GNaniteRayTracingDriveStreaming || Nanite::GStreamingManager.IsRayTracingClasDemandDriven();
@@ -2161,6 +2255,8 @@ namespace Nanite
 		{
 			ReferenceErrorsBuffer = nullptr;
 		}
+
+		CreateCollapseSelectionBuffers(GraphBuilder, GPUScene);
 
 		if ((!bRunStreamingTraversal && !bUseReferenceErrors) || VisiblePrimitives.IsEmpty())
 		{
@@ -2254,6 +2350,95 @@ namespace Nanite
 		return ReferenceErrorsBufferRDG;
 	}
 
+	void FRayTracingManager::CreateCollapseSelectionBuffers(FRDGBuilder& GraphBuilder, const FGPUScene& GPUScene)
+	{
+		// Instances are addressed by GPUScene instance id. Covering every id the scene can have avoids walking VisiblePrimitives, at 2 bits per instance.
+		NumInstanceCollapseWords = FMath::Max(FMath::DivideAndRoundUp(GPUScene.GetInstanceIdUpperBoundGPU(), NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD), 1u);
+
+		InstanceCollapseBitsBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumInstanceCollapseWords), TEXT("NaniteRayTracing.InstanceCollapseBits"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(InstanceCollapseBitsBufferRDG), 0u);
+
+		// Forcing the collapse slots requests all of them here, CalculateReferenceErrorCS only ever sets requests.
+		CollapseRequestedBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxRootPageIndex + 1), TEXT("NaniteRayTracing.CollapseRequested"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CollapseRequestedBufferRDG), GNaniteRayTracingAssemblyCollapseSlotForceBuild ? 1u : 0u);
+	}
+
+	void FRayTracingManager::ScanPendingAssemblyCollapseErrors(FRDGBuilder& GraphBuilder)
+	{
+		// A scan leaves the pending set once it runs, so it must write the collapse errors on every GPU, not only the current view's.
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
+		// Rounded up so that a growing MaxRootPageIndex rarely reallocates, since every reallocation scans every assembly again.
+		const uint32 NumEntries = FMath::RoundUpToPowerOfTwo(MaxRootPageIndex + 1);
+
+		const FRDGPooledBuffer* PreviousCollapseErrorsBuffer = CollapseErrorsBuffer.GetReference();
+		FRDGBufferRef CollapseErrorsRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, CollapseErrorsBuffer, NumEntries * NANITE_RAYTRACING_COLLAPSE_ERROR_ENTRY_SIZE, TEXT("NaniteRayTracing.CollapseErrors"), /*bCopy*/ false, EAllowShrinking::No);
+
+		if (CollapseErrorsBuffer.GetReference() != PreviousCollapseErrorsBuffer)
+		{
+			// Not copied, so every entry is cleared (pooled memory could hold valid looking owners) and every assembly is scanned again.
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CollapseErrorsRDG), 0u);
+			NumCollapseErrorEntries = NumEntries;
+
+			for (auto It = Geometries.CreateConstIterator(); It; ++It)
+			{
+				if ((*It)->HasCollapseSlot())
+				{
+					PendingCollapseErrorScans.Add(uint32(It.GetIndex()));
+				}
+			}
+		}
+
+		if (PendingCollapseErrorScans.IsEmpty())
+		{
+			return;
+		}
+
+		// The hierarchy and assembly transforms of every resource are uploaded when the streaming manager processes its pending adds,
+		// which must have happened earlier in this graph or in an earlier one.
+		check(Nanite::GStreamingManager.IsSafeForRendering());
+
+		TArray<FNaniteRayTracingCollapseErrorScanItem> ScanItems;
+		ScanItems.Reserve(PendingCollapseErrorScans.Num());
+
+		for (auto It = PendingCollapseErrorScans.CreateIterator(); It; ++It)
+		{
+			const FInternalData& Data = *Geometries[*It];
+
+			// Waiting for deletion, so nothing needs its value. It stays pending in case it's revived.
+			if (Data.Primitives.IsEmpty())
+			{
+				continue;
+			}
+
+			FNaniteRayTracingCollapseErrorScanItem& Item = ScanItems.AddDefaulted_GetRef();
+			Item.HierarchyOffset = Data.HierarchyOffset;
+			Item.NumHierarchyNodes = Data.NumNodes;
+			Item.AssemblyTransformOffset = Data.AssemblyTransformOffset;
+			Item.RuntimeResourceID = Data.RuntimeResourceID;
+
+			It.RemoveCurrent();
+		}
+
+		if (ScanItems.IsEmpty())
+		{
+			return;
+		}
+
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
+
+		FNaniteRayTracingComputeAssemblyCollapseErrorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingComputeAssemblyCollapseErrorCS::FParameters>();
+		PassParameters->ScanItems = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.CollapseErrorScanItems"), ScanItems));
+		PassParameters->NumScanItems = ScanItems.Num();
+		PassParameters->HierarchyBuffer = Nanite::GStreamingManager.GetHierarchySRV(GraphBuilder);
+		PassParameters->RWCollapseErrors = GraphBuilder.CreateUAV(CollapseErrorsRDG);
+		PassParameters->NumCollapseErrors = NumCollapseErrorEntries;
+
+		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingComputeAssemblyCollapseErrorCS>();
+
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ComputeAssemblyCollapseError"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(ScanItems.Num()));
+	}
+
 	void FRayTracingManager::CalculateReferenceErrors(
 		FRDGBuilder& GraphBuilder,
 		FSceneUniformBuffer& SceneUniformBuffer,
@@ -2274,6 +2459,26 @@ namespace Nanite
 			// Must match the quality scale folded into the packed views' LODScale (see PreparePackedNaniteViewsBuffer).
 			PassParameters->RcpQualityScale = 1.0f / FMath::Max(Nanite::GStreamingManager.GetQualityScaleFactor() * QualityScaleFactor, UE_SMALL_NUMBER);
 			PassParameters->RWReferenceErrors = ReferenceErrorsBufferUAV;
+
+			bool bAnyCollapseSlot = false;
+			for (const FInternalData* Data : Geometries)
+			{
+				if (Data->HasCollapseSlot())
+				{
+					bAnyCollapseSlot = true;
+					break;
+				}
+			}
+
+			const bool bUseCollapseSlot = GNaniteRayTracingAssemblyCollapseSlot && GetRayTracingMode() == ERayTracingMode::CLAS && bAnyCollapseSlot && CollapseErrorsBuffer.IsValid();
+
+			PassParameters->UseCollapseSlot = bUseCollapseSlot ? 1u : 0u;
+			PassParameters->CollapseErrors = GraphBuilder.CreateSRV(bUseCollapseSlot ? GraphBuilder.RegisterExternalBuffer(CollapseErrorsBuffer) : GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(uint32)));
+			PassParameters->NumCollapseErrors = bUseCollapseSlot ? NumCollapseErrorEntries : 0u;
+			PassParameters->CollapseErrorScale = FMath::Max(GNaniteRayTracingAssemblyCollapseSlotDebugErrorScale, 0.0f);
+			PassParameters->RWInstanceCollapseBits = GraphBuilder.CreateUAV(InstanceCollapseBitsBufferRDG);
+			PassParameters->NumInstanceCollapseWords = NumInstanceCollapseWords;
+			PassParameters->RWCollapseRequested = GraphBuilder.CreateUAV(CollapseRequestedBufferRDG);
 
 			FNaniteRayTracingCalculateReferenceErrorCS::FPermutationDomain PermutationVector;
 
@@ -2681,6 +2886,7 @@ namespace Nanite
 					}
 
 					GeometriesPendingUpdate.Remove(GeometryId);
+					PendingCollapseErrorScans.Remove(GeometryId);
 
 					ResourceToRayTracingIdMap.Remove(Data->RuntimeResourceID);
 					Geometries.RemoveAt(GeometryId);
@@ -2947,7 +3153,7 @@ namespace Nanite
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, (uint64(CLASNumRequiredBlocks) + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize);
 	}
 
-	void FRayTracingManager::PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize)
+	void FRayTracingManager::PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FGPUScene& GPUScene, FIntPoint RasterTextureSize)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracing, "NaniteRayTracing::PreRender");
 
@@ -2956,7 +3162,13 @@ namespace Nanite
 			return;
 		}
 
-		UpdateStreaming(GraphBuilder, SceneUniformBuffer, RasterTextureSize);
+		if (GetRayTracingMode() == ERayTracingMode::CLAS)
+		{
+			// Before UpdateStreaming and UpdateBLAS, which read the collapse errors.
+			ScanPendingAssemblyCollapseErrors(GraphBuilder);
+		}
+
+		UpdateStreaming(GraphBuilder, SceneUniformBuffer, GPUScene, RasterTextureSize);
 
 		ProcessUpdateRequestsModeStreamOut(GraphBuilder, SceneUniformBuffer);
 		
@@ -2978,6 +3190,8 @@ namespace Nanite
 
 		StatsBufferRDG = nullptr;
 		StatsBufferUAV = nullptr;
+		CollapseRequestedBufferRDG = nullptr;
+		InstanceCollapseBitsBufferRDG = nullptr;
 		NumInstanceBufferBuilds = 0;
 		LastUniformBuffer = nullptr;
 	}
@@ -4349,6 +4563,17 @@ namespace Nanite
 
 		const bool bUseMeasuredCutCapacities = GNaniteRayTracingMeasuredCutCapacities;
 
+		// The collapse slot is only built when ray tracing uses per-resource reference errors: otherwise the base cut uses MinCutError.
+		const bool bCollapseSlotEnabled = GNaniteRayTracingAssemblyCollapseSlot && ReferenceErrorsBuffer.IsValid() && CollapseErrorsBuffer.IsValid();
+		const float CollapseSlotErrorScale = FMath::Max(GNaniteRayTracingAssemblyCollapseSlotDebugErrorScale, 0.0f);
+
+		// Whether an assembly's collapse slot can be built this frame. The GPU only builds it when its collapse error is known (see PatchCollapseCutErrorsCS)
+		// and an instance can use it (see IsCutRequestUsed).
+		auto IsCollapseSlotWanted = [bCollapseSlotEnabled](const FInternalData& Data)
+			{
+				return bCollapseSlotEnabled && Data.HasCollapseSlot();
+			};
+
 		// The cluster count a cut request emitted in a previous frame plus headroom, at least MinClusters and capped by its cut bound.
 		auto GetMeasuredCutCapacity = [](const FInternalData& Data, uint32 CutRequestIndex, uint32 MinClusters) -> uint32
 			{
@@ -4357,9 +4582,30 @@ namespace Nanite
 				return FMath::Min(FMath::Max(ExpectedNumberOfClusters + Headroom, MinClusters), Data.GetCutClusterBound(CutRequestIndex));
 			};
 
-		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities, &GetMeasuredCutCapacity](const FInternalData& Data, uint32 CutRequestIndex) -> uint32
+		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities, &IsCollapseSlotWanted, &GetMeasuredCutCapacity](const FInternalData& Data, uint32 CutRequestIndex) -> uint32
 			{
-				if (Data.GetCutRequestKind(CutRequestIndex) == ECutRequestKind::Base || !bUseMeasuredCutCapacities)
+				const ECutRequestKind Kind = Data.GetCutRequestKind(CutRequestIndex);
+
+				if (Kind == ECutRequestKind::Collapse)
+				{
+					if (!IsCollapseSlotWanted(Data))
+					{
+						return 1u;
+					}
+
+					// Like the base, the bound never overflows, but it costs the base mesh's whole cut cluster count again for each assembly.
+					if (!bUseMeasuredCutCapacities)
+					{
+						return Data.GetCutClusterBound(CutRequestIndex);
+					}
+
+					// The collapse slot's cut is static, so its measurement is stable. It starts small rather than at the bound: the first build
+					// of a larger cut is skipped, but its count is still measured (see ProcessCandidate) and the next one fits.
+					constexpr uint32 InitialCollapseSlotClusters = 64u;
+					return GetMeasuredCutCapacity(Data, CutRequestIndex, InitialCollapseSlotClusters);
+				}
+
+				if (Kind == ECutRequestKind::Base || !bUseMeasuredCutCapacities)
 				{
 					return Data.GetCutClusterBound(CutRequestIndex);
 				}
@@ -4376,6 +4622,7 @@ namespace Nanite
 		uint32 TotalMaxCutClusters = 0;
 		uint32 TotalAssemblyPartReservedClusters = 0;
 		uint32 TotalAssemblyPartCutClusterBounds = 0;
+		uint32 TotalCollapseSlotReservedClusters = 0;
 
 		// Assembly geometries that share one BLAS per assembly part, and their total part count (one pass 2 seed per part at most).
 		TArray<FNaniteRayTracingAssemblyGeometry> AssemblyGeometries;
@@ -4396,7 +4643,12 @@ namespace Nanite
 				MaxEmittedClusters += MaxClusters;
 				MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxClusters);
 
-				if (Data->GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart)
+				const ECutRequestKind Kind = Data->GetCutRequestKind(CutRequestIndex);
+				if (Kind == ECutRequestKind::Collapse)
+				{
+					TotalCollapseSlotReservedClusters += MaxClusters;
+				}
+				else if (Kind == ECutRequestKind::AssemblyPart)
 				{
 					TotalAssemblyPartReservedClusters += MaxClusters;
 					TotalAssemblyPartCutClusterBounds += Data->GetCutClusterBound(CutRequestIndex);
@@ -4430,6 +4682,7 @@ namespace Nanite
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASMaxCLASPerBLASCount, MaxCLASPerBLASCount);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASAssemblyPartReservedClusters, TotalAssemblyPartReservedClusters);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASAssemblyPartCutClusterBounds, TotalAssemblyPartCutClusterBounds);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASCollapseSlotReservedClusters, TotalCollapseSlotReservedClusters);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASSharedAssemblyParts, TotalSharedAssemblyParts);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASSharedAssemblyTransforms, TotalSharedAssemblyTransforms);
 
@@ -4456,6 +4709,7 @@ namespace Nanite
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(BLASClusterCountBuffer), 0u);
 
 		FRDGBufferRef ReferenceErrorsBufferRDG = ReferenceErrorsBuffer ? GraphBuilder.RegisterExternalBuffer(ReferenceErrorsBuffer) : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
+		FRDGBufferRef CollapseRequestedRDG = CollapseRequestedBufferRDG ? CollapseRequestedBufferRDG : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 
@@ -4465,6 +4719,7 @@ namespace Nanite
 		FRDGBufferRef RequestBuffer = nullptr;
 		uint32 NumRequests = 0;
 		TArray<FBLASClusterCountRequestSnapshot> ReadbackRequests;
+		bool bAnyCollapseSlotWanted = false;
 
 		{
 			// One cut request per assembly part.
@@ -4494,8 +4749,22 @@ namespace Nanite
 					check(MaxClusters > 0);
 					Request.AssemblyTransformOffset = Data->AssemblyTransformOffset;
 					Request.NumAssemblyTransforms = Data->NumAssemblyTransforms;
+					Request.CollapseBLASIndex = 0;
+					Request.CollapseCutError = 0;
 
-					if (Data->SharesAssemblyPartBLAS())
+					if (Data->GetCutRequestKind(CutRequestIndex) == ECutRequestKind::Collapse)
+					{
+						// Its own cache and rebuild unit, independent of the base request's verdict.
+						Request.BaseBLASDataIndex = Request.BLASDataIndex;
+						Request.CollapseBLASIndex = Data->GetCollapseBLASIndex();
+						// The collapse error is only known on the GPU, so a wanted slot uploads a marker that PatchCollapseCutErrorsCS replaces.
+						Request.CollapseCutError = IsCollapseSlotWanted(*Data) ? 1u : 0u;
+						bAnyCollapseSlotWanted |= Request.CollapseCutError != 0u;
+						Request.AssemblyPartDataOffset = NANITE_RAYTRACING_INVALID_OFFSET;
+						Request.NumAssemblyParts = 0;
+						Request.AssemblyPartIndex = NANITE_RAYTRACING_INVALID_OFFSET;
+					}
+					else if (Data->SharesAssemblyPartBLAS())
 					{
 						Request.AssemblyPartDataOffset = Data->AssemblyPartDataOffset;
 						Request.NumAssemblyParts = Data->NumAssemblyParts;
@@ -4524,6 +4793,21 @@ namespace Nanite
 			check(NumRequests < (1ull << NANITE_RAYTRACING_CUT_REQUEST_INDEX_BITS) - 1);
 
 			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.GeometryClusterCutRequestBuffer"), UploadData);
+		}
+
+		if (bAnyCollapseSlotWanted)
+		{
+			// Must run before every reader of the cut requests: the marker isn't a valid cut error.
+			FNaniteRayTracingPatchCollapseCutErrorsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingPatchCollapseCutErrorsCS::FParameters>();
+			PassParameters->RWCutRequests = GraphBuilder.CreateUAV(RequestBuffer);
+			PassParameters->NumCutRequests = NumRequests;
+			PassParameters->CollapseErrors = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(CollapseErrorsBuffer));
+			PassParameters->NumCollapseErrors = NumCollapseErrorEntries;
+			PassParameters->CollapseErrorScale = CollapseSlotErrorScale;
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingPatchCollapseCutErrorsCS>();
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::PatchCollapseCutErrors"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FNaniteRayTracingPatchCollapseCutErrorsCS::ThreadGroupSize));
 		}
 
 		FRDGBufferRef BLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, BLASDataBuffer, sizeof(FNaniteRayTracingASData) * BLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.BLASDataBuffer"), /*bCopy*/ false, EAllowShrinking::No);
@@ -4628,6 +4912,7 @@ namespace Nanite
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
 			PassParameters->BLASCacheMetadata = BLASCacheMetadataSRV;
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+			PassParameters->CollapseRequested = GraphBuilder.CreateSRV(CollapseRequestedRDG);
 			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 			PassParameters->CacheRelativeErrorTolerance = GNaniteRayTracingBLASCacheRelativeErrorTolerance;
 
@@ -4680,12 +4965,15 @@ namespace Nanite
 			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 
 			PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
+			PassParameters->BLASCacheMetadata = BLASCacheMetadataSRV;
+			PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 			PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 			PassParameters->RWBLASClusterCounts = GraphBuilder.CreateUAV(BLASClusterCountBuffer);
 
 			PassParameters->RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
 
 			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+			PassParameters->CollapseRequested = GraphBuilder.CreateSRV(CollapseRequestedRDG);
 
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
 
@@ -4726,6 +5014,9 @@ namespace Nanite
 			SharedParameters.MaxAssemblyPartSeeds = TotalSharedAssemblyParts;
 
 			SharedParameters.RWBLASRebuildFlags = GraphBuilder.CreateUAV(BLASRebuildFlagsRDG);
+
+			// The collapse slot guard counts unconditionally, so it needs a target even without stats.
+			SharedParameters.RWTraversalStats = GetStatsBufferUAVOrDummy(GraphBuilder, StatsBufferUAV);
 
 			ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
@@ -4911,12 +5202,13 @@ namespace Nanite
 				PassParameters->RWDstAddresses = GraphBuilder.CreateUAV(DstAddressesBuffer);
 				PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
 				PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+				PassParameters->CollapseRequested = GraphBuilder.CreateSRV(CollapseRequestedRDG);
+				PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
 				PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
 				PassParameters->RWResourceData = GraphBuilder.CreateUAV(ResourceDataRDG);
 				PassParameters->RWBLASCacheRequest = GraphBuilder.CreateUAV(BLASCacheRequestBuffer);
 				PassParameters->RWBLASCacheMetadata = GraphBuilder.CreateUAV(BLASCacheMetadataBufferRDG);
 				PassParameters->BLASCacheAllocationTable = BLASCacheAllocationTableSRV;
-				PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
 				PassParameters->BLASCacheEnabled = bCacheEnabled ? 1 : 0;
 
 				FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
@@ -5178,12 +5470,17 @@ namespace Nanite
 			SHADER_PARAMETER(int32, bUseDistanceToBox)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ResourceDataBuffer)
+
+			// Assembly collapse slot selection.
+			SHADER_PARAMETER(uint32, UseCollapseSlot)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, InstanceCollapseBits)
+			SHADER_PARAMETER(uint32, NumInstanceCollapseWords)
 
 			SHADER_PARAMETER(uint32, WriteAssemblyStats)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWAssemblyStats)
 
 			// Assembly part expansion.
-			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ResourceDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, RWAssemblyInstanceRuns)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWAssemblyInstanceRunAllocator)
 			SHADER_PARAMETER(uint32, MaxAssemblyInstanceRuns)
@@ -5453,6 +5750,13 @@ namespace Nanite
 			}
 
 			PassParameters->NaniteBLASData = GraphBuilder.CreateSRV(BLASDataBufferRDG);
+			PassParameters->ResourceDataBuffer = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ResourceDataBuffer));
+
+			// Selection also helps without appended part instances: far assemblies get their merged representation instead of the base alone.
+			const bool bUseCollapseSlot = GNaniteRayTracingAssemblyCollapseSlot && InstanceCollapseBitsBufferRDG != nullptr;
+			PassParameters->UseCollapseSlot = bUseCollapseSlot ? 1u : 0u;
+			PassParameters->InstanceCollapseBits = GraphBuilder.CreateSRV(bUseCollapseSlot ? InstanceCollapseBitsBufferRDG : GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+			PassParameters->NumInstanceCollapseWords = bUseCollapseSlot ? NumInstanceCollapseWords : 0u;
 
 			// A uniform branch rather than a stats permutation: this shader already has many permutations.
 			PassParameters->WriteAssemblyStats = StatsBufferUAV != nullptr ? 1u : 0u;
@@ -5463,7 +5767,6 @@ namespace Nanite
 
 			if (bAppendAssemblyInstances)
 			{
-				PassParameters->ResourceDataBuffer = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(ResourceDataBuffer));
 				PassParameters->RWAssemblyInstanceRuns = GraphBuilder.CreateUAV(AssemblyInstanceRunBuffer);
 				PassParameters->RWAssemblyInstanceRunAllocator = GraphBuilder.CreateUAV(AssemblyInstanceRunAllocatorBuffer);
 				PassParameters->MaxAssemblyInstanceRuns = MaxAssemblyInstanceRuns;

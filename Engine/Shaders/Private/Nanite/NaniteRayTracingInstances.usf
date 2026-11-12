@@ -47,6 +47,13 @@ uint MaxAssemblyInstanceRuns;
 
 #ifdef NaniteRayTracingBuildInstanceBufferCS
 
+ByteAddressBuffer ResourceDataBuffer;
+
+// Assembly collapse slot selection, see CalculateReferenceErrorCS.
+uint UseCollapseSlot;
+StructuredBuffer<uint> InstanceCollapseBits;
+uint NumInstanceCollapseWords;
+
 // Debug counters (NANITERT_STAT_ASSEMBLY_*), only written with r.RayTracing.Nanite.Debug.
 uint WriteAssemblyStats;
 RWStructuredBuffer<uint> RWAssemblyStats;
@@ -60,15 +67,52 @@ void AssemblyStatsAdd(uint StatIndex, uint Value)
 	}
 }
 
-#if APPEND_ASSEMBLY_INSTANCES
+// BLAS slot an assembly instance uses:
+// - the collapse slot when every view has the instance at or past its collapse error and the slot has a BLAS this frame;
+// - otherwise 0 (the base, plus assembly part instances when appending them). The fallback is always at least as detailed;
+// bOutWantsCollapse: every view has the instance at or past its collapse error, whether or not the slot has a BLAS.
+uint GetInstanceBLASIndex(FPrimitiveSceneData PrimitiveData, uint GPUSceneInstanceIndex, out bool bOutWantsCollapse)
+{
+	bOutWantsCollapse = false;
 
-ByteAddressBuffer ResourceDataBuffer;
+	BRANCH
+	if (UseCollapseSlot == 0u || PrimitiveData.NaniteAssemblyTransformCount == 0 || PrimitiveData.NaniteResourceID == uint(-1))
+	{
+		return 0u;
+	}
+
+	const uint WordIndex = GPUSceneInstanceIndex / NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD;
+	if (WordIndex >= NumInstanceCollapseWords)
+	{
+		return 0u;
+	}
+
+	const uint Shift = (GPUSceneInstanceIndex % NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD) * 2u;
+	const uint Bits = (InstanceCollapseBits[WordIndex] >> Shift) & 3u;
+	if (Bits != NANITE_RAYTRACING_COLLAPSE_FAR)
+	{
+		return 0u;
+	}
+
+	bOutWantsCollapse = true;
+
+	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	const uint CollapseBLASIndex = ResourceDataBuffer.Load(GetElementByteOffset<FNaniteRayTracingResourceData>(RootPageIndex) + NANITE_RAYTRACING_RESOURCE_COLLAPSE_BLAS_INDEX_OFFSET);
+	if (CollapseBLASIndex != 0u)
+	{
+		AssemblyStatsAdd(NANITERT_STAT_ASSEMBLY_COLLAPSE_COUNT, 1u);
+	}
+	return CollapseBLASIndex;
+}
+
+#if APPEND_ASSEMBLY_INSTANCES
 
 RWStructuredBuffer<FNaniteRayTracingAssemblyInstanceRun> RWAssemblyInstanceRuns;
 RWStructuredBuffer<uint> RWAssemblyInstanceRunAllocator;
 
 // Emits the runs covering the assembly part instances of a visible primitive instance.
-void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGroupIndex, uint SourceGroupThreadIndex)
+// bWantsCollapse: the instance would have used the collapse slot (see GetInstanceBLASIndex), only used for stats.
+void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGroupIndex, uint SourceGroupThreadIndex, bool bWantsCollapse)
 {
 	if (PrimitiveData.NaniteAssemblyTransformCount == 0 || PrimitiveData.NaniteResourceID == uint(-1))
 	{
@@ -91,6 +135,10 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 	if (WriteAssemblyStats != 0u)
 	{
 		InterlockedAdd(RWAssemblyStats[NANITERT_STAT_ASSEMBLY_PARTS_COUNT], 1u);
+		if (bWantsCollapse)
+		{
+			InterlockedAdd(RWAssemblyStats[NANITERT_STAT_ASSEMBLY_MISSED_COLLAPSE_COUNT], 1u);
+		}
 		InterlockedMax(RWAssemblyStats[NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS], AssemblyTransformEnd);
 	}
 
@@ -184,16 +232,19 @@ void NaniteRayTracingBuildInstanceBufferCS(uint GroupThreadIndex : SV_GroupIndex
 		AssemblyStatsAdd(NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT, 1u);
 	}
 
-	const uint2 BlasAddress = bCulled ? uint2(0, 0) : LoadNaniteBLASAddress(PrimitiveData, 0);
+	bool bWantsCollapse = false;
+	const uint BLASIndex = bCulled ? 0u : GetInstanceBLASIndex(PrimitiveData, InputDesc.GPUSceneInstanceOrTransformIndex, bWantsCollapse);
+	const uint2 BlasAddress = bCulled ? uint2(0, 0) : LoadNaniteBLASAddress(PrimitiveData, BLASIndex);
 
 	const uint NaniteAssemblyTransformIndex = PrimitiveData.NaniteAssemblyTransformCount > 0 ? RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_BASE : RAY_TRACING_INSTANCE_NANITE_ASSEMBLY_NONE;
 
 	WriteRayTracingInstance(InputDesc, MakeRayTracingInstanceTransform(LocalToTranslatedWorld4x4), BlasAddress, bCulled, /*bGPUScene*/ true, NaniteAssemblyTransformIndex);
 
 #if APPEND_ASSEMBLY_INSTANCES
-	if (!bCulled)
+	// The collapse slot has no assembly part instances.
+	if (!bCulled && BLASIndex == 0u)
 	{
-		EmitAssemblyInstanceRuns(PrimitiveData, GroupIndex, GroupThreadIndex);
+		EmitAssemblyInstanceRuns(PrimitiveData, GroupIndex, GroupThreadIndex, bWantsCollapse);
 	}
 #endif // APPEND_ASSEMBLY_INSTANCES
 }

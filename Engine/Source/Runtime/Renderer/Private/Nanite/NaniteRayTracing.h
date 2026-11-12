@@ -23,6 +23,7 @@
 #if RHI_RAYTRACING
 
 class FScene;
+class FGPUScene;
 class FRayTracingScene;
 
 namespace Nanite
@@ -49,7 +50,7 @@ namespace Nanite
 		void PostSceneUpdate(FRDGBuilder& GraphBuilder);
 		void PostStreamingUpdate(FRDGBuilder& GraphBuilder);
 
-		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
+		void PreRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FGPUScene& GPUScene, FIntPoint RasterTextureSize);
 		void PostRender(FRDGBuilder& GraphBuilder);
 
 		void RenderDebugInfo(FRDGBuilder& GraphBuilder);
@@ -149,7 +150,7 @@ namespace Nanite
 		void ProcessPendingAssemblyPartDataUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
-		void UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
+		void UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, const FGPUScene& GPUScene, FIntPoint RasterTextureSize);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);
@@ -166,6 +167,13 @@ namespace Nanite
 
 		// Resizes ReferenceErrorsBuffer to cover every root page and resets all entries to the clear value.
 		FRDGBufferRef ResetReferenceErrors(FRDGBuilder& GraphBuilder);
+
+		// Creates this frame's assembly collapse slot selection (InstanceCollapseBitsBufferRDG, CollapseRequestedBufferRDG), cleared to no selection.
+		void CreateCollapseSelectionBuffers(FRDGBuilder& GraphBuilder, const FGPUScene& GPUScene);
+
+		// Computes the collapse error of the assemblies in PendingCollapseErrorScans into CollapseErrorsBuffer (CLAS mode only).
+		// Must run before anything reads CollapseErrorsBuffer in the frame.
+		void ScanPendingAssemblyCollapseErrors(FRDGBuilder& GraphBuilder);
 
 		void CalculateReferenceErrors(
 			FRDGBuilder& GraphBuilder,
@@ -206,6 +214,7 @@ namespace Nanite
 		{
 			Base,
 			AssemblyPart,
+			Collapse,
 		};
 
 		struct FInternalData
@@ -242,10 +251,14 @@ namespace Nanite
 
 			ECutRequestKind GetCutRequestKind(uint32 CutRequestIndex) const
 			{
-				// A geometry's cut requests are its base mesh (BLAS 0), followed by one per assembly part when it shares assembly part BLAS,
-				// otherwise one per assembly transform.
+				// A geometry's cut requests are:
+				// - base mesh (BLAS 0);
+				// - one per assembly part when it shares assembly part BLAS, otherwise one per assembly transform;
+				// - collapse slot;
 				check(CutRequestIndex < GetNumCutRequests());
-				return CutRequestIndex == 0u ? ECutRequestKind::Base : ECutRequestKind::AssemblyPart;
+				return CutRequestIndex == 0u ? ECutRequestKind::Base
+					: IsCollapseCutRequest(CutRequestIndex) ? ECutRequestKind::Collapse 
+					: ECutRequestKind::AssemblyPart;
 			}
 
 			// Assembly part index of an ECutRequestKind::AssemblyPart cut request.
@@ -259,7 +272,8 @@ namespace Nanite
 			// (the cut emits nothing until the root page is installed).
 			uint32 GetCutClusterBound(uint32 CutRequestIndex) const
 			{
-				const uint32 Bound = GetCutRequestKind(CutRequestIndex) == ECutRequestKind::Base ? MaxCutClusters : MaxCutClustersPerAssemblyPart[GetCutRequestAssemblyPartIndex(CutRequestIndex)];
+				// Both base and collapse slot cut only contain base mesh clusters so use MaxCutClusters.
+				const uint32 Bound = GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart ? MaxCutClustersPerAssemblyPart[GetCutRequestAssemblyPartIndex(CutRequestIndex)] : MaxCutClusters;
 				return FMath::Max(Bound, 1u);
 			}
 
@@ -281,24 +295,59 @@ namespace Nanite
 				return AssemblyPartDataOffset != INDEX_NONE;
 			}
 
-			// Number of BLAS data entries this geometry needs.
-			// Entry 0 is the base geometry (clusters with no assembly transform). Entries 1..NumAssemblyTransforms are what the assembly transforms' instances read.
-			// When sharing, those are records pointing at the part builds that follow them.
-			uint32 GetNumBLASDataEntries() const
+			// Assemblies get a second reference slot: the base mesh cut at its collapse error (see ScanPendingAssemblyCollapseErrors), which has no assembly part instances,
+			// so an instance using it is a single TLAS instance. Allocated for every assembly, whether or not its collapse error is valid.
+			bool HasCollapseSlot() const
 			{
+				return IsAssembly();
+			}
+
+			// BLAS data entry of the collapse slot, relative to BLASDataOffset. It follows every other entry.
+			uint32 GetCollapseBLASIndex() const
+			{
+				check(HasCollapseSlot());
 				return 1u + NumAssemblyTransforms + (SharesAssemblyPartBLAS() ? NumAssemblyParts : 0u);
 			}
 
-			// Number of cut requests (and BLAS builds) per frame: the base, then one per assembly part when sharing, otherwise one per assembly transform.
+			// The collapse slot is the last cut request.
+			bool IsCollapseCutRequest(uint32 CutRequestIndex) const
+			{
+				return HasCollapseSlot() && CutRequestIndex == GetNumCutRequests() - 1u;
+			}
+
+			// Number of BLAS data entries this geometry needs.
+			// - Entry 0 is the base geometry (clusters with no assembly transform);
+			// - Entries 1..NumAssemblyTransforms are what the assembly transforms' instances read (when sharing, those are records pointing at the part builds that follow them); 
+			// - Last entry is the collapse slot;
+			uint32 GetNumBLASDataEntries() const
+			{
+				return 1u + NumAssemblyTransforms + (SharesAssemblyPartBLAS() ? NumAssemblyParts : 0u) + (HasCollapseSlot() ? 1u : 0u);
+			}
+
+			// Number of cut requests (and BLAS builds) per frame:
+			// - base;
+			// - one per assembly part when sharing, otherwise one per assembly transform;
+			// - collapse slot;
 			uint32 GetNumCutRequests() const
 			{
-				return 1u + (SharesAssemblyPartBLAS() ? NumAssemblyParts : NumAssemblyTransforms);
+				return 1u + (SharesAssemblyPartBLAS() ? NumAssemblyParts : NumAssemblyTransforms) + (HasCollapseSlot() ? 1u : 0u);
 			}
 
 			// BLAS data entry, relative to BLASDataOffset, built by a cut request.
 			uint32 GetCutRequestBLASIndex(uint32 CutRequestIndex) const
 			{
-				return (SharesAssemblyPartBLAS() && GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart) ? NumAssemblyTransforms + CutRequestIndex : CutRequestIndex;
+				const ECutRequestKind Kind = GetCutRequestKind(CutRequestIndex);
+				if (Kind == ECutRequestKind::Collapse)
+				{
+					return GetCollapseBLASIndex();
+				}
+
+				if (SharesAssemblyPartBLAS() && Kind == ECutRequestKind::AssemblyPart)
+				{
+					return NumAssemblyTransforms + CutRequestIndex;
+				}
+
+				return CutRequestIndex;
 			}
 
 			// Size in uints of the assembly part data (see FNaniteRayTracingAssemblyGeometry).
@@ -384,6 +433,18 @@ namespace Nanite
 		uint32 MaxUniqueGeometryCount = 1;
 
 		TRefCountPtr<FRDGPooledBuffer> ReferenceErrorsBuffer;
+
+		// Per root page collapse error of assemblies, owner tagged (see NANITE_RAYTRACING_COLLAPSE_ERROR_ENTRY_SIZE).
+		// Written once per geometry by ScanPendingAssemblyCollapseErrors and never released, so it doesn't need to be cleared when root pages are reused.
+		TRefCountPtr<FRDGPooledBuffer> CollapseErrorsBuffer;
+		uint32 NumCollapseErrorEntries = 0;
+		TSet<uint32> PendingCollapseErrorScans;	// Geometry ids.
+
+		// Assembly collapse slot selection, written by CalculateReferenceErrors (see NANITE_RAYTRACING_COLLAPSE_*).
+		// Only valid from UpdateStreaming to PostRender of one scene render, consumers treat null as no selection.
+		FRDGBufferRef CollapseRequestedBufferRDG = nullptr;		// Per root page, read by UpdateBLAS.
+		FRDGBufferRef InstanceCollapseBitsBufferRDG = nullptr;	// Per GPUScene instance, read by AddInstancesToScene.
+		uint32 NumInstanceCollapseWords = 0;
 
 		TRefCountPtr<FRDGPooledBuffer> CLASResourceAddressesBuffer;
 		TRefCountPtr<FRDGPooledBuffer> BLASResourceAddressesBuffer;
