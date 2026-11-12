@@ -22,7 +22,7 @@
 	#include "VirtualTextureCommon.ush"
 #endif
 
-/** Display gamma x:gamma curve adjustment, y:inverse gamma (1/GEngine->DisplayGamma), z:InvertAlpha, w:Contrast */
+/** Display gamma x:gamma curve adjustment, y:inverse gamma (1/GEngine->DisplayGamma), z:alpha mode (0 keep, 1 invert, 2 opaque), w:Contrast */
 half4 GammaAndAlphaValues;
 
 /** Per element params */
@@ -661,6 +661,12 @@ HALF4_TYPE Main(VertexToPixelInterpolants VIn) : SV_Target0
     // from the scene renderer.
     OutColor.a = lerp(OutColor.a, 1 - OutColor.a, GammaAndAlphaValues.z);
 #endif
+
+	// Opaque: a draw that overwrites a target composited by alpha must cover what is under it.
+	if (GammaAndAlphaValues.z > 1.5)
+	{
+		OutColor.a = 1.;
+	}
     
 	return OutColor;
 }

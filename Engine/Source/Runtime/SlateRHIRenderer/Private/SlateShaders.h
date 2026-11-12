@@ -73,6 +73,15 @@ public:
 	{}
 };
 
+/** How FSlateElementPS finishes its output alpha. The values match SlateElementPixelShader.usf. */
+enum class ESlateElementAlphaMode : uint8
+{
+	Keep = 0,
+	Invert = 1,
+	/** Full coverage, for an unblended draw into a target that is later composited by its alpha. */
+	Opaque = 2,
+};
+
 class FSlateElementPS : public FGlobalShader
 {
 public:
@@ -127,9 +136,9 @@ public:
 	 *
 	 * @param DisplayGamma The display gamma to use
 	 */
-	void SetDisplayGammaAndInvertAlphaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float bInvertAlpha, float InContrast)
+	void SetDisplayGammaAndAlphaModeAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, ESlateElementAlphaMode InAlphaMode, float InContrast)
 	{
-		FVector4f Values( 2.2f / InDisplayGamma, 1.0f/InDisplayGamma, bInvertAlpha, InContrast);
+		FVector4f Values( 2.2f / InDisplayGamma, 1.0f/InDisplayGamma, (float)InAlphaMode, InContrast);
 
 		ShaderBindings.Add(GammaAndAlphaValues, Values);
 	}

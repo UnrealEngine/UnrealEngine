@@ -681,6 +681,11 @@ public:
 		return UniformBuffers[(int32)View->FeatureLevel];
 	}
 
+	ERHIFeatureLevel::Type GetFeatureLevel(int32 SceneViewIndex) const
+	{
+		return SceneViews[SceneViews.IsValidIndex(SceneViewIndex) ? SceneViewIndex : SceneViewWithNullSceneIndex].FeatureLevel;
+	}
+
 	const FSlateSceneView* BeginAllocateSceneView(FRDGBuilder& GraphBuilder, int32 SceneViewIndex)
 	{
 		if (!SceneViews.IsValidIndex(SceneViewIndex))
@@ -1053,7 +1058,7 @@ inline ESlateRenderBatchType GetSlateRenderBatchType(const FSlateRenderBatch& Dr
 }
 
 /** @return the material that will render this batch, or nullptr if the batch does not draw with a material. */
-static const FMaterial* GetSlateRenderBatchMaterial(const FSlateRenderBatch& RenderBatch)
+static const FMaterial* GetSlateRenderBatchMaterial(const FSlateRenderBatch& RenderBatch, ERHIFeatureLevel::Type SceneFeatureLevel)
 {
 	const FSlateShaderResource* ShaderResource = RenderBatch.GetShaderResource();
 	if (ShaderResource == nullptr || ShaderResource->GetType() != ESlateShaderResource::Material)
@@ -1068,15 +1073,35 @@ static const FMaterial* GetSlateRenderBatchMaterial(const FSlateRenderBatch& Ren
 		return nullptr;
 	}
 
-	// While the authored material's shaders compile, the fallback (default material, Opaque) draws in its place.
-	const FMaterialRenderProxy* FallbackRenderProxy = nullptr;
-	return &MaterialRenderProxy->GetMaterialWithFallback(GMaxRHIFeatureLevel, FallbackRenderProxy);
+	FMaterialShaderTypes ShaderTypes;
+	const bool bUseInstancing = RenderBatch.InstanceCount > 0 && RenderBatch.InstanceData != nullptr;
+	if (!ChooseMaterialShaderTypes(RenderBatch.ShaderType, GetFeatureLevelShaderPlatform(SceneFeatureLevel), bUseInstancing, ShaderTypes))
+	{
+		return nullptr;
+	}
+
+	// Match the shader fallback used by CreateSlateRenderBatchOp.
+	while (MaterialRenderProxy)
+	{
+		const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(SceneFeatureLevel);
+		FMaterialShaders Shaders;
+		if (Material && Material->TryGetShaders(ShaderTypes, nullptr, Shaders))
+		{
+			return Material;
+		}
+
+		MaterialRenderProxy = MaterialRenderProxy->GetFallback(SceneFeatureLevel);
+	}
+
+	return nullptr;
 }
 
 /** @return the scene-tint blend mode for this batch's material (Modulate/Additive), or None if it does not need the scene. */
-static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& RenderBatch)
+static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& RenderBatch, ERHIFeatureLevel::Type SceneFeatureLevel, bool& bOutTintIsCoverage)
 {
-	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch);
+	bOutTintIsCoverage = false;
+
+	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch, SceneFeatureLevel);
 	if (Material == nullptr)
 	{
 		return ESlateSceneTintMode::None;
@@ -1086,12 +1111,16 @@ static ESlateSceneTintMode GetSlateSceneTintBlendMode(const FSlateRenderBatch& R
 	{
 	case BLEND_Modulate: return ESlateSceneTintMode::Modulate;
 	case BLEND_Additive: return ESlateSceneTintMode::Additive;
+	// A holdout scales the scene by 1 - alpha, which the tint captures as a Modulate factor.
+	case BLEND_AlphaHoldout:
+		bOutTintIsCoverage = true;
+		return ESlateSceneTintMode::Modulate;
 	default:             return ESlateSceneTintMode::None;
 	}
 }
 
 /** Computes the screen-space bounding rect of a render batch's geometry (from the final vertex buffer), clamped to ClampRect. */
-static FIntRect ComputeRenderBatchScreenRect(const FSlateRenderBatch& RenderBatch, const FSlateVertexArray& FinalVertices, const FIntRect& ClampRect)
+static FIntRect ComputeRenderBatchScreenRect(const FSlateRenderBatch& RenderBatch, ERHIFeatureLevel::Type SceneFeatureLevel, const FSlateVertexArray& FinalVertices, const FIntRect& ClampRect)
 {
 	// VertexOffset indexes the final (post-fill) vertex buffer - not RenderBatch.SourceVertices, whose offset was
 	// overwritten during buffer fill. The final positions are already in draw space, so no DynamicOffset is applied.
@@ -1104,7 +1133,7 @@ static FIntRect ComputeRenderBatchScreenRect(const FSlateRenderBatch& RenderBatc
 	// Instance data and material screen-position overrides move the geometry in the vertex shader, so only the whole
 	// view bounds it.
 	const bool bInstanced = RenderBatch.InstanceCount > 0 && RenderBatch.InstanceData != nullptr;
-	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch);
+	const FMaterial* Material = GetSlateRenderBatchMaterial(RenderBatch, SceneFeatureLevel);
 	const bool bMaterialMovesVertices = Material != nullptr && Material->HasVertexPositionOffsetConnected();
 	if (bInstanced || bMaterialMovesVertices || RenderBatch.NumVertices == 0 || VertexBegin < 0 || VertexEnd > FinalVertices.Num())
 	{
@@ -1182,6 +1211,8 @@ struct FSlateRenderBatchCreateInputs
 	float EngineGamma;
 	// Window-space origin of the render target the ops draw into.
 	FIntPoint TargetOrigin = FIntPoint::ZeroValue;
+	// The target is composited over a scene by its alpha, so a batch that overwrites it needs opaque alpha to overwrite that scene.
+	bool bOverwriteNeedsOpaqueAlpha = false;
 #if WITH_SLATE_VISUALIZERS
 	FLinearColor BatchColor;
 #endif
@@ -1288,10 +1319,12 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 
 		PixelBindings = FSlateDrawShaderBindings::Create(GraphBuilder, PixelShader);
 		PixelShader->SetMaterialShaderParameters(*PixelBindings, Scene, ViewUniformBuffer, MaterialRenderProxy, EffectiveMaterial, ShaderParams, FVector2f(Inputs.TargetOrigin));
-		PixelShader->SetDisplayGammaAndContrast(*PixelBindings, FinalGamma, FinalContrast);
 		PixelShader->SetDrawFlags(*PixelBindings, ShaderType, bDrawDisabled);
 
 		auto* MaskResource = static_cast<TSlateTexture<FTextureRHIRef>*>(MaterialShaderResource->GetTextureMaskResource());
+
+		const bool bOpaqueAlpha = Inputs.bOverwriteNeedsOpaqueAlpha && !MaskResource && IsOpaqueOrMaskedBlendMode(*EffectiveMaterial);
+		PixelShader->SetDisplayGammaAndContrast(*PixelBindings, FinalGamma, FinalContrast, bOpaqueAlpha);
 
 		if (MaskResource)
 		{
@@ -1428,7 +1461,14 @@ FSlateRenderBatchOp* CreateSlateRenderBatchOp(
 		}
 
 		PixelShader->SetShaderParams(*PixelBindings, ShaderParams);
-		PixelShader->SetDisplayGammaAndInvertAlphaAndContrast(*PixelBindings, FinalGamma, EnumHasAllFlags(DrawEffects, ESlateDrawEffect::InvertAlpha) ? 1.0f : 0.0f, FinalContrast);
+		// A viewport holdout overwrites with transparent black to show the scene.
+		const bool bOpaqueAlpha = Inputs.bOverwriteNeedsOpaqueAlpha
+			&& EnumHasAllFlags(DrawFlags, ESlateBatchDrawFlag::NoBlending)
+			&& !EnumHasAnyFlags(DrawFlags, ESlateBatchDrawFlag::ViewportHoldout);
+		const ESlateElementAlphaMode AlphaMode = bOpaqueAlpha
+			? ESlateElementAlphaMode::Opaque
+			: EnumHasAllFlags(DrawEffects, ESlateDrawEffect::InvertAlpha) ? ESlateElementAlphaMode::Invert : ESlateElementAlphaMode::Keep;
+		PixelShader->SetDisplayGammaAndAlphaModeAndContrast(*PixelBindings, FinalGamma, AlphaMode, FinalContrast);
 	}
 
 	FSlateRenderBatchOp* RenderBatchOp = GraphBuilder.AllocPOD<FSlateRenderBatchOp>();
@@ -1691,6 +1731,7 @@ void AddSlateDrawElementsPass(
 		, .DisplayGamma          = DisplayGamma
 		, .DisplayContrast       = GSlateContrast
 		, .EngineGamma           = EngineGamma
+		, .bOverwriteNeedsOpaqueAlpha = Inputs.bElementsTextureIsHDRComposite
 #if WITH_SLATE_VISUALIZERS
 		, .BatchColor            = FLinearColor(BatchColors.GetUnitVector())
 #endif
@@ -1800,6 +1841,7 @@ void AddSlateDrawElementsPass(
 	// Bounds the per-run overlap checks, which are quadratic in run length.
 	constexpr int32 MaxSceneTintRunLength = 16;
 	ESlateSceneTintMode PendingSceneTintMode = ESlateSceneTintMode::None;
+	bool bPendingSceneTintIsCoverage = false;
 	FIntRect PendingSceneTintUnionRect;
 	const FDepthStencilBinding* PendingSceneTintStencilBinding = nullptr;
 
@@ -1831,7 +1873,7 @@ void AddSlateDrawElementsPass(
 		return true;
 	};
 
-	const auto FlushSceneTintRun = [&GraphBuilder, &Inputs, &ElementsTexture, &FlushDrawElementsPass, &ConsumeLoadAction, &ElementsLoadAction, &RenderBatchHeadOp, &LastPassParameters, &PendingSceneTints, &PendingSceneTintMode, &PendingSceneTintUnionRect, &PendingSceneTintStencilBinding, &RenderBatchCreateInputs, RenderBatchDrawInputs, NoneStencilActionPassParameters, &LastClippingState, &LastClippingOp]
+	const auto FlushSceneTintRun = [&GraphBuilder, &Inputs, &ElementsTexture, &FlushDrawElementsPass, &ConsumeLoadAction, &ElementsLoadAction, &RenderBatchHeadOp, &LastPassParameters, &PendingSceneTints, &PendingSceneTintMode, &bPendingSceneTintIsCoverage, &PendingSceneTintUnionRect, &PendingSceneTintStencilBinding, &RenderBatchCreateInputs, RenderBatchDrawInputs, NoneStencilActionPassParameters, &LastClippingState, &LastClippingOp]
 	{
 		if (PendingSceneTints.IsEmpty())
 		{
@@ -1863,7 +1905,11 @@ void AddSlateDrawElementsPass(
 			const FSlateClippingOp* TintClippingOp = FSlateClippingOp::Scissor(GraphBuilder, UnionOffset, RegionRect);
 			if (FSlateRenderBatchOp* TintOp = CreateSlateRenderBatchOp(GraphBuilder, TintCreateInputs, Pending.RenderBatch, TintClippingOp))
 			{
-				TintOp->BlendState = TintBlendState;
+				// The material that was resolved for the draw keeps its own holdout blend, which captures 1 - alpha.
+				if (TintOp->BlendState != TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI())
+				{
+					TintOp->BlendState = TintBlendState;
+				}
 				if (!TintTailOp)
 				{
 					TintHeadOp = TintTailOp = TintOp;
@@ -1958,6 +2004,7 @@ void AddSlateDrawElementsPass(
 		WriteBackInputs.OutputTexture = Inputs.SceneViewportTexture;
 		WriteBackInputs.ElementsTexture = Inputs.ElementsTexture;
 		WriteBackInputs.BlendMode = SceneTintMode;
+		WriteBackInputs.bTintIsCoverage = bPendingSceneTintIsCoverage;
 		WriteBackInputs.HDRPaperWhiteInNits = Inputs.HDRPaperWhiteInNits;
 		WriteBackInputs.HDRMaximumLuminanceInNits = Inputs.HDRMaximumLuminanceInNits;
 		WriteBackInputs.Regions = Regions;
@@ -2029,11 +2076,12 @@ void AddSlateDrawElementsPass(
 		// separate SDR texture, so a direct draw would blend against the (near-empty) UI instead of the scene. Route
 		// those through the same composite / hole-punch path the background blur uses.
 		ESlateSceneTintMode SceneTintMode = ESlateSceneTintMode::None;
+		bool bSceneTintIsCoverage = false;
 		if (NextRenderBatchType == ESlateRenderBatchType::Primitive
 			&& Inputs.SceneViewportTexture
 			&& Inputs.SceneViewportTexture != Inputs.ElementsTexture)
 		{
-			SceneTintMode = GetSlateSceneTintBlendMode(NextRenderBatch);
+			SceneTintMode = GetSlateSceneTintBlendMode(NextRenderBatch, SceneViewAllocator->GetFeatureLevel(NextRenderBatch.SceneIndex), bSceneTintIsCoverage);
 			if (SceneTintMode != ESlateSceneTintMode::None)
 			{
 				NextRenderBatchType = ESlateRenderBatchType::SceneTintComposite;
@@ -2128,10 +2176,10 @@ void AddSlateDrawElementsPass(
 		case ESlateRenderBatchType::SceneTintComposite:
 		{
 			const FIntRect TintRect = Inputs.FinalVertices
-				? ComputeRenderBatchScreenRect(NextRenderBatch, *Inputs.FinalVertices, ElementsTexture.ViewRect)
+				? ComputeRenderBatchScreenRect(NextRenderBatch, SceneViewAllocator->GetFeatureLevel(NextRenderBatch.SceneIndex), *Inputs.FinalVertices, ElementsTexture.ViewRect)
 				: ElementsTexture.ViewRect;
 
-			if (!PendingSceneTints.IsEmpty() && (PendingSceneTintMode != SceneTintMode || !CanJoinPendingSceneTints(TintRect, NextClippingOp, SceneTintMode)))
+			if (!PendingSceneTints.IsEmpty() && (PendingSceneTintMode != SceneTintMode || bPendingSceneTintIsCoverage != bSceneTintIsCoverage || !CanJoinPendingSceneTints(TintRect, NextClippingOp, SceneTintMode)))
 			{
 				FlushSceneTintRun();
 			}
@@ -2141,6 +2189,7 @@ void AddSlateDrawElementsPass(
 				if (PendingSceneTints.IsEmpty())
 				{
 					PendingSceneTintMode = SceneTintMode;
+					bPendingSceneTintIsCoverage = bSceneTintIsCoverage;
 					PendingSceneTintUnionRect = TintRect;
 				}
 				else
@@ -2172,7 +2221,7 @@ void AddSlateDrawElementsPass(
 			// run is flushed first. Without final vertex data the element's extent is unknown, so assume it overlaps.
 			if (!PendingSceneTints.IsEmpty())
 			{
-				if (!Inputs.FinalVertices || IntersectsPendingSceneTint(ComputeRenderBatchScreenRect(NextRenderBatch, *Inputs.FinalVertices, ElementsTexture.ViewRect)))
+				if (!Inputs.FinalVertices || IntersectsPendingSceneTint(ComputeRenderBatchScreenRect(NextRenderBatch, SceneViewAllocator->GetFeatureLevel(NextRenderBatch.SceneIndex), *Inputs.FinalVertices, ElementsTexture.ViewRect)))
 				{
 					FlushSceneTintRun();
 				}

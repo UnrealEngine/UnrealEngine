@@ -141,6 +141,8 @@ struct FSlateSceneTintWriteBackInputs
 	FRDGTexture* ElementsTexture = nullptr;
 	// How the tint combines with the composited scene (multiply for Modulate, add for Additive).
 	ESlateSceneTintMode BlendMode = ESlateSceneTintMode::Modulate;
+	// Holdout coverage bypasses color decoding.
+	bool bTintIsCoverage = false;
 	// UI paper white (nits); the Additive combine uses it to reconcile the scene and tint luminance scales.
 	float HDRPaperWhiteInNits = UE_HDR_REFERENCE_WHITE_NITS;
 	// Display peak (nits); clamps the combined result in both blend modes, and the Additive luminance scale.

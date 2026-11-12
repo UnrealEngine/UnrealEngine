@@ -53,7 +53,7 @@ public:
 		const FShaderParams& InShaderParams,
 		const FVector2f& InSvPositionOffset);
 
-	void SetDisplayGammaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float InContrast);
+	void SetDisplayGammaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float InContrast, bool bOpaqueAlpha = false);
 
 	void SetAdditionalTexture(FMeshDrawSingleShaderBindings& ShaderBindings, FRHITexture* InTexture, const FSamplerStateRHIRef SamplerState );
 

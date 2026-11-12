@@ -297,6 +297,7 @@ public:
 		SHADER_PARAMETER(int32, UICompositeBlend)
 		SHADER_PARAMETER(float, UICompositeBlendGamma)
 		SHADER_PARAMETER(float, UICompositeBlendInvGamma)
+		SHADER_PARAMETER(uint32, bSceneTintIsCoverage)
 		SHADER_PARAMETER(float, UILuminance)
 		SHADER_PARAMETER(float, MaxLuminanceOver80)
 		SHADER_PARAMETER(FVector4f, ShaderParams)
@@ -997,6 +998,7 @@ void AddSlateSceneTintWriteBackPass(FRDGBuilder& GraphBuilder, const FSlateScene
 	const float UICompositeBlendGamma = GetSlateHDRUICompositeBlendGamma();
 	PassParameters->UICompositeBlendGamma = UICompositeBlendGamma;
 	PassParameters->UICompositeBlendInvGamma = 1.f / UICompositeBlendGamma;
+	PassParameters->bSceneTintIsCoverage = Inputs.bTintIsCoverage;
 	// Match the UI luminance the compose used to scale the UI, so the additive tint reconciles against the same reference.
 	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
 	const float MaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool()

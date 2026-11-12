@@ -132,6 +132,8 @@ float UICompositeEOTFGamma;
 int UICompositeBlend;
 float UICompositeBlendGamma;
 float UICompositeBlendInvGamma;
+// Holdout coverage bypasses color decoding.
+uint bSceneTintIsCoverage;
 // UI luminance / paper white (nits). Additive needs it because the base is normalized to scRGB white while the tint is
 // authored relative to UI luminance; the two must share a scale before the sum.
 float UILuminance;
@@ -156,7 +158,7 @@ float3 ApplySceneTint(float3 BaseLinear, float3 Tint)
 	if (UICompositeBlend != 0)
 	{
 		// Linear blend space: bring the tint to linear and combine.
-		const float3 TintLinear = LinearizeSceneTint(Tint);
+		const float3 TintLinear = bSceneTintIsCoverage ? Tint : LinearizeSceneTint(Tint);
 	#if SCENE_TINT_BLEND == SCENE_TINT_BLEND_ADDITIVE
 		Result = BaseLinear + TintLinear;
 	#else

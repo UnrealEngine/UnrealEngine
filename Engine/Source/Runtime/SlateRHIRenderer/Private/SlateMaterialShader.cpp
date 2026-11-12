@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateMaterialShader.h"
+#include "SlateShaders.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "RHIStaticStates.h"
@@ -97,9 +98,10 @@ void FSlateMaterialShaderPS::SetAdditionalTexture(FMeshDrawSingleShaderBindings&
 	ShaderBindings.AddTexture(AdditionalTextureParameter, TextureParameterSampler, SamplerState, InTexture);
 }
 
-void FSlateMaterialShaderPS::SetDisplayGammaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float InContrast)
+void FSlateMaterialShaderPS::SetDisplayGammaAndContrast(FMeshDrawSingleShaderBindings& ShaderBindings, float InDisplayGamma, float InContrast, bool bOpaqueAlpha)
 {
-	FVector4f InGammaValues(2.2f / InDisplayGamma, 1.0f / InDisplayGamma, 0.0f, InContrast);
+	const ESlateElementAlphaMode AlphaMode = bOpaqueAlpha ? ESlateElementAlphaMode::Opaque : ESlateElementAlphaMode::Keep;
+	FVector4f InGammaValues(2.2f / InDisplayGamma, 1.0f / InDisplayGamma, (float)AlphaMode, InContrast);
 
 	ShaderBindings.Add(GammaAndAlphaValues, InGammaValues);
 }
