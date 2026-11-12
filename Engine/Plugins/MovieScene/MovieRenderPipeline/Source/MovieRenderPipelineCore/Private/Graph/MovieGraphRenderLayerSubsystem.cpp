@@ -451,6 +451,11 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 	// Sets the state for an actor to the specified actor state
 	auto SetStateForActor = [this, &VolumetricComponentsWithAffectIndirect](AActor* InActor, const FActorState& InNewActorState)
 	{
+		if (!bOverride_bIsHidden)
+		{
+			return;
+		}
+
 		if (VolumetricComponentsWithAffectIndirect.Contains(InActor))
 		{
 			return;
