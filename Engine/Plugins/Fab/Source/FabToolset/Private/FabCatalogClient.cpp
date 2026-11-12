@@ -2,22 +2,28 @@
 
 #include "FabCatalogClient.h"
 
-#include "FabAuthentication.h"
 #include "FabCatalogParser.h"
-#include "FabLog.h"
-#include "FabSettings.h"
+#include "FabModule.h"
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogFabToolset, Log, All);
+
 namespace
 {
+	/** The client FFabCatalogClient::Get returns, between FabToolset's startup and shutdown. */
+	TSharedPtr<FFabCatalogClient> SharedClient;
+
+	const FString FabShutDownMessage = TEXT("Fab was shut down before the request completed.");
+
 	const FString CatalogSearchPath = TEXT("/p/agents/listings/search");
 	const FString ListingDetailPath = TEXT("/p/agents/listings/");
 	const FString DownloadInfoPathSuffix = TEXT("/download-info");
 	const FString LibrarySearchPath = TEXT("/p/agents/library/search");
+	const FString SellerSearchPath = TEXT("/p/agents/sellers/search");
 
 	/**
 	 * Results per page, and the cap the routes enforce on it.
@@ -38,7 +44,7 @@ namespace
 
 	const FString NotReachableMessage = TEXT("Could not reach Fab. Check your network connection.");
 
-	const FString SignInUnavailableMessage = TEXT("Fab sign-in is not available in this editor, so your Fab library and downloads cannot be reached from here.");
+	const FString SignInUnavailableMessage = TEXT("Fab sign-in is not available in this editor, so your Fab library, listing details and downloads cannot be reached from here.");
 
 	const FString InsecureHostMessage = TEXT("The Fab address in Fab settings is not https, so your Epic sign-in is not sent to it. Use an https address, or set a custom auth token for that backend.");
 
@@ -58,6 +64,27 @@ namespace
 	const FString MatureSignedOutMessage = TEXT(
 		"This listing is mature (18+) content, and Fab shows its details only to a signed-in account. Use fab_sign_in "
 		"to sign in, then try again, or ask the user to open the listing on fab.com.");
+
+	/** How many listings FFabCatalogClient::KnownQuixelListings holds before it starts over. */
+	constexpr int32 MaxKnownQuixelListings = 4096;
+
+	/** The KnownQuixelListings key for a listing as one API host reported it. */
+	FString MakeKnownListingKey(const FString& ApiHost, const FString& ListingUid)
+	{
+		return ApiHost + TEXT("|") + ListingUid;
+	}
+
+	/**
+	 * Starts KnownQuixelListings over before a page that might not fit, so that starting over partway
+	 * through cannot drop what the same page has just recorded.
+	 */
+	void MakeRoomForPage(TMap<FString, bool>& KnownQuixelListings, int32 PageListingCount)
+	{
+		if (KnownQuixelListings.Num() + PageListingCount > MaxKnownQuixelListings)
+		{
+			KnownQuixelListings.Reset();
+		}
+	}
 
 	/**
 	 * Whether a listing uid is "." or "..".
@@ -144,12 +171,27 @@ namespace
 	}
 
 	/**
+	 * The failure message for a listing Fab does not offer in the caller's region.
+	 *
+	 * Fab's detail is quoted last: the newer refusal ends with the listing's Fab link, and nothing should
+	 * follow a link the agent is to copy.
+	 */
+	FString DescribeRegionRefusal(const FString& Detail)
+	{
+		return FString::Printf(
+			TEXT("Fab does not offer this listing in the user's region, so do not retry. Tell the user, and give them "
+				 "the listing's Fab page, where they may be able to get it. Fab's reason: %ls"),
+			*Detail);
+	}
+
+	/**
 	 * The failure message for a download-info response, where the generic one would mislead.
 	 *
 	 * The generic 400 names search filters, and the generic 403 names no cause - but a signed-in
 	 * user who does not own the listing is the likelier cause of a 403 here, and saying so tells the
 	 * caller what would fix it. A 403 naming an EULA the account has not accepted is quoted instead,
-	 * since it says which EULA and links it. Falls back to Error for everything else.
+	 * since it says which EULA and links it, and one naming the user's region is described, since
+	 * neither is about ownership. Falls back to Error for everything else.
 	 */
 	FString DescribeDownloadInfoFailure(int32 StatusCode, const FString& Body, const FString& Error)
 	{
@@ -174,7 +216,13 @@ namespace
 			const FString Eula = FabCatalogParser::ParseEulaRefusal(Body);
 			if (!Eula.IsEmpty())
 			{
-				return FString::Printf(TEXT("%ls This cannot be accepted from here: accept it for your Fab account, then try the install again."), *Eula);
+				return FString::Printf(TEXT("%ls This cannot be accepted from here: to accept it, open the Fab plugin in the editor and choose Add to library or Download on any item, then try the install again."), *Eula);
+			}
+
+			const FString Region = FabCatalogParser::ParseRegionRefusal(Body);
+			if (!Region.IsEmpty())
+			{
+				return DescribeRegionRefusal(Region);
 			}
 
 			return TEXT("You don't appear to own a license to this listing, or it cannot be downloaded in that format.");
@@ -195,6 +243,105 @@ namespace
 	}
 }
 
+EFabCatalogFailure FFabCatalogClient::ClassifyFailure(int32 StatusCode, const FString& Body)
+{
+	if (StatusCode == 403 && FabCatalogParser::IsEndpointDisabled(Body))
+	{
+		return EFabCatalogFailure::EndpointDisabled;
+	}
+
+	if (StatusCode == 403 && FabCatalogParser::IsMatureContentRefusal(Body))
+	{
+		return EFabCatalogFailure::MatureContentHidden;
+	}
+
+	if (StatusCode == 404)
+	{
+		return EFabCatalogFailure::NotFound;
+	}
+
+	return EFabCatalogFailure::Other;
+}
+
+TOptional<bool> FFabCatalogClient::FindKnownQuixelListing(const FString& ListingUid) const
+{
+	return FindKnownQuixelListing(GetApiHost(), ListingUid);
+}
+
+TOptional<bool> FFabCatalogClient::FindKnownQuixelListing(const FString& ApiHost, const FString& ListingUid) const
+{
+	if (ApiHost.IsEmpty() || ListingUid.IsEmpty())
+	{
+		return {};
+	}
+
+	if (const bool* bIsQuixel = KnownQuixelListings.Find(MakeKnownListingKey(ApiHost, ListingUid)))
+	{
+		return *bIsQuixel;
+	}
+
+	return {};
+}
+
+void FFabCatalogClient::RememberQuixelListing(const FString& ApiHost, const FString& ListingUid, bool bIsQuixel)
+{
+	if (ApiHost.IsEmpty() || ListingUid.IsEmpty())
+	{
+		return;
+	}
+
+	FString Key = MakeKnownListingKey(ApiHost, ListingUid);
+	if (KnownQuixelListings.Num() >= MaxKnownQuixelListings && !KnownQuixelListings.Contains(Key))
+	{
+		KnownQuixelListings.Reset();
+	}
+
+	KnownQuixelListings.Add(MoveTemp(Key), bIsQuixel);
+}
+
+void FFabCatalogClient::RememberQuixelListings(const FString& ApiHost, const FFabCatalogPage& Page)
+{
+	MakeRoomForPage(KnownQuixelListings, Page.Listings.Num());
+
+	for (const FFabCatalogListing& Listing : Page.Listings)
+	{
+		// An answer that does not name the seller says nothing, and must not overwrite one that did.
+		if (Listing.bHasSellerIdentity)
+		{
+			RememberQuixelListing(ApiHost, Listing.Uid, Listing.bIsQuixel);
+		}
+	}
+}
+
+void FFabCatalogClient::RememberQuixelListings(const FString& ApiHost, const FFabOwnedListingPage& Page)
+{
+	MakeRoomForPage(KnownQuixelListings, Page.Listings.Num());
+
+	for (const FFabOwnedListing& Owned : Page.Listings)
+	{
+		if (Owned.bHasSellerIdentity)
+		{
+			RememberQuixelListing(ApiHost, Owned.ListingUid, Owned.bIsQuixel);
+		}
+	}
+}
+
+FFabCatalogClient* FFabCatalogClient::Get()
+{
+	return SharedClient.Get();
+}
+
+void FFabCatalogClient::Startup()
+{
+	SharedClient = MakeShared<FFabCatalogClient>();
+}
+
+void FFabCatalogClient::Shutdown()
+{
+	// The last reference, so this cancels every request still in flight, unanswered.
+	SharedClient.Reset();
+}
+
 FFabCatalogClient::~FFabCatalogClient()
 {
 	// Unbound first: a cancelled request still completes, and nothing may answer a caller now.
@@ -207,18 +354,8 @@ FFabCatalogClient::~FFabCatalogClient()
 
 FString FFabCatalogClient::GetApiHost()
 {
-	const UFabSettings* const Settings = GetDefault<UFabSettings>();
-
-	// McpTest sends only the agents routes to the live origin. It takes the Prod sign-in, so the
-	// Fab tab, EOS and the /e/ routes stay on Prod.
-	if (Settings->Environment == EFabEnvironment::McpTest)
-	{
-		return TEXT("https://fab.daec.live.use1a.on.epicgames.com");
-	}
-
-	// The API host, not the browser origin - and for CustomUrl the two genuinely differ, because
-	// the browser value carries the plugin's page route and the REST paths are rooted at the origin.
-	return Settings->GetApiUrlFromEnvironment();
+	const IFabModule* const FabModule = IFabModule::GetPtr();
+	return FabModule ? FabModule->GetAgentsApiHost() : FString();
 }
 
 FString FFabCatalogClient::GetPlatformName()
@@ -267,6 +404,13 @@ FString FFabCatalogClient::DescribeFailure(int32 StatusCode, const FString& Body
 			return bWasAuthenticated ? MatureRestrictedMessage : MatureSignedOutMessage;
 		}
 
+		// Ahead of the generic reading too: Fab may refuse a signed-out caller for its region, and that
+		// refusal has a remedy of its own.
+		if (!FabCatalogParser::ParseRegionRefusal(Body).IsEmpty())
+		{
+			return DescribeRegionRefusal(Detail);
+		}
+
 		// Refused, not unauthenticated: a signed-in account without access, or a proxy in front of
 		// Fab. Signing in again changes neither.
 		return Detail.IsEmpty()
@@ -298,10 +442,17 @@ FString FFabCatalogClient::DescribeFailure(int32 StatusCode, const FString& Body
 
 void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResponseHandler OnDone, ERequestAttempt Attempt)
 {
+	const IFabModule* const FabModule = IFabModule::GetPtr();
+	if (!FabModule)
+	{
+		OnDone(false, FString(), 0, FabShutDownMessage);
+		return;
+	}
+
 	// Url was built for the environment current when the call began, and a sign-in wait or a 401
 	// retry can come after a switch. The token read below belongs to the new environment, so it must
 	// not go to the old host.
-	if (!Url.StartsWith(GetApiHost() + TEXT("/")))
+	if (!Url.StartsWith(FabModule->GetAgentsApiHost() + TEXT("/")))
 	{
 		OnDone(false, FString(), 0, TEXT("The Fab environment changed while this request was in progress. Try again."));
 		return;
@@ -309,11 +460,12 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 	const FString Token = Attempt == ERequestAttempt::RetryAnonymous
 		? FString()
-		: FabAuthentication::GetApiAuthTokenForUrl(Url);
+		: FabModule->GetAuthTokenForUrl(Url);
 
+	// A host the token may not go to was refused by the sign-in already, so no token here means none.
 	if (Token.IsEmpty() && bRequireAuth)
 	{
-		OnDone(false, FString(), 0, FabAuthentication::CanSendAuthTokenTo(Url) ? NotSignedInMessage : InsecureHostMessage);
+		OnDone(false, FString(), 0, NotSignedInMessage);
 		return;
 	}
 
@@ -332,7 +484,7 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 	const TWeakPtr<FFabCatalogClient> WeakThis = AsWeak();
 
-	FAB_LOGF("Fab catalog request: GET %ls (%ls)%ls",
+	UE_LOGF(LogFabToolset, Verbose, "Fab catalog request: GET %ls (%ls)%ls",
 		*Url,
 		bAuthenticated ? TEXT("authenticated") : TEXT("anonymous"),
 		Attempt == ERequestAttempt::First ? TEXT("") : TEXT(" (retry)"));
@@ -347,7 +499,7 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 			if (!bConnected || !Response.IsValid())
 			{
-				FAB_LOGF_ERROR("Fab catalog request did not complete: %ls", *Url);
+				UE_LOGF(LogFabToolset, Error, "Fab catalog request did not complete: %ls", *Url);
 				OnDone(false, FString(), 0, NotReachableMessage);
 				return;
 			}
@@ -357,14 +509,14 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 			if (StatusCode >= 200 && StatusCode <= 299)
 			{
-				FAB_LOGF("Fab catalog response: HTTP %d, %d bytes - %ls", StatusCode, ResponseBody.Len(), *Url);
+				UE_LOGF(LogFabToolset, Verbose, "Fab catalog response: HTTP %d, %d bytes - %ls", StatusCode, ResponseBody.Len(), *Url);
 				OnDone(true, ResponseBody, StatusCode, FString());
 				return;
 			}
 
 			// The content type separates a JSON error from Fab from an HTML challenge or proxy page
 			// in front of it, without writing the payload.
-			FAB_LOGF_ERROR("Fab catalog response: HTTP %d, %d bytes of %ls - %ls",
+			UE_LOGF(LogFabToolset, Error, "Fab catalog response: HTTP %d, %d bytes of %ls - %ls",
 				StatusCode,
 				ResponseBody.Len(),
 				*Response->GetContentType(),
@@ -372,7 +524,7 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 			// Error bodies only: a successful one can carry signed download urls or the user's library, and
 			// an error one carries Fab's reason for the failure. Verbose, because it can still be a page of HTML.
-			FAB_LOGF_VERBOSE("Fab catalog response body (HTTP %d) - %ls\n%ls", StatusCode, *Url, *ResponseBody);
+			UE_LOGF(LogFabToolset, Verbose, "Fab catalog response body (HTTP %d) - %ls\n%ls", StatusCode, *Url, *ResponseBody);
 
 			if (StatusCode == 401 && bAuthenticated && Attempt == ERequestAttempt::First)
 			{
@@ -386,7 +538,7 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 				// is all the caller needs.
 				if (const TSharedPtr<FFabCatalogClient> Client = WeakThis.Pin())
 				{
-					FAB_LOGF("Fab catalog request unauthorized, retrying %ls - %ls",
+					UE_LOGF(LogFabToolset, Verbose, "Fab catalog request unauthorized, retrying %ls - %ls",
 						bRequireAuth ? TEXT("with a refreshed token") : TEXT("without a token"),
 						*Url);
 					Client->SendRequest(
@@ -413,42 +565,38 @@ void FFabCatalogClient::SendRequest(const FString& Url, bool bRequireAuth, FResp
 
 void FFabCatalogClient::SendSignedInRequest(const FString& Url, FResponseHandler OnDone)
 {
-	// A custom token stands in for the EOS session - it exists for backends that do not know the
-	// EOS identity - so there is no session to wait for, and requiring one would refuse the very
-	// setup the token is for.
-	if (FabAuthentication::HasCustomAuthToken())
+	IFabModule* const FabModule = IFabModule::GetPtr();
+	if (!FabModule)
 	{
-		SendRequest(Url, /*bRequireAuth*/ true, OnDone);
+		OnDone(false, FString(), 0, FabShutDownMessage);
 		return;
 	}
 
-	// Decided before signing in: without a custom token nothing is sent to a host that is not
-	// https, so a sign-in could only delay the same refusal - or, if it failed, report the wrong
-	// cause.
-	if (!FabAuthentication::CanSendAuthTokenTo(Url))
-	{
-		OnDone(false, FString(), 0, InsecureHostMessage);
-		return;
-	}
-
-	// Without a platform no sign-in can succeed, so the not-signed-in message would only send the
-	// caller to fab_sign_in and back.
-	if (!FabAuthentication::IsInitialized())
-	{
-		OnDone(false, FString(), 0, SignInUnavailableMessage);
-		return;
-	}
-
-	// Signed in first, rather than letting the request fail and reporting it. The routes this serves
-	// answer for one account, so an unauthenticated call is never the useful thing to send.
+	// Signed in first, rather than letting the request fail and reporting it. The library and download
+	// routes answer for one account, and listing details price licenses only for a signed-in user, so
+	// an unauthenticated call is never the useful thing to send.
 	const TWeakPtr<FFabCatalogClient> WeakThis = AsWeak();
 
-	FabAuthentication::EnsureLoggedIn(
-		[WeakThis, Url, OnDone](bool bSignedIn)
+	FabModule->EnsureSignedIn(FFabSignInDelegate::CreateLambda(
+		[WeakThis, Url, OnDone](EFabSignInResult Result)
 		{
-			if (!bSignedIn)
+			switch (Result)
 			{
+			case EFabSignInResult::SignedIn:
+				break;
+
+			case EFabSignInResult::NotSignedIn:
 				OnDone(false, FString(), 0, NotSignedInMessage);
+				return;
+
+			// Without a platform no sign-in can succeed, so the not-signed-in message would only send the
+			// caller to fab_sign_in and back.
+			case EFabSignInResult::Unavailable:
+				OnDone(false, FString(), 0, SignInUnavailableMessage);
+				return;
+
+			case EFabSignInResult::InsecureHost:
+				OnDone(false, FString(), 0, InsecureHostMessage);
 				return;
 			}
 
@@ -457,12 +605,12 @@ void FFabCatalogClient::SendSignedInRequest(const FString& Url, FResponseHandler
 			{
 				// The client was released before the sign-in settled. Answered rather than dropped,
 				// so that the caller does not wait for the rest of the session.
-				OnDone(false, FString(), 0, TEXT("Fab was shut down before the request completed."));
+				OnDone(false, FString(), 0, FabShutDownMessage);
 				return;
 			}
 
 			Client->SendRequest(Url, /*bRequireAuth*/ true, OnDone);
-		});
+		}));
 }
 
 void FFabCatalogClient::SearchCatalog(const FFabCatalogSearchFilter& Filter, FFabCatalogSearchDelegate OnComplete)
@@ -482,17 +630,25 @@ void FFabCatalogClient::SearchCatalog(const FFabCatalogSearchFilter& Filter, FFa
 	Query.Add(TEXT("sellers"), Filter.Sellers);
 	Query.Add(TEXT("excluded_sellers"), Filter.ExcludedSellers);
 	Query.Add(TEXT("licenses"), Filter.Licenses);
+	Query.Add(TEXT("tags"), Filter.Tags);
 	Query.Add(TEXT("sort_by"), Filter.SortBy);
 	Query.AddIfSet(TEXT("is_free"), Filter.bFreeOnly);
+
+	if (Filter.MinAverageRating != 0)
+	{
+		Query.Add(TEXT("min_average_rating"), Filter.MinAverageRating);
+	}
+
 	Query.Add(TEXT("count"), ResolveResultCount(Filter.MaxResults));
 	Query.Add(TEXT("cursor"), Filter.Cursor);
 
 	const FString Url = Host + CatalogSearchPath + Query.ToString();
+	const TWeakPtr<FFabCatalogClient> WeakThis = AsWeak();
 
 	SendRequest(
 		Url,
 		/*bRequireAuth*/ false,
-		[OnComplete](bool bOk, const FString& Body, int32, const FString& Error)
+		[OnComplete, WeakThis, Host](bool bOk, const FString& Body, int32, const FString& Error)
 		{
 			if (!bOk)
 			{
@@ -508,28 +664,41 @@ void FFabCatalogClient::SearchCatalog(const FFabCatalogSearchFilter& Filter, FFa
 				return;
 			}
 
+			if (const TSharedPtr<FFabCatalogClient> Client = WeakThis.Pin())
+			{
+				Client->RememberQuixelListings(Host, Page);
+			}
+
 			OnComplete.ExecuteIfBound(true, Page, FString());
 		});
 }
 
 void FFabCatalogClient::GetListingDetail(const FString& ListingUid, FFabListingDetailDelegate OnComplete)
 {
+	// The detail passed with a failure: nothing in it but why.
+	const auto Failed = [](EFabCatalogFailure Failure)
+	{
+		FFabListingDetail Detail;
+		Detail.Failure = Failure;
+		return Detail;
+	};
+
 	if (ListingUid.IsEmpty())
 	{
-		OnComplete.ExecuteIfBound(false, FFabListingDetail(), TEXT("No listing was specified."));
+		OnComplete.ExecuteIfBound(false, Failed(EFabCatalogFailure::Other), TEXT("No listing was specified."));
 		return;
 	}
 
 	if (IsDotSegment(ListingUid))
 	{
-		OnComplete.ExecuteIfBound(false, FFabListingDetail(), NotAListingUidMessage);
+		OnComplete.ExecuteIfBound(false, Failed(EFabCatalogFailure::Other), NotAListingUidMessage);
 		return;
 	}
 
 	const FString Host = GetApiHost();
 	if (Host.IsEmpty())
 	{
-		OnComplete.ExecuteIfBound(false, FFabListingDetail(), TEXT("No Fab environment is configured."));
+		OnComplete.ExecuteIfBound(false, Failed(EFabCatalogFailure::Other), TEXT("No Fab environment is configured."));
 		return;
 	}
 
@@ -537,15 +706,16 @@ void FFabCatalogClient::GetListingDetail(const FString& ListingUid, FFabListingD
 	// otherwise address a different route entirely. Encoding leaves '.' alone, which is why the dot
 	// segments are refused above.
 	const FString Url = Host + ListingDetailPath + FGenericPlatformHttp::UrlEncode(ListingUid);
+	const TWeakPtr<FFabCatalogClient> WeakThis = AsWeak();
 
-	SendRequest(
+	// Signed in, as the library search is: the route answers anonymously, but without prices.
+	SendSignedInRequest(
 		Url,
-		/*bRequireAuth*/ false,
-		[OnComplete](bool bOk, const FString& Body, int32, const FString& Error)
+		[OnComplete, Failed, WeakThis, Host](bool bOk, const FString& Body, int32 StatusCode, const FString& Error)
 		{
 			if (!bOk)
 			{
-				OnComplete.ExecuteIfBound(false, FFabListingDetail(), Error);
+				OnComplete.ExecuteIfBound(false, Failed(ClassifyFailure(StatusCode, Body)), Error);
 				return;
 			}
 
@@ -553,8 +723,13 @@ void FFabCatalogClient::GetListingDetail(const FString& ListingUid, FFabListingD
 			FString ParseError;
 			if (!FabCatalogParser::ParseListingDetail(Body, Detail, ParseError))
 			{
-				OnComplete.ExecuteIfBound(false, FFabListingDetail(), ParseError);
+				OnComplete.ExecuteIfBound(false, Failed(EFabCatalogFailure::Other), ParseError);
 				return;
+			}
+
+			if (const TSharedPtr<FFabCatalogClient> Client = WeakThis.Pin(); Client.IsValid() && Detail.bHasSellerIdentity)
+			{
+				Client->RememberQuixelListing(Host, Detail.Uid, Detail.bIsQuixel);
 			}
 
 			OnComplete.ExecuteIfBound(true, Detail, FString());
@@ -582,16 +757,24 @@ void FFabCatalogClient::SearchLibrary(const FFabOwnedListingFilter& Filter, FFab
 	Query.Add(TEXT("sellers"), Filter.Sellers);
 	Query.Add(TEXT("excluded_sellers"), Filter.ExcludedSellers);
 	Query.Add(TEXT("licenses"), Filter.Licenses);
+	Query.Add(TEXT("tags"), Filter.Tags);
+	Query.Add(TEXT("added_since"), Filter.AddedSince);
+
+	if (Filter.MinAverageRating != 0)
+	{
+		Query.Add(TEXT("min_average_rating"), Filter.MinAverageRating);
+	}
 
 	Query.Add(TEXT("sort_by"), Filter.SortBy);
 	Query.Add(TEXT("count"), ResolveResultCount(Filter.MaxResults));
 	Query.Add(TEXT("cursor"), Filter.Cursor);
 
 	const FString Url = Host + LibrarySearchPath + Query.ToString();
+	const TWeakPtr<FFabCatalogClient> WeakThis = AsWeak();
 
 	SendSignedInRequest(
 		Url,
-		[OnComplete](bool bOk, const FString& Body, int32, const FString& Error)
+		[OnComplete, WeakThis, Host](bool bOk, const FString& Body, int32, const FString& Error)
 		{
 			if (!bOk)
 			{
@@ -605,6 +788,13 @@ void FFabCatalogClient::SearchLibrary(const FFabOwnedListingFilter& Filter, FFab
 			{
 				OnComplete.ExecuteIfBound(false, FFabOwnedListingPage(), ParseError);
 				return;
+			}
+
+			// Including listings no longer public, whose detail answers 404: this is the answer that can
+			// still say how such a listing's gltf archive imports.
+			if (const TSharedPtr<FFabCatalogClient> Client = WeakThis.Pin())
+			{
+				Client->RememberQuixelListings(Host, Page);
 			}
 
 			OnComplete.ExecuteIfBound(true, Page, FString());
@@ -632,12 +822,6 @@ void FFabCatalogClient::GetDownloadInfo(const FFabDownloadInfoRequest& Request, 
 		return;
 	}
 
-	// Read now rather than when the response arrives, so that switching to Gamedev while a Prod
-	// request is in flight cannot let the Prod response through to the internal share.
-	const EFabDownloadSources Sources = GetDefault<UFabSettings>()->Environment == EFabEnvironment::Gamedev
-		? EFabDownloadSources::HttpsAndInternalShare
-		: EFabDownloadSources::HttpsOnly;
-
 	// camelCase, unlike the search routes, because that is how this route's schema names them.
 	FQueryStringBuilder Query;
 	Query.Add(TEXT("assetFormat"), Request.AssetFormat);
@@ -654,7 +838,7 @@ void FFabCatalogClient::GetDownloadInfo(const FFabDownloadInfoRequest& Request, 
 
 	SendSignedInRequest(
 		Url,
-		[OnComplete, Sources](bool bOk, const FString& Body, int32 StatusCode, const FString& Error)
+		[OnComplete, Host](bool bOk, const FString& Body, int32 StatusCode, const FString& Error)
 		{
 			if (!bOk)
 			{
@@ -662,14 +846,70 @@ void FFabCatalogClient::GetDownloadInfo(const FFabDownloadInfoRequest& Request, 
 				return;
 			}
 
+			// The internal share is taken in every environment, because only the Fab module can see which
+			// one this is, and IFabModule::InstallAsset and InstallPlugin refuse the share outside Gamedev.
+			// They read the environment at install time, so an answer from before a switch is not used:
+			// switching to Gamedev while a Prod request is in flight must not let its answer reach the share.
+			// install_fab_listing checks the host again before it installs, for the gltf archive that waits on
+			// a listing detail request first.
+			if (GetApiHost() != Host)
+			{
+				OnComplete.ExecuteIfBound(false, FFabDownloadInfo(), TEXT("The Fab environment changed while this request was in progress. Try again."));
+				return;
+			}
+
 			FFabDownloadInfo Info;
 			FString ParseError;
-			if (!FabCatalogParser::ParseDownloadInfo(Body, Info, ParseError, Sources))
+			if (!FabCatalogParser::ParseDownloadInfo(Body, Info, ParseError, EFabDownloadSources::HttpsAndInternalShare))
 			{
 				OnComplete.ExecuteIfBound(false, FFabDownloadInfo(), ParseError);
 				return;
 			}
 
 			OnComplete.ExecuteIfBound(true, Info, FString());
+		});
+}
+
+void FFabCatalogClient::SearchSellers(const FFabSellerSearchFilter& Filter, FFabSellerSearchDelegate OnComplete)
+{
+	const FString Host = GetApiHost();
+	if (Host.IsEmpty())
+	{
+		OnComplete.ExecuteIfBound(false, FFabSellerPage(), TEXT("No Fab environment is configured."));
+		return;
+	}
+
+	FQueryStringBuilder Query;
+	Query.Add(TEXT("q"), Filter.Query);
+	Query.Add(TEXT("count"), ResolveResultCount(Filter.MaxResults));
+	Query.Add(TEXT("cursor"), Filter.Cursor);
+
+	SendRequest(
+		Host + SellerSearchPath + Query.ToString(),
+		/*bRequireAuth*/ false,
+		[OnComplete](bool bOk, const FString& Body, int32 StatusCode, const FString& Error)
+		{
+			if (!bOk)
+			{
+				// DescribeFailure's 404 names a listing, and this route looks up none: the gate, or a
+				// deployment without the route.
+				OnComplete.ExecuteIfBound(false, FFabSellerPage(), StatusCode == 404
+					? AppendServerDetail(
+						TEXT("Fab's seller search is not available: this Fab deployment may not have it yet, or this "
+							 "account does not have the agents API enabled."),
+						FabCatalogParser::ParseErrorDetail(Body))
+					: Error);
+				return;
+			}
+
+			FFabSellerPage Page;
+			FString ParseError;
+			if (!FabCatalogParser::ParseSellerPage(Body, Page, ParseError))
+			{
+				OnComplete.ExecuteIfBound(false, FFabSellerPage(), ParseError);
+				return;
+			}
+
+			OnComplete.ExecuteIfBound(true, Page, FString());
 		});
 }

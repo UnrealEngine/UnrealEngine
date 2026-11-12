@@ -22,6 +22,7 @@ public class FabToolset : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"Fab",
+				"HTTP",
 				"Json",
 				"ToolsetRegistry",
 			}

@@ -3,10 +3,10 @@
 #include "FabAssetInstaller.h"
 
 #include "FabActiveWorkflowRegistry.h"
-#include "FabCatalogParser.h"
 #include "FabLog.h"
 #include "FabWorkflowFactoryRegistry.h"
 
+#include "Algo/AnyOf.h"
 #include "Async/Async.h"
 
 #include "Workflows/FabWorkflow.h"
@@ -23,7 +23,7 @@ namespace
 	{
 		return Location.StartsWith(TEXT("https://"))
 			|| Location.StartsWith(TEXT("http://"))
-			|| FabCatalogParser::IsInternalShareUrl(Location);
+			|| FabAssetInstaller::IsInternalShareUrl(Location);
 	}
 
 	/**
@@ -62,6 +62,16 @@ namespace
 	}
 }
 
+bool FabAssetInstaller::IsInternalShareUrl(const FString& Url)
+{
+	return Url.StartsWith(TEXT("\\\\epicgames.net\\"));
+}
+
+bool FabAssetInstaller::UsesInternalShare(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+{
+	return IsInternalShareUrl(DownloadUrl) || Algo::AnyOf(AssetMetadata.DistributionPointBaseUrls, &IsInternalShareUrl);
+}
+
 void FabAssetInstaller::StartWorkflow(const TSharedRef<IFabWorkflow>& InWorkflow)
 {
 	if (FFabActiveWorkflowRegistry::TryAddWorkflow(InWorkflow))
@@ -78,7 +88,7 @@ FString FabAssetInstaller::NormalizeDownloadUrl(const FString& DownloadUrl)
 		return FString();
 	}
 
-	if (FabCatalogParser::IsInternalShareUrl(DownloadUrl))
+	if (FabAssetInstaller::IsInternalShareUrl(DownloadUrl))
 	{
 		return TEXT("file://") + DownloadUrl.RightChop(2);
 	}

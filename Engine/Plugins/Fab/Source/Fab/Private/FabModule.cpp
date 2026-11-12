@@ -5,12 +5,13 @@
 #include "Engine.h"
 
 #include "FabActiveWorkflowRegistry.h"
+#include "FabAgentsApi.h"
 #include "FabAssetInstaller.h"
 #include "FabAuthentication.h"
-#include "FabCatalogClient.h"
 #include "FabBrowser.h"
 #include "FabDownloader.h"
 #include "FabLog.h"
+#include "FabSettings.h"
 #include "FabSettingsCustomization.h"
 #include "InterchangeManager.h"
 
@@ -112,9 +113,6 @@ public:
 		// flight in configurations that skipped the editor-only startup.
 		FFabActiveWorkflowRegistry::Shutdown();
 
-		// The last reference, so this cancels every request still in flight, unanswered.
-		CatalogClient.Reset();
-
 		// Unconditional for the same reason: IFabModule can start a BuildPatchServices download in
 		// an Emporium editor too, and its ticker and module must go before Core's statics do. Does
 		// nothing when no download ever loaded BuildPatchServices.
@@ -145,12 +143,32 @@ public:
 
 	virtual void InstallAsset(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata) override
 	{
+		if (IsRefusedInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return;
+		}
+
 		FabAssetInstaller::InstallAsset(DownloadUrl, AssetMetadata);
 	}
 
 	virtual void InstallPlugin(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata, bool bInstallToEngine) override
 	{
+		if (IsRefusedInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return;
+		}
+
 		FabAssetInstaller::InstallPlugin(DownloadUrl, AssetMetadata, bInstallToEngine);
+	}
+
+	virtual void InstallProject(
+		const FString& DownloadUrl,
+		const FFabAssetMetadata& AssetMetadata,
+		const FString& ParentDirectory,
+		const FString& ProjectName) override
+	{
+		// TODO: Refuse the internal share as InstallAsset does, then start an EFabDownloadType::BuildPatchProjectRequest into ParentDirectory/ProjectName.
+		FAB_LOGF_ERROR("Not installing project %ls: project installs are not implemented yet.", *AssetMetadata.AssetId);
 	}
 
 	virtual bool IsAssetOperationInProgress(const FString& AssetId) const override
@@ -158,24 +176,50 @@ public:
 		return FFabActiveWorkflowRegistry::IsInFlight(AssetId);
 	}
 
-	virtual void SearchCatalog(const FFabCatalogSearchFilter& Filter, FFabCatalogSearchDelegate OnComplete) override
+	virtual TOptional<FFabListingOperationStatus> GetListingOperationStatus(const FString& ListingId) const override
 	{
-		GetCatalogClient().SearchCatalog(Filter, OnComplete);
+		// TODO: Read the running workflow from FFabActiveWorkflowRegistry, and keep each listing's last result for the session.
+		return {};
 	}
 
-	virtual void GetListingDetail(const FString& ListingUid, FFabListingDetailDelegate OnComplete) override
+	virtual bool CancelListingOperation(const FString& ListingId) override
 	{
-		GetCatalogClient().GetListingDetail(ListingUid, OnComplete);
+		// TODO: Cancel the listing's workflow and its FFabDownloadRequest.
+		return false;
 	}
 
-	virtual void SearchLibrary(const FFabOwnedListingFilter& Filter, FFabOwnedListingDelegate OnComplete) override
+	virtual bool PauseListingOperation(const FString& ListingId) override
 	{
-		GetCatalogClient().SearchLibrary(Filter, OnComplete);
+		// TODO: Call FFabDownloadRequest::Pause on the listing's download.
+		return false;
 	}
 
-	virtual void GetDownloadInfo(const FFabDownloadInfoRequest& Request, FFabDownloadInfoDelegate OnComplete) override
+	virtual bool ResumeListingOperation(const FString& ListingId) override
 	{
-		GetCatalogClient().GetDownloadInfo(Request, OnComplete);
+		// TODO: Call FFabDownloadRequest::Resume on the listing's download.
+		return false;
+	}
+
+	virtual bool UninstallListing(const FString& ListingId, FString& OutError) override
+	{
+		// TODO: Record the files each install adds, and remove them here unless one was changed, is loaded or is referenced.
+		OutError = TEXT("Uninstalling a listing is not implemented yet.");
+		return false;
+	}
+
+	virtual FString GetAgentsApiHost() const override
+	{
+		return FabAgentsApi::GetApiHost();
+	}
+
+	virtual FString GetAuthTokenForUrl(const FString& Url) const override
+	{
+		return FabAgentsApi::GetAuthTokenForUrl(Url);
+	}
+
+	virtual void EnsureSignedIn(FFabSignInDelegate OnComplete) override
+	{
+		FabAgentsApi::EnsureSignedIn(OnComplete);
 	}
 
 	virtual bool SignIn() override
@@ -183,23 +227,33 @@ public:
 		return FabAuthentication::LoginUsingAccountPortal();
 	}
 
-private:
-	/**
-	 * Created on first use rather than in StartupModule: the client has no startup cost worth
-	 * paying in configurations that never touch Fab, and this keeps it alive independently of the
-	 * editor-only branch above.
-	 */
-	FFabCatalogClient& GetCatalogClient()
+	virtual void SignOut() override
 	{
-		if (!CatalogClient.IsValid())
-		{
-			CatalogClient = MakeShared<FFabCatalogClient>();
-		}
-
-		return *CatalogClient;
+		// TODO: Call FabAuthentication::DeletePersistentAuth, as Fab.Logout does, and check that it also ends the live EOS session.
+		FAB_LOGF_ERROR("Not signing out: sign-out is not implemented yet.");
 	}
 
-	TSharedPtr<FFabCatalogClient> CatalogClient;
+private:
+	/**
+	 * Whether a download for IFabModule's callers is on the internal build share outside Gamedev, the
+	 * one environment that serves it. Logs why when it is.
+	 *
+	 * Checked here rather than where download-info is parsed, because only this module can see the
+	 * environment. A UNC path makes Windows connect over SMB and offer the user's credentials to
+	 * whichever host answers, which no other environment's response may cause. The Fab web page's own
+	 * downloads do not come through here and keep FabAssetInstaller's rules.
+	 */
+	static bool IsRefusedInternalShare(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
+	{
+		if (GetDefault<UFabSettings>()->Environment == EFabEnvironment::Gamedev
+			|| !FabAssetInstaller::UsesInternalShare(DownloadUrl, AssetMetadata))
+		{
+			return false;
+		}
+
+		FAB_LOGF_ERROR("Refusing the download for %ls: it is on the internal build share, which only the Gamedev environment serves.", *AssetMetadata.AssetId);
+		return true;
+	}
 };
 
 IMPLEMENT_MODULE(FFabModule, Fab);
