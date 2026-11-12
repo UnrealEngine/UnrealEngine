@@ -31,7 +31,7 @@ public class ShaderFormatWGSL : ModuleRules
 		string TintLibraryName = null;
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			TintHostDir = Path.Combine("Win64", "x64", "Release");
+			TintHostDir = Path.Combine("Win64", Target.Architecture == UnrealArch.Arm64 ? "arm64" : "x64", "Release");
 			TintLibraryName = "ue_tint.lib";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
