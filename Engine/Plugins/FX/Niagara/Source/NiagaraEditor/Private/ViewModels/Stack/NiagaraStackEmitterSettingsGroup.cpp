@@ -102,8 +102,11 @@ void UNiagaraStackEmitterPropertiesItem::ResetToBase()
 	if (TestCanResetToBaseWithMessage(Unused))
 	{
 		FVersionedNiagaraEmitter BaseEmitter = GetEmitterViewModel()->GetParentEmitter();
+		FVersionedNiagaraEmitter VersionedEmitter = EmitterWeakPtr.ResolveWeakPtr();
 		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		MergeManager->ResetEmitterEditablePropertySetToBase(EmitterWeakPtr.ResolveWeakPtr(), BaseEmitter);
+		const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ResetEmitterPropertiesToBase", "Reset emitter properties to base"), VersionedEmitter.Emitter, FText()));
+		VersionedEmitter.Emitter->Modify();
+		MergeManager->ResetEmitterEditablePropertySetToBase(VersionedEmitter, BaseEmitter);
 	}
 }
 

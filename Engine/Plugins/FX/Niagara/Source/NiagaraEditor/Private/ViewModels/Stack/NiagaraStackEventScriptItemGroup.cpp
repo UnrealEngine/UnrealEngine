@@ -4,6 +4,7 @@
 
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
 #include "ViewModels/Stack/NiagaraStackModuleItem.h"
@@ -108,8 +109,17 @@ void UNiagaraStackEventHandlerPropertiesItem::ResetToBase()
 	if (TestCanResetToBaseWithMessage(Unused) && EmitterWeakPtr.IsValid())
 	{
 		FVersionedNiagaraEmitter BaseEmitter = GetEmitterViewModel()->GetParentEmitter();
+		FVersionedNiagaraEmitter VersionedEmitter = EmitterWeakPtr.ResolveWeakPtr();
 		TSharedRef<FNiagaraScriptMergeManager> MergeManager = FNiagaraScriptMergeManager::Get();
-		MergeManager->ResetEventHandlerPropertySetToBase(EmitterWeakPtr.ResolveWeakPtr(), BaseEmitter, EventScriptUsageId);
+		const FScopedTransaction Transaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("ResetEventHandlerToBase", "Reset event handler to base"), VersionedEmitter.Emitter, FText()));
+		VersionedEmitter.Emitter->Modify();
+		MergeManager->ResetEventHandlerPropertySetToBase(VersionedEmitter, BaseEmitter, EventScriptUsageId);
+		// The details panel edits the wrapper's copy and writes all of it back, so it has to see the reset.
+		if (EventWrapper != nullptr && VersionedEmitter.GetEmitterData() != nullptr)
+		{
+			EventWrapper->Modify();
+			EventWrapper->EventHandlerScriptProps = VersionedEmitter.GetEmitterData()->EventHandlerScriptProps;
+		}
 		RefreshChildren();
 	}
 }
