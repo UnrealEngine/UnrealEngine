@@ -60,7 +60,7 @@ bool FC2PAReadBaseParametersTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::ProvenanceC2PA;
 
-	const TSharedPtr<FJsonObject> Action = Tests::ActionMetaDataDetail::ParseAction(TEXT("{\"action\":\"c2pa.created\",\"parameters\":{\"com.merlin.prompt\":\"A chair on a white background.\",\"com.merlin.seed\":42,\"com.merlin.flags\":{\"fast\":true},\"ingredients\":[{\"url\":\"self#jumbf=c2pa.assertions/c2pa.ingredient.v3\"}],\"ingredient\":{\"url\":\"self#jumbf=c2pa.assertions/c2pa.ingredient\"}}}"));
+	const TSharedPtr<FJsonObject> Action = Tests::ActionMetaDataDetail::ParseAction(TEXT("{\"action\":\"c2pa.created\",\"parameters\":{\"com.epicgames.unrealcanvas.prompt\":\"A chair on a white background.\",\"com.epicgames.unrealcanvas.seed\":42,\"com.epicgames.unrealcanvas.params\":{\"fast\":true},\"ingredients\":[{\"url\":\"self#jumbf=c2pa.assertions/c2pa.ingredient.v3\"}],\"ingredient\":{\"url\":\"self#jumbf=c2pa.assertions/c2pa.ingredient\"}}}"));
 	if (!TestNotNull(TEXT("Action"), Action.Get()))
 	{
 		return false;
@@ -69,7 +69,7 @@ bool FC2PAReadBaseParametersTest::RunTest(const FString& Parameters)
 	const UE::AssetProvenance::FBaseActionData Data = ActionMetaData::ReadBaseFromAction(*Action);
 	if (TestEqual(TEXT("Parameter count (ingredient references left out)"), Data.Parameters.Num(), 3))
 	{
-		TestEqual(TEXT("Prompt key"), Data.Parameters[0].Key, FString(TEXT("com.merlin.prompt")));
+		TestEqual(TEXT("Prompt key"), Data.Parameters[0].Key, FString(TEXT("com.epicgames.unrealcanvas.prompt")));
 		TestEqual(TEXT("Prompt value"), Data.Parameters[0].Value, FString(TEXT("A chair on a white background.")));
 		TestEqual(TEXT("Number value"), Data.Parameters[1].Value, FString(TEXT("42")));
 		TestEqual(TEXT("Object value"), Data.Parameters[2].Value, FString(TEXT("{\"fast\":true}")));
