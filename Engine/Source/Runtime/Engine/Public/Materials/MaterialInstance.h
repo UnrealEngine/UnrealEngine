@@ -1001,6 +1001,14 @@ private:
 	 * Such an edit writes Parent directly, so PostEditChangeProperty restores this and applies the new parent through SetParentInternal.
 	 */
 	TOptional<TObjectPtr<UMaterialInterface>> ParentBeforeEdit;
+
+	/** Static state captured in PreEditUndo, so PostEditUndo can tell whether the transaction changed it. */
+	struct FStaticStateBeforeUndo
+	{
+		FStaticParameterSet StaticParameters;
+		FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
+	};
+	TOptional<FStaticStateBeforeUndo> StaticStateBeforeUndo;
 #endif // WITH_EDITORONLY_DATA
 
 protected:
@@ -1261,7 +1269,9 @@ public:
 #if WITH_EDITOR
 	virtual ENGINE_API void PreEditChange(FProperty* PropertyAboutToChange) override;
 	virtual ENGINE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual ENGINE_API void PreEditUndo() override;
 	virtual ENGINE_API void PostEditUndo() override;
+	virtual ENGINE_API bool Modify(bool bAlwaysMarkDirty = true) override;
 
 	/**
 	 * Sets new static parameter overrides on the instance and recompiles the static permutation resources if needed (can be forced with bForceRecompile).

@@ -6550,9 +6550,46 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	UpdateCachedData();
 }
 
+void UMaterialInstance::PreEditUndo()
+{
+	Super::PreEditUndo();
+	StaticStateBeforeUndo.Emplace(FStaticStateBeforeUndo{ GetStaticParameters(), BasePropertyOverrides });
+}
+
 void UMaterialInstance::PostEditUndo()
 {
+	TOptional<FStaticStateBeforeUndo> StaticStateBefore = MoveTemp(StaticStateBeforeUndo);
+	StaticStateBeforeUndo.Reset();
+
 	Super::PostEditUndo();
+
+	// The transaction restores the static state and bHasStaticPermutationResource in place, so the UpdateStaticPermutation in
+	// PostEditChangeProperty compares them with themselves and keeps the shaders compiled for the undone state.
+	// Static parameter set equality ignores layer guids, which dependent instances' layer index remaps are built from.
+	const FStaticParameterSet RestoredStaticParameters = GetStaticParameters();
+	if (StaticStateBefore.IsSet()
+		&& (StaticStateBefore->StaticParameters != RestoredStaticParameters
+			|| StaticStateBefore->StaticParameters.EditorOnly.MaterialLayers.LayerGuids != RestoredStaticParameters.EditorOnly.MaterialLayers.LayerGuids
+			|| StaticStateBefore->BasePropertyOverrides != BasePropertyOverrides))
+	{
+		FMaterialUpdateContext UpdateContext;
+		InitStaticPermutation(EMaterialShaderPrecompileMode::None);
+		RecacheUniformExpressions(true);
+		// PostEditChangeProperty tracked the textures of the permutation it kept
+		UpdateLightmassTextureTracking();
+		// Dependent instances rebuild their cached data, including their layer index remaps, when the context completes
+		UpdateContext.AddMaterialInstance(this);
+	}
+}
+
+bool UMaterialInstance::Modify(bool bAlwaysMarkDirty)
+{
+	// The editor only static parameters, layer stack included, must be recorded with the runtime ones or undo restores only half of them
+	if (UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData())
+	{
+		EditorOnly->Modify(bAlwaysMarkDirty);
+	}
+	return Super::Modify(bAlwaysMarkDirty);
 }
 
 #endif // WITH_EDITOR
