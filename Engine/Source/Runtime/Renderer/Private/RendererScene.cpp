@@ -820,7 +820,9 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 		PersistentUniformBuffers->Initialize();
 	});
 
-	UpdateEarlyZPassMode();
+	// The render thread cannot reach the scene yet, so the initial early Z pass state is assigned directly.
+	DefaultBasePassDepthStencilAccess = ComputeDefaultBasePassDepthStencilAccess(GetFeatureLevel());
+	ComputeEarlyZPassMode(GetFeatureLevel(), EarlyZPassMode, bEarlyZPassMovable);
 
 	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
 
@@ -3907,13 +3909,24 @@ void FScene::Release()
 
 void FScene::UpdateEarlyZPassMode()
 {
-	checkSlow(IsInGameThread());
+	check(IsInGameThread());
 
-	DefaultBasePassDepthStencilAccess = GetDefaultBasePassDepthStencilAccess(GetFeatureLevel());
-	GetEarlyZPassMode(GetFeatureLevel(), EarlyZPassMode, bEarlyZPassMovable);
+	const FExclusiveDepthStencil::Type NewDefaultBasePassDepthStencilAccess = ComputeDefaultBasePassDepthStencilAccess(GetFeatureLevel());
+	EDepthDrawingMode NewEarlyZPassMode;
+	bool bNewEarlyZPassMovable;
+	ComputeEarlyZPassMode(GetFeatureLevel(), NewEarlyZPassMode, bNewEarlyZPassMovable);
+
+	// Renderers read this state on the render thread for their whole frame; assigning it in order with them keeps it consistent.
+	ENQUEUE_RENDER_COMMAND(UpdateEarlyZPassMode)(
+		[this, NewDefaultBasePassDepthStencilAccess, NewEarlyZPassMode, bNewEarlyZPassMovable](FRHICommandListBase&)
+	{
+		DefaultBasePassDepthStencilAccess = NewDefaultBasePassDepthStencilAccess;
+		EarlyZPassMode = NewEarlyZPassMode;
+		bEarlyZPassMovable = bNewEarlyZPassMovable;
+	});
 }
 
-FExclusiveDepthStencil::Type FScene::GetDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel)
+FExclusiveDepthStencil::Type FScene::ComputeDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel)
 {
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
@@ -3937,7 +3950,7 @@ FExclusiveDepthStencil::Type FScene::GetDefaultBasePassDepthStencilAccess(ERHIFe
 	return BasePassDepthStencilAccess;
 }
 
-void FScene::GetEarlyZPassMode(ERHIFeatureLevel::Type InFeatureLevel, EDepthDrawingMode & OutZPassMode, bool& bOutEarlyZPassMovable)
+void FScene::ComputeEarlyZPassMode(ERHIFeatureLevel::Type InFeatureLevel, EDepthDrawingMode & OutZPassMode, bool& bOutEarlyZPassMovable)
 {
 	OutZPassMode = DDM_NonMaskedOnly;
 	bOutEarlyZPassMovable = false;

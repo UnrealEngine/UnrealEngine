@@ -2348,7 +2348,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			// special pass for DDM_AllOpaqueNoVelocity, which uses the velocity pass to finish the early depth pass write
-			if (bShouldRenderVelocities && Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity && RendererOutput == ERendererOutput::FinalSceneColor)
+			if (bShouldRenderVelocities && Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity && RendererOutput == ERendererOutput::FinalSceneColor)
 			{
 				// Render the velocities of movable objects.  Don't bind the velocity render target for custom render passes (it's not used downstream), to avoid needing to clear it again.
 				RenderVelocities(GraphBuilder, InViews, LocalSceneTextures, EVelocityPass::Opaque, bForceVelocityOutput, /*bBindRenderTarget=*/ InViews[0].CustomRenderPass == nullptr);
@@ -3009,7 +3009,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		// Rebuild scene textures to include GBuffers.
 		SceneTextures.SetupMode |= ESceneTextureSetupMode::GBuffers;
-		if (bShouldRenderVelocities && (bBasePassCanOutputVelocity || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity))
+		if (bShouldRenderVelocities && (bBasePassCanOutputVelocity || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity))
 		{
 			SceneTextures.SetupMode |= ESceneTextureSetupMode::SceneVelocity;
 		}
@@ -3264,7 +3264,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// If we are not rendering velocities in depth or base pass then do that here.
-		if (bShouldRenderVelocities && !bBasePassCanOutputVelocity && (Scene->EarlyZPassMode != DDM_AllOpaqueNoVelocity))
+		if (bShouldRenderVelocities && !bBasePassCanOutputVelocity && (Scene->GetEarlyZPassMode() != DDM_AllOpaqueNoVelocity))
 		{
 			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Opaque, bHairStrandsEnable);
 		}

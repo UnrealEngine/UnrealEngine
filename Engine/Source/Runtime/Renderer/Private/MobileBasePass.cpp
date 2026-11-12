@@ -803,7 +803,7 @@ FMobileBasePassMeshProcessor::FMobileBasePassMeshProcessor(
 	, bTranslucentBasePass(InTranslucencyPassType != ETranslucencyPass::TPT_MAX)
 	, bDeferredShading(IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::ES3_1)))
 	, bPassUsesDeferredShading(bDeferredShading && !bTranslucentBasePass)
-	, EarlyZPassMode(Scene ? Scene->EarlyZPassMode : DDM_None)
+	, EarlyZPassMode(Scene ? Scene->GetEarlyZPassMode() : DDM_None)
 {
 }
 
@@ -1122,7 +1122,7 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 		PreCacheParams.bUsesIndirectLightingCache; // ILC uses movable path
 
 	// Must match the access the renderer binds for the base pass render targets, it is part of the PSO key.
-	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 	const bool bIsFullDepthPrepassEnabled = MobileUsesFullDepthPrepass(ShaderPlatform);
 	const bool bDitheredLODTransition = !bMovable && Material.IsDitheredLODTransition() && !PreCacheParams.bForceLODModel;
 	const bool bMaskedInEarlyPass = (IsMaskedBlendMode(Material) || bDitheredLODTransition) && MaskedInEarlyPass(ShaderPlatform);
@@ -1189,7 +1189,7 @@ FMeshPassProcessor* CreateMobileBasePassProcessor(ERHIFeatureLevel::Type Feature
 {
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	PassDrawRenderState.SetDepthStencilAccess(FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel));
+	PassDrawRenderState.SetDepthStencilAccess(FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel));
 	const FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::CanUseDepthStencil
 		| (MobileBasePassAlwaysUsesCSM(GShaderPlatformForFeatureLevel[FeatureLevel]) ? FMobileBasePassMeshProcessor::EFlags::CanReceiveCSM : FMobileBasePassMeshProcessor::EFlags::None);
 
@@ -1200,7 +1200,7 @@ FMeshPassProcessor* CreateMobileBasePassCSMProcessor(ERHIFeatureLevel::Type Feat
 {
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	PassDrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
-	PassDrawRenderState.SetDepthStencilAccess(FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel));
+	PassDrawRenderState.SetDepthStencilAccess(FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel));
 	// By default this processor will not cache anything. Only enable it when CSM culling is active
 	FMobileBasePassMeshProcessor::EFlags Flags = FMobileBasePassMeshProcessor::EFlags::DoNotCache;
 	if (!MobileBasePassAlwaysUsesCSM(GShaderPlatformForFeatureLevel[FeatureLevel]))

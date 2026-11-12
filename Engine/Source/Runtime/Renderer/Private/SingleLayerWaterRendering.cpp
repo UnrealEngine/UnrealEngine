@@ -2436,7 +2436,7 @@ FMeshPassProcessor* CreateSingleLayerWaterPassProcessor(ERHIFeatureLevel::Type F
 {
 	const bool bHasDepthPrepass = IsSingleLayerWaterDepthPrepassEnabled(GetFeatureLevelShaderPlatform(FeatureLevel), FeatureLevel);
 	const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(GetFeatureLevelShaderPlatform(FeatureLevel));
-	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 
 	FMeshPassProcessorRenderState DrawRenderState;
 
@@ -2863,7 +2863,7 @@ void FSingleLayerWaterDepthPrepassMeshProcessor::CollectPSOInitializersInternal(
 
 FMeshPassProcessor* CreateSingleLayerWaterDepthPrepassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 
 	FMeshPassProcessorRenderState DrawRenderState;
 

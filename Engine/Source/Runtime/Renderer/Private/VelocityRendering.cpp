@@ -527,7 +527,7 @@ void FSceneRenderer::RenderVelocities(
 	const EMeshPass::Type MeshPass = GetMeshPassFromVelocityPass(VelocityPass);
 	const bool bIsOpaquePass = VelocityPass == EVelocityPass::Opaque;
 
-	FExclusiveDepthStencil ExclusiveDepthStencil = (bIsOpaquePass && !(Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity))
+	FExclusiveDepthStencil ExclusiveDepthStencil = (bIsOpaquePass && !(Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity))
 														? FExclusiveDepthStencil::DepthRead_StencilWrite
 														: FExclusiveDepthStencil::DepthWrite_StencilWrite;
 	ExclusiveDepthStencil = bIsTranslucentClippedDepthPass ? FExclusiveDepthStencil::DepthRead_StencilNop : ExclusiveDepthStencil;
@@ -1431,7 +1431,7 @@ FMeshPassProcessor* CreateVelocityPassProcessor(ERHIFeatureLevel::Type FeatureLe
 {
 	EDepthDrawingMode EarlyZPassMode;
 	bool bEarlyZPassMovable;
-	FScene::GetEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
 	
 	FMeshPassProcessorRenderState VelocityPassState;
 	VelocityPassState.SetBlendState(TStaticBlendState<CW_RGBA>::GetRHI());

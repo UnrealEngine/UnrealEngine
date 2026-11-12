@@ -78,8 +78,8 @@ extern bool IsHMDHiddenAreaMaskActive();
 FDepthPassInfo GetDepthPassInfo(const FScene* Scene)
 {
 	FDepthPassInfo Info;
-	Info.EarlyZPassMode = Scene ? Scene->EarlyZPassMode : DDM_None;
-	Info.bEarlyZPassMovable = Scene ? Scene->bEarlyZPassMovable : false;
+	Info.EarlyZPassMode = Scene ? Scene->GetEarlyZPassMode() : DDM_None;
+	Info.bEarlyZPassMovable = Scene ? Scene->IsEarlyZPassMovable() : false;
 	Info.bDitheredLODTransitionsUseStencil = IsStencilForLODDitherEnabled(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
 	Info.StencilDitherPassFlags = ERDGPassFlags::Raster;
 
@@ -629,7 +629,7 @@ void FDeferredShadingSceneRenderer::RenderPrePass(FRDGBuilder& GraphBuilder, TAr
 bool FMobileSceneRenderer::ShouldRenderPrePass() const
 {
 	// Draw a depth pass to avoid overdraw in the other passes.
-	return Scene->EarlyZPassMode == DDM_MaskedOnly || Scene->EarlyZPassMode == DDM_AllOpaque || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity;
+	return Scene->GetEarlyZPassMode() == DDM_MaskedOnly || Scene->GetEarlyZPassMode() == DDM_AllOpaque || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity;
 }
 
 void FMobileSceneRenderer::RenderPrePass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
@@ -1190,7 +1190,7 @@ FMeshPassProcessor* CreateDepthPassProcessor(ERHIFeatureLevel::Type FeatureLevel
 {
 	EDepthDrawingMode EarlyZPassMode;
 	bool bEarlyZPassMovable;
-	FScene::GetEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
 
 	FMeshPassProcessorRenderState DepthPassState;
 	SetupDepthPassState(DepthPassState);
@@ -1205,7 +1205,7 @@ FMeshPassProcessor* CreateSecondStageDepthPassProcessor(ERHIFeatureLevel::Type F
 {
 	EDepthDrawingMode EarlyZPassMode;
 	bool bEarlyZPassMovable;
-	FScene::GetEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
 
 	FMeshPassProcessorRenderState DepthPassState;
 	SetupDepthPassState(DepthPassState);
@@ -1221,7 +1221,7 @@ FMeshPassProcessor* CreateDitheredLODFadingOutMaskPassProcessor(ERHIFeatureLevel
 {
 	EDepthDrawingMode EarlyZPassMode;
 	bool bEarlyZPassMovable;
-	FScene::GetEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
+	FScene::ComputeEarlyZPassMode(FeatureLevel, EarlyZPassMode, bEarlyZPassMovable);
 
 	FMeshPassProcessorRenderState DrawRenderState;
 

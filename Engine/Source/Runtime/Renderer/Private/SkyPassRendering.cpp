@@ -299,7 +299,7 @@ void FSkyPassMeshProcessor::CollectPSOInitializersInternal(T& SkyPassShaders, co
 
 	// Also generate with depth write when dpeth buffer is enabled which is used during CaptureSkyMeshReflection
 	{
-		const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+		const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 		FMeshPassProcessorRenderState SkyCaptureDrawRenderState;
 		FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
 			: FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
@@ -341,7 +341,7 @@ FRDGTextureDesc FSkyPassMeshProcessor::GetCaptureFrameSkyEnvMapTextureDesc(uint3
 
 FMeshPassProcessor* CreateSkyPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type SceneBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 	
 	FMeshPassProcessorRenderState DrawRenderState;
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess_NoDepthWrite = FExclusiveDepthStencil::Type(SceneBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);

@@ -520,8 +520,8 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs
 	bRequiresShadowProjections = false;
 	bEnableDistanceFieldAO = false;
 	bShouldRenderVolumetricFog = false;
-	bIsFullDepthPrepassEnabled = (Scene->EarlyZPassMode == DDM_AllOpaque || Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
-	bIsMaskedOnlyDepthPrepassEnabled = Scene->EarlyZPassMode == DDM_MaskedOnly;
+	bIsFullDepthPrepassEnabled = (Scene->GetEarlyZPassMode() == DDM_AllOpaque || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity);
+	bIsMaskedOnlyDepthPrepassEnabled = Scene->GetEarlyZPassMode() == DDM_MaskedOnly;
 	bEnableClusteredLocalLights = MobileForwardEnableLocalLights(ShaderPlatform);
 	bEnableClusteredReflections = MobileForwardEnableClusteredReflections(ShaderPlatform);
 		
@@ -690,7 +690,7 @@ void FMobileSceneRenderer::InitViews(
 
 	FILCUpdatePrimTaskData* ILCTaskData = nullptr;
 
-	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = Scene->DefaultBasePassDepthStencilAccess;
+	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = Scene->GetDefaultBasePassDepthStencilAccess();
 
 	if (FXSystem && FXSystem->RequiresEarlyViewUniformBuffer() && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
 	{
@@ -1054,7 +1054,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 
 		View.BeginRenderView();
 
-		const bool bRenderVelocityInDepthPrePass = (Scene->EarlyZPassMode == DDM_AllOpaqueNoVelocity);
+		const bool bRenderVelocityInDepthPrePass = (Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity);
 
 		struct FFullDepthPrepassParameterCollection
 		{
@@ -1974,7 +1974,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bShouldRenderVelocities)
 		{
 			// Render the velocities of movable objects
-			EDepthDrawingMode EarlyZPassMode = Scene ? Scene->EarlyZPassMode : DDM_None;
+			EDepthDrawingMode EarlyZPassMode = Scene ? Scene->GetEarlyZPassMode() : DDM_None;
 			if (EarlyZPassMode != DDM_AllOpaqueNoVelocity)
 			{ 
 				RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Opaque, false);
@@ -2235,7 +2235,7 @@ FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Forward
 	}
 	
 	const ERenderTargetLoadAction DepthStencilLoadAction = bIsFullDepthPrepassEnabled ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
-	BasePassRenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth, SceneDepthResolve, DepthStencilLoadAction, DepthStencilLoadAction, Scene->DefaultBasePassDepthStencilAccess);
+	BasePassRenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth, SceneDepthResolve, DepthStencilLoadAction, DepthStencilLoadAction, Scene->GetDefaultBasePassDepthStencilAccess());
 	BasePassRenderTargets.SubpassHint = ESubpassHint::None;
 	BasePassRenderTargets.NumOcclusionQueries = 0u;
 
@@ -2301,7 +2301,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 			}
 			BasePassRenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 			BasePassRenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
-			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
+			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(Scene->GetDefaultBasePassDepthStencilAccess());
 		}
 
 		View.BeginRenderView();
@@ -2734,7 +2734,7 @@ FRenderTargetBindingSlots FMobileSceneRenderer::InitRenderTargetBindings_Deferre
 	TArrayView<FRDGTextureRef> BasePassTexturesView = MakeArrayView(ColorTargets);
 	FRenderTargetBindingSlots BasePassRenderTargets = GetRenderTargetBindings(ERenderTargetLoadAction::EClear, BasePassTexturesView);
 	const ERenderTargetLoadAction DepthStencilLoadAction = bIsFullDepthPrepassEnabled ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
-	BasePassRenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, DepthStencilLoadAction, DepthStencilLoadAction, Scene->DefaultBasePassDepthStencilAccess);
+	BasePassRenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Target, DepthStencilLoadAction, DepthStencilLoadAction, Scene->GetDefaultBasePassDepthStencilAccess());
 	BasePassRenderTargets.SubpassHint = ESubpassHint::None;
 	BasePassRenderTargets.NumOcclusionQueries = 0u;
 	BasePassRenderTargets.ShadingRateTexture = nullptr;
@@ -2828,7 +2828,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			}
 			BasePassRenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 			BasePassRenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
-			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
+			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(Scene->GetDefaultBasePassDepthStencilAccess());
 		}
 
 		View.BeginRenderView();
@@ -3143,7 +3143,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPassBasePass(
 		}
 		PassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
 		PassParameters->RenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(Scene->DefaultBasePassDepthStencilAccess);
+		PassParameters->RenderTargets.DepthStencil.SetDepthStencilAccess(Scene->GetDefaultBasePassDepthStencilAccess());
 	}
 
 	PassParameters->RenderTargets.NumOcclusionQueries = bDoOcclusionQueries ? ComputeNumOcclusionQueriesToBatch() : 0u;

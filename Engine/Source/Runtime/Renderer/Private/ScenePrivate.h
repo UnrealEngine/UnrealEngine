@@ -517,15 +517,16 @@ public:
 	/** Shadow casting lights that couldn't get a shadowmap channel assigned and therefore won't have valid dynamic shadows, forward renderer only. */
 	TArray<FString> OverflowingDynamicShadowedLights;
 
-	/** Early Z pass mode. */
+private:
+	/**
+	 * Early Z pass state, owned by the render thread. UpdateEarlyZPassMode computes it on the game thread and assigns it
+	 * with a render command, so every renderer sees one consistent value for its whole frame.
+	 */
 	EDepthDrawingMode EarlyZPassMode;
-
-	/** Early Z pass movable. */
 	bool bEarlyZPassMovable;
-
-	/** Default base pass depth stencil access. */
 	FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess;
 
+public:
 	/** Default base pass depth stencil access used to cache mesh draw commands. */
 	FExclusiveDepthStencil::Type CachedDefaultBasePassDepthStencilAccess;
 
@@ -1047,6 +1048,24 @@ public:
 
 	virtual void UpdateEarlyZPassMode() override;
 
+	EDepthDrawingMode GetEarlyZPassMode() const
+	{
+		check(IsInParallelRenderingThread());
+		return EarlyZPassMode;
+	}
+
+	bool IsEarlyZPassMovable() const
+	{
+		check(IsInParallelRenderingThread());
+		return bEarlyZPassMovable;
+	}
+
+	FExclusiveDepthStencil::Type GetDefaultBasePassDepthStencilAccess() const
+	{
+		check(IsInParallelRenderingThread());
+		return DefaultBasePassDepthStencilAccess;
+	}
+
 	virtual void Release() override;
 	virtual UWorld* GetWorld() const override { return World; }
 
@@ -1054,15 +1073,11 @@ public:
 
 	const class FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
 
-	/**
-	 * Get the default base pass depth stencil access
-	 */
-	static FExclusiveDepthStencil::Type GetDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel);
+	/** Computes the default base pass depth stencil access from the current settings. */
+	static FExclusiveDepthStencil::Type ComputeDefaultBasePassDepthStencilAccess(ERHIFeatureLevel::Type InFeatureLevel);
 
-	/**
-	 * Get the default base pass depth stencil access
-	 */
-	static void GetEarlyZPassMode(ERHIFeatureLevel::Type InFeatureLevel, EDepthDrawingMode& OutZPassMode, bool& bOutEarlyZPassMovable);
+	/** Computes the early Z pass mode from the current settings. */
+	static void ComputeEarlyZPassMode(ERHIFeatureLevel::Type InFeatureLevel, EDepthDrawingMode& OutZPassMode, bool& bOutEarlyZPassMovable);
 
 	/**
 	 * @return		true if hit proxies should be rendered in this scene.

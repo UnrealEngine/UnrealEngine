@@ -882,8 +882,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 								{
 									FMeshPassProcessorRenderState DrawRenderState;
 
-									FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess | FExclusiveDepthStencil::DepthWrite)
-										: FExclusiveDepthStencil::Type(Scene->DefaultBasePassDepthStencilAccess & ~FExclusiveDepthStencil::DepthWrite);
+									FExclusiveDepthStencil::Type BasePassDepthStencilAccess_Sky = bUseDepthBuffer ? FExclusiveDepthStencil::Type(Scene->GetDefaultBasePassDepthStencilAccess() | FExclusiveDepthStencil::DepthWrite)
+										: FExclusiveDepthStencil::Type(Scene->GetDefaultBasePassDepthStencilAccess() & ~FExclusiveDepthStencil::DepthWrite);
 									SetupBasePassState(BasePassDepthStencilAccess_Sky, false, DrawRenderState);
 
 									DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());

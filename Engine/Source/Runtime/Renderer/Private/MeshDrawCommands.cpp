@@ -1054,9 +1054,9 @@ public:
 		// Mobile pass expects mesh sorting
 		// Also sort if EarlyZPassMode is disabled to reduce overdraw
 		const bool bNeedsUpdateMeshSortKeys =
-			(bMobile || (Context.Scene->EarlyZPassMode == DDM_None)) &&
+			(bMobile || (Context.Scene->GetEarlyZPassMode() == DDM_None)) &&
 			((Context.PassType == EMeshPass::DepthPass) ||
-				((Context.PassType == EMeshPass::BasePass) && Context.Scene->EarlyZPassMode != DDM_AllOpaque));
+				((Context.PassType == EMeshPass::BasePass) && Context.Scene->GetEarlyZPassMode() != DDM_AllOpaque));
 
 		if (bMobileShadingBasePass)
 		{
@@ -1424,7 +1424,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.bReverseCulling = View.bReverseCulling;
 	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
 	TaskContext.BasePassDepthStencilAccess = BasePassDepthStencilAccess;
-	TaskContext.DefaultBasePassDepthStencilAccess = Scene->DefaultBasePassDepthStencilAccess;
+	TaskContext.DefaultBasePassDepthStencilAccess = Scene->GetDefaultBasePassDepthStencilAccess();
 	TaskContext.NumDynamicMeshElements = NumDynamicMeshElements;
 	TaskContext.NumDynamicMeshCommandBuildRequestElements = NumDynamicMeshCommandBuildRequestElements;
 

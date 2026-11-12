@@ -2750,7 +2750,7 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 		&& AVBOIT::IsNonNaniteTranslucencyEnabled()
 		&& !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
 	, bEnableReceiveDecalOutput((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil)
-	, EarlyZPassMode(Scene ? Scene->EarlyZPassMode : DDM_None)
+	, EarlyZPassMode(Scene ? Scene->GetEarlyZPassMode() : DDM_None)
 	, bRequiresExplicit128bitRT((Flags & EFlags::bRequires128bitRT) == EFlags::bRequires128bitRT)
 {
 	if (InTranslucencyPassType != ETranslucencyPass::TPT_MAX && InViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->bIsViewInfo)
@@ -2767,7 +2767,7 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 
 FMeshPassProcessor* CreateBasePassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
-	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::GetDefaultBasePassDepthStencilAccess(FeatureLevel);
+	const FExclusiveDepthStencil::Type DefaultBasePassDepthStencilAccess = FScene::ComputeDefaultBasePassDepthStencilAccess(FeatureLevel);
 	
 	FMeshPassProcessorRenderState PassDrawRenderState;
 	SetupBasePassState(DefaultBasePassDepthStencilAccess, false, PassDrawRenderState);
