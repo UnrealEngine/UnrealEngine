@@ -7,6 +7,7 @@
 #include "Cadence/CadenceClientManager.h"
 #include "Cadence/CadenceInputMerge.h"
 #include "Cadence/CadenceInputWeigh.h"
+#include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubStepInput.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "CadencePlayerInput.h"
@@ -462,6 +463,13 @@ namespace
 		GCadenceDebugLogReconcile,
 		TEXT("When non-zero (client), logs autonomous-proxy reconcile events: local predicted vs server-corrected\n")
 		TEXT("input at the matching local frame, and whether the server value was adopted."),
+		ECVF_Default);
+
+	int32 GCadenceInputSinksPerResim = 1;
+	FAutoConsoleVariableRef CVarCadenceInputSinksPerResim(
+		TEXT("cadence.Input.SinksPerResim"),
+		GCadenceInputSinksPerResim,
+		TEXT("Client: a remote player's input sinks are gathered once per resim and fired into on every resimulated frame; a component a handler adds mid-resim waits for the next resim. 1 (default) on, 0 gathers them for every resimulated frame, as before."),
 		ECVF_Default);
 
 	int32 GCadenceDebugLogResimInput = 0;
@@ -966,8 +974,17 @@ void UCadenceInputSubsystem::IngestEntry(int32 SourcePlayerId, uint64 Frame, con
 		const bool bReadsArrivedAt = World && World->GetNetMode() == NM_Client && SchedulesForwardedInput() && GCadenceInputSimProxyStaleRelease != 0;
 		Slot.ArrivedAt = bReadsArrivedAt ? ToRingFrame(SourcePlayerId, UCadenceSubsystem::GetCadenceFrameNumber(World)) : TNumericLimits<uint64>::Max();
 	}
+	/** Read before the write: the newest frame before this one within a few frames (a forward can skip frames), while the ring still holds it, tells a level's start from its hold and a release from a gap. */
+	const FCadenceInputEntry* Previous = nullptr;
+	const int32 LookbackFrames = FMath::Min(4, Ring.Slots.Num() - 1);
+	for (int32 Back = 1; Back <= LookbackFrames && Previous == nullptr && static_cast<uint64>(Back) <= Frame; ++Back)
+	{
+		const FFrameEntry& Candidate = Ring.Slots[(Frame - static_cast<uint64>(Back)) % Ring.Slots.Num()];
+		Previous = (Candidate.Frame == Frame - static_cast<uint64>(Back)) ? &Candidate.Entry : nullptr;
+	}
 	Slot.Frame = Frame;
 	Slot.Entry = Entry;
+	NoteRemoteInputEdge(SourcePlayerId, Frame, Entry, Previous);
 
 	/** Track highest frame for sim-proxy held-forward extrapolation. */
 	if (Ring.NewestFrame == TNumericLimits<uint64>::Max() || Frame > Ring.NewestFrame)
@@ -1297,6 +1314,43 @@ bool UCadenceInputSubsystem::ResolveLevelBeforeStep(int32 SourcePlayerId, const 
 	OutLevel = Previous.Value.Get<FVector>();
 	OutInstant = HeldKnownInstant(SourcePlayerId, static_cast<double>(SourceFrame) + static_cast<double>(Previous.SubStepFraction));
 	return true;
+}
+
+bool UCadenceInputSubsystem::IsCumulativeInputAction(const UInputAction* Action)
+{
+	return IsCumulativeAction(Action);
+}
+
+void UCadenceInputSubsystem::NoteRemoteInputEdge(int32 SourcePlayerId, uint64 ServerFrame, const FCadenceInputEntry& Arrived, const FCadenceInputEntry* Previous)
+{
+	/** A local player's ring is local-frame keyed and its recorder dispatch marks its own edges. */
+	if (GetWorld() == nullptr || GetWorld()->GetNetMode() != NM_Client || IsLocalSourcePlayerId(SourcePlayerId))
+	{
+		return;
+	}
+	/** A press or a release; a level after a frame without one (a binding on Triggered alone forwards no Started); a Triggered after a frame without one (a hold reaching its threshold); a level ending with nothing fired (a release the server made up). */
+	const bool bPreviousHeld = Previous != nullptr && IsEntryActive(*Previous) && !EntryEndsLevel(*Previous);
+	const bool bPreviousTriggered = bPreviousHeld && EnumHasAnyFlags(Previous->TriggerEventMask, ETriggerEvent::Triggered);
+	const bool bEdge = EnumHasAnyFlags(Arrived.TriggerEventMask, EdgeEvents)
+		|| (EnumHasAnyFlags(Arrived.TriggerEventMask, LevelEvents) && !bPreviousHeld)
+		|| (EnumHasAnyFlags(Arrived.TriggerEventMask, ETriggerEvent::Triggered) && !bPreviousTriggered)
+		|| (!IsEntryActive(Arrived) && bPreviousHeld);
+	if (!bEdge)
+	{
+		return;
+	}
+	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
+	if (StateCache == nullptr)
+	{
+		return;
+	}
+	/** The edge's instant with its sub-step fraction, mapped at or before: a slot's clock is where the frame before it ended, so the instant lies in that frame, the one a resim's step span fires the edge in and the one that starts a step. */
+	uint64 LocalFrame = 0;
+	const bool bMapped = StateCache->MapServerFrameToLocal(UCadenceSubsystem::EncodeStamp(static_cast<int64>(ServerFrame), static_cast<double>(FMath::Max(Arrived.SubStepFraction, 0.0f))), LocalFrame, /*bAtOrBefore*/ true);
+	if (bMapped)
+	{
+		StateCache->MarkInputEdgeFrame(LocalFrame, SourcePlayerId);
+	}
 }
 
 bool UCadenceInputSubsystem::ResolveInputOverSpan(int32 SourcePlayerId, const UInputAction* Action, const FCadenceStepSpan& Span, bool bDecayHeld, FCadenceInputEntry& OutEntry, float* OutDecayScale) const
@@ -2937,16 +2991,28 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 	/** REMOTE: re-fire from the ring into the same sinks the forward sim-proxy apply uses, with its policy; never recorded as applied. */
 	if (ReplayPlayer.Mode == ECadenceReplayInput::RemoteSinks)
 	{
-		FCadenceInputSinks Sinks;
-		GatherInputSinks(*PS, ECadenceInputPass::Observer, /*bIncludePawn*/ RewoundPawn != nullptr, Sinks);
+		/** The sinks the resim gathered when it chose this player, unless its pawn changed since, one of them was destroyed or re-owned, or cadence.Input.SinksPerResim is off: a component a handler adds mid-resim waits for the next resim's gather. */
+		bool bSinksValid = ReplayPlayer.SinkOwners.Num() == ReplayPlayer.Sinks.Num();
+		for (int32 Index = 0; bSinksValid && Index < ReplayPlayer.Sinks.Num(); ++Index)
+		{
+			const UEnhancedInputComponent* Sink = ReplayPlayer.Sinks[Index].Get();
+			bSinksValid = Sink != nullptr && Sink->GetOwner() == ReplayPlayer.SinkOwners[Index].Get();
+		}
+		FCadenceInputSinks GatheredSinks;
+		const FCadenceInputSinks* Sinks = &ReplayPlayer.Sinks;
+		if (GCadenceInputSinksPerResim == 0 || !ReplayPlayer.bSinksGathered || !bSinksValid || (RewoundPawn != nullptr) != ReplayPlayer.RewoundPawn.IsValid())
+		{
+			GatherInputSinks(*PS, ECadenceInputPass::Observer, /*bIncludePawn*/ RewoundPawn != nullptr, GatheredSinks);
+			Sinks = &GatheredSinks;
+		}
 		if (bLog)
 		{
 			UE_CADENCE_LOG(Log, "[resim] replay pid=%d role=simproxy lf=%llu sinks=%d pawn=%ls",
-				SourcePlayerId, (unsigned long long)LocalFrame, Sinks.Num(), RewoundPawn ? TEXT("yes") : TEXT("no"));
+				SourcePlayerId, (unsigned long long)LocalFrame, Sinks->Num(), RewoundPawn ? TEXT("yes") : TEXT("no"));
 		}
 
 		TArray<const UInputAction*> BoundActions;
-		for (const TWeakObjectPtr<UEnhancedInputComponent>& Sink : Sinks)
+		for (const TWeakObjectPtr<UEnhancedInputComponent>& Sink : *Sinks)
 		{
 			ApplyRemoteInputToComponent(SourcePlayerId, LocalFrame, Sink, BoundActions, TEXT("[resim] role=simproxy"), bLog, /*bRecordApplied*/ false, Span);
 		}
@@ -2966,7 +3032,7 @@ void UCadenceInputSubsystem::FireResimInputForPlayer(const FCadenceReplayPlayer&
 		/** Without UCadencePlayerInput a recorder outside Cadence may hold the frame; else nothing was recorded and nothing replays. */
 		if (PC != nullptr && PC->IsLocalController() && OnReplayLocalInput.IsBound())
 		{
-			OnReplayLocalInput.Broadcast(*PC, LocalFrame, ReplayPlayer.Mode);
+			OnReplayLocalInput.Broadcast(*PC, LocalFrame, LocalFrame, ReplayPlayer.Mode);
 		}
 		return;
 	}

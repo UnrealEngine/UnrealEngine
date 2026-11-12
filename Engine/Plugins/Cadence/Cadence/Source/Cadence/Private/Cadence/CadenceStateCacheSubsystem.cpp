@@ -56,34 +56,65 @@ namespace
 		TEXT("GT compare -> resim-request -> Cadence-driven resim path is exercised deterministically."),
 		ECVF_Cheat);
 
-	int32 GCadenceStateAssumeUnchanged = 1;
-	FAutoConsoleVariableRef CVarCadenceStateAssumeUnchanged(
-		TEXT("cadence.StateCache.AssumeUnchanged"),
-		GCadenceStateAssumeUnchanged,
-		TEXT("Client: a tracked source whose predicted state left the last real server state, with nothing arriving for it although other sources\n")
-		TEXT("received states past that point and its own delivery time has passed, is corrected at the head to that real state, with no replay.\n")
-		TEXT("Transforms and <predicts> vars only replicate on change, so a change the server never made would otherwise stand. 0 = off."),
+	int32 GCadenceStateMispredictTimeoutEnable = 1;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutEnable(
+		TEXT("cadence.StateCache.MispredictTimeout.Enable"),
+		GCadenceStateMispredictTimeoutEnable,
+		TEXT("Client: the misprediction timeout. A tracked source's predicted state left the last state the server sent, and no new state arrived for it although the server is known to have run past that point\n")
+		TEXT("(other sources' states, or the frames it reports run) and the source's own delivery time has passed: the server never made that change (transforms and <predicts> vars replicate only on change),\n")
+		TEXT("so the client is corrected back to the last state the server sent, by a resim from the newest capture the server is known past (MispredictTimeout.Resim). 1 (default) on, 0 off."),
 		ECVF_Default);
 
-	int32 GCadenceStateAssumeMarginFrames = 3;
-	FAutoConsoleVariableRef CVarCadenceStateAssumeMarginFrames(
-		TEXT("cadence.StateCache.AssumeMarginFrames"),
-		GCadenceStateAssumeMarginFrames,
-		TEXT("Frames added to a source's measured lag and gap before a change it predicted counts as unconfirmed (AssumeUnchanged); the jitter a late arrival may have without being taken for silence."),
+	int32 GCadenceStateMispredictTimeoutMarginFrames = 3;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutMarginFrames(
+		TEXT("cadence.StateCache.MispredictTimeout.MarginFrames"),
+		GCadenceStateMispredictTimeoutMarginFrames,
+		TEXT("Misprediction timeout: frames added to a source's measured lag and gap before its silence counts as a timeout; the jitter a late arrival may have without being taken for silence. Default 3."),
 		ECVF_Default);
 
-	int32 GCadenceStateAssumeMinGapFrames = 3;
-	FAutoConsoleVariableRef CVarCadenceStateAssumeMinGapFrames(
-		TEXT("cadence.StateCache.AssumeMinGapFrames"),
-		GCadenceStateAssumeMinGapFrames,
-		TEXT("Floor for a source's measured interval between arrivals (AssumeUnchanged), for a source with one arrival so far."),
+	int32 GCadenceStateMispredictTimeoutMinGapFrames = 3;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutMinGapFrames(
+		TEXT("cadence.StateCache.MispredictTimeout.MinGapFrames"),
+		GCadenceStateMispredictTimeoutMinGapFrames,
+		TEXT("Misprediction timeout: floor for a source's measured interval between arrivals, for a source heard from once so far. Default 3."),
 		ECVF_Default);
 
-	int32 GCadenceStateAssumeMaxGapFrames = 30;
-	FAutoConsoleVariableRef CVarCadenceStateAssumeMaxGapFrames(
-		TEXT("cadence.StateCache.AssumeMaxGapFrames"),
-		GCadenceStateAssumeMaxGapFrames,
-		TEXT("Cap on a measured interval between two arrivals (AssumeUnchanged): a longer one is a silence the source came back from, not how often it sends."),
+	int32 GCadenceStateMispredictTimeoutMaxGapFrames = 30;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutMaxGapFrames(
+		TEXT("cadence.StateCache.MispredictTimeout.MaxGapFrames"),
+		GCadenceStateMispredictTimeoutMaxGapFrames,
+		TEXT("Misprediction timeout: cap on a measured interval between two arrivals; a longer one is a silence the source came back from, not how often it sends. Default 30."),
+		ECVF_Default);
+
+	int32 GCadenceStateMispredictTimeoutUseServerFrames = 1;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutUseServerFrames(
+		TEXT("cadence.StateCache.MispredictTimeout.UseServerFrames"),
+		GCadenceStateMispredictTimeoutUseServerFrames,
+		TEXT("Misprediction timeout: the frames the server reports run (its replicated progress, the fixed tick's dilation acks) date a silence as well as other sources' real states,\n")
+		TEXT("so a change the server never made is corrected on a server where nothing else changes. 1 (default) on, 0 dates by real states only."),
+		ECVF_Default);
+
+	int32 GCadenceStateMispredictTimeoutResim = 1;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutResim(
+		TEXT("cadence.StateCache.MispredictTimeout.Resim"),
+		GCadenceStateMispredictTimeoutResim,
+		TEXT("Misprediction timeout: 1 (default) corrects by a resim from the newest capture at or before the instant the server is known past, so the frames that produced the change are not resimulated and the resim serves every source;\n")
+		TEXT("0 stands the last state the server sent at the head with no resim."),
+		ECVF_Default);
+
+	int32 GCadenceStateMispredictTimeoutSkipUntilDue = 1;
+	FAutoConsoleVariableRef CVarCadenceStateMispredictTimeoutSkipUntilDue(
+		TEXT("cadence.StateCache.MispredictTimeout.SkipUntilDue"),
+		GCadenceStateMispredictTimeoutSkipUntilDue,
+		TEXT("Misprediction timeout: 1 (default) skips the compare and the history walk for a source whose timeout cannot have elapsed this frame (judged from its baseline, or from the departure it remembers), while its baselines' captures are still held;\n")
+		TEXT("0 compares every source every frame, for comparison."),
+		ECVF_Default);
+
+	float GCadenceStatePastHistoryWarnSeconds = 10.0f;
+	FAutoConsoleVariableRef CVarCadenceStatePastHistoryWarnSeconds(
+		TEXT("cadence.StateCache.PastHistoryWarnSeconds"),
+		GCadenceStatePastHistoryWarnSeconds,
+		TEXT("Client: while server states keep arriving for frames older than the history (the head takes them, nothing resims), warn again this often with their count and how far past the oldest capture they landed, in frames and server steps; 0 warns once per engagement."),
 		ECVF_Default);
 
 	float GCadenceStatePosThreshold = 5.0f;
@@ -214,6 +245,10 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 	if (bRunning)
 	{
 		bWarnedAgedOut = false;
+		PastHistoryArrivalsSinceWarn = 0;
+		PastHistoryMaxAgeFrames = 0;
+		PastHistoryMaxAgeSteps = 0;
+		PastHistoryWarnedAtSeconds = -1.0;
 		if (const UCadenceSubsystem* Cadence = EngagementSource.Get())
 		{
 			RefreshCapacities(*Cadence);
@@ -236,16 +271,18 @@ void UCadenceStateCacheSubsystem::HandleCadenceEngagementChanged(bool bRunning)
 			Pair.Value.LastRealSummaryFrame = TNumericLimits<uint64>::Max();
 			Pair.Value.LastRealOpaque.Reset();
 			Pair.Value.LastRealOpaqueFrame = TNumericLimits<uint64>::Max();
-			Pair.Value.LastAssumedSummaryFrame = TNumericLimits<uint64>::Max();
-			Pair.Value.LastAssumedOpaqueFrame = TNumericLimits<uint64>::Max();
+			Pair.Value.LastTimeoutCorrectionSummaryFrame = TNumericLimits<uint64>::Max();
+			Pair.Value.LastTimeoutCorrectionOpaqueFrame = TNumericLimits<uint64>::Max();
 			Pair.Value.SummaryLeftSince = TNumericLimits<uint64>::Max();
 			Pair.Value.OpaqueLeftSince = TNumericLimits<uint64>::Max();
-			Pair.Value.AssumedStomps = 0;
+			Pair.Value.TimeoutCorrections = 0;
 			Pair.Value.SummaryArrivals = FRegisteredSource::FArrivalStats();
 			Pair.Value.OpaqueArrivals = FRegisteredSource::FArrivalStats();
 		}
 		NewestRealSummaryFrame = TNumericLimits<uint64>::Max();
 		NewestRealOpaqueFrame = TNumericLimits<uint64>::Max();
+		HeardFrameMapped = TNumericLimits<uint64>::Max();
+		HeardLocalFrame = TNumericLimits<uint64>::Max();
 	}
 }
 
@@ -258,6 +295,19 @@ void UCadenceStateCacheSubsystem::ResetHistoryRings()
 	FrameMetas.Empty();
 	CapturePoints.Empty();
 	PendingGTResims.Reset();
+	PendingGTResimIndex.Reset();
+	MappedServerFrame = INDEX_NONE;
+	HeardFrameMapped = TNumericLimits<uint64>::Max();
+	HeardLocalFrame = TNumericLimits<uint64>::Max();
+}
+
+void UCadenceStateCacheSubsystem::SetVisualErrorActive(FRegisteredSource& Reg, bool bActive)
+{
+	if (Reg.bVisualErrorActive != bActive)
+	{
+		NumVisualOffsetsActive += bActive ? 1 : -1;
+		Reg.bVisualErrorActive = bActive;
+	}
 }
 
 void UCadenceStateCacheSubsystem::ClearVisualOffset(FRegisteredSource& Reg)
@@ -266,7 +316,7 @@ void UCadenceStateCacheSubsystem::ClearVisualOffset(FRegisteredSource& Reg)
 	{
 		return;
 	}
-	Reg.bVisualErrorActive = false;
+	SetVisualErrorActive(Reg, false);
 	Reg.VisualBeforeCorrection.Reset();
 	if (Reg.Source.IsValid() && Reg.Source->IsValid_GameThread())
 	{
@@ -302,6 +352,7 @@ void UCadenceStateCacheSubsystem::Deinitialize()
 	ObjectToSourceId.Reset();
 	TrackedObjectsById.Reset();
 	PendingGTResims.Reset();
+	PendingGTResimIndex.Reset();
 	PendingRegistrations.Reset();
 	PendingUnregistrations.Reset();
 	bResimInProgress = false;
@@ -328,6 +379,10 @@ void UCadenceStateCacheSubsystem::HandleHistoryBudgetChanged()
 	/** The held captures were spaced and stamped for the step that was latched, and a capacity left equal would keep them: the history starts over with the budget. */
 	ResetHistoryRings();
 	bWarnedAgedOut = false;
+	PastHistoryArrivalsSinceWarn = 0;
+	PastHistoryMaxAgeFrames = 0;
+	PastHistoryMaxAgeSteps = 0;
+	PastHistoryWarnedAtSeconds = -1.0;
 }
 
 void UCadenceStateCacheSubsystem::RefreshCapacities(const UCadenceSubsystem& Cadence)
@@ -414,8 +469,10 @@ void UCadenceStateCacheSubsystem::AddSource(int32 SourceId, const TSharedRef<ICa
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
 	FRegisteredSource& Reg = Sources.Add(SourceId);
 	Reg.Source = Source;
+	bOrderedSourcesDirty = true;
 	if (Object != nullptr)
 	{
+		Reg.bTracked = true;
 		ObjectToSourceId.Add(TObjectKey<const UObject>(Object), SourceId);
 		TrackedObjectsById.Add(SourceId, Object);
 
@@ -559,8 +616,10 @@ void UCadenceStateCacheSubsystem::SyncTrackedObjects()
 		}
 	}
 
-	TSet<TObjectKey<const UObject>> Offered;
-	TArray<FCadenceTrackedCandidate> Candidates;
+	TSet<TObjectKey<const UObject>>& Offered = SyncOffered;
+	TArray<FCadenceTrackedCandidate>& Candidates = SyncCandidates;
+	Offered.Reset();
+	Candidates.Reset();
 	if (World != nullptr)
 	{
 		/** Copied: a provider callout may add or remove providers. */
@@ -667,15 +726,19 @@ void UCadenceStateCacheSubsystem::RemoveSource(int32 SourceId)
 		 * The frame it landed still counts as received, lifetime not being handled yet,
 		 * and goes on ordering later payload copies.
 		 */
-		PendingGTResims.RemoveAll([RemovedObject](const FCadenceGTResimTarget& Target)
+		if (PendingGTResims.RemoveAll([RemovedObject](const FCadenceGTResimTarget& Target)
 		{
 			/** Also drops entries whose object already died (Get() == nullptr on both sides). */
 			return Target.Object.Get() == RemovedObject;
-		});
+		}) > 0)
+		{
+			RebuildPendingGTResimIndex();
+		}
 	}
 
 	Sources.Remove(SourceId);
 	TrackedObjectsById.Remove(SourceId);
+	bOrderedSourcesDirty = true;
 	for (TMap<TObjectKey<const UObject>, int32>::TIterator It = ObjectToSourceId.CreateIterator(); It; ++It)
 	{
 		if (It.Value() == SourceId)
@@ -688,6 +751,12 @@ void UCadenceStateCacheSubsystem::RemoveSource(int32 SourceId)
 bool UCadenceStateCacheSubsystem::IsTracked(const UObject* Object) const
 {
 	return Object != nullptr && ObjectToSourceId.Contains(TObjectKey<const UObject>(Object));
+}
+
+bool UCadenceStateCacheSubsystem::IsTrackedBy(const UObject* Object, const ICadenceStateSource& Source) const
+{
+	const FRegisteredSource* Reg = Sources.Find(FindSourceIdForObject(Object));
+	return Reg != nullptr && Reg->Source.Get() == &Source;
 }
 
 UCadenceStateCacheSubsystem::FSourceRing* UCadenceStateCacheSubsystem::FindRing(int32 SourceId)
@@ -751,12 +820,16 @@ const UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem
 	return Slot;
 }
 
+uint64 UCadenceStateCacheSubsystem::OldestRestorableFrameHeld() const
+{
+	const uint64 Newest = CapturePoints.NewestFrame();
+	return (Newest == TNumericLimits<uint64>::Max()) ? 0 : GetOldestRestorableFrame(Newest);
+}
+
 bool UCadenceStateCacheSubsystem::IsPlayedBack(const FRegisteredSource& Reg) const
 {
 	/** Any predicted write within the held captures makes the source the replay's, the frames it did not write included. */
-	const uint64 Newest = CapturePoints.NewestFrame();
-	const uint64 OldestFrame = (Newest == TNumericLimits<uint64>::Max()) ? 0 : GetOldestRestorableFrame(Newest);
-	return !Reg.Source->HasPredictedWriteSince_GameThread(OldestFrame);
+	return !Reg.Source->HasPredictedWriteSince_GameThread(OldestRestorableFrameHeld());
 }
 
 void UCadenceStateCacheSubsystem::WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State)
@@ -765,6 +838,11 @@ void UCadenceStateCacheSubsystem::WriteSlot(FSourceRing& Ring, uint64 Frame, con
 }
 
 void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceSourceState& State)
+{
+	WriteSlotAtOrdinal(Ring, Ordinal, Frame, State.Summary, State.Opaque);
+}
+
+void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary, const TArray<uint8>& Opaque)
 {
 	if (Ordinal == INDEX_NONE)
 	{
@@ -777,8 +855,10 @@ void UCadenceStateCacheSubsystem::WriteSlotAtOrdinal(FSourceRing& Ring, int64 Or
 	}
 	FStateFrameEntry& Slot = Ring.Slots[Ordinal % static_cast<int64>(Ring.Slots.Num())];
 	Slot.Frame = Frame;
-	Slot.State = State;
+	Slot.State.Summary = Summary;
+	Slot.State.Opaque = Opaque;
 	Slot.SummaryProvenance = ECadenceProvenance::Predicted;
+	Slot.bSummaryDiverged = false;
 	Slot.OpaqueProvenance = ECadenceProvenance::Predicted;
 	Slot.PredictedSummary.Reset();
 	Slot.PredictedOpaque.Reset();
@@ -817,10 +897,12 @@ UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::Writ
 		Slot.PredictedOpaque.Reset();
 		Slot.AuthoritativeStamp = INDEX_NONE;
 		Slot.SummaryServerFrame = INDEX_NONE;
+		Slot.bSummaryDiverged = false;
 		Slot.Frame = Frame;
 	}
-	else if (Slot.SummaryProvenance == ECadenceProvenance::Predicted)
+	else if (Slot.SummaryProvenance == ECadenceProvenance::Predicted && !CapturePoints.IsStaleAt(Ordinal))
 	{
+		/** A prediction a coalesced resim never recomputed is none to judge the server against: it stays unset. */
 		Slot.PredictedSummary = Slot.State.Summary;
 	}
 
@@ -837,6 +919,125 @@ uint64 UCadenceStateCacheSubsystem::SnapToCaptureFrame(uint64 LocalFrame) const
 {
 	const int64 Ordinal = CapturePoints.FindLandingOrdinal(LocalFrame);
 	return (Ordinal != INDEX_NONE) ? CapturePoints.PointAt(Ordinal)->Frame : LocalFrame;
+}
+
+uint64 UCadenceStateCacheSubsystem::FirstBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+{
+	return CapturePoints.FirstBoundaryFrameAfter(FromFrame, ToFrame);
+}
+
+uint64 UCadenceStateCacheSubsystem::LastBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+{
+	return CapturePoints.LastBoundaryFrameAfter(FromFrame, ToFrame);
+}
+
+uint64 UCadenceStateCacheSubsystem::FirstTimeoutBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+{
+	return CapturePoints.FirstTimeoutBoundaryFrameAfter(FromFrame, ToFrame);
+}
+
+bool UCadenceStateCacheSubsystem::IsCaptureStale(uint64 Frame) const
+{
+	return CapturePoints.IsStaleAt(CapturePoints.FindOrdinal(Frame));
+}
+
+uint64 UCadenceStateCacheSubsystem::FreshFrameAtOrBefore(uint64 Frame) const
+{
+	check(IsInGameThread());
+	const int64 Ordinal = FreshOrdinalAtOrBefore(CapturePoints.FindOrdinalAtOrBefore(Frame));
+	return (Ordinal != INDEX_NONE) ? CapturePoints.PointAt(Ordinal)->Frame : TNumericLimits<uint64>::Max();
+}
+
+void UCadenceStateCacheSubsystem::MarkInputEdgeFrame(uint64 Frame, int32 SourcePlayerId)
+{
+	check(IsInGameThread());
+	/** Only the variable frame's resims coalesce; the fixed tick keeps no marks. */
+	if (!UCadenceSubsystem::IsVariableFrame(GetWorld()))
+	{
+		return;
+	}
+	FCadenceInputEdgeMarks* Marks = nullptr;
+	if (FCadenceFrameMeta* Meta = FrameMetas.Find(Frame))
+	{
+		Marks = &Meta->InputEdges;
+	}
+	else
+	{
+		/** The frame's clock is written at the end of its tick; the mark waits for it. Marks older than the held clocks are dropped first, then the oldest, so the set stays small whatever the clocks hold. */
+		if (PendingInputEdges.Num() >= 16)
+		{
+			const uint64 Oldest = FrameMetas.HasAny() ? FrameMetas.OldestHeld() : 0;
+			for (auto It = PendingInputEdges.CreateIterator(); It; ++It)
+			{
+				if (It->Key < Oldest)
+				{
+					It.RemoveCurrent();
+				}
+			}
+			while (PendingInputEdges.Num() >= 16)
+			{
+				uint64 OldestKey = TNumericLimits<uint64>::Max();
+				for (const TPair<uint64, FCadenceInputEdgeMarks>& Pair : PendingInputEdges)
+				{
+					OldestKey = FMath::Min(OldestKey, Pair.Key);
+				}
+				PendingInputEdges.Remove(OldestKey);
+			}
+		}
+		Marks = &PendingInputEdges.FindOrAdd(Frame);
+	}
+	if (Marks->Add(SourcePlayerId))
+	{
+		++Counters.NumInputEdgeBoundaries;
+	}
+}
+
+uint64 UCadenceStateCacheSubsystem::FirstInputEdgeFrameAfter(uint64 FromFrame, uint64 ToFrame, bool bOwnerResimulated, TConstArrayView<int32> ResimulatedRemoteIds) const
+{
+	/** An empty range holds no edge; this also keeps FromFrame + 1 from wrapping at the largest frame. */
+	if (FromFrame >= ToFrame)
+	{
+		return TNumericLimits<uint64>::Max();
+	}
+	for (uint64 Frame = FromFrame + 1; Frame <= ToFrame; ++Frame)
+	{
+		const FCadenceFrameMeta* Meta = FrameMetas.Find(Frame);
+		if (Meta != nullptr && Meta->InputEdges.Cuts(bOwnerResimulated, ResimulatedRemoteIds))
+		{
+			return Frame;
+		}
+	}
+	return TNumericLimits<uint64>::Max();
+}
+
+void UCadenceStateCacheSubsystem::MarkCapturesStale(uint64 FirstFrame, uint64 LastFrame)
+{
+	check(IsInGameThread());
+	for (int64 Ordinal = CapturePoints.FindOrdinalAtOrPast(FirstFrame); Ordinal != INDEX_NONE && Ordinal <= CapturePoints.Newest(); ++Ordinal)
+	{
+		if (CapturePoints.PointAt(Ordinal)->Frame > LastFrame)
+		{
+			break;
+		}
+		Counters.NumBoundaryCapturesMarkedStale += CapturePoints.PointAt(Ordinal)->bResimBoundary ? 1 : 0;
+		CapturePoints.MarkStaleAt(Ordinal, true);
+	}
+}
+
+void UCadenceStateCacheSubsystem::NoteLandingLag(uint64 LandingFrame)
+{
+	const uint64 Newest = CapturePoints.NewestFrame();
+	LandingLagMaxCurrent = FMath::Max(LandingLagMaxCurrent, (Newest > LandingFrame) ? Newest - LandingFrame : 0);
+}
+
+int64 UCadenceStateCacheSubsystem::FreshOrdinalAtOrBefore(int64 Ordinal) const
+{
+	/** A capture a coalesced resim stepped over holds the forward pass's prediction: a resim starts from the recomputed one before it, or nowhere when every older capture is such a one. */
+	while (Ordinal != INDEX_NONE && Ordinal >= CapturePoints.Oldest() && CapturePoints.IsStaleAt(Ordinal))
+	{
+		--Ordinal;
+	}
+	return (Ordinal != INDEX_NONE && Ordinal >= CapturePoints.Oldest()) ? Ordinal : INDEX_NONE;
 }
 
 int32 UCadenceStateCacheSubsystem::FindSourceIdForObject(const UObject* Object) const
@@ -860,52 +1061,88 @@ UCadenceStateCacheSubsystem::FRegisteredSource* UCadenceStateCacheSubsystem::Fin
 	return (Reg != nullptr && Reg->Source.IsValid() && Reg->Source->IsValid_GameThread()) ? Reg : nullptr;
 }
 
-void UCadenceStateCacheSubsystem::GatherTrackedObjectsByDepth(TArray<UObject*>& OutObjects)
+const TArray<UCadenceStateCacheSubsystem::FOrderedSource>& UCadenceStateCacheSubsystem::GetOrderedSources()
 {
-	OutObjects.Reset(TrackedObjectsById.Num());
-	TMap<const UObject*, int32> Depths;
-	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
+	/** The depths are read again every time, a source can be re-parented at runtime; the sort runs only when the registry changed or two neighbours swapped. */
+	bool bOrdered = !bOrderedSourcesDirty;
+	int32 PreviousDepth = TNumericLimits<int32>::Min();
+	for (int32 Index = 0; bOrdered && Index < OrderedSources.Num(); ++Index)
 	{
-		UObject* Object = Pair.Value.Get();
-		const FRegisteredSource* Reg = Sources.Find(Pair.Key);
-		if (Object != nullptr && Reg != nullptr && Reg->Source.IsValid())
+		FOrderedSource& Entry = OrderedSources[Index];
+		const FRegisteredSource* Reg = Sources.Find(Entry.SourceId);
+		if (Reg == nullptr || !Reg->Source.IsValid())
 		{
-			OutObjects.Add(Object);
-			Depths.Add(Object, Reg->Source->GetAttachmentDepth_GameThread());
+			bOrdered = false;
+			break;
 		}
+		Entry.Depth = Reg->Source->GetAttachmentDepth_GameThread();
+		bOrdered = Entry.Depth >= PreviousDepth;
+		PreviousDepth = Entry.Depth;
+	}
+	if (bOrdered)
+	{
+		return OrderedSources;
 	}
 
-	/** Parents before children: a child restores against a parent state about to change otherwise; pointer order keeps it stable across rehashes. */
-	Algo::Sort(OutObjects, [&Depths](const UObject* A, const UObject* B)
+	OrderedSources.Reset(TrackedObjectsById.Num());
+	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
 	{
-		const int32 DepthA = Depths.FindRef(A);
-		const int32 DepthB = Depths.FindRef(B);
-		if (DepthA != DepthB)
+		const FRegisteredSource* Reg = Sources.Find(Pair.Key);
+		if (Pair.Value.IsValid() && Reg != nullptr && Reg->Source.IsValid())
 		{
-			return DepthA < DepthB;
+			FOrderedSource& Entry = OrderedSources.AddDefaulted_GetRef();
+			Entry.Object = Pair.Value;
+			Entry.SourceId = Pair.Key;
+			Entry.Depth = Reg->Source->GetAttachmentDepth_GameThread();
 		}
-		return reinterpret_cast<UPTRINT>(A) < reinterpret_cast<UPTRINT>(B);
+	}
+	/** Parents before children: a child restores against a parent state about to change otherwise; registration order keeps it stable. */
+	Algo::Sort(OrderedSources, [](const FOrderedSource& A, const FOrderedSource& B)
+	{
+		if (A.Depth != B.Depth)
+		{
+			return A.Depth < B.Depth;
+		}
+		return A.SourceId < B.SourceId;
 	});
+	bOrderedSourcesDirty = false;
+	return OrderedSources;
 }
 
-void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput)
+void UCadenceStateCacheSubsystem::QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput, bool bLandsLater)
 {
 	/** Coalesce per object onto EARLIEST diverged frame: ONE replay from oldest divergence; later server states are not lost, they already sit in their slots. */
-	for (FCadenceGTResimTarget& Existing : PendingGTResims)
+	const TObjectKey<const UObject> Key(Object);
+	const int32* Index = PendingGTResimIndex.Find(Key);
+	if (Index != nullptr && PendingGTResims.IsValidIndex(*Index) && PendingGTResims[*Index].Object.Get() == Object)
 	{
-		if (Existing.Object.Get() == Object)
-		{
-			Existing.LocalFrame = FMath::Min(Existing.LocalFrame, LocalFrame);
-			Existing.bReplaysInput |= bReplaysInput;
-			return;
-		}
+		FCadenceGTResimTarget& Existing = PendingGTResims[*Index];
+		/** A second landing at another frame merges onto the earliest and stays judgeable by the aligned skip: forcing a full resim across a hitch frame instead measured worse than the skip (note 55 section 9); a per-landing threshold flag for the skip judge is the follow-up. */
+		Existing.LocalFrame = FMath::Min(Existing.LocalFrame, LocalFrame);
+		Existing.bReplaysInput |= bReplaysInput;
+		Existing.bLandsLater |= bLandsLater;
+		return;
 	}
 
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
+	PendingGTResimIndex.Add(Key, PendingGTResims.Num());
 	FCadenceGTResimTarget& Pending = PendingGTResims.AddDefaulted_GetRef();
 	Pending.Object = Object;
 	Pending.LocalFrame = LocalFrame;
 	Pending.bReplaysInput = bReplaysInput;
+	Pending.bLandsLater = bLandsLater;
+}
+
+void UCadenceStateCacheSubsystem::RebuildPendingGTResimIndex()
+{
+	PendingGTResimIndex.Reset();
+	for (int32 Index = 0; Index < PendingGTResims.Num(); ++Index)
+	{
+		if (const UObject* Object = PendingGTResims[Index].Object.Get())
+		{
+			PendingGTResimIndex.Add(TObjectKey<const UObject>(Object), Index);
+		}
+	}
 }
 
 void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotInstantSeconds)
@@ -920,6 +1157,13 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 		CapturePoints.Reset(GetRingCapacity(), CachedCaptureSpacingSeconds);
 	}
 	const int64 CaptureOrdinal = CapturePoints.Open(CadenceFrame, SlotInstantSeconds);
+	/** The landing lag windows turn over every 64 frames, the estimate the larger of the two; a frame number going back starts them over. */
+	if (CadenceFrame >= LandingLagWindowStartFrame + 64 || CadenceFrame < LandingLagWindowStartFrame)
+	{
+		LandingLagMaxPrevious = (CadenceFrame < LandingLagWindowStartFrame) ? 0 : LandingLagMaxCurrent;
+		LandingLagMaxCurrent = 0;
+		LandingLagWindowStartFrame = CadenceFrame;
+	}
 
 	/** The record of the newest frames received outlives tracking, so dead objects leave it on a slow cadence. */
 	if ((CadenceFrame % 512) == 0)
@@ -937,27 +1181,28 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 	int32 NumCaptured = 0;
 
 	/** Ids snapshotted and each slot looked up again after the callouts: a source callout may register or unregister sources, which moves or frees the slot. */
-	TArray<int32, TInlineAllocator<32>> SourceIds;
+	TArray<int32>& SourceIds = SourceIdsScratch;
 	Sources.GenerateKeyArray(SourceIds);
 	for (const int32 SourceId : SourceIds)
 	{
-		const FRegisteredSource* Found = Sources.Find(SourceId);
-		if (Found == nullptr || !Found->Source.IsValid())
+		FRegisteredSource* Reg = Sources.Find(SourceId);
+		if (Reg == nullptr || !Reg->Source.IsValid())
 		{
 			continue;
 		}
 
-		const TSharedPtr<ICadenceStateSource> Source = Found->Source;
+		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
 		if (!Source->IsValid_GameThread())
 		{
 			continue;
 		}
 
 		/** Sources attach at runtime, so check per-capture: attached frames corrupt rewind by conflating parent and source motion. */
-		if (TrackedObjectsById.Contains(SourceId))
+		if (Reg->bTracked)
 		{
 			const bool bAttached = Source->IsAttached_GameThread();
-			FRegisteredSource* Reg = Sources.Find(SourceId);
+			/** The callout may have edited the registry. */
+			Reg = Sources.Find(SourceId);
 			if (Reg == nullptr)
 			{
 				continue;
@@ -976,18 +1221,21 @@ void UCadenceStateCacheSubsystem::CaptureFrame(uint64 CadenceFrame, double SlotI
 			}
 		}
 
-		FCadenceSourceState State;
-		if (!Source->ReadState_GameThread(State.Summary))
+		/** A fresh state for each read: a source that writes no scale or velocity must not keep the previous source's. */
+		ScratchSummary = FCadenceBodyState();
+		if (!Source->ReadState_GameThread(ScratchSummary))
 		{
 			continue;
 		}
 
 		/** Source's own state alongside summary; empty for transform-only sources (default, no allocation). */
-		Source->SaveOpaqueState_GameThread(State.Opaque);
+		ScratchOpaque.Reset();
+		Source->SaveOpaqueState_GameThread(ScratchOpaque);
 
-		if (FRegisteredSource* Reg = Sources.Find(SourceId))
+		/** Looked up again: the source's callouts may have registered or unregistered sources, which moves or frees the slot. */
+		if (FRegisteredSource* Current = Sources.Find(SourceId))
 		{
-			WriteSlotAtOrdinal(Reg->Ring, CaptureOrdinal, CadenceFrame, State);
+			WriteSlotAtOrdinal(Current->Ring, CaptureOrdinal, CadenceFrame, ScratchSummary, ScratchOpaque);
 			++NumCaptured;
 		}
 	}
@@ -1182,7 +1430,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		/** Older than every held capture: nothing to compare with or rewind to, so the head takes it as the newest real state, as an aged-out correction does; what the server left out keeps the last real value, or the head's own prediction before any real state. */
 		const FStateFrameEntry* HeadSlot = FindSlot(Reg->Ring, CapturePoints.NewestFrame());
 		const FCadenceBodyState Real = ArrivedOver(Reg->LastRealSummary.IsSet() ? Reg->LastRealSummary.GetValue() : ((HeadSlot != nullptr) ? HeadSlot->State.Summary : FCadenceBodyState()));
-		if (!CorrectPastHistory(SourceId, *Reg, LocalFrame, &Real, TConstArrayView<uint8>()))
+		if (!CorrectPastHistory(SourceId, *Reg, LocalFrame, ServerFrame, &Real, TConstArrayView<uint8>()))
 		{
 			return Decline();
 		}
@@ -1281,8 +1529,8 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		return DropOlder(TEXT("no cached prediction"), NewestReceivedFrame);
 	}
 	NoteAuthoritativeStamp(LocalFrame, ServerFrame);
-	const uint64 OldestClearedAssumption = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
-	const bool bClearedAssumed = OldestClearedAssumption != TNumericLimits<uint64>::Max();
+	const uint64 OldestClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ false);
+	const bool bClearedTimeoutCorrection = OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max();
 
 	const FStateFrameEntry* PredictedSlot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
 	const FCadenceSourceState* PredictedEntry = PredictedSlot ? &PredictedSlot->State : nullptr;
@@ -1294,12 +1542,12 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 			Reg->LastRealSummary = ArrivedOver(Reg->LastRealSummary.Get(FCadenceBodyState()));
 			Reg->LastRealSummaryFrame = LocalFrame;
 		}
-		/** An assumption this state cleared had moved the object onto the baseline; with no slot of this frame to replay from, the replay starts at the oldest restored prediction. */
-		if (bClearedAssumed)
+		/** A timeout correction this state cleared had moved the object onto the baseline; with no slot of this frame to resim from, the resim starts at the oldest restored prediction. */
+		if (bClearedTimeoutCorrection)
 		{
 			if (UObject* Tracked = TrackedObject->Get())
 			{
-				QueueGTResim(Tracked, OldestClearedAssumption);
+				QueueGTResim(Tracked, OldestClearedTimeoutCorrection);
 			}
 		}
 		if (bLog)
@@ -1321,8 +1569,11 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	/** Copied: the stomp below overwrites the slot this was read from. */
 	const FCadenceBodyState Predicted = PredictedEntry->Summary;
 
-	/** Fields the channel did not carry keep the prediction's value, since this state is written into the slot. */
-	const FCadenceBodyState Target = ArrivedOver(Predicted);
+	/** Fields the channel did not carry keep the prediction's value, since this state is written into the slot; in a capture a coalesced resim stepped over that prediction is the forward pass's, so they come from the recomputed capture before it. */
+	const int64 MergeOrdinal = CapturePoints.IsStaleAt(Ordinal) ? FreshOrdinalAtOrBefore(Ordinal) : Ordinal;
+	const FStateFrameEntry* MergeSlot = (MergeOrdinal != INDEX_NONE && MergeOrdinal != Ordinal) ? SlotAtOrdinal(Reg->Ring, MergeOrdinal, CapturePoints.PointAt(MergeOrdinal)->Frame) : PredictedSlot;
+	const FCadenceBodyState Merge = (MergeSlot != nullptr) ? MergeSlot->State.Summary : Predicted;
+	const FCadenceBodyState Target = ArrivedOver(Merge);
 
 	/** The baseline a later silence is judged against: the newest real state, whatever slot it landed in. */
 	if (Reg->LastRealSummaryFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealSummaryFrame)
@@ -1336,11 +1587,14 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	bool bDiverged = DivergesPastThresholds(Predicted, Target, Scale != nullptr, LinearVelocity != nullptr, AngularVelocity != nullptr, ComparedFields, Divergence);
 
 	const bool bPastThreshold = bDiverged;
-	/** An assumption this state clears had moved the object onto the baseline; the replay from here puts it back on the restored prediction. */
-	bDiverged |= bClearedAssumed;
+	/** A timeout correction this state clears had moved the object onto the baseline; the resim from here puts it back on the restored prediction. */
+	bDiverged |= bClearedTimeoutCorrection;
+	/** A prediction a coalesced resim stepped over is the forward pass's, not the resim's: the state is applied as diverged and not counted as a compare. */
+	const bool bStale = CapturePoints.IsStaleAt(Ordinal);
+	bDiverged |= bStale;
 
 	/** A slot already holding real state compares the server with itself, not with a prediction. */
-	if (!bPlayedBack && PredictedSlot->SummaryProvenance == ECadenceProvenance::Predicted)
+	if (!bPlayedBack && PredictedSlot->SummaryProvenance == ECadenceProvenance::Predicted && !bStale)
 	{
 		++Counters.NumCompares;
 		Counters.NumAboveThreshold += bPastThreshold ? 1 : 0;
@@ -1383,7 +1637,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	}
 
 	/** Per-frame prediction compares a slot up to a frame away from the server's instant, so the variable frame replays every state rather than trusting the thresholds. */
-	if (UCadenceSubsystem::IsVariableFrame(GetWorld()) && UCadenceSubsystem::IsVariableFrameResimAlways())
+	if (UCadenceSubsystem::IsVariableFrame(GetWorld()) && UCadenceSubsystem::IsVariableFrameResimAlways(GetWorld()))
 	{
 		bDiverged = true;
 	}
@@ -1393,6 +1647,13 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 	{
 		Written->AuthoritativeStamp = ServerFrame;
 		Written->SummaryServerFrame = ServerFrame;
+		Written->bSummaryDiverged |= bDiverged;
+	}
+	/** A landed summary is a resim boundary: only the recapture after the frame before it restores the server's state, so a coalesced group ends before it unless it folds over landed states; its lag sizes the landing window. */
+	if (Ordinal != INDEX_NONE)
+	{
+		CapturePoints.CommitBoundaryAt(Ordinal);
+		NoteLandingLag(CapturePoints.PointAt(Ordinal)->Frame);
 	}
 
 	/**
@@ -1409,7 +1670,7 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 		return bOlderThanReceived;
 	}
 
-	/** Below threshold: nothing else, by rule. */
+	/** Below the thresholds the prediction stands and the slot keeps the server state for a later resim to start from, as under ResimAlways 0 and the fixed model; the compare is raw, so an error the alignment gap hides waits for the next state. */
 	if (!bDiverged)
 	{
 		return true;
@@ -1417,7 +1678,20 @@ bool UCadenceStateCacheSubsystem::ConsumeAuthoritativeState(const UObject* Objec
 
 	if (UObject* Tracked = TrackedObject->Get())
 	{
-		QueueGTResim(Tracked, LocalFrame);
+		/** A state in a capture a coalesced resim stepped over rewinds from the recomputed capture before it, where the other objects' slots are the resim's; with none held, or none this source has a slot at, it waits in its slot for the next state. */
+		uint64 RewindFrame = LocalFrame;
+		if (bStale)
+		{
+			const int64 FreshOrdinal = FreshOrdinalAtOrBefore(Ordinal);
+			if (FreshOrdinal == INDEX_NONE || SlotAtOrdinal(Reg->Ring, FreshOrdinal, CapturePoints.PointAt(FreshOrdinal)->Frame) == nullptr)
+			{
+				/** Nothing to resim from: declined, so the stock write applies the state at the head now, while the slot keeps it for the next state. */
+				++Counters.NumRewindsSkippedStaleHistory;
+				return false;
+			}
+			RewindFrame = CapturePoints.PointAt(FreshOrdinal)->Frame;
+		}
+		QueueGTResim(Tracked, RewindFrame, /*bReplaysInput*/ false, /*bLandsLater*/ bStale);
 		if (bLog)
 		{
 			UE_CADENCE_LOG(Log, "[statecache] MISPREDICT %ls sf=%d lf=%llu pos=%.2f rotDeg=%.2f scale=%.3f linV=%.2f angVdeg=%.2f -> GT resim queued",
@@ -1494,7 +1768,7 @@ void UCadenceStateCacheSubsystem::RequeuePendingGTResims(TConstArrayView<FCadenc
 	{
 		if (UObject* Object = Target.Object.Get())
 		{
-			QueueGTResim(Object, Target.LocalFrame, Target.bReplaysInput);
+			QueueGTResim(Object, Target.LocalFrame, Target.bReplaysInput, Target.bLandsLater);
 		}
 	}
 }
@@ -1504,7 +1778,7 @@ bool UCadenceStateCacheSubsystem::IsOlderThanHistory(uint64 LocalFrame) const
 	return CapturePoints.HasAny() && LocalFrame < CapturePoints.OldestFrame();
 }
 
-bool UCadenceStateCacheSubsystem::CorrectPastHistory(int32 SourceId, FRegisteredSource& Reg, uint64 LocalFrame, const FCadenceBodyState* Summary, TConstArrayView<uint8> Opaque)
+bool UCadenceStateCacheSubsystem::CorrectPastHistory(int32 SourceId, FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp, const FCadenceBodyState* Summary, TConstArrayView<uint8> Opaque)
 {
 	const bool bOpaque = (Summary == nullptr);
 	NoteRealArrival(Reg, LocalFrame, bOpaque);
@@ -1515,11 +1789,13 @@ bool UCadenceStateCacheSubsystem::CorrectPastHistory(int32 SourceId, FRegistered
 	}
 	else if (bOpaque && (Reg.LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg.LastRealOpaqueFrame))
 	{
-		Reg.LastRealOpaque = TArray<uint8>(Opaque.GetData(), Opaque.Num());
+		Reg.LastRealOpaque.Reset();
+		Reg.LastRealOpaque.Append(Opaque.GetData(), Opaque.Num());
 		Reg.LastRealOpaqueFrame = LocalFrame;
 	}
 	/** The newest capture is the head the drive restores at the frame's end: the frame's own while a state arrives during the tick, the next frame's once it was captured. */
-	const bool bStomped = StompAssumed(SourceId, CapturePoints.NewestFrame(), !bOpaque, bOpaque, TEXT("older than the history"));
+	const uint64 HeadSlot = CapturePoints.NewestFrame();
+	const bool bStomped = ApplyMispredictTimeoutCorrection(SourceId, HeadSlot, bOpaque ? TNumericLimits<uint64>::Max() : HeadSlot, bOpaque ? HeadSlot : TNumericLimits<uint64>::Max(), TEXT("older than the history"));
 	/** A state from before the first capture the ring ever held lost nothing to the depth: an engagement's first server states name frames its captures start after. */
 	if (CapturePoints.Oldest() == 0)
 	{
@@ -1528,22 +1804,71 @@ bool UCadenceStateCacheSubsystem::CorrectPastHistory(int32 SourceId, FRegistered
 			bStomped ? TEXT("the head takes the newest real state and nothing replays.") : TEXT("the stock path applies it."));
 		return bStomped;
 	}
-	/** Warned once per engagement, as the aged-out resims are: states that keep arriving past the history would repeat it every frame. */
-	if (!bWarnedAgedOut)
+	NotePastHistoryArrival(LocalFrame, ServerStamp, bOpaque, bStomped);
+	return bStomped;
+}
+
+void UCadenceStateCacheSubsystem::NotePastHistoryArrival(uint64 LocalFrame, int64 ServerStamp, bool bOpaque, bool bStomped)
+{
+	++Counters.NumPastHistoryArrivals;
+	Counters.NumPastHistoryOpaqueArrivals += bOpaque ? 1 : 0;
+	++PastHistoryArrivalsSinceWarn;
+	const uint64 OldestFrame = CapturePoints.OldestFrame();
+	const uint64 AgeFrames = (OldestFrame != TNumericLimits<uint64>::Max() && OldestFrame > LocalFrame) ? OldestFrame - LocalFrame : 0;
+	PastHistoryMaxAgeFrames = FMath::Max(PastHistoryMaxAgeFrames, AgeFrames);
+	/** The oldest capture's clock against the state's own stamp where the caller had one (its step under the variable frame, its frame under the fixed tick), else against its frame's meta while that is held: the age in the server's steps tells late data (the stamps are far apart) from a mapping that moved (they are not). */
+	const FCadenceFrameMeta* OldestMeta = FrameMetas.Find(OldestFrame);
+	const FCadenceFrameMeta* ArrivalMeta = FrameMetas.Find(LocalFrame);
+	int64 ArrivalStep = INDEX_NONE;
+	if (ServerStamp > 0)
 	{
-		bWarnedAgedOut = true;
+		ArrivalStep = ServerStamp;
+		if (UCadenceSubsystem::IsVariableFrame(GetWorld()))
+		{
+			double ArrivalFraction = 0.0;
+			UCadenceSubsystem::DecodeStamp(ServerStamp, ArrivalStep, ArrivalFraction);
+		}
+	}
+	else if (ArrivalMeta != nullptr)
+	{
+		ArrivalStep = ArrivalMeta->ServerStamp;
+	}
+	if (OldestMeta != nullptr && OldestMeta->ServerStamp != INDEX_NONE && ArrivalStep != INDEX_NONE)
+	{
+		PastHistoryMaxAgeSteps = FMath::Max(PastHistoryMaxAgeSteps, OldestMeta->ServerStamp - ArrivalStep);
+	}
+
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+	/** The first one at once (the aged-out warning's flag is not this one's); the rest summarised every interval while they keep coming, so a stream that stays past the history shows in the log without flooding it. */
+	const bool bFirst = PastHistoryWarnedAtSeconds < 0.0;
+	const bool bDue = GCadenceStatePastHistoryWarnSeconds > 0.0f && PastHistoryWarnedAtSeconds >= 0.0 && Now - PastHistoryWarnedAtSeconds >= GCadenceStatePastHistoryWarnSeconds;
+	if (!bFirst && !bDue)
+	{
+		return;
+	}
+	if (bFirst)
+	{
 		UE_CADENCE_LOG(Warning, "[statecache] a %ls state for lf=%llu is older than lf=%llu, the oldest capture held: %ls",
-			bOpaque ? TEXT("opaque") : TEXT("summary"), (unsigned long long)LocalFrame, (unsigned long long)CapturePoints.OldestFrame(),
+			bOpaque ? TEXT("opaque") : TEXT("summary"), (unsigned long long)LocalFrame, (unsigned long long)OldestFrame,
 			bStomped ? TEXT("the head takes the newest real state and nothing replays.") : TEXT("the stock path applies it."));
 	}
-	return bStomped;
+	else
+	{
+		UE_CADENCE_LOG(Warning, "[statecache] %d more server states older than the history in the last %.0f s, up to %llu frames and %lld server steps past the oldest capture held (now lf=%llu, head lf=%llu): the head takes each and nothing resims; the server's data is arriving late, or this client's clocks moved past it.",
+			PastHistoryArrivalsSinceWarn, Now - PastHistoryWarnedAtSeconds, (unsigned long long)PastHistoryMaxAgeFrames, (long long)PastHistoryMaxAgeSteps, (unsigned long long)OldestFrame, (unsigned long long)CapturePoints.NewestFrame());
+	}
+	PastHistoryWarnedAtSeconds = Now;
+	PastHistoryArrivalsSinceWarn = 0;
+	PastHistoryMaxAgeFrames = 0;
+	PastHistoryMaxAgeSteps = 0;
 }
 
 int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorableFrame, uint64 LiveFrame)
 {
 	check(IsInGameThread());
 
-	PendingGTResims.RemoveAll([](const FCadenceGTResimTarget& Target) { return !Target.Object.IsValid(); });
+	const int32 NumDead = PendingGTResims.RemoveAll([](const FCadenceGTResimTarget& Target) { return !Target.Object.IsValid(); });
 	TArray<FCadenceGTResimTarget, TInlineAllocator<4>> TooOld;
 	for (int32 Index = PendingGTResims.Num() - 1; Index >= 0; --Index)
 	{
@@ -1552,6 +1877,10 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 			TooOld.Add(PendingGTResims[Index]);
 			PendingGTResims.RemoveAtSwap(Index, EAllowShrinking::No);
 		}
+	}
+	if (NumDead > 0 || !TooOld.IsEmpty())
+	{
+		RebuildPendingGTResimIndex();
 	}
 	if (TooOld.IsEmpty())
 	{
@@ -1565,7 +1894,7 @@ int32 UCadenceStateCacheSubsystem::AgeOutPendingGTResims(uint64 OldestRestorable
 	{
 		const int32 SourceId = FindSourceIdForObject(Target.Object.Get());
 		const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
-		if (Reg != nullptr && StompAssumed(SourceId, LiveFrame, Reg->LastRealSummary.IsSet(), !Reg->LastRealOpaque.IsEmpty(), TEXT("aged out of the history")))
+		if (Reg != nullptr && ApplyMispredictTimeoutCorrection(SourceId, LiveFrame, Reg->LastRealSummary.IsSet() ? LiveFrame : TNumericLimits<uint64>::Max(), Reg->LastRealOpaque.IsEmpty() ? TNumericLimits<uint64>::Max() : LiveFrame, TEXT("aged out of the history")))
 		{
 			++NumStomped;
 		}
@@ -1595,20 +1924,20 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 	if (Arrivals.LastHeadFrame != TNumericLimits<uint64>::Max() && Head > Arrivals.LastHeadFrame)
 	{
 		/** A gap past the cap is a silence the source came back from, not how often it sends. */
-		const uint64 MaxGap = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMaxGapFrames, 1));
+		const uint64 MaxGap = static_cast<uint64>(FMath::Max(GCadenceStateMispredictTimeoutMaxGapFrames, 1));
 		Arrivals.GapFrames = EaseMaximum(Arrivals.GapFrames, FMath::Min(Head - Arrivals.LastHeadFrame, MaxGap));
 	}
 	Arrivals.LastHeadFrame = Head;
 	++Arrivals.Count;
-	Reg.AssumedStomps = 0;
+	Reg.TimeoutCorrections = 0;
 	uint64& NewestReal = bOpaque ? NewestRealOpaqueFrame : NewestRealSummaryFrame;
 	NewestReal = (NewestReal == TNumericLimits<uint64>::Max()) ? LocalFrame : FMath::Max(NewestReal, LocalFrame);
 
-	/** Real data always wins: an assumption of this channel about a later slot is forgotten and the replay from this slot decides. */
-	uint64& LastAssumed = bOpaque ? Reg.LastAssumedOpaqueFrame : Reg.LastAssumedSummaryFrame;
-	if (LastAssumed != TNumericLimits<uint64>::Max() && LastAssumed > LocalFrame)
+	/** Real data always wins: a timeout correction of this channel about a later slot is forgotten and the resim from this slot decides. */
+	uint64& LastTimeoutCorrection = bOpaque ? Reg.LastTimeoutCorrectionOpaqueFrame : Reg.LastTimeoutCorrectionSummaryFrame;
+	if (LastTimeoutCorrection != TNumericLimits<uint64>::Max() && LastTimeoutCorrection > LocalFrame)
 	{
-		LastAssumed = TNumericLimits<uint64>::Max();
+		LastTimeoutCorrection = TNumericLimits<uint64>::Max();
 	}
 	uint64 OldestCleared = TNumericLimits<uint64>::Max();
 	if (!CapturePoints.HasAny())
@@ -1620,12 +1949,12 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 	{
 		const uint64 Frame = CapturePoints.PointAt(Ordinal)->Frame;
 		FStateFrameEntry* Slot = SlotAtOrdinal(Reg.Ring, Ordinal, Frame);
-		if (Slot == nullptr || (bOpaque ? Slot->OpaqueProvenance : Slot->SummaryProvenance) != ECadenceProvenance::Assumed)
+		if (Slot == nullptr || (bOpaque ? Slot->OpaqueProvenance : Slot->SummaryProvenance) != ECadenceProvenance::TimeoutCorrected)
 		{
 			continue;
 		}
 		OldestCleared = FMath::Min(OldestCleared, Frame);
-		/** The arriving channel's assumption alone is forgotten; the other channel keeps its own until its data arrives. */
+		/** The arriving channel's timeout correction alone is forgotten; the other channel keeps its own until its data arrives. */
 		if (bOpaque)
 		{
 			if (Slot->PredictedOpaque.IsSet())
@@ -1644,6 +1973,7 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 				Slot->PredictedSummary.Reset();
 			}
 			Slot->SummaryProvenance = ECadenceProvenance::Predicted;
+			Slot->bSummaryDiverged = false;
 			Slot->AuthoritativeStamp = INDEX_NONE;
 			Slot->SummaryServerFrame = INDEX_NONE;
 		}
@@ -1654,15 +1984,16 @@ uint64 UCadenceStateCacheSubsystem::NoteRealArrival(FRegisteredSource& Reg, uint
 bool UCadenceStateCacheSubsystem::SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline)
 {
 	const ECadenceStateFields ComparedFields = Source.GetComparedFields();
-	const bool bPosition = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FVector::Dist(Summary.X, Baseline.X) > GCadenceStatePosThreshold;
-	const bool bRotation = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FMath::RadiansToDegrees(Summary.R.AngularDistance(Baseline.R)) > GCadenceStateRotThreshold;
+	/** Squared distances against squared thresholds, and the rotation through the quaternion dot (an angle past the threshold is a dot under the cosine of half of it): the same verdicts without square roots or arc cosines. */
+	const bool bPosition = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Position) && FVector::DistSquared(Summary.X, Baseline.X) > FMath::Square(static_cast<double>(GCadenceStatePosThreshold));
+	const bool bRotation = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Rotation) && FMath::Abs(Summary.R | Baseline.R) < FMath::Cos(0.5 * FMath::DegreesToRadians(static_cast<double>(GCadenceStateRotThreshold)));
 	const bool bScale = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::Scale) && (Summary.S - Baseline.S).GetAbsMax() > GCadenceStateScaleThreshold;
-	const bool bLinVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && FVector::Dist(Summary.V, Baseline.V) > GCadenceStateLinVelThreshold;
-	const bool bAngVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && FMath::RadiansToDegrees(FVector::Dist(Summary.W, Baseline.W)) > GCadenceStateAngVelThreshold;
+	const bool bLinVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && FVector::DistSquared(Summary.V, Baseline.V) > FMath::Square(static_cast<double>(GCadenceStateLinVelThreshold));
+	const bool bAngVel = EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && FVector::DistSquared(Summary.W, Baseline.W) > FMath::Square(FMath::DegreesToRadians(static_cast<double>(GCadenceStateAngVelThreshold)));
 	return bPosition || bRotation || bScale || bLinVel || bAngVel;
 }
 
-bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame, bool bSummary, bool bOpaque, const TCHAR* Why)
+bool UCadenceStateCacheSubsystem::ApplyMispredictTimeoutCorrection(int32 SourceId, uint64 LiveFrame, uint64 SummaryFrame, uint64 OpaqueFrame, const TCHAR* Why)
 {
 	FRegisteredSource* Reg = Sources.Find(SourceId);
 	const TWeakObjectPtr<UObject>* Tracked = TrackedObjectsById.Find(SourceId);
@@ -1671,8 +2002,8 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 	{
 		return false;
 	}
-	bSummary &= Reg->LastRealSummary.IsSet();
-	bOpaque &= !Reg->LastRealOpaque.IsEmpty();
+	const bool bSummary = SummaryFrame != TNumericLimits<uint64>::Max() && Reg->LastRealSummary.IsSet();
+	const bool bOpaque = OpaqueFrame != TNumericLimits<uint64>::Max() && !Reg->LastRealOpaque.IsEmpty();
 	const FStateFrameEntry* Live = FindSlot(Reg->Ring, LiveFrame);
 	if ((!bSummary && !bOpaque) || Live == nullptr)
 	{
@@ -1682,49 +2013,90 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 	const double RotErrDeg = bSummary ? FMath::RadiansToDegrees(Live->State.Summary.R.AngularDistance(Reg->LastRealSummary->R)) : 0.0;
 	const double ScaleErr = bSummary ? (Live->State.Summary.S - Reg->LastRealSummary->S).GetAbsMax() : 0.0;
 
-	/** The live slot takes the baseline as its authoritative state over the prediction, and the drive's head path restores it with nothing to replay; no stamp is noted, so nothing aligns it. */
+	/** Each channel's slot takes the baseline as its authoritative state over the prediction and the resim runs from the older one. The landing is the newest capture at or before the frame asked for (captures are spaced in time, so that frame may hold none) that lies past the channel's baseline, within the restorable history (a rewind below it would be aged out into a head stomp of both channels) and that this source captured (a source registered later has no entry there); failing any, the live slot, which the drive's head path restores with nothing to resim. */
+	const uint64 OldestRestorable = GetOldestRestorableFrame(LiveFrame - 1);
+	auto LandingOrdinal = [this, Reg, LiveFrame, OldestRestorable](uint64& Frame, uint64 RealFrame, uint64 TimeoutCorrectionFrame) -> int64
+	{
+		const uint64 Baseline = (TimeoutCorrectionFrame != TNumericLimits<uint64>::Max() && TimeoutCorrectionFrame > RealFrame) ? TimeoutCorrectionFrame : RealFrame;
+		int64 Ordinal = CapturePoints.FindOrdinalAtOrBefore(Frame);
+		/** A capture a coalesced resim stepped over is no landing: the recomputed one before it, or none. */
+		if (Ordinal != INDEX_NONE && CapturePoints.IsStaleAt(Ordinal))
+		{
+			Ordinal = FreshOrdinalAtOrBefore(Ordinal);
+		}
+		if (Ordinal != INDEX_NONE && CapturePoints.PointAt(Ordinal)->Frame > Baseline && CapturePoints.PointAt(Ordinal)->Frame >= OldestRestorable && FindSlot(Reg->Ring, CapturePoints.PointAt(Ordinal)->Frame) != nullptr)
+		{
+			Frame = CapturePoints.PointAt(Ordinal)->Frame;
+			return Ordinal;
+		}
+		Frame = LiveFrame;
+		return CapturePoints.FindOrdinal(LiveFrame);
+	};
+	uint64 RewindFrame = TNumericLimits<uint64>::Max();
 	if (bSummary)
 	{
-		WriteSlotSummaryOnly(Reg->Ring, LiveFrame, Reg->LastRealSummary.GetValue(), ECadenceProvenance::Assumed);
+		const int64 Ordinal = LandingOrdinal(SummaryFrame, Reg->LastRealSummaryFrame, Reg->LastTimeoutCorrectionSummaryFrame);
+		FStateFrameEntry* Slot = (Ordinal != INDEX_NONE) ? WriteSlotSummaryOnlyAtOrdinal(Reg->Ring, Ordinal, SummaryFrame, Reg->LastRealSummary.GetValue(), ECadenceProvenance::TimeoutCorrected) : nullptr;
+		if (Slot == nullptr)
+		{
+			return false;
+		}
+		/** The baseline replaced the prediction and the stomp queues a correction: a diverged landing to the deferred-target advance, as a received state that differed is. */
+		Slot->bSummaryDiverged = true;
+		/** Stamped at the slot's own instant: the state was never at another, so nothing aligns it and a resim's edges fire from the slot. */
+		Slot->AuthoritativeStamp = SlotOwnStamp(SummaryFrame);
+		/** A timeout-corrected state is a resim boundary a coalesced group never folds over, whatever FoldOverLandedStates says: only its recapture restores the correction. */
+		CapturePoints.CommitTimeoutBoundaryAt(Ordinal);
+		RewindFrame = FMath::Min(RewindFrame, SummaryFrame);
+		Reg->LastTimeoutCorrectionSummaryFrame = SummaryFrame;
 	}
-	FStateFrameEntry* Slot = FindSlot(Reg->Ring, LiveFrame);
 	if (bOpaque)
 	{
-		/** The prediction's bytes are kept as the summary's are, so a real arrival that clears the assumption gives the slot its prediction back. */
+		LandingOrdinal(OpaqueFrame, Reg->LastRealOpaqueFrame, Reg->LastTimeoutCorrectionOpaqueFrame);
+		FStateFrameEntry* Slot = FindSlot(Reg->Ring, OpaqueFrame);
+		if (Slot == nullptr)
+		{
+			OpaqueFrame = LiveFrame;
+			Slot = FindSlot(Reg->Ring, LiveFrame);
+		}
+		if (Slot == nullptr)
+		{
+			return false;
+		}
+		/** The prediction's bytes are kept as the summary's are, so a real arrival that clears the timeout correction gives the slot its prediction back. */
 		if (!Slot->PredictedOpaque.IsSet())
 		{
 			Slot->PredictedOpaque = Slot->State.Opaque;
 		}
 		Slot->State.Opaque = Reg->LastRealOpaque;
-		Slot->OpaqueProvenance = ECadenceProvenance::Assumed;
+		Slot->OpaqueProvenance = ECadenceProvenance::TimeoutCorrected;
 		Slot->bOpaqueMatched = false;
+		/** Beside a predicted summary the slot's instant is the state's stamp, as for a timeout-corrected summary; a real summary keeps its own. */
+		if (Slot->SummaryProvenance == ECadenceProvenance::Predicted)
+		{
+			Slot->AuthoritativeStamp = SlotOwnStamp(OpaqueFrame);
+		}
+		CapturePoints.CommitTimeoutBoundary(OpaqueFrame);
+		RewindFrame = FMath::Min(RewindFrame, OpaqueFrame);
+		Reg->LastTimeoutCorrectionOpaqueFrame = OpaqueFrame;
 	}
-	CapturePoints.Commit(LiveFrame);
-	QueueGTResim(Object, LiveFrame);
-	++Reg->AssumedStomps;
-	if (bSummary)
-	{
-		Reg->LastAssumedSummaryFrame = LiveFrame;
-	}
-	if (bOpaque)
-	{
-		Reg->LastAssumedOpaqueFrame = LiveFrame;
-	}
+	QueueGTResim(Object, RewindFrame);
+	++Reg->TimeoutCorrections;
 
 	/** Read before the report goes out: a listener runs gameplay code that can unregister the source. */
 	const uint64 BaselineFrame = bSummary ? Reg->LastRealSummaryFrame : Reg->LastRealOpaqueFrame;
-	const int32 AssumedStomps = Reg->AssumedStomps;
+	const int32 TimeoutCorrections = Reg->TimeoutCorrections;
 	if (GCadenceStateCacheDebugLog != 0)
 	{
-		UE_CADENCE_LOG(Log, "[statecache] ASSUMED %ls at lf=%llu (%ls): the last real state (%ls lf=%llu) stands in for the prediction, pos=%.2f rotDeg=%.2f scale=%.3f, %d assumed since the last arrival",
-			*Reg->Source->GetDebugName(), (unsigned long long)LiveFrame, Why, bSummary ? TEXT("summary") : TEXT("opaque"), (unsigned long long)BaselineFrame, PosErr, RotErrDeg, ScaleErr, AssumedStomps);
+		UE_CADENCE_LOG(Log, "[statecache] MISPREDICT TIMEOUT %ls lands at lf=%llu for the head at lf=%llu (%ls): the last real state (%ls lf=%llu) stands in for the prediction, pos=%.2f rotDeg=%.2f scale=%.3f, %d timed out since the last arrival",
+			*Reg->Source->GetDebugName(), (unsigned long long)RewindFrame, (unsigned long long)LiveFrame, Why, bSummary ? TEXT("summary") : TEXT("opaque"), (unsigned long long)BaselineFrame, PosErr, RotErrDeg, ScaleErr, TimeoutCorrections);
 	}
 	if (UE::Cadence::Reports::IsEnabled())
 	{
 		FCadenceCorrectionReport Report;
 		Report.World = GetWorld();
 		Report.Object = Object;
-		Report.LocalFrame = LiveFrame;
+		Report.LocalFrame = RewindFrame;
 		Report.ServerFrame = static_cast<int32>(BaselineFrame);
 		Report.PosErrCm = PosErr;
 		Report.RotErrDeg = RotErrDeg;
@@ -1732,18 +2104,34 @@ bool UCadenceStateCacheSubsystem::StompAssumed(int32 SourceId, uint64 LiveFrame,
 		Report.bOpaque = bOpaque && !bSummary;
 		Report.bOpaqueMatched = false;
 		Report.bAboveThreshold = true;
-		Report.bAssumed = true;
+		Report.bTimeoutCorrected = true;
 		UE::Cadence::Reports::BroadcastCorrection(Report);
 	}
 	return true;
 }
 
-int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
+int64 UCadenceStateCacheSubsystem::SlotOwnStamp(uint64 Frame) const
+{
+	/** The variable frame's slot instant as a stamp, its step and carry; the fixed tick aligns nothing and notes none. */
+	if (!UCadenceSubsystem::IsVariableFrame(GetWorld()))
+	{
+		return INDEX_NONE;
+	}
+	const FCadenceFrameMeta* Meta = FrameMetas.Find(Frame);
+	const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld());
+	if (Meta == nullptr || Meta->ServerStamp == INDEX_NONE || StepSeconds <= 0.0)
+	{
+		return INDEX_NONE;
+	}
+	return UCadenceSubsystem::EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds);
+}
+
+int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 {
 	check(IsInGameThread());
 	UE::Cadence::FCadencePerfScope JudgeScope(PerfCounters, UE::Cadence::EPerfPhase::Judge);
 	const UWorld* World = GetWorld();
-	if (GCadenceStateAssumeUnchanged == 0 || World == nullptr || World->GetNetMode() != NM_Client
+	if (GCadenceStateMispredictTimeoutEnable == 0 || World == nullptr || World->GetNetMode() != NM_Client
 		|| (NewestRealSummaryFrame == TNumericLimits<uint64>::Max() && NewestRealOpaqueFrame == TNumericLimits<uint64>::Max()) || !UCadenceSubsystem::IsGameThreadResimEnabled())
 	{
 		return 0;
@@ -1751,37 +2139,124 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 
 	const uint64 LiveFrame = HeadFrame + 1;
 	const int64 LiveOrdinal = CapturePoints.FindOrdinal(LiveFrame);
-	const uint64 Margin = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMarginFrames, 0));
-	const uint64 MinGap = static_cast<uint64>(FMath::Max(GCadenceStateAssumeMinGapFrames, 0));
+	const uint64 Margin = static_cast<uint64>(FMath::Max(GCadenceStateMispredictTimeoutMarginFrames, 0));
+	const uint64 MinGap = static_cast<uint64>(FMath::Max(GCadenceStateMispredictTimeoutMinGapFrames, 0));
 	int32 NumStomped = 0;
 
+	/** The server's own progress as a slot, the newest frame it reported run (input heartbeats, tick offset acks): a change at an instant before it would have been sent, so a silence is dated with no other source's state; mapped once, when a source first needs it. */
+	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
+	const bool bVariableFrame = UCadenceSubsystem::IsVariableFrame(World);
+	TOptional<uint64> HeardLocal;
+	auto Coverage = [this, Cadence, bVariableFrame, &HeardLocal](uint64 NewestReal) -> uint64
+	{
+		if (!HeardLocal.IsSet())
+		{
+			const uint64 Heard = (Cadence != nullptr && GCadenceStateMispredictTimeoutUseServerFrames != 0) ? Cadence->GetNewestServerFrameHeard() : TNumericLimits<uint64>::Max();
+			/** Mapped once per heard frame under the variable frame while it lands inside the recorded clocks, which never move (older than the history it would otherwise drift forward with the oldest clock); at or past the newest clock it maps again each judge, since the clocks the client records next can still be at or before it; the fixed tick's mapping follows the tick offset and is redone every time. */
+			if (Heard == TNumericLimits<uint64>::Max())
+			{
+				/** Nothing heard, or cadence.StateCache.MispredictTimeout.UseServerFrames turned off since: no slot, whatever was mapped before. */
+				HeardFrameMapped = TNumericLimits<uint64>::Max();
+				HeardLocalFrame = TNumericLimits<uint64>::Max();
+			}
+			else if (!bVariableFrame || Heard != HeardFrameMapped)
+			{
+				uint64 Mapped = TNumericLimits<uint64>::Max();
+				/** The heard frame is a step, mapped to the newest capture at or before it (the server is known past that instant and no further): the variable frame maps stamps (a step and a fraction), the fixed tick maps the frame as is. */
+				const int64 HeardStamp = bVariableFrame ? UCadenceSubsystem::EncodeStamp(static_cast<int64>(Heard), 0.0) : static_cast<int64>(Heard);
+				if (!MapServerFrameToLocal(HeardStamp, Mapped, /*bAtOrBefore*/ true))
+				{
+					Mapped = TNumericLimits<uint64>::Max();
+				}
+				const bool bInsideClocks = Mapped != TNumericLimits<uint64>::Max() && FrameMetas.HasAny() && Mapped < FrameMetas.Newest();
+				HeardFrameMapped = bInsideClocks ? Heard : TNumericLimits<uint64>::Max();
+				HeardLocalFrame = Mapped;
+			}
+			HeardLocal = HeardLocalFrame;
+		}
+		/** A real state lands in the first capture at or past its instant, so the server is known past the capture before its landing; the landing itself stands only when it is the oldest held. */
+		uint64 Proven = NewestReal;
+		if (NewestReal != TNumericLimits<uint64>::Max())
+		{
+			const int64 LandingOrdinal = CapturePoints.FindOrdinal(NewestReal);
+			if (LandingOrdinal != INDEX_NONE && LandingOrdinal > CapturePoints.Oldest())
+			{
+				Proven = CapturePoints.PointAt(LandingOrdinal - 1)->Frame;
+			}
+		}
+		/** The newer of the two clocks; an unset one (Max) leaves the other. */
+		if (Proven == TNumericLimits<uint64>::Max() || HeardLocal.GetValue() == TNumericLimits<uint64>::Max())
+		{
+			return FMath::Min(Proven, HeardLocal.GetValue());
+		}
+		return FMath::Max(Proven, HeardLocal.GetValue());
+	};
+
+	/** A channel is judged from its last real state, or from the last timeout correction that already stood in for it. */
+	auto ChannelBaseline = [](uint64 RealFrame, uint64 TimeoutCorrectionFrame) { return (TimeoutCorrectionFrame != TNumericLimits<uint64>::Max() && TimeoutCorrectionFrame > RealFrame) ? TimeoutCorrectionFrame : RealFrame; };
+	/** Silence means something only once the server is known past the instant by more than this one's interval for that channel, by another source's real state of that channel or by the frames the server reports run, and that channel's own delivery time has passed. */
+	auto Judged = [&](uint64 Left, uint64 NewestReal, const FRegisteredSource::FArrivalStats& Arrivals)
+	{
+		const uint64 Gap = FMath::Max(Arrivals.GapFrames, MinGap);
+		return HeadFrame > Left + Arrivals.LagFrames + Gap + Margin && NewestReal != TNumericLimits<uint64>::Max() && NewestReal > Left + Gap + Margin;
+	};
+	/** Whether a channel could be judged this frame at all: a run leaves its baseline at the earliest one frame after it, or at the departure remembered for a run still under way (a timeout correction's landing moves the baseline, not the departure), and a channel heard from once has shown no interval. */
+	auto CouldJudge = [&](bool bHas, uint64 Baseline, uint64 LeftSince, uint64 NewestReal, const FRegisteredSource::FArrivalStats& Arrivals)
+	{
+		return bHas && Baseline != TNumericLimits<uint64>::Max() && Arrivals.Count >= 2 && Judged(FMath::Min(Baseline + 1, LeftSince), Coverage(NewestReal), Arrivals);
+	};
+	const uint64 OldestCapture = CapturePoints.OldestFrame();
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
+
 	/** Ids snapshotted: a stomp's report may run code that edits the registry. */
-	TArray<int32, TInlineAllocator<32>> SourceIds;
+	TArray<int32>& SourceIds = SourceIdsScratch;
 	TrackedObjectsById.GenerateKeyArray(SourceIds);
 	for (const int32 SourceId : SourceIds)
 	{
 		FRegisteredSource* Reg = Sources.Find(SourceId);
-		if (Reg == nullptr || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread() || Reg->Source->IsAttached_GameThread())
+		if (Reg == nullptr || !Reg->Source.IsValid())
 		{
 			continue;
 		}
 		const bool bHasSummary = Reg->LastRealSummary.IsSet();
 		const bool bHasOpaque = !Reg->LastRealOpaque.IsEmpty();
+		if (!bHasSummary && !bHasOpaque)
+		{
+			continue;
+		}
+		/** Neither channel could be judged this frame however early its run left, and each baseline's capture is still held, so a later walk finds whatever a run did meanwhile: the compare and the walk wait; a run that ended in these frames is forgotten here as they would forget it. */
+		const uint64 SummaryBase = bHasSummary ? ChannelBaseline(Reg->LastRealSummaryFrame, Reg->LastTimeoutCorrectionSummaryFrame) : TNumericLimits<uint64>::Max();
+		const uint64 OpaqueBase = bHasOpaque ? ChannelBaseline(Reg->LastRealOpaqueFrame, Reg->LastTimeoutCorrectionOpaqueFrame) : TNumericLimits<uint64>::Max();
+		if (GCadenceStateMispredictTimeoutSkipUntilDue != 0 && !CouldJudge(bHasSummary, SummaryBase, Reg->SummaryLeftSince, NewestRealSummaryFrame, Reg->SummaryArrivals) && !CouldJudge(bHasOpaque, OpaqueBase, Reg->OpaqueLeftSince, NewestRealOpaqueFrame, Reg->OpaqueArrivals)
+			&& (!bHasSummary || OldestCapture <= SummaryBase) && (!bHasOpaque || OldestCapture <= OpaqueBase))
+		{
+			/** A departure past the baseline is found again by the walk from the held slots; one before it (the baseline moved to a timeout correction's landing) is not, and stays remembered. */
+			if (Reg->SummaryLeftSince > SummaryBase)
+			{
+				Reg->SummaryLeftSince = TNumericLimits<uint64>::Max();
+			}
+			if (Reg->OpaqueLeftSince > OpaqueBase)
+			{
+				Reg->OpaqueLeftSince = TNumericLimits<uint64>::Max();
+			}
+			continue;
+		}
+		if (!Reg->Source->IsValid_GameThread() || Reg->Source->IsAttached_GameThread())
+		{
+			continue;
+		}
 		const FStateFrameEntry* Live = SlotAtOrdinal(Reg->Ring, LiveOrdinal, LiveFrame);
-		if ((!bHasSummary && !bHasOpaque) || Live == nullptr)
+		if (Live == nullptr)
 		{
 			continue;
 		}
 		/** A source nothing in the replay writes is played back from its landed history and moved by the stock apply at head: there is no prediction to judge. */
-		if (IsPlayedBack(*Reg))
+		if (!Reg->Source->HasPredictedWriteSince_GameThread(OldestRestorable))
 		{
 			continue;
 		}
-
-		/** A channel is judged from its last real state, or from the last assumption that already stood in for it. */
-		auto ChannelBaseline = [](uint64 RealFrame, uint64 AssumedFrame) { return (AssumedFrame != TNumericLimits<uint64>::Max() && AssumedFrame > RealFrame) ? AssumedFrame : RealFrame; };
 		/** The live prediction against the baseline, per channel: a source holding its last real state has nothing to confirm, a channel the live slot already holds real state for is not judged, a summary no predicted code wrote since its baseline is not a client-only change, and a channel heard from once (its spawn) has shown no interval silence could break, which is also what a transform whose replication the server turned off looks like. */
-		const bool bSummaryLeft = bHasSummary && Reg->SummaryArrivals.Count >= 2 && Live->SummaryProvenance == ECadenceProvenance::Predicted && Reg->Source->HasPredictedWriteSince_GameThread(ChannelBaseline(Reg->LastRealSummaryFrame, Reg->LastAssumedSummaryFrame)) && SummaryLeftBaseline(*Reg->Source, Live->State.Summary, Reg->LastRealSummary.GetValue());
+		const bool bSummaryLeft = bHasSummary && Reg->SummaryArrivals.Count >= 2 && Live->SummaryProvenance == ECadenceProvenance::Predicted && Reg->Source->HasPredictedWriteSince_GameThread(ChannelBaseline(Reg->LastRealSummaryFrame, Reg->LastTimeoutCorrectionSummaryFrame)) && SummaryLeftBaseline(*Reg->Source, Live->State.Summary, Reg->LastRealSummary.GetValue());
 		const bool bOpaqueLeft = bHasOpaque && Reg->OpaqueArrivals.Count >= 2 && Live->OpaqueProvenance == ECadenceProvenance::Predicted && !Reg->Source->OpaqueStatesMatch_GameThread(Live->State.Opaque, Reg->LastRealOpaque);
 		/** A channel seen back at its baseline ends its run, whatever the committed captures kept of the return. */
 		if (!bSummaryLeft)
@@ -1797,9 +2272,9 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 			continue;
 		}
 
-		/** Per channel, the first slot after its baseline where the prediction left it: the instant whose server state is missing. A change the last assumption already stood in for is judged from that assumption on. */
-		const uint64 SummaryBaseline = bSummaryLeft ? ChannelBaseline(Reg->LastRealSummaryFrame, Reg->LastAssumedSummaryFrame) : TNumericLimits<uint64>::Max();
-		const uint64 OpaqueBaseline = bOpaqueLeft ? ChannelBaseline(Reg->LastRealOpaqueFrame, Reg->LastAssumedOpaqueFrame) : TNumericLimits<uint64>::Max();
+		/** Per channel, the first slot after its baseline where the prediction left it: the instant whose server state is missing. A change the last timeout correction already stood in for is judged from that correction on. */
+		const uint64 SummaryBaseline = bSummaryLeft ? ChannelBaseline(Reg->LastRealSummaryFrame, Reg->LastTimeoutCorrectionSummaryFrame) : TNumericLimits<uint64>::Max();
+		const uint64 OpaqueBaseline = bOpaqueLeft ? ChannelBaseline(Reg->LastRealOpaqueFrame, Reg->LastTimeoutCorrectionOpaqueFrame) : TNumericLimits<uint64>::Max();
 		const uint64 Baseline = FMath::Min(SummaryBaseline, OpaqueBaseline);
 		/** The captures after the baseline, oldest first and short of the live one; a baseline older than the ring starts at the oldest capture still held. */
 		const int64 FirstOrdinal = CapturePoints.FindOrdinalAtOrPast(Baseline + 1);
@@ -1814,8 +2289,9 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 			{
 				break;
 			}
+			/** A stale slot holds a prediction a coalesced resim never recomputed: it says nothing about the run. */
 			const FStateFrameEntry* Slot = SlotAtOrdinal(Reg->Ring, Ordinal, Frame);
-			if (Slot == nullptr)
+			if (Slot == nullptr || CapturePoints.IsStaleAt(Ordinal))
 			{
 				continue;
 			}
@@ -1846,26 +2322,24 @@ int32 UCadenceStateCacheSubsystem::AssumeUnchangedStates(uint64 HeadFrame)
 		};
 		RememberLeft(bSummaryLeft, LeftSummary, Reg->SummaryLeftSince);
 		RememberLeft(bOpaqueLeft, LeftOpaque, Reg->OpaqueLeftSince);
-		/** Silence means something only once another source has real state of the same channel past the instant by more than this one's interval for that channel, and that channel's own delivery time has passed. */
-		auto Judged = [&](uint64 Left, uint64 NewestReal, const FRegisteredSource::FArrivalStats& Arrivals)
-		{
-			const uint64 Gap = FMath::Max(Arrivals.GapFrames, MinGap);
-			return HeadFrame > Left + Arrivals.LagFrames + Gap + Margin && NewestReal != TNumericLimits<uint64>::Max() && NewestReal > Left + Gap + Margin;
-		};
-		const bool bSummaryCovered = bSummaryLeft && Judged(LeftSummary, NewestRealSummaryFrame, Reg->SummaryArrivals);
-		const bool bOpaqueCovered = bOpaqueLeft && Judged(LeftOpaque, NewestRealOpaqueFrame, Reg->OpaqueArrivals);
+		const uint64 SummaryCoverage = Coverage(NewestRealSummaryFrame);
+		const uint64 OpaqueCoverage = Coverage(NewestRealOpaqueFrame);
+		const bool bSummaryCovered = bSummaryLeft && Judged(LeftSummary, SummaryCoverage, Reg->SummaryArrivals);
+		const bool bOpaqueCovered = bOpaqueLeft && Judged(LeftOpaque, OpaqueCoverage, Reg->OpaqueArrivals);
 		if (!bSummaryCovered && !bOpaqueCovered)
 		{
 			if (GCadenceStateCacheDebugLog != 0)
 			{
-				UE_CADENCE_LOG(Log, "[statecache] unconfirmed %ls: left at summary lf=%llu opaque lf=%llu (baseline lf=%llu), head lf=%llu, lag %llu/%llu gap %llu/%llu margin %llu, newest real summary lf=%lld opaque lf=%lld, %ls%ls: waiting",
+				UE_CADENCE_LOG(Log, "[statecache] unconfirmed %ls: left at summary lf=%llu opaque lf=%llu (baseline lf=%llu), head lf=%llu, lag %llu/%llu gap %llu/%llu margin %llu, newest real summary lf=%lld opaque lf=%lld, server heard lf=%lld, %ls%ls: waiting",
 					*Reg->Source->GetDebugName(), (unsigned long long)LeftSummary, (unsigned long long)LeftOpaque, (unsigned long long)Baseline, (unsigned long long)HeadFrame,
 					(unsigned long long)Reg->SummaryArrivals.LagFrames, (unsigned long long)Reg->OpaqueArrivals.LagFrames, (unsigned long long)Reg->SummaryArrivals.GapFrames, (unsigned long long)Reg->OpaqueArrivals.GapFrames, (unsigned long long)Margin,
-					(long long)NewestRealSummaryFrame, (long long)NewestRealOpaqueFrame, bSummaryLeft ? TEXT("summary left ") : TEXT(""), bOpaqueLeft ? TEXT("opaque left") : TEXT(""));
+					(long long)NewestRealSummaryFrame, (long long)NewestRealOpaqueFrame, (long long)HeardLocal.Get(TNumericLimits<uint64>::Max()), bSummaryLeft ? TEXT("summary left ") : TEXT(""), bOpaqueLeft ? TEXT("opaque left") : TEXT(""));
 			}
 			continue;
 		}
-		if (StompAssumed(SourceId, LiveFrame, bSummaryCovered, bOpaqueCovered, TEXT("unconfirmed change")))
+		/** Each covered channel's last real state lands at the newest capture the server is known past and the resim runs from the older landing, so the frames that produced the change stay as predicted; at the head, with nothing to resim, when the coverage is the head or under cadence.StateCache.MispredictTimeout.Resim 0. */
+		auto Landing = [LiveFrame](bool bCovered, uint64 CoverageFrame) { return bCovered ? ((GCadenceStateMispredictTimeoutResim != 0) ? FMath::Min(CoverageFrame, LiveFrame) : LiveFrame) : TNumericLimits<uint64>::Max(); };
+		if (ApplyMispredictTimeoutCorrection(SourceId, LiveFrame, Landing(bSummaryCovered, SummaryCoverage), Landing(bOpaqueCovered, OpaqueCoverage), TEXT("unconfirmed change")))
 		{
 			++NumStomped;
 		}
@@ -1878,6 +2352,7 @@ void UCadenceStateCacheSubsystem::TakePendingGTResims(TArray<FCadenceGTResimTarg
 	check(IsInGameThread());
 	OutTargets = MoveTemp(PendingGTResims);
 	PendingGTResims.Reset();
+	PendingGTResimIndex.Reset();
 }
 
 void UCadenceStateCacheSubsystem::GetTrackedObjects(TArray<UObject*>& OutObjects) const
@@ -1913,6 +2388,7 @@ void UCadenceStateCacheSubsystem::DiscardPendingGTResims()
 {
 	check(IsInGameThread());
 	PendingGTResims.Reset();
+	PendingGTResimIndex.Reset();
 }
 
 uint64 UCadenceStateCacheSubsystem::GetOldestRestorableFrame(uint64 HeadFrame) const
@@ -1938,15 +2414,16 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 	OutRestored.Reset();
 	OutSkipped.Reset();
 
-	TArray<UObject*> OrderedObjects;
-	GatherTrackedObjectsByDepth(OrderedObjects);
+	/** Snapshotted: a restore can run gameplay that edits the registry and so the order. */
+	RewindScratch = GetOrderedSources();
 	const int64 RewindOrdinal = CapturePoints.FindOrdinal(RewindFrame);
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
 
-	for (UObject* Object : OrderedObjects)
+	for (const FOrderedSource& Entry : RewindScratch)
 	{
-		/** Looked up afresh per object and copied before any callout: a restore can run gameplay that edits the registry. */
-		FRegisteredSource* Reg = FindSource(Object);
-		if (Reg == nullptr)
+		UObject* Object = Entry.Object.Get();
+		FRegisteredSource* Reg = (Object != nullptr) ? Sources.Find(Entry.SourceId) : nullptr;
+		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
 		{
 			continue;
 		}
@@ -1965,7 +2442,7 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 		 * and is played forward from it.
 		 * Any of them keeps the world coherent.
 		 */
-		const bool bPlayedBack = IsPlayedBack(*Reg);
+		const bool bPlayedBack = !Source->HasPredictedWriteSince_GameThread(OldestRestorable);
 		/** The live slot is the stock path's: a played-back source keeps what the head frame left on it. */
 		const FStateFrameEntry* StoredEntry = (bPlayedBack && RewindFrame != LiveSlotFrame) ? FindPlaybackSlot(Reg->Ring, RewindFrame) : SlotAtOrdinal(Reg->Ring, RewindOrdinal, RewindFrame);
 		Reg->PlaybackLandedFrame = (bPlayedBack && StoredEntry != nullptr && IsLandedSlot(*StoredEntry)) ? StoredEntry->Frame : TNumericLimits<uint64>::Max();
@@ -1974,22 +2451,24 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 			OutSkipped.Add(Object);
 			continue;
 		}
-		const FCadenceSourceState Stored = StoredEntry->State;
+		/** Copied before the callouts: a restore can run gameplay that edits the registry and moves the slot. */
+		ScratchSummary = StoredEntry->State.Summary;
+		ScratchOpaque = StoredEntry->State.Opaque;
 
-		if (!Source->RestoreState_GameThread(Stored.Summary))
+		if (!Source->RestoreState_GameThread(ScratchSummary))
 		{
 			OutSkipped.Add(Object);
 			continue;
 		}
 
 		/** Opaque after the transform: a correction carries position, not model state. */
-		Source->LoadOpaqueState_GameThread(Stored.Opaque);
+		Source->LoadOpaqueState_GameThread(ScratchOpaque);
 		Source->OnRewound_GameThread();
 		OutRestored.Add(Object);
 	}
 }
 
-bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes)
+bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes, int64 ServerStamp)
 {
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
 	check(IsInGameThread());
@@ -2019,40 +2498,44 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	}
 	else if (IsOlderThanHistory(LocalFrame))
 	{
-		return CorrectPastHistory(SourceId, *Reg, LocalFrame, nullptr, Bytes);
+		return CorrectPastHistory(SourceId, *Reg, LocalFrame, ServerStamp, nullptr, Bytes);
 	}
 	FStateFrameEntry* Slot = SlotAtOrdinal(Reg->Ring, Ordinal, LocalFrame);
 	if (Slot == nullptr)
 	{
 		/** No cached prediction (warm-up or evicted): the stock path applies it, and it is still the newest real state a later silence is judged against. */
-		const uint64 OldestClearedAssumption = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true);
+		const uint64 OldestClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true);
 		if (Reg->LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealOpaqueFrame)
 		{
-			Reg->LastRealOpaque = TArray<uint8>(Bytes.GetData(), Bytes.Num());
+			Reg->LastRealOpaque.Reset();
+			Reg->LastRealOpaque.Append(Bytes.GetData(), Bytes.Num());
 			Reg->LastRealOpaqueFrame = LocalFrame;
 		}
-		/** An assumption this state cleared had moved the object onto the baseline; with no slot of this frame to replay from, the replay starts at the oldest restored prediction. */
-		if (OldestClearedAssumption != TNumericLimits<uint64>::Max())
+		/** A timeout correction this state cleared had moved the object onto the baseline; with no slot of this frame to resim from, the resim starts at the oldest restored prediction. */
+		if (OldestClearedTimeoutCorrection != TNumericLimits<uint64>::Max())
 		{
 			if (UObject* Tracked = TrackedObjectsById.FindRef(SourceId).Get())
 			{
-				QueueGTResim(Tracked, OldestClearedAssumption);
+				QueueGTResim(Tracked, OldestClearedTimeoutCorrection);
 			}
 		}
 		return false;
 	}
 
-	const bool bMatches = Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Bytes);
+	/** A prediction a coalesced resim stepped over is the forward pass's, not the resim's: the state is applied as a mismatch and not counted as a compare. */
+	const bool bStale = CapturePoints.IsStaleAt(Ordinal);
+	const bool bMatches = !bStale && Reg->Source->OpaqueStatesMatch_GameThread(Slot->State.Opaque, Bytes);
 	/** A repeat of real bytes compares the server with itself, not with the prediction they replaced. */
-	if (Slot->OpaqueProvenance == ECadenceProvenance::Predicted)
+	if (Slot->OpaqueProvenance == ECadenceProvenance::Predicted && !bStale)
 	{
 		++Counters.NumOpaqueCompares;
 		Counters.NumOpaqueMismatches += bMatches ? 0 : 1;
 	}
-	const bool bClearedAssumed = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true) != TNumericLimits<uint64>::Max();
+	const bool bClearedTimeoutCorrection = NoteRealArrival(*Reg, LocalFrame, /*bOpaque*/ true) != TNumericLimits<uint64>::Max();
 	if (Reg->LastRealOpaqueFrame == TNumericLimits<uint64>::Max() || LocalFrame >= Reg->LastRealOpaqueFrame)
 	{
-		Reg->LastRealOpaque = TArray<uint8>(Bytes.GetData(), Bytes.Num());
+		Reg->LastRealOpaque.Reset();
+		Reg->LastRealOpaque.Append(Bytes.GetData(), Bytes.Num());
 		Reg->LastRealOpaqueFrame = LocalFrame;
 	}
 	/** Broadcast once this function is done with Reg and Slot, so a listener may change the registry. */
@@ -2077,31 +2560,46 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeOpaqueState(const UObje
 	/** A mismatch already recorded for the slot stands until a resim consumes it: a repeat of the same server state compares equal to itself, not to the prediction it replaced. */
 	const bool bMismatchStands = Slot->OpaqueProvenance != ECadenceProvenance::Predicted && !Slot->bOpaqueMatched;
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
-	Slot->State.Opaque = TArray<uint8>(Bytes.GetData(), Bytes.Num());
+	Slot->State.Opaque.Reset();
+	Slot->State.Opaque.Append(Bytes.GetData(), Bytes.Num());
 	/** The opaque state reaches a client with the <predicts> payload alone. */
 	Slot->OpaqueProvenance = ECadenceProvenance::Payload;
 	Slot->bOpaqueMatched = bMatches && !bMismatchStands;
 	Slot->PredictedOpaque.Reset();
-	CapturePoints.CommitAt(Ordinal);
+	CapturePoints.CommitBoundaryAt(Ordinal);
+	NoteLandingLag(CapturePoints.PointAt(Ordinal)->Frame);
 
 	if (GCadenceStateCacheDebugLog != 0)
 	{
 		UE_CADENCE_LOG(Log, "[statecache] %ls opaque state for '%ls' at lf=%llu", bMatches ? TEXT("CONFIRMED") : TEXT("MISPREDICT"), *Reg->Source->GetDebugName(), LocalFrame);
 	}
 
-	const bool bResimAlways = UCadenceSubsystem::IsVariableFrame(GetWorld()) && UCadenceSubsystem::IsVariableFrameResimAlways();
-	/** An assumption this state clears had moved the object onto the baseline; the replay from here puts it back on the restored prediction. */
-	if (!bMatches || bResimAlways || bClearedAssumed)
+	const bool bResimAlways = UCadenceSubsystem::IsVariableFrame(GetWorld()) && UCadenceSubsystem::IsVariableFrameResimAlways(GetWorld());
+	/** A timeout correction this state clears had moved the object onto the baseline; the resim from here puts it back on the restored prediction. */
+	if (!bMatches || bResimAlways || bClearedTimeoutCorrection)
 	{
 		if (UObject* Tracked = TrackedObjectsById.FindRef(SourceId).Get())
 		{
-			QueueGTResim(Tracked, LocalFrame);
+			/** A payload in a capture a coalesced resim stepped over rewinds from the recomputed capture before it; with none held, or none this source has a slot at, it waits in its slot for the next. */
+			uint64 RewindFrame = LocalFrame;
+			if (bStale)
+			{
+				const int64 FreshOrdinal = FreshOrdinalAtOrBefore(Ordinal);
+				if (FreshOrdinal == INDEX_NONE || SlotAtOrdinal(Reg->Ring, FreshOrdinal, CapturePoints.PointAt(FreshOrdinal)->Frame) == nullptr)
+				{
+					/** Nothing to resim from: declined, so the stock write applies the bytes at the head now, while the slot keeps them for the next state. */
+					++Counters.NumRewindsSkippedStaleHistory;
+					return false;
+				}
+				RewindFrame = CapturePoints.PointAt(FreshOrdinal)->Frame;
+			}
+			QueueGTResim(Tracked, RewindFrame, /*bReplaysInput*/ false, /*bLandsLater*/ bStale);
 		}
 	}
 	return true;
 }
 
-bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame) const
+bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame, bool bAtOrBefore) const
 {
 	check(IsInGameThread());
 
@@ -2115,6 +2613,12 @@ bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint6
 		if (!FrameMetas.HasAny())
 		{
 			return false;
+		}
+		/** The same frame mapped again under the same clocks, as a batch of states from one server frame is: the last answer stands; the at-or-before mapping, asked once per judge, is not kept. */
+		if (!bAtOrBefore && ServerFrame == MappedServerFrame && FrameMetas.Newest() == MappedNewestClock)
+		{
+			OutLocalFrame = MappedLocalFrame;
+			return true;
 		}
 
 		/** The server's instant in steps: its step plus the fraction of the next step its game thread had run. */
@@ -2130,6 +2634,15 @@ bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint6
 
 		/** The earliest slot at or past the server's instant, found by bisection since slot instants grow with the frame; a slot without a stamp counts as before the instant. */
 		const uint64 Newest = FrameMetas.Newest();
+		auto Answer = [this, ServerFrame, bAtOrBefore](uint64 LocalFrame, uint64& Out)
+		{
+			if (bAtOrBefore)
+			{
+				Out = LocalFrame;
+				return true;
+			}
+			return RememberMapping(ServerFrame, LocalFrame, Out);
+		};
 		auto InstantOf = [this, StepSeconds](uint64 Frame, double& OutInstant)
 		{
 			const FCadenceFrameMeta* Meta = FrameMetas.Find(Frame);
@@ -2158,6 +2671,17 @@ bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint6
 		double FoundInstant = 0.0;
 		if (Low <= Newest && InstantOf(Low, FoundInstant) && FoundInstant >= ServerInstant)
 		{
+			/** At or before: the newest clock not past the instant, the frame before the one found when a clock is held for it, the one found when it sits at the instant itself. */
+			if (bAtOrBefore && FoundInstant > ServerInstant)
+			{
+				double HeldInstant = 0.0;
+				if (Low == 0 || !InstantOf(Low - 1, HeldInstant))
+				{
+					return false;
+				}
+				OutLocalFrame = Low - 1;
+				return true;
+			}
 			/** The oldest stamped clock answers for the frame before it alone: an instant further back than that frame's length belongs to a frame no longer held, which lands nowhere and corrects the head. */
 			double BeforeInstant = 0.0;
 			const bool bFirstStamped = (Low == 0) || !InstantOf(Low - 1, BeforeInstant);
@@ -2170,18 +2694,16 @@ bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint6
 				{
 					return false;
 				}
-				OutLocalFrame = Low - 1;
-				return true;
+				return Answer(Low - 1, OutLocalFrame);
 			}
-			OutLocalFrame = Low;
-			return true;
+			/** Frames that share the instant (a dispatch cap left them no time) hold the same state: the oldest of them, the first whose clock reached the instant, answers, so the later ones stay inside the resim rather than at the head slot. */
+			return Answer(Low, OutLocalFrame);
 		}
 		/** Past every recorded slot: the live one is the first that can hold it, once the clocks carry stamps at all. */
 		double NewestInstant = 0.0;
 		if (InstantOf(Newest, NewestInstant))
 		{
-			OutLocalFrame = Newest + 1;
-			return true;
+			return Answer(bAtOrBefore ? Newest : Newest + 1, OutLocalFrame);
 		}
 		return false;
 	}
@@ -2202,6 +2724,15 @@ bool UCadenceStateCacheSubsystem::MapServerFrameToLocal(int64 ServerFrame, uint6
 	return true;
 }
 
+bool UCadenceStateCacheSubsystem::RememberMapping(int64 ServerFrame, uint64 LocalFrame, uint64& OutLocalFrame) const
+{
+	MappedServerFrame = ServerFrame;
+	MappedLocalFrame = LocalFrame;
+	MappedNewestClock = FrameMetas.Newest();
+	OutLocalFrame = LocalFrame;
+	return true;
+}
+
 const FCadenceFrameMeta* UCadenceStateCacheSubsystem::FindFrameMeta(uint64 Frame) const
 {
 	return FrameMetas.Find(Frame);
@@ -2216,13 +2747,20 @@ void UCadenceStateCacheSubsystem::SetFrameMeta(uint64 Frame, const FCadenceFrame
 		FrameMetas.SetCapacity(GetFrameRecordCapacity());
 	}
 
-	/** A state consumed before the frame's clock was written stays noted. */
+	/** A state consumed, or an input edge noted, before the frame's clock was written stays noted. */
 	const FCadenceFrameMeta* Held = FrameMetas.Find(Frame);
 	const int64 KeptAuthoritativeStamp = Held ? Held->AuthoritativeStamp : static_cast<int64>(INDEX_NONE);
+	const FCadenceInputEdgeMarks KeptInputEdges = Held != nullptr ? Held->InputEdges : FCadenceInputEdgeMarks();
 	FCadenceFrameMeta& Meta = FrameMetas.Claim(Frame);
 	Meta = InMeta;
 	Meta.Frame = Frame;
 	Meta.AuthoritativeStamp = KeptAuthoritativeStamp;
+	Meta.InputEdges = KeptInputEdges;
+	if (const FCadenceInputEdgeMarks* Pending = PendingInputEdges.Find(Frame))
+	{
+		Meta.InputEdges.Merge(*Pending);
+		PendingInputEdges.Remove(Frame);
+	}
 }
 
 void UCadenceStateCacheSubsystem::ShiftFrameStamps(int64 Delta)
@@ -2232,6 +2770,10 @@ void UCadenceStateCacheSubsystem::ShiftFrameStamps(int64 Delta)
 	{
 		return;
 	}
+	MappedServerFrame = INDEX_NONE;
+	/** The heard frame's slot was mapped under the clocks before the shift: it maps again under the new ones. */
+	HeardFrameMapped = TNumericLimits<uint64>::Max();
+	HeardLocalFrame = TNumericLimits<uint64>::Max();
 	/** The offset re-labels the local timeline: the clocks and the stamps noted on it move together, so what was recorded keeps its relations and only a new arrival maps by the new offset. */
 	auto Shifted = [Delta](int64 Encoded)
 	{
@@ -2304,13 +2846,22 @@ void UCadenceStateCacheSubsystem::NoteAuthoritativeStamp(const UObject* Object, 
 	}
 }
 
-void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps) const
+void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps, TArray<bool>* OutAlignsNothing) const
 {
 	check(IsInGameThread());
 	OutObjects.Reset();
 	if (OutStamps != nullptr)
 	{
 		OutStamps->Reset();
+	}
+	if (OutAlignsNothing != nullptr)
+	{
+		OutAlignsNothing->Reset();
+	}
+	const int64 Ordinal = CapturePoints.FindOrdinal(Frame);
+	if (Ordinal == INDEX_NONE)
+	{
+		return;
 	}
 
 	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
@@ -2322,13 +2873,18 @@ void UCadenceStateCacheSubsystem::GetAuthoritativeObjectsAtFrame(uint64 Frame, T
 			continue;
 		}
 
-		const FStateFrameEntry* Slot = FindSlot(Reg->Ring, Frame);
+		const FStateFrameEntry* Slot = SlotAtOrdinal(const_cast<FSourceRing&>(Reg->Ring), Ordinal, Frame);
 		if (Slot != nullptr && (Slot->SummaryProvenance != ECadenceProvenance::Predicted || Slot->OpaqueProvenance != ECadenceProvenance::Predicted))
 		{
 			OutObjects.Add(Object);
 			if (OutStamps != nullptr)
 			{
 				OutStamps->Add(Slot->AuthoritativeStamp);
+			}
+			if (OutAlignsNothing != nullptr)
+			{
+				/** A timeout-corrected summary, or a timeout-corrected opaque state beside a predicted summary, was written at the slot's instant: no server instant to align from. */
+				OutAlignsNothing->Add(Slot->SummaryProvenance == ECadenceProvenance::TimeoutCorrected || (Slot->SummaryProvenance == ECadenceProvenance::Predicted && Slot->OpaqueProvenance == ECadenceProvenance::TimeoutCorrected));
 			}
 		}
 	}
@@ -2339,15 +2895,21 @@ void UCadenceStateCacheSubsystem::SavePredictedOpaqueForAlignment(uint64 Frame, 
 	LLM_SCOPE_BYTAG(Cadence_StateCache);
 	check(IsInGameThread());
 	AlignedOpaques.Reset();
-	for (const TPair<int32, TWeakObjectPtr<UObject>>& Pair : TrackedObjectsById)
+	const int64 Ordinal = CapturePoints.FindOrdinal(Frame);
+	if (Ordinal == INDEX_NONE)
 	{
-		UObject* Object = Pair.Value.Get();
-		const FRegisteredSource* Reg = Sources.Find(Pair.Key);
-		if (Object == nullptr || Reg == nullptr || !MovedObjects.Contains(Object))
+		return;
+	}
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
+	for (UObject* Object : MovedObjects)
+	{
+		const int32 SourceId = FindSourceIdForObject(Object);
+		const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+		if (Reg == nullptr || !Reg->bTracked)
 		{
 			continue;
 		}
-		const FStateFrameEntry* SlotPtr = FindSlot(Reg->Ring, Frame);
+		const FStateFrameEntry* SlotPtr = SlotAtOrdinal(const_cast<FSourceRing&>(Reg->Ring), Ordinal, Frame);
 		if (SlotPtr == nullptr)
 		{
 			continue;
@@ -2362,18 +2924,18 @@ void UCadenceStateCacheSubsystem::SavePredictedOpaqueForAlignment(uint64 Frame, 
 		 * A played-back source holds its landed history, which the step never writes:
 		 * the slot's own capture stays off it.
 		 */
-		if (Reg->Source.IsValid() && IsPlayedBack(*Reg))
+		if (Reg->Source.IsValid() && !Reg->Source->HasPredictedWriteSince_GameThread(OldestRestorable))
 		{
 			continue;
 		}
-		/** After the rewind the object holds the slot, which is the client's prediction wherever the server sent nothing. */
+		/** After the rewind the object holds the slot, which is the client's prediction wherever the server sent nothing; a timeout-corrected state stands at the slot's instant as the prediction does, so both go back after the step and only a received state is moved by it. */
 		FAlignedOpaque Kept;
 		Kept.Object = Object;
-		if (Slot.SummaryProvenance == ECadenceProvenance::Predicted)
+		if (!IsLandedSlot(Slot))
 		{
 			Kept.Summary = Slot.State.Summary;
 		}
-		if (Slot.OpaqueProvenance == ECadenceProvenance::Predicted && !Slot.State.Opaque.IsEmpty())
+		if ((Slot.OpaqueProvenance == ECadenceProvenance::Predicted || Slot.OpaqueProvenance == ECadenceProvenance::TimeoutCorrected) && !Slot.State.Opaque.IsEmpty())
 		{
 			Kept.Opaque = Slot.State.Opaque;
 		}
@@ -2420,11 +2982,12 @@ bool UCadenceStateCacheSubsystem::ReadAuthoritativeSlot(const UObject* Object, u
 	}
 	const FStateFrameEntry& Slot = *SlotPtr;
 	OutSlot.bSummaryAuthoritative = Slot.SummaryProvenance != ECadenceProvenance::Predicted;
+	OutSlot.bSummaryDiverged = Slot.bSummaryDiverged;
 	OutSlot.bOpaqueAuthoritative = Slot.OpaqueProvenance != ECadenceProvenance::Predicted;
 	OutSlot.bOpaqueMatched = Slot.bOpaqueMatched;
 	OutSlot.PredictedSummary = Slot.PredictedSummary;
 	OutSlot.AuthoritativeStamp = Slot.AuthoritativeStamp;
-	OutSlot.bAssumed = Slot.SummaryProvenance == ECadenceProvenance::Assumed || Slot.OpaqueProvenance == ECadenceProvenance::Assumed;
+	OutSlot.bTimeoutCorrected = Slot.SummaryProvenance == ECadenceProvenance::TimeoutCorrected || Slot.OpaqueProvenance == ECadenceProvenance::TimeoutCorrected;
 	OutSlot.ComparedFields = Reg->Source.IsValid() ? Reg->Source->GetComparedFields() : ECadenceStateFields::None;
 	return true;
 }
@@ -2515,6 +3078,28 @@ void UCadenceStateCacheSubsystem::RestorePredictedAtFrame(uint64 Frame, TConstAr
 }
 
 bool UCadenceStateCacheSubsystem::ReadOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const
+{
+	check(IsInGameThread());
+
+	const FRegisteredSource* Reg = Sources.Find(FindSourceIdForObject(Object));
+	/** A capture a coalesced resim stepped over holds the forward pass's bytes: the recomputed capture before it is the prediction to merge with. */
+	uint64 ReadFrame = LocalFrame;
+	const int64 Ordinal = CapturePoints.FindLandingOrdinal(LocalFrame);
+	if (Ordinal != INDEX_NONE && CapturePoints.IsStaleAt(Ordinal))
+	{
+		const int64 FreshOrdinal = FreshOrdinalAtOrBefore(Ordinal);
+		ReadFrame = (FreshOrdinal != INDEX_NONE) ? CapturePoints.PointAt(FreshOrdinal)->Frame : LocalFrame;
+	}
+	const FCadenceSourceState* Entry = Reg ? ReadEntry(Reg->Ring, ReadFrame) : nullptr;
+	if (Entry == nullptr)
+	{
+		return false;
+	}
+	OutBytes = Entry->Opaque;
+	return true;
+}
+
+bool UCadenceStateCacheSubsystem::ReadRecordedOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const
 {
 	check(IsInGameThread());
 
@@ -2670,7 +3255,7 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		{
 			if (Reg.bVisualErrorActive)
 			{
-				Reg.bVisualErrorActive = false;
+				SetVisualErrorActive(Reg, false);
 				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
 			}
 			UE_CLOGF(bLog && bSnap, LogCadence, Log, "[%ls] RenderSmoothing '%ls': SNAP, a jump of %.1f cm %.1f deg (with %.1f cm still fading) exceeds MaxErrorCm %.0f",
@@ -2688,7 +3273,7 @@ void UCadenceStateCacheSubsystem::EndVisualCorrection()
 		Reg.VisualErrorTranslation = Translation;
 		Reg.VisualErrorRotation = Rotation;
 		Reg.VisualErrorAge = 0.0;
-		Reg.bVisualErrorActive = true;
+		SetVisualErrorActive(Reg, true);
 		Reg.Source->SetVisualOffset_GameThread(&Translation, &Rotation);
 		UE_CLOGF(bLog, LogCadence, Log, "[%ls] RenderSmoothing '%ls': correction jump %.1f cm %.1f deg, added to %.1f cm still fading, now showing an offset of %.1f cm %.1f deg that fades over %.2f s",
 			*GetNameSafe(GetWorld()), *Reg.Source->GetDebugName(), JumpCm, JumpDeg, PriorCm, Distance, AngleDeg, FadeSeconds);
@@ -2714,6 +3299,10 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 	const double MinErrorDeg = GCadenceRenderSmoothingMinErrorDeg;
 	const bool bLogEveryFrame = GCadenceRenderSmoothingDebugLog >= 2;
 	const bool bDraw = GCadenceRenderSmoothingDebugDraw != 0;
+	if (NumVisualOffsetsActive <= 0)
+	{
+		return;
+	}
 
 	for (TPair<int32, FRegisteredSource>& Pair : Sources)
 	{
@@ -2731,7 +3320,7 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 		const FQuat Rotation = FQuat::Slerp(FQuat::Identity, Reg.VisualErrorRotation, RemainingAngular).GetNormalized();
 		if (!bEnabled || !bSourceValid || (Remaining <= 0.0 && RemainingAngular <= 0.0) || (Translation.Size() < MinErrorCm && QuatAngleDegrees(Rotation) < MinErrorDeg))
 		{
-			Reg.bVisualErrorActive = false;
+			SetVisualErrorActive(Reg, false);
 			if (bSourceValid)
 			{
 				Reg.Source->SetVisualOffset_GameThread(nullptr, nullptr);
@@ -2771,35 +3360,37 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 	{
 		return;
 	}
+	/** The sources whose slot here the pass below settles: written from the resim's state, kept as the server's, or played back. */
+	TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<64>> SettledSources;
+	const uint64 OldestRestorable = OldestRestorableFrameHeld();
 
 	/** Driven by caller's replay set (rewind-restored objects), not every tracked source. */
 	for (UObject* Object : Objects)
 	{
 		const int32 SourceId = FindSourceIdForObject(Object);
-		const FRegisteredSource* Reg = FindSource(Object);
-		if (Reg == nullptr)
+		FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
 		{
 			continue;
 		}
 
 		/** Held by value and the slot re-found after each callout: the source's code can edit the registry. */
 		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
-		const FStateFrameEntry* Slot = SlotAtOrdinal(Sources.FindChecked(SourceId).Ring, Ordinal, Frame);
+		FStateFrameEntry* Slot = SlotAtOrdinal(Reg->Ring, Ordinal, Frame);
 
 		/**
 		 * A source nothing in the replay writes, server driven or driven by local code outside the replay:
 		 * play its landed history back and keep the ring as it is.
 		 * The replay visits frames in order, so the latest landed frame it passed stands until a later one lands.
 		 */
-		if (IsPlayedBack(*Reg))
+		if (!Source->HasPredictedWriteSince_GameThread(OldestRestorable))
 		{
-			FRegisteredSource& Current = Sources.FindChecked(SourceId);
 			/** The live slot is the stock path's: a played-back source keeps what the head frame left on it. */
 			const FStateFrameEntry* Landed = (Frame == LiveSlotFrame || (Slot != nullptr && IsLandedSlot(*Slot))) ? Slot
-				: ((Current.PlaybackLandedFrame != TNumericLimits<uint64>::Max()) ? FindSlot(Current.Ring, Current.PlaybackLandedFrame) : nullptr);
+				: ((Reg->PlaybackLandedFrame != TNumericLimits<uint64>::Max()) ? FindSlot(Reg->Ring, Reg->PlaybackLandedFrame) : nullptr);
 			if (Landed != nullptr && IsLandedSlot(*Landed))
 			{
-				Current.PlaybackLandedFrame = Landed->Frame;
+				Reg->PlaybackLandedFrame = Landed->Frame;
 			}
 			else
 			{
@@ -2809,11 +3400,13 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 			{
 				continue;
 			}
-			const FCadenceSourceState Recorded = Landed->State;
-			Source->LoadOpaqueState_GameThread(Recorded.Opaque);
-			if (Source->RestoreState_GameThread(Recorded.Summary))
+			ScratchSummary = Landed->State.Summary;
+			ScratchOpaque = Landed->State.Opaque;
+			Source->LoadOpaqueState_GameThread(ScratchOpaque);
+			if (Source->RestoreState_GameThread(ScratchSummary))
 			{
 				Source->OnRewound_GameThread();
+				SettledSources.Add(SourceId);
 			}
 			continue;
 		}
@@ -2823,7 +3416,7 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 			/** The server's opaque state replaces what the replay derived, so later frames continue from it. A summary the server did not correct is the replay's. */
 			const bool bSummaryAuthoritative = Slot->SummaryProvenance != ECadenceProvenance::Predicted;
 			const FCadenceBodyState AuthoritativeSummary = Slot->State.Summary;
-			const TArray<uint8> AuthoritativeOpaque = Slot->State.Opaque;
+			ScratchOpaque = Slot->State.Opaque;
 			FCadenceBodyState ReplayedSummary;
 			const bool bReadReplayedSummary = !bSummaryAuthoritative && Source->ReadState_GameThread(ReplayedSummary);
 			if (FRegisteredSource* Current = Sources.Find(SourceId))
@@ -2834,12 +3427,14 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 				}
 			}
 
-			Source->LoadOpaqueState_GameThread(AuthoritativeOpaque);
-			if (bSummaryAuthoritative)
-			{
-				Source->RestoreState_GameThread(AuthoritativeSummary);
-			}
+			Source->LoadOpaqueState_GameThread(ScratchOpaque);
+			const bool bRestoredSummary = bSummaryAuthoritative && Source->RestoreState_GameThread(AuthoritativeSummary);
 			Source->OnRewound_GameThread();
+			/** Settled only by a restore that took: a source that could not take the slot's state leaves the point stale, so a landing there rewinds from a fresh capture. */
+			if (bRestoredSummary || bReadReplayedSummary)
+			{
+				SettledSources.Add(SourceId);
+			}
 			continue;
 		}
 
@@ -2847,33 +3442,51 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 		{
 			/** The server's summary stays; the replay's own opaque state is kept, as a transform correction knows nothing of it. */
 			const FCadenceBodyState Authoritative = Slot->State.Summary;
-			TArray<uint8> ReplayedOpaque;
-			Source->SaveOpaqueState_GameThread(ReplayedOpaque);
+			ScratchOpaque.Reset();
+			Source->SaveOpaqueState_GameThread(ScratchOpaque);
 			if (FRegisteredSource* Current = Sources.Find(SourceId))
 			{
 				if (FStateFrameEntry* CurrentSlot = SlotAtOrdinal(Current->Ring, Ordinal, Frame))
 				{
-					CurrentSlot->State.Opaque = MoveTemp(ReplayedOpaque);
+					CurrentSlot->State.Opaque = ScratchOpaque;
 				}
 			}
 
 			if (Source->RestoreState_GameThread(Authoritative))
 			{
 				Source->OnRewound_GameThread();
+				SettledSources.Add(SourceId);
 			}
 			continue;
 		}
 
 		/** Full state (opaque blob): deeper resim must rewind internal state, not original forward-pass state. */
-		FCadenceSourceState State;
-		if (Source->ReadState_GameThread(State.Summary))
+		ScratchSummary = FCadenceBodyState();
+		if (Source->ReadState_GameThread(ScratchSummary))
 		{
-			Source->SaveOpaqueState_GameThread(State.Opaque);
+			ScratchOpaque.Reset();
+			Source->SaveOpaqueState_GameThread(ScratchOpaque);
 			if (FRegisteredSource* Current = Sources.Find(SourceId))
 			{
-				WriteSlotAtOrdinal(Current->Ring, Ordinal, Frame, State);
+				WriteSlotAtOrdinal(Current->Ring, Ordinal, Frame, ScratchSummary, ScratchOpaque);
+				SettledSources.Add(SourceId);
 			}
 		}
+	}
+
+	/** Fresh again only when every tracked source with a slot here was settled: a source the resim set left out, or whose state could not be read, leaves the point stale, so a landing there still rewinds from a fresh capture rather than trusting what no resim recomputed. */
+	bool bAllSettled = true;
+	for (TPair<int32, FRegisteredSource>& Pair : Sources)
+	{
+		if (Pair.Value.bTracked && SlotAtOrdinal(Pair.Value.Ring, Ordinal, Frame) != nullptr && !SettledSources.Contains(Pair.Key))
+		{
+			bAllSettled = false;
+			break;
+		}
+	}
+	if (bAllSettled)
+	{
+		CapturePoints.MarkStaleAt(Ordinal, false);
 	}
 }
 
@@ -2909,11 +3522,12 @@ void UCadenceStateCacheSubsystem::GetPhysicsBodies(TConstArrayView<UObject*> Obj
 {
 	OutBodies.Reset();
 	TArray<FBodyInstance*> SourceBodies;
+	TSet<FBodyInstance*, DefaultKeyFuncs<FBodyInstance*>, TInlineSetAllocator<64>> Seen;
 	for (const UObject* Object : Objects)
 	{
 		const int32 SourceId = FindSourceIdForObject(Object);
-		const FRegisteredSource* Reg = (SourceId != INDEX_NONE && TrackedObjectsById.Contains(SourceId)) ? Sources.Find(SourceId) : nullptr;
-		if (Reg == nullptr || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
+		const FRegisteredSource* Reg = (SourceId != INDEX_NONE) ? Sources.Find(SourceId) : nullptr;
+		if (Reg == nullptr || !Reg->bTracked || !Reg->Source.IsValid() || !Reg->Source->IsValid_GameThread())
 		{
 			continue;
 		}
@@ -2922,9 +3536,14 @@ void UCadenceStateCacheSubsystem::GetPhysicsBodies(TConstArrayView<UObject*> Obj
 		Reg->Source->GetPhysicsBodies_GameThread(SourceBodies);
 		for (FBodyInstance* Body : SourceBodies)
 		{
+			bool bAlreadySeen = false;
 			if (Body != nullptr)
 			{
-				OutBodies.AddUnique(Body);
+				Seen.Add(Body, &bAlreadySeen);
+			}
+			if (Body != nullptr && !bAlreadySeen)
+			{
+				OutBodies.Add(Body);
 			}
 		}
 	}
@@ -2957,9 +3576,16 @@ int32 UCadenceStateCacheSubsystem::QueueResimForDriver(const APlayerState* Drive
 	}
 
 	/** The capture at or before the input's frame: the replay from it re-runs that frame with the real input, so a frame between two captures replays from the one before. */
-	const int64 Ordinal = CapturePoints.FindOrdinalAtOrBefore(LocalFrame);
+	int64 Ordinal = CapturePoints.FindOrdinalAtOrBefore(LocalFrame);
 	if (Ordinal == INDEX_NONE)
 	{
+		return NumQueued;
+	}
+	/** A capture a coalesced resim stepped over holds the forward pass's prediction: the resim starts from the recomputed one before it, and the input waits for the next state when none is held. */
+	Ordinal = FreshOrdinalAtOrBefore(Ordinal);
+	if (Ordinal == INDEX_NONE)
+	{
+		++Counters.NumRewindsSkippedStaleHistory;
 		return NumQueued;
 	}
 	const uint64 CaptureFrame = CapturePoints.PointAt(Ordinal)->Frame;

@@ -35,8 +35,8 @@ struct FCadenceCorrectionReport
 	bool bOpaqueMatched = false;
 	/** Past the state cache's thresholds (or, for opaque state, not matching), before ResimAlways or ForceMispredict force a resim anyway. */
 	bool bAboveThreshold = false;
-	/** The authoritative state was the source's last real state assumed to have held, applied at the head once its change went unconfirmed; nothing arrived. */
-	bool bAssumed = false;
+	/** The authoritative state was the source's last real state copied in by the misprediction timeout, applied at the head once its change went unconfirmed; nothing arrived. */
+	bool bTimeoutCorrected = false;
 	/** Dropped before the compare, for the reason named: the errors are 0 and nothing was judged. */
 	ECadenceDroppedArrival Dropped = ECadenceDroppedArrival::None;
 };
@@ -62,7 +62,7 @@ struct FCadenceResimReport
 	int32 NumTargets = 0;
 	/** Wall-clock time the rewind, partial step and replay took. */
 	double CpuSeconds = 0.0;
-	/** True when the aligned server state lay within SkipResimWithinCm, SkipResimWithinDeg and SkipResimWithinScale of the prediction and the client went back to its head. */
+	/** True when the aligned server state lay within cadence.Resim.SkipWithinCm, SkipWithinDeg and SkipWithinScale of the prediction and the client went back to its head. */
 	bool bSkipped = false;
 	/** Per tracked object, what the resim moved its head pose by: the correction seen without render smoothing. */
 	TArray<FCadenceHeadCorrection> HeadCorrections;

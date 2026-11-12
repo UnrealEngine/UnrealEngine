@@ -170,6 +170,17 @@ public:
 	UE_API bool ResimulateFrame(uint64 CadenceFrame, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter);
 
 	/**
+	 * Executes the recorded delegates of FirstFrame..LastFrame as one dispatch, each binding once, as a server frame spanning those
+	 * frames would have fired them: every edge (Started, Completed, Canceled) the frames hold with its recorded value, a level
+	 * (Triggered, Ongoing) with the mean value of the recorded frames weighted by FrameWeights (a frame's dt, zero included; a frame
+	 * without a record is left out, a recorded frame without the binding's event weighs as zero level, a frame's repeated level event
+	 * counts once with its last value), an amount IsCumulative accepts summed, a button held whole. Bindings fire in the order they
+	 * were first recorded.
+	 * The caller keeps a press or a release at the first frame of a range. Returns true when any frame of the range is in the buffer.
+	 */
+	UE_API bool ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative);
+
+	/**
 	 * Replays each buffered frame with CadenceFrame >= FirstCadenceFrame, with the oldest frame
 	 * first. Use this when a resimulation runs all frames from the rewind point to the present.
 	 *

@@ -123,6 +123,17 @@ private:
 	UPROPERTY(Replicated)
 	FCadenceInputSubscriptionArray InputSubscriptions;
 
+	/** Server: the newest step (variable frame) or frame (fixed tick) it had produced when it last published its progress, the full 64-bit count; the client's state cache dates silence by it when nothing else arrives. */
+	UPROPERTY(ReplicatedUsing = OnRep_ServerProgressFrame)
+	uint64 ServerProgressFrame = 0;
+	float ServerProgressCountdown = 0.0f;
+
+	UFUNCTION()
+	void OnRep_ServerProgressFrame();
+
+	/** Server: ServerProgressFrame every cadence.Progress.PublishIntervalTime, read before this frame's steps so it never claims a state not yet produced. */
+	void ServerPublishProgress(float DeltaSeconds);
+
 	/** Server: bound-check, sanitise and land one received action window. */
 	void ServerReceiveInputWindow(APlayerController* PC, int32 SourcePlayerId, const UInputAction* Action, const TArray<FCadenceNetInputEntry>& Entries);
 

@@ -21,6 +21,8 @@ namespace UnrealBuildTool.Rules
 					"Cadence",
 					/** CadencePlayerInput, which Cadence records and replays. */
 					"CadenceInput",
+					/** The solver the fixture waits out under p.AsyncPhysicsBlockMode 2. */
+					"Chaos",
 					"EnhancedInput",
 					"InputCore",
 					"VerseNative",

@@ -202,9 +202,46 @@ FCadencePredictsVarStateSource::FCadencePredictsVarStateSource(UObject& InObject
 		Offsets.Add(StateSize);
 		StateSize += UE::CadenceSceneGraph::Private::GetCapturedSize(*Property);
 	}
+	ServerKnown.Init(false, Vars.Num());
 }
 
-bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields)
+void FCadencePredictsVarStateSource::FillUnknownVarsFromLive(const UObject& Live)
+{
+	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+	{
+		if (!ServerKnown[VarIndex])
+		{
+			UE::CadenceSceneGraph::Private::CaptureValue(*Vars[VarIndex], Vars[VarIndex]->ContainerPtrToValuePtr<void>(&Live), ServerState.GetData() + Offsets[VarIndex]);
+		}
+	}
+}
+
+void FCadencePredictsVarStateSource::NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields)
+{
+	using namespace UE::CadenceSceneGraph::Private;
+	const UObject* Live = Object.Get();
+	if (Live == nullptr)
+	{
+		return;
+	}
+	if (ServerState.Num() != StateSize)
+	{
+		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
+		ServerState.SetNumZeroed(StateSize);
+		FillUnknownVarsFromLive(*Live);
+	}
+	for (const FPredictsReceivedField& Field : Fields)
+	{
+		const int32 VarIndex = Vars.IndexOfByKey(Field.Property);
+		if (VarIndex != INDEX_NONE && Field.Value != nullptr)
+		{
+			CaptureValue(*Vars[VarIndex], Field.Value, ServerState.GetData() + Offsets[VarIndex]);
+			ServerKnown[VarIndex] = true;
+		}
+	}
+}
+
+bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields, int64 ServerStamp)
 {
 	using namespace UE::CadenceSceneGraph::Private;
 
@@ -214,15 +251,35 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 		return false;
 	}
 
-	/** The first payload since tracking began: the vars it does not carry are taken to be what this client predicted for that frame. */
+	/** The frame's recorded prediction: what a var no payload has ever carried keeps saying, since the server's value for it is unknown and judging the client against its own earlier guess corrected it to that guess for the rest of the session (SOL-10480); the vars the payloads before tracking carried are known already (NoteReceivedFieldsUntracked). */
+	TArray<uint8> Predicted;
+	/** Read only when something needs it: a var still server-unknown, an unsized state, or the correction log; a capture a coalesced resim stepped over holds the forward pass, not a prediction a resim stands behind, so the live values stand in there. */
+	const bool bNeedsPrediction = ServerState.Num() != StateSize || ServerKnown.CountSetBits() < Vars.Num() || GLogPredictsVarCorrections;
+	const bool bPredicted = bNeedsPrediction && !Cache.IsCaptureStale(LocalFrame) && Cache.ReadRecordedOpaqueState(Live, LocalFrame, Predicted) && Predicted.Num() == StateSize;
 	if (ServerState.Num() != StateSize)
 	{
-		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
-		if (!Cache.ReadOpaqueState(Live, LocalFrame, ServerState) || ServerState.Num() != StateSize)
+		if (!bPredicted)
 		{
 			ServerState.Reset();
 			return false;
 		}
+		LLM_SCOPE_BYTAG(Cadence_SceneGraph);
+		ServerState = Predicted;
+	}
+	else if (bPredicted)
+	{
+		for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
+		{
+			if (!ServerKnown[VarIndex])
+			{
+				FMemory::Memcpy(ServerState.GetData() + Offsets[VarIndex], Predicted.GetData() + Offsets[VarIndex], GetCapturedSize(*Vars[VarIndex]));
+			}
+		}
+	}
+	else
+	{
+		/** No prediction recorded at the frame: the live values stand in, never a stale or a zero-filled one. */
+		FillUnknownVarsFromLive(*Live);
 	}
 
 	TArray<int32, TInlineAllocator<8>> MergedFields;
@@ -232,6 +289,7 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 		if (VarIndex != INDEX_NONE && Fields[FieldIndex].Value != nullptr)
 		{
 			CaptureValue(*Vars[VarIndex], Fields[FieldIndex].Value, ServerState.GetData() + Offsets[VarIndex]);
+			ServerKnown[VarIndex] = true;
 			MergedFields.Add(FieldIndex);
 		}
 	}
@@ -241,8 +299,7 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 		return false;
 	}
 
-	TArray<uint8> Predicted;
-	if (GLogPredictsVarCorrections && Cache.ReadOpaqueState(Live, LocalFrame, Predicted) && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
+	if (GLogPredictsVarCorrections && bPredicted && !OpaqueStatesMatch_GameThread(Predicted, ServerState))
 	{
 		const UWorld* World = Live->GetWorld();
 		UE_LOGF(LogCadencePredictsVarCache, Log, "[%ls PIE%d] %ls mispredicted at LocalFrame=%llu: %ls",
@@ -251,7 +308,7 @@ bool FCadencePredictsVarStateSource::ConsumeReceivedFields(UCadenceStateCacheSub
 	}
 
 	/** Claimed only when the cache took the state: otherwise the stock write applies the values now, as before tracking. */
-	const bool bTaken = Cache.TryConsumeAuthoritativeOpaqueState(Live, LocalFrame, ServerState);
+	const bool bTaken = Cache.TryConsumeAuthoritativeOpaqueState(Live, LocalFrame, ServerState, ServerStamp);
 	if (bTaken)
 	{
 		for (const int32 FieldIndex : MergedFields)
@@ -351,8 +408,13 @@ bool FCadencePredictsVarStateSource::OpaqueStatesMatch_GameThread(TConstArrayVie
 		return false;
 	}
 
+	/** A var no payload has carried has no server value to differ from: it never fails a compare, the landing's or the misprediction timeout's. */
 	for (int32 VarIndex = 0; VarIndex < Vars.Num(); ++VarIndex)
 	{
+		if (ServerKnown.IsValidIndex(VarIndex) && !ServerKnown[VarIndex])
+		{
+			continue;
+		}
 		if (!UE::CadenceSceneGraph::Private::CapturedValuesMatch(*Vars[VarIndex], Predicted.GetData() + Offsets[VarIndex], Authoritative.GetData() + Offsets[VarIndex]))
 		{
 			return false;
@@ -375,7 +437,7 @@ FString FCadencePredictsVarStateSource::DescribeDifferences(TConstArrayView<uint
 	{
 		const uint8* PredictedValue = Predicted.GetData() + Offsets[VarIndex];
 		const uint8* AuthoritativeValue = Authoritative.GetData() + Offsets[VarIndex];
-		if (!CapturedValuesMatch(*Vars[VarIndex], PredictedValue, AuthoritativeValue))
+		if ((!ServerKnown.IsValidIndex(VarIndex) || ServerKnown[VarIndex]) && !CapturedValuesMatch(*Vars[VarIndex], PredictedValue, AuthoritativeValue))
 		{
 			Differences.Add(FString::Printf(TEXT("%s predicted=%s server=%s"), *Vars[VarIndex]->GetName(),
 				*FormatCapturedValue(*Vars[VarIndex], PredictedValue), *FormatCapturedValue(*Vars[VarIndex], AuthoritativeValue)));

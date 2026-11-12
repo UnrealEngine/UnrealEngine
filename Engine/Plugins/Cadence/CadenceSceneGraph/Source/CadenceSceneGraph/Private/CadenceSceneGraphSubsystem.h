@@ -78,7 +78,8 @@ private:
 
 	/** Owning client without UCadencePlayerInput: the local player's executed Verse inputs are kept per frame for a resim to re-raise. */
 	void RecordClientVerseInput(UVerseReplicatedInputDataComponent& Component, const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime);
-	void ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode);
+	/** Owning client without UCadencePlayerInput: re-raises the Verse inputs recorded for FirstFrame..LastFrame, one frame exactly as it executed, a coalesced group's frames resolved once per action as the server resolves a frame over its span. */
+	void ReplayClientVerseInput(const APlayerController& PC, uint64 FirstFrame, uint64 LastFrame, ECadenceReplayInput Mode);
 
 	void HandlePossessableAddedToScene(verse::possessable_component& Possessable);
 	void HandlePossessableRemovingFromScene(verse::possessable_component& Possessable);
@@ -118,11 +119,14 @@ private:
 	FDelegateHandle MemoryFootprintHandle;
 	FDelegateHandle EngagementChangedHandle;
 	FDelegateHandle HistoryBudgetChangedHandle;
+	FDelegateHandle ForwardFrameCompleteHandle;
 	void AddMemoryFootprint(UE::Cadence::FCadenceMemoryFootprint& OutFootprint) const;
 	/** The budget's frame records, copied when Cadence engages and when it latches its budget again, size the Verse input record rings. */
 	int32 FrameRecordCapacity = UE::Cadence::HistoryFrames;
 	void HandleEngagementChanged(bool bRunning);
 	void HandleHistoryBudgetChanged();
+	/** Client: a Verse action with a level in the frame before and none in this one released without a Completed, so this frame is a step boundary. */
+	void HandleForwardFrameComplete();
 
 	/**
 	 * A transform component predicted Verse code read or wrote on this client,

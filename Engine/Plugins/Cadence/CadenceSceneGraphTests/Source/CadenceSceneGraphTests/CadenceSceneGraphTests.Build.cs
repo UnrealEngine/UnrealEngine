@@ -16,6 +16,8 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					/** UCadenceSubsystem queries, and the Cadence client/server fixture the specs tick with. */
 					"Cadence",
+					/** The perf counters and the memory footprint the perf spec reads. */
+					"CadenceInput",
 					"CadenceTests",
 					"Component",
 					"Entity",

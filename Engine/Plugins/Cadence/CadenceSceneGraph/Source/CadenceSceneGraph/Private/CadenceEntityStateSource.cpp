@@ -346,7 +346,7 @@ void FCadenceEntityTransformStateSource::PoseReplayedPhase(ETickingGroup Phase) 
 	{
 		TArray<uint8> Bytes;
 		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
-		if (StateCache == nullptr || !StateCache->ReadOpaqueState(TransformComponent, Frame + 1, Bytes))
+		if (StateCache == nullptr || !StateCache->ReadRecordedOpaqueState(TransformComponent, Frame + 1, Bytes))
 		{
 			Bytes.Reset();
 		}

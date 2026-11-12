@@ -47,7 +47,7 @@ namespace UE::Cadence::Tests::Private::HistoryCoverageSpec
 					return;
 				}
 				++NumCorrections;
-				NumAssumed += Report.bAssumed ? 1 : 0;
+				NumTimeoutCorrections += Report.bTimeoutCorrected ? 1 : 0;
 			});
 		}
 
@@ -64,7 +64,7 @@ namespace UE::Cadence::Tests::Private::HistoryCoverageSpec
 		FDelegateHandle CorrectionHandle;
 		int32 NumReplays = 0;
 		int32 NumCorrections = 0;
-		int32 NumAssumed = 0;
+		int32 NumTimeoutCorrections = 0;
 		int32 DeepestReachFrames = 0;
 		double DeepestReachSeconds = 0.0;
 	};
@@ -167,8 +167,8 @@ void FCadenceHistoryCoverageSpec::Report(const TCHAR* Scenario)
 {
 	const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
 	const int32 Offset = Cadence ? Cadence->GetClientTickOffset() : 0;
-	AddInfo(FString::Printf(TEXT("HISTORY|scenario=%s|lag=%u|offset=%d|depth=%.2f|replays=%d|deepestFrames=%d|deepestSeconds=%.3f|corrections=%d|assumed=%d"),
-		Scenario, Fixture.LagFrames, Offset, HistoryDepthSeconds(), Probe.NumReplays, Probe.DeepestReachFrames, Probe.DeepestReachSeconds, Probe.NumCorrections, Probe.NumAssumed));
+	AddInfo(FString::Printf(TEXT("HISTORY|scenario=%s|lag=%u|offset=%d|depth=%.2f|resims=%d|deepestFrames=%d|deepestSeconds=%.3f|corrections=%d|timed out=%d"),
+		Scenario, Fixture.LagFrames, Offset, HistoryDepthSeconds(), Probe.NumReplays, Probe.DeepestReachFrames, Probe.DeepestReachSeconds, Probe.NumCorrections, Probe.NumTimeoutCorrections));
 }
 
 void FCadenceHistoryCoverageSpec::Define()
@@ -193,7 +193,7 @@ void FCadenceHistoryCoverageSpec::Define()
 		TestTrue(FString::Printf(TEXT("the held-back corrections replayed (%d replays)"), Probe.NumReplays), Probe.NumReplays > 0);
 		TestTrue(FString::Printf(TEXT("the deepest replay reached %.3f s back, inside the %.2f s depth and past 0.3 s"), Probe.DeepestReachSeconds, HistoryDepthSeconds()),
 			Probe.DeepestReachSeconds > 0.3 && Probe.DeepestReachSeconds <= HistoryDepthSeconds() + 0.05);
-		TestEqual(TEXT("nothing was corrected at the head as aged out"), Probe.NumAssumed, 0);
+		TestEqual(TEXT("nothing was corrected at the head as aged out"), Probe.NumTimeoutCorrections, 0);
 	});
 
 	It("a correction held back past the depth is corrected at the head once per arrival and warned about", [this]()
@@ -205,7 +205,7 @@ void FCadenceHistoryCoverageSpec::Define()
 		}
 		Run(120);
 		Report(TEXT("Past"));
-		TestTrue(FString::Printf(TEXT("corrections past the depth were applied at the head from the last real state (%d assumed of %d)"), Probe.NumAssumed, Probe.NumCorrections), Probe.NumAssumed > 0);
+		TestTrue(FString::Printf(TEXT("corrections past the depth were applied at the head from the last real state (%d timed out of %d)"), Probe.NumTimeoutCorrections, Probe.NumCorrections), Probe.NumTimeoutCorrections > 0);
 		TestTrue(FString::Printf(TEXT("no replay reached past the %.2f s depth (deepest %.3f s)"), HistoryDepthSeconds(), Probe.DeepestReachSeconds), Probe.DeepestReachSeconds <= HistoryDepthSeconds() + 0.05);
 	});
 
@@ -221,7 +221,7 @@ void FCadenceHistoryCoverageSpec::Define()
 		const int32 FrameRecords = Cadence ? Cadence->GetHistoryBudget().FrameRecords : 0;
 		TestTrue(FString::Printf(TEXT("the held-back corrections replayed (%d replays)"), Probe.NumReplays), Probe.NumReplays > 0);
 		TestTrue(FString::Printf(TEXT("the deepest replay reached %.3f s back through %d frames (%d frame records held)"), Probe.DeepestReachSeconds, Probe.DeepestReachFrames, FrameRecords), Probe.DeepestReachSeconds > 0.1);
-		TestEqual(TEXT("nothing was corrected at the head as aged out"), Probe.NumAssumed, 0);
+		TestEqual(TEXT("nothing was corrected at the head as aged out"), Probe.NumTimeoutCorrections, 0);
 	});
 }
 

@@ -12,7 +12,10 @@
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerInput.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
+#include "PBDRigidsSolver.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "VersePredictsTypes.h"
 #include "WorldTickDriver.h"
 
@@ -105,6 +108,7 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 		{ TEXT("cadence.Input.FilterBySubscription"), 0 }, { TEXT("cadence.StateReplication.Enable"), 1 },
 		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"), 1 }, { TEXT("cadence.GTResim.Enable"), 1 },
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 1 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 1 },
+		{ TEXT("cadence.Resim.Coalescing.Enable"), 0 }, { TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), 0 }, { TEXT("cadence.Perf.FrameBudgetMs"), 0 },
 	};
 	static const TPair<const TCHAR*, int32> VariableTick[] = {
 		{ TEXT("cadence.Enable"), 1 }, { TEXT("cadence.FrameModel"), 1 }, { TEXT("cadence.Input.Enable"), 1 },
@@ -112,6 +116,7 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 		{ TEXT("cadence.PhysicsResim.DriveFromGameThread"), 0 }, { TEXT("cadence.GTResim.Enable"), 1 },
 		{ TEXT("cadence.Resim.MarshalGameThreadWrites"), 0 }, { TEXT("cadence.Resim.AlwaysStepPhysics"), 0 },
 		{ TEXT("cadence.VariableFrame.ResimAlways"), 1 },
+		{ TEXT("cadence.Resim.Coalescing.Enable"), 0 }, { TEXT("cadence.Perf.FrameBudgetPhysicsSteps"), 0 }, { TEXT("cadence.Perf.FrameBudgetMs"), 0 },
 	};
 
 	TConstArrayView<TPair<const TCHAR*, int32>> ModeCVars;
@@ -129,6 +134,13 @@ void ApplyCadenceCVars(FScopedCVars& CVars, ECadenceMode Mode)
 	for (const TPair<const TCHAR*, int32>& CVar : ModeCVars)
 	{
 		CVars.SetInt(CVar.Key, CVar.Value);
+	}
+	/** The resim guards that depend on real time (coalescing by the frame budget) are off on these worlds, so a judged row never moves with the machine; a spec that tests them turns them on itself. CADENCE_COALESCE_PASS=N in the environment folds N recorded frames into every resimulated step instead: the coalesced pass the rows are compared across. */
+	static const int32 CoalescePassFrames = FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_COALESCE_PASS")));
+	if (Mode != ECadenceMode::Off && CoalescePassFrames > 1)
+	{
+		CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
+		CVars.SetInt(TEXT("cadence.Resim.Coalescing.ForceGroupFrames"), CoalescePassFrames);
 	}
 }
 
@@ -152,6 +164,10 @@ const TCHAR* FFrameTimes::Name(EMode InMode)
 	case EMode::VariableIndependent: return TEXT("variable tick independent");
 	case EMode::VariableJitter: return TEXT("variable tick with jitter and loss");
 	case EMode::VariableFast: return TEXT("variable tick with a fast client");
+	case EMode::VariableSlow: return TEXT("variable tick with slow clients");
+	case EMode::HitchClient: return TEXT("variable tick with a client hitch");
+	case EMode::HitchServer: return TEXT("variable tick with a server hitch");
+	case EMode::ConstantSlow: return TEXT("variable tick with clients at 120 ms");
 	default: return TEXT("fixed tick");
 	}
 }
@@ -163,11 +179,13 @@ void FFrameTimes::Reset(EMode InMode)
 	ClientStream.Initialize(4242);
 	ObserverStream.Initialize(7777);
 	NetworkStream.Initialize(9001);
+	FramesDrawn = 0;
 }
 
 FFrameTimes::FFrameSet FFrameTimes::NextSet()
 {
 	FFrameSet Set;
+	++FramesDrawn;
 	if (Mode == EMode::Fixed)
 	{
 		return Set;
@@ -180,9 +198,31 @@ FFrameTimes::FFrameSet FFrameTimes::NextSet()
 		Set.Observer = FastMinSeconds;
 		return Set;
 	}
+	if (Mode == EMode::VariableSlow || Mode == EMode::ConstantSlow)
+	{
+		/** The server at a game server's frame times; the clients slow, drawn or flat. */
+		Set.Server = ServerStream.FRandRange(FastServerMinSeconds, FastServerMaxSeconds);
+		Set.Client = (Mode == EMode::VariableSlow) ? ClientStream.FRandRange(SlowMinSeconds, SlowMaxSeconds) : ConstantSlowFrameSeconds();
+		Set.Observer = (Mode == EMode::VariableSlow) ? ObserverStream.FRandRange(SlowMinSeconds, SlowMaxSeconds) : ConstantSlowFrameSeconds();
+		return Set;
+	}
+	const bool bIndependent = (Mode == EMode::VariableIndependent || Mode == EMode::HitchClient || Mode == EMode::HitchServer);
 	Set.Server = ServerStream.FRandRange(MinSeconds, MaxSeconds);
-	Set.Client = (Mode == EMode::VariableIndependent) ? ClientStream.FRandRange(MinSeconds, MaxSeconds) : Set.Server;
-	Set.Observer = (Mode == EMode::VariableIndependent) ? ObserverStream.FRandRange(MinSeconds, MaxSeconds) : Set.Client;
+	Set.Client = bIndependent ? ClientStream.FRandRange(MinSeconds, MaxSeconds) : Set.Server;
+	Set.Observer = bIndependent ? ObserverStream.FRandRange(MinSeconds, MaxSeconds) : Set.Client;
+	/** One long frame on one side at a fixed cadence: the world clamp lets 0.4 s through, which asks the solver for 12 steps at 30 Hz. */
+	if (FramesDrawn % HitchEveryFrames == 0)
+	{
+		if (Mode == EMode::HitchClient)
+		{
+			Set.Client = HitchSeconds;
+			Set.Observer = HitchSeconds;
+		}
+		else if (Mode == EMode::HitchServer)
+		{
+			Set.Server = HitchSeconds;
+		}
+	}
 	return Set;
 }
 
@@ -209,6 +249,59 @@ FFrameTimes::FNetworkTick FFrameTimes::NextNetwork(uint32 LagFrames)
 	return Tick;
 }
 
+float FFrameTimes::NextServerFrame()
+{
+	if (Mode == EMode::VariableSlow || Mode == EMode::ConstantSlow)
+	{
+		return ServerStream.FRandRange(FastServerMinSeconds, FastServerMaxSeconds);
+	}
+	return ServerStream.FRandRange(MinSeconds, MaxSeconds);
+}
+
+float FFrameTimes::ConstantSlowOverrideSeconds = 0.0f;
+
+float FFrameTimes::NextClientFrame()
+{
+	if (Mode == EMode::ConstantSlow)
+	{
+		return ConstantSlowFrameSeconds();
+	}
+	if (Mode == EMode::VariableSlow)
+	{
+		return ClientStream.FRandRange(SlowMinSeconds, SlowMaxSeconds);
+	}
+	return ClientStream.FRandRange(MinSeconds, MaxSeconds);
+}
+
+float FFrameTimes::NextObserverFrame()
+{
+	if (Mode == EMode::ConstantSlow)
+	{
+		return ConstantSlowFrameSeconds();
+	}
+	if (Mode == EMode::VariableSlow)
+	{
+		return ObserverStream.FRandRange(SlowMinSeconds, SlowMaxSeconds);
+	}
+	return ObserverStream.FRandRange(MinSeconds, MaxSeconds);
+}
+
+/** Under p.AsyncPhysicsBlockMode 2 the solver caps its steps by the tasks still in flight; waiting them out after every world tick makes the cap exactly min(asked, p.MaxPhysicsStepsPerGameTick), so a run reproduces. */
+static void WaitForSolverUnderDoNoBlock(const UWorld* World)
+{
+	static IConsoleVariable* BlockModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("p.AsyncPhysicsBlockMode"));
+	if (World != nullptr && BlockModeCVar != nullptr && BlockModeCVar->GetInt() == 2)
+	{
+		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		{
+			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
+			{
+				Solver->WaitOnPendingTasks_External();
+			}
+		}
+	}
+}
+
 void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* ClientWorld, uint32 LagFrames, float DeltaSeconds)
 {
 	TestWorld.SetTickInSeconds(DeltaSeconds);
@@ -223,6 +316,7 @@ void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* Cli
 			TestWorld.TickServer();
 #endif
 			FTSTicker::GetCoreTicker().Tick(DeltaSeconds);
+			WaitForSolverUnderDoNoBlock(ServerWorld);
 		}
 		if (ClientWorld)
 		{
@@ -232,6 +326,7 @@ void TickFrame(UE::Net::FTestWorlds& TestWorld, UWorld* ServerWorld, UWorld* Cli
 #else
 			TestWorld.TickClients();
 #endif
+			WaitForSolverUnderDoNoBlock(ClientWorld);
 		}
 	});
 	UE::WorldTickDriver::NotifyEngineFrameEnd();
@@ -346,9 +441,34 @@ void FFixture::TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Cont
 	UE::Net::FTestWorlds::FTickParams Params;
 #if DO_ENABLE_NET_TEST
 	Params.bDropPackets = Network.bClientDrop;
-	Params.NumFramesToDelay = Network.bClientDrop ? 0 : Network.ClientDelayFrames;
+	/** A long client frame would hold a packet far longer than a server frame does; the delay scales to about the real time the server's frames take. */
+	const uint32 DelayFrames = (Network.ClientDelayFrames > 0 && FrameTimes.IsSpanned() && Seconds > FFrameTimes::MaxSeconds)
+		? FMath::Max<uint32>(1, static_cast<uint32>(FMath::RoundToInt(static_cast<float>(Network.ClientDelayFrames) * FFrameTimes::MaxSeconds / Seconds)))
+		: Network.ClientDelayFrames;
+	Params.NumFramesToDelay = Network.bClientDrop ? 0 : DelayFrames;
 #endif
 	TestWorld->TickClient(Id, Params);
+	WaitForSolverUnderDoNoBlock(Context.World);
+}
+
+void FFixture::TickServerWorld(float Seconds, const FFrameTimes::FNetworkTick& Network)
+{
+	FScopedGWorld ServerGWorld(ServerContext.World);
+	TestWorld->SetTickInSeconds(Seconds);
+#if DO_ENABLE_NET_TEST
+	if (Network.bServerDrop)
+	{
+		TestWorld->TickServerAndDrop();
+	}
+	else
+	{
+		Network.ServerDelayFrames > 0 ? TestWorld->TickServerAndDelay(Network.ServerDelayFrames) : TestWorld->TickServer();
+	}
+#else
+	TestWorld->TickServer();
+#endif
+	FTSTicker::GetCoreTicker().Tick(Seconds);
+	WaitForSolverUnderDoNoBlock(ServerContext.World);
 }
 
 void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network)
@@ -359,22 +479,21 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float Observer
 	TestWorld->SetTickInSeconds(ServerSeconds);
 	TestWorld->TickGlobalSystems([&]()
 	{
+		/** Unequal frame lengths: the tick spans the longest frame, and a side with shorter frames runs several inside it, each its own engine frame, as a machine does while the other side's long frame runs. */
+		const bool bSpanned = FrameTimes.IsSpanned();
+		const float Span = bSpanned ? FMath::Max3(ServerSeconds, ClientSeconds, ObserverSeconds) : ServerSeconds;
+		for (float Remaining = Span, Dt = FMath::Min(Span, ServerSeconds); Remaining > UE_KINDA_SMALL_NUMBER; Dt = FMath::Min(Remaining, FrameTimes.NextServerFrame()))
 		{
-			FScopedGWorld ServerGWorld(ServerContext.World);
-			TestWorld->SetTickInSeconds(ServerSeconds);
-#if DO_ENABLE_NET_TEST
-			if (Network.bServerDrop)
+			TickServerWorld(Dt, Network);
+			Remaining -= Dt;
+			if (!bSpanned)
 			{
-				TestWorld->TickServerAndDrop();
+				break;
 			}
-			else
+			if (Remaining > UE_KINDA_SMALL_NUMBER)
 			{
-				Network.ServerDelayFrames > 0 ? TestWorld->TickServerAndDelay(Network.ServerDelayFrames) : TestWorld->TickServer();
+				GFrameCounter++;
 			}
-#else
-			TestWorld->TickServer();
-#endif
-			FTSTicker::GetCoreTicker().Tick(ServerSeconds);
 		}
 		if (FrameTimes.Mode == FFrameTimes::EMode::VariableFast)
 		{
@@ -397,6 +516,33 @@ void FFixture::TickOnce(float ServerSeconds, float ClientSeconds, float Observer
 				TickClientWorld(ObserverContext, ObserverId, Dt, Network);
 				GFrameCounter++;
 				Remaining -= Dt;
+			}
+		}
+		else if (bSpanned)
+		{
+			int32 ClientFrames = 0;
+			for (float Remaining = Span, Dt = FMath::Min(Span, ClientSeconds); Remaining > UE_KINDA_SMALL_NUMBER; Dt = FMath::Min(Remaining, FrameTimes.NextClientFrame()))
+			{
+				/** The tick's first client frame has the spec's own injection; the frames beyond it get the hook, as every fast client frame does. */
+				if (ClientFrames++ > 0 && BeforeFastClientFrame)
+				{
+					BeforeFastClientFrame();
+				}
+				TickClientWorld(ClientContext, static_cast<int32>(ClientId), Dt, Network);
+				Remaining -= Dt;
+				if (Remaining > UE_KINDA_SMALL_NUMBER)
+				{
+					GFrameCounter++;
+				}
+			}
+			for (float Remaining = Span, Dt = FMath::Min(Span, ObserverSeconds); Remaining > UE_KINDA_SMALL_NUMBER; Dt = FMath::Min(Remaining, FrameTimes.NextObserverFrame()))
+			{
+				TickClientWorld(ObserverContext, ObserverId, Dt, Network);
+				Remaining -= Dt;
+				if (Remaining > UE_KINDA_SMALL_NUMBER)
+				{
+					GFrameCounter++;
+				}
 			}
 		}
 		else

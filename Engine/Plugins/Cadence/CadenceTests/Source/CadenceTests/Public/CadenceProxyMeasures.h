@@ -99,7 +99,7 @@ namespace UE::Cadence::Tests::Proxy
 			{
 				Sets.Add({ FString::Printf(TEXT("Both%s"), Duration), { { TEXT("cadence.Input.SimProxyDecay.Model"), TEXT("1") }, { TEXT("cadence.Input.SimProxyDecay.DurationMs"), Duration } } });
 			}
-			Sets.Add({ TEXT("NoSkip"), { { TEXT("cadence.VariableFrame.SkipResimWithinCm"), TEXT("0") } } });
+			Sets.Add({ TEXT("NoSkip"), { { TEXT("cadence.Resim.SkipWithinCm"), TEXT("0") } } });
 			Sets.Add({ TEXT("NoSmooth"), { { TEXT("cadence.RenderSmoothing.Enable"), TEXT("0") } } });
 			Sets.Add({ TEXT("Linear"), { { TEXT("cadence.RenderSmoothing.Mode"), TEXT("0") } } });
 			Sets.Add({ TEXT("ExpLong"), { { TEXT("cadence.RenderSmoothing.HalfLife"), TEXT("0.173") }, { TEXT("cadence.RenderSmoothing.AngularHalfLife"), TEXT("0.139") } } });

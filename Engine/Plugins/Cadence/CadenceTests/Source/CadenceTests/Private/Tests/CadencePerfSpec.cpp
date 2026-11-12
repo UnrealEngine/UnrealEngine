@@ -3,6 +3,7 @@
 
 #include "CadenceMemoryTracker.h"
 #include "CadencePerfCounters.h"
+#include "CadencePerfMeter.h"
 #include "CadencePerfSources.h"
 #include "CadenceTestPawn.h"
 #include "CadenceTestWorlds.h"
@@ -21,275 +22,13 @@
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
 
-namespace UE::Cadence::Tests::Private::PerfSpec
-{
-	/** Frames per measured window, windows per scenario and warm-up frames; CADENCE_PERF_FRAMES, CADENCE_PERF_REPEATS and CADENCE_PERF_WARMUP in the environment override them. */
-	struct FBudget
-	{
-		int32 Frames = 600;
-		int32 Repeats = 3;
-		int32 Warmup = 120;
-
-		static FBudget Get()
-		{
-			FBudget Budget;
-			auto ReadEnv = [](const TCHAR* Name, int32& InOut)
-			{
-				const FString Value = FPlatformMisc::GetEnvironmentVariable(Name);
-				if (!Value.IsEmpty() && FCString::Atoi(*Value) > 0)
-				{
-					InOut = FCString::Atoi(*Value);
-				}
-			};
-			ReadEnv(TEXT("CADENCE_PERF_FRAMES"), Budget.Frames);
-			ReadEnv(TEXT("CADENCE_PERF_REPEATS"), Budget.Repeats);
-			ReadEnv(TEXT("CADENCE_PERF_WARMUP"), Budget.Warmup);
-			return Budget;
-		}
-	};
-
-	enum class ESide : uint8
-	{
-		Server,
-		Client,
-		Observer,
-		Count
-	};
-
-	static const TCHAR* SideName(ESide Side)
-	{
-		switch (Side)
-		{
-		case ESide::Server: return TEXT("server");
-		case ESide::Client: return TEXT("client");
-		case ESide::Observer: return TEXT("observer");
-		default: return TEXT("unknown");
-		}
-	}
-
-	/** The two frame models each ladder runs under: Fixed Tick with fixed frame times, Variable Tick with independent variable frame times. */
-	struct FRunMode
-	{
-		ECadenceMode CadenceMode;
-		FFrameTimes::EMode FrameMode;
-		const TCHAR* Name;
-	};
-
-	static TConstArrayView<FRunMode> RunModes()
-	{
-		static const FRunMode Modes[] =
-		{
-			{ ECadenceMode::FixedTick, FFrameTimes::EMode::Fixed, TEXT("Fixed") },
-			{ ECadenceMode::VariableTick, FFrameTimes::EMode::VariableIndependent, TEXT("Variable") },
-			{ ECadenceMode::VariableTick, FFrameTimes::EMode::VariableFast, TEXT("VariableFast") },
-		};
-		return Modes;
-	}
-
-	static double Percentile(TArray<float>& Sorted, double Fraction)
-	{
-		if (Sorted.IsEmpty())
-		{
-			return 0.0;
-		}
-		const int32 Index = FMath::Clamp(FMath::RoundToInt32(Fraction * (Sorted.Num() - 1)), 0, Sorted.Num() - 1);
-		return Sorted[Index];
-	}
-
-	static double MedianOf(TArray<double> Values)
-	{
-		if (Values.IsEmpty())
-		{
-			return 0.0;
-		}
-		Values.Sort();
-		return Values[Values.Num() / 2];
-	}
-
-	/** Per side and phase, the milliseconds of every measured frame, summarised per window and reduced across windows by the median. */
-	class FMeter
-	{
-	public:
-		static constexpr int32 NumPhases = static_cast<int32>(EPerfPhase::Count);
-		static constexpr int32 NumSides = static_cast<int32>(ESide::Count);
-
-		void BeginWindow(TConstArrayView<const UCadenceSubsystem*> Cadences)
-		{
-			FWindow& Window = Windows.AddDefaulted_GetRef();
-			for (int32 Side = 0; Side < NumSides; ++Side)
-			{
-				const UCadenceSubsystem* Cadence = Cadences.IsValidIndex(Side) ? Cadences[Side] : nullptr;
-				Window.Sides[Side].bPresent = Cadence != nullptr;
-				if (Cadence != nullptr)
-				{
-					Window.Sides[Side].Start = ReadTotals(*Cadence);
-				}
-			}
-		}
-
-		void Sample(TConstArrayView<const UCadenceSubsystem*> Cadences)
-		{
-			FWindow& Window = Windows.Last();
-			++Window.Frames;
-			for (int32 Side = 0; Side < NumSides; ++Side)
-			{
-				const UCadenceSubsystem* Cadence = Cadences.IsValidIndex(Side) ? Cadences[Side] : nullptr;
-				if (Cadence == nullptr)
-				{
-					continue;
-				}
-				FSideWindow& SideWindow = Window.Sides[Side];
-				const FCadencePerfCounters& Counters = Cadence->GetPerfCounters();
-				for (int32 Phase = 0; Phase < NumPhases; ++Phase)
-				{
-					SideWindow.Ms[Phase].Add(static_cast<float>(FCadencePerfCounters::CyclesToMilliseconds(Counters.Frame[Phase].Cycles)));
-					SideWindow.Calls[Phase] += Counters.Frame[Phase].Calls;
-				}
-				const UCadenceSubsystem::FCadenceDriverStats& Stats = Cadence->GetDriverStats();
-				if (Stats.GameThreadResims > 0 || Stats.PhysicsResims > 0)
-				{
-					SideWindow.Spans.Add(static_cast<float>(Stats.LastResimSpanFrames));
-				}
-			}
-		}
-
-		void EndWindow(TConstArrayView<const UCadenceSubsystem*> Cadences)
-		{
-			FWindow& Window = Windows.Last();
-			for (int32 Side = 0; Side < NumSides; ++Side)
-			{
-				const UCadenceSubsystem* Cadence = Cadences.IsValidIndex(Side) ? Cadences[Side] : nullptr;
-				if (Cadence != nullptr)
-				{
-					Window.Sides[Side].End = ReadTotals(*Cadence);
-				}
-			}
-		}
-
-		/** One CADENCEPERF line per side and phase that ran, and one per resim count; every value is the median over the windows of the window's own statistic. */
-		void Report(FAutomationTestBase& Test, const FString& Prefix) const
-		{
-			for (int32 Side = 0; Side < NumSides; ++Side)
-			{
-				if (Windows.IsEmpty() || !Windows[0].Sides[Side].bPresent)
-				{
-					continue;
-				}
-				const FString SidePrefix = FString::Printf(TEXT("%s|side=%s"), *Prefix, SideName(static_cast<ESide>(Side)));
-				for (int32 Phase = 0; Phase < NumPhases; ++Phase)
-				{
-					TArray<double> Means;
-					TArray<double> Medians;
-					TArray<double> P95s;
-					TArray<double> Maxes;
-					TArray<double> Calls;
-					uint64 TotalCalls = 0;
-					for (const FWindow& Window : Windows)
-					{
-						const FSideWindow& SideWindow = Window.Sides[Side];
-						TArray<float> Sorted = SideWindow.Ms[Phase];
-						Sorted.Sort();
-						double Sum = 0.0;
-						for (const float Ms : Sorted)
-						{
-							Sum += Ms;
-						}
-						const int32 Frames = FMath::Max(1, Window.Frames);
-						Means.Add(Sum / Frames);
-						Medians.Add(Percentile(Sorted, 0.5));
-						P95s.Add(Percentile(Sorted, 0.95));
-						Maxes.Add(Sorted.IsEmpty() ? 0.0 : Sorted.Last());
-						Calls.Add(static_cast<double>(SideWindow.Calls[Phase]) / Frames);
-						TotalCalls += SideWindow.Calls[Phase];
-					}
-					if (TotalCalls == 0)
-					{
-						continue;
-					}
-					Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|phase=%s|mean=%.5f|median=%.5f|p95=%.5f|max=%.5f|calls=%.3f|frames=%d|repeats=%d"),
-						*SidePrefix, PerfPhaseName(static_cast<EPerfPhase>(Phase)), MedianOf(Means), MedianOf(Medians), MedianOf(P95s), MedianOf(Maxes), MedianOf(Calls),
-						Windows[0].Frames, Windows.Num()));
-				}
-
-				TArray<double> GTResims;
-				TArray<double> HeadResims;
-				TArray<double> ReplayFrames;
-				TArray<double> PhysicsResims;
-				TArray<double> SpanMeans;
-				TArray<double> SpanMaxes;
-				for (const FWindow& Window : Windows)
-				{
-					const FSideWindow& SideWindow = Window.Sides[Side];
-					GTResims.Add(static_cast<double>(SideWindow.End.GTResims - SideWindow.Start.GTResims));
-					HeadResims.Add(static_cast<double>(SideWindow.End.HeadResims - SideWindow.Start.HeadResims));
-					ReplayFrames.Add(static_cast<double>(SideWindow.End.ReplayFrames - SideWindow.Start.ReplayFrames));
-					PhysicsResims.Add(static_cast<double>(SideWindow.End.PhysicsResims - SideWindow.Start.PhysicsResims));
-					double SpanSum = 0.0;
-					double SpanMax = 0.0;
-					for (const float Span : SideWindow.Spans)
-					{
-						SpanSum += Span;
-						SpanMax = FMath::Max(SpanMax, static_cast<double>(Span));
-					}
-					SpanMeans.Add(SideWindow.Spans.IsEmpty() ? 0.0 : SpanSum / SideWindow.Spans.Num());
-					SpanMaxes.Add(SpanMax);
-				}
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=GTResims|value=%.1f"), *SidePrefix, MedianOf(GTResims)));
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=HeadResims|value=%.1f"), *SidePrefix, MedianOf(HeadResims)));
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=ReplayFrames|value=%.1f"), *SidePrefix, MedianOf(ReplayFrames)));
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=PhysicsResims|value=%.1f"), *SidePrefix, MedianOf(PhysicsResims)));
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=ResimSpanMean|value=%.2f"), *SidePrefix, MedianOf(SpanMeans)));
-				Test.AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|stat=ResimSpanMax|value=%.1f"), *SidePrefix, MedianOf(SpanMaxes)));
-			}
-		}
-
-	private:
-		struct FTotals
-		{
-			uint64 GTResims = 0;
-			uint64 HeadResims = 0;
-			uint64 ReplayFrames = 0;
-			uint64 PhysicsResims = 0;
-		};
-
-		struct FSideWindow
-		{
-			bool bPresent = false;
-			TArray<float> Ms[NumPhases];
-			uint64 Calls[NumPhases] = {};
-			TArray<float> Spans;
-			FTotals Start;
-			FTotals End;
-		};
-
-		struct FWindow
-		{
-			FSideWindow Sides[NumSides];
-			int32 Frames = 0;
-		};
-
-		static FTotals ReadTotals(const UCadenceSubsystem& Cadence)
-		{
-			const UCadenceSubsystem::FCadenceDriverStats& Stats = Cadence.GetDriverStats();
-			FTotals Totals;
-			Totals.GTResims = Stats.TotalGameThreadResims;
-			Totals.HeadResims = Stats.TotalHeadGameThreadResims;
-			Totals.ReplayFrames = Stats.TotalGTReplayFrames;
-			Totals.PhysicsResims = Stats.TotalPhysicsResims;
-			return Totals;
-		}
-
-		TArray<FWindow> Windows;
-	};
-}
-
 /** CPU per phase and bytes per structure under synthetic load, one CADENCEPERF line each; nothing is judged here, compare_perf.py judges two runs against each other. */
 BEGIN_DEFINE_SPEC(FCadencePerfSpec, "Cadence.Perf", EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)
 	UE::Cadence::Tests::FFixture Fixture;
 	UE::Cadence::Tests::FPerfSourceSet Sources;
 	UE::Cadence::Tests::FPerfInputFeeder Feeder;
-	UE::Cadence::Tests::Private::PerfSpec::FMeter Meter;
-	UE::Cadence::Tests::Private::PerfSpec::FBudget Budget;
+	UE::Cadence::Tests::Perf::FMeter Meter;
+	UE::Cadence::Tests::Perf::FBudget Budget;
 	FString Prefix;
 	/** The server's replicated state stamp after each tick, newest last, so a feed can name the stamp of D ticks ago. */
 	TArray<int64> ServerStamps;
@@ -297,19 +36,17 @@ BEGIN_DEFINE_SPEC(FCadencePerfSpec, "Cadence.Perf", EAutomationTestFlags::Editor
 	FVector2D Stick = FVector2D::ZeroVector;
 
 	/** Worlds under Mode, Cadence engaged on every side; with a test pawn possessed and enrolled on both sides when asked. False with an error when it cannot. */
-	bool SetUpWorlds(const UE::Cadence::Tests::Private::PerfSpec::FRunMode& Mode, bool bObserver, bool bTestPawn);
-	void BeginScenario(const TCHAR* Spec, const TCHAR* Scenario, const UE::Cadence::Tests::Private::PerfSpec::FRunMode& Mode, const FString& Axis);
+	bool SetUpWorlds(const UE::Cadence::Tests::Perf::FRunMode& Mode, bool bObserver, bool bTestPawn);
+	void BeginScenario(const TCHAR* Spec, const TCHAR* Scenario, const UE::Cadence::Tests::Perf::FRunMode& Mode, const FString& Axis);
 	const UCadenceSubsystem* CadenceOf(const UE::Net::FTestWorldInstance::FContext& Context) const;
-	void GatherCadences(TArray<const UCadenceSubsystem*>& OutCadences) const;
 	/** One fixture tick: PreTick before it, the server stamp recorded after it, PostTick after that, then the sample when measuring. */
 	void TickOnce(TFunctionRef<void()> PreTick, TFunctionRef<void()> PostTick, bool bMeasure);
 	/** The warm-up, then the measured windows, then the CPU and memory records. */
 	void RunWindows(TFunctionRef<void(int32 TickIndex)> PreTick, TFunctionRef<void(int32 TickIndex)> PostTick);
 	int64 StampAgo(int32 Ticks) const;
-	void ReportMemory();
 END_DEFINE_SPEC(FCadencePerfSpec)
 
-bool FCadencePerfSpec::SetUpWorlds(const UE::Cadence::Tests::Private::PerfSpec::FRunMode& Mode, bool bObserver, bool bTestPawn)
+bool FCadencePerfSpec::SetUpWorlds(const UE::Cadence::Tests::Perf::FRunMode& Mode, bool bObserver, bool bTestPawn)
 {
 	using namespace UE::Cadence::Tests;
 	ServerStamps.Reset();
@@ -365,24 +102,16 @@ bool FCadencePerfSpec::SetUpWorlds(const UE::Cadence::Tests::Private::PerfSpec::
 	return true;
 }
 
-void FCadencePerfSpec::BeginScenario(const TCHAR* Spec, const TCHAR* Scenario, const UE::Cadence::Tests::Private::PerfSpec::FRunMode& Mode, const FString& Axis)
+void FCadencePerfSpec::BeginScenario(const TCHAR* Spec, const TCHAR* Scenario, const UE::Cadence::Tests::Perf::FRunMode& Mode, const FString& Axis)
 {
-	Budget = UE::Cadence::Tests::Private::PerfSpec::FBudget::Get();
-	Meter = UE::Cadence::Tests::Private::PerfSpec::FMeter();
+	Budget = UE::Cadence::Tests::Perf::FBudget::Get();
+	Meter = UE::Cadence::Tests::Perf::FMeter();
 	Prefix = FString::Printf(TEXT("spec=%s|scenario=%s|mode=%s|axis=%s"), Spec, Scenario, Mode.Name, *Axis);
 }
 
 const UCadenceSubsystem* FCadencePerfSpec::CadenceOf(const UE::Net::FTestWorldInstance::FContext& Context) const
 {
 	return UCadenceSubsystem::GetActiveFor(Context.World);
-}
-
-void FCadencePerfSpec::GatherCadences(TArray<const UCadenceSubsystem*>& OutCadences) const
-{
-	OutCadences.Reset();
-	OutCadences.Add(CadenceOf(Fixture.ServerContext));
-	OutCadences.Add(CadenceOf(Fixture.ClientContext));
-	OutCadences.Add(Fixture.ObserverId != INDEX_NONE ? CadenceOf(Fixture.ObserverContext) : nullptr);
 }
 
 void FCadencePerfSpec::TickOnce(TFunctionRef<void()> PreTick, TFunctionRef<void()> PostTick, bool bMeasure)
@@ -401,7 +130,7 @@ void FCadencePerfSpec::TickOnce(TFunctionRef<void()> PreTick, TFunctionRef<void(
 	if (bMeasure)
 	{
 		TArray<const UCadenceSubsystem*> Cadences;
-		GatherCadences(Cadences);
+		UE::Cadence::Tests::Perf::GatherCadences(Fixture, Cadences);
 		Meter.Sample(Cadences);
 	}
 }
@@ -416,17 +145,18 @@ void FCadencePerfSpec::RunWindows(TFunctionRef<void(int32 TickIndex)> PreTick, T
 	TArray<const UCadenceSubsystem*> Cadences;
 	for (int32 Repeat = 0; Repeat < Budget.Repeats; ++Repeat)
 	{
-		GatherCadences(Cadences);
+		UE::Cadence::Tests::Perf::GatherCadences(Fixture, Cadences);
 		Meter.BeginWindow(Cadences);
 		for (int32 Index = 0; Index < Budget.Frames; ++Index, ++TickIndex)
 		{
 			TickOnce([&]() { PreTick(TickIndex); }, [&]() { PostTick(TickIndex); }, true);
 		}
-		GatherCadences(Cadences);
+		UE::Cadence::Tests::Perf::GatherCadences(Fixture, Cadences);
 		Meter.EndWindow(Cadences);
 	}
 	Meter.Report(*this, Prefix);
-	ReportMemory();
+	UE::Cadence::Tests::Perf::GatherCadences(Fixture, Cadences);
+	UE::Cadence::Tests::Perf::ReportMemory(*this, Prefix, Cadences);
 }
 
 int64 FCadencePerfSpec::StampAgo(int32 Ticks) const
@@ -435,41 +165,10 @@ int64 FCadencePerfSpec::StampAgo(int32 Ticks) const
 	return ServerStamps.IsValidIndex(Index) ? ServerStamps[Index] : 0;
 }
 
-void FCadencePerfSpec::ReportMemory()
-{
-	using namespace UE::Cadence;
-	using namespace UE::Cadence::Tests::Private::PerfSpec;
-	TArray<const UCadenceSubsystem*> Cadences;
-	GatherCadences(Cadences);
-	for (int32 Side = 0; Side < Cadences.Num(); ++Side)
-	{
-		if (Cadences[Side] == nullptr)
-		{
-			continue;
-		}
-		FCadenceMemoryFootprint Footprint;
-		Cadences[Side]->GetMemoryFootprint(Footprint);
-		for (const FCadenceMemoryFootprint::FEntry& Entry : Footprint.Entries)
-		{
-			AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|side=%s|mem=%s|bytes=%llu|count=%llu"), *Prefix, SideName(static_cast<ESide>(Side)), *Entry.Name.ToString(),
-				static_cast<unsigned long long>(Entry.Bytes), static_cast<unsigned long long>(Entry.Count)));
-		}
-		AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|side=%s|mem=Total|bytes=%llu|count=%d"), *Prefix, SideName(static_cast<ESide>(Side)),
-			static_cast<unsigned long long>(Footprint.TotalBytes()), Footprint.Entries.Num()));
-	}
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	if (FLowLevelMemTracker::IsEnabled())
-	{
-		const int64 LLMBytes = FLowLevelMemTracker::Get().GetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(Cadence), ELLMTagSet::None);
-		AddInfo(FString::Printf(TEXT("CADENCEPERF|%s|side=process|mem=LLM.Cadence|bytes=%lld|count=0"), *Prefix, static_cast<long long>(LLMBytes)));
-	}
-#endif
-}
-
 void FCadencePerfSpec::Define()
 {
 	using namespace UE::Cadence::Tests;
-	using namespace UE::Cadence::Tests::Private::PerfSpec;
+	using namespace UE::Cadence::Tests::Perf;
 
 	AfterEach([this]()
 	{
@@ -534,6 +233,39 @@ void FCadencePerfSpec::Define()
 							if (ClientCadence != nullptr && Depth >= ClientCadence->GetHistoryBudget().StepRecords)
 							{
 								AddExpectedMessage(TEXT("older than lf="), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, false);
+							}
+							RunWindows([](int32) {}, [this, Depth](int32 TickIndex)
+							{
+								if (TickIndex % 8 == 0)
+								{
+									Sources.FeedServerState(StampAgo(Depth), 10.0);
+								}
+							});
+						});
+					}
+				}
+			});
+
+			Describe("ResimCoalesced", [this, &Mode]()
+			{
+				for (const int32 Depth : { 16, 32 })
+				{
+					for (const int32 NumSources : { 10, 100 })
+					{
+						It(*FString::Printf(TEXT("depth %d ticks, N=%d: the Resim ladder with every resim forced to coalesce"), Depth, NumSources), [this, &Mode, Depth, NumSources]()
+						{
+							BeginScenario(TEXT("Resim"), TEXT("DivergedCoalesced"), Mode, FString::Printf(TEXT("D:%d,N:%d"), Depth, NumSources));
+							if (!SetUpWorlds(Mode, /*bObserver*/ false, /*bTestPawn*/ false))
+							{
+								return;
+							}
+							/** A budget no resim meets: every resim past the accurate head coalesces at the largest group, which is what the ladder measures. */
+							Fixture.CVars.SetInt(TEXT("cadence.Resim.Coalescing.Enable"), 1);
+							Fixture.CVars.SetString(TEXT("cadence.Resim.Coalescing.BudgetMultiplier"), TEXT("0.000001"));
+							if (!Sources.Create(Fixture.ClientContext.World, NumSources, 30.0))
+							{
+								AddError(TEXT("Could not create the tracked sources on the client"));
+								return;
 							}
 							RunWindows([](int32) {}, [this, Depth](int32 TickIndex)
 							{

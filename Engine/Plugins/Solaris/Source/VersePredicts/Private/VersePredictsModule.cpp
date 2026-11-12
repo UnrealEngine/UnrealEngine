@@ -2289,6 +2289,20 @@ struct FClientCircuitBreaker
 	bool IsTripped() const { return bTripped; }
 	void Reset() { *this = {}; }
 
+	/** The breaker as it stands now, the bucket leaked to this moment; reads only. */
+	void GetState(verse::FClientCircuitBreakerState& Out) const
+	{
+		Out.BudgetSeconds = static_cast<double>(Verse::CVarPredictsClientPerTickBudgetSeconds.GetValueOnAnyThread());
+		Out.SpentSeconds = ExecutionTimeThisFrame;
+		Out.RemainingSeconds = FMath::Max(RemainingExecutionTime(), 0.0);
+		Out.Capacity = Verse::CVarPredictsCircuitBreakerCapacity.GetValueOnAnyThread();
+		Out.LeakRate = Verse::CVarPredictsCircuitBreakerLeakRate.GetValueOnAnyThread();
+		const double Elapsed = FPlatformTime::Seconds() - LastUpdateTime;
+		Out.Level = (LastUpdateTime > 0.0 && Elapsed > 0.0) ? FMath::Max(0.0, Level - Elapsed * Out.LeakRate) : Level;
+		Out.bAbortedThisFrame = bAbortedThisFrame;
+		Out.bTripped = bTripped;
+	}
+
 	void ResetExecutionBudget()
 	{
 		ExecutionTimeThisFrame = 0.0;
@@ -3393,6 +3407,21 @@ void IVersePredictsModule::StartupModule()
 #endif
 		return false;
 	});
+	verse::FPredictsContextDelegates::GetClientCircuitBreakerState.BindLambda([this](const UWorld* World, verse::FClientCircuitBreakerState& OutState)
+	{
+#if WITH_ENGINE
+		for (auto&& [NodeID, Client] : _Clients.Nodes)
+		{
+			const UObject* WorldContext = Client ? Client->WorldContext.Get() : nullptr;
+			if (WorldContext && WorldContext->GetWorld() == World)
+			{
+				Client->CircuitBreaker.GetState(OutState);
+				return true;
+			}
+		}
+#endif
+		return false;
+	});
 	_ClientExecutionOnBeginFrameCallbackHandle = FCoreDelegates::OnBeginFrame.AddRaw(this, &IVersePredictsModule::ResetClientExecutionBudgets);
 
 #if !WITH_ENGINE
@@ -3457,6 +3486,7 @@ void IVersePredictsModule::ShutdownModule()
 	verse::FPredictsContextDelegates::GetClientExecutionTimeRemaining.Unbind();
 	verse::FPredictsContextDelegates::EndClientExecution.Unbind();
 	verse::FPredictsContextDelegates::IsClientCircuitBreakerTripped.Unbind();
+	verse::FPredictsContextDelegates::GetClientCircuitBreakerState.Unbind();
 	FCoreDelegates::OnBeginFrame.Remove(_ClientExecutionOnBeginFrameCallbackHandle);
 	GVersePredictsModule = nullptr;
 	_IsVkEditHook = {};

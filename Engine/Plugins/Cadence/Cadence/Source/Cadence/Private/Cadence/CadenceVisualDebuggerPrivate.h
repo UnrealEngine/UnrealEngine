@@ -63,7 +63,7 @@ namespace UE::Cadence::VD
 	/**
 	 * Writes a game-thread resim's outcome onto World's open partial-step frame: bResimSkipped from bSkipped, and the correction at the rewind
 	 * slot (MaxSlotCorrection) between Predicted, the client's predictions at the slot, and Aligned, the same objects' states once the partial
-	 * step aligned them: what cadence.VariableFrame.SkipResimWithinCm judges. No-op unless a PartialStep frame of World's track is open and
+	 * step aligned them: what cadence.Resim.SkipWithinCm judges. No-op unless a PartialStep frame of World's track is open and
 	 * traced. Game thread.
 	 */
 	void SetPartialStepOutcome(const UWorld& World, bool bSkipped, const TArray<FCadenceTrackedState>& Predicted, const TArray<FCadenceTrackedState>& Aligned);

@@ -39,8 +39,7 @@ namespace UE::Cadence::Tests::Private::SharedSlotSpec
 		{
 			/** The forward frame steps by what the physics clock advances, as a predicted handler does. */
 			const UCadenceSubsystem* Driver = Cadence.Get();
-			const float ForwardDelta = (Driver != nullptr) ? Driver->GetForwardFrameDeltaSeconds() : 0.0f;
-			Step(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime);
+			Step((Driver != nullptr && Driver->HasForwardFrameDelta()) ? Driver->GetForwardFrameDeltaSeconds() : DeltaTime);
 		}
 		virtual FString DiagnosticMessage() override
 		{
@@ -290,7 +289,7 @@ void FCadenceSharedSlotSpec::Define()
 
 	It(TEXT("two objects whose server states land in one slot from different instants: how far each ends off its path"), [this]()
 	{
-		const TPair<const TCHAR*, int32> CVars[] = { { TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), 1 }, { TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0 } };
+		const TPair<const TCHAR*, int32> CVars[] = { { TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), 1 }, { TEXT("cadence.Resim.SkipWithinCm"), 0 } };
 		if (!SetUpMoving(CVars) || !Prime(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 5))
 		{
 			return;
@@ -464,7 +463,7 @@ void FCadenceSharedSlotSpec::Define()
 
 		It(*(TEXT("server states arriving out of order over two frames leave both objects on their paths") + Suffix), [this, EverySlot]()
 		{
-			const TPair<const TCHAR*, int32> CVars[] = { { TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), EverySlot }, { TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0 } };
+			const TPair<const TCHAR*, int32> CVars[] = { { TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), EverySlot }, { TEXT("cadence.Resim.SkipWithinCm"), 0 } };
 			if (!SetUpMoving(CVars) || !Prime(UCadenceSubsystem::GetCadenceFrameNumber(Fixture.ClientContext.World) - 6))
 			{
 				return;

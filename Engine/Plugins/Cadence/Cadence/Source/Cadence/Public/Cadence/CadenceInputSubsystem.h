@@ -117,6 +117,12 @@ struct FCadenceReplayPlayer
 
 	/** The player's pawn when this resim restores it (rewound, or an untracked simulating pawn under a physics rewind); null keeps its bindings out of the re-fire. */
 	TWeakObjectPtr<APawn> RewoundPawn;
+
+	/** RemoteSinks: the sinks gathered when the resim chose this player, fired into on every resimulated frame; gathered again only if its pawn changed or a sink was lost or re-owned. */
+	FCadenceInputSinks Sinks;
+	/** RemoteSinks: each sink's owner when it was gathered; a sink another actor has taken since is not this player's any more. */
+	TArray<TWeakObjectPtr<const AActor>, TInlineAllocator<4>> SinkOwners;
+	bool bSinksGathered = false;
 };
 
 /** Reduced, GC-safe snapshot of action's PROCESSED result: value, trigger events, elapsed times gameplay reads; NO UObject refs (unlike FInputActionInstance, whose TObjectPtrs would not be GC-visited and could dangle across mapping-context swap when stored by value in non-UPROPERTY containers); replication unit. */
@@ -174,8 +180,8 @@ struct FCadenceOwnerInputRaise
 	ECadenceOwnerInputRaiseKind Kind = ECadenceOwnerInputRaiseKind::Whole;
 };
 
-/** Client: a resimulation replays LocalFrame for a local player without UCadencePlayerInput; a recorder outside Cadence re-fires what it captured for that frame. */
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FCadenceReplayLocalInput, const APlayerController& /*PC*/, uint64 /*LocalFrame*/, ECadenceReplayInput /*Mode*/);
+/** Client: a resimulation resims FirstFrame..LastFrame for a local player without UCadencePlayerInput; a recorder outside Cadence re-fires what it captured for one frame, or resolves a coalesced group's frames once per action as the server resolves a frame over its span. */
+DECLARE_MULTICAST_DELEGATE_FourParams(FCadenceReplayLocalInput, const APlayerController& /*PC*/, uint64 /*FirstFrame*/, uint64 /*LastFrame*/, ECadenceReplayInput /*Mode*/);
 
 /** Server-authority input hook: may modify InOutEntry before it is stored, applied and echoed; return false to drop the entry. */
 DECLARE_DELEGATE_RetVal_FourParams(bool, FCadenceValidateServerInput, int32 /*SourcePlayerId*/, const UInputAction* /*Action*/, uint64 /*ServerFrame*/, FCadenceInputEntry& /*InOutEntry*/);
@@ -343,6 +349,15 @@ public:
 
 	/** Whether PC's input is recorded by UCadencePlayerInput, Cadence's own recorder; without it a local player is replayed through OnReplayLocalInput. */
 	static CADENCE_API bool HasLocalRecorder(const APlayerController* PC);
+
+	/** Whether Action's value is an amount per frame (cadence.Input.CumulativeActions), summed where a level is averaged. */
+	static CADENCE_API bool IsCumulativeInputAction(const UInputAction* Action);
+
+private:
+	/** Client: another player's frame, as the ring takes it, brought a press, a release or a level change, so the local frame a resim fires it on is a step boundary for resims that re-fire the player; the forward pass hears most of them late (UCadenceStateCacheSubsystem::MarkInputEdgeFrame). */
+	void NoteRemoteInputEdge(int32 SourcePlayerId, uint64 ServerFrame, const FCadenceInputEntry& Arrived, const FCadenceInputEntry* Previous);
+
+public:
 
 	/** CLIENT: another player's input fired on this observer, forward and in a resim, for a consumer that binds no Enhanced Input component, such as that player's Verse input. An observer consumer is level-driven or keeps its latch in state the rewind restores: a frame that integrates zero fires nothing, a replay fires no edge from before the restored server state's instant, and a late end edge fires from the next forward frame with a zero value and again at its own instant in a replay that rewinds past it. */
 	FCadenceClientRemoteInputFired OnClientRemoteInputFired;

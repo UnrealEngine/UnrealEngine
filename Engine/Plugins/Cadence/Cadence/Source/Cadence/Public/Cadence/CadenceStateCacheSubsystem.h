@@ -80,10 +80,10 @@ enum class ECadenceProvenance : uint8
 	/** The client's own prediction. */
 	Predicted,
 	/**
-	 * The source's last real state, assumed to have held once its change went unconfirmed,
+	 * The source's last real state, copied in by the misprediction timeout once its change went unconfirmed,
 	 * until a real state for an older slot clears it.
 	 */
-	Assumed,
+	TimeoutCorrected,
 	/**
 	 * Received through the object's own replication:
 	 * applied by its caller when the cache declines it, and the last word on a frame.
@@ -116,6 +116,9 @@ struct FCadenceGTResimTarget
 
 	/** Queued for a corrected input rather than a server state, so only a replay can apply it: the aligned compare never skips it. */
 	bool bReplaysInput = false;
+
+	/** The state landed past LocalFrame, in a capture a coalesced resim stepped over: the resim restores it on the way, and the aligned compare at the rewind slot never skips it. */
+	bool bLandsLater = false;
 };
 
 /** Tracked object plus its state as of the current frame, for the server-side owner-state push (see ReceiveOwnerState). */
@@ -132,19 +135,74 @@ struct FCadenceTrackedState
 struct FCadenceAuthoritativeSlot
 {
 	bool bSummaryAuthoritative = false;
+	/** The authoritative summary differed from the prediction it replaced (or the resim was forced), so a rewind to this slot has a correction to restore. */
+	bool bSummaryDiverged = false;
 	bool bOpaqueAuthoritative = false;
 	bool bOpaqueMatched = true;
 	/** The prediction the server's summary replaced; unset when the slot never held one. */
 	TOptional<FCadenceBodyState> PredictedSummary;
 	/** The stamp of the server state the object's own source consumed into the slot; INDEX_NONE where none was noted. */
 	int64 AuthoritativeStamp = INDEX_NONE;
-	/** The authoritative state was synthesized from the source's last real state once its change went unconfirmed (AssumeUnchangedStates), not received. */
-	bool bAssumed = false;
+	/** The authoritative state was synthesized from the source's last real state once its change went unconfirmed (CorrectTimedOutPredictions), not received. */
+	bool bTimeoutCorrected = false;
 	/** What the slot's source declares (ICadenceStateSource::GetComparedFields): a judge compares no other field. */
 	ECadenceStateFields ComparedFields = ECadenceStateFields::None;
 };
 
 /** Variable frame: the clock of one slot, written once per frame for the slot that frame started from; what maps a server frame onto a slot and replays the frame with its own dt. */
+/** The input edges (a press, a release) fired in one forward frame: the local player's, and the remote players whose applied input had one; a coalesced resim that re-fires one of them starts a step at that frame. */
+struct FCadenceInputEdgeMarks
+{
+	bool bOwner = false;
+	TArray<int32, TInlineAllocator<2>> RemotePlayerIds;
+
+	/** Notes an edge of SourcePlayerId (INDEX_NONE: the local player); true when it is new here. */
+	bool Add(int32 SourcePlayerId)
+	{
+		if (SourcePlayerId == INDEX_NONE)
+		{
+			if (bOwner)
+			{
+				return false;
+			}
+			bOwner = true;
+			return true;
+		}
+		if (RemotePlayerIds.Contains(SourcePlayerId))
+		{
+			return false;
+		}
+		RemotePlayerIds.Add(SourcePlayerId);
+		return true;
+	}
+
+	void Merge(const FCadenceInputEdgeMarks& Other)
+	{
+		bOwner |= Other.bOwner;
+		for (const int32 PlayerId : Other.RemotePlayerIds)
+		{
+			RemotePlayerIds.AddUnique(PlayerId);
+		}
+	}
+
+	/** Whether a resim that re-fires the local player (bOwnerResimulated) and the remote players in ResimulatedRemoteIds starts a step here. */
+	bool Cuts(bool bOwnerResimulated, TConstArrayView<int32> ResimulatedRemoteIds) const
+	{
+		if (bOwnerResimulated && bOwner)
+		{
+			return true;
+		}
+		for (const int32 PlayerId : RemotePlayerIds)
+		{
+			if (ResimulatedRemoteIds.Contains(PlayerId))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
 struct FCadenceFrameMeta
 {
 	uint64 Frame = TNumericLimits<uint64>::Max();
@@ -163,6 +221,9 @@ struct FCadenceFrameMeta
 
 	/** The server frame of the authoritative state last consumed into this slot; INDEX_NONE while the slot holds prediction only. */
 	int64 AuthoritativeStamp = INDEX_NONE;
+
+	/** The presses and releases fired in this frame's forward input dispatch, per player: a coalesced resim that re-fires one of them starts a step here, never folds the frame with the ones before it. */
+	FCadenceInputEdgeMarks InputEdges;
 };
 
 /** Source-agnostic provider of a tracked object's state on the GT: PLAIN C++ interface (NOT UINTERFACE) so not bound to AActor (actors and SceneGraph entities implement it alike); SCOPE: custom pawns/objects whose author describes+restores state through this interface (existing large systems out of scope, UCharacterMovementComponent above all); built-in providers cover TRANSFORM ONLY BY DESIGN (velocity and anything else is the owning system's to provide, e.g. through the opaque state). */
@@ -381,7 +442,17 @@ struct FCadenceStateCacheCounters
 
 	/** Corrections dropped because their frame left the state rings, one per target. */
 	uint64 NumAgedOutCorrections = 0;
+	/** Server states that arrived for a frame older than the oldest capture held, so the head took them with nothing to resim: a stream of them is data arriving late or a clock that moved. */
+	uint64 NumPastHistoryArrivals = 0;
+	/** Of those, the var payloads (opaque states). */
+	uint64 NumPastHistoryOpaqueArrivals = 0;
 	uint64 NumVisualSnaps = 0;
+	/** Captures a coalesced resim marked stale though a server state or a timeout correction had landed in them: a group stepped across a boundary, which the group cut prevents. */
+	uint64 NumBoundaryCapturesMarkedStale = 0;
+	/** Rewinds not queued because every capture at or before the target's frame was one a coalesced resim stepped over, or the source has no slot at the one that was not: the landed state waits in its slot for the next. */
+	uint64 NumRewindsSkippedStaleHistory = 0;
+	/** Input edges noted per player per forward frame under the variable frame (MarkInputEdgeFrame), so a coalesced resim that re-fires the player starts a step there. */
+	uint64 NumInputEdgeBoundaries = 0;
 };
 
 /** Per-world GT frame-indexed cache of tracked objects' predicted state, state-side counterpart to the input ledger (UCadenceInputSubsystem); per-source ring keyed by Cadence sim frame, captured once per fixed sub-tick (post World->Tick); on authoritative state compares the cached prediction at the matching frame and queues a GT resim on divergence; bodies Chaos simulates are not sources (the physics resim rewinds them); only while Cadence runs. */
@@ -439,8 +510,30 @@ public:
 	/** The capture a server state mapped to LocalFrame lands in: the earliest capture at or past it, LocalFrame itself when none is held. GT. */
 	CADENCE_API uint64 SnapToCaptureFrame(uint64 LocalFrame) const;
 
+	/** The first capture after FromFrame and at or before ToFrame where a var payload or a timeout-corrected state landed for any source, or an input edge fired, Max when none did: a coalesced resim ends its group before it. GT. */
+	CADENCE_API uint64 FirstBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+	/** The last capture after FromFrame and at or before ToFrame where a var payload or a timeout-corrected state landed for any source, Max when none did: a group that folds over landed states still ends at the newest one, so the recapture after it is fresh and the next landing is judged there. GT. */
+	CADENCE_API uint64 LastBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+	/** The first capture after FromFrame and at or before ToFrame where a misprediction-timeout correction landed, Max when none did: a coalesced group ends before it whatever FoldOverLandedStates says. GT. */
+	CADENCE_API uint64 FirstTimeoutBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+	/** A press or a release of SourcePlayerId (INDEX_NONE: the local player) fired in Frame's forward input dispatch: a coalesced group that re-fires that player ends before Frame and the edge starts the next step, where a handler that sets its state on the edge integrates from it as the server's frame did; kept for a frame whose clock is not written yet; nothing under the fixed tick, whose resims never coalesce. GT. */
+	CADENCE_API void MarkInputEdgeFrame(uint64 Frame, int32 SourcePlayerId);
+	/** The first frame after FromFrame and at or before ToFrame where the local player (bOwnerResimulated) or one of ResimulatedRemoteIds fired a press or a release, Max when none did: a coalesced group ends before it. GT. */
+	CADENCE_API uint64 FirstInputEdgeFrameAfter(uint64 FromFrame, uint64 ToFrame, bool bOwnerResimulated, TConstArrayView<int32> ResimulatedRemoteIds) const;
+
+	/** Marks the captures from FirstFrame to LastFrame as stepped over by a coalesced resim: their predictions are not recomputed, so a state landing there is applied as diverged and no resim rewinds to them. GT. */
+	CADENCE_API void MarkCapturesStale(uint64 FirstFrame, uint64 LastFrame);
+	/** Whether Frame's capture was stepped over by a coalesced resim and not recaptured since; for the specs. GT. */
+	CADENCE_API bool IsCaptureStale(uint64 Frame) const;
+	/** The newest capture at or before Frame that no coalesced resim stepped over, or MAX_uint64 when none is held. GT. */
+	CADENCE_API uint64 FreshFrameAtOrBefore(uint64 Frame) const;
+	/** The largest lag behind the newest capture, in frames, of any server state that landed in the last 64 to 128 frames: a coalesced group inside that span stays small (cadence.Resim.Coalescing.LandingWindowGroupFrames), so a landing on a stale capture rewinds only a little. GT. */
+	uint64 RecentLandingLagFrames() const { return FMath::Max(LandingLagMaxCurrent, LandingLagMaxPrevious); }
+
 	/** True if Object is a registered Cadence-tracked source's correlation object. */
 	CADENCE_API bool IsTracked(const UObject* Object) const;
+	/** Whether Object is tracked through this very source: an explicit registration replaces a provider's source without telling the provider. GT. */
+	CADENCE_API bool IsTrackedBy(const UObject* Object, const ICadenceStateSource& Source) const;
 
 	/**
 	 * Client receive for a tracked object with a cached slot at the matching local frame.
@@ -461,10 +554,12 @@ public:
 		IReplicatedMovementHandler::EChannel Channel = IReplicatedMovementHandler::EChannel::Replication);
 
 	/** Client receive of a tracked source's authoritative opaque state at LocalFrame (state a source caches beyond the summary, such as Verse <predicts> vars): compared with the cached prediction through the source, written into the slot and marked authoritative, and a divergence queues a GT resim. Returns FALSE when state replication or the game-thread resim is off, the object is not tracked or nothing is cached at that frame, so the caller applies the state itself. GT. */
-	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes);
+	CADENCE_API bool TryConsumeAuthoritativeOpaqueState(const UObject* Object, uint64 LocalFrame, TConstArrayView<uint8> Bytes, int64 ServerStamp = INDEX_NONE);
 
 	/** The opaque state cached for Object at LocalFrame, predicted or authoritative, or false when there is none. GT. */
 	CADENCE_API bool ReadOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const;
+	/** The slot's opaque bytes as recorded, stale or not: a source the resim does not recompute (the local pawn's pose) reads its own record here, and the viewer shows what was recorded. GT. */
+	CADENCE_API bool ReadRecordedOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const;
 
 	/** The summary and opaque state cached for Object at LocalFrame, predicted or authoritative, or false when the slot holds nothing at that frame. GT. */
 	CADENCE_API bool ReadCapturedState(const UObject* Object, uint64 LocalFrame, FCadenceSourceState& OutState) const;
@@ -484,8 +579,8 @@ public:
 	/** Render smoothing: age every render offset by DeltaSeconds and push what remains, clearing those that have faded; once per frame on the client. */
 	CADENCE_API void DecayVisualOffsets(float DeltaSeconds);
 
-	/** Map a server frame onto this client's slot: ServerFrame minus the tick offset under fixed sub-ticks; under the variable frame the earliest slot whose stamp is at or past it, the live slot when it is past every recorded one. False when no mapping exists yet. GT. */
-	CADENCE_API bool MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame) const;
+	/** Map a server frame onto this client's slot: ServerFrame minus the tick offset under fixed sub-ticks; under the variable frame the earliest slot whose stamp is at or past it, the live slot when it is past every recorded one, or with bAtOrBefore the newest slot whose stamp is at or before it, none when every held clock is past it. False when no mapping exists yet. GT. */
+	CADENCE_API bool MapServerFrameToLocal(int64 ServerFrame, uint64& OutLocalFrame, bool bAtOrBefore = false) const;
 
 	/** Variable frame: record Frame's clock, keeping any authoritative stamp already noted for it. GT. */
 	CADENCE_API void SetFrameMeta(uint64 Frame, const FCadenceFrameMeta& Meta);
@@ -502,7 +597,7 @@ public:
 	CADENCE_API void NoteAuthoritativeStamp(const UObject* Object, uint64 LocalFrame, int64 ServerFrame);
 
 	/** Tracked objects whose slot at Frame holds authoritative state, summary or opaque, and the stamp each was consumed with (INDEX_NONE where none was noted). GT. */
-	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps = nullptr) const;
+	CADENCE_API void GetAuthoritativeObjectsAtFrame(uint64 Frame, TArray<UObject*>& OutObjects, TArray<int64>* OutStamps = nullptr, TArray<bool>* OutAlignsNothing = nullptr) const;
 
 	/** Keeps the client-predicted part of the slot at Frame for each of MovedObjects across the alignment step; a source the rewind left alone keeps its live state. GT. */
 	CADENCE_API void SavePredictedOpaqueForAlignment(uint64 Frame, TConstArrayView<UObject*> MovedObjects);
@@ -543,8 +638,8 @@ public:
 	/** Take every queued request older than OldestRestorableFrame off the queue, since no rewind could honour it; a source with a real state is corrected at LiveFrame (head + 1) from it instead, the rest is dropped with a Warning; returns the count taken off. */
 	CADENCE_API int32 AgeOutPendingGTResims(uint64 OldestRestorableFrame, uint64 LiveFrame);
 
-	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to have been corrected to that real state at the live slot (head + 1) and queued there; returns the count queued (cadence.StateCache.AssumeUnchanged). */
-	CADENCE_API int32 AssumeUnchangedStates(uint64 HeadFrame);
+	/** Client, after the frame's capture: a tracked source whose live state left its last real server state, with no real state arriving for the slot it left at though the server has demonstrably sent past it and the source's own delivery time has passed, is taken to hold that real state at the newest capture the server is known past and is resimulated from there (at the live slot, head + 1, with nothing to resim when that is the coverage or under cadence.StateCache.MispredictTimeout.Resim 0); returns the count queued (cadence.StateCache.MispredictTimeout.Enable). */
+	CADENCE_API int32 CorrectTimedOutPredictions(uint64 HeadFrame);
 
 	/** Oldest frame per-source rings can still restore, given the newest captured slot (the head frame + 1). A rewind request below this cannot be honoured for any object, which bounds how far back a replay may start. */
 	CADENCE_API uint64 GetOldestRestorableFrame(uint64 HeadFrame) const;
@@ -615,8 +710,10 @@ private:
 		uint64 Frame = TNumericLimits<uint64>::Max();
 		FCadenceSourceState State;
 
-		/** Where the summary came from: the client's prediction until a server state stomps it, received or assumed. */
+		/** Where the summary came from: the client's prediction until a server state stomps it, received or copied in by the misprediction timeout. */
 		ECadenceProvenance SummaryProvenance = ECadenceProvenance::Predicted;
+		/** The authoritative summary differed from the prediction it replaced (or the resim was forced), or a timeout correction replaced it: the landing queued a correction, which a later landing that matched the slot does not clear; a recapture or the timeout correction's clearing does. */
+		bool bSummaryDiverged = false;
 
 		/**
 		 * The same for the opaque blob.
@@ -627,7 +724,7 @@ private:
 		/** The prediction an authoritative summary replaced, for the compare after alignment; unset without one. */
 		TOptional<FCadenceBodyState> PredictedSummary;
 
-		/** The prediction's opaque bytes an assumed state replaced (StompAssumed); unset when none did. */
+		/** The prediction's opaque bytes a timeout-corrected state replaced (ApplyMispredictTimeoutCorrection); unset when none did. */
 		TOptional<TArray<uint8>> PredictedOpaque;
 
 		/** Whether the authoritative opaque state matched the prediction it replaced (OpaqueStatesMatch_GameThread). */
@@ -659,6 +756,9 @@ private:
 		/** Set while source skipped because actor became attached: exists so skip logs transitions once each not once per frame (registration refuses already-attached actor outright, this covers runtime attachment). */
 		bool bSkippedForAttachment = false;
 
+		/** Registered with a correlation object: compared, rewound and resimulated (TrackedObjectsById holds the object). */
+		bool bTracked = false;
+
 		/** The newest real server summary and opaque state this source received, with the slots they landed in; unset until the first. */
 		TOptional<FCadenceBodyState> LastRealSummary;
 		uint64 LastRealSummaryFrame = TNumericLimits<uint64>::Max();
@@ -676,12 +776,12 @@ private:
 		FArrivalStats SummaryArrivals;
 		FArrivalStats OpaqueArrivals;
 
-		/** Assumed corrections since the last real arrival: a source that keeps needing them is written by code the server never runs. */
-		int32 AssumedStomps = 0;
+		/** Misprediction-timeout corrections since the last real arrival: a source that keeps needing them is written by code the server never runs. */
+		int32 TimeoutCorrections = 0;
 
-		/** Per channel, the slot the last assumed correction landed in; the next one is judged from there, not from the real baseline it already stood in for. */
-		uint64 LastAssumedSummaryFrame = TNumericLimits<uint64>::Max();
-		uint64 LastAssumedOpaqueFrame = TNumericLimits<uint64>::Max();
+		/** Per channel, the slot the last misprediction-timeout correction landed in; the next one is judged from there, not from the real baseline it already stood in for. */
+		uint64 LastTimeoutCorrectionSummaryFrame = TNumericLimits<uint64>::Max();
+		uint64 LastTimeoutCorrectionOpaqueFrame = TNumericLimits<uint64>::Max();
 		/** Per channel, the frame the live prediction's current run left its baseline at, kept once that frame ages out of the ring; Max while the channel sits on its baseline. */
 		uint64 SummaryLeftSince = TNumericLimits<uint64>::Max();
 		uint64 OpaqueLeftSince = TNumericLimits<uint64>::Max();
@@ -712,15 +812,19 @@ private:
 	const FCadenceSourceState* ReadEntry(const FSourceRing& Ring, uint64 Frame) const;
 	FStateFrameEntry* FindSlot(FSourceRing& Ring, uint64 Frame) const;
 	const FStateFrameEntry* FindSlot(const FSourceRing& Ring, uint64 Frame) const;
+	/** The stamp of a slot's own instant under the variable frame (its clock's step and carry); INDEX_NONE under the fixed tick or before the slot's clock. */
+	int64 SlotOwnStamp(uint64 Frame) const;
 	/** The slot of the capture Frame lands in (the one that captured it or the first after it), where a state received for the frame is kept; null outside the held span. */
 	const FStateFrameEntry* FindLandingSlot(const FSourceRing& Ring, uint64 Frame) const;
 	/** Ring's slot at Ordinal when it holds Frame, that point's capture frame. */
 	static FStateFrameEntry* SlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame);
 
-	/** Write whole predicted state (summary + opaque blob) into the slot at Frame's capture point, clearing its authoritative and assumed marks; sizes the ring to the capture points on demand. */
+	/** Write whole predicted state (summary + opaque blob) into the slot at Frame's capture point, clearing its authoritative and timeout-correction marks; sizes the ring to the capture points on demand. */
 	void WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State);
 	/** WriteSlot with Frame's ordinal already resolved, for the walks that write every source at one frame. */
 	void WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceSourceState& State);
+	/** The same from a summary and opaque bytes read apart, so a capture writes from the scratch buffers. */
+	void WriteSlotAtOrdinal(FSourceRing& Ring, int64 Ordinal, uint64 Frame, const FCadenceBodyState& Summary, const TArray<uint8>& Opaque);
 
 	/**
 	 * The slot a rewind restores a played-back source's Frame from: the slot itself when the server corrected it,
@@ -729,10 +833,10 @@ private:
 	 */
 	const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame) const;
 
-	/** A slot a server state landed in: received, not the last real state an assumption copied in (StompAssumed). */
+	/** A slot a server state landed in: received, not the last real state a timeout correction copied in (ApplyMispredictTimeoutCorrection). */
 	static bool IsLandedSlot(const FStateFrameEntry& Slot)
 	{
-		return Slot.SummaryProvenance != ECadenceProvenance::Predicted && Slot.SummaryProvenance != ECadenceProvenance::Assumed;
+		return Slot.SummaryProvenance != ECadenceProvenance::Predicted && Slot.SummaryProvenance != ECadenceProvenance::TimeoutCorrected;
 	}
 
 	/**
@@ -765,11 +869,25 @@ private:
 	/** Registered, valid source for Object, or nullptr. */
 	FRegisteredSource* FindSource(const UObject* Object);
 
-	/** Tracked objects, parents before children. */
-	void GatherTrackedObjectsByDepth(TArray<UObject*>& OutObjects);
+	/** A tracked source in rewind order. */
+	struct FOrderedSource
+	{
+		TWeakObjectPtr<UObject> Object;
+		int32 SourceId = INDEX_NONE;
+		int32 Depth = 0;
+	};
 
-	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame. */
-	void QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput = false);
+	/** Tracked sources, parents before children: re-sorted when the registry changed or a depth no longer agrees with the order. */
+	const TArray<FOrderedSource>& GetOrderedSources();
+
+	/** Queue a GT resim from LocalFrame, coalesced per object onto its earliest frame; bLandsLater for a state that landed past it, in a capture a coalesced resim stepped over. */
+	void QueueGTResim(UObject* Object, uint64 LocalFrame, bool bReplaysInput = false, bool bLandsLater = false);
+	/** The newest capture at or before Ordinal that a coalesced resim did not step over, INDEX_NONE when none is held. */
+	int64 FreshOrdinalAtOrBefore(int64 Ordinal) const;
+	/** PendingGTResimIndex from PendingGTResims, after entries were removed. */
+	void RebuildPendingGTResimIndex();
+	/** The oldest frame a resim could restore from, for the sources played back rather than recomputed (IsPlayedBack). */
+	uint64 OldestRestorableFrameHeld() const;
 
 	/** SourceId -> provider + ring. */
 	TMap<int32, FRegisteredSource> Sources;
@@ -789,7 +907,29 @@ private:
 	TMap<TObjectKey<const UObject>, FCadenceReceivedFrame> NewestReceivedServerFrame;
 
 	TArray<FCadenceGTResimTarget> PendingGTResims;
+	/** Each queued object's index in PendingGTResims. */
+	TMap<TObjectKey<const UObject>, int32> PendingGTResimIndex;
 	int32 NextSourceId = 1;
+
+	/** One source's state read before it is written into its slot, reused so no capture or rewind allocates. */
+	FCadenceBodyState ScratchSummary;
+	TArray<uint8> ScratchOpaque;
+	/** The per-frame walks' snapshots of the registry, kept across frames. */
+	TArray<int32> SourceIdsScratch;
+	TSet<TObjectKey<const UObject>> SyncOffered;
+	TArray<FCadenceTrackedCandidate> SyncCandidates;
+	/** Sources showing a render offset, so a frame with none skips the decay walk. */
+	int32 NumVisualOffsetsActive = 0;
+	void SetVisualErrorActive(FRegisteredSource& Reg, bool bActive);
+	TArray<FOrderedSource> OrderedSources;
+	TArray<FOrderedSource> RewindScratch;
+	bool bOrderedSourcesDirty = true;
+
+	/** Variable frame: the last server frame mapped and its slot, valid while the newest recorded clock is the one it was mapped under. */
+	mutable int64 MappedServerFrame = INDEX_NONE;
+	mutable uint64 MappedLocalFrame = 0;
+	mutable uint64 MappedNewestClock = TNumericLimits<uint64>::Max();
+	bool RememberMapping(int64 ServerFrame, uint64 LocalFrame, uint64& OutLocalFrame) const;
 
 	/** The Cadence subsystem's counters the cache's phases time into; null until PostInitialize finds it. */
 	UE::Cadence::FCadencePerfCounters* PerfCounters = nullptr;
@@ -800,9 +940,21 @@ private:
 
 	/** The capture points every source's ring is indexed by, and the spacing committed ones keep: the depth over the ring capacity. */
 	UE::Cadence::FCadenceCaptureRing CapturePoints;
+	/** The largest landing lag of the current and the previous 64-frame window (RecentLandingLagFrames). */
+	uint64 LandingLagWindowStartFrame = 0;
+	uint64 LandingLagMaxCurrent = 0;
+	uint64 LandingLagMaxPrevious = 0;
+	void NoteLandingLag(uint64 LandingFrame);
 	double CachedCaptureSpacingSeconds = 0.0;
 	/** Whether this engagement already warned about corrections older than the history. */
 	bool bWarnedAgedOut = false;
+	/** The arrivals older than the history since the last warning about them, the furthest past the oldest capture in frames and in server steps, and when that warning went out (world real time). */
+	int32 PastHistoryArrivalsSinceWarn = 0;
+	uint64 PastHistoryMaxAgeFrames = 0;
+	int64 PastHistoryMaxAgeSteps = 0;
+	double PastHistoryWarnedAtSeconds = -1.0;
+	/** A state older than the history: counted, and warned about again every cadence.StateCache.PastHistoryWarnSeconds while they keep arriving, with how far past the history they land. */
+	void NotePastHistoryArrival(uint64 LocalFrame, int64 ServerStamp, bool bOpaque, bool bStomped);
 	void RefreshCapacities(const UCadenceSubsystem& Cadence);
 	void HandleHistoryBudgetChanged();
 	/** Empties the frame-keyed history (source slots, frame metas, capture points, queued resims): what it held was spaced and stamped for the budget that was latched. */
@@ -819,23 +971,28 @@ private:
 
 	/** Variable frame: one clock record per slot, keyed like the source rings. */
 	UE::Cadence::TCadenceKeyedRing<FCadenceFrameMeta, &FCadenceFrameMeta::Frame> FrameMetas;
+	/** Input edges noted for frames whose clock is not written yet (MarkInputEdgeFrame before SetFrameMeta); taken into the meta when it is; at most 16 frames, the oldest dropped first. */
+	TMap<uint64, FCadenceInputEdgeMarks> PendingInputEdges;
 
 	/** The newest slot any source received a real summary, and a real opaque state, for: the server has demonstrably sent that channel for instants up to here. Per channel, since transforms and <predicts> payloads travel apart and one says nothing about the other. */
 	uint64 NewestRealSummaryFrame = TNumericLimits<uint64>::Max();
 	uint64 NewestRealOpaqueFrame = TNumericLimits<uint64>::Max();
+	/** The heard server frame last mapped to a slot and that slot, kept under the variable frame until a newer frame is heard so a stale frame cannot drift forward with the oldest clock. */
+	uint64 HeardFrameMapped = TNumericLimits<uint64>::Max();
+	uint64 HeardLocalFrame = TNumericLimits<uint64>::Max();
 
-	/** A real summary, or with bOpaque a real opaque state, landed in LocalFrame for Reg: its lag and gap statistics, that channel's coverage clock, and every assumed slot newer than LocalFrame forgotten. */
+	/** A real summary, or with bOpaque a real opaque state, landed in LocalFrame for Reg: its lag and gap statistics, that channel's coverage clock, and every timeout-corrected slot newer than LocalFrame forgotten. */
 	uint64 NoteRealArrival(FRegisteredSource& Reg, uint64 LocalFrame, bool bOpaque);
 
 	/** Whether Summary lies past the compare thresholds from Baseline on the fields Source is judged on. */
 	static bool SummaryLeftBaseline(const ICadenceStateSource& Source, const FCadenceBodyState& Summary, const FCadenceBodyState& Baseline);
 
-	/** Writes the source's last real summary and/or opaque state into LiveFrame as an assumed authoritative state and queues the object there; false when it has none to write or no slot. */
-	bool StompAssumed(int32 SourceId, uint64 LiveFrame, bool bSummary, bool bOpaque, const TCHAR* Why);
+	/** Writes the source's last real summary and/or its last real opaque state as timeout-corrected authoritative states into the newest capture at or before SummaryFrame and OpaqueFrame (Max: not that channel) that lies past the channel's baseline, within the restorable history and that this source captured, else into LiveFrame, and queues the object at the older landing; false when it has none to write or no slot. */
+	bool ApplyMispredictTimeoutCorrection(int32 SourceId, uint64 LiveFrame, uint64 SummaryFrame, uint64 OpaqueFrame, const TCHAR* Why);
 	/** A frame before every capture still held has no state to compare with or rewind to. */
 	bool IsOlderThanHistory(uint64 LocalFrame) const;
-	/** A real state older than the history: noted as the newest real state and stood at the head at once (StompAssumed), warned about once per engagement; false when no head slot took it, for the stock path to apply it. */
-	bool CorrectPastHistory(int32 SourceId, FRegisteredSource& Reg, uint64 LocalFrame, const FCadenceBodyState* Summary, TConstArrayView<uint8> Opaque);
+	/** A real state older than the history: noted as the newest real state and stood at the head at once (ApplyMispredictTimeoutCorrection), warned about once per engagement; false when no head slot took it, for the stock path to apply it. */
+	bool CorrectPastHistory(int32 SourceId, FRegisteredSource& Reg, uint64 LocalFrame, int64 ServerStamp, const FCadenceBodyState* Summary, TConstArrayView<uint8> Opaque);
 
 	/** Registry changes requested while a resim runs, applied in order when it ends. */
 	struct FPendingRegistration

@@ -5,6 +5,7 @@
 #include "CadenceEntityStateSource.h"
 #include "CadencePredictsTickSubsystem.h"
 #include "Cadence/CadenceInputSubsystem.h"
+#include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
 #include "ExecutionEngine.h"
@@ -230,6 +231,7 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		FrameRecordCapacity = Cadence->GetHistoryBudget().FrameRecords;
 		EngagementChangedHandle = Cadence->OnEngagementChanged().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleEngagementChanged);
 		HistoryBudgetChangedHandle = Cadence->OnHistoryBudgetChanged().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleHistoryBudgetChanged);
+		ForwardFrameCompleteHandle = Cadence->OnForwardFrameComplete().AddUObject(this, &UCadenceSceneGraphSubsystem::HandleForwardFrameComplete);
 	}
 
 	/** Process-wide VerseInput hooks; each handler keeps to this world's components. */
@@ -270,10 +272,12 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 		Cadence->OnMemoryFootprint.Remove(MemoryFootprintHandle);
 		Cadence->OnEngagementChanged().Remove(EngagementChangedHandle);
 		Cadence->OnHistoryBudgetChanged().Remove(HistoryBudgetChangedHandle);
+		Cadence->OnForwardFrameComplete().Remove(ForwardFrameCompleteHandle);
 	}
 	FootprintSource.Reset();
 	MemoryFootprintHandle.Reset();
 	HistoryBudgetChangedHandle.Reset();
+	ForwardFrameCompleteHandle.Reset();
 	EngagementChangedHandle.Reset();
 	PerfCounters = nullptr;
 
@@ -389,18 +393,37 @@ void UCadenceSceneGraphSubsystem::RecordClientVerseInput(UVerseReplicatedInputDa
 		Slot.Inputs.Reset();
 	}
 	Slot.Inputs.Add(FRecordedVerseInput{ Action, Value, TriggerEvent, ElapsedTime });
+
+	/** A press or a release, a press also as the first level of an action after a frame without one, and a Triggered after a frame without one (a hold reaching its threshold): a coalesced group never folds the edge with the frames before it. */
+	bool bEdge = TriggerEvent == ETriggerEvent::Started || TriggerEvent == ETriggerEvent::Completed || TriggerEvent == ETriggerEvent::Canceled;
+	if (!bEdge && (TriggerEvent == ETriggerEvent::Triggered || TriggerEvent == ETriggerEvent::Ongoing) && Frame > 0)
+	{
+		const FRecordedVerseInputFrame& Before = Ring[(Frame - 1) % static_cast<uint64>(Ring.Num())];
+		/** Wanted None: any level event of the action in the frame before; else that event alone. */
+		auto HadBefore = [&Before, Action, Frame](ETriggerEvent Wanted)
+		{
+			return Before.Frame == Frame - 1 && Before.Inputs.ContainsByPredicate([Action, Wanted](const FRecordedVerseInput& Earlier)
+			{
+				return Earlier.Action.Get() == Action && ((Wanted == ETriggerEvent::None) ? (Earlier.TriggerEvent == ETriggerEvent::Triggered || Earlier.TriggerEvent == ETriggerEvent::Ongoing) : Earlier.TriggerEvent == Wanted);
+			});
+		};
+		/** A level after a frame without one, or a hold crossing its threshold either way (a Triggered after Ongoing alone, an Ongoing after Triggered alone), is an edge. */
+		bEdge = !HadBefore(ETriggerEvent::None) || !HadBefore(TriggerEvent);
+	}
+	if (bEdge)
+	{
+		if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World))
+		{
+			StateCache->MarkInputEdgeFrame(Frame, INDEX_NONE);
+		}
+	}
 }
 
-void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode)
+void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController& PC, uint64 FirstFrame, uint64 LastFrame, ECadenceReplayInput Mode)
 {
 	UE::Cadence::FCadencePerfScope VerseReplayScope(PerfCounters, UE::Cadence::EPerfPhase::VerseReplay);
 	const TArray<FRecordedVerseInputFrame>* Ring = ClientVerseInputRecords.Find(&PC);
 	if (Ring == nullptr || Ring->IsEmpty())
-	{
-		return;
-	}
-	const FRecordedVerseInputFrame& Slot = (*Ring)[LocalFrame % Ring->Num()];
-	if (Slot.Frame != LocalFrame)
 	{
 		return;
 	}
@@ -412,8 +435,119 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 		return;
 	}
 
-	/** Copied: a signalled handler runs Verse that can touch the records. */
-	const TArray<FRecordedVerseInput, TInlineAllocator<4>> Inputs = Slot.Inputs;
+	/** Copied: a signalled handler runs Verse that can touch the records. One frame re-raises what it executed, in order. */
+	TArray<FRecordedVerseInput, TInlineAllocator<8>> Inputs;
+	if (LastFrame <= FirstFrame)
+	{
+		const FRecordedVerseInputFrame& Slot = (*Ring)[FirstFrame % Ring->Num()];
+		if (Slot.Frame != FirstFrame)
+		{
+			return;
+		}
+		Inputs.Append(Slot.Inputs);
+	}
+	else
+	{
+		/** A coalesced step: each action once over the folded frames, as the server resolves a frame over its span: every edge the frames hold with its recorded value, a level as the frames' dt-weighted mean (an edge starts a group, so a press is the first frame's), an amount summed, a button held whole; in EI's firing order per action, the actions in the order they were first recorded. */
+		struct FMergedAction
+		{
+			TWeakObjectPtr<const UInputAction> Action;
+			FVector Weighted = FVector::ZeroVector;
+			FVector Sum = FVector::ZeroVector;
+			FVector LastLevel = FVector::ZeroVector;
+			FVector EdgeValue[5] = { FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector };
+			ETriggerEvent Events = ETriggerEvent::None;
+			float ElapsedTime[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+			uint64 LastLevelFrame = TNumericLimits<uint64>::Max();
+			FVector LastLevelContribution = FVector::ZeroVector;
+		};
+		static const ETriggerEvent FiringOrder[5] = { ETriggerEvent::Started, ETriggerEvent::Ongoing, ETriggerEvent::Triggered, ETriggerEvent::Canceled, ETriggerEvent::Completed };
+		auto OrderIndex = [](ETriggerEvent Event) -> int32
+		{
+			for (int32 Index = 0; Index < 5; ++Index)
+			{
+				if (FiringOrder[Index] == Event)
+				{
+					return Index;
+				}
+			}
+			return INDEX_NONE;
+		};
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld());
+		/** A frame without a recorded clock weighs as the driver's own fallback does: the last forward frame's dt, else one physics step. */
+		const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(GetWorld());
+		const double FallbackWeight = (Cadence != nullptr) ? FMath::Max(Cadence->GetLastVariableFrameDt(), UCadenceSubsystem::GetPhysicsStepSeconds(GetWorld())) : 0.0;
+		TArray<FMergedAction, TInlineAllocator<8>> Merged;
+		double TotalWeight = 0.0;
+		for (uint64 Frame = FirstFrame; Frame <= LastFrame; ++Frame)
+		{
+			const FCadenceFrameMeta* Meta = StateCache != nullptr ? StateCache->FindFrameMeta(Frame) : nullptr;
+			/** A recorded frame weighs its own dt, zero when a dispatch cap left it none; only a frame without a recorded clock takes the fallback. */
+			const double Weight = (Meta != nullptr && (Meta->FrameDt > 0.0 || Meta->TimeSeconds > 0.0)) ? FMath::Max(Meta->FrameDt, 0.0) : ((FallbackWeight > 0.0) ? FallbackWeight : 1.0);
+			const FRecordedVerseInputFrame& Slot = (*Ring)[Frame % Ring->Num()];
+			/** A frame without a record is left out of the mean: its level held on unseen. */
+			if (Slot.Frame != Frame)
+			{
+				continue;
+			}
+			TotalWeight += Weight;
+			for (const FRecordedVerseInput& Input : Slot.Inputs)
+			{
+				const int32 Order = OrderIndex(Input.TriggerEvent);
+				if (Order == INDEX_NONE)
+				{
+					continue;
+				}
+				FMergedAction* Entry = Merged.FindByPredicate([&Input](const FMergedAction& Candidate) { return Candidate.Action == Input.Action; });
+				if (Entry == nullptr)
+				{
+					Entry = &Merged.AddDefaulted_GetRef();
+					Entry->Action = Input.Action;
+				}
+				Entry->Events |= Input.TriggerEvent;
+				Entry->EdgeValue[Order] = Input.Value;
+				Entry->ElapsedTime[Order] = Input.ElapsedTime;
+				if (Input.TriggerEvent == ETriggerEvent::Triggered || Input.TriggerEvent == ETriggerEvent::Ongoing)
+				{
+					/** A frame's later level event for the action replaces its earlier one in the mean: the frame weighs once, whatever it recorded. */
+					const FVector Contribution = Input.Value * Weight;
+					Entry->Weighted += (Entry->LastLevelFrame == Frame) ? Contribution - Entry->LastLevelContribution : Contribution;
+					/** And in the sum: a cumulative amount is the frame's, counted once. */
+					Entry->Sum += (Entry->LastLevelFrame == Frame) ? Input.Value - Entry->LastLevel : Input.Value;
+					Entry->LastLevelFrame = Frame;
+					Entry->LastLevelContribution = Contribution;
+					Entry->LastLevel = Input.Value;
+				}
+			}
+		}
+		for (const FMergedAction& Entry : Merged)
+		{
+			const UInputAction* Action = Entry.Action.Get();
+			if (Action == nullptr)
+			{
+				continue;
+			}
+			FVector Level = Entry.LastLevel;
+			if (UCadenceInputSubsystem::IsCumulativeInputAction(Action))
+			{
+				Level = Entry.Sum;
+			}
+			else if (Action->ValueType != EInputActionValueType::Boolean)
+			{
+				Level = (TotalWeight > 0.0) ? Entry.Weighted / TotalWeight : Entry.LastLevel;
+			}
+			for (int32 Order = 0; Order < 5; ++Order)
+			{
+				const ETriggerEvent Event = FiringOrder[Order];
+				if (!EnumHasAnyFlags(Entry.Events, Event))
+				{
+					continue;
+				}
+				const bool bLevel = Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing;
+				Inputs.Add(FRecordedVerseInput{ Entry.Action, bLevel ? Level : Entry.EdgeValue[Order], Event, Entry.ElapsedTime[Order] });
+			}
+		}
+	}
 	for (const FRecordedVerseInput& Input : Inputs)
 	{
 		const UInputAction* Action = Input.Action.Get();
@@ -424,6 +558,56 @@ void UCadenceSceneGraphSubsystem::ReplayClientVerseInput(const APlayerController
 		for (UVerseReplicatedInputDataComponent* Component : Components)
 		{
 			Component->Client_SignalExternallyDeliveredInput(Action, Input.Value, Input.TriggerEvent, Input.ElapsedTime);
+		}
+	}
+}
+
+void UCadenceSceneGraphSubsystem::HandleForwardFrameComplete()
+{
+	UWorld* World = GetWorld();
+	if (World == nullptr || World->GetNetMode() != NM_Client || ClientVerseInputRecords.IsEmpty())
+	{
+		return;
+	}
+	const uint64 Frame = UCadenceSubsystem::GetLocalInputFrameKey(World);
+	if (Frame == 0)
+	{
+		return;
+	}
+	UCadenceStateCacheSubsystem* StateCache = nullptr;
+	for (const TPair<TWeakObjectPtr<const APlayerController>, TArray<FRecordedVerseInputFrame>>& Pair : ClientVerseInputRecords)
+	{
+		const TArray<FRecordedVerseInputFrame>& Ring = Pair.Value;
+		if (Ring.IsEmpty())
+		{
+			continue;
+		}
+		const FRecordedVerseInputFrame& Before = Ring[(Frame - 1) % static_cast<uint64>(Ring.Num())];
+		const FRecordedVerseInputFrame& Current = Ring[Frame % static_cast<uint64>(Ring.Num())];
+		if (Before.Frame != Frame - 1)
+		{
+			continue;
+		}
+		for (const FRecordedVerseInput& Earlier : Before.Inputs)
+		{
+			const UInputAction* Action = Earlier.Action.Get();
+			if (Action == nullptr || (Earlier.TriggerEvent != ETriggerEvent::Triggered && Earlier.TriggerEvent != ETriggerEvent::Ongoing))
+			{
+				continue;
+			}
+			const bool bLevelNow = Current.Frame == Frame && Current.Inputs.ContainsByPredicate([Action](const FRecordedVerseInput& Now)
+			{
+				return Now.Action.Get() == Action && (Now.TriggerEvent == ETriggerEvent::Triggered || Now.TriggerEvent == ETriggerEvent::Ongoing);
+			});
+			if (!bLevelNow)
+			{
+				StateCache = (StateCache != nullptr) ? StateCache : UCadenceStateCacheSubsystem::GetActiveFor(World);
+				if (StateCache != nullptr)
+				{
+					StateCache->MarkInputEdgeFrame(Frame, INDEX_NONE);
+				}
+				break;
+			}
 		}
 	}
 }
@@ -508,6 +692,11 @@ bool UCadenceSceneGraphSubsystem::PatchClientVerseInput(const APlayerController&
 	if (bRejected)
 	{
 		FoundSlot->Inputs.RemoveAt(FoundIndex);
+		/** The input changes shape at this frame, so a resim never folds it with the frames before it. */
+		if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld()))
+		{
+			StateCache->MarkInputEdgeFrame(FoundFrame, INDEX_NONE);
+		}
 		OutPatchedFrame = FoundFrame;
 		return true;
 	}
@@ -519,6 +708,16 @@ bool UCadenceSceneGraphSubsystem::PatchClientVerseInput(const APlayerController&
 	if (Found->Value.Equals(Value, UE_KINDA_SMALL_NUMBER) && Found->TriggerEvent == NewEvent)
 	{
 		return false;
+	}
+	/** A server event that turns the record into a press or a release, or a hold across its threshold either way, marks a boundary the owner's callback did not: a resim never folds the frame with those before it. */
+	auto IsEdgeEvent = [](ETriggerEvent Event) { return Event == ETriggerEvent::Started || Event == ETriggerEvent::Completed || Event == ETriggerEvent::Canceled; };
+	const bool bCrossesThreshold = (NewEvent == ETriggerEvent::Triggered) != (Found->TriggerEvent == ETriggerEvent::Triggered);
+	if ((IsEdgeEvent(NewEvent) && !IsEdgeEvent(Found->TriggerEvent)) || bCrossesThreshold)
+	{
+		if (UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(GetWorld()))
+		{
+			StateCache->MarkInputEdgeFrame(FoundFrame, INDEX_NONE);
+		}
 	}
 	Found->Value = Value;
 	Found->TriggerEvent = NewEvent;

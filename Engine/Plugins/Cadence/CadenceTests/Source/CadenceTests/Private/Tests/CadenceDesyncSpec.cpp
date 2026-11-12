@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_EDITOR
@@ -95,8 +96,8 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 			{ TEXT("cadence.VariableFrame.StampFractionBits"), FString::FromInt(Flags.StampFractionBits) },
 			{ TEXT("cadence.VariableFrame.StepWithPhysicsClock"), FString::FromInt(Flags.StepWithPhysicsClock) },
 			{ TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), FString::FromInt(Flags.AlignEveryAuthoritativeSlot) },
-			{ TEXT("cadence.VariableFrame.SkipResimWithinCm"), FString::SanitizeFloat(Flags.SkipResimWithinCm) },
-			{ TEXT("cadence.VariableFrame.SkipResimWithinDeg"), TEXT("1.0") },
+			{ TEXT("cadence.Resim.SkipWithinCm"), FString::SanitizeFloat(Flags.SkipResimWithinCm) },
+			{ TEXT("cadence.Resim.SkipWithinDeg"), TEXT("1.0") },
 		};
 		return Set;
 	}
@@ -189,9 +190,128 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 		case FFrameTimes::EMode::VariableIndependent: return TEXT("VariableIndependent");
 		case FFrameTimes::EMode::VariableJitter: return TEXT("VariableJitter");
 		case FFrameTimes::EMode::VariableFast: return TEXT("VariableFast");
+		case FFrameTimes::EMode::VariableSlow: return TEXT("VariableSlow");
+		case FFrameTimes::EMode::HitchClient: return TEXT("HitchClient");
+		case FFrameTimes::EMode::HitchServer: return TEXT("HitchServer");
+		case FFrameTimes::EMode::ConstantSlow: return TEXT("ConstantSlow");
 		default: return TEXT("Fixed");
 		}
 	}
+
+	/** A physics pacing the fixture's worlds run under: the blocking modes dispatch every step, DoNoBlock (p.AsyncPhysicsBlockMode 2) at most p.MaxPhysicsStepsPerGameTick per frame. */
+	struct FPacing
+	{
+		const TCHAR* Name;
+		const TCHAR* BlockMode;
+		const TCHAR* MaxSteps;
+	};
+
+	static TConstArrayView<FPacing> GetPacings()
+	{
+		static const FPacing Pacings[] = { { TEXT("Blocking"), TEXT("1"), TEXT("3") }, { TEXT("DoNoBlock3"), TEXT("2"), TEXT("3") }, { TEXT("DoNoBlock6"), TEXT("2"), TEXT("6") } };
+		return Pacings;
+	}
+
+	static bool IsCappedPacing(const FPacing& Pacing)
+	{
+		return FCString::Strcmp(Pacing.BlockMode, TEXT("2")) == 0;
+	}
+
+	/** One ceilings row of the pacing scenarios, keyed by scenario, pacing and frame mode. */
+	struct FPacingCeilingsRow
+	{
+		const TCHAR* Scenario;
+		const TCHAR* Pacing;
+		const TCHAR* Mode;
+		FHeadCeilings Ceilings;
+	};
+
+	/** Pacing ceilings, filled by fill_pacing_ceilings.js from a clean run: begin. */
+	static const FPacingCeilingsRow PacingCeilingsRows[] = {
+		{ TEXT("ConstantSlow"), TEXT("Blocking"), TEXT("ConstantSlow"), { 0.05, 107.96, 0.05, 149.91 } },
+		{ TEXT("ConstantSlow"), TEXT("DoNoBlock3"), TEXT("ConstantSlow"), { 0.05, 180.05, 0.05, 180.07 } },
+		{ TEXT("HitchRelease"), TEXT("Default"), TEXT("HitchClient"), { 0.06, 0.11, 371.09, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("Fixed"), { 0.18, 0.05, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchClient"), { 0.06, 0.11, 0.18, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("HitchServer"), { 0.06, 0.11, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("VariableIndependent"), { 0.11, 0.11, 0.12, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("Blocking"), TEXT("VariableSlow"), { 61.54, 59.98, 289.31, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("Fixed"), { 0.18, 0.05, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("HitchClient"), { 0.06, 89.61, 101.15, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("HitchServer"), { 0.06, 0.11, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("VariableIndependent"), { 0.11, 0.11, 0.12, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock3"), TEXT("VariableSlow"), { 61.54, 59.98, 289.31, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("Fixed"), { 0.18, 0.05, 0.05, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("HitchClient"), { 0.06, 13.55, 149.14, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("HitchServer"), { 0.06, 0.11, 0.07, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("VariableIndependent"), { 0.11, 0.11, 0.12, 0.05 } },
+		{ TEXT("HeldLinear"), TEXT("DoNoBlock6"), TEXT("VariableSlow"), { 61.54, 59.98, 289.31, 0.05 } },
+	};
+	/** Pacing ceilings: end. */
+
+	static FHeadCeilings PacingCeilingsFor(const TCHAR* Scenario, const TCHAR* Pacing, FFrameTimes::EMode Mode)
+	{
+		for (const FPacingCeilingsRow& Row : PacingCeilingsRows)
+		{
+			if (FCString::Strcmp(Row.Scenario, Scenario) == 0 && FCString::Strcmp(Row.Pacing, Pacing) == 0 && FCString::Strcmp(Row.Mode, ModeName(Mode)) == 0)
+			{
+				return Row.Ceilings;
+			}
+		}
+		return FHeadCeilings{ 99.0, 99.0, 99.0, 99.0 };
+	}
+
+	/** The driver counters of one side, read at a phase boundary so the phase's deltas can be reported and judged. */
+	struct FDriverCounters
+	{
+		uint64 StampOvershootFrames = 0;
+		int32 MaxStampOvershootSteps = 0;
+		uint64 StampUndershootFrames = 0;
+		uint64 StampDilationSlipFrames = 0;
+		uint64 DroppedSteps = 0;
+		uint64 OffsetMoves = 0;
+		int32 MaxOffsetMoveSteps = 0;
+		uint64 RejectedByGuard = 0;
+		uint64 RejectedByCooldown = 0;
+		uint64 SlowModeFrames = 0;
+		uint64 GameThreadResims = 0;
+
+		static FDriverCounters Read(const UWorld* World)
+		{
+			FDriverCounters Counters;
+			if (const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World))
+			{
+				const UCadenceSubsystem::FCadenceDriverStats& Stats = Cadence->GetDriverStats();
+				Counters.StampOvershootFrames = Stats.TotalStampOvershootFrames;
+				Counters.MaxStampOvershootSteps = Stats.MaxStampOvershootSteps;
+				Counters.StampUndershootFrames = Stats.TotalStampUndershootFrames;
+				Counters.StampDilationSlipFrames = Stats.TotalStampDilationSlipFrames;
+				Counters.DroppedSteps = Stats.TotalDroppedStepsSeen;
+				Counters.OffsetMoves = Stats.TotalOffsetMoves;
+				Counters.MaxOffsetMoveSteps = Stats.MaxOffsetMoveSteps;
+				Counters.RejectedByGuard = Stats.TotalResimRejectedByGuard;
+				Counters.RejectedByCooldown = Stats.TotalResimRejectedByCooldown;
+				Counters.SlowModeFrames = Stats.TotalSlowModeFrames;
+				Counters.GameThreadResims = Stats.TotalGameThreadResims;
+			}
+			return Counters;
+		}
+
+		FDriverCounters Since(const FDriverCounters& Earlier) const
+		{
+			FDriverCounters Delta = *this;
+			Delta.StampOvershootFrames -= Earlier.StampOvershootFrames;
+			Delta.StampUndershootFrames -= Earlier.StampUndershootFrames;
+			Delta.StampDilationSlipFrames -= Earlier.StampDilationSlipFrames;
+			Delta.DroppedSteps -= Earlier.DroppedSteps;
+			Delta.OffsetMoves -= Earlier.OffsetMoves;
+			Delta.RejectedByGuard -= Earlier.RejectedByGuard;
+			Delta.RejectedByCooldown -= Earlier.RejectedByCooldown;
+			Delta.SlowModeFrames -= Earlier.SlowModeFrames;
+			Delta.GameThreadResims -= Earlier.GameThreadResims;
+			return Delta;
+		}
+	};
 
 	/** What the client reported while a phase ran: every correction it compared and every resim it drove or skipped. */
 	struct FProbe
@@ -315,6 +435,17 @@ namespace UE::Cadence::Tests::Private::DesyncSpec
 			return Num;
 		}
 
+		/** The deepest resim of the phase, in recorded frames. */
+		int32 MaxResimulatedFrames() const
+		{
+			int32 Max = 0;
+			for (const FCadenceResimReport& Resim : Resims)
+			{
+				Max = FMath::Max(Max, Resim.ReplayedFrames);
+			}
+			return Max;
+		}
+
 		int32 NumReplayedFrames() const
 		{
 			int32 Num = 0;
@@ -357,6 +488,8 @@ BEGIN_DEFINE_SPEC(FCadenceDesyncSpec, "Cadence.Tests.VariableFrame.Desync", EAut
 	FString VariantName;
 	FString ModeLabel;
 	FString PhaseLabel;
+	UE::Cadence::Tests::Private::DesyncSpec::FDriverCounters ServerCountersAtPhase;
+	UE::Cadence::Tests::Private::DesyncSpec::FDriverCounters ClientCountersAtPhase;
 	TArray<UE::Cadence::Tests::Private::DesyncSpec::FTimelineRecord> Timeline;
 	int32 NumDumps = 0;
 
@@ -374,6 +507,12 @@ BEGIN_DEFINE_SPEC(FCadenceDesyncSpec, "Cadence.Tests.VariableFrame.Desync", EAut
 
 	/** Logs one machine-readable line for the phase and returns the probe's largest head correction. */
 	double Report(int32 Frames);
+
+	/** Logs the PACING line: the driver counters each side accumulated over the phase. */
+	void ReportPacing();
+
+	/** The counters one side accumulated since the phase began. */
+	UE::Cadence::Tests::Private::DesyncSpec::FDriverCounters CountersDelta(bool bServer) const;
 
 	/** Logs the last frames of both sides and the last corrections, once a large correction happened. */
 	void DumpTimeline(const FCadenceResimReport& Resim);
@@ -501,8 +640,30 @@ void FCadenceDesyncSpec::Run(int32 NumFrames)
 
 void FCadenceDesyncSpec::BeginPhase(const TCHAR* Phase)
 {
+	using namespace UE::Cadence::Tests::Private::DesyncSpec;
 	PhaseLabel = Phase;
 	Probe.Reset();
+	ServerCountersAtPhase = FDriverCounters::Read(Fixture.ServerContext.World);
+	ClientCountersAtPhase = FDriverCounters::Read(Fixture.ClientContext.World);
+}
+
+UE::Cadence::Tests::Private::DesyncSpec::FDriverCounters FCadenceDesyncSpec::CountersDelta(bool bServer) const
+{
+	using namespace UE::Cadence::Tests::Private::DesyncSpec;
+	return bServer ? FDriverCounters::Read(Fixture.ServerContext.World).Since(ServerCountersAtPhase) : FDriverCounters::Read(Fixture.ClientContext.World).Since(ClientCountersAtPhase);
+}
+
+void FCadenceDesyncSpec::ReportPacing()
+{
+	using namespace UE::Cadence::Tests::Private::DesyncSpec;
+	const FDriverCounters Server = CountersDelta(true);
+	const FDriverCounters Client = CountersDelta(false);
+	AddInfo(FString::Printf(TEXT("PACING|scenario=%s|variant=%s|mode=%s|phase=%s|serverOvershootFrames=%llu|serverMaxOvershootSteps=%d|serverSlipFrames=%llu|serverDroppedSteps=%llu|clientOvershootFrames=%llu|clientMaxOvershootSteps=%d|clientSlipFrames=%llu|clientDroppedSteps=%llu|offsetMoves=%llu|maxOffsetMoveSteps=%d|rejectedGuard=%llu|rejectedCooldown=%llu|slowModeFrames=%llu|gtResims=%llu"),
+		*ScenarioName, *VariantName, *ModeLabel, *PhaseLabel,
+		static_cast<unsigned long long>(Server.StampOvershootFrames), Server.MaxStampOvershootSteps, static_cast<unsigned long long>(Server.StampDilationSlipFrames), static_cast<unsigned long long>(Server.DroppedSteps),
+		static_cast<unsigned long long>(Client.StampOvershootFrames), Client.MaxStampOvershootSteps, static_cast<unsigned long long>(Client.StampDilationSlipFrames), static_cast<unsigned long long>(Client.DroppedSteps),
+		static_cast<unsigned long long>(Client.OffsetMoves), Client.MaxOffsetMoveSteps, static_cast<unsigned long long>(Client.RejectedByGuard), static_cast<unsigned long long>(Client.RejectedByCooldown),
+		static_cast<unsigned long long>(Client.SlowModeFrames), static_cast<unsigned long long>(Client.GameThreadResims)));
 }
 
 double FCadenceDesyncSpec::Report(int32 Frames)
@@ -517,8 +678,9 @@ double FCadenceDesyncSpec::Report(int32 Frames)
 
 void FCadenceDesyncSpec::DumpTimeline(const FCadenceResimReport& Resim)
 {
-	/** The first two per scenario are enough to see the pattern. */
-	if (NumDumps >= 2 || PhaseLabel == TEXT("setup"))
+	/** The first two per scenario are enough to see the pattern; CADENCE_DESYNC_DUMPS in the environment asks for more. */
+	static const int32 MaxDumps = FMath::Max(2, FCString::Atoi(*FPlatformMisc::GetEnvironmentVariable(TEXT("CADENCE_DESYNC_DUMPS"))));
+	if (NumDumps >= MaxDumps || PhaseLabel == TEXT("setup"))
 	{
 		return;
 	}
@@ -704,7 +866,8 @@ void FCadenceDesyncSpec::Define()
 			{
 				FCadenceTestPawnParams Params;
 				Params.Model = ECadenceTestPawnModel::Linear;
-				const TPair<const TCHAR*, const TCHAR*> Dilation[] = { { TEXT("np2.TimeDilationMin"), TEXT("1.05") }, { TEXT("np2.TimeDilationMax"), TEXT("1.05") } };
+				/** The forced dilation is the clock under test, not a client falling behind, so the slow-client relaxation stays out of it. */
+				const TPair<const TCHAR*, const TCHAR*> Dilation[] = { { TEXT("np2.TimeDilationMin"), TEXT("1.05") }, { TEXT("np2.TimeDilationMax"), TEXT("1.05") }, { TEXT("cadence.Perf.PinnedDilationSeconds"), TEXT("0") } };
 				if (!SetUpScenario(TEXT("Dilation"), Variant, Mode, Params, Dilation))
 				{
 					return;
@@ -725,6 +888,241 @@ void FCadenceDesyncSpec::Define()
 				Judge(TEXT("The press under dilation"), PressHead, Ceilings.Press);
 			});
 		}
+	}
+
+	/** The shipped pacing: p.AsyncPhysicsBlockMode 2 caps the steps a frame dispatches, and slow or hitching frames meet the cap. One ceilings row per scenario, pacing and mode; the matrix run keeps to the variants above. */
+	if (!IsMatrixRun())
+	{
+		for (const FPacing& Pacing : GetPacings())
+		{
+			for (const FFrameTimes::EMode Mode : { FFrameTimes::EMode::VariableIndependent, FFrameTimes::EMode::Fixed, FFrameTimes::EMode::VariableSlow, FFrameTimes::EMode::HitchClient, FFrameTimes::EMode::HitchServer })
+			{
+				const FString Suffix = FString::Printf(TEXT(" (%s pacing, %s)"), Pacing.Name, ModeName(Mode));
+				It(*(TEXT("a held stick on a linear pawn under a physics pacing: corrections, frame-end stamps and dropped steps") + Suffix), [this, &Pacing, Mode]()
+				{
+					FCadenceTestPawnParams Params;
+					Params.Model = ECadenceTestPawnModel::Linear;
+					const TPair<const TCHAR*, const TCHAR*> PacingCVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing.BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing.MaxSteps } };
+					if (!SetUpScenario(TEXT("HeldLinear"), GetVariants()[0], Mode, Params, PacingCVars))
+					{
+						return;
+					}
+					VariantName = Pacing.Name;
+					Run(30);
+					/** The counters from here: the engage frames before the pawn is enrolled are not the pacing's. */
+					const FDriverCounters ServerAtStart = FDriverCounters::Read(Fixture.ServerContext.World);
+					const FDriverCounters ClientAtStart = FDriverCounters::Read(Fixture.ClientContext.World);
+
+					BeginPhase(TEXT("press"));
+					Stick = FVector2D(1.0, 0.0);
+					Run(30);
+					const double PressHead = Report(30);
+					ReportPacing();
+
+					BeginPhase(TEXT("steady"));
+					Run(90);
+					const double SteadyHead = Report(90);
+					ReportPacing();
+					/** The fixed model resims on the physics thread, where the probe sees the reports; the variable frame resims frames the probe counts. */
+					TestTrue(Mode == FFrameTimes::EMode::Fixed ? TEXT("the client was corrected while the stick was held") : TEXT("the client resimulated frames while the stick was held"),
+						Mode == FFrameTimes::EMode::Fixed ? Probe.Resims.Num() > 0 : Probe.NumReplayedFrames() > 0);
+
+					BeginPhase(TEXT("release"));
+					Stick = FVector2D::ZeroVector;
+					Run(30);
+					const double ReleaseHead = Report(30);
+					ReportPacing();
+
+					BeginPhase(TEXT("tail"));
+					Run(90);
+					const double TailHead = Report(90);
+					ReportPacing();
+
+					const FHeadCeilings Ceilings = PacingCeilingsFor(TEXT("HeldLinear"), Pacing.Name, Mode);
+					Judge(TEXT("Steady motion"), SteadyHead, Ceilings.Steady);
+					Judge(TEXT("The press"), PressHead, Ceilings.Press);
+					Judge(TEXT("The release"), ReleaseHead, Ceilings.Release);
+					Judge(TEXT("The tail"), TailHead, Ceilings.Tail);
+
+					/** The frame-end stamps never run past the steps the solver dispatched, cap or no cap. */
+					const FDriverCounters ServerTotals = FDriverCounters::Read(Fixture.ServerContext.World).Since(ServerAtStart);
+					const FDriverCounters ClientTotals = FDriverCounters::Read(Fixture.ClientContext.World).Since(ClientAtStart);
+					TestEqual(TEXT("server frames whose frame-end stamp ran past the clock"), static_cast<int32>(ServerTotals.StampOvershootFrames), 0);
+					TestEqual(TEXT("client frames whose frame-end stamp ran past the clock"), static_cast<int32>(ClientTotals.StampOvershootFrames), 0);
+					/** The fixture waits each solver out, so the cap sampled before the tick is exact and no stamp stops short of the clock either. */
+					TestEqual(TEXT("server frames whose frame-end stamp stopped short of the clock"), static_cast<int32>(ServerTotals.StampUndershootFrames), 0);
+					TestEqual(TEXT("client frames whose frame-end stamp stopped short of the clock"), static_cast<int32>(ClientTotals.StampUndershootFrames), 0);
+					const bool bHitch = (Mode == FFrameTimes::EMode::HitchClient || Mode == FFrameTimes::EMode::HitchServer);
+					if (IsCappedPacing(Pacing) && bHitch)
+					{
+						TestTrue(FString::Printf(TEXT("the capped pacing dropped steps on the hitches (server %llu, client %llu)"), static_cast<unsigned long long>(ServerTotals.DroppedSteps), static_cast<unsigned long long>(ClientTotals.DroppedSteps)), ServerTotals.DroppedSteps + ClientTotals.DroppedSteps > 0);
+					}
+					if (!IsCappedPacing(Pacing))
+					{
+						TestEqual(TEXT("steps dropped under a blocking pacing"), static_cast<int32>(ServerTotals.DroppedSteps + ClientTotals.DroppedSteps), 0);
+					}
+				});
+			}
+		}
+
+		/** A client at 120 ms frames: under the cap it falls behind simulated time, the dilation pins, the server moves the tick offset; under a blocking pacing none of that. */
+		for (const FPacing& Pacing : GetPacings())
+		{
+			if (FCString::Strcmp(Pacing.Name, TEXT("DoNoBlock6")) == 0)
+			{
+				continue;
+			}
+			It(*FString::Printf(TEXT("a client at 120 ms frames under the %s pacing: the tick offset, the dilation pin and the slow-client relaxation"), Pacing.Name), [this, &Pacing]()
+			{
+				FCadenceTestPawnParams Params;
+				Params.Model = ECadenceTestPawnModel::Linear;
+				const TPair<const TCHAR*, const TCHAR*> CVars[] = { { TEXT("p.AsyncPhysicsBlockMode"), Pacing.BlockMode }, { TEXT("p.MaxPhysicsStepsPerGameTick"), Pacing.MaxSteps }, { TEXT("np2.TickOffsetCorrectionTimeLimit"), TEXT("1000") } };
+				if (!SetUpScenario(TEXT("ConstantSlow"), GetVariants()[0], FFrameTimes::EMode::ConstantSlow, Params, CVars))
+				{
+					return;
+				}
+				VariantName = Pacing.Name;
+				Run(30);
+
+				BeginPhase(TEXT("slow"));
+				Stick = FVector2D(1.0, 0.0);
+				Run(240);
+				const double SlowHead = Report(240);
+				ReportPacing();
+				TestTrue(TEXT("the client resimulated frames while it ran at 120 ms frames"), Probe.NumReplayedFrames() > 0);
+				const FDriverCounters ClientSlow = CountersDelta(false);
+
+				/** The client recovers its frame rate: the offset settles and the corrections return to the usual size. */
+				BeginPhase(TEXT("recover"));
+				Fixture.FrameTimes.Reset(FFrameTimes::EMode::VariableIndependent);
+				Run(120);
+				const double RecoverHead = Report(120);
+				ReportPacing();
+				const UCadenceSubsystem* ClientCadence = UCadenceSubsystem::GetActiveFor(Fixture.ClientContext.World);
+				TestTrue(TEXT("the slow-client relaxation released during the recovery"), ClientCadence != nullptr && !ClientCadence->GetDriverStats().bSlowMode);
+
+				const FHeadCeilings Ceilings = PacingCeilingsFor(TEXT("ConstantSlow"), Pacing.Name, FFrameTimes::EMode::ConstantSlow);
+				Judge(TEXT("The slow phase"), SlowHead, Ceilings.Steady);
+				Judge(TEXT("The recovery"), RecoverHead, Ceilings.Tail);
+				if (IsCappedPacing(Pacing))
+				{
+					TestTrue(FString::Printf(TEXT("the server moved the tick offset while the client fell behind (%llu move(s), the largest %d steps)"), static_cast<unsigned long long>(ClientSlow.OffsetMoves), ClientSlow.MaxOffsetMoveSteps), ClientSlow.OffsetMoves > 0);
+					TestTrue(TEXT("the slow-client relaxation engaged while the client fell behind"), ClientSlow.SlowModeFrames > 0);
+				}
+				else
+				{
+					TestEqual(TEXT("tick offset moves under a blocking pacing"), static_cast<int32>(ClientSlow.OffsetMoves), 0);
+				}
+			});
+		}
+
+		/**
+		 * A release inside a client hitch frame: the client sends the frame's input after the frame, so the release reaches the server a hitch late,
+		 * past the hold-forward bound (cadence.Input.ReplicationWindow), and the server drops the edge and holds the stick; the owner is corrected
+		 * by the server's travel during the hitch and then follows the held level. The row is the cost of that today, judged so it cannot grow.
+		 */
+		It(TEXT("a release inside a client hitch frame: the server drops the late edge past the send window and holds the stick, the owner follows (HitchClient)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("HitchRelease"), GetVariants()[0], FFrameTimes::EMode::HitchClient, Params))
+			{
+				return;
+			}
+			Run(30);
+			BeginPhase(TEXT("press"));
+			Stick = FVector2D(1.0, 0.0);
+			Run(30);
+			Report(30);
+
+			/** The next hitch frame takes the release: the steady phase runs to the frame before it. */
+			BeginPhase(TEXT("steady"));
+			int32 SteadyFrames = 0;
+			while (Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames != FFrameTimes::HitchEveryFrames - 1 && SteadyFrames < FFrameTimes::HitchEveryFrames)
+			{
+				Run(1);
+				++SteadyFrames;
+			}
+			const double SteadyHead = Report(SteadyFrames);
+			TestTrue(TEXT("the client resimulated frames while the stick was held"), Probe.NumReplayedFrames() > 0);
+			TestEqual(TEXT("the next frame is the client's hitch frame"), Fixture.FrameTimes.FramesDrawn % FFrameTimes::HitchEveryFrames, FFrameTimes::HitchEveryFrames - 1);
+
+			BeginPhase(TEXT("release"));
+			Stick = FVector2D::ZeroVector;
+			Run(30);
+			const double ReleaseHead = Report(30);
+			TestTrue(TEXT("the release in the hitch frame was resimulated"), Probe.NumReplayedFrames() > 0);
+
+			BeginPhase(TEXT("tail"));
+			Run(90);
+			const double TailHead = Report(90);
+
+			const FHeadCeilings Ceilings = PacingCeilingsFor(TEXT("HitchRelease"), TEXT("Default"), FFrameTimes::EMode::HitchClient);
+			Judge(TEXT("Steady motion"), SteadyHead, Ceilings.Steady);
+			Judge(TEXT("The release in the hitch frame"), ReleaseHead, Ceilings.Release);
+			Judge(TEXT("The tail"), TailHead, Ceilings.Tail);
+		});
+
+		/** The resim guards: an expensive resim defers the next ones by its excess, a cooldown spaces them, and cheap resims run freely. */
+		It(TEXT("an expensive resim engages the performance guard and a cooldown spaces the resims (VariableIndependent)"), [this]()
+		{
+			FCadenceTestPawnParams Params;
+			Params.Model = ECadenceTestPawnModel::Linear;
+			if (!SetUpScenario(TEXT("Guard"), GetVariants()[0], FFrameTimes::EMode::VariableIndependent, Params))
+			{
+				return;
+			}
+			Run(30);
+			Stick = FVector2D(1.0, 0.0);
+
+			BeginPhase(TEXT("steady"));
+			Run(60);
+			Report(60);
+			ReportPacing();
+			const FDriverCounters Cheap = CountersDelta(false);
+			const int32 FreeMaxDepth = Probe.MaxResimulatedFrames();
+			TestEqual(TEXT("resims deferred by the guard while resims are cheap"), static_cast<int32>(Cheap.RejectedByGuard), 0);
+			TestTrue(TEXT("resims ran while the stick was held"), Cheap.GameThreadResims > 0);
+
+			BeginPhase(TEXT("expensive"));
+			Fixture.CVars.SetInt(TEXT("cadence.Debug.ResimSleepMs"), 30);
+			Run(60);
+			Report(60);
+			ReportPacing();
+			const FDriverCounters Expensive = CountersDelta(false);
+			/** A deferred divergence re-queues at its newest server state, so the resim that serves it is no deeper than one that ran freely. */
+			TestTrue(FString::Printf(TEXT("the guard does not deepen the resims (deepest %d frames, %d while free)"), Probe.MaxResimulatedFrames(), FreeMaxDepth), Probe.MaxResimulatedFrames() <= FreeMaxDepth + 2);
+			TestTrue(FString::Printf(TEXT("the guard deferred resims while each cost more than a frame (%llu deferred, %llu ran)"), static_cast<unsigned long long>(Expensive.RejectedByGuard), static_cast<unsigned long long>(Expensive.GameThreadResims)), Expensive.RejectedByGuard > 0);
+			TestTrue(TEXT("resims still ran between the guard's cooldowns"), Expensive.GameThreadResims > 0);
+
+			Fixture.CVars.SetInt(TEXT("cadence.Debug.ResimSleepMs"), 0);
+			/** The last cooldown runs out in real time, the sleep times the resim depth: frames run until thirty in a row defer nothing, so a loaded machine only waits longer. */
+			for (int32 Quiet = 0, Waited = 0; Quiet < 30 && Waited < 900; ++Waited)
+			{
+				const uint64 RejectedBefore = FDriverCounters::Read(Fixture.ClientContext.World).RejectedByGuard;
+				Run(1);
+				Quiet = (FDriverCounters::Read(Fixture.ClientContext.World).RejectedByGuard == RejectedBefore) ? Quiet + 1 : 0;
+			}
+			BeginPhase(TEXT("after"));
+			Run(60);
+			Report(60);
+			ReportPacing();
+			const FDriverCounters After = CountersDelta(false);
+			TestEqual(TEXT("resims deferred by the guard once resims are cheap again"), static_cast<int32>(After.RejectedByGuard), 0);
+			TestTrue(TEXT("resims ran again once resims were cheap"), After.GameThreadResims > 0);
+
+			BeginPhase(TEXT("cooldown"));
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.CooldownFrames"), 5);
+			Run(60);
+			Report(60);
+			ReportPacing();
+			const FDriverCounters Cool = CountersDelta(false);
+			TestTrue(FString::Printf(TEXT("the cooldown does not deepen the resims (deepest %d frames, %d while free)"), Probe.MaxResimulatedFrames(), FreeMaxDepth), Probe.MaxResimulatedFrames() <= FreeMaxDepth + 2);
+			/** A resim, then five frames of cooldown: one per six frames at most, plus one for a resim the phase began on. */
+			const uint64 MaxCooldownResims = 60 / (5 + 1) + 1;
+			TestTrue(FString::Printf(TEXT("at most one resim per six frames under a five-frame cooldown (%llu resims in 60 frames, bound %llu)"), static_cast<unsigned long long>(Cool.GameThreadResims), static_cast<unsigned long long>(MaxCooldownResims)), Cool.GameThreadResims <= MaxCooldownResims);
+			TestTrue(TEXT("resims were deferred by the cooldown"), Cool.RejectedByCooldown > 0);
+		});
 	}
 
 	/** The replay alone: a server state equal to the client's prediction may move the head only by the stamp's rounding. */

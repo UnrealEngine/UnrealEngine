@@ -102,6 +102,9 @@ namespace UE::Cadence
 		}
 		Newest->Frame = Frame;
 		Newest->InstantSeconds = InstantSeconds;
+		Newest->bResimBoundary = false;
+		Newest->bTimeoutBoundary = false;
+		Newest->bStale = false;
 		/** A clock that went back restarted (a step size change re-derives it): the spacing counts from here. */
 		if (InstantSeconds < LastCommittedInstantSeconds)
 		{
@@ -133,6 +136,108 @@ namespace UE::Cadence
 			LastCommittedInstantSeconds = FMath::Max(LastCommittedInstantSeconds, Point->InstantSeconds);
 		}
 		return true;
+	}
+
+	bool FCadenceCaptureRing::CommitBoundary(uint64 Frame)
+	{
+		return CommitBoundaryAt(FindOrdinal(Frame));
+	}
+
+	bool FCadenceCaptureRing::CommitBoundaryAt(int64 Ordinal)
+	{
+		if (!CommitAt(Ordinal))
+		{
+			return false;
+		}
+		Points[Ordinal % Points.Num()].bResimBoundary = true;
+		return true;
+	}
+
+	bool FCadenceCaptureRing::CommitTimeoutBoundary(uint64 Frame)
+	{
+		return CommitTimeoutBoundaryAt(FindOrdinal(Frame));
+	}
+
+	bool FCadenceCaptureRing::CommitTimeoutBoundaryAt(int64 Ordinal)
+	{
+		if (!CommitBoundaryAt(Ordinal))
+		{
+			return false;
+		}
+		Points[Ordinal % Points.Num()].bTimeoutBoundary = true;
+		return true;
+	}
+
+	uint64 FCadenceCaptureRing::FirstTimeoutBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+	{
+		if (FromFrame >= ToFrame)
+		{
+			return TNumericLimits<uint64>::Max();
+		}
+		for (int64 Ordinal = FindOrdinalAtOrPast(FromFrame + 1); Ordinal != INDEX_NONE && Ordinal <= NewestOrdinal; ++Ordinal)
+		{
+			const FPoint& Point = Points[Ordinal % Points.Num()];
+			if (Point.Frame > ToFrame)
+			{
+				break;
+			}
+			if (Point.bTimeoutBoundary)
+			{
+				return Point.Frame;
+			}
+		}
+		return TNumericLimits<uint64>::Max();
+	}
+
+	uint64 FCadenceCaptureRing::FirstBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+	{
+		/** An empty range holds no boundary; this also keeps FromFrame + 1 from wrapping at the largest frame. */
+		if (FromFrame >= ToFrame)
+		{
+			return TNumericLimits<uint64>::Max();
+		}
+		for (int64 Ordinal = FindOrdinalAtOrPast(FromFrame + 1); Ordinal != INDEX_NONE && Ordinal <= NewestOrdinal; ++Ordinal)
+		{
+			const FPoint& Point = Points[Ordinal % Points.Num()];
+			if (Point.Frame > ToFrame)
+			{
+				break;
+			}
+			if (Point.bResimBoundary)
+			{
+				return Point.Frame;
+			}
+		}
+		return TNumericLimits<uint64>::Max();
+	}
+
+	uint64 FCadenceCaptureRing::LastBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const
+	{
+		if (FromFrame >= ToFrame)
+		{
+			return TNumericLimits<uint64>::Max();
+		}
+		for (int64 Ordinal = FindOrdinalAtOrBefore(ToFrame); Ordinal != INDEX_NONE && Ordinal >= Oldest(); --Ordinal)
+		{
+			const FPoint& Point = Points[Ordinal % Points.Num()];
+			if (Point.Frame <= FromFrame)
+			{
+				break;
+			}
+			if (Point.bResimBoundary)
+			{
+				return Point.Frame;
+			}
+		}
+		return TNumericLimits<uint64>::Max();
+	}
+
+	void FCadenceCaptureRing::MarkStaleAt(int64 Ordinal, bool bInStale)
+	{
+		if (FPoint* Point = PointAt(Ordinal))
+		{
+			Point->bStale = bInStale;
+		}
 	}
 
 	int32 FCadenceCaptureRing::NumCommitted() const

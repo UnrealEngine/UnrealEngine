@@ -37,8 +37,7 @@ namespace UE::Cadence::Tests::Private::AlignEverySlotSpec
 		{
 			/** The forward frame steps by what the physics clock advances, as a predicted handler does. */
 			const UCadenceSubsystem* Driver = Cadence.Get();
-			const float ForwardDelta = (Driver != nullptr) ? Driver->GetForwardFrameDeltaSeconds() : 0.0f;
-			Step(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime);
+			Step((Driver != nullptr && Driver->HasForwardFrameDelta()) ? Driver->GetForwardFrameDeltaSeconds() : DeltaTime);
 		}
 		virtual FString DiagnosticMessage() override
 		{
@@ -78,7 +77,7 @@ void FCadenceAlignEverySlotSpec::Define()
 	{
 		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.AlignEveryAuthoritativeSlot"), 1);
 		/** The skip would return to the head before the replay reaches the later slot, which is what this case exercises. */
-		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0);
+		Fixture.CVars.SetInt(TEXT("cadence.Resim.SkipWithinCm"), 0);
 		Fixture.FrameTimes.Reset(UE::Cadence::Tests::FFrameTimes::EMode::VariableIndependent);
 		if (!Fixture.SetUp(*this, UE::Cadence::Tests::FFixtureOptions()))
 		{

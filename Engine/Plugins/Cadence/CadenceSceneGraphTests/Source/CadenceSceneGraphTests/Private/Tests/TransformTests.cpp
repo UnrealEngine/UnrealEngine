@@ -311,7 +311,7 @@ BEGIN_DEFINE_CADENCE_SPEC(FTransformTests, FTransformSpecBase, "Cadence.SceneGra
 		}
 		// Every rewind here must be a real replay:
 		// aligned-and-skipped resims would leave only the partial step to observe.
-		Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0);
+		Fixture.CVars.SetInt(TEXT("cadence.Resim.SkipWithinCm"), 0);
 		// The observations read the child through its getter inside the handler, a client <predicts> read:
 		// tracked, it would get the child restored at the rewind, the very thing the untracked spec observes the absence of.
 		Fixture.CVars.SetInt(TEXT("cadence.StateCache.TrackPredictedReads"), 0);
@@ -2355,7 +2355,7 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			// Real replays only: an aligned-and-skipped resim would leave only the partial step's writes to judge.
-			Fixture.CVars.SetInt(TEXT("cadence.VariableFrame.SkipResimWithinCm"), 0);
+			Fixture.CVars.SetInt(TEXT("cadence.Resim.SkipWithinCm"), 0);
 			// Settle: the registration a write should cause,
 			// and the first correction aligning the client's target with the server's.
 			ObserveForSeconds(RegistrationSeconds + ObservationSeconds);

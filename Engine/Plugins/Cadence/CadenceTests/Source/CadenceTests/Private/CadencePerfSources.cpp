@@ -13,13 +13,33 @@
 
 namespace UE::Cadence::Tests::Private
 {
-	/** The pose in the summary, nothing opaque; every object is rewound, so a replay re-derives them all. */
+	/** The pose in the summary and, when asked, the velocity as opaque bytes; every object is rewound, so a resim re-derives them all. */
 	class FPerfStateSource : public ICadenceStateSource
 	{
 	public:
-		explicit FPerfStateSource(UCadencePerfTrackedObject* InObject)
+		FPerfStateSource(UCadencePerfTrackedObject* InObject, bool bInWithOpaque)
 			: Object(InObject)
+			, bWithOpaque(bInWithOpaque)
 		{
+		}
+
+		virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override
+		{
+			const UCadencePerfTrackedObject* Tracked = Object.Get();
+			OutBytes.Reset();
+			if (bWithOpaque && Tracked != nullptr)
+			{
+				OutBytes.Append(reinterpret_cast<const uint8*>(&Tracked->Velocity), sizeof(FVector));
+			}
+		}
+
+		virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override
+		{
+			UCadencePerfTrackedObject* Tracked = Object.Get();
+			if (bWithOpaque && Tracked != nullptr && Bytes.Num() == sizeof(FVector))
+			{
+				FMemory::Memcpy(&Tracked->Velocity, Bytes.GetData(), sizeof(FVector));
+			}
 		}
 
 		virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
@@ -62,6 +82,7 @@ namespace UE::Cadence::Tests::Private
 
 	private:
 		TWeakObjectPtr<UCadencePerfTrackedObject> Object;
+		bool bWithOpaque = false;
 	};
 
 	/** Synthetic player ids sit far above the ids AGameSession assigns, so they never meet a real player's ring. */
@@ -88,7 +109,7 @@ namespace UE::Cadence::Tests
 		Destroy();
 	}
 
-	bool FPerfSourceSet::Create(UWorld* InWorld, int32 Num, double SpeedCmPerSecond)
+	bool FPerfSourceSet::Create(UWorld* InWorld, int32 Num, double SpeedCmPerSecond, bool bWithOpaque)
 	{
 		Destroy();
 		UCadenceSubsystem* CadenceSubsystem = UCadenceSubsystem::GetActiveFor(InWorld);
@@ -110,7 +131,7 @@ namespace UE::Cadence::Tests
 			Object->Location = FVector(0.0, 100.0 * Index, 0.0);
 			Object->Velocity = FVector(Speed, 0.0, 0.0);
 			Objects.Emplace(Object);
-			SourceIds.Add(Cache->RegisterSource(MakeShared<Private::FPerfStateSource>(Object), Object));
+			SourceIds.Add(Cache->RegisterSource(MakeShared<Private::FPerfStateSource>(Object, bWithOpaque), Object));
 		}
 
 		StepTick.Owner = this;
@@ -166,7 +187,51 @@ namespace UE::Cadence::Tests
 		}
 	}
 
-	int32 FPerfSourceSet::FeedServerState(int64 ServerStamp, double OffsetCm)
+	int32 FPerfSourceSet::FeedServerState(int64 ServerStamp, double OffsetCm, bool bAtSlotInstant)
+	{
+		UCadenceStateCacheSubsystem* Cache = StateCache.Get();
+		uint64 LocalFrame = 0;
+		if (Cache == nullptr || ServerStamp <= 0 || !Cache->MapServerFrameToLocal(ServerStamp, LocalFrame))
+		{
+			return 0;
+		}
+		LocalFrame = Cache->SnapToCaptureFrame(LocalFrame);
+		/** The slot's own clock as the stamp: the state is already at that instant, so the alignment step has nothing to bridge. */
+		const FCadenceFrameMeta* Meta = bAtSlotInstant ? Cache->FindFrameMeta(LocalFrame) : nullptr;
+		const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(World.Get());
+		if (Meta != nullptr && Meta->ServerStamp > 0 && StepSeconds > 0.0)
+		{
+			ServerStamp = UCadenceSubsystem::EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds);
+		}
+		int32 NumConsumed = 0;
+		FCadenceBodyState State;
+		const FVector Offset(OffsetCm, 0.0, 0.0);
+		/** Stamps are int32 on the wire (the replicated movement handler's ServerFrame), so the cache takes int32; the fixture's frames never approach the width, and the checked cast says so. */
+		const int32 WireStamp = IntCastChecked<int32>(ServerStamp);
+		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		{
+			if (!Cache->ReadCachedState(Object.Get(), LocalFrame, State))
+			{
+				continue;
+			}
+			if (Cache->TryConsumeAuthoritativeState(Object.Get(), WireStamp, State.X + Offset, State.R, nullptr, nullptr, nullptr, nullptr))
+			{
+				++NumConsumed;
+			}
+		}
+		return NumConsumed;
+	}
+
+	void FPerfSourceSet::ReadLocations(TArray<double>& OutX) const
+	{
+		OutX.Reset(Objects.Num());
+		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
+		{
+			OutX.Add(Object->Location.X);
+		}
+	}
+
+	int32 FPerfSourceSet::FeedServerOpaque(int64 ServerStamp)
 	{
 		UCadenceStateCacheSubsystem* Cache = StateCache.Get();
 		uint64 LocalFrame = 0;
@@ -176,15 +241,10 @@ namespace UE::Cadence::Tests
 		}
 		LocalFrame = Cache->SnapToCaptureFrame(LocalFrame);
 		int32 NumConsumed = 0;
-		FCadenceBodyState State;
-		const FVector Offset(OffsetCm, 0.0, 0.0);
+		TArray<uint8> Bytes;
 		for (const TStrongObjectPtr<UCadencePerfTrackedObject>& Object : Objects)
 		{
-			if (!Cache->ReadCachedState(Object.Get(), LocalFrame, State))
-			{
-				continue;
-			}
-			if (Cache->TryConsumeAuthoritativeState(Object.Get(), static_cast<int32>(ServerStamp), State.X + Offset, State.R, nullptr, nullptr, nullptr, nullptr))
+			if (Cache->ReadOpaqueState(Object.Get(), LocalFrame, Bytes) && !Bytes.IsEmpty() && Cache->TryConsumeAuthoritativeOpaqueState(Object.Get(), LocalFrame, Bytes))
 			{
 				++NumConsumed;
 			}

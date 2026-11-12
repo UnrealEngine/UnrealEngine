@@ -28,6 +28,11 @@ namespace
 		TEXT("cadence.TickOffset.UpdateIntervalTime"), GCadenceTickOffsetUpdateIntervalTime,
 		TEXT("Milliseconds between client->server tick-offset syncs. 0 disables syncing."), ECVF_Default);
 
+	int32 GCadenceProgressPublishIntervalTime = 100;
+	FAutoConsoleVariableRef CVarCadenceProgressPublishIntervalTime(
+		TEXT("cadence.Progress.PublishIntervalTime"), GCadenceProgressPublishIntervalTime,
+		TEXT("Milliseconds between the server's progress publications to each client (ACadenceClientManager::ServerProgressFrame), which date silence for the state cache. 0 disables them."), ECVF_Default);
+
 	int32 GCadenceTickOffsetBufferTime = 90;
 	FAutoConsoleVariableRef CVarCadenceTickOffsetBufferTime(
 		TEXT("cadence.TickOffset.BufferTime"), GCadenceTickOffsetBufferTime,
@@ -110,6 +115,7 @@ void ACadenceClientManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ACadenceClientManager, InputSubscriptions);
+	DOREPLIFETIME(ACadenceClientManager, ServerProgressFrame);
 }
 
 void ACadenceClientManager::ServerAddInputSubscription(const UInputAction* Action, ETriggerEvent TriggerEventMask)
@@ -244,9 +250,10 @@ void ACadenceClientManager::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	/** Client-side handshake driver; server side is RPC-driven. Only AutonomousProxy sends. */
+	/** The server publishes its progress here; the rest is the client-side handshake driver, whose server side is RPC-driven. */
 	if (HasAuthority())
 	{
+		ServerPublishProgress(DeltaSeconds);
 		return;
 	}
 
@@ -491,6 +498,11 @@ void ACadenceClientManager::ClientCadenceAckTimeDilation_Implementation(float Ti
 		if (UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>())
 		{
 			Cadence->SetCurrentDilation(TimeDilation);
+			/** Sent from ServerFrame, so the server had run every frame before it. */
+			if (ServerFrame > 0)
+			{
+				Cadence->NoteServerFrameHeard(static_cast<uint64>(ServerFrame - 1));
+			}
 		}
 	}
 
@@ -728,6 +740,47 @@ void ACadenceClientManager::ClientReceiveCadenceInput_Implementation(int32 Sourc
 			/** Entry.Frame is the server fixed frame; route by SourcePlayerId: own player -> reconcile prediction, other -> sim-proxy. */
 			UCadenceInputSubsystem::IngestReplicatedClientInput(World, SourcePlayerId, Action, static_cast<uint64>(Entry.Frame), Entry);
 		}
+	}
+}
+
+void ACadenceClientManager::ServerPublishProgress(float DeltaSeconds)
+{
+	const int32 UpdateIntervalMs = GCadenceProgressPublishIntervalTime;
+	ServerProgressCountdown += DeltaSeconds;
+	if (UpdateIntervalMs <= 0 || ServerProgressCountdown < (UpdateIntervalMs * 0.001f))
+	{
+		return;
+	}
+	ServerProgressCountdown = 0.0f;
+
+	const UWorld* World = GetWorld();
+	const UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
+	if (Cadence == nullptr || !UCadenceSubsystem::IsRunning(World))
+	{
+		return;
+	}
+	/** Steps under the variable frame (the physics state frame is a stamp, which the state cache encodes again when it maps the heard frame), frames under the fixed tick; every state at or below it exists. */
+	uint64 Produced = Cadence->GetCadenceFrameNumber();
+	if (UCadenceSubsystem::IsVariableFrame(World))
+	{
+		int64 Step = 0;
+		double Fraction = 0.0;
+		UCadenceSubsystem::DecodeStamp(static_cast<int64>(Cadence->GetPhysicsStateFrame()), Step, Fraction);
+		Produced = static_cast<uint64>(FMath::Max<int64>(Step, 0));
+	}
+	ServerProgressFrame = Produced;
+}
+
+void ACadenceClientManager::OnRep_ServerProgressFrame()
+{
+	UWorld* World = GetWorld();
+	if (World == nullptr || World->GetNetMode() != NM_Client)
+	{
+		return;
+	}
+	if (UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>())
+	{
+		Cadence->NoteServerFrameHeard(ServerProgressFrame);
 	}
 }
 

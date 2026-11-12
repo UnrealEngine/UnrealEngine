@@ -181,8 +181,7 @@ void ACadenceTestPawn::FPredictedTick::ExecuteTick(float DeltaTime, ELevelTick T
 	{
 		/** The forward frame steps by what the physics clock advances, as a predicted handler does; a replay passes its own delta. */
 		const UCadenceSubsystem* Cadence = Ticked->EnrolledWith.Get();
-		const float ForwardDelta = (Cadence != nullptr) ? Cadence->GetForwardFrameDeltaSeconds() : 0.0f;
-		Ticked->ReplayStep(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime);
+		Ticked->ReplayStep((Cadence != nullptr && Cadence->HasForwardFrameDelta()) ? Cadence->GetForwardFrameDeltaSeconds() : DeltaTime);
 	}
 }
 

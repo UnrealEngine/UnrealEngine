@@ -31,14 +31,14 @@ public:
 	//~ End ICadenceTrackingProvider interface
 
 private:
-	/** An object Predicts replicated to this client with vars a source can cache, and that source once the cache tracks it. */
+	/** An object Predicts replicated to this client with vars a source can cache, and its source: made at the first payload, so the payloads before the cache tracks the object count as server state, handed to the cache when it tracks it. */
 	struct FKnownObject
 	{
 		TWeakObjectPtr<UObject> Object;
 		TArray<FProperty*> Vars;
-
-		/** The cache owns the source, so this goes stale when the object is untracked. */
-		TWeakPtr<FCadencePredictsVarStateSource> Source;
+		TSharedPtr<FCadencePredictsVarStateSource> Source;
+		/** Whether the cache has taken the source: before that a payload's vars go to the source alone. */
+		bool bTracked = false;
 	};
 
 	/** Client: finds new objects, and a tracked object's received vars go into the cache at the frame they belong to, instead of over the live values. */
@@ -52,6 +52,8 @@ private:
 
 	/** Every object that arrived with cacheable vars. Predicts sends all of an object's vars with it, so its first received fields find it. */
 	TMap<TObjectKey<UObject>, FKnownObject> KnownObjects;
+	/** The size at which the next arrival sweeps the dead entries: doubled after each sweep, so a burst of arrivals stays linear. */
+	int32 KnownObjectsPruneAt = 0;
 
 	FDelegateHandle FieldsReceivedHandle;
 };

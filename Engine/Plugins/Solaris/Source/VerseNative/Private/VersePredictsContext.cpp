@@ -52,6 +52,7 @@ TDelegate<double(FVersePredictsNode)> FPredictsContextDelegates::GetClientExecut
 TDelegate<void(FVersePredictsNode, double)> FPredictsContextDelegates::EndClientExecution;
 TDelegate<bool(const UWorld*)> FPredictsContextDelegates::IsClientCircuitBreakerTripped;
 TMulticastDelegate<void(const UWorld*)> FPredictsContextDelegates::OnClientCircuitBreakerChanged;
+TDelegate<bool(const UWorld*, FClientCircuitBreakerState&)> FPredictsContextDelegates::GetClientCircuitBreakerState;
 TMulticastDelegate<void()> FPredictsContextDelegates::OnTopLevelPredictsContextExited;
 
 FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBudget(double RemainingBudgetSeconds)

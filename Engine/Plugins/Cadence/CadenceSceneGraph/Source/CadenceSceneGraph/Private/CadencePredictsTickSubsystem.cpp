@@ -156,15 +156,20 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 	}
 
 	/** A partial step integrates only the objects the server's state restored. */
-	const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
+	UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
 	const bool bPartialStep = Cadence->IsPartialStepActive();
+	/** Timed as the Verse resim while a resimulated frame or a partial step runs the handlers; a forward frame's handlers are the engine tick's. */
+	TOptional<UE::Cadence::FCadencePerfScope> VerseReplayScope;
+	if (UCadenceSubsystem::IsResimulatingFrame(World))
+	{
+		VerseReplayScope.Emplace(&Cadence->GetPerfCountersMutable(), UE::Cadence::EPerfPhase::VerseReplay);
+	}
 
 	/** Without a Predicts context the visit yields the listenable's own nodes, with no function to invoke. */
 	/** Forward predicted work: the forces it applies count as input-driven, as the old predicted ticks' did. */
 	/** The capture opens at the first function that runs, so an empty phase costs none. */
 	/** A forward frame steps by what the physics clock advances, dilation included, so the state keeps to the instant its stamp names; a replay or partial step brings its own delta. */
-	const float ForwardDelta = Cadence->GetForwardFrameDeltaSeconds();
-	const FVerseValue Argument(static_cast<double>(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime));
+	const FVerseValue Argument(static_cast<double>(Cadence->HasForwardFrameDelta() ? Cadence->GetForwardFrameDeltaSeconds() : DeltaTime));
 	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
 	Listenable->ForEachPredictsHandler([this, World, Group, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
 	{
@@ -193,15 +198,23 @@ void UCadencePredictsTickSubsystem::GetReplayedHandlerObjects(TArray<UObject*>& 
 	{
 		return;
 	}
+	/** Each object once, in the order first met: an object with several handlers is one source. */
+	TSet<UObject*> Seen;
+	Seen.Append(OutObjects);
 	for (ETickingGroup Group : UE::CadenceSceneGraph::Private::ReplayedPhaseGroups())
 	{
 		if (const verse::execution_listenable* Listenable = TickEvents->GetPhaseListenable(Group))
 		{
-			Listenable->ForEachPredictsHandler([&OutObjects](UObject* Self, FVersePredictsFunction*)
+			Listenable->ForEachPredictsHandler([&OutObjects, &Seen](UObject* Self, FVersePredictsFunction*)
 			{
+				bool bAlreadySeen = false;
 				if (Self != nullptr)
 				{
-					OutObjects.AddUnique(Self);
+					Seen.Add(Self, &bAlreadySeen);
+				}
+				if (Self != nullptr && !bAlreadySeen)
+				{
+					OutObjects.Add(Self);
 				}
 			});
 		}

@@ -98,6 +98,21 @@ private:
 	bool bCanExecute = true;
 };
 
+/** A client's circuit breaker as read now, for the systems that share its per-tick budget; reading it changes nothing. */
+struct FClientCircuitBreakerState
+{
+	/** Verse.Predicts.ClientPerTickBudgetSeconds, what this tick has spent of it, and what is left: 0 once tripped or once a call aborted this tick. */
+	double BudgetSeconds = 0.0;
+	double SpentSeconds = 0.0;
+	double RemainingSeconds = 0.0;
+	/** The abort bucket leaked to now, the level that trips it (Verse.Predicts.CircuitBreakerCapacity) and its leak per second. */
+	double Level = 0.0;
+	double Capacity = 0.0;
+	double LeakRate = 0.0;
+	bool bAbortedThisFrame = false;
+	bool bTripped = false;
+};
+
 struct FPredictsContextDelegates
 {
 	static VERSENATIVE_API TDelegate<bool(const UObject*)> IsRunnable;
@@ -105,6 +120,8 @@ struct FPredictsContextDelegates
 	static VERSENATIVE_API TDelegate<void(FVersePredictsNode, double)> EndClientExecution;
 	static VERSENATIVE_API TDelegate<bool(const UWorld*)> IsClientCircuitBreakerTripped;
 	static VERSENATIVE_API TMulticastDelegate<void(const UWorld*)> OnClientCircuitBreakerChanged;
+	/** The circuit breaker of the client bound to World; false with no such client (a server, a world without predicts). */
+	static VERSENATIVE_API TDelegate<bool(const UWorld*, FClientCircuitBreakerState&)> GetClientCircuitBreakerState;
 	static VERSENATIVE_API TMulticastDelegate<void()> OnTopLevelPredictsContextExited;
 };
 

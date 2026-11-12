@@ -160,6 +160,111 @@ bool UCadencePlayerInput::ResimulateFrame(uint64 CadenceFrame, TFunctionRef<bool
 	return true;
 }
 
+bool UCadencePlayerInput::ResimulateFrames(uint64 FirstFrame, uint64 LastFrame, TConstArrayView<double> FrameWeights, TFunctionRef<bool(const FCadenceInputEventRecord&)> Filter, TFunctionRef<bool(const UInputAction*)> IsCumulative)
+{
+	if (LastFrame <= FirstFrame)
+	{
+		return ResimulateFrame(FirstFrame, Filter);
+	}
+
+	/** One entry per recorded binding, in the order the bindings were first recorded; a binding has one trigger event. */
+	struct FMergedBinding
+	{
+		uint32 BindingHandle = 0;
+		TWeakObjectPtr<const UInputComponent> InputComponent;
+		FCadenceInputEventRecord Template;
+		FVector Weighted = FVector::ZeroVector;
+		FVector Sum = FVector::ZeroVector;
+		FVector LastValue = FVector::ZeroVector;
+		uint64 LastValueFrame = TNumericLimits<uint64>::Max();
+		FVector LastContribution = FVector::ZeroVector;
+		bool bAny = false;
+	};
+	TArray<FMergedBinding, TInlineAllocator<16>> Bindings;
+	double TotalWeight = 0.0;
+	bool bAnyFrame = false;
+
+	for (uint64 Frame = FirstFrame; Frame <= LastFrame; ++Frame)
+	{
+		const int32 Index = static_cast<int32>(Frame - FirstFrame);
+		/** The caller's weight stands, zero included (a frame a dispatch cap left without time); a frame outside the weights weighs one. */
+		const double Weight = FrameWeights.IsValidIndex(Index) ? FMath::Max(FrameWeights[Index], 0.0) : 1.0;
+		const FCadenceInputFrameRecord* FrameRecord = FindFrameRecord(Frame);
+		/** A frame without a record (no input tick ran, or it was trimmed) is left out of the mean: its level held on unseen. */
+		if (FrameRecord == nullptr)
+		{
+			continue;
+		}
+		TotalWeight += Weight;
+		bAnyFrame = true;
+		for (const FCadenceInputEventRecord& EventRecord : FrameRecord->Events)
+		{
+			if (!EventRecord.Binding.IsValid() || !Filter(EventRecord))
+			{
+				continue;
+			}
+			FMergedBinding* Merged = Bindings.FindByPredicate([&EventRecord](const FMergedBinding& Entry)
+			{
+				return Entry.BindingHandle == EventRecord.BindingHandle && Entry.InputComponent == EventRecord.InputComponent;
+			});
+			if (Merged == nullptr)
+			{
+				Merged = &Bindings.AddDefaulted_GetRef();
+				Merged->BindingHandle = EventRecord.BindingHandle;
+				Merged->InputComponent = EventRecord.InputComponent;
+			}
+			Merged->Template = EventRecord;
+			Merged->bAny = true;
+			if (EventRecord.TriggerEvent == ETriggerEvent::Triggered || EventRecord.TriggerEvent == ETriggerEvent::Ongoing)
+			{
+				/** The Axis3D getter is the raw storage whatever the action's type, and the typed constructor at dispatch clears the components past the type, so a Boolean reads and rebuilds as X alone. */
+				const FVector Value = EventRecord.ActionInstance.GetRawValue().Get<FVector>();
+				/** A frame's later level event for the binding replaces its earlier one in the mean: the frame weighs once, whatever it recorded. */
+				const FVector Contribution = Value * Weight;
+				Merged->Weighted += (Merged->LastValueFrame == Frame) ? Contribution - Merged->LastContribution : Contribution;
+				/** And in the sum: a cumulative amount is the frame's, counted once. */
+				Merged->Sum += (Merged->LastValueFrame == Frame) ? Value - Merged->LastValue : Value;
+				Merged->LastValueFrame = Frame;
+				Merged->LastContribution = Contribution;
+				Merged->LastValue = Value;
+			}
+		}
+	}
+	if (!bAnyFrame)
+	{
+		UE_LOGF(LogCadenceInput, Verbose, "[%ls] No recorded input for cadence frames %llu..%llu (buffer holds %d frames).",
+			*GetNameSafe(this), FirstFrame, LastFrame, RecordedFrames.Num());
+		return false;
+	}
+
+	/** Dispatch from the merged copies: a resimulated delegate can run gameplay code that changes the record buffer. */
+	TGuardValue<bool> ResimGuard(bIsResimulating, true);
+	for (FMergedBinding& Merged : Bindings)
+	{
+		if (!Merged.bAny || !Merged.Template.Binding.IsValid())
+		{
+			continue;
+		}
+		const ETriggerEvent Event = Merged.Template.TriggerEvent;
+		if (Event == ETriggerEvent::Triggered || Event == ETriggerEvent::Ongoing)
+		{
+			const FInputActionValue& Recorded = Merged.Template.ActionInstance.GetRawValue();
+			FVector Value = Merged.LastValue;
+			if (IsCumulative(Merged.Template.Action))
+			{
+				Value = Merged.Sum;
+			}
+			else if (Recorded.GetValueType() != EInputActionValueType::Boolean)
+			{
+				Value = (TotalWeight > 0.0) ? Merged.Weighted / TotalWeight : Merged.LastValue;
+			}
+			Merged.Template.ActionInstance.SetValue(FInputActionValue(Recorded.GetValueType(), Value));
+		}
+		Merged.Template.Binding->Execute(Merged.Template.ActionInstance);
+	}
+	return true;
+}
+
 int32 UCadencePlayerInput::ResimulateFramesFrom(uint64 FirstCadenceFrame)
 {
 	TGuardValue<bool> ResimGuard(bIsResimulating, true);

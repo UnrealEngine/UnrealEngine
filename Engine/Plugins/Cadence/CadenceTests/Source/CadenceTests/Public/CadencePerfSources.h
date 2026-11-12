@@ -40,12 +40,18 @@ namespace UE::Cadence::Tests
 		FPerfSourceSet(const FPerfSourceSet&) = delete;
 		FPerfSourceSet& operator=(const FPerfSourceSet&) = delete;
 
-		/** Creates and registers Num objects; false when World has no active Cadence or state cache. */
-		bool Create(UWorld* World, int32 Num, double SpeedCmPerSecond);
+		/** Creates and registers Num objects; false when World has no active Cadence or state cache. With bWithOpaque every object caches its velocity as opaque bytes too. */
+		bool Create(UWorld* World, int32 Num, double SpeedCmPerSecond, bool bWithOpaque = false);
 		void Destroy();
 
-		/** Feeds every object the state the client's slot for ServerStamp holds, moved OffsetCm along X; returns how many the cache consumed. */
-		int32 FeedServerState(int64 ServerStamp, double OffsetCm);
+		/** Feeds every object the state the client's slot for ServerStamp holds, moved OffsetCm along X; returns how many the cache consumed. With bAtSlotInstant the state carries the slot's own instant as its stamp, so no alignment step moves it. */
+		int32 FeedServerState(int64 ServerStamp, double OffsetCm, bool bAtSlotInstant = false);
+
+		/** Every object's X, in creation order. */
+		void ReadLocations(TArray<double>& OutX) const;
+
+		/** Feeds every object the opaque bytes its slot for ServerStamp holds, as a matching var payload; returns how many the cache consumed. Needs Create with bWithOpaque. */
+		int32 FeedServerOpaque(int64 ServerStamp);
 
 		int32 Num() const
 		{

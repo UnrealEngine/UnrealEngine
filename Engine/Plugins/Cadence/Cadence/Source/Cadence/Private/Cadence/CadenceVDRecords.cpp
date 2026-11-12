@@ -785,7 +785,7 @@ namespace UE::Cadence::VD
 
 				FCadenceVDPredictsVarsFrame VarsFrame = FrameFields;
 				VarsFrame.ObjectName = DemangleVerseName(VarsObject.GetFName());
-				if (ClientCache != nullptr && ClientCache->ReadOpaqueState(&VarsObject, LeavingSlot, Blob) && !Blob.IsEmpty())
+				if (ClientCache != nullptr && ClientCache->ReadRecordedOpaqueState(&VarsObject, LeavingSlot, Blob) && !Blob.IsEmpty())
 				{
 					VarsFrame.bFromStateCache = true;
 

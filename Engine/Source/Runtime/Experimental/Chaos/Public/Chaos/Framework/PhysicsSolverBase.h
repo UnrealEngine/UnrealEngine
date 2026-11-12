@@ -614,6 +614,12 @@ namespace Chaos
 			return true;
 		}
 
+		/** Advance tasks dispatched to the physics thread and not yet finished: what the DoNoBlock step cap subtracts. */
+		int32 GetNumPendingSolverAdvanceTasks_External() const
+		{
+			return NumPendingSolverAdvanceTasks.Load();
+		}
+
 		const UObject* GetOwner() const
 		{ 
 			return Owner; 

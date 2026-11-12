@@ -90,10 +90,13 @@ CADENCETESTS_API TOptional<TSubclassOf<UPlayerInput>> SwapInCadencePlayerInput()
  * tick's packets are held back a random 50% to 100% of the lag frames, and 1% of each side's ticks lose them; with no lag frames, neither.
  * An observer client draws its frame times from a third stream under VariableIndependent and shares the client's otherwise.
  * VariableFast is VariableIndependent with the client and the observer at 2 to 5 ms frames against a 16 to 33 ms server: frames shorter than the capture spacing.
+ * VariableSlow is the clients at 50 to 100 ms against that server; HitchClient and HitchServer are VariableIndependent with one 400 ms frame on that side every
+ * 90 frames; ConstantSlow is the clients at 120 ms flat against that server. Under p.AsyncPhysicsBlockMode 2 the fixture waits out each world's solver after
+ * its tick, so the per-frame step cap is exactly min(asked, p.MaxPhysicsStepsPerGameTick) and a run reproduces: stricter than the shipped mode, never looser.
  */
 struct FFrameTimes
 {
-	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter, VariableFast };
+	enum class EMode : uint8 { Fixed, VariableShared, VariableIndependent, VariableJitter, VariableFast, VariableSlow, HitchClient, HitchServer, ConstantSlow };
 
 	static constexpr float FixedSeconds = 0.0166f;
 	static constexpr float MinSeconds = 0.011f;
@@ -103,6 +106,17 @@ struct FFrameTimes
 	static constexpr float FastMaxSeconds = 0.005f;
 	static constexpr float FastServerMinSeconds = 0.016f;
 	static constexpr float FastServerMaxSeconds = 0.033f;
+	static constexpr float SlowMinSeconds = 0.05f;
+	static constexpr float SlowMaxSeconds = 0.10f;
+	static constexpr float ConstantSlowSeconds = 0.12f;
+	/** A spec's own constant-slow client frame time, in seconds; 0 leaves ConstantSlowSeconds. Reset it in teardown. */
+	CADENCETESTS_API static float ConstantSlowOverrideSeconds;
+	static float ConstantSlowFrameSeconds()
+	{
+		return (ConstantSlowOverrideSeconds > 0.0f) ? ConstantSlowOverrideSeconds : ConstantSlowSeconds;
+	}
+	static constexpr float HitchSeconds = 0.4f;
+	static constexpr int32 HitchEveryFrames = 90;
 
 	/** What one tick does with each side's outgoing packets. */
 	struct FNetworkTick
@@ -133,11 +147,24 @@ struct FFrameTimes
 	/** LagFrames as is, except under VariableJitter. */
 	CADENCETESTS_API FNetworkTick NextNetwork(uint32 LagFrames);
 
+	/** True for the modes whose sides have unequal frame lengths: the fixture runs the side with shorter frames through several of them in the other side's span. */
+	bool IsSpanned() const
+	{
+		return Mode == EMode::VariableSlow || Mode == EMode::HitchClient || Mode == EMode::HitchServer || Mode == EMode::ConstantSlow;
+	}
+
+	/** One more frame of a side inside a span, from that side's range in this mode. */
+	CADENCETESTS_API float NextServerFrame();
+	CADENCETESTS_API float NextClientFrame();
+	CADENCETESTS_API float NextObserverFrame();
+
 	EMode Mode = EMode::Fixed;
 	FRandomStream ServerStream;
 	FRandomStream ClientStream;
 	FRandomStream ObserverStream;
 	FRandomStream NetworkStream;
+	/** Frames drawn since Reset, the hitch modes' cadence. */
+	int32 FramesDrawn = 0;
 };
 
 /**
@@ -200,12 +227,14 @@ public:
 	FFrameTimes FrameTimes;
 	/** The frame times of the most recent tick. */
 	FFrameTimes::FFrameSet LastFrameSet;
-	/** Called before each of a fast client's frames (VariableFast), where a spec injects the input it holds for the tick; the other modes never call it. */
+	/** Called before every fast client frame under VariableFast, and before every client frame beyond the tick's first in the spanned modes while the server's frame is the longer: where a spec re-injects the input it gave the tick's first frame, which the other modes hold through the tick. */
 	TFunction<void()> BeforeFastClientFrame;
 
 private:
 	void Fail(const TCHAR* What);
 	void TickOnce(float ServerSeconds, float ClientSeconds, float ObserverSeconds, const FFrameTimes::FNetworkTick& Network);
+	/** The server's frame under its own GWorld, with the frame's drop or delay. */
+	void TickServerWorld(float Seconds, const FFrameTimes::FNetworkTick& Network);
 	/** One client's frame under its own GWorld, with its own time and the frame's drop or delay. */
 	void TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network);
 

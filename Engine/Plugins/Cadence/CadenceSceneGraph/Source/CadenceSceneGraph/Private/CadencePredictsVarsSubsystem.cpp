@@ -80,11 +80,10 @@ void UCadencePredictsVarsSubsystem::GatherTracked_GameThread(UWorld& World, TArr
 		Candidate.MakeSource = [this, Object, Key = It.Key()]() -> TSharedRef<ICadenceStateSource>
 		{
 			LLM_SCOPE_BYTAG(Cadence_SceneGraph);
-			/** The cache makes sources right after gathering, while every gathered entry still exists. */
+			/** The cache makes sources right after gathering, while every gathered entry still exists; the source made at the first payload is the one it takes. */
 			FKnownObject& Known = KnownObjects.FindChecked(Key);
-			const TSharedRef<FCadencePredictsVarStateSource> Source = MakeShared<FCadencePredictsVarStateSource>(*Object, Known.Vars);
-			Known.Source = Source;
-			return Source;
+			Known.bTracked = true;
+			return Known.Source.ToSharedRef();
 		};
 	}
 }
@@ -105,7 +104,21 @@ UCadencePredictsVarsSubsystem::FKnownObject* UCadencePredictsVarsSubsystem::Find
 		return nullptr;
 	}
 
-	return &KnownObjects.Add(Key, FKnownObject{&Object, MoveTemp(Vars)});
+	/** Objects gone since the last gather are dropped as new ones arrive: Cadence inactive, nothing else sweeps them; a sweep every doubling keeps a burst of arrivals linear. */
+	if (KnownObjects.Num() >= KnownObjectsPruneAt)
+	{
+		for (TMap<TObjectKey<UObject>, FKnownObject>::TIterator It = KnownObjects.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().Object.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		KnownObjectsPruneAt = FMath::Max(64, 2 * KnownObjects.Num());
+	}
+	FKnownObject& Known = KnownObjects.Add(Key, FKnownObject{&Object, MoveTemp(Vars)});
+	Known.Source = MakeShared<FCadencePredictsVarStateSource>(Object, Known.Vars);
+	return &Known;
 }
 
 void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame)
@@ -117,14 +130,24 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 		return;
 	}
 
-	const FKnownObject* Known = FindOrAddKnownObject(Object);
+	FKnownObject* Known = FindOrAddKnownObject(Object);
 	if (ServerFrame == 0)
 	{
+		/** Unstamped, so it lands nowhere in the history; its values are still the server's newest, so the compares start from them. */
+		if (Known != nullptr && Known->Source.IsValid())
+		{
+			Known->Source->NoteReceivedFieldsUntracked(Fields);
+		}
 		return;
 	}
 
-	const TSharedPtr<FCadencePredictsVarStateSource> Source = Known ? Known->Source.Pin() : nullptr;
 	UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+	/** An explicit registration takes an object from this provider's source without a word: the source stands down, and its bytes never reach the other source's slot, until a gather hands it over again. */
+	if (Known != nullptr && Known->bTracked && StateCache != nullptr && !StateCache->IsTrackedBy(&Object, *Known->Source))
+	{
+		Known->bTracked = false;
+	}
+	const TSharedPtr<FCadencePredictsVarStateSource> Source = (Known != nullptr && Known->bTracked) ? Known->Source : nullptr;
 
 	/** The payload holds the state server frame ServerFrame starts from; the cache names the slot that is on this client. */
 	uint64 LocalFrame = 0;
@@ -137,9 +160,14 @@ void UCadencePredictsVarsSubsystem::OnPredictsFieldsReceived(const UObject* Worl
 	if (Source.IsValid() && bMapped)
 	{
 		/** The stamp follows the state: a payload the cache declines leaves the slot's earlier state with its own instant. */
-		if (Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields))
+		if (Source->ConsumeReceivedFields(*StateCache, LocalFrame, Fields, static_cast<int64>(ServerFrame)))
 		{
 			StateCache->NoteAuthoritativeStamp(&Object, LocalFrame, static_cast<int64>(ServerFrame));
 		}
+	}
+	else if (Known != nullptr && Known->Source.IsValid())
+	{
+		/** Before the cache tracks the object, or before a frame maps, the stock write applies the values; the source still takes them as the server's, so a var the server never writes again is judged against them, not against a guess of the client's (SOL-10480). */
+		Known->Source->NoteReceivedFieldsUntracked(Fields);
 	}
 }

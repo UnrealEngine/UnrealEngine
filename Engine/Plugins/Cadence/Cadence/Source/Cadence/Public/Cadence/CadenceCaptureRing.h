@@ -19,6 +19,12 @@ namespace UE::Cadence
 			uint64 Frame = TNumericLimits<uint64>::Max();
 			double InstantSeconds = 0.0;
 			bool bCommitted = false;
+			/** A server state or an timeout-corrected state landed in some source's slot here: a coalesced resim never steps across it, since only the recapture after the frame before it restores them. */
+			bool bResimBoundary = false;
+			/** A timeout-corrected state landed here: a group ends before it whatever FoldOverLandedStates says, since only its recapture restores the correction. */
+			bool bTimeoutBoundary = false;
+			/** A coalesced resim stepped over this point without recapturing it: its predictions are the forward pass's, not the resim's. */
+			bool bStale = false;
 		};
 
 		/** Sizes the ring for Capacity points at least MinSpacingSeconds apart once committed, forgetting every point. */
@@ -90,10 +96,30 @@ namespace UE::Cadence
 		/** Captures Frame at InstantSeconds: into the newest point while it is provisional, else into a new one; a frame at or before the newest point's starts the ring over. Returns the ordinal written. */
 		UE_API int64 Open(uint64 Frame, double InstantSeconds);
 
-		/** Marks Frame's point committed, as a landed state or an assumption does; false when no point holds Frame. */
+		/** Marks Frame's point committed, as a landed state or a timeout correction does; false when no point holds Frame. */
 		UE_API bool Commit(uint64 Frame);
 		/** Commit for a point already found by ordinal. */
 		UE_API bool CommitAt(int64 Ordinal);
+		/** Commit as a landed var payload or an timeout-corrected state does, which also makes the point a resim boundary. */
+		UE_API bool CommitBoundary(uint64 Frame);
+		UE_API bool CommitBoundaryAt(int64 Ordinal);
+		/** CommitBoundary for a timeout-corrected state: a resim boundary that also marks the point a timeout boundary. */
+		UE_API bool CommitTimeoutBoundary(uint64 Frame);
+		UE_API bool CommitTimeoutBoundaryAt(int64 Ordinal);
+
+		/** The frame of the first resim boundary after FromFrame and at or before ToFrame, Max when there is none. */
+		UE_API uint64 FirstBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+		/** The frame of the last resim boundary after FromFrame and at or before ToFrame, Max when there is none. */
+		UE_API uint64 LastBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+		/** The frame of the first timeout boundary after FromFrame and at or before ToFrame, Max when there is none. */
+		UE_API uint64 FirstTimeoutBoundaryFrameAfter(uint64 FromFrame, uint64 ToFrame) const;
+
+		UE_API void MarkStaleAt(int64 Ordinal, bool bInStale);
+		bool IsStaleAt(int64 Ordinal) const
+		{
+			const FPoint* Point = PointAt(Ordinal);
+			return Point != nullptr && Point->bStale;
+		}
 
 		/** Committed points among those held. */
 		UE_API int32 NumCommitted() const;

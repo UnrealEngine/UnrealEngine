@@ -184,13 +184,13 @@ struct FCadenceVDFrameInfo : public FChaosVDWrapperDataBase
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Frame")
 	float HandlerDeltaSeconds = 0.0f;
 
-	/** Partial step: the resim ended here because the aligned server state was within cadence.VariableFrame.SkipResimWithinCm / Deg / Scale of the prediction; no replay frames follow. */
+	/** Partial step: the resim ended here because the aligned server state was within cadence.Resim.SkipWithinCm / Deg / Scale of the prediction; no resim frames follow. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")
 	bool bResimSkipped = false;
 
 	/**
 	 * Partial step: the largest distance the alignment moved a tracked object's rewind-slot pose from the client's prediction at that slot, cm, and
-	 * that object; what cadence.VariableFrame.SkipResimWithinCm judges. Only objects whose slot holds a server summary over a prediction count;
+	 * that object; what cadence.Resim.SkipWithinCm judges. Only objects whose slot holds a server summary over a prediction count;
 	 * 0 and empty when none does or none moved.
 	 */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Resim")

@@ -21,8 +21,10 @@ class FCadencePredictsVarStateSource final : public ICadenceStateSource
 public:
 	FCadencePredictsVarStateSource(UObject& InObject, const TArray<FProperty*>& InVars);
 
-	/** Client receive: merges the received values of cached vars into the last known server state and hands it to Cache as the authoritative state at LocalFrame, claiming those fields when Cache takes it. */
-	bool ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields);
+	/** Client receive: merges the received values of cached vars into the last known server state and hands it to Cache as the authoritative state at LocalFrame, claiming those fields when Cache takes it; ServerStamp, the payload's own server stamp, dates a state that arrives older than the history (INDEX_NONE falls back to the frame's recorded stamp). */
+	bool ConsumeReceivedFields(UCadenceStateCacheSubsystem& Cache, uint64 LocalFrame, TArrayView<FPredictsReceivedField> Fields, int64 ServerStamp = INDEX_NONE);
+	/** Client receive before the cache tracks the object (or before a frame maps): the stock write applies the values, and they are the server's values the later compares start from. */
+	void NoteReceivedFieldsUntracked(TArrayView<FPredictsReceivedField> Fields);
 
 	//~ Begin ICadenceStateSource interface
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override;
@@ -41,6 +43,8 @@ public:
 	//~ End ICadenceStateSource interface
 
 private:
+	/** Writes the live object's value of every var no payload has carried into ServerState: there is no server value for them, so they stand as the client has them. */
+	void FillUnknownVarsFromLive(const UObject& Live);
 	/** "Name=value" for every var whose predicted and authoritative values differ, for the correction log. */
 	FString DescribeDifferences(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const;
 
@@ -55,6 +59,8 @@ private:
 	/** Bytes one capture takes: the vars' values back to back. */
 	int32 StateSize = 0;
 
-	/** The server's values as of the newest received payload. A payload carries only changed vars, so the rest keep their last received values. Empty until the first one. */
+	/** The server's values as of the newest received payload. A payload carries only changed vars, so the rest keep their last received values; a var never received while tracked takes the client's prediction at each landing, there being no server value to judge it against. Empty until the first one. */
 	TArray<uint8> ServerState;
+	/** Per var, whether any payload has carried it, before or since the cache tracked the object: only those are server state. */
+	TBitArray<> ServerKnown;
 };
