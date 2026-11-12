@@ -50,20 +50,6 @@ namespace Turnkey
 			CommandLine = Other.CommandLine;
 		}
 
-		internal void PostDeserialize()
-		{
-			if (!string.IsNullOrEmpty(PlatformString))
-			{
-				Platform = UnrealTargetPlatform.Parse(PlatformString);
-			}
-
-			// perform early expansion, important for $(ThisManifestDir) which is valid only during deserialization
-			// but don't use any other variables yet, because UAT could have bad values in Environment
-			Copy = TurnkeyUtils.ExpandVariables(Copy, bUseOnlyTurnkeyVariables: true);
-			CommandPath = TurnkeyUtils.ExpandVariables(CommandPath, bUseOnlyTurnkeyVariables: true);
-			CommandLine = TurnkeyUtils.ExpandVariables(CommandLine, bUseOnlyTurnkeyVariables: true);
-		}
-
 		public static int RunExternalCommand(string CommandPath, string CommandLine, ITurnkeyContext TurnkeyContext, bool bUnattended, bool bRequiresPrivilegeElevation, bool bCreateWindow)
 		{
 			string FixedCommandPath = TurnkeyUtils.ExpandVariables(CommandPath);

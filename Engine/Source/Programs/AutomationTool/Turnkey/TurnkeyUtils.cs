@@ -67,10 +67,6 @@ namespace Turnkey
 		{
 			TurnkeyVariables.Remove(Key);
 		}
-		public static bool HasVariable(string Key)
-		{
-			return TurnkeyVariables.ContainsKey(Key);
-		}
 
 		public static string ExpandVariables(string Str, bool bUseOnlyTurnkeyVariables = false)
 		{
@@ -608,11 +604,6 @@ namespace Turnkey
 			}
 		}
 
-		public static string GetGenericOption(string[] CommandOptions, List<string> Options, string CommandLineOption)
-		{
-			return GetGenericOption(CommandOptions, Options, CommandLineOption, out _);
-		}
-
 		public static string GetGenericOption(string[] CommandOptions, List<string> Options, string CommandLineOption, out bool bWasOnCommandLine)
 		{
 			string ChosenValue = TurnkeyUtils.ParseParamValue(CommandLineOption, null, CommandOptions);
@@ -833,11 +824,6 @@ namespace Turnkey
 		{
 			IOProvider.Log(Message, bAppendNewLine: true);
 		}
-		public static void Log(ref StringBuilder Message)
-		{
-			IOProvider.Log(Message.ToString(), bAppendNewLine: false);
-			Message.Clear();
-		}
 		public static void Log(string Message, params object[] Params)
 		{
 			IOProvider.Log(string.Format(Message, Params), bAppendNewLine: true);
@@ -846,11 +832,6 @@ namespace Turnkey
 		public static void Report(string Message)
 		{
 			IOProvider.Report(Message, bAppendNewLine: true);
-		}
-		public static void Report(ref StringBuilder Message)
-		{
-			IOProvider.Report(Message.ToString(), bAppendNewLine: false);
-			Message.Clear();
 		}
 		public static void Report(string Message, params object[] Params)
 		{

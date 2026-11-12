@@ -125,12 +125,6 @@ namespace Turnkey
 			return Path.Combine(DownloadCacheLocation, Path.GetRandomFileName());
 		}
 
-		public static string GetInstallCacheDirectory()
-		{
-			// this will prompt user if needed
-			return TurnkeySettings.GetUserSetting("User_QuickSwitchSdkLocation");
-		}
-
 
 
 

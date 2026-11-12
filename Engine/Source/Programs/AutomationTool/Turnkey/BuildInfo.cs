@@ -15,14 +15,5 @@ namespace Turnkey
 		public string BuildEnumerationSuffix;
 		// 		string[] Platforms;
 		// 		string Project;
-
-
-		internal void PostDeserialize()
-		{
-			if (Sources != null)
-			{
-				Array.ForEach(Sources, x => x.PostDeserialize());
-			}
-		}
 	}
 }

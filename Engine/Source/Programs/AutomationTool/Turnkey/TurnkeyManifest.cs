@@ -86,12 +86,6 @@ namespace Turnkey
 
 			return Projects.Distinct(StringComparer.InvariantCultureIgnoreCase).ToList();
 		}
-
-
-		public static List<FileSource> GetAllDiscoveredFileSources()
-		{
-			return FilterDiscoveredFileSources(null, null);
-		}
 		
 		private static List<FileSource> ExpandFilteredSources(List<FileSource> Sources)
 		{

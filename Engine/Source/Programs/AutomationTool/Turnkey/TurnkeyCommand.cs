@@ -46,10 +46,6 @@ namespace Turnkey
 		{
 			return null;
 		}
-		internal void InternalExecute(string[] CommandOptions)
-		{
-			Execute(CommandOptions);
-		}
 
 
 		// cached commands
@@ -103,10 +99,6 @@ namespace Turnkey
 		}
 
 		static bool bExitAfterCommand = false;
-		public static void ExitTurnkeyLoopAfterCommand()
-		{
-			bExitAfterCommand = true;
-		}
 
 		public static bool ExecuteCommand(string CommandString=null)
 		{
