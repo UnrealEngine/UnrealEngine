@@ -1045,6 +1045,11 @@ private:
 
 	/// Connects the segment links of a tile being added and reconnects the segment links of the neighbour tiles it adds intersections to.
 	void connectSegmentLinksForAddedTile(dtMeshTile* tile);
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+	/// Connects the clusters of the ground polys linked by each part of a segment link of the tile.
+	void connectSegmentLinkClusters(dtMeshTile* tile, int segIdx);
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
 #if WITH_NAVMESH_CLUSTER_LINKS

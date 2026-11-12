@@ -11,6 +11,7 @@
 #include "Components/BoxComponent.h"
 #include "Detour/DetourCommon.h"
 #include "Detour/DetourNavMesh.h"
+#include "Detour/DetourNavMeshQuery.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "NavAreas/NavArea_Default.h"
@@ -254,6 +255,43 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 			});
 	}
 
+#if WITH_NAVMESH_CLUSTER_LINKS
+	/** Tests whether the cluster graph (hierarchical pathfinding) finds a path across the wall at LinkY, from left to right or from right to left.
+	 *  Queries Detour directly, since ARecastNavMesh::TestHierarchicalPath falls back to the regular search when the navmesh has no clusters. */
+	void TestClusterPathAcrossWall(FAutomationTestBase& Test, const TCHAR* LinkName, const bool bRightToLeft, const bool bExpectedPath) const
+	{
+		const TCHAR* DirectionName = bRightToLeft ? TEXT("right to left") : TEXT("left to right");
+		const FVector Left(Layout.QueryLeftX, Layout.LinkY, NavMeshOrigin.Z);
+		const FVector Right(Layout.QueryRightX, Layout.LinkY, NavMeshOrigin.Z);
+		const NavNodeRef StartRef = NavMesh->FindNearestPoly(bRightToLeft ? Right : Left, NavMesh->GetDefaultQueryExtent());
+		const NavNodeRef EndRef = NavMesh->FindNearestPoly(bRightToLeft ? Left : Right, NavMesh->GetDefaultQueryExtent());
+		if (!Test.TestTrue(*FString::Printf(TEXT("%s, %s: the cluster path query locations should be on the navmesh"), LinkName, DirectionName),
+			StartRef != INVALID_NAVNODEREF && EndRef != INVALID_NAVNODEREF))
+		{
+			return;
+		}
+
+		constexpr int ClusterQueryMaxNodes = 2048;
+		dtNavMeshQuery ClusterQuery;
+		ClusterQuery.init(NavMesh->GetRecastMesh(), ClusterQueryMaxNodes);
+		const dtStatus Status = ClusterQuery.testClusterPath(StartRef, EndRef);
+		if (!Test.TestFalse(*FString::Printf(TEXT("%s, %s: the navmesh should have clusters"), LinkName, DirectionName), dtStatusDetail(Status, DT_INVALID_PARAM)))
+		{
+			return;
+		}
+
+		// A search running out of nodes would fail even if a path exists.
+		if (!Test.TestFalse(*FString::Printf(TEXT("%s, %s: the cluster path query should not run out of nodes"), LinkName, DirectionName),
+			dtStatusDetail(Status, DT_OUT_OF_NODES)))
+		{
+			return;
+		}
+
+		Test.TestEqual(*FString::Printf(TEXT("%s, %s: the cluster graph should find a path only if the link allows it"), LinkName, DirectionName),
+			dtStatusSucceed(Status), bExpectedPath);
+	}
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+
 #if WITH_NAVMESH_SEGMENT_LINKS
 	/** Connected part of the segment link, defined by its ranges on the left and right segments, relative to the segment lengths. */
 	struct FSegmentLinkPart
@@ -495,6 +533,28 @@ bool FNavMeshCustomLink_PointDirectionWithoutLinkProcessor::RunTest(const FStrin
 	return UE::Navigation::NavMeshCustomLinkTest::TestLinkDirectionsWithoutLinkProcessor(*this, /*bUseSegmentLink*/ false);
 }
 
+#if WITH_NAVMESH_CLUSTER_LINKS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_PointHierarchicalPath,
+	"System.Navigation.NavMesh.CustomLink.Point.HierarchicalPath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_PointHierarchicalPath::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ false))
+	{
+		return false;
+	}
+
+	Environment.TestClusterPathAcrossWall(*this, TEXT("BothWays point link"), /*bRightToLeft*/ false, /*bExpectedPath*/ true);
+	Environment.TestClusterPathAcrossWall(*this, TEXT("BothWays point link"), /*bRightToLeft*/ true, /*bExpectedPath*/ true);
+
+	return !HasAnyErrors();
+}
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+
 #if WITH_NAVMESH_SEGMENT_LINKS
 
 //----------------------------------------------------------------------//
@@ -683,6 +743,64 @@ bool FNavMeshCustomLink_SegmentDirectionWithoutLinkProcessor::RunTest(const FStr
 {
 	return UE::Navigation::NavMeshCustomLinkTest::TestLinkDirectionsWithoutLinkProcessor(*this, /*bUseSegmentLink*/ true);
 }
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentHierarchicalPath,
+	"System.Navigation.NavMesh.CustomLink.Segment.HierarchicalPath",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentHierarchicalPath::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	FCustomLinkTestEnvironment Environment;
+	if (!Environment.Setup(*this, /*bUseSegmentLink*/ true))
+	{
+		return false;
+	}
+
+	Environment.TestClusterPathAcrossWall(*this, TEXT("BothWays segment link"), /*bRightToLeft*/ false, /*bExpectedPath*/ true);
+	Environment.TestClusterPathAcrossWall(*this, TEXT("BothWays segment link"), /*bRightToLeft*/ true, /*bExpectedPath*/ true);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentHierarchicalPathOneWay,
+	"System.Navigation.NavMesh.CustomLink.Segment.HierarchicalPathOneWay",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentHierarchicalPathOneWay::RunTest(const FString& Parameters)
+{
+	using namespace UE::Navigation::NavMeshCustomLinkTest;
+
+	// Without the link processor, a RightToLeft segment link stays reversed (DT_OFFMESH_CON_REVERSED) instead of having its segments swapped.
+	struct FDirectionCase
+	{
+		ENavLinkDirection::Type Direction;
+		const TCHAR* Name;
+		bool bLeftToRightAllowed;
+	};
+	const FDirectionCase DirectionCases[] =
+	{
+		{ ENavLinkDirection::LeftToRight, TEXT("LeftToRight segment link"), true },
+		{ ENavLinkDirection::RightToLeft, TEXT("RightToLeft segment link"), false },
+	};
+
+	for (const FDirectionCase& DirectionCase : DirectionCases)
+	{
+		FCustomLinkTestEnvironment Environment;
+		if (!Environment.SetupWithoutLinkProcessor(*this, /*bUseSegmentLink*/ true, DirectionCase.Direction))
+		{
+			return false;
+		}
+
+		Environment.TestClusterPathAcrossWall(*this, DirectionCase.Name, /*bRightToLeft*/ false, /*bExpectedPath*/ DirectionCase.bLeftToRightAllowed);
+		Environment.TestClusterPathAcrossWall(*this, DirectionCase.Name, /*bRightToLeft*/ true, /*bExpectedPath*/ !DirectionCase.bLeftToRightAllowed);
+	}
+
+	return !HasAnyErrors();
+}
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentConnectedOnTileAdd,
 	"System.Navigation.NavMesh.CustomLink.Segment.ConnectedOnTileAdd",

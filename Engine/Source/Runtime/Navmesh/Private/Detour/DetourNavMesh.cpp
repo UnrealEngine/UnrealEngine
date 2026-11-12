@@ -2288,7 +2288,80 @@ void dtNavMesh::connectSegmentLink(dtMeshTile* tile, int segIdx)
 		con.userId, DT_MAX_OFFMESH_SEGMENT_POINTS);
 
 	createSegmentLink(this, tile, segIdx, segData);
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+	connectSegmentLinkClusters(tile, segIdx);
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 }
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+void dtNavMesh::connectSegmentLinkClusters(dtMeshTile* tile, int segIdx)
+{
+	const dtOffMeshSegmentConnection& con = tile->offMeshSeg[segIdx];
+
+	// Same flags as the point links (see connectExtOffMeshLinks): one way links go from segment A to segment B, or from segment B to segment A when reversed.
+	const bool bBidirectional = con.getBiDirectional();
+	const bool bReversed = con.getIsReversed() && !bBidirectional;
+	const unsigned char baseFwd = bReversed ? DT_CLINK_VALID_BCK : DT_CLINK_VALID_FWD;
+	const unsigned char baseBck = bReversed ? DT_CLINK_VALID_FWD : DT_CLINK_VALID_BCK;
+	const unsigned char flagsAToB = baseFwd | (bBidirectional ? baseBck : 0);
+	const unsigned char flagsBToA = baseBck | (bBidirectional ? baseFwd : 0);
+
+	// Returns the tile of a ground poly with clusters, and the index of the poly in this tile.
+	auto GetGroundPolyClusterTile = [this](const dtPolyRef groundRef, unsigned int& outPolyIdx) -> dtMeshTile*
+	{
+		unsigned int salt, it, ip;
+		decodePolyId(groundRef, salt, it, ip);
+		dtMeshTile* groundTile = ((int)it < m_maxTiles) ? &m_tiles[it] : nullptr;
+		if (groundTile == nullptr || groundTile->salt != salt || groundTile->header == nullptr || groundTile->polyClusters == nullptr
+			|| ip >= (unsigned int)groundTile->header->offMeshBase)
+		{
+			return nullptr;
+		}
+
+		outPolyIdx = ip;
+		return groundTile;
+	};
+
+	// Like the point links, the cluster links are not removed when the segment link is unconnected, only when one of their tiles is removed (see unconnectExtLinks).
+	const int polyBase = tile->header->offMeshSegPolyBase + con.firstPoly;
+	for (int i = 0; i < con.npolys; i++)
+	{
+		const dtPoly& partPoly = tile->polys[polyBase + i];
+
+		// A part is linked to the ground poly of segment A by edge 0 and to the ground poly of segment B by edge 1 (see createSegmentPolys).
+		dtPolyRef groundRefA = 0;
+		dtPolyRef groundRefB = 0;
+		for (unsigned int j = partPoly.firstLink; j != DT_NULL_LINK; j = getLink(tile, j).next)
+		{
+			const dtLink& partLink = getLink(tile, j);
+			if (partLink.edge == 0)
+			{
+				groundRefA = partLink.ref;
+			}
+			else if (partLink.edge == 1)
+			{
+				groundRefB = partLink.ref;
+			}
+		}
+
+		unsigned int polyIdxA = 0;
+		unsigned int polyIdxB = 0;
+		dtMeshTile* tileA = groundRefA ? GetGroundPolyClusterTile(groundRefA, polyIdxA) : nullptr;
+		dtMeshTile* tileB = groundRefB ? GetGroundPolyClusterTile(groundRefB, polyIdxB) : nullptr;
+		if (tileA == nullptr || tileB == nullptr)
+		{
+			continue;
+		}
+
+		const unsigned int clusterIdxA = tileA->polyClusters[polyIdxA];
+		const unsigned int clusterIdxB = tileB->polyClusters[polyIdxB];
+		const bool bCheckExisting = true;
+		connectClusterLink(tileA, clusterIdxA, tileB, clusterIdxB, flagsAToB, bCheckExisting);
+		connectClusterLink(tileB, clusterIdxB, tileA, clusterIdxA, flagsBToA, bCheckExisting);
+	}
+}
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 
 void dtNavMesh::unconnectSegmentLink(dtMeshTile* tile, int segIdx)
 {
