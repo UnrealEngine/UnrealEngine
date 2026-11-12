@@ -221,33 +221,44 @@ public:
 
 	struct FPerPrioritizerInfo
 	{
-		FInternalNetRefIndex* ObjectIndices;
-		uint32 ObjectCount;
-
-		FReplicationInstanceProtocol const** InstanceProtocols;
+		uint16 StartOffset;
+		uint16 ObjectCount;
 	};
+
+	static_assert(MaxObjectCountPerBatch <= MAX_uint16, "Batch offsets and counts must fit in FPerPrioritizerInfo.");
 
 	FUpdateDirtyObjectsBatchHelper(const FNetRefHandleManager* InNetRefHandleManager, uint32 PrioritizerCount)
 	: NetRefHandleManager(InNetRefHandleManager)
 	{
 		PerPrioritizerInfos.SetNumUninitialized(PrioritizerCount);
-		ObjectIndicesStorage.SetNumUninitialized(PrioritizerCount*MaxObjectCountPerBatch);
-		InstanceProtocolsStorage.SetNumUninitialized(PrioritizerCount*MaxObjectCountPerBatch);
-
-		uint32 PrioritizerIndex = 0;
-		for (FPerPrioritizerInfo& PerPrioritizerInfo : PerPrioritizerInfos)
-		{
-			PerPrioritizerInfo.ObjectIndices = ObjectIndicesStorage.GetData() + PrioritizerIndex*MaxObjectCountPerBatch;
-			PerPrioritizerInfo.InstanceProtocols = InstanceProtocolsStorage.GetData() + PrioritizerIndex*MaxObjectCountPerBatch;
-			++PrioritizerIndex;
-		}
 	}
 
 	void PrepareBatch(const uint32* ObjectIndices, uint32 ObjectCount, const uint8* PrioritizerIndices)
 	{
+		check(ObjectCount <= MaxObjectCountPerBatch);
 		ResetBatch();
 
 		FPerPrioritizerInfo* PerPrioritizerInfosData = PerPrioritizerInfos.GetData();
+		// Count objects per prioritizer. Objects without a protocol are counted too so we only need to look up the object data once.
+		for (const uint32 ObjectIndex : MakeArrayView(ObjectIndices, ObjectCount))
+		{
+			const uint8 PrioritizerIndex = PrioritizerIndices[ObjectIndex];
+			if (PrioritizerIndex != FReplicationPrioritization_InvalidNetObjectPrioritizerIndex)
+			{
+				++PerPrioritizerInfosData[PrioritizerIndex].ObjectCount;
+			}
+		}
+
+		// Give each prioritizer its own range in the storage.
+		uint32 StartOffset = 0;
+		for (FPerPrioritizerInfo& PerPrioritizerInfo : PerPrioritizerInfos)
+		{
+			PerPrioritizerInfo.StartOffset = static_cast<uint16>(StartOffset);
+			StartOffset += PerPrioritizerInfo.ObjectCount;
+			PerPrioritizerInfo.ObjectCount = 0U;
+		}
+
+		// Fill in the objects for each prioritizer, keeping the original order.
 		for (const uint32 ObjectIndex : MakeArrayView(ObjectIndices, ObjectCount))
 		{
 			const uint8 PrioritizerIndex = PrioritizerIndices[ObjectIndex];
@@ -259,11 +270,22 @@ public:
 			if (const FReplicationInstanceProtocol* InstanceProtocol = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).InstanceProtocol)
 			{
 				FPerPrioritizerInfo& PerPrioritizerInfo = PerPrioritizerInfosData[PrioritizerIndex];
-				PerPrioritizerInfo.ObjectIndices[PerPrioritizerInfo.ObjectCount] = ObjectIndex;
-				PerPrioritizerInfo.InstanceProtocols[PerPrioritizerInfo.ObjectCount] = InstanceProtocol;
+				const uint32 StorageIndex = uint32(PerPrioritizerInfo.StartOffset) + PerPrioritizerInfo.ObjectCount;
+				ObjectIndicesStorage[StorageIndex] = ObjectIndex;
+				InstanceProtocolsStorage[StorageIndex] = InstanceProtocol;
 				++PerPrioritizerInfo.ObjectCount;
 			}
 		}
+	}
+
+	const FInternalNetRefIndex* GetObjectIndices(const FPerPrioritizerInfo& PerPrioritizerInfo) const
+	{
+		return ObjectIndicesStorage + PerPrioritizerInfo.StartOffset;
+	}
+
+	const FReplicationInstanceProtocol* const* GetInstanceProtocols(const FPerPrioritizerInfo& PerPrioritizerInfo) const
+	{
+		return InstanceProtocolsStorage + PerPrioritizerInfo.StartOffset;
 	}
 
 	TArray<FPerPrioritizerInfo, TInlineAllocator<16>> PerPrioritizerInfos;
@@ -277,8 +299,8 @@ private:
 		}
 	}
 
-	TArray<UE::Net::FInternalNetRefIndex> ObjectIndicesStorage;
-	TArray<const FReplicationInstanceProtocol*> InstanceProtocolsStorage;
+	FInternalNetRefIndex ObjectIndicesStorage[MaxObjectCountPerBatch];
+	const FReplicationInstanceProtocol* InstanceProtocolsStorage[MaxObjectCountPerBatch];
 	const FNetRefHandleManager* NetRefHandleManager;
 };
 
@@ -872,9 +894,9 @@ void FReplicationPrioritization::BatchNotifyPrioritizersOfDirtyObjects(FUpdateDi
 			continue;
 		}
 
-		UpdateParameters.ObjectIndices = PerPrioritizerInfo.ObjectIndices;
+		UpdateParameters.ObjectIndices = BatchHelper.GetObjectIndices(PerPrioritizerInfo);
 		UpdateParameters.ObjectCount = PerPrioritizerInfo.ObjectCount;
-		UpdateParameters.InstanceProtocols = PerPrioritizerInfo.InstanceProtocols;
+		UpdateParameters.InstanceProtocols = BatchHelper.GetInstanceProtocols(PerPrioritizerInfo);
 
 		const int32 PrioritizerIndex = static_cast<int32>(&PerPrioritizerInfo - BatchHelper.PerPrioritizerInfos.GetData());
 		UNetObjectPrioritizer* Prioritizer = PrioritizerInfos[PrioritizerIndex].Prioritizer.Get();
