@@ -465,6 +465,8 @@ struct FResources
 	TArray< uint32 >				AssemblyBoneAttachmentData;
 	TArray< uint32 >				BoneIndices;
 	TArray< FPageRangeKey >			PageRangeLookup;	// Dictionary of page ranges relevant to streaming requests and fixups
+	TArray< uint32 >				AssemblyPartFirstClusters;	// Per assembly part: first cluster (PackAssemblyPartClusterLocation). Clusters are contiguous per part, base mesh first.
+	TArray< uint32 >				AssemblyPartFirstTransforms;	// Per assembly part: first assembly transform. Transforms are contiguous per part.
 	FBoxSphereBounds3f 				MeshBounds			= FBoxSphereBounds3f(ForceInit);
 	uint32							NumRootPages		= 0;
 	int32							PositionPrecision	= 0;
@@ -549,6 +551,26 @@ public:
 
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) const;
 	bool IsRootPage(uint32 PageIndex) const { return PageIndex < NumRootPages; }
+
+	bool HasAssemblyPartLayout() const { return (ResourceFlags & NANITE_RESOURCE_FLAG_HAS_ASSEMBLY_PART_LAYOUT) != 0u; }
+
+	/** Number of assembly parts described by the assembly part layout. 0 without one. */
+	uint32 GetNumAssemblyParts() const
+	{
+		return uint32(AssemblyPartFirstClusters.Num());
+	}
+
+	static uint32 PackAssemblyPartClusterLocation(uint32 PageIndex, uint32 ClusterIndex)
+	{
+		check(PageIndex < (1u << (32 - NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) && ClusterIndex < (1u << NANITE_MAX_CLUSTERS_PER_PAGE_BITS));
+		return (PageIndex << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) | ClusterIndex;
+	}
+
+	/** Assembly part a cluster belongs to, or INDEX_NONE for base mesh clusters. Always INDEX_NONE without an assembly part layout. */
+	ENGINE_API int32 GetAssemblyPartIndex(uint32 PageIndex, uint32 ClusterIndex) const;
+
+	/** Assembly part instanced by an assembly transform. Requires an assembly part layout. */
+	ENGINE_API uint32 GetAssemblyPartIndexForTransform(uint32 AssemblyTransformIndex) const;
 
 	/** Performs a truth check for all pages in a page range, potentially using the lookup when the key denotes multiple page
 		ranges (range of ranges). NOTE: Iteration is terminated if `Func` returns false. */

@@ -190,6 +190,7 @@ struct FResourceMeshInfo
 
 	uint32 NumResidentClusters = 0;
 	uint32 MaxRayTracingCutClusters = 0;
+	TArray<uint32> AssemblyPartFirstTransforms;	// Empty without an assembly part layout (see FResources::GetAssemblyPartIndexForTransform).
 
 	bool bAssembly = false;
 

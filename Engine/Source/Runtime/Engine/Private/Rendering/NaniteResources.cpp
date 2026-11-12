@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/NaniteResources.h"
+#include "Algo/BinarySearch.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/Engine.h"
 #include "EngineLogs.h"
@@ -389,6 +390,8 @@ void FResources::Serialize(FArchive& Ar, UObject* Owner, bool bCooked)
 	LLM_SCOPE_BYTAG(Nanite);
 
 	// Note: this is all derived data, native versioning is not needed, but be sure to bump NANITE_DERIVEDDATA_VER when modifying!
+	// The exception is data gated by a resource flag (see NANITE_RESOURCE_FLAG_HAS_ASSEMBLY_PART_LAYOUT): data without the flag keeps its layout,
+	// so only assets that can produce the new data need a new DDC key.
 	FStripDataFlags StripFlags( Ar, 0 );
 	if( !StripFlags.IsAudioVisualDataStripped() )
 	{
@@ -481,11 +484,37 @@ void FResources::SerializeInternal(FArchive& Ar, UObject* Owner, bool bCooked)
 	Ar << NumClusters;
 	Ar << VoxelMaterialsMask;
 	Ar << NumInputCurves;
+
+	if (StoredResourceFlags & NANITE_RESOURCE_FLAG_HAS_ASSEMBLY_PART_LAYOUT)
+	{
+		Ar << AssemblyPartFirstClusters;
+		Ar << AssemblyPartFirstTransforms;
+	}
+	else if (Ar.IsLoading())
+	{
+		AssemblyPartFirstClusters.Reset();
+		AssemblyPartFirstTransforms.Reset();
+	}
 }
 
 bool FResources::HasStreamingData() const
 {
 	return (uint32)PageStreamingStates.Num() > NumRootPages;
+}
+
+int32 FResources::GetAssemblyPartIndex(uint32 PageIndex, uint32 ClusterIndex) const
+{
+	// Clusters are contiguous per part with the base mesh first, so the part is the last one starting at or before the cluster.
+	// A part without clusters shares its start with the next part, and UpperBound skips past it.
+	return int32(Algo::UpperBound(AssemblyPartFirstClusters, PackAssemblyPartClusterLocation(PageIndex, ClusterIndex))) - 1;
+}
+
+uint32 FResources::GetAssemblyPartIndexForTransform(uint32 AssemblyTransformIndex) const
+{
+	check(HasAssemblyPartLayout());
+	const int32 AssemblyPartIndex = int32(Algo::UpperBound(AssemblyPartFirstTransforms, AssemblyTransformIndex)) - 1;
+	check(AssemblyPartIndex >= 0);
+	return uint32(AssemblyPartIndex);
 }
 
 #if WITH_EDITOR
@@ -638,6 +667,8 @@ void FResources::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) cons
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageDependencies.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyTransforms.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyBoneAttachmentData.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyPartFirstClusters.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyPartFirstTransforms.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageRangeLookup.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BoneIndices.GetAllocatedSize());
 }
@@ -2286,6 +2317,7 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
+	OutInfo.AssemblyPartFirstTransforms = Resources->AssemblyPartFirstTransforms;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
@@ -3152,6 +3184,7 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
+	OutInfo.AssemblyPartFirstTransforms = Resources->AssemblyPartFirstTransforms;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
