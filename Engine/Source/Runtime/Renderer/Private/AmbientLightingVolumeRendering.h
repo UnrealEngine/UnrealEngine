@@ -120,6 +120,12 @@ bool PlatformUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Pla
 bool PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 
+// r.AmbientLightingVolume.MaxInstanceCount, clamped to what the GPU instance data can hold.
+uint32 GetAmbientLightingVolumeMaxInstanceCount();
+
+// The capacity of a world culling voxel.
+uint32 GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(FStaticShaderPlatform Platform);
+
 // Fills UniformParameters with no instance and dummy culling resources, for passes embedding the struct in their own uniform buffer when the view has no ambient lighting volume data.
 void SetDummyAmbientLightingVolumeUniformParameters(FRDGBuilder& GraphBuilder, FAmbientLightingVolumeUniformParameters& UniformParameters);
 
@@ -163,13 +169,3 @@ END_SHADER_PARAMETER_STRUCT()
 
 // Sets up the parameters from a view's texture baked by RenderMobileAmbientLightingVolumeBakedTints(), binding a dummy texture with Enabled = 0 when not produced.
 FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeBakedTintsParameters(FRDGBuilder& GraphBuilder, FRDGTextureRef BakedTintsTexture);
-
-struct FScreenPassTexture;
-struct FScreenPassRenderTarget;
-
-FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FScreenPassTexture& ScreenPassSceneColor,
-	const FScreenPassTexture& SceneDepth,
-	const FScreenPassRenderTarget& OverrideOutput);

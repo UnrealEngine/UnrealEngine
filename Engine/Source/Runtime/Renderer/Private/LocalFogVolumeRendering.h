@@ -134,6 +134,9 @@ struct FLocalFogVolumeViewData
 	FRDGTextureSRVRef	HalfResLocalFogVolumeViewSRV = nullptr;
 	FRDGTextureRef		HalfResLocalFogVolumeDepth = nullptr;
 	FRDGTextureSRVRef	HalfResLocalFogVolumeDepthSRV = nullptr;
+
+	/** Whether RenderLocalFogVolume offered LocalFogVolume.Tiles for the view, so it isn't offered again after rendering. */
+	bool				bTilesEndpointOffered = false;
 };
 
 
@@ -145,7 +148,8 @@ bool ProjectSupportsLocalFogVolumes();
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderLocalFogVolumeDuringHeightFogPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FSceneViewFamily& SceneViewFamily, bool bShouldRenderVolumetricFog);
-bool ShouldRenderLocalFogVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
+/** r.LocalFogVolume.TileDebug, or 2 with the VisualizeLocalFogVolumes show flag. Callable from any thread. */
+int32 GetLocalFogVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags);
 float GetLocalFogVolumeGlobalStartDistance();
 float GetLocalFogVolumeViewStartDistance(const FViewInfo& View);	// Account for global and all local fog volumes start distances.
 bool IsLocalFogVolumeHalfResolution();
@@ -171,8 +175,7 @@ void RenderLocalFogVolume(
 	const FSceneViewFamily& SceneViewFamily,
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef LightShaftOcclusionTexture,
-	bool bVisualizationPass = false);
+	FRDGTextureRef LightShaftOcclusionTexture);
 
 void RenderLocalFogVolumeMobile(
 	FRHICommandList& RHICmdList, 
@@ -181,20 +184,9 @@ void RenderLocalFogVolumeHalfResMobile(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View);
 
-void RenderLocalFogVolumeVisualization(
-	const FScene* Scene,
-	TArray<FViewInfo>& Views,
-	const FSceneViewFamily& SceneViewFamily,
-	FRDGBuilder& GraphBuilder,
-	const FMinimalSceneTextures& SceneTextures);
-
-struct FScreenPassTexture;
-struct FScreenPassRenderTarget;
-
-FScreenPassTexture RenderLocalFogVolumeVisualizationPostProcess(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FScreenPassTexture& ScreenPassSceneColor,
-	const FScreenPassTexture& SceneDepth,
-	const FScreenPassRenderTarget& OverrideOutput);
+/**
+ * Draws LocalFogVolume.Tiles for the view, which must have local fog volumes on the GPU: an R8_UINT texture of the scene textures'
+ * extent, see LocalFogVolumeVisualization.h. Deferred shading only.
+ */
+FRDGTextureRef RenderLocalFogVolumeTiles(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMinimalSceneTextures& SceneTextures);
 

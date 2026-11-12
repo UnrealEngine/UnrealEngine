@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RenderTargetViewModeCompositor.h"
+#include "AmbientLightingVolumeVisualization.h"
 #include "GlobalShader.h"
+#include "IlluminanceMeterVisualization.h"
+#include "LightFunctionAtlasVisualization.h"
+#include "LocalFogVolumeVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
+#include "ToonProfileVisualization.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
 #include "VisualizeTexture.h"
 
@@ -107,6 +112,11 @@ namespace UE::Renderer::ViewModes
 		// Composed in this order.
 		TUniquePtr<IRenderTargetViewModeCompositor> AllCompositors[] =
 		{
+			IlluminanceMeter::ViewModes::CreateRenderTargetCompositor(),
+			ToonProfile::ViewModes::CreateRenderTargetCompositor(),
+			LightFunctionAtlas::ViewModes::CreateRenderTargetCompositor(),
+			LocalFogVolume::ViewModes::CreateRenderTargetCompositor(),
+			AmbientLightingVolume::ViewModes::CreateRenderTargetCompositor(),
 			VirtualShadowMap::ViewModes::CreateRenderTargetCompositor(),
 			VisualizeTexture::CreateRenderTargetCompositor(),
 		};

@@ -194,15 +194,42 @@ private:
 	{
 		FToonProfileStruct Settings;
 		const UToonProfile* ProfileGT = nullptr; // Game thread pointer! Do not dereference, only for comparison.
-	#if WITH_EDITOR
+	#if !UE_BUILD_SHIPPING
 		FString DebugAssetName; // A copy of the asset name because Profile cannot be accessed from render thread later.
 	#endif
 		bool bRequestAtlasUpdateOnGPU = true;
-		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint SpecularIndirectReflectionCubemapTextureCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint SpecularIndirectReflection2DTextureCachedResolution = FIntPoint::ZeroValue;
+
+		struct FTextureResolutions
+		{
+			FIntPoint DiffuseRampOffset = FIntPoint::ZeroValue;
+			FIntPoint SpecularRampOffset = FIntPoint::ZeroValue;
+			FIntPoint ShadowHatchingPattern = FIntPoint::ZeroValue;
+			FIntPoint SpecularIndirectReflectionCubemap = FIntPoint::ZeroValue;
+			FIntPoint SpecularIndirectReflection2D = FIntPoint::ZeroValue;
+
+			bool operator==(const FTextureResolutions&) const = default;
+		};
+
+		/** The resolutions of the textures the slice is rendered from, which change as the textures stream in. */
+		FTextureResolutions GetTextureResolutions() const
+		{
+			auto GetResolution = [](const UTexture* InTexture)
+			{
+				const FTextureResource* Resource = InTexture ? InTexture->GetResource() : nullptr;
+				return Resource ? FIntPoint(Resource->GetSizeX(), Resource->GetSizeY()) : FIntPoint::ZeroValue;
+			};
+
+			return FTextureResolutions{
+				.DiffuseRampOffset = GetResolution(Settings.DiffuseRampOffsetTexture),
+				.SpecularRampOffset = GetResolution(Settings.SpecularRampOffsetTexture),
+				.ShadowHatchingPattern = GetResolution(Settings.ShadowHatchingPatternTexture),
+				.SpecularIndirectReflectionCubemap = GetResolution(Settings.SpecularIndirectReflectionCubemapTexture),
+				.SpecularIndirectReflection2D = GetResolution(Settings.SpecularIndirectReflection2DTexture),
+			};
+		}
+
+		/** GetTextureResolutions when the slice was last checked for an update. */
+		FTextureResolutions CachedTextureResolutions;
 	};
 	TArray<FToonProfileEntry> ToonProfileEntries;
 	const FTextureReference* Texture = nullptr;
@@ -223,7 +250,7 @@ FToonProfileTextureManager::FToonProfileTextureManager()
 	FToonProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
 	Entry.Settings = FToonProfileStruct();
 	Entry.ProfileGT = nullptr;
-#if WITH_EDITOR
+#if !UE_BUILD_SHIPPING
 	Entry.DebugAssetName = TEXT("DefaultProfile");
 #endif
 }
@@ -252,6 +279,8 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 	check(InProfile);
 	check(!FindAllocationId(InProfile).bFound);
 
+	// Hazard: DebugAssetName is read with InProfile->GetName() here on the render thread, dereferencing the game thread pointer. It
+	// races with a rename on the game thread, and reads freed memory if the profile was purged before this command ran.
 	FToonProfileIdQuery ToonProfileIdQuery;
 	{
 		for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
@@ -263,7 +292,7 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 
 				FToonProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
 				Entry.ProfileGT			= InProfile;
-			#if WITH_EDITOR
+			#if !UE_BUILD_SHIPPING
 				Entry.DebugAssetName	= InProfile->GetName();
 			#endif
 				break;
@@ -277,7 +306,7 @@ int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, cons
 
 			FToonProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
 			Entry.ProfileGT			= InProfile;
-		#if WITH_EDITOR
+		#if !UE_BUILD_SHIPPING
 			Entry.DebugAssetName	= InProfile->GetName();
 		#endif
 		}
@@ -305,7 +334,7 @@ void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
 		// Re-render the freed slice so it reflects the default (invalidated) settings.
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].bRequestAtlasUpdateOnGPU = true;
 
-	#if WITH_EDITOR
+	#if !UE_BUILD_SHIPPING
 		ToonProfileEntries[ToonProfileIdQuery.AllocationId].DebugAssetName = TEXT("Deleted");
 	#endif
 	}
@@ -332,16 +361,20 @@ void FToonProfileTextureManager::UpdateProfile(FToonProfileIdQuery ToonProfileId
 void FToonProfileTextureManager::FillUpVisualizationData(ToonProfile::FToonProfileAtlasVisualizationData& Data)
 {
 	Data.ToonProfileEntries.Reserve(ToonProfileEntries.Num());
-	
+
+	const bool bResolutionChanged = GToonProfileTextureAtlas && GToonProfileTextureAtlas->GetDesc().Extent.X != int32(GetToonProfileResolution());
+
 	uint32 SliceIndex = 0;
 	for (const FToonProfileEntry& Entry : ToonProfileEntries)
 	{
 		ToonProfile::FToonProfileAtlasVisualizationData::FToonProfileAtlasEntry& NewEntry = Data.ToonProfileEntries.AddDefaulted_GetRef();
 
-	#if WITH_EDITOR
+	#if !UE_BUILD_SHIPPING
 		NewEntry.AssetName = Entry.DebugAssetName;
 	#endif
 		NewEntry.SliceIndex = SliceIndex;
+		// GetAtlasTexture detects streamed in textures and resolution changes only when the atlas updates.
+		NewEntry.bStale = Entry.bRequestAtlasUpdateOnGPU || bResolutionChanged || Entry.GetTextureResolutions() != Entry.CachedTextureResolutions;
 
 		SliceIndex++;
 	}
@@ -381,24 +414,13 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 	for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 	{
 		FToonProfileEntry& Entry = ToonProfileEntries[LayerIt];
-		const FToonProfileStruct& Data = Entry.Settings;
 
-		auto CheckIfTextureHasStreamedIn = [&](FTextureResource* TextureResource, FIntPoint& CachedResolution)
+		const FToonProfileEntry::FTextureResolutions TextureResolutions = Entry.GetTextureResolutions();
+		if (TextureResolutions != Entry.CachedTextureResolutions)
 		{
-			const uint32 TextureSizeX = TextureResource ? TextureResource->GetSizeX() : 0u;
-			const uint32 TextureSizeY = TextureResource ? TextureResource->GetSizeY() : 0u;
-			if (TextureSizeX != CachedResolution.X || TextureSizeY != CachedResolution.Y)
-			{
-				CachedResolution = FIntPoint(TextureSizeX, TextureSizeY);
-				Entry.bRequestAtlasUpdateOnGPU = true; // only this profile's slice is affected
-			}
-		};
-
-		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture					? Data.DiffuseRampOffsetTexture->GetResource()						: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture					? Data.SpecularRampOffsetTexture->GetResource()						: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture				? Data.ShadowHatchingPatternTexture->GetResource()					: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflectionCubemapTexture	? Data.SpecularIndirectReflectionCubemapTexture->GetResource()		: nullptr, Entry.SpecularIndirectReflectionCubemapTextureCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularIndirectReflection2DTexture		? Data.SpecularIndirectReflection2DTexture->GetResource()			: nullptr, Entry.SpecularIndirectReflection2DTextureCachedResolution);
+			Entry.CachedTextureResolutions = TextureResolutions;
+			Entry.bRequestAtlasUpdateOnGPU = true; // only this profile's slice is affected
+		}
 
 		bAnyProfileRequestAtlasUpdateOnGPU |= Entry.bRequestAtlasUpdateOnGPU;
 	}

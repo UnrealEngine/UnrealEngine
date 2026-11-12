@@ -15,8 +15,6 @@ class FRDGBuilder;
 class FLightSceneInfo;
 class FRDGTexture;
 
-struct FScreenPassTexture;
-struct FScreenPassRenderTarget;
 struct FSortedLightSetSceneInfo;
 struct IPooledRenderTarget;
 
@@ -151,7 +149,8 @@ struct FLightFunctionAtlas
 	void RenderLightFunctionAtlas(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& Views);
 
 
-	FScreenPassTexture AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput)  const;
+	/** Answers the LightFunctionAtlas.Atlas requests of the view, once the atlas is rendered. Only defined with UE_WITH_RENDER_VISUALIZATION. */
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View) const;
 
 	FLightFunctionAtlasGlobalParameters*						GetLightFunctionAtlasGlobalParametersStruct(FRDGBuilder& GraphBuilder, uint32 ViewIndex);
 	TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters>	GetLightFunctionAtlasGlobalParameters(FRDGBuilder& GraphBuilder, uint32 ViewIndex);

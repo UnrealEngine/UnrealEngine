@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LightFunctionAtlas.h"
+#include "Visualization/LightFunctionAtlasVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 
 #include "HAL/IConsoleManager.h"
 #include "LightSceneProxy.h"
@@ -8,6 +10,7 @@
 #include "LightRendering.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialInterface.h"
+#include "RenderBroker.h"
 #include "RenderGraphBuilder.h"
 #include "SystemTextures.h"
 #include "PostProcess/PostProcessing.h"
@@ -15,8 +18,6 @@
 #include "MegaLights/MegaLights.h"
 #include "LumenPT/LumenPT.h"
 #include "ShadowRendering.h"
-#include "CanvasItem.h"
-#include "CanvasTypes.h"
 #include "Containers/HashTable.h"
 #include "RenderUtils.h"
 #include "VolumetricFog.h"
@@ -833,194 +834,84 @@ FString FLightFunctionAtlas::GetOutOfSlotWarningMessage()
 	return FString();
 }
 
-FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput) const
+#if UE_WITH_RENDER_VISUALIZATION
+void FLightFunctionAtlas::RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View) const
 {
-	FScreenPassRenderTarget OutputRT = OverrideOutput;
+	using namespace UE::Renderer::Requests;
+	using namespace UE::Renderer::LightFunctionAtlas;
+	static const FText Description = INVTEXT(
+		"The light function atlas, with the light functions rendered this frame.\n"
+		"Atlas: EdgeSize x EdgeSize slots of SlotResolution texels, in [0,1]: R8 grey scale, or R8G8B8A8 colored (rgb) with r.LightFunctionAtlas.Format 1.\n"
+		"Texels outside the slots in Data are undefined.\n"
+		"Data: each slot's texel region, material and light count. In the editor, also the materials that can't be stored in the atlas.");
+
+	FBroker& Broker = FBroker::Get(View);
+	const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, { .EndpointName = AtlasEndpoint, .PrimaryOutput = AtlasEndpointOutput, .Description = Description });
+	if (Requests.IsEmpty())
+	{
+		return;
+	}
+
+	if (!IsLightFunctionAtlasEnabled() || !RDGAtlasTexture2D)
+	{
+		for (const FRequest* Request : Requests)
+		{
+			Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("LightFunctionAtlas", "AtlasDisabled", "The light function atlas isn't used by this render."));
+		}
+		return;
+	}
+
+	FLightFunctionAtlasResponseData Data;
+	Data.SlotResolution = AtlasSetup.SlotResolution;
+	Data.EdgeSize = AtlasSetup.EdgeSize;
+	// Minus one for the dummy light added to slot 0 with AddLightSlot(nullptr, 0).
+	Data.LightCount = EffectiveLocalLightSlotArray.Num() - 1;
+#if WITH_EDITOR
+	Data.IncompatibleLightCount = LightCountWithLFMaterialsNotSamplingAtlas;
+#endif
+
+	for (int32 SlotIndex = 0; SlotIndex < EffectiveLightFunctionSlotArray.Num(); ++SlotIndex)
+	{
+		const EffectiveLightFunctionSlot& AtlasSlot = EffectiveLightFunctionSlotArray[SlotIndex];
+		const FMaterialRenderProxy* LightFunctionMaterial = AtlasSlot.LightFunctionMaterial;
+		check(LightFunctionMaterial);
+
+		FLightFunctionAtlasSlotData& SlotData = Data.Slots.AddDefaulted_GetRef();
+		SlotData.Min = AtlasSlot.Min;
+		SlotData.Max = AtlasSlot.Max;
+		SlotData.Material.Name = LightFunctionMaterial->GetMaterialName();
+		if (const UMaterialInterface* MaterialInterface = LightFunctionMaterial->GetMaterialInterface())
+		{
+			SlotData.Material.UniqueID = MaterialInterface->GetUniqueID();
+		}
+
+		for (const EffectiveLocalLightSlot& LocalLight : EffectiveLocalLightSlotArray)
+		{
+			SlotData.LightCount += (LocalLight.LightSceneInfo != nullptr && LocalLight.LightFunctionAtlasSlotIndex == SlotIndex) ? 1 : 0;
+		}
+
+		SlotData.bDefaultMaterial = LightFunctionMaterial->GetFallback(View.GetFeatureLevel()) == nullptr;
+		SlotData.bCompilationFailed = !SlotData.bDefaultMaterial && LightFunctionMaterial->GetIncompleteMaterialWithFallback(View.GetFeatureLevel()).IsDefaultMaterial();
+	}
 
 #if WITH_EDITOR
-
-	if (!IsLightFunctionAtlasEnabled())
+	for (const TPair<uint32, const UMaterialInterface*>& IncompatibleMaterial : NonCompatibleLightFunctionMaterials)
 	{
-		return MoveTemp(OutputRT);
+		FLightFunctionAtlasMaterialData& MaterialData = Data.IncompatibleMaterials.AddDefaulted_GetRef();
+		MaterialData.Name = IncompatibleMaterial.Value->GetRenderProxy()->GetMaterialName();
+		MaterialData.UniqueID = IncompatibleMaterial.Value->GetUniqueID();
 	}
+#endif
 
-	if (!OutputRT.IsValid())
+	for (const FRequest* Request : Requests)
 	{
-		OutputRT = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, ScreenPassSceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLightFunctionAtlas"));
+		FResponseBuilder Response;
+		Response.Textures.Add({ .Name = AtlasEndpointOutput, .Texture = FScreenPassTexture(RDGAtlasTexture2D) });
+		Response.Data = FInstancedStruct::Make(Data);
+		Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
 	}
-
-	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
-	{
-		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
-		AddDrawTexturePass(
-			GraphBuilder,
-			View,
-			ScreenPassSceneColor.Texture,
-			OutputRT.GetRenderTargetBinding().GetTexture(),
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
-	}
-
-	const uint32 AtlasSlotResolution	= AtlasSetup.SlotResolution;
-	const float AtlasEdgeSize			= AtlasSetup.EdgeSize;
-	const uint32 AtlasResolution		= AtlasSlotResolution * AtlasEdgeSize;
-
-	const FIntPoint SrcPoint			= FIntPoint::ZeroValue;
-	const FIntPoint SrcSize				= FIntPoint(1, 1);			// Size of MidGreyDummy, used for initial clear of the atlas to grey
-	const FIntPoint DstPoint			= FIntPoint(100, 100);
-	const FIntPoint DstSize				= FIntPoint(512, 512);
-
-	const float DisplayResolutionRatio	= float(DstSize.X) / float(AtlasResolution);
-
-	// Draw the atlas, first make it all grey,
-	AddDrawTexturePass(
-		GraphBuilder,
-		View,
-		GSystemTextures.GetMidGreyDummy(GraphBuilder),
-		OutputRT.GetRenderTargetBinding().GetTexture(),
-		SrcPoint,
-		SrcSize,
-		DstPoint,
-		DstSize);
-	// then compose all tiles independentely.  (to not show flickering/uninitialised memory on unused tiles)
-	for (auto& AtlasSlot : EffectiveLightFunctionSlotArray)
-	{
-		const FIntPoint SlotDstPoint	= FIntPoint(DstPoint.X + float(AtlasSlot.Min.X) * DisplayResolutionRatio, DstPoint.Y + float(AtlasSlot.Min.Y) * DisplayResolutionRatio);
-		const FIntPoint SlotDstSize		= AtlasSlotResolution * DisplayResolutionRatio;
-		AddDrawTexturePass(
-			GraphBuilder,
-			View,
-			RDGAtlasTexture2D,
-			OutputRT.GetRenderTargetBinding().GetTexture(),
-			AtlasSlot.Min,
-			AtlasSlot.Max-AtlasSlot.Min,
-			SlotDstPoint,
-			SlotDstSize);
-	}
-
-	// Now debug print
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(OutputRT, ERenderTargetLoadAction::ELoad),
-		[&View, this, DstPoint, DstSize, AtlasResolution, DisplayResolutionRatio](FCanvas& Canvas)
-	{
-		FString Text;
-
-		const float ViewPortWidth = float(View.ViewRect.Width());
-		const float ViewPortHeight = float(View.ViewRect.Height());
-		float DrawPosX = float(DstPoint.X + DstSize.X) + 30.0f;
-		float DrawPosY = float(DstPoint.Y) + 10.0f;
-
-		const float DPIScale = Canvas.GetDPIScale();
-		Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-		Canvas.DrawShadowedString(DstPoint.X + 180.0f, DstPoint.Y - 40.0f, TEXT("LIGHT FUNCTION ATLAS"), GEngine->GetLargeFont(), FLinearColor::White);
-
-		Text = FString::Printf(TEXT("Slot Resolution = %dx%d  -  Size = %dx%d"), AtlasSetup.SlotResolution, AtlasSetup.SlotResolution, AtlasSetup.EdgeSize, AtlasSetup.EdgeSize);
-		Canvas.DrawShadowedString(DstPoint.X + 130.0f, DstPoint.Y - 20.0f, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-
-		Text = FString::Printf(TEXT("Light Functions in atlas:         %d"), EffectiveLightFunctionSlotArray.Num());
-		Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-		DrawPosY += 20.0f;
-
-		Text = FString::Printf(TEXT("Local Lights sampling atlas: %d"), EffectiveLocalLightSlotArray.Num() - 1);	// minus one because we add a dummy light at slot 0 using AddLightSlot(nullptr, 0);
-		Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-		DrawPosY += 40.0f;
-
-		uint32 LightFunctionAtlasSlotIndex = 0;
-		for (auto& AtlasSlot : EffectiveLightFunctionSlotArray)
-		{
-			const FMaterialRenderProxy* LightFunctionMaterial = AtlasSlot.LightFunctionMaterial;
-			check(LightFunctionMaterial);
-
-			const FString& MaterialName = LightFunctionMaterial->GetMaterialName();
-			const uint32 LFMaterialUniqueID = LightFunctionMaterial->GetMaterialInterface() ? MurmurFinalize32(MurmurFinalize32(LightFunctionMaterial->GetMaterialInterface()->GetUniqueID())) : 0xFFFFFFFF;
-
-			const FLinearColor MaterialColor(FColor(LFMaterialUniqueID & 0xFF, (LFMaterialUniqueID >> 8) & 0xFF, (LFMaterialUniqueID >> 16) & 0xFF));
-			const FLinearColor WarningColor(1.0f, 100.0f / 255.0f, 20.0f / 255.0f);
-
-			uint32 LightCountUsingThisMaterial = 0;
-			for (auto& LocalLight : EffectiveLocalLightSlotArray)
-			{
-				LightCountUsingThisMaterial += ((LocalLight.LightSceneInfo != nullptr) && (LocalLight.LightFunctionAtlasSlotIndex == LightFunctionAtlasSlotIndex)) ? 1 : 0;
-			}
-
-			// Draw the light function material
-			Canvas.DrawTile(DrawPosX - 20.0f, DrawPosY, 15.0f, 15.0f, 0.0f, 0.0f, 1.0f, 1.0f, MaterialColor, nullptr, false);
-
-			Text = FString::Printf(TEXT("%2d"), LightCountUsingThisMaterial);
-			Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
-
-			FString MaterialDetails;
-			const bool bDefaultMaterialSpecified = LightFunctionMaterial->GetFallback(View.GetFeatureLevel()) == nullptr;
-			if (bDefaultMaterialSpecified)
-			{
-				MaterialDetails = TEXT("[Default Material]   ");
-			}
-			const bool bMaterialCompilationFailed= !bDefaultMaterialSpecified && LightFunctionMaterial->GetIncompleteMaterialWithFallback(View.GetFeatureLevel()).IsDefaultMaterial();
-			if (bMaterialCompilationFailed)
-			{
-				MaterialDetails = TEXT("[Compilation Failed] ");
-			}
-
-			Text = FString::Printf(TEXT("lights - %s"), *MaterialName);
-			if (!MaterialDetails.IsEmpty())
-			{
-				Canvas.DrawShadowedString(DrawPosX +  20, DrawPosY, *MaterialDetails, GEngine->GetLargeFont(), WarningColor);
-				Canvas.DrawShadowedString(DrawPosX + 140, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
-			}
-			else
-			{
-				Canvas.DrawShadowedString(DrawPosX + 20, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
-			}
-
-			// Draw a line around the corresponding atlas tile
-			auto OutLineAtlasSlot = [&](float X0, float Y0, float X1, float Y1)
-			{
-				FCanvasLineItem LineItem(
-					FIntPoint(DstPoint.X + X0 * DisplayResolutionRatio, DstPoint.Y + Y0 * DisplayResolutionRatio),
-					FIntPoint(DstPoint.X + X1 * DisplayResolutionRatio, DstPoint.Y + Y1 * DisplayResolutionRatio));
-				LineItem.LineThickness = 4.0f;
-				LineItem.SetColor(MaterialColor);
-				Canvas.DrawItem(LineItem);
-			};
-			OutLineAtlasSlot(AtlasSlot.Min.X + 2, AtlasSlot.Min.Y + 2, AtlasSlot.Max.X - 2, AtlasSlot.Min.Y + 2);
-			OutLineAtlasSlot(AtlasSlot.Max.X - 2, AtlasSlot.Min.Y + 2, AtlasSlot.Max.X - 2, AtlasSlot.Max.Y - 2);
-			OutLineAtlasSlot(AtlasSlot.Max.X - 2, AtlasSlot.Max.Y - 2, AtlasSlot.Min.X + 2, AtlasSlot.Max.Y - 2);
-			OutLineAtlasSlot(AtlasSlot.Min.X + 2, AtlasSlot.Max.Y - 2, AtlasSlot.Min.X + 2, AtlasSlot.Min.Y + 2);
-
-			DrawPosY += 20.0f;
-			LightFunctionAtlasSlotIndex++;
-		}
-
-		DrawPosY += 50.0f;
-
-		// Now display incompatible materials
-		Text = FString::Printf(TEXT("Light functions not compatible with the atlas:   %d"), NonCompatibleLightFunctionMaterials.Num());
-		Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-		DrawPosY += 20.0f;
-
-		Text = FString::Printf(TEXT("Local Lights with light function not in the atlas: %d"), LightCountWithLFMaterialsNotSamplingAtlas);
-		Canvas.DrawShadowedString(DrawPosX, DrawPosY, *Text, GEngine->GetLargeFont(), FLinearColor::White);
-		DrawPosY += 40.0f;
-
-		for (auto& NotCompatibleMaterial : NonCompatibleLightFunctionMaterials)
-		{
-			const uint32 LFMaterialUniqueID = MurmurFinalize32(MurmurFinalize32(NotCompatibleMaterial.Value->GetUniqueID()));
-			const FLinearColor MaterialColor(FColor(LFMaterialUniqueID & 0xFF, (LFMaterialUniqueID >> 8) & 0xFF, (LFMaterialUniqueID >> 16) & 0xFF));
-
-			Canvas.DrawTile(DrawPosX - 20.0f, DrawPosY, 15.0f, 15.0f, 0.0f, 0.0f, 1.0f, 1.0f, MaterialColor, nullptr, false);
-
-			Text = FString::Printf(TEXT("lights - %s"), *NotCompatibleMaterial.Value->GetRenderProxy()->GetMaterialName());
-			Canvas.DrawShadowedString(DrawPosX + 20, DrawPosY, *Text, GEngine->GetLargeFont(), MaterialColor);
-			DrawPosY += 20.0f;
-		}
-	});
-
-#endif // WITH_EDITOR
-
-	return MoveTemp(OutputRT);
 }
+#endif // UE_WITH_RENDER_VISUALIZATION
 
 bool IsEnabled(const FViewInfo& InView, ELightFunctionAtlasSystem In)
 {

@@ -6,37 +6,41 @@
 
 #include "AmbientLightingVolumeCommon.ush"
 
-#ifndef ALV_VIS_WORLDCULLING_PS
-#define ALV_VIS_WORLDCULLING_PS 0
+#ifndef ALV_VIS_WORLDCULLING_CLASSIFY_PS
+#define ALV_VIS_WORLDCULLING_CLASSIFY_PS 0
 #endif
 
+#ifndef ALV_VIS_WORLDCULLING_VISUALIZE_PS
+#define ALV_VIS_WORLDCULLING_VISUALIZE_PS 0
+#endif
 
-#if ALV_VIS_WORLDCULLING_PS
+// Packed format of pixels in AmbientLightingVolume.WorldCulling.
+// The low bits hold the number of volumes the pixel's voxel keeps. Pixels without any flag are sky, or outside of the world culling grid.
+#define ALV_VIS_CLASSIFICATION_COUNT_MASK						0xFFu
+#define ALV_VIS_CLASSIFICATION_INSIDE_GRID						(1u << 8)
+// A volume dropped from the voxel covers the pixel, so its lighting is missing.
+#define ALV_VIS_CLASSIFICATION_DROPPED_VOLUME_COVERS_PIXEL		(1u << 9)
+// The voxel dropped volumes, which don't necessarily cover the pixel.
+#define ALV_VIS_CLASSIFICATION_VOXEL_DROPPED_VOLUMES			(1u << 10)
+// The pixel is one of the closest to where the surface crosses a voxel face.
+#define ALV_VIS_CLASSIFICATION_ON_VOXEL_FACE					(1u << 11)
 
-// Cyan and orange are the two ends of the hue ramp showing how full a voxel is, so they are defined by their hue as taken by HUE_2_LinearRGB.
-#define ALV_VIS_SINGLE_VOLUME_HUE			0.5f			// Cyan
-#define ALV_VIS_FULL_VOXEL_HUE				0.083333f		// Orange
 
-// Pixels missing the lighting of a dropped volume blink between these two colors.
-#define ALV_VIS_MISSING_LIGHTING_COLOR_A	float3(1.0, 0.0, 0.0)	// Red
-#define ALV_VIS_MISSING_LIGHTING_COLOR_B	float3(1.0, 0.0, 1.0)	// Magenta
+#if ALV_VIS_WORLDCULLING_CLASSIFY_PS
 
 Texture2D<float> SceneDepthTexture;
 Buffer<float4> AmbientLightingVolumeCullingDataBuffer;
-FScreenTransform ScreenToPrimaryScreenPos;
+int2 ViewRectMin;
 
-void AmbientLightingVolumeWorldCullingVisualisePS(
+void AmbientLightingVolumeWorldCullingClassifyPS(
 	in float4 SVPos : SV_POSITION,
-	out float4 OutColor : SV_Target0)
+	out uint OutClassification : SV_Target0)
 {
 	ResolvedView = ResolveView();
 
-	// Darken pixel out of the world culling volume by default
-	float Coverage = 0.6;
-	float3 DebugColor = 0.0;
-	float OutlineOpacity = 0.0;
+	OutClassification = 0;
 
-	const float2 PrimarySVPos = ApplyScreenTransform(SVPos.xy, ScreenToPrimaryScreenPos);
+	const float2 PrimarySVPos = SVPos.xy + float2(ViewRectMin);
 	const float DeviceZ = SceneDepthTexture.Load(int3(int2(PrimarySVPos), 0)).r;
 	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(PrimarySVPos, DeviceZ, 1.0f));
 
@@ -52,23 +56,7 @@ void AmbientLightingVolumeWorldCullingVisualisePS(
 
 		if (DebugALVCount >= 0)
 		{
-			if (DebugALVCount > 0)
-			{
-				Coverage = 0.5;
-#if PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
-				// The voxel holds its only volume, which is shown in cyan.
-				DebugColor = HUE_2_LinearRGB(ALV_VIS_SINGLE_VOLUME_HUE);
-#else
-				// Display complexity with a hue ramp from cyan for a single volume to orange for a full voxel.
-				// A capacity of one volume keeps cyan, like the single volume per voxel mode.
-				const float FillRatio = ALVWorldCullingMaxVoxelInstanceCount > 1 ? saturate(float(DebugALVCount - 1) / float(ALVWorldCullingMaxVoxelInstanceCount - 1)) : 0.0f;
-				DebugColor = HUE_2_LinearRGB(lerp(ALV_VIS_SINGLE_VOLUME_HUE, ALV_VIS_FULL_VOXEL_HUE, FillRatio));
-#endif
-			}
-			else
-			{
-				Coverage = 0.0;
-			}
+			uint Classification = ALV_VIS_CLASSIFICATION_INSIDE_GRID | min(uint(DebugALVCount), ALV_VIS_CLASSIFICATION_COUNT_MASK);
 
 			const uint3 VoxelCoord = min(uint3(VoxelPos), ALVWorldCullingDataResolution - 1);
 			const float3 VoxelMin = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, float3(VoxelCoord) * ALVWorldCullingDataResolutionInv);
@@ -96,30 +84,110 @@ void AmbientLightingVolumeWorldCullingVisualisePS(
 
 			if (bDroppedVolumeCoversPixel)
 			{
-				// A dropped volume should be visible on this pixel, so blink between red and magenta to make the missing lighting obvious.
-				Coverage = 0.8;
-				DebugColor = frac(ResolvedView.RealTime) < 0.5 ? ALV_VIS_MISSING_LIGHTING_COLOR_A : ALV_VIS_MISSING_LIGHTING_COLOR_B;
+				Classification |= ALV_VIS_CLASSIFICATION_DROPPED_VOLUME_COVERS_PIXEL;
 			}
-			else if (IntersectingCount > uint(DebugALVCount))
+			if (IntersectingCount > uint(DebugALVCount))
 			{
-				// The voxel dropped volumes that don't cover this pixel. Nothing is missing yet, but growing a volume or its falloff could change that.
-				Coverage = 0.5;
-				DebugColor = HUE_2_LinearRGB(ALV_VIS_FULL_VOXEL_HUE);
+				Classification |= ALV_VIS_CLASSIFICATION_VOXEL_DROPPED_VOLUMES;
 			}
 
-			// Draw one pixel wide translucent dark outlines on the pixels closest to where the surface crosses a voxel face.
 			// Axes where one pixel spans more than a voxel are skipped, which hides the outlines of depth discontinuities and of voxels too small on screen to tell apart.
 			const float3 DistanceToVoxelFace = abs(frac(VoxelPos + 0.5) - 0.5);
 			const float3 OnVoxelFace = step(DistanceToVoxelFace, 0.5 * VoxelPosDelta) * step(VoxelPosDelta, 1.0);
-			OutlineOpacity = 0.1 * max3(OnVoxelFace.x, OnVoxelFace.y, OnVoxelFace.z);
+			if (max3(OnVoxelFace.x, OnVoxelFace.y, OnVoxelFace.z) > 0.0)
+			{
+				Classification |= ALV_VIS_CLASSIFICATION_ON_VOXEL_FACE;
+			}
+
+			OutClassification = Classification;
+		}
+	}
+}
+
+#endif // ALV_VIS_WORLDCULLING_CLASSIFY_PS
+
+
+#if ALV_VIS_WORLDCULLING_VISUALIZE_PS
+
+// Cyan and orange are the two ends of the hue ramp showing how full a voxel is, so they are defined by their hue as taken by HUE_2_LinearRGB.
+#define ALV_VIS_SINGLE_VOLUME_HUE			0.5f			// Cyan
+#define ALV_VIS_FULL_VOXEL_HUE				0.083333f		// Orange
+
+// Pixels missing the lighting of a dropped volume blink between these two colors.
+#define ALV_VIS_MISSING_LIGHTING_COLOR_A	float3(1.0, 0.0, 0.0)	// Red
+#define ALV_VIS_MISSING_LIGHTING_COLOR_B	float3(1.0, 0.0, 1.0)	// Magenta
+
+Texture2D<uint> ClassificationTexture;
+int2 ClassificationMin;
+int2 ClassificationSize;
+float2 OutputSizeInverse;
+uint MaxVoxelInstanceCount;
+uint bSingleVolumePerVoxel;
+uint bMissingLightingAlternateColor;
+
+void AmbientLightingVolumeWorldCullingVisualizePS(
+	in float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	// Each output pixel shows the classification of the nearest pixel.
+	const float2 UV = SvPosition.xy * OutputSizeInverse;
+	const int2 ClassificationTexel = ClassificationMin + min(int2(UV * ClassificationSize), ClassificationSize - 1);
+	const uint Classification = ClassificationTexture.Load(int3(ClassificationTexel, 0));
+
+	// Darken pixels out of the world culling volume by default.
+	float Coverage = 0.6;
+	float3 DebugColor = 0.0;
+	float OutlineOpacity = 0.0;
+
+	if (Classification & ALV_VIS_CLASSIFICATION_INSIDE_GRID)
+	{
+		const uint VolumeCount = Classification & ALV_VIS_CLASSIFICATION_COUNT_MASK;
+		if (VolumeCount > 0)
+		{
+			Coverage = 0.5;
+			if (bSingleVolumePerVoxel)
+			{
+				// The voxel holds its only volume, which is shown in cyan.
+				DebugColor = HUE_2_LinearRGB(ALV_VIS_SINGLE_VOLUME_HUE);
+			}
+			else
+			{
+				// Display complexity with a hue ramp from cyan for a single volume to orange for a full voxel.
+				// A capacity of one volume keeps cyan, like the single volume per voxel mode.
+				const float FillRatio = MaxVoxelInstanceCount > 1 ? saturate(float(VolumeCount - 1) / float(MaxVoxelInstanceCount - 1)) : 0.0f;
+				DebugColor = HUE_2_LinearRGB(lerp(ALV_VIS_SINGLE_VOLUME_HUE, ALV_VIS_FULL_VOXEL_HUE, FillRatio));
+			}
+		}
+		else
+		{
+			Coverage = 0.0;
+		}
+
+		if (Classification & ALV_VIS_CLASSIFICATION_DROPPED_VOLUME_COVERS_PIXEL)
+		{
+			// A dropped volume should be visible on this pixel, so blink between red and magenta to make the missing lighting obvious.
+			Coverage = 0.8;
+			DebugColor = bMissingLightingAlternateColor ? ALV_VIS_MISSING_LIGHTING_COLOR_B : ALV_VIS_MISSING_LIGHTING_COLOR_A;
+		}
+		else if (Classification & ALV_VIS_CLASSIFICATION_VOXEL_DROPPED_VOLUMES)
+		{
+			// Nothing is missing yet, but growing a volume or its falloff could change that.
+			Coverage = 0.5;
+			DebugColor = HUE_2_LinearRGB(ALV_VIS_FULL_VOXEL_HUE);
+		}
+
+		// One pixel wide translucent dark outlines on voxel faces.
+		if (Classification & ALV_VIS_CLASSIFICATION_ON_VOXEL_FACE)
+		{
+			OutlineOpacity = 0.1;
 		}
 	}
 
-	DebugColor = DebugColor * Coverage;
-	OutColor = float4(DebugColor, 1.0 - Coverage);
-
-	// Darken both the overlay and the scene behind it, so that the outlines stay visible over every pixel class.
-	OutColor *= 1.0 - OutlineOpacity;
+	// The outlines darken both the overlay and the scene behind it, so that they stay visible over every pixel class:
+	// (Scene * (1 - Coverage) + DebugColor * Coverage) * (1 - OutlineOpacity), written as straight alpha.
+	const float Alpha = 1.0 - (1.0 - Coverage) * (1.0 - OutlineOpacity);
+	const float3 Color = Alpha > 0.0 ? DebugColor * Coverage * (1.0 - OutlineOpacity) / Alpha : 0.0;
+	OutColor = float4(Color, Alpha);
 }
 
-#endif // ALV_VIS_WORLDCULLING_PS
+#endif // ALV_VIS_WORLDCULLING_VISUALIZE_PS

@@ -1,0 +1,66 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Templates/UniquePtr.h"
+#include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
+
+#include "ToonProfileVisualization.generated.h"
+
+class FRDGBuilder;
+class FSceneRenderer;
+
+namespace UE::Renderer::ViewModes
+{
+	class IRenderTargetViewModeCompositor;
+}
+
+/** A slice of FToonProfileAtlasResponseData. */
+USTRUCT()
+struct FToonProfileAtlasSliceData
+{
+	GENERATED_BODY()
+
+	/** The asset name of the slice's toon profile. */
+	UPROPERTY()
+	FString ProfileName;
+
+	/** The slice still holds a previous profile, settings or texture resolutions, as it wasn't rendered again since they changed. */
+	UPROPERTY()
+	bool bStale = false;
+};
+
+/** FResponse::Data of ToonProfile.Atlas. */
+USTRUCT()
+struct FToonProfileAtlasResponseData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FToonProfileAtlasSliceData> Slices;
+
+	/** The number of profiles whose slice was rendered this frame. */
+	UPROPERTY()
+	int32 UpdatedProfileCount = 0;
+};
+
+namespace UE::Renderer::ToonProfile
+{
+	/** The slice layout is defined by ToonProfileDefinitions.h and ToonProfile.usf. */
+	inline const FLazyName AtlasEndpoint(TEXT("ToonProfile.Atlas"));
+
+	/** The output of ToonProfile.Atlas that holds a slice: Slice_0, Slice_1, ... */
+	inline FName GetAtlasEndpointSliceOutput(int32 Slice)
+	{
+		return FName(TEXT("Slice"), Slice + 1);
+	}
+
+	/** Answers the endpoints after all rendering. Called by FVisualizationEndpointsExtension. */
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& SceneRenderer);
+}
+
+namespace UE::Renderer::ToonProfile::ViewModes
+{
+	TUniquePtr<UE::Renderer::ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetCompositor();
+}

@@ -242,6 +242,8 @@ struct FToonProfileAtlasVisualizationData
 	{
 		FString AssetName;
 		uint32 SliceIndex;
+		/** The slice isn't rendered with the entry's current profile, settings and texture resolutions yet. It is when the atlas is next updated. */
+		bool bStale = false;
 	};
 	TArray<FToonProfileAtlasEntry> ToonProfileEntries;
 	TRefCountPtr<IPooledRenderTarget> ToonProfileAtlasTexture;

@@ -1093,18 +1093,12 @@ void RenderRealTimeReflectionHeightFogPS(
 
 #ifdef VISUALIZE_ILLUMINANCE_METER
 
-#include "/Engine/Private/ShaderPrint.ush"
 #include "/Engine/Private/SkyAtmosphereCommon.ush"
 
 int CubeMipIndexToSampleIlluminance;
 float3 SkyLightCaptureWorlPos;
 
-int CurrentCubemapResolution;
-int SkyLightCubemapMaxResolution;
-int HardwareCubemapMaxResolution;
-
-TextureCube SkyLightCubeTexture;
-SamplerState SkyLightCubeSampler;
+RWBuffer<float4> RWIlluminance;
 
 float3 GetIlluminance()
 {
@@ -1120,6 +1114,32 @@ float3 GetIlluminance()
 	IlluminanceAcc.rgb *= 4.0 * PI / IlluminanceAcc.a;
 
 	return IlluminanceAcc.rgb;
+}
+
+// Writes the sky light illuminance, then the sun light illuminance, at the sky light capture position.
+[numthreads(1, 1, 1)]
+void IntegrateIlluminanceMeterCS()
+{
+	ResolvedView = ResolveView();
+
+	const float3 SkyLightIlluminance = GetIlluminance();
+
+	float3 SunLightIlluminance = ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb;
+#if PROJECT_SUPPORT_SKY_ATMOSPHERE
+	// Without a sky atmosphere in the scene, the planet parameters are placeholders: a 1 km planet at the origin.
+	if (ResolvedView.SkyAtmospherePresentInScene > 0.0f)
+	{
+		const float3 PlanetCenterToTranslatedWorldPos = (DFFastAddDemote(SkyLightCaptureWorlPos, ResolvedView.PreViewTranslation) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
+		// GetAtmosphereTransmittance does a shadow test against the virtual planet.
+		const float3 TransmittanceToLight = GetAtmosphereTransmittance(
+			PlanetCenterToTranslatedWorldPos, ResolvedView.AtmosphereLightDirection[0].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
+			View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
+		SunLightIlluminance *= TransmittanceToLight;
+	}
+#endif
+
+	RWIlluminance[0] = float4(SkyLightIlluminance, 0.0f);
+	RWIlluminance[1] = float4(SunLightIlluminance, 0.0f);
 }
 
 float4 SampleCubeAsLatLon(TextureCube CubeTexture, SamplerState CubeSampler, float2 UV)
@@ -1158,129 +1178,108 @@ float4 SampleCubeAsSphere(TextureCube CubeTexture, SamplerState CubeSampler, flo
 	return DebugVis;
 }
 
-void VisualizeIlluminanceMeterPS(
+uint bSphere;
+uint bIntegratedCube;
+
+// Draws SourceCubemapTexture over the output as a lat-long map, or as a sphere seen from the view, pre-exposed like scene color.
+void IlluminanceMeterProjectCubemapPS(
 	float4 SVPos : SV_POSITION,
 	out float4 OutColor : SV_Target0)
 {
 	ResolvedView = ResolveView();
 
-	const uint2 PixelPosDynRes = uint2(float2(SVPos.xy) * ResolvedView.ViewResolutionFraction);
-	float2 BufferUV = SvPositionToBufferUV(float4(PixelPosDynRes, SVPos.zw));
+	const float2 UV = SVPos.xy * SvPositionToUVScale;
 
-	OutColor = 0.0f;
-
-	const uint2 IlluMapPreviewOrigin	= uint2(100, 110);
-	const uint2 IlluMapPreviewSize		= uint2(500, 250);
-
-	const uint2 SkyMapPreviewOrigin		= uint2(100, 370);
-	const uint2 SkyMapPreviewSize		= uint2(500, 250);	
-
-	const uint2 SphereIlluMapPreviewOrigin	= IlluMapPreviewOrigin + uint2(IlluMapPreviewSize.x + 10, 0);
-	const uint2 SphereIlluMapPreviewSize	= uint2(250, 250);
-
-	const uint2 SphereSkyMapPreviewOrigin	= SkyMapPreviewOrigin + uint2(SkyMapPreviewSize.x + 10, 0);
-	const uint2 SphereSkyMapPreviewSize		= uint2(250, 250);
-
-	if (all(uint2(SVPos.xy) == uint2(1, 1)))
+	float4 DebugVis;
+	if (bSphere)
 	{
-		float3 SkyLightIlluminance = GetIlluminance();
-
-#if PROJECT_SUPPORT_SKY_ATMOSPHERE
-		const float3 PlanetCenterToTranslatedWorldPos = (DFFastAddDemote(SkyLightCaptureWorlPos, ResolvedView.PreViewTranslation) - ResolvedView.SkyPlanetTranslatedWorldCenterAndViewHeight.xyz) * CM_TO_SKY_UNIT;
-		// GetAtmosphereTransmittance does a shadow test against the virtual planet.
-		const float3 TransmittanceToLight = GetAtmosphereTransmittance(
-			PlanetCenterToTranslatedWorldPos, ResolvedView.AtmosphereLightDirection[0].xyz, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyAtmosphereTopRadiusKm,
-			View.TransmittanceLutTexture, View.TransmittanceLutTextureSampler);
-
-		const float3 SunLightIlluminance = ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb * TransmittanceToLight;
-#else
-		const float3 SunLightIlluminance = ResolvedView.AtmosphereLightIlluminanceOuterSpace[0].rgb;
-#endif
-
-		float SkyIlluminance = max3(SkyLightIlluminance.r, SkyLightIlluminance.g, SkyLightIlluminance.b);
-		float SunIlluminance = max3(SunLightIlluminance.r, SunLightIlluminance.g, SunLightIlluminance.b);
-		//float SkyIlluminance = dot(SkyLightIlluminance.rgb, (1.0/3.0).xxx);
-		//float SunIlluminance = dot(SunLightIlluminance.rgb, (1.0/3.0).xxx);
-		float TotalIlluminance = SkyIlluminance + SunIlluminance;
-
-		FFontColor DefaultFontColor = InitFontColor(0.9, 0.9, 0.9);
-		FShaderPrintContext Context = InitShaderPrintContext(true, uint2(110, 20));
-		Print(Context, TEXT("Current sky light resolution = "), DefaultFontColor);
-		Print(Context, CurrentCubemapResolution, DefaultFontColor);
-		Print(Context, TEXT("(Hardware max resolution = "), DefaultFontColor);
-		Print(Context, HardwareCubemapMaxResolution, DefaultFontColor);
-		Print(Context, TEXT(", r.SkyLight.CubemapMaxResolution = "), DefaultFontColor);
-		Print(Context, SkyLightCubemapMaxResolution, DefaultFontColor);
-		Print(Context, TEXT(")"), DefaultFontColor);
-
-		Context = InitShaderPrintContext(true, uint2(110, 70));
-		Print(Context, TEXT("Sky light illuminance = "), DefaultFontColor);
-		Print(Context, SkyLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
-		Print(Context, SkyLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
-		Print(Context, SkyLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
-		Print(Context, 100.0 * SkyIlluminance / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
-		Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
-
-		Newline(Context);
-
-		Print(Context, TEXT("Sun light illuminance = "), DefaultFontColor);
-		Print(Context, SunLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
-		Print(Context, SunLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
-		Print(Context, SunLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
-		Print(Context, 100.0 * SunIlluminance / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
-		Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
-
-		Newline(Context);
-
-		Print(Context, TEXT("Total illuminance     = "), DefaultFontColor);
-		Print(Context, SkyLightIlluminance.r + SunLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
-		Print(Context, SkyLightIlluminance.g + SunLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
-		Print(Context, SkyLightIlluminance.b + SunLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
-		Print(Context, 100.0 * (SkyIlluminance + SunIlluminance) / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
-		Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
-
-		Context = InitShaderPrintContext(true, SphereIlluMapPreviewOrigin + uint2(SphereIlluMapPreviewSize.x + 10, SphereIlluMapPreviewSize.y / 2));
-		Print(Context, TEXT("Illuminance meter view"), InitFontColor(0.9, 0.9, 0.9));
-
-		Context = InitShaderPrintContext(true, SphereSkyMapPreviewOrigin + uint2(SphereSkyMapPreviewSize.x + 10, SphereSkyMapPreviewSize.y / 2));
-		Print(Context, TEXT("Sky light cube map view"), InitFontColor(0.9, 0.9, 0.9));
-
-	}
-	else if (all(uint2(SVPos.xy) >= IlluMapPreviewOrigin) && all(uint2(SVPos.xy) <= (IlluMapPreviewOrigin + IlluMapPreviewSize)))
-	{
-		float2 UV = (SVPos.xy - float2(IlluMapPreviewOrigin)) / float2(IlluMapPreviewSize);
-		float4 DebugVis = SampleCubeAsLatLon(SourceCubemapTexture, SourceCubemapSampler, UV);
-		DebugVis.rgb *= 1.0 / DebugVis.a;	// This is a way to remove the texel dArea factor to show what luminance is integrated as a unction of NoL.
-		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
-	}
-	else if (all(uint2(SVPos.xy) >= SkyMapPreviewOrigin) && all(uint2(SVPos.xy) <= (SkyMapPreviewOrigin + SkyMapPreviewSize)))
-	{
-		float2 UV = (SVPos.xy - float2(SkyMapPreviewOrigin)) / float2(SkyMapPreviewSize);
-		float4 DebugVis = SampleCubeAsLatLon(SkyLightCubeTexture, SkyLightCubeSampler, UV);
-		DebugVis.rgb *= ResolvedView.SkyLightColor.rgb;
-		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
-	}
-	else if (all(uint2(SVPos.xy) >= SphereIlluMapPreviewOrigin) && all(uint2(SVPos.xy) <= (SphereIlluMapPreviewOrigin + SphereIlluMapPreviewSize)))
-	{
-		float2 UV = (SVPos.xy - float2(SphereIlluMapPreviewOrigin)) / float2(SphereIlluMapPreviewSize);
-		float4 DebugVis = SampleCubeAsSphere(SourceCubemapTexture, SourceCubemapSampler, UV);
-		DebugVis.rgb *= 1.0 / DebugVis.a;	// This is a way to remove the texel dArea factor to show what luminance is integrated as a unction of NoL.
-		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
-	}
-	else if (all(uint2(SVPos.xy) >= SphereSkyMapPreviewOrigin) && all(uint2(SVPos.xy) <= (SphereSkyMapPreviewOrigin + SphereSkyMapPreviewSize)))
-	{
-		float2 UV = (SVPos.xy - float2(SphereSkyMapPreviewOrigin)) / float2(SphereSkyMapPreviewSize);
-		float4 DebugVis = SampleCubeAsSphere(SkyLightCubeTexture, SkyLightCubeSampler, UV);
-		DebugVis.rgb *= ResolvedView.SkyLightColor.rgb;
-		OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 0.0);
+		DebugVis = SampleCubeAsSphere(SourceCubemapTexture, SourceCubemapSampler, UV);
 	}
 	else
 	{
-		clip(-1.0);
+		DebugVis = SampleCubeAsLatLon(SourceCubemapTexture, SourceCubemapSampler, UV);
 	}
 
-	// TODO print sky as a sphere
+	if (bIntegratedCube)
+	{
+		DebugVis.rgb *= 1.0 / DebugVis.a;	// This is a way to remove the texel dArea factor to show what luminance is integrated as a unction of NoL.
+	}
+	else
+	{
+		DebugVis.rgb *= ResolvedView.SkyLightColor.rgb;
+	}
+
+	OutColor = float4(DebugVis.rgb * ResolvedView.PreExposure, 1.0);
 }
 
-#endif // DEBUG_ILLUMINANCE_METER
+#endif // VISUALIZE_ILLUMINANCE_METER
+
+#ifdef PRINT_ILLUMINANCE_METER
+
+#include "/Engine/Private/ShaderPrint.ush"
+
+Buffer<float4> Illuminance;
+
+int CurrentCubemapResolution;
+int SkyLightCubemapMaxResolution;
+int HardwareCubemapMaxResolution;
+
+uint2 IlluminanceMapLabelPosition;
+uint2 SkyLightMapLabelPosition;
+
+// Prints the illuminance written by IntegrateIlluminanceMeterCS.
+[numthreads(1, 1, 1)]
+void PrintIlluminanceMeterCS()
+{
+	const float3 SkyLightIlluminance = Illuminance[0].rgb;
+	const float3 SunLightIlluminance = Illuminance[1].rgb;
+
+	float SkyIlluminance = max3(SkyLightIlluminance.r, SkyLightIlluminance.g, SkyLightIlluminance.b);
+	float SunIlluminance = max3(SunLightIlluminance.r, SunLightIlluminance.g, SunLightIlluminance.b);
+	float TotalIlluminance = SkyIlluminance + SunIlluminance;
+
+	FFontColor DefaultFontColor = InitFontColor(0.9, 0.9, 0.9);
+	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(110, 20));
+	Print(Context, TEXT("Current sky light resolution = "), DefaultFontColor);
+	Print(Context, CurrentCubemapResolution, DefaultFontColor);
+	Print(Context, TEXT("(Hardware max resolution = "), DefaultFontColor);
+	Print(Context, HardwareCubemapMaxResolution, DefaultFontColor);
+	Print(Context, TEXT(", r.SkyLight.CubemapMaxResolution = "), DefaultFontColor);
+	Print(Context, SkyLightCubemapMaxResolution, DefaultFontColor);
+	Print(Context, TEXT(")"), DefaultFontColor);
+
+	Context = InitShaderPrintContext(true, uint2(110, 70));
+	Print(Context, TEXT("Sky light illuminance = "), DefaultFontColor);
+	Print(Context, SkyLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
+	Print(Context, SkyLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
+	Print(Context, SkyLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
+	Print(Context, 100.0 * SkyIlluminance / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
+	Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
+
+	Newline(Context);
+
+	Print(Context, TEXT("Sun light illuminance = "), DefaultFontColor);
+	Print(Context, SunLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
+	Print(Context, SunLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
+	Print(Context, SunLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
+	Print(Context, 100.0 * SunIlluminance / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
+	Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
+
+	Newline(Context);
+
+	Print(Context, TEXT("Total illuminance     = "), DefaultFontColor);
+	Print(Context, SkyLightIlluminance.r + SunLightIlluminance.r, InitFontColor(1.0, 0.8, 0.8));
+	Print(Context, SkyLightIlluminance.g + SunLightIlluminance.g, InitFontColor(0.8, 1.0, 0.8));
+	Print(Context, SkyLightIlluminance.b + SunLightIlluminance.b, InitFontColor(0.8, 0.8, 1.0));
+	Print(Context, 100.0 * (SkyIlluminance + SunIlluminance) / TotalIlluminance, InitFontColor(0.7, 0.7, 0.7));
+	Print(Context, TEXT("%"), InitFontColor(0.7, 0.7, 0.7));
+
+	Context = InitShaderPrintContext(true, IlluminanceMapLabelPosition);
+	Print(Context, TEXT("Illuminance meter view"), InitFontColor(0.9, 0.9, 0.9));
+
+	Context = InitShaderPrintContext(true, SkyLightMapLabelPosition);
+	Print(Context, TEXT("Sky light cube map view"), InitFontColor(0.9, 0.9, 0.9));
+}
+
+#endif // PRINT_ILLUMINANCE_METER
 

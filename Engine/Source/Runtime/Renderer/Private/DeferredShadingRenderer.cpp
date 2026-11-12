@@ -188,6 +188,8 @@
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMapVisualizationData.h"
 #include "VirtualShadowMapDefinitions.h"
+#include "Visualization/LocalFogVolumeVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "VT/VirtualTextureFeedbackResource.h"
@@ -2151,7 +2153,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const bool bShouldRenderLocalFogVolume = ShouldRenderLocalFogVolume(Scene, ViewFamily);
 	const bool bShouldRenderLocalFogVolumeDuringHeightFogPass = ShouldRenderLocalFogVolumeDuringHeightFogPass(Scene, ViewFamily) || bShouldRenderFogUsingSeparateComposition;
 	const bool bShouldRenderLocalFogVolumeInVolumetricFog = ShouldRenderLocalFogVolumeInVolumetricFog(Scene, ViewFamily, bShouldRenderLocalFogVolume);
-	const bool bShouldRenderLocalFogVolumeVisualizationPass = ShouldRenderLocalFogVolumeVisualizationPass(Scene, ViewFamily);
 	const bool bFogComposeLocalFogVolumes = (bShouldRenderLocalFogVolumeInVolumetricFog && bShouldRenderVolumetricFog) || bShouldRenderLocalFogVolumeDuringHeightFogPass;
 	bool bHeightFogHasComposedLocalFogVolume = false;
 
@@ -3779,11 +3780,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderLocalFogVolume);
 					RenderLocalFogVolume(Scene, Views, ViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture);
 				}
-				// Also compose on top the visualisation pass if enabled.
-				if (bShouldRenderLocalFogVolumeVisualizationPass)
-				{
-					RenderLocalFogVolumeVisualization(Scene, Views, ViewFamily, GraphBuilder, SceneTextures);
-				}
+
+#if UE_WITH_RENDER_VISUALIZATION
+				// Placed here, before later passes, e.g. translucency velocity, may change the scene depth.
+				UE::Renderer::LocalFogVolume::RespondToTilesEndpointRequests(GraphBuilder, Views, SceneTextures);
+#endif
 			}
 
 			// After the height fog, Draw volumetric clouds (having fog applied on them already) when using per pixel tracing,

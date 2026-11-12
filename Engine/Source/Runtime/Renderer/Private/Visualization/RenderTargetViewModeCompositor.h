@@ -8,6 +8,11 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+/** Whether the renderer's visualization endpoints and view mode compositors are compiled in. */
+#ifndef UE_WITH_RENDER_VISUALIZATION
+#define UE_WITH_RENDER_VISUALIZATION (!UE_BUILD_SHIPPING)
+#endif
+
 class FRDGBuilder;
 class FSceneRenderer;
 class FViewInfo;

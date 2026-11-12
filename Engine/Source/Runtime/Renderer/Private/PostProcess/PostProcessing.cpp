@@ -28,13 +28,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HighResScreenshot.h"
 #include "IESTextureManager.h"
-#include "IlluminanceMeter.h"
 #include "InstanceCulling/InstanceCullingManager.h"
-#if WITH_EDITOR
-	#include "LightFunctionAtlas.h"
-#endif
-#include "LocalFogVolumeRendering.h"
-#include "AmbientLightingVolumeRendering.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenVisualize.h"
@@ -153,7 +147,6 @@ bool IsValidBloomSetupVariation(bool bUseBloom, bool bUseSun, bool bUseDof, bool
 extern FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture SceneColor, FScreenPassTexture SceneDepthTexture, FScreenPassRenderTarget OverrideOutput);
 extern bool ShouldVisualizeLightGrid(EShaderPlatform ShaderPlatform);
 
-extern FScreenPassTexture AddToonProfileAtlasVisualizationPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, FScreenPassRenderTarget& OverrideOutput);
 
 namespace
 {
@@ -596,11 +589,6 @@ void AddPostProcessingPasses(
 		VisualizeSubstrate,
 		VisualizeLightGrid,
 		VisualizeSkyAtmosphere,
-		VisualizeSkyLightIlluminanceMeter,
-		VisualizeLightFunctionAtlas,
-		VisualizeToonProfileAtlas,
-		VisualizeLocalFogVolumes,
-		VisualizeAmbientLightingVolumes,
 		VisualizeLevelInstance,
 		VisualizeGBuffer,
 		ChannelMask,
@@ -662,11 +650,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
 		TEXT("VisualizeSkyAtmosphere"),
-		TEXT("VisualizeSkyLightIlluminanceMeter"),
-		TEXT("VisualizeLightFunctionAtlas"),
-		TEXT("VisualizeToonProfileAtlas"),
-		TEXT("VisualizeLocalFogVolumes"),
-		TEXT("VisualizeAmbientLightingVolumes"),
 		TEXT("VisualizeLevelInstance"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
@@ -710,20 +693,10 @@ void AddPostProcessingPasses(
 
 #if WITH_EDITOR
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
-	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, GIsEditor && Scene && Scene->SkyLight && View.Family && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
-	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, GIsEditor && Scene && Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlasEnabled() && View.Family && View.Family->EngineShowFlags.VisualizeLightFunctionAtlas);
-	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeToonProfileAtlas && Substrate::IsSubstrateEnabled());
-	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, GIsEditor && Scene && View.Family && ShouldRenderLocalFogVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeLocalFogVolumes);
-	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, GIsEditor && Scene && View.Family && ShouldRenderAmbientLightingVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeAmbientLightingVolumes);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 #else
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, false);
-	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
-	PassSequence.SetEnabled(EPass::VisualizeLightFunctionAtlas, false);
-	PassSequence.SetEnabled(EPass::VisualizeToonProfileAtlas, false);
-	PassSequence.SetEnabled(EPass::VisualizeLocalFogVolumes, false);
-	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
 #endif
@@ -2026,54 +1999,6 @@ void AddPostProcessingPasses(
 		}
 	}
 
-	if (PassSequence.IsEnabled(EPass::VisualizeSkyLightIlluminanceMeter))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-
-		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
-		if (OverrideOutput.IsValid())
-		{
-			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
-			SceneColor = OverrideOutput;
-		}
-		else
-		{
-			SceneColor = DebugColorOutput;
-		}
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeLightFunctionAtlas))
-	{
-		if (Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlas())
-		{
-			FScreenPassRenderTarget OverrideOutput;
-			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightFunctionAtlas, OverrideOutput);
-			SceneColor = Scene->LightFunctionAtlasSceneData.GetLightFunctionAtlas()->AddDebugVisualizationPasses(GraphBuilder, View, SceneColor, OverrideOutput);
-		}
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeToonProfileAtlas))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeToonProfileAtlas, OverrideOutput);
-		SceneColor = AddToonProfileAtlasVisualizationPasses(GraphBuilder, View, SceneColor, OverrideOutput);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeLocalFogVolumes))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLocalFogVolumes, OverrideOutput);
-		SceneColor = RenderLocalFogVolumeVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeAmbientLightingVolumes))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeAmbientLightingVolumes, OverrideOutput);
-		SceneColor = RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
-	}
-
 	if (PassSequence.IsEnabled(EPass::VisualizeLevelInstance))
 	{
 		FVisualizeLevelInstanceInputs PassInputs;
@@ -2920,7 +2845,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		SDRSceneToHDR,
 		VisualizeHDR,
 		HighResolutionScreenshotMask,
-		VisualizeSkyLightIlluminanceMeter,
 		VisualizeGBuffer,
 		ChannelMask,
 		AuthoringOverlay,
@@ -2928,7 +2852,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		SecondaryUpscale,
 		Visualize,
 		VisualizeLightGrid,
-		VisualizeAmbientLightingVolumes,
 		HMDDistortion,
 		MAX
 	};
@@ -2970,7 +2893,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("SDRSceneToHDR"),
 		TEXT("VisualizeHDR"),
 		TEXT("HighResolutionScreenshotMask"),
-		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
 		TEXT("AuthoringOverlay"),
@@ -2978,7 +2900,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("SecondaryUpscale"),
 		TEXT("Visualize"),
 		TEXT("VisualizeLightGrid"),
-		TEXT("VisualizeAmbientLightingVolumes"),
 		TEXT("HMDDistortion")
 	};
 
@@ -3029,13 +2950,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	PassSequence.SetEnabled(EPass::Tonemap, bUseToneMapper);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, bUseHighResolutionScreenshotMask);
 #if WITH_EDITOR
-	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, Scene && Scene->SkyLight && View.Family->EngineShowFlags.VisualizeSkyLightIlluminance);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
-	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, GIsEditor && Scene && ShouldRenderAmbientLightingVolume(Scene, *View.Family) && View.Family->EngineShowFlags.VisualizeAmbientLightingVolumes);
 #else
-	PassSequence.SetEnabled(EPass::VisualizeSkyLightIlluminanceMeter, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
-	PassSequence.SetEnabled(EPass::VisualizeAmbientLightingVolumes, false);
 #endif
 
 	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Mobile);
@@ -3876,26 +3793,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		SceneColor = AddHighResolutionScreenshotMaskPass(GraphBuilder, View, HighResolutionScreenshotMaskInputs);
 	}
 
-#if WITH_EDITOR
-
-	if (PassSequence.IsEnabled(EPass::VisualizeSkyLightIlluminanceMeter))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-
-		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
-		if (OverrideOutput.IsValid())
-		{
-			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
-			SceneColor = OverrideOutput;
-		}
-		else
-		{
-			SceneColor = DebugColorOutput;
-		}
-	}
-#endif
-
 	if (PassSequence.IsEnabled(EPass::VisualizeGBuffer))
 	{
 		FVisualizeGBufferInputs PassInputs;
@@ -4083,13 +3980,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
 		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeAmbientLightingVolumes))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeAmbientLightingVolumes, OverrideOutput);
-		SceneColor = RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(GraphBuilder, View, SceneColor, SceneDepth, OverrideOutput);
 	}
 
 	if (ShaderPrint::IsEnabled(View.ShaderPrintData))
