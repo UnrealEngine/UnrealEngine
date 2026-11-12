@@ -537,15 +537,11 @@ struct TBPVisitor : public Chaos::ISpatialVisitor<TPayload, Chaos::FReal>
 
 	TBPVisitor(const FTransform& InWorldTM, ChaosInterface::FSQHitBuffer<THitType>& InHitBuffer,
 		const QueryGeometryType& InQueryGeom, const ChaosInterface::FSceneQueryCommonParams& InCommonParams)
-		: HalfExtents(InQueryGeom.BoundingBox().Extents() * 0.5)
-		, bAnyHit(false)
-		, DebugParams(InCommonParams.DebugParams)
+		: bAnyHit(false)
 		, HitBuffer(InHitBuffer)
 		, QueryFlags(InCommonParams.Flags)
 		, QueryFilterData(InCommonParams.FilterData)
-		, QueryGeom(&InQueryGeom)
 		, QueryCallback(InCommonParams.GetQueryCallback())
-		, StartTM(InWorldTM)
 	{
 		bAnyHit = QueryFlags & FPhysicsQueryFlag::eANY_HIT;
 	}
@@ -618,7 +614,7 @@ private:
 	bool Visit(const Chaos::TSpatialVisitorData<TPayload>& Instance, Chaos::FQueryFastData* CurData)
 	{
 		bool bContinue = true;
-		TPayload Payload = Instance.Payload;
+		const TPayload& Payload = Instance.Payload;
 		//todo: add a check to ensure hitbuffer matches SQ type
 		using namespace Chaos;
 		TGeometryType* GeometryParticle = GetPayloadForThread(Payload);
@@ -662,18 +658,11 @@ private:
 		return bContinue;
 	}
 
-	const FVector StartPoint = FVector::ZeroVector;
-	const FVector Dir = FVector::ZeroVector;
-	const FVector HalfExtents = FVector::ZeroVector;
-	FHitFlags OutputFlags;
 	bool bAnyHit;
-	const ChaosInterface::FQueryDebugParams DebugParams;
 	ChaosInterface::FSQHitBuffer<THitType>& HitBuffer;
 	const FChaosQueryFlags QueryFlags;
 	const Chaos::Filter::FQueryFilterData QueryFilterData;
-	const QueryGeometryType* QueryGeom;
 	ICollisionQueryFilterCallback& QueryCallback;
-	const FTransform StartTM;
 };
 
 

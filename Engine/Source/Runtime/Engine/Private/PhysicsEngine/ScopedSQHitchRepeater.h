@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "Engine/EngineTypes.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 #include "HAL/IConsoleManager.h"
 #include "PhysXPublic.h"
 #include "CollisionQueryParams.h"
@@ -29,39 +28,37 @@ struct FSQHitchRepeaterCVars
 struct FHitchDetectionInfo
 {
 #if DETECT_SQ_HITCHES
-	FVector Start;
-	FVector End;
-	FTransform Pose;
+	// Pointers instead of copies: they are only read when a hitch is logged, and the query inputs outlive the repeater.
+	const FVector* Start = nullptr;
+	const FVector* End = nullptr;
+	const FTransform* Pose = nullptr;
 	ECollisionChannel TraceChannel;
 	const FCollisionQueryParams& Params;
-	bool bInTM;
 
 	FHitchDetectionInfo(const FVector& InStart, const FVector& InEnd, ECollisionChannel InTraceChannel, const FCollisionQueryParams& InParams)
-		: Start(InStart)
-		, End(InEnd)
+		: Start(&InStart)
+		, End(&InEnd)
 		, TraceChannel(InTraceChannel)
 		, Params(InParams)
-		, bInTM(false)
 	{
 	}
 
 	FHitchDetectionInfo(const FTransform& InPose, ECollisionChannel InTraceChannel, const FCollisionQueryParams& InParams)
-		: Pose(InPose)
+		: Pose(&InPose)
 		, TraceChannel(InTraceChannel)
 		, Params(InParams)
-		, bInTM(true)
 	{
 	}
 
 	FString ToString() const
 	{
-		if (bInTM)
+		if (Pose)
 		{
-			return FString::Printf(TEXT("Pose:%s TraceChannel:%d Params:%s"), *Pose.ToString(), (int32)TraceChannel, *Params.ToString());
+			return FString::Printf(TEXT("Pose:%s TraceChannel:%d Params:%s"), *Pose->ToString(), (int32)TraceChannel, *Params.ToString());
 		}
 		else
 		{
-			return FString::Printf(TEXT("Start:%s End:%s TraceChannel:%d Params:%s"), *Start.ToString(), *End.ToString(), (int32)TraceChannel, *Params.ToString());
+			return FString::Printf(TEXT("Start:%s End:%s TraceChannel:%d Params:%s"), *Start->ToString(), *End->ToString(), (int32)TraceChannel, *Params.ToString());
 		}
 	};
 #else
@@ -76,7 +73,7 @@ struct FScopedSQHitchRepeater
 {
 #if DETECT_SQ_HITCHES
 	double HitchDuration;
-	FDurationTimer HitchTimer;
+	double HitchStartTime;
 	int32 LoopCounter;
 	BufferType& UserBuffer;	//The buffer the user would normally use when no repeating happens
 	BufferType* OriginalBuffer;	//The buffer as it was before the query, this is needed to maintain the same buffer properties for each loop
@@ -86,11 +83,12 @@ struct FScopedSQHitchRepeater
 
 	bool RepeatOnHitch()
 	{
-		if (FSQHitchRepeaterCVars::SQHitchDetection)
+		// OriginalBuffer is only set when timing started in the constructor.
+		if (FSQHitchRepeaterCVars::SQHitchDetection && OriginalBuffer)
 		{
 			if (LoopCounter == 0)
 			{
-				HitchTimer.Stop();
+				HitchDuration += FPlatformTime::Seconds() - HitchStartTime;
 			}
 
 			const bool bLoop = (LoopCounter < FSQHitchRepeaterCVars::SQHitchDetection) && (HitchDuration * 1000.0) >= FSQHitchRepeaterCVars::SQHitchDetectionThreshold;
@@ -118,7 +116,7 @@ struct FScopedSQHitchRepeater
 
 	FScopedSQHitchRepeater(BufferType& OutBuffer, FCollisionQueryFilterCallback& QueryCallback, const FHitchDetectionInfo& InHitchDetectionInfo)
 		: HitchDuration(0.0)
-		, HitchTimer(HitchDuration)
+		, HitchStartTime(0.0)
 		, LoopCounter(0)
 		, UserBuffer(OutBuffer)
 		, OriginalBuffer(nullptr)
@@ -129,7 +127,7 @@ struct FScopedSQHitchRepeater
 		if (FSQHitchRepeaterCVars::SQHitchDetection)
 		{
 			OriginalBuffer = new BufferType(UserBuffer);
-			HitchTimer.Start();
+			HitchStartTime = FPlatformTime::Seconds();
 		}
 	}
 

@@ -176,8 +176,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 			//UE_LOGF(LogTemp, Log, "Ignoring Actor: %d", ShapeFilter.word0);
 			Result = ECollisionQueryHitType::None;
 		}
-
-		if (IgnoreComponents.Contains(ShapeInstanceData.GetComponentId()))
+		else if (IgnoreComponents.Contains(ShapeInstanceData.GetComponentId()))
 		{
 			//UE_LOGF(LogTemp, Log, "Ignoring Component: %d", shape->getSimulationFilterData().word2);
 			Result = ECollisionQueryHitType::None;

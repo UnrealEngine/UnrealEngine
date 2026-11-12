@@ -378,13 +378,14 @@ struct TAABBTreeLeafArray : public TBoundsWrapperHelper<TPayloadType, T, bComput
 		for (int32 SlowIter = SimdIters * 4; SlowIter < NumElems; ++SlowIter)
 		{
 			const TPayloadBoundsElement<TPayloadType, T >& Elem = Elems[SlowIter];
-			if (PrePreFilterHelper(Elem.Payload, Visitor))
-			{
-				continue;
-			}
-
+			// Bounds first, like the SIMD path: the bounds test is much cheaper than the visitor's PrePreFilter.
 			if (Elem.Bounds.Intersects(QueryBounds))
 			{
+				if (PrePreFilterHelper(Elem.Payload, Visitor))
+				{
+					continue;
+				}
+
 				TSpatialVisitorData<TPayloadType> VisitData(Elem.Payload, true, FAABB3(Elem.Bounds.Min(), Elem.Bounds.Max()));
 				if (Visitor.VisitOverlap(VisitData) == false)
 				{

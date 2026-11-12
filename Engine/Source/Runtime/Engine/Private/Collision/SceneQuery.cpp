@@ -1157,13 +1157,13 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 					}
 				} while(HitchRepeater.RepeatOnHitch());
 
-				if(GetHasBlock(OverlapBuffer) && InfoType != EQueryInfo::GatherAll)	//just want true or false so don't bother gathering info
+				if constexpr (InfoType != EQueryInfo::GatherAll)	//just want true or false so don't bother gathering info
 				{
-					bHaveBlockingHit = true;
+					bHaveBlockingHit = GetHasBlock(OverlapBuffer);
 				}
 			}
 
-			if(InfoType == EQueryInfo::GatherAll)	//if we are gathering all we need to actually convert to UE format
+			if constexpr (InfoType == EQueryInfo::GatherAll)	//if we are gathering all we need to actually convert to UE format
 			{
 				const int32 NumHits = OverlapBuffer.GetNumHits();
 
