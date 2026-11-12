@@ -8,6 +8,7 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundSourceBusSend.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundSubmixSend.h"
 #include "UObject/ObjectPtr.h"
 
 #include "AudioRuntimeStateSubsystem.generated.h"
@@ -365,6 +366,14 @@ public:
 	// Buses the user can't open are left out. Raises like GetSubmixEffectChain.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API TArray<UAudioBus*> GetAudioBusesRegisteredToSubmix(const UObject* WorldContextObject, USoundSubmix* Submix) const;
+
+	// The submix sends set up for AudioComponent: its sound's own, with AudioComponent.set_submix_send levels replacing a send
+	// to the same submix or added after them. While it isn't playing, the sends its next play would start with. Whether they
+	// apply is up to the sound's Enable Submix Sends and output-to-bus-only settings, and attenuation submix sends aren't
+	// included. Sends to submixes the user can't open are left out, and with several sounds playing at once it reports one
+	// of them. Raises like GetActiveSoundMixes, and off the game thread.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API TArray<FSoundSubmixSendInfo> GetAudioComponentSubmixSends(const UAudioComponent* AudioComponent) const;
 
 	// The pitch scale GameplayStatics.set_global_pitch_modulation applies to every sound. A fade only moves while the game
 	// ticks, so outside PIE it stalls unless Real Time Audio is on. Raises like GetActiveSoundMixes.

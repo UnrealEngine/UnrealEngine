@@ -564,6 +564,82 @@ TArray<UAudioBus*> UAudioRuntimeStateSubsystem::GetAudioBusesRegisteredToSubmix(
 	return AudioBuses;
 }
 
+TArray<FSoundSubmixSendInfo> UAudioRuntimeStateSubsystem::GetAudioComponentSubmixSends(const UAudioComponent* AudioComponent) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	TArray<FSoundSubmixSendInfo> SubmixSends;
+
+	const TCHAR* FunctionName = TEXT("GetAudioComponentSubmixSends");
+	if (!AudioComponent)
+	{
+		RaiseError(FunctionName, TEXT("AudioComponent must not be None"));
+		return SubmixSends;
+	}
+
+	// Off the game thread the active-sound command below would be deferred past this function's return.
+	if (!IsInGameThread())
+	{
+		RaiseError(FunctionName, TEXT("must be called on the game thread"));
+		return SubmixSends;
+	}
+
+	if (!FindAudioDevice(FunctionName, AudioComponent))
+	{
+		return SubmixSends;
+	}
+
+	if (AudioComponent->IsPlaying())
+	{
+		FAudioDevice* ComponentAudioDevice = AudioComponent->GetAudioDevice();
+		if (!ComponentAudioDevice)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is playing but has no audio device"), *ToDisplayPath(AudioComponent)));
+			return SubmixSends;
+		}
+
+		// With no audio thread the command runs here and now. Of several sounds playing at once, report one.
+		ComponentAudioDevice->SendCommandToActiveSounds(AudioComponent->GetAudioComponentID(), [&SubmixSends](FActiveSound& ActiveSound)
+		{
+			if (SubmixSends.IsEmpty())
+			{
+				ActiveSound.GetSoundSubmixSends(SubmixSends);
+			}
+		});
+	}
+	else if (AudioComponent->Sound)
+	{
+		AudioComponent->Sound->GetSoundSubmixSends(SubmixSends);
+
+		// Merged the way the active sound will merge them once Play hands them over.
+		for (const FSoundSubmixSendInfo& PendingSend : AudioComponent->GetPendingSubmixSends())
+		{
+			FSoundSubmixSendInfo* ExistingSend = SubmixSends.FindByPredicate([&PendingSend](const FSoundSubmixSendInfo& Send)
+			{
+				return Send.SoundSubmix == PendingSend.SoundSubmix;
+			});
+
+			if (ExistingSend)
+			{
+				ExistingSend->SendLevel = PendingSend.SendLevel;
+			}
+			else
+			{
+				SubmixSends.Add(PendingSend);
+			}
+		}
+	}
+
+	// UEFN hides engine and game content, so don't name submixes the user couldn't open.
+	SubmixSends.RemoveAll([](const FSoundSubmixSendInfo& Send)
+	{
+		return Send.SoundSubmix && !CanReadAsset(Send.SoundSubmix);
+	});
+
+	return SubmixSends;
+}
+
 FAudioFadingScale UAudioRuntimeStateSubsystem::GetGlobalPitchModulation(const UObject* WorldContextObject) const
 {
 	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;

@@ -67,6 +67,7 @@ BEGIN_DEFINE_SPEC(
 	// Effect instances only hold weak pointers to their presets, and GC can run while a latent test waits.
 	TArray<TStrongObjectPtr<USoundEffectSubmixPreset>> TransientPresets;
 	TArray<TWeakObjectPtr<UObject>> CreatedAssets;
+	TArray<TStrongObjectPtr<UAudioComponent>> AudioComponents;
 	// The realtime audio controls save to the user's editor settings, so each case puts them back.
 	bool bSavedRealTimeAudioMuted = true;
 	float SavedRealTimeAudioVolume = 1.0f;
@@ -338,6 +339,16 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 
 	AfterEach([this]()
 	{
+		for (const TStrongObjectPtr<UAudioComponent>& AudioComponent : AudioComponents)
+		{
+			if (AudioComponent)
+			{
+				AudioComponent->Stop();
+				AudioComponent->DestroyComponent();
+			}
+		}
+		AudioComponents.Reset();
+
 		// The device holds on to applied mixes, so clear them before anything is deleted.
 		if (AudioDevice)
 		{
@@ -1394,6 +1405,125 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			};
 
 			ExpectRaise([this, Submix]() { Subsystem->GetAudioBusesRegisteredToSubmix(World, Submix); }, TEXT("does not play audio"));
+		});
+	});
+
+	Describe(TEXT("GetAudioComponentSubmixSends"), [this]()
+	{
+		// A procedural wave plays silence for as long as a test needs, and its sends are the test's to set.
+		const auto NewAudioComponent = [this](const TArray<FSoundSubmixSendInfo>& SoundSends)
+		{
+			USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>();
+			Wave->SetSampleRate(48000);
+			Wave->NumChannels = 1;
+			Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+			Wave->bLooping = true;
+			Wave->SoundSubmixSends = SoundSends;
+
+			UAudioComponent* AudioComponent =
+				UGameplayStatics::CreateSound2D(World, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false /* bAutoDestroy */);
+			if (TestNotNull(TEXT("Audio component"), AudioComponent))
+			{
+				AudioComponents.Emplace(AudioComponent);
+			}
+			return AudioComponent;
+		};
+
+		const auto Send = [](USoundSubmix* Submix, float SendLevel)
+		{
+			FSoundSubmixSendInfo SendInfo;
+			SendInfo.SoundSubmix = Submix;
+			SendInfo.SendLevel = SendLevel;
+			return SendInfo;
+		};
+
+		const auto IsSends = [this](const UAudioComponent* AudioComponent, const TArray<TPair<USoundSubmix*, float>>& Expected)
+		{
+			TArray<FSoundSubmixSendInfo> SubmixSends;
+			const FString Raised = CaptureErrors([this, AudioComponent, &SubmixSends]()
+			{
+				SubmixSends = Subsystem->GetAudioComponentSubmixSends(AudioComponent);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+
+			if (SubmixSends.Num() != Expected.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < Expected.Num(); ++Index)
+			{
+				if (SubmixSends[Index].SoundSubmix != Expected[Index].Key || SubmixSends[Index].SendLevel != Expected[Index].Value)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		It(TEXT("merges set_submix_send levels into the sound's sends before it plays"), [this, NewAudioComponent, Send, IsSends]()
+		{
+			USoundSubmix* SoundSubmix = NewObject<USoundSubmix>();
+			USoundSubmix* AddedSubmix = NewObject<USoundSubmix>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundSubmix, 0.5f) });
+			AudioComponent->SetSubmixSend(SoundSubmix, 0.25f);
+			AudioComponent->SetSubmixSend(AddedSubmix, 0.75f);
+
+			TestTrue(TEXT("Sends"), IsSends(AudioComponent, { { SoundSubmix, 0.25f }, { AddedSubmix, 0.75f } }));
+		});
+
+		It(TEXT("reads the playing sound's sends, including ones set before and after play"), [this, NewAudioComponent, Send, IsSends]()
+		{
+			USoundSubmix* SoundSubmix = NewObject<USoundSubmix>();
+			USoundSubmix* AddedSubmix = NewObject<USoundSubmix>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundSubmix, 0.5f) });
+			AudioComponent->SetSubmixSend(AddedSubmix, 0.75f);
+			AudioComponent->Play();
+			AudioComponent->SetSubmixSend(SoundSubmix, 0.1f);
+
+			TestTrue(TEXT("Playing"), AudioComponent->IsPlaying());
+			TestTrue(TEXT("Sends"), IsSends(AudioComponent, { { SoundSubmix, 0.1f }, { AddedSubmix, 0.75f } }));
+		});
+
+		It(TEXT("falls back to the sound's own sends once stopped"), [this, NewAudioComponent, Send, IsSends]()
+		{
+			USoundSubmix* SoundSubmix = NewObject<USoundSubmix>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundSubmix, 0.5f) });
+			AudioComponent->Play();
+			AudioComponent->SetSubmixSend(SoundSubmix, 0.1f);
+			AudioComponent->Stop();
+
+			TestTrue(TEXT("Sends"), IsSends(AudioComponent, { { SoundSubmix, 0.5f } }));
+		});
+
+		It(TEXT("leaves out submixes the user cannot see"), [this, NewAudioComponent, Send, IsSends]()
+		{
+			USoundSubmix* VisibleSubmix = NewObject<USoundSubmix>();
+			USoundSubmix* HiddenSubmix = NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix"));
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(VisibleSubmix, 0.5f), Send(HiddenSubmix, 0.5f) });
+
+			DenyAssetFolder([this, AudioComponent, VisibleSubmix, IsSends]()
+			{
+				TestTrue(TEXT("Only the visible submix"), IsSends(AudioComponent, { { VisibleSubmix, 0.5f } }));
+			});
+		});
+
+		It(TEXT("rejects a null component"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetAudioComponentSubmixSends(nullptr); },
+				TEXT("GetAudioComponentSubmixSends: AudioComponent must not be None"));
+		});
+
+		It(TEXT("rejects a component in a world that does not play audio"), [this, NewAudioComponent]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, AudioComponent]() { Subsystem->GetAudioComponentSubmixSends(AudioComponent); }, TEXT("does not play audio"));
 		});
 	});
 
