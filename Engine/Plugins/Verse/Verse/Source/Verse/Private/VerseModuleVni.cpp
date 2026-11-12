@@ -238,6 +238,21 @@ double Verse_Verse_org_Verse_module_impl::Lerp(double From, double To, double Pa
 	return verse::Verse::Lerp(From, To, Parameter);
 }
 
+double Verse_Verse_org_Verse_module_impl::NextUp(double X)
+{
+	return verse::Verse::NextUp(X);
+}
+
+double Verse_Verse_org_Verse_module_impl::NextDown(double X)
+{
+	return verse::Verse::NextDown(X);
+}
+
+double Verse_Verse_org_Verse_module_impl::NextAfter(double A, double B)
+{
+	return verse::Verse::NextAfter(A, B);
+}
+
 verse::string Verse_Verse_org_Verse_module_impl::StringJoin(TArray<verse::string> const& Strings, verse::string const& Separator)
 {
 	return verse::Verse::Join(Strings, Separator);

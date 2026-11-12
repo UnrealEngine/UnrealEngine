@@ -158,6 +158,15 @@ public:
 	UFUNCTION(Verse = (verse_callable))
 	static double Lerp(double From, double To, double Parameter);
 
+	UFUNCTION(Verse = (verse_callable))
+	static double NextUp(double X);
+
+	UFUNCTION(Verse = (verse_callable))
+	static double NextDown(double X);
+
+	UFUNCTION(Verse = (verse_callable))
+	static double NextAfter(double A, double B);
+
 	UFUNCTION(Verse = (verse_callable, name = "Join(:[][]char,:[]char)"))
 	static verse::string StringJoin(TArray<verse::string> const& Strings, verse::string const& Separator);
 

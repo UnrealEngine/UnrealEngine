@@ -4,6 +4,8 @@
 #include "VerseVM/VVMRuntimeError.h"
 #include "uLang/Common/Misc/MathUtils.h"
 
+#include <limits>
+
 namespace verse 
 {
 
@@ -161,6 +163,58 @@ namespace verse
 		double Lerp(double X, double Y, double Parameter)
 		{
 			return FMath::LerpStable(X, Y, Parameter);
+		}
+
+		// Matches IEEE 754-2019 nextUp (5.3.1): the least floating-point number that compares greater than X.
+		//
+		// For example:
+		// - NextUp(±0) = the smallest positive subnormal
+		// - NextUp(+Inf) = +Inf
+		// - NextUp(-Inf) = the most negative representable finite number
+		// - NextUp(-SmallestSubnormal) = -0.0
+		// - NextUp(NaN) = NaN
+		double NextUp(double X)
+		{
+			// -0.0 must step to the same value as +0.0.
+			X = uLang::CMath::Extensionalize(X);
+			if (FMath::IsNaN(X) || X == std::numeric_limits<double>::infinity())
+			{
+				return X;
+			}
+			if (X == 0.0)
+			{
+				return std::numeric_limits<double>::denorm_min();
+			}
+
+			// Adjacent floats of the same sign have adjacent encodings, so step the magnitude away from or towards zero.
+			// Stepping up from the smallest negative subnormal gives -0.0, which callers that can observe it must normalize.
+			const uint64 Bits = FMath::AsUInt(X);
+			return FMath::AsFloat(X > 0.0 ? Bits + 1 : Bits - 1);
+		}
+
+		// Matches IEEE 754-2019 nextDown(X) which is defined as -nextUp(-X)
+		double NextDown(double X)
+		{
+			return -NextUp(-X);
+		}
+
+		// nextAfter is not an IEEE 754-2019 operation, but was previously defined in 754-1985 Appendix and C99 F.9.8.3.
+		// The two specs only disagree when A == B (1985 returns A, C99 returns B). This difference is only observable
+		// with -0.0 and 0.0, which are unified in Verse.
+		double NextAfter(double A, double B)
+		{
+			A = uLang::CMath::Extensionalize(A);
+			B = uLang::CMath::Extensionalize(B);
+			if (A < B)
+			{
+				return NextUp(A);
+			}
+			if (A > B)
+			{
+				return NextDown(A);
+			}
+			// Equal or unordered: returns B when equal (both zeros are normalized above), and NaN if either is NaN.
+			return A == B ? B : A + B;
 		}
 	}//end namespace Verse
 }

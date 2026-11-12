@@ -77,6 +77,9 @@ UE_API TOptional<int64> Mod(int64 X, int64 Y);
 UE_API double Exp(double X);
 UE_API double Ln(double X);
 UE_API double Lerp(double X, double Y, double Parameter);
+UE_API double NextUp(double X);
+UE_API double NextDown(double X);
+UE_API double NextAfter(double A, double B);
 
 // VerseStringLib.cpp
 UE_API verse::string Join(TArray<verse::string> const& Strings, verse::string const& Separator);

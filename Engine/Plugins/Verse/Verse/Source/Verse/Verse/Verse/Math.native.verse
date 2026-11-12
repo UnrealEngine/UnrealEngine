@@ -168,6 +168,30 @@ Log<public>(B:float, X:float)<reads><predicts>:float :=
      }Returns `From*(1 - Parameter) + To*Parameter`.")
 Lerp<native><public>(From:float, To:float, Parameter:float)<predicts><reads>:float
 
+@vm_no_effect_token
+@doc("Returns the next representable float greater than `X`:\n{
+     } * The smallest positive subnormal float if `X = 0.0`.\n{
+     } * `Inf` if `X` is `Inf` or the most positive representable finite float.\n{
+     } * `NaN` if `X` is `NaN`.\n{
+     }The result is exact, including subnormal results, which are never flushed to zero. This is the IEEE 754 `nextUp` operation.")
+NextUp<native><epic_internal>(X:float)<predicts><computes>:float
+
+@vm_no_effect_token
+@doc("Returns the next representable float less than `X`:\n{
+     } * The smallest negative subnormal float if `X = 0.0`.\n{
+     } * `-Inf` if `X` is `-Inf` or the most negative representable finite float.\n{
+     } * `NaN` if `X` is `NaN`.\n{
+     }The result is exact, including subnormal results, which are never flushed to zero. This is the IEEE 754 `nextDown` operation.")
+NextDown<native><epic_internal>(X:float)<predicts><computes>:float
+
+@vm_no_effect_token
+@doc("Returns the next representable float after `From` in the direction of `To`:\n{
+     } * `To` if `From = To`.\n{
+     } * `NaN` if either `From` or `To` is `NaN`.\n{
+     } * `Inf` or `-Inf` if the next value after the largest finite float in that direction is out of range.\n{
+     }Equivalent to `NextUp(From)` if `From < To`, or `NextDown(From)` if `From > To`.")
+NextAfter<native><epic_internal>(From:float, To:float)<predicts><computes>:float
+
 @doc("Returns the sign of `Val`:\n {
      } * `1` if `Val > 0`\n{
      } * `0` if `Val = 0`\n{
