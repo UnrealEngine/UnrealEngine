@@ -60,6 +60,9 @@ Emscripten aborts and script errors are reported (kind `abort` or `page`) as wel
 
 **Error cards:** `device-lost` and `out-of-memory` have their own text; the page picks them from the engine's `ue-error`
 `{kind}` event, from the engine's lines (`WEBGPU ERROR device lost`, `Ran out of memory`) or from Emscripten's abort text.
+A printed line counts only in the shape the engine prints it (anchored: at the start of the printed line, after `Fatal error: ` or
+`HARNESS ABORT `, after a fatal line's `[File:...] [Line: n]`, after the log category's prefix, or in `Aborted(...)`), and the
+card's `Fatal error:` lead is taken the same way; a line that only quotes the text (a browser's error message) stops nothing.
 `network` (UE-411928): a page failure whose message is a browser's fetch error (`TypeError: Failed to fetch`, Firefox's
 `NetworkError when attempting to fetch resource`, Safari's `Load failed`, a body's `network error`), such as the game's module
 whose download the host or the connection cut off, gets the headline "The connection was lost." and "The connection to the
@@ -289,6 +292,11 @@ pick's -WebGPUNoMobileDeferred wins over it.
   resolution. The engine renders the scene at it (`r.SecondaryScreenPercentage.GameViewport`, unless the project, the command line
   or a device profile set that), so the scene costs what it did at `ue-max-dpr` while the UI and touch controls get the full canvas.
 - `window.ueExtraArgs`: arguments a page script adds before the game starts (an intro shell).
+- `window.ueStopsAnchored`: `true` when the page's stop detection is anchored (Error cards above): `wasm-play.js` sets it beside
+  `classifyLine` and `rememberLine`, so a project's own `wasm-play.js` leaves it unset unless it anchors its stops the same way.
+  It is set on the page's main thread (`window`), so a worker does not see it; the WebGPU bindings print on the main runtime
+  thread, which does. The engine may print a browser's error text as given only when it is `true`; otherwise it prints that
+  text in a form that cannot match a stop.
 - **The intro-shell slot**: `<meta name="ue-shell" content="shell/intro.js">` (setting `IntroShellScript`) loads a
   project-staged script after the page scripts. It calls `ue.shell.register({ show(container), handoff(), hideLoader })`:
   `show` gets the cover's `#shell` element (the default background and title hide; the bar and notices stay unless
