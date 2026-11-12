@@ -52,7 +52,8 @@ namespace UnrealBuildTool.Tests
 			const string TestValueKey = "Name";
 			const string TestValue = "\"https://www.unrealengine.com/\"";
 
-			string testContents = String.Format("[{0}]\r\n{1}={2}", TestSection, TestValueKey, TestValue);
+			// ConfigFile.Write ends lines with the platform's line ending
+			string testContents = String.Format("[{0}]{1}{2}={3}", TestSection, Environment.NewLine, TestValueKey, TestValue);
 
 			using (TestConfigFile temporaryConfigFile = new(TEST_FILE_NAME, testContents))
 			{
