@@ -7,6 +7,8 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_reflection.h>
 
+#include <type_traits>
+
 #define XR_ENUM_CASE_STR(name, val) case name: return TEXT(#name);
 constexpr const TCHAR* OpenXRResultToString(XrResult e)
 {
@@ -162,12 +164,43 @@ inline uint32 ToXrPriority(int32 Priority)
 
 union FXrCompositionLayerUnion
 {
+	// Custom layers are copied by value through the render/RHI pipeline. Keep this storage fixed-size and suitably aligned;
+	// changes will alter sizeof(FXrCompositionLayerUnion) which will silently break prebuilt extension plugins.
+	static constexpr uint32 ExtensionStorageSize = 256;
+	static constexpr uint32 ExtensionStorageAlignment = 16;
+
 	XrCompositionLayerBaseHeader Header;
 	XrCompositionLayerQuad Quad;
 	XrCompositionLayerCylinderKHR Cylinder;
 	XrCompositionLayerEquirectKHR Equirect;
 	XrCompositionLayerEquirect2KHR Equirect2;
 	XrCompositionLayerCubeKHR Cube;
+	alignas(ExtensionStorageAlignment) uint8 ExtensionStorage[ExtensionStorageSize];
+
+	XrCompositionLayerBaseHeader* GetHeader()
+	{
+		return &Header;
+	}
+
+	const XrCompositionLayerBaseHeader* GetHeader() const
+	{
+		return &Header;
+	}
+
+	template <typename LayerType>
+	void SetExtensionLayer(const LayerType& Layer)
+	{
+		static_assert(std::is_trivially_copyable_v<LayerType>, "Custom OpenXR composition layers must be trivially copyable.");
+		static_assert(std::is_standard_layout_v<LayerType>, "Custom OpenXR composition layers must use standard layout.");
+		static_assert(sizeof(LayerType) <= ExtensionStorageSize, "Increase FXrCompositionLayerUnion::ExtensionStorageSize for this custom OpenXR composition layer.");
+		static_assert(alignof(LayerType) <= ExtensionStorageAlignment, "Increase FXrCompositionLayerUnion::ExtensionStorageAlignment for this custom OpenXR composition layer.");
+		static_assert(sizeof(LayerType) >= sizeof(XrCompositionLayerBaseHeader), "Custom OpenXR composition layers must begin with XrCompositionLayerBaseHeader-compatible fields.");
+		static_assert(STRUCT_OFFSET(LayerType, type) == STRUCT_OFFSET(XrCompositionLayerBaseHeader, type), "Custom OpenXR composition layer type must match the base header layout.");
+		static_assert(STRUCT_OFFSET(LayerType, next) == STRUCT_OFFSET(XrCompositionLayerBaseHeader, next), "Custom OpenXR composition layer next must match the base header layout.");
+
+		FMemory::Memzero(ExtensionStorage, ExtensionStorageSize);
+		FMemory::Memcpy(ExtensionStorage, &Layer, sizeof(LayerType));
+	}
 };
 
 enum class EOpenXRLayerCreationFlags : uint32
