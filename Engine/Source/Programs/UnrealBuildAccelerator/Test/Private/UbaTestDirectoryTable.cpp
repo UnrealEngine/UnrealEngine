@@ -5,10 +5,60 @@
 #include "UbaFileMapping.h"
 #include "UbaPathUtils.h"
 
+#if UBA_SUPPORT_SYMLINKS
+#include <limits.h>
+#endif
+
 UBA_DEFINE_TEST_GROUP(DirectoryTable, 50)
 
 namespace uba
 {
+	#if UBA_SUPPORT_SYMLINKS
+	UBA_TEST(DirectoryTable, LongRealpathRejected)
+	{
+		StringBuffer<PATH_MAX> path;
+		CHECK_TRUE(realpath(testRootDir.data, path.data));
+		path.count = TStrlen(path.data);
+		CHECK_TRUE(path.count + TCV("/realpath/file").count < MaxPath);
+		path.EnsureEndsWithSlash().Append(TCV("realpath"));
+		Vector<TString> directories;
+		StringBuffer<MaxPath> alias(testRootDir), file;
+		alias.Append(TCV("realpath-alias"));
+		auto cleanup = MakeGuard([&]()
+		{
+			unlink(alias.data);
+			if (file.count) unlink(file.data);
+			for (auto it = directories.rbegin(); it != directories.rend(); ++it)
+				rmdir(it->c_str());
+		});
+		do
+		{
+			CHECK_TRUE(mkdir(path.data, 0755) == 0);
+			directories.push_back(path.ToString());
+			if (path.count > 700) break;
+			path.Append(TCV("/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+		} while (true);
+		CHECK_TRUE(CreateTestFile(file, logger, path, TCV("file"), TCV("data")));
+		CHECK_TRUE(symlink(path.data, alias.data) == 0);
+
+		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
+		u32 before = holder.GetDirectoryTableSize(nullptr).main;
+		errno = 0;
+		CHECK_TRUE(!holder.RefreshDirectory(alias.data, true) && errno == ENAMETOOLONG);
+		errno = 0;
+		CHECK_TRUE(!holder.RegisterNewDirectory(alias.data, true) && errno == ENAMETOOLONG);
+		StringBuffer<MaxPath> fileAlias(alias);
+		fileAlias.Append(TCV("/file"));
+		errno = 0;
+		CHECK_TRUE(!holder.RegisterNewFile(fileAlias.data) && errno == ENAMETOOLONG);
+		errno = 0;
+		holder.RegisterDeleteFile(fileAlias.data);
+		CHECK_TRUE(errno == ENAMETOOLONG);
+		CHECK_TRUE(holder.GetDirectoryTableSize(nullptr).main == before);
+		return true;
+	}
+	#endif
+
 	UBA_TEST(DirectoryTable, Basic)
 	{
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);

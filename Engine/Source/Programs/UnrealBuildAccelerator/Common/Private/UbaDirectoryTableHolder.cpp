@@ -7,10 +7,29 @@
 #include "UbaFileMapping.h"
 #include "UbaProtocol.h"
 
+#if UBA_SUPPORT_SYMLINKS
+#include <limits.h>
+#endif
+
 #define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
 
 namespace uba
 {
+	#if UBA_SUPPORT_SYMLINKS
+	static bool ResolveDirectoryTablePath(StringBuffer<PATH_MAX>& out, const tchar* path, u32 pathCapacity)
+	{
+		if (!realpath(path, out.data))
+			return false;
+		out.count = TStrlen(out.data);
+		if (out.count >= pathCapacity)
+		{
+			errno = ENAMETOOLONG;
+			return false;
+		}
+		return true;
+	}
+	#endif
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath)
@@ -132,17 +151,16 @@ namespace uba
 
 	bool DirectoryTableHolder::RefreshDirectory(const tchar* dirPath, bool forceRegister)
 	{
+		StringBuffer<> fixedDirPath;
 		#if UBA_SUPPORT_SYMLINKS
-		char real[512];
-		char* r = realpath(dirPath, real);
-		if (!r)
+		StringBuffer<PATH_MAX> real;
+		if (!ResolveDirectoryTablePath(real, dirPath, fixedDirPath.capacity))
 			return false;
-		dirPath = r;
+		dirPath = real.data;
 		#endif
 		
 		UBA_ASSERT(!m_runningRemote);
 
-		StringBuffer<> fixedDirPath;
 		StringKeyHasher hasher;
 		GetKeyAndFixedName2(fixedDirPath, hasher, ToView(dirPath), nullptr, nullptr);
 
@@ -185,48 +203,45 @@ namespace uba
 
 	bool DirectoryTableHolder::RegisterNewFile(const tchar* filePath)
 	{
+		StringBuffer<> fixedFilePath;
 		#if UBA_SUPPORT_SYMLINKS
-		char real[512];
-		char* r = realpath(filePath, real);
-		if (!r)
+		StringBuffer<PATH_MAX> real;
+		if (!ResolveDirectoryTablePath(real, filePath, fixedFilePath.capacity))
 			return false;
-		filePath = r;
+		filePath = real.data;
 		#endif
 
 		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
 		return RegisterCreateFileForWrite(key, fixedFilePath, 0, 0, DefaultAttributes(), true, true);
 	}
 
 	void DirectoryTableHolder::RegisterDeleteFile(const tchar* filePath)
 	{
+		StringBuffer<> fixedFilePath;
 		#if UBA_SUPPORT_SYMLINKS
-		char real[512];
-		char* r = realpath(filePath, real);
-		if (!r)
+		StringBuffer<PATH_MAX> real;
+		if (!ResolveDirectoryTablePath(real, filePath, fixedFilePath.capacity))
 			return;
-		filePath = r;
+		filePath = real.data;
 		#endif
 
 		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
 		RegisterDeleteFile(key, fixedFilePath);
 	}
 
 	bool DirectoryTableHolder::RegisterNewDirectory(const tchar* directoryPath, bool ensureAncestors)
 	{
+		StringBuffer<> fixedDirPath;
 		#if UBA_SUPPORT_SYMLINKS
-		char real[512];
-		char* r = realpath(directoryPath, real);
-		if (!r)
+		StringBuffer<PATH_MAX> real;
+		if (!ResolveDirectoryTablePath(real, directoryPath, fixedDirPath.capacity))
 			return false;
-		directoryPath = r;
+		directoryPath = real.data;
 		#endif
 
 		UBA_ASSERT(!m_runningRemote);
-		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
 		if (IsInInvisibleFolder(fixedDirPath))
 			return true;
@@ -1338,11 +1353,11 @@ namespace uba
 			#if UBA_SUPPORT_SYMLINKS
 			if constexpr (IsDebug)
 			{
-				char real[512];
+				StringBuffer<PATH_MAX> real;
 				StringBuffer<> terminated(dirPath);
-				char* r = realpath(terminated.data, real);
-				UBA_ASSERT(r);
-				UBA_ASSERTF(terminated.Equals(real), TC("Traversing non-real dir path (path: %s  real: %s"), terminated.data, real);
+				bool resolved = ResolveDirectoryTablePath(real, terminated.data, terminated.capacity);
+				UBA_ASSERT(resolved);
+				UBA_ASSERTF(terminated.Equals(real), TC("Traversing non-real dir path (path: %s  real: %s"), terminated.data, real.data);
 			}
 			#endif
 		}
