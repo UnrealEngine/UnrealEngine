@@ -270,6 +270,17 @@ void UPCGData::Flatten()
 	}
 }
 
+bool UPCGData::SupportsPartitioning(const FPCGMetadataDomainID DomainID) const
+{
+	return false;
+}
+
+TArray<UPCGData*> UPCGData::ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const
+{
+	ensureMsgf(false, TEXT("Try to partition a data that can't be partitioned"));
+	return {};
+}
+
 UPCGData* UPCGData::DuplicateData(bool bInitializeMetadata) const
 {
 	//@todo_pcg: Not sure StaticDuplicateObject is thread safe, most UPCGDAta subclasses override DuplicateData

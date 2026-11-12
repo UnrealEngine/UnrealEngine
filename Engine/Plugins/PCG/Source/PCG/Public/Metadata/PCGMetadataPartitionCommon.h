@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGMetadataCommon.h"
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 
@@ -11,6 +12,13 @@ class UPCGData;
 
 namespace PCGMetadataPartitionCommon
 {
+	/**
+	 * Validate that all selectors point to the same domain and Partitioning only works on a single domain.
+	 * Scan all selectors and extract the domain. If there is a mismatch, return an invalid domain. InData must be valid.
+	 * Will also check if the data supports partitioning, if asked.
+	 */
+	PCG_API FPCGMetadataDomainID ValidatePartitionDomain(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectors, bool bShouldSupportPartitioning, bool bQuiet = false);
+
 	/**
 	* Partition the incoming data on the given attribute.
 	* Will return an array of data. Each data will contain the entries (in stable order) for a given partition.
@@ -36,7 +44,7 @@ namespace PCGMetadataPartitionCommon
 	/**
 	* Generic partition for the incoming data on the given attribute.
 	* Will return an array of bucket indices. Each bucket will contain the indices (in stable order) for a given partition.
-	* @param InData - Data to partition, need to support attributes (spatial data or attribute set).
+	* @param InData - Data to partition.
 	* @param InSelector - Selector on the attribute to partition.
 	* @param InOptionalContext - Optional context for logging.
 	* @param bSilenceMissingAttributeErrors - Do not log errors to the context or log.
@@ -47,7 +55,7 @@ namespace PCGMetadataPartitionCommon
 	/**
 	* Generic partition for the incoming data on the given array of attributes.
 	* Will return an array of bucket indices. Each bucket will contain the indices (in stable order) for a given partition.
-	* @param InData - Data to partition, need to support attributes (spatial data or attribute set).
+	* @param InData - Data to partition.
 	* @param InSelectorArrayView - ArrayView of selectors on the attribute to partition.
 	* @param InOptionalContext - Optional context for logging.
 	* @param bSilenceMissingAttributeErrors - Do not log errors to the context or log.
@@ -58,7 +66,7 @@ namespace PCGMetadataPartitionCommon
 	/**
 	* Remove duplicates for the incoming data on the given attribute.
 	 *Will return a single data, containing the first occurrence of every unique value
-	* @param InData - Data to partition, need to support attributes and multi entries (point data or attribute set).
+	* @param InData - Data to partition, need to support attributes and multi entries.
 	* @param InSelector - Selector on the attribute to partition.
 	* @param InOptionalContext - Optional context for logging.
 	* @param bSilenceMissingAttributeErrors - Do not log errors to the context or log.
@@ -69,7 +77,7 @@ namespace PCGMetadataPartitionCommon
 	/**
 	* Remove duplicates for the incoming data on the given array of attributes.
 	* Will return a single data, containing the first occurrence of every unique tuple of values.
-	* @param InData - Data to partition, need to support attributes and multi entries (point data or attribute set).
+	* @param InData - Data to partition, need to support attributes and multi entries.
 	* @param InSelectorArrayView - ArrayView of selectors on the attribute to partition.
 	* @param InOptionalContext - Optional context for logging.
 	* @param bSilenceMissingAttributeErrors - Do not log errors to the context or log.

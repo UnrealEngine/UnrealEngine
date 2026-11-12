@@ -169,10 +169,23 @@ bool FPCGMetadataPartitionElement::ExecuteInternal(FPCGContext* Context) const
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		const UPCGData* InData = Input.Data;
+		if (!InData)
+		{
+			continue;
+		}
 
 		for (int32 i = 0; i < PartitionAttributeSources.Num(); ++i)
 		{
 			PartitionAttributeSources[i] = static_cast<FPCGAttributePropertySelector>(ActiveSelectors[i].CopyAndFixLast(InData));
+		}
+
+		// For this operation, we need to create the partition index on the domain we are partitioning on. And this domain needs to be able to be partitioned.
+		const FPCGMetadataDomainID PartitionDomain = PCGMetadataPartitionCommon::ValidatePartitionDomain(InData, PartitionAttributeSources, /*bShouldSupportPartitioning=*/true);
+
+		if (!PartitionDomain.IsValid())
+		{
+			// Errors already logged in ValidatePartitionDomain
+			continue;
 		}
 
 		if (bDoPartition)
@@ -193,7 +206,10 @@ bool FPCGMetadataPartitionElement::ExecuteInternal(FPCGContext* Context) const
 					UPCGMetadata* Metadata = PartitionData->MutableMetadata();
 					if (ensure(Metadata))
 					{
-						Metadata->CreateAttribute<int32>(Settings->PartitionIndexAttributeName, i, /*bAllowInterpolation=*/false, /*bOverrideParent=*/true);
+						if (FPCGMetadataDomain* Domain = Metadata->GetMetadataDomain(PartitionDomain); ensure(Domain))
+						{
+							Domain->CreateAttribute<int32>(Settings->PartitionIndexAttributeName, i, /*bAllowInterpolation=*/false, /*bOverrideParent=*/true);
+						}
 					}
 				}
 			}
@@ -212,15 +228,18 @@ bool FPCGMetadataPartitionElement::ExecuteInternal(FPCGContext* Context) const
 			check(OutputData);
 			UPCGMetadata* Metadata = OutputData->MutableMetadata();
 			check(Metadata);
+			FPCGMetadataDomain* Domain = Metadata->GetMetadataDomain(PartitionDomain);
+			check(Domain);
 
-			FPCGMetadataAttributeBase* AttributePartitionIndex = Metadata->CreateAttribute<int32>(Settings->PartitionIndexAttributeName, 0, /*bAllowInterpolation=*/false, /*bOverrideParent=*/true);
+			FPCGMetadataAttributeBase* AttributePartitionIndex = Domain->CreateAttribute<int32>(Settings->PartitionIndexAttributeName, 0, /*bAllowInterpolation=*/false, /*bOverrideParent=*/true);
 			if (!AttributePartitionIndex)
 			{
 				PCGLog::Metadata::LogFailToCreateAttributeError<int32>(Settings->PartitionIndexAttributeName, Context);
 				continue;
 			}
 
-			const FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(Settings->PartitionIndexAttributeName);
+			FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(Settings->PartitionIndexAttributeName);
+			OutputData->SetDomainFromDomainID(PartitionDomain, Selector);
 			TUniquePtr<IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateAccessor(OutputData, Selector);
 			TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(OutputData, Selector);
 

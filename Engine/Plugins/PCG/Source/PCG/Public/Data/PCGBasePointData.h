@@ -87,6 +87,9 @@ public:
 	virtual bool SupportsFullDataCrc() const override { return true; }
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 
+	UE_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const override;
+	UE_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const override;
+
 	/** Metadata specific */
 	virtual FPCGMetadataDomainID GetDefaultMetadataDomainID() const override { return PCGMetadataDomainID::Elements; }
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override { return {PCGMetadataDomainID::Data, PCGMetadataDomainID::Elements}; }

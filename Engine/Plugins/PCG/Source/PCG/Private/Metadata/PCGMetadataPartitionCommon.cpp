@@ -42,6 +42,64 @@ namespace PCGMetadataPartitionCommon
 			"Falls back to bitwise intersection on overflow. Disabling may cause silent partition collisions if the product "
 			"of unique-value counts across all attributes exceeds uint64 (2^64)."));
 
+	FPCGMetadataDomainID ValidatePartitionDomain(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectors, bool bShouldSupportPartitioning, bool bQuiet)
+	{
+		FPCGMetadataDomainID Result = PCGMetadataDomainID::Invalid;
+		if (!InData)
+		{
+			return Result;
+		}
+
+		for (const FPCGAttributePropertySelector& Selector : InSelectors)
+		{
+			FPCGMetadataDomainID SelectorDomain = InData->GetMetadataDomainIDFromSelector(Selector);
+			if (SelectorDomain.IsDefault())
+			{
+				SelectorDomain = InData->GetDefaultMetadataDomainID();
+			}
+			else if (!SelectorDomain.IsValid())
+			{
+				Result = PCGMetadataDomainID::Invalid;
+				if (!bQuiet)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidDomain", "{0} has an invalid domain. Abort."), Selector.GetDisplayText()));
+				}
+
+				break;
+			}
+
+			if (Result.IsValid() && Result != SelectorDomain)
+			{
+				Result = PCGMetadataDomainID::Invalid;
+				if (!bQuiet)
+				{
+					PCGLog::LogErrorOnGraph(LOCTEXT("MultiDomainsInvalid", "Try to partition on multiple attributes on different domains. This is invalid."));
+				}
+
+				break;
+			}
+			else if (!Result.IsValid())
+			{
+				Result = SelectorDomain;
+			}
+		}
+
+		if (Result.IsValid() && bShouldSupportPartitioning && !InData->SupportsPartitioning(Result))
+		{
+			if (!bQuiet)
+			{
+				// Not optimal but we have no helper for that. Re-use existing mechanism to get the name of the domain.
+				FPCGAttributePropertySelector SelectorForDebug;
+				InData->SetDomainFromDomainID(Result, SelectorForDebug);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidDomainPartition", "Try to partition on domain '{0}', but it is not supported."), FText::FromName(SelectorForDebug.GetDomainName())));
+			}
+
+			Result = PCGMetadataDomainID::Invalid;
+		}
+
+		return Result;
+	}
+
 	/**
 	* Partition a given attribute, by first partitioning all value keys that point to the same value
 	* and then for each unique value key, list of index in the keys that match for this value.
@@ -166,7 +224,7 @@ namespace PCGMetadataPartitionCommon
 	* Dispatch the partition according to the data and selector.
 	*/
 	template <typename PartitionType>
-	TArray<PartitionType> AttributeGenericPartition(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
+	TArray<PartitionType> AttributeGenericPartition_Impl(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGMetadataPartitionCommon::AttributeGenericPartition::SingleSelector);
 		if (!InData)
@@ -190,13 +248,16 @@ namespace PCGMetadataPartitionCommon
 		if (InSelector.IsBasicAttribute())
 		{
 			const UPCGMetadata* Metadata = InData->ConstMetadata();
-			if (!Metadata)
+			check(Metadata);
+
+			const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomainFromSelector(InSelector);
+			if (!MetadataDomain)
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidMetadata", "Input data does not have metadata, while requesting an attribute {0}"), InSelector.GetDisplayText()), InOptionalContext);
+				PCGLog::Metadata::LogInvalidMetadataDomain(InSelector, InOptionalContext);
 				return {};
 			}
 
-			Attribute = Metadata->GetConstAttribute(InSelector.GetName());
+			Attribute = MetadataDomain->GetConstAttribute(InSelector.GetName());
 			if (!Attribute)
 			{
 				if (!bSilenceMissingAttributeErrors)
@@ -256,14 +317,6 @@ namespace PCGMetadataPartitionCommon
 
 			return PCGMetadataAttribute::CallbackWithRightType(Accessor->GetUnderlyingType(), Operation);
 		}
-	}
-
-	/**
-	* Dispatch the partition according to the data and selector.
-	*/
-	TArray<TArray<int32>> AttributeGenericPartition(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
-	{
-		return AttributeGenericPartition<TArray<int32>>(InData, InSelector, InOptionalContext, bSilenceMissingAttributeErrors);
 	}
 
 	/** Combine per-attribute partitions into a final partition using mixed radix composite key encoding. */
@@ -422,15 +475,23 @@ namespace PCGMetadataPartitionCommon
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGMetadataPartitionCommon::AttributeGenericPartition::MultiSelector);
 
+		if (!InData || !InData->ConstMetadata())
+		{
+			return {};
+		}
+
+		// For flexibility, allow the generic version to partition on data that normally doesn't support partitioning.
+		const FPCGMetadataDomainID PartitionDomain = ValidatePartitionDomain(InData, InSelectorArrayView, /*bShouldSupportPartitioning=*/false);
+
+		if (!PartitionDomain.IsValid())
+		{
+			return {};
+		}
+
 		// Small optimization to partition on a single attribute
 		if (InSelectorArrayView.Num() == 1)
 		{
-			return AttributeGenericPartition<TArray<int32>>(InData, InSelectorArrayView[0], InOptionalContext, bSilenceMissingAttributeErrors);
-		}
-
-		if (!InData || InSelectorArrayView.IsEmpty() || !InData->ConstMetadata())
-		{
-			return {};
+			return AttributeGenericPartition_Impl<TArray<int32>>(InData, InSelectorArrayView[0], InOptionalContext, bSilenceMissingAttributeErrors);
 		}
 
 		// Get the element count from the number of keys which should work for spatial points and attribute sets
@@ -453,7 +514,7 @@ namespace PCGMetadataPartitionCommon
 			// Partition per attribute
 			for (int32 I = 0; I < NumAttributes; ++I)
 			{
-				PerAttributePartitions[I] = AttributeGenericPartition<TArray<int32>>(InData, InSelectorArrayView[I], InOptionalContext, bSilenceMissingAttributeErrors);
+				PerAttributePartitions[I] = AttributeGenericPartition_Impl<TArray<int32>>(InData, InSelectorArrayView[I], InOptionalContext, bSilenceMissingAttributeErrors);
 				// A partition could be empty if the selector is bad, which would result in a 0 value multiplier later.
 				if (PerAttributePartitions[I].IsEmpty())
 				{
@@ -501,262 +562,77 @@ namespace PCGMetadataPartitionCommon
 		}
 	}
 
-	/**
-	* Do a partition on the given point data for the selector
-	*/
-	TArray<UPCGData*> AttributePointPartition(const UPCGBasePointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
+	TArray<TArray<int32>> AttributeGenericPartition(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
-		if (Partition.IsEmpty())
-		{
-			return {};
-		}
-
-		TArray<UPCGData*> PartitionedData;
-		PartitionedData.Reserve(Partition.Num());
-
-		for (TArray<int32>& Indices : Partition)
-		{
-			if (Indices.IsEmpty())
-			{
-				continue;
-			}
-
-			UPCGBasePointData* CurrentPointData = FPCGContext::NewPointData_AnyThread(InOptionalContext);
-			PartitionedData.Add(CurrentPointData);
-
-			FPCGInitializeFromDataParams InitializeFromDataParams(InData);
-			InitializeFromDataParams.bInheritSpatialData = false;
-
-			CurrentPointData->InitializeFromDataWithParams(InitializeFromDataParams);
-
-			UPCGBasePointData::SetPoints(InData, CurrentPointData, Indices, /*bCopyAll=*/false);
-		}
-
-		return PartitionedData;
-	}
-
-	UPCGData* RemoveDuplicatesPoint(const UPCGBasePointData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
-	{
-		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
-		if (Partition.IsEmpty())
-		{
-			return nullptr;
-		}
-
-		UPCGBasePointData* OutputPointData = nullptr;
-		TArray<int32> IndicesToCopy;
-		IndicesToCopy.Reserve(Partition.Num());
-
-		for (TArray<int32>& Indices : Partition)
-		{
-			if (Indices.IsEmpty())
-			{
-				continue;
-			}
-
-			IndicesToCopy.Add(Indices[0]);
-		}
-
-		if (IndicesToCopy.IsEmpty())
-		{
-			return nullptr;
-		}
-
-		OutputPointData = FPCGContext::NewPointData_AnyThread(InOptionalContext);
-
-		FPCGInitializeFromDataParams InitializeFromDataParams(InData);
-		InitializeFromDataParams.bInheritSpatialData = false;
-
-		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
-		OutputPointData->SetNumPoints(IndicesToCopy.Num());
-		
-		UPCGBasePointData::SetPoints(InData, OutputPointData, IndicesToCopy, /*bCopyAll=*/false);
-
-		return OutputPointData;
-	}
-
-	TArray<UPCGData*> AttributeParamSpatialPartition(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArray, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
-	{
-		if (!InData)
-		{
-			return {};
-		}
-
-		if (!InData->IsA<UPCGSpatialData>() && !InData->IsA<UPCGParamData>())
-		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidDataType", "Input data is not an attribute set nor a spatial data. Operation not supported."), InOptionalContext);
-			return {};
-		}
-
-		const TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArray, InOptionalContext, bSilenceMissingAttributeErrors);
-
-		if (Partition.IsEmpty())
-		{
-			return {};
-		}
-
-		const UPCGSpatialData* InSpatialData = Cast<const UPCGSpatialData>(InData);
-
-		TArray<UPCGData*> PartitionedData;
-		PartitionedData.Reserve(Partition.Num());
-
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		const UPCGMetadata* OriginalMetadata = InData->ConstMetadata();
-		OriginalMetadata->GetAttributes(AttributeNames, AttributeTypes);
-
-		for (const TArray<int32>& Indices : Partition)
-		{
-			if (Indices.IsEmpty())
-			{
-				continue;
-			}
-
-			UPCGMetadata* NewMetadata = nullptr;
-
-			if (InSpatialData)
-			{
-				UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext, GetTransientPackage(), InSpatialData->GetClass());
-				NewData->InitializeFromData(InSpatialData);
-				NewMetadata = NewData->Metadata;
-				PartitionedData.Add(NewData);
-			}
-			else
-			{
-				UPCGParamData* NewData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InOptionalContext);
-				PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(InData, NewData);
-				NewMetadata = NewData->Metadata;
-				PartitionedData.Add(NewData);
-			}
-
-			TArray<PCGMetadataEntryKey> EntryKeys;
-			EntryKeys.Reserve(Indices.Num());
-			for (int32 i = 0; i < Indices.Num(); ++i)
-			{
-				EntryKeys.Add(NewMetadata->AddEntry());
-			}
-
-			for (const FName AttributeName : AttributeNames)
-			{
-				const FPCGMetadataAttributeBase* OriginalAttribute = OriginalMetadata->GetConstAttribute(AttributeName);
-				FPCGMetadataAttributeBase* NewAttribute = NewMetadata->GetMutableAttribute(AttributeName);
-				check(OriginalAttribute && NewAttribute);
-
-				for (int32 i = 0; i < Indices.Num(); ++i)
-				{
-					NewAttribute->SetValue(EntryKeys[i], OriginalAttribute, Indices[i]);
-				}
-			}
-		}
-
-		return PartitionedData;
-	}
-
-	UPCGData* RemoveDuplicatesParamSpatial(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArray, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
-	{
-		if (!InData)
-		{
-			return nullptr;
-		}
-
-		if (!InData->IsA<UPCGSpatialData>() && !InData->IsA<UPCGParamData>())
-		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidDataType", "Input data is not an attribute set nor a spatial data. Operation not supported."), InOptionalContext);
-			return nullptr;
-		}
-
-		const TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArray, InOptionalContext, bSilenceMissingAttributeErrors);
-
-		if (Partition.IsEmpty())
-		{
-			return nullptr;
-		}
-
-		const UPCGSpatialData* InSpatialData = Cast<const UPCGSpatialData>(InData);
-
-		UPCGData* OutputData = nullptr;
-		UPCGMetadata* OutMetadata = nullptr;
-
-		TArray<FName> AttributeNames;
-		TArray<EPCGMetadataTypes> AttributeTypes;
-		const UPCGMetadata* OriginalMetadata = InData->ConstMetadata();
-		OriginalMetadata->GetAttributes(AttributeNames, AttributeTypes);
-
-		for (const TArray<int32>& Indices : Partition)
-		{
-			if (Indices.IsEmpty())
-			{
-				continue;
-			}
-
-			if (!OutputData)
-			{
-				if (InSpatialData)
-				{
-					UPCGSpatialData* NewData = FPCGContext::NewObject_AnyThread<UPCGSpatialData>(InOptionalContext, GetTransientPackage(), InSpatialData->GetClass());
-					NewData->InitializeFromData(InSpatialData);
-					OutputData = NewData;
-					OutMetadata = NewData->Metadata;
-				}
-				else
-				{
-					UPCGParamData* NewData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InOptionalContext);
-					PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(InData, NewData);
-					OutputData = NewData;
-					OutMetadata = NewData->Metadata;
-				}
-			}
-
-			check(OutMetadata);
-
-			const PCGMetadataEntryKey CurrentEntryKey = OutMetadata->AddEntry();
-
-			for (const FName AttributeName : AttributeNames)
-			{
-				const FPCGMetadataAttributeBase* OriginalAttribute = OriginalMetadata->GetConstAttribute(AttributeName);
-				FPCGMetadataAttributeBase* NewAttribute = OutMetadata->GetMutableAttribute(AttributeName);
-				check(OriginalAttribute && NewAttribute);
-
-				NewAttribute->SetValue(CurrentEntryKey, OriginalAttribute, Indices[0]);
-			}
-		}
-
-		return OutputData;
+		return AttributeGenericPartition(InData, MakeArrayView(&InSelector, 1), InOptionalContext, bSilenceMissingAttributeErrors);
 	}
 
 	TArray<UPCGData*> AttributePartition(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		return AttributePartition(InData, TArrayView<const FPCGAttributePropertySelector>(&InSelector, 1), InOptionalContext, bSilenceMissingAttributeErrors);
+		return AttributePartition(InData, MakeArrayView(&InSelector, 1), InOptionalContext, bSilenceMissingAttributeErrors);
 	}
 
 	TArray<UPCGData*> AttributePartition(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		if (const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData))
+		if (!InData)
 		{
-			return AttributePointPartition(InPointData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+			return {};
 		}
-		else
+
+		const FPCGMetadataDomainID PartitionDomain = ValidatePartitionDomain(InData, InSelectorArrayView, /*bShouldSupportPartitioning=*/true);
+
+		if (!PartitionDomain.IsValid())
 		{
-			return AttributeParamSpatialPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+			return {};
 		}
+
+		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+		if (Partition.IsEmpty())
+		{
+			return {};
+		}
+
+		return InData->ApplyPartition(Partition, PartitionDomain, InOptionalContext);
 	}
 
 	UPCGData* RemoveDuplicates(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		return RemoveDuplicates(InData, TArrayView<const FPCGAttributePropertySelector>(&InSelector, 1), InOptionalContext, bSilenceMissingAttributeErrors);
+		return RemoveDuplicates(InData, MakeArrayView(&InSelector, 1), InOptionalContext, bSilenceMissingAttributeErrors);
 	}
 
 	UPCGData* RemoveDuplicates(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext, bool bSilenceMissingAttributeErrors)
 	{
-		if (const UPCGBasePointData* InPointData = Cast<UPCGBasePointData>(InData))
+		if (!InData)
 		{
-			return RemoveDuplicatesPoint(InPointData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+			return nullptr;
 		}
-		else
+
+		const FPCGMetadataDomainID PartitionDomain = ValidatePartitionDomain(InData, InSelectorArrayView, /*bShouldSupportPartitioning=*/true);
+
+		if (!PartitionDomain.IsValid())
 		{
-			return RemoveDuplicatesParamSpatial(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+			return nullptr;
 		}
+
+		TArray<TArray<int32>> Partition = AttributeGenericPartition(InData, InSelectorArrayView, InOptionalContext, bSilenceMissingAttributeErrors);
+		if (Partition.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		TArray<TArray<int32>> UniqueIndicesArray;
+		TArray<int32>& UniqueIndices = UniqueIndicesArray.Emplace_GetRef();
+		UniqueIndices.Reserve(Partition.Num());
+		for (const TArray<int32>& Indices : Partition)
+		{
+			if (!Indices.IsEmpty())
+			{
+				UniqueIndices.Add(Indices[0]);
+			}
+		}
+
+		TArray<UPCGData*> Result = InData->ApplyPartition(UniqueIndicesArray, PartitionDomain, InOptionalContext);
+		return ensure(Result.Num() == 1) ? Result[0] : nullptr;
 	}
 }
 

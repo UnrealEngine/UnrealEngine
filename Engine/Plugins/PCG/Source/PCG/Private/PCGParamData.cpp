@@ -243,6 +243,61 @@ UPCGParamData* UPCGParamData::DuplicateData(FPCGContext* Context, bool bInitiali
 	return NewParamData;
 }
 
+bool UPCGParamData::SupportsPartitioning(const FPCGMetadataDomainID DomainID) const
+{
+	return DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements;
+}
+
+TArray<UPCGData*> UPCGParamData::ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const
+{
+	if (!ensure(SupportsPartitioning(DomainID)))
+	{
+		return {};
+	}
+
+	TArray<FName> AttributeNames;
+	TArray<EPCGMetadataTypes> AttributeTypes;
+	const UPCGMetadata* OriginalMetadata = ConstMetadata();
+	OriginalMetadata->GetAttributes(AttributeNames, AttributeTypes);
+
+	TArray<UPCGData*> PartitionedData{};
+	PartitionedData.Reserve(InIndices.Num());
+
+	for (const TArray<int32>& Indices : InIndices)
+	{
+		if (Indices.IsEmpty())
+		{
+			continue;
+		}
+
+		UPCGParamData* NewData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InContext);
+		PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(this, NewData);
+		UPCGMetadata* NewMetadata = NewData->MutableMetadata();
+		PartitionedData.Add(NewData);
+
+		TArray<PCGMetadataEntryKey> EntryKeys;
+		EntryKeys.Reserve(Indices.Num());
+		for (int32 i = 0; i < Indices.Num(); ++i)
+		{
+			EntryKeys.Add(NewMetadata->AddEntry());
+		}
+
+		for (const FName AttributeName : AttributeNames)
+		{
+			const FPCGMetadataAttributeBase* OriginalAttribute = OriginalMetadata->GetConstAttribute(AttributeName);
+			FPCGMetadataAttributeBase* NewAttribute = NewMetadata->GetMutableAttribute(AttributeName);
+			check(OriginalAttribute && NewAttribute);
+
+			for (int32 i = 0; i < Indices.Num(); ++i)
+			{
+				NewAttribute->SetValue(EntryKeys[i], OriginalAttribute, Indices[i]);
+			}
+		}
+	}
+
+	return PartitionedData;
+}
+
 FPCGMetadataDomainID UPCGParamData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
 {
 	const FName DomainName = InSelector.GetDomainName();

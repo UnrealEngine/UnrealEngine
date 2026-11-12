@@ -139,6 +139,14 @@ public:
 
 	UE_API virtual void Flatten();
 
+	/************** Attribute Partition **************/
+
+	/** Returns true if this data can be partitioned on a given domain. */
+	UE_API virtual bool SupportsPartitioning(const FPCGMetadataDomainID DomainID) const;
+
+	/** From a list of indices and a targeted data domain, reconstruct a new data. Will ensure on domain that can't be partitioned. Need context for new object allocation (or it needs to happen on the main thread if null). */
+	UE_API virtual TArray<UPCGData*> ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const;
+
 	/************** Metadata domain specific functions **************/
 
 	/** Returns the default domain for this data. Any data that has other default domain should override this method. */

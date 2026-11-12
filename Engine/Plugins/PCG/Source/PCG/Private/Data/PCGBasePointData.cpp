@@ -1546,6 +1546,42 @@ void UPCGBasePointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
+bool UPCGBasePointData::SupportsPartitioning(const FPCGMetadataDomainID DomainID) const
+{
+	return DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements;
+}
+
+TArray<UPCGData*> UPCGBasePointData::ApplyPartition(const TArray<TArray<int32>>& InIndices, const FPCGMetadataDomainID DomainID, FPCGContext* InContext) const
+{
+	if (!ensure(SupportsPartitioning(DomainID)))
+	{
+		return {};
+	}
+
+	TArray<UPCGData*> PartitionedData;
+	PartitionedData.Reserve(InIndices.Num());
+
+	for (const TArray<int32>& Indices : InIndices)
+	{
+		if (Indices.IsEmpty())
+		{
+			continue;
+		}
+
+		UPCGBasePointData* CurrentPointData = FPCGContext::NewPointData_AnyThread(InContext);
+		PartitionedData.Add(CurrentPointData);
+
+		FPCGInitializeFromDataParams InitializeFromDataParams(this);
+		InitializeFromDataParams.bInheritSpatialData = false;
+
+		CurrentPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+
+		SetPoints(this, CurrentPointData, Indices, /*bCopyAll=*/false);
+	}
+
+	return PartitionedData;
+}
+
 TArray<FTransform> UPCGBasePointData::GetTransformValuesFromRange(const FPCGPointInputRange& InputRange)
 {
 	return PCGBasePointData::GetInputRangeValues<EPCGPointNativeProperties::Transform>(InputRange);
