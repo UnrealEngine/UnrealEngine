@@ -4,11 +4,8 @@
 #include "LoginFlowViewModel.h"
 #include "SWebBrowser.h"
 #include "IWebBrowserWindow.h"
-#include "IWebBrowserPopupFeatures.h"
 #include "IWebBrowserDialog.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/SWindow.h"
 
 class SLoginFlowImpl 
 	: public SLoginFlow
@@ -17,7 +14,6 @@ public:
 	virtual void Construct(const FArguments& InArgs, const TSharedRef<FLoginFlowViewModel>& InViewModel) override
 	{
 		bEncounteredError = false;
-		bOpenDevTools = false;
 		ViewModel = InViewModel;
 		StyleSet = InArgs._StyleSet;
 
@@ -203,13 +199,6 @@ private:
 	{
 		UE_LOGF(LogLoginFlow, Log, "HandleBeforePopup %ls %ls", *Url, *Target);
 
-		// Chrome debug tools are allowed to open a popup window.
-		if(Url.Contains(TEXT("chrome-devtools")))
-		{
-			bOpenDevTools = true;
-			return false;
-		}
-
 		// Popups that provide valid Target will be spawned as an overlay on top of the login flow.
 		if (!Target.IsEmpty() && 
 			!Target.StartsWith("_blank") &&
@@ -296,19 +285,6 @@ private:
 					BrowserOverlayWidgets.Remove(BrowserWindow);
 					return true;
 				}
-
-				// Close any matching window
-				const TWeakPtr<SWindow>* FoundBrowserWindowWidgetPtr = BrowserWindowWidgets.Find(BrowserWindow);
-				if(FoundBrowserWindowWidgetPtr != nullptr)
-				{
-					TSharedPtr<SWindow> FoundBrowserWindowWidget = FoundBrowserWindowWidgetPtr->Pin();
-					if(FoundBrowserWindowWidget.IsValid())
-					{
-						FoundBrowserWindowWidget->RequestDestroyWindow();
-					}
-					BrowserWindowWidgets.Remove(BrowserWindow);
-					return true;
-				}
 			}
 		}
 
@@ -319,118 +295,25 @@ private:
 	{
 		UE_LOGF(LogLoginFlow, Log, "HandleBrowserCreateWindow");
 
-		TSharedPtr<IWebBrowserPopupFeatures> PopupFeaturesSP = PopupFeatures.Pin();
-		check(PopupFeatures.IsValid())
+		TSharedPtr<IWebBrowserWindow> NewBrowserWindowSP = NewBrowserWindow.Pin();
+		check(NewBrowserWindowSP.IsValid());
 
-		// All allowed popups, with the exception of the dev tools, are spawned as an overlay on top of the login flow browser.
-		if (bOpenDevTools)
-		{
-			bOpenDevTools = false;
-			// Dev tools spawn in a new window.
-			TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this));
-			if (ParentWindow.IsValid())
-			{
-				const int PosX = PopupFeaturesSP->IsXSet() ? PopupFeaturesSP->GetX() : 100;
-				const int PosY = PopupFeaturesSP->IsYSet() ? PopupFeaturesSP->GetY() : 100;
-				const FVector2D BrowserWindowPosition(PosX, PosY);
+		// All allowed popups are spawned as an overlay on top of the login flow browser.
+		TSharedRef<SWebBrowserView> NewBrowserToOverlay =
+			SNew(SWebBrowserView, NewBrowserWindowSP)
+			.ShowErrorMessage(false)
+			.SupportsTransparency(true)
+			.OnLoadError(this, &SLoginFlowImpl::HandleOverlayBrowserLoadError, NewBrowserWindow)
+			.OnBeforePopup(this, &SLoginFlowImpl::HandleBeforePopup)
+			.OnCreateWindow(this, &SLoginFlowImpl::HandleBrowserCreateWindow)
+			.OnCloseWindow(this, &SLoginFlowImpl::HandleBrowserCloseWindow)
+			.OnBeforeNavigation(this, &SLoginFlowImpl::HandleBrowserBeforeBrowse)
+			.OnShowDialog(this, &SLoginFlowImpl::HandleShowDialog);
 
-				const int Width = PopupFeaturesSP->IsWidthSet() ? PopupFeaturesSP->GetWidth() : 800;
-				const int Height = PopupFeaturesSP->IsHeightSet() ? PopupFeaturesSP->GetHeight() : 600;
-				const FVector2D BrowserWindowSize(Width, Height);
+		AddWebOverlay(NewBrowserToOverlay);
+		BrowserOverlayWidgets.Add(NewBrowserWindow, NewBrowserToOverlay);
 
-				const ESizingRule SizeingRule = PopupFeaturesSP->IsResizable() ? ESizingRule::UserSized : ESizingRule::FixedSize;
-
-				TSharedPtr<IWebBrowserWindow> NewBrowserWindowSP = NewBrowserWindow.Pin();
-				check(NewBrowserWindowSP.IsValid());
-
-				TSharedRef<SWindow> BrowserWindowWidget =
-					SNew(SWindow)
-					.Title(FText::GetEmpty())
-					.ClientSize(BrowserWindowSize)
-					.ScreenPosition(BrowserWindowPosition)
-					.AutoCenter(EAutoCenter::None)
-					.SizingRule(SizeingRule)
-					.SupportsMaximize(SizeingRule != ESizingRule::FixedSize)
-					.SupportsMinimize(SizeingRule != ESizingRule::FixedSize)
-					.HasCloseButton(true)
-					.CreateTitleBar(true)
-					.IsInitiallyMaximized(PopupFeaturesSP->IsFullscreen())
-					.LayoutBorder(FMargin(0));
-
-				// Setup browser widget.
-				TSharedPtr<SWebBrowser> BrowserWidget;
-					BrowserWindowWidget->SetContent(
-						SNew(SBorder)
-						.VAlign(VAlign_Fill)
-						.HAlign(HAlign_Fill)
-						.Padding(0)
-						[
-							SAssignNew(BrowserWidget, SWebBrowser, NewBrowserWindowSP)
-							.ShowControls(PopupFeaturesSP->IsToolBarVisible())
-							.ShowAddressBar(PopupFeaturesSP->IsLocationBarVisible())
-							.OnCreateWindow(this, &SLoginFlowImpl::HandleBrowserCreateWindow)
-							.OnCloseWindow(this, &SLoginFlowImpl::HandleBrowserCloseWindow)
-							.OnShowDialog(this, &SLoginFlowImpl::HandleShowDialog)
-						]);
-
-				// Setup some OnClose stuff.
-			{
-				struct FLocal
-				{
-					static void RequestDestroyWindowOverride(const TSharedRef<SWindow>& Window, TWeakPtr<IWebBrowserWindow> BrowserWindowPtr)
-					{
-						TSharedPtr<IWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
-						if (BrowserWindow.IsValid())
-						{
-							if (BrowserWindow->IsClosing())
-							{
-								FSlateApplicationBase::Get().RequestDestroyWindow(Window);
-							}
-							else
-							{
-								// Notify the browser window that we would like to close it.  On the CEF side, this will 
-								//  result in a call to FWebBrowserHandler::DoClose only if the JavaScript onbeforeunload
-								//  event handler allows it.
-								BrowserWindow->CloseBrowser(false);
-							}
-						}
-					}
-				};
-
-				BrowserWindowWidget->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateStatic(&FLocal::RequestDestroyWindowOverride, TWeakPtr<IWebBrowserWindow>(NewBrowserWindow)));
-			}
-
-			FSlateApplication::Get().AddWindow(BrowserWindowWidget);
-			BrowserWindowWidget->BringToFront();
-			FSlateApplication::Get().SetKeyboardFocus(BrowserWidget, EFocusCause::SetDirectly);
-
-			BrowserWindowWidgets.Add(NewBrowserWindow, BrowserWindowWidget);
-			return true;
-			}
-		}
-		else
-		{
-			TSharedPtr<IWebBrowserWindow> NewBrowserWindowSP = NewBrowserWindow.Pin();
-			check(NewBrowserWindowSP.IsValid());
-
-			TSharedRef<SWebBrowserView> NewBrowserToOverlay =
-				SNew(SWebBrowserView, NewBrowserWindowSP)
-				.ShowErrorMessage(false)
-				.SupportsTransparency(true)
-				.OnLoadError(this, &SLoginFlowImpl::HandleOverlayBrowserLoadError, NewBrowserWindow)
-				.OnBeforePopup(this, &SLoginFlowImpl::HandleBeforePopup)
-				.OnCreateWindow(this, &SLoginFlowImpl::HandleBrowserCreateWindow)
-				.OnCloseWindow(this, &SLoginFlowImpl::HandleBrowserCloseWindow)
-				.OnBeforeNavigation(this, &SLoginFlowImpl::HandleBrowserBeforeBrowse)
-				.OnShowDialog(this, &SLoginFlowImpl::HandleShowDialog);
-
-			AddWebOverlay(NewBrowserToOverlay);
-			BrowserOverlayWidgets.Add(NewBrowserWindow, NewBrowserToOverlay);
-
-			return true;
-		}
-
-		return false;
+		return true;
 	}
 
 	bool HandleBrowserBeforeBrowse(const FString& Url, const FWebNavigationRequest& Request)
@@ -466,15 +349,12 @@ private:
 
 	/* The persistent main login flow browser */
 	TSharedPtr<SWebBrowserView> MainBrowser;
-
-	TMap<TWeakPtr<IWebBrowserWindow>, TWeakPtr<SWindow>> BrowserWindowWidgets;
 	
 	/** Holds navigation requests that are requested outside of the game thread. */
 	TArray<FString> NavigationQueue;
 	FCriticalSection NavigationQueueCS;
 
 	bool bEncounteredError;
-	bool bOpenDevTools;
 	const ISlateStyle* StyleSet;
 };
 

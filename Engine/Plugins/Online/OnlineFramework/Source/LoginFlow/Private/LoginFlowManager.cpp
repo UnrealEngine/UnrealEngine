@@ -156,9 +156,6 @@ void FLoginFlowManager::RegisterBrowserContext(FOnlineParams* Params)
 		}
 
 		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
-#if !UE_BUILD_SHIPPING
-		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
-#endif
 		if (Params->BrowserContextSettings->bPersistSessionCookies)
 		{
 			// Taken from FWebBrowserSingleton

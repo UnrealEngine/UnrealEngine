@@ -95,6 +95,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	bool bSupportsTransparency;
 
+	/** Force off the browser dev tools, which can otherwise be opened in a separate window with CTRL/CMD+SHIFT+I. Dev tools are never available in shipping builds. */
+	UPROPERTY(EditAnywhere, Category=Behavior, AdvancedDisplay)
+	bool bDisableDevTools = false;
+
 protected:
 	TSharedPtr<class SWebBrowser> WebBrowserWidget;
 	
