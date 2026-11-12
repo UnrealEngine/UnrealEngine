@@ -15,6 +15,7 @@ public class NessEngine : ModuleRules
 				"CorePreciseFP",
 				"Engine",
 				"GameplayAbilities",
+				"GameplayTags",
 				"MovieScene",
 				"Niagara",
 				"NessCore",

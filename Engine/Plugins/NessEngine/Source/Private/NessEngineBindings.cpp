@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/UserDefinedEnum.h"
 #include "GameplayEffect.h"
+#include "GameplayTagContainer.h"
 #include "MovieSceneFrameMigration.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DefinePrivateMemberPtr.h"
@@ -234,6 +235,55 @@ struct FGameplayEffectVersionBinding : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Diffs tag containers like their native equality (WithIdenticalViaEquality), which ignores tag order.
+// The member-wise diff of the schema binding saved containers whose tags only differ in order from
+// their archetype, e.g. ABuildingActor::StaticGameplayTags rebuilt by UpdateStaticGameplayTags.
+// Declares the same members as the schema binding, ParentTags is transient and rebuilt on load.
+struct FGameplayTagContainerBinding : ICustomBinding
+{
+	using Type = FGameplayTagContainer;
+	using Ids = FIds;
+
+	const FMemberId MemberIds[1];
+	const TMemberSerializer<TArray<FGameplayTag>> TagsSerializer;
+
+	FGameplayTagContainerBinding(TPropertySpecifier<1>& Spec)
+	: MemberIds{Ids::IndexMember("GameplayTags")}
+	, TagsSerializer(Spec, MemberIds)
+	{
+		Spec.Members[0] = TagsSerializer.SpecMember();
+	}
+
+	void Save(FMemberBuilder& Dst, const FGameplayTagContainer& Src, const FGameplayTagContainer* Default, const FSaveContext& Ctx) const
+	{
+		Dst.Add(MemberIds[0], TagsSerializer.SaveMember(Src.GetGameplayTagArray(), Ctx));
+	}
+
+	void Load(FGameplayTagContainer& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		if (Method == ECustomLoadMethod::Construct)
+		{
+			::new (&Dst) FGameplayTagContainer();
+		}
+
+		FMemberLoader Members(Src);
+		if (Members.HasMore()) // Sparse, keep the default tags when absent
+		{
+			TArray<FGameplayTag> Tags;
+			TagsSerializer.LoadMember(Tags, Members);
+			Dst = FGameplayTagContainer::CreateFromArray(Tags);
+		}
+		check(!Members.HasMore());
+	}
+
+	static bool Diff(const FGameplayTagContainer& A, const FGameplayTagContainer& B, const FBindContext&)
+	{
+		return A != B;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 // Custom binding needed because schema binding isn't currently supported for UField subclasses + Load fixup code
 struct UUserDefinedEnumBinding : ICustomBinding
 {
@@ -310,6 +360,7 @@ void CustomBindEngineTypes(EBindMode Mode)
 
 	// Todo: Ownership / memory leak
 	new TScopedDefaultUStructBinding<FGameplayEffectVersion, FGameplayEffectVersionBinding>();
+	new TScopedDefaultUStructBinding<FGameplayTagContainer, FGameplayTagContainerBinding>();
 	new TScopedDefaultUStructBinding<FMovieSceneFrameRange, FMovieSceneFrameRangeBinding>();
 
 	if (Mode == EBindMode::Runtime)
