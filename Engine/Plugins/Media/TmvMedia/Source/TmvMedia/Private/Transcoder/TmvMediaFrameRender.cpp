@@ -149,6 +149,7 @@ namespace UE::TmvMedia
 
 				float DataScale = GetEncodeDataScale(ComponentType, BitDepth);
 				PassParameters->DataScale = FVector4f(DataScale, DataScale, DataScale, DataScale);
+				PassParameters->bClampToFullScale = ComponentType == ETmvMediaFrameComponentType::Int ? 1u : 0u;
 				
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(InDestTarget, LoadAction, DestMipIndex, DestSliceIndex);
 
