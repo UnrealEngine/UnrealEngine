@@ -1658,18 +1658,20 @@ public class BlockAdmissionTests
 			}
 		};
 		Task pass = fixture.Coordinator.RunPassAsync(default);
-		await captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		Task announcement = Task.CompletedTask;
 		try
 		{
+			await captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			fixture.AddRemote(segment, Key(3), DataStoreBlobRecord.Serialize(Record(3)));
-			await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
-			Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
+			announcement = fixture.Partition.IncrementallyHydrateAsync(segment, default);
+			Assert.IsFalse(announcement.IsCompleted, "The arrival must wait for the captured replay batch.");
 		}
 		finally
 		{
 			release.TrySetResult();
 		}
-		await pass;
+		await pass.WaitAsync(TimeSpan.FromSeconds(5));
+		await Assert.ThrowsExactlyAsync<PartitionAdmissionException>(() => announcement.WaitAsync(TimeSpan.FromSeconds(5)));
 		Assert.AreEqual(2, fixture.Store.Count);
 		Assert.IsTrue(fixture.Partition.IsDegraded, "A newer admission failure must survive the earlier retry's completion.");
 		await fixture.Coordinator.StartAsync(default);
