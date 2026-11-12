@@ -618,16 +618,84 @@ namespace UnrealBuildTool
 			using System.IO.StreamWriter streamWriter = new(outputFile, false, new System.Text.UTF8Encoding(false), 1024 * 1024);
 			using System.CodeDom.Compiler.IndentedTextWriter writer = new(streamWriter, "  ");
 
+			// Longest local root first so a project inside the UE root maps to its own root
+			static string VirtualizePaths(string text, IEnumerable<(string vfs, string local)> roots)
+			{
+				// Only replaces whole path components, so D:\Foo does not match D:\FooBar
+				static string ReplacePathPrefix(string text, string from, string to)
+				{
+					int index = text.IndexOf(from, FileSystemReference.Comparison);
+					if (index == -1)
+					{
+						return text;
+					}
+
+					System.Text.StringBuilder builder = new(text.Length + 64);
+					int copyStart = 0;
+					while (index != -1)
+					{
+						int end = index + from.Length;
+						if (end == text.Length || text[end] is '\\' or '/' or '"' or '\'' or ';' or ',' or ' ' or '\t')
+						{
+							builder.Append(text, copyStart, index - copyStart).Append(to);
+							copyStart = end;
+						}
+						index = text.IndexOf(from, end, FileSystemReference.Comparison);
+					}
+					builder.Append(text, copyStart, text.Length - copyStart);
+					return builder.ToString();
+				}
+
+				foreach ((string vfs, string local) in roots.OrderByDescending(x => x.local.Length))
+				{
+					text = ReplacePathPrefix(text, local, vfs);
+					if (OperatingSystem.IsWindows())
+					{
+						text = ReplacePathPrefix(text, local.Replace('\\', '/'), vfs.Replace('\\', '/'));
+					}
+				}
+				return text;
+			}
+
+			// Every root is written once, its index in the table is its id. The actions list the ids of the roots they run with.
+			// Actions of one compile environment share the same CppRootPaths instance
+			List<(string vfs, string local)> vfsTable = [];
+			Dictionary<CppRootPaths, (List<(string vfs, string local)> roots, string ids)> vfsActions = new(ReferenceEqualityComparer.Instance);
+			foreach (CppRootPaths rootPaths in actions.Select(x => x.RootPaths).Distinct<CppRootPaths>(ReferenceEqualityComparer.Instance).Where(x => x.UseVfs))
+			{
+				List<(string vfs, string local)> roots = [.. rootPaths.Select(x => (x.vfs.FullName, x.local.FullName))];
+				if (roots.Count == 0)
+				{
+					continue;
+				}
+				List<int> ids = [];
+				foreach ((string vfs, string local) root in roots)
+				{
+					int id = vfsTable.IndexOf(root);
+					if (id == -1)
+					{
+						id = vfsTable.Count;
+						vfsTable.Add(root);
+					}
+					ids.Add(id);
+				}
+				vfsActions.Add(rootPaths, (roots, String.Join(", ", ids)));
+			}
+
+			// The roots for the paths that do not belong to a vfs action. A virtual root that maps to different local
+			// directories for different actions keeps its first mapping, paths under the other directories are left local
+			List<(string vfs, string local)> vfsRoots = [.. vfsTable.DistinctBy(x => x.vfs, FileSystemReference.Comparer)];
+
 			// Every path below is written virtual, the scheduler maps them back to local with this table
-			List<(string vfs, string local)> vfsRoots = GetVfsRoots(actions);
-			if (vfsRoots.Count != 0)
+			if (vfsTable.Count != 0)
 			{
 				writer.WriteLine("vfs:");
 				writer.Indent++;
-				foreach ((string vfs, string local) in vfsRoots)
+				for (int id = 0; id < vfsTable.Count; id++)
 				{
-					writer.WriteLine($"- virtual: {vfs}");
-					writer.WriteLine($"  local: {local}");
+					writer.WriteLine($"- id: {id}");
+					writer.WriteLine($"  virtual: {vfsTable[id].vfs}");
+					writer.WriteLine($"  local: {vfsTable[id].local}");
 					writer.WriteLineNoTabs(null);
 				}
 				writer.Indent--;
@@ -641,13 +709,15 @@ namespace UnrealBuildTool
 			{
 				LinkedAction action = actions[index];
 				action.SortIndex = index;
-				bool actionUsesVfs = action.RootPaths.UseVfs && action.RootPaths.Any();
+				bool actionUsesVfs = vfsActions.TryGetValue(action.RootPaths, out (List<(string vfs, string local)> roots, string ids) actionVfs);
+				// A vfs action only knows its own roots
+				List<(string vfs, string local)> actionRoots = actionUsesVfs ? actionVfs.roots : vfsRoots;
 				writer.WriteLine($"- id: {action.SortIndex}");
 				writer.Indent++;
-				writer.WriteLine($"app: {VirtualizePaths(action.CommandPath.FullName, vfsRoots)}");
+				writer.WriteLine($"app: {VirtualizePaths(action.CommandPath.FullName, actionRoots)}");
 				// Args of vfs actions are already virtual
-				writer.WriteLine($"arg: {(actionUsesVfs ? action.CommandArguments : VirtualizePaths(action.CommandArguments, vfsRoots))}");
-				writer.WriteLine($"dir: {VirtualizePaths(action.WorkingDirectory.FullName, vfsRoots)}");
+				writer.WriteLine($"arg: {(actionUsesVfs ? action.CommandArguments : VirtualizePaths(action.CommandArguments, actionRoots))}");
+				writer.WriteLine($"dir: {VirtualizePaths(action.WorkingDirectory.FullName, actionRoots)}");
 				writer.WriteLine($"desc: {action.StatusDescription}");
 				// TODO: Add cache roots
 				if (action.Weight != 1.0f)
@@ -680,73 +750,11 @@ namespace UnrealBuildTool
 				}
 				if (actionUsesVfs)
 				{
-					writer.Write("vfs: [");
-					writer.Write(String.Join(", ", action.RootPaths.Select(x => x.vfs.FullName)));
-					writer.WriteLine("]");
+					writer.WriteLine($"vfs: [{actionVfs.ids}]");
 				}
 				writer.Indent--;
 				writer.WriteLineNoTabs(null);
 			}
-		}
-
-		private static List<(string vfs, string local)> GetVfsRoots(LinkedAction[] actions)
-		{
-			List<(string vfs, string local)> roots = [];
-			Dictionary<string, string> seen = new(FileSystemReference.Comparer);
-			foreach (CppRootPaths rootPaths in actions.Select(x => x.RootPaths).Where(x => x.UseVfs))
-			{
-				foreach ((uint _, DirectoryReference vfs, DirectoryReference local) in rootPaths)
-				{
-					if (seen.TryAdd(vfs.FullName, local.FullName))
-					{
-						roots.Add((vfs.FullName, local.FullName));
-					}
-					else if (!FileSystemReference.Comparer.Equals(seen[vfs.FullName], local.FullName))
-					{
-						throw new BuildException($"Vfs root {vfs.FullName} maps to both {seen[vfs.FullName]} and {local.FullName}, actions yaml can not represent that");
-					}
-				}
-			}
-			return roots;
-		}
-
-		// Longest local root first so a project inside the UE root maps to its own root
-		private static string VirtualizePaths(string text, List<(string vfs, string local)> roots)
-		{
-			foreach ((string vfs, string local) in roots.OrderByDescending(x => x.local.Length))
-			{
-				text = ReplacePathPrefix(text, local, vfs);
-				if (OperatingSystem.IsWindows())
-				{
-					text = ReplacePathPrefix(text, local.Replace('\\', '/'), vfs.Replace('\\', '/'));
-				}
-			}
-			return text;
-		}
-
-		// Only replaces whole path components, so D:\Foo does not match D:\FooBar
-		private static string ReplacePathPrefix(string text, string from, string to)
-		{
-			int index = text.IndexOf(from, FileSystemReference.Comparison);
-			if (index == -1)
-			{
-				return text;
-			}
-
-			System.Text.StringBuilder builder = new(text.Length + 64);
-			int copyStart = 0;
-			while (index != -1)
-			{
-				int end = index + from.Length;
-				if (end == text.Length || text[end] is '\\' or '/' or '"' or '\'' or ';' or ',' or ' ' or '\t')
-				{
-					builder.Append(text, copyStart, index - copyStart).Append(to);
-					copyStart = end;
-				}
-				index = text.IndexOf(from, end, FileSystemReference.Comparison);
-			}
-			builder.Append(text, copyStart, text.Length - copyStart);
-			return builder.ToString();
 		}
 
 		public static string CreateCrypto()

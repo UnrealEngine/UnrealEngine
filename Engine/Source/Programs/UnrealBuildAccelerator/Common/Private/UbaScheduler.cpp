@@ -2874,6 +2874,48 @@ namespace uba
 
 	using YamlVfsTable = Vector<std::pair<TString, TString>>;
 
+	struct YamlVfsEntry
+	{
+		u32 id = 0;
+		bool hasId = false;
+		TString vfs;
+		TString local;
+	};
+
+	// The roots of one distinct "vfs: [..]" list. Processes with the same list share it
+	struct YamlVfsRootSet
+	{
+		Vector<u32> ids;
+		YamlVfsTable table;
+		RootsHandle rootsHandle = 0;
+	};
+
+	// Parses "[1, 2, 3]"
+	static bool ParseYamlIndexList(const tchar* value, Vector<u32>& out)
+	{
+		const tchar* it = TStrchr(value, '[');
+		if (!it)
+			return false;
+		StringBuffer<32> str;
+		for (++it; *it; ++it)
+		{
+			if (*it != ']' && *it != ',')
+			{
+				if (*it != ' ')
+					str.Append(*it);
+				continue;
+			}
+			u32 index;
+			if (!str.Parse(index))
+				return false;
+			str.Clear();
+			out.push_back(index);
+			if (*it == ']')
+				return true;
+		}
+		return false;
+	}
+
 	// Only replaces whole path components, so Z:\UEVFS\Root does not match Z:\UEVFS\RootX
 	static void ReplacePathPrefix(TString& str, const TString& from, const TString& to)
 	{
@@ -2906,7 +2948,10 @@ namespace uba
 	{
 		auto& logger = m_session.GetLogger();
 
-		YamlVfsTable vfsTable;
+		Vector<YamlVfsEntry> vfsEntries;
+		Vector<YamlVfsRootSet> vfsRootSets;
+		YamlVfsTable vfsTable; // All roots, for the paths that do not belong to a vfs process
+		Vector<u32> vfsIds;
 		TString app;
 		TString arg;
 		TString dir;
@@ -2919,7 +2964,6 @@ namespace uba
 		u32 cacheBucket = 0;
 		u64 memoryGroup = 0; // Parse's u32 overload saturates at 0xFFFFFFFF instead of failing, which collapsed every group above that into one
 		Vector<u32> deps;
-		RootsHandle rootsHandle = 0;
 		TString cachedKnownInputsFile;
 		Vector<tchar> cachedKnownInputs;
 		Vector<TString> tempKnownInputs;
@@ -2962,10 +3006,38 @@ namespace uba
 					cachedKnownInputsFile = knownInputsFile;
 				}
 
-				DevirtualizeYamlPaths(app, vfsTable);
-				DevirtualizeYamlPaths(dir, vfsTable);
+				// A process runs with the roots it lists. The detours do the mapping, so a process that is not detoured only gets its paths mapped back
+				RootsHandle rootsHandle = 0;
+				const YamlVfsTable* pathTable = &vfsTable;
+				if (!vfsIds.empty())
+				{
+					auto rootSet = std::find_if(vfsRootSets.begin(), vfsRootSets.end(), [&](auto& s) { return s.ids == vfsIds; });
+					if (rootSet == vfsRootSets.end())
+					{
+						YamlVfsRootSet newSet { vfsIds };
+						StackBinaryWriter<8*1024> buffer;
+						for (u32 id : vfsIds)
+						{
+							auto entry = std::find_if(vfsEntries.begin(), vfsEntries.end(), [&](auto& e) { return e.id == id; });
+							if (entry == vfsEntries.end())
+								return logger.Error(TC("Vfs id %u used by process '%s' is not in the vfs table of %s"), id, desc.c_str(), yamlFilename);
+							buffer.WriteByte(0);
+							buffer.WriteString(entry->vfs.c_str(), entry->vfs.size());
+							buffer.WriteString(entry->local.c_str(), entry->local.size());
+							newSet.table.emplace_back(entry->vfs, entry->local);
+						}
+						newSet.rootsHandle = m_session.RegisterRoots(buffer.GetData(), buffer.GetPosition());
+						rootSet = vfsRootSets.insert(vfsRootSets.end(), std::move(newSet));
+					}
+					pathTable = &rootSet->table;
+					if (allowDetour)
+						rootsHandle = rootSet->rootsHandle;
+				}
+
+				DevirtualizeYamlPaths(app, *pathTable);
+				DevirtualizeYamlPaths(dir, *pathTable);
 				if (!rootsHandle) // Args of vfs actions stay virtual, the detours map them
-					DevirtualizeYamlPaths(arg, vfsTable);
+					DevirtualizeYamlPaths(arg, *pathTable);
 
 				si.application = app.c_str();
 				si.arguments = arg.c_str();
@@ -3012,7 +3084,22 @@ namespace uba
 				weight = 1.0f;
 				cacheBucket = 0;
 				memoryGroup = 0;
-				rootsHandle = 0;
+				vfsIds.clear();
+				return true;
+			};
+
+		// Checks the table and collects all roots. A virtual root that is in the table more than once keeps its first mapping
+		auto finishVfsTable = [&]()
+			{
+				for (auto& entry : vfsEntries)
+				{
+					if (!entry.hasId || entry.vfs.empty() || entry.local.empty())
+						return logger.Error(TC("Vfs table of %s has an entry without all of id, virtual and local"), yamlFilename);
+					if (std::find_if(vfsEntries.begin(), vfsEntries.end(), [&](auto& e) { return e.id == entry.id; }) != vfsEntries.begin() + (&entry - vfsEntries.data()))
+						return logger.Error(TC("Vfs table of %s has more than one entry with id %u"), yamlFilename, entry.id);
+					if (std::find_if(vfsTable.begin(), vfsTable.end(), [&](auto& e) { return e.first == entry.vfs; }) == vfsTable.end())
+						vfsTable.emplace_back(entry.vfs, entry.local);
+				}
 				return true;
 			};
 
@@ -3037,10 +3124,8 @@ namespace uba
 
 				if (insideArray != InsideArray_None && !indentation)
 				{
-					if (insideArray == InsideArray_Vfs)
-						for (auto& [vfs, local] : vfsTable)
-							if (vfs.empty() || local.empty())
-								return logger.Error(TC("Vfs table of %s has an entry without both virtual and local"), yamlFilename);
+					if (insideArray == InsideArray_Vfs && !finishVfsTable())
+						return false;
 					insideArray = InsideArray_None;
 				}
 
@@ -3124,10 +3209,18 @@ namespace uba
 				case InsideArray_Vfs:
 				{
 					if (isNewEntry)
-						vfsTable.emplace_back();
-					if (vfsTable.empty() || (!key.Equals(TCV("virtual")) && !key.Equals(TCV("local"))))
+						vfsEntries.emplace_back();
+					if (vfsEntries.empty())
 						return logger.Error(TC("Unexpected '%s' in vfs table of %s"), keyStart, yamlFilename);
-					(key.Equals(TCV("virtual")) ? vfsTable.back().first : vfsTable.back().second) = valueStart;
+					YamlVfsEntry& entry = vfsEntries.back();
+					if (key.Equals(TCV("virtual")))
+						entry.vfs = valueStart;
+					else if (key.Equals(TCV("local")))
+						entry.local = valueStart;
+					else if (key.Equals(TCV("id")) && StringBuffer<32>(valueStart).Parse(entry.id))
+						entry.hasId = true;
+					else
+						return logger.Error(TC("Unexpected '%s' in vfs table of %s"), keyStart, yamlFilename);
 					return true;
 				}
 				case InsideArray_Processes:
@@ -3161,56 +3254,14 @@ namespace uba
 						StringBuffer<32>(valueStart).Parse(memoryGroup);
 					else if (key.Equals(TCV("dep")))
 					{
-						const tchar* depStart = TStrchr(valueStart, '[');
-						if (!depStart)
+						if (!ParseYamlIndexList(valueStart, deps))
 							return false;
-						++depStart;
-						StringBuffer<32> depStr;
-						for (const tchar* it = depStart; *it; ++it)
-						{
-							if (*it != ']' && *it != ',')
-							{
-								if (*it != ' ')
-									depStr.Append(*it);
-								continue;
-							}
-							u32 depIndex;
-							if (!depStr.Parse(depIndex))
-								return false;
-							depStr.Clear();
-							deps.push_back(depIndex);
-
-							if (!*it)
-								break;
-							depStart = it + 1;
-						}
 					}
 					else if (key.Equals(TCV("vfs")))
 					{
-						// Virtual paths, their local paths come from the vfs table
-						const tchar* it = TStrchr(valueStart, '[');
-						if (!it)
-							return false;
-						StackBinaryWriter<8*1024> buffer;
-						do
-						{
-							const tchar* entryStart = ++it;
-							while (*entryStart == ' ')
-								++entryStart;
-							for (it = entryStart; *it && *it != ',' && *it != ']';)
-								++it;
-							TString vfs(entryStart, it);
-							auto entry = std::find_if(vfsTable.begin(), vfsTable.end(), [&](auto& e) { return e.first == vfs; });
-							if (entry == vfsTable.end())
-								return logger.Error(TC("Vfs root %s used by %s is not in the vfs table of %s"), vfs.c_str(), desc.c_str(), yamlFilename);
-							buffer.WriteByte(0);
-							buffer.WriteString(entry->first.c_str(), entry->first.size());
-							buffer.WriteString(entry->second.c_str(), entry->second.size());
-						}
-						while (*it == ',');
-						if (*it != ']')
-							return false;
-						rootsHandle = m_session.RegisterRoots(buffer.GetData(), buffer.GetPosition());
+						// Ids of the roots in the vfs table this process runs with
+						if (!ParseYamlIndexList(valueStart, vfsIds))
+							return logger.Error(TC("Unexpected vfs value '%s' on a process in %s, expected a list of ids from the vfs table"), valueStart, yamlFilename);
 					}
 					return true;
 				}

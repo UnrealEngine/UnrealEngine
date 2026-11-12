@@ -414,19 +414,21 @@ namespace uba
 // dep - Dependencies. An array of indices to other processes
 // knowninputsfile - At the top level, a file containing absolute input paths every helper should prefetch.
 //                   On a process, a file containing that process's known input paths. One path per line. Optional.
-// vfs - At the top level, the vfs roots of the target. Each entry has a virtual and a local path. Optional. Must come before
-//       environment and processes. environment, app and dir, and arg of processes without vfs, have these virtual paths mapped
-//       back to the local paths, so a yaml can be replayed on another machine by editing only this table.
-//       On a process, the virtual paths of the roots the process runs with. Each must be in the top level table.
-//       The process's arg is passed on as written, the detours map its vfs paths.
+// vfs - At the top level, the vfs roots of the target. Each entry has a unique id, a virtual and a local path. Optional. Must
+//       come before environment and processes. environment, app and dir, and arg of processes without vfs, have these virtual
+//       paths mapped back to the local paths, so a yaml can be replayed on another machine by editing only this table.
+//       On a process, an array of ids of the roots the process runs with. Optional. A process without it runs without vfs.
+//       The arg of a process with vfs is passed on as written, the detours map its vfs paths.
 
 title: UnrealPak Win64 Development
 knowninputsfile: E:\dev\fn\Engine\Intermediate\Build\CommonKnownInputs.txt
 vfs:
-  - virtual: Z:\UEVFS\Root
+  - id: 0
+    virtual: Z:\UEVFS\Root
     local: E:\dev\fn
 
-  - virtual: Z:\UEVFS\MSVC
+  - id: 1
+    virtual: Z:\UEVFS\MSVC
     local: C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Tools\MSVC\14.38.33130
 
 environment: Z:\UEVFS\MSVC\bin\Hostx64\x64;C:\Windows\system32
@@ -436,7 +438,7 @@ processes:
     arg: @"Z:\UEVFS\Root\Engine\Intermediate\Build\Win64\x64\UnrealPak\Development\Core\Module.Core.cpp.obj.rsp"
     dir: Z:\UEVFS\Root\Engine\Source
     desc: Module.Core.cpp
-    vfs: [Z:\UEVFS\Root, Z:\UEVFS\MSVC]
+    vfs: [0, 1]
 
   - id: 0
     app: C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Tools\MSVC\14.38.33130\bin\Hostx64\x64\cl.exe

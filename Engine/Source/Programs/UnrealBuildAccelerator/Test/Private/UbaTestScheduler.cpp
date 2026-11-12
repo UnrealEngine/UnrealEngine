@@ -664,24 +664,26 @@ namespace uba
 				yamlFile.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Actions.yaml"));
 				StringBuffer<16 * 1024> yaml;
 				yaml.Append(TCV("vfs:\n"));
-				yaml.Append(TCV("  - virtual: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("  - id: 0\n"));
+				yaml.Append(TCV("    virtual: ")).Append(vfsRoot).Append('\n');
 				yaml.Append(TCV("    local: ")).Append(localRoot).Append('\n');
 				yaml.Append('\n');
 				// Keys can come in any order
 				yaml.Append(TCV("  - local: ")).Append(workingDir).Append('\n');
 				yaml.Append(TCV("    virtual: ")).Append(vfsRoot).Append(TCV("Unused\n"));
+				yaml.Append(TCV("    id: 1\n"));
 				yaml.Append(TCV("processes:\n"));
 				// Without vfs every vfs path is mapped back to local. A longer name sharing the prefix is not a match
 				yaml.Append(TCV("  - id: 0\n"));
 				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
 				yaml.Append(TCV("    arg: \"")).Append(vfsRoot).Append(PathSeparator).Append(TCV("Foo.rsp\" ")).Append(vfsRoot).Append(TCV("X")).Append('\n');
 				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append(PathSeparator).Append(TCV("Dir")).Append('\n');
-				// With vfs the arguments stay virtual, the root is looked up in the table
+				// A process runs with the roots it lists. The arguments stay virtual
 				yaml.Append(TCV("  - id: 1\n"));
 				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
 				yaml.Append(TCV("    arg: \"")).Append(vfsRoot).Append(PathSeparator).Append(TCV("Foo.rsp\"")).Append('\n');
 				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append('\n');
-				yaml.Append(TCV("    vfs: [")).Append(vfsRoot).Append(TCV("]\n"));
+				yaml.Append(TCV("    vfs: [0, 1]\n"));
 				CHECK_TRUE(WriteUtf8TestFile(logger, yamlFile.data, yaml));
 
 				StringBuffer<> expectedArg0;
@@ -714,6 +716,89 @@ namespace uba
 				CHECK_TRUE(callbackSucceeded);
 				CHECK_TRUE(enqueueCount == 2);
 				scheduler.Cancel();
+				return true;
+			});
+	}
+
+	UBA_TEST(Scheduler, EnqueueFromFileVfsRoots)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+			{
+				#if PLATFORM_WINDOWS
+				const tchar* vfsRoot = TC("Z:\\UEVFS\\Test");
+				#else
+				const tchar* vfsRoot = TC("/UEVFS/Test");
+				#endif
+				// Root 0 and 1 map the same virtual root, to different local directories
+				StringBuffer<> localRoot0;
+				localRoot0.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Local0"));
+				StringBuffer<> localRoot1;
+				localRoot1.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Local1"));
+
+				StringBuffer<> yamlFile;
+				yamlFile.Append(workingDir).EnsureEndsWithSlash().Append(TCV("Actions.yaml"));
+				StringBuffer<16 * 1024> yaml;
+				yaml.Append(TCV("vfs:\n"));
+				yaml.Append(TCV("  - id: 0\n"));
+				yaml.Append(TCV("    virtual: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("    local: ")).Append(localRoot0).Append('\n');
+				yaml.Append('\n');
+				yaml.Append(TCV("  - id: 1\n"));
+				yaml.Append(TCV("    virtual: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("    local: ")).Append(localRoot1).Append('\n');
+				yaml.Append(TCV("  - id: 2\n"));
+				yaml.Append(TCV("    virtual: ")).Append(vfsRoot).Append(TCV("Extra\n"));
+				yaml.Append(TCV("    local: ")).Append(workingDir).Append('\n');
+				yaml.Append(TCV("processes:\n"));
+				yaml.Append(TCV("  - id: 0\n"));
+				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
+				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("    vfs: [0, 2]\n"));
+				yaml.Append(TCV("  - id: 1\n"));
+				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
+				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("    vfs: [1, 2]\n"));
+				// Without vfs a virtual root that is in the table twice maps to the first entry's
+				yaml.Append(TCV("  - id: 2\n"));
+				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
+				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append('\n');
+				CHECK_TRUE(WriteUtf8TestFile(logger, yamlFile.data, yaml));
+
+				SchedulerCreateInfo info(session);
+				Scheduler scheduler(info);
+				u32 enqueueCount = 0;
+				bool callbackSucceeded = true;
+				RootsHandle rootsHandles[2] = {};
+				CHECK_TRUE(scheduler.EnqueueFromFile(yamlFile.data, [&](EnqueueProcessInfo& epi)
+					{
+						const ProcessStartInfo& si = epi.info;
+						u32 index = enqueueCount++;
+						if (index < 2)
+						{
+							callbackSucceeded &= Equals(si.workingDir, index == 0 ? localRoot0.data : localRoot1.data);
+							callbackSucceeded &= si.rootsHandle != 0;
+							rootsHandles[index] = si.rootsHandle;
+						}
+						else
+						{
+							callbackSucceeded &= Equals(si.workingDir, localRoot0.data);
+							callbackSucceeded &= si.rootsHandle == 0;
+						}
+					}));
+				CHECK_TRUE(callbackSucceeded);
+				CHECK_TRUE(enqueueCount == 3);
+				CHECK_TRUE(rootsHandles[0] != rootsHandles[1]);
+				scheduler.Cancel();
+
+				// An id that is not in the table fails the file
+				yaml.Append(TCV("  - id: 3\n"));
+				yaml.Append(TCV("    app: ")).Append(GetSystemApplication()).Append('\n');
+				yaml.Append(TCV("    dir: ")).Append(vfsRoot).Append('\n');
+				yaml.Append(TCV("    vfs: [0, 3]\n"));
+				CHECK_TRUE(WriteUtf8TestFile(logger, yamlFile.data, yaml));
+				Scheduler scheduler2(info);
+				CHECK_TRUE(!scheduler2.EnqueueFromFile(yamlFile.data, [](EnqueueProcessInfo&) {}));
+				scheduler2.Cancel();
 				return true;
 			});
 	}
