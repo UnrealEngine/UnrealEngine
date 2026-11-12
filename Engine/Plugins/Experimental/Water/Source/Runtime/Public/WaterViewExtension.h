@@ -79,7 +79,9 @@ private:
 
 	TSharedRef<FWaterGPUResources, ESPMode::ThreadSafe> WaterGPUData;
 
+	// Game-thread mapping, copied to the render thread in BeginRenderViewFamily.
 	TArray<int32, TInlineAllocator<4>> ViewPlayerIndices;
+	TArray<int32, TInlineAllocator<4>> ViewPlayerIndices_RenderThread;
 
 	TMap<FSceneViewStateInterface*, int32> NonDataViewsQuadtreeKeys;
 

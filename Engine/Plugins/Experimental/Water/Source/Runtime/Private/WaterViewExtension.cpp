@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaterViewExtension.h"
+#include "CoreGlobals.h"
 #include "WaterBodyComponent.h"
 #include "WaterZoneActor.h"
 #include "EngineUtils.h"
@@ -372,6 +373,8 @@ void FWaterViewExtension::UpdateGPUBuffers()
 
 int32 FWaterViewExtension::GetOrAddViewindex(const FSceneView& InView)
 {
+	check(IsInGameThread());
+
 	const int32 ViewPlayerIndex = (InView.PlayerIndex != INDEX_NONE) ? InView.PlayerIndex : 0;
 
 	return ViewPlayerIndices.AddUnique(ViewPlayerIndex);
@@ -379,6 +382,8 @@ int32 FWaterViewExtension::GetOrAddViewindex(const FSceneView& InView)
 
 int32 FWaterViewExtension::GetViewIndex(int32 PlayerIndex) const
 {
+	check(IsInGameThread());
+
 	int32 OutIndex = INDEX_NONE;
 
 	if (ViewPlayerIndices.Find(PlayerIndex, OutIndex))
@@ -642,14 +647,26 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 
 void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
-	if (bWaterInfoTextureRebuildPending)
+	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
+
+	if (!ensureMsgf(WorldPtr.IsValid(), TEXT("FWaterViewExtension::BeginRenderViewFamily was called while it's owning world is not valid! Lifetime of the WaterViewExtension is tied to the world, this should be impossible!")))
 	{
 		return;
 	}
 
-	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
+	TWeakPtr<FWaterViewExtension, ESPMode::ThreadSafe> WaterViewExtension = UWaterSubsystem::GetWaterViewExtensionWeakPtr(WorldPtr.Get());
 
-	if (!ensureMsgf(WorldPtr.IsValid(), TEXT("FWaterViewExtension::BeginRenderViewFamily was called while it's owning world is not valid! Lifetime of the WaterViewExtension is tied to the world, this should be impossible!")))
+	// Publish even while a texture rebuild is pending so the render thread observes a cleared mapping.
+	ENQUEUE_RENDER_COMMAND(WaterViewExtensionViewPlayerIndicesUpdate)(
+		[WaterViewExtension, ViewPlayerIndices = ViewPlayerIndices](FRHICommandList& RHICmdList) mutable
+		{
+			if (TSharedPtr<FWaterViewExtension, ESPMode::ThreadSafe> WaterViewExtensionPtr = WaterViewExtension.Pin(); WaterViewExtensionPtr.IsValid())
+			{
+				WaterViewExtensionPtr->ViewPlayerIndices_RenderThread = MoveTemp(ViewPlayerIndices);
+			}
+		});
+
+	if (bWaterInfoTextureRebuildPending)
 	{
 		return;
 	}
@@ -746,8 +763,6 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 							const FVector2D ViewPosition2D = FVector2D(View->ViewLocation);
 							FSceneViewStateInterface* ViewState = View->State;
 
-							TWeakPtr<FWaterViewExtension, ESPMode::ThreadSafe> WaterViewExtension = UWaterSubsystem::GetWaterViewExtensionWeakPtr(WorldPtr.Get());
-
 							ENQUEUE_RENDER_COMMAND(WaterViewExtensionNonDataViewsQuadtreeKeysUpdate)(
 								[WaterViewExtension, SceneProxy, ViewPosition2D, ViewState](FRHICommandList& THICmdList)
 								{
@@ -833,7 +848,8 @@ void FWaterViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, 
 	}
 
 	{
-		int32 WaterInfoTextureIndex = GetViewIndex(InView);
+		const int32 PlayerIndex = (InView.PlayerIndex != INDEX_NONE) ? InView.PlayerIndex : 0;
+		int32 WaterInfoTextureIndex = ViewPlayerIndices_RenderThread.Find(PlayerIndex);
 
 		// check if this view is one of the queues without its own WaterZoneViewData, if it is assign the 
 		// WaterInfoTextureIndex corresponding to the closest quadtree index we stored in NonDataViewsQuadtreeKeys
