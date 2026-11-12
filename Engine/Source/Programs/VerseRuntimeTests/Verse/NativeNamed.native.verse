@@ -2,7 +2,6 @@
 
 using { /Verse.org/Native }
 
-verse_vm_todo{
 @import_as("/*.Egreeting_style")
 greeting_style<native> := enum:
     Friendly,
@@ -52,7 +51,6 @@ NativeNamed_vni := module:
     LoggerTest<native_callable>(Message:string):string =
         Logger := logger_vni{}
         Logger.Print(Message)
-} #verse_vm_todo
 
 native_named<native> := class:
     Test<native_callable>(?Name:string, ?Punctuation:string = "!"):string =

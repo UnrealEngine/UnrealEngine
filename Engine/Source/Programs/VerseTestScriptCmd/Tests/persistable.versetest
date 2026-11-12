@@ -96,8 +96,6 @@ assert_semantic_error(3665):
     interface1 := interface {}
     class1 := class<final><persistable>(interface1) {}
 
-verse_vm_todo
-{
 assert_valid<depends_on_library>:
     using { /Verse.org/Tests/VerseTestScriptCmd }
     struct1 := struct<persistable>:
@@ -112,4 +110,3 @@ assert_valid<depends_on_library>:
     using { /Verse.org/Tests/VerseTestScriptCmd }
     struct1 := struct<persistable>:
         X:external_persistable_enum1
-}

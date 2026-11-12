@@ -2185,9 +2185,9 @@ namespace EpicGames.UHT.Types
 				{
 					return AppendTypedVerseArgumentUnmarshal(builder);
 				}
-				else
+				else if (isVerseVM && this is UhtOptionalProperty optionalProperty)
 				{
-					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(this, true).Append("))");
+					return builder.Append($"V_MARSHAL_PARAM_TYPED({SourceName}, V_COMMA_SEPARATED(").AppendVerseFunctionThunkParameterArgType(optionalProperty.ValueProperty, true).Append("))");
 				}
 			}
 			return AppendTypedVerseArgumentUnmarshal(builder);

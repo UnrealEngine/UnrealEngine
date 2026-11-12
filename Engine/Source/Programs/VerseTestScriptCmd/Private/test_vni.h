@@ -26,10 +26,9 @@
 #include "VerseTestScriptCmd.test_native_parametric_type_inheritance2.gen.h"
 #include "VerseTestScriptCmd.test_target.gen.h"
 #include "VerseTestScriptCmd.test_vni.gen.h"
-#if WITH_VERSE_BPVM
 #include "VerseTestScriptCmd.test_native_type_function_sub.gen.h"
 #include "VerseTestScriptCmd.test_native_type_function_sup.gen.h"
-#else
+#if WITH_VERSE_VM
 #include "VerseTestScriptCmd.test_native_function_as_type.gen.h"
 #endif
 #include "VerseTestScriptCmd.tuple_struct.gen.h"
@@ -129,7 +128,6 @@ class test_native_parametric_type_inheritance2 : public test_native_parametric_t
     TVal<FVerseValue> Property2{FVerseValue::EConstruct::UninitializedValue};
 };
 
-#if WITH_VERSE_BPVM
 class test_native_type_function_sup : public UObject
 {
     TEST_NATIVE_TYPE_FUNCTION_SUP_BODY();
@@ -139,15 +137,12 @@ class test_native_type_function_sub : public test_native_type_function_sup
 {
     TEST_NATIVE_TYPE_FUNCTION_SUB_BODY();
 };
-#endif
 
 class test_native_parametric_impl : public UObject
 {
     TEST_NATIVE_PARAMETRIC_IMPL_BODY();
     FVerseValue Method();
-#if WITH_VERSE_BPVM
     FVerseValue Map(TVerseFunction<FVerseValue(FVerseValue const&)> Callback);
-#endif
 };
 
 class test_awaitable : public UObject

@@ -1,7 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-verse_vm_todo
-{
 using {/Verse.org/Tests/VerseTestScriptCmd}
 
 parametric_field(t:subtype(comparable)) := class(serializable_class):
@@ -20,4 +18,3 @@ TestSerializeAndDeserialize(t:subtype(comparable), Value:t, ?Imports:[]any=array
 
 assert{TestSerializeAndDeserialize[logic, false]}
 assert{TestSerializeAndDeserialize[logic, true]}
-}

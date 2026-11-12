@@ -4,7 +4,6 @@ RuntimeErrorWithDefer := module:
     int_ref<native> := class:
         var Contents<native>:int = 0
     Immediate()<suspends>:void = {}
-    verse_vm_todo{
     Main<native_callable>(Arg:int_ref)<suspends>:void =
         defer:
             set Arg.Contents += 1
@@ -18,4 +17,3 @@ RuntimeErrorWithDefer := module:
                     set Arg.Contents += 1
                 Immediate()
                 RaiseRuntimeError()
-    } #verse_vm_todo

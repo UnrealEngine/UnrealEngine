@@ -101,14 +101,15 @@ assert:
 
 # test nested class/struct usage in ctor
 # TODO(SOL-8757): This test relies on initializing T.F without the effect token.
-verse_vm_todo{
+strict_only{
 assert:
     T := f_test{}
     T.F.A[0].A = 10
     T.F.A[0].B = 0
     T.F.B[0].A = 0
     T.F.B[0].B = 20
-} #verse_vm_todo
+} #strict_only
+
 
 #test `SetField` on deeply mutable struct in ctor
 assert:

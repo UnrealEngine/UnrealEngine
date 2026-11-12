@@ -3058,7 +3058,6 @@ void FExecutionResultTestFixture::Define()
 			});
 		});
 
-#if WITH_VERSE_BPVM
 		Describe("A `native` function with named parameters (UHT)", [this] {
 			It("can be invoked using the default value", [this] {
 				TIfNoRuntimeError<verse::string> Result = verse::NativeNamed::Test(EXEC_CONTEXT, "world", {});
@@ -3140,7 +3139,6 @@ void FExecutionResultTestFixture::Define()
 				SOL_TEST_EQUAL(Task.GetResult<verse::string>(), "hello, world! grr, world!!");
 			});
 		});
-#endif
 	});
 
 	Describe("Native class binding dependency cycles", [this]() {
@@ -3393,7 +3391,6 @@ void FExecutionResultTestFixture::Define()
 		});
 	});
 
-#if WITH_VERSE_BPVM
 	Describe("a defer block", [this] {
 		It("should not run in the event of a runtime error", [this] {
 			verse::int_ref* Ref = NewObject<verse::int_ref>(GetTransientPackage());
@@ -3402,7 +3399,6 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_EQUAL(Ref->Contents.Get(), 0);
 		});
 	});
-#endif
 
 	Describe("a `weak_map`", [this] {
 		It("should be represented as a `TMap`", [this] {

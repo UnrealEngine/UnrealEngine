@@ -1323,7 +1323,7 @@ TestBatSignalRace1()<suspends>:void =
                 # Just to make the compiler happy.
                 true?
             then:
-                verse_vm_todo:
+                bp_vm_only:
                     # Get here fifth?!
                     set Orderer = CheckThenSetOrErr(Orderer, 4)
                 verse_vm_only:
@@ -1333,7 +1333,7 @@ TestBatSignalRace1()<suspends>:void =
             # This will insta-return - its just here to make the compiler happy.
             CoroUtils.WaitTicks(0)
 
-    verse_vm_todo:
+    bp_vm_only:
         # Get here fourth?!
         set Orderer = CheckThenSetOrErr(Orderer, 3)
     verse_vm_only:

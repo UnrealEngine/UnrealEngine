@@ -35,10 +35,9 @@
 #include "VerseTestScriptCmd.test_vni.gen.ipp"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMValue.h"
-#if WITH_VERSE_BPVM
 #include "VerseTestScriptCmd.test_native_type_function_sub.gen.ipp"
 #include "VerseTestScriptCmd.test_native_type_function_sup.gen.ipp"
-#else
+#if WITH_VERSE_VM
 #include "VerseTestScriptCmd.test_native_function_as_type.gen.ipp"
 #endif
 #include "VerseTestScriptCmd.tuple_struct.gen.ipp"
@@ -324,7 +323,6 @@ int64 VerseTestScriptCmd::GetFromTestNativeParametricTypeInt(TNonNullPtr<test_na
     return MaybeResult.IsSet() ? MaybeResult.GetValue().AsChecked<int64>() : 0;
 }
 
-#if WITH_VERSE_BPVM
 TNonNullPtr<test_native_type_function_sup>
 VerseTestScriptCmd::TestNativeTypeFunction(verse::subtype<test_native_type_function_sup> t)
 {
@@ -332,16 +330,13 @@ VerseTestScriptCmd::TestNativeTypeFunction(verse::subtype<test_native_type_funct
         NewObject<test_native_type_function_sup>(GetTransientPackage(), t.AsUEClassChecked());
     return Ret;
 }
-#endif
 
 FVerseValue test_native_parametric_impl::Method() { return FVerseValue(int64(13)); }
 
-#if WITH_VERSE_BPVM
 FVerseValue test_native_parametric_impl::Map(TVerseFunction<FVerseValue(FVerseValue const&)> Callback)
 {
     return Callback(FExecutionContext::GetActiveContext(), FVerseValue(int64(42))).GetValue();
 }
-#endif
 
 FVerseResult test_awaitable::Await(TVerseCall<FVerseValue> Call)
 {

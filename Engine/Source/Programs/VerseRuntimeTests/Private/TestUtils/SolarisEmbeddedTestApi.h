@@ -53,10 +53,8 @@
 #include "VerseRuntimeTests.native_interface_struct_vni.gen.h"
 #include "VerseRuntimeTests.native_interface_vni.gen.h"
 #include "VerseRuntimeTests.native_sub_class.gen.h"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.NativeNamed.gen.h"
 #include "VerseRuntimeTests.NativeNamed_vni.gen.h"
-#endif
 #include "VerseRuntimeTests.ConvergesAndEffects.capsule.gen.h"
 #include "VerseRuntimeTests.ConvergesAndEffects.collision_element.gen.h"
 #include "VerseRuntimeTests.ConvergesAndEffects.collision_profile.gen.h"
@@ -114,10 +112,8 @@
 #include "VerseRuntimeTests.test_transitive_impl_forward_reference.gen.h"
 #include "VerseRuntimeTests.time_converter.gen.h"
 #include "VerseRuntimeTests.weapon.gen.h"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.NativeNamed_vni.logger_vni.gen.h"
 #include "VerseRuntimeTests.RuntimeErrorWithDefer.gen.h"
-#endif
 #include "VerseRuntimeTests.RuntimeErrorWithDefer.int_ref.gen.h"
 #include "VerseRuntimeTests.WeakMap.gen.h"
 #include "VerseRuntimeTests.gen.h"
@@ -623,7 +619,6 @@ public:
 	virtual int64 Method(int64 Value);
 };
 
-#if WITH_VERSE_BPVM
 UCLASS(Verse = (Name = "logger", Module = "NativeNamed"))
 class UVNativeNamedLogger : public UObject
 {
@@ -638,7 +633,6 @@ public:
 	UPROPERTY()
 	TVal<double> DefaultDuration;
 };
-#endif
 
 UCLASS(Verse = (name = "class_with_async_methods_with_defer"))
 class UVClassWithAsyncMethodsWithDefer : public UObject
@@ -1242,10 +1236,8 @@ public:
 	TPtr<int64> Contents;
 };
 
-#if WITH_VERSE_BPVM
 string NativeNamed::Greeting(string const& Name, TOptional<string> const& OptionalPunctuation);
 string NativeNamed_vni::Greeting(string const& Name, TOptional<string> const& OptionalPunctuation);
-#endif
 
 class native_named : public UObject
 {
@@ -1348,7 +1340,6 @@ class gm_balance_rewards : public UObject
 	GM_BALANCE_REWARDS_BODY()
 };
 
-#if WITH_VERSE_BPVM
 class logger_vni : public UObject
 {
 	LOGGER_VNI_BODY()
@@ -1356,6 +1347,5 @@ public:
 	string Print(string const& Message, TOptional<double> const& OptionalDuration);
 	TVal<double> DefaultDuration;
 };
-#endif
 
 } // namespace verse

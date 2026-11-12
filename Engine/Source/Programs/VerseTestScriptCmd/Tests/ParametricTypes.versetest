@@ -407,7 +407,6 @@ assert:
     T := test_native_parametric_type(int){DataMember:=13}
     GetFromTestNativeParametricTypeInt(T)=13
 
-verse_vm_todo{
 assert:
     X := TestNativeTypeFunction(test_native_type_function_sub)
     X.Property = 42
@@ -415,7 +414,6 @@ assert:
 assert:
     X := TestNativeTypeFunction(test_native_type_function_sub)
     X.Property = 42
-} #verse_vm_todo
 
 assert:
     X := test_native_parametric_type_inheritance1(int):
@@ -432,7 +430,6 @@ assert:
     X:test_native_parametric_iface(int) = test_native_parametric_impl{}
     X.Method() = 13
 
-verse_vm_todo{
 Double(X:int):int = X * 2
 
 # Native overrides implement the overridden prototype,
@@ -440,7 +437,6 @@ Double(X:int):int = X * 2
 assert:
     X:test_native_parametric_impl = test_native_parametric_impl{}
     X.Map(Double) = 84
-} #verse_vm_todo
 
 # Test the abstract attribute on parametric classes.
 assert_valid               {t(u:type) := class<abstract>{F():void}}

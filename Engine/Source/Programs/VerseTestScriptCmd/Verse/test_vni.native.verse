@@ -320,26 +320,20 @@ test_native_parametric_type_inheritance2<public><native>(t:type) := class(test_n
     Property2<public><native>:t
     Get<override>():t = Property2
 
-verse_vm_todo{
 test_native_type_function_sup<public><native> := class {}
 
 test_native_type_function_sub<public><native> := class(test_native_type_function_sup):
     Property<public>:int = 42
 
 TestNativeTypeFunction<public><native>(t:subtype(test_native_type_function_sup)):t
-} #verse_vm_todo
 
 test_native_parametric_iface<public>(t:type) := interface:
     Method<public>():t
-    verse_vm_todo{
     Map<public>(Callback(:t):t):t
-    } #verse_vm_todo
 
 test_native_parametric_impl<public><native> := class(test_native_parametric_iface(int)):
     Method<override><native>():int
-    verse_vm_todo{
     Map<override><native>(Callback(:int):int):int
-    } #verse_vm_todo
 
 test_awaitable<public><native> := class(awaitable(int)):
     Await<override><native>()<suspends>:int

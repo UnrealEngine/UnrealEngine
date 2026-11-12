@@ -11,18 +11,14 @@
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMTaskGroup.h"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.greeting_style_vni.gen.h"
 #include "VerseRuntimeTests.greeting_style_vni.gen.ipp"
-#endif
 #include "VerseRuntimeTests.NativeImportAsStruct.gen.h"
 #include "VerseRuntimeTests.NativeImportAsStruct.gen.ipp"
 #include "VerseRuntimeTests.NativeImportAsStruct_vni.gen.h"
 #include "VerseRuntimeTests.NativeImportAsStruct_vni.gen.ipp"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.NativeNamed_vni.logger_vni.gen.h"
 #include "VerseRuntimeTests.NativeNamed_vni.logger_vni.gen.ipp"
-#endif
 #include "VerseRuntimeTests.EmptyNativeStruct.gen.ipp"
 #include "VerseRuntimeTests.EmptyNativeStruct_vni.gen.ipp"
 #include "VerseRuntimeTests.FunctionTestLib.NestedLib.gen.ipp"
@@ -72,10 +68,8 @@
 #include "VerseRuntimeTests.native_interface_struct_vni.gen.ipp"
 #include "VerseRuntimeTests.native_interface_vni.gen.ipp"
 #include "VerseRuntimeTests.native_sub_class.gen.ipp"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.NativeNamed.gen.ipp"
 #include "VerseRuntimeTests.NativeNamed_vni.gen.ipp"
-#endif
 #include "VerseRuntimeTests.ConvergesAndEffects.capsule.gen.ipp"
 #include "VerseRuntimeTests.ConvergesAndEffects.collision_element.gen.ipp"
 #include "VerseRuntimeTests.ConvergesAndEffects.collision_profile.gen.ipp"
@@ -133,9 +127,7 @@
 #include "VerseRuntimeTests.test_transitive_impl_forward_reference.gen.ipp"
 #include "VerseRuntimeTests.time_converter.gen.ipp"
 #include "VerseRuntimeTests.weapon.gen.ipp"
-#if WITH_VERSE_BPVM
 #include "VerseRuntimeTests.RuntimeErrorWithDefer.gen.ipp"
-#endif
 #include "VerseRuntimeTests.CoroUtils.gen.ipp"
 #include "VerseRuntimeTests.RuntimeErrorWithDefer.int_ref.gen.ipp"
 #include "VerseRuntimeTests.WeakMap.gen.ipp"
@@ -1063,7 +1055,6 @@ verse::string CoroUtils::GetEventLogString()
 	return verse::string(GEventLogString);
 }
 
-#if WITH_VERSE_BPVM
 string NativeNamed::Greeting(string const& Name, TOptional<string> const& OptionalPunctuation)
 {
 	static const string DefaultPunctuation = "!";
@@ -1109,17 +1100,14 @@ FVerseResult NativeNamed_vni::GreetingAsync(TVerseCall<string> Call, string cons
 		return Call.Return(FExecutionContext::GetActiveContext(), "???");
 	}
 }
-#endif
 
 TMap<int64, int64> WeakMap::NativeIdentity(TMap<int64, int64> const& Arg)
 {
 	return Arg;
 }
 
-#if WITH_VERSE_BPVM
 string logger_vni::Print(string const& Message, TOptional<double> const& OptionalDuration)
 {
 	return Message;
 }
-#endif
 } // namespace verse
