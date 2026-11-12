@@ -27,6 +27,7 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -915,6 +916,88 @@ static FString UE::Private::HashNativeClass( const UClass* NativeClass)
 	return FBPDependencyCache::StoreHash(NativeClass, MoveTemp(Result), MoveTemp(StringifiedClass));
 }
 
+namespace UE::Private
+{
+// Validation runs on many threads, and FindObjectFast serializes them on the UObject hash table lock. During a cook
+// this caches the native types that validation resolves, keyed by package name and object name. Entries are weak, and
+// a hit is revalidated against class and path, so a type that is destroyed, or renamed away and replaced (e.g.
+// Verse's VERSE_DEAD_ rename), falls through to a fresh lookup. Packages are not cached: they are only looked up when a
+// type misses, which is rare. A hit takes one read lock, a miss at most one write lock, and no lock is held across
+// FindObjectFast.
+class FBPNativeTypeLookupCache
+{
+public:
+	// Finds the T named BPDep.NativeObjectName directly in the native package BPDep.PackageName. Logs an invalidation
+	// and returns null if the package or the type is missing.
+	template<typename T>
+	static const T* FindNativeType(const FBlueprintDependency& BPDep, UE::Cook::FCookDependencyContext& Context)
+	{
+		const FTopLevelAssetPath Path(BPDep.PackageName, BPDep.NativeObjectName);
+		if (const UObject* Cached = FindCached(T::StaticClass(), Path))
+		{
+			return static_cast<const T*>(Cached);
+		}
+
+		UPackage* Package = FindObjectFast<UPackage>(nullptr, BPDep.PackageName);
+		if (!Package)
+		{
+			Context.LogInvalidated(FString::Printf(TEXT("Native Package Missing: %s"), *BPDep.PackageName.ToString()));
+			return nullptr;
+		}
+		const T* Type = FindObjectFast<T>(Package, BPDep.NativeObjectName);
+		if (!Type)
+		{
+			Context.LogInvalidated(FString::Printf(TEXT("Native %s Missing: %s"), *T::StaticClass()->GetName(),
+				*BPDep.NativeObjectName.ToString()));
+			return nullptr;
+		}
+
+		AddIfCacheable(Path, Type);
+		return Type;
+	}
+
+	static void Reset()
+	{
+		FWriteScopeLock WriteScope(Lock);
+		Types.Empty();
+	}
+
+private:
+	static bool IsEnabled()
+	{
+		static const bool bIsCooking = IsRunningCookCommandlet();
+		return bIsCooking;
+	}
+
+	// Returns the cached type only if a fresh lookup would find it: an object of Class named Path.GetAssetName()
+	// directly in a package named Path.GetPackageName().
+	static const UObject* FindCached(const UClass* Class, const FTopLevelAssetPath& Path)
+	{
+		if (!IsEnabled())
+		{
+			return nullptr;
+		}
+		FReadScopeLock ReadScope(Lock);
+		const FWeakObjectPtr* Entry = Types.Find(Path);
+		const UObject* Cached = Entry ? Entry->Get() : nullptr;
+		return Cached && Cached->IsA(Class) && FTopLevelAssetPath(Cached) == Path ? Cached : nullptr;
+	}
+
+	// Only types in compiled-in packages are cached. Anything else could be unloaded and replaced while the cook runs.
+	static void AddIfCacheable(const FTopLevelAssetPath& Path, const UObject* Type)
+	{
+		if (IsEnabled() && Type->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			FWriteScopeLock WriteScope(Lock);
+			Types.Add(Path, FWeakObjectPtr(Type));
+		}
+	}
+
+	static FRWLock Lock;
+	static TMap<FTopLevelAssetPath, FWeakObjectPtr> Types;
+};
+}
+
 static FDelayedAutoRegisterHelper GRegisterNativeClassHashCookDelegates(EDelayedRegisterRunPhase::ObjectSystemReady, []()
 {
 	UE::Cook::FDelegates::CookStarted.AddLambda([](UE::Cook::ICookInfo&)
@@ -934,6 +1017,7 @@ static FDelayedAutoRegisterHelper GRegisterNativeClassHashCookDelegates(EDelayed
 	UE::Cook::FDelegates::CookFinished.AddLambda([](UE::Cook::ICookInfo&)
 	{
 		UE::Private::bCookSparseClassDataCreated = false;
+		UE::Private::FBPNativeTypeLookupCache::Reset();
 	});
 });
 
@@ -1049,6 +1133,8 @@ FString UE::Private::FBPDependencyCache::StoreHash(FName PackageName, FString Ha
 TUniquePtr<UE::Private::FBPDependencyCache> UE::Private::FBPDependencyCache::GBPDependencyCache;
 FRWLock UE::Private::FBPDependencyCache::CacheLock;
 FCriticalSection UE::Private::FBPDependencyCache::ComputeLock;
+FRWLock UE::Private::FBPNativeTypeLookupCache::Lock;
+TMap<FTopLevelAssetPath, FWeakObjectPtr> UE::Private::FBPNativeTypeLookupCache::Types;
 UE::Private::FBPDependencyCache& UE::Private::FBPDependencyCache::GetCache()
 {
 	static bool bInitialized = []()
@@ -1105,18 +1191,6 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 	}
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::ValidateBPCookDependenciesImpl);
-	// Native types commonly share a package. Reuse only package resolution within this
-	// synchronous validation; type lookup and current hash comparison remain per dependency.
-	TMap<FName, UPackage*, TInlineSetAllocator<32>> NativePackages;
-	auto FindNativePackage = [&NativePackages](FName PackageName) -> UPackage*
-	{
-		UPackage*& Package = NativePackages.FindOrAdd(PackageName);
-		if (!Package)
-		{
-			Package = FindObjectFast<UPackage>(nullptr, PackageName);
-		}
-		return Package;
-	};
 	// confirm dependencies do/do not match the artifact - must correspond to 
 	// GenerateBlueprintDependencies (hashpackage<->hashpackagefile, hashnative class, hashnative struct)
 	for(const FBlueprintDependency& BPDep : Dependencies.BlueprintDependencies)
@@ -1134,19 +1208,9 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Struct:
 			{
-				const UPackage* Package = FindNativePackage(BPDep.PackageName);
-				if(!Package)
-				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Package Missing: %s"), *BPDep.PackageName.ToString()));
-					return;
-				}
-				const UScriptStruct* Struct = FindObjectFast<UScriptStruct>(
-					const_cast<UPackage*>(Package), BPDep.NativeObjectName);
+				const UScriptStruct* Struct = FBPNativeTypeLookupCache::FindNativeType<UScriptStruct>(BPDep, Context);
 				if(!Struct)
 				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Struct Missing: %s"), *BPDep.NativeObjectName.ToString()));
 					return;
 				}
 				if(!BPDep.Hash.Equals(UE::Private::HashNativeStruct(Struct)))
@@ -1158,19 +1222,9 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Class:
 			{
-				const UPackage* Package = FindNativePackage(BPDep.PackageName);
-				if(!Package)
-				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Package Missing: %s"), *BPDep.PackageName.ToString()));
-					return;
-				}
-				const UClass* Class = FindObjectFast<UClass>(
-					const_cast<UPackage*>(Package), BPDep.NativeObjectName);
+				const UClass* Class = FBPNativeTypeLookupCache::FindNativeType<UClass>(BPDep, Context);
 				if(!Class)
 				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Class Missing: %s"), *BPDep.NativeObjectName.ToString()));
 					return;
 				}
 				if(!BPDep.Hash.Equals(UE::Private::HashNativeClass(Class)))
@@ -1182,19 +1236,9 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 			}
 			case EBPDependencyType::Enum:
 			{
-				const UPackage* Package = FindNativePackage(BPDep.PackageName);
-				if(!Package)
-				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Package Missing: %s"), *BPDep.PackageName.ToString()));
-					return;
-				}
-				const UEnum* Enum = FindObjectFast<UEnum>(
-					const_cast<UPackage*>(Package), BPDep.NativeObjectName);
+				const UEnum* Enum = FBPNativeTypeLookupCache::FindNativeType<UEnum>(BPDep, Context);
 				if(!Enum)
 				{
-					Context.LogInvalidated(
-						FString::Printf(TEXT("Native Enum Missing: %s"), *BPDep.NativeObjectName.ToString()));
 					return;
 				}
 				if(!BPDep.Hash.Equals(UE::Private::HashNativeEnum(Enum)))
