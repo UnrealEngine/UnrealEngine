@@ -10,7 +10,6 @@
 #include "Common/TargetPlatformControlsBase.h"
 #include "WasmPlatformProperties.h"
 #include "WasmLocalBrowserDevice.h"
-#include "WasmProjectRequirements.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #if WITH_ENGINE
@@ -108,19 +107,6 @@ public:
 		return FString();
 	}
 	virtual bool SupportsVariants() const override { return false; }
-
-	/** UE 5.9 Preview 1 builds web games from C++ projects only: a content-only project gets CodeBuildRequired, with
-	 *  UE::Wasm::ContentOnlyProjectMessage (the reason the Platforms menu shows on its greyed-out Wasm entries) */
-	virtual int32 CheckRequirements(bool bProjectHasCode, EBuildConfiguration Configuration, bool bRequiresAssetNativization, FString& OutTutorialPath, FString& OutDocumentationPath, FText& CustomizedLogMessage) const override
-	{
-		int32 Status = TSuper::CheckRequirements(bProjectHasCode, Configuration, bRequiresAssetNativization, OutTutorialPath, OutDocumentationPath, CustomizedLogMessage);
-		if (!bProjectHasCode)
-		{
-			Status |= ETargetPlatformReadyStatus::CodeBuildRequired;
-			CustomizedLogMessage = UE::Wasm::ContentOnlyProjectMessage();
-		}
-		return Status;
-	}
 
 private:
 	/** Made once, on first use (the device list does not change while the editor runs); [0] is Local Browser */

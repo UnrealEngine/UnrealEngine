@@ -35,7 +35,10 @@
 					</ForEach>
 				</ForEach>
 				
-				<!-- sharing IOS's strip filter since it's in a InstalledEngineFilters.xml, and we don't want to put Wasm in there -->
+				<!-- No Wasm strip filter: each host passes its own (InstalledEngineFilters.xml), which keeps Wasm out of that file. Win64's
+				     (*.pdb) and Linux's (Engine\Binaries\Linux\*.) match nothing Wasm writes, so nothing is stripped there; Mac's (*.a;)
+				     matches the precompiled Wasm archives, which Strip copies unchanged (WasmPlatform has no StripSymbols: Platform's
+				     warns and copies) -->
 				<Tag Files="#UnrealGame Wasm $(HostPlatform)" Filter="$(StripFilter)" With="#UnrealGame Wasm $(HostPlatform) Unstripped" If="'$(StripFilter)' != ''"/>
 				<Strip BaseDir="$(RootDir)" OutputDir="$(SavedOutput)" Platform="Wasm" Files="#UnrealGame Wasm $(HostPlatform) Unstripped" Tag="#UnrealGame Wasm $(HostPlatform) Stripped"/>
 			</Node>

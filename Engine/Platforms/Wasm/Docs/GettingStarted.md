@@ -16,10 +16,11 @@ starts it. No server code runs; any web server that sends the right headers can 
 **Preview 1 in short.** Two renderer tiers, both on the mobile renderer and each its own shader platform: mobile forward
 for phones and low-end GPUs, and mobile deferred for desktop-class GPUs. The desktop tier (the deferred renderer, and so
 Lumen on the web) is experimental and not supported in this preview. Shipping on the web in Preview 1 takes an agent (an
-LLM coding assistant) doing the work with the shipped skills (`Engine/Platforms/Wasm/Skills/web-deploy`). Preview 1's
-web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this preview on
-(it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only) project is not
-supported for the web in this preview and needs one C++ class added.
+LLM coding assistant) doing the work with the shipped skills (`Engine/Platforms/Wasm/Skills/web-deploy`). The web needs
+an engine that has the web libraries: the installed (Launcher) build from this preview on (it ships the Wasm prebuilt
+libraries and headers), or a source build. A content-only (Blueprint-only) project needs no C++ class: it runs the
+engine's UnrealGame for the web, as on other platforms. Every project needs emscripten installed (section 2),
+content-only projects included.
 
 ### Browsers
 
@@ -93,13 +94,17 @@ stays in the engine for testing:
 
 - UE 5.9 with the web libraries: the installed (Launcher) build from this preview on, or a source build that includes
   `Engine/Platforms/Wasm`. Windows is the main documented host; Linux and Mac work with the notes below.
-- A C++ project ([Make a project](#make-a-project) below). A content-only (Blueprint-only) project needs one C++ class
-  added (section 1).
+- A project ([Make a project](#make-a-project) below), C++ or content-only (Blueprint-only). A content-only project runs
+  the engine's UnrealGame for the web: an installed engine needs its prebuilt one (`Engine/Binaries/Wasm/UnrealGame.target`,
+  `UnrealGame-Wasm-Shipping.target`), a source engine builds it once. A content-only project that enables a code plugin
+  the engine does not enable by default, or disables one it enables, gets a temporary game target that UnrealBuildTool
+  builds for it, as on other platforms; it needs no C++ class.
 - An agent (an LLM coding assistant) to do the work with the `web-deploy` skill
   (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`). The web path in Preview 1 is written for an agent, with a person
   reviewing what it does.
-- **emscripten 6.0.10**, exactly. `Engine/Platforms/Wasm/Config/Wasm_SDK.json` sets the minimum, the main version and
-  the maximum all to `6.0.10`, so no other version is accepted.
+- **emscripten 6.0.10**, exactly, for every project, content-only projects included.
+  `Engine/Platforms/Wasm/Config/Wasm_SDK.json` sets the minimum, the main version and the maximum all to `6.0.10`, so no
+  other version is accepted.
 - Python 3 for the tools in `Engine/Platforms/Wasm/Build/Tools`. The engine's own
   `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works, and the commands in this guide use it, so no Python on
   `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/Mac/bin/python3` or
@@ -169,6 +174,12 @@ Setting `WASM_EMSDK_ROOT` or `EMSDK` also turns off the AutoSDK setup script, so
 The SDK counts as valid only if `<emsdk>\upstream\emscripten\emscripten-version.txt` reads `6.0.10` and the `em++`
 launcher is in `<emsdk>\upstream\emscripten` (`<emsdk>/upstream/emscripten/...` on Mac and Linux).
 
+Without a valid SDK nothing builds or cooks for the web, content-only projects included: UnrealBuildTool stops a Wasm
+build with `Platform Wasm is not a valid platform to build. SDK validation failed`, and UAT stops a content-only
+`BuildCookRun` that builds or cooks at the start (exit code 10): `Wasm: <Name> is a content-only project. Building and
+cooking for the web needs emscripten (emsdk), content-only projects included, and it is not installed` (for a project that
+UnrealBuildTool builds as a temporary target, its reason replaces the first sentence).
+
 ### Verify
 
 ```bat
@@ -198,9 +209,9 @@ or run `emsdk activate 6.0.10 --permanent` in it (on Windows; on Mac and Linux, 
 
 ### Make a project
 
-Preview 1's web needs a C++ project (section 1). Make one from the C++ Third Person template in either of these ways.
-Both name the module, the targets and the template's C++ classes after your project, and write the redirects the
-template's Blueprints need.
+A C++ or a Blueprint template works (section 2). Make a project from the Third Person template in either of these ways.
+For the C++ template both name the module, the targets and the template's C++ classes after your project, and write the
+redirects the template's Blueprints need.
 
 - **In the editor:** start `UnrealEditor` without a project (or use **File > New Project**), pick **Games > Third
   Person**, choose **C++**, and set the folder and the name. On a fresh source sync, build the editor and
@@ -215,9 +226,9 @@ template's Blueprints need.
 
   The last folder of `--out` is the project name: a letter, then letters, digits or `_`, 20 characters at most, and not a
   name the engine already uses (the script says which). `--template` is a folder under `Templates/`: `TP_ThirdPerson` is
-  the C++ Third Person template; `TP_ThirdPersonBP`, the Blueprint one, makes a content-only project, which the web
-  platform refuses to package. The result is `<Folder>\<Name>\<Name>.uproject`, with the targets `<Name>Editor` and
-  `<Name>`.
+  the C++ Third Person template; `TP_ThirdPersonBP`, the Blueprint one, makes a content-only project, which packages for
+  the web as it is. The result is `<Folder>\<Name>\<Name>.uproject`, with the targets
+  `<Name>Editor` and `<Name>` for a C++ template.
 
   | Option | Meaning |
   |---|---|
@@ -348,9 +359,12 @@ Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Path>\<Project>.uproje
   compiles only your project's own modules.
 - Use `-clientconfig=Shipping` for anything public. Development builds are blocked by the deploy tools on purpose,
   because they contain source paths.
-- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first. Preview 1 needs a C++ project for the web:
-  a content-only (Blueprint-only) project needs one C++ class added. Expect a link to take a few minutes and a lot of
-  memory.
+- A C++ project builds `<Project> Wasm <Config>` with UnrealBuildTool first (expect a link to take a few minutes and a lot
+  of memory). A content-only (Blueprint-only) project runs the engine's UnrealGame: UAT stages its `.js` and `.wasm` as
+  `<Project>/Binaries/Wasm/UnrealGame[-Wasm-<Config>].js` and `.wasm`. With an installed engine it builds nothing (UAT
+  stops at the start, exit code 19, naming the receipt, if the engine has no prebuilt UnrealGame for a configuration
+  asked for); with a source engine `-build` builds UnrealGame. A content-only project that enables a code plugin the engine
+  does not enable by default builds its temporary target.
 - Add `-run` to serve the result and open it in a browser. Related switches: `-WasmPort=<n>` (default 8900),
   `-WasmBrowser=Chrome|Edge|Firefox|LocalBrowser`, `-WasmNoBrowser`, `-WasmServeSeconds=<n>`, `-WasmKeepServing` and
   `-WasmNet=none|300mbit|50mbit|10mbit` (network shaping).
@@ -627,8 +641,9 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 
 ## 9. Known limitations
 
-- Preview 1 needs an agent doing the work and a C++ project; a content-only project is not supported for the web in this
-  preview and needs one C++ class added.
+- Preview 1 needs an agent doing the work, and emscripten installed for every project, content-only projects included. A
+  content-only project runs the engine's UnrealGame; one that enables a code plugin the engine does not enable by default
+  gets a temporary game target, and an installed engine compiles it against its precompiled web modules.
 - Firefox runs the forward tier. Chrome on Linux needs the Vulkan switches. Most phones lack the BC textures a default
   cook needs.
 - Memory is 64-bit WebAssembly with a 512 MB initial (the link's default) and a 4 GB maximum heap.

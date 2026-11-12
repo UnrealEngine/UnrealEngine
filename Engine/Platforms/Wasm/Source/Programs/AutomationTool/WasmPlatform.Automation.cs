@@ -53,25 +53,84 @@ public class WasmPlatform : Platform
 	/// on the main path). That held while the web had only Zlib; since Oodle Data was built for the web the packaging settings' Oodle format is the
 	/// default (below), and [/Script/WasmTargetPlatform.WasmTargetSettings] bCompressContainers=False stages them
 	/// uncompressed (as -ForceUncompressed)</summary>
-	/// <summary>A content-only project stops with the reason, instead of failing later in the build or the cook</summary>
-	static void RejectContentOnlyProject(ProjectParams ProjParams)
+	/// <summary>Whether CheckContentOnlyProject ran in this process (PlatformSetupParams, else PreBuildAgenda)</summary>
+	static bool bCheckedContentOnlyProject = false;
+
+	/// <summary>The receipt of the engine's UnrealGame for Wasm: Engine/Binaries/Wasm/UnrealGame.target for Development,
+	/// UnrealGame-Wasm-(Configuration).target for the others (TargetReceipt.GetDefaultPath)</summary>
+	static FileReference EngineGameReceipt(UnrealTargetConfiguration Configuration)
 	{
-		if (ProjParams.RawProjectPath != null && !ProjectHasCode(ProjParams.RawProjectPath))
+		return TargetReceipt.GetDefaultPath(UnrealBuildBase.Unreal.EngineDirectory, "UnrealGame", UnrealTargetPlatform.Wasm, Configuration, null);
+	}
+
+	/// <summary>A project with no code of its own runs the engine's UnrealGame, as on other platforms, or, when UBT gives it a
+	/// temporary target (NativeProjects.IsHybridContentOnlyProject: a code plugin enabled or disabled against the engine's
+	/// defaults, encryption or signing, non-default build settings; that is what sets IsCodeBasedProject for it), builds that.
+	/// The web platform needs the emsdk to build and cook, content-only projects included: a run that builds or cooks without
+	/// it stops here with the reason, instead of failing later in the build or the cook. When nothing builds UnrealGame here (an
+	/// installed engine, -skipbuild or -skipbuildclient) and the stage needs it, a configuration without a receipt stops with the reason</summary>
+	static void CheckContentOnlyProject(ProjectParams ProjParams)
+	{
+		bCheckedContentOnlyProject = true;
+		if (ProjParams.RawProjectPath == null || ProjectHasCode(ProjParams.RawProjectPath))
 		{
-			throw new AutomationException(UnrealBuildBase.ExitCode.Error_CodeUnsupported, "Wasm: {0} is a content-only project. {1}", ProjParams.RawProjectPath.GetFileNameWithoutExtension(), ContentOnlyProjectMessage)
+			return;
+		}
+		string ProjectName = ProjParams.RawProjectPath.GetFileNameWithoutExtension();
+		bool bInstalled = UnrealBuildBase.Unreal.IsEngineInstalled();
+		// As BuildProjectCommand: it builds no client for a content-only project on an installed engine. (-skipcook sets Cook too:
+		// it reuses the cooked data)
+		bool bBuildsClient = ProjParams.Build && ProjParams.HasClientCookedTargets && !ProjParams.SkipBuildClient && !ProjParams.NoClient && !(bInstalled && !ProjParams.IsCodeBasedProject);
+		if ((bBuildsClient || (ProjParams.Cook && !ProjParams.SkipCook)) && !PlatformExports.IsPlatformAvailable(UnrealTargetPlatform.Wasm))
+		{
+			string Reason = null;
+			if (ProjParams.IsCodeBasedProject)
+			{
+				NativeProjects.IsHybridContentOnlyProject(ProjParams.RawProjectPath, out Reason, Log.Logger);
+			}
+			throw new AutomationException(UnrealBuildBase.ExitCode.Error_SDKNotFound, "Wasm: {0} Building and cooking for the web needs emscripten (emsdk), content-only projects included, and it is not installed: set it up (Engine/Platforms/Wasm/Docs/GettingStarted.md).",
+				Reason ?? $"{ProjectName} is a content-only project.")
 				{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
 		}
+		if (ProjParams.IsCodeBasedProject)
+		{
+			return;
+		}
+		// BuildCookRun hands -EnablePlugins to the build and the cook only: a prebuilt UnrealGame that is not rebuilt here lacks
+		// the plugins' code
+		if (!bBuildsClient && Environment.GetCommandLineArgs().Any(x => x.StartsWith("-EnablePlugins=", StringComparison.OrdinalIgnoreCase)))
+		{
+			throw new AutomationException(UnrealBuildBase.ExitCode.Error_CodeUnsupported, "Wasm: {0} is a content-only project, and -EnablePlugins cannot add plugins to the engine's prebuilt UnrealGame, which this run does not build. Enable them in the .uproject instead (UnrealBuildTool then builds the project a temporary target).",
+				ProjectName)
+				{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
+		}
+		// (only a run that stages the client reads the receipt: -skipstage -package packages the stage already there, and -noclient
+		// stages no client)
+		if ((bInstalled || !bBuildsClient) && ProjParams.Stage && !ProjParams.SkipStage && !ProjParams.NoClient)
+		{
+			foreach (UnrealTargetConfiguration Configuration in ProjParams.ClientConfigsToBuild)
+			{
+				FileReference Receipt = EngineGameReceipt(Configuration);
+				if (!FileReference.Exists(Receipt))
+				{
+					throw new AutomationException(UnrealBuildBase.ExitCode.Error_CodeUnsupported, "Wasm: {0} is a content-only project, and {1} is missing (UnrealGame Wasm {2}). {3}",
+						ProjectName, Receipt, Configuration, bInstalled ? ContentOnlyProjectMessage : "Build it first (-build), or use an engine that includes it.")
+						{ OutputFormat = AutomationExceptionOutputFormat.MinimalError };
+				}
+			}
+		}
+		Logger.LogInformation("Wasm: {Project} is a content-only project: it runs {Engine} UnrealGame", ProjectName, bInstalled ? "this engine's prebuilt" : "the engine's");
 	}
 
 	/// <summary>BuildProjectCommand calls this for each platform in its client and server lists, a Wasm client included when -server
-	/// picks another platform's dedicated server (PlatformSetupParams then runs for the server's platform only). Only an agenda that
-	/// builds a Wasm target is checked: a -noclient build keeps Wasm in the list without building it</summary>
+	/// picks another platform's dedicated server (PlatformSetupParams then runs for the server's platform only, so the check runs
+	/// here too). Only an agenda that builds a Wasm target is checked</summary>
 	public override void PreBuildAgenda(UnrealBuild Build, UnrealBuild.BuildAgenda Agenda, ProjectParams Params)
 	{
 		base.PreBuildAgenda(Build, Agenda, Params);
-		if (Agenda != null && Agenda.Targets.Any(x => x.Platform == TargetPlatformType))
+		if (Agenda != null && Agenda.Targets.Any(x => x.Platform == TargetPlatformType) && !bCheckedContentOnlyProject)
 		{
-			RejectContentOnlyProject(Params);
+			CheckContentOnlyProject(Params);
 		}
 	}
 
@@ -79,7 +138,7 @@ public class WasmPlatform : Platform
 	{
 		base.PlatformSetupParams(ref ProjParams);
 		// BuildCookRun calls this before it builds or cooks
-		RejectContentOnlyProject(ProjParams);
+		CheckContentOnlyProject(ProjParams);
 		// ProjectParams declares ForceCompressed but nothing parses -ForceCompressed (the stage
 		// stayed uncompressed): read it here, so the switch the log and BaseWasmGame.ini name works
 		if (!ProjParams.ForceCompressed && Environment.GetCommandLineArgs().Any(x => x.Equals("-ForceCompressed", StringComparison.OrdinalIgnoreCase)))
@@ -108,12 +167,12 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>Why a content-only (Blueprint-only) project cannot be built for the web; the editor's Platforms menu shows the
-	/// same text on its greyed-out Wasm entries (WasmProjectRequirements.h UE::Wasm::ContentOnlyProjectMessage)</summary>
-	const string ContentOnlyProjectMessage = "Web (Wasm) in UE 5.9 Preview 1 needs a C++ project and an engine built with the web libraries. Add a C++ class to the project (Tools > New C++ Class) to use it.";
+	/// <summary>Why a content-only (Blueprint-only) project cannot be packaged for the web with an installed engine that has no
+	/// prebuilt UnrealGame for it</summary>
+	const string ContentOnlyProjectMessage = "A content-only (Blueprint-only) project runs the engine's prebuilt UnrealGame for the web (Engine/Binaries/Wasm), which this engine does not have. Use an engine build that includes it, or add a C++ class to the project (Tools > New C++ Class).";
 
-	/// <summary>Whether the project has code of its own: a module in the .uproject, or a C++ file below Source, the same test as the
-	/// editor's Platforms menu (WasmPlatformEditorModule.cpp IsProjectSupported: GameProjectUtils::ProjectHasCodeFiles or a module). Not ProjectParams.IsCodeBasedProject: that is also true for a
+	/// <summary>Whether the project has code of its own: a module in the .uproject, or a C++ file below Source (as the editor's
+	/// GameProjectUtils::ProjectHasCodeFiles, or a module). Not ProjectParams.IsCodeBasedProject: that is also true for a
 	/// content-only project UAT gives a temporary target (for its plugins or build settings), which still has no code</summary>
 	static bool ProjectHasCode(FileReference ProjectFile)
 	{
