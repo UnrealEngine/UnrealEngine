@@ -48,8 +48,16 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 
 	FString WorldPackageString = World.GetLongPackageName();
 	FText WorldPackageText = FText::FromString(WorldPackageString);
-	FAssetData WorldAsset;
 
+	// Already in the right world.
+	// Checked before querying the asset registry: while its initial search is running, the registry may not know a world that is already loaded (ex: the startup map applying its default bookmark).
+	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+	if (CurrentWorld == World)
+	{
+		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "World {0} was already active"), WorldPackageText));
+	}
+
+	FAssetData WorldAsset;
 	if (IAssetRegistry::GetChecked().TryGetAssetByObjectPath(World.ToSoftObjectPath(), WorldAsset) != UE::AssetRegistry::EExists::Exists)
 	{
 		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetWorldNotFound", "World {0} couldn't be resolved"), WorldPackageText));
@@ -58,13 +66,6 @@ UEditorState::FOperationResult UWorldEditorState::RestoreState() const
 	if (WorldAsset.AssetClassPath != UWorld::StaticClass()->GetClassPathName())
 	{
 		return FOperationResult(FOperationResult::Failure, FText::Format(LOCTEXT("RestoreStateFailure_TargetNotAWorld", "{0} is not a world."), WorldPackageText));
-	}
-
-	// Already in the right world.
-	UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-	if (CurrentWorld == World)
-	{
-		return FOperationResult(FOperationResult::Success, FText::Format(LOCTEXT("RestoreStateSuccess_WorldAlreadyLoaded", "World {0} was already active"), WorldPackageText));
 	}
 
 	// If there are any unsaved changes to the current level, see if the user wants to save those first
