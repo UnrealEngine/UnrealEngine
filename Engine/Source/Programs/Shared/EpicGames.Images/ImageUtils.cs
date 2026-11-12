@@ -42,6 +42,23 @@ public static class ImageUtils
 	}
 
 	/// <summary>
+	/// Reads the pixel size of an image from its header, without decoding the pixels.
+	/// </summary>
+	/// <param name="imagePath">Path to an image in any format SkiaSharp reads.</param>
+	/// <returns>The width and height in pixels.</returns>
+	/// <exception cref="InvalidDataException">The file is missing, unreadable or not an image.</exception>
+	public static (int Width, int Height) GetImageSize(string imagePath)
+	{
+		SkiaSharpNativeLibrary.EnsureResolver();
+		using SKCodec codec = SKCodec.Create(imagePath, out SKCodecResult result);
+		if (result != SKCodecResult.Success)
+		{
+			throw new InvalidDataException($"Unable to read image {imagePath}: {result}");
+		}
+		return (codec.Info.Width, codec.Info.Height);
+	}
+
+	/// <summary>
 	/// Shrinks an image in place to the given width, keeping its aspect ratio and format, if it's wider than that.
 	/// </summary>
 	/// <returns>True if the image was resized</returns>

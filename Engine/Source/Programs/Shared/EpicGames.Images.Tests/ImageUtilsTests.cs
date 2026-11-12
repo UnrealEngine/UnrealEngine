@@ -104,6 +104,25 @@ public sealed class ImageUtilsTests
 	}
 
 	[TestMethod]
+	public void GetImageSizeReadsWidthAndHeight()
+	{
+		string path = GetPath("image.png");
+		TestImages.WritePattern(path, 64, 48);
+
+		Assert.AreEqual((64, 48), ImageUtils.GetImageSize(path));
+	}
+
+	[TestMethod]
+	public void GetImageSizeRejectsMissingAndNonImageFiles()
+	{
+		string text = GetPath("text.png");
+		File.WriteAllText(text, "not an image");
+
+		Assert.ThrowsExactly<InvalidDataException>(() => ImageUtils.GetImageSize(GetPath("missing.png")));
+		Assert.ThrowsExactly<InvalidDataException>(() => ImageUtils.GetImageSize(text));
+	}
+
+	[TestMethod]
 	public void ResizeImageToMaxWidthOnlyShrinksWiderImages()
 	{
 		string path = GetPath("image.png");
