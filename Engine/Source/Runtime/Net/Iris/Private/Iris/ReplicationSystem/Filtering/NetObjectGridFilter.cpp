@@ -55,6 +55,11 @@ void UNetObjectGridFilter::RemoveConnection(uint32 ConnectionId)
 	PerConnectionInfos[ConnectionId] = {};
 }
 
+bool UNetObjectGridFilter::HasFilterProfile(FName ProfileName) const
+{
+	return Config && Config->FilterProfiles.FindByKey(ProfileName) != nullptr;
+}
+
 uint16 UNetObjectGridFilter::GetFrameCountBeforeCulling(FName ProfileName) const
 {
 	uint16 FrameCount = Config->DefaultFrameCountBeforeCulling;

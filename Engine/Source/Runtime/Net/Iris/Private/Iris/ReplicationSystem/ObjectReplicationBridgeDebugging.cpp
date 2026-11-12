@@ -18,6 +18,7 @@
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
+#include "Iris/ReplicationSystem/Filtering/NetObjectGridFilter.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
 
 #include "Iris/ReplicationSystem/Prioritization/ReplicationPrioritization.h"
@@ -483,7 +484,7 @@ void FilterRootObjectArray(TArray<FRootObjectData>& RootObjects, TConstArrayView
 //-----------------------------------------------
 FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfig(
 	TEXT("Net.Iris.PrintDynamicFilterClassConfig"), 
-	TEXT("Prints the dynamic filter configured per class and the filters assigned so far to LogIrisFilterConfig.")
+	TEXT("Prints the dynamic filter config of each class to LogIrisFilterConfig. Classes with their own filter config come first, then classes that took their filter from a super class or the default spatial filter.")
 	TEXT(" OptionalParams: RepSystemId=X IssueDetection SkipBPIssueDetection SkipActorChildIssueDetection"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
@@ -509,7 +510,7 @@ FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfig(
 
 FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfigIssues(
 	TEXT("Net.Iris.PrintDynamicFilterClassConfigIssues"), 
-	TEXT("Prints potential issues with the class filter config. Optional argument SkipBPIssueDetection will ignore blueprint classes. Optional argument SkipActorChildIssueDetection will ignore issues related to classes whose nearest configured super class is Actor."), 
+	TEXT("Prints potential issues with the class filter config, including unknown filter names and profiles. Optional argument SkipBPIssueDetection will ignore blueprint classes. Optional argument SkipActorChildIssueDetection will ignore issues related to classes whose nearest configured super class is Actor."), 
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 {
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
@@ -547,14 +548,25 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 		UE_LOGF(LogIrisFilterConfig, Display, "### Begin Default Dynamic Filter Class Config ###");
 		{
 			TMap<FName, FClassFilterInfo> SortedClassConfig = ClassesWithDynamicFilter;
-
 			SortedClassConfig.KeyStableSort([](FName lhs, FName rhs) { return lhs.Compare(rhs) < 0; });
-			for (auto MapIt = SortedClassConfig.CreateConstIterator(); MapIt; ++MapIt)
-			{
-				const FName ClassName = MapIt.Key();
-				const FClassFilterInfo FilterInfo = MapIt.Value();
 
-				UE_LOGF(LogIrisFilterConfig, Display, "\t%ls -> %ls", *ClassName.ToString(), *RepSystem->GetFilterName(FilterInfo.FilterHandle).ToString());
+			UE_LOGF(LogIrisFilterConfig, Display, "Configured classes:");
+			for (const TPair<FName, FClassFilterInfo>& Pair : SortedClassConfig)
+			{
+				if (Pair.Value.bIsConfigured)
+				{
+					UE_LOGF(LogIrisFilterConfig, Display, "\t%ls -> %ls FilterProfile=%ls ForceEnableOnAllInstances=%ls", *Pair.Key.ToString(), *RepSystem->GetFilterName(Pair.Value.FilterHandle).ToString(),
+						*Pair.Value.FilterProfile.ToString(), Pair.Value.bForceEnable ? TEXT("true") : TEXT("false"));
+				}
+			}
+
+			UE_LOGF(LogIrisFilterConfig, Display, "Classes resolved so far from a configured super class or the default spatial filter rules:");
+			for (const TPair<FName, FClassFilterInfo>& Pair : SortedClassConfig)
+			{
+				if (!Pair.Value.bIsConfigured)
+				{
+					UE_LOGF(LogIrisFilterConfig, Display, "\t%ls -> %ls FilterProfile=%ls", *Pair.Key.ToString(), *RepSystem->GetFilterName(Pair.Value.FilterHandle).ToString(), *Pair.Value.FilterProfile.ToString());
+				}
 			}
 		}
 		UE_LOGF(LogIrisFilterConfig, Display, "### End Default Dynamic Filter Class Config ###");
@@ -569,14 +581,38 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 			// Guard ClassesWithDynamicFilter. We want to use regular functions to validate the setup
 			TGuardValue<TMap<FName, FClassFilterInfo>> GuardClassesWithDynamicFilter(ClassesWithDynamicFilter, TMap<FName, FClassFilterInfo>());
 
-			// Populate ClassesWithDynamicFilter with the user config
-			for (const FObjectReplicationBridgeFilterConfig& FilterConfig : BridgeConfig->GetFilterConfigs())
+			const FName DefaultSpatialFilterNameFromConfig = BridgeConfig->GetDefaultSpatialFilterName();
+			if (!DefaultSpatialFilterNameFromConfig.IsNone() && ReplicationSystem->GetFilterHandle(DefaultSpatialFilterNameFromConfig) == InvalidNetObjectFilterHandle)
 			{
-				FClassFilterInfo FilterInfo;
-				FilterInfo.FilterHandle = ReplicationSystem->GetFilterHandle(FilterConfig.DynamicFilterName);
-				FilterInfo.FilterProfile = FilterConfig.FilterProfile;
-				FilterInfo.bForceEnable = FilterConfig.bForceEnableOnAllInstances;
-				ClassesWithDynamicFilter.Add(FilterConfig.ClassName, FilterInfo);
+				UE_LOGF(LogIrisFilterConfig, Warning, "\tDefaultSpatialFilterName %ls is not a registered filter, so classes without a filter config get no spatial filter.", *DefaultSpatialFilterNameFromConfig.ToString());
+			}
+
+			// Populate ClassesWithDynamicFilter with the user config. A later entry for the same class replaces an earlier one.
+			TConstArrayView<FObjectReplicationBridgeFilterConfig> FilterConfigs = BridgeConfig->GetFilterConfigs();
+			TMap<FName, int32> LastFilterConfigIndexPerClass;
+			for (int32 FilterConfigIndex = 0; FilterConfigIndex < FilterConfigs.Num(); ++FilterConfigIndex)
+			{
+				const FObjectReplicationBridgeFilterConfig& FilterConfig = FilterConfigs[FilterConfigIndex];
+				ClassesWithDynamicFilter.Add(FilterConfig.ClassName, MakeClassFilterInfo(FilterConfig));
+				LastFilterConfigIndexPerClass.Add(FilterConfig.ClassName, FilterConfigIndex);
+			}
+
+			for (const TPair<FName, int32>& Pair : LastFilterConfigIndexPerClass)
+			{
+				const FObjectReplicationBridgeFilterConfig& FilterConfig = FilterConfigs[Pair.Value];
+				const FClassFilterInfo& FilterInfo = ClassesWithDynamicFilter.FindChecked(Pair.Key);
+				if (!FilterConfig.DynamicFilterName.IsNone() && FilterInfo.FilterHandle == InvalidNetObjectFilterHandle)
+				{
+					UE_LOGF(LogIrisFilterConfig, Warning, "\tClass %ls uses DynamicFilterName %ls, which is not a registered filter, so the class gets no dynamic filter.", *FilterConfig.ClassName.ToString(), *FilterConfig.DynamicFilterName.ToString());
+				}
+				else if (!FilterConfig.FilterProfile.IsNone())
+				{
+					const UNetObjectGridFilter* GridFilter = Cast<UNetObjectGridFilter>(RepSystem->GetFilter(FilterConfig.DynamicFilterName));
+					if (GridFilter && !GridFilter->HasFilterProfile(FilterConfig.FilterProfile))
+					{
+						UE_LOGF(LogIrisFilterConfig, Warning, "\tClass %ls uses FilterProfile %ls, which filter %ls does not define in its FilterProfiles.", *FilterConfig.ClassName.ToString(), *FilterConfig.FilterProfile.ToString(), *FilterConfig.DynamicFilterName.ToString());
+					}
+				}
 			}
 
 			// Populate a class tree in order to be able to more easily traverse classes top down and stop validating on subclasses with specific filter configs.

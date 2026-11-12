@@ -28,6 +28,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogIrisFilterConfig, Log, All);
 
 class UProxyBackendNetDriver;
+struct FObjectReplicationBridgeFilterConfig;
 
 namespace FEntityTest
 {
@@ -709,7 +710,11 @@ private:
 		UE::Net::FNetObjectFilterHandle FilterHandle;
 		FName FilterProfile;
 		bool bForceEnable = false;
+		/** True if the entry comes from FilterConfigs or SetClassDynamicFilterConfig. False if GetDynamicFilter cached it from a super class entry or the default spatial filter. */
+		bool bIsConfigured = false;
 	};
+
+	FClassFilterInfo MakeClassFilterInfo(const FObjectReplicationBridgeFilterConfig& FilterConfig) const;
 
 	// Polling
 

@@ -3204,6 +3204,7 @@ void UObjectReplicationBridge::SetClassDynamicFilterConfig(FName ClassPathName, 
 	FilterInfo.FilterHandle = FilterHandle;
 	FilterInfo.FilterProfile = FilterProfile;
 	FilterInfo.bForceEnable = false;
+	FilterInfo.bIsConfigured = true;
 	ClassesWithDynamicFilter.Add(ClassPathName, FilterInfo);
 }
 
@@ -3278,6 +3279,7 @@ UE::Net::FNetObjectFilterHandle UObjectReplicationBridge::GetDynamicFilter(const
 			if (ShouldSubclassUseSameFilterFunction(SuperClass, Class))
 			{
 				FClassFilterInfo FilterInfo = *FilterInfoPtr;
+				FilterInfo.bIsConfigured = false;
 				ClassesWithDynamicFilter.Add(ClassName, FilterInfo);
 
 				const bool bUseFilter = !bRequireForceEnabled || FilterInfo.bForceEnable;
@@ -3306,6 +3308,16 @@ UE::Net::FNetObjectFilterHandle UObjectReplicationBridge::GetDynamicFilter(const
 	FilterInfo.bForceEnable = false;
 	ClassesWithDynamicFilter.Add(ClassName, FilterInfo);
 	return FilterInfo.FilterHandle;
+}
+
+UObjectReplicationBridge::FClassFilterInfo UObjectReplicationBridge::MakeClassFilterInfo(const FObjectReplicationBridgeFilterConfig& FilterConfig) const
+{
+	FClassFilterInfo FilterInfo;
+	FilterInfo.FilterHandle = ReplicationSystem->GetFilterHandle(FilterConfig.DynamicFilterName);
+	FilterInfo.FilterProfile = FilterConfig.FilterProfile;
+	FilterInfo.bForceEnable = FilterConfig.bForceEnableOnAllInstances;
+	FilterInfo.bIsConfigured = true;
+	return FilterInfo;
 }
 
 UE::Net::FNetObjectPrioritizerHandle UObjectReplicationBridge::GetPrioritizer(const UClass* Class, bool bRequireForceEnabled)
@@ -3410,11 +3422,7 @@ void UObjectReplicationBridge::LoadConfig()
 	{
 		for (const FObjectReplicationBridgeFilterConfig& FilterConfig : BridgeConfig->GetFilterConfigs())
 		{
-			FClassFilterInfo FilterInfo;
-			FilterInfo.FilterHandle = ReplicationSystem->GetFilterHandle(FilterConfig.DynamicFilterName);
-			FilterInfo.FilterProfile = FilterConfig.FilterProfile;
-			FilterInfo.bForceEnable = FilterConfig.bForceEnableOnAllInstances;
-			ClassesWithDynamicFilter.Add(FilterConfig.ClassName, FilterInfo);
+			ClassesWithDynamicFilter.Add(FilterConfig.ClassName, MakeClassFilterInfo(FilterConfig));
 		}
 	}
 
