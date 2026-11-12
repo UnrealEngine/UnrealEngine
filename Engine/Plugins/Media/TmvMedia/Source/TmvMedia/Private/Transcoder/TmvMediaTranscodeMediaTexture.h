@@ -17,6 +17,13 @@ class UTmvMediaTranscodeMediaTexture : public UMediaTexture
 	GENERATED_BODY()
 
 public:
+	UTmvMediaTranscodeMediaTexture(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer)
+	{
+		// The frames are encoded from this texture: R11G11B10 would quantize them before the encoder.
+		bForceHighPrecisionOutput = true;
+	}
+
 	/**
 	 * Renders the sample the player last delivered to this texture. Render commands run in order, so the sample is
 	 * rendered before a later call replaces it.
