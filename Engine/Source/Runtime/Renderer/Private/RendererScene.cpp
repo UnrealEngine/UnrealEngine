@@ -2995,6 +2995,12 @@ void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureCompon
 const FReflectionCaptureProxy* FScene::FindClosestReflectionCapture(FVector Position) const
 {
 	checkSlow(IsInParallelRenderingThread());
+	// On the mobile shading path a primitive's cached capture binds that capture's own uniform buffer, whose cubemap is its
+	// encoded HDR cubemap, made only from build data. A capture with neither build data nor that cubemap would bind the black
+	// cube: skip it, as the cube-array path leaves out captures it has no data for, so the primitive takes the next capture
+	// in range or the fallback of primitives outside every capture. Captures with build data are picked as before, and a
+	// built capture edited in the editor loses its build data but keeps its old cubemap.
+	const bool bSkipCapturesWithNothingToShow = GetShadingPath() == EShadingPath::Mobile;
 	float ClosestDistanceSquared = FLT_MAX;
 	int32 ClosestInfluencingCaptureIndex = INDEX_NONE;
 
@@ -3009,6 +3015,12 @@ const FReflectionCaptureProxy* FScene::FindClosestReflectionCapture(FVector Posi
 		// If the Position is inside the InfluenceRadius of a ReflectionCapture
 		if (DistanceSquared <= FMath::Square(ReflectionCapturePositionAndRadius.W))
 		{
+			const FReflectionCaptureProxy* Candidate = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
+			if (bSkipCapturesWithNothingToShow && Candidate->bUsingPreviewCaptureData && !Candidate->EncodedHDRCubemap)
+			{
+				continue;
+			}
+
 			// Choose the closest ReflectionCapture or record the first one found.
 			if (ClosestInfluencingCaptureIndex == INDEX_NONE || DistanceSquared < ClosestDistanceSquared)
 			{
