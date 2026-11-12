@@ -1871,19 +1871,19 @@ private:
 
 	void SetDialogTextInClipboard(HWND HandleWnd)
 	{
-		size_t TextByteCount = Text.GetAllocatedSize();
-		HGLOBAL StrClipboardMemory = GlobalAlloc(GMEM_MOVEABLE, TextByteCount);
+		const SIZE_T NumBytesWithNull = Text.NumBytesWithNull();
+		HGLOBAL StrClipboardMemory = GlobalAlloc(GMEM_MOVEABLE, NumBytesWithNull);
 		if (StrClipboardMemory == nullptr) { return; }
 
 		void* StrTarget = GlobalLock(StrClipboardMemory);
-		if (StrTarget == nullptr) { return; }
-		memcpy(StrTarget, *Text, TextByteCount);
-		((char*)StrTarget)[TextByteCount] = 0;
+		if (StrTarget == nullptr) { GlobalFree(StrClipboardMemory); return; }
+		memcpy(StrTarget, *Text, NumBytesWithNull);
 		GlobalUnlock(StrClipboardMemory);
 
-		if (!OpenClipboard(HandleWnd)) { return; }
-		if (!EmptyClipboard()) { return; }
-		SetClipboardData(CF_UNICODETEXT, StrClipboardMemory);
+		if (!OpenClipboard(HandleWnd)) { GlobalFree(StrClipboardMemory); return; }
+		if (!EmptyClipboard()) { CloseClipboard(); GlobalFree(StrClipboardMemory); return; }
+		// The system owns the memory only if SetClipboardData succeeds.
+		if (SetClipboardData(CF_UNICODETEXT, StrClipboardMemory) == nullptr) { GlobalFree(StrClipboardMemory); }
 		CloseClipboard();
 	}
 
