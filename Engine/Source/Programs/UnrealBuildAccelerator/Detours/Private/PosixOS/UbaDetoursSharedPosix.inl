@@ -1074,7 +1074,7 @@ namespace uba
 		StringBuffer<> dirPath;
 		if (!FixPath(dirPath, path))
 		{
-			int res = trueMkdir(path, mode);
+			int res = trueMkdir(error, path, mode);
 			DEBUG_LOG_TRUE(funcName, "(NODETOUR) %s -> %i", path, res);
 			return res;
 		}
@@ -1083,7 +1083,7 @@ namespace uba
 		DevirtualizePath(dirPath);
 		if (!CanDetour2(dirPath) || (dirPath.count == 1 && dirPath[0] == '/'))
 		{
-			int res = trueMkdir(path, mode);
+			int res = trueMkdir(error, path, mode);
 			DEBUG_LOG_TRUE(funcName, "(NODETOUR) %s -> %i", path, res);
 			return res;
 		}
@@ -2166,8 +2166,7 @@ namespace uba
 		if (!resolved)
 			return Real_mkdirat(errno, dirfd, path, mode);
 		int err = 0;
-		int rc = Shared_mkdir(funcName, resolved, mode, err,
-			[](const char* p, unsigned int m) { return Real_mkdir(errno, p, m); });
+		int rc = Shared_mkdir(funcName, resolved, mode, err, Real_mkdir);
 		if (rc != 0 && err) errno = err;
 		return rc;
 	}

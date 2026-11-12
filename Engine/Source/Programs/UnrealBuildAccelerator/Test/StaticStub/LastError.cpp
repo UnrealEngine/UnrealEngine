@@ -6,6 +6,7 @@
 #include "UbaFileMapping.h"
 #include "UbaPlatform.h"
 #include "UbaLinuxRawSyscall.h"
+#include "PosixOS/UbaDetoursSharedPosix.h"
 #include <asm/unistd.h>
 #include <errno.h>
 
@@ -69,6 +70,18 @@ extern "C" int UbaStaticStubTestMain()
 	CHECK(status == 0 && GetLastError() == EACCES);
 	CHECK(RawSyscall3(__NR_munmap, address, size, 0) == 0);
 	CHECK(RawSyscall1(__NR_close, fd) == 0);
+
+	InitSharedVariables();
+	g_isDetouring = true;
+	const char* mkdirPaths[] = { "", "/", "/proc/self/status/child" };
+	const int mkdirErrors[] = { ENOENT, EEXIST, ENOTDIR };
+	for (u32 i = 0; i != sizeof_array(mkdirPaths); ++i)
+	{
+		int error = 0;
+		errno = EACCES;
+		CHECK(Shared_mkdir("mkdir", mkdirPaths[i], 0700, error, Real_mkdir) == -1);
+		CHECK(error == mkdirErrors[i] && errno == EACCES);
+	}
 	return 0;
 }
 

@@ -615,7 +615,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 {
 	UBA_INIT_DETOUR(mkdir, path, mode);
 	int err = 0;
-	int rc = Shared_mkdir("mkdir", path, mode, err, [](const char* p, mode_t m) { return Real_mkdir(errno,p, m); });
+	int rc = Shared_mkdir("mkdir", path, mode, err, Real_mkdir);
 	if (rc == -1 && err)
 		errno = err;
 	return rc;
@@ -628,7 +628,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdirat)(int dirfd, const char* path, mode_t mode)
 	if (const char* resolved = ResolvePath(dirfd, path, temp))
 	{
 		int err = 0;
-		int rc = Shared_mkdir("mkdirat", resolved, mode, err, [](const char* p, mode_t m) { return Real_mkdir(errno,p, m); });
+		int rc = Shared_mkdir("mkdirat", resolved, mode, err, Real_mkdir);
 		if (rc == -1 && err)
 			errno = err;
 		return rc;
@@ -733,7 +733,7 @@ static int Shared_mount(const char* source, const char* target, const char* fsty
 
 		// Must go through Shared_mkdir so DIRTABLE records it — TRUE_WRAPPER(mkdir) leaves subsequent DIRTABLE-routed opens of phys ENOENT.
 		int mkdirErr = 0;
-		int rc = Shared_mkdir("mount(tmpfs)/mkdir", phys.data, 0700, mkdirErr, [](const char* p, mode_t m) { return Real_mkdir(errno,p, m); });
+		int rc = Shared_mkdir("mount(tmpfs)/mkdir", phys.data, 0700, mkdirErr, Real_mkdir);
 		(void)rc;
 
 		bool ok = AddVfsEntry(StringView(tgtAbs.data, tgtAbs.count), StringView(phys.data, phys.count));
@@ -3513,7 +3513,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 		if (const char* resolved = ResolvePath(dirfd, pathname, temp))
 		{
 			int err = 0;
-			int rc = Shared_mkdir("syscall.mkdirat", resolved, mode, err, [](const char* p, mode_t m) { return Real_mkdir(errno,p, m); });
+			int rc = Shared_mkdir("syscall.mkdirat", resolved, mode, err, Real_mkdir);
 			if (rc == -1 && err)
 				errno = err;
 			return rc;
