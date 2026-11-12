@@ -3,14 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "UAFSimpleTransitionNode.h"
 #include "UAF/AnimOps/UAFBlendTwoPerValueAnimOp.h"
+#include "UAF/BlendProfile/UAFBlendProfile.h"
 
 #include "UAFBlendProfileTransitionNode.generated.h"
 
 #define UE_API UAFANIMNODE_API
-
-class UUAFBlendProfile;
 
 namespace UE::UAF
 {
@@ -26,8 +26,9 @@ namespace UE::UAF
 	{
 		GENERATED_BODY()
 
+		/** Blend profile that scales the blend time per bone. A value that does not resolve to a blend profile gives a simple transition. */
 		UPROPERTY(EditAnywhere, Category = Properties)
-		TObjectPtr<UUAFBlendProfile> BlendProfile;
+		FBindableObject BlendProfile = FBindableObject(UUAFBlendProfile::StaticClass());
 
 		// FUAFTransitionNodeData impl
 		virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const override;
@@ -44,6 +45,9 @@ namespace UE::UAF
 			TNonNullPtr<UUAFBlendProfile> InBlendProfile,
 			float InBaseDuration,
 			EAlphaBlendOption InBlendOption);
+
+		/** Reports the blend profile to GC, because a variable binding can supply it and then no asset keeps it alive. */
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
