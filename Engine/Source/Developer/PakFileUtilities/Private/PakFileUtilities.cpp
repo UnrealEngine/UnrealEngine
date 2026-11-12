@@ -1291,10 +1291,10 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FString>& NonOptionArguments, TArray<FPakInputPair>& Entries, FPakCommandLineParameters& CmdLineParameters)
 {
 	FString ResponseFile;
-	if (FParse::Value(CmdLine, TEXT("-create="), ResponseFile))
+	if (FParse::Value(CmdLine, TEXT("-create="), ResponseFile, false))
 	{
-		CmdLineParameters.GeneratePatch = FParse::Value(CmdLine, TEXT("-generatepatch="), CmdLineParameters.SourcePatchPakFilename);
-		FParse::Value(CmdLine, TEXT("-outputchangedfiles="), CmdLineParameters.ChangedFilesOutputFilename);
+		CmdLineParameters.GeneratePatch = FParse::Value(CmdLine, TEXT("-generatepatch="), CmdLineParameters.SourcePatchPakFilename, false);
+		FParse::Value(CmdLine, TEXT("-outputchangedfiles="), CmdLineParameters.ChangedFilesOutputFilename, false);
 
 		bool bCompress = FParse::Param(CmdLine, TEXT("compress"));
 		if ( bCompress )
@@ -1310,14 +1310,14 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 		if (ResponseFile.EndsWith(TEXT(".pak"), ESearchCase::IgnoreCase) && CmdLineParameters.GeneratePatch)
 		{
 			FString OutputPath;
-			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath) == false)
+			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath, false) == false)
 			{
 				UE_LOGF(LogPakFile, Error, "-extractedpaktemp= not specified.  Required when specifying pak file as the response file.");
 			}
 
 			FString ExtractedPakKeysFile;
 			FKeyChain ExtractedPakKeys;
-			if ( FParse::Value(CmdLine, TEXT("extractedpakcryptokeys="), ExtractedPakKeysFile) )
+			if ( FParse::Value(CmdLine, TEXT("extractedpakcryptokeys="), ExtractedPakKeysFile, false) )
 			{
 				KeyChainUtilities::LoadKeyChainFromFile(ExtractedPakKeysFile, ExtractedPakKeys);
 				KeyChainUtilities::ApplyEncryptionKeys(ExtractedPakKeys);
@@ -1785,7 +1785,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 
 	// First, try and parse the keys from a supplied crypto key cache file
 	FString CryptoKeysCacheFilename;
-	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename, false))
 	{
 		UE_LOGF(LogPakFile, Display, "Parsing crypto keys from a crypto key cache file");
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, OutCryptoSettings);
@@ -6294,7 +6294,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	TArray<FString> CreatePakCommandsList;
 	{
 		FString CreateMultipleCommandListPath;
-		if (FParse::Value(CmdLine, TEXT("-CreateMultiple="), CreateMultipleCommandListPath))
+		if (FParse::Value(CmdLine, TEXT("-CreateMultiple="), CreateMultipleCommandListPath, false))
 		{
 			if (!FFileHelper::LoadFileToStringArray(CreatePakCommandsList, *CreateMultipleCommandListPath))
 			{
@@ -6358,7 +6358,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		FString PatchReferenceCryptoKeysFilename;
 		FKeyChain PatchKeyChain;
 
-		if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename))
+		if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename, false))
 		{
 			KeyChainUtilities::LoadKeyChainFromFile(PatchReferenceCryptoKeysFilename, PatchKeyChain);
 			KeyChainUtilities::ApplyEncryptionKeys(PatchKeyChain);
@@ -6416,7 +6416,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			if (CmdLineParameters.GeneratePatch)
 			{
 				FString TempOutputPath;
-				if (!FParse::Value(*CreatePakCommand, TEXT("TempFiles="), TempOutputPath))
+				if (!FParse::Value(*CreatePakCommand, TEXT("TempFiles="), TempOutputPath, false))
 				{
 					TempOutputPath = FPaths::GetPath(PakFilename) / FString(TEXT("TempFiles"));
 				}

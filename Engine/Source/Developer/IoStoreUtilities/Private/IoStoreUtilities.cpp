@@ -637,7 +637,7 @@ public:
 
 	// First, try and parse the keys from a supplied crypto key cache file
 	FString CryptoKeysCacheFilename;
-	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename))
+	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename, false))
 	{
 		if(IFileManager::Get().FileExists(*CryptoKeysCacheFilename))
 		{
@@ -10153,12 +10153,12 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 		{
 			FContainerSourceSpec& ContainerSpec = Arguments.Containers.AddDefaulted_GetRef();
 
-			if (FParse::Value(*Command, TEXT("Output="), ContainerSpec.OutputPath))
+			if (FParse::Value(*Command, TEXT("Output="), ContainerSpec.OutputPath, false))
 			{
 				ContainerSpec.OutputPath = FPaths::ChangeExtension(ContainerSpec.OutputPath, TEXT(""));
 			}
 			ContainerSpec.bOnDemand = FParse::Param(*Command, TEXT("OnDemand"));
-			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath);
+			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath, false);
 
 			FParse::Value(*Command, TEXT("StageLooseFileRootPath="), ContainerSpec.StageLooseFileRootPath);
 
@@ -10185,7 +10185,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 			FParse::Value(*Command, TEXT("PatchTarget="), ContainerSpec.PatchTargetFile);
 
 			FString ResponseFilePath;
-			if (FParse::Value(*Command, TEXT("ResponseFile="), ResponseFilePath))
+			if (FParse::Value(*Command, TEXT("ResponseFile="), ResponseFilePath, false))
 			{
 				if (!ParsePakResponseFile(*ResponseFilePath, ContainerSpec.SourceFiles))
 				{
@@ -10210,7 +10210,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 	WriterSettings.bEnableFileRegions = Arguments.bFileRegions;
 
 	FString PatchReferenceCryptoKeysFilename;
-	if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename))
+	if (FParse::Value(FCommandLine::Get(), TEXT("PatchCryptoKeys="), PatchReferenceCryptoKeysFilename, false))
 	{
 		KeyChainUtilities::LoadKeyChainFromFile(PatchReferenceCryptoKeysFilename, Arguments.PatchKeyChain);
 	}
