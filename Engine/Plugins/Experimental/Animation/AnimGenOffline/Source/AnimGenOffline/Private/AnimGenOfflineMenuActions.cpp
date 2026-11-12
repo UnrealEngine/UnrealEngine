@@ -257,6 +257,7 @@ namespace UE::AnimGenOffline
 		TSharedPtr<FAnimGenOfflinePreparedCharacter> PreparedCharacter;
 		TOptional<FSoftObjectPath> ResolvedRig;
 		TStrongObjectPtr<UObject> RigAsset;
+		FText RigFallbackReason;
 		TSharedPtr<FCharacterAdditionNotification> Progress;
 		bool bRigLoadAnnounced = false;
 		bool bReadyToSetup = false;
@@ -385,6 +386,16 @@ namespace UE::AnimGenOffline
 						LOCTEXT("CharacterRigLoadFailedDetail", "The character was added, but the selected Control Rig could not be loaded."));
 					return false;
 				}
+
+				// The dialog can confirm before it has checked the rig, or check it against another sequence.
+				// Auto therefore falls back to FK bone controls here when this sequence refuses the rig.
+				FText ReferenceError;
+				if (Settings.RigSelection == EAnimGenOfflineRigSelection::Auto &&
+					!FAnimGenOfflineControlRigAuthoring::IsRigReferenceAllowed(LevelSequence, RigPath, ReferenceError))
+				{
+					RigFallbackReason = ReferenceError;
+					ResolvedRig.GetValue().Reset();
+				}
 				RigAsset.Reset(RigPath.ResolveObject());
 				if (!bReadyToSetup)
 				{
@@ -399,7 +410,9 @@ namespace UE::AnimGenOffline
 				if (FAnimGenOfflineControlRigAuthoring::Setup(*PinnedSequencer, Binding, RigPath, Error, true, false))
 				{
 					bSucceeded = true;
-					Progress->Finish(SNotificationItem::CS_Success, LOCTEXT("CharacterAdditionReady", "Character and Sequencer tracks are ready."));
+					Progress->Finish(SNotificationItem::CS_Success, RigFallbackReason.IsEmpty()
+						? LOCTEXT("CharacterAdditionReady", "Character and Sequencer tracks are ready.")
+						: FText::Format(LOCTEXT("CharacterAdditionReadyFKFallback", "Character and Sequencer tracks are ready. {0} Auto used FK bone controls."), RigFallbackReason));
 					return false;
 				}
 			}

@@ -347,34 +347,16 @@ namespace UE::AnimGenOffline
 			{
 				return false;
 			}
-			if (bMuteGeneratorTracks)
+
+			// Both pose sources share one sampler, which evaluates attach parents such as a spline rail at
+			// every frame. A rail only moves the actor when it ticks, so a plain actor read returns one stale frame.
+			SampleActorTransforms(Actor, Sequencer, FrameRate, FrameNumbers, OutTransforms, bMuteGeneratorTracks);
+			if (OutTransforms.Num() != FrameNumbers.Num())
 			{
-				SampleActorTransforms(Actor, Sequencer, FrameRate, FrameNumbers, OutTransforms);
-				return OutTransforms.Num() == FrameNumbers.Num();
-			}
-			UWorld* World = GetSequencerWorld(Sequencer);
-			if (!World)
-			{
+				OutError = LOCTEXT("CharacterMissingAtSampledFrame", "The character is not spawned at every sampled frame.");
 				return false;
 			}
-			OutTransforms.Init(FTransform::Identity, FrameNumbers.Num());
-			bool bSucceeded = true;
-			MovieSceneToolHelpers::RunSequencerTask(&Sequencer, World, FrameNumbers,
-				[&Section, &Sequencer, &OutTransforms, &bSucceeded](int32 FrameIndex)
-				{
-					AActor* SampleActor = FindActorForSection(Section, Sequencer);
-					if (!SampleActor)
-					{
-						bSucceeded = false;
-						return;
-					}
-					OutTransforms[FrameIndex] = SampleActor->GetActorTransform();
-				});
-			if (!bSucceeded)
-			{
-				OutTransforms.Reset();
-			}
-			return bSucceeded;
+			return true;
 		}
 		return SampleCharacter(Section, Sequencer, FrameNumbers, OutTransforms, nullptr, nullptr, bMuteGeneratorTracks, OutError);
 	}

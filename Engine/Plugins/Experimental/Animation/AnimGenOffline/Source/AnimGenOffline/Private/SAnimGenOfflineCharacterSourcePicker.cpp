@@ -20,6 +20,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/UObjectGlobals.h"
 #include "PropertyCustomizationHelpers.h"
+#include "DetailLayoutBuilder.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -642,7 +643,8 @@ namespace UE::AnimGenOffline
 		else if (IsCharacterSourceReady() && Options.bSetupLayeredControlRig && bCharacterRigResolved &&
 			Options.RigSelection == EAnimGenOfflineRigSelection::Auto && ResolvedControlRigAssetPath.IsNull())
 		{
-			RigWarning = LOCTEXT("FKFallbackWarning", "Warning: Auto will use FK bone controls because no compatible character Control Rig was found. Select Manual Asset for a rig with IK controls.");
+			RigWarning = !RefusedControlRigWarning.IsEmpty() ? RefusedControlRigWarning :
+				LOCTEXT("FKFallbackWarning", "Warning: Auto will use FK bone controls because no compatible character Control Rig was found. Select Manual Asset for a rig with IK controls.");
 		}
 		if (SelectedClass.IsValid() && bRetargetersValidated && RetargeterValidationState == ECharacterValidationState::Unverified && !RetargeterValidationDetail.IsEmpty())
 		{
@@ -662,7 +664,8 @@ namespace UE::AnimGenOffline
 					.OnGetMenuContent(this, &SAnimGenOfflineAddCharacterDialog::MakeCharacterSourceMenu)
 					.ButtonContent()
 					[
-						SNew(STextBlock).Text(this, &SAnimGenOfflineAddCharacterDialog::GetCharacterSourceModeText)
+						SNew(STextBlock).Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text(this, &SAnimGenOfflineAddCharacterDialog::GetCharacterSourceModeText)
 					])
 			]
 			+ SVerticalBox::Slot().AutoHeight()
@@ -693,7 +696,8 @@ namespace UE::AnimGenOffline
 					MakeDetailsRow(LOCTEXT("AnimationTarget", "Animation Target"), SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(STextBlock).Text(this, &SAnimGenOfflineAddCharacterDialog::GetAnimationTargetText)
+							SNew(STextBlock).Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text(this, &SAnimGenOfflineAddCharacterDialog::GetAnimationTargetText)
 							.Visibility_Lambda([this]()
 							{
 								return CharacterMeshChoices.Num() == 1 && !HasMissingAnimationTarget() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -706,7 +710,8 @@ namespace UE::AnimGenOffline
 							.Visibility(this, &SAnimGenOfflineAddCharacterDialog::GetAnimationTargetPickerVisibility)
 							.OnGenerateWidget_Lambda([](TSharedPtr<FAnimGenOfflineCharacterMeshChoice> Choice)
 							{
-								return SNew(STextBlock).Text(Choice ? Choice->Label : FText::GetEmpty()).ToolTipText(Choice ? Choice->Error : FText::GetEmpty());
+								return SNew(STextBlock).Font(IDetailLayoutBuilder::GetDetailFont())
+									.Text(Choice ? Choice->Label : FText::GetEmpty()).ToolTipText(Choice ? Choice->Error : FText::GetEmpty());
 							})
 							.OnSelectionChanged_Lambda([this](TSharedPtr<FAnimGenOfflineCharacterMeshChoice> Choice, ESelectInfo::Type SelectInfo)
 							{
@@ -718,7 +723,8 @@ namespace UE::AnimGenOffline
 								}
 							})
 							[
-								SNew(STextBlock).Text(this, &SAnimGenOfflineAddCharacterDialog::GetAnimationTargetText)
+								SNew(STextBlock).Font(IDetailLayoutBuilder::GetDetailFont())
+								.Text(this, &SAnimGenOfflineAddCharacterDialog::GetAnimationTargetText)
 							]
 						])
 				]

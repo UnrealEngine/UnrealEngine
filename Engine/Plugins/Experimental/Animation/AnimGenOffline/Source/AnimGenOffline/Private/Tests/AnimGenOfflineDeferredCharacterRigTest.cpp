@@ -6,11 +6,18 @@
 #include "SAnimGenOfflineAddCharacterDialog.h"
 #include "Tests/AnimGenOfflineTestFixtures.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
+#include "ControlRig.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
+#include "Rigs/FKControlRig.h"
+#include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
@@ -169,6 +176,141 @@ namespace UE::AnimGenOffline::Tests
 		}));
 		return true;
 	}
+
+	// Refuses one Control Rig package, so the deferred fallback does not depend on any project's reference rules.
+	class FAnimGenOfflineRefuseRigReferenceFilter final : public IAssetReferenceFilter
+	{
+	public:
+		explicit FAnimGenOfflineRefuseRigReferenceFilter(FName InRefusedPackageName)
+			: RefusedPackageName(InRefusedPackageName)
+		{
+		}
+
+		virtual bool PassesFilter(const FAssetData& AssetData, FText* OutOptionalFailureReason = nullptr) const override
+		{
+			if (AssetData.PackageName != RefusedPackageName)
+			{
+				return true;
+			}
+			if (OutOptionalFailureReason != nullptr)
+			{
+				*OutOptionalFailureReason = FText::FromString(TEXT("Refused by the test filter"));
+			}
+			return false;
+		}
+
+	private:
+		FName RefusedPackageName;
+	};
+
+	// 1. Add a character whose Auto rig is already resolved, then make the editor refuse that Control Rig.
+	// 2. Wait for the deferred setup and verify it installs FK bone controls instead of failing on the refused rig.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineDeferredRefusedRigFallbackTest,
+		"Animation.AnimGenOffline.Core.Sequencer.DeferredRefusedRigFallsBackToFK",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineDeferredRefusedRigFallbackTest::RunTest(const FString& Parameters)
+	{
+		struct FState
+		{
+			TSharedPtr<FAnimGenOfflineTestLevelSequence> Sequence;
+			FAnimGenOfflineEditorHelpers::FAnimGenOfflineCreateCharacterOutput Creation;
+			UEditorEngine::FOnMakeAssetReferenceFilter PreviousFilter;
+			TStrongObjectPtr<UObject> RigGuard;
+			TSharedPtr<SNotificationItem> Notification;
+			double SetupStart = 0.0;
+			bool bCreated = false;
+			bool bFilterInstalled = false;
+
+			~FState()
+			{
+				FAnimGenOfflineMenuActions::CancelPendingCharacterRigSetups();
+				if (bFilterInstalled && GEditor != nullptr)
+				{
+					GEditor->OnMakeAssetReferenceFilter() = PreviousFilter;
+				}
+			}
+		};
+		const TSharedRef<FState> State = MakeShared<FState>();
+		State->Sequence = MakeShared<FAnimGenOfflineTestLevelSequence>(TEXT("LS_DeferredRefusedRig"));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+		{
+			const TSharedPtr<FAnimGenOfflineTestLevelSequence> Sequence = State->Sequence;
+			UEditorEngine* Editor = GEditor;
+			if (!Sequence || !Sequence->IsOpen() || Editor == nullptr)
+			{
+				AddError(TEXT("The refused rig fallback requires the editor and an open test sequence."));
+				return true;
+			}
+			const FSoftObjectPath MeshPath(TestAssetPaths::MannyMesh);
+			const FSoftObjectPath RigPath(TestAssetPaths::MannequinBodyControlRig);
+			USkeletalMesh* Mesh = Cast<USkeletalMesh>(MeshPath.TryLoad());
+			State->RigGuard.Reset(RigPath.TryLoad());
+			if (!Mesh || !State->RigGuard.IsValid())
+			{
+				AddError(TEXT("The refused rig fallback requires a loaded mesh and Control Rig."));
+				return true;
+			}
+			FSkinnedAssetCompilingManager::Get().FinishCompilation({Mesh});
+			FAnimGenOfflineAddCharacterOptions Options;
+			Options.SkeletalMeshPath = MeshPath;
+			Options.RigSelection = EAnimGenOfflineRigSelection::Auto;
+			Options.ResolvedControlRigAssetPath = RigPath;
+			Options.bSetupLayeredControlRig = true;
+			Options.bDeferControlRigSetup = true;
+			Options.bCreateSpline = false;
+			Options.bAddTransformTrack = false;
+			State->bCreated = FAnimGenOfflineMenuActions::AddCharacter(Options, State->Creation);
+			if (!TestTrue(TEXT("The character is created before rig setup"), State->bCreated && State->Creation.IsValid()))
+			{
+				return true;
+			}
+			TArray<TSharedPtr<SNotificationItem>> Notifications;
+			FAnimGenOfflineMenuActions::GetPendingCharacterNotifications(Notifications);
+			State->Notification = Notifications.IsEmpty() ? nullptr : Notifications[0];
+
+			// The filter goes in after creation, so it only meets the rig setup that is still pending.
+			State->PreviousFilter = Editor->OnMakeAssetReferenceFilter();
+			State->bFilterInstalled = true;
+			const FName RefusedPackageName = RigPath.GetLongPackageFName();
+			Editor->OnMakeAssetReferenceFilter().BindLambda([RefusedPackageName](const FAssetReferenceFilterContext& Context) -> TSharedPtr<IAssetReferenceFilter>
+			{
+				return MakeShared<FAnimGenOfflineRefuseRigReferenceFilter>(RefusedPackageName);
+			});
+			State->SetupStart = FPlatformTime::Seconds();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+		{
+			const TSharedPtr<FAnimGenOfflineTestLevelSequence> Sequence = State->Sequence;
+			const TSharedPtr<ISequencer> Sequencer = Sequence ? Sequence->GetSequencer() : nullptr;
+			if (!State->bCreated || !Sequencer)
+			{
+				State->Sequence.Reset();
+				return true;
+			}
+			const UMovieSceneControlRigParameterTrack* Track = FAnimGenOfflineControlRigAuthoring::FindTrack(*Sequencer, State->Creation.MainActorBinding);
+			if (Track == nullptr && FAnimGenOfflineMenuActions::GetNumPendingCharacterTasks() > 0 &&
+				FPlatformTime::Seconds() - State->SetupStart < 30.0)
+			{
+				return false;
+			}
+			TestNotNull(TEXT("Deferred setup installs a rig track despite the refused Control Rig"), Track);
+			if (Track != nullptr)
+			{
+				const UControlRig* Rig = Track->GetControlRig();
+				TestTrue(TEXT("Auto falls back to FK bone controls"), Rig != nullptr && Rig->IsA<UFKControlRig>());
+			}
+			if (State->Notification)
+			{
+				TestEqual(TEXT("The fallback completes the toast as a success"), State->Notification->GetCompletionState(), SNotificationItem::CS_Success);
+			}
+			State->Sequence.Reset();
+			return true;
+		}));
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineCharacterCreationSkipsDefaultRigTest,
 		"Animation.AnimGenOffline.Core.Performance.CharacterCreationSkipsDefaultRig",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::PerfFilter)

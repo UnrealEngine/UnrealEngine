@@ -7,7 +7,9 @@
 #include "AnimGenOfflineCharacterFavoriteAsset.h"
 #include "AnimGenOfflineCharacterFavoriteStore.h"
 #include "AnimGenOfflineCharacterRigSelection.h"
+#include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflinePoseGenerator.h"
+#include "ISequencer.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineRetargeting.h"
 #include "Animation/Skeleton.h"
@@ -1174,6 +1176,8 @@ namespace UE::AnimGenOffline
 					? LOCTEXT("AutomaticFKFallback", "No compatible character Control Rig was found. Auto will use FK bone controls. FK supports Backwards Solve. Select Manual Asset for a character rig with IK controls.")
 					: LOCTEXT("ExplicitFKControls", "FK bone controls support Backwards Solve. Select Manual Asset for a character rig with IK controls.");
 			}
+			const TSharedPtr<ISequencer> Sequencer = FAnimGenOfflineEditorHelpers::GetLevelEditorSequencer();
+			ApplyControlRigReferenceRules(Sequencer.IsValid() ? Sequencer->GetFocusedMovieSceneSequence() : nullptr);
 			InitializationStage = EInitializationStage::LoadRetargeters;
 			break;
 		}

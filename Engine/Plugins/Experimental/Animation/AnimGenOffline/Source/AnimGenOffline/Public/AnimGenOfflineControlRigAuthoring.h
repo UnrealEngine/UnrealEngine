@@ -18,6 +18,7 @@ class URigHierarchy;
 class USkeletalMesh;
 class UAnimGenOfflineGeneratorSection;
 class UMovieSceneControlRigParameterTrack;
+class UMovieSceneSequence;
 class UMovieSceneTrack;
 struct FGuid;
 struct FSoftObjectPath;
@@ -114,6 +115,9 @@ namespace UE::AnimGenOffline
 		// Switches the pose and actor transform sources without changing authored keys, defaults, or section activation.
 		static bool SetEditing(ISequencer& Sequencer, const FGuid& Binding, bool bEditing);
 		static bool ValidateRigForMesh(const FSoftObjectPath& RigPath, USkeletalMesh& Mesh, FText& OutError);
+		// Project asset reference rules can forbid a sequence from using a rig, which the engine enforces when the
+		// rig track is added. Empty and unloaded rigs pass here.
+		static bool IsRigReferenceAllowed(const UMovieSceneSequence* Sequence, const FSoftObjectPath& RigPath, FText& OutError);
 		static bool AdoptTrack(ISequencer& Sequencer, const FGuid& Binding, UMovieSceneControlRigParameterTrack& Track, FText& OutError);
 		// Compatibility checks are optional when accepting an explicitly selected or already resolved character rig.
 		static bool Setup(ISequencer& Sequencer, const FGuid& Binding, const FSoftObjectPath& RigPath,
