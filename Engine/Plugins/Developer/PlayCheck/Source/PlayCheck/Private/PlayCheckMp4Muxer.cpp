@@ -210,6 +210,13 @@ bool FPlayCheckMp4Muxer::CreateWriter(const uint8* const KeyframeData, const int
 	MP4_MUX_CHECK_HR(MFSetAttributeSize(MediaType, MF_MT_FRAME_SIZE, static_cast<UINT32>(StreamWidth), static_cast<UINT32>(StreamHeight)));
 	MP4_MUX_CHECK_HR(MFSetAttributeRatio(MediaType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
 	MP4_MUX_CHECK_HR(MediaType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
+	// The container's colour box says what NVENC converted with, which its stream does not: BT.601 within 768x576, BT.709 above.
+	// BT.601 goes with SMPTE 170M primaries, since Media Foundation's decoder takes the matrix from the primaries.
+	const bool bBt601 = StreamWidth <= 768 && StreamHeight <= 576;
+	MP4_MUX_CHECK_HR(MediaType->SetUINT32(MF_MT_VIDEO_PRIMARIES, bBt601 ? MFVideoPrimaries_SMPTE170M : MFVideoPrimaries_BT709));
+	MP4_MUX_CHECK_HR(MediaType->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_sRGB));
+	MP4_MUX_CHECK_HR(MediaType->SetUINT32(MF_MT_YUV_MATRIX, bBt601 ? MFVideoTransferMatrix_BT601 : MFVideoTransferMatrix_BT709));
+	MP4_MUX_CHECK_HR(MediaType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235));
 	MP4_MUX_CHECK_HR(MediaType->SetBlob(MF_MT_MPEG_SEQUENCE_HEADER, SequenceHeader.GetData(), static_cast<UINT32>(SequenceHeader.Num())));
 
 	MP4_MUX_CHECK_HR(MFCreateFMPEG4MediaSink(Impl->ByteStream, MediaType, nullptr, Impl->Sink.GetInitReference()));

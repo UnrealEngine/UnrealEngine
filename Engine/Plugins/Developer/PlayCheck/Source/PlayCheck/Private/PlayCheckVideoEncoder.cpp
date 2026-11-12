@@ -22,6 +22,15 @@
 #include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
 #include "Video/Resources/VideoResourceRHI.h"
 #include "Video/VideoEncoder.h"
+#if AVCODECS_USE_D3D
+#include "Video/Resources/D3D/VideoResourceD3D.h"
+#endif
+#if AVCODECS_USE_VULKAN
+#include "Video/Resources/Vulkan/VideoResourceVulkan.h"
+#endif
+#if AVCODECS_USE_METAL
+#include "Video/Resources/Metal/VideoResourceMetal.h"
+#endif
 #include <atomic>
 
 #if !UE_BUILD_SHIPPING
@@ -39,6 +48,22 @@ namespace
 {
 	// How long the worker waits for a frame's copy before it encodes the frame anyway.
 	constexpr double PlayCheckCopyFenceTimeoutSeconds = 1.0;
+
+	// Built as USimpleVideoEncoder::Open builds it: AVCodecs' Default preset with the size, rate and bitrates set.
+	FVideoEncoderConfigH264 MakePlayCheckH264Config(const FPlayCheckVideoEncoderConfig& InConfig)
+	{
+		FVideoEncoderConfig MinimalConfig;
+		MinimalConfig.Width = InConfig.Width;
+		MinimalConfig.Height = InConfig.Height;
+		MinimalConfig.TargetFramerate = InConfig.Fps;
+		MinimalConfig.TargetBitrate = InConfig.TargetBitrate;
+		MinimalConfig.MaxBitrate = InConfig.MaxBitrate;
+		FVideoEncoderConfigH264 H264Config;
+		FAVExtension::TransformConfig<FVideoEncoderConfigH264, FVideoEncoderConfig>(H264Config, MinimalConfig);
+		// Every IDR carries its SPS and PPS, so the mp4 can start at any keyframe, not only the session's first.
+		H264Config.RepeatSPSPPS = true;
+		return H264Config;
+	}
 
 	struct FPlayCheckQueuedFrame
 	{
@@ -429,6 +454,33 @@ FPlayCheckVideoEncoder::~FPlayCheckVideoEncoder()
 	Close();
 }
 
+bool FPlayCheckVideoEncoder::HasHardwareBackend(const ERHIInterfaceType InterfaceType, const FPlayCheckVideoEncoderConfig& InConfig)
+{
+	const TSharedRef<FAVDevice> Device = FAVDevice::GetHardwareDevice();
+	const TSharedRef<FAVInstance> Instance = MakeShared<FAVInstance>();
+	Instance->Set(MakePlayCheckH264Config(InConfig));
+	// The platform resources TVideoEncoderRHI creates its child for, per RHI.
+	switch (InterfaceType)
+	{
+#if AVCODECS_USE_D3D
+	case ERHIInterfaceType::D3D11:
+		return FVideoEncoder::IsSupported<FVideoResourceD3D11, FVideoEncoderConfigH264>(Device, Instance);
+	case ERHIInterfaceType::D3D12:
+		return FVideoEncoder::IsSupported<FVideoResourceD3D12, FVideoEncoderConfigH264>(Device, Instance);
+#endif
+#if AVCODECS_USE_VULKAN
+	case ERHIInterfaceType::Vulkan:
+		return FVideoEncoder::IsSupported<FVideoResourceVulkan, FVideoEncoderConfigH264>(Device, Instance);
+#endif
+#if AVCODECS_USE_METAL
+	case ERHIInterfaceType::Metal:
+		return FVideoEncoder::IsSupported<FVideoResourceMetal, FVideoEncoderConfigH264>(Device, Instance);
+#endif
+	default:
+		return false;
+	}
+}
+
 bool FPlayCheckVideoEncoder::Open(const FPlayCheckVideoEncoderConfig& InConfig)
 {
 	check(!IsOpen());
@@ -460,26 +512,15 @@ bool FPlayCheckVideoEncoder::Open(const FPlayCheckVideoEncoderConfig& InConfig)
 	}
 #endif
 
-	// Built as USimpleVideoEncoder::Open builds it: AVCodecs' Default preset with the size, rate and bitrates set.
-	FVideoEncoderConfig MinimalConfig;
-	MinimalConfig.Width = InConfig.Width;
-	MinimalConfig.Height = InConfig.Height;
-	MinimalConfig.TargetFramerate = InConfig.Fps;
-	MinimalConfig.TargetBitrate = InConfig.TargetBitrate;
-	MinimalConfig.MaxBitrate = InConfig.MaxBitrate;
-	FVideoEncoderConfigH264 H264Config;
-	FAVExtension::TransformConfig<FVideoEncoderConfigH264, FVideoEncoderConfig>(H264Config, MinimalConfig);
-	// Every IDR carries its SPS and PPS, so the mp4 can start at any keyframe, not only the session's first.
-	H264Config.RepeatSPSPPS = true;
-
-	Impl->Child = FVideoEncoder::Create<FVideoResourceRHI>(FAVDevice::GetHardwareDevice(), H264Config);
+	// Told apart for the caller: no backend that takes this device and config at all, or one that does and refused to open
+	// (an exhausted session limit, a driver error). Without one, AVCodecs is not asked, so it logs no errors.
+	bNoHardwareBackend = GDynamicRHI == nullptr || !HasHardwareBackend(GDynamicRHI->GetInterfaceType(), InConfig);
+	if (!bNoHardwareBackend)
+	{
+		Impl->Child = FVideoEncoder::Create<FVideoResourceRHI>(FAVDevice::GetHardwareDevice(), MakePlayCheckH264Config(InConfig));
+	}
 	if (!Impl->Child.IsValid() || !Impl->Child->IsOpen())
 	{
-		// Told apart for the caller: no backend that takes this device and config at all, or one that does and refused
-		// to open (an exhausted session limit, a driver error).
-		const TSharedRef<FAVInstance> Instance = MakeShared<FAVInstance>();
-		Instance->Set(H264Config);
-		bNoHardwareBackend = !FVideoEncoder::IsSupported<FVideoResourceRHI, FVideoEncoderConfigH264>(FAVDevice::GetHardwareDevice(), Instance);
 		const TCHAR* const RHIName = GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("<no RHI>");
 		LastError = bNoHardwareBackend
 			? FString::Printf(TEXT("AVCodecs has no hardware H.264 encoder backend for a %dx%d %ls frame on this device (none registered, or none compatible with it)"),

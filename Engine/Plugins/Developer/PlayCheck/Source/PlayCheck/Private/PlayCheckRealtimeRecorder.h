@@ -21,7 +21,8 @@ class UGameViewportClient;
 class SWindow;
 class SViewport;
 class ISlateViewportProvider;
-class FRHIGPUTextureReadback;
+class FPlayCheckReadbackRing;
+class FPlayCheckSoftwareVideoSink;
 struct FPlayCheckShownDeck;
 
 // Tunables for a realtime capture recording. Defaults give a ~30fps mp4 plus a sparser PNG
@@ -73,10 +74,14 @@ struct FPlayCheckMuxedFrame
 // and the stills both read that composite, so a minimized or hidden window still records and a resized panel changes
 // nothing.
 //
-// Threading: all encoder + RHI readback work happens on the render thread inside the hook;
-// completed CPU frames and encoded packets are handed to the game thread via locked queues. The game
-// thread names each sampled frame and hands its PNG compression and write to a worker task; the mp4
-// muxer runs on the game thread. Start()/Pump()/Stop() are game-thread only.
+// Without a hardware H.264 encoder the frames fed are read back through the recorder's FPlayCheckReadbackRing and encoded in
+// software by FPlayCheckSoftwareVideoSink once they are on the CPU; a still shares its fed frame's copy. A frame the ring or
+// the sink has no room for is dropped and counted (GetEncoderDroppedFrameCount); only Stop waits, for the copies in flight,
+// at most StopReadbackWaitSeconds.
+//
+// Threading: encoder submission and readback copies happen on the render thread; the game thread harvests the ring's
+// readbacks, names each sampled frame, hands its PNG write to a worker task and runs the hardware mp4's muxer; the software
+// sink encodes on its own thread. Start()/Pump()/Stop() are game-thread only.
 class FPlayCheckRealtimeRecorder
 {
 public:
@@ -137,10 +142,16 @@ public:
 	const TArray<FPlayCheckMuxedFrame>& GetMuxedFrames() const { return MuxedFrames; }
 	// Whether NVENC was asked to open and refused -- a busy or exhausted encoder. Read after Stop.
 	bool DidEncoderFailToOpen() const { return bEncoderOpenFailed; }
+	// Whether the mp4 was encoded in software because no hardware encoder exists. Read after Stop.
+	bool IsSoftwareEncode() const { return bSoftwareEncode; }
 
 	// Whether the frame at NowSeconds needs a forced keyframe: the first, or about KeyframeIntervalSeconds after the last.
 	static bool IsKeyframeDue(int32 FramesEncodedBefore, double NowSeconds, double PreviousKeyframeSeconds, double FrameInterval);
 	static constexpr double KeyframeIntervalSeconds = 1.0;
+
+	// Whether a recording whose hardware encoder did not open encodes in software: only when no hardware encoder exists (or
+	// it is forced), never for a refused session.
+	static bool ShouldEncodeInSoftware(bool bForced, bool bNoHardwareBackend) { return bForced || bNoHardwareBackend; }
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// A packet as FPlayCheckVideoEncoder returns it: Annex-B H.264, TimestampHns after StartSeconds.
@@ -157,22 +168,27 @@ public:
 	// The size of the stills delivered (with bFilmRenderTarget always the composite's, which the mp4 is too; on the present
 	// path the first one's, and a still of another size, after a resize, is warned of); 0,0 when none was. Read after Stop.
 	FIntPoint GetFrameSize() const { return DeliveredFrameSize; }
-	// The size the mp4 was encoded at (the capture size floored even); 0,0 when NVENC never opened. Read after Stop.
-	FIntPoint GetEncodeSize() const { return FIntPoint(EncodeWidth, EncodeHeight); }
+	// The size the mp4 was encoded at (the capture size floored even, or in software scaled to fit the encoder's maximum); 0,0
+	// when no encoder opened. Read after Stop.
+	FIntPoint GetEncodeSize() const { return bSoftwareEncode ? SoftwareEncodedSize : FIntPoint(EncodeWidth, EncodeHeight); }
 	// Frames sent to the encoder that the mp4 lacks: refused, dropped with the encoder's frames in flight full, or never
 	// returned as a packet. Read after Stop.
 	int32 GetEncoderDroppedFrameCount() const { return EncoderDroppedFrameCount; }
 	// Frames the encoder encoded though their copy into its texture was not seen complete within its wait; each may show
 	// part of an earlier frame. Read after Stop.
 	int32 GetEncoderFenceTimeoutCount() const { return EncoderFenceTimeoutCount; }
+	// Stills sampled but never delivered: no ring slot, a failed copy or the PNG backlog. Read after Stop.
+	int32 GetDroppedStillCount() const { return DroppedStillCount; }
 
 private:
 	// Render thread: the present-hook entry point.
 	void OnBackBufferReady(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 
 	// Render thread helpers (called from inside OnBackBufferReady).
-	void HarvestReadyReadbacks_RenderThread();
 	void EncodeAndDrain_RenderThread(class FRHITexture* BackBuffer, double NowSeconds);
+	// Reserves one ring slot for a fed frame that is a still (bSampleStill), the software encoder's (bForSoftwareEncode), or
+	// both, and fills OutTag for its copy. False, the frame dropped and counted against each, when the ring is full.
+	bool ReserveFedFrame_RenderThread(bool bSampleStill, bool bForSoftwareEncode, bool bOpaque, double NowSeconds, struct FPlayCheckReadbackTag& OutTag);
 	void QueueEncodedPackets_RenderThread(const TArray<FPlayCheckVideoPacket>& Packets);
 	// Copy/convert the region of the backbuffer at CaptureMin into EncodeTexture (B8G8R8A8_UNORM).
 	// Same-format -> fast RHI copy; format mismatch (e.g. 10-bit HDR backbuffer) -> shader draw.
@@ -180,7 +196,10 @@ private:
 	// The published viewport rect clipped to a backbuffer of Extent. False until the viewport is first
 	// painted; the whole backbuffer once its widget is gone without a usable rect.
 	bool ResolveCaptureRect_RenderThread(const FIntPoint& Extent, FIntRect& OutCaptureRect);
-	// Opens NVENC at Size (even) and logs the source it films; sets bEncoderOpen or bEncoderOpenFailed. Render thread.
+	// Encodes in software at Size, or, when the software encoder cannot take it, records why and encodes nothing. Render thread.
+	void UseSoftwareEncoder_RenderThread(const FIntPoint& Size, const TCHAR* Why, const FString& SourceDescription);
+	// Opens NVENC at Size (even) and logs the source it films; sets bEncoderOpen or bEncoderOpenFailed, or with no hardware
+	// encoder (or capture.RealtimeForceSoftwareEncode) falls back to UseSoftwareEncoder_RenderThread. Render thread.
 	bool OpenEncoder_RenderThread(const FIntPoint& Size, const FString& SourceDescription);
 
 	// bFilmRenderTarget. Game thread, from UGameViewportClient::OnViewportRendered: enqueues the capture of TargetViewport's
@@ -204,12 +223,17 @@ private:
 	void OnWindowBeingDestroyed(const SWindow& Window);
 
 	// Game thread helpers.
+	// Moves the ring's landed frames on: stills to CpuFrameQueue, the software encoder's to its sink. bAtStop lets the sink's
+	// queue be waited for, since no frame follows.
+	void HarvestReadbacks(bool bAtStop);
 	void WritePendingPngs();
 	void WritePendingPackets();
 	struct FEncodedPacket;
 	void WritePacket(const FEncodedPacket& Packet);
 	// Stop's mp4 half, once every packet is in: finalize the mp4 and record what the file holds.
 	void FinishMp4(bool bEncoderWasOpen);
+	// FinishMp4 for the software encoder: finalize its mp4 and take the frames it wrote.
+	void FinishSoftwareMp4();
 	// Moves finished PNG writes, in the order their frames were named, into DeliveredFrameFilenames;
 	// bWait waits for every one still running.
 	void HarvestPngWrites(bool bWait);
@@ -245,7 +269,7 @@ private:
 		int32 Width = 0;
 		int32 Height = 0;
 		// The render-thread frame counter the backbuffer these pixels came from was presented on,
-		// carried from FPendingReadback so the game thread can say how far behind the pixels the
+		// carried in the readback's tag so the game thread can say how far behind the pixels the
 		// filename it is about to mint is. This is the realtime path's half of the
 		// request-to-pixels join (cvar capture.JoinDiagnostics), the measured reason no clock or
 		// camera is READ at minting, and the key the burst manager joins this still to the readings
@@ -267,16 +291,10 @@ private:
 		FIntPoint Size = FIntPoint::ZeroValue;
 	};
 
-	struct FPendingReadback
-	{
-		TUniquePtr<FRHIGPUTextureReadback> Readback;
-		int32 Width = 0;
-		int32 Height = 0;
-		EPixelFormat Format = PF_Unknown;
-		uint64 GrabFrameCounterRenderThread = 0;
-		double GrabWallClockSeconds = -1.0;
-		bool bOpaque = false;
-	};
+	// What a read-back frame was taken for, in its tag's flags.
+	static constexpr uint32 ReadbackForStill = 1u << 0;
+	static constexpr uint32 ReadbackForSoftwareEncode = 1u << 1;
+	static constexpr uint32 ReadbackOpaque = 1u << 2;
 
 	// Config / identity (set in Start, read-only thereafter).
 	FString OutputDir;
@@ -336,7 +354,9 @@ private:
 	int32 EncodedFrameCount = 0;
 	// When the encoder last took a forced keyframe (IsKeyframeDue).
 	double LastForcedKeyframeSeconds = 0.0;
-	// Frames not encoded because the capture rect no longer matched the size NVENC opened at.
+	// The software encoder's own encoded size, once it has finished; zero otherwise.
+	FIntPoint SoftwareEncodedSize = FIntPoint::ZeroValue;
+	// Frames not encoded because the capture rect no longer matched the size the encoder opened at.
 	int32 SizeSkippedFrameCount = 0;
 	// Presents discarded as drawn before Options.FirstFrameCounter.
 	int32 BeforeFirstFrameSkippedCount = 0;
@@ -344,8 +364,24 @@ private:
 	// Presented frames still to discard before the clip starts (opts.warmup_frames). Counts down on
 	// the render thread; the first kept frame becomes the PTS baseline so playback starts at t=0.
 	int32 WarmupRemaining = 0;
-	TArray<FPendingReadback> PendingReadbacks;
+	// The stills and the software encoder's frames are read back through this, made in Start; render commands hold it too.
+	TSharedPtr<FPlayCheckReadbackRing, ESPMode::ThreadSafe> Ring;
 	bool bUnconvertedFormatLogged = false;
+	// Fed frames the ring had no room for: stills and software frames, counted on the render thread.
+	int32 RingDroppedStillCount = 0;
+	int32 RingDroppedSoftwareFrameCount = 0;
+
+	// No hardware encoder exists, so the software one encodes: set on the render thread where the open fails, read on the
+	// game thread after Stop's flush. The sink is the game thread's, started at the first frame it is given.
+	bool bSoftwareEncode = false;
+	// Why the software encoder was not used though no hardware one exists (a capture region too small for it); set and read
+	// as bSoftwareEncode is.
+	FString SoftwareRefusedError;
+	TUniquePtr<FPlayCheckSoftwareVideoSink> SoftwareSink;
+	bool bSoftwareSinkStartFailed = false;
+	// How long Stop waits for the last copies to land, and for the software encoder's queue to take the last frames, in all.
+	static constexpr double StopReadbackWaitSeconds = 2.0;
+	static constexpr double StopSubmitWaitSeconds = 2.0;
 
 	// Cross-thread queues (render produces, game consumes).
 	FCriticalSection QueueCS;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIDefinitions.h"
 #include "RHIFwd.h"
 
 // How an FPlayCheckVideoEncoder is opened, as USimpleVideoEncoder's minimal config. Width and Height must be even
@@ -57,9 +58,9 @@ public:
 	FPlayCheckVideoEncoder(const FPlayCheckVideoEncoder&) = delete;
 	FPlayCheckVideoEncoder& operator=(const FPlayCheckVideoEncoder&) = delete;
 
-	// Creates the AVCodecs encoder and starts its worker. False, with GetLastError set, when AVCodecs has no hardware
-	// H.264 encoder for this device (no NVENC, an exhausted session limit, an RHI the backend does not take; see
-	// HasNoHardwareBackend) or the worker cannot start. The render or game thread. An encoder that closed itself is closed here before it reopens.
+	// Creates the AVCodecs encoder and starts its worker. False, with GetLastError set, when no hardware H.264 encoder
+	// takes this device and config (HasNoHardwareBackend), one does and refuses to open (an exhausted session limit, a
+	// driver error), or the worker cannot start. The render or game thread. An encoder that closed itself is closed here before it reopens.
 	// Then queues a throwaway frame at the opened size (on the render thread, without waiting) for the worker to encode
 	// first, so the session exists before the first real frame, which is forced to a keyframe; a refusal of it is logged.
 	bool Open(const FPlayCheckVideoEncoderConfig& InConfig);
@@ -87,9 +88,13 @@ public:
 	void Close();
 
 	const FString& GetLastError() const { return LastError; }
-	// Whether the last Open failed because AVCodecs has no hardware H.264 encoder backend that takes this device and
-	// config at all, rather than one that refused to open (an exhausted session limit) or a worker that would not start.
+	// Whether the last Open failed because no hardware H.264 encoder takes this device and config (HasHardwareBackend),
+	// rather than one that refused to open (an exhausted session limit) or a worker that would not start.
 	bool HasNoHardwareBackend() const { return bNoHardwareBackend; }
+
+	// Whether a platform H.264 encoder (NVENC, AMF) takes the hardware device and InConfig under InterfaceType. AVCodecs'
+	// RHI wrapper is registered for every RHI, so only the encoders of the platform resource it wraps tell.
+	static bool HasHardwareBackend(ERHIInterfaceType InterfaceType, const FPlayCheckVideoEncoderConfig& InConfig);
 
 private:
 	FString LastError;

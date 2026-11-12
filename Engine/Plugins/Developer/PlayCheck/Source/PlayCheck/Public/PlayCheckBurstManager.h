@@ -23,8 +23,10 @@
 // type is complete.
 class FPlayCheckRealtimeRecorder;
 
-// The reader of show-UI frames from presented windows, forward-declared for the same reason.
+// The reader of show-UI frames from presented windows, and the GPU->CPU readback ring frames are read through,
+// forward-declared for the same reason.
 class FPlayCheckWindowFrameReader;
+class FPlayCheckReadbackRing;
 
 // The fixed render size a capture holds on a filmed viewport, forward-declared for the same reason.
 namespace UE::PlayCheck { class FViewportSizeOverride; }
@@ -577,6 +579,16 @@ struct FPlayCheckFilmedClient
 	// the footage is always attributable; manifest.json's frames_not_drawn.
 	int32 FramesNotDrawn = 0;
 
+	// Fixed and Dilation: the staging textures this client's frames are read back through, from Begin until the flush ends
+	// or the run aborts; render commands hold it too. Null on a Realtime run.
+	TSharedPtr<FPlayCheckReadbackRing, ESPMode::ThreadSafe> FrameRing;
+	// Fixed and Dilation: frames that waited for a readback slot, the longest wait, and frames the ring could not take even
+	// then (listed missing); manifest.json's capture_readback_waits, capture_readback_longest_wait_ms and
+	// capture_readback_dropped.
+	int32 ReadbackWaits = 0;
+	double ReadbackWaitSecondsMax = 0.0;
+	int32 ReadbackDropped = 0;
+
 	// The staged shot this client's world had armed at Begin, and every shot that world ended while the client was filmed, in
 	// order, their first frames placed when the manifest is written; manifest.json's shot_at_begin and shots_ended. A
 	// backfill reloads the shots ended, first frames included.
@@ -684,6 +696,10 @@ struct FPlayCheckFilmedClient
 	// encoder opened or on a screenshot-path run.
 	int32 RealtimeEncoderDroppedFrames = -1;
 	int32 RealtimeEncoderFenceTimeouts = -1;
+	// Whether this client's Realtime mp4 was encoded in software because no hardware encoder exists (mp4_codec_used h264_mf).
+	bool bRealtimeSoftwareEncode = false;
+	// Realtime stills sampled but never delivered (manifest realtime_dropped_stills); -1 on a screenshot-path run.
+	int32 RealtimeDroppedStills = -1;
 	// Each Realtime still's engine frame, the one it was rendered from, by clean filename, and the engine frame of the last
 	// frame the mp4 holds (-1 for none, or an mp4 that did not come out). They place shot ends, and are kept for every
 	// still, including one no readings were taken for, whose row then carries no engine clock.
@@ -922,8 +938,8 @@ private:
 	// Delivered plus missing frames over every filmed client, for the flush's progress test.
 	int32 CountSettledFrames() const;
 
-	// True while any filmed client still has a frame due from its viewport, a show-UI frame being read from its window, or
-	// a PNG write in flight.
+	// True while any filmed client still has a frame due from its viewport, a frame being read back, or a PNG write in
+	// flight.
 	bool HasOutstandingFrames() const;
 
 	// Queues one frame's PNG write on a worker task, after waiting for the client's oldest writes past the pending-write
@@ -934,17 +950,21 @@ private:
 
 	enum class EWindowFrameHarvest : uint8
 	{
-		// Collect what FrameReader finished since the last call.
+		// Collect what the rings and FrameReader finished since the last call.
 		Harvest,
-		// Stop FrameReader, waiting for the reads already copied on the GPU, and collect everything (the flush's end).
+		// Stop FrameReader and the rings, waiting for each copy already enqueued on its own fence (the flush's end).
 		StopAndWait,
-		// Stop FrameReader without waiting; a read still in flight fails (an abort).
+		// Stop them without waiting; a copy still in flight fails (an abort).
 		Stop
 	};
 
-	// Collects FrameReader's show-UI frames: each one read is queued for its PNG write, each one that failed is listed
-	// missing. A no-op without a reader.
+	// Collects each filmed client's read-back frames and FrameReader's failures: each frame read is queued for its PNG write,
+	// each one that failed is listed missing.
 	void HarvestWindowFrames(EWindowFrameHarvest Mode);
+
+	// Reserves a slot in FilmedClient's ring for FrameFilename, waiting for the oldest copy when every slot is in flight.
+	// False, the frame listed missing and counted, when the ring could not take it.
+	bool ReserveFrameReadback(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename);
 
 	// Puts back the overlays hidden for the show-UI frames due on the last tick, once their window has been painted.
 	void RestoreHiddenOverlays();
@@ -1048,7 +1068,7 @@ private:
 	void ReassertFrameLimits();
 
 	// The filmed run's own mp4 record, reloaded for a backfill that must republish rather than redo
-	// it: a Realtime run's footage exists only in its NVENC mp4, which a backfill never re-encodes.
+	// it: a Realtime run's footage exists only in its filmed mp4, which a backfill never re-encodes.
 	struct FFilmedMp4Record
 	{
 		FString Mp4Status;
@@ -1092,8 +1112,8 @@ private:
 		FFilmedMp4Record& OutFilmedMp4,
 		TSharedPtr<FJsonObject>& OutRoot) const;
 
-	// Codec label for the manifest/result. Returns the realtime override ("nvenc_h264") when set,
-	// otherwise "h264_mf" once the in-process encode was attempted, else "none".
+	// Codec label for the manifest/result: a Realtime run's pipeline client's recorder's ("nvenc_h264", or "h264_mf" in
+	// software); else Mp4CodecLabelOverride when set; else "h264_mf" once the in-process encode was attempted, else "none".
 	FString ResolveMp4CodecLabel() const;
 
 	// manifest.json's timing_mode for a set of options: "realtime" | "fixed" | "dilation". Three
@@ -1113,11 +1133,9 @@ private:
 	// impossible by construction: the engine's FScreenshotRequest is one process-wide slot that whichever
 	// viewport drew first serviced, and that is how an editor viewport's view once landed in a capture
 	// and how a 3-world Dilation run lost seconds of frames. For a filmed client with a frame due, the
-	// pixels are read from the render target (GetViewportScreenShot) with show-UI off, as ProcessScreenShots
-	// reads one viewport. With it on they are asked of FrameReader: the region of the game viewport widget in
-	// the window's own present of this engine frame, read back a few frames later and harvested by Tick. That
-	// is what the window showed, with nothing redrawn for it -- a Slate screenshot's redraw here painted and
-	// ticked the game's UMG a second time inside this draw. The bitmap is compressed and written on a worker task.
+	// pixels are copied through the client's FrameRing: from the render target with show-UI off, and with it on from
+	// the viewport's region of the window's own present of this engine frame (FrameReader), nothing redrawn for it.
+	// Tick harvests the copy once it lands, and a worker task writes it.
 	//
 	// Sampling here rather than at the request is measured, not argued: the request is made from the
 	// module's FTSTicker, which runs after GEngine->Tick, so its frame is drawn by the NEXT engine frame,
@@ -1236,6 +1254,12 @@ private:
 	// Reads a show-UI Fixed or Dilation run's frames from the filmed windows' presents, from Begin until the flush ends or
 	// the run aborts. Null on every other run, and where no Slate is up.
 	TUniquePtr<FPlayCheckWindowFrameReader> FrameReader;
+
+	// How long a Fixed or Dilation frame waits for a readback slot before its ring reads it through an extra one.
+	static constexpr double MaxSecondsWaitingForReadbackSlot = 2.0;
+
+	// Whether this run has warned of a frame read back in a format with no conversion to 8-bit BGRA.
+	bool bUnconvertedReadbackFormatWarned = false;
 
 	// The client the post-capture passes are on: FilmedClients[PipelineClientIndex].
 	int32 PipelineClientIndex = 0;

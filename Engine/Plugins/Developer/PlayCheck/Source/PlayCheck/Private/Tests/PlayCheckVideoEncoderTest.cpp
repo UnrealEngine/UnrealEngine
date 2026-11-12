@@ -1,12 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "HAL/Event.h"
+#include "HAL/FileManager.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "PlayCheckMp4Decoder.h"
+#include "PlayCheckMp4Encoder.h"
+#include "PlayCheckMp4Muxer.h"
 #include "PlayCheckVideoEncoder.h"
 #include "RenderingThread.h"
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"
+#include "RHITextureInitializer.h"
+#include "Tasks/Task.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
@@ -113,6 +121,234 @@ bool FPlayCheckVideoEncoderCopyTimeoutTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(TEXT("the first packet carries the stream's SPS"), bFirstHasSps);
+	}
+	return true;
+}
+
+#if PLATFORM_WINDOWS
+namespace PlayCheckVideoEncoderTest
+{
+	struct FDecodedColour
+	{
+		bool bOk = false;
+		FString Error;
+		FColor Centre;
+	};
+
+	// Encodes Width x Height frames of Colour with the hardware encoder and muxes them to Mp4Path. False, with OutError,
+	// when either fails; bOutNoBackend when there is no hardware encoder at all.
+	bool EncodeSolidMp4(const int32 Width, const int32 Height, const FColor Colour, const FString& Mp4Path, bool& bOutNoBackend, FString& OutError)
+	{
+		constexpr int32 Fps = 30;
+		constexpr int32 FrameCount = 8;
+		FPlayCheckVideoEncoder Encoder;
+		FTextureRHIRef Source;
+		bool bOpened = false;
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderColourOpen)(
+			[&Encoder, &Source, &bOpened, Width, Height, Colour](FRHICommandListImmediate& RHICmdList)
+			{
+				FPlayCheckVideoEncoderConfig Config;
+				Config.Width = Width;
+				Config.Height = Height;
+				Config.Fps = Fps;
+				bOpened = Encoder.Open(Config);
+				if (bOpened)
+				{
+					const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("PlayCheckVideoEncoderColourSource"), Width, Height, PF_B8G8R8A8)
+						.SetFlags(ETextureCreateFlags::ShaderResource)
+						.SetInitialState(ERHIAccess::SRVMask)
+						.SetInitActionInitializer();
+					FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+					const FRHITextureSubresourceInitializer Mip = Initializer.GetTexture2DSubresource(0);
+					for (int32 Row = 0; Row < Height; ++Row)
+					{
+						FColor* const Pixels = reinterpret_cast<FColor*>(static_cast<uint8*>(Mip.Data) + Row * Mip.Stride);
+						for (int32 Column = 0; Column < Width; ++Column)
+						{
+							Pixels[Column] = Colour;
+						}
+					}
+					Source = Initializer.Finalize();
+				}
+			});
+		FlushRenderingCommands();
+		if (!bOpened)
+		{
+			bOutNoBackend = Encoder.HasNoHardwareBackend();
+			OutError = Encoder.GetLastError();
+			return false;
+		}
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderColourSend)(
+			[&Encoder, &Source](FRHICommandListImmediate&)
+			{
+				for (int32 Index = 0; Index < FrameCount; ++Index)
+				{
+					Encoder.SendFrame(Source, static_cast<double>(Index) / Fps, Index == 0);
+				}
+			});
+		Encoder.Flush();
+		TArray<FPlayCheckVideoPacket> Packets;
+		Encoder.ReceivePackets(Packets);
+		Encoder.Close();
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderColourRelease)(
+			[&Source](FRHICommandListImmediate&)
+			{
+				Source.SafeRelease();
+			});
+		FlushRenderingCommands();
+
+		FPlayCheckMp4Muxer Muxer;
+		if (!Muxer.Initialize(Mp4Path, Width, Height, Fps, 4000000))
+		{
+			OutError = TEXT("the muxer did not initialize");
+			return false;
+		}
+		for (const FPlayCheckVideoPacket& Packet : Packets)
+		{
+			Muxer.WriteFrame(Packet.Data.GetData(), Packet.Data.Num(), static_cast<int64>(Packet.TimestampMs) * 10000, 10000000 / Fps, Packet.bKeyframe);
+		}
+		if (!Muxer.Finalize())
+		{
+			OutError = FString::Printf(TEXT("the muxer did not finalize %d packets"), Packets.Num());
+			return false;
+		}
+		return true;
+	}
+
+	// The first frame's centre pixel through PlayCheck's own decoder, on a worker (multithreaded COM apartment).
+	FDecodedColour DecodeCentre(const FString& Mp4Path)
+	{
+		const auto Decode = [Mp4Path]()
+		{
+			FDecodedColour Result;
+			FPlayCheckMp4Decoder Decoder;
+			if (Decoder.Open(Mp4Path, Result.Error))
+			{
+				TArray<FColor> Pixels;
+				double Seconds = 0.0;
+				bool bEnd = false;
+				Result.bOk = Decoder.ReadNextFrame(Pixels, Seconds, bEnd, Result.Error) && !bEnd
+					&& Pixels.Num() == Decoder.GetWidth() * Decoder.GetHeight();
+				if (Result.bOk)
+				{
+					Result.Centre = Pixels[(Decoder.GetHeight() / 2) * Decoder.GetWidth() + Decoder.GetWidth() / 2];
+				}
+			}
+			Decoder.Close();
+			return Result;
+		};
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			return Decode();
+		}
+		const FSharedEventRef Finished;
+		UE::Tasks::TTask<FDecodedColour> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Decode, Finished]()
+			{
+				FDecodedColour Result = Decode();
+				Finished->Trigger();
+				return Result;
+			},
+			UE::Tasks::ETaskPriority::BackgroundNormal);
+		Finished->Wait();
+		return Task.GetResult();
+	}
+}
+
+// A Realtime mp4 decodes to the colours filmed through PlayCheck's own decoder on both sides of 768x576, where NVENC
+// switches from BT.601 to BT.709.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckVideoEncoderColourMatrixTest, "PlayCheck.VideoEncoder.ColoursDecodeAtEverySize",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FPlayCheckVideoEncoderColourMatrixTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckVideoEncoderTest;
+	if (GDynamicRHI == nullptr || GUsingNullRHI || !FApp::CanEverRender())
+	{
+		AddInfo(TEXT("skipped: no GPU RHI, so no hardware encoder"));
+		return true;
+	}
+	if (!IsPlayCheckMediaFoundationAvailable())
+	{
+		AddInfo(TEXT("skipped: Media Foundation is not installed here"));
+		return true;
+	}
+	// Either side of 768x576 in each direction, and the sizes PlayCheck films most.
+	const FIntPoint Sizes[] = { { 640, 482 }, { 634, 476 }, { 768, 576 }, { 770, 576 }, { 768, 578 }, { 1280, 722 }, { 1920, 1080 } };
+	const FColor Colour(50, 200, 50);
+	for (const FIntPoint& Size : Sizes)
+	{
+		const FString Mp4Path = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("PlayCheckVideoEncoder")
+			/ FString::Printf(TEXT("colour_%dx%d.mp4"), Size.X, Size.Y));
+		IFileManager::Get().Delete(*Mp4Path, false, true, true);
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Mp4Path), true);
+		bool bNoBackend = false;
+		FString Error;
+		if (!EncodeSolidMp4(Size.X, Size.Y, Colour, Mp4Path, bNoBackend, Error))
+		{
+			if (bNoBackend)
+			{
+				AddWarning(FString::Printf(TEXT("skipped: %s"), *Error));
+				return true;
+			}
+			AddError(FString::Printf(TEXT("%dx%d: %s"), Size.X, Size.Y, *Error));
+			continue;
+		}
+		const FDecodedColour Decoded = DecodeCentre(Mp4Path);
+		IFileManager::Get().Delete(*Mp4Path, false, true, true);
+		if (!TestTrue(FString::Printf(TEXT("%dx%d decodes (%s)"), Size.X, Size.Y, *Decoded.Error), Decoded.bOk))
+		{
+			continue;
+		}
+		constexpr int32 Tolerance = 6;
+		TestTrue(FString::Printf(TEXT("%dx%d decodes (%d,%d,%d) as (%d,%d,%d), within %d"), Size.X, Size.Y, Decoded.Centre.R, Decoded.Centre.G,
+			Decoded.Centre.B, Colour.R, Colour.G, Colour.B, Tolerance),
+			FMath::Abs(Decoded.Centre.R - Colour.R) <= Tolerance && FMath::Abs(Decoded.Centre.G - Colour.G) <= Tolerance
+				&& FMath::Abs(Decoded.Centre.B - Colour.B) <= Tolerance);
+		AddInfo(FString::Printf(TEXT("%dx%d decodes (%d,%d,%d)"), Size.X, Size.Y, Decoded.Centre.R, Decoded.Centre.G, Decoded.Centre.B));
+	}
+	return true;
+}
+#endif // PLATFORM_WINDOWS
+
+// A hardware backend is a platform encoder that takes the device, not AVCodecs' RHI wrapper, which is registered for every
+// RHI. The null RHI has none; on a GPU RHI an encoder that opens has one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckVideoEncoderHardwareBackendTest, "PlayCheck.VideoEncoder.HardwareBackendIsAPlatformEncoder",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FPlayCheckVideoEncoderHardwareBackendTest::RunTest(const FString& Parameters)
+{
+	FPlayCheckVideoEncoderConfig Config;
+	Config.Width = 256;
+	Config.Height = 256;
+	TestFalse(TEXT("the null RHI has no hardware backend"), FPlayCheckVideoEncoder::HasHardwareBackend(ERHIInterfaceType::Null, Config));
+	if (GDynamicRHI == nullptr || GUsingNullRHI || !FApp::CanEverRender())
+	{
+		AddInfo(TEXT("no GPU RHI, so only the null RHI is checked"));
+		return true;
+	}
+
+	const bool bHasBackend = FPlayCheckVideoEncoder::HasHardwareBackend(GDynamicRHI->GetInterfaceType(), Config);
+	FPlayCheckVideoEncoder Encoder;
+	bool bOpened = false;
+	ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderBackendOpen)(
+		[&Encoder, &Config, &bOpened](FRHICommandListImmediate&)
+		{
+			bOpened = Encoder.Open(Config);
+		});
+	FlushRenderingCommands();
+	const bool bNoBackend = Encoder.HasNoHardwareBackend();
+	const FString Error = Encoder.GetLastError();
+	Encoder.Close();
+	AddInfo(FString::Printf(TEXT("%s: hardware backend %d, opened %d%s%s"), GDynamicRHI->GetName(), bHasBackend ? 1 : 0, bOpened ? 1 : 0,
+		Error.IsEmpty() ? TEXT("") : TEXT(": "), *Error));
+	if (bOpened)
+	{
+		TestTrue(TEXT("an encoder that opens has a hardware backend"), bHasBackend);
+	}
+	else
+	{
+		TestEqual(TEXT("a failed open reports the backend check"), bNoBackend, !bHasBackend);
 	}
 	return true;
 }

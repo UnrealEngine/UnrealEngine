@@ -6,8 +6,12 @@
 #include "PlayCheckMp4Encoder.h"
 #include "PlayCheckMp4Muxer.h"
 #include "PlayCheckModule.h"
+#include "PlayCheckReadbackRing.h"
+#include "PlayCheckSoftwareVideoSink.h"
 #include "PlayCheckVideoEncoder.h"
 #include "PlayCheckWindowFrameReader.h"
+
+#include "HAL/IConsoleManager.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
@@ -23,7 +27,6 @@
 
 #include "RHICommandList.h"
 #include "RHIResources.h"
-#include "RHIGPUReadback.h"
 #include "RHIUtilities.h"
 #include "RHIStaticStates.h"
 #include "RenderingThread.h"
@@ -42,6 +45,13 @@
 #include "HAL/PlatformTime.h"
 #include "Math/Float16Color.h"
 #include "UObject/Package.h"
+
+static TAutoConsoleVariable<int32> CVarPlayCheckRealtimeForceSoftwareEncode(
+	TEXT("capture.RealtimeForceSoftwareEncode"),
+	0,
+	TEXT("Debug: 1 makes Realtime recordings skip the hardware encoder and encode in software, as on a machine without one.\n")
+	TEXT("Read as each recording's encoder opens."),
+	ECVF_Cheat);
 
 FPlayCheckRealtimeRecorder::FPlayCheckRealtimeRecorder() = default;
 
@@ -66,6 +76,9 @@ bool FPlayCheckRealtimeRecorder::Start(const UGameViewportClient* const GameView
 	Options = InOptions;
 	WarmupRemaining = FMath::Max(0, Options.WarmupFrames);
 	Mp4AbsolutePath = FPaths::ConvertRelativePathToFull(OutputDir / FString::Printf(TEXT("%s.mp4"), *Tag));
+	FPlayCheckReadbackRingConfig RingConfig;
+	RingConfig.Name = TEXT("PlayCheckRealtimeReadback");
+	Ring = FPlayCheckReadbackRing::Create(RingConfig);
 
 	if (GameViewport == nullptr)
 	{
@@ -234,60 +247,26 @@ void FPlayCheckRealtimeRecorder::OnBackBufferReady(SWindow& SlateWindow, ISlateV
 	}
 
 	const double Now = FPlatformTime::Seconds();
-	HarvestReadyReadbacks_RenderThread();
+	Ring->Poll_RenderThread();
 	EncodeAndDrain_RenderThread(BackBuffer, Now);
 }
 
-void FPlayCheckRealtimeRecorder::HarvestReadyReadbacks_RenderThread()
+bool FPlayCheckRealtimeRecorder::ReserveFedFrame_RenderThread(const bool bSampleStill, const bool bForSoftwareEncode, const bool bOpaque,
+	const double NowSeconds, FPlayCheckReadbackTag& OutTag)
 {
-	// GPU completes copies in submission order, so the head is always the oldest -- drain the
-	// ready prefix and stop at the first not-yet-ready entry.
-	while (PendingReadbacks.Num() > 0 && PendingReadbacks[0].Readback->IsReady())
+	check(IsInRenderingThread());
+	// Never waits: a full ring drops the frame, as the hardware encoder drops at its frames-in-flight cap.
+	if (Ring->TryReserve() != FPlayCheckReadbackRing::EReserveResult::Reserved)
 	{
-		FPendingReadback& Pending = PendingReadbacks[0];
-
-		int32 RowPitchInPixels = 0;
-		const void* Data = Pending.Readback->Lock(RowPitchInPixels);
-		if (Data != nullptr && RowPitchInPixels > 0)
-		{
-			if (!UE::PlayCheck::IsConvertedSurfaceFormat(Pending.Format) && !bUnconvertedFormatLogged)
-			{
-				bUnconvertedFormatLogged = true;
-				UE_LOGF(LogPlayCheck, Warning,
-					"FPlayCheckRealtimeRecorder: backbuffer format %ls has no conversion -- sampled PNGs read it as 4-byte BGRA and may be garbage",
-					GPixelFormats[Pending.Format].Name);
-			}
-			FCpuFrame Frame;
-			Frame.Width = Pending.Width;
-			Frame.Height = Pending.Height;
-			Frame.Format = Pending.Format;
-			Frame.GrabFrameCounterRenderThread = Pending.GrabFrameCounterRenderThread;
-			Frame.GrabWallClockSeconds = Pending.GrabWallClockSeconds;
-			Frame.bOpaque = Pending.bOpaque;
-			// Rows copied as they are, packed tight; ConvertSurfaceToBGRA runs on the PNG worker. The pixel
-			// size is the one that conversion reads each format at.
-			const int64 BytesPerPixel = UE::PlayCheck::GetSurfaceBytesPerPixel(Pending.Format);
-			const int64 RowBytes = static_cast<int64>(Pending.Width) * BytesPerPixel;
-			const int64 PitchBytes = static_cast<int64>(RowPitchInPixels) * BytesPerPixel;
-			check(RowPitchInPixels >= Pending.Width && RowBytes * Pending.Height <= MAX_int32);
-			Frame.SurfaceBytes.SetNumUninitialized(static_cast<int32>(RowBytes * Pending.Height));
-			const uint8* const SourceBytes = static_cast<const uint8*>(Data);
-			for (int32 Row = 0; Row < Pending.Height; ++Row)
-			{
-				FMemory::Memcpy(Frame.SurfaceBytes.GetData() + Row * RowBytes, SourceBytes + Row * PitchBytes, RowBytes);
-			}
-			Pending.Readback->Unlock();
-
-			FScopeLock Lock(&QueueCS);
-			CpuFrameQueue.Add(MoveTemp(Frame));
-		}
-		else if (Data != nullptr)
-		{
-			Pending.Readback->Unlock();
-		}
-
-		PendingReadbacks.RemoveAt(0);
+		RingDroppedStillCount += bSampleStill ? 1 : 0;
+		RingDroppedSoftwareFrameCount += bForSoftwareEncode ? 1 : 0;
+		return false;
 	}
+	OutTag.Cookie = static_cast<int64>(GFrameCounterRenderThread);
+	OutTag.Seconds = NowSeconds;
+	OutTag.TimeHns = static_cast<int64>((NowSeconds - StartSeconds) * 1.0e7);
+	OutTag.Flags = (bSampleStill ? ReadbackForStill : 0u) | (bForSoftwareEncode ? ReadbackForSoftwareEncode : 0u) | (bOpaque ? ReadbackOpaque : 0u);
+	return true;
 }
 
 bool FPlayCheckRealtimeRecorder::IsKeyframeDue(const int32 FramesEncodedBefore, const double NowSeconds, const double PreviousKeyframeSeconds,
@@ -361,6 +340,7 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 
 	// Only encode when the capture rect matches the size NVENC was opened against.
 	const bool bCanEncode = bEncoderOpen && CaptureSize.X == OpenedExtentX && CaptureSize.Y == OpenedExtentY;
+	const bool bSoftwareFrame = bSoftwareEncode && CaptureSize.X == OpenedExtentX && CaptureSize.Y == OpenedExtentY;
 
 	if (!bStartSecondsSet)
 	{
@@ -411,38 +391,40 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 		Encoder->ReceivePackets(Packets);
 		QueueEncodedPackets_RenderThread(Packets);
 	}
-	else if (bEncoderOpen)
+	else if (bSoftwareFrame)
+	{
+		++EncodedFrameCount;
+		bEncodeSkippedSinceLastFrame = false;
+		if (FirstEncodedFrameWallClock < 0.0)
+		{
+			FirstEncodedFrameWallClock = NowSeconds;
+		}
+	}
+	else if (bEncoderOpen || bSoftwareEncode)
 	{
 		if (!bEncodeSkippedSinceLastFrame)
 		{
 			UE_LOGF(LogPlayCheck, Warning,
-				"FPlayCheckRealtimeRecorder: the capture region is %dx%d, not the %dx%d NVENC opened at -- the mp4 gets no frames until it returns to that size (tag %ls)",
+				"FPlayCheckRealtimeRecorder: the capture region is %dx%d, not the %dx%d the encoder opened at -- the mp4 gets no frames until it returns to that size (tag %ls)",
 				CaptureSize.X, CaptureSize.Y, OpenedExtentX, OpenedExtentY, *ActiveTag);
 		}
 		bEncodeSkippedSinceLastFrame = true;
 		++SizeSkippedFrameCount;
 	}
 
-	// Sample a PNG every Nth fed frame (async readback; harvested a few frames later).
-	if (FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0)
+	// A PNG every Nth fed frame, and each software frame, read back through the ring; one copy when a frame is both. With the
+	// software encoder the region is the even size it encodes, stills included.
+	const bool bSampleStill = FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
+	FPlayCheckReadbackTag Tag;
+	if ((bSampleStill || bSoftwareFrame) && ReserveFedFrame_RenderThread(bSampleStill, bSoftwareFrame, /*bOpaque=*/false, NowSeconds, Tag))
 	{
-		FPendingReadback Pending;
-		Pending.Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("PlayCheckReadback"));
-		Pending.Width = CaptureSize.X;
-		Pending.Height = CaptureSize.Y;
-		Pending.Format = Format;
-		Pending.GrabFrameCounterRenderThread = GFrameCounterRenderThread;
-		Pending.GrabWallClockSeconds = NowSeconds;
-
+		const FIntRect ReadRegion = bSoftwareEncode ? FIntRect(CaptureRect.Min, CaptureRect.Min + FIntPoint(CaptureSize.X & ~1, CaptureSize.Y & ~1)) : CaptureRect;
 		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		// EnqueueCopy transitions only its staging texture. The backbuffer is in SRVMask after an encode
-		// copy, or in Present when the encode was skipped; copying from either is a state violation on
-		// D3D12 and Vulkan.
+		// The ring transitions only its staging texture. The backbuffer is in SRVMask after an encode copy, or in Present when
+		// the encode was skipped; copying from either is a state violation on D3D12 and Vulkan.
 		RHICmdList.Transition(FRHITransitionInfo(BackBuffer, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-		Pending.Readback->EnqueueCopy(RHICmdList, BackBuffer, FIntVector(CaptureRect.Min.X, CaptureRect.Min.Y, 0), 0,
-			FIntVector(CaptureSize.X, CaptureSize.Y, 1));
+		Ring->EnqueueCopy_RenderThread(RHICmdList, BackBuffer, ReadRegion, MoveTemp(Tag));
 		bBackBufferMoved = true;
-		PendingReadbacks.Add(MoveTemp(Pending));
 	}
 
 	// Handed back in Present, whichever copy moved it, rather than left to Slate: its fixup after this
@@ -476,7 +458,8 @@ bool FPlayCheckRealtimeRecorder::OpenEncoder_RenderThread(const FIntPoint& Size,
 	// The async path mirrors the GameplayMediaEncoder/PixelStreaming reference and lets the copy
 	// complete first. FPlayCheckVideoEncoder is always asynchronous, as USimpleVideoEncoder is when asked, and also
 	// bounds the frames waiting for the encoder and counts frames encoded before their copy was seen complete.
-	bEncoderOpen = Encoder->Open(Config);
+	const bool bForceSoftware = CVarPlayCheckRealtimeForceSoftwareEncode.GetValueOnRenderThread() != 0;
+	bEncoderOpen = !bForceSoftware && Encoder->Open(Config);
 	if (bEncoderOpen)
 	{
 		EncodeWidth = Size.X;
@@ -485,6 +468,11 @@ bool FPlayCheckRealtimeRecorder::OpenEncoder_RenderThread(const FIntPoint& Size,
 			"FPlayCheckRealtimeRecorder: NVENC H.264 encoder opened (%dx%d @ %d fps, %d kbps, %ls)",
 			EncodeWidth, EncodeHeight, Options.RecordFps, Options.BitrateKbps, *SourceDescription);
 	}
+	else if (ShouldEncodeInSoftware(bForceSoftware, Encoder->HasNoHardwareBackend()))
+	{
+		// A refused session still fails a run, so clients never mix encoders silently.
+		UseSoftwareEncoder_RenderThread(Size, bForceSoftware ? TEXT("capture.RealtimeForceSoftwareEncode") : *Encoder->GetLastError(), SourceDescription);
+	}
 	else
 	{
 		bEncoderOpenFailed = true;
@@ -492,6 +480,29 @@ bool FPlayCheckRealtimeRecorder::OpenEncoder_RenderThread(const FIntPoint& Size,
 			"FPlayCheckRealtimeRecorder: NVENC encoder failed to open -- mp4 skipped, PNG frames still captured (tag %ls)", *ActiveTag);
 	}
 	return bEncoderOpen;
+}
+
+void FPlayCheckRealtimeRecorder::UseSoftwareEncoder_RenderThread(const FIntPoint& Size, const TCHAR* const Why, const FString& SourceDescription)
+{
+	check(IsInRenderingThread());
+	if (Size.X < FPlayCheckSoftwareVideoSink::MinFrameSide || Size.Y < FPlayCheckSoftwareVideoSink::MinFrameSide)
+	{
+		bSoftwareEncode = false;
+		EncodeWidth = 0;
+		EncodeHeight = 0;
+		SoftwareRefusedError = FString::Printf(TEXT("no hardware H.264 encoder (%s), and the software one takes frames of at least %dx%d, not the %dx%d capture region"),
+			Why, FPlayCheckSoftwareVideoSink::MinFrameSide, FPlayCheckSoftwareVideoSink::MinFrameSide, Size.X, Size.Y);
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckRealtimeRecorder: %ls -- mp4 skipped, PNG frames still captured (%ls, tag %ls)",
+			*SoftwareRefusedError, *SourceDescription, *ActiveTag);
+		return;
+	}
+	bSoftwareEncode = true;
+	SoftwareRefusedError.Reset();
+	EncodeWidth = Size.X;
+	EncodeHeight = Size.Y;
+	UE_LOGF(LogPlayCheck, Warning,
+		"FPlayCheckRealtimeRecorder: no hardware H.264 encoder (%ls) -- encoding the mp4 in software at %dx%d @ %d fps from asynchronous readbacks; frames it cannot keep up with are dropped and counted (%ls, tag %ls)",
+		Why, EncodeWidth, EncodeHeight, Options.RecordFps, *SourceDescription, *ActiveTag);
 }
 
 void FPlayCheckRealtimeRecorder::OnViewportRendered(FViewport* const RenderedViewport)
@@ -531,7 +542,7 @@ void FPlayCheckRealtimeRecorder::CaptureViewport_RenderThread(FViewport& Viewpor
 		return;
 	}
 	const double Now = FPlatformTime::Seconds();
-	HarvestReadyReadbacks_RenderThread();
+	Ring->Poll_RenderThread();
 	EncodeRenderTarget_RenderThread(Source.GetReference(), RegionSize, Now);
 }
 
@@ -614,7 +625,17 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 		// Opened again at the settled size, or once more after the early attempt failed: the first kept frame is where
 		// the only attempt used to be, and a session may have come free since. A failure here is final and the mp4 is
 		// skipped, so no frame goes missing from one reported ok.
-		if (!bEncoderOpen)
+		if (bSoftwareEncode || !SoftwareRefusedError.IsEmpty())
+		{
+			// No hardware encoder appears in the meantime, and the software one opens at its first frame, so only the size
+			// moves.
+			if (EncodeWidth != Region.X || EncodeHeight != Region.Y)
+			{
+				UseSoftwareEncoder_RenderThread(Region, TEXT("as at the first attempt"), FString::Printf(TEXT("src_fmt=%s, the viewport's %dx%d render target"),
+					GPixelFormats[Source->GetFormat()].Name, Extent.X, Extent.Y));
+			}
+		}
+		else if (!bEncoderOpen)
 		{
 			bEncoderOpenFailed = false;
 			OpenEncoder_RenderThread(Region, FString::Printf(TEXT("src_fmt=%s, the viewport's %dx%d render target"),
@@ -668,23 +689,23 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 		Encoder->ReceivePackets(Packets);
 		QueueEncodedPackets_RenderThread(Packets);
 	}
-
-	if (FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0)
+	else if (bSoftwareEncode)
 	{
-		FPendingReadback Pending;
-		Pending.Readback = MakeUnique<FRHIGPUTextureReadback>(TEXT("PlayCheckReadback"));
-		Pending.Width = CompositeSize.X;
-		Pending.Height = CompositeSize.Y;
-		Pending.Format = PF_B8G8R8A8;
-		Pending.GrabFrameCounterRenderThread = GFrameCounterRenderThread;
-		Pending.GrabWallClockSeconds = NowSeconds;
-		Pending.bOpaque = true;
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		// EnqueueCopy transitions only its staging texture, and the encoder's own copy of the composite may have moved it.
-		RHICmdList.Transition(FRHITransitionInfo(CompositeTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-		Pending.Readback->EnqueueCopy(RHICmdList, CompositeTexture, FIntVector::ZeroValue, 0, FIntVector(CompositeSize.X, CompositeSize.Y, 1));
-		RHICmdList.Transition(FRHITransitionInfo(CompositeTexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-		PendingReadbacks.Add(MoveTemp(Pending));
+		// The composite is always the size the software encoder opened at.
+		++EncodedFrameCount;
+		if (FirstEncodedFrameWallClock < 0.0)
+		{
+			FirstEncodedFrameWallClock = NowSeconds;
+		}
+	}
+
+	// The encoder's own copy of the composite may have moved it, so the ring moves it to CopySrc and leaves it in SRVMask.
+	const bool bSampleStill = FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
+	FPlayCheckReadbackTag Tag;
+	if ((bSampleStill || bSoftwareEncode) && ReserveFedFrame_RenderThread(bSampleStill, bSoftwareEncode, /*bOpaque=*/true, NowSeconds, Tag))
+	{
+		Ring->EnqueueCopyWithTransitions_RenderThread(FRHICommandListExecutor::GetImmediateCommandList(), CompositeTexture.GetReference(),
+			FIntRect(FIntPoint::ZeroValue, CompositeSize), ERHIAccess::SRVMask, MoveTemp(Tag));
 	}
 
 	++FedFrameCount;
@@ -1006,6 +1027,83 @@ void FPlayCheckRealtimeRecorder::CopyToEncodeTexture_RenderThread(FRHITexture* S
 	RHICmdList.Transition(FRHITransitionInfo(Dest, ERHIAccess::RTV, ERHIAccess::SRVMask));
 }
 
+void FPlayCheckRealtimeRecorder::HarvestReadbacks(const bool bAtStop)
+{
+	check(IsInGameThread());
+	const double SubmitDeadlineSeconds = bAtStop ? FPlatformTime::Seconds() + StopSubmitWaitSeconds : 0.0;
+	TArray<FPlayCheckReadbackFrame> Readbacks;
+	Ring->Harvest(Readbacks);
+	for (FPlayCheckReadbackFrame& Readback : Readbacks)
+	{
+		const uint32 Flags = Readback.Tag.Flags;
+		const bool bForStill = (Flags & ReadbackForStill) != 0;
+		const bool bForSoftwareEncode = (Flags & ReadbackForSoftwareEncode) != 0;
+		if (!Readback.HasPixels())
+		{
+			DroppedStillCount += bForStill ? 1 : 0;
+			continue;
+		}
+		// Dropped and counted rather than written black, as Fixed and Dilation list theirs missing.
+		if (!UE::PlayCheck::IsConvertedSurfaceFormat(Readback.Format))
+		{
+			if (!bUnconvertedFormatLogged)
+			{
+				bUnconvertedFormatLogged = true;
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckRealtimeRecorder: source format %ls has no conversion -- its stills and software-encoded frames are dropped and counted (tag %ls)",
+					GPixelFormats[Readback.Format].Name, *ActiveTag);
+			}
+			DroppedStillCount += bForStill ? 1 : 0;
+			continue;
+		}
+		if (bForStill)
+		{
+			FCpuFrame Frame;
+			Frame.Width = Readback.Size.X;
+			Frame.Height = Readback.Size.Y;
+			Frame.Format = Readback.Format;
+			Frame.GrabFrameCounterRenderThread = static_cast<uint64>(Readback.Tag.Cookie);
+			Frame.GrabWallClockSeconds = Readback.Tag.Seconds;
+			Frame.bOpaque = (Flags & ReadbackOpaque) != 0;
+			// A frame the software encoder takes too keeps its own copy of the rows.
+			Frame.SurfaceBytes = bForSoftwareEncode ? Readback.SurfaceBytes : MoveTemp(Readback.SurfaceBytes);
+			FScopeLock Lock(&QueueCS);
+			CpuFrameQueue.Add(MoveTemp(Frame));
+		}
+		if (bForSoftwareEncode)
+		{
+			if (!SoftwareSink.IsValid() && !bSoftwareSinkStartFailed)
+			{
+				SoftwareSink = MakeUnique<FPlayCheckSoftwareVideoSink>();
+				if (!SoftwareSink->Start(Mp4AbsolutePath, Options.RecordFps, /*KeyframeIntervalFrames=*/FMath::Max(1, Options.RecordFps)))
+				{
+					bSoftwareSinkStartFailed = true;
+					Mp4Error = SoftwareSink->GetError();
+					UE_LOGF(LogPlayCheck, Warning, "FPlayCheckRealtimeRecorder: the software encoder could not start (%ls) -- mp4 skipped, stills still captured (tag %ls)",
+						*Mp4Error, *ActiveTag);
+				}
+			}
+			// The mp4's first sample is the first frame submitted, whichever fed frame that was.
+			if (Mp4TimeOriginHns < 0)
+			{
+				Mp4TimeOriginHns = Readback.Tag.TimeHns;
+			}
+			FPlayCheckSoftwareVideoFrame Frame;
+			Frame.SurfaceBytes = MoveTemp(Readback.SurfaceBytes);
+			Frame.Format = Readback.Format;
+			Frame.Size = Readback.Size;
+			Frame.TimeHns = Readback.Tag.TimeHns - Mp4TimeOriginHns;
+			Frame.EngineFrame = Readback.Tag.Cookie;
+			Frame.PresentWallClockSeconds = Readback.Tag.Seconds;
+			// A frame refused is dropped: the mp4 lacks it, which FinishSoftwareMp4 counts.
+			if (!bSoftwareSinkStartFailed)
+			{
+				SoftwareSink->Submit(MoveTemp(Frame), SubmitDeadlineSeconds);
+			}
+		}
+	}
+}
+
 void FPlayCheckRealtimeRecorder::WritePendingPngs()
 {
 	check(IsInGameThread());
@@ -1186,6 +1284,9 @@ void FPlayCheckRealtimeRecorder::Pump()
 	{
 		PublishViewportRect();
 	}
+	// Lands copies while the window or viewport is not drawing.
+	Ring->Poll();
+	HarvestReadbacks(/*bAtStop=*/false);
 	WritePendingPngs();
 	WritePendingPackets();
 }
@@ -1229,22 +1330,16 @@ void FPlayCheckRealtimeRecorder::Stop()
 	Encoder->Flush();
 	EncoderFenceTimeoutCount = Encoder->GetCopyTimeoutCount();
 
-	// Final harvest + packet drain must run on the render thread (the only ReceivePackets consumer,
+	// Each copy still in flight is waited for on its own fence, at most StopReadbackWaitSeconds in all (on D3D11 until it lands);
+	// what is left is dropped and counted.
+	Ring->Stop(FPlayCheckReadbackRing::EStopMode::WaitForInFlight, StopReadbackWaitSeconds);
+
+	// Final packet drain must run on the render thread (the only ReceivePackets consumer,
 	// keeping the encoder's single-producer/single-consumer packet queue safe). The worker is now
 	// stopped, so this collects all encoded packets including the tail.
 	ENQUEUE_RENDER_COMMAND(PlayCheckRecorderFlush)(
-		[this](FRHICommandListImmediate& RHICmdList)
+		[this](FRHICommandListImmediate& /*RHICmdList*/)
 		{
-			// FlushRenderingCommands only waits for the render thread. The last sampled frames'
-			// readback copies can still be on the GPU, where IsReady() is false and they were dropped.
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-			HarvestReadyReadbacks_RenderThread();
-			if (!PendingReadbacks.IsEmpty())
-			{
-				UE_LOGF(LogPlayCheck, Warning,
-					"FPlayCheckRealtimeRecorder: %d sampled frames were still not read back once the GPU was idle -- they are dropped",
-					PendingReadbacks.Num());
-			}
 			if (bEncoderOpen)
 			{
 				TArray<FPlayCheckVideoPacket> Packets;
@@ -1256,7 +1351,7 @@ void FPlayCheckRealtimeRecorder::Stop()
 			EncoderTailDroppedFrameCount = EngineFrameByEncodeTimestampMs.Num();
 			EncoderDroppedFrameCount += EncoderTailDroppedFrameCount;
 			EngineFrameByEncodeTimestampMs.Reset();
-			// The GPU is idle and every readback is in, so nothing reads them any more.
+			// Every copy from them was enqueued before this, and the RHI keeps a texture alive for the GPU work that reads it.
 			CompositeTexture.SafeRelease();
 			DeckTextureRenderThread.SafeRelease();
 		});
@@ -1273,17 +1368,21 @@ void FPlayCheckRealtimeRecorder::Stop()
 		bEncoderOpen = false;
 	}
 
-	// Drain everything remaining to disk / mp4 on the game thread.
+	// Drain everything remaining to disk / mp4 on the game thread; the software encoder's tail may wait for its worker.
+	HarvestReadbacks(/*bAtStop=*/true);
 	Pump();
 	HarvestPngWrites(/*bWait=*/true);
+	// Counted on the render thread, which Stop's flushes order before these reads.
+	DroppedStillCount += RingDroppedStillCount;
 	FinishMp4(bEncoderWasOpen);
 
 	EncodeTexture.SafeRelease();
 	Encoder.Reset();
 
 	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d before_keyframe=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
-		*ActiveTag, Options.bFilmRenderTarget ? TEXT("render_target") : TEXT("backbuffer"), DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
+		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls encoder=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d before_keyframe=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
+		*ActiveTag, Options.bFilmRenderTarget ? TEXT("render_target") : TEXT("backbuffer"), bSoftwareEncode ? TEXT("software") : bEncoderWasOpen ? TEXT("hardware") : TEXT("none"),
+		DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
 		BeforeFirstFrameSkippedCount, MuxedPacketCount, PreKeyframeMuxSkippedCount, FailedMuxedPacketCount, EncoderDroppedFrameCount, EncoderTailDroppedFrameCount, EncoderFenceTimeoutCount, *Mp4Status,
 		Mp4Error.IsEmpty() ? TEXT("") : TEXT(" -- "), *Mp4Error);
 	if (EncoderDroppedFrameCount > 0)
@@ -1294,10 +1393,68 @@ void FPlayCheckRealtimeRecorder::Stop()
 	}
 }
 
+void FPlayCheckRealtimeRecorder::FinishSoftwareMp4()
+{
+	check(IsInGameThread());
+	FPlayCheckSoftwareVideoSink::FOutcome Outcome;
+	if (SoftwareSink.IsValid())
+	{
+		Outcome = SoftwareSink->Finish();
+		SoftwareSink.Reset();
+	}
+	// Every software frame fed that the mp4 lacks, whichever step lost it: no ring slot, a failed copy, the sink's full queue,
+	// or the encoder.
+	EncoderDroppedFrameCount += FMath::Max(0, EncodedFrameCount - Outcome.MuxedFrames.Num());
+	if (RingDroppedSoftwareFrameCount > 0)
+	{
+		UE_LOGF(LogPlayCheck, Log, "FPlayCheckRealtimeRecorder: %d of the software encoder's %d frames found the readback ring full (tag %ls)",
+			RingDroppedSoftwareFrameCount, EncodedFrameCount, *ActiveTag);
+	}
+	SoftwareEncodedSize = Outcome.EncodedSize;
+	MuxedFrames = MoveTemp(Outcome.MuxedFrames);
+	MuxedPacketCount = MuxedFrames.Num();
+	for (const FPlayCheckMuxedFrame& MuxedFrame : MuxedFrames)
+	{
+		LastMp4EngineFrame = FMath::Max(LastMp4EngineFrame, MuxedFrame.EngineFrame);
+	}
+	if (Outcome.bOk)
+	{
+		Mp4Status = TEXT("ok");
+		TArray<FString> Notes;
+		if (SizeSkippedFrameCount > 0)
+		{
+			Notes.Add(FString::Printf(
+				TEXT("%d of %d frames were not encoded because the capture region changed size from the %dx%d the software encoder opened at, so the mp4 is missing that footage; the stills cover it"),
+				SizeSkippedFrameCount, EncodedFrameCount + SizeSkippedFrameCount, EncodeWidth, EncodeHeight));
+		}
+		if (!Outcome.Note.IsEmpty())
+		{
+			Notes.Add(Outcome.Note);
+		}
+		Mp4Note = FString::Join(Notes, TEXT("; "));
+	}
+	else if (EncodedFrameCount == 0 && SizeSkippedFrameCount == 0 && Mp4Error.IsEmpty())
+	{
+		Mp4Status = TEXT("skipped:no_frames");
+	}
+	else
+	{
+		Mp4Status = TEXT("failed");
+		if (Mp4Error.IsEmpty())
+		{
+			Mp4Error = Outcome.Error.IsEmpty() ? FString(TEXT("no frame reached the software encoder")) : Outcome.Error;
+		}
+	}
+}
+
 void FPlayCheckRealtimeRecorder::FinishMp4(const bool bEncoderWasOpen)
 {
 	check(IsInGameThread());
-	if (Muxer.IsValid() && Muxer->IsInitialized())
+	if (bSoftwareEncode)
+	{
+		FinishSoftwareMp4();
+	}
+	else if (Muxer.IsValid() && Muxer->IsInitialized())
 	{
 		const bool bFinalized = Muxer->Finalize();
 		// The file holds exactly the first GetFramesWritten() frames MuxedFrames lists; every other packet failed.
@@ -1386,6 +1543,11 @@ void FPlayCheckRealtimeRecorder::FinishMp4(const bool bEncoderWasOpen)
 	else if (bMuxerInitFailed)
 	{
 		Mp4Status = TEXT("failed");
+	}
+	else if (!SoftwareRefusedError.IsEmpty())
+	{
+		Mp4Status = TEXT("failed");
+		Mp4Error = SoftwareRefusedError;
 	}
 	else if (bEncoderWasOpen && EncodedFrameCount == 0 && SizeSkippedFrameCount == 0)
 	{

@@ -24,8 +24,7 @@ namespace PlayCheckMp4DecoderTest
 
 	// Each frame is two solid greys, a light top half over a dark bottom half. No two frames share the pair, and the greys
 	// step by more than twice ColourTolerance, so a decoder handing back any other frame fails. Grey carries no chroma, so
-	// the check measures the decoder -- size, orientation, range -- and not the encoder's RGB to YUV matrix, which
-	// converts a saturated colour off its BT.709 tag (40,200,90 decodes as 30,179,90).
+	// the check measures the decoder -- size, orientation, range -- and not the encoder's RGB to YUV matrix.
 	constexpr int32 GreyStep = 25;
 	constexpr int32 TopGreyLevels = 5;
 	static_assert(GreyStep > 2 * ColourTolerance, "neighbouring greys must be told apart");

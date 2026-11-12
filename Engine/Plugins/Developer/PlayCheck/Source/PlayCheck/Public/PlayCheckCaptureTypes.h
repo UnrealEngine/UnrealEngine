@@ -446,15 +446,16 @@ struct FPlayCheckCaptureResult
 	FString Mp4FramesPath;
 
 	// "ok" | "failed" (the encode failed, or a Realtime recording failed or lost footage to a resize of the
-	// filmed window; Mp4Error says why) | "skipped:no_frames" | "skipped:no_encoder" (Realtime without a
-	// hardware encoder) | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" (Postprocess of a Realtime
+	// filmed window; Mp4Error says why) | "skipped:no_frames" | "skipped:no_encoder" (a Realtime recording whose
+	// encoder never opened) | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" (Postprocess of a Realtime
 	// run whose mp4 is gone) | "aborted:<reason>", where reason is world_teardown, module_shutdown or
 	// result_unavailable; a multi-player run's combined.mp4 can also be "skipped:no_client_mp4" or "aborted".
 	// A failed mp4 is not a failed capture. Check this rather than inferring from an empty Mp4Path.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Status;
 
-	// "h264_mf" (encoded in-process from the saved frames) | "nvenc_h264" (Realtime's hardware recording) | "none".
+	// "h264_mf" (Media Foundation: Fixed and Dilation from the saved frames, Realtime without a hardware encoder) |
+	// "nvenc_h264" (Realtime's hardware recording) | "none".
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4CodecUsed;
 

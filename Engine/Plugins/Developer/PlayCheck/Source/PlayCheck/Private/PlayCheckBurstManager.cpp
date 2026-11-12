@@ -13,6 +13,7 @@
 #include "PlayCheckModule.h"
 #include "PlayCheckOverlayRegistry.h"
 #include "PlayCheckPlayers.h"
+#include "PlayCheckReadbackRing.h"
 #include "PlayCheckRenderModes.h"
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckViewportSizing.h"
@@ -700,8 +701,10 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 	// frames later and Tick collects it (HarvestWindowFrames). Nothing is redrawn for it: a Slate screenshot here painted
 	// and ticked the game's UMG a second time inside this draw. PlayCheck's own overlays were hidden for this frame when
 	// it fell due, so the frame keeps the game's HUD, UMG and debug canvas and loses only what PlayCheck itself drew.
-	// Show-UI off: the viewport's render target, which holds the 3D view and the HUD canvas, read exactly as
-	// UGameViewportClient::ProcessScreenShots reads ONE viewport, synchronously: a render flush per filmed client per frame.
+	// Show-UI off: the viewport's render target, which holds the 3D view and the HUD canvas -- the texture
+	// UGameViewportClient::ProcessScreenShots reads -- copied by a render command enqueued behind this draw. Either way the
+	// copy goes through the client's FrameRing and nothing waits for the render thread or the GPU unless every slot is in
+	// flight.
 	UGameViewportClient* const ViewportClient = FilmedClient->Player.ViewportClient.Get();
 	// Its FViewport is the one drawing, so the client that owns it is alive.
 	check(ViewportClient);
@@ -709,7 +712,12 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 	const TSharedPtr<SWindow> Window = ViewportClient->GetWindow();
 	if (ActiveOptions.bShowUI && FrameReader.IsValid() && Window.IsValid() && ViewportWidget.IsValid())
 	{
-		FrameReader->Request(*Window, *ViewportWidget, GFrameCounter, FString::Printf(TEXT("%d|%s"), FilmedClient->Player.Number, *FrameFilename));
+		if (!ReserveFrameReadback(*FilmedClient, FrameFilename))
+		{
+			return;
+		}
+		FrameReader->Request(*Window, *ViewportWidget, GFrameCounter, FString::Printf(TEXT("%d|%s"), FilmedClient->Player.Number, *FrameFilename),
+			FilmedClient->FrameRing.ToSharedRef());
 		FilmedClient->FrameSource = PlayCheckFrameSourceOnScreen;
 		FilmedClient->Player.Controller = ViewingController;
 		FilmedClient->PlayerRef = UE::PlayCheck::MakePlayerRef(FilmedClient->Player);
@@ -730,9 +738,7 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 			"FPlayCheckBurstManager: frame %ls of player %d asked for show_ui but the player has no window or viewport widget -- read from the render target, without UMG or the debug canvas",
 			*FrameFilename, FilmedClient->Player.Number);
 	}
-	TArray<FColor> Bitmap;
 	const FIntPoint FrameSize = RenderedViewport->GetRenderTargetTextureSizeXY();
-	const bool bReadBack = GetViewportScreenShot(RenderedViewport, Bitmap, FIntRect(0, 0, FrameSize.X, FrameSize.Y));
 
 	// The pixel half of the join diagnostic (cvar capture.JoinDiagnostics): a statement of exactly what
 	// was recorded, for which player and which frame. Paired with the request line, the gap between them
@@ -740,9 +746,9 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 	if (IsPlayCheckJoinDiagnosticsEnabled())
 	{
 		UE_LOGF(LogPlayCheck, Log,
-			"FPlayCheckBurstManager: join drawn viewport=%p player=%d pending_file=%ls gframe=%llu world_elapsed_time=%.6f world_tick_counter=%d world_time_seconds=%.6f wall_clock_time=%.6f size=%dx%d read_back=%d",
+			"FPlayCheckBurstManager: join drawn viewport=%p player=%d pending_file=%ls gframe=%llu world_elapsed_time=%.6f world_tick_counter=%d world_time_seconds=%.6f wall_clock_time=%.6f size=%dx%d read_back=queued",
 			RenderedViewport, FilmedClient->Player.Number, *FrameFilename, GFrameCounter, FrameWorldElapsedTime,
-			FrameWorldTickCounter, FrameEngineClock.WorldTimeSeconds, FrameWallClock, FrameSize.X, FrameSize.Y, bReadBack ? 1 : 0);
+			FrameWorldTickCounter, FrameEngineClock.WorldTimeSeconds, FrameWallClock, FrameSize.X, FrameSize.Y);
 	}
 
 	const bool bAnyFrameStillDue = FilmedClients.ContainsByPredicate([](const FPlayCheckFilmedClient& Candidate)
@@ -754,24 +760,64 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 		RestoreScreenMessagesIfSuppressed();
 	}
 
-	if (!bReadBack || FrameSize.X <= 0 || FrameSize.Y <= 0 || Bitmap.Num() != FrameSize.X * FrameSize.Y)
+	if (FrameSize.X <= 0 || FrameSize.Y <= 0)
 	{
 		FilmedClient->MissingFrameFilenames.Add(FrameFilename);
 		UE_LOGF(LogPlayCheck, Warning,
-			"FPlayCheckBurstManager: frame %ls of player %d could not be read back from its viewport (read_back=%d, %d pixels for %dx%d) -- listed in manifest.json missing_frames (token %llu)",
-			*FrameFilename, FilmedClient->Player.Number, bReadBack ? 1 : 0, Bitmap.Num(), FrameSize.X, FrameSize.Y, ActiveRunToken);
+			"FPlayCheckBurstManager: frame %ls of player %d could not be read back from its viewport (%dx%d render target) -- listed in manifest.json missing_frames (token %llu)",
+			*FrameFilename, FilmedClient->Player.Number, FrameSize.X, FrameSize.Y, ActiveRunToken);
 		return;
 	}
+	if (!ReserveFrameReadback(*FilmedClient, FrameFilename))
+	{
+		return;
+	}
+	FPlayCheckReadbackTag Tag;
+	Tag.Key = FString::Printf(TEXT("%d|%s"), FilmedClient->Player.Number, *FrameFilename);
+	Tag.Cookie = static_cast<int64>(GFrameCounter);
+	// Behind this frame's scene and canvas commands and before its EndRenderFrame, so the pixels are this draw's. The viewport
+	// outlives the command: destroying it flushes rendering commands first.
+	ENQUEUE_RENDER_COMMAND(PlayCheckCaptureViewportFrame)(
+		[Ring = FilmedClient->FrameRing.ToSharedRef(), RenderedViewport, FrameSize, Tag = MoveTemp(Tag)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			// The viewport's own target, or in -game the window's backbuffer, left in SRVMask as the Realtime composite leaves it.
+			const FTextureRHIRef Source = RenderedViewport->GetRenderTargetTexture();
+			Ring->EnqueueCopyWithTransitions_RenderThread(RHICmdList, Source.GetReference(), FIntRect(FIntPoint::ZeroValue, FrameSize),
+				ERHIAccess::SRVMask, MoveTemp(Tag));
+			Ring->Poll_RenderThread();
+		});
 	FilmedClient->FrameSize = FrameSize;
 	FilmedClient->FrameSource = PlayCheckFrameSourceRenderTarget;
 	FilmedClient->Player.Controller = ViewingController;
 	FilmedClient->PlayerRef = UE::PlayCheck::MakePlayerRef(FilmedClient->Player);
-	const int64 FrameBytes = static_cast<int64>(Bitmap.Num()) * sizeof(FColor);
-	QueueFramePngWrite(*FilmedClient, FrameFilename, FrameSize, FrameBytes, [Pixels = MoveTemp(Bitmap)](TArray<FColor>& OutPixels) mutable
+}
+
+bool FPlayCheckBurstManager::ReserveFrameReadback(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename)
+{
+	double WaitedSeconds = 0.0;
+	const FPlayCheckReadbackRing::EReserveResult Reserve = FilmedClient.FrameRing.IsValid()
+		? FilmedClient.FrameRing->ReserveOrWait(MaxSecondsWaitingForReadbackSlot, WaitedSeconds)
+		: FPlayCheckReadbackRing::EReserveResult::Stopped;
+	if (WaitedSeconds > 0.0)
 	{
-		OutPixels = MoveTemp(Pixels);
+		++FilmedClient.ReadbackWaits;
+		FilmedClient.ReadbackWaitSecondsMax = FMath::Max(FilmedClient.ReadbackWaitSecondsMax, WaitedSeconds);
+	}
+	if (Reserve == FPlayCheckReadbackRing::EReserveResult::Reserved)
+	{
 		return true;
-	});
+	}
+	++FilmedClient.ReadbackDropped;
+	FilmedClient.MissingFrameFilenames.Add(FrameFilename);
+	const FString Why = Reserve == FPlayCheckReadbackRing::EReserveResult::Stalled
+		? FString(TEXT("found every readback slot held by a frame its window has not presented (minimized, hidden or not drawn)"))
+		: Reserve == FPlayCheckReadbackRing::EReserveResult::Stopped
+		? FString(TEXT("came due after its readback ring stopped"))
+		: FString::Printf(TEXT("found every readback in flight even after waiting %.0f ms"), WaitedSeconds * 1000.0);
+	UE_LOGF(LogPlayCheck, Warning,
+		"FPlayCheckBurstManager: frame %ls of player %d %ls -- listed in manifest.json missing_frames and counted in capture_readback_dropped (token %llu)",
+		*FrameFilename, FilmedClient.Player.Number, *Why, ActiveRunToken);
+	return false;
 }
 
 void FPlayCheckBurstManager::QueueFramePngWrite(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const FIntPoint& Size,
@@ -856,19 +902,51 @@ void FPlayCheckBurstManager::QueueFramePngWrite(FPlayCheckFilmedClient& FilmedCl
 
 void FPlayCheckBurstManager::HarvestWindowFrames(const EWindowFrameHarvest Mode)
 {
-	if (!FrameReader.IsValid())
-	{
-		return;
-	}
 	TArray<FPlayCheckWindowFrame> Frames;
-	if (Mode == EWindowFrameHarvest::Harvest)
+	if (FrameReader.IsValid())
 	{
-		FrameReader->Harvest(Frames);
+		if (Mode == EWindowFrameHarvest::Harvest)
+		{
+			FrameReader->Harvest(Frames);
+		}
+		else
+		{
+			// First, so no present copies into a ring once the rings stop.
+			FrameReader->Stop(Frames);
+			FrameReader.Reset();
+		}
 	}
-	else
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 	{
-		FrameReader->Stop(Mode == EWindowFrameHarvest::StopAndWait, Frames);
-		FrameReader.Reset();
+		if (!FilmedClient.FrameRing.IsValid())
+		{
+			continue;
+		}
+		FPlayCheckReadbackRing& Ring = *FilmedClient.FrameRing;
+		if (Mode == EWindowFrameHarvest::Harvest)
+		{
+			// Lands copies while no present or draw polls the ring.
+			Ring.Poll();
+		}
+		else
+		{
+			Ring.Stop(Mode == EWindowFrameHarvest::StopAndWait ? FPlayCheckReadbackRing::EStopMode::WaitForInFlight : FPlayCheckReadbackRing::EStopMode::FailInFlight);
+		}
+		TArray<FPlayCheckReadbackFrame> Readbacks;
+		Ring.Harvest(Readbacks);
+		for (FPlayCheckReadbackFrame& Readback : Readbacks)
+		{
+			Frames.Add(FPlayCheckWindowFrame::FromReadback(MoveTemp(Readback)));
+		}
+		if (Mode != EWindowFrameHarvest::Harvest)
+		{
+			const FPlayCheckReadbackRingStats Stats = Ring.GetStats();
+			UE_LOGF(LogPlayCheck, Log,
+				"FPlayCheckBurstManager: player %d's readback ring -- %lld copies, %lld failed, %lld waits for a slot (longest %.1f ms, p95 %.1f ms), %lld overflows, %lld dropped (%lld with every slot held by an unpresented frame), at most %d of %d in flight, %lld MB staging at most (token %llu)",
+				FilmedClient.Player.Number, Stats.Copies, Stats.Failures, Stats.Waits, Stats.WaitSecondsMax * 1000.0, Stats.WaitSecondsP95 * 1000.0,
+				Stats.Overflows, Stats.FullRefusals, Stats.StalledRefusals, Stats.MaxInFlight, Ring.GetDepth(), Stats.PeakStagingBytes / (1024 * 1024), ActiveRunToken);
+			FilmedClient.FrameRing.Reset();
+		}
 	}
 	for (FPlayCheckWindowFrame& Frame : Frames)
 	{
@@ -886,8 +964,20 @@ void FPlayCheckBurstManager::HarvestWindowFrames(const EWindowFrameHarvest Mode)
 		{
 			FilmedClient->MissingFrameFilenames.Add(FrameFilename);
 			UE_LOGF(LogPlayCheck, Warning,
-				"FPlayCheckBurstManager: frame %ls of player %d could not be read from its window: %ls -- listed in manifest.json missing_frames (token %llu)",
+				"FPlayCheckBurstManager: frame %ls of player %d could not be read back: %ls -- listed in manifest.json missing_frames (token %llu)",
 				*FrameFilename, PlayerNumber, *Frame.Error, ActiveRunToken);
+			continue;
+		}
+		if (!UE::PlayCheck::IsConvertedSurfaceFormat(Frame.Format))
+		{
+			FilmedClient->MissingFrameFilenames.Add(FrameFilename);
+			if (!bUnconvertedReadbackFormatWarned)
+			{
+				bUnconvertedReadbackFormatWarned = true;
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckBurstManager: frame %ls of player %d was read back as %ls, which PlayCheck has no conversion to 8-bit BGRA for -- it and every later such frame are listed in manifest.json missing_frames (said once a run; token %llu)",
+					*FrameFilename, PlayerNumber, GPixelFormats[Frame.Format].Name, ActiveRunToken);
+			}
 			continue;
 		}
 		FilmedClient->FrameSize = Frame.Size;
@@ -963,7 +1053,8 @@ bool FPlayCheckBurstManager::HasOutstandingFrames() const
 	return (FrameReader.IsValid() && FrameReader->GetOutstandingCount() > 0)
 		|| FilmedClients.ContainsByPredicate([](const FPlayCheckFilmedClient& FilmedClient)
 		{
-			return !FilmedClient.PendingFrameFilename.IsEmpty() || !FilmedClient.PendingPngWrites.IsEmpty();
+			return !FilmedClient.PendingFrameFilename.IsEmpty() || !FilmedClient.PendingPngWrites.IsEmpty()
+				|| (FilmedClient.FrameRing.IsValid() && FilmedClient.FrameRing->GetOutstandingCount() > 0);
 		});
 }
 
@@ -1141,7 +1232,7 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	if (Options.bRealtime && Players.Num() > RealtimeMaxEncoders)
 	{
 		OutError = FString::Printf(
-			TEXT("Realtime timing films each player through its own NVENC encoder session, and %d players were named but capture.RealtimeMaxEncoders allows %d -- raise capture.RealtimeMaxEncoders if this machine has the sessions to spare (NVIDIA's per-system limit is shared with every other encoder user), film fewer players, or use Fixed timing, which has no such limit"),
+			TEXT("Realtime timing films each player through its own encoder (an NVENC session where there is a hardware encoder), and %d players were named but capture.RealtimeMaxEncoders allows %d -- raise capture.RealtimeMaxEncoders if this machine has the sessions to spare (NVIDIA's per-system limit is shared with every other encoder user), film fewer players, or use Fixed timing, which has no such limit"),
 			Players.Num(), RealtimeMaxEncoders);
 		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Begin: tag=%ls refused -- %ls", *Tag, *OutError);
 		return 0;
@@ -1666,6 +1757,14 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		FrameReader = MakeUnique<FPlayCheckWindowFrameReader>();
 		const bool bReaderStarted = FrameReader->Start();
 		check(bReaderStarted);
+	}
+	bUnconvertedReadbackFormatWarned = false;
+	// One ring per client, so a window that stops presenting holds up only its own frames.
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		FPlayCheckReadbackRingConfig RingConfig;
+		RingConfig.Name = *FString::Printf(TEXT("PlayCheckFrame_P%d"), FilmedClient.Player.Number);
+		FilmedClient.FrameRing = FPlayCheckReadbackRing::Create(RingConfig);
 	}
 
 	// The world whose dilation every screenshot-path run observes, and a Dilation run slows. A game
@@ -2884,8 +2983,8 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				RestoreScreenMessagesIfSuppressed();
 			}
 			SampleWorldTimeDilation(/*bFilmingTick=*/true);
-			// Show-UI frames read back from their windows since the last tick are queued for writing, and frames whose PNG
-			// writes finished are delivered, oldest first.
+			// Frames read back since the last tick are queued for writing, and frames whose PNG writes finished are delivered,
+			// oldest first.
 			HarvestWindowFrames(EWindowFrameHarvest::Harvest);
 			HarvestFrameWrites(/*bWait=*/false);
 			if (FramesUntilNextRequest <= 0)
@@ -3043,7 +3142,8 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			}
 			if (!HasOutstandingFrames())
 			{
-				// Nothing is left to read, so this only unhooks the reader; a write it could still queue is waited for.
+				// Nothing is left to read, so this only unhooks the reader and stops the rings; a write they could still queue
+				// is waited for.
 				HarvestWindowFrames(EWindowFrameHarvest::StopAndWait);
 				HarvestFrameWrites(/*bWait=*/true);
 				int32 DeliveredTotal = 0;
@@ -3064,8 +3164,8 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				&& FPlatformTime::Seconds() - FlushLastProgressSeconds >= FlushStallSeconds)
 			{
 				// The PNG writes still running hold pixels already read back, so they are finished rather
-				// than abandoned: waiting costs one compression, and a frame dropped here is lost for good. Show-UI frames
-				// already copied on the GPU are waited for too; one whose window never presented it is listed missing.
+				// than abandoned: waiting costs one compression, and a frame dropped here is lost for good. Frames already
+				// copied on the GPU are waited for too; one whose window never presented it is listed missing.
 				HarvestWindowFrames(EWindowFrameHarvest::StopAndWait);
 				int32 WritesStillRunning = 0;
 				for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
@@ -3254,7 +3354,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		ResolvedPlaybackFpsRequested = ActiveOptions.PlaybackFpsRequested;
 		ResolvedPlaybackFpsUsed = ComputePlaybackFps();
 
-		// A backfill of a realtime run keeps the NVENC mp4 it was filmed with. Its PNGs are 1-in-N
+		// A backfill of a realtime run keeps the mp4 it was filmed with. Its PNGs are 1-in-N
 		// stills, and encoding them would replace the real footage with a slideshow.
 		//
 		// Its filmed record is republished rather than re-derived: the status is kept as filmed (the
@@ -3312,7 +3412,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				ResolvedPlaybackFpsUsed = ReloadedFilmedMp4.PlaybackFpsUsed;
 			}
 			UE_LOGF(LogPlayCheck, Log,
-				"FPlayCheckBurstManager: backfill of a realtime run -- its NVENC mp4 %ls (%ls) is kept rather than re-encoded from its stills; filmed mp4_status=%ls, republished mp4_status=%ls codec=%ls playback_fps=%d (token %llu)",
+				"FPlayCheckBurstManager: backfill of a realtime run -- its filmed mp4 %ls (%ls) is kept rather than re-encoded from its stills; filmed mp4_status=%ls, republished mp4_status=%ls codec=%ls playback_fps=%d (token %llu)",
 				*RealtimeMp4Path, bMp4OnDisk ? TEXT("on disk") : TEXT("missing"),
 				ReloadedFilmedMp4.Mp4Status.IsEmpty() ? TEXT("<absent>") : *ReloadedFilmedMp4.Mp4Status,
 				*Mp4StatusDuringRun, *Mp4CodecLabelOverride, ResolvedPlaybackFpsUsed, ActiveRunToken);
@@ -3508,7 +3608,7 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 		}
 		RestoreScreenMessagesIfSuppressed();
 		RestoreHiddenOverlays();
-		// Show-UI frames already read back are written; one still on the GPU or never presented is listed missing.
+		// Frames already read back are written; one still on the GPU or never presented is listed missing, without waiting.
 		HarvestWindowFrames(EWindowFrameHarvest::Stop);
 		HarvestFrameWrites(/*bWait=*/true);
 	}
@@ -3778,7 +3878,7 @@ static bool ReadPlayCheckComposeInputRun(IImageWrapperModule& ImageWrapperModule
 	if (TimingMode == TEXT("realtime"))
 	{
 		OutError = FString::Printf(
-			TEXT("input %s is a realtime run: its PNGs are 1-in-N stills rather than footage, and its footage exists only in its NVENC mp4, which compose does not decode; compose Fixed or Dilation runs"),
+			TEXT("input %s is a realtime run: its PNGs are 1-in-N stills rather than footage, and its footage exists only in its filmed mp4, which compose does not decode; compose Fixed or Dilation runs"),
 			*Input);
 		return false;
 	}
@@ -5867,6 +5967,11 @@ void FPlayCheckBurstManager::LaunchMp4Encode()
 
 FString FPlayCheckBurstManager::ResolveMp4CodecLabel() const
 {
+	// Each client of a Realtime run chose its own encoder.
+	if (ActiveOptions.bRealtime && !bBackfillRun && FilmedClients.IsValidIndex(PipelineClientIndex))
+	{
+		return PipelineClient().bRealtimeSoftwareEncode ? TEXT("h264_mf") : TEXT("nvenc_h264");
+	}
 	if (!Mp4CodecLabelOverride.IsEmpty())
 	{
 		return Mp4CodecLabelOverride;
@@ -6749,10 +6854,16 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	// flight were full, or never returned), and frames encoded though their copy into the encoder's texture was not seen
 	// complete in time, each of which may show part of an earlier frame. A few are no harm to most recordings; whoever
 	// judges the mp4 decides. Null on the screenshot paths and when no encoder opened; a backfill republishes the filmed
-	// values.
+	// values. realtime_dropped_stills: stills dropped before being named. capture_readback_* (Fixed and Dilation only): frames
+	// that waited for a readback slot, the longest wait, and frames dropped (listed in missing_frames). A backfill republishes
+	// each as filmed, null when the reloaded manifest has none.
 	const TPair<const TCHAR*, int32> EncoderCounts[] = {
 		{ TEXT("realtime_encoder_dropped_frames"), FilmedClient.RealtimeEncoderDroppedFrames },
 		{ TEXT("realtime_encoder_fence_timeouts"), FilmedClient.RealtimeEncoderFenceTimeouts },
+		{ TEXT("realtime_dropped_stills"), FilmedClient.RealtimeDroppedStills },
+		{ TEXT("capture_readback_waits"), ActiveOptions.bRealtime ? -1 : FilmedClient.ReadbackWaits },
+		{ TEXT("capture_readback_longest_wait_ms"), ActiveOptions.bRealtime ? -1 : FMath::CeilToInt(FilmedClient.ReadbackWaitSecondsMax * 1000.0) },
+		{ TEXT("capture_readback_dropped"), ActiveOptions.bRealtime ? -1 : FilmedClient.ReadbackDropped },
 	};
 	for (const TPair<const TCHAR*, int32>& EncoderCount : EncoderCounts)
 	{
@@ -6763,7 +6874,7 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		{
 			JsonObj->SetField(EncoderCount.Key, ReloadedCount);
 		}
-		else if (EncoderCount.Value >= 0)
+		else if (EncoderCount.Value >= 0 && !bBackfillRun)
 		{
 			JsonObj->SetNumberField(EncoderCount.Key, EncoderCount.Value);
 		}
@@ -7629,53 +7740,90 @@ static bool MakePlayCheckCombinedLayout(const int32 ClientCount, const FIntPoint
 	return true;
 }
 
-// Fits a top-down BGRA frame inside a cell with its aspect kept, centred, black elsewhere.
-static void FitPlayCheckFrameIntoCell(const TArray<FColor>& FramePixels, const int32 FrameWidth, const int32 FrameHeight,
-	const int32 CellWidth, const int32 CellHeight, TArray<FColor>& OutCellPixels)
+// What a client's cell shows: its latest frame fitted with its aspect kept, centred, black elsewhere; black before its first.
+struct FPlayCheckCombinedCell
 {
-	OutCellPixels.Init(FColor::Black, CellWidth * CellHeight);
+	// The frame's own pixels, or ResizedPixels; read until the frame it was fitted from changes.
+	const FColor* Pixels = nullptr;
+	int32 Width = 0;
+	int32 Height = 0;
+	TArray<FColor> ResizedPixels;
+};
+
+// Points the cell at a top-down BGRA frame, resized into the cell's own buffer only when it does not fit as it is.
+static void FitPlayCheckFrameIntoCell(const TArray<FColor>& FramePixels, const int32 FrameWidth, const int32 FrameHeight,
+	const int32 CellWidth, const int32 CellHeight, FPlayCheckCombinedCell& OutCell)
+{
 	const double FitScale = FMath::Min(static_cast<double>(CellWidth) / FrameWidth, static_cast<double>(CellHeight) / FrameHeight);
 	const int32 FittedWidth = FMath::Clamp(FMath::RoundToInt(FrameWidth * FitScale), 1, CellWidth);
 	const int32 FittedHeight = FMath::Clamp(FMath::RoundToInt(FrameHeight * FitScale), 1, CellHeight);
-	TArray<FColor> ResizedPixels;
-	const TArray<FColor>* FittedPixels = &FramePixels;
+	OutCell.Pixels = FramePixels.GetData();
 	if (FittedWidth != FrameWidth || FittedHeight != FrameHeight)
 	{
-		ResizedPixels.SetNumUninitialized(FittedWidth * FittedHeight);
+		OutCell.ResizedPixels.SetNumUninitialized(FittedWidth * FittedHeight);
 		const FImageView SourceView(FramePixels.GetData(), FrameWidth, FrameHeight, EGammaSpace::sRGB);
-		const FImageView FittedView(ResizedPixels.GetData(), FittedWidth, FittedHeight, EGammaSpace::sRGB);
+		const FImageView FittedView(OutCell.ResizedPixels.GetData(), FittedWidth, FittedHeight, EGammaSpace::sRGB);
 		FImageCore::ResizeImage(SourceView, FittedView);
-		FittedPixels = &ResizedPixels;
+		OutCell.Pixels = OutCell.ResizedPixels.GetData();
 	}
-	const int32 OffsetX = (CellWidth - FittedWidth) / 2;
-	const int32 OffsetY = (CellHeight - FittedHeight) / 2;
-	for (int32 RowIndex = 0; RowIndex < FittedHeight; ++RowIndex)
-	{
-		FMemory::Memcpy(&OutCellPixels[(OffsetY + RowIndex) * CellWidth + OffsetX], &(*FittedPixels)[RowIndex * FittedWidth],
-			static_cast<SIZE_T>(FittedWidth) * sizeof(FColor));
-	}
+	OutCell.Width = FittedWidth;
+	OutCell.Height = FittedHeight;
 }
 
-// One frame of the combined video: each client's cell under its "CLIENT <N>" label band, in ascending number.
-static void DrawPlayCheckCombinedCanvas(const FPlayCheckCombinedLayout& Layout, const TArray<int32>& PlayerNumbers,
-	const TArray<TArray<FColor>>& CellPixels, const FPlayCheckGlyphAtlas* const LabelAtlas, TArray<FColor>& OutCanvasPixels,
-	PlayCheckTimecodeFont::FGlyphMissReport& GlyphMisses)
+// The combined video's "CLIENT <N>" label bands, one per row of cells, each CanvasWidth x LabelBandHeight.
+static TArray<TArray<FColor>> DrawPlayCheckCombinedLabels(const FPlayCheckCombinedLayout& Layout, const TArray<int32>& PlayerNumbers,
+	const FPlayCheckGlyphAtlas* const LabelAtlas, PlayCheckTimecodeFont::FGlyphMissReport& GlyphMisses)
 {
-	OutCanvasPixels.Init(FColor::Black, Layout.CanvasWidth * Layout.CanvasHeight);
+	TArray<TArray<FColor>> LabelBands;
+	LabelBands.SetNum(Layout.Rows);
+	for (TArray<FColor>& Band : LabelBands)
+	{
+		Band.Init(FColor::Black, Layout.CanvasWidth * Layout.LabelBandHeight);
+	}
 	for (int32 ClientIndex = 0; ClientIndex < PlayerNumbers.Num(); ++ClientIndex)
 	{
-		const int32 OriginX = (ClientIndex % Layout.Columns) * Layout.CellWidth;
-		const int32 OriginY = (ClientIndex / Layout.Columns) * (Layout.LabelBandHeight + Layout.CellHeight);
 		const FString Label = FString::Printf(TEXT("CLIENT %d"), PlayerNumbers[ClientIndex]);
-		PlayCheckTimecodeFont::AccumulateGlyphMisses(GlyphMisses, PlayCheckTimecodeFont::DrawText(
-			OutCanvasPixels, Layout.CanvasWidth, Layout.CanvasHeight, OriginX + Layout.LabelScale, OriginY, Label, Layout.LabelScale, LabelAtlas), Label);
-		const int32 CellOriginY = OriginY + Layout.LabelBandHeight;
-		for (int32 RowIndex = 0; RowIndex < Layout.CellHeight; ++RowIndex)
+		PlayCheckTimecodeFont::AccumulateGlyphMisses(GlyphMisses, PlayCheckTimecodeFont::DrawText(LabelBands[ClientIndex / Layout.Columns],
+			Layout.CanvasWidth, Layout.LabelBandHeight, (ClientIndex % Layout.Columns) * Layout.CellWidth + Layout.LabelScale, 0, Label,
+			Layout.LabelScale, LabelAtlas), Label);
+	}
+	return LabelBands;
+}
+
+// Row Row of a combined frame (cells under their label bands, ascending): a band row where it is, a row of cells in Scratch.
+static const FColor* GetPlayCheckCombinedRow(const FPlayCheckCombinedLayout& Layout, const TArray<TArray<FColor>>& LabelBands,
+	const TArray<FPlayCheckCombinedCell>& Cells, const int32 Row, FColor* const Scratch)
+{
+	const int32 GridRow = Row / (Layout.LabelBandHeight + Layout.CellHeight);
+	const int32 RowInGridRow = Row % (Layout.LabelBandHeight + Layout.CellHeight);
+	if (RowInGridRow < Layout.LabelBandHeight)
+	{
+		return LabelBands[GridRow].GetData() + RowInGridRow * Layout.CanvasWidth;
+	}
+	for (int32 Column = 0; Column < Layout.Columns; ++Column)
+	{
+		const int32 ClientIndex = GridRow * Layout.Columns + Column;
+		const FPlayCheckCombinedCell* const Cell = Cells.IsValidIndex(ClientIndex) && Cells[ClientIndex].Pixels != nullptr ? &Cells[ClientIndex] : nullptr;
+		const int32 FrameRow = Cell != nullptr ? RowInGridRow - Layout.LabelBandHeight - (Layout.CellHeight - Cell->Height) / 2 : -1;
+		const bool bFrameRow = Cell != nullptr && FrameRow >= 0 && FrameRow < Cell->Height;
+		// Black before Left and from Left + Width.
+		const int32 Left = bFrameRow ? (Layout.CellWidth - Cell->Width) / 2 : Layout.CellWidth;
+		const int32 Width = bFrameRow ? Cell->Width : 0;
+		FColor* const CellRow = Scratch + Column * Layout.CellWidth;
+		for (int32 X = 0; X < Left; ++X)
 		{
-			FMemory::Memcpy(&OutCanvasPixels[(CellOriginY + RowIndex) * Layout.CanvasWidth + OriginX],
-				&CellPixels[ClientIndex][RowIndex * Layout.CellWidth], static_cast<SIZE_T>(Layout.CellWidth) * sizeof(FColor));
+			CellRow[X] = FColor::Black;
+		}
+		if (bFrameRow)
+		{
+			FMemory::Memcpy(CellRow + Left, Cell->Pixels + FrameRow * Cell->Width, static_cast<SIZE_T>(Width) * sizeof(FColor));
+		}
+		for (int32 X = Left + Width; X < Layout.CellWidth; ++X)
+		{
+			CellRow[X] = FColor::Black;
 		}
 	}
+	return Scratch;
 }
 
 static bool SavePlayCheckBgraPng(IImageWrapperModule& ImageWrapperModule, const TArray<FColor>& Pixels, const int32 Width, const int32 Height,
@@ -7857,15 +8005,15 @@ static void EncodePlayCheckCombinedFromFrames(const FPlayCheckCrossClientInput& 
 
 	TArray<int32> Cursors;
 	Cursors.Init(0, Input.Clients.Num());
-	TArray<TArray<FColor>> CellPixels;
-	CellPixels.SetNum(Input.Clients.Num());
-	for (TArray<FColor>& Cell : CellPixels)
-	{
-		Cell.Init(FColor::Black, Layout.CellWidth * Layout.CellHeight);
-	}
+	// Each client's latest decoded frame, which its cell shows.
+	TArray<TArray<FColor>> ShownPixels;
+	ShownPixels.SetNum(Input.Clients.Num());
+	TArray<FPlayCheckCombinedCell> Cells;
+	Cells.SetNum(Input.Clients.Num());
+	const TArray<TArray<FColor>> LabelBands = DrawPlayCheckCombinedLabels(Layout, PlayerNumbers, Input.GlyphAtlas.Get(), GlyphMisses);
 	int32 HeldTiles = 0;
-	const auto ProduceFrame = [&Input, &EngineFrames, &Layout, &PlayerNumbers, &Cursors, &CellPixels, &HeldTiles, &GlyphMisses, &ImageWrapperModule](
-		const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
+	const auto ProduceFrame = [&Input, &EngineFrames, &Layout, &PlayerNumbers, &Cursors, &ShownPixels, &Cells, &HeldTiles, &ImageWrapperModule](
+		const int32 FrameIndex, FString& OutError) -> bool
 	{
 		const int64 EngineFrame = EngineFrames[FrameIndex];
 		TArray<FString> PathsToDecode;
@@ -7891,18 +8039,17 @@ static void EncodePlayCheckCombinedFromFrames(const FPlayCheckCrossClientInput& 
 		TArray<FString> DecodeErrors;
 		DecodeErrors.SetNum(Input.Clients.Num());
 		ParallelFor(TEXT("PlayCheckCombinedFrame"), Input.Clients.Num(), 1,
-			[&PathsToDecode, &DecodeErrors, &CellPixels, &Layout, &ImageWrapperModule](const int32 ClientIndex)
+			[&PathsToDecode, &DecodeErrors, &ShownPixels, &Cells, &Layout, &ImageWrapperModule](const int32 ClientIndex)
 			{
 				if (PathsToDecode[ClientIndex].IsEmpty())
 				{
 					return;
 				}
-				TArray<FColor> FramePixels;
 				int32 FrameWidth = 0;
 				int32 FrameHeight = 0;
-				if (DecodePlayCheckPngToBgra(ImageWrapperModule, PathsToDecode[ClientIndex], FramePixels, FrameWidth, FrameHeight, DecodeErrors[ClientIndex]))
+				if (DecodePlayCheckPngToBgra(ImageWrapperModule, PathsToDecode[ClientIndex], ShownPixels[ClientIndex], FrameWidth, FrameHeight, DecodeErrors[ClientIndex]))
 				{
-					FitPlayCheckFrameIntoCell(FramePixels, FrameWidth, FrameHeight, Layout.CellWidth, Layout.CellHeight, CellPixels[ClientIndex]);
+					FitPlayCheckFrameIntoCell(ShownPixels[ClientIndex], FrameWidth, FrameHeight, Layout.CellWidth, Layout.CellHeight, Cells[ClientIndex]);
 				}
 			},
 			EParallelForFlags::BackgroundPriority);
@@ -7914,14 +8061,13 @@ static void EncodePlayCheckCombinedFromFrames(const FPlayCheckCrossClientInput& 
 				return false;
 			}
 		}
-		DrawPlayCheckCombinedCanvas(Layout, PlayerNumbers, CellPixels, Input.GlyphAtlas.Get(), OutPixels, GlyphMisses);
-		OutWidth = Layout.CanvasWidth;
-		OutHeight = Layout.CanvasHeight;
 		return true;
 	};
-	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequence(
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameRowsSequence(
 		FPaths::ConvertRelativePathToFull(Input.RunDirectory / PlayCheckCombinedMp4Filename), EngineFrames.Num(), Input.Fps,
-		PlayCheckMp4KeyframeIntervalFrames, ProduceFrame, bCancelRequested);
+		PlayCheckMp4KeyframeIntervalFrames, Layout.CanvasWidth, Layout.CanvasHeight, ProduceFrame,
+		[&Layout, &LabelBands, &Cells](const int32 Row, FColor* const Scratch) { return GetPlayCheckCombinedRow(Layout, LabelBands, Cells, Row, Scratch); },
+		bCancelRequested);
 	RecordPlayCheckCombinedOutcome(Outcome, Record);
 	Record.CombinedHeldTiles = HeldTiles;
 }
@@ -8014,17 +8160,13 @@ static void EncodePlayCheckCombinedFromMp4s(const FPlayCheckCrossClientInput& In
 	}
 	Record.CombinedColumns = Layout.Columns;
 	Record.CombinedRows = Layout.Rows;
-	TArray<TArray<FColor>> CellPixels;
-	CellPixels.SetNum(Input.Clients.Num());
-	for (TArray<FColor>& Cell : CellPixels)
-	{
-		Cell.Init(FColor::Black, Layout.CellWidth * Layout.CellHeight);
-	}
+	TArray<FPlayCheckCombinedCell> Cells;
+	Cells.SetNum(Input.Clients.Num());
+	const TArray<TArray<FColor>> LabelBands = DrawPlayCheckCombinedLabels(Layout, PlayerNumbers, Input.GlyphAtlas.Get(), GlyphMisses);
 
 	const int32 FrameCount = FMath::Max(1, FMath::RoundToInt32(TimelineEndSeconds * Input.Fps));
 	int32 HeldTiles = 0;
-	const auto ProduceFrame = [&Input, &StreamsByClient, &CellPixels, &Layout, &PlayerNumbers, &HeldTiles, &GlyphMisses](
-		const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
+	const auto ProduceFrame = [&Input, &StreamsByClient, &Cells, &Layout, &PlayerNumbers, &HeldTiles](const int32 FrameIndex, FString& OutError) -> bool
 	{
 		// Half a frame of slack, so the wall-clock jitter of a frame fed on time does not push it to the next output frame.
 		const double ShowUpToSeconds = (FrameIndex + 0.5) / Input.Fps;
@@ -8050,21 +8192,20 @@ static void EncodePlayCheckCombinedFromMp4s(const FPlayCheckCrossClientInput& In
 			if (bNewFrame)
 			{
 				FitPlayCheckFrameIntoCell(Stream->ShownPixels, Stream->Decoder.GetWidth(), Stream->Decoder.GetHeight(),
-					Layout.CellWidth, Layout.CellHeight, CellPixels[ClientIndex]);
+					Layout.CellWidth, Layout.CellHeight, Cells[ClientIndex]);
 			}
 			else
 			{
 				++HeldTiles;
 			}
 		}
-		DrawPlayCheckCombinedCanvas(Layout, PlayerNumbers, CellPixels, Input.GlyphAtlas.Get(), OutPixels, GlyphMisses);
-		OutWidth = Layout.CanvasWidth;
-		OutHeight = Layout.CanvasHeight;
 		return true;
 	};
-	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequence(
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameRowsSequence(
 		FPaths::ConvertRelativePathToFull(Input.RunDirectory / PlayCheckCombinedMp4Filename), FrameCount, Input.Fps,
-		PlayCheckMp4KeyframeIntervalFrames, ProduceFrame, bCancelRequested);
+		PlayCheckMp4KeyframeIntervalFrames, Layout.CanvasWidth, Layout.CanvasHeight, ProduceFrame,
+		[&Layout, &LabelBands, &Cells](const int32 Row, FColor* const Scratch) { return GetPlayCheckCombinedRow(Layout, LabelBands, Cells, Row, Scratch); },
+		bCancelRequested);
 	RecordPlayCheckCombinedOutcome(Outcome, Record);
 	Record.CombinedHeldTiles = HeldTiles;
 }
@@ -8458,6 +8599,8 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	const bool bRealtimeEncoderOpened = Recorder.GetEncodeSize() != FIntPoint::ZeroValue;
 	FilmedClient.RealtimeEncoderDroppedFrames = bRealtimeEncoderOpened ? Recorder.GetEncoderDroppedFrameCount() : -1;
 	FilmedClient.RealtimeEncoderFenceTimeouts = bRealtimeEncoderOpened ? Recorder.GetEncoderFenceTimeoutCount() : -1;
+	FilmedClient.bRealtimeSoftwareEncode = Recorder.IsSoftwareEncode();
+	FilmedClient.RealtimeDroppedStills = Recorder.GetDroppedStillCount();
 	FilmedClient.FrameSize = Recorder.GetFrameSize();
 	FilmedClient.Mp4Size = FilmedClient.RealtimeMp4Status == TEXT("ok") ? Recorder.GetEncodeSize() : FIntPoint::ZeroValue;
 	UE_LOGF(LogPlayCheck, Log,
@@ -9011,12 +9154,21 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 			FilmedClient.Recorder.Reset();
 		}
 	}
-	// The flush and every abort stop the show-UI frame reader; this is the safety net, and nothing it still held is written.
+	// The flush and every abort stop the frame reader and the rings; this is the safety net, and nothing they still held is
+	// written.
 	if (FrameReader.IsValid())
 	{
 		TArray<FPlayCheckWindowFrame> Discarded;
-		FrameReader->Stop(/*bWaitForInFlight=*/false, Discarded);
+		FrameReader->Stop(Discarded);
 		FrameReader.Reset();
+	}
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (FilmedClient.FrameRing.IsValid())
+		{
+			FilmedClient.FrameRing->Stop(FPlayCheckReadbackRing::EStopMode::FailInFlight);
+			FilmedClient.FrameRing.Reset();
+		}
 	}
 	RestoreHiddenOverlays();
 	RestoreViewportSizes(TEXT("run state reset"));

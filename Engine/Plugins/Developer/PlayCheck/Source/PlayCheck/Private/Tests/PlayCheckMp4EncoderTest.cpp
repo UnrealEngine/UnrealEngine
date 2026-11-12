@@ -352,6 +352,58 @@ bool FPlayCheckMp4EncoderBadFrameTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A trun declaring per-sample fields its box does not hold is refused, not read as that many default-flagged samples.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4SyncSamplesTruncatedTrunTest,
+	"PlayCheck.Mp4Encoder.SyncSamplesRefuseATruncatedTrun", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4SyncSamplesTruncatedTrunTest::RunTest(const FString& Parameters)
+{
+	// A moof whose one traf holds one trun of SampleCount samples, each with a duration and a size, WrittenSamples of them present.
+	const auto MakeMp4 = [](const uint32 SampleCount, const uint32 WrittenSamples)
+	{
+		TArray<uint8> Bytes;
+		const auto Put = [&Bytes](const uint32 Value)
+		{
+			Bytes.Append({ static_cast<uint8>(Value >> 24), static_cast<uint8>(Value >> 16), static_cast<uint8>(Value >> 8), static_cast<uint8>(Value) });
+		};
+		const auto PutType = [&Bytes](const ANSICHAR (&Type)[5])
+		{
+			Bytes.Append(reinterpret_cast<const uint8*>(Type), 4);
+		};
+		const uint32 TrunSize = 16 + WrittenSamples * 8;
+		Put(TrunSize + 16);
+		PutType("moof");
+		Put(TrunSize + 8);
+		PutType("traf");
+		Put(TrunSize);
+		PutType("trun");
+		// Version 0; sample duration and sample size present.
+		Put(0x000300);
+		Put(SampleCount);
+		for (uint32 Sample = 0; Sample < WrittenSamples; ++Sample)
+		{
+			Put(1000);
+			Put(64);
+		}
+		return Bytes;
+	};
+	const FString WholePath = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("trun_whole.mp4"));
+	const FString TruncatedPath = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("trun_truncated.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ WholePath, TruncatedPath });
+	if (!TestTrue(TEXT("the files are written"), FFileHelper::SaveArrayToFile(MakeMp4(2, 2), *WholePath)
+		&& FFileHelper::SaveArrayToFile(MakeMp4(2, 1), *TruncatedPath)))
+	{
+		return false;
+	}
+
+	TArray<bool> IsSync;
+	TestTrue(TEXT("a whole trun reads"), ReadPlayCheckMp4SyncSamples(WholePath, IsSync));
+	TestEqual(TEXT("both of its samples"), IsSync.Num(), 2);
+	TestFalse(TEXT("a trun missing a sample's fields is refused"), ReadPlayCheckMp4SyncSamples(TruncatedPath, IsSync));
+	TestEqual(TEXT("with no samples"), IsSync.Num(), 0);
+	return true;
+}
+
 namespace PlayCheckComposeTest
 {
 	FString TransientRoot()
@@ -752,6 +804,101 @@ bool FPlayCheckRealtimeBackfillTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s: the client's shot end's first mp4 frame"), Case.Name),
 				Result.Clients[0].ShotsEnded.Num() == 1 && Result.Clients[0].ShotsEnded[0].FirstMp4FrameAfter == ExpectedFirstMp4FrameAfter);
 			TestTrue(FString::Printf(TEXT("%s: the client's FrameSize"), Case.Name), Result.Clients[0].FrameSize == FIntPoint(128, 96));
+		}
+	}
+	return true;
+}
+
+// A backfill republishes a run's capture counts as filmed, and null where the reloaded manifest has none: a Fixed run's
+// readback counts, a software-encoded Realtime run's encoder and still counts along with its h264_mf codec, and none at all.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillCountsTest,
+	"PlayCheck.Postprocess.BackfillRepublishesCaptureCounts", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillCountsTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	struct FCountCase
+	{
+		const TCHAR* Name;
+		const TCHAR* TimingMode;
+		const TCHAR* FilmedCodec;
+		TMap<FString, int32> FilmedCounts;
+		const TCHAR* ExpectedCodec;
+	};
+	const TCHAR* const CountKeys[] = { TEXT("realtime_encoder_dropped_frames"), TEXT("realtime_encoder_fence_timeouts"), TEXT("realtime_dropped_stills"),
+		TEXT("capture_readback_waits"), TEXT("capture_readback_longest_wait_ms"), TEXT("capture_readback_dropped") };
+	const TArray<FCountCase> Cases = {
+		{ TEXT("backfill_counts_fixed"), TEXT("fixed"), nullptr,
+			{ { TEXT("capture_readback_waits"), 3 }, { TEXT("capture_readback_longest_wait_ms"), 12 }, { TEXT("capture_readback_dropped"), 1 } }, TEXT("h264_mf") },
+		{ TEXT("backfill_counts_rt_software"), TEXT("realtime"), TEXT("h264_mf"),
+			{ { TEXT("realtime_encoder_dropped_frames"), 5 }, { TEXT("realtime_encoder_fence_timeouts"), 0 }, { TEXT("realtime_dropped_stills"), 2 } },
+			TEXT("h264_mf") },
+		{ TEXT("backfill_counts_rt_absent"), TEXT("realtime"), TEXT("nvenc_h264"), {}, TEXT("nvenc_h264") },
+	};
+	for (const FCountCase& Case : Cases)
+	{
+		const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / Case.Name;
+		ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+		const bool bRealtime = FString(Case.TimingMode) == TEXT("realtime");
+		TestTrue(FString::Printf(TEXT("%s: run written"), Case.Name), PlayCheckComposeTest::WriteSyntheticRunWith(
+			RunDirectory, 128, 96, 3, 24, Case.TimingMode,
+			[&Case, bRealtime](FJsonObject& Manifest)
+			{
+				for (const TPair<FString, int32>& Count : Case.FilmedCounts)
+				{
+					Manifest.SetNumberField(Count.Key, Count.Value);
+				}
+				if (bRealtime)
+				{
+					// Filmed with no index, as a failed mp4 is.
+					Manifest.SetStringField(TEXT("mp4_status"), TEXT("failed"));
+					Manifest.SetStringField(TEXT("mp4_codec_used"), Case.FilmedCodec);
+					Manifest.SetStringField(TEXT("mp4_error"), TEXT("filmed failure"));
+					Manifest.SetArrayField(TEXT("frame_size"), PlayCheckMp4EncoderTest::MakeSizeArray(128, 96));
+					Manifest.SetField(TEXT("mp4_size"), MakeShared<FJsonValueNull>());
+					Manifest.SetField(TEXT("mp4_frames_path"), MakeShared<FJsonValueNull>());
+					Manifest.SetField(TEXT("mp4_frame_count"), MakeShared<FJsonValueNull>());
+				}
+			}));
+		if (bRealtime)
+		{
+			TestTrue(FString::Printf(TEXT("%s: filmed mp4 planted"), Case.Name),
+				FFileHelper::SaveStringToFile(TEXT("filmed footage"), *(RunDirectory / (FString(Case.Name) + TEXT(".mp4")))));
+		}
+		FPlayCheckBurstResult Result;
+		if (!PlayCheckComposeTest::PostprocessToResult(*this, RunDirectory, FPlayCheckBurstOptions(), Result))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s: backfill succeeded (%s)"), Case.Name, *Result.FailureReason), Result.bSuccess);
+		TestEqual(FString::Printf(TEXT("%s: codec"), Case.Name), Result.Mp4CodecUsed, FString(Case.ExpectedCodec));
+		if (bRealtime)
+		{
+			TestEqual(FString::Printf(TEXT("%s: the filmed status, not a re-encode"), Case.Name), Result.Mp4Status, FString(TEXT("failed")));
+		}
+		FString ManifestText;
+		TSharedPtr<FJsonObject> Manifest;
+		const bool bRead = FFileHelper::LoadFileToString(ManifestText, *(RunDirectory / TEXT("manifest.json")))
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Manifest) && Manifest.IsValid();
+		if (!TestTrue(FString::Printf(TEXT("%s: rewritten manifest reads back"), Case.Name), bRead))
+		{
+			continue;
+		}
+		for (const TCHAR* const Key : CountKeys)
+		{
+			if (const int32* const Filmed = Case.FilmedCounts.Find(Key))
+			{
+				int32 Published = -1;
+				TestTrue(FString::Printf(TEXT("%s: %s republished as %d"), Case.Name, Key, *Filmed),
+					Manifest->TryGetNumberField(Key, Published) && Published == *Filmed);
+			}
+			else
+			{
+				TestTrue(FString::Printf(TEXT("%s: %s null when the filmed manifest has none"), Case.Name, Key), Manifest->HasTypedField<EJson::Null>(Key));
+			}
 		}
 	}
 	return true;

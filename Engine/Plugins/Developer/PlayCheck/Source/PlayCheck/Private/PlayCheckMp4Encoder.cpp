@@ -8,6 +8,7 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformTLS.h"
 #include "HAL/Event.h"
+#include "Async/ParallelFor.h"
 #include "ImageCore.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
@@ -135,6 +136,257 @@ const TCHAR* DescribePlayCheckMp4Contents(const EPlayCheckMp4Contents Contents)
 	}
 }
 
+void UE::PlayCheck::ConvertBgraToI420(const FColor* const Source, const int32 SourcePitch, const int32 ContentWidth, const int32 ContentHeight,
+	const int32 EncodedWidth, const int32 EncodedHeight, uint8* const OutI420)
+{
+	ConvertBgraRowsToI420([Source, SourcePitch](const int32 Row, FColor*) { return Source + static_cast<int64>(Row) * SourcePitch; },
+		ContentWidth, ContentHeight, EncodedWidth, EncodedHeight, OutI420);
+}
+
+void UE::PlayCheck::ConvertBgraRowsToI420(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, const int32 ContentWidth,
+	const int32 ContentHeight, const int32 EncodedWidth, const int32 EncodedHeight, uint8* const OutI420)
+{
+	check(ContentWidth > 0 && ContentHeight > 0 && EncodedWidth >= ContentWidth && EncodedHeight >= ContentHeight);
+	check(EncodedWidth % 2 == 0 && EncodedHeight % 2 == 0);
+	// BT.709 limited range, 10 fractional bits: luma 16-235, chroma 16-240 about 128; each chroma row sums to 0, so a grey
+	// carries none.
+	constexpr int32 YR = 187, YG = 629, YB = 63;
+	constexpr int32 UR = -103, UG = -347, UB = 450;
+	constexpr int32 VR = 450, VG = -409, VB = -41;
+	// Whole 2x2 blocks inside the content; the encoded padding past them repeats the content's last column and row.
+	const int32 InnerBlocks = ContentWidth / 2;
+	uint8* const OutLuma = OutI420;
+	uint8* const OutCb = OutI420 + static_cast<int64>(EncodedWidth) * EncodedHeight;
+	uint8* const OutCr = OutCb + static_cast<int64>(EncodedWidth / 2) * (EncodedHeight / 2);
+	// Each task's two rows of scratch, for a GetRow that assembles its rows.
+	TArray<TArray<FColor>> Scratches;
+	ParallelForWithTaskContext(TEXT("PlayCheckConvertBgraToI420"), Scratches, EncodedHeight / 2, 16, [=](TArray<FColor>& Scratch, const int32 BlockRow)
+		{
+			Scratch.SetNumUninitialized(ContentWidth * 2, EAllowShrinking::No);
+			const FColor* const Rows[2] = {
+				GetRow(FMath::Min(BlockRow * 2, ContentHeight - 1), Scratch.GetData()),
+				GetRow(FMath::Min(BlockRow * 2 + 1, ContentHeight - 1), Scratch.GetData() + ContentWidth) };
+			for (int32 Half = 0; Half < 2; ++Half)
+			{
+				const FColor* const Row = Rows[Half];
+				uint8* const Luma = OutLuma + static_cast<int64>(BlockRow * 2 + Half) * EncodedWidth;
+				for (int32 Column = 0; Column < ContentWidth; ++Column)
+				{
+					Luma[Column] = static_cast<uint8>(16 + ((YR * Row[Column].R + YG * Row[Column].G + YB * Row[Column].B + 512) >> 10));
+				}
+				FMemory::Memset(Luma + ContentWidth, Luma[ContentWidth - 1], EncodedWidth - ContentWidth);
+			}
+			// Each block's four pixels summed, so the shift divides by four too; rounded half up.
+			uint8* const Cb = OutCb + static_cast<int64>(BlockRow) * (EncodedWidth / 2);
+			uint8* const Cr = OutCr + static_cast<int64>(BlockRow) * (EncodedWidth / 2);
+			const auto WriteBlock = [&Rows, Cb, Cr](const int32 Block, const int32 Left, const int32 Right)
+			{
+				const int32 R = Rows[0][Left].R + Rows[0][Right].R + Rows[1][Left].R + Rows[1][Right].R;
+				const int32 G = Rows[0][Left].G + Rows[0][Right].G + Rows[1][Left].G + Rows[1][Right].G;
+				const int32 B = Rows[0][Left].B + Rows[0][Right].B + Rows[1][Left].B + Rows[1][Right].B;
+				Cb[Block] = static_cast<uint8>(FMath::Clamp(128 + ((UR * R + UG * G + UB * B + 2048) >> 12), 16, 240));
+				Cr[Block] = static_cast<uint8>(FMath::Clamp(128 + ((VR * R + VG * G + VB * B + 2048) >> 12), 16, 240));
+			};
+			for (int32 Block = 0; Block < InnerBlocks; ++Block)
+			{
+				WriteBlock(Block, Block * 2, Block * 2 + 1);
+			}
+			for (int32 Block = InnerBlocks; Block < EncodedWidth / 2; ++Block)
+			{
+				WriteBlock(Block, FMath::Min(Block * 2, ContentWidth - 1), ContentWidth - 1);
+			}
+		}, EParallelForFlags::BackgroundPriority);
+}
+
+bool ReadPlayCheckMp4SyncSamples(const FString& Path, TArray<bool>& OutIsSync)
+{
+	OutIsSync.Reset();
+	const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_Silent));
+	if (!File.IsValid())
+	{
+		return false;
+	}
+	struct FBox
+	{
+		uint32 Type = 0;
+		int64 Payload = 0;
+		int64 End = 0;
+	};
+	// Big-endian reads and boxes within Bytes; a read past its end sets bOverrun and reads 0.
+	struct FReader
+	{
+		TArray<uint8> Bytes;
+		bool bOverrun = false;
+
+		uint64 Read(const int64 Offset, const int32 Count)
+		{
+			if (Offset < 0 || Offset + Count > Bytes.Num())
+			{
+				bOverrun = true;
+				return 0;
+			}
+			uint64 Value = 0;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Value = (Value << 8) | Bytes[Offset + Index];
+			}
+			return Value;
+		}
+
+		// The whole box at Offset, ending by Limit.
+		bool ReadBox(const int64 Offset, const int64 Limit, FBox& OutBox)
+		{
+			if (Offset + 8 > Limit)
+			{
+				return false;
+			}
+			uint64 Size = Read(Offset, 4);
+			OutBox.Type = static_cast<uint32>(Read(Offset + 4, 4));
+			int64 Header = 8;
+			if (Size == 1)
+			{
+				Size = Read(Offset + 8, 8);
+				Header = 16;
+			}
+			else if (Size == 0)
+			{
+				Size = static_cast<uint64>(Limit - Offset);
+			}
+			if (bOverrun || Size < static_cast<uint64>(Header) || Size > static_cast<uint64>(Limit - Offset))
+			{
+				return false;
+			}
+			OutBox.Payload = Offset + Header;
+			OutBox.End = Offset + static_cast<int64>(Size);
+			return true;
+		}
+	};
+	const auto FourCC = [](const ANSICHAR (&Name)[5])
+	{
+		return (static_cast<uint32>(Name[0]) << 24) | (static_cast<uint32>(Name[1]) << 16) | (static_cast<uint32>(Name[2]) << 8) | static_cast<uint32>(Name[3]);
+	};
+	// ISO/IEC 14496-12 sample_is_non_sync_sample.
+	constexpr uint32 NonSyncFlag = 0x00010000;
+	constexpr int64 MaxIndexBoxBytes = 64 * 1024 * 1024;
+	constexpr uint64 MaxSamples = 16 * 1024 * 1024;
+	const int64 FileSize = File->TotalSize();
+	uint32 TrackDefaultFlags = 0;
+	bool bFragmented = false;
+	FReader Header;
+	FReader Index;
+	for (int64 Offset = 0; Offset + 8 <= FileSize;)
+	{
+		// Only the headers of the top-level boxes and the index boxes are read; sample data is skipped.
+		Header.Bytes.SetNumUninitialized(static_cast<int32>(FMath::Min<int64>(16, FileSize - Offset)));
+		File->Seek(Offset);
+		File->Serialize(Header.Bytes.GetData(), Header.Bytes.Num());
+		FBox Box;
+		if (File->IsError() || !Header.ReadBox(0, FileSize - Offset, Box))
+		{
+			// A box that does not fit the file: the index read so far may not be the whole of it.
+			OutIsSync.Reset();
+			return false;
+		}
+		const int64 BoxSize = Box.End;
+		if (Box.Type == FourCC("moov") || Box.Type == FourCC("moof"))
+		{
+			if (BoxSize > MaxIndexBoxBytes)
+			{
+				OutIsSync.Reset();
+				return false;
+			}
+			Index.Bytes.SetNumUninitialized(static_cast<int32>(BoxSize));
+			File->Seek(Offset);
+			File->Serialize(Index.Bytes.GetData(), Index.Bytes.Num());
+			if (File->IsError())
+			{
+				OutIsSync.Reset();
+				return false;
+			}
+			FBox Child;
+			for (int64 ChildOffset = Box.Payload; Index.ReadBox(ChildOffset, Box.End, Child); ChildOffset = Child.End)
+			{
+				if (Box.Type == FourCC("moov") && Child.Type == FourCC("mvex"))
+				{
+					FBox Trex;
+					for (int64 TrexOffset = Child.Payload; Index.ReadBox(TrexOffset, Child.End, Trex); TrexOffset = Trex.End)
+					{
+						if (Trex.Type == FourCC("trex"))
+						{
+							// version/flags, track_ID, default_sample_description_index, default_sample_duration, default_sample_size
+							TrackDefaultFlags = static_cast<uint32>(Index.Read(Trex.Payload + 20, 4));
+						}
+					}
+				}
+				else if (Box.Type == FourCC("moof") && Child.Type == FourCC("traf"))
+				{
+					bFragmented = true;
+					uint32 DefaultFlags = TrackDefaultFlags;
+					FBox Track;
+					for (int64 TrackOffset = Child.Payload; Index.ReadBox(TrackOffset, Child.End, Track); TrackOffset = Track.End)
+					{
+						const uint32 Flags = static_cast<uint32>(Index.Read(Track.Payload, 4)) & 0xffffff;
+						if (Track.Type == FourCC("tfhd") && (Flags & 0x20) != 0)
+						{
+							// track_ID, then base_data_offset, sample_description_index, default duration and size when present.
+							const int64 FlagsOffset = Track.Payload + 8 + ((Flags & 0x01) != 0 ? 8 : 0) + ((Flags & 0x02) != 0 ? 4 : 0)
+								+ ((Flags & 0x08) != 0 ? 4 : 0) + ((Flags & 0x10) != 0 ? 4 : 0);
+							DefaultFlags = static_cast<uint32>(Index.Read(FlagsOffset, 4));
+						}
+						else if (Track.Type == FourCC("trun"))
+						{
+							const uint64 SampleCount = Index.Read(Track.Payload + 4, 4);
+							// More samples than any recording holds is a damaged file, not an allocation.
+							if (OutIsSync.Num() + SampleCount > MaxSamples)
+							{
+								OutIsSync.Reset();
+								return false;
+							}
+							int64 Cursor = Track.Payload + 8 + ((Flags & 0x01) != 0 ? 4 : 0);
+							const bool bFirstFlags = (Flags & 0x04) != 0;
+							const uint32 FirstFlags = bFirstFlags ? static_cast<uint32>(Index.Read(Cursor, 4)) : 0;
+							Cursor += bFirstFlags ? 4 : 0;
+							// Duration, size, flags and composition offset, each present or not for every sample.
+							const int64 SampleBytes = ((Flags & 0x100) != 0 ? 4 : 0) + ((Flags & 0x200) != 0 ? 4 : 0) + ((Flags & 0x400) != 0 ? 4 : 0)
+								+ ((Flags & 0x800) != 0 ? 4 : 0);
+							// A trun whose samples do not fit its box is damaged.
+							if (Cursor + static_cast<int64>(SampleCount) * SampleBytes > Track.End)
+							{
+								OutIsSync.Reset();
+								return false;
+							}
+							for (uint64 Sample = 0; Sample < SampleCount && !Index.bOverrun; ++Sample)
+							{
+								Cursor += ((Flags & 0x100) != 0 ? 4 : 0) + ((Flags & 0x200) != 0 ? 4 : 0);
+								uint32 SampleFlags = Sample == 0 && bFirstFlags ? FirstFlags : DefaultFlags;
+								if ((Flags & 0x400) != 0)
+								{
+									SampleFlags = static_cast<uint32>(Index.Read(Cursor, 4));
+									Cursor += 4;
+								}
+								Cursor += (Flags & 0x800) != 0 ? 4 : 0;
+								OutIsSync.Add((SampleFlags & NonSyncFlag) == 0);
+							}
+						}
+					}
+				}
+			}
+			if (Index.bOverrun)
+			{
+				OutIsSync.Reset();
+				return false;
+			}
+		}
+		Offset += BoxSize;
+	}
+	if (!bFragmented)
+	{
+		OutIsSync.Reset();
+		return false;
+	}
+	return true;
+}
+
 bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag)
 {
 	const FString Prefix = Tag + TEXT(".partial");
@@ -229,6 +481,7 @@ THIRD_PARTY_INCLUDES_START
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <codecapi.h>
+#include <strmif.h>
 THIRD_PARTY_INCLUDES_END
 
 bool IsPlayCheckMediaFoundationAvailable()
@@ -293,6 +546,12 @@ struct FPlayCheckMp4Encoder::FImpl
 	TRefCountPtr<IMFByteStream> ByteStream;
 	TRefCountPtr<IMFMediaSink> Sink;
 	TRefCountPtr<IMFSinkWriter> Writer;
+	// The H.264 encoder's own settings, for forcing keyframes; null when the writer does not expose it.
+	TRefCountPtr<ICodecAPI> EncoderApi;
+	// Sample buffers kept for reuse. One is free again once the writer has released the sample that held it, when this is
+	// its only reference.
+	TArray<TRefCountPtr<IMFMediaBuffer>, TInlineAllocator<4>> BufferPool;
+	static constexpr int32 MaxPooledBuffers = 4;
 };
 
 FPlayCheckMp4Encoder::FPlayCheckMp4Encoder() = default;
@@ -317,7 +576,7 @@ bool FPlayCheckMp4Encoder::HoldsResources() const
 }
 
 bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int32 InSourceWidth, const int32 InSourceHeight,
-	const int32 InFps, const int32 KeyframeIntervalFrames)
+	const int32 InFps, const int32 KeyframeIntervalFrames, const FPlayCheckMp4EncoderOptions& Options)
 {
 	check(!bInitialized && !bFinalized && !HoldsResources());
 	check(InSourceWidth > 0 && InSourceHeight > 0 && InFps > 0 && KeyframeIntervalFrames > 0);
@@ -328,6 +587,8 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 	SourceHeight = InSourceHeight;
 	Fps = InFps;
 	FramesWritten = 0;
+	SamplesEncoded = -1;
+	bCanForceKeyframes = false;
 	LastError.Reset();
 
 	if (!IsPlayCheckMediaFoundationAvailable())
@@ -417,27 +678,32 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 
 	TRefCountPtr<IMFAttributes> WriterAttributes;
 	MP4_ENC_CHECK_HR(MFCreateAttributes(WriterAttributes.GetInitReference(), 2));
-	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE));
+	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, Options.bThrottleWrites ? FALSE : TRUE));
 	MP4_ENC_CHECK_HR(WriterAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, FALSE));
 	MP4_ENC_CHECK_HR(MFCreateSinkWriterFromMediaSink(Impl->Sink, WriterAttributes, Impl->Writer.GetInitReference()));
 	// The sink's only stream.
 	StreamIndex = 0;
 
-	// A positive stride and an explicit sample size make every encoder read the frame top-down.
-	const UINT32 InputStride = static_cast<UINT32>(EncodedWidth) * 4;
+	// I420 converted here, which the H.264 encoder takes as it is: the video processor the writer inserts for RGB32 converts
+	// with BT.601 below 720 lines whatever the types say, and resamples to the declared rate. A positive stride and an
+	// explicit sample size make every encoder read the frame top-down.
+	const UINT32 InputStride = static_cast<UINT32>(EncodedWidth);
 	TRefCountPtr<IMFMediaType> InputType;
 	MP4_ENC_CHECK_HR(MFCreateMediaType(InputType.GetInitReference()));
 	MP4_ENC_CHECK_HR(InputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
-	MP4_ENC_CHECK_HR(InputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32));
+	// IYUV is I420's bytes without the frame-rate-converting video processor the writer inserts for MFVideoFormat_I420.
+	MP4_ENC_CHECK_HR(InputType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_IYUV));
+	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709));
+	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235));
 	MP4_ENC_CHECK_HR(MFSetAttributeRatio(InputType, MF_MT_FRAME_RATE, static_cast<UINT32>(Fps), 1));
 	MP4_ENC_CHECK_HR(MFSetAttributeSize(InputType, MF_MT_FRAME_SIZE, static_cast<UINT32>(EncodedWidth), static_cast<UINT32>(EncodedHeight)));
 	MP4_ENC_CHECK_HR(MFSetAttributeRatio(InputType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
 	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
 	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE));
 	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_DEFAULT_STRIDE, InputStride));
-	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_SAMPLE_SIZE, InputStride * static_cast<UINT32>(EncodedHeight)));
+	MP4_ENC_CHECK_HR(InputType->SetUINT32(MF_MT_SAMPLE_SIZE, InputStride * static_cast<UINT32>(EncodedHeight) * 3 / 2));
 
-	const auto MakeEncoderParameters = [this, KeyframeIntervalFrames, BitrateBitsPerSecond](const bool bQualityMode,
+	const auto MakeEncoderParameters = [this, KeyframeIntervalFrames, BitrateBitsPerSecond, &Options](const bool bQualityMode,
 		TRefCountPtr<IMFAttributes>& OutParameters) -> bool
 	{
 		MP4_ENC_CHECK_HR(MFCreateAttributes(OutParameters.GetInitReference(), 5));
@@ -453,7 +719,7 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 		}
 		MP4_ENC_CHECK_HR(OutParameters->SetUINT32(CODECAPI_AVEncMPVGOPSize, static_cast<UINT32>(KeyframeIntervalFrames)));
 		MP4_ENC_CHECK_HR(OutParameters->SetUINT32(CODECAPI_AVEncMPVDefaultBPictureCount, 0));
-		MP4_ENC_CHECK_HR(OutParameters->SetUINT32(CODECAPI_AVLowLatencyMode, FALSE));
+		MP4_ENC_CHECK_HR(OutParameters->SetUINT32(CODECAPI_AVLowLatencyMode, Options.bLowLatency ? TRUE : FALSE));
 		return true;
 	};
 
@@ -481,17 +747,78 @@ bool FPlayCheckMp4Encoder::Initialize(const FString& AbsoluteMp4Path, const int3
 		RateControlModeName = TEXT("unconstrained VBR");
 	}
 
+	// The H.264 encoder, for forcing keyframes; a video processor would recolour or retime the frames.
+	TRefCountPtr<IMFSinkWriterEx> WriterEx;
+	if (SUCCEEDED(Impl->Writer->QueryInterface(IID_PPV_ARGS(WriterEx.GetInitReference()))))
+	{
+		GUID Category = GUID_NULL;
+		TRefCountPtr<IMFTransform> Transform;
+		for (DWORD TransformIndex = 0;
+			SUCCEEDED(WriterEx->GetTransformForStream(StreamIndex, TransformIndex, &Category, Transform.GetInitReference())); ++TransformIndex)
+		{
+			if (Category == MFT_CATEGORY_VIDEO_ENCODER && !Impl->EncoderApi.IsValid())
+			{
+				Transform->QueryInterface(IID_PPV_ARGS(Impl->EncoderApi.GetInitReference()));
+			}
+			else if (Category == MFT_CATEGORY_VIDEO_PROCESSOR)
+			{
+				UE_LOGF(LogPlayCheck, Warning,
+					"FPlayCheckMp4Encoder: the writer put a video processor ahead of the H.264 encoder for %ls, so its colours or frame times may differ from the frames written",
+					*OutputPath);
+			}
+		}
+	}
+	bCanForceKeyframes = Impl->EncoderApi.IsValid() && Impl->EncoderApi->IsSupported(&CODECAPI_AVEncVideoForceKeyFrame) == S_OK;
+
 	MP4_ENC_CHECK_HR(Impl->Writer->BeginWriting());
 
 	bInitialized = true;
 	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckMp4Encoder: writing %ls (published as %ls when finalized) -- source %dx%d, encoded %dx%d @ %d fps, %lld bps, rate control %ls, GOP %d (a fragment each), thread %u",
+		"FPlayCheckMp4Encoder: writing %ls (published as %ls when finalized) -- source %dx%d, encoded %dx%d @ %d fps, %lld bps, rate control %ls, GOP %d (a fragment each), %ls, keyframes %ls, thread %u",
 		*PartialPath, *OutputPath, SourceWidth, SourceHeight, EncodedWidth, EncodedHeight, Fps, BitrateBitsPerSecond,
-		*RateControlModeName, KeyframeIntervalFrames, OwningThreadId);
+		*RateControlModeName, KeyframeIntervalFrames, Options.bThrottleWrites ? (Options.bLowLatency ? TEXT("throttled, low latency") : TEXT("throttled"))
+			: (Options.bLowLatency ? TEXT("unthrottled, low latency") : TEXT("unthrottled")),
+		bCanForceKeyframes ? TEXT("forceable") : TEXT("by GOP only"), OwningThreadId);
 	return true;
 }
 
+// Each time is computed from the frame index rather than accumulated, so no rounding drifts.
+static int64 GetPlayCheckFixedRateSampleTime(const int32 FrameIndex, const int32 Fps)
+{
+	constexpr int64 HundredNanosecondsPerSecond = 10000000;
+	return static_cast<int64>(FrameIndex) * HundredNanosecondsPerSecond / Fps;
+}
+
 bool FPlayCheckMp4Encoder::WriteFrame(TConstArrayView<FColor> Pixels, const int32 Width, const int32 Height)
+{
+	const int64 SampleTime = GetPlayCheckFixedRateSampleTime(FramesWritten, Fps);
+	return WriteFrameAt(Pixels, Width, Height, SampleTime, GetPlayCheckFixedRateSampleTime(FramesWritten + 1, Fps) - SampleTime);
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameRows(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow)
+{
+	check(ContentWidth == SourceWidth && ContentHeight == SourceHeight);
+	const int64 SampleTime = GetPlayCheckFixedRateSampleTime(FramesWritten, Fps);
+	return WriteSample(SampleTime, GetPlayCheckFixedRateSampleTime(FramesWritten + 1, Fps) - SampleTime, false, GetRow);
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameInPlaceAt(const int32 Width, const int32 Height, TFunctionRef<void(FColor* OutPixels)> Fill,
+	const int64 SampleTime, const int64 SampleDuration, const bool bForceKeyframe)
+{
+	check(Width > 0 && Height > 0);
+	// Reused, so a steady size allocates nothing.
+	InPlacePixels.SetNumUninitialized(Width * Height);
+	Fill(InPlacePixels.GetData());
+	if (Width == ContentWidth && Height == ContentHeight)
+	{
+		return WriteSample(SampleTime, SampleDuration, bForceKeyframe,
+			[this](const int32 Row, FColor*) { return InPlacePixels.GetData() + static_cast<int64>(Row) * ContentWidth; });
+	}
+	return WriteFrameAt(InPlacePixels, Width, Height, SampleTime, SampleDuration, bForceKeyframe);
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameAt(TConstArrayView<FColor> Pixels, const int32 Width, const int32 Height, const int64 SampleTime,
+	const int64 SampleDuration, const bool bForceKeyframe)
 {
 	check(FPlatformTLS::GetCurrentThreadId() == OwningThreadId);
 	check(bInitialized && !bFinalized);
@@ -515,36 +842,63 @@ bool FPlayCheckMp4Encoder::WriteFrame(TConstArrayView<FColor> Pixels, const int3
 		ContentPixels = ResizedPixels.GetData();
 	}
 
-	const DWORD BufferBytes = static_cast<DWORD>(EncodedWidth) * static_cast<DWORD>(EncodedHeight) * 4;
+	return WriteSample(SampleTime, SampleDuration, bForceKeyframe,
+		[this, ContentPixels](const int32 Row, FColor*) { return ContentPixels + static_cast<int64>(Row) * ContentWidth; });
+}
+
+bool FPlayCheckMp4Encoder::WriteSample(const int64 SampleTime, const int64 SampleDuration, const bool bForceKeyframe,
+	TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow)
+{
+	check(FPlatformTLS::GetCurrentThreadId() == OwningThreadId);
+	check(SampleDuration > 0);
+	check(bInitialized && !bFinalized);
+
+	const DWORD LumaBytes = static_cast<DWORD>(EncodedWidth) * static_cast<DWORD>(EncodedHeight);
+	const DWORD BufferBytes = LumaBytes * 3 / 2;
 	TRefCountPtr<IMFMediaBuffer> Buffer;
-	MP4_ENC_CHECK_HR(MFCreateMemoryBuffer(BufferBytes, Buffer.GetInitReference()));
+	for (const TRefCountPtr<IMFMediaBuffer>& Pooled : Impl->BufferPool)
+	{
+		Pooled->AddRef();
+		if (Pooled->Release() == 1)
+		{
+			Buffer = Pooled;
+			break;
+		}
+	}
+	if (!Buffer.IsValid())
+	{
+		MP4_ENC_CHECK_HR(MFCreateMemoryBuffer(BufferBytes, Buffer.GetInitReference()));
+		if (Impl->BufferPool.Num() < FImpl::MaxPooledBuffers)
+		{
+			Impl->BufferPool.Add(Buffer);
+		}
+	}
 
 	BYTE* Destination = nullptr;
 	MP4_ENC_CHECK_HR(Buffer->Lock(&Destination, nullptr, nullptr));
-	FColor* const DestinationPixels = reinterpret_cast<FColor*>(Destination);
-	for (int32 Row = 0; Row < EncodedHeight; ++Row)
-	{
-		const FColor* const SourceRow = ContentPixels + static_cast<int64>(FMath::Min(Row, ContentHeight - 1)) * ContentWidth;
-		FColor* const DestinationRow = DestinationPixels + static_cast<int64>(Row) * EncodedWidth;
-		FMemory::Memcpy(DestinationRow, SourceRow, static_cast<SIZE_T>(ContentWidth) * sizeof(FColor));
-		for (int32 Column = ContentWidth; Column < EncodedWidth; ++Column)
-		{
-			DestinationRow[Column] = SourceRow[ContentWidth - 1];
-		}
-	}
+	UE::PlayCheck::ConvertBgraRowsToI420(GetRow, ContentWidth, ContentHeight, EncodedWidth, EncodedHeight, Destination);
 	MP4_ENC_CHECK_HR(Buffer->Unlock());
 	MP4_ENC_CHECK_HR(Buffer->SetCurrentLength(BufferBytes));
-
-	// Each time is computed from the frame index rather than accumulated, so no rounding drifts.
-	constexpr int64 HundredNanosecondsPerSecond = 10000000;
-	const int64 SampleTime = static_cast<int64>(FramesWritten) * HundredNanosecondsPerSecond / Fps;
-	const int64 NextSampleTime = (static_cast<int64>(FramesWritten) + 1) * HundredNanosecondsPerSecond / Fps;
 
 	TRefCountPtr<IMFSample> Sample;
 	MP4_ENC_CHECK_HR(MFCreateSample(Sample.GetInitReference()));
 	MP4_ENC_CHECK_HR(Sample->AddBuffer(Buffer));
 	MP4_ENC_CHECK_HR(Sample->SetSampleTime(static_cast<LONGLONG>(SampleTime)));
-	MP4_ENC_CHECK_HR(Sample->SetSampleDuration(static_cast<LONGLONG>(NextSampleTime - SampleTime)));
+	MP4_ENC_CHECK_HR(Sample->SetSampleDuration(static_cast<LONGLONG>(SampleDuration)));
+	if (bForceKeyframe && bCanForceKeyframes)
+	{
+		VARIANT Force;
+		::VariantInit(&Force);
+		Force.vt = VT_UI4;
+		Force.ulVal = 1;
+		const HRESULT ForceResult = Impl->EncoderApi->SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &Force);
+		if (FAILED(ForceResult) && !bWarnedForceKeyframeFailed)
+		{
+			bWarnedForceKeyframeFailed = true;
+			UE_LOGF(LogPlayCheck, Warning, "FPlayCheckMp4Encoder: the H.264 encoder refused a forced keyframe at frame %d (0x%08X - %ls); keyframes then come by GOP (said once)",
+				FramesWritten, static_cast<uint32>(ForceResult), *GetPlayCheckComErrorMessage(ForceResult));
+		}
+	}
 	MP4_ENC_CHECK_HR(Impl->Writer->WriteSample(StreamIndex, Sample));
 	++FramesWritten;
 	return true;
@@ -556,6 +910,12 @@ bool FPlayCheckMp4Encoder::Finalize()
 	check(bInitialized && !bFinalized);
 
 	MP4_ENC_CHECK_HR(Impl->Writer->Finalize());
+	MF_SINK_WRITER_STATISTICS Statistics = {};
+	Statistics.cb = sizeof(Statistics);
+	if (SUCCEEDED(Impl->Writer->GetStatistics(StreamIndex, &Statistics)))
+	{
+		SamplesEncoded = static_cast<int64>(Statistics.qwNumSamplesEncoded);
+	}
 	ReleaseAll();
 	bContainerComplete = true;
 
@@ -597,6 +957,14 @@ void FPlayCheckMp4Encoder::Abandon()
 	{
 		DeletePlayCheckEncoderFile(PartialPath, TEXT("the partial file of an abandoned encode"));
 	}
+}
+
+void FPlayCheckMp4Encoder::AbandonKeepingPartial()
+{
+	check(!bFinalized);
+	ReleaseAll();
+	UE_LOGF(LogPlayCheck, Log, "FPlayCheckMp4Encoder: stopped the encode of %ls after %d frames, keeping %ls as it is",
+		*OutputPath, FramesWritten, *PartialPath);
 }
 
 void FPlayCheckMp4Encoder::ReleaseAll()
@@ -652,13 +1020,31 @@ FPlayCheckMp4Encoder::~FPlayCheckMp4Encoder() = default;
 
 bool FPlayCheckMp4Encoder::HoldsResources() const { return false; }
 
-bool FPlayCheckMp4Encoder::Initialize(const FString&, const int32, const int32, const int32, const int32)
+bool FPlayCheckMp4Encoder::Initialize(const FString&, const int32, const int32, const int32, const int32, const FPlayCheckMp4EncoderOptions&)
 {
 	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
 	return false;
 }
 
 bool FPlayCheckMp4Encoder::WriteFrame(TConstArrayView<FColor>, const int32, const int32)
+{
+	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameAt(TConstArrayView<FColor>, const int32, const int32, const int64, const int64, const bool)
+{
+	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameInPlaceAt(const int32, const int32, TFunctionRef<void(FColor*)>, const int64, const int64, const bool)
+{
+	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+bool FPlayCheckMp4Encoder::WriteFrameRows(TFunctionRef<const FColor*(int32, FColor*)>)
 {
 	LastError = TEXT("mp4 encoding is only supported on Windows (Media Foundation)");
 	return false;
@@ -671,12 +1057,18 @@ bool FPlayCheckMp4Encoder::Finalize()
 }
 
 void FPlayCheckMp4Encoder::Abandon() {}
+void FPlayCheckMp4Encoder::AbandonKeepingPartial() {}
 void FPlayCheckMp4Encoder::ReleaseAll() {}
 
 #endif // PLATFORM_WINDOWS
 
 namespace UE::PlayCheck
 {
+	// EncodeFrameSequence's loop and outcome: ProduceFrame readies frame FrameIndex and gives its size, WriteFrame writes it.
+	static FPlayCheckMp4EncodeOutcome EncodeFrames(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps, const int32 KeyframeIntervalFrames,
+		TFunctionRef<bool(int32 FrameIndex, int32& OutWidth, int32& OutHeight, FString& OutError)> ProduceFrame,
+		TFunctionRef<bool(FPlayCheckMp4Encoder& Encoder, int32 Width, int32 Height)> WriteFrame, const std::atomic<bool>& bCancelRequested);
+
 	FPlayCheckMp4EncodeOutcome EncodeFrameSequenceOnWorker(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps,
 		const int32 KeyframeIntervalFrames,
 		TUniqueFunction<bool(int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)>&& ProduceFrame)
@@ -710,6 +1102,45 @@ namespace UE::PlayCheck
 		TFunctionRef<bool(int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)> ProduceFrame,
 		const std::atomic<bool>& bCancelRequested)
 	{
+		TArray<FColor> FramePixels;
+		return EncodeFrames(AbsoluteMp4Path, FrameCount, Fps, KeyframeIntervalFrames,
+			[&ProduceFrame, &FramePixels](const int32 FrameIndex, int32& OutWidth, int32& OutHeight, FString& OutError)
+			{
+				if (!ProduceFrame(FrameIndex, FramePixels, OutWidth, OutHeight, OutError))
+				{
+					return false;
+				}
+				// The encoder asserts these; from a producer they are a failed encode, not a crash.
+				if (OutWidth <= 0 || OutHeight <= 0 || FramePixels.Num() != static_cast<int64>(OutWidth) * OutHeight)
+				{
+					OutError = FString::Printf(TEXT("the producer returned a %dx%d frame with %d pixels"), OutWidth, OutHeight, FramePixels.Num());
+					return false;
+				}
+				return true;
+			},
+			[&FramePixels](FPlayCheckMp4Encoder& Encoder, const int32 Width, const int32 Height) { return Encoder.WriteFrame(FramePixels, Width, Height); },
+			bCancelRequested);
+	}
+
+	FPlayCheckMp4EncodeOutcome EncodeFrameRowsSequence(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps,
+		const int32 KeyframeIntervalFrames, const int32 Width, const int32 Height, TFunctionRef<bool(int32 FrameIndex, FString& OutError)> ProduceFrame,
+		TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, const std::atomic<bool>& bCancelRequested)
+	{
+		return EncodeFrames(AbsoluteMp4Path, FrameCount, Fps, KeyframeIntervalFrames,
+			[&ProduceFrame, Width, Height](const int32 FrameIndex, int32& OutWidth, int32& OutHeight, FString& OutError)
+			{
+				OutWidth = Width;
+				OutHeight = Height;
+				return ProduceFrame(FrameIndex, OutError);
+			},
+			[&GetRow](FPlayCheckMp4Encoder& Encoder, const int32, const int32) { return Encoder.WriteFrameRows(GetRow); },
+			bCancelRequested);
+	}
+
+	static FPlayCheckMp4EncodeOutcome EncodeFrames(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps, const int32 KeyframeIntervalFrames,
+		TFunctionRef<bool(int32 FrameIndex, int32& OutWidth, int32& OutHeight, FString& OutError)> ProduceFrame,
+		TFunctionRef<bool(FPlayCheckMp4Encoder& Encoder, int32 Width, int32 Height)> WriteFrame, const std::atomic<bool>& bCancelRequested)
+	{
 		check(FrameCount > 0 && Fps > 0 && KeyframeIntervalFrames > 0);
 
 		const double StartSeconds = FPlatformTime::Seconds();
@@ -720,7 +1151,6 @@ namespace UE::PlayCheck
 		FPlayCheckMp4EncodeOutcome Outcome;
 		FPlayCheckMp4Encoder Encoder;
 		bool bEncoderStarted = false;
-		TArray<FColor> FramePixels;
 
 		const auto AbandonPartial = [&Encoder, &bEncoderStarted]()
 		{
@@ -744,17 +1174,9 @@ namespace UE::PlayCheck
 			int32 FrameWidth = 0;
 			int32 FrameHeight = 0;
 			FString ProducerError;
-			if (!ProduceFrame(FrameIndex, FramePixels, FrameWidth, FrameHeight, ProducerError))
+			if (!ProduceFrame(FrameIndex, FrameWidth, FrameHeight, ProducerError))
 			{
 				Outcome.Error = FString::Printf(TEXT("frame %d: %s"), FrameIndex, *ProducerError);
-				bFailed = true;
-				break;
-			}
-			// The encoder asserts these; from a producer they are a failed encode, not a crash.
-			if (FrameWidth <= 0 || FrameHeight <= 0 || FramePixels.Num() != static_cast<int64>(FrameWidth) * FrameHeight)
-			{
-				Outcome.Error = FString::Printf(TEXT("frame %d: the producer returned a %dx%d frame with %d pixels"),
-					FrameIndex, FrameWidth, FrameHeight, FramePixels.Num());
 				bFailed = true;
 				break;
 			}
@@ -762,7 +1184,10 @@ namespace UE::PlayCheck
 			if (FrameIndex == 0)
 			{
 				bEncoderStarted = true;
-				if (!Encoder.Initialize(AbsoluteMp4Path, FrameWidth, FrameHeight, Fps, KeyframeIntervalFrames))
+				// Throttled, so frames wait here rather than piling up inside Media Foundation.
+				FPlayCheckMp4EncoderOptions Options;
+				Options.bThrottleWrites = true;
+				if (!Encoder.Initialize(AbsoluteMp4Path, FrameWidth, FrameHeight, Fps, KeyframeIntervalFrames, Options))
 				{
 					Outcome.Error = Encoder.GetLastError();
 					bFailed = true;
@@ -770,7 +1195,7 @@ namespace UE::PlayCheck
 				}
 			}
 
-			if (!Encoder.WriteFrame(FramePixels, FrameWidth, FrameHeight))
+			if (!WriteFrame(Encoder, FrameWidth, FrameHeight))
 			{
 				Outcome.Error = FString::Printf(TEXT("frame %d: %s"), FrameIndex, *Encoder.GetLastError());
 				bFailed = true;

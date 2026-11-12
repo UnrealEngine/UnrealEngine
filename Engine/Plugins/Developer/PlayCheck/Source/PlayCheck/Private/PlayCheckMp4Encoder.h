@@ -55,12 +55,23 @@ bool IsPlayCheckPartialMp4Filename(const FString& Filename, const FString& Tag);
 FString GetPlayCheckComErrorMessage(const int32 Result);
 #endif
 
+// What an FPlayCheckMp4Encoder is opened for beyond its size and rate.
+struct FPlayCheckMp4EncoderOptions
+{
+	// WriteSample blocks while the encoder is behind, so frames queue in the caller, which can count what it drops, rather
+	// than without bound inside Media Foundation.
+	bool bThrottleWrites = false;
+	// The encoder holds no frames back for quality.
+	bool bLowLatency = false;
+};
+
 // FPlayCheckMp4Encoder: turns top-down 8-bit BGRA frames into an H.264 .mp4 through a Media Foundation
 // IMFSinkWriter, using the Microsoft software H.264 encoder (no hardware transform, so no GPU-vendor
-// dependency). Frames are timestamped at a fixed rate. An odd source side is padded by one repeated
-// edge pixel, so every source pixel is encoded exactly; a source larger than the encoder's maximum is
-// scaled down uniformly to fit. The container is a fragmented mp4, a fragment per keyframe interval, so a
-// process killed mid-encode leaves a partial file that plays up to its last complete fragment.
+// dependency). Frames are timestamped at a fixed rate, or with WriteFrameAt at the caller's times. An odd source side is
+// padded by one repeated edge pixel, so every source pixel is encoded exactly; a source larger than the encoder's maximum is
+// scaled down uniformly to fit. Frames reach the writer as BT.709 I420, as the container says, so no video processor
+// recolours or retimes them. The container is a fragmented mp4, a fragment per keyframe interval, so a process killed
+// mid-encode leaves a partial file that plays up to its last complete fragment.
 //
 // COM and the sink writer are used from ONE thread: the thread that calls Initialize must make every
 // later call. WriteFrame, Finalize and the release behind Abandon assert it. Windows-only; elsewhere
@@ -84,12 +95,26 @@ public:
 	// is not touched until Finalize replaces it. False, with LastError set, on any failure; the caller
 	// then calls Abandon.
 	bool Initialize(const FString& AbsoluteMp4Path, const int32 SourceWidth, const int32 SourceHeight, const int32 Fps,
-		const int32 KeyframeIntervalFrames);
+		const int32 KeyframeIntervalFrames, const FPlayCheckMp4EncoderOptions& Options = FPlayCheckMp4EncoderOptions());
 
 	// Pixels are Width*Height top-down BGRA. A frame whose size differs from the source size given to
 	// Initialize is resized to the encoded content size -- the source size, or the scaled-down size for a
 	// source over the encoder's maximum -- then padded to even sides like every frame.
 	bool WriteFrame(TConstArrayView<FColor> Pixels, const int32 Width, const int32 Height);
+
+	// WriteFrame at the caller's time and duration (100 ns units) rather than the frame index's at the fixed rate. Times must
+	// rise. bForceKeyframe starts a GOP at the next frame the encoder takes: this one, or with frames queued ahead of it an
+	// earlier one. ReadPlayCheckMp4SyncSamples says where keyframes landed.
+	bool WriteFrameAt(TConstArrayView<FColor> Pixels, const int32 Width, const int32 Height, const int64 SampleTimeHns, const int64 DurationHns,
+		const bool bForceKeyframe = false);
+
+	// WriteFrameAt with Fill writing the Width x Height top-down BGRA pixels, rows Width apart, into a buffer reused from
+	// frame to frame.
+	bool WriteFrameInPlaceAt(const int32 Width, const int32 Height, TFunctionRef<void(FColor* OutPixels)> Fill, const int64 SampleTimeHns,
+		const int64 DurationHns, const bool bForceKeyframe);
+
+	// WriteFrame of a source-size frame a row at a time, as ConvertBgraRowsToI420 reads it; the source must fit unscaled.
+	bool WriteFrameRows(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow);
 
 	// Flushes and closes the container, then moves the partial file over AbsoluteMp4Path. Once only.
 	// False when either step fails; a container that finalized but could not be moved stays at the
@@ -100,15 +125,29 @@ public:
 	// the container. A file at AbsoluteMp4Path, or a partial file an earlier run left, is left as it was.
 	void Abandon();
 
+	// Abandon, but the partial file stays whatever it holds, for a caller that reports it (GetPartialPath).
+	void AbandonKeepingPartial();
+
 	const FString& GetPartialNote() const { return PartialNote; }
 	int32 GetEncodedWidth() const { return EncodedWidth; }
 	int32 GetEncodedHeight() const { return EncodedHeight; }
 	int32 GetFramesWritten() const { return FramesWritten; }
 	const FString& GetLastError() const { return LastError; }
+	// Empty until Initialize created the partial file.
+	const FString& GetPartialPath() const { return PartialPath; }
+	// Samples the H.264 encoder emitted, read as Finalize completes the container; -1 until then or when unknown. Any count
+	// but GetFramesWritten means the mp4 does not hold the frames as they were written.
+	int64 GetSamplesEncoded() const { return SamplesEncoded; }
+	// Whether bForceKeyframe reaches the encoder.
+	bool CanForceKeyframes() const { return bCanForceKeyframes; }
 
 private:
 	void ReleaseAll();
 	bool HoldsResources() const;
+	// Writes one sample of the ContentWidth x ContentHeight rows GetRow gives, its right column and bottom row repeated out to the
+	// encoded size, converted to I420 straight into the sample's buffer.
+	bool WriteSample(const int64 SampleTimeHns, const int64 DurationHns, const bool bForceKeyframe,
+		TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow);
 
 	FString OutputPath;
 	// Set only once this encoder created the file, so it never deletes one an earlier run left.
@@ -134,11 +173,33 @@ private:
 	bool bComInitialized = false;
 	bool bMediaFoundationStarted = false;
 	bool bWarnedMismatchedFrameSize = false;
+	bool bCanForceKeyframes = false;
+	bool bWarnedForceKeyframeFailed = false;
+	int64 SamplesEncoded = -1;
 	TArray<FColor> ResizedPixels;
+	TArray<FColor> InPlacePixels;
 
 	struct FImpl;
 	TUniquePtr<FImpl> Impl;
 };
+
+namespace UE::PlayCheck
+{
+	// Converts ContentWidth x ContentHeight top-down BGRA pixels, rows SourcePitch pixels apart, to limited-range BT.709 I420
+	// of the even EncodedWidth x EncodedHeight, repeating the content's right column and bottom row into the rest: at OutI420
+	// the luma plane, rows EncodedWidth bytes apart, then the Cb and the Cr planes, rows EncodedWidth / 2 bytes apart, a byte
+	// per 2x2 block.
+	void ConvertBgraToI420(const FColor* Source, int32 SourcePitch, int32 ContentWidth, int32 ContentHeight, int32 EncodedWidth, int32 EncodedHeight,
+		uint8* OutI420);
+
+	// ConvertBgraToI420 of GetRow's rows, each where it is or written into Scratch; GetRow is called from several threads at once.
+	void ConvertBgraRowsToI420(TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, int32 ContentWidth, int32 ContentHeight,
+		int32 EncodedWidth, int32 EncodedHeight, uint8* OutI420);
+}
+
+// Whether each sample of the fragmented mp4 at Path is a sync sample (keyframe), in decode order, from its fragments' sample
+// flags. False when the file is not a readable single-track fragmented mp4.
+bool ReadPlayCheckMp4SyncSamples(const FString& Path, TArray<bool>& OutIsSync);
 
 namespace UE::PlayCheck
 {
@@ -155,6 +216,11 @@ namespace UE::PlayCheck
 		const int32 KeyframeIntervalFrames,
 		TFunctionRef<bool(int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)> ProduceFrame,
 		const std::atomic<bool>& bCancelRequested);
+
+	// EncodeFrameSequence of Width x Height frames: ProduceFrame readies frame FrameIndex, then WriteFrameRows reads it through GetRow.
+	FPlayCheckMp4EncodeOutcome EncodeFrameRowsSequence(const FString& AbsoluteMp4Path, const int32 FrameCount, const int32 Fps,
+		const int32 KeyframeIntervalFrames, const int32 Width, const int32 Height, TFunctionRef<bool(int32 FrameIndex, FString& OutError)> ProduceFrame,
+		TFunctionRef<const FColor*(int32 Row, FColor* Scratch)> GetRow, const std::atomic<bool>& bCancelRequested);
 
 	// EncodeFrameSequence on a background UE::Tasks worker, never cancelled, blocking the caller until it
 	// finishes. The producer is moved into the task and called only from the worker. Without worker
