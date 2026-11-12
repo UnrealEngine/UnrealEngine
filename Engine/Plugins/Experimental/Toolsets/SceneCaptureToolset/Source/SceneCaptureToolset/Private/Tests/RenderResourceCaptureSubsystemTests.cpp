@@ -306,7 +306,7 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 				{
 					TestTrue(TEXT("Tool completes"), PumpUntil(*Subsystem, [&Result]() { return Result->bIsComplete; }));
 					FRenderResourceCaptureRequest Request;
-					Request.AcceptedAccess = *AccessInput ? ERenderResourceCaptureAccess::Private : ERenderResourceCaptureAccess::Public;
+					Request.AcceptedAccess = *AccessInput ? ERenderEndpointAccess::Private : ERenderEndpointAccess::Public;
 					AddOutput(Request).FilePath = TEXT("Capture.bin");
 					const TStrongObjectPtr<URenderResourceCaptureAsyncResult> DirectResult(Subsystem->CaptureToFiles(World.Get(), Request));
 					TestFalse(TEXT("World without a game viewport fails"), DirectResult->Error.IsEmpty());
@@ -376,7 +376,7 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 		It(TEXT("rejects an invalid endpoint discovery access level"), [this]()
 		{
 			TStrongObjectPtr<URenderResourceCaptureEndpointsAsyncResult> Result(
-				Subsystem->ListEndpoints(static_cast<ERenderResourceCaptureAccess>(255)));
+				Subsystem->ListEndpoints(static_cast<ERenderEndpointAccess>(255)));
 			TestTrue(TEXT("Listing completes"), Result->bIsComplete);
 			TestEqual(TEXT("Invalid discovery access error"), Result->Error,
 				FString(TEXT("[BadRequest] AcceptedAccess must be Public, Internal, or Private.")));
@@ -393,7 +393,7 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 
 			const FCase Cases[] =
 			{
-				{ TEXT("Invalid access level"), [](FRenderResourceCaptureRequest& R) { R.AcceptedAccess = static_cast<ERenderResourceCaptureAccess>(255); },
+				{ TEXT("Invalid access level"), [](FRenderResourceCaptureRequest& R) { R.AcceptedAccess = static_cast<ERenderEndpointAccess>(255); },
 					TEXT("[BadRequest] AcceptedAccess must be Public, Internal, or Private.") },
 				{ TEXT("Unnamed endpoint"), [](FRenderResourceCaptureRequest& R) { R.Endpoint = NAME_None; },
 					TEXT("[BadRequest] Endpoint must be named, and ViewIndex must be nonnegative.") },
@@ -545,9 +545,9 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 			Request.Endpoint = FName("RDG.Texture.SceneDepthZ");
 			AddOutput(Request, FName("Texture"));
 
-			TestTrue(TEXT("Default access is public"), Request.AcceptedAccess == ERenderResourceCaptureAccess::Public);
+			TestTrue(TEXT("Default access is public"), Request.AcceptedAccess == ERenderEndpointAccess::Public);
 			TestFailedWithCode(TEXT("Public access"), CaptureRendered(*Target, Request).Get(), TEXT("[NotFound]"));
-			Request.AcceptedAccess = ERenderResourceCaptureAccess::Private;
+			Request.AcceptedAccess = ERenderEndpointAccess::Private;
 			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Result = CaptureRendered(*Target, Request);
 			if (const FRenderResourceCaptureOutput* Output = TestCaptureOutput(*Result))
 			{

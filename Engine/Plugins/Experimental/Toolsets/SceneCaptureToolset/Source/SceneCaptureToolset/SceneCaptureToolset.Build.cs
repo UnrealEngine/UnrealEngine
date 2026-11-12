@@ -15,6 +15,7 @@ public class SceneCaptureToolset : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"RenderCore",
 				"ToolsetRegistry",
 				"ToolsetCore",
 				// The recording tools' async result derives from UAsyncFunctionResult.
@@ -31,7 +32,6 @@ public class SceneCaptureToolset : ModuleRules
 				"CinematicCamera",
 				"MediaToolsetVideo",
 				"MovieSceneCapture",
-				"RenderCore",
 				"RHI",
 				"Renderer",
 				"Slate",

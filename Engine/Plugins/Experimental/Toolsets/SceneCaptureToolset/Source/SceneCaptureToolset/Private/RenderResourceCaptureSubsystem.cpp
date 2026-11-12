@@ -51,11 +51,6 @@ namespace UE::RenderResourceCapture::Private
 {
 	using namespace UE::Renderer::Requests;
 
-	// Keep the reflected capture enum independent of RenderCore's internal headers.
-	static_assert(static_cast<uint8>(ERenderResourceCaptureAccess::Public) == static_cast<uint8>(ERenderEndpointAccess::Public));
-	static_assert(static_cast<uint8>(ERenderResourceCaptureAccess::Internal) == static_cast<uint8>(ERenderEndpointAccess::Internal));
-	static_assert(static_cast<uint8>(ERenderResourceCaptureAccess::Private) == static_cast<uint8>(ERenderEndpointAccess::Private));
-
 	constexpr int64 BytesPerMiB = 1024 * 1024;
 
 	TAutoConsoleVariable<int32> CVarMaxPendingCaptures(
@@ -271,7 +266,7 @@ namespace UE::RenderResourceCapture::Private
 	 */
 	bool ValidateRequest(FRenderResourceCaptureRequest& Request, FString& Reason)
 	{
-		if (Request.AcceptedAccess > ERenderResourceCaptureAccess::Private)
+		if (Request.AcceptedAccess > ERenderEndpointAccess::Private)
 		{
 			Reason = TEXT("AcceptedAccess must be Public, Internal, or Private.");
 
@@ -389,7 +384,7 @@ namespace UE::RenderResourceCapture::Private
 	{
 		TSharedRef<FRequest> BrokerRequest = MakeShared<FRequest>();
 		BrokerRequest->Endpoint = Request.Endpoint;
-		BrokerRequest->AcceptedAccess = static_cast<ERenderEndpointAccess>(Request.AcceptedAccess);
+		BrokerRequest->AcceptedAccess = Request.AcceptedAccess;
 		BrokerRequest->Context = Request.Context;
 		BrokerRequest->ViewIndex = Request.ViewIndex;
 		BrokerRequest->Parameters = Request.Parameters;
@@ -1095,7 +1090,7 @@ namespace UE::RenderResourceCapture::Private
 			{
 				FRenderResourceCaptureEndpointInfo& Info = Infos.AddDefaulted_GetRef();
 				Info.Name = Advertisement.EndpointName;
-				Info.Access = static_cast<ERenderResourceCaptureAccess>(Advertisement.Access);
+				Info.Access = Advertisement.Access;
 				Info.Context = Advertisement.Context;
 				Info.PrimaryOutput = Advertisement.PrimaryOutput;
 				Info.ParametersType = const_cast<UScriptStruct*>(Advertisement.ParametersType);
@@ -1180,11 +1175,11 @@ bool URenderResourceCaptureSubsystem::IsEndpointDiscoverySupported() const
 	return UE_WITH_RENDER_ENDPOINT_DISCOVERY != 0;
 }
 
-URenderResourceCaptureEndpointsAsyncResult* URenderResourceCaptureSubsystem::ListEndpoints(ERenderResourceCaptureAccess AcceptedAccess)
+URenderResourceCaptureEndpointsAsyncResult* URenderResourceCaptureSubsystem::ListEndpoints(ERenderEndpointAccess AcceptedAccess)
 {
 	check(IsInGameThread());
 	TSharedPtr<FEndpointListing> Listing = MakeShared<FEndpointListing>();
-	if (AcceptedAccess > ERenderResourceCaptureAccess::Private)
+	if (AcceptedAccess > ERenderEndpointAccess::Private)
 	{
 		Listing->Result->SetError(TEXT("[BadRequest] AcceptedAccess must be Public, Internal, or Private."));
 		return Listing->Result;
@@ -1195,7 +1190,7 @@ URenderResourceCaptureEndpointsAsyncResult* URenderResourceCaptureSubsystem::Lis
 		return Listing->Result;
 	}
 
-	Listing->Endpoints = UE::Renderer::Requests::ListEndpoints(static_cast<ERenderEndpointAccess>(AcceptedAccess));
+	Listing->Endpoints = UE::Renderer::Requests::ListEndpoints(AcceptedAccess);
 	if (Listing->Endpoints.IsReady())
 	{
 		// No discovery or no rendering: the listing resolved empty right away.

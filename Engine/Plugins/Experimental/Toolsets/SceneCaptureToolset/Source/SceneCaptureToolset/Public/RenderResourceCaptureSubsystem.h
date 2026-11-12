@@ -5,6 +5,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Math/Vector2D.h"
 #include "PixelFormat.h"
+#include "RenderRequest.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Tickable.h"
@@ -72,20 +73,6 @@ struct FRenderResourceCaptureOutputRequest
 	bool bInvertAlpha = false;
 };
 
-/** The most private renderer endpoints a capture or listing accepts. */
-UENUM(meta = (PythonType))
-enum class ERenderResourceCaptureAccess : uint8
-{
-	/** Supported endpoint contracts. */
-	Public,
-
-	/** Also accept endpoints intended for engine code. */
-	Internal,
-
-	/** Also accept renderer implementation resources, intended only for debugging tools. */
-	Private,
-};
-
 /** Capture settings for one endpoint, copied when the capture starts. */
 USTRUCT(MinimalAPI, meta = (PythonType))
 struct FRenderResourceCaptureRequest
@@ -98,7 +85,7 @@ struct FRenderResourceCaptureRequest
 
 	/** Most private endpoint access accepted. Private opts into renderer implementation resources for debugging. */
 	UPROPERTY(meta = (PythonReadWrite))
-	ERenderResourceCaptureAccess AcceptedAccess = ERenderResourceCaptureAccess::Public;
+	ERenderEndpointAccess AcceptedAccess = ERenderEndpointAccess::Public;
 
 	/** Render context used to select the rendering pass. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -225,7 +212,7 @@ struct FRenderResourceCaptureEndpointInfo
 
 	/** Access required to capture this endpoint. */
 	UPROPERTY(meta = (PythonReadOnly))
-	ERenderResourceCaptureAccess Access = ERenderResourceCaptureAccess::Public;
+	ERenderEndpointAccess Access = ERenderEndpointAccess::Public;
 
 	/** Render context in which the endpoint was offered. */
 	UPROPERTY(meta = (PythonReadOnly))
@@ -329,7 +316,7 @@ public:
 	 * AcceptedAccess includes endpoints up to that level; Private includes renderer implementation resources for debugging.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "Render Resource Capture")
-	SCENECAPTURETOOLSET_API URenderResourceCaptureEndpointsAsyncResult* ListEndpoints(ERenderResourceCaptureAccess AcceptedAccess = ERenderResourceCaptureAccess::Public);
+	SCENECAPTURETOOLSET_API URenderResourceCaptureEndpointsAsyncResult* ListEndpoints(ERenderEndpointAccess AcceptedAccess = ERenderEndpointAccess::Public);
 
 	/**
 	 * Capture renderer resources asynchronously from World's next Game/PIE render or its active level editor viewport, without triggering a render.
