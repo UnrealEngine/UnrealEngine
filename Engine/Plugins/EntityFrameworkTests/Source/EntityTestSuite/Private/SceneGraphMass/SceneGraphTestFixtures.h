@@ -293,8 +293,9 @@ struct FSceneGraphGameWorldFixture
  * A test can drive it deterministically through UE::Mass::Executor instead of depending on world phase ticking.
  * Resolved by path because the MassEngine processor classes are not API-exported.
  * Returns nullptr, after reporting, when the class is missing.
+ * @param Outer the transient package when null, the test world for a processor that reaches its world through GetWorld
  */
-inline UMassProcessor* CreateProcessorByPath(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const TCHAR* ClassPath)
+inline UMassProcessor* CreateProcessorByPath(FAutomationTestBase& Test, FSceneGraphGameWorldFixture& Fixture, const TCHAR* ClassPath, UObject* Outer = nullptr)
 {
 	UClass* ProcessorClass = FindObject<UClass>(nullptr, ClassPath);
 	if (!ProcessorClass)
@@ -302,7 +303,7 @@ inline UMassProcessor* CreateProcessorByPath(FAutomationTestBase& Test, FSceneGr
 		Test.AddError(FString::Printf(TEXT("Processor class %s was not found"), ClassPath));
 		return nullptr;
 	}
-	UMassProcessor* Processor = NewObject<UMassProcessor>(GetTransientPackage(), ProcessorClass, NAME_None, RF_Transient);
+	UMassProcessor* Processor = NewObject<UMassProcessor>(Outer ? Outer : GetTransientPackage(), ProcessorClass, NAME_None, RF_Transient);
 	Processor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
 	return Processor;
 }

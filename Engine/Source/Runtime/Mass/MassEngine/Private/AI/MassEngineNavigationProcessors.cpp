@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Mass/Commands.h"
 #include "Mass/EntityFragments.h"
+#include "Mass/EntityView.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -13,10 +14,11 @@
 #include "MassSignalSubsystem.h"
 
 #include "AI/NavigationSystemBase.h"
-#include "AI/Navigation/NavCollisionBase.h"
 #include "AI/Navigation/NavigationElement.h"
-#include "AI/Navigation/NavigationRelevantData.h"
 #include "HAL/IConsoleManager.h"
+#if WITH_EDITOR
+#include "AssetCompilingManager.h"
+#endif // WITH_EDITOR
 
 // Helper
 
@@ -24,6 +26,8 @@
 
 namespace UE::NavigationRelevant
 {
+using UE::Mass::Navigation::ConfigureNavigationElement;
+using UE::Mass::Navigation::IsNavigationRelevant;
 
 // When enabled, a moving entity is removed from the navmesh while it moves and only (re)added once it has
 // settled, so continuous motion does not rebuild navigation every frame.
@@ -62,11 +66,20 @@ static FAutoConsoleVariableRef CVarNavigationMovingSpeedThreshold(
 
 // Minimum per-sample displacement for a move to count as motion. Filters physics jitter at rest, which the
 // position-difference speed estimate (we have no velocity fragment) would otherwise read as a high speed.
+// A settled ISM group registers again once its pivot moves this far from its registered pose.
 static float NavigationJitterDistanceThreshold = 1.f; // cm
 static FAutoConsoleVariableRef CVarNavigationJitterDistanceThreshold(
 	TEXT("mass.navigation.JitterDistanceThreshold"),
 	NavigationJitterDistanceThreshold,
-	TEXT("Minimum per-sample displacement (cm) for a move to count as motion, filtering rest jitter."));
+	TEXT("Minimum per-sample displacement (cm) for a move to count as motion, filtering rest jitter.")
+	TEXT(" A settled ISM group registers again once its pivot moves this far from its registered pose."));
+
+// Rotation a settled ISM group must make away from its registered pose to register again, as the jitter distance does for its pivot.
+static float NavigationJitterRotationThresholdDeg = 0.1f; // degrees
+static FAutoConsoleVariableRef CVarNavigationJitterRotationThresholdDeg(
+	TEXT("mass.navigation.JitterRotationThresholdDeg"),
+	NavigationJitterRotationThresholdDeg,
+	TEXT("Minimum rotation (degrees) away from its registered pose for a settled ISM group to register again, filtering rest jitter."));
 
 // Time without a qualifying move after which a settled entity is (re)added to the navmesh.
 static float NavigationSettleDelaySeconds = 2.f;
@@ -78,152 +91,55 @@ static FAutoConsoleVariableRef CVarNavigationSettleDelaySeconds(
 // Internal signal this processor schedules on itself to re-evaluate an entity once it has stopped moving.
 const FName NavigationSettleSignalName(TEXT("NavigationSettleCheck"));
 
-// Returns true if the entity moved far enough from the last dirtied transform to warrant a navigation update.
-static bool HasMovedEnoughToDirtyNavigation(const FTransform& NewTransform, const FTransform& LastDirtiedTransform)
+#if WITH_EDITOR
+// Internal signal raised on the evaluated entities whose mesh finished an asynchronous build, which changes no fragment.
+const FName NavigationMeshCompiledSignalName(TEXT("NavigationMeshCompiled"));
+#endif // WITH_EDITOR
+
+static bool HasSettingsChangedSignal(TConstArrayView<FName> Signals)
 {
-	if ((NewTransform.GetLocation() - LastDirtiedTransform.GetLocation()).SizeSquared() >= FMath::Square(NavigationDirtyDistanceThreshold))
+#if WITH_EDITOR
+	// A build changes what the mesh exports and whether it is relevant, as a mesh swap does.
+	if (Signals.Contains(NavigationMeshCompiledSignalName))
+	{
+		return true;
+	}
+#endif // WITH_EDITOR
+	return Signals.Contains(UE::Mass::Signals::MeshChanged) || Signals.Contains(UE::Mass::Signals::CollisionSettingsChanged);
+}
+
+// Returns true if the transform moved, turned or scaled past any of the thresholds since the last dirtied transform.
+static bool HasMovedPastThresholds(
+	const FTransform& NewTransform,
+	const FTransform& LastDirtiedTransform,
+	const double DistanceThreshold,
+	const double RotationThresholdDeg,
+	const double ScaleTolerance)
+{
+	if ((NewTransform.GetLocation() - LastDirtiedTransform.GetLocation()).SizeSquared() >= FMath::Square(DistanceThreshold))
 	{
 		return true;
 	}
 
 	const double DeltaRotationDeg = FMath::RadiansToDegrees(NewTransform.GetRotation().AngularDistance(LastDirtiedTransform.GetRotation()));
-	if (DeltaRotationDeg >= NavigationDirtyRotationThresholdDeg)
+	if (DeltaRotationDeg >= RotationThresholdDeg)
 	{
 		return true;
 	}
 
-	return !NewTransform.GetScale3D().Equals(LastDirtiedTransform.GetScale3D(), NavigationDirtyScaleThreshold);
+	return !NewTransform.GetScale3D().Equals(LastDirtiedTransform.GetScale3D(), ScaleTolerance);
 }
 
-static bool IsNavigationRelevant(const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment,
-								const FMassStaticMeshFragment& MeshFragment,
-								const FTransformFragment& TransformFragment)
+// Returns true if the entity moved far enough from the last dirtied transform to warrant a navigation update.
+static bool HasMovedEnoughToDirtyNavigation(const FTransform& NewTransform, const FTransform& LastDirtiedTransform)
 {
-	if (TransformFragment.GetTransform().GetScale3D().IsNearlyZero())
-	{
-		return false;
-	}
-
-	// @see UPrimitiveComponent::IsNavigationRelevant()
-	{
-		// Primary gate, explicit per-entity opt-out that short-circuits before the collision-derived checks below.
-		if (!CollisionSettingsFragment.bCanAffectNavigation)
-		{
-			return false;
-		}
-
-		if (!CollisionEnabledHasQuery(CollisionSettingsFragment.CollisionType))
-		{
-			return false;
-		}
-
-		const FCollisionResponseContainer& ResponseToChannels = CollisionSettingsFragment.CollisionResponse;
-		if (!(ResponseToChannels.GetResponse(ECC_Pawn) == ECR_Block
-			|| ResponseToChannels.GetResponse(ECC_Vehicle) == ECR_Block))
-		{
-			return false;
-		}
-	}
-
-	// @see UStaticMeshComponent::IsNavigationRelevant()
-	const UStaticMesh* Mesh = MeshFragment.Mesh.Get();
-	return Mesh != nullptr && !Mesh->IsCompiling() && Mesh->IsNavigationRelevant();
+	return HasMovedPastThresholds(NewTransform, LastDirtiedTransform, NavigationDirtyDistanceThreshold, NavigationDirtyRotationThresholdDeg, NavigationDirtyScaleThreshold);
 }
 
-static void GetNavigationData(const FNavigationElement& Element, const FMassNavigationRelevantParameters& Parameters, const TWeakObjectPtr<UNavCollisionBase> WeakNavCollision, FNavigationRelevantData& OutData)
+// Returns true if a settled entity's transform left the rest floor around the last dirtied transform.
+static bool HasMovedPastRestFloor(const FTransform& NewTransform, const FTransform& LastDirtiedTransform)
 {
-	// @see UPrimitiveComponent::GetNavigationData
-	if (Parameters.bFillCollisionUnderneathForNavData)
-	{
-		FCompositeNavModifier CompositeNavModifier;
-		CompositeNavModifier.SetFillCollisionUnderneathForNavmesh(true);
-		OutData.Modifiers.Add(CompositeNavModifier);
-	}
-
-	// @see UStaticMeshComponent::GetNavigationData
-	// but here we don't expose options to override the export (i.e., bOverrideNavigationExport & bForceNavigationObstacle)
-	if (UNavCollisionBase* NavCollision = WeakNavCollision.Get())
-	{
-		if (NavCollision->IsDynamicObstacle())
-		{
-			NavCollision->GetNavigationModifier(OutData.Modifiers, Element.GetTransform());
-		}
-
-		// @todo: allow nav collision to use specific area class
-		//if (NavArea)
-		//{
-		//	NavCollision->GetNavigationModifier(Data.Modifiers, Transform);
-		//	TArray<FAreaNavModifier> Areas = Data.Modifiers.GetMutableAreas();
-		//	for (FAreaNavModifier& Area : Areas)
-		//	{
-		//		Area.SetAreaClass(NavArea);
-		//	}
-		//}
-	}
-}
-
-static bool DoCustomNavigableGeometryExport(const FNavigationElement& Element, const TWeakObjectPtr<UNavCollisionBase> WeakNavCollision, FNavigableGeometryExport& OutGeomExport)
-{
-	if (const UNavCollisionBase* NavCollision = WeakNavCollision.Get())
-	{
-		// Dynamic obstacles are handled from GetNavigationData using NavModifiers
-		if (NavCollision->IsDynamicObstacle())
-		{
-			// returning 'false' to skip call to the default export (i.e. ExportRigidBodySetup) since we only use the
-			// geometry to mark an obstacle.
-			return false;
-		}
-
-		if (const bool bHasExportedGeometry = NavCollision->ExportGeometry(Element.GetTransform(), OutGeomExport))
-		{
-			// returning 'false' to skip call to the default export (i.e. ExportRigidBodySetup) since the export
-			// was handled by the NavCollision.
-			return false;
-		}
-	}
-
-	return true;
-}
-
-static void ConfigureElement(
-	const UObject* Owner,
-	FNavigationElement& OutElement,
-	const FMassStaticMeshFragment& MeshFragment,
-	const FTransformFragment& TransformFragment,
-	const FMassNavigationRelevantParameters& NavigationRelevantParameters)
-{
-	const UStaticMesh* StaticMesh = MeshFragment.Mesh.Get();
-	const FTransform& Transform = TransformFragment.GetTransform();
-	if (StaticMesh)
-	{
-		OutElement.SetBodySetup(StaticMesh->GetBodySetup());
-		OutElement.SetBounds(StaticMesh->GetNavigationBounds(Transform));
-	}
-	OutElement.SetTransform(Transform);
-
-	// The generator runs CustomGeometryExportDelegate only on an element declaring custom geometry,
-	// as every static mesh component does.
-	OutElement.SetGeometryExportType(EHasCustomNavigableGeometry::Yes);
-
-	OutElement.NavigationDataExportDelegate.BindWeakLambda(Owner,
-		[NavigationRelevantParameters, WeakNavCollision = TWeakObjectPtr<UNavCollisionBase>(StaticMesh ? StaticMesh->GetNavCollision() : nullptr)]
-		(const FNavigationElement& Element, FNavigationRelevantData& OutNavigationRelevantData)
-		{
-			GetNavigationData(
-				Element,
-				NavigationRelevantParameters,
-				WeakNavCollision,
-				OutNavigationRelevantData);
-		});
-	OutElement.CustomGeometryExportDelegate.BindWeakLambda(Owner,
-		[WeakNavCollision = TWeakObjectPtr<UNavCollisionBase>(StaticMesh ? StaticMesh->GetNavCollision() : nullptr)]
-		(const FNavigationElement& Element, FNavigableGeometryExport& OutGeometry, bool& bOutExportDefaultGeometry)
-		{
-			bOutExportDefaultGeometry = DoCustomNavigableGeometryExport(
-				Element,
-				WeakNavCollision,
-				OutGeometry);
-		});
+	return HasMovedPastThresholds(NewTransform, LastDirtiedTransform, NavigationJitterDistanceThreshold, NavigationJitterRotationThresholdDeg, UE_KINDA_SMALL_NUMBER);
 }
 
 static FConstSharedStruct GetDefaultNavigationRelevantParameters(FMassEntityManager& EntityManager)
@@ -236,17 +152,18 @@ static FConstSharedStruct GetDefaultNavigationRelevantParameters(FMassEntityMana
 
 // Registers or updates the element of a relevant entity in place and seeds the throttle baseline when the throttle is enabled.
 static void RegisterNavigationElement(
-	const UObject* EntityManagerOwner,
+	FMassEntityManager& EntityManager,
 	UWorld* World,
 	const FMassEntityHandle EntityHandle,
 	const FMassStaticMeshFragment& MeshFragment,
 	const FTransformFragment& TransformFragment,
 	const FMassNavigationRelevantParameters& Parameters,
+	const FMassRenderISMFragment* GroupInstances,
 	const double NowSeconds,
 	FMassNavigationRelevantFragment& InOutNavigationRelevantFragment)
 {
-	FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
-	ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragment, Parameters);
+	FNavigationElement Element(*EntityManager.GetOwner(), EntityHandle.AsNumber());
+	ConfigureNavigationElement(EntityManager, MeshFragment, TransformFragment, Parameters, GroupInstances, Element);
 
 	// @todo The registration fails while the navigation system is static (UNavigationSystemV1::IsNavigationSystemStatic),
 	//       yet the entity is tagged as evaluated and never retried.
@@ -259,6 +176,24 @@ static void RegisterNavigationElement(
 		InOutNavigationRelevantFragment.LastSampledLocation = EntityTransform.GetLocation();
 		InOutNavigationRelevantFragment.LastSampledTimeSeconds = NowSeconds;
 	}
+}
+
+// Adds the navigation fragment and, unless the entity authored its own, the default parameters.
+// The evaluated tag goes along when asked.
+template<typename... TTags>
+static void DeferNavigationRelevantFragmentAddition(FMassExecutionContext& Context, const FMassEntityHandle EntityHandle, const bool bHasAuthoredParameters
+	, const FConstSharedStruct& DefaultParametersSharedFragment)
+{
+	if (bHasAuthoredParameters)
+	{
+		Context.Defer().AddElements<FMassNavigationRelevantFragment, TTags...>(EntityHandle);
+		return;
+	}
+
+	FMassArchetypeSharedFragmentValues SharedValues;
+	SharedValues.Add(DefaultParametersSharedFragment);
+	// No fragment payload: the archetype move default-initializes the fragment the registration fills in.
+	Context.Defer().AddElementsWithSharedFragments<FMassNavigationRelevantFragment, TTags...>(EntityHandle, MoveTemp(SharedValues));
 }
 
 // Queues the element registration of an entity whose navigation fragment is added by a command of the same flush.
@@ -277,14 +212,19 @@ static void DeferNavigationElementRegistration(
 				return;
 			}
 
-			FMassNavigationRelevantFragment* NavigationRelevantFragment
-				= EntityManager.GetFragmentDataPtr<FMassNavigationRelevantFragment>(EntityHandle);
-			const FTransformFragment* TransformFragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(EntityHandle);
-			const FMassStaticMeshFragment* MeshFragment = EntityManager.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>(EntityHandle);
-			const FMassNavigationRelevantParameters* Parameters
-				= EntityManager.GetConstSharedFragmentDataPtr<FMassNavigationRelevantParameters>(EntityHandle);
+			// Unset for a stale handle.
+			const FMassEntityView EntityView = FMassEntityView::TryMakeView(EntityManager, EntityHandle);
+			if (!EntityView.IsSet())
+			{
+				return;
+			}
 
-			// Null for a stale handle as well as for an element the entity no longer carries.
+			FMassNavigationRelevantFragment* NavigationRelevantFragment = EntityView.GetFragmentDataPtr<FMassNavigationRelevantFragment>();
+			const FTransformFragment* TransformFragment = EntityView.GetFragmentDataPtr<FTransformFragment>();
+			const FMassStaticMeshFragment* MeshFragment = EntityView.GetConstSharedFragmentDataPtr<FMassStaticMeshFragment>();
+			const FMassNavigationRelevantParameters* Parameters = EntityView.GetConstSharedFragmentDataPtr<FMassNavigationRelevantParameters>();
+
+			// Null for an element the entity no longer carries.
 			if (NavigationRelevantFragment == nullptr
 				|| TransformFragment == nullptr
 				|| MeshFragment == nullptr
@@ -293,12 +233,79 @@ static void DeferNavigationElementRegistration(
 				return;
 			}
 
-			RegisterNavigationElement(EntityManagerOwner, World, EntityHandle, *MeshFragment, *TransformFragment, *Parameters, NowSeconds
-				, *NavigationRelevantFragment);
+			RegisterNavigationElement(EntityManager, World, EntityHandle, *MeshFragment, *TransformFragment, *Parameters
+				, EntityView.GetFragmentDataPtr<FMassRenderISMFragment>(), NowSeconds, *NavigationRelevantFragment);
 		};
 
 	Context.Defer().PushCommand<FMassDeferredCommand<EMassCommandOperationType::None>>(MoveTemp(RegisterElement));
 }
+
+#if WITH_EDITOR
+// Raises NavigationMeshCompiledSignalName on the evaluated entities using one of the compiled meshes.
+// An entity not evaluated yet needs no signal: UMassNavigationElementProcessor leaves it untagged while its mesh compiles.
+// Game thread only, where FAssetCompilingManager broadcasts.
+// Deferred to the next flush while Mass processes, since a build waited on from inside a processor completes there.
+static void SignalEntitiesOfCompiledMeshes(const TWeakPtr<FMassEntityManager>& WeakEntityManager, const TWeakObjectPtr<UMassSignalSubsystem>& WeakSignalSubsystem
+	, TConstArrayView<FAssetCompileData> CompiledAssets)
+{
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	TSet<TWeakObjectPtr<const UStaticMesh>> CompiledMeshes;
+	for (const FAssetCompileData& CompileData : CompiledAssets)
+	{
+		if (const UStaticMesh* Mesh = Cast<UStaticMesh>(CompileData.Asset.Get()))
+		{
+			CompiledMeshes.Add(Mesh);
+		}
+	}
+	const TSharedPtr<FMassEntityManager> EntityManager = WeakEntityManager.Pin();
+	if (CompiledMeshes.IsEmpty() || !EntityManager.IsValid())
+	{
+		return;
+	}
+
+	auto SignalEntities = [CompiledMeshes = MoveTemp(CompiledMeshes), WeakSignalSubsystem](FMassEntityManager& InEntityManager)
+		{
+			UMassSignalSubsystem* SignalSubsystem = WeakSignalSubsystem.Get();
+			if (SignalSubsystem == nullptr)
+			{
+				return;
+			}
+
+			FMassEntityQuery Query(InEntityManager.AsShared());
+			Query.AddConstSharedRequirement<FMassStaticMeshFragment>();
+			Query.AddTagRequirement<FMassNavigationEvaluatedTag>(EMassFragmentPresence::All);
+			// Chunks are split by shared fragment value, so one test per chunk finds every entity using a compiled mesh.
+			Query.SetChunkFilter([&CompiledMeshes](const FMassExecutionContext& Context)
+				{
+					return CompiledMeshes.Contains(Context.GetConstSharedFragment<FMassStaticMeshFragment>().Mesh);
+				});
+
+			TArray<FMassEntityHandle> Entities;
+			FMassExecutionContext Context(InEntityManager, /*InDeltaTimeSeconds*/0.f, /*bInFlushDeferredCommands*/false);
+			Query.ForEachEntityChunk(Context, [&Entities](FMassExecutionContext& ChunkContext)
+				{
+					Entities.Append(ChunkContext.GetEntities());
+				});
+			if (!Entities.IsEmpty())
+			{
+				SignalSubsystem->SignalEntities(NavigationMeshCompiledSignalName, Entities);
+			}
+		};
+
+	if (EntityManager->RequiresDeferredCommands())
+	{
+		EntityManager->Defer().PushCommand<FMassDeferredCommand<EMassCommandOperationType::None>>(MoveTemp(SignalEntities));
+	}
+	else
+	{
+		SignalEntities(*EntityManager);
+	}
+}
+#endif // WITH_EDITOR
 } // UE::NavigationRelevant
 
 //----------------------------------------------------------------------//
@@ -322,6 +329,12 @@ void UMassNavigationElementProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 	NewRelevantEntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>();
 	NewRelevantEntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>();
 	NewRelevantEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	// An ISM group entity carries its instances here.
+	// A single mesh entity has none.
+	NewRelevantEntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	// Authored parameters survive the evaluation.
+	// The defaults are only for entities without any.
+	NewRelevantEntityQuery.AddConstSharedRequirement<FMassNavigationRelevantParameters>(EMassFragmentPresence::Optional);
 	NewRelevantEntityQuery.AddTagRequirement<FMassNavigationEvaluatedTag>(EMassFragmentPresence::None);
 	NewRelevantEntityQuery.AddRequirement<FMassNavigationRelevantFragment>(EMassFragmentAccess::None, EMassFragmentPresence::None);
 }
@@ -349,27 +362,34 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 	NewRelevantEntityQuery.ForEachEntityChunk(ExecutionContext,
 		[ParametersSharedFragment, NowSeconds](FMassExecutionContext& Context)
 		{
-			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
+#if WITH_EDITOR
+			// Left untagged, so the chunk is evaluated again once the mesh is compiled.
+			if (const UStaticMesh* Mesh = MeshFragment.Mesh.Get(); Mesh && Mesh->IsCompiling())
+			{
+				return;
+			}
+#endif // WITH_EDITOR
+
+			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FMassRenderISMFragment> GroupInstanceFragments = Context.GetFragmentView<FMassRenderISMFragment>();
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
+			const bool bHasAuthoredParameters = Context.GetConstSharedFragmentPtr<FMassNavigationRelevantParameters>() != nullptr;
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+				const FMassRenderISMFragment* GroupInstances = GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt];
 
 				// Both paths below add FMassNavigationEvaluatedTag so this entity is excluded from future runs.
-				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt], GroupInstances))
 				{
 					Context.Defer().AddTag<FMassNavigationEvaluatedTag>(EntityHandle);
 
 					continue;
 				}
 
-				FMassArchetypeSharedFragmentValues SharedValues;
-				SharedValues.Add(ParametersSharedFragment);
-				// No fragment payload: the archetype move default-initializes the fragment the registration below fills in.
-				Context.Defer().AddElementsWithSharedFragments<FMassNavigationRelevantFragment, FMassNavigationEvaluatedTag>(EntityHandle
-					, MoveTemp(SharedValues));
+				DeferNavigationRelevantFragmentAddition<FMassNavigationEvaluatedTag>(Context, EntityHandle, bHasAuthoredParameters, ParametersSharedFragment);
 				DeferNavigationElementRegistration(Context, EntityHandle, NowSeconds);
 			}
 		});
@@ -409,9 +429,34 @@ void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Ow
 			{
 				SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationSettleSignalName);
 			}
+
+#if WITH_EDITOR
+			// A finished build changes no fragment, so the processor raises its own signal from the compilation event.
+			SubscribeToSignal(*SignalSubsystem, UE::NavigationRelevant::NavigationMeshCompiledSignalName);
+			AssetPostCompileHandle = FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddWeakLambda(this,
+				[WeakEntityManager = EntityManager.ToWeakPtr(), WeakSignalSubsystem = TWeakObjectPtr<UMassSignalSubsystem>(SignalSubsystem)]
+				(const TArray<FAssetCompileData>& CompiledAssets)
+				{
+					UE::NavigationRelevant::SignalEntitiesOfCompiledMeshes(WeakEntityManager, WeakSignalSubsystem, CompiledAssets);
+				});
+#endif // WITH_EDITOR
 		}
 	}
 }
+
+#if WITH_EDITOR
+void UMassDirtyNavigationRelevantUpdateProcessor::BeginDestroy()
+{
+	// Only initialized instances bind, so the class default object never reaches the compiling manager during shutdown.
+	if (AssetPostCompileHandle.IsValid())
+	{
+		FAssetCompilingManager::Get().OnAssetPostCompileEvent().Remove(AssetPostCompileHandle);
+		AssetPostCompileHandle.Reset();
+	}
+
+	Super::BeginDestroy();
+}
+#endif // WITH_EDITOR
 
 void UMassDirtyNavigationRelevantUpdateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
@@ -419,11 +464,14 @@ void UMassDirtyNavigationRelevantUpdateProcessor::ConfigureQueries(const TShared
 	EntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>();
 	EntityQuery.AddConstSharedRequirement<FMassNavigationRelevantParameters>();
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassNavigationRelevantFragment>(EMassFragmentAccess::ReadWrite);
 
 	EvaluatedEntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>();
 	EvaluatedEntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>();
+	EvaluatedEntityQuery.AddConstSharedRequirement<FMassNavigationRelevantParameters>(EMassFragmentPresence::Optional);
 	EvaluatedEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EvaluatedEntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EvaluatedEntityQuery.AddTagRequirement<FMassNavigationEvaluatedTag>(EMassFragmentPresence::All);
 	EvaluatedEntityQuery.AddRequirement<FMassNavigationRelevantFragment>(EMassFragmentAccess::None, EMassFragmentPresence::None);
 }
@@ -456,24 +504,24 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 		[ParametersSharedFragment, NowSeconds, &EntitySignals, &EvaluatedEntitySignals](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FMassRenderISMFragment> GroupInstanceFragments = Context.GetFragmentView<FMassRenderISMFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
+			const bool bHasAuthoredParameters = Context.GetConstSharedFragmentPtr<FMassNavigationRelevantParameters>() != nullptr;
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const FMassEntityHandle Entity = Context.GetEntity(EntityIt);
+				const FMassRenderISMFragment* GroupInstances = GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt];
 				EvaluatedEntitySignals.Reset();
 				EntitySignals.GetSignalsForEntity(Entity, EvaluatedEntitySignals);
-				const bool bSettingsChanged = EvaluatedEntitySignals.Contains(UE::Mass::Signals::CollisionSettingsChanged)
-					|| EvaluatedEntitySignals.Contains(UE::Mass::Signals::MeshChanged);
-				if (!bSettingsChanged || !IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+				if (!HasSettingsChangedSignal(EvaluatedEntitySignals)
+					|| !IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt], GroupInstances))
 				{
 					continue;
 				}
 
-				FMassArchetypeSharedFragmentValues SharedValues;
-				SharedValues.Add(ParametersSharedFragment);
-				Context.Defer().AddElementsWithSharedFragments<FMassNavigationRelevantFragment>(Entity, MoveTemp(SharedValues));
+				DeferNavigationRelevantFragmentAddition<>(Context, Entity, bHasAuthoredParameters, ParametersSharedFragment);
 				DeferNavigationElementRegistration(Context, Entity, NowSeconds);
 			}
 		});
@@ -483,9 +531,10 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 	if (!bThrottleNavigationDirtyUpdates)
 	{
 		EntityQuery.ForEachEntityChunk(ExecutionContext,
-			[EntityManagerOwner, World](FMassExecutionContext& Context)
+			[&EntityManager, EntityManagerOwner, World](FMassExecutionContext& Context)
 			{
 				const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+				const TConstArrayView<FMassRenderISMFragment> GroupInstanceFragments = Context.GetFragmentView<FMassRenderISMFragment>();
 				const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
 
 				const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
@@ -494,10 +543,12 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+					const FMassRenderISMFragment* GroupInstances = GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt];
+					if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt], GroupInstances))
 					{
 						FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
-						ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
+						ConfigureNavigationElement(EntityManager, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters
+							, GroupInstances, Element);
 						NavigationRelevantFragments[EntityIt].RegisterOrUpdate(World, MoveTemp(Element));
 					}
 					else
@@ -521,9 +572,10 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 	TArray<FName> SignalsForEntity;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[EntityManagerOwner, World, SignalSubsystem, NowSeconds, &EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
+		[&EntityManager, EntityManagerOwner, World, SignalSubsystem, NowSeconds, &EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FMassRenderISMFragment> GroupInstanceFragments = Context.GetFragmentView<FMassRenderISMFragment>();
 			const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
 
 			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
@@ -532,13 +584,14 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 
 			// Add the element if it is not registered yet, otherwise update it in place. Refreshes LastDirtiedTransform.
 			auto DirtyNavigationElement =
-				[EntityManagerOwner, World, &Context, &NavigationRelevantFragments,
-				&TransformFragments, &MeshFragment, &NavigationRelevantParameters]
+				[&EntityManager, EntityManagerOwner, World, &Context, &NavigationRelevantFragments,
+				&TransformFragments, &GroupInstanceFragments, &MeshFragment, &NavigationRelevantParameters]
 				(const FMassExecutionContext::FEntityIterator& EntityIt)
 			{
 				FMassNavigationRelevantFragment& NavFragment = NavigationRelevantFragments[EntityIt];
 				FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
-				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
+				ConfigureNavigationElement(EntityManager, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters
+					, GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt], Element);
 				NavFragment.RegisterOrUpdate(World, MoveTemp(Element));
 				NavFragment.LastDirtiedTransform = TransformFragments[EntityIt].GetTransform();
 				NavFragment.bHeldOutForMotion = false;
@@ -548,12 +601,12 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			{
 				FMassNavigationRelevantFragment& NavFragment = NavigationRelevantFragments[EntityIt];
 				const FTransform& CurrentTransform = TransformFragments[EntityIt].GetTransform();
+				const FMassRenderISMFragment* GroupInstances = GroupInstanceFragments.IsEmpty() ? nullptr : &GroupInstanceFragments[EntityIt];
 				const bool bWasRegistered = NavFragment.IsRegistered();
 
 				SignalsForEntity.Reset();
 				EntitySignals.GetSignalsForEntity(Context.GetEntity(EntityIt), SignalsForEntity);
-				const bool bSettingsChanged = SignalsForEntity.Contains(UE::Mass::Signals::MeshChanged)
-					|| SignalsForEntity.Contains(UE::Mass::Signals::CollisionSettingsChanged);
+				const bool bSettingsChanged = HasSettingsChangedSignal(SignalsForEntity);
 				const bool bTransformChanged = SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged);
 				const bool bSettleCheck = SignalsForEntity.Contains(NavigationSettleSignalName);
 
@@ -565,7 +618,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 				}
 
 				// No longer navigation-relevant (e.g. collision disabled or zero scale): make sure it is unregistered.
-				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
+				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt], GroupInstances))
 				{
 					NavFragment.Release(World);
 					NavFragment.bHeldOutForMotion = false;
@@ -642,9 +695,17 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 				}
 
 				// Dirty on a mesh or settings change, a slow move that crossed the footprint threshold, or once the entity has settled.
-				const bool bShouldDirty = bSettingsChanged
-					|| (bTransformChanged && HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform))
-					|| (bSettledLongEnough && (!NavFragment.IsRegistered() || HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform)));
+				bool bShouldDirty = bSettingsChanged
+					|| (bTransformChanged && HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform));
+				if (!bShouldDirty && bSettledLongEnough)
+				{
+					// A settled group registers any pose past the rest floor, as a small move at its pivot can carry far instances a long way.
+					// @todo The settle clock follows the pivot, so a group turning in place reads as settled and registers every settle delay.
+					bShouldDirty = !NavFragment.IsRegistered()
+						|| (GroupInstances != nullptr
+							? HasMovedPastRestFloor(CurrentTransform, NavFragment.LastDirtiedTransform)
+							: HasMovedEnoughToDirtyNavigation(CurrentTransform, NavFragment.LastDirtiedTransform));
+				}
 
 				if (bShouldDirty)
 				{
@@ -694,9 +755,11 @@ UMassNavigationRelevanceLostObserver::UMassNavigationRelevanceLostObserver()
 {
 	// Same gating constraint as UMassNavigationElementReleaser: never narrowed on clients.
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
+	// The parameters are captured at registration, so a swap, reported as a removal and an add, also returns the entity to evaluation.
 	ObservedTypes.Append({
 		FMassPhysicsCollisionSettingsFragment::StaticStruct(),
 		FMassStaticMeshFragment::StaticStruct(),
+		FMassNavigationRelevantParameters::StaticStruct(),
 		FTransformFragment::StaticStruct()});
 	ObservedOperations = EMassObservedOperationFlags::RemoveElement;
 }
@@ -713,6 +776,7 @@ void UMassNavigationRelevanceLostObserver::Execute(FMassEntityManager& EntityMan
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
 		[](FMassExecutionContext& Context)
 		{
-			Context.Defer().RemoveElements<FMassNavigationRelevantFragment, FMassNavigationRelevantParameters, FMassNavigationEvaluatedTag>(Context.GetEntities());
+			// The parameters stay: an entity that authored them keeps them for the next evaluation, and the defaults are value-deduplicated.
+			Context.Defer().RemoveElements<FMassNavigationRelevantFragment, FMassNavigationEvaluatedTag>(Context.GetEntities());
 		});
 }

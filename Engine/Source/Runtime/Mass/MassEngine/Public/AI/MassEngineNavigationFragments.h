@@ -4,16 +4,22 @@
 
 #include "Mass/EntityElementTypes.h"
 #include "AI/Navigation/NavigationElement.h"
+#include "Templates/SubclassOf.h"
 
 #include "MassEngineNavigationFragments.generated.h"
 
 #define UE_API MASSENGINE_API
 
+class UNavAreaBase;
+class UNavCollisionBase;
 class UWorld;
 
 
 /**
- * Shared Fragment holding the properties defining how a given entity should affect navigation data
+ * Shared Fragment holding the properties defining how a given entity should affect navigation data.
+ * An entity that carries this fragment before UMassNavigationElementProcessor evaluates it keeps it.
+ * The processor only supplies the defaults to entities that have none.
+ * Swapping or removing it returns the entity to evaluation, which registers its element again with the new parameters or the defaults.
  */
 USTRUCT()
 struct FMassNavigationRelevantParameters : public FMassConstSharedFragment
@@ -23,6 +29,35 @@ struct FMassNavigationRelevantParameters : public FMassConstSharedFragment
 	/** If set, navmesh will not be generated under the surface of the geometry */
 	UPROPERTY()
 	bool bFillCollisionUnderneathForNavData = false;
+
+	/** If set, the geometry is rasterized as a filled convex volume rather than as a surface. */
+	UPROPERTY()
+	bool bRasterizeAsFilledConvexVolume = false;
+
+	/** When set, bForceNavigationObstacle decides the export instead of the mesh's navigation collision. */
+	UPROPERTY()
+	bool bOverrideNavigationExport = false;
+
+	/** Only read when bOverrideNavigationExport is set: exports the mesh as an obstacle rather than as walkable geometry. */
+	UPROPERTY()
+	bool bForceNavigationObstacle = false;
+
+	/**
+	 * With a non-null NavAreaClass, that area replaces the areas the mesh's navigation collision emits, or is added alone when it emits none.
+	 * Ignored for an obstacle.
+	 */
+	UPROPERTY()
+	bool bOverrideNavAreaClass = false;
+
+	/** Only read when bOverrideNavAreaClass is set. */
+	UPROPERTY()
+	TSubclassOf<UNavAreaBase> NavAreaClass;
+
+	/** bForceNavigationObstacle when bOverrideNavigationExport is set, otherwise whether NavCollision is a dynamic obstacle. */
+	UE_API bool ShouldExportAsObstacle(const UNavCollisionBase& NavCollision) const;
+
+	/** NavAreaClass when bOverrideNavAreaClass is set, null otherwise. */
+	UE_API TSubclassOf<UNavAreaBase> GetOverrideNavAreaClass() const;
 };
 
 /**

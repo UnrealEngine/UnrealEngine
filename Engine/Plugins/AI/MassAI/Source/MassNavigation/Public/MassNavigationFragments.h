@@ -198,6 +198,3 @@ struct FMassAvoidancePreventBackwardMovementTag : public FMassTag
 {
 	GENERATED_BODY()
 };
-
-UE_DEPRECATED(5.8, "Renamed to FMassNavigationRelevantParameters.") typedef struct FNavigationRelevantParameters FMassNavigationRelevantParameters;
-UE_DEPRECATED(5.8, "Renamed to FMassNavigationRelevantFragment") typedef struct FNavigationRelevantFragment FMassNavigationRelevantFragment;

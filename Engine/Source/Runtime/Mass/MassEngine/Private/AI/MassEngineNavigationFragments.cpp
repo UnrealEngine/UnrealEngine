@@ -2,10 +2,21 @@
 
 #include "AI/MassEngineNavigationFragments.h"
 
+#include "AI/Navigation/NavCollisionBase.h"
 #include "AI/NavigationSystemBase.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineNavigationFragments)
+
+bool FMassNavigationRelevantParameters::ShouldExportAsObstacle(const UNavCollisionBase& NavCollision) const
+{
+	return bOverrideNavigationExport ? bForceNavigationObstacle : NavCollision.IsDynamicObstacle();
+}
+
+TSubclassOf<UNavAreaBase> FMassNavigationRelevantParameters::GetOverrideNavAreaClass() const
+{
+	return bOverrideNavAreaClass ? NavAreaClass : nullptr;
+}
 
 void FMassNavigationRelevantFragment::RegisterOrUpdate(UWorld* World, FNavigationElement&& Element)
 {

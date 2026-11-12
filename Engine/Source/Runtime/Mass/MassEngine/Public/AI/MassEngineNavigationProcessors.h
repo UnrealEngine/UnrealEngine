@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "Mass/ObserverProcessor.h"
 #include "Mass/ProcessingTypes.h"
 #include "MassSignalProcessorBase.h"
@@ -15,6 +16,7 @@ struct FMassExecutionContext;
 /**
  * Processor responsible for registering new NavigationElement representing Mass entities that are relevant to the AI navigation system
  * and adding the FMassNavigationRelevantFragment fragment to the entities.
+ * In the editor, an entity whose mesh is compiling is skipped until the compilation is done.
  */
 UCLASS()
 class UMassNavigationElementProcessor : public UMassProcessor
@@ -39,10 +41,12 @@ protected:
  * - UE::Mass::Signals::TransformChanged
  * - UE::Mass::Signals::MeshChanged
  * - UE::Mass::Signals::CollisionSettingsChanged
- * On those two signals it also evaluates tagged non-relevant entities and registers the ones that became relevant.
+ * In the editor it also signals itself the evaluated entities whose mesh finished an asynchronous build, which changes no fragment.
+ * On a mesh, collision settings or mesh build signal it also evaluates tagged non-relevant entities and registers the ones that became relevant.
  * To avoid rebuilding navigation every frame for a moving entity, the element is removed from the navmesh while the
  * entity moves and only (re)added once it has settled (see the mass.navigation.ThrottleDirtyUpdates cvar). Settling is
  * detected by scheduling a delayed internal signal on the entity whenever it moves.
+ * A settled ISM group registers again at any change of its transform past the jitter floors, not only one past the thresholds.
  */
 UCLASS()
 class UMassDirtyNavigationRelevantUpdateProcessor : public UMassSignalProcessorBase
@@ -57,8 +61,15 @@ protected:
 	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
+#if WITH_EDITOR
+	virtual void BeginDestroy() override;
+#endif // WITH_EDITOR
 
 	FMassEntityQuery EvaluatedEntityQuery;
+
+#if WITH_EDITOR
+	FDelegateHandle AssetPostCompileHandle;
+#endif // WITH_EDITOR
 };
 
 /**
@@ -83,10 +94,12 @@ protected:
 
 /**
  * Observer clearing the navigation evaluation (FMassNavigationEvaluatedTag and, when present, FMassNavigationRelevantFragment)
- * from entities that lost their collision settings, static mesh or transform fragment.
- * UMassNavigationElementProcessor evaluates the entity again once it holds all three again.
- * A writer replacing one of these fragments on a live entity must swap with EMassSharedFragmentSwapNotification::Silent;
- * a notifying swap is reported as a removal and drops the navigation fragment.
+ * from entities that lost their collision settings, static mesh, transform or FMassNavigationRelevantParameters fragment.
+ * UMassNavigationElementProcessor evaluates the entity again once it holds the first three again, with the defaults when it has no parameters.
+ * A writer replacing the collision settings, mesh or transform on a live entity must swap with EMassSharedFragmentSwapNotification::Silent.
+ * A notifying swap of one of these is reported as a removal and drops the navigation fragment.
+ * A writer replacing FMassNavigationRelevantParameters on a registered element must use a notifying swap, so it registers again with the new values.
+ * A Silent swap of the parameters leaves the registered element exporting the old ones.
  */
 UCLASS()
 class UMassNavigationRelevanceLostObserver : public UMassObserverProcessor
