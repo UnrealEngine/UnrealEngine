@@ -461,6 +461,7 @@ public:
 	 * Captures the current Game or PIE viewport as Slate draws it, with UMG and any other UI over the viewport, such as the recording border.
 	 * In PIE it redraws the window that holds the viewport; if that fails, the image shows the scene only, with a warning.
 	 * Metadata records the world and request time, not the originating GPU frame, camera, mode or internal resolution.
+	 * Use this function for PIE gameplay captures instead of CaptureEditorViewport.
 	 * Output is an opaque 8-bit PNG, not a raw or HDR buffer export.
 	 * PQ/scRGB HDR uses the engine screenshot decoder and sRGB8 image conversion.
 	 * Conversion clips highlights and out-of-gamut channels without an additional tone curve.
@@ -559,6 +560,7 @@ public:
 	/**
 	 * Redraws and captures an editor viewport with its view and post-process state: a level viewport or an asset
 	 * editor viewport such as the Static Mesh or Skeletal Mesh Editor's.
+	 * During possessed PIE, this captures the editor world. Use CaptureGameViewport for PIE gameplay captures.
 	 * Restores camera and show flags on return; temporal history may advance or be affected by camera overrides.
 	 * Asymmetric projections return the image with a warning and no camera snapshot or image FOV.
 	 * Raises a script error for an unavailable/unreadable viewport or unsupported HDR encoding.
