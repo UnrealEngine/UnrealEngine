@@ -5,6 +5,8 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
+#include "EdGraph/EdGraph.h"
+#include "K2Node_Variable.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "MVVMBlueprintInstancedViewModel.h"
 #include "MVVMBlueprintViewConversionFunction.h"
@@ -781,7 +783,6 @@ namespace UE::MVVM::Private
 	template<typename Predicate>
 	void ForEachPropertyPath_Update(UMVVMBlueprintView* BlueprintView, Predicate Pred, bool bGenerateGraph)
 	{
-		UWidgetBlueprint* WidgetBlueprint = BlueprintView->GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 		auto PredPin = [&Pred](const FMVVMBlueprintPin& Pin) -> TOptional<FMVVMBlueprintPropertyPath>
 		{
 			if (Pin.UsedPathAsValue())
@@ -807,14 +808,12 @@ namespace UE::MVVM::Private
 					TOptional<FMVVMBlueprintPropertyPath> NewPath = PredPin(Pin);
 					if (NewPath.IsSet())
 					{
+						// The wrapper graph is renamed in place by OnFieldRenamed. Rebuilding it here runs before the field owner recompiled.
 						if (bGenerateGraph)
 						{
-							Binding.Conversion.DestinationToSourceConversion->SetGraphPin(WidgetBlueprint, Pin.GetId(), NewPath.GetValue());
+							Binding.Conversion.DestinationToSourceConversion->Modify();
 						}
-						else
-						{
-							const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
-						}
+						const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
 					}
 				}
 			}
@@ -828,12 +827,9 @@ namespace UE::MVVM::Private
 					{
 						if (bGenerateGraph)
 						{
-							Binding.Conversion.SourceToDestinationConversion->SetGraphPin(WidgetBlueprint, Pin.GetId(), NewPath.GetValue());
+							Binding.Conversion.SourceToDestinationConversion->Modify();
 						}
-						else
-						{
-							const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
-						}
+						const_cast<FMVVMBlueprintPin&>(Pin).SetPath(NewPath.GetValue());
 					}
 				}
 			}
@@ -1130,6 +1126,29 @@ void UMVVMBlueprintView::OnFieldRenamed(UClass* FieldOwnerClass, FName OldObject
 	};
 
 	UE::MVVM::Private::ForEachPropertyPath_Update(this, UpdatePaths, true);
+
+	// Same as FBlueprintEditorUtils::RenameVariableReferences, the conversion graphs are transient and not in GetAllGraphs.
+	auto RenameInWrapperGraph = [WidgetBlueprint, FieldOwnerClass, &bRenamed, OldObjectName, NewObjectName](const UMVVMBlueprintViewConversionFunction* ConversionFunction)
+	{
+		if (UEdGraph* WrapperGraph = ConversionFunction ? ConversionFunction->GetWrapperGraph() : nullptr)
+		{
+			for (UEdGraphNode* GraphNode : WrapperGraph->Nodes)
+			{
+				// HandleVariableRenamed only renames references to FieldOwnerClass. Call nodes resolve renamed functions by guid.
+				if (UK2Node_Variable* VariableNode = Cast<UK2Node_Variable>(GraphNode))
+				{
+					const FName PreviousName = VariableNode->GetVarName();
+					VariableNode->HandleVariableRenamed(WidgetBlueprint, FieldOwnerClass, WrapperGraph, OldObjectName, NewObjectName);
+					bRenamed |= VariableNode->GetVarName() != PreviousName;
+				}
+			}
+		}
+	};
+	for (const FMVVMBlueprintViewBinding& Binding : GetBindings())
+	{
+		RenameInWrapperGraph(Binding.Conversion.SourceToDestinationConversion);
+		RenameInWrapperGraph(Binding.Conversion.DestinationToSourceConversion);
+	}
 
 	if (bRenamed)
 	{
