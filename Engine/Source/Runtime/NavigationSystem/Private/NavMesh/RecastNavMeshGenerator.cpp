@@ -3456,8 +3456,6 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 		constexpr FVector::FReal TextureScale = 1.;
 		duDebugDrawTriMesh(&BuildContext.InternalDebugData, Coords.GetData(), NumVerts, Indices.GetData(), Normals.GetData(), NumFaces, RasterizeGeomRecastTriAreas.GetData(), TextureScale);
 	}
-
-	BuildContext.InternalDebugData.TriangleCount += NumFaces;
 #endif // RECAST_INTERNAL_DEBUG_DATA
 
 	RasterizeGeomRecastTriAreas.Reset();
@@ -3904,6 +3902,8 @@ bool FRecastTileGenerator::RecastBuildTileCache(FNavMeshBuildContext& BuildConte
 
 		// Store header
 		dtTileCacheLayerHeader header;
+		// Zero the header first: nothing below assigns hmin, hmax or the padding, and the header is copied into the saved layer data.
+		FMemory::Memzero(header);
 		header.version = DT_TILECACHE_VERSION;
 
 		// Tile layer location in the navmesh.
@@ -5111,7 +5111,8 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 			return false;
 		}
 
-		if (bBuiltFakeHFs && IsModifiersHeightFieldNeeded())
+		// Builds the modifiers heightfield once.
+		if (bBuiltFakeHFs && ModifiersHF == nullptr && IsModifiersHeightFieldNeeded())
 		{
 			if (!CreateModifiersHeightField(BuildContext))
 			{
@@ -9900,13 +9901,14 @@ uint32 FRecastNavMeshGenerator::LogMemUsed() const
 	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
 	{
 		GeneratorsMem += Element.AsyncTask->GetTask().TileGenerator->UsedMemoryOnStartup;
-		if (SyncTimeSlicedData.TileGeneratorSync.IsValid())
-		{
-			GeneratorsMem += SyncTimeSlicedData.TileGeneratorSync->UsedMemoryOnStartup;
-		}
 	}
 
-	UE_LOGF(LogNavigation, Display, "    FRecastNavMeshGenerator: Total Generator\'s size %u, count %d", GeneratorsMem, RunningDirtyTiles.Num());
+	if (SyncTimeSlicedData.TileGeneratorSync.IsValid())
+	{
+		GeneratorsMem += SyncTimeSlicedData.TileGeneratorSync->UsedMemoryOnStartup;
+	}
+
+	UE_LOGF(LogNavigation, Display, "    FRecastNavMeshGenerator: Total Generator\'s size %u, count %d", GeneratorsMem, GetNumRunningBuildTasks());
 
 	return GeneratorsMem + sizeof(FRecastNavMeshGenerator) + PendingDirtyTiles.GetAllocatedSize() + RunningDirtyTiles.GetAllocatedSize();
 }

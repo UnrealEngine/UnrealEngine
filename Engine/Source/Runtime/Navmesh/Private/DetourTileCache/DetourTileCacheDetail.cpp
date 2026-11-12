@@ -1058,7 +1058,7 @@ dtStatus dtBuildTileCachePolyMeshDetail(dtTileCacheAlloc* alloc,
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
 	}
 	dmesh.ntris = 0;
-	dmesh.tris = (unsigned char*)alloc->alloc(sizeof(unsigned char*)*tcap*4);
+	dmesh.tris = (unsigned char*)alloc->alloc(sizeof(unsigned char)*tcap*4); //@UE tris holds bytes, not pointers
 	if (!dmesh.tris)
 	{
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
