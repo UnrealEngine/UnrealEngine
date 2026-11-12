@@ -174,6 +174,9 @@ FileSystem:
 {{- if $filesystem.PerNamespaceGC }}
   PerNamespaceGC: {{ $filesystem.PerNamespaceGC }}
 {{- end }}
+{{- if hasKey $filesystem "MaxParallelCleanups" }}
+  MaxParallelCleanups: {{ $filesystem.MaxParallelCleanups }}
+{{- end }}
 {{- if $filesystem.UsageTracking }}
   UsageTracking:
     Mode: {{ $filesystem.UsageTracking.Mode | default "Legacy" | quote }}

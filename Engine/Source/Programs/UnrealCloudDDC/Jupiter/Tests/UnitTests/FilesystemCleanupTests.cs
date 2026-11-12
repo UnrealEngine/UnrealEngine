@@ -19,6 +19,211 @@ namespace Jupiter.Tests.Unit
 	public class FilesystemCleanupTests
 	{
 		private static readonly NamespaceId s_namespace = new NamespaceId("accounting");
+		private static readonly TimeSpan s_testTimeout = TimeSpan.FromSeconds(10);
+
+		[TestMethod]
+		public async Task CleanupDispatchesNormalizedNamespaceOnlyOnceAsync()
+		{
+			await using FilesystemUsageTests.Fixture fixture = await FilesystemUsageTests.Fixture.CreateAsync(FilesystemUsageTrackingMode.Tracked);
+			fixture.Settings.PerNamespaceGC = true;
+			fixture.Settings.MaxSizeBytes = 20;
+			fixture.Settings.TargetThresholdPercentage = 0.5;
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[10], new BlobId("0123456789012345678901234567890123456789"));
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[10], new BlobId("abcd456789012345678901234567890123456789"));
+			Directory.CreateDirectory(Path.Combine(fixture.Root, s_namespace.ToString().ToUpperInvariant()));
+			int matchingDirectories = Directory.EnumerateDirectories(fixture.Root).Count(path => String.Equals(Path.GetFileName(path), s_namespace.ToString(), StringComparison.OrdinalIgnoreCase));
+			if (matchingDirectories != 2)
+			{
+				Assert.Inconclusive("This filesystem does not support case-distinct namespace directories.");
+			}
+			NamespaceId[] namespaces = await fixture.Store.ListNamespaces().ToArrayAsync();
+			Assert.AreEqual(2, namespaces.Length);
+			Assert.AreEqual(namespaces[0], namespaces[1]);
+			fixture.Policies.Invocations.Clear();
+			Assert.AreEqual(1UL, await fixture.Store.CleanupAsync());
+			fixture.Policies.Verify(policies => policies.GetPoliciesForNs(s_namespace), Times.Once);
+			Assert.AreEqual(10L, fixture.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		public async Task NamespaceFailureDoesNotCancelCleanupAlreadyRunningAsync()
+		{
+			Mock<ILogger<FileSystemStore>> logger = new Mock<ILogger<FileSystemStore>>();
+			await using FilesystemUsageTests.Fixture fixture = await FilesystemUsageTests.Fixture.CreateAsync(FilesystemUsageTrackingMode.Tracked, logger.Object);
+			fixture.Settings.PerNamespaceGC = true;
+			fixture.Settings.MaxParallelCleanups = 2;
+			fixture.Settings.MaxSizeBytes = 10;
+			fixture.Settings.TargetThresholdPercentage = 0;
+			NamespaceId invalid = new NamespaceId("invalid-policy");
+			BlobId blob = new BlobId("0123456789012345678901234567890123456789");
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[10], blob);
+			await fixture.Store.PutObjectAsync(invalid, new byte[10], blob);
+			using ManualResetEventSlim scanStarted = new ManualResetEventSlim();
+			using ManualResetEventSlim resume = new ManualResetEventSlim();
+			TaskCompletionSource failureStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			fixture.Policies.Setup(policies => policies.GetPoliciesForNs(invalid)).Returns(() =>
+			{
+				scanStarted.Wait();
+				failureStarted.TrySetResult();
+				throw new InvalidOperationException("No matching namespace policy.");
+			});
+			logger.Setup(log => log.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
+				.Callback(new InvocationAction(invocation =>
+				{
+					if (invocation.Arguments[2].ToString()!.StartsWith("Filesystem cleanup scanning.", StringComparison.Ordinal))
+					{
+						scanStarted.Set();
+						resume.Wait();
+					}
+				}));
+			Task<ulong> cleanup = Task.Run(() => fixture.Store.CleanupAsync());
+			try
+			{
+				await failureStarted.Task.WaitAsync(s_testTimeout);
+				await Assert.ThrowsExactlyAsync<TimeoutException>(() => cleanup.WaitAsync(TimeSpan.FromMilliseconds(100)));
+			}
+			finally
+			{
+				scanStarted.Set();
+				resume.Set();
+				await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => cleanup);
+			}
+			Assert.IsFalse(FileSystemStore.GetFilesystemPath(fixture.Root, s_namespace, blob).Exists, "The healthy namespace must finish despite the sibling failure.");
+			Assert.IsTrue(FileSystemStore.GetFilesystemPath(fixture.Root, invalid, blob).Exists);
+			Assert.AreEqual(0L, fixture.Usage.EstimatedBytes);
+		}
+
+		[TestMethod]
+		[DataRow(FilesystemUsageTrackingMode.Tracked)]
+		[DataRow(FilesystemUsageTrackingMode.Legacy)]
+		public async Task CleanupDeletesAnotherNamespaceWhileOneScanIsBlockedAsync(FilesystemUsageTrackingMode mode)
+		{
+			Mock<ILogger<FileSystemStore>> logger = new Mock<ILogger<FileSystemStore>>();
+			await using FilesystemUsageTests.Fixture fixture = await FilesystemUsageTests.Fixture.CreateAsync(mode, logger.Object);
+			fixture.Settings.PerNamespaceGC = true;
+			fixture.Settings.MaxParallelCleanups = 2;
+			fixture.Settings.MaxSizeBytes = 10;
+			fixture.Settings.TargetThresholdPercentage = 0;
+			BlobId blob = new BlobId("0123456789012345678901234567890123456789");
+			NamespaceId other = new NamespaceId("other");
+			await fixture.Store.PutObjectAsync(s_namespace, new byte[10], blob);
+			await fixture.Store.PutObjectAsync(other, new byte[10], blob);
+			TaskCompletionSource scanBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource anotherDeleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ManualResetEventSlim resume = new ManualResetEventSlim();
+			int scansStarted = 0;
+			logger.Setup(log => log.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
+				.Callback(new InvocationAction(invocation =>
+				{
+					string message = invocation.Arguments[2].ToString()!;
+					if (message.StartsWith("Filesystem cleanup scanning.", StringComparison.Ordinal) && Interlocked.Increment(ref scansStarted) == 1)
+					{
+						scanBlocked.SetResult();
+						resume.Wait();
+					}
+					else if (message.StartsWith("Filesystem cleanup first deletion.", StringComparison.Ordinal))
+					{
+						anotherDeleted.TrySetResult();
+					}
+				}));
+			Task<ulong> cleanup = Task.Run(() => fixture.Store.CleanupAsync());
+			try
+			{
+				await scanBlocked.Task.WaitAsync(s_testTimeout);
+				await anotherDeleted.Task.WaitAsync(s_testTimeout);
+				Assert.IsFalse(cleanup.IsCompleted, "The cleanup must join the blocked namespace before returning.");
+			}
+			finally
+			{
+				resume.Set();
+				await cleanup;
+			}
+			Assert.AreEqual(2UL, await cleanup);
+			Assert.AreEqual(0L, await fixture.Store.CalculateDiskSpaceUsedAsync(forceScan: true));
+			if (mode == FilesystemUsageTrackingMode.Tracked)
+			{
+				Assert.AreEqual(0L, fixture.Tracker.GetUsage(s_namespace).EstimatedBytes);
+				Assert.AreEqual(0L, fixture.Tracker.GetUsage(other).EstimatedBytes);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(1, false)]
+		[DataRow(2, false)]
+		[DataRow(2, true)]
+		public async Task CleanupHonorsConcurrencyLimitAndJoinsCancelledWorkersAsync(int parallelism, bool cancel)
+		{
+			Mock<ILogger<FileSystemStore>> logger = new Mock<ILogger<FileSystemStore>>();
+			await using FilesystemUsageTests.Fixture fixture = await FilesystemUsageTests.Fixture.CreateAsync(FilesystemUsageTrackingMode.Tracked, logger.Object);
+			fixture.Settings.PerNamespaceGC = true;
+			fixture.Settings.MaxParallelCleanups = parallelism;
+			fixture.Settings.MaxSizeBytes = 10;
+			fixture.Settings.TargetThresholdPercentage = 0;
+			BlobId blob = new BlobId("0123456789012345678901234567890123456789");
+			for (int index = 0; index < 6; index++)
+			{
+				await fixture.Store.PutObjectAsync(new NamespaceId("cleanup-" + index.ToString(CultureInfo.InvariantCulture)), new byte[10], blob);
+			}
+			using CancellationTokenSource cancellation = new CancellationTokenSource();
+			using ManualResetEventSlim resume = new ManualResetEventSlim();
+			TaskCompletionSource workersBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			int activeCleanups = 0;
+			fixture.Policies.Setup(policies => policies.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(() =>
+			{
+				int active = Interlocked.Increment(ref activeCleanups);
+				Assert.IsTrue(active <= parallelism, "Cleanup exceeded the configured namespace concurrency.");
+				if (active == parallelism)
+				{
+					workersBlocked.TrySetResult();
+				}
+				// Policy lookup starts namespace cleanup, before either estimated or scanned sizing.
+				resume.Wait();
+				return new NamespacePolicy();
+			});
+			logger.Setup(log => log.Log(It.IsAny<LogLevel>(), It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
+				.Callback(new InvocationAction(invocation =>
+				{
+					string message = invocation.Arguments[2].ToString()!;
+					if (message.StartsWith("Filesystem cleanup scan finished.", StringComparison.Ordinal))
+					{
+						Interlocked.Decrement(ref activeCleanups);
+					}
+				}));
+			Task<ulong> cleanup = Task.Run(() => fixture.Store.CleanupAsync(cancellation.Token));
+			Task<int> activeAtCompletion = cleanup.ContinueWith(_ => Volatile.Read(ref activeCleanups), CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+			try
+			{
+				await workersBlocked.Task.WaitAsync(s_testTimeout);
+				if (cancel)
+				{
+					await cancellation.CancelAsync();
+				}
+				Assert.IsFalse(cleanup.IsCompleted, "Cancellation must not abandon workers that are still running.");
+			}
+			finally
+			{
+				resume.Set();
+				try
+				{
+					await cleanup;
+				}
+				catch (OperationCanceledException) when (cancel)
+				{
+				}
+			}
+			Assert.AreEqual(0, await activeAtCompletion, "Cleanup completed before all namespace workers finished.");
+			if (cancel)
+			{
+				Assert.IsTrue(cleanup.IsCanceled);
+				Assert.AreEqual(60L, await fixture.Store.CalculateDiskSpaceUsedAsync(forceScan: true));
+			}
+			else
+			{
+				Assert.AreEqual(6UL, await cleanup);
+				Assert.AreEqual(0L, await fixture.Store.CalculateDiskSpaceUsedAsync(forceScan: true));
+			}
+		}
 
 		[TestMethod]
 		[DataRow(false)]

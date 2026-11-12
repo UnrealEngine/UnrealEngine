@@ -316,6 +316,7 @@ Local-disk blob storage, typically used as a fast cache layer in front of S3 or 
 | `TriggerThresholdPercentage` | `0.95` | Fraction of `MaxSizeBytes` at which cleanup is triggered. |
 | `TargetThresholdPercentage` | `0.85` | Fraction of `MaxSizeBytes` cleanup reduces the cache down to. |
 | `PerNamespaceGC` | `false` | Give each namespace its own dedicated space (enables `MaxFilesystemStorageBytes` per namespace). |
+| `MaxParallelCleanups` | `4` | Maximum concurrent namespace cleanups when `PerNamespaceGC` is enabled; set to `1` for serial cleanup. |
 
 ```yaml
 Filesystem:
@@ -338,7 +339,7 @@ Garbage collection. Bound from the `GC` section. `LastAccessCutoff` and `Default
 | `BlobCleanupServiceEnabled` | `true` | Run the blob-cleanup background service. |
 | `LastAccessCutoff` | `14.00:00:00` | **Global.** Refs not read within this window (14 days) are eligible for `LastAccess` GC. |
 | `DefaultGCPolicy` | `LastAccess` | GC method applied to namespaces whose `GcMethod` is unset. One of `None`, `LastAccess`, `TTL`, `Always`. |
-| `BlobCleanupPollFrequency` | `01:00:00` | How often (60 min) blob cleanup runs. |
+| `BlobCleanupPollFrequency` | `00:10:00` | How often (10 min) filesystem and enabled orphan-blob cleanup check for work; polls are skipped while a cleanup pass is active. |
 | `RefCleanupPollFrequency` | `01:00:00` | How often (60 min) ref cleanup runs. |
 | `TempCleanupPollFrequency` | `01:00:00` | How often (60 min) temp-file cleanup runs. |
 | `TempCleanupMaximumAge` | `06:00:00` | Max age (6 hours) of temp files before cleanup. |

@@ -252,10 +252,18 @@ namespace Jupiter.Implementation
 
 			if (perNamespaceGC)
 			{
-				await foreach (NamespaceId ns in ListNamespaces().WithCancellation(cancellationToken))
+				ParallelOptions options = new ParallelOptions
 				{
-					countOfBlobsRemoved += await RunGCAsync(ns, cancellationToken);
-				}
+					MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelCleanups,
+					CancellationToken = cancellationToken
+				};
+				// Run each namespace on a worker because estimated sizing and filesystem deletion can complete synchronously.
+				await Parallel.ForEachAsync(ListNamespaces().Distinct(), options, async (ns, _) =>
+				{
+					// A sibling failure must not cancel cleanup already running in another namespace.
+					ulong removed = await RunGCAsync(ns, cancellationToken);
+					Interlocked.Add(ref countOfBlobsRemoved, removed);
+				});
 			}
 			else
 			{

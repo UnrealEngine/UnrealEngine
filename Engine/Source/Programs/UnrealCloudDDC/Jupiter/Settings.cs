@@ -254,6 +254,10 @@ namespace Jupiter
 		public double TriggerThresholdPercentage { get; set; } = 0.95;
 		public double TargetThresholdPercentage { get; set; } = 0.85;
 
+		/// <summary>Maximum number of namespaces cleaned concurrently when per-namespace GC is enabled.</summary>
+		[Range(1, int.MaxValue)]
+		public int MaxParallelCleanups { get; set; } = 4;
+
 		/// <summary>
 		/// Enable to switch garbage collection to per namespace mode where every namespace has their own dedicated amount of space they can use
 		/// This allows you to specify the MaxFilesystemStorageBytes option per namespace, the MaxSizeBytes in the Filesystem settings is considered the default value for namespaces that to not override it
@@ -327,7 +331,7 @@ namespace Jupiter
 
 		public TimeSpan LastAccessCutoff { get; set; } = TimeSpan.FromDays(14);
 
-		public TimeSpan BlobCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
+		public TimeSpan BlobCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(10);
 		public TimeSpan RefCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
 		public TimeSpan TempCleanupPollFrequency { get; set; } = TimeSpan.FromMinutes(60);
 		public TimeSpan TempCleanupMaximumAge { get; set; } = TimeSpan.FromHours(6);

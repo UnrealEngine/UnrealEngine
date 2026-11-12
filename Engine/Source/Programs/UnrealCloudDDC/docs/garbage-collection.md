@@ -161,6 +161,12 @@ Tracked mode uses the existing filesystem GC polling, controlled by
 estimate, otherwise it runs the existing recursive disk scan. Accounting and
 checkpoints continue when eviction is disabled.
 
+Blob cleanup polls every 10 minutes by default and skips polls while the previous
+pass is active. This shared interval also controls orphan-blob cleanup when enabled.
+With per-namespace quotas, up to `Filesystem.MaxParallelCleanups`
+namespaces are cleaned concurrently (4 by default); each namespace retains its
+own serial age-cutoff scans and deletion loop.
+
 An estimate is eligible when all hash directories have measured baselines, its
 byte count is nonnegative, and its last reconciliation is within
 `MaxReconciliationAge` (48 hours by default). A newly created, known-empty namespace
