@@ -231,12 +231,14 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("If true, this mesh is rendered into the CustomDepth pass (used for outlines and other stencil-based effects).")
     @category("Epic Internal")
     var RenderCustomDepth<native><epic_internal>:logic = false
 
     @editable:
         EpicOnly := true
+        EditorIgnoreAccessSpecifiers := true
     @doc("Value (0-255) written to the stencil buffer in the CustomDepth pass when RenderCustomDepth is enabled (requires project setting or r.CustomDepth == 3).")
     @category("Epic Internal")
     var CustomDepthStencilValue<native><epic_internal>:int = 0
