@@ -360,10 +360,10 @@ struct TShaderPermutationDomain
 };
 
 
-// C++11 doesn't allow partial specialization of templates method or function. So we spetialise class that have
-// non spetialised static method, but leave templated static function.
+// C++11 doesn't allow partial specialization of templates method or function. So we specialize class that have
+// non specialized static method, but leave templated static function.
 template<bool BooleanSpecialization>
-class TShaderPermutationDomainSpetialization
+class TShaderPermutationDomainSpecialization
 {
 public:
 
@@ -424,7 +424,7 @@ public:
 };
 
 template<>
-class TShaderPermutationDomainSpetialization<true>
+class TShaderPermutationDomainSpecialization<true>
 {
 public:
 
@@ -507,7 +507,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 	template<class DimensionToSet>
 	void Set(typename DimensionToSet::Type Value)
 	{
-		return TShaderPermutationDomainSpetialization<std::is_same_v<TDimension, DimensionToSet>>::template SetDimension<Type, DimensionToSet>(*this, Value);
+		return TShaderPermutationDomainSpecialization<std::is_same_v<TDimension, DimensionToSet>>::template SetDimension<Type, DimensionToSet>(*this, Value);
 	}
 
 
@@ -515,7 +515,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 	template<class DimensionToGet>
 	const typename DimensionToGet::Type& Get() const
 	{
-		return TShaderPermutationDomainSpetialization<std::is_same_v<TDimension, DimensionToGet>>::template GetDimension<Type, DimensionToGet>(*this);
+		return TShaderPermutationDomainSpecialization<std::is_same_v<TDimension, DimensionToGet>>::template GetDimension<Type, DimensionToGet>(*this);
 	}
 
 
@@ -529,7 +529,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 	/** Modify the shader's compilation environment. */
 	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment) const
 	{
-		TShaderPermutationDomainSpetialization<TDimension::IsMultiDimensional>::template ModifyCompilationEnvironment<Type, TDimension>(*this, OutEnvironment);
+		TShaderPermutationDomainSpecialization<TDimension::IsMultiDimensional>::template ModifyCompilationEnvironment<Type, TDimension>(*this, OutEnvironment);
 	}
 
 	/** Returns true if any of the specialization values are in use (different than 0).
@@ -545,7 +545,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 	/** Fill an array with all the specialization constant values. */
 	void ToSpecializationConstantArray(FSpecializationContainerType& OutArray) const
 	{
-		TShaderPermutationDomainSpetialization<TDimension::IsMultiDimensional>::template ToSpecializationConstantArray<Type, TDimension>(*this, OutArray);
+		TShaderPermutationDomainSpecialization<TDimension::IsMultiDimensional>::template ToSpecializationConstantArray<Type, TDimension>(*this, OutArray);
 	}
 #endif
 
@@ -608,7 +608,7 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 
 private:
 	template<bool BooleanSpecialization>
-	friend class TShaderPermutationDomainSpetialization;
+	friend class TShaderPermutationDomainSpecialization;
 
 	typename TDimension::Type DimensionValue;
 	Super Tail;
