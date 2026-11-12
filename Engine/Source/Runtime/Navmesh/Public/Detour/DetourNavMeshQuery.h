@@ -372,7 +372,9 @@ public:
 	///  @param[in]		costLimit	Cost limit of nodes allowed to be added to the open list	//@UE
 	///  @param[in]		filter		The polygon filter to apply to the query.
 	///  @param[out]	result		Results for path corridor, fills in refs and costs for each poly from start to end
-	///	 @param[out]	totalCost			If provided will get filled will total cost of path
+	///	 @param[out]	totalCost			If provided, filled on success with the total cost of the path, 0 when startRef == endRef.	//@UE
+	///										On a partial result, the cost to the last polygon plus the heuristic estimate to the end,	//@UE
+	///										scaled by the filter's heuristic scale. Left unchanged on failure.	//@UE
 	NAVMESH_API dtStatus findPath(dtPolyRef startRef, dtPolyRef endRef,
 					  const dtReal* startPos, const dtReal* endPos, const dtReal costLimit, //@UE
 					  const dtQueryFilter* filter,

@@ -1663,6 +1663,12 @@ dtStatus dtNavMeshQuery::findPath(dtPolyRef startRef, dtPolyRef endRef,
 	if (startRef == endRef)
 	{
 		result.addItem(startRef, 0.0f, 0, 0);
+		//@UE BEGIN
+		if (totalCost)
+		{
+			*totalCost = 0.f;
+		}
+		//@UE END
 		return DT_SUCCESS;
 	}
 	
