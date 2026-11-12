@@ -14,6 +14,27 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineQueue)
 
+namespace UE::MoviePipeline::Private
+{
+	static UMovieJobVariableAssignmentContainer* FindVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments)
+	{
+		if (!InGraph)
+		{
+			return nullptr;
+		}
+
+		for (const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
+		{
+			if (VariableAssignment && (VariableAssignment->GetGraphConfig().Get() == InGraph))
+			{
+				return VariableAssignment;
+			}
+		}
+
+		return nullptr;
+	}
+}
+
 UMoviePipelineQueue::UMoviePipelineQueue()
 	: QueueSerialNumber(0)
 	, bIsDirty(false)
@@ -406,6 +427,11 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::GetOrCreateJobV
 	return nullptr;
 }
 
+UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph) const
+{
+	return UE::MoviePipeline::Private::FindVariableAssignmentsForGraph(InGraph, GraphVariableAssignments);
+}
+
 void UMoviePipelineExecutorJob::SetConfiguration(UMoviePipelinePrimaryConfig* InPreset)
 {
 	if (InPreset)
@@ -569,6 +595,11 @@ UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::GetOrCreateJob
 	}
 
 	return nullptr;
+}
+
+UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorShot::FindJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, const bool bIsForPrimaryOverrides) const
+{
+	return UE::MoviePipeline::Private::FindVariableAssignmentsForGraph(InGraph, bIsForPrimaryOverrides ? PrimaryGraphVariableAssignments : GraphVariableAssignments);
 }
 
 #if WITH_EDITOR
