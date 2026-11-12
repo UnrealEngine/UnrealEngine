@@ -3488,11 +3488,6 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 		return;
 	}
 
-	if (bHiddenDependenciesDebug)
-	{
-		OnDiscoveredPackageDebug(PackageData.GetPackageName(), Instigator);
-	}
-
 	if (RequiredReachability == ERequiredReachability::TargetPlatform
 		&& EdgeType == EDiscoveredEdgeType::Cooked
 		// BuildDependency discoveries drive the Build search, which this reachability does not change.
@@ -5762,11 +5757,6 @@ private:
 	TOptional<bool> bAllowWrite;
 };
 
-bool UCookOnTheFlyServer::IsDebugRecordUnsolicited() const
-{
-	return bHiddenDependenciesDebug;
-}
-
 void UCookOnTheFlyServer::RecordExternalActorDependencies(TConstArrayView<FName> ExternalActorDependencies)
 {
 	using namespace UE::Cook;
@@ -6236,63 +6226,6 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 
 	// Report the memory settings
 	UE_LOGF(LogCook, Display, "CookSettings for Memory:%ls", *GetCookSettingsForMemoryLogText());
-
-	// Debugging hidden dependencies
-	bHiddenDependenciesDebug = FParse::Param(CommandLine, TEXT("HiddenDependenciesDebug"));
-	if (bHiddenDependenciesDebug)
-	{
-		UE_LOGF(LogCook, Display, "HiddenDependenciesDebug is enabled.");
-
-		FScopeLock HiddenDependenciesScopeLock(&HiddenDependenciesLock);
-
-		FString ClassPathListStr;
-		TOptional<bool> bAllowList;
-		if (FParse::Value(CommandLine, TEXT("-HiddenDependenciesIgnore="), ClassPathListStr))
-		{
-			bAllowList = false;
-		}
-		if (FParse::Value(CommandLine, TEXT("-HiddenDependenciesReport="), ClassPathListStr))
-		{
-			if (bAllowList.IsSet() && !*bAllowList)
-			{
-				UE_LOGF(LogCook, Error, "-HiddenDependenciesIgnore and HiddenDepenciesReport are mutually exclusive. HiddenDepenciesIgnore setting will be discarded.");
-			}
-			bAllowList = true;
-		}
-		bHiddenDependenciesClassPathFilterListIsAllowList = bAllowList.IsSet() ? *bAllowList : false;
-		if (!bHiddenDependenciesClassPathFilterListIsAllowList)
-		{
-			TArray<FString> ClassPaths;
-			GConfig->GetArray(TEXT("CookSettings"), TEXT("IncrementalClassDenyList"), ClassPaths, GEditorIni);
-			for (const FString& ClassPathLine : ClassPaths)
-			{
-				FStringView ClassPath(UE::EditorDomain::RemoveConfigComment(ClassPathLine));
-				FTopLevelAssetPath Path(ClassPath);
-				if (!Path.IsValid())
-				{
-					UE_LOGF(LogCook, Error, "Invalid Editor:[CookSettings]:IncrementalClassDenyList entry %.*ls. Expected an array of fullpaths such as /Script/Engine.Material",
-						ClassPath.Len(), ClassPath.GetData());
-					continue;
-				}
-				HiddenDependenciesClassPathFilterList.Add(FName(Path.ToString()));
-			}
-		}
-		if (!ClassPathListStr.IsEmpty())
-		{
-			UE::String::ParseTokensMultiple(ClassPathListStr, UE::Cook::GetCommandLineDelimiterChars(),
-				[this](FStringView Token)
-				{
-					FTopLevelAssetPath Path(Token);
-					if (!Path.IsValid())
-					{
-						UE_LOGF(LogCook, Error, "Invalid %ls=<ClassPath> setting. Expected a comma-delimited list of fullpaths such as /Script/Engine.Material",
-							bHiddenDependenciesClassPathFilterListIsAllowList ? TEXT("-HiddenDependenciesReport") : TEXT("-HiddenDependenciesIgnore"));
-						return;
-					}
-					HiddenDependenciesClassPathFilterList.Add(FName(Path.ToString()));
-				});
-		}
-	}
 
 	ParseCookFilters();
 
@@ -12648,25 +12581,11 @@ void UCookOnTheFlyServer::RegisterCookByTheBookDelegates()
 {
 	UE_SCOPED_COOKTIMER(RecordCookByTheBookDelegates);
 	FCoreUObjectDelegates::PackageCreatedForLoad.AddUObject(this, &UCookOnTheFlyServer::MaybeMarkPackageAsAlreadyLoaded);
-#if UE_WITH_OBJECT_HANDLE_TRACKING
-	if (bHiddenDependenciesDebug)
-	{
-		ObjectHandleReadHandle = UE::CoreUObject::AddObjectHandleReadCallback(
-			[this](const TArrayView<const UObject*const>& ReadObjects) { UCookOnTheFlyServer::OnObjectHandleReadDebug(ReadObjects); });
-	}
-#endif // UE_WITH_OBJECT_HANDLE_TRACKING
 }
 
 void UCookOnTheFlyServer::UnregisterCookByTheBookDelegates()
 {
 	FCoreUObjectDelegates::PackageCreatedForLoad.RemoveAll(this);
-#if UE_WITH_OBJECT_HANDLE_TRACKING
-	if (ObjectHandleReadHandle.IsValid())
-	{
-		UE::CoreUObject::RemoveObjectHandleReadCallback(ObjectHandleReadHandle);
-		ObjectHandleReadHandle = UE::CoreUObject::FObjectHandleTrackingCallbackId();
-	}
-#endif // UE_WITH_OBJECT_HANDLE_TRACKING
 }
 
 TArray<FName> UCookOnTheFlyServer::GetNeverCookPackageNames(TArrayView<const FString> ExtraNeverCookDirectories) const
@@ -13339,234 +13258,6 @@ EPackageWriterResult UCookOnTheFlyServer::SavePackageBeginCacheForCookedPlatform
 		}
 	}
 	return EPackageWriterResult::Success;
-}
-
-void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::Cook::FInstigator& Instigator)
-{
-	using namespace UE::Cook;
-
-	if (!bHiddenDependenciesDebug)
-	{
-		return;
-	}
-	switch (Instigator.Category)
-	{
-	case EInstigator::StartupPackage: [[fallthrough]];
-	case EInstigator::StartupPackageCookLoadScope: [[fallthrough]];
-	case EInstigator::GeneratedPackage: [[fallthrough]];
-	case EInstigator::ForceExplorableSaveTimeSoftDependency:
-	case EInstigator::BuildDependency:
-	case EInstigator::CoreRedirect:
-		// Not a Hidden dependency
-		return;
-	default:
-		break;
-	}
-
-	bool bShouldReport = true;
-	PackageDatas->UpdateThreadsafePackageData(PackageName,
-		[&bShouldReport](FThreadsafePackageData& Value, bool bNew)
-		{
-			if (!bNew)
-			{
-				// Look only at CookedInstigator; StagedInstigator is not affected by discovered dependencies
-				switch (Value.CookedInstigator.Category)
-				{
-				case EInstigator::NotYetRequested:
-				case EInstigator::InvalidCategory:
-					break;
-				default:
-					// Discovered earlier; nothing to report now
-					bShouldReport = false;
-					return;
-				}
-
-				if (Value.bHasLoggedDiscoveryWarning)
-				{
-					// Discovered and warned earlier; has not yet completed the request phase so Instigator is not yet set
-					// Do not log it again
-					bShouldReport = false;
-					return;
-				}
-			}
-
-			bShouldReport = true;
-			Value.bHasLoggedDiscoveryWarning = true;
-		});
-
-	if (!bShouldReport)
-	{
-		return;
-	}
-	ReportHiddenDependency(Instigator.Referencer, PackageName);
-}
-
-FName EngineTransientName(TEXT("/Engine/Transient"));
-
-void UCookOnTheFlyServer::OnObjectHandleReadDebug(const TArrayView<const UObject*const>& ReadObjects)
-{
-	using namespace UE::Cook;
-#if UE_WITH_PACKAGE_ACCESS_TRACKING
-	if (ReadObjects.IsEmpty() || (ReadObjects.Num() == 1 && (!ReadObjects[0] || !ReadObjects[0]->HasAnyFlags(RF_Public))))
-	{
-		return;
-	}
-
-	PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData = PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
-	if (!AccumulatedScopeData || AccumulatedScopeData->BuildOpName.IsNone())
-	{
-		return;
-	}
-
-	FName ReferencerPackageName = AccumulatedScopeData->PackageName;
-	if (ReferencerPackageName.IsNone() || ReferencerPackageName == EngineTransientName)
-	{
-		return;
-	}
-	TStringBuilder<256> ReferencerPackageNameStr;
-	ReferencerPackageName.ToString(ReferencerPackageNameStr);
-	if (FPackageName::IsTempPackage(ReferencerPackageNameStr) ||
-		FPackageName::IsVersePackage(ReferencerPackageNameStr))
-	{
-		return;
-	}
-
-	// Accelerate analysis and make hitting breakpoints more unique by ignoring dependencies that we have already
-	// logged for the most-recently-used referencer
-	static FName LastReferencer;
-	static TSet<FName> HandledDependencies;
-
-	TArray<FName, TInlineAllocator<16>> DependencyPackageNames;
-	for (const UObject* ReadObject : ReadObjects)
-	{
-		if (!ReadObject || !ReadObject->HasAnyFlags(RF_Public))
-		{
-			continue;
-		}
-		UPackage* DependencyPackage = ReadObject->GetOutermost();
-		if (DependencyPackage->HasAnyFlags(RF_Transient))
-		{
-			continue;
-		}
-		FName DependencyPackageName = DependencyPackage->GetFName();
-		if (ReferencerPackageName == DependencyPackageName)
-		{
-			continue;
-		}
-		if (ReferencerPackageName != LastReferencer)
-		{
-			LastReferencer = ReferencerPackageName;
-			HandledDependencies.Reset();
-		}
-		bool bAlreadyExists;
-		HandledDependencies.Add(DependencyPackageName, &bAlreadyExists);
-		if (bAlreadyExists)
-		{
-			continue;
-		}
-
-		TStringBuilder<256> DependencyPackageNameStr;
-		DependencyPackageName.ToString(DependencyPackageNameStr);
-		if (FPackageName::IsScriptPackage(DependencyPackageNameStr) ||
-			FPackageName::IsTempPackage(DependencyPackageNameStr))
-		{
-			continue;
-		}
-		DependencyPackageNames.Add(DependencyPackageName);
-	}
-	DependencyPackageNames.RemoveAllSwap([this, ReferencerPackageName](FName DependencyPackageName)
-		{
-			return AssetRegistry->ContainsDependency(ReferencerPackageName, DependencyPackageName,
-				UE::AssetRegistry::EDependencyCategory::Package);
-		});
-	if (DependencyPackageNames.IsEmpty())
-	{
-		return;
-	}
-
-	// Only report the first hidden dependency from a referencerpackage, to reduce spam
-	bool bShouldReport = true;
-	PackageDatas->UpdateThreadsafePackageData(ReferencerPackageName,
-		[&bShouldReport](FThreadsafePackageData& Value, bool bNew)
-		{
-			if (Value.bHasLoggedDependencyWarning)
-			{
-				bShouldReport = false;
-				return;
-			}
-			Value.bHasLoggedDependencyWarning = true;
-		});
-	if (!bShouldReport)
-	{
-		return;
-	}
-	ReportHiddenDependency(ReferencerPackageName, DependencyPackageNames[0]);
-#endif
-}
-
-void UCookOnTheFlyServer::ReportHiddenDependency(FName Referencer, FName Dependency)
-{
-	using namespace UE::Cook;
-
-	FScopeLock HiddenDependenciesScopeLock(&HiddenDependenciesLock);
-
-	if (!HiddenDependenciesClassPathFilterList.IsEmpty())
-	{
-		TOptional<FAssetPackageData> AssetPackageData;
-
-		bool bImportedClassInFilterList = false;
-		if (!Referencer.IsNone())
-		{
-			AssetPackageData = AssetRegistry->GetAssetPackageDataCopy(Referencer);
-			if (AssetPackageData.IsSet())
-			{
-				for (FName ImportedClass : AssetPackageData->ImportedClasses)
-				{
-					if (HiddenDependenciesClassPathFilterList.Contains(ImportedClass))
-					{
-						bImportedClassInFilterList = true;
-						break;
-					}
-				}
-			}
-			if (!bImportedClassInFilterList)
-			{
-				TOptional<FThreadsafePackageData> Data = PackageDatas->FindThreadsafePackageData(Referencer);
-				FName Generator = Data ? Data->Generator : NAME_None;
-				if (!Generator.IsNone())
-				{
-					AssetPackageData = AssetRegistry->GetAssetPackageDataCopy(Generator);
-					if (AssetPackageData.IsSet())
-					{
-						for (FName ImportedClass : AssetPackageData->ImportedClasses)
-						{
-							if (HiddenDependenciesClassPathFilterList.Contains(ImportedClass))
-							{
-								bImportedClassInFilterList = true;
-								break;
-							}
-						}
-					}
-				}
-			}
-		}
-
-		bool bShouldReport = (bHiddenDependenciesClassPathFilterListIsAllowList ?
-			bImportedClassInFilterList : !bImportedClassInFilterList);
-		if (!bShouldReport)
-		{
-			return;
-		}
-	}
-
-	FPackageData* ReferencerPackageData = PackageDatas->TryAddPackageDataByFileName(Referencer);
-	FPackageData* DependencyPackageData = PackageDatas->TryAddPackageDataByFileName(Dependency);
-	if (!ReferencerPackageData || !DependencyPackageData)
-	{
-		return;
-	}
-	ReferencerPackageData->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, DependencyPackageData,
-		EInstigator::Unsolicited);
 }
 
 static void WritePreContentInitEndSignal()

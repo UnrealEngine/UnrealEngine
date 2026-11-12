@@ -3,33 +3,18 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "UObject/TopLevelAssetPath.h"
 
 class ITargetPlatform;
-class UCookOnTheFlyServer;
 namespace UE::Cook { class FPackageArtifacts; }
-namespace UE::Cook { enum class EInstigator : uint8; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FGenerationHelper; }
 
 namespace UE::Cook
 {
-
-class FDiagnostics
-{
-public:
-	/**
-	 * Investigates Unsolicited packages. Silently ignores packages that turned out to be expected, and logs a message
-	 * with diagnostics for unexpected.
-	 */
-	static void AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
-		TMap<FPackageData*, EInstigator>* DiscoveredDependencies, TConstArrayView<const ITargetPlatform*> ReachablePlatforms);
-
-};
 
 /** Reasons that CookRequestCluster can find to mark a package as IncrementallyModified. */
 enum class EIncrementallyModifiedReason : uint8

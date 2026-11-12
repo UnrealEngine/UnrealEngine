@@ -1299,7 +1299,6 @@ void FPackageData::OnPackageDataFirstMarkedReachable(EReachability InReachabilit
 			TracePackage(GetPackageName().ToUnstableInt(), GetPackageName().ToString());
 			CookedInstigator = InInstigator;
 		}
-		PackageDatas.DebugInstigator(*this, InReachability);
 	}
 	if (EnumHasAnyFlags(InReachability, EReachability::Build))
 	{
@@ -2006,15 +2005,6 @@ void FPackageData::AddDiscoveredDependency(const FDiscoveredPlatformSet& Platfor
 void FPackageData::ClearDiscoveredDependencies()
 {
 	DiscoveredDependencies.Reset();
-}
-
-TMap<FPackageData*, EInstigator>& FPackageData::CreateOrGetDiscoveredDependencies(const ITargetPlatform* TargetPlatform)
-{
-	if (!DiscoveredDependencies)
-	{
-		DiscoveredDependencies = MakeUnique<TMap<const ITargetPlatform*, TMap<FPackageData*, EInstigator>>>();
-	}
-	return DiscoveredDependencies->FindOrAdd(TargetPlatform);
 }
 
 TMap<FPackageData*, EInstigator>* FPackageData::GetDiscoveredDependencies(const ITargetPlatform* TargetPlatform)
@@ -2950,24 +2940,6 @@ FPackageData* FPackageDatas::UpdateFileName(FName PackageName)
 	return PackageData;
 }
 
-FThreadsafePackageData::FThreadsafePackageData()
-	: bInitialized(false)
-	, bHasLoggedDiscoveryWarning(false)
-	, bHasLoggedDependencyWarning(false)
-{
-}
-
-void FPackageDatas::UpdateThreadsafePackageData(const FPackageData& PackageData)
-{
-	UpdateThreadsafePackageData(PackageData.GetPackageName(),
-		[&PackageData](FThreadsafePackageData& ThreadsafeData, bool bNew)
-		{
-			ThreadsafeData.StagedInstigator = PackageData.GetInstigatorAny(EReachability::TargetStaged);
-			ThreadsafeData.CookedInstigator = PackageData.GetInstigatorAny(EReachability::TargetCooked);
-			ThreadsafeData.Generator = PackageData.GetParentGenerator();
-		});
-}
-
 int32 FPackageDatas::GetNumCooked()
 {
 	int32 Count = 0;
@@ -3290,11 +3262,6 @@ void FPackageDatas::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPla
 	{
 		CookOnTheFlyServer.RuntimeDependencyCache->RemapTargetPlatforms(Remap);
 	}
-}
-
-void FPackageDatas::DebugInstigator(FPackageData& PackageData, EReachability InReachability)
-{
-	UpdateThreadsafePackageData(PackageData);
 }
 
 void FRequestQueue::Empty()

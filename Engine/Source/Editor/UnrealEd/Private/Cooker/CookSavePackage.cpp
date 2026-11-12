@@ -12,7 +12,6 @@
 #include "Cooker/CookActivePackage.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismManager.h"
-#include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookArtifact.h"
@@ -1017,13 +1016,6 @@ void FSaveCookedPackageContext::FinishPackage()
 
 	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
-		if (COTFS.IsDebugRecordUnsolicited())
-		{
-			FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData,
-				PackageData.GetDiscoveredDependencies(nullptr /* PlatformAgnostic TargetPlatform*/),
-				PlatformsForPackage);
-		}
-
 		if (!bHasRetryErrorCode)
 		{
 			if (COTFS.IsCookOnTheFlyMode() && PackageData.GetUrgency() != EUrgency::Blocking &&

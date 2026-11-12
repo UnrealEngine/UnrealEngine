@@ -20,7 +20,6 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/Object.h"
-#include "UObject/ObjectHandleTracking.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -191,7 +190,6 @@ namespace UE::Cook
 	class FCookSandbox;
 	class FCookWorkerClient;
 	class FCookWorkerServer;
-	class FDiagnostics;
 	class FIncrementallyModifiedDiagnostics;
 	class FGlobalCookArtifact;
 	class FLogHandler;
@@ -976,7 +974,6 @@ private:
 	 * that predates COTF2?
 	 */
 	bool IsUsingLegacyCookOnTheFlyScheduling() const;
-	bool IsDebugRecordUnsolicited() const;
 
 	void BeginCookPackageWriters(FBeginCookContext& BeginContext);
 	void BeginCookDirector(FBeginCookContext& BeginContext, UE::Cook::EStartCookByTheBookCheckPoint Checkpoint);
@@ -1490,12 +1487,6 @@ private:
 	 */
 	void DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform);
 
-	/** Callback for analytics when a new UPackage is loaded. */
-	void OnDiscoveredPackageDebug(FName PackageName, const UE::Cook::FInstigator& Instigator);
-	/** Callback for analytics when a TObjectPtr is read. */
-	void OnObjectHandleReadDebug(const TArrayView<const UObject*const>& ReadObjects);
-	/** Send warnings/telemetry when a discovered or read package is found to be a hidden dependency. */
-	void ReportHiddenDependency(FName Referencer, FName Dependency);
 	void BroadcastCookStarted();
 	void BroadcastCookFinished();
 
@@ -1537,23 +1528,12 @@ private:
 	UE::Cook::FStatHistoryInt NumPackagesHistory;
 	UE::Cook::FStatHistoryInt VirtualMemoryHistory;
 
-	FCriticalSection HiddenDependenciesLock;
-	/**
-	 * AllowList or BlockList for reporting hidden dependencies, parsed from ini and commandline, only used if bHiddenDependenciesDebug.
-	 * Read/Write only within HiddenDependenciesLock.
-	 */
-	TSet<FName> HiddenDependenciesClassPathFilterList;
-
 	// Diagnostics for ERequiredReachability::TargetPlatform cooks
 	int32 RuntimeDependencyCacheUsedNum = 0;
 	int32 RuntimeDependencyCacheUsedFromCacheNum = 0;
 	int32 RuntimeDependencyCacheUsedFromOplogNum = 0;
 	int32 RuntimeDependencyCacheUsedMissingNum = 0;
 
-	/** Registration handle for TObjectPtr's OnRead delegate. */
-#if UE_WITH_OBJECT_HANDLE_TRACKING
-	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
-#endif // UE_WITH_OBJECT_HANDLE_TRACKING
 	/** Classes (and all subclasses) that were listed as the only classes that should be cooked in the filter settings. */
 	TSet<FName> CookFilterIncludedClasses;
 	/** Classes (and all subclasses) that were listed as the only asset classes that should be cooked in the filter settings. */
@@ -1603,9 +1583,7 @@ private:
 	 */
 	bool bDependencyTrackingEnabled = true;
 	bool bCookIncrementalAllowAllClasses = false;
-	bool bHiddenDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;
-	bool bHiddenDependenciesClassPathFilterListIsAllowList = true;
 	bool bFirstCookInThisProcessInitialized = false;
 	bool bFirstCookInThisProcess = true;
 	bool bImportBehaviorCallbackInstalled = false;
@@ -1756,7 +1734,6 @@ private:
 	friend UE::Cook::FCookGenerationInfo;
 	friend UE::Cook::FCookWorkerClient;
 	friend UE::Cook::FCookWorkerServer;
-	friend UE::Cook::FDiagnostics;
 	friend UE::Cook::FGenerationHelper;
 	friend UE::Cook::FGlobalCookArtifact;
 	friend UE::Cook::FInitializeConfigSettings;
