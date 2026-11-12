@@ -8,6 +8,7 @@
 #include "Containers/Ticker.h"
 #include "Decorations/MovieSceneLanguagePreviewDecoration.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "LevelSequence.h"
@@ -51,6 +52,11 @@ BEGIN_DEFINE_SPEC(
 	static ULevelSequenceEditorSubsystem* GetSubsystem()
 	{
 		return GEditor ? GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>() : nullptr;
+	}
+
+	static FString GetNextUndoTitle()
+	{
+		return GEditor->Trans->GetUndoContext(false).Title.ToString();
 	}
 
 	FString SetPreviewLanguage(UMovieSceneSequence* InSequence, const FString& Culture)
@@ -151,13 +157,25 @@ void FLevelSequencePreviewLanguageSpec::Define()
 
 	It(TEXT("keeps the preview out of undo"), [this]()
 	{
+		const FString EarlierTitle = TEXT("Preview language spec earlier edit");
+		const FString Title = TEXT("Preview language spec");
 		{
-			// The sound records an edit so the transaction is kept and the undo below can't reach an unrelated one.
-			const FScopedTransaction Transaction(FText::FromString(TEXT("Preview language spec")));
+			const FScopedTransaction Transaction(FText::FromString(EarlierTitle));
+			Sequence->GetMovieScene()->Modify();
+		}
+		{
+			// The editor drops a transaction that changes nothing, and the undo below would then reach an earlier one.
+			const FScopedTransaction Transaction(FText::FromString(Title));
 			SourceSound->Modify();
+			SourceSound->Volume += 0.1f;
 			SetPreviewLanguage(Sequence, TEXT("fr"));
 		}
+		if (!TestEqual(TEXT("The transaction is kept"), GetNextUndoTitle(), Title))
+		{
+			return;
+		}
 		GEditor->UndoTransaction();
+		TestEqual(TEXT("The earlier transaction is next to undo"), GetNextUndoTitle(), EarlierTitle);
 		const UMovieSceneLanguagePreviewDecoration* Decoration = Sequence->GetMovieScene()->FindDecoration<UMovieSceneLanguagePreviewDecoration>();
 		TestTrue(TEXT("Decoration survives undo"), IsValid(Decoration));
 		TestEqual(TEXT("Preview language"), GetPreviewLanguage(Sequence), FString(TEXT("fr")));
