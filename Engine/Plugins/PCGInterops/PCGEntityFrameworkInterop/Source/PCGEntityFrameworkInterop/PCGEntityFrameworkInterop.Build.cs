@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"Entity",
+					"PackedMesh",
 					"PCG",
 					"VerseTags",
 				});
@@ -24,6 +25,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"Component",
 					"EntityLevel",
+					"VerseAssets",
 					"VerseEngine",
 					"VerseNative",
 				});
@@ -35,6 +37,8 @@ namespace UnrealBuildTool.Rules
 					{
 						"AssetRegistry",
 						"EntityEditor",
+						"RenderCore",
+						"UnrealEd",
 					});
 			}
 		}

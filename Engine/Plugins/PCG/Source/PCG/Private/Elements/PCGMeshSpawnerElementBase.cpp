@@ -213,8 +213,9 @@ bool FPCGMeshSpawnerElementBase::PrepareDataInternal(FPCGContext* InContext) con
 				continue;
 			}
 
-			AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
-			if (!TargetActor)
+			AActor* TargetActor = GetTargetActor(Context);
+			UObject* TargetEntity = GetTargetEntity(Context);
+			if (!TargetActor && !TargetEntity)
 			{
 				PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
 				++Context->CurrentInputIndex;
@@ -254,6 +255,7 @@ bool FPCGMeshSpawnerElementBase::PrepareDataInternal(FPCGContext* InContext) con
 			{
 				FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData = Context->MeshInstancesData.Emplace_GetRef();
 				InstanceListData.TargetActor = TargetActor;
+				InstanceListData.TargetEntity = TargetEntity;
 				InstanceListData.SpatialData = PointData;
 				InstanceListData.DataCrc = DataCrc;
 				InstanceListData.bSkippedDueToReuse = Context->bSkippedDueToReuse || Context->bCurrentDataSkippedDueToReuse;
@@ -437,7 +439,7 @@ bool FPCGMeshSpawnerElementBase::ExecuteInternal(FPCGContext* InContext) const
 	{
 		FinalizeResourceReuse(Context);
 
-		if (AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>())
+		if (AActor* TargetActor = GetTargetActor(Context))
 		{
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(TargetActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))
 			{
@@ -460,6 +462,15 @@ bool FPCGMeshSpawnerElementBase::CanExecuteOnlyOnMainThread(FPCGContext* Context
 EPCGDataOverridePhase FPCGMeshSpawnerElementBase::GetDataOverridePhase() const
 {
 	return EPCGDataOverridePhase::PrepareData;
+}
+
+AActor* FPCGMeshSpawnerElementBase::GetTargetActor(FPCGMeshSpawnerContextBase* Context) const
+{
+	const UPCGMeshSpawnerSettingsBase* Settings = Context->GetInputSettings<UPCGMeshSpawnerSettingsBase>();
+	check(Settings);
+
+	AActor* SettingsTargetActor = Settings->GetTargetActor();
+	return SettingsTargetActor ? SettingsTargetActor : Context->GetTypedExecutionTarget<AActor>();
 }
 
 void FPCGMeshSpawnerElementBase::AbortInternal(FPCGContext* InContext) const

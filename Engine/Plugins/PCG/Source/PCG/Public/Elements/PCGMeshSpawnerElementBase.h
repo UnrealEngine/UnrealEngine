@@ -6,6 +6,7 @@
 #include "PCGElement.h"
 #include "Elements/PCGMeshSpawnerContextBase.h"
 
+class AActor;
 class UClass;
 class UPCGManagedInstancedMeshComponent;
 class UPCGMeshSpawnerSettingsBase;
@@ -27,6 +28,15 @@ protected:
 	PCG_API virtual EPCGDataOverridePhase GetDataOverridePhase() const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 	// ~End IPCGElement interface
+
+	/** Actor the spawned components attach to: the target actor of the settings when they have one, otherwise the execution target. */
+	PCG_API virtual AActor* GetTargetActor(FPCGMeshSpawnerContextBase* Context) const;
+
+	/**
+	 * Entity the selected instances go under, for an element that generates entities instead of spawning instanced mesh
+	 * components on a target actor. An input that has a target entity is prepared whether or not it has a target actor.
+	 */
+	virtual UObject* GetTargetEntity(FPCGMeshSpawnerContextBase* Context) const { return nullptr; }
 
 	/** Populates components, or loads the mesh for output bounds when the input's resources are reused. */
 	PCG_API void SpawnMeshInstances(FPCGMeshSpawnerContextBase* Context, const FPCGMeshSpawnerContextBase::FPackedInstanceListData& InstanceListData, const FPCGMeshInstanceList& InstanceList, const FPCGPackedCustomData* InPackedCustomData) const;

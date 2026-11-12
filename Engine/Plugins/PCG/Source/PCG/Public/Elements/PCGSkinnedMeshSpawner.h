@@ -15,6 +15,7 @@
 
 #define UE_API PCG_API
 
+class AActor;
 class UPCGBasePointData;
 class UPCGSkinnedMeshInstanceDataPackerBase;
 class UPCGSkinnedMeshSelector;
@@ -44,6 +45,7 @@ public:
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGSkinnedMeshDescriptorWrapper::StaticStruct(); }
+	UE_API virtual AActor* GetTargetActor() const override;
 	// ~End UPCGMeshSpawnerSettingsBase interface
 
 public:
@@ -58,6 +60,10 @@ protected:
 #endif // WITH_EDITOR
 
 public:
+	/** Actor the spawned components attach to. The execution target is used when unset. */
+	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	TSoftObjectPtr<AActor> TargetActor;
+
 	// Deprecated section
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

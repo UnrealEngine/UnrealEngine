@@ -317,14 +317,23 @@ bool FPCGMeshSpawnerReuseTest::RunTest(const FString& Parameters)
 		: CastChecked<UStaticMesh>(Mesh.Get())->GetBoundingBox();
 
 	PCGTestsCommon::FTestData TestData;
-	UPCGMeshSpawnerSettingsBase* Settings = bSkinned
-		? static_cast<UPCGMeshSpawnerSettingsBase*>(PCGTestsCommon::GenerateSettings<UPCGSkinnedMeshSpawnerSettings>(TestData))
-		: static_cast<UPCGMeshSpawnerSettingsBase*>(PCGTestsCommon::GenerateSettings<UPCGStaticMeshSpawnerSettings>(TestData));
+	UPCGMeshSpawnerSettingsBase* Settings = nullptr;
+	if (bSkinned)
+	{
+		UPCGSkinnedMeshSpawnerSettings* SkinnedSettings = PCGTestsCommon::GenerateSettings<UPCGSkinnedMeshSpawnerSettings>(TestData);
+		SkinnedSettings->TargetActor = TestData.TestActor;
+		Settings = SkinnedSettings;
+	}
+	else
+	{
+		UPCGStaticMeshSpawnerSettings* StaticSettings = PCGTestsCommon::GenerateSettings<UPCGStaticMeshSpawnerSettings>(TestData);
+		StaticSettings->TargetActor = TestData.TestActor;
+		Settings = StaticSettings;
+	}
 	Settings->SetExecuteOnGPU(false);
 	Settings->bSynchronousLoad = true;
 	Settings->bApplyMeshBoundsToPoints = true;
 	Settings->bAllowMergeDifferentDataInSameInstancedComponents = bMergeInputs;
-	Settings->TargetActor = TestData.TestActor;
 	TestData.TestActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
 	Settings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
 	CastChecked<UPCGInstanceDataPackerByAttribute>(Settings->InstancePackerParameters)->AttributeSelectors.Add(FPCGAttributePropertyInputSelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>("SequenceIndex"));

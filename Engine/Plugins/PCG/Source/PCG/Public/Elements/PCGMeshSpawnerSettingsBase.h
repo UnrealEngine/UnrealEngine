@@ -80,6 +80,9 @@ public:
 	/** The descriptor wrapper this spawner turns into components. */
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const PURE_VIRTUAL(UPCGMeshSpawnerSettingsBase::GetMeshDescriptorWrapperStruct, return nullptr;);
 
+	/** Actor set on the settings for the spawned components to attach to, or nullptr to use the execution target. Only the spawners that create components on an actor have one. */
+	virtual AActor* GetTargetActor() const { return nullptr; }
+
 protected:
 	PCG_API void PostLoadMeshSelector();
 	PCG_API virtual void RefreshMeshSelectorState();
@@ -129,9 +132,6 @@ public:
 	/** Sets the BoundsMin and BoundsMax attributes of each point to reflect the mesh spawned at its location. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bApplyMeshBoundsToPoints = true;
-
-	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
-	TSoftObjectPtr<AActor> TargetActor;
 
 	/** Specify a list of functions to be called on the target actor after instances are spawned. Functions need to be parameter-less and with "CallInEditor" flag enabled. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)

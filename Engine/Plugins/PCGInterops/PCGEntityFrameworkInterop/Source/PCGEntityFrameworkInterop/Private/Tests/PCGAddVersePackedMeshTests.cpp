@@ -1,0 +1,1390 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// ===========================================================================================================================================================================================================
+// PCG Add Packed Mesh Entities node - Test Suite (SceneGraph.PackedMesh.PCG)
+//
+// Executes the Add Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
+// Fixture: a fresh Editor world per test as the generation target; some tests add a Game world as parent.
+//
+// Tests (28):
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | Group | Test                                                                                             | What it verifies                                         | World         | Packed mesh       |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 1     | Generation.GeneratesOneChildWithAnInlinedPackedMeshHoldingEveryPoint                             | 25 points -> 1 child, inlined mesh survives GC           | Editor        | PCG node, inlined |
+// | 1     | Generation.BakesEveryInputIntoOnePackedMeshCenteredOnThePoints                                   | 2 far apart inputs -> 1 child at the bounds center       | Editor        | PCG node, inlined |
+// | 1     | Generation.GeneratesWhenTheExecutionTargetIsNotAnActor                                           | Execution source without an actor -> 1 child, no error   | Editor        | PCG node, inlined |
+// | 1     | Generation.CleanupRemovesTheChildFromItsParent                                                   | Release generated -> child gone from level entity        | Editor        | PCG node, inlined |
+// | 1     | Generation.RegenerateProducesTheSameSourceHash                                                   | Regenerate same input -> same SourceHash, new BuildId    | Editor        | PCG node, inlined |
+// | 1     | Generation.GeneratesNothingWhenEveryInstanceIsEditorOnly                                         | Editor-only descriptor -> warning, no child, no resource | Editor        | N/A               |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 2     | Descriptors.DifferentDescriptorOverridesYieldOneBatchPerDescriptorValue                          | Per-point bCastShadow override -> 2 batches of 3         | Editor        | PCG node, inlined |
+// | 2     | Descriptors.KeepsTheSourceHashOfATableHoldingOneDescriptorPerPoint                               | Shared descriptors -> hash of one-per-point table        | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 3     | Parenting.ParentsToTheRootEntityAndToTheLevelEntityWithoutOne                                    | No root -> level entity parent; root set -> root parent  | Editor + Game | PCG node, inlined |
+// | 3     | Parenting.UnresolvedRootEntityReportsAnErrorAndGeneratesNothing                                  | Unloaded RootEntity -> graph error, no child anywhere    | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 4     | ExternalPackages.GivesEachPackedMeshEntityItsOwnPackageWhenTheParentSavesOwnedEntitiesExternally | External parent -> own package, no preload ref           | Editor + Game | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 5     | ScenePrimitives.CleanupRemovesEveryBatchPrimitiveFromTheScene                                    | Release generated -> 0 batch primitives left in scene    | Editor        | PCG node, inlined |
+// | 5     | ScenePrimitives.RegenerateRemovesThePreviousBatchPrimitives                                      | Regenerate -> old primitives gone, new ones in scene     | Editor        | PCG node, inlined |
+// | 5     | ScenePrimitives.CleanupUnderAParentSavingOwnedEntitiesExternallyRemovesEveryBatchPrimitive       | External parent, release -> 0 primitives in scene        | Editor + Game | PCG node, inlined |
+// | 5     | ScenePrimitives.EditorDeleteOfThePackedMeshEntityRemovesEveryBatchPrimitive                      | Editor delete of entity -> 0 primitives (unattended)     | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 6     | Persistence.KeepsTheTemplateDescriptorsPawnIgnoringCollisionResponseAcrossASettingsSaveAndReload | Settings save/reload -> Pawn Ignore response still baked | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 7     | Duplication.KeepsTheTemplateDescriptorsPawnIgnoringCollisionResponseAcrossAnEditorDuplicate      | Duplicated settings -> Pawn Ignore response still baked  | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 8     | InstancedDefaultObjects.BatchedAddWithIDODisabledOwnsAndOverridesTheSameAsTheSingularAddPath     | IDO off vs on -> 1 entity each, Add override recorded    | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 9     | Overridable.KeepsTheBuildSettingsOutOfTheOverridableParams                                       | BuildSettings fields -> none listed as overridable param | Editor        | N/A               |
+// | 9     | Overridable.DoesNotExposeTheOverridesThatOnlyApplyToActorSpawning                                | No target actor, sequence index or merge override        | Editor        | N/A               |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 10    | Selectors.SimpleSelectorPlacesItsMeshAtEveryPoint                                                | Simple selector, 3 points -> 3 instances                 | Editor        | PCG node, inlined |
+// | 10    | Selectors.AttributeMaterialOverrideBakesIntoTheBatch                                             | Per-point material attribute -> batch slot material      | Editor        | PCG node, inlined |
+// | 10    | Selectors.InstancePackerBakesItsCustomDataForEveryInstance                                       | By-attribute packer -> 1 float per instance              | Editor        | PCG node, inlined |
+// | 10    | Selectors.MirroredPointsBakeIntoAReverseCulledBatch                                              | Negative scale point -> own reverse culled batch         | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 11    | Capabilities.DeclaresEntityAccessRatherThanActorAccess                                           | Editor only, artifacts, entities; no AccessesActors      | Editor        | N/A               |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 12    | Output.ForwardsThePointsWithTheirMeshPathAndMeshBounds                                           | Output pin -> input points, mesh path, mesh bounds       | Editor        | PCG node, inlined |
+// | 12    | Output.ForwardsThePointsUntouchedWhenNothingCanBeGenerated                                       | Unloaded RootEntity -> input data on the output pin      | Editor        | N/A               |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 13    | Loading.WaitsForAMeshThatIsNotInMemoryInsteadOfLoadingItSynchronously                            | Unloaded mesh -> element pauses, then bakes it           | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+//
+// ===========================================================================================================================================================================================================
+
+#include "Misc/Build.h"
+
+#if WITH_AUTOMATION_WORKER && WITH_EDITOR
+
+#include "Assets/AssetTypes.h"
+#include "Components/ComponentInterfaces.h"
+#include "Components/SceneComponent.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPointArrayData.h"
+#include "Editor.h"
+#include "Elements/PCGAddVersePackedMesh.h"
+#include "Elements/PCGMeshSpawnerSettingsBase.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceDataPackers/PCGInstanceDataPackerByAttribute.h"
+#include "ISMPartition/ISMComponentDescriptor.h"
+#include "LevelEntity.h"
+#include "Math/Box.h"
+#include "Math/Transform.h"
+#include "Materials/MaterialInterface.h"
+#include "Math/Vector.h"
+#include "PackedMesh.h"
+#include "PackedMeshBuilder.h"
+#include "MeshEntityComponent.h"
+#include "MeshSelectors/PCGISMDescriptor.h"
+#include "MeshSelectors/PCGMeshDescriptorWrapper.h"
+#include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
+#include "MeshSelectors/PCGMeshSelectorSimpleStruct.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttributeTpl.h"
+#include "Metadata/PCGMetadataCommon.h"
+#include "Metadata/PCGObjectPropertyOverride.h"
+#include "Misc/App.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "PCGCommon.h"
+#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "PCGElement.h"
+#include "PCGEntityManagedResource.h"
+#include "PCGGraph.h"
+#include "PCGManagedResourceContainer.h"
+#include "PCGPin.h"
+#include "PCGSettings.h"
+#include "PackageTools.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PrimitiveSceneProxy.h"
+#include "RenderingThread.h"
+#include "SceneGraphEditorUtil.h"
+#include "SceneGraphUtil.h"
+#include "SceneInterface.h"
+#include "Templates/UniquePtr.h"
+#include "Tests/PCGTestsCommon.h"
+#include "TransformEntityComponent.h"
+#include "UObject/GarbageCollection.h"
+#include "UObject/OverridableManager.h"
+#include "UObject/Package.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+#include "VersePackedMesh.h"
+
+namespace FPCGAddVersePackedMeshTests
+{
+	// CVar name driven by the IDO test iteration below.
+	static const TCHAR* IDOEnableCVarName = TEXT("IDO.Enable");
+
+	BEGIN_DEFINE_SPEC(FPCGAddVersePackedMeshSpec, "SceneGraph.PackedMesh.PCG", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		TUniquePtr<PCGTestsCommon::FTestData> TestData;
+		UPCGAddVersePackedMeshSettings* Settings = nullptr;
+		verse::entity* RootEntityForParenting = nullptr;
+		UWorld* ParentingTestWorld = nullptr;
+		UPackage* ReloadedSettingsPackage = nullptr;
+
+		/**
+		 * Editor world the node generates into, created for each spec. Generating into the editor's open map instead
+		 * would make results depend on that map, and a failed run could leave generated entities in it.
+		 */
+		UWorld* GenerationWorld = nullptr;
+
+		/** Whether the editor's open map was dirty when the spec started, so AfterEach can check the spec left it alone. */
+		bool bEditorLevelPackageWasDirtyOnEntry = false;
+
+		/** Point data the last Execute left on the output pin, kept alive for the spec to inspect. */
+		TArray<TStrongObjectPtr<const UPCGBasePointData>> ForwardedPoints;
+
+		/** How many times the last Execute waited on an asynchronous load. */
+		int32 NumAsyncLoadWaits = 0;
+
+		/** Makes the node read each point's mesh from its "Mesh" attribute, the selection every spec starts from. Keeps a selector that is already of that kind, so reloaded or duplicated settings are left as they came. */
+		FPCGMeshSelectorByAttributeStruct& SelectMeshByAttribute()
+		{
+			if (FPCGMeshSelectorByAttributeStruct* Existing = Settings->MeshSelector.GetMutablePtr<FPCGMeshSelectorByAttributeStruct>())
+			{
+				return *Existing;
+			}
+			FPCGMeshSelectorByAttributeStruct& Selector = Settings->SetMeshSelector<FPCGMeshSelectorByAttributeStruct>();
+			Selector.MeshAttribute.SetAttributeName(FName("Mesh"));
+			return Selector;
+		}
+
+		/** The descriptor every instance starts from with the by-attribute selection. */
+		FPCGSoftISMComponentDescriptor& TemplateDescriptor()
+		{
+			return SelectMeshByAttribute().TemplateDescriptor.GetMutable<FPCGStaticMeshDescriptorWrapper>().Descriptor;
+		}
+
+		UWorld* EditorWorld() const
+		{
+			return GEditor->GetEditorWorldContext().World();
+		}
+
+		verse::entity* LevelEntity() const
+		{
+			return ALevelEntity::GetOrCreateLevelEntityActor(GenerationWorld->GetCurrentLevel())->GetLevelEntity();
+		}
+
+		/** A PCG component on an actor in World, to execute the node from in place of the one FTestData puts in the editor's open map. */
+		UPCGComponent* CreateExecutionSource(UWorld& World)
+		{
+			AActor* Actor = World.SpawnActor<AActor>();
+			// Keeps the component out of the world's PCG subsystem, which would refresh it on its own and requires bounds
+			// this bare actor does not have; the specs execute the node directly.
+			Actor->bIsEditorPreviewActor = true;
+			USceneComponent* RootComponent = NewObject<USceneComponent>(Actor, FName(TEXT("DefaultSceneRoot")), RF_Transient);
+			Actor->SetRootComponent(RootComponent);
+			Actor->AddInstanceComponent(RootComponent);
+			RootComponent->RegisterComponent();
+
+			UPCGComponent* PCGComponent = NewObject<UPCGComponent>(Actor, FName(TEXT("Test PCG Component")), RF_Transient);
+			Actor->AddInstanceComponent(PCGComponent);
+			PCGComponent->RegisterComponent();
+			PCGComponent->SetIsPartitioned(false);
+			PCGComponent->SetGraphLocal(NewObject<UPCGGraph>(PCGComponent, FName(TEXT("Test PCG Graph")), RF_Transient));
+			return PCGComponent;
+		}
+
+		/** A root entity in a throwaway world, so tests that need a custom parenting target never dirty the real editor map's package. */
+		verse::entity* CreateParentingRootEntity(FName EntityName)
+		{
+			ParentingTestWorld = UWorld::CreateWorld(EWorldType::Game, false);
+			return UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(ParentingTestWorld).SetEntityName(EntityName));
+		}
+
+		/** One point per location, all carrying the same mesh attribute, the cube unless MeshPath names another mesh. Returns the points so a spec can add attributes. */
+		UPCGBasePointData* AddCubePoints(TConstArrayView<FVector> Locations, const FSoftObjectPath& MeshPath = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			UPCGBasePointData* Points = PCGTestsCommon::CreateRandomPointData<UPCGPointArrayData>(Locations.Num(), TestData->Seed);
+			TPCGValueRange<FTransform> Transforms = Points->GetTransformValueRange();
+			for (int32 Index = 0; Index < Locations.Num(); ++Index)
+			{
+				Transforms[Index] = FTransform(FQuat::Identity, Locations[Index]);
+			}
+			Points->Metadata->CreateAttribute<FSoftObjectPath>(FName("Mesh"), MeshPath, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+
+			FPCGTaggedData& Tagged = TestData->InputData.TaggedData.Emplace_GetRef();
+			Tagged.Data = Points;
+			Tagged.Pin = PCGPinConstants::DefaultInputLabel;
+			SelectMeshByAttribute();
+			return Points;
+		}
+
+		/** Cube points whose even indices cast shadows and odd indices do not, wired as a descriptor override on bCastShadow. */
+		void AddCubePointsWithShadowAttribute(int32 NumPoints)
+		{
+			UPCGBasePointData* Points = PCGTestsCommon::CreateRandomPointData<UPCGPointArrayData>(NumPoints, TestData->Seed);
+			TPCGValueRange<FTransform> Transforms = Points->GetTransformValueRange();
+			TPCGValueRange<int64> MetadataEntries = Points->GetMetadataEntryValueRange();
+			Points->Metadata->CreateAttribute<FSoftObjectPath>(FName("Mesh"), FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")), /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+			FPCGMetadataAttribute<bool>* ShadowAttribute = Points->Metadata->CreateAttribute<bool>(FName("CastShadow"), true, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+			for (int32 Index = 0; Index < NumPoints; ++Index)
+			{
+				Transforms[Index] = FTransform(FQuat::Identity, FVector(160.0 * Index, 0.0, 0.0));
+				Points->Metadata->InitializeOnSet(MetadataEntries[Index]);
+				ShadowAttribute->SetValue(MetadataEntries[Index], (Index % 2) == 0);
+			}
+
+			FPCGTaggedData& Tagged = TestData->InputData.TaggedData.Emplace_GetRef();
+			Tagged.Data = Points;
+			Tagged.Pin = PCGPinConstants::DefaultInputLabel;
+			SelectMeshByAttribute();
+
+			FPCGAttributePropertyInputSelector ShadowSelector;
+			ShadowSelector.SetAttributeName(FName("CastShadow"));
+			Settings->ComponentPropertyOverrides.Emplace(ShadowSelector, FString(TEXT("bCastShadow")));
+		}
+
+		void Execute()
+		{
+			FPCGElementPtr Element = TestData->Settings->GetElement();
+			TUniquePtr<FPCGContext> Context = TestData->InitializeTestContext();
+			NumAsyncLoadWaits = 0;
+			while (!Element->Execute(Context.Get()))
+			{
+				// The element pauses while its assets load, and the loader resumes it from the tick of a later frame,
+				// which a spec never reaches: finish the load here and resume the element the way that callback does.
+				if (Context->bIsPaused)
+				{
+					++NumAsyncLoadWaits;
+					FlushAsyncLoading();
+					Context->bIsPaused = false;
+				}
+			}
+
+			ForwardedPoints.Reset();
+			for (const FPCGTaggedData& Output : Context->OutputData.TaggedData)
+			{
+				if (const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Output.Data))
+				{
+					ForwardedPoints.Emplace(Points);
+				}
+			}
+			FPCGContext::Release(Context.Release());
+		}
+
+		TArray<UPCGManagedEntities*> ManagedEntities()
+		{
+			TArray<UPCGManagedEntities*> Result;
+			FPCGManagedResourceContainerHelper Helper(TestData->TestPCGComponent);
+			Helper.ForEachManagedResource([&Result](UPCGManagedResource* Resource)
+			{
+				if (UPCGManagedEntities* Entities = Cast<UPCGManagedEntities>(Resource))
+				{
+					Result.Add(Entities);
+				}
+			});
+			return Result;
+		}
+
+		TArray<verse::entity*> GeneratedEntities()
+		{
+			TArray<verse::entity*> Result;
+			for (UPCGManagedEntities* Managed : ManagedEntities())
+			{
+				for (const TSoftObjectPtr<UObject>& Soft : Managed->GeneratedEntities)
+				{
+					if (verse::entity* Entity = Cast<verse::entity>(Soft.Get()))
+					{
+						Result.Add(Entity);
+					}
+				}
+			}
+			return Result;
+		}
+
+		/**
+		 * Override operation recorded for Child at its index in Owner's owned-entities array, mirroring the
+		 * property path SendOwnedEntitiesAddedEvent raises. None if Child is not currently owned.
+		 */
+		EOverriddenPropertyOperation OwnedEntityOverrideOperation(verse::entity* Owner, verse::entity* Child)
+		{
+			FProperty* OwnedEntitiesProperty = UBaseEntity::StaticClass()->FindPropertyByName(verse::entity::GetOwnedEntitiesPropertyFName());
+			if (OwnedEntitiesProperty == nullptr)
+			{
+				return EOverriddenPropertyOperation::None;
+			}
+
+			// GetEntities returns by value: keep the array itself alive rather than viewing the temporary.
+			TArray<TNonNullPtr<verse::entity>> Owned = Owner->GetEntities();
+			for (int32 Index = 0; Index < Owned.Num(); ++Index)
+			{
+				if (Owned[Index].Get() != Child)
+				{
+					continue;
+				}
+				FPropertyVisitorPath PropertyPath((FPropertyVisitorInfo(OwnedEntitiesProperty)));
+				PropertyPath.Top().Index = Index;
+				PropertyPath.Top().PropertyInfo = EPropertyVisitorInfoType::ContainerIndex;
+				return FOverridableManager::Get().GetOverriddenPropertyOperation(Owner, PropertyPath);
+			}
+			return EOverriddenPropertyOperation::None;
+		}
+
+		/**
+		 * Resolves the child's mesh_component asset the way mesh_component::OnInitializedInternal does when it picks
+		 * an implementation, so a non-null result also means the packed mesh implementation is the one selected.
+		 */
+		UPackedMesh* PackedMeshOf(verse::entity* Entity)
+		{
+			verse::mesh_component* MeshComponent = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+			return MeshComponent ? Cast<UPackedMesh>(MeshComponent->GetUEAsset()) : nullptr;
+		}
+
+		int32 TotalInstances(TConstArrayView<verse::entity*> Entities)
+		{
+			int32 Total = 0;
+			for (verse::entity* Entity : Entities)
+			{
+				const UPackedMesh* PackedMesh = PackedMeshOf(Entity);
+				Total += PackedMesh ? PackedMesh->GetNumInstances() : 0;
+			}
+			return Total;
+		}
+
+		void ReleaseGenerated()
+		{
+			TSet<TSoftObjectPtr<AActor>> Unused;
+			for (UPCGManagedEntities* Managed : ManagedEntities())
+			{
+				Managed->Release(/*bHardRelease=*/true, Unused);
+			}
+		}
+
+		/**
+		 * The batch primitive ids come from the scene proxies, which the null scene never creates. Returns false, and reports
+		 * the spec as skipped, when this process cannot render.
+		 */
+		bool CanCountScenePrimitives()
+		{
+			if (FApp::CanEverRender())
+			{
+				return true;
+			}
+			AddInfo(TEXT("Skipped without a renderer: the null scene creates no scene proxies for this spec to inspect"));
+			return false;
+		}
+
+		/** Scene ids of the batch primitives the entity's mesh_component currently has in the scene. Ids stay valid to query after the entity is gone. */
+		TArray<FPrimitiveComponentId> ScenePrimitiveIdsOf(verse::entity* Entity)
+		{
+			TArray<FPrimitiveComponentId> Ids;
+			verse::mesh_component* MeshComponent = Entity ? Entity->GetComponentByType<verse::mesh_component>() : nullptr;
+			if (MeshComponent != nullptr)
+			{
+				TArray<IPrimitiveComponent*> Primitives;
+				TComponentInterfaceProvider<IPrimitiveComponent>::Provides(MeshComponent, Primitives);
+				for (const IPrimitiveComponent* Primitive : Primitives)
+				{
+					if (const FPrimitiveSceneProxy* Proxy = Primitive->GetSceneProxy())
+					{
+						Ids.Add(Proxy->GetPrimitiveComponentId());
+					}
+				}
+			}
+			return Ids;
+		}
+
+		/** How many of Ids InScene still holds once every queued primitive addition and removal has been applied. Defaults to the generation world's scene. */
+		int32 CountScenePrimitives(TConstArrayView<FPrimitiveComponentId> Ids, FSceneInterface* InScene = nullptr)
+		{
+			FSceneInterface* Scene = InScene ? InScene : GenerationWorld->Scene;
+			// FScene::Update (reached through UpdateAllPrimitiveSceneInfos) asserts it never runs while a render
+			// command pipe is replaying commands. Stopping pipe recording for the scope makes the enqueued command
+			// run as an ordinary render thread task instead, satisfying that invariant.
+			UE::RenderCommandPipe::FSyncScope SyncScope;
+			ENQUEUE_RENDER_COMMAND(ApplyPendingPrimitiveUpdates)([Scene](FRHICommandListImmediate& RHICmdList)
+			{
+				Scene->UpdateAllPrimitiveSceneInfos(RHICmdList);
+			});
+			FlushRenderingCommands();
+
+			int32 Count = 0;
+			for (const FPrimitiveComponentId Id : Ids)
+			{
+				if (Scene->GetPrimitiveSceneInfo(Id) != nullptr)
+				{
+					++Count;
+				}
+			}
+			return Count;
+		}
+
+		/** Generates once and returns the single packed mesh entity's primitive ids, after checking the detector sees every batch in the scene. InScene defaults to the generation world's scene. */
+		TArray<FPrimitiveComponentId> GenerateAndCaptureScenePrimitives(FSceneInterface* InScene = nullptr)
+		{
+			AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+			Execute();
+			TArray<verse::entity*> Children = GeneratedEntities();
+			TestEqual(TEXT("One child"), Children.Num(), 1);
+			TArray<FPrimitiveComponentId> Ids = Children.Num() == 1 ? ScenePrimitiveIdsOf(Children[0]) : TArray<FPrimitiveComponentId>();
+			TestTrue(TEXT("The packed mesh entity has batch primitives"), Ids.Num() > 0);
+			TestEqual(TEXT("Every batch primitive is in the scene after generation"), CountScenePrimitives(Ids, InScene), Ids.Num());
+			return Ids;
+		}
+	END_DEFINE_SPEC(FPCGAddVersePackedMeshSpec)
+
+	void FPCGAddVersePackedMeshSpec::Define()
+	{
+		BeforeEach([this]()
+		{
+			TestData = MakeUnique<PCGTestsCommon::FTestData>();
+			Settings = PCGTestsCommon::GenerateSettings<UPCGAddVersePackedMeshSettings>(*TestData);
+
+			bEditorLevelPackageWasDirtyOnEntry = EditorWorld()->GetCurrentLevel()->GetOutermost()->IsDirty();
+			GenerationWorld = UWorld::CreateWorld(EWorldType::Editor, false);
+			TestData->TestPCGComponent = CreateExecutionSource(*GenerationWorld);
+		});
+
+		AfterEach([this]()
+		{
+			TArray<UPackage*> ExternalEntityPackages;
+			for (verse::entity* Entity : GeneratedEntities())
+			{
+				if (Entity != nullptr && Entity->IsPackageExternal())
+				{
+					ExternalEntityPackages.Add(Entity->GetExternalPackage());
+				}
+			}
+
+			ReleaseGenerated();
+			ForwardedPoints.Reset();
+			RootEntityForParenting = nullptr;
+			if (ParentingTestWorld != nullptr)
+			{
+				ParentingTestWorld->DestroyWorld(false);
+				ParentingTestWorld = nullptr;
+			}
+			if (ReloadedSettingsPackage != nullptr)
+			{
+				FText ErrorMessage;
+				UPackageTools::UnloadPackages({ ReloadedSettingsPackage }, ErrorMessage, /*bUnloadDirtyPackages*/ true);
+				ReloadedSettingsPackage = nullptr;
+			}
+			if (ExternalEntityPackages.Num() > 0)
+			{
+				FText ErrorMessage;
+				UPackageTools::UnloadPackages(ExternalEntityPackages, ErrorMessage, /*bUnloadDirtyPackages*/ true);
+			}
+
+			if (GenerationWorld != nullptr)
+			{
+				GenerationWorld->DestroyWorld(false);
+				GenerationWorld = nullptr;
+			}
+
+			// Nothing generates into the editor's open map, so a spec that dirties it is reported, never hidden.
+			const bool bLeftEditorMapDirty = !bEditorLevelPackageWasDirtyOnEntry && EditorWorld()->GetCurrentLevel()->GetOutermost()->IsDirty();
+			TestFalse(TEXT("Spec did not leave the editor's open map dirty"), bLeftEditorMapDirty);
+
+			Settings = nullptr;
+			TestData.Reset();
+		});
+
+		Describe("Generation", [this]()
+		{
+			It("GeneratesOneChildWithAnInlinedPackedMeshHoldingEveryPoint", [this]()
+			{
+				TArray<FVector> Locations;
+				for (int32 Index = 0; Index < 25; ++Index)
+				{
+					Locations.Add(FVector(160.0 * Index, 0.0, 0.0));
+				}
+				AddCubePoints(Locations);
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child entity"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				TestTrue(TEXT("Child is parented to the level entity"), Children[0]->GetParentNative() == LevelEntity());
+
+				// An inlined packed mesh is reachable only through its packed_mesh wrapper, never through its outer
+				// chain. Collecting before anything here touches the packed mesh means only the node itself can have
+				// left the live reference that keeps it alive.
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+
+				UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				TestNotNull(TEXT("Child still has its packed mesh after a collection"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestTrue(TEXT("Surviving packed mesh is valid"), IsValid(PackedMesh));
+				TestEqual(TEXT("Every point became an instance"), PackedMesh->GetNumInstances(), 25);
+				TestTrue(TEXT("Packed mesh is inlined in the child entity"), PackedMesh->GetOuter() == Children[0]);
+			});
+
+			// The node does not split its output: however far apart the points are and however many inputs carry them,
+			// they bake into one packed mesh, and a partitioned PCG component is what yields one per partition.
+			It("BakesEveryInputIntoOnePackedMeshCenteredOnThePoints", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				AddCubePoints({ FVector(100000.0, 0.0, 0.0), FVector(100200.0, 0.0, 0.0), FVector(100400.0, 0.0, 0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child for both inputs"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				TestNotNull(TEXT("Child has a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Every point of both inputs placed"), PackedMesh->GetNumInstances(), 5);
+
+				const FVector ChildLocation = UE::SceneGraphAPI::GetGlobalFTransform(Children[0]).GetLocation();
+				TestTrue(TEXT("Child sits at the center of the points"), ChildLocation.Equals(FVector(50200.0, 0.0, 0.0), 0.1));
+				// World-space transforms would push the local bounds center out to the world location of the points.
+				TestTrue(TEXT("Instances expressed in the packed mesh entity frame"), PackedMesh->LocalBounds.GetCenter().GetAbsMax() < 1000.0);
+			});
+
+			// A graph run from an entity has that entity as its execution target, so there is no target actor to spawn
+			// on, which the mesh spawners treat as an error.
+			It("GeneratesWhenTheExecutionTargetIsNotAnActor", [this]()
+			{
+				// A PCG component outside of any actor has no owner to offer as the target actor.
+				UPCGComponent* OwnerlessComponent = NewObject<UPCGComponent>(GenerationWorld, FName(TEXT("Ownerless PCG Component")), RF_Transient);
+				OwnerlessComponent->SetGraphLocal(NewObject<UPCGGraph>(OwnerlessComponent, FName(TEXT("Test PCG Graph")), RF_Transient));
+				TestData->TestPCGComponent = OwnerlessComponent;
+				if (!TestNull(TEXT("The execution source has no owning actor"), OwnerlessComponent->GetOwner()))
+				{
+					return;
+				}
+
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				TestEqual(TEXT("Every point placed"), TotalInstances(Children), 2);
+				TestEqual(TEXT("The points are forwarded"), ForwardedPoints.Num(), 1);
+			});
+
+			It("CleanupRemovesTheChildFromItsParent", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				Execute();
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child before cleanup"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				verse::entity* Child = Children[0];
+				TestNotNull(TEXT("Child resolves its inlined packed mesh"), PackedMeshOf(Child));
+				auto IsChild = [Child](TNonNullPtr<verse::entity> Owned) { return Owned.Get() == Child; };
+				TestTrue(TEXT("Level entity owns the child"), LevelEntity()->GetEntities().ContainsByPredicate(IsChild));
+
+				ReleaseGenerated();
+				TestFalse(TEXT("Level entity no longer owns the child"), LevelEntity()->GetEntities().ContainsByPredicate(IsChild));
+				TestEqual(TEXT("Managed list emptied"), GeneratedEntities().Num(), 0);
+			});
+
+			It("RegenerateProducesTheSameSourceHash", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+				Execute();
+				TArray<verse::entity*> First = GeneratedEntities();
+				const UPackedMesh* FirstPackedMesh = First.Num() == 1 ? PackedMeshOf(First[0]) : nullptr;
+				TestNotNull(TEXT("First packed mesh"), FirstPackedMesh);
+				if (FirstPackedMesh == nullptr)
+				{
+					return;
+				}
+				const uint64 FirstHash = FirstPackedMesh->SourceHash;
+				const FGuid FirstBuildId = FirstPackedMesh->BuildId;
+
+				ReleaseGenerated();
+				Execute();
+				TArray<verse::entity*> Second = GeneratedEntities();
+				const UPackedMesh* SecondPackedMesh = Second.Num() == 1 ? PackedMeshOf(Second[0]) : nullptr;
+				TestNotNull(TEXT("Second packed mesh"), SecondPackedMesh);
+				if (SecondPackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Same source hash for identical input"), SecondPackedMesh->SourceHash, FirstHash);
+				TestNotEqual(TEXT("New build id"), SecondPackedMesh->BuildId, FirstBuildId);
+			});
+
+			// The builder leaves editor-only instances out of the bake, so a selection made only of them gives it nothing
+			// to build. The node has to report that and leave the level as it found it.
+			It("GeneratesNothingWhenEveryInstanceIsEditorOnly", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				TemplateDescriptor().bIsEditorOnly = true;
+				AddExpectedMessage(TEXT("nothing to build"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				AddExpectedMessage(TEXT("No instance can be baked into a packed mesh"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				Execute();
+
+				TestEqual(TEXT("Nothing generated"), GeneratedEntities().Num(), 0);
+				TestEqual(TEXT("No managed resource for an entity that was never generated"), ManagedEntities().Num(), 0);
+				TestEqual(TEXT("The level entity gained no child"), LevelEntity()->GetEntities().Num(), 0);
+				TestEqual(TEXT("The points are still forwarded"), ForwardedPoints.Num(), 1);
+			});
+		});
+
+		Describe("Descriptors", [this]()
+		{
+			It("DifferentDescriptorOverridesYieldOneBatchPerDescriptorValue", [this]()
+			{
+				AddCubePointsWithShadowAttribute(6);
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				TestNotNull(TEXT("Child has a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Two batches, one per shadow value"), PackedMesh->Batches.Num(), 2);
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 6);
+				if (PackedMesh->Batches.Num() == 2)
+				{
+					TestTrue(TEXT("Batches disagree on bCastShadow"), PackedMesh->Batches[0].Descriptor.bCastShadow != PackedMesh->Batches[1].Descriptor.bCastShadow);
+					TestEqual(TEXT("Three instances per batch"), PackedMesh->Batches[0].GetNumInstances(), 3);
+					TestEqual(TEXT("Three instances per batch"), PackedMesh->Batches[1].GetNumInstances(), 3);
+				}
+			});
+
+			// Points sharing an override value share one descriptor entry, but the source hash has to stay what a table
+			// holding one entry per point gives: how the table is laid out must not make a packed mesh read as stale.
+			It("KeepsTheSourceHashOfATableHoldingOneDescriptorPerPoint", [this]()
+			{
+				const int32 NumPoints = 6;
+				AddCubePointsWithShadowAttribute(NumPoints);
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+
+				// Mirrors the node: instances in the frame of the center of the point bounds, and the
+				// mesh selector's template descriptor with the point's own override applied.
+				const FPCGSoftISMComponentDescriptor& NodeTemplateDescriptor = TemplateDescriptor();
+				FBox PointBounds(ForceInit);
+				for (int32 Index = 0; Index < NumPoints; ++Index)
+				{
+					PointBounds += FVector(160.0 * Index, 0.0, 0.0);
+				}
+				const FTransform EntityWorldTransform(FQuat::Identity, PointBounds.GetCenter());
+				FPackedMeshBuildInput PerPointInput;
+				PerPointInput.Settings = Settings->BuildSettings;
+				// The hash follows the instance order, and the mesh selector hands over the points one override value at a
+				// time, starting with the value of the first point.
+				for (const bool bCastShadow : { true, false })
+				{
+					for (int32 Index = 0; Index < NumPoints; ++Index)
+					{
+						if (((Index % 2) == 0) != bCastShadow)
+						{
+							continue;
+						}
+						FSoftISMComponentDescriptor Descriptor(NodeTemplateDescriptor);
+						Descriptor.bCastShadow = bCastShadow;
+						FPackedMeshBuildInput::FInstance& Instance = PerPointInput.Instances.AddDefaulted_GetRef();
+						Instance.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+						Instance.Transform = FTransform(FQuat::Identity, FVector(160.0 * Index, 0.0, 0.0)).GetRelativeTransform(EntityWorldTransform);
+						Instance.DescriptorIndex = PerPointInput.AddDescriptor(Descriptor);
+					}
+				}
+				TestEqual(TEXT("Same source hash as one descriptor per point"), PackedMesh->SourceHash, FPackedMeshBuilder::ComputeSourceHash(PerPointInput));
+				TestEqual(TEXT("Two batches, one per shadow value"), PackedMesh->Batches.Num(), 2);
+			});
+		});
+
+		Describe("Parenting", [this]()
+		{
+			It("ParentsToTheRootEntityAndToTheLevelEntityWithoutOne", [this]()
+			{
+				// The execution source of these specs is an actor component, so there is no execution target entity.
+				AddCubePoints({ FVector(0.0) });
+				Execute();
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				TestTrue(TEXT("Parent is the level entity without a root entity"), Children.Num() == 1 && Children[0]->GetParentNative() == LevelEntity());
+				TestNotNull(TEXT("Level-parented child resolves its inlined packed mesh"), Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr);
+				ReleaseGenerated();
+
+				RootEntityForParenting = CreateParentingRootEntity(FName("PackedMeshPCGRoot"));
+				Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntityForParenting);
+				Execute();
+				Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				TestTrue(TEXT("Parent is the root entity when one is set"), Children.Num() == 1 && Children[0]->GetParentNative() == RootEntityForParenting);
+				TestNotNull(TEXT("Root-parented child resolves its inlined packed mesh"), Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr);
+			});
+
+			It("UnresolvedRootEntityReportsAnErrorAndGeneratesNothing", [this]()
+			{
+				Settings->RootEntity = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/PackedMeshPCGTests/NotLoaded.NotLoaded:PersistentLevel.Entity")));
+				AddCubePoints({ FVector(0.0) });
+				AddExpectedError(TEXT("is not loaded or is not an entity"), EAutomationExpectedErrorFlags::Contains, 1);
+				Execute();
+				TestEqual(TEXT("Nothing generated under a fallback target"), GeneratedEntities().Num(), 0);
+				TestEqual(TEXT("The level entity gained no child"), LevelEntity()->GetEntities().Num(), 0);
+			});
+		});
+
+		Describe("ExternalPackages", [this]()
+		{
+			It("GivesEachPackedMeshEntityItsOwnPackageWhenTheParentSavesOwnedEntitiesExternally", [this]()
+			{
+				RootEntityForParenting = CreateParentingRootEntity(FName("PackedMeshPCGExternalRoot"));
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntityForParenting, true);
+				Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntityForParenting);
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				TestEqual(TEXT("One child"), Children.Num(), 1);
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				TestTrue(TEXT("Child is parented to the external root"), Children[0]->GetParentNative() == RootEntityForParenting);
+				TestTrue(TEXT("Child lives in its own external package"), Children[0]->IsPackageExternal());
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				TestNotNull(TEXT("Child resolves its inlined packed mesh"), PackedMesh);
+				if (PackedMesh != nullptr)
+				{
+					TestTrue(TEXT("Inlined packed mesh is saved in the child's package"), PackedMesh->GetPackage() == Children[0]->GetExternalPackage());
+				}
+
+				// Entity Streaming preloads what CollectReferencedAssets reports for each entity before loading it, and
+				// an inlined packed mesh is part of the entity, not a dependency of it.
+				verse::mesh_component* MeshComponent = Children[0]->GetComponentByType<verse::mesh_component>();
+				verse::packed_mesh* Wrapper = MeshComponent != nullptr ? Cast<verse::packed_mesh>(MeshComponent->Mesh.Get().Get()) : nullptr;
+				TestNotNull(TEXT("Child's packed_mesh wrapper"), Wrapper);
+				if (Wrapper == nullptr)
+				{
+					return;
+				}
+				TestTrue(TEXT("Child's wrapper records no asset path"), Wrapper->GetAssetPath().IsNone() && Wrapper->GetSoftObjectPtr().IsNull());
+				// CollectReferencedAssets only adds a wrapper whose soft path is non-null; an inlined packed mesh's null path
+				// means it is never considered in the first place, so the walk collecting nothing is the expected outcome.
+				TArray<TObjectPtr<UVerseAssetPtr>> ReferencedAssets;
+				verse::Assets::CollectReferencedAssets(MeshComponent, ReferencedAssets);
+				TestTrue(TEXT("Child's inlined packed mesh is never collected as an asset to preload"), ReferencedAssets.IsEmpty());
+			});
+		});
+
+		Describe("ScenePrimitives", [this]()
+		{
+			It("CleanupRemovesEveryBatchPrimitiveFromTheScene", [this]()
+			{
+				if (!CanCountScenePrimitives())
+				{
+					return;
+				}
+
+				const TArray<FPrimitiveComponentId> Ids = GenerateAndCaptureScenePrimitives();
+				ReleaseGenerated();
+				TestEqual(TEXT("No batch primitive left in the scene after cleanup"), CountScenePrimitives(Ids), 0);
+			});
+
+			It("RegenerateRemovesThePreviousBatchPrimitives", [this]()
+			{
+				if (!CanCountScenePrimitives())
+				{
+					return;
+				}
+
+				const TArray<FPrimitiveComponentId> FirstIds = GenerateAndCaptureScenePrimitives();
+				ReleaseGenerated();
+				Execute();
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const TArray<FPrimitiveComponentId> SecondIds = Children.Num() == 1 ? ScenePrimitiveIdsOf(Children[0]) : TArray<FPrimitiveComponentId>();
+				TestEqual(TEXT("No first-generation primitive left after regenerating"), CountScenePrimitives(FirstIds), 0);
+				TestTrue(TEXT("The second generation has batch primitives"), SecondIds.Num() > 0);
+				TestEqual(TEXT("Second generation is in the scene"), CountScenePrimitives(SecondIds), SecondIds.Num());
+				ReleaseGenerated();
+				TestEqual(TEXT("No second-generation primitive left after cleanup"), CountScenePrimitives(SecondIds), 0);
+			});
+
+			It("CleanupUnderAParentSavingOwnedEntitiesExternallyRemovesEveryBatchPrimitive", [this]()
+			{
+				if (!CanCountScenePrimitives())
+				{
+					return;
+				}
+
+				RootEntityForParenting = CreateParentingRootEntity(FName("PackedMeshPCGExternalRoot"));
+				UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntityForParenting, true);
+				Settings->RootEntity = TSoftObjectPtr<UObject>(RootEntityForParenting);
+				const TArray<FPrimitiveComponentId> Ids = GenerateAndCaptureScenePrimitives(ParentingTestWorld->Scene);
+				ReleaseGenerated();
+				TestEqual(TEXT("No batch primitive left in the scene after cleanup"), CountScenePrimitives(Ids, ParentingTestWorld->Scene), 0);
+			});
+
+			It("EditorDeleteOfThePackedMeshEntityRemovesEveryBatchPrimitive", [this]()
+			{
+				if (!CanCountScenePrimitives())
+				{
+					return;
+				}
+
+				// The delete records a transaction this spec has to clear afterwards, which only an unattended run can
+				// afford: an interactive session running the spec would lose its own undo history with it. Not
+				// FApp::IsUnattended, which also holds whenever automation is running.
+				if (!FParse::Param(FCommandLine::Get(), TEXT("Unattended")))
+				{
+					AddInfo(TEXT("Skipped outside an unattended run: this spec clears the undo history, which would also discard the history of this editor session"));
+					return;
+				}
+
+				const TArray<FPrimitiveComponentId> Ids = GenerateAndCaptureScenePrimitives();
+				TArray<verse::entity*> Children = GeneratedEntities();
+				if (Children.Num() != 1)
+				{
+					return;
+				}
+				TArray<TNotNull<verse::entity*>> ToDelete = { Children[0] };
+				UE::SceneGraphEditorUtil::FDeleteEntitiesActionOptions Options;
+				Options.bWarnAboutReferences = false;
+				TestTrue(TEXT("Delete action succeeded"), UE::SceneGraphEditorUtil::DeleteEntities_UIAction(ToDelete, Options));
+				TestEqual(TEXT("No batch primitive left in the scene after deleting the packed mesh entity"), CountScenePrimitives(Ids), 0);
+
+				// The delete action records an undo transaction; clearing the buffer keeps the deleted packed mesh entity and
+				// its batch primitives from lingering as an undo-history reference after the spec ends.
+				GEditor->ResetTransaction(FText::FromString(TEXT("PCGAddVersePackedMeshTests")));
+			});
+		});
+
+		Describe("Persistence", [this]()
+		{
+			It("KeepsTheTemplateDescriptorsPawnIgnoringCollisionResponseAcrossASettingsSaveAndReload", [this]()
+			{
+				// A named profile alone would survive a reload through LoadProfileData; the explicit per-channel
+				// override below is what invalidates the profile name and forces the transient response container
+				// to be rebuilt from the serialized array, which is the path PostLoadFixup covers.
+				TemplateDescriptor().bUseDefaultCollision = false;
+				TemplateDescriptor().BodyInstance.SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+				TemplateDescriptor().BodyInstance.SetResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+				static int32 SettingsCounter = 0;
+				const FString SettingsPackageName = FString::Printf(TEXT("/Temp/PCGAddVersePackedMesh/Settings%d"), SettingsCounter++);
+				const FString SettingsFilename = FPackageName::LongPackageNameToFilename(SettingsPackageName, TEXT(".uasset"));
+				IFileManager::Get().Delete(*SettingsFilename, false, true, true);
+
+				UPackage* SettingsPackage = CreatePackage(*SettingsPackageName);
+				SettingsPackage->MarkAsFullyLoaded();
+				Settings->Rename(TEXT("PackedMeshSettings"), SettingsPackage, REN_DontCreateRedirectors);
+				Settings->SetFlags(RF_Public | RF_Standalone);
+
+				// Guarantees the saved file and the authored package are gone however this It exits: a failed save,
+				// a failed deliberate unload below, or an early return. SettingsPackage is nulled once the deliberate
+				// unload below succeeds, so the happy path does not unload it a second time here.
+				ON_SCOPE_EXIT
+				{
+					IFileManager::Get().Delete(*SettingsFilename, false, true, true);
+					if (SettingsPackage != nullptr)
+					{
+						FText UnloadErrorMessage;
+						UPackageTools::UnloadPackages({ SettingsPackage }, UnloadErrorMessage, /*bUnloadDirtyPackages*/ true);
+					}
+				};
+
+				FSavePackageArgs SaveArgs;
+				SaveArgs.TopLevelFlags = RF_Standalone;
+				SaveArgs.bSlowTask = false;
+				SaveArgs.bWarnOfLongFilename = false;
+				IFileManager::Get().MakeDirectory(*FPaths::GetPath(SettingsFilename), true);
+				if (!TestTrue(TEXT("Settings asset saved"), UPackage::Save(SettingsPackage, Settings, *SettingsFilename, SaveArgs).IsSuccessful()))
+				{
+					return;
+				}
+
+				Settings = nullptr;
+				FText ErrorMessage;
+				if (!TestTrue(TEXT("Authored settings package unloaded"), UPackageTools::UnloadPackages({ SettingsPackage }, ErrorMessage, /*bUnloadDirtyPackages*/ true)))
+				{
+					return;
+				}
+				SettingsPackage = nullptr;
+				// Nothing else references the authored settings, so a genuine reload (not the still-resident object) is exercised below.
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+				if (!TestNull(TEXT("Authored settings package fully unloaded"), FindPackage(nullptr, *SettingsPackageName)))
+				{
+					return;
+				}
+
+				ReloadedSettingsPackage = LoadPackage(nullptr, *SettingsFilename, LOAD_None);
+				if (!TestNotNull(TEXT("Settings reloaded"), ReloadedSettingsPackage))
+				{
+					return;
+				}
+				UPCGAddVersePackedMeshSettings* ReloadedSettings = FindObject<UPCGAddVersePackedMeshSettings>(ReloadedSettingsPackage, TEXT("PackedMeshSettings"));
+				if (!TestNotNull(TEXT("Reloaded settings resolves"), ReloadedSettings))
+				{
+					return;
+				}
+
+				// Reset rebinds the harness to the reloaded object and re-seeds the "Settings" pin; AddCubePoints
+				// below adds back the point data pin Reset just cleared.
+				Settings = ReloadedSettings;
+				TestData->Reset(ReloadedSettings);
+				AddCubePoints({ FVector(0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				if (!TestEqual(TEXT("One child"), Children.Num(), 1))
+				{
+					return;
+				}
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				if (!TestNotNull(TEXT("Child has a packed mesh"), PackedMesh) || !TestEqual(TEXT("One batch"), PackedMesh->Batches.Num(), 1))
+				{
+					return;
+				}
+
+				const FBodyInstance& Body = PackedMesh->Batches[0].Descriptor.BodyInstance;
+				TestTrue(TEXT("Regenerated batch still blocks the default channel"), Body.GetResponseToChannel(ECC_WorldStatic) == ECR_Block);
+				TestTrue(TEXT("Regenerated batch still ignores Pawn"), Body.GetResponseToChannel(ECC_Pawn) == ECR_Ignore);
+			});
+		});
+
+		Describe("Duplication", [this]()
+		{
+			It("KeepsTheTemplateDescriptorsPawnIgnoringCollisionResponseAcrossAnEditorDuplicate", [this]()
+			{
+				// Convert to Standalone (PCGEditor.cpp), node copy/paste (UPCGGraph::AddNodeCopy), and PCG graph
+				// Save As all reach the settings object through DuplicateObject; this exercises that path
+				// directly instead of a save-and-reload round trip.
+				//
+				// DuplicateObject drops the transient response container of the template descriptor's BodyInstance
+				// the same way any duplication does (FDuplicateDataWriter/Reader mark the archive persistent, which
+				// makes FProperty::ShouldSerializeValue skip CPF_Transient properties). What restores it here is
+				// PostLoad, not PostDuplicate: StaticDuplicateObjectEx calls ConditionalPostLoad on every
+				// duplicated object, root or subobject, right after PostDuplicate, and this class's PostLoad
+				// override already runs the mesh selector's PostLoadFixup, so it repairs itself with no
+				// PostDuplicate override needed. UPackedMesh's own PostDuplicate override runs the identical
+				// fixup for the same reason, just earlier in that same per-object sequence; its PostLoad override
+				// would reach the same result on its own, the two are simply redundant with each other there.
+				TemplateDescriptor().bUseDefaultCollision = false;
+				TemplateDescriptor().BodyInstance.SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+				TemplateDescriptor().BodyInstance.SetResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+				UPCGAddVersePackedMeshSettings* DuplicatedSettings = DuplicateObject(Settings, nullptr);
+				if (!TestNotNull(TEXT("Settings duplicated"), DuplicatedSettings))
+				{
+					return;
+				}
+				if (!TestTrue(TEXT("Duplicate is a distinct object"), DuplicatedSettings != Settings))
+				{
+					return;
+				}
+
+				// Reset rebinds the harness to the duplicate and re-seeds the "Settings" pin; AddCubePoints below
+				// adds back the point data pin Reset just cleared.
+				Settings = DuplicatedSettings;
+				TestData->Reset(DuplicatedSettings);
+				AddCubePoints({ FVector(0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				if (!TestEqual(TEXT("One child"), Children.Num(), 1))
+				{
+					return;
+				}
+				const UPackedMesh* PackedMesh = PackedMeshOf(Children[0]);
+				if (!TestNotNull(TEXT("Child has a packed mesh"), PackedMesh) || !TestEqual(TEXT("One batch"), PackedMesh->Batches.Num(), 1))
+				{
+					return;
+				}
+
+				const FBodyInstance& Body = PackedMesh->Batches[0].Descriptor.BodyInstance;
+				TestTrue(TEXT("Duplicated batch still blocks the default channel"), Body.GetResponseToChannel(ECC_WorldStatic) == ECR_Block);
+				TestTrue(TEXT("Duplicated batch still ignores Pawn"), Body.GetResponseToChannel(ECC_Pawn) == ECR_Ignore);
+			});
+		});
+
+		Describe("InstancedDefaultObjects", [this]()
+		{
+			It("BatchedAddWithIDODisabledOwnsAndOverridesTheSameAsTheSingularAddPath", [this]()
+			{
+				AddCubePoints({ FVector(100.0, 100.0, 0.0), FVector(1100.0, 100.0, 0.0), FVector(2100.0, 100.0, 0.0) });
+
+				// With IDO.Enable off, AttachPackedMeshEntity takes the batched AddEntities path plus a manual
+				// SendOwnedEntitiesAddedEvent replay for the override bookkeeping a batched add otherwise skips;
+				// every other spec in this file runs at the ambient CVar value, so this is the only coverage for
+				// that path, so it restores the ambient value on exit.
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarName);
+				if (!TestNotNull(TEXT("IDO.Enable console variable"), IDOEnableCVar))
+				{
+					return;
+				}
+				const bool bAmbientIDOEnable = IDOEnableCVar->GetBool();
+				// Console priority: matches the tier PrefabTests uses so a lower-priority Set here is never silently
+				// ignored by a preflight environment override.
+				ON_SCOPE_EXIT
+				{
+					IDOEnableCVar->Set(bAmbientIDOEnable, ECVF_SetByConsole);
+				};
+				IDOEnableCVar->Set(false, ECVF_SetByConsole);
+				Execute();
+				TArray<verse::entity*> DisabledChildren = GeneratedEntities();
+				TArray<EOverriddenPropertyOperation> DisabledOps;
+				for (verse::entity* Child : DisabledChildren)
+				{
+					DisabledOps.Add(OwnedEntityOverrideOperation(LevelEntity(), Child));
+				}
+				ReleaseGenerated();
+
+				IDOEnableCVar->Set(true, ECVF_SetByConsole);
+				Execute();
+				TArray<verse::entity*> EnabledChildren = GeneratedEntities();
+				TArray<EOverriddenPropertyOperation> EnabledOps;
+				for (verse::entity* Child : EnabledChildren)
+				{
+					EnabledOps.Add(OwnedEntityOverrideOperation(LevelEntity(), Child));
+				}
+
+				if (!TestEqual(TEXT("One packed mesh entity with IDO disabled"), DisabledChildren.Num(), 1))
+				{
+					return;
+				}
+				if (!TestEqual(TEXT("Batched add generates the same packed mesh entity count as the singular add"), DisabledChildren.Num(), EnabledChildren.Num()))
+				{
+					return;
+				}
+				for (const EOverriddenPropertyOperation Op : DisabledOps)
+				{
+					TestTrue(TEXT("Batched add records an Add override on the owned entities array"), Op == EOverriddenPropertyOperation::Add);
+				}
+				for (const EOverriddenPropertyOperation Op : EnabledOps)
+				{
+					TestTrue(TEXT("Singular add records an Add override on the owned entities array"), Op == EOverriddenPropertyOperation::Add);
+				}
+			});
+		});
+
+		Describe("Overridable", [this]()
+		{
+			// The build settings are authored on the node; nothing in a graph is expected to drive them.
+			It("KeepsTheBuildSettingsOutOfTheOverridableParams", [this]()
+			{
+				const TArray<FPCGSettingsOverridableParam>& Params = Settings->OverridableParams();
+
+				const bool bHasBuildSettingsParam = Params.ContainsByPredicate([](const FPCGSettingsOverridableParam& Param)
+				{
+					return !Param.PropertiesNames.IsEmpty() && Param.PropertiesNames[0] == FName("BuildSettings");
+				});
+				TestFalse(TEXT("No build settings field is overridable"), bHasBuildSettingsParam);
+			});
+
+			It("DoesNotExposeTheOverridesThatOnlyApplyToActorSpawning", [this]()
+			{
+				const TArray<FPCGSettingsOverridableParam>& Params = Settings->OverridableParams();
+
+				auto HasParamNamed = [&Params](FName Name)
+				{
+					return Params.ContainsByPredicate([Name](const FPCGSettingsOverridableParam& Param)
+					{
+						return !Param.PropertiesNames.IsEmpty() && Param.PropertiesNames[0] == Name;
+					});
+				};
+
+				TestFalse(TEXT("No target actor override, since the target is an entity"), HasParamNamed(FName("TargetActor")));
+				TestFalse(TEXT("No animation sequence index override"), HasParamNamed(FName("SequenceIndexAttribute")));
+				TestFalse(TEXT("No instanced component merge override"), HasParamNamed(FName("bAllowMergeDifferentDataInSameInstancedComponents")));
+				TestTrue(TEXT("The root entity is overridable"), HasParamNamed(FName("RootEntity")));
+			});
+		});
+
+		Describe("Selectors", [this]()
+		{
+			It("SimpleSelectorPlacesItsMeshAtEveryPoint", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+				const FSoftObjectPath ConePath(TEXT("/Engine/BasicShapes/Cone.Cone"));
+				FPCGMeshSelectorSimpleStruct& Selector = Settings->SetMeshSelector<FPCGMeshSelectorSimpleStruct>();
+				Selector.Meshes.Add(ConePath);
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 3);
+				TestEqual(TEXT("One batch for the one mesh"), PackedMesh->Batches.Num(), 1);
+				if (PackedMesh->Batches.Num() == 1)
+				{
+					// The mesh attribute of the points names the cube, which this selector does not read.
+					TestTrue(TEXT("The batch draws the mesh of the selector"), FSoftObjectPath(PackedMesh->Batches[0].Mesh) == ConePath);
+				}
+			});
+
+			It("AttributeMaterialOverrideBakesIntoTheBatch", [this]()
+			{
+				UPCGBasePointData* Points = AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+				// Not the WorldGridMaterial the cube already uses: an override equal to the slot default is baked as no override.
+				const FSoftObjectPath MaterialPath(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+				Points->Metadata->CreateAttribute<FSoftObjectPath>(FName("Material"), MaterialPath, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+				FPCGMeshSelectorByAttributeStruct& Selector = SelectMeshByAttribute();
+				Selector.bUseAttributeMaterialOverrides = true;
+				Selector.MaterialOverrideAttributes.Add(FName("Material"));
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				// A point left on the mesh default material would split off into a batch of its own.
+				TestEqual(TEXT("Every point shares one batch"), PackedMesh->Batches.Num(), 1);
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 3);
+				if (PackedMesh->Batches.Num() != 1)
+				{
+					return;
+				}
+
+				const FPackedMeshBatch& Batch = PackedMesh->Batches[0];
+				const int32 UniqueMaterialIndex = Batch.MaterialSlotToUniqueMaterial.IsEmpty() ? INDEX_NONE : Batch.MaterialSlotToUniqueMaterial[0];
+				const UMaterialInterface* Material = PackedMesh->UniqueMaterials.IsValidIndex(UniqueMaterialIndex) ? PackedMesh->UniqueMaterials[UniqueMaterialIndex].Get() : nullptr;
+				TestTrue(TEXT("The batch overrides its slot with the material attribute of the points"), Material != nullptr && FSoftObjectPath(Material) == MaterialPath);
+			});
+
+			It("InstancePackerBakesItsCustomDataForEveryInstance", [this]()
+			{
+				UPCGBasePointData* Points = AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+				FPCGMetadataAttribute<float>* CustomAttribute = Points->Metadata->CreateAttribute<float>(FName("Custom"), 0.0f, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
+				TPCGValueRange<int64> MetadataEntries = Points->GetMetadataEntryValueRange();
+				for (int32 Index = 0; Index < MetadataEntries.Num(); ++Index)
+				{
+					Points->Metadata->InitializeOnSet(MetadataEntries[Index]);
+					CustomAttribute->SetValue(MetadataEntries[Index], 1.0f + Index);
+				}
+
+				Settings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
+				UPCGInstanceDataPackerByAttribute* Packer = Cast<UPCGInstanceDataPackerByAttribute>(Settings->InstancePackerParameters);
+				if (!TestNotNull(TEXT("By-attribute instance packer"), Packer))
+				{
+					return;
+				}
+				FPCGAttributePropertyInputSelector CustomDataSelector;
+				CustomDataSelector.SetAttributeName(FName("Custom"));
+				Packer->AttributeSelectors.Add(CustomDataSelector);
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 3);
+
+				// The builder orders instances for locality, so the values are compared as a set.
+				TArray<float> BakedValues;
+				for (const FPackedMeshBatch& Batch : PackedMesh->Batches)
+				{
+					TestEqual(TEXT("One custom data float per instance"), Batch.NumCustomDataFloats, 1);
+					BakedValues.Append(Batch.PerInstanceCustomData);
+				}
+				BakedValues.Sort();
+				TestTrue(TEXT("Every instance carries the custom data of its own point"), BakedValues == TArray<float>({ 1.0f, 2.0f, 3.0f }));
+			});
+
+			// The static mesh spawner puts mirrored instances on a component of their own, drawn with reversed culling; a
+			// mirrored point sharing a batch with the others would be drawn inside out.
+			It("MirroredPointsBakeIntoAReverseCulledBatch", [this]()
+			{
+				UPCGBasePointData* Points = AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) });
+				TPCGValueRange<FTransform> Transforms = Points->GetTransformValueRange();
+				Transforms[1].SetScale3D(FVector(-1.0, 1.0, 1.0));
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 3);
+				if (!TestEqual(TEXT("Two batches, the mirrored point on its own"), PackedMesh->Batches.Num(), 2))
+				{
+					return;
+				}
+				const FPackedMeshBatch& MirroredBatch = PackedMesh->Batches[0].Descriptor.bReverseCulling ? PackedMesh->Batches[0] : PackedMesh->Batches[1];
+				const FPackedMeshBatch& RegularBatch = PackedMesh->Batches[0].Descriptor.bReverseCulling ? PackedMesh->Batches[1] : PackedMesh->Batches[0];
+				TestTrue(TEXT("The mirrored batch reverses culling"), MirroredBatch.Descriptor.bReverseCulling);
+				TestFalse(TEXT("The other batch does not"), RegularBatch.Descriptor.bReverseCulling);
+				TestEqual(TEXT("The mirrored batch holds the one mirrored point"), MirroredBatch.GetNumInstances(), 1);
+				TestEqual(TEXT("The other batch holds the two other points"), RegularBatch.GetNumInstances(), 2);
+			});
+		});
+
+		Describe("Capabilities", [this]()
+		{
+			It("DeclaresEntityAccessRatherThanActorAccess", [this]()
+			{
+				const EPCGNodeCapabilities Capabilities = Settings->GetNodeCapabilities();
+				TestTrue(TEXT("Generates artifacts"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::GeneratesArtifacts));
+				TestTrue(TEXT("Accesses entities, so restrictions that ban entity access filter it"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesEntities));
+				TestFalse(TEXT("Does not access actors"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::AccessesActors));
+				TestTrue(TEXT("Editor only, since the node bakes only in the editor"), EnumHasAnyFlags(Capabilities, EPCGNodeCapabilities::EditorOnly));
+			});
+		});
+
+		Describe("Output", [this]()
+		{
+			It("ForwardsThePointsWithTheirMeshPathAndMeshBounds", [this]()
+			{
+				const TArray<FVector> Locations = { FVector(0.0), FVector(200.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) };
+				UPCGBasePointData* InputPoints = AddCubePoints(Locations);
+				// Smaller than any mesh, so the bounds read back below can only come from the node.
+				TPCGValueRange<FVector> InputBoundsMin = InputPoints->GetBoundsMinValueRange();
+				TPCGValueRange<FVector> InputBoundsMax = InputPoints->GetBoundsMaxValueRange();
+				for (int32 Index = 0; Index < Locations.Num(); ++Index)
+				{
+					InputBoundsMin[Index] = FVector(-1.0);
+					InputBoundsMax[Index] = FVector(1.0);
+				}
+				Settings->OutAttributeName = FName("SpawnedMesh");
+				Execute();
+
+				TestEqual(TEXT("The points were also baked"), TotalInstances(GeneratedEntities()), Locations.Num());
+				if (!TestEqual(TEXT("One point data on the output pin"), ForwardedPoints.Num(), 1))
+				{
+					return;
+				}
+				const UPCGBasePointData* Points = ForwardedPoints[0].Get();
+				TestTrue(TEXT("The forwarded points are a copy the node made"), Points != InputPoints);
+				if (!TestEqual(TEXT("Every input point is forwarded"), Points->GetNumPoints(), Locations.Num()))
+				{
+					return;
+				}
+
+				const UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				if (!TestNotNull(TEXT("Cube mesh"), Cube))
+				{
+					return;
+				}
+				const FBox CubeBounds = Cube->GetBoundingBox();
+
+				FPCGAttributePropertyInputSelector MeshPathSelector;
+				MeshPathSelector.SetAttributeName(FName("SpawnedMesh"));
+				TArray<FSoftObjectPath> MeshPaths;
+				TestTrue(TEXT("The forwarded points carry the mesh path attribute"), PCGAttributeAccessorHelpers::ExtractAllValues(Points, MeshPathSelector, MeshPaths, nullptr, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible));
+
+				const TConstPCGValueRange<FTransform> Transforms = Points->GetConstTransformValueRange();
+				const TConstPCGValueRange<FVector> BoundsMin = Points->GetConstBoundsMinValueRange();
+				const TConstPCGValueRange<FVector> BoundsMax = Points->GetConstBoundsMaxValueRange();
+				for (int32 Index = 0; Index < Locations.Num(); ++Index)
+				{
+					TestTrue(TEXT("Forwarded point keeps its location"), Transforms[Index].GetLocation().Equals(Locations[Index], 0.1));
+					TestTrue(TEXT("Forwarded point names its mesh"), MeshPaths.IsValidIndex(Index) && MeshPaths[Index] == FSoftObjectPath(Cube));
+					TestTrue(TEXT("Forwarded point takes the bounds of its mesh"), BoundsMin[Index].Equals(CubeBounds.Min, 0.1) && BoundsMax[Index].Equals(CubeBounds.Max, 0.1));
+				}
+			});
+
+			It("ForwardsThePointsUntouchedWhenNothingCanBeGenerated", [this]()
+			{
+				Settings->RootEntity = TSoftObjectPtr<UObject>(FSoftObjectPath(TEXT("/Game/PackedMeshPCGTests/NotLoaded.NotLoaded:PersistentLevel.Entity")));
+				UPCGBasePointData* InputPoints = AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) });
+				AddExpectedError(TEXT("is not loaded or is not an entity"), EAutomationExpectedErrorFlags::Contains, 1);
+				Execute();
+
+				TestEqual(TEXT("Nothing generated"), GeneratedEntities().Num(), 0);
+				TestTrue(TEXT("The input point data is on the output pin as it came"), ForwardedPoints.Num() == 1 && ForwardedPoints[0].Get() == InputPoints);
+			});
+		});
+
+		Describe("Loading", [this]()
+		{
+			It("WaitsForAMeshThatIsNotInMemoryInsteadOfLoadingItSynchronously", [this]()
+			{
+				// Engine meshes an automation run has little reason to have loaded already; the first one still out of memory is used.
+				const TCHAR* CandidatePaths[] =
+				{
+					TEXT("/Engine/EditorMeshes/PhAT_FloorBox.PhAT_FloorBox"),
+					TEXT("/Engine/EditorMeshes/AnimTreeEd_PreviewFloor.AnimTreeEd_PreviewFloor"),
+					TEXT("/Engine/EngineMeshes/SM_Projectile.SM_Projectile"),
+					TEXT("/Engine/EngineMeshes/ParticleCube.ParticleCube")
+				};
+				FSoftObjectPath MeshPath;
+				for (const TCHAR* CandidatePath : CandidatePaths)
+				{
+					const FSoftObjectPath Candidate(CandidatePath);
+					if (Candidate.ResolveObject() == nullptr)
+					{
+						MeshPath = Candidate;
+						break;
+					}
+				}
+				if (MeshPath.IsNull())
+				{
+					AddInfo(TEXT("Skipped: every candidate mesh is already in memory, so there is no load to wait for"));
+					return;
+				}
+
+				AddCubePoints({ FVector(0.0), FVector(200.0, 0.0, 0.0) }, MeshPath);
+				Execute();
+
+				TestEqual(TEXT("The element paused once for the load"), NumAsyncLoadWaits, 1);
+				TestNotNull(TEXT("The mesh is in memory once the element is done"), MeshPath.ResolveObject());
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestNotNull(TEXT("One child with a packed mesh"), PackedMesh);
+				if (PackedMesh == nullptr)
+				{
+					return;
+				}
+				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 2);
+				TestTrue(TEXT("The batch draws the loaded mesh"), PackedMesh->Batches.Num() == 1 && FSoftObjectPath(PackedMesh->Batches[0].Mesh) == MeshPath);
+			});
+		});
+	}
+}
+
+#endif // WITH_AUTOMATION_WORKER && WITH_EDITOR

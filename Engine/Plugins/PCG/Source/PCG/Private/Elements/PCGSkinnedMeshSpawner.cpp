@@ -13,6 +13,7 @@
 #include "MeshSelectors/PCGMeshSelectorByAttributeStruct.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
+#include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSkinnedMeshSpawner)
@@ -66,6 +67,11 @@ void FPCGSkinnedMeshSpawnerElement::SpawnSkinnedMeshInstances(FPCGMeshSpawnerCon
 	SpawnMeshInstances(Context, InstanceListData, ConvertedInstanceList, InPackedCustomData ? &ConvertedPackedCustomData : nullptr);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+AActor* UPCGSkinnedMeshSpawnerSettings::GetTargetActor() const
+{
+	return TargetActor.Get();
+}
 
 void UPCGSkinnedMeshSpawnerSettings::PostLoad()
 {

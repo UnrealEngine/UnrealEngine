@@ -7,6 +7,7 @@
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
 #include "MeshSelectors/PCGMeshSelectorBase.h"
 
+#include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGStaticMeshSpawner)
@@ -61,6 +62,11 @@ void UPCGStaticMeshSpawnerSettings::PostLoad()
 		StaticMeshComponentPropertyOverrides.Reset();
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+AActor* UPCGStaticMeshSpawnerSettings::GetTargetActor() const
+{
+	return TargetActor.Get();
 }
 
 void UPCGStaticMeshSpawnerSettings::RefreshMeshSelectorState()

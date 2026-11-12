@@ -13,6 +13,7 @@
 
 #define UE_API PCG_API
 
+class AActor;
 class UPCGInstanceDataPackerBase;
 class UPCGMeshSelectorBase;
 class UPCGSpatialData;
@@ -37,6 +38,7 @@ public:
 protected:
 	// ~Begin UPCGMeshSpawnerSettingsBase interface
 	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
+	UE_API virtual AActor* GetTargetActor() const override;
 	UE_API virtual void RefreshMeshSelectorState() override;
 	// ~End UPCGMeshSpawnerSettingsBase interface
 
@@ -54,6 +56,10 @@ public:
 	/** Allows PCG to make some changes on the descriptors as situation arises (using ISM instead of HISM for nanite meshes, etc.) */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = MeshSelector)
 	bool bAllowDescriptorChanges = true;
+
+	/** Actor the spawned components attach to. The execution target is used when unset. */
+	UPROPERTY(BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable))
+	TSoftObjectPtr<AActor> TargetActor;
 
 	// Deprecated section
 

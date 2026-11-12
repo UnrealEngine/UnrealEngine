@@ -44,6 +44,10 @@ public:
 		PCG_API ~FPackedInstanceListData();
 
 		AActor* TargetActor = nullptr;
+
+		/** Entity the instances go under when the element generates entities rather than components on TargetActor. */
+		TWeakObjectPtr<UObject> TargetEntity;
+
 		const UPCGSpatialData* SpatialData = nullptr;
 		TArray<FPCGMeshInstanceList> MeshInstances;
 		TArray<FPCGPackedCustomData> PackedCustomData;
