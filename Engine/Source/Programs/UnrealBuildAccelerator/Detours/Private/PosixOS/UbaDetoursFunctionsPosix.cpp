@@ -1831,7 +1831,7 @@ UBA_EXPORT int UBA_WRAPPER(fstatat)(int dirfd, const char* pathname, struct stat
 	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
 	{
 		bool followSymlink = (flags & AT_SYMLINK_NOFOLLOW) == 0; // lstat semantics
-		return Shared_stat("fstatat", resolvedPath, statbuf, [](const char* file, struct stat* attr) { return Real_stat(errno,file, attr); }, followSymlink);
+		return Shared_stat("fstatat", resolvedPath, statbuf, [flags](const char* file, struct stat* attr) { return Real_fstatat(errno, AT_FDCWD, file, attr, flags); }, followSymlink);
 	}
 	DEBUG_LOG_TRUE("fstatat", "%s", pathname);
 	TimerScope ts(g_kernelStats.getFileInfo);
@@ -2266,7 +2266,7 @@ UBA_EXPORT int UBA_WRAPPER(fstatat64)(int dirfd, const char* pathname, struct st
 	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
 	{
 		bool followSymlink = (flags & AT_SYMLINK_NOFOLLOW) == 0;
-		return Shared_stat("fstatat64", resolvedPath, (struct stat*)buf, [](const char* file, struct stat* attr) { return Real_stat(errno, file, attr); }, followSymlink);
+		return Shared_stat("fstatat64", resolvedPath, (struct stat*)buf, [flags](const char* file, struct stat* attr) { return Real_fstatat(errno, AT_FDCWD, file, attr, flags); }, followSymlink);
 	}
 	UBA_ASSERTF(!g_runningRemote, TC("fstatat64: dirfd=%d not in g_fileHandles, path='%s' cwd='%s' flags=0x%x"), dirfd, pathname, g_virtualWorkingDir.data, flags);
 	int res = Real_fstatat(errno, dirfd, pathname, (struct stat*)buf, flags);
@@ -2527,7 +2527,7 @@ UBA_EXPORT int UBA_WRAPPER(__fxstatat)(int ver, int dirfd, const char* pathname,
 	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
 	{
 		bool followSymlink = (flags & AT_SYMLINK_NOFOLLOW) == 0;
-		return Shared_stat("__fxstatat", resolvedPath, buf, [](const char* file, struct stat* attr) { return Real_stat(errno, file, attr); }, followSymlink);
+		return Shared_stat("__fxstatat", resolvedPath, buf, [flags](const char* file, struct stat* attr) { return Real_fstatat(errno, AT_FDCWD, file, attr, flags); }, followSymlink);
 	}
 	DEBUG_LOG_TRUE("__fxstatat", "%i %s", dirfd, pathname);
 	return Real_fstatat(errno, dirfd, pathname, buf, flags);
@@ -2541,7 +2541,7 @@ UBA_EXPORT int UBA_WRAPPER(__fxstatat64)(int ver, int dirfd, const char* pathnam
 	if (const char* resolvedPath = ResolvePath(dirfd, pathname, temp))
 	{
 		bool followSymlink = (flags & AT_SYMLINK_NOFOLLOW) == 0;
-		return Shared_stat("__fxstatat64", resolvedPath, (struct stat*)buf, [](const char* file, struct stat* attr) { return Real_stat(errno, file, attr); }, followSymlink);
+		return Shared_stat("__fxstatat64", resolvedPath, (struct stat*)buf, [flags](const char* file, struct stat* attr) { return Real_fstatat(errno, AT_FDCWD, file, attr, flags); }, followSymlink);
 	}
 	DEBUG_LOG_TRUE("__fxstatat64", "%i %s", dirfd, pathname);
 	return Real_fstatat(errno, dirfd, pathname, (struct stat*)buf, flags);
