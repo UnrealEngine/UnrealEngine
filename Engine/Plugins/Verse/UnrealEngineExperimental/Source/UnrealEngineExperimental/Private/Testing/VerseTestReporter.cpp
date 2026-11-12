@@ -114,12 +114,13 @@ namespace verse
 			}
 		}
 
-		UE_LOGF(LogVerseFramework, Log, "[%ls] %ls:\n\t%ls: - %ls\n\tSTART %.18f DURATION %.18f", 
-			*GetResultString(Result), 
-			*ReportedTests[CategoryStr]->Name, 
-			*ReportedTests[CategoryStr]->SubCategoriesMap[SubCategoryStr]->Name, 
-			*MessageStr,
-			StartTimeSecVal, 
+		auto EscapeLineBreaks = [](const FString& Text) { return Text.Replace(TEXT("\r"), TEXT("\\r")).Replace(TEXT("\n"), TEXT("\\n")); };
+		UE_LOGF(LogVerseFramework, Log, "[%ls] %ls.%ls - %ls (START %.18f DURATION %.18f)",
+			*GetResultString(Result),
+			*EscapeLineBreaks(ReportedTests[CategoryStr]->Name),
+			*EscapeLineBreaks(ReportedTests[CategoryStr]->SubCategoriesMap[SubCategoryStr]->Name),
+			*EscapeLineBreaks(MessageStr),
+			StartTimeSecVal,
 			DurationSecVal);
 
 	}
