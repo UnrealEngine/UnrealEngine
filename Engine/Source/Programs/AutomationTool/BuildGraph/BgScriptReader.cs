@@ -2402,11 +2402,5 @@ namespace AutomationTool
 			}
 			return result;
 		}
-
-		/// <inheritdoc/>
-		public static object GetNativePath(DirectoryReference rootDir, string path)
-		{
-			return FileReference.Combine(rootDir, path).FullName;
-		}
 	}
 }

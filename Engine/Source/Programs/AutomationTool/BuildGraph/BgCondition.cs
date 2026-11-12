@@ -519,39 +519,5 @@ namespace AutomationTool
 			}
 			tokens.Add(EndToken);
 		}
-
-		/// <summary>
-		/// Test cases for conditions.
-		/// </summary>
-		public static async Task TestConditionsAsync()
-		{
-			await TestConditionAsync("1 == 2", false);
-			await TestConditionAsync("1 == 1", true);
-			await TestConditionAsync("1 != 2", true);
-			await TestConditionAsync("1 != 1", false);
-			await TestConditionAsync("'hello' == 'hello'", true);
-			await TestConditionAsync("'hello' == ('hello')", true);
-			await TestConditionAsync("'hello' == 'world'", false);
-			await TestConditionAsync("'hello' != ('world')", true);
-			await TestConditionAsync("true == ('true')", true);
-			await TestConditionAsync("true == ('True')", true);
-			await TestConditionAsync("true == ('false')", false);
-			await TestConditionAsync("true == !('False')", true);
-			await TestConditionAsync("true == 'true' and 'false' == 'False'", true);
-			await TestConditionAsync("true == 'true' and 'false' == 'true'", false);
-			await TestConditionAsync("true == 'false' or 'false' == 'false'", true);
-			await TestConditionAsync("true == 'false' or 'false' == 'true'", true);
-		}
-
-		/// <summary>
-		/// Helper method to evaluate a condition and check it's the expected result
-		/// </summary>
-		/// <param name="condition">Condition to evaluate</param>
-		/// <param name="expectedResult">The expected result</param>
-		static async Task TestConditionAsync(string condition, bool expectedResult)
-		{
-			bool result = await new BgCondition(condition).EvaluateAsync(new BgConditionContext(DirectoryReference.GetCurrentDirectory()));
-			Console.WriteLine("{0}: {1} = {2}", (result == expectedResult) ? "PASS" : "FAIL", condition, result);
-		}
 	}
 }
