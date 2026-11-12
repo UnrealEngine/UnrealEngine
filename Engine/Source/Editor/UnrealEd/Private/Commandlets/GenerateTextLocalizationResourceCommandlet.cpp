@@ -12,6 +12,7 @@
 #include "Internationalization/TextKey.h"
 #include "Internationalization/TextLocalizationResource.h"
 #include "LocalizationFileUtil.h"
+#include "LocInfoFile.h"
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -177,6 +178,17 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		}
 	}
 
+	// Recorded next to the manifest the resources are compiled from. A preview records nothing, as its output is temporary,
+	// and a failed compile may already have written some resources, so it still counts as a change. Run without a revision,
+	// the step clears what it recorded instead, as its outputs may no longer match it.
+	namespace LocInfo = UE::Localization::LocInfo;
+	const FString LocInfoPath = LocInfo::GetLocInfoPath(SourcePath, ManifestName);
+	auto RecordCompile = [this, &Switches, &ParamVals, &LocInfoPath](LocInfo::EStepRevisions InRevisions)
+	{
+		return Switches.Contains(PreviewSwitch)
+			|| LocInfo::RecordStepRevision(LocInfoPath, LocInfo::StepNames::Compile, ParamVals.FindRef(WorkspaceRevisionParam), InRevisions, GatherManifestHelper->GetLocFileNotifies());
+	};
+
 	// Generate the LocMeta file for all cultures
 	{
 		const FString TextLocalizationMetaDataResourcePath = DestinationPath / FPaths::GetBaseFilename(ResourceName) + TEXT(".locmeta");
@@ -195,6 +207,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		else
 		{
 			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "Could not write file %ls", *TextLocalizationMetaDataResourcePath);
+			RecordCompile(LocInfo::EStepRevisions::LastChanged);
 			return -1;
 		}
 	}
@@ -273,8 +286,10 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 
 	if (!bSuccess)
 	{
+		RecordCompile(LocInfo::EStepRevisions::LastChanged);
 		return -1;
 	}
 
-	return 0;
+	// A success that cannot be recorded fails the step, as the resources it wrote would no longer match what is recorded
+	return RecordCompile(LocInfo::EStepRevisions::LastSucceeded | LocInfo::EStepRevisions::LastChanged) ? 0 : -1;
 }

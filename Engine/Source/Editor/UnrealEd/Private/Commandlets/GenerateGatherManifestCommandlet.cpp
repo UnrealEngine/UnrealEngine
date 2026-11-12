@@ -5,10 +5,10 @@
 #include "Commandlets/Commandlet.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "GatherTextLocInfo.h"
 #include "GatherTextManifestMerge.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
+#include "LocInfoFile.h"
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -289,9 +289,17 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	// Note: Preview runs leave it untouched, as they don't use revision control and their manifests are temporary
 	const FString WorkspaceRevision = ParamVals.FindRef(WorkspaceRevisionParam);
 	const FString LocInfoPath = UE::Localization::LocInfo::GetLocInfoPath(DestinationPath, ManifestName);
-	if (!bRunningInPreview && (!WorkspaceRevision.IsEmpty() || FPaths::FileExists(LocInfoPath)))
+	if (!bRunningInPreview && !WorkspaceRevision.IsEmpty())
 	{
-		if (!UE::Localization::LocInfo::WriteLocInfo(LocInfoPath, WorkspaceRevision, GatherManifestHelper->GetLocFileNotifies()))
+		if (!UE::Localization::LocInfo::RecordStepRevision(LocInfoPath, UE::Localization::LocInfo::StepNames::Gather, WorkspaceRevision,
+			UE::Localization::LocInfo::EStepRevisions::LastSucceeded | UE::Localization::LocInfo::EStepRevisions::LastChanged, GatherManifestHelper->GetLocFileNotifies()))
+		{
+			return -1;
+		}
+	}
+	else if (!bRunningInPreview && FPaths::FileExists(LocInfoPath))
+	{
+		if (!UE::Localization::LocInfo::ClearStepRevisions(LocInfoPath, UE::Localization::LocInfo::StepNames::Gather, GatherManifestHelper->GetLocFileNotifies()))
 		{
 			UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to save the localization info file {file}.",
 				("file", *LocInfoPath),
@@ -299,6 +307,17 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 			);
 			return -1;
 		}
+	}
+
+	// A gather changes which keys the archives must hold translations for, so whatever the import recorded no longer covers
+	// them and the next import must run, even when nothing new comes from the localization provider
+	if (!bRunningInPreview && !UE::Localization::LocInfo::ClearStepRevisions(LocInfoPath, UE::Localization::LocInfo::StepNames::Import, GatherManifestHelper->GetLocFileNotifies()))
+	{
+		UE_LOGFMT(LogGenerateManifestCommandlet, Error, "Failed to save the localization info file {file}.",
+			("file", *LocInfoPath),
+			("id", GenerateGatherManifestCommandlet::LocalizationLogIdentifier)
+		);
+		return -1;
 	}
 
 	return 0;

@@ -101,13 +101,19 @@ namespace EpicGames.Localization
 			List<string> ConfigFiles = new();
 			foreach (ProjectStepInfo LocalizationStep in LocalizationSteps)
 			{
-				if (RequestedLocalizationStepNames.Contains(LocalizationStep.Name))
+				if (RequestedLocalizationStepNames.Contains(LocalizationStep.Name) && !SkippedLocalizationStepNames.Contains(LocalizationStep.Name))
 				{
 					ConfigFiles.Add(LocalizationStep.LocalizationConfigFile);
 				}
 			}
 			return ConfigFiles;
 		}
+
+		/// <summary>
+		/// Steps to leave out even though they were requested, because this run established they have no work to do.
+		/// Only a step with its own config file can be suppressed: a monolithic project declares every step in one.
+		/// </summary>
+		public HashSet<string> SkippedLocalizationStepNames { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		/** The name of this project */
 		public string ProjectName { get; private set; }
@@ -121,6 +127,28 @@ namespace EpicGames.Localization
 		/** Config data used by the PO file export process */
 		public ProjectImportExportInfo ExportInfo { get; private set; }
 	};
+
+	/// <summary>What came of transferring one project's files to or from a localization provider.</summary>
+	public class LocalizationTransferResult
+	{
+		public LocalizationTransferResult(bool bInAnyFailed, bool bInAnyChanged)
+		{
+			bAnyFailed = bInAnyFailed;
+			bAnyChanged = bInAnyChanged;
+		}
+
+		/// <summary>Whether any file failed to transfer, so the project wasn't transferred completely.</summary>
+		public bool bAnyFailed { get; }
+
+		/// <summary>Whether any file transferred changed: a download brought new content, or an upload sent something.</summary>
+		public bool bAnyChanged { get; }
+
+		/// <summary>
+		/// For a provider that cannot tell. Counted as failed, so the transfer is never taken as complete, and as changed,
+		/// so whatever depends on it still runs.
+		/// </summary>
+		public static readonly LocalizationTransferResult Unknown = new LocalizationTransferResult(true, true);
+	}
 
 	public abstract class LocalizationProvider
 	{
@@ -162,6 +190,26 @@ namespace EpicGames.Localization
 		public async virtual Task UploadProjectToLocalizationProvider(string ProjectName, ProjectImportExportInfo ProjectExportInfo)
 		{
 			await Task.FromException(new NotImplementedException());
+		}
+
+		/// <summary>
+		/// Downloads a project's translations, as <see cref="DownloadProjectFromLocalizationProvider"/> does, and reports
+		/// what came of it. A provider that does not override this reports <see cref="LocalizationTransferResult.Unknown"/>.
+		/// </summary>
+		public async virtual Task<LocalizationTransferResult> DownloadProjectWithResultAsync(string ProjectName, ProjectImportExportInfo ProjectImportInfo)
+		{
+			await DownloadProjectFromLocalizationProvider(ProjectName, ProjectImportInfo);
+			return LocalizationTransferResult.Unknown;
+		}
+
+		/// <summary>
+		/// Uploads a project's sources, as <see cref="UploadProjectToLocalizationProvider"/> does, and reports what came
+		/// of it. A provider that does not override this reports <see cref="LocalizationTransferResult.Unknown"/>.
+		/// </summary>
+		public async virtual Task<LocalizationTransferResult> UploadProjectWithResultAsync(string ProjectName, ProjectImportExportInfo ProjectExportInfo)
+		{
+			await UploadProjectToLocalizationProvider(ProjectName, ProjectExportInfo);
+			return LocalizationTransferResult.Unknown;
 		}
 
 		public static LocalizationProvider GetLocalizationProvider(string InLocalizationProviderId, LocalizationProvider.LocalizationProviderArgs InLocalizationProviderArgs)

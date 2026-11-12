@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using System.Text.Json.Serialization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using AutomationTool;
 using EpicGames.Localization;
 using System.Threading;
@@ -79,7 +81,7 @@ namespace EpicGames.SmartlingLocalization
 		public List<SmartlingFileListItem> Items { get; set; }
 	}
 
-	public abstract class SmartlingLocalizationProvider : LocalizationProvider
+	public abstract class SmartlingLocalizationProvider : LocalizationProvider, IChangedPortableObjectProvider
 	{
 		public SmartlingLocalizationProvider(LocalizationProviderArgs InArgs)
 			: base(InArgs)
@@ -226,53 +228,47 @@ namespace EpicGames.SmartlingLocalization
 			return ExistingFileUris;
 		}
 
-		public async override Task DownloadProjectFromLocalizationProvider(string ProjectName, ProjectImportExportInfo ProjectImportInfo)
+		/// <inheritdoc/>
+		/// <remarks>
+		/// Smartling cannot yet report which translations changed: its recently-published list leaves out any file that
+		/// still has strings in progress, and a file's last-modified time does not move when strings are published.
+		/// Until it can, each file is downloaded here and compared with the one we hold, and the download step does not
+		/// fetch it again. That saves importing an unchanged project, but not the download itself.
+		/// </remarks>
+		public async Task<HashSet<string>> GetPortableObjectFilesWithNewerTranslationsAsync(
+			string ProjectName,
+			ProjectImportExportInfo ProjectImportExportInfo,
+			DateTime? DownloadedUpToUtc)
 		{
-			Logger.LogInformation($"Starting Smartling download for {ProjectName} project files.");
+			Logger.LogInformation($"Starting Smartling download for {ProjectName} project files, to compare them with the ones we hold.");
 			Stopwatch Watch = Stopwatch.StartNew();
 
-			// Find out which files actually exist in Smartling up front so we can skip downloads for files that were never uploaded
-			List<string> PreflightLogs = new List<string>();
-			HashSet<string> ExistingFileUris = await GetOrFetchExistingSmartlingFileUris(PreflightLogs);
-			lock (LoggerLock)
+			var FilesWithNewerTranslations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			(string POFilePath, DownloadOutcome Outcome)[] Downloads = await DownloadAllPOFiles(ProjectImportExportInfo);
+			foreach ((string POFilePath, DownloadOutcome Outcome) in Downloads)
 			{
-				foreach (string Log in PreflightLogs)
+				// A failed file is left for the download step to try again, and counts as newer as we cannot tell
+				if (Outcome == DownloadOutcome.Failed)
 				{
-					if (Log.StartsWith("[WARNING]"))
-					{
-						Logger.LogWarning(Log);
-					}
-					else
-					{
-						Logger.LogInformation(Log);
-					}
-				}
-			}
-
-			List<Task> DownloadTasks = new List<Task>();
-			// Get the latest files for each culture.
-			foreach (var Culture in ProjectImportInfo.CulturesToGenerate)
-			{
-				// Skip the native culture as we don't need the original source from Smartling
-				if (Culture == ProjectImportInfo.NativeCulture)
-				{
+					FilesWithNewerTranslations.Add(POFilePath);
 					continue;
 				}
 
-				DownloadTasks.Add(DownloadLatestPOFileAndLog(Culture, null, ProjectImportInfo, ExistingFileUris));
-				foreach (var Platform in ProjectImportInfo.SplitPlatformNames)
+				CheckedDownloadOutcomes[POFilePath] = Outcome;
+				if (Outcome == DownloadOutcome.Changed)
 				{
-					DownloadTasks.Add(DownloadLatestPOFileAndLog(Culture, Platform, ProjectImportInfo, ExistingFileUris));
+					FilesWithNewerTranslations.Add(POFilePath);
 				}
 			}
-			await Task.WhenAll(DownloadTasks);
+
 			Watch.Stop();
-			Logger.LogInformation($"Completed Smartling download for {ProjectName} project files in {Watch.ElapsedMilliseconds / 1000.0:F2} seconds.");
+			Logger.LogInformation($"Completed Smartling download for {ProjectName} project files in {Watch.ElapsedMilliseconds / 1000.0:F2} seconds. {FilesWithNewerTranslations.Count} of {Downloads.Length} differ from the ones we held.");
+			return FilesWithNewerTranslations;
 		}
 
-		private async Task DownloadLatestPOFileAndLog(string EpicLocale, string Platform, ProjectImportExportInfo ProjectImportInfo, HashSet<string> ExistingFileUris)
+		/// <summary>Writes buffered log lines out, honouring the [WARNING] and [FAILED] prefixes used throughout.</summary>
+		private void FlushLogs(List<string> Logs)
 		{
-			List<string> Logs = await DownloadLatestPOFile(EpicLocale, Platform, ProjectImportInfo, ExistingFileUris);
 			lock (LoggerLock)
 			{
 				foreach (string Log in Logs)
@@ -293,7 +289,174 @@ namespace EpicGames.SmartlingLocalization
 			}
 		}
 
-		private async Task<List<string>> DownloadLatestPOFile(string EpicLocale, string Platform, ProjectImportExportInfo ProjectImportInfo, HashSet<string> ExistingFileUris)
+		public async override Task DownloadProjectFromLocalizationProvider(string ProjectName, ProjectImportExportInfo ProjectImportInfo)
+		{
+			await DownloadProjectWithResultAsync(ProjectName, ProjectImportInfo);
+		}
+
+		/// <inheritdoc/>
+		public async override Task<LocalizationTransferResult> DownloadProjectWithResultAsync(string ProjectName, ProjectImportExportInfo ProjectImportInfo)
+		{
+			Logger.LogInformation($"Starting Smartling download for {ProjectName} project files.");
+			Stopwatch Watch = Stopwatch.StartNew();
+			(string POFilePath, DownloadOutcome Outcome)[] Downloads = await DownloadAllPOFiles(ProjectImportInfo);
+			Watch.Stop();
+			Logger.LogInformation($"Completed Smartling download for {ProjectName} project files in {Watch.ElapsedMilliseconds / 1000.0:F2} seconds.");
+
+			return new LocalizationTransferResult(
+				Downloads.Any(Download => Download.Outcome == DownloadOutcome.Failed),
+				Downloads.Any(Download => Download.Outcome == DownloadOutcome.Changed));
+		}
+
+		/// <summary>What a single translated file's download came to.</summary>
+		private enum DownloadOutcome
+		{
+			NotInSmartling,
+			Failed,
+			Unchanged,
+			Changed,
+		}
+
+		/// <summary>What a single source file's upload came to.</summary>
+		private enum UploadOutcome
+		{
+			NotUploaded,
+			Failed,
+			Uploaded,
+		}
+
+		/// <summary>Downloads every translated file of the project, reporting what became of each one.</summary>
+		private async Task<(string POFilePath, DownloadOutcome Outcome)[]> DownloadAllPOFiles(ProjectImportExportInfo ProjectImportInfo)
+		{
+			// Find out which files actually exist in Smartling up front so we can skip downloads for files that were never uploaded
+			List<string> PreflightLogs = new List<string>();
+			HashSet<string> ExistingFileUris = await GetOrFetchExistingSmartlingFileUris(PreflightLogs);
+			FlushLogs(PreflightLogs);
+
+			var DownloadTasks = new List<Task<(string POFilePath, DownloadOutcome Outcome)>>();
+			// Get the latest files for each culture.
+			foreach (var Culture in ProjectImportInfo.CulturesToGenerate)
+			{
+				// Skip the native culture as we don't need the original source from Smartling
+				if (Culture == ProjectImportInfo.NativeCulture)
+				{
+					continue;
+				}
+
+				DownloadTasks.Add(DownloadLatestPOFileAndLog(Culture, null, ProjectImportInfo, ExistingFileUris));
+				foreach (var Platform in ProjectImportInfo.SplitPlatformNames)
+				{
+					DownloadTasks.Add(DownloadLatestPOFileAndLog(Culture, Platform, ProjectImportInfo, ExistingFileUris));
+				}
+			}
+			return await Task.WhenAll(DownloadTasks);
+		}
+
+		private async Task<(string POFilePath, DownloadOutcome Outcome)> DownloadLatestPOFileAndLog(string EpicLocale, string Platform, ProjectImportExportInfo ProjectImportInfo, HashSet<string> ExistingFileUris)
+		{
+			(List<string> Logs, string POFilePath, DownloadOutcome Outcome) = await DownloadLatestPOFile(EpicLocale, Platform, ProjectImportInfo, ExistingFileUris);
+			FlushLogs(Logs);
+			return (POFilePath, Outcome);
+		}
+
+		/// <summary>
+		/// Hash of what a PO file says rather than how it is laid out, or null if it does not exist or cannot be read. The header is
+		/// skipped as it holds timestamps, and a string wrapped over several lines hashes the same as one written on a
+		/// single line, as Smartling wraps long strings where our own export does not.
+		/// </summary>
+		private static byte[] HashPortableObjectContent(FileInfo POFile)
+		{
+			POFile.Refresh();
+			if (!POFile.Exists)
+			{
+				return null;
+			}
+
+			// Streamed a logical line at a time, as a PO file can run to hundreds of megabytes and every culture is
+			// downloaded at once
+			using IncrementalHash Hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+			var LogicalLine = new StringBuilder();
+			bool bHasLogicalLine = false;
+
+			void AddLine(string Line)
+			{
+				// A line holding only a quoted string continues the string on the line before it
+				string TrimmedLine = Line.Trim();
+				bool bContinuesString = bHasLogicalLine && TrimmedLine.Length >= 2 && TrimmedLine.StartsWith('"') && TrimmedLine.EndsWith('"')
+					&& LogicalLine.Length > 0 && LogicalLine[LogicalLine.Length - 1] == '"';
+				if (bContinuesString)
+				{
+					LogicalLine.Length -= 1;
+					LogicalLine.Append(TrimmedLine, 1, TrimmedLine.Length - 1);
+					return;
+				}
+
+				if (bHasLogicalLine)
+				{
+					Hash.AppendData(Encoding.UTF8.GetBytes(LogicalLine.Append('\n').ToString()));
+				}
+				LogicalLine.Clear().Append(Line);
+				bHasLogicalLine = true;
+			}
+
+			// The first entry is held back until we know whether it is the header, which is left out
+			var FirstEntry = new List<string>();
+			bool bIsInFirstEntry = true;
+			try
+			{
+				foreach (string Line in File.ReadLines(POFile.FullName))
+				{
+					if (bIsInFirstEntry)
+					{
+						if (Line.Length > 0)
+						{
+							FirstEntry.Add(Line);
+							continue;
+						}
+
+						bIsInFirstEntry = false;
+						if (IsPortableObjectHeader(FirstEntry))
+						{
+							continue;
+						}
+						FirstEntry.ForEach(AddLine);
+					}
+
+					AddLine(Line);
+				}
+			}
+			catch (Exception Ex) when (Ex is IOException || Ex is UnauthorizedAccessException)
+			{
+				return null;
+			}
+
+			if (bIsInFirstEntry && !IsPortableObjectHeader(FirstEntry))
+			{
+				FirstEntry.ForEach(AddLine);
+			}
+			if (bHasLogicalLine)
+			{
+				Hash.AppendData(Encoding.UTF8.GetBytes(LogicalLine.Append('\n').ToString()));
+			}
+			return Hash.GetHashAndReset();
+		}
+
+		/// <summary>Whether a PO entry is the header: the one with an empty msgid and no context.</summary>
+		private static bool IsPortableObjectHeader(List<string> EntryLines)
+		{
+			int MsgIdIndex = EntryLines.FindIndex(Line => Line.StartsWith("msgid "));
+			if (MsgIdIndex < 0 || EntryLines.Any(Line => Line.StartsWith("msgctxt")))
+			{
+				return false;
+			}
+
+			// A msgid written as "" and continued on the following lines is not empty
+			bool bIsEmptyMsgId = EntryLines[MsgIdIndex].Trim() == "msgid \"\"";
+			bool bIsContinued = MsgIdIndex + 1 < EntryLines.Count && EntryLines[MsgIdIndex + 1].TrimStart().StartsWith('"');
+			return bIsEmptyMsgId && !bIsContinued;
+		}
+
+		private async Task<(List<string> Logs, string POFilePath, DownloadOutcome Outcome)> DownloadLatestPOFile(string EpicLocale, string Platform, ProjectImportExportInfo ProjectImportInfo, HashSet<string> ExistingFileUris)
 		{
 			List<string> Logs = new List<string>();
 			await GetAuthenticationToken(Logs);
@@ -304,6 +467,7 @@ namespace EpicGames.SmartlingLocalization
 			var CultureDirectory = (ProjectImportInfo.bUseCultureDirectory) ? new DirectoryInfo(Path.Combine(DestinationDirectory.FullName, EpicLocale)) : DestinationDirectory;
 
 			var ExportFile = new FileInfo(Path.Combine(CultureDirectory.FullName, ProjectImportInfo.PortableObjectName));
+			string POFilePath = Path.GetFullPath(ExportFile.FullName);
 			// note that the Smartling Filename and Uri may be different
 			var SmartlingFilename = GetSmartlingFilename(ProjectImportInfo.PortableObjectName, Platform);
 			// The file URI is locale-independent (the locale lives in the request path, not the URI), so a single
@@ -316,7 +480,13 @@ namespace EpicGames.SmartlingLocalization
 			if (ExistingFileUris != null && !ExistingFileUris.Contains(SmartlingFileUri))
 			{
 				Logs.Add($"Skipping download of '{SmartlingFileUri}' ({EpicLocale}). File is not present in Smartling (it may need to be uploaded first).");
-				return Logs;
+				return (Logs, POFilePath, DownloadOutcome.NotInSmartling);
+			}
+
+			if (CheckedDownloadOutcomes.TryGetValue(POFilePath, out DownloadOutcome CheckedOutcome))
+			{
+				Logs.Add($"Skipping download of '{SmartlingFileUri}' ({EpicLocale}). The changed-PO check already downloaded it.");
+				return (Logs, POFilePath, CheckedOutcome);
 			}
 
 			Logs.Add($"Downloading: '{SmartlingFilename}' as '{ExportFile.FullName}' ({EpicLocale})");
@@ -356,7 +526,7 @@ namespace EpicGames.SmartlingLocalization
 						{
 							DownloadStopWatch.Stop();
 							Logs.Add($"[WARNING] Failed in downloading: '{ExportFile.FullName}' ({EpicLocale}) exhausted all retries after {DownloadStopWatch.ElapsedMilliseconds / 1000}.");
-							return Logs;
+							return (Logs, POFilePath, DownloadOutcome.Failed);
 						}
 						Logs.Add($"Encountered HTTP Status Code 401. Authentication most likely expired. Retrying {CurrentTries}/{MaxTries} times with refreshed authentication token.");
 						await GetAuthenticationToken(Logs);
@@ -371,7 +541,7 @@ namespace EpicGames.SmartlingLocalization
 					{
 						DownloadStopWatch.Stop();
 						Logs.Add($"[WARNING] Failed in downloading: '{ExportFile.FullName}' ({EpicLocale}) exhausted all retries in {DownloadStopWatch.ElapsedMilliseconds / 1000.0:F2} seconds. - {Ex}");
-						return Logs;
+						return (Logs, POFilePath, DownloadOutcome.Failed);
 					}
 					Logs.Add($"Failed to get download response. Retrying {CurrentTries}/{MaxTries} times.");
 					// We need to retreive the authentication token again because after each timeout, we may exceed the validity of the authentication token 
@@ -379,8 +549,11 @@ namespace EpicGames.SmartlingLocalization
 				}
 			}
 
+			DownloadOutcome Outcome = DownloadOutcome.Failed;
 			if (DownloadResponse.IsSuccessStatusCode)
 			{
+				byte[] HeldContentHash = HashPortableObjectContent(ExportFile);
+
 				if (!CultureDirectory.Exists)
 				{
 					Logger.LogInformation($"Culture directory for '{EpicLocale}' does not exist. Creating directory '{CultureDirectory.FullName}'");
@@ -399,16 +572,44 @@ namespace EpicGames.SmartlingLocalization
 					ExportFile.IsReadOnly = false;
 				}
 				// Download the file 
-				using (var DownloadStream = await DownloadResponse.Content.ReadAsStreamAsync())
+				// Written beside the file and moved over it once complete, so a transfer that fails part way leaves the
+				// file we held rather than a partial one
+				string PartialDownloadPath = ExportFile.FullName + ".download";
+				try
 				{
-					using (var DownloadFileStream = ExportFile.OpenWrite())
+					using (var DownloadStream = await DownloadResponse.Content.ReadAsStreamAsync())
 					{
-						await DownloadStream.CopyToAsync(DownloadFileStream);
+						using (var DownloadFileStream = new FileStream(PartialDownloadPath, FileMode.Create, FileAccess.Write))
+						{
+							await DownloadStream.CopyToAsync(DownloadFileStream);
+						}
+					}
+					File.Move(PartialDownloadPath, ExportFile.FullName, true);
+				}
+				catch (Exception Ex)
+				{
+					// The file we held is untouched, so only this file failed, and the rest of the project still downloads
+					DownloadStopWatch.Stop();
+					if (ExportFileWasReadOnly)
+					{
+						ExportFile.IsReadOnly = true;
+					}
+					Logs.Add($"[FAILED] Downloading: '{ExportFile.FullName}' ({EpicLocale}) could not be written in {DownloadStopWatch.ElapsedMilliseconds / 1000.0:F2} seconds - {Ex.Message}");
+					return (Logs, POFilePath, DownloadOutcome.Failed);
+				}
+				finally
+				{
+					if (File.Exists(PartialDownloadPath))
+					{
+						File.Delete(PartialDownloadPath);
 					}
 				}
 				// We refresh to update the state of the ifle after it's downloaded 
 				ExportFile.Refresh();
 				DownloadStopWatch.Stop();
+				// A file that cannot be read back, before or after, counts as changed, as we cannot tell
+				byte[] DownloadedContentHash = HashPortableObjectContent(ExportFile);
+				Outcome = HeldContentHash != null && DownloadedContentHash != null && HeldContentHash.SequenceEqual(DownloadedContentHash) ? DownloadOutcome.Unchanged : DownloadOutcome.Changed;
 				Logs.Add($"[SUCCESS] Downloading: '{SmartlingFileUri}' as '{ExportFile.FullName}' ({EpicLocale}) size {ExportFile.Length / 1024.0:F2}kb in {DownloadStopWatch.ElapsedMilliseconds / 1000.0:F2} seconds.");
 				// Reset the write status of the file
 				if (ExportFileWasReadOnly)
@@ -450,7 +651,7 @@ namespace EpicGames.SmartlingLocalization
 				Logs.Add($"[FAILED] Downloading: '{ExportFile.FullName}' ({EpicLocale} in {DownloadStopWatch.ElapsedMilliseconds / 1000.0:F2} seconds. The file may need to be uploaded first.)");
 				await AppendRequestErrorsToLog(DownloadResponse, Logs);
 			}
-			return Logs;
+			return (Logs, POFilePath, Outcome);
 		}
 
 		private async Task AppendRequestErrorsToLog(HttpResponseMessage Response, List<string> Logs)
@@ -491,9 +692,15 @@ namespace EpicGames.SmartlingLocalization
 
 		public async override Task UploadProjectToLocalizationProvider(string ProjectName, ProjectImportExportInfo ProjectExportInfo)
 		{
+			await UploadProjectWithResultAsync(ProjectName, ProjectExportInfo);
+		}
+
+		/// <inheritdoc/>
+		public async override Task<LocalizationTransferResult> UploadProjectWithResultAsync(string ProjectName, ProjectImportExportInfo ProjectExportInfo)
+		{
 			Logger.LogInformation($"Starting Smartling upload for {ProjectName} project files.");
 			Stopwatch Watch = Stopwatch.StartNew();
-			List<Task> UploadTasks = new List<Task>();
+			var UploadTasks = new List<Task<UploadOutcome>>();
 			// Upload the .po file for the native culture first
 			UploadTasks.Add(UploadLatestPOFileAndLog(ProjectExportInfo.NativeCulture, null, ProjectExportInfo));
 
@@ -501,36 +708,20 @@ namespace EpicGames.SmartlingLocalization
 			{
 				UploadTasks.Add(UploadLatestPOFileAndLog(ProjectExportInfo.NativeCulture, Platform, ProjectExportInfo));
 			}
-			await Task.WhenAll(UploadTasks);
+			UploadOutcome[] Uploads = await Task.WhenAll(UploadTasks);
 
 			// Uploading all cultures is a legacy behavior from Onesky that isn't currently needed within our workflow. We can support this if there is a need. 
 			Watch.Stop();
 			Logger.LogInformation($"Completed Smartling upload for {ProjectName} project files in {Watch.ElapsedMilliseconds / 1000.0:F2} seconds.");
+
+			return new LocalizationTransferResult(Uploads.Contains(UploadOutcome.Failed), Uploads.Contains(UploadOutcome.Uploaded));
 		}
 
-		private async Task UploadLatestPOFileAndLog(string EpicLocale, string Platform, ProjectImportExportInfo ProjectExportInfo)
+		private async Task<UploadOutcome> UploadLatestPOFileAndLog(string EpicLocale, string Platform, ProjectImportExportInfo ProjectExportInfo)
 		{
-			List<string> Logs = await UploadLatestPOFile(EpicLocale, Platform, ProjectExportInfo);
-			lock (LoggerLock)
-			{
-				foreach (string Log in Logs)
-				{
-					if (Log.StartsWith("[WARNING]"))
-					{
-						Logger.LogWarning(Log);
-					}
-					else if (Log.StartsWith("[FAILED]"))
-					{
-						Logger.LogError(Log);
-					}
-					else
-					{
-						Logger.LogInformation(Log);
-					}
-
-				}
-			}
-
+			(List<string> Logs, UploadOutcome Outcome) = await UploadLatestPOFile(EpicLocale, Platform, ProjectExportInfo);
+			FlushLogs(Logs);
+			return Outcome;
 		}
 
 		// Determines whether a PO file contains any translatable source strings by counting "msgid" (necessarely appears once in the header)
@@ -547,7 +738,7 @@ namespace EpicGames.SmartlingLocalization
 			return false;
 		}
 
-		private async Task<List<string>> UploadLatestPOFile(string EpicLocale, string Platform, ProjectImportExportInfo ProjectExportInfo)
+		private async Task<(List<string> Logs, UploadOutcome Outcome)> UploadLatestPOFile(string EpicLocale, string Platform, ProjectImportExportInfo ProjectExportInfo)
 		{
 			List<string> Logs = new List<string>();
 			await GetAuthenticationToken(Logs);
@@ -560,14 +751,15 @@ namespace EpicGames.SmartlingLocalization
 			var FileToUpload = new FileInfo(FileToUploadPath);
 			if (!FileToUpload.Exists)
 			{
+				// The export should have written it, so the project's sources did not all reach Smartling
 				Logs.Add($"Unable to upload '{FileToUploadPath}'. File does not exist.");
-				return Logs;
+				return (Logs, UploadOutcome.Failed);
 			}
 			// Skip PO files that contain no translatable source strings
 			if (!PortableObjectHasSourceStrings(FileToUpload))
 			{
 				Logs.Add($"Skipping upload of '{FileToUploadPath}' ({EpicLocale}). The PO file is header-only and has no translatable source strings.");
-				return Logs;
+				return (Logs, UploadOutcome.NotUploaded);
 			}
 			string SmartlingFilename = GetSmartlingFilename(ProjectExportInfo.PortableObjectName, Platform);
 			string SmartlingFileUri = GetSmartlingFileUri(SmartlingFilename);
@@ -615,7 +807,7 @@ namespace EpicGames.SmartlingLocalization
 						if (CurrentTries > MaxTries)
 						{
 							Logs.Add($"[WARNING] Failed in uploading: '{FileToUpload.FullName}' ({EpicLocale}). Exhausted all retries.");
-							return Logs;
+							return (Logs, UploadOutcome.Failed);
 						}
 						Logs.Add($"Encountered HTTP Status Code 401. Authentication token most likely expired. Retrying {CurrentTries}/{MaxTries} times with refreshed authentication token.");
 						continue;
@@ -625,10 +817,11 @@ namespace EpicGames.SmartlingLocalization
 				catch (Exception Ex)
 				{
 					Logs.Add($"[WARNING] Failed in uploading: '{FileToUpload.FullName}' ({EpicLocale}) - {Ex}");
-					return Logs;
+					return (Logs, UploadOutcome.Failed);
 				}
 			}
 
+			UploadOutcome Outcome = UploadResponse.IsSuccessStatusCode ? UploadOutcome.Uploaded : UploadOutcome.Failed;
 			if (UploadResponse.IsSuccessStatusCode)
 			{
 				Logs.Add($"[SUCCESS] Uploading: '{FileToUpload.FullName}' ({EpicLocale})");
@@ -640,7 +833,7 @@ namespace EpicGames.SmartlingLocalization
 				string ErrorDetail = RequestErrors.Count > 0 ? $" Smartling Info: {String.Join("; ", RequestErrors)}" : "";
 				Logs.Add($"[FAILED] Failed in uploading: '{FileToUpload.FullName}' ({EpicLocale}).{ErrorDetail}");
 			}
-			return Logs;
+			return (Logs, Outcome);
 		}
 
 		// Override in child classes if there is a different set of languages that you need translations for 
@@ -831,5 +1024,10 @@ namespace EpicGames.SmartlingLocalization
 		// Cache of existing Smartling file URIs keyed by project id
 		private static readonly Dictionary<string, HashSet<string>> CachedExistingFileUrisByProject = new Dictionary<string, HashSet<string>>();
 		private static readonly SemaphoreSlim ExistingFileUrisSemaphore = new SemaphoreSlim(1, 1);
+
+		// What the changed-PO check made of each file it downloaded, keyed by absolute path, so the download step neither
+		// fetches it again nor loses what it came to. Per instance, so it only ever covers the run that downloaded them.
+		private readonly ConcurrentDictionary<string, DownloadOutcome> CheckedDownloadOutcomes = new ConcurrentDictionary<string, DownloadOutcome>(StringComparer.OrdinalIgnoreCase);
+
 	}
 }

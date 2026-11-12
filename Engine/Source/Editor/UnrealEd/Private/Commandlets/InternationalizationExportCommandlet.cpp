@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Internationalization/Text.h"
+#include "LocInfoFile.h"
 #include "LocTextHelper.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -171,6 +172,17 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 		}
 	}
 
+	namespace LocInfo = UE::Localization::LocInfo;
+
+	// A preview records nothing, as it writes nothing it would have to put back and its output is temporary. Run without a
+	// revision, a step clears what it recorded instead, as its outputs may no longer match it.
+	const bool bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
+	const FString WorkspaceRevision = ParamVals.FindRef(UGatherTextCommandletBase::WorkspaceRevisionParam);
+	auto RecordStep = [this, bRunningInPreview, &WorkspaceRevision](const FString& InLocInfoPath, const TCHAR* InStepName, LocInfo::EStepRevisions InRevisions)
+	{
+		return bRunningInPreview || LocInfo::RecordStepRevision(InLocInfoPath, InStepName, WorkspaceRevision, InRevisions, GatherManifestHelper->GetLocFileNotifies());
+	};
+
 	GetBoolFromConfig(*SectionName, TEXT("bImportLoc"), bDoImport, ConfigPath);
 	GetBoolFromConfig(*SectionName, TEXT("bExportLoc"), bDoExport, ConfigPath);
 
@@ -200,12 +212,23 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 			}
 		}
 
+		// The manifest the archives are imported into lives at DestinationPath, so that is where the localization info
+		// file goes. A failed import may already have written some archives, so it still counts as a change.
+		const FString LocInfoPath = LocInfo::GetLocInfoPath(DestinationPath, ManifestName);
+
 		// Import all PO files
 		if (!PortableObjectPipeline::ImportAll(LocTextHelper, SourcePath, Filename, TextCollapseMode, POFormat, bUseCultureDirectory))
 		{
 			UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Failed to import localization files.",
 				("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 			);
+			RecordStep(LocInfoPath, LocInfo::StepNames::Import, LocInfo::EStepRevisions::LastChanged);
+			return -1;
+		}
+
+		// A success that cannot be recorded fails the step, as the files it wrote would no longer match what is recorded
+		if (!RecordStep(LocInfoPath, LocInfo::StepNames::Import, LocInfo::EStepRevisions::LastSucceeded | LocInfo::EStepRevisions::LastChanged))
+		{
 			return -1;
 		}
 	}
@@ -231,12 +254,21 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 			}
 		}
 
+		// An export reads the manifest from SourcePath, so the localization info file sits there instead
+		const FString LocInfoPath = LocInfo::GetLocInfoPath(SourcePath, ManifestName);
+
 		// Export all PO files
 		if (!PortableObjectPipeline::ExportAll(LocTextHelper, DestinationPath, Filename, TextCollapseMode, POFormat, bShouldPersistComments, bUseCultureDirectory))
 		{
 			UE_LOGFMT(LogInternationalizationExportCommandlet, Error, "Failed to export localization files.",
 				("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 			);
+			RecordStep(LocInfoPath, LocInfo::StepNames::Export, LocInfo::EStepRevisions::LastChanged);
+			return -1;
+		}
+
+		if (!RecordStep(LocInfoPath, LocInfo::StepNames::Export, LocInfo::EStepRevisions::LastSucceeded | LocInfo::EStepRevisions::LastChanged))
+		{
 			return -1;
 		}
 	}
