@@ -8,6 +8,7 @@
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFloat.h"
@@ -15,6 +16,7 @@
 #include "VerseVM/VVMInstantiationContext.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMap.h"
+#include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMRational.h"
@@ -96,6 +98,9 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	ConcatenateMaps.Set(Context, MakeFunction(Context, 2, &ConcatenateMapsImpl, "(/Verse.org/Verse:)ConcatenateMaps"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)ConcatenateMaps:)Native"), *ConcatenateMaps);
+
+	MapRemoveKey.Set(Context, MakeFunction(Context, 2, &MapRemoveKeyImpl, "(/Verse.org/Verse:)RemoveKey"));
+	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)RemoveKey:)Native"), *MapRemoveKey);
 
 	WeakMapType.Set(Context, MakeFunction(Context, 1, &WeakMapTypeImpl, "(/Verse.org/Verse:)weak_map"));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)weak_map:)Native"), *WeakMapType);
@@ -264,6 +269,35 @@ FNativeCallResult VIntrinsics::ConcatenateMapsImpl(FRunningContext Context, VVal
 		checkSlow(I >= Lhs.Num());
 		return TPair<VValue, VValue>{Rhs.GetKey(I - Lhs.Num()), Rhs.GetValue(I - Lhs.Num())};
 	}));
+}
+
+FNativeCallResult VIntrinsics::MapRemoveKeyImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
+{
+	checkSlow(Arguments.Num() == 2); // The interpreter already checks this
+	V_REQUIRE_CONCRETE(Arguments[0]);
+	V_REQUIRE_CONCRETE(Arguments[1]);
+
+	if (Arguments[0].IsCellOfType<VAccessorRef>())
+	{
+		// A var overridden with custom accessors (e.g. by a subclass or an interface
+		// implementation) is read and written through them, which can't remove a key yet
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Removing a key from a `var` with custom `<getter>` and `<setter>` accessors is not supported yet."));
+		return {FOpResult::Error};
+	}
+	if (VNativeRef* NativeRef = Arguments[0].DynamicCast<VNativeRef>())
+	{
+		// A <native> field's map lives in C++, so remove through its ref
+		FOpResult Result = NativeRef->Remove(Context, Arguments[1]);
+		if (!Result.IsReturn())
+		{
+			return Result;
+		}
+		V_RETURN(GlobalFalse());
+	}
+
+	VMutableMap& Map = Arguments[0].StaticCast<VMutableMap>();
+	Map.RemoveTransactionally(Context, Arguments[1]);
+	V_RETURN(GlobalFalse());
 }
 
 FNativeCallResult VIntrinsics::WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
@@ -480,6 +514,7 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(FloatToBits, TEXT("FloatToBits"));
 	Visitor.Visit(IntBitsToFloat, TEXT("IntBitsToFloat"));
 	Visitor.Visit(ConcatenateMaps, TEXT("ConcatenateMaps"));
+	Visitor.Visit(MapRemoveKey, TEXT("MapRemoveKey"));
 	Visitor.Visit(WeakMapType, TEXT("WeakMapType"));
 	Visitor.Visit(FitsInPlayerMap, TEXT("FitsInPlayerMap"));
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));

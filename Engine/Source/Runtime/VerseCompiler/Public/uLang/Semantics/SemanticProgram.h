@@ -583,6 +583,7 @@ public:
 #endif
 
     CFunction* _MapRefCallOp{nullptr};
+    CFunction* _MapRemoveKey{nullptr};
     CFunction* _MapLength{nullptr};
     CFunction* _MapConcatenateMaps{nullptr};
 

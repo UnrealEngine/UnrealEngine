@@ -36,3 +36,15 @@ native_deeply_mutable<public><native> := class:
     var MapMap<public><native><predicts>:[int][int]int = map{}
     var MapMapMap<public><native><predicts>:[int][int][int]int = map{}
     var StructStruct<public><native>:mutable_wrapper_struct = mutable_wrapper_struct{}
+
+mutable_map_struct<public><native> := struct<computes>:
+    MapMap<public><native>:[int][int]int = map{}
+
+non_native_map_interface<public> := interface:
+    var Map<public>:[int]int = map{}
+    var MapMap<public>:[int][int]int = map{}
+
+native_map_override<public><native> := class(non_native_map_interface):
+    var Map<override><native>:[int]int = map{}
+    var MapMap<override><native>:[int][int]int = map{}
+    var Struct<public><native>:mutable_map_struct = mutable_map_struct{}

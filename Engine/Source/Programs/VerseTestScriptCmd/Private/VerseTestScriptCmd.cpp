@@ -8910,6 +8910,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 #if WITH_VERSE_VM
         Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
 #endif
+        Verse::CVarEnableMapRemoval->Set(true, ECVF_SetByCommandline);
 
         static constexpr char AutoRTFMRuntimeText[] = "-autortfm-runtime=";
         const uLang::CUTF8String* AutoRTFMRuntimeOption = CmdLine._Switches.FindByPredicate(

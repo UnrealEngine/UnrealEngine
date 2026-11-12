@@ -6,6 +6,8 @@
 #include "VerseTestScriptCmd.mutable_wrapper_struct.gen.h"
 #include "VerseTestScriptCmd.native_deeply_mutable.gen.h"
 #include "VerseTestScriptCmd.native_persistable_fields.gen.h"
+#include "VerseTestScriptCmd.mutable_map_struct.gen.h"
+#include "VerseTestScriptCmd.native_map_override.gen.h"
 
 #include "Persistence.h"
 
@@ -55,5 +57,20 @@ public:
     TPtr<TMap<int64, TMap<int64, int64>>> MapMap;
     TPtr<TMap<int64, TMap<int64, TMap<int64, int64>>>> MapMapMap;
     TPtr<mutable_wrapper_struct> StructStruct;
+};
+
+struct mutable_map_struct
+{
+    MUTABLE_MAP_STRUCT_BODY()
+    TMap<int64, TMap<int64, int64>> MapMap;
+};
+
+class native_map_override : public UObject
+{
+    NATIVE_MAP_OVERRIDE_BODY()
+public:
+    TPtr<TMap<int64, int64>> Map;
+    TPtr<TMap<int64, TMap<int64, int64>>> MapMap;
+    TPtr<mutable_map_struct> Struct;
 };
 }

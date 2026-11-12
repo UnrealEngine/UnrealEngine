@@ -9843,6 +9843,30 @@ bool FCodeGenerator::FindClassVarAccessExpressions(
 				ExprSetOperands.Add(Field);
 			}
 		}
+		else if (auto Invocation = AsNullable<CExprInvocation>(Expr))
+		{
+			// `set Map[Key] : false` lowers to a plain RemoveKey invocation, not a CExprSet,
+			// but still mutates its map argument in place. Only fields in ExprSetOperands are
+			// reached as writes rather than copies, so without marking the map here the
+			// removal would mutate a copy that is then discarded
+			if (auto Callee = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
+			{
+				if (&Callee->_Function == Program->_MapRemoveKey
+					&& Invocation->GetArgument()->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+				{
+					auto& MakeTupleExpr = static_cast<const CExprMakeTuple&>(*Invocation->GetArgument());
+					const uLang::TArray<TSRef<CExpressionBase>>& SubExprs = MakeTupleExpr.GetSubExprs();
+					if (SubExprs.Num() == 2)
+					{
+						const CExpressionBase* MapExpr = SubExprs[0];
+						if (const CExprIdentifierData* Field = AsFieldAccess(RemoveSubscripts(MapExpr, *Program)))
+						{
+							ExprSetOperands.Add(Field);
+						}
+					}
+				}
+			}
+		}
 
 		// given `A.B.C....Context.Field`, walk Field's Contexts all the
 		// way back to `A` and mark relevant nodes

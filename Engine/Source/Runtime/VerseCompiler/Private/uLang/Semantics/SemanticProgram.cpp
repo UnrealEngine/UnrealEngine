@@ -1703,6 +1703,43 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
+        // tuple(ref([t]u, [t]v), t) -> void
+        _MapRemoveKey = VerseModuleBuiltInPart.CreateFunction(_Symbols->AddChecked("RemoveKey"));
+        TSRef<CTypeVariable> KeyType = _MapRemoveKey->CreateTypeVariable(
+            _Symbols->AddChecked("t"),
+            &ComparableSubtypeType,
+            &ComparableSubtypeType);
+        TSRef<CTypeVariable> ValueNegativeType = _MapRemoveKey->CreateTypeVariable(
+            _Symbols->AddChecked("u"),
+            _typeType,
+            _typeType);
+        TSRef<CTypeVariable> ValuePositiveType = _MapRemoveKey->CreateTypeVariable(
+            _Symbols->AddChecked("v"),
+            _typeType,
+            _typeType);
+
+        CMapType& MapNegativeType = GetOrCreateMapType(KeyType.Get(), ValueNegativeType.Get());
+        CMapType& MapPositiveType = GetOrCreateMapType(KeyType.Get(), ValuePositiveType.Get());
+        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
+
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
+            _voidType,
+            TransactsEffectSet,
+            /*bClosed*/ false,
+            {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
+            true);
+
+        _MapRemoveKey->_NegativeType = &FunctionType;
+        _MapRemoveKey->_Signature = SSignature(FunctionType, {
+            _MapRemoveKey->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
+            _MapRemoveKey->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
+        });
+        _MapRemoveKey->SetAccessLevel({SAccessLevel::EKind::EpicInternal});
+        _MapRemoveKey->AddAttributeClass(_intrinsicClass);
+    }
+
+    {
         _MapLength = CreateIntrinsicFunction(
             _Symbols->AddChecked("operator'map.Length'"),
             /*Params =*/{},

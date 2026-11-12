@@ -7,6 +7,8 @@
 #include "UObject/PropertyOptional.h"
 #include "PropertyReference.h"
 #include "Templates/UnrealTemplate.h"
+#include "VerseStm.h"
+#include "VerseClassVarProxy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SolarisMapLibrary)
 
@@ -327,6 +329,62 @@ DEFINE_FUNCTION(USolarisMapLibrary::execAdd)
 	P_NATIVE_END;
 
 	ValueProperty->DestroyValue(ValueAddress);
+	KeyProperty->DestroyValue(KeyAddress);
+}
+
+DEFINE_FUNCTION(USolarisMapLibrary::execRemove)
+{
+	// Map
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FMapProperty>(nullptr);
+	void* MapAddress = Stack.MostRecentPropertyAddress;
+	FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(Stack.MostRecentProperty);
+	FScriptMapHelper MapHelper(MapProperty, MapAddress);
+
+	// Key
+	const FProperty* KeyProperty = MapProperty->GetKeyProperty();
+	int32 KeySize = KeyProperty->GetSize();
+	int32 KeyMinAlignment = KeyProperty->GetMinAlignment();
+	void* KeyAddress = FMemory_Alloca_Aligned(KeySize, KeyMinAlignment);
+	KeyProperty->InitializeValue(KeyAddress);
+
+	Stack.MostRecentPropertyAddress = nullptr;
+	Stack.MostRecentPropertyContainer = nullptr;
+	Stack.StepCompiledIn<FProperty>(KeyAddress);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+#if WITH_VERSE_BPVM
+	if (CVerseClassVarProxy* Proxy = CVerseClassVarProxy::FindProxyOf(MapAddress))
+	{
+		// A var overridden with custom accessors (e.g. by a subclass or an interface
+		// implementation) is read through a proxy that calls them, and they can't remove a
+		// key yet. Nothing else will use the proxy now, so release it before erroring
+		CVerseClassVarProxy::Delete(Proxy);
+		RAISE_VERSE_RUNTIME_ERROR(Verse::ERuntimeDiagnostic::ErrRuntime_NativeInternal, "Removing a key from a `var` with custom `<getter>` and `<setter>` accessors is not supported yet.");
+	}
+	else
+#endif
+	{
+		if (!AutoRTFM::IsTransactional() && Verse::Stm::StmActive())
+		{
+			// Without AutoRTFM, rollback goes through STM. Unlike the other map natives, which
+			// only read or fill in maps that are still being constructed, removal mutates an
+			// existing map and needs its old contents. StmSave moves the map out and leaves it empty, so remove from a copy
+			// instead (same approach as execConcatEquals for arrays)
+			void* MapCopy = FMemory_Alloca_Aligned(MapProperty->GetSize(), MapProperty->GetMinAlignment());
+			MapProperty->InitializeValue(MapCopy);
+			MapProperty->CopyCompleteValue(MapCopy, MapAddress);
+			Verse::Stm::StmSave(MapProperty, MapAddress, MapProperty->GetOwnerUObject() == Stack.Node);
+			MapHelper.MoveAssign(MapCopy);
+			MapProperty->DestroyValue(MapCopy);
+		}
+		// Verse maps are insertion-ordered, so the remaining pairs must keep their order
+		MapHelper.RemovePair(KeyAddress, EMapRemoveOrder::PreserveOrder);
+	}
+	P_NATIVE_END;
+
 	KeyProperty->DestroyValue(KeyAddress);
 }
 

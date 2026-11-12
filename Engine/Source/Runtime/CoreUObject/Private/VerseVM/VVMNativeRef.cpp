@@ -188,6 +188,59 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 	}
 }
 
+FOpResult VNativeRef::Remove(FAllocationContext Context, VValue KeyValue)
+{
+	void* Container;
+	FProperty* Property;
+	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context);
+
+	if (Container == nullptr)
+	{
+		return {FOpResult::Error};
+	}
+
+	FMapProperty* MapProperty = CastField<FMapProperty>(Property);
+	V_DIE_UNLESS(MapProperty);
+
+	void* Key = MapProperty->KeyProp->AllocateAndInitializeValue();
+	// Frees the key box, however this function returns
+	ON_SCOPE_EXIT
+	{
+		MapProperty->KeyProp->DestroyAndFreeValue(Key);
+	};
+
+	FOpResult Result = VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Key, MapProperty->KeyProp, KeyValue);
+	if (!Result.IsReturn())
+	{
+		return Result;
+	}
+
+	FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
+	bool bRemoved = false;
+	// Verse maps are insertion-ordered, so the remaining pairs must keep their order
+	FOpResult CloseResult = Context.Close([&NativeValue, Key, &bRemoved] {
+		bRemoved = NativeValue.RemovePair(Key, EMapRemoveOrder::PreserveOrder);
+	});
+	if (!CloseResult.IsReturn())
+	{
+		return CloseResult;
+	}
+
+	if (bRemoved)
+	{
+		// Removal shifts slots, so refs made earlier to this map's entries may now be stale
+		// This map ref and its parents are still valid
+		Context.BumpWriteEpoch();
+		for (VNativeRef* Parent = this; Parent; Parent = Parent->Base.Get().DynamicCast<VNativeRef>())
+		{
+			Parent->Epoch = Context.GetWriteEpoch();
+		}
+		NotifyPredictsWrite(Context);
+	}
+
+	return {FOpResult::Return};
+}
+
 VValue VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldName)
 {
 	void* Container;

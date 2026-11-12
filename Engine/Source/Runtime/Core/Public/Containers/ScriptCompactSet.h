@@ -116,6 +116,29 @@ public:
 		--this->NumElements;
 	}
 
+	void RemoveAtPreservingOrder(int32 Index, const FScriptCompactSetLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash, TFunctionRef<void (void*)> DestructItem)
+	{
+		check(IsValidIndex(Index));
+
+		void* Dst = GetData(Index, Layout);
+		DestructItem(Dst);
+
+		const int32 LastElementIndex = this->NumElements - 1;
+		if (Index < LastElementIndex)
+		{
+			// Memmove is fine here as our containers already only work if data is trivially relocatable
+			void* Src = GetData(Index + 1, Layout);
+			const int32 NumToMove = LastElementIndex - Index;
+			FMemory::Memmove(Dst, Src, (SIZE_T)NumToMove * Layout.Size);
+		}
+
+		--this->NumElements;
+
+		// Every shifted element's hash entry still refers to its old slot, so the table is
+		// rebuilt from scratch rather than patched
+		Rehash(Layout, GetKeyHash);
+	}
+
 	/**
 	 * Adds an uninitialized object to the set.
 	 * The set will need rehashing at some point after this call to make it valid.

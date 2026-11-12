@@ -307,6 +307,11 @@ public:
 	}
 #endif
 
+	void RemoveAtPreservingOrder(int32 Index, const FScriptMapLayout& Layout, TFunctionRef<uint32 (const void*)> GetKeyHash, TFunctionRef<void (void*)>DestructItem)
+	{
+		Pairs.RemoveAtPreservingOrder(Index, Layout.SetLayout, GetKeyHash, DestructItem);
+	}	
+
 	/**
 	 * Adds an uninitialized object to the map.
 	 * The map will need rehashing at some point after this call to make it valid.

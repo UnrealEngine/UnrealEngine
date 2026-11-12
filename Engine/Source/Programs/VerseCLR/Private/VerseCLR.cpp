@@ -351,6 +351,7 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
 #if WITH_VERSE_VM
         Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
 #endif
+        Verse::CVarEnableMapRemoval->Set(true, ECVF_SetByCommandline);
 
         // Always enable AutoRTFM for testing when its compile on.
         AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);

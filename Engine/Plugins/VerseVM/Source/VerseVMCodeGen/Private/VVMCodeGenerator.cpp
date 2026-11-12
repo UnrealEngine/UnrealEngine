@@ -498,6 +498,16 @@ AUTORTFM_DISABLE static CCodeResult EmitConcatenateMaps(
 	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::ConcatenateMaps, /*bCalleeYields*/ false);
 }
 
+AUTORTFM_DISABLE static CCodeResult EmitRemoveKey(
+	FOpEmitter& Emitter,
+	const FLocation& Location,
+	TArrayView<FValueOperand> Arguments,
+	const VIntrinsics& Intrinsics)
+{
+	checkSlow(Arguments.Num() == 2);
+	return EmitIntrinsicCall(Emitter, Location, Arguments, Intrinsics, &VIntrinsics::MapRemoveKey, /*bCalleeYields*/ false);
+}
+
 AUTORTFM_DISABLE static CCodeResult EmitWeakMapType(
 	FOpEmitter& Emitter,
 	const FLocation& Location,
@@ -2091,6 +2101,7 @@ public:
 				{        Config.InProgram._MapRefCallOp,         &EmitRefLookup},
 				{           Config.InProgram._MapLength,            &EmitLength},
 				{  Config.InProgram._MapConcatenateMaps,   &EmitConcatenateMaps},
+				{        Config.InProgram._MapRemoveKey,         &EmitRemoveKey},
 				{          Config.InProgram._ArrayAddOp,  &EmitBinaryOp<FOpAdd>},
 				{         Config.InProgram._ArrayLength,            &EmitLength},
 				{         Config.InProgram._ArrayCallOp,            &EmitLookup},

@@ -118,6 +118,8 @@ public:
 
 	void Add(FAllocationContext Context, VValue Key, VValue Value);
 
+	COREUOBJECT_API bool RemoveTransactionally(FAllocationContext Context, VValue Key);
+
 	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
 
 	COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);

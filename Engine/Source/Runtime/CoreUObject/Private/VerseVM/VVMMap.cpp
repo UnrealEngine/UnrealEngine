@@ -323,6 +323,60 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 	return {Slot, bReplacedExistingEntry};
 }
 
+bool VMapBase::RemoveTransactionally(FAllocationContext Context, VValue Key)
+{
+	FCellUniqueLock Lock(Mutex);
+
+	const uint32 KeyHash = GetTypeHash(Key);
+	uint32 Slot;
+	if (FindByHashWithSlot(Context, KeyHash, Key, &Slot).IsUninitialized())
+	{
+		return false; // Absent key is a no-op
+	}
+
+	// Snapshot for rollback
+	const uint32 OldCapacity = Capacity;
+	const uint32 OldNumElements = NumElements;
+	const TAux<PairType> OldData = Data.Get();
+	const TAux<SequenceType> OldSequenceData = SequenceData.Get();
+
+	// Rebuild into a fresh map, skipping the removed key
+	VMutableMap& Rebuilt = VMapBase::New<VMutableMap>(Context, NumElements);
+
+	const PairType* OldPairTable = GetPairTable();
+	const SequenceType* OldSequenceTable = GetSequenceTable();
+	for (uint32 I = 0, Last = NumElements; I != Last; ++I)
+	{
+		const PairType& Pair = OldPairTable[OldSequenceTable[I]];
+		VValue PairKey = Pair.Key.Get();
+		if (ECompares::Eq == VValue::Equal(Context, PairKey, Key, [](VValue, VValue) {}))
+		{
+			continue; // do not add the key-to-remove
+		}
+		Rebuilt.AddWithoutLocking(Context, GetTypeHash(PairKey), PairKey, Pair.Value.Get());
+	}
+
+	// re-set the two tables
+	Data.Set(Context, Rebuilt.Data.Get());
+	SequenceData.Set(Context, Rebuilt.SequenceData.Get());
+	Capacity = Rebuilt.Capacity;
+	NumElements = Rebuilt.NumElements;
+
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, OldCapacity, OldNumElements, OldData, OldSequenceData] {
+			FCellUniqueLock Lock(Mutex);
+			FRunningContext CurrentContext = FRunningContext(FRunningContextPromise());
+			Capacity = OldCapacity;
+			NumElements = OldNumElements;
+			Data.Set(CurrentContext, OldData);
+			SequenceData.Set(CurrentContext, OldSequenceData);
+		});
+	}
+
+	return true;
+}
+
 template <typename FunctionType>
 void VMapBase::ForEachImpl(FunctionType F)
 {

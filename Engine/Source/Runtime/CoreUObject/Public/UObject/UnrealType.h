@@ -4617,6 +4617,12 @@ private:
 	}
 };
 
+enum class EMapRemoveOrder : uint8
+{
+	AllowShuffle,   // Fast, remaining elements may be reordered
+	PreserveOrder   // Slower, Relative order of remaining elements is kept
+};
+
 /**
  * FScriptMapHelper: Pseudo dynamic map. Used to work with map properties in a sensible way.
  * Note that map can contain invalid entries some number of valid entries (i.e. Num() ) can
@@ -4997,8 +5003,9 @@ public:
 	 * Removes an element at the specified index, destroying it.
 	 *
 	 * @param InternalIndex The index of the element to remove.
+	 * @param RemoveOrder   Whether the remaining elements may be reordered.
 	 */
-	void RemoveAt(int32 InternalIndex, int32 Count = 1)
+	void RemoveAt(int32 InternalIndex, int32 Count = 1, EMapRemoveOrder RemoveOrder = EMapRemoveOrder::AllowShuffle)
 	{
 		check(Map->IsValidIndex(InternalIndex));
 
@@ -5027,7 +5034,14 @@ public:
 		// Last element will get swapped into current spot, so go in reverse so everything moves safely
 		for (int32 Index = InternalIndex + Count - 1; Index >= InternalIndex; --Index)
 		{
-			Map->RemoveAt(Index, MapLayout, GetHashKey, DestroyElement);
+			if (RemoveOrder == EMapRemoveOrder::PreserveOrder)
+			{
+				Map->RemoveAtPreservingOrder(Index, MapLayout, GetHashKey, DestroyElement);
+			}
+			else
+			{
+				Map->RemoveAt(Index, MapLayout, GetHashKey, DestroyElement);
+			}
 		}
 #else
 		DestructItems(InternalIndex, Count);
@@ -5038,6 +5052,23 @@ public:
 				Map->RemoveAt(LocalIndex, MapLayout);
 				--LocalCount;
 			}
+		}
+
+		if (RemoveOrder == EMapRemoveOrder::PreserveOrder)
+		{
+			// A sparse set leaves a hole that the next insertion reuses, which would place a
+			// new key before older ones. Rebuild so the remaining pairs are packed in order
+			FScriptMap Remaining;
+			Remaining.MoveAssign(*Map, MapLayout);
+			FScriptMapHelper RemainingHelper(KeyProp, ValueProp, &Remaining, MapLayout);
+			for (int32 Index = 0; Index < RemainingHelper.GetMaxIndex(); ++Index)
+			{
+				if (RemainingHelper.IsValidIndex(Index))
+				{
+					AddPair(RemainingHelper.GetKeyPtr(Index), RemainingHelper.GetValuePtr(Index));
+				}
+			}
+			RemainingHelper.EmptyValues();
 		}
 #endif
 	}
@@ -5316,7 +5347,7 @@ public:
 
 
 	/** Removes the key and its associated value from the map */
-	bool RemovePair(const void* KeyPtr)
+	bool RemovePair(const void* KeyPtr, EMapRemoveOrder RemoveOrder = EMapRemoveOrder::AllowShuffle)
 	{
 		FProperty* LocalKeyPropForCapture = KeyProp;
 		if (uint8* Entry = Map->FindValue(
@@ -5327,7 +5358,7 @@ public:
 		))
 		{
 			int32 Idx = (int32)((Entry - (uint8*)Map->GetData(0, MapLayout)) / MapLayout.SetLayout.Size);
-			RemoveAt(Idx);
+			RemoveAt(Idx, 1, RemoveOrder);
 			return true;
 		}
 		else

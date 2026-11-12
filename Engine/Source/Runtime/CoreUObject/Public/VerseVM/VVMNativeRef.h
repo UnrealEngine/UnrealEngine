@@ -52,6 +52,16 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	FOpResult Call(FAllocationContext Context, VValue Argument, bool bSet);
 
 	/**
+	 * Removes KeyValue from the native map this ref points at, keeping the remaining pairs in insertion order.
+	 * Returns FOpResult::Return whether or not the key was present; removing an absent key does nothing.
+	 * A removal invalidates existing refs to that map's elements, and marks the root field dirty if it is <predicts>.
+	 * If an error occurs while accessing the native map, generates a runtime error and then returns FOpResult::Error.
+	 * If KeyValue can't be converted to the map's key type, returns the non-Return result of that conversion.
+	 * Asserts if the property is not an FMapProperty; callers must guarantee the ref points to a map.
+	 */
+	FOpResult Remove(FAllocationContext Context, VValue KeyValue);
+
+	/**
 	 * Returns a freshly-allocated, VValue-based copy of the struct's field data.
 	 * If an error occurs while accessing the native struct, returns an uninitialized VValue.
 	 * Asserts if the property is not an FStructProperty; callers must guarantee the ref points to a struct containing a FieldName.

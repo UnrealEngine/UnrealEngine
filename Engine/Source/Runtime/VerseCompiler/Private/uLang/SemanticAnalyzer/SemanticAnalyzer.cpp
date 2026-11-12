@@ -67,6 +67,12 @@ bool AreVerseUnionsGloballyEnabled()
     return CVar != nullptr && CVar->GetBool();
 }
 
+bool IsMapRemovalEnabled()
+{
+    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableMapRemoval"));
+    return CVar != nullptr && CVar->GetBool();
+}
+
 template <typename T, typename U>
 void AssignMin(T& Left, U&& Right)
 {
@@ -1034,6 +1040,13 @@ public:
             return Result;
         }
 
+        SExprCtx WithIsMapRemoval(bool X) const
+        {
+            SExprCtx Result{*this};
+            Result.bIsMapRemoval = X;
+            return Result;
+        }
+
         SExprCtx AllowReturnFromLeadingStatementsAsSubexpressionOfReturn() const
         {
             // Allow returns in statements that are subexpressions of another return, but precede
@@ -1126,6 +1139,7 @@ public:
         bool bAllowExternalMacroCallInNonExternalRole{false};
         bool bAllowNonInvokedReferenceToOverloadedFunction{false};
         bool bOuterIsAssignmentLhs{false};
+        bool bIsMapRemoval{false};
 
     private:
         // we don't publicly provide this function because we have special handling for also resetting
@@ -15383,6 +15397,24 @@ private:
         {
             Set->SetOperand(Move(NewOperand));
         }
+
+        if (ExprCtx.bIsMapRemoval)
+        {
+            // `set M[K] : false` lowers its operand to a void-returning RemoveKey call. If it
+            // didn't (e.g. `set F[1] : false` calling a <decides> function), the target isn't
+            // assignable, so report it the same way `set F[1] = V` does
+            const CExprInvocation* Removal = AsNullable<CExprInvocation>(Set->Operand());
+            const CExprIdentifierFunction* RemovalCallee = Removal ? AsNullable<CExprIdentifierFunction>(Removal->GetCallee()) : nullptr;
+            if (!RemovalCallee || &RemovalCallee->_Function != _Program->_MapRemoveKey)
+            {
+                ValidateReferenceType(*Set->Operand());
+                Set->SetResultType(_Program->GetDefaultUnknownType());
+                return nullptr;
+            }
+            Set->SetResultType(&_Program->_voidType);
+            return nullptr;
+        }
+
         const CTypeBase* OperandType = ValidateReferenceType(*Set->Operand());
         if (!OperandType)
         {
@@ -16010,7 +16042,7 @@ private:
         // Analyze the invocation's callee subexpression.
         if (ExprArgs.AnalysisContext != EAnalysisContext::CalleeAlreadyAnalyzed)
         {
-            SExprCtx CalleeCtx = ExprCtx;
+            SExprCtx CalleeCtx = ExprCtx.WithIsMapRemoval(false);
             if (ExprCtx.ResultContext != ResultIsUsedAsAttribute)
             {
 #if WITH_VERSE_VM
@@ -16106,10 +16138,122 @@ private:
                 Move(Argument)));
             ArgumentArgs.AnalysisContext = EAnalysisContext::FirstTupleElementAlreadyAnalyzed;
 
-            Invocation->SetCallee(TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._OpNameCall, nullptr, nullptr, true));
-            if (TSPtr<CExpressionBase> NewCallee = AnalyzeExpressionAst(Invocation->GetCallee().AsRef(), ExprCtx.WithResultIsCalled()))
+            // construct RemoveKey() callee intrinsic
+            if (ExprCtx.bIsMapRemoval)
             {
-                Invocation->SetCallee(Move(NewCallee));
+                // Removal only applies to non-weak maps. `set SomeArray[0] : false`, removal
+                // from a `weak_map`, and removal from a property_changed_interface class's var
+                // all reach here and have to be rejected
+                const CMapType* RemovalMapType = DecayedCalleeType->GetNormalType().AsNullable<CMapType>();
+                if (!RemovalMapType)
+                {
+                    AppendGlitch(
+                        *Invocation,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("`set X[K] : false` removes a key from a map, but this is a value of type `%s`.",
+                            DecayedCalleeType->AsCode().AsCString()));
+                    return ReplaceNodeWithError(Invocation);
+                }
+                if (RemovalMapType->IsWeak())
+                {
+                    AppendGlitch(
+                        *Invocation,
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        CUTF8String("Removing a key from a `weak_map` is not supported."));
+                    return ReplaceNodeWithError(Invocation);
+                }
+                // Walk from the map down to the var it's stored in, through lookups (`M[K]`) and
+                // struct fields (`S.F`), since writing the changed map back writes every container
+                // on that path. Removing from a map stored anywhere in a `weak_map` (e.g.
+                // `set W[K][J] : false` or `set W[K].F[J] : false`) is rejected the same way
+                const CExpressionBase* RemovalMap = static_cast<const CExprMakeTuple&>(*Invocation->GetArgument()).GetSubExprs()[0];
+                const CExpressionBase* RemovalRoot = RemovalMap;
+                for (;;)
+                {
+                    if (const CExprInvocation* Subscript = AsSubscriptCall(RemovalRoot, *_Program))
+                    {
+                        const CMapType* ContainerType = AsNullable<CExprIdentifierFunction>(Subscript->GetCallee())
+                            ->_Function._Signature.GetParamType(0)->GetNormalType().GetReferenceValueType()->GetNormalType().AsNullable<CMapType>();
+                        if (ContainerType && ContainerType->IsWeak())
+                        {
+                            AppendGlitch(
+                                *Invocation,
+                                EDiagnostic::ErrSemantic_Unsupported,
+                                CUTF8String("Removing a key from a map stored in a `weak_map` is not supported."));
+                            return ReplaceNodeWithError(Invocation);
+                        }
+                        RemovalRoot = AsNullable<CExprMakeTuple>(Subscript->GetArgument())->GetSubExprs()[0];
+                        continue;
+                    }
+                    // A struct is a value, so writing one of its fields writes the struct too.
+                    // A class field is a separate object, so the walk stops there
+                    const CExpressionBase* FieldExpr = RemovalRoot;
+                    if (const CExprPointerToReference* Deref = AsNullable<CExprPointerToReference>(FieldExpr))
+                    {
+                        FieldExpr = Deref->Operand().Get();
+                    }
+                    const CExprIdentifierData* Field = AsNullable<CExprIdentifierData>(FieldExpr);
+                    if (!Field || !Field->Context())
+                    {
+                        break;
+                    }
+                    const CScope& FieldScope = Field->_DataDefinition._EnclosingScope;
+                    if (FieldScope.GetKind() != CScope::EKind::Class || !FieldScope.AsClass()->IsStruct())
+                    {
+                        break;
+                    }
+                    RemovalRoot = Field->Context().Get();
+                }
+                // Assignments to these vars call OnPropertyChangedFromVerse, but removal doesn't
+                // yet, so reject it rather than silently skip the notification
+                if (TSPtr<CExprIdentifierData> ChangedVar = FindPropertyInterfaceChangedVar(RemovalMap))
+                {
+                    AppendGlitch(
+                        *Invocation,
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        CUTF8String(
+                            "Removing a key from `%s` is not supported yet, because its class implements `property_changed_interface`.",
+                            ChangedVar->_DataDefinition.AsNameCString()));
+                    return ReplaceNodeWithError(Invocation);
+                }
+                // A var with custom accessors reads and writes through its <getter> and <setter>,
+                // which have no way to remove a key yet. Checking the root var found above rejects a
+                // map nested in such a var too (e.g. `set C.Data[1][2] : false` or `set C.S.F[1] : false`)
+                if (const CExprPointerToReference* RemovalDeref = AsNullable<CExprPointerToReference>(RemovalRoot))
+                {
+                    const CExprIdentifierData* AccessorVar = AsNullable<CExprIdentifierData>(RemovalDeref->Operand().Get());
+                    if (AccessorVar && AccessorVar->_DataDefinition._OptionalAccessors)
+                    {
+                        AppendGlitch(
+                            *Invocation,
+                            EDiagnostic::ErrSemantic_Unsupported,
+                            CUTF8String(
+                                "Removing a key from `%s` is not supported yet, because it has custom `<getter(...)>` and `<setter(...)>` accessors.",
+                                AccessorVar->_DataDefinition.AsNameCString()));
+                        return ReplaceNodeWithError(Invocation);
+                    }
+                }
+
+                SInstantiatedFunction InstRemoveKey = Instantiate(*_Program->_MapRemoveKey);
+                Invocation->SetCallee(TSRef<CExprIdentifierFunction>::New(
+                    *_Program->_MapRemoveKey,
+                    Move(InstRemoveKey._InstantiatedTypeVariables),
+                    InstRemoveKey._Type,
+                    nullptr,     // ConstructorNegativeReturnType
+                    nullptr,     // ConstructorCaptureScope
+                    nullptr,     // Context
+                    nullptr,     // Qualifier
+                    false));     // bSuperQualified
+                // Removing a key from a map is not failable
+                Invocation->_CallsiteBracketStyle = CExprInvocation::EBracketingStyle::Parentheses;
+            }
+            else
+            {
+                Invocation->SetCallee(TSRef<CExprIdentifierUnresolved>::New(_Program->_IntrinsicSymbols._OpNameCall, nullptr, nullptr, true));
+                if (TSPtr<CExpressionBase> NewCallee = AnalyzeExpressionAst(Invocation->GetCallee().AsRef(), ExprCtx.WithResultIsCalled()))
+                {
+                    Invocation->SetCallee(Move(NewCallee));
+                }
             }
             CalleeType = Invocation->GetCallee()->GetResultType(*_Program);
         }
@@ -16140,7 +16284,8 @@ private:
                   .WithAllowNonInvokedReferenceToOverloadedFunction(
                       ExprCtx.ResultContext == ResultIsUsedAsAttribute
                       && IsAccessorFunctionAttributeClass(TryGetFunctionReturnTypeClass(Invocation->GetCallee()))
-                  ),
+                  )
+                  .WithIsMapRemoval(false),
                 ArgumentArgs))
             {
                 Invocation->SetArgument(Move(NewArgument.AsRef()));
@@ -20144,6 +20289,50 @@ private:
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDefinition(CExprDefinition& DefinitionAst, const SExprCtx& ExprCtx)
     {
+        // Pattern match for 'set <invocation> : false'
+        if (auto SetExpr = AsNullable<CExprSet>(DefinitionAst.Element()))
+        {
+            if (const auto Invocation = AsNullable<CExprInvocation>(SetExpr->Operand()))
+            {
+                if (const auto Domain = AsNullable<CExprIdentifierUnresolved>(DefinitionAst.ValueDomain()))
+                {
+                    if (Invocation->_CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets
+                        && !DefinitionAst.Value() // do not want to match syntax ': false = <some_value>'
+                        // Deliberately matches the literal token `false` rather than anything
+                        // denoting the empty type, e.g. an alias. TODO: generalize if wanted
+                        && Domain->_Symbol == _LogicLitSym_False)
+                    {
+                        // Removal is still missing some cases, so it's off unless the
+                        // verse.EnableMapRemoval CVar turns it on (the test runners do)
+                        if (!IsMapRemovalEnabled())
+                        {
+                            AppendGlitch(
+                                DefinitionAst,
+                                EDiagnostic::ErrSemantic_Unimplemented,
+                                CUTF8String("Removing a key from a map with `set M[K] : false` is not available yet."));
+                            return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
+                        }
+                        // Analyze `set M[K]` so the map arrives as a reference and the argument tuple (map, key) gets built.
+                        TSPtr<CExpressionBase> Lhs = DefinitionAst.TakeElement();
+                        Lhs = AnalyzeInPlace(
+                            Lhs,
+                            &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
+                            ExprCtx.WithOuterIsAssignmentLhs(true)
+                                   .WithIsMapRemoval(true)
+                                   .With(InReferenceableContext),
+                            SExprArgs{});
+
+                        if (auto AnalyzedSet = AsNullable<CExprSet>(Lhs))
+                        {
+                            // return invocation instead of set expr since the IRGen for CExprSet requires result type of callee to be a reference
+                            return AnalyzedSet->TakeOperand();
+                        }
+                        return Lhs;
+                    }
+                }
+            }
+        }
+
         SDefinitionElementAnalysis ElementAnalysis = TryAnalyzeDefinitionLhs(DefinitionAst, /*bNameCanHaveAttributes=*/true);
 
         if (ElementAnalysis.AnalysisResult == EDefinitionElementAnalysisResult::Definition && ExprCtx.ResultContext != EResultContext::ResultIsUsedAsQualifier)
@@ -22443,9 +22632,15 @@ private:
         {
             return {};
         }
+        return FindPropertyInterfaceChangedVar(ExprSet->Operand());
+    }
 
+    // Given the target of a write, returns the root var if it belongs to a class that
+    // implements property_changed_interface
+    TSPtr<CExprIdentifierData> FindPropertyInterfaceChangedVar(const CExpressionBase* WriteTarget)
+    {
         // Walk down partial writes (Arr[I], Map[K], S.F) to the root var being written.
-        const CExpressionBase* It = ExprSet->Operand();
+        const CExpressionBase* It = WriteTarget;
         while (It)
         {
             It = RemoveSubscripts(It, *_Program);

@@ -21,6 +21,7 @@ public:
 	UFUNCTION(CustomThunk) static FGenericValueType GetValueByIndex(const TMap<FGenericKeyType,FGenericValueType>& Map, int64 Index);
 	UFUNCTION(CustomThunk) static void Add(const TMap<FGenericKeyType, FGenericValueType>& Map, const FGenericKeyType& Key, const FGenericValueType& Value);
 	UFUNCTION(CustomThunk) static void Move(TMap<FGenericKeyType, FGenericValueType>& Dest, const TMap<FGenericKeyType, FGenericValueType>& Src);
+	UFUNCTION(CustomThunk) static void Remove(const TMap<FGenericKeyType, FGenericValueType>& Map, const FGenericKeyType& Key);
 
 	DECLARE_FUNCTION(execLength);
 	DECLARE_FUNCTION(execInitMap);
@@ -30,4 +31,5 @@ public:
 	DECLARE_FUNCTION(execGetValueByIndex);
 	DECLARE_FUNCTION(execAdd);
 	DECLARE_FUNCTION(execMove);
+	DECLARE_FUNCTION(execRemove);
 };

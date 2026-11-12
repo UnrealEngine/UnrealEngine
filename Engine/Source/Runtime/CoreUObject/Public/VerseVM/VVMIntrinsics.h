@@ -32,6 +32,7 @@ struct AUTORTFM_DISABLE VIntrinsics : VCell
 	TWriteBarrier<VFunction> FloatToBits;
 	TWriteBarrier<VFunction> IntBitsToFloat;
 	TWriteBarrier<VFunction> ConcatenateMaps;
+	TWriteBarrier<VFunction> MapRemoveKey;
 	TWriteBarrier<VFunction> WeakMapType;
 	TWriteBarrier<VFunction> FitsInPlayerMap;
 	TWriteBarrier<VFunction> MakePersistentMap;
@@ -65,6 +66,7 @@ private:
 	COREUOBJECT_API static FNativeCallResult FloatToBitsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult IntBitsToFloatImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult ConcatenateMapsImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FNativeCallResult MapRemoveKeyImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult WeakMapTypeImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult FitsInPlayerMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments);
