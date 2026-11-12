@@ -117,6 +117,7 @@ void FExtrudePolygonSpec::Define()
 					StaticMesh = StaticMeshComponent->GetStaticMesh();
 				}
 				// Removing PolygonMesh Actor
+				GEditor->SelectActor(PolygonMesh, false, true);
 				World->EditorDestroyActor(PolygonMesh, false);
 			}
 			// Cleaning up temporary Static Mesh that doesn't get removed by removing the Actor
