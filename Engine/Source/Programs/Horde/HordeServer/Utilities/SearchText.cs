@@ -100,7 +100,7 @@ namespace HordeServer.Logs
 		/// <param name="buffer">The buffer to search</param>
 		/// <param name="offset">Starting offset for the search</param>
 		/// <param name="text">The text to search for</param>
-		/// <returns>Offset of the next occurence, or -1</returns>
+		/// <returns>Offset of the next occurrence, or -1</returns>
 		public static int FindNextOcurrence(ReadOnlySpan<byte> buffer, int offset, SearchText text)
 		{
 			while (offset + text._searchBytes.Length <= buffer.Length)
@@ -164,7 +164,7 @@ namespace HordeServer.Logs
 		/// <param name="buffer">The buffer to search</param>
 		/// <param name="offset">Starting offset for the search</param>
 		/// <param name="text">The text to search for</param>
-		/// <returns>Offset of the next occurence, or -1</returns>
+		/// <returns>Offset of the next occurrence, or -1</returns>
 		public static int FindNextOcurrence(this ReadOnlySpan<byte> buffer, int offset, SearchText text)
 		{
 			return SearchText.FindNextOcurrence(buffer, offset, text);
