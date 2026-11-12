@@ -261,6 +261,19 @@ true on the deferred and desktop renderers, where a compute or frame-critical fa
 is true when the pipeline was not created because it exceeds a device limit (its workgroup size); `tier` is the renderer the
 RHI runs (`forward`, `deferred` or `desktop`). On deferred, which runs the mobile renderer's kernels, forward has the same limit,
 so such a compute failure is only logged unless the kernel is frame-critical; from desktop it still reloads.
+`ueOnWebGPUOutOfMemory(device)`: the RHI calls it just before it stops on a graphics out-of-memory error (`device` is `page` or
+`engine`); after a deferred or desktop start the page records this tab's forward fallback, as for a lost device, so the
+player's reload starts forward and says why (`PAGE GPU_FALLBACK gpu-oom-forward`; a harness run records only with `?gpufallback=1`).
+The RHI calls it on the browser main thread (a Worker has no page hooks) and before the stop's line is printed (after that line
+nothing is recorded); the page records only for an explicit upper-tier start argument (`-WebGPUSM5`, or `-WebGPUMobileDeferred`
+without `-WebGPUNoMobileDeferred`), so a start without tier arguments records nothing.
+After this tab's forward fallback from an out-of-memory stop, a -WebGPUSM5 from outside the page's renderer pick (a link's
+?args= on a stage whose ue-query-args is all, the staged command line, the page's ue-args settings, window.ueExtraArgs or a
+staged wasm-bench.js) still reaches the engine, and outside a Linux browser the RHI lets it win over the pick's -WebGPUNoSM5:
+that start runs the desktop renderer again where the GPU and the build have it (otherwise forward), the first start after the
+fallback still shows the toast that the game now runs on the forward renderer (later starts show none), and an out-of-memory
+stop there records nothing, because the tab has fallen back already. An outside -WebGPUMobileDeferred does not do this: the
+pick's -WebGPUNoMobileDeferred wins over it.
 
 ## Page hooks a game may use
 

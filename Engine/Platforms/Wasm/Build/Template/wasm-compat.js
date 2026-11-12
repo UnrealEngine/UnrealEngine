@@ -751,8 +751,8 @@ window.ueCompat = (() => {
   // Storage keys of this project's page (two projects on one host keep their own choices)
   const storageKey = (name) => 'ue.' + ((document.querySelector('meta[name=ue-project]') || {}).content || 'game') + '.' + name;
   // This tab fell back to the forward renderer after a GPU failure on the deferred or desktop one (wasm-play.js
-  // ueOnWebGPUPipelineFailed and ueOnWebGPUDeviceLost, sessionStorage for this tab only): the pick follows it, whatever the menu
-  // or the link asks, so it cannot loop
+  // ueOnWebGPUPipelineFailed, ueOnWebGPUDeviceLost and ueOnWebGPUOutOfMemory, sessionStorage for this tab only): the pick
+  // follows it, whatever the menu or the link asks, so it cannot loop
   function gpuFallback() {
     try { return JSON.parse(sessionStorage.getItem(storageKey('gpuFallback')) || 'null'); } catch (e) { return null; }
   }
@@ -763,7 +763,8 @@ window.ueCompat = (() => {
     return choice;
   }
   // This tab's GPU fallback, as a pick's reason
-  const fallbackWhy = (fell) => 'switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')';
+  const fallbackWhy = (fell) => 'switched to the forward renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : fell.why === 'gpu-out-of-memory' ? 'the graphics device ran out of memory'
+    : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')';
   // An explicit tier choice (?tier= or the game menu) resolved to the tier that runs, for both the player's pick (pickTier) and a
   // harness start (harnessTierArgs). The rules apply in order and each one that lowers the tier adds its reason: this tab's GPU
   // fallback; the desktop tier missing from the stage or the texture set ("@nodesktop", stageHas), or the GPU short of it

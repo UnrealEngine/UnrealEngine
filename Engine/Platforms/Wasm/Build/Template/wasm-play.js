@@ -377,10 +377,12 @@ window.addEventListener('ue-error', (event) => {
   if (d.kind && d.kind !== 'page') failKind(d.kind, d.message);
 });
 // Lines that name a failure the player should hear about. A printed line opens the out-of-memory card only when it is a stop:
-// "Ran out of memory" (the platform's, the RHI's and the graphics device's stops) or TraceLog's "OOM allocating <n> bytes" at
-// the start of a line, after one or two "Fatal error: " or "HARNESS ABORT " (the fatal output device's lines, which the error
-// stream can print twice), after the fatal line's "[File:...] [Line: n]" and its line break, or after LogMemory's or
-// LogTrace's fatal prefix; and Emscripten's "Cannot enlarge memory" and its "Aborted(OOM)". A line that only carries the text
+// "Ran out of memory" (the line every out-of-memory stop prints: the platform's sized stop, the RHI's stop after a buffer mapped
+// at creation fails, and the graphics device's out-of-memory stop, which comes with the RHI change that calls
+// ueOnWebGPUOutOfMemory) or TraceLog's "OOM allocating <n> bytes" at the start of a line, after one or two "Fatal error: " or
+// "HARNESS ABORT " (the fatal output device's lines, which the error stream can print twice), after the fatal line's
+// "[File:...] [Line: n]" and its line break, or after LogMemory's or LogTrace's fatal prefix; and Emscripten's "Cannot
+// enlarge memory" and its "Aborted(OOM)". A line that only carries the text
 // (a WebGPU error the RHI or the bindings print with the browser's "Out of memory", "Freeing ... to handle out of memory")
 // opens no card. An abort's message keeps the whole pattern (fail)
 function classifyLine(t) {
@@ -437,6 +439,9 @@ function showToast() {
 //   the error card; after a deferred or desktop start it also keeps this tab on the forward renderer, so the player's reload
 //   starts forward) or reload (the page reloads, on the forward renderer after a deferred or desktop start; a
 //   second loss within a minute, a harness run, or a page that cannot keep the marker stops on the card)
+// - a graphics device out of memory (an uncaptured GPUOutOfMemoryError): the RHI calls ueOnWebGPUOutOfMemory just before its
+//   out-of-memory stop, whose card follows; after a deferred or desktop start the hook keeps this tab on the forward renderer,
+//   as a lost device's stop does (recordGpuFallback), so the player's reload starts forward
 // The next load says what happened in a toast after the cover lifts
 const gpuFallbackKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuFallback';
 const gpuRestartKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuRestart';
@@ -450,6 +455,7 @@ var recovering = false;   // a reload is under way: later errors are this failur
   else if (restart === 'pipeline-deferred') toast("Switched to the forward renderer: this GPU couldn't run the deferred one.");
   else if (restart === 'device-lost-mobile' || restart === 'device-lost-forward') toast('The graphics device was lost, so the game restarted on the forward renderer.');
   else if (restart === 'device-lost') toast('The graphics device was lost, so the game restarted.');
+  else if (restart === 'gpu-oom-forward') toast('The graphics device ran out of memory, so the game now runs on the forward renderer.');
 })();
 function restartPage(marker, fallback, line) {
   try {
@@ -524,25 +530,36 @@ window.ueOnWebGPUPipelineFailed = (kind, entry, message, fallback, limit, rhiTie
     fail("This GPU can't run " + game + ': it could not build ' + critical.what + ' (' + (entry || kind) + ').' + (test ? ' [test]' : ''), 'gpu');
   }
 };
+// A GPU stop on the deferred or desktop renderer (a lost device's stop, a graphics device out of memory): this tab's next start
+// takes the forward renderer (wasm-compat.js gpuFallback), so the player's reload does not start the failing renderer again,
+// and the restart marker makes that start say why in a toast. Only for a start with an explicit upper-tier argument: a start
+// without one runs whatever the RHI picks. The hooks get no tier from the RHI: the RHI's tier line is printed on the game
+// thread and never passes through print. Nothing on forward, after this tab's fallback, while the page reloads, after it
+// stopped or ended, or on a harness run unless the link asks with ?gpufallback=1. Prints PAGE GPU_FALLBACK when it records
+function recordGpuFallback(why, marker, extra) {
+  const from = runningTier();
+  if (from === 'forward' || fellBack() || recovering || failed || coverState === 'ended') return false;
+  if (harness && query.get('gpufallback') !== '1') return false;
+  const args = (window.Module && window.Module.arguments) || [];
+  // (the RHI's precedence: -WebGPUSM5 wins over -WebGPUNoSM5, except in a Linux browser, where -WebGPUNoSM5 wins and
+  // runningTier() gives the mobile tier; -WebGPUNoMobileDeferred wins over -WebGPUMobileDeferred)
+  const upperArg = args.includes('-WebGPUSM5')
+    || (args.includes('-WebGPUMobileDeferred') && !args.includes('-WebGPUNoMobileDeferred'));
+  if (!upperArg) return false;
+  try { sessionStorage.setItem(gpuFallbackKey, JSON.stringify({ why, from, at: Date.now(), ...extra })); sessionStorage.setItem(gpuRestartKey, marker); } catch (e) { return false; }   // storage off
+  console.log('PAGE GPU_FALLBACK ' + marker + ' (from ' + from + ')');
+  return true;
+}
 window.ueOnWebGPUDeviceLost = (reason, message) => {
   const why = String(reason || 'unknown') + ': ' + String(message || '');
   console.log('PAGE DEVICE_LOST ' + why.slice(0, 300));
   // a lost device on the deferred or desktop renderer: this tab's next start takes the forward renderer, whether the page
   // reloads by itself (ue-device-lost reload) or the player reloads after the stop card (the default), so a reload does not
-  // start the failing renderer again. A loss on forward records nothing, as before
+  // start the failing renderer again. A loss on forward records nothing, as before. The reload path deliberately keeps
+  // runningTier(), the highest cooked tier
   const from = runningTier();
   const upper = from !== 'forward' && !fellBack();
-  // The stop path's record needs an explicit upper-tier argument: a start without one runs whatever the RHI picks. This hook gets
-  // no tier from the RHI: the RHI's tier line is printed on the game thread and never passes through print. The reload path
-  // deliberately keeps runningTier(), the highest cooked tier
-  const args = (window.Module && window.Module.arguments) || [];
-  // (the RHI's precedence: -WebGPUSM5 wins over -WebGPUNoSM5, -WebGPUNoMobileDeferred over -WebGPUMobileDeferred)
-  const upperArg = args.includes('-WebGPUSM5')
-    || (args.includes('-WebGPUMobileDeferred') && !args.includes('-WebGPUNoMobileDeferred'));
-  if (upper && upperArg && !harness && !recovering && !failed && coverState !== 'ended') {
-    // the restart marker too, so the next start in the tab says it runs forward because the device was lost (a toast)
-    try { sessionStorage.setItem(gpuFallbackKey, JSON.stringify({ why: 'device-lost', from, at: Date.now() })); sessionStorage.setItem(gpuRestartKey, 'device-lost-forward'); } catch (e) { /* storage off */ }
-  }
+  recordGpuFallback('device-lost', 'device-lost-forward');
   if (pageMeta('ue-device-lost', 'stop') !== 'reload' || harness || failed || recovering || coverState === 'ended') return false;
   const lastKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLostAt';
   let last = 0;
@@ -550,6 +567,12 @@ window.ueOnWebGPUDeviceLost = (reason, message) => {
   if (Date.now() - last < 60000) return false;   // twice in a minute: the card
   return restartPage(upper ? 'device-lost-forward' : 'device-lost', upper ? { why: 'device-lost', from, at: Date.now() } : null,
     'PAGE DEVICE_LOST reload' + (upper ? ' on the forward renderer (from ' + from + ')' : ''));
+};
+// A graphics device out of memory (an uncaptured GPUOutOfMemoryError): the RHI calls this on the browser main thread just before
+// its out-of-memory stop, with device 'page' (the page's device) or 'engine' (a device the engine made). The stop and its card
+// follow, so the hook only records (recordGpuFallback); its return value is not read
+window.ueOnWebGPUOutOfMemory = (device) => {
+  recordGpuFallback('gpu-out-of-memory', 'gpu-oom-forward', { device: device === 'engine' ? 'engine' : 'page' });
 };
 
 // The start-up steps, in order; the loader sets each one's state ('active', 'done', 'warn') and a detail line
