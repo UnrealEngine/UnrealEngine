@@ -104,7 +104,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
-	/** Sub-passes applied to this layer's input before it is merged into the composite stack. */
+	/** Process this layer's image during post-processing, before merging it into the composite. These passes are available on all layer types. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite",
 		meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;

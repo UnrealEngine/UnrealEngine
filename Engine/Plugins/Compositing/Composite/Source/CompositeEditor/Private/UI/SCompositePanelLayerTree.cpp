@@ -39,6 +39,7 @@
 #include "Styling/ToolBarStyle.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -414,7 +415,7 @@ private:
 
 			if (UCompositePassBase* CompositePass = InItem->GetCompositePass())
 			{
-				OutStrings.Add(CompositePass->GetDisplayName());
+				OutStrings.Add(CompositePass->GetDisplayName().IsEmpty() ? CompositePass->GetName() : CompositePass->GetDisplayName());
 				OutStrings.Add(CompositePass->GetClass()->GetDisplayNameText().ToString());
 			}
 		}));
@@ -673,6 +674,14 @@ public:
            .OnAcceptDrop(this, &SCompositePanelLayerTreeItemRow::HandleAcceptDrop);
 		
 		SMultiColumnTableRow::Construct(Args, InOwnerTable);
+
+		if (TreeItem->IsPassListHeaderItem())
+		{
+			if (const FProperty* PassListProperty = TreeItem->GetPassListProperty())
+			{
+				SetToolTipText(PassListProperty->GetToolTipText());
+			}
+		}
 	}
 
 	/** Sets the name text block to be in edit mode for this row widget */
@@ -717,15 +726,11 @@ private:
 		const FText Label = bMediaHeader
 			? LOCTEXT("MediaPassesHeader", "Media Passes")
 			: LOCTEXT("LayerPassesHeader", "Layer Passes");
-		const FText ToolTip = bMediaHeader
-			? LOCTEXT("MediaPassesHeaderToolTip", "Passes below this header are the plate's media passes. Drop passes here to move them into the media passes.")
-			: LOCTEXT("LayerPassesHeaderToolTip", "Passes below this header are the plate's layer passes. Drop passes here to move them into the layer passes.");
 
 		// Same spacing as a pass row's name column: indent, then the 16px icon slot and its 6px gap, then the label
 		constexpr float IconSlotWidth = 16.0f + 6.0f;
 		constexpr float LabelGap = 4.0f;
 		return SNew(SHorizontalBox)
-			.ToolTipText(ToolTip)
 
 			+SHorizontalBox::Slot()
 			.AutoWidth()
@@ -1614,7 +1619,7 @@ TSharedPtr<ICompositePassListOwner> SCompositePanelLayerTree::FCompositeActorTre
 
 FProperty* SCompositePanelLayerTree::FCompositeActorTreeItem::GetPassListProperty() const
 {
-	return bMediaPass
+	return bMediaPass || IsMediaSeparatorItem()
 		? FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses))
 		: FindFProperty<FProperty>(UCompositeLayerBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, LayerPasses));
 }
@@ -3774,10 +3779,26 @@ void SCompositePanelLayerTree::OnObjectReplaced(const TMap<UObject*, UObject*>& 
 				if (UCompositeLayerBase* NewLayer = Cast<UCompositeLayerBase>(Pair.Value)) { CollapsedLayerItems.Add(NewLayer); }
 			}
 		}
-		TArray<UObject*> Selection = GetSelectedObjects();
-		for (UObject*& SelectedObject : Selection)
+		TArray<UObject*> Selection;
+		for (const FCompositeActorTreeItemPtr& SelectedItem : TreeView->GetSelectedItems())
 		{
-			if (UObject* const* Replacement = Tuples.Find(SelectedObject)) { SelectedObject = *Replacement; }
+			if (!SelectedItem.IsValid() || SelectedItem->IsPassListHeaderItem())
+			{
+				continue;
+			}
+
+			// Reinstancing can invalidate normal weak access before announcing the replacement.
+			UObject* SelectedObject = SelectedItem->IsPassItem() ? SelectedItem->Pass.GetEvenIfUnreachable()
+				: SelectedItem->IsLayerItem() ? SelectedItem->Layer.GetEvenIfUnreachable()
+				: static_cast<UObject*>(SelectedItem->CompositeActor.GetEvenIfUnreachable());
+			if (UObject* const* Replacement = Tuples.Find(SelectedObject))
+			{
+				SelectedObject = *Replacement;
+			}
+			if (IsValid(SelectedObject))
+			{
+				Selection.AddUnique(SelectedObject);
+			}
 		}
 		FillCompositeActorTree();
 		SelectObjects(Selection, /* bRevealSelection */ false);
@@ -3881,16 +3902,17 @@ bool SCompositePanelLayerTree::CopySelectedItemsToClipboard()
 		}
 	}
 
-	if (!ObjectsToCopy.IsEmpty())
-	{
-		// A new copy supersedes any earlier cut, so its paste must not move mesh ownership.
-		CompositePanelLayerTree::GetPendingCut().Reset();
-	}
-
 	// A pass shown on two rows is copied once
 	TArray<UObject*> DistinctObjectsToCopy;
 	for (UObject* Object : ObjectsToCopy) { DistinctObjectsToCopy.AddUnique(Object); }
-	return Composite::PassMenuUtils::CopyObjectsToClipboard(DistinctObjectsToCopy);
+	if (!Composite::PassMenuUtils::CopyObjectsToClipboard(DistinctObjectsToCopy))
+	{
+		return false;
+	}
+
+	// Only a successful copy supersedes the previous cut's mesh ownership transfer.
+	CompositePanelLayerTree::GetPendingCut().Reset();
+	return true;
 }
 
 bool SCompositePanelLayerTree::CanCopySelectedItems()
