@@ -155,7 +155,7 @@ bool FTmvMediaTranscodeEditorSubsystemSubmitTest::RunTest(const FString& Paramet
 	}
 
 	// Jobs accepted here read a missing input, so they fail to start.
-	AddExpectedErrorPlain(TEXT("Failed to validate"), EAutomationExpectedErrorFlags::Contains, -1);
+	AddExpectedErrorPlain(TEXT("Media source failed validation"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedErrorPlain(TEXT("Failed to create a media source"), EAutomationExpectedErrorFlags::Contains, -1);
 	AddExpectedErrorPlain(TEXT("failed to start"), EAutomationExpectedErrorFlags::Contains, -1);
 
