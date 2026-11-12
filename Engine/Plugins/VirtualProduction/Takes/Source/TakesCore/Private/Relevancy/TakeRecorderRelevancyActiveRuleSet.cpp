@@ -6,7 +6,6 @@
 #include "Engine/World.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Relevancy/TakeRecorderRelevancyBatch.h"
 #include "Relevancy/TakeRecorderRelevancyContext.h"
 #include "Relevancy/TakeRecorderRelevancyCoverage.h"
@@ -15,6 +14,7 @@
 #include "TakesCoreLog.h"
 #include "Templates/Casts.h"
 #include "Templates/UnrealTemplate.h"
+#include "Trace/TakesCoreTracing.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectBaseUtility.h"
@@ -63,6 +63,7 @@ FTakeRecorderRelevancyActiveRuleSet::~FTakeRecorderRelevancyActiveRuleSet()
 
 void FTakeRecorderRelevancyActiveRuleSet::Activate(UWorld& InWorld, const FTakeRecorderRelevancyRuleSet& InRuleSet, TConstArrayView<const UClass*> InCandidateClasses)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyActiveRuleSet::Activate);
 	checkf(!bAnyEvaluatorValid && !bUnresolved && Evaluators.IsEmpty() && AdmittedMask.IsEmpty(), TEXT("A relevancy rule set must be deactivated before it is activated again."));
 #if WITH_EDITOR
 	check(!ObjectsReplacedHandle.IsValid());
@@ -269,6 +270,7 @@ void FTakeRecorderRelevancyActiveRuleSet::ReserveCandidates(int32 InNumCandidate
 
 bool FTakeRecorderRelevancyActiveRuleSet::Evaluate(UWorld& InWorld, TConstArrayView<UObject*> InObjects, const TBitArray<>& InPendingRemovalMask)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyActiveRuleSet::Evaluate);
 	const int32 NumCandidates = InObjects.Num();
 	check(AdmittedMask.Num() == NumCandidates);
 	check(PreviousRelevantMask.Num() == NumCandidates);
@@ -322,7 +324,7 @@ bool FTakeRecorderRelevancyActiveRuleSet::Evaluate(UWorld& InWorld, TConstArrayV
 #endif // WITH_EDITOR
 
 			Batch.State = Entry.State.Get();
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(Evaluator->GetClass()->GetFName());
+			UE_SCOPED_TAKESCORE_TRACE_TEXT(Evaluator->GetClass()->GetFName());
 			if (Entry.PartialClasses.IsEmpty())
 			{
 				Evaluator->Evaluate(Batch, WorkingRelevantMask);
@@ -366,6 +368,7 @@ bool FTakeRecorderRelevancyActiveRuleSet::Evaluate(UWorld& InWorld, TConstArrayV
 #if WITH_EDITOR
 void FTakeRecorderRelevancyActiveRuleSet::HandleObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyActiveRuleSet::HandleObjectsReplaced);
 	UWorld* ActiveWorld = World.Get();
 	if (!ActiveWorld)
 	{
@@ -406,6 +409,7 @@ void FTakeRecorderRelevancyActiveRuleSet::HandleObjectsReplaced(const TMap<UObje
 
 void FTakeRecorderRelevancyActiveRuleSet::ResyncReplacedEvaluators(TConstArrayView<UObject*> InObjects)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyActiveRuleSet::ResyncReplacedEvaluators);
 	// Cleared first, so an evaluator replaced again during the loop is resynced at the next evaluation.
 	bAnyNeedsCandidateResync = false;
 

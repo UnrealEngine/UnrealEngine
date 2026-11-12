@@ -3,7 +3,7 @@
 #include "Relevancy/ObjectKeySet.h"
 
 #include "Math/UnrealMathUtility.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Trace/TakesCoreTracing.h"
 
 namespace UE::TakesCore
 {
@@ -67,7 +67,7 @@ bool FObjectKeySet::NeedsReclaim() const
 
 void FObjectKeySet::Reclaim()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TakeRecorderRelevancy_ReclaimKeys);
+	UE_SCOPED_TAKESCORE_TRACE(FObjectKeySet::Reclaim);
 
 	if (Keys.IsEmpty())
 	{

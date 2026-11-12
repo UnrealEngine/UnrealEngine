@@ -12,11 +12,11 @@
 #include "Math/Color.h"
 #include "Misc/Optional.h"
 #include "ProfilingDebugging/CountersTrace.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSet.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSetActor.h"
 #include "TakesCoreLog.h"
 #include "Templates/Casts.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectBaseUtility.h"
 
@@ -165,7 +165,7 @@ TArray<AActor*> FTakeRecorderWorldActorsRelevancyMonitor::Initialize(
 	const TSet<TSubclassOf<AActor>>& InExcludeActorClasses,
 	ETakeRecorderRelevancyCandidateFlags InCandidateFlags)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TakeRecorderRelevancy_Initialize);
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::Initialize);
 
 	if (!InitializeRuleSets(InWorld, InRuleSets))
 	{
@@ -218,9 +218,8 @@ TArray<AActor*> FTakeRecorderWorldActorsRelevancyMonitor::Initialize(
 
 void FTakeRecorderWorldActorsRelevancyMonitor::Update()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::Update);
 	FTakeRecorderRelevancyMonitor::Update();
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(TakeRecorderRelevancy_SweepKeys);
 
 	PendingSpawnKeys.Sweep(Private::KeySweepBudgetPerUpdate);
 	SpawnedActorKeys.Sweep(Private::KeySweepBudgetPerUpdate);
@@ -260,6 +259,7 @@ void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorPreSpawn(AActor* InAct
 
 void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorRegistered(AActor* InActor)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::HandleActorRegistered);
 	UE_LOGF(LogTakesCore, VeryVerbose, "Relevancy monitor: actor registered: %ls", *GetNameSafe(InActor));
 
 	// A spawning actor registers its components before its construction scripts run and its final transform is applied.
@@ -277,6 +277,7 @@ void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorRegistered(AActor* InA
 
 void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorSpawned(AActor* InActor)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::HandleActorSpawned);
 	// Only spawns observed from their start count; any other actor is already a candidate or rejected by class. This relies on
 	// the engine's default of broadcasting the spawn once FinishSpawning has run, so the actor arrives fully constructed. With
 	// s.DelayOnActorSpawnedUntilFinishedSpawning off the broadcast comes early and a deferred spawn is evaluated before its
@@ -291,6 +292,7 @@ void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorSpawned(AActor* InActo
 
 void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorUnregistered(AActor* InActor)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::HandleActorUnregistered);
 	UE_LOGF(LogTakesCore, VeryVerbose, "Relevancy monitor: actor unregistered: %ls", *GetNameSafe(InActor));
 
 	if (!InActor)
@@ -304,6 +306,7 @@ void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorUnregistered(AActor* I
 
 void FTakeRecorderWorldActorsRelevancyMonitor::HandleActorDestroyed(AActor* InActor)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::HandleActorDestroyed);
 	const FObjectKey ActorKey(InActor);
 	PendingSpawnKeys.Remove(ActorKey);
 	SpawnedActorKeys.Remove(ActorKey);
@@ -327,6 +330,8 @@ bool FTakeRecorderWorldActorsRelevancyMonitor::IsAdmittedByFlags(FObjectKey InAc
 
 void FTakeRecorderWorldActorsRelevancyMonitor::OnDebugDrawRelevantActors(UCanvas* InCanvas, APlayerController* InPlayerController)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(FTakeRecorderWorldActorsRelevancyMonitor::OnDebugDrawRelevantActors);
+
 	UWorld* ActiveWorld = GetMonitoredWorld().Get();
 	if (!ActiveWorld)
 	{

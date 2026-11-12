@@ -7,13 +7,13 @@
 #include "Engine/World.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Relevancy/TakeRecorderRelevancyActiveRuleSet.h"
 #include "Relevancy/TakeRecorderRelevancyContext.h"
 #include "Relevancy/TakeRecorderRelevancyEvaluator.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSet.h"
 #include "TakesCoreLog.h"
 #include "Templates/UnrealTemplate.h"
+#include "Trace/TakesCoreTracing.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectBaseUtility.h"
 
@@ -48,7 +48,7 @@ FTakeRecorderRelevancyMonitor::~FTakeRecorderRelevancyMonitor()
 
 void FTakeRecorderRelevancyMonitor::Update()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TakeRecorderRelevancy_Update);
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::Update);
 	check(IsInGameThread());
 	check(MutationLockDepth == 0);
 
@@ -102,6 +102,7 @@ void FTakeRecorderRelevancyMonitor::VisitEvaluators(TSubclassOf<UTakeRecorderRel
 
 bool FTakeRecorderRelevancyMonitor::InitializeRuleSets(UWorld& InWorld, TConstArrayView<FTakeRecorderRelevancyRuleSet> InRuleSets)
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::InitializeRuleSets);
 	check(IsInGameThread());
 
 	if (!ensureMsgf(State == EState::Uninitialized, TEXT("A relevancy monitor can only be initialized once.")))
@@ -194,6 +195,7 @@ void FTakeRecorderRelevancyMonitor::RemoveCandidate(FObjectKey InCandidateKey, E
 
 TArray<UObject*> FTakeRecorderRelevancyMonitor::EvaluateInitialCandidates()
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::EvaluateInitialCandidates);
 	check(IsInGameThread());
 	check(MutationLockDepth == 0);
 
@@ -428,6 +430,7 @@ void FTakeRecorderRelevancyMonitor::ResolveAbsentCandidates()
 
 void FTakeRecorderRelevancyMonitor::EvaluateCandidates()
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::EvaluateCandidates);
 	UWorld* MonitorWorld = World.Get();
 	if (!MonitorWorld)
 	{
@@ -515,6 +518,7 @@ void FTakeRecorderRelevancyMonitor::EvaluateCandidates()
 
 void FTakeRecorderRelevancyMonitor::DispatchPendingChanges()
 {
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::DispatchPendingChanges);
 	TGuardValue<int32> MutationLock(MutationLockDepth, MutationLockDepth + 1);
 
 	// Handlers cannot add transitions, only cancel them, so the count is fixed.
@@ -554,6 +558,8 @@ void FTakeRecorderRelevancyMonitor::DrainDeferredOperations()
 	{
 		return;
 	}
+
+	UE_SCOPED_TAKESCORE_TRACE(FTakeRecorderRelevancyMonitor::DrainDeferredOperations);
 
 	TGuardValue<bool> DrainingGuard(bIsDraining, true);
 

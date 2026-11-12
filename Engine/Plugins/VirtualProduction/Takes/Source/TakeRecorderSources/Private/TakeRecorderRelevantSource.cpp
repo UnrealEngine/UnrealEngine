@@ -15,7 +15,6 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Relevancy/TakeRecorderRelevancyEvaluator.h"
 #include "Relevancy/TakeRecorderRelevancyMonitor.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSet.h"
@@ -24,6 +23,7 @@
 #include "TakesCoreLog.h"
 #include "TakesUtils.h"
 #include "Templates/Casts.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -167,6 +167,7 @@ void UTakeRecorderRelevantSource::PreRemove()
 
 TArray<UTakeRecorderSource*> UTakeRecorderRelevantSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantSource::PreRecording);
 	SourceSet.Reset();
 
 	UnbindEndFrame();
@@ -196,7 +197,7 @@ void UTakeRecorderRelevantSource::StartRecording(const FTimecode& InSectionStart
 
 void UTakeRecorderRelevantSource::TickRecording(const FQualifiedFrameTime& CurrentSequenceTime)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UTakeRecorderRelevantSource::TickRecording);
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantSource::TickRecording);
 
 	if (MonitorUpdatePhase == EMonitorUpdatePhase::TickRecording)
 	{
@@ -443,7 +444,7 @@ TArray<FText> UTakeRecorderRelevantSource::GatherRuleSetWarnings() const
 
 void UTakeRecorderRelevantSource::HandleEndFrame()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UTakeRecorderRelevantSource::HandleEndFrame);
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantSource::HandleEndFrame);
 
 	if (MonitorUpdatePhase == EMonitorUpdatePhase::EndFrame)
 	{

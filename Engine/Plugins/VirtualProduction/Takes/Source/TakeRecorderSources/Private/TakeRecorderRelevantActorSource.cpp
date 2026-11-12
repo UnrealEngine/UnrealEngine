@@ -8,7 +8,6 @@
 #include "Internationalization/Text.h"
 #include "LevelSequence.h"
 #include "Logging/LogMacros.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Relevancy/TakeRecorderRelevancyMonitor.h"
 #include "Relevancy/TakeRecorderRelevancyRuleSet.h"
 #include "Relevancy/TakeRecorderRelevantActorSourceDefaults.h"
@@ -19,6 +18,7 @@
 #include "TakesCoreLog.h"
 #include "Templates/Casts.h"
 #include "Templates/Function.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -102,6 +102,7 @@ void UTakeRecorderRelevantActorSource::Initialize()
 
 TArray<UTakeRecorderSource*> UTakeRecorderRelevantActorSource::PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantActorSource::PreRecording);
 	TArray<UTakeRecorderSource*> NewSources = Super::PreRecording(InSequence, InSequenceID, InRootSequence, InManifestSerializer);
 
 	UTakeRecorderSources* Sources = CastChecked<UTakeRecorderSources>(GetOuter());
@@ -356,6 +357,7 @@ bool UTakeRecorderRelevantActorSource::OverlapsClassAndFlagsWithOtherSource() co
 
 void UTakeRecorderRelevantActorSource::HandleRelevancyChanged(FObjectKey InCandidateKey, UObject* InCandidate, UE::TakesCore::ITakeRecorderRelevancyMonitor::ERelevancyChangeType InChangeType)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantActorSource::HandleRelevancyChanged);
 	// The candidate may already have been collected, so only its key is used until a new source is needed.
 	if (SourceSet.ApplyRelevancyChange(InCandidateKey, InChangeType) != UE::TakesCore::ETakeRecorderRelevancyApplyResult::NoSource)
 	{
@@ -421,6 +423,7 @@ void UTakeRecorderRelevantActorSource::MarkActorRecorded(AActor* InActor)
 
 void UTakeRecorderRelevantActorSource::RebuildRecordedActors()
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevantActorSource::RebuildRecordedActors);
 	RecordedActors.Reset();
 
 	const UTakeRecorderSources* Sources = OwningSources.Get();

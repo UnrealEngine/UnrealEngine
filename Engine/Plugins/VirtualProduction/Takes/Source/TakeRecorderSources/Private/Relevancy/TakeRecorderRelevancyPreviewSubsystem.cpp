@@ -26,6 +26,7 @@
 #include "Templates/Function.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
+#include "Trace/TakeSourcesTracing.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -138,6 +139,7 @@ void UTakeRecorderRelevancyPreviewSubsystem::Deinitialize()
 
 void UTakeRecorderRelevancyPreviewSubsystem::Tick(float InDeltaTime)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevancyPreviewSubsystem::Tick);
 	using namespace UE::TakeRecorderRelevancyPreviewSubsystem::Private;
 
 	UTakeRecorderSubsystem* TakeRecorderSubsystem = TryGetTakeRecorderSubsystem();
@@ -237,6 +239,8 @@ void UTakeRecorderRelevancyPreviewSubsystem::HandleEvaluatorsDraw(UCanvas* InCan
 	using namespace UE::TakeRecorderRelevancyPreviewSubsystem::Private;
 
 #if UE_ENABLE_DEBUG_DRAWING
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevancyPreviewSubsystem::HandleEvaluatorsDraw);
+
 	UWorld* World = GetWorld();
 	if (!World || !IsDrawingThisWorld(InCanvas))
 	{
@@ -280,6 +284,7 @@ bool UTakeRecorderRelevancyPreviewSubsystem::IsShowFlagActive(FName InShowFlagNa
 
 uint32 UTakeRecorderRelevancyPreviewSubsystem::ComputeSignature(TConstArrayView<UTakeRecorderRelevantSource*> InSources, double InNow) const
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevancyPreviewSubsystem::ComputeSignature);
 	uint32 Signature = 0;
 
 	TArray<FName> ActiveShowFlags;
@@ -329,6 +334,7 @@ uint32 UTakeRecorderRelevancyPreviewSubsystem::ComputeSignature(TConstArrayView<
 
 void UTakeRecorderRelevancyPreviewSubsystem::RebuildPreviews(TConstArrayView<UTakeRecorderRelevantSource*> InSources, double InNow)
 {
+	UE_SCOPED_TAKESOURCES_TRACE(UTakeRecorderRelevancyPreviewSubsystem::RebuildPreviews);
 	Previews.Reset();
 
 	UWorld* World = GetWorld();
