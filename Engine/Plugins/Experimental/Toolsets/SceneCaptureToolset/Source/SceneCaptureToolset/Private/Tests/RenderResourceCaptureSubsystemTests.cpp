@@ -9,6 +9,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultContext.h"
 #include "AsyncFunctionResult/AsyncFunctionResultFutureHandler.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
@@ -295,17 +296,22 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 			{
 				return;
 			}
-			const FString JsonInput = FString::Printf(TEXT("{\"world\":{\"refPath\":\"%s\"},\"request\":{\"outputs\":[{\"filePath\":\"Capture.bin\"}]}}"), *World->GetPathName());
-			TStrongObjectPtr<UAsyncFunctionResultString> Result(UToolsetRegistry::ExecuteTool(
-				TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem"), TEXT("CaptureToFiles"), JsonInput));
-			if (TestNotNull(TEXT("Tool result"), Result.Get()))
+			const TCHAR* AccessInputs[] = { TEXT(""), TEXT("\"acceptedAccess\":\"Private\",") };
+			for (const TCHAR* AccessInput : AccessInputs)
 			{
-				TestTrue(TEXT("Tool completes"), PumpUntil(*Subsystem, [&Result]() { return Result->bIsComplete; }));
-				FRenderResourceCaptureRequest Request;
-				AddOutput(Request).FilePath = TEXT("Capture.bin");
-				const TStrongObjectPtr<URenderResourceCaptureAsyncResult> DirectResult(Subsystem->CaptureToFiles(World.Get(), Request));
-				TestFalse(TEXT("World without a game viewport fails"), DirectResult->Error.IsEmpty());
-				TestTrue(TEXT("The native capture error reaches MCP"), Result->Error.Contains(DirectResult->Error));
+				const FString JsonInput = FString::Printf(TEXT("{\"world\":{\"refPath\":\"%s\"},\"request\":{%s\"outputs\":[{\"filePath\":\"Capture.bin\"}]}}"), *World->GetPathName(), AccessInput);
+				TStrongObjectPtr<UAsyncFunctionResultString> Result(UToolsetRegistry::ExecuteTool(
+					TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem"), TEXT("CaptureToFiles"), JsonInput));
+				if (TestNotNull(TEXT("Tool result"), Result.Get()))
+				{
+					TestTrue(TEXT("Tool completes"), PumpUntil(*Subsystem, [&Result]() { return Result->bIsComplete; }));
+					FRenderResourceCaptureRequest Request;
+					Request.AcceptedAccess = *AccessInput ? ERenderResourceCaptureAccess::Private : ERenderResourceCaptureAccess::Public;
+					AddOutput(Request).FilePath = TEXT("Capture.bin");
+					const TStrongObjectPtr<URenderResourceCaptureAsyncResult> DirectResult(Subsystem->CaptureToFiles(World.Get(), Request));
+					TestFalse(TEXT("World without a game viewport fails"), DirectResult->Error.IsEmpty());
+					TestTrue(TEXT("The native capture error reaches MCP"), Result->Error.Contains(DirectResult->Error));
+				}
 			}
 		});
 
@@ -332,10 +338,50 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 				TestTrue(TEXT("File requirement reaches MCP"), Result->Error.Contains(ExpectedError));
 			}
 		});
+
+		LatentIt(TEXT("lists private endpoints through MCP"), [this](const FDoneDelegate& Done)
+		{
+			if (!Subsystem->IsEndpointDiscoverySupported())
+			{
+				AddInfo(TEXT("Endpoint discovery is disabled in this build."));
+				Done.Execute();
+				return;
+			}
+
+			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
+			TStrongObjectPtr<USceneCaptureComponent2D> SceneCapture = CreateSceneCapture(*World, *Target);
+			TStrongObjectPtr<UAsyncFunctionResultString> Result(UToolsetRegistry::ExecuteTool(
+				TEXT("SceneCaptureToolset.RenderResourceCaptureSubsystem"), TEXT("ListEndpoints"), TEXT("{\"acceptedAccess\":\"Private\"}")));
+			const double StartTime = FPlatformTime::Seconds();
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, SceneCapture, Result, StartTime](float)
+			{
+				SceneCapture->CaptureScene();
+				Subsystem->Tick(0.0f);
+				if (!Result->bIsComplete && FPlatformTime::Seconds() - StartTime < 10.0)
+				{
+					return true;
+				}
+				TestTrue(TEXT("MCP listing completes"), Result->bIsComplete);
+				TestTrue(TEXT("MCP listing succeeds"), Result->Error.IsEmpty());
+				TestTrue(TEXT("Private depth endpoint is discoverable"), Result->Value.Contains(TEXT("RDG.Texture.SceneDepthZ")));
+				SceneCapture->UnregisterComponent();
+				Done.Execute();
+				return false;
+			}));
+		});
 	});
 
 	Describe(TEXT("Request validation"), [this]()
 	{
+		It(TEXT("rejects an invalid endpoint discovery access level"), [this]()
+		{
+			TStrongObjectPtr<URenderResourceCaptureEndpointsAsyncResult> Result(
+				Subsystem->ListEndpoints(static_cast<ERenderResourceCaptureAccess>(255)));
+			TestTrue(TEXT("Listing completes"), Result->bIsComplete);
+			TestEqual(TEXT("Invalid discovery access error"), Result->Error,
+				FString(TEXT("[BadRequest] AcceptedAccess must be Public, Internal, or Private.")));
+		});
+
 		It(TEXT("rejects each invalid setting with its reason"), [this]()
 		{
 			struct FCase
@@ -347,6 +393,8 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 
 			const FCase Cases[] =
 			{
+				{ TEXT("Invalid access level"), [](FRenderResourceCaptureRequest& R) { R.AcceptedAccess = static_cast<ERenderResourceCaptureAccess>(255); },
+					TEXT("[BadRequest] AcceptedAccess must be Public, Internal, or Private.") },
 				{ TEXT("Unnamed endpoint"), [](FRenderResourceCaptureRequest& R) { R.Endpoint = NAME_None; },
 					TEXT("[BadRequest] Endpoint must be named, and ViewIndex must be nonnegative.") },
 				{ TEXT("Negative view index"), [](FRenderResourceCaptureRequest& R) { R.ViewIndex = -1; },
@@ -490,6 +538,24 @@ void FRenderResourceCaptureSubsystemSpec::Define()
 
 	Describe(TEXT("Render-target capture"), [this]()
 	{
+		It(TEXT("captures a private RDG texture only when private access is accepted"), [this]()
+		{
+			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();
+			FRenderResourceCaptureRequest Request;
+			Request.Endpoint = FName("RDG.Texture.SceneDepthZ");
+			AddOutput(Request, FName("Texture"));
+
+			TestTrue(TEXT("Default access is public"), Request.AcceptedAccess == ERenderResourceCaptureAccess::Public);
+			TestFailedWithCode(TEXT("Public access"), CaptureRendered(*Target, Request).Get(), TEXT("[NotFound]"));
+			Request.AcceptedAccess = ERenderResourceCaptureAccess::Private;
+			TStrongObjectPtr<URenderResourceCaptureAsyncResult> Result = CaptureRendered(*Target, Request);
+			if (const FRenderResourceCaptureOutput* Output = TestCaptureOutput(*Result))
+			{
+				TestTrue(TEXT("Depth copied as float"), Output->Texture.Format == PF_R32_FLOAT);
+				TestTrue(TEXT("Readback contains pixels"), Output->Data.Num() > 0);
+			}
+		});
+
 		It(TEXT("returns the final color of the next render into the target"), [this]()
 		{
 			TStrongObjectPtr<UTextureRenderTarget2D> Target = CreateTarget();

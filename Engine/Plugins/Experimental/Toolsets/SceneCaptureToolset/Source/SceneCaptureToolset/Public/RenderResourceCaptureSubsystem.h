@@ -27,8 +27,8 @@ namespace UE::RenderResourceCapture::Private
 }
 
 /** How a texture output is cropped and scaled before it is read back. Buffer outputs require the defaults. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureTextureRequest
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureTextureRequest
 {
 	GENERATED_BODY()
 
@@ -46,8 +46,8 @@ struct SCENECAPTURETOOLSET_API FRenderResourceCaptureTextureRequest
 };
 
 /** One endpoint output to capture, and where its bytes go. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureOutputRequest
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureOutputRequest
 {
 	GENERATED_BODY()
 
@@ -72,15 +72,33 @@ struct SCENECAPTURETOOLSET_API FRenderResourceCaptureOutputRequest
 	bool bInvertAlpha = false;
 };
 
+/** The most private renderer endpoints a capture or listing accepts. */
+UENUM(meta = (PythonType))
+enum class ERenderResourceCaptureAccess : uint8
+{
+	/** Supported endpoint contracts. */
+	Public,
+
+	/** Also accept endpoints intended for engine code. */
+	Internal,
+
+	/** Also accept renderer implementation resources, intended only for debugging tools. */
+	Private,
+};
+
 /** Capture settings for one endpoint, copied when the capture starts. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureRequest
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureRequest
 {
 	GENERATED_BODY()
 
 	/** Renderer endpoint to request. */
 	UPROPERTY(meta = (PythonReadWrite))
 	FName Endpoint = TEXT("FinalColor");
+
+	/** Most private endpoint access accepted. Private opts into renderer implementation resources for debugging. */
+	UPROPERTY(meta = (PythonReadWrite))
+	ERenderResourceCaptureAccess AcceptedAccess = ERenderResourceCaptureAccess::Public;
 
 	/** Render context used to select the rendering pass. */
 	UPROPERTY(meta = (PythonReadWrite))
@@ -108,8 +126,8 @@ enum class ERenderResourceCaptureOutputKind : uint8
 };
 
 /** Layout of captured texture pixels, with the crop and scale applied to them. Endpoint descriptions explain the pixel values. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureTexture
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureTexture
 {
 	GENERATED_BODY()
 
@@ -143,8 +161,8 @@ struct SCENECAPTURETOOLSET_API FRenderResourceCaptureTexture
 };
 
 /** One captured output in CPU memory or a file: texture pixels or buffer bytes. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureOutput
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureOutput
 {
 	GENERATED_BODY()
 
@@ -173,8 +191,8 @@ struct SCENECAPTURETOOLSET_API FRenderResourceCaptureOutput
 };
 
 /** Outputs and metadata of a successful capture. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureResponse
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureResponse
 {
 	GENERATED_BODY()
 
@@ -196,14 +214,18 @@ struct SCENECAPTURETOOLSET_API FRenderResourceCaptureResponse
 };
 
 /** Discovery information about a renderer endpoint. */
-USTRUCT(meta = (PythonType))
-struct SCENECAPTURETOOLSET_API FRenderResourceCaptureEndpointInfo
+USTRUCT(MinimalAPI, meta = (PythonType))
+struct FRenderResourceCaptureEndpointInfo
 {
 	GENERATED_BODY()
 
 	/** Advertised endpoint name. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FName Name;
+
+	/** Access required to capture this endpoint. */
+	UPROPERTY(meta = (PythonReadOnly))
+	ERenderResourceCaptureAccess Access = ERenderResourceCaptureAccess::Public;
 
 	/** Render context in which the endpoint was offered. */
 	UPROPERTY(meta = (PythonReadOnly))
@@ -304,9 +326,10 @@ public:
 	/**
 	 * List the endpoints offered by the renders of the next frame, across worlds and view families, without triggering a render.
 	 * Completes once that frame ends; with no endpoint discovery in this build, or no rendering, completes right away with none.
+	 * AcceptedAccess includes endpoints up to that level; Private includes renderer implementation resources for debugging.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "Render Resource Capture")
-	SCENECAPTURETOOLSET_API URenderResourceCaptureEndpointsAsyncResult* ListEndpoints();
+	SCENECAPTURETOOLSET_API URenderResourceCaptureEndpointsAsyncResult* ListEndpoints(ERenderResourceCaptureAccess AcceptedAccess = ERenderResourceCaptureAccess::Public);
 
 	/**
 	 * Capture renderer resources asynchronously from World's next Game/PIE render or its active level editor viewport, without triggering a render.
