@@ -327,7 +327,7 @@ namespace uba
 	{
 		StringBuffer<> radLink;
 		GetTestAppPath(logger, radLink);
-		radLink.Resize(radLink.Last(PathSeparator) - radLink.data).Append(TCV("\\..\\..\\RadDebugger\\x64\\radlink.exe")).FixPathSeparators();
+		radLink.Resize(radLink.Last(PathSeparator) - radLink.data).Append(TCV("\\..\\..\\..\\..\\Extras\\rad\\Binaries\\Win64\\radlink.exe")).FixPathSeparators();
 		if (!FileExists(logger, radLink.data))
 			return true;
 
