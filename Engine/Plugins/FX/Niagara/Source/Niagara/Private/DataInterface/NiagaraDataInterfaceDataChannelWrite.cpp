@@ -1680,6 +1680,11 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 
 	NDIDataChannelWriteLocal::FShaderParameters* InstParameters = Context.GetParameterNestedStruct<NDIDataChannelWriteLocal::FShaderParameters>();
 
+	FRHIUnorderedAccessView* GPUBufferFloatUAV = nullptr;
+	FRHIUnorderedAccessView* GPUBufferInt32UAV = nullptr;
+	FRHIUnorderedAccessView* CPUBufferFloatUAV = nullptr;
+	FRHIUnorderedAccessView* CPUBufferInt32UAV = nullptr;
+
 	bool bSuccess = false;
 	if (InstanceData)
 	{
@@ -1707,16 +1712,16 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 					InstParameters->Int32Stride = (GPUBuffer ? GPUBuffer->GetInt32Stride() : sizeof(int32)) / sizeof(int32);
 					//TODO: Half Support | InstParameters->HalfStride = (GPUBuffer ? GPUBuffer->GetHalfStride() : sizeof(FFloat16)) / sizeof(FFloat16);
 					
-					InstParameters->GPUBufferFloat = GPUBuffer && GPUBuffer->GetGPUBufferFloat().UAV.IsValid() ? GPUBuffer->GetGPUBufferFloat().UAV : NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-					InstParameters->GPUBufferInt32 = GPUBuffer && GPUBuffer->GetGPUBufferInt().UAV.IsValid() ? GPUBuffer->GetGPUBufferInt().UAV : NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
-					//TODO: Half Support | InstParameters->GPUBufferHalf = GPUBuffer && GPUBuffer->GetGPUBufferHalf().UAV.IsValid() ? GPUBuffer->GetGPUBufferHalf().UAV : NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
+					GPUBufferFloatUAV = GPUBuffer ? GPUBuffer->GetGPUBufferFloat().UAV.GetReference() : nullptr;
+					GPUBufferInt32UAV = GPUBuffer ? GPUBuffer->GetGPUBufferInt().UAV.GetReference() : nullptr;
+					//TODO: Half Support | GPUBufferHalfUAV = GPUBuffer ? GPUBuffer->GetGPUBufferHalf().UAV.GetReference() : nullptr;
 					InstParameters->GPUInstanceCountOffset = GPUBuffer ? GPUBuffer->GetGPUInstanceCountBufferOffset() : INDEX_NONE;
 					InstParameters->GPUBufferSize = GPUBuffer ? GPUBuffer->GetNumInstancesAllocated() : INDEX_NONE;
 
 
-					InstParameters->CPUBufferFloat = BufferForCPU && BufferForCPU->GetGPUBufferFloat().UAV.IsValid() ? BufferForCPU->GetGPUBufferFloat().UAV : NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-					InstParameters->CPUBufferInt32 = BufferForCPU && BufferForCPU->GetGPUBufferInt().UAV.IsValid() ? BufferForCPU->GetGPUBufferInt().UAV : NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
-					//TODO: Half Support | InstParameters->CPUBufferHalf = BufferForCPU && BufferForCPU->GetGPUBufferHalf().UAV.IsValid() ? BufferForCPU->GetGPUBufferHalf().UAV : NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
+					CPUBufferFloatUAV = BufferForCPU ? BufferForCPU->GetGPUBufferFloat().UAV.GetReference() : nullptr;
+					CPUBufferInt32UAV = BufferForCPU ? BufferForCPU->GetGPUBufferInt().UAV.GetReference() : nullptr;
+					//TODO: Half Support | CPUBufferHalfUAV = BufferForCPU ? BufferForCPU->GetGPUBufferHalf().UAV.GetReference() : nullptr;
 					InstParameters->CPUInstanceCountOffset = BufferForCPU ? BufferForCPU->GetGPUInstanceCountBufferOffset() : INDEX_NONE;
 					InstParameters->CPUBufferSize = BufferForCPU ? BufferForCPU->GetNumInstancesAllocated() : INDEX_NONE;
 
@@ -1738,19 +1743,20 @@ void UNiagaraDataInterfaceDataChannelWrite::SetShaderParameters(const FNiagaraDa
 		InstParameters->Int32Stride = 0;
 		//TODO: Half Support | InstParameters->HalfStride = 0;
 
-		InstParameters->GPUBufferFloat = NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-		InstParameters->GPUBufferInt32 = NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
-		//TODO: Half Support | InstParameters->GPUBufferHalf = NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 		InstParameters->GPUInstanceCountOffset = INDEX_NONE;
 		InstParameters->GPUBufferSize = INDEX_NONE;
 
-
-		InstParameters->CPUBufferFloat = NDIDataChannelUtilities::GetDummyUAVFloat().Buffer.UAV;
-		InstParameters->CPUBufferInt32 = NDIDataChannelUtilities::GetDummyUAVInt32().Buffer.UAV;
-		//TODO: Half Support | InstParameters->CPUBufferHalf = NDIDataChannelUtilities::GetDummyUAVHalf().Buffer.UAV;
 		InstParameters->CPUInstanceCountOffset = INDEX_NONE;
 		InstParameters->CPUBufferSize = INDEX_NONE;
 	}
+
+	// Missing buffers take distinct empty UAVs rather than a shared dummy, as one buffer bound as several writable bindings in a dispatch is rejected by some RHIs (e.g. WebGPU).
+	InstParameters->GPUBufferFloat = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->GPUBufferFloat, GPUBufferFloatUAV, PF_R32_FLOAT);
+	InstParameters->GPUBufferInt32 = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->GPUBufferInt32, GPUBufferInt32UAV, PF_R32_SINT);
+	//TODO: Half Support | InstParameters->GPUBufferHalf = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->GPUBufferHalf, GPUBufferHalfUAV, PF_R16F);
+	InstParameters->CPUBufferFloat = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->CPUBufferFloat, CPUBufferFloatUAV, PF_R32_FLOAT);
+	InstParameters->CPUBufferInt32 = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->CPUBufferInt32, CPUBufferInt32UAV, PF_R32_SINT);
+	//TODO: Half Support | InstParameters->CPUBufferHalf = Context.GetBufferUAVOrEmptyIfBound(&InstParameters->CPUBufferHalf, CPUBufferHalfUAV, PF_R16F);
 }
 
 void FNiagaraDataInterfaceProxy_DataChannelWrite::ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& Instance)

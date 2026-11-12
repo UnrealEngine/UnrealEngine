@@ -218,39 +218,12 @@ protected:
 	void GatherAccessInfo(const UNiagaraSystem* System, UNiagaraDataInterface* Owner);
 };
 
-class FNDIDummyUAV : public FRenderResource
-{
-private:
-
-	EPixelFormat PixelFmt;
-	uint32 Size;
-
-public:
-	FNDIDummyUAV(EPixelFormat Fmt, uint32 InSize) :PixelFmt(Fmt), Size(InSize) {}
-
-	FRWBuffer Buffer;
-
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
-	{
-		Buffer.Initialize(RHICmdList, TEXT("FNDIDummyUAV"), Size, 1, PixelFmt, BUF_Static);
-	}
-
-	virtual void ReleaseRHI() override
-	{
-		Buffer.Release();
-	}
-};
-
 namespace NDIDataChannelUtilities
 {
 	extern const FName GetNDCSpawnDataName;
 	extern const FName SpawnConditionalName;
 	extern const FName SpawnDirectName;
 	extern const FName WriteName;
-
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVFloat();
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVInt32();
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVHalf();
 
 	void SortParameters(TArray<FNiagaraVariableBase>& Parameters);
 

@@ -70,9 +70,9 @@ struct FNDCAccessContext_{ParameterName}
 	int GetCPUInstanceCountOffset() { return {ParameterName}_CPUInstanceCountOffset; }
 	int GetCPUBufferSize() { return {ParameterName}_CPUBufferSize; }
 
-	RWBuffer<float> GetCurrBuffer_Float() { return bReadGPUOrCPU ? GetGPUBuffer_Float() : GetCPUBuffer_Float(); }
-	RWBuffer<int> GetCurrBuffer_Int32() { return bReadGPUOrCPU ? GetGPUBuffer_Int32() : GetCPUBuffer_Int32(); }
-	//TODO: Half Support | RWBuffer<half> GetCurrBuffer_Half() { return bReadGPUOrCPU ? GetGPUBuffer_Half() : GetCPUBuffer_Half(); }
+	RWBuffer<float> GetCurrBuffer_Float() { if (bReadGPUOrCPU) { return GetGPUBuffer_Float(); } return GetCPUBuffer_Float(); }
+	RWBuffer<int> GetCurrBuffer_Int32() { if (bReadGPUOrCPU) { return GetGPUBuffer_Int32(); } return GetCPUBuffer_Int32(); }
+	//TODO: Half Support | RWBuffer<half> GetCurrBuffer_Half() { if (bReadGPUOrCPU) { return GetGPUBuffer_Half(); } return GetCPUBuffer_Half(); }
 	
 	bool ShouldWriteGPUData() { return bValidParameter && bValidWriteIndex && GetGPUInstanceCountOffset() != -1; }
 	bool ShouldWriteCPUData() { return bValidParameter && bValidWriteIndex && GetCPUInstanceCountOffset() != -1; }

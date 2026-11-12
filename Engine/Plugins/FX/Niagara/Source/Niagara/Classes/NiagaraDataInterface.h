@@ -470,6 +470,13 @@ struct FNiagaraDataInterfaceSetShaderParametersContext
 	NIAGARA_API FVector3f GetSystemLWCTile() const;
 	NIAGARA_API bool IsResourceBound(const void* ResourceAddress) const;
 	NIAGARA_API bool IsParameterBound(const void* ParameterAddress) const;
+
+	/**
+	 * Returns BufferUAV if valid, otherwise a distinct empty buffer UAV from the compute dispatch's pool if the shader binds the resource at ResourceAddress, otherwise nullptr.
+	 * Use this for RHI UAV parameters, RDG parameters should use FNiagaraGpuComputeDispatchInterface::GetEmptyBufferUAV.
+	 */
+	NIAGARA_API FRHIUnorderedAccessView* GetBufferUAVOrEmptyIfBound(const void* ResourceAddress, FRHIUnorderedAccessView* BufferUAV, EPixelFormat EmptyFormat) const;
+
 	NIAGARA_API bool IsOutputStage() const;
 	NIAGARA_API bool IsIterationStage() const;
 

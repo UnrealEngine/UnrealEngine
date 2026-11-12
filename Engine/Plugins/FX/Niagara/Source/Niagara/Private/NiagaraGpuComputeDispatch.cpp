@@ -153,6 +153,47 @@ namespace FNiagaraGpuComputeDispatchLocal
 		);
 	#endif
 
+	/**
+	 * Returns OutputUAV if valid, otherwise an empty UAV from the pool if the shader binds the parameter at ParameterAddress, otherwise nullptr.
+	 * Only creating empty UAVs for bound parameters avoids creating an R16F UAV for emitters without half attributes.
+	 */
+	static FRHIUnorderedAccessView* GetOutputUAV(FRHICommandList& RHICmdList, const FNiagaraGpuComputeDispatchInterface& ComputeDispatchInterface, const TShaderRef<FNiagaraShader>& ComputeShader, const void* BaseParameters, const void* ParameterAddress, FRHIUnorderedAccessView* OutputUAV, EPixelFormat EmptyFormat)
+	{
+		if (OutputUAV != nullptr)
+		{
+			return OutputUAV;
+		}
+
+		// Matches FNiagaraDataInterfaceSetShaderParametersContext::IsResourceBound
+		const uint16 ByteOffset = uint16(uintptr_t(ParameterAddress) - uintptr_t(BaseParameters));
+		bool bIsBound = false;
+
+	#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		for (const FShaderParameterBindings::FBindlessResourceParameter& BindlessResourceParameter : ComputeShader->Bindings.GetBindlessResourceParameters())
+		{
+			if (BindlessResourceParameter.ByteOffset == ByteOffset)
+			{
+				bIsBound = true;
+				break;
+			}
+		}
+	#endif
+
+		if (!bIsBound)
+		{
+			for (const FShaderParameterBindings::FResourceParameter& ResourceParameter : ComputeShader->Bindings.GetResourceParameters())
+			{
+				if (ResourceParameter.ByteOffset == ByteOffset)
+				{
+					bIsBound = true;
+					break;
+				}
+			}
+		}
+
+		return bIsBound ? ComputeDispatchInterface.GetEmptyUAVFromPool(RHICmdList, EmptyFormat, ENiagaraEmptyUAVType::Buffer) : nullptr;
+	}
+
 	template<typename TTransitionArrayType>
 	static void AddDataBufferTransitions(TTransitionArrayType& BeforeTransitionArray, TTransitionArrayType& AfterTransitionArray, FNiagaraDataBuffer* DestinationData, ERHIAccess BeforeState = ERHIAccess::SRVMask, ERHIAccess AfterState = ERHIAccess::UAVCompute)
 	{
@@ -1696,6 +1737,9 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 		DispatchParameters->ComponentBufferSizeRead = 0;
 	}
 
+	// Set Compute Shader
+	const TShaderRef<FNiagaraShader> ComputeShader = InstanceData.Context->GPUScript_RT->GetShader(SimStageData.StageIndex);
+
 	// Set Particle Output Buffer
 	{
 		FRHIUnorderedAccessView* OutputFloatUAV = nullptr;
@@ -1715,14 +1759,15 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			DispatchParameters->ComponentBufferSizeWrite = 0;
 		}
 
-		DispatchParameters->RWOutputFloat = OutputFloatUAV ? OutputFloatUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_FLOAT, ENiagaraEmptyUAVType::Buffer);
-		DispatchParameters->RWOutputHalf = OutputHalfUAV ? OutputHalfUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R16F, ENiagaraEmptyUAVType::Buffer);
-		DispatchParameters->RWOutputInt = OutputIntUAV ? OutputIntUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
-		DispatchParameters->RWIDToIndexTable = IDToIndexTableUAV ? IDToIndexTableUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
-	}
+		// The empty half output is never written when R16F typed UAVs are unsupported, as emitters with half attributes are disabled, so any writable format will do.
+		static const EPixelFormat EmptyHalfFormat = UE::PixelFormat::HasCapabilities(PF_R16F, EPixelFormatCapabilities::TypedUAVStore) ? PF_R16F : PF_R32_FLOAT;
 
-	// Set Compute Shader
-	const TShaderRef<FNiagaraShader> ComputeShader = InstanceData.Context->GPUScript_RT->GetShader(SimStageData.StageIndex);
+		using FNiagaraGpuComputeDispatchLocal::GetOutputUAV;
+		DispatchParameters->RWOutputFloat = GetOutputUAV(GraphBuilder.RHICmdList, *this, ComputeShader, DispatchParameters, &DispatchParameters->RWOutputFloat, OutputFloatUAV, PF_R32_FLOAT);
+		DispatchParameters->RWOutputHalf = GetOutputUAV(GraphBuilder.RHICmdList, *this, ComputeShader, DispatchParameters, &DispatchParameters->RWOutputHalf, OutputHalfUAV, EmptyHalfFormat);
+		DispatchParameters->RWOutputInt = GetOutputUAV(GraphBuilder.RHICmdList, *this, ComputeShader, DispatchParameters, &DispatchParameters->RWOutputInt, OutputIntUAV, PF_R32_SINT);
+		DispatchParameters->RWIDToIndexTable = GetOutputUAV(GraphBuilder.RHICmdList, *this, ComputeShader, DispatchParameters, &DispatchParameters->RWIDToIndexTable, IDToIndexTableUAV, PF_R32_SINT);
+	}
 
 	// Set data interface parameters
 	SetDataInterfaceParameters(GraphBuilder, Tick, InstanceData, ComputeShader, SimStageData, NiagaraShaderParametersMetadata, reinterpret_cast<uint8*>(DispatchParameters));

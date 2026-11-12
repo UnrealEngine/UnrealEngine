@@ -547,6 +547,15 @@ bool FNiagaraDataInterfaceSetShaderParametersContext::IsParameterBound(const voi
 	return false;
 }
 
+FRHIUnorderedAccessView* FNiagaraDataInterfaceSetShaderParametersContext::GetBufferUAVOrEmptyIfBound(const void* ResourceAddress, FRHIUnorderedAccessView* BufferUAV, EPixelFormat EmptyFormat) const
+{
+	if (BufferUAV != nullptr || !IsResourceBound(ResourceAddress))
+	{
+		return BufferUAV;
+	}
+	return ComputeDispatchInterface.GetEmptyUAVFromPool(GraphBuilder.RHICmdList, EmptyFormat, ENiagaraEmptyUAVType::Buffer);
+}
+
 bool FNiagaraDataInterfaceSetShaderParametersContext::IsStructBoundInternal(const void* StructAddress, uint32 StructSize) const
 {
 	const uint16 ByteStart = uint16(uintptr_t(StructAddress) - uintptr_t(BaseParameters));

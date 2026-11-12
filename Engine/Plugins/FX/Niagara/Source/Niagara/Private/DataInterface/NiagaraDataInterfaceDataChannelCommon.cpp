@@ -292,24 +292,6 @@ namespace NDIDataChannelUtilities
 	const FName SpawnConditionalName(TEXT("SpawnConditional"));
 	const FName SpawnDirectName(TEXT("SpawnDirect"));
 	const FName WriteName(TEXT("Write"));
-	const TGlobalResource<FNDIDummyUAV> DummyUAVFloat(PF_R32_FLOAT, sizeof(float));
-	const TGlobalResource<FNDIDummyUAV> DummyUAVInt32(PF_R32_SINT, sizeof(int32));
-	const TGlobalResource<FNDIDummyUAV> DummyUAVHalf(PF_R16F, sizeof(FFloat16));
-
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVFloat()
-	{
-		return DummyUAVFloat;
-	}
-
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVInt32()
-	{
-		return DummyUAVInt32;
-	}
-
-	const TGlobalResource<FNDIDummyUAV>& GetDummyUAVHalf()
-	{
-		return DummyUAVHalf;
-	}
 
 	void SortParameters(TArray<FNiagaraVariableBase>& Parameters)
 	{
