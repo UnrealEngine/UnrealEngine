@@ -423,6 +423,7 @@ void FReplicationProtocolOperationsInternal::CollectReferences(FNetSerialization
 {
 	const FNetSerializerChangeMaskParam InitStateChangeMaskInfo = {};
 	const bool bIncludeInitStates = Context.IsInitState();
+	const FNetBitArrayView* ChangeMask = Context.GetChangeMask();
 	const uint8* CurrentInternalStateBuffer = SrcInternalStateBuffer;
 	uint32 CurrentChangeMaskBitOffset = 0;
 
@@ -434,7 +435,11 @@ void FReplicationProtocolOperationsInternal::CollectReferences(FNetSerialization
 		{
 			if (!CurrentDescriptor->IsInitState())
 			{
-				FReplicationStateOperationsInternal::CollectReferencesWithMask(Context, Collector, CurrentChangeMaskBitOffset, CurrentInternalStateBuffer, CurrentDescriptor);
+				// A state without dirty members has no references to collect.
+				if (ChangeMask == nullptr || ChangeMask->IsAnyBitSet(CurrentChangeMaskBitOffset, CurrentDescriptor->ChangeMaskBitCount))
+				{
+					FReplicationStateOperationsInternal::CollectReferencesWithMask(Context, Collector, CurrentChangeMaskBitOffset, CurrentInternalStateBuffer, CurrentDescriptor);
+				}
 			}
 			else if (bIncludeInitStates)
 			{

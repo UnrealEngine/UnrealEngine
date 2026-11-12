@@ -2468,7 +2468,7 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 	}
 
 	// Don't send more recent state that could arrive before the huge state. We only need to check the parent.
-	if (IsActiveHugeObject(InternalIndex))
+	if (!Info.IsSubObject && IsActiveHugeObject(InternalIndex))
 	{
 		if (!Info.IsSubObject)
 		{
@@ -4736,7 +4736,7 @@ void FReplicationWriter::FreeHugeObjectSendQueues()
 void FReplicationWriter::CollectAndAppendExports(FNetSerializationContext& Context, uint8* RESTRICT InternalBuffer, const FReplicationProtocol* Protocol) const
 {
 	FNetExportContext* ExportContext = Context.GetExportContext();
-	if (!ExportContext)
+	if (!ExportContext || !EnumHasAnyFlags(Protocol->ProtocolTraits, EReplicationProtocolTraits::HasObjectReference))
 	{
 		return;
 	}
