@@ -618,6 +618,9 @@ namespace UnrealBuildTool
 
 				constructor.Invoke(rulesObject, [target]);
 
+				// The precompiled library has the engine target's settings. Without a project the intermediates would go into the installed engine.
+				rulesObject.bUsePrecompiled &= !(rulesObject.bCompileAsProjectModuleForSharedMonolithic && target.LinkType == TargetLinkType.Monolithic && target.ProjectFile != null);
+
 				if (target.IsTestTarget && !rulesObject.IsTestModule)
 				{
 					if (!target.ExplicitTestsTarget)

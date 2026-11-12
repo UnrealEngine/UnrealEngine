@@ -895,6 +895,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// When set and the target is using a monolithic shared build environment, this module is compiled as a project module placing its intermediates under the project directory.
+		/// On an installed engine, a target with a project compiles it from source.
 		/// </summary>
 		public bool bCompileAsProjectModuleForSharedMonolithic { get; set; }
 

@@ -6465,10 +6465,18 @@ namespace UnrealBuildTool
 				}
 			}
 
-			bool forceProjectDirectory = moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic && !moduleRules.bUsePrecompiled;
-
-			bool isShared = UseSharedBuildEnvironment && !hasImportantSDKOverride && !forceProjectDirectory && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.ExplicitPluginTarget));
+			bool isShared = UseSharedBuildEnvironment && !hasImportantSDKOverride && !IsCompiledAsProjectModuleForSharedMonolithic(moduleRules) && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.ExplicitPluginTarget));
 			return !isShared;
+		}
+
+		/// <summary>
+		/// Checks whether ModuleRules.bCompileAsProjectModuleForSharedMonolithic applies to a module
+		/// </summary>
+		/// <param name="moduleRules">The rules object created for this module</param>
+		/// <returns>True if the module is compiled for this target alone</returns>
+		private bool IsCompiledAsProjectModuleForSharedMonolithic(ModuleRules moduleRules)
+		{
+			return moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic && !moduleRules.bUsePrecompiled;
 		}
 
 		/// <summary>
@@ -6486,19 +6494,21 @@ namespace UnrealBuildTool
 				baseOutputDirectory = GetOutputDirectoryForExecutable(baseOutputDirectory, moduleRules.File);
 			}
 
-			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development.
+			// Not dependent on bUsePrecompiled, so a build against a precompiled engine reads a per-target module's manifest from the folder its precompile wrote it to
+			bool isPerTargetModule = moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic;
+
+			// Get the configuration that this module will be built in. Engine modules compiled in DebugGame will use Development, unless compiled for this target alone.
 			UnrealTargetConfiguration moduleConfiguration = Configuration;
-			if (Configuration == UnrealTargetConfiguration.DebugGame && !moduleRules.Context.CanBuildDebugGame && !moduleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase))
+			if (Configuration == UnrealTargetConfiguration.DebugGame && !moduleRules.Context.CanBuildDebugGame && !moduleRules.Name.Equals(Rules.LaunchModuleName, StringComparison.OrdinalIgnoreCase) && !isPerTargetModule)
 			{
 				moduleConfiguration = UnrealTargetConfiguration.Development;
 			}
 
 			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget);
 
-			// An engine program has no project directory. A module it builds per target via
-			// bCompileAsProjectModuleForSharedMonolithic needs a folder named after the target rather than its shared base
+			// Per-target modules get a folder named after the target, since other targets share the base target's folder
 			string intermediateAppName = AppName;
-			if (TargetType == TargetType.Program && ProjectFile == null && IsModuleBuiltPerTarget(moduleRules))
+			if (isPerTargetModule || (TargetType == TargetType.Program && ProjectFile == null && IsModuleBuiltPerTarget(moduleRules)))
 			{
 				intermediateAppName = TargetName;
 			}
