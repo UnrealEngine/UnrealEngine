@@ -62,11 +62,10 @@ void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::Tick_Implementatio
 				bClockStarted = true;
 				StartTime = TotalTime;
 			}
-			FMidiSongPos SongPos = MusicClock->TryGetSongPos().Get(FMidiSongPos::NoSongPos);
-			// TODO: uncomment these
-			float BarDuration = -1.0f; // MusicClock->GetCurrentSecondsPerBar();
-			float BeatDuration = -1.0f; //MusicClock->GetCurrentSecondsPerBeat();
-			ClockFrameData.Add({ TotalTime - StartTime, SongPos , BarDuration, BeatDuration, MusicClock->GetState()});
+			// Audio render time, where the rates come from.
+			ClockFrameData.Add({ TotalTime - StartTime, MusicClock->TryGetSongPos(ECalibratedMusicTimebase::AudioRenderTime),
+				MusicClock->GetCurrentSecondsPerBar(ECalibratedMusicTimebase::AudioRenderTime),
+				MusicClock->GetCurrentSecondsPerBeat(ECalibratedMusicTimebase::AudioRenderTime), MusicClock->GetState() });
 		}
 	}
 	TotalTime += DeltaSeconds;
@@ -95,16 +94,18 @@ void UHarmonixMetasoundFunctionalTestActionRecordClockOutput::OnFinished_Impleme
 		Archive->Serialize(TCHAR_TO_ANSI(*Header), Header.Len());
 		for (const FClockFrameData& Data : ClockFrameData)
 		{
-			const FString Entry = FString::Printf(
-				TEXT("%.4f,%s,%.4f,%.4f,%d/%d,%.4f,%.4f,%.4f,%s,%s,%s,%d:%.4f,%s\n"),
-				Data.Time, *StaticEnum<EMusicClockState>()->GetNameByValue((int64)Data.ClockState).ToString(),
-				Data.SongPos.SecondsFromBarOne, Data.SongPos.SecondsIncludingCountIn,
-				Data.SongPos.TimeSignature.Numerator, Data.SongPos.TimeSignature.Denominator, Data.SongPos.Tempo,
-				Data.SongPos.BarsIncludingCountIn, Data.SongPos.BeatsIncludingCountIn,
-				*StaticEnum<EMusicalBeatType>()->GetNameByValue((int64)Data.SongPos.BeatType).ToString(),
-				TEXT("TODO: FIX ME"), TEXT("TODO: FIX ME"),
-				Data.SongPos.Timestamp.Bar, Data.SongPos.Timestamp.Beat,
-				Data.SongPos.CurrentSongSection.Name.IsEmpty() ? TEXT("None") : *Data.SongPos.CurrentSongSection.Name);
+			const FString State = StaticEnum<EMusicClockState>()->GetNameByValue((int64)Data.ClockState).ToString();
+			// Without a position, the position and rate columns are empty.
+			const FString Entry = !Data.SongPos ? FString::Printf(TEXT("%.4f,%s,,,,,,,,,,,\n"), Data.Time, *State) : FString::Printf(
+				TEXT("%.4f,%s,%.4f,%.4f,%d/%d,%.4f,%.4f,%.4f,%s,%.4f,%.4f,%d:%.4f,%s\n"),
+				Data.Time, *State,
+				Data.SongPos->SecondsFromBarOne, Data.SongPos->SecondsIncludingCountIn,
+				Data.SongPos->TimeSignature.Numerator, Data.SongPos->TimeSignature.Denominator, Data.SongPos->Tempo,
+				Data.SongPos->BarsIncludingCountIn, Data.SongPos->BeatsIncludingCountIn,
+				*StaticEnum<EMusicalBeatType>()->GetNameByValue((int64)Data.SongPos->BeatType).ToString(),
+				Data.BarDuration, Data.BeatDuration,
+				Data.SongPos->Timestamp.Bar, Data.SongPos->Timestamp.Beat,
+				Data.SongPos->CurrentSongSection.Name.IsEmpty() ? TEXT("None") : *Data.SongPos->CurrentSongSection.Name);
 			Archive->Serialize(TCHAR_TO_ANSI(*Entry), Entry.Len());
 		}
 		Archive->Flush();

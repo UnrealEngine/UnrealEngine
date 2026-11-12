@@ -17,8 +17,13 @@ struct FMusicTimestamp
 	GENERATED_BODY()
 
 public:
+	/** The musical bar: bar one is 1, and count-in bars are 0 or less. */
 	UPROPERTY(Category = "Music", EditAnywhere, BlueprintReadWrite)
 	int32 Bar = 1;
+	/**
+	 * The beat within the bar, from 1 up to 1 + the time signature numerator.
+	 * A beat is the time signature's denominator note, so a 6/8 bar counts eighth notes.
+	 */
 	UPROPERTY(Category = "Music", EditAnywhere, BlueprintReadWrite)
 	float Beat = 1.0f;
 
@@ -133,7 +138,13 @@ public:
 	{
 		return HashCombineFast(GetTypeHash(InTimeSignature.Numerator), GetTypeHash(InTimeSignature.Denominator));
 	}
+
+	// 0/0, what a missing time signature reads as.
+	// TODO: Make this the default constructed value, with callers that want 4/4 using FourFour.
+	static const FTimeSignature Zero;
 };
+
+inline const FTimeSignature FTimeSignature::Zero{0, 0};
 
 /** A time signature associated with a specific tick in a midi file. */
 USTRUCT()

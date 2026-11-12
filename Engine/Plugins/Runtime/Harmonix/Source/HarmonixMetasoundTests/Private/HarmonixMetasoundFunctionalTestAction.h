@@ -57,7 +57,8 @@ private:
 	struct FClockFrameData
 	{
 		float Time = 0.0f;
-		FMidiSongPos SongPos;
+		// Unset before the clock's first position.
+		TOptional<FMidiSongPos> SongPos;
 		float BarDuration = 0.0f;
 		float BeatDuration = 0.0f;
 		EMusicClockState ClockState;

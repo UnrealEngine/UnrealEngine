@@ -31,8 +31,6 @@ bool FWallClockMusicClockDriver::RefreshCurrentSongPos()
 	SetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime, AudioRenderSongPos);
 	SetCurrentSongPosByTime(ECalibratedMusicTimebase::VideoRenderTime, AudioRenderMs - FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs());
 
-	UpdateMusicPlaybackRate(AudioRenderSongPos.Tempo, CurrentClockAdvanceRate, AudioRenderSongPos.TimeSignature);
-
 	return true;
 }
 
@@ -72,6 +70,6 @@ const ISongMapEvaluator& FWallClockMusicClockDriver::GetCurrentSongMapEvaluator(
 #if !UE_BUILD_SHIPPING
 FString FWallClockMusicClockDriver::GetDisplayName() const
 {
-	return FString::Printf(TEXT("Wall: %.3f bpm"), GetBeatsPerMinute());
+	return FString::Printf(TEXT("Wall: %.3f bpm"), TryGetCurrentSongPos(ECalibratedMusicTimebase::AudioRenderTime).Get(FMidiSongPos::NoSongPos).GetBeatsPerMinute());
 }
 #endif

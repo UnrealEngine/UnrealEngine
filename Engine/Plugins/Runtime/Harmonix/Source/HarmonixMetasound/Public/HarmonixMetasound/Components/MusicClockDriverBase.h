@@ -36,6 +36,7 @@ public:
 	// Unset until the timebase has a position.
 	UE_API const TOptional<FMidiSongPos>& TryGetCurrentSongPos(ECalibratedMusicTimebase Timebase) const;
 	UE_API const TOptional<FMidiSongPos>& TryGetPreviousSongPos(ECalibratedMusicTimebase Timebase) const;
+	// Returns 0 until the timebase has two positions, and while not running.
 	UE_API float GetDeltaBarF(ECalibratedMusicTimebase Timebase) const;
 	UE_API float GetDeltaBeatF(ECalibratedMusicTimebase Timebase) const;
 
@@ -52,10 +53,10 @@ public:
 
 	virtual void Disconnect() = 0;
 
-	UE_API void UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, const FTimeSignature& InTimeSignature);
-
-	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
-	UE_API float GetBeatsPerMinute() const;
+	// Musical beats and bars per real second, scaled by the clock advance rate. The song position's tempo isn't.
+	// Returns 0 without a position.
+	UE_API float GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const;
+	UE_API float GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const;
 
 #if !UE_BUILD_SHIPPING
 	// Short user readable description good for logging. Should include name of song or sound source or whatnot. 
@@ -64,20 +65,10 @@ public:
 
 	FSongMaps DefaultMaps;
 	
-	// Note that tempo is MidiTempo, quarter notes per minute.
-	float Tempo = 0.0f;
-	FTimeSignature CurrentTimeSignature{0, 0};
-
-	float CurrentBeatsPerSecond = 0.0f;
-	float CurrentBarsPerSecond = 0.0f;
 	float CurrentClockAdvanceRate = 1.0f;
 
 	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> CurrentSongPos;
 	TStaticArray<TOptional<FMidiSongPos>, (int32)ECalibratedMusicTimebase::Count> PrevSongPos;
-
-	// TODO shouldn't these deltas be rolled into the MidiSongPos?
-	float DeltaBarF[(int32)ECalibratedMusicTimebase::Count];
-	float DeltaBeatF[(int32)ECalibratedMusicTimebase::Count];
 
 protected:
 	
@@ -96,9 +87,11 @@ private:
 
 	UE_API void ResetDefaultSongMaps(float DefaultTempo, int32 DefaultTimeSigNum, int32 DefaultTimeSigDenom);
 	virtual bool RefreshCurrentSongPos() = 0;
-	UE_API void UpdateBeatsAndBarsPerSecond();
 
 	uint64 LastUpdateFrame = 0;
+
+	// Set by Continue until the next frame update, so a resume refresh is not a delta.
+	bool bResumedSinceUpdate = false;
 
 	EMusicClockState MusicClockState = EMusicClockState::Stopped;
 

@@ -78,3 +78,43 @@ FMidiSongPos UMidiSongPosFunctionLibrary::MakeSongPosFromTime(float TimeMs, floa
 	Result.SetByTime(TimeMs, BeatsPerMinute, TimeSignature, StartBar);
 	return Result;
 }
+
+float UMidiSongPosFunctionLibrary::GetDistanceFromCurrentBeat(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceFromCurrentBeat();
+}
+
+float UMidiSongPosFunctionLibrary::GetDistanceToNextBeat(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceToNextBeat();
+}
+
+float UMidiSongPosFunctionLibrary::GetDistanceToClosestBeat(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceToClosestBeat();
+}
+
+float UMidiSongPosFunctionLibrary::GetDistanceFromCurrentBar(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceFromCurrentBar();
+}
+
+float UMidiSongPosFunctionLibrary::GetDistanceToNextBar(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceToNextBar();
+}
+
+float UMidiSongPosFunctionLibrary::GetDistanceToClosestBar(const FMidiSongPos& SongPos)
+{
+	return SongPos.GetDistanceToClosestBar();
+}
+
+bool UTimeSignatureFunctionLibrary::EqualEqual_TimeSignature(const FTimeSignature& A, const FTimeSignature& B)
+{
+	return A == B;
+}
+
+bool UTimeSignatureFunctionLibrary::NotEqual_TimeSignature(const FTimeSignature& A, const FTimeSignature& B)
+{
+	return A != B;
+}

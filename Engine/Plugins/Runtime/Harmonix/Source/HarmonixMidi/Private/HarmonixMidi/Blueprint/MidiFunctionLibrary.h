@@ -100,6 +100,48 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Midi", meta=(NativeMakeFunc, DisplayName = "Make MIDI Song Position from Time", AutoCreateRefTerm = "TimeSignature"))
 	static UE_API FMidiSongPos MakeSongPosFromTime(float TimeMs, float BeatsPerMinute, const FTimeSignature& TimeSignature, int32 StartBar = 1);
+
+	/** How far the position is past the start of its beat, in beats from 0 up to 1. 0.25 is a quarter of the way into the beat. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceFromCurrentBeat(const FMidiSongPos& SongPos);
+
+	/** How far the position is from the start of the next beat, in beats from 0 up to 1. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceToNextBeat(const FMidiSongPos& SongPos);
+
+	/** How far the position is from the nearest beat start, before or after it, in beats from 0 up to 0.5. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceToClosestBeat(const FMidiSongPos& SongPos);
+
+	/** How far the position is past the start of its bar, in bars from 0 up to 1. 0.5 is halfway through the bar. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceFromCurrentBar(const FMidiSongPos& SongPos);
+
+	/** How far the position is from the start of the next bar, in bars from 0 up to 1. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceToNextBar(const FMidiSongPos& SongPos);
+
+	/** How far the position is from the nearest bar start, before or after it, in bars from 0 up to 0.5. */
+	UFUNCTION(BlueprintPure, Category = "Midi")
+	static UE_API float GetDistanceToClosestBar(const FMidiSongPos& SongPos);
+};
+
+/**
+* Function library for FTimeSignature
+*/
+UCLASS(MinimalAPI)
+class UTimeSignatureFunctionLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	/** True when both the numerator and the denominator match. */
+	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Equal (Time Signature)", CompactNodeTitle = "==", ScriptMethod = "Equals", ScriptOperator = "==", Keywords = "== equal"))
+	static UE_API bool EqualEqual_TimeSignature(const FTimeSignature& A, const FTimeSignature& B);
+
+	/** True when the numerator or the denominator differs. */
+	UFUNCTION(BlueprintPure, Category = "Midi", meta = (DisplayName = "Not Equal (Time Signature)", CompactNodeTitle = "!=", ScriptMethod = "NotEqual", ScriptOperator = "!=", Keywords = "!= not equal"))
+	static UE_API bool NotEqual_TimeSignature(const FTimeSignature& A, const FTimeSignature& B);
 };
 
 #undef UE_API

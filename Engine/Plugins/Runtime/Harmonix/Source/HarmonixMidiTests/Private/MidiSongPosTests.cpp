@@ -100,7 +100,7 @@ namespace HarmonixMidiTests::MidiSongPosTests
 		TestEqual(TEXT("SetByTime 2000 ms at 60 BPM in 2/2: SecondsFromBarOne"), SongPos.SecondsFromBarOne, -2.0f, 0.001f);
 
 		// A 0/0 time signature has no beats: bars and beats are 0, not a divide by zero.
-		SongPos.SetByTime(1000.0f, 60.0f, FTimeSignature{0, 0}, 0);
+		SongPos.SetByTime(1000.0f, 60.0f, FTimeSignature::Zero, 0);
 		CheckSongPos(*this, SongPos, 1.0f, 0.0f, 0.0f, 0, 1.0f, TEXT("SetByTime 1000 ms at 60 BPM in 0/0"));
 		TestEqual(TEXT("SetByTime 1000 ms at 60 BPM in 0/0: SecondsFromBarOne"), SongPos.SecondsFromBarOne, 1.0f, 0.001f);
 		return true;

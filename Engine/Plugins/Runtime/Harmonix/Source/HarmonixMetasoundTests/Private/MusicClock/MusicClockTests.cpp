@@ -336,44 +336,44 @@ namespace HarmonixMetasound::MusicClock::Tests
 
 		// --- Before start: clock reads 0, state is Stopped ---
 		UTEST_EQUAL("Initial clock state is Stopped", Setup.Clock->GetState(), EMusicClockState::Stopped);
-		UTEST_NEARLY_EQUAL("Initial clock time is 0", Setup.Clock->GetSecondsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Initial clock time is 0", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
 
 		// --- Start and advance ---
 		Setup.Start();
 		Setup.Tick(1.0); // Advance 1 second
 
 		UTEST_EQUAL("Clock is Running", Setup.Clock->GetState(), EMusicClockState::Running);
-		float TimeAfterOneSecond = Setup.Clock->GetSecondsIncludingCountIn();
+		float TimeAfterOneSecond = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 		UTEST_GREATER("Clock time > 0 after advancing", TimeAfterOneSecond, 0.f);
 
 		// --- Pause: time freezes ---
 		Setup.Pause();
-		float TimeAtPause = Setup.Clock->GetSecondsIncludingCountIn();
+		float TimeAtPause = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 		UTEST_EQUAL("Clock is Paused", Setup.Clock->GetState(), EMusicClockState::Paused);
 		UTEST_GREATER("Time at pause > 0", TimeAtPause, 0.f);
 
 		// Tick again while paused — time should not advance
 		Setup.TickNoAdvance();
-		UTEST_NEARLY_EQUAL("Time unchanged while paused", Setup.Clock->GetSecondsIncludingCountIn(), TimeAtPause, 0.001f);
+		UTEST_NEARLY_EQUAL("Time unchanged while paused", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, TimeAtPause, 0.001f);
 		UTEST_NEARLY_EQUAL("Delta beat is 0 while paused", Setup.Clock->GetDeltaBeat(), 0.f, KINDA_SMALL_NUMBER);
 
 		// --- Continue: resumes from paused time ---
 		Setup.Continue();
 		Setup.Tick(0.5);
 		UTEST_EQUAL("Clock is Running after continue", Setup.Clock->GetState(), EMusicClockState::Running);
-		UTEST_GREATER("Time advanced past pause point", Setup.Clock->GetSecondsIncludingCountIn(), TimeAtPause);
+		UTEST_GREATER("Time advanced past pause point", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, TimeAtPause);
 
 		// --- Stop: resets to 0 ---
 		Setup.Stop();
 		UTEST_EQUAL("Clock is Stopped", Setup.Clock->GetState(), EMusicClockState::Stopped);
-		UTEST_NEARLY_EQUAL("Time is 0 after stop", Setup.Clock->GetSecondsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Time is 0 after stop", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
 
 		// --- Restart: begins from 0 again ---
 		Setup.Start();
 		Setup.Tick(0.5);
 		UTEST_EQUAL("Clock is Running after restart", Setup.Clock->GetState(), EMusicClockState::Running);
-		UTEST_GREATER("Time advancing from 0 after restart", Setup.Clock->GetSecondsIncludingCountIn(), 0.f);
-		UTEST_LESS("Time is less than before stop (restarted fresh)", Setup.Clock->GetSecondsIncludingCountIn(), TimeAfterOneSecond);
+		UTEST_GREATER("Time advancing from 0 after restart", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f);
+		UTEST_LESS("Time is less than before stop (restarted fresh)", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, TimeAfterOneSecond);
 
 		return true;
 	}
@@ -397,20 +397,20 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UMusicClock* Clock = Setup.Clock;
 
 		UTEST_EQUAL("Clock is Running", Clock->GetState(), EMusicClockState::Running);
-		UTEST_GREATER("Seconds > 0", Clock->GetSecondsIncludingCountIn(), 0.f);
-		UTEST_GREATER("Bars > 0", Clock->GetBarsIncludingCountIn(), 0.f);
-		UTEST_GREATER("Beats > 0", Clock->GetBeatsIncludingCountIn(), 0.f);
-		UTEST_NEARLY_EQUAL("Tempo is ~120", Clock->GetCurrentTempo(), 120.f, 1.f);
-		UTEST_NEARLY_EQUAL("BPM is ~120", Clock->GetCurrentBeatsPerMinute(), 120.f, 1.f);
+		UTEST_GREATER("Seconds > 0", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f);
+		UTEST_GREATER("Bars > 0", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn, 0.f);
+		UTEST_GREATER("Beats > 0", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn, 0.f);
+		const FMidiSongPos& Pos = Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos);
+		UTEST_NEARLY_EQUAL("Tempo is ~120", Pos.Tempo, 120.f, 1.f);
+		UTEST_NEARLY_EQUAL("BPM is ~120", Pos.GetBeatsPerMinute(), 120.f, 1.f);
 		UTEST_NEARLY_EQUAL("Beats/sec is ~2", Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
 		UTEST_GREATER("DeltaBeat > 0", Clock->GetDeltaBeat(), 0.f);
 		UTEST_GREATER("DeltaBar > 0", Clock->GetDeltaBar(), 0.f);
 
-		const FTimeSignature TimeSignature = Clock->GetCurrentTimeSignature();
-		UTEST_EQUAL("Time sig num is 4", TimeSignature.Numerator, 4);
-		UTEST_EQUAL("Time sig denom is 4", TimeSignature.Denominator, 4);
+		UTEST_EQUAL("Time sig num is 4", Pos.TimeSignature.Numerator, 4);
+		UTEST_EQUAL("Time sig denom is 4", Pos.TimeSignature.Denominator, 4);
 
-		FMusicTimestamp Timestamp = Clock->GetCurrentTimestamp();
+		FMusicTimestamp Timestamp = Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).Timestamp;
 		UTEST_GREATER_EQUAL("Timestamp bar >= 1", Timestamp.Bar, 1);
 
 		const ISongMapEvaluator* Maps = Clock->GetSongMaps();
@@ -433,21 +433,59 @@ namespace HarmonixMetasound::MusicClock::Tests
 		Setup.Create(GetTransientPackage());
 
 		// Before ever starting
-		UTEST_NEARLY_EQUAL("Seconds is 0 before start", Setup.Clock->GetSecondsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
-		UTEST_NEARLY_EQUAL("Bars is 0 before start", Setup.Clock->GetBarsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
-		UTEST_NEARLY_EQUAL("Beats is 0 before start", Setup.Clock->GetBeatsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Seconds is 0 before start", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Bars is 0 before start", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Beats is 0 before start", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
 
 		// Run for a bit then stop
 		Setup.Start();
 		Setup.Tick(2.0);
-		UTEST_GREATER("Time advanced while running", Setup.Clock->GetSecondsIncludingCountIn(), 0.f);
+		UTEST_GREATER("Time advanced while running", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f);
 
 		Setup.Stop();
-		UTEST_NEARLY_EQUAL("Seconds is 0 after stop", Setup.Clock->GetSecondsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
-		UTEST_NEARLY_EQUAL("Bars is 0 after stop", Setup.Clock->GetBarsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
-		UTEST_NEARLY_EQUAL("Beats is 0 after stop", Setup.Clock->GetBeatsIncludingCountIn(), 0.f, KINDA_SMALL_NUMBER);
-		UTEST_NEARLY_EQUAL("Tempo is 0 after stop", Setup.Clock->GetCurrentTempo(), 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Seconds is 0 after stop", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Bars is 0 after stop", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BarsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
+		UTEST_NEARLY_EQUAL("Beats is 0 after stop", Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).BeatsIncludingCountIn, 0.f, KINDA_SMALL_NUMBER);
+		UTEST_FALSE("No position after stop", Setup.Clock->TryGetCurrentSongPos().IsSet());
 		UTEST_NEARLY_EQUAL("DeltaBeat is 0 after stop", Setup.Clock->GetDeltaBeat(), 0.f, KINDA_SMALL_NUMBER);
+
+		return true;
+	}
+
+	// =========================================================================
+	// Test 5b: UMusicClock.DeltasAndRates
+	// Deltas and rates come from the current and previous positions
+	// =========================================================================
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FMusicClockDeltasAndRatesTest,
+		"Harmonix.Metasound.MusicClock.UMusicClock.DeltasAndRates",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FMusicClockDeltasAndRatesTest::RunTest(const FString&)
+	{
+		FTestClockSetup Setup;
+		Setup.Create(GetTransientPackage());
+		// The clock first sees the song a second in, so an unset previous position cannot read as zero.
+		Setup.Source->Start();
+		Setup.Tick(1.0);
+
+		// 120bpm 4/4: 2 beats and half a bar per second.
+		UTEST_EQUAL("No delta beat on the first frame with a position", Setup.Clock->GetDeltaBeat(), 0.f);
+		UTEST_EQUAL("No delta bar on the first frame with a position", Setup.Clock->GetDeltaBar(), 0.f);
+		UTEST_NEARLY_EQUAL("Beats/sec on the first frame", Setup.Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
+		UTEST_NEARLY_EQUAL("Bars/sec on the first frame", Setup.Clock->GetCurrentBarsPerSecond(), 0.5f, 0.025f);
+
+		Setup.Tick(0.5);
+		UTEST_NEARLY_EQUAL("Delta beat is one frame of beats", Setup.Clock->GetDeltaBeat(), 1.f, 0.05f);
+		UTEST_NEARLY_EQUAL("Delta bar is one frame of bars", Setup.Clock->GetDeltaBar(), 0.25f, 0.0125f);
+
+		Setup.Pause();
+		UTEST_EQUAL("No delta beat while paused", Setup.Clock->GetDeltaBeat(), 0.f);
+		UTEST_EQUAL("No delta bar while paused", Setup.Clock->GetDeltaBar(), 0.f);
+		UTEST_NEARLY_EQUAL("Beats/sec holds while paused", Setup.Clock->GetCurrentBeatsPerSecond(), 2.f, 0.1f);
+
+		Setup.Stop();
+		UTEST_EQUAL("No beats/sec after stop", Setup.Clock->GetCurrentBeatsPerSecond(), 0.f);
+		UTEST_EQUAL("No bars/sec after stop", Setup.Clock->GetCurrentBarsPerSecond(), 0.f);
 
 		return true;
 	}
@@ -478,8 +516,8 @@ namespace HarmonixMetasound::MusicClock::Tests
 			OffsetClock->UpdateForGameFrame();
 		}
 
-		float BaseSeconds = Setup.Clock->GetSecondsIncludingCountIn();
-		float OffsetSeconds = OffsetClock->GetSecondsIncludingCountIn();
+		float BaseSeconds = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
+		float OffsetSeconds = OffsetClock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 
 		UTEST_GREATER("Offset clock is ahead of base", OffsetSeconds, BaseSeconds);
 		float DiffMs = (OffsetSeconds - BaseSeconds) * 1000.f;
@@ -513,8 +551,8 @@ namespace HarmonixMetasound::MusicClock::Tests
 			OffsetClock->UpdateForGameFrame();
 		}
 
-		float BaseSeconds = Setup.Clock->GetSecondsIncludingCountIn();
-		float OffsetSeconds = OffsetClock->GetSecondsIncludingCountIn();
+		float BaseSeconds = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
+		float OffsetSeconds = OffsetClock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 
 		UTEST_LESS("Offset clock is behind base", OffsetSeconds, BaseSeconds);
 		float DiffMs = (BaseSeconds - OffsetSeconds) * 1000.f;
@@ -555,9 +593,9 @@ namespace HarmonixMetasound::MusicClock::Tests
 			ClockBehind->UpdateForGameFrame();
 		}
 
-		float BaseSeconds = Setup.Clock->GetSecondsIncludingCountIn();
-		float AheadSeconds = ClockAhead->GetSecondsIncludingCountIn();
-		float BehindSeconds = ClockBehind->GetSecondsIncludingCountIn();
+		float BaseSeconds = Setup.Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
+		float AheadSeconds = ClockAhead->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
+		float BehindSeconds = ClockBehind->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 
 		UTEST_NEARLY_EQUAL("Ahead clock is ~100ms ahead of base", (AheadSeconds - BaseSeconds) * 1000.f, 100.f, 30.f);
 		UTEST_NEARLY_EQUAL("Behind clock is ~50ms behind base", (BaseSeconds - BehindSeconds) * 1000.f, 50.f, 30.f);
@@ -878,8 +916,8 @@ namespace HarmonixMetasound::MusicClock::Tests
 		{
 			TickAll(FrameDelta);
 
-			const float BaseMs = BaseClock->GetSecondsIncludingCountIn() * 1000.f;
-			const float OffsetMs = OffsetClock->GetSecondsIncludingCountIn() * 1000.f;
+			const float BaseMs = BaseClock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn * 1000.f;
+			const float OffsetMs = OffsetClock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn * 1000.f;
 
 			if (BaseClock->LoopedThisFrame())
 			{
@@ -944,17 +982,17 @@ namespace HarmonixMetasound::MusicClock::Tests
 		const TOptional<FMidiSongPos> SourcePos = Source->TryGetCurrentSongPos();
 		UTEST_TRUE("Source position is set", SourcePos.IsSet());
 		UTEST_GREATER("Source position advanced", SourcePos->SecondsIncludingCountIn, 0.f);
-		UTEST_GREATER("Clock position advanced", Clock->GetSecondsIncludingCountIn(), 0.f);
+		UTEST_GREATER("Clock position advanced", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f);
 
 		// Unregister
 		UMidiClockUpdateSubsystem::StopTrackingMusicClock(Clock);
 		UMidiClockUpdateSubsystem::StopTrackingMusicSource(Source);
 
-		float PosBeforeSecondTick = Clock->GetSecondsIncludingCountIn();
+		float PosBeforeSecondTick = Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn;
 		TimeSource->AdvanceBy(1.0);
 		Subsystem->TickForTesting();
 
-		UTEST_NEARLY_EQUAL("Clock not updated after unregister", Clock->GetSecondsIncludingCountIn(), PosBeforeSecondTick, 0.01f);
+		UTEST_NEARLY_EQUAL("Clock not updated after unregister", Clock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, PosBeforeSecondTick, 0.01f);
 
 		return true;
 	}
@@ -1065,7 +1103,7 @@ namespace HarmonixMetasound::MusicClock::Tests
 		UTEST_FALSE("Source has no position", Source->TryGetCurrentSongPos().IsSet());
 		UTEST_EQUAL("Offset clock is running", OffsetClock->GetState(), EMusicClockState::Running);
 		UTEST_FALSE("Offset clock has no position", OffsetClock->TryGetCurrentSongPos().IsSet());
-		UTEST_EQUAL("Offset clock reads zero seconds", OffsetClock->GetSecondsIncludingCountIn(), 0.f);
+		UTEST_EQUAL("Offset clock reads zero seconds", OffsetClock->TryGetCurrentSongPos().Get(FMidiSongPos::NoSongPos).SecondsIncludingCountIn, 0.f);
 		UTEST_EQUAL("Offset clock has no delta", OffsetClock->GetDeltaBeat(), 0.f);
 		return true;
 	}

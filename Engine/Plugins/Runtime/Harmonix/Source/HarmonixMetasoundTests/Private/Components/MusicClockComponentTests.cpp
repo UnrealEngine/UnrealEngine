@@ -125,7 +125,7 @@ namespace HarmonixMetasound::MidiStream::Tests
 				return FMusicTimestamp();
 			}
 
-			return MusicClockComponent->GetCurrentTimestamp(Timebase);
+			return MusicClockComponent->TryGetSongPos(Timebase).Get(FMidiSongPos::NoSongPos).Timestamp;
 		}
 
 		void WaitForTimer(TOptional<FSimpleDelegate> OnTimerFinished)

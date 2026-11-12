@@ -11,14 +11,6 @@ void FMusicClockDriverBase::ResetDefaultSongMaps(float DefaultTempo, int32 Defau
 	DefaultMaps.GetBarMap().AddTimeSignatureAtBarIncludingCountIn(0, DefaultTimeSigNum, DefaultTimeSigDenom);
 }
 
-void FMusicClockDriverBase::UpdateBeatsAndBarsPerSecond()
-{
-	// Midi quarter note to beat conversion.
-	const float BPM = GetBeatsPerMinute();
-	CurrentBeatsPerSecond = (BPM / 60.0) * CurrentClockAdvanceRate;
-	CurrentBarsPerSecond = (CurrentTimeSignature.Numerator > 0) ? (CurrentBeatsPerSecond / CurrentTimeSignature.Numerator) : 0;
-}
-
 FMusicClockDriverBase::FMusicClockDriverBase(UObject* WorldContextObject, const FMusicClockSettingsBase& Settings)
 {
 	ResetDefaultSongMaps(Settings.DefaultTempo, Settings.DefaultTimeSigNumerator, Settings.DefaultTimeSigDenominator);
@@ -60,12 +52,19 @@ const TOptional<FMidiSongPos>& FMusicClockDriverBase::TryGetPreviousSongPos(ECal
 
 float FMusicClockDriverBase::GetDeltaBarF(ECalibratedMusicTimebase Timebase) const
 {
-	return DeltaBarF[GetArrayIndexForTimebase(Timebase)];
+	const TOptional<FMidiSongPos>& Current = TryGetCurrentSongPos(Timebase);
+	const TOptional<FMidiSongPos>& Previous = TryGetPreviousSongPos(Timebase);
+	// PrevSongPos holds still while paused, so only a running clock that has updated since resuming moves.
+	return (GetState() == EMusicClockState::Running && !bResumedSinceUpdate && Current && Previous)
+		? Current->BarsIncludingCountIn - Previous->BarsIncludingCountIn : 0.0f;
 }
 
 float FMusicClockDriverBase::GetDeltaBeatF(ECalibratedMusicTimebase Timebase) const
 {
-	return DeltaBeatF[GetArrayIndexForTimebase(Timebase)];
+	const TOptional<FMidiSongPos>& Current = TryGetCurrentSongPos(Timebase);
+	const TOptional<FMidiSongPos>& Previous = TryGetPreviousSongPos(Timebase);
+	return (GetState() == EMusicClockState::Running && !bResumedSinceUpdate && Current && Previous)
+		? Current->BeatsIncludingCountIn - Previous->BeatsIncludingCountIn : 0.0f;
 }
 
 void FMusicClockDriverBase::Start()
@@ -88,6 +87,7 @@ void FMusicClockDriverBase::Continue()
 	}
 	
 	OnContinue();
+	bResumedSinceUpdate = true;
 	MusicClockState = EMusicClockState::Running;
 }
 
@@ -113,40 +113,16 @@ void FMusicClockDriverBase::Stop()
 	}
 }
 
-void FMusicClockDriverBase::UpdateMusicPlaybackRate(float InTempo, float InClockAdvanceRate, const FTimeSignature& InTimeSignature)
+float FMusicClockDriverBase::GetCurrentBeatsPerSecond(ECalibratedMusicTimebase Timebase) const
 {
-	bool bHasAnyTimingChanges = false;
-	if (!FMath::IsNearlyEqual(Tempo, InTempo))
-	{
-		Tempo = InTempo;
-		bHasAnyTimingChanges = true;
-	}
-
-	if (!FMath::IsNearlyEqual(CurrentClockAdvanceRate, InClockAdvanceRate))
-	{
-		CurrentClockAdvanceRate = InClockAdvanceRate;
-		bHasAnyTimingChanges = true;
-	}
-	
-	if (CurrentTimeSignature != InTimeSignature)
-	{
-		CurrentTimeSignature = InTimeSignature;
-		bHasAnyTimingChanges = true;
-	}
-
-	// only update bar/beat durations if there have been any other timing changes
-	if (bHasAnyTimingChanges)
-	{
-		UpdateBeatsAndBarsPerSecond();
-	}
+	const TOptional<FMidiSongPos>& Pos = TryGetCurrentSongPos(Timebase);
+	return Pos ? Pos->GetBeatsPerSecond() * CurrentClockAdvanceRate : 0.0f;
 }
 
-float FMusicClockDriverBase::GetBeatsPerMinute() const
+float FMusicClockDriverBase::GetCurrentBarsPerSecond(ECalibratedMusicTimebase Timebase) const
 {
-	// if we have a tempo set, we should have a time signature.
-	ensure(CurrentTimeSignature.Denominator != 0 || Tempo == 0);
-    // Tempo is MidiTempo, which is in quarter notes per minute.
-	return Tempo * CurrentTimeSignature.GetBeatsPerQuarterNote();
+	const TOptional<FMidiSongPos>& Pos = TryGetCurrentSongPos(Timebase);
+	return Pos ? Pos->GetBarsPerSecond() * CurrentClockAdvanceRate : 0.0f;
 }
 
 void FMusicClockDriverBase::UpdateClockForGameFrame()
@@ -171,18 +147,10 @@ void FMusicClockDriverBase::UpdateClockForGameFrame()
 		{
 			PrevSongPos[(int32)Timebase] = CurrentSongPos[(int32)Timebase];
 		}
+		bResumedSinceUpdate = false;
 
 		if (RefreshCurrentSongPos())
 		{
-			for (ECalibratedMusicTimebase Timebase : TEnumRange<ECalibratedMusicTimebase>())
-			{
-				const int32 TimebaseIndex = static_cast<int32>(Timebase);
-				const FMidiSongPos& Current = CurrentSongPos[TimebaseIndex].Get(FMidiSongPos::NoSongPos);
-				const FMidiSongPos& Previous = PrevSongPos[TimebaseIndex].Get(FMidiSongPos::NoSongPos);
-				DeltaBarF[TimebaseIndex] = Current.BarsIncludingCountIn - Previous.BarsIncludingCountIn;
-				DeltaBeatF[TimebaseIndex] = Current.BeatsIncludingCountIn - Previous.BeatsIncludingCountIn;
-			}
-
 			LastUpdateFrame = GFrameCounter;
 		}
 	}

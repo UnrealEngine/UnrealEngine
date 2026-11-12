@@ -103,7 +103,7 @@ void FMidiSongPos::Reset()
 {
 	SecondsFromBarOne = 0.0f;
 	SecondsIncludingCountIn = 0.0f;
-	TimeSignature = FTimeSignature{0, 0};
+	TimeSignature = FTimeSignature::Zero;
 	Tempo = 0.0f;
 	Timestamp.Reset();
 	BarsIncludingCountIn = 0.0f;

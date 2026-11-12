@@ -13,9 +13,10 @@
 
 #define UE_API HARMONIXMETASOUND_API
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMusicClockBeatEvent, int, BeatNumber, int, BeatInBar);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBarEvent, int, BarNumber);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockSectionEvent, const FString&, SectionName, float, SectionStartMs, float, SectionLengthMs);
+// SongPos is the clock's position on the frame it enters a new beat, bar or section.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBeatEvent, const FMidiSongPos&, SongPos);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockBarEvent, const FMidiSongPos&, SongPos);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockSectionEvent, const FMidiSongPos&, SongPos);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMusicClockPlayStateEvent, EMusicClockState, State);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMusicClockTimeDiscontinuityEvent, EMusicTimeDiscontinuityType, Type, const FMidiSongPos&, PreviousPos, const FMidiSongPos&, NewPos);
 
@@ -126,44 +127,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API FMidiSongPos GetPreviousSongPos(bool& bIsValid) const;
 
-	/** Time from the beginning of the authored music content, including count-in/pickup bars. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetSecondsIncludingCountIn() const;
+	// ---- Rates ----
 
-	/** Time from Bar 1 Beat 1 (the classic "start of the song"), excluding count-in/pickup. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetSecondsFromBarOne() const;
-
-	/** Fractional total bars from the beginning, including count-in. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetBarsIncludingCountIn() const;
-
-	/** Fractional total beats from the beginning, including count-in. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetBeatsIncludingCountIn() const;
-
-	/**
-	 * Get the current musical timestamp (Bar + Beat).
-	 * Bar 1, Beat 1.0 is the beginning of the song after count-in.
-	 */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API FMusicTimestamp GetCurrentTimestamp() const;
-
-	// ---- Tempo & Time Signature ----
-
-	/** Current tempo in MIDI quarter notes per minute. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentTempo() const;
-
-	/** Current BPM in true beats (not quarter notes). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetCurrentBeatsPerMinute() const;
-
-	/** Current beats per second, accounting for tempo, time signature, and speed. */
+	/** Musical beats per real second, scaled by the clock advance rate. The song position's tempo isn't. 0 without a position. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetCurrentBeatsPerSecond() const;
 
-	/** Current bars per second, accounting for tempo, time signature, and speed. */
+	/** Musical bars per real second, scaled by the clock advance rate. The song position's tempo isn't. 0 without a position. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetCurrentBarsPerSecond() const;
 
@@ -171,15 +141,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetCurrentClockAdvanceRate() const;
 
-	/** The current time signature; 0/0 when no position is known. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API FTimeSignature GetCurrentTimeSignature() const;
-
 	// ---- Sections ----
-
-	/** Name of the current song section (from MIDI section markers). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API FString GetCurrentSectionName() const;
 
 	/** Index of the current section in the section map. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
@@ -196,37 +158,13 @@ public:
 	// ---- Beat/Bar Distance ----
 	// All distance values are fractional: 0.0 = on the beat/bar, 0.5 = halfway to the next.
 
-	/** Fractional distance past the most recent beat (0.0 = exactly on beat). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceFromCurrentBeat() const;
-
-	/** Fractional distance until the next beat (0.0 = exactly on next beat). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceToNextBeat() const;
-
-	/** Fractional distance to the closest beat (past or future), always <= 0.5. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceToClosestBeat() const;
-
-	/** Fractional distance past the most recent bar (0.0 = exactly on bar). */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceFromCurrentBar() const;
-
-	/** Fractional distance until the next bar. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceToNextBar() const;
-
-	/** Fractional distance to the closest bar (past or future), always <= 0.5. */
-	UFUNCTION(BlueprintPure, Category = "MusicClock")
-	UE_API float GetDistanceToClosestBar() const;
-
 	// ---- Deltas ----
 
-	/** Fractional bars advanced this frame. */
+	/** Fractional bars advanced this frame. 0 until two positions are known, and while not running. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetDeltaBar() const;
 
-	/** Fractional beats advanced this frame. */
+	/** Fractional beats advanced this frame. 0 until two positions are known, and while not running. */
 	UFUNCTION(BlueprintPure, Category = "MusicClock")
 	UE_API float GetDeltaBeat() const;
 
@@ -320,13 +258,6 @@ protected:
 	TOptional<FMidiSongPos> CurrentPos;
 	TOptional<FMidiSongPos> PrevPos;
 
-	float DeltaBarF = 0.f;
-	float DeltaBeatF = 0.f;
-
-	float Tempo = 0.f;
-	FTimeSignature CurrentTimeSignature{0, 0};
-	float CurrentBeatsPerSecondCached = 0.f;
-	float CurrentBarsPerSecondCached = 0.f;
 	float ClockAdvanceRate = 1.f;
 
 	// Event broadcasting state
@@ -372,13 +303,7 @@ protected:
 	UE_API TOptional<FMidiSongPos> ComputeSongPosAtRealTimeOffset(const IMusicSource* Source, const FMidiSongPos& ParentPos,
 		TOptional<double> AnchoredSongSecondsAcrossOffset, bool& bOutLooped) const;
 
-	/** Update cached tempo, time signature, and derived rates when the song position changes. */
-	UE_API void UpdatePlaybackRate(const FMidiSongPos& SongPos, float InClockAdvanceRate);
-
-	/** Clear tempo, time signature, and derived rates to what a clock with no position reports. */
-	UE_API void ClearPlaybackRate();
-
-	/** Clear position, deltas, tempo, time signature, rates, and loop/seek tracking to what a stopped clock reports. */
+	/** Clear position, playback speed, and loop/seek tracking to what a stopped clock reports. */
 	UE_API void ResetPlayback();
 
 	/** Broadcast beat, bar, and section events if thresholds were crossed this frame. */

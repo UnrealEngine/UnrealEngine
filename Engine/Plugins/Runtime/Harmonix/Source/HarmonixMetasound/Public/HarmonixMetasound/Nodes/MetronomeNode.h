@@ -93,7 +93,7 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 		FSampleCount BlockSize;
 		float        SampleRate;
 		float        CurrentTempo = 0.0f;
-		FTimeSignature CurrentTimeSignature{0, 0};
+		FTimeSignature CurrentTimeSignature = FTimeSignature::Zero;
 		int32		 LastProcessedClockTick = -1;
 		int32		 NextClockTickToProcess = 0;
 		bool		 bClocksArePreparedForExecute = true;

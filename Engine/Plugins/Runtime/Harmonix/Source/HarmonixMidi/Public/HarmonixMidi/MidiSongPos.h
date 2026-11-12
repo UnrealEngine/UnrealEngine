@@ -31,7 +31,7 @@ public:
 
 	/** Time signature: Numerator is beats per bar, Denominator the note value of a beat (4 means a quarter note). 0/0 when unset. */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	FTimeSignature TimeSignature{0, 0};
+	FTimeSignature TimeSignature = FTimeSignature::Zero;
 
 	/** Tempo in Quarter Notes Per Minute (BPM) */
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
@@ -56,6 +56,8 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	FMusicTimestamp Timestamp;
 
+	/** The song section this position is in, from the MIDI section markers. */
+	UPROPERTY(BlueprintReadOnly, NotReplicated, Category = "MidiSongPosition")
 	FSongSection CurrentSongSection;
 
 	// This version is for use when song maps are unavailable. StartBar can be used if you know the content
@@ -85,6 +87,19 @@ public:
 	UE_API float GetBeatsPerMinute() const;
 
 	float GetBeatsPerSecond() const { return GetBeatsPerMinute() / 60.0f; }
+
+	/** 0 when the time signature has no numerator. */
+	float GetBarsPerSecond() const { return TimeSignature.Numerator > 0 ? GetBeatsPerSecond() / TimeSignature.Numerator : 0.0f; }
+
+	// In beats, from 0 up to 1.
+	float GetDistanceFromCurrentBeat() const { return FMath::Frac(BeatsIncludingCountIn); }
+	float GetDistanceToNextBeat() const { return 1.0f - GetDistanceFromCurrentBeat(); }
+	float GetDistanceToClosestBeat() const { return FMath::Min(GetDistanceFromCurrentBeat(), GetDistanceToNextBeat()); }
+
+	// In bars, from 0 up to 1.
+	float GetDistanceFromCurrentBar() const { return FMath::Frac(BarsIncludingCountIn); }
+	float GetDistanceToNextBar() const { return 1.0f - GetDistanceFromCurrentBar(); }
+	float GetDistanceToClosestBar() const { return FMath::Min(GetDistanceFromCurrentBar(), GetDistanceToNextBar()); }
 
 	// What a missing position reads as: a default FMidiSongPos.
 	static const FMidiSongPos NoSongPos;

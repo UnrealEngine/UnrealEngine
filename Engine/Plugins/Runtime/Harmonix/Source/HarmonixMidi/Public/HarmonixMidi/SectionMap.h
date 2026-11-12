@@ -28,7 +28,7 @@ public:
 
 	bool operator==(const FSongSection& Other) const
 	{
-		return Name == Other.Name;
+		return Name == Other.Name && StartTick == Other.StartTick && LengthTicks == Other.LengthTicks;
 	}
 
 	UPROPERTY(BlueprintReadOnly, Category = "SongSection")
