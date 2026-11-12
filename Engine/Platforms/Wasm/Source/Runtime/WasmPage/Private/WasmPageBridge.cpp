@@ -705,15 +705,6 @@ namespace UE::WasmPage
 	}
 
 #if PLATFORM_WASM
-	// The canvas is the display (WasmPlatformApplicationMisc.cpp): the Wasm application broadcasts the display metrics when it
-	// gives the game window the canvas's new size (a turn of the phone, a browser window resize; WasmApplication.cpp
-	// HandleResize), on the game thread, before it tells Slate the window's size. The page's -ResX/-ResY and -windowed describe
-	// only the canvas at start, so the command-line window override goes off, else every later
-	// UGameUserSettings::ApplyResolutionSettings that checks overrides puts the start size back, and the settings take what it
-	// carried: the canvas's drawing-buffer size and the windowed mode. They are stored as UGameEngine::OnViewportResized stores a
-	// resized viewport's, at once: a turn during start-up came before the game's start-up settings apply, which re-applied the
-	// start size the settings still held (UE-411884). The request matches GSystemResolution, so the resolution sink does not
-	// resize again (as OnViewportResized); Slate resizes the window from OnSizeChanged. Nothing is saved to the player's settings here
 	// A resolution string as the engine's resolution sink and -Res= read it ("1280x720", "1280x720w", "...f", "...wf"; the engine's
 	// ParseResolution in UnrealEngine.cpp, not exported): trimmed and lower-cased, X up to the 'x', then Y with an optional
 	// suffix: "wf" windowed fullscreen, "f" fullscreen, "w" windowed, no suffix keeps InOutMode; any other text after Y, or no Y,
@@ -750,6 +741,16 @@ namespace UE::WasmPage
 		return true;
 	}
 
+	// The canvas is the display (WasmPlatformApplicationMisc.cpp): the Wasm application broadcasts the display metrics when it
+	// gives the game window the canvas's new size (a turn of the phone, a browser window resize; WasmApplication.cpp
+	// HandleResize), on the game thread, before it tells Slate the window's size. The page's -ResX/-ResY and -windowed describe
+	// only the canvas at start, so the command-line window override goes off (when it does not, and when the settings keep
+	// another mode, is said below), else every later UGameUserSettings::ApplyResolutionSettings that checks overrides puts the
+	// start size back, and the settings take what it carried: the canvas's drawing-buffer size and the windowed mode. The size is
+	// stored as UGameEngine::OnViewportResized stores a resized viewport's, at once: a turn during start-up came before the
+	// game's start-up settings apply, which re-applied the start size the settings still held (UE-411884). The request
+	// matches GSystemResolution, so the resolution sink does not resize again (as OnViewportResized); Slate resizes the window
+	// from OnSizeChanged. Nothing is saved to the player's settings here
 	static void OnCanvasResized(const FDisplayMetrics& Metrics)
 	{
 		check(IsInGameThread());
@@ -787,10 +788,21 @@ namespace UE::WasmPage
 		FSystemResolution::RequestResolutionChange(Width, Height, Window->GetWindowMode());
 		if (UGameUserSettings* Settings = GameEngine->GetGameUserSettings())
 		{
-			// The confirmed resolution becomes the canvas's size, as OnViewportResized confirms it. The one difference from it: a
-			// mode the player picked in a settings screen and has not applied (staged) stays staged, neither applied nor confirmed,
-			// so applying or reverting it later works as the settings screen expects; the confirmed mode is the one in effect.
-			// With nothing staged, the windowed mode is stored and confirmed with the size
+			// The confirmed resolution becomes the canvas's size, as UGameEngine::OnViewportResized confirms it; that handler
+			// confirms whatever mode the settings hold (UGameUserSettings::GetDefaultWindowMode, windowed fullscreen, on a first
+			// run). Two differences from it. When the stored mode equals the last confirmed one, the windowed mode is stored and
+			// confirmed with the size. When it differs (for example a mode picked in a settings screen and not applied), the
+			// last confirmed mode is confirmed with the size and the stored mode is put back; this call neither applies nor
+			// confirms it. It stays unconfirmed until the game viewport's size next changes while the window is windowed:
+			// OnViewportResized then confirms it without applying it (as on desktop platforms), and RevertVideoMode returns to
+			// it. While the game viewport is painted (in play, and under a loading screen drawn in it as a viewport widget) that is
+			// the Slate paint later in this frame, as HandleResize (WasmApplication.cpp) tells Slate the window's new size after
+			// this call; while the game window shows other content in its place (the movie player's or a pre-load screen's
+			// loading screen), it is when UGameEngine::SwitchGameWindowToUseGameViewport gives the window the game viewport back
+			// and resizes it; after a call that leaves the viewport's size as it is, a later resize. After the catch-up at engine
+			// init, StoreStartWindowMode below stores and confirms the windowed mode over it at once. Once it is confirmed, the
+			// next canvas resize finds the stored mode equal to the confirmed one and stores and confirms the windowed mode over
+			// it, which OnViewportResized alone does not do: a known gap (desktop keeps the pick on every resize), UE-413624
 			Settings->SetScreenResolution(FIntPoint(Width, Height));
 			const EWindowMode::Type Staged = Settings->GetFullscreenMode();
 			const EWindowMode::Type Confirmed = Settings->GetLastConfirmedFullscreenMode();
