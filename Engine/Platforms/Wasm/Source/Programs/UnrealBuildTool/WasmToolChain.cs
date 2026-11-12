@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Compile with the emsdk's clang (target wasm32-unknown-emscripten, the
-// flags `em++ --cflags -pthread` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
+// Compile with the emsdk's clang (target wasm64-unknown-emscripten, the
+// flags `em++ --cflags -pthread -m64` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
 // Platform/Linux/LinuxToolChain.cs, much reduced: one monolithic binary, no shared libraries, no symbol tools.
 //
 // Module rules pass Emscripten link settings and ports (-sUSE_ZLIB=1, --use-port=<file>.py) as PublicSystemLibraries entries
@@ -176,7 +176,7 @@ namespace UnrealBuildTool
 					return CachedEmscriptenCFlags;
 				}
 				SetEnvironmentVariables();
-				string Output = Utils.RunLocalProcessAndReturnStdOut(GetEmxx().FullName, "--cflags -pthread" + (Target.WasmPlatform.bWasm64 ? " -m64" : ""), Logger);
+				string Output = Utils.RunLocalProcessAndReturnStdOut(GetEmxx().FullName, "--cflags -pthread -m64", Logger);
 				List<string> Flags = [];
 				// Only the flags line (it names the target); any other output is diagnostics
 				string FlagsLine = Output.Split('\n').FirstOrDefault(x => x.Contains("-target", StringComparison.Ordinal)) ?? Output;
@@ -533,10 +533,7 @@ namespace UnrealBuildTool
 					Arguments.Add("-D" + Feature + "=1");
 				}
 			}
-			if (Target.WasmPlatform.bWasm64)
-			{
-				Arguments.Add("-m64");
-			}
+			Arguments.Add("-m64");
 			Arguments.Add("-fno-math-errno");
 			Arguments.Add("-fvisibility=hidden");
 			Arguments.Add(GetRTTIFlag(CompileEnvironment));
@@ -582,9 +579,6 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-error=deprecated-declarations");
 			Arguments.Add("-Wno-error=nontrivial-memcall");
 			Arguments.Add("-Wno-error=character-conversion");
-			// wasm32: size_t is 32-bit, so some 64-bit-only comparisons in engine code are constant
-			Arguments.Add("-Wno-error=tautological-constant-out-of-range-compare");
-			Arguments.Add("-Wno-error=shorten-64-to-32");
 			// clang 24: [[nodiscard]] on void functions (UE marks some), new attribute diagnostics
 			Arguments.Add("-Wno-error=ignored-attributes");
 			Arguments.Add("-Wno-error=constant-logical-operand");
@@ -858,14 +852,11 @@ namespace UnrealBuildTool
 				Arguments.Add("-sENVIRONMENT=web,worker");
 				Arguments.Add("-sEXIT_RUNTIME=1");
 			}
-			if (Rules.bWasm64)
+			Arguments.Add("-m64");
+			// Binaryen's memory64/table64 lowering; em++ applies -s settings after -m64, so this wins
+			if (Rules.bLowerMemory64)
 			{
-				Arguments.Add("-m64");
-				// Binaryen's memory64/table64 lowering; em++ applies -s settings after -m64, so this wins
-				if (Rules.bLowerMemory64)
-				{
-					Arguments.Add("-sMEMORY64=2");
-				}
+				Arguments.Add("-sMEMORY64=2");
 			}
 			// -WasmLinkOpt= picks em++'s link level (Binaryen's wasm-opt passes, LTO's code
 			// generation level); empty keeps -O3 for Shipping (and Test) and -O1 otherwise

@@ -9,7 +9,6 @@ public class UElibPNG_Wasm : UElibPNG
 {
 	public UElibPNG_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		string Arch = Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "libPNG", Arch, "liblibPNG.a"));
+		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "libPNG", "wasm64", "liblibPNG.a"));
 	}
 }

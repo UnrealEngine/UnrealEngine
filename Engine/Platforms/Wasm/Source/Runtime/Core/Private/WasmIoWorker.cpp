@@ -553,7 +553,7 @@ EM_JS(void, WasmIoWorker_PostRanges, (int Channel, double Ranges, int NumRanges,
 		State: State, Generation: Generation, Expected: Expected });
 });
 
-// A file request ("read" with Dest and Length, or "size"), answered at Reply. Addresses are doubles, as on wasm32 and wasm64
+// A file request ("read" with Dest and Length, or "size"), answered at Reply. Addresses are doubles, not wasm64 BigInt pointers
 EM_JS(void, WasmIoWorker_PostFile, (int Channel, int bRead, double Url, int ChunkSize, double Offset, double Length, double Dest, double Reply), {
 	var Name = "ue-io-" + Channel;
 	if (!globalThis.ueIoChannel || globalThis.ueIoChannel.name !== Name) {

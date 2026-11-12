@@ -8,7 +8,6 @@ public class BLAKE3_Wasm : BLAKE3
 {
 	public BLAKE3_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		string Arch = Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "BLAKE3", Arch, "libBLAKE3.a"));
+		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "BLAKE3", "wasm64", "libBLAKE3.a"));
 	}
 }

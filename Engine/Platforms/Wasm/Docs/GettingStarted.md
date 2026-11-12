@@ -707,7 +707,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   JavaScript engine's memory grows past about 5 GB within 30 s and the tab is closed. On iPhone, Safari draws the 3D
   scene black with no WebGPU errors, while the same build draws it in Chrome on macOS.
 - Projects that use the GeoReferencing plugin need emscripten's exception-enabled libc++
-  (`Build/BuildThirdParty.py --arch wasm64 libcxx-eh`) until the shared SDK caches include it.
+  (`Build/BuildThirdParty.py libcxx-eh`) until the shared SDK caches include it.
 - Web (Wasm): in a World Partition level, a RecastNavMesh without Fixed Tile Pool Size uses the tile pool saved with the
   RecastNavMesh actor, sized from the bounds the editor registered when the level was last saved (the editor clips them to
   the loaded regions); a large level can save hundreds of thousands of tiles (50 MiB of heap at 303,960 tiles). With
@@ -739,7 +739,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | Elements missing or flickering the first time they appear | Pipelines compiling on first use. Add a prewarm list (section 8). |
 | Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
 | Multiplayer: `WEB SOCKETS relay error` / `relay closed` | Make sure the relay is running and reachable at the page's host on port 8889, or set `-WebRelay=`. If the relay logs `refused`, the server address is outside `--allow`. If it logs `refused_origin`, add the page's site with `--origin`. An `https` page needs a `wss` relay (`--tls-cert`/`--tls-key`). |
-| Link fails on undefined `opus_*` | Voice links the libOpus the platform ships (`Engine/Platforms/Wasm/Build/ThirdParty/libOpus`, wasm32 and wasm64). If your engine lacks it, build it with `Engine/Platforms/Wasm/Build/BuildThirdParty.py libOpus` (wasm32, the default) and `Engine/Platforms/Wasm/Build/BuildThirdParty.py --arch wasm64 libOpus`; the script finds emscripten through `--emsdk`, `WASM_EMSDK_ROOT` or `EMSDK` (section 2). Do not deny `OnlineSubsystemUtils` on Wasm instead: that removes `IpNetDriver`, and the game can no longer join a server (section 7). |
+| Link fails on undefined `opus_*` | Voice links the libOpus the platform ships (`Engine/Platforms/Wasm/Build/ThirdParty/libOpus`). If your engine lacks it, build it with `Engine/Platforms/Wasm/Build/BuildThirdParty.py libOpus`; the script finds emscripten through `--emsdk`, `WASM_EMSDK_ROOT` or `EMSDK` (section 2). Do not deny `OnlineSubsystemUtils` on Wasm instead: that removes `IpNetDriver`, and the game can no longer join a server (section 7). |
 | The cook fails with "Asset manager settings do not include a rule for assets of type GameFeatureData", or (in earlier builds) crashes in a toolset (`ToolsetRegistry`, `FObjectFunctionToolCall`) | `AllToolsets` or toolset plugins are on. Turn them off in the project (section 9). |
 | The link runs out of memory | Link one target at a time, and cut unused plugins and modules. |
 | The deploy plan is blocked by the release scan | Package with `-clientconfig=Shipping`, and keep debug files in `Wasm-Debug`. |

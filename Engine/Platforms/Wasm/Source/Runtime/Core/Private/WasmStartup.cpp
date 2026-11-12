@@ -46,8 +46,8 @@ EM_JS(void, WasmStartup_ExitWeb, (int Code), {
 });
 
 // The manifest as "path\turl\n" lines (an empty string when the page passed none). The caller frees the result.
-// Returns the address as a double (a Number holds any heap address below 2^53), so the same code works on wasm32 and wasm64,
-// where an EM_JS pointer result would have to be a BigInt
+// Returns the address as a double (a Number holds any heap address below 2^53): on wasm64 an EM_JS pointer result would have to
+// be a BigInt
 EM_JS(double, WasmStartup_GetManifestAddress, (), {
 	var Entries = (typeof Module !== "undefined" && Module["wasmManifest"]) ? Module["wasmManifest"] : [];
 	var Text = "";

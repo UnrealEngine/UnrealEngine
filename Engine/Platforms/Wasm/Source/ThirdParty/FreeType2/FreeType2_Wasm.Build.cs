@@ -11,7 +11,6 @@ public class FreeType2_Wasm : FreeType2
 
 	public FreeType2_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		string Arch = Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "FreeType2", Arch, "libFreeType2.a"));
+		PublicAdditionalLibraries.Add(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "FreeType2", "wasm64", "libFreeType2.a"));
 	}
 }
