@@ -18,7 +18,7 @@ public:
 	// Generate a new random guid before submitting any code changes to the op
 	static FGuid GetCodeVersionKey()
 	{
-		static constexpr FGuid VersionKey(TEXT("3a8c1d20-b9b4-49d6-9a8f-7c3f5c1d6a01"));
+		static constexpr FGuid VersionKey(TEXT("56a169e2-11ab-456c-875c-cfcb860228de"));
 		return VersionKey;
 	}
 

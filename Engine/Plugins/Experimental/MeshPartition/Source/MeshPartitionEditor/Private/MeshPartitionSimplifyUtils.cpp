@@ -64,6 +64,7 @@ void SimplifyDynamicMesh(
 
 	// undo splitting done by uv layout
 	FMergeCoincidentMeshEdges Welder(&EditMesh);
+	Welder.bWeldAttrsOnMergedEdges = true;
 	Welder.Apply();
 
 	// Refresh the per-corner normal overlay when the caller asked for fresh normals - this is what
