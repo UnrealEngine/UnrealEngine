@@ -722,6 +722,68 @@ namespace UE::WasmPage
 			Settings->RequestUIUpdate();
 		}
 	}
+
+	// The page starts the game window windowed at the canvas's size (-windowed and -ResX/-ResY, through the command-line window
+	// override), but the settings hold the stored window mode and size: the engine's default for games, windowed fullscreen
+	// (UGameUserSettings::GetDefaultWindowMode), or what an earlier visit saved. A settings apply that does not check the
+	// override (UGameUserSettings::ApplySettings(false): the ApplyUserSettings command, a settings screen) before the first canvas
+	// resize then put the window in that mode, and a windowed fullscreen window ignores the requested resolution (UE-412546). On
+	// the web a non-windowed mode changes nothing but that: the canvas is the display and nothing asks the browser for
+	// fullscreen. So at engine init, after the start-up catch-up, the settings take the windowed game window's mode and the
+	// canvas's size, stored and confirmed as a canvas resize stores them (no choice can be staged in a settings screen yet; a
+	// saved mode that differs from the saved confirmed one is replaced too). The command-line override stays on and the window is
+	// not resized. Nothing is saved here, but the next save (a settings apply, the engine's exit) keeps them, as it keeps what a
+	// canvas resize stores: the page's -windowed decides the mode on the web, also over a non-windowed mode an earlier visit saved
+	static void StoreStartWindowMode(const FDisplayMetrics& Metrics)
+	{
+		check(IsInGameThread());
+		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+		const TSharedPtr<SWindow> Window = GameEngine ? GameEngine->GameViewportWindow.Pin() : nullptr;
+		UGameUserSettings* Settings = GameEngine ? GameEngine->GetGameUserSettings() : nullptr;
+		const FIntPoint Size(Metrics.PrimaryDisplayWidth, Metrics.PrimaryDisplayHeight);
+		if (!Window.IsValid() || Window->GetWindowMode() != EWindowMode::Windowed || !Settings || Size.X <= 0 || Size.Y <= 0)
+		{
+			return;
+		}
+		// a non-windowed mode the game has asked for and the resolution sink applies on the next tick (an r.SetRes request that
+		// differs from the applied resolution) is left to the game, as OnCanvasResized leaves it
+		static IConsoleVariable* const SetRes = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SetRes"));
+		int32 RequestX = 0, RequestY = 0;
+		EWindowMode::Type RequestMode = GSystemResolution.WindowMode;
+		if (SetRes && ParseResolutionString(SetRes->GetString(), RequestX, RequestY, RequestMode) && RequestMode != EWindowMode::Windowed
+			&& (RequestX != GSystemResolution.ResX || RequestY != GSystemResolution.ResY || RequestMode != GSystemResolution.WindowMode))
+		{
+			return;
+		}
+		const EWindowMode::Type Stored = Settings->GetFullscreenMode();
+		if (Stored == EWindowMode::Windowed && Settings->GetLastConfirmedFullscreenMode() == EWindowMode::Windowed
+			&& Settings->GetScreenResolution() == Size && Settings->GetLastConfirmedScreenResolution() == Size)
+		{
+			return;
+		}
+		// SetScreenResolution and SetFullscreenMode recompute the resolution scale (UpdateResolutionQuality: from the desired screen
+		// height with bUseDesiredScreenHeight, else raised to the minimum); the scale the start settings chose (ApplyWebStartSettings:
+		// -WebScreenPercentage) is set back. A set scale goes through SetResolutionScaleValueEx, which also sizes the desired screen
+		// from the new resolution, so a later recompute gives the same scale; a zero scale (none set: the project's default) is put
+		// back as it was, with the desired screen size it had
+		const float ResolutionQuality = Settings->ScalabilityQuality.ResolutionQuality;
+		Settings->SetScreenResolution(Size);
+		Settings->SetFullscreenMode(EWindowMode::Windowed);
+		if (ResolutionQuality > 0.0f)
+		{
+			Settings->SetResolutionScaleValueEx(ResolutionQuality);
+		}
+		else
+		{
+			Settings->ScalabilityQuality.ResolutionQuality = ResolutionQuality;
+		}
+		Settings->ConfirmVideoMode();
+		Settings->RequestUIUpdate();
+		printf("UE_RUN START_WINDOW_MODE {\"stored\":\"%s\",\"now\":\"windowed\",\"size\":\"%dx%d\"}\n",
+			Stored == EWindowMode::Windowed ? "windowed" : Stored == EWindowMode::WindowedFullscreen ? "windowed fullscreen" : "fullscreen",
+			Size.X, Size.Y);
+		fflush(stdout);
+	}
 #endif
 
 	static FDelayedAutoRegisterHelper GRegister(EDelayedRegisterRunPhase::ObjectSystemReady, []()
@@ -760,6 +822,7 @@ namespace UE::WasmPage
 				{
 					OnCanvasResized(Metrics);
 				}
+				StoreStartWindowMode(Metrics);
 			}
 #endif
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
