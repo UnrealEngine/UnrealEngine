@@ -781,8 +781,25 @@ async function swKilled() {
       }
       console.log(t);
     },
-    printErr: t => { rememberLine(t); const failure = classifyLine(t); if (failure) failKind(failure, t); console.error(t); },
-    onAbort: m => { console.log('HARNESS ABORT ' + m); fail(String(m || 'aborted')); },
+    printErr: t => {
+      rememberLine(t);
+      crashNote('err', t);   // the JavaScript stack of a crash, for the crash report (wasm-play.js)
+      const failure = classifyLine(t);
+      if (failure) failKind(failure, t);
+      // a trap or an abort that ends a pthread reaches this thread only as these lines (Build/Link/wasm_crash.js, Emscripten):
+      // with error reports on (an endpoint, crashUrl in wasm-play.js), a stop with its card, so the report goes; without, the
+      // page goes on as before
+      else if (!crashUrl()) { /* error reports off */ }
+      // (a wasm trap or an abort only, which leave the module's state undefined: a JavaScript exception in a pthread's callback
+      // is recorded for a later report, and the game goes on)
+      else if (t.startsWith('UE_CRASH_STACK ')) {
+        let m = ''; try { m = String(JSON.parse(t.slice(15)).message || ''); } catch (e) { m = ''; }
+        if (crashStackFatal(t)) fail(m || 'A game thread stopped with an error.');
+      }
+      // (Emscripten's own "worker sent an error!" line for the same exception stops nothing: the hook's line above decides)
+      console.error(t);
+    },
+    onAbort: m => { console.log('HARNESS ABORT ' + m); crashNote('abort', m); fail(String(m || 'aborted')); },
     // Emscripten's exit (the engine called exit after RequestExit) ends the game like 'ue-exit'
     onExit: code => gameEnded(Number(code) || 0),
     setStatus: t => { status.textContent = t; },
@@ -796,7 +813,23 @@ async function swKilled() {
       siteStarted(/firefox/i.test(navigator.userAgent) ? 12 : 4);
     },
   };
-  window.addEventListener('error', (event) => { if (event.message && /Aborted|RuntimeError/.test(event.message)) fail(event.message); });
+  window.addEventListener('error', (event) => {
+    if (!event.message || !/Aborted|RuntimeError/.test(event.message)) return;
+    crashNote('error', event.error && event.error.stack ? event.error.stack : event.message);
+    fail(event.message);
+  });
+  // a trap in a promise callback on this thread (a WebGPU callback, the module's start): the game's own, an abort or a
+  // WebAssembly.RuntimeError (a trap, or Emscripten's abort; a JavaScript error is not the game's crash). Only with error reports
+  // on (crashUrl), as a pthread's stop above
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    // (WebAssembly.RuntimeError, else by its name where the constructor is not there)
+    const runtimeError = typeof WebAssembly === 'object' && typeof WebAssembly.RuntimeError === 'function' ? WebAssembly.RuntimeError : null;
+    if (!reason || !crashUrl() || !(runtimeError ? reason instanceof runtimeError : reason.name === 'RuntimeError')) return;
+    if (!(/Aborted\(/.test(String(reason)) || /wasm-function\[/.test(String(reason.stack || '')))) return;
+    crashNote('error', reason.stack ? String(reason) + '\n' + reason.stack : String(reason));
+    fail(String(reason));
+  });
   const gpu = await gpuProbe;
   if (gpu.message) {
     fail(gpu.message, window.ueBench ? undefined : (gpu.kind || 'gpu'));   // (a bench page's own message is no GPU stop)
@@ -903,7 +936,9 @@ async function swKilled() {
       try { console.log(profile.describe()); } catch (e) { console.log('PAGE PROFILE ' + profile.name + ': its settings could not be printed: ' + e); }
     }
     if (codeStopped) return;   // a code file differed while the script loaded (onMismatch has stopped the page)
-    try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
+    // (a start-up error's stack goes to the crash report, as a trap's does: crashNote, wasm-play.js)
+    const startFailed = (e) => { if (e && e.stack) crashNote('start', String(e) + '\n' + e.stack); fail(String(e)); };
+    try { createUEModule(window.Module).catch(startFailed); } catch (e) { startFailed(e); }
   };
   script.onerror = () => fail('The game script could not be loaded: ' + script.src);
   if (codeStopped) return;

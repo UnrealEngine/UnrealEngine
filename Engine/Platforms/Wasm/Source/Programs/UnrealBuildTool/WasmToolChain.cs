@@ -35,6 +35,15 @@ namespace UnrealBuildTool
 		/// <summary>The WasmFS fetch backend that replaces emscripten's (see the file's header)</summary>
 		static FileReference WasmFsFetchLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasmfs_fetch.js");
 
+		/// <summary>The crash report's hook in every pthread Worker: the stack of an exception that ends a pthread (see the file's header)</summary>
+		static FileReference WasmCrashLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasm_crash.js");
+
+		/// <summary>The link of a target that keeps the .psym's DWARF runs em++ through this script (bPsymLines, LinkFiles)</summary>
+		static FileReference DwarfPostLinkScript => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "dwarf_post_link.py");
+
+		/// <summary>Writes the crash backend's Breakpad symbols after the link (bWritePsym, PostBuild)</summary>
+		static FileReference PsymScript => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "deploy", "wasm_psym.py");
+
 		/// <summary>The port that turns on emscripten's 2 GB heap addressing for a lowered Memory64 link (see the file's header)</summary>
 		static FileReference UnsignedHeapOffsetsPort => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "unsigned_heap_offsets.port.py");
 
@@ -79,6 +88,36 @@ namespace UnrealBuildTool
 		{
 			FileReference Exe = FileReference.Combine(WasmPlatformSDK.GetEmscriptenDir(), "em++" + ExeSuffix);
 			return FileReference.Exists(Exe) ? Exe : FileReference.Combine(WasmPlatformSDK.GetEmscriptenDir(), "em++.bat");
+		}
+
+		/// <summary>
+		/// Whether this target keeps DWARF line tables for the crash backend's .psym (WasmTargetRules.bPsymLines, off by
+		/// default, on build machines too): only in a link whose level is -O1 (Binaryen runs no optimizer there, only the passes the link asks for, and
+		/// keeps the code the same). The compiles and the link both read it
+		/// </summary>
+		bool bPsymLines
+		{
+			get
+			{
+				ReadOnlyWasmTargetRules Rules = Target.WasmPlatform;
+				// The link level as GetEmscriptenLinkArguments picks it (Test links as Shipping)
+				bool bShippingLink = Target.Configuration == UnrealTargetConfiguration.Shipping || Target.Configuration == UnrealTargetConfiguration.Test;
+				string LinkOpt = String.IsNullOrEmpty(Rules.LinkOptimization) ? (bShippingLink ? "-O3" : "-O1") : Rules.LinkOptimization;
+				return Rules.bPsymLines && LinkOpt == "-O1";
+			}
+		}
+
+		/// <summary>The Python em++ runs on (EMSDK_PYTHON, which SetEnvironmentVariables sets, else the one WasmPlatformSDK
+		/// picks), for the link's post-link script</summary>
+		static FileReference GetLinkPython()
+		{
+			string? Set = Environment.GetEnvironmentVariable("EMSDK_PYTHON");
+			FileReference? Exe = !String.IsNullOrWhiteSpace(Set) ? new FileReference(Set) : WasmPlatformSDK.GetPythonExe();
+			if (Exe == null || !FileReference.Exists(Exe))
+			{
+				throw new BuildException($"The Wasm build writes crash symbols (.psym) with {PsymScript.GetFileName()}, which needs the Python em++ uses: none found (EMSDK_PYTHON is {(String.IsNullOrWhiteSpace(Set) ? "not set" : Set)}). Set EMSDK_PYTHON, or build without -WasmPsym.");
+			}
+			return Exe;
 		}
 
 		protected override ClangToolChainInfo GetToolChainInfo()
@@ -539,6 +578,16 @@ namespace UnrealBuildTool
 			Arguments.Add(GetRTTIFlag(CompileEnvironment));
 			Arguments.Add("-DUSE_DEBUG_LOGGING=0");
 			Arguments.Add("-DUSE_EVENT_LOGGING=0");
+			// The crash backend's .psym lines (bPsymLines): line tables only (no types or variables, no columns), which leave the code as
+			// it is. DWARF 4: Binaryen keeps it valid when the link's passes (the Memory64 lowering) move the code, and leaves a
+			// DWARF 5 line table at the old addresses. -fdebug-default-version, not -gdwarf-4, which would turn on full debug info
+			// (Lyra: 2.7 GB of DWARF in the objects instead of about 0.2 GB, and a link that ran out of memory in Binaryen)
+			if (bPsymLines)
+			{
+				Arguments.Add("-gline-tables-only");
+				Arguments.Add("-fdebug-default-version=4");
+				Arguments.Add("-gno-column-info");
+			}
 			// UE 5.9 (the release scan): a wasm must not carry build-machine paths (__FILE__ in checks and logs, DWARF
 			// names): map the engine and project folders to /Engine and /Project. -ffile-prefix-map covers both the macro and the
 			// debug-info prefix; both slash forms are given because UBT and em++ pass either. Every configuration
@@ -645,9 +694,9 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The receipt lists the .wasm em++ writes beside the game's .js, which the .js loads. A receipt is what an installed build
 		/// tags and copies (the engine's prebuilt UnrealGame, which a content-only project runs) and what UAT stages from; with only
-		/// the .js in it, an installed engine would ship UnrealGame without its .wasm. The .js.symbols map is not listed: whether
-		/// the link writes it also depends on ExtraLinkArgs (emscripten's -g levels), and UAT stages it from beside the .js when it
-		/// is there
+		/// the .js in it, an installed engine would ship UnrealGame without its .wasm. The symbol map (&lt;Game&gt;.js.symbols, every
+		/// link) and, with bWritePsym, the Breakpad symbols (&lt;Game&gt;.wasm.psym, PostBuild) are listed as symbol files, so an
+		/// installed engine carries UnrealGame's and a symbol upload finds them beside the .js; UAT stages them as debug files
 		/// </summary>
 		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
 		{
@@ -660,7 +709,58 @@ namespace UnrealBuildTool
 			foreach (FileReference OutputFile in BuildProducts.Where(x => x.Value == BuildProductType.Executable && x.Key.HasExtension(".js")).Select(x => x.Key).ToList())
 			{
 				BuildProducts[OutputFile.ChangeExtension(".wasm")] = BuildProductType.RequiredResource;
+				BuildProducts[OutputFile.ChangeExtension(".js.symbols")] = BuildProductType.SymbolFile;
+				if (WritesPsym(Target))
+				{
+					BuildProducts[OutputFile.ChangeExtension(".wasm.psym")] = BuildProductType.SymbolFile;
+				}
 			}
+		}
+
+		/// <summary>Whether the build writes the .psym: bWritePsym, or bPsymLines (lines are asked for in a .psym)</summary>
+		static bool WritesPsym(ReadOnlyTargetRules Rules) => Rules.WasmPlatform.bWritePsym || Rules.WasmPlatform.bPsymLines;
+
+		/// <summary>
+		/// The crash backend's Breakpad symbols (bWritePsym: by default on build machines only; bPsymLines writes them too):
+		/// &lt;Game&gt;.wasm.psym beside the .js, written by Build/Tools/deploy/wasm_psym.py from the linked .wasm, its symbol map
+		/// and, with bPsymLines, the link's debug .wasm. Staging copies the .wasm unchanged (same name, same bytes), so the MODULE
+		/// id (the .wasm's SHA-256) and the addresses (its file offsets) are those of the file the page loads; UAT checks the id
+		/// before it stages the .psym
+		/// </summary>
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment ExecutableLinkEnvironment, IActionGraphBuilder Graph)
+		{
+			List<FileItem> Outputs = [.. base.PostBuild(Target, Executable, ExecutableLinkEnvironment, Graph)];
+			if (!WritesPsym(Target) || !Executable.Location.HasExtension(".js"))
+			{
+				return Outputs;
+			}
+			FileReference Wasm = Executable.Location.ChangeExtension(".wasm");
+			FileReference Symbols = Executable.Location.ChangeExtension(".js.symbols");
+			FileReference DebugWasm = Executable.Location.ChangeExtension(".wasm.debug.wasm");
+			FileItem Psym = FileItem.GetItemByFileReference(Executable.Location.ChangeExtension(".wasm.psym"));
+
+			Action PsymAction = Graph.CreateAction(ActionType.PostBuildStep);
+			PsymAction.WorkingDirectory = Unreal.EngineDirectory;
+			PsymAction.CommandPath = GetLinkPython();
+			PsymAction.CommandArguments = $"-I -B \"{PsymScript.FullName}\" --wasm \"{Wasm.FullName}\" --symbols \"{Symbols.FullName}\""
+				+ (bPsymLines ? $" --debug-wasm \"{DebugWasm.FullName}\"" : "") + $" -o \"{Psym.AbsolutePath}\"";
+			PsymAction.CommandDescription = "Psym";
+			PsymAction.StatusDescription = Psym.Location.GetFileName();
+			PsymAction.bCanExecuteRemotely = false;
+			PsymAction.bCanExecuteInUBA = false;
+			PsymAction.PrerequisiteItems.Add(Executable);
+			PsymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Wasm));
+			PsymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Symbols));
+			PsymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(PsymScript));
+			if (bPsymLines)
+			{
+				PsymAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(DebugWasm));
+			}
+			PsymAction.ProducedItems.Add(Psym);
+			// A failed run leaves no .psym of an older link to be found up to date
+			PsymAction.DeleteItems.Add(Psym);
+			Outputs.Add(Psym);
+			return Outputs;
 		}
 
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
@@ -692,10 +792,35 @@ namespace UnrealBuildTool
 			FileItem OutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
 			LinkAction.ProducedItems.Add(OutputFile);
 			LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath.ChangeExtension(".wasm")));
+			// The symbol map (--emit-symbol-map, every configuration: GetEmscriptenLinkArguments) is deleted before the link, so one an
+			// older link wrote is never staged beside this link's .wasm, whose crash reports it would misname. A produced item
+			// only for the .psym step: otherwise whether em++ writes it may also depend on ExtraLinkArgs (emscripten's -g levels)
+			FileItem SymbolMap = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath.ChangeExtension(".js.symbols"));
+			LinkAction.DeleteItems.Add(SymbolMap);
+			// (a produced item when the .psym step reads it, so a map deleted after the link links again)
+			if (WritesPsym(Target))
+			{
+				LinkAction.ProducedItems.Add(SymbolMap);
+			}
+			else
+			{
+				// (a .psym of an earlier link with the setting on would stay beside this link's .wasm)
+				LinkAction.DeleteItems.Add(FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath.ChangeExtension(".wasm.psym")));
+			}
 			if (Target.bWriteSizeReport)
 			{
 				// <Target>.wasm-ld.map (not .wasm.map, emscripten's source-map name), a produced item so it is never stale
 				LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(GetSizeReportMapFile(LinkEnvironment)));
+			}
+			FileReference DebugWasm = LinkEnvironment.OutputFilePath.ChangeExtension(".wasm.debug.wasm");
+			if (Target.WasmPlatform.bSeparateDwarf || bPsymLines)
+			{
+				LinkAction.ProducedItems.Add(FileItem.GetItemByFileReference(DebugWasm));
+			}
+			else
+			{
+				// One an earlier link wrote would be staged with this link's .wasm (and its .psym refused)
+				LinkAction.DeleteItems.Add(FileItem.GetItemByFileReference(DebugWasm));
 			}
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
 			// An outdated link's outputs are deleted before the build runs (as CreateArchive and MacToolChain do): a relink that only
@@ -786,12 +911,28 @@ namespace UnrealBuildTool
 			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, LinkAction.ResponseFileContents);
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(WasmFsFetchLibrary));
+			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(WasmCrashLibrary));
 			LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(UnsignedHeapOffsetsPort));
 			if (PortFingerprints.Count > 0)
 			{
 				LinkAction.CommandVersion = $"{Info.ClangVersionString} ports {String.Join(',', PortFingerprints)}";
 			}
 			LinkAction.CommandArguments = $"@\"{ToToolPath(ResponseFileName.FullName)}\"";
+			// The .psym's DWARF (bPsymLines): em++ through Build/Link/dwarf_post_link.py, which gives the shipped .wasm the code bytes
+			// of the link without DWARF once em++ is done (see the script). Not with -WasmSeparateDwarf, whose .wasm keeps the debug
+			// file's name for the browser's debugger and the code that DWARF describes
+			if (bPsymLines && !Target.WasmPlatform.bSeparateDwarf)
+			{
+				// The name section stays when -WasmKeepNames asks for it, or when ExtraLinkArgs does (--profiling-funcs, --profiling, -g)
+				bool bLinkKeepsNames = Target.WasmPlatform.bKeepNames
+					|| System.Text.RegularExpressions.Regex.IsMatch(Target.WasmPlatform.ExtraLinkArgs ?? "", @"(^|\s)(--profiling-funcs|--profiling|-g[1-3]?)(\s|$)");
+				FileReference WasmOpt = FileReference.Combine(WasmPlatformSDK.GetLlvmBinDir(), "wasm-opt" + ExeSuffix);
+				LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(DwarfPostLinkScript));
+				LinkAction.CommandPath = GetLinkPython();
+				LinkAction.CommandArguments = $"-I -B \"{DwarfPostLinkScript.FullName}\" --wasm \"{OutputFile.Location.ChangeExtension(".wasm").FullName}\" "
+					+ $"--debug-wasm \"{DebugWasm.FullName}\" --wasm-opt \"{WasmOpt.FullName}\"{(bLinkKeepsNames ? " --keep-names" : "")} "
+					+ $"-- \"{GetEmxx().FullName}\" {LinkAction.CommandArguments}";
+			}
 
 			return OutputFile;
 		}
@@ -821,13 +962,15 @@ namespace UnrealBuildTool
 				// another thread; with 0 Emscripten aborted those short waits
 				"-sALLOW_BLOCKING_ON_MAIN_THREAD=1",
 				"-sABORTING_MALLOC=0",
-				// Used by EM_JS helpers in Core (WasmStartup.cpp)
-				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8",
+				// $stringToNewUTF8: used by EM_JS helpers in Core (WasmStartup.cpp); $ueCrashStackHook: wasm_crash.js's Worker hook
+				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8,$ueCrashStackHook",
 				// Every unresolved symbol in one link (a sweep reads them all at once)
 				"-Wl,--error-limit=0",
 				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
 				$"--js-library={QuoteForResponseFile(ToToolPath(WasmFsFetchLibrary.FullName))}",
+				// The crash report's pthread hook (Build/Link/wasm_crash.js, Docs/CrashReporting.md)
+				$"--js-library={QuoteForResponseFile(ToToolPath(WasmCrashLibrary.FullName))}",
 				// 2 GB heap addressing (emscripten's CAN_ADDRESS_2GB) for a link lowered to 32-bit memory whose maximum heap is over 2 GB;
 				// the port decides from the link's final settings (Build/Link/unsigned_heap_offsets.port.py). Quoted and relative to the
 				// link's working directory, so the engine's path is not in it: em++ splits its response file as a POSIX shell does and
@@ -870,10 +1013,13 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add(String.Equals(Rules.LTO, "thin", StringComparison.OrdinalIgnoreCase) ? "-flto=thin" : "-flto");
 			}
+			// The symbol map (<Game>.js.symbols, function index to name) in every configuration: crash reports name their wasm frames
+			// with it offline (Build/Tools/deploy/symbolize.py); a binary without a name section has no other names. UAT stages it
+			// as a debug file, beside the stage, never in the download set
+			Arguments.Add("--emit-symbol-map");
 			if (bShipping)
 			{
 				Arguments.Add(String.IsNullOrEmpty(LinkOpt) ? "-O3" : LinkOpt);
-				Arguments.Add("--emit-symbol-map");
 			}
 			else
 			{
@@ -886,10 +1032,6 @@ namespace UnrealBuildTool
 				{
 					Arguments.Add("-sBINARYEN_EXTRA_PASSES=--duplicate-function-elimination");
 				}
-				if (Target.bWriteSizeReport)
-				{
-					Arguments.Add("--emit-symbol-map");
-				}
 			}
 			// BWriteSizeReport keeps the linker map next to the wasm for the trim skill's code attribution
 			// (scripts/trim_code.py wasm <wasm> --map <wasm>.map --symbols <js>.symbols)
@@ -899,7 +1041,9 @@ namespace UnrealBuildTool
 				Arguments.Add("-Xlinker");
 				Arguments.Add($"-Map={QuoteForResponseFile(ToToolPath(GetSizeReportMapFile(LinkEnvironment).FullName))}");
 			}
-			if (Rules.bSeparateDwarf)
+			// DWARF to <Game>.wasm.debug.wasm: for a debugger (-WasmSeparateDwarf), and for the .psym's line tables (bPsymLines,
+			// whose link then rewrites the shipped .wasm: LinkFiles)
+			if (Rules.bSeparateDwarf || bPsymLines)
 			{
 				Arguments.Add("-gseparate-dwarf");
 			}

@@ -82,6 +82,34 @@ namespace UnrealBuildTool
 		[CommandLine("-WasmSeparateDwarf")]
 		public bool bSeparateDwarf = false;
 
+		/// <summary>UE 5.9: write the crash backend's Breakpad symbols at build time: &lt;Game&gt;.wasm.psym beside the .js, from the
+		/// linked .wasm (the file that ships: staging copies it unchanged) and its symbol map (Build/Tools/deploy/wasm_psym.py,
+		/// Docs/CrashReporting.md). A build product (a symbol file), so an installed engine's UnrealGame carries its .psym, and UAT
+		/// stages it into the debug folder. Function records only (bPsymLines adds lines): a post-build step of seconds (Lyra
+		/// Development: 7 to 14 s). Default: on build machines only (IsBuildMachine=1, Unreal.IsBuildMachine), so local links stay
+		/// as fast as without it. -WasmPsym or -NoWasmPsym on the UBT command line, bWritePsym in the Wasm engine ini's
+		/// [WasmCrashSymbols] section (its own: saving Project Settings rewrites the settings' section; a project's Platforms/Wasm/Config/WasmEngine.ini, or the engine's for an
+		/// installed engine's UnrealGame), or WasmPlatform.bWritePsym in the Target.cs</summary>
+		[CommandLine("-WasmPsym", Value = "true")]
+		[CommandLine("-NoWasmPsym", Value = "false")]
+		[ConfigFile(ConfigHierarchyType.Engine, "WasmCrashSymbols", "bWritePsym")]
+		public bool bWritePsym = UnrealBuildBase.Unreal.IsBuildMachine();
+
+		/// <summary>UE 5.9: line records in the crash backend's Breakpad symbols (&lt;Game&gt;.wasm.psym, which it also writes:
+		/// Docs/CrashReporting.md). Off by default, on build machines too. Without it the .psym names the functions
+		/// only, from the symbol map, and the build is as without crash symbols. With it, the compiles add -gline-tables-only
+		/// (DWARF 4, no code change), the link writes the DWARF to &lt;Game&gt;.wasm.debug.wasm (em++ -gseparate-dwarf) and then gives
+		/// the shipped .wasm the code bytes the link without DWARF writes (Build/Link/dwarf_post_link.py); Lyra Development's link
+		/// goes from 29 s to 199 s. Only in a link that runs
+		/// no Binaryen optimizer (-O1, with or without -WasmDFE: Development, DebugGame and Debug by default), where Binaryen keeps
+		/// the DWARF valid at no cost to the code; an optimizing link (Shipping and Test, -O3) ignores it, since Binaryen would
+		/// then optimize less. -WasmPsymLines on the UBT command line, bPsymLines in [WasmCrashSymbols], or WasmPlatform.bPsymLines
+		/// in the Target.cs</summary>
+		[CommandLine("-WasmPsymLines")]
+		[ConfigFile(ConfigHierarchyType.Engine, "WasmCrashSymbols", "bPsymLines")]
+		[RequiresUniqueBuildEnvironment]
+		public bool bPsymLines = false;
+
 		/// <summary>UE 5.9: keep the wasm name section (em++ --profiling-funcs), so a trap's or an abort's stack in the browser
 		/// and in Node names its functions in every configuration. Code is unchanged; the wasm grows by the names (WasmRuntimeTest
 		/// Development: a 3.47 MB name section in a 16.15 MB wasm, before Brotli). Default false; -WasmKeepNames on the UBT command line</summary>
@@ -181,6 +209,8 @@ namespace UnrealBuildTool
 		public bool bSseEmulation => Inner.bSseEmulation;
 		public bool bNodeSmoke => Inner.bNodeSmoke;
 		public bool bSeparateDwarf => Inner.bSeparateDwarf;
+		public bool bWritePsym => Inner.bWritePsym;
+		public bool bPsymLines => Inner.bPsymLines;
 		public bool bKeepNames => Inner.bKeepNames;
 		public bool bKeepSourcePaths => Inner.bKeepSourcePaths;
 		public bool bAutomationTests => Inner.bAutomationTests;

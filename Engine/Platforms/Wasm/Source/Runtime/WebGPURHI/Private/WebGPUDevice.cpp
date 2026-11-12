@@ -27,6 +27,9 @@
 #include "Misc/Parse.h"
 #include "RenderThreadTimeoutControl.h"
 
+// Defined in Core (as D3D12RHI and VulkanRHI declare it): set before a lost device's fatal error, so its crash report is a GPU crash
+extern CORE_API bool GIsGPUCrashed;
+
 #if PLATFORM_WASM
 #include <emscripten/console.h>
 #include <emscripten/proxying.h>
@@ -1557,6 +1560,11 @@ void FWebGPUDynamicRHI::Init()
 						return;
 					}
 #endif
+					// (a device the browser never gave, FailedCreation, is no GPU crash)
+					if (Reason != WGPUDeviceLostReason_FailedCreation)
+					{
+						GIsGPUCrashed = true;
+					}
 					FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR device lost (%d): %s"), int32(Reason), *WebGPUToString(Message)));
 					UE_LOGF(LogWebGPU, Fatal, "WebGPU device lost (%d): %ls", int32(Reason), *WebGPUToString(Message));
 				}

@@ -1015,12 +1015,12 @@ public class WasmPlatform : Platform
 			{
 				SC.StageBuildProductsFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.bTreatNonShippingBinariesAsDebugFiles);
 			}
-			// The receipt lists only the .js: em++ writes the .wasm (and the Shipping .symbols map) beside it
+			// The receipt lists only the .js: em++ writes the .wasm (and the .symbols map, every configuration) beside it
 			foreach (BuildProduct Product in Target.Receipt.BuildProducts.Where(x => x.Path.HasExtension(".js")))
 			{
 				// A game's .js only loads its .wasm: staged without it, the page stops at startup on Emscripten's abort (a 404 for the
 				// .wasm). The receipt cannot catch this (it lists only the .js), so a missing .wasm stops staging here. The .js.symbols
-				// map stays optional
+				// map, the debug .wasm (the link's DWARF) and the crash symbols (.wasm.psym: WasmTargetRules.bWritePsym) stay optional
 				FileReference GameWasm = Product.Path.ChangeExtension(".wasm");
 				if (Product.Type == BuildProductType.Executable && FileReference.Exists(Product.Path) && !FileReference.Exists(GameWasm))
 				{
@@ -1032,13 +1032,14 @@ public class WasmPlatform : Platform
 				{
 					SC.StageFile(StagedFileType.NonUFS, Product.Path, InProject(Product.Path));
 				}
-				foreach (string Extension in new[] { ".wasm", ".js.symbols" })
+				foreach (string Extension in new[] { ".wasm", ".js.symbols", ".wasm.debug.wasm", ".wasm.psym" })
 				{
 					FileReference Sibling = Product.Path.ChangeExtension(Extension);
 					if (FileReference.Exists(Sibling))
 					{
-						// The symbol map is a debug file: staged for symbolizing, never in the download set
-						StagedFileType Type = Extension == ".js.symbols" ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
+						// The symbol map, the debug .wasm and the .psym are debug files: staged for symbolizing (Package moves them
+						// to the debug folder and checks the .psym against the .wasm), never in the download set
+						StagedFileType Type = Extension == ".wasm" ? StagedFileType.NonUFS : StagedFileType.DebugNonUFS;
 						if (bEngineGame)
 						{
 							SC.StageFile(Type, Sibling, InProject(Sibling));
@@ -2064,7 +2065,8 @@ public class WasmPlatform : Platform
 		DeletePageLists(SC.StageDirectory);
 		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
 		ApplyRelayout(Params, SC);
-		SplitDebugFiles(SC.StageDirectory);
+		SplitDebugFiles(SC.StageDirectory, Params.SkipStage);
+		CheckPsyms(SC.StageDirectory, SC.DebugStageDirectory);
 		// -archive copies only the stage folder, to SC.ArchiveDirectory: <archive>/<platform>, or <archive> itself when a folder in
 		// the archive path already starts with the platform's name (DeploymentContext). The debug files go beside it as
 		// <that folder>-Debug, and the launchers next to it serve it by its name
@@ -2880,7 +2882,7 @@ public class WasmPlatform : Platform
 		return null;
 	}
 
-	/// <summary>Files that never go to a public host: the symbol map, UAT's file manifests, and loose third-party software
+	/// <summary>Files that never go to a public host: the symbol map, the debug .wasm and the .psym, UAT's file manifests, and loose third-party software
 	/// records (.tps, which a project folder staged as NonUFS carries; they name the depot location a component was recorded
 	/// at, and nothing at run time reads them). They move to a sibling folder "(stage)-Debug" (same relative paths) before
 	/// wasm-manifest.json and wasm-cache.json are written, so the stage folder is the deployable set; the debug folder is
@@ -2888,13 +2890,24 @@ public class WasmPlatform : Platform
 	static bool IsDebugOnly(string Relative)
 	{
 		return Relative.EndsWith(".js.symbols", StringComparison.OrdinalIgnoreCase)
+			|| Relative.EndsWith(".wasm.debug.wasm", StringComparison.OrdinalIgnoreCase)
+			|| Relative.EndsWith(".wasm.psym", StringComparison.OrdinalIgnoreCase)
 			|| Relative.EndsWith(".tps", StringComparison.OrdinalIgnoreCase)
 			|| (!Relative.Contains('/') && Relative.StartsWith("Manifest_", StringComparison.OrdinalIgnoreCase) && Relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
 	}
 
-	static void SplitDebugFiles(DirectoryReference StageDirectory)
+	static void SplitDebugFiles(DirectoryReference StageDirectory, bool bStageReused)
 	{
 		DirectoryReference DebugDirectory = DebugFolderOf(StageDirectory);
+		List<FileReference> Moving = DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories)
+			.Where(x => IsDebugOnly(x.MakeRelativeTo(StageDirectory).Replace('\\', '/'))).ToList();
+		// A package again without staging again (-skipstage) finds the stage's debug files already moved: the debug folder is
+		// that stage's, and stays
+		if (bStageReused && Moving.Count == 0 && DirectoryReference.Exists(DebugDirectory))
+		{
+			Logger.LogInformation("Wasm: no debug files in the stage; {DebugDirectory} (from its last package) is kept", DebugDirectory);
+			return;
+		}
 		if (DirectoryReference.Exists(DebugDirectory))
 		{
 			DirectoryReference.Delete(DebugDirectory, true);
@@ -2915,6 +2928,40 @@ public class WasmPlatform : Platform
 		if (Count > 0)
 		{
 			Logger.LogInformation("Wasm: {Count} debug files moved to {DebugDirectory} (never deployed)", Count, DebugDirectory);
+		}
+	}
+
+	/// <summary>The crash backend's Breakpad symbols (Docs/CrashReporting.md): the &lt;Game&gt;.wasm.psym UBT wrote beside the .js at build
+	/// time (WasmTargetRules.bWritePsym, by default on build machines only), staged as a debug file and now in the debug folder
+	/// (or in a separate debug stage). Staging copies the
+	/// .wasm unchanged, so the .psym's MODULE line (the .wasm's file name, and its SHA-256 as the id) must name the staged .wasm;
+	/// one that does not (a .psym of another build) is deleted with a warning, so no symbols ever misname a crash</summary>
+	static void CheckPsyms(DirectoryReference StageDirectory, DirectoryReference DebugStageDirectory)
+	{
+		// the debug folder, and a separate debug stage (where staging puts the debug files when it keeps them apart)
+		IEnumerable<DirectoryReference> Folders = new[] { DebugFolderOf(StageDirectory), DebugStageDirectory }
+			.Where(x => x != null && x != StageDirectory && DirectoryReference.Exists(x)).Distinct();
+		foreach ((DirectoryReference DebugDirectory, FileReference Psym) in Folders.SelectMany(Folder => DirectoryReference.EnumerateFiles(Folder, "*.wasm.psym", SearchOption.AllDirectories).Select(x => (Folder, x))).ToList())
+		{
+			string Relative = Psym.MakeRelativeTo(DebugDirectory);
+			FileReference Shipped = FileReference.Combine(StageDirectory, Relative.Substring(0, Relative.Length - ".psym".Length));
+			string[] Module = (System.IO.File.ReadLines(Psym.FullName).FirstOrDefault() ?? "").Split(' ');
+			string Expected = null;
+			if (FileReference.Exists(Shipped))
+			{
+				using (FileStream Stream = System.IO.File.OpenRead(Shipped.FullName))
+				{
+					Expected = Convert.ToHexString(SHA256.HashData(Stream)).Substring(0, 32) + "0";
+				}
+			}
+			if (Module.Length != 5 || Module[0] != "MODULE" || Expected == null || Module[3] != Expected || Module[4] != Shipped.GetFileName())
+			{
+				FileReference.Delete(Psym);
+				Logger.LogWarning("Wasm: {Psym} removed: it is not the crash symbols of the staged {Wasm} (MODULE {Module}; the .wasm's id {Id}). Build the target again with bWritePsym",
+					Relative, Shipped.GetFileName(), String.Join(' ', Module.Skip(3)), Expected ?? "(no .wasm)");
+				continue;
+			}
+			Logger.LogInformation("Wasm: crash symbols {Psym} ({SizeMB:0.0} MB, MODULE {Id})", Psym, Psym.ToFileInfo().Length / 1048576.0, Expected);
 		}
 	}
 
@@ -2985,7 +3032,12 @@ public class WasmPlatform : Platform
 			("EndLinkText", "ue-end-link-text", x => x),
 			("IntroShellScript", "ue-shell", x => x),
 			("CrashReportUrl", "ue-crash-url", x => x),
-			("bCrashReportAsksFirst", "ue-crash-consent", x => x.Trim().Equals("False", StringComparison.OrdinalIgnoreCase) || x.Trim() == "0" ? "always" : "ask"),
+			("bCrashReportAsksFirst", "ue-crash-consent", x => new[] { "False", "No", "Off", "0" }.Contains(x.Trim(), StringComparer.OrdinalIgnoreCase) ? "always" : "ask"),
+			// EWasmCrashReportFormat: the name (also qualified) or its index (1 = Json)
+			("CrashReportFormat", "ue-crash-format", x => x.Trim().EndsWith("Json", StringComparison.OrdinalIgnoreCase) || x.Trim() == "1" ? "json" : "crc"),
+			("bCrashReportEnsures", "ue-crash-ensures", BoolMeta),
+			("bCrashReportOutOfMemory", "ue-crash-oom", BoolMeta),
+			("bCrashReportIncludeLog", "ue-crash-log", BoolMeta),
 			("MinLogicalCpus", "ue-min-cpus", x => x),
 			("MinDeviceMemoryGB", "ue-min-memory-gb", x => x),
 			("RequiredTextureFeatures", "ue-texture-formats", x => x),

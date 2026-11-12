@@ -27,7 +27,8 @@ when the game's settings set no limit; `-dpcvars=t.MaxFPS=0` runs uncapped (Page
 ## Crash stacks and symbols
 
 Development links keep no wasm name section, so a stack shows function indexes. Either link with names (the UBT switch for
-profiling functions in the game's target) or symbolize afterwards with the symbol map from `<stage>-Debug`:
+profiling functions in the game's target) or symbolize afterwards with the symbol map from `<stage>-Debug` (every configuration
+links one). Crash reports (the page's uploads, their `CrashContext.runtime-xml`) work the same way: [CrashReporting.md](CrashReporting.md).
 
 ```bat
 python Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <stage>-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt
