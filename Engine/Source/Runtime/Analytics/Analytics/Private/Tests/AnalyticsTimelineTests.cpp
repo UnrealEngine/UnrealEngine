@@ -2,7 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "AnalyticsTimeline.h"
+#include "Async/Async.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+
+#include <atomic>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -42,6 +46,14 @@ namespace AnalyticsTimelineTestClock
 	AnalyticsTimelineTestClock::Attach(Name)
 
 #define SPAN_AT(Seconds) AnalyticsTimelineTestClock::At(Seconds)
+
+/** Without multithreading Async(EAsyncExecution::Thread) runs inline, so a cross-thread test would hang or prove nothing. */
+#define SPAN_REQUIRE_THREADS() \
+	if (!FPlatformProcess::SupportsMultithreading()) \
+	{ \
+		AddInfo(TEXT("Skipped: needs multithreading.")); \
+		return true; \
+	}
 
 /** TestEqual's float overloads are ambiguous for doubles across engine versions, so compare explicitly. */
 #define TEST_NEAR(What, Actual, Expected) \
@@ -94,7 +106,8 @@ SPAN_TEST(Reset)
 	TestFalse(TEXT("Reset clears the started flag"), Timeline.IsStarted());
 	TestFalse(TEXT("Reset empties the cursor"), Timeline.GetCurrent().IsValid());
 
-	// The clock survives, and recording without an explicit Start still works.
+	// Reset clears the clock with the recording, so it is set again; recording without an explicit Start still works.
+	Timeline.SetClockFunction(&AnalyticsTimelineTestClock::Read);
 	SPAN_AT(3.0);
 	const FAnalyticsTimelineSpanHandle Handle = Timeline.Begin(TEXT("Implicit"));
 	SPAN_AT(4.0);
@@ -637,8 +650,402 @@ SPAN_TEST(ToString)
 	return true;
 }
 
+SPAN_TEST(GetEndUtc)
+{
+	FAnalyticsTimeline Unstarted;
+	TestFalse(TEXT("No end before Start"), Unstarted.GetEndUtc().IsSet());
+
+	SPAN_TIMELINE(Timeline);
+	TestFalse(TEXT("No end with nothing recorded"), Timeline.GetEndUtc().IsSet());
+
+	const FAnalyticsTimelineSpanHandle Root = Timeline.Begin(TEXT("Root"));
+	SPAN_AT(5.0);
+	TEST_NEAR("While the root is open, the end is the time so far", (Timeline.GetEndUtc().GetValue() - Timeline.GetStartUtc()).GetTotalSeconds(), 5.0);
+
+	SPAN_AT(7.5);
+	Timeline.End(Root);
+	SPAN_AT(30.0);
+	TEST_NEAR("Once the root ends, the end is the start plus its duration, not now", (Timeline.GetEndUtc().GetValue() - Timeline.GetStartUtc()).GetTotalSeconds(), 7.5);
+
+	SPAN_TIMELINE(Instant);
+	Instant.End(Instant.Begin(TEXT("Root")));
+	TestTrue(TEXT("A recorded root with zero duration still has an end"), Instant.GetEndUtc().IsSet());
+	TEST_NEAR("A zero-duration root ends at the start", (Instant.GetEndUtc().GetValue() - Instant.GetStartUtc()).GetTotalSeconds(), 0.0);
+
+	SPAN_TIMELINE(Late);
+	SPAN_AT(5.0);
+	const FAnalyticsTimelineSpanHandle LateRoot = Late.Begin(TEXT("Root"));
+	SPAN_AT(7.0);
+	Late.End(LateRoot);
+	TEST_NEAR("A root that begins after Start ends at its offset from Start, not Start plus its duration", (Late.GetEndUtc().GetValue() - Late.GetStartUtc()).GetTotalSeconds(), 7.0);
+
+	return true;
+}
+
+SPAN_TEST(OwningThread)
+{
+	SPAN_REQUIRE_THREADS();
+
+	FAnalyticsTimeline Timeline;
+	FAnalyticsTimelineSpanHandle WorkerSpan;
+
+	// Started on a worker, so the worker owns it and this thread does not.
+	Async(EAsyncExecution::Thread, [&Timeline, &WorkerSpan]()
+		{
+			Timeline.SetClockFunction(&AnalyticsTimelineTestClock::Read);
+			Timeline.Start();
+			WorkerSpan = Timeline.Begin(TEXT("Worker"));
+		}).Wait();
+
+	TestTrue(TEXT("The owner's calls work"), WorkerSpan.IsValid());
+
+	TestFalse(TEXT("Begin from another thread is ignored"), Timeline.Begin(TEXT("Stray")).IsValid());
+	Timeline.Annotate(WorkerSpan, TEXT("Key"), TEXT("Value"));
+	Timeline.End(WorkerSpan);
+	Timeline.End(TEXT("Worker"));
+	Timeline.EndAll();
+	Timeline.SetClockFunction(nullptr);
+	Timeline.Start();
+	Timeline.Reset();
+
+	TestEqual(TEXT("Nothing from another thread was recorded"), Timeline.GetSpans().Num(), 1);
+	TestTrue(TEXT("Annotate from another thread is ignored"), Timeline.Find(WorkerSpan)->Annotations.IsEmpty());
+	TestTrue(TEXT("End, EndAll, Start and Reset from another thread are ignored"), Timeline.Find(WorkerSpan)->IsOpen());
+
+	// Reset on the owner releases it, so another thread may take it over.
+	FAnalyticsTimeline Released;
+	Released.Start();
+	Released.Reset();
+
+	bool bWorkerTookOver = false;
+	Async(EAsyncExecution::Thread, [&Released, &bWorkerTookOver]()
+		{
+			Released.Start();
+			bWorkerTookOver = Released.Begin(TEXT("Theirs")).IsValid();
+		}).Wait();
+
+	TestTrue(TEXT("Once the owner resets it, another thread may Start and use it"), bWorkerTookOver);
+	TestFalse(TEXT("And the previous owner is now the stray one"), Released.Begin(TEXT("Mine")).IsValid());
+
+	return true;
+}
+
+SPAN_TEST(OwningThreadRace)
+{
+	SPAN_REQUIRE_THREADS();
+
+	FAnalyticsTimeline Timeline;
+	std::atomic<bool> bGo{false};
+	std::atomic<int32> Owners{0};
+
+	// Both threads are released together and race to claim the unowned timeline.
+	auto Contender = [&Timeline, &bGo, &Owners]()
+	{
+		while (!bGo.load())
+		{
+			FPlatformProcess::Yield();
+		}
+
+		Timeline.Start();
+		if (Timeline.Begin(TEXT("Contender")).IsValid())
+		{
+			++Owners;
+		}
+	};
+
+	TFuture<void> First = Async(EAsyncExecution::Thread, Contender);
+	TFuture<void> Second = Async(EAsyncExecution::Thread, Contender);
+	bGo = true;
+	First.Wait();
+	Second.Wait();
+
+	TestEqual(TEXT("Exactly one of two racing threads owns the timeline"), Owners.load(), 1);
+	TestEqual(TEXT("And only its span was recorded"), Timeline.GetSpans().Num(), 1);
+
+	return true;
+}
+
+SPAN_TEST(OwningThreadExitedWithoutReset)
+{
+	SPAN_REQUIRE_THREADS();
+
+	FAnalyticsTimeline Timeline;
+
+	// The owner exits with its root open and never calls Reset, so it keeps ownership.
+	Async(EAsyncExecution::Thread, [&Timeline]()
+		{
+			Timeline.Start();
+			Timeline.Begin(TEXT("Abandoned"));
+		}).Wait();
+
+	// Each of these is a new thread. The OS may hand any of them the exited owner's thread id, which must not matter.
+	constexpr int32 NumLaterThreads = 16;
+	int32 Accepted = 0;
+	for (int32 Attempt = 0; Attempt < NumLaterThreads; ++Attempt)
+	{
+		Async(EAsyncExecution::Thread, [&Timeline, &Accepted]()
+			{
+				if (Timeline.Begin(TEXT("Later")).IsValid())
+				{
+					++Accepted;
+				}
+				Timeline.Start();
+			}).Wait();
+	}
+
+	TestEqual(TEXT("No later thread passes as the exited owner"), Accepted, 0);
+	TestEqual(TEXT("Nothing was mixed into, or cleared from, the abandoned recording"), Timeline.GetSpans().Num(), 1);
+
+	return true;
+}
+
+SPAN_TEST(OwningThreadEndNeverClaims)
+{
+	SPAN_REQUIRE_THREADS();
+
+	// The owner resets while its own scope is open, so the scope ends a span that no longer exists.
+	FAnalyticsTimeline Stale;
+	Stale.Start();
+	{
+		FAnalyticsTimelineScope Scope(Stale, TEXT("Scope"));
+		Stale.Reset();
+	}
+
+	bool bOtherThreadStarted = false;
+	Async(EAsyncExecution::Thread, [&Stale, &bOtherThreadStarted]()
+		{
+			Stale.Start();
+			bOtherThreadStarted = Stale.IsStarted();
+		}).Wait();
+	TestTrue(TEXT("A stale scope ending after Reset leaves the timeline free for another thread"), bOtherThreadStarted);
+
+	// A scope rejected on a stray thread, which outlives the owner's Reset.
+	FAnalyticsTimeline Owned;
+	Owned.Start();
+	std::atomic<bool> bScopeOpen{false};
+	std::atomic<bool> bOwnerReset{false};
+	TFuture<void> Stray = Async(EAsyncExecution::Thread, [&Owned, &bScopeOpen, &bOwnerReset]()
+		{
+			FAnalyticsTimelineScope Scope(Owned, TEXT("Stray"));
+			bScopeOpen = true;
+			while (!bOwnerReset.load())
+			{
+				FPlatformProcess::Yield();
+			}
+		});
+	while (!bScopeOpen.load())
+	{
+		FPlatformProcess::Yield();
+	}
+	Owned.Reset();
+	bOwnerReset = true;
+	Stray.Wait();
+
+	Owned.Start();
+	TestTrue(TEXT("A rejected scope ending after Reset doesn't take the timeline"), Owned.Begin(TEXT("Mine")).IsValid());
+
+	// None of these has anything to act on in an unowned timeline, so none of them may claim it.
+	FAnalyticsTimeline Unowned;
+	Async(EAsyncExecution::Thread, [&Unowned]()
+		{
+			Unowned.End(FAnalyticsTimelineSpanHandle());
+			Unowned.End(TEXT("Missing"));
+			Unowned.EndAll();
+			Unowned.Annotate(FAnalyticsTimelineSpanHandle(), TEXT("Key"), TEXT("Value"));
+			Unowned.Reset();
+		}).Wait();
+	Unowned.Start();
+	TestTrue(TEXT("End, EndAll, Annotate and Reset on an unowned timeline don't claim it"), Unowned.IsStarted());
+
+	return true;
+}
+
+SPAN_TEST(Snapshot)
+{
+	SPAN_TIMELINE(Timeline);
+	const FAnalyticsTimelineSpanHandle Root = Timeline.Begin(TEXT("Root"));
+	Timeline.Annotate(Root, TEXT("Key"), TEXT("Value"));
+	SPAN_AT(1.0);
+	const FAnalyticsTimelineSpanHandle Wait = Timeline.Begin(TEXT("Wait"), EAnalyticsTimelineSpanKind::ExternalBlocking);
+	SPAN_AT(3.0);
+	Timeline.End(Wait);
+	SPAN_AT(4.0);
+
+	const TOptional<FAnalyticsTimelineSnapshot> Snapshot = Timeline.Snapshot();
+	if (!TestTrue(TEXT("The owner gets a snapshot"), Snapshot.IsSet()) || !TestEqual(TEXT("Of every span"), Snapshot->Spans.Num(), 2))
+	{
+		return false;
+	}
+
+	const FAnalyticsTimelineSnapshotSpan& FrozenRoot = Snapshot->Spans[0];
+	const FAnalyticsTimelineSnapshotSpan& FrozenWait = Snapshot->Spans[1];
+	TEST_NEAR("Captured when it was taken", Snapshot->CapturedSeconds, 4.0);
+	TestTrue(TEXT("An open span is marked open"), FrozenRoot.bOpen);
+	TEST_NEAR("And runs to the capture", FrozenRoot.EndSeconds, 4.0);
+	TEST_NEAR("Total, from the capture", FrozenRoot.TotalSeconds, 4.0);
+	TEST_NEAR("Exclusive, excluding the child", FrozenRoot.ExclusiveSeconds, 2.0);
+	TEST_NEAR("External blocking, from the child", FrozenRoot.ExternalBlockingSeconds, 2.0);
+	TEST_NEAR("Attributable, total minus blocking", FrozenRoot.AttributableSeconds, 2.0);
+	TEST_NEAR("The end time runs to the capture", (Snapshot->EndUtc.GetValue() - Snapshot->StartUtc).GetTotalSeconds(), 4.0);
+	TestFalse(TEXT("A closed span is marked closed"), FrozenWait.bOpen);
+	TEST_NEAR("With its own times", FrozenWait.TotalSeconds, 2.0);
+	TestEqual(TEXT("Parents are indices into the snapshot"), FrozenWait.ParentIndex, 0);
+	TestEqual(TEXT("Annotations are carried"), FrozenRoot.Annotations.FindRef(TEXT("Key")), FString(TEXT("Value")));
+
+	// The snapshot is frozen: later time and later changes to the timeline don't reach it.
+	SPAN_AT(10.0);
+	Timeline.End(Root);
+	Timeline.Begin(TEXT("After"));
+	TestTrue(TEXT("Still open in the snapshot after the root ends"), FrozenRoot.bOpen);
+	TEST_NEAR("And its times don't move with the clock", FrozenRoot.TotalSeconds, 4.0);
+	TestEqual(TEXT("And later spans don't appear"), Snapshot->Spans.Num(), 2);
+
+	// The rest reads from other threads.
+	SPAN_REQUIRE_THREADS();
+
+	int32 ReaderSpans = INDEX_NONE;
+	double ReaderRootTotal = -1.0;
+	bool bStraySnapshotSet = true;
+	Async(EAsyncExecution::Thread, [&Snapshot, &Timeline, &ReaderSpans, &ReaderRootTotal, &bStraySnapshotSet]()
+		{
+			ReaderSpans = Snapshot->Spans.Num();
+			ReaderRootTotal = Snapshot->Spans[0].TotalSeconds;
+			bStraySnapshotSet = Timeline.Snapshot().IsSet();
+		}).Wait();
+
+	TestEqual(TEXT("Another thread can read the snapshot"), ReaderSpans, 2);
+	TEST_NEAR("And sees the same frozen times", ReaderRootTotal, 4.0);
+	TestFalse(TEXT("No snapshot is made off the owning thread"), bStraySnapshotSet);
+
+	// A snapshot is a read, so it never claims: an unowned timeline gives none and stays free for the next thread to Start.
+	FAnalyticsTimeline Unowned;
+	bool bWorkerSnapshotSet = true;
+	Async(EAsyncExecution::Thread, [&Unowned, &bWorkerSnapshotSet]()
+		{
+			bWorkerSnapshotSet = Unowned.Snapshot().IsSet();
+		}).Wait();
+	TestFalse(TEXT("An unowned timeline gives no snapshot"), bWorkerSnapshotSet);
+	Unowned.Start();
+	TestTrue(TEXT("And taking one didn't claim it"), Unowned.IsStarted());
+
+	return true;
+}
+
+SPAN_TEST(SnapshotExternalBlocking)
+{
+	// Root > Work > { Outer wait > Inner wait, Later wait }. The inner wait is inside the outer one, so it isn't counted twice.
+	SPAN_TIMELINE(Timeline);
+	const FAnalyticsTimelineSpanHandle Root = Timeline.Begin(TEXT("Root"));
+	SPAN_AT(1.0);
+	const FAnalyticsTimelineSpanHandle Work = Timeline.Begin(TEXT("Work"));
+	SPAN_AT(2.0);
+	const FAnalyticsTimelineSpanHandle Outer = Timeline.Begin(TEXT("Outer"), EAnalyticsTimelineSpanKind::ExternalBlocking);
+	SPAN_AT(2.5);
+	const FAnalyticsTimelineSpanHandle Inner = Timeline.Begin(TEXT("Inner"), EAnalyticsTimelineSpanKind::ExternalBlocking);
+	SPAN_AT(3.0);
+	Timeline.End(Inner);
+	SPAN_AT(4.0);
+	Timeline.End(Outer);
+	SPAN_AT(5.0);
+	const FAnalyticsTimelineSpanHandle Later = Timeline.Begin(TEXT("Later"), EAnalyticsTimelineSpanKind::ExternalBlocking);
+	SPAN_AT(6.0);
+	Timeline.End(Later);
+	SPAN_AT(9.0);
+	Timeline.End(Work);
+	SPAN_AT(10.0);
+	Timeline.End(Root);
+
+	const TOptional<FAnalyticsTimelineSnapshot> Snapshot = Timeline.Snapshot();
+	if (!TestTrue(TEXT("The owner gets a snapshot"), Snapshot.IsSet()) || !TestEqual(TEXT("Of every span"), Snapshot->Spans.Num(), 5))
+	{
+		return false;
+	}
+
+	const FAnalyticsTimelineSpanHandle Handles[] = { Root, Work, Outer, Inner, Later };
+	const double Expected[] = { 3.0, 3.0, 2.0, 0.5, 1.0 };
+	for (int32 Index = 0; Index < 5; ++Index)
+	{
+		const FAnalyticsTimelineSnapshotSpan& Frozen = Snapshot->Spans[Index];
+		TestTrue(*FString::Printf(TEXT("%s: external blocking %.4f, expected %.4f"), *Frozen.Name.ToString(), Frozen.ExternalBlockingSeconds, Expected[Index]),
+			FMath::IsNearlyEqual(Frozen.ExternalBlockingSeconds, Expected[Index], 1.e-6));
+		TestTrue(*FString::Printf(TEXT("%s: matches the live getter"), *Frozen.Name.ToString()),
+			FMath::IsNearlyEqual(Frozen.ExternalBlockingSeconds, Timeline.GetExternalBlockingSeconds(Handles[Index]), 1.e-6));
+		TestTrue(*FString::Printf(TEXT("%s: attributable matches the live getter"), *Frozen.Name.ToString()),
+			FMath::IsNearlyEqual(Frozen.AttributableSeconds, Timeline.GetAttributableSeconds(Handles[Index]), 1.e-6));
+	}
+
+	return true;
+}
+
+SPAN_TEST(OwningThreadMove)
+{
+	SPAN_REQUIRE_THREADS();
+
+	FAnalyticsTimeline Source;
+	Source.Start();
+	Source.Begin(TEXT("Root"));
+
+	FAnalyticsTimeline Moved;
+	Moved = MoveTemp(Source);
+	TestEqual(TEXT("Move assignment carries the spans"), Moved.GetSpans().Num(), 1);
+	TestFalse(TEXT("And clears the source"), Source.IsStarted() || Source.GetSpans().Num() > 0);
+	TestTrue(TEXT("And the destination is owned by the assigning thread"), Moved.Begin(TEXT("Child")).IsValid());
+
+	FAnalyticsTimeline Constructed(MoveTemp(Moved));
+	TestEqual(TEXT("Move construction carries the spans"), Constructed.GetSpans().Num(), 2);
+	TestFalse(TEXT("And clears the source"), Moved.IsStarted() || Moved.GetSpans().Num() > 0);
+	TestTrue(TEXT("And the new timeline is owned by the constructing thread"), Constructed.Begin(TEXT("Grandchild")).IsValid());
+
+	// Ending a span carried over needs ownership, so a move-constructed timeline must not start unowned.
+	FAnalyticsTimeline Carrier;
+	const FAnalyticsTimelineSpanHandle Carried = Carrier.Begin(TEXT("Carried"));
+	FAnalyticsTimeline Received(MoveTemp(Carrier));
+	Received.End(Carried);
+	TestFalse(TEXT("The constructing thread can end a span the move carried over"), Received.Find(Carried)->IsOpen());
+
+	// Constructed is owned by this thread, so another thread may neither overwrite it nor move from it.
+	int32 WorkerMovedSpans = INDEX_NONE;
+	FAnalyticsTimeline Target;
+	Async(EAsyncExecution::Thread, [&Constructed, &Target, &WorkerMovedSpans]()
+		{
+			Constructed = FAnalyticsTimeline();
+			Target = MoveTemp(Constructed);
+			const FAnalyticsTimeline WorkerMoved(MoveTemp(Constructed));
+			WorkerMovedSpans = WorkerMoved.GetSpans().Num();
+		}).Wait();
+
+	TestEqual(TEXT("Moving into a timeline owned by another thread is ignored"), Constructed.GetSpans().Num(), 3);
+	TestEqual(TEXT("Moving out of a timeline owned by another thread is ignored"), Target.GetSpans().Num(), 0);
+	TestEqual(TEXT("Move-constructing from a timeline owned by another thread gives an empty timeline"), WorkerMovedSpans, 0);
+
+	Target.Start();
+	TestTrue(TEXT("A rejected move doesn't claim the destination"), Target.IsStarted());
+
+	// An unowned source is empty, so moving from it reads nothing and never claims it.
+	FAnalyticsTimeline Unowned;
+	Async(EAsyncExecution::Thread, [&Unowned]()
+		{
+			const FAnalyticsTimeline WorkerMoved(MoveTemp(Unowned));
+		}).Wait();
+	Unowned.Start();
+	TestTrue(TEXT("Moving from an unowned timeline doesn't claim it"), Unowned.IsStarted());
+
+	FAnalyticsTimeline Free;
+	FAnalyticsTimeline OwnedHere;
+	OwnedHere.Start();
+	Async(EAsyncExecution::Thread, [&Free, &OwnedHere]()
+		{
+			OwnedHere = MoveTemp(Free);
+		}).Wait();
+	Free.Start();
+	TestTrue(TEXT("A rejected move leaves an unowned source unowned"), Free.IsStarted());
+
+	return true;
+}
+
 #undef TEST_HANDLE
 #undef TEST_NEAR
+#undef SPAN_REQUIRE_THREADS
 #undef SPAN_AT
 #undef SPAN_TIMELINE
 #undef SPAN_TEST

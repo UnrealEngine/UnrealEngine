@@ -2,11 +2,175 @@
 
 #include "AnalyticsTimeline.h"
 
+#include "Analytics.h"
+#include "HAL/PlatformTLS.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
 
+namespace AnalyticsTimelineOwnership
+{
+	// OS thread ids are reused once a thread exits, so a new thread could pass as an owner that never called Reset.
+	// Tokens are never reused, and 0 is reserved for unowned.
+	static std::atomic<uint64> NextToken{1};
+
+	static uint64 GetCallingThreadToken()
+	{
+		thread_local const uint64 Token = NextToken.fetch_add(1, std::memory_order_relaxed);
+		return Token;
+	}
+
+	static void LogRejectedCall(uint64 CallingToken, uint64 OwnerToken)
+	{
+		UE_LOGF(LogAnalytics, Verbose, "FAnalyticsTimeline changed on thread %u (token %llu) but owned by token %llu; the call was ignored.",
+			FPlatformTLS::GetCurrentThreadId(), static_cast<unsigned long long>(CallingToken), static_cast<unsigned long long>(OwnerToken));
+	}
+}
+
+bool FAnalyticsTimeline::ClaimOrCheckOwningThread()
+{
+	const uint64 CallingToken = AnalyticsTimelineOwnership::GetCallingThreadToken();
+
+	// Claims an unowned timeline; when two threads race for it, exactly one exchange succeeds. On failure the exchange
+	// leaves the current owner in CurrentOwner.
+	uint64 CurrentOwner = 0;
+	if (OwnerToken.compare_exchange_strong(CurrentOwner, CallingToken, std::memory_order_acquire, std::memory_order_acquire)
+		|| CurrentOwner == CallingToken)
+	{
+		return true;
+	}
+
+	AnalyticsTimelineOwnership::LogRejectedCall(CallingToken, CurrentOwner);
+	return false;
+}
+
+bool FAnalyticsTimeline::CheckOwningThread() const
+{
+	const uint64 CallingToken = AnalyticsTimelineOwnership::GetCallingThreadToken();
+	const uint64 CurrentOwner = OwnerToken.load(std::memory_order_acquire);
+	if (CurrentOwner == CallingToken)
+	{
+		return true;
+	}
+
+	AnalyticsTimelineOwnership::LogRejectedCall(CallingToken, CurrentOwner);
+	return false;
+}
+
+bool FAnalyticsTimeline::IsMovableFromByCallingThread(bool& bOutHasState) const
+{
+	const uint64 CallingToken = AnalyticsTimelineOwnership::GetCallingThreadToken();
+	const uint64 CurrentOwner = OwnerToken.load(std::memory_order_acquire);
+
+	// An unowned timeline has nothing recorded, so it isn't read; another thread may claim it at any moment.
+	bOutHasState = CurrentOwner == CallingToken;
+	if (bOutHasState || CurrentOwner == 0)
+	{
+		return true;
+	}
+
+	AnalyticsTimelineOwnership::LogRejectedCall(CallingToken, CurrentOwner);
+	return false;
+}
+
+// Moving needs the calling thread to own the source, or the source to be unowned, in which case it is empty and nothing is
+// read from it. A source is never claimed just to read it. The result belongs to the moving thread.
+
+FAnalyticsTimeline::FAnalyticsTimeline(FAnalyticsTimeline&& Other)
+{
+	ClaimOrCheckOwningThread();
+
+	bool bSourceHasState = false;
+	if (Other.IsMovableFromByCallingThread(bSourceHasState) && bSourceHasState)
+	{
+		static_cast<FState&>(*this) = MoveTemp(static_cast<FState&>(Other));
+		Other.ClearRecording();
+	}
+}
+
+FAnalyticsTimeline& FAnalyticsTimeline::operator=(FAnalyticsTimeline&& Other)
+{
+	bool bSourceHasState = false;
+	if (this == &Other || !Other.IsMovableFromByCallingThread(bSourceHasState) || !ClaimOrCheckOwningThread())
+	{
+		return *this;
+	}
+
+	if (bSourceHasState)
+	{
+		static_cast<FState&>(*this) = MoveTemp(static_cast<FState&>(Other));
+		Other.ClearRecording();
+		// TFunction move assignment swaps, so the source would otherwise be left holding this timeline's old clock
+		Other.ClockFunction = nullptr;
+	}
+	else
+	{
+		static_cast<FState&>(*this) = FState();
+	}
+	return *this;
+}
+
+TOptional<FAnalyticsTimelineSnapshot> FAnalyticsTimeline::Snapshot() const
+{
+	// A read never claims: only the owner can be sure nothing is changing the recording while it is copied.
+	if (!CheckOwningThread())
+	{
+		return {};
+	}
+
+	// One clock read for every span, so open spans and their parents agree on when the snapshot was taken.
+	const double CapturedSeconds = bStarted ? Now() : 0.0;
+
+	FAnalyticsTimelineSnapshot Snapshot;
+	Snapshot.StartUtc = StartUtc;
+	Snapshot.CapturedSeconds = CapturedSeconds;
+	if (bStarted && !Spans.IsEmpty())
+	{
+		Snapshot.EndUtc = StartUtc + FTimespan::FromSeconds(GetEndOrAt(Spans[0], CapturedSeconds));
+	}
+
+	Snapshot.Spans.Reserve(Spans.Num());
+	for (int32 Index = 0; Index < Spans.Num(); ++Index)
+	{
+		const FAnalyticsTimelineSpan& Span = Spans[Index];
+		FAnalyticsTimelineSnapshotSpan& Frozen = Snapshot.Spans.AddDefaulted_GetRef();
+		Frozen.Id = Span.Id;
+		Frozen.Name = Span.Name;
+		Frozen.Kind = Span.Kind;
+		Frozen.ParentIndex = Span.ParentIndex;
+		Frozen.Depth = Span.Depth;
+		Frozen.StartSeconds = Span.StartSeconds;
+		Frozen.EndSeconds = GetEndOrAt(Span, CapturedSeconds);
+		Frozen.bOpen = Span.IsOpen();
+		Frozen.TotalSeconds = Frozen.EndSeconds - Span.StartSeconds;
+		Frozen.ExclusiveSeconds = GetExclusiveSecondsAt(Span, CapturedSeconds);
+		Frozen.Annotations = Span.Annotations;
+	}
+
+	// External blocking in one backwards pass: children come after their parent, so each child's total is final before its
+	// parent is reached. A wait counts its whole duration, so what is below it isn't added again.
+	TArray<double> BlockingBelow;
+	BlockingBelow.SetNumZeroed(Spans.Num());
+	for (int32 Index = Spans.Num() - 1; Index >= 0; --Index)
+	{
+		FAnalyticsTimelineSnapshotSpan& Frozen = Snapshot.Spans[Index];
+		Frozen.ExternalBlockingSeconds = Frozen.Kind == EAnalyticsTimelineSpanKind::ExternalBlocking ? Frozen.TotalSeconds : BlockingBelow[Index];
+		Frozen.AttributableSeconds = FMath::Max(0.0, Frozen.TotalSeconds - Frozen.ExternalBlockingSeconds);
+		if (Snapshot.Spans.IsValidIndex(Frozen.ParentIndex))
+		{
+			BlockingBelow[Frozen.ParentIndex] += Frozen.ExternalBlockingSeconds;
+		}
+	}
+
+	return Snapshot;
+}
+
 void FAnalyticsTimeline::SetClockFunction(FClockFunction InClock)
 {
+	if (!ClaimOrCheckOwningThread())
+	{
+		return;
+	}
+
 	ClockFunction = MoveTemp(InClock);
 }
 
@@ -17,7 +181,12 @@ double FAnalyticsTimeline::ReadClock() const
 
 void FAnalyticsTimeline::Start()
 {
-	Reset();
+	if (!ClaimOrCheckOwningThread())
+	{
+		return;
+	}
+
+	ClearRecording();
 	OriginSeconds = ReadClock();
 	StartUtc = FDateTime::UtcNow();
 	SessionId = FGuid::NewGuid();
@@ -25,6 +194,22 @@ void FAnalyticsTimeline::Start()
 }
 
 void FAnalyticsTimeline::Reset()
+{
+	if (!CheckOwningThread())
+	{
+		return;
+	}
+
+	ClearRecording();
+
+	// The next owner may be another thread, so the clock goes with this owner's recording rather than running on that thread.
+	ClockFunction = nullptr;
+
+	// Released last, with release ordering, so whichever thread claims it next sees it cleared.
+	OwnerToken.store(0, std::memory_order_release);
+}
+
+void FAnalyticsTimeline::ClearRecording()
 {
 	Spans.Reset();
 	IdToIndex.Reset();
@@ -44,6 +229,24 @@ double FAnalyticsTimeline::Now() const
 double FAnalyticsTimeline::GetEndOrNow(const FAnalyticsTimelineSpan& Span) const
 {
 	return Span.IsOpen() ? Now() : Span.EndSeconds;
+}
+
+double FAnalyticsTimeline::GetEndOrAt(const FAnalyticsTimelineSpan& Span, double AtSeconds)
+{
+	return Span.IsOpen() ? AtSeconds : Span.EndSeconds;
+}
+
+double FAnalyticsTimeline::GetExclusiveSecondsAt(const FAnalyticsTimelineSpan& Span, double AtSeconds)
+{
+	double Result = Span.ExclusiveAccruedSeconds;
+
+	// An open, unsuspended span is still accruing, so add the live stretch.
+	if (Span.IsActive())
+	{
+		Result += AtSeconds - Span.LastResumeSeconds;
+	}
+
+	return FMath::Max(0.0, Result);
 }
 
 int32 FAnalyticsTimeline::FindIndex(FAnalyticsTimelineSpanHandle Handle) const
@@ -77,6 +280,11 @@ FGuid FAnalyticsTimeline::MakeSpanId()
 
 FAnalyticsTimelineSpanHandle FAnalyticsTimeline::Begin(FName Name, EAnalyticsTimelineSpanKind Kind)
 {
+	if (!ClaimOrCheckOwningThread())
+	{
+		return FAnalyticsTimelineSpanHandle();
+	}
+
 	if (!bStarted)
 	{
 		Start();
@@ -178,12 +386,22 @@ void FAnalyticsTimeline::EndAt(int32 Index)
 
 void FAnalyticsTimeline::End(FAnalyticsTimelineSpanHandle Handle)
 {
+	if (!CheckOwningThread())
+	{
+		return;
+	}
+
 	const int32 Index = FindIndex(Handle);
 	EndSubtreeAt(Index);
 }
 
 void FAnalyticsTimeline::End(FName Name)
 {
+	if (!CheckOwningThread())
+	{
+		return;
+	}
+
 	int32 SpanIdx = Spans.FindLastByPredicate([Name](const FAnalyticsTimelineSpan& Handle) {return Handle.Name == Name && Handle.IsOpen();});
 	if (SpanIdx == INDEX_NONE)
 	{
@@ -202,6 +420,11 @@ void FAnalyticsTimeline::End(FName Name)
 
 void FAnalyticsTimeline::EndAll()
 {
+	if (!CheckOwningThread())
+	{
+		return;
+	}
+
 	for (int32 Index = Spans.Num() - 1; Index >= 0; --Index)
 	{
 		EndAt(Index);
@@ -212,6 +435,11 @@ void FAnalyticsTimeline::EndAll()
 
 void FAnalyticsTimeline::Annotate(FAnalyticsTimelineSpanHandle Handle, FName Key, FString Value)
 {
+	if (!CheckOwningThread())
+	{
+		return;
+	}
+
 	const int32 Index = FindIndex(Handle);
 	if (Spans.IsValidIndex(Index))
 	{
@@ -332,15 +560,8 @@ double FAnalyticsTimeline::GetExclusiveSeconds(FAnalyticsTimelineSpanHandle Hand
 		return 0.0;
 	}
 
-	double Result = Span->ExclusiveAccruedSeconds;
-
-	// An open, unsuspended span is still accruing, so add the live stretch.
-	if (Span->IsActive())
-	{
-		Result += Now() - Span->LastResumeSeconds;
-	}
-
-	return FMath::Max(0.0, Result);
+	// Only an active span reads the clock: an injected clock may advance on every read.
+	return GetExclusiveSecondsAt(*Span, Span->IsActive() ? Now() : 0.0);
 }
 
 double FAnalyticsTimeline::GetExternalBlockingSeconds(FAnalyticsTimelineSpanHandle Handle) const
@@ -371,6 +592,17 @@ double FAnalyticsTimeline::GetExternalBlockingSeconds(FAnalyticsTimelineSpanHand
 double FAnalyticsTimeline::GetAttributableSeconds(FAnalyticsTimelineSpanHandle Handle) const
 {
 	return FMath::Max(0.0, GetTotalSeconds(Handle) - GetExternalBlockingSeconds(Handle));
+}
+
+TOptional<FDateTime> FAnalyticsTimeline::GetEndUtc() const
+{
+	if (!bStarted || Spans.IsEmpty())
+	{
+		return {};
+	}
+
+	// Span times are measured from Start, so the root's end is already its offset from StartUtc.
+	return StartUtc + FTimespan::FromSeconds(GetEndOrNow(Spans[0]));
 }
 
 FString FAnalyticsTimeline::ToString() const
