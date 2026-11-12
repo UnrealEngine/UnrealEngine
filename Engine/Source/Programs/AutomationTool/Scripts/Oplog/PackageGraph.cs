@@ -321,13 +321,6 @@ namespace AutomationScripts.Oplog
 			return ToNodeList(combined);
 		}
 
-		/// <summary>Returns only the packages that runtime-depend on the given node.</summary>
-		public IReadOnlyList<PackageNode> GetRuntimeReferencers(PackageNode node)
-		{
-			ValidateNode(node);
-			return ToNodeList(_data.RuntimeRefs[node.Index]);
-		}
-
 		/// <summary>Returns all packages that soft-reference the given node.</summary>
 		public IReadOnlyList<PackageNode> GetSoftReferencers(PackageNode node)
 		{

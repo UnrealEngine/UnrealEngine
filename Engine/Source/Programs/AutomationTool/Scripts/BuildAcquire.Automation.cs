@@ -63,12 +63,6 @@ public static class EnumExtensions
 
 		return attributes.Length > 0 ? attributes[0].Description : string.Empty;
 	}
-
-	public static string GetEnumNameOrDescription(Enum value)
-	{
-		var Description = GetEnumDescription(value);
-		return Description == string.Empty ? value.ToString() : Description;
-	}
 }
 
 public class EnumDescription

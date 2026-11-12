@@ -52,9 +52,6 @@ class BuildHlslcc : BuildCommand
 		}
 	}
 
-	// Apex libs that do not have an APEX prefix in their name
-	private static string[] APEXSpecialLibs = { "NvParameterized", "RenderDebug" };
-
 	// We cache our own MSDev and MSBuild executables
 	private static FileReference MsDev22Exe;
 	private static FileReference MsBuildExe;
@@ -214,16 +211,6 @@ class BuildHlslcc : BuildCommand
 		}
 
 		throw new AutomationException(String.Format("Non-MSBuild or unsupported platform '{0}' supplied to GetMsDevExe", TargetData.ToString()));
-	}
-
-	private static string GetMsBuildExe(TargetPlatformData TargetData)
-	{
-		if (TargetData.Platform == UnrealTargetPlatform.Win64)
-		{
-			return MsBuildExe.ToString();
-		}
-
-		throw new AutomationException(String.Format("Non-MSBuild or unsupported platform '{0}' supplied to GetMsBuildExe", TargetData.ToString()));
 	}
 
 	private static string GetTargetLibSolutionName()

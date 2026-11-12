@@ -243,21 +243,6 @@ namespace AutomationTool.Benchmark
 			}
 		}
 
-		/// <summary>
-		/// Report how long the task took
-		/// </summary>
-		public void Report()
-		{
-			if (!Failed)
-			{
-				Logger.LogInformation("Task {FullName}:\t\t\t\t{Arg1}", FullName, TaskTime.ToString(@"hh\:mm\:ss"));
-			}
-			else
-			{
-				Logger.LogInformation("Task {FullName}::\t\t\t\t{Arg1} Failed. {FailureString}", FullName, TaskTime.ToString(@"hh\:mm\:ss"), FailureString);
-			}
-		}
-
 		public override string ToString()
 		{
 			return FullName;

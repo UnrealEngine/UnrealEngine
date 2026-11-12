@@ -188,44 +188,6 @@ namespace AutomationTool
 				}
 			}
 		}
-
-		[SupportedOSPlatform("windows")]
-		private static bool IsDebuggerAttached(EnvDTE._DTE VisualStudio, string processID)
-		{
-			bool DebuggerAttached = false;
-
-			if (VisualStudio.Debugger.DebuggedProcesses.Count != 0)
-			{
-				foreach (EnvDTE.Process debuggedProcess in VisualStudio.Debugger.DebuggedProcesses)
-				{
-					if (debuggedProcess.Name.Contains(processID))
-					{
-						DebuggerAttached = true;
-						break;
-					}
-				}
-			}
-			return DebuggerAttached;
-		}
-
-		[SupportedOSPlatform("windows")]
-		private static bool IsDebuggerAttachedToPID(EnvDTE._DTE VisualStudio, int processID)
-		{
-			bool DebuggerAttached = false;
-
-			if (VisualStudio.Debugger.DebuggedProcesses.Count != 0)
-			{
-				foreach (EnvDTE.Process debuggedProcess in VisualStudio.Debugger.DebuggedProcesses)
-				{
-					if (debuggedProcess.ProcessID == processID)
-					{
-						DebuggerAttached = true;
-						break;
-					}
-				}
-			}
-			return DebuggerAttached;
-		}
 	};
 
 	[Help(@"Launches multiple server processes for a project using the MultiServerReplication plugin.

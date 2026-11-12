@@ -943,11 +943,6 @@ namespace AutomationScripts
 			return Plugins.ToList();
 		}
 
-		private static IoHash ReadChunkId(CbField Field)
-		{
-			return Field.AsHash();
-		}
-
 		/// <summary>
 		/// Returns the zen hostname and port connection information as a single string, e.g. "localhost:8558".
 		/// When not using unixsockets, SocketHostName and HttpHostName are identical, but when using unixsockets
@@ -3003,25 +2998,6 @@ namespace AutomationScripts
 			}
 
 			return null;
-		}
-
-		static List<string> ParseInputPaths(List<string> ConfigLines)
-		{
-			// Each string has the format '(Path="TheDirToStage")'
-			List<string> InputPaths = new List<string>();
-			foreach (string ConfigLine in ConfigLines)
-			{
-				string[] PathParts = ConfigLine.Split('"');
-				if (PathParts.Length == 3)
-				{
-					InputPaths.Add(PathParts[1]);
-				}
-				else if (PathParts.Length == 1)
-				{
-					InputPaths.Add(PathParts[0]);
-				}
-			}
-			return InputPaths;
 		}
 
 		static PluginDescriptor CreatePluginDescriptorForManifest(DeploymentContext SC, FileReference File)

@@ -1226,13 +1226,6 @@ namespace ReportItemizedExecutableCode.Automation
 			File.WriteAllText(OutCsvPath, Sb.ToString());
 		}
 
-		// Writer calls Enumerate+Write to preserve API if you call it elsewhere
-		public static void WriteMergedModulesRollupCsv(DirectoryReference Root, string OutCsvPath, MergedModulePlatformConfig Cfg)
-		{
-			var Rows = EnumerateModules(Root, Cfg, PackagedOnly: false, ConfigFilter: null);
-			WriteMergedModulesRollupCsv(OutCsvPath, Rows);
-		}
-
 		// Attempts to automatically detect the correct module extension by searching for known types.
 		private static string[] AutoDetectExtensions(DirectoryReference Root)
 		{

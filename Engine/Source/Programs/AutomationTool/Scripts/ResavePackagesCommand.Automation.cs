@@ -183,30 +183,6 @@ namespace AutomationScripts.Automation
 			}
 		}
 
-        /**
-		 * Parse the P4 output for any errors that we really care about.
-		 * e.g. umaps and assets are exclusive checkout files, if we cant check out a map for this reason
-		 *		then we need to stop.
-		 */
-        private bool FoundCheckOutErrorInP4Output(string Output)
-		{
-			bool bHadAnError = false;
-
-			var Lines = Output.Split(new string[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
-			foreach (string Line in Lines)
-			{
-				// Check for log spew that matches exclusive checkout failure
-				// http://answers.perforce.com/articles/KB/3114
-				if (Line.Contains("can't edit exclusive file already opened"))
-				{
-					bHadAnError = true;
-					break;
-				}
-			}
-
-			return bHadAnError;
-		}
-
 		/**
 		 * Cleanup anything this build may leave behind and inform the user
 		 */

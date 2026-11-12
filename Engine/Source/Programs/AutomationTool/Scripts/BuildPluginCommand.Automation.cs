@@ -200,9 +200,6 @@ public sealed class BuildPlugin : BuildCommand
 
 	public abstract class TargetPlatform : CommandUtils
 	{
-		[Obsolete("Deprecated in UE5.1; function signature changed")]
-		public abstract void CompilePluginWithUBT(string UBTExe, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, List<FileReference> ManifestFileNames, string InAdditionalArgs);
-
 		public abstract void CompilePluginWithUBT(FileReference UnrealBuildToolDll, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, List<FileReference> ManifestFileNames, string InAdditionalArgs);
 
 	};
@@ -244,46 +241,6 @@ public sealed class BuildPlugin : BuildCommand
 		return TargetPlatform;
 	}
 
-
-
-	[Obsolete("Deprecated in UE5.1; function signature changed")]
-	public static FileReference[] CompilePlugin(string UBTExe, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, List<UnrealTargetPlatform> HostPlatforms, List<UnrealTargetPlatform> TargetPlatforms, string AdditionalArgs = "")
-	{
-		List<FileReference> ManifestFileNames = new List<FileReference>();
-
-		// Build the host platforms
-		if(HostPlatforms.Count > 0)
-		{
-			Logger.LogInformation("Building plugin for host platforms: {Arg0}", String.Join(", ", HostPlatforms));
-			foreach (UnrealTargetPlatform HostPlatform in HostPlatforms)
-			{
-				CompilePluginWithUBT(UBTExe, HostProjectFile, HostProjectPluginFile, Plugin, "UnrealEditor", TargetType.Editor, HostPlatform, UnrealTargetConfiguration.Development, ManifestFileNames, AdditionalArgs);
-			}
-		}
-
-		// Add the supported game targets
-		if(TargetPlatforms.Count > 0)
-		{
-			List<UnrealTargetPlatform> SupportedTargetPlatforms = TargetPlatforms.FindAll(Plugin.SupportsTargetPlatform);
-			Logger.LogInformation("Building plugin for target platforms: {Arg0}", String.Join(", ", SupportedTargetPlatforms));
-			foreach (UnrealTargetPlatform TargetPlatform in SupportedTargetPlatforms)
-			{
-				string AdditionalTargetArgs = AdditionalArgs;
-				CompilePluginWithUBT(UBTExe, HostProjectFile, HostProjectPluginFile, Plugin, "UnrealGame", TargetType.Game, TargetPlatform, UnrealTargetConfiguration.Development, ManifestFileNames, AdditionalTargetArgs);
-				CompilePluginWithUBT(UBTExe, HostProjectFile, HostProjectPluginFile, Plugin, "UnrealGame", TargetType.Game, TargetPlatform, UnrealTargetConfiguration.Shipping, ManifestFileNames, AdditionalTargetArgs);
-			}
-		}
-
-		// Package the plugin to the output folder
-		HashSet<FileReference> BuildProducts = new HashSet<FileReference>();
-		foreach(FileReference ManifestFileName in ManifestFileNames)
-		{
-			BuildManifest Manifest = CommandUtils.ReadManifest(ManifestFileName);
-			BuildProducts.UnionWith(Manifest.BuildProducts.Select(x => new FileReference(x)));
-		}
-		return BuildProducts.ToArray();
-	}
-
 	public static FileReference[] CompilePlugin(FileReference UnrealBuildToolDll, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, IReadOnlyList<UnrealTargetPlatform> HostPlatforms, List<UnrealTargetPlatform> TargetPlatforms, string AdditionalArgs = "")
 	{
 		List<FileReference> ManifestFileNames = new List<FileReference>();
@@ -319,51 +276,6 @@ public sealed class BuildPlugin : BuildCommand
 			BuildProducts.UnionWith(Manifest.BuildProducts.Select(x => new FileReference(x)));
 		}
 		return BuildProducts.ToArray();
-	}
-
-	[Obsolete("Deprecated in UE5.1; function signature has changed")]
-	static void CompilePluginWithUBT(string UBTExe, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, List<FileReference> ManifestFileNames, string InAdditionalArgs)
-	{
-		// Find a list of modules that need to be built for this plugin
-		bool bCompilePlatform = false;
-		if (Plugin.Modules != null)
-		{
-			bool bBuildDeveloperTools = (TargetType == TargetType.Editor || TargetType == TargetType.Program || (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping));
-			bool bBuildRequiresCookedData = (TargetType != TargetType.Editor && TargetType != TargetType.Program);
-			UnrealArchitectures Architectures = PlatformToArchitectureMap.TryGetValue(Platform, out string SpecifiedArchitecture) ? UnrealArchitectures.FromString(SpecifiedArchitecture, null) : null;
-
-			foreach (ModuleDescriptor Module in Plugin.Modules)
-			{
-				if (Module.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, Architectures))
-				{
-					bCompilePlatform = true;
-				}
-			}
-		}
-
-		// Add these modules to the build agenda
-		if(bCompilePlatform)
-		{
-			TargetPlatform TargetPlatform = GetTargetPlatform(Platform);
-			if (TargetPlatform != null)
-			{
-				TargetPlatform.CompilePluginWithUBT(UBTExe, HostProjectFile, HostProjectPluginFile, Plugin, TargetName, TargetType, Platform, Configuration, ManifestFileNames, InAdditionalArgs );
-			}
-			else
-			{
-				FileReference ManifestFileName = FileReference.Combine(HostProjectFile.Directory, "Saved", String.Format("Manifest-{0}-{1}-{2}.xml", TargetName, Platform, Configuration));
-				ManifestFileNames.Add(ManifestFileName);
-				
-				string Arguments = String.Format("-plugin={0} -noubtmakefiles -manifest={1} -nohotreload", CommandUtils.MakePathSafeToUseWithCommandLine(HostProjectPluginFile.FullName), CommandUtils.MakePathSafeToUseWithCommandLine(ManifestFileName.FullName));
-
-				if (!String.IsNullOrEmpty(InAdditionalArgs))
-				{
-					Arguments += InAdditionalArgs;
-				}
-
-				CommandUtils.RunUBT(CmdEnv, UBTExe, HostProjectFile, TargetName, Platform, Configuration, Arguments);
-			}
-		}
 	}
 
 	static void CompilePluginWithUBT(FileReference UnrealBuildToolDll, FileReference HostProjectFile, FileReference HostProjectPluginFile, PluginDescriptor Plugin, string TargetName, TargetType TargetType, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, List<FileReference> ManifestFileNames, string InAdditionalArgs)

@@ -28,10 +28,6 @@ namespace AutomationScripts
 		private readonly IReadOnlyDictionary<string, PluginDescriptor> _descriptors;
 		private readonly IReadOnlyDictionary<string, FileReference>    _pluginFiles;
 
-		// Lazy transitive-closure cache
-		private readonly Dictionary<string, IReadOnlySet<string>> _transitiveCache =
-			new Dictionary<string, IReadOnlySet<string>>(StringComparer.OrdinalIgnoreCase);
-
 		private PluginHierarchy(
 			IReadOnlyDictionary<string, PluginDescriptor> descriptors,
 			IReadOnlyDictionary<string, FileReference>    pluginFiles)
@@ -58,32 +54,6 @@ namespace AutomationScripts
 		/// </summary>
 		public bool TryGetPluginFile(string pluginName, out FileReference? file) =>
 			_pluginFiles.TryGetValue(pluginName, out file);
-
-		/// <summary>
-		/// Returns the transitive set of plugin dependencies for <paramref name="pluginName"/>,
-		/// including the plugin itself. Computed lazily and cached on first call.
-		/// Returns an empty set if the plugin is not known.
-		/// </summary>
-		internal IReadOnlySet<string> GetTransitiveDependencies(string pluginName)
-		{
-			lock (_transitiveCache)
-			{
-				if (_transitiveCache.TryGetValue(pluginName, out IReadOnlySet<string>? cached))
-				{
-					return cached;
-				}
-			}
-
-			var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			ComputeTransitiveDeps(pluginName, visited);
-			var result = new HashSet<string>(visited, StringComparer.OrdinalIgnoreCase);
-
-			lock (_transitiveCache)
-			{
-				_transitiveCache[pluginName] = result;
-			}
-			return result;
-		}
 
 		// ---- Factory ----
 
@@ -173,29 +143,6 @@ namespace AutomationScripts
 					Log.Logger.LogWarning("PluginHierarchy: failed to read {File}: {Message}", upluginFile, ex.Message);
 				}
 			});
-		}
-
-		// ---- Transitive closure ----
-
-		private void ComputeTransitiveDeps(string pluginName, HashSet<string> visited)
-		{
-			if (!visited.Add(pluginName))
-			{
-				return;
-			}
-
-			if (!_descriptors.TryGetValue(pluginName, out PluginDescriptor? descriptor) || descriptor.Plugins == null)
-			{
-				return;
-			}
-
-			foreach (PluginReferenceDescriptor pluginRef in descriptor.Plugins)
-			{
-				if (pluginRef.Enabled && !string.IsNullOrEmpty(pluginRef.Name))
-				{
-					ComputeTransitiveDeps(pluginRef.Name, visited);
-				}
-			}
 		}
 	}
 #nullable disable
