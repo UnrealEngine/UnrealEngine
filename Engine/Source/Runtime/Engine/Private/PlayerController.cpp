@@ -185,16 +185,24 @@ const float ForceRetryClientRestartTime = -100.0f;
 //////////////////////////////////////////////////////////////////////////
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-/** Used to display the force feedback history of what was played most recently. */
+/**
+ * Used to display the force feedback history of what was played most recently.
+ * The history isn't a UPROPERTY (it doesn't exist in Shipping/Test), so the effect is held weakly: it may be garbage
+ * collected while its entry is still shown.
+ */
 struct FForceFeedbackEffectHistoryEntry
 {
-	FActiveForceFeedbackEffect LastActiveForceFeedbackEffect;
+	TWeakObjectPtr<UForceFeedbackEffect> ForceFeedbackEffect;
+	FName Tag;
+	bool bLooping;
 	float TimeShown;
 
-	FForceFeedbackEffectHistoryEntry(FActiveForceFeedbackEffect LastActiveFFE, float Time)
+	FForceFeedbackEffectHistoryEntry(const FActiveForceFeedbackEffect& LastActiveFFE, float Time)
+		: ForceFeedbackEffect(LastActiveFFE.ForceFeedbackEffect)
+		, Tag(LastActiveFFE.Parameters.Tag)
+		, bLooping(LastActiveFFE.Parameters.bLooping)
+		, TimeShown(Time)
 	{
-		LastActiveForceFeedbackEffect = LastActiveFFE;
-		TimeShown = Time;
 	}
 };
 #endif
@@ -3468,23 +3476,26 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 		DisplayDebugManager.DrawString(TEXT("-------------Last Played Force Feedback--------------"));												      
 		DisplayDebugManager.DrawString(TEXT("Name Tag Duration IsLooping StartTime"));
 		const float CurrentTime = GetWorld()->GetTimeSeconds();
+
+		// One order-preserving pass. Entries keep accumulating while this display is off, so removing them one at a time
+		// while iterating could shift the array once per removed entry.
+		ForceFeedbackEffectHistoryEntries.RemoveAll([CurrentTime](const FForceFeedbackEffectHistoryEntry& HistoryEntryData)
+		{
+			return !HistoryEntryData.ForceFeedbackEffect.IsValid() || CurrentTime > HistoryEntryData.TimeShown + 5.0f;
+		});
+
+		// Entries are kept oldest to newest; display newest first.
 		for (int32 i = ForceFeedbackEffectHistoryEntries.Num() - 1; i >= 0; --i)
 		{
-			if (CurrentTime > ForceFeedbackEffectHistoryEntries[i].TimeShown + 5.0f)
-			{
-				ForceFeedbackEffectHistoryEntries.RemoveAtSwap(i, EAllowShrinking::No);
-			}
-			else
-			{
-				const FActiveForceFeedbackEffect& LastActiveEffect = ForceFeedbackEffectHistoryEntries[i].LastActiveForceFeedbackEffect;
-				const FString HistoryEntry = FString::Printf(TEXT("%s %s %f %s %f"), 
-															*LastActiveEffect.ForceFeedbackEffect->GetFName().ToString(), 
-															*LastActiveEffect.Parameters.Tag.ToString(), 
-															LastActiveEffect.ForceFeedbackEffect->GetDuration(),
-															(LastActiveEffect.Parameters.bLooping ? TEXT("true") : TEXT("false")),
-															ForceFeedbackEffectHistoryEntries[i].TimeShown);
-				DisplayDebugManager.DrawString(HistoryEntry);
-			}
+			const FForceFeedbackEffectHistoryEntry& HistoryEntryData = ForceFeedbackEffectHistoryEntries[i];
+			UForceFeedbackEffect* HistoryEffect = HistoryEntryData.ForceFeedbackEffect.Get();
+			const FString HistoryEntry = FString::Printf(TEXT("%s %s %f %s %f"), 
+														*HistoryEffect->GetFName().ToString(), 
+														*HistoryEntryData.Tag.ToString(), 
+														HistoryEffect->GetDuration(),
+														(HistoryEntryData.bLooping ? TEXT("true") : TEXT("false")),
+														HistoryEntryData.TimeShown);
+			DisplayDebugManager.DrawString(HistoryEntry);
 		}
 		DisplayDebugManager.DrawString(TEXT("-----------------------------------------------------"));
 
