@@ -126,6 +126,7 @@ namespace UE::WebGPU
 		bool bDepth = false;
 		bool bDepthHasStencil = false;
 		FString Name;
+		FString TimingName;   // the GPU-time label: Name, or the attachments where the build passes no name (RHIBeginRenderPass)
 		TArray<TRefCountPtr<FRHIResource>, TInlineAllocator<9>> Textures;   // the views stay valid until the pass is encoded
 		// the depth target the pass writes (held in Textures), the open pass's S.PassDepthWritten once it begins
 		FRHITexture* DepthWritten = nullptr;
@@ -147,6 +148,7 @@ namespace UE::WebGPU
 		bool bDepth = false;
 		bool bDepthHasStencil = false;
 		FString Name;
+		FString TimingName;
 		FRHITexture* DepthWritten = nullptr;
 		FRHITexture* StencilWritten = nullptr;
 	};
@@ -188,6 +190,7 @@ namespace UE::WebGPU
 		FRHITexture* DepthWritten = nullptr;
 		FRHITexture* StencilWritten = nullptr;
 		FString Name;
+		FString TimingName;
 	};
 	FVolumePass GVolumePass;
 
@@ -1064,6 +1067,7 @@ namespace
 			Resume.bDepth = Lazy.bDepth;
 			Resume.bDepthHasStencil = Lazy.bDepthHasStencil;
 			Resume.Name = Lazy.Name;
+			Resume.TimingName = Lazy.TimingName;
 			Resume.DepthWritten = Lazy.DepthWritten;
 			Resume.StencilWritten = Lazy.StencilWritten;
 		}
@@ -1112,7 +1116,7 @@ namespace
 		PassDesc.colorAttachmentCount = Lazy.Colors.Num();
 		PassDesc.colorAttachments = Lazy.Colors.GetData();
 		PassDesc.depthStencilAttachment = Lazy.bDepth ? &Lazy.Depth : nullptr;
-		PassDesc.timestampWrites = NextPassTimestamps(*Lazy.Name);
+		PassDesc.timestampWrites = NextPassTimestamps(*Lazy.TimingName);
 		// The pass carries the frame's occlusion query set
 		PassDesc.occlusionQuerySet = NextPassOcclusionSet();
 		TracePassBegin(Lazy.Name);
@@ -1159,6 +1163,7 @@ namespace
 		Lazy.bDepth = Resume.bDepth;
 		Lazy.bDepthHasStencil = Resume.bDepthHasStencil;
 		Lazy.Name = Resume.Name;
+		Lazy.TimingName = Resume.TimingName;
 		Lazy.DepthWritten = Resume.DepthWritten;
 		Lazy.StencilWritten = Resume.StencilWritten;
 		if (Tracing())
@@ -1369,6 +1374,7 @@ namespace
 		Lazy.DepthWritten = Volume.DepthWritten;
 		Lazy.StencilWritten = Volume.StencilWritten;
 		Lazy.Name = Volume.Name;
+		Lazy.TimingName = Volume.TimingName;
 		BeginLazyPass();
 	}
 
@@ -1502,7 +1508,34 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 	const FExclusiveDepthStencil Exclusive = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
 	ReleaseDeferred();
 	static const bool bTraceRequested = FCString::Strifind(FCommandLine::Get(), TEXT("WebGPUTraceDump=")) != nullptr;
-	FString PassName = (TimestampLogRequested() || bTraceRequested) && InName ? FString(InName) : FString();   // Names the pass's GPU time and trace dumps
+	const bool bTimestampLog = TimestampLogRequested();
+	FString PassName = (bTimestampLog || bTraceRequested) && InName ? FString(InName) : FString();   // A name names the pass's GPU time and trace dumps; a pass without one is labelled below
+	// Without RDG event names a pass arrives unnamed (Test) or as RDG's "[Compiled Out]" placeholder (Shipping), so the
+	// GPU-time line labels such a pass by its attachments: colour formats, then the depth format after '|', then the size, e.g.
+	// "|ShadowDepth@3072x1024". The attachment label is built only while that line is on; the pass's Name (which keys
+	// GPassesEndedAfterDraws) is not changed. The size is the first colour target's at its bound mip, else the depth target's
+	// at mip 0 (the only depth mip a pass binds); the slice and sample count are not in the label
+	const bool bNoPassName = PassName.IsEmpty() || PassName.Equals(TEXT("[Compiled Out]"));
+	FString TimingName = bNoPassName ? FString() : PassName;
+	if (bNoPassName && bTimestampLog)
+	{
+		FIntVector Size(0, 0, 0);
+		for (const FColor& Color : Colors)
+		{
+			const FRHITextureDesc& Desc = Color.Target->GetDesc();
+			TimingName += TimingName.IsEmpty() ? TEXT("") : TEXT("+");
+			TimingName += GetPixelFormatString(Desc.Format) + 3;   // the enum's name without "PF_": one name per format
+			Size = Size.X ? Size : FIntVector(FMath::Max(Desc.Extent.X >> Color.Mip, 1), FMath::Max(Desc.Extent.Y >> Color.Mip, 1), 0);
+		}
+		if (Depth)
+		{
+			const FRHITextureDesc& Desc = Depth->GetDesc();
+			TimingName += TEXT("|");
+			TimingName += GetPixelFormatString(Desc.Format) + 3;   // the enum's name without "PF_": one name per format
+			Size = Size.X ? Size : FIntVector(Desc.Extent.X, Desc.Extent.Y, 0);
+		}
+		TimingName = Size.X ? FString::Printf(TEXT("%s@%dx%d"), *TimingName, Size.X, Size.Y) : FString(TEXT("noattachments"));
+	}
 	// A raster pass without attachments (UE's UAV-only passes, Lumen's and distance fields' object scatter) is a D3D
 	// pattern; WebGPU wants at least one attachment, so such a pass draws into a dummy R8 target of its ResolveRect's size
 	FIntPoint EmptyPassSize(0, 0);
@@ -1519,7 +1552,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			EmptyPassSize = FIntPoint(4096, 4096);
 		}
 	}
-	GWebGPUExecutor.Enqueue([Colors = MoveTemp(Colors), Depth, DepthAction, Exclusive, PassName = MoveTemp(PassName), EmptyPassSize]()
+	GWebGPUExecutor.Enqueue([Colors = MoveTemp(Colors), Depth, DepthAction, Exclusive, PassName = MoveTemp(PassName), TimingName = MoveTemp(TimingName), EmptyPassSize]()
 	{
 		FExecState& S = Exec();
 		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Attachments;
@@ -1780,6 +1813,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			Volume.DepthWritten = DepthWritten;
 			Volume.StencilWritten = StencilWritten;
 			Volume.Name = PassName;
+			Volume.TimingName = TimingName;
 			StoreAcrossSlicePasses(Volume);   // before the clears: the clear groups and every slice pass copy these ops
 			ClearVolumeSlices();   // its clears now; its passes load
 			Attachments = Volume.Colors;
@@ -1797,6 +1831,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		Lazy.Depth = DepthAttachment;
 		Lazy.bDepthHasStencil = Depth && WebGPUGetFormat(Depth->GetDesc().Format).bStencil;
 		Lazy.Name = PassName;
+		Lazy.TimingName = TimingName;
 		bool bResolves = false;
 		for (const FColor& Color : Colors)
 		{
