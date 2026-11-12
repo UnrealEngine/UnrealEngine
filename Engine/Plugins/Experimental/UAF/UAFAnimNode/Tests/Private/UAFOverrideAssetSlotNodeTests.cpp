@@ -5,10 +5,15 @@
 
 #include "Curves/CurveFloat.h"
 #include "Curves/CurveVector.h"
+#include "BindableValue/UAFPropertyBinding.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UAF/BlendProfile/UAFBlendProfile.h"
 #include "UAFAnimNodeTests.h"
+#include "UAFAssetInstance.h"
+#include "UAFCallFunctionNodeTestTypes.h"
 #include "UAFOverrideAssetSlotNodeTests.h"
+#include "UAFPerValueBlendTestFixture.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeFactory.h"
@@ -21,6 +26,7 @@
 #include "UAF/AnimNodes/UAFFreezeBlendTransitionNode.h"
 #include "UAF/AnimNodes/UAFInertialBlendTransitionNode.h"
 #include "UAF/AnimNodes/UAFInstantTransitionDesc.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UObject/StrongObjectPtr.h"
@@ -394,6 +400,197 @@ TEST_CASE("FUAFTransitionDesc.GetDurationReportsBlendLength", "[UAF][UAFAnimNode
 	FUAFBlendProfileTransitionDesc BlendProfileDesc;
 	BlendProfileDesc.Duration = 0.37f;
 	CHECK_EQUAL(BlendProfileDesc.GetDuration(DummyContext), 0.37f);
+}
+
+// ---------------------------------------------------------------------------
+// Blend profile transition
+// ---------------------------------------------------------------------------
+
+namespace UE::UAF::OverrideAssetSlotTests
+{
+	// A blend profile with a skeleton, as an authored profile asset has one
+	static TStrongObjectPtr<UUAFBlendProfile> MakeSkeletalBlendProfile(const Tests::PerValueBlend::FPerValueEvaluatorFixture& Fixture)
+	{
+		const Tests::PerValueBlend::FBlendProfileTable Table(Fixture.Skeleton.Get());
+		return Table.MakeBlendProfile(EUAFBlendProfileType::TimeFactor);
+	}
+
+	// A function reference that is not None, without needing a real RigVM asset
+	static FAnimNextFunctionReference MakeBlendProfileFunctionReference()
+	{
+		FRigVMGraphFunctionHeader Header;
+		Header.Name = TEXT("GetBlendProfile");
+		Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+		return FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	}
+
+	// Binds InDesc's blend profile to a function that the test script component on InInstance answers with InTrace.ReturnedObject
+	static void BindBlendProfileToFunction(FUAFBlendProfileTransitionDesc& InDesc, FUAFAssetInstance& InInstance, CallFunctionNodeTests::FCallTrace& InTrace)
+	{
+		InInstance.GetOrAddComponent<FUAFCallFunctionTestScriptComponent>().Trace = &InTrace;
+
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Function;
+		Binding.FunctionCall = FUAFFunctionCall(MakeBlendProfileFunctionReference(), {});
+		InDesc.BlendProfile.SetBinding(MoveTemp(Binding));
+	}
+
+	static bool IsSimpleTransition(const FUAFAnimNodePtr& InTransition)
+	{
+		return InTransition->GetTypeId() == FUAFSimpleTransitionNode::AnimNodeTypeId;
+	}
+}
+
+TEST_CASE("FUAFBlendProfileTransitionDesc.BlendProfileFiltersToBlendProfileClass", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	// The editor variable picker lists only variables of the object class.
+	// Without the class, the picker offers no blend profile variables.
+	FUAFBlendProfileTransitionDesc Desc;
+	CHECK(Desc.BlendProfile.GetObjectClass() == UUAFBlendProfile::StaticClass());
+	CHECK_FALSE(Desc.BlendProfile.HasBinding());
+	CHECK(Desc.BlendProfile.GetValue<UUAFBlendProfile>(nullptr) == nullptr);
+
+	TStrongObjectPtr<UUAFBlendProfile> BlendProfile(NewObject<UUAFBlendProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+	Desc.BlendProfile.SetConstantValue(BlendProfile.Get());
+
+	// A blend profile picked directly on the node, with no variable bound, must still resolve.
+	CHECK(Desc.BlendProfile.GetValue<UUAFBlendProfile>(nullptr) == BlendProfile.Get());
+}
+
+TEST_CASE("FUAFBlendProfileTransitionDesc.BoundBlendProfileGivesBlendProfileTransition", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	Tests::PerValueBlend::FPerValueEvaluatorFixture Fixture;
+	const TStrongObjectPtr<UUAFBlendProfile> BlendProfile = MakeSkeletalBlendProfile(Fixture);
+
+	CallFunctionNodeTests::FCallTrace Trace;
+	Trace.ReturnedObject = BlendProfile.Get();
+	FUAFAssetInstance Instance;
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+	BindBlendProfileToFunction(Desc, Instance, Trace);
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	CHECK(Trace.DispatchedFunctions.Num() == 1);
+	CHECK_FALSE(IsSimpleTransition(Transition));
+}
+
+TEST_CASE("FUAFBlendProfileTransitionNode.ReportsBoundBlendProfileAfterTheBindingChanges", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	Tests::PerValueBlend::FPerValueEvaluatorFixture Fixture;
+	const TStrongObjectPtr<UUAFBlendProfile> BlendProfile = MakeSkeletalBlendProfile(Fixture);
+
+	CallFunctionNodeTests::FCallTrace Trace;
+	Trace.ReturnedObject = BlendProfile.Get();
+	FUAFAssetInstance Instance;
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+	BindBlendProfileToFunction(Desc, Instance, Trace);
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	REQUIRE_FALSE(IsSimpleTransition(Transition));
+
+	// Gameplay can change the bound value during the blend, and then only the transition node keeps the profile.
+	Trace.ReturnedObject = nullptr;
+
+	FRecordingReferenceCollector Collector;
+	GCReferences.AddReferencedObjects(Collector);
+	CHECK(Collector.Contains(BlendProfile.Get()));
+}
+
+TEST_CASE("FUAFBlendProfileTransitionDesc.MissingBlendProfileGivesSimpleTransition", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	CHECK(IsSimpleTransition(Transition));
+}
+
+TEST_CASE("FUAFBlendProfileTransitionDesc.BlendProfileWithoutSkeletonGivesSimpleTransition", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	// A profile made at runtime has no skeleton, and the blend can't map its bone weights.
+	TStrongObjectPtr<UUAFBlendProfile> BlendProfile(NewObject<UUAFBlendProfile>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+	Desc.BlendProfile.SetConstantValue(BlendProfile.Get());
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	CHECK(IsSimpleTransition(Transition));
+}
+
+TEST_CASE("FUAFBlendProfileTransitionNode.ReportsBlendProfileToGC", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	Tests::PerValueBlend::FPerValueEvaluatorFixture Fixture;
+	const TStrongObjectPtr<UUAFBlendProfile> BlendProfile = MakeSkeletalBlendProfile(Fixture);
+
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+	Desc.BlendProfile.SetConstantValue(BlendProfile.Get());
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	REQUIRE_FALSE(IsSimpleTransition(Transition));
+
+	// A constant profile takes the same reporting path as a bound one.
+	FRecordingReferenceCollector Collector;
+	GCReferences.AddReferencedObjects(Collector);
+	CHECK(Collector.Contains(BlendProfile.Get()));
+}
+
+TEST_CASE("FUAFBlendProfileTransitionDesc.IgnoresObjectThatIsNotABlendProfile", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::OverrideAssetSlotTests;
+
+	// Sub-property and function bindings don't check the class of the object they resolve, so the value can be any object.
+	// Such a value must give a plain blend, not a blend profile transition that uses the object.
+	TStrongObjectPtr<UCurveFloat> NotABlendProfile(NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Transient));
+
+	FUAFBlendProfileTransitionDesc Desc;
+	Desc.Duration = 0.2f;
+	Desc.BlendProfile.SetConstantValue(NotABlendProfile.Get());
+
+	FUAFAnimNodeReferenceCollector GCReferences;
+	FUAFAnimGraphUpdateContext Context(nullptr, nullptr, GCReferences, 0.0f);
+	const FUAFAnimNodePtr Transition = Desc.CreateInstance(Context, MakeAnimNode<FUAFNullPoseNode>(Context), MakeAnimNode<FUAFNullPoseNode>(Context));
+	REQUIRE(Transition);
+	CHECK(IsSimpleTransition(Transition));
+
+	FRecordingReferenceCollector Collector;
+	GCReferences.AddReferencedObjects(Collector);
+	CHECK_FALSE(Collector.Contains(NotABlendProfile.Get()));
 }
 
 // ---------------------------------------------------------------------------
@@ -1384,7 +1581,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AddReferencedObjectsCoversRequest", "[UAF][
 
 	FUAFBlendProfileTransitionDesc BlendOutDesc;
 	BlendOutDesc.Duration = 0.2f;
-	BlendOutDesc.BlendProfile = BlendProfile.Get();
+	BlendOutDesc.BlendProfile.SetConstantValue(BlendProfile.Get());
 
 	FUAFOverrideAssetRequest Request;
 	Request.Asset = Asset;
@@ -1394,7 +1591,7 @@ TEST_CASE("FUAFOverrideAssetSlotNode.AddReferencedObjectsCoversRequest", "[UAF][
 	Harness.Tick(FSlotHarness::DefaultDeltaTime);
 
 	// The node keeps a copy of the request, and thus the copy must also keep the blend profile
-	REQUIRE(Request.BlendOutOverride.Get<FUAFBlendProfileTransitionDesc>().BlendProfile == BlendProfile.Get());
+	REQUIRE(Request.BlendOutOverride.Get<FUAFBlendProfileTransitionDesc>().BlendProfile.GetConstantValue() == BlendProfile.Get());
 
 	FRecordingReferenceCollector Collector;
 	FUAFOverrideAssetSlotNode::AddReferencedObjects(Harness.Root.GetReference(), Collector);
