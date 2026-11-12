@@ -162,9 +162,11 @@ namespace UnrealBuildTool
 			string Version = GetMainVersionOrNull() ?? "(Wasm_SDK.json MainVersion)";
 			string AutoSdkDir = GetAutoSdkVersionDir()
 				?? $"$(UE_SDKS_ROOT)/Host{BuildHostPlatform.Current.Platform}/{UnrealTargetPlatform.Wasm}/{(Current.bIsSdkAllowedOnHost ? Current.GetAutoSDKDirectoryForMainVersion() : Version)}";
-			return $"Wasm needs emscripten {Version} (emsdk). Set WASM_EMSDK_ROOT (or EMSDK) to an emsdk folder with "
-				+ $"'emsdk install {Version}' and 'emsdk activate {Version}' done, or place it at "
-				+ $"{AutoSdkDir} (or its {AutoSdkEmsdkSubfolder} subfolder). Looked at: {GetEmsdkRoot()}";
+			return $"Wasm needs emscripten {Version} (emsdk). Run 'emsdk install {Version}' and 'emsdk activate {Version}', then either "
+				+ $"add --permanent to the activate (sets EMSDK for new processes) or set WASM_EMSDK_ROOT to that emsdk folder "
+				+ $"(keeps another EMSDK for other projects), and restart the editor. With AutoSDK, place it at {AutoSdkDir} "
+				+ $"(or its {AutoSdkEmsdkSubfolder} subfolder) and leave both unset. See Engine/Platforms/Wasm/Docs/GettingStarted.md section 2. "
+				+ $"Looked at: {GetEmsdkRoot()}";
 		}
 
 		public static DirectoryReference GetEmscriptenDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "emscripten");
@@ -496,6 +498,11 @@ namespace UnrealBuildTool
 			}
 		}
 
+		// The variables that name a manual emsdk, in the order UBT reads them, as the user set them: SetEmsdkEnvironment later
+		// exports EMSDK for whichever emsdk UBT picked
+		static readonly (string Name, string? Value)[] ManualSdkVariables =
+			new[] { "WASM_EMSDK_ROOT", "EMSDK" }.Select(Name => (Name, Environment.GetEnvironmentVariable(Name))).ToArray();
+
 		protected override SDKStatus HasRequiredManualSDKInternal()
 		{
 			// A hooked AutoSDK folder is set up by the AutoSDK flow, which exports WASM_EMSDK_ROOT or EMSDK;
@@ -517,6 +524,12 @@ namespace UnrealBuildTool
 			if (!(bLauncherExists && bInRange))
 			{
 				Logger.LogDebug("{Hint} (installed version: {Version})", GetInstallHint(), Version ?? "none");
+				// bUseAutoSdkHook: the variables came from the AutoSDK hook, not from the user
+				if (!bUseAutoSdkHook.Value)
+				{
+					ReportInvalidManualSDKVariable(ManualSdkVariables, "emscripten", "upstream/emscripten", Version, GetMainVersionOrNull() ?? "(Wasm_SDK.json MainVersion)",
+						"Engine/Platforms/Wasm/Docs/GettingStarted.md, \"Pitfall: a stale EMSDK\"");
+				}
 				return SDKStatus.Invalid;
 			}
 			return SDKStatus.Valid;
