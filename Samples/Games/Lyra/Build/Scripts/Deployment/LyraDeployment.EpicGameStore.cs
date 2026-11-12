@@ -202,34 +202,9 @@ namespace LyraDeployment
 		{
 			return Value == null ? "" : " -" + Key + "=\"" + Value + "\"";
 		}
-		private static string Arg(string Key, int Value)
-		{
-			return " -" + Key + "=" + Value;
-		}
-		private static string Arg(string Key, ulong Value)
-		{
-			return " -" + Key + "=" + Value;
-		}
 		private static string Arg(string Key)
 		{
 			return " -" + Key;
-		}
-
-		private static string Arg(string Key, IEnumerable<string> Value)
-		{
-			return " -" + Key + "=\"" + string.Join(",", Value) + "\"";
-		}
-		private static string CustomArgs<T>(string ArgName, List<KeyValuePair<string, T>> CustomArgs)
-		{
-			var Result = new StringBuilder();
-			if (CustomArgs != null)
-			{
-				foreach (var CustomArg in CustomArgs)
-				{
-					Result.Append(string.Format(" -{0}=\"{1}={2}\"", ArgName, CustomArg.Key, CustomArg.Value.ToString()));
-				}
-			}
-			return Result.ToString();
 		}
 	}
 }
