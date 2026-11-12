@@ -1431,6 +1431,7 @@ StructuredBuffer<uint> BLASHistogram;
 StructuredBuffer<uint> StatsBuffer;
 
 uint MaxAppendInstances;
+uint NumInstanceBufferBuilds;
 
 uint ShowHistograms;
 
@@ -1612,6 +1613,38 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Print(Context, NumAppendInstances, FontWhite, 7);
 	Print(Context, TEXT(" / "));
 	Print(Context, MaxAppendInstances, FontWhite, 7);
+	Newline(Context);
+
+	// The assembly run buffer is sized like the append range (see FRayTracingManager::AddInstancesToScene).
+	const uint NumAssemblyInstanceRuns = StatsBuffer[NANITERT_STAT_ASSEMBLY_RUN_PEAK];
+
+	Print(Context, TEXT("    - # Runs:   "));
+	Print(Context, NumAssemblyInstanceRuns, FontWhite, 7);
+	Print(Context, TEXT(" / "));
+	Print(Context, MaxAppendInstances, FontWhite, 7);
+	Newline(Context);
+
+	// ---------------------------------------
+	Newline(Context);
+	// ---------------------------------------
+
+	// Sums over every instance buffer build of the frame, unlike the instance peaks above.
+	// Numbers printed mid-line get a narrow width: the default (MAX_DIGIT_COUNT) widens the whole overlay.
+	Print(Context, TEXT("- Assemblies (sum of "));
+	Print(Context, NumInstanceBufferBuilds, FontWhite, 3);
+	Print(Context, TEXT(" builds):"));
+	Newline(Context);
+
+	Print(Context, TEXT("    - Visible:              "));
+	Print(Context, StatsBuffer[NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT], FontWhite, 6);
+	Newline(Context);
+
+	Print(Context, TEXT("        - With parts:       "));
+	Print(Context, StatsBuffer[NANITERT_STAT_ASSEMBLY_PARTS_COUNT], FontWhite, 6);
+	Newline(Context);
+
+	Print(Context, TEXT("        - Max part slots:   "));
+	Print(Context, StatsBuffer[NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS], FontWhite, 6);
 	Newline(Context);
 
 	AddTextBackground(Context, float4(0, 0, 0, 0.20f));

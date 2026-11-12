@@ -394,6 +394,18 @@ namespace Nanite
 		OutPermutationVector.template Set<typename ShaderType::FGenerateStatsDim>(StatsBufferUAV != nullptr);
 	}
 
+	// For shaders that write stats behind a uniform branch instead of a stats permutation: the UAV must be bound even when stats are disabled.
+	static FRDGBufferUAVRef GetStatsBufferUAVOrDummy(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef StatsBufferUAV)
+	{
+		if (StatsBufferUAV != nullptr)
+		{
+			return StatsBufferUAV;
+		}
+
+		FRDGBufferRef DummyBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NANITERT_STAT_NUM), TEXT("NaniteRayTracing.Stats.Dummy"));
+		return GraphBuilder.CreateUAV(DummyBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	}
+
 	class FNaniteRayTracingGlobalShader : public FNaniteGlobalShader
 	{
 	public:
@@ -1051,6 +1063,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, StatsBuffer)
 
 			SHADER_PARAMETER(uint32, MaxAppendInstances)
+			SHADER_PARAMETER(uint32, NumInstanceBufferBuilds)
 
 			SHADER_PARAMETER(uint32, ShowHistograms)
 
@@ -1111,6 +1124,8 @@ namespace Nanite
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AppendInstanceAllocator)
 			SHADER_PARAMETER(uint32, MaxAppendInstances)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, AssemblyInstanceRunAllocator)
+			SHADER_PARAMETER(uint32, MaxAssemblyInstanceRuns)
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(GPUMessage::FParameters, GPUMessageParams)
 			SHADER_PARAMETER(uint32, StatusMessageId)
@@ -1168,6 +1183,9 @@ namespace Nanite
 
 		FOverflowState OverflowState;
 
+		// Assembly instance runs share the append budget but can overflow on their own (each visible assembly instance needs at least one run).
+		FOverflowState RunOverflowState;
+
 		// Messages are received on the render thread while the on screen message delegate is broadcast from the game thread.
 		FCriticalSection OverflowStateSection;
 	};
@@ -1194,6 +1212,14 @@ namespace Nanite
 							TEXT("increase 'r.RayTracing.Nanite.MaxAppendInstances' to prevent potential visual artifacts."),
 							OverflowState.LatestOverflowPeak, OverflowState.LatestCapacity, OverflowState.HighWaterMark)));
 					}
+
+					if (CurrentTime - RunOverflowState.LatestOverflowTime < OverflowWarningSeconds)
+					{
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(
+							TEXT("Ray tracing scene assembly instance runs overflow detected: %u / %u (high water mark %u), ")
+							TEXT("increase 'r.RayTracing.Nanite.MaxAppendInstances' to prevent potential visual artifacts."),
+							RunOverflowState.LatestOverflowPeak, RunOverflowState.LatestCapacity, RunOverflowState.HighWaterMark)));
+					}
 				});
 		}
 
@@ -1202,16 +1228,25 @@ namespace Nanite
 			{
 				const uint32 AllocatedEntries = Message.Read<uint32>(0);
 				const uint32 MaxEntries = Message.Read<uint32>(0);
+				const uint32 AllocatedRuns = Message.Read<uint32>(0);
+				const uint32 MaxRuns = Message.Read<uint32>(0);
 
 				bool bNewHighWaterMark = false;
+				bool bNewRunHighWaterMark = false;
 				{
 					FScopeLock Lock(&OverflowStateSection);
 					bNewHighWaterMark = OverflowState.Update(AllocatedEntries, MaxEntries);
+					bNewRunHighWaterMark = RunOverflowState.Update(AllocatedRuns, MaxRuns);
 				}
 
 				if (bNewHighWaterMark)
 				{
 					UE_LOGF(LogRenderer, Warning, "Limit of ray tracing scene append instances exceeded (%u / %u). Increase r.RayTracing.Nanite.MaxAppendInstances to prevent potential visual artifacts.", AllocatedEntries, MaxEntries);
+				}
+
+				if (bNewRunHighWaterMark)
+				{
+					UE_LOGF(LogRenderer, Warning, "Limit of ray tracing scene assembly instance runs exceeded (%u / %u). Increase r.RayTracing.Nanite.MaxAppendInstances to prevent potential visual artifacts.", AllocatedRuns, MaxRuns);
 				}
 			});
 	}
@@ -1224,11 +1259,21 @@ namespace Nanite
 		ScreenMessageDelegate.Reset();
 	}
 
-	void NaniteRayTracingAppendInstancesFeedback(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGBufferRef AppendInstanceAllocator, uint32 MaxAppendInstances, FRDGBufferUAVRef OutStatsBufferUAV, ERDGPassFlags ComputePassFlags)
+	void NaniteRayTracingAppendInstancesFeedback(
+		FRDGBuilder& GraphBuilder,
+		FGlobalShaderMap* ShaderMap,
+		FRDGBufferRef AppendInstanceAllocator,
+		uint32 MaxAppendInstances,
+		FRDGBufferRef AssemblyInstanceRunAllocator,
+		uint32 MaxAssemblyInstanceRuns,
+		FRDGBufferUAVRef OutStatsBufferUAV,
+		ERDGPassFlags ComputePassFlags)
 	{
 		FNaniteRayTracingAppendInstancesFeedbackCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingAppendInstancesFeedbackCS::FParameters>();
 		PassParameters->AppendInstanceAllocator = GraphBuilder.CreateSRV(AppendInstanceAllocator);
 		PassParameters->MaxAppendInstances = MaxAppendInstances;
+		PassParameters->AssemblyInstanceRunAllocator = GraphBuilder.CreateSRV(AssemblyInstanceRunAllocator);
+		PassParameters->MaxAssemblyInstanceRuns = MaxAssemblyInstanceRuns;
 		PassParameters->GPUMessageParams = GPUMessage::GetShaderParameters(GraphBuilder);
 		PassParameters->StatusMessageId = GNaniteRayTracingAppendInstancesFeedbackStatus.GetStatusMessageId();
 
@@ -2804,6 +2849,7 @@ namespace Nanite
 
 		StatsBufferRDG = nullptr;
 		StatsBufferUAV = nullptr;
+		NumInstanceBufferBuilds = 0;
 		LastUniformBuffer = nullptr;
 	}
 
@@ -4950,6 +4996,7 @@ namespace Nanite
 
 			// The matching peak count is accumulated into StatsBuffer[NANITERT_STAT_APPEND_INSTANCE_PEAK].
 			PassParameters->MaxAppendInstances = MaxAppendInstances;
+			PassParameters->NumInstanceBufferBuilds = NumInstanceBufferBuilds;
 
 			PassParameters->ShowHistograms = bShowHistograms ? 1 : 0;
 
@@ -4998,6 +5045,9 @@ namespace Nanite
 			SHADER_PARAMETER(int32, bUseDistanceToBox)
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
+
+			SHADER_PARAMETER(uint32, WriteAssemblyStats)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWAssemblyStats)
 
 			// Assembly part expansion.
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ResourceDataBuffer)
@@ -5271,6 +5321,10 @@ namespace Nanite
 
 			PassParameters->NaniteBLASData = GraphBuilder.CreateSRV(BLASDataBufferRDG);
 
+			// A uniform branch rather than a stats permutation: this shader already has many permutations.
+			PassParameters->WriteAssemblyStats = StatsBufferUAV != nullptr ? 1u : 0u;
+			PassParameters->RWAssemblyStats = GetStatsBufferUAVOrDummy(GraphBuilder, StatsBufferUAV);
+
 			PassParameters->RWOutputStats = Params.OutputStatsUAV;
 			PassParameters->OutputStatsOffset = Params.OutputStatsOffset;
 
@@ -5302,6 +5356,8 @@ namespace Nanite
 				ComputeShader,
 				PassParameters,
 				GroupCount);
+
+			++NumInstanceBufferBuilds;
 		}
 
 		if (!bAppendAssemblyInstances)
@@ -5385,10 +5441,15 @@ namespace Nanite
 		}
 
 #if !UE_BUILD_SHIPPING
-		if (Params.AppendInstanceAllocatorUAV != nullptr)
-		{
-			NaniteRayTracingAppendInstancesFeedback(GraphBuilder, ShaderMap, Params.AppendInstanceAllocatorUAV->GetParent(), Params.MaxAppendInstances, StatsBufferUAV, Params.ComputePassFlags);
-		}
+		NaniteRayTracingAppendInstancesFeedback(
+			GraphBuilder,
+			ShaderMap,
+			Params.AppendInstanceAllocatorUAV->GetParent(),
+			Params.MaxAppendInstances,
+			AssemblyInstanceRunAllocatorBuffer,
+			MaxAssemblyInstanceRuns,
+			StatsBufferUAV,
+			Params.ComputePassFlags);
 #endif
 	}
 
