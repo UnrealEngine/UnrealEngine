@@ -202,6 +202,12 @@ namespace Nanite
 		uint32 GetEstimatedNumBlocksForClusters(uint32 NumClusters) const;
 		uint32 GetAverageBlocksPerPage() const;
 
+		enum class ECutRequestKind : uint8
+		{
+			Base,
+			AssemblyPart,
+		};
+
 		struct FInternalData
 		{
 			TSet<FPrimitiveSceneInfo*> Primitives;
@@ -229,10 +235,23 @@ namespace Nanite
 			TArray<uint32> MaxCutClustersPerAssemblyPart;
 			TArray<uint32> AssemblyTransformToAssemblyPart;
 
-			// Assembly part of a cut request other than the base mesh (request 0).
+			bool IsAssembly() const
+			{
+				return NumAssemblyTransforms > 0u;
+			}
+
+			ECutRequestKind GetCutRequestKind(uint32 CutRequestIndex) const
+			{
+				// A geometry's cut requests are its base mesh (BLAS 0), followed by one per assembly part when it shares assembly part BLAS,
+				// otherwise one per assembly transform.
+				check(CutRequestIndex < GetNumCutRequests());
+				return CutRequestIndex == 0u ? ECutRequestKind::Base : ECutRequestKind::AssemblyPart;
+			}
+
+			// Assembly part index of an ECutRequestKind::AssemblyPart cut request.
 			uint32 GetCutRequestAssemblyPartIndex(uint32 CutRequestIndex) const
 			{
-				check(CutRequestIndex > 0u);
+				check(GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart);
 				return SharesAssemblyPartBLAS() ? CutRequestIndex - 1u : AssemblyTransformToAssemblyPart[CutRequestIndex - 1u];
 			}
 
@@ -240,7 +259,7 @@ namespace Nanite
 			// (the cut emits nothing until the root page is installed).
 			uint32 GetCutClusterBound(uint32 CutRequestIndex) const
 			{
-				const uint32 Bound = CutRequestIndex == 0u ? MaxCutClusters : MaxCutClustersPerAssemblyPart[GetCutRequestAssemblyPartIndex(CutRequestIndex)];
+				const uint32 Bound = GetCutRequestKind(CutRequestIndex) == ECutRequestKind::Base ? MaxCutClusters : MaxCutClustersPerAssemblyPart[GetCutRequestAssemblyPartIndex(CutRequestIndex)];
 				return FMath::Max(Bound, 1u);
 			}
 
@@ -279,7 +298,7 @@ namespace Nanite
 			// BLAS data entry, relative to BLASDataOffset, built by a cut request.
 			uint32 GetCutRequestBLASIndex(uint32 CutRequestIndex) const
 			{
-				return (SharesAssemblyPartBLAS() && CutRequestIndex > 0u) ? NumAssemblyTransforms + CutRequestIndex : CutRequestIndex;
+				return (SharesAssemblyPartBLAS() && GetCutRequestKind(CutRequestIndex) == ECutRequestKind::AssemblyPart) ? NumAssemblyTransforms + CutRequestIndex : CutRequestIndex;
 			}
 
 			// Size in uints of the assembly part data (see FNaniteRayTracingAssemblyGeometry).

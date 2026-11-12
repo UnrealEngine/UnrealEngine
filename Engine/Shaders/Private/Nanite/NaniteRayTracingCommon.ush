@@ -1,0 +1,18 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/NaniteRayTracingDefinitions.h"
+#include "NaniteDataDecode.ush"
+
+// Float bits of the finest error any instance needs the resource at this frame, or NANITE_RAYTRACING_UNREFERENCED_ERROR.
+uint LoadReferenceErrorUint(StructuredBuffer<uint> InReferenceErrors, uint RuntimeResourceID)
+{
+	return InReferenceErrors[GetRootPageIndex(RuntimeResourceID)];
+}
+
+// Whether any instance needs the geometry's BLAS this frame (the reference error is cleared otherwise).
+bool IsGeometryReferenced(StructuredBuffer<uint> InReferenceErrors, uint RuntimeResourceID)
+{
+	return LoadReferenceErrorUint(InReferenceErrors, RuntimeResourceID) != NANITE_RAYTRACING_UNREFERENCED_ERROR;
+}
