@@ -49,8 +49,17 @@ struct FNiagaraVariant
  	template<typename T> T GetBytesValue(const FNiagaraTypeDefinition& Type)const;
 	template<typename T> void SetBytesValue(const FNiagaraTypeDefinition& Type, const T& Value);
 
+	/** Checks storage mode and exact native byte size only; does not validate referenced objects. */
 	NIAGARA_API bool IsValid(const FNiagaraTypeDefinition& Type)const;
-	
+
+	/**
+	 * Checks payload compatibility for a concrete, non-static literal without converting it.
+	 * Object references may be null; DIs must be non-null and exactly match the type's class.
+	 * Byte payloads must match the type's native size exactly.
+	 */
+	NIAGARA_API bool IsValidLiteral(const FNiagaraTypeDefinition& Type) const;
+
+	/** True when a storage mode is set, even if its payload is empty or null. */
 	bool IsValid() const { return CurrentMode != ENiagaraVariantMode::None; }
 	ENiagaraVariantMode GetMode() const { return CurrentMode; }
 

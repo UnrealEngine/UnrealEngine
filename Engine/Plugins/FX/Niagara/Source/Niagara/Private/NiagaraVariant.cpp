@@ -59,6 +59,29 @@ bool FNiagaraVariant::IsValid(const FNiagaraTypeDefinition& Type)const
 	}
 }
 
+bool FNiagaraVariant::IsValidLiteral(const FNiagaraTypeDefinition& Type) const
+{
+	if (!Type.IsValid() || Type.IsStatic() || Type.IsIndexWildcard() || Type == FNiagaraTypeDefinition::GetGenericNumericDef() || Type == FNiagaraTypeDefinition::GetParameterMapDef())
+	{
+		return false;
+	}
+	if (Type.IsDataInterface())
+	{
+		return GetMode() == ENiagaraVariantMode::DataInterface && GetDataInterface() != nullptr
+			&& GetDataInterface()->GetClass() == Type.GetClass();
+	}
+	if (Type.IsUObject())
+	{
+		return GetMode() == ENiagaraVariantMode::Object
+			&& (GetUObject() == nullptr || GetUObject()->IsA(Type.GetClass()));
+	}
+	if (GetMode() != ENiagaraVariantMode::Bytes || Type.GetSize() <= 0)
+	{
+		return false;
+	}
+	return GetNumBytes() == Type.GetSize();
+}
+
 void FNiagaraVariant::Reset()
 {
 	CurrentMode = ENiagaraVariantMode::None;

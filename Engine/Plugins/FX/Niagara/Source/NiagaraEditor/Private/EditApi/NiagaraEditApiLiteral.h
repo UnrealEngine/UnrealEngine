@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditApi/NiagaraEditApiTypes.h"
+#include "NiagaraVariant.h"
+
+#include "NiagaraEditApiLiteral.generated.h"
+
+/**
+ * A typed Niagara value. Bytes are copied; UObject and DI payloads retain references.
+ * Positions retain their semantic type with double-precision FVector storage.
+ */
+USTRUCT(meta = (ScriptName = "NiagaraLiteral"))
+struct FNiagaraApiLiteral
+{
+	GENERATED_BODY()
+
+	/** The semantic Niagara type; default-constructed literals have no valid type or value. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FNiagaraApiTypeDescriptor Type;
+
+	FNiagaraApiLiteral() = default;
+	/** Promotes native float positions to double storage without changing coordinate space. */
+	FNiagaraApiLiteral(const FNiagaraTypeDefinition& InType, const FNiagaraVariant& InValue);
+
+	/** Returns the semantic type and validated payload; positions retain double-precision authored storage. */
+	bool ToNative(FNiagaraTypeDefinition& OutType, FNiagaraVariant& OutValue, FString& OutError) const;
+
+private:
+	UPROPERTY()
+	FNiagaraVariant Value;
+};
