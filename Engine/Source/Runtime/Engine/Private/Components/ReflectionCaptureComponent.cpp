@@ -65,6 +65,17 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateEveryFrame(
 	TEXT("2:  Update selected every frame.\n")
 );
 
+static TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateProxyOnEncodedAllocate(
+	TEXT("r.ReflectionCapture.UpdateProxyOnEncodedAllocate"),
+	1,
+	TEXT("When a capture's encoded HDR cubemap is allocated after its scene proxy was created, point the proxy at it and, in a scene\n")
+	TEXT("on the mobile shading path, update the proxy's mobile uniform buffer. Without clustered reflections, mobile forward shading\n")
+	TEXT("and forward-shaded translucency on mobile deferred sample this cubemap, in cooked games and in the editor's mobile previews.\n")
+	TEXT("0: the proxy keeps the texture it was created with (black reflections until its render state is recreated).\n")
+	TEXT("1: update the proxy (default)."),
+	ECVF_Default
+);
+
 // Refreshes the render state for captures when the runtime mode changes, either the CVar or the setting on the component.
 // Before the render state refresh, we release the capture's slot in the cubemap array, as active captures disabled by the mode
 // change are no longer going to be rendered.  Releasing the render state otherwise doesn't free up slots, as render state
@@ -880,7 +891,14 @@ void UReflectionCaptureComponent::AllocateEncodedHDRCubemapTexture(FStaticShader
 	// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
 	if (MapBuildData && MapBuildData->CubemapSize > 0)
 	{
-		if (!EncodedHDRCubemapTexture)
+		// Outside the editor the encoded data is moved into the texture below, so another capture with the same build data (an
+		// instance of the same level) can find it gone. A texture made from no data would hold undefined memory: make none.
+		const TArray<uint8>& SourceData = IsMobileDeferredShadingEnabled(ShaderPlatform) ? MapBuildData->FullHDRCapturedData : MapBuildData->EncodedHDRCapturedData;
+		if (!EncodedHDRCubemapTexture && SourceData.IsEmpty())
+		{
+			UE_LOGF(LogReflectionCaptureComponent, Warning, "%ls has build data but no encoded HDR cubemap data left (another capture with the same build data may have taken it); it gets no encoded cubemap.", *GetPathName());
+		}
+		else if (!EncodedHDRCubemapTexture)
 		{
 			// Make sure data is not discarded yet
 			check(!MapBuildData->HasBeenUploadedFinal());
@@ -910,6 +928,26 @@ void UReflectionCaptureComponent::AllocateEncodedHDRCubemapTexture(FStaticShader
 
 			EncodedHDRCubemapTexture->SetupParameters(MapBuildData->CubemapSize, FMath::CeilLogTwo(MapBuildData->CubemapSize) + 1, EncodedHDRCubemapTextureFormat, MoveTemp(EncodedHDRCapturedData));
 			BeginInitResource(EncodedHDRCubemapTexture);
+
+			// A scene proxy created before this upload copied no texture: point it at the new one. This command runs after the
+			// texture's init on the same queue, and a later proxy delete or texture release is queued after it. As when a proxy
+			// is added or moved, only a scene on the mobile shading path updates the mobile uniform buffer (a scene's feature
+			// level never changes; the editor also makes this texture for desktop scenes).
+			if (SceneProxy && CVarReflectionCaptureUpdateProxyOnEncodedAllocate.GetValueOnGameThread() != 0)
+			{
+				const FSceneInterface* Scene = GetScene();
+				const bool bMobileScene = Scene && Scene->GetFeatureLevel() <= ERHIFeatureLevel::ES3_1;
+				ENQUEUE_RENDER_COMMAND(UpdateReflectionCaptureProxyEncodedHDR)(
+					[Proxy = SceneProxy, Texture = EncodedHDRCubemapTexture, AverageBrightness = MapBuildData->AverageBrightness, bMobileScene](FRHICommandListBase& RHICmdList)
+				{
+					Proxy->EncodedHDRCubemap = Texture;
+					Proxy->EncodedHDRAverageBrightness = AverageBrightness;
+					if (bMobileScene)
+					{
+						Proxy->UpdateMobileUniformBuffer(RHICmdList);
+					}
+				});
+			}
 		}
 
 		CachedAverageBrightness = MapBuildData->AverageBrightness;
