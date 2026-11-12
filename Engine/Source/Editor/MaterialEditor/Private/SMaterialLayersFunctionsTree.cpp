@@ -88,24 +88,26 @@ bool SMaterialLayersFunctionsInstanceTreeItem::GetFilterState(SMaterialLayersFun
 {
 	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::LayerParameter)
 	{
-		return InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[InStackData->ParameterInfo.Index];
+		return InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives.IsValidIndex(InStackData->ParameterInfo.Index) && InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[InStackData->ParameterInfo.Index];
 	}
 	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter)
 	{
-		return InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[InStackData->ParameterInfo.Index];
+		return InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives.IsValidIndex(InStackData->ParameterInfo.Index) && InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[InStackData->ParameterInfo.Index];
 	}
 	return false;
 }
 
 void SMaterialLayersFunctionsInstanceTreeItem::FilterClicked(const ECheckBoxState NewCheckedState, SMaterialLayersFunctionsInstanceTree* InTree, TSharedPtr<FSortedParamData> InStackData)
 {
-	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::LayerParameter)
+	// GetFilterState shows a stale row's filter as unchecked, a click on it changes nothing
+	const int32 Index = InStackData->ParameterInfo.Index;
+	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::LayerParameter && InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives.IsValidIndex(Index))
 	{
-		InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[InStackData->ParameterInfo.Index] = !InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[InStackData->ParameterInfo.Index];
+		InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[Index] = !InTree->FunctionInstance->EditorOnly.RestrictToLayerRelatives[Index];
 	}
-	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter)
+	if (InStackData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter && InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives.IsValidIndex(Index))
 	{
-		InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[InStackData->ParameterInfo.Index] = !InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[InStackData->ParameterInfo.Index];
+		InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[Index] = !InTree->FunctionInstance->EditorOnly.RestrictToBlendRelatives[Index];
 	}
 }
 
@@ -197,7 +199,7 @@ FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEven
 
 bool SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression(class UDEditorParameterValue* Parameter, int32 InIndex)
 {
-	return FMaterialPropertyHelpers::IsOverriddenExpression(Parameter) && FunctionInstance->EditorOnly.LayerStates[InIndex];
+	return FMaterialPropertyHelpers::IsOverriddenExpression(Parameter) && FunctionInstance->EditorOnly.LayerStates.IsValidIndex(InIndex) && FunctionInstance->EditorOnly.LayerStates[InIndex];
 }
 
 bool SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression(TObjectPtr<UDEditorParameterValue> Parameter, int32 InIndex)
@@ -612,7 +614,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 		TAttribute<bool> EnabledAttribute = TAttribute<bool>::Create([this, LayerStateIndex]() -> bool
 			{
-				return Tree->IsEditable() && FMaterialPropertyHelpers::IsOverriddenExpression(StackParameterData->Parameter) && Tree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
+				return Tree->IsEditable() && FMaterialPropertyHelpers::IsOverriddenExpression(StackParameterData->Parameter) && Tree->FunctionInstance->EditorOnly.LayerStates.IsValidIndex(LayerStateIndex) && Tree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
 			});
 		RightSideWidget->SetEnabled(EnabledAttribute);
 
@@ -1293,7 +1295,8 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 
 bool SMaterialLayersFunctionsInstanceTree::IsLayerVisible(int32 Index) const
 {
-	if (FunctionParameter.IsValid())
+	// Rows built for a longer stack still ask until the tree regenerates them, after an undo that removed layers
+	if (FunctionParameter.IsValid() && Index < FunctionInstance->EditorOnly.LayerStates.Num())
 	{
 		return FunctionInstance->GetLayerVisibility(Index);
 	}
@@ -1468,6 +1471,8 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 	{
 		TSharedPtr<SHorizontalBox> HeaderBox;
 		NestedTree->CreateGroupsWidget();
+		// The stack can change size under the tree, on undo and redo for example, so its rows are regenerated too
+		NestedTree->RequestTreeRefresh();
 		LayerParameter = NestedTree->GetFunctionParameter();
 		FOnClicked 	OnChildButtonClicked = FOnClicked::CreateStatic(&FMaterialPropertyHelpers::OnClickedSaveNewMaterialInstance, MaterialEditorInstance->GetMaterialInterface(), ImplicitConv<UObject*>(MaterialEditorInstance));
 		FOnClicked	OnSiblingButtonClicked = FOnClicked::CreateStatic(&FMaterialPropertyHelpers::OnClickedSaveNewMaterialInstance, MaterialEditorInstance->GetParentMaterialInterface(), ImplicitConv<UObject*>(MaterialEditorInstance));
