@@ -800,6 +800,8 @@ void FNavRegenTimeSliceManager::CalcTimeSliceDuration(const TArray<TObjectPtr<AN
 	TimeSlicer.SetupTimeSlice(NextRegenTimeSliceTime);
 
 #if !UE_BUILD_SHIPPING
+	UE_LOGF(LogNavigationHistory, VeryVerbose, "NavData regen time slice: %.3f ms", NextRegenTimeSliceTime * 1000.);
+
 	CSV_CUSTOM_STAT(NavigationSystem, NavTileRegenTimeSliceTimeMs, static_cast<float>(NextRegenTimeSliceTime * 1000.), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(NavigationSystem, NavTileNumTilesToRegen, NumTilesToRegen, ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(NavigationSystem, NavTilesToAddForLongCurrentTileRegen, TilesToAddForLongCurrentTileRegen, ECsvCustomStatOp::Set);
