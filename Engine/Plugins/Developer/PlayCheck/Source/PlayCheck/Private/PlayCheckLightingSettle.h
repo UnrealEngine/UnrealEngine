@@ -11,7 +11,7 @@ class UWorld;
 // Settles Lumen's lighting on demand. Lumen builds its surface cache, bounce lighting and radiance cache over many frames
 // under per-frame budgets and blends them with temporal filters, so after new content enters the scene (a session start, a
 // level or World Partition cell streaming in, a Headless client starting to render) frames come out washed out or dark
-// for hundreds of frames. Measured in Flux (4-client PIE, Lumen with hardware ray tracing): default settings were still
+// for hundreds of frames. Measured with 4 PIE clients and Lumen with hardware ray tracing: default settings were still
 // 3-8/255 off the settled image 25 frames after a stream-in; with this recipe the 4th frame was within about 1-2/255, and
 // the history frames after it bring the noise down further (about 1.7 -> 1.3/255 over two frames).
 //
@@ -27,8 +27,9 @@ class UWorld;
 //                                                     -- no history blending, so stale frames do not linger
 // Then HistoryFrames more frames run with the cvars handed back, so the temporal filters hold converged history before the
 // settle reports done. CardCaptureFactor 1 with an unlimited card count crashed the GPU with 4 PIE clients;
-// CardCaptureFactor 4 bounds each frame's capture work by area whatever the card count; while the GPU is over its video
-// memory budget (paging) the recipe is not applied at all, since its extra work can hang the device. The recipe is
+// CardCaptureFactor 4 bounds each frame's capture work by area whatever the card count; once the GPU has been over its
+// video memory budget (paging) the recipe stays off until the play session ends, since its extra work can hang the
+// device and the budget swings back and forth across its limit as worlds stream. The recipe is
 // applied whatever the project's default GI method, since a post-process volume can turn Lumen on for a view; with Lumen
 // off nothing reads these cvars. A fixed frame count is a measured heuristic: Lumen's pending-work counts are not
 // exposed outside the renderer, so "every card captured" cannot be checked from here.
@@ -53,11 +54,17 @@ namespace UE::PlayCheck::LightingSettle
 	// cause in logs and manifests ("capture_start", "session_start", "level_streamed", "render_mode_changed"). Worlds are
 	// the worlds the new content is in; when no game viewport draws any of them (a dedicated server, a Headless client)
 	// nothing happens. Otherwise the settle lasts until every world a game viewport draws has rendered SettleFrames
-	// frames under the recipe, since the recipe changes them all.
+	// frames under the recipe, since the recipe changes them all. Requests after the first in one engine frame join it.
 	void Request(const TCHAR* Reason, TConstArrayView<const UWorld*> Worlds);
 
 	// Whether a settle is running: the recipe applied, or its history frames still accumulating.
 	bool IsActive();
+
+	// Whether settles run without the recipe: true from the first over-budget reading until the play session ends.
+	bool IsRecipeSuppressed();
+
+	// Turns the recipe back on: a new play session starts with a fresh memory budget. Bound to the editor's PIE begin.
+	void BeginPlaySession();
 
 	// The reason of the settle running now, so a listener subscribing mid-settle can record it; null when none runs.
 	const FString* GetActiveReason();

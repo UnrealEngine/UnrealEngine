@@ -14,10 +14,22 @@
 #include "RHIStats.h"
 #include "SceneInterface.h"
 
+#if WITH_EDITOR
+#include "Editor/EditorEngineDelegates.h"
+#endif
+
 namespace UE::PlayCheck::LightingSettle
 {
 	namespace Private
 	{
+		static TAutoConsoleVariable<int32> CVarForceOverBudget(
+			TEXT("capture.LightingSettle.ForceOverBudget"),
+			0,
+			TEXT("Debug: 1 makes the lighting settle read the GPU as over its video memory budget, which turns its Lumen recipe off\n")
+			TEXT("for the rest of the play session, as a real over-budget reading does. Setting it back to 0 does not turn the recipe\n")
+			TEXT("back on; the next play session does."),
+			ECVF_Default);
+
 		struct FSettleCVar
 		{
 			const TCHAR* Name;
@@ -86,9 +98,11 @@ namespace UE::PlayCheck::LightingSettle
 			// Engine frames waited in this phase, for the timeout.
 			int32 FramesWaited = 0;
 			bool bApplied = false;
-			bool bOverBudgetWarned = false;
+			// Set by the first over-budget reading; cleared only when a play session begins.
+			bool bRecipeSuppressed = false;
 			bool bShutDown = false;
 			FTSTicker::FDelegateHandle TickerHandle;
+			FDelegateHandle PlaySessionBeginHandle;
 			FOnSettle OnSettle;
 			FOnSettleEnded OnSettleEnded;
 		};
@@ -147,29 +161,28 @@ namespace UE::PlayCheck::LightingSettle
 		// frame. On a GPU already over its video memory budget, and paging, that work can hang the device: four -game
 		// clients on one GPU at about twice their budgets hit DXGI_ERROR_DEVICE_HUNG during settles (2026-11-06). So over
 		// budget the recipe is not applied, or is handed back at once, and the settle only counts its frames.
+		// The first over-budget reading suppresses the recipe for the rest of the play session.
 		bool IsOverMemoryBudget(FState& State)
 		{
+			const bool bForced = CVarForceOverBudget.GetValueOnGameThread() != 0;
 			FRHIMemoryStats Stats;
 			RHIGetMemoryStats(Stats);
-			if (!Stats.IsValid() || Stats.UsedLocal <= Stats.BudgetLocal)
+			if (!bForced && (!Stats.IsValid() || Stats.UsedLocal <= Stats.BudgetLocal))
 			{
 				return false;
 			}
-			if (!State.bOverBudgetWarned)
-			{
-				State.bOverBudgetWarned = true;
-				UE_LOGF(LogPlayCheck, Warning,
-					"PlayCheck lighting settle: the GPU is over its video memory budget (%.0f of %.0f MB used), so the settle runs without its recipe (%ls), whose extra GPU work can hang an over-committed GPU -- lighting converges at Lumen's own pace, so frames after the settle may look washed out or dark",
-					Stats.UsedLocal / (1024.0 * 1024.0), Stats.BudgetLocal / (1024.0 * 1024.0), *State.Reason);
-			}
+			State.bRecipeSuppressed = true;
+			UE_LOGF(LogPlayCheck, Warning,
+				"PlayCheck lighting settle: the GPU is over its video memory budget (%.0f of %.0f MB used%ls), so the recipe stays off for the rest of the play session, from this settle (%ls) on, since its extra GPU work can hang an over-committed GPU -- lighting converges at Lumen's own pace, so frames after a settle may look washed out or dark",
+				Stats.UsedLocal / (1024.0 * 1024.0), Stats.BudgetLocal / (1024.0 * 1024.0),
+				bForced ? TEXT(", forced by capture.LightingSettle.ForceOverBudget") : TEXT(""), *State.Reason);
 			return true;
 		}
 
-		// Applies the recipe, or hands it back once the GPU is over its video memory budget; it then stays off until the
-		// settle ends, so a budget hovering at its limit does not switch it on and off.
+		// Off once suppressed, since the budget swings back under its limit as worlds stream.
 		void UpdateCVars(FState& State)
 		{
-			if (State.bOverBudgetWarned || IsOverMemoryBudget(State))
+			if (State.bRecipeSuppressed || IsOverMemoryBudget(State))
 			{
 				RestoreCVars(State);
 			}
@@ -250,7 +263,6 @@ namespace UE::PlayCheck::LightingSettle
 			UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: settled (%ls)", *State.Reason);
 			State.Phase = EPhase::Idle;
 			State.Worlds.Reset();
-			State.bOverBudgetWarned = false;
 			// Returning false removes this ticker, so it must not be removed again.
 			State.TickerHandle.Reset();
 			// The ticker may run after this frame's views were rendered, so this frame is counted as the settle's too.
@@ -273,8 +285,14 @@ namespace UE::PlayCheck::LightingSettle
 			return;
 		}
 		const bool bRestart = State.Phase != EPhase::Idle;
-		State.Reason = Reason;
-		State.RequestFrame = GFrameCounter;
+		// One restart per engine frame: a later request in it only recounts the worlds, since one may have begun drawing
+		// since the first.
+		const bool bJoined = bRestart && State.RequestFrame == GFrameCounter;
+		if (!bJoined)
+		{
+			State.Reason = Reason;
+			State.RequestFrame = GFrameCounter;
+		}
 		// The recipe is process-wide: it resets every drawn world's temporal history, not only the new content's, so
 		// every world a viewport draws is counted.
 		State.Worlds.Reset();
@@ -287,8 +305,13 @@ namespace UE::PlayCheck::LightingSettle
 		}
 		// A restart means new content: every world settles again from the start, under the recipe.
 		BeginPhase(State, EPhase::Recipe);
-		UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: %ls (%ls) until %d world(s) each render %d frames",
-			bRestart ? TEXT("restarted") : TEXT("started"), *State.Reason, State.Worlds.Num(), SettleFrames);
+		if (bJoined)
+		{
+			return;
+		}
+		UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: %ls (%ls) until %d world(s) each render %d frames%ls",
+			bRestart ? TEXT("restarted") : TEXT("started"), *State.Reason, State.Worlds.Num(), SettleFrames,
+			State.bRecipeSuppressed ? TEXT(", without the recipe (off for the rest of the play session: the GPU went over its video memory budget)") : TEXT(""));
 		UpdateCVars(State);
 		if (!State.TickerHandle.IsValid())
 		{
@@ -300,6 +323,21 @@ namespace UE::PlayCheck::LightingSettle
 	bool IsActive()
 	{
 		return Private::GetState().Phase != Private::EPhase::Idle;
+	}
+
+	bool IsRecipeSuppressed()
+	{
+		return Private::GetState().bRecipeSuppressed;
+	}
+
+	void BeginPlaySession()
+	{
+		Private::FState& State = Private::GetState();
+		if (State.bRecipeSuppressed)
+		{
+			UE_LOGF(LogPlayCheck, Log, "PlayCheck lighting settle: a play session begins, so the recipe is back on");
+		}
+		State.bRecipeSuppressed = false;
 	}
 
 	const FString* GetActiveReason()
@@ -320,13 +358,24 @@ namespace UE::PlayCheck::LightingSettle
 
 	void Startup()
 	{
-		Private::GetState().bShutDown = false;
+		Private::FState& State = Private::GetState();
+		State.bShutDown = false;
+#if WITH_EDITOR
+		if (!State.PlaySessionBeginHandle.IsValid())
+		{
+			State.PlaySessionBeginHandle = UE::Editor::PIE::OnBegin.AddLambda([](const bool /*bIsSimulating*/) { BeginPlaySession(); });
+		}
+#endif
 	}
 
 	void Shutdown()
 	{
 		using namespace Private;
 		FState& State = GetState();
+#if WITH_EDITOR
+		UE::Editor::PIE::OnBegin.Remove(State.PlaySessionBeginHandle);
+		State.PlaySessionBeginHandle.Reset();
+#endif
 		State.bShutDown = true;
 		State.Phase = EPhase::Idle;
 		State.Worlds.Reset();
