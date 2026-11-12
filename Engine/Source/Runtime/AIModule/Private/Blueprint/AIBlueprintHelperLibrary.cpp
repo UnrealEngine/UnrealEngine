@@ -149,12 +149,9 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 
 	UAIAsyncTaskBlueprintProxy* MyObj = nullptr;
 
-	// Make sure the controller is still a valid Actor that can be stored in a weak pointer.
-	// This early validation is a tentative fix for low occurence crashes where the AAIController
-	// pointer is considered valid by IsValid() (which validates for non-null ptr and without Garbage flag)
-	// but then TWeakObjectPtr<>::Get would return null (potentially unreachable) when trying to access
-	// the ReceiveMoveCompleted delegate below.
-	// We don't want to perform the MoveTo at all in that case.
+	// Pin the controller so it stays alive for the rest of this function. If it is already garbage or
+	// unreachable, Pin() returns null and we don't perform the MoveTo at all.
+	// The controller can still be marked as garbage later, during MoveTo; see the IsValid() check below.
 	const TWeakObjectPtr WeakAIController = Cast<AAIController>(Pawn->GetController());
 	const TStrongObjectPtr<AAIController> AIController = WeakAIController.Pin();
 	if (AIController != nullptr)
@@ -186,9 +183,20 @@ UAIAsyncTaskBlueprintProxy* UAIBlueprintHelperLibrary::CreateMoveToProxyObject(U
 		switch (ResultData.Code)
 		{
 		case EPathFollowingRequestResult::RequestSuccessful:
-			MyObj->AIController = WeakAIController;
-			MyObj->AIController->ReceiveMoveCompleted.AddDynamic(MyObj, &UAIAsyncTaskBlueprintProxy::OnMoveCompleted);
-			MyObj->MoveRequestId = ResultData.MoveId;
+			// MoveTo can synchronously broadcast ReceiveMoveCompleted (e.g. when aborting a previous move) and a
+			// handler may destroy the controller. The strong pointer keeps the memory alive, but the controller can
+			// now be garbage, in which case WeakAIController.Get() returns null and the move will never report back.
+			// IsValid() rejects the same Garbage | Unreachable flags as TWeakObjectPtr::Get().
+			if (IsValid(AIController.Get()))
+			{
+				MyObj->AIController = WeakAIController;
+				AIController->ReceiveMoveCompleted.AddDynamic(MyObj, &UAIAsyncTaskBlueprintProxy::OnMoveCompleted);
+				MyObj->MoveRequestId = ResultData.MoveId;
+			}
+			else
+			{
+				World->GetTimerManager().SetTimer(MyObj->TimerHandle_OnInstantFinish, MyObj, &UAIAsyncTaskBlueprintProxy::OnNoPath, 0.1f, false);
+			}
 			break;
 
 		case EPathFollowingRequestResult::AlreadyAtGoal:
