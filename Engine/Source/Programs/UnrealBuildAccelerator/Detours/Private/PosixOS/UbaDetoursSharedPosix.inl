@@ -1090,7 +1090,7 @@ namespace uba
 		StringKey dirPathKey = ToFilenameKey(dirPath);
 
 		DirectoryTableEntryInformation dirEntryInfo;
-		if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, false))
+		if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, false, /*followSymlink=*/false))
 		{
 			error = EEXIST;
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (EEXIST)", dirPath.data);
@@ -1152,6 +1152,11 @@ namespace uba
 		{
 			error = ENOENT;
 			DEBUG_LOG_DETOURED(funcName, "(DIRTABLE) %s -> -1 (ENOENT)", dirPath.data);
+			return -1;
+		}
+		if (!IsDirectory(parentDirEntryInfo.attributes))
+		{
+			error = ENOTDIR;
 			return -1;
 		}
 

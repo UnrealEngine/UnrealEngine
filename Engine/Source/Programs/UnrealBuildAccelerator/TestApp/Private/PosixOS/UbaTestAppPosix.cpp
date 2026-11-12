@@ -112,6 +112,24 @@ static int VRunVerb(const char* arg)
 	const char* eq = strchr(arg, '='); int nL = eq?(int)(eq-arg):(int)strlen(arg);
 	const char* v = eq?eq+1:"";
 	if (VEq(arg,nL,"mkdir"))    return mkdir(v, 0755) == 0 ? 0 : VErr("mkdir %s", v);
+	if (VEq(arg,nL,"mkdirpatherror"))
+	{
+		char path[512], expected[32];
+		VSplit(v, path, sizeof(path), expected, sizeof(expected));
+		int wanted = !strcmp(expected, "exists") ? EEXIST : !strcmp(expected, "notdir") ? ENOTDIR : 0;
+		if (!wanted) return VErr("unknown mkdir error %s", expected);
+		// Repeating the call also detects a failed mkdir incorrectly registered in the overlay.
+		for (int attempt = 0; attempt != 2; ++attempt)
+			for (bool at : {false, true})
+			{
+				errno = 0;
+				int result = at ? mkdirat(AT_FDCWD, path, 0755) : mkdir(path, 0755);
+				int error = errno;
+				if (result != -1 || error != wanted)
+					return VErr("%s %s returned %d/%d, expected -1/%d", at ? "mkdirat" : "mkdir", path, result, error, wanted);
+			}
+		return 0;
+	}
 	if (VEq(arg,nL,"rmdir"))    return rmdir(v) == 0 ? 0 : VErr("rmdir %s", v);
 	if (VEq(arg,nL,"unlink"))   return unlink(v) == 0 ? 0 : VErr("unlink %s", v);
 	if (VEq(arg,nL,"touch"))

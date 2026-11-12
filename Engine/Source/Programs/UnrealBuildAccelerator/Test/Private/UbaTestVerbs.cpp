@@ -192,6 +192,14 @@ namespace uba
 	VN(StatNonexistent,         TC("notexists=ghost.txt notexists=nodir/file"))
 	VN(CwdRel,                  TC("mkdir=sub touch=sub/inside chdir=sub stat=inside isfile=inside"))
 #if !PLATFORM_WINDOWS
+	VN(MkdirPathDanglingLeaf, TC("symlink=missing,link mkdirpatherror=link,exists islink=link readlink=link,missing notexists=missing"))
+	VN(MkdirPathFileParent, TC("write=file,payload mkdirpatherror=file/child,notdir read=file,payload notexists=file/child"))
+	VN(MkdirPathSymlinkFileParent, TC("write=file,payload symlink=file,alias mkdirpatherror=alias/child,notdir islink=alias read=file,payload notexists=alias/child"))
+	VN(MkdirPathSymlinkDirParent, TC("mkdir=dir symlink=dir,alias mkdir=alias/child isdir=dir/child islink=alias"))
+	VN(MkdirPathInput, TC("write=file,payload symlink=missing,link symlink=file,alias"), TC("mkdirpatherror=link,exists mkdirpatherror=file/child,notdir mkdirpatherror=alias/child,notdir islink=link readlink=link,missing islink=alias read=file,payload notexists=file/child"))
+	#if PLATFORM_LINUX
+	VN(MkdirPathVfs, TC("mkdir=src write=src/file,payload symlink=missing,src/link symlink=file,src/alias bindmount=src,/uba_mkdir_path mkdirpatherror=/uba_mkdir_path/link,exists mkdirpatherror=/uba_mkdir_path/file/child,notdir mkdirpatherror=/uba_mkdir_path/alias/child,notdir islink=src/link read=src/file,payload notexists=src/file/child mkdir=/uba_mkdir_path/new isdir=src/new"))
+	#endif
 	VN(ChdirErrors,             TC("touch=file mkdir=dir symlink=missing,dangling chdirerrors"))
 	VN(FchdirErrors,            TC("touch=file mkdir=dir fchdirerrors"))
 #else
