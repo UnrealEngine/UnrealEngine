@@ -140,21 +140,34 @@ export JAVA_HOME="$STUDIO_PATH/Contents/jbr/Contents/Home"
 NDKINSTALLPATH="$STUDIO_SDK_PATH/ndk/${NDK_VERSION}"
 PLATFORMTOOLS="$STUDIO_SDK_PATH/platform-tools:$STUDIO_SDK_PATH/build-tools/${BUILDTOOLS_VERSION}:$STUDIO_SDK_PATH/tools/bin"
 adbPath=$(type -P "adb")
-SDKMANAGERPATH="$STUDIO_SDK_PATH/cmdline-tools/latest/bin"
-if [ ! -d "$SDKMANAGERPATH" ]; then
-	SDKMANAGERPATH="$STUDIO_SDK_PATH/tools/bin"
-	if [ ! -d "$SDKMANAGERPATH" ]; then
-		echo Unable to locate sdkmanager. Did you run Android Studio and install cmdline-tools after installing?
-		${PAUSE}
-		exit 1
-	fi
+# The Android CLI installs the SDK packages. It ships with cmdline-tools 22.0 and later. Older cmdline-tools only have sdkmanager, which installs the same packages.
+CMDLINETOOLS="$STUDIO_SDK_PATH/cmdline-tools/latest/bin"
+ANDROIDCLI="$CMDLINETOOLS/android"
+SDKMANAGER="$CMDLINETOOLS/sdkmanager"
+if [ ! -f "$ANDROIDCLI" ] && [ ! -f "$SDKMANAGER" ]; then
+	echo "Unable to locate the Android CLI or sdkmanager in $CMDLINETOOLS. Did you run Android Studio and install cmdline-tools after installing?"
+	${PAUSE}
+	exit 1
 fi
 
-"$SDKMANAGERPATH/sdkmanager" "platform-tools" "platforms;${PLATFORMS_VERSION}" "build-tools;${BUILDTOOLS_VERSION}" "cmake;${CMAKE_VERSION}" "ndk;${NDK_VERSION}"
+if [ -f "$ANDROIDCLI" ]; then
+	chmod +x "$ANDROIDCLI"
+	echo "Using Android CLI: $ANDROIDCLI"
+
+	# Pick up the current Android CLI; a stale one may lack fixes needed for the install
+	if ! "$ANDROIDCLI" update; then
+		echo "Warning: Android CLI update failed. Continuing with the installed version."
+	fi
+
+	"$ANDROIDCLI" --sdk="$STUDIO_SDK_PATH" sdk install platform-tools "platforms/${PLATFORMS_VERSION}" "build-tools/${BUILDTOOLS_VERSION}" "cmake/${CMAKE_VERSION}" "ndk/${NDK_VERSION}"
+else
+	echo "Using sdkmanager: $SDKMANAGER"
+	"$SDKMANAGER" "platform-tools" "platforms;${PLATFORMS_VERSION}" "build-tools;${BUILDTOOLS_VERSION}" "cmake;${CMAKE_VERSION}" "ndk;${NDK_VERSION}"
+fi
 
 retVal=$?
 if [ $retVal -ne 0 ]; then
-	echo Update failed. Please check the Android Studio install.
+	echo "Update failed (exit code $retVal). Please check the Android Studio install."
 	${PAUSE}
 	exit $retVal
 fi

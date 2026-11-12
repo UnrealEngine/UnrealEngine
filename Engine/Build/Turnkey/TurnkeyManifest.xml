@@ -23,11 +23,11 @@
     <FileSource>
         <Platform>Android</Platform>
         <Type>Misc</Type>
-        <Name>AndroidSDKCommandlineTools</Name>
-		<!-- Android SDK Command-line Tools 20.0 -->
-        <Source HostPlatform="Win64">https://dl.google.com/android/repository/commandlinetools-win-14742923_latest.zip</Source>
-        <Source HostPlatform="Linux">https://dl.google.com/android/repository/commandlinetools-linux-14742923_latest.zip</Source>
-		<Source HostPlatform="Mac">https://dl.google.com/android/repository/commandlinetools-mac-14742923_latest.zip</Source>
+        <Name>AndroidCLI</Name>
+		<!-- Android CLI launcher. It downloads the current Android CLI on first run and is used to create the SDK directory and install cmdline-tools -->
+        <Source HostPlatform="Win64">https://dl.google.com/android/cli/latest/windows_x86_64/android.exe</Source>
+        <Source HostPlatform="Linux">https://dl.google.com/android/cli/latest/linux_$(HOST_ARCH)/android</Source>
+		<Source HostPlatform="Mac">https://dl.google.com/android/cli/latest/darwin_$(HOST_ARCH)/android</Source>
     </FileSource>
 
 </TurnkeyManifest>

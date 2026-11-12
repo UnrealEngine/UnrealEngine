@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using EpicGames.Core;
 using AutomationTool;
 using UnrealBuildTool;
@@ -40,6 +41,8 @@ namespace Turnkey
 			// 			TurnkeyUtils.Log("AutoSDKPlatforms = {0}", GetVariableValue("AutoSDKPlatforms"));
 
 			SetVariable("HOST_PLATFORM_NAME", HostPlatform.Current.HostEditorPlatform.ToString());
+			// architecture name as used in download URLs of tools that ship per architecture, such as the Android CLI
+			SetVariable("HOST_ARCH", RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x86_64");
 		}
 
 #region Turnkey Variables

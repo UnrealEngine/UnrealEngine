@@ -1,6 +1,9 @@
 @echo off
 setlocal ENABLEEXTENSIONS
 setlocal ENABLEDELAYEDEXPANSION
+rem An inherited ERRORLEVEL variable would shadow the exit code of the last command
+set ERRORLEVEL=
+
 set KEY_NAME=HKLM\SOFTWARE\Android Studio
 set VALUE_NAME=Path
 set STUDIO_PATH=
@@ -27,7 +30,7 @@ FOR /F "tokens=2*" %%A IN ('REG.exe query "%KEY_NAME%" /v "%VALUE_NAME%"') DO (s
 
 rem Some installs, like JetBrains Toolbox, may not place an entry in the registry so try an alternate location
 if "%STUDIO_PATH%" == "" (
-	set STUDIO_PATH=%LOCALAPPDATA%\Programs\Android Studio
+	set "STUDIO_PATH=%LOCALAPPDATA%\Programs\Android Studio"
 )
 
 IF EXIST "%STUDIO_PATH%" (
@@ -47,10 +50,10 @@ set ANDROID_LOCAL=%LOCALAPPDATA%\Android\Sdk
 
 if "%STUDIO_SDK_PATH%" == "" (
 	IF EXIST "%ANDROID_LOCAL%" (
-		set STUDIO_SDK_PATH=%ANDROID_LOCAL%
+		set "STUDIO_SDK_PATH=%ANDROID_LOCAL%"
 	) ELSE (
 		IF EXIST "%ANDROID_HOME%" (
-			set STUDIO_SDK_PATH=%ANDROID_HOME%
+			set "STUDIO_SDK_PATH=%ANDROID_HOME%"
 		) ELSE (
 			echo Unable to locate local Android SDK location. Did you run Android Studio after installing?
 			%PAUSE%
@@ -58,10 +61,14 @@ if "%STUDIO_SDK_PATH%" == "" (
 		)
 	)
 )
+rem A trailing backslash would escape the closing quote of the --sdk argument. A drive root keeps it, and the argument uses a forward slash there.
+if "%STUDIO_SDK_PATH:~-1%"=="\" if not "%STUDIO_SDK_PATH:~-2,1%"==":" set "STUDIO_SDK_PATH=%STUDIO_SDK_PATH:~0,-1%"
+set "SDK_ARG=%STUDIO_SDK_PATH%"
+if "%SDK_ARG:~-1%"=="\" set "SDK_ARG=%SDK_ARG:~0,-1%/"
 echo Android Studio SDK Path: %STUDIO_SDK_PATH%
 
 if not defined ANDROID_HOME (
-	set ANDROID_HOME=%STUDIO_SDK_PATH%
+	set "ANDROID_HOME=%STUDIO_SDK_PATH%"
 	powershell -command "[Environment]::SetEnvironmentVariable('ANDROID_HOME', '%STUDIO_SDK_PATH%', 'User')"
 )
 if defined ANDROID_SDK_HOME (
@@ -69,7 +76,7 @@ if defined ANDROID_SDK_HOME (
 	powershell -command "[Environment]::SetEnvironmentVariable('ANDROID_SDK_HOME', [NullString]::Value, 'User')"
 )
 if not defined JAVA_HOME (
-	set JAVA_HOME=%STUDIO_PATH%\jbr
+	set "JAVA_HOME=%STUDIO_PATH%\jbr"
 	powershell -command "[Environment]::SetEnvironmentVariable('JAVA_HOME', '%STUDIO_PATH%\jbr', 'User')"
 )
 set NDKINSTALLPATH=%STUDIO_SDK_PATH%\ndk\%NDK_VERSION%
@@ -85,27 +92,37 @@ where.exe /Q adb.exe
 IF /I "%ERRORLEVEL%" NEQ "0" (
 	echo Current user path: "%USERPATH%"
 	powershell -command "[Environment]::SetEnvironmentVariable('PATH', '%USERPATH%;%PLATFORMTOOLS%', 'User')"
-	echo Added %PLATFORMTOOLS% to path
+	echo Added "%PLATFORMTOOLS%" to path
 )
 
-set SDKMANAGER=%STUDIO_SDK_PATH%\cmdline-tools\latest\bin\sdkmanager.bat
-IF EXIST "%SDKMANAGER%" (
-	echo Using sdkmanager: %SDKMANAGER%
-) ELSE (
-	set SDKMANAGER=%STUDIO_SDK_PATH%\tools\bin\sdkmanager.bat
-	IF EXIST "!SDKMANAGER!" (
-		echo Using sdkmanager: !SDKMANAGER!
-	) ELSE (
-		echo Unable to locate sdkmanager.bat. Did you run Android Studio and install cmdline-tools after installing?
-		%PAUSE%
-		exit /b 3
+rem The Android CLI installs the SDK packages. It ships with cmdline-tools 22.0 and later. Older cmdline-tools only have sdkmanager, which installs the same packages.
+set CMDLINETOOLS=%STUDIO_SDK_PATH%\cmdline-tools\latest\bin
+set ANDROIDCLI=%CMDLINETOOLS%\android.exe
+set SDKMANAGER=%CMDLINETOOLS%\sdkmanager.bat
+IF NOT EXIST "%ANDROIDCLI%" IF NOT EXIST "%SDKMANAGER%" (
+	echo Unable to locate the Android CLI or sdkmanager in "%CMDLINETOOLS%". Did you run Android Studio and install cmdline-tools after installing?
+	%PAUSE%
+	exit /b 3
+)
+
+IF EXIST "%ANDROIDCLI%" (
+	echo Using Android CLI: "%ANDROIDCLI%"
+
+	rem Pick up the current Android CLI; a stale one may lack fixes needed for the install
+	call "%ANDROIDCLI%" update
+	IF /I "!ERRORLEVEL!" NEQ "0" (
+		echo Warning: Android CLI update failed ^(exit code !ERRORLEVEL!^). Continuing with the installed version.
 	)
+
+	call "%ANDROIDCLI%" --sdk="%SDK_ARG%" sdk install platform-tools "platforms/%PLATFORMS_VERSION%" "build-tools/%BUILDTOOLS_VERSION%" "cmake/%CMAKE_VERSION%" "ndk/%NDK_VERSION%"
+) ELSE (
+	echo Using sdkmanager: "%SDKMANAGER%"
+	call "%SDKMANAGER%" "platform-tools" "platforms;%PLATFORMS_VERSION%" "build-tools;%BUILDTOOLS_VERSION%" "cmake;%CMAKE_VERSION%" "ndk;%NDK_VERSION%"
 )
+set INSTALL_RESULT=%ERRORLEVEL%
 
-call "%SDKMANAGER%" "platform-tools" "platforms;%PLATFORMS_VERSION%" "build-tools;%BUILDTOOLS_VERSION%" "cmake;%CMAKE_VERSION%" "ndk;%NDK_VERSION%"
-
-IF /I "%ERRORLEVEL%" NEQ "0" (
-	echo Update failed. Please check the Android Studio install.
+IF /I "%INSTALL_RESULT%" NEQ "0" (
+	echo Update failed ^(exit code %INSTALL_RESULT%^). Please check the Android Studio install.
 	%PAUSE%
 	exit /b 4
 )

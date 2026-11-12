@@ -188,99 +188,54 @@ public class AndroidPlatform : Platform
 
 		bool InstallCommandlineTools()
 		{
-			string SdkDir = GetSdkDir();
-			if (Directory.Exists(SdkDir))
+			// A trailing separator would escape the closing quote of the --sdk argument on Windows
+			string SdkDir = Path.TrimEndingDirectorySeparator(GetSdkDir());
+
+			// The SDK directory can exist without command line tools, for example when Android Studio was set up without them, or
+			// with cmdline-tools older than 22.0, which have sdkmanager but not the Android CLI
+			string CmdlineToolsBin = Path.Combine(SdkDir, "cmdline-tools", "latest", "bin");
+			if (File.Exists(Path.Combine(CmdlineToolsBin, OperatingSystem.IsWindows() ? "android.exe" : "android")))
 			{
 				return true;
 			}
 
-			string OutputPath = TurnkeyContext.RetrieveFileSource("AndroidSDKCommandlineTools");
-			if (OutputPath != null)
+			// The Android CLI launcher downloads the current Android CLI on first use and brings its own Java runtime, so it can
+			// create the SDK directory and install cmdline-tools without Android Studio having been run. The CLI accepts the SDK
+			// license itself, so no terminal is needed for a prompt.
+			string AndroidCli = TurnkeyContext.RetrieveFileSource("AndroidCLI");
+			if (AndroidCli != null)
 			{
-				string SdkManager = Path.Combine(OutputPath, "cmdline-tools", "bin", "sdkmanager");
 				if (!OperatingSystem.IsWindows())
 				{
 					// Mark executable before running
-					File.SetUnixFileMode(SdkManager, File.GetUnixFileMode(SdkManager) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
-				}
-				else
-				{
-					SdkManager += ".bat";
+					File.SetUnixFileMode(AndroidCli, File.GetUnixFileMode(AndroidCli) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 				}
 
-				// Use the JBR from Android Studio for the initial call to sdkmanager, if JAVA_HOME doesn't exist
-				string JavaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-				if (JavaHome == null)
+				// A trailing backslash would escape the closing quote. A Windows drive root keeps its backslash, so it is passed with a
+				// forward slash. Elsewhere the backslashes are part of the directory name, so each trailing one is doubled.
+				string SdkArgument = SdkDir;
+				if (SdkDir.EndsWith('\\'))
 				{
-					string StudioExe = GetAndroidStudioExe();
-					JavaHome = OperatingSystem.IsMacOS() ? Path.Combine(StudioExe, "Contents", "jbr", "Contents", "Home") : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(StudioExe))!, "jbr");
+					SdkArgument = OperatingSystem.IsWindows() ? SdkDir[..^1] + "/" : SdkDir + new string('\\', SdkDir.Length - SdkDir.TrimEnd('\\').Length);
 				}
-				
-				int ExitCode;
-				if (!OperatingSystem.IsWindows())
-				{
-					string BashCmd = $"export JAVA_HOME=\"{JavaHome}\" && \"{SdkManager}\" --sdk_root=\"{SdkDir}\" \"cmdline-tools;latest\"";
-					string Command;
-					string Arguments;
-					if (OperatingSystem.IsMacOS())
-					{
-						Command = "osascript";
-						Arguments = 
-							"-e \"tell application \\\"Terminal\\\"\" " +
-							"-e \"activate\" " +
-							$"-e \"do script \\\"{BashCmd.Replace("\"", "\\\\\\\"")}; exit\\\"\" " +
-							"-e \"set theTab to the result\" " +
-							"-e \"repeat\" " +
-							"-e \"delay 0.5\" " +
-							"-e \"if not busy of theTab then exit repeat\" " +
-							"-e \"end repeat\" " +
-							"-e \"close (every window whose selected tab is theTab)\" " +
-							"-e \"end tell\"";
-					}
-					else
-					{
-						Process Which;
-						try
-						{
-							Which = Process.Start(new ProcessStartInfo { FileName = "which", Arguments = "gnome-terminal", RedirectStandardOutput = true, UseShellExecute = false });
-							Which?.WaitForExit();
-						}
-						catch (Exception)
-						{
-							Which = null;
-						}
-
-						if (Which is { ExitCode: 0 })
-						{
-							Command = "gnome-terminal";
-							Arguments = $"--wait -- bash -c \"{BashCmd.Replace("\"", "\\\"")}\"";
-						}
-						else
-						{
-							Command = "x-terminal-emulator";
-							Arguments = $"-e bash -c \"{BashCmd.Replace("\"", "\\\"")}\"";
-						}
-					}
-					
-					ExitCode = TurnkeyContext.RunExternalCommand(Command, Arguments, false, bUnattended, false);
-				}
-				else
-				{
-					string BatchCmd = $"set \"JAVA_HOME={JavaHome}\" && \"{SdkManager}\" --sdk_root=\"{SdkDir}\" \"cmdline-tools;latest\"";
-					string Arguments = $"/c {BatchCmd}";
-					ExitCode = TurnkeyContext.RunExternalCommand("cmd.exe", Arguments, false, bUnattended, true);
-				}
-
+				string Arguments = $"--sdk=\"{SdkArgument}\" sdk install cmdline-tools/latest";
+				int ExitCode = TurnkeyContext.RunExternalCommand(AndroidCli, Arguments, false, bUnattended, false);
 				if (ExitCode == 0)
 				{
 					return true;
 				}
 			}
 
+			// SetupAndroid installs the packages with an older sdkmanager when the Android CLI is not available
+			if (File.Exists(Path.Combine(CmdlineToolsBin, OperatingSystem.IsWindows() ? "sdkmanager.bat" : "sdkmanager")))
+			{
+				return true;
+			}
+
 			int Option = 2;
 			while (Option == 2)
 			{
-				string Prompt = $"The Android Sdk directory was not found (expected to find it at '{SdkDir}'\n" +
+				string Prompt = $"The Android SDK command line tools were not found (expected to find them in '{CmdlineToolsBin}')\n" +
 					"Android Studio can install it for you, but you will need to manually perform some steps (if desired, you can get detailed help with option 2):\n" +
 					"  - Wait for Android Studio to start, you will see an initial dialog asking how to proceed (called \"Welcome to Android Studio\")\n" +
 					"  - Click the \"Configure\" dropdown in the bottom right, and select \"SDK Manager\"\n" +
@@ -351,9 +306,28 @@ public class AndroidPlatform : Platform
 
 		string Params = $"{PlatformsVersion} {BuildToolsVersion} {CMakeVersion} {NDKVersion} -noninteractive";
 
+		// SetupAndroid.sh and SetupAndroid.command install into STUDIO_SDK_PATH, or their default location when it is not set, so
+		// pass them the SDK the command line tools were checked in
+		string SdkDir = GetSdkDir();
+		if (!OperatingSystem.IsWindows())
+		{
+			Environment.SetEnvironmentVariable("STUDIO_SDK_PATH", SdkDir);
+		}
+
 		// because this may bring up a license acceptance message that needs the user to respond, so we make a new window
 		int ExitCode = TurnkeyContext.RunExternalCommand(Command, Params, bRequiresPrivilegeElevation: false, bUnattended, bCreateWindow: true);
-		return ExitCode == 0;
+		if (ExitCode != 0)
+		{
+			return false;
+		}
+
+		// The emulator setup after this reads ANDROID_HOME from this process, which can be empty after an Android Studio install or
+		// name a different SDK, and does not see what SetupAndroid wrote to the user's profile or environment
+		if (Directory.Exists(SdkDir))
+		{
+			Environment.SetEnvironmentVariable("ANDROID_HOME", SdkDir);
+		}
+		return true;
 	}
 	
 	public override bool PostSDKSetup(ITurnkeyContext TurnkeyContext, bool bUnattended)
@@ -376,6 +350,31 @@ public class AndroidPlatform : Platform
 			ReadCommentHandling = JsonCommentHandling.Skip
 		});
 		
+		// The emulator script runs in this process's environment and uses ANDROID_HOME. An AutoSDK or InstallSDK has set it to the SDK
+		// they used, but it can still be empty after an Android Studio install, or hold an unexpanded $HOME read from the shell profile.
+		string AndroidHome = Environment.GetEnvironmentVariable("ANDROID_HOME");
+		if (string.IsNullOrEmpty(AndroidHome) || !Directory.Exists(AndroidHome))
+		{
+			string SdkDir = GetSdkDir();
+			if (Directory.Exists(SdkDir))
+			{
+				Environment.SetEnvironmentVariable("ANDROID_HOME", SdkDir);
+			}
+		}
+
+		// avdmanager in the emulator script needs Java. SetupAndroid only writes JAVA_HOME to the user's profile or environment,
+		// which this process does not see, so pass Android Studio's runtime to the script when none is usable.
+		string CurrentJavaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
+		if (string.IsNullOrEmpty(CurrentJavaHome) || !Directory.Exists(CurrentJavaHome))
+		{
+			string StudioExe = GetAndroidStudioExe();
+			string JavaHome = OperatingSystem.IsMacOS() ? Path.Combine(StudioExe, "Contents", "jbr", "Contents", "Home") : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(StudioExe))!, "jbr");
+			if (Directory.Exists(JavaHome))
+			{
+				Environment.SetEnvironmentVariable("JAVA_HOME", JavaHome);
+			}
+		}
+
 		string CommandExtension = HostPlatform.Platform == UnrealTargetPlatform.Win64 ? "bat" : HostPlatform.Platform == UnrealTargetPlatform.Mac ? "command" : "sh";
 		
 		// run the SetupAndroidEmulator in the engine, not coming from a normal FileSource
@@ -399,17 +398,15 @@ public class AndroidPlatform : Platform
 		}
 		else if (OperatingSystem.IsMacOS())
 		{
-
-			string AndroidStudioExe = "/Applications/Android Studio.app";
+			// Same order as SetupAndroid.command and the Android SDK detection in UnrealBuildTool: the per-user install wins
+			string UserHome = Environment.GetEnvironmentVariable("HOME");
+			string AndroidStudioExe = Path.Combine(UserHome, "Applications", "Android Studio.app");
 			if (Directory.Exists(AndroidStudioExe))
 			{
 				return AndroidStudioExe;
 			}
 
-			string UserHome = Environment.GetEnvironmentVariable("HOME");
-			AndroidStudioExe = Path.Combine(UserHome, "Applications", "Android Studio.app");
-
-			return AndroidStudioExe;
+			return "/Applications/Android Studio.app";
 		}
 
 		Debug.Assert(OperatingSystem.IsWindows());
@@ -424,10 +421,18 @@ public class AndroidPlatform : Platform
 
 	private static string GetSdkDir()
 	{
+		// Same order as SetupAndroid.sh and SetupAndroid.command: STUDIO_SDK_PATH from the environment wins over ANDROID_HOME and the default location
+		string StudioSdkPath = Environment.GetEnvironmentVariable("STUDIO_SDK_PATH");
+		if (!OperatingSystem.IsWindows() && !string.IsNullOrEmpty(StudioSdkPath))
+		{
+			// The external commands run from their own directories, so a relative path is resolved here
+			return Path.GetFullPath(StudioSdkPath);
+		}
+
 		string AndroidHome = Environment.GetEnvironmentVariable("ANDROID_HOME");
 		if (!string.IsNullOrEmpty(AndroidHome) && Directory.Exists(AndroidHome))
 		{
-			return AndroidHome;
+			return Path.GetFullPath(AndroidHome);
 		}
 
 		if (OperatingSystem.IsLinux())
@@ -466,14 +471,27 @@ public class AndroidPlatform : Platform
 					if (BashProfileContents[LineIndex].StartsWith("export " + SdkKey + "="))
 					{
 						string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "");
-						return PathVar;
-					}
 
+						// The path is used without a shell, so expand the home directory the way the shell would. Any other
+						// variable cannot be resolved here, so use the default location, which is also where SetupAndroid.command looks.
+						PathVar = PathVar.Replace("${HOME}", UserProfileDir);
+						PathVar = Regex.Replace(PathVar, @"\$HOME(?![A-Za-z0-9_])", UserProfileDir.Replace("$", "$$"));
+						if (PathVar == "~" || PathVar.StartsWith("~/"))
+						{
+							PathVar = UserProfileDir + PathVar.Substring(1);
+						}
+						if (!PathVar.Contains('$') && Path.IsPathRooted(PathVar))
+						{
+							return PathVar;
+						}
+
+						Logger.LogWarning("Ignoring ANDROID_HOME '{PathVar}' from {ProfilePath} because it cannot be resolved without a shell.", PathVar, BashProfilePath);
+						break;
+					}
 				}
 			}
 
-			string UserHome = Environment.GetEnvironmentVariable("HOME");
-			string AndroidSdkPath = Path.Combine(UserHome, "Library", "Android", "sdk");
+			string AndroidSdkPath = Path.Combine(UserProfileDir, "Library", "Android", "sdk");
 
 			return AndroidSdkPath;
 		}
@@ -551,6 +569,11 @@ public class AndroidPlatform : Platform
 					string UserHome = Environment.GetEnvironmentVariable("HOME");
 					string SourceApp = Path.Combine(OutputPath, "Android Studio.app");
 
+					// cp copies the app as the destination itself when the folder does not exist, so ~/Applications must exist first.
+					// Create it before the image is mounted, so a failure here cannot leave the image attached.
+					string UserApplicationsDir = Path.Combine(UserHome, "Applications");
+					Directory.CreateDirectory(UserApplicationsDir);
+
 					int ExitCode = TurnkeyContext.RunExternalCommand("/usr/bin/hdiutil", "attach " + OutputPath, false, true, true);
 
 					if (ExitCode != 0)
@@ -576,7 +599,7 @@ public class AndroidPlatform : Platform
 					}
 
 					string SourcePath = Path.Combine(AndroidStudioVolume, "Android Studio.app");
-					string DestPath = Path.Combine(UserHome, "Applications") + "/";
+					string DestPath = UserApplicationsDir + "/";
 					if (SourcePath.Contains(" "))
 					{
 						SourcePath = "\"" + SourcePath + "\"";

@@ -18,7 +18,7 @@ DEVICE_API_VERSION=${2:-}
 DEVICE_DATA_SIZE=${3:-}
 DEVICE_RAM_SIZE=${4:-}
 
-if [ "${9:-}" == "-noninteractive" ]; then
+if [ "${5:-}" == "-noninteractive" ]; then
     PAUSE=
 else
     PAUSE="pause"
@@ -47,14 +47,17 @@ if [ ! -d "${ANDROID_HOME}" ]; then
 fi
 echo "Android Studio SDK Path: ${ANDROID_HOME}"
 
+# The Android CLI installs the emulator and system image. Older cmdline-tools, such as those in the AutoSDK, only have sdkmanager, which installs the same packages.
 CMDLINETOOLS_PATH="${ANDROID_HOME}/cmdline-tools/latest/bin"
-if [ ! -d "${CMDLINETOOLS_PATH}" ]; then
-	CMDLINETOOLS_PATH="${ANDROID_HOME}/tools/bin"
-	if [ ! -d "${CMDLINETOOLS_PATH}" ]; then
-		echo "Unable to locate sdkmanager. Did you run Android Studio and install cmdline-tools after installing?"
-		${PAUSE}
-		exit 1
-	fi
+ANDROIDCLI="${CMDLINETOOLS_PATH}/android"
+SDKMANAGER="${CMDLINETOOLS_PATH}/sdkmanager"
+if [ ! -f "${ANDROIDCLI}" ] && [ ! -f "${SDKMANAGER}" ]; then
+	echo "Unable to locate the Android CLI or sdkmanager in ${CMDLINETOOLS_PATH}. Run SetupAndroid.sh first, or install cmdline-tools from Android Studio."
+	${PAUSE}
+	exit 1
+fi
+if [ -f "${ANDROIDCLI}" ]; then
+	chmod +x "${ANDROIDCLI}"
 fi
 
 ABI=$(uname -m)
@@ -68,10 +71,18 @@ if [ "${ABI}" != "x86_64" ] && [ "${ABI}" != "arm64-v8a" ]; then
 fi
 
 AVD_TAG="google_apis_playstore"
+# sdkmanager and avdmanager take the semicolon form of the package path, the Android CLI the slash form
 AVD_PACKAGE="system-images;android-${DEVICE_API_VERSION};${AVD_TAG};${ABI}"
+AVD_PACKAGE_CLI="system-images/android-${DEVICE_API_VERSION}/${AVD_TAG}/${ABI}"
 
-if ! "${CMDLINETOOLS_PATH}/sdkmanager" "emulator" "${AVD_PACKAGE}"; then
-	echo "Update failed. Please check the Android Studio install."
+if [ -f "${ANDROIDCLI}" ]; then
+	"${ANDROIDCLI}" --sdk="${ANDROID_HOME}" sdk install emulator "${AVD_PACKAGE_CLI}"
+else
+	"${SDKMANAGER}" "emulator" "${AVD_PACKAGE}"
+fi
+retVal=$?
+if [ ${retVal} -ne 0 ]; then
+	echo "Update failed (exit code ${retVal}). Please check the Android Studio install."
 	${PAUSE}
 	exit 1
 fi
