@@ -49,6 +49,7 @@ namespace AutomationTool
 
 		private Socket ClientSocket = null;
 
+		private FileStream RecordFile = null;
 		private BufferedStream RecordStream = null;
 		private bool bBlockSend = false;
 
@@ -97,9 +98,13 @@ namespace AutomationTool
 			// header is 1 byte id, 4 byte uint32 length
 			private static int kHeaderSize = 1 + 4;
 
+			private const int kIdStdin = 0;
 			private const int kIdStdOut = 1;
 			private const int kIdStdErr = 2;
 			private const int kIdExit = 3;
+			private const int kIdCloseStdin = 4;
+			private const int kIdWindowSizeChange = 5;
+			private const int kIdInvalid = 255;
 
 			public OptimalADB(string ADBExecutable = "", int inPort = DefaultPort)
 			{
@@ -325,6 +330,14 @@ namespace AutomationTool
 				return execute(Command, out Output, bOnce);
 			}
 
+			public string GetVersion()
+			{
+				string Result;
+				execute("host:version", out Result);
+				CloseConnection();
+				return Result;
+			}
+
 			public string GetDevices()
 			{
 				string Result;
@@ -340,6 +353,12 @@ namespace AutomationTool
 				executeDevice(Device, "host:features", out Result);
 				CloseConnection();
 				return Result;
+			}
+
+			private string shellEscape(string source)
+			{
+				// wraps whole thing in ' ' after escaping it with \'
+				return "'" + source.Replace("'", "'\\''") + "'";
 			}
 
 			public string Shell(string Device, string Command, int Timeout = 0, ShellOutputCallbackType OutputCallback = null, object OutputCallbackData = null)
@@ -504,6 +523,50 @@ namespace AutomationTool
 			}
 		}
 
+		private static string GetAdbCommandLine(string SerialNumber, string Args)
+		{
+			if (string.IsNullOrEmpty(SerialNumber) == false)
+			{
+				SerialNumber = "-s " + SerialNumber;
+			}
+
+			return string.Format("{0} {1}", SerialNumber, Args);
+		}
+
+		static string LastSpewFilename = "";
+
+		public static string ADBSpewFilter(string Message)
+		{
+			if (Message.StartsWith("[") && Message.Contains("%]"))
+			{
+				int LastIndex = Message.IndexOf(":");
+				LastIndex = LastIndex == -1 ? Message.Length : LastIndex;
+
+				if (Message.Length > 7)
+				{
+					string Filename = Message.Substring(7, LastIndex - 7);
+					if (Filename == LastSpewFilename)
+					{
+						return null;
+					}
+					LastSpewFilename = Filename;
+				}
+				return Message;
+			}
+			return Message;
+		}
+
+		public static IProcessResult RunAdbCommand(string SerialNumber, string Args, string Input = null, CommandUtils.ERunOptions Options = CommandUtils.ERunOptions.NoLoggingOfRunCommand, bool bShouldLogCommand = false)
+		{
+			string AdbCommand = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%/platform-tools/adb" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+			if (Options.HasFlag(CommandUtils.ERunOptions.AllowSpew) || Options.HasFlag(CommandUtils.ERunOptions.SpewIsVerbose))
+			{
+				LastSpewFilename = "";
+				return CommandUtils.Run(AdbCommand, GetAdbCommandLine(SerialNumber, Args), Input, Options, SpewFilterCallback: new ProcessResult.SpewFilterCallbackType(ADBSpewFilter));
+			}
+			return CommandUtils.Run(AdbCommand, GetAdbCommandLine(SerialNumber, Args), Input, Options);
+		}
+
 		public static void GetConnectedDevices(out List<string> Devices)
 		{
 			Devices = new List<string>();
@@ -533,6 +596,57 @@ namespace AutomationTool
 					}
 				}
 			}
+		}
+
+		// Checks for existing forward of device port and returns local host port if found, otherwise sets one
+		public static int ForwardPort_FindOrAdd(string Device, int DevicePort)
+		{
+			int HostPort = -1;
+
+			// Check if port already forwarded to this device
+			string Result = adb.ListForward(Device);
+			if (Result.Length > 0)
+			{
+				string[] LogLines = Result.Split(new char[] { '\n', '\r' });
+				for (int i = 0; i < LogLines.Length; ++i)
+				{
+					string[] DeviceLine = LogLines[i].Split(new char[] { '\t', ' ' });
+					if (DeviceLine.Length == 3)
+					{
+						if (DeviceLine[1].StartsWith("tcp:") && DeviceLine[2].StartsWith("tcp:"))
+						{
+							int ListDevicePort = -1;
+							if (int.TryParse(DeviceLine[2].Substring(4), out ListDevicePort))
+							{
+								if (ListDevicePort == DevicePort)
+								{
+									if (int.TryParse(DeviceLine[1].Substring(4), out HostPort))
+									{
+										return HostPort;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			// request forwarding from an available host port
+			Result = adb.AddForward(Device, "tcp:0", "tcp:" + DevicePort.ToString());
+			if (Result.Length > 0)
+			{
+				string[] LogLines = Result.Split(new char[] { '\n', '\r' });
+				for (int i = 0; i < LogLines.Length; ++i)
+				{
+					if (int.TryParse(LogLines[i], out HostPort))
+					{
+						return HostPort;
+					}
+				}
+			}
+
+			// did not work, return -1 as error
+			return -1;
 		}
 
 		// Checks for existing forwards of device port and removes them then requests a new one to return
@@ -588,6 +702,20 @@ namespace AutomationTool
 		{
 			// request removal of forwarding from host port
 			adb.RemoveForward(Device, "tcp:" + HostPort.ToString());
+		}
+
+		public static void ReversePort_Add(string Device, int DevicePort, int HostPort)
+		{
+			// request reversing from device port to local host port
+			IProcessResult Result = RunAdbCommand(Device, "reverse tcp:" + DevicePort.ToString() + " tcp:" + HostPort.ToString());
+			Result.DisposeProcess();
+		}
+
+		public static void ReversePort_Remove(string Device, int DevicePort)
+		{
+			// request removal of forwarding from host port
+			IProcessResult Result = RunAdbCommand(Device, "reverse --remove tcp:" + DevicePort.ToString());
+			Result.DisposeProcess();
 		}
 
 		// ------------------ Helpers to deal with packets ------------------ 
@@ -672,6 +800,87 @@ namespace AutomationTool
 				MBPerSec = (double)Stats_CompressedBytesSent / ((double)ElapsedMs / 1000.0) / 1024.0 / 1024.0;
 				Logger.LogInformation("Uncompressed: {0:N1} MB/s ({Stats_CompressedBytesSent} in {2:N3}s)", MBPerSec, Stats_CompressedBytesSent, (float)(ElapsedMs / 1000.0));
 			}
+		}
+
+		public void Record_Stop()
+		{
+			bBlockSend = false;
+			if (RecordStream != null)
+			{
+				RecordStream.Close();
+				RecordStream.Dispose();
+				RecordStream = null;
+			}
+			if (RecordFile != null)
+			{
+				RecordFile.Close();
+				RecordFile.Dispose();
+				RecordFile = null;
+			}
+		}
+
+		public bool Record_Begin(string Filename, bool BlockSend = false)
+		{
+			bBlockSend = BlockSend;
+			Record_Stop();
+
+			try
+			{
+				RecordFile = File.Open(Filename, FileMode.Create, FileAccess.Write);
+				try
+				{
+					RecordStream = new BufferedStream(RecordFile);
+				}
+				catch (Exception)
+				{
+					RecordFile.Close();
+					RecordFile.Dispose();
+					RecordFile = null;
+					return false;
+				}
+			}
+			catch (Exception)
+			{
+				RecordFile = null;
+				return false;
+			}
+			return true;
+		}
+
+		public bool Record_Play(string Filepath)
+		{
+			Boolean Result = false;
+
+			if (ClientSocket == null)
+			{
+				return Result;
+			}
+			if (!File.Exists(Filepath))
+			{
+				return Result;
+			}
+
+			using (FileStream fileStream = File.Open(Filepath, FileMode.Open, FileAccess.Read, FileShare.Read))
+			{
+				try
+				{
+					int bytesRead;
+					byte[] buffer = new byte[FILE_BUFFERSIZE];
+
+					while ((bytesRead = fileStream.Read(buffer, 0, FILE_BUFFERSIZE)) != 0)
+					{
+						SocketSend(true, buffer, bytesRead);
+					}
+					fileStream.Close();
+					Result = true;
+				}
+				catch (Exception e)
+				{
+					Logger.LogError("Unexpected Exception: {Arg0}", e.ToString());
+					CloseConnection();
+				}
+			}
+			return Result;
 		}
 
 		private int SocketReceive(bool bPayload, byte[] packet)

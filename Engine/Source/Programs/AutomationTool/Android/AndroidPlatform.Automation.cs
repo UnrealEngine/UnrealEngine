@@ -738,6 +738,49 @@ public class AndroidPlatform : Platform
 		return ApkName;
 	}
 
+	private static bool bHaveReadEngineVersion = false;
+	private static string EngineMajorVersion = "4";
+	private static string EngineMinorVersion = "0";
+	private static string EnginePatchVersion = "0";
+
+	#pragma warning disable CS0414
+	private static string EngineChangelist = "0";
+
+	private static string ReadEngineVersion(string EngineDirectory)
+	{
+		if (!bHaveReadEngineVersion)
+		{
+			string EngineVersionFile = Path.Combine(EngineDirectory, "Source", "Runtime", "Launch", "Resources", "Version.h");
+			string[] EngineVersionLines = File.ReadAllLines(EngineVersionFile);
+			for (int i = 0; i < EngineVersionLines.Length; ++i)
+			{
+				if (EngineVersionLines[i].StartsWith("#define ENGINE_MAJOR_VERSION"))
+				{
+					EngineMajorVersion = EngineVersionLines[i].Split('\t')[1].Trim(' ');
+				}
+				else if (EngineVersionLines[i].StartsWith("#define ENGINE_MINOR_VERSION"))
+				{
+					EngineMinorVersion = EngineVersionLines[i].Split('\t')[1].Trim(' ');
+				}
+				else if (EngineVersionLines[i].StartsWith("#define ENGINE_PATCH_VERSION"))
+				{
+					EnginePatchVersion = EngineVersionLines[i].Split('\t')[1].Trim(' ');
+				}
+				else if (EngineVersionLines[i].StartsWith("#define BUILT_FROM_CHANGELIST"))
+				{
+					EngineChangelist = EngineVersionLines[i].Split(new char[] { ' ', '\t' })[2].Trim(' ');
+				}
+			}
+
+			bHaveReadEngineVersion = true;
+		}
+
+		return EngineMajorVersion + "." + EngineMinorVersion + "." + EnginePatchVersion;
+	}
+
+	#pragma warning restore CS0414
+
+
 	private static string GetFinalSymbolizedSODirectory(string ApkName, DeploymentContext SC, UnrealArch Architecture)
 	{
 		string PackageVersion = GetPackageInfo(ApkName, SC, true);
@@ -2465,6 +2508,14 @@ public class AndroidPlatform : Platform
 			return Run(AFSExecutable, GetAFSCommandLine(SerialNumber, Args), Input, Options, SpewFilterCallback: new ProcessResult.SpewFilterCallbackType(ADBSpewFilter));
 		}
 		return Run(AFSExecutable, GetAFSCommandLine(SerialNumber, Args), Input, Options);
+	}
+
+	private string RunAndLogAFSCommand(ProjectParams Params, string SerialNumber, string Args, out int SuccessCode)
+	{
+		string AFSExecutable = AndroidExports.GetAFSExecutable(BuildHostPlatform.Current.Platform, EpicGames.Core.Log.Logger);
+		AFSExecutable = Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "DotNET", "Android", "UnrealAndroidFileTool", AFSExecutable);
+		LastSpewFilename = "";
+		return RunAndLog(CmdEnv, AFSExecutable, GetAFSCommandLine(SerialNumber, Args), out SuccessCode, SpewFilterCallback: new ProcessResult.SpewFilterCallbackType(ADBSpewFilter));
 	}
 
 	public override void GetConnectedDevices(ProjectParams Params, out List<string> Devices)
