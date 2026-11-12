@@ -4312,7 +4312,7 @@ void UCadenceSubsystem::ResimGameThreadFrames(const FCadenceGameThreadReplayCont
 	const double FramesBack = (HeadFrame > LastResimFrame) ? static_cast<double>(HeadFrame - LastResimFrame) : 0.0;
 	const double RewoundBy = FramesBack * ReplayContext.FixedDeltaTime;
 
-	if (bRecordedClock)
+	if (bRecordedClock && LastMeta != nullptr)
 	{
 		World->TimeSeconds = LastMeta->TimeSeconds;
 		World->UnpausedTimeSeconds = LastMeta->UnpausedTimeSeconds;
