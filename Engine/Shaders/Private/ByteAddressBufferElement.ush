@@ -1,0 +1,34 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// Access to ByteAddressBuffers that hold an array of T, with the stride derived from T so it can't go out of sync with the type.
+// Field-level access (partial loads, atomics) can add the field's byte offset to GetElementByteOffset<T>().
+// sizeof() is only reliable with HLSL 2021.
+#if COMPILER_SUPPORTS_HLSL2021
+
+template<typename T>
+uint GetElementByteOffset(uint ElementIndex)
+{
+	return ElementIndex * uint(sizeof(T));
+}
+
+template<typename T>
+T LoadElement(ByteAddressBuffer Buffer, uint ElementIndex)
+{
+	return Buffer.Load<T>(GetElementByteOffset<T>(ElementIndex));
+}
+
+template<typename T>
+T LoadElement(RWByteAddressBuffer Buffer, uint ElementIndex)
+{
+	return Buffer.Load<T>(GetElementByteOffset<T>(ElementIndex));
+}
+
+template<typename T>
+void StoreElement(RWByteAddressBuffer Buffer, uint ElementIndex, T Value)
+{
+	Buffer.Store<T>(GetElementByteOffset<T>(ElementIndex), Value);
+}
+
+#endif // COMPILER_SUPPORTS_HLSL2021

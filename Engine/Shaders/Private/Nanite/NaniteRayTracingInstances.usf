@@ -10,6 +10,7 @@
 #include "/Engine/Shared/NaniteDefinitions.h"
 #include "/Engine/Shared/NaniteRayTracingDefinitions.h"
 #include "../GPUMessaging.ush"
+#include "../ByteAddressBufferElement.ush"
 
 #ifndef APPEND_ASSEMBLY_INSTANCES
 #define APPEND_ASSEMBLY_INSTANCES 0
@@ -33,7 +34,7 @@ uint2 LoadNaniteBLASAddress(FPrimitiveSceneData PrimitiveData, uint BLASIndex)
 	}
 
 	const uint BLASDataIndex = PrimitiveData.NaniteRayTracingDataOffset + BLASIndex;
-	const FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(BLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));
+	const FNaniteRayTracingASData BLASData = LoadElement<FNaniteRayTracingASData>(NaniteBLASData, BLASDataIndex);
 
 	return UnpackUlongType(BLASData.Address);
 }
@@ -62,7 +63,7 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 	}
 
 	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
-	const FNaniteRayTracingResourceData ResourceData = ResourceDataBuffer.Load<FNaniteRayTracingResourceData>(RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)));
+	const FNaniteRayTracingResourceData ResourceData = LoadElement<FNaniteRayTracingResourceData>(ResourceDataBuffer, RootPageIndex);
 
 	if (ResourceData.ActiveBLASIndexEnd <= 1)
 	{
