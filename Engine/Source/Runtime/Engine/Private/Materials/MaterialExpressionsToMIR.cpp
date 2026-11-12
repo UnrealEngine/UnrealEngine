@@ -9802,14 +9802,23 @@ void UMaterialExpressionSubstrateHairBSDF::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Build(MIR::FEmitter& Em)
 {
+	BuildCommon(Em, Albedo, Extinction, EmissiveColor, AmbientOcclusion, bEmissiveOnly);
+}
+
+MIR::FValueRef UMaterialExpressionSubstrateVolumetricFogCloudBSDF::BuildCommon(MIR::FEmitter& Em,
+	FExpressionInput& Albedo, FExpressionInput& Extinction, FExpressionInput& EmissiveColor, FExpressionInput& AmbientOcclusion,
+	bool bEmissiveOnly,
+	const UMaterialEditorOnlyData* EditorOnlyData)
+{
 	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
 
 	FSubstrateOperator& SubstrateOperator = Em.GetSubstrateOperator();
-	
-	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,		0.0f, 0.0f, 0.0f);
-	FValueRef AlbedoArg				= CompileWithDefaultFloat3(Em, Albedo,				0.0f, 0.0f, 0.0f);
-	FValueRef ExtinctionArg			= CompileWithDefaultFloat3(Em, Extinction,			0.0f, 0.0f, 0.0f);
-	FValueRef AmbientOcclusionArg	= CompileWithDefaultFloat1(Em, AmbientOcclusion,	1.0f);
+
+	// The substrate hidden conversion path feed the inputs with default from pins using EditorOnlyData (Albedo == BaseColor, Extinction == SubsurfaceColor).
+	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,		0.0f, 0.0f, 0.0f,	EditorOnlyData ? &EditorOnlyData->EmissiveColor : nullptr);
+	FValueRef AlbedoArg				= CompileWithDefaultFloat3(Em, Albedo,				0.0f, 0.0f, 0.0f,	EditorOnlyData ? &EditorOnlyData->BaseColor : nullptr);
+	FValueRef ExtinctionArg			= CompileWithDefaultFloat3(Em, Extinction,			0.0f, 0.0f, 0.0f,	EditorOnlyData ? &EditorOnlyData->SubsurfaceColor : nullptr);
+	FValueRef AmbientOcclusionArg	= CompileWithDefaultFloat1(Em, AmbientOcclusion,	1.0f,				EditorOnlyData ? &EditorOnlyData->AmbientOcclusion : nullptr);
 
 	bool bActualEmissiveOnly = bEmissiveOnly;
 
@@ -9847,7 +9856,7 @@ void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Build(MIR::FEmitter& Em
 		EmissiveColorArg,
 		AmbientOcclusionArg);
 
-	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, VolumetricFogCloudBSDF);
+	return FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, VolumetricFogCloudBSDF);
 }
 
 void UMaterialExpressionSubstrateSingleLayerWaterBSDF::Build(MIR::FEmitter& Em)

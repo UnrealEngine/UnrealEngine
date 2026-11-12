@@ -1560,16 +1560,14 @@ struct MIR::Internal::FModuleBuilder
 			}
 			else if (BaseMaterial && Domain == MD_Volume && EditorOnlyData)
 			{
-				check(false); // SUBSTRATE_TODO
-				return FrontMaterialPropertyValue;
-				//	return UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(
-				//		this,
-				//		EditorOnlyData->BaseColor,
-				//		EditorOnlyData->SubsurfaceColor,
-				//		EditorOnlyData->EmissiveColor,
-				//		EditorOnlyData->AmbientOcclusion,
-				//		MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
-				//		EditorOnlyData);
+				BuildInputDependencies({ &EditorOnlyData->BaseColor, &EditorOnlyData->SubsurfaceColor, &EditorOnlyData->EmissiveColor, &EditorOnlyData->AmbientOcclusion });
+				FrontMaterialPropertyValue = UMaterialExpressionSubstrateVolumetricFogCloudBSDF::BuildCommon(Emitter,
+					EditorOnlyData->BaseColor,
+					EditorOnlyData->SubsurfaceColor,
+					EditorOnlyData->EmissiveColor,
+					EditorOnlyData->AmbientOcclusion,
+					MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
+					EditorOnlyData);
 			}
 			else if (BaseMaterial && Domain == MD_LightFunction && EditorOnlyData)
 			{
