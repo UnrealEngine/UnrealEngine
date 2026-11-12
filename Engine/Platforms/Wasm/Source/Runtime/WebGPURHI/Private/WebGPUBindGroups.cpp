@@ -17,6 +17,11 @@
 
 using namespace UE::WebGPU;
 
+int32 WebGPUDynamicUniformsPerStageInUse()
+{
+	return SubmitLevers().bBindGroupCache ? GWebGPU.DynamicUniformsPerStage : 0;
+}
+
 namespace
 {
 	/** The texture and view a texture or SRV binding resolves to */
@@ -1239,9 +1244,12 @@ namespace UE::WebGPU
 		TArray<uint32, TInlineAllocator<32>> SignatureWords;
 		TArray<uint8, TInlineAllocator<4>> UnfilterableBindings;   // The textures whose samplers must be non-filtering
 		// Uniform bindings take dynamic offsets (the packed globals, uniform views and ring-backed uniform buffers move
-		// every draw or frame), so a draw that changes only those reuses its bind group; at most half the device's limit per
-		// pipeline layout per stage (two stages; WebGPU's default 8 gives 4, Chrome's 10 gives 5: GWebGPU.DynamicUniformsPerStage)
+		// every draw or frame), so a draw that changes only those reuses its bind group; the first DynamicPerStage of a stage
+		// (WebGPUDynamicUniformsPerStageInUse: half the RHI's requested count, two stages: 4 where the adapter offers 8 or 9, 5 on
+		// every device that offers 10 or more, the adapter's own half under -WebGPUAdapterDynamicUniforms, WebGPUDevice.cpp
+		// DynamicUniformBuffersToRequest; 0 without the bind group cache)
 		const bool bDynamicAllowed = SubmitLevers().bBindGroupCache;
+		const int32 DynamicPerStage = WebGPUDynamicUniformsPerStageInUse();
 		int32 NumDynamic = 0;
 		auto UseDynamicOffset = [&](WGPUBindGroupLayoutEntry& Layout, WGPUBindGroupEntry& Entry, uint32& Word, uint64 DynamicOffset)
 		{
@@ -1393,9 +1401,9 @@ namespace UE::WebGPU
 				Layout.buffer.type = WGPUBufferBindingType_Uniform;
 				Layout.buffer.hasDynamicOffset = false;
 				const uint32 Size = FMath::Max<uint32>(Binding.UniformSize, 16);
-				// The first DynamicUniformsPerStage uniform bindings of a stage take dynamic offsets whatever backs them this draw (the layout must
+				// The first DynamicPerStage uniform bindings of a stage take dynamic offsets whatever backs them this draw (the layout must
 				// not depend on it): the entry binds the buffer at 0 and the draw passes the offset
-				const bool bDynamic = bDynamicAllowed && NumDynamic < GWebGPU.DynamicUniformsPerStage;
+				const bool bDynamic = NumDynamic < DynamicPerStage;
 				auto Bind = [&](WGPUBuffer Buffer, uint64 Offset, uint64 BindSize, bool bFixedRingOffset)
 				{
 					Entry.buffer = Buffer;

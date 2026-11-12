@@ -344,39 +344,120 @@ namespace
 		return Entries;
 	}
 
-	/** A layout recorded before multisampled float textures were laid out as unfilterable-float: its multisampled entry
-	 *  names float, which WebGPU rejects, and its signature is not the one a draw computes now, so a pipeline prewarmed
-	 *  under it would never be used. Such a record is stale and is skipped; the draw builds the pipeline itself.
-	 *  A layout recorded on a device that allows more dynamic uniform offsets per stage than this one (a list recorded where
-	 *  the limit is 10, replayed where it is 8) is skipped too: its pipeline layout is invalid on this device, and this
-	 *  device's draws never compute its signature. So is one with more storage buffers than this device allows per stage
-	 *  (a list recorded where the limit is 16, replayed on Chrome with an Apple GPU, which allows 10): this device runs the
-	 *  shader's gathered variant, whose layout has fewer. */
-	bool IsStaleRecordedLayout(const TArray<uint32>& Words)
+	/** Whether a stage's uniform binding takes a dynamic offset on this device: the first PerStage uniform bindings of a stage,
+	 *  in the order its layout lists them (binding order), take them (WebGPUBindGroups.cpp, the stage group's layout; PerStage
+	 *  is 0 without the bind group cache). A recorded layout matches this device only where each of its uniform entries is
+	 *  dynamic exactly when this says so, so one recorded under another count matches only where that count leaves the
+	 *  stage the same */
+	constexpr bool UniformTakesDynamicOffset(int32 UniformIndex, int32 PerStage)
 	{
-		int32 NumDynamic = 0;
+		return UniformIndex < PerStage;
+	}
+	static_assert(UniformTakesDynamicOffset(0, 5) && UniformTakesDynamicOffset(4, 5) && !UniformTakesDynamicOffset(5, 5)
+		&& UniformTakesDynamicOffset(3, 4) && !UniformTakesDynamicOffset(4, 4) && !UniformTakesDynamicOffset(0, 0),
+		"a stage's first PerStage uniform bindings take dynamic offsets: the 5th at 5, not the 6th; the 4th at 4, not the 5th; none at 0");
+
+	/** Of the recorded list lines the game's prewarm hands to the RHI, those whose dynamic offsets are not the ones this device
+	 *  gives their stages, each counted once as it runs, whatever else the RHI skips it for (StaleLayoutDynamicOffsets in
+	 *  either stage of the line; printed by WebGPUPrewarmStats, which the game calls once none is waiting, WebGPUPendingPrewarms).
+	 *  The game counts most lines it drops before handing them over (shaders not in this build, unusable lines, other lever
+	 *  sets) in its own line */
+	std::atomic<int32> GPrewarmOtherDynamicOffsets{0};
+
+	/** The reasons a recorded layout is stale on this device (StaleRecordedLayout): a mask of every reason the layout has, so
+	 *  the count of one reason does not depend on the order the reasons are tested in */
+	enum EStaleLayout : uint32
+	{
+		StaleLayoutNone = 0,
+		StaleLayoutFloatMultisampled = 1u << 0,
+		StaleLayoutDynamicOffsets = 1u << 1,
+		StaleLayoutStorage = 1u << 2,
+	};
+
+	/** StaleRecordedLayout's rule on Num words of recorded layout entries, for a device that gives a stage PerStage dynamic
+	 *  offsets and allows StorageLimit storage buffers per stage (0 where the device reports no limit) */
+	constexpr uint32 StaleRecordedLayoutReasons(const uint32* Words, int32 Num, int32 PerStage, uint32 StorageLimit)
+	{
+		uint32 Reasons = StaleLayoutNone;
+		int32 NumUniform = 0;
 		uint32 NumStorage = 0;
-		for (int32 At = 0; At + LayoutEntryWords <= Words.Num(); At += LayoutEntryWords)
+		for (int32 At = 0; At + LayoutEntryWords <= Num; At += LayoutEntryWords)
 		{
-			if (Words[At + 8] != 0 && WGPUTextureSampleType(Words[At + 6]) == WGPUTextureSampleType_Float)
+			if (Words[At + 8] != 0 && Words[At + 6] == uint32(WGPUTextureSampleType_Float))
 			{
-				return true;
+				Reasons |= StaleLayoutFloatMultisampled;
 			}
-			NumDynamic += Words[At + 3] != 0 ? 1 : 0;
-			const WGPUBufferBindingType BufferType = WGPUBufferBindingType(Words[At + 2]);
-			NumStorage += BufferType == WGPUBufferBindingType_Storage || BufferType == WGPUBufferBindingType_ReadOnlyStorage ? 1 : 0;
+			const uint32 BufferType = Words[At + 2];
+			const bool bRecordedDynamic = Words[At + 3] != 0;
+			if (BufferType == uint32(WGPUBufferBindingType_Uniform))
+			{
+				if (bRecordedDynamic != UniformTakesDynamicOffset(NumUniform++, PerStage))
+				{
+					Reasons |= StaleLayoutDynamicOffsets;
+				}
+			}
+			else if (bRecordedDynamic)
+			{
+				Reasons |= StaleLayoutDynamicOffsets;   // the RHI gives only uniform bindings dynamic offsets
+			}
+			if (BufferType == uint32(WGPUBufferBindingType_Storage) || BufferType == uint32(WGPUBufferBindingType_ReadOnlyStorage))
+			{
+				++NumStorage;
+			}
 		}
-		const uint32 StorageLimit = GWebGPU.Limits.maxStorageBuffersPerShaderStage;
-		return NumDynamic > GWebGPU.DynamicUniformsPerStage || (StorageLimit != 0 && NumStorage > StorageLimit);
+		if (StorageLimit != 0 && NumStorage > StorageLimit)
+		{
+			Reasons |= StaleLayoutStorage;
+		}
+		return Reasons;
+	}
+	// A dynamic and a fixed uniform buffer, a multisampled float texture (0 as its buffer type: no buffer), two storage
+	// buffers and a storage buffer recorded with a dynamic offset, which no device here gives one: each reason is found
+	// whatever else the layout has
+	constexpr uint32 StaleLayoutTestEntries[] = {
+		0, 0, uint32(WGPUBufferBindingType_Uniform), 1, 0, 0, 0, 0, 0, 0, 0, 0,
+		1, 0, uint32(WGPUBufferBindingType_Uniform), 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		2, 0, 0, 0, 0, 0, uint32(WGPUTextureSampleType_Float), 0, 1, 0, 0, 0,
+		3, 0, uint32(WGPUBufferBindingType_Storage), 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		4, 0, uint32(WGPUBufferBindingType_ReadOnlyStorage), 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		5, 0, uint32(WGPUBufferBindingType_Storage), 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+	static_assert(StaleRecordedLayoutReasons(StaleLayoutTestEntries, 2 * LayoutEntryWords, 1, 16) == StaleLayoutNone
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 2 * LayoutEntryWords, 2, 16) == StaleLayoutDynamicOffsets
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 2 * LayoutEntryWords, 0, 16) == StaleLayoutDynamicOffsets
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 5 * LayoutEntryWords, 1, 16) == StaleLayoutFloatMultisampled
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 5 * LayoutEntryWords, 2, 16) == uint32(StaleLayoutFloatMultisampled | StaleLayoutDynamicOffsets)
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 5 * LayoutEntryWords, 1, 1) == uint32(StaleLayoutFloatMultisampled | StaleLayoutStorage)
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 5 * LayoutEntryWords, 1, 0) == StaleLayoutFloatMultisampled
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 6 * LayoutEntryWords, 1, 16) == uint32(StaleLayoutFloatMultisampled | StaleLayoutDynamicOffsets)
+		&& StaleRecordedLayoutReasons(StaleLayoutTestEntries, 6 * LayoutEntryWords, 1, 2) == uint32(StaleLayoutFloatMultisampled | StaleLayoutDynamicOffsets | StaleLayoutStorage),
+		"a recorded layout's stale reasons: each one found whatever else the layout has");
+
+	/** Why a recorded layout is stale on this device (EStaleLayout; StaleLayoutNone when it replays as recorded):
+	 *  - StaleLayoutFloatMultisampled: recorded before multisampled float textures were laid out as unfilterable-float. Its
+	 *    multisampled entry names float, which WebGPU rejects, and its signature is not the one a draw computes now, so a
+	 *    pipeline prewarmed under it would never be used; the draw builds the pipeline itself.
+	 *  - StaleLayoutDynamicOffsets: its dynamic offsets are not the ones this device gives its stage (UniformTakesDynamicOffset
+	 *    with WebGPUDynamicUniformsPerStageInUse, entry by entry, and no entry but a uniform buffer takes one: a list recorded
+	 *    or replayed where the per-stage count is another one, 4 where the adapter offers 8 or 9, the adapter's own half under
+	 *    -WebGPUAdapterDynamicUniforms, none without the bind group cache). Its pipeline layout may be invalid on this
+	 *    device, and this device's draws never compute its signature. A stage those counts leave the same replays as recorded.
+	 *  - StaleLayoutStorage: more storage buffers than this device allows per stage (a list recorded where the limit is 16,
+	 *    replayed on Chrome with an Apple GPU, which allows 10): this device runs the shader's gathered variant, whose layout
+	 *    has fewer. */
+	uint32 StaleRecordedLayout(const TArray<uint32>& Words)
+	{
+		return StaleRecordedLayoutReasons(Words.GetData(), Words.Num(), WebGPUDynamicUniformsPerStageInUse(), GWebGPU.Limits.maxStorageBuffersPerShaderStage);
 	}
 
-	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a
-	 *  record names its set, and the game's driver replays only lines made under the current one */
+	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a record names its
+	 *  set, and the replay (WasmPipelinePrewarm.cpp AddListLines) takes only lines of the default set, whose key is empty */
 	const FString& LeverSet()
 	{
 		// The layout set, not the raw list. Only bgcache changes the layouts (uniform bindings take dynamic offsets);
-		// the default set keeps the empty key the staged records carry. The raw list was read up to its first comma, so
-		// any explicit list keyed as "ring" and found no records: the prewarm was off in every explicit-list arm
+		// the default set keeps the empty key the staged records carry. The per-stage dynamic-offset count is not in the key:
+		// each line's layout is checked against this device's count when it is replayed (StaleRecordedLayout). The raw list
+		// was read up to its first comma, so any explicit list keyed as "ring" and found no records: the prewarm was off in
+		// every explicit-list arm
 		static const FString Levers = SubmitLevers().bBindGroupCache ? FString() : FString(TEXT("nobgcache"));
 		return Levers;
 	}
@@ -525,7 +606,7 @@ namespace
 	std::atomic<int32> GComputeCreated{0};
 	std::atomic<int32> GComputeReady{0};
 	std::atomic<int32> GComputeLate{0};      // a dispatch arrived first and made the pipeline synchronously
-	std::atomic<int32> GComputeSkipped{0};   // no shader module, or over the device's workgroup size limits (not created)
+	std::atomic<int32> GComputeSkipped{0};   // no shader module, a recorded layout stale on this device (StaleRecordedLayout), or over the device's workgroup size limits (not created)
 
 	uint32 ComputeKey(FWebGPUShaderData* CS, const FStageGroup& Group)
 	{
@@ -938,6 +1019,10 @@ namespace
 	/** Prewarm pipelines created asynchronously whose callback has not run (written on the executor only) */
 	std::atomic<int32> GPrewarmInFlight{0};
 	std::atomic<int32> GPrewarmInFlightPeak{0};
+	/** Prewarms handed over (WebGPUPrewarmRenderPipeline, WebGPUPrewarmComputePipeline) whose Work has not returned: on their
+	 *  way to the executor, waiting for a slot or running. Raised by the caller, lowered as the Work returns, after its counts
+	 *  and its async creation's place in the pending counts (WebGPUPendingPrewarms) */
+	std::atomic<int32> GPrewarmsWaiting{0};
 
 	/** Starts waiting prewarms while the cap allows; render ones only once every compute one has started (a dispatch cannot
 	 *  be skipped: one that comes before its pipeline makes it synchronously). Executor; a prewarm it starts that re-enters
@@ -1383,9 +1468,9 @@ namespace UE::WebGPU
 				Callback.userdata2 = bPrewarmSlot ? reinterpret_cast<void*>(uintptr_t(1)) : nullptr;
 				Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPURenderPipeline Pipeline, WGPUStringView Message, void* User1, void* User2)
 				{
-					// A prewarm's slot goes to the next waiting prewarm once this callback has filled the cache entry
-					ON_SCOPE_EXIT { if (User2) { PrewarmCalledBack(); } };
-					--GPendingPipelines;
+					// Last, once this callback has filled the cache entry: the pending count, which the game reads as settled
+					// (WebGPUPendingRenderPipelines), then a prewarm's slot, which goes to the next waiting prewarm
+					ON_SCOPE_EXIT { --GPendingPipelines; if (User2) { PrewarmCalledBack(); } };
 					GWebGPUExecutor.EndAsync();
 					{
 						FPipelineStats& Stats = PipelineStats();
@@ -1404,7 +1489,7 @@ namespace UE::WebGPU
 						++Stats.BatchDone;
 						Stats.BatchSumMs += Ms;
 						Stats.BatchMaxMs = FMath::Max(Stats.BatchMaxMs, Ms);
-						if (GPendingPipelines == 0)
+						if (GPendingPipelines == 1)   // this one was the last compiling (counted until the callback returns)
 						{
 							UE_LOGF(LogWebGPU, Display, "WebGPU pipelines: %d created; async batch of %d drained in %.0f ms (request to callback: mean %.1f ms, max %.1f ms)",
 								Stats.Created, Stats.BatchDone, (NowS - Stats.BatchFirstS) * 1000.0, Stats.BatchSumMs / FMath::Max(1, Stats.BatchDone), Stats.BatchMaxMs);
@@ -1620,6 +1705,7 @@ namespace UE::WebGPU
 void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 {
 	++GPrewarmQueued;
+	++GPrewarmsWaiting;
 	if (Desc.bUnboundLayouts) { ++GPrewarmUnboundQueued; }
 	// The executor owns the pipeline cache and the pass state: the prewarm runs there with the recorded pass formats and no
 	// bindings, and keeps the shaders and state objects alive until it ran
@@ -1631,8 +1717,17 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		Raster = TRefCountPtr<FRHIRasterizerState>(Desc.Init.RasterizerState),
 		Depth = TRefCountPtr<FRHIDepthStencilState>(Desc.Init.DepthStencilState)]() mutable
 	{
+		// Waiting until it returns, by when its counts are in and an async creation is in r.WebGPU.PendingPipelines
+		ON_SCOPE_EXIT { --GPrewarmsWaiting; };
 		// The references go back to the render side once the prewarm ran, as the executor's other ones do (DeferRelease)
 		ON_SCOPE_EXIT { DeferRelease(VS); DeferRelease(PS); DeferRelease(Decl); DeferRelease(Blend); DeferRelease(Raster); DeferRelease(Depth); };
+		// Every reason the recorded layouts of both stages are stale on this device, found before any other skip so a line
+		// counts once for its dynamic offsets whatever else skips it (a PSO cache entry's unbound layouts are this device's own)
+		const uint32 Stale = Desc.bUnboundLayouts ? uint32(StaleLayoutNone) : StaleRecordedLayout(Desc.LayoutWords[0]) | StaleRecordedLayout(Desc.LayoutWords[1]);
+		if (Stale & StaleLayoutDynamicOffsets)
+		{
+			++GPrewarmOtherDynamicOffsets;
+		}
 		FExecState& S = Exec();
 		FWebGPUShaderData* VSData = WebGPUGetShaderData(VS.GetReference());
 		FWebGPUShaderData* PSData = WebGPUGetShaderData(PS.GetReference());
@@ -1695,7 +1790,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 				Groups[Stage].Layout = LayoutFromEntries(Groups[Stage].Signature, UnboundEntries[Stage], StageEntryPoint(Stage));
 			}
 		}
-		if (!Desc.bUnboundLayouts && (IsStaleRecordedLayout(Desc.LayoutWords[0]) || IsStaleRecordedLayout(Desc.LayoutWords[1])))
+		if (Stale != StaleLayoutNone)
 		{
 			++GPrewarmSkipped;
 			return;
@@ -1780,12 +1875,21 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 {
 	++GComputeQueued;
+	++GPrewarmsWaiting;
 	ComputeInFlight(1);
 	auto Work = [Desc = Desc]() mutable   // a copy that is not const, for the release below
 	{
+		ON_SCOPE_EXIT { --GPrewarmsWaiting; };   // waiting until it returns, as a render prewarm
 		ON_SCOPE_EXIT { DeferRelease(Desc.Shader); };   // to the render side once the prewarm ran
 		FWebGPUShaderData* CS = WebGPUGetShaderData(Desc.Shader.GetReference());
-		if (!CS || !CS->HasCode() || IsStaleRecordedLayout(Desc.LayoutWords))
+		// Every reason the recorded layout is stale on this device (a line counts once for its dynamic offsets whatever else
+		// skips it)
+		const uint32 Stale = StaleRecordedLayout(Desc.LayoutWords);
+		if (Stale & StaleLayoutDynamicOffsets)
+		{
+			++GPrewarmOtherDynamicOffsets;
+		}
+		if (!CS || !CS->HasCode() || Stale != StaleLayoutNone)
 		{
 			++GComputeSkipped;
 			ComputeInFlight(-1);
@@ -1828,9 +1932,18 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void* User2)
 		{
 			const TUniquePtr<FString> EntryPoint(static_cast<FString*>(User2));
-			// Its slot goes to the next waiting prewarm once this callback has filled the cache entry
-			ON_SCOPE_EXIT { PrewarmCalledBack(); };
-			ComputeInFlight(-1);
+			// Last, once this callback has filled the cache entry and its counts: the pending count, which the game reads as
+			// settled (WebGPUPendingComputePipelines), then the slot, which goes to the next waiting prewarm
+			ON_SCOPE_EXIT
+			{
+				ComputeInFlight(-1);
+				if (GComputeInFlight.load() == 0)
+				{
+					UE_LOGF(LogWebGPU, Display, "WebGPU compute prewarm drained at %.2f s: %d queued, %d created, %d ready before their dispatch, %d late, %d skipped",
+						FPlatformTime::Seconds() - GStartTime, GComputeQueued.load(), GComputeCreated.load(), GComputeReady.load(), GComputeLate.load(), GComputeSkipped.load());
+				}
+				PrewarmCalledBack();
+			};
 			GWebGPUExecutor.EndAsync();
 			const uint32 Key = uint32(uintptr_t(User1));
 			TimeCallback(Key, Status == WGPUCreatePipelineAsyncStatus_Success);
@@ -1866,11 +1979,6 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 			{
 				wgpuComputePipelineRelease(Pipeline);   // a late dispatch made it already
 			}
-			if (GComputeInFlight.load() == 0)
-			{
-				UE_LOGF(LogWebGPU, Display, "WebGPU compute prewarm drained at %.2f s: %d queued, %d created, %d ready before their dispatch, %d late, %d skipped",
-					FPlatformTime::Seconds() - GStartTime, GComputeQueued.load(), GComputeCreated.load(), GComputeReady.load(), GComputeLate.load(), GComputeSkipped.load());
-			}
 		};
 		TimeRequest(Key, "compute", CS->EntryPoint, FAnsiString());
 		WGPUComputePipelineDescriptor Tested = PipelineDesc;
@@ -1905,6 +2013,11 @@ int32 WebGPUPendingComputePipelines()
 	return GComputeInFlight.load();
 }
 
+int32 WebGPUPendingPrewarms()
+{
+	return GPrewarmsWaiting.load();
+}
+
 void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines)
 {
 	FScopeLock Lock(&PipelineRecord().Lock);
@@ -1917,13 +2030,21 @@ void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped)
 	OutQueued = GPrewarmQueued.load();
 	OutCreated = GPrewarmCreated.load();
 	OutSkipped = GPrewarmSkipped.load();
-	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record; at most %d in flight (r.WebGPU.PrewarmMaxInFlight %d)",
+	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record; of the lines run so far, %d render and compute lines skipped for dynamic offsets other than this device's (%d per stage); at most %d in flight (r.WebGPU.PrewarmMaxInFlight %d)",
 		GPrewarmQueued.load(), GPrewarmCreated.load(), GPrewarmSkipped.load(), GPrewarmNoModule.load(), GPrewarmVertexMismatch.load(), GPrewarmPixelMismatch.load(),
-		GPrewarmRebuiltLayouts.load(), GPrewarmInFlightPeak.load(), CVarPrewarmMaxInFlight.GetValueOnAnyThread());
+		GPrewarmRebuiltLayouts.load(), GPrewarmOtherDynamicOffsets.load(), WebGPUDynamicUniformsPerStageInUse(), GPrewarmInFlightPeak.load(),
+		CVarPrewarmMaxInFlight.GetValueOnAnyThread());
 	if (GPrewarmUnboundQueued.load() > 0)
 	{
 		UE_LOGF(LogWebGPU, Display, "WebGPU prewarm with unbound layouts (PSO cache): %d queued, %d created, %d skipped for a storage texture; %d of the created asked for by a draw so far",
 			GPrewarmUnboundQueued.load(), GPrewarmUnboundCreated.load(), GPrewarmUnboundStorage.load(), GPrewarmUnboundDrawn.load());
+	}
+	// The compute counts here too: the "drained" line comes only from a compute creation's callback, so a part whose compute
+	// lines were all skipped or already made prints none
+	if (GComputeQueued.load() > 0)
+	{
+		UE_LOGF(LogWebGPU, Display, "WebGPU compute prewarm: %d queued, %d created, %d ready before their dispatch, %d late so far, %d skipped",
+			GComputeQueued.load(), GComputeCreated.load(), GComputeReady.load(), GComputeLate.load(), GComputeSkipped.load());
 	}
 }
 
