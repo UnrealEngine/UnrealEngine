@@ -24,11 +24,48 @@
 #include <sched.h>
 #endif
 
+#if __has_include(<sanitizer/asan_interface.h>)
+#include <sanitizer/asan_interface.h>
+#if defined(__SANITIZE_ADDRESS__)
+#define AUTORTFM_SANITIZER_CHECK_ASAN_FAKE_STACKS 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define AUTORTFM_SANITIZER_CHECK_ASAN_FAKE_STACKS 1
+#endif
+#endif
+#endif
+
+#ifndef AUTORTFM_SANITIZER_CHECK_ASAN_FAKE_STACKS
+#define AUTORTFM_SANITIZER_CHECK_ASAN_FAKE_STACKS 0
+#endif
+
 // Disables other saniziers like EpicTSAN.
 #define DISABLE_SANITIZER_INSTRUMENTATION __attribute__((disable_sanitizer_instrumentation))
 
 namespace AutoRTFM::Sanitizer
 {
+
+// Returns true if Address is stack memory within StackRange. ASan's detect_stack_use_after_return moves locals onto a
+// heap-allocated fake stack, so a fake stack address is mapped back to its real frame first, as FTransaction::IsOnStack does.
+DISABLE_SANITIZER_INSTRUMENTATION static bool IsOnStack(const FStackRange& StackRange, const void* Address)
+{
+	if (StackRange.Contains(Address))
+	{
+		return true;
+	}
+
+#if AUTORTFM_SANITIZER_CHECK_ASAN_FAKE_STACKS
+	if (void* FakeStack = __asan_get_current_fake_stack())
+	{
+		void* Beg = nullptr;
+		void* End = nullptr;
+		void* RealAddress = __asan_addr_is_in_fake_stack(FakeStack, const_cast<void*>(Address), &Beg, &End);
+		return RealAddress && StackRange.Contains(RealAddress);
+	}
+#endif
+
+	return false;
+}
 
 // Loads Atomic without using functions that would call into EpicTSAN.
 template <int Order = __ATOMIC_SEQ_CST, typename T>
@@ -484,7 +521,7 @@ void FSanitizer::FThreadState::CommitTransaction(TransactionID ID)
 		for (TClosedWriteTree::FIntervalAndData Entry : Transaction->ClosedWrites)
 		{
 			const void* Address = reinterpret_cast<void*>(Entry.Interval.Start);
-			if (!Parent->StackRange.Contains(Address))
+			if (!IsOnStack(Parent->StackRange, Address))
 			{
 				Parent->ClosedWrites.Insert(Address, Entry.Interval.Size(), Entry.Data);
 			}
