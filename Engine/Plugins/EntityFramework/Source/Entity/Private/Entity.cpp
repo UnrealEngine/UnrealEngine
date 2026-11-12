@@ -549,8 +549,8 @@ namespace UE::Entity::Private
 		TEXT("Entity.ComponentReparentingBehavior"), ComponentReparentingBehavior,
 		TEXT("Controls what happens when a component is added to an entity while it still points at a different one.\n")
 			TEXT("  0: allow, no logging\n")
-			TEXT("  1: allow, log a warning\n")
-			TEXT("  2: reject and log an error (default)"),
+			TEXT("  1: allow, log a warning (default)\n")
+			TEXT("  2: reject and log an error"),
 		ECVF_Default);
 
 	static EComponentReparentingBehavior GetComponentReparentingBehavior()
