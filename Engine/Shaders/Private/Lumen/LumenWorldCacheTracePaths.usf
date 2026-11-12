@@ -157,7 +157,10 @@ void AddPreviousVertexIndirectLighting(FWorldCachePathState PathState, float3 Co
 {
 	if (PathState.PreviousVertexEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 	{
-		AccumulateWorldCacheLighting(PathState.PreviousVertexEntryIndex, PathState.PreviousVertexAlbedo * ContinuationRayRadiance, /*Weight*/ 0);
+		const float3 Radiance = ClampMaxRayIntensity(ContinuationRayRadiance, LumenWorldCacheMaxRayIntensity);
+
+		AccumulateWorldCacheLighting(PathState.PreviousVertexEntryIndex, PathState.PreviousVertexAlbedo * Radiance, /*Weight*/ 0);
+		AccumulateWorldCacheIndirectLighting(PathState.PreviousVertexEntryIndex, Radiance);
 	}
 }
 
@@ -533,7 +536,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);
 
 			// First accumulate direct lighting and emissive, next bounce will accumulate indirect for this vertex
-			AccumulateWorldCacheLighting(EntryIndex, Lighting, /*Weight*/ 1);
+			AccumulateWorldCacheLighting(EntryIndex, ClampMaxRayIntensity(Lighting, LumenWorldCacheMaxRayIntensity), /*Weight*/ 1);
 
 			if (BounceIndex + 1 < MaxBounces)
 			{

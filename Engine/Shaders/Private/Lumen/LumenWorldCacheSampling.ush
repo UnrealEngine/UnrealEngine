@@ -14,6 +14,10 @@
 	#define LUMEN_WORLD_CACHE_ALLOW_FILTERING 0
 #endif
 
+#ifndef LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+	#define LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING 0
+#endif
+
 #define LUMEN_WORLD_CACHE_INVALID_HASH_KEY			0
 #define LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX		0xFFFFFFFF
 #define LUMEN_WORLD_CACHE_MAX_LINEAR_PROBING_STEPS	4
@@ -24,9 +28,13 @@
 #if LUMEN_WORLD_CACHE_RW
 RWStructuredBuffer<uint> RWLumenWorldCacheHashKeys;
 RWBuffer<float3> RWLumenWorldCacheLighting;
+	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+		RWBuffer<float3> RWLumenWorldCacheIndirectLighting;
+	#endif
 #else
 StructuredBuffer<uint> LumenWorldCacheHashKeys;
 Buffer<float3> LumenWorldCacheLighting;
+Buffer<float3> LumenWorldCacheIndirectLighting;
 #endif
 
 uint LumenWorldCacheMaxEntries;
@@ -153,6 +161,19 @@ float3 LoadWorldCacheLighting(uint EntryIndex)
 #endif
 }
 
+float3 LoadWorldCacheIndirectLighting(uint EntryIndex)
+{
+#if LUMEN_WORLD_CACHE_RW
+	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
+		return UnpackWorldCacheLighting(RWLumenWorldCacheIndirectLighting[EntryIndex]);
+	#else
+		return 0.0;
+	#endif
+#else
+	return UnpackWorldCacheLighting(LumenWorldCacheIndirectLighting[EntryIndex]);
+#endif
+}
+
 uint FindWorldCacheEntry(uint HashKey, out bool bOutCollision)
 {
 	uint EntryIndex = GetWorldCacheEntryIndexFromHashKey(HashKey);
@@ -188,6 +209,7 @@ struct FWorldCacheSample
 	bool bCollision;
 	uint EntryIndex;
 	float3 Lighting;
+	float3 IndirectLighting; // Average incoming radiance without albedo
 };
 
 FWorldCacheSample InitWorldCacheSample()
@@ -197,6 +219,7 @@ FWorldCacheSample InitWorldCacheSample()
 	Sample.bCollision = false;
 	Sample.EntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
 	Sample.Lighting = 0.0;
+	Sample.IndirectLighting = 0.0;
 	return Sample;
 }
 
@@ -220,6 +243,7 @@ FWorldCacheSample SampleWorldCacheEntry(float3 TranslatedWorldPosition, float3 W
 	Sample.bValid = true;
 	Sample.EntryIndex = EntryIndex;
 	Sample.Lighting = LoadWorldCacheLighting(EntryIndex);
+	Sample.IndirectLighting = LoadWorldCacheIndirectLighting(EntryIndex);
 
 	return Sample;
 }

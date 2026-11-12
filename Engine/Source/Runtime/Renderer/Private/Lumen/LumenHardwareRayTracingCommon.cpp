@@ -198,19 +198,14 @@ LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::Ge
 	}
 }
 
-bool Lumen::IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
+bool Lumen::UseHardwareRayTracedHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod)
 {
-	if (UseHardwareRayTracing(ViewFamily) 
+	return UseHardwareRayTracing(*View.Family)
 		&& (LumenReflections::UseHitLighting(View, DiffuseIndirectMethod)
 			|| LumenVisualize::UseHitLighting(View, DiffuseIndirectMethod)
 			|| LumenScreenProbeGather::UseHitLighting(View, DiffuseIndirectMethod)
 			|| LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod)
-			|| RayTracedTranslucency::IsEnabled(View)))
-	{
-		return true;
-	}
-
-	return false;
+			|| RayTracedTranslucency::IsEnabled(View));
 }
 
 void LumenHardwareRayTracing::SetRayTracingSceneOptions(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, RayTracing::FSceneOptions& SceneOptions)

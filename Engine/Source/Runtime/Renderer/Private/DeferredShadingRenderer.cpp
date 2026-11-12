@@ -838,7 +838,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 							PrepareLumenHardwareRayTracingReflections(View, RayGenShaders);
 							PrepareLumenHardwareRayTracingReSTIR(View, RayGenShaders);
 							PrepareLumenHardwareRayTracingVisualize(View, RayGenShaders);
-							LumenWorldCache::PrepareHardwareRayTracing(View, RayGenShaders);
+							LumenWorldCache::PrepareHardwareRayTracing(View, GetViewPipelineState(View).DiffuseIndirectMethod, RayGenShaders);
 						}
 
 						PrepareHardwareRayTracingTranslucency(View, RayGenShaders);
@@ -1257,7 +1257,7 @@ bool FDeferredShadingSceneRenderer::ShouldBuildWorldLightGrid(const FViewInfo& V
 		return false;
 	}
 
-	return Lumen::IsUsingRayTracingLightingGrid(ViewFamily, View, GetViewPipelineState(View).DiffuseIndirectMethod)
+	return Lumen::UseHardwareRayTracedHitLighting(View, GetViewPipelineState(View).DiffuseIndirectMethod)
 		|| LumenPT::IsUsingRayTracingLightingGrid(View)
 		|| LumenWorldCache::IsEnabled(ViewFamily)
 		|| GetRayTracingTranslucencyOptions(View).bEnabled

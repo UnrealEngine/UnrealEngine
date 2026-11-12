@@ -619,6 +619,7 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 	FSurfaceCacheSample SurfaceCacheSample = InitSurfaceCacheSample();
 	SurfaceCacheSample.bValid = WorldCacheSample.bValid;
 	SurfaceCacheSample.Radiance = WorldCacheSample.Lighting;
+	SurfaceCacheSample.IndirectLighting = WorldCacheSample.IndirectLighting * PI;
 
 	#if ENABLE_VISUALIZE_MODE == 1
 	{
@@ -900,9 +901,6 @@ float3 CalculateLightingAtHit(
 	}
 	else
 	{
-	#if LUMEN_WORLD_CACHE
-		// #lumen_todo: Store separately indirect lighting in WorldCache so that it can be mixed with hit-lighting
-	#else
 		FSurfaceCacheSample SurfaceCacheSample = CalculateSurfaceCacheLighting(
 			Ray,
 			Context,
@@ -916,7 +914,6 @@ float3 CalculateLightingAtHit(
 
 		// Add rough specular part
 		Radiance += Diffuse_Lambert(LumenMaterial.ApproxFullyRoughSpecularColor) * (1.0f - NextReflectionRayAlpha) * SurfaceCacheSample.IndirectLighting;
-	#endif
 	}
 
 	return Radiance;

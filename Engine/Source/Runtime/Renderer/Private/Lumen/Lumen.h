@@ -129,7 +129,7 @@ namespace Lumen
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform);
 	bool UseHardwareRayTracedShortRangeAO(const FSceneViewFamily& ViewFamily);
-	bool IsUsingRayTracingLightingGrid(const FSceneViewFamily& ViewFamily, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
+	bool UseHardwareRayTracedHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);
 
 	bool ShouldPrecachePSOs(EShaderPlatform Platform);
 	
