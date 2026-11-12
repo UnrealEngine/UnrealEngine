@@ -192,8 +192,8 @@ namespace UE::Editor::DataStorage
 	 * 1. Force the final separator to '/' (the Verse compiler emits '.' before data fields, e.g.
 	 *     "/domain.com/Module/Class.Field", where the canonical separator is '/').  This is a workaround for
 	 *     a bug when getting verse paths of properties out of the UObject system
-	 * 2. lowercase the domain segment (everything up to the second '/'), mirroring
-	 *     FVersePath::TryMake's NormalizeDomainCase.
+	 * 2. lowercase the domain segment (everything up to the second '/') with FVersePath::MakeKeyString.
+	 *     Verse domains are case-insensitive, and FVersePath keeps the domain's case as written.
 	 */
 	UE_API FString NormalizeVersePathForLookup(FStringView Path);
 

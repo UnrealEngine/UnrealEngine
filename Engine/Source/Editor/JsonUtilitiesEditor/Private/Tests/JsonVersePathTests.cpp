@@ -137,7 +137,7 @@ void FJsonVersePathSpec::Define()
 		{
 			return;
 		}
-		TestEqual("Path, with its domain lowercased", Out.Path.ToString(), FString(TEXT("/username@domain.com/MYMODULE/MYCLASS")));
+		TestEqualSensitive("Path, keeping its case", Out.Path.ToString(), FString(TEXT("/USERNAME@DOMAIN.COM/MYMODULE/MYCLASS")));
 		if (TestEqual("Paths count", Out.Paths.Num(), 1))
 		{
 			TestFalse("Empty element holds no path", Out.Paths[0].IsValid());

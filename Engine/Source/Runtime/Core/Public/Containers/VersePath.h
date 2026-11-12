@@ -49,19 +49,18 @@ public:
 	}
 
 	/**
-	 * Lexicographically tests how this Verse path compares to the Other given Verse path
+	 * Lexicographically tests how this Verse path compares to the Other given Verse path. The Verse domain compares
+	 * case-insensitively and the rest of the path compares case-sensitively.
 	 *
 	 * @param Other The Verse path to test against
 	 * @return 0 if equal, negative if less than, positive if greater than
 	 */
-	[[nodiscard]] int32 Compare(const FVersePath& Other) const
-	{
-		return PathString.Compare(Other.PathString, ESearchCase::CaseSensitive);
-	}
+	[[nodiscard]] CORE_API int32 Compare(const FVersePath& Other) const;
 
 	/**
-	 * Tests whether this Verse path is a base Verse path of Other
-	 * 
+	 * Tests whether this Verse path is a base Verse path of Other. The Verse domain compares case-insensitively and the
+	 * rest of the path compares case-sensitively.
+	 *
 	 * Examples:
 	 * "/domain1/path1", "/domain1/path1" -> true, ""
 	 * "/domain1/path1", "/domain1/path1/leaf" -> true, "leaf"
@@ -110,6 +109,25 @@ public:
 		return PathString.RightChop(VerseDomain.Len()+1);
 	}
 
+	/**
+	 * Returns this Verse path as a string suited for use as a key: the Verse domain lowercased, since it compares
+	 * case-insensitively, and the rest as is. Verse paths that compare equal give the same key string. Not for display;
+	 * use ToString for that.
+	 * @see MakeKeyString
+	 */
+	[[nodiscard]] FString ToKeyString() const
+	{
+		return MakeKeyString(PathString);
+	}
+
+	/**
+	 * Returns the key string of a Verse path held as a string: the Verse domain, everything between the leading slash and
+	 * the next one, lowercased, and the rest as is. Path is not checked against the Verse path grammar; a string that
+	 * does not start with a slash is returned unchanged.
+	 * @see ToKeyString
+	 */
+	[[nodiscard]] CORE_API static FString MakeKeyString(FStringView Path);
+
 	CORE_API static bool TryMake(FVersePath& OutPath, const TCHAR* Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, FStringView Path, FText* OutErrorMessage = nullptr);
 	CORE_API static bool TryMake(FVersePath& OutPath, const FString& Path, FText* OutErrorMessage = nullptr);
@@ -140,12 +158,14 @@ public:
 	CORE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 
 private:
+	// The path as given to TryMake, Verse domain case included. Comparison and hashing ignore the Verse domain's case.
 	FString PathString;
 };
 
+/** Ignores the Verse domain's case like Compare and GetTypeHash, so equal Verse paths hash equally. Reflection compares with it too. */
 [[nodiscard]] UE_FORCEINLINE_HINT bool UE::Core::operator==(const FVersePath& Lhs, const FVersePath& Rhs)
 {
-	return Lhs.PathString.Equals(Rhs.PathString, ESearchCase::CaseSensitive);
+	return Lhs.PathString.Len() == Rhs.PathString.Len() && Lhs.Compare(Rhs) == 0;
 }
 
 [[nodiscard]] UE_FORCEINLINE_HINT bool UE::Core::operator!=(const FVersePath& Lhs, const FVersePath& Rhs)
@@ -156,9 +176,4 @@ private:
 UE_FORCEINLINE_HINT FArchive& UE::Core::operator<<(FArchive& Ar, FVersePath& VersePath)
 {
 	return Ar << VersePath.PathString;
-}
-
-[[nodiscard]] UE_FORCEINLINE_HINT uint32 UE::Core::GetTypeHash(const FVersePath& VersePath)
-{
-	return FCrc::StrCrc32<TCHAR>(*VersePath);
 }

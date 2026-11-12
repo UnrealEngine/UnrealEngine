@@ -105,7 +105,7 @@ namespace UE::EntityEditor::AccessSpecifier::Private
 		{
 			return InvalidRowHandle;
 		}
-		return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ClassVersePath.ToString()));
+		return Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(ClassVersePath));
 	}
 
 	using FProviderClassQuery = UE::Editor::DataStorage::FVerseAccessResult (UE::Editor::DataStorage::IVerseAccessSpecifierProvider::*)(
@@ -232,8 +232,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	// The provider didn't answer. <final> is a language rule rather than an access specifier, so it holds regardless.
 	if (SuperClass != nullptr && SuperClass->GetVersePath().IsValid())
 	{
-		const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain,
-			FMapKeyView(NormalizeVersePathForLookup(SuperClass->GetVersePath().ToString())));
+		const RowHandle ClassRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(SuperClass->GetVersePath()));
 		if (ClassRow != InvalidRowHandle && Storage.HasColumns<FVersePathIsFinalTag>(ClassRow))
 		{
 			return FVerseAccessDecision{

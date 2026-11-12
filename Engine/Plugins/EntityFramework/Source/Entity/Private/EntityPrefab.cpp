@@ -125,9 +125,7 @@ namespace EntityPrefabInternal
 			return;
 		}
 
-		const FString PathString = VersePath.ToString();
-		const RowHandle PrefabRow = Storage->LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(FStringView(PathString)));
+		const RowHandle PrefabRow = Storage->LookupMappedRow(VersePathMappingDomain, FMapKey(VersePath));
 		if (!Storage->IsRowAvailable(PrefabRow))
 		{
 			return;

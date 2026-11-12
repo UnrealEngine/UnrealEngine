@@ -2,6 +2,8 @@
  
 #if WITH_TESTS
  
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/VersePath.h"
 #include "Tests/TestHarnessAdapter.h"
  
@@ -12,11 +14,29 @@ TEST_CASE_NAMED(FVersePath_BasicEqualityHash, "System::Core::Containers::VersePa
 
 	FVersePath A, B;
 
-	// Domain case-insensitive (normalized to lowercase), subpath case-sensitive
+	// Domain case-insensitive, subpath case-sensitive
 	CHECK(FVersePath::TryMake(A, TEXT("/User@Domain.com/Namespace/Project")));
 	CHECK(FVersePath::TryMake(B, TEXT("/user@domain.com/Namespace/Project")));
 	CHECK(A == B);
+	CHECK(A.Compare(B) == 0);
 	CHECK(GetTypeHash(A) == GetTypeHash(B));
+	// The hash is that of the path with its domain lowercased
+	CHECK(GetTypeHash(A) == FCrc::StrCrc32(TEXT("/user@domain.com/Namespace/Project")));
+
+	// Also for a domain longer than the chunks GetTypeHash lowercases it in
+	const FString LongLabel = FString::ChrN(50, TEXT('L'));
+	const FString LongDomainPath = FString::Printf(TEXT("/User@%s.%s.Domain.com/Namespace/Project"), *LongLabel, *LongLabel);
+	CHECK(FVersePath::TryMake(A, LongDomainPath));
+	const FString LowerDomainPath = FVersePath::MakeKeyString(LongDomainPath);
+	CHECK(FVersePath::TryMake(B, LowerDomainPath));
+	CHECK(A == B);
+	CHECK(GetTypeHash(A) == GetTypeHash(B));
+	CHECK(GetTypeHash(A) == FCrc::StrCrc32(*LowerDomainPath));
+
+	CHECK(FVersePath::TryMake(A, TEXT("/User@Domain.com/Namespace/Project")));
+	CHECK(FVersePath::TryMake(B, TEXT("/USER@DOMAIN.COM/Namespace/project")));
+	CHECK(A != B);
+	CHECK(GetTypeHash(A) != GetTypeHash(B));
 
 	CHECK(FVersePath::TryMake(A, TEXT("/user@domain.com/Namespace/Project")));
 	CHECK(FVersePath::TryMake(B, TEXT("/user@domain.com/Namespace/project"))); // subpath differs by case
@@ -68,6 +88,101 @@ TEST_CASE_NAMED(FVersePath_IsBaseOf, "System::Core::Containers::VersePath.IsBase
 
 	CHECK_FALSE(Base.IsBaseOf(OtherDomain, &Leaf));
 	CHECK(Leaf.IsEmpty());
+
+	// Domain case-insensitive, subpath case-sensitive
+	FVersePath MixedCaseChild, SubpathCaseChild, DomainOnly, LongerDomainChild;
+	REQUIRE(FVersePath::TryMake(MixedCaseChild, TEXT("/User@Domain.com/path1/Leaf")));
+	REQUIRE(FVersePath::TryMake(SubpathCaseChild, TEXT("/user@domain.com/Path1/leaf")));
+	REQUIRE(FVersePath::TryMake(DomainOnly, TEXT("/USER@domain.com")));
+	REQUIRE(FVersePath::TryMake(LongerDomainChild, TEXT("/user@domain.community/path1")));
+
+	CHECK(Base.IsBaseOf(MixedCaseChild, &Leaf));
+	CHECK(Leaf.Equals(TEXTVIEW("Leaf"), ESearchCase::CaseSensitive));
+
+	CHECK(MixedCaseChild.IsBaseOf(MixedCaseChild, &Leaf));
+	CHECK(Leaf.IsEmpty());
+
+	CHECK_FALSE(Base.IsBaseOf(SubpathCaseChild, &Leaf));
+	CHECK(Leaf.IsEmpty());
+
+	CHECK(DomainOnly.IsBaseOf(MixedCaseChild, &Leaf));
+	CHECK(Leaf.Equals(TEXTVIEW("path1/Leaf"), ESearchCase::CaseSensitive));
+
+	CHECK_FALSE(DomainOnly.IsBaseOf(LongerDomainChild, &Leaf));
+	CHECK(Leaf.IsEmpty());
+}
+
+TEST_CASE_NAMED(FVersePath_MakeKeyString, "System::Core::Containers::VersePath.MakeKeyString",
+	"[Core][Containers][VersePath][SmokeFilter]")
+{
+	using UE::Core::FVersePath;
+
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("/User@Domain.com/Foo/Bar")).Equals(TEXT("/user@domain.com/Foo/Bar"), ESearchCase::CaseSensitive));
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("/Verse.org")).Equals(TEXT("/verse.org"), ESearchCase::CaseSensitive));
+	// Not checked against the grammar
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("/Domain.com/Class.Field")).Equals(TEXT("/domain.com/Class.Field"), ESearchCase::CaseSensitive));
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("Domain.com/Foo")).Equals(TEXT("Domain.com/Foo"), ESearchCase::CaseSensitive));
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("")).IsEmpty());
+	CHECK(FVersePath::MakeKeyString(TEXTVIEW("/")).Equals(TEXT("/"), ESearchCase::CaseSensitive));
+}
+
+TEST_CASE_NAMED(FVersePath_Compare, "System::Core::Containers::VersePath.Compare",
+	"[Core][Containers][VersePath][SmokeFilter]")
+{
+	using UE::Core::FVersePath;
+
+	auto Make = [](const TCHAR* Path)
+	{
+		FVersePath Result;
+		CHECK(FVersePath::TryMake(Result, Path));
+		return Result;
+	};
+
+	// Orders as the paths would with their domains lowercased
+	CHECK(Make(TEXT("/B.com/X")).Compare(Make(TEXT("/a.com/X"))) > 0);
+	CHECK(Make(TEXT("/a.com/X")).Compare(Make(TEXT("/B.com/X"))) < 0);
+	CHECK(Make(TEXT("/Verse.org/a")).Compare(Make(TEXT("/verse.org/B"))) > 0);
+	CHECK(Make(TEXT("/Verse.org")).Compare(Make(TEXT("/verse.org/A"))) < 0);
+	CHECK(Make(TEXT("/verse.org/A")).Compare(Make(TEXT("/VERSE.ORG"))) > 0);
+	CHECK(Make(TEXT("/ab/X")).Compare(Make(TEXT("/AB.c/X"))) > 0);
+	CHECK(Make(TEXT("/Verse.org/A")).Compare(Make(TEXT("/verse.org/A"))) == 0);
+}
+
+TEST_CASE_NAMED(FVersePath_NativeContainers, "System::Core::Containers::VersePath.NativeContainers",
+	"[Core][Containers][VersePath][SmokeFilter]")
+{
+	using UE::Core::FVersePath;
+
+	// Containers use operator== and GetTypeHash, so Verse paths differing only in the case of their Verse domain are one
+	// element or key, while a case difference in the rest of the path keeps them apart. Reflected containers compare
+	// through operator== as well.
+	FVersePath Lower, Upper, OtherSubpathCase;
+	REQUIRE(FVersePath::TryMake(Lower, TEXT("/user@domain.com/Module")));
+	REQUIRE(FVersePath::TryMake(Upper, TEXT("/User@Domain.com/Module")));
+	REQUIRE(FVersePath::TryMake(OtherSubpathCase, TEXT("/user@domain.com/module")));
+
+	const TArray<FVersePath> Array = { Lower };
+	CHECK(Array.Contains(Upper));
+	CHECK_FALSE(Array.Contains(OtherSubpathCase));
+
+	// Adding an element equal to one already in the set replaces it, so the set keeps the last spelling added
+	TSet<FVersePath> Set;
+	Set.Add(Lower);
+	Set.Add(Upper);
+	CHECK(Set.Num() == 1);
+	CHECK(Set.Contains(Lower));
+	CHECK(Set.Array()[0].ToString().Equals(TEXT("/User@Domain.com/Module"), ESearchCase::CaseSensitive));
+	Set.Add(OtherSubpathCase);
+	CHECK(Set.Num() == 2);
+
+	TMap<FVersePath, int32> Map;
+	Map.Add(Lower, 1);
+	const int32* Found = Map.Find(Upper);
+	CHECK((Found != nullptr && *Found == 1));
+	Map.Add(Upper, 2);
+	CHECK(Map.Num() == 1);
+	CHECK(Map.FindRef(Lower) == 2);
+	CHECK_FALSE(Map.Contains(OtherSubpathCase));
 }
 
 TEST_CASE_NAMED(FVersePath_Accessors, "System::Core::Containers::VersePath.Accessors",
@@ -78,9 +193,11 @@ TEST_CASE_NAMED(FVersePath_Accessors, "System::Core::Containers::VersePath.Acces
 	FVersePath P;
 	REQUIRE(FVersePath::TryMake(P, TEXT("/User@Domain.com/Foo/Bar")));
 
-	// Domain is normalized to lowercase
-	CHECK(P.GetVerseDomain().Equals(FString(TEXT("user@domain.com")), ESearchCase::CaseSensitive));
-	CHECK(P.GetVerseDomainAsStringView().Equals(TEXTVIEW("user@domain.com"), ESearchCase::CaseSensitive));
+	// The domain keeps its case, except in the key string
+	CHECK(P.ToString().Equals(FString(TEXT("/User@Domain.com/Foo/Bar")), ESearchCase::CaseSensitive));
+	CHECK(P.ToKeyString().Equals(FString(TEXT("/user@domain.com/Foo/Bar")), ESearchCase::CaseSensitive));
+	CHECK(P.GetVerseDomain().Equals(FString(TEXT("User@Domain.com")), ESearchCase::CaseSensitive));
+	CHECK(P.GetVerseDomainAsStringView().Equals(TEXTVIEW("User@Domain.com"), ESearchCase::CaseSensitive));
 	CHECK(P.GetPathExceptVerseDomain().Equals(FString(TEXT("/Foo/Bar")), ESearchCase::CaseSensitive));
 }
 

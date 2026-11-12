@@ -33,8 +33,8 @@ public:
 	 * Make a Verse path from a string.
 	 * @param Path A string following the Verse path grammar, such as /username@domain.com/MyModule/MyClass, where
 	 *             the "username@" part is optional, or an empty string for a Verse path that holds no path.
-	 * @return The Verse path, with its domain in lowercase. Raises an error giving the reason when Path is not empty and
-	 *         does not follow the grammar.
+	 * @return The Verse path, keeping the case of the input path.
+	 *         Raises an error giving the reason when Path is not empty and does not follow the grammar.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API UE::Core::FVersePath MakeVersePath(const FString& Path);

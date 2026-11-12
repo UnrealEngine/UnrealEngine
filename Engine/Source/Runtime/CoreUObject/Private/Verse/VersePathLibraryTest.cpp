@@ -36,7 +36,7 @@ void FVersePathReflectionSpec::Define()
 #endif
 	});
 
-	It("round-trips through property text and lowercases the domain on import", [this]()
+	It("round-trips through property text and keeps the case of the domain on import", [this]()
 	{
 		UE::Core::FVersePath VersePath;
 		TestTrue("Made", UE::Core::FVersePath::TryMake(VersePath, TEXTVIEW("/username@domain.com/MyModule/MyClass")));
@@ -49,6 +49,7 @@ void FVersePathReflectionSpec::Define()
 		FOutputDeviceNull ErrorText;
 		TestNotNull("Imported", Struct->ImportText(TEXT("/USERNAME@domain.com/MyModule/MyClass"), &Imported, nullptr, PPF_None, &ErrorText, Struct->GetName()));
 		TestTrue("Same path", Imported == VersePath);
+		TestEqualSensitive("Imported keeps its case", Imported.ToString(), FString(TEXT("/USERNAME@domain.com/MyModule/MyClass")));
 	});
 
 	It("imports a quoted path and an empty one", [this]()
@@ -99,15 +100,19 @@ void FVersePathReflectionSpec::Define()
 		TestFalse("Nothing imported", Imported.IsValid());
 	});
 
-	It("compares through the struct ops like the C++ class", [this]()
+	It("compares through the struct ops like operator==, ignoring the case of the domain", [this]()
 	{
 		UE::Core::FVersePath A;
+		UE::Core::FVersePath ACopy;
 		UE::Core::FVersePath B;
 		UE::Core::FVersePath C;
 		TestTrue("A", UE::Core::FVersePath::TryMake(A, TEXTVIEW("/username@domain.com/Module")));
+		TestTrue("A copy", UE::Core::FVersePath::TryMake(ACopy, TEXTVIEW("/username@domain.com/Module")));
 		TestTrue("B", UE::Core::FVersePath::TryMake(B, TEXTVIEW("/USERNAME@domain.com/Module")));
 		TestTrue("C", UE::Core::FVersePath::TryMake(C, TEXTVIEW("/username@domain.com/module")));
-		TestTrue("Identical", Struct->CompareScriptStruct(&A, &B, PPF_None));
+		TestTrue("Identical", Struct->CompareScriptStruct(&A, &ACopy, PPF_None));
+		TestTrue("Domain case differs, equal", A == B);
+		TestTrue("Domain case differs, identical", Struct->CompareScriptStruct(&A, &B, PPF_None));
 		TestFalse("Different", Struct->CompareScriptStruct(&A, &C, PPF_None));
 	});
 }

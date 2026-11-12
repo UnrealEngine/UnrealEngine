@@ -22,7 +22,7 @@ namespace UE::Core
 
 	FArchive& operator<<(FArchive& Ar, FVersePath& VersePath);
 
-	[[nodiscard]] uint32 GetTypeHash(const UE::Core::FVersePath& VersePath);
+	[[nodiscard]] CORE_API uint32 GetTypeHash(const UE::Core::FVersePath& VersePath);
 
 	/**
 	 * Checks that Ident is a legal Verse identifier: non-empty, starting with an ASCII letter or underscore,

@@ -2,6 +2,7 @@
 
 #if WITH_TESTS
 
+#include "Containers/VersePath.h"
 #include "DataStorage/MapKey.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -142,6 +143,22 @@ namespace UE::Editor::DataStorage::Tests::Private
 			CHECK_MESSAGE(TEXT("Hash is was zero"), Key.CalculateHash() != 0);
 			CHECK_MESSAGE(TEXT("Expected string wasn't returned"), Key.ToString() == TestPath.ToString());
 			CHECK_MESSAGE(TEXT("Self comparison failed"), Key == Key);
+		}
+
+		SECTION("Construct key (FVersePath)")
+		{
+			UE::Core::FVersePath MixedCase;
+			UE::Core::FVersePath LowerCase;
+			REQUIRE(UE::Core::FVersePath::TryMake(MixedCase, TEXT("/User@Domain.com/MyModule/MyClass")));
+			REQUIRE(UE::Core::FVersePath::TryMake(LowerCase, TEXT("/user@domain.com/MyModule/MyClass")));
+			FMapKey Key(MixedCase);
+			CHECK_MESSAGE(TEXT("Key was not set."), Key.IsSet());
+			CHECK_MESSAGE(TEXT("Expected string wasn't returned"),
+				Key.ToString().Equals(TEXT("/user@domain.com/MyModule/MyClass"), ESearchCase::CaseSensitive));
+			CHECK_MESSAGE(TEXT("Verse domain case changed the key"), Key == FMapKey(LowerCase));
+			CHECK_MESSAGE(TEXT("Key differs from its key string"), Key == FMapKey(FString(TEXT("/user@domain.com/MyModule/MyClass"))));
+			CHECK_MESSAGE(TEXT("Hash differs from its key string"),
+				Key.CalculateHash() == FMapKey(FString(TEXT("/user@domain.com/MyModule/MyClass"))).CalculateHash());
 		}
 
 		//

@@ -123,21 +123,13 @@ namespace UE::Editor::DataStorage
 
 	FString NormalizeVersePathForLookup(FStringView Path)
 	{
-		FString Result(Path);
+		// Lowercases only the domain segment (up to the 2nd '/'), which is case-insensitive.
+		FString Result = UE::Core::FVersePath::MakeKeyString(Path);
 
 		const int32 LastSep = FindLastVersePathSeparator(Result);
 		if (LastSep != INDEX_NONE && Result[LastSep] != TEXT('/'))
 		{
 			Result[LastSep] = TEXT('/');
-		}
-
-		// Lowercase only the domain segment (up to the 2nd '/'), matching FVersePath::NormalizeDomainCase.
-		if (!Result.IsEmpty() && Result[0] == TEXT('/'))
-		{
-			for (int32 Index = 1; Index < Result.Len() && Result[Index] != TEXT('/'); ++Index)
-			{
-				Result[Index] = FChar::ToLower(Result[Index]);
-			}
 		}
 
 		return Result;

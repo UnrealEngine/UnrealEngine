@@ -442,28 +442,33 @@ namespace UE::VersePath::Private
 		return bResult && Ptr == End;
 	}
 
-	template <typename EndType>
-	void NormalizeDomainCase(TCHAR* Path, EndType End)
+	// The length of the leading slash and Verse domain of Path: everything up to the second slash, if there is one
+	FORCEINLINE int32 GetDomainEnd(FStringView Path)
 	{
-		checkSlow(IsValidVersePath(Path, End));
-		++Path;
-
-		// Everything up to the second slash (if there is one) is normalized to lowercase
-		for (;;)
+		int32 Index = 1;
+		while (Index < Path.Len() && Path[Index] != TEXT('/'))
 		{
-			if (Path == End)
-			{
-				return;
-			}
-
-			TCHAR Ch = *Path;
-			if (Ch == '/')
-			{
-				return;
-			}
-
-			*Path++ = FChar::ToLower(Ch);
+			++Index;
 		}
+		return FMath::Min(Index, Path.Len());
+	}
+
+	// Compares the first Count characters of two Verse path strings case-sensitively, except for their Verse domains,
+	// which compare as if lowercase. Both strings must hold at least Count characters.
+	int32 CompareFoldingDomainCase(FStringView Lhs, FStringView Rhs, int32 Count)
+	{
+		const int32 LhsDomainEnd = GetDomainEnd(Lhs);
+		const int32 RhsDomainEnd = GetDomainEnd(Rhs);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const TCHAR LhsCh = Index < LhsDomainEnd ? FChar::ToLower(Lhs[Index]) : Lhs[Index];
+			const TCHAR RhsCh = Index < RhsDomainEnd ? FChar::ToLower(Rhs[Index]) : Rhs[Index];
+			if (LhsCh != RhsCh)
+			{
+				return int32(LhsCh) - int32(RhsCh);
+			}
+		}
+		return 0;
 	}
 }
 
@@ -477,9 +482,19 @@ FStringView UE::Core::FVersePath::GetVerseDomainAsStringView() const
 	return FPathViews::GetMountPointNameFromPath(PathString);
 }
 
+int32 UE::Core::FVersePath::Compare(const FVersePath& Other) const
+{
+	const int32 Len = PathString.Len();
+	const int32 OtherLen = Other.PathString.Len();
+	const int32 Result = UE::VersePath::Private::CompareFoldingDomainCase(PathString, Other.PathString, FMath::Min(Len, OtherLen));
+	return Result != 0 ? Result : Len - OtherLen;
+}
+
 bool UE::Core::FVersePath::IsBaseOf(const FVersePath& Other, FStringView* OutLeafPath) const
 {
-	if (!PathString.IsEmpty() && Other.PathString.StartsWith(PathString, ESearchCase::CaseSensitive))
+	if (!PathString.IsEmpty()
+		&& Other.PathString.Len() >= PathString.Len()
+		&& UE::VersePath::Private::CompareFoldingDomainCase(PathString, Other.PathString, PathString.Len()) == 0)
 	{
 		if (PathString.Len() == Other.PathString.Len() || Other.PathString[PathString.Len()] == TEXT('/'))
 		{
@@ -583,8 +598,6 @@ bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FStringView Path, FText*
 	}
 
 	OutPath.PathString = FString(Path);
-	TCHAR* OutPathPtr = OutPath.PathString.GetCharArray().GetData();
-	UE::VersePath::Private::NormalizeDomainCase(OutPathPtr, OutPathPtr + OutPath.PathString.Len());
 	return true;
 }
 
@@ -601,9 +614,43 @@ bool UE::Core::FVersePath::TryMake(FVersePath& OutPath, FString&& Path, FText* O
 	}
 
 	OutPath.PathString = MoveTemp(Path);
-	TCHAR* OutPathPtr = OutPath.PathString.GetCharArray().GetData();
-	UE::VersePath::Private::NormalizeDomainCase(OutPathPtr, OutPathPtr + OutPath.PathString.Len());
 	return true;
+}
+
+FString UE::Core::FVersePath::MakeKeyString(FStringView Path)
+{
+	FString Result(Path);
+	if (!Result.IsEmpty() && Result[0] == TEXT('/'))
+	{
+		const int32 DomainEnd = UE::VersePath::Private::GetDomainEnd(Result);
+		for (int32 Index = 1; Index < DomainEnd; ++Index)
+		{
+			Result[Index] = FChar::ToLower(Result[Index]);
+		}
+	}
+	return Result;
+}
+
+uint32 UE::Core::GetTypeHash(const FVersePath& VersePath)
+{
+	// Hashes the Verse domain lowercased so that Verse paths that compare equal hash equally. StrCrc32 chains, so
+	// lowercasing the domain in stack chunks of any count hashes like one StrCrc32 over the whole lowercased path.
+	const FString& PathString = VersePath.ToString();
+	const int32 DomainEnd = UE::VersePath::Private::GetDomainEnd(PathString);
+	constexpr int32 ChunkLen = 64;
+	TCHAR Chunk[ChunkLen + 1];
+	uint32 Crc = 0;
+	for (int32 ChunkStart = 0; ChunkStart < DomainEnd; ChunkStart += ChunkLen)
+	{
+		const int32 Count = FMath::Min(ChunkLen, DomainEnd - ChunkStart);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Chunk[Index] = FChar::ToLower(PathString[ChunkStart + Index]);
+		}
+		Chunk[Count] = TEXT('\0');
+		Crc = FCrc::StrCrc32<TCHAR>(Chunk, Crc);
+	}
+	return FCrc::StrCrc32<TCHAR>(*PathString + DomainEnd, Crc);
 }
 
 bool UE::Core::FVersePath::ExportTextItem(FString& ValueStr, const FVersePath& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const

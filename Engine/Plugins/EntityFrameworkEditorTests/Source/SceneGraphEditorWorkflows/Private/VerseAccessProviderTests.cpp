@@ -355,7 +355,8 @@ namespace FVerseAccessProviderTests
 				Storage->AddColumn(Row, FVersePathNameSegmentColumn{ .NameSegment = FName(LastPathSegment(Path)) });
 			}
 
-			MapTrackedPath(Path, Row);
+			// Map the key form the registry interns rows under, as callers may pass a path straight from FVersePath
+			MapTrackedPath(NormalizeVersePathForLookup(Path), Row);
 			if (ParentRow != InvalidRowHandle)
 			{
 				Storage->CreateRelation(ChildOfRelation, Row, ParentRow);

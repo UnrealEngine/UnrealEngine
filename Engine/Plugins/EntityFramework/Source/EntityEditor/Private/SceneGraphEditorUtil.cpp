@@ -1158,7 +1158,7 @@ UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScope
 	{
 		return InvalidRowHandle;
 	}
-	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(ScopeVersePath));
+	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(ScopeVersePath)));
 }
 
 FString UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(

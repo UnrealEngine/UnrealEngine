@@ -964,7 +964,7 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FAccessProvide
 			DebugContext, TypeInfoRow.AsNumber());
 		return InvalidRowHandle;
 	}
-	const FString& VersePathStr = VersePathColumn->VersePath.ToString();
+	const FString VersePathStr = UE::Core::FVersePath::MakeKeyString(VersePathColumn->VersePath.ToString());
 	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathStr));
 }
 
@@ -1143,7 +1143,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UTedsVersePathRegistryFactory::FAc
 		}
 		const FString& AncestorVersePathStr = AncestorVersePathColumn->VersePath.ToString();
 		const RowHandle AncestorVersePathRow = Storage.LookupMappedRow(
-			VersePathMappingDomain, FMapKeyView(AncestorVersePathStr));
+			VersePathMappingDomain, FMapKeyView(UE::Core::FVersePath::MakeKeyString(AncestorVersePathStr)));
 		if (AncestorVersePathRow == InvalidRowHandle)
 		{
 			UE_LOGF(LogTedsVerseAccess, Warning,

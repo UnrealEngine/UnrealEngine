@@ -43,8 +43,7 @@ static FRowResolution ResolvePrefabRow(const UEntityPrefab& Prefab)
 		return Resolution;
 	}
 	Resolution.PathString = VersePath.ToString();
-	Resolution.Row = Storage->LookupMappedRow(
-		VersePathMappingDomain, FMapKeyView(FStringView(Resolution.PathString)));
+	Resolution.Row = Storage->LookupMappedRow(VersePathMappingDomain, FMapKey(VersePath));
 	if (!Storage->IsRowAvailable(Resolution.Row))
 	{
 		return Resolution;

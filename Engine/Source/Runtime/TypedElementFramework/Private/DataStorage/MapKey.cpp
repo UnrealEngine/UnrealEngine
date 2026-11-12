@@ -2,6 +2,7 @@
 
 #include "DataStorage/MapKey.h"
 
+#include "Containers/VersePath.h"
 #include "Templates/TypeCompatibleBytes.h"
 
 namespace UE::Editor::DataStorage
@@ -424,6 +425,11 @@ namespace UE::Editor::DataStorage
 
 	FMapKey::FMapKey(FSoftObjectPath Key)
 		: Key(TInPlaceType<TUniquePtr<FSoftObjectPath>>(), MakeUnique<FSoftObjectPath>(MoveTemp(Key)))
+	{
+	}
+
+	FMapKey::FMapKey(const UE::Core::FVersePath& Key)
+		: Key(TInPlaceType<FString>(), Key.ToKeyString())
 	{
 	}
 

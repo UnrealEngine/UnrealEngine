@@ -102,7 +102,7 @@ void FToolsetVersePathJsonSpec::Define()
 		TestTrue("Same path", TestOut.TestVersePath == TestIn.TestVersePath);
 	});
 
-	It("Accepts a Verse path via tool call and lowercases its domain", [this]()
+	It("Accepts a Verse path via tool call and keeps the case of its domain", [this]()
 	{
 		TObjectPtr<UVersePathJsonTestObject> TestObject = NewObject<UVersePathJsonTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
@@ -111,8 +111,9 @@ void FToolsetVersePathJsonSpec::Define()
 
 		if (TestFalse("Should not have error", Result.HasError()))
 		{
-			TestTrue("Returned the normalized path",
-				UE::ToolsetRegistry::Internal::JsonToString(Result.GetValue().ToSharedRef()).Contains(SamplePath));
+			TestTrue("Returned the path as given",
+				UE::ToolsetRegistry::Internal::JsonToString(Result.GetValue().ToSharedRef()).Contains(
+					TEXT("/Username@Domain.com/MyModule/MyClass"), ESearchCase::CaseSensitive));
 		}
 	});
 

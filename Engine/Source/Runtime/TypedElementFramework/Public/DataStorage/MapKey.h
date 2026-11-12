@@ -4,6 +4,7 @@
 
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
+#include "Containers/VersePathFwd.h"
 #include "Misc/TVariant.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -71,6 +72,7 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API explicit FMapKey(FString Key);
 		TYPEDELEMENTFRAMEWORK_API explicit FMapKey(FName Key);
 		TYPEDELEMENTFRAMEWORK_API explicit FMapKey(FSoftObjectPath Key);
+		TYPEDELEMENTFRAMEWORK_API explicit FMapKey(const UE::Core::FVersePath& Key);
 
 		TYPEDELEMENTFRAMEWORK_API FMapKey& operator=(const FMapKey& Rhs);
 		TYPEDELEMENTFRAMEWORK_API FMapKey& operator=(FMapKey&& Rhs);
