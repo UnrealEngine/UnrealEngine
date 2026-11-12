@@ -128391,6 +128391,7 @@
     <File Name="Engine/Source/ThirdParty/WebRTC/4664/Lib/Linux/x86_64-unknown-linux-gnu/Release/libwebrtc.a" Hash="afe9e3f7d6a43bb6d476bbfc188d58fd65c3d27f" />
     <File Name="Engine/Source/ThirdParty/WebRTC/4664/Lib/Win64/Release/system_wrappers.lib" Hash="13df2de7ae5b4c4d0a69847f3b17776cd8f241df" />
     <File Name="Engine/Source/ThirdParty/WebRTC/4664/Lib/Win64/Release/webrtc.lib" Hash="6ba07cda3f9f6fa57e254fb29c5b51809997fb34" />
+    <File Name="Engine/Source/ThirdParty/WebRTC/5414/Include-OpenSSL-3.5.9/third_party/opus/src/COPYING" Hash="dfada97ba32cb44804736a7768104a06be91a4f7" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Include/third_party/opus/src/COPYING" Hash="dfada97ba32cb44804736a7768104a06be91a4f7" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Android/arm64-v8a/Release/libwebrtc.a" Hash="e1a65e514611d050d5f580c12634ea54b45fbab8" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Android/arm64-v8a/Release/libwebrtc.jar" Hash="e6081ca9df7dd96752206ccfe5039566e0398ce1" />
@@ -128404,6 +128405,7 @@
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Linux/x86_64-unknown-linux-gnu/Release/libwebrtc.a" Hash="b9790cf317aa658be1e456432cd866859291d0df" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Mac/Release/libsystem_wrappers.a" Hash="ff165d411e8f904809336b7769c6048b6e74a1d5" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Mac/Release/libwebrtc.a" Hash="65db24e93c41d2188a702e34b3ea0c9711b92a0b" />
+    <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Win64/Release/OpenSSL-3.5.9/webrtc.lib" Hash="100a19bb21a3b67049e284eaf482d680cf761c27" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Win64/Release/webrtc.lib" Hash="9604a7460b3246a06fee6311463b76f3efb6de28" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/WinArm64/Release/webrtc.lib" Hash="bab5cb40465e019b7f1a008df93409fdaeba177d" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/LuxTasks.dll" Hash="30843ece4aa7c095ab0301fec02f0c93545afc5f" />
@@ -141960,6 +141962,7 @@
     <Blob Hash="10096ed8f2d9a17c734f20233e02e459fd530a7e" Size="772360" PackHash="4dd134565805ed0051e8edf39f48265666755840" PackOffset="760616" />
     <Blob Hash="1009c6c8c37a85f8c8697be7a5505b2045e95ffe" Size="19456" PackHash="443aec1715649cb388a541db5039804aa8cda85d" PackOffset="21000" />
     <Blob Hash="1009cb9a613d09df60fe7b2a211e972e6c7c0b71" Size="1247" PackHash="e6c63fa1b82b479b8f42cb044e8595cbccb9434a" PackOffset="1001" />
+    <Blob Hash="100a19bb21a3b67049e284eaf482d680cf761c27" Size="55816054" PackHash="78fe6a81c5e9fe5cb79127a0eedab0de7dd5b6af" PackOffset="8" />
     <Blob Hash="100a5f120773d053141777fa09ff32b7ec8d3f48" Size="1100" PackHash="53c60e6ff81b05d66a217940f66469cd3bebf8bf" PackOffset="2058042" />
     <Blob Hash="100a6e35823aefbfe1140e8e4a0f9faa302c4b6e" Size="24204" PackHash="345c925745e4085bbe563c6ba70d0f90d8313db0" PackOffset="1961792" />
     <Blob Hash="100aa455e67f3957045fd39eb70b5daca217c6c8" Size="22052" PackHash="c418e768f197a31e508d8529333616290420f4ae" PackOffset="1655616" />
@@ -231777,6 +231780,7 @@
     <Pack Hash="78f7a9a7e342d8d464372f89ab532ab63de20e19" Size="3685124" CompressedSize="807231" RemotePath="UnrealEngine-49058331" />
     <Pack Hash="78f89f2c1a26e977ec6d00feef04a4d89ec0f798" Size="339" CompressedSize="332" RemotePath="UnrealEngine-45197201" />
     <Pack Hash="78fa00bf80eba8927d597c52108a916d87a17f27" Size="6917212" CompressedSize="2463145" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="78fe6a81c5e9fe5cb79127a0eedab0de7dd5b6af" Size="55816062" CompressedSize="12499763" RemotePath="UnrealEngine-60592273" />
     <Pack Hash="7902cf5798eb8f07996c0e4fe22c8a3c6ecf4469" Size="5202878" CompressedSize="1601739" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="7908a28a7ca9b8a8adcfdb16f9818425b2a153dd" Size="21881411" CompressedSize="21795360" RemotePath="UnrealEngine-41788634" />
     <Pack Hash="7908e7d625e7ea76672140fff3c2ee6b00414868" Size="1266614" CompressedSize="186943" RemotePath="UnrealEngine-50341393" />
