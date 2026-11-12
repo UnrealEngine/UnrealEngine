@@ -204,14 +204,11 @@ class ExportAppleBuild : BuildCommand
 	record BuildRelationships(Relationship preReleaseVersion);
 	record BuildAttributes(string version, string processingState, string uploadedDate);
 	record BuildInfo(string type, string id, BuildAttributes attributes, BuildRelationships relationships);
-	record BuildsResponse(List<BuildInfo> data);
 
 	record VersionAttributes(string version, string platform);
 	record VersionInfo(string id, VersionAttributes attributes);
 	record VersionResponse(VersionInfo data);
 	record VersionsResponse(List<VersionInfo> data);
-
-	record BuildsWithVersionsResponse(List<BuildInfo> data, List<VersionInfo> included);
 
 	record PagedLinks(string next);
 	record PagedBuildsResponse(List<BuildInfo> data, PagedLinks links);
