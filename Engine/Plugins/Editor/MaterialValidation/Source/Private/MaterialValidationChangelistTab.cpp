@@ -441,6 +441,19 @@ private:
 		return nullptr;
 	}
 
+	/** Returns true if any validation group recorded InInstance as final when it was last updated. */
+	static bool WasFinalInAnyGroup(TArray<UMaterialValidationGroup*> const& InGroups, UMaterialInstanceConstant const* InInstance)
+	{
+		for (UMaterialValidationGroup const* Group : InGroups)
+		{
+			if (UMaterialValidationLibrary::WasMaterialInstanceFinalInGroup(Group, InInstance))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** Returns the first validation group whose material list contains the base material of InInstance, or null if none matches. */
 	static UMaterialValidationGroup* FindGroupForMaterialInstance(TArray<UMaterialValidationGroup*> const& InGroups, UMaterialInstanceConstant* InInstance)
 	{
@@ -498,7 +511,8 @@ private:
 					OutResult.ModifiedObjects.Add(Material);
 				}
 			}
-			if (MaterialInstance != nullptr && MaterialInstance->bHasStaticPermutationResource)
+			// A final instance, or one the group recorded as final, can have no permutation of its own but still changes the permutations of its descendants.
+			if (MaterialInstance != nullptr && (MaterialInstance->bHasStaticPermutationResource || MaterialInstance->bFinal || WasFinalInAnyGroup(InGroups, MaterialInstance)))
 			{
 				if (FindGroupForMaterialInstance(InGroups, MaterialInstance))
 				{

@@ -139,6 +139,8 @@ struct FMaterialValidationAssetData_MaterialInstance
 	uint32 MaterialLayerHash = 0;
 	UPROPERTY()
 	uint32 PermutationHash = 0;
+	UPROPERTY()
+	bool bFinal = false;
 };
 
 namespace MaterialValidation

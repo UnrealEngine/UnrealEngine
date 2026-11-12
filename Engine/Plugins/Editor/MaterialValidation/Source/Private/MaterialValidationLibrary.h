@@ -96,6 +96,9 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static void IsMaterialInstanceInGroup(UMaterialValidationGroup const* InGroup, UMaterialInstanceConstant* InMaterialInstance, bool& bOutMaterialInGroup, bool& bOutMaterialPermutationInGroup);
 
+	/** Get whether the group recorded a material instance as final when it was last updated. Clearing the flag changes descendant permutations even when the instance has none of its own. */
+	static bool WasMaterialInstanceFinalInGroup(UMaterialValidationGroup const* InGroup, UMaterialInstanceConstant const* InMaterialInstance);
+
 	/**
 	 * Get the number of shaders used by all permutations of a base material using only the information stored in the group.
 	 *

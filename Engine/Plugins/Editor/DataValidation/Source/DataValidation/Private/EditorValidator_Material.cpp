@@ -103,8 +103,9 @@ bool UEditorValidator_Material::CanValidateAsset_Implementation(const FAssetData
 	const UMaterialInstance* OriginalMaterialInstance = Cast<UMaterialInstance>(InAsset);
 	if (OriginalMaterialInstance)
 	{
+		// Below a final ancestor the instance's own static parameters are ignored, its shader code is the final ancestor's
 		FMaterialInheritanceChain Chain;
-		OriginalMaterialInstance->GetMaterialInheritanceChain(Chain);
+		OriginalMaterialInstance->GetStaticParameterSource()->GetMaterialInheritanceChain(Chain);
 
 		for (const UMaterialInstance* MaterialInstance: Chain.MaterialInstances)
 		{
@@ -122,6 +123,11 @@ bool UEditorValidator_Material::CanValidateAsset_Implementation(const FAssetData
 EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementation(const FAssetData& AssetData, UObject* InAsset, FDataValidationContext& InContext)
 {
 	UMaterialInstance* OriginalMaterialInstance = Cast<UMaterialInstance>(InAsset); // Can be null
+	if (OriginalMaterialInstance)
+	{
+		// Below a final ancestor the instance renders with the final ancestor's shader code, so that is what gets translated
+		OriginalMaterialInstance = const_cast<UMaterialInstance*>(OriginalMaterialInstance->GetStaticParameterSource());
+	}
 	UMaterial* OriginalMaterial = OriginalMaterialInstance ? OriginalMaterialInstance->GetMaterial() : Cast<UMaterial>(InAsset);
 
 	if (!ensureAlways(OriginalMaterial))

@@ -74,7 +74,8 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 				}
 			}
 			
-			if (MaterialInstance && MaterialInstance->bHasStaticPermutationResource)
+			// A final instance, or one the group recorded as final, can have no permutation of its own but still changes the permutations of its descendants.
+			if (MaterialInstance && (MaterialInstance->bHasStaticPermutationResource || MaterialInstance->bFinal || UMaterialValidationLibrary::WasMaterialInstanceFinalInGroup(Group, MaterialInstance)))
 			{
 				bool bMaterialInGroup = false;
 				bool bMaterialPermutationInGroup = false;
@@ -85,7 +86,7 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 					BaseMaterials.AddUnique(MaterialInstance->GetMaterial());
 					ModifiedObjects.Add(MaterialInstance);
 
-					if (!bMaterialPermutationInGroup)
+					if (!bMaterialPermutationInGroup && MaterialInstance->bHasStaticPermutationResource)
 					{
 						NumShaders = UMaterialEditingLibrary::GetNumShaderTypes(MaterialInstance);
 					}
