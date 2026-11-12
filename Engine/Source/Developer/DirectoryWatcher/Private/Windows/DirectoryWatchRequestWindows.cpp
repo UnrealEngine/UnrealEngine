@@ -172,15 +172,22 @@ void FDirectoryWatchRequestWindows::ProcessPendingNotifications()
 	// Trigger all listening delegates with the files that have changed
 	if ( FileChanges.Num() > 0 )
 	{
-		for (int32 DelegateIdx = 0; DelegateIdx < Delegates.Num(); ++DelegateIdx)
+		// Iterate over a copy, because a delegate can unregister itself or another delegate, which modifies Delegates. The copy
+		// also keeps a delegate alive while it executes.
+		const TArray<IDirectoryWatcher::FDirectoryChanged> DelegatesToNotify = Delegates;
+		for (const IDirectoryWatcher::FDirectoryChanged& Delegate : DelegatesToNotify)
 		{
-			if (Delegates[DelegateIdx].IsBound())
+			// Skip a delegate that was unregistered by one invoked earlier in this loop
+			const FDelegateHandle Handle = Delegate.GetHandle();
+			if (!Delegates.ContainsByPredicate([&Handle](const IDirectoryWatcher::FDirectoryChanged& RegisteredDelegate) { return RegisteredDelegate.GetHandle() == Handle; }))
 			{
-				Delegates[DelegateIdx].Execute(FileChanges);
+				continue;
 			}
-			else
+
+			// ExecuteIfBound keeps a thread-safe shared pointer target alive for the call, which IsBound then Execute would not
+			if (!Delegate.ExecuteIfBound(FileChanges))
 			{
-				Delegates.RemoveAt(DelegateIdx--);
+				RemoveDelegate(Handle);
 			}
 		}
 
