@@ -10,6 +10,7 @@
 // defines, or the members below vanish while the .cpp still defines them.
 #include "Debugging/SlateDebugging.h"
 #include "Delegates/Delegate.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "WFCoreTypes.h"
@@ -43,12 +44,27 @@ namespace UE::WidgetFinder::Private
 	};
 
 	/**
+	 * Record states that can change with no invalidation event, so the cache compares them against the live
+	 * widget instead. SWidget registers EnabledState and Hovered with EInvalidateWidgetReason::None (most widgets
+	 * keep that), and a subtree leaving the visible tree fires nothing.
+	 */
+	enum class ESilentState : uint8
+	{
+		None = 0,
+		Enabled = 1 << 0,
+		Hovered = 1 << 1,
+		/** Needs the root walk, so only the reconcile sweep reads it live, never the paint hook. */
+		Detached = 1 << 2,
+	};
+	ENUM_CLASS_FLAGS(ESilentState);
+
+	/**
 	 * Keeps the store a self-updating mirror of the live Slate tree. Game thread only.
 	 *
 	 * Rather than re-walk the tree every tick, it primes once on Start, from the flat widget registry where
 	 * available and else a window walk, then listens to FSlateCoreDelegates invalidation and paint events to
 	 * re-extract only what changed. A slow-cadence reconcile picks up arranged widgets that fell quiet,
-	 * refreshes each row's `detached` state, and prunes rows for destroyed widgets.
+	 * refreshes each row's silent states (`detached`, `enabled`, `hovered`), and prunes rows for destroyed widgets.
 	 *
 	 * The store admits every widget arranged at least once, never the pooled never-laid-out population, and
 	 * never drops an arranged widget merely for detaching. Extraction and writes batch on a throttled ticker.
@@ -122,13 +138,8 @@ namespace UE::WidgetFinder::Private
 		{
 			/** Invalid marks an ignored widget, which owns no row. */
 			FWidgetId Id;
-			/** Last extracted, so ReconcileSilentState spots a flip without a store read. */
-			bool bDetached = false;
-			/**
-			 * Last extracted. SetEnabled sends no invalidation (EnabledState uses EInvalidateWidgetReason::None),
-			 * so the paint hook and ReconcileSilentState compare against this.
-			 */
-			bool bEnabled = false;
+			/** Last extracted, so the paint hook and ReconcileSilentState spot a flip without a store read. */
+			ESilentState SilentState = ESilentState::None;
 			/** Liveness witness: the map's raw-pointer keys dangle, and the allocator reuses addresses. */
 			TWeakPtr<const SWidget> Widget;
 		};
@@ -151,9 +162,9 @@ namespace UE::WidgetFinder::Private
 		bool PruneDead();
 
 		/**
-		 * Keep each row's stored `detached` and `enabled` state current. No event reports a widget leaving the
-		 * visible tree (an inactive dock tab, a tooltip parked in a hidden window), a same-id reattach, or
-		 * SetEnabled on a widget that does not paint, so this sweep re-enqueues whatever flipped since extraction.
+		 * Keep each row's stored silent states current. No event reports a widget leaving the visible tree (an
+		 * inactive dock tab, a tooltip parked in a hidden window), a same-id reattach, or an enabled or hovered
+		 * change on a widget that does not paint, so this sweep re-enqueues whatever flipped since extraction.
 		 * Enqueue-only, since ProcessDirty owns the writes, so the result must not feed the flush broadcast.
 		 */
 		bool ReconcileSilentState();
@@ -186,6 +197,15 @@ namespace UE::WidgetFinder::Private
 		 * would re-enqueue every widget forever.
 		 */
 		static const SWidget* FindRoot(const SWidget& Widget, TMap<const SWidget*, const SWidget*>& Memo);
+
+		/**
+		 * The silent states readable off the widget alone, every bit but Detached. ExtractRecord stores exactly
+		 * these reads, so the paint hook and the sweep never disagree with a fresh extraction.
+		 */
+		static ESilentState ReadWidgetSilentState(const SWidget& Widget);
+
+		/** The silent states a record stored, to compare against later live reads. */
+		static ESilentState GetSilentState(const FRecord& Record);
 
 #if WITH_SLATE_DEBUGGING
 		/**
