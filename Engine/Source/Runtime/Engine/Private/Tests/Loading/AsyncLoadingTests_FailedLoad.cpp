@@ -57,7 +57,9 @@ bool FLoadingTests_FailedLoad_ClosesPackageFile::RunTest(const FString& Paramete
 	{
 		return false;
 	}
-	AddExpectedError(TEXT("The summary for the package"), EAutomationExpectedErrorFlags::Contains, 2);
+	// The error is reported through the LoadErrors message log, which discards a message it has already shown. It only reaches
+	// the output log the first time this test runs in a process, so accept it without requiring it.
+	AddExpectedError(TEXT("The summary for the package"), EAutomationExpectedErrorFlags::Contains, -1);
 
 	// Through the async loader
 	LoadPackage(nullptr, FLoadingTestsScope::PackagePath1, LOAD_None);
