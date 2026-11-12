@@ -128,8 +128,8 @@ namespace Chaos
 		~FSimModuleTree()
 		{
 			SimBlackboard.Reset();
-			TArray<int> RootNodes;
-			GetRootNodes(RootNodes);
+			FRootNodeArray RootNodes;
+			GatherRootNodes(RootNodes);
 			for(int RootNode : RootNodes)
 			{
 				DeleteNodesBelow(RootNode);
@@ -138,8 +138,8 @@ namespace Chaos
 
 		void Reset()
 		{
-			TArray<int> RootNodes;
-			GetRootNodes(RootNodes);
+			FRootNodeArray RootNodes;
+			GatherRootNodes(RootNodes);
 			for (int RootNode : RootNodes)
 			{
 				DeleteNodesBelow(RootNode);
@@ -285,6 +285,26 @@ namespace Chaos
 		ESimTreeProcessingOrder SimTreeProcessingOrder;
 
 		TUniquePtr<FVehicleBlackboard> SimBlackboard;
+
+	private:
+		/** Sized for a whole tree, so gathering root nodes never allocates */
+		using FRootNodeArray = TArray<int, TInlineAllocator<32>>;
+
+		void SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, TConstArrayView<int> RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle);
+
+		// never assume the root bone is always index 0
+		template <typename AllocatorType>
+		void GatherRootNodes(TArray<int, AllocatorType>& RootNodesOut) const
+		{
+			RootNodesOut.Reset();
+			for (int Index = 0; Index < SimulationModuleTree.Num(); ++Index)
+			{
+				if (SimulationModuleTree[Index].SimModule != nullptr && SimulationModuleTree[Index].Parent == FSimModuleNode::INVALID_IDX)
+				{
+					RootNodesOut.Add(Index);
+				}
+			}
+		}
 	};
 
 

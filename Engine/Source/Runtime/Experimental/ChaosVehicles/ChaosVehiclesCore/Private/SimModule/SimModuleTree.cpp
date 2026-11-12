@@ -236,8 +236,8 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxy
 
 		if (SimTreeProcessingOrder != ESimTreeProcessingOrder::ManualOverride)
 		{
-			TArray<int> RootNodes;
-			GetRootNodes(RootNodes);
+			FRootNodeArray RootNodes;
+			GatherRootNodes(RootNodes);
 
 			if (SimTreeProcessingOrder == ESimTreeProcessingOrder::LeafFirstBFS)
 			{
@@ -258,8 +258,8 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxy
 
 void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy)
 {
-	TArray<int> RootNodes;
-	GetRootNodes(RootNodes);
+	FRootNodeArray RootNodes;
+	GatherRootNodes(RootNodes);
 	for (int RootIndex : RootNodes)
 	{
 		OnContactModificationInternal(RootIndex, Modifier, PhysicsProxy);
@@ -268,8 +268,8 @@ void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, 
 
 void FSimModuleTree::PostSolve(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle)
 {
-	TArray<int> RootNodes;
-	GetRootNodes(RootNodes);
+	FRootNodeArray RootNodes;
+	GatherRootNodes(RootNodes);
 	for (int RootIndex : RootNodes)
 	{
 		OnPostSolveInternal(DeltaTime, Inputs, RootIndex, PhysicsProxy, RootParticle);
@@ -348,6 +348,11 @@ void FSimModuleTree::UpdateClusterUnionTransformsIfRequired(IPhysicsProxyBase* P
 }
 
 void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
+{
+	SimulateNodeBFS(DeltaTime, Inputs, TConstArrayView<int>(RootNodes), PhysicsProxy, ParticleHandle);
+}
+
+void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, TConstArrayView<int> RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
 {
 	TQueue<int> Queue;
 	TArray<int> Stack;
@@ -443,16 +448,7 @@ void FSimModuleTree::DeleteNodesBelow(int AtIndex)
 
 void FSimModuleTree::GetRootNodes(TArray<int>& RootNodesOut)
 {
-	RootNodesOut.Empty();
-
-	// never assume the root bone is always index 0
-	for (int i = 0; i < SimulationModuleTree.Num(); i++)
-	{
-		if (SimulationModuleTree[i].SimModule != nullptr && SimulationModuleTree[i].Parent == FSimModuleNode::INVALID_IDX)
-		{
-			RootNodesOut.Add(i);
-		}
-	}
+	GatherRootNodes(RootNodesOut);
 }
 
 void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake)
@@ -495,7 +491,12 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 
 	if (RootParticle)
 	{
+		// BodyTransform has unit scale, so the NoScale inverse is exact and skips the scale reciprocal
 		const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
+		const Chaos::FVec3 BodyX = RootParticle->GetX();
+		const Chaos::FVec3 BodyV = RootParticle->GetV();
+		const Chaos::FVec3 BodyW = RootParticle->GetW();
+		const FVector BodyLocalAngular = BodyTransform.InverseTransformVectorNoScale(BodyW);
 
 		// capture the velocities at the start of each sim iteration
 		for (int i = 0; i < SimulationModuleTree.Num(); i++)
@@ -504,40 +505,33 @@ void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chao
 			{
 				if (Module->IsBehaviourType(eSimModuleTypeFlags::Velocity))
 				{
-					Chaos::FPBDRigidParticleHandle* Particle = RootParticle;
-					if (Particle)
+					const FTransform& OffsetTransform = Module->GetComponentTransform();
+					FVector LocalPos = Module->GetParentRelativeTransform().GetLocation();
+					FVector WorldLocation = BodyTransform.TransformPosition(LocalPos);
+					const Chaos::FVec3 Arm = WorldLocation - BodyX;
+
+					// Take surface velocity into account
+					Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
+					FVector GroundVel = FVector::ZeroVector;
+					if (FWheelBaseInterface* Wheel = Module->Cast<FWheelBaseInterface>())
 					{
-						const FTransform& OffsetTransform = Module->GetComponentTransform();
-						FVector LocalPos = Module->GetParentRelativeTransform().GetLocation();
-						FVector WorldLocation = BodyTransform.TransformPosition(LocalPos);
-						const Chaos::FVec3 Arm = WorldLocation - Particle->GetX();
-
-						// Take surface velocity into account
-						Chaos::FPBDRigidParticleHandle* GroundParticle = nullptr;
-						FVector GroundVel = FVector::ZeroVector;
-						if (FWheelBaseInterface* Wheel = Module->Cast<FWheelBaseInterface>())
+						GroundParticle = Wheel->GetGroundBody();
+						if (GroundParticle && GroundParticle != RootParticle)
 						{
-							GroundParticle = Wheel->GetGroundBody();
-							if (GroundParticle && GroundParticle != RootParticle)
-							{
-								const Chaos::FVec3 GroundArm = WorldLocation - GroundParticle->GetX();
-								GroundVel = GroundParticle->GetV() - Chaos::FVec3::CrossProduct(GroundArm, GroundParticle->GetW());
-							}
+							const Chaos::FVec3 GroundArm = WorldLocation - GroundParticle->GetX();
+							GroundVel = GroundParticle->GetV() - Chaos::FVec3::CrossProduct(GroundArm, GroundParticle->GetW());
 						}
-
-						FVector WorldVelocity = Particle->GetV() - Chaos::FVec3::CrossProduct(Arm, Particle->GetW()) - GroundVel;
-						FVector LocalVelocity = OffsetTransform.InverseTransformVector(BodyTransform.InverseTransformVector(WorldVelocity));
-
-						FVector LocalAngular = BodyTransform.InverseTransformVector(Particle->GetW());
-						LocalAngular = Module->GetClusteredTransform().InverseTransformVector(LocalAngular);
-
-						Module->SetLocalLinearVelocity(LocalVelocity);
-						Module->SetLocalAngularVelocity(LocalAngular);
-
-						//Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(WorldLocation, WorldLocation + WorldVelocity, FColor::White, false, -1.f, 0, 5.f);
-
 					}
 
+					FVector WorldVelocity = BodyV - Chaos::FVec3::CrossProduct(Arm, BodyW) - GroundVel;
+					FVector LocalVelocity = OffsetTransform.InverseTransformVector(BodyTransform.InverseTransformVectorNoScale(WorldVelocity));
+
+					FVector LocalAngular = Module->GetClusteredTransform().InverseTransformVector(BodyLocalAngular);
+
+					Module->SetLocalLinearVelocity(LocalVelocity);
+					Module->SetLocalAngularVelocity(LocalAngular);
+
+					//Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(WorldLocation, WorldLocation + WorldVelocity, FColor::White, false, -1.f, 0, 5.f);
 				}
 			}
 		}
