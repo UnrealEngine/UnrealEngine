@@ -5585,15 +5585,27 @@ void FLinkerLoad::Preload( UObject* Object )
 	//check(IsValidLowLevel());
 	check(Object);
 
-	// This is important to take the lock before checking the RF_NeedLoad flag in case
-	// Preload is called on the same objects from 2 different threads, one might see the RF_NeedLoad and remove it
-	// before the other, making one thread return from Preload before the object is fully serialized.
-	UE::TUniqueLock UniqueLock(Mutex);
-
-	// Preload the object if necessary.
-	if (Object->HasAnyFlags(RF_NeedLoad))
+	// A cleared RF_NeedLoad doesn't mean the object is ready: the linker that owns the object clears the flag before serializing
+	// it and only sets RF_LoadCompleted once it is done. Only skip objects known to have nothing left to load: the ones a linker
+	// finished serializing, and native objects, which never have a linker. Everything else has to be checked under the mutex of
+	// the linker that owns the object, since that is the mutex held while the object is serialized.
+	const EObjectFlags ObjectFlags = Object->GetFlags(std::memory_order_acquire);
+	if ((ObjectFlags & RF_NeedLoad) == 0
+		&& ((ObjectFlags & RF_LoadCompleted) != 0 || Object->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn)))
 	{
-		if (Object->GetLinker() == this)
+		return;
+	}
+
+	FLinkerLoad* const Linker = Object->GetLinker();
+	if (Linker == this)
+	{
+		// This is important to take the lock before checking the RF_NeedLoad flag in case
+		// Preload is called on the same objects from 2 different threads, one might see the RF_NeedLoad and remove it
+		// before the other, making one thread return from Preload before the object is fully serialized.
+		UE::TUniqueLock UniqueLock(Mutex);
+
+		// Preload the object if necessary.
+		if (Object->HasAnyFlags(RF_NeedLoad))
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerLoad::Preload);
 #if LOADTIMEPROFILERTRACE_ENABLED
@@ -6008,17 +6020,23 @@ void FLinkerLoad::Preload( UObject* Object )
 				}
 			}
 		}
-		else if (FLinkerLoad* Linker = Object->GetLinker())
-		{
+	}
+	else if (Linker)
+	{
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-			// We need to take the lock before changing the flags
-			UE::TUniqueLock UniqueLockInner(Linker->Mutex);
-			uint32 const DeferredLoadFlag = (LoadFlags & LOAD_DeferDependencyLoads);
-			TGuardValue<uint32> LoadFlagsGuard(Linker->LoadFlags, Linker->LoadFlags | DeferredLoadFlag);
-#endif
-			// Send to the object's linker.
-			Linker->Preload(Object);
+		uint32 DeferredLoadFlag = 0;
+		{
+			// Our LoadFlags are protected by our own mutex, which this call lets go of before it waits on the other linker.
+			UE::TUniqueLock UniqueLock(Mutex);
+			DeferredLoadFlag = (LoadFlags & LOAD_DeferDependencyLoads);
 		}
+
+		// We need to take the lock before changing the flags
+		UE::TUniqueLock UniqueLockInner(Linker->Mutex);
+		TGuardValue<uint32> LoadFlagsGuard(Linker->LoadFlags, Linker->LoadFlags | DeferredLoadFlag);
+#endif
+		// Send to the object's linker.
+		Linker->Preload(Object);
 	}
 }
 
