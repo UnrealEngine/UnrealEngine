@@ -109,8 +109,6 @@ namespace UE
 	public abstract class NetworkingNodeBase<TConfigClass> : UnrealTestNode<TConfigClass>
 	where TConfigClass : UnrealGame.UnrealTestConfig, new()
 	{
-		private DateTime LastAutomationEntryTime = DateTime.MinValue;
-
 		public NetworkingNodeBase(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{

@@ -268,14 +268,6 @@ namespace Gauntlet
 			} while (LogFile == null && Attempts < 10);
 		}
 
-		static void Flush()
-		{
-			if (LogFile != null)
-			{
-				LogFile.Flush();
-			}
-		}
-
 		public static void SuspendECErrorParsing()
 		{
 			if (ECSuspendCount++ == 0)
@@ -306,29 +298,6 @@ namespace Gauntlet
 		public static void ResumeSanitization()
 		{
 			--SanitizationSuspendCount;
-		}
-
-
-
-		/// <summary>
-		/// Santi
-		/// </summary>
-		/// <param name="Input"></param>
-		/// <param name="Sanitize"></param>
-		/// <returns></returns>
-		static private string SanitizeInput(string Input, string[] Sanitize)
-		{
-			foreach (string San in Sanitize)
-			{
-				string CleanSan = San;
-				if (San.Length > 1)
-				{
-					CleanSan.Insert(San.Length - 1, "-");
-				}
-				Input = Regex.Replace(Input, "Warning", CleanSan, RegexOptions.IgnoreCase);
-			}
-
-			return Input;
 		}
 
 		/// <summary>
@@ -629,27 +598,6 @@ namespace Gauntlet
 
 	public class Hasher
 	{
-		public static string ComputeHash(string Input)
-		{
-			if (string.IsNullOrEmpty(Input))
-			{
-				return "0";
-			}
-
-			HashAlgorithm Hasher = MD5.Create();  //or use SHA256.Create();
-
-			byte[] Hash = Hasher.ComputeHash(Encoding.UTF8.GetBytes(Input));
-
-			string HashString = "";
-
-			foreach (byte b in Hash)
-			{
-				HashString += (b.ToString("X2"));
-			}
-
-			return HashString;
-		}
-
 		public static string ComputeHash(string Input, HashAlgorithm Algo, int MaxLength = 0)
 		{
 			if (string.IsNullOrEmpty(Input))
@@ -913,26 +861,6 @@ namespace Gauntlet
 				foreach (var Name in TestNames)
 				{
 					Tests.Add(ConstructTest<TestType, ParamType>(Name, Arg, Namespaces));
-				}
-
-				return Tests;
-			}
-
-			/// <summary>
-			/// Constructs by name a list of tests of type "TestType" that take no construction params
-			/// </summary>
-			/// <typeparam name="TestType"></typeparam>
-			/// <param name="TestNames"></param>
-			/// <param name="Namespaces"></param>
-			/// <returns></returns>
-			public static IEnumerable<TestType> ConstructTests<TestType>(IEnumerable<string> TestNames, IEnumerable<string> Namespaces)
-					where TestType : class
-			{
-				List<TestType> Tests = new List<TestType>();
-
-				foreach (var Name in TestNames)
-				{
-					Tests.Add(ConstructTest<TestType, object>(Name, null, Namespaces));
 				}
 
 				return Tests;
@@ -1926,38 +1854,6 @@ namespace Gauntlet
 				return SaveImagesAsAnimatedWebP(Files.Select(F => F.FullName), OutPath);
 			}
 
-			/// <summary>
-			/// Shrinks the .jpg, .jpeg and .png files directly in a directory to the given width, in place, keeping their
-			/// aspect ratio. BMPs are left alone, since they can be read but not written.
-			/// </summary>
-			public static bool ResizeImages(string InDirectory, uint MaxWidth)
-			{
-				var Files = GetSupportedFilesAtPath(InDirectory).Where(F => !F.Extension.Equals(".bmp", StringComparison.OrdinalIgnoreCase));
-
-				if (Files.Count() == 0)
-				{
-					Log.Verbose("Could not find files at {0} to resize", InDirectory);
-					return false;
-				}
-
-				Log.Verbose("Reizing {0} files at {1} to have a max width of {2}", Files.Count(), InDirectory, MaxWidth);
-
-				try
-				{
-					foreach (FileInfo File in Files)
-					{
-						ImageUtils.ResizeImageToMaxWidth(File.FullName, (int)MaxWidth);
-					}
-				}
-				catch (System.Exception Ex)
-				{
-					Log.Warning("ResizeImages failed: {0}", Ex);
-					return false;
-				}
-
-				return true;
-			}
-
 
 			/// <summary>
 			/// Rewrites the image files directly in a directory in the format OutExtension selects.
@@ -2219,41 +2115,12 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Write output log from IAppInstance if related instance log size is under size limit.
-		/// </summary>
-		/// <param name="AppInstance"></param>
-		/// <param name="FilePath"></param>
-		/// <param name="Commandline"></param>
-		/// <returns></returns>
-		static public bool WriteOutputLog(IAppInstance AppInstance, string FilePath, string Commandline)
-		{
-			CheckProcessLogReachedSizeLimit(AppInstance);
-			StreamWriter Writer = CreateWriterForProcessLog(FilePath, Commandline);
-			Writer.Write(AppInstance.StdOut);
-			Writer.Close();
-			return true;
-		}
-
-		/// <summary>
 		/// Get log size limit for log file in bytes. Return 0 if -NoMaxLogSize is used. 
 		/// </summary>
 		/// <returns></returns>
 		static public long GetProcessLogSizeLimit()
 		{
 			return Globals.Params.ParseParam("NoMaxLogSize") ? 0 : 1024 * 1024 * 1024;
-		}
-
-		static public void CheckProcessLogReachedSizeLimit(IAppInstance AppInstance)
-		{
-			long MaxLogSize = GetProcessLogSizeLimit();
-			if (MaxLogSize > 0)
-			{
-				long LogSize = AppInstance.StdOut.Length * sizeof(char);
-				if (LogSize > MaxLogSize)
-				{
-					throw new AutomationException("Log reached 1Gb size limit.");
-				}
-			}
 		}
 
 		/// <summary>

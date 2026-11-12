@@ -94,11 +94,6 @@ namespace Gauntlet
 		{
 			return Type == UnrealTargetRole.CookedEditor;
 		}
-
-		public static bool RunsLocally(this UnrealTargetRole Type)
-		{
-			return UsesEditor(Type) || IsServer(Type) || Type == UnrealTargetRole.CookedEditor;
-		}
 	}
 
 	/// <summary>
@@ -106,17 +101,6 @@ namespace Gauntlet
 	/// </summary>
 	public static class UnrealHelpers
 	{
-		public static UnrealTargetPlatform GetPlatformFromString(string PlatformName)
-		{
-			UnrealTargetPlatform UnrealPlatform;
-			if (UnrealTargetPlatform.TryParse(PlatformName, out UnrealPlatform))
-            {
-	            return UnrealPlatform;
-            }
-			
-			throw new AutomationException("Unable convert platform {0} into a valid Unreal Platform", PlatformName);
-		}
-
 		/// <summary>
 		/// Given a platform and a client/server flag, returns the name Unreal refers to it as. E.g. "WindowsClient", "LinuxServer".
 		/// </summary>

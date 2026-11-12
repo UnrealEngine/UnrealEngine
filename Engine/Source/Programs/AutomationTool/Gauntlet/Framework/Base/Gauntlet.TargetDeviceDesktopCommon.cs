@@ -80,11 +80,6 @@ namespace Gauntlet
 		[AutoParam]
 		public string InstallRoot { get; protected set; }
 
-		/// <summary>
-		/// Cached reference to the install on this device. Used to maintain a soft handle to desktop artifact directories for cleanup
-		/// </summary>
-		protected IAppInstall InstallCache;
-
 		protected Dictionary<EIntendedBaseCopyDirectory, string> LocalDirectoryMappings { get; set; }
 
 		public TargetDeviceDesktopCommon(string InName, string InCacheDir)
@@ -410,32 +405,6 @@ namespace Gauntlet
 		public virtual IAppInstance Run()
 		{
 			return Device.Run(this);
-		}
-
-		/// <summary>
-		/// Obsolete! Will be removed in a future release.
-		/// Use ITargetDevice.CleanArtifacts instead
-		/// </summary>
-		public virtual void CleanDeviceArtifacts()
-		{
-			Device.CleanArtifacts();
-		}
-
-		/// <summary>
-		/// Obsolete! Will be removed in a future release.
-		/// Use ITargetDevice.CleanArtifacts instead
-		/// </summary>
-		public virtual bool ForceCleanDeviceArtifacts()
-		{
-			try
-			{
-				Device.CleanArtifacts();
-				return true;
-			}
-			catch
-			{
-				return false;
-			}
 		}
 
 		public virtual void SetDefaultCommandLineArguments(UnrealAppConfig AppConfig, CommandUtils.ERunOptions InRunOptions, string BuildDir)

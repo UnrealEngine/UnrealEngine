@@ -225,16 +225,6 @@ namespace Gauntlet
 		public abstract void AddEvent(EventType Type, string Message, params object[] Args);
 
 		/// <summary>
-		/// Add Error event with optional formatting inputs to report
-		/// </summary>
-		/// <param name="Message"></param>
-		/// <param name="Args"></param>
-		public void AddError(string Message, params object[] Args)
-		{
-			AddEvent(EventType.Error, Message, Args);
-		}
-
-		/// <summary>
 		/// Add Warning event with optional formatting inputs to report
 		/// </summary>
 		/// <param name="Message"></param>
@@ -242,16 +232,6 @@ namespace Gauntlet
 		public void AddWarning(string Message, params object[] Args)
 		{
 			AddEvent(EventType.Warning, Message, Args);
-		}
-
-		/// <summary>
-		/// Add Info event with optional formatting inputs to report
-		/// </summary>
-		/// <param name="Message"></param>
-		/// <param name="Args"></param>
-		public void AddInfo(string Message, params object[] Args)
-		{
-			AddEvent(EventType.Info, Message, Args);
 		}
 
 		/// <summary>

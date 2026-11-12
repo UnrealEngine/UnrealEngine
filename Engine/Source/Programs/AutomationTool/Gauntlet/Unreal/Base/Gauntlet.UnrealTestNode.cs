@@ -2910,55 +2910,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Returns a hash that represents the results of a role. Should be 0 if no fatal errors or ensures
-		/// </summary>
-		/// <param name="InResult"></param>
-		/// <returns></returns>
-		protected virtual string GetRoleResultHash(UnrealRoleResult InResult)
-		{
-			const int MaxCallstackLines = 10;
-
-			UnrealLog LogSummary = InResult.LogSummary;
-
-			string TotalString = "";
-
-			//Func<int, string> ComputeHash = (string Str) => { return Hasher.ComputeHash(Encoding.UTF8.GetBytes(Str)); };
-
-			if (LogSummary.FatalError != null)
-			{
-				TotalString += string.Join("\n", LogSummary.FatalError.Callstack.Take(MaxCallstackLines));
-				TotalString += "\n";
-			}
-
-			foreach (var Ensure in LogSummary.Ensures)
-			{
-				TotalString += string.Join("\n", Ensure.Callstack.Take(MaxCallstackLines));
-				TotalString += "\n";
-			}
-
-			string Hash = Hasher.ComputeHash(TotalString);
-
-			return Hash;
-		}
-
-		/// <summary>
-		/// Returns a hash that represents the failure results of this test. If the test failed this should be an empty string
-		/// </summary>
-		/// <returns></returns>
-		protected virtual string GetTestResultHash()
-		{
-			IEnumerable<string> RoleHashes = RoleResults.Select(R => GetRoleResultHash(R)).OrderBy(S => S);
-
-			RoleHashes = RoleHashes.Where(S => S.Length > 0 && S != "0");
-
-			string Combined = string.Join("\n", RoleHashes);
-
-			string CombinedHash = Hasher.ComputeHash(Combined);
-
-			return CombinedHash;
-		}
-
-		/// <summary>
 		/// Deprecated
 		/// </summary>
 		/// <param name="InRoleResult"></param>
@@ -2966,13 +2917,6 @@ namespace Gauntlet
 		protected virtual string GetFormattedRoleSummary(UnrealRoleResult InRoleResult)
 		{
 			return "";
-		}
-
-		protected struct DecomposedAssert
-		{
-			public EventId EventType;
-			public string Message;
-			public object[] FormatArguments;
 		}
 
 		/// <summary>

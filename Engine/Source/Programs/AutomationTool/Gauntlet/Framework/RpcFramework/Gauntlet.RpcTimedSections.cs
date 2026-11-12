@@ -213,52 +213,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Returns information about Finished Sections with their Depth and Duration, or about 
-		/// Active Sections if any section was not completed in formatted and readable view.
-		/// Can be used as part of test run report
-		/// </summary>
-		/// <returns></returns>
-		public string GetFormattedSummary()
-		{
-			StringBuilder SB = new();
-
-			if (ActiveSections.Count > 0)
-			{
-				// If we still have active sections, then the test didn't finish.
-				// Leave some breadcrumbs to make it easy to see where we stopped.
-				SB.AppendLine("## Active sections:");
-				int Depth = 0;
-				foreach (var Section in ActiveSections.Reverse())
-				{
-					SB.AppendLine(new string('=', Depth) + $"> {Section.SectionName}");
-					Depth += 1;
-				}
-				SB.AppendLine();
-			}
-			else
-			{
-				// Otherwise, we have finished the run and should print out some nice timings.
-				SB.AppendLine("## Finished sections:");
-				int NumSectionsWritten = 0;
-				foreach (var Section in FinishedSections.OrderBy(data => data.Value.StartOffsetSec))
-				{
-					if (Section.Value.DurationInSeconds > 0)
-					{
-						NumSectionsWritten++;
-						SB.AppendLine(new string('=', Section.Value.Depth) + $"> {Section.Value.SectionName} ({Section.Value.DurationInSeconds:0.00}s)");
-					}
-				}
-				if (NumSectionsWritten == 0)
-				{
-					SB.AppendLine("(no sections finished, this run likely crashed very early)");
-				}
-				SB.AppendLine();
-			}
-
-			return SB.ToString();
-		}
-
-		/// <summary>
 		/// Returns all gathered information about finished sections.
 		/// The code between the stopwatch start point and the first section start is considered a "Boot" section.
 		/// </summary>

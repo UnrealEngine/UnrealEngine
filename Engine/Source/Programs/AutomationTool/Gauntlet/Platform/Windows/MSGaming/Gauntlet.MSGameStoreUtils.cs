@@ -55,25 +55,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Given a package family name (ElementalDemo_z844xmwvfmpty) returns all AUMIDs
-		/// </summary>
-		/// <param name="PackageFamilyName"></param>
-		/// <returns></returns>
-		public static IEnumerable<string> GetAUMIDsForInstalledPackage(string PackageFamilyName)
-		{
-			IEnumerable<GDKInstalledApp> Apps = GetInstalledApplicationsDetail()
-				.Where( App => App.GameConfig.PackageFamilyName == PackageFamilyName );
-
-			foreach( GDKInstalledApp App in Apps.Where( App => App.GameConfig.AUMIDs != null) )
-			{
-				foreach (string AUMID in App.GameConfig.AUMIDs)
-				{
-					yield return AUMID;
-				}
-			}
-		}
-
-		/// <summary>
 		/// Returns a collection of installed applications
 		/// </summary>
 		public static IEnumerable<GDKInstalledApp> GetInstalledApplicationsDetail()
@@ -158,26 +139,6 @@ namespace Gauntlet
 					Log.Warning($"encountered a package that Gauntlet does not know how to remove: {PackageData.PackageFullName}");
 				}
 			}
-		}
-
-
-		/// <summary>
-		/// Given an IdentityName (ElementalDemo_z844xmwvfmpty) and target configuration, returns the best matched AUMID (ElementalDemo_z844xmwvfmpty!AppElementalDemoTest)
-		/// </summary>
-		/// <param name="PackageFamilyName"></param>
-		/// <param name="Configuration"></param>
-		/// <returns></returns>
-		public static string GetAUMIDForInstalledPackage( string PackageFamilyName, UnrealTargetConfiguration Configuration )
-		{
-			// Get the AUMID from the Identity names and registered app on the PC
-			IEnumerable<string> AUMIDs = GetAUMIDsForInstalledPackage(PackageFamilyName);
-			if (!AUMIDs.Any())
-			{
-				throw new AutomationException($"Could not find any AUMIDs in package {PackageFamilyName}");
-			}
-
-			// Packages can contain multiple binaries, so find one that matches our config
-			return GDKGameConfigInfo.GetAUMIDForConfiguration(AUMIDs, Configuration);
 		}
 
 		/// <summary>

@@ -351,13 +351,6 @@ namespace Gauntlet
 			{
 				return TestDetailed;
 			}
-			/// <summary>
-			/// Set the underlying TestResultDetailed
-			/// </summary>
-			public void SetTestResultDetailed(TestResultDetailed InTestResultDetailed)
-			{
-				TestDetailed = InTestResultDetailed;
-			}
 		}
 
 		/// <summary>
@@ -1600,16 +1593,6 @@ namespace Gauntlet
 			}
 
 			/// <summary>
-			/// Return the device associated with the Key
-			/// </summary>
-			/// <param name="Key"></param>
-			/// <returns></returns>
-			public virtual TestDevice? GetDevice(string Key)
-			{
-				return Data.devices.GetValueOrDefault(Key);
-			}
-
-			/// <summary>
 			/// Return all the devices associated with the report
 			/// </summary>
 			/// <returns></returns>
@@ -1655,49 +1638,6 @@ namespace Gauntlet
 			public virtual TestPhase? GetPhase(string Key)
 			{
 				return Data.phases.FirstOrDefault(P => P.key == Key);
-			}
-
-			/// <summary>
-			/// Set the current session phase with the phase associated with Key 
-			/// </summary>
-			/// <param name="Key"></param>
-			/// <exception cref="AutomationException"></exception>
-			public virtual void SetCurrentPhase(string Key)
-			{
-				TestPhase? Phase = GetPhase(Key);
-				if (Phase == null)
-				{
-					throw new AutomationException("Could not find Phase '{0}'", Key);
-				}
-				CurrentPhase = Phase;
-			}
-
-			/// <summary>
-			/// Set the current session phase with the input phase (and attach that phase the session with not already)
-			/// </summary>
-			/// <param name="InPhase"></param>
-			public virtual void SetCurrentPhase(TestPhase InPhase)
-			{
-				InPhase.AttachToSession(Data);
-				CurrentPhase = InPhase;
-			}
-
-			/// <summary>
-			/// Attach the input phase to the test session
-			/// </summary>
-			/// <param name="InPhase"></param>
-			public virtual void AttachPhase(TestPhase InPhase)
-			{
-				InPhase.AttachToSession(Data);
-			}
-
-			/// <summary>
-			/// Get the current session phase 
-			/// </summary>
-			/// <returns></returns>
-			public virtual TestPhase? GetCurrentPhase()
-			{
-				return CurrentPhase;
 			}
 
 			/// <summary>
@@ -1974,15 +1914,6 @@ namespace Gauntlet
 						AddInfo("The image reference can be updated by pointing the Screen Comparison tab from the Test Automation window to the artifacts from this test.");
 					}
 				}
-			}
-
-			/// <summary>
-			/// Attached the input LogEvent to the stream to current event stream
-			/// </summary>
-			/// <param name="Event"></param>
-			public virtual void AddEvent(LogEvent Event)
-			{
-				GetEventStream().AddEvent(Event);
 			}
 
 			/// <summary>

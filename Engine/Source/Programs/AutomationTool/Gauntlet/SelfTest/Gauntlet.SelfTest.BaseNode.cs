@@ -93,11 +93,6 @@ namespace Gauntlet.SelfTest
 				string.Format("RunUAT {0} -Test={1} ", LaunchingBuildCommand, GetType());
 			return CommandToRunLocally;
 		}
-
-		public virtual ITestNode[] GetSubTests()
-		{
-			return new ITestNode[0];
-		}
 		
 		public bool RestartTest()
 		{

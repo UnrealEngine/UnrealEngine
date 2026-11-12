@@ -113,22 +113,6 @@ namespace Gauntlet
 			}
 
 			/// <summary>
-			/// Format the entry as it would have appeared in the log (with the UTC timestamp).
-			/// </summary>
-			/// <returns></returns>
-			public string ToStringWithUtcTimestamp()
-			{
-				if (Timestamp.HasValue)
-				{
-					return string.Format("[{0}]{1}", Timestamp.Value.ToString("yyyy.MM.dd-HH.mm.ss:fff"), ToString());
-				}
-				else
-				{
-					return ToString();
-				}
-			}
-
-			/// <summary>
 			/// Format the entry without Log level but with log channel
 			/// </summary>
 			/// <returns></returns>
@@ -601,15 +585,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Return the LogEvent instances that match the Editor busy channels
-		/// </summary>
-		/// <returns></returns>
-		public IEnumerable<UnrealLog.LogEntry> GetEventsFromEditorBusyChannels()
-		{
-			return InternalGetEventsFromChannels(UnrealLog.EditorBusyChannels, false);
-		}
-
-		/// <summary>
 		/// Return the log lines that match the channel names
 		/// </summary>
 		/// <param name="Channels">The names of the channel to match</param>
@@ -802,54 +777,6 @@ namespace Gauntlet
 			return ParsedEntries;
 		}
 
-		public static string SanitizeLogText(string InContent)
-		{
-			StringBuilder ContentBuilder = new StringBuilder();
-
-			for (int BaseIdx = 0; BaseIdx < InContent.Length;)
-			{
-				// Extract the next line
-				int EndIdx = InContent.IndexOf('\n', BaseIdx);
-				if (EndIdx == -1)
-				{
-					break;
-				}
-
-				// Skip over any windows CR-LF line endings
-				int LineEndIdx = EndIdx;
-				if (LineEndIdx > BaseIdx && InContent[LineEndIdx - 1] == '\r')
-				{
-					LineEndIdx--;
-				}
-
-				// Render any JSON log events
-				string Line = InContent.Substring(BaseIdx, LineEndIdx - BaseIdx);
-				try
-				{
-					Line = SanitizeJsonOutputLine(Line, true);
-				}
-				catch
-				{
-					int MinIdx = Math.Max(BaseIdx - 2048, 0);
-					int MaxIdx = Math.Min(BaseIdx + 2048, InContent.Length);
-
-					string[] Context = InContent.Substring(MinIdx, MaxIdx - MinIdx).Split('\n');
-					for (int idx = 1; idx < Context.Length - 1; idx++)
-					{
-						EpicGames.Core.Log.Logger.LogDebug("Context {Idx}: {Line}", idx, Context[idx].TrimEnd());
-					}
-				}
-
-				ContentBuilder.Append(Line);
-				ContentBuilder.Append('\n');
-
-				// Move to the next line
-				BaseIdx = EndIdx + 1;
-			}
-
-			return ContentBuilder.ToString();
-		}
-
 		public static string SanitizeJsonOutputLine(string Line, bool ThrowOnFailure = false)
 		{
 			if (Line.Length > 0 && Line[0] == '{')
@@ -907,18 +834,6 @@ namespace Gauntlet
 		protected IEnumerable<string> GetAllMatchingLines(ILogStreamReader InLogReader, string InPattern, RegexOptions InOptions = RegexOptions.None)
 		{
 			return GetAllMatches(InLogReader, InPattern, InOptions).Select(M => M.Value);
-		}
-
-		/// <summary>
-		/// Returns all lines from the specified content match the specified regex
-		/// </summary>
-		/// <param name="InContent"></param>
-		/// <param name="InPattern"></param>
-		/// <param name="InOptions"></param>
-		/// <returns></returns>
-		protected string[] GetAllMatchingLines(string InContent, string InPattern, RegexOptions InOptions = RegexOptions.None)
-		{
-			return GetAllMatchingLines(new DynamicStringReader(new(() => InContent)), InPattern, InOptions).ToArray();
 		}
 
 		/// <summary>
@@ -1026,17 +941,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Returns all entries from the log that have the specified level
-		/// </summary>
-		/// <param name="InLevel"></param>
-		/// <returns></returns>
-		public IEnumerable<UnrealLog.LogEntry> GetEntriesOfLevel(UnrealLog.LogLevel InLevel)
-		{
-			IEnumerable<UnrealLog.LogEntry> Entries = LogEntries.Where(E => E.Level == InLevel);
-			return Entries;
-		}
-
-		/// <summary>
 		/// Returns all warnings from the log
 		/// </summary>
 		/// <param name="InCategories"></param>
@@ -1081,15 +985,6 @@ namespace Gauntlet
 		public IEnumerable<string> GetLogChannels(IEnumerable<string> Channels, bool ExactMatch = true)
 		{
 			return GetEntriesOfCategories(Channels, ExactMatch).Select(E => E.ToString());
-		}
-
-		/// <summary>
-		/// Returns channels that signify the editor doing stuff
-		/// </summary>
-		/// <returns></returns>
-		public IEnumerable<string> GetEditorBusyChannels()
-		{
-			return GetLogChannels(UnrealLog.EditorBusyChannels, false);
 		}
 
 		/// <summary>

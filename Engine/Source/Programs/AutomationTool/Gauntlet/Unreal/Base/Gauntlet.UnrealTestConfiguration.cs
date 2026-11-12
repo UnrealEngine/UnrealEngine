@@ -262,19 +262,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Checks if a parameter group has a subparameter
-		/// </summary>
-		/// <param name="GroupName">The name of the param group, like "ExecCmds"</param>
-		/// <param name="SubParamName">A component of the group, like "sg.TextureQuality"</param>
-		/// <param name="SubParamDelimeter">Which separator to use when distinguishing the group's sub parameters</param>
-		/// <param name="SubValueDelimeter">Which separator to use when splitting the sub parameter from the corresponding value</param>
-		/// <returns>True if a group parameter exists and contains a matching sub parameter</returns>
-		public bool HasGroupParam(string GroupName, string SubParamName, string SubParamDelimeter = ",", string SubValueDelimeter = " ")
-		{
-			return HasParam(GroupName) && GetGroupParamValues(GroupName, SubParamDelimeter, SubValueDelimeter).ContainsKey(SubParamName);
-		}
-
-		/// <summary>
 		/// Wipe out the entire set of passed in params.
 		/// </summary>
 		public void ClearCommandLine()
@@ -877,20 +864,6 @@ namespace Gauntlet
 			MaxDurationReachedResult = EMaxDurationReachedResult.Failure;
 
 			LogCategoriesForEvents ??= new List<string>();
-		}
-
-		/// <summary>
-		/// Set this test to use dummy, renderless clients.
-		/// </summary>
-		/// <param name="Quantity">Number of dummy clients to spawn.</param>
-		/// <param name="AdditionalCommandLine"></param>
-		public void AddDummyClients(int Quantity, string AdditionalCommandLine = "")
-		{
-			IEnumerable<UnrealTestRole> DummyClientRole = RequireRoles(UnrealTargetRole.Client, UnrealTargetPlatform.Win64, Quantity, ERoleModifier.Dummy);
-			foreach (UnrealTestRole DummyClient in DummyClientRole)
-			{
-				DummyClient.CommandLine += " -nullrhi " + AdditionalCommandLine;
-			}
 		}
 
 		/// <summary>

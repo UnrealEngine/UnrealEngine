@@ -28,22 +28,7 @@ namespace FileLockInfo
 			catch (Exception Ex)
 			{
 				return string.Format("<error retrieving commandline: {0}>", Ex.Message);
-			}			
-		}
-
-		/// <summary>
-		/// Find out what process(es) have a lock on the specified file.
-		/// </summary>
-		/// <param name="path">Path of the file.</param>
-		/// <returns>Processes locking the file</returns>
-		/// <remarks>See also:
-		/// http://msdn.microsoft.com/en-us/library/windows/desktop/aa373661(v=vs.85).aspx
-		/// http://wyupdate.googlecode.com/svn-history/r401/trunk/frmFilesInUse.cs (no copyright in code at time of viewing)
-		/// </remarks>
-		public static List<Process> GetProcessesLockingFile(string path)
-		{
-			string[] resources = { path }; // Just checking on one resource.
-			return GetProcessesLockingFiles(resources);
+			}
 		}
 
 		public static List<Process> GetProcessesLockingFiles(string[] FilePaths)

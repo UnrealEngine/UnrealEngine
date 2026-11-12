@@ -27,14 +27,6 @@ namespace Gauntlet
 			public string BackgroundColor = "#ffffff";
 			public string BorderType = "border:1px solid black;"; 
 			public string TableContents;
-			public void ResetToDefaults()
-			{
-				CellColumnWidth = 1;
-				BackgroundColor = "#ffffff";
-				BorderType = "border:1px solid black;";
-				CenterAlign = true;
-				WithBorder = true;
-			}
 		}
 
 		/// <summary>
@@ -218,18 +210,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		///Insert an H1 Header
-		/// </summary>
-		/// <param name="Text"></param>
-		/// <returns></returns>
-		public HtmlBuilder H1(string Text)
-		{
-			EnsureEndsWithNewLine();
-			SB.AppendFormat("<h1>{0}</h1>", Text);
-			return this;
-		}
-
-		/// <summary>
 		/// Insert an H2 header
 		/// </summary>
 		/// <param name="Text"></param>
@@ -254,29 +234,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Insert an H4 Header
-		/// </summary>
-		/// <param name="Text"></param>
-		/// <returns></returns>
-		public HtmlBuilder H4(string Text)
-		{
-			EnsureEndsWithNewLine();
-			SB.AppendFormat("<h4>{0}</h4>", Text);
-			return this;
-		}
-		/// <summary>
-		/// Insert an H5 header
-		/// </summary>
-		/// <param name="Text"></param>
-		/// <returns></returns>
-		public HtmlBuilder H5(string Text)
-		{
-			EnsureEndsWithNewLine();
-			SB.AppendFormat("<h5>{0}</h5>", Text);
-			return this;
-		}
-
-		/// <summary>
 		/// Insert an ordered (numbered) list
 		/// </summary>
 		/// <param name="Items"></param>
@@ -291,26 +248,6 @@ namespace Gauntlet
 				SB.AppendLine();
 			}
 			SB.Append("</ol>");
-			NewLine();
-
-			return this;
-		}
-
-		/// <summary>
-		/// Insert an unordered (bulleted) list
-		/// </summary>
-		/// <param name="Items"></param>
-		/// <returns></returns>
-		public HtmlBuilder UnorderedList(IEnumerable<string> Items)
-		{
-			EnsureEndsWithNewLine();
-			SB.Append("<ul style=\"list-style-type:disc\">");
-			foreach (string Item in Items)
-			{
-				SB.AppendFormat("<li>{0}</li>", Item);
-				SB.AppendLine();
-			}
-			SB.Append("</ul>");
 			NewLine();
 
 			return this;

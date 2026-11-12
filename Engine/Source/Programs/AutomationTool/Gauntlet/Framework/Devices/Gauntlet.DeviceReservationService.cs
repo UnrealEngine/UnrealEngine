@@ -30,9 +30,7 @@ namespace Gauntlet
 		static virtual bool Enabled { get; }
 		List<ITargetDevice> ReservedDevices { get; }
 		bool CanSupportDeviceConstraint(UnrealDeviceTargetConstraint Constraint);
-		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices) => ReserveDevicesFromService(RequestedDevices, null);
 		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices, Options? Options);
-		void ReleaseDevices(IEnumerable<ITargetDevice> Devices) => ReleaseDevices(Devices, null);
 		void ReleaseDevices(IEnumerable<ITargetDevice> Devices, Options? Options);
 		void ReportDeviceError(string DeviceName, string ErrorMessage);
 	}

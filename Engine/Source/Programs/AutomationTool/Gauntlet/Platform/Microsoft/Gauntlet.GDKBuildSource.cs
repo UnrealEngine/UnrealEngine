@@ -325,19 +325,6 @@ namespace Gauntlet
 			return SeparatorIndex < 0 ? string.Empty : Name.Substring(SeparatorIndex);
 		}
 
-		/// <summary>
-		/// Attempts to find any packaged builds at the provided path.
-		/// </summary>
-		/// <param name="InPlatform"></param>
-		/// <param name="InProjectName"></param>
-		/// <param name="InPath"></param>
-		/// <param name="InPackageFileRexEx"></param>
-		/// <returns></returns>
-		public static IEnumerable<GDKPackagedBuild> CreateFromPath(UnrealTargetPlatform InPlatform, string InProjectName, string InPath, string InPackageFileRexEx)
-		{
-			return CreateFromPath<GDKPackagedBuild>(InPlatform, InProjectName, InPath, InPackageFileRexEx);
-		}
-
 		internal static IEnumerable<T> CreateFromPath<T>(UnrealTargetPlatform InPlatform, string InProjectName, string InPath, string InPackageFileRexEx) where T : GDKPackagedBuild
 		{
 			List<T> DiscoveredBuilds = new List<T>();

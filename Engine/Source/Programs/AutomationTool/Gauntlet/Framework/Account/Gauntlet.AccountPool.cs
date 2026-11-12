@@ -142,15 +142,6 @@ namespace Gauntlet
 			AllAccounts.Add(InAccount);
 		}
 
-		public void ClearReservatios()
-		{
-			lock (LockObject)
-			{
-				RandomlyOrderedList.Clear();
-				ReservedAccounts.Clear();
-			}
-		}
-
 		public void ReleaseAccount(Account InAccount)
 		{
 			lock (LockObject)

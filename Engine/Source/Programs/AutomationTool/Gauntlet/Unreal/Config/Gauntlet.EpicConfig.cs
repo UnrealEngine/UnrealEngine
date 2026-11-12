@@ -116,13 +116,6 @@ namespace EpicConfig
 			return string.IsNullOrEmpty(JobLink) ? UnrealAutomationTelemetry.GetHordeJobLink() : JobLink;
 		}
 		/// <summary>
-		/// Get Build Table name
-		/// </summary>
-		public virtual string GetBuildTableName()
-		{
-			return BuildTableName;
-		}
-		/// <summary>
 		/// Query DB to get build id or add it and store the build id.
 		/// </summary>
 		/// <param name="Driver"></param>

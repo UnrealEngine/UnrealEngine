@@ -315,10 +315,6 @@ namespace Gauntlet
 		{
 			return LogMessage(Microsoft.Extensions.Logging.LogLevel.Error, Format, Args);
 		}
-		public string LogVerbose(string Format, params object[] Args)
-		{
-			return LogMessage(Microsoft.Extensions.Logging.LogLevel.Debug, Format, Args);
-		}
 
 		private string LogMessage(Microsoft.Extensions.Logging.LogLevel LogLevel, string Format, params object[] Args)
 		{

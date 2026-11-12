@@ -1257,23 +1257,6 @@ namespace Gauntlet
 			return bSucceeded;
 		}
 
-		/// <summary>
-		/// Explicitly release all device reservations
-		/// </summary>
-		private void ReleaseReservations()
-		{
-			foreach (IDeviceReservationService ReservationService in ReservationServices)
-			{
-				foreach (ITargetDevice Device in ReservationService.ReservedDevices)
-				{
-					AvailableDevices.Remove(Device);
-					ClaimedDevices.Remove(Device);
-				}
-
-				ReservationService.ReleaseDevices(ReservationService.ReservedDevices);
-			}
-		}
-
 		private void CleanupDevices(IEnumerable<UnrealTargetPlatform?> Platforms)
 		{
 			IEnumerable<IDeviceService> DeviceServices = InterfaceHelpers.FindImplementations<IDeviceService>();
@@ -1428,18 +1411,6 @@ namespace Gauntlet
 		/// Device reservation service URL
 		/// </summary>
 		private string Legacy_DeviceURL;
-
-		[Obsolete("Misnomer, use ClaimDevices instead. Will be removed in a future release")]
-		public void ReserveDevices(IEnumerable<ITargetDevice> Devices)
-		{
-			ClaimDevices(Devices);
-		}
-
-		[Obsolete("Will be removed in a future release. Use the single parameter overload instead.")]
-		public bool ReserveDevicesFromService(string DeviceURL, Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
-		{
-			return ReserveDevicesFromService(DeviceTypes);
-		}
 
 		#endregion
 	}

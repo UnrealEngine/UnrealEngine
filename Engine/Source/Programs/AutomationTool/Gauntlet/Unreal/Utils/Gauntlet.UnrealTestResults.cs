@@ -407,16 +407,6 @@ namespace Gauntlet
 		{
 			return Entries.Where(E => E.Event.IsError);
 		}
-
-		public IEnumerable<UnrealAutomationEntry> GetWarningEntries()
-		{
-			return Entries.Where(E => E.Event.IsWarning);
-		}
-
-		public IEnumerable<UnrealAutomationEntry> GetWarningAndErrorEntries()
-		{
-			return Entries.Where(E => E.Event.IsError || E.Event.IsWarning);
-		}
 	}
 	public class UnrealAutomatedTestPassResults
 	{
@@ -454,16 +444,6 @@ namespace Gauntlet
 		{
 			Devices = new List<UnrealAutomationDevice>();
 			Tests = new List<UnrealAutomatedTestResult>();
-		}
-
-		public UnrealAutomatedTestResult AddTest(string DisplayName, string FullName, TestStateType State)
-		{
-			var Test = new UnrealAutomatedTestResult();
-			Test.TestDisplayName = DisplayName;
-			Test.FullTestPath = FullName;
-			Test.State = State;
-
-			return AddTest(Test);
 		}
 
 		public UnrealAutomatedTestResult AddTest(UnrealAutomatedTestResult Test)

@@ -123,21 +123,6 @@ namespace Gauntlet
 			}
 
 			/// <summary>
-			/// Get the associated data
-			/// </summary>
-			/// <typeparam name="T"></typeparam>
-			/// <returns></returns>
-			public T? GetData<T>()
-			{
-				if (Data is T Value)
-				{
-					return Value;
-				}
-
-				return default(T);
-			}
-
-			/// <summary>
 			/// List events associated with this phase
 			/// </summary>
 			/// <returns></returns>

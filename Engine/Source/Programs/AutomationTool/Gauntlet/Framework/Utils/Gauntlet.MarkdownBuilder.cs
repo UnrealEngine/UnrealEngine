@@ -158,26 +158,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Insert an ordered (numbered) list
-		/// </summary>
-		/// <param name="Items"></param>
-		/// <returns></returns>
-		public MarkdownBuilder OrderedList(IEnumerable<string> Items)
-		{
-			EnsureEndsWithNewLine();
-			int Index = 1;
-
-			foreach (string Item in Items)
-			{
-				SB.AppendFormat("{0}. {1}", Index++, Item);
-				SB.AppendLine();
-			}
-			NewLine();
-
-			return this;
-		}
-
-		/// <summary>
 		/// Insert an unordered (bulleted) list
 		/// </summary>
 		/// <param name="Items"></param>
@@ -195,18 +175,6 @@ namespace Gauntlet
 			}
 			NewLine();
 
-			return this;
-		}
-
-		/// <summary>
-		/// Append the provided Markdown to our body
-		/// </summary>
-		/// <param name="RHS"></param>
-		/// <returns></returns>
-		public MarkdownBuilder Append(MarkdownBuilder RHS)
-		{
-			EnsureEndsWithNewLine();
-			SB.Append(RHS.ToString());
 			return this;
 		}
 

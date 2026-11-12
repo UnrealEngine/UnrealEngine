@@ -405,12 +405,6 @@ namespace Gauntlet
 			return BuildVersionValidationCheck(InBuildVersion, Metadata);
 		}
 
-		public static bool BuildVersionValidationCheckForCsv(string InBuildVersion, string CsvFilename)
-		{
-			Dictionary<string, string> Metadata = ReadCsvMetadata(CsvFilename);
-			return BuildVersionValidationCheck(InBuildVersion, Metadata);
-		}
-
 		public static string GetMetadataQueryForLastNDays(int DurationInDays)
 		{
 			long CurrentTimestamp = DateTimeOffset.Now.ToUnixTimeSeconds();

@@ -280,29 +280,6 @@ namespace Gauntlet
 			return DoWhile(FuncName, () => { return !RpcCall(); }, DelayInMilliseconds, TimeoutInMilliseconds, bSuppressExceptions);
 		}
 
-		public static bool ExecuteRpcCheckSuccess(RpcTarget InTarget, string RpcName, Dictionary<string, object> Args = null)
-		{
-			RpcLibrary.ValidateTarget(InTarget);
-			InTarget.LogInfo($"Calling {RpcName}");
-
-			HttpResponseMessage Response = RpcExecutor.CallRpc(InTarget, RpcName, InArgs: Args);
-			RpcLibrary.ValidateResponse(InTarget, Response);
-
-			FortBaseRpcHttpResponse ResponseObject = RpcLibrary.GetResponseAsObject<FortBaseRpcHttpResponse>(Response);
-			if (ResponseObject.WasSuccessful)
-			{
-				return true;
-			}
-			else if (!string.IsNullOrEmpty(ResponseObject.Message))
-			{
-				throw new TestException($"{ResponseObject.Message}");
-			}
-			else
-			{
-				throw new TestException($"Unknown failure in {RpcName}");
-			}
-		}
-
 		public static bool RunCheatCommand(RpcTarget InTarget, string CheatString)
 		{
 			if (InTarget == null)
@@ -528,22 +505,6 @@ namespace Gauntlet
 			}
 
 			return bool.TryParse(Response.Value, out bool bIsCosmeticSet) && bIsCosmeticSet;
-		}
-
-		/// <summary>
-		/// Waits for a message to be received from a RPC Target (Unreal process). 
-		/// This is a blocking method.
-		/// </summary>
-		/// <param name="InTarget">Target we are waiting for a message from</param>
-		/// <param name="MessageCategory">Category of message</param>
-		/// <param name="MessageContents">Some or all of the text in the message payload</param>
-		/// <param name="TimeoutInSeconds">Total time to wait for the message </param>
-		/// <param name="TimeBetweenRetriesInSeconds">How long to wait in between retries</param>
-		public static void WaitForIncomingTargetMessage(RpcTarget InTarget, string MessageCategory,
-			string MessageContents, int TimeoutInSeconds = 300, int TimeBetweenRetriesInSeconds = 60)
-		{
-			WaitForIncomingTargetMessage(new List<RpcTarget>(new RpcTarget[] { InTarget }), MessageCategory, MessageContents,
-				TimeoutInSeconds, TimeBetweenRetriesInSeconds);
 		}
 
 		/// <summary>

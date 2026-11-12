@@ -641,41 +641,6 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Checks the IncomingMessages queue for messages matching a GauntletRpcDelegateRegistryFilter, which represents
-		/// the message(s) that we are looking for. 
-		/// </summary>
-		/// <param name="MessageFilter">Single GauntletRpcDelegateRegistryFilters which holds the message properties we are checking
-		/// for. DesiredSenderId, DesiredCategory, and DesiredPayload can be null and will act as wild cards allowing you to match on 
-		/// specific messages or groups of messages.</param>
-		/// <param name="bSaveUnmatchedMessages">If true, messages that are in the IncomingMessages queue but do not match our filter 
-		/// will be preserved and can be later matched. If false, then all new messages retrieved are purged regardless of if they were 
-		/// matched or not. Matched messages are always removed.</param>
-		/// <returns>The number of matched messages found.</returns>
-		[Obsolete($"Instead use {nameof(ConsumeIncomingMessagesFromTarget)} on the target message queue(s)", false)]
-		public int CheckIncomingMessages(GauntletRpcDelegateRegistryFilter MessageFilter, bool bSaveUnmatchedMessages)
-		{
-			return CheckIncomingMessages(new List<GauntletRpcDelegateRegistryFilter>(new GauntletRpcDelegateRegistryFilter[] { MessageFilter }), bSaveUnmatchedMessages);
-		}
-
-		/// <summary>
-		/// Checks the IncomingMessages queue messages matching the sender ID, category and payload contents. 
-		/// </summary>
-		/// <param name="TargetSenderId">Targets to check if there are incoming messages for. Can be null/empty to match for any Sender</param>
-		/// <param name="TargetMessageCategory">Category of message to be checked. Can be null/empty to match for any Category</param>
-		/// <param name="TargetMessagePayload">All or part of the message payload to be checked. Is case sensitive. Can be null/empty 
-		/// to match for any payload</param>
-		/// <param name="bSaveUnmatchedMessages">If true, messages that are in the IncomingMessages queue but do not match our filter 
-		/// will be preserved and can be later matched. If false, then all new messages retrieved are purged regardless of if they were 
-		/// matched or not. Matched messages are always removed.</param>
-		/// <returns>The number of matched messages found.</returns>
-		[Obsolete($"Instead use {nameof(ConsumeIncomingMessagesFromTarget)} on the target message queue(s)", false)]
-		public int CheckIncomingMessages(string TargetSenderId, string TargetMessageCategory, string TargetMessagePayload, bool bSaveUnmatchedMessages)
-		{
-			GauntletRpcDelegateRegistryFilter NewFilter = new GauntletRpcDelegateRegistryFilter(TargetSenderId, TargetMessageCategory, TargetMessagePayload, false);
-			return CheckIncomingMessages(NewFilter, bSaveUnmatchedMessages);
-		}
-
-		/// <summary>
 		/// Checks the IncomingMessages queue for a message matching a category and payload contents for a list of RPC Targets
 		/// </summary>
 		/// <param name="InTargets">Targets to check if there are incoming messages for</param>
@@ -696,23 +661,6 @@ namespace Gauntlet
 
 			return CheckIncomingMessages(NewFilters, bSaveUnmatchedMessages);
 
-		}
-
-		/// <summary>
-		/// Checks the IncomingMessages queue for a message matching a category and payload contents for a single RPC Target
-		/// </summary>
-		/// <param name="InTarget">Targets to check if there are incoming messages for</param>
-		/// <param name="TargetMessageCategory">Category of message to be checked.</param>
-		/// <param name="TargetMessagePayload">All or part of the contens of the message payload to be checked. Is case sensitive. </param>
-		/// <param name="bSaveUnmatchedMessages">If true, messages that are in the IncomingMessages queue but do not match our filter 
-		/// will be preserved and can be later matched. If false, then all new messages retrieved are purged regardless of if they were 
-		/// matched or not. Matched messages are always removed.</param>
-		/// <returns>The number of matched messages found.</returns>
-		[Obsolete($"Instead use {nameof(ConsumeIncomingMessagesFromTarget)} on the target message queue(s)", false)]
-		public int CheckIncomingMessages(RpcTarget InTarget, string TargetMessageCategory, string TargetMessagePayload, bool bSaveUnmatchedMessages)
-		{
-			GauntletRpcDelegateRegistryFilter NewFilter = new GauntletRpcDelegateRegistryFilter(InTarget.TargetName, TargetMessageCategory, TargetMessagePayload, false);
-			return CheckIncomingMessages(NewFilter, bSaveUnmatchedMessages);
 		}
 
 		/// <summary>

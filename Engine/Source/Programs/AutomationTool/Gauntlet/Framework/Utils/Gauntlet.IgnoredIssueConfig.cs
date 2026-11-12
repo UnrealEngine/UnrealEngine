@@ -107,24 +107,5 @@ namespace Gauntlet
 			IEnumerable<IgnoredTestIssues> TestDefinitions = IgnoredIssues.Where(I => I.TestName.Equals(InTestName, StringComparison.OrdinalIgnoreCase));
 			return TestDefinitions.Any(D => D.IgnoredErrors.Any(Ex => InError.IndexOf(Ex, StringComparison.OrdinalIgnoreCase) >= 0));
 		}
-
-		/// <summary>
-		/// Returns true if the provided error should be ignored for the specified test name
-		/// </summary>
-		/// <param name="InTestName"></param>
-		/// <param name="InEntry"></param>
-		/// <returns></returns>
-		public bool IsLogEntryIgnored(string InTestName, UnrealLog.LogEntry InEntry)
-		{
-			if (InEntry.Level == UnrealLog.LogLevel.Warning)
-			{
-				return IsWarningIgnored(InTestName, InEntry.Message);
-			}
-			else if (InEntry.Level == UnrealLog.LogLevel.Error)
-			{
-				return IsErrorIgnored(InTestName, InEntry.Message);
-			}
-			return false;
-		}
 	}
 }
