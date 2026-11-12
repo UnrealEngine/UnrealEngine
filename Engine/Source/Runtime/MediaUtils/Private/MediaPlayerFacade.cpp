@@ -1574,6 +1574,7 @@ bool FMediaPlayerFacade::SetRate(float Rate)
 	}
 
 	// Is this new rate supported?
+	const float RequestedRate = Rate;
 	bool bRateOk = true;
 	if (Rate != 0.0f && !(Player->GetControls().GetSupportedRates(EMediaRateThinning::Thinned).Contains(Rate) || Player->GetControls().GetSupportedRates(EMediaRateThinning::Unthinned).Contains(Rate)))
 	{
@@ -1587,6 +1588,12 @@ bool FMediaPlayerFacade::SetRate(float Rate)
 	if (!Player->GetControls().SetRate(Rate))
 	{
 		return false;
+	}
+
+	if (!bRateOk)
+	{
+		UE_LOGF(LogMediaUtils, Verbose, "Playback rate change failed (Requested=%.3f, Effective=%.3f, Reason=Unsupported, Player=%ls)",
+			RequestedRate, Rate, *PlayerGuid.ToString());
 	}
 
 
@@ -2154,6 +2161,7 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 			int32 UserSelection = TrackSelection.UserSelection[Idx];
 
 			// Filter selection against the configured sinks...
+			bool bFilteredNoSink = false;
 			if (UserSelection != -1)
 			{
 				if ((Idx == (int)EMediaTrackType::Audio && !PrimaryAudioSink.IsValid()) ||
@@ -2163,6 +2171,7 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 					(Idx == (int)EMediaTrackType::Metadata && MetadataSampleSinks.IsEmpty()))
 				{
 					UserSelection = -1;
+					bFilteredNoSink = true;
 				}
 			}
 
@@ -2172,6 +2181,12 @@ void FMediaPlayerFacade::UpdateTrackSelectionWithPlayer()
 				// Yes!
 				if (Tracks.SelectTrack((EMediaTrackType)Idx, UserSelection))
 				{
+					if (bFilteredNoSink)
+					{
+						UE_LOGF(LogMediaUtils, Verbose, "Media track request filtered because no sink is attached (TrackType=%ls, Requested=%d, Player=%ls)",
+							*MediaUtils::TrackTypeToString(static_cast<EMediaTrackType>(Idx)), TrackSelection.UserSelection[Idx], *PlayerGuid.ToString());
+					}
+
 					// Recall what is now selected with the player...
 					TrackSelection.PlayerSelection[Idx] = UserSelection;
 
@@ -3371,6 +3386,9 @@ void FMediaPlayerFacade::ProcessSubtitleSamples(IMediaSamples& Samples, const TR
 				(bReverse && ((Sample->GetTime() - Sample->GetDuration()) < TimeRange.GetLowerBoundValue()))))
 		{
 			//UE_LOGF(LogMediaUtils, Display, "Subtitle @%.3f: %ls", Sample->GetTime().Time.GetTotalSeconds(), *Sample->GetText().ToString());
+			// Subtitle text is never logged.
+			UE_LOGF(LogMediaUtils, Verbose, "Subtitle sample sent to sinks (TimeS=%.3f, Sinks=%d, Player=%ls)",
+				Sample->GetTime().Time.GetTotalSeconds(), SubtitleSampleSinks.Num(), *PlayerGuid.ToString());
 			if (Sample.IsValid() && !SubtitleSampleSinks.Enqueue(Sample.ToSharedRef()))
 			{
 #if MEDIAPLAYERFACADE_TRACE_SINKOVERFLOWS
@@ -3499,6 +3517,13 @@ void FMediaPlayerFacade::ProcessSubtitleSamplesV1(IMediaSamples& Samples, TRange
 
 	while(Samples.FetchSubtitle(TimeRange, Sample))
 	{
+		if (Sample.IsValid())
+		{
+			// Subtitle text is never logged.
+			UE_LOGF(LogMediaUtils, Verbose, "Subtitle sample sent to sinks (TimeS=%.3f, Sinks=%d, Player=%ls)",
+				Sample->GetTime().Time.GetTotalSeconds(), SubtitleSampleSinks.Num(), *PlayerGuid.ToString());
+		}
+
 		if (Sample.IsValid() && !SubtitleSampleSinks.Enqueue(Sample.ToSharedRef()))
 		{
 			FString Caption = Sample->GetText().ToString();
