@@ -1598,7 +1598,13 @@ void SMutableConstantsWidget::LoadConstantMeshes()
 		{
 			return UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 		});
-		
+
+		// Null when a rom failed to load. The rows dereference the mesh, so list it as empty.
+		if (!ConstantMeshElement->MeshPtr)
+		{
+			ConstantMeshElement->MeshPtr = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
+		}
+
 		ConstantMeshElement->IndexOnSourceVector = MeshIndex;
 
 		// Actual core disk size would be:

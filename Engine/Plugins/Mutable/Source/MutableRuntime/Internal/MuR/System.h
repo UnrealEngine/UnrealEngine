@@ -316,6 +316,8 @@ namespace UE::Mutable::Private
 	{
 		FExtendedImageDesc ImageDesc;
 
+		bool bWasOperationSuccessful = true;
+
 		/** Passthrough object loads of the instance still pending when the result was produced. The result is not fully usable until they are completed. */
 		TArray<UE::Tasks::FTask> EndEvents;
 	};

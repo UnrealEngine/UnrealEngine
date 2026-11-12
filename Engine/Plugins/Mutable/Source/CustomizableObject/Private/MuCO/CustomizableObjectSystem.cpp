@@ -2208,6 +2208,14 @@ namespace impl
 				UE::Mutable::Private::FGetImageDescResult& Result = GetImageDescTask.GetResult();
 				OperationData->AddPassthroughLoadEvents(MoveTemp(Result.EndEvents));
 
+				// A default descriptor would size the image to 1x1 and turn a later successful generation into a black texture.
+				if (!Result.bWasOperationSuccessful)
+				{
+					UE_LOGF(LogMutable, Verbose, "Mutable failed to generate the descriptor of image %ls, aborting update.", *Image->ImageID.ToString());
+					OperationData->bIsUpdateAborted = true;
+					return;
+				}
+
 				UE::Mutable::Private::FExtendedImageDesc& ImageDesc = Result.ImageDesc;
 
 				Image->Format = ImageDesc.m_format;

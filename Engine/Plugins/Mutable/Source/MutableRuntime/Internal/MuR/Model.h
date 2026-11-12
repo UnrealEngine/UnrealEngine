@@ -721,6 +721,9 @@ namespace UE::Mutable::Private
 
 			FMeshContentRange MeshContentRange = Program.ConstantMeshes[MeshConstantIndex];
 
+			// A rom that failed to load must fail the op. An empty mesh in its place asserts in the descriptor pass
+			// below, or silently drops the section from a result that is then reported as a success.
+			bool bMissingRom = false;
 			TManagedPtr<const FMesh> EmptyMesh = nullptr;
 			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TManagedPtr<const FMesh>
 			{
@@ -737,17 +740,14 @@ namespace UE::Mutable::Private
 					{
 						EmptyMesh = MakeManaged<FMesh>();
 					}
-					
+
 					return EmptyMesh;
 				}
 				else
 				{
 					TManagedPtr<const FMesh> Found = RomsStreamed(ResourceIndex.Index);
-					if (!Found)
-					{
-						Found = MakeManaged<FMesh>();
-					}
-					
+					bMissingRom |= !Found;
+
 					return Found;
 				}
 			};
@@ -791,6 +791,13 @@ namespace UE::Mutable::Private
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData);
 
 			check(MeshRomCurrentIndex - MeshContentRange.GetFirstIndex() == FMath::CountBits((uint32)MeshContentRange.GetContentFlags()));
+
+			if (bMissingRom)
+			{
+				UE_LOGF(LogMutableCore, Error, "A rom of the constant mesh with id [%u] failed to load.", MeshConstantIndex);
+				OutMesh = nullptr;
+				return;
+			}
 
 			uint32 MeshBudgetReserve = 0;
 			MeshBudgetReserve += GeometryMesh ? GeometryMesh->GetDataSize() : 0;

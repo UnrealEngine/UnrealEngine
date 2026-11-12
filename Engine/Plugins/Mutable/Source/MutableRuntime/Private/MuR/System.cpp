@@ -454,7 +454,9 @@ namespace UE::Mutable::Private
 		const bool bIsValidImage = ImageId && GetOpDataType(LiveInstance->Model->GetProgram().GetOpType(ImageId.GetKey()->Address)) == EDataType::Image;
 		if (!bIsValidImage)
 		{
-			return LaunchResultAfter(TEXT("FSystem::GetImageDescInvalid"), Prerequisite, FGetImageDescResult());
+			FGetImageDescResult Output;
+			Output.bWasOperationSuccessful = false;
+			return LaunchResultAfter(TEXT("FSystem::GetImageDescInvalid"), Prerequisite, MoveTemp(Output));
 		}
 
 		// GetImageDesc may call normal execution paths where meshes are computed.
@@ -468,6 +470,7 @@ namespace UE::Mutable::Private
 				{
 					Result.ImageDesc = Completion.Cache.LoadImageDesc(Completion.Root);
 				}
+				Result.bWasOperationSuccessful = Completion.bSuccess;
 				Result.EndEvents = Completion.Cache.GetPendingLoads();
 
 				Completion.Cache.Clear(FProgramCache::EClearFlags::ImageDesc);
