@@ -240,6 +240,20 @@ TEST_CASE("Zen::VerbResults", "[Zen]")
 		CHECK(!IsSameServiceCommandLine(TEXT("\"\""), TEXT("")));
 	}
 
+	SECTION("An option given as --option=value matches the registered --option value")
+	{
+		CHECK(IsSameServiceCommandLine(TEXT("--quiet --allow-external-oidctoken-exe false"), TEXT("--quiet --allow-external-oidctoken-exe=false")));
+		CHECK(IsSameServiceCommandLine(TEXT("--a \"\""), TEXT("--a=")));
+		CHECK(IsSameServiceCommandLine(TEXT("--mode a=b"), TEXT("--mode=a=b")));
+		CHECK(IsSameServiceCommandLine(TEXT("--config \"C:/Zen Data/c.json\""), TEXT("--config=\"C:/Zen Data/c.json\"")));
+		CHECK(IsSameServiceCommandLine(TEXT("--a \"\""), TEXT("--a=\"\"")));
+
+		CHECK(!IsSameServiceCommandLine(TEXT("--allow-external-oidctoken-exe true"), TEXT("--allow-external-oidctoken-exe=false")));
+		CHECK(!IsSameServiceCommandLine(TEXT("--mode Example"), TEXT("--mode=example")));
+		CHECK(!IsSameServiceCommandLine(TEXT("-a b"), TEXT("-a=b")));
+		CHECK(!IsSameServiceCommandLine(TEXT("--a"), TEXT("--a=")));
+	}
+
 	SECTION("A passthrough path is quoted, and refused when it holds a double quote")
 	{
 		FZenVerbCommand Quoted(TEXTVIEW("up"), EZenCrashHandler::Disabled);

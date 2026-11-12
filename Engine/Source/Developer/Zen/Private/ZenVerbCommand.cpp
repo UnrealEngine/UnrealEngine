@@ -558,26 +558,51 @@ static bool ReadServiceCommandLineArgument(const TCHAR*& Cursor, FString& OutArg
 	return true;
 }
 
+// zen registers "--option=value" as "--option value", so the two spellings must tokenize alike.
+static TArray<FString> TokenizeServiceCommandLine(const FString& CommandLine)
+{
+	TArray<FString> Arguments;
+	const TCHAR*	Cursor = *CommandLine;
+	FString			Argument;
+	while (ReadServiceCommandLineArgument(Cursor, Argument))
+	{
+		int32 EqualsIndex = INDEX_NONE;
+		if (Argument.StartsWith(TEXT("--"), ESearchCase::CaseSensitive) && Argument.FindChar(TEXT('='), EqualsIndex) && EqualsIndex > 2)
+		{
+			Arguments.Add(Argument.Left(EqualsIndex));
+			// FParse::Token keeps the quotes of --option="a b"; drop them to match --option "a b".
+			FString Value = Argument.RightChop(EqualsIndex + 1);
+			if (Value.Len() >= 2 && Value[0] == TEXT('"') && Value[Value.Len() - 1] == TEXT('"'))
+			{
+				Value.MidInline(1, Value.Len() - 2, EAllowShrinking::No);
+			}
+			Arguments.Add(MoveTemp(Value));
+		}
+		else
+		{
+			Arguments.Add(MoveTemp(Argument));
+		}
+	}
+	return Arguments;
+}
+
 // zen rebuilds registration text from parsed arguments; compare tokens to ignore quoting/spacing differences.
 bool IsSameServiceCommandLine(const FString& RunningCommandLine, const FString& DesiredCommandLine)
 {
-	const TCHAR* RunningCursor = *RunningCommandLine;
-	const TCHAR* DesiredCursor = *DesiredCommandLine;
-	FString		 RunningArgument;
-	FString		 DesiredArgument;
-	for (;;)
+	const TArray<FString> RunningArguments = TokenizeServiceCommandLine(RunningCommandLine);
+	const TArray<FString> DesiredArguments = TokenizeServiceCommandLine(DesiredCommandLine);
+	if (RunningArguments.Num() != DesiredArguments.Num())
 	{
-		const bool bHaveRunning = ReadServiceCommandLineArgument(RunningCursor, RunningArgument);
-		const bool bHaveDesired = ReadServiceCommandLineArgument(DesiredCursor, DesiredArgument);
-		if (bHaveRunning != bHaveDesired || !RunningArgument.Equals(DesiredArgument, ESearchCase::CaseSensitive))
+		return false;
+	}
+	for (int32 Index = 0; Index < RunningArguments.Num(); ++Index)
+	{
+		if (!RunningArguments[Index].Equals(DesiredArguments[Index], ESearchCase::CaseSensitive))
 		{
 			return false;
 		}
-		if (!bHaveRunning)
-		{
-			return true;
-		}
 	}
+	return true;
 }
 
 }
