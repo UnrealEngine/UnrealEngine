@@ -1106,6 +1106,23 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 	};
 }
 
+// The frame semaphore is signaled by completion callbacks, which run only when the interrupt queue is pumped.
+// Pump while waiting so callbacks and GPU timeout detection still run without an interrupt thread.
+static void WaitForFrameSemaphore(dispatch_semaphore_t FrameSemaphore)
+{
+	FMetalDynamicRHI& RHI = FMetalDynamicRHI::Get();
+	if (RHI.HasInterruptThread())
+	{
+		dispatch_semaphore_wait(FrameSemaphore, DISPATCH_TIME_FOREVER);
+		return;
+	}
+
+	while (dispatch_semaphore_wait(FrameSemaphore, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC)) != 0)
+	{
+		RHI.ProcessInterruptQueueUntil(nullptr);
+	}
+}
+
 void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
 									const TArray<CommittedDrawable>& CommittedDrawables,
 									CA::MetalDrawable* LocalDrawable,
@@ -1263,8 +1280,7 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 	}
 #endif // PLATFORM_MAC
 	
-	// Wait for the frame semaphore
-	dispatch_semaphore_wait(Device.GetFrameSemaphore(), DISPATCH_TIME_FOREVER);
+	WaitForFrameSemaphore(Device.GetFrameSemaphore());
 }
 
 void FMetalViewport::Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsync)
@@ -1435,8 +1451,7 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 			cp_frame_end_submission(VisionOSParams.SwiftFrame);
 		}
 		
-		// Wait for the frame semaphore
-		dispatch_semaphore_wait(Device.GetFrameSemaphore(), DISPATCH_TIME_FOREVER);
+		WaitForFrameSemaphore(Device.GetFrameSemaphore());
 	}
 }
 #endif //PLATFORM_VISIONOS

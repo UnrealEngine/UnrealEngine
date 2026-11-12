@@ -266,11 +266,21 @@ public:
 	// Processes the interrupt queue on the calling thread, until the specified GraphEvent is signaled.
 	// If the GraphEvent is nullptr, processes the queue until no further progress is made.
 	void ProcessInterruptQueueUntil(FGraphEvent* GraphEvent);
-	
+
+	bool HasInterruptThread() const
+	{
+		return InterruptThread != nullptr;
+	}
+
 	void ProcessPendingCommandBuffers(TArrayView<FMetalCommandBuffer*> CommandBuffers);
 
-	// Called when the GPU has crashed. This function will not return.
-	void ProcessInterruptQueueOnGPUCrash();
+	// Called from a command buffer completion callback when the GPU has crashed. The first call waits, with a timeout,
+	// for the interrupt-queue consumer to dump pending breadcrumbs; later calls return immediately.
+	void ProcessInterruptQueueOnGPUCrash(const FString& Message);
+
+	// Dumps pending breadcrumbs and terminates with a GPU crash report.
+	// bDumpBreadcrumbs requires processing the interrupt queue. Returns only if another thread is already terminating.
+	void TerminateOnGPUCrash(const FString& Message, bool bDumpBreadcrumbs = true);
 
 	struct FMetalTimingArray : public TArray<TUniquePtr<FMetalTiming>, TInlineAllocator<GMetalMaxNumQueues>>
 	{

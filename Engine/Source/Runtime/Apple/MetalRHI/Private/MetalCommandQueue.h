@@ -11,6 +11,7 @@
 #include "RHI.h"
 #include "RHIFeatureLevel.h"
 #include "Containers/LockFreeList.h"
+#include "Containers/SpscQueue.h"
 #include <atomic>
 
 class FMetalCommandBuffer;
@@ -282,7 +283,10 @@ public:
 
 			return nullptr;
 		}
-	} PendingSubmission, PendingInterrupt;
+	} PendingSubmission;
+
+	// Single consumer; iteration is needed to report all pending payloads on timeout.
+	TSpscQueue<FMetalPayload*> PendingInterrupt;
 
 	FMetalPayload* PayloadToSubmit = nullptr;
 

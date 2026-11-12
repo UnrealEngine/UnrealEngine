@@ -195,6 +195,9 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange {};
 	TSharedPtr<FRHIBreadcrumbAllocatorArray> BreadcrumbAllocators {};
+
+	// Every pipeline runs on the one Metal queue, but BreadcrumbRange's nodes are only linked for the pipeline that recorded them.
+	ERHIPipeline BreadcrumbPipeline = ERHIPipeline::Graphics;
 #endif
 
 	TOptional<FMetalTiming*> Timing;

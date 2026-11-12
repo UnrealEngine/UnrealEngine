@@ -1460,6 +1460,11 @@ void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Brea
 	}
 #endif
 
+	if (FMetalCommandBuffer* CommandBuffer = Encoder.GetCommandBuffer())
+	{
+		CommandBuffer->LastEndedBreadcrumb = Breadcrumb;
+	}
+
 #if ENABLE_METAL_GPUEVENT_LABELS
 	if (ShouldEmitBreadcrumbs())
 	{

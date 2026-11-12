@@ -38,6 +38,76 @@ static TAutoConsoleVariable<int32> CVarMetalRHIBlockOnSubmit(
 	TEXT("  1: Yes\n"),
 	ECVF_Default);
 
+static float GMetalSubmissionTimeout = 10.f;
+static FAutoConsoleVariableRef CVarMetalSubmissionTimeout(
+	TEXT("r.Metal.SubmissionTimeout"),
+	GMetalSubmissionTimeout,
+	TEXT("Seconds a submitted payload may stay incomplete before the GPU is assumed to have hung and the process exits with a GPU crash report. 0 disables the check.\n")
+	TEXT("Metal does not reliably fail a hung command buffer, so without this a GPU hang is only caught by the game thread hang detector."),
+	ECVF_Default);
+
+extern CORE_API bool GIsGPUCrashed;
+#if PLATFORM_IOS
+extern bool GIsSuspended;
+#endif
+
+#if WITH_RHI_BREADCRUMBS
+// Metal reports progress only per command buffer: breadcrumbs that ended in completed command buffers are finished.
+// What the GPU is running within the first incomplete command buffer is unknown, so later breadcrumbs stay active.
+static bool ReadGPUProgress(FMetalCommandQueueBase& Queue, FRHIBreadcrumbState& OutState)
+{
+	bool bFoundProgress = false;
+	for (FMetalPayload* Pending : Queue.PendingInterrupt)
+	{
+		if (!Pending->bSubmitted.load(std::memory_order_acquire))
+		{
+			break;
+		}
+
+		for (FMetalCommandBuffer* CommandBuffer : Pending->CommandBuffersToExecute)
+		{
+			if (!CommandBuffer->IsFeedbackFinished())
+			{
+				return bFoundProgress;
+			}
+
+			if (CommandBuffer->LastEndedBreadcrumb)
+			{
+				OutState.Devices[0].Pipelines[Pending->BreadcrumbPipeline].MarkerOut = CommandBuffer->LastEndedBreadcrumb->ID;
+				bFoundProgress = true;
+			}
+		}
+	}
+	return bFoundProgress;
+}
+#endif
+
+#if WITH_RHI_BREADCRUMBS
+// Interrupt consumer only. Dump all pending payload ranges; gaps may reference freed nodes.
+static void DumpPendingBreadcrumbs(FMetalCommandQueueBase& Queue)
+{
+	TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
+	for (FMetalPayload* Pending : Queue.PendingInterrupt)
+	{
+		if (Pending->BreadcrumbRange)
+		{
+			QueueRanges.FindOrAdd({ 0, Pending->BreadcrumbPipeline }).AddUnique(Pending->BreadcrumbRange);
+		}
+	}
+
+	if (!QueueRanges.IsEmpty())
+	{
+		FRHIBreadcrumbState BreadcrumbState;
+		if (!ReadGPUProgress(Queue, BreadcrumbState))
+		{
+			UE_LOGF(LogMetal, Error, "No breadcrumb completion boundary is available; all pending breadcrumbs are listed as active.");
+		}
+
+		BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges, FRHIBreadcrumbState::EVerbosity::Error);
+	}
+}
+#endif
+
 #define METAL_USE_INTERRUPT_THREAD 1
 #define METAL_USE_SUBMISSION_THREAD 1
 
@@ -102,6 +172,99 @@ private:
 private:
 	FRunnableThread* Thread = nullptr;
 };
+
+// Set by ProcessInterruptQueueOnGPUCrash; the interrupt thread terminates on its next pass.
+static std::atomic<bool> GMetalGPUCrashDetected{ false };
+static FString GMetalGPUCrashMessage;
+// Created on first use so the completion callback and the interrupt thread never race on the pointer.
+static FEvent* GetGPUCrashBreadcrumbsDumpedEvent()
+{
+	static FEvent* const Event = FPlatformProcess::GetSynchEventFromPool(true);
+	return Event;
+}
+
+void FMetalDynamicRHI::ProcessInterruptQueueOnGPUCrash(const FString& Message)
+{
+	// Later failures return at once so completion callbacks keep running; the first reporter owns termination.
+	static std::atomic<bool> bReported{ false };
+	if (bReported.exchange(true))
+	{
+		return;
+	}
+
+	GIsGPUCrashed = true;
+
+	GMetalGPUCrashMessage = Message;
+
+	if (!InterruptThread)
+	{
+		// Never block on InterruptCS: its owner may be waiting for this callback, and reports the crash on its next interrupt-queue pass.
+		// Not returning until then keeps the failed payload pending, so its breadcrumbs are dumped.
+		GMetalGPUCrashDetected.store(true, std::memory_order_release);
+		const double StartTime = FPlatformTime::Seconds();
+		while (GMetalGPUCrashDetected.load(std::memory_order_acquire))
+		{
+			if (InterruptCS.TryLock())
+			{
+				if (GMetalGPUCrashDetected.exchange(false, std::memory_order_acquire))
+				{
+					TerminateOnGPUCrash(Message);
+				}
+				InterruptCS.Unlock();
+				return;
+			}
+
+			if (FPlatformTime::Seconds() - StartTime > 5.0)
+			{
+				TerminateOnGPUCrash(Message, false);
+				return;
+			}
+
+			FPlatformProcess::SleepNoStats(0);
+		}
+		return;
+	}
+
+	FEvent* const BreadcrumbsDumped = GetGPUCrashBreadcrumbsDumpedEvent();
+	GMetalGPUCrashDetected.store(true, std::memory_order_release);
+
+	// Keep the failed payload alive until breadcrumbs are dumped, then let completion callbacks resume.
+	InterruptThread->Kick();
+	if (!BreadcrumbsDumped->Wait(5000))
+	{
+		TerminateOnGPUCrash(Message, false);
+	}
+}
+
+void FMetalDynamicRHI::TerminateOnGPUCrash(const FString& Message, bool bDumpBreadcrumbs)
+{
+	GIsGPUCrashed = true;
+
+#if WITH_RHI_BREADCRUMBS
+	if (bDumpBreadcrumbs)
+	{
+		ForEachQueue([](FMetalCommandQueueBase& Queue) { DumpPendingBreadcrumbs(Queue); });
+	}
+#endif
+
+	GetGPUCrashBreadcrumbsDumpedEvent()->Trigger();
+
+	// The completion callback's fallback can race the interrupt thread; only one of them terminates.
+	static std::atomic<bool> bTerminating{ false };
+	if (bTerminating.exchange(true))
+	{
+		return;
+	}
+
+#if PLATFORM_IOS
+	UE_LOGF(LogMetal, Error, "%ls", *Message);
+	// The PLCrashReporter handler may not flush the log, so flush here while still off the signal path.
+	GLog->Panic();
+	FIOSPlatformMisc::GPUAssert();
+#else
+	UE_LOGF(LogMetal, Fatal, "%ls", *Message);
+#endif
+}
 
 void FMetalDynamicRHI::InitializeSubmissionPipe()
 {
@@ -206,9 +369,16 @@ FDynamicRHI::FRHIFinalizeContextsResult FMetalDynamicRHI::RHIFinalizeContexts(FR
 
 			MetalCommandContextPool.Push(Context);
 
-			// Parallel children redirect their payloads into ParallelInfo->ChildPayloads inside Finalize
-			if (!bIsParallelChild)
+			// Parallel children redirect their payloads into ParallelInfo->ChildPayloads inside Finalize.
+			// An empty command list would advance the shared breadcrumb chain into allocators no payload keeps alive.
+			if (!bIsParallelChild && Commands.Num() > 0)
 			{
+			#if WITH_RHI_BREADCRUMBS
+				for (FMetalPayload* Payload : Commands)
+				{
+					Payload->BreadcrumbPipeline = Pipeline;
+				}
+			#endif
 				Result.CommandLists[Pipeline] = new FMetalFinalizedCommands(MoveTemp(Commands));
 			}
 		}
@@ -543,9 +713,6 @@ void FMetalDynamicRHI::FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArra
 			for (FMetalCommandBuffer* CommandBuffer : Payload->CommandBuffersToExecute)
 			{
 				CommandBuffer->FlushProfilerEvents(Payload->EventStream, Time);
-#if WITH_RHI_BREADCRUMBS
-				CommandBuffer->BreadcrumbRange = Payload->BreadcrumbRange;
-#endif
 			}
 
 			Queue.CommitCommandBufferBatch(Payload->CommandBuffersToExecute);
@@ -820,14 +987,45 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 	FProcessResult Result;
 	ForEachQueue([&](FMetalCommandQueueBase& CurrentQueue)
 	{
-		while (FMetalPayload* Payload = CurrentQueue.PendingInterrupt.Peek())
+		while (FMetalPayload** PayloadPtr = CurrentQueue.PendingInterrupt.Peek())
 		{
+			FMetalPayload* Payload = *PayloadPtr;
+
 			if (!Payload->bSubmitted)
 				break;
 
 			if (CurrentQueue.GetSignalEvent().MetalEvent->signaledValue() < Payload->CompletionFenceValue)
 			{
 				Result.Status |= EQueueStatus::Pending;
+
+			#if PLATFORM_IOS
+				if (GIsSuspended)
+				{
+					// A suspended app's GPU work does not run, so restart the clock when it resumes.
+					Payload->SubmissionTime.Reset();
+					break;
+				}
+			#endif
+
+				// Start timing when this payload first blocks retirement.
+				if (!Payload->SubmissionTime.IsSet())
+				{
+					Payload->SubmissionTime = Timer.Elapsed;
+				}
+
+				const float SubmissionTimeout = GMetalSubmissionTimeout;
+				if (SubmissionTimeout > 0.f)
+				{
+					static const double CyclesPerSecond = 1.0 / FPlatformTime::GetSecondsPerCycle64();
+					const uint64 TimeoutCycles = FMath::TruncToInt64(SubmissionTimeout * CyclesPerSecond);
+					const uint64 ElapsedCycles = Timer.Elapsed - Payload->SubmissionTime.GetValue();
+
+					if (ElapsedCycles > TimeoutCycles)
+					{
+						UE_LOGF(LogMetal, Error, "GPU timeout: a payload (%p) on the Metal command queue has not completed after %.2f seconds.", Payload, ElapsedCycles * FPlatformTime::GetSecondsPerCycle64());
+						TerminateOnGPUCrash(FString::Printf(TEXT("GPU timeout: the GPU has hung (r.Metal.SubmissionTimeout=%.2f)."), SubmissionTimeout));
+					}
+				}
 				break;
 			}
 
@@ -904,7 +1102,7 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			}
 
 			// At this point, the current command list has completed on the GPU.
-			CurrentQueue.PendingInterrupt.Pop();
+			CurrentQueue.PendingInterrupt.Dequeue();
 			Result.Status |= EQueueStatus::Processed;
 			
 			// GPU resources the payload is holding a reference to will be cleaned up here.
@@ -912,6 +1110,11 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 			delete Payload;
 		}
 	});
+
+	if (GMetalGPUCrashDetected.exchange(false, std::memory_order_acquire))
+	{
+		TerminateOnGPUCrash(GMetalGPUCrashMessage);
+	}
 
 	return Result;
 }

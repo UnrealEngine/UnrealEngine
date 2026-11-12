@@ -10,6 +10,7 @@
 #include "MetalCommandQueue.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
+#include "MetalDynamicRHI.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #pragma mark - Public C++ Boilerplate -
@@ -92,24 +93,6 @@ static const TCHAR* StringFromCommandEncoderError(MTL::CommandEncoderErrorState 
     }
     return TEXT("Unknown");
 }
-
-#if WITH_RHI_BREADCRUMBS
-// The fault handler runs on the Metal callback thread, which must not walk PendingInterrupt, so use the range stashed on the CB.
-static void DumpMetalActiveBreadcrumbs(FMetalCommandBuffer* CommandBuffer)
-{
-	if (CommandBuffer == nullptr || !CommandBuffer->BreadcrumbRange || !UE::RHI::UseGPUCrashBreadcrumbs())
-	{
-		return;
-	}
-
-	// No GPU progress markers, so MarkerIn/Out stay 0 and the whole range reports as Active.
-	TMap<FRHIBreadcrumbState::FQueueID, TArray<FRHIBreadcrumbRange>> QueueRanges;
-	QueueRanges.Add({ 0, ERHIPipeline::Graphics }).Add(CommandBuffer->BreadcrumbRange);
-
-	FRHIBreadcrumbState BreadcrumbState;
-	BreadcrumbState.DumpActiveBreadcrumbs(QueueRanges);
-}
-#endif
 
 // Metal 4 reports a GPU page fault as MTL4CommandQueueErrorTimeout; the IOGPU reason only exists in the underlying errors.
 static void AppendMetalUnderlyingErrors(NS::Error* Error, NS::String* UnderlyingErrorKey, NS::String* MultipleUnderlyingErrorsKey, uint32 Depth, FString& OutResult)
@@ -286,18 +269,9 @@ static void ReportMetalCommandBufferFailure(NS::Error* Error, TCHAR const* Error
 		{
 			return;
 		}
-#if WITH_RHI_BREADCRUMBS
-		DumpMetalActiveBreadcrumbs(CommandBuffer);
-#endif
 
-#if PLATFORM_IOS
-		UE_LOGF(LogMetal, Warning, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls Underlying: %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString, *UnderlyingString);
-		// The PLCrashReporter handler may not flush the log, so flush here while still off the signal path.
-		GLog->Panic();
-		FIOSPlatformMisc::GPUAssert();
-#else
-		UE_LOGF(LogMetal, Fatal, "Command Buffer Failed with %ls Error! Error Domain: %ls Code: %d Description %ls %ls %ls Underlying: %ls", ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString, *UnderlyingString);
-#endif
+		FMetalDynamicRHI::Get().ProcessInterruptQueueOnGPUCrash(FString::Printf(TEXT("Command Buffer Failed with %s Error! Error Domain: %s Code: %d Description %s %s %s Underlying: %s"),
+			ErrorType, *DomainString, Code, *ErrorString, *FailureString, *RecoveryString, *UnderlyingString));
 	}
 }
 

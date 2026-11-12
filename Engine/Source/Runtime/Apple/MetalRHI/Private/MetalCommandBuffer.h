@@ -389,8 +389,8 @@ public:
 #if WITH_RHI_BREADCRUMBS
 	TArray<FMetalBreadcrumbTrackerObject> BreadcrumbTrackerStream;
 
-	/** Owning payload's breadcrumb range, read by the GPU fault handler on the Metal callback thread. */
-	FRHIBreadcrumbRange BreadcrumbRange {};
+	// Last encoded breadcrumb end; bounds GPU progress once this command buffer completes.
+	FRHIBreadcrumbNode* LastEndedBreadcrumb = nullptr;
 #endif
 	
 	uint64_t* BeginWorkTimestamp = nullptr;
