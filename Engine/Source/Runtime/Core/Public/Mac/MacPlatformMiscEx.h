@@ -12,7 +12,8 @@ class FMacPlatformMiscEx
 {
 public:
 	CORE_API static NSOperatingSystemVersion GetNSOperatingSystemVersion();
-	CORE_API static CGDisplayModeRef GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height);
+	/** Width and Height are in pixels when bMatchPixelSize is true, otherwise in points. */
+	CORE_API static CGDisplayModeRef GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height, bool bMatchPixelSize = false);
 
 	/**
 	 * Returns if A < B returns -1, if A > B returns 1, else A == B and returns 0.
