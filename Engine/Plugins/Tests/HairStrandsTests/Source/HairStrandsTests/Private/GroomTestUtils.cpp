@@ -11,9 +11,15 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
+#include "GroomBuilder.h"
 #include "GroomImportOptions.h"
+#include "GroomSettings.h"
 #include "HairAttributes.h"
+#include "HairStrandsEditor.h"
 #include "HairStrandsImporter.h"
+#include "HairStrandsTranslator.h"
+#include "Interfaces/IPluginManager.h"
+#include "Logging/LogMacros.h"
 #include "MeshDescription.h"
 #include "Misc/Guid.h"
 #include "ReferenceSkeleton.h"
@@ -22,6 +28,8 @@
 #include "SkeletalMeshAttributes.h"
 #include "SkinnedAssetCompiler.h"
 #include "UObject/Package.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogGroomTests, Log, All);
 
 namespace UE::Groom::Test
 {
@@ -52,18 +60,60 @@ namespace UE::Groom::Test
 		return HairDescription;
 	}
 
-	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription)
+	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure)
 	{
+		FHairDescriptionGroups Groups;
+		FGroomBuilder::BuildHairDescriptionGroups(HairDescription, Groups);
+
 		UGroomImportOptions* ImportOptions = NewObject<UGroomImportOptions>(GetTransientPackage());
-		ImportOptions->InterpolationSettings.SetNum(1);
+		ImportOptions->InterpolationSettings.SetNum(FMath::Max(1, Groups.HairGroups.Num()));
 
 		const FHairImportContext ImportContext(ImportOptions, GetTransientPackage(), UGroomAsset::StaticClass(), MakeUniqueObjectName(GetTransientPackage(), UGroomAsset::StaticClass()), RF_Transient);
-		return FHairStrandsImporter::ImportHair(ImportContext, HairDescription);
+		UGroomAsset* Groom = FHairStrandsImporter::ImportHair(ImportContext, HairDescription);
+		if (Groom && Configure)
+		{
+			Configure(*Groom);
+			if (!Groom->CacheDerivedDatas())
+			{
+				return nullptr;
+			}
+		}
+		return Groom;
 	}
 
-	/** Grid of Resolution x Resolution quads in [-Extent, Extent]^2 at Z = 0, fully weighted to the root bone. */
-	static FMeshDescription MakeGridMeshDescription(int32 Resolution, float Extent, const FVector2f& Offset)
+	FString GetTestDataDir()
 	{
+		return IPluginManager::Get().FindPlugin(TEXT("HairStrandsTests"))->GetBaseDir() / TEXT("Source/HairStrandsTests/TestData");
+	}
+
+	FHairDescription LoadTestAbc(const TCHAR* FileName, float Scale)
+	{
+		const FString Path = GetTestDataDir() / TEXT("Abc") / FileName;
+		FGroomConversionSettings Conversion;
+		Conversion.Scale = FVector(Scale);
+		FHairDescription HairDescription;
+		for (const TSharedPtr<IGroomTranslator>& Translator : FGroomEditor::Get().GetHairTranslators())
+		{
+			if (Translator->CanTranslate(Path))
+			{
+				if (!Translator->Translate(Path, HairDescription, Conversion))
+				{
+					UE_LOGF(LogGroomTests, Error, "Failed to translate %ls", *Path);
+					return FHairDescription();
+				}
+				return HairDescription;
+			}
+		}
+		// Logged as an error so the running test fails with the cause, not later on an empty groom
+		UE_LOGF(LogGroomTests, Error, "No groom translator for %ls (is the AlembicHairImporter plugin enabled?)", *Path);
+		return HairDescription;
+	}
+
+	/** Resolution x Resolution quads (see FTestGridMesh), fully weighted to the root bone. */
+	static FMeshDescription MakeGridMeshDescription(int32 Resolution, const FTestGridMesh& Grid)
+	{
+		FRandomStream Random(0x6c8e9cf5);
+		const float CellSize = 2.0f * Grid.Extent / Resolution;
 		FMeshDescription MeshDescription;
 		FSkeletalMeshAttributes Attributes(MeshDescription);
 		Attributes.Register();
@@ -91,12 +141,19 @@ namespace UE::Groom::Test
 			{
 				const FVector2f UV(float(X) / Resolution, float(Y) / Resolution);
 				const FVertexID VertexID = MeshDescription.CreateVertex();
-				Positions[VertexID] = FVector3f((UV.X * 2.0f - 1.0f) * Extent + Offset.X, (UV.Y * 2.0f - 1.0f) * Extent + Offset.Y, 0.0f);
+				// Separate statements: argument evaluation order is unspecified
+				const float NoiseX = Random.FRandRange(-1.0f, 1.0f);
+				const float NoiseY = Random.FRandRange(-1.0f, 1.0f);
+				const FVector2f Noise(NoiseX, NoiseY);
+				const FVector2f P = (UV * 2.0f - 1.0f) * Grid.Extent + Noise * (Grid.Jitter * CellSize);
+				const float K = Grid.Curvature / Grid.Extent;
+				Positions[VertexID] = FVector3f(P.X + Grid.Offset.X, P.Y + Grid.Offset.Y, K * P.SizeSquared());
 
+				// Analytic frame of z = K * (x^2 + y^2): normal (-2Kx, -2Ky, 1), tangent along +X (1, 0, 2Kx)
 				const FVertexInstanceID InstanceID = MeshDescription.CreateVertexInstance(VertexID);
 				UVs.Set(InstanceID, 0, UV);
-				Normals[InstanceID] = FVector3f(0.0f, 0.0f, 1.0f);
-				Tangents[InstanceID] = FVector3f(1.0f, 0.0f, 0.0f);
+				Normals[InstanceID] = FVector3f(-2.0f * K * P.X, -2.0f * K * P.Y, 1.0f).GetSafeNormal();
+				Tangents[InstanceID] = FVector3f(1.0f, 0.0f, 2.0f * K * P.X).GetSafeNormal();
 				BinormalSigns[InstanceID] = 1.0f;
 				VertexInstances.Add(InstanceID);
 			}
@@ -125,7 +182,7 @@ namespace UE::Groom::Test
 		return MeshDescription;
 	}
 
-	USkeletalMesh* CreateSkeletalMesh(int32 NumLODs)
+	USkeletalMesh* CreateSkeletalMesh(int32 NumLODs, const FTestGridMesh& Grid)
 	{
 		check(NumLODs > 0);
 
@@ -151,15 +208,13 @@ namespace UE::Groom::Test
 		Material.ImportedMaterialSlotName = MaterialSlotName;
 		Mesh->SetMaterials({ Material });
 
-		constexpr float Extent = 64.0f;
-		const FVector2f Salt = MakeDDCSalt();
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
 			FSkeletalMeshLODInfo& LODInfo = Mesh->AddLODInfo();
 			LODInfo.BuildSettings.bRecomputeNormals = false;
 			LODInfo.BuildSettings.bRecomputeTangents = false;
 			Mesh->GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
-			Mesh->CreateMeshDescription(LODIndex, MakeGridMeshDescription(FMath::Max(1, 8 >> LODIndex), Extent, Salt));
+			Mesh->CreateMeshDescription(LODIndex, MakeGridMeshDescription(FMath::Max(1, 8 >> LODIndex), Grid));
 			Mesh->CommitMeshDescription(LODIndex);
 		}
 
@@ -168,11 +223,14 @@ namespace UE::Groom::Test
 		return Mesh;
 	}
 
-	UStaticMesh* CreateStaticMesh()
+	UStaticMesh* CreateStaticMesh(const FVector2f& Offset)
 	{
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
 		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, MaterialSlotName, MaterialSlotName));
-		const FMeshDescription MeshDescription = MakeGridMeshDescription(2, 4.0f, MakeDDCSalt());
+		FTestGridMesh Grid;
+		Grid.Offset = Offset;
+		Grid.Extent = 4.0f;
+		const FMeshDescription MeshDescription = MakeGridMeshDescription(2, Grid);
 		Mesh->BuildFromMeshDescriptions({ &MeshDescription });
 		return Mesh;
 	}

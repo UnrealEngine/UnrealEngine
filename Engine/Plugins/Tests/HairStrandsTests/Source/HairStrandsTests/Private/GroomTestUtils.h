@@ -5,9 +5,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "HairDescription.h"
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
+#include "Templates/Function.h"
 
 class UGroomAsset;
 class UGroomBindingAsset;
@@ -16,11 +18,13 @@ class UStaticMesh;
 
 namespace UE::Groom::Test
 {
+	inline constexpr EAutomationTestFlags GroomTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
+
 	/**
-	 * StressFilter keeps these out of default (Standard filter) CI runs while they still repro open bugs.
+	 * Repros of open bugs: StressFilter keeps them out of Engine filter runs.
 	 * Run locally: -ExecCmds="Automation SetFilter Stress;RunTests Editor.Groom;Quit"
 	 */
-	inline constexpr EAutomationTestFlags GroomTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::StressFilter;
+	inline constexpr EAutomationTestFlags GroomReproTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::StressFilter;
 
 	enum class EBuildOutcome : uint8
 	{
@@ -35,14 +39,30 @@ namespace UE::Groom::Test
 	/** One group, one strand per entry; strand I is a vertical line at (I, (I % 2) * RowSpacingY) + Offset, roots at Z = 0. Offset salts DDC keys. */
 	FHairDescription MakeHairDescription(TConstArrayView<int32> CurveVertexCounts, const FVector2f& Offset = FVector2f::ZeroVector, float RowSpacingY = 1.0f);
 
-	/** Transient groom built through the importer path. Null on failure. */
-	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription);
+	/** Transient groom built through the importer path, one interpolation setting per group. Configure, if set, edits settings before a rebuild. Null on failure. */
+	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure = nullptr);
 
-	/** Transient one-bone skeletal mesh; each LOD is a flat grid at Z = 0 covering the hair roots, DDC-salted. Built synchronously. */
-	USkeletalMesh* CreateSkeletalMesh(int32 NumLODs);
+	/** <plugin>/Source/HairStrandsTests/TestData */
+	FString GetTestDataDir();
 
-	/** Transient static mesh: a small flat grid at Z = 0, render data built. */
-	UStaticMesh* CreateStaticMesh();
+	/** Translates TestData/Abc/<FileName>, uniformly scaled. Empty description on failure. */
+	FHairDescription LoadTestAbc(const TCHAR* FileName, float Scale = 1.0f);
+
+	/** Grid over [-Extent, Extent]^2 + Offset, Z = Curvature * (X^2 + Y^2) / Extent. Jitter: deterministic per-vertex XY noise in [-Jitter, Jitter] * cell size. */
+	struct FTestGridMesh
+	{
+		/** The default salts DDC keys. */
+		FVector2f Offset = MakeDDCSalt();
+		float Curvature = 0.0f;
+		float Extent = 64.0f;
+		float Jitter = 0.0f;
+	};
+
+	/** Transient one-bone skeletal mesh; LOD0 is an 8x8 quad grid, each next LOD halves the resolution. Built synchronously. */
+	USkeletalMesh* CreateSkeletalMesh(int32 NumLODs, const FTestGridMesh& Grid = FTestGridMesh());
+
+	/** Transient static mesh: a small flat grid at Z = 0, render data built. The default offset salts DDC keys. */
+	UStaticMesh* CreateStaticMesh(const FVector2f& Offset = MakeDDCSalt());
 
 	UGroomBindingAsset* CreateBinding(UGroomAsset* Groom, USkeletalMesh* TargetMesh);
 

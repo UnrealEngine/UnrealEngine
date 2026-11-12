@@ -19,7 +19,7 @@
 
 namespace UE::Groom::Test
 {
-	TEST_CLASS_WITH_FLAGS(Binding, "Editor.Groom", GroomTestFlags)
+	TEST_CLASS_WITH_FLAGS(Binding, "Editor.Groom", GroomReproTestFlags)
 	{
 		TStrongObjectPtr<UGroomAsset> Groom;
 		TStrongObjectPtr<USkeletalMesh> Mesh;
@@ -84,7 +84,7 @@ namespace UE::Groom::Test
 	 * These tests take the lock directly because the binding cook path flushes compilation earlier and would hide a regression.
 	 * A deadlock shows as a hang: run with a process timeout.
 	 */
-	TEST_CLASS_WITH_FLAGS(MeshLock, "Editor.Groom", GroomTestFlags)
+	TEST_CLASS_WITH_FLAGS(MeshLock, "Editor.Groom", GroomReproTestFlags)
 	{
 		struct FCVarOverride
 		{
