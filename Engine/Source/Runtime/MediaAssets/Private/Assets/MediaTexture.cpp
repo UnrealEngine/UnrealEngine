@@ -504,6 +504,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 	RenderParams.ClearColor = ClearColor;
 	RenderParams.PreviousGuid = PreviousGuid;
 	RenderParams.CurrentGuid = CurrentGuid;
+	RenderParams.bForceHighPrecisionOutput = bForceHighPrecisionOutput;
 
 	// redraw texture resource on render thread
 	FMediaTextureResource* ResourceParam = (FMediaTextureResource*)GetResource();

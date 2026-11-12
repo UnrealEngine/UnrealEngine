@@ -310,6 +310,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Media")
 	TObjectPtr<UMediaPlayer> MediaPlayer;
 
+	/**
+	 * If true, samples this texture converts to float RGB keep half-float precision, at twice the memory of R11G11B10
+	 * float, which keeps 5 or 6 mantissa bits. A sample or converter that provides its own output texture keeps that
+	 * texture's format. Not exposed: a subclass that needs the source's precision sets it when constructed.
+	 */
+	bool bForceHighPrecisionOutput = false;
+
 private:
 
 	friend class FMediaTextureClockSink;

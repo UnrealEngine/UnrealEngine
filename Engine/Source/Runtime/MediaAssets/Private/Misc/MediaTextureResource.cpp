@@ -326,10 +326,12 @@ namespace MediaTextureResourceHelpers
 		return CVarMediaHDRPrecisionMode.GetValueOnRenderThread() != 0 && bIsHdrEncoding;
 	}
 
-	EPixelFormat GetConvertedPixelFormat(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
+	EPixelFormat GetConvertedPixelFormat(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, bool bInHighPrecision)
 	{
-		/** r.Media.HDR.PrecisionMode widens HDR conversions that target a floating-point intermediate. */
-		const EPixelFormat FloatIntermediateFormat = RequiresHalfFloatHDRIntermediate(Sample) ? PF_FloatRGBA : PF_FloatRGB;
+		// High precision keeps half floats wherever a conversion targets float RGB. Otherwise r.Media.HDR.PrecisionMode
+		// widens the HDR conversions of 10 and 16-bit formats.
+		const EPixelFormat FloatRGBFormat = bInHighPrecision ? PF_FloatRGBA : PF_FloatRGB;
+		const EPixelFormat FloatIntermediateFormat = bInHighPrecision || RequiresHalfFloatHDRIntermediate(Sample) ? PF_FloatRGBA : PF_FloatRGB;
 
 		switch (Sample->GetFormat())
 		{
@@ -345,7 +347,7 @@ namespace MediaTextureResourceHelpers
 		}
 
 		case EMediaTextureSampleFormat::FloatRGB:
-			return PF_FloatRGB;
+			return FloatRGBFormat;
 
 		case EMediaTextureSampleFormat::FloatR16:
 			return PF_R16F;
@@ -382,7 +384,7 @@ namespace MediaTextureResourceHelpers
 		{
 			if (Sample->GetEncodingType() != UE::Color::EEncoding::Linear && Sample->GetEncodingType() != UE::Color::EEncoding::sRGB)
 			{
-				return PF_FloatRGB;
+				return FloatRGBFormat;
 			}
 			return PF_B8G8R8A8;
 		}
@@ -446,7 +448,7 @@ namespace MediaTextureResourceHelpers
 		return !MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb();
 	}
 
-	bool RequiresUAVTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, uint8 NumMips)
+	bool RequiresUAVTexture(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample, uint8 NumMips, bool bInHighPrecision)
 	{
 		//UAV output is needed if mips are required and uses CS to generate
 		//or if sample converter asks for it
@@ -456,7 +458,7 @@ namespace MediaTextureResourceHelpers
 
 		if (NumMips > 1)
 		{
-			EPixelFormat Format = MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample);
+			EPixelFormat Format = MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample, bInHighPrecision);
 			bNeedsUAV |= FGenerateMips::WillFormatSupportCompute(Format);
 		}
 
@@ -526,6 +528,8 @@ void FMediaTextureResource::FlushPendingData()
 
 void FMediaTextureResource::Render(const FRenderParams& Params)
 {
+	bForceHighPrecisionOutput_RenderThread = Params.bForceHighPrecisionOutput;
+
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "MediaTextureResource");
 
@@ -637,7 +641,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 					Hints.ColorSpaceOverride = *OverrideColorSpace;
 				}
 
-				const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, Hints.NumMips);
+				const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, Hints.NumMips, bForceHighPrecisionOutput_RenderThread);
 
 				// Does the conversion create its own output texture?
 				if ((Converter->GetConverterInfoFlags() & IMediaTextureSampleConverter::ConverterInfoFlags_WillCreateOutputTexture) == 0)
@@ -657,7 +661,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 					{
 						// Conversion is fully handled by converter
 
-						CreateIntermediateRenderTarget(RHICmdList, Sample->GetOutputDim(), MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), Params.ClearColor, Hints.NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
+						CreateIntermediateRenderTarget(RHICmdList, Sample->GetOutputDim(), MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample, bForceHighPrecisionOutput_RenderThread), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), Params.ClearColor, Hints.NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
 						Converter->Convert(RHICmdList, RenderTargetTextureRHI, Hints);
 					}
 				}
@@ -670,7 +674,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 						// As the converter created the texture, we might need to convert it even more to make it fit our needs. Check...
 						if (RequiresConversion(OutTexture, Sample->GetOutputDim(), TargetNumMips))
 						{
-							CreateIntermediateRenderTarget(RHICmdList, Sample->GetOutputDim(), MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), Params.ClearColor, Hints.NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
+							CreateIntermediateRenderTarget(RHICmdList, Sample->GetOutputDim(), MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample, bForceHighPrecisionOutput_RenderThread), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), Params.ClearColor, Hints.NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
 							ConvertTextureToOutput(RHICmdList, OutTexture.GetReference(), Sample);
 						}
 						else
@@ -1223,8 +1227,8 @@ void FMediaTextureResource::ConvertSample(FRHICommandListImmediate& RHICmdList, 
 	// create the output texture
 	const FIntPoint OutputDim = Sample->GetOutputDim();
 	const uint8 NumMips = (SampleNumMips > 1) ? SampleNumMips : InTargetNumMips;
-	const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips);
-	CreateIntermediateRenderTarget(RHICmdList, OutputDim, MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), ClearColor, NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
+	const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips, bForceHighPrecisionOutput_RenderThread);
+	CreateIntermediateRenderTarget(RHICmdList, OutputDim, MediaTextureResourceHelpers::GetConvertedPixelFormat(Sample, bForceHighPrecisionOutput_RenderThread), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), ClearColor, NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
 
 	ConvertTextureToOutput(RHICmdList, InputTexture, Sample);
 }
@@ -1736,7 +1740,7 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 		{
 			// Texture to receive texture from sample
 			const uint8 NumMips = (SampleNumMips > 1) ? SampleNumMips : InTargetNumMips;
-			const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips);
+			const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips, bForceHighPrecisionOutput_RenderThread);
 			CreateIntermediateRenderTarget(RHICmdList, Sample->GetOutputDim(), MediaTextureResourceHelpers::GetPixelFormat(Sample), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), ClearColor, NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
 
 			// Copy data into the output texture to able to add mips later on
@@ -1747,7 +1751,7 @@ void FMediaTextureResource::CopySample(FRHICommandListImmediate& RHICmdList, con
 	{
 		// Texture to receive precisely only output pixels via CPU copy
 		const uint8 NumMips = (SampleNumMips > 1) ? SampleNumMips : InTargetNumMips;
-		const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips);
+		const bool bNeedsUAVTexture = MediaTextureResourceHelpers::RequiresUAVTexture(Sample, NumMips, bForceHighPrecisionOutput_RenderThread);
 		CreateIntermediateRenderTarget(RHICmdList, Sample->GetDim(), MediaTextureResourceHelpers::GetPixelFormat(Sample), MediaTextureResourceHelpers::RequiresSrgbTexture(Sample), ClearColor, NumMips, bNeedsUAVTexture, Sample->GetIntermediateTargetCreateFlagsHint());
 
 		// If we also have no source buffer and the platform generally would allow for use of external textures, we assume it is just that...

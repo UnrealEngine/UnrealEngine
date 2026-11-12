@@ -87,6 +87,9 @@ public:
 
 		/** Explicit texture sample to render - if set time will be ignored */
 		TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> TextureSample;
+
+		/** If true, samples converted to float RGB keep half-float precision. */
+		bool bForceHighPrecisionOutput = false;
 	};
 
 	/**
@@ -265,6 +268,9 @@ private:
 
 	/** Cached FRenderParams, used when JustInTimeRender() gets called. */
 	TUniquePtr<FRenderParams> JustInTimeRenderParams;
+
+	/** bForceHighPrecisionOutput of the frame being rendered, from its FRenderParams. Render thread only. */
+	bool bForceHighPrecisionOutput_RenderThread = false;
 
 	/** Destination colorspace to override standard project "working color space'. Used primarily by Slate which remains sRGB-only. */
 	TUniquePtr<UE::Color::FColorSpace> OverrideColorSpace;
