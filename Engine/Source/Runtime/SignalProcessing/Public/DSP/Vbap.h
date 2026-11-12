@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Math/Matrix.h"
 #include "Math/Vector.h"
+#include "Misc/Optional.h"
 
 namespace Audio
 {
@@ -68,5 +70,72 @@ namespace Audio
 		
 		void BuildSpans(const TArray<FSpeaker>& InSpeakers);
 		int32 FindBestSpan(const float InAzimuthDegrees) const;
+	};
+
+	// Triplet-wise VBAP over the speaker directions on the unit sphere, for layouts with height (e.g. 7.1.4).
+	// Results list only speakers with a non-zero gain. Layouts with no elevated speaker are panned by FVBap2D.
+	class FVBap3D final : public IDiscretePanner
+	{
+	public:
+		SIGNALPROCESSING_API explicit FVBap3D(const TArray<FSpeaker>& InSpeakers);
+		virtual ~FVBap3D() override = default;
+		SIGNALPROCESSING_API virtual bool ComputeGains(const FInputParams& InParams, FOutputParams& OutResults) const override;
+
+		// Number of speaker triplets the layout was split into; zero when panning falls back to FVBap2D or the nearest speaker.
+		int32 NumTriplets() const
+		{
+			return Triplets.Num();
+		}
+
+		// Number of virtual speakers added to close holes in the layout (a floor or ceiling pole counts as one).
+		int32 NumGapFillers() const
+		{
+			return NumHullSpeakers - NumRealSpeakers;
+		}
+
+	private:
+		struct FTriplet
+		{
+			int32 Speakers[3] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+
+			// Inverse of the matrix whose rows are the three speaker directions: it turns a source direction into gains.
+			FMatrix44f Inverse;
+		};
+
+		// A gap filler closes a hole in the hull, a pole under a ring for one; a centroid splits a face of four or
+		// more coplanar speakers evenly. Neither is output: its power goes to the real speakers it neighbors.
+		struct FVirtualSpeaker
+		{
+			TArray<int32> Neighbors;
+			bool bIsGapFiller = false;
+		};
+
+		// Real speakers, then gap fillers up to NumHullSpeakers, then the centroids BuildTriplets adds.
+		TArray<FSpeaker> Speakers;
+		TArray<FVector3f> Directions;
+		TArray<FVirtualSpeaker> VirtualSpeakers;
+		int32 NumRealSpeakers = 0;
+		int32 NumHullSpeakers = 0;
+
+		TArray<FTriplet> Triplets;
+
+		// The triplets each cell of a cube map around the listener overlaps, so a lookup tests a few rather than all of
+		// them. Cell C's are CellTriplets[CellStarts[C]] up to CellTriplets[CellStarts[C + 1]].
+		TArray<int32> CellStarts;
+		TArray<int32> CellTriplets;
+
+		TOptional<FVBap2D> Fallback2D;
+
+		// No speaker behind the listener, so mirroring may fold a rear source onto the front.
+		bool bIsFrontOnly = true;
+
+		void AddVirtualSpeaker(const FVector3f& InDirection, const bool bInIsGapFiller);
+		void BuildTriplets();
+		void BuildLookup();
+		void CloseGaps();
+
+		// Index of the first triplet containing InSource, or the one it is least outside of; INDEX_NONE if there are none.
+		int32 FindTriplet(const FVector3f& InSource, FVector3f& OutGains) const;
+		bool IsInsideAnyTriplet(const FVector3f& InSource) const;
 	};
 }
