@@ -509,6 +509,65 @@ void FSoundCueEditorSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("SetNodePosition and SetNodeComment"), [this]()
+	{
+		It(TEXT("move a node and set its comment bubble, reported by DescribeSoundCue"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(-713, 251));
+			Subsystem->SetNodeComment(SoundCue, Player, TEXT("Footstep variation"));
+
+			const FSoundCueDescription CueDescription = Subsystem->DescribeSoundCue(SoundCue);
+			TestEqual(TEXT("Position"), GetPosition(CueDescription, Player), FIntPoint(-713, 251));
+			if (const FSoundCueNodeDescription* Entry = FindNode(CueDescription, Player); TestNotNull(TEXT("Entry"), Entry))
+			{
+				TestEqual(TEXT("Comment"), Entry->NodeComment, FString(TEXT("Footstep variation")));
+				TestTrue(TEXT("Comment visible"), Entry->bCommentVisible);
+			}
+		});
+
+		It(TEXT("hide a comment, and remove it with empty text"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			UEdGraphNode* GraphNode = Player->GetGraphNode();
+
+			Subsystem->SetNodeComment(SoundCue, Player, TEXT("Hidden"), false);
+			TestEqual(TEXT("Hidden comment kept"), GraphNode->NodeComment, FString(TEXT("Hidden")));
+			TestFalse(TEXT("Hidden comment bubble"), static_cast<bool>(GraphNode->bCommentBubbleVisible));
+
+			Subsystem->SetNodeComment(SoundCue, Player, TEXT("Shown"));
+			Subsystem->SetNodeComment(SoundCue, Player, FString());
+			TestTrue(TEXT("Comment removed"), GraphNode->NodeComment.IsEmpty());
+			TestFalse(TEXT("Removed comment bubble"), static_cast<bool>(GraphNode->bCommentBubbleVisible));
+		});
+
+		It(TEXT("reject foreign or null nodes and out-of-range positions"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			USoundNode* ForeignNode = AddNode<USoundNodeWavePlayer>(NewSoundCue());
+			const FIntPoint Before = GetPosition(Subsystem->DescribeSoundCue(SoundCue), Player);
+
+			ExpectRaise(TEXT("is not a node in"), [this, SoundCue, ForeignNode]() { Subsystem->SetNodePosition(SoundCue, ForeignNode, FIntPoint::ZeroValue); });
+			ExpectRaise(TEXT("node must not be null"), [this, SoundCue]() { Subsystem->SetNodeComment(SoundCue, nullptr, TEXT("X")); });
+			ExpectRaise(TEXT("position must lie within"), [this, SoundCue, Player]() { Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(0, TNumericLimits<int32>::Lowest())); });
+			TestEqual(TEXT("Position unchanged"), GetPosition(Subsystem->DescribeSoundCue(SoundCue), Player), Before);
+		});
+
+		It(TEXT("accept positions up to a million units out and reject one more"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+
+			Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(-1000000, 1000000));
+			TestEqual(TEXT("Position at the limit"), GetPosition(Subsystem->DescribeSoundCue(SoundCue), Player), FIntPoint(-1000000, 1000000));
+			ExpectRaise(TEXT("position must lie within"), [this, SoundCue, Player]() { Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(1000001, 0)); });
+			ExpectRaise(TEXT("position must lie within"), [this, SoundCue, Player]() { Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(0, -1000001)); });
+		});
+	});
+
 	Describe(TEXT("Comment boxes"), [this]()
 	{
 		It(TEXT("adds a box at a position and describes it"), [this]()
@@ -642,6 +701,18 @@ void FSoundCueEditorSubsystemSpec::Define()
 			TestTrue(TEXT("AddCommentBox raises"), CaptureErrors([this, SoundCue]() { Subsystem->AddCommentBox(SoundCue, TEXT("X"), FIntPoint::ZeroValue, FIntPoint(100, 100)); }).Contains(TEXT("is read-only")));
 			TestTrue(TEXT("RemoveCommentBox raises"), CaptureErrors([this, SoundCue, Comment]() { Subsystem->RemoveCommentBox(SoundCue, Comment); }).Contains(TEXT("is read-only")));
 			TestEqual(TEXT("Comment boxes"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
+		});
+
+		It(TEXT("reject moving or commenting a node in a read-only Sound Cue"), [this]()
+		{
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			GetAssetTools().GetWritableFolderPermissionList()->AddDenyListItem(PermissionOwner, TestFolder);
+
+			AddExpectedMessagePlain(TEXT("is read-only"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			TestTrue(TEXT("SetNodePosition raises"), CaptureErrors([this, SoundCue, Player]() { Subsystem->SetNodePosition(SoundCue, Player, FIntPoint(1, 2)); }).Contains(TEXT("is read-only")));
+			TestTrue(TEXT("SetNodeComment raises"), CaptureErrors([this, SoundCue, Player]() { Subsystem->SetNodeComment(SoundCue, Player, TEXT("X")); }).Contains(TEXT("is read-only")));
+			TestTrue(TEXT("No comment"), Player->GetGraphNode()->NodeComment.IsEmpty());
 		});
 
 		It(TEXT("reject a Sound Cue in a hidden folder"), [this]()
@@ -785,6 +856,29 @@ void FSoundCueEditorSubsystemSpec::Define()
 			TestEqual(TEXT("RemoveCommentBox undone"), Subsystem->GetCommentBoxes(SoundCue), TArray<UEdGraphNode_Comment*>({ Comment }));
 			TestTrue(TEXT("Redo RemoveCommentBox"), GEditor->RedoTransaction());
 			TestTrue(TEXT("RemoveCommentBox redone"), Subsystem->GetCommentBoxes(SoundCue).IsEmpty());
+		});
+
+		It(TEXT("undoes moving and commenting a node as one step each"), [this]()
+		{
+			if (!TestTrue(TEXT("No active transaction"), GEditor->Trans && !GEditor->Trans->IsActive() && !GIsTransacting))
+			{
+				return;
+			}
+			USoundCue* SoundCue = NewSoundCue();
+			USoundNode* Player = AddNode<USoundNodeWavePlayer>(SoundCue);
+			UEdGraphNode* GraphNode = Player->GetGraphNode();
+			const FIntPoint Before(GraphNode->NodePosX, GraphNode->NodePosY);
+			UE::Audio::SoundCueEditorSubsystem::Tests::FScopedUndoBuffer UndoBuffer;
+
+			Subsystem->SetNodePosition(SoundCue, Player, Before + FIntPoint(300, 300));
+			TestTrue(TEXT("Undo SetNodePosition"), GEditor->UndoTransaction());
+			TestEqual(TEXT("SetNodePosition undone"), FIntPoint(GraphNode->NodePosX, GraphNode->NodePosY), Before);
+
+			Subsystem->SetNodeComment(SoundCue, Player, TEXT("Note"));
+			TestTrue(TEXT("Undo SetNodeComment"), GEditor->UndoTransaction());
+			TestTrue(TEXT("SetNodeComment undone"), GraphNode->NodeComment.IsEmpty() && !GraphNode->bCommentBubbleVisible);
+			TestTrue(TEXT("Redo SetNodeComment"), GEditor->RedoTransaction());
+			TestEqual(TEXT("SetNodeComment redone"), GraphNode->NodeComment, FString(TEXT("Note")));
 		});
 
 		It(TEXT("records nothing for a failed edit"), [this]()
