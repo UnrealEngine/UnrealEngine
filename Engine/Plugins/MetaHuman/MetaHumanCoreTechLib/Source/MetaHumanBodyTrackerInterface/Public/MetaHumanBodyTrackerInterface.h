@@ -102,10 +102,18 @@ public:
 
 	virtual TSubclassOf<AMetaHumanBodyDriverActorInterface> GetBodyDriverActorClass() const = 0;
 
+	/** The Control Rig to key the body with when the target body mesh has no Default Animating Rig */
 	virtual FString GetBodyControlRigAssetPath() const = 0;
 
 	/** The IK retargeter from the SMPL-FN body onto a MetaHuman body */
 	virtual FString GetMetaHumanRetargeterAssetPath() const = 0;
+
+	/**
+	 * The IK retargeter from the SMPL-FN body onto InTargetMesh, chosen from those the body tracker provides by how
+	 * well each one's target IK Rig matches the mesh's skeleton. Loads the candidate retargeters to compare them.
+	 * Empty when InTargetMesh is null or none of them can retarget onto it.
+	 */
+	virtual FString GetRetargeterAssetPath(const USkeletalMesh* InTargetMesh) const = 0;
 
 	/**
 	 * Local bone transforms of the SMPL-FN skeleton for each frame's SMPL-FN body, Unreal space, centimetres,
