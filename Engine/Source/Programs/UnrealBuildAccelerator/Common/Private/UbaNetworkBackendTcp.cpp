@@ -1264,6 +1264,7 @@ namespace uba
 
 	void NetworkBackendTcp::DeleteConnection(void* connection)
 	{
+		List<Connection> removed; // Destroyed outside m_connectionsLock since ~Connection joins the recv thread, and ThreadListen needs the lock to accept
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		for (auto it=m_connections.begin();it!=m_connections.end(); ++it)
 		{
@@ -1271,9 +1272,10 @@ namespace uba
 			if (&c != connection)
 				continue;
 			c.ready.Set();
-			it = m_connections.erase(it);
+			removed.splice_back(m_connections, it);
 			break;
 		}
+		lock.Leave();
 	}
 
 	void NetworkBackendTcp::SetSendBufferSize(void* connection, u32 bytes)

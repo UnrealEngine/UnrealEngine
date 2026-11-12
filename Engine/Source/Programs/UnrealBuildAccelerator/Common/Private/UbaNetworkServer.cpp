@@ -189,8 +189,9 @@ namespace uba
 			auto& conn = *(Connection*)context;
 			StringBuffer<320> who;
 			conn.AppendClientDesc(who);
+			const tchar* outgoingHint = (timeoutMs && !conn.m_client && !conn.m_connectFor.empty()) ? TC(". Tcp connected but the agent never sent its handshake; its listener thread is stuck or the agent is shutting down") : TC("");
 			if (timeoutMs)
-				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint, IoStallLogSuffix());
+				conn.m_server.m_logger.Logf(IoStallLogType(LogEntryType_Warning), TC("Connection %u (%s) timed out after %u seconds (%s%s)%s%s"), conn.m_id, who.data, timeoutMs/1000, recvHint, hint, outgoingHint, IoStallLogSuffix());
 			else
 			{
 				// timeoutMs 0 = the tcp layer gave up retransmitting (kernel ETIMEDOUT); peer dead or path black-holed
@@ -206,7 +207,7 @@ namespace uba
 		}
 
 
-		Connection(NetworkServer& server, NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSockAddr, bool requiresCrypto, CryptoKey cryptoKey, u32 id)
+		Connection(NetworkServer& server, NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSockAddr, bool requiresCrypto, CryptoKey cryptoKey, u32 id, const tchar* connectFor)
 		:	m_server(server)
 		,	m_backend(backend)
 		,	m_remoteSockAddr(remoteSockAddr)
@@ -214,6 +215,7 @@ namespace uba
 		,	m_disconnectCallbackCalled(EventResetType_Manual)
 		,	m_id(id)
 		,	m_backendConnection(backendConnection)
+		,	m_connectFor(connectFor ? connectFor : TC(""))
 		{
 			m_backend.SetDisconnectCallback(m_backendConnection, this, [](void* context, const Guid& connectionUid, void* connection)
 				{
@@ -348,7 +350,11 @@ namespace uba
 					out.Append(TCV(" ")).Append(n);
 			}
 			else
+			{
 				out.Append(TCV("?"));
+				if (!m_connectFor.empty())
+					out.Append(TCV(" ")).Append(m_connectFor.c_str());
+			}
 			out.Append(TCV(", "));
 			return AppendRemoteAddr(out);
 		}
@@ -748,6 +754,7 @@ namespace uba
 		u32 m_recvTimeoutCount = 0;
 		bool m_shouldDisconnect = false;
 		void* m_backendConnection = nullptr;
+		TString m_connectFor; // Set when we connected out to the peer
 
 		Timer m_sendTimer;
 		Timer m_encryptTimer;
@@ -1221,7 +1228,7 @@ namespace uba
 				// TODO: Should this retry?
 				success = backend.Connect(m_logger, ip2.c_str(), [this, &backend, cryptoKey](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
 					{
-						return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey);
+						return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, TC("(AddClient)"));
 					}, port, nullptr);
 				if (!success)
 					Crypto::DestroyKey(cryptoKey);
@@ -2023,6 +2030,13 @@ namespace uba
 				u32 toAdd = connectionCount - currentCount;
 				c.queuedConnectionCount += toAdd;
 				m_logger.Detail(TC("Client %u requested %u connections. Has %u, queue %u"), c.id, connectionCount, c.connectionCount.load(), c.queuedConnectionCount);
+
+				StringBuffer<256> connectForBuf;
+				connectForBuf.Append(TCV("(back-connect for Client ")).AppendValue(c.id);
+				if (const tchar* n = c.name.load())
+					connectForBuf.Append(TCV(" ")).Append(n);
+				connectForBuf.Append(TCV(")"));
+				TString connectFor(connectForBuf.data);
 				lock.Leave();
 
 				u32 connectionId = ((NetworkServer::Connection*)connectionInfo.internalData)->m_id;
@@ -2030,12 +2044,12 @@ namespace uba
 				SCOPED_FUTEX(m_addConnectionsLock, lock2);
 				for (u32 i = 0; i != toAdd; ++i)
 				{
-					m_addConnections.emplace_back([this, connectionId]()
+					m_addConnections.emplace_back([this, connectionId, clientId, connectFor]()
 						{
 							auto cg = MakeGuard([&]()
 								{
 									SCOPED_READ_LOCK(m_clientsLock, lock);
-									auto findIt = m_clients.find(connectionId);
+									auto findIt = m_clients.find(clientId);
 									if (findIt != m_clients.end())
 										--findIt->second.queuedConnectionCount;
 								});
@@ -2058,9 +2072,9 @@ namespace uba
 							}
 							lock.Leave();
 
-							bool success = backend.Connect(m_logger, remoteSockAddr, [this, &backend, &cryptoKey](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
+							bool success = backend.Connect(m_logger, remoteSockAddr, [this, &backend, &cryptoKey, &connectFor](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
 								{
-									return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey);
+									return AddConnection(backend, connection, remoteSocketAddr, cryptoKey != InvalidCryptoKey, cryptoKey, connectFor.c_str());
 								}, nullptr);
 
 							if (!success)
@@ -2097,7 +2111,7 @@ namespace uba
 		return false;
 	}
 
-	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey)
+	bool NetworkServer::AddConnection(NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSocketAddr, bool requiresCrypto, CryptoKey cryptoKey, const tchar* connectFor)
 	{
 		LOG_STALL_SCOPE(m_logger, 5, TC("NetworkServer::AddConnection took more than %s"));
 		List<Connection> removed;
@@ -2132,7 +2146,7 @@ namespace uba
 			}
 		}
 
-		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
+		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++, connectFor);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));
 		return true;
 	}

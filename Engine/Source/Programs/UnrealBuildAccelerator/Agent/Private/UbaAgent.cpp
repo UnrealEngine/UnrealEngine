@@ -1335,6 +1335,7 @@ namespace uba
 					proxyServer->DisconnectClients();
 					delete proxy;
 					delete proxyServer;
+					targetConnectionCount = minConnectionCount; // Undo the boost from startProxy
 				};
 
 			Atomic<bool> isDisconnected = false;
@@ -1528,7 +1529,11 @@ namespace uba
 			while (!ShouldExit())
 			{
 				u32 sessionWaitTimeout = 5*1000;
-				if (useListen)
+				if (isTerminating)
+				{
+					// Don't add connections while terminating; in listen mode the host's back-connects would time out in ReceiveVersion
+				}
+				else if (useListen)
 				{
 					if (connectionCount < targetConnectionCount)
 					{
