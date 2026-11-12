@@ -76,17 +76,6 @@ namespace LowLevelTests.Coverage.Core
 		}
 
 		/// <summary>
-		/// Returns the mangled name of the function enclosing <paramref name="Line"/> in
-		/// <paramref name="LocalPath"/>, or null if unresolved. Convenience wrapper over
-		/// <see cref="ResolveEnclosingMangledNames"/> that returns only the first candidate (see
-		/// that method for the destructor multi-mangling case this skips).
-		/// </summary>
-		public string ResolveEnclosingMangledName(string LocalPath, int Line, string[] CompileArgs, string WorkingDirectory = null)
-		{
-			return ResolveEnclosingMangledNames(LocalPath, Line, CompileArgs, WorkingDirectory).FirstOrDefault();
-		}
-
-		/// <summary>
 		/// Returns mangled name candidate(s), in preference order, for the function enclosing
 		/// <paramref name="Line"/> in <paramref name="LocalPath"/> - empty if unresolved. Usually one
 		/// entry; more than one only for a destructor (see ResolveDestructorManglings) - caller

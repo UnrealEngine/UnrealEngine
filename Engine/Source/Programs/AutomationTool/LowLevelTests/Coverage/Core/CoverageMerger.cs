@@ -79,12 +79,6 @@ namespace LowLevelTests.Coverage.Core
 			}
 		}
 
-		/// <summary>Merges every build's .profraw into one .profdata, then generates the requested report(s).</summary>
-		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, out string MergedProfDataPath)
-		{
-			return MergeAndGenerateReport(Builds, CoverageDir, InCoverageReportType, MethodOnly: false, out MergedProfDataPath);
-		}
-
 		public static bool MergeAndGenerateReport(IEnumerable<BuildInput> Builds, string CoverageDir, string InCoverageReportType, bool MethodOnly, out string MergedProfDataPath)
 		{
 			return MergeAndGenerateReport(Builds, CoverageDir, InCoverageReportType, MethodOnly, IsBuildMachine: Environment.GetEnvironmentVariable("IsBuildMachine") == "1", out MergedProfDataPath);
