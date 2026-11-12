@@ -44,12 +44,14 @@
 #include "UObject/UObjectIterator.h"
 #include "EngineUtils.h"
 #include "EditorViewportClient.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "EditorModeRegistry.h"
 #include "EditorModeManager.h"
 #include "FileHelpers.h"
 #include "AddContentDialogSaveDelegate.h"
 #include "AnimationBlueprintLibraryDelegates.h"
 #include "ScopedTransactionProvider.h"
+#include "Selection.h"
 #include "EditorFileSaveProvider.h"
 #include "EditorUndoClientRegistrar.h"
 #include "Kismet2/BlueprintGraphBridge.h"
@@ -1466,8 +1468,9 @@ void FUnrealEdMisc::ShutdownAfterError()
 
 void FUnrealEdMisc::CB_SelectedProps()
 {
-	// Display the actor properties dialog if any actors are selected at all
-	if ( GUnrealEd->GetSelectedActorCount() > 0 )
+	// The selection can hold elements that are not actors and that the details panel still displays, so ask the selection set as well
+	const UTypedElementSelectionSet* SelectionSet = GUnrealEd->GetSelectedActors()->GetElementSelectionSet();
+	if ( GUnrealEd->GetSelectedActorCount() > 0 || ( SelectionSet && SelectionSet->HasSelectedElements() ) )
 	{
 		GUnrealEd->ShowActorProperties();
 	}
