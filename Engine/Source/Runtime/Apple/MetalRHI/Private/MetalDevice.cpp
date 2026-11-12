@@ -324,6 +324,9 @@ FMetalDevice::~FMetalDevice()
 
 void FMetalDevice::PostInit()
 {
+	// Before any PSO compiles, so precached compute PSOs are harvested too.
+	InitializeMetalPipelineCache(*this);
+
 #if METAL_RHI_RAYTRACING
 	InitializeRayTracing();
 #endif

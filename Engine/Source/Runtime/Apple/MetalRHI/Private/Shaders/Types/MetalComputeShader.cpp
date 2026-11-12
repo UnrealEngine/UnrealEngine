@@ -46,7 +46,7 @@ void FMetalComputeShader::ReleaseMetalObjects()
 	TMetalBaseShader::ReleaseMetalObjects();
 }
 
-FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationContainerType& SpecConstants)
+FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationContainerType& SpecConstants, bool bAllowFailure)
 {
 	FScopeLock Lock(&PipelineCS);
 
@@ -144,6 +144,14 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationCo
 
 		if (Kernel.get() == nullptr)
 		{
+			if (bAllowFailure)
+			{
+				UE_LOGF(LogMetal, Error, "Failed to create compute kernel %ls: %ls", *NSStringToFString(Func->name()),
+					Error ? *NSStringToFString(Error->description()) : TEXT("unknown error"));
+				Descriptor->release();
+				Pipelines.Remove(SpecConstHash);
+				return FMetalShaderPipelinePtr();
+			}
 			UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
 			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(Error->description()));
 		}
