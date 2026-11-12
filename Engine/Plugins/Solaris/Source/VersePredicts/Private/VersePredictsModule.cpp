@@ -2284,6 +2284,15 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 	return Obj;
 }
 
+/** Why a client's circuit breaker tripped; picks what is reported to the server. */
+enum class EClientCircuitBreakerTripReason : uint8
+{
+	/** Client <predicts> calls timed out, ran out of frame time, or raised runtime errors. */
+	ExecutionFailures,
+	/** The client lost part of the server's <predicts> data stream and stopped applying it. */
+	DataStreamDesync,
+};
+
 struct FClientCircuitBreaker
 {
 	bool IsTripped() const { return bTripped; }
@@ -2517,7 +2526,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	FVersePredictsClientStats Stats;
 	FDelegateHandle _OnScriptExceptionHandle;
 
-	void ReportCircuitBreakerTrip(const FFrame* Frame)
+	/** Set once the connection stops reading the server's data stream; the breaker then stays tripped, because the stream can't be resumed. A replacement connection gets a new client state and a full resync. */
+	bool bLostServerDataStream{false};
+
+	void ReportCircuitBreakerTrip(const FFrame* Frame, EClientCircuitBreakerTripReason Reason)
 	{
 		++Stats.NumCircuitBreakerTrips;
 
@@ -2533,12 +2545,26 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 #endif
 
+		SendErrorReport(Frame, Reason);
+	}
+
+	void SendErrorReport(const FFrame* Frame, EClientCircuitBreakerTripReason Reason)
+	{
 		if (AVersePredictsClientConnection* Conn = Connection.Get())
 		{
 			VersePredictsNet::FClientErrorReport Report;
-			// TODO: carry the real diagnostic
-			Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
-			Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+			switch (Reason)
+			{
+			case EClientCircuitBreakerTripReason::ExecutionFailures:
+				// TODO: carry the real diagnostic
+				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_InfiniteLoop;
+				Report.Message = "Client <predicts> call repeatedly timed out or raised runtime errors";
+				break;
+			case EClientCircuitBreakerTripReason::DataStreamDesync:
+				Report.Diagnostic = Verse::ERuntimeDiagnostic::ErrRuntime_Internal;
+				Report.Message = "Client lost part of the server's <predicts> data stream and stopped applying it";
+				break;
+			}
 			if (Frame && IVersePredictsModule::ClientGetRuntimeErrorCallstack.IsBound())
 			{
 				Report.Callstack = FUtf8String{IVersePredictsModule::ClientGetRuntimeErrorCallstack.Execute(*Frame)};
@@ -2570,7 +2596,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 			: CircuitBreaker.Trip();
 		if (bJustTripped)
 		{
-			ReportCircuitBreakerTrip(&Frame);
+			ReportCircuitBreakerTrip(&Frame, EClientCircuitBreakerTripReason::ExecutionFailures);
 		}
 	}
 
@@ -3389,7 +3415,7 @@ void IVersePredictsModule::StartupModule()
 #endif
 			if (Client->CircuitBreaker.EndExecution(ElapsedExecutionSeconds))
 			{
-				Client->ReportCircuitBreakerTrip(nullptr);
+				Client->ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::ExecutionFailures);
 			}
 		}
 	});
@@ -3587,7 +3613,7 @@ void IVersePredictsModule::ClientResetCircuitBreaker()
 {
 	for (auto&& [NodeID, ClientPtr] : _Clients.Nodes)
 	{
-		if (ClientPtr)
+		if (ClientPtr && !ClientPtr->bLostServerDataStream)
 		{
 #if WITH_ENGINE
 			const bool bWasTripped = ClientPtr->CircuitBreaker.IsTripped();
@@ -4328,6 +4354,27 @@ void PredictsHooks::ServerAppendNetAnalytics(TArray<FAnalyticsEventAttribute>& O
 	);
 }
 #endif
+
+void PredictsHooks::ClientOnDataStreamDesync(FVersePredictsNode ClientNode)
+{
+	IVersePredictsModule::FClientState* Client = GVersePredictsModule ? GVersePredictsModule->FindClient(ClientNode) : nullptr;
+	if (!Client)
+	{
+		return;
+	}
+
+	Client->bLostServerDataStream = true;
+	Client->ClassLoadState->PendingPackageClassPaths.Empty();
+	Client->ClassLoadState->PinnedClasses.Empty();
+	if (Client->CircuitBreaker.Trip())
+	{
+		Client->ReportCircuitBreakerTrip(nullptr, EClientCircuitBreakerTripReason::DataStreamDesync);
+	}
+	else
+	{
+		Client->SendErrorReport(nullptr, EClientCircuitBreakerTripReason::DataStreamDesync);
+	}
+}
 
 bool PredictsHooks::ClientHasFieldsReceivedListener()
 {

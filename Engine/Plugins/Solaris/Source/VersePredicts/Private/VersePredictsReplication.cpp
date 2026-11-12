@@ -597,6 +597,12 @@ AVersePredictsClientConnection::AVersePredictsClientConnection()
 
 void AVersePredictsClientConnection::BeginDestroy()
 {
+	DiscardPendingClientUpdate();
+	Super::BeginDestroy();
+}
+
+void AVersePredictsClientConnection::DiscardPendingClientUpdate()
+{
 	for (auto& [_, PendingVars] : PendingClientUpdate.AllPredictsVars)
 	{
 		for (auto& [FieldName, VarRef] : PendingVars)
@@ -608,7 +614,7 @@ void AVersePredictsClientConnection::BeginDestroy()
 			}
 		}
 	}
-	Super::BeginDestroy();
+	PendingClientUpdate = {};
 }
 
 void AVersePredictsClientConnection::Server_SetNodeID(FVersePredictsNode NodeID)
@@ -676,14 +682,22 @@ void AVersePredictsClientConnection::TryRequestInitialSyncFromServer()
 	Server_OnClientConnectionReady();
 }
 
-static TArray<uint8> DecompressPayload(VersePredictsNet::FChunk& Pending)
+/** Returns false, with OutData unspecified, when the payload is too short to hold its size or doesn't decompress. */
+static bool DecompressPayload(VersePredictsNet::FChunk& Pending, TArray<uint8>& OutData)
 {
 	if (Pending.Data.IsEmpty())
 	{
-		return {};
+		OutData.Reset();
+		return true;
 	}
 
 	const int32 DataSize{Pending.Data.Num() - 4};
+	if (DataSize < 0)
+	{
+		UE_LOGF(LogVersePredicts, Warning, "Invalid <predicts> payload: %d byte(s) is too short to hold its size.", Pending.Data.Num());
+		return false;
+	}
+
 	FMemoryReader Reader{Pending.Data};
 	Reader.Seek(DataSize); // uncompressed size stored at the end
 
@@ -693,18 +707,19 @@ static TArray<uint8> DecompressPayload(VersePredictsNet::FChunk& Pending)
 	if (UncompressedSize == 0)
 	{
 		Pending.Data.SetNum(DataSize, EAllowShrinking::No);
-		return MoveTemp(Pending.Data);
+		OutData = MoveTemp(Pending.Data);
+		return true;
 	}
 
 	Pending.Data.SetNum(DataSize, EAllowShrinking::No);
 
-	TArray<uint8> DecompressedData;
-	const bool bDecompressed = LZ4Decompress(Pending.Data, UncompressedSize, DecompressedData);
-	checkf(bDecompressed,
-		TEXT("unexpected LZ4 decompression failure; (context: CompressedSize %d, Original %d)"),
-		Pending.Data.Num(),
-		UncompressedSize);
-	return DecompressedData;
+	if (!LZ4Decompress(Pending.Data, UncompressedSize, OutData))
+	{
+		UE_LOGF(LogVersePredicts, Warning, "Invalid <predicts> payload: LZ4 decompression failed (compressed size %d, original size %d).",
+			Pending.Data.Num(), UncompressedSize);
+		return false;
+	}
+	return true;
 }
 
 void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation(const TArray<uint8>& Packet)
@@ -726,15 +741,26 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 	}
 
 	FMemoryReader PacketReader{Packet};
-	const bool bHaveCompletePayload = ReadOnePayloadChunk(PacketReader, PendingPayload);
-	const bool bHaveCompleteOOB = ReadOnePayloadChunk(PacketReader, PendingOOBPayload);
-	check(PacketReader.AtEnd());
+	bool bHaveCompletePayload = false;
+	bool bHaveCompleteOOB = false;
+	if (!ReadOnePayloadChunk(PacketReader, PendingPayload, bHaveCompletePayload)
+		|| !ReadOnePayloadChunk(PacketReader, PendingOOBPayload, bHaveCompleteOOB)
+		|| !PacketReader.AtEnd())
+	{
+		ClientHandleDataStreamDesync();
+		return;
+	}
 
 	if (bHaveCompleteOOB)
 	{
 		PREDICTS_LOG(VeryVerbose, NodeID(), "apply OOB data");
 
-		TArray<uint8> OOBData = DecompressPayload(PendingOOBPayload);
+		TArray<uint8> OOBData;
+		if (!DecompressPayload(PendingOOBPayload, OOBData))
+		{
+			ClientHandleDataStreamDesync();
+			return;
+		}
 		PendingOOBPayload = {};
 
 		check(ClientObjectRelevancy);
@@ -759,13 +785,18 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 	TryAdvancePayloadQueue();
 }
 
-bool AVersePredictsClientConnection::ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk)
+bool AVersePredictsClientConnection::ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk, bool& bOutIsComplete)
 {
 	VersePredictsNet::FChunkHeader Header;
 	PredictsSerializeChunkHeader(Header, NetAr);
 
-	checkf(Header.ChunkOffset == PendingChunk.Pos, TEXT("invalid chunk offset; expected %d, got %d"),
-		PendingChunk.Pos, Header.ChunkOffset);
+	const int64 BytesLeft = NetAr.TotalSize() - NetAr.Tell();
+	if (NetAr.IsError() || Header.ChunkOffset != PendingChunk.Pos || Header.ChunkSize < 0 || Header.ChunkSize > BytesLeft)
+	{
+		UE_LOGF(LogVersePredicts, Warning, "Invalid <predicts> data chunk: offset %d (expected %d), size %d, %lld byte(s) left in the packet.",
+			Header.ChunkOffset, PendingChunk.Pos, Header.ChunkSize, BytesLeft);
+		return false;
+	}
 
 	if (Header.ChunkSize > 0)
 	{
@@ -774,7 +805,23 @@ bool AVersePredictsClientConnection::ReadOnePayloadChunk(FArchive& NetAr, VerseP
 		PendingChunk.Pos += Header.ChunkSize;
 	}
 
-	return Header.bIsLastChunk != 0;
+	bOutIsComplete = Header.bIsLastChunk != 0;
+	return true;
+}
+
+/** The server can't be asked to resend lost stream data, and later payloads would build on state this client never received. */
+void AVersePredictsClientConnection::ClientHandleDataStreamDesync()
+{
+	PREDICTS_LOG(Error, NodeID(), "the server's <predicts> data stream is out of step; no longer applying <predicts> data from the server");
+
+	const FVersePredictsNode Node = NodeID();
+	PendingPayload = {};
+	PendingOOBPayload = {};
+	CurrentPayload = {};
+	QueuedCompressedPayloads.Empty();
+	DiscardPendingClientUpdate();
+	MarkStale();
+	PredictsHooks::ClientOnDataStreamDesync(Node);
 }
 
 void AVersePredictsClientConnection::TryAdvancePayloadQueue()
@@ -811,7 +858,11 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 			}
 #endif
 
-			CurrentPayload.Data = DecompressPayload(Compressed);
+			if (!DecompressPayload(Compressed, CurrentPayload.Data))
+			{
+				ClientHandleDataStreamDesync();
+				return;
+			}
 			CurrentPayload.Pos = 0;
 
 			/** Each payload starts with the server frame it was serialized at; 0 when it carries nothing. */

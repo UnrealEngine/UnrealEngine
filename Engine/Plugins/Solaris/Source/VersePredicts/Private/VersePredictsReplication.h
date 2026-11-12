@@ -184,13 +184,20 @@ private:
 	TIndirectArray<TArray<uint8>> QueuedCompressedPayloads;
 	bool bRetryScheduled{false};
 
-	// reads one chunk from the archive into the given pending buffer.
-	// returns `true` when the last chunk has been received (data is ready to decompress).
-	static bool ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk);
+	// reads one chunk from the archive into the given pending buffer and sets `bOutIsComplete` when the last chunk
+	// has been received (data is ready to decompress). returns `false` if the chunk doesn't continue the pending one
+	// or doesn't fit in the packet; the pending buffer is then left as it was.
+	static bool ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk, bool& bOutIsComplete);
+
+	// stops reading the server's data stream after data that doesn't continue it or doesn't decompress, and trips
+	// the client's circuit breaker.
+	void ClientHandleDataStreamDesync();
 
 	void ClientHandleNetUpdate(FArchive* Ar);
 	void TryAdvancePayloadQueue();
 	void ApplyPendingClientUpdateTo(VersePredictsNet::FReplicationContext&);
+	// frees the field values staged for a payload that will never be applied.
+	void DiscardPendingClientUpdate();
 	virtual void BeginDestroy() override;
 
 #if WITH_ENGINE

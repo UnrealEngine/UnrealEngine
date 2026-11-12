@@ -25,5 +25,7 @@ struct PredictsHooks
 		UWorld* World,
 		VersePredictsNet::FClientErrorReport&& Report);
 	static bool ClientHasFieldsReceivedListener();
+	/// Trips the client node's circuit breaker for as long as its connection lasts after that connection stopped reading a server data stream it can no longer follow, and reports it to the server.
+	static void ClientOnDataStreamDesync(FVersePredictsNode ClientNode);
 	static void ClientOnFieldsReceived(const UObject* WorldContext, UObject& Object, TArrayView<FPredictsReceivedField> Fields, uint64 ServerFrame);
 };
