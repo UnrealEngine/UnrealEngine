@@ -6,21 +6,23 @@ import dashboard from "horde/backend/Dashboard";
 import { testIssueColor } from "./testAutomationIssueList";
 import { handleLinkClick } from "./testAutomationLinks";
 
-type TrackerButtonProps = { knownIssueCount: number, unacknowledgedCount: number, onClick: () => void, href?: string, tooltip?: string };
+// preflight: the chip opens the preflight issue tracker instead of the test issue tracker
+type TrackerButtonProps = { knownIssueCount: number, unacknowledgedCount: number, onClick: () => void, href?: string, preflight?: boolean };
 
-export const TestIssuesTrackerButton: React.FC<TrackerButtonProps> = ({ knownIssueCount, unacknowledgedCount, onClick, href, tooltip }) => {
+export const TestIssuesTrackerButton: React.FC<TrackerButtonProps> = ({ knownIssueCount, unacknowledgedCount, onClick, href, preflight }) => {
 
     const failureButtonTextColor = "#F9F9FB";
+    const iconName = preflight ? 'BranchPullRequest' : 'Bug';
 
     const chip =
-        <TooltipHost content={tooltip ??
+        <TooltipHost content={preflight ? 'Open preflight issue tracker' :
             `Open test issue tracker (${` ${unacknowledgedCount > 0 ? unacknowledgedCount + ' new ':''}`}${knownIssueCount > 0
                 ? knownIssueCount + ' known ' : ''})`}>
             <Stack key={`ts-${knownIssueCount}-${unacknowledgedCount}`} horizontal verticalAlign='center'
                 style={{ height: 28, borderRadius: 4, overflow: 'hidden', cursor: 'pointer' }}
                 onClick={href ? undefined : onClick}>
                 <Stack horizontalAlign='center' verticalAlign='center' style={{ width: 28, height: 28, color: failureButtonTextColor, backgroundColor: testIssueColor(unacknowledgedCount > 0) }}>
-                    <FontIcon style={{ fontSize: 19 }} iconName='Bug' />
+                    <FontIcon style={{ fontSize: 19 }} iconName={iconName} />
                 </Stack>
                 {/* one chip split vertically: new on top, known at the bottom */}
                 {(!!knownIssueCount || !!unacknowledgedCount) &&

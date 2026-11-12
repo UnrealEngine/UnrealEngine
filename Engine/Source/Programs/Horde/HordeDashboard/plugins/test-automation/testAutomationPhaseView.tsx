@@ -508,11 +508,9 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
     const testId = sessionDetails?.test?.id ?? testDataId;
 
     const chip = sessionDetails?.preflightCommitId ? {
-        tooltip: 'Open preflight issue tracker',
         href: `${getPhaseViewUrl(testDataId)}&${PREFLIGHT_FAILURES_PARAM}=1`,
         onClick: () => handler.setSearchParam(PREFLIGHT_FAILURES_PARAM, '1')
     } : {
-        tooltip: undefined,
         href: sessionDetails?.test ? getTrackerUrl({ testId: sessionDetails.test.id, sessionId: testDataId }) : undefined,
         onClick: () => sessionDetails?.test && handler.setSearchParam(ISSUES_PARAM, sessionDetails.test.id)
     };
@@ -642,7 +640,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                     <Stack horizontal verticalAlign='center' style={{}}>
                                         <TestIssuesTrackerButton knownIssueCount={trackerTarget.knownIssueCount}
                                             unacknowledgedCount={trackerTarget.unacknowledgedCount}
-                                            tooltip={chip.tooltip} href={chip.href} onClick={chip.onClick} />
+                                            preflight={!!sessionDetails?.preflightCommitId} href={chip.href} onClick={chip.onClick} />
                                     </Stack>
                                 </Stack>
                             }
@@ -654,7 +652,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                             <DefaultButton
                                                 className={eventStyles.warningButton}
                                                 style={{ color: warningButtonTextColor, height: 28, whiteSpace: 'nowrap', fontSize: 12, paddingLeft: 8, paddingRight: 8, borderRadius: '4px 0 0 4px' }}
-                                                text={`${warningCursor.current?.length}${(failureCursor.current?.length ?? interruptedCursor.current?.length ?? 0) === 0 ? (warningCursor.current?.length ?? 0) > 1 ? " Warnings" : " Warning" : ""}`}
+                                                text={`${warningCursor.current?.length}${((failureCursor.current?.length ?? 0) + (interruptedCursor.current?.length ?? 0)) === 0 ? (warningCursor.current?.length ?? 0) > 1 ? " Warnings" : " Warning" : ""}`}
                                                 onClick={() => warningCursor.current && handler.setSearchParam('phase', warningCursor.current.next())} >
                                                 <Icon style={{ fontSize: 19, paddingLeft: 4, paddingRight: 0 }} iconName='ChevronDown' />
                                             </DefaultButton>
