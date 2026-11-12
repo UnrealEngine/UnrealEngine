@@ -129,6 +129,8 @@ public:
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
+		
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FUseVsmRichClassifierDim>())

@@ -3114,7 +3114,9 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 						RDG_EVENT_SCOPE(GraphBuilder, "PointLightShadow_%s", LightSceneInfo.Proxy->GetOwnerNameOrLabel());
 						{
 							ClearMobileScreenSpaceShadows(GraphBuilder, View, LightSceneInfo.Proxy, BasePassTextures.ScreenSpaceShadowMaskTexture);
-							RenderShadowProjections(GraphBuilder, SceneTextures, BasePassTextures.ScreenSpaceShadowMaskTexture, nullptr, &LightSceneInfo, false);
+							FShadowMaskTexture ShadowMask {BasePassTextures.ScreenSpaceShadowMaskTexture};
+							FShadowMaskTexture SubPixelShadowMask {};
+							RenderShadowProjections(GraphBuilder, SceneTextures, ShadowMask, SubPixelShadowMask, &LightSceneInfo, false);
 
 							GraphBuilder.AddPass(
 								RDG_EVENT_NAME("PointLightShadowPass"),

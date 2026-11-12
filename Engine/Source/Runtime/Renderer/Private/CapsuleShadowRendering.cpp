@@ -460,7 +460,7 @@ void SetupCapsuleShadowingParameters(
 bool FSceneRenderer::RenderCapsuleDirectShadows(
 	FRDGBuilder& GraphBuilder,
 	const FLightSceneInfo& LightSceneInfo,
-	FRDGTextureRef ScreenShadowMaskTexture,
+	FShadowMaskTexture& ScreenShadowMask,
 	TArrayView<const FProjectedShadowInfo* const> CapsuleShadows,
 	bool bProjectingForForwardShading) const
 {
@@ -483,6 +483,8 @@ bool FSceneRenderer::RenderCapsuleDirectShadows(
 	{
 		return false;
 	}
+
+	FRDGTextureRef ScreenShadowMaskTexture = ScreenShadowMask.Get(/*bForWrite*/ true);
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RenderCapsuleShadows);
 

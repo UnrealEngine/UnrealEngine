@@ -713,6 +713,13 @@ struct FRHIGlobals
 	/** true if the RHI supports RLM_WriteOnly_NoOverwrite */
 	bool SupportsMapWriteNoOverwrite = false;
 
+	/**
+	 * True if the RHI can efficiently clear a sub-region of a render target using the access/clear rect
+	 * (e.g. a fast hardware clear constrained to a rectangle) rather than clearing the whole resource.
+	 * Used to decide whether a partial render target clear beats a full compute-shader clear.
+	 */
+	bool SupportsFastPartialClear = false;
+
 	/** Tables of all MSAA sample offset for all MSAA supported. Use GetMSAASampleOffsets() to read it. */
 	FVector2f DefaultMSAASampleOffsets[1 + 2 + 4 + 8 + 16];
 

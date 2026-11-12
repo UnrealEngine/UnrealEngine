@@ -19,7 +19,10 @@
 #include "../BlueNoise.ush"
 
 int SMRTSamplePerRay;
-uint bSMRTExtrapolateSlope;
+
+uint Flags;
+
+#define IsSMRTExtrapolateSlopeEnabled() ((Flags & FLAG_SMRT_EXTRAPOLATE_SLOPE) != 0u)
 
 #include "VirtualShadowMapPageAccessCommon.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
@@ -34,6 +37,31 @@ uint bSMRTExtrapolateSlope;
 #include "VirtualShadowMapFalseColor.ush"
 #endif
 #include "/Engine/Shared/VirtualShadowMapDefinitions.h"
+
+#include "VirtualShadowMapProjectionPCSS.ush"
+
+float PCSS_Sharpening;
+float PCSS_LitEdgePull;
+float PCSS_Bias;
+float PCSS_BlockerConeBias;
+float PCSS_MinRadiusTexels;
+float PCSS_MaxRadiusTexels;
+float PCSS_RadiusScale;
+uint  PCSS_SampleCount;
+FVirtualShadowMapPCSSParameters GetRootPCSSParameters()
+{
+	FVirtualShadowMapPCSSParameters Out;
+	Out.Sharpening      = PCSS_Sharpening;
+	Out.LitEdgePull     = PCSS_LitEdgePull;
+	Out.Bias            = PCSS_Bias;
+	Out.BlockerConeBias = PCSS_BlockerConeBias;
+	Out.MinRadiusTexels = PCSS_MinRadiusTexels;
+	Out.MaxRadiusTexels = PCSS_MaxRadiusTexels;
+	Out.RadiusScale     = PCSS_RadiusScale;
+	Out.SampleCount     = PCSS_SampleCount;
+	return Out;
+}
+
 
 #if HAS_HAIR_STRANDS
 #define VOXEL_TRAVERSAL_TYPE VOXEL_TRAVERSAL_LINEAR_MIPMAP
@@ -250,11 +278,8 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalPrefilteredDistan
 
 #endif
 
-uint bPrefilteredDistantClipmap;
-uint bFirstPersonShadow;
-uint bOnePassProjection;
-uint bVisualizeOutput;
-int4 ProjectionRect;
+int4 ProjectionRect; // In output texels, i.e. the scaled rect at scaled resolution
+float InvResolutionScale;
 float SubsurfaceMinSourceRadius;
 
 // One pass projection
@@ -265,12 +290,14 @@ RWTexture2D< uint4 > OutShadowMaskBits;
 // Single light per pass
 // Light parameters loaded via GetRootLightShaderParameters();
 int LightUniformVirtualShadowMapId;
+// Projection either writes the shadow mask directly into OutDirectShadowMask, 
+// or the intermediate factor into OutShadowFactor. (see bDirectWrite)
+RWTexture2D<float4> OutDirectShadowMask;
 RWTexture2D< float2 > OutShadowFactor;
 #endif
 
 #if VISUALIZE_OUTPUT
 int VisualizeModeId;
-int bVisualizeCachedPagesOnly;
 int VisualizeVirtualShadowMapId;
 RWTexture2D<float4> OutVisualize;
 RWTexture2D<uint4> OutVisualizationPackedDataA;
@@ -285,7 +312,6 @@ int FirstPersonVirtualShadowMapId;
 #define INPUT_TYPE_GBUFFER 0
 #define INPUT_TYPE_HAIRSTRANDS 1
 uint InputType;
-uint bCullBackfacingPixels;
 
 FVirtualShadowMapSampleResult ProjectLight(
 	int VirtualShadowMapId,
@@ -298,8 +324,12 @@ FVirtualShadowMapSampleResult ProjectLight(
 	const float Noise,
 	const FSubsurfaceOpacityMFP SubsurfaceOpacityMFP)
 {
+	const bool bCullBackfacingPixels = ((Flags & FLAG_CULL_BACKFACING_PIXELS) != 0u);
+	const bool bFirstPersonShadow = ((Flags & FLAG_FIRST_PERSON_SHADOW) != 0u);
+	const bool bPrefilteredDistantClipmap = ((Flags & FLAG_PREFILTERED_DISTANT_CLIPMAP) != 0u);
+
 	const bool bIsHairInput = InputType == INPUT_TYPE_HAIRSTRANDS;
-	
+
 	bool bBackfaceCull = (bCullBackfacingPixels > 0) && !bIsHairInput && !ShadingInfo.bDisableBackFaceCulling;
 #if VISUALIZE_OUTPUT
 	// Modes more related to the shadow depth rendering don't want to see the projection culling
@@ -359,11 +389,20 @@ FVirtualShadowMapSampleResult ProjectLight(
 		{
 			TranslatedWorldPosition += WorldNormal * VirtualShadowMapGetNormalBiasLength(TranslatedWorldPosition);
 		}
+		
+#if VIRTUAL_SHADOW_MAP_PCSS && UBERSHADER
+		const bool bPCSSEnabled = ((Flags & FLAG_PCSS) != 0u);
+#elif VIRTUAL_SHADOW_MAP_PCSS && !UBERSHADER
+		const bool bPCSSEnabled = true;
+#else
+		const bool bPCSSEnabled = false;
+#endif
 
 		// Do not run contact shadow when computing the hair shadow mask (i.e. shadow mask applied on hair, has the scene 
 		// depth buffer contains fully opaque depth, which create false positive intersection resulting in wrong self shadowing)
+		// PCSS uses a simple depth bias and doesn't cast screen rays
 		float SMRTRayOffset = ScreenRayLengthWorld;
-		if (!bIsHairInput && !ShadingInfo.bIsSubsurface)
+		if (!bPCSSEnabled && !bIsHairInput && !ShadingInfo.bIsSubsurface)
 		{
 			if (ScreenRayLengthWorld > 0.0f)
 			{
@@ -378,6 +417,16 @@ FVirtualShadowMapSampleResult ProjectLight(
 		}
 
 #if DIRECTIONAL_LIGHT
+
+		// PCSS uses the ray offset as a shadow depth bias, which must follow the shadow texel size. Clipmap levels are
+		// selected by radial distance, while ScreenRayLengthWorld scales with planar scene depth, which would leave
+		// pixels towards the screen edges with less bias than the center at the same shadow resolution.
+		float PCSSRayOffset = 0.0f;
+		if (bPCSSEnabled)
+		{
+			const float RadialCameraDistance = GetDistanceToCameraFromViewVector(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
+			PCSSRayOffset = GetScreenRayLengthMultiplierForProjectionType(VirtualShadowMap.ScreenRayLength * RadialCameraDistance).y;
+		}
 
 		bool bFullyShadowed = false;
 		#if PREFILTERED_DISTANT_CLIPMAP
@@ -394,7 +443,13 @@ FVirtualShadowMapSampleResult ProjectLight(
 		{
 			FVirtualShadowMapSampleResult SmrtResult = InitVirtualShadowMapSampleResult();
 
-			if (GetSMRTRayCount() > 0)
+			if (bPCSSEnabled)
+			{
+				SmrtResult = TracePCSSDirectional(
+					VirtualShadowMapId, Light, PixelPos, SceneDepth,
+					TranslatedWorldPosition, PCSSRayOffset, WorldNormal, GetRootPCSSParameters());
+			}
+			else if (GetSMRTRayCount() > 0)
 			{
 				SmrtResult = TraceDirectional(
 					VirtualShadowMapId,
@@ -451,7 +506,13 @@ FVirtualShadowMapSampleResult ProjectLight(
 			if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
 			{
 				FVirtualShadowMapSampleResult FPResult = InitVirtualShadowMapSampleResult();
-				if (GetSMRTRayCount() > 0)
+				if (bPCSSEnabled)
+				{
+					FPResult = TracePCSSDirectional(
+						FirstPersonVirtualShadowMapId, Light, PixelPos, SceneDepth,
+						TranslatedWorldPosition, PCSSRayOffset, WorldNormal, GetRootPCSSParameters());
+				}
+				else if (GetSMRTRayCount() > 0)
 				{
 					FPResult = TraceDirectional(
 						FirstPersonVirtualShadowMapId,
@@ -491,6 +552,9 @@ FVirtualShadowMapSampleResult ProjectLight(
 
 
 #else // !DIRECTIONAL_LIGHT
+#if VIRTUAL_SHADOW_MAP_PCSS && !UBERSHADER
+#error PCSS is currently unsupported for local lights
+#endif
 		if (GetSMRTRayCount() > 0)
 		{
 			Result = TraceLocalLight(
@@ -519,6 +583,7 @@ FVirtualShadowMapSampleResult ProjectLight(
 		// Explanation:
 		//	- If bDataIsOpacity = 1: Data stores the surface's SSS opacity. We compute a transmitted color when the surface is not fully opaque (opacity == 1).
 		//	- If bDataIsOpacity = 0: Data stores the surface's MFP.         We compute a transmitted color when the surface is not fully opaque (MFP == 0)
+		BRANCH
 		if ((SubsurfaceOpacityMFP.bDataIsOpacity && SubsurfaceOpacityMFP.Data < 1.0f) || (!SubsurfaceOpacityMFP.bDataIsOpacity && SubsurfaceOpacityMFP.Data > 0.0f))
 		{
 			// We use a single term for both the shadow and "transmission shadow" in the VSM path to provide a
@@ -675,8 +740,9 @@ void OutputVisualize(
 	float3 TranslatedWorldPosition,	// Unmodified, raw position before any biasing
 	FVirtualShadowMapSampleResult Result)
 {
-	bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
-	bool bShouldVisualizeThisShadowMap = !bOneLightVisible || VisualizeVirtualShadowMapId == VirtualShadowMapId;
+	const bool bOneLightVisible = VisualizeVirtualShadowMapId >= 0;
+	const bool bShouldVisualizeThisShadowMap = !bOneLightVisible || VisualizeVirtualShadowMapId == VirtualShadowMapId;
+	const bool bVisualizeCachedPagesOnly = ((Flags & FLAG_VISUALIZE_CACHED_PAGES_ONLY) != 0u);
 
 	if (!Result.bValid || !bShouldVisualizeThisShadowMap)
 	{
@@ -712,7 +778,7 @@ void OutputVisualize(
 		float4 CachedColorContribution = 0;
 		if (bValidPageAddress)
 		{
-			CachedColorContribution = GetVSMCachedPageColor(pPageMeta.Flags, bVisualizeCachedPagesOnly != 0, bOneLightVisible);
+			CachedColorContribution = GetVSMCachedPageColor(pPageMeta.Flags, bVisualizeCachedPagesOnly, bOneLightVisible);
 		}
 
 		// Accumulate fields that sum across lights.
@@ -751,7 +817,7 @@ void OutputVisualize(
 		In.GeneralDebug = Result.GeneralDebug;
 		In.OccluderDistance = Result.OccluderDistance;
 		In.NaniteOverdrawScale = 0;
-		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly != 0;
+		In.bVisualizeCachedPagesOnly = bVisualizeCachedPagesOnly;
 
 		// Compute page offset for receiver mask lookup.
 		In.PageOffset = (FVSMPageOffset)0;
@@ -774,7 +840,6 @@ void OutputVisualize(
 #endif // VISUALIZE_OUTPUT
 
 #if USE_TILE_LIST
-uint bUseTileList;
 Buffer<uint> TileListData;
 #endif
 
@@ -782,6 +847,7 @@ uint2 GetTileCoord(uint2 GroupId)
 {
 	uint2 Out = GroupId.xy;
 	#if USE_TILE_LIST
+	const bool bUseTileList = ((Flags & FLAG_USE_TILE_LIST) != 0u);
 	IF_UBERSHADER(bUseTileList)
 	{
 		Out = UnpackTileCoord12bits(TileListData.Load(GroupId.x)); // Need to match SingleLayerWater tile encoding
@@ -796,14 +862,31 @@ void VirtualShadowMapProjection(
 	uint	GroupIndex			: SV_GroupIndex,
 	uint3	DispatchThreadId	: SV_DispatchThreadID )
 {
+	const bool bOnePassProjection = ((Flags & FLAG_ONE_PASS_PROJECTION) != 0u);
+	const bool bDirectWrite = ((Flags & FLAG_DIRECT_WRITE) != 0u);
+	const bool bModulateRGB = ((Flags & FLAG_MODULATE_RGB) != 0u);
+	const bool bVisualizeOutput = ((Flags & FLAG_VISUALIZE_OUTPUT) != 0u);
+	const bool bScaledResolution = ((Flags & FLAG_SCALED_RESOLUTION) != 0u);
+
 	const uint2 TileCoord = GetTileCoord(GroupId.xy);
 
 	// Morton order within a group so page access/atomics are more coherent and wave-swizzled gradients are possible.
 	uint2 LocalPixelPos = WORK_TILE_SIZE * TileCoord + MortonDecode(GroupIndex);
 	uint2 PixelPos = LocalPixelPos + uint2( ProjectionRect.xy );
-	if ( any( PixelPos >= uint2( ProjectionRect.zw ) ) )
+
+	if (any(PixelPos >= uint2( ProjectionRect.zw )))
 	{
 		return;
+	}
+
+	const uint2 OutputPos = PixelPos;
+	// When scaling is on, PixelPos is remapped to the full resolution pixel being projected (GBuffer/depth reads),
+	// while OutputPos is the scaled texel the result is written to.
+	if (bScaledResolution)
+	{
+		const int2 ViewRectMin = int2( View.ViewRectMinAndSize.xy );
+		const int2 ViewRectMax = ViewRectMin + int2( View.ViewRectMinAndSize.zw ) - 1;
+		PixelPos = uint2( clamp( int2( ( float2( OutputPos ) + 0.5f ) * InvResolutionScale ), ViewRectMin, ViewRectMax ) );
 	}
 	
 	float DeviceZ = SceneTexturesStruct.SceneDepthTexture.Load( int3( PixelPos, 0 ) ).r;
@@ -824,7 +907,7 @@ void VirtualShadowMapProjection(
 	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld( SvPosition );
 
 	const float ScreenRayLengthWorld = GetScreenRayLengthMultiplierForProjectionType(VirtualShadowMap.ScreenRayLength * SceneDepth).y;
-	const float Noise = BlueNoiseScalar(SvPosition.xy, View.StateFrameIndex);
+	const float Noise = BlueNoiseScalar(OutputPos, View.StateFrameIndex);
 
 	const FProjectionShadingInfo ShadingInfo = GetProjectionShadingInfo(PixelPos);
 
@@ -934,7 +1017,24 @@ void VirtualShadowMapProjection(
 			Noise,
 			SubsurfaceOpacityMFP);
 
-		OutShadowFactor[ PixelPos ] = Result.ShadowFactor.xx;
+		BRANCH
+		if (bDirectWrite)
+		{
+			// Replicate what VirtualShadowMapCompositePS + its blend state would produce.
+			float2 ShadowFactor = Result.ShadowFactor.xx;
+			float4 OutShadowMask = bModulateRGB ? ShadowFactor.xxxx : EncodeLightAttenuation(float4(ShadowFactor.x, ShadowFactor.y, ShadowFactor.x, ShadowFactor.y));
+			if (!bModulateRGB)
+			{
+				// CW_RG in the composite blend state would mask BA; replicate by keeping clear value.
+				OutShadowMask.ba = 1.0f;
+			}
+			OutDirectShadowMask[PixelPos] = OutShadowMask;
+		}
+		else
+		{
+			// At scaled resolution, .y carries the projected pixel's depth for the depth-aware upsample in VirtualShadowMapCompositePS
+			OutShadowFactor[OutputPos] = bScaledResolution ? float2(Result.ShadowFactor, DeviceZ) : Result.ShadowFactor.xx;
+		}
 
 		#if VISUALIZE_OUTPUT
 		IF_UBERSHADER(bVisualizeOutput)

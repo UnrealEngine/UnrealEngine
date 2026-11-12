@@ -20,6 +20,28 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_VIRTUAL_MAX_RESOLUTION_XY (VSM_LEVEL0_DIM_PAGES_XY * VSM_PAGE_SIZE)
 #define VSM_RASTER_WINDOW_PAGES (4u)
 
+// System limits
+#define VSM_MAX_LOG2_PAGE_SIZE (11U)
+#define VSM_MAX_LOG2_LEVEL0_DIM_PAGES_XY (7U)
+
+// Hardcoded limit for max distant lights supported. We need to keep them in a fixed range for now to make allocation easy and minimize overhead for indexing.
+#define VSM_MAX_SINGLE_PAGE_SHADOW_MAPS (1024U * 8U)
+
+// Area of the page table reserved for single-page VSMs.
+// The reserved area is a pow2 strip of pagetable-entry units (VSM_LOG2_FULL_SHADOW_MAP_OFFSET).
+#define VSM_PAGE_TABLE_FULL_SHADOW_MAP_OFFSET (1u << VSM_LOG2_FULL_SHADOW_MAP_OFFSET)
+#define VSM_LOG2_SINGLE_PAGE_REGION_WIDTH (VSM_LOG2_FULL_SHADOW_MAP_OFFSET + VSM_LOG2_LEVEL0_DIM_PAGES_XY)
+#define VSM_LOG2_SINGLE_PAGE_REGION_MASK ((1u << VSM_LOG2_SINGLE_PAGE_REGION_WIDTH) - 1u)
+#define VSM_SINGLE_PAGE_REGION_WIDTH (1u << VSM_LOG2_SINGLE_PAGE_REGION_WIDTH)
+
+// Maximum number of Nanite views produced for a single draw group (one thread group) by
+// VirtualShadowMapCompactViews.
+// Worst cases are full mipchain for pointlight (VSM_MAX_MIP_LEVELS * 6) and
+// directional light clipmaps (one view per level).
+// In theory clipmaps could go to higher counts but they are practically limited to 32 currently
+// due to the coarse page bitmask and a few other things
+#define VSM_MAX_VIEWS_PER_GROUP (48u)
+
 // Number of per-page slices in Shadow.Virtual.DirtyPageFlags. 
 #define VSM_DIRTY_PAGE_FLAGS_NUM_SLICES 6
 
@@ -66,9 +88,6 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE	(1U << 6) // Used to prevent invalidations of dynamic coarse pages, that is pages NOT marked with detail geometry.
 #define VSM_PROJ_FLAG_HAS_PREFILTERED_DISTANT		(1U << 7) // Allocate and update a filterable shadow representation
 
-// Hard limit for max distant lights supported 8k for now - we may revise later. We need to keep them in a fixed range for now to make allocation easy and minimize overhead for indexing.
-#define VSM_MAX_SINGLE_PAGE_SHADOW_MAPS (1024U * 8U)
-
 #define VSM_INVALIDATION_PAYLOAD_FLAG_NONE                      0
 #define VSM_INVALIDATION_PAYLOAD_FLAG_FORCE_STATIC              (1 << 0)
 // 8 bit flags, 24 bit VSM ID
@@ -113,7 +132,8 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STATUS_MSG_OVERFLOW							1
 
 // Projection Shader Data
-#define VSM_PSD_STRIDE (16 * 23)
+#define VSM_PSD_VEC4_STRIDE 23
+#define VSM_PSD_STRIDE (16 * VSM_PSD_VEC4_STRIDE)
 
 // Nanite Performance Feedback
 #define VSM_NPF_HEADER_TOTAL_HW_CLUSTERS				0
