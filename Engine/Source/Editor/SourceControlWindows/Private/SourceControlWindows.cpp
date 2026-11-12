@@ -321,7 +321,51 @@ bool FSourceControlWindows::CanSyncLatest()
 }
 
 
-bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths, const TArray<FString>& InConfigFiles, bool bUseSourceControlStateCache)
+bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths, const TArray<FString>& InConfigFiles, bool bUseSourceControlStateCache /* = false */)
+{
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	TArray<FString> FileNames;
+	FileNames.Append(SourceControlHelpers::PackageFilenames(InPackageNames));
+	FileNames.Append(InConfigFiles);
+
+	if (InPendingDeletePaths.Num() > 0 && !bUseSourceControlStateCache)
+	{
+		SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), InPendingDeletePaths);
+	}
+
+	if (InPendingDeletePaths.Num() > 0)
+	{
+		// Get any files pending delete
+		const TSet<FString> FileNamesSet(FileNames);
+		TArray<FSourceControlStateRef> PendingDeleteItems = SourceControlProvider.GetCachedStateByPredicate(
+			[&FileNamesSet, &InPendingDeletePaths](const FSourceControlStateRef& State)
+			{
+				return State->IsDeleted()
+					// if the states already contains the pending delete do not bother appending it
+					&& !FileNamesSet.Contains(State->GetFilename())
+					// if the state is outside any of the pending delete paths do not bother appending it
+					&& Algo::AnyOf(InPendingDeletePaths, [&State](const FString& Path) { return FPathViews::IsParentPathOf(Path, State->GetFilename()); });
+			}
+		);
+
+		for (const FSourceControlStateRef& Item : PendingDeleteItems)
+		{
+			FileNames.Emplace(Item->GetFilename());
+		}
+	}
+
+	return FSourceControlWindows::PromptForCheckin(OutResultInfo, FileNames, bUseSourceControlStateCache);
+}
+
+bool FSourceControlWindows::PromptForCheckin(const TArray<FString>& InFileNames, bool bUseSourceControlStateCache)
+{
+	FCheckinResultInfo ResultInfo;
+
+	return PromptForCheckin(ResultInfo, InFileNames, bUseSourceControlStateCache);
+}
+
+bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InFileNames, bool bUseSourceControlStateCache)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
@@ -330,48 +374,16 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	const bool bUsesCheckout = SourceControlProvider.UsesCheckout();
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-	// Get filenames for packages and config to be checked in
-	TArray<FString> AllFiles = SourceControlHelpers::PackageFilenames(InPackageNames);
-	AllFiles.Append(InConfigFiles);
-
-	// Prepare a list of files to have their states updated
-	if (!bUseSourceControlStateCache)
+	// Handle files that need to have their states updated
+	if (InFileNames.Num() > 0 && !bUseSourceControlStateCache)
 	{
-		TArray<FString> UpdateRequest;
-		UpdateRequest.Append(AllFiles);
-
-		// If there are pending delete paths to update, add them here.
-		UpdateRequest.Append(InPendingDeletePaths);
-
-		// Force an update on everything that's been requested
-		if (UpdateRequest.Num() > 0)
-		{
-			SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), UpdateRequest);
-		}
+		SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), InFileNames);
 	}
 
+	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Get file status of packages and config
 	TArray<FSourceControlStateRef> States;
-	SourceControlProvider.GetState(AllFiles, States, EStateCacheUsage::Use);
-
-	if (InPendingDeletePaths.Num() > 0)
-	{
-		// Get any files pending delete
-		const TSet<FSourceControlStateRef> StatesSet(States);
-		TArray<FSourceControlStateRef> PendingDeleteItems = SourceControlProvider.GetCachedStateByPredicate(
-			[&StatesSet, &InPendingDeletePaths](const FSourceControlStateRef& State)
-			{ 
-				return State->IsDeleted() 
-					// if the states already contains the pending delete do not bother appending it
-					&& !StatesSet.Contains(State)
-					// if the state is outside any of the pending delete paths do not bother appending it
-					&& Algo::AnyOf(InPendingDeletePaths, [&State](const FString& Path) { return FPathViews::IsParentPathOf(Path, State->GetFilename()); });
-			}
-		);
-
-		// And append them to the list
-		States.Append(PendingDeleteItems);
-	}
+	SourceControlProvider.GetState(InFileNames, States, EStateCacheUsage::Use);
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Exit if no assets needing check in
@@ -403,7 +415,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Generate the submit files window title
 	FSubmitTitleOverrideParameters SubmitTitleOverrideParameters;
-	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(AllFiles);
+	SubmitTitleOverrideParameters.ToSubmit.SetSubtype<TArray<FString>>(InFileNames);
 
 	const FText Title = ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.IsBound()
 		? ISourceControlModule::GetSubmitOverrides().SubmitTitleOverrideDelegate.Execute(SubmitTitleOverrideParameters)
@@ -678,7 +690,11 @@ bool FSourceControlWindows::PromptForCheckin(bool bUseSourceControlStateCache, c
 {
 	FCheckinResultInfo ResultInfo;
 
-	return PromptForCheckin(ResultInfo, InPackageNames, InPendingDeletePaths, InConfigFiles, bUseSourceControlStateCache);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bSuccess = PromptForCheckin(ResultInfo, InPackageNames, InPendingDeletePaths, InConfigFiles, bUseSourceControlStateCache);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return bSuccess;
 }
 
 bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache, const TArray<FString>& InFileNames, const FCheckedOutSetupInfo& InSetupInfo)
@@ -730,8 +746,10 @@ bool FSourceControlWindows::PromptForCheckedOut(bool bUseSourceControlStateCache
 // - FSourceControlWindows::PromptForRevert() is defined in SSourceControlRevert.cpp
 
 
-void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& PackageNames, const TArray<FString>& ConfigFiles, FCheckinResultInfo& OutResultInfo)
+void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& FileNames, FCheckinResultInfo& OutResultInfo)
 {
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
 	// Make sure the notification doesn't stay on the screen while the modal Slate dialog is up.
 	if (TSharedPtr<SNotificationItem> Notification = ChoosePackagesToCheckInNotification.Pin())
 	{
@@ -740,8 +758,18 @@ void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPacka
 	}
 	ChoosePackagesToCheckInNotification.Reset();
 
+	// Track files saved or deleted while saving (eg: OFPA packages saved along with their world), as they may not be part of FileNames yet
+	TArray<FString> SavedPackageFiles;
+	TArray<FString> DeletedPackageFiles;
+
+	FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+	SaveParams.bCheckDirty = true;
+	SaveParams.bPromptToSave = true;
+	SaveParams.OutSavedPackageFiles = &SavedPackageFiles;
+	SaveParams.OutDeletedPackageFiles = &DeletedPackageFiles;
+
 	// Prompt the user to ask if they would like to first save any dirty packages they are trying to check-in
-	const FEditorFileUtils::EPromptReturnCode UserResponse = FEditorFileUtils::PromptForCheckoutAndSave(LoadedPackages, true, true);
+	const FEditorFileUtils::EPromptReturnCode UserResponse = FEditorFileUtils::PromptForCheckoutAndSave(LoadedPackages, SaveParams);
 
 	// If the user elected to save dirty packages, but one or more of the packages failed to save properly OR if the user
 	// canceled out of the prompt, don't follow through on the check-in process
@@ -760,10 +788,30 @@ void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPacka
 		return;
 	}
 
-	bool bUseSourceControlStateCache = true;
-	TArray<FString> PendingDeletePaths = SourceControlHelpers::GetSourceControlLocations();
+	// Append the files changed by the save that can be checked in and aren't part of FileNames yet
+	TArray<FString> AllFileNames = FileNames;
+	if (SavedPackageFiles.Num() > 0 || DeletedPackageFiles.Num() > 0)
+	{
+		TArray<FString> FilesChangedBySave;
+		FilesChangedBySave.Append(MoveTemp(SavedPackageFiles));
+		FilesChangedBySave.Append(MoveTemp(DeletedPackageFiles));
 
-	PromptForCheckin(OutResultInfo, PackageNames, PendingDeletePaths, ConfigFiles, bUseSourceControlStateCache);
+		TSet<FString> KnownFileNames(FileNames);
+		for (const FString& FileName : FilesChangedBySave)
+		{
+			FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FileName, EStateCacheUsage::Use);
+			if (SourceControlState.IsValid() && SourceControlState->CanCheckIn() && !KnownFileNames.Contains(FileName))
+			{
+				const TCHAR* Change = SourceControlState->IsAdded() ? TEXT("added") : SourceControlState->IsDeleted() ? TEXT("deleted") : TEXT("saved");
+				UE_LOGF(LogSourceControl, Log, "Adding %ls file to check in: '%ls'.", Change, *FileName);
+
+				KnownFileNames.Add(FileName);
+				AllFileNames.Add(FileName);
+			}
+		}
+	}
+
+	PromptForCheckin(OutResultInfo, AllFileNames, /*bUseSourceControlStateCache*/true);
 }
 
 void FSourceControlWindows::ChoosePackagesToCheckInCancelled(FSourceControlOperationRef InOperation)
@@ -811,16 +859,16 @@ void FSourceControlWindows::ChoosePackagesToCheckInCallback(const FSourceControl
 		return;
 	}
 
+	TArray<FString> FileNames;
 	TArray<FString> PackageNames;
-	TArray<FString> NonPackageFiles;
 
 	const bool bAllFilesEnabled = CVarEnableAllFiles.GetValueOnGameThread();
 	if (bAllFilesEnabled)
 	{
 		TMap<FString, FSourceControlStatePtr> FileStates;
 		FEditorFileUtils::FindAllSubmittableFiles(FileStates);
-		PackageNames.Reserve(FileStates.Num());
-		NonPackageFiles.Reserve(FileStates.Num());
+		FileNames.Reserve(FileNames.Num() + FileStates.Num());
+		PackageNames.Reserve(PackageNames.Num() + FileStates.Num());
 		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(FileStates); It; ++It)
 		{
 			const FString& Filename = It.Key();
@@ -835,50 +883,55 @@ void FSourceControlWindows::ChoosePackagesToCheckInCallback(const FSourceControl
 				{
 					PackageNames.Add(MoveTemp(PackageName));
 				}
-				else
-				{
-					// Package files that are not under a mounted content root are still reported as plain files.
-					NonPackageFiles.Add(Filename);
-				}
 			}
-			else
-			{
-				// Non-package files are tracked as plain files.
-				// Package files that are deleted are tracked here too to avoid a faulty conversion from umap package name to uasset file name later.
-				NonPackageFiles.Add(Filename);
-			}
+
+			FileNames.Add(Filename);
 		}
 	}
 	else
 	{
 		// Get a list of all the checked out packages
-		TMap<FString, FSourceControlStatePtr> PackageStates;
-		FEditorFileUtils::FindAllSubmittablePackageFiles(PackageStates, true);
-		PackageNames.Reserve(PackageNames.Num() + PackageStates.Num());
-		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(PackageStates); It; ++It)
+		TMap<FString, FSourceControlStatePtr> PackageFileStates;
+		FEditorFileUtils::FindAllSubmittablePackageFiles(PackageFileStates, /*bIncludeMaps*/true, /*bIncludeDeleted*/true);
+		FileNames.Reserve(FileNames.Num() + PackageFileStates.Num());
+		PackageNames.Reserve(PackageNames.Num() + PackageFileStates.Num());
+		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(PackageFileStates); It; ++It)
 		{
-			PackageNames.Add(It.Key());
+			const FString& Filename = It.Key();
+
+			const bool bIsDeleted = It.Value()->IsDeleted();
+			if (!bIsDeleted)
+			{
+				FString PackageName;
+				if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName))
+				{
+					PackageNames.Add(MoveTemp(PackageName));
+				}
+			}
+
+			FileNames.Add(Filename);
 		}
 
 		// Get a list of all the checked out project files
 		TMap<FString, FSourceControlStatePtr> ProjectFileStates;
 		FEditorFileUtils::FindAllSubmittableProjectFiles(ProjectFileStates);
-		NonPackageFiles.Reserve(NonPackageFiles.Num() + ProjectFileStates.Num());
+		FileNames.Reserve(FileNames.Num() + ProjectFileStates.Num());
 		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ProjectFileStates); It; ++It)
 		{
-			NonPackageFiles.Add(It.Key());
+			FileNames.Add(It.Key());
 		}
 
 		// Get a list of all the checked out config files
 		TMap<FString, FSourceControlStatePtr> ConfigFileStates;
-		FEditorFileUtils::FindAllSubmittableConfigFiles(ConfigFileStates);
-		NonPackageFiles.Reserve(NonPackageFiles.Num() + ConfigFileStates.Num());
+		FEditorFileUtils::FindAllSubmittableConfigFiles(ConfigFileStates, /*bIncludeDeleted*/true);
+		FileNames.Reserve(FileNames.Num() + ConfigFileStates.Num());
 		for (TMap<FString, FSourceControlStatePtr>::TConstIterator It(ConfigFileStates); It; ++It)
 		{
-			NonPackageFiles.Add(It.Key());
+			FileNames.Add(It.Key());
 		}
 	}
 
+	// Get a list of all loaded packages so the user can be prompted to checkout and save them if needed
 	TArray<UPackage*> LoadedPackages;
 	for (TArray<FString>::TConstIterator PackageIter(PackageNames); PackageIter; ++PackageIter)
 	{
@@ -889,7 +942,7 @@ void FSourceControlWindows::ChoosePackagesToCheckInCallback(const FSourceControl
 		}
 	}
 
-	ChoosePackagesToCheckInCompleted(LoadedPackages, PackageNames, NonPackageFiles, ResultInfo);
+	ChoosePackagesToCheckInCompleted(LoadedPackages, FileNames, ResultInfo);
 	OnCompleteDelegate.ExecuteIfBound(ResultInfo);
 }
 

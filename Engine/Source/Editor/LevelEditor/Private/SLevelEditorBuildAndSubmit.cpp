@@ -183,7 +183,7 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 			[
 				SAssignNew(DescriptionBox, SEditableTextBox)
 				.HintText(LOCTEXT("DescriptionDefaultText", "Enter change description here..."))
-			]			
+			]
 		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
@@ -202,7 +202,7 @@ void SLevelEditorBuildAndSubmit::Construct( const FArguments& InArgs, const TSha
 				.OnGenerateRow( this, &SLevelEditorBuildAndSubmit::OnGenerateWidgetForPackagesList )
 				.SelectionMode( ESelectionMode::None )
 				.HeaderRow(PackagesListHeaderRow)
-			]			
+			]
 		]
 		+SVerticalBox::Slot()
 		.AutoHeight()
@@ -319,41 +319,44 @@ void SLevelEditorBuildAndSubmit::UpdatePackagesList()
 	PackagesList.Empty();
 
 	TMap<FString, FSourceControlStatePtr> PackageStates;
-	FEditorFileUtils::FindAllSubmittablePackageFiles( PackageStates, false );
+	FEditorFileUtils::FindAllSubmittablePackageFiles( PackageStates, /*bIncludeMaps*/false, /*bIncludeDeleted*/false);
 	for (TMap<FString, FSourceControlStatePtr>::TConstIterator PackageIter(PackageStates); PackageIter; ++PackageIter)
 	{
-		FString PackageName = *PackageIter.Key();
-		const FSourceControlStatePtr CurPackageSCCState = PackageIter.Value();
-
-		// Only show files in the depot or we have the flag enabled
-		if ( CurPackageSCCState.IsValid() && (CurPackageSCCState->IsSourceControlled() || ShowPackagesNotInSCBox->IsChecked()) )
+		FString PackageFile = *PackageIter.Key();
+		FString PackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(PackageFile, PackageName))
 		{
-			UPackage* Package = FindPackage(NULL, *PackageName);
-			if (Package != NULL)
+			// Only show files in the depot or we have the flag enabled
+			const FSourceControlStatePtr CurPackageSCCState = PackageIter.Value();
+			if (CurPackageSCCState.IsValid() && (CurPackageSCCState->IsSourceControlled() || ShowPackagesNotInSCBox->IsChecked()))
 			{
-				bool bSelected = false;
-				if (CurPackageSCCState->IsCheckedOut() || CurPackageSCCState->IsAdded())
+				UPackage* Package = FindPackage(NULL, *PackageName);
+				if (Package != NULL)
 				{
-					if (Package->IsDirty())
+					bool bSelected = false;
+					if (CurPackageSCCState->IsCheckedOut() || CurPackageSCCState->IsAdded())
 					{
-						// Checked out, dirty packages are selected by default
-						bSelected = true;
+						if (Package->IsDirty())
+						{
+							// Checked out, dirty packages are selected by default
+							bSelected = true;
+						}
 					}
-				}
 
-				TSharedPtr<FPackageItem> Item(new FPackageItem());
-				Item->Name = PackageName;
-				Item->SourceControlState = CurPackageSCCState;
-				Item->Selected = bSelected;
+					TSharedPtr<FPackageItem> Item(new FPackageItem());
+					Item->Name = PackageName;
+					Item->SourceControlState = CurPackageSCCState;
+					Item->Selected = bSelected;
 
-				// Put pre-selected items at the start of the list
-				if (CurPackageSCCState->IsSourceControlled())
-				{
-					PackagesList.Insert(Item, NumSelected++);
-				}
-				else
-				{
-					PackagesList.Add(Item);
+					// Put pre-selected items at the start of the list
+					if (CurPackageSCCState->IsSourceControlled())
+					{
+						PackagesList.Insert(Item, NumSelected++);
+					}
+					else
+					{
+						PackagesList.Add(Item);
+					}
 				}
 			}
 		}

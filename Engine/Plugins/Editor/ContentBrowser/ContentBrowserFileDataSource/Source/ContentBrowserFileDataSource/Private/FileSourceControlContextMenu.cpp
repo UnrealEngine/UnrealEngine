@@ -588,7 +588,7 @@ void FFileSourceControlContextMenuState::ExecuteSCCOpenForAdd() const
 void FFileSourceControlContextMenuState::ExecuteSCCCheckIn() const
 {
 	FCheckinResultInfo ResultInfo;
-	FSourceControlWindows::PromptForCheckin(ResultInfo, TArray<FString>(), TArray<FString>(), SelectedFiles, /*bUseSourceControlStateCache*/true);
+	FSourceControlWindows::PromptForCheckin(ResultInfo, SelectedFiles, /*bUseSourceControlStateCache*/true);
 
 	if (ResultInfo.Result == ECommandResult::Failed)
 	{

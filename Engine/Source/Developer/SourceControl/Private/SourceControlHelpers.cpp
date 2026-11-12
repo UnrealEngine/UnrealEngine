@@ -1512,7 +1512,7 @@ TArray<FString> USourceControlHelpers::GetSourceControlLocations(const bool bCon
 	return SourceControlLocations;
 }
 
-bool ListRevertablePackages(TArray<FString>& OutRevertablePackageFiles)
+static bool ListRevertablePackages(TArray<FString>& OutRevertablePackageFiles)
 {
 	if (!ISourceControlModule::Get().IsEnabled() || !ISourceControlModule::Get().GetProvider().IsAvailable())
 	{

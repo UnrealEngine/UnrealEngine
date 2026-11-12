@@ -901,7 +901,7 @@ void FAssetSourceControlContextMenuState::ExecuteSCCCheckIn() const
 		const bool bUseSourceControlStateCache = true;
 
 		FCheckinResultInfo ResultInfo;
-		FSourceControlWindows::PromptForCheckin(ResultInfo, PackageNames, TArray<FString>(), TArray<FString>(), bUseSourceControlStateCache);
+		FSourceControlWindows::PromptForCheckin(ResultInfo, SourceControlHelpers::PackageFilenames(PackageNames), bUseSourceControlStateCache);
 
 		if (ResultInfo.Result == ECommandResult::Failed)
 		{

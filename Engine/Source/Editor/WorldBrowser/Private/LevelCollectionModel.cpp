@@ -1269,7 +1269,7 @@ void FLevelCollectionModel::SCCCheckIn(const FLevelModelList& InList)
 	if (bShouldProceed)
 	{
 		const bool bUseSourceControlStateCache = false;
-		FSourceControlWindows::PromptForCheckin(bUseSourceControlStateCache, FilenamesToCheckIn);
+		FSourceControlWindows::PromptForCheckin(FilenamesToCheckIn, bUseSourceControlStateCache);
 	}
 	else
 	{

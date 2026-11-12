@@ -100,10 +100,6 @@ public:
 	/** Determines whether we can choose packages to check in (we can't if an operation is already in progress) */
 	static UE_API bool CanChoosePackagesToCheckIn();
 
-	/** Determines if the Submit Content action should be visible or not */
-	UE_DEPRECATED(5.6, "ShouldChoosePackagesToCheckBeVisible is deprecated and will be removed")
-	static bool ShouldChoosePackagesToCheckBeVisible() { return false; }
-	
 	/**
 	 * Saves all unsaved levels and assets and then - conditionally - performs an FSync operation to get latest and reloads the world
 	 * 
@@ -118,7 +114,11 @@ public:
 	 */
 	static UE_API bool SyncRevision(const FString& InRevision);
 
-	/** Determines whether we can sync to latest */
+	/** 
+	 * Determines whether we can sync to latest
+	 *
+	 * @return	true - if anything to sync using SyncLatest().
+	 */
 	static UE_API bool CanSyncLatest();
 
 	/**
@@ -132,6 +132,7 @@ public:
 	 * 
 	 * @return	true - if completed successfully in progress and OnCompleteDelegate will be called when complete, false - if immediately unable to comply (such as source control not enabled)
 	 */
+	UE_DEPRECATED(6.0, "Use the PromptForCheckin overload taking file names instead. Convert package names with SourceControlHelpers::PackageFilenames.")
 	static UE_API bool PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>(), bool bUseSourceControlStateCache = false);
 
 	/**
@@ -142,9 +143,22 @@ public:
 	 * @param	InPendingDeletePaths			Directories to check for files marked 'pending delete'
 	 * @param	InConfigFiles					Config filenames to check in
 	 * 
-	 * @return	true - if completed successfully in progress and OnCompleteDelegate will be called when complete, false - if immediately unable to comply (such as source control not enabled)
+	 * @return	true - if completed successfully, false - if immediately unable to comply (such as source control not enabled)
 	 */
+	UE_DEPRECATED(6.0, "Use the PromptForCheckin overload taking file names instead. Convert package names with SourceControlHelpers::PackageFilenames.")
 	static UE_API bool PromptForCheckin(bool bUseSourceControlStateCache, const TArray<FString>& InPackageNames, const TArray<FString>& InPendingDeletePaths = TArray<FString>(), const TArray<FString>& InConfigFiles = TArray<FString>());
+
+	/**
+	 * Display check in dialog for the specified files
+	 * 
+	 * @param	OutResultInfo					Optional FCheckinResultInfo to store information about checked in files and whether the check in was successful
+	 * @param	InFileNames						Paths of files to check in
+	 * @param	bUseSourceControlStateCache		Whether to use the cached source control status, or force the status to be updated
+	 *
+	 * @return	true - if completed successfully, false - if immediately unable to comply (such as source control not enabled)
+	 */
+	static UE_API bool PromptForCheckin(const TArray<FString>& InFileNames, bool bUseSourceControlStateCache);
+	static UE_API bool PromptForCheckin(FCheckinResultInfo& OutResultInfo, const TArray<FString>& InFileNames, bool bUseSourceControlStateCache);
 
 	/**
 	 * Display checked out dialog for the specified filenames
@@ -214,7 +228,7 @@ protected:
 	static UE_API void ChoosePackagesToCheckInCallback(const FSourceControlOperationRef& InOperation, ECommandResult::Type InResult, FSourceControlWindowsOnCheckInComplete OnCompleteDelegate);
 
 	/** Called when the user selection process has completed and we have packages to check in. */
-	static UE_API void ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& PackageNames, const TArray<FString>& ConfigFiles, FCheckinResultInfo& OutResultInfo);
+	static UE_API void ChoosePackagesToCheckInCompleted(const TArray<UPackage*>& LoadedPackages, const TArray<FString>& FileNames, FCheckinResultInfo& OutResultInfo);
 
 	/** Delegate called when the user has decided to cancel the check in process */
 	static UE_API void ChoosePackagesToCheckInCancelled(FSourceControlOperationRef InOperation);

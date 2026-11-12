@@ -1805,7 +1805,7 @@ namespace RevisionControlMenuLocals
 					const FEditorFileUtils::EPromptReturnCode UserResponse = FEditorFileUtils::PromptForCheckoutAndSave(Packages, true, true);
 					if (UserResponse == FEditorFileUtils::EPromptReturnCode::PR_Success || UserResponse == FEditorFileUtils::EPromptReturnCode::PR_Declined)
 					{
-						FSourceControlWindows::PromptForCheckin(/*bUseSourceControlStateCache*/ true, PackageNames);
+						FSourceControlWindows::PromptForCheckin(SourceControlHelpers::PackageFilenames(PackageNames), /*bUseSourceControlStateCache*/ true);
 					}
 				})));
 		}

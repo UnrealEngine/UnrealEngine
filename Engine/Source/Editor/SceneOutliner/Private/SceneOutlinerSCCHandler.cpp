@@ -415,7 +415,7 @@ void FSceneOutlinerSCCHandler::ExecuteSCCCheckIn()
 		GetSelectedPackageNames(PackageNames);
 
 		const bool bUseSourceControlStateCache = true;
-		const bool bCheckinGood = FSourceControlWindows::PromptForCheckin(bUseSourceControlStateCache, PackageNames);
+		const bool bCheckinGood = FSourceControlWindows::PromptForCheckin(SourceControlHelpers::PackageFilenames(PackageNames), bUseSourceControlStateCache);
 
 		if (!bCheckinGood)
 		{

@@ -677,15 +677,18 @@ public:
 	UNREALED_API static void FindAllPackageFiles(TArray<FString>& OutPackages);
 
 	/**
-	 * Looks for source control submittable files in the known content paths on disk.
+	 * Looks for source control submittable package files in the known content paths on disk.
+	 * Looks for source control deleted package files in the source control provider cache.
 	 *
-	 * @param	OutPackages		All found package filenames and their source control state
-	 * @param	bIncludeMaps	If true, also adds maps to the list
+	 * @param	OutPackageFiles	All found package filenames and their source control state
+	 * @param	bIncludeMaps	If true, also adds map files (.umap) to the list
+	 * @param	bIncludeDeleted	If true, also adds deleted package filenames to the list
 	 */
-	UNREALED_API static void FindAllSubmittablePackageFiles(TMap<FString, FSourceControlStatePtr>& OutPackages, const bool bIncludeMaps);
+	UNREALED_API static void FindAllSubmittablePackageFiles(TMap<FString, FSourceControlStatePtr>& OutPackageFiles, const bool bIncludeMaps, const bool bIncludeDeleted = false);
 
 	/**
 	 * Looks for source control submittable non-package project files for the current project.
+	 * Looks for source control deleted non-package project files in the source control provider cache.
 	 *
 	 * @param	OutProjectFiles	All found project filenames and their source control state.
 	 */
@@ -700,10 +703,12 @@ public:
 
 	/**
 	 * Looks for source control submittable non-package config files for the current project.
+	 * Looks for source control deleted non-package config files in the source control provider cache.
 	 *
 	 * @param	OutConfigFiles	All found config filenames and their source control state.
+	 * @param	bIncludeDeleted	If true, also adds deleted config filenames to the list
 	 */
-	UNREALED_API static void FindAllSubmittableConfigFiles(TMap<FString, FSourceControlStatePtr>& OutConfigFiles);
+	UNREALED_API static void FindAllSubmittableConfigFiles(TMap<FString, FSourceControlStatePtr>& OutConfigFiles, const bool bIncludeDeleted = false);
 
 	/**
 	 * Looks for source control submittable files of any kind in the source control locations, using the cached source control states.

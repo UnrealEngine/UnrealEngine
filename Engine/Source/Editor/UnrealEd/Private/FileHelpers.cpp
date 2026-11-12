@@ -5526,19 +5526,19 @@ void FEditorFileUtils::FindAllPackageFiles(TArray<FString>& OutPackages)
 	}
 }
 
-void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceControlStatePtr>& OutPackages, const bool bIncludeMaps)
+void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceControlStatePtr>& OutPackageFiles, const bool bIncludeMaps, const bool bIncludeDeleted /* = false */)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
 	TArray<FString> Packages;
 	FEditorFileUtils::FindAllPackageFiles(Packages);
 
-	OutPackages.Empty();
-	OutPackages.Reserve(Packages.Num());
+	OutPackageFiles.Empty();
+	OutPackageFiles.Reserve(Packages.Num());
 
 	for (TArray<FString>::TConstIterator PackageIter(Packages); PackageIter; ++PackageIter)
 	{
-		const FString& Filename = *PackageIter;
+		FString Filename = FPaths::ConvertRelativePathToFull(*PackageIter);
 
 		FString PackageName;
 		FString FailureReason;
@@ -5548,15 +5548,47 @@ void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceContr
 			continue;
 		}
 
-		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FPaths::ConvertRelativePathToFull(Filename), EStateCacheUsage::Use);
+		FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(Filename, EStateCacheUsage::Use);
+
+		const FString Extension = FPaths::GetExtension(Filename);
+		const bool bIsMap = FPackageName::IsMapPackageExtension(*Extension) || FPackageName::IsTextMapPackageExtension(*Extension);
 
 		// Only include non-map packages that are currently checked out or packages not under source control
 		if (SourceControlState.IsValid() &&
 			(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())) &&
-			(bIncludeMaps || !IsMapPackageAsset(*Filename)))
+			(bIncludeMaps || !bIsMap))
 		{
-			OutPackages.Add(MoveTemp(PackageName), MoveTemp(SourceControlState));
+			OutPackageFiles.Add(SourceControlState->GetFilename(), MoveTemp(SourceControlState));
 		}
+	}
+
+	if (bIncludeDeleted)
+	{
+		const TArray<FString> SourceControlLocations = SourceControlHelpers::GetSourceControlLocations(/*bContentOnly*/true);
+
+		SourceControlProvider.GetCachedStateByPredicate(
+			[&OutPackageFiles, &bIncludeMaps, &SourceControlLocations](const FSourceControlStateRef& SourceControlState)
+			{
+				const FString& Filename = SourceControlState->GetFilename();
+				if (SourceControlState->CanCheckIn() && SourceControlState->IsDeleted())
+				{
+					const FString Extension = FPaths::GetExtension(Filename);
+
+					// Deleted files no longer exist on disk, so IsMapPackageAsset cannot be used to detect maps
+					const bool bIsMap = FPackageName::IsMapPackageExtension(*Extension) || FPackageName::IsTextMapPackageExtension(*Extension);
+					const bool bIsPackage = FPackageName::IsTextPackageExtension(*Extension) || FPackageName::IsPackageExtension(*Extension);
+					if (bIsPackage && (bIncludeMaps || !bIsMap))
+					{
+						if (Algo::AnyOf(SourceControlLocations, [&Filename](const FString& Location) { return FPathViews::IsParentPathOf(Location, Filename); }))
+						{
+							OutPackageFiles.Add(Filename, SourceControlState);
+						}
+					}
+				}
+
+				return false;
+			}
+		);
 	}
 }
 
@@ -5570,7 +5602,7 @@ void FEditorFileUtils::FindAllSubmittableProjectFiles(TMap<FString, FSourceContr
 	if (SourceControlState.IsValid() &&
 		(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 	{
-		OutProjectFiles.Add(FPaths::GetProjectFilePath(), MoveTemp(SourceControlState));
+		OutProjectFiles.Add(SourceControlState->GetFilename(), MoveTemp(SourceControlState));
 	}
 }
 
@@ -5596,7 +5628,7 @@ void FEditorFileUtils::FindAllConfigFiles(TArray<FString>& OutConfigFiles)
 	FindAllConfigFilesRecursive(OutConfigFiles, FString());
 }
 
-void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> >& OutConfigFiles)
+void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> >& OutConfigFiles, const bool bIncludeDeleted /* = false */)
 {
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
 
@@ -5614,9 +5646,33 @@ void FEditorFileUtils::FindAllSubmittableConfigFiles(TMap<FString, TSharedPtr<IS
 			if (SourceControlState.IsValid() &&
 				(SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 			{
-				OutConfigFiles.Add(ConfigFilename, SourceControlState);
+				OutConfigFiles.Add(SourceControlState->GetFilename(), SourceControlState);
 			}
 		}
+	}
+
+	if (bIncludeDeleted)
+	{
+		const TArray<FString> SourceControlLocations = TArray<FString>{ FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir()) };
+
+		SourceControlProvider.GetCachedStateByPredicate(
+			[&OutConfigFiles, &SourceControlLocations](const FSourceControlStateRef& SourceControlState)
+			{
+				const FString& Filename = SourceControlState->GetFilename();
+				if (SourceControlState->CanCheckIn() && SourceControlState->IsDeleted())
+				{
+					if (FPaths::GetExtension(Filename, UE::Paths::EFlags::None) == TEXT("ini"))
+					{
+						if (Algo::AnyOf(SourceControlLocations, [&Filename](const FString& Location) { return FPathViews::IsParentPathOf(Location, Filename); }))
+						{
+							OutConfigFiles.Add(Filename, SourceControlState);
+						}
+					}
+				}
+
+				return false;
+			}
+		);
 	}
 }
 
