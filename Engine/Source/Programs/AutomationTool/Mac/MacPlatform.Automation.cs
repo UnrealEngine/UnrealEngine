@@ -224,84 +224,6 @@ public class MacPlatform : ApplePlatform
 		}
 	}
 
-	string GetValueFromInfoPlist(string InfoPlist, string Key, string DefaultValue = "")
-	{
-		string Value = DefaultValue;
-		string KeyString = "<key>" + Key + "</key>";
-		int KeyIndex = InfoPlist.IndexOf(KeyString);
-		if (KeyIndex > 0)
-		{
-			int ValueStartIndex = InfoPlist.IndexOf("<string>", KeyIndex + KeyString.Length) + "<string>".Length;
-			int ValueEndIndex = InfoPlist.IndexOf("</string>", ValueStartIndex);
-			if (ValueStartIndex > 0 && ValueEndIndex > ValueStartIndex)
-			{
-				Value = InfoPlist.Substring(ValueStartIndex, ValueEndIndex - ValueStartIndex);
-			}
-		}
-		return Value;
-	}
-
-	void StageBootstrapExecutable(DeploymentContext SC, string ExeName, string TargetFile, string StagedRelativeTargetPath, string StagedArguments)
-	{
-		DirectoryReference InputApp = DirectoryReference.Combine(SC.LocalRoot, "Engine", "Binaries", SC.PlatformDir, "BootstrapPackagedGame.app");
-		if (InternalUtils.SafeDirectoryExists(InputApp.FullName))
-		{
-			// Create the new bootstrap program
-			DirectoryReference IntermediateDir = DirectoryReference.Combine(SC.ProjectRoot, "Intermediate", "Staging");
-			InternalUtils.SafeCreateDirectory(IntermediateDir.FullName);
-
-			DirectoryReference IntermediateApp = DirectoryReference.Combine(IntermediateDir, ExeName);
-			if (DirectoryReference.Exists(IntermediateApp))
-			{
-				DirectoryReference.Delete(IntermediateApp, true);
-			}
-			CloneDirectory(InputApp.FullName, IntermediateApp.FullName);
-
-			// Rename the executable
-			string GameName = Path.GetFileNameWithoutExtension(ExeName);
-			FileReference.Move(FileReference.Combine(IntermediateApp, "Contents", "MacOS", "BootstrapPackagedGame"), FileReference.Combine(IntermediateApp, "Contents", "MacOS", GameName));
-
-			// Copy the icon
-			string SrcInfoPlistPath = CombinePaths(TargetFile, "Contents", "Info.plist");
-			string SrcInfoPlist = File.ReadAllText(SrcInfoPlistPath);
-
-			string IconName = GetValueFromInfoPlist(SrcInfoPlist, "CFBundleIconFile");
-			if (!string.IsNullOrEmpty(IconName))
-			{
-				string IconPath = CombinePaths(TargetFile, "Contents", "Resources", IconName + ".icns");
-				InternalUtils.SafeCreateDirectory(CombinePaths(IntermediateApp.FullName, "Contents", "Resources"));
-				File.Copy(IconPath, CombinePaths(IntermediateApp.FullName, "Contents", "Resources", IconName + ".icns"));
-			}
-
-			// Update Info.plist contents
-			string DestInfoPlistPath = CombinePaths(IntermediateApp.FullName, "Contents", "Info.plist");
-			string DestInfoPlist = File.ReadAllText(DestInfoPlistPath);
-
-			string AppIdentifier = GetValueFromInfoPlist(SrcInfoPlist, "CFBundleIdentifier");
-			if (AppIdentifier == "com.epicgames.UnrealGame")
-			{
-				AppIdentifier = "";
-			}
-
-			string Copyright = GetValueFromInfoPlist(SrcInfoPlist, "NSHumanReadableCopyright");
-			string BundleVersion = GetValueFromInfoPlist(SrcInfoPlist, "CFBundleVersion", "1");
-			string ShortVersion = GetValueFromInfoPlist(SrcInfoPlist, "CFBundleShortVersionString", "1.0");
-
-			DestInfoPlist = DestInfoPlist.Replace("com.epicgames.BootstrapPackagedGame", string.IsNullOrEmpty(AppIdentifier) ? "com.epicgames." + GameName + "_bootstrap" : AppIdentifier + "_bootstrap");
-			DestInfoPlist = DestInfoPlist.Replace("BootstrapPackagedGame", GameName);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_ICON_FILE__", IconName);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_APP_TO_LAUNCH__", StagedRelativeTargetPath);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_COMMANDLINE__", StagedArguments);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_COPYRIGHT__", Copyright);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_BUNDLE_VERSION__", BundleVersion);
-			DestInfoPlist = DestInfoPlist.Replace("__UE4_SHORT_VERSION__", ShortVersion);
-
-			File.WriteAllText(DestInfoPlistPath, DestInfoPlist);
-
-			StageAppBundle(SC, IntermediateApp, new StagedDirectoryReference(ExeName));
-		}
-	}
-
 	private void RemoveExtraRPaths(ProjectParams Params, DeploymentContext SC)
 	{
 		// When we link the executable we add RPATH entries for all possible places where dylibs can be loaded from, so that the same executable can be used from Binaries/Mac
@@ -336,36 +258,6 @@ public class MacPlatform : ApplePlatform
 					}
 				}
 			}
-		}
-	}
-
-	private void FixupFrameworks(string TargetPath)
-	{
-		DirectoryReference TargetCEFDir = DirectoryReference.Combine(new DirectoryReference(TargetPath), "Engine/Binaries/ThirdParty/CEF3/Mac");
-		DirectoryReference X86Framework = DirectoryReference.Combine(TargetCEFDir, "Chromium Embedded Framework x86.framework");
-		DirectoryReference X86Versions = DirectoryReference.Combine(X86Framework, "Versions");
-		DirectoryReference Arm64Framework = DirectoryReference.Combine(TargetCEFDir, "Chromium Embedded Framework arm64.framework");
-		DirectoryReference Arm64Versions = DirectoryReference.Combine(Arm64Framework, "Versions");
-
-		DirectoryReference EngineCEFDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries/ThirdParty/CEF3/Mac");
-		FileReference X86Zip = FileReference.Combine(EngineCEFDir, "Chromium Embedded Framework x86.framework.zip");
-		FileReference Arm64Zip = FileReference.Combine(EngineCEFDir, "Chromium Embedded Framework arm64.framework.zip");
-
-		// if the archive has a framework without Versions directory, it won't be allowed for App Store submission, so replace it with the zipped version
-		// that has the proper symlinks 
-		if (DirectoryReference.Exists(X86Framework) && !DirectoryReference.Exists(X86Versions))
-		{
-			Logger.LogInformation($"Replacing {X86Framework} with {X86Zip}...");
-
-			DirectoryReference.Delete(X86Framework, true);
-			Utils.RunLocalProcessAndLogOutput("/usr/bin/unzip", $"-q -o \"{X86Zip}\" -d \"{TargetCEFDir}\" -x \"__MACOSX/*\" \"*.DS_Store\"", Logger);
-		}
-		if (DirectoryReference.Exists(Arm64Framework) && !DirectoryReference.Exists(Arm64Versions))
-		{
-			Logger.LogInformation($"Replacing {Arm64Framework} with {Arm64Zip}...");
-
-			DirectoryReference.Delete(Arm64Framework, true);
-			Utils.RunLocalProcessAndLogOutput("/usr/bin/unzip", $"-q -o \"{Arm64Zip}\" -d \"{TargetCEFDir}\" -x \"__MACOSX/*\" \"*.DS_Store\"", Logger);
 		}
 	}
 
