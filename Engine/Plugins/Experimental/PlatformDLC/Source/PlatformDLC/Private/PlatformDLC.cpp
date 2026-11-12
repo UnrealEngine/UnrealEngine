@@ -3,7 +3,32 @@
 #include "PlatformDLC.h"
 #include "PlatformDLCModule.h"
 #include "Containers/Ticker.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/ScopeLock.h"
+
+
+namespace UE::PlatformDLC::Private
+{
+	static bool bIgnoreUnmountRequests = false;
+	static FAutoConsoleVariableRef CVarIgnoreUnmountRequests(
+		TEXT("PlatformDLC.IgnoreUnmountRequests"),
+		bIgnoreUnmountRequests,
+		TEXT("If true, platform DLC refuses to unmount and stays mounted for the rest of the session.\n")
+		TEXT("Escape hatch for games that cannot guarantee nothing still has files open in the DLC when it is released (e.g. deferred pak unmounts).\n")
+		TEXT("Costs the platform's per-mount memory and counts against the platform's mounted DLC limits."),
+		ECVF_Default);
+}
+
+
+bool FGenericPlatformDLC::ShouldIgnoreUnmountRequest( FName DLCName )
+{
+	if (UE::PlatformDLC::Private::bIgnoreUnmountRequests)
+	{
+		UE_LOGF(LogPlatformDLC, Log, "Ignoring unmount request for DLC %ls (PlatformDLC.IgnoreUnmountRequests=1)", *DLCName.ToString());
+		return true;
+	}
+	return false;
+}
 
 
 bool FGenericPlatformDLC::InitializeAsync()

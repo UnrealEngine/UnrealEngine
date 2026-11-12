@@ -221,6 +221,12 @@ protected:
 
 	UE_API void PostNotification( FName DLCName, ENotification Notification, bool bSuccess );
 
+	// Returns true if requests to unmount a mounted DLC should be refused (PlatformDLC.IgnoreUnmountRequests).
+	// Keeping the platform mount alive means files stay accessible to anything that still has them open, e.g. pak files
+	// whose unmount has been deferred. Implementations should check this before starting an unmount and return false
+	// from Unmount() without posting a notification, so the DLC stays in the Mounted state.
+	UE_API static bool ShouldIgnoreUnmountRequest( FName DLCName );
+
 private:
 	enum class EInitState : uint8
 	{

@@ -868,6 +868,11 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 
 	if (Package->DLCHandle != nullptr)
 	{
+		if (ShouldIgnoreUnmountRequest(DLCName))
+		{
+			return false;
+		}
+
 		// attempt to unregister the plugin as much as possible
 		if (bAutoMountPlugin && bAutoMountPakFiles && Package->DLCPlugin.IsValid())
 		{
