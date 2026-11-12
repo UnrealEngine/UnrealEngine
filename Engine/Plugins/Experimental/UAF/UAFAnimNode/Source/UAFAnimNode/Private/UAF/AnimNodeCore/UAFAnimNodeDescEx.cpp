@@ -12,6 +12,13 @@ namespace UE::UAF
 	namespace Private
 	{
 		static bool GShowBakedAnimNodeDesc = false;
+
+		// Text import accepts any struct path in an instanced struct, whatever the slot's declared base
+		template<typename SlotStructType>
+		static bool IsSlotCompatible(const TInstancedStruct<SlotStructType>& InSlot)
+		{
+			return !InSlot.IsValid() || InSlot.GetScriptStruct()->IsChildOf(SlotStructType::StaticStruct());
+		}
 		FAutoConsoleVariableRef CVar_ShowBakedAnimNodeData(TEXT("UAF.ShowBakedAnimNodeDesc"), GShowBakedAnimNodeDesc, TEXT("Whether or not to show the baked anim node data within FUAFAnimNodeDescEx"));
 	}
 #endif
@@ -102,6 +109,28 @@ namespace UE::UAF
 		{
 			// The caller continues to parse from Buffer, so it must point past the text that this struct used
 			Buffer = Result;
+
+			bool bSlotsCompatible = Private::IsSlotCompatible(BaseNode) && Private::IsSlotCompatible(BakedNode);
+			for (const TInstancedStruct<FUAFModifierAnimNodeDesc>& Modifier : ModifierNodes)
+			{
+				bSlotsCompatible &= Private::IsSlotCompatible(Modifier);
+			}
+
+			if (!bSlotsCompatible)
+			{
+				if (ErrorText)
+				{
+					ErrorText->Logf(ELogVerbosity::Error, TEXT("FUAFAnimNodeDescEx: a node descriptor names a struct that does not derive from its slot's base type."));
+				}
+
+				// Wrongly typed memory must not reach the upgrade walk or a rebuild
+				BaseNode.Reset();
+				BakedNode.Reset();
+				ModifierNodes.Reset();
+				// A handled native import returns true; the null cursor reports failure without reflection fallback.
+				Buffer = nullptr;
+				return true;
+			}
 
 			// A RigVM graph keeps a pin default as text, so this is the load path for a Run Anim Node pin. Paste reaches
 			// here too, which is what converts a node copied out of an asset nobody has resaved.
