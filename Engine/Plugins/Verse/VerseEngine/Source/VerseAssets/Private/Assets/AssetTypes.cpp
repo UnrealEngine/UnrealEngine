@@ -1196,6 +1196,13 @@ void verse::material::InitializeMID()
 			return;
 		}
 
+		// A material without an asset path has nothing to load, such as a replicated copy read before its own state is applied.
+		// PostSetAssetPath initializes the MID once the path arrives.
+		if (GetSoftObjectPtr().IsNull())
+		{
+			return;
+		}
+
 		// Get<> may synchronously flush a pending async load that initializes the MID, so needs to be rechecked.
 		if (UMaterialInterface* ParentMaterial = Get<UMaterialInterface>(); ParentMaterial && !MID->IsInitialized())
 		{
