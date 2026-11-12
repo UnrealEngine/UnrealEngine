@@ -709,8 +709,7 @@ private:
 								return false;
 							}
 
-							//@TODO: FLOATPRECISION: this is gross
-							HexNum += HexDigit * (int32)FMath::Pow(16.f, (float)Radix);
+							HexNum = (HexNum << 4) | HexDigit;
 						}
 
 						UTF16CodePoints.AppendChar((UTF16CHAR)HexNum);
