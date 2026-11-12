@@ -23,6 +23,7 @@
 #include "Tasks/Task.h"
 #include "Misc/CoreDelegates.h"
 
+#include <atomic>
 #include <os/log.h>
 #import <Network/Network.h>
 
@@ -419,14 +420,14 @@ namespace UE::FApplePlatformMisc
 	// Used to monitor network state. Replaces the deprecated SCNetworkReachability API.
 	// Note: defined here to not force objcisims into the header which is included on non-objc platforms
 	static nw_path_monitor_t PathMonitor = nullptr;
-	static nw_path_t CachedNetworkPath = nullptr;
 	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
-	static ::FApplePlatformMisc::FNetworkConnectionCharacteristics CachedConnectionCharacteristics;
+	static std::atomic<ENetworkConnectionType> CurrentNetworkType{ ENetworkConnectionType::Unknown };
+	static std::atomic<::FApplePlatformMisc::FNetworkConnectionCharacteristics> CachedConnectionCharacteristics;
+	static_assert(std::atomic<::FApplePlatformMisc::FNetworkConnectionCharacteristics>::is_always_lock_free);
 
 	static TMulticastDelegate<void(::FApplePlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
 
-	// This is called from a whatever task graph thread picks.
-	static void NotifyAboutNetworkConnectionCharacteristicsChange(nw_path_t InPath)
+	static ::FApplePlatformMisc::FNetworkConnectionCharacteristics CheckNetworkConnectionCharacteristics(nw_path_t InPath)
 	{
 		::FApplePlatformMisc::FNetworkConnectionCharacteristics Details;
 		
@@ -436,18 +437,11 @@ namespace UE::FApplePlatformMisc
 		Details.bIsConstrained = nw_path_is_constrained(InPath);
 		Details.bIsExpensive   = nw_path_is_expensive(InPath);
 		
-		// Path's reference count was increased to guarantee it lives
-		// til this moment of time. Refer to nw_path_monitor_set_update_handler
-		// callback below. However, we just used it, so:
-		nw_release(InPath);
-
-		CachedConnectionCharacteristics = Details;
-		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
+		return Details;
 	}
 
-	static ENetworkConnectionType CheckNetworkConnectionType()
+	static ENetworkConnectionType CheckNetworkConnectionType(nw_path_t MyPath)
 	{
-		nw_path_t MyPath = UE::FApplePlatformMisc::CachedNetworkPath;
 		if (MyPath == nullptr)
 		{
 			UE_LOGF(LogInit, Warning, "Network path currently NOT set");
@@ -511,20 +505,7 @@ namespace UE::FApplePlatformMisc
 
 ENetworkConnectionType FApplePlatformMisc::GetNetworkConnectionType()
 {
-	static TOptional<ENetworkConnectionType> ConnectionType = {};
-	static double LastCheckTime = 0;
-
-	const double CurrentTime = FPlatformTime::Seconds();
-	const double CheckInterval = 0.2;
-
-	if (!ConnectionType.IsSet() || CurrentTime >= LastCheckTime + CheckInterval)
-	{
-		ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
-		LastCheckTime = CurrentTime;
-	}
-
-	ensure(ConnectionType.IsSet());
-	return ConnectionType.GetValue();
+	return UE::FApplePlatformMisc::CurrentNetworkType.load(std::memory_order_relaxed);
 }
 
 bool FApplePlatformMisc::IsDataSavingNetworkConnection()
@@ -534,7 +515,7 @@ bool FApplePlatformMisc::IsDataSavingNetworkConnection()
 
 FApplePlatformMisc::FNetworkConnectionCharacteristics FApplePlatformMisc::GetNetworkConnectionCharacteristics()
 {
-	return UE::FApplePlatformMisc::CachedConnectionCharacteristics;
+	return UE::FApplePlatformMisc::CachedConnectionCharacteristics.load(std::memory_order_relaxed);
 }
 
 bool FApplePlatformMisc::HasActiveWiFiConnection()
@@ -561,20 +542,13 @@ void FApplePlatformMisc::PlatformInit()
 			UE::FApplePlatformMisc::PathMonitor,
 			^(nw_path_t InPath)
 			{
-				bool bIsConstrained = nw_path_is_constrained(InPath);
-				bool bIsExpensive   = nw_path_is_expensive(InPath);
+				const FNetworkConnectionCharacteristics Details = UE::FApplePlatformMisc::CheckNetworkConnectionCharacteristics(InPath);
+				UE::FApplePlatformMisc::CachedConnectionCharacteristics.store(Details, std::memory_order_relaxed);
 
-				UE_LOGF(LogApplePlatformMisc, Log, "Network path changed (IsConstrained=%d, IsExpensive=%d)", bIsConstrained, bIsExpensive);
+				UE_LOGF(LogApplePlatformMisc, Log, "Network path changed (IsConstrained=%d, IsExpensive=%d)", Details.bIsConstrained, Details.bIsExpensive);
 
-				// cache the path we get
-				if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
-				{
-					nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
-				}
-				UE::FApplePlatformMisc::CachedNetworkPath = InPath;
-				nw_retain(UE::FApplePlatformMisc::CachedNetworkPath);
-
-				ENetworkConnectionType ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType();
+				ENetworkConnectionType ConnectionType = UE::FApplePlatformMisc::CheckNetworkConnectionType(InPath);
+				UE::FApplePlatformMisc::CurrentNetworkType.store(ConnectionType, std::memory_order_relaxed);
 
 				if (FTaskGraphInterface::IsRunning())
 				{
@@ -587,13 +561,10 @@ void FApplePlatformMisc::PlatformInit()
 						}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 					}
 
-					// Adding a reference, so path survives to the task body.
-					nw_retain(InPath);
 					UE::Tasks::Launch(UE_SOURCE_LOCATION,
-					// nw_path_t is actually a pointer, so captured by value.
-					[InPath] ()
+					[Details] ()
 					{
-						UE::FApplePlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+						UE::FApplePlatformMisc::OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
 					});
 				}
 				else
@@ -622,9 +593,5 @@ void FApplePlatformMisc::PlatformTearDown()
 		UE::FApplePlatformMisc::PathMonitor = nullptr;
 	}
 
-	if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)
-	{
-		nw_release(UE::FApplePlatformMisc::CachedNetworkPath);
-		UE::FApplePlatformMisc::CachedNetworkPath = nullptr;
-	}
+	UE::FApplePlatformMisc::CurrentNetworkType.store(ENetworkConnectionType::Unknown, std::memory_order_relaxed);
 }
