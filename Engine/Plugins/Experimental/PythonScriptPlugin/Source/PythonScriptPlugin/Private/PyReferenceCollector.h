@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "Templates/Function.h"
 
 #if WITH_PYTHON
 
@@ -61,6 +62,9 @@ public:
 
 	/** Purge any Python references to the objects (and their inner objects) of every wrapper using exactly the given type (eg, because its class is being deleted) */
 	void PurgeWrappedObjectInstancesOfType(PyTypeObject* InType);
+
+	/** Call InFunc for every wrapper whose Python type is exactly InType */
+	void ForEachWrappedInstanceOfType(PyTypeObject* InType, TFunctionRef<void(FPyWrapperBase*)> InFunc);
 
 	/** Purge any Python references to the given UObject instance */
 	void PurgeUnrealObjectReferences(const UObject* InObject, const bool bIncludeInnerObjects);

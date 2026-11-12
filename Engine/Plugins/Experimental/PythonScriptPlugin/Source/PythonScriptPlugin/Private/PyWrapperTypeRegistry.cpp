@@ -140,6 +140,140 @@ void ReportInvalidPythonPropertyMetaData(const FProperty* InProp)
 	}
 }
 
+// True if InObject has no function InFunctionName, or one whose parameters don't match InSignature
+bool IsIncompatibleFunction(const UObject* InObject, const FName InFunctionName, const UFunction* InSignature)
+{
+	const UFunction* Func = InObject->FindFunction(InFunctionName);
+	return !Func || !InSignature->IsSignatureCompatibleWith(Func);
+}
+
+// True if InObject is a Python callable proxy whose parameters don't match InSignature
+bool IsIncompatiblePythonCallable(const UObject* InObject, const UFunction* InSignature)
+{
+	return InObject && InObject->IsA<UPythonCallableForDelegate>() && IsIncompatibleFunction(InObject, UPythonCallableForDelegate::GeneratedFuncName, InSignature);
+}
+
+// Unbinds the Python bindings of InOutDelegate that no longer match InSignature, returns how many
+int32 UnbindIncompatiblePythonBindings(FMulticastScriptDelegate& InOutDelegate, const UFunction* InSignature, const TSet<FName>* InPythonBoundFunctionNames)
+{
+	int32 NumUnbound = 0;
+	for (UObject* BoundObject : InOutDelegate.GetAllObjects())
+	{
+		if (IsIncompatiblePythonCallable(BoundObject, InSignature) && InOutDelegate.Contains(BoundObject, UPythonCallableForDelegate::GeneratedFuncName))
+		{
+			InOutDelegate.RemoveAll(BoundObject);
+			++NumUnbound;
+			continue;
+		}
+
+		if (InPythonBoundFunctionNames)
+		{
+			for (const FName FunctionName : *InPythonBoundFunctionNames)
+			{
+				if (InOutDelegate.Contains(BoundObject, FunctionName) && IsIncompatibleFunction(BoundObject, FunctionName, InSignature))
+				{
+					InOutDelegate.Remove(BoundObject, FunctionName);
+					++NumUnbound;
+				}
+			}
+		}
+	}
+	return NumUnbound;
+}
+
+// Unbinds the Python bindings of InOutDelegate that no longer match InSignature, returns how many
+int32 UnbindIncompatiblePythonBindings(FScriptDelegate& InOutDelegate, const UFunction* InSignature, const TSet<FName>* InPythonBoundFunctionNames)
+{
+	const UObject* BoundObject = InOutDelegate.GetUObject();
+	const FName FunctionName = InOutDelegate.GetFunctionName();
+
+	const bool bIsIncompatibleFunction = BoundObject &&
+		InPythonBoundFunctionNames &&
+		InPythonBoundFunctionNames->Contains(FunctionName) &&
+		IsIncompatibleFunction(BoundObject, FunctionName, InSignature);
+
+	if (bIsIncompatibleFunction || IsIncompatiblePythonCallable(BoundObject, InSignature))
+	{
+		InOutDelegate.Unbind();
+		return 1;
+	}
+	return 0;
+}
+
+// Unbinds the stale Python bindings from InSignature's delegates on every live instance, returns how many
+int32 UnbindIncompatiblePythonBindingsFromInstances(const UFunction* InSignature, const TSet<FName>* InPythonBoundFunctionNames)
+{
+	const UClass* OwnerClass = Cast<UClass>(InSignature->GetOuter());
+	if (!OwnerClass)
+	{
+		return 0;
+	}
+
+	TArray<const FProperty*> DelegateProperties;
+	for (TFieldIterator<const FProperty> PropIt(OwnerClass, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+	{
+		const FMulticastInlineDelegateProperty* MulticastProp = CastField<const FMulticastInlineDelegateProperty>(*PropIt);
+		const FDelegateProperty* SingleCastProp = CastField<const FDelegateProperty>(*PropIt);
+		if ((MulticastProp && MulticastProp->SignatureFunction == InSignature) || (SingleCastProp && SingleCastProp->SignatureFunction == InSignature))
+		{
+			DelegateProperties.Add(*PropIt);
+		}
+	}
+	if (DelegateProperties.IsEmpty())
+	{
+		return 0;
+	}
+
+	TArray<UObject*> Instances;
+	GetObjectsOfClass(OwnerClass, Instances, /*bIncludeDerivedClasses*/ true, RF_NoFlags);
+
+	int32 NumUnbound = 0;
+	for (UObject* Instance : Instances)
+	{
+		for (const FProperty* DelegateProp : DelegateProperties)
+		{
+			if (const FMulticastInlineDelegateProperty* MulticastProp = CastField<const FMulticastInlineDelegateProperty>(DelegateProp))
+			{
+				NumUnbound += UnbindIncompatiblePythonBindings(*MulticastProp->ContainerPtrToValuePtr<FMulticastScriptDelegate>(Instance), InSignature, InPythonBoundFunctionNames);
+			}
+			else
+			{
+				NumUnbound += UnbindIncompatiblePythonBindings(*CastFieldChecked<const FDelegateProperty>(DelegateProp)->ContainerPtrToValuePtr<FScriptDelegate>(Instance), InSignature, InPythonBoundFunctionNames);
+			}
+		}
+	}
+	return NumUnbound;
+}
+
+// Same for Python-owned delegates of InPyType, which no instance scan reaches
+int32 UnbindIncompatiblePythonBindingsFromStandaloneDelegates(PyTypeObject* InPyType, const UFunction* InSignature, const TSet<FName>* InPythonBoundFunctionNames)
+{
+	const bool bIsSingleCast = InPyType->tp_base == &PyWrapperDelegateType;
+	const bool bIsInlineMulticast = InPyType->tp_base == &PyWrapperInlineMulticastDelegateType;
+	int32 NumUnbound = 0;
+	FPyReferenceCollector::Get().ForEachWrappedInstanceOfType(InPyType, [bIsSingleCast, bIsInlineMulticast, InSignature, InPythonBoundFunctionNames, &NumUnbound](FPyWrapperBase* InWrapper)
+	{
+		// Wrappers into an object's delegate are left to the instance scan
+		if (bIsSingleCast)
+		{
+			FPyWrapperDelegate* Wrapper = static_cast<FPyWrapperDelegate*>(InWrapper);
+			if (Wrapper->DelegateInstance == &Wrapper->InternalDelegateInstance)
+			{
+				NumUnbound += UnbindIncompatiblePythonBindings(Wrapper->InternalDelegateInstance, InSignature, InPythonBoundFunctionNames);
+			}
+		}
+		else if (bIsInlineMulticast)
+		{
+			FPyWrapperMulticastDelegate* Wrapper = static_cast<FPyWrapperMulticastDelegate*>(InWrapper);
+			if (Wrapper->DelegateInstance == &Wrapper->InternalDelegateInstance)
+			{
+				NumUnbound += UnbindIncompatiblePythonBindings(Wrapper->InternalDelegateInstance, InSignature, InPythonBoundFunctionNames);
+			}
+		}
+	});
+	return NumUnbound;
+}
+
 } // namespace UE::Python::Private
 
 namespace UE::Python
@@ -1004,6 +1138,11 @@ void FPyWrapperTypeRegistry::AddReferencedObjects(FReferenceCollector& InCollect
 			PythonWrappedTypeMetaData->AddTypeReferencedObjects(InCollector);
 		}
 	});
+
+	for (FRetiredDelegateMetaData& RetiredMetaData : RetiredDelegateMetaData)
+	{
+		RetiredMetaData.MetaData->AddTypeReferencedObjects(InCollector);
+	}
 }
 
 void FPyWrapperTypeRegistry::RegisterGCReferencedWrappedType(const FSoftObjectPath& InUnrealTypeName, PyTypeObject* InPyType, const bool bAlwaysReference)
@@ -1308,6 +1447,20 @@ void FPyWrapperTypeRegistry::OrphanWrappedType(const FSoftObjectPath& InTypeRegi
 		PythonWrappedDelegates.Remove(InTypeRegistryName);
 		GCReferencedWrappedTypes.Remove(InTypeRegistryName);
 	}
+}
+
+void FPyWrapperTypeRegistry::AddPythonBoundFunctionName(const UFunction* InSignature, const FName InFunctionName)
+{
+	PythonBoundFunctionNames.FindOrAdd(FSoftObjectPath(InSignature)).Add(InFunctionName);
+}
+
+void FPyWrapperTypeRegistry::FreeUnusedRetiredDelegateMetaData()
+{
+	// A call that started before its type was rebuilt still reads the old signature
+	RetiredDelegateMetaData.RemoveAllSwap([](const FRetiredDelegateMetaData& RetiredMetaData)
+	{
+		return RetiredMetaData.OldNumCallsInProgressPtr->load() == 0;
+	});
 }
 
 void FPyWrapperTypeRegistry::GenerateWrappedTypesForReferences(const FGeneratedWrappedTypeReferences& InGeneratedWrappedTypeReferences, TSet<FName>& OutDirtyModules)
@@ -1630,6 +1783,22 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedClassType(const UClass* InC
 	if (GeneratedWrappedType->bIsReadyForUse)
 	{
 		return &GeneratedWrappedType->PyType;
+	}
+
+	// A recompile replaces the delegate signatures this class owns, at the paths their wrapped types are registered under
+	if (ExistingPyType)
+	{
+		CallOnceUnlocked.Emplace([this, InClass, &OutGeneratedWrappedTypeReferences, &OutDirtyModules]()
+		{
+			for (TFieldIterator<const UFunction> FuncIt(InClass, EFieldIteratorFlags::ExcludeSuper); FuncIt; ++FuncIt)
+			{
+				const UFunction* Signature = *FuncIt;
+				if (Signature->HasAnyFunctionFlags(FUNC_Delegate) && PythonWrappedDelegates.Contains(Signature))
+				{
+					GenerateWrappedDelegateType(Signature, OutGeneratedWrappedTypeReferences, OutDirtyModules, EPyTypeGenerationFlags::OverwriteExisting);
+				}
+			}
+		});
 	}
 
 	TMap<FName, FName> PythonProperties;
@@ -3272,11 +3441,17 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 	SCOPE_SECONDS_ACCUMULATOR(STAT_GenerateWrappedDelegateTotalTime);
 	INC_DWORD_STAT(STAT_GenerateWrappedDelegateCallCount);
 
-	// Already processed? Nothing more to do
+	bool bIsNewType = true;
+
+	// Already processed? Nothing more to do unless the caller wants it rebuilt
 	const FSoftObjectPath TypeRegistryName(InDelegateSignature);
 	if (PyTypeObject* ExistingPyType = PythonWrappedDelegates.FindRef(TypeRegistryName))
 	{
-		return ExistingPyType;
+		if (!EnumHasAnyFlags(InGenerationFlags, EPyTypeGenerationFlags::OverwriteExisting))
+		{
+			return ExistingPyType;
+		}
+		bIsNewType = false;
 	}
 
 	// Is this actually a delegate signature?
@@ -3295,6 +3470,59 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 				return MakeShared<PyGenUtil::FGeneratedWrappedType>();
 			}
 		);
+
+	if (!bIsNewType)
+	{
+		// if nothing changed between the old one and the new one return early
+		if (GeneratedWrappedType->MetaData && GeneratedWrappedType->MetaData->GetMetaType() == InDelegateSignature)
+		{
+			return &GeneratedWrappedType->PyType;
+		}
+
+		// Rebuilds come from recompiles, never from the multithreaded boot generation
+		check(!UE::Python::Private::GIsInMultithreadedGeneration);
+
+		if (GeneratedWrappedType->MetaData)
+		{
+			// Created below as the concrete type matching the type's base
+			const UClass* OldPythonCallableForDelegateClass = nullptr;
+			const std::atomic<int32>* OldNumCallsInProgress = nullptr;
+			if (GeneratedWrappedType->PyType.tp_base == &PyWrapperDelegateType)
+			{
+				const FPyWrapperDelegateMetaData* OldMetaData = static_cast<const FPyWrapperDelegateMetaData*>(GeneratedWrappedType->MetaData.Get());
+				OldPythonCallableForDelegateClass = OldMetaData->PythonCallableForDelegateClass;
+				OldNumCallsInProgress = &OldMetaData->NumCallsInProgress;
+			}
+			else
+			{
+				const FPyWrapperMulticastDelegateMetaData* OldMetaData = static_cast<const FPyWrapperMulticastDelegateMetaData*>(GeneratedWrappedType->MetaData.Get());
+				OldPythonCallableForDelegateClass = OldMetaData->PythonCallableForDelegateClass;
+				OldNumCallsInProgress = &OldMetaData->NumCallsInProgress;
+			}
+
+			// Python bindings made with older parameters
+			const TSet<FName>* BoundFunctionNames = PythonBoundFunctionNames.Find(TypeRegistryName);
+			const int32 NumUnbound = UE::Python::Private::UnbindIncompatiblePythonBindingsFromInstances(InDelegateSignature, BoundFunctionNames)
+				+ UE::Python::Private::UnbindIncompatiblePythonBindingsFromStandaloneDelegates(&GeneratedWrappedType->PyType, InDelegateSignature, BoundFunctionNames);
+
+			if (NumUnbound > 0)
+			{
+				UE_LOGF(LogPython, Warning,
+					"Unbound %d Python binding(s) from '%ls' because its parameters changed. Bind them again with the new parameters.",
+					NumUnbound, *InDelegateSignature->GetPathName());
+			}
+
+			// Callables bound before the rebuild keep the old proxy class, so move it aside for the new one to take its name
+			if (OldPythonCallableForDelegateClass)
+			{
+				const_cast<UClass*>(OldPythonCallableForDelegateClass)->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			}
+
+			RetiredDelegateMetaData.Add({ GeneratedWrappedType->MetaData, OldNumCallsInProgress });
+		}
+		GeneratedWrappedType->bIsReadyForUse = false;
+		GeneratedWrappedType->Reset();
+	}
 
 	if (GeneratedWrappedType->bIsReadyForUse)
 	{
@@ -3320,7 +3548,12 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 
 	const FString DelegateBaseTypename = PyGenUtil::GetDelegatePythonName(InDelegateSignature);
 	GeneratedWrappedType->TypeDoc = PyGenUtil::TCHARToUTF8Buffer(*TypeDocString);
-	GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+
+	if (bIsNewType)
+	{
+		// A rebuild keeps the same size and parent, and reassigning tp_flags would clear Py_TPFLAGS_VALID_VERSION_TAG so PyType_Modified could no longer invalidate the attribute cache
+		GeneratedWrappedType->PyType.tp_flags = Py_TPFLAGS_DEFAULT;
+	}
 
 	// Two different UObject-based classes can each declare in their body a delegate with the same type name, but possibly
 	// with different parameters. While they will share the same 'DelegateBaseTypename', they aren't necessarily the same type. Make
@@ -3388,9 +3621,12 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 
 	if (PyGenUtil::IsMulticastDelegate(InDelegateSignature))
 	{
-		const bool bSparseDelegate = InDelegateSignature->IsA<USparseDelegateFunction>();
-		GeneratedWrappedType->PyType.tp_basicsize = bSparseDelegate ? sizeof(FPyWrapperSparseMulticastDelegate) : sizeof(FPyWrapperMulticastDelegate);
-		GeneratedWrappedType->PyType.tp_base = bSparseDelegate ? &PyWrapperSparseMulticastDelegateType : &PyWrapperInlineMulticastDelegateType;
+		if (bIsNewType)
+		{
+			const bool bSparseDelegate = InDelegateSignature->IsA<USparseDelegateFunction>();
+			GeneratedWrappedType->PyType.tp_basicsize = bSparseDelegate ? sizeof(FPyWrapperSparseMulticastDelegate) : sizeof(FPyWrapperMulticastDelegate);
+			GeneratedWrappedType->PyType.tp_base = bSparseDelegate ? &PyWrapperSparseMulticastDelegateType : &PyWrapperInlineMulticastDelegateType;
+		}
 
 		TSharedRef<FPyWrapperMulticastDelegateMetaData> DelegateMetaData = MakeShared<FPyWrapperMulticastDelegateMetaData>();
 		DelegateMetaData->DelegateSignature.SetFunction(InDelegateSignature);
@@ -3405,8 +3641,11 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 	}
 	else
 	{
-		GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperDelegate);
-		GeneratedWrappedType->PyType.tp_base = &PyWrapperDelegateType;
+		if (bIsNewType)
+		{
+			GeneratedWrappedType->PyType.tp_basicsize = sizeof(FPyWrapperDelegate);
+			GeneratedWrappedType->PyType.tp_base = &PyWrapperDelegateType;
+		}
 
 		TSharedRef<FPyWrapperDelegateMetaData> DelegateMetaData = MakeShared<FPyWrapperDelegateMetaData>();
 		DelegateMetaData->DelegateSignature.SetFunction(InDelegateSignature);
@@ -3422,27 +3661,31 @@ PyTypeObject* FPyWrapperTypeRegistry::GenerateWrappedDelegateType(const UFunctio
 
 	if (GeneratedWrappedType->Finalize())
 	{
-		const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InDelegateSignature);
-		if (!UnrealModuleName.IsNone())
+		// Only register once; a rebuild refills the same type object, already exported and registered
+		if (bIsNewType)
 		{
-			GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
-			OutDirtyModules.Add(UnrealModuleName);
-
-			const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
-			// Execute Python code within this block
+			const FName UnrealModuleName = *PyGenUtil::GetFieldModule(InDelegateSignature);
+			if (!UnrealModuleName.IsNone())
 			{
-				FPyScopedGIL GIL;
-				PyObject* PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
+				GeneratedWrappedTypesForModule.Add(UnrealModuleName, TypeRegistryName);
+				OutDirtyModules.Add(UnrealModuleName);
 
-				Py_INCREF(&GeneratedWrappedType->PyType);
-				if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+				const FString PyModuleName = PyGenUtil::GetModulePythonName(UnrealModuleName);
+				// Execute Python code within this block
 				{
-					Py_DECREF(&GeneratedWrappedType->PyType);
-					PyUtil::LogPythonError();
+					FPyScopedGIL GIL;
+					PyObject* PyModule = PyImport_AddModule(TCHAR_TO_UTF8(*PyModuleName));
+
+					Py_INCREF(&GeneratedWrappedType->PyType);
+					if (PyModule_AddObject(PyModule, GeneratedWrappedType->PyType.tp_name, (PyObject*)&GeneratedWrappedType->PyType) != 0)
+					{
+						Py_DECREF(&GeneratedWrappedType->PyType);
+						PyUtil::LogPythonError();
+					}
 				}
 			}
+			RegisterWrappedDelegateType(TypeRegistryName, &GeneratedWrappedType->PyType);
 		}
-		RegisterWrappedDelegateType(TypeRegistryName, &GeneratedWrappedType->PyType);
 
 		GeneratedWrappedType->bIsReadyForUse = true;
 		return &GeneratedWrappedType->PyType;
@@ -3953,6 +4196,8 @@ void FPyWrapperTypeRegistry::Shutdown()
 	ReportedUnresolvedMakeFuncs.Empty();
 	ReportedUnresolvedBreakFuncs.Empty();
 	OrphanedWrappedTypes.Empty();
+	RetiredDelegateMetaData.Empty();
+	PythonBoundFunctionNames.Empty();
 	NativePythonModules.Empty();
 	OnModuleDirtiedDelegate.Clear();
 	InlineStructFactories.Empty();
