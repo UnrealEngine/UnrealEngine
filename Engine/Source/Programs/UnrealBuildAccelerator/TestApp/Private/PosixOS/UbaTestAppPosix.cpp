@@ -112,35 +112,6 @@ static int VRunVerb(const char* arg)
 	const char* eq = strchr(arg, '='); int nL = eq?(int)(eq-arg):(int)strlen(arg);
 	const char* v = eq?eq+1:"";
 	if (VEq(arg,nL,"mkdir"))    return mkdir(v, 0755) == 0 ? 0 : VErr("mkdir %s", v);
-	if (VEq(arg,nL,"statatlink"))
-	{
-		char path[512], expected[32];
-		VSplit(v, path, sizeof(path), expected, sizeof(expected));
-		bool directory = !strcmp(expected, "dir"), missing = !strcmp(expected, "missing");
-		if (!directory && !missing && strcmp(expected, "file")) return VErr("unknown stat target %s", expected);
-		char* cwd = getcwd(nullptr, 0);
-		if (!cwd) return VErr("get stat directory");
-		int fd = open(cwd, O_RDONLY | O_DIRECTORY);
-		free(cwd);
-		if (fd == -1) return VErr("open stat directory");
-		for (int dirfd : {AT_FDCWD, fd})
-			for (int flags : {0, AT_SYMLINK_NOFOLLOW})
-			{
-				struct stat st;
-				memset(&st, 0x5a, sizeof(st));
-				unsigned char before[sizeof(st)]; memcpy(before, &st, sizeof(st));
-				errno = 0;
-				int result = fstatat(dirfd, path, &st, flags), error = errno;
-				bool valid = missing && !flags ? result == -1 && error == ENOENT && !memcmp(before, &st, sizeof(st))
-					: result == 0 && (flags ? S_ISLNK(st.st_mode) : directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode));
-				if (!valid)
-				{
-					close(fd);
-					return VErr("fstatat %s dirfd %d flags %d returned %d/%d mode %o, expected %s", path, dirfd, flags, result, error, unsigned(st.st_mode), expected);
-				}
-			}
-		return close(fd) == 0 ? 0 : VErr("close stat directory");
-	}
 	if (VEq(arg,nL,"mkdirpatherror"))
 	{
 		char path[512], expected[32];

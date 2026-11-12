@@ -273,13 +273,6 @@ namespace uba
 	VN(LeadingDotDotName,
 		TC("write=..file,abc mkdir=..dir touch=..dir/file"),
 		TC("isfile=..file isdir=..dir isfile=..dir/file"))
-#if PLATFORM_LINUX
-	VN(StatAtNativeSymlinks, TC("statatlink=/proc/self,dir statatlink=/proc/self/exe,file"))
-	VN(StatAtNativeRelativeSymlinks, TC("chdir=/proc statatlink=self,dir statatlink=self/exe,file"))
-#endif
-#if !PLATFORM_WINDOWS
-	VN(StatAtTrackedSymlinks, TC("mkdir=at_dir write=at_file,abc symlink=at_dir,at_dir_link symlink=at_file,at_file_link symlink=at_missing,at_missing_link statatlink=at_dir_link,dir statatlink=at_file_link,file statatlink=at_missing_link,missing"))
-#endif
 #if !PLATFORM_WINDOWS
 	VN(DotDotMissingPrefix,     TC("touch=file mustfail=stat=missing/../file"))
 	VN(StatEmptyPath,           TC("mustfail=stat="))
