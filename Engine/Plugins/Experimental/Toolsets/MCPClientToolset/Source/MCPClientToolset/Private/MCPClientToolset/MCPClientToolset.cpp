@@ -2071,9 +2071,19 @@ void FMCPClientToolset::FireStreamableHTTPRequest(
 					AllBytes.Add(0);
 					FString Buffer = UTF8_TO_TCHAR(reinterpret_cast<const ANSICHAR*>(AllBytes.GetData()));
 
-					FString EventBlock;
-					while (ExtractSSEEventBlock(Buffer, EventBlock))
+					// A long call can buffer hours of progress events, so scan them in one pass rather than
+					// copying the rest of the buffer for each event.
+					Buffer.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
+					for (int32 BlockStart = 0; BlockStart < Buffer.Len();)
 					{
+						const int32 BlockEnd = Buffer.Find(TEXT("\n\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, BlockStart);
+						if (BlockEnd == INDEX_NONE)
+						{
+							break;
+						}
+						const FString EventBlock = Buffer.Mid(BlockStart, BlockEnd - BlockStart);
+						BlockStart = BlockEnd + 2;
+
 						FString EventType;
 						FString EventData;
 						if (!ParseSSEEventBlock(EventBlock, EventType, EventData))

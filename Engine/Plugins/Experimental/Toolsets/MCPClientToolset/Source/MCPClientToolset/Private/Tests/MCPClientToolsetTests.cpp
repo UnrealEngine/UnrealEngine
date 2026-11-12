@@ -52,6 +52,8 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	int32 RefusalsRemaining = 0;
 	// Refusals leave out the toolCallRefusal proof.
 	bool bOmitRefusalProof = false;
+	// tools/call answers with an event stream: two progress notifications, then the result, all with CRLF line endings.
+	bool bStreamToolCallResult = false;
 	FHttpResultCallback HeldCatalogCallback;
 	int32 HeldCatalogId = 0;
 	int32 TokenRefreshCount = 0;
@@ -69,9 +71,9 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 	int32 LateFailureId = 0;
 	double InitializedAt = 0.0;
 
-	static void Respond(const FHttpResultCallback& Callback, EHttpServerResponseCodes Code, const FString& Body, const FString& Session = FString())
+	static void Respond(const FHttpResultCallback& Callback, EHttpServerResponseCodes Code, const FString& Body, const FString& Session = FString(), const TCHAR* ContentType = TEXT("application/json"))
 	{
-		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(Body, TEXT("application/json"));
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(Body, ContentType);
 		Response->Code = Code;
 		if (!Session.IsEmpty())
 		{
@@ -188,6 +190,17 @@ struct FMCPRecoveryTestServer : TSharedFromThis<FMCPRecoveryTestServer>
 					--Server->RefusalsRemaining;
 					const FString Proof = Server->bOmitRefusalProof ? FString() : FString::Printf(TEXT(R"(,"_meta":{"%s":{"version":1}})"), ToolCallRefusalMetadata);
 					Respond(Callback, EHttpServerResponseCodes::Ok, FString::Printf(TEXT(R"({"jsonrpc":"2.0","id":%d,"result":{"isError":true,"content":[{"type":"text","text":"Not run: a modal dialog is open."}]%s}})"), Id, *Proof));
+				}
+				else if (Method == TEXT("tools/call") && Server->bStreamToolCallResult)
+				{
+					++Server->ReplayedCallCount;
+					FString Body;
+					for (int32 Progress = 1; Progress <= 2; ++Progress)
+					{
+						Body += FString::Printf(TEXT("event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"token\",\"progress\":%d}}\r\n\r\n"), Progress);
+					}
+					Body += FString::Printf(TEXT("event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":%d,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"streamed result\"}]}}\r\n\r\n"), Id);
+					Respond(Callback, EHttpServerResponseCodes::Ok, Body, FString(), TEXT("text/event-stream"));
 				}
 				else if (Method == TEXT("tools/list"))
 				{
@@ -752,6 +765,49 @@ void FMCPClientToolsetSpec::Define()
 				}));
 			});
 		}
+	});
+
+	Describe(TEXT("StreamedToolCallHTTP"), [this]()
+	{
+		LatentIt(TEXT("returns the result that follows CRLF progress events in an event stream"), FTimespan::FromSeconds(15), [this](const FDoneDelegate& Done)
+		{
+			const TSharedRef<FMCPRecoveryTestServer> Server = MakeShared<FMCPRecoveryTestServer>();
+			Server->SessionId = TEXT("session-b");
+			Server->bInitialized = true;
+			Server->bStreamToolCallResult = true;
+			if (!TestTrue(TEXT("mock server starts"), Server->Start()))
+			{
+				Server->Stop();
+				Done.Execute();
+				return;
+			}
+			FMCP::FConfig Config;
+			Config.Name = TEXT("StreamedToolCallTest");
+			Config.ServerUrl = FString::Printf(TEXT("http://127.0.0.1:%u%s"), Server->Port, *Server->Path);
+			Config.Transport = FMCP::FConfig::ETransport::StreamableHTTP;
+			const TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			Toolset->StreamableSessionId = Server->SessionId;
+			const TSharedRef<TFuture<TValueOrError<FString, FString>>> Result = MakeShared<TFuture<TValueOrError<FString, FString>>>(
+				Toolset->ExecuteToolInternal(TEXT("effect"), TEXT("{}"), UE::ToolsetRegistry::FToolCallContext()));
+			const double Deadline = FPlatformTime::Seconds() + 10.0;
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Server, Toolset, Result, Deadline, Done](float)
+			{
+				Server->Tick();
+				if (!Result->IsReady() && FPlatformTime::Seconds() < Deadline)
+				{
+					return true;
+				}
+				if (TestTrue(TEXT("the call completes before timeout"), Result->IsReady())
+					&& TestTrue(TEXT("the call succeeds"), Result->Get().HasValue()))
+				{
+					TestTrue(TEXT("the caller receives the streamed result"), Result->Get().GetValue().Contains(TEXT("streamed result")));
+				}
+				TestEqual(TEXT("one call executes"), Server->ReplayedCallCount, 1);
+				Server->Stop();
+				Done.Execute();
+				return false;
+			}));
+		});
 	});
 
 	// Initial requests need an explicit session-expiry signal because a bare 404 can indicate an incorrect endpoint.
