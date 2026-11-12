@@ -11,13 +11,13 @@
 #include "PlayCheckCaptureToolset.generated.h"
 
 /** Capture settings to change from their defaults. Every field is optional; leave out the ones to keep. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckCaptureSettings
 {
 	GENERATED_BODY()
 
 	/** Free text appended to the run directory and written to manifest.json, so before/after runs self-describe. Default empty. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<FString> Label;
 
 	/**
@@ -26,68 +26,68 @@ struct FPlayCheckCaptureSettings
 	 * world's own pace (slowed only by a Slomo below 1) with an irregular cadence. Realtime hardware-encodes the live
 	 * screen and is the only mode that shows GPU-temporal effects (TAA/TSR, GPU particles, motion blur, auto-exposure).
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<EPlayCheckCaptureTiming> Timing;
 
 	/** Fixed timing only: ticks per world second. Default 30, 1..240. The mp4 plays back at FixedFps / Every (real time when Every divides FixedFps) unless PlaybackFps is set. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> FixedFps;
 
 	/** Dilation timing only: the time dilation applied while capturing (0.25 films a quarter-speed sim). Default 1.0. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<float> Slomo;
 
 	/** Dilation and Fixed timing: capture one frame every N rendered frames. Default 1, at most 3600. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> Every;
 
 	/** Realtime timing only: the mp4 cadence and encoder feed rate. Default 30, 1..240. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> RecordFps;
 
 	/** Realtime timing only: the hardware encoder's target bitrate. Default 12000, 1000..200000. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> BitrateKbps;
 
 	/** Realtime timing only: write one PNG still per N frames fed to the encoder (about RecordFps a second). Default 6. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> SampleEvery;
 
 	/** Dense contact-sheet columns. Default 4, 1..64. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> SheetCols;
 
 	/** Dense contact-sheet rows. Default 3, 1..64. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> SheetRows;
 
 	/** Width of the box each dense-sheet tile is fitted into, in pixels. Default 480. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> TileWidth;
 
 	/** Height of the box each dense-sheet tile is fitted into, in pixels. Default 270. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> TileHeight;
 
 	/** Tiles in the single overview sheet spanning the whole run, the sheet to read first. Default 12; 0 writes none. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> OverviewTiles;
 
 	/** Overview tile height in pixels. Default 180. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> OverviewTileHeight;
 
 	/** Overview grid width in tiles. Default 4. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> OverviewCols;
 
 	/** mp4 playback framerate; 0 derives it from the timing. Default 0, at most 240. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> PlaybackFps;
 
 	/** Discard the first N captured frames so temporal history (TSR) converges first. Default 0; bSettleLighting already
 	 * settles Lumen before frame 0. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> WarmupFrames;
 
 	/**
@@ -96,7 +96,7 @@ struct FPlayCheckCaptureSettings
 	 * level streaming in, a client leaving Headless) flags its frames "lighting_unsettled" in manifest.json. Leave it on
 	 * unless filming Lumen's own convergence.
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bSettleLighting;
 
 	/**
@@ -108,56 +108,56 @@ struct FPlayCheckCaptureSettings
 	 * -game window is never resized: it is filmed at its own size (-ResX/-ResY), and an explicit Resolution is refused
 	 * there.
 	 */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<FIntPoint> Resolution;
 
 	/** Film the viewport as shown, UI included (UMG, ShowDebug text, Slate), at its on-screen size, on every timing, instead of the game's render at Resolution. That size cannot exceed the monitor: a window asked for larger than its monitor is clamped to it, so UI at 3840x2160 needs a monitor that large. Default false. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bShowUI;
 
 	/** Burn each frame's world and wall clocks into its pixels. Default true. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bTimecode;
 
 	/** Pixel scale of the burned-in stamp font. Default 3, 1..16. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> TimecodeScale;
 
 	/** Burn the staged camera's lens and the subject's distance and bearing into each frame. Default true; drawn only with timecode on. manifest.json records them either way. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bCameraTelemetry;
 
 	/** Publish the inputs PlayCheck injected into the filmed player in manifest.json: each frame_timings[] row's input_held, input_events and input_unregistered, and the top-level input object. Default true; false writes them as null. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputData;
 
 	/** Inputs in this capture's pixels. Default true. Realtime timing turns PlayCheck's live input display on for the capture's duration in every filmed window PlayCheck drives, and its mp4 and stills carry it (composited into the frames, or filmed off the screen with bShowUI); Fixed and Dilation timing burn it into the saved frames after capture. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<bool> bInputBurnIn;
 
 	/** Player numbers to film, as ListPlayers reports them (Client 2 is 2, 0 is the server or listen host). Default empty, which films the first client. Several write a client_<N> folder each, a cross_client_grid.png and a combined.mp4. A number no live player has, or a player with no viewport (a dedicated server), is refused with the live players listed. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<TArray<int32>> Players;
 
 	void ApplyTo(FPlayCheckCaptureOptions& Options) const;
 };
 
 /** Where the capture engine is, and the last run it delivered. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckCaptureStatus
 {
 	GENERATED_BODY()
 
 	/** The capture engine's lifecycle state. Idle only once the last run's files are complete on disk. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	EPlayCheckCaptureState State = EPlayCheckCaptureState::Idle;
 
 	/** The run in flight, or 0 when nothing is. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int64 ActiveRunToken = 0;
 
 	/** The most recent run delivered; its RunToken is 0 when none has finished yet. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckCaptureResult LastResult;
 };
 
@@ -185,8 +185,8 @@ public:
 	 * @param Settings Capture settings to change from their defaults.
 	 * @return The run's paths (manifest, overview and contact sheets, mp4, and on Realtime its per-frame index), frame counts, the frames' FrameSize and FrameSource ("render_target" or "on_screen"), and in Clients each filmed player's own files, frame size and source and the staged shots that ended while it was filmed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
-	static UPlayCheckCaptureAsyncResult* Capture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings);
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Settings = ""), Category = "PlayCheck")
+	static UPlayCheckCaptureAsyncResult* Capture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings = TOptional<FPlayCheckCaptureSettings>());
 
 	/**
 	 * Starts a capture and returns at once, so drive and camera tools can run while it films; WaitForCapture
@@ -196,15 +196,15 @@ public:
 	 * @param Settings Capture settings to change from their defaults.
 	 * @return The run token itself, a plain integer rather than an object: keep it and pass it to WaitForCapture, whose result holds the run's files.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
-	static int64 StartCapture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings);
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Settings = ""), Category = "PlayCheck")
+	static int64 StartCapture(const FString& Tag, float Seconds, const TOptional<FPlayCheckCaptureSettings>& Settings = TOptional<FPlayCheckCaptureSettings>());
 
 	/**
 	 * Stops the capture in flight. Its files are still being written when this returns; WaitForCapture
 	 * completes once they exist.
 	 * @return True when a capture was in flight.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static bool StopCapture();
 
 	/**
@@ -212,14 +212,14 @@ public:
 	 * @param RunToken The token StartCapture returned.
 	 * @return The run's result, as Capture returns it.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static UPlayCheckCaptureAsyncResult* WaitForCapture(int64 RunToken);
 
 	/**
 	 * Reports where the capture engine is and the last run it delivered. Starts and changes nothing.
 	 * @return The state, the run in flight and the last result.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckCaptureStatus GetCaptureStatus();
 
 	/**
@@ -232,8 +232,8 @@ public:
 	 * @param Settings Settings to change from their defaults.
 	 * @return The re-composed run's result.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
-	static UPlayCheckCaptureAsyncResult* Postprocess(const FString& RunDirectory, const TOptional<FPlayCheckCaptureSettings>& Settings);
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Settings = ""), Category = "PlayCheck")
+	static UPlayCheckCaptureAsyncResult* Postprocess(const FString& RunDirectory, const TOptional<FPlayCheckCaptureSettings>& Settings = TOptional<FPlayCheckCaptureSettings>());
 
 	/**
 	 * Stitches finished runs into one H.264 mp4, re-encoded in-process from their frames: a reel, or two
@@ -245,7 +245,7 @@ public:
 	 * @param OutputPath Where to write the .mp4, under the project's Saved/Capture directory; empty writes under Saved/Capture/_compose/.
 	 * @return The status, the output path, the run directories used, and the frame count, fps and size encoded.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static FPlayCheckComposeCapturesResult ComposeCaptures(const TArray<FString>& Inputs, bool bSideBySide, const FString& OutputPath = TEXT(""));
 
 	/**
@@ -255,6 +255,6 @@ public:
 	 * @param ImagePath Absolute path of a .png or .jpg under the project's Saved/Capture directory, as a capture result reports it.
 	 * @return The image, as PNG.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FToolsetImage GetCaptureImage(const FString& ImagePath);
 };

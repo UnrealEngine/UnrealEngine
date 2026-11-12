@@ -11,21 +11,21 @@
 #include "PlayCheckSessionToolset.generated.h"
 
 /** Every live player of the play session, and the one a call without a player selector acts on. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckPlayerList
 {
 	GENERATED_BODY()
 
 	/** Whether anything is playing. False with an empty list when Play In Editor is not running. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bHasPlayWorld = false;
 
 	/** Every live player, ascending by number: the dedicated server too, which has no viewport and can be neither filmed nor driven. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckPlayerInfo> Players;
 
 	/** The number of the player an empty selector picks, INDEX_NONE when nothing is playing. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 DefaultPlayer = INDEX_NONE;
 };
 
@@ -68,7 +68,7 @@ public:
 	 * window's position and whole size, its world and pawn, whether it has a local controller, and which player an empty selector picks. Starts and changes nothing.
 	 * @return Whether anything is playing, the players ascending by number, and the default player's number.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckPlayerList ListPlayers();
 
 	/**
@@ -81,7 +81,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one is checked before any switches; the dedicated server has no viewport and is refused.
 	 * @return True once every named player is switched.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool SetRenderMode(EPlayCheckRenderMode Mode, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -100,7 +100,7 @@ public:
 	 * @param Options The client count, net mode, game mode, per-client setups, warmup and timeout.
 	 * @return The players as ListPlayers reports them, and the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport).
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* StartSession(const FPlayCheckSessionOptions& Options);
 
 	/**
@@ -115,7 +115,7 @@ public:
 	 * @param Options The new client's render mode, optional window rect, warmup and timeout.
 	 * @return Every player as ListPlayers reports them, AddedPlayer naming the new client, and its number in UnappliedClientSetups when its setup was not fully applied.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* AddClient(const FPlayCheckAddClientOptions& Options);
 
 	/**
@@ -135,7 +135,7 @@ public:
 	 * @param Options The client's player number and the timeout.
 	 * @return Every player as ListPlayers reports them, the removed client among them as Standalone, and RemovedPlayer naming it.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckSessionAsyncResult* RemoveClient(const FPlayCheckRemoveClientOptions& Options);
 
 	/**
@@ -144,7 +144,7 @@ public:
 	 * running or requested.
 	 * @return Completes with no value once the session has shut down.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UAsyncFunctionResultVoid* StopSession();
 
 	/**
@@ -153,7 +153,7 @@ public:
 	 * StartSession or ArrangeWindows. Starts and changes nothing; refused in a process with no UI.
 	 * @return The monitors and the editor's monitor index.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckDesktop DescribeDesktop();
 
 	/**
@@ -168,6 +168,6 @@ public:
 	 * @param Windows One placement per player: the window-title number, an optional Rect (desktop pixels; Width and Height are the viewport's on-screen size), bMinimize or bRestore.
 	 * @return Every live player as ListPlayers reports it after the change.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static FPlayCheckPlayerList ArrangeWindows(const TArray<FPlayCheckWindowPlacement>& Windows);
 };

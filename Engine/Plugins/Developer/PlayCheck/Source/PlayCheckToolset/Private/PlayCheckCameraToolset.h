@@ -12,7 +12,7 @@
 class AActor;
 
 /** Which projection SetLens leaves the staged camera in. */
-UENUM()
+UENUM(BlueprintType)
 enum class EPlayCheckLensProjection : uint8
 {
 	/** Keep the projection the shot already has. */
@@ -22,7 +22,7 @@ enum class EPlayCheckLensProjection : uint8
 };
 
 /** What TrackSubject frames around. */
-UENUM()
+UENUM(BlueprintType)
 enum class EPlayCheckTrackAnchor : uint8
 {
 	/** Keep the anchor the shot already has: ActorOrigin after StageCamera. */
@@ -34,110 +34,110 @@ enum class EPlayCheckTrackAnchor : uint8
 };
 
 /** What a subject query resolved to in one player's world. Every field is present whether or not it resolved. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckSubjectInfo
 {
 	GENERATED_BODY()
 
 	/** Whether any actor matched in this player's world. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bResolved = false;
 
 	/** The resolved scene component's name, empty when nothing resolved. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Component;
 
 	/** The resolved component's class. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString ComponentClass;
 
 	/** The matched actor's name, as this player's world names it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Actor;
 
 	/** The matched actor's class. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString ActorClass;
 
 	/** The player whose pawn the matched actor is, the same number in every world (what SubjectPlayer takes); -1 when it is no live player's pawn (a bot, a prop, a player in another process) or nothing matched. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 PawnOfPlayer = INDEX_NONE;
 
 	/** The player in whose world the query ran. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 };
 
 /** What ResolveSubject resolved: one subject per player whose world it queried. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckResolvedSubjects
 {
 	GENERATED_BODY()
 
 	/** True when a subject resolved in every queried player's world. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bResolved = false;
 
 	/** One per queried player, ascending by player number: what StageCamera with the same arguments films for that player. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckSubjectInfo> Subjects;
 };
 
 /** One player's staged shot. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckStagedShot
 {
 	GENERATED_BODY()
 
 	/** The player whose view the shot took. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** The staged camera's actor name, which DescribeViewTarget reports as the camera the player's view draws from. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString StagedCamera;
 
 	/** The subject actor, as that player's own world holds it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString SubjectActor;
 
 	/** The subject's scene component the offset is held to. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString SubjectComponent;
 
 	/** The engine frame the shot was armed on; every shot one call stages shares it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int64 StartFrame = 0;
 
 	/** Primitives the player's view target owns that the engine draws only for their owner's view, as Actor.Component: hidden from this shot, which films as an observer. A first-person weapon is the usual one; film the player's own camera, without StageCamera, to see it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> HiddenOwnerOnly;
 
 	/** First-person primitives the player's view target owns that are not owner-only, as Actor.Component: drawn in this shot at their true place and size, without the first-person field of view and scale. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> FirstPersonUnscaled;
 
 	/** Primitives the player's view target owns that its own view never draws (a first-person character's world-space body), as Actor.Component: drawn in this shot. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> OwnerNoSeeShown;
 };
 
 /** What StageCamera armed: one shot per player it filmed for. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckStagedShots
 {
 	GENERATED_BODY()
 
 	/** True once every targeted player's shot is armed. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bArmed = false;
 
 	/** One shot per targeted player, ascending by player number. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckStagedShot> Shots;
 
 	/** Every live player whose view this call left alone. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<int32> OtherPlayers;
 };
 
@@ -169,7 +169,7 @@ public:
 	 * @param Players Player numbers (ListPlayers) whose worlds are queried, each on its own, as StageCamera's Players are; empty is the first client.
 	 * @return One subject per queried player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckResolvedSubjects ResolveSubject(TSubclassOf<AActor> ActorClass, const FString& NameFilter = TEXT(""), const FString& SocketName = TEXT(""),
 		int32 SubjectPlayer = -1, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -197,7 +197,7 @@ public:
 	 * @param Rotation The lens's rotation from the subject's own orientation, in degrees, turning it in place where Offset puts it: unset or all zeros looks the way the subject faces; {pitch:-10, yaw:0, roll:0} looks slightly down. Give all three axes as named keys, never a list.
 	 * @return One shot per player, all armed on the same tick; nothing is staged when any player is refused.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_Rotation = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_Rotation = ""), Category = "PlayCheck")
 	static FPlayCheckStagedShots StageCamera(TSubclassOf<AActor> ActorClass, FVector Offset, const FString& NameFilter = TEXT(""),
 		const FString& SocketName = TEXT(""), int32 Frames = 0, float Seconds = 0.0f, int32 SubjectPlayer = -1,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(), const TOptional<FRotator>& Rotation = TOptional<FRotator>());
@@ -215,7 +215,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one needs an armed shot.
 	 * @return True once the amendment is armed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool TrackSubject(FVector Offset, EPlayCheckTrackAnchor Anchor = EPlayCheckTrackAnchor::Unchanged, double Radius = 0.0,
 		int32 Frames = 0, float Seconds = 0.0f, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -232,7 +232,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one needs an armed shot.
 	 * @return True once the orbit is armed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool OrbitSubject(double Radius, double ArcDegrees, double ElevationDegrees = 0.0, int32 Frames = 0, float Seconds = 0.0f,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -250,7 +250,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one needs an armed shot.
 	 * @return True once the lens change is armed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool SetLens(double FieldOfViewDegrees = -1.0, double AspectRatio = -1.0, EPlayCheckLensProjection Projection = EPlayCheckLensProjection::Unchanged,
 		double OrthoWidth = -1.0, double NearClip = -1.0, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -262,7 +262,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one needs an armed shot.
 	 * @return True once the change is armed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool SetAspectConstraint(bool bConstrain, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -271,7 +271,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client.
 	 * @return True when at least one targeted player had a shot armed, false when none had.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool StopShot(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -281,7 +281,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client.
 	 * @return JSON text: the first player's status with its "player" number, and with several players a "players" array holding each one's.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FString GetShotStatus(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -291,6 +291,6 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client.
 	 * @return JSON text: the first player's diagnostics with its "player" number, and with several players a "players" array holding each one's.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FString GetShotDiagnostics(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 };

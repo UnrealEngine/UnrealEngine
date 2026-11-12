@@ -15,329 +15,329 @@ class UAnimMontage;
 class UAsyncFunctionResultFloat;
 
 /** One input action a player can trigger right now. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckInputActionInfo
 {
 	GENERATED_BODY()
 
 	/** The action's name, usable as the Action of the drive tools. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Name;
 
 	/** The action's object path. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Path;
 
 	/** What X, Y, Z of a value mean: Boolean (pressed when X != 0), Axis1D (X), Axis2D (X, Y), Axis3D (X, Y, Z). */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	EInputActionValueType ValueType = EInputActionValueType::Boolean;
 
 	/** The keys mapped to it, player remaps included. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Keys;
 
 	/** Whether an input component in the player's input stack binds it: the pawn's or the controller's while its input is enabled, or an actor's or widget's that enabled input. False is a hint: a game can read an action without binding it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bBound = false;
 };
 
 /** One key of a legacy mapping. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckLegacyKeyInfo
 {
 	GENERATED_BODY()
 
 	/** The key as the engine names it, which HoldKey and a key input take. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Key;
 
 	/** An axis key's scale: a driven key's value reaches the axis multiplied by it. 1 for an action key. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	float Scale = 1.0f;
 
 	/** The modifier keys an action key needs held with it (LeftShift, LeftControl, LeftAlt, LeftCommand): drive them in the same DriveInputs call. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Modifiers;
 };
 
 /** One legacy action or axis mapping, which only its keys drive. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckLegacyMappingInfo
 {
 	GENERATED_BODY()
 
 	/** The mapping's name, e.g. Turn or LookUp. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Name;
 
 	/** An axis mapping, whose keys take values, rather than an action mapping, whose keys are pressed. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bAxis = false;
 
 	/** The keys mapped to it, player remaps included. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckLegacyKeyInfo> Keys;
 
 	/** Whether an input component in the player's input stack binds it, as an action or an axis to match; a pawn's or controller's counts only while its input is enabled. False is a hint: a game can read a mapping without binding it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bBound = false;
 
 	/** One of the engine's own mappings (what a DefaultPawn or a spectator binds) rather than the project's. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bEngineDefined = false;
 
 	/** The player inverts this axis: every key's value reaches its bindings negated. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bInverted = false;
 };
 
 /** A debug exec binding: a console command a press of the key runs, outside shipping builds, whether a person or PlayCheck presses it. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckDebugBindingInfo
 {
 	GENERATED_BODY()
 
 	/** The key as the engine names it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Key;
 
 	/** The console command it runs, e.g. ToggleDebugCamera, which hands the player to a debug camera's controller and fails every drive of it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Command;
 
 	/** The modifier keys it needs held; empty runs it on the key alone. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Modifiers;
 };
 
 /** The actions a player can trigger, and what the well-known roles resolve to. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckInputActions
 {
 	GENERATED_BODY()
 
 	/** The player whose mappings these are. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** Every action the applied mapping contexts map, highest priority first. Empty when the pawn does not use Enhanced Input. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckInputActionInfo> Actions;
 
 	/** move, look and jump, each mapped to the action name it resolves to, or to the reason it does not resolve. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TMap<FString, FString> Roles;
 
 	/** The legacy action and axis mappings the player input maps (project defaults with player remaps, then the engine's own) that LegacyFilter picks, bound ones first. Input still bound this way (a look on Turn/LookUp axes, say) has no action to inject: drive its keys with HoldKey or a key input. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckLegacyMappingInfo> LegacyMappings;
 
 	/** How many legacy mappings LegacyFilter left out of LegacyMappings. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 UnlistedLegacyMappings = 0;
 
 	/** Keys the player's input components (the pawn's and the controller's while its input is enabled, and any an actor or widget pushed) bind directly rather than through a mapping. HoldKey drives them; a paired 2D axis (Gamepad_Left2D) through its own X and Y keys. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> BoundKeys;
 
 	/** The debug exec bindings a driven button runs as a real one would. A drive that presses one says so in its notes. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckDebugBindingInfo> DebugBindings;
 };
 
 /** One action, or one key, and the value to drive it at. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckDriveInput
 {
 	GENERATED_BODY()
 
 	/** A role (move, look, jump) or an action's own name from ListInputActions. Set exactly one of Action and Key. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Action;
 
 	/** A key, named as the engine names keys (W, SpaceBar, LeftMouseButton, MouseX, Gamepad_RightX), reaching the player controller as its device would, so its legacy mappings, input-component bindings and Enhanced Input mappings all run; the console, UI widgets and CommonUI actions never see it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Key;
 
 	/** The value, in the action's own space: {x, y, z}. The third-person template's IA_Move is (right, forward); a Boolean is pressed when x != 0. A key takes x alone: an axis key's value each tick (a mouse axis is a per-tick device delta, which the engine and the game scale further); a button is pressed when x != 0. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FVector Value = FVector::ZeroVector;
 };
 
 /** One player's own inputs, for DriveInputs' PlayerInputs. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckPlayerInputs
 {
 	GENERATED_BODY()
 
 	/** The player's number, as its PIE window title shows it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 Player = INDEX_NONE;
 
 	/** The actions and values that player is driven with, resolved against that player's own mappings; each action at most once. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckDriveInput> Inputs;
 };
 
 /** One player's own route, for DriveAlongPath's PlayerRoutes. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckPlayerRoute
 {
 	GENERATED_BODY()
 
 	/** The player's number, as its PIE window title shows it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 Player = INDEX_NONE;
 
 	/** That player's points in the order walked: world locations at feet height, each with an optional radius. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckRoutePoint> Points;
 };
 
 /** One player's drive, started by a call that drove one or several players. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckPlayerDrive
 {
 	GENERATED_BODY()
 
 	/** The player driven. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** Pass to WaitForDrive to wait for this player's last input frame. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 DriveId = 0;
 
 	/** The actions, keys (or direct channels) it holds. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Inputs;
 
 	/** The engine frame it started on; every drive one call starts shares it. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int64 StartFrame = 0;
 
 	/** What its input will do that a real player's would not, or beyond what was asked: a debug binding a button runs, a UI-only input mode, a key mapped to an action the same drive injects. Its WaitForDrive result repeats them, with anything found as it ran. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Notes;
 };
 
 /** A drive that has started. With several players, the top-level fields describe the first one and Drives lists each. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckDriveStarted
 {
 	GENERATED_BODY()
 
 	/** Pass to WaitForDrive to wait for its last input frame. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 DriveId = 0;
 
 	/** The actions, keys (or direct channels) it holds. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Inputs;
 
 	/** The engine frame it started on; the next frame carries its first input. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int64 StartFrame = 0;
 
 	/** The player DriveId runs on. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** DriveId's notes; each of Drives carries its own. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Notes;
 
 	/** One drive per player driven, the first one included, all started on the same engine frame. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckPlayerDrive> Drives;
 
 	/** Every live player this call did not drive. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<int32> OtherPlayers;
 };
 
 /** A running drive. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckActiveDrive
 {
 	GENERATED_BODY()
 
 	/** The id to pass to WaitForDrive. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 DriveId = 0;
 
 	/** What the drive does, in words. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Description;
 
 	/** The player it runs on. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** The inputs it still carries. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Inputs;
 };
 
 /** Whether anything is playing, and the drives running in it. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckDriveStatus
 {
 	GENERATED_BODY()
 
 	/** Whether anything is playing. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bHasPlayWorld = false;
 
 	/** The running drives. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FPlayCheckActiveDrive> Drives;
 };
 
 /** What the player view is on, and the pawn's camera rig. Facts only. */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FPlayCheckViewTarget
 {
 	GENERATED_BODY()
 
 	/** Whether anything is playing. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bHasPlayWorld = false;
 
 	/** The player whose view this is. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FPlayCheckPlayerRef Player;
 
 	/** The view target actor's name, empty when there is no player controller. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString ViewTarget;
 
 	/** The possessed pawn's name. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString Pawn;
 
 	/** Whether the view is on the possessed pawn. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bViewTargetIsPawn = false;
 
 	/** Whether the pawn has a camera component. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bPawnOwnsCamera = false;
 
 	/** The pawn camera's distance from the actor origin in Unreal units, -1 when it has none. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	double PawnCameraOffsetFromActor = -1.0;
 
 	/** The PlayCheck staged camera the player's viewport draws from, else empty. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString StagedCamera;
 
 	/** Whether the player's viewport draws from a PlayCheck staged camera. The view target, and the aim, stay the player's own. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	bool bViewIsStaged = false;
 
 	/** The horizontal heading a forward move input walks (the control rotation's yaw), as a unit X/Y vector: pass it to MeasureClearRun. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FVector2D ControlForward = FVector2D::ZeroVector;
 };
 
@@ -398,7 +398,7 @@ public:
 	 * @param LegacyFilter Which legacy mappings to list: empty lists those the player's input binds, * lists every one, and any other text lists those whose name contains it.
 	 * @return The actions, roles, legacy mappings, bound keys and debug bindings.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckInputActions ListInputActions(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(), const FString& LegacyFilter = TEXT(""));
 
 	/**
@@ -414,7 +414,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
 	 * @return The started drive, one per player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted HoldInput(const FString& Action, FVector Value, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -428,7 +428,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
 	 * @return The started drive, one per player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted PressInput(const FString& Action, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -451,7 +451,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
 	 * @return The started drive, one per player, with its notes.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted HoldKey(const FString& Key, float Value = 1.0f, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -475,7 +475,7 @@ public:
 	 * @param PlayerInputs Per player: its number and its own inputs, resolved against that player's own mappings.
 	 * @return The started drives, one per player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_PlayerInputs = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_PlayerInputs = "", CPP_Default_Inputs = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted DriveInputs(const TOptional<TArray<FPlayCheckDriveInput>>& Inputs, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(),
 		const TOptional<TArray<FPlayCheckPlayerInputs>>& PlayerInputs = TOptional<TArray<FPlayCheckPlayerInputs>>());
@@ -497,7 +497,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
 	 * @return The started drive, one per player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted DriveDirect(float MoveRight = 0.0f, float MoveForward = 0.0f, float YawPerSecond = 0.0f,
 		float PitchPerSecond = 0.0f, bool bJump = false, float Seconds = 0.0f, int32 Frames = 0,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
@@ -520,7 +520,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty aims the first client.
 	 * @return The started drive, one per player.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Location = "", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Location = "", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted AimAt(const FString& Actor = TEXT(""), const TOptional<FVector>& Location = TOptional<FVector>(), float Tolerance = 1.0f,
 		int32 Frames = 120, const FString& Action = TEXT(""), const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -548,7 +548,7 @@ public:
 	 * @param PlayerRoutes Per player: its number and its own points, e.g. [{player: 1, points: [...]}, {player: 2, points: [...]}], all starting on the same frame.
 	 * @return The started drives, one per player; pass a DriveId to WaitForDrive, GetRouteStatus or UpdateRoute.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Points = "", CPP_Default_Options = "", CPP_Default_Players = "",
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Points = "", CPP_Default_Options = "", CPP_Default_Players = "",
 		CPP_Default_PlayerRoutes = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStarted DriveAlongPath(const TOptional<TArray<FPlayCheckRoutePoint>>& Points = TOptional<TArray<FPlayCheckRoutePoint>>(),
 		const TOptional<FPlayCheckRouteOptions>& Options = TOptional<FPlayCheckRouteOptions>(), const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(),
@@ -562,7 +562,7 @@ public:
 	 * @param Points The new points in walking order, world coordinates at feet height, as DriveAlongPath takes them.
 	 * @return True once the route walks the new points.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static bool UpdateRoute(int32 DriveId, const TArray<FPlayCheckRoutePoint>& Points);
 
 	/**
@@ -573,7 +573,7 @@ public:
 	 * @param DriveId The route's drive id, as DriveAlongPath returned it.
 	 * @return The route's status.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckRouteStatus GetRouteStatus(int32 DriveId);
 
 	/**
@@ -584,7 +584,7 @@ public:
 	 * @param DriveId The id a drive tool returned; it names its player.
 	 * @return The frames and world seconds the drive covered, and the player it ran on.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static UPlayCheckDriveAsyncResult* WaitForDrive(int32 DriveId);
 
 	/**
@@ -592,7 +592,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty ends every PlayCheck drive.
 	 * @return How many drives were ended.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static int32 ReleaseInputs(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -600,7 +600,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them, to list only their drives; empty lists every drive.
 	 * @return Whether anything is playing, and each drive with its player and the inputs it still carries.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckDriveStatus GetDriveStatus(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -610,7 +610,7 @@ public:
 	 * @param Players One player number (ListPlayers), whose world ending fails the wait; empty is the first client. Several are refused.
 	 * @return The engine frame reached.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static UPlayCheckFrameAsyncResult* WaitFrames(int32 Frames, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -622,7 +622,7 @@ public:
 	 * @param Players One player number (ListPlayers), whose world clock is waited on; empty is the first client. Several are refused.
 	 * @return The world seconds that elapsed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static UAsyncFunctionResultFloat* WaitWorldSeconds(float Seconds, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -635,7 +635,7 @@ public:
 	 * @param Players One player number (ListPlayers), whose pawn is measured; empty is the first client. Several are refused.
 	 * @return The clear distance, MaxDistance when nothing blocks the span.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static double MeasureClearRun(double DirectionX, double DirectionY, double MaxDistance,
 		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
@@ -649,7 +649,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty frames on the first client.
 	 * @return True once every named player's view target is set.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool FrameActor(const FString& ActorName, float BlendTime = 0.0f, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -658,7 +658,7 @@ public:
 	 * @param Players One player number (ListPlayers); empty reads the first client. Several are refused.
 	 * @return The view target facts.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
 	static FPlayCheckViewTarget DescribeViewTarget(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -669,7 +669,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty is the first client's governing world.
 	 * @return True once set; an error, with every clock left as it was, when a world's own limits would clamp it.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool SetTimeDilation(float Dilation, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -681,7 +681,7 @@ public:
 	 * @param bEnabled True to show on-screen debug text.
 	 * @return True once set.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static bool SetScreenMessages(bool bEnabled);
 
 	/**
@@ -691,7 +691,7 @@ public:
 	 * @param bEnabled True to show the live input display.
 	 * @return True once set; an error when the capture.InputDisplay console variable was set from the console, which a tool cannot override.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static bool SetInputDisplay(bool bEnabled);
 
 	/**
@@ -701,7 +701,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty plays on the first client's character.
 	 * @return The montage's length in seconds at that rate (with several players, the first one's).
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static float PlayMontage(UAnimMontage* Montage, float PlayRate = 1.0f, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -713,7 +713,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty arms the first client.
 	 * @return True once armed.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool ArmAnimationDebug(const TArray<FString>& SubCategories, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 
 	/**
@@ -721,7 +721,7 @@ public:
 	 * @param Players Player numbers as ListPlayers reports them; empty clears the first client.
 	 * @return True once cleared.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
 	static bool ClearAnimationDebug(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
 };
 
