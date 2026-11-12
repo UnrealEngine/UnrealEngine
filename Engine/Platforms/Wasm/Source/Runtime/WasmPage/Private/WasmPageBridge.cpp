@@ -7,8 +7,10 @@
 #include "Dom/JsonObject.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Internationalization/Internationalization.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -254,10 +256,89 @@ namespace UE::WasmPage
 	}
 
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
-	/** Game thread, end of frame: runs the command window.ueExec handed over (one per frame; the page refills every 50 ms) */
+	/**
+	 * Prints console command replies in the browser console. Commands write their reply to the output device they are given,
+	 * mostly at Log verbosity with no category: a console variable's query and set lines (ConsoleManager.cpp), "Command not
+	 * recognized" (PollExec), the replies of -ExecCmds and of window.ueExec commands, which reply on GLog. On the web only
+	 * Error, Warning and Display lines reach the browser console (GWarn; USE_DEBUG_LOGGING is 0), so those replies reached
+	 * only the log file; so did a reply at Error, Warning or Display verbosity (REDIRECTTOFILE's errors), since only UE_LOG
+	 * lines go through GWarn. This device, in GLog for the run in non-Shipping builds, prints the lines that have no category,
+	 * from Error to Verbose, on whichever thread logs them. A UE_LOG line always has a category, so a line GWarn printed is not
+	 * printed again. Lines with a category stay off the browser console, as before (-stdout -AllowStdOutLogVerbosity prints
+	 * them), and lines the -stdout device prints itself (-AllowStdOutLogVerbosity, -FullStdOutLogOutput) are not printed twice. GLog calls it on the thread that logs, under its lock (a device usable on
+	 * multiple threads is not buffered): it only copies the message and prints it.
+	 */
+	class FReplyEchoDevice final : public FOutputDevice
+	{
+	public:
+		FReplyEchoDevice()
+		{
+			// The verbosity the -stdout device prints up to (FOutputDeviceStdOutput and the Wasm one read the same switches)
+			const TCHAR* CommandLine = FCommandLine::Get();
+			if (FParse::Param(CommandLine, TEXT("stdout")))
+			{
+				PrintedElsewhere = FParse::Param(CommandLine, TEXT("FullStdOutLogOutput")) ? ELogVerbosity::All
+					: FParse::Param(CommandLine, TEXT("AllowStdOutLogVerbosity")) ? ELogVerbosity::Log : ELogVerbosity::Display;
+			}
+		}
+
+		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+		{
+			if (IsPrinted(Verbosity, Category))
+			{
+				// The message with the log file's verbosity prefix for an error or a warning (a line with no category at Display, Log
+				// or Verbose has none), without its time and frame prefix: that reads GFrameCounter, which the game thread writes
+				// while another thread replies. One line, ended as FFeedbackContextAnsi ends the lines it prints
+				const ELogVerbosity::Type Level = ELogVerbosity::Type(Verbosity & ELogVerbosity::VerbosityMask);
+				FString Line = Level == ELogVerbosity::Error ? TEXT("Error: ") : Level == ELogVerbosity::Warning ? TEXT("Warning: ") : TEXT("");
+				Line += V;
+				Line.AppendChar(TEXT('\n'));
+				FPlatformMisc::LocalPrint(*Line);
+			}
+		}
+
+		virtual void SerializeRecord(const UE::FLogRecord& Record) override
+		{
+			// Checked before the record is formatted (the base formats it, then calls Serialize): most records have a category
+			if (IsPrinted(Record.GetVerbosity(), Record.GetCategory()))
+			{
+				FOutputDevice::SerializeRecord(Record);
+			}
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override
+		{
+			return true;
+		}
+
+		virtual bool CanBeUsedOnMultipleThreads() const override
+		{
+			return true;
+		}
+
+	private:
+		/** A line with no category, Error to Verbose (a fatal error has its own device), that the -stdout device does not print */
+		bool IsPrinted(ELogVerbosity::Type Verbosity, const FName& Category) const
+		{
+			const ELogVerbosity::Type Level = ELogVerbosity::Type(Verbosity & ELogVerbosity::VerbosityMask);
+			return Category.IsNone() && Level >= ELogVerbosity::Error && Level <= ELogVerbosity::Verbose && Level > PrintedElsewhere;
+		}
+
+		/** Without -stdout nothing else prints a line with no category in the browser console */
+		ELogVerbosity::Type PrintedElsewhere = ELogVerbosity::NoLogging;
+	};
+
+	/**
+	 * Game thread, end of frame: runs the command window.ueExec handed over (one per frame; the page refills every 50 ms) as
+	 * UEngine::TickDeferredCommands runs a deferred command (through the debug local player, else the engine, replying on
+	 * GLog), but at once, in the frame it arrives in, as a command typed into the in-game console runs: so when Exec returns
+	 * false the reply can end with "Command not recognized: <command>", as the in-game console's does (UPlayer::ConsoleCommand,
+	 * which also gives it for the few handlers that report their own failure and return false). FReplyEchoDevice prints the
+	 * replies in the browser console.
+	 */
 	static void PollExec()
 	{
-		if (!GEngine || GExecFull.load(std::memory_order_acquire) == 0)
+		if (!GEngine || !GLog || GExecFull.load(std::memory_order_acquire) == 0)
 		{
 			return;
 		}
@@ -266,7 +347,12 @@ namespace UE::WasmPage
 		printf("WasmPage: exec %s\n", GExecBuffer);
 		fflush(stdout);
 		GExecFull.store(0, std::memory_order_release);
-		GEngine->DeferredCommands.Add(Command);
+		ULocalPlayer* LocalPlayer = GEngine->GetDebugLocalPlayer();
+		const bool bHandled = LocalPlayer ? LocalPlayer->Exec(LocalPlayer->GetWorld(), *Command, *GLog) : GEngine->Exec(GWorld, *Command, *GLog);
+		if (!bHandled)
+		{
+			GLog->Logf(TEXT("Command not recognized: %s"), *Command);
+		}
 	}
 #endif
 
@@ -843,6 +929,10 @@ namespace UE::WasmPage
 		});
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+		static FReplyEchoDevice ReplyEcho;
+		GLog->AddOutputDevice(&ReplyEcho);
+#endif
 		// The page shows its end card when the engine exits (QuitGame, the console's exit, -UERunExitAfterReady);
 		// a critical error is code 3 (the run harness's exit codes), else 0. The card says why when the engine exited on a
 		// message box the browser could not show (FWasmPlatformMisc::GetExitMessage: a map that is not packaged)
