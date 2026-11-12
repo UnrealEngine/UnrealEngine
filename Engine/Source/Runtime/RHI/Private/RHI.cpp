@@ -1414,6 +1414,7 @@ void FRHIRenderPassInfo::ConvertToRenderTargetsInfo(FRHISetRenderTargetsInfo& Ou
 	OutRTInfo.ShadingRateTexture = ShadingRateTexture;
 	OutRTInfo.ShadingRateTextureCombiner = ShadingRateTextureCombiner;
 	OutRTInfo.MultiViewCount = MultiViewCount;
+	OutRTInfo.AccessRect = AccessRect;
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1529,6 +1530,31 @@ void FRHIRenderPassInfo::Validate() const
 		ensure(DepthStencilRenderTarget.ExclusiveDepthStencil == FExclusiveDepthStencil::DepthNop_StencilNop);
 		ensure(SubpassHint != ESubpassHint::DepthReadSubpass);
 		ensure(SubpassHint != ESubpassHint::CustomResolveSubpass);
+	}
+
+	// The AccessRect, when set, must be non-negative and fit within the bound render targets.
+	if (HasAccessRect())
+	{
+		FRHITexture* RectTexture = nullptr;
+		uint8 RectMipIndex = 0;
+		if (ColorRenderTargets[0].RenderTarget)
+		{
+			RectTexture = ColorRenderTargets[0].RenderTarget;
+			RectMipIndex = ColorRenderTargets[0].MipIndex;
+		}
+		else
+		{
+			RectTexture = DepthStencilRenderTarget.DepthStencilTarget;
+		}
+
+		if (RectTexture)
+		{
+			const FIntVector MipDimensions = RectTexture->GetMipDimensions(RectMipIndex);
+			const FIntPoint Extent(MipDimensions.X, MipDimensions.Y);
+			ensureMsgf(AccessRect.Min.X >= 0 && AccessRect.Min.Y >= 0 && AccessRect.Max.X <= Extent.X && AccessRect.Max.Y <= Extent.Y,
+				TEXT("FRHIRenderPassInfo::AccessRect (%d,%d)-(%d,%d) does not fit within the render target dimensions (%dx%d) at mip %u."),
+				AccessRect.Min.X, AccessRect.Min.Y, AccessRect.Max.X, AccessRect.Max.Y, Extent.X, Extent.Y, RectMipIndex);
+		}
 	}
 }
 #endif
