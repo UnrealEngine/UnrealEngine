@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Trace,
     [Parameter(Mandatory=$true)][string]$Compiler,
-    [string]$TestSource = 'ReplayRegression.cpp',
+    [string]$TestSource = 'UbaTestVisualizerReplay.cpp',
     [switch]$WithWindows,
     [string[]]$TestArguments = @()
 )
@@ -20,8 +20,8 @@ if ((Test-Path "$nonUnity/UbaVisualizer.exe.rsp") -and
 $testName = [IO.Path]::GetFileNameWithoutExtension($TestSource)
 $resultDir = Join-Path $engine "Source/Programs/UnrealBuildAccelerator/Saved/Visualizer/$testName"
 [void](New-Item -ItemType Directory -Force -Path $resultDir)
-$object = Join-Path $resultDir 'ReplayRegression.obj'
-$exe = Join-Path $resultDir 'ReplayRegression.exe'
+$object = Join-Path $resultDir "$testName.obj"
+$exe = Join-Path $resultDir "$testName.exe"
 # UBT may run actions through the UBA VFS; its response files then use Z:/UEVFS/<root>
 # paths that only exist during the build. Map them back to the real directories.
 $compileArgs = Get-Content "$intermediate/UbaVisualizer/UbaVisualizer.cpp.obj.rsp"
@@ -61,7 +61,7 @@ $compileRsp = Join-Path $resultDir 'compile.rsp'
 $compileArgs | Set-Content -LiteralPath $compileRsp
 $linkArgs = Resolve-VfsPaths $linkArgs | Where-Object { $_ -notmatch '^/rad|^/MANIFEST|^/SUBSYSTEM|^/OUT:|^/PDB:|^/OPT:|UbaVisualizerApp.cpp.obj' }
 if (!$WithWindows) { $linkArgs = $linkArgs | Where-Object { $_ -notmatch 'UbaVisualizerWin.cpp.obj' } }
-$linkArgs += @('/SUBSYSTEM:CONSOLE', '/MANIFEST:NO', '/OPT:REF', '/OPT:ICF', ('"' + $object + '"'), ('/OUT:"' + $exe + '"'), ('/PDB:"' + (Join-Path $resultDir 'ReplayRegression.pdb') + '"'))
+$linkArgs += @('/SUBSYSTEM:CONSOLE', '/MANIFEST:NO', '/OPT:REF', '/OPT:ICF', ('"' + $object + '"'), ('/OUT:"' + $exe + '"'), ('/PDB:"' + (Join-Path $resultDir "$testName.pdb") + '"'))
 $linkRsp = Join-Path $resultDir 'link.rsp'
 $linkArgs | Set-Content -LiteralPath $linkRsp
 $tracePath = (Resolve-Path $Trace).Path

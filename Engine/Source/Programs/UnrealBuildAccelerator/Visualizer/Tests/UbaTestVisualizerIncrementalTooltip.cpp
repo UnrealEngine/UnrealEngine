@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #define UBA_TOOLTIP_SELECTION_TEST_ENTRY FixtureSelectionMain
-#include "TooltipSelectionRegression.cpp"
+#include "UbaTestVisualizerTooltipSelection.cpp"
 #include <chrono>
 #include <dwrite.h>
 #include <thread>

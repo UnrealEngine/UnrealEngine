@@ -224,7 +224,7 @@ and replay samples are not frame-synchronized. D2D wall time was approximately
 13.33 ms/forced redraw (presentation pacing), not CPU execution time. Measure real
 long builds, zoom/pan, high DPI, device loss, and embedded hosts before deployment.
 
-`Tests/generate_trace.py` creates the fixture; `Tests/Smoke.ps1` opens only its own
+`Tests/UbaTestVisualizerGenerateTrace.py` creates the fixture; `Tests/UbaTestVisualizerSmoke.ps1` opens only its own
 test process, captures the actual native window, measures process CPU, and closes
 that process. `-Exercise` additionally captures collapse/reopen and report views;
 it temporarily moves and restores the mouse pointer. `-Replay` and `-GDI` exercise
@@ -235,8 +235,8 @@ Example (PowerShell, from checkout root):
 ```powershell
 $v2 = 'Engine/Source/Programs/UnrealBuildAccelerator/Visualizer'
 $outDir = 'D:/devel/fn/Engine/Source/Programs/UnrealBuildAccelerator/Saved/Visualizer'
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/fleet.uba"
-& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/overview.toml" -Output "$outDir/overview.png" -Frames 240
+Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/fleet.uba"
+& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/UbaTestVisualizerConfigOverview.toml" -Output "$outDir/overview.png" -Frames 240
 ```
 
 Windows D2D/GDI rendering, replay, manual collapse/reopen, automatic collapse and
@@ -251,33 +251,33 @@ implementation and its current limitations are documented in [README-Linux.md](R
 
 ### Readability follow-up
 
-`Tests/labels.toml` and `generate_trace.py --helpers 50 --lanes 8 --tasks-per-lane 8 --io`
+`Tests/UbaTestVisualizerConfigLabels.toml` and `UbaTestVisualizerGenerateTrace.py --helpers 50 --lanes 8 --tasks-per-lane 8 --io`
 exercise 3,328 processes with explicit CreateFile/WriteFiles timing, including large
 write fractions. Before/after runs at the same 14-pixel lane height both measured
 1.63 ms process CPU per forced redraw over 240 frames, and 0 ms over the subsequent
 two-second idle sample. This is a local smoke comparison, not a cross-machine
 performance guarantee. Screenshots check the subtle I/O shades and sharper labels;
-`Smoke.ps1 -Exercise` captures a plain header/chevron without a tooltip, the info
+`UbaTestVisualizerSmoke.ps1 -Exercise` captures a plain header/chevron without a tooltip, the info
 button with its report, and the pinned/scrolled report separately. High-DPI and
 different monitor subpixel layouts still need on-device visual evaluation.
 
 ### Summary and layer-access follow-up
 
 Generated fixtures with `--errors 3` and `--alert throttle`, `kill`, `recent-kill`,
-and `both` exercise the actual trace-reader scheduler events. `Smoke.ps1 -Replay
--PauseAfterLoad` captures these states; `Tests/narrow.toml` checks a 600-pixel-wide
+and `both` exercise the actual trace-reader scheduler events. `UbaTestVisualizerSmoke.ps1 -Replay
+-PauseAfterLoad` captures these states; `Tests/UbaTestVisualizerConfigNarrow.toml` checks a 600-pixel-wide
 window. Healthy/error counts, separate simultaneous alerts, and recent-kill wording
 were visually checked. These are simulated scheduler events, not a live build
 under memory pressure.
 
-The current inline layout is additionally covered by `PanelRegression.cpp` at
+The current inline layout is additionally covered by `UbaTestVisualizerPanel.cpp` at
 450, 600 and 1100 pixels in both Active Work and Overview, including killing,
 throttling, both together, recent kills and completed cleanup. It checks stable
 header height, top-row placement ahead of the controls, and nonzero error counts.
 Native narrow-window captures verify the inline badge without a separate alert
 row. No parent-host test is required for this shared header rendering change.
 
-`Smoke.ps1 -CheckLayers` opens the native Layers control and verifies a flat menu
+`UbaTestVisualizerSmoke.ps1 -CheckLayers` opens the native Layers control and verifies a flat menu
 with all 14 expected toggle commands and no nested submenus. The completed healthy
 fixture at 14-pixel lane height measured 1.50 ms process CPU per forced redraw over
 240 frames, and 0 ms in its two-second idle sample. Existing collapse and report
@@ -286,15 +286,15 @@ the adapted macOS menu path remains uncompiled here.
 
 ### Replay and quieter-layout follow-up
 
-`Tests/ReplayRegression.cpp` links the actual Visualizer controller/reader objects
+`Tests/UbaTestVisualizerReplay.cpp` links the actual Visualizer controller/reader objects
 into a headless executable. It checks continuous rate changes, pause/resume at
 accelerated speeds, backward/paused seeks, live-to-paused clock alignment, listener
 hold state, EOF, and 2,400 incremental reader updates against a generated fixture.
 No sleeps or live services are required. The Windows build must already exist:
 
 ```powershell
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
-& "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe'
+Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
+& "$v2/Tests/UbaTestVisualizerRun.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe'
 ```
 
 The bottom-only ruler, muted labels/series keys, quieter I/O colors, native Layers
@@ -320,7 +320,7 @@ same ClearType/GDI-classic mode as rendering. Warm atlas blits do no text measur
 or shaping. The GDI fallback uses glyph black-box metrics. No shadows, extra
 animation, or per-frame raster readback were added.
 
-`Tests/LabelAlignmentRegression.cpp` renders the actual D2D direct and atlas paths
+`Tests/UbaTestVisualizerLabelAlignment.cpp` renders the actual D2D direct and atlas paths
 into a bitmap and compares their pixels. At 96 DPI, 1,620 cases cover regular and
 semibold Segoe UI, Consolas and Arial, every bar height from 11 through 64, capitals, descenders,
 brackets and filenames. Fully visible labels have top/bottom ink padding within
@@ -329,7 +329,7 @@ to avoid shifting vertically during horizontal zoom/pan. Another 120 cases verif
 clipped, warm atlas reuse without remeasurement or movement.
 
 ```powershell
-& "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource LabelAlignmentRegression.cpp -WithWindows
+& "$v2/Tests/UbaTestVisualizerRun.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource UbaTestVisualizerLabelAlignment.cpp -WithWindows
 ```
 
 Windows Development builds; replay regression, D2D/GDI window captures and the
@@ -341,7 +341,7 @@ other DPI/monitor combinations still require on-device validation.
 
 ### Distinct Active Work and zoom-clipping follow-up
 
-`Tests/PanelRegression.cpp` exercises 2,000 simultaneous processes (including equal
+`Tests/UbaTestVisualizerPanel.cpp` exercises 2,000 simultaneous processes (including equal
 start times), unchanged overview layers, intermediate slide/height positions,
 departure cleanup, time-based label opacity, reduced motion, opt-out, reset and
 embedded startup. Dense rows perform no text layout/drawing. The label raster
@@ -350,9 +350,9 @@ UI and bar sizes, and actual D2D opacity changes. The replay regression still
 passes its 2,400 incremental updates.
 
 ```powershell
-& "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource PanelRegression.cpp
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
-& "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/panel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
+& "$v2/Tests/UbaTestVisualizerRun.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource UbaTestVisualizerPanel.cpp
+Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
+& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/UbaTestVisualizerConfigPanel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
 ```
 
 The native drain captures show dense bars, expanding labelled rows, completion,
@@ -415,11 +415,11 @@ targets. Clicking the remainder of a header toggles that helper. The link icon
 appears only when client info supplies a URL; the header itself never opens it.
 The flat Layers menu now includes bulk expand/collapse commands after its toggles.
 
-`Tests/UiRegression.cpp` verifies cache status/event gating, reset/seek behavior,
+`Tests/UbaTestVisualizerUi.cpp` verifies cache status/event gating, reset/seek behavior,
 header/info/link separation, bulk collapse, semantic statistic columns and warm
-layout reuse. `generate_trace.py --cache status --links --io` supplies a UI fixture.
+layout reuse. `UbaTestVisualizerGenerateTrace.py --cache status --links --io` supplies a UI fixture.
 Native captures checked the new process/graph cards, link icon, header behavior,
-and updated Layers menu. `Smoke.ps1 -Exercise -MeasureTooltip` on the 320-process
+and updated Layers menu. `UbaTestVisualizerSmoke.ps1 -Exercise -MeasureTooltip` on the 320-process
 fixture measured 2.34 ms process CPU per forced redraw with the report pinned and
 0 ms in the subsequent two-second idle sample. This includes the entire underlying
 view, not just the tooltip, and is a local smoke measurement rather than a
@@ -440,7 +440,7 @@ build is not relabelled because an earlier process was cancelled/retried; racing
 and memory-kill exits are excluded, and build errors take precedence. Abrupt EOF
 or host/connection loss with unresolved work remains **Incomplete**. A deliberately
 truncated recording that includes a Summary marker cannot always be distinguished
-from cancellation. `Tests/CancellationRegression.cpp` covers these rules and reset/
+from cancellation. `Tests/UbaTestVisualizerCancellation.cpp` covers these rules and reset/
 replay boundaries using actual wire events. Tracking is incremental and the
 watermark decision is constant-time, with no additional timer or process scans.
 
@@ -493,15 +493,15 @@ use the theme's actual canvas color. Graph series keep the same hue meanings in
 both themes, with darker strokes against light backgrounds. Font size, geometry,
 animation cadence, draw-call count and cached rendering paths are unchanged.
 
-`Tests/PaletteRegression.cpp` checks all twelve normal/selected process-state fills
+`Tests/UbaTestVisualizerPalette.cpp` checks all twelve normal/selected process-state fills
 (minimum nominal text contrast 4.53:1 in dark mode and 7.63:1 in light mode), primary/secondary UI text and inline alerts
 (at least 4.5:1), graph strokes (at least 3:1), subtle I/O shades, palette round trips
 and invalidation of old-colored process/worker atlases. These are color-pair checks,
 not a guarantee of glyph readability on every DPI or monitor.
 
 Native dark/light overview, process/graph reports, Active Work labels and inline
-alerts were inspected, including the GDI light-mode fallback. `Tests/labels-light.toml`
-and `Tests/panel-light.toml` provide reproducible light-mode captures. On the local
+alerts were inspected, including the GDI light-mode fallback. `Tests/UbaTestVisualizerConfigLabelsLight.toml`
+and `Tests/UbaTestVisualizerConfigPanelLight.toml` provide reproducible light-mode captures. On the local
 320-process fixture, a pinned report measured 2.34 ms CPU per forced redraw in dark
 mode and 2.21 ms in light mode; both subsequent two-second idle samples measured
 0 ms. These are smoke measurements, not controlled performance comparisons.
@@ -560,11 +560,11 @@ UI regression covers typed/bounded values, direct structured input, preserved
 function names, unknown text, scrolling/layout reuse, late summaries and reset,
 plus graph geometry, time alignment and process/graph hit targets at six heights.
 Palette regression checks separated resource hues and both-theme contrast. All
-seven suites pass. `SummaryRegression.cpp` checked the supplied v55 recording:
+seven suites pass. `UbaTestVisualizerSummary.cpp` checked the supplied v55 recording:
 33 summaries, 2,761 metrics, 192 sections, 292 gaps, no unrecognised rows.
 
-Native dark/light captures of that recording use `Tests/summary-dark.toml` and
-`Tests/summary-light.toml`. With a pinned summary, the whole D2D view measured
+Native dark/light captures of that recording use `Tests/UbaTestVisualizerConfigSummaryDark.toml` and
+`Tests/UbaTestVisualizerConfigSummaryLight.toml`. With a pinned summary, the whole D2D view measured
 3.13/3.39 ms CPU per forced redraw respectively and 0 ms over each subsequent
 two-second idle sample. These are local smoke measurements, not controlled
 performance comparisons. macOS adaptations remain uncompiled; no parent-host
@@ -614,13 +614,13 @@ readable), which becomes the Processor field; the architecture arrives separatel
 `Arch:`. A clock the producer could not read is reported as `@ ?GHz`, and one derived
 from the processor identity rather than measured is tilde-marked as `@ ~2.5GHz`.
 
-`ErrorRegression.cpp` covers path formats and safety, failed/reused/reconnected
+`UbaTestVisualizerError.cpp` covers path formats and safety, failed/reused/reconnected
 processes, both header layouts at multiple widths, pinned dispatch, missing files,
 scroll clipping, cache reuse, replay/reset, helper fields and the bracketed processor
 form, including a brand string carrying spaces and its own clock, an entry with no
 bracket at all, and an unterminated one. All eight regression suites pass.
-`generate_trace.py --errors 3 --diagnostics` supplies a synthetic trace
-for `Smoke.ps1 -CheckErrors` (use `-ErrorHoverX 130` for the compact panel fixture).
+`UbaTestVisualizerGenerateTrace.py --errors 3 --diagnostics` supplies a synthetic trace
+for `UbaTestVisualizerSmoke.ps1 -CheckErrors` (use `-ErrorHoverX 130` for the compact panel fixture).
 Native dark/light hover/pin and failed-open feedback were inspected, along with
 the real recording's reformatted helper metadata. The completed dark overview
 with a pinned error report measured 1.30 ms CPU per forced redraw and 0 ms over its
@@ -652,8 +652,8 @@ Validated with `Documents/Trace (19).uba`: all three recorded errors, automatic
 pinning, dismissal, replay/seek/reload behavior and disabled preference. All eight
 regression suites pass; diagnostic layout tests also verify intact text, compact
 statistics sizing, narrow viewport bounds and zero repeated text measurements on
-warm redraw. Native dark and light screenshots use `Tests/errors-wide-dark.toml`
-and `Tests/errors-wide-light.toml`, which deliberately omit the new preference.
+warm redraw. Native dark and light screenshots use `Tests/UbaTestVisualizerConfigErrorsWideDark.toml`
+and `Tests/UbaTestVisualizerConfigErrorsWideLight.toml`, which deliberately omit the new preference.
 The complete views with the error card pinned measured 4.43/3.13 ms CPU per forced
 redraw respectively and 0 ms over their two-second idle samples (different window
 sizes; local smoke measurements, not controlled performance comparisons). No
@@ -688,7 +688,7 @@ All eight regression suites pass, including forward/reverse selections, exact
 copy text across wrapped lines, missing object-path dispatch, click-versus-drag,
 hover-only underlines, cached highlight metrics and GDI caret measurement. Native
 dark/light/GDI checks on `Documents/Trace (19).uba` use
-`Smoke.ps1 -CheckErrorEditing` with the `errors-wide-*` configs. They verify drag
+`UbaTestVisualizerSmoke.ps1 -CheckErrorEditing` with the `UbaTestVisualizerConfigErrorsWide*` configs. They verify drag
 highlighting and the missing-path context menu without opening a file or modifying
 the user's clipboard. D2D's final dark check measured 3.13 ms CPU per forced redraw
 and 0 ms over two idle seconds; these are local smoke samples, not controlled
@@ -719,10 +719,10 @@ reused; visible text-run hit targets are rebuilt alongside the existing draw cal
 No new timer or background scan is used. macOS has matching bindings but remains
 uncompiled on this Windows machine; parent-host testing was not attempted.
 
-All nine regression suites pass. `TooltipSelectionRegression.cpp` covers every
+All nine regression suites pass. `UbaTestVisualizerTooltipSelection.cpp` covers every
 report type, label/value/count/time/bytes selection, multiline offsets, TSV copy,
 scrolling, live-duration remapping, held updates, graph lifetime/cache reuse and
-actual coalesced WorkHint events. `Smoke.ps1 -CheckDetailEditing` verifies a pinned
+actual coalesced WorkHint events. `UbaTestVisualizerSmoke.ps1 -CheckDetailEditing` verifies a pinned
 card's selection highlight and copy menu without modifying the user's clipboard.
 With the summary fixtures, pin targets are session `(42,51)`, graph `(200,72)` and
 process `(400,117)`, supplied through `-PinTooltipX/-PinTooltipY`. Native process,
@@ -740,7 +740,7 @@ character 1 could likewise enter scrolling. These shortcut characters now do no
 filtering, layout or redraw work, and handled Ctrl+C/Ctrl+A key events are consumed.
 Normal printable-character filtering remains available.
 
-`KeyboardRegression.cpp` first reproduced the viewport movement against the old
+`UbaTestVisualizerKeyboard.cpp` first reproduced the viewport movement against the old
 handler. It now verifies the actual Win32 key-plus-character sequences, repeated
 copy, exact copied text, unchanged zoom/scroll/selection, both view modes, and
 normal filtering. The test replaces the clipboard sink and only changes its own
@@ -805,7 +805,7 @@ positional trace path or no arguments to listen on `Default`; it does not suppor
 the Windows command-line switches. The help explicitly says so. No parent-host
 integration was exercised.
 
-All eleven Windows regression suites pass, including `HelpNavigationRegression`
+All eleven Windows regression suites pass, including `UbaTestVisualizerHelpNavigation.cpp`
 (shared input logic, both platforms' help content, version/CLI text, Unicode
 boundaries, pin/copy/cache/dismiss, section zoom and pan bounds). Native dark/light
 D2D and narrow GDI Help checks cover opening via the actual header, modifier-wheel
@@ -833,7 +833,7 @@ vertical gaps are unchanged. Empty numeric columns still consume no space, and
 long labels wrap when the viewport is narrow.
 
 The layout remains cached; warm redraws do not remeasure text. The shared renderer
-and typed report construction apply on Windows and macOS. `TooltipColumnsRegression`
+and typed report construction apply on Windows and macOS. `UbaTestVisualizerTooltipColumns.cpp`
 checks cross-section alignment, minimum gaps, content-sized width, narrow wrapping,
 semantic clipboard columns and selection/cache stability. UI, selection, Help,
 error, keyboard and summary regressions also pass. Native dark/light process-card
@@ -897,10 +897,10 @@ copies. Ellipsized labels are measured only when tab width or font changes. Shar
 used on Windows and Mac; Mac listener notifications are asynchronous and coalesced
 to avoid blocking the UI thread when it joins the listener.
 
-`TraceTabsRegression` exercises real private-channel producers, late events,
+`UbaTestVisualizerTraceTabs.cpp` exercises real private-channel producers, late events,
 producer exit, single/multiple trace controls, inactive pinning, unpin/release,
 live/file replay, failed attachment and narrow overflow. `--preview` provides
-four short-lived writers on `VisualizerTabsPreview` for `Smoke.ps1 -Listen` checks.
+four short-lived writers on `VisualizerTabsPreview` for `UbaTestVisualizerSmoke.ps1 -Listen` checks.
 Windows dark/light screenshots were checked; native Mac testing remains pending.
 
 ### Compact menus and embedded diagnostic links

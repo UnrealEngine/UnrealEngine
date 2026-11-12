@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Reuse the headless controller harness; the fixture replay entry point is not run here.
 #define wmain FixtureReplayMain
-#include "ReplayRegression.cpp"
+#include "UbaTestVisualizerReplay.cpp"
 #include <cmath>
 #undef wmain
 

@@ -11,7 +11,7 @@ out="$(cd -- "$out" && pwd)"
 profile="$(mktemp -d "$out/profile.XXXXXX")"
 export XDG_CONFIG_HOME="$profile/nested/config"
 config="$XDG_CONFIG_HOME/UbaVisualizer/settings.toml"
-python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/settings.uba" --helpers 2 --lanes 4 --tasks-per-lane 4
+python3 "$uba/Visualizer/Tests/UbaTestVisualizerGenerateTrace.py" "$out/settings.uba" --helpers 2 --lanes 4 --tasks-per-lane 4
 for phase in write read disable read-disabled manual read-manual close read-close; do
 	args=("-file=$out/settings.uba" "-settings-test=$phase")
 	case "$phase" in

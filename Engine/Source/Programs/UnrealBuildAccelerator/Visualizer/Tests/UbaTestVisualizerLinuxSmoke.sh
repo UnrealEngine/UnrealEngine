@@ -31,20 +31,20 @@ fi
 if env DISPLAY=:2147483647 "$binary" -x11 -smoke-frames=1 > "$out/no-x11-display.log" 2>&1; then
 	echo "FAIL: missing X11 display accepted" >&2; exit 1
 fi
-python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/overview.uba" --helpers 8 --lanes 12 --tasks-per-lane 12 --io --links
-python3 "$uba/Visualizer/Tests/generate_trace.py" "$out/errors.uba" --helpers 3 --lanes 8 --tasks-per-lane 8 --errors 6 --diagnostics
-"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/overview.toml" \
+python3 "$uba/Visualizer/Tests/UbaTestVisualizerGenerateTrace.py" "$out/overview.uba" --helpers 8 --lanes 12 --tasks-per-lane 12 --io --links
+python3 "$uba/Visualizer/Tests/UbaTestVisualizerGenerateTrace.py" "$out/errors.uba" --helpers 3 --lanes 8 --tasks-per-lane 8 --errors 6 --diagnostics
+"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/UbaTestVisualizerConfigOverview.toml" \
 	-self-test -smoke-frames=3 "-screenshot=$out/overview.ppm" > "$out/overview.log" 2>&1
-"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/labels-18.toml" \
+"$binary" "-file=$out/overview.uba" "-config=$uba/Visualizer/Tests/UbaTestVisualizerConfigLabels18.toml" \
 	-smoke-frames=3 "-screenshot=$out/labels.ppm" > "$out/labels.log" 2>&1
-"$binary" "-file=$out/errors.uba" "-config=$uba/Visualizer/Tests/errors-wide-dark.toml" \
+"$binary" "-file=$out/errors.uba" "-config=$uba/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideDark.toml" \
 	-smoke-frames=3 "-screenshot=$out/errors.ppm" > "$out/errors.log" 2>&1
-"$binary" "-file=$out/overview.uba" -replay=2 "-config=$uba/Visualizer/Tests/panel.toml" \
+"$binary" "-file=$out/overview.uba" -replay=2 "-config=$uba/Visualizer/Tests/UbaTestVisualizerConfigPanel.toml" \
 	-smoke-frames=4 "-screenshot=$out/replay.ppm" > "$out/replay.log" 2>&1
 if "$binary" "-file=$out/not-a-trace.uba" -smoke-frames=1 > "$out/missing-file.log" 2>&1; then
 	echo "FAIL: missing trace accepted" >&2; exit 1
 fi
-bash "$uba/Visualizer/Tests/LinuxSettingsPersistence.sh" "$binary" "$out/settings"
+bash "$uba/Visualizer/Tests/UbaTestVisualizerLinuxSettingsPersistence.sh" "$binary" "$out/settings"
 echo "PASS: live shared-memory producers, argument/display/file failures, renderer/input regressions, overview, labels, errors and replay."
 cat "$out/runtime.txt"
 echo "Renderer and screenshots: $out"

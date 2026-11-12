@@ -3,7 +3,7 @@
 #if PLATFORM_WINDOWS
 
 // Raster-check the production GDI label path and embed the real executable in hosts of each DPI awareness.
-// Run with ReplayRegression.ps1 -WithWindows -TestSource DpiRegression.cpp -TestArguments <visualizer.exe>,<config.toml>.
+// Run with UbaTestVisualizerRun.ps1 -WithWindows -TestSource UbaTestVisualizerDpi.cpp -TestArguments <visualizer.exe>,<config.toml>.
 // The config must disable AutoSaveSettings; the trace argument is unused.
 #include "Windows/UbaVisualizerWin.h"
 #include "Windows/UbaVisualizerBackendGDI.h"

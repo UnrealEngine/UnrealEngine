@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // Timeline seeks rebuild the trace; the helper being looked at must stay where it was on screen.
 #define wmain FixtureReplayMain
-#include "ReplayRegression.cpp"
+#include "UbaTestVisualizerReplay.cpp"
 #undef wmain
 
 struct MeasureContext : VisualizerBackend::PaintContext

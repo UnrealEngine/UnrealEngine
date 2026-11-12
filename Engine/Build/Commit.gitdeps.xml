@@ -111345,20 +111345,20 @@
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaExampleConfig.toml" Hash="2c75ec892a7796173d001b0ce1f95195d5cf6efe" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Mac/Info.Template.plist" Hash="f3f9b659c9076ca46b64b7f3e212378906ba0626" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/comparison.toml" Hash="cbaa118a61ea96a97bf402af9488759b5d4c26f2" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/detail.toml" Hash="fb24a190f6ca349a60d77e957409715eb92d2796" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/errors-wide-dark.toml" Hash="9c7136f3006f738a9b39b5741b416db2593ba1d7" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/errors-wide-light.toml" Hash="15143e5472ccadc6b6674029f612cb1bbd2477ec" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/labels-18.toml" Hash="fb74a9a1875178c9a8d3f4235a973e3734afb0d3" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/labels-light.toml" Hash="552596c09d6b3690a434619103bd54d2cdf3ae8b" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/labels.toml" Hash="aac5fc68d2a115ceea6ca7c75c94cc4c43fc9969" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/narrow.toml" Hash="5f7627f20f9ff2cc2014515dc334e5613ca4b2d2" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/overview.toml" Hash="6ff53215707a4dcd975840a6234b537d365e19ef" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/panel-light.toml" Hash="4dad43ab4e1672ad7946af9dd1453195ba440dec" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/panel-small-labels.toml" Hash="0867e775e5a234f7722963b6d327450c53aa7e63" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/panel.toml" Hash="bccb586dbd6f150699e29c3bb2c65a04c70f2e31" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/summary-dark.toml" Hash="0e99b213cfe7a5879216fd416a1cc66dad1764f1" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/summary-light.toml" Hash="d75eb5cf57d0aa0204e01ef15fca5175b208d9d0" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigComparison.toml" Hash="cbaa118a61ea96a97bf402af9488759b5d4c26f2" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigDetail.toml" Hash="fb24a190f6ca349a60d77e957409715eb92d2796" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideDark.toml" Hash="9c7136f3006f738a9b39b5741b416db2593ba1d7" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideLight.toml" Hash="15143e5472ccadc6b6674029f612cb1bbd2477ec" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabels.toml" Hash="aac5fc68d2a115ceea6ca7c75c94cc4c43fc9969" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabels18.toml" Hash="fb74a9a1875178c9a8d3f4235a973e3734afb0d3" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabelsLight.toml" Hash="552596c09d6b3690a434619103bd54d2cdf3ae8b" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigNarrow.toml" Hash="5f7627f20f9ff2cc2014515dc334e5613ca4b2d2" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigOverview.toml" Hash="6ff53215707a4dcd975840a6234b537d365e19ef" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanel.toml" Hash="bccb586dbd6f150699e29c3bb2c65a04c70f2e31" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanelLight.toml" Hash="4dad43ab4e1672ad7946af9dd1453195ba440dec" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanelSmallLabels.toml" Hash="0867e775e5a234f7722963b6d327450c53aa7e63" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigSummaryDark.toml" Hash="0e99b213cfe7a5879216fd416a1cc66dad1764f1" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigSummaryLight.toml" Hash="d75eb5cf57d0aa0204e01ef15fca5175b208d9d0" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/cpp.hint" Hash="8e881d3b2d282a15255f61856f835e169cb7de6e" />
     <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStub.Target.ubttest" Hash="11b8bdd61c45b2ccbbaf0263892416677712861c" />
     <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStubEditor.Target.ubttest" Hash="55b41990d2c449233285c40ca449308f4ccd904e" />

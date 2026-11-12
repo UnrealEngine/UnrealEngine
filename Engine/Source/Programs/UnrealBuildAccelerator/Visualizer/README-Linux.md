@@ -227,7 +227,7 @@ font size and reuses its font on ordinary repaints.
 After the UBT build, run in a Linux, X11 or WSLg session:
 
 ```sh
-bash Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/LinuxSmoke.sh
+bash Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerLinuxSmoke.sh
 ```
 
 The script checks runtime loading and asserts that desktop libraries are not ELF
@@ -252,7 +252,7 @@ pinned Details, Ctrl-wheel/touchpad zoom, link/Info highlight equivalence and
 timeline font updates, and captures the reported UI cases. These tests do not replace physical input,
 clipboard interoperability or native desktop testing.
 
-`Tests/LinuxRuntimeFailures.sh` additionally checks startup diagnostics and
+`Tests/UbaTestVisualizerLinuxRuntimeFailures.sh` additionally checks startup diagnostics and
 partial-load cleanup with a test-only `dlopen` fault injector, for a hidden
 Wayland, Xlib and FreeType library in turn. It needs a C compiler on the runtime
 test machine, is not part of UBT, and changes no system libraries or settings.
@@ -265,7 +265,7 @@ confirmed that the client-drawn title bar maximizes, restores to the previous
 size, drag-moves the window without resizing it, corner-resizes it, and closes
 the process cleanly with no X protocol errors.
 
-`Tests/LinuxSettingsPersistence.sh` (also run by the smoke suite) clicks the actual
+`Tests/UbaTestVisualizerLinuxSettingsPersistence.sh` (also run by the smoke suite) clicks the actual
 settings menu, verifies wheel behavior without modifiers, and starts fresh
 processes to check XDG-profile loading, idle/close saving, restored window size,
 remembering disabled, and explicit saving. It uses a newly created isolated

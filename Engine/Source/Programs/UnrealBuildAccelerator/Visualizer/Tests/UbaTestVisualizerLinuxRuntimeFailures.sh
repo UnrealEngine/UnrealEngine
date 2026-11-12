@@ -8,7 +8,7 @@ binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
 out="${2:-$uba/Codex/visualizer-runtime-failures}"
 mkdir -p "$out"
 "$binary" -check-runtime > "$out/preflight.log" 2>&1
-"${CC:-cc}" -shared -fPIC "$uba/Visualizer/Tests/LinuxRuntimeFailures.c" -ldl -o "$out/hide-runtime.so"
+"${CC:-cc}" -shared -fPIC "$uba/Visualizer/Tests/UbaTestVisualizerLinuxRuntimeFailures.c" -ldl -o "$out/hide-runtime.so"
 # Each host only loads its own window-system libraries, so the backend is forced
 # rather than auto-detected. FreeType is shared and is checked without a flag.
 for entry in libwayland-client.so.0:-wayland libX11.so.6:-x11 libfreetype.so.6:; do

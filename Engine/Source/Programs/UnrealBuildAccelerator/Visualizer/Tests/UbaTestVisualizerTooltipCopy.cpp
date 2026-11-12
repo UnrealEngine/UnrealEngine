@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #define wmain FixtureReplayMain
-#include "ReplayRegression.cpp"
+#include "UbaTestVisualizerReplay.cpp"
 #undef wmain
 #include <chrono>
 

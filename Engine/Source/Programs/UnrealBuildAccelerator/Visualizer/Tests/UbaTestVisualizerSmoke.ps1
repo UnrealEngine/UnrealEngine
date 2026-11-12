@@ -367,7 +367,7 @@ try {
     $idleCpu = $app.TotalProcessorTime.TotalMilliseconds - $cpu
     if ($ObservePanel) {
         # Active Work has its own small native menu, with an explicit Overview choice.
-        # The mode transition and saved layer state are covered by PanelRegression.
+        # The mode transition and saved layer state are covered by UbaTestVisualizerPanel.cpp.
         $panelRect = New-Object VisualizerWindow+Rect
         [void][VisualizerWindow]::GetClientRect($handle, [ref]$panelRect)
         $panelClick = [IntPtr](($panelRect.Right - 80) -bor (28 -shl 16))

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// Test-only fault injection. Used by LinuxRuntimeFailures.sh, never linked into UBA.
+// Test-only fault injection. Used by UbaTestVisualizerLinuxRuntimeFailures.sh, never linked into UBA.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdlib.h>
