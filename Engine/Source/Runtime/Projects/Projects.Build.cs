@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace UnrealBuildTool.Rules
@@ -29,6 +30,12 @@ namespace UnrealBuildTool.Rules
 			}
 			else
 			{
+				// Without this module's source an installed engine uses the precompiled library, which holds the engine target's plugin lists
+				if (bUsePrecompiled && Target.LinkType == TargetLinkType.Monolithic && Target.ProjectFile != null && (Target.EnablePlugins.Count > 0 || Target.DisablePlugins.Count > 0) && !Directory.EnumerateFiles(ModuleDirectory, "*.cpp", SearchOption.AllDirectories).Any())
+				{
+					throw new BuildException($"{Target.Name} sets EnablePlugins or DisablePlugins, which need the Projects module compiled for this target, but its source is not installed ({ModuleDirectory}). Install the engine source, or remove EnablePlugins and DisablePlugins from the target and set each plugin's \"Enabled\" value in {Target.ProjectFile}.");
+				}
+
 				IEnumerable<string> EnablePluginStrings = Target.EnablePlugins.Order().Select(x => $"TEXT(\"{x}\")");
 				IEnumerable<string> DisablePluginStrings = Target.DisablePlugins.Order().Select(x => $"TEXT(\"{x}\")");
 				PrivateDefinitions.Add($"UBT_TARGET_ENABLED_PLUGINS={String.Join(", ", EnablePluginStrings)}");

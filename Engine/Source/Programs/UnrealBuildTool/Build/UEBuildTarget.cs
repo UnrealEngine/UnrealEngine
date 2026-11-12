@@ -6609,9 +6609,9 @@ namespace UnrealBuildTool
 
 			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget);
 
-			// Per-target modules get a folder named after the target, since other targets share the base target's folder
+			// Per-target modules use a folder named after the target, unless a project target uses the base target's precompiled module
 			string intermediateAppName = AppName;
-			if (isPerTargetModule || (TargetType == TargetType.Program && ProjectFile == null && IsModuleBuiltPerTarget(moduleRules)))
+			if ((isPerTargetModule && !(moduleRules.bUsePrecompiled && ProjectFile != null)) || (TargetType == TargetType.Program && ProjectFile == null && IsModuleBuiltPerTarget(moduleRules)))
 			{
 				intermediateAppName = TargetName;
 			}
