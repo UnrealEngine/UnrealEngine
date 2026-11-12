@@ -266,7 +266,7 @@ namespace AutomationScripts
 			if (WorkingCL > 0)
 			{
 				// Sign everything we built
-				CodeSign.SignMultipleIfEXEOrDLL(Command, UnrealBuild.BuildProductFiles);
+				CodeSign.SignMultipleIfEXEOrDLL(UnrealBuild.BuildProductFiles, Command.ParseParam("NoSign"));
 
 				// Open files for add or edit
 				UnrealBuild.AddBuildProductsToChangelist(WorkingCL, UnrealBuild.BuildProductFiles);

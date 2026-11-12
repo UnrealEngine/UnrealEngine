@@ -160,7 +160,7 @@ class MegaXGE : BuildCommand
 		if (WorkingCL > 0)
 		{
 			// Sign everything we built
-			CodeSign.SignMultipleIfEXEOrDLL(this, UnrealBuild.BuildProductFiles);
+			CodeSign.SignMultipleIfEXEOrDLL(UnrealBuild.BuildProductFiles, ParseParam("NoSign"));
 
 			// Open files for add or edit
 			UnrealBuild.AddBuildProductsToChangelist(WorkingCL, UnrealBuild.BuildProductFiles);

@@ -77,8 +77,9 @@ namespace AutomationTool.Tasks
 			// Find the matching files
 			FileReference[] files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet).OrderBy(x => x.FullName).ToArray();
 
-			// Sign all the files
-			CodeSign.SignMultipleIfEXEOrDLL(job.OwnerCommand, (files.Select(x => x.FullName).ToList()), Description: _parameters.Description, _parameters.Parallel, _parameters.ReplaceExistingSignatures);
+			// Sign all the files. The owner command may be null when the task runs outside a BuildGraph job.
+			bool skipSigning = job?.OwnerCommand?.ParseParam("NoSign") ?? false;
+			CodeSign.SignMultipleIfEXEOrDLL(files.Select(x => x.FullName).ToList(), skipSigning, Description: _parameters.Description, bRunInParallel: _parameters.Parallel, bReplaceExistingSignatures: _parameters.ReplaceExistingSignatures);
 
 			// Apply the optional tag to the build products
 			foreach (string tagName in FindTagNamesFromList(_parameters.Tag))

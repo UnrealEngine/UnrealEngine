@@ -141,7 +141,7 @@ namespace AutomationTool
 			}
 
 			CopyFile_NoExceptions(SourceFile.FullName, RemappedFile.FullName);
-			CodeSign.SignMultipleIfEXEOrDLL(this, new List<String> { RemappedFile.FullName });
+			CodeSign.SignMultipleIfEXEOrDLL(new List<String> { RemappedFile.FullName }, ParseParam("NoSign"));
 		}
 
 		// Stages a dependency to the binaries win64 folder.
@@ -159,7 +159,7 @@ namespace AutomationTool
 			}
 
 			CopyFile_NoExceptions(SourceFile.FullName, DestinationFile.FullName);
-			CodeSign.SignMultipleIfEXEOrDLL(this, new List<String> { DestinationFile.FullName });
+			CodeSign.SignMultipleIfEXEOrDLL(new List<String> { DestinationFile.FullName }, ParseParam("NoSign"));
 		}
 
 		// Fetches the livelinkhub staging configuration file.
@@ -200,7 +200,7 @@ namespace AutomationTool
 						}
 
 						CopyFile_NoExceptions(File.FullName, DestinationPath.FullName);
-						CodeSign.SignMultipleIfEXEOrDLL(this, new List<String> { DestinationPath.FullName });
+						CodeSign.SignMultipleIfEXEOrDLL(new List<String> { DestinationPath.FullName }, ParseParam("NoSign"));
 					}
 				}
 			}

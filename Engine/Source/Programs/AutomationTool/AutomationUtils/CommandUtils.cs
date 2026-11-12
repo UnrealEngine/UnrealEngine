@@ -3337,16 +3337,16 @@ namespace AutomationTool
 
 		/// <summary>
 		/// Codesigns multiple files, but skips anything that's not an EXE or DLL file
-		/// Will automatically skip signing if -NoSign is specified in the command line.
+		/// Skips signing entirely if skipSigning is true (callers pass whether -NoSign was specified).
 		/// </summary>
-		/// <param name="Command"></param>
 		/// <param name="Files">List of files to sign</param>
+		/// <param name="skipSigning">If true, nothing is signed; typically whether -NoSign was specified on the command line</param>
 		/// <param name="Description"></param>
 		/// <param name="bRunInParallel">Run the sign operation in parallel, Windows only</param>
 		/// <param name="bReplaceExistingSignatures">Replace any existing signatures instead of appending to them, Windows only</param>
-		public static void SignMultipleIfEXEOrDLL(BuildCommand Command, IEnumerable<string> Files, string Description = null, bool bRunInParallel = false, bool bReplaceExistingSignatures = false)
+		public static void SignMultipleIfEXEOrDLL(IEnumerable<string> Files, bool skipSigning, string Description = null, bool bRunInParallel = false, bool bReplaceExistingSignatures = false)
 		{
-			if (!Command.ParseParam("NoSign"))
+			if (!skipSigning)
 			{
 				Logger.LogInformation(KnownLogEvents.AutomationTool_CodeSign, "Signing up to {FileCount} files...", Files.Count());
 				UnrealBuildTool.UnrealTargetPlatform TargetPlatform = UnrealBuildTool.BuildHostPlatform.Current.Platform;
