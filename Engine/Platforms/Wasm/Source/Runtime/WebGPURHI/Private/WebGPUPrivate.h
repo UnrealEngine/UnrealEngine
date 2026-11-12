@@ -448,29 +448,61 @@ public:
  * is submitted:
  * - the issuing thread takes the memory the copy's map reads into (TakeLanding: the spare a reader gave back, else new), so
  *   a map callback allocates no readback memory and never writes memory a reader holds;
- * - the map callback runs on the executor (WebGPUExecutorCallbackMode) and hands its bytes over (HandOver): only a successful
- *   map of a generation newer than the last one that landed goes into Landed, so a stale map or a failed one never replaces
- *   a newer or an older good result. Landed or failed, the callback resolves its generation;
+ * - the map callback runs on the executor (WebGPUExecutorCallbackMode) and hands its bytes over (HandOver) with their
+ *   placement: only a successful map goes into Landed, in generation order, and only when it is not covered (a reader took
+ *   a newer generation, or a newer whole copy landed), so a stale map or a failed one never replaces a newer or an older good
+ *   result. Landed or failed, the callback resolves its generation, then places the parts no older copy can still land under
+ *   (up to ResolvedThrough) at their place: into the whole copy before them, else into Contents (UE-413060);
  * - ResolvedThrough is the highest generation G such that every copy up to G has resolved (landed or failed); a newer copy
  *   that resolves first never makes an older pending one look resolved;
- * - a reader waits until ResolvedThrough reaches the copies issued so far, then moves the newest landed bytes into Contents,
- *   which no callback writes (WebGPUWaitAndTakeNewest). When no copy has landed, Contents reads as zeros.
- * Lock is held only for moves and counters, never across a WebGPU call (on the web a callback can also run inside an
- * executor call, on emdawnwebgpu's error path). HandOver changes Landed, ResolvedEarly and ResolvedThrough together under it,
- * so a reader's snapshot under Lock sees a resolved generation's bytes whenever it sees the generation resolved.
+ * - a reader waits until ResolvedThrough reaches the copies issued so far, then, under Lock (WebGPUWaitAndTakeNewest), a
+ *   whole copy that landed becomes Contents (moved, not copied). Contents is the destination's persistent CPU contents: a
+ *   part of a CPU-readback texture (a copy narrower than the extent or not at (0,0)) is copied into its rows at its place,
+ *   keeping the bytes around it. A staging buffer's Contents is written only by its reader (a lock returns a pointer into
+ *   it); a texture's map takes its own copy of Contents under Lock, so a callback never writes memory a reader holds. When no
+ *   copy has landed, Contents reads as zeros.
+ * Lock is held only for moves, row copies (a part's, a texture map's copy of Contents) and counters, never across a WebGPU call (on the web a callback can
+ * also run inside an executor call, on emdawnwebgpu's error path). HandOver changes Landed, ResolvedEarly and ResolvedThrough
+ * together under it, so a reader's snapshot under Lock sees a resolved generation's bytes whenever it sees it resolved.
  */
+/** Defined where CPU-readback copies land at their DestPosition (UE-413060); WebGPUHello T21 builds against RHIs without it */
+#define WEBGPU_READBACK_PLACEMENT 1
+/** Where a copy's landed bytes go in its destination's contents (UE-413060). bWhole: they are the destination's contents in
+ *  its own layout (every staging-buffer copy; a texture copy at (0,0) of the whole extent at the extent's pitch) and replace
+ *  them as they are. Else Rows rows of RowBytes bytes, TightPitch apart in the landed bytes, go DestPitch apart from byte
+ *  DestOffset of the contents (clipped to the extent when the copy was made), the bytes around them kept */
+struct FWebGPUReadbackPlacement
+{
+	uint64 DestOffset = 0;
+	uint32 DestPitch = 0;
+	uint32 TightPitch = 0;
+	uint32 RowBytes = 0;
+	uint32 Rows = 0;
+	uint64 ContentsBytes = 0;   // a part's: the size of the destination's contents (the extent at DestPitch)
+	bool bWhole = true;
+};
+
 struct FWebGPUReadbackLanding
 {
+	struct FLandedCopy
+	{
+		uint32 Generation = 0;
+		FWebGPUReadbackPlacement Placement;
+		TArray<uint8> Bytes;
+	};
 	std::atomic<uint32> Issued{0};            // copies recorded (the issuing thread)
 	std::atomic<uint32> ResolvedThrough{0};   // stored under Lock (HandOver); read without it by waits
 	FCriticalSection Lock;
-	TArray<uint8> Landed;                     // Lock: the newest successful map's bytes, not yet taken by a reader
+	/** Lock: successful maps not yet taken, oldest first: at most a whole copy (with the parts after it placed in it), then
+	 *  the parts that landed while an older copy was still unresolved, at most one per copy in flight behind it (a whole copy
+	 *  drops the older ones). One entry in steady state (inline: no allocation) */
+	TArray<FLandedCopy, TInlineAllocator<2>> Landed;
 	TArray<uint8> Spare;                      // Lock: memory for the next copy's map
-	uint32 LandedGeneration = 0;              // Lock
 	TSet<uint32> ResolvedEarly;               // Lock: generations above ResolvedThrough that resolved first (empty in steady state)
-	/** The reader's (the locking or mapping thread): what it reads, and the generation that is (0: nothing landed yet) */
+	/** What the reader reads, and the generation that is (0: nothing landed yet). A staging buffer's: only its reader writes it.
+	 *  A texture's: HandOver places parts in it and a map copies it, both under Lock */
 	TArray<uint8> Contents;
-	uint32 ContentsGeneration = 0;
+	uint32 ContentsGeneration = 0;            // Lock: the newest copy in Contents (a stale map is older)
 	/** The reader's: each message is logged once per destination (a wait that ran out; every copy resolved and none landed;
 	 *  every copy resolved and the newest ones failed) */
 	bool bWarnedTimeout = false;
@@ -479,9 +511,13 @@ struct FWebGPUReadbackLanding
 
 	/** The issuing thread: memory of Bytes bytes for the next copy's map (the spare, grown if it is too small) */
 	TArray<uint8> TakeLanding(uint32 Bytes);
-	/** Executor, in the map callback of Generation: hands Bytes over when bMapped and newer than Landed, keeps the memory left
-	 *  over as the spare when there is none (else it stays in Bytes and is freed with it), and resolves the generation */
-	void HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes);
+	/** Executor, in the map callback of Generation: hands Bytes over with their placement when bMapped and not covered,
+	 *  resolves the generation, places the parts it can (UE-413060), and keeps the memory left over as the spare when there is
+	 *  none (else it stays in Bytes and is freed with it) */
+	void HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes, const FWebGPUReadbackPlacement& Placement = FWebGPUReadbackPlacement());
+	/** Under Lock: keeps the larger of Memory and the spare as the spare (so a part's small memory never pushes out a whole
+	 *  copy's). True when Memory is left holding memory to free (counted as a free); the caller frees it */
+	bool KeepAsSpare(TArray<uint8>& Memory);
 };
 
 class FWebGPUTexture : public FRHITexture
@@ -492,6 +528,19 @@ public:
 		if (EnumHasAnyFlags(Desc.Flags, TexCreate_CPUReadback))
 		{
 			Readback = MakeUnique<FWebGPUReadbackLanding>();
+			if (!Desc.IsTexture3D())
+			{
+				// Its CPU contents (mip 0, slice 0, in UE's block layout, as RHIMapStagingSurface returns them), made here with the
+				// texture, so the executor places a part into them with no allocation there (UE-413060). A whole copy's memory
+				// replaces them, and they become the next copy's landing memory (the spare)
+				const FPixelFormatInfo& Info = GPixelFormats[Desc.Format];
+				const uint64 Bytes = uint64(FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.X), Info.BlockSizeX)) * Info.BlockBytes
+					* FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.Y), Info.BlockSizeY);
+				if (Bytes <= uint64(MAX_int32))
+				{
+					Readback->Contents.SetNumZeroed(int32(Bytes));
+				}
+			}
 		}
 	}
 	virtual ~FWebGPUTexture() override;
@@ -1066,6 +1115,10 @@ namespace UE::WebGPU
 	int32 WebGPUTestDeferredReleasesQueued();          // references handed back by the executor and not yet dropped (WebGPUCommands.cpp)
 	int32 WebGPUTestReadbackFrees();
 	int32 WebGPUTestReadbackAllocs();
+	/** Bytes the readers copied into CPU-readback textures' contents for copies that were a part of the destination (UE-413060;
+	 *  a whole copy is moved, not copied: WebGPUHello T21 checks the full-size path places none) */
+	int64 WebGPUTestReadbackPlacedBytes();
+	void WebGPUCountReadbackPlaced(uint64 Bytes);
 	/** The readback messages a lock or map logged (each once per destination), by kind */
 	enum class EWebGPUReadbackWarning : uint8 { Timeout, AllFailed, NewestFailed };
 	int32 WebGPUTestReadbackWarnings(EWebGPUReadbackWarning Kind);
@@ -1075,6 +1128,7 @@ namespace UE::WebGPU
 #else
 	inline void WebGPUCountReadbackFree() {}
 	inline void WebGPUCountReadbackAlloc() {}
+	inline void WebGPUCountReadbackPlaced(uint64) {}
 #endif
 	/** r.WebGPU.Test.AllowDoubleLock (not in Shipping): a second staging-buffer lock or staging-surface map before its unlock
 	 *  takes the path of builds without checks (warned once; the first one's memory returned, or for a larger staging lock a

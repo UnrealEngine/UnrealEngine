@@ -110,30 +110,51 @@ namespace UE::WebGPU
 void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITexture* DestTexture, const FRHICopyTextureInfo& CopyInfo)
 {
 	FWebGPUTexture* ReadbackDest = static_cast<FWebGPUTexture*>(DestTexture->GetTextureBaseRHI());
-	if (EnumHasAnyFlags(ReadbackDest->GetDesc().Flags, TexCreate_CPUReadback) && CopyInfo.NumMips <= 1 && !ReadbackDest->GetDesc().IsTexture3D())
+	// The CPU path holds what RHIMapStagingSurface returns: the destination's mip 0, slice 0 (as D3D12 maps subresource 0). A
+	// copy into another mip or slice (or of several mips) goes to the texture as any copy, and leaves the mapped contents as
+	// they are (UE-413060: it used to land at (0,0) of slice 0). A 3D destination always goes to the texture: its map reads
+	// every depth slice back from it
+	if (EnumHasAnyFlags(ReadbackDest->GetDesc().Flags, TexCreate_CPUReadback) && CopyInfo.NumMips <= 1 && !ReadbackDest->GetDesc().IsTexture3D()
+		&& CopyInfo.DestMipIndex == 0 && CopyInfo.DestSliceIndex == 0)
 	{
 		// A copy into a readback texture goes to a mapped buffer, submitted and mapped at once, so the readback's fence and
 		// RHIMapStagingSurface find the bytes on the CPU (FRHIGPUTextureReadback was a synchronous read at Lock)
 		FWebGPUTexture* SourceBase = static_cast<FWebGPUTexture*>(SourceTexture->GetTextureBaseRHI());
 		const uint32 Generation = ReadbackDest->Readback->Issued.fetch_add(1) + 1;
 		// The memory this copy's map reads into (UE's tight layout of the copied region), taken and sized here on the issuing
-		// thread: the map callback allocates no readback memory and never writes what RHIMapStagingSurface reads.
-		// Known limitation, unchanged from before: the copy lands in its own tight layout from byte 0, while
-		// RHIMapStagingSurface reports the destination's mip-0 extent and row pitch. Every destination-placement field of the
-		// copy is ignored here: DestPosition, DestMipIndex, DestSliceIndex and NumSlices > 1, so a copy narrower than the
-		// destination, placed at an offset, into another mip or slice, or of several slices maps back misplaced (a follow-up
-		// places each copy in the destination's layout)
+		// thread: the map callback allocates no readback memory and never writes what RHIMapStagingSurface reads. Its
+		// placement (UE-413060): where those rows go in the destination's contents, in the destination's block layout at its
+		// extent's pitch, at DestPosition and clipped to the extent. A copy at (0,0) of the whole extent is whole: its bytes
+		// already are the contents' layout and replace them with no copy. Any other is a part: the reader copies its rows into
+		// the contents, the bytes around it kept (WebGPUWaitAndTakeNewest). With NumSlices > 1, slice 0 (the mapped one) gets
+		// the first source slice
 		TArray<uint8> Landing;
+		FWebGPUReadbackPlacement Placement;
 		{
 			const FRHITextureDesc& SourceDesc = SourceBase->GetDesc();
 			const FPixelFormatInfo& Info = GPixelFormats[SourceDesc.Format];
 			const uint32 Width = CopyInfo.Size.X > 0 ? uint32(CopyInfo.Size.X) : uint32(FMath::Max(SourceDesc.Extent.X >> CopyInfo.SourceMipIndex, 1));
 			const uint32 Height = CopyInfo.Size.Y > 0 ? uint32(CopyInfo.Size.Y) : uint32(FMath::Max(SourceDesc.Extent.Y >> CopyInfo.SourceMipIndex, 1));
-			Landing = ReadbackDest->Readback->TakeLanding(FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX) * Info.BlockBytes
-				* FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY));
+			const uint32 TightPitch = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX) * Info.BlockBytes;
+			const uint32 Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
+			Landing = ReadbackDest->Readback->TakeLanding(TightPitch * Rows);
+			const FRHITextureDesc& DestDesc = ReadbackDest->GetDesc();
+			const FPixelFormatInfo& DestInfo = GPixelFormats[DestDesc.Format];
+			const uint32 DestPitch = FMath::DivideAndRoundUp<uint32>(uint32(DestDesc.Extent.X), DestInfo.BlockSizeX) * DestInfo.BlockBytes;
+			const uint32 DestRows = FMath::DivideAndRoundUp<uint32>(uint32(DestDesc.Extent.Y), DestInfo.BlockSizeY);
+			// DestPosition in whole blocks of the destination (a block-compressed copy's position is a multiple of the block)
+			const uint32 DestByte = uint32(FMath::Max(CopyInfo.DestPosition.X, 0)) / DestInfo.BlockSizeX * DestInfo.BlockBytes;
+			const uint32 DestRow = uint32(FMath::Max(CopyInfo.DestPosition.Y, 0)) / DestInfo.BlockSizeY;
+			Placement.bWhole = DestByte == 0 && DestRow == 0 && TightPitch == DestPitch && Rows == DestRows;
+			Placement.DestOffset = uint64(DestRow) * DestPitch + DestByte;
+			Placement.DestPitch = DestPitch;
+			Placement.TightPitch = TightPitch;
+			Placement.RowBytes = DestByte < DestPitch ? FMath::Min(TightPitch, DestPitch - DestByte) : 0;
+			Placement.Rows = DestRow < DestRows ? FMath::Min(Rows, DestRows - DestRow) : 0;
+			Placement.ContentsBytes = uint64(DestPitch) * DestRows;
 		}
 		GWebGPUExecutor.Enqueue([Source = TRefCountPtr<FWebGPUTexture>(SourceBase), Dest = TRefCountPtr<FWebGPUTexture>(ReadbackDest), CopyInfo, Generation, this,
-			Landing = MoveTemp(Landing)]() mutable
+			Landing = MoveTemp(Landing), Placement]() mutable
 		{
 			ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // released once the GPU work that uses it is done
 			const FRHITextureDesc& SourceDesc = Source->GetDesc();
@@ -171,11 +192,12 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			{
 				TRefCountPtr<FWebGPUTexture> Keep; WGPUBuffer Staging; uint32 Rows, TightPitch, Pitch, Generation, Columns; EPixelFormat Format; bool bSwapRB;
 				TArray<uint8> Bytes;
+				FWebGPUReadbackPlacement Placement;   // where the reader puts Bytes in the texture's contents (UE-413060)
 #if !UE_BUILD_SHIPPING
 				double SubmittedAt = FPlatformTime::Seconds();   // the frame loop's pacing counters, read by a paired base-against-change comparison; nothing gates on them (submit to callback)
 #endif
 			};
-			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, Columns, SourceDesc.Format, bSwapRB, MoveTemp(Landing) };
+			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, Columns, SourceDesc.Format, bSwapRB, MoveTemp(Landing), Placement };
 			GWebGPUExecutor.BeginAsync();
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 			Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
@@ -228,7 +250,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 				WebGPUDeferDestroy(Map->Staging);
 				WebGPUFinishMapHandOver(Map->Generation, [Map, bMapped]()
 				{
-					Map->Keep->Readback->HandOver(Map->Generation, bMapped, Map->Bytes);
+					Map->Keep->Readback->HandOver(Map->Generation, bMapped, Map->Bytes, Map->Placement);
 					DeferRelease(Map->Keep);
 					delete Map;   // frees any memory the hand-over left (the spare was full), on the executor
 				});
