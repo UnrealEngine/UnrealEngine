@@ -2,13 +2,13 @@
 
 #include "FabToolset.h"
 
+#include "FabModule.h"
+#include "FabCatalogClient.h"
 #include "FabToolsetJson.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
-
-#include "FabCatalogTypes.h"
-#include "FabModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabToolset)
 
@@ -23,6 +23,7 @@ namespace
 	// agent's context for the rest of the conversation, so this is a context budget rather than a
 	// page size. The search routes cap a page at 24 regardless.
 	constexpr int32 ListingDefaultResultCount = 12;
+	constexpr int32 ListingMaxResultCount = 24;
 
 	/**
 	 * Maps a caller's sort word onto the listing search route's own name.
@@ -44,15 +45,32 @@ namespace
 			return TEXT("-firstPublishedAt");
 		}
 
+		// Descending, as every "-" name here is: the caller asking for rating wants the best first.
 		if (SortBy.Equals(TEXT("rating"), ESearchCase::IgnoreCase))
 		{
-			// The '-' asks for descending order, as for newest: best rated first.
 			return TEXT("-ratings.averageRating");
 		}
 
 		if (SortBy.Equals(TEXT("title"), ESearchCase::IgnoreCase))
 		{
 			return TEXT("title");
+		}
+
+		// The library search's other orders, which this route takes as well.
+		if (SortBy.Equals(TEXT("oldest"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("firstPublishedAt");
+		}
+
+		if (SortBy.Equals(TEXT("title-desc"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("-title");
+		}
+
+		// When the seller last published the listing, as in ResolveLibrarySort.
+		if (SortBy.Equals(TEXT("last-updated"), ESearchCase::IgnoreCase))
+		{
+			return TEXT("-publishedAt");
 		}
 
 		return FString();
@@ -104,16 +122,17 @@ namespace
 	}
 
 	const FString UnknownFormatMessage = TEXT(
-		"An asset format in AssetFormats is not one Fab recognises. Use only unreal-engine, unity, fbx, glb, "
-		"gltf, converted-files, metahuman, blender or usd, separated by commas - or omit AssetFormats entirely.");
+		"An asset format in AssetFormats is not one Fab recognises. Use only unreal-engine, glb, gltf, fbx, "
+		"converted-files, metahuman, uefn, uefn-source, unity, obj, usd, usdz, 3ds-max, blender, cinema-4d, maya, "
+		"z-brush, texture-set or additional-files, separated by commas - or omit AssetFormats entirely.");
 
-	const FString IndistinctFileIdsMessage = TEXT(
-		"Fab listed several files for this format without ids to tell them apart, so one cannot be "
-		"chosen. Try another of the listing's installOptions, or install it from the Fab tab.");
+	const FString InvalidMinAverageRatingMessage = TEXT(
+		"MinAverageRating must be a whole number from 1 to 5, or 0 - or omitted - for no rating filter. Fab's search "
+		"takes only whole numbers: for \"4.5 or higher\", pass 4 and keep only the results whose rating is at least 4.5.");
 
 	int32 ResolveListingCount(int32 Count)
 	{
-		return Count > 0 ? Count : ListingDefaultResultCount;
+		return Count > 0 ? FMath::Min(Count, ListingMaxResultCount) : ListingDefaultResultCount;
 	}
 }
 
@@ -128,23 +147,30 @@ namespace
 	const FString& Categories,
 	const FString& Sellers,
 	const FString& ExcludedSellers,
-	const FString& Licenses)
+	const FString& Licenses,
+	int32 MinAverageRating,
+	const FString& Tags)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	TArray<FString> Formats;
 	if (!FabToolsetJson::ResolveAssetFormatFilter(AssetFormats, Formats))
 	{
-		AsyncResult->SetError(UnknownFormatMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(UnknownFormatMessage);
 	}
 
-	// GetPtr rather than Get: see IFabModule::GetPtr.
-	IFabModule* const FabModule = IFabModule::GetPtr();
-	if (!FabModule)
+	// The one range check: out of range, Fab would reject the whole search without saying what it takes.
+	// shortcut: the registry truncates a fractional rating such as 4.5 to 4, add a converter if agents send fractions.
+	if (MinAverageRating < 0 || MinAverageRating > 5)
 	{
-		AsyncResult->SetError(FabUnavailableMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(InvalidMinAverageRatingMessage);
+	}
+
+	// Null only while FabToolset shuts down: see FFabCatalogClient::Get.
+	FFabCatalogClient* const CatalogClient = FFabCatalogClient::Get();
+	if (!CatalogClient)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
 	}
 
 	FFabCatalogSearchFilter Filter;
@@ -153,6 +179,7 @@ namespace
 	Filter.bFreeOnly = bFreeOnly;
 	Filter.MaxResults = ResolveListingCount(Count);
 	Filter.Cursor = Cursor;
+	Filter.MinAverageRating = MinAverageRating;
 
 	// Passed through unchecked, as in SearchFabMyLibrary: the route names the filter it rejects.
 	Filter.ListingTypes = SplitFilterValues(ListingTypes);
@@ -160,17 +187,27 @@ namespace
 	Filter.Sellers = SplitFilterValues(Sellers);
 	Filter.ExcludedSellers = SplitFilterValues(ExcludedSellers);
 	Filter.Licenses = SplitFilterValues(Licenses);
+	Filter.Tags = SplitFilterValues(Tags);
 
 	// No engine-version filter on purpose. The endpoint validates versions against its own list of
 	// spellings and rejects anything else outright, and results already carry engineVersions - so
 	// compatibility is answerable from a result without risking a search that fails entirely.
 	Filter.AssetFormats = MoveTemp(Formats);
 
+	// Every format install_fab_listing installs when the caller names none, unlike the library search:
+	// the rest download as files this editor cannot import, and would fill the page.
+	if (Filter.AssetFormats.IsEmpty())
+	{
+		Filter.AssetFormats = FabToolsetJson::GetInstallableFormats();
+	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+
 	// Held by a strong reference for the duration of the query: the completion runs on a later
 	// tick, and nothing else in this scope keeps the result object reachable by the collector.
 	const TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
 
-	FabModule->SearchCatalog(
+	CatalogClient->SearchCatalog(
 		Filter,
 		FFabCatalogSearchDelegate::CreateLambda(
 			[ResultRef, Keywords](bool bOk, const FFabCatalogPage& Page, const FString& Error)
@@ -190,18 +227,64 @@ namespace
 	return AsyncResult;
 }
 
+/*static*/ UAsyncFunctionResultString* UFabToolset::SearchFabSellers(const FString& SellerName, int32 Count, const FString& Cursor)
+{
+	using namespace UE::AsyncFunctionResult;
+
+	// Checked here because Fab's own refusal names its q parameter, which the caller never sees.
+	const FString Name = SellerName.TrimStartAndEnd();
+	if (Name.Len() < 3 || Name.Len() > 250)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
+			"SellerName must be 3 to 250 characters: the seller's name or part of it. Ask the user for more of the "
+			"name if they gave fewer than 3 characters."));
+	}
+
+	FFabCatalogClient* const CatalogClient = FFabCatalogClient::Get();
+	if (!CatalogClient)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
+	}
+
+	FFabSellerSearchFilter Filter;
+	Filter.Query = Name;
+	Filter.MaxResults = ResolveListingCount(Count);
+	Filter.Cursor = Cursor;
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	const TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
+
+	CatalogClient->SearchSellers(
+		Filter,
+		FFabSellerSearchDelegate::CreateLambda(
+			[ResultRef, Name](bool bOk, const FFabSellerPage& Page, const FString& Error)
+			{
+				if (bOk)
+				{
+					ResultRef->SetValue(FabToolsetJson::SerializeSellerPage(Name, Page));
+				}
+				else
+				{
+					ResultRef->SetError(Error);
+				}
+			}
+		)
+	);
+
+	return AsyncResult;
+}
+
 /*static*/ UAsyncFunctionResultString* UFabToolset::GetFabListingDetails(const FString& ListingId)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	// Argument errors ahead of module availability, as in InstallFabListing: they are the caller's
 	// to fix either way, and reporting Fab unavailable would send it off retrying the wrong thing.
 	if (ListingId.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"listingId is required. Call search_fab_listings or search_fab_my_library and pass back "
 			"the listingId from a result."));
-		return AsyncResult;
 	}
 
 	// A malformed id means the caller built one instead of copying one. Rejected rather than sent:
@@ -209,22 +292,21 @@ namespace
 	// listing that does not exist.
 	if (!FabToolsetJson::IsSafeIdentifier(ListingId))
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"listingId must be copied unchanged from a search result, and that one was not. Call "
 			"search_fab_listings and pass back the listingId it returns."));
-		return AsyncResult;
 	}
 
-	IFabModule* const FabModule = IFabModule::GetPtr();
-	if (!FabModule)
+	FFabCatalogClient* const CatalogClient = FFabCatalogClient::Get();
+	if (!CatalogClient)
 	{
-		AsyncResult->SetError(FabUnavailableMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
 	}
 
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	const TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
 
-	FabModule->GetListingDetail(
+	CatalogClient->GetListingDetail(
 		ListingId,
 		FFabListingDetailDelegate::CreateLambda(
 			[ResultRef](bool bOk, const FFabListingDetail& Detail, const FString& Error)
@@ -254,22 +336,36 @@ namespace
 	const FString& Categories,
 	const FString& Sellers,
 	const FString& ExcludedSellers,
-	const FString& Licenses)
+	const FString& Licenses,
+	const FString& Tags,
+	const FString& AddedSince,
+	int32 MinAverageRating)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	TArray<FString> Formats;
 	if (!FabToolsetJson::ResolveAssetFormatFilter(AssetFormats, Formats))
 	{
-		AsyncResult->SetError(UnknownFormatMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(UnknownFormatMessage);
 	}
 
-	IFabModule* const FabModule = IFabModule::GetPtr();
-	if (!FabModule)
+	if (!AddedSince.IsEmpty() && !FabToolsetJson::IsIsoDate(AddedSince))
 	{
-		AsyncResult->SetError(FabUnavailableMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
+			"addedSince must be a calendar date written YYYY-MM-DD, e.g. 2026-01-15. Convert the user's date to that "
+			"form and call again, or omit it."));
+	}
+
+	// As in SearchFabListings, including its shortcut about fractional ratings.
+	if (MinAverageRating < 0 || MinAverageRating > 5)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(InvalidMinAverageRatingMessage);
+	}
+
+	FFabCatalogClient* const CatalogClient = FFabCatalogClient::Get();
+	if (!CatalogClient)
+	{
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
 	}
 
 	FFabOwnedListingFilter Filter;
@@ -285,12 +381,15 @@ namespace
 	Filter.Sellers = SplitFilterValues(Sellers);
 	Filter.ExcludedSellers = SplitFilterValues(ExcludedSellers);
 	Filter.Licenses = SplitFilterValues(Licenses);
-
+	Filter.Tags = SplitFilterValues(Tags);
 	Filter.AssetFormats = MoveTemp(Formats);
+	Filter.AddedSince = AddedSince;
+	Filter.MinAverageRating = MinAverageRating;
 
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	const TStrongObjectPtr<UAsyncFunctionResultString> ResultRef(AsyncResult);
 
-	FabModule->SearchLibrary(
+	CatalogClient->SearchLibrary(
 		Filter,
 		FFabOwnedListingDelegate::CreateLambda(
 			[ResultRef, Keywords](bool bOk, const FFabOwnedListingPage& Page, const FString& Error)
@@ -319,17 +418,16 @@ namespace
 	const FString& Title,
 	const FString& FileId)
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	// Argument errors are reported ahead of module availability: they are the caller's to fix
 	// either way, and "Fab is unavailable" would send it off retrying the wrong thing. Every
 	// argument check sits here so that none of them depends on the module being loaded.
 	if (ListingId.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT(
-			"listingId is required. Call search_fab_my_library, or search_fab_listings for a free listing, and pass back "
-			"the listingId from a result with installOptions."));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
+			"listingId is required. Pass back the listingId from an installable search_fab_my_library result, or from a "
+			"search_fab_listings result with free true."));
 	}
 
 	// A malformed id means the caller built one instead of copying one. Rejected rather than
@@ -337,19 +435,17 @@ namespace
 	// and this one reaches a url path.
 	if (!FabToolsetJson::IsSafeIdentifier(ListingId))
 	{
-		AsyncResult->SetError(TEXT(
-			"listingId must be copied unchanged from a search result, and that one was not. Call search_fab_my_library, "
-			"or search_fab_listings for a free listing, and pass back the listingId it returns."));
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
+			"listingId must be copied unchanged from a search_fab_my_library or search_fab_listings result, and that "
+			"one was not. Pass back the listingId the result returned."));
 	}
 
 	if (!FabToolsetJson::IsInstallableFormat(AssetFormat))
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"assetFormat must be unreal-engine, glb, gltf, fbx, converted-files or metahuman, copied from one of "
 			"the installOptions of a search_fab_my_library or search_fab_listings result. Those are the formats this "
 			"editor installs."));
-		return AsyncResult;
 	}
 
 	const bool bIsUnrealEngine = AssetFormat == TEXT("unreal-engine");
@@ -358,10 +454,9 @@ namespace
 	// ask for. The choice was already made in the option the caller is copying from.
 	if (bIsUnrealEngine && EngineVersion.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"engineVersion is required for unreal-engine. Pass the engineVersion of the unreal-engine option "
 			"in the search_fab_my_library or search_fab_listings result for this asset."));
-		return AsyncResult;
 	}
 
 	// Optional for MetaHuman, whose versions Fab does not always list, and ignored by the formats
@@ -374,23 +469,21 @@ namespace
 		const FFabEngineVersion RequestedEngine = FFabEngineVersion::Parse(RequestedVersion);
 		if (!RequestedEngine.IsValid())
 		{
-			AsyncResult->SetError(TEXT(
+			return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 				"engineVersion must be copied unchanged from an installOptions entry of a search result, e.g. "
 				"\"UE_5.6\", and that one was not."));
-			return AsyncResult;
 		}
 
 		// Held to the rule the search results select with, so that a version picked out of
 		// engineVersions by hand cannot fetch a build this editor would fail to load.
 		if (RequestedEngine.IsNewerThan(RunningEngine))
 		{
-			AsyncResult->SetError(FString::Printf(
+			return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
 				TEXT("%ls is newer than this editor's UE_%d.%d, and content built for it would not load here. "
 					 "Pass the engineVersion from the search result's installOptions instead."),
 				*RequestedVersion,
 				RunningEngine.Major,
 				RunningEngine.Minor));
-			return AsyncResult;
 		}
 	}
 
@@ -403,25 +496,23 @@ namespace
 		: FabToolsetJson::EFabInstallKind::Content;
 	if (InstallKind == FabToolsetJson::EFabInstallKind::Unsupported)
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"distributionMethod must be asset_pack or code_plugin for unreal-engine, copied unchanged from the "
 			"unreal-engine option of the search_fab_my_library or search_fab_listings result for this asset. It decides "
 			"how the asset is installed and cannot be worked out from the other values. complete_project is a whole "
 			"project, which this tool does not install."));
-		return AsyncResult;
 	}
 
 	// Compiled code loads only in the engine it was built for, so an older build is refused here too.
 	if (InstallKind == FabToolsetJson::EFabInstallKind::Plugin
 		&& RunningEngine.IsNewerThan(FFabEngineVersion::Parse(RequestedVersion)))
 	{
-		AsyncResult->SetError(FString::Printf(
+		return MakeErrorResult<UAsyncFunctionResultString>(FString::Printf(
 			TEXT("A code plugin must be built for this editor's UE_%d.%d, and %ls is older. Its compiled modules "
 				 "would not load. Tell the user this listing has no build for this engine yet."),
 			RunningEngine.Major,
 			RunningEngine.Minor,
 			*RequestedVersion));
-		return AsyncResult;
 	}
 
 	// Rejected rather than ignored. unreal-engine installs as one build and never offers a choice, so
@@ -429,32 +520,31 @@ namespace
 	// report a started install of something other than the file the user picked.
 	if (bIsUnrealEngine && !FileId.IsEmpty())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"fileId does not apply to unreal-engine, which installs as one build and never returns \"choose-file\". "
 			"Call again without fileId, or with the assetFormat whose \"choose-file\" result it came from."));
-		return AsyncResult;
 	}
 
 	if (!FileId.IsEmpty() && !FabToolsetJson::IsSafeIdentifier(FileId))
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"fileId must be copied unchanged from a \"choose-file\" result, and that one was not. Call again "
 			"without fileId to list the files."));
-		return AsyncResult;
 	}
 
 	// Bounded and stripped rather than rejected: this is the name the editor shows while downloading,
-	// so an unusable one costs the user a nameless notification, not a failed install. The
+	// so an unusable one costs the user a notification named by listing id, not a failed install. The
 	// Interchange import also names its folder after it, through a sanitizer that replaces every
 	// path character, so it is held to display rules rather than to IsSafeIdentifier.
 	const FString DisplayTitle = FabToolsetJson::SanitizeDisplayTitle(Title, ListingId);
 
-	IFabModule* const FabModule = IFabModule::GetPtr();
-	if (!FabModule)
+	FFabCatalogClient* const CatalogClient = FFabCatalogClient::Get();
+	if (!CatalogClient)
 	{
-		AsyncResult->SetError(FabUnavailableMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
 	}
+
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 
 	// Held by a strong reference for the duration of the resolve: the completion runs on a later
 	// tick, and nothing else in this scope keeps the result object reachable by the garbage
@@ -466,7 +556,7 @@ namespace
 	Request.AssetFormat = AssetFormat;
 	Request.EngineVersion = RequestedVersion;
 
-	FabModule->GetDownloadInfo(
+	CatalogClient->GetDownloadInfo(
 		Request,
 		FFabDownloadInfoDelegate::CreateLambda(
 			[ResultRef, ListingId, AssetFormat, RequestedVersion, FileId, DisplayTitle, InstallKind, bIsUnrealEngine](
@@ -541,16 +631,19 @@ namespace
 						return;
 					}
 
+					// Refused whether or not a fileId was passed. Where Fab repeats an id, the first match could be
+					// a file other than the one the user picked, and a choice whose fileIds cannot be passed back
+					// would send the caller round the same choice on every answer.
+					if (Importable.Num() > 1 && !FabToolsetJson::HasDistinctFileIds(Importable))
+					{
+						ResultRef->SetError(TEXT(
+							"Fab listed several files for this format without ids to tell them apart, so one cannot be "
+							"chosen. Try another of the listing's installOptions, or install it from the Fab tab."));
+						return;
+					}
+
 					if (!FileId.IsEmpty())
 					{
-						// Held to the same rule as the choice that hands fileIds out. Where Fab repeats an
-						// id, the first match could be a file other than the one the user picked.
-						if (Importable.Num() > 1 && !FabToolsetJson::HasDistinctFileIds(Importable))
-						{
-							ResultRef->SetError(IndistinctFileIdsMessage);
-							return;
-						}
-
 						Download = Importable.FindByPredicate(
 							[&FileId](const FFabResolvedDownload& Candidate) { return Candidate.ArtifactId == FileId; });
 						if (!Download)
@@ -566,14 +659,6 @@ namespace
 					}
 					else
 					{
-						// A choice whose fileIds cannot be passed back would send the caller round the
-						// same choice on every answer, so it is refused rather than offered.
-						if (!FabToolsetJson::HasDistinctFileIds(Importable))
-						{
-							ResultRef->SetError(IndistinctFileIdsMessage);
-							return;
-						}
-
 						// Several files and no way to tell which one the user wants from anything but
 						// their names, so nothing starts until the caller has asked.
 						ResultRef->SetValue(FabToolsetJson::SerializeChooseFile(ListingId, AssetFormat, DisplayTitle, Importable));
@@ -583,10 +668,14 @@ namespace
 					AssetType = FabToolsetJson::GetImportAssetType(AssetFormat, Download->FileName);
 				}
 
+				// The host this answer came from: the client has just checked that it is still the current one.
+				const IFabModule* const HostModule = IFabModule::GetPtr();
+				const FString ApiHost = HostModule ? HostModule->GetAgentsApiHost() : FString();
+
 				// Copies what it needs, because Info and Importable end with this callback and the gltf path
 				// below installs on a later tick.
 				const auto Install = [ResultRef, ListingId, AssetFormat, RequestedVersion, DisplayTitle, InstallKind, AssetType,
-					Namespace = Info.Namespace, Chosen = *Download](bool bIsQuixel)
+					Namespace = Info.Namespace, Chosen = *Download, ApiHost](bool bIsQuixel)
 				{
 					// Re-fetched rather than captured: this runs on a later tick, by which point the
 					// module may have been torn down.
@@ -594,6 +683,14 @@ namespace
 					if (!InstallModule)
 					{
 						ResultRef->SetError(FabUnavailableMessage);
+						return;
+					}
+
+					// IFabModule allows the internal share by the environment at install time, and the gltf path
+					// installs only after a further request. A switch during it must not let this answer reach the share.
+					if (InstallModule->GetAgentsApiHost() != ApiHost)
+					{
+						ResultRef->SetError(TEXT("The Fab environment changed while this request was in progress. Try again."));
 						return;
 					}
 
@@ -665,21 +762,34 @@ namespace
 					return;
 				}
 
-				IFabModule* const DetailModule = IFabModule::GetPtr();
-				if (!DetailModule)
+				FFabCatalogClient* const DetailClient = FFabCatalogClient::Get();
+				if (!DetailClient)
 				{
 					ResultRef->SetError(FabUnavailableMessage);
 					return;
 				}
 
-				DetailModule->GetListingDetail(
+				DetailClient->GetListingDetail(
 					ListingId,
 					FFabListingDetailDelegate::CreateLambda(
-						[Install](bool bOk, const FFabListingDetail& Detail, const FString& /*Error*/)
+						[Install, ResultRef, ListingId](bool bDetailOk, const FFabListingDetail& Detail, const FString& DetailError)
 						{
-							// A failed lookup installs through the generic import rather than failing the install:
-							// detail refuses a listing that is no longer public, which its owner can still download.
-							Install(bOk && Detail.bIsQuixel);
+							// Decided on the kind of failure, never by guessing: a listing detail that does not say
+							// installs only when an earlier answer from Fab, in this session and environment,
+							// said whether it is Megascans. A switched-off route or a failed request says
+							// nothing about the listing at all.
+							const FFabCatalogClient* const KnownClient = FFabCatalogClient::Get();
+							const TOptional<bool> KnownQuixel = KnownClient ? KnownClient->FindKnownQuixelListing(ListingId) : TOptional<bool>();
+
+							bool bIsQuixel = false;
+							FString RouteError;
+							if (!FabToolsetJson::ResolveGltfArchiveRoute(bDetailOk, Detail, DetailError, KnownQuixel, bIsQuixel, RouteError))
+							{
+								ResultRef->SetError(RouteError);
+								return;
+							}
+
+							Install(bIsQuixel);
 						}
 					)
 				);
@@ -692,13 +802,12 @@ namespace
 
 /*static*/ UAsyncFunctionResultString* UFabToolset::FabSignIn()
 {
-	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
+	using namespace UE::AsyncFunctionResult;
 
 	IFabModule* const FabModule = IFabModule::GetPtr();
 	if (!FabModule)
 	{
-		AsyncResult->SetError(FabUnavailableMessage);
-		return AsyncResult;
+		return MakeErrorResult<UAsyncFunctionResultString>(FabUnavailableMessage);
 	}
 
 	// SignIn fails before any network request, when this editor has no EOS platform - Emporium
@@ -706,14 +815,14 @@ namespace
 	// cause, says a retry cannot help, and points at the tools that work without sign-in.
 	if (!FabModule->SignIn())
 	{
-		AsyncResult->SetError(TEXT(
+		return MakeErrorResult<UAsyncFunctionResultString>(TEXT(
 			"Fab sign-in cannot be started in this editor session, and calling fab_sign_in again will fail the same "
-			"way. Tell the user that Fab sign-in is not available in this editor, so search_fab_my_library and "
-			"install_fab_listing cannot be used here. search_fab_listings and get_fab_listing_details do not need "
-			"sign-in and still work."));
-		return AsyncResult;
+			"way. Tell the user that Fab sign-in is not available in this editor, so search_fab_my_library, "
+			"get_fab_listing_details and install_fab_listing cannot be used here. search_fab_listings does not need "
+			"sign-in and still works."));
 	}
 
+	UAsyncFunctionResultString* AsyncResult = NewObject<UAsyncFunctionResultString>();
 	AsyncResult->SetValue(FabToolsetJson::SerializeSignInStarted());
 	return AsyncResult;
 }

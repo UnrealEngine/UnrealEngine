@@ -2,6 +2,7 @@
 
 #include "FabDownloader.h"
 
+#include "FabDownloadQueue.h"
 #include "FabLog.h"
 #include "HttpModule.h"
 #include "HAL/PlatformFileManager.h"
@@ -340,6 +341,42 @@ void FFabDownloadRequest::ExecuteBuildPatchInstallRequest()
 	DownloadRequest->ProcessRequest();
 }
 
+void FFabDownloadRequest::ExecuteBuildPatchProjectRequest()
+{
+	DownloadStats.DownloadStartedAt = FDateTime::Now().ToUnixTimestamp();
+	if (!LoadBuildPatchServices())
+	{
+		FAB_LOGF_ERROR("Failed to load BuildPatchServicesModule");
+		DownloadStats.bIsSuccess = false;
+		OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+		return;
+	}
+
+	FString ManifestURL, BaseURL;
+	DownloadURL.Split(",", &ManifestURL, &BaseURL, ESearchCase::CaseSensitive);
+	FHttpModule& HTTPModule = FHttpModule::Get();
+
+	DownloadRequest = HTTPModule.CreateRequest().ToSharedPtr();
+	DownloadRequest->SetURL(ToFetchableUrl(ManifestURL));
+	DownloadRequest->OnProcessRequestComplete().BindLambda(
+		[this, BaseURL](FHttpRequestPtr Request, FHttpResponsePtr Response, const bool bRequestComplete)
+		{
+			if (IsTransferSuccessful(Request, Response, bRequestComplete))
+			{
+				ManifestData = Response->GetContent();
+				OnProjectManifestDownloaded(BaseURL);
+			}
+			else
+			{
+				DownloadStats.bIsSuccess = false;
+				OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+			}
+		}
+	);
+
+	DownloadRequest->ProcessRequest();
+}
+
 void FFabDownloadRequest::OnPackManifestDownloaded(const FString& BaseURL)
 {
 	if (bPendingCancel)
@@ -503,6 +540,15 @@ void FFabDownloadRequest::OnPluginManifestDownloaded(const FString& BaseURL)
 	BpsInstaller->StartInstallation();
 }
 
+void FFabDownloadRequest::OnProjectManifestDownloaded(const FString& BaseURL)
+{
+	// TODO: Install as OnPluginManifestDownloaded does, but require a .uproject in the manifest instead of a .uplugin.
+	FAB_LOGF_ERROR("Not downloading project %ls: project downloads are not implemented yet.", *AssetID);
+	DownloadStats.bIsSuccess = false;
+	DownloadStats.Error = TEXT("Project downloads are not implemented yet.");
+	OnDownloadCompleteDelegate.Broadcast(this, DownloadStats);
+}
+
 FString FFabDownloadRequest::GetFilenameFromURL(const FString& URL)
 {
 	int32 SlashIndex = -1;
@@ -539,6 +585,10 @@ void FFabDownloadRequest::StartDownload()
 	{
 		ExecuteBuildPatchInstallRequest();
 	}
+	else if (DownloadType == EFabDownloadType::BuildPatchProjectRequest)
+	{
+		ExecuteBuildPatchProjectRequest();
+	}
 }
 
 void FFabDownloadRequest::ExecuteRequest()
@@ -567,6 +617,19 @@ void FFabDownloadRequest::Cancel()
 	{
 		bPendingCancel = true;
 	}
+}
+
+bool FFabDownloadRequest::Pause()
+{
+	// TODO: The BuildPatchServices helper library exports no pause. Cancel the installer, keep its staging, and set
+	// bIsPaused so that its completion does not complete this request.
+	return false;
+}
+
+bool FFabDownloadRequest::Resume()
+{
+	// TODO: Create a new installer from ManifestData with the same staging directory, and clear bIsPaused.
+	return false;
 }
 
 int32 FFabDownloadQueue::DownloadQueueLimit = 2;

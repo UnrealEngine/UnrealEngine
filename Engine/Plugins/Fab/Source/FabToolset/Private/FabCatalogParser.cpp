@@ -2,6 +2,7 @@
 
 #include "FabCatalogParser.h"
 
+#include "Algo/AnyOf.h"
 #include "Dom/JsonObject.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "Misc/Paths.h"
@@ -264,10 +265,19 @@ namespace
 
 		const TSharedRef<FJsonObject> PriceRef = PriceJson.ToSharedRef();
 
+		// A priceInfo without a price is one Fab could not price, as a null priceInfo is. Read as 0, it
+		// would quote a paid license as costing nothing.
+		const TOptional<double> Amount = GetOptionalNumberField<double>(PriceRef, TEXT("price"));
+		if (!Amount.IsSet())
+		{
+			return {};
+		}
+
 		FFabLicensePrice Price;
 		Price.CurrencyCode = GetStringField(PriceRef, TEXT("currencyCode"));
-		Price.Price = GetNumberField(PriceRef, TEXT("price"));
-		Price.DiscountedPrice = GetNumberField(PriceRef, TEXT("discountedPrice"));
+		Price.Price = Amount.GetValue();
+		// An unreported discountedPrice is no discount. Read as 0, it would make a priced license limited-time free.
+		Price.DiscountedPrice = GetOptionalNumberField<double>(PriceRef, TEXT("discountedPrice")).Get(Price.Price);
 		Price.DiscountPercentage = GetOptionalNumberField<int32>(PriceRef, TEXT("discountPercentage"));
 		Price.EffectiveDiscountPercentage = GetOptionalNumberField<int32>(PriceRef, TEXT("effectiveDiscountPercentage"));
 		Price.LowestPriorPrice = GetOptionalNumberField<double>(PriceRef, TEXT("lowestPriorPrice"));
@@ -328,32 +338,43 @@ namespace
 	}
 
 	/**
-	 * Whether the seller is Quixel Megascans. Matched on the seller's uid, which Fab assigns, rather
-	 * than on the display name, which the seller can change. Not on sellerId, which listing detail
-	 * leaves out - and detail is what install_fab_listing asks. Each environment has its own
-	 * Megascans seller, and both uids are matched in either.
+	 * Whether the seller is Quixel Megascans, or unset when the answer names neither the seller's sellerId
+	 * nor its uid - a missing or null seller, or one with neither - and so says nothing either way. Matched
+	 * on those ids, which Fab assigns, rather than on the display name, which the seller can change.
+	 * Both, because the routes differ: search and detail name the sellerId since EMP-23451 and EMP-23473
+	 * dropped the uid, and the library and older deployments name the uid. Each environment has its own
+	 * Megascans seller, and every id is matched in either.
 	 *
-	 * shortcut: the uids are held here because Fab reports no Megascans flag; replace this with that
+	 * shortcut: the ids are held here because Fab reports no Megascans flag; replace this with that
 	 * flag once the /p/agents routes report one.
 	 */
-	bool IsQuixelSeller(const TSharedRef<FJsonObject>& Json)
+	TOptional<bool> ParseQuixelSeller(const TSharedRef<FJsonObject>& Json)
 	{
+		static const TCHAR* const QuixelSellerIds[] =
+		{
+			TEXT("o-cbf5bbfdb340d6a839b5520cb31328"), // Prod
+			TEXT("o-fq2rrm72x6f3ctxv8t8uzeehxd4rwr"), // Gamedev
+		};
+
 		static const TCHAR* const QuixelSellerUids[] =
 		{
 			TEXT("45ea3429-f62c-4f17-aa15-5bb9dfcd0079"), // Prod
 			TEXT("6abb6089-208e-459d-884f-33a5e495f9dc"), // Gamedev
 		};
 
+		const FString SellerId = ParseSellerField(Json, TEXT("sellerId"));
 		const FString SellerUid = ParseSellerField(Json, TEXT("uid"));
-		for (const TCHAR* QuixelSellerUid : QuixelSellerUids)
+		if (SellerId.IsEmpty() && SellerUid.IsEmpty())
 		{
-			if (SellerUid.Equals(QuixelSellerUid, ESearchCase::CaseSensitive))
-			{
-				return true;
-			}
+			return {};
 		}
 
-		return false;
+		const auto IsAnyOf = [](const FString& Value, TArrayView<const TCHAR* const> Known)
+		{
+			return !Value.IsEmpty() && Algo::AnyOf(Known, [&Value](const TCHAR* Id) { return Value.Equals(Id, ESearchCase::CaseSensitive); });
+		};
+
+		return IsAnyOf(SellerId, QuixelSellerIds) || IsAnyOf(SellerUid, QuixelSellerUids);
 	}
 
 	FString ParseCategoryName(const TSharedRef<FJsonObject>& Json)
@@ -534,19 +555,21 @@ FFabCatalogAssetFormat FabCatalogParser::ParseAssetFormat(const TSharedRef<FJson
 		Format.Name = GetStringField(FormatType.ToSharedRef(), TEXT("name"));
 	}
 
-	// Absent on listing detail, which reports which formats exist but not what they support. An
-	// empty engine-version list here is therefore ordinary and does not mean the format is
-	// incompatible with anything.
+	// Absent or null on older deployments of listing detail, which report which formats exist but not
+	// what they support. An empty engine-version or platform list here is therefore ordinary and does
+	// not mean the format is incompatible with anything.
 	if (const TSharedPtr<FJsonObject> Specs = GetObjectField(FormatJson, TEXT("technicalSpecs")))
 	{
 		const TSharedRef<FJsonObject> SpecsRef = Specs.ToSharedRef();
 
 		// Only the two formats that build per engine version have a list, each under its own key.
 		// Read for any other format, an Unreal key in its specs would make an exchange file look
-		// tied to an engine version when it is not.
+		// tied to an engine version when it is not. The target platforms are the Unreal format's
+		// own key too, for the same reason.
 		if (Format.IsUnrealEngine())
 		{
 			Format.EngineVersions = GetStringArrayField(SpecsRef, TEXT("unrealEngineEngineVersions"));
+			Format.TargetPlatforms = GetStringArrayField(SpecsRef, TEXT("unrealEngineTargetPlatforms"));
 		}
 		else if (Format.Code == TEXT("metahuman"))
 		{
@@ -598,7 +621,10 @@ FFabCatalogListing FabCatalogParser::ParseListing(const TSharedRef<FJsonObject>&
 	Listing.bIsFree = GetBoolField(ListingJson, TEXT("isFree"));
 	Listing.bIsMature = GetBoolField(ListingJson, TEXT("isMature"));
 	Listing.bIsDiscounted = GetBoolField(ListingJson, TEXT("isDiscounted"));
-	Listing.bIsQuixel = IsQuixelSeller(ListingJson);
+
+	const TOptional<bool> QuixelSeller = ParseQuixelSeller(ListingJson);
+	Listing.bHasSellerIdentity = QuixelSeller.IsSet();
+	Listing.bIsQuixel = QuixelSeller.Get(false);
 
 	ParseRatings(ListingJson, Listing.AverageRating, Listing.RatingCount);
 	Listing.Licenses = ParseLicenses(ListingJson);
@@ -671,7 +697,10 @@ bool FabCatalogParser::ParseListingDetail(const FString& ResponseJson, FFabListi
 	OutDetail.bIsMature = GetBoolField(JsonRef, TEXT("isMature"));
 	OutDetail.bIsAiForbidden = GetBoolField(JsonRef, TEXT("isAiForbidden"));
 	OutDetail.bIsAiGenerated = GetBoolField(JsonRef, TEXT("isAiGenerated"));
-	OutDetail.bIsQuixel = IsQuixelSeller(JsonRef);
+
+	const TOptional<bool> QuixelSeller = ParseQuixelSeller(JsonRef);
+	OutDetail.bHasSellerIdentity = QuixelSeller.IsSet();
+	OutDetail.bIsQuixel = QuixelSeller.Get(false);
 
 	if (const FFabListingLicense* LimitedTimeFree = FindLimitedTimeFreeLicense(OutDetail.Licenses))
 	{
@@ -684,7 +713,10 @@ bool FabCatalogParser::ParseListingDetail(const FString& ResponseJson, FFabListi
 	OutDetail.FabUrl = GetStringField(JsonRef, TEXT("fabUrl"));
 	OutDetail.Thumbnails = ParseThumbnails(JsonRef);
 
-	for (const FFabCatalogAssetFormat& Format : ParseAssetFormats(JsonRef))
+	// Kept whole, technicalSpecs and all, where the route reports them. The codes alone are kept as
+	// well, for the callers that read only those.
+	OutDetail.AssetFormats = ParseAssetFormats(JsonRef);
+	for (const FFabCatalogAssetFormat& Format : OutDetail.AssetFormats)
 	{
 		if (!Format.Code.IsEmpty())
 		{
@@ -717,6 +749,8 @@ bool FabCatalogParser::ParseOwnedListingPage(const FString& ResponseJson, FFabOw
 		FFabOwnedListing Owned;
 		Owned.Source = GetStringField(EntryRef, TEXT("source"));
 		Owned.CreatedAt = GetStringField(EntryRef, TEXT("createdAt"));
+		// On the entry, unlike a search result's: the nested listing carries none.
+		Owned.FabUrl = GetStringField(EntryRef, TEXT("fabUrl"));
 		Owned.bCanRequestDownloadUrl = GetBoolField(EntryRef, TEXT("canRequestDownloadUrl"));
 
 		// Slugs rather than names, because the license filter matches on slugs. Both levels may be null.
@@ -751,12 +785,48 @@ bool FabCatalogParser::ParseOwnedListingPage(const FString& ResponseJson, FFabOw
 		Owned.SellerName = MoveTemp(Listing.SellerName);
 		Owned.SellerId = MoveTemp(Listing.SellerId);
 		Owned.bIsQuixel = Listing.bIsQuixel;
+		Owned.bHasSellerIdentity = Listing.bHasSellerIdentity;
 		Owned.Thumbnails = MoveTemp(Listing.Thumbnails);
 		Owned.AssetFormats = MoveTemp(Listing.AssetFormats);
 
 		if (!Owned.ListingUid.IsEmpty())
 		{
 			OutPage.Listings.Add(MoveTemp(Owned));
+		}
+	}
+
+	OutPage.NextCursor = ParseNextCursor(Envelope.ToSharedRef());
+	return true;
+}
+
+bool FabCatalogParser::ParseSellerPage(const FString& ResponseJson, FFabSellerPage& OutPage, FString& OutError)
+{
+	TSharedPtr<FJsonObject> Envelope;
+	const TArray<TSharedPtr<FJsonValue>>* Results = nullptr;
+	if (!ParseEnvelope(ResponseJson, Envelope, Results, OutError))
+	{
+		return false;
+	}
+
+	for (const TSharedPtr<FJsonValue>& Element : *Results)
+	{
+		const TSharedPtr<FJsonObject>* SellerJson = nullptr;
+		if (!Element.IsValid() || !Element->TryGetObject(SellerJson) || SellerJson == nullptr)
+		{
+			continue;
+		}
+
+		const TSharedRef<FJsonObject> SellerRef = (*SellerJson).ToSharedRef();
+
+		FFabSeller Seller;
+		Seller.SellerId = GetStringField(SellerRef, TEXT("sellerId"));
+		Seller.SellerName = GetStringField(SellerRef, TEXT("sellerName"));
+		Seller.TraderStatus = GetStringField(SellerRef, TEXT("traderStatus"));
+		Seller.ProfileUrl = GetStringField(SellerRef, TEXT("profileUrl"));
+
+		if (!Seller.SellerId.IsEmpty())
+		{
+			OutPage.Sellers.Add(MoveTemp(Seller));
 		}
 	}
 
@@ -878,9 +948,27 @@ FString FabCatalogParser::ParseErrorDetail(const FString& ResponseJson)
 
 FString FabCatalogParser::ParseEulaRefusal(const FString& ResponseJson)
 {
-	// shortcut: the refusal carries no error code, so it is told apart by its detail naming an EULA; key on a code if Fab adds one.
+	// shortcut: the refusal carries no error code, so it is told apart by its detail naming a license agreement; key on a code if Fab adds one.
+	// The names only, never "license" alone: a refusal for a license the account lacks names a license too.
 	const FString Detail = ParseErrorDetail(ResponseJson);
-	return Detail.Contains(TEXT("EULA"), ESearchCase::CaseSensitive) ? Detail : FString();
+	const bool bNamesAgreement =
+		Detail.Contains(TEXT("EULA"), ESearchCase::CaseSensitive)
+		|| Detail.Contains(TEXT("End User License Agreement"), ESearchCase::IgnoreCase)
+		|| Detail.Contains(TEXT("Epic Content License Agreement"), ESearchCase::IgnoreCase);
+
+	return bNamesAgreement ? Detail : FString();
+}
+
+FString FabCatalogParser::ParseRegionRefusal(const FString& ResponseJson)
+{
+	// shortcut: the refusal carries no error code, so it is told apart by its detail's wording; key on a code if Fab adds one.
+	// Fab's two phrases only, never "region" alone: another refusal, or a listing's name in one, can say region too.
+	const FString Detail = ParseErrorDetail(ResponseJson);
+	const bool bIsRegionRefusal =
+		Detail.Contains(TEXT("in your region"), ESearchCase::IgnoreCase)
+		|| Detail.Contains(TEXT("region restrictions"), ESearchCase::IgnoreCase);
+
+	return bIsRegionRefusal ? Detail : FString();
 }
 
 bool FabCatalogParser::IsEndpointDisabled(const FString& ResponseJson)

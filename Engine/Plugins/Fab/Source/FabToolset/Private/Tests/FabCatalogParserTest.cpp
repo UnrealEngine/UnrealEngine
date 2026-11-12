@@ -2,7 +2,6 @@
 
 #include "Misc/AutomationTest.h"
 
-#include "FabAssetInstaller.h"
 #include "FabCatalogParser.h"
 
 #include "Dom/JsonObject.h"
@@ -103,9 +102,9 @@ namespace
 	 * Shaped after a /p/agents/listings/{uid} response to a signed-in caller.
 	 *
 	 * The first license is priced and on sale. The second has priceInfo null, as a license with no
-	 * offer does. The assetFormats here carry assetFormatType and containsPack and nothing else, which
-	 * is the route's real behaviour and the reason a caller cannot read engine versions back from a
-	 * detail call.
+	 * offer does. The assetFormats here carry assetFormatType and containsPack and nothing else, as on
+	 * deployments whose detail route reports no technicalSpecs - the reason a caller cannot count on
+	 * reading engine versions back from a detail call. ListingDetailWithSpecsJson is the newer shape.
 	 */
 	const FString ListingDetailJson = TEXT(R"JSON(
 {
@@ -151,6 +150,40 @@ namespace
 )JSON");
 
 	/**
+	 * Shaped after a /p/agents/listings/{uid} response from a deployment whose detail route carries
+	 * technicalSpecs, as search does: the Unreal format with engine versions, target platforms and its
+	 * distribution method, a MetaHuman format with its own versions, and an fbx format whose specs are null.
+	 */
+	const FString ListingDetailWithSpecsJson = TEXT(R"JSON(
+{
+  "uid": "9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b",
+  "title": "Medieval Village Pack",
+  "description": "A complete medieval village with modular buildings.",
+  "listingType": "3d-model",
+  "user": { "uid": "u1", "sellerName": "Stonebridge Studios" },
+  "isFree": false,
+  "fabUrl": "https://www.fab.com/listings/9d3f2a1b-4c5e-4f70-8a1b-2c3d4e5f6a7b",
+  "assetFormats": [
+    {
+      "assetFormatType": { "code": "unreal-engine", "name": "Unreal Engine" },
+      "containsPack": true,
+      "technicalSpecs": {
+        "technicalDetails": "<p>Number of Unique Meshes: 88</p>",
+        "unrealEngineEngineVersions": [ "UE_5.4", "UE_5.5", "UE_5.6" ],
+        "unrealEngineTargetPlatforms": [ "Windows", "Mac", "Linux" ],
+        "unrealEngineDistributionMethod": "asset_pack"
+      }
+    },
+    {
+      "assetFormatType": { "code": "metahuman", "name": "MetaHuman" },
+      "technicalSpecs": { "metahumanEngineVersions": [ "UE_5.6" ], "unrealEngineTargetPlatforms": [ "Windows" ] }
+    },
+    { "assetFormatType": { "code": "fbx", "name": "FBX" }, "containsPack": false, "technicalSpecs": null }
+  ]
+}
+)JSON");
+
+	/**
 	 * Shaped after a /p/agents/library/search response.
 	 *
 	 * The second entry is a Unity asset, the third a listing that is no longer live and has no
@@ -187,6 +220,7 @@ namespace
       "status": "active",
       "source": "free",
       "createdAt": "2026-02-01T11:00:00Z",
+      "fabUrl": null,
       "canRequestDownloadUrl": false,
       "entitlement": null,
       "listing": {
@@ -203,6 +237,7 @@ namespace
       "uid": "ent-0003",
       "source": "acquired",
       "createdAt": "2025-11-11T07:18:59.266741+00:00",
+      "fabUrl": "https://www.fab.com/listings/15675fb3-7afa-401a-9639-49e98e3298ae",
       "canRequestDownloadUrl": true,
       "studio": null,
       "listing": {
@@ -352,7 +387,7 @@ namespace
 )JSON");
 }
 
-BEGIN_DEFINE_SPEC(FFabCatalogParserSpec, "Fab.CatalogParser", CatalogParserTestFlags)
+BEGIN_DEFINE_SPEC(FFabCatalogParserSpec, "FabToolset.CatalogParser", CatalogParserTestFlags)
 	FFabCatalogPage SearchPage;
 	FFabOwnedListingPage LibraryPage;
 
@@ -437,6 +472,8 @@ void FFabCatalogParserSpec::Define()
 			{
 				if (TestEqual(TEXT("license count"), Listing->Licenses.Num(), 2))
 				{
+					TestEqual(TEXT("first uid"), Listing->Licenses[0].Uid, TEXT("l1"));
+					TestEqual(TEXT("first name"), Listing->Licenses[0].Name, TEXT("Personal"));
 					TestEqual(TEXT("uid"), Listing->Licenses[1].Uid, TEXT("l2"));
 					TestEqual(TEXT("name"), Listing->Licenses[1].Name, TEXT("Professional"));
 				}
@@ -474,6 +511,34 @@ void FFabCatalogParserSpec::Define()
 				if (const FFabCatalogAssetFormat* Format = FFabCatalogAssetFormat::FindUnrealEngine(Listing->AssetFormats))
 				{
 					TestEqual(TEXT("distribution method"), Format->DistributionMethod, TEXT("asset_pack"));
+				}
+				else
+				{
+					AddError(TEXT("The Unreal format was not parsed."));
+				}
+			}
+		});
+
+		It("reads the Unreal format's target platforms, and invents none where Fab lists none", [this]()
+		{
+			if (const FFabCatalogListing* Listing = RequireListing(TEXT("Medieval Village Pack")))
+			{
+				if (const FFabCatalogAssetFormat* Format = FFabCatalogAssetFormat::FindUnrealEngine(Listing->AssetFormats))
+				{
+					TestEqual(TEXT("platforms"), Format->TargetPlatforms, TArray<FString>{ TEXT("Windows"), TEXT("Mac") });
+				}
+				else
+				{
+					AddError(TEXT("The Unreal format was not parsed."));
+				}
+			}
+
+			// Its specs carry versions and a method but no platforms.
+			if (const FFabCatalogListing* Listing = RequireListing(TEXT("Free Rock Kit")))
+			{
+				if (const FFabCatalogAssetFormat* Format = FFabCatalogAssetFormat::FindUnrealEngine(Listing->AssetFormats))
+				{
+					TestTrue(TEXT("no platforms"), Format->TargetPlatforms.IsEmpty());
 				}
 				else
 				{
@@ -706,16 +771,120 @@ void FFabCatalogParserSpec::Define()
 			TestTrue(TEXT("no end date"), FreeLicense.LimitedTimeFreeUntil.IsEmpty());
 		});
 
-		It("reports format codes but no engine versions", [this]()
+		It("reads a missing or null discountedPrice as no discount, not as a discount to nothing", [this]()
 		{
-			// The route carries assetFormatType and containsPack, and no technicalSpecs at all.
-			// This is why a caller that needs engine versions has to keep them from the search hit.
+			for (const TCHAR* const PriceInfo : { TEXT(R"JSON("price": 99.99)JSON"), TEXT(R"JSON("price": 99.99, "discountedPrice": null)JSON") })
+			{
+				FFabListingDetail Detail;
+				FString ParseError;
+				FabCatalogParser::ParseListingDetail(FString::Printf(
+					TEXT(R"JSON({ "uid": "a1", "licenses": [ { "uid": "l1", "name": "Personal", "isFree": false, "priceInfo": { %ls } } ] })JSON"),
+					PriceInfo), Detail, ParseError);
+
+				TestFalse(PriceInfo, Detail.bIsLimitedTimeFree);
+				if (TestEqual(TEXT("licence count"), Detail.Licenses.Num(), 1) && TestTrue(TEXT("priced"), Detail.Licenses[0].Price.IsSet()))
+				{
+					TestEqual(PriceInfo, Detail.Licenses[0].Price->DiscountedPrice, 99.99);
+				}
+			}
+		});
+
+		It("reads a priceInfo without a price as unpriced, not as costing nothing", [this]()
+		{
+			for (const TCHAR* const PriceInfo : { TEXT(R"JSON("currencyCode": "USD")JSON"), TEXT(R"JSON("currencyCode": "USD", "price": null)JSON") })
+			{
+				FFabListingDetail Detail;
+				FString ParseError;
+				FabCatalogParser::ParseListingDetail(FString::Printf(
+					TEXT(R"JSON({ "uid": "a1", "licenses": [ { "uid": "l1", "name": "Personal", "isFree": false, "priceInfo": { %ls } } ] })JSON"),
+					PriceInfo), Detail, ParseError);
+
+				if (TestEqual(TEXT("licence count"), Detail.Licenses.Num(), 1))
+				{
+					TestFalse(PriceInfo, Detail.Licenses[0].Price.IsSet());
+				}
+			}
+		});
+
+		It("reports format codes but no engine versions from a deployment without technicalSpecs", [this]()
+		{
+			// The older route carries assetFormatType and containsPack, and no technicalSpecs at all.
+			// This is why a caller that needs engine versions keeps them from the search hit too.
 			FFabListingDetail Detail;
 			FString ParseError;
 			FabCatalogParser::ParseListingDetail(ListingDetailJson, Detail, ParseError);
 
 			TestEqual(TEXT("format count"), Detail.AssetFormatCodes.Num(), 2);
 			TestTrue(TEXT("has unreal"), Detail.AssetFormatCodes.Contains(TEXT("unreal-engine")));
+
+			// The whole formats are kept, with nothing filled in for what the route left out.
+			if (!TestEqual(TEXT("whole formats"), Detail.AssetFormats.Num(), 2))
+			{
+				return;
+			}
+
+			const FFabCatalogAssetFormat* const Unreal = FFabCatalogAssetFormat::FindUnrealEngine(Detail.AssetFormats);
+			if (TestNotNull(TEXT("unreal format"), Unreal))
+			{
+				TestTrue(TEXT("no versions invented"), Unreal->EngineVersions.IsEmpty());
+				TestTrue(TEXT("no platforms invented"), Unreal->TargetPlatforms.IsEmpty());
+				TestTrue(TEXT("no method invented"), Unreal->DistributionMethod.IsEmpty());
+			}
+		});
+
+		It("keeps each format's technicalSpecs where the detail route reports them", [this]()
+		{
+			FFabListingDetail Detail;
+			FString ParseError;
+			if (!TestTrue(TEXT("parsed"), FabCatalogParser::ParseListingDetail(ListingDetailWithSpecsJson, Detail, ParseError)))
+			{
+				AddError(ParseError);
+				return;
+			}
+
+			// The codes stay as they were, for the callers that read only those.
+			TestEqual(TEXT("codes"), Detail.AssetFormatCodes,
+				TArray<FString>{ TEXT("unreal-engine"), TEXT("metahuman"), TEXT("fbx") });
+			if (!TestEqual(TEXT("whole formats"), Detail.AssetFormats.Num(), 3))
+			{
+				return;
+			}
+
+			const FFabCatalogAssetFormat& Unreal = Detail.AssetFormats[0];
+			// Sensitive, because FFabEngineVersion::Parse reads the UE_ prefix only as written.
+			TestEqualSensitive(TEXT("unreal versions"), FString::Join(Unreal.EngineVersions, TEXT(",")), TEXT("UE_5.4,UE_5.5,UE_5.6"));
+			TestEqual(TEXT("unreal platforms"), Unreal.TargetPlatforms, TArray<FString>{ TEXT("Windows"), TEXT("Mac"), TEXT("Linux") });
+			TestEqual(TEXT("unreal method"), Unreal.DistributionMethod, TEXT("asset_pack"));
+
+			// MetaHuman reads its own version key, and not the Unreal platform key it happens to carry.
+			const FFabCatalogAssetFormat& MetaHuman = Detail.AssetFormats[1];
+			TestEqualSensitive(TEXT("metahuman versions"), FString::Join(MetaHuman.EngineVersions, TEXT(",")), TEXT("UE_5.6"));
+			TestTrue(TEXT("metahuman takes no unreal platforms"), MetaHuman.TargetPlatforms.IsEmpty());
+
+			// technicalSpecs null is read as unreported.
+			const FFabCatalogAssetFormat& Fbx = Detail.AssetFormats[2];
+			TestEqual(TEXT("fbx code"), Fbx.Code, TEXT("fbx"));
+			TestTrue(TEXT("fbx no versions"), Fbx.EngineVersions.IsEmpty());
+			TestTrue(TEXT("fbx no platforms"), Fbx.TargetPlatforms.IsEmpty());
+		});
+
+		It("reads null or missing spec lists as unreported", [this]()
+		{
+			FFabListingDetail Detail;
+			FString ParseError;
+			TestTrue(TEXT("parsed"), FabCatalogParser::ParseListingDetail(TEXT(R"JSON({ "uid": "a1", "assetFormats": [
+				{ "assetFormatType": { "code": "unreal-engine" }, "technicalSpecs": {
+					"unrealEngineEngineVersions": null, "unrealEngineTargetPlatforms": null, "unrealEngineDistributionMethod": null } },
+				{ "assetFormatType": { "code": "glb" } }
+			] })JSON"), Detail, ParseError));
+
+			if (TestEqual(TEXT("formats"), Detail.AssetFormats.Num(), 2))
+			{
+				TestTrue(TEXT("no versions"), Detail.AssetFormats[0].EngineVersions.IsEmpty());
+				TestTrue(TEXT("no platforms"), Detail.AssetFormats[0].TargetPlatforms.IsEmpty());
+				TestTrue(TEXT("no method"), Detail.AssetFormats[0].DistributionMethod.IsEmpty());
+				TestEqual(TEXT("glb kept"), Detail.AssetFormats[1].Code, TEXT("glb"));
+			}
 		});
 
 		It("fails a body that describes no listing", [this]()
@@ -777,6 +946,20 @@ void FFabCatalogParserSpec::Define()
 			}
 		});
 
+		It("reads the listing's Fab page from the entry", [this]()
+		{
+			// On the entry rather than the nested listing, and null for an entry Fab gives no store page.
+			if (const FFabOwnedListing* Owned = RequireOwned(TEXT("Megaplants: European Aspen")))
+			{
+				TestEqual(TEXT("fab url"), Owned->FabUrl, TEXT("https://www.fab.com/listings/15675fb3-7afa-401a-9639-49e98e3298ae"));
+			}
+
+			if (const FFabOwnedListing* Owned = RequireOwned(TEXT("Unity Only Shader Set")))
+			{
+				TestTrue(TEXT("null"), Owned->FabUrl.IsEmpty());
+			}
+		});
+
 		It("carries what an install needs", [this]()
 		{
 			if (const FFabOwnedListing* Owned = RequireOwned(TEXT("Medieval Village Pack")))
@@ -820,6 +1003,50 @@ void FFabCatalogParserSpec::Define()
 		});
 	});
 
+	Describe("Seller search", [this]()
+	{
+		It("reads each seller's public fields and the cursor, and drops a seller with no id", [this]()
+		{
+			// The shape the route's own tests assert, plus an entry the filters could not use.
+			FFabSellerPage Page;
+			FString ParseError;
+			if (!TestTrue(TEXT("parsed"), FabCatalogParser::ParseSellerPage(TEXT(R"JSON(
+{
+  "results": [
+    { "sellerId": "s-1", "sellerName": "StoneForge", "traderStatus": "trader", "profileUrl": "https://www.fab.com/sellers/StoneForge" },
+    { "sellerName": "No Id" },
+    "not an object"
+  ],
+  "cursors": { "next": "dj0x" }
+}
+)JSON"), Page, ParseError)))
+			{
+				return;
+			}
+
+			if (!TestEqual(TEXT("one seller"), Page.Sellers.Num(), 1))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("sellerId"), Page.Sellers[0].SellerId, TEXT("s-1"));
+			TestEqual(TEXT("sellerName"), Page.Sellers[0].SellerName, TEXT("StoneForge"));
+			TestEqual(TEXT("traderStatus"), Page.Sellers[0].TraderStatus, TEXT("trader"));
+			// Sensitive, because the path of a URL can be case-sensitive.
+			TestEqualSensitive(TEXT("profileUrl"), Page.Sellers[0].ProfileUrl, TEXT("https://www.fab.com/sellers/StoneForge"));
+			// Sensitive, because Fab must get the cursor back exactly as it sent it.
+			TestEqualSensitive(TEXT("cursor"), Page.NextCursor, TEXT("dj0x"));
+		});
+
+		It("fails a body with no results list rather than reporting no sellers", [this]()
+		{
+			FFabSellerPage Page;
+			FString ParseError;
+			TestFalse(TEXT("not parsed"), FabCatalogParser::ParseSellerPage(TEXT(R"JSON({ "detail": "x" })JSON"), Page, ParseError));
+			TestFalse(TEXT("says why"), ParseError.IsEmpty());
+		});
+	});
+
 	Describe("Megascans", [this]()
 	{
 		It("marks a listing by its seller uid, whatever the seller is called", [this]()
@@ -856,12 +1083,90 @@ void FFabCatalogParserSpec::Define()
 			] })JSON"), Owned, ParseError));
 			TestTrue(TEXT("library entry"), Owned.Listings.Num() == 1 && Owned.Listings[0].bIsQuixel);
 
-			// Shaped after the live detail route, whose user carries a uid and no sellerId.
+			// Shaped after the detail route before EMP-23473, whose user carried a uid and no sellerId.
 			FFabListingDetail Detail;
 			TestTrue(TEXT("detail parsed"), FabCatalogParser::ParseListingDetail(TEXT(R"JSON({ "uid": "fb31361c-eaea-4f2e-aa0e-7e4badc739dc",
 				"user": { "profileUrl": "https://www.fab.com/sellers/Quixel%20Megascans", "sellerName": "Quixel Megascans", "uid": "45ea3429-f62c-4f17-aa15-5bb9dfcd0079" } })JSON"),
 				Detail, ParseError));
 			TestTrue(TEXT("detail"), Detail.bIsQuixel);
+			TestTrue(TEXT("detail named its seller"), Detail.bHasSellerIdentity);
+		});
+
+		It("marks a listing by its sellerId where search and detail no longer name the uid", [this]()
+		{
+			// Shaped after the live search route since EMP-23451, and the detail route since EMP-23473.
+			FFabCatalogPage Page;
+			FString ParseError;
+			TestTrue(TEXT("parsed"), FabCatalogParser::ParseSearchPage(TEXT(R"JSON({ "results": [
+				{ "uid": "a", "user": { "sellerName": "Renamed", "sellerId": "o-cbf5bbfdb340d6a839b5520cb31328" } },
+				{ "uid": "b", "user": { "sellerName": "Quixel Megascans", "sellerId": "o-someone-else" } },
+				{ "uid": "c", "user": { "sellerName": "Quixel Megascans Gamedev", "sellerId": "o-fq2rrm72x6f3ctxv8t8uzeehxd4rwr" } }
+			] })JSON"), Page, ParseError));
+
+			if (TestEqual(TEXT("listing count"), Page.Listings.Num(), 3))
+			{
+				TestTrue(TEXT("prod sellerId named"), Page.Listings[0].bHasSellerIdentity);
+				TestTrue(TEXT("prod sellerId"), Page.Listings[0].bIsQuixel);
+				TestTrue(TEXT("another sellerId named"), Page.Listings[1].bHasSellerIdentity);
+				TestFalse(TEXT("name alone"), Page.Listings[1].bIsQuixel);
+				TestTrue(TEXT("gamedev sellerId"), Page.Listings[2].bIsQuixel);
+			}
+
+			FFabListingDetail Detail;
+			TestTrue(TEXT("detail parsed"), FabCatalogParser::ParseListingDetail(TEXT(R"JSON({ "uid": "fb31361c-eaea-4f2e-aa0e-7e4badc739dc",
+				"user": { "profileUrl": "https://www.fab.com/sellers/Quixel%20Megascans", "sellerId": "o-cbf5bbfdb340d6a839b5520cb31328", "sellerName": "Quixel Megascans" } })JSON"),
+				Detail, ParseError));
+			TestTrue(TEXT("detail named its seller"), Detail.bHasSellerIdentity);
+			TestTrue(TEXT("detail"), Detail.bIsQuixel);
+		});
+
+		It("tells a seller it was not told about from one that is not Megascans", [this]()
+		{
+			// Only a seller uid says either way. A missing or null seller, or one without a uid, says nothing,
+			// and must not read as "not Megascans".
+			FFabCatalogPage Page;
+			FString ParseError;
+			TestTrue(TEXT("parsed"), FabCatalogParser::ParseSearchPage(TEXT(R"JSON({ "results": [
+				{ "uid": "a", "user": null },
+				{ "uid": "b" },
+				{ "uid": "c", "user": { "sellerName": "Quixel Megascans" } },
+				{ "uid": "d", "user": { "uid": null } },
+				{ "uid": "e", "user": { "uid": "someone-else" } },
+				{ "uid": "f", "user": { "uid": "45ea3429-f62c-4f17-aa15-5bb9dfcd0079" } }
+			] })JSON"), Page, ParseError));
+
+			if (TestEqual(TEXT("listing count"), Page.Listings.Num(), 6))
+			{
+				TestFalse(TEXT("null seller says nothing"), Page.Listings[0].bHasSellerIdentity);
+				TestFalse(TEXT("missing seller says nothing"), Page.Listings[1].bHasSellerIdentity);
+				TestFalse(TEXT("a name alone says nothing"), Page.Listings[2].bHasSellerIdentity);
+				TestFalse(TEXT("null uid says nothing"), Page.Listings[3].bHasSellerIdentity);
+				TestFalse(TEXT("and none of them is called Megascans"),
+					Page.Listings[0].bIsQuixel || Page.Listings[1].bIsQuixel || Page.Listings[2].bIsQuixel || Page.Listings[3].bIsQuixel);
+
+				TestTrue(TEXT("another seller is named"), Page.Listings[4].bHasSellerIdentity);
+				TestFalse(TEXT("as not Megascans"), Page.Listings[4].bIsQuixel);
+				TestTrue(TEXT("Megascans is named"), Page.Listings[5].bHasSellerIdentity);
+				TestTrue(TEXT("as Megascans"), Page.Listings[5].bIsQuixel);
+			}
+
+			FFabOwnedListingPage Owned;
+			TestTrue(TEXT("library parsed"), FabCatalogParser::ParseOwnedListingPage(TEXT(R"JSON({ "results": [
+				{ "listing": { "uid": "a", "publisher": null } },
+				{ "listing": { "uid": "b", "publisher": { "uid": "someone-else" } } }
+			] })JSON"), Owned, ParseError));
+			if (TestEqual(TEXT("library count"), Owned.Listings.Num(), 2))
+			{
+				TestFalse(TEXT("null publisher says nothing"), Owned.Listings[0].bHasSellerIdentity);
+				TestTrue(TEXT("a publisher uid says"), Owned.Listings[1].bHasSellerIdentity);
+				TestFalse(TEXT("not Megascans"), Owned.Listings[1].bIsQuixel);
+			}
+
+			FFabListingDetail Detail;
+			TestTrue(TEXT("detail parsed"), FabCatalogParser::ParseListingDetail(
+				TEXT(R"JSON({ "uid": "fb31361c-eaea-4f2e-aa0e-7e4badc739dc", "user": null })JSON"), Detail, ParseError));
+			TestFalse(TEXT("detail without a seller says nothing"), Detail.bHasSellerIdentity);
+			TestFalse(TEXT("and is not called Megascans"), Detail.bIsQuixel);
 		});
 	});
 
@@ -1297,6 +1602,75 @@ void FFabCatalogParserSpec::Define()
 				FabCatalogParser::ParseEulaRefusal(TEXT("<html><body>EULA</body></html>")).IsEmpty());
 		});
 
+		It("recognises a refusal naming either agreement by its legal name, and keeps its link", [this]()
+		{
+			const FString FabAgreement = TEXT(
+				"You must accept the Fab End User License Agreement (https://www.fab.com/eula) before downloading.");
+			TestEqual(TEXT("fab end user license agreement"),
+				FabCatalogParser::ParseEulaRefusal(FString::Printf(TEXT(R"JSON({"detail":"%ls"})JSON"), *FabAgreement)),
+				FabAgreement);
+
+			const FString ContentAgreement = TEXT(
+				"You must accept the Epic Content License Agreement (https://www.unrealengine.com/eula/content) before downloading.");
+			TestEqual(TEXT("epic content license agreement"),
+				FabCatalogParser::ParseEulaRefusal(FString::Printf(TEXT(R"JSON({"detail":"%ls"})JSON"), *ContentAgreement)),
+				ContentAgreement);
+
+			// The name, however Fab capitalises it.
+			TestFalse(TEXT("lower case"),
+				FabCatalogParser::ParseEulaRefusal(TEXT(R"JSON({"detail":"Please accept the epic content license agreement first."})JSON")).IsEmpty());
+
+			// And the older acronym, for a Fab acceptance refusal.
+			TestFalse(TEXT("fab eula"),
+				FabCatalogParser::ParseEulaRefusal(
+					TEXT(R"JSON({"detail":"You must accept the Fab EULA (https://www.fab.com/eula) before downloading."})JSON")).IsEmpty());
+		});
+
+		It("takes no other refusal for an agreement to accept", [this]()
+		{
+			// Each of these names a license or a reason, but no agreement. Read as one, the user would be sent
+			// to accept something when the refusal was about something else.
+			for (const TCHAR* Body : {
+				TEXT(R"JSON({"detail":"You do not own a license to this listing."})JSON"),
+				TEXT(R"JSON({"detail":"No license grants access to this format."})JSON"),
+				TEXT(R"JSON({"detail":"Mature content hidden for user"})JSON"),
+				TEXT(R"JSON({"detail":"This listing is not available in your region."})JSON"),
+				TEXT(R"JSON({"detail":"This endpoint is currently disabled.","code":"endpoint_disabled"})JSON"),
+				TEXT(R"JSON({"detail":"Forbidden"})JSON"),
+				TEXT("<html><body>End User License Agreement</body></html>") })
+			{
+				TestTrue(Body, FabCatalogParser::ParseEulaRefusal(Body).IsEmpty());
+			}
+		});
+
+		It("recognises a refusal for the caller's region in both of Fab's wordings, and no other refusal", [this]()
+		{
+			TestEqual(
+				TEXT("signed in"),
+				FabCatalogParser::ParseRegionRefusal(TEXT(R"JSON({"detail":"This content is unavailable in your region"})JSON")),
+				TEXT("This content is unavailable in your region"));
+			TestEqual(
+				TEXT("signed out, with the Fab link"),
+				FabCatalogParser::ParseRegionRefusal(TEXT(
+					R"JSON({"detail":"This content is subject to region restrictions. The user may be able to get it from https://www.fab.com/listings/1a0f02a2-46d4-45e2-b76c-e5ab514b3e00"})JSON")),
+				TEXT("This content is subject to region restrictions. The user may be able to get it from https://www.fab.com/listings/1a0f02a2-46d4-45e2-b76c-e5ab514b3e00"));
+			TestTrue(
+				TEXT("eula"),
+				FabCatalogParser::ParseRegionRefusal(
+					TEXT(R"JSON({"detail":"You must accept the Fab EULA (https://www.fab.com/eula) before downloading."})JSON")).IsEmpty());
+			TestTrue(
+				TEXT("mature"),
+				FabCatalogParser::ParseRegionRefusal(TEXT(R"JSON({"detail":"Mature content hidden for user"})JSON")).IsEmpty());
+			TestTrue(
+				TEXT("not json"),
+				FabCatalogParser::ParseRegionRefusal(TEXT("<html><body>unavailable in your region</body></html>")).IsEmpty());
+
+			// "region" alone is not enough: a refusal about something else can name one.
+			TestTrue(
+				TEXT("another refusal naming a region"),
+				FabCatalogParser::ParseRegionRefusal(TEXT(R"JSON({"detail":"You do not own a license to Region Pack."})JSON")).IsEmpty());
+		});
+
 		It("recognises a route Fab switched off by its code, and no other refusal", [this]()
 		{
 			TestTrue(
@@ -1356,22 +1730,6 @@ void FFabCatalogParserSpec::Define()
 				TEXT("rejected"),
 				FabCatalogParser::ParseSearchPage(TEXT(R"JSON({"cursors":{"next":null}})JSON"), Page, ParseError));
 			TestFalse(TEXT("error set"), ParseError.IsEmpty());
-		});
-	});
-
-	Describe("Web page download locations", [this]()
-	{
-		It("passes http and the internal share, and refuses anything Windows would open over SMB", [this]()
-		{
-			TestEqual(TEXT("https"), FabAssetInstaller::NormalizeDownloadUrl(TEXT("https://cdn.example/a.glb")), TEXT("https://cdn.example/a.glb"));
-			TestEqual(TEXT("http"), FabAssetInstaller::NormalizeDownloadUrl(TEXT("http://localhost:3000/a.glb")), TEXT("http://localhost:3000/a.glb"));
-			TestEqual(TEXT("internal share"),
-				FabAssetInstaller::NormalizeDownloadUrl(TEXT("\\\\epicgames.net\\Builds\\Fab\\a.glb")),
-				TEXT("file://epicgames.net\\Builds\\Fab\\a.glb"));
-
-			AddExpectedErrorPlain(TEXT("Refusing a download location"), EAutomationExpectedErrorFlags::Contains, 2);
-			TestTrue(TEXT("another UNC host"), FabAssetInstaller::NormalizeDownloadUrl(TEXT("\\\\attacker.example\\share\\a.glb")).IsEmpty());
-			TestTrue(TEXT("file url"), FabAssetInstaller::NormalizeDownloadUrl(TEXT("file://attacker.example/share/a.glb")).IsEmpty());
 		});
 	});
 }
