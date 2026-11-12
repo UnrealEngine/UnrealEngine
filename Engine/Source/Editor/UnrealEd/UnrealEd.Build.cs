@@ -104,6 +104,7 @@ public class UnrealEd : ModuleRules
 				"InteractiveVisualizers",
 				"ModelessTools",
 				"AnimGraphRuntime",
+				"ToolsetCore",
 			}
 		);
 

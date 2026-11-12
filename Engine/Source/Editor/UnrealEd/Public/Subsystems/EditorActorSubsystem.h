@@ -7,6 +7,8 @@
 #include "EditorSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 
 #include "EditorActorSubsystem.generated.h"
 
@@ -44,11 +46,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDeleteActorsEnd);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnActorLabelChanged, AActor*, Actor);
 
 /**
-* UEditorActorUtilitiesSubsystem
-* Subsystem for exposing actor related utilities to scripts,
-*/
+ * Actors of the open level's editor world for scripts. The one tool resolves actor descriptors to loaded actors.
+ * Placement, duplication, selection, replacement and destruction are Blueprint and Python only.
+ */
 UCLASS(MinimalAPI)
-class UEditorActorSubsystem : public UEditorSubsystem
+class UEditorActorSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -56,6 +58,11 @@ public:
 
 	UNREALED_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UNREALED_API virtual void Deinitialize() override;
+
+	//~ Begin IToolsetProvider
+	virtual bool UsesInstanceDispatch() const override { return true; }
+	UNREALED_API virtual UObject* ResolveToolDispatchTarget() const override;
+	//~ End IToolsetProvider
 
 	UPROPERTY(BlueprintAssignable, Category = "Editor Scripting | Level Utility")
 	FOnEditNewActorsDropped OnNewActorsDropped;
@@ -208,6 +215,14 @@ public:
 	*/
 	UFUNCTION(BlueprintPure, Category = "Development|Editor")
 	UNREALED_API AActor* GetActorReference(FString PathToActor);
+
+	/**
+	 * Finds the loaded actor of each actor descriptor in the editor world.
+	 * @param ActorDescs Descriptors to resolve, matched by InstanceGuid, or by Guid when InstanceGuid is unset.
+	 * @return One actor per descriptor, in the same order, null where no loaded actor found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (AICallable, AIAccessMode = "Read"))
+	UNREALED_API TArray<AActor*> GetActorsForActorDescs(const TArray<FActorDesc>& ActorDescs);
 
 	/**
 	 * Create an actor and place it in the world editor. The Actor can be created from a Factory, Archetype, Blueprint, Class or an Asset.

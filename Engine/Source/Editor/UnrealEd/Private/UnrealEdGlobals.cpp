@@ -39,6 +39,8 @@
 #include "ActorFolders/TypedElements/ActorFolderTypedElementSupport.h"
 #include "EditorActorFolders.h"
 #include "Elements/Framework/TypedElementRegistry.h"
+#include "Subsystems/EditorActorSubsystem.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 #include "IVREditorProvider.h"
 
@@ -401,7 +403,17 @@ public:
 		// unguarded during Blueprint serialization, so the DLL must be resident before any Blueprint
 		// asset can load.
 		FModuleManager::Get().LoadModule(TEXT("BlueprintGraph"));
+
+		ActorSubsystemToolsetRegistration.Emplace(UEditorActorSubsystem::StaticClass());
 	}
+
+	virtual void ShutdownModule() override
+	{
+		ActorSubsystemToolsetRegistration.Reset();
+	}
+
+private:
+	TOptional<UE::Toolset::FToolsetRegistration> ActorSubsystemToolsetRegistration;
 };
 
 IMPLEMENT_MODULE( FUnrealEdModule, UnrealEd );
