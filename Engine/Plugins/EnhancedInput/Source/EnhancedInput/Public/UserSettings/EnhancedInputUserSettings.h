@@ -376,6 +376,9 @@ public:
 	 *
 	 * Override this to change what query options are being used during the controls being rebuilt of enhanced input.
 	 *
+	 * Invalid keys (such as a player added slot that has been unmapped) are not included in the Out Array when it
+	 * also contains a valid key. If every player mapped key is invalid, they are kept so that the action stays unbound.
+	 *
 	 * If the given Out Array is empty, then the Default Mapping will be applied to the player, but no player mapped keys will be.
 	 */
 	UE_API virtual int32 GetPlayerMappedKeysForRebuildControlMappings(const FEnhancedActionKeyMapping& DefaultMapping, /*OUT*/ TArray<FKey>& OutKeys) const;
@@ -816,11 +819,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
 	UE_API bool RegisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
 
-	/** Removes this mapping context from the registered mapping contexts */
+	/**
+	 * Removes this mapping context from the registered mapping contexts.
+	 *
+	 * @return True if the mapping context was registered and has been removed, false if it was not registered.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
 	UE_API virtual bool UnregisterInputMappingContext(const UInputMappingContext* IMC);
 
-	/** Removes multiple mapping contexts from the registered mapping contexts */
+	/**
+	 * Removes multiple mapping contexts from the registered mapping contexts.
+	 *
+	 * @return True if at least one of the mapping contexts was registered and has been removed, false if none of them were registered.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
 	UE_API bool UnregisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
 

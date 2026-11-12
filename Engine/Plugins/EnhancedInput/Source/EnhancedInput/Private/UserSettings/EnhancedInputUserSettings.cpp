@@ -499,7 +499,18 @@ int32 UEnhancedPlayerMappableKeyProfile::GetPlayerMappedKeysForRebuildControlMap
 	// 	QueryOptions.RequiredDeviceFlags = MostRecentDevice.SupportedFeaturesMask;
 	// }
 	
-	return QueryPlayerMappedKeys(QueryOptions, OutKeys);
+	QueryPlayerMappedKeys(QueryOptions, OutKeys);
+
+	// A slot that the player added and then unmapped is reset to its default key, which is EKeys::Invalid
+	// because there is no authored mapping for it. Don't add a mapping on that invalid key next to the valid keys.
+	// If every key is invalid, keep them: the player has unbound the action, and an empty result would
+	// apply the default mapping again.
+	if (OutKeys.ContainsByPredicate([](const FKey& Key) { return Key.IsValid(); }))
+	{
+		OutKeys.RemoveAll([](const FKey& Key) { return !Key.IsValid(); });
+	}
+
+	return OutKeys.Num();
 }
 
 int32 UEnhancedPlayerMappableKeyProfile::QueryPlayerMappedKeys(const FPlayerMappableKeyQueryOptions& Options, TArray<FKey>& OutKeys) const
@@ -1801,7 +1812,8 @@ FHardwareDeviceIdentifier UEnhancedInputUserSettings::DetermineHardwareDeviceFor
 
 bool UEnhancedInputUserSettings::UnregisterInputMappingContext(const UInputMappingContext* IMC)
 {
-	return RegisteredMappingContexts.Remove(IMC) != INDEX_NONE;
+	// TSet::Remove returns the number of elements removed, not an index
+	return RegisteredMappingContexts.Remove(IMC) > 0;
 }
 
 bool UEnhancedInputUserSettings::UnregisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts)

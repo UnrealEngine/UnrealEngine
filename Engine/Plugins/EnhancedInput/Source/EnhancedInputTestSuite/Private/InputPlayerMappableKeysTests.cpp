@@ -361,6 +361,257 @@ bool FUnmapKeyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Unregistering a mapping context reports whether it was actually registered
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnregisterIMCReturnValueTest, "Input.PlayerMappableKeys.UnregisterReturnValue", BasicPlayerMappableKeysTestFlags)
+bool FUnregisterIMCReturnValueTest::RunTest(const FString& Parameters)
+{
+	UControllablePlayer& Data =
+	GIVEN(APlayerMappableKeysTest_WithAction(this));
+
+	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
+	TestNotNull("Mock Settings", Settings);
+	if (!Settings)
+	{
+		return false;
+	}
+
+	UInputMappingContext* RegisteredIMC = FInputTestHelper::FindContext(Data, TestContext);
+	TestNotNull("Registered Mock IMC", RegisteredIMC);
+
+	// A context that has never been registered with the user settings
+	UInputMappingContext* UnregisteredIMC = NewObject<UInputMappingContext>(Data.Player, TEXT("NeverRegisteredContext"));
+	TestNotNull("Unregistered Mock IMC", UnregisteredIMC);
+
+	REMAPPABLEKEY_SUBTEST("Unregistering a context that was never registered returns false")
+	{
+		TestFalse("Unregistering a never registered IMC", Settings->UnregisterInputMappingContext(UnregisteredIMC));
+		TestTrue("The registered IMC is still registered", Settings->IsMappingContextRegistered(RegisteredIMC));
+	}
+
+	REMAPPABLEKEY_SUBTEST("Unregistering a context twice returns true and then false")
+	{
+		TestTrue("First unregister of a registered IMC", Settings->UnregisterInputMappingContext(RegisteredIMC));
+		TestFalse("The IMC is no longer registered", Settings->IsMappingContextRegistered(RegisteredIMC));
+		TestFalse("Second unregister of the same IMC", Settings->UnregisterInputMappingContext(RegisteredIMC));
+	}
+
+	REMAPPABLEKEY_SUBTEST("Unregistering multiple contexts that are not registered returns false")
+	{
+		const TSet<UInputMappingContext*> Contexts = { RegisteredIMC, UnregisteredIMC };
+		TestFalse("Unregistering only unregistered IMCs", Settings->UnregisterInputMappingContexts(Contexts));
+	}
+
+	REMAPPABLEKEY_SUBTEST("Unregistering multiple contexts returns true if any of them was registered")
+	{
+		TestTrue("Re-register the IMC", Settings->RegisterInputMappingContext(RegisteredIMC));
+
+		const TSet<UInputMappingContext*> Contexts = { RegisteredIMC, UnregisteredIMC };
+		TestTrue("Unregistering a set containing a registered IMC", Settings->UnregisterInputMappingContexts(Contexts));
+		TestTrue("No contexts are registered", Settings->GetRegisteredInputMappingContexts().IsEmpty());
+	}
+
+	return true;
+}
+
+namespace
+{
+	// Returns the number of live action mappings on the player that are bound to an invalid key
+	int32 CountLiveMappingsOnInvalidKeys(UControllablePlayer& Data)
+	{
+		const UEnhancedPlayerInput* PlayerInput = Data.PlayerInput.Get();
+		if (!PlayerInput)
+		{
+			return 0;
+		}
+
+		return Algo::CountIf(PlayerInput->GetEnhancedActionMappingsView(), [](const FEnhancedActionKeyMapping& Mapping) { return !Mapping.Key.IsValid(); });
+	}
+}
+
+// Unmapping a player added slot must not leave a live mapping on an invalid key after the control mappings are rebuilt
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnmapAddedSlotRebuildTest, "Input.PlayerMappableKeys.UnmapAddedSlotRebuild", BasicPlayerMappableKeysTestFlags)
+bool FUnmapAddedSlotRebuildTest::RunTest(const FString& Parameters)
+{
+	// Player mapped keys are only applied during a rebuild when user settings are enabled
+	FScopedEnhancedInputDeveloperSettings DeveloperSettings;
+	DeveloperSettings.SetEnableUserSettings(true);
+
+	UControllablePlayer& Data =
+	GIVEN(APlayerMappableKeysTest_WithAction(this, EKeys::F));
+
+	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
+	TestNotNull("Mock Settings", Settings);
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	TestNotNull("Mock Input Action", Action);
+	if (!Settings || !Action)
+	{
+		return false;
+	}
+
+	FGameplayTagContainer ErrorReason;
+
+	// Add R in the second slot, which has no authored mapping
+	FMapPlayerKeyArgs Args = {};
+	Args.MappingName = TestAction;
+	Args.NewKey = EKeys::R;
+	Args.Slot = EPlayerMappableKeySlot::Second;
+
+	WHEN(Settings->MapPlayerKey(Args, OUT ErrorReason));
+	AND(ControlMappingsAreRebuilt(Data));
+	TestTrue("Successful Remap", ErrorReason.IsEmpty());
+
+	REMAPPABLEKEY_SUBTEST("Both the authored key and the player added key are mapped")
+	{
+		const TArray<FKey> MappedKeys = Data.Subsystem->QueryKeysMappedToAction(Action);
+		TestEqual("Number of keys mapped to the action", MappedKeys.Num(), 2);
+		TestTrue("The authored key is mapped", MappedKeys.Contains(EKeys::F));
+		TestTrue("The player added key is mapped", MappedKeys.Contains(EKeys::R));
+	}
+
+	// Unmap the player added slot again
+	WHEN(Settings->UnMapPlayerKey(Args, OUT ErrorReason));
+	AND(ControlMappingsAreRebuilt(Data));
+	TestTrue("No Error Reason during unmap", ErrorReason.IsEmpty());
+
+	REMAPPABLEKEY_SUBTEST("Only the authored key is mapped after unmapping the player added slot")
+	{
+		const TArray<FKey> MappedKeys = Data.Subsystem->QueryKeysMappedToAction(Action);
+		TestEqual("Number of keys mapped to the action", MappedKeys.Num(), 1);
+		if (MappedKeys.Num() == 1)
+		{
+			TestEqual("The authored key is mapped", MappedKeys[0], EKeys::F);
+		}
+
+		TestEqual("Live mappings on an invalid key", CountLiveMappingsOnInvalidKeys(Data), 0);
+	}
+
+	return true;
+}
+
+// Before the fix, the invalid key of an unmapped player added slot was a consumed key of its context.
+// That blocked mappings on the invalid key in lower priority contexts. Without it, those mappings are added,
+// but a mapping on an invalid key has no key state, so it must never trigger.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnmapAddedSlotLowerPriorityUnboundMappingTest, "Input.PlayerMappableKeys.UnmapAddedSlotLowerPriorityUnboundMapping", BasicPlayerMappableKeysTestFlags)
+bool FUnmapAddedSlotLowerPriorityUnboundMappingTest::RunTest(const FString& Parameters)
+{
+	// Player mapped keys are only applied during a rebuild when user settings are enabled
+	FScopedEnhancedInputDeveloperSettings DeveloperSettings;
+	DeveloperSettings.SetEnableUserSettings(true);
+
+	UControllablePlayer& Data =
+	GIVEN(APlayerMappableKeysTest_WithAction(this, EKeys::F));
+
+	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
+	TestNotNull("Mock Settings", Settings);
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	TestNotNull("Mock Input Action", Action);
+	if (!Settings || !Action)
+	{
+		return false;
+	}
+	TestTrue("The higher priority action consumes its keys", Action->bConsumeInput);
+
+	// A lower priority context with an action that is mapped to the invalid key
+	static const FName LowPriorityContext = TEXT("LowPriorityUnboundContext");
+	AND(AnInputContextIsAppliedToAPlayer(Data, LowPriorityContext, -10));
+	AND(AnInputAction(Data, TestAction2, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, LowPriorityContext, TestAction2, EKeys::Invalid));
+
+	FGameplayTagContainer ErrorReason;
+
+	// Add R in the second slot of the higher priority action, then unmap it again
+	FMapPlayerKeyArgs Args = {};
+	Args.MappingName = TestAction;
+	Args.NewKey = EKeys::R;
+	Args.Slot = EPlayerMappableKeySlot::Second;
+
+	WHEN(Settings->MapPlayerKey(Args, OUT ErrorReason));
+	AND(ControlMappingsAreRebuilt(Data));
+	AND(Settings->UnMapPlayerKey(Args, OUT ErrorReason));
+	AND(ControlMappingsAreRebuilt(Data));
+	TestTrue("No Error Reason during map and unmap", ErrorReason.IsEmpty());
+
+	REMAPPABLEKEY_SUBTEST("The lower priority mapping on the invalid key is no longer blocked")
+	{
+		const UInputAction* UnboundAction = FInputTestHelper::FindAction(Data, TestAction2);
+		const UEnhancedPlayerInput* PlayerInput = Data.PlayerInput.Get();
+		TestNotNull("Player Input", PlayerInput);
+		if (PlayerInput)
+		{
+			const int32 NumUnboundMappings = Algo::CountIf(PlayerInput->GetEnhancedActionMappingsView(), [UnboundAction](const FEnhancedActionKeyMapping& Mapping)
+			{
+				return Mapping.Action == UnboundAction && !Mapping.Key.IsValid();
+			});
+			TestEqual("Live mappings of the lower priority action on the invalid key", NumUnboundMappings, 1);
+		}
+	}
+
+	REMAPPABLEKEY_SUBTEST("Idle input does not trigger the lower priority unbound action")
+	{
+		WHEN(InputIsTicked(Data));
+		THEN(FInputTestHelper::TestNoTrigger(Data, TestAction2));
+	}
+
+	REMAPPABLEKEY_SUBTEST("Pressing and releasing the mapped and unmapped keys does not trigger the lower priority unbound action")
+	{
+		for (const FKey& Key : { EKeys::F, EKeys::R })
+		{
+			WHEN(AKeyIsActuated(Data, Key));
+			AND(InputIsTicked(Data));
+			THEN(FInputTestHelper::TestNoTrigger(Data, TestAction2));
+
+			WHEN(AKeyIsReleased(Data, Key));
+			AND(InputIsTicked(Data));
+			THEN(FInputTestHelper::TestNoTrigger(Data, TestAction2));
+		}
+	}
+
+	return true;
+}
+
+// If every player mapped key for an action is invalid then the player has unbound the action.
+// The rebuild must not apply the authored default mapping again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOnlyInvalidPlayerKeysRebuildTest, "Input.PlayerMappableKeys.OnlyInvalidPlayerKeysStayUnbound", BasicPlayerMappableKeysTestFlags)
+bool FOnlyInvalidPlayerKeysRebuildTest::RunTest(const FString& Parameters)
+{
+	// Player mapped keys are only applied during a rebuild when user settings are enabled
+	FScopedEnhancedInputDeveloperSettings DeveloperSettings;
+	DeveloperSettings.SetEnableUserSettings(true);
+
+	UControllablePlayer& Data =
+	GIVEN(APlayerMappableKeysTest_WithAction(this, EKeys::F));
+
+	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
+	TestNotNull("Mock Settings", Settings);
+
+	const UInputAction* Action = FInputTestHelper::FindAction(Data, TestAction);
+	TestNotNull("Mock Input Action", Action);
+	if (!Settings || !Action)
+	{
+		return false;
+	}
+
+	FGameplayTagContainer ErrorReason;
+
+	// Set the authored slot to an invalid key, so the only player mapped key for the action is invalid
+	FMapPlayerKeyArgs Args = {};
+	Args.MappingName = TestAction;
+	Args.NewKey = EKeys::Invalid;
+	Args.Slot = EPlayerMappableKeySlot::First;
+
+	WHEN(Settings->MapPlayerKey(Args, OUT ErrorReason));
+	AND(ControlMappingsAreRebuilt(Data));
+	TestTrue("Successful Remap", ErrorReason.IsEmpty());
+
+	const TArray<FKey> MappedKeys = Data.Subsystem->QueryKeysMappedToAction(Action);
+	TestFalse("The authored default key is not mapped", MappedKeys.Contains(EKeys::F));
+	TestFalse("No valid key is mapped", MappedKeys.ContainsByPredicate([](const FKey& Key) { return Key.IsValid(); }));
+
+	return true;
+}
+
 // Reset to default
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FResetToDefaultTest, "Input.PlayerMappableKeys.ResetToDefault", BasicPlayerMappableKeysTestFlags)
 
