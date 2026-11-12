@@ -23,7 +23,7 @@ struct FSchemaLoadPlan
 	const FSchemaBinding&	Clone;
 
 	TConstArrayView<FMemberBindType>	GetMembers() const			{ return MakeArrayView(Clone.Members, Clone.NumMembers); }
-	const uint32*						GetOffsets() const			{ return Clone.GetOffsets(); }
+	const int32*						GetOffsets() const			{ return Clone.GetOffsets(); }
 	TConstArrayView<FStructSchemaId>	GetInnerSchemas() const		{ return MakeArrayView(reinterpret_cast<const FStructSchemaId*>(Clone.GetInnerIds()), Clone.NumInnerIds); }
 	TConstArrayView<FMemberBindType>	GetInnerRangeTypes() const	{ return MakeArrayView(Clone.GetInnerRangeTypes(), Clone.NumInnerRanges); }
 	const FRangeBinding*				GetRangeBindings() const	{ return Clone.GetRangeBindings(); }
@@ -830,7 +830,7 @@ private:
 	static void CopyMemberBinding(FLeafMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, FMemberLoadBinder& Out)
 	{
 		InnerIdIt += (Binding.Leaf.Type == ELeafBindType::Enum); // Skip enum schema
-		Out.AddMember(Binding.Leaf.Pack(), static_cast<uint32>(Binding.Offset));
+		Out.AddMember(Binding.Leaf.Pack(), static_cast<int32>(Binding.Offset));
 	}
 
 	void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, FMemberLoadBinder& Out)
@@ -838,7 +838,7 @@ private:
 		check(!Binding.Type.IsSuper);
 		check(!Binding.Type.IsDynamic); // TODO: Build out dynamic struct support
 		FStructSchemaId LoadId = LoadIds.BindLoadId(static_cast<FStructSchemaId>(*InnerIdIt), Binding.Id);
-		Out.AddMember(FMemberBindType(Binding.Type), static_cast<uint32>(Binding.Offset));
+		Out.AddMember(FMemberBindType(Binding.Type), static_cast<int32>(Binding.Offset));
 		Out.AddInnerId(LoadId);
 		++InnerIdIt;
 	}
@@ -846,7 +846,7 @@ private:
 	void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, FMemberLoadBinder& Out)
 	{
 		FMemberBindType InnermostType = Binding.InnerTypes[Binding.NumRanges - 1];
-		Out.AddRange(MakeArrayView(Binding.RangeBindings, Binding.NumRanges), InnermostType, static_cast<uint32>(Binding.Offset));
+		Out.AddRange(MakeArrayView(Binding.RangeBindings, Binding.NumRanges), InnermostType, static_cast<int32>(Binding.Offset));
 		if (InnermostType.IsStruct())
 		{
 			FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerIdIt);
@@ -1003,13 +1003,18 @@ private:
 		}
 		
 		// Check all schema members are contiguous leaves
-		const uint32* OffsetIt = To.GetOffsets() + SkipToIdx + To.HasSuper();
-		const uint32 StartPos = *OffsetIt;
-		uint32 EndPos = *OffsetIt;
+		const int32* OffsetIt = To.GetOffsets() + SkipToIdx + To.HasSuper();
+		const int32 StartPos = *OffsetIt;
+		if (StartPos < 0) // todo: support negative offsets, FMemcpyLoadPlan packs them unsigned
+		{
+			return NullOpt;
+		}
+
+		int32 EndPos = StartPos;
 		for (FMemberType Member : From.GetMemberTypes())
 		{
 			// Note: By adding FStructType::IsDense flag and some struct size lookup, memcpying of nested non-dynamic non-custom-bound structs might be possible
-			uint32 Offset = *OffsetIt++;
+			int32 Offset = *OffsetIt++;
 			if (Offset != EndPos ||	// Non-contiguous or padded
 				Member.IsStruct() || // Nested structs have a skippable size prefix that can't be memcopied
 				Member.AsLeaf().Type == ELeafType::Bool) // bool values are stored as bits, see FBitCacheReader
@@ -1017,10 +1022,10 @@ private:
 				return NullOpt;
 			}
 
-			EndPos += static_cast<uint32>(SizeOf(Member.AsLeaf().Width));
+			EndPos += static_cast<int32>(SizeOf(Member.AsLeaf().Width));
 		}
 
-		return FMemcpyLoadPlan(EndPos - StartPos, StartPos);
+		return FMemcpyLoadPlan(static_cast<uint32>(EndPos - StartPos), static_cast<uint32>(StartPos));
 	}
 
 	[[nodiscard]] FLoadStructPlan MakeLoadPlan(const FStructSchema& From, const FSchemaBinding& To, TConstArrayView<FMemberId> ToMemberIds)
@@ -1382,11 +1387,11 @@ void LoadStruct(void* Dst, FByteReader Src, FStructSchemaId LoadId, const FLoadB
 	{
 		if (Plan.IsSparseSchema())
 		{
-			TMemberLoader< true, uint32>(Src, Plan.AsSchema(), Batch).Load(Dst);
+			TMemberLoader< true, int32>(Src, Plan.AsSchema(), Batch).Load(Dst);
 		}
 		else
 		{
-			TMemberLoader<false, uint32>(Src, Plan.AsSchema(), Batch).Load(Dst);
+			TMemberLoader<false, int32>(Src, Plan.AsSchema(), Batch).Load(Dst);
 		}
 	}
 	else if (Plan.IsMemcpy())

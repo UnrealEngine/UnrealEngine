@@ -28,7 +28,7 @@ static_assert((uint8)ELeafType::Unicode		== (uint8)ELeafBindType::Unicode);
 uint32 FSchemaBinding::CalculateSize() const
 {
 	uint64 Out = sizeof(FSchemaBinding) + (NumMembers + NumInnerRanges) * sizeof(FMemberBindType);
-	Out = Align(Out + NumMembers * sizeof(uint32), sizeof(uint32));
+	Out = Align(Out + NumMembers * sizeof(int32), sizeof(int32));
 	Out = Align(Out + NumInnerIds * sizeof(FInnerId), sizeof(FInnerId));
 	Out = Align(Out + NumInnerRanges * sizeof(FRangeBinding), sizeof(FRangeBinding));
 	return static_cast<uint32>(Out);
@@ -60,13 +60,13 @@ FMemberBindType	FMemberVisitor::PeekType() const
 	return Schema.Members[MemberIdx];
 }
 
-uint32 FMemberVisitor::PeekOffset() const
+int64 FMemberVisitor::PeekOffset() const
 {
 	check(HasMore());
 	return Schema.GetOffsets()[MemberIdx];
 }
 
-uint64 FMemberVisitor::GrabMemberOffset()
+int64 FMemberVisitor::GrabMemberOffset()
 {
 	return Schema.GetOffsets()[MemberIdx++];
 }
@@ -75,7 +75,7 @@ FLeafMemberBinding FMemberVisitor::GrabLeaf()
 {
 	FUnpackedLeafBindType Leaf = PeekType().AsLeaf();
 	FOptionalEnumId Enum = Leaf.Type == ELeafBindType::Enum ? ToOptional(GrabEnumSchema()) : NoId;
-	uint64 Offset = GrabMemberOffset();
+	int64 Offset = GrabMemberOffset();
 
 	return {Leaf, Enum, Offset};
 }
@@ -106,7 +106,7 @@ FRangeMemberBinding FMemberVisitor::GrabRange()
 	check(MaxSize == RangeBindings[0].GetSizeType());
 	FMemberBindTypeRange InnerTypes = GrabInnerTypes();
 	FOptionalInnerId InnermostId = HasSchema(InnerTypes.Last()) ? ToOptional(GrabInnerId()) : NoId; 
-	uint64 Offset = GrabMemberOffset();
+	int64 Offset = GrabMemberOffset();
 		
 	return { &InnerTypes[0], RangeBindings, static_cast<uint16>(InnerTypes.Num()), InnermostId, Offset};
 }
@@ -553,14 +553,16 @@ FSchemaBinding* FSchemaBindings::Bind(FBindId Id, TConstArrayView<FMemberBinding
 	FMemberBinder Footer(*Out);
 	for (const FMemberBinding& Member : Members)
 	{
+		// Offsets can be negative, for members in a header before the this pointer
+		const int32 Offset = IntCastChecked<int32>(Member.Offset);
 		TConstArrayView<FRangeBinding> Ranges = Member.RangeBindings;
 		if (Ranges.IsEmpty())
 		{
-			Footer.AddMember(Member.InnermostType, IntCastChecked<uint32>(Member.Offset));
+			Footer.AddMember(Member.InnermostType, Offset);
 		}
 		else
 		{
-			Footer.AddRange(Ranges, Member.InnermostType, IntCastChecked<uint32>(Member.Offset));
+			Footer.AddRange(Ranges, Member.InnermostType, Offset);
 		}
 
 		if (Member.InnermostId)

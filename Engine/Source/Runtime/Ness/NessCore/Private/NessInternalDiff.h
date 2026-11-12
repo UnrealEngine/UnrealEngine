@@ -11,7 +11,7 @@
 namespace Ness 
 {
 
-inline const uint8* At(const void* Ptr, SIZE_T Offset)
+inline const uint8* At(const void* Ptr, SSIZE_T Offset)
 {
 	return static_cast<const uint8*>(Ptr) + Offset;
 }

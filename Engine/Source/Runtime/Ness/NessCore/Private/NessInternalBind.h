@@ -14,25 +14,25 @@ struct FMemberBinderBase
 	: Schema(InSchema)
 	, MemberIt(Schema.Members)
 	, RangeTypeIt(const_cast<FMemberBindType*>(Schema.GetInnerRangeTypes()))
-	, OffsetIt(const_cast<uint32*>(Schema.GetOffsets()))
+	, OffsetIt(const_cast<int32*>(Schema.GetOffsets()))
 	, RangeBindingIt(const_cast<FRangeBinding*>(Schema.GetRangeBindings()))
 	{}
 
 	~FMemberBinderBase()
 	{
 		check(MemberIt == Schema.GetInnerRangeTypes());
-		check(Align(RangeTypeIt, alignof(uint32)) == (const void*)Schema.GetOffsets());
+		check(Align(RangeTypeIt, alignof(int32)) == (const void*)Schema.GetOffsets());
 		check(OffsetIt == (const void*)Schema.GetInnerIds());
 		check(Schema.NumInnerRanges == RangeBindingIt - Schema.GetRangeBindings());
 	}
 
-	void AddMember(FMemberBindType Type, uint32 Offset)
+	void AddMember(FMemberBindType Type, int32 Offset)
 	{
 		*MemberIt++ = Type;
 		*OffsetIt++ = Offset;
 	}
 
-	void AddRange(TConstArrayView<FRangeBinding> Ranges, FMemberBindType InnermostType, uint32 Offset)
+	void AddRange(TConstArrayView<FRangeBinding> Ranges, FMemberBindType InnermostType, int32 Offset)
 	{
 		checkSlow(!Ranges.IsEmpty());
 		AddMember(FMemberBindType(Ranges[0].GetSizeType()), Offset);
@@ -50,7 +50,7 @@ struct FMemberBinderBase
 	FSchemaBinding& Schema;
 	FMemberBindType* MemberIt;
 	FMemberBindType* RangeTypeIt;
-	uint32* OffsetIt;
+	int32* OffsetIt;
 	FRangeBinding* RangeBindingIt;
 };
 

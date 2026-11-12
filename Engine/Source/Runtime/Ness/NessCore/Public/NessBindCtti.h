@@ -330,7 +330,7 @@ TConstArrayView<FRangeBinding> GetRangeBindings() requires (N > 0)
 }
 
 template<LeafType Type, class Runtime>
-FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
+FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
 	FMemberBinding Out(Offset);
 	Out.InnermostType = BindInnermostType<Type, typename Runtime::Ids>(Out.InnermostId, OutSpec);
@@ -338,7 +338,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 }
 
 template<StaticArray Array, class Runtime>
-FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
+FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
 	static TScopedStructBinding<Array, Runtime, void> ArrayBinding;
 
@@ -351,7 +351,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 }
 
 template<typename Type, class Runtime>
-FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
+FMemberBinding BindMember(int64 Offset, FMemberSpec& OutSpec)
 {
 	using Ids = typename Runtime::Ids;
 	using CustomBinding = typename Runtime::template CustomBindings<Type>::Type;

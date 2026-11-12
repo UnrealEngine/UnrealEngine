@@ -540,6 +540,27 @@ NESS_REFLECT_STRUCT(Ness::Test, FInt, void, X);
 static bool operator==(FInt A, FInt B) { return A.X == B.X; }
 inline uint32 GetTypeHash(FInt I) { return ::GetTypeHash(I.X); }
 
+// The anchor is the this pointer, some of its "partial"/"extended" members live in a header before it
+struct FPartialAnchor
+{
+	int32 Own = 0;
+	bool operator==(const FPartialAnchor&) const = default;
+};
+NESS_REFLECT_STRUCT(Ness::Test, FPartialAnchor, void, Own); // Only used for the typename, the schema is bound manually
+struct FPartialMemory
+{
+	int32			Front = 0;
+	TArray<int32>	FrontArray;
+	FPartialAnchor	Anchor;
+	bool operator==(const FPartialMemory&) const = default;
+};
+
+static FPartialMemory LoadPartialMemory(FBatchLoader& Batch, FPartialMemory Out = {})
+{
+	Batch.LoadInto(Out.Anchor);
+	return Out;
+}
+
 enum class EFlat1 : int8 { A = -1, B = 3 };
 enum class EFlat2 : uint8 { A, B };
 enum class EFlag1 : uint8 { A = 2, B = 8, AB = 10 };
@@ -1456,6 +1477,38 @@ TEST_CASE_NAMED(FNessUeCoreTest, "System::Core::Serialization::Ness::Core", "[Co
 				CHECK(Batch.Load<FStaticArrays>() == FStaticArrays{{true, false}, {{1},{2},{3}}});
 				CHECK(Batch.Load<FStaticArrays>() == FStaticArrays{});
 			});
+	}
+
+	SECTION("NegativeOffsets")
+	{
+		// Bind FPartialAnchor with members at negative offsets, relative to FPartialMemory::Anchor
+		const FDualStructId Id = IndexStruct<FIds, FPartialAnchor>();
+		const int64 AnchorOffset = offsetof(FPartialMemory, Anchor);
+		FMemberId Names[] = { FIds::IndexMember("Front"), FIds::IndexMember("FrontArray"), FIds::IndexMember("Own") };
+		FMemberSpec Specs[3];
+		FMemberBinding Members[] = {
+			BindMember<int32, FDefaultRuntime>(int64(offsetof(FPartialMemory, Front)) - AnchorOffset, Specs[0]),
+			BindMember<TArray<int32>, FDefaultRuntime>(int64(offsetof(FPartialMemory, FrontArray)) - AnchorOffset, Specs[1]),
+			BindMember<int32, FDefaultRuntime>(offsetof(FPartialAnchor, Own), Specs[2]),
+		};
+		GSchemas.BindStruct(Id, Members, FStructSpec{Id, NoId, 0, EMemberPresence::AllowSparse, Names, Specs});
+
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FPartialMemory{-7, {1, 2, 3}, {42}}.Anchor);
+
+				// Only the members that differ from the default, including those in front of the anchor
+				FPartialMemory Default = {5, {9}, {1}};
+				CHECK(Batch.SaveDelta(FPartialMemory{5, {9, 10}, {1}}.Anchor, Default.Anchor));
+				CHECK(!Batch.SaveDelta(Default.Anchor, Default.Anchor));
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(LoadPartialMemory(Batch) == FPartialMemory{-7, {1, 2, 3}, {42}});
+				CHECK(LoadPartialMemory(Batch, {5, {9}, {1}}) == FPartialMemory{5, {9, 10}, {1}});
+			});
+
+		GSchemas.DropStruct(Id);
 	}
 }
 

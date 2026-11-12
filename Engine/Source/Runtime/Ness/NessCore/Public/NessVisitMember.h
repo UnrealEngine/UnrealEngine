@@ -20,7 +20,7 @@ public:
 	
 	UE_API EMemberKind				PeekKind() const;		// @pre HasMore()
 	UE_API FMemberBindType			PeekType() const;		// @pre HasMore()
-	UE_API uint32					PeekOffset() const;		// @pre HasMore()
+	UE_API int64					PeekOffset() const;		// @pre HasMore()
 
 	UE_API FLeafMemberBinding		GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
 	UE_API FRangeMemberBinding		GrabRange();			// @pre PeekKind() == EMemberKind::Range
@@ -37,7 +37,7 @@ protected: // for unit tests
 
 	using FMemberBindTypeRange = TConstArrayView<FMemberBindType>;
 
-	UE_API uint64					GrabMemberOffset();
+	UE_API int64					GrabMemberOffset();
 	UE_API FMemberBindTypeRange		GrabInnerTypes();
 	UE_API FInnerId					GrabInnerId();
 	UE_API FBindId					GrabStructSchema(FStructType Type);

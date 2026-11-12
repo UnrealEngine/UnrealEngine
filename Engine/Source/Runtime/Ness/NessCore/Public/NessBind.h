@@ -129,6 +129,7 @@ static_assert(sizeof(FMemberBindType) == 1);
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Members are loaded in saved FStructSchema order, not current offset order unless upgrade layer reorders
+// Signed offsets to support "partial"/"extended" members in a header before the this pointer
 struct alignas(/*FRangeBinding*/ 8) FSchemaBinding
 {
 	FDeclId						DeclId;
@@ -139,7 +140,7 @@ struct alignas(/*FRangeBinding*/ 8) FSchemaBinding
 	FMemberBindType				Members[0];
 
 	const FMemberBindType*		GetInnerRangeTypes() const	{ return Members + NumMembers; }
-	const uint32*				GetOffsets() const			{ return AlignPtr<uint32>(GetInnerRangeTypes() + NumInnerRanges); }
+	const int32*				GetOffsets() const			{ return AlignPtr<int32>(GetInnerRangeTypes() + NumInnerRanges); }
 	const FInnerId*				GetInnerIds() const			{ return AlignPtr<FInnerId>(GetOffsets() + NumMembers); }
 	const FRangeBinding*		GetRangeBindings() const	{ return AlignPtr<FRangeBinding>(GetInnerIds() + NumInnerIds); }
 	uint32						CalculateSize() const;
@@ -197,7 +198,7 @@ struct FLeafMemberBinding
 {
 	FUnpackedLeafBindType	Leaf;
 	FOptionalEnumId			Enum;
-	SIZE_T					Offset;
+	int64					Offset;
 };
 
 struct FRangeMemberBinding
@@ -206,14 +207,14 @@ struct FRangeMemberBinding
 	const FRangeBinding*	RangeBindings;
 	uint16					NumRanges; // At least 1, >1 for nested ranges
 	FOptionalInnerId		InnermostId;
-	SIZE_T					Offset;
+	int64					Offset;
 };
 
 struct FStructMemberBinding
 {
 	FStructType				Type;
 	FBindId					Id;
-	SIZE_T					Offset;
+	int64					Offset;
 };
 
 UE_API FRangeMemberBinding GetInnerRange(FRangeMemberBinding In); // @pre In.NumRanges > 1
@@ -542,12 +543,12 @@ public:
 
 struct FMemberBinding
 {
-	explicit FMemberBinding(uint64 InOffset = 0)
+	explicit FMemberBinding(int64 InOffset = 0)
 	: Offset(InOffset)
 	, InnermostType(FLeafBindType(ELeafBindType::Bool, ELeafWidth::B8))
 	{}
 
-	uint64							Offset;
+	int64							Offset;
 	FMemberBindType					InnermostType;		// Always Leaf or Struct
 	FOptionalInnerId				InnermostId;		// Enum or struct bind id
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range

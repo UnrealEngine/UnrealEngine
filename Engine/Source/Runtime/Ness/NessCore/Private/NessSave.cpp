@@ -654,7 +654,7 @@ static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FB
 	bool bOut = false;
 	for (FMemberVisitor It(Binding.AsSchema()); It.HasMore() && !bOut; )
 	{
-		uint32 Offset = It.PeekOffset();
+		int64 Offset = It.PeekOffset();
 		const uint8* ItemA = A + Offset;
 		const uint8* ItemB = B + Offset;
 
