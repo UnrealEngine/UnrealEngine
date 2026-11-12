@@ -161,6 +161,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshClipWithPrimitive,
 			SkeletalMeshClampLODs,
 			SkeletalMeshCollapseMeshSections,
+			SkeletalMeshRemapUVs,
 
 			SkeletalMeshObject,
 			SkeletalMeshObjectCast,

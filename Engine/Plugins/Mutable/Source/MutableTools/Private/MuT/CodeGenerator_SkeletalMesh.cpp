@@ -7,6 +7,7 @@
 #include "ASTOpConstantBool.h"
 #include "MuT/ASTOpSkeletalMeshClampLODs.h"
 #include "MuT/ASTOpSkeletalMeshCollapseMeshSections.h"
+#include "MuT/ASTOpSkeletalMeshRemapUVs.h"
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
@@ -22,6 +23,7 @@
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
+#include "MuT/NodeSkeletalMeshRemapUVs.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
@@ -106,6 +108,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::SkeletalMeshCollapseMeshSections:
 			GenerateSkeletalMesh_CollapseMeshSections(Result, Options, static_cast<const NodeSkeletalMeshCollapseMeshSections*>(Node.get()));
+			break;
+
+		case Node::EType::SkeletalMeshRemapUVs:
+			GenerateSkeletalMesh_RemapUVs(Result, Options, static_cast<const NodeSkeletalMeshRemapUVs*>(Node.get()));
 			break;
 
 		case Node::EType::SkeletalMeshReshape:
@@ -443,6 +449,26 @@ namespace UE::Mutable::Private
     	CollapseMeshSectionsOp->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
 
     	OutResult.SkeletalMeshOp = CollapseMeshSectionsOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_RemapUVs(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshRemapUVs* Node)
+	{
+    	if (!Node->Source)
+    	{
+    		// This argument is required
+    		ErrorLog->Add("Skeletal Mesh remap UVs source node is not set.", ELMT_ERROR, Node->GetMessageContext());
+    		return;
+    	}
+
+    	FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+    	GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Source);
+
+    	Ptr<ASTOpSkeletalMeshRemapUVs> RemapUVsOp = new ASTOpSkeletalMeshRemapUVs();
+    	RemapUVsOp->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
+    	FMemory::Memcpy(RemapUVsOp->UVSources, Node->UVSources, sizeof(Node->UVSources));
+
+    	OutResult.SkeletalMeshOp = RemapUVsOp;
 	}
 
 

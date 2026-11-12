@@ -66,6 +66,7 @@
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
+#include "MuT/NodeSkeletalMeshRemapUVs.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshObjectConvert.h"
@@ -250,6 +251,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshClipWithPrimitive",
 	"SkeletalMeshClampLODs",
 	"SkeletalMeshCollapseMeshSections",
+	"SkeletalMeshRemapUVs",
 
 	"SkeletalMeshObject",
 	"SkeletalMeshObjectCast",
@@ -730,6 +732,11 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	{
 		const UE::Mutable::Private::NodeSkeletalMeshClampLODs* NodeSkeletalMeshClampLODs = StaticCast<UE::Mutable::Private::NodeSkeletalMeshClampLODs*>(ParentNode);
 		AddChildFunc(NodeSkeletalMeshClampLODs->Source.get(), TEXT("SOURCE"));
+	}
+	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshRemapUVs::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeSkeletalMeshRemapUVs* NodeSkeletalMeshRemapUVs = StaticCast<UE::Mutable::Private::NodeSkeletalMeshRemapUVs*>(ParentNode);
+		AddChildFunc(NodeSkeletalMeshRemapUVs->Source.get(), TEXT("SOURCE"));
 	}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshCollapseMeshSections::GetStaticType())

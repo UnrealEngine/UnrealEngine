@@ -24,6 +24,13 @@
   * are half open: a LOD index is only reachable while it is below the count. */
 #define MUTABLE_MAX_LOD_INDEX				(MUTABLE_MAX_LOD_COUNT - 1)
 
+/** Highest number of texture coordinates channels that Mutable can remap. It matches the engine MAX_TEXCOORDS, which is
+  * checked with static_asserts where both are visible. */
+#define MUTABLE_MAX_UV_CHANNELS				4
+
+/** Source channel of a remapped texture coordinates channel that leaves it set to zero. */
+#define MUTABLE_REMAP_UVS_NONE				(-1)
+
 
 namespace UE::Mutable::Private
 {
@@ -465,6 +472,9 @@ namespace UE::Mutable::Private
 
 		/** Merge the sections of a Skeletal Mesh that use the same material. */
 		SK_COLLAPSEMESHSECTIONS,
+
+		/** Remap the texture coordinates channels of a Skeletal Mesh. */
+		SK_REMAPUVS,
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
@@ -1737,6 +1747,14 @@ namespace UE::Mutable::Private
     	struct FSkeletalMeshCollapseMeshSectionsArgs
     	{
     		ADDRESS Source;
+    	};
+
+    	struct FSkeletalMeshRemapUVsArgs
+    	{
+    		ADDRESS Source;
+
+    		/** Source texture coordinates channel of every target channel, or MUTABLE_REMAP_UVS_NONE to set it to zero. */
+    		int8 UVSources[MUTABLE_MAX_UV_CHANNELS];
     	};
 
     	struct FSkeletalMeshObjectConvertArgs

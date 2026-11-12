@@ -56,6 +56,7 @@
 #include "MuR/OpMeshMorph.h"
 #include "MuR/OpMeshRemove.h"
 #include "MuR/OpMeshReshape.h"
+#include "MuR/OpMeshRemapUVs.h"
 #include "MuR/OpMeshTransform.h"
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
@@ -8948,6 +8949,97 @@ namespace UE::Mutable::Private
 
 					MutableLOD->Meshes = MoveTemp(CollapsedMeshes);
 					LOD = MutableLOD;
+				}
+
+				StoreSkeletalMesh(Item, Result);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_REMAPUVS:
+		{
+			FOperation::FSkeletalMeshRemapUVsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshRemapUVsArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				MUTABLE_CPUPROFILER_SCOPE(SK_REMAPUVS)
+
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				if (!Source)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				int32 NumMeshesMissingSources = 0;
+				int32 NumMeshesUnsupported = 0;
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					if (!LOD)
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!Mesh)
+						{
+							continue;
+						}
+
+						TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(Mesh));
+						const EMeshRemapUVsResult RemapResult = MeshRemapUVs(*MutableMesh, Args.UVSources);
+						if (RemapResult == EMeshRemapUVsResult::MissingSources)
+						{
+							++NumMeshesMissingSources;
+						}
+						else if (RemapResult == EMeshRemapUVsResult::Unsupported)
+						{
+							++NumMeshesUnsupported;
+						}
+
+						Mesh = MutableMesh;
+					}
+
+					LOD = MutableLOD;
+				}
+
+				// The densities describe the texture coordinates of each channel, so they move with them.
+				for (FMutableMeshUVChannelInfo& SlotDensities : Result->MaterialSlotUVChannelDensities)
+				{
+					RemapUVChannelDensities(SlotDensities, Args.UVSources);
+				}
+
+				if (NumMeshesMissingSources > 0)
+				{
+					GetLogger().LogInfo(TEXT("Remap UVs: SkeletalMesh - [%d] meshes do not have some of the source UV channels. The UV channels remapped from them have been set to zero."), NumMeshesMissingSources);
+				}
+
+				if (NumMeshesUnsupported > 0)
+				{
+					GetLogger().LogInfo(TEXT("Remap UVs: SkeletalMesh - [%d] meshes have a UV layout that cannot be remapped. Their UVs have not been remapped."), NumMeshesUnsupported);
 				}
 
 				StoreSkeletalMesh(Item, Result);

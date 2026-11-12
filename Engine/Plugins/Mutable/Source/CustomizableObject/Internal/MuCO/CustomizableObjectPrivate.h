@@ -1200,6 +1200,8 @@ enum class ECustomizableObjectVersions : int32
 
 	MeshSurfaceRecomputeTangentsVertexMaskChannel,
 
+	SK_REMAPUVS,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

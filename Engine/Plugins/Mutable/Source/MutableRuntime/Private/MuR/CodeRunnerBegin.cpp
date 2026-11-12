@@ -1143,6 +1143,17 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_REMAPUVS:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshRemapUVsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshRemapUVsArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::SKO_CONVERT:
 				{
 					check(!Item.bEvaluate);	

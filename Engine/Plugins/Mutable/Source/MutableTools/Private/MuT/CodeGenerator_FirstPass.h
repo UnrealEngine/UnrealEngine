@@ -50,6 +50,7 @@ namespace UE::Mutable::Private
 	class NodeSkeletalMeshClipWithPrimitive;
 	class NodeSkeletalMeshClampLODs;
 	class NodeSkeletalMeshCollapseMeshSections;
+	class NodeSkeletalMeshRemapUVs;
 	class FLayout;
 	class NodeSkeletalMeshMerge;
 	class NodeSkeletalMeshMorph;
@@ -190,6 +191,7 @@ namespace UE::Mutable::Private
 		void Generate_SkeletalMeshClipWithPrimitive(const NodeSkeletalMeshClipWithPrimitive*);
 		void Generate_SkeletalMeshClampLODs(const NodeSkeletalMeshClampLODs*);
 		void Generate_SkeletalMeshCollapseMeshSections(const NodeSkeletalMeshCollapseMeshSections*);
+		void Generate_SkeletalMeshRemapUVs(const NodeSkeletalMeshRemapUVs*);
 		void Generate_MaterialModify(const NodeMaterialModify*);
 		void Generate_MaterialSwitch(const NodeMaterialSwitch*);
 		void Generate_MaterialVariation(const NodeMaterialVariation*);

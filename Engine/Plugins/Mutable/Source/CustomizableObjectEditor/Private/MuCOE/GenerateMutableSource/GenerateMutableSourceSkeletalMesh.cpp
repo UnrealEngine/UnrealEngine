@@ -14,6 +14,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshClampLODs.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshCollapseMeshSections.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshRemapUVs.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
@@ -40,6 +41,7 @@
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
+#include "MuT/NodeSkeletalMeshRemapUVs.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -667,6 +669,44 @@ namespace UE::Mutable::Private
 	}
 
 
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshRemapUVs(const UCONodeSkeletalMeshRemapUVs& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshRemapUVs> Result = new NodeSkeletalMeshRemapUVs();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshRemapUVs_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Remap UVs nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+			return Result;
+		}
+
+		const int32 UVSources[MUTABLE_MAX_UV_CHANNELS] = { Node.UV0Source, Node.UV1Source, Node.UV2Source, Node.UV3Source };
+		for (int32 TargetIndex = 0; TargetIndex < MUTABLE_MAX_UV_CHANNELS; ++TargetIndex)
+		{
+			const int32 UVSource = UVSources[TargetIndex];
+			if (UVSource < MUTABLE_REMAP_UVS_NONE || UVSource >= MUTABLE_MAX_UV_CHANNELS)
+			{
+				const FText Message = FText::Format(LOCTEXT("SkeletalMeshRemapUVs_InvalidSource", "UV{0} has an invalid source UV channel '{1}'. Valid values are -1 (set to zero) and 0 to {2}. UV{0} will be set to zero."),
+					FText::AsNumber(TargetIndex), FText::AsNumber(UVSource), FText::AsNumber(MUTABLE_MAX_UV_CHANNELS - 1));
+				GenerationContext.Log(Message, &Node, EMessageSeverity::Error);
+
+				Result->UVSources[TargetIndex] = int8(MUTABLE_REMAP_UVS_NONE);
+				continue;
+			}
+
+			Result->UVSources[TargetIndex] = int8(UVSource);
+		}
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSkeletalMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, FSourceSkeletalMeshOptions Options)
 	{
 		// Create a new compiled node that has:
@@ -785,6 +825,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeSkeletalMeshCollapseMeshSections* SkeletalMeshCollapseMeshSectionsNode = Cast<UCONodeSkeletalMeshCollapseMeshSections>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshCollapseMeshSections(*SkeletalMeshCollapseMeshSectionsNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshRemapUVs* SkeletalMeshRemapUVsNode = Cast<UCONodeSkeletalMeshRemapUVs>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshRemapUVs(*SkeletalMeshRemapUVsNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{
