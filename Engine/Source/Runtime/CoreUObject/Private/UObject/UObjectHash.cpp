@@ -1186,6 +1186,17 @@ AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectN
 	return ThreadHash.HashOuter.Contains(Hash);
 }
 
+AUTORTFM_OPEN bool DoesPackagePossiblyHaveObjects(const UPackage* Package)
+{
+	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+	check(Package != nullptr);
+	FHashTableLock HashLock(ThreadHash);
+	TBucketMapLock PackageToObjectListMapLock(ThreadHash.PackageToObjectListMap);
+	TBucketMapLock ObjectOuterMapLock(ThreadHash.ObjectOuterMap);
+	// Empty buckets are removed, so finding one means at least one object
+	return ThreadHash.ObjectOuterMap.Find(Package) || ThreadHash.PackageToObjectListMap.Find(Package);
+}
+
 bool StaticFindAllObjectsFastInternal(TArray<UObject*>& OutFoundObjects, const UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	if (AutoRTFM::IsClosed())

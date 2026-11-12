@@ -52,6 +52,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "Serialization/DeferredMessageLog.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/UObjectHashPrivate.h"
 #include "Serialization/AsyncLoading.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -3427,7 +3428,8 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::FindExistingExports()
 			//
 			bool bContainsMap			= LinkerRoot ? LinkerRoot->ContainsMap() : false;
 			bool bRequestFindExisting = FCoreUObjectDelegates::ShouldLoadOnTop.IsBound() ? !FCoreUObjectDelegates::ShouldLoadOnTop.Execute(GetPackagePath().GetLocalFullPath()) : true;
-			if( (!IsRunningCommandlet() && bRequestFindExisting && !bContainsMap) )
+			// Existing exports are outered to this package or stored in it, so skip the pass when nothing is
+			if (!IsRunningCommandlet() && bRequestFindExisting && !bContainsMap && (!LinkerRoot || DoesPackagePossiblyHaveObjects(LinkerRoot)))
 			{
 				for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ExportIndex++)
 				{

@@ -17,3 +17,9 @@
  * @return	Returns a true if the object may possibly exist, false if it definitely does not exist.
  */
 AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName);
+
+/**
+ * Returns true if any object has this package as its outer or its external package, unfiltered by flags
+ * or by the outer's external package. May return true for objects that are being destroyed.
+ */
+AUTORTFM_OPEN bool DoesPackagePossiblyHaveObjects(const UPackage* Package);
