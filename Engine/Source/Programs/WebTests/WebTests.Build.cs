@@ -31,6 +31,9 @@ public class WebTests : TestModuleRules
 
 	public WebTests(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Regression tests need direct connection access to force socket backpressure before response callbacks.
+		PrivateIncludePaths.Add("Runtime/Online/HTTPServer/Private");
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",

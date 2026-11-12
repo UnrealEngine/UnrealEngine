@@ -7,6 +7,9 @@
 #include "HAL/PlatformTime.h"
 #include "Math/NumericLimits.h"
 #include "HttpConstants.h"
+#include "HttpConnection.h"
+#include "HttpRouter.h"
+#include "catch2/generators/catch_generators.hpp"
 #include "HttpPath.h"
 #include "HttpRouteHandle.h"
 #include "IHttpRouter.h"
@@ -34,8 +37,6 @@
  *  -----------------------------------------------------------------------
  */
 
-DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnection, Log, All);
-DECLARE_LOG_CATEGORY_EXTERN(LogHttpConnectionResponseWriteContext, Log, All);
 
 extern TAutoConsoleVariable<bool> CVarHttpServerDefaultReuseAddressAndPortEnabled;
 
@@ -1106,6 +1107,8 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE final frame clo
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-invocation delivers full lifecycle", HTTP_TAG)
 {
 	using namespace SseTestHelpers;
+	const EHttpServerResponseCodes MidFrameCode = GENERATE(EHttpServerResponseCodes::Ok, EHttpServerResponseCodes::NoContent);
+	CAPTURE(static_cast<uint16>(MidFrameCode));
 
 	TSharedPtr<FHttpResultCallback> StashedCallback = MakeShared<FHttpResultCallback>();
 
@@ -1140,7 +1143,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-inv
 
 	auto EmitMidFrame = [&](const TCHAR* Payload) {
 		TUniquePtr<FHttpServerResponse> Mid = MakeUnique<FHttpServerResponse>();
-		Mid->Code = EHttpServerResponseCodes::Ok;
+		Mid->Code = MidFrameCode;
 		Mid->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
 		Mid->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite;
 		FTCHARToUTF8 Utf8(Payload);
@@ -1173,7 +1176,7 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-inv
 
 	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
 		Accumulated += ReadAvailable(ClientSocket, 0.01f);
-		return Accumulated.Contains(TEXT("data: final"));
+		return Accumulated.EndsWith(TEXT("data: final\n\n\r\n0\r\n\r\n"));
 	});
 
 	const int32 FirstIdx = Accumulated.Find(TEXT("data: first"));
@@ -1182,6 +1185,8 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE callback re-inv
 	CHECK(FirstIdx != INDEX_NONE);
 	CHECK(SecondIdx > FirstIdx);
 	CHECK(FinalIdx > SecondIdx);
+	CHECK(Accumulated.EndsWith(TEXT("data: final\n\n\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+	CHECK(Accumulated.Find(TEXT("\r\n0\r\n\r\n")) == Accumulated.Len() - 7);
 }
 
 TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server queues a synchronous OnComplete that arrives while a previous response is mid-Writing", HTTP_TAG)
@@ -1341,8 +1346,8 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server SSE response uses c
 	CHECK_FALSE(bSocketClosed);
 }
 
-// RFC 9112 §7.1 forbids `Transfer-Encoding: chunked` below HTTP/1.1. A streaming response to an
-// HTTP/1.0 client falls back to close-delimited framing (RFC 9112 §6.3 case 7): no `Transfer-Encoding`,
+// RFC 9112 section 6.1 forbids `Transfer-Encoding: chunked` below HTTP/1.1. A streaming response to an
+// HTTP/1.0 client falls back to close-delimited framing (RFC 9112 section 6.3 rule 8): no `Transfer-Encoding`,
 // no `Content-Length`, and a `Connection: close` header so the client treats the EOF as end-of-message.
 // `FHttpConnection::BeginWrite` couples the framing decision to `bKeepAlive`, so the server must also
 // close its end of the socket promptly after the final write - the assertion below catches the
@@ -1991,12 +1996,15 @@ namespace ConnectionTimeoutTestHelpers
 	{
 		TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
 		TSharedPtr<TAtomic<bool>> StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> CapturedLiveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
 	};
 
 	static FHttpRequestHandler MakeStreamHandler(const FStreamingBody& StreamingBody)
 	{
 		return FHttpRequestHandler::CreateLambda([StreamingBody](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 		{
+			REQUIRE(Request.ConnectionLiveness.IsSet());
+			*StreamingBody.CapturedLiveness = Request.ConnectionLiveness.GetValue();
 			TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 			Response->Code = EHttpServerResponseCodes::Ok;
 			Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
@@ -2008,7 +2016,6 @@ namespace ConnectionTimeoutTestHelpers
 		});
 	}
 
-	// One chunk for each tick, because the writer makes a single send for each tick and the stall needs separate sends.
 	static void StallStreamInWriting(FHttpServerModule* Module, float TickFrequency, FSocket* ClientSocket, const FStreamingBody& StreamingBody)
 	{
 		using namespace SseTestHelpers;
@@ -2033,10 +2040,6 @@ namespace ConnectionTimeoutTestHelpers
 			EnqueueChunk();
 			Module->Tick(TickFrequency);
 		}
-
-		// The writer holds its idle clock at zero until the producer completes, so only now can the write timeout run.
-		*StreamingBody.StreamingBodyComplete = true;
-		Module->Tick(TickFrequency);
 	}
 
 	// Reads until the socket goes quiet or the server closes it; returns true on a close, after the server's queued bytes drained.
@@ -2201,6 +2204,16 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled re
 	using namespace SseTestHelpers;
 	using namespace ConnectionTimeoutTestHelpers;
 
+	bool bCompleteProducer = false;
+	SECTION("Open producer")
+	{
+		bCompleteProducer = false;
+	}
+	SECTION("Completed producer")
+	{
+		bCompleteProducer = true;
+	}
+
 	const FStreamingBody StreamingBody;
 	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
 	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
@@ -2214,6 +2227,11 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server closes a stalled re
 	REQUIRE(KeepAliveTimeout > 0.0f);
 
 	StallStreamInWriting(HttpServerModule, TickFrequency, ClientSocket, StreamingBody);
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	if (bCompleteProducer)
+	{
+		StreamingBody.StreamingBodyComplete->Store(true);
+	}
 	REQUIRE(Liveness->IsValid());
 	HttpServerModule->Tick(KeepAliveTimeout);
 	CHECK(!Liveness->IsValid());
@@ -2229,6 +2247,16 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response byt
 	using namespace SseTestHelpers;
 	using namespace ConnectionTimeoutTestHelpers;
 
+	bool bCompleteProducer = false;
+	SECTION("Open producer")
+	{
+		bCompleteProducer = false;
+	}
+	SECTION("Completed producer")
+	{
+		bCompleteProducer = true;
+	}
+
 	const FStreamingBody StreamingBody;
 	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
 	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
@@ -2241,6 +2269,11 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response byt
 	REQUIRE(KeepAliveTimeout > 0.0f);
 
 	StallStreamInWriting(HttpServerModule, TickFrequency, ClientSocket, StreamingBody);
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	if (bCompleteProducer)
+	{
+		StreamingBody.StreamingBodyComplete->Store(true);
+	}
 
 	// Drained before the long frame, so a timeout charged before the write would close the connection although the socket has room again.
 	int64 BytesReadBeforeFrame = 0;
@@ -2251,6 +2284,234 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server writes response byt
 	int64 BytesReadAfterFrame = 0;
 	CHECK(!DrainUntilIdleOrClosed(ClientSocket, BytesReadAfterFrame));
 	CHECK(BytesReadAfterFrame > 0);
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server keeps queued producer waits open past the write timeout", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	bool bSendFirstChunk = false;
+	SECTION("Before the first chunk")
+	{
+		bSendFirstChunk = false;
+	}
+	SECTION("After a drained chunk")
+	{
+		bSendFirstChunk = true;
+	}
+
+	const FStreamingBody StreamingBody;
+	const TSharedPtr<TWeakPtr<const FHttpConnectionLiveness>> Liveness = MakeShared<TWeakPtr<const FHttpConnectionLiveness>>();
+	StartServerWithHandler(FHttpPath(TEXT("/keep_alive_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeKeepAliveHandler(Liveness));
+	const FHttpRouteHandle StreamHandle = HttpRouter->BindRoute(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	ON_SCOPE_EXIT{ HttpRouter->UnbindRoute(StreamHandle); };
+	FSocket* ClientSocket = ConnectTestClient();
+	const float KeepAliveTimeout = ServeFirstKeepAliveRequest(HttpServerModule, TickFrequency, ClientSocket);
+	REQUIRE(KeepAliveTimeout > 0.0f);
+	SendRequest(ClientSocket, StreamRequestText);
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return StreamingBody.CapturedLiveness->IsValid(); });
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+
+	FString Output;
+	if (bSendFirstChunk)
+	{
+		StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
+		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.Contains(TEXT("1\r\na\r\n"));
+		});
+		REQUIRE(Output.Contains(TEXT("1\r\na\r\n")));
+		REQUIRE(StreamingBody.Queue->IsEmpty());
+	}
+	else
+	{
+		CHECK(ReadAvailable(ClientSocket, 0.01f).IsEmpty());
+	}
+
+	HttpServerModule->Tick(KeepAliveTimeout + 1.0f);
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("1\r\nb\r\n"));
+	});
+	CHECK(Output.Contains(TEXT("1\r\nb\r\n")));
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	CHECK(!Output.Mid(HeaderEnd + 4).Contains(TEXT("0\r\n\r\n")));
+	StreamingBody.StreamingBodyComplete->Store(true);
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("0\r\n\r\n"));
+	});
+	CHECK(Output.EndsWith(TEXT("0\r\n\r\n")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server preserves half-closed queued responses and detects failed writes", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	bool bDetectClientDisconnect = true;
+	bool bHalfCloseClient = false;
+	SECTION("Client closes with opt-in")
+	{
+		bDetectClientDisconnect = true;
+	}
+	SECTION("Client half-closes with opt-in")
+	{
+		bHalfCloseClient = true;
+	}
+	SECTION("Client closes without opt-in")
+	{
+		bDetectClientDisconnect = false;
+	}
+	SECTION("Client half-closes without opt-in")
+	{
+		bDetectClientDisconnect = false;
+		bHalfCloseClient = true;
+	}
+
+	const FStreamingBody StreamingBody;
+	FHttpRouteOptions RouteOptions;
+	RouteOptions.bDetectClientDisconnect = bDetectClientDisconnect;
+	StartServerWithHandler(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody), RouteOptions);
+	FSocket* ClientSocket = ConnectTestClient();
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'a' });
+	SendRequest(ClientSocket, StreamRequestText);
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("1\r\na\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("1\r\na\r\n")));
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	REQUIRE(StreamingBody.Queue->IsEmpty());
+	if (bHalfCloseClient)
+	{
+		REQUIRE(ClientSocket->Shutdown(ESocketShutdownMode::Write));
+	}
+	else
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		REQUIRE(SocketSubsystem != nullptr);
+		ClientSockets.Remove(ClientSocket);
+		SocketSubsystem->DestroySocket(ClientSocket);
+	}
+
+	HttpServerModule->Tick(TickFrequency);
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+	if (bHalfCloseClient)
+	{
+		StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+		StreamingBody.StreamingBodyComplete->Store(true);
+		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+			Output += ReadAvailable(ClientSocket, 0.01f);
+			return Output.EndsWith(TEXT("1\r\nb\r\n0\r\n\r\n"));
+		});
+		REQUIRE(Output.EndsWith(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+		const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+		REQUIRE(HeaderEnd != INDEX_NONE);
+		CHECK(Output.Mid(HeaderEnd + 4).Equals(TEXT("1\r\na\r\n1\r\nb\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+	}
+	else
+	{
+		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+			if (StreamingBody.Queue->IsEmpty())
+			{
+				StreamingBody.Queue->Enqueue(TArray<uint8>{ 'b' });
+			}
+			return !StreamingBody.CapturedLiveness->IsValid();
+		});
+		CHECK(!StreamingBody.CapturedLiveness->IsValid());
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server sends a queued response initial body before producer data", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	bool bHttp11 = true;
+	SECTION("HTTP/1.1")
+	{
+		bHttp11 = true;
+	}
+	SECTION("HTTP/1.0")
+	{
+		bHttp11 = false;
+	}
+	const FStreamingBody StreamingBody;
+	StartServerWithHandler(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([StreamingBody](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+	{
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->Code = EHttpServerResponseCodes::Ok;
+		Response->HttpVersion = Request.HttpVersion;
+		Response->Body.Add('i');
+		Response->StreamingBodyQueue = StreamingBody.Queue;
+		Response->StreamingBodyComplete = StreamingBody.StreamingBodyComplete;
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, bHttp11 ? TEXT("GET /stream_timeout_frame HTTP/1.1\r\nHost: localhost\r\n\r\n") : TEXT("GET /stream_timeout_frame HTTP/1.0\r\nHost: localhost\r\n\r\n"));
+	FString Output;
+	const FString InitialSuffix = bHttp11 ? TEXT("1\r\ni\r\n") : TEXT("\r\n\r\ni");
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.EndsWith(InitialSuffix);
+	});
+	REQUIRE(Output.EndsWith(InitialSuffix, ESearchCase::CaseSensitive));
+	CHECK(Output.StartsWith(bHttp11 ? TEXT("HTTP/1.1 200") : TEXT("HTTP/1.0 200")));
+	REQUIRE(!StreamingBody.StreamingBodyComplete->Load());
+	StreamingBody.Queue->Enqueue(TArray<uint8>{ 'q' });
+	StreamingBody.StreamingBodyComplete->Store(true);
+	const FString FinalSuffix = bHttp11 ? TEXT("1\r\ni\r\n1\r\nq\r\n0\r\n\r\n") : TEXT("\r\n\r\niq");
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.EndsWith(FinalSuffix);
+	});
+	CHECK(Output.EndsWith(FinalSuffix, ESearchCase::CaseSensitive));
+	if (!bHttp11)
+	{
+		CHECK(WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 60));
+	}
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server drains a healthy queued burst in one tick", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace ConnectionTimeoutTestHelpers;
+
+	const FStreamingBody StreamingBody;
+	StartServerWithHandler(FHttpPath(TEXT("/stream_timeout_frame")), EHttpServerRequestVerbs::VERB_GET, MakeStreamHandler(StreamingBody));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, StreamRequestText);
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return StreamingBody.CapturedLiveness->IsValid(); });
+	REQUIRE(StreamingBody.CapturedLiveness->IsValid());
+
+	FString ExpectedBody;
+	for (int32 Index = 0; Index < 64; ++Index)
+	{
+		StreamingBody.Queue->Enqueue(TArray<uint8>());
+		const uint8 Byte = static_cast<uint8>('a' + Index % 26);
+		StreamingBody.Queue->Enqueue(TArray<uint8>{ Byte });
+		ExpectedBody += FString::Printf(TEXT("1\r\n%c\r\n"), static_cast<TCHAR>(Byte));
+	}
+	StreamingBody.StreamingBodyComplete->Store(true);
+	ExpectedBody += TEXT("0\r\n\r\n");
+	HttpServerModule->Tick(0.0f);
+	CHECK(StreamingBody.Queue->IsEmpty());
+	FString Output;
+	for (int32 Index = 0; Index < 100 && !Output.EndsWith(ExpectedBody); ++Index)
+	{
+		Output += ReadAvailable(ClientSocket, 0.01f);
+	}
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.EndsWith(ExpectedBody, ESearchCase::CaseSensitive));
 }
 
 namespace DisconnectTestHelpers
@@ -2846,6 +3107,1231 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server TickListener nested
 		return OtherOutput.Contains(TEXT("other"));
 	});
 	CHECK(OtherOutput.Contains(TEXT("other")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server response framing removes conflicting handler headers", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	bool bStreaming = true;
+	bool bHttp10 = false;
+	SECTION("HTTP/1.1 chunked")
+	{
+	}
+	SECTION("HTTP/1.0 close-delimited")
+	{
+		bHttp10 = true;
+	}
+	SECTION("Content-Length")
+	{
+		bStreaming = false;
+	}
+
+	StartServerWithHandler(FHttpPath(TEXT("/framing_headers")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([bStreaming](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("abc")), TEXT("text/plain"));
+		Response->Headers.Add(TEXT("cOnTeNt-LeNgTh"), { TEXT("999") });
+		Response->Headers.Add(TEXT("tRaNsFeR-EnCoDiNg"), { TEXT("gzip") });
+		if (bStreaming)
+		{
+			Response->StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+			Response->StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+			Response->StreamingBodyQueue->Enqueue(TArray<uint8>{ 'd', 'e', 'f' });
+			Response->StreamingBodyComplete->Store(true);
+		}
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, bHttp10 ? TEXT("GET /framing_headers HTTP/1.0\r\nConnection: close\r\n\r\n") : TEXT("GET /framing_headers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+	FString Output;
+	const FString ExpectedBody = bStreaming ? (bHttp10 ? TEXT("abcdef") : TEXT("3\r\nabc\r\n3\r\ndef\r\n0\r\n\r\n")) : TEXT("abc");
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n")) && Output.EndsWith(ExpectedBody);
+	});
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	const FString Headers = Output.Left(HeaderEnd).ToLower();
+	CHECK(Output.Mid(HeaderEnd + 4).Equals(ExpectedBody, ESearchCase::CaseSensitive));
+	if (bStreaming && !bHttp10)
+	{
+		CHECK((Headers + TEXT("\r\n")).Contains(TEXT("\r\ntransfer-encoding: chunked\r\n")));
+		CHECK(!Headers.Contains(TEXT("gzip")));
+		CHECK(!Headers.Contains(TEXT("content-length")));
+	}
+	else
+	{
+		CHECK(!Headers.Contains(TEXT("transfer-encoding")));
+		if (bStreaming)
+		{
+			CHECK(!Headers.Contains(TEXT("content-length")));
+		}
+		else
+		{
+			CHECK((Headers + TEXT("\r\n")).Contains(TEXT("\r\ncontent-length: 3\r\n")));
+		}
+	}
+	CHECK(WaitForServerClose(ClientSocket, HttpServerModule, TickFrequency, 600));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server HEAD responses suppress queued and callback bytes and permit connection reuse", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	bool bQueue = false;
+	bool bCallbackStream = false;
+	bool bHttp10 = false;
+	bool bExplicitLength = false;
+	bool bMetadataOnly = false;
+	SECTION("Initial body")
+	{
+	}
+	SECTION("Open queue")
+	{
+		bQueue = true;
+	}
+	SECTION("Callback stream")
+	{
+		bCallbackStream = true;
+	}
+	SECTION("Initial body with conflicting length")
+	{
+		bExplicitLength = true;
+	}
+	SECTION("Length metadata without a body")
+	{
+		bMetadataOnly = true;
+	}
+	SECTION("Open queue HTTP/1.0")
+	{
+		bQueue = true;
+		bHttp10 = true;
+	}
+
+	const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	const TSharedPtr<TAtomic<bool>> Complete = MakeShared<TAtomic<bool>>(false);
+	FHttpResultCallback HeadCallback;
+	StartServerWithHandler(FHttpPath(TEXT("/head_stream")), EHttpServerRequestVerbs::VERB_HEAD | EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		if (Request.Verb == EHttpServerRequestVerbs::VERB_GET)
+		{
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+			return true;
+		}
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("head-body")), TEXT("text/plain"));
+		if (bExplicitLength)
+		{
+			Response->Headers.Add(TEXT("Content-Length"), { TEXT("999") });
+		}
+		if (bMetadataOnly)
+		{
+			Response->Body.Empty();
+			Response->Headers.Add(TEXT("Content-Length"), { TEXT("9") });
+		}
+		if (bQueue)
+		{
+			Queue->Enqueue(TArray<uint8>{ 'q', 'u', 'e', 'u', 'e', 'd' });
+			Response->StreamingBodyQueue = Queue;
+			Response->StreamingBodyComplete = Complete;
+		}
+		if (bCallbackStream)
+		{
+			Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+			HeadCallback = OnComplete;
+		}
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, bHttp10 ? TEXT("HEAD /head_stream HTTP/1.0\r\nConnection: keep-alive\r\n\r\n") : TEXT("HEAD /head_stream HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n"));
+	});
+	REQUIRE(Output.StartsWith(bHttp10 ? TEXT("HTTP/1.0 200") : TEXT("HTTP/1.1 200")));
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	CHECK(Output.Mid(HeaderEnd + 4).IsEmpty());
+	if (!bQueue && !bCallbackStream)
+	{
+		CHECK(Output.Left(HeaderEnd + 2).Contains(TEXT("content-length: 9\r\n")));
+	}
+	else
+	{
+		CHECK(!Output.Left(HeaderEnd).Contains(TEXT("content-length")));
+	}
+	Queue->Enqueue(TArray<uint8>{ 'l', 'a', 't', 'e' });
+	Complete->Store(true);
+	if (bCallbackStream)
+	{
+		TUniquePtr<FHttpServerResponse> Continuation = FHttpServerResponse::Create(FString(TEXT("late")), TEXT("text/plain"));
+		Continuation->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		HeadCallback(MoveTemp(Continuation));
+	}
+	SendRequest(ClientSocket, TEXT("GET /head_stream HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString NextOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		NextOutput += ReadAvailable(ClientSocket, 0.01f);
+		return NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(NextOutput.StartsWith(TEXT("HTTP/1.1 200")));
+	const int32 NextHeaderEnd = NextOutput.Find(TEXT("\r\n\r\n"));
+	REQUIRE(NextHeaderEnd != INDEX_NONE);
+	CHECK(NextOutput.Mid(NextHeaderEnd + 4).Equals(TEXT("next"), ESearchCase::CaseSensitive));
+	CHECK(!NextOutput.Contains(TEXT("late")));
+	CHECK(!NextOutput.Contains(TEXT("queued")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server bodyless status responses suppress streaming bytes and preserve final response framing", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::NoContent;
+	bool bLengthAllowed = false;
+	SECTION("No Content")
+	{
+	}
+	SECTION("Reset Content")
+	{
+		ResponseCode = EHttpServerResponseCodes::ResetContent;
+		bLengthAllowed = true;
+	}
+	SECTION("Not Modified")
+	{
+		ResponseCode = EHttpServerResponseCodes::NotModified;
+		bLengthAllowed = true;
+	}
+	SECTION("Continue")
+	{
+		ResponseCode = EHttpServerResponseCodes::Continue;
+	}
+	SECTION("Early Hints")
+	{
+		ResponseCode = static_cast<EHttpServerResponseCodes>(103);
+	}
+
+	const bool bInformational = static_cast<uint16>(ResponseCode) < 200;
+	FHttpResultCallback FinalCallback;
+	int32 Requests = 0;
+	StartServerWithHandler(FHttpPath(TEXT("/bodyless_status")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		++Requests;
+		if (Requests > 1)
+		{
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+			return true;
+		}
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("forbidden")), TEXT("text/plain"));
+		Response->Code = ResponseCode;
+		Response->Headers.Add(TEXT("Content-Length"), { TEXT("4") });
+		Response->Headers.Add(TEXT("Transfer-Encoding"), { TEXT("gzip") });
+		Response->StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+		Response->StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		Response->StreamingBodyQueue->Enqueue(TArray<uint8>{ 'q', 'u', 'e', 'u', 'e', 'd' });
+		FinalCallback = OnComplete;
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, TEXT("GET /bodyless_status HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.Contains(TEXT("\r\n\r\n"));
+	});
+	REQUIRE(Output.StartsWith(FString::Printf(TEXT("HTTP/1.1 %d"), static_cast<int32>(ResponseCode))));
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	const FString Headers = Output.Left(HeaderEnd).ToLower();
+	CHECK(!Headers.Contains(TEXT("transfer-encoding")));
+	if (bLengthAllowed)
+	{
+		CHECK((Headers + TEXT("\r\n")).Contains(ResponseCode == EHttpServerResponseCodes::ResetContent ? TEXT("\r\ncontent-length: 0\r\n") : TEXT("\r\ncontent-length: 4\r\n")));
+	}
+	else
+	{
+		CHECK(!Headers.Contains(TEXT("content-length")));
+	}
+	CHECK(Output.Mid(HeaderEnd + 4).IsEmpty());
+	if (bInformational)
+	{
+		FinalCallback(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+	}
+	else
+	{
+		SendRequest(ClientSocket, TEXT("GET /bodyless_status HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	}
+	FString NextOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		NextOutput += ReadAvailable(ClientSocket, 0.01f);
+		return NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(NextOutput.StartsWith(TEXT("HTTP/1.1 200")));
+	const int32 NextHeaderEnd = NextOutput.Find(TEXT("\r\n\r\n"));
+	REQUIRE(NextHeaderEnd != INDEX_NONE);
+	CHECK(NextOutput.Mid(NextHeaderEnd + 4).Equals(TEXT("next"), ESearchCase::CaseSensitive));
+	CHECK(!NextOutput.Contains(TEXT("forbidden")));
+	CHECK(!NextOutput.Contains(TEXT("queued")));
+}
+
+class FHttpConnectionFixture
+{
+public:
+	FHttpConnectionFixture()
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		REQUIRE(SocketSubsystem != nullptr);
+		FUniqueSocket Listener = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpConnectionTestListener"));
+		REQUIRE(Listener.IsValid());
+		TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+		Address->SetIp(0x7F000001);
+		Address->SetPort(0);
+		REQUIRE(Listener->Bind(*Address));
+		REQUIRE(Listener->Listen(1));
+		Listener->GetAddress(*Address);
+		REQUIRE(Address->GetPort() != 0);
+		ClientSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpConnectionTestClient"));
+		REQUIRE(ClientSocket.IsValid());
+		REQUIRE(ClientSocket->Connect(*Address));
+		bool bHasPendingConnection = false;
+		REQUIRE(Listener->WaitForPendingConnection(bHasPendingConnection, FTimespan::FromSeconds(2.0)));
+		REQUIRE(bHasPendingConnection);
+		FUniqueSocket AcceptedSocket(Listener->Accept(TEXT("HttpConnectionTestServer")), FSocketDeleter(SocketSubsystem));
+		REQUIRE(AcceptedSocket.IsValid());
+		REQUIRE(AcceptedSocket->SetNonBlocking(true));
+		REQUIRE(ClientSocket->SetNonBlocking(true));
+		Router = MakeShared<FHttpRouter>();
+		ServerSocket = AcceptedSocket.Release();
+		Connection = MakeShared<FHttpConnection>(ServerSocket, Router, 0, 0);
+	}
+
+	~FHttpConnectionFixture()
+	{
+		Connection->RequestDestroy(false);
+	}
+
+	void BlockSocketWrites()
+	{
+		TArray<uint8> Padding;
+		Padding.Init('p', 64 * 1024);
+		for (int32 Index = 0; Index < 4096; ++Index)
+		{
+			int32 BytesSent = 0;
+			const bool bSent = ServerSocket->Send(Padding.GetData(), Padding.Num(), BytesSent);
+			if (!bSent || BytesSent <= 0)
+			{
+				REQUIRE(PrimingBytesRemaining > 0);
+				return;
+			}
+			PrimingBytesRemaining += BytesSent;
+		}
+		FAIL("The server socket did not reach backpressure");
+	}
+
+	void ReadResponse(FString& Output)
+	{
+		uint8 Buffer[64 * 1024];
+		while (PrimingBytesRemaining > 0)
+		{
+			int32 BytesRead = 0;
+			if (!ClientSocket->Recv(Buffer, static_cast<int32>(FMath::Min<int64>(sizeof(Buffer), PrimingBytesRemaining)), BytesRead) || BytesRead == 0)
+			{
+				return;
+			}
+			PrimingBytesRemaining -= BytesRead;
+		}
+		Output += SseTestHelpers::ReadAvailable(ClientSocket.Get(), 0.001f);
+	}
+
+	template <typename PredicateType>
+	void TickUntil(PredicateType&& Predicate)
+	{
+		for (int32 Index = 0; Index < 600 && !Predicate(); ++Index)
+		{
+			if (Connection->GetState() != EHttpConnectionState::Destroyed)
+			{
+				Connection->Tick(0.0f);
+			}
+			FPlatformProcess::Sleep(0.001f);
+		}
+	}
+
+	FUniqueSocket ClientSocket;
+	FSocket* ServerSocket = nullptr;
+	TSharedPtr<FHttpRouter> Router;
+	TSharedPtr<FHttpConnection> Connection;
+	int64 PrimingBytesRemaining = 0;
+};
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server HEAD final responses survive blocked informational headers", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/head_informational")), EHttpServerRequestVerbs::VERB_HEAD | EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		if (Request.Verb == EHttpServerRequestVerbs::VERB_GET)
+		{
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+			return true;
+		}
+		Callback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+		Informational->Code = static_cast<EHttpServerResponseCodes>(103);
+		OnComplete(MoveTemp(Informational));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("HEAD /head_informational HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	Callback(FHttpServerResponse::Create(FString(TEXT("head-body")), TEXT("text/plain")));
+	Connection->Tick(0.0f);
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	Callback(FHttpServerResponse::Create(FString(TEXT("late-final")), TEXT("text/plain")));
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.Contains(TEXT("HTTP/1.1 200")) && Output.EndsWith(TEXT("\r\n\r\n"));
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	REQUIRE(Output.StartsWith(TEXT("HTTP/1.1 103")));
+	const int32 FirstHeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(FirstHeaderEnd != INDEX_NONE);
+	const FString FinalResponse = Output.Mid(FirstHeaderEnd + 4);
+	REQUIRE(FinalResponse.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(FinalResponse.Contains(TEXT("content-length: 9\r\n")));
+	CHECK(FinalResponse.EndsWith(TEXT("\r\n\r\n")));
+	CHECK(FinalResponse.Find(TEXT("\r\n\r\n")) == FinalResponse.Len() - 4);
+	CHECK(FinalResponse.Find(TEXT("HTTP/1.1 "), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1) == INDEX_NONE);
+	CHECK(!FinalResponse.Contains(TEXT("head-body")));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+	Callback(FHttpServerResponse::Create(FString(TEXT("late")), TEXT("text/plain")));
+	SendRequest(ClientSocket.Get(), TEXT("GET /head_informational HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString NextOutput;
+	TickUntil([&]() {
+		ReadResponse(NextOutput);
+		return NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(NextOutput.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive));
+	CHECK(!NextOutput.Contains(TEXT("late")));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server bodyless callback continuations cannot corrupt current or subsequent responses", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	const EHttpServerResponseCodes ResponseCode = GENERATE(EHttpServerResponseCodes::NoContent, EHttpServerResponseCodes::ResetContent, EHttpServerResponseCodes::NotModified, static_cast<EHttpServerResponseCodes>(103));
+	const bool bBlockedHeaders = GENERATE(false, true);
+	const EHttpServerResponseCodes FinalResponseCode = GENERATE(EHttpServerResponseCodes::Ok, EHttpServerResponseCodes::NoContent, EHttpServerResponseCodes::ResetContent, EHttpServerResponseCodes::NotModified);
+	CAPTURE(static_cast<uint16>(ResponseCode), bBlockedHeaders, static_cast<uint16>(FinalResponseCode));
+	const bool bInformational = static_cast<uint16>(ResponseCode) < 200;
+	if (!bInformational && FinalResponseCode != EHttpServerResponseCodes::Ok)
+	{
+		return;
+	}
+	FHttpResultCallback FirstCallback;
+	FHttpResultCallback NextCallback;
+	int32 Requests = 0;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/bodyless_callbacks")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		++Requests;
+		if (Requests > 1)
+		{
+			NextCallback = OnComplete;
+			return true;
+		}
+		FirstCallback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("forbidden")), TEXT("text/plain"));
+		Response->Code = ResponseCode;
+		Response->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	if (bBlockedHeaders)
+	{
+		BlockSocketWrites();
+	}
+	SendRequest(ClientSocket.Get(), TEXT("GET /bodyless_callbacks HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(FirstCallback); });
+	REQUIRE(static_cast<bool>(FirstCallback));
+	REQUIRE(Connection->GetState() == (bBlockedHeaders ? EHttpConnectionState::Writing : (bInformational ? EHttpConnectionState::AwaitingProcessing : EHttpConnectionState::AwaitingRead)));
+	const auto SendContinuation = [&]() {
+		TUniquePtr<FHttpServerResponse> Continuation = FHttpServerResponse::Create(FString(TEXT("late")), TEXT("text/plain"));
+		Continuation->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		FirstCallback(MoveTemp(Continuation));
+	};
+	SendContinuation();
+	if (bInformational)
+	{
+		TUniquePtr<FHttpServerResponse> FinalResponse = FHttpServerResponse::Create(FString(TEXT("final")), TEXT("text/plain"));
+		FinalResponse->Code = FinalResponseCode;
+		if (FinalResponseCode != EHttpServerResponseCodes::Ok)
+		{
+			FinalResponse->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		}
+		FirstCallback(MoveTemp(FinalResponse));
+		if (bBlockedHeaders)
+		{
+			Connection->Tick(0.0f);
+			REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+			FirstCallback(FHttpServerResponse::Create(FString(TEXT("late-final")), TEXT("text/plain")));
+		}
+	}
+	const FString ExpectedEnd = bInformational && FinalResponseCode == EHttpServerResponseCodes::Ok ? TEXT("\r\n\r\nfinal") : TEXT("\r\n\r\n");
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.EndsWith(ExpectedEnd);
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	REQUIRE(Output.StartsWith(FString::Printf(TEXT("HTTP/1.1 %d"), static_cast<int32>(ResponseCode))));
+	REQUIRE(Output.EndsWith(ExpectedEnd, ESearchCase::CaseSensitive));
+	if (bInformational)
+	{
+		const int32 FirstHeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+		REQUIRE(FirstHeaderEnd != INDEX_NONE);
+		CHECK(Output.Mid(FirstHeaderEnd + 4).StartsWith(FString::Printf(TEXT("HTTP/1.1 %d"), static_cast<int32>(FinalResponseCode))));
+	}
+	CHECK(!Output.Contains(TEXT("forbidden")));
+	CHECK(!Output.Contains(TEXT("late")));
+	SendContinuation();
+	SendRequest(ClientSocket.Get(), TEXT("GET /bodyless_callbacks HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(NextCallback); });
+	REQUIRE(static_cast<bool>(NextCallback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingProcessing);
+	SendContinuation();
+	NextCallback(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+	FString NextOutput;
+	TickUntil([&]() {
+		ReadResponse(NextOutput);
+		return NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(NextOutput.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive));
+	CHECK(!NextOutput.Contains(TEXT("late")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server HEAD preserves unknown and supplied representation length", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	bool bNotModified = false;
+	bool bExplicitLength = false;
+	bool bAccidentalBody = false;
+	SECTION("Ordinary HEAD with unknown length")
+	{
+	}
+	SECTION("Ordinary HEAD with explicit zero length")
+	{
+		bExplicitLength = true;
+	}
+	SECTION("Not Modified with unknown length")
+	{
+		bNotModified = true;
+	}
+	SECTION("Not Modified with supplied length and accidental body")
+	{
+		bNotModified = true;
+		bExplicitLength = true;
+		bAccidentalBody = true;
+	}
+	StartServerWithHandler(FHttpPath(TEXT("/head_metadata")), EHttpServerRequestVerbs::VERB_HEAD, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(bAccidentalBody ? TEXT("forbidden") : TEXT("")), TEXT("text/plain"));
+		if (bNotModified)
+		{
+			Response->Code = EHttpServerResponseCodes::NotModified;
+		}
+		if (bExplicitLength)
+		{
+			Response->Headers.Add(TEXT("Content-Length"), { bNotModified ? TEXT("123") : TEXT("0") });
+		}
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, TEXT("HEAD /head_metadata HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+	// The server closes only after its last write, so reading until the close keeps any forbidden body bytes in the checked output.
+	TArray<uint8> ReceivedBytes;
+	bool bServerClosed = false;
+	for (int32 Index = 0; Index < 600 && !bServerClosed; ++Index)
+	{
+		HttpServerModule->Tick(TickFrequency);
+		if (!ClientSocket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(TickFrequency)))
+		{
+			continue;
+		}
+		uint8 Buffer[4096];
+		int32 BytesRead = 0;
+		bServerClosed = !ClientSocket->Recv(Buffer, sizeof(Buffer), BytesRead) || BytesRead == 0;
+		ReceivedBytes.Append(Buffer, BytesRead);
+	}
+	REQUIRE(bServerClosed);
+	const FString Output(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(ReceivedBytes.GetData()), ReceivedBytes.Num()));
+	REQUIRE(Output.StartsWith(bNotModified ? TEXT("HTTP/1.1 304") : TEXT("HTTP/1.1 200")));
+	CHECK(Output.EndsWith(TEXT("\r\n\r\n")));
+	if (bExplicitLength)
+	{
+		CHECK(Output.Contains(bNotModified ? TEXT("content-length: 123\r\n") : TEXT("content-length: 0\r\n")));
+	}
+	else
+	{
+		CHECK(!Output.Contains(TEXT("content-length")));
+	}
+	CHECK(!Output.Contains(TEXT("forbidden")));
+}
+
+TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server suppresses informational responses for non-HTTP/1.1 clients", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	const FString Version = GENERATE(FString(TEXT("HTTP/1.0")), FString(TEXT("Unknown")));
+	CAPTURE(Version);
+	EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::Continue;
+	SECTION("Continue")
+	{
+	}
+	SECTION("Early Hints")
+	{
+		ResponseCode = static_cast<EHttpServerResponseCodes>(103);
+	}
+	SECTION("Switching Protocols")
+	{
+		ResponseCode = EHttpServerResponseCodes::SwitchProtocol;
+	}
+	FHttpResultCallback Callback;
+	StartServerWithHandler(FHttpPath(TEXT("/http10_informational")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+		Informational->Code = ResponseCode;
+		OnComplete(MoveTemp(Informational));
+		return true;
+	}));
+	FSocket* ClientSocket = ConnectTestClient();
+	SendRequest(ClientSocket, FString::Printf(TEXT("GET /http10_informational %s\r\nConnection: keep-alive\r\n\r\n"), *Version));
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	CHECK(ReadAvailable(ClientSocket, 0.01f).IsEmpty());
+	Callback(FHttpServerResponse::Create(FString(TEXT("final")), TEXT("text/plain")));
+	FString Output;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		Output += ReadAvailable(ClientSocket, 0.01f);
+		return Output.EndsWith(TEXT("\r\n\r\nfinal"));
+	});
+	REQUIRE(Output.StartsWith(Version + TEXT(" 200")));
+	CHECK(Output.EndsWith(TEXT("\r\n\r\nfinal"), ESearchCase::CaseSensitive));
+	CHECK(!Output.Contains(FString::Printf(TEXT("%s %d"), *Version, static_cast<int32>(ResponseCode))));
+	SendRequest(ClientSocket, FString::Printf(TEXT("GET /http10_informational %s\r\nConnection: keep-alive\r\n\r\n"), *Version));
+	Callback = FHttpResultCallback();
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	Callback(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+	FString NextOutput;
+	TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
+		NextOutput += ReadAvailable(ClientSocket, 0.01f);
+		return NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(NextOutput.StartsWith(Version + TEXT(" 200")));
+	CHECK(NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server queue completion during backpressure preserves chunks and one terminator", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	const TSharedPtr<TAtomic<bool>> Complete = MakeShared<TAtomic<bool>>(false);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Ok;
+	Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+	Response->StreamingBodyQueue = Queue;
+	Response->StreamingBodyComplete = Complete;
+	const FHttpServerResponse* RetainedResponse = Response.Get();
+	FHttpConnectionResponseWriteContext Writer(ServerSocket);
+	Writer.ResetContext(MoveTemp(Response));
+	constexpr int32 ChunkSize = 16 * 1024 * 1024;
+	int32 ChunkCount = 0;
+	for (int32 Index = 0; Index < 16; ++Index)
+	{
+		TArray<uint8> Chunk;
+		Chunk.Init('a', ChunkSize);
+		Queue->Enqueue(MoveTemp(Chunk));
+		++ChunkCount;
+		REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Continue);
+		if (!RetainedResponse->Body.IsEmpty())
+		{
+			break;
+		}
+	}
+	REQUIRE(!RetainedResponse->Body.IsEmpty());
+	Queue->Enqueue(TArray<uint8>{ 't', 'a', 'i', 'l' });
+	REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Continue);
+	REQUIRE(!Queue->IsEmpty());
+	FString Output = ReadAvailable(ClientSocket.Get(), 0.01f);
+	REQUIRE(Output.Contains(TEXT("\r\n\r\n1000000\r\n")));
+	Complete->Store(true);
+	EHttpConnectionContextState WriteState = EHttpConnectionContextState::Continue;
+	for (int32 Index = 0; Index < 600 && WriteState != EHttpConnectionContextState::Done; ++Index)
+	{
+		WriteState = Writer.WriteStream(0.0f);
+		REQUIRE(WriteState != EHttpConnectionContextState::Error);
+		Output += ReadAvailable(ClientSocket.Get(), 0.001f);
+	}
+	// A completed write only means the local socket accepted the bytes, so keep reading until the terminator arrives.
+	for (int32 Index = 0; Index < 600 && !Output.EndsWith(TEXT("\r\n0\r\n\r\n")); ++Index)
+	{
+		Output += ReadAvailable(ClientSocket.Get(), 0.01f);
+	}
+	REQUIRE(WriteState == EHttpConnectionContextState::Done);
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	int32 ChunkOffset = HeaderEnd + 4;
+	const FString ExpectedChunk = FString(TEXT("1000000\r\n")) + FString::ChrN(ChunkSize, TEXT('a')) + TEXT("\r\n");
+	for (int32 Index = 0; Index < ChunkCount; ++Index)
+	{
+		REQUIRE(Output.Mid(ChunkOffset, ExpectedChunk.Len()).Equals(ExpectedChunk, ESearchCase::CaseSensitive));
+		ChunkOffset += ExpectedChunk.Len();
+	}
+	CHECK(Output.Mid(ChunkOffset).Equals(TEXT("4\r\ntail\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+	CHECK(Queue->IsEmpty());
+	REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Done);
+	CHECK(ReadAvailable(ClientSocket.Get(), 0.01f).IsEmpty());
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server sends one queued batch for each write call and delivers every chunk", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	const bool bEmptyChunks = GENERATE(false, true);
+	CAPTURE(bEmptyChunks);
+	constexpr int32 BatchTargetBytes = 64 * 1024;
+	constexpr int32 DataChunkCount = 40;
+	constexpr int32 DataChunkSize = 4096;
+	const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	const TSharedPtr<TAtomic<bool>> Complete = MakeShared<TAtomic<bool>>(false);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Ok;
+	Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+	Response->StreamingBodyQueue = Queue;
+	Response->StreamingBodyComplete = Complete;
+	FHttpConnectionResponseWriteContext Writer(ServerSocket);
+	Writer.ResetContext(MoveTemp(Response));
+	FString ExpectedBody;
+	if (bEmptyChunks)
+	{
+		for (int32 Index = 0; Index < BatchTargetBytes * 2; ++Index)
+		{
+			Queue->Enqueue(TArray<uint8>());
+		}
+		Queue->Enqueue(TArray<uint8>{ 'e', 'n', 'd' });
+		ExpectedBody = TEXT("3\r\nend\r\n");
+	}
+	else
+	{
+		for (int32 Index = 0; Index < DataChunkCount; ++Index)
+		{
+			TArray<uint8> Chunk;
+			Chunk.Init(static_cast<uint8>('A' + Index % 26), DataChunkSize);
+			Queue->Enqueue(MoveTemp(Chunk));
+			ExpectedBody += FString(TEXT("1000\r\n")) + FString::ChrN(DataChunkSize, static_cast<TCHAR>('A' + Index % 26)) + TEXT("\r\n");
+		}
+	}
+	Complete->Store(true);
+	REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Continue);
+	CHECK(!Queue->IsEmpty());
+	FString Output = ReadAvailable(ClientSocket.Get(), 0.01f);
+	int32 WriteCalls = 1;
+	EHttpConnectionContextState WriteState = EHttpConnectionContextState::Continue;
+	while (WriteCalls < 600 && WriteState != EHttpConnectionContextState::Done)
+	{
+		WriteState = Writer.WriteStream(0.0f);
+		REQUIRE(WriteState != EHttpConnectionContextState::Error);
+		++WriteCalls;
+		Output += ReadAvailable(ClientSocket.Get(), 0.001f);
+	}
+	// A completed write only means the local socket accepted the bytes, so keep reading until the terminator arrives.
+	for (int32 Index = 0; Index < 600 && !Output.EndsWith(TEXT("\r\n0\r\n\r\n")); ++Index)
+	{
+		Output += ReadAvailable(ClientSocket.Get(), 0.01f);
+	}
+	REQUIRE(WriteState == EHttpConnectionContextState::Done);
+	CHECK(WriteCalls >= 3);
+	CHECK(Queue->IsEmpty());
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	CHECK(Output.Mid(HeaderEnd + 4).Equals(ExpectedBody + TEXT("0\r\n\r\n"), ESearchCase::CaseSensitive));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server keeps one framed batch of small queued chunks during backpressure", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	constexpr int32 BatchTargetBytes = 64 * 1024;
+	constexpr int32 MaxSmallFramedChunkBytes = 6;
+	constexpr int32 ChunkCount = 70000;
+	const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	const TSharedPtr<TAtomic<bool>> Complete = MakeShared<TAtomic<bool>>(false);
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Ok;
+	Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1;
+	Response->StreamingBodyQueue = Queue;
+	Response->StreamingBodyComplete = Complete;
+	const FHttpServerResponse* RetainedResponse = Response.Get();
+	FHttpConnectionResponseWriteContext Writer(ServerSocket);
+	Writer.ResetContext(MoveTemp(Response));
+	BlockSocketWrites();
+	FString ExpectedBody;
+	for (int32 Index = 0; Index < ChunkCount; ++Index)
+	{
+		const uint8 Byte = static_cast<uint8>('a' + Index % 26);
+		Queue->Enqueue(TArray<uint8>{ Byte });
+		ExpectedBody += TEXT("1\r\n");
+		ExpectedBody.AppendChar(static_cast<TCHAR>(Byte));
+		ExpectedBody += TEXT("\r\n");
+	}
+	REQUIRE(Writer.WriteStream(0.0f) == EHttpConnectionContextState::Continue);
+	CHECK(!RetainedResponse->Body.IsEmpty());
+	CHECK(RetainedResponse->Body.Num() <= BatchTargetBytes + MaxSmallFramedChunkBytes);
+	CHECK(!Queue->IsEmpty());
+	Complete->Store(true);
+	FString Output;
+	EHttpConnectionContextState WriteState = EHttpConnectionContextState::Continue;
+	for (int32 Index = 0; Index < 5000 && WriteState != EHttpConnectionContextState::Done; ++Index)
+	{
+		ReadResponse(Output);
+		WriteState = Writer.WriteStream(0.0f);
+		REQUIRE(WriteState != EHttpConnectionContextState::Error);
+		CHECK(RetainedResponse->Body.Num() <= BatchTargetBytes + MaxSmallFramedChunkBytes);
+		FPlatformProcess::Sleep(0.001f);
+	}
+	// A completed write only means the local socket accepted the bytes, so keep reading until the terminator arrives.
+	for (int32 Index = 0; Index < 600 && !Output.EndsWith(TEXT("\r\n0\r\n\r\n")); ++Index)
+	{
+		ReadResponse(Output);
+	}
+	REQUIRE(WriteState == EHttpConnectionContextState::Done);
+	const int32 HeaderEnd = Output.Find(TEXT("\r\n\r\n"));
+	REQUIRE(HeaderEnd != INDEX_NONE);
+	CHECK(Output.Mid(HeaderEnd + 4).Equals(ExpectedBody + TEXT("0\r\n\r\n"), ESearchCase::CaseSensitive));
+}
+
+namespace PendingResponseTestHelpers
+{
+	static TUniquePtr<FHttpServerResponse> MakeContinuation(const TCHAR* Payload, bool bMoreWrites, EHttpServerResponseCodes Code = EHttpServerResponseCodes::Ok)
+	{
+		TUniquePtr<FHttpServerResponse> Continuation = FHttpServerResponse::Create(FString(Payload), TEXT("text/plain"));
+		Continuation->Code = Code;
+		Continuation->Flags = bMoreWrites ? EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites | EHttpServerResponseFlags::SkipHeaderWrite : EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite;
+		return Continuation;
+	}
+
+	static TUniquePtr<FHttpServerResponse> MakeStreamOpener(const TCHAR* Payload)
+	{
+		TUniquePtr<FHttpServerResponse> Opener = FHttpServerResponse::Create(FString(Payload), TEXT("text/plain"));
+		Opener->Flags = EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites;
+		return Opener;
+	}
+
+	static int32 CountOccurrences(const FString& Output, const TCHAR* Text)
+	{
+		int32 Count = 0;
+		for (int32 Index = Output.Find(Text, ESearchCase::CaseSensitive); Index != INDEX_NONE; Index = Output.Find(Text, ESearchCase::CaseSensitive, ESearchDir::FromStart, Index + 1))
+		{
+			++Count;
+		}
+		return Count;
+	}
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server keeps cross-tick stream callbacks in order while a write is blocked", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/ordered_stream")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		OnComplete(MakeStreamOpener(TEXT("open")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("GET /ordered_stream HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	Callback(MakeContinuation(TEXT("first"), true, EHttpServerResponseCodes::NoContent));
+	Connection->Tick(0.0f);
+	Callback(MakeContinuation(TEXT("second"), true));
+	Connection->Tick(0.0f);
+	Callback(MakeContinuation(TEXT("third"), false));
+	Callback(MakeContinuation(TEXT("late"), false));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.EndsWith(TEXT("\r\n0\r\n\r\n"));
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.1 ")) == 1);
+	const int32 OpenIndex = Output.Find(TEXT("\r\n4\r\nopen\r\n"));
+	const int32 FirstIndex = Output.Find(TEXT("\r\n5\r\nfirst\r\n"));
+	const int32 SecondIndex = Output.Find(TEXT("\r\n6\r\nsecond\r\n"));
+	const int32 ThirdIndex = Output.Find(TEXT("\r\n5\r\nthird\r\n0\r\n\r\n"));
+	CHECK(OpenIndex != INDEX_NONE);
+	CHECK(FirstIndex > OpenIndex);
+	CHECK(SecondIndex > FirstIndex);
+	CHECK(ThirdIndex > SecondIndex);
+	CHECK(CountOccurrences(Output, TEXT("\r\n0\r\n\r\n")) == 1);
+	CHECK(!Output.Contains(TEXT("late")));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server replaces invalid queued informational archives with only one final response", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace BodyStreamTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+	const bool bQueuedStream = GENERATE(false, true);
+	CAPTURE(bQueuedStream);
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/invalid_informational")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+		Informational->Code = static_cast<EHttpServerResponseCodes>(103);
+		OnComplete(MoveTemp(Informational));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("GET /invalid_informational HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	TUniquePtr<FHttpServerResponse> InvalidInformational = MakeUnique<FHttpServerResponse>();
+	InvalidInformational->Code = static_cast<EHttpServerResponseCodes>(103);
+	TSharedRef<FPatternArchive, ESPMode::ThreadSafe> InvalidArchive = MakeShared<FPatternArchive, ESPMode::ThreadSafe>(4);
+	InvalidArchive->SetError();
+	InvalidInformational->BodyStream = InvalidArchive;
+	Callback(MoveTemp(InvalidInformational));
+	TUniquePtr<FHttpServerResponse> Final = FHttpServerResponse::Create(FString(TEXT("forbidden")), TEXT("text/plain"));
+	TWeakPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> DiscardedQueue;
+	if (bQueuedStream)
+	{
+		Final->StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+		Final->StreamingBodyComplete = MakeShared<TAtomic<bool>>(true);
+		DiscardedQueue = Final->StreamingBodyQueue;
+	}
+	Callback(MoveTemp(Final));
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.Contains(TEXT("HTTP/1.1 500"), ESearchCase::CaseSensitive);
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(1024)));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.1 103")) == 1);
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.1 500")) == 1);
+	CHECK(!Output.Contains(TEXT("HTTP/1.1 200"), ESearchCase::CaseSensitive));
+	CHECK(!Output.Contains(TEXT("forbidden"), ESearchCase::CaseSensitive));
+	CHECK(!DiscardedQueue.IsValid());
+	Callback(FHttpServerResponse::Create(FString(TEXT("late")), TEXT("text/plain")));
+	CHECK(ReadAvailable(ClientSocket.Get(), 0.01f).IsEmpty());
+	Callback = FHttpResultCallback();
+	SendRequest(ClientSocket.Get(), TEXT("GET /invalid_informational HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	Callback(FHttpServerResponse::Create(FString(TEXT("next")), TEXT("text/plain")));
+	FString NextOutput;
+	TickUntil([&]() {
+		ReadResponse(NextOutput);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive);
+	});
+	CHECK(CountOccurrences(NextOutput, TEXT("HTTP/1.1 200")) == 1);
+	CHECK(!NextOutput.Contains(TEXT("HTTP/1.1 500"), ESearchCase::CaseSensitive));
+	CHECK(NextOutput.EndsWith(TEXT("\r\n\r\nnext"), ESearchCase::CaseSensitive));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server queues informational then final stream and continuation callbacks while headers are blocked", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/ordered_informational")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+		Informational->Code = static_cast<EHttpServerResponseCodes>(103);
+		OnComplete(MoveTemp(Informational));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("GET /ordered_informational HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	TUniquePtr<FHttpServerResponse> SecondInformational = MakeUnique<FHttpServerResponse>();
+	SecondInformational->Code = static_cast<EHttpServerResponseCodes>(103);
+	Callback(MoveTemp(SecondInformational));
+	Callback(MakeContinuation(TEXT("orphan"), true));
+	Connection->Tick(0.0f);
+	Callback(MakeStreamOpener(TEXT("open")));
+	Callback(MakeContinuation(TEXT("mid"), true, EHttpServerResponseCodes::NoContent));
+	Connection->Tick(0.0f);
+	Callback(MakeContinuation(TEXT("end"), false));
+	Callback(MakeContinuation(TEXT("late"), false));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.EndsWith(TEXT("\r\n0\r\n\r\n"));
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(512)));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 103")));
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.1 103")) == 2);
+	const int32 FinalIndex = Output.Find(TEXT("HTTP/1.1 200"));
+	CHECK(FinalIndex > Output.Find(TEXT("HTTP/1.1 103"), ESearchCase::CaseSensitive, ESearchDir::FromEnd));
+	const int32 OpenIndex = Output.Find(TEXT("\r\n4\r\nopen\r\n"));
+	const int32 MidIndex = Output.Find(TEXT("\r\n3\r\nmid\r\n"));
+	const int32 EndIndex = Output.Find(TEXT("\r\n3\r\nend\r\n0\r\n\r\n"));
+	CHECK(OpenIndex > FinalIndex);
+	CHECK(MidIndex > OpenIndex);
+	CHECK(EndIndex > MidIndex);
+	CHECK(CountOccurrences(Output, TEXT("\r\n0\r\n\r\n")) == 1);
+	CHECK(!Output.Contains(TEXT("orphan")));
+	CHECK(!Output.Contains(TEXT("late")));
+	CHECK(!Output.Contains(TEXT("intruder")));
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.1 200")) == 1);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server releases queued callbacks when a blocked connection is destroyed", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/destroy_queued")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		OnComplete(MakeStreamOpener(TEXT("open")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("GET /destroy_queued HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	Callback(MakeContinuation(TEXT("first"), true));
+	TWeakPtr<TAtomic<bool>> QueuedResponseMarker;
+	{
+		TUniquePtr<FHttpServerResponse> TrackedResponse = MakeContinuation(TEXT("second"), true);
+		TrackedResponse->StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		QueuedResponseMarker = TrackedResponse->StreamingBodyComplete;
+		Callback(MoveTemp(TrackedResponse));
+	}
+	REQUIRE(QueuedResponseMarker.IsValid());
+	Connection->RequestDestroy(false);
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Destroyed);
+	CHECK(!QueuedResponseMarker.IsValid());
+	Callback(MakeContinuation(TEXT("after"), false));
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server drains a large queued continuation backlog without nesting", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	constexpr int32 ContinuationCount = 20000;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/backlog")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		OnComplete(MakeStreamOpener(TEXT("open")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	BlockSocketWrites();
+	SendRequest(ClientSocket.Get(), TEXT("GET /backlog HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback); });
+	REQUIRE(static_cast<bool>(Callback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	for (int32 Index = 0; Index < ContinuationCount; ++Index)
+	{
+		Callback(MakeContinuation(TEXT("x"), true));
+	}
+	Callback(MakeContinuation(TEXT("end"), false));
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && Output.EndsWith(TEXT("\r\n0\r\n\r\n"));
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingRead);
+	CHECK(Output.StartsWith(TEXT("HTTP/1.1 200")));
+	CHECK(Output.Contains(TEXT("\r\n\r\n4\r\nopen\r\n1\r\nx\r\n")));
+	CHECK(Output.EndsWith(TEXT("\r\n1\r\nx\r\n3\r\nend\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+	CHECK(CountOccurrences(Output, TEXT("\r\n1\r\nx\r\n")) == ContinuationCount);
+	CHECK(CountOccurrences(Output, TEXT("\r\n0\r\n\r\n")) == 1);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server does not charge a producer wait to a chunk that the socket blocks", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> Queue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+	const TSharedPtr<TAtomic<bool>> Complete = MakeShared<TAtomic<bool>>(false);
+	bool bHandlerInvoked = false;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/producer_wait")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		bHandlerInvoked = true;
+		TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+		Response->StreamingBodyQueue = Queue;
+		Response->StreamingBodyComplete = Complete;
+		Queue->Enqueue(TArray<uint8>{ 'f', 'i', 'r', 's', 't' });
+		OnComplete(MoveTemp(Response));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	SendRequest(ClientSocket.Get(), TEXT("GET /producer_wait HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return bHandlerInvoked && Output.Contains(TEXT("\r\n5\r\nfirst\r\n"));
+	});
+	REQUIRE(Output.Contains(TEXT("\r\n5\r\nfirst\r\n")));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Writing);
+	BlockSocketWrites();
+	// Larger than any loopback send and receive buffer pair, so the chunk keeps socket bytes pending across both ticks.
+	TArray<uint8> Chunk;
+	Chunk.Init('b', 64 * 1024 * 1024);
+	Queue->Enqueue(MoveTemp(Chunk));
+	// A delayed tick longer than the write timeout starts with nothing pending, so only the blocked chunk's own wait may count.
+	Connection->Tick(6.0f);
+	CHECK(Connection->GetState() == EHttpConnectionState::Writing);
+	Connection->Tick(6.0f);
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server closes when headers arrive inside an open stream", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+	const bool bBlockedOpener = GENERATE(false, true);
+	const bool bQueuedOpener = GENERATE(false, true);
+	if (bQueuedOpener && !bBlockedOpener)
+	{
+		return;
+	}
+	CAPTURE(bBlockedOpener, bQueuedOpener);
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/stream_headers")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		if (bQueuedOpener)
+		{
+			TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+			Informational->Code = static_cast<EHttpServerResponseCodes>(103);
+			OnComplete(MoveTemp(Informational));
+		}
+		OnComplete(MakeStreamOpener(TEXT("open")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	if (bBlockedOpener)
+	{
+		BlockSocketWrites();
+	}
+	SendRequest(ClientSocket.Get(), TEXT("GET /stream_headers HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback) && Connection->GetState() == (bBlockedOpener ? EHttpConnectionState::Writing : EHttpConnectionState::AwaitingProcessing); });
+	REQUIRE(Connection->GetState() == (bBlockedOpener ? EHttpConnectionState::Writing : EHttpConnectionState::AwaitingProcessing));
+	Callback(FHttpServerResponse::Create(FString(TEXT("intruder")), TEXT("text/plain")));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::Destroyed);
+	FString Output;
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	CHECK(!Output.Contains(TEXT("intruder"), ESearchCase::CaseSensitive));
+	CHECK(!Output.Contains(TEXT("\r\n0\r\n\r\n"), ESearchCase::CaseSensitive));
+	if (!bBlockedOpener)
+	{
+		CHECK(Output.StartsWith(TEXT("HTTP/1.1 200"), ESearchCase::CaseSensitive));
+		CHECK(Output.EndsWith(TEXT("\r\n\r\n4\r\nopen\r\n"), ESearchCase::CaseSensitive));
+	}
+	Callback(MakeContinuation(TEXT("late"), false));
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server drops a continuation without an open stream from its own request", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	FHttpResultCallback SecondCallback;
+	int32 Requests = 0;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/orphan_continuation")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		++Requests;
+		if (Requests == 1)
+		{
+			OnComplete(FHttpServerResponse::Create(FString(TEXT("first")), TEXT("text/plain")));
+			return true;
+		}
+		SecondCallback = OnComplete;
+		TUniquePtr<FHttpServerResponse> Informational = MakeUnique<FHttpServerResponse>();
+		Informational->Code = static_cast<EHttpServerResponseCodes>(103);
+		OnComplete(MoveTemp(Informational));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	SendRequest(ClientSocket.Get(), TEXT("GET /orphan_continuation HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+	FString FirstOutput;
+	TickUntil([&]() {
+		ReadResponse(FirstOutput);
+		return Connection->GetState() == EHttpConnectionState::AwaitingRead && FirstOutput.EndsWith(TEXT("\r\n\r\nfirst"));
+	});
+	REQUIRE(FirstOutput.EndsWith(TEXT("\r\n\r\nfirst"), ESearchCase::CaseSensitive));
+	SendRequest(ClientSocket.Get(), TEXT("GET /orphan_continuation HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(SecondCallback); });
+	REQUIRE(static_cast<bool>(SecondCallback));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingProcessing);
+	SecondCallback(MakeContinuation(TEXT("orphan"), true));
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingProcessing);
+	SecondCallback(FHttpServerResponse::Create(FString(TEXT("final")), TEXT("text/plain")));
+	FString SecondOutput;
+	TickUntil([&]() {
+		ReadResponse(SecondOutput);
+		return SecondOutput.EndsWith(TEXT("\r\n\r\nfinal"));
+	});
+	ReadResponse(SecondOutput);
+	INFO(TCHAR_TO_UTF8(*SecondOutput.Left(256)));
+	CHECK(SecondOutput.StartsWith(TEXT("HTTP/1.0 200")));
+	CHECK(SecondOutput.EndsWith(TEXT("\r\n\r\nfinal"), ESearchCase::CaseSensitive));
+	CHECK(!SecondOutput.Contains(TEXT("orphan")));
+	CHECK(!SecondOutput.Contains(TEXT("103")));
+}
+
+TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server keeps HTTP/1.0 stream continuations whose unsent status is informational", HTTP_TAG)
+{
+	using namespace SseTestHelpers;
+	using namespace PendingResponseTestHelpers;
+	FHttpResultCallback Callback;
+	const FHttpRouteHandle Route = Router->BindRoute(FHttpPath(TEXT("/http10_continuation")), EHttpServerRequestVerbs::VERB_GET, FHttpRequestHandler::CreateLambda([&](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) {
+		Callback = OnComplete;
+		OnComplete(MakeStreamOpener(TEXT("open")));
+		return true;
+	}));
+	REQUIRE(Route.IsValid());
+	SendRequest(ClientSocket.Get(), TEXT("GET /http10_continuation HTTP/1.0\r\nHost: localhost\r\n\r\n"));
+	TickUntil([&]() { return static_cast<bool>(Callback) && Connection->GetState() == EHttpConnectionState::AwaitingProcessing; });
+	REQUIRE(Connection->GetState() == EHttpConnectionState::AwaitingProcessing);
+	Callback(MakeContinuation(TEXT("mid"), true, static_cast<EHttpServerResponseCodes>(103)));
+	TickUntil([&]() { return Connection->GetState() == EHttpConnectionState::AwaitingProcessing; });
+	Callback(MakeContinuation(TEXT("end"), false, EHttpServerResponseCodes::Continue));
+	FString Output;
+	TickUntil([&]() {
+		ReadResponse(Output);
+		return Connection->GetState() == EHttpConnectionState::Destroyed && Output.EndsWith(TEXT("end"));
+	});
+	ReadResponse(Output);
+	INFO(TCHAR_TO_UTF8(*Output.Left(256)));
+	CHECK(Connection->GetState() == EHttpConnectionState::Destroyed);
+	CHECK(Output.StartsWith(TEXT("HTTP/1.0 200")));
+	CHECK(Output.Contains(TEXT("connection: close")));
+	CHECK(Output.EndsWith(TEXT("\r\n\r\nopenmidend"), ESearchCase::CaseSensitive));
+	CHECK(CountOccurrences(Output, TEXT("HTTP/1.0 ")) == 1);
 }
 
 PRAGMA_ENABLE_INTERNAL_WARNINGS

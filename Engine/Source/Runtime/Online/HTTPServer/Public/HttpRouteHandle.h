@@ -6,7 +6,7 @@
 /** Per-route behavior a handler opts into at `BindRoute`. */
 struct FHttpRouteOptions final
 {
-	/** Opt in for prompt ConnectionLiveness expiry while awaiting a response; half-closing clients lose their response too. */
+	/** Opt in for prompt ConnectionLiveness expiry while awaiting a response; half-closing clients lose their awaiting response too. */
 	bool bDetectClientDisconnect = false;
 };
 

@@ -194,8 +194,8 @@ public:
 			Queue->Enqueue(ChunkData);
 		}
 
-		// Signal that all chunks have been enqueued (Release pairs with Acquire load in consumer)
-		Complete->Store(true, EMemoryOrder::Relaxed);
+		// Publishing completion orders the final enqueue before the consumer decides to terminate the stream.
+		Complete->Store(true);
 		return 0;
 	}
 
@@ -224,14 +224,12 @@ static bool HandleStreamingDownload(const FHttpServerRequest& Request, const FHt
 
 	LogRequest(Request, 200);
 
-	int64 TotalSize = (int64)Chunks * ChunkSize;
 	auto Queue    = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
 	auto Complete = MakeShared<TAtomic<bool>>(false);
 
 	TUniquePtr<FHttpServerResponse> ResponseUnique = MakeUnique<FHttpServerResponse>();
 	ResponseUnique->Code = EHttpServerResponseCodes::Ok;
 	ResponseUnique->Headers.Add(TEXT("content-type"), { TEXT("application/octet-stream") });
-	ResponseUnique->Headers.Add(TEXT("content-length"), { FString::FromInt((int32)TotalSize) });
 	ResponseUnique->StreamingBodyQueue   = Queue;
 	ResponseUnique->StreamingBodyComplete = Complete;
 

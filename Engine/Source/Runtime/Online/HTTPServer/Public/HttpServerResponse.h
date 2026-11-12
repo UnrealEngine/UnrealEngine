@@ -71,7 +71,8 @@ public:
 	 * Optional: streaming body queue. When set, WriteStream will drain this queue chunk-by-chunk
 	 * in addition to (after) the initial Body content.  Must be an SPSC queue: one producer thread
 	 * enqueues chunks, the game thread (WriteStream) dequeues.
-	 * Set bStreamingBodyComplete to true after all chunks have been enqueued.
+	 * Store true in StreamingBodyComplete after the final enqueue with the default sequentially consistent order.
+	 * Bodyless responses release the queue without reading it, so producers must retain their own queue reference and stop enqueueing, because nothing drains it afterward.
 	 */
 	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue;
 	TSharedPtr<TAtomic<bool>> StreamingBodyComplete;

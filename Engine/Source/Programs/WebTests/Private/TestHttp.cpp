@@ -71,6 +71,18 @@ extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
 namespace HttpTestUtils
 {
+	// Apple reports `NSURLResponse.expectedContentLength`, which stays unknown for a chunked response that carries no `Content-Length`.
+	static void CheckStreamedContentLength(const FHttpResponsePtr& HttpResponse, uint64 ExpectedLength)
+	{
+#if PLATFORM_APPLE
+		if (HttpResponse->GetHeader(TEXT("Content-Length")).IsEmpty() && HttpResponse->GetContentLength() == MAX_uint64)
+		{
+			return;
+		}
+#endif
+		CHECK(HttpResponse->GetContentLength() == ExpectedLength);
+	}
+
 	// checker.
 	static void CheckContent(int DataLength, int RepeatAt, const TArray<uint8>& Content)
 	{
@@ -770,7 +782,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 		});
 	}
 	SECTION("Success with customized stream")
@@ -799,7 +812,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		});
@@ -817,7 +830,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		});
@@ -880,7 +893,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 		HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize, Filename, FileToWrite](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
@@ -1021,8 +1034,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run parallel stream downloa
 		HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
 		HttpRequest->SetVerb(TEXT("GET"));
 		HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
 			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 		});
 		HttpRequest->ProcessRequest();
@@ -1300,7 +1315,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 	HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize, TotalBytesReceived](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
-		CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+		HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 		CHECK(HttpResponse->GetContent().IsEmpty());
 		CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		CHECK(HttpResponse->GetResponseCode() == 200);
@@ -1447,7 +1462,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http download request progress 
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
-			CHECK(HttpResponse->GetContentLength() == ExpectedBytesToReceive);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, ExpectedBytesToReceive);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == ExpectedBytesToReceive);
 		});
 
 	HttpRequest->ProcessRequest();
@@ -1941,14 +1957,16 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request can be reused", HT
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 
 			// Simulate retry with same URL info
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 				CHECK(bSucceeded);
 				REQUIRE(HttpResponse != nullptr);
 				CHECK(HttpResponse->GetResponseCode() == 200);
-				CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+				HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+				CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 				bQuitRequested = true;
 			});
 			HttpRequest->ProcessRequest();

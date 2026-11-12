@@ -35,9 +35,9 @@ public:
 	 * Should be called before every write.
 	 *
 	 * @param Response The response to be written
-	 * @param bHeadersOnly True to write the headers of a BodyStream response, including its Content-Length, without its body (HEAD requests)
+	 * @param bIsHeadRequest Whether the response answers a HEAD request
 	 */
-	void ResetContext(TUniquePtr<FHttpServerResponse>&&  Response, bool bHeadersOnly = false);
+	void ResetContext(TUniquePtr<FHttpServerResponse>&& Response, bool bIsHeadRequest = false);
 
 	/**
 	 * Determines whether a BodyStream archive can be streamed: a loading archive with no error,
@@ -55,48 +55,60 @@ public:
 	static bool IsBodyStreamCombinedWithOtherBody(const FHttpServerResponse& InResponse);
 
 	/**
-	 * Determine if the connection should expect multiple writes as part of this response before the next 
-	 * read/close by re-using an existing FHttpResultCallback.  Streams should issue the first response callback 
-	 * with an empty body to write headers.
+	 * Determines whether the response uses repeated FHttpResultCallback invocations before the next read or close.
 	 *
 	 * @return true if there are multiple writes expected
 	 */
 	bool IsMultipleWriteStream() const { return Response.IsValid() && EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream); }
 
 	/**
-	 * Determine if the context's current state is expecting additional body writes
+	 * Determines whether the response expects more stream writes or a final response after informational headers.
 	 *
 	 * @return true if there are more writes
 	 */
-	bool HasAdditionalWrites() const { return Response.IsValid() && EnumHasAllFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites); }
+	// ResetContext clears streaming flags for NoBody framing, so this query needs no request method.
+	bool HasAdditionalWrites() const { return Response.IsValid() && HasAdditionalWrites(*Response, false); }
+
+	static bool HasAdditionalWrites(const FHttpServerResponse& InResponse, bool bIsHeadRequest);
 
 	/**
-	 * Returns true iff the response would be framed by connection close - i.e. a streaming response
-	 * on a non-HTTP/1.1 peer where `Transfer-Encoding: chunked` is forbidden by RFC 9112 §7.1. The
+	 * Determines whether the current response cannot include content, so a `SkipHeaderWrite` continuation has no stream to extend.
+	 *
+	 * @return true if the response is framed without content
+	 */
+	bool IsBodyless() const { return Framing == EHttpResponseFraming::NoBody; }
+
+	static bool IsBodyless(const FHttpServerResponse& InResponse, bool bIsHeadRequest);
+
+	/**
+	 * Returns true iff the response would be framed by connection close - i.e. a streaming response that can include content
+	 * on a non-HTTP/1.1 peer where `Transfer-Encoding: chunked` is forbidden by RFC 9112 section 6.1. HEAD, 1xx, 204, 205 and 304 responses never qualify. The
 	 * connection must close at end-of-stream for the client to delineate end-of-message; callers
 	 * (specifically `FHttpConnection::BeginWrite`) use this to override `bKeepAlive` and emit the
 	 * matching `Connection: close` response header before any body bytes are written.
 	 */
-	static bool ResponseForcesConnectionClose(const FHttpServerResponse& InResponse);
+	static bool ResponseForcesConnectionClose(const FHttpServerResponse& InResponse, bool bIsHeadRequest);
 
 private:
 
 	/**
 	 * The on-the-wire framing decision for the current response. Chosen in `ResetContext` from
-	 * the response flags and HTTP version; persisted across `SkipHeaderWrite` continuation
+	 * the response status, request method, flags, and HTTP version; persisted across `SkipHeaderWrite` continuation
 	 * writes so the same stream keeps a consistent framing across every callback re-invocation.
 	 */
 	enum class EHttpResponseFraming : uint8
 	{
 		/** No framing decided yet (only valid before the first `ResetContext`). */
 		None,
+		/** Response that cannot include content (HEAD, 1xx, 204, 205, and 304), framed by its headers alone. */
+		NoBody,
 		/** Single-shot response framed with a `Content-Length` header. */
 		ContentLength,
 		/** Streaming response framed with `Transfer-Encoding: chunked` (HTTP/1.1+). */
 		Chunked,
 		/**
-		 * Streaming response framed by connection close (RFC 9112 §6.3 case 7). Used for HTTP/1.0
-		 * peers where `Transfer-Encoding: chunked` is forbidden by RFC 9112 §7.1; the response
+		 * Streaming response framed by connection close (RFC 9112 section 6.3 rule 8). Used for HTTP/1.0
+		 * peers where `Transfer-Encoding: chunked` is forbidden by RFC 9112 section 6.1; the response
 		 * carries `Connection: close` to signal the framing intent to the client.
 		 */
 		CloseDelimited,
@@ -147,16 +159,15 @@ private:
 	static TArray<uint8> SerializeHeadersUtf8(HttpVersion::EHttpServerHttpVersion HttpVersion, EHttpServerResponseCodes ResponseCode, const TMap<FString, TArray<FString>>& HeadersMap);
 
 	/**
-	 * Selects the framing for an outbound response from its flags + HTTP version. Single source of
+	 * Selects the framing for an outbound response from its status, request method, flags, and HTTP version. Single source of
 	 * truth: `ResetContext` calls this to set up the write pipeline, and `ResponseForcesConnectionClose`
-	 * is the public façade for `FHttpConnection::BeginWrite`'s `bKeepAlive` coupling. Pure function.
+	 * is the entry point for `FHttpConnection::BeginWrite`'s `bKeepAlive` coupling. Pure function.
 	 *
-	 * @param  InResponse  The response whose flags and HTTP version select the framing
-	 * @return             `Chunked` for HTTP/1.1+ streaming, `CloseDelimited` for streaming on lower
-	 *                     versions (RFC 9112 §7.1 forbids chunked below 1.1), `ContentLength`
-	 *                     otherwise
+	 * @param InResponse The response whose status, flags, and HTTP version select the framing
+	 * @param bIsHeadRequest Whether the response answers a HEAD request
+	 * @return NoBody for HEAD and bodyless status codes, Chunked for HTTP/1.1 streaming, CloseDelimited for other streaming responses, or ContentLength for finite bodies
 	 */
-	static EHttpResponseFraming DetermineFraming(const FHttpServerResponse& InResponse);
+	static EHttpResponseFraming DetermineFraming(const FHttpServerResponse& InResponse, bool bIsHeadRequest);
 
 	/**
 	 * Wraps the given bytes in a `Transfer-Encoding: chunked` envelope - `<hex-size>\r\n<bytes>\r\n` -
@@ -174,10 +185,15 @@ private:
 	static void AppendChunkedTerminator(FHttpServerResponse& InResponse);
 
 	/**
-	 * Appends a streaming-body chunk to `Response->Body`, wrapping it in the chunked envelope
-	 * when `Framing == Chunked`. Used by the `StreamingBodyQueue` dequeue paths.
+	 * Replaces the completed body with one batch of queued streaming chunks, each wrapped in the chunked envelope when `Framing == Chunked`.
+	 * The batch stops once its budget of `StreamingBatchTargetBytes` is spent, charging each chunk its framed bytes and at least one, so it holds at most one framed chunk beyond that target.
+	 *
+	 * @return true if at least one chunk was dequeued
 	 */
-	void AppendStreamingBodyChunk(TArray<uint8>&& Chunk);
+	bool FillStreamingBodyBatch();
+
+	/** Matches the read path's 64 KiB receive buffer, so each `WriteStream` call fills at most one new batch of about that size after it finishes any earlier batch. */
+	static constexpr int32 StreamingBatchTargetBytes = 64 * 1024;
 
 	/**
 	 * Writes the headers and then the `BodyStream` body, reading the next chunk from the archive
@@ -200,7 +216,7 @@ private:
 	int32 HeaderBytesWritten = 0;
 	/** The total number of body bytes written */
 	int32 BodyBytesWritten = 0;
-	/** For streaming responses, defer sending headers until first chunk arrives */
+	/** For a queue response without an initial body, defer sending headers until the first chunk arrives or the producer completes */
 	bool bStreamingHeadersPending = false;
 	/** Framing for the current response, chosen in `ResetContext`. */
 	EHttpResponseFraming Framing = EHttpResponseFraming::None;
