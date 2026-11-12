@@ -87,6 +87,31 @@ struct FMVVMViewEventBindingDescription
 	TArray<FMVVMViewBindingSource> Arguments;
 };
 
+class UUserWidget;
+
+/* Information about a Viewmodel Extension on a panel or list view of a WidgetBlueprint. */
+USTRUCT(BlueprintType)
+struct FMVVMViewModelExtensionDescription
+{
+	GENERATED_BODY()
+
+	/* Name of the panel or list view in the WidgetBlueprint's widget tree. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FName WidgetName;
+
+	/* Class of that widget, e.g. VerticalBox or ListView. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TSubclassOf<UWidget> WidgetClass;
+
+	/* The widget created for each item: the panel extension's Entry Widget Class, or the list view's own. Null when unset. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	TSubclassOf<UUserWidget> EntryWidgetClass;
+
+	/* The ViewModel of the entry widget that each item is assigned to. None when unset or when the entry widget no longer has it. */
+	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
+	FName EntryViewModelName;
+};
+
 /* Information about an existing MVVM View condition. */
 USTRUCT(BlueprintType)
 struct FMVVMViewConditionDescription
@@ -144,7 +169,7 @@ struct FMVVMViewBindingConversion
 	/*
 	One entry per conversion input pin (so something like MakeVector(VM.X, VM.Y, VM.Z) would
 	have three entries). Split struct pins are not listed themselves; each of their sub-pins
-	gets its own entry instead (e.g. "InVector.X"). Empty when FunctionName is empty.
+	gets its own entry instead (e.g. "InVector_X"). Empty when FunctionName is empty.
 	*/
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	TArray<FMVVMViewBindingSource> Sources;
@@ -367,11 +392,14 @@ struct FMVVMBindingConversionResult
 	  - Create, list, and remove property-to-property view bindings between
 	    widgets, ViewModels, and the WidgetBlueprint itself, optionally selecting
 	    a conversion function when types don't match.
-	  - Set literal values on a binding's conversion function arguments, or unbind
-	    an argument from its property path.
+	  - Set the literal values or property paths of a binding's conversion
+	    function arguments, or unbind an argument from its property path.
 	  - Create event bindings from widget multicast delegates to ViewModel
 	    handlers, enumerate the events available to bind, and set the literal
-	    values an event binding sends.
+	    values or property paths an event binding sends.
+	  - Add and list the Viewmodel Extensions of panels and list views, which
+	    create an entry widget per ViewModel in an array and give each entry
+	    its ViewModel.
 	  - Create, list, and remove conditions that run a destination when a source
 	    value compares true against a constant, and change their comparison.
 	  - Repair MVVM state on a WidgetBlueprint by regenerating its binding graphs
@@ -500,9 +528,54 @@ public:
 	static void SetConversionFunctionArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, const FString& Value, bool bSourceToDestination = true);
 
 	/*
+	Binds an input pin of a binding's conversion function to a property path, so the conversion function reads that property's
+	value, then recompiles the WidgetBlueprint. CreateViewBinding with a ConversionName feeds the source to the first input that
+	accepts the source's type (see CreateViewBinding); use this to feed the conversion function's other inputs, e.g. a second
+	ViewModel property. The binding updates when an input's path notifies: its deepest FieldNotify field and every field before it
+	(in VM.Child.Field, Child too) must be FieldNotify. Any other input doesn't start an update and is only read when one happens.
+	Refused, keeping the pin's current value or path, when the path's type doesn't fit the pin.
+	Such a refusal still leaves the WidgetBlueprint needing a compile and adds an undo step that changes nothing. When the pin held
+	a literal, the refusal re-saves the conversion function's other pins from its graph, as saving the WidgetBlueprint does, so
+	another pin whose saved path no longer connects (e.g. after its property changed type) becomes a literal. A pin linked to
+	something other than a property path (e.g. a nested conversion function), or with saved inputs of one, or holding a saved one
+	the graph doesn't link, is refused before any change, because a refusal couldn't restore it; clear it first (saved inputs of a
+	nested conversion function only go with a new literal). So is a binding whose conversion function is no longer valid (e.g.
+	deleted). A ViewModel the path reads that has uncompiled changes is compiled first; if that breaks the pin's current path (e.g.
+	renames or retypes its property), a refused path can't restore it, so compile changed ViewModels first.
+	ClearConversionFunctionArgumentPath turns the pin back into a literal. If the recompile fails the path is kept; use
+	CompileWidgetBlueprint to read the errors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param BindingID - The guid of the binding to change
+	@param ArgumentName - ArgumentName of one of the binding's SourceToDestinationConversion Sources (DestinationToSourceConversion
+		when bSourceToDestination is false) from ListWidgetViewBindings. A member of a split struct pin is 'Pin_Member', e.g.
+		InVector_X; edits to it may be lost on reload. A '.' separates the names of a nested pin id, e.g. Value.A, as
+		ListWidgetViewBindings and ClearConversionFunctionArgumentPath write and read them.
+	@param PropertyPath - Property to read. Contains a dot '.' separated path to the field (path.subfield)
+	@param Context - Object that contains the property.
+		Can be the following:
+		- UWidget: property is from a widget in this widget blueprint's widgettree. The widget must be a variable of the widget
+		  blueprint (Is Variable, or used by another binding).
+		- UClass: property is from a widget blueprint's ViewModel
+		- Omitted or null: property is from the widget blueprint itself, as of its last compile
+	@param bSourceToDestination - True for the source-to-destination conversion, false for destination-to-source
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void SetConversionFunctionArgumentPath(
+		UWidgetBlueprint* WidgetBlueprint,
+		const FGuid& BindingID,
+		const FString& ArgumentName,
+		const FString& PropertyPath,
+		UObject* Context = nullptr,
+		bool bSourceToDestination = true);
+
+	/*
 	Removes the property path bound to an input pin of a binding's conversion function, resetting the pin to its default
-	literal, then recompiles the WidgetBlueprint. The compiler does not warn if the cleared pin carried the binding's source
-	value. If the recompile fails the edit is kept; use CompileWidgetBlueprint to read the errors. Not supported during PIE.
+	literal, then recompiles the WidgetBlueprint. It also removes a saved path the graph doesn't link (e.g. a nested conversion
+	function it couldn't rebuild), which SetConversionFunctionArgumentPath refuses to replace; saved inputs of such a function stay.
+	A binding whose conversion function is no longer valid (e.g. deleted) is refused. The compiler does not warn if the cleared pin
+	carried the binding's source value. If the recompile fails the edit is kept; use CompileWidgetBlueprint to read the errors. Not
+	supported during PIE.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param BindingID - The guid of the binding to change
@@ -559,14 +632,28 @@ public:
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
 	If ConversionName is given, that conversion function is used, even if the property types already match (e.g. to format a FText).
-	Otherwise, if there is a type mismatch, an existing conversion function will try to be used.
+	The source feeds the conversion function's first input, in parameter order, that accepts the source's type. That can be an
+	earlier input of a base class or of a type the source converts to, rather than the input of the exact type, so check with
+	ListWidgetViewBindings which ArgumentName holds the source before setting the other inputs with SetConversionFunctionArgumentPath
+	or SetConversionFunctionArgumentLiteral. Only that input is tried: a later one that would take the source isn't.
+	Otherwise, if there is a type mismatch, an existing conversion function will try to be used. That inference needs a property
+	destination: a destination that is a setter function gets a conversion function only when ConversionName names it.
+
+	For a property destination the editor's UMVVMEditorSubsystem::TryAutoConvertBinding picks the conversion. With the project's
+	AllowedList conversion filter it doesn't find a conversion function whose input takes a base class of the source, because
+	UE::MVVM::ConversionFunctionLibrary::FCollection::GetFunctions tests the arguments against the source in the reverse
+	direction (an engine issue). Bind to the destination's setter instead (e.g. SetText), for which this tool tests the source
+	against the inputs itself. TryAutoConvertBinding also doesn't test a conversion node's result against a property
+	destination; this tool does for a setter.
 
 	Property paths resolve against each segment's declared type, so a field that only exists on a subclass of an intermediate
 	object's declared type won't resolve. Bind to the intermediate object and cast inside a conversion function instead.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
-	@param DestinationPropertyPath - Property to write data to. Contains a dot '.' separated path to the field (path.subfield)
+	@param DestinationPropertyPath - Property to write data to. Contains a dot '.' separated path to the field (path.subfield). The
+		field can be a setter function with one argument (e.g. a Blueprint function on the widget blueprint, or a widget's SetText);
+		its argument's type is then the destination type.
 	@param SourceContext - Source object that contains the source property.
 		Can be the following:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
@@ -577,8 +664,13 @@ public:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
 		- UClass: destination property is from a widget blueprint's ViewModel
 		- Omitted or null: destination property is from the widget blueprint itself
-	@param ConversionName - Optional parameter, name of a conversion function to use. If none is provided, one will be inferred if the types don't match. See ListConversionFunctions.
-		If the given conversion function doesn't exist or can't convert between the two properties, no binding is created.
+	@param ConversionName - Optional parameter, name of a conversion function to use. If none is provided, one will be inferred if the types don't match
+		and the destination is a property. See ListConversionFunctions.
+		If the given conversion function doesn't exist or can't convert between the two properties (to a setter's argument type
+		for a setter destination), no binding is created. Neither is one whose input the graph can't connect the source to (e.g. an
+		array source and a node's input of its element type), nor, for a setter, a node whose result doesn't fit its argument, or a
+		conversion with an MVVMBindToDestination input, which reads the destination's current value (e.g. Conv_SetScalarParameter
+		for SetBrush); bind the property (e.g. Brush) instead.
 	@return Valid FGuid if the binding was created, otherwise returns an invalid zero-guid
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
@@ -685,6 +777,79 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& Value);
+
+	/*
+	Binds an input pin of an event binding to a property path, so the event sends that property's value, then recompiles the
+	WidgetBlueprint. An event binding can't forward the source event's own parameters; to send a value the event carries, bind
+	the argument to the widget property that holds it when the event fires (e.g. a text box's Text for its committed text).
+	Refused, keeping the pin's current value or path, when the path's type doesn't fit the pin. When the pin held a literal, the
+	refusal re-saves the event's other pins from its graph, as saving the WidgetBlueprint does, so another pin whose saved path
+	no longer connects becomes a literal. A pin whose own saved path no longer connects (e.g. after its property changed type) is
+	refused before any change, because a refusal would lose that path; set its literal first. A ViewModel the path reads that has
+	uncompiled changes is compiled first; if that breaks the pin's current path (e.g. renames or retypes its property), a refused
+	path can't restore it, so compile changed ViewModels first. If the recompile fails the path is kept; use CompileWidgetBlueprint
+	to read the errors. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param Event - Event binding to change, from ListWidgetViewEventBindings
+	@param ArgumentName - ArgumentName from ListWidgetViewEventBindings. A member of a split struct pin is 'Pin_Member', e.g. Translation_X.
+	@param PropertyPath - Property to send. Contains a dot '.' separated path to the field (path.subfield)
+	@param Context - Object that contains the property.
+		Can be the following:
+		- UWidget: property is from a widget in this widget blueprint's widgettree. The widget must be a variable of the widget
+		  blueprint (Is Variable, or used by another binding).
+		- UClass: property is from a widget blueprint's ViewModel
+		- Omitted or null: property is from the widget blueprint itself, as of its last compile
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void SetEventBindingArgumentPath(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& PropertyPath, UObject* Context = nullptr);
+
+	/*
+	Adds a Viewmodel Extension to an empty panel and sets its Entry Widget Class and Entry Viewmodel, like the Details panel's
+	"Add Viewmodel Extension". At runtime the panel then creates an EntryWidgetClass widget per ViewModel in an array and
+	assigns each ViewModel to the entry's EntryViewModelName ViewModel. Compiles the entry Widget Blueprint first if it has
+	uncompiled changes, but not the WidgetBlueprint. To finish it, compile, bind the array of ViewModels to
+	"<PanelWidgetName>_Viewmodel_Extension.BP_SetItems" with CreateViewBinding (destination context omitted), then compile
+	again; until that binding exists the compile warns. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param PanelWidgetName - A panel in the widget tree that can have several children, has none, and has no Viewmodel
+		Extension yet. Its class must be allowed by the project's MVVM settings (e.g. VerticalBox, HorizontalBox, WrapBox).
+	@param EntryWidgetClass - Generated class of a Widget Blueprint that isn't abstract or deprecated, to create per item
+	@param EntryViewModelName - A ViewModel of the entry Widget Blueprint itself (not an inherited one), e.g. from ListWidgetViewModels.
+		It must be settable at runtime: Creation Type Manual, the default of AddViewModelToWidget, or Create Public Setter on.
+		The entry gets it only if the entry Widget Blueprint has a view at runtime: a binding, an event, a condition, or Create
+		View Without Bindings.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void AddPanelViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName PanelWidgetName, UClass* EntryWidgetClass, FName EntryViewModelName);
+
+	/*
+	Adds a Viewmodel Extension to a list view (ListView, TileView or TreeView) and sets its Entry Viewmodel, like the Details
+	panel's "Add Viewmodel Extension". At runtime each entry the list view generates gets its list item assigned to the entry's
+	EntryViewModelName ViewModel. Compiles the entry Widget Blueprint first if it has uncompiled changes, but not the
+	WidgetBlueprint. To finish it, bind the array of ViewModels to the list view's BP_SetListItems with CreateViewBinding,
+	then compile; until that binding exists the compile warns, or fails if the list view isn't a variable of the widget
+	blueprint. Not supported during PIE.
+
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@param ListViewWidgetName - A list view in the widget tree with its Entry Widget Class set and no Viewmodel Extension yet.
+		Its class must be allowed by the project's MVVM settings.
+	@param EntryViewModelName - A ViewModel of the list view's Entry Widget Class Widget Blueprint itself (not an inherited one).
+		It must be settable at runtime: Creation Type Manual, the default of AddViewModelToWidget, or Create Public Setter on.
+		The entry gets it only if the entry Widget Blueprint has a view at runtime: a binding, an event, a condition, or Create
+		View Without Bindings.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
+	static void AddListViewViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName ListViewWidgetName, FName EntryViewModelName);
+
+	/*
+	List the Viewmodel Extensions of the panels and list views in the WidgetBlueprint's widget tree.
+	@param WidgetBlueprint - WidgetBlueprint to use
+	@return the description of each Viewmodel Extension.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
+	static TArray<FMVVMViewModelExtensionDescription> ListWidgetViewModelExtensions(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
 	Adds a condition to the WidgetBlueprint's View: when the source value changes and compares true against Value (Value to

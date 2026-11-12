@@ -13,11 +13,16 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/ListViewBase.h"
+#include "Components/PanelSlot.h"
+#include "Components/PanelWidget.h"
 #include "Components/Widget.h"
 #include "Editor/EditorEngine.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
+#include "Extensions/MVVMViewBlueprintListViewBaseExtension.h"
+#include "Extensions/MVVMViewBlueprintPanelWidgetExtension.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/WidgetBlueprintGeneratedClassExtension.h"
 #include "Factories/BlueprintFactory.h"
@@ -31,12 +36,16 @@
 #include "Misc/ScopeExit.h"
 #include "Templates/ValueOrError.h"
 #include "ScopedTransaction.h"
+#include "MVVMBlueprintFunctionReference.h"
+#include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewCondition.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
+#include "MVVMBlueprintViewModelContext.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMPropertyPath.h"
 #include "MVVMSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
@@ -375,6 +384,74 @@ namespace
 			return MakeError(TEXT("The path's Blueprint getter or setter is not allowed for MVVM bindings in this project."));
 		}
 		return CheckRuntimeFieldAccess(RuntimeFieldsResult.GetValue(), Usage);
+	}
+
+	// Resolves the property path to bind an input pin of a conversion function or an event binding to. Raises a script error,
+	// starting with ErrorPrefix unless a ViewModel context check raises its own, and returns an invalid path when the path
+	// can't be used.
+	FMVVMBlueprintPropertyPath ResolveArgumentPath(
+		const UMVVMEditorSubsystem& MVVMEditorSubsystem,
+		UWidgetBlueprint* WidgetBlueprint,
+		UObject* Context,
+		const FString& PropertyPath,
+		const TCHAR* Caller,
+		const FString& ErrorPrefix)
+	{
+		if (!NormalizeViewModelContext(Context, Caller) || !EnsureViewModelCompiled(Context, Caller))
+		{
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		// The editor builds the path from the widget's variable on the skeleton class; without one it raises an ensure and leaves
+		// the pin unbound.
+		if (const UWidget* Widget = Cast<UWidget>(Context))
+		{
+			// The path names the widget only, so a widget of another Widget Blueprint would resolve to a namesake here.
+			if (WidgetBlueprint->WidgetTree == nullptr || WidgetBlueprint->WidgetTree->FindWidget(Widget->GetFName()) != Widget)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s Widget '%s' is not in the widget tree of the widget blueprint."), *ErrorPrefix, *Widget->GetPathName()));
+				return FMVVMBlueprintPropertyPath();
+			}
+
+			const UClass* SkeletonClass = WidgetBlueprint->SkeletonGeneratedClass;
+			if (SkeletonClass == nullptr || SkeletonClass->FindPropertyByName(Widget->GetFName()) == nullptr)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s Widget '%s' is not a variable of the widget blueprint. Mark it Is Variable and compile first."), *ErrorPrefix, *Widget->GetName()));
+				return FMVVMBlueprintPropertyPath();
+			}
+		}
+
+		FString Error;
+		FMVVMBlueprintPropertyPath Path = MVVMEditorSubsystem.ResolvePropertyPath(WidgetBlueprint, Context, PropertyPath, Error);
+		if (!Path.IsValid())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s %s"), *ErrorPrefix, *Error));
+			return FMVVMBlueprintPropertyPath();
+		}
+
+		const TValueOrError<void, FString> PathCheck = ValidateBindingFieldPath(WidgetBlueprint, Path, EFieldPathUsage::Read);
+		if (PathCheck.HasError())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s PropertyPath '%s' can't be read by a binding: %s"), *ErrorPrefix, *PropertyPath, *PathCheck.GetError()));
+			return FMVVMBlueprintPropertyPath();
+		}
+		return Path;
+	}
+
+	// The pin id of a conversion function's ArgumentName from ListWidgetViewBindings, which joins a pin id's names with '.'
+	// (FMVVMBlueprintPinId::ToString). An input of the conversion node has one name, a split struct pin's members included; an
+	// input of a node linked into one of those has a name per node, e.g. "Value.A". Invalid when a name is empty.
+	FMVVMBlueprintPinId MakeArgumentPinId(const FString& ArgumentName)
+	{
+		TArray<FString> Segments;
+		ArgumentName.ParseIntoArray(Segments, TEXT("."), false);
+		TArray<FName> Names;
+		Names.Reserve(Segments.Num());
+		for (const FString& Segment : Segments)
+		{
+			Names.Add(FName(*Segment));
+		}
+		return FMVVMBlueprintPinId(MoveTemp(Names));
 	}
 }
 
@@ -1021,6 +1098,140 @@ void UMVVMToolset::SetConversionFunctionArgumentLiteral(UWidgetBlueprint* Widget
 	}
 }
 
+void UMVVMToolset::SetConversionFunctionArgumentPath(
+	UWidgetBlueprint* WidgetBlueprint,
+	const FGuid& BindingID,
+	const FString& ArgumentName,
+	const FString& PropertyPath,
+	UObject* Context,
+	bool bSourceToDestination)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetConversionFunctionArgumentPath: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to set the path of conversion function argument");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid widget blueprint."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	FMVVMBlueprintViewBinding* Binding = View ? View->GetBinding(BindingID) : nullptr;
+	if (Binding == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid BindingId '%s'. Use a BindingId from ListWidgetViewBindings."), FailurePrefix, *ArgumentName, *BindingID.ToString()));
+
+		return;
+	}
+
+	UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.GetConversionFunction(bSourceToDestination);
+	if (ConversionFunction == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The binding has no %s conversion function. ListWidgetViewBindings shows which direction has one."), FailurePrefix, *ArgumentName, bSourceToDestination ? TEXT("source to destination") : TEXT("destination to source")));
+
+		return;
+	}
+
+	// The editor builds no graph for a conversion function that no longer resolves, so its pin wouldn't be found; this says why.
+	if (!ConversionFunction->IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The binding's conversion function no longer resolves or isn't a valid conversion function (e.g. it was deleted). Remove the binding and create it again with CreateViewBinding."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	// The same input test as UMVVMEditorSubsystem::SetConversionFunctionArgumentLiteral: the return value and a split struct pin
+	// aren't arguments.
+	const FMVVMBlueprintPinId PinId = MakeArgumentPinId(ArgumentName);
+	const UEdGraphPin* Pin = PinId.IsValid() ? MVVMEditorSubsystem->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, PinId, bSourceToDestination) : nullptr;
+	if (Pin == nullptr || Pin->bOrphanedPin || !UE::MVVM::ConversionFunctionHelper::IsInputPin(Pin))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The conversion function has no such input pin. Use an ArgumentName from the binding's conversion Sources in ListWidgetViewBindings."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+	const FText PinTypeText = UEdGraphSchema_K2::TypeToText(Pin->PinType);
+
+	// A refused path is undone by restoring the pin's saved path, or its literal from the graph pin. Setting a path first removes
+	// the nodes the pin is linked to, so a link that isn't a property path in both the saved pin and the graph (e.g. a nested
+	// conversion function) would be lost, and re-saving the pins drops saved inputs nested under it; refuse both before any change.
+	// So is a saved path without a source (a nested conversion function), also when the graph couldn't rebuild it and doesn't link it.
+	const FMVVMBlueprintPin* SavedPin = ConversionFunction->GetPins().FindByPredicate([&PinId](const FMVVMBlueprintPin& Other) { return Other.GetId() == PinId; });
+	const FMVVMBlueprintPropertyPath PreviousPath = SavedPin && SavedPin->UsedPathAsValue() ? SavedPin->GetPath() : FMVVMBlueprintPropertyPath();
+	if ((Pin->LinkedTo.Num() > 0
+			&& (!PreviousPath.IsValid() || !MVVMEditorSubsystem->GetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, bSourceToDestination).IsValid()))
+		|| (SavedPin != nullptr && SavedPin->GetPath().HasPaths() && !PreviousPath.IsValid())
+		|| ConversionFunction->GetPins().ContainsByPredicate([&PinId](const FMVVMBlueprintPin& Other) { return Other.GetId().IsChildOf(PinId); }))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The pin is linked to something other than a property path, e.g. a nested conversion function, or has saved inputs of one, or holds a saved one the graph doesn't link, which this tool couldn't restore if the path were refused. Clear it with ClearConversionFunctionArgumentPath, or set a new literal, first; only a new literal removes saved inputs of a nested conversion function."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	// After the checks above, so a ViewModel isn't compiled for a call that is refused anyway. If compiling a ViewModel with
+	// uncompiled changes breaks the pin's current path (e.g. renames or retypes its property), a refused path can't restore it;
+	// the header says to compile changed ViewModels first.
+	const FMVVMBlueprintPropertyPath Path = ResolveArgumentPath(*MVVMEditorSubsystem, WidgetBlueprint, Context, PropertyPath, TEXT("SetConversionFunctionArgumentPath"), FString::Printf(TEXT("%s '%s'."), FailurePrefix, *ArgumentName));
+	if (!Path.IsValid())
+	{
+		return;
+	}
+
+	{
+		// One undo step, so undoing a refused path doesn't undo only its restore.
+		FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "SetConversionFunctionArgumentPath", "MVVM Set Conversion Function Argument Path"));
+
+		// The editor records the view but not the conversion function, which holds the saved pins; as in
+		// UMVVMEditorSubsystem::SetConversionFunctionArgumentLiteral, undo wouldn't restore them otherwise.
+		ConversionFunction->SetFlags(RF_Transactional);
+		ConversionFunction->Modify();
+		MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, Path, bSourceToDestination);
+
+		// The editor saves the new path before it connects it, and leaves the pin unconnected when the path's type doesn't fit.
+		if (!MVVMEditorSubsystem->GetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, bSourceToDestination).IsValid())
+		{
+			if (PreviousPath.IsValid())
+			{
+				MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, PreviousPath, bSourceToDestination);
+			}
+			else
+			{
+				// The pin's literal value is still on the graph pin. There's no API to re-save one pin, so this re-saves them all
+				// from the graph, as UMVVMBlueprintView::PreSave's SavePinValues does (which also drops orphaned pins).
+				ConversionFunction->UpdatePinValues(WidgetBlueprint);
+			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The editor couldn't connect '%s' to the pin, which takes a %s. Bind it to a property of a type that fits."), FailurePrefix, *ArgumentName, *PropertyPath, *PinTypeText.ToString()));
+
+			return;
+		}
+	}
+
+	// A failed compile keeps the edit; the caller reads the errors with CompileWidgetBlueprint.
+	if (!WidgetBlueprint->IsUpToDate())
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (WidgetBlueprint->Status == BS_Error)
+		{
+			UE_LOGF(LogMVVMToolset, Warning, "Conversion function argument '%ls' was bound to '%ls', but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *PropertyPath, *WidgetBlueprint->GetPathName());
+		}
+	}
+}
+
 void UMVVMToolset::ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, const FString& ArgumentName, bool bSourceToDestination)
 {
 	if (GEditor->IsPlayingSessionInEditor())
@@ -1056,23 +1267,24 @@ void UMVVMToolset::ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetB
 		return;
 	}
 
-	if (Binding->Conversion.GetConversionFunction(bSourceToDestination) == nullptr)
+	const UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding->Conversion.GetConversionFunction(bSourceToDestination);
+	if (ConversionFunction == nullptr)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The binding has no %s conversion function."), FailurePrefix, *ArgumentName, bSourceToDestination ? TEXT("source to destination") : TEXT("destination to source")));
 
 		return;
 	}
 
-	TArray<FString> Segments;
-	ArgumentName.ParseIntoArray(Segments, TEXT("."));
-	TArray<FName> Names;
-	for (const FString& Segment : Segments)
+	// The editor builds no graph for a conversion function that no longer resolves, so its pin wouldn't be found; this says why.
+	if (!ConversionFunction->IsValid(WidgetBlueprint))
 	{
-		Names.Add(FName(*Segment));
-	}
-	const FMVVMBlueprintPinId PinId(MoveTemp(Names));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The binding's conversion function no longer resolves or isn't a valid conversion function (e.g. it was deleted). Remove the binding and create it again with CreateViewBinding."), FailurePrefix, *ArgumentName));
 
-	const UEdGraphPin* Pin = PinId.GetNames().Num() > 0 ? MVVMEditorSubsystem->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, PinId, bSourceToDestination) : nullptr;
+		return;
+	}
+
+	const FMVVMBlueprintPinId PinId = MakeArgumentPinId(ArgumentName);
+	const UEdGraphPin* Pin = PinId.IsValid() ? MVVMEditorSubsystem->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, PinId, bSourceToDestination) : nullptr;
 	if (Pin == nullptr)
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The conversion function has no such input pin."), FailurePrefix, *ArgumentName));
@@ -1080,7 +1292,10 @@ void UMVVMToolset::ClearConversionFunctionArgumentPath(UWidgetBlueprint* WidgetB
 		return;
 	}
 
-	if (Pin->LinkedTo.Num() == 0)
+	// A pin can also hold a saved path the graph doesn't link (e.g. a nested conversion function it couldn't rebuild), which
+	// SetConversionFunctionArgumentPath refuses to replace until it is cleared.
+	const FMVVMBlueprintPin* SavedPin = ConversionFunction->GetPins().FindByPredicate([&PinId](const FMVVMBlueprintPin& Other) { return Other.GetId() == PinId; });
+	if (Pin->LinkedTo.Num() == 0 && (SavedPin == nullptr || !SavedPin->GetPath().HasPaths()))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The pin is not bound to a property path."), FailurePrefix, *ArgumentName));
 
@@ -1230,6 +1445,117 @@ FMVVMBindableFieldListResult UMVVMToolset::ListPropertyPathBindableFields(UWidge
 	return Result;
 }
 
+namespace
+{
+	// UMVVMEditorSubsystem::TryAutoConvertBinding with a ConversionName, for a destination that is a function (a setter), which
+	// TryAutoConvertBinding doesn't take: the destination type is the setter's argument. Assigns the conversion function when it
+	// converts the source's type to that type, and binds the source to its first input that accepts the source's type. False
+	// otherwise, including when the graph doesn't connect the source to that input.
+	bool TryConvertBindingToSetter(UMVVMEditorSubsystem& MVVMEditorSubsystem, UWidgetBlueprint* WidgetBlueprint, FMVVMBlueprintViewBinding& Binding, FName ConversionName)
+	{
+		// Assigning a conversion function clears the binding's source path.
+		const FMVVMBlueprintPropertyPath SourcePath = Binding.SourcePath;
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> SourceFields = SourcePath.GetCompleteFields(WidgetBlueprint);
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = Binding.DestinationPath.GetCompleteFields(WidgetBlueprint);
+		if (SourceFields.IsEmpty() || DestinationFields.IsEmpty() || !DestinationFields.Last().IsFunction())
+		{
+			return false;
+		}
+
+		// The types UMVVMEditorSubsystem::IsValidConversionFunction reads from paths: a getter's return value, a setter's argument.
+		const UE::MVVM::FMVVMConstFieldVariant& SourceField = SourceFields.Last();
+		const FProperty* SourceProperty = SourceField.IsProperty()
+			? SourceField.GetProperty()
+			: (SourceField.IsFunction() ? UE::MVVM::BindingHelper::GetReturnProperty(SourceField.GetFunction()) : nullptr);
+		const FProperty* ArgumentProperty = UE::MVVM::BindingHelper::GetFirstArgumentProperty(DestinationFields.Last().GetFunction());
+		if (SourceProperty == nullptr || ArgumentProperty == nullptr)
+		{
+			return false;
+		}
+
+		// The project's conversion functions. Neither the source nor the setter's argument type is passed: the AllowedList filter
+		// (UE::MVVM::ConversionFunctionLibrary::FCollection::GetFunctions) tests a function's arguments against the source, and a
+		// node's result against the destination, in the reverse direction, so it would drop a function whose input takes a base
+		// class of the source and a node whose result is a subclass of the argument. GetConversionFunctionPins tests the source
+		// against the inputs, SetSourceToDestinationConversionFunction a function's return type and the check below a node's
+		// result, in the right direction.
+		for (const UE::MVVM::FConversionFunctionValue& ConversionFunction : MVVMEditorSubsystem.GetConversionFunctions(WidgetBlueprint, nullptr, nullptr))
+		{
+			if (ConversionFunction.GetFName() != ConversionName)
+			{
+				continue;
+			}
+
+			// The editor binds the input that the conversion's MVVMBindToDestination metadata names to the destination path, for the
+			// destination's current value (e.g. the brush Conv_SetScalarParameter changes); a setter has none to give. The same
+			// metadata UE::MVVM::FConversionHelper::GetBindToDestinationStringFromConversionFunction reads.
+			static const FName NAME_MVVMBindToDestination(TEXT("MVVMBindToDestination"));
+			if (!(ConversionFunction.IsFunction() ? ConversionFunction.GetFunction()->GetMetaData(NAME_MVVMBindToDestination) : ConversionFunction.GetNode()->GetMetaData(NAME_MVVMBindToDestination)).IsEmpty())
+			{
+				continue;
+			}
+
+			// SetSourceToDestinationConversionFunction tests a function's return type against the setter as the generated class has
+			// it, which a Blueprint setter changed since the last compile doesn't match yet; this tests it against the skeleton's.
+			if (ConversionFunction.IsFunction() && !UE::MVVM::BindingHelper::ArePropertiesCompatible(UE::MVVM::BindingHelper::GetReturnProperty(ConversionFunction.GetFunction()), ArgumentProperty))
+			{
+				continue;
+			}
+
+			// Another conversion function of that name (e.g. in another allowed class) may still take the source.
+			const TArray<FMVVMBlueprintPinId> ArgumentPins = MVVMEditorSubsystem.GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, SourceProperty);
+			if (ArgumentPins.IsEmpty())
+			{
+				continue;
+			}
+
+			const FMVVMBlueprintFunctionReference FunctionReference = ConversionFunction.IsFunction()
+				? FMVVMBlueprintFunctionReference(WidgetBlueprint, ConversionFunction.GetFunction())
+				: FMVVMBlueprintFunctionReference(ConversionFunction.GetNode());
+			MVVMEditorSubsystem.SetSourceToDestinationConversionFunction(WidgetBlueprint, Binding, FunctionReference);
+
+			// It validates a function's return type against the destination and, when it rejects it, assigns nothing and removes the
+			// conversion an earlier candidate left.
+			const UMVVMBlueprintViewConversionFunction* AssignedConversionFunction = Binding.Conversion.GetConversionFunction(true);
+			if (AssignedConversionFunction == nullptr || AssignedConversionFunction->GetConversionFunction() != FunctionReference)
+			{
+				continue;
+			}
+
+			// That validation covers a function's return type but not a node's result. An async node calls the setter in its own
+			// graph, which CreateSetterGraph links without checking the connection; another node's result reaches the setter after
+			// a runtime check(ArePropertiesCompatible).
+			if (ConversionFunction.IsNode())
+			{
+				const UEdGraphPin* ResultPin = UE::MVVM::ConversionFunctionHelper::FindOutputPin(AssignedConversionFunction->GetWrapperNode());
+				const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+				FEdGraphPinType ArgumentPinType;
+				const bool bResultFits = ResultPin != nullptr && (AssignedConversionFunction->IsUbergraphPage()
+					? !ResultPin->LinkedTo.IsEmpty()
+					: Schema->ConvertPropertyToPinType(ArgumentProperty, ArgumentPinType) && Schema->ArePinTypesCompatible(ResultPin->PinType, ArgumentPinType, WidgetBlueprint->SkeletonGeneratedClass));
+				if (!bResultFits)
+				{
+					continue;
+				}
+			}
+
+			// UMVVMBlueprintViewConversionFunction::SetGraphPin checks that the pin exists.
+			if (MVVMEditorSubsystem.GetConversionFunctionArgumentPin(WidgetBlueprint, Binding, ArgumentPins[0], true) == nullptr)
+			{
+				continue;
+			}
+			MVVMEditorSubsystem.SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, ArgumentPins[0], SourcePath, true);
+
+			// The editor saves the path before it connects it. For a node it picks the input ignoring array shape, so an array
+			// source can be given a scalar input that the graph then refuses to connect. The search ends here either way: setting
+			// the path regenerates the skeleton class (MarkBlueprintAsStructurallyModified), which frees ArgumentProperty and
+			// SourceProperty when they come from it (e.g. a setter function or a variable of the widget blueprint).
+			return MVVMEditorSubsystem.GetPathForConversionFunctionArgument(WidgetBlueprint, Binding, ArgumentPins[0], true).IsValid();
+		}
+		return false;
+	}
+}
+
 FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, UObject* SourceContext, UObject* DestinationContext, FName ConversionName)
 {
 	FString Error;
@@ -1306,11 +1632,23 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 	MVVMEditorSubsystem->SetSourcePathForBinding(WidgetBlueprint, NewBinding, SourcePath);
 	MVVMEditorSubsystem->SetDestinationPathForBinding(WidgetBlueprint, NewBinding, DestinationPath, true);
 
-	if (!MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName) && !ConversionName.IsNone())
+	// A setter destination gets a conversion function only when one is named, unlike a property destination.
+	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+	const bool bIsSetterDestination = !DestinationFields.IsEmpty() && DestinationFields.Last().IsFunction();
+	const bool bConverted = bIsSetterDestination
+		? (!ConversionName.IsNone() && TryConvertBindingToSetter(*MVVMEditorSubsystem, WidgetBlueprint, NewBinding, ConversionName))
+		: MVVMEditorSubsystem->TryAutoConvertBinding(WidgetBlueprint, NewBinding, ConversionName);
+
+	// TryAutoConvertBinding saves the source on the input it picks without checking that the graph connected it (e.g. an array
+	// and a node's input of its element type); TryConvertBindingToSetter checks that itself.
+	const UMVVMBlueprintViewConversionFunction* ForwardConversionFunction = NewBinding.Conversion.GetConversionFunction(true);
+	const FMVVMBlueprintPin* SourcePin = ForwardConversionFunction ? ForwardConversionFunction->GetPins().FindByPredicate([&SourcePath](const FMVVMBlueprintPin& Pin) { return Pin.GetPath() == SourcePath; }) : nullptr;
+	const bool bSourceConnected = bIsSetterDestination || (SourcePin != nullptr && MVVMEditorSubsystem->GetPathForConversionFunctionArgument(WidgetBlueprint, NewBinding, SourcePin->GetId(), true).IsValid());
+	if ((!bConverted || !bSourceConnected) && !ConversionName.IsNone())
 	{
 		// Don't leave a binding behind that silently ignores the requested conversion
 		MVVMEditorSubsystem->RemoveBinding(WidgetBlueprint, NewBinding);
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions. WidgetBlueprint functions must be Pure and Const, take the source type as input, return the destination type, and be compiled first."),
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to create view binding. Conversion function '%s' does not exist or can't convert from '%s' to '%s'. See ListConversionFunctions. WidgetBlueprint functions must be Pure and Const, take the source type as input, return the destination type (for a setter, its argument's type), and be compiled first."),
 			*ConversionName.ToString(), *SourcePropertyPath, *DestinationPropertyPath));
 		return FGuid();
 	}
@@ -1318,7 +1656,6 @@ FGuid UMVVMToolset::CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const F
 	// An async conversion node sets the destination from its own graph, built by CreateSetterGraph. Unlike the native write
 	// path, that also needs a struct container in the destination path to be writable. A widget or ViewModel added since
 	// the last compile has no variable to resolve the path against yet, so the check waits for the compiler then.
-	const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
 	if (!DestinationFields.IsEmpty() && !DestinationFields[0].IsEmpty())
 	{
 		for (const bool bSourceToDestination : { true, false })
@@ -1830,6 +2167,525 @@ void UMVVMToolset::SetEventBindingArgumentLiteral(UWidgetBlueprint* WidgetBluepr
 			UE_LOGF(LogMVVMToolset, Warning, "Event binding argument '%ls' was edited, but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *WidgetBlueprint->GetPathName());
 		}
 	}
+}
+
+void UMVVMToolset::SetEventBindingArgumentPath(UWidgetBlueprint* WidgetBlueprint, UMVVMBlueprintViewEvent* Event, const FString& ArgumentName, const FString& PropertyPath, UObject* Context)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetEventBindingArgumentPath: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to set the path of event binding argument");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid widget blueprint."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	const UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+	if (View == nullptr || !IsValid(Event) || !View->GetEvents().Contains(Event))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The event is not in the view of the widget blueprint."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	// The same test as UMVVMEditorSubsystem::SetEventArgumentLiteral: the destination's self and execute pins aren't arguments.
+	// An event's pins are all on its wrapper node, a split struct pin's members included, so each has a one-name id.
+	const FName PinName(*ArgumentName);
+	const FMVVMBlueprintPinId PinId(MakeArrayView(&PinName, 1));
+	const UEdGraphPin* Pin = Event->GetOrCreateGraphPin(PinId);
+	if (Pin == nullptr || Pin->bOrphanedPin || !UE::MVVM::ConversionFunctionHelper::IsInputPin(Pin))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The event has no such input pin."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	// A refused path is undone by setting the previous path again, and the event saves the path the graph connects. A saved path
+	// that no longer connects (e.g. after its property changed type) would be saved as empty, so refuse it before any change.
+	if (Pin->LinkedTo.IsEmpty() && Event->GetPinPath(PinId).IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The pin's saved path no longer connects (e.g. its property changed type), and this tool couldn't restore it if the path were refused. Set the pin's literal with SetEventBindingArgumentLiteral first, or fix the property."), FailurePrefix, *ArgumentName));
+
+		return;
+	}
+
+	// After the check above. If compiling a ViewModel with uncompiled changes breaks the pin's current path (e.g. renames or
+	// retypes its property), a refused path can't restore it; the header says to compile changed ViewModels first.
+	const FMVVMBlueprintPropertyPath Path = ResolveArgumentPath(*MVVMEditorSubsystem, WidgetBlueprint, Context, PropertyPath, TEXT("SetEventBindingArgumentPath"), FString::Printf(TEXT("%s '%s'."), FailurePrefix, *ArgumentName));
+	if (!Path.IsValid())
+	{
+		return;
+	}
+
+	// Without the flag, undo wouldn't restore the event's saved pins.
+	Event->SetFlags(RF_Transactional);
+	const FMVVMBlueprintPropertyPath PreviousPath = Event->GetPinPath(PinId);
+	{
+		// One undo step, so undoing a refused path doesn't undo only its restore.
+		FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "SetEventBindingArgumentPath", "MVVM Set Event Argument Path"));
+		MVVMEditorSubsystem->SetEventArgumentPath(Event, PinId, Path);
+
+		// The editor removes the pin's previous path first, and saves an empty path when it can't connect the new one.
+		if (!Event->GetPinPath(PinId).IsValid())
+		{
+			if (PreviousPath.IsValid())
+			{
+				MVVMEditorSubsystem->SetEventArgumentPath(Event, PinId, PreviousPath);
+			}
+			else
+			{
+				// The pin's literal value is still on the graph pin.
+				Event->Modify();
+				Event->UpdatePinValues();
+			}
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The editor couldn't connect '%s' to the pin; check that the property's type fits the pin's type."), FailurePrefix, *ArgumentName, *PropertyPath));
+
+			return;
+		}
+	}
+
+	// A failed compile keeps the edit; the caller reads the errors with CompileWidgetBlueprint.
+	if (!WidgetBlueprint->IsUpToDate())
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (WidgetBlueprint->Status == BS_Error)
+		{
+			UE_LOGF(LogMVVMToolset, Warning, "Event binding argument '%ls' was bound to '%ls', but widget blueprint '%ls' failed to compile. Use CompileWidgetBlueprint to read the errors.", *ArgumentName, *PropertyPath, *WidgetBlueprint->GetPathName());
+		}
+	}
+}
+
+namespace
+{
+	// The Viewmodel Extensions' entry fields are private, and only the editor's Details customizations set them, as friends
+	// (FMVVMPanelWidgetExtensionCustomizationExtender, FMVVMListViewBaseExtensionCustomizationExtender). The tools reach
+	// them by name.
+	struct FPanelExtensionProperties
+	{
+		FNameProperty* WidgetName = nullptr;
+		FStructProperty* EntryViewModelId = nullptr;
+		FClassProperty* EntryWidgetClass = nullptr;
+		FObjectProperty* SlotObj = nullptr;
+
+		// False, with the reason in OutError, when the engine renamed or retyped one of them.
+		bool Find(FString& OutError)
+		{
+			const UClass* ExtensionClass = UMVVMBlueprintViewExtension_PanelWidget::StaticClass();
+			WidgetName = FindFProperty<FNameProperty>(ExtensionClass, FName("WidgetName"));
+			EntryViewModelId = FindFProperty<FStructProperty>(ExtensionClass, FName("EntryViewModelId"));
+			EntryWidgetClass = FindFProperty<FClassProperty>(ExtensionClass, FName("EntryWidgetClass"));
+			SlotObj = FindFProperty<FObjectProperty>(ExtensionClass, FName("SlotObj"));
+
+			if (!WidgetName || !EntryViewModelId || EntryViewModelId->Struct != TBaseStructure<FGuid>::Get() || !EntryWidgetClass || !SlotObj)
+			{
+				OutError = FString::Printf(TEXT("%s no longer has the WidgetName, EntryViewModelId, EntryWidgetClass and SlotObj properties the MVVM toolset sets."), *ExtensionClass->GetName());
+				return false;
+			}
+			return true;
+		}
+	};
+
+	struct FListViewExtensionProperties
+	{
+		FNameProperty* WidgetName = nullptr;
+		FStructProperty* EntryViewModelId = nullptr;
+
+		// False, with the reason in OutError, when the engine renamed or retyped one of them.
+		bool Find(FString& OutError)
+		{
+			const UClass* ExtensionClass = UMVVMBlueprintViewExtension_ListViewBase::StaticClass();
+			WidgetName = FindFProperty<FNameProperty>(ExtensionClass, FName("WidgetName"));
+			EntryViewModelId = FindFProperty<FStructProperty>(ExtensionClass, FName("EntryViewModelId"));
+
+			if (!WidgetName || !EntryViewModelId || EntryViewModelId->Struct != TBaseStructure<FGuid>::Get())
+			{
+				OutError = FString::Printf(TEXT("%s no longer has the WidgetName and EntryViewModelId properties the MVVM toolset sets."), *ExtensionClass->GetName());
+				return false;
+			}
+			return true;
+		}
+	};
+
+	// The MVVM view of the Widget Blueprint that generated WidgetClass, or null when there's none.
+	const UMVVMBlueprintView* FindWidgetClassView(const UClass* WidgetClass)
+	{
+		const UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(WidgetClass));
+		const UMVVMWidgetBlueprintExtension_View* ViewExtension = WidgetBlueprint
+			? UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint)
+			: nullptr;
+		return ViewExtension ? ViewExtension->GetBlueprintView() : nullptr;
+	}
+
+	// The entry gets its items through its generated class, so the settings the tools check must match it, as with
+	// EnsureViewModelCompiled. False, with the reason in OutError, when the entry Widget Blueprint fails to compile.
+	bool EnsureEntryWidgetCompiled(const UClass* EntryWidgetClass, FString& OutError)
+	{
+		UBlueprint* EntryBlueprint = UBlueprint::GetBlueprintFromClass(EntryWidgetClass);
+		if (EntryBlueprint == nullptr || EntryBlueprint->IsUpToDate())
+		{
+			return true;
+		}
+
+		FKismetEditorUtilities::CompileBlueprint(EntryBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		if (EntryBlueprint->Status == BS_Error)
+		{
+			OutError = FString::Printf(TEXT("Entry Widget Blueprint '%s' failed to compile. Fix its compile errors first."), *EntryBlueprint->GetPathName());
+			return false;
+		}
+		return true;
+	}
+
+	// The ViewModel named EntryViewModelName in the entry Widget Blueprint's own view, or null with the reason in OutError.
+	// Like the Details panel's Entry Viewmodel picker, this doesn't look at inherited ViewModels.
+	const FMVVMBlueprintViewModelContext* FindEntryViewModel(const UClass* EntryWidgetClass, FName EntryViewModelName, FString& OutError)
+	{
+		const UMVVMBlueprintView* EntryView = FindWidgetClassView(EntryWidgetClass);
+		if (EntryView == nullptr)
+		{
+			OutError = FString::Printf(TEXT("Entry widget class '%s' has no ViewModels."), *GetNameSafe(EntryWidgetClass));
+			return nullptr;
+		}
+
+		const FMVVMBlueprintViewModelContext* EntryViewModel = EntryView->FindViewModel(EntryViewModelName);
+		if (EntryViewModel == nullptr)
+		{
+			const FString ViewModelNames = FString::JoinBy(EntryView->GetViewModels(), TEXT(", "),
+				[](const FMVVMBlueprintViewModelContext& ViewModelContext)
+				{
+					return ViewModelContext.GetViewModelName().ToString();
+				});
+			OutError = FString::Printf(TEXT("Entry widget class '%s' has no ViewModel '%s'. Its ViewModels: %s."),
+				*GetNameSafe(EntryWidgetClass), *EntryViewModelName.ToString(), ViewModelNames.IsEmpty() ? TEXT("none") : *ViewModelNames);
+			return nullptr;
+		}
+
+		// The extension hands each item to the entry with UMVVMView::SetViewModel, which refuses a ViewModel the compiler
+		// didn't mark settable (FMVVMViewBlueprintCompiler::CompileSources).
+		const bool bCanBeSet = EntryViewModel->CreationType == EMVVMBlueprintViewModelContextCreationType::Manual || EntryViewModel->bCreateSetterFunction;
+		if (!bCanBeSet)
+		{
+			OutError = FString::Printf(TEXT("ViewModel '%s' of entry widget class '%s' can't be set at runtime, so the entries wouldn't get their items. Set its Creation Type to Manual, or turn on Create Public Setter."),
+				*EntryViewModelName.ToString(), *GetNameSafe(EntryWidgetClass));
+			return nullptr;
+		}
+		return EntryViewModel;
+	}
+
+	// The name of the ViewModel with EntryViewModelId in the entry Widget Blueprint's own view; None when there's none.
+	FName FindEntryViewModelName(const UClass* EntryWidgetClass, const FGuid& EntryViewModelId)
+	{
+		const UMVVMBlueprintView* EntryView = FindWidgetClassView(EntryWidgetClass);
+		const FMVVMBlueprintViewModelContext* EntryViewModel = EntryView ? EntryView->FindViewModel(EntryViewModelId) : nullptr;
+		return EntryViewModel ? EntryViewModel->GetViewModelName() : FName();
+	}
+
+	// The widget's extension of ExtensionType, the same lookup as the Details customizations' GetPanelWidgetExtension and
+	// GetListBaseViewExtension.
+	template <typename ExtensionType>
+	ExtensionType* FindWidgetExtension(const UWidgetBlueprint* WidgetBlueprint, FName WidgetName)
+	{
+		if (const UMVVMWidgetBlueprintExtension_View* ViewExtension = UMVVMWidgetBlueprintExtension_View::GetExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint))
+		{
+			for (UMVVMBlueprintViewExtension* Extension : ViewExtension->GetBlueprintExtensionsForWidget(WidgetName))
+			{
+				if (ExtensionType* TypedExtension = Cast<ExtensionType>(Extension))
+				{
+					return TypedExtension;
+				}
+			}
+		}
+		return nullptr;
+	}
+}
+
+void UMVVMToolset::AddPanelViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName PanelWidgetName, UClass* EntryWidgetClass, FName EntryViewModelName)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddPanelViewModelExtension: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to add a Viewmodel Extension to panel");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *PanelWidgetName.ToString()));
+
+		return;
+	}
+
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid widget blueprint."), FailurePrefix, *PanelWidgetName.ToString()));
+
+		return;
+	}
+
+	UWidget* Widget = WidgetBlueprint->WidgetTree ? WidgetBlueprint->WidgetTree->FindWidget(PanelWidgetName) : nullptr;
+	if (Widget == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The widget blueprint has no widget with that name."), FailurePrefix, *PanelWidgetName.ToString()));
+
+		return;
+	}
+
+	// The same filter that decides whether the Details panel offers "Add Viewmodel Extension".
+	UPanelWidget* Panel = Cast<UPanelWidget>(Widget);
+	if (Panel == nullptr || !Panel->CanHaveMultipleChildren())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. It is a %s; a Viewmodel Extension needs a panel that can have several children, e.g. a VerticalBox. For a list view, use AddListViewViewModelExtension."), FailurePrefix, *PanelWidgetName.ToString(), *Widget->GetClass()->GetName()));
+
+		return;
+	}
+
+	if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsExtensionSupportedForPanelClass(Panel->GetClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The project's MVVM settings don't allow a Viewmodel Extension on a %s."), FailurePrefix, *PanelWidgetName.ToString(), *Panel->GetClass()->GetName()));
+
+		return;
+	}
+
+	// The Details panel offers to delete the children instead; a tool never deletes widgets.
+	if (Panel->GetChildrenCount() > 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. It has %d child widgets, which a Viewmodel Extension replaces. Remove them first."), FailurePrefix, *PanelWidgetName.ToString(), Panel->GetChildrenCount()));
+
+		return;
+	}
+
+	if (FindWidgetExtension<UMVVMBlueprintViewExtension_PanelWidget>(WidgetBlueprint, PanelWidgetName) != nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. It already has a Viewmodel Extension; ListWidgetViewModelExtensions describes it."), FailurePrefix, *PanelWidgetName.ToString()));
+
+		return;
+	}
+
+	// The skeleton class, or one left over from a recompile, would be a stale entry class.
+	const UWidgetBlueprint* EntryWidgetBlueprint = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(EntryWidgetClass));
+	UClass* EntryGeneratedClass = EntryWidgetBlueprint ? EntryWidgetBlueprint->GeneratedClass.Get() : nullptr;
+	if (EntryGeneratedClass == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. EntryWidgetClass '%s' is not the class of a compiled Widget Blueprint."), FailurePrefix, *PanelWidgetName.ToString(), *GetNameSafe(EntryWidgetClass)));
+
+		return;
+	}
+
+	FString Error;
+	if (!EnsureEntryWidgetCompiled(EntryGeneratedClass, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *PanelWidgetName.ToString(), *Error));
+
+		return;
+	}
+
+	// CreateWidget refuses these classes, so the panel couldn't create its entries.
+	if (EntryGeneratedClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. EntryWidgetClass '%s' is abstract or deprecated, so the panel couldn't create entries from it."), FailurePrefix, *PanelWidgetName.ToString(), *EntryGeneratedClass->GetName()));
+
+		return;
+	}
+
+	const FMVVMBlueprintViewModelContext* EntryViewModel = FindEntryViewModel(EntryGeneratedClass, EntryViewModelName, Error);
+	if (EntryViewModel == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *PanelWidgetName.ToString(), *Error));
+
+		return;
+	}
+	const FGuid EntryViewModelId = EntryViewModel->GetViewModelId();
+
+	FPanelExtensionProperties Properties;
+	if (!Properties.Find(Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *PanelWidgetName.ToString(), *Error));
+
+		return;
+	}
+
+	FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "AddPanelViewModelExtension", "MVVM Add Viewmodel Extension"));
+	WidgetBlueprint->Modify();
+	MVVMEditorSubsystem->RequestView(WidgetBlueprint);
+	UMVVMWidgetBlueprintExtension_View* ViewExtension = UMVVMWidgetBlueprintExtension_View::RequestExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
+
+	// As the Details panel: CreatePanelWidgetViewExtensionIfNotExisting, then the Entry Widget Class property, then SetEntryViewModel.
+	UMVVMBlueprintViewExtension_PanelWidget* Extension = CastChecked<UMVVMBlueprintViewExtension_PanelWidget>(
+		ViewExtension->CreateBlueprintWidgetExtension(UMVVMBlueprintViewExtension_PanelWidget::StaticClass(), PanelWidgetName));
+	Extension->Modify();
+	Properties.WidgetName->SetPropertyValue_InContainer(Extension, PanelWidgetName);
+	Properties.SlotObj->SetObjectPropertyValue_InContainer(Extension, NewObject<UPanelSlot>(Extension, Panel->GetSlotClass(), NAME_None, RF_Transactional));
+	Properties.EntryWidgetClass->SetObjectPropertyValue_InContainer(Extension, EntryGeneratedClass);
+	*Properties.EntryViewModelId->ContainerPtrToValuePtr<FGuid>(Extension) = EntryViewModelId;
+
+	// The Details panel also refreshes the open designer's preview. An open designer rebuilds it from the extension
+	// (OnPreviewContentChanged), and doing it on the asset's own panel would add real children to it.
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+}
+
+void UMVVMToolset::AddListViewViewModelExtension(UWidgetBlueprint* WidgetBlueprint, FName ListViewWidgetName, FName EntryViewModelName)
+{
+	if (GEditor->IsPlayingSessionInEditor())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddListViewViewModelExtension: Not supported during PIE."));
+
+		return;
+	}
+
+	const TCHAR* FailurePrefix = TEXT("Failed to add a Viewmodel Extension to list view");
+
+	UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+	if (!IsValid(MVVMEditorSubsystem))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. UMVVMEditorSubsystem not loaded."), FailurePrefix, *ListViewWidgetName.ToString()));
+
+		return;
+	}
+
+	if (!IsValid(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. Invalid widget blueprint."), FailurePrefix, *ListViewWidgetName.ToString()));
+
+		return;
+	}
+
+	UWidget* Widget = WidgetBlueprint->WidgetTree ? WidgetBlueprint->WidgetTree->FindWidget(ListViewWidgetName) : nullptr;
+	if (Widget == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The widget blueprint has no widget with that name."), FailurePrefix, *ListViewWidgetName.ToString()));
+
+		return;
+	}
+
+	// The same filter that decides whether the Details panel offers "Add Viewmodel Extension" on a list view.
+	const UListViewBase* ListView = Cast<UListViewBase>(Widget);
+	if (ListView == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. It is a %s, not a list view such as a ListView or a TileView. For a panel, use AddPanelViewModelExtension."), FailurePrefix, *ListViewWidgetName.ToString(), *Widget->GetClass()->GetName()));
+
+		return;
+	}
+
+	if (!GetDefault<UMVVMDeveloperProjectSettings>()->IsExtensionSupportedForListViewBaseClass(ListView->GetClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The project's MVVM settings don't allow a Viewmodel Extension on a %s."), FailurePrefix, *ListViewWidgetName.ToString(), *ListView->GetClass()->GetName()));
+
+		return;
+	}
+
+	if (FindWidgetExtension<UMVVMBlueprintViewExtension_ListViewBase>(WidgetBlueprint, ListViewWidgetName) != nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. It already has a Viewmodel Extension; ListWidgetViewModelExtensions describes it."), FailurePrefix, *ListViewWidgetName.ToString()));
+
+		return;
+	}
+
+	// The extension has no entry class of its own: the Entry Viewmodel picker lists the ViewModels of the list view's Entry Widget Class.
+	const TSubclassOf<UUserWidget> EntryWidgetClass = ListView->GetEntryWidgetClass();
+	if (EntryWidgetClass.Get() == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. The list view has no Entry Widget Class. Set it first."), FailurePrefix, *ListViewWidgetName.ToString()));
+
+		return;
+	}
+
+	FString Error;
+	if (!EnsureEntryWidgetCompiled(EntryWidgetClass.Get(), Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *ListViewWidgetName.ToString(), *Error));
+
+		return;
+	}
+
+	const FMVVMBlueprintViewModelContext* EntryViewModel = FindEntryViewModel(EntryWidgetClass.Get(), EntryViewModelName, Error);
+	if (EntryViewModel == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *ListViewWidgetName.ToString(), *Error));
+
+		return;
+	}
+	const FGuid EntryViewModelId = EntryViewModel->GetViewModelId();
+
+	FListViewExtensionProperties Properties;
+	if (!Properties.Find(Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s '%s'. %s"), FailurePrefix, *ListViewWidgetName.ToString(), *Error));
+
+		return;
+	}
+
+	FScopedTransaction Transaction(NSLOCTEXT("MVVMToolset", "AddListViewViewModelExtension", "MVVM Add Viewmodel Extension"));
+	WidgetBlueprint->Modify();
+	MVVMEditorSubsystem->RequestView(WidgetBlueprint);
+	UMVVMWidgetBlueprintExtension_View* ViewExtension = UMVVMWidgetBlueprintExtension_View::RequestExtension<UMVVMWidgetBlueprintExtension_View>(WidgetBlueprint);
+
+	// As the Details panel: CreateListBaseViewExtensionIfNotExisting, then SetEntryViewModel.
+	UMVVMBlueprintViewExtension_ListViewBase* Extension = CastChecked<UMVVMBlueprintViewExtension_ListViewBase>(
+		ViewExtension->CreateBlueprintWidgetExtension(UMVVMBlueprintViewExtension_ListViewBase::StaticClass(), ListViewWidgetName));
+	Extension->Modify();
+	Properties.WidgetName->SetPropertyValue_InContainer(Extension, ListViewWidgetName);
+	*Properties.EntryViewModelId->ContainerPtrToValuePtr<FGuid>(Extension) = EntryViewModelId;
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+}
+
+TArray<FMVVMViewModelExtensionDescription> UMVVMToolset::ListWidgetViewModelExtensions(UWidgetBlueprint* WidgetBlueprint)
+{
+	TArray<FMVVMViewModelExtensionDescription> Descriptions;
+	if (!IsValid(WidgetBlueprint) || WidgetBlueprint->WidgetTree == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to list Viewmodel Extensions. Invalid widget blueprint."));
+		return Descriptions;
+	}
+
+	FString Error;
+	FPanelExtensionProperties PanelProperties;
+	if (!PanelProperties.Find(Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to list Viewmodel Extensions of widget blueprint '%s'. %s"), *WidgetBlueprint->GetPathName(), *Error));
+		return Descriptions;
+	}
+
+	WidgetBlueprint->WidgetTree->ForEachWidget([WidgetBlueprint, &PanelProperties, &Descriptions](UWidget* Widget)
+	{
+		FMVVMViewModelExtensionDescription Description;
+		if (const UMVVMBlueprintViewExtension_PanelWidget* PanelExtension = FindWidgetExtension<UMVVMBlueprintViewExtension_PanelWidget>(WidgetBlueprint, Widget->GetFName()))
+		{
+			Description.EntryWidgetClass = Cast<UClass>(PanelProperties.EntryWidgetClass->GetObjectPropertyValue_InContainer(PanelExtension));
+			Description.EntryViewModelName = FindEntryViewModelName(Description.EntryWidgetClass.Get(), PanelExtension->GetEntryViewModelId());
+		}
+		else if (const UMVVMBlueprintViewExtension_ListViewBase* ListViewExtension = FindWidgetExtension<UMVVMBlueprintViewExtension_ListViewBase>(WidgetBlueprint, Widget->GetFName()))
+		{
+			const UListViewBase* ListView = Cast<UListViewBase>(Widget);
+			Description.EntryWidgetClass = ListView ? ListView->GetEntryWidgetClass() : nullptr;
+			Description.EntryViewModelName = FindEntryViewModelName(Description.EntryWidgetClass.Get(), ListViewExtension->GetEntryViewModelId());
+		}
+		else
+		{
+			return;
+		}
+
+		Description.WidgetName = Widget->GetFName();
+		Description.WidgetClass = Widget->GetClass();
+		Descriptions.Add(MoveTemp(Description));
+	});
+	return Descriptions;
 }
 
 UMVVMBlueprintViewCondition* UMVVMToolset::AddViewCondition(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, UObject* SourceContext, UObject* DestinationContext, float MaxValue)

@@ -23,6 +23,8 @@ public class MVVMToolset : ModuleRules
 			"ModelViewViewModel",
 			"ModelViewViewModelBlueprint",
 			"ModelViewViewModelEditor",
+			"Slate",
+			"SlateCore",
 			"ToolsetRegistry",
 			"ToolsetRegistryEditor",
 			"UnrealEd",
