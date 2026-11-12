@@ -119,7 +119,7 @@ Name | Description
 `requiredClaims` | `string` `->` `string`<br>Claims that a token must carry, with their required values (compared case-insensitively; a claim that occurs more than once is accepted if any one of its values matches). For example, { "account_type": "service" } only accepts service accounts. An issuer that mints tokens of more than one type should also pin the type, since a token meant for another service has the same subject and audience.
 `maxTokenAge` | `string`<br>Maximum time since a token was issued ("iat"), regardless of its expiry time. Required. Tokens without an "iat" claim are rejected. Horde never asks the issuer whether a token has been revoked, so this bounds how long a token stays usable after its credential is revoked by the issuer.
 `nameClaims` | `string[]`<br>Claims to check, in order, for the display name of a principal from this issuer. When empty, "name" and then "preferred_username" are used.
-`authenticationScheme` | `string`<br>Name of the authentication scheme registered for this issuer
+`authenticationScheme` | `string`<br>Name of the authentication scheme registered for this issuer. Also the authentication type of the identities it creates, which is how a request from one of its service accounts is recognised (see ).
 `effectiveSubjectPrefix` | `string`<br>Prefix applied to subjects from this issuer
 
 ## JsonLogFormat (Enum)
@@ -171,8 +171,8 @@ Name | Description
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
 `build` | [BuildServerConfig](#buildserverconfig)<br>Configuration for the build plugin
 `compute` | [ComputeServerConfig](#computeserverconfig)<br>Configuration for the compute plugin
-`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `experimental` | [ExperimentalServerConfig](#experimentalserverconfig)<br>Configuration for the experimental plugin
+`exampleplugin` | [ExamplePluginServerConfig](#examplepluginserverconfig)<br>Configuration for the exampleplugin plugin
 `secrets` | [SecretsServerConfig](#secretsserverconfig)<br>Configuration for the secrets plugin
 `storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
 `symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
@@ -408,17 +408,17 @@ Name | Description
 `LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
 `ComputeDemandAwsMetric` | A no-op strategy that publishes compute demand to let an external AWS auto-scaling policy scale the fleet
 
-## ExamplePluginServerConfig
+## ExperimentalServerConfig
 
-Server configuration for the ExamplePlugin
+Server configuration for the experimental plugin
 
 Name | Description
 ---- | -----------
 `enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
-## ExperimentalServerConfig
+## ExamplePluginServerConfig
 
-Server configuration for the experimental plugin
+Server configuration for the ExamplePlugin
 
 Name | Description
 ---- | -----------
