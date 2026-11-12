@@ -39,6 +39,14 @@
 
 #define LOCTEXT_NAMESPACE "MaterialLayerCustomization"
 
+namespace MaterialLayersFunctionsTreePrivate
+{
+	FText GetLayerStackLockedToolTip()
+	{
+		return LOCTEXT("LayerStackLockedByFinal", "An ancestor instance is final, so overrides of this setting are ignored.");
+	}
+}
+
 const FSlateBrush* SMaterialLayersFunctionsInstanceTreeItem::GetBorderImage() const
 {
 	return FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle");
@@ -133,7 +141,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::OnNameChanged(const FText& InText
 
 FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEvent)
 {
-	if (!bIsHoveredDragTarget || !Tree || (Tree && !Tree->IsEditable()))
+	if (!bIsHoveredDragTarget || !Tree || !Tree->IsEditable() || Tree->IsLayerStackLocked())
 	{
 		return FReply::Unhandled();
 	}
@@ -197,6 +205,59 @@ FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEven
 }
 
 
+bool SMaterialLayersFunctionsInstanceTree::IsLayerStackLocked() const
+{
+	return FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance) != nullptr;
+}
+
+bool SMaterialLayersFunctionsInstanceTree::GetFinalAncestorLayers(FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const
+{
+	// Function instances have no layer stack to reset
+	if (!FunctionInstance || !MaterialEditorInstance || MaterialEditorInstance->bIsFunctionPreviewMaterial || !MaterialEditorInstance->SourceInstance)
+	{
+		return false;
+	}
+
+	return MaterialEditorInstance->SourceInstance->GetFinalAncestorLayers(*FunctionInstance, OutLayers, OutRemapLayerIndices);
+}
+
+bool SMaterialLayersFunctionsInstanceTree::HasIgnoredLayerStackOverride() const
+{
+	return bHasIgnoredLayerStackOverride;
+}
+
+void SMaterialLayersFunctionsInstanceTree::UpdateHasIgnoredLayerStackOverride()
+{
+	FMaterialLayersFunctions FinalLayers;
+	TArray<int32> RemapLayerIndices;
+	bHasIgnoredLayerStackOverride = GetFinalAncestorLayers(FinalLayers, RemapLayerIndices) && *FunctionInstance != FinalLayers;
+}
+
+FReply SMaterialLayersFunctionsInstanceTree::ResetLayerStackToFinalAncestor()
+{
+	// Layer and blend parameter values are keyed by layer index, so they follow their layer by guid and are dropped with the layers that go
+	FMaterialLayersFunctions FinalLayers;
+	TArray<int32> RemapLayerIndices;
+	if (!GetFinalAncestorLayers(FinalLayers, RemapLayerIndices))
+	{
+		return FReply::Unhandled();
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ResetLayerStackToFinalAncestor", "Reset layer stack to the final ancestor's"));
+	FunctionInstanceHandle->NotifyPreChange();
+	// Applying the stack regenerates the editor instance's parameters, undo must bring back the old ones as they are copied to the source on undo
+	MaterialEditorInstance->Modify();
+	MaterialEditorInstance->SourceInstance->Modify();
+	MaterialEditorInstance->SourceInstance->RemapLayerParameterIndices(RemapLayerIndices);
+	*FunctionInstance = MoveTemp(FinalLayers);
+	FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+	MaterialEditorInstance->RegenerateArrays();
+	CreateGroupsWidget();
+	RequestTreeRefresh();
+
+	return FReply::Handled();
+}
+
 bool SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression(class UDEditorParameterValue* Parameter, int32 InIndex)
 {
 	return FMaterialPropertyHelpers::IsOverriddenExpression(Parameter) && FunctionInstance->EditorOnly.LayerStates.IsValidIndex(InIndex) && FunctionInstance->EditorOnly.LayerStates[InIndex];
@@ -236,6 +297,10 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 	EHorizontalAlignment ValueAlignment = HAlign_Left;
 	FMargin RightSidePadding;
 
+	// Layer visibility, names, links and assets are all part of the static layer stack, which a final ancestor makes this instance ignore.
+	// Parameter values inside the layers stay editable.
+	const bool bLayerStackLocked = Tree->IsLayerStackLocked();
+
 // STACK --------------------------------------------------
 	if (StackParameterData->StackDataType == EStackDataType::Stack)
 	{
@@ -257,11 +322,14 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 			FOnClicked VisibilityClickedDelegate = FOnClicked::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::ToggleLayerVisibility, StackParameterData->ParameterInfo.Index);
 
+			TSharedRef<SWidget> VisibilityButton = PropertyCustomizationHelpers::MakeVisibilityButton(VisibilityClickedDelegate, bLayerStackLocked ? MaterialLayersFunctionsTreePrivate::GetLayerStackLockedToolTip() : FText(), IsEnabledAttribute);
+			VisibilityButton->SetEnabled(!bLayerStackLocked);
+
 			HeaderRowWidget->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					PropertyCustomizationHelpers::MakeVisibilityButton(VisibilityClickedDelegate, FText(), IsEnabledAttribute)
+					VisibilityButton
 				];
 		}
 		const float ThumbnailSize = 24.0f;
@@ -323,7 +391,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		
 
 		// Base layer (index 0) is never renamable; in read-only View mode no layer is.
-		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable())
+		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable() && !bLayerStackLocked)
 		{
 			HeaderRowWidget->AddSlot()
 				.VAlign(VAlign_Center)
@@ -368,8 +436,9 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 					SNew(SButton)
 					.Text(LOCTEXT("Unlink", "Unlink"))
 					.HAlign(HAlign_Center)
+					.IsEnabled(!bLayerStackLocked)
 					.OnClicked(Tree, &SMaterialLayersFunctionsInstanceTree::UnlinkLayer, StackParameterData->ParameterInfo.Index)
-					.ToolTipText(LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."))
+					.ToolTipText(bLayerStackLocked ? MaterialLayersFunctionsTreePrivate::GetLayerStackLockedToolTip() : LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."))
 					.Visibility(Tree, &SMaterialLayersFunctionsInstanceTree::GetUnlinkLayerVisibility, StackParameterData->ParameterInfo.Index)
 				];
 
@@ -381,7 +450,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 					.VAlign(VAlign_Center)
 					.Padding(0.0f, 0.0f, 5.0f, 0.0f)
 					[
-						PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(InArgs._InTree, &SMaterialLayersFunctionsInstanceTree::RemoveLayer, StackParameterData->ParameterInfo.Index))
+						PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(InArgs._InTree, &SMaterialLayersFunctionsInstanceTree::RemoveLayer, StackParameterData->ParameterInfo.Index), bLayerStackLocked ? MaterialLayersFunctionsTreePrivate::GetLayerStackLockedToolTip() : FText(), !bLayerStackLocked)
 					];
 			}
 		}
@@ -426,7 +495,9 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		const int32 LayerStateIndex = StackParameterData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter ? StackParameterData->ParameterInfo.Index + 1 : StackParameterData->ParameterInfo.Index;
 
 		TAttribute<bool> IsParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression, StackParameterData->Parameter, LayerStateIndex));
-		TAttribute<bool> IsAssetResetVisible = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FMaterialPropertyHelpers::ShouldLayerAssetShowResetToDefault, StackParameterData, MaterialEditorInstance->SourceInstance));
+		TAttribute<bool> IsAssetResetVisible = bLayerStackLocked
+			? TAttribute<bool>(false)
+			: TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FMaterialPropertyHelpers::ShouldLayerAssetShowResetToDefault, StackParameterData, MaterialEditorInstance->SourceInstance));
 		FSimpleDelegate ResetAssetHandler = FSimpleDelegate::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::ResetAssetToDefault, StackParameterData);
 		FResetToDefaultOverride ResetAssetOverride = FResetToDefaultOverride::Create(IsAssetResetVisible, ResetAssetHandler);
 
@@ -466,6 +537,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 			ImplicitConv<UMaterialFunctionInterface*>(LocalFunction), StackParameterData);
 
 		TSharedPtr<SHorizontalBox> SaveInstanceBox;
+		TSharedPtr<SObjectPropertyEntryBox> AssetPickerBox;
 
 		RightSideWidget = SNew(SVerticalBox)
 			+SVerticalBox::Slot()
@@ -486,8 +558,8 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 				+ SHorizontalBox::Slot()
 				.FillWidth(1.0)
 				[
-					SNew(SObjectPropertyEntryBox)
-					.IsEnabled(Tree->IsEditable())
+					SAssignNew(AssetPickerBox, SObjectPropertyEntryBox)
+					.IsEnabled(Tree->IsEditable() && !bLayerStackLocked)
 					.AllowedClass(UMaterialFunctionInterface::StaticClass())
 					.ObjectPath(this, &SMaterialLayersFunctionsInstanceTreeItem::GetInstancePath, Tree)
 					.OnShouldFilterAsset(AssetFilter)
@@ -531,6 +603,11 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		ThumbnailBox->SetMinDesiredHeight(ThumbnailOverride.Y);
 		ThumbnailBox->SetMinDesiredWidth(ThumbnailOverride.X);
 		ThumbnailBox->SetMaxDesiredWidth(ThumbnailOverride.X);
+
+		if (bLayerStackLocked)
+		{
+			AssetPickerBox->SetToolTipText(MaterialLayersFunctionsTreePrivate::GetLayerStackLockedToolTip());
+		}
 
 		if (Tree->IsEditable())
 		{
@@ -595,8 +672,21 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 		const bool bLayerEnabled = InArgs._InTree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
 		SMaterialLayersFunctionsInstanceTree* LocalTree = Tree;
-		LeftSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
-		RightSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
+		if (StackParameterData->Parameter->IsStaticParameter() && LocalTree->IsLayerStackLocked())
+		{
+			// Same rule as the other static rows below a final ancestor, enabled only while overridden so the override can be cleared
+			TAttribute<bool> EnabledAttribute = TAttribute<bool>::Create([this, bLayerEnabled, EditConditionValue = PropertyRowOverrides.EditConditionValue]() -> bool
+				{
+					return bLayerEnabled && Tree->IsEditable() && EditConditionValue.Get();
+				});
+			LeftSideWidget->SetEnabled(EnabledAttribute);
+			RightSideWidget->SetEnabled(EnabledAttribute);
+		}
+		else
+		{
+			LeftSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
+			RightSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
+		}
 
 		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
@@ -643,7 +733,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 				]
 			];
 		// The drag handle reorders layers, so omit it in read-only View mode.
-		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable())
+		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable() && !bLayerStackLocked)
 		{
 			FinalStack->AddSlot()
 				.HAlign(HAlign_Center)
@@ -1291,6 +1381,7 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 	}
 
 	SetParentsExpansionState();
+	UpdateHasIgnoredLayerStackOverride();
 }
 
 bool SMaterialLayersFunctionsInstanceTree::IsLayerVisible(int32 Index) const
@@ -1490,6 +1581,21 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 					return NestedTree->RelinkLayersToParent();
 				});
 
+			// Below a final ancestor the instance ignores its layer stack, so no layers may be added and an existing override is flagged
+			const bool bLayerStackLocked = FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(Cast<UMaterialEditorInstanceConstant>(MaterialEditorInstance)) != nullptr;
+
+			TSharedRef<SWidget> HeaderNameWidget = SNew(STextBlock)
+				.Text(LOCTEXT("MaterialLayers", "Material Layers"));
+			if (bLayerStackLocked)
+			{
+				TAttribute<bool> HasLayerStackOverride = TAttribute<bool>::CreateSPLambda(this, [this]() -> bool
+					{
+						return NestedTree->HasIgnoredLayerStackOverride();
+					});
+				HeaderNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(HeaderNameWidget, HasLayerStackOverride,
+					LOCTEXT("IgnoredLayerStackOverride", "An ancestor instance is final, so this layer stack override is ignored. Use Reset Layer Stack to remove it."));
+			}
+
 			HeaderBox = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.Padding(FMargin(4.0f, 0.0f))
@@ -1497,8 +1603,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
-						.Text(LOCTEXT("MaterialLayers", "Material Layers"))
+					HeaderNameWidget
 				];
 
 			this->ChildSlot
@@ -1527,7 +1632,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 						PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSPLambda(this, [this]()
 							{
 								NestedTree->AddRootNodeLayer();
-							}))
+							}), bLayerStackLocked ? MaterialLayersFunctionsTreePrivate::GetLayerStackLockedToolTip() : FText(), !bLayerStackLocked)
 					];
 			}
 
@@ -1536,6 +1641,28 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				[
 					SNullWidget::NullWidget
 				];
+
+			// Below a final ancestor resetting the whole stack is the only structure edit, it supersedes Relink
+			if (IsEditable() && bLayerStackLocked)
+			{
+				HeaderBox->AddSlot()
+					.AutoWidth()
+					.Padding(2.0f)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("ResetLayerStack", "Reset Layer Stack"))
+							.HAlign(HAlign_Center)
+							.OnClicked_Lambda([this]()
+								{
+									return NestedTree->ResetLayerStackToFinalAncestor();
+								})
+							.ToolTipText(LOCTEXT("ResetLayerStackToolTip", "Resets the layer stack to the final ancestor's. Layer parameter overrides are kept for layers that remain."))
+							.Visibility_Lambda([this]()
+								{
+									return NestedTree->HasIgnoredLayerStackOverride() ? EVisibility::Visible : EVisibility::Collapsed;
+								})
+					];
+			}
 
 			if (IsEditable())
 			{
@@ -1548,8 +1675,12 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 							.HAlign(HAlign_Center)
 							.OnClicked(OnRelinkToParent)
 							.ToolTipText(LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"))
-							.Visibility_Lambda([this]()
+							.Visibility_Lambda([this, bLayerStackLocked]()
 								{
+									if (bLayerStackLocked)
+									{
+										return EVisibility::Collapsed;
+									}
 									return NestedTree->GetRelinkLayersToParentVisibility();
 								})
 					];

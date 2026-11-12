@@ -198,6 +198,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			DetailLayout.HideProperty("Parent");
 		}
 
+		CreateFinalWidgets(DefaultCategory);
+		CreateIgnoredFinalOverridesWidgets(DefaultCategory);
+
 		DetailLayout.HideProperty("PostProcessOverrides");
 		DetailLayout.HideProperty("PhysMaterial");
 		DetailLayout.HideProperty("bOverridePhysMaterial");
@@ -247,6 +250,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			[
 				ParentValueWidget
 			];
+
+		CreateFinalWidgets(DefaultCategory);
+		CreateIgnoredFinalOverridesWidgets(DefaultCategory);
 
 		{
 			DetailLayout.HideProperty("PhysMaterial");
@@ -1268,7 +1274,10 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	TSharedRef<IPropertyHandle> BasePropertyOverrideProperty = DetailLayout.GetProperty("BasePropertyOverrides");
 	FMaterialInstanceBasePropertyOverrides& BaseOverrides = MaterialEditorInstance->BasePropertyOverrides;
 	TObjectPtr<UMaterialInterface> ParentMat = MaterialEditorInstance->Parent;
-	const FText ParameterDisabledToolTipString = LOCTEXT("DisableParameterOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations.");
+	UMaterialInstance const* FinalAncestor = MaterialEditorInstance->SourceInstance->FindFinalAncestor();
+	const FText ParameterDisabledToolTipString = FinalAncestor
+		? LOCTEXT("DisableParameterOverrideFinal", "An ancestor instance is final, so overrides of this setting are ignored.")
+		: LOCTEXT("DisableParameterOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations.");
 	const bool bStaticParametersOverrideDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 
 	auto CreateBaseOverrideRow = [&] (
@@ -1286,12 +1295,36 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 		FIsResetToDefaultVisible IsResetPropertyVisible = FIsResetToDefaultVisible::CreateLambda(IsResetPropertyVisibleLambda);
 		FResetToDefaultHandler ResetPropertyHandler = FResetToDefaultHandler::CreateLambda(ResetPropertyHandlerLambda);
 		FResetToDefaultOverride ResetPropertyOverride = FResetToDefaultOverride::Create(IsResetPropertyVisible, ResetPropertyHandler);
+
+		// The value's edit condition names its override flag
+		const bool bRequiresPermutation = FMaterialInstanceBasePropertyOverrides::IsPermutingOverride(FName(ValueProperty->GetMetaData(TEXT("EditCondition"))));
+		const bool bOverrideDisabled = bStaticParametersOverrideDisabled && bRequiresPermutation;
+
 		IDetailPropertyRow& PropertyRow = BasePropertyOverrideGroup.AddPropertyRow(ValueProperty.ToSharedRef())
 			.DisplayName(ValueProperty->GetPropertyDisplayName())
-			.ToolTip(bStaticParametersOverrideDisabled ? ParameterDisabledToolTipString : ValueProperty->GetToolTipText())
+			.ToolTip(bOverrideDisabled ? ParameterDisabledToolTipString : ValueProperty->GetToolTipText())
 			.EditCondition(OverrideBoolAttr, FOnBooleanValueChanged::CreateSP(this, OverrideBoolChangedMemberFn))
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, OverrideAndVisibleMemberFn, OverrideBoolAttr)))
 			.OverrideResetToDefault(ResetPropertyOverride);
+
+		// Under a final ancestor the row is greyed, enabled only while overridden so a stale override can be cleared. Restrictive mode keeps its look.
+		if (bOverrideDisabled && FinalAncestor)
+		{
+			PropertyRow.IsEnabled(OverrideBoolAttr);
+
+			TSharedPtr<SWidget> NameWidget;
+			TSharedPtr<SWidget> ValueWidget;
+			PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget);
+			PropertyRow.CustomWidget()
+				.NameContent()
+				[
+					FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(NameWidget.ToSharedRef(), OverrideBoolAttr)
+				]
+				.ValueContent()
+				[
+					ValueWidget.ToSharedRef()
+				];
+		}
 	};
 
 #define CREATE_BASE_OVERRIDE_ROW_CUSTOM(PropertyName, PropertyVariableName, IsResetPropertyVisibleLambda, ResetPropertyHandlerLambda, IsOverriddenAndVisibleFn) \
@@ -1440,7 +1473,7 @@ static bool DoesSourceMaterialInstanceDisallowStaticParameterPermutation(const U
 	return false;
 }
 
-#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, PropertyVariableName, bRequiresPermutation) \
+#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, PropertyVariableName) \
 	bool FMaterialInstanceParameterDetails::Override ## PropertyName ## Enabled() const \
 	{ \
 		return MaterialEditorInstance->BasePropertyOverrides.bOverride_ ## PropertyVariableName ; \
@@ -1448,39 +1481,140 @@ static bool DoesSourceMaterialInstanceDisallowStaticParameterPermutation(const U
 	void FMaterialInstanceParameterDetails::OnOverride ## PropertyName ## Changed(bool NewValue) \
 	{ \
 		if (DoesSourceMaterialInstanceDisallowStaticParameterPermutation(MaterialEditorInstance, NewValue) && \
-			bRequiresPermutation) \
+			FMaterialInstanceBasePropertyOverrides::IsPermutingOverride(GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_ ## PropertyVariableName))) \
 		{ \
 			return; \
 		} \
+		FScopedTransaction Transaction(LOCTEXT("ToggleBasePropertyOverride", "Toggle Material Property Override")); \
+		MaterialEditorInstance->Modify(); \
 		MaterialEditorInstance->BasePropertyOverrides.bOverride_ ## PropertyVariableName = NewValue; \
 		MaterialEditorInstance->PostEditChange(); \
 		FEditorSupportDelegates::RedrawAllViewports.Broadcast(); \
 	}
-#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS(PropertyName, bRequiresPermutation) \
-	IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, PropertyName, bRequiresPermutation)
-#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(PropertyName, bRequiresPermutation) \
-	IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, b ## PropertyName, bRequiresPermutation)
+#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS(PropertyName) \
+	IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, PropertyName)
+#define IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(PropertyName) \
+	IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON(PropertyName, b ## PropertyName)
 
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(OpacityMaskClipValue, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(BlendMode, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(ShadingModel, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TranslucencyLightingMode, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TwoSided, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(IsThinSurface, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DitheredLODTransition, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(OutputTranslucentVelocity, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(HasPixelAnimation, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(EnableTessellation, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DisplacementScaling, false)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(EnableDisplacementFade, false)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DisplacementFadeRange, false)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(MaxWorldPositionOffsetDisplacement, false)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CastDynamicShadowAsMasked, true)
-IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing, false)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(OpacityMaskClipValue)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(BlendMode)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(ShadingModel)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TranslucencyLightingMode)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TwoSided)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(IsThinSurface)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DitheredLODTransition)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(OutputTranslucentVelocity)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(HasPixelAnimation)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(EnableTessellation)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DisplacementScaling)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(EnableDisplacementFade)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DisplacementFadeRange)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(MaxWorldPositionOffsetDisplacement)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CastDynamicShadowAsMasked)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing)
 
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS
 #undef IMPLEMENT_OVERRIDE_MEMBER_FUNCS_COMMON
+
+void FMaterialInstanceParameterDetails::CreateFinalWidgets(IDetailCategoryBuilder& InOutCategoryBuilder)
+{
+	const FText FinalToolTip = LOCTEXT("FinalToolTip", "Descendants of this instance may only change values that do not change shader code. Overrides they already have that would change it are ignored, so every descendant renders with this instance's shader code.");
+
+	// The editor instance's copy of bFinal, so the edit is transacted, CopyToSourceInstance and ApplySourceFunctionChanges apply it
+	TSharedRef<IPropertyHandle> FinalHandle = InOutCategoryBuilder.GetParentLayout().GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialEditorInstanceConstant, bFinal));
+
+	// Only one of the two rows is needed. An asset that is final itself keeps its checkbox so it can be cleared.
+	UObject const* FinalAncestor = FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance);
+	if (!FinalAncestor || MaterialEditorInstance->bFinal)
+	{
+		// Material instances only, the asset's CanEditChange covers other editors
+		UMaterialInstance const* SourceInstance = MaterialEditorInstance->bIsFunctionPreviewMaterial ? nullptr : MaterialEditorInstance->SourceInstance.Get();
+		const bool bLandscapeMaterial = SourceInstance && !MaterialEditorInstance->bFinal && !SourceInstance->CanBeFinal();
+
+		InOutCategoryBuilder.AddProperty(FinalHandle)
+			.DisplayName(LOCTEXT("FinalDisplayName", "Final"))
+			.IsEnabled(!bLandscapeMaterial)
+			.ToolTip(bLandscapeMaterial
+				? LOCTEXT("FinalLandscapeToolTip", "Landscape materials cannot be final. Landscape layer combinations are child instances that need their own shader code.")
+				: FinalToolTip);
+		return;
+	}
+
+	InOutCategoryBuilder.GetParentLayout().HideProperty(FinalHandle);
+
+	const FText FinalAncestorToolTip = LOCTEXT("FinalAncestorToolTip", "This instance derives from a final instance. Overrides that change shader code are locked, and any this instance already has are ignored.");
+
+	// Read only, the picker is off and nothing may be dropped onto it, browse still finds the asset
+	TSharedRef<SObjectPropertyEntryBox> FinalAncestorWidget = SNew(SObjectPropertyEntryBox)
+		.ObjectPath(FinalAncestor->GetPathName())
+		.AllowedClass(FinalAncestor->GetClass())
+		.ThumbnailPool(InOutCategoryBuilder.GetParentLayout().GetThumbnailPool())
+		.EnableContentPicker(false)
+		.AllowClear(false)
+		.DisplayUseSelected(false)
+		.OnShouldSetAsset(FOnShouldSetAsset::CreateLambda([](FAssetData const& InAssetData) { return false; }))
+		.ToolTipText(FinalAncestorToolTip);
+
+	float FinalAncestorMinDesiredWidth, FinalAncestorMaxDesiredWidth;
+	FinalAncestorWidget->GetDesiredWidth(FinalAncestorMinDesiredWidth, FinalAncestorMaxDesiredWidth);
+
+	InOutCategoryBuilder.AddCustomRow(LOCTEXT("FinalAncestorFilter", "Final Ancestor"))
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Text(LOCTEXT("FinalAncestorName", "Final Ancestor"))
+		.ToolTipText(FinalAncestorToolTip)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+	]
+	.ValueContent()
+	.MinDesiredWidth(FinalAncestorMinDesiredWidth)
+	.MaxDesiredWidth(FinalAncestorMaxDesiredWidth)
+	[
+		FinalAncestorWidget
+	];
+}
+
+void FMaterialInstanceParameterDetails::CreateIgnoredFinalOverridesWidgets(IDetailCategoryBuilder& InOutCategoryBuilder)
+{
+	if (!FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance))
+	{
+		return;
+	}
+
+	const FText ToolTip = LOCTEXT("ClearIgnoredFinalOverridesToolTip", "Removes the overrides that the final ancestor makes this instance ignore.");
+
+	TWeakObjectPtr<UMaterialEditorInstanceConstant> WeakMaterialEditorInstance = MaterialEditorInstance;
+	InOutCategoryBuilder.AddCustomRow(LOCTEXT("FinalOverridesFilter", "Final Overrides"))
+	.Visibility(TAttribute<EVisibility>::CreateLambda([WeakMaterialEditorInstance]()
+		{
+			return FMaterialPropertyHelpers::HasIgnoredFinalOverrides(WeakMaterialEditorInstance.Get()) ? EVisibility::Visible : EVisibility::Collapsed;
+		}))
+	.NameContent()
+	[
+		FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(
+			SNew(STextBlock)
+			.Text(LOCTEXT("FinalOverridesName", "Final Overrides"))
+			.ToolTipText(ToolTip)
+			.Font(IDetailLayoutBuilder::GetDetailFont()),
+			true)
+	]
+	.ValueContent()
+	[
+		SNew(SButton)
+		.Text(LOCTEXT("ClearIgnoredFinalOverrides", "Clear Ignored Overrides"))
+		.ToolTipText(ToolTip)
+		.IsEnabled(this, &FMaterialInstanceParameterDetails::IsPropertyEditingEnabled)
+		.OnClicked_Lambda([WeakMaterialEditorInstance]()
+			{
+				if (UMaterialEditorInstanceConstant* LocalMaterialEditorInstance = WeakMaterialEditorInstance.Get())
+				{
+					FMaterialPropertyHelpers::ClearIgnoredFinalOverrides(LocalMaterialEditorInstance);
+				}
+				return FReply::Handled();
+			})
+	];
+}
 
 void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& CategoryBuilder)
 {
@@ -1520,7 +1654,11 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 	
 	// Disable overrides for case where parent material instance is locked.
 	const bool bIsWidgetDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
-	const FText DisabledToolTipText = LOCTEXT("DisableUsageOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this usage flag would result in the generation of additional shader permutations.");
+	// Under a final ancestor an ignored override can still be cleared, the row stays enabled while overridden and shows a warning
+	const bool bUnderFinalAncestor = MaterialEditorInstance->SourceInstance->FindFinalAncestor() != nullptr;
+	const FText DisabledToolTipText = bUnderFinalAncestor
+		? LOCTEXT("DisableUsageOverrideFinal", "An ancestor instance is final, so overrides of this setting are ignored.")
+		: LOCTEXT("DisableUsageOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this usage flag would result in the generation of additional shader permutations.");
 
 	for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
 	{
@@ -1539,17 +1677,23 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 			return (Value & (1u << UsageIndex)) != 0;
 		});
 
+		TSharedRef<SWidget> UsageNameWidget = SNew(STextBlock)
+			.Text(UsageName)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTip(SNew(SToolTip).Text(UsageToolTip));
+		if (bUnderFinalAncestor)
+		{
+			UsageNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(UsageNameWidget, IsUsageOverridden);
+		}
+
 		Group.AddWidgetRow()
 		.FilterString(UsageName)
 		.PropertyHandleList({UsageProperty})
-		.IsEnabled(!bIsWidgetDisabled)
+		.IsEnabled(bUnderFinalAncestor ? IsUsageOverridden : TAttribute<bool>(!bIsWidgetDisabled))
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsUsageOverridden)))
 		.NameContent()
 		[
-			SNew(STextBlock)
-			.Text(UsageName)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.ToolTip(SNew(SToolTip).Text(UsageToolTip))
+			UsageNameWidget
 		]
 		.ValueContent()
 		[
@@ -1578,10 +1722,11 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 		]
 		.EditCondition(
 			IsUsageOverridden,
-			FOnBooleanValueChanged::CreateLambda([OverrideProperty, UsageIndex, bIsWidgetDisabled](bool bNewValue)
+			FOnBooleanValueChanged::CreateLambda([OverrideProperty, UsageIndex, bIsWidgetDisabled, bUnderFinalAncestor](bool bNewValue)
 			{
 				// Edit condition doesn't have a disabled flag and doesn't respect the row setting. So ignore changes when we are disabled.
-				if (bIsWidgetDisabled)
+				// Clearing an ignored override under a final ancestor is allowed.
+				if (bIsWidgetDisabled && (bNewValue || !bUnderFinalAncestor))
 				{
 					return;
 				}

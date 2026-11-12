@@ -18,6 +18,7 @@ class UMaterialExpressionMaterialFunctionCall;
 class UMaterialExpressionNamedRerouteDeclaration;
 class UMaterialExpressionNamedRerouteUsage;
 class UMaterialFunction;
+class UMaterialFunctionInstance;
 class UMaterialInstance;
 class FMaterialUpdateContext;
 class UMaterialInstanceConstant;
@@ -531,6 +532,33 @@ public:
 	/** Clears all material parameters set by this Material Instance */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void ClearAllMaterialInstanceParameters(UMaterialInstanceConstant* Instance);
+
+	/** Returns true if this Material Instance is final, its descendants then render with its shader code and ignore their overrides that would change it */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API bool GetMaterialInstanceFinal(UMaterialInstanceConstant* InInstance);
+
+	/** Makes this Material Instance final or clears it, updating its loaded descendants. Returns false if the instance can't be set. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool SetMaterialInstanceFinal(UMaterialInstanceConstant* InInstance, bool bInFinal);
+
+	/** Returns true if this Material Function Instance is final, its descendants then compile with its static parameter values */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API bool GetMaterialFunctionInstanceFinal(UMaterialFunctionInstance* InFunctionInstance);
+
+	/** Makes this Material Function Instance final or clears it, recompiling the materials that use it. Returns false if the instance can't be set. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool SetMaterialFunctionInstanceFinal(UMaterialFunctionInstance* InFunctionInstance, bool bInFinal);
+
+	/**
+	 * Clears the overrides a final ancestor makes this Material Instance ignore: static switches, component masks, permuting base
+	 * properties and usage flags. A layer stack is reset to the final ancestor's. Returns false if there was nothing to clear.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool ClearMaterialInstanceIgnoredFinalOverrides(UMaterialInstanceConstant* InInstance);
+
+	/** Clears the static parameter overrides a final ancestor makes this Material Function Instance ignore. Returns false if there was nothing to clear. */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API bool ClearMaterialFunctionInstanceIgnoredFinalOverrides(UMaterialFunctionInstance* InFunctionInstance);
 
 
 	/** Get the current scalar (float) parameter value from a Material Instance */

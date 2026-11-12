@@ -1020,6 +1020,14 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSubsurfaceProfile = bOverrideSubsurfaceProfile;
 		SourceInstance->SubsurfaceProfile = SubsurfaceProfile;
 
+		// Also reached from undo and redo, where no property change event follows. The source's own update comes from the
+		// editor instance's PostEditChangeProperty, only the descendants need refreshing here.
+		if (!bIsFunctionPreviewMaterial && static_cast<bool>(SourceInstance->bFinal) != static_cast<bool>(bFinal))
+		{
+			SourceInstance->bFinal = bFinal;
+			SourceInstance->RefreshDescendantsAfterFinalChange();
+		}
+
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
 		SourceInstance->SpecularProfileOverride = SpecularProfile;
 
@@ -1059,6 +1067,9 @@ void UMaterialEditorInstanceConstant::ApplySourceFunctionChanges()
 		const FStaticParameterSetEditorOnlyData& StaticParameters = SourceInstance->GetEditorOnlyStaticParameters();
 		SourceFunction->StaticComponentMaskParameterValues = StaticParameters.StaticComponentMaskParameters;
 
+		// Also reached from undo and redo. UpdateMaterialFunction below recompiles the dependents, which bFinal changes.
+		SourceFunction->bFinal = bFinal;
+
 		SourceFunction->MarkPackageDirty();
 		bIsFunctionInstanceDirty = false;
 
@@ -1070,8 +1081,11 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 {
 	check(MaterialInterface);
 	SourceInstance = MaterialInterface;
+	bFinal = SourceInstance->bFinal;
 
 	PreviewInstance = NewObject<UMaterialInstanceConstant>();
+	// Keeps its static mesh usage override below a final ancestor
+	PreviewInstance->bIsStaticMeshUsagePreview = true;
 	PreviewInstance->SetParentEditorOnly(MaterialInterface);
 	PreviewInstance->BasePropertyOverrides.bOverride_UsageFlags = (1u << MATUSAGE_StaticMesh);
 	PreviewInstance->BasePropertyOverrides.UsageFlags = (1u << MATUSAGE_StaticMesh);
@@ -1119,6 +1133,10 @@ void UMaterialEditorInstanceConstant::SetSourceFunction(UMaterialFunctionInstanc
 {
 	SourceFunction = MaterialFunction;
 	bIsFunctionPreviewMaterial = !!(SourceFunction);
+	if (SourceFunction)
+	{
+		bFinal = SourceFunction->bFinal;
+	}
 }
 
 void UMaterialEditorInstanceConstant::UpdateSourceInstanceParent()
@@ -1183,7 +1201,7 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 	{
 		BasePropertyOverrides.bEnableTessellation = SourceInstance->IsTessellationEnabled();
 	}
-	if (!BasePropertyOverrides.DitheredLODTransition)
+	if (!BasePropertyOverrides.bOverride_DitheredLODTransition)
 	{
 		BasePropertyOverrides.DitheredLODTransition = SourceInstance->IsDitheredLODTransition();
 	}

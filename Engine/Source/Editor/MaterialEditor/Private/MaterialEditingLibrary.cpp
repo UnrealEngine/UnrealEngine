@@ -1867,6 +1867,101 @@ void UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(UMaterialInstan
 	}
 }
 
+namespace MaterialEditingLibraryImpl
+{
+	/**
+	 * Sets bFinal the way the details panel does, so the asset refreshes its descendants or recompiles its dependents. Like any
+	 * other property changed outside an open material instance editor, the editor's copy is not updated.
+	 */
+	static void SetFinal(UObject& InOutAsset, FName InFinalPropertyName, bool bInFinal, TFunctionRef<void(bool)> InSetValue)
+	{
+		FProperty* FinalProperty = InOutAsset.GetClass()->FindPropertyByName(InFinalPropertyName);
+		InOutAsset.Modify();
+		InOutAsset.PreEditChange(FinalProperty);
+		InSetValue(bInFinal);
+		FPropertyChangedEvent FinalChangedEvent(FinalProperty, EPropertyChangeType::ValueSet);
+		InOutAsset.PostEditChangeProperty(FinalChangedEvent);
+	}
+}
+
+bool UMaterialEditingLibrary::GetMaterialInstanceFinal(UMaterialInstanceConstant* InInstance)
+{
+	return InInstance && InInstance->bFinal;
+}
+
+bool UMaterialEditingLibrary::SetMaterialInstanceFinal(UMaterialInstanceConstant* InInstance, bool bInFinal)
+{
+	if (!InInstance)
+	{
+		return false;
+	}
+
+	if (bInFinal && !InInstance->bFinal && !InInstance->CanBeFinal())
+	{
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceFinal: '%ls' is an instance of a landscape material, which cannot be made final.", *InInstance->GetPathName());
+		return false;
+	}
+
+	if (static_cast<bool>(InInstance->bFinal) != bInFinal)
+	{
+		MaterialEditingLibraryImpl::SetFinal(*InInstance, GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal), bInFinal, [InInstance](bool bInValue) { InInstance->bFinal = bInValue; });
+	}
+	return true;
+}
+
+bool UMaterialEditingLibrary::GetMaterialFunctionInstanceFinal(UMaterialFunctionInstance* InFunctionInstance)
+{
+	return InFunctionInstance && InFunctionInstance->bFinal;
+}
+
+bool UMaterialEditingLibrary::SetMaterialFunctionInstanceFinal(UMaterialFunctionInstance* InFunctionInstance, bool bInFinal)
+{
+	if (!InFunctionInstance)
+	{
+		return false;
+	}
+
+	if (static_cast<bool>(InFunctionInstance->bFinal) != bInFinal)
+	{
+		MaterialEditingLibraryImpl::SetFinal(*InFunctionInstance, GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal), bInFinal, [InFunctionInstance](bool bInValue) { InFunctionInstance->bFinal = bInValue; });
+
+		// Open editors of descendant function instances build their override locks and Final Ancestor row from the flag
+		if (UMaterialFunction* BaseFunction = const_cast<UMaterialFunction*>(InFunctionInstance->GetBaseFunction()))
+		{
+			RebuildMaterialInstanceEditors(BaseFunction);
+		}
+	}
+	return true;
+}
+
+bool UMaterialEditingLibrary::ClearMaterialInstanceIgnoredFinalOverrides(UMaterialInstanceConstant* InInstance)
+{
+	if (!InInstance || !InInstance->ClearIgnoredStaticPermutationOverrides())
+	{
+		return false;
+	}
+
+	if (UMaterial* BaseMaterial = InInstance->GetMaterial())
+	{
+		RebuildMaterialInstanceEditors(BaseMaterial);
+	}
+	return true;
+}
+
+bool UMaterialEditingLibrary::ClearMaterialFunctionInstanceIgnoredFinalOverrides(UMaterialFunctionInstance* InFunctionInstance)
+{
+	if (!InFunctionInstance || !InFunctionInstance->ClearIgnoredStaticPermutationOverrides())
+	{
+		return false;
+	}
+
+	if (UMaterialFunction* BaseFunction = const_cast<UMaterialFunction*>(InFunctionInstance->GetBaseFunction()))
+	{
+		RebuildMaterialInstanceEditors(BaseFunction);
+	}
+	return true;
+}
+
 
 float UMaterialEditingLibrary::GetMaterialInstanceScalarParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association)
 {

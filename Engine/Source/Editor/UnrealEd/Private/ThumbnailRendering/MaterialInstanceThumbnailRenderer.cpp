@@ -99,6 +99,7 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				if (!OverrideInstance || OverrideInstance->Parent != MaterialInterface)
 				{
 					OverrideInstance = NewObject<UMaterialInstanceConstant>();
+					OverrideInstance->bIsStaticMeshUsagePreview = true;
 					OverrideInstance->SetParentEditorOnly(MaterialInterface);
 					OverrideInstance->BasePropertyOverrides.bOverride_UsageFlags = (1 << MATUSAGE_StaticMesh);
 					OverrideInstance->BasePropertyOverrides.UsageFlags = (1 << MATUSAGE_StaticMesh);

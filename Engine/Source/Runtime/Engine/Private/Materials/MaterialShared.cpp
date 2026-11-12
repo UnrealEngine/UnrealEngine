@@ -6239,6 +6239,44 @@ bool FMaterialInstanceBasePropertyOverrides::operator!=(const FMaterialInstanceB
 	return !(*this == Other);
 }
 
+bool FMaterialInstanceBasePropertyOverrides::IsPermutingOverride(FName InOverrideName)
+{
+	// These only change uniform values, every other override changes shader code
+	static const FName NonPermutingOverrides[] =
+	{
+		GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_DisplacementScaling),
+		GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_bEnableDisplacementFade),
+		GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_DisplacementFadeRange),
+		GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_MaxWorldPositionOffsetDisplacement),
+		GET_MEMBER_NAME_CHECKED(FMaterialInstanceBasePropertyOverrides, bOverride_CompatibleWithLumenCardSharing),
+	};
+	return !MakeArrayView(NonPermutingOverrides).Contains(InOverrideName);
+}
+
+void FMaterialInstanceBasePropertyOverrides::ClearPermutingOverrides()
+{
+	// Every override IsPermutingOverride accepts, the ones UMaterialInstance::HasOverridenBaseProperties compares
+	bOverride_OpacityMaskClipValue = false;
+	bOverride_BlendMode = false;
+	bOverride_ShadingModel = false;
+	bOverride_TranslucencyLightingMode = false;
+	bOverride_DitheredLODTransition = false;
+	bOverride_CastDynamicShadowAsMasked = false;
+	bOverride_TwoSided = false;
+	bOverride_bIsThinSurface = false;
+	bOverride_OutputTranslucentVelocity = false;
+	bOverride_bHasPixelAnimation = false;
+	bOverride_bEnableTessellation = false;
+	bOverride_UsageFlags = 0;
+}
+
+bool FMaterialInstanceBasePropertyOverrides::HasPermutingOverrides() const
+{
+	FMaterialInstanceBasePropertyOverrides Cleared = *this;
+	Cleared.ClearPermutingOverrides();
+	return Cleared != *this;
+}
+
 //////////////////////////////////////////////////////////////////////////
 #if WITH_EDITOR
 bool FMaterialShaderMapId::ContainsShaderType(const FShaderType* ShaderType, int32 PermutationId) const

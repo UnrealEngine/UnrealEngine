@@ -153,4 +153,16 @@ struct FMaterialInstanceBasePropertyOverrides
 
 	ENGINE_API bool operator==(const FMaterialInstanceBasePropertyOverrides& Other)const;
 	ENGINE_API bool operator!=(const FMaterialInstanceBasePropertyOverrides& Other)const;
+
+	/** Clears the overrides that need a static permutation, including the usage flags. Overrides that only change uniform values are kept. */
+	ENGINE_API void ClearPermutingOverrides();
+
+	/** Returns true if any override that needs a static permutation is set, whatever its value. */
+	ENGINE_API bool HasPermutingOverrides() const;
+
+	/**
+	 * Returns true if the override flag named InOverrideName, a bOverride_ member also named by its value's EditCondition, needs a
+	 * static permutation. ClearPermutingOverrides and UMaterialInstance::HasOverridenBaseProperties must agree with it, a test checks the first.
+	 */
+	ENGINE_API static bool IsPermutingOverride(FName InOverrideName);
 };

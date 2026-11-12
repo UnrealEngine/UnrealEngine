@@ -191,7 +191,7 @@ public:
 	static UE_API void ConfigurePropertyRowForParameter(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorInstanceConstant* MaterialEditorInstance, const FMaterialParameterPropertyRowOverrides& RowOverrides = FMaterialParameterPropertyRowOverrides());
 
 	static UE_API void SetPropertyRowParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterProperty, UMaterialEditorParameters* MaterialEditorParameters);
-	static UE_API void SetPropertyRowMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty);
+	static UE_API void SetPropertyRowMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* InMaterialEditorParameters = nullptr);
 	static UE_API void SetPropertyRowVectorChannelMaskParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters);
 	static UE_API void SetPropertyRowScalarAtlasPositionParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, UMaterialEditorParameters* MaterialEditorParameters);
 	static UE_API void SetPropertyRowScalarEnumerationParameterWidget(IDetailPropertyRow& PropertyRow, UDEditorParameterValue* Parameter, TSharedPtr<IPropertyHandle> ParameterValueProperty, const TSoftObjectPtr<UObject>& SoftEnumeration);
@@ -217,6 +217,30 @@ public:
 	 * Called when a parameter is overridden;
 	 */
 	static UE_API void OnOverrideParameter(bool NewValue, UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance);
+
+	/** Returns the final material instance or material function instance above the asset InMaterialEditorInstance edits, else null. */
+	static UE_API UObject const* FindFinalAncestorOfEditedAsset(UMaterialEditorInstanceConstant const* InMaterialEditorInstance);
+
+	/** Puts a warning icon before InNameWidget, shown while InIsIgnoredOverride is true, for an override a final ancestor makes the instance ignore. */
+	static UE_API TSharedRef<SWidget> WrapNameWidgetWithIgnoredOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsIgnoredOverride, FText const& InToolTip = FText::GetEmpty());
+
+	/** The name widget of a parameter row, with the ignored override warning for static parameters below a final ancestor. */
+	static UE_API TSharedRef<SWidget> CreateParameterNameWidget(UDEditorParameterValue* InParameter, TSharedPtr<IPropertyHandle> InParameterValueProperty, UMaterialEditorParameters* InMaterialEditorParameters);
+
+	/** Returns true when the asset InMaterialEditorInstance edits may not create new static parameter overrides. OutReason gets the tooltip text. */
+	static UE_API bool IsStaticParameterOverrideDisallowed(UMaterialEditorInstanceConstant const* InMaterialEditorInstance, FText& OutReason);
+
+	/**
+	 * Returns true if the asset InMaterialEditorInstance edits has overrides that a final ancestor makes it ignore: static parameters,
+	 * and for material instances permuting base properties, usage flags and a layer stack that differs from the final ancestor's.
+	 */
+	static UE_API bool HasIgnoredFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance);
+
+	/**
+	 * Clears the overrides HasIgnoredFinalOverrides finds, as one transaction through the editor instance, and rebuilds the open
+	 * instance editors. A layer stack is reset to the final ancestor's, layer parameter values follow their layer by guid.
+	 */
+	static UE_API void ClearIgnoredFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance);
 
 	static UE_API EVisibility ShouldShowExpression(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, FGetShowHiddenParameters ShowHiddenDelegate);
 	static EVisibility ShouldShowExpression(TObjectPtr<UDEditorParameterValue> Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, FGetShowHiddenParameters ShowHiddenDelegate) { return ShouldShowExpression(Parameter.Get(), MaterialEditorInstance, ShowHiddenDelegate); }

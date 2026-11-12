@@ -87,8 +87,11 @@
 #include "Editor/IEditorEngineProvider.h"
 #include "Materials/MaterialEditorBridge.h"
 #include "MaterialTranslator.h"
+#include "Misc/DataValidation.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "String/ParseTokens.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/ObjectKey.h"
 #include <atomic>
@@ -1243,7 +1246,7 @@ static void RemapLayerParameterIndicesArray(TArray<ParameterType>& Parameters, c
 		bool bRemovedParameter = false;
 		if (Parameter.ParameterInfo.Association == LayerParameter)
 		{
-			const int32 NewIndex = RemapLayerIndices[Parameter.ParameterInfo.Index];
+			const int32 NewIndex = RemapLayerIndices.IsValidIndex(Parameter.ParameterInfo.Index) ? RemapLayerIndices[Parameter.ParameterInfo.Index] : INDEX_NONE;
 			if (NewIndex != INDEX_NONE)
 			{
 				Parameter.ParameterInfo.Index = NewIndex;
@@ -1255,7 +1258,7 @@ static void RemapLayerParameterIndicesArray(TArray<ParameterType>& Parameters, c
 		}
 		else if (Parameter.ParameterInfo.Association == BlendParameter)
 		{
-			const int32 NewIndex = RemapLayerIndices[Parameter.ParameterInfo.Index + 1];
+			const int32 NewIndex = RemapLayerIndices.IsValidIndex(Parameter.ParameterInfo.Index + 1) ? RemapLayerIndices[Parameter.ParameterInfo.Index + 1] : INDEX_NONE;
 			if (NewIndex != INDEX_NONE)
 			{
 				Parameter.ParameterInfo.Index = NewIndex - 1;
@@ -1384,6 +1387,27 @@ void UMaterialInstance::RemoveLayerParameterIndex(int32 Index)
 		RemoveLayerParameterIndicesArray(EditorOnly->StaticParameters.StaticComponentMaskParameters, Index);
 	}
 }
+
+void UMaterialInstance::RemapLayerParameterIndices(TArray<int32> const& InRemapLayerIndices)
+{
+	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	RemapLayerParameterIndicesArray(ScalarParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(VectorParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(DoubleVectorParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(TextureParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(TextureCollectionParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(ParameterCollectionParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(RuntimeVirtualTextureParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(SparseVolumeTextureParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(ToonProfileParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(MaterialCacheFieldParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(FontParameterValues, InRemapLayerIndices);
+	RemapLayerParameterIndicesArray(StaticParametersRuntime.StaticSwitchParameters, InRemapLayerIndices);
+	if (EditorOnly)
+	{
+		RemapLayerParameterIndicesArray(EditorOnly->StaticParameters.StaticComponentMaskParameters, InRemapLayerIndices);
+	}
+}
 #endif // WITH_EDITOR
 
 bool UMaterialInstance::UpdateParameters()
@@ -1464,19 +1488,7 @@ bool UMaterialInstance::UpdateParameters()
 					EditorOnly->StaticParameters.MaterialLayers,
 					RemapLayerIndices))
 				{
-					RemapLayerParameterIndicesArray(ScalarParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(VectorParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(DoubleVectorParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(TextureParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(TextureCollectionParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(ParameterCollectionParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(RuntimeVirtualTextureParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(SparseVolumeTextureParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(ToonProfileParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(MaterialCacheFieldParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(FontParameterValues, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(StaticParametersRuntime.StaticSwitchParameters, RemapLayerIndices);
-					RemapLayerParameterIndicesArray(EditorOnly->StaticParameters.StaticComponentMaskParameters, RemapLayerIndices);
+					RemapLayerParameterIndices(RemapLayerIndices);
 					bDirty = true;
 				}
 			}
@@ -2062,7 +2074,12 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 		ParamRef.Value = FMaterialCacheFieldParameterValue::GetValue(Parameter);
 	}
 
+	// Below a final ancestor we take switches from the final ancestor. Do this even if they are dynamic on some platforms, so that platforms are consistent.
 	FStaticParameterSet StaticParamSet = Instance.GetStaticParameters();
+	if (Instance.IsStaticPermutationSuppressedByFinal())
+	{
+		StaticParamSet.StaticSwitchParameters.Reset();
+	}
 	ParameterSet.StaticSwitchParameters.Reserve(StaticParamSet.StaticSwitchParameters.Num());
 	for(const FStaticSwitchParameter& Param : StaticParamSet.StaticSwitchParameters)
 	{
@@ -2839,7 +2856,13 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 			bIsGame = bIsGame || (EditorEngine && EditorEngine->IsPlayingSessionInEditor());
 		}
 #endif
-		if (GIsEditor && !bIsGame && Material->bAutomaticallySetUsageInEditor)
+		// Usage flag overrides below a final ancestor are ignored, so the flag goes on the outermost final ancestor and
+		// this instance inherits it. A final instance with no final above it sets its own. A cooked final ancestor, in a
+		// cooked editor, can't be saved with the flag, so the instance takes the missing flag path as it would in game.
+		UMaterialInstance* UsageTarget = const_cast<UMaterialInstance*>(GetStaticParameterSource());
+		const bool bCanSetUsageOnTarget = UsageTarget == this || !UsageTarget->GetPackage()->HasAnyPackageFlags(PKG_Cooked);
+
+		if (GIsEditor && !bIsGame && Material->bAutomaticallySetUsageInEditor && bCanSetUsageOnTarget)
 		{
 			check(IsInGameThread());
 			//Do not warn the user during automation testing
@@ -2855,17 +2878,17 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 					// because SetMaterialUsage may be called during registration!
 					FMaterialUpdateContext::EOptions::SyncWithRenderingThread
 				);
-				UpdateContext.AddMaterialInstance(this);
+				UpdateContext.AddMaterialInstance(UsageTarget);
 
 				// If the flag is missing in the editor, set it, and recompile shaders.
-				SetUsageByFlag(Usage, true);
+				UsageTarget->SetUsageByFlag(Usage, true);
 
 				// Compile and force the Id to be regenerated, since we changed the material in a way that changes compilation
-				CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
+				UsageTarget->CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
 			}
 
 			// Mark the package dirty so that hopefully it will be saved with the new usage flag.
-			MarkPackageDirty();
+			UsageTarget->MarkPackageDirty();
 
 #if WITH_EDITOR
 			// Rebuild any open material instance editors.
@@ -2882,7 +2905,11 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 			{
 				UE_LOGF(LogMaterial, Warning, "Material %ls missing usage flag %ls! Default Material will be used in game.", *GetPathName(), *GetUsageName(Usage));
 
-				if (Material->bAutomaticallySetUsageInEditor)
+				if (!bCanSetUsageOnTarget)
+				{
+					UE_LOGF(LogMaterial, Warning, "     Its usage flags come from final '%ls', which is cooked and can't be changed.", *UsageTarget->GetPathName());
+				}
+				else if (Material->bAutomaticallySetUsageInEditor)
 				{
 					UE_LOGF(LogMaterial, Warning, "     The material instance will recompile every editor launch until resaved.");
 				}
@@ -3438,6 +3465,16 @@ void UMaterialInterface::GetStaticParameterValues(FStaticParameterSet& OutStatic
 		return;
 	}
 
+#if WITH_EDITOR
+	// A static mesh usage preview below a final ancestor compiles with the final ancestor's static state, the one its parent renders with
+	UMaterialInstance const* UsagePreviewInstance = Cast<UMaterialInstance>(this);
+	if (UsagePreviewInstance && UsagePreviewInstance->bIsStaticMeshUsagePreview && UsagePreviewInstance->IsStaticPermutationSuppressedByFinal())
+	{
+		const_cast<UMaterialInstance*>(UsagePreviewInstance->GetStaticParameterSource())->GetStaticParameterValues(OutStaticParameters);
+		return;
+	}
+#endif
+
 	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParameterValues;
 	for (int32 ParameterTypeIndex = 0; ParameterTypeIndex < NumMaterialParameterTypes; ++ParameterTypeIndex)
 	{
@@ -3594,7 +3631,7 @@ void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode Prec
 #if WITH_EDITORONLY_DATA
 	if (!GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 	{
-		bHasStaticPermutationResource = Parent && (HasStaticParameters() || HasOverridenBaseProperties());
+		bHasStaticPermutationResource = Parent && (HasStaticParameters() || HasOverridenBaseProperties()) && (!IsStaticPermutationSuppressedByFinal() || IsStaticMeshUsagePreview());
 		ValidateStaticPermutationAllowed();
 	}
 #else
@@ -3609,6 +3646,13 @@ void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode Prec
 		bHasStaticPermutationResource = false;
 	}
 #endif // WITH_EDITORONLY_DATA
+
+	// Catch unlikely case where cooked content can carry a permutation compiled before an ancestor became final.
+	// Its base properties already fall back to the parent's, so its shader map must come from the parent too.
+	if (bHasStaticPermutationResource && IsStaticPermutationSuppressedByFinal() && !IsStaticMeshUsagePreview())
+	{
+		bHasStaticPermutationResource = false;
+	}
 
 	FMaterialResourceDeferredDeletionArray ResourcesToFree;
 
@@ -3632,6 +3676,26 @@ static void SanitizeBlendMode(TEnumAsByte<EBlendMode>& InBlendMode)
 }
 
 void UMaterialInstance::UpdateOverridableBaseProperties()
+{
+	if (!IsStaticPermutationSuppressedByFinal())
+	{
+		CacheOverridableBaseProperties();
+		return;
+	}
+
+	// Under a final ancestor the overrides that would need a permutation take the parent's values, so the cached properties
+	// match the parent's shader map. The authored overrides are put back so clearing final restores them.
+	const FMaterialInstanceBasePropertyOverrides AuthoredOverrides = BasePropertyOverrides;
+	BasePropertyOverrides.ClearPermutingOverrides();
+	if (IsStaticMeshUsagePreview())
+	{
+		BasePropertyOverrides.bOverride_UsageFlags = AuthoredOverrides.bOverride_UsageFlags & (1u << MATUSAGE_StaticMesh);
+	}
+	CacheOverridableBaseProperties();
+	BasePropertyOverrides = AuthoredOverrides;
+}
+
+void UMaterialInstance::CacheOverridableBaseProperties()
 {
 	//Parents base property overrides have to be cached by now.
 	//This should be done on PostLoad()
@@ -5168,12 +5232,220 @@ void UMaterialInstance::PostLoad()
 	CacheTexturesSamplingInfo();
 }
 
+UMaterialInstance const* UMaterialInstance::FindFinalInstance() const
+{
+	// Bounded walk, a corrupt parent chain can loop
+	TArray<UMaterialInstance const*, TInlineAllocator<8>> Visited;
+	for (UMaterialInstance const* Instance = this; Instance && !Visited.Contains(Instance); Instance = Cast<UMaterialInstance>(Instance->Parent))
+	{
+		if (Instance->bFinal)
+		{
+			return Instance;
+		}
+		Visited.Add(Instance);
+	}
+	return nullptr;
+}
+
+bool UMaterialInstance::IsFinalOrHasFinalAncestor() const
+{
+	return FindFinalInstance() != nullptr;
+}
+
+UMaterialInstance const* UMaterialInstance::FindFinalAncestor() const
+{
+	UMaterialInstance const* ParentInstance = Cast<UMaterialInstance>(Parent);
+	return ParentInstance ? ParentInstance->FindFinalInstance() : nullptr;
+}
+
+bool UMaterialInstance::IsStaticMeshUsagePreview() const
+{
 #if WITH_EDITOR
+	return bIsStaticMeshUsagePreview;
+#else
+	return false;
+#endif
+}
+
+bool UMaterialInstance::IsStaticPermutationSuppressedByFinal() const
+{
+	return FindFinalAncestor() != nullptr;
+}
+
+UMaterialInstance const* UMaterialInstance::GetStaticParameterSource() const
+{
+	// A final instance below another final is suppressed too, so the outermost final applies. Bounded, a corrupt parent chain can loop.
+	TArray<UMaterialInstance const*, TInlineAllocator<8>> Visited;
+	UMaterialInstance const* Source = this;
+	while (UMaterialInstance const* FinalAncestor = Source->FindFinalAncestor())
+	{
+		if (Visited.Contains(FinalAncestor))
+		{
+			break;
+		}
+		Visited.Add(FinalAncestor);
+		Source = FinalAncestor;
+	}
+	return Source;
+}
+
+#if WITH_EDITOR
+
+bool UMaterialInstance::HasStaticPermutationOverrides() const
+{
+	// Read from the authored flags, not the cached properties, so it holds before InitStaticPermutation has run
+	return HasStaticParameters() || BasePropertyOverrides.HasPermutingOverrides();
+}
+
+bool UMaterialInstance::HasIgnoredStaticPermutationOverrides() const
+{
+	return IsStaticPermutationSuppressedByFinal() && HasStaticPermutationOverrides();
+}
+
+bool UMaterialInstance::ClearIgnoredStaticPermutationOverrides()
+{
+	if (!HasIgnoredStaticPermutationOverrides())
+	{
+		return false;
+	}
+
+	Modify();
+
+	// Switches and masks are not carried over. Layer and blend parameter values are keyed by layer index, so they follow their layer.
+	FStaticParameterSet NewParameters;
+	FMaterialLayersFunctions Layers;
+	FMaterialLayersFunctions FinalLayers;
+	TArray<int32> RemapLayerIndices;
+	if (StaticParametersRuntime.bHasMaterialLayers && GetMaterialLayers(Layers) && GetFinalAncestorLayers(Layers, FinalLayers, RemapLayerIndices))
+	{
+		RemapLayerParameterIndices(RemapLayerIndices);
+		NewParameters.bHasMaterialLayers = true;
+		NewParameters.MaterialLayers = FinalLayers.GetRuntime();
+		NewParameters.EditorOnly.MaterialLayers = FinalLayers.EditorOnly;
+	}
+
+	FMaterialInstanceBasePropertyOverrides NewBasePropertyOverrides = BasePropertyOverrides;
+	NewBasePropertyOverrides.ClearPermutingOverrides();
+
+	FMaterialUpdateContext UpdateContext;
+	UpdateStaticPermutation(NewParameters, NewBasePropertyOverrides, false, &UpdateContext);
+	return true;
+}
+
+bool UMaterialInstance::GetFinalAncestorLayers(FMaterialLayersFunctions const& InLayers, FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const
+{
+	// The outermost final ancestor supplies the static parameters, an intermediate parent can hold its own ignored stack
+	UMaterialInstance const* StaticParameterSource = GetStaticParameterSource();
+	if (StaticParameterSource == this || !StaticParameterSource->GetMaterialLayers(OutLayers))
+	{
+		return false;
+	}
+
+	// Link states are relative to the direct parent, which can hold its own ignored stack, so the layers are linked, unlinked or
+	// added against it, and its layers that the final ancestor does not have are marked deleted. Otherwise resolving against the
+	// direct parent would bring its stack back.
+	FMaterialLayersFunctions DirectParentLayers;
+	const bool bDirectParentHasLayers = Parent && Parent->GetMaterialLayers(DirectParentLayers);
+	OutLayers.EditorOnly.DeletedParentLayerGuids.Reset();
+	for (int32 LayerIndex = 0; LayerIndex < OutLayers.EditorOnly.LayerLinkStates.Num(); ++LayerIndex)
+	{
+		const int32 ParentLayerIndex = bDirectParentHasLayers ? DirectParentLayers.EditorOnly.LayerGuids.Find(OutLayers.EditorOnly.LayerGuids[LayerIndex]) : INDEX_NONE;
+		if (ParentLayerIndex == INDEX_NONE)
+		{
+			OutLayers.EditorOnly.LayerLinkStates[LayerIndex] = EMaterialLayerLinkState::NotFromParent;
+			continue;
+		}
+
+		const bool bSameLayer = DirectParentLayers.Layers[ParentLayerIndex] == OutLayers.Layers[LayerIndex];
+		const bool bSameBlend = LayerIndex == 0 || ParentLayerIndex == 0 || DirectParentLayers.Blends[ParentLayerIndex - 1] == OutLayers.Blends[LayerIndex - 1];
+		OutLayers.EditorOnly.LayerLinkStates[LayerIndex] = (bSameLayer && bSameBlend) ? EMaterialLayerLinkState::LinkedToParent : EMaterialLayerLinkState::UnlinkedFromParent;
+	}
+	if (bDirectParentHasLayers)
+	{
+		for (FGuid const& ParentLayerGuid : DirectParentLayers.EditorOnly.LayerGuids)
+		{
+			if (!OutLayers.EditorOnly.LayerGuids.Contains(ParentLayerGuid))
+			{
+				OutLayers.EditorOnly.DeletedParentLayerGuids.Add(ParentLayerGuid);
+			}
+		}
+	}
+
+	TArray<FGuid> const& LayerGuids = InLayers.EditorOnly.LayerGuids;
+	OutRemapLayerIndices.Init(INDEX_NONE, LayerGuids.Num());
+	for (int32 LayerIndex = 0; LayerIndex < LayerGuids.Num(); ++LayerIndex)
+	{
+		OutRemapLayerIndices[LayerIndex] = OutLayers.EditorOnly.LayerGuids.Find(LayerGuids[LayerIndex]);
+	}
+	return true;
+}
+
+bool UMaterialInstance::CanBeFinal() const
+{
+	FMaterialCachedExpressionData const& ExpressionData = GetCachedExpressionData();
+	return !ExpressionData.EditorOnlyData || ExpressionData.EditorOnlyData->LandscapeLayerNames.IsEmpty();
+}
+
+bool UMaterialInstance::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	// An instance that is already final can still be cleared
+	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal) && !bFinal)
+	{
+		return CanBeFinal();
+	}
+	return true;
+}
+
+void UMaterialInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+{
+	Super::GetAssetRegistryTags(Context);
+
+	// Emitted only when true, a missing tag means false, so ordinary material instances carry no extra tag
+	if (bFinal)
+	{
+		Context.AddTag(FAssetRegistryTag(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
+	}
+
+	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, whether a
+	// final ancestor ignores the overrides depends on other assets and is resolved when queried.
+	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", HasStaticPermutationOverrides() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+}
+
+EDataValidationResult UMaterialInstance::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	// Only the final rule is reported here. Restrictive mode keeps its load warning, so its content is not newly flagged.
+	if (HasIgnoredStaticPermutationOverrides())
+	{
+		Context.AddError(FText::Format(NSLOCTEXT("MaterialInstance", "StaticPermutationUnderFinal", "{0} derives from final {1}, so its overrides that generate shader permutations are ignored. Remove its static parameter, base property and usage flag overrides."),
+			FText::FromString(GetPathName()), FText::FromString(GetPathNameSafe(FindFinalAncestor()))));
+		Result = EDataValidationResult::Invalid;
+	}
+	return Result;
+}
 
 bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialInterface* CandidateParent) const
 {
-	// Nothing to do if specified parent is null or if restrictive mode is disabled
-	if (!CandidateParent || !bEnableRestrictiveMaterialMode)
+	if (!CandidateParent)
+	{
+		return true;
+	}
+
+	// Final applies in every project and to transient instances too, so it is checked before the restrictive mode early-outs
+	UMaterialInstance const* CandidateInstance = Cast<UMaterialInstance>(CandidateParent);
+	if (CandidateInstance && CandidateInstance->IsFinalOrHasFinalAncestor())
+	{
+		return false;
+	}
+
+	// Nothing more to do if restrictive mode is disabled
+	if (!bEnableRestrictiveMaterialMode)
 	{
 		return true;
 	}
@@ -5242,11 +5514,21 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	// Update the flag that controls whether a static permutation is allowed for this material instance
 	bDisallowStaticParameterPermutations = !IsStaticPermutationAllowedForCandidateParent(Parent);
 
-	if (!bOldDisallowStaticParameterPermutations && bDisallowStaticParameterPermutations && bHasStaticPermutationResource)
+	// Transient instances (editor previews) can carry overrides under a final parent, they are not authored content
+	if (!bOldDisallowStaticParameterPermutations && bDisallowStaticParameterPermutations && GetPackage() != GetTransientPackage())
 	{
-		UE_LOGF(LogMaterial, Warning,
-			"Material instance '%ls' has overrides that generate shader permutations, but parent '%ls' does not allow them.",
-			*GetName(), *GetPathNameSafe(Parent));
+		if (HasIgnoredStaticPermutationOverrides())
+		{
+			UE_LOGF(LogMaterial, Warning,
+				"Material instance '%ls' derives from final '%ls', so its overrides that generate shader permutations are ignored.",
+				*GetPathName(), *GetPathNameSafe(FindFinalAncestor()));
+		}
+		else if (bHasStaticPermutationResource)
+		{
+			UE_LOGF(LogMaterial, Warning,
+				"Material instance '%ls' has overrides that generate shader permutations, but parent '%ls' does not allow them.",
+				*GetPathName(), *GetPathNameSafe(Parent));
+		}
 	}
 }
 
@@ -5423,9 +5705,21 @@ void UMaterialInstance::AddReferencedObjects(UObject* InThis, FReferenceCollecto
 	Super::AddReferencedObjects(This, Collector);
 }
 
+#if WITH_EDITOR
+namespace MaterialInstance_Private
+{
+	static void RefreshDescendantStaticPermutationRules(UMaterialInstance& InInstance);
+}
+#endif
+
 bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool RecacheShaders)
 {
 	bool bSetParent = false;
+#if WITH_EDITOR
+	// Loaded descendants are refreshed when the final ancestors above them change
+	UMaterialInstance const* const FinalAncestorBefore = FindFinalAncestor();
+	UMaterialInstance const* const StaticParameterSourceBefore = GetStaticParameterSource();
+#endif
 	if (!Parent || Parent != NewParent)
 	{
 		// Check if the new parent is already an existing child
@@ -5537,6 +5831,16 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 	{
 		OnBaseMaterialSetEvent.Broadcast(this);
 	}
+
+#if WITH_EDITOR
+	// Undo restores Parent without coming through here, PostTransacted covers it. Dynamic and transient instances are skipped, every
+	// new one changes its final ancestor from null here, and none of them has descendants with static permutations to refresh.
+	if (bSetParent && GIsEditor && IsInGameThread() && !IsA<UMaterialInstanceDynamic>() && GetPackage() != GetTransientPackage()
+		&& (FindFinalAncestor() != FinalAncestorBefore || GetStaticParameterSource() != StaticParameterSourceBefore))
+	{
+		MaterialInstance_Private::RefreshDescendantStaticPermutationRules(*this);
+	}
+#endif
 
 	return bSetParent;
 }
@@ -6246,7 +6550,8 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 
 	const bool bHasBasePropertyOverrides = HasOverridenBaseProperties();
 
-	const bool bWantsStaticPermutationResource = Parent && (!CompareParameters.IsEmpty() || bHasBasePropertyOverrides);
+	const bool bSuppressedByFinal = IsStaticPermutationSuppressedByFinal() && !bIsStaticMeshUsagePreview;
+	const bool bWantsStaticPermutationResource = Parent && (!CompareParameters.IsEmpty() || bHasBasePropertyOverrides) && !bSuppressedByFinal;
 	const bool bRecacheShaders = (bHasStaticPermutationResource != bWantsStaticPermutationResource) || bParamsHaveChanged || (bBasePropertyOverridesHaveChanged && bWantsStaticPermutationResource) || bForceStaticPermutationUpdate;
 
 	if (bRecacheShaders)
@@ -6254,7 +6559,7 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 		// This will flush the rendering thread which is necessary before changing bHasStaticPermutationResource, since the RT is reading from that directly
 		FlushRenderingCommands();
 
-		bHasStaticPermutationResource = bWantsStaticPermutationResource || bForceStaticPermutationUpdate;
+		bHasStaticPermutationResource = bWantsStaticPermutationResource || (bForceStaticPermutationUpdate && !bSuppressedByFinal);
 		StaticParametersRuntime = CompareParameters.GetRuntime();
 		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
 
@@ -6406,6 +6711,20 @@ void UMaterialInstance::CleanupTextureOverrides()
 	TArray<FMaterialParameterInfo> ReachableParameters;
 	FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, this, ReachableParameters);
 
+	// Below a final ancestor the shader follows the outermost final's static switches, and clearing finals brings back the state of
+	// the next one down or this instance's own, so a texture reachable under any of them is kept. Bounded, a corrupt chain can loop.
+	TArray<UMaterialInstance const*, TInlineAllocator<8>> VisitedFinals;
+	for (UMaterialInstance const* FinalAncestor = FindFinalAncestor(); FinalAncestor && !VisitedFinals.Contains(FinalAncestor); FinalAncestor = FinalAncestor->FindFinalAncestor())
+	{
+		VisitedFinals.Add(FinalAncestor);
+		TArray<FMaterialParameterInfo> FinalReachableParameters;
+		FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, const_cast<UMaterialInstance*>(FinalAncestor), FinalReachableParameters);
+		for (FMaterialParameterInfo const& ParameterInfo : FinalReachableParameters)
+		{
+			ReachableParameters.AddUnique(ParameterInfo);
+		}
+	}
+
 	TextureParameterValues.RemoveAll([this, &ReachableParameters](const FTextureParameterValue& Param)
 	{
 		const bool bStale = Param.ParameterValue
@@ -6452,6 +6771,76 @@ void UMaterialInstance::PreEditChange(FProperty* PropertyAboutToChange)
 	}
 }
 
+namespace MaterialInstance_Private
+{
+	/**
+	 * Recomputes the static permutation of every loaded strict descendant of InInstance after its final flag or parent changed. Final
+	 * drops or restores their own permutations and their permuting base properties, and the load time warning is repeated.
+	 * Open instance editors are rebuilt so their override rows lock or unlock.
+	 */
+	static void RefreshDescendantStaticPermutationRules(UMaterialInstance& InInstance)
+	{
+		struct FDescendant
+		{
+			UMaterialInstance* Instance = nullptr;
+			int32 Depth = 0;
+		};
+		TArray<FDescendant> Descendants;
+
+		for (TObjectIterator<UMaterialInstance> It(RF_ClassDefaultObject); It; ++It)
+		{
+			UMaterialInstance* Candidate = *It;
+			// Cooked instances have no editor only static parameters to recompute, their cooked state applies at load
+			if (Candidate == &InInstance || !Candidate->GetEditorOnlyData() || Candidate->GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+			{
+				continue;
+			}
+
+			// Bounded walk, a corrupt parent chain can loop
+			TArray<UMaterialInstance const*, TInlineAllocator<8>> Visited;
+			for (UMaterialInstance const* Ancestor = Cast<UMaterialInstance>(Candidate->Parent); Ancestor && !Visited.Contains(Ancestor); Ancestor = Cast<UMaterialInstance>(Ancestor->Parent))
+			{
+				Visited.Add(Ancestor);
+				if (Ancestor == &InInstance)
+				{
+					Descendants.Add({ Candidate, Visited.Num() });
+					break;
+				}
+			}
+		}
+
+		// A default update context flushes rendering and recreates the render state of every component
+		if (Descendants.IsEmpty())
+		{
+			return;
+		}
+
+		// Parents first, a child caches its base properties from its parent's
+		Descendants.Sort([](FDescendant const& A, FDescendant const& B) { return A.Depth < B.Depth; });
+
+		{
+			FMaterialUpdateContext UpdateContext;
+			for (FDescendant const& Descendant : Descendants)
+			{
+				// Not forced, a forced update gives an instance a permutation even when it has no overrides
+				FMaterialInstanceBasePropertyOverrides DescendantOverrides = Descendant.Instance->BasePropertyOverrides;
+				Descendant.Instance->UpdateStaticPermutation(Descendant.Instance->GetStaticParameters(), DescendantOverrides, false, &UpdateContext);
+				Descendant.Instance->ValidateStaticPermutationAllowed();
+			}
+		}
+
+		if (FMaterialEditorBridge::RebuildMaterialInstanceEditors)
+		{
+			FMaterialEditorBridge::RebuildMaterialInstanceEditors(InInstance.GetMaterial());
+		}
+	}
+}
+
+void UMaterialInstance::RefreshDescendantsAfterFinalChange()
+{
+	MaterialInstance_Private::RefreshDescendantStaticPermutationRules(*this);
+}
+
 void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	// Done before anything else (Super broadcasts OnObjectPropertyChanged) so nothing sees a parent that SetParentInternal would refuse, such as a cycle.
@@ -6480,6 +6869,12 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
+	// Compared by property, the material instance editor forwards events for its own bFinal copy, which it applies through CopyToSourceInstance
+	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty == StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal)))
+	{
+		RefreshDescendantsAfterFinalChange();
+	}
+
 	// Ensure that the ReferencedTextureGuids array is up to date.
 	if (GIsEditor)
 	{
@@ -6503,6 +6898,7 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 
 			RemovePermutationOverrides();
 		}
+
 	}
 
 	// If BLEND_TranslucentColoredTransmittance is selected while Substrate is not enabled, force BLEND_Translucent blend mode
@@ -6590,6 +6986,22 @@ bool UMaterialInstance::Modify(bool bAlwaysMarkDirty)
 		EditorOnly->Modify(bAlwaysMarkDirty);
 	}
 	return Super::Modify(bAlwaysMarkDirty);
+}
+
+void UMaterialInstance::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	// PostEditUndo gets no property change event naming bFinal or Parent, the transaction event does
+	if (TransactionEvent.GetEventType() != ETransactionObjectEventType::UndoRedo)
+	{
+		return;
+	}
+	TArray<FName> const& ChangedProperties = TransactionEvent.GetChangedProperties();
+	if (ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal)) || ChangedProperties.Contains(GET_MEMBER_NAME_CHECKED(UMaterialInstance, Parent)))
+	{
+		MaterialInstance_Private::RefreshDescendantStaticPermutationRules(*this);
+	}
 }
 
 #endif // WITH_EDITOR
@@ -6934,6 +7346,7 @@ bool UMaterialInstance::HasOverridenBaseProperties() const
 	}
 
 	// Note that we only return true for BaseProperties that need to trigger a static permutation.
+	// Must match FMaterialInstanceBasePropertyOverrides::IsPermutingOverride.
 	return
 		GetBlendMode() != Parent->GetBlendMode() ||
 		GetShadingModels() != Parent->GetShadingModels() ||

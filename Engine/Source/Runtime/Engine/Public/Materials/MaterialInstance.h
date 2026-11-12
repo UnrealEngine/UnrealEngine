@@ -757,6 +757,10 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY(EditAnywhere, Category = LODSettings)
 	bool bIsLODMaterial = false;
 
+	/** Final instances only let their descendants change values that do not create static permutations. */
+	UPROPERTY(EditAnywhere, Category=Material)
+	bool bFinal = false;
+
 #if WITH_EDITORONLY_DATA
 	ENGINE_API const FStaticParameterSetEditorOnlyData& GetEditorOnlyStaticParameters() const;
 #endif // WITH_EDITORONLY_DATA
@@ -951,6 +955,13 @@ public:
 #if WITH_EDITOR
 	/** Whether static parameter permutations should be disabled (e.g. due to having a restricted parent material) */
 	bool bDisallowStaticParameterPermutations;
+
+	/**
+	 * Set on transient instances that only exist to force static mesh usage for editor previews and thumbnails. Below a final
+	 * ancestor such an instance keeps that one usage override, so it gets a permutation, and compiles with the final ancestor's
+	 * static state, so it renders like its parent. Never saved.
+	 */
+	bool bIsStaticMeshUsagePreview = false;
 #endif
 
 	UE_DEPRECATED(5.8, "Exposed public Instance Render Proxy derivative has been moved to protected. Please use either GetRenderProxy or GetInstanceRenderProxy.")
@@ -1272,6 +1283,10 @@ public:
 	virtual ENGINE_API void PreEditUndo() override;
 	virtual ENGINE_API void PostEditUndo() override;
 	virtual ENGINE_API bool Modify(bool bAlwaysMarkDirty = true) override;
+	virtual ENGINE_API void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	virtual ENGINE_API bool CanEditChange(const FProperty* InProperty) const override;
+	virtual ENGINE_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	virtual ENGINE_API EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 	/**
 	 * Sets new static parameter overrides on the instance and recompiles the static permutation resources if needed (can be forced with bForceRecompile).
@@ -1299,6 +1314,9 @@ public:
 
 	ENGINE_API void SwapLayerParameterIndices(int32 OriginalIndex, int32 NewIndex);
 	ENGINE_API void RemoveLayerParameterIndex(int32 Index);
+
+	/** Moves layer and blend parameter values to new layer indices. InRemapLayerIndices maps each old layer index to its new one, INDEX_NONE drops the values. */
+	ENGINE_API void RemapLayerParameterIndices(TArray<int32> const& InRemapLayerIndices);
 	
 	/**
 	 * Returns this material instance is allowed to override static parameters and introduce a new shader permutation when it derives from `CandidateParent`.
@@ -1309,6 +1327,43 @@ public:
 	 * Updates bDisallowStaticParameterPermutations for the current parent.
 	 */
 	ENGINE_API void ValidateStaticPermutationAllowed();
+
+	/**
+	 * Returns true if this instance has authored static parameter, material layer or permuting base property overrides, whether
+	 * or not a final ancestor makes it ignore them.
+	 */
+	ENGINE_API bool HasStaticPermutationOverrides() const;
+
+	/** Returns true if a final ancestor is making this instance ignore static parameter or permuting base property overrides it has authored. */
+	ENGINE_API bool HasIgnoredStaticPermutationOverrides() const;
+
+	/**
+	 * Clears the overrides a final ancestor makes this instance ignore: static switches, component masks, permuting base
+	 * properties and usage flags. A layer stack is reset to the outermost final ancestor's, layer parameter values follow
+	 * their layer by guid and are dropped for layers that go. Returns false if there was nothing to clear.
+	 * The rendered result does not change, these overrides were already ignored.
+	 */
+	ENGINE_API bool ClearIgnoredStaticPermutationOverrides();
+
+	/**
+	 * Recomputes the static permutations of the loaded descendants after bFinal changed, and rebuilds their open instance editors.
+	 * PostEditChangeProperty does this for an edit of bFinal. Code that sets bFinal without a property change event calls it, such as
+	 * the material instance editor applying its copy of the flag, which is also its undo and redo path.
+	 */
+	ENGINE_API void RefreshDescendantsAfterFinalChange();
+
+	/**
+	 * Gets the layer stack of the outermost final ancestor, with link states relative to this instance's direct parent, which
+	 * can hold its own ignored stack. OutRemapLayerIndices maps each layer of InLayers to its index in OutLayers by guid,
+	 * INDEX_NONE for layers OutLayers does not have. Returns false if this instance has no final ancestor or it has no layers.
+	 */
+	ENGINE_API bool GetFinalAncestorLayers(FMaterialLayersFunctions const& InLayers, FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const;
+
+	/**
+	 * Returns false for instances of landscape materials. Landscape builds its layer combinations as child instances with
+	 * their own permutations, which a final ancestor would suppress.
+	 */
+	ENGINE_API bool CanBeFinal() const;
 
 	/** Removes overrides which cause the Material Instance to create a permutation. */
 	void RemovePermutationOverrides();
@@ -1323,6 +1378,31 @@ public:
 	ENGINE_API void InitStaticPermutation(EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Default);
 
 	ENGINE_API void UpdateOverridableBaseProperties();
+
+	/** Returns this instance if it is final, else its nearest final material instance ancestor, else null. */
+	ENGINE_API UMaterialInstance const* FindFinalInstance() const;
+
+	/** Returns true if this instance or any material instance in its parent chain is final. */
+	ENGINE_API bool IsFinalOrHasFinalAncestor() const;
+
+	/** Returns the nearest final material instance strictly above this instance, the one that forbids it new shader permutations, else null. */
+	ENGINE_API UMaterialInstance const* FindFinalAncestor() const;
+
+	/**
+	 * Returns true when a final ancestor stops this instance having its own static permutation. Its static parameter and
+	 * permuting base property overrides are then ignored and it renders with the nearest permutation above it.
+	 */
+	ENGINE_API bool IsStaticPermutationSuppressedByFinal() const;
+
+	/** Returns true for a transient static mesh usage preview, see bIsStaticMeshUsagePreview. Always false without editor data. */
+	ENGINE_API bool IsStaticMeshUsagePreview() const;
+
+	/**
+	 * Returns the instance whose static parameters, material layers and permuting base property overrides apply to this one,
+	 * its outermost final ancestor when suppressed, else itself. Values not overridden there resolve from its parents as usual. Tools
+	 * that read static state from an instance use this, the instance's own stored overrides are kept but ignored.
+	 */
+	ENGINE_API UMaterialInstance const* GetStaticParameterSource() const;
 
 #if WITH_EDITOR
 	/** 
@@ -1531,6 +1611,9 @@ private:
 
 	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current static permutation resources were begun, recaches uniform expressions and initializes resources. */
 	void FinishCacheResourceShadersForRendering();
+
+	/** Caches the effective base properties from BasePropertyOverrides and the parent, the body of UpdateOverridableBaseProperties. */
+	void CacheOverridableBaseProperties();
 
 protected:
 
