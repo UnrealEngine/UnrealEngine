@@ -5006,12 +5006,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	PrimitiveData.PendingAddStaticMeshes.LockDirty();
 
 	// Determine whether the always-visible fast path is active for this frame.
-// TODO: Support skip always visible in the editor (need to handle dynamic relevance)
-#if WITH_EDITOR
-	bSkipAlwaysVisible = false;
-#else
-	bSkipAlwaysVisible = GVisibilitySkipAlwaysVisible != 0 && PrimitiveData.AlwaysVisible.AnyValueSet();
-		#endif
+	// TODO: Support skip always visible in the editor (need to handle dynamic relevance)
+	bSkipAlwaysVisible = !GIsEditor && GVisibilitySkipAlwaysVisible != 0 && PrimitiveData.AlwaysVisible.AnyValueSet();
 
 	// Allocate all instance slots. Needs to happen after the instance data is updated since that may change the counts.
 	GPUScene.AllocateGPUSceneInstances();

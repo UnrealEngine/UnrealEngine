@@ -881,11 +881,12 @@ void FSceneProxyBase::OnMaterialsUpdated(bool bOverrideMaterialRelevance)
 
 bool FSceneProxyBase::SupportsAlwaysVisible() const
 {
-#if WITH_EDITOR
-	// Right now we never use the always visible optimization
-	// in editor builds due to dynamic relevance, hit proxies, etc..
-	return false;
-#else
+	// Editor viewports need per-primitive relevance for selection and hit proxies.
+	if (GIsEditor)
+	{
+		return false;
+	}
+
 	if (Nanite::GetSupportsCustomDepthRendering() && ShouldRenderCustomDepth())
 	{
 		// Custom depth/stencil is not supported yet.
@@ -907,7 +908,6 @@ bool FSceneProxyBase::SupportsAlwaysVisible() const
 
 	// Always visible
 	return true;
-#endif
 }
 
 #if RHI_RAYTRACING

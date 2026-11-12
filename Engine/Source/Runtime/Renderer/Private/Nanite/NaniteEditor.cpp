@@ -715,7 +715,8 @@ FEditorSceneExtension::FEditorSceneExtension(FScene& InScene)
 
 bool FEditorSceneExtension::ShouldCreateExtension(FScene& InScene)
 {
-	return DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
+	// The draw lists only feed editor viewport passes.
+	return GIsEditor && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
 ISceneExtensionUpdater* FEditorSceneExtension::CreateUpdater()
