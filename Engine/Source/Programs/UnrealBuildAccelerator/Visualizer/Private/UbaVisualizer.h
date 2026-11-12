@@ -160,6 +160,13 @@ namespace uba
 		void ToggleSession(u32 index);
 		void SetAllSessionsCollapsed(bool collapsed);
 		void RecalculateLayout();
+		// A seek rebuilds the trace, so rows above the viewed helper can appear,
+		// grow or vanish. The anchor is the session filling most of the viewport,
+		// kept at the same screen position across the rebuild.
+		struct ScrollAnchor { u32 sessionIndex = ~0u; int screenTop = 0; };
+		bool MeasureLayout();
+		ScrollAnchor CaptureScrollAnchor();
+		void RestoreScrollAnchor(const ScrollAnchor& anchor);
 		int GetGraphHeight() const { return int(Max(24u, Min(m_config.graphHeight, 192u))); }
 		void SetGraphHeight(int height);
 		static constexpr u32 GraphHeightPresets[] = {24, 48, 80, 128};
@@ -520,6 +527,10 @@ namespace uba
 		int m_progressRectLeft = 30;
 		int m_contentWidth = 0;
 		int m_contentHeight = 0;
+		// Content-space vertical extent of each session (by session index) from the
+		// last HitTest; top == bottom means the session was not laid out.
+		struct SessionExtent { int top = 0; int bottom = 0; };
+		Vector<SessionExtent> m_sessionExtents;
 
 		float m_scrollPosX = 0;
 		float m_scrollPosY = 0;

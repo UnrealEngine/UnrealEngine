@@ -8,7 +8,7 @@ struct UiContext : VisualizerBackend::PaintContext
 {
 	VisualizerBackend::Font font; COLORREF color = 0;
 	struct Draw { int x, y; TString text; };
-	SIZE size{1100, 450}; int measurements = 0; Vector<TString> drawnText; Vector<Draw> draws;
+	SIZE size{1100, 450}; POINT cursor{1000, 430}; int measurements = 0; Vector<TString> drawnText; Vector<Draw> draws;
 	SIZE GetClientSize() override { return size; }
 	void SetPen(PenHandle) override {} void SetBrush(BrushHandle) override {}
 	void SetFont(const VisualizerBackend::Font& f, bool = false) override { font = f; }
@@ -21,7 +21,7 @@ struct UiContext : VisualizerBackend::PaintContext
 	void Polyline(u32,const Vector<POINT>&) override {} void PolyPolyline(const POINT*,const u32*,u32) override {}
 	SIZE GetTextSize(StringView text) override { ++measurements; return {int(text.count) * 7, font.height}; }
 	void DrawCached(TraceView::BitmapCache&, RECT, VisualizerBackend::Font&, RECT, const Function<void(PaintContext&)>&) override {}
-	POINT GetCursorClientPos() override { return {1000, 430}; }
+	POINT GetCursorClientPos() override { return cursor; }
 };
 
 struct UiBackend : HeadlessBackend
@@ -76,6 +76,7 @@ static void TestStructuredSummary()
 	using Unit = SessionSummary::Unit;
 	using Accuracy = SessionSummary::Accuracy;
 	TestLogger logger; UiBackend backend; UiContext context;
+	context.cursor = {1000, 30}; // Leave room below the hover point so the card opens.
 	VisualizerConfig config(TC("")); Visualizer v(config, logger, backend);
 	v.UpdateDefaultFont(); v.UpdateProcessFont();
 	v.m_traceView.sessions.emplace_back();
@@ -258,6 +259,8 @@ int wmain(int argc, wchar_t** argv)
 	}
 	Check(summaryGap && lifecycleGap, "Detours summary, operations and lifecycle keep their separating gaps");
 	report.Add(TooltipReport::Text, TCV("A long diagnostic line that wraps without dropping any of its information.\nSecond line."));
+	// Hover cards never open upward over the hovered item, so hover near the top to leave room below.
+	context.cursor = {1000, 30};
 	v.PaintTooltipReport(context, report);
 	Check(report.layoutRows.size() == report.rows.size() && report.layoutHeight > 0, "tooltip layout is cached");
 	auto previous = report.tops.data(); v.PaintTooltipReport(context, report); Check(previous == report.tops.data(), "warm tooltip does not rebuild wrapped layout");

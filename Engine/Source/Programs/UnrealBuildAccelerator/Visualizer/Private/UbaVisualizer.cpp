@@ -427,9 +427,67 @@ namespace uba
 		SchedulePanelAnimation(m_panelAnimationActive);
 	}
 
+	bool Visualizer::MeasureLayout()
+	{
+		auto context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+		if (!context) return false;
+		HitTestResult result;
+		// Probe far outside the client area. {-1, -1} can land on a bar or graph
+		// that is scrolled partly off-screen, and HitTest stops at the first hit
+		// before it has measured the remaining sessions.
+		HitTest(result, *context, { -1000000, -1000000 });
+		m_backend.DeleteContext(context);
+		return true;
+	}
+
+	Visualizer::ScrollAnchor Visualizer::CaptureScrollAnchor()
+	{
+		ScrollAnchor anchor;
+		// At the top the header rows are what is being looked at; stay there.
+		if (m_scrollPosY == 0 || IsActiveWorkView() || !MeasureLayout()) return anchor;
+		int viewTop = IsCompactView() ? GetSummaryHeight() : 0;
+		int viewBottom = m_config.showTimeline ? GetTimelineTop() : m_clientHeight;
+		int bestVisible = 0;
+		for (u32 i = 0, e = u32(m_sessionExtents.size()); i != e; ++i)
+		{
+			auto& extent = m_sessionExtents[i];
+			int top = extent.top + int(m_scrollPosY);
+			int visible = Min(extent.bottom + int(m_scrollPosY), viewBottom) - Max(top, viewTop);
+			if (visible > bestVisible) { bestVisible = visible; anchor = { i, top }; }
+		}
+		return anchor;
+	}
+
+	void Visualizer::RestoreScrollAnchor(const ScrollAnchor& anchor)
+	{
+		if (IsActiveWorkView() || !MeasureLayout())
+			return;
+		if (anchor.sessionIndex < m_sessionExtents.size())
+		{
+			auto& extent = m_sessionExtents[anchor.sessionIndex];
+			int height = extent.bottom - extent.top;
+			if (height > 0)
+			{
+				// Seeking back can shrink the session below the old scroll offset into
+				// it. Keep its rows on screen instead of landing in the next helper.
+				int viewTop = IsCompactView() ? GetSummaryHeight() : 0;
+				int viewBottom = m_config.showTimeline ? GetTimelineTop() : m_clientHeight;
+				int screenTop = Max(anchor.screenTop, Min(viewTop, (viewTop + viewBottom) / 2 - height));
+				m_scrollPosY = float(screenTop - extent.top);
+			}
+		}
+		// A session that does not exist yet at the new time falls back to the
+		// nearest valid position, as does a session that is now hidden.
+		m_scrollPosX = Max(Min(0.0f, float(m_clientWidth - m_contentWidth)), Min(0.0f, m_scrollPosX));
+		m_scrollPosY = Max(Min(0.0f, float(m_clientHeight - m_contentHeight)), Min(0.0f, m_scrollPosY));
+	}
+
 	bool Visualizer::Seek(u64 time)
 	{
 		if (m_client || (m_fileName.IsEmpty() && !m_usingNamed)) return false;
+		ScrollAnchor anchor = CaptureScrollAnchor();
+		bool loaded = false;
+		auto restoreScroll = MakeGuard([&]() { if (loaded) RestoreScrollAnchor(anchor); });
 		auto* tab = FindTraceTab(m_currentTraceKey);
 		auto retained = tab ? tab->retained : nullptr;
 		u64 now = GetTime();
@@ -453,6 +511,7 @@ namespace uba
 			now = GetTime();
 			time = Min(time, now > m_traceView.realStartTime ? now - m_traceView.realStartTime : 0);
 		}
+		loaded = true;
 		if (resumeLive)
 		{
 			// Reopening without replay restores the producer clock and exit monitoring.
@@ -886,6 +945,9 @@ namespace uba
 
 		Populate(sortedSessions.data(), m_traceView, m_config.SortActiveRemoteSessions);
 
+		m_sessionExtents.clear();
+		m_sessionExtents.resize(m_traceView.sessions.size());
+
 		for (u64 sessionIt = 0, sessionEnd = m_traceView.sessions.size(); sessionIt != sessionEnd; ++sessionIt)
 		{
 			bool isFirst = sessionIt == 0;
@@ -902,6 +964,10 @@ namespace uba
 			u32 sessionIndex = sortedSessions[sessionIt].index;
 			if (!compactFilter && !isFirst)
 				posY += 3;
+
+			auto& extent = m_sessionExtents[sessionIndex];
+			extent.top = posY - int(m_scrollPosY);
+			auto recordExtent = MakeGuard([&]() { extent.bottom = posY - int(m_scrollPosY); });
 
 			if (!compactFilter && m_config.showTitleBars)
 			{

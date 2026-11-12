@@ -186,9 +186,9 @@ int wmain()
 	embedded.m_clientWidth = 1100; embedded.m_clientHeight = 450;
 	embedded.UpdateDefaultFont(); embedded.UpdateProcessFont();
 	embedded.SetActiveWorkView(!embedded.IsActiveWorkView());
-	Check(!embedded.IsActiveWorkView(), "parented startup default can be toggled off");
+	Check(embedded.IsActiveWorkView(), "parented overview can be toggled to Active Work");
 	embedded.SetActiveWorkView(!embedded.IsActiveWorkView());
-	Check(embedded.IsActiveWorkView() && memcmp(embeddedLayers, &embedded.m_config.showProgress, sizeof(embeddedLayers)) == 0, "parented view toggles back without changing overview layers");
+	Check(!embedded.IsActiveWorkView() && memcmp(embeddedLayers, &embedded.m_config.showProgress, sizeof(embeddedLayers)) == 0, "parented view toggles back without changing overview layers");
 	view.m_trace.m_activeProcesses.clear();
 	Check(!view.WantsPanelMotion(), "no continuous presentation timer for empty canvas");
 	view.m_traceView.finished = false; Check(view.GetPanelWatermarkText().Equals(TC("In Progress")), "empty active-work gap is not Success");

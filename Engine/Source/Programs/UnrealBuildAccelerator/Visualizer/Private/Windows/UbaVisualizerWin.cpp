@@ -1372,13 +1372,7 @@ namespace uba
 					if (!m_paused && !m_traceView.finished)
 						SetTimer(m_hwnd, 0, 200, NULL);
 
-					HitTestResult res;
-					PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
-					HitTest(res, *context, { -1, -1 });
-					m_backend.DeleteContext(context);
-
-					m_scrollPosX = Min(Max(m_scrollPosX, float(m_clientWidth - m_contentWidth)), 0.0f);
-					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)));
+					// Seek re-measured the layout and kept the viewed session in place.
 					UpdateAutoscroll();
 
 					UpdateScrollbars(true);
