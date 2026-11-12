@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AssetOperations/NiagaraParameterBindingAssetOperations.h"
 #include "Editor.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraph.h"
@@ -739,6 +740,214 @@ bool FNiagaraActiveScriptParameterReferencesTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("All scope includes active scratchpad edits"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs).Contains(Expected));
 	TestTrue(TEXT("Selected scope includes active scratchpad edits"), Model->GetGraphParameterReferences(Parameter, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs).Contains(Expected));
 	TestTrue(TEXT("Scratchpad edits remain unapplied before closing"), Scratch->HasUnappliedChanges());
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraParameterPanelStackWriteTest, "Niagara.Editor.ParameterReferences.PanelStackWrites", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraParameterPanelStackWriteTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraParameterReferenceTests;
+	const FNiagaraVariable ReadOnly(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.ReadOnlySource"));
+	FFixture Fixture;
+	if (!Fixture.Initialize(*this, ReadOnly))
+	{
+		return false;
+	}
+	const FNiagaraVariable Kept(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.KeptResult"));
+	const FNiagaraVariable Shared(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.SharedResult"));
+	if (!TestNotNull(TEXT("A two-entry set parameters module is added"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Kept, Shared }, *Fixture.Graph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), INDEX_NONE, { TEXT("0.0"), TEXT("0.0") })))
+	{
+		return false;
+	}
+
+	Fixture.Emitter->bIsInheritable = false;
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Fixture.Emitter.Get()));
+	TSharedRef<FNiagaraSystemViewModel> Model = CreateModel(*System);
+	TSharedRef<FNiagaraSystemToolkitParameterPanelViewModel> Panel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(Model);
+	Panel->Init({});
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+		Panel->Cleanup();
+		Model->Cleanup();
+	};
+	auto FindItem = [&Panel](const FNiagaraVariable& Parameter) -> TOptional<FNiagaraParameterPanelItem>
+	{
+		for (const FNiagaraParameterPanelItem& Item : Panel->GetViewedParameterItems())
+		{
+			if (Item.GetVariable() == Parameter)
+			{
+				return Item;
+			}
+		}
+		return {};
+	};
+
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({}, {}, true);
+	const TOptional<FNiagaraParameterPanelItem> Unselected = FindItem(Fixture.WriteParameter);
+	if (TestTrue(TEXT("The panel lists emitter writes with nothing selected"), Unselected.IsSet()))
+	{
+		TestTrue(TEXT("A set parameters write outside the selection stays external"), Unselected->bExternallyReferenced);
+	}
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+
+	const TOptional<FNiagaraParameterPanelItem> Written = FindItem(Fixture.WriteParameter);
+	const TOptional<FNiagaraParameterPanelItem> Read = FindItem(ReadOnly);
+	if (!TestTrue(TEXT("The panel lists the stack-written parameter"), Written.IsSet()) || !TestTrue(TEXT("The panel lists the read-only parameter"), Read.IsSet()))
+	{
+		return false;
+	}
+
+	FText Reason;
+	TestFalse(TEXT("A parameter written by a set parameters module is not external"), Written->bExternallyReferenced);
+	TestTrue(TEXT("It can be renamed"), Panel->GetCanRenameParameterAndToolTip(*Written, FText::FromString(TEXT("Particles.RenamedResult")), false, Reason));
+	TestTrue(TEXT("It can be deleted"), Panel->GetCanDeleteParameterAndToolTip(*Written, Reason));
+	TestTrue(TEXT("A parameter the stack only reads stays external"), Read->bExternallyReferenced);
+
+	const FNiagaraVariable Renamed(Fixture.WriteParameter.GetType(), FName("Particles.RenamedResult"));
+	Panel->RenameParameter(*Written, Renamed.GetName());
+	TestTrue(TEXT("The rename moves the write off the old name"), Model->GetGraphParameterReferences(Fixture.WriteParameter, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+	TestFalse(TEXT("The write is under the new name"), Model->GetGraphParameterReferences(Renamed, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+
+	const TOptional<FNiagaraParameterPanelItem> RenamedItem = FindItem(Renamed);
+	if (!TestTrue(TEXT("The panel lists the renamed parameter"), RenamedItem.IsSet()))
+	{
+		return false;
+	}
+	Panel->DeleteParameters({ *RenamedItem });
+	TestTrue(TEXT("Nothing writes the deleted parameter"), Model->GetGraphParameterReferences(Renamed, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+
+	const TOptional<FNiagaraParameterPanelItem> SharedItem = FindItem(Shared);
+	if (!TestTrue(TEXT("The panel lists the parameter sharing a module"), SharedItem.IsSet()))
+	{
+		return false;
+	}
+	Panel->DeleteParameters({ *SharedItem });
+	TArray<UNiagaraNodeAssignment*> Assignments;
+	CastChecked<UNiagaraScriptSource>(System->GetEmitterHandle(0).GetEmitterData()->GraphSource)->NodeGraph->GetNodesOfClass<UNiagaraNodeAssignment>(Assignments);
+	if (TestEqual(TEXT("Only the module that still has an entry is left"), Assignments.Num(), 1))
+	{
+		TestEqual(TEXT("It keeps the other entry"), Assignments[0]->FindAssignmentTarget(Kept.GetName(), Kept.GetType()), 0);
+		TestEqual(TEXT("And only that one"), Assignments[0]->NumTargets(), 1);
+	}
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraParameterPanelScopeTest, "Niagara.Editor.ParameterReferences.PanelScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraParameterPanelScopeTest::RunTest(const FString& Parameters)
+{
+	using namespace NiagaraParameterReferenceTests;
+	const FNiagaraVariable Color(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.ScopedColor"));
+	const FNiagaraVariable SystemValue(FNiagaraTypeDefinition::GetFloatDef(), FName("System.ScopedValue"));
+	const FNiagaraVariable RenamedSystemValue(SystemValue.GetType(), FName("System.RenamedScopedValue"));
+	auto FindItem = [](FNiagaraSystemToolkitParameterPanelViewModel& Panel, const FNiagaraVariable& Parameter) -> TOptional<FNiagaraParameterPanelItem>
+	{
+		for (const FNiagaraParameterPanelItem& Item : Panel.GetViewedParameterItems())
+		{
+			if (Item.GetVariable() == Parameter)
+			{
+				return Item;
+			}
+		}
+		return {};
+	};
+	auto EmitterGraph = [](const FNiagaraEmitterHandle& Handle)
+	{
+		return CastChecked<UNiagaraScriptSource>(Handle.GetEmitterData()->GraphSource)->NodeGraph;
+	};
+
+	{
+		TStrongObjectPtr<UNiagaraEmitter> Parent(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+		UNiagaraGraph* ParentGraph = CastChecked<UNiagaraScriptSource>(Parent->GetLatestEmitterData()->GraphSource)->NodeGraph;
+		TestNotNull(TEXT("The parent emitter writes the colour"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Color }, *ParentGraph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), INDEX_NONE, { FString() }));
+		TStrongObjectPtr<UNiagaraSystem> InheritingSystem(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Parent.Get()));
+		TSharedRef<FNiagaraSystemViewModel> InheritingModel = CreateModel(*InheritingSystem);
+		TSharedRef<FNiagaraSystemToolkitParameterPanelViewModel> InheritingPanel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(InheritingModel);
+		InheritingPanel->Init({});
+		ON_SCOPE_EXIT
+		{
+			InheritingSystem->KillAllActiveCompilations();
+			InheritingPanel->Cleanup();
+			InheritingModel->Cleanup();
+		};
+		InheritingModel->GetSelectionViewModel()->UpdateSelectedEntries({ InheritingModel->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+		const TOptional<FNiagaraParameterPanelItem> Inherited = FindItem(*InheritingPanel, Color);
+		if (TestTrue(TEXT("The panel lists the inherited write"), Inherited.IsSet()))
+		{
+			TestTrue(TEXT("An inherited set parameters write stays external"), Inherited->bExternallyReferenced);
+		}
+	}
+
+	TStrongObjectPtr<UNiagaraEmitter> Source(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	Source->bIsInheritable = false;
+	Source->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(Source.Get(), NAME_None, RF_Transactional), Source->GetExposedVersion().VersionGuid);
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Source.Get()));
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Source, Source->GetExposedVersion().VersionGuid);
+	if (!TestEqual(TEXT("The system has two emitters"), System->GetNumEmitters(), 2))
+	{
+		return false;
+	}
+
+	UNiagaraSpriteRendererProperties* Sprites[2] = {};
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = System->GetEmitterHandle(Index).GetEmitterData();
+		Sprites[Index] = EmitterData->GetRenderers().Num() > 0 ? Cast<UNiagaraSpriteRendererProperties>(EmitterData->GetRenderers()[0]) : nullptr;
+		if (!TestNotNull(TEXT("Each emitter has its own sprite renderer"), Sprites[Index]))
+		{
+			return false;
+		}
+		TestNotNull(TEXT("Each emitter writes the colour"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Color }, *EmitterGraph(System->GetEmitterHandle(Index))->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript), INDEX_NONE, { FString() }));
+		TestTrue(TEXT("Each sprite renderer binds the colour"), UE::Niagara::AssetOperations::SetParameterBinding(*Sprites[Index], Sprites[Index]->ColorBinding, Color));
+	}
+
+	UNiagaraGraph* SystemGraph = CastChecked<UNiagaraScriptSource>(System->GetSystemSpawnScript()->GetLatestSource())->NodeGraph;
+	TestNotNull(TEXT("The system writes the system value"), FNiagaraStackGraphUtilities::AddParameterModuleToStack({ SystemValue }, *SystemGraph->FindOutputNode(ENiagaraScriptUsage::SystemUpdateScript), INDEX_NONE, { FString() }));
+	UNiagaraGraph* SecondGraph = EmitterGraph(System->GetEmitterHandle(1));
+	UNiagaraNodeAssignment* LinkedAssignment = nullptr;
+	if (!TestNotNull(TEXT("The second emitter reads the system value"), AddLinkedRead(*this, *SecondGraph, ENiagaraScriptUsage::ParticleUpdateScript, FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.LinkedResult")), SystemValue, LinkedAssignment)))
+	{
+		return false;
+	}
+
+	TSharedRef<FNiagaraSystemViewModel> Model = CreateModel(*System);
+	TSharedRef<FNiagaraSystemToolkitParameterPanelViewModel> Panel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(Model);
+	Panel->Init({});
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+		Panel->Cleanup();
+		Model->Cleanup();
+	};
+
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry() }, {}, true);
+	const TOptional<FNiagaraParameterPanelItem> ColorItem = FindItem(*Panel, Color);
+	if (TestTrue(TEXT("The panel lists the colour"), ColorItem.IsSet()))
+	{
+		TestFalse(TEXT("The colour can be edited"), ColorItem->bExternallyReferenced);
+		Panel->DeleteParameters({ *ColorItem });
+	}
+	TestTrue(TEXT("The selected emitter's binding is reset"), UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*Sprites[0], Sprites[0]->ColorBinding));
+	TestEqual(TEXT("The other emitter keeps its binding"), Sprites[1]->ColorBinding.GetParamMapBindableVariable().GetName(), Color.GetName());
+	TArray<UNiagaraNodeAssignment*> SecondAssignments;
+	SecondGraph->GetNodesOfClass<UNiagaraNodeAssignment>(SecondAssignments);
+	TestTrue(TEXT("The other emitter keeps its write"), SecondAssignments.ContainsByPredicate([&Color](const UNiagaraNodeAssignment* Assignment) { return Assignment->GetAssignmentTargets().Contains(Color); }));
+
+	Model->GetSelectionViewModel()->UpdateSelectedEntries({ Model->GetSystemStackViewModel()->GetRootEntry() }, {}, true);
+	const TOptional<FNiagaraParameterPanelItem> SystemItem = FindItem(*Panel, SystemValue);
+	if (TestTrue(TEXT("The panel lists the system value"), SystemItem.IsSet()))
+	{
+		TestFalse(TEXT("The system value can be edited"), SystemItem->bExternallyReferenced);
+		Panel->RenameParameter(*SystemItem, RenamedSystemValue.GetName());
+	}
+	TestTrue(TEXT("Nothing references the old system value"), Model->GetGraphParameterReferences(SystemValue, ENiagaraGetGraphParameterReferencesMode::AllGraphs).IsEmpty());
+	TestTrue(TEXT("The unselected emitter's linked input follows the rename"), Model->GetGraphParameterReferences(RenamedSystemValue, ENiagaraGetGraphParameterReferencesMode::AllGraphs).ContainsByPredicate([SecondGraph](const FNiagaraGraphParameterReference& Reference)
+	{
+		const UEdGraphNode* Node = Cast<UEdGraphNode>(Reference.Value.Get());
+		return Node != nullptr && Node->GetGraph() == SecondGraph;
+	}));
 	return !HasAnyErrors();
 }
 

@@ -1680,7 +1680,67 @@ bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Paramet
 		}
 	}
 
-	System->HandleVariableRemoved(Parameter, true);
+	TSet<UNiagaraNodeAssignment*> AssignmentNodes;
+	for (const FNiagaraGraphParameterReference& ParameterReference : GetGraphParameterReferences(FNiagaraVariable(Parameter), ENiagaraGetGraphParameterReferencesMode::SelectedGraphs))
+	{
+		const UNiagaraNode* ReferenceNode = Cast<UNiagaraNode>(ParameterReference.Value);
+		if (UNiagaraNodeAssignment* AssignmentNode = ReferenceNode != nullptr ? ReferenceNode->GetTypedOuter<UNiagaraNodeAssignment>() : nullptr)
+		{
+			AssignmentNodes.Add(AssignmentNode);
+		}
+	}
+	for (UNiagaraNodeAssignment* AssignmentNode : AssignmentNodes)
+	{
+		const int32 TargetIndex = AssignmentNode->FindAssignmentTarget(Parameter.GetName(), Parameter.GetType());
+		if (TargetIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		const FNiagaraVariable Target = AssignmentNode->GetAssignmentTarget(TargetIndex);
+		const FNiagaraParameterHandle AliasedHandle = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(FNiagaraParameterHandle::CreateModuleParameterHandle(Target.GetName()), AssignmentNode);
+		if (UEdGraphPin* OverridePin = FNiagaraStackGraphUtilities::GetStackFunctionInputOverridePin(*AssignmentNode, AliasedHandle))
+		{
+			UNiagaraNode* OverrideNode = CastChecked<UNiagaraNode>(OverridePin->GetOwningNode());
+			FNiagaraStackGraphUtilities::RemoveNodesForStackFunctionInputOverridePin(*OverridePin);
+			OverrideNode->Modify();
+			OverrideNode->RemovePin(OverridePin);
+		}
+		AssignmentNode->RemoveParameter(Target);
+		if (AssignmentNode->NumTargets() > 0)
+		{
+			continue;
+		}
+		const UNiagaraEmitter* OwningEmitter = AssignmentNode->GetNiagaraGraph()->GetOwningEmitter().Emitter;
+		if (OwningEmitter != nullptr)
+		{
+			const FNiagaraEmitterHandle* OwningHandle = System->GetEmitterHandles().FindByPredicate([OwningEmitter](const FNiagaraEmitterHandle& Handle) { return Handle.GetInstance().Emitter == OwningEmitter; });
+			if (OwningHandle != nullptr)
+			{
+				FNiagaraStackGraphUtilities::RemoveModuleFromStack(*System, OwningHandle->GetId(), *AssignmentNode);
+			}
+		}
+		else if (const UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*AssignmentNode))
+		{
+			FNiagaraStackGraphUtilities::RemoveModuleFromStack(OutputNode->GetUsage() == ENiagaraScriptUsage::SystemSpawnScript ? *System->GetSystemSpawnScript() : *System->GetSystemUpdateScript(), *AssignmentNode);
+		}
+	}
+
+	const TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> SelectedEmitterHandleViewModels = GetSelectedEmitterHandleViewModels();
+	if ((Parameter.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString)) && SelectedEmitterHandleViewModels.Num() > 0)
+	{
+		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterHandleViewModel : SelectedEmitterHandleViewModels)
+		{
+			const FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
+			if (UNiagaraEmitterBase* Emitter = EmitterHandle != nullptr ? EmitterHandle->GetEmitterBase() : nullptr)
+			{
+				Emitter->HandleVariableRemoved(FNiagaraVariable(Parameter), true, EmitterHandle->GetInstance().Version);
+			}
+		}
+	}
+	else
+	{
+		System->HandleVariableRemoved(Parameter, true);
+	}
 
 	return true;
 }

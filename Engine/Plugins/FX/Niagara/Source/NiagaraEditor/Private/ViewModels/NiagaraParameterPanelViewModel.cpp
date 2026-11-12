@@ -3,6 +3,7 @@
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 
 #include "AssetOperations/NiagaraGraphAssetOperations.h"
+#include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -1340,7 +1341,9 @@ void FNiagaraSystemToolkitParameterPanelViewModel::RenameParameter(const FNiagar
 	// Otherwise rename via the system.
 	else
 	{
-		bRenameSuccess = SystemViewModel->RenameParameter(ItemToRename.GetVariable(), NewName, ENiagaraGetGraphParameterReferencesMode::SelectedGraphs);
+		const FNiagaraVariable& Variable = ItemToRename.GetVariable();
+		const bool bEmitterScoped = Variable.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString) || Variable.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString);
+		bRenameSuccess = SystemViewModel->RenameParameter(Variable, NewName, bEmitterScoped ? ENiagaraGetGraphParameterReferencesMode::SelectedGraphs : ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 	}
 	
 	if (bRenameSuccess)
@@ -1863,7 +1866,8 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 	TMap<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>> ParameterToScriptVariableMap;
 	TArray<UNiagaraGraph*> EditableGraphs = GetEditableGraphsConst();
 	TArray<UNiagaraGraph*> AllGraphs = GetAllGraphsConst();
-	
+	const UPackage* SystemPackage = SystemViewModel->GetSystem().GetOutermost();
+
 	TArray<UNiagaraGraph*> GraphsToCheck;
 	
 	UNiagaraSystemSelectionViewModel* SelectionViewModel = SystemViewModel->GetSelectionViewModel();
@@ -2136,13 +2140,21 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						{
 							for (FNiagaraParameterMapHistory::FModuleScopedPin& WritePin : WriteHistory)
 							{
-								UEdGraphNode* VariableOwningNode = WritePin.Pin->GetOwningNode();
-								bVarOnlyInTopLevelGraph &= AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
+								const UEdGraph* WriteGraph = WritePin.Pin->GetOwningNode()->GetGraph();
+								const UNiagaraNodeAssignment* OwningAssignment = WriteGraph != nullptr ? WriteGraph->GetTypedOuter<UNiagaraNodeAssignment>() : nullptr;
+								bool bEditableAssignment = OwningAssignment != nullptr && EditableGraphs.Contains(OwningAssignment->GetNiagaraGraph()) && OwningAssignment->GetAssignmentTargets().ContainsByPredicate([&Var](const FNiagaraVariable& Target) { return Target.IsEquivalent(Var); });
+								if (bEditableAssignment)
+								{
+									const FVersionedNiagaraEmitterData* OwningEmitterData = OwningAssignment->GetNiagaraGraph()->GetOwningEmitter().GetEmitterData();
+									const UNiagaraNodeOutput* AssignmentOutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*OwningAssignment);
+									bEditableAssignment = AssignmentOutputNode != nullptr && (OwningEmitterData == nullptr || UE::Niagara::AssetOperations::CanMoveAndDeleteModule(*OwningAssignment, *AssignmentOutputNode, OwningEmitterData->GetParent()));
+								}
+								bVarOnlyInTopLevelGraph &= AllGraphs.Contains(static_cast<const UNiagaraGraph*>(WriteGraph)) || bEditableAssignment;
 							}
 							for (FNiagaraParameterMapHistory::FReadHistory& ReadPins : ReadHistory)
 							{
-								UEdGraphNode* VariableOwningNode = ReadPins.ReadPin.Pin->GetOwningNode();
-								bVarOnlyInTopLevelGraph &= !AllGraphs.Contains(static_cast<const UNiagaraGraph*>(VariableOwningNode->GetGraph()));
+								const UEdGraph* ReadGraph = ReadPins.ReadPin.Pin->GetOwningNode()->GetGraph();
+								bVarOnlyInTopLevelGraph &= !AllGraphs.Contains(static_cast<const UNiagaraGraph*>(ReadGraph)) && ReadGraph != nullptr && ReadGraph->GetOutermost() == SystemPackage;
 							}
 						}
 
