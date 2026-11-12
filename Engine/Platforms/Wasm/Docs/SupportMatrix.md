@@ -36,6 +36,7 @@ test that passes `-WebGPUSM5` in a Development `?args=` runs it there.
 | Nanite | not supported (`bSupportsNanite=false`); meshes render their fallback |
 | Virtual shadow maps | not supported: they need Nanite, so shadows render with cascaded shadow maps whatever `r.Shadow.Virtual.Enable` says |
 | Hardware ray tracing | not supported |
+| Wireframe fill (`FM_Wireframe`) | not supported: WebGPU has no polygon fill mode, so its triangles are filled instead; a triangle with no area draws nothing, so debug lines with a depth bias and no thickness, which are batched as zero-area wireframe triangles (the skeleton's bones are drawn this way), do not show; lines with no depth bias and no thickness are drawn as a line list, and lines with a thickness (with or without a depth bias) as solid triangles, and both show. The RHI logs one line the first time a draw asks for a wireframe fill on triangles. Point fill (`FM_Point`) renders solid, as on D3D12 and Metal |
 
 Known issue on phones (the ASTC texture set, `-cookflavor=ASTC`): colour and packed mask textures use 8x8 ASTC blocks where
 they fit (2 bits a texel): softer detail, slight bleed at mask edges and rougher alpha-tested edges. Point-sampled art, such

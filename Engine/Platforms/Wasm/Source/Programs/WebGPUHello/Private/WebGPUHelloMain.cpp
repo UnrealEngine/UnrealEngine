@@ -25,6 +25,7 @@
 #include "WebGPUShaderCode.h"
 #include "WebGPURHI.h"
 #include "WebGPUPrivate.h"   // T15 and the Dawn probe: the RHI's executor and device
+#include "WebGPUPipelinePrewarm.h"   // T23: the prewarm entry point and its counts
 #if PLATFORM_WASM
 #include "WasmStartup.h"
 #include <emscripten/proxying.h>
@@ -325,6 +326,183 @@ struct Out { @builtin(position) Pos : vec4f, @location(0) Uv : vec2f };
 		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
 		Parameters.SetShaderParameter(0, 0, sizeof(Data), Data);
 		RHICmdList.SetBatchedShaderParameters(GShaders.Positions.GetReference(), Parameters);
+	}
+
+	/**
+	 * T23: the RHI's one line for a wireframe fill on triangles, which WebGPU cannot draw (it fills them). The line must come
+	 * exactly once, at the first draw that asks for it, also when that draw's pipeline came from a prewarm, and never for the
+	 * prewarm itself, a wireframe line list or a point fill. The line and the RHI's count of prewarmed pipelines a draw has
+	 * asked for (each counted once) are read on GLog, so those checks run only where LogWebGPU logs Display; elsewhere one skip
+	 * line stands for them.
+	 * The prewarm-key and pixel checks run everywhere: the pixels show what WebGPU draws for a wireframe fill (the triangle
+	 * filled; a triangle with no area, nothing)
+	 */
+	void T23WireframeLine(FRHICommandListImmediate& RHICmdList)
+	{
+		GCurrentTest = TEXT("T23WireframeLine");
+		const bool bLines = UE_LOG_ACTIVE(LogWebGPU, Display);
+		struct FCount : public FOutputDevice
+		{
+			std::atomic<int32> Lines{ 0 };
+			std::atomic<int32> Drawn{ -1 };   // the last "N of the created asked for by a draw so far" of the prewarm stats line
+			virtual void Serialize(const TCHAR* Text, ELogVerbosity::Type, const FName&) override
+			{
+				if (FCString::Strstr(Text, TEXT("a draw asks for a wireframe fill on triangles")))
+				{
+					++Lines;
+				}
+				if (FCString::Strstr(Text, TEXT(" of the created asked for by a draw so far")))
+				{
+					static const TCHAR Before[] = TEXT("skipped for a storage texture; ");
+					if (const TCHAR* Found = FCString::Strstr(Text, Before))
+					{
+						Drawn = FCString::Atoi(Found + UE_ARRAY_COUNT(Before) - 1);
+					}
+				}
+			}
+			virtual bool CanBeUsedOnAnyThread() const override { return true; }
+			virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+		} Count;
+		GLog->AddOutputDevice(&Count);
+		ON_SCOPE_EXIT { GLog->RemoveOutputDevice(&Count); };
+		auto Lines = [&RHICmdList, &Count]()
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			GWebGPUExecutor.EnqueueAndWait([]() {});
+			GLog->Flush();
+			return Count.Lines.load();
+		};
+		// The RHI's count of prewarmed (unbound-layout) pipelines a draw has asked for, each counted once, from the prewarm stats line
+		auto Drawn = [&Lines, &Count]()
+		{
+			Lines();
+			int32 Queued = 0, Created = 0, Skipped = 0;
+			WebGPUPrewarmStats(Queued, Created, Skipped);
+			GLog->Flush();
+			return Count.Drawn.load();
+		};
+		// A line check: reported only where the line can be counted (the skip line below stands for them elsewhere)
+		auto LineCheck = [bLines](const TCHAR* Name, bool bPassed, const FString& Detail)
+		{
+			if (bLines)
+			{
+				Report(Name, bPassed, Detail);
+			}
+		};
+		if (!bLines)
+		{
+			// Out the way Report goes, with the reason that holds here
+#if NO_LOGGING
+			const TCHAR* Why = TEXT("logging is compiled out in this build");
+#else
+			const TCHAR* Why = TEXT("LogWebGPU is below Display at run time");
+#endif
+			const FString Line = FString::Printf(TEXT("WEBGPUHELLO test-skip T23-lines skipped: %s, so the RHI's line and its count of prewarmed pipelines a draw has asked for cannot be read"), Why);
+			FPlatformMisc::LocalPrint(*Line);
+			UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+		}
+		auto MakeInit = [](FRHIRasterizerState* Raster, EPrimitiveType Primitive)
+		{
+			FGraphicsPipelineStateInitializer Init;
+			Init.BoundShaderState.VertexDeclarationRHI = GShaders.Float3;
+			Init.BoundShaderState.VertexShaderRHI = GShaders.Positions;
+			Init.BoundShaderState.PixelShaderRHI = GShaders.Color;
+			Init.BlendState = TStaticBlendState<>::GetRHI();
+			Init.RasterizerState = Raster;
+			Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			Init.PrimitiveType = Primitive;
+			return Init;
+		};
+		// A prewarm of Init into an RGBA8 pass, as the PSO-cache prewarm makes one (layouts as its shaders give them with nothing
+		// bound), after every draw recorded before it; returns how many pipelines it created once nothing compiles any more
+		auto Prewarm = [&RHICmdList](const FGraphicsPipelineStateInitializer& Init)
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			FWebGPUPrewarmDesc Desc;
+			Desc.Init = Init;
+			Desc.ColorFormats.Add(WebGPUTextureFormatFor(PF_R8G8B8A8, ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource));
+			Desc.bUnboundLayouts = true;
+			int32 Queued = 0, Created = 0, Skipped = 0;
+			WebGPUPrewarmStats(Queued, Created, Skipped);
+			const int32 CreatedBefore = Created;
+			WebGPUPrewarmRenderPipeline(Desc);
+			GWebGPUExecutor.EnqueueAndWait([]() {});
+			for (int32 Wait = 0; Wait < 2000 && WebGPUPendingRenderPipelines() > 0; ++Wait)
+			{
+				FPlatformProcess::SleepNoStats(0.005f);
+			}
+			GWebGPUExecutor.EnqueueAndWait([]() {});
+			WebGPUPrewarmStats(Queued, Created, Skipped);
+			return Created - CreatedBefore;
+		};
+		const FVector3f Triangle[3] = { FVector3f(-0.5f, -0.5f, 0.5f), FVector3f(0.0f, 0.5f, 0.5f), FVector3f(0.5f, -0.5f, 0.5f) };
+		// On the row of pixel centres at framebuffer y 128.5 (127.5 where y runs the other way): no tie rule can give it pixels
+		const float CentreY = -1.0f / float(TestSize);
+		const FVector3f NoArea[3] = { FVector3f(-0.5f, CentreY, 0.5f), FVector3f(0.5f, CentreY, 0.5f), FVector3f(0.5f, CentreY, 0.5f) };
+		FBufferRHIRef TriangleVB = MakeVertices(RHICmdList, Triangle);
+		FBufferRHIRef NoAreaVB = MakeVertices(RHICmdList, NoArea);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T23"));
+		auto Draw = [&](const FGraphicsPipelineStateInitializer& Base, FRHIBuffer* VB)
+		{
+			FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+			RHICmdList.BeginRenderPass(Pass, TEXT("T23"));
+			FGraphicsPipelineStateInitializer Init = Base;
+			RHICmdList.ApplyCachedRenderTargets(Init);
+			SetGraphicsPipelineState(RHICmdList, Init, 0);
+			SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 0, 0, 1));
+			RHICmdList.SetStreamSource(0, VB, 0);
+			RHICmdList.DrawPrimitive(0, 1, 1);
+			RHICmdList.EndRenderPass();
+		};
+		FRHIRasterizerState* Wireframe = TStaticRasterizerState<FM_Wireframe, CM_None>::GetRHI();
+		// (a) the prewarm of a wireframe triangle pipeline no test has drawn: it creates it and prints nothing
+		const int32 WireMade = Prewarm(MakeInit(Wireframe, PT_TriangleList));
+		Report(TEXT("T23-a-prewarm-created"), WireMade == 1, FString::Printf(TEXT("wireframe triangle prewarm created %d"), WireMade));
+		const int32 AfterPrewarm = Lines();
+		LineCheck(TEXT("T23-a-prewarm-lines"), AfterPrewarm == 0, FString::Printf(TEXT("lines %d"), AfterPrewarm));
+		// (b) a wireframe line list prints nothing
+		Draw(MakeInit(Wireframe, PT_LineList), TriangleVB);
+		const int32 AfterLineList = Lines();
+		LineCheck(TEXT("T23-b-line-list"), AfterLineList == 0, FString::Printf(TEXT("lines %d"), AfterLineList));
+		// A wireframe point list prints nothing
+		Draw(MakeInit(Wireframe, PT_PointList), TriangleVB);
+		const int32 AfterPointList = Lines();
+		LineCheck(TEXT("T23-b-point-list"), AfterPointList == 0, FString::Printf(TEXT("lines %d"), AfterPointList));
+		// The key: a prewarm of the line-list pipeline only (b) drew creates nothing, so the test's prewarm builds a draw's key
+		// and (a)'s pipeline is the one (d) draws
+		const int32 KeyMade = Prewarm(MakeInit(Wireframe, PT_LineList));
+		Report(TEXT("T23-prewarm-key"), KeyMade == 0, FString::Printf(TEXT("a prewarm of the pipeline (b) drew created %d (0: it has the draw's key)"), KeyMade));
+		// (c) a point fill on triangles prints nothing
+		Draw(MakeInit(TStaticRasterizerState<FM_Point, CM_None>::GetRHI(), PT_TriangleList), TriangleVB);
+		const int32 AfterPoint = Lines();
+		LineCheck(TEXT("T23-c-point-fill"), AfterPoint == 0, FString::Printf(TEXT("lines %d"), AfterPoint));
+		// (d) two draws of (a)'s prewarmed pipeline: one line in all, and the first draw is the one that uses (a)'s pipeline (the
+		// RHI's count of prewarmed pipelines a draw has asked for, each counted once, rises by 1, then by 0); the first is read back
+		// (WebGPU fills it)
+		const int32 DrawnBefore = Drawn();
+		Draw(MakeInit(Wireframe, PT_TriangleList), TriangleVB);
+		const int32 AfterFirst = Lines();
+		const int32 DrawnFirst = Drawn();
+		const TArray<FColor> Filled = Read(RHICmdList, Target);
+		Draw(MakeInit(Wireframe, PT_TriangleList), TriangleVB);
+		const int32 AfterSecond = Lines();
+		const int32 DrawnSecond = Drawn();
+		LineCheck(TEXT("T23-d-prewarmed-draws"), AfterFirst == 1 && AfterSecond == 1, FString::Printf(TEXT("lines after the first draw %d, after the second %d"), AfterFirst, AfterSecond));
+		LineCheck(TEXT("T23-d-cache-hit"), DrawnBefore >= 0 && DrawnFirst - DrawnBefore == 1 && DrawnSecond - DrawnFirst == 0,
+			FString::Printf(TEXT("prewarmed pipelines a draw asked for: %d before, +%d after the first draw, +%d after the second"), DrawnBefore, DrawnFirst - DrawnBefore, DrawnSecond - DrawnFirst));
+		const FColor Inside = At(Filled, 128, 140), Outside = At(Filled, 5, 5);
+		Report(TEXT("T23-fill-pixels"), Near(Inside, FColor(255, 0, 0, 255)) && Near(Outside, FColor(0, 0, 0, 255)),
+			FString::Printf(TEXT("inside %s outside %s (WebGPU fills a wireframe triangle)"), *ColorText(Inside), *ColorText(Outside)));
+		// A triangle with no area (as the batched depth-biased debug lines are drawn) leaves the clear colour
+		Draw(MakeInit(Wireframe, PT_TriangleList), NoAreaVB);
+		const TArray<FColor> Empty = Read(RHICmdList, Target);
+		int32 Pixels = 0;
+		for (const FColor& Pixel : Empty)
+		{
+			Pixels += Near(Pixel, FColor(0, 0, 0, 255)) ? 0 : 1;
+		}
+		Report(TEXT("T23-zero-area"), Empty.Num() == TestSize * TestSize && Pixels == 0,
+			FString::Printf(TEXT("%d of %d pixels not black (a zero-area triangle draws nothing)"), Pixels, Empty.Num()));
 	}
 
 	// ------------------------------------------------------------------------------------------------------------------
@@ -3186,6 +3364,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T16Readbacks(RHICmdList);
 	GCurrentTest = TEXT("T18Readbacks");
 	T18Readbacks(RHICmdList);
+	T23WireframeLine(RHICmdList);
 	GCurrentTest = TEXT("T21ReadbackPlacement");
 	T21ReadbackPlacement(RHICmdList);
 	GCurrentTest = TEXT("T19TwinCoherence");
