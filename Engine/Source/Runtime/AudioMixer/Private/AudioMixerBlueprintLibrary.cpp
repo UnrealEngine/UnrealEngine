@@ -1087,20 +1087,9 @@ void UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(const UObject* WorldC
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
-
-		if (MixerSubmixPtr.IsValid())
-		{
-			UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
-			check(AudioBusSubsystem);
-
-			const Audio::FAudioBusKey AudioBusKey = Audio::FAudioBusKey(AudioBus->GetUniqueID());
-			MixerSubmixPtr->RegisterAudioBus(AudioBusKey, AudioBusSubsystem->AddPatchInputForAudioBus(AudioBusKey, MixerDevice->GetNumOutputFrames(), AudioBus->GetNumChannels()));
-		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
-		}
+		UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>();
+		check(AudioBusSubsystem);
+		AudioBusSubsystem->RegisterAudioBusToSubmix(*SoundSubmix, *AudioBus);
 	}
 	else
 	{
@@ -1135,16 +1124,10 @@ void UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(const UObject* Wo
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		Audio::FMixerSubmixPtr MixerSubmixPtr = MixerDevice->GetSubmixInstance(SoundSubmix).Pin();
-
-		if (MixerSubmixPtr.IsValid())
+		// Unregistering never needed the subsystem before, so don't assert on one that isn't created, as on a dedicated server.
+		if (UAudioBusSubsystem* AudioBusSubsystem = MixerDevice->GetSubsystem<UAudioBusSubsystem>())
 		{
-			const Audio::FAudioBusKey AudioBusKey(AudioBus->GetUniqueID());
-			MixerSubmixPtr->UnregisterAudioBus(AudioBusKey);
-		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Error, "Submix not found in audio mixer.");
+			AudioBusSubsystem->UnregisterAudioBusFromSubmix(*SoundSubmix, *AudioBus);
 		}
 	}
 	else

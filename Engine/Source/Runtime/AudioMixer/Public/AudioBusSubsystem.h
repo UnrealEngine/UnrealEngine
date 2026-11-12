@@ -6,17 +6,22 @@
 #include "AudioMixerTrace.h"
 #include "DSP/MultithreadedPatching.h"
 #include "Misc/TVariant.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "AudioBusSubsystem.generated.h"
 
 class UAudioBus;
+class USoundSubmix;
 
 namespace Audio
 {
 	// Forward declarations 
 	class FMixerAudioBus;
+	class FMixerSubmix;
 	class FMixerSourceManager;
 
 	struct FAudioBusKey
@@ -103,6 +108,17 @@ public:
 	AUDIOMIXER_API virtual void StopAudioBusById(uint32 InBusId) override;
 	//~ End id-based bus API
 
+	// Sends SoundSubmix's output on this device to AudioBus, or stops it. Audio thread only:
+	// UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix and UnregisterAudioBusFromSubmix hop there and call these.
+	AUDIOMIXER_API void RegisterAudioBusToSubmix(const USoundSubmix& SoundSubmix, UAudioBus& AudioBus);
+	AUDIOMIXER_API void UnregisterAudioBusFromSubmix(const USoundSubmix& SoundSubmix, UAudioBus& AudioBus);
+
+#if WITH_EDITOR
+	// Audio Buses RegisterAudioBusToSubmix registered to SoundSubmix's current instance, in registration order. The render
+	// thread applies each registration shortly after, and buses that have been garbage collected drop out.
+	AUDIOMIXER_API TArray<UAudioBus*> GetSubmixAudioBuses(const USoundSubmix& SoundSubmix) const;
+#endif // WITH_EDITOR
+
 private:
 	struct FActiveBusData
 	{
@@ -140,4 +156,21 @@ private:
 
 	TMap<uint64, FSoundInstanceConnections> SoundInstanceConnectionMap;
 	FCriticalSection Mutex;
+
+#if WITH_EDITOR
+	void UpdateSubmixAudioBuses(
+		const USoundSubmix& SoundSubmix,
+		const TSharedPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe>& MixerSubmix,
+		UAudioBus& AudioBus,
+		bool bRegistered);
+
+	struct FSubmixAudioBuses
+	{
+		// A submix that gets a new instance loses its registrations, so these only count while this instance is current.
+		TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> MixerSubmix;
+		TArray<TWeakObjectPtr<UAudioBus>> AudioBuses;
+	};
+
+	TMap<FObjectKey, FSubmixAudioBuses> SubmixAudioBuses;
+#endif // WITH_EDITOR
 };

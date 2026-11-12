@@ -15,6 +15,7 @@
 #define UE_API AUDIOEDITOR_API
 
 class AAudioVolume;
+class UAudioBus;
 class UAudioComponent;
 class USoundEffectSubmixPreset;
 class USoundMix;
@@ -357,6 +358,13 @@ public:
 	// GetActiveSoundMixes, and if the audio device hasn't registered Submix.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Effects")
 	UE_API FAudioSubmixEffectChain GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const;
+
+	// Audio Buses registered to Submix on the audio device of WorldContextObject's world through
+	// AudioMixerLibrary.register_audio_bus_to_submix, in registration order. Lists what was registered: the device applies a
+	// registration a few milliseconds later, and only registrations made since it created Submix's current instance are known.
+	// Buses the user can't open are left out. Raises like GetSubmixEffectChain.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API TArray<UAudioBus*> GetAudioBusesRegisteredToSubmix(const UObject* WorldContextObject, USoundSubmix* Submix) const;
 
 	// The pitch scale GameplayStatics.set_global_pitch_modulation applies to every sound. A fade only moves while the game
 	// ticks, so outside PIE it stalls unless Real Time Audio is on. Raises like GetActiveSoundMixes.

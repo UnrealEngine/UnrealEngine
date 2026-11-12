@@ -1284,6 +1284,119 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetAudioBusesRegisteredToSubmix"), [this]()
+	{
+		const auto GetAudioBuses = [this](USoundSubmix* Submix)
+		{
+			TArray<UAudioBus*> AudioBuses;
+			const FString Raised = CaptureErrors([this, Submix, &AudioBuses]()
+			{
+				AudioBuses = Subsystem->GetAudioBusesRegisteredToSubmix(World, Submix);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			return AudioBuses;
+		};
+
+		It(TEXT("lists buses in the order they were registered"), [this, GetAudioBuses]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			UAudioBus* First = NewObject<UAudioBus>();
+			UAudioBus* Second = NewObject<UAudioBus>();
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, First);
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, Second);
+
+			TestTrue(TEXT("Buses"), GetAudioBuses(Submix) == TArray<UAudioBus*>({ First, Second }));
+		});
+
+		It(TEXT("lists a bus registered twice once, as the device keeps one registration"), [this, GetAudioBuses]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			UAudioBus* AudioBus = NewObject<UAudioBus>();
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, AudioBus);
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, AudioBus);
+
+			TestTrue(TEXT("Buses"), GetAudioBuses(Submix) == TArray<UAudioBus*>({ AudioBus }));
+		});
+
+		It(TEXT("drops a bus once it is unregistered"), [this, GetAudioBuses]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			UAudioBus* Kept = NewObject<UAudioBus>();
+			UAudioBus* Dropped = NewObject<UAudioBus>();
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, Kept);
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, Dropped);
+			UAudioMixerBlueprintLibrary::UnregisterAudioBusFromSubmix(World, Submix, Dropped);
+
+			TestTrue(TEXT("Buses"), GetAudioBuses(Submix) == TArray<UAudioBus*>({ Kept }));
+		});
+
+		It(TEXT("forgets registrations when the submix gets a new instance"), [this, GetAudioBuses]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, NewObject<UAudioBus>());
+			AudioDevice->UnregisterSoundSubmix(Submix, false /* bReparentChildren */);
+			AudioDevice->RegisterSoundSubmix(Submix, true /* bInit */);
+
+			TestTrue(TEXT("No buses"), GetAudioBuses(Submix).IsEmpty());
+		});
+
+		It(TEXT("leaves out buses the user cannot see"), [this, GetAudioBuses]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			UAudioBus* VisibleBus = NewObject<UAudioBus>();
+			UAudioBus* HiddenBus = NewAsset<UAudioBus, UAudioBusFactory>(TEXT("Bus"));
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, VisibleBus);
+			UAudioMixerBlueprintLibrary::RegisterAudioBusToSubmix(World, Submix, HiddenBus);
+
+			DenyAssetFolder([this, Submix, VisibleBus, GetAudioBuses]()
+			{
+				TestTrue(TEXT("Only the visible bus"), GetAudioBuses(Submix) == TArray<UAudioBus*>({ VisibleBus }));
+			});
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetAudioBusesRegisteredToSubmix(World, nullptr); },
+				TEXT("GetAudioBusesRegisteredToSubmix: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetAudioBusesRegisteredToSubmix(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetAudioBusesRegisteredToSubmix(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			ExpectRaise([this, Submix]() { Subsystem->GetAudioBusesRegisteredToSubmix(nullptr, Submix); },
+				TEXT("GetAudioBusesRegisteredToSubmix: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetAudioBusesRegisteredToSubmix(World, Submix); }, TEXT("does not play audio"));
+		});
+	});
+
 	// Global overrides outlive the test on the editor's audio device, so each test puts back what it changes.
 	Describe(TEXT("GetGlobalPitchModulation"), [this]()
 	{
