@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LoreSourceControlCheckoutStatusCache.h"
-#include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
 #include "ISourceControlModule.h"
 #include "SourceControlFileStatusMonitor.h"
@@ -14,6 +13,7 @@
 #include "LoreSourceControlPrivateOperations.h"
 #include "LoreSourceControlAPI.h"
 #include "LoreSourceControlCached.h"
+#include "LoreSourceControlTasks.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreCheckoutStatusCache, Log, All);
 
@@ -192,7 +192,7 @@ uint32 FLoreSourceControlCheckoutStatusNotificationHandler::Run()
 
 	bRunning = true;
 
-	do
+	while (!bStopRequested && !IsEngineExitRequested())
 	{
 		if (FDateTime::Now() >= TimeNextRetry)
 		{
@@ -236,13 +236,19 @@ uint32 FLoreSourceControlCheckoutStatusNotificationHandler::Run()
 						Filenames.Append(NotCurrent);
 						if (Filenames.Num() > 0)
 						{
-							AsyncTask(ENamedThreads::GameThread,
-								[Filenames = Filenames.Array()]()
+							LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION,
+								[Filenames = Filenames.Array(), WeakHandler = AsWeak()]()
 								{
-									TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FUpdateStatus>();
-									Operation->SetForceUpdate(true);
+									if (const TSharedPtr<FLoreSourceControlCheckoutStatusNotificationHandler> Handler = WeakHandler.Pin())
+									{
+										if (Handler.IsValid() && !Handler->bStopRequested)
+										{
+											TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> Operation = ISourceControlOperation::Create<FUpdateStatus>();
+											Operation->SetForceUpdate(true);
 
-									FLoreSourceControlModule::Get().GetProvider().Execute(Operation, Filenames, EConcurrency::Asynchronous);
+											FLoreSourceControlModule::Get().GetProvider().Execute(Operation, Filenames, EConcurrency::Asynchronous);
+										}
+									}
 								}
 							);
 						}
@@ -266,7 +272,6 @@ uint32 FLoreSourceControlCheckoutStatusNotificationHandler::Run()
 
 		FPlatformProcess::SleepNoStats(static_cast<float>(0.1f));
 	}
-	while (!bStopRequested && !IsEngineExitRequested());
 
 	return 0;
 }
@@ -348,11 +353,11 @@ void FLoreSourceControlCheckoutStatusNotificationHandler::Exit()
 
 void FLoreSourceControlCheckoutStatusNotificationHandler::Stop()
 {
+	bStopRequested = true;
+
 	if (bRunning)
 	{
 		UE_LOGF(LogLoreCheckoutStatusCache, Verbose, "NotificationHandler(%ls) is requested to stop.", *Identifier);
-
-		bStopRequested = true;
 
 		while (bRunning)
 		{
