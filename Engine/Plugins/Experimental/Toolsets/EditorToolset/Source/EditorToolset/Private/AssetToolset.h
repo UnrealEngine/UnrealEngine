@@ -345,7 +345,7 @@ public:
 	 *        project can have well over a hundred roots (one per content plugin), so pass this to
 	 *        look for a specific plugin by name instead of scanning the full list.
 	 * @param bWritable If true, only returns roots you can actually create/write to (e.g. a
-	 *        UEFN/Valkyrie project narrows this to plugins it owns) -- use this instead of trying
+	 *        UEFN project narrows this to plugins it owns) -- use this instead of trying
 	 *        CreateFolder/Move against roots one at a time to find a writable one.
 	 * @return The project's own root plus the content mount of every enabled plugin that has
 	 *         content, including engine plugins (e.g. ["/Game/", "/PluginName/"]).
@@ -356,7 +356,7 @@ public:
 	/**
 	 * Converts internal asset/folder paths to their Content Browser virtual path.
 	 *
-	 * In most projects this is the same as the input. In UEFN/Valkyrie projects it can differ
+	 * In most projects this is the same as the input. In a UEFN project it can differ
 	 * (e.g. an engine plugin's content grouped under a friendly display path) -- use this only to
 	 * present a path to the user in conversation. The result may not be a valid input to other
 	 * tools; pass the original path (e.g. from FindAssets) to other tools instead.
