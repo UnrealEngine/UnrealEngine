@@ -511,6 +511,12 @@ public:
 	/** Retire the wrapped type registered under the given name, keeping it alive for anything still referencing it */
 	void OrphanWrappedType(const FSoftObjectPath& InTypeRegistryName);
 
+	/** Free the meta-data of rebuilt delegate types once none of their calls are ongoing */
+	void FreeUnusedRetiredDelegateMetaData();
+
+	/** Remember the name of a function Python bound to a delegate, so a rebuild of the signature can unbind it if it no longer matches */
+	void AddPythonBoundFunctionName(const UFunction* InSignature, const FName InFunctionName);
+
 	/** Get the best wrapped type for the given struct, wrapping a User Defined Struct on first use. Falls back to StructBase if the UDS is not up to date */
 	PyTypeObject* GetOrGenerateWrappedStructType(const UScriptStruct* InStruct);
 
@@ -638,6 +644,22 @@ private:
 
 	/** Array of generated Python type data that has been orphaned (due to its owner module being unloaded/reloaded) */
 	TArray<TSharedPtr<PyGenUtil::FGeneratedWrappedType>> OrphanedWrappedTypes;
+
+	/** The old meta-data of a rebuilt delegate type, and its count of calls that must finish before it can be freed */
+	struct FRetiredDelegateMetaData
+	{
+		/** The meta-data the rebuild replaced, kept alive by this entry */
+		TSharedPtr<FPyWrapperBaseMetaData> MetaData;
+
+		/** The call count of the replaced meta-data, counting the calls that started on it and have not returned yet */
+		const std::atomic<int32>* OldNumCallsInProgressPtr = nullptr;
+	};
+
+	/** The old meta-data of rebuilt delegate types, kept alive until their calls still running have returned */
+	TArray<FRetiredDelegateMetaData> RetiredDelegateMetaData;
+
+	/** The names of the functions Python bound to delegates, per delegate signature */
+	TMap<FSoftObjectPath, TSet<FName>> PythonBoundFunctionNames;
 
 	/** Array of information about native Python modules */
 	TArray<PyGenUtil::FNativePythonModule> NativePythonModules;
