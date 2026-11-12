@@ -492,6 +492,41 @@ void ACompositeActor::Tick(float DeltaTime)
 		}
 	}
 
+#if WITH_EDITOR
+	// Captures are registered here per pass. A pass that moved to another actor, or that is gone, leaves its captures behind,
+	// so drop them whether or not this actor renders. Passes only change actors through editor moves and their undo, so
+	// game builds skip this.
+	bool bRemovedStaleCaptures = false;
+	for (auto It = SceneCapturesPerPass.CreateIterator(); It; ++It)
+	{
+		const UCompositePassBase* Pass = It.Key().Get();
+		if (Pass && Pass->GetTypedOuter<ACompositeActor>() == this)
+		{
+			continue;
+		}
+
+		for (TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : It.Value().Components)
+		{
+			if (IsValid(SceneCapture))
+			{
+				RemoveInstanceComponent(SceneCapture);
+				SceneCapture->UnregisterComponent();
+				SceneCapture->DestroyComponent();
+				bRemovedStaleCaptures = true;
+			}
+		}
+		It.RemoveCurrent();
+	}
+
+	if (bRemovedStaleCaptures)
+	{
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->BroadcastComponentsEdited();
+		}
+	}
+#endif
+
 	const bool bIsRendering = IsRendering();
 
 	if (!bIsRendering)

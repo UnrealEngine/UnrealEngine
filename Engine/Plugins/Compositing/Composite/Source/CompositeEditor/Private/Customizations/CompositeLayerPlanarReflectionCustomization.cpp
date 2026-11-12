@@ -42,11 +42,12 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeLayerDetails(IDetail
 
 	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
+
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerPlanarReflection* PlanarReflection = Cast<UCompositeLayerPlanarReflection>(Objects[0].Get());
-
-		AddPassesGroup(InDetailLayout, LayerCategory, PlanarReflection);
 
 		IDetailGroup& ActorListGroup = LayerCategory.AddGroup("ActorContent", LOCTEXT("ActorListGroupName", "Planar Reflection Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(PlanarReflection, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlanarReflection, Actors), &PlanarReflection->Actors, &PlanarReflection->SpawnableBindings);
@@ -60,8 +61,6 @@ void FCompositeLayerPlanarReflectionCustomization::CustomizeLayerDetails(IDetail
 	}
 	else
 	{
-		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
-
 		// Can't display actor list if multiple layers are selected, so simply put a "Multiple Values" entry in the property list
 		LayerCategory.AddCustomRow(LOCTEXT("ActorListGroupName", "Planar Reflection Content"))
 		.NameContent()

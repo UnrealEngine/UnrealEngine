@@ -6,20 +6,16 @@
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeEditorUtils.h"
-#include "Factories.h"
+#include "CompositePassMenuUtils.h"
 #include "SActionButton.h"
 #include "ScopedTransaction.h"
-#include "UnrealExporter.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
-#include "Exporters/Exporter.h"
 #include "Filters/GenericFilter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Layers/CompositeLayerPlate.h"
-#include "Misc/StringOutputDevice.h"
 #include "Passes/CompositePassDistortion.h"
-#include "Passes/CompositePassMasking.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -358,103 +354,22 @@ private:
 		constexpr bool bCloseMenuAfterSelection = true;
 		FMenuBuilder MenuBuilder(bCloseMenuAfterSelection, nullptr);
 
-		TArray<UClass*> BasePassTypes;
-		const bool bRecursive = false;
-		GetDerivedClasses(UCompositePassBase::StaticClass(), BasePassTypes, bRecursive);
+		Composite::PassMenuUtils::BuildAddPassMenu(
+			MenuBuilder,
+			Composite::PassMenuUtils::FOnFilterPassClass::CreateSP(this, &SCompositePassTreeToolbar::FilterNewPassType),
+			Composite::PassMenuUtils::FOnPassClassPicked::CreateSP(this, &SCompositePassTreeToolbar::AddPass));
 
-		auto ShouldSkipClass = [](const UClass* InClass)
-			{
-				constexpr EClassFlags InvalidClassFlags = CLASS_Deprecated | CLASS_NewerVersionExists | CLASS_Abstract;
-				return InClass->HasAnyClassFlags(InvalidClassFlags) ||
-					InClass->IsChildOf(UCompositeLayerBase::StaticClass()) ||
-					InClass->GetName().StartsWith(TEXT("SKEL_")) ||
-					InClass->GetName().StartsWith(TEXT("REINST_"));
-			};
-		
-		// Sort name overrides to allow some control over how passes are sorted
-		static TMap<UClass*, FText> SortNameOverrides =
-		{
-			// Ultimatte masking pass should display just below regular masking pass in sort order, so override its sort name to "Masking|Ultimatte Masking"
-			{
-				UCompositePassUltimatteMasking::StaticClass(),
-				FText::Format(FText::FromString(TEXT("{0}|{1}")), UCompositePassMasking::StaticClass()->GetDisplayNameText(), UCompositePassUltimatteMasking::StaticClass()->GetDisplayNameText())
-			}
-		};
-		
-		// Sort the types alphabetically based on their display name
-		BasePassTypes.Sort([](const UClass& InClassA, const UClass& InClassB)
-		{
-			FText ADisplayName = SortNameOverrides.Contains(&InClassA) ? SortNameOverrides[&InClassA] : InClassA.GetDisplayNameText();
-			FText BDisplayName = SortNameOverrides.Contains(&InClassB) ? SortNameOverrides[&InClassB] : InClassB.GetDisplayNameText();
-
-			return ADisplayName.CompareToCaseIgnored(BDisplayName) < 0;
-		});
-
-		// Add the native child classes of UCompositePassBase to the menu first
-		for (const UClass* BasePassType : BasePassTypes)
-		{
-			if (ShouldSkipClass(BasePassType))
-			{
-				continue;
-			}
-
-			if (OnFilterNewPassType.IsBound())
-			{
-				if (OnFilterNewPassType.Execute(BasePassType))
-				{
-					continue;
-				}
-			}
-			
-			MenuBuilder.AddMenuEntry(
-				BasePassType->GetDisplayNameText(),
-				BasePassType->GetToolTipText(),
-				FSlateIconFinder::FindIconForClass(BasePassType),
-				FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, BasePassType)));
-		}
-				
-		// Add any blueprint derived classes in a new section of the menu
-		bool bHasAddedSeparator = false;
-		for (const UClass* BaseLayerType : BasePassTypes)
-		{
-			TArray<UClass*> ChildLayerTypes;
-			GetDerivedClasses(BaseLayerType, ChildLayerTypes);
-
-			for (const UClass* ChildLayerType : ChildLayerTypes)
-			{
-				if (ShouldSkipClass(ChildLayerType))
-				{
-					continue;
-				}
-
-				if (OnFilterNewPassType.IsBound())
-				{
-					if (OnFilterNewPassType.Execute(ChildLayerType))
-					{
-						continue;
-					}
-				}
-				
-				if (!bHasAddedSeparator)
-				{
-					MenuBuilder.AddSeparator();
-					bHasAddedSeparator = true;
-				}
-
-				MenuBuilder.AddMenuEntry(
-					ChildLayerType->GetDisplayNameText(),
-					ChildLayerType->GetToolTipText(),
-					FSlateIconFinder::FindIconForClass(ChildLayerType),
-					FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTreeToolbar::AddPass, ChildLayerType)));
-			}
-		}
-		
 		return MenuBuilder.MakeWidget();
 	}
 
 	void AddPass(const UClass* InPassClass)
 	{
-		OnPassAdded.ExecuteIfBound(InPassClass);	
+		OnPassAdded.ExecuteIfBound(InPassClass);
+	}
+
+	bool FilterNewPassType(const UClass* InPassType) const
+	{
+		return OnFilterNewPassType.IsBound() && OnFilterNewPassType.Execute(InPassType);
 	}
 
 	void OnGroupFilterStateChanged(bool bActive, int32 GroupIndex)
@@ -1855,15 +1770,26 @@ bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
 
 FText SCompositePassTree::GetFilterStatusText() const
 {
+	// Top-level items are passes themselves when the owner has no groups
 	int32 NumPasses = 0;
 	for (const FPassTreeItemPtr& PassTypeItem : PassTreeItems)
 	{
-		NumPasses += PassTypeItem->Children.Num();
+		NumPasses += PassTypeItem->PassIndex != INDEX_NONE ? 1 : PassTypeItem->Children.Num();
 	}
 
 	int32 NumFilteredPasses = 0;
 	for (const FPassTreeItemPtr& PassTypeItem : FilteredPassTreeItems)
 	{
+		if (PassTypeItem->PassIndex != INDEX_NONE)
+		{
+			if (!PassTypeItem->bFilteredOut)
+			{
+				++NumFilteredPasses;
+			}
+
+			continue;
+		}
+
 		for (const FPassTreeItemPtr& PassItem : PassTypeItem->Children)
 		{
 			if (!PassItem->bFilteredOut)
@@ -1872,7 +1798,7 @@ FText SCompositePassTree::GetFilterStatusText() const
 			}
 		}
 	}
-	
+
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	int32 NumSelectedPasses = 0;
 	for (const FPassTreeItemPtr& PassItem : SelectedItems)
@@ -1928,15 +1854,26 @@ FText SCompositePassTree::GetFilterStatusText() const
 
 FSlateColor SCompositePassTree::GetFilterStatusColor() const
 {
+	// Top-level items are passes themselves when the owner has no groups
 	int32 NumPasses = 0;
 	for (const FPassTreeItemPtr& PassTypeItem : PassTreeItems)
 	{
-		NumPasses += PassTypeItem->Children.Num();
+		NumPasses += PassTypeItem->PassIndex != INDEX_NONE ? 1 : PassTypeItem->Children.Num();
 	}
 
 	int32 NumFilteredPasses = 0;
 	for (const FPassTreeItemPtr& PassTypeItem : FilteredPassTreeItems)
 	{
+		if (PassTypeItem->PassIndex != INDEX_NONE)
+		{
+			if (!PassTypeItem->bFilteredOut)
+			{
+				++NumFilteredPasses;
+			}
+
+			continue;
+		}
+
 		for (const FPassTreeItemPtr& PassItem : PassTypeItem->Children)
 		{
 			if (!PassItem->bFilteredOut)
@@ -1975,6 +1912,11 @@ void SCompositePassTree::OnObjectPropertyChanged(UObject* InObject, FPropertyCha
 
 void SCompositePassTree::CopySelectedItems()
 {
+	CopySelectedItemsToClipboard();
+}
+
+bool SCompositePassTree::CopySelectedItemsToClipboard()
+{
 	TArray<UObject*> ObjectsToCopy;
 
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
@@ -1989,22 +1931,7 @@ void SCompositePassTree::CopySelectedItems()
 		}
 	}
 
-	if (ObjectsToCopy.IsEmpty())
-	{
-		return;
-	}
-	
-	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
-
-	FStringOutputDevice Archive;
-	const FExportObjectInnerContext Context;
-
-	for (UObject* Object : ObjectsToCopy)
-	{
-		UExporter::ExportToOutputDevice(&Context, Object, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, nullptr);
-	}
-
-	FPlatformApplicationMisc::ClipboardCopy(*Archive);
+	return Composite::PassMenuUtils::CopyObjectsToClipboard(ObjectsToCopy);
 }
 
 bool SCompositePassTree::CanCopySelectedItems()
@@ -2025,41 +1952,16 @@ bool SCompositePassTree::CanCopySelectedItems()
 
 void SCompositePassTree::CutSelectedItems()
 {
-	CopySelectedItems();
-	DeleteSelectedItems();
+	if (CopySelectedItemsToClipboard())
+	{
+		DeleteSelectedItems();
+	}
 }
 
 bool SCompositePassTree::CanCutSelectedItems()
 {
 	return CanCopySelectedItems() && CanDeleteSelectedItems();
 }
-
-class FCompositePassObjectTextFactory : public FCustomizableTextObjectFactory
-{
-public:
-	FCompositePassObjectTextFactory() : FCustomizableTextObjectFactory(GWarn) { }
-
-	virtual bool CanCreateClass(UClass* ObjectClass, bool& bOmitSubObjs) const override
-	{
-		return ObjectClass->IsChildOf(UCompositePassBase::StaticClass()) && !ObjectClass->IsChildOf(UCompositeLayerBase::StaticClass());
-	}
-
-	virtual void ProcessConstructedObject(UObject* NewObject) override
-	{
-		check(NewObject);
-
-		if (UCompositePassBase* Pass = Cast<UCompositePassBase>(NewObject))
-		{
-			if (!Pass->IsA<UCompositeLayerBase>())
-			{
-				CompositePasses.Add(Pass);
-			}
-		}
-	}
-
-public:
-	TArray<UCompositePassBase*> CompositePasses;
-};
 
 void SCompositePassTree::PasteSelectedItems()
 {
@@ -2105,6 +2007,10 @@ void SCompositePassTree::PasteSelectedItems()
 	FString ClipboardContent;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
 	
+	if (FCompositePassObjectTextFactory::HasUnresolvedClass(ClipboardContent))
+	{
+		return;
+	}
 	FCompositePassObjectTextFactory Factory;
 	Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardContent);
 
@@ -2176,6 +2082,10 @@ bool SCompositePassTree::CanPasteSelectedItems()
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
 	if (!ClipboardContent.IsEmpty())
 	{
+		if (FCompositePassObjectTextFactory::HasUnresolvedClass(ClipboardContent))
+		{
+			return false;
+		}
 		FCompositePassObjectTextFactory Factory;
 		Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional | RF_Transient, ClipboardContent);
 		return !Factory.CompositePasses.IsEmpty();
@@ -2186,8 +2096,10 @@ bool SCompositePassTree::CanPasteSelectedItems()
 
 void SCompositePassTree::DuplicateSelectedItems()
 {
-	CopySelectedItems();
-	PasteSelectedItems();
+	if (CopySelectedItemsToClipboard())
+	{
+		PasteSelectedItems();
+	}
 }
 
 bool SCompositePassTree::CanDuplicateSelectedItems()
