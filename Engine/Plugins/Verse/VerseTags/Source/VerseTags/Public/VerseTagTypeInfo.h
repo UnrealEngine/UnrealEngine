@@ -58,11 +58,8 @@ public:
 	// Get internal type.
 	UE_API const TSubclassOf<UVerseTagBase>& GetInternalType() const;
 
-	// Returns full name in human readable form e.g. "A.B.C"
-	UE_API FName GetSanitizedFullName() const;
-
-	// Returns leaf node name in human readable form e.g. "A.B.C" would return "C"
-	UE_API FName GetSanitizedLeafNodeName() const;
+	// Returns the name of the tag class, NAME_None when no tag class is set
+	UE_API FName GetFName() const;
 
 #if WITH_EDITORONLY_DATA
 	// Returns the display name of the tag class
@@ -75,7 +72,7 @@ public:
 	// Returns all tags which represent parents of this tag
 	UE_API void GetParentTagTypes(TArray<FVerseTagTypeInfo>& OutArray) const;
 
-	// Wrapper for common 'ToString' calls. Converts GetSanitizedFullName to FString form.
+	// Returns the name of the tag class as a string
 	UE_API FString ToString() const;
 
 private:
