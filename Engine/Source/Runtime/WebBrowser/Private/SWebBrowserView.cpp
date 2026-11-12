@@ -125,7 +125,6 @@ void SWebBrowserView::Construct(const FArguments& InArgs, const TSharedPtr<IWebB
 			Settings.AltRetryDomains = InArgs._AltRetryDomains;
 			Settings.bEnablePaymentRequest = InArgs._EnablePaymentRequest;
 			Settings.bJSBindingsInMainFrameOnly = InArgs._JSBindingsInMainFrameOnly;
-			Settings.bDisableDevTools = InArgs._DisableDevTools;
 
 			// IWebBrowserModule::Get() was already callled in WebBrowserWidgetModule.cpp so we don't need to force the load again here
 			if (IWebBrowserModule::IsAvailable() && IWebBrowserModule::Get().IsWebModuleAvailable())

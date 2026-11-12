@@ -37,6 +37,7 @@
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "WebBrowserModule.h"
 #include "Misc/CommandLine.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserWindow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLoreBranchExplorerWindow, Log, All);
@@ -947,9 +948,19 @@ private:
 			return;
 		}
 
+#if UE_BUILD_SHIPPING
 		WebBrowser = SNew(SWebBrowser, WebBrowserWindow)
 			.OnConsoleMessage_Raw(this, &SLoreSourceControlBranchExplorerWidget::HandleConsoleMessage)
 			.ShowControls(false);
+#else
+		WebBrowser = SNew(SWebBrowser, WebBrowserWindow)
+			.OnConsoleMessage_Raw(this, &SLoreSourceControlBranchExplorerWidget::HandleConsoleMessage)
+			.OnCreateWindow_Raw(this, &SLoreSourceControlBranchExplorerWidget::HandleCreateWindow)
+			.ShowControls(false);
+
+		// Debug mode allows Ctrl+Shift+I to be used to open the DevTools.
+		WebBrowserModule.GetSingleton()->SetDevToolsShortcutEnabled(true);
+#endif // #if UE_BUILD_SHIPPING
 
 		Hooks = NewObject<ULoreSourceControlBranchExplorerHooks>();
 		Hooks->AddToRoot();
@@ -2516,6 +2527,64 @@ private:
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
+
+	bool HandleCreateWindow(const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& InPopupFeatures)
+	{
+		DevToolsWindow = InNewBrowserWindow;
+		TSharedPtr<IWebBrowserWindow> NewBrowserWindowSP = InNewBrowserWindow.Pin();
+		check(NewBrowserWindowSP.IsValid());
+
+		// All allowed popups, with the exception of the dev tools, are spawned as an overlay on top of the login flow browser.
+		const FVector2D BrowserWindowPosition(100, 100);
+		const FVector2D BrowserWindowSize(1024, 768);
+		const ESizingRule SizeingRule = ESizingRule::UserSized;
+
+		TSharedRef<SWindow> BrowserWindowWidget =
+			SNew(SWindow)
+			.Title(FText::GetEmpty())
+			.ClientSize(BrowserWindowSize)
+			.ScreenPosition(BrowserWindowPosition)
+			.AutoCenter(EAutoCenter::None)
+			.SizingRule(SizeingRule)
+			.SupportsMaximize(SizeingRule != ESizingRule::FixedSize)
+			.SupportsMinimize(SizeingRule != ESizingRule::FixedSize)
+			.HasCloseButton(true)
+			.CreateTitleBar(true)
+			.IsInitiallyMaximized(false)
+			.LayoutBorder(FMargin(0));
+
+		// Setup browser widget.
+		TSharedPtr<SWebBrowser> BrowserWidgetDebug;
+		BrowserWindowWidget->SetContent(
+			SNew(SBorder)
+			.VAlign(VAlign_Fill)
+			.HAlign(HAlign_Fill)
+			.Padding(0)
+			[
+				SAssignNew(BrowserWidgetDebug, SWebBrowser, NewBrowserWindowSP)
+					.ShowControls(true)
+					.ShowAddressBar(true)
+			]);
+
+		// Setup some OnClose stuff.
+		BrowserWindowWidget->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateRaw(this, &SLoreSourceControlBranchExplorerWidget::HandleRequestDestroyWindowOverride));
+
+		FSlateApplication::Get().AddWindow(BrowserWindowWidget);
+		BrowserWindowWidget->BringToFront();
+		FSlateApplication::Get().SetKeyboardFocus(BrowserWidgetDebug, EFocusCause::SetDirectly);
+		return true;
+	}
+
+	void HandleRequestDestroyWindowOverride(const TSharedRef<SWindow>& InWindow)
+	{
+		TSharedPtr<IWebBrowserWindow> BrowserWindow = DevToolsWindow.Pin();
+		check(BrowserWindow.IsValid());
+		FSlateApplicationBase::Get().RequestDestroyWindow(InWindow);
+	}
+
+#endif // #if !UE_BUILD_SHIPPING
+
 private:
 	/** Event handlers */
 	void OnSourceControlAvailable()
@@ -2963,6 +3032,10 @@ private:
 	TWeakPtr<FLoreBranchExplorerBranchData> BreadcrumbsSelectedBranch;
 	/** Branches available from where the breadcrumbs is currently pointing */
 	TArray<TSharedPtr<FLoreBranchExplorerBranchData>> AvailableBreadcrumbBranches;
+
+#if !UE_BUILD_SHIPPING
+	TWeakPtr<IWebBrowserWindow> DevToolsWindow;
+#endif // #if !UE_BUILD_SHIPPING
 }; // class SLoreSourceControlBranchExplorerWidget
 
 /** Factory method */

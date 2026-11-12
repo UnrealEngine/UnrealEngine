@@ -101,6 +101,7 @@ private:
 	static FString BuildIndexFileUrl();
 	static void PreventBrowserKeyConflictWithEditor(const FFabBrowserTabContext& Context);
 	static void InstallUrlRestrictions(const FFabBrowserTabContext& Context);
+	static void InstallDebugPopup(const FFabBrowserTabContext& Context);
 	static bool InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& BrowserWindow, const FString& CurrentUrl, const FString& FabBaseUrl);
 	static void SetupDockTabListenersForNativeRendering(const TSharedRef<SDockTab>& DockTab, const FName TabId);
 	static void SetupTabWindowMoveListenerForNativeRendering(const TSharedRef<SDockTab>& DockTab);

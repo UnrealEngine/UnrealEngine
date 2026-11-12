@@ -802,6 +802,35 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 		return;
 	}
 
+#if !UE_BUILD_SHIPPING
+	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+	WebBrowserWindow->OnCreateWindow().BindSPLambda(this, [](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		{
+			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
+			{
+				// Initialize a dialog
+				auto DialogMainWindow = SNew(SWindow)
+					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+					.ClientSize(FVector2D(700, 700))
+					.SupportsMaximize(true)
+					.SupportsMinimize(true)
+					[
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
+						]
+					];
+				FSlateApplication::Get().AddWindow(DialogMainWindow);
+				return true;
+			}
+			return false;
+		});
+#endif
+
 	SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
 		.OnLoadStarted(FSimpleDelegate::CreateSPLambda(this, [this]() { WebBrowser->ShowThrobber(); }))
 		.OnLoadError(FSimpleDelegate::CreateSP(this, &SHomeScreen::OnPageLoadFailed))

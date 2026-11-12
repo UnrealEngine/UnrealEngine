@@ -40,7 +40,6 @@ public:
 		, _PopupMenuMethod(TOptional<EPopupMethod>())
 		, _UseSmoothResizing(true)
 		, _JSBindingsInMainFrameOnly(false)
-		, _DisableDevTools(false)
 		, _ViewportSize(FVector2D::ZeroVector)
 	{ }
 
@@ -88,9 +87,6 @@ public:
 		
 		/** Give bound UObjects to the main frame only. See FCreateBrowserWindowSettings::bJSBindingsInMainFrameOnly. */
 		SLATE_ARGUMENT(bool, JSBindingsInMainFrameOnly)
-
-		/** Force off the browser dev tools. Ignored when an existing browser window is passed in. See FCreateBrowserWindowSettings::bDisableDevTools. */
-		SLATE_ARGUMENT(bool, DisableDevTools)
 
 		/** Desired size of the web browser viewport. */
 		SLATE_ATTRIBUTE(FVector2D, ViewportSize);

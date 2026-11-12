@@ -62,12 +62,6 @@ public:
 		BrowserPopupFeatures = InPopupFeatures;
 	}
 
-	/** Forces off the DevTools window that CTRL/CMD+SHIFT+I otherwise opens for this browser in non-shipping builds. */
-	void SetDevToolsDisabled(bool bInDevToolsDisabled)
-	{
-		bDevToolsDisabled = bInDevToolsDisabled;
-	}
-
 	// CefClient Interface
 	virtual CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
 	virtual CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
@@ -194,8 +188,7 @@ public:
 
 private:
 
-	/** Opens the DevTools window for this browser, or focuses it if already open. Does nothing in shipping builds. */
-	void ShowDevTools(const CefRefPtr<CefBrowser>& Browser);
+	bool ShowDevTools(const CefRefPtr<CefBrowser>& Browser);
 
 	bool bUseTransparency;
 	bool bAllowAllCookies;
@@ -236,11 +229,6 @@ private:
 
 	/** Whether the warning about an EpicWebHelper that ignores bJSBindingsInMainFrameOnly was logged. */
 	bool bWarnedAboutOldHelper = false;
-
-	bool bDevToolsDisabled = false;
-
-	/** True for the handler of a DevTools browser, whose native window is owned by CEF rather than handed to OnCreateWindow. */
-	bool bIsDevToolsHandler = false;
 
 	// Include the default reference counting implementation.
 	IMPLEMENT_REFCOUNTING(FCEFBrowserHandler);

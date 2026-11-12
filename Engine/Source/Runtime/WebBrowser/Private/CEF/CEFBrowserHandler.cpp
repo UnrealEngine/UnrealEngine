@@ -99,12 +99,6 @@ void FCEFBrowserHandler::OnAfterCreated(CefRefPtr<CefBrowser> Browser)
 {
 	if (Browser->IsPopup())
 	{
-		// DevTools always use a Chrome style window that CEF creates and owns, so there is nothing to host
-		if (bIsDevToolsHandler)
-		{
-			return;
-		}
-
 		TSharedPtr<FCEFWebBrowserWindow> BrowserWindowParent = ParentHandler.get() ? ParentHandler->BrowserWindowPtr.Pin() : nullptr;
 		if (BrowserWindowParent.IsValid() && ParentHandler->OnCreateWindow().IsBound())
 		{
@@ -233,7 +227,6 @@ bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<
 		CefRefPtr<FCEFBrowserHandler> NewHandler(new FCEFBrowserHandler(shouldUseTransparency, true /*InterceptLoadRequests*/));
 		NewHandler->ParentHandler = this;
 		NewHandler->SetPopupFeatures(NewBrowserPopupFeatures);
-		NewHandler->bDevToolsDisabled = bDevToolsDisabled;
 		OutClient = NewHandler;
 
 		// Always use off screen rendering so we can integrate with our windows
@@ -784,38 +777,54 @@ bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
 	return Retval;
 }
 
-void FCEFBrowserHandler::ShowDevTools(const CefRefPtr<CefBrowser>& Browser)
+bool FCEFBrowserHandler::ShowDevTools(const CefRefPtr<CefBrowser>& Browser)
 {
-#if !UE_BUILD_SHIPPING
-	// The DevTools handler only keeps OnAfterCreated from treating the DevTools browser as a regular popup.
-	// CEF focuses the DevTools window instead of creating a new one when it is already open.
-	CefRefPtr<FCEFBrowserHandler> DevToolsHandler(new FCEFBrowserHandler(false /*InUseTransparency*/, true /*InInterceptLoadRequests*/));
-	DevToolsHandler->bIsDevToolsHandler = true;
-	DevToolsHandler->bDevToolsDisabled = true;
+	CefPoint Point;
+	CefString TargetUrl = "chrome-devtools://devtools/devtools.html";
+	CefString TargetFrameName = "devtools";
+	CefPopupFeatures PopupFeatures;
+	CefWindowInfo WindowInfo;
+	CefRefPtr<CefClient> NewClient;
+	CefBrowserSettings BrowserSettings;
+	bool NoJavascriptAccess = false;
 
-	Browser->GetHost()->ShowDevTools(CefWindowInfo(), DevToolsHandler, CefBrowserSettings(), CefPoint());
-#endif
+	PopupFeatures.xSet = false;
+	PopupFeatures.ySet = false;
+	PopupFeatures.heightSet = false;
+	PopupFeatures.widthSet = false;
+	PopupFeatures.isPopup = true;
+
+	// Set max framerate to maximum supported.
+	BrowserSettings.windowless_frame_rate = 60;
+	// Dev Tools look best with a white background color
+	BrowserSettings.background_color = CefColorSetARGB(255, 255, 255, 255);
+
+	// OnBeforePopup already takes care of all the details required to ask the host application to create a new browser window.
+	bool bSuppressWindowCreation = OnBeforePopup(Browser, Browser->GetFocusedFrame(), TargetUrl, TargetFrameName, PopupFeatures, WindowInfo, NewClient, BrowserSettings, &NoJavascriptAccess);
+
+	if (!bSuppressWindowCreation)
+	{
+		Browser->GetHost()->ShowDevTools(WindowInfo, NewClient, BrowserSettings, Point);
+	}
+	return !bSuppressWindowCreation;
 }
 
 bool FCEFBrowserHandler::OnKeyEvent(CefRefPtr<CefBrowser> Browser, const CefKeyEvent& Event, CefEventHandle OsEvent)
 {
-#if !UE_BUILD_SHIPPING
 	// Show dev tools on CMD/CTRL+SHIFT+I
-	if ( !bDevToolsDisabled &&
-		(Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN || Event.type == KEYEVENT_CHAR) &&
+	if ( (Event.type == KEYEVENT_RAWKEYDOWN || Event.type == KEYEVENT_KEYDOWN || Event.type == KEYEVENT_CHAR) &&
 #if PLATFORM_MAC
 		(Event.modifiers == (EVENTFLAG_COMMAND_DOWN | EVENTFLAG_SHIFT_DOWN)) &&
 #else
 		(Event.modifiers == (EVENTFLAG_CONTROL_DOWN | EVENTFLAG_SHIFT_DOWN)) &&
 #endif
 		(Event.windows_key_code == 'I' ||
-		Event.unmodified_character == 'i' || Event.unmodified_character == 'I')
+		Event.unmodified_character == 'i' || Event.unmodified_character == 'I') &&
+		IWebBrowserModule::Get().GetSingleton()->IsDevToolsShortcutEnabled()
 	  )
 	{
-		ShowDevTools(Browser);
-		return true;
+		return ShowDevTools(Browser);
 	}
-#endif
 
 #if PLATFORM_MAC
 	// We need to handle standard Copy/Paste/etc... shortcuts on OS X

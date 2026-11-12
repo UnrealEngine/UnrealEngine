@@ -27,6 +27,8 @@
 #define LEVELEDITOR_MODULE_NAME TEXT("LevelEditor")
 #define CONTENTBROWSER_MODULE_NAME TEXT("ContentBrowser")
 
+//#define ENABLE_BROWSER_DEV_TOOLS
+
 TSharedPtr<FBridgeUIManagerImpl> FBridgeUIManager::Instance;
 UBrowserBinding* FBridgeUIManager::BrowserBinding;
 
@@ -308,6 +310,30 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 	SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
 		.ShowAddressBar(false)
 		.ShowControls(false);
+
+#ifdef ENABLE_BROWSER_DEV_TOOLS
+	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+	Browser->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+	{
+		// Initialize a dialog
+		auto DialogMainWindow = SNew(SWindow)
+			.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+			.ClientSize(FVector2D(700, 700))
+			.SupportsMaximize(true)
+			.SupportsMinimize(true)
+			[
+				SNew(SVerticalBox) +
+				SVerticalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SWebBrowser, NewBrowserWindow.Pin())
+					]
+			];
+		FSlateApplication::Get().AddWindow(DialogMainWindow);
+		return true;
+	});
+#endif
 
 	// by handling these keys, keys that were swallowed as Char events won't come out as unhandled KwyDown/Up events
 	// that then go to the editor and change editor state (these arent needed if the function that calls these callbacks

@@ -105,6 +105,16 @@ public:
 
 	virtual bool UnregisterSchemeHandlerFactory(IWebBrowserSchemeHandlerFactory* WebBrowserSchemeHandlerFactory) override;
 
+	virtual bool IsDevToolsShortcutEnabled() override
+	{
+		return bDevToolsShortcutEnabled;
+	}
+
+	virtual void SetDevToolsShortcutEnabled(bool Value) override
+	{
+		bDevToolsShortcutEnabled = Value;
+	}
+
 	virtual void SetJSBindingToLoweringEnabled(bool bEnabled) override
 	{
 		bJSBindingsToLoweringEnabled = bEnabled;
@@ -197,6 +207,8 @@ private:
 
 	/** Application part of user agent string passed to HTTP requests*/
 	FString UserAgentApplication;
+
+	bool bDevToolsShortcutEnabled;
 
 	bool bJSBindingsToLoweringEnabled;
 
