@@ -392,6 +392,9 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 
 			//Set this up here so we know that it's parent sources have also been added so we record in the correct space
 			FAnimationRecordingSettings RecordingSettings;
+			// The take records into a brand new anim sequence, so there is nothing to undo. Transacting would also hold one editor
+			// transaction open for the whole take, capturing every object edited meanwhile and serializing all of it when the take stops.
+			RecordingSettings.bTransactRecording = false;
 			RecordingSettings.SampleFrameRate = SampleRate;
 			RecordingSettings.InterpMode = AnimSettings->InterpMode;
 			RecordingSettings.TangentMode = AnimSettings->TangentMode;

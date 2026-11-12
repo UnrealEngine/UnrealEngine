@@ -71,6 +71,9 @@
 #include "Editor/Transactor.h"
 #include "Editor/TransBuffer.h"
 #include "Misc/ITransaction.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "STakeRecorderPanel"
 
@@ -796,7 +799,7 @@ void STakeRecorderPanel::OnTakePresetSettingsChanged()
 	}
 }
 
-void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const
+void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext)
 {
 	UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
 	if (!Transactor)
@@ -808,13 +811,30 @@ void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& Transaction
 	const FTransaction* Transaction = Transactor->GetTransaction(Index);
 	const bool bAffectsSettings = Transaction && Transaction->ContainsObject(UTakePresetSettings::Get());
 
+	// Importing a take preset, clearing the pending take or reverting changes creates a new level sequence inside the transaction. Undo marks that
+	// level sequence as garbage and restores the previous one, but both have the same path name, so UTakePreset::PostTransacted does not see a change
+	// and OnLevelSequenceChanged is not called. Sequencer would then still be showing the garbage level sequence when it handles PostUndo, and crash.
+	// Only applies when sequencer is currently showing the pending take, i.e. not when reviewing a recording, recording into another sequence or when
+	// the pending take is not open, so that the reopen on the next tick does not replace another sequence the user has opened in the sequencer tab.
+	const UTakePreset* TransientPreset = TakeRecorderSubsystem.IsValid() ? TakeRecorderSubsystem->GetTransientPreset() : nullptr;
+	const bool bAffectsPendingTake = Transaction
+		&& TransientPreset
+		&& Transaction->ContainsObject(TransientPreset)
+		&& GetLevelSequence() == TransientPreset->GetLevelSequence()
+		&& SequencerPanel->IsOpen();
+
 	// Sequencer does not deal well with the underlying ULevelSequence class changing, i.e. when UTakePresetSettings::RecordTargetClass is changed.
 	// Checks & ensures fly. After undo / redo, it seems like FSharedPlaybackState::WeakRootSequence is not transacted properly.
 	// The proper fix would be to find out why that happens. However, right now it's easier to reinitialize sequencer by closing the tab and
-	// reopening it post undo in OnTakePresetSettingsChanged.
-	if (bAffectsSettings)
+	// reopening it post undo in OnTakePresetSettingsChanged, or on the next tick if the pending take is affected.
+	if (bAffectsSettings || bAffectsPendingTake)
 	{
 		SequencerPanel->Close();
+	}
+
+	if (bAffectsPendingTake)
+	{
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &STakeRecorderPanel::RefreshPanel));
 	}
 }
 
