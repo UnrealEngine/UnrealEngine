@@ -30,6 +30,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogVerseIoGraph, Log, All);
 namespace UE::Verse::IoStore
 {
 
+using namespace UE::VersePackage;
+	
 namespace
 {
 
@@ -58,10 +60,91 @@ FPackageId RegisterDefinition(
 	return Id;
 }
 
-/** Adds an IO node for each of one Verse package's asset-usage nodes. */
-void AddPackageNodes(FGraph& IoGraph, FName VersePackageName, const UE::VersePackage::IAssetUsageGraph& UsageGraph)
+/**
+ * Whether IO Store loses nothing by leaving the node out unless a kept node references it:
+ * - package-private
+ * - has no soft-object paths nor imports
+ */
+bool IsCullable(const IAssetUsageGraph& UsageGraph, FAssetUsageNodeIndex Node)
+{
+	if (!UsageGraph.IsPackagePrivate(Node) || !UsageGraph.GetImports(Node).IsEmpty())
+	{
+		return false;
+	}
+	for (const FSoftObjectPathIndex Asset : UsageGraph.GetAssets(Node))
+	{
+		if (!UsageGraph.GetSoftObjectPath(Asset).GetLongPackageFName().IsNone())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/** Only for the log line. */
+struct FCullCounts
+{
+	/** Nodes that IsCullable. */
+	int32 NumCullable = 0;
+
+	/** Cullable nodes that no kept node references, directly or through other culled ones. */
+	int32 NumCulled = 0;
+};
+
+/**
+ * Decides which of one Verse package's asset-usage nodes IO Store needs.  Returns a bit per node, set for the ones to
+ * keep: every node that is not IsCullable, and every node one of those calls, transitively.  A cullable node that only
+ * calls itself, or a cycle of them, is culled: only a reference from a kept node keeps one.
+ */
+TIndexedBitArray<FAssetUsageNodeIndex> CullUnreferencedNodes(
+	const IAssetUsageGraph& UsageGraph,
+	FCullCounts& InOutCounts)
+{
+	const int32 NumNodes = UsageGraph.NumNodes();
+
+	TIndexedBitArray<FAssetUsageNodeIndex> Kept(false, NumNodes);
+	TArray<FAssetUsageNodeIndex> Frontier;
+	for (const FAssetUsageNodeIndex Node : UsageGraph.GetNodeIndices())
+	{
+		if (!IsCullable(UsageGraph, Node))
+		{
+			Kept[Node] = true;
+			Frontier.Add(Node);
+		}
+	}
+	InOutCounts.NumCullable += NumNodes - Frontier.Num();
+
+	while (!Frontier.IsEmpty())
+	{
+		for (const FAssetUsageNodeIndex Callee : UsageGraph.GetCalls(Frontier.Pop(EAllowShrinking::No)))
+		{
+			FBitReference IsKept = Kept[Callee];
+			if (!IsKept)
+			{
+				IsKept = true;
+				Frontier.Add(Callee);
+			}
+		}
+	}
+	InOutCounts.NumCulled += NumNodes - Kept.CountSetBits();
+
+	return Kept;
+}
+
+/**
+ * Adds an IO node for each of one Verse package's asset-usage nodes whose bit is set in Kept.  A kept node must only
+ * call kept nodes (CullUnreferencedNodes guarantees it), so that no edge names a node that is left out and no such
+ * definition enters DebugPaths.
+ */
+void AddPackageNodes(
+	FGraph& IoGraph,
+	FName VersePackageName,
+	const IAssetUsageGraph& UsageGraph,
+	const TIndexedBitArray<FAssetUsageNodeIndex>& Kept)
 {
 	using namespace UE::VersePackage;
+
+	check(Kept.Num() == UsageGraph.NumNodes());
 
 	// Nodes/calls and imports both become addressed by ref-only package IDs tokenized from the same pool.
 	TIndexedArray<FAssetUsageNodeIndex, FPackageId> NodeIds(UsageGraph.NumNodes());
@@ -86,8 +169,8 @@ void AddPackageNodes(FGraph& IoGraph, FName VersePackageName, const UE::VersePac
 		return Id;
 	};
 
-	IoGraph.Nodes.Reserve(IoGraph.Nodes.Num() + UsageGraph.NumNodes());
-	for (const FAssetUsageNodeIndex Node : UsageGraph.GetNodeIndices())
+	IoGraph.Nodes.Reserve(IoGraph.Nodes.Num() + Kept.CountSetBits());
+	for (const FAssetUsageNodeIndex Node : Kept.GetSetIndices())
 	{
 		const TConstArrayView<FAssetUsageNodeIndex> Calls = UsageGraph.GetCalls(Node);
 		const TConstArrayView<FAssetUsageImportIndex> Imports = UsageGraph.GetImports(Node);
@@ -139,6 +222,7 @@ bool BuildGraphForPlugin(const FString& DLCPluginName, FGraph& OutManifest, int3
 	};
 
 	FGraph Manifest;
+	FCullCounts CullCounts;
 
 	// What became of each package, so that an empty graph can be diagnosed from a shipped cook log.
 	TStringBuilder<256> PackageOutcomes;
@@ -174,8 +258,13 @@ bool BuildGraphForPlugin(const FString& DLCPluginName, FGraph& OutManifest, int3
 		UE_LOGF(LogVerseIoGraph, Verbose, "Verse package '%ls': asset graph has %d definition(s)",
 			*VersePackageName.ToString(), AssetUsage->NumNodes());
 
-		AddPackageNodes(Manifest, VersePackageName, *AssetUsage);
+		AddPackageNodes(Manifest, VersePackageName, *AssetUsage, CullUnreferencedNodes(*AssetUsage, CullCounts));
 	}
+
+	UE_LOGF(LogVerseIoGraph, Log,
+		"Culled %d unreferenced definition(s) from the Verse reference graph for plugin '%ls' (of %d package-private "
+		"one(s) naming no asset or import).",
+		CullCounts.NumCulled, *DLCPluginName, CullCounts.NumCullable);
 
 	// No sorting here: FGraph::Save writes in a canonical order whatever order the compiler handed things over in.
 	OutNumEdges = 0;

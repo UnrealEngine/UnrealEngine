@@ -180,6 +180,11 @@ public:
 		return Bits.Num();
 	}
 
+	int32 CountSetBits() const
+	{
+		return Bits.CountSetBits();
+	}
+
 	FBitReference operator[](IndexType Index)
 	{
 		return Bits[Index.AsInteger()];
@@ -188,6 +193,67 @@ public:
 	bool operator[](IndexType Index) const
 	{
 		return Bits[Index.AsInteger()];
+	}
+
+	/** The indices whose bits are set, ascending: for (FAssetUsageNodeIndex TrueIndex : TrueAndFalseBits.GetSetIndices()). */
+	class FSetIndices
+	{
+	public:
+		struct FEnd
+		{
+		};
+
+		class FIterator
+		{
+		public:
+			explicit FIterator(const TBitArray<>& Bits)
+				: It(Bits)
+			{
+			}
+
+			IndexType operator*() const
+			{
+				return IndexType(It.GetIndex());
+			}
+
+			FIterator& operator++()
+			{
+				++It;
+				return *this;
+			}
+
+			bool operator!=(FEnd) const
+			{
+				return static_cast<bool>(It);
+			}
+
+		private:
+			TConstSetBitIterator<> It;
+		};
+
+		explicit FSetIndices(const TBitArray<>& InBits)
+			: Bits(InBits)
+		{
+		}
+
+		FIterator begin() const
+		{
+			return FIterator(Bits);
+		}
+
+		FEnd end() const
+		{
+			return FEnd();
+		}
+
+	private:
+		const TBitArray<>& Bits;
+	};
+
+	/** Not to be held across a change in the number of bits. */
+	FSetIndices GetSetIndices() const
+	{
+		return FSetIndices(Bits);
 	}
 
 private:
