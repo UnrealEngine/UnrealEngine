@@ -5,29 +5,24 @@
 
 UE_DISABLE_OPTIMIZATION_SHIP
  
-static void AggregateAttributes(TArray<FAnalyticsEventAttribute>& AggregatedAttibutes, const TArray<FAnalyticsEventAttribute>& Attributes)
+static void MergeAttributes(TArray<FAnalyticsEventAttribute>& OutAttributes, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	// Aggregates all attributes
 	for (const FAnalyticsEventAttribute& Attribute : Attributes)
 	{
-		bool AttributeWasFound = false;
+		bool AttributeExists = false;
 
-		for (FAnalyticsEventAttribute& AggregatedAttribute : AggregatedAttibutes)
+		for (const FAnalyticsEventAttribute& ExistingAttribute : OutAttributes)
 		{
-			if (Attribute.GetName() == AggregatedAttribute.GetName())
+			if (Attribute.GetName() == ExistingAttribute.GetName())
 			{
-				AggregatedAttribute += Attribute;
-
-				// If we already have this attribute then great no more to do for this attribute
-				AttributeWasFound = true;
+				AttributeExists = true;
 				break;
 			}
 		}
 
-		if (AttributeWasFound == false)
+		if (!AttributeExists)
 		{
-			// No matching attribute so append
-			AggregatedAttibutes.Add(Attribute);
+			OutAttributes.Add(Attribute);
 		}
 	}
 }
@@ -110,7 +105,7 @@ void FAnalyticsSpan::End(const TArray<FAnalyticsEventAttribute>& AdditionalAttri
 
 void FAnalyticsSpan::AddAttributes(const TArray<FAnalyticsEventAttribute>& AdditionalAttributes)
 {
-	AggregateAttributes(Attributes, AdditionalAttributes);
+	MergeAttributes(Attributes, AdditionalAttributes);
 }
 
 void FAnalyticsSpan::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& AdditionalAttributes)
@@ -118,7 +113,7 @@ void FAnalyticsSpan::RecordEvent(const FString& EventName, const TArray<FAnalyti
 	if (AnalyticsProvider.IsValid())
 	{
 		TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
-		AggregateAttributes(EventAttributes, AdditionalAttributes);
+		MergeAttributes(EventAttributes, AdditionalAttributes);
 		AnalyticsProvider->RecordEvent(EventName, EventAttributes);
 	}
 }

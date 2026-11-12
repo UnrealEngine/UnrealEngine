@@ -195,30 +195,25 @@ bool FAnalyticsFlowTracker::EndSubFlow(const FName& SubFlowName, bool bSuccess, 
 	return false;
 }
 
-static void AggregateAttributes(TArray<FAnalyticsEventAttribute>& AggregatedAttibutes, const TArray<FAnalyticsEventAttribute>& Attributes)
+static void MergeAttributes(TArray<FAnalyticsEventAttribute>& OutAttributes, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-	// Aggregates all attributes
 	for (const FAnalyticsEventAttribute& Attribute : Attributes)
 	{
-		bool AttributeWasFound=false;
+		bool AttributeExists = false;
 
-		for (FAnalyticsEventAttribute& AggregatedAttribute : AggregatedAttibutes )
+		for (const FAnalyticsEventAttribute& ExistingAttribute : OutAttributes)
 		{
-			if (Attribute.GetName() == AggregatedAttribute.GetName())
+			if (Attribute.GetName() == ExistingAttribute.GetName())
 			{
-				AggregatedAttribute += Attribute;
-				
-				// If we already have this attribute then great no more to do for this attribute
-				AttributeWasFound = true;
+				AttributeExists = true;
 				break;
 			}
 		}
 
-		if (AttributeWasFound == false)
+		if (!AttributeExists)
 		{
-			// No matching attribute so append
-			AggregatedAttibutes.Add(Attribute);
-		}	
+			OutAttributes.Add(Attribute);
+		}
 	}
 }
 
@@ -284,8 +279,8 @@ bool FAnalyticsFlowTracker::EndFlowInternal(const FGuid& FlowGuid, bool bSuccess
 
 		if (ensureMsgf(SubFlowData, TEXT("SubFlow does not exist.")))
 		{
-			// Aggregate the additional attributes from the sub flows
-			AggregateAttributes(EventAttributes, SubFlowData->AdditionalEventAttributes);
+			// Merge the additional attributes from the sub flows
+			MergeAttributes(EventAttributes, SubFlowData->AdditionalEventAttributes);
 			TotalTimeInSeconds += SubFlowData->TimeInSeconds;
 		}
 	}
