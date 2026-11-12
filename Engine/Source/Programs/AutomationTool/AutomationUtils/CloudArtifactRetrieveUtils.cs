@@ -112,6 +112,9 @@ public sealed record CloudArtifactRetrieveOptions
 
 	/// <summary>Build parts to download; "*" downloads all of them. Null downloads the default part.</summary>
 	public IReadOnlyCollection<string>? BuildParts { get; init; }
+
+	/// <summary>Build parts to download when the build has them, in addition to the build parts defined in the BuildParts variable. Unlike BuildParts, a part listed here that the build does not contain is skipped rather than failing the download.</summary>
+	public IReadOnlyCollection<string> OptionalBuildParts { get; init; } = [];
 }
 
 /// <summary>
@@ -364,6 +367,19 @@ public static class CloudArtifactRetrieveUtils
 			traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-download-{artifact}.utrace");
 		}
 
+		IReadOnlyCollection<string>? buildParts = options.BuildParts;
+		if (options.OptionalBuildParts.Count > 0 && !(buildParts?.Contains("*") ?? false))
+		{
+			BuildContents contents = await cloudStorage.ListBuildContentsAsync(foundBuild.BucketId, foundBuild.BuildId, ICloudStorage.AllBuildPartsFilter, optionsOverride: optionsOverride);
+			List<string> presentParts = options.OptionalBuildParts.Where(part => contents.Parts.Keys.Any(name => String.Equals(name, part, StringComparison.OrdinalIgnoreCase))).ToList();
+			List<string> absentParts = options.OptionalBuildParts.Except(presentParts).ToList();
+			Logger.LogInformation("Optional build parts: {Present} present, {Absent} not in this build (or not readable by this caller)", presentParts.Count > 0 ? String.Join(", ", presentParts) : "none", absentParts.Count > 0 ? String.Join(", ", absentParts) : "none");
+			if (presentParts.Count > 0)
+			{
+				buildParts = [.. (buildParts == null || buildParts.Count == 0) ? ["default"] : buildParts, .. presentParts];
+			}
+		}
+
 		Logger.LogInformation("Downloading artifact {BuildId} from bucket {BucketId}", foundBuild.BuildId, foundBuild.BucketId);
 		await cloudStorage.DownloadBuildAsync(foundBuild.BucketId, foundBuild.BuildId, outputDir, includeFilter, excludeFilter, new CloudBuildDownloadOptions
 			{
@@ -375,7 +391,7 @@ public static class CloudArtifactRetrieveUtils
 				TraceFile = traceFile,
 				Append = options.Append,
 				Clean = options.Clean,
-				IncludedBuildParts = options.BuildParts,
+				IncludedBuildParts = buildParts,
 		}, optionsOverride: optionsOverride);
 	}
 }

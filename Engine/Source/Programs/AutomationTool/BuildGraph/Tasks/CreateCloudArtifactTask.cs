@@ -206,6 +206,12 @@ namespace AutomationTool.Tasks
 		public string AdditionalBuildParts { get; set; } = null!;
 
 		/// <summary>
+		/// Names of additional build parts that may resolve to no files, separated by semicolons. Such a part is left out of the artifact with a warning; any other part with no files fails the artifact.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? EmptyBuildPartsAllowed { get; set; }
+
+		/// <summary>
 		/// Override the path for the file that contains the cloud build url in Engine/Saved, default cloud-build-url.txt
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -598,18 +604,38 @@ namespace AutomationTool.Tasks
 						}
 						if(!String.IsNullOrEmpty(_parameters.AdditionalBuildParts))
 						{
+							HashSet<string> emptyBuildPartsAllowed = new(SplitDelimitedList(_parameters.EmptyBuildPartsAllowed ?? String.Empty), StringComparer.OrdinalIgnoreCase);
 							foreach(string combinedBuildPart in SplitDelimitedList(_parameters.AdditionalBuildParts))
 							{								
-								string[] separatedBuildPart = combinedBuildPart.Split('=',StringSplitOptions.RemoveEmptyEntries);
+								string[] separatedBuildPart = combinedBuildPart.Split('=', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 								if(separatedBuildPart.Length==2)
 								{
-									Logger.LogInformation("Writing {BuildPartName} part", separatedBuildPart[0]);
-									writer.WriteObjectStart(separatedBuildPart[0]);
+									// A tag nothing in this node has written or referenced is a mistake in the script: ResolveFilespec would read it as
+									// an empty set. The check cannot tell a tag written with no files from one only referenced so far (an Except, a
+									// declared output), so either is a part with nothing in it, left out when the script allows that part to be
+									// empty; otherwise WriteFilesArray fails the artifact on the empty list, as it always has.
+									foreach (string tagName in FindTagNamesFromFilespec(separatedBuildPart[1]))
 									{
-										writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
-										WriteFilesArray(separatedBuildPart[1]);
+										if (!tagNameToFileSet.ContainsKey(tagName))
+										{
+											throw new AutomationException($"Build part {separatedBuildPart[0]} reads tag {tagName}, which no task has written");
+										}
 									}
-									writer.WriteObjectEnd();
+									List<FileReference> files = ResolveFilespec(baseDir, separatedBuildPart[1], tagNameToFileSet).ToList();
+									if (files.Count != 0 || !emptyBuildPartsAllowed.Contains(separatedBuildPart[0]))
+									{
+										Logger.LogInformation("Writing {BuildPartName} part", separatedBuildPart[0]);
+										writer.WriteObjectStart(separatedBuildPart[0]);
+										{
+											writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+											WriteFilesArray(separatedBuildPart[1]);
+										}
+										writer.WriteObjectEnd();
+									}
+									else
+									{
+										Logger.LogWarning("No files for the {BuildPartName} part; the artifact is written without it", separatedBuildPart[0]);
+									}
 								}
 								else
 								{
@@ -794,7 +820,21 @@ namespace AutomationTool.Tasks
 
 		/// <inheritdoc/>
 		public override IEnumerable<string> FindConsumedTagNames()
-			=> FindTagNamesFromFilespec(_parameters.Files);
+		{
+			IEnumerable<string> tagNames = FindTagNamesFromFilespec(_parameters.Files);
+			if (!String.IsNullOrEmpty(_parameters.AdditionalBuildParts))
+			{
+				foreach (string combinedBuildPart in SplitDelimitedList(_parameters.AdditionalBuildParts))
+				{
+					string[] separatedBuildPart = combinedBuildPart.Split('=', StringSplitOptions.RemoveEmptyEntries);
+					if (separatedBuildPart.Length == 2)
+					{
+						tagNames = tagNames.Concat(FindTagNamesFromFilespec(separatedBuildPart[1]));
+					}
+				}
+			}
+			return tagNames;
+		}
 
 		/// <inheritdoc/>
 		public override IEnumerable<string> FindProducedTagNames()

@@ -173,6 +173,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string? BuildParts { get; set; } = null;
+
+		/// <summary>
+		/// Optional semicolon separated list of build parts to download when the build has them, in addition to the build parts defined in the BuildParts parameter. Unlike BuildParts, a part listed here that the build does not contain is skipped rather than failing the download.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string? OptionalBuildParts { get; set; } = null;
 	}
 
 	/// <summary>
@@ -239,6 +245,7 @@ namespace AutomationTool.Tasks
 				Append = _parameters.Append,
 				Clean = _parameters.Clean,
 				BuildParts = _parameters.BuildParts != null ? SplitDelimitedList(_parameters.BuildParts) : null,
+				OptionalBuildParts = SplitDelimitedList(_parameters.OptionalBuildParts ?? String.Empty),
 			});
 		}
 
