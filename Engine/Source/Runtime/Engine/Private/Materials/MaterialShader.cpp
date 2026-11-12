@@ -452,7 +452,7 @@ namespace UE::MaterialInterface::Private
 
 // DDC Key for Material structs saved in incremental cook artifacts, bump when changing related classes which
 // can be loaded/saved to CompactBinary
-#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("B1634339-878C-491F-96B1-445413D0F448")
+#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("C5ABF32F-C64F-453B-AD7E-A5B2FD9FD64E")
 
 TMap<EShaderPlatform, FBlake3Hash> GShaderMapPlatformHashes;
 FRWLock GShaderMapPlatformHashesLock;

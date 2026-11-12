@@ -7315,6 +7315,54 @@ void UMaterialInstance::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FC
 				}
 			}
 		}
+
+		// A static permutation compiles its own shader map. Declare directly every package the shader map depends on.
+		// Each material in the parent chain, and the functions and parameter collections it uses.
+		if (bHasStaticPermutationResource)
+		{
+			UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+			TArray<FName, TInlineAllocator<16>> DependencyPackages;
+			auto AddPackageOf = [&OwnPackageName, &DependencyPackages](const UObject* Object)
+			{
+				if (Object)
+				{
+					const FName PackageName = Object->GetPackage()->GetFName();
+					if (PackageName != OwnPackageName)
+					{
+						DependencyPackages.AddUnique(PackageName);
+					}
+				}
+			};
+
+			TSet<const UMaterialInterface*, DefaultKeyFuncs<const UMaterialInterface*>, TInlineSetAllocator<8>> VisitedAncestors;
+			for (const UMaterialInterface* Ancestor = EffectiveParent; Ancestor;)
+			{
+				bool bAlreadyVisited = false;
+				VisitedAncestors.Add(Ancestor, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					break;
+				}
+				AddPackageOf(Ancestor);
+				const UMaterialInstance* AncestorInstance = Cast<UMaterialInstance>(Ancestor);
+				Ancestor = AncestorInstance ? AncestorInstance->Parent.Get() : nullptr;
+			}
+
+			const FMaterialCachedExpressionData& ExpressionData = GetCachedExpressionData();
+			for (const FMaterialFunctionInfo& Info : ExpressionData.FunctionInfos)
+			{
+				AddPackageOf(Info.Function);
+			}
+			for (const FMaterialParameterCollectionInfo& Info : ExpressionData.ParameterCollectionInfos)
+			{
+				AddPackageOf(Info.ParameterCollection);
+			}
+
+			for (FName DependencyPackage : DependencyPackages)
+			{
+				CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Package(DependencyPackage));
+			}
+		}
 	}
 }
 #endif
