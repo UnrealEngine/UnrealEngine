@@ -252,6 +252,10 @@ public:
 	virtual void AddFailedPackage(const UPackage* InFailedPackage) = 0;
 
 	virtual void AddWritablePackage(const UPackage* InWritablePackage) = 0;
+
+	virtual void AddSavedPackageFile(const FString& InSavedPackageFile) = 0;
+
+	virtual void AddDeletedPackageFile(const FString& InDeletedPackageFile) = 0;
 };
 
 // An implementation of IScopedSaveOutput that just writes to GLog.
@@ -277,6 +281,14 @@ public:
 	}
 
 	void AddWritablePackage(const UPackage* InWritablePackage) override
+	{
+	}
+
+	void AddSavedPackageFile(const FString& InSavedPackageFile) override
+	{
+	}
+
+	void AddDeletedPackageFile(const FString& InDeletedPackageFile) override
 	{
 	}
 
@@ -374,12 +386,34 @@ public:
 		WritablePackages.Add(InWritablePackage);
 	}
 
+	void AddSavedPackageFile(const FString& InSavedPackageFile) override
+	{
+		SavedPackageFiles.Add(InSavedPackageFile);
+	}
+
+	void AddDeletedPackageFile(const FString& InDeletedPackageFile) override
+	{
+		DeletedPackageFiles.Add(InDeletedPackageFile);
+	}
+
+	const TSet<FString>& GetSavedPackageFiles() const
+	{
+		return SavedPackageFiles;
+	}
+
+	const TSet<FString>& GetDeletedPackageFiles() const
+	{
+		return DeletedPackageFiles;
+	}
+
 private:
 	const bool bUseDialog;
 	TArray<TSharedRef<FTokenizedMessage>> Messages;
 	FSaveErrorOutputDevice OutputDevice;
 	TArray<const UPackage*> FailedPackages;
 	TArray<const UPackage*> WritablePackages;
+	TSet<FString> SavedPackageFiles;
+	TSet<FString> DeletedPackageFiles;
 };
 
 namespace FileDialogHelpers
@@ -3806,12 +3840,11 @@ static void PrepareSavePackages(const TArray<UPackage*>& PackagesToSave)
  * @param PackageToSave					The package to save.
  * @param bUseDialog					If true, use the normal behavior.
  *										If false, do not prompt message dialog. If it can't save the package, skip it. If the package is a map and the name is not valid, skip it.
- * @param OutPackageLocallyWritable		Set to true if the provided package was locally writable but not under source control (of if source control is disabled).
  * @param SaveOutput					Object used to consolidate save output to present to the user.
  * @return	InternalSavePackageResult::Success if package saving was a success
 			InternalSavePackageResult::Continue if the package saving failed and the user doesn't want to retry
 			InternalSavePackageResult::Cancel if the user wants to cancel everything
-			InternalSavePackageResult::Error if an error occurred. Check OutFailureReason
+			InternalSavePackageResult::Error if an error occurred. Check SaveOutput for the reason
  */
 static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bool bUseDialog, IScopedSaveOutput& SaveOutput)
 {
@@ -3823,9 +3856,16 @@ static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bo
 	// correctly set this value later
 	bool bPackageLocallyWritable = true;
 
+	// Place where we should save the file, including the filename
+	FString FinalPackageSavePath;
+
 	ON_SCOPE_EXIT
 	{
-		if (ReturnCode == InternalSavePackageResult::Continue || ReturnCode == InternalSavePackageResult::Error)
+		if (ReturnCode == InternalSavePackageResult::Success)
+		{
+			SaveOutput.AddSavedPackageFile(FPaths::ConvertRelativePathToFull(FinalPackageSavePath));
+		}
+		else if (ReturnCode == InternalSavePackageResult::Continue || ReturnCode == InternalSavePackageResult::Error)
 		{
 			SaveOutput.AddFailedPackage(PackageToSave);
 		}
@@ -3844,8 +3884,6 @@ static InternalSavePackageResult InternalSavePackage(UPackage* PackageToSave, bo
 	// The name of the package
 	const FString PackageName = PackageToSave->GetName();
 
-	// Place were we should save the file, including the filename
-	FString FinalPackageSavePath;
 	// Just the filename
 	FString FinalPackageFilename;
 
@@ -4168,6 +4206,37 @@ static void InternalNotifyNoPackagesSaved()
 	FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 }
 
+static void InternalCleanupAfterSuccessfulDelete(const TArray<UPackage*>& PackagesToClean, IScopedSaveOutput& SaveOutput)
+{
+	// Gather the filenames first, the packages may be unloaded by the cleanup
+	TArray<FString> PackageFilenames;
+	PackageFilenames.Reserve(PackagesToClean.Num());
+	for (const UPackage* Package : PackagesToClean)
+	{
+		// Match the file ObjectTools::CleanupAfterSuccessfulDelete deletes, or the loaded file when it's already gone from disk
+		FString PackageFilename;
+		if (FPackageName::DoesPackageExist(Package->GetName(), &PackageFilename))
+		{
+			PackageFilenames.Add(FPaths::ConvertRelativePathToFull(PackageFilename));
+		}
+		else if (!Package->GetLoadedPath().IsEmpty())
+		{
+			PackageFilenames.Add(FPaths::ConvertRelativePathToFull(Package->GetLoadedPath().GetLocalFullPath()));
+		}
+	}
+
+	ObjectTools::CleanupAfterSuccessfulDelete(PackagesToClean, true);
+
+	// Only report the files that are actually gone, the cleanup skips packages that are still referenced
+	// This includes files already deleted on disk that CheckoutPackages marked for delete in revision control
+	for (const FString& PackageFilename : PackageFilenames)
+	{
+		if (!FPaths::FileExists(PackageFilename))
+		{
+			SaveOutput.AddDeletedPackageFile(PackageFilename);
+		}
+	}
+}
 
 /*
  * @param PackageToSave					The package to save.
@@ -4247,7 +4316,7 @@ static bool InternalSavePackagesFast(const TArray<UPackage*>& PackagesToSave, bo
 	// Cleanup packages before saving packages in case we are saving worlds with external packages we could end up with packages being cleaned up by a world package save (that are in our PackagesToClean list)
 	if (PackagesToClean.Num() > 0)
 	{
-		ObjectTools::CleanupAfterSuccessfulDelete(PackagesToClean, true);
+		InternalCleanupAfterSuccessfulDelete(PackagesToClean, SaveOutput);
 	}
 
 	PrepareSavePackages(FinalPackagesToSave);
@@ -4639,7 +4708,7 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
 		// Cleanup packages before saving packages in case we are saving worlds with external packages we could end up with packages being cleaned up by a world package save
 		if (PackagesToClean.Num() > 0)
 		{
-			ObjectTools::CleanupAfterSuccessfulDelete(PackagesToClean, true);
+			InternalCleanupAfterSuccessfulDelete(PackagesToClean, SaveOutput);
 			SlowTask.EnterProgressFrame(static_cast<float>(PackagesToClean.Num()));
 		}
 
@@ -4723,6 +4792,19 @@ FEditorFileUtils::EPromptReturnCode InternalPromptForCheckoutAndSave(const TArra
  */
 FEditorFileUtils::EPromptReturnCode FEditorFileUtils::PromptForCheckoutAndSave(const TArray<UPackage*>& InPackages, FPromptForCheckoutAndSaveParams& InOutParams)
 {
+	if (InOutParams.OutFailedPackages)
+	{
+		InOutParams.OutFailedPackages->Reset();
+	}
+	if (InOutParams.OutSavedPackageFiles)
+	{
+		InOutParams.OutSavedPackageFiles->Reset();
+	}
+	if (InOutParams.OutDeletedPackageFiles)
+	{
+		InOutParams.OutDeletedPackageFiles->Reset();
+	}
+
 	// Check for re-entrance into this function
 	if ( bIsPromptingForCheckoutAndSave )
 	{
@@ -5021,6 +5103,16 @@ FEditorFileUtils::EPromptReturnCode FEditorFileUtils::PromptForCheckoutAndSave(c
 				constexpr bool bUseDialog = true;
 				FScopedSaveOutput SaveOutput(bUseDialog);
 				ReturnResponse = InternalPromptForCheckoutAndSave(FinalSaveList, bUseDialog, SaveOutput, FailedPackages);
+
+				// Report the files saved or deleted, including the ones of packages saved along with the given packages (eg: external packages)
+				if (InOutParams.OutSavedPackageFiles)
+				{
+					*InOutParams.OutSavedPackageFiles = SaveOutput.GetSavedPackageFiles().Array();
+				}
+				if (InOutParams.OutDeletedPackageFiles)
+				{
+					*InOutParams.OutDeletedPackageFiles = SaveOutput.GetDeletedPackageFiles().Array();
+				}
 			}
 
 			// Set the failure array to have the same contents as the local one.

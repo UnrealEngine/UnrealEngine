@@ -519,14 +519,16 @@ public:
 			  Message(NSLOCTEXT("PackagesDialogModule", "PackagesDialogMessage", "Select Content to Save"))
 		{}
 
-		bool bCheckDirty = false;                       /** If true, only packages that are dirty in PackagesToSave will be saved	*/
-		bool bPromptToSave = false;                     /** If true the user will be prompted with a list of packages to save, otherwise all passed in packages are saved */
-		bool bAlreadyCheckedOut = false;                /** If true, the user will not be prompted with the source control dialog */
-		bool bCanBeDeclined = true;                     /** If true, offer a "Don't Save" option in addition to "Cancel", which will not result in a cancellation return code. */
-		bool bIsExplicitSave = false;                   /** If true, marks the save as explicit. Explicit saves are triggered by user facing actions such as Save As, or ctrl + s*/
-		FText Title;                                    /** If bPromptToSave true provides a dialog title */
-		FText Message;                                  /** If bPromptToSave true provides a dialog message */
-		TArray<UPackage*>* OutFailedPackages = nullptr; /** [out] If specified, will be filled in with all of the packages that failed to save successfully */
+		bool bCheckDirty = false;                          /** If true, only packages that are dirty in PackagesToSave will be saved	*/
+		bool bPromptToSave = false;                        /** If true the user will be prompted with a list of packages to save, otherwise all passed in packages are saved */
+		bool bAlreadyCheckedOut = false;                   /** If true, the user will not be prompted with the source control dialog */
+		bool bCanBeDeclined = true;                        /** If true, offer a "Don't Save" option in addition to "Cancel", which will not result in a cancellation return code. */
+		bool bIsExplicitSave = false;                      /** If true, marks the save as explicit. Explicit saves are triggered by user facing actions such as Save As, or ctrl + s*/
+		FText Title;                                       /** If bPromptToSave true provides a dialog title */
+		FText Message;                                     /** If bPromptToSave true provides a dialog message */
+		TArray<UPackage*>* OutFailedPackages = nullptr;    /** [out] If specified, will be filled in with all of the packages that failed to save successfully */
+		TArray<FString>* OutSavedPackageFiles = nullptr;   /** [out] If specified, will be filled in with the files of all saved packages, including the ones saved along with PackagesToSave (eg: external packages) */
+		TArray<FString>* OutDeletedPackageFiles = nullptr; /** [out] If specified, will be filled in with the files of all empty packages that got deleted instead of saved, including the ones deleted along with PackagesToSave (eg: external packages) */
 	};
 
 	/**
