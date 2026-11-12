@@ -1432,6 +1432,8 @@ private:
 
 	/** Waits for the AssetRegistry to complete so that we know any missing assets are missing on disk */
 	void BlockOnAssetRegistry(TConstArrayView<FString> CommandlinePackages);
+	/** Waits for initial loading to complete so we can identify which packages are startup packages. */
+	void BlockOnStartupPackages();
 
 	/** Construct or refresh-for-filechanges the platform-specific asset registry for the given platforms */
 	void RefreshPlatformAssetRegistries(const TArrayView<const ITargetPlatform* const>& TargetPlatforms);

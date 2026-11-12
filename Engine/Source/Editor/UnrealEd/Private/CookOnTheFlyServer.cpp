@@ -5892,9 +5892,9 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	PollNextTimeIdleSeconds = MAX_flt;
 
 	CurrentAsyncCacheForType = MaxAsyncCacheForType;
-	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
-	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
-	// But for CookOnTheFly this is the only opportunity it has.
+	// CookWorker and CookByTheBook do not initialize tracking until BlockOnStartupPackages (after
+	// BlockOnAssetRegistry), so that they get the exact list of StartupPackages, but CookOnTheFly does not wait for
+	// those so this is the only opportunity it has.
 	if (IsCookOnTheFlyMode())
 	{
 		TSet<FName> StartupPackages;
@@ -8015,16 +8015,6 @@ void UCookOnTheFlyServer::BlockOnAssetRegistry(TConstArrayView<FString> Commandl
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
-
-	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
-	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
-	if (IsCookByTheBookMode() || IsCookWorkerMode())
-	{
-		TSet<FName> StartupPackages;
-		PackageTracker->InitializeTracking(StartupPackages);
-		NumPackagesHistory.Initialize(PackageTracker->NumLoadedPackages());
-		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
-	}
 }
 
 void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const ITargetPlatform* const>& TargetPlatforms)
@@ -8051,6 +8041,25 @@ void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const 
 			}
 			RegistryReporter = PlatformData->RegistryReporter.Get();
 		}
+	}
+}
+
+void UCookOnTheFlyServer::BlockOnStartupPackages()
+{
+	// This function must be called after BlockOnAssetRegistry, because systems that subscribe to the AssetRegistry's
+	// OnFilesLoaded can load further packages.
+	FlushAsyncLoading();
+
+	// CookWorker and CookByTheBook InitializeTracking after BlockOnAssetRegistry and FlushAsyncLoading to get the
+	// exact list of StartupPackages. Tracking persists across cooks in the same process, so only the first cook
+	// initializes it.
+	check(IsCookByTheBookMode() || IsCookWorkerMode());
+	if (bFirstCookInThisProcess)
+	{
+		TSet<FName> StartupPackages;
+		PackageTracker->InitializeTracking(StartupPackages);
+		NumPackagesHistory.Initialize(PackageTracker->NumLoadedPackages());
+		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
 	}
 }
 
@@ -11312,6 +11321,10 @@ void UCookOnTheFlyServer::StartCookByTheBook( const FCookByTheBookStartupOptions
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
 	BeginCookFinishShaderCodeLibrary(BeginContext);
 
+	// Packages loaded before this point are recorded as startup packages; do it as late as possible to avoid wasting
+	// time. GenerateInitialRequests below consumes the list.
+	BlockOnStartupPackages();
+
 	// Functions in this section can depend on functions before this section but not on each other,
 	// and can be ordered arbitrarily or for async performance.
 	BeginCookCookImportsChecker(BeginContext);
@@ -11826,6 +11839,10 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	// CookedPackages on disk, because that was already done as necessary by the Director
 	BeginCookSandbox(BeginContext);
 
+	// Packages loaded before this point are recorded as startup packages; do it as late as possible to avoid wasting
+	// time, but in the same phase as on the Director so that we get about the same list.
+	BlockOnStartupPackages();
+
 	// Initialize systems that nothing in StartCookAsCookWorker references
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance	
 	BeginCookCookImportsChecker(BeginContext);
@@ -12273,7 +12290,6 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 	CollectFilesToCook(FilesInPath, FilesInPathInstigators, CookMaps, CookDirectories, IniMapSections, CookOptions, TargetPlatforms, GameDefaultObjects);
 
 	// Add soft/hard startup references after collecting requested files and handling empty requests
-	FlushAsyncLoading();
 	// TODO: When we add a way for projects to change to NoStartupPackages by default, we will need to allow packages
 	// that have ECookLoadType::UsedInGame even if the project has opted out of StartupPackages. So we will need to
 	// call ProcessUnsolicitedPackages here even if the project has opted out of StartupPackages, and inside it
