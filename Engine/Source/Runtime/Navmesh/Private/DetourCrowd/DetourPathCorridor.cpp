@@ -697,6 +697,7 @@ Behavior:
 - The movement is constrained to the surface of the navigation mesh. 
 - The corridor is automatically adjusted (shorted or lengthened) in order to remain valid. 
 - The new target will be located in the adjusted corridor's last polygon.
+- If the move fails, the target and the corridor are left unchanged. //@UE
 
 The expected use case is that the desired target will be 'near' the current corridor. What is considered 'near' depends on local polygon density, query search extents, etc.
 
@@ -712,8 +713,13 @@ void dtPathCorridor::moveTargetPosition(const dtReal* npos, dtNavMeshQuery* navq
 	static const int MAX_VISITED = 16;
 	dtPolyRef visited[MAX_VISITED];
 	int nvisited = 0;
-	navquery->moveAlongSurface(m_path[m_npath-1], m_target, npos, filter,
-							   result, visited, &nvisited, MAX_VISITED);
+	//@UE BEGIN Check status, it may fail due to runtime navmesh rebuild.
+	const dtStatus status = navquery->moveAlongSurface(m_path[m_npath-1], m_target, npos, filter, result, visited, &nvisited, MAX_VISITED);
+	if (dtStatusFailed(status))
+	{
+		return;
+	}
+	//@UE END
 	m_npath = dtMergeCorridorEndMoved(m_path, m_npath, m_maxPath, visited, nvisited);
 	
 	// TODO: should we do that?
