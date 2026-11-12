@@ -216,59 +216,183 @@ void FMetalRHICommandContext::RHISetComputePipelineState(FRHIComputePipelineStat
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 
+template<typename TEnc>
+static void SetMeshAndObjectBytes(TEnc* CommandEncoder, const void* Bytes, NS::UInteger Length, NS::UInteger Index)
+{
+	CommandEncoder->SetShaderBytes(MTL::FunctionTypeMesh, (const uint8*)Bytes, Length, Index);
+	CommandEncoder->SetShaderBytes(MTL::FunctionTypeObject, (const uint8*)Bytes, Length, Index);
+}
+
+template<typename TEnc>
+static void EncodeDrawMeshThreadgroups(TEnc& Encoder, MTL::Size ThreadgroupsPerGrid, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup)
+{
+	if constexpr (TEnc::bIsMetal4)
+	{
+		Encoder.DrawMeshThreadgroups(ThreadgroupsPerGrid, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+	}
+	else
+	{
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DrawMeshThreadgroups);
+		Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(ThreadgroupsPerGrid, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+	}
+}
+
+template<typename TEnc>
+static void EncodeDrawMeshThreadgroupsIndirect(TEnc& Encoder, const FMetalBufferPtr& IndirectBuffer, uint64 IndirectBufferOffset, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup)
+{
+	if constexpr (TEnc::bIsMetal4)
+	{
+		Encoder.DrawMeshThreadgroupsIndirect(IndirectBuffer, IndirectBufferOffset, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+	}
+	else
+	{
+		Encoder.UseResource(IndirectBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
+		METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DrawMeshThreadgroupsIndirect);
+		// The backing buffer can be a sub-allocation of the MTLBuffer.
+		Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(IndirectBuffer->GetMTLBuffer(), IndirectBuffer->GetOffset() + IndirectBufferOffset,
+																ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+	}
+}
+
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 
 template<typename TEnc>
-static void IRBindIndirectMeshDrawArguments(TEnc* CommandEncoder, MTL::PrimitiveType PrimitiveType, FMetalBufferPtr TheBackingBuffer, const uint32 ArgumentOffset, FMetalStateCache& State)
+static void IRBindIndirectMeshDrawArguments(TEnc* CommandEncoder, MTL::PrimitiveType PrimitiveType, const FMetalBufferPtr& TheBackingBuffer, const uint32 ArgumentOffset, FMetalStateCache& State)
 {
-	MTL::RenderCommandEncoder* Encoder = CommandEncoder->GetRenderCommandEncoder();
-	
 	IRRuntimeDrawInfo DrawInfos = { 0 };
 	DrawInfos.primitiveTopology = static_cast<uint8_t>(PrimitiveType);
-	
-	Encoder->useResource(TheBackingBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
-	
-	Encoder->setMeshBuffer(TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset, kIRArgumentBufferDrawArgumentsBindPoint);
-	Encoder->setMeshBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
-	
-	Encoder->setObjectBuffer(TheBackingBuffer->GetMTLBuffer(), TheBackingBuffer->GetOffset() + ArgumentOffset, kIRArgumentBufferDrawArgumentsBindPoint);
-	Encoder->setObjectBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
-	
+
+	CommandEncoder->UseResource(TheBackingBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
+
+	// Offsets passed to SetShaderBuffer are relative to the FMetalBuffer, the encoders add its sub-allocation offset.
+	const NS::UInteger ArgumentsLength = TheBackingBuffer->GetLength() - ArgumentOffset;
+	CommandEncoder->SetShaderBuffer(MTL::FunctionTypeMesh, TheBackingBuffer, ArgumentOffset, ArgumentsLength, kIRArgumentBufferDrawArgumentsBindPoint, MTL::ResourceUsageRead);
+	CommandEncoder->SetShaderBuffer(MTL::FunctionTypeObject, TheBackingBuffer, ArgumentOffset, ArgumentsLength, kIRArgumentBufferDrawArgumentsBindPoint, MTL::ResourceUsageRead);
+	SetMeshAndObjectBytes(CommandEncoder, &DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
+
 	State.IRMapVertexBuffers(CommandEncoder, true);
+}
+
+template<typename TEnc>
+static void IRBindDirectMeshDrawArguments(TEnc* CommandEncoder, MTL::PrimitiveType PrimitiveType, uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ, FMetalStateCache& State)
+{
+	IRRuntimeDrawInfo DrawInfos = { 0 };
+	DrawInfos.primitiveTopology = static_cast<uint8_t>(PrimitiveType);
+
+	// Same layout as the indirect argument buffer (FRHIDispatchIndirectParametersNoPadding).
+	const uint32 DrawArguments[3] = { ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ };
+
+	SetMeshAndObjectBytes(CommandEncoder, DrawArguments, sizeof(DrawArguments), kIRArgumentBufferDrawArgumentsBindPoint);
+	SetMeshAndObjectBytes(CommandEncoder, &DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
+
+	State.IRMapVertexBuffers(CommandEncoder, true);
+}
+
+/** Threadgroup sizes for drawMeshThreadgroups, taken from the bound shaders' [numthreads]. Without an amplification shader the object size is unused. */
+static void GetMeshThreadgroupSizes(const FMetalStateCache& State, MTL::Size& OutThreadsPerObjectThreadgroup, MTL::Size& OutThreadsPerMeshThreadgroup)
+{
+	const FMetalGraphicsPipelineState* PipelineState = State.GetGraphicsPSO();
+	check(PipelineState && PipelineState->MeshShader);
+
+	OutThreadsPerMeshThreadgroup = PipelineState->MeshShader->GetThreadsPerThreadgroup();
+	OutThreadsPerObjectThreadgroup = PipelineState->AmplificationShader ? PipelineState->AmplificationShader->GetThreadsPerThreadgroup() : MTL::Size::Make(1, 1, 1);
 }
 
 #endif
 
-static IRRuntimeDrawInfo IRRuntimeCalculateDrawInfoForGSEmulation(IRRuntimePrimitiveType primitiveType, uint32 vertexSizeInBytes, uint32 maxInputPrimitivesPerMeshThreadgroup, uint32 instanceCount)
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+/** Index buffer for an emulated indexed draw; IndexBuffer is null for non-indexed draws. */
+struct FMetalGeometryEmulationIndexBuffer
 {
-	const uint32_t PrimitiveVertexCount = IRRuntimePrimitiveTypeVertexCount(primitiveType);
-	const uint32_t Alignment = PrimitiveVertexCount;
+	FMetalBufferPtr IndexBuffer;
+	MTL::IndexType IndexType = MTL::IndexTypeUInt16;
+};
 
-	const uint32_t TotalPayloadBytes = 16384;
-	const uint32_t PayloadBytesForMetadata = 32;
-	const uint32_t PayloadBytesForVertexData = TotalPayloadBytes - PayloadBytesForMetadata;
+/**
+ * Issues a direct draw through Metal Shader Converter's geometry shader emulation (vertex shader as object stage, geometry shader as
+ * mesh stage). Mirrors IRRuntimeDrawPrimitivesGeometryEmulation / IRRuntimeDrawIndexedPrimitivesGeometryEmulation, but binds through
+ * the encoder's stage-aware API so it also works on Metal 4. The caller must have called PrepareToRender and FlushBarriers.
+ * @param StartVertexOrIndex start vertex for non-indexed draws, start index for indexed draws.
+ */
+template<typename TEnc>
+static void DrawGeometryShaderEmulation(TEnc& Encoder, FMetalStateCache& StateCache, EPrimitiveType PrimitiveType, const FMetalGeometryEmulationIndexBuffer& Index,
+	uint32 VertexOrIndexCount, uint32 NumInstances, uint32 FirstInstance, uint32 StartVertexOrIndex, int32 BaseVertex)
+{
+	const FMetalGraphicsPipelineState* PipelineState = StateCache.GetGraphicsPSO();
+	const FMetalVertexShader* VertexShader = PipelineState->VertexShader.GetReference();
+	const FMetalGeometryShader* GeometryShader = PipelineState->GeometryShader.GetReference();
+	check(VertexShader && GeometryShader);
 
-	const uint32_t MaxVertexCountLimitedByPayloadMemory = (((PayloadBytesForVertexData / vertexSizeInBytes)) / Alignment) * Alignment;
+	// Both feed integer divisions in the MSC runtime helpers; zero means a stale or mismatched shader header.
+	checkf(VertexShader->Bindings.OutputSizeVS > 0 && GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS > 0,
+		TEXT("Geometry shader emulation reflection missing (OutputSizeVS=%u, MaxInputPrimitivesPerMeshThreadgroupGS=%u)"),
+		VertexShader->Bindings.OutputSizeVS, GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS);
 
-	const uint32_t MaxMeshThreadgroupsPerObjectThreadgroup = 1024;
-	const uint32_t MaxPrimCountLimitedByAmplificationRate = MaxMeshThreadgroupsPerObjectThreadgroup * maxInputPrimitivesPerMeshThreadgroup;
-	uint32_t MaxPrimsPerObjectThreadgroup = FMath::Min(MaxVertexCountLimitedByPayloadMemory / PrimitiveVertexCount, MaxPrimCountLimitedByAmplificationRate);
+	const IRRuntimePrimitiveType IRPrimitiveType = (IRRuntimePrimitiveType)TranslatePrimitiveType(PrimitiveType);
+	const bool bIndexed = Index.IndexBuffer.IsValid();
 
-	const uint32_t MaxThreadsPerThreadgroup = 256;
-	MaxPrimsPerObjectThreadgroup = FMath::Min(MaxPrimsPerObjectThreadgroup, MaxThreadsPerThreadgroup / PrimitiveVertexCount);
+	// The last argument becomes DrawInfo.gsInstanceCount, the geometry shader's [instance(N)] count. Apple's reference draw helpers pass the
+	// draw's instance count here, which re-runs every primitive once per draw instance (draw instances are already the grid height).
+	IRRuntimeDrawInfo DrawInfo = IRRuntimeCalculateDrawInfoForGSEmulation(IRPrimitiveType,
+		bIndexed ? (indextype_t)Index.IndexType : (indextype_t)-1,
+		VertexShader->Bindings.OutputSizeVS,
+		GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS,
+		GeometryShader->Bindings.InstanceCountGS);
 
-	IRRuntimeDrawInfo Infos = {0};
-	Infos.primitiveTopology = (uint8)primitiveType;
-	Infos.threadsPerPatch = PrimitiveVertexCount;
-	Infos.maxInputPrimitivesPerMeshThreadgroup = maxInputPrimitivesPerMeshThreadgroup;
-	Infos.objectThreadgroupVertexStride = (uint16)(MaxPrimsPerObjectThreadgroup * PrimitiveVertexCount);
-	Infos.meshThreadgroupPrimitiveStride = (uint16)maxInputPrimitivesPerMeshThreadgroup;
-	Infos.gsInstanceCount = (uint16)instanceCount;
-	Infos.patchesPerObjectThreadgroup = (uint16)MaxPrimsPerObjectThreadgroup;
-	Infos.inputControlPointsPerPatch = (uint8)PrimitiveVertexCount;
-	
-	return Infos;
+	IRRuntimeDrawParams DrawParams = {};
+	if (bIndexed)
+	{
+		// Indices are read by address; the start index travels in the draw arguments.
+		DrawInfo.indexBuffer = Index.IndexBuffer->GetGPUAddress();
+		Encoder.UseResource(Index.IndexBuffer->GetMTLBuffer(), MTL::ResourceUsageRead);
+
+		DrawParams.drawIndexed.indexCountPerInstance = VertexOrIndexCount;
+		DrawParams.drawIndexed.instanceCount = NumInstances;
+		DrawParams.drawIndexed.startIndexLocation = StartVertexOrIndex;
+		DrawParams.drawIndexed.baseVertexLocation = BaseVertex;
+		DrawParams.drawIndexed.startInstanceLocation = FirstInstance;
+	}
+	else
+	{
+		// kIRNonIndexedDraw (0); the symbol is only defined in the IR runtime's private implementation unit.
+		DrawInfo.indexType = 0;
+
+		DrawParams.draw.vertexCountPerInstance = VertexOrIndexCount;
+		DrawParams.draw.instanceCount = NumInstances;
+		DrawParams.draw.startVertexLocation = StartVertexOrIndex;
+		DrawParams.draw.startInstanceLocation = FirstInstance;
+	}
+
+	const mtlsize_t ObjectThreadgroupCount = IRRuntimeCalculateObjectTgCountForTessellationAndGeometryEmulation(VertexOrIndexCount,
+		DrawInfo.objectThreadgroupVertexStride, IRPrimitiveType, NumInstances);
+
+	uint32_t ObjectThreadgroupSize = 0;
+	uint32_t MeshThreadgroupSize = 0;
+	IRRuntimeCalculateThreadgroupSizeForGeometry(IRPrimitiveType, GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS,
+		DrawInfo.objectThreadgroupVertexStride, &ObjectThreadgroupSize, &MeshThreadgroupSize);
+
+	SetMeshAndObjectBytes(&Encoder, &DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
+	SetMeshAndObjectBytes(&Encoder, &DrawInfo, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
+	StateCache.IRMapVertexBuffers(&Encoder, true);
+
+	EncodeDrawMeshThreadgroups(Encoder, MTL::Size::Make(ObjectThreadgroupCount.width, ObjectThreadgroupCount.height, ObjectThreadgroupCount.depth),
+		MTL::Size::Make(ObjectThreadgroupSize, 1, 1), MTL::Size::Make(MeshThreadgroupSize, 1, 1));
 }
+
+/**
+ * Indirect draws can't go through geometry shader emulation: sizing the object threadgroup grid needs the draw's vertex count on the CPU.
+ * Returns true (and reports once) when a geometry shader is bound, so the caller skips the draw instead of issuing a vertex draw on a mesh pipeline.
+ */
+static bool IsUnsupportedIndirectGeometryShaderDraw(const FMetalStateCache& StateCache)
+{
+	if (IsValidRef(StateCache.GetGraphicsPSO()->GeometryShader))
+	{
+		ensureMsgf(false, TEXT("Metal: indirect draws with a geometry shader bound are not supported; the draw is skipped."));
+		return true;
+	}
+	return false;
+}
+#endif // PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 #endif
 
 template<typename TEnc>
@@ -1053,69 +1177,19 @@ void TMetalRHICommandContext<TEnc>::RHIDrawPrimitive(uint32 BaseVertexIndex, uin
 
 	NumInstances = FMath::Max(NumInstances, 1u);
 	
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	if (IsValidRef(StateCache.GetGraphicsPSO()->GeometryShader))
-	{
-		FMetalVertexShader* VertexShader = (FMetalVertexShader*)StateCache.GetGraphicsPSO()->VertexShader.GetReference();
-		FMetalGeometryShader* GeometryShader = (FMetalGeometryShader*)StateCache.GetGraphicsPSO()->GeometryShader.GetReference();
-		check(VertexShader);
-		check(GeometryShader);
-		
-		PrepareToRender(PrimitiveType);
-
-		IRRuntimeDrawInfo DrawInfos = IRRuntimeCalculateDrawInfoForGSEmulation((IRRuntimePrimitiveType)TranslatePrimitiveType(PrimitiveType),
-																			  VertexShader->Bindings.OutputSizeVS,
-																			  GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS,
-																			  NumInstances);
-		
-		MTL::Size objectThreadgroupCountTemp = IRRuntimeCalculateObjectTgCountForTessellationAndGeometryEmulation(NumVertices,
-															DrawInfos.objectThreadgroupVertexStride,
-															(IRRuntimePrimitiveType)TranslatePrimitiveType(PrimitiveType),
-															NumInstances);
-		MTL::Size objectThreadgroupCount = MTL::Size::Make(objectThreadgroupCountTemp.width,
-														   objectThreadgroupCountTemp.height,
-														   objectThreadgroupCountTemp.depth);
-		
-		uint32 ObjectThreadgroupSize = 0;
-		uint32 MeshThreadgroupSize = 0;
-		
-		IRRuntimeCalculateThreadgroupSizeForGeometry((IRRuntimePrimitiveType)TranslatePrimitiveType(PrimitiveType),
-													 GeometryShader->Bindings.MaxInputPrimitivesPerMeshThreadgroupGS,
-													 DrawInfos.objectThreadgroupVertexStride,
-													 &ObjectThreadgroupSize,
-													 &MeshThreadgroupSize);
-		
-		IRRuntimeDrawParams DrawParams;
-		IRRuntimeDrawArgument& DrawArgs = DrawParams.draw;
-		DrawArgs = { 0 };
-		DrawArgs.instanceCount = NumInstances;
-		DrawArgs.startInstanceLocation = 0;
-		DrawArgs.vertexCountPerInstance = NumVertices;
-		DrawArgs.startVertexLocation = BaseVertexIndex;
-		
-		Encoder.GetRenderCommandEncoder()->setMeshBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
-		Encoder.GetRenderCommandEncoder()->setMeshBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
-		
-		Encoder.GetRenderCommandEncoder()->setObjectBytes(&DrawParams, sizeof(IRRuntimeDrawParams), kIRArgumentBufferDrawArgumentsBindPoint);
-		Encoder.GetRenderCommandEncoder()->setObjectBytes(&DrawInfos, sizeof(IRRuntimeDrawInfo), kIRArgumentBufferUniformsBindPoint);
-		
-		StateCache.IRMapVertexBuffers(&Encoder, true);
-
-		Encoder.CommitArgumentTables();
-		if constexpr (TEnc::bIsMetal4)
-		{
-			Encoder.MarkRenderEncoderDrawn();
-		}
-		Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(objectThreadgroupCount,
-																	MTL::Size::Make(ObjectThreadgroupSize, 1, 1),
-																	MTL::Size::Make(MeshThreadgroupSize, 1, 1));
-	}
-#endif
-
 	PrepareToRender(PrimitiveType);
 
 	// Flush any pending barriers before draw (Metal 4 only, no-op for Metal 3)
 	Encoder.FlushBarriers();
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS && METAL_USE_METAL_SHADER_CONVERTER
+	if (IsValidRef(StateCache.GetGraphicsPSO()->GeometryShader))
+	{
+		DrawGeometryShaderEmulation(Encoder, StateCache, PrimitiveType, FMetalGeometryEmulationIndexBuffer(),
+			NumVertices, NumInstances, 0 /*FirstInstance*/, BaseVertexIndex, 0 /*BaseVertex*/);
+		return;
+	}
+#endif
 
 	bool bBindless = false;
 #if METAL_USE_METAL_SHADER_CONVERTER
@@ -1139,6 +1213,13 @@ void TMetalRHICommandContext<TEnc>::RHIDrawPrimitiveIndirect(FRHIBuffer* Argumen
 
         SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
         EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS && METAL_USE_METAL_SHADER_CONVERTER
+		if (IsUnsupportedIndirectGeometryShaderDraw(StateCache))
+		{
+			return;
+		}
+#endif
 
         RHI_DRAW_CALL_INC();
         FMetalRHIBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
@@ -1175,7 +1256,22 @@ void TMetalRHICommandContext<TEnc>::RHIDispatchMeshShader(uint32 ThreadGroupCoun
 	RHI_DRAW_CALL_INC();
 
 #if METAL_USE_METAL_SHADER_CONVERTER
-	checkNoEntry();
+	uint32 PrimitiveType = StateCache.GetPrimitiveType();
+
+	PrepareToRender(PrimitiveType);
+
+	Encoder.FlushBarriers();
+
+	if (IsMetalBindlessEnabled())
+	{
+		IRBindDirectMeshDrawArguments(&Encoder, TranslatePrimitiveType(PrimitiveType), ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ, StateCache);
+	}
+
+	MTL::Size ThreadsPerObjectThreadgroup;
+	MTL::Size ThreadsPerMeshThreadgroup;
+	GetMeshThreadgroupSizes(StateCache, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+
+	EncodeDrawMeshThreadgroups(Encoder, MTL::Size::Make(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ), ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
 #else
 	NOT_SUPPORTED("RHIDispatchMeshShader");
 #endif
@@ -1205,18 +1301,11 @@ void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectMeshShader(FRHIBuffer* Ar
 		IRBindIndirectMeshDrawArguments(&Encoder, TranslatePrimitiveType(PrimitiveType), TheBackingBuffer, ArgumentOffset, StateCache);
 	}
 
-	// TODO: Cache this at RHI init time?
-	const uint32 MSThreadGroupSize = FDataDrivenShaderPlatformInfo::GetMaxMeshShaderThreadGroupSize(GMaxRHIShaderPlatform);
-	METAL_TRACE_CMD_SIMPLE(Encoder.GetCommandBuffer(), DrawMeshThreadgroupsIndirect);
-	
-	if constexpr (TEnc::bIsMetal4)
-	{
-		Encoder.MarkRenderEncoderDrawn();
-	}
-	Encoder.GetRenderCommandEncoder()->drawMeshThreadgroups(TheBackingBuffer->GetMTLBuffer(),
-																ArgumentOffset,
-																MTL::Size::Make(MSThreadGroupSize, 1, 1),
-																MTL::Size::Make(MSThreadGroupSize, 1, 1));
+	MTL::Size ThreadsPerObjectThreadgroup;
+	MTL::Size ThreadsPerMeshThreadgroup;
+	GetMeshThreadgroupSizes(StateCache, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+
+	EncodeDrawMeshThreadgroupsIndirect(Encoder, TheBackingBuffer, ArgumentOffset, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
 #else
 	NOT_SUPPORTED("RHIDispatchIndirectMeshShader");
 #endif
@@ -1298,6 +1387,18 @@ void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuf
 	const FMetalBufferPtr& IndexBufferPtr = IndexBuffer->GetCurrentBuffer();
 	MTL::IndexType IndexType = ((IndexStride == 2) ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32);
 
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS && METAL_USE_METAL_SHADER_CONVERTER
+	if (IsValidRef(StateCache.GetGraphicsPSO()->GeometryShader))
+	{
+		FMetalGeometryEmulationIndexBuffer EmulationIndexBuffer;
+		EmulationIndexBuffer.IndexBuffer = IndexBufferPtr;
+		EmulationIndexBuffer.IndexType = IndexType;
+		DrawGeometryShaderEmulation(Encoder, StateCache, PrimitiveType, EmulationIndexBuffer,
+			(uint32)NumIndices, NumInstances, FirstInstance, StartIndex, BaseVertexIndex);
+		return;
+	}
+#endif
+
 	bool bBindless = false;
 #if METAL_USE_METAL_SHADER_CONVERTER
 	bBindless = IsMetalBindlessEnabled();
@@ -1327,6 +1428,13 @@ void TMetalRHICommandContext<TEnc>::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* 
 		{
 			return;
 		}
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS && METAL_USE_METAL_SHADER_CONVERTER
+		if (IsUnsupportedIndirectGeometryShaderDraw(StateCache))
+		{
+			return;
+		}
+#endif
 
 		RHI_DRAW_CALL_INC();
 		FMetalRHIBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);

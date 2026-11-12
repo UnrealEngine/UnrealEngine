@@ -250,6 +250,11 @@ public:
 
 	void DrawPrimitives(MTL::PrimitiveType PrimitiveType, uint64 VertexStart, uint64 VertexCount, uint64 InstanceCount, uint64 BaseInstance, bool bBindless);
 	void DrawPrimitivesIndirect(MTL::PrimitiveType PrimitiveType, FMetalBufferPtr IndirectBuffer, uint64 IndirectBufferOffset, bool bBindless);
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	/** Mesh and object stage bindings must be set through SetShaderBytes/SetShaderBuffer beforehand; this commits the argument tables. */
+	void DrawMeshThreadgroups(MTL::Size ThreadgroupsPerGrid, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup);
+	void DrawMeshThreadgroupsIndirect(const FMetalBufferPtr& IndirectBuffer, uint64 IndirectBufferOffset, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup);
+#endif
 	void DrawIndexedPrimitives(MTL::PrimitiveType PrimitiveType, uint64 IndexCount, MTL::IndexType IndexType,
 							   FMetalBufferPtr IndexBuffer, uint64 IndexBufferOffset, uint64 InstanceCount,
 							   int64 BaseVertex, uint64 BaseInstance, bool bBindless);

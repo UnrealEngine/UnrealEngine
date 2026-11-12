@@ -1108,6 +1108,16 @@ void FMetalStateCache::SetGraphicsPipelineState(FMetalGraphicsPipelineState* Sta
 			}
 		}
 
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+		if (State->GeometryShader)
+		{
+			for (const auto& PackedGlobalArray : State->GeometryShader->Bindings.PackedGlobalArrays)
+			{
+				ShaderParameters[EMetalShaderStages::Geometry].PrepareGlobalUniforms(CrossCompiler::PackedTypeNameToTypeIndex(PackedGlobalArray.TypeName), PackedGlobalArray.Size);
+			}
+		}
+#endif
+
 		if (State->PixelShader)
 		{
 			for (const auto& PackedGlobalArray : State->PixelShader->Bindings.PackedGlobalArrays)
@@ -1891,9 +1901,8 @@ void FMetalStateCache::IRMapVertexBuffers(TEnc* CommandEncoder, bool bBindForMes
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     if (bBindForMeshShaders)
     {
-		MTL::RenderCommandEncoder* Encoder = CommandEncoder->GetRenderCommandEncoder();
-        Encoder->setMeshBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
-        Encoder->setObjectBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
+		CommandEncoder->SetShaderBytes(MTL::FunctionTypeMesh, (const uint8*)VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
+		CommandEncoder->SetShaderBytes(MTL::FunctionTypeObject, (const uint8*)VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
     }
     else
 #endif
@@ -1966,8 +1975,8 @@ void FMetalStateCache::CommitRenderResources(TEnc* Raster)
 		{
 			IRBindResourcesToEncoder<FMetalGeometryShader*, EMetalShaderStages::Geometry, MTL::FunctionTypeMesh>(GraphicsPSO->GeometryShader, Raster);
 		}
-	}
 #endif
+	}
 #endif
         
     if (IsValidRef(GraphicsPSO->PixelShader))

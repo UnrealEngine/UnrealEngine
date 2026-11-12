@@ -549,6 +549,7 @@ void BuildMetalShaderOutput(
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
         Header.Bindings.MaxInputPrimitivesPerMeshThreadgroupGS = Params.MaxInputPrimitivesPerMeshThreadgroupGS;
+        Header.Bindings.InstanceCountGS = Params.InstanceCountGS;
 #endif
         
         if (bBindlessEnabled)

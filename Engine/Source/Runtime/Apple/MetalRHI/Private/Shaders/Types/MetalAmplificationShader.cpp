@@ -16,12 +16,21 @@ FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, 
 {
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, MTLLibraryPtr());
+	InitNumThreads(Header);
 }
 
 FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary) : TMetalBaseShader<FRHIAmplificationShader, SF_Amplification>(MetalDevice)
 {
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, InLibrary);
+	InitNumThreads(Header);
+}
+
+void FMetalAmplificationShader::InitNumThreads(const FMetalCodeHeader& Header)
+{
+	NumThreadsX = FMath::Max(Header.NumThreadsX, 1u);
+	NumThreadsY = FMath::Max(Header.NumThreadsY, 1u);
+	NumThreadsZ = FMath::Max(Header.NumThreadsZ, 1u);
 }
 
 #endif

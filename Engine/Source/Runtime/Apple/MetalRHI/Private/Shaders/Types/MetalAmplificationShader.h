@@ -20,5 +20,18 @@ class FMetalAmplificationShader : public TMetalBaseShader<FRHIAmplificationShade
 public:
     FMetalAmplificationShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
     FMetalAmplificationShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
+
+	/** Threadgroup size from the shader's [numthreads], needed by drawMeshThreadgroups. */
+	MTL::Size GetThreadsPerThreadgroup() const
+	{
+		return MTL::Size::Make(NumThreadsX, NumThreadsY, NumThreadsZ);
+	}
+
+private:
+	void InitNumThreads(const FMetalCodeHeader& Header);
+
+	uint32 NumThreadsX = 1;
+	uint32 NumThreadsY = 1;
+	uint32 NumThreadsZ = 1;
 };
 #endif

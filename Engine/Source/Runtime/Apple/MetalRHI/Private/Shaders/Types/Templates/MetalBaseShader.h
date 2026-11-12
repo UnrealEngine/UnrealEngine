@@ -607,7 +607,8 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 		// Skip eager function compilation when specialization constants are present;
 		// the function will be compiled later in GetFunction with the actual constant values.
-		if (Header.SpecializationConstantData.Values.IsEmpty())
+		// Geometry shaders (emulated as mesh functions) always need per-pipeline function constants, e.g. the paired vertex shader's output size.
+		if (Header.SpecializationConstantData.Values.IsEmpty() && ShaderType != SF_Geometry)
 		{
 			GetCompiledFunction(true, -1, bBinaryCompiled);
 		}

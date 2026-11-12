@@ -652,7 +652,11 @@ void FMetalShaderPipeline::InitResourceMask(const FGraphicsPipelineStateInitiali
 {
 	if (RenderPipelineReflection)
 	{
-		InitResourceMask(EMetalShaderVertex, ResourceCast(Init.BoundShaderState.GetVertexShader())->SideTableBinding);
+		// Native mesh pipelines have no vertex shader.
+		if (Init.BoundShaderState.GetVertexShader())
+		{
+			InitResourceMask(EMetalShaderVertex, ResourceCast(Init.BoundShaderState.GetVertexShader())->SideTableBinding);
+		}
 		InitResourceMask(EMetalShaderFragment, Init.BoundShaderState.GetPixelShader() ? ResourceCast(Init.BoundShaderState.GetPixelShader())->SideTableBinding : -1);
 		
 		if (Device.GetRuntimeDebuggingLevel() < EMetalDebugLevelValidation)
@@ -704,7 +708,13 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 check(false);
                 break;
         }
-        
+
+        // Mesh pipelines (native or geometry shader emulation) report no vertex bindings.
+        if (Bindings == nullptr)
+        {
+            return;
+        }
+
         for (uint32 i = 0; i < Bindings->count(); i++)
         {
             MTL::Binding* Binding = (MTL::Binding*)Bindings->object(i);
@@ -1279,6 +1289,29 @@ static FAutoConsoleCommand SavePipelineCacheCmd(
     TEXT("Save the current pipeline file cache."),
     FConsoleCommandDelegate::CreateStatic(MetalConsoleCommandSavePipelineFileCache));
 
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+/**
+ * Adds the function constants Metal Shader Converter's geometry emulation requires (as in IRRuntimeNewGeometryEmulationPipeline)
+ * to a shader's specialization constants. Takes ownership of InValues, which may be null.
+ * @param VertexOutputSizeInBytes the paired vertex shader's output size, required by the geometry (mesh) function only.
+ */
+static MTL::FunctionConstantValues* AddGeometryEmulationFunctionConstants(MTL::FunctionConstantValues* InValues, const uint32* VertexOutputSizeInBytes)
+{
+	MTL::FunctionConstantValues* Values = InValues ? InValues : MTL::FunctionConstantValues::alloc()->init();
+
+	bool bTessellationEnabled = false;
+	Values->setConstantValue(&bTessellationEnabled, MTL::DataTypeBool, NS::String::string("tessellationEnabled", NS::UTF8StringEncoding));
+
+	if (VertexOutputSizeInBytes)
+	{
+		int32 OutputSize = (int32)*VertexOutputSizeInBytes;
+		Values->setConstantValue(&OutputSize, MTL::DataTypeInt, NS::String::string("vertex_shader_output_size_fc", NS::UTF8StringEncoding));
+	}
+
+	return Values;
+}
+#endif
+
 static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, bool const bSync, FMetalGraphicsPipelineKey const& Key, const FGraphicsPipelineStateInitializer& Init, FMetalGraphicsPipelineState const* State)
 {
 	check(GPSOCacheMode != CacheMode::Uninitialized);
@@ -1478,13 +1511,13 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 		// Object shader = vertex shader's object function (for geometry emulation)
 		Config.ObjectShader.Library = VertexShader->GetLibrary();
 		Config.ObjectShader.FunctionName = NSStringToFString(VertexShader->GetObjectFunctionNameNS());
-		Config.ObjectShader.ConstantValues = NS::TransferPtr(
-			VertexShader->BuildFunctionConstantValues(Init.BoundShaderState.VertexShaderSpecializationConstants));
+		Config.ObjectShader.ConstantValues = NS::TransferPtr(AddGeometryEmulationFunctionConstants(
+			VertexShader->BuildFunctionConstantValues(Init.BoundShaderState.VertexShaderSpecializationConstants), nullptr));
 
 		Config.MeshShader.Library = GeometryShader->GetLibrary();
 		Config.MeshShader.FunctionName = NSStringToFString(GeometryShader->GetFunctionNameNS());
-		Config.MeshShader.ConstantValues = NS::TransferPtr(
-			GeometryShader->BuildFunctionConstantValues(Init.BoundShaderState.GeometryShaderSpecializationConstants));
+		Config.MeshShader.ConstantValues = NS::TransferPtr(AddGeometryEmulationFunctionConstants(
+			GeometryShader->BuildFunctionConstantValues(Init.BoundShaderState.GeometryShaderSpecializationConstants), &VertexShader->Bindings.OutputSizeVS));
 
 #if ENABLE_METAL_GPUPROFILE
 		FString LabelName = FString::Printf(TEXT("%s+%s+%s"),
@@ -1521,7 +1554,12 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 #if METAL_DEBUG_OPTIONS
         Pipeline->MeshSource = GeometryShader->GetSourceCode();
         Pipeline->ObjectSource = VertexShader->GetSourceCode();
+        // The pipeline destructor releases FragmentSource; the string is owned by the shader.
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
+        if (Pipeline->FragmentSource)
+        {
+            Pipeline->FragmentSource->retain();
+        }
 #endif
     }
 #endif
@@ -1602,7 +1640,12 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
         Pipeline->MeshSource = MeshShader->GetSourceCode();
         Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
+        // The pipeline destructor releases FragmentSource; the string is owned by the shader.
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
+        if (Pipeline->FragmentSource)
+        {
+            Pipeline->FragmentSource->retain();
+        }
 #endif
     }
 #endif

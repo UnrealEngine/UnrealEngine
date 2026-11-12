@@ -1001,6 +1001,7 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 					   bool& bUsesDiscard,
 					   uint32& OutputSizeVS,
 					   uint32& MaxInputPrimitivesPerMeshThreadgroupGS,
+					   uint32& InstanceCountGS,
 					   CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter,
 					   auto CompileCallback,
 					   FString* OutActualEntryPoint = nullptr)
@@ -1081,6 +1082,7 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 			check(bSuccessfulReflectionGS);
 			
 			MaxInputPrimitivesPerMeshThreadgroupGS = Info.info_1_0.max_input_primitives_per_mesh_threadgroup;
+			InstanceCountGS = FMath::Max(Info.info_1_0.instance_count, 1u);
 			
 			IRShaderReflectionReleaseGeometryInfo(&Info);
 			break;
@@ -1108,6 +1110,31 @@ void CompileToMetalLib(FMetalShaderBytecode& InMetalBytecode,
 			IRShaderReflectionReleaseComputeInfo(&Info);
 			break;
 		}
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		// The RHI needs each stage's own threadgroup size to issue drawMeshThreadgroups.
+		case IRShaderStageMesh:
+		{
+			IRVersionedMSInfo Info;
+			bool bSuccessfulReflectionMS = IRShaderReflectionCopyMeshInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+			check(bSuccessfulReflectionMS);
+
+			CCHeaderWriter.WriteNumThreads(Info.info_1_0.num_threads[0], Info.info_1_0.num_threads[1], Info.info_1_0.num_threads[2]);
+
+			IRShaderReflectionReleaseMeshInfo(&Info);
+			break;
+		}
+		case IRShaderStageAmplification:
+		{
+			IRVersionedASInfo Info;
+			bool bSuccessfulReflectionAS = IRShaderReflectionCopyAmplificationInfo(AirReflection, IRReflectionVersion_1_0, &Info);
+			check(bSuccessfulReflectionAS);
+
+			CCHeaderWriter.WriteNumThreads(Info.info_1_0.num_threads[0], Info.info_1_0.num_threads[1], Info.info_1_0.num_threads[2]);
+
+			IRShaderReflectionReleaseAmplificationInfo(&Info);
+			break;
+		}
+#endif
 		default:
 			break;
 	}
@@ -1229,6 +1256,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	bool bUsesDiscard = false;
 	uint32 OutputSizeVS = 0;
 	uint32 MaxInputPrimitivesPerMeshThreadgroupGS = 0;
+	uint32 InstanceCountGS = 1;
 	
 #if PLATFORM_MAC || PLATFORM_WINDOWS
 	FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration(Input);
@@ -1287,7 +1315,11 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		{
 			ExtraArgs.Add(TEXT("-O3"));
 		}
-		
+
+		// Matches the D3D shader compiler. With lifetime markers, DXC can thread branches around SetMeshOutputCounts into duplicate calls,
+		// which fails DXIL validation (Nanite HWRasterizeMS).
+		ExtraArgs.Add(TEXT("-disable-lifetime-markers"));
+
 		const uint32 AutoBindingSpace = GetAutoBindingSpace(Input.Target.GetFrequency());
 		{
 			ExtraArgs.Add(TEXT("-auto-binding-space"));
@@ -1592,7 +1624,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		}
 
 		CompileToMetalLib(ShaderInfo.MetalBytecode, ShaderInfo.DefaultBytecodeShaderStage, Input, Output, ReflectionJSON,
-						  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, CCHeaderWriter, [&](IRError **CompileError) 
+						  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, InstanceCountGS, CCHeaderWriter, [&](IRError **CompileError) 
 		{
 			IRCompilerSetEntryPointName(CompilerInstance, TCHAR_TO_ANSI(*ShaderInfo.UniqueEntryPointName));
 			return IRCompilerAllocCompileAndLink(CompilerInstance, (Input.IsRayTracingShader() && !ShaderInfo.RayEntryPoint.IsEmpty()) ? TCHAR_TO_ANSI(*ShaderInfo.RayEntryPoint) : TCHAR_TO_ANSI(*Input.EntryPointName), DXILBytecode, CompileError);
@@ -1616,7 +1648,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 
 			FString FinalExtendedEntryPointName;
 			CompileToMetalLib(ShaderInfo.MetalBytecodeExtended, ShaderInfo.ExtendedBytecodeShaderStage, Input, Output, ReflectionJSON,
-							  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, CCHeaderWriter, [&](IRError **CompileError) 
+							  bDumpDebugInfo, bUsesDiscard, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, InstanceCountGS, CCHeaderWriter, [&](IRError **CompileError) 
 			{
 				if (!ShaderInfo.RayAnyHitEntryPoint.IsEmpty() && !ShaderInfo.RayIntersectionEntryPoint.IsEmpty())
 				{
@@ -1742,7 +1774,8 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		ReflectionJSON,
 		{},        // CompiledShaderBytecode
 		&ShaderInfo,
-		&SpecConstContext
+		&SpecConstContext,
+		InstanceCountGS
 	});
 }
 

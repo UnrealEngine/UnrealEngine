@@ -16,6 +16,7 @@ FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateSh
 {
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, MTLLibraryPtr());
+	InitNumThreads(Header);
 }
 
 FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary)
@@ -23,6 +24,14 @@ FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateSh
 {
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, InLibrary);
+	InitNumThreads(Header);
+}
+
+void FMetalMeshShader::InitNumThreads(const FMetalCodeHeader& Header)
+{
+	NumThreadsX = FMath::Max(Header.NumThreadsX, 1u);
+	NumThreadsY = FMath::Max(Header.NumThreadsY, 1u);
+	NumThreadsZ = FMath::Max(Header.NumThreadsZ, 1u);
 }
 
 #endif

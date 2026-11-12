@@ -1850,6 +1850,40 @@ void FMetal4CommandEncoder::DrawPrimitivesIndirect(MTL::PrimitiveType PrimitiveT
 	RenderCommandEncoder->drawPrimitives(PrimitiveType, IndirectBuffer->GetGPUAddress() + IndirectBufferOffset);
 }
 
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+void FMetal4CommandEncoder::DrawMeshThreadgroups(MTL::Size ThreadgroupsPerGrid, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup)
+{
+	check(IsRenderCommandEncoderActive());
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	DebugSaturateBarriersBeforeDraw();
+#endif
+
+	CommitArgumentTables();
+
+	METAL_TRACE_CMD_SIMPLE(GetCommandBuffer(), DrawMeshThreadgroups);
+	bRenderEncoderHasDraws = true;
+	RenderCommandEncoder->drawMeshThreadgroups(ThreadgroupsPerGrid, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+}
+
+void FMetal4CommandEncoder::DrawMeshThreadgroupsIndirect(const FMetalBufferPtr& IndirectBuffer, uint64 IndirectBufferOffset, MTL::Size ThreadsPerObjectThreadgroup, MTL::Size ThreadsPerMeshThreadgroup)
+{
+	check(IsRenderCommandEncoderActive());
+	check(IndirectBuffer);
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	DebugSaturateBarriersBeforeDraw();
+#endif
+
+	CommitArgumentTables();
+
+	// Metal 4 takes a GPU address for indirect arguments.
+	METAL_TRACE_CMD_SIMPLE(GetCommandBuffer(), DrawMeshThreadgroupsIndirect);
+	bRenderEncoderHasDraws = true;
+	RenderCommandEncoder->drawMeshThreadgroups(IndirectBuffer->GetGPUAddress() + IndirectBufferOffset, ThreadsPerObjectThreadgroup, ThreadsPerMeshThreadgroup);
+}
+#endif
+
 void FMetal4CommandEncoder::DrawIndexedPrimitives(MTL::PrimitiveType PrimitiveType, uint64 IndexCount, MTL::IndexType IndexType, FMetalBufferPtr IndexBuffer, uint64 IndexBufferOffset, uint64 InstanceCount, int64 BaseVertex, uint64 BaseInstance, bool bBindless)
 {
 	check(IsRenderCommandEncoderActive());

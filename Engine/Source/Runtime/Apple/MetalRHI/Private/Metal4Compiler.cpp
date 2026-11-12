@@ -674,82 +674,66 @@ FMetalPipelineResult FMetal4Compiler::CreateMeshRenderPipeline(const FMetalMeshR
 		return Result;
 	}
 
-	MTL::MeshRenderPipelineDescriptor* Desc = MTL::MeshRenderPipelineDescriptor::alloc()->init();
+	// Function descriptors (not MTL::Functions) so specialization constants and linked functions reach the MTL4 compiler,
+	// matching CreateRenderPipeline.
+	MTL4::MeshRenderPipelineDescriptor* Desc = MTL4::MeshRenderPipelineDescriptor::alloc()->init();
 	check(Desc);
 
-	MTL::Function* ObjectFunc = nullptr;
-	MTL::Function* MeshFunc = nullptr;
-	MTL::Function* FragmentFunc = nullptr;
+	MTL4::FunctionDescriptor* MeshFuncDesc = LibraryContainsFunction(Config.MeshShader) ? CreateFunctionDescriptor(Config.MeshShader) : nullptr;
+	if (!MeshFuncDesc)
+	{
+		UE_LOGF(LogMetal, Error, "CreateMeshRenderPipeline (Metal4): Failed to create mesh function descriptor for '%ls'", *Config.MeshShader.FunctionName);
+		Desc->release();
+		return Result;
+	}
+	Desc->setMeshFunctionDescriptor(MeshFuncDesc);
 
+	MTL4::FunctionDescriptor* ObjectFuncDesc = nullptr;
 	if (Config.ObjectShader.IsValid())
 	{
-		FMetalFunctionResult FuncResult = GetFunction(Config.ObjectShader.Library, Config.ObjectShader.GetFunctionNameNS(), false);
-		if (FuncResult.bSuccess)
+		ObjectFuncDesc = LibraryContainsFunction(Config.ObjectShader) ? CreateFunctionDescriptor(Config.ObjectShader) : nullptr;
+		if (!ObjectFuncDesc)
 		{
-			ObjectFunc = FuncResult.Function.get();
-			Desc->setObjectFunction(ObjectFunc);
-		}
-	}
-
-	{
-		FMetalFunctionResult FuncResult = GetFunction(Config.MeshShader.Library, Config.MeshShader.GetFunctionNameNS(), false);
-		if (!FuncResult.bSuccess)
-		{
-			Result.Error = FuncResult.Error;
+			UE_LOGF(LogMetal, Error, "CreateMeshRenderPipeline (Metal4): Failed to create object function descriptor for '%ls'", *Config.ObjectShader.FunctionName);
+			MeshFuncDesc->release();
 			Desc->release();
 			return Result;
 		}
-		MeshFunc = FuncResult.Function.get();
-		Desc->setMeshFunction(MeshFunc);
+		Desc->setObjectFunctionDescriptor(ObjectFuncDesc);
 	}
 
+	MTL4::FunctionDescriptor* FragmentFuncDesc = nullptr;
 	if (Config.FragmentShader.IsValid())
 	{
-		FMetalFunctionResult FuncResult = GetFunction(Config.FragmentShader.Library, Config.FragmentShader.GetFunctionNameNS(), false);
-		if (FuncResult.bSuccess)
+		FragmentFuncDesc = LibraryContainsFunction(Config.FragmentShader) ? CreateFunctionDescriptor(Config.FragmentShader) : nullptr;
+		if (!FragmentFuncDesc)
 		{
-			FragmentFunc = FuncResult.Function.get();
-			Desc->setFragmentFunction(FragmentFunc);
+			UE_LOGF(LogMetal, Error, "CreateMeshRenderPipeline (Metal4): Failed to create fragment function descriptor for '%ls'", *Config.FragmentShader.FunctionName);
+			MeshFuncDesc->release();
+			if (ObjectFuncDesc)
+			{
+				ObjectFuncDesc->release();
+			}
+			Desc->release();
+			return Result;
 		}
+		Desc->setFragmentFunctionDescriptor(FragmentFuncDesc);
 	}
 
-	MTL::RenderPipelineColorAttachmentDescriptorArray* ColorAttachments = Desc->colorAttachments();
-	for (uint32 i = 0; i < Config.NumColorAttachments; ++i)
-	{
-		MTL::RenderPipelineColorAttachmentDescriptor* Attachment = ColorAttachments->object(i);
-		Attachment->setPixelFormat(Config.ColorFormats[i]);
+	ConfigureDescriptor(Desc, Config);
 
-		const FMetalBlendStateConfig& Blend = Config.BlendStates[i];
-		Attachment->setBlendingEnabled(Blend.bBlendingEnabled);
-		Attachment->setSourceRGBBlendFactor(Blend.SourceRGBBlendFactor);
-		Attachment->setDestinationRGBBlendFactor(Blend.DestRGBBlendFactor);
-		Attachment->setRgbBlendOperation(Blend.RGBBlendOperation);
-		Attachment->setSourceAlphaBlendFactor(Blend.SourceAlphaBlendFactor);
-		Attachment->setDestinationAlphaBlendFactor(Blend.DestAlphaBlendFactor);
-		Attachment->setAlphaBlendOperation(Blend.AlphaBlendOperation);
-		Attachment->setWriteMask(Blend.WriteMask);
-	}
-
-	Desc->setRasterSampleCount(Config.SampleCount);
-	Desc->setAlphaToCoverageEnabled(Config.bAlphaToCoverageEnabled);
-	Desc->setAlphaToOneEnabled(Config.bAlphaToOneEnabled);
-
-	if (Config.Label)
-	{
-		Desc->setLabel(Config.Label);
-	}
-
-	MTL::RenderPipelineReflection* Reflection = nullptr;
-	Result.RenderPipeline = NS::TransferPtr(
-		Device.GetDevice()->newRenderPipelineState(Desc, Options, &Reflection, &Result.Error));
-
-	if (Reflection)
-	{
-		Result.RenderReflection = NS::RetainPtr(Reflection);
-	}
-
+	Result.RenderPipeline = NS::TransferPtr(Compiler->newRenderPipelineState(Desc, nullptr, &Result.Error));
 	Result.bSuccess = (Result.RenderPipeline.get() != nullptr);
 
+	MeshFuncDesc->release();
+	if (ObjectFuncDesc)
+	{
+		ObjectFuncDesc->release();
+	}
+	if (FragmentFuncDesc)
+	{
+		FragmentFuncDesc->release();
+	}
 	Desc->release();
 
 	return Result;

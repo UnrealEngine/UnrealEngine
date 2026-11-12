@@ -105,6 +105,8 @@ struct FBuildMetalShaderOutputParams
 	FMetalShaderBytecode CompiledShaderBytecode;
 	FMetalBindlessShaderInfo* ShaderInfo;
 	FMetalSpecConstContext* SpecConstContext;
+	/** Geometry shader [instance(N)] count. Last, with a default, so initializers that omit it stay valid. */
+	uint32 InstanceCountGS = 1;
 };
 
 void BuildMetalShaderOutput(

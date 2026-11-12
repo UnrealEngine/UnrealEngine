@@ -147,6 +147,8 @@ struct FMetalShaderBindings
     uint32                                          RSNumCBVs = 0;
     uint32                                          OutputSizeVS = 0;
     uint32                                          MaxInputPrimitivesPerMeshThreadgroupGS = 0;
+    /** Geometry shader [instance(N)] count; not the draw's instance count. */
+    uint32                                          InstanceCountGS = 1;
 
 	uint32 	ConstantBuffers = 0;
 	uint32  ArgumentBuffers = 0;
@@ -179,6 +181,7 @@ inline FArchive& FMetalShaderBindings::Serialize(FArchive& Ar, FShaderResourceTa
 		Ar << RSNumCBVs;
 		Ar << OutputSizeVS;
 		Ar << MaxInputPrimitivesPerMeshThreadgroupGS;
+		Ar << InstanceCountGS;
 	}
 	return Ar;
 }
@@ -330,11 +333,16 @@ inline FArchive& FMetalCodeHeader::Serialize(FArchive& Ar, FShaderResourceTable&
 	Ar << SourceCRC;
 	Ar << Version;
 	Ar << Frequency;
-	if (Frequency == SF_Compute || IsRayTracingShaderFrequency((EShaderFrequency)Frequency))
+	const bool bIsRayTracing = IsRayTracingShaderFrequency((EShaderFrequency)Frequency);
+	// Mesh and amplification need their threadgroup size for drawMeshThreadgroups.
+	if (Frequency == SF_Compute || Frequency == SF_Mesh || Frequency == SF_Amplification || bIsRayTracing)
 	{
 		Ar << NumThreadsX;
 		Ar << NumThreadsY;
 		Ar << NumThreadsZ;
+	}
+	if (Frequency == SF_Compute || bIsRayTracing)
+	{
 		Ar << RayTracing;
 	}
 	Ar << CompileFlags;
