@@ -156,29 +156,21 @@ void LumenSceneDirectLightingTraceDistanceFieldShadowsCS(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
-	// The slot's group count (light tiles x groups per light tile) bounds the groups with work, whether the indirect
-	// dispatch is wrapped or not
-	uint SlotIndex = bUseLightTilesPerLightType != 0 && LIGHT_TYPE > 0 ? LIGHT_TYPE - 1 : NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
-	const uint LinearGroupId = GetLightTileSlotLinearGroupId(GroupId, SlotIndex);
-	if (LinearGroupId == 0xFFFFFFFFu)
-	{
-		return;
-	}
-
 	uint LinearGroupThreadId = GroupThreadId.x + GroupThreadId.y * THREADGROUP_SIZE_X;
 
 #if THREADGROUP_SIZE_32
-	uint LocalLightTileIndex = LinearGroupId / 2;
-	uint2 CoordInCardTile = GroupThreadId.xy + uint2(0, LinearGroupId % 2 ? 0 : 4);
+	uint LocalLightTileIndex = GroupId.x / 2;
+	uint2 CoordInCardTile = GroupThreadId.xy + uint2(0, GroupId.x % 2 ? 0 : 4);
 	uint ShadowMaskSize = SHADOW_MASK_CARD_TILE_DWORDS / 2;
-	uint ShadowMaskOffset = LinearGroupId % 2 ? 0 : 1;
+	uint ShadowMaskOffset = GroupId.x % 2 ? 0 : 1;
 #else
-	uint LocalLightTileIndex = LinearGroupId;
+	uint LocalLightTileIndex = GroupId.x;
 	uint2 CoordInCardTile = GroupThreadId.xy;
 	uint ShadowMaskSize = SHADOW_MASK_CARD_TILE_DWORDS;
 	uint ShadowMaskOffset = 0;
 #endif
 
+	uint SlotIndex = bUseLightTilesPerLightType != 0 && LIGHT_TYPE > 0 ? LIGHT_TYPE - 1 : NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
 	uint LightTileIndex = LocalLightTileIndex + LightTileOffsetsPerLight[SlotIndex * NumViews + ViewIndex];
 
 	if (LinearGroupThreadId < ShadowMaskSize)
