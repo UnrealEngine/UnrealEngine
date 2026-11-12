@@ -573,11 +573,7 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 		return Volume;
 	});
 
-	// SourceControl editor bridges (submittable-package scan, mark-for-add, package reload/delete, bookmark scope).
-	GetSourceControlFindSubmittablePackagesDelegate().BindLambda([](TMap<FString, FSourceControlStatePtr>& OutStates, bool bIncludeChecked)
-	{
-		FEditorFileUtils::FindAllSubmittablePackageFiles(OutStates, bIncludeChecked);
-	});
+	// SourceControl editor bridges (mark-for-add, package reload/delete, bookmark scope).
 	GetSourceControlMarkFilesForAddDelegate().BindLambda([](const TArray<FString>& Files)
 	{
 		if (GEditor)
@@ -852,7 +848,6 @@ void UUnrealEdEngine::PreExit()
 	GetHLODForceReplaceReferencesDelegate().Unbind();
 	GetHLODSaveLODActorsToHLODPackagesDelegate().Unbind();
 	GetHLODCreateVolumeDelegate().Unbind();
-	GetSourceControlFindSubmittablePackagesDelegate().Unbind();
 	GetSourceControlMarkFilesForAddDelegate().Unbind();
 	GetSourceControlDeleteObjectsDelegate().Unbind();
 	GetSourceControlReloadPackagesDelegate().Unbind();

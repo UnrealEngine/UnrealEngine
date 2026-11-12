@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SourceControlHelpers.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -48,12 +49,6 @@
 #include "Misc/PackagePath.h"
 #include "UObject/LinkerInstancingContext.h"
 #endif
-
-FSourceControlFindSubmittablePackagesDelegate& GetSourceControlFindSubmittablePackagesDelegate()
-{
-	static FSourceControlFindSubmittablePackagesDelegate Delegate;
-	return Delegate;
-}
 
 FSourceControlMarkFilesForAddDelegate& GetSourceControlMarkFilesForAddDelegate()
 {
@@ -1517,51 +1512,36 @@ TArray<FString> USourceControlHelpers::GetSourceControlLocations(const bool bCon
 	return SourceControlLocations;
 }
 
-bool USourceControlHelpers::ListRevertablePackages(TArray<FString>& OutRevertablePackageNames)
+bool ListRevertablePackages(TArray<FString>& OutRevertablePackageFiles)
 {
 	if (!ISourceControlModule::Get().IsEnabled() || !ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
 		return false;
 	}
 
-	// update status for all packages
-	TArray<FString> Filenames = GetSourceControlLocations();
+	// Update status for all packages
+	TArray<FString> ContentLocations = USourceControlHelpers::GetSourceControlLocations(/*bContentOnly*/true);
 	
 	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
-	FSourceControlOperationRef Operation = ISourceControlOperation::Create<FUpdateStatus>();
-	if (SourceControlProvider.Execute(Operation, Filenames) != ECommandResult::Succeeded)
+	if (SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), ContentLocations) != ECommandResult::Succeeded)
 	{
 		return false;
 	}
 
-	// Get a list of all the revertable packages
-	TMap<FString, FSourceControlStatePtr> PackageStates;
-	GetSourceControlFindSubmittablePackagesDelegate().ExecuteIfBound(PackageStates, true);
-
-	TArray<FString> PackageNames;
-	PackageStates.GetKeys(PackageNames);
-	TMap<FString, FString> FileNamesToPackageNames;
-
-	// Get a list of files pending delete
-	TArray<FSourceControlStateRef> PendingDeleteItems = SourceControlProvider.GetCachedStateByPredicate(
-		[&PackageNames, &FileNamesToPackageNames](const FSourceControlStateRef& State)
+	// Get a list of all the revertable packages from the cache
+	SourceControlProvider.GetCachedStateByPredicate(
+		[&OutRevertablePackageFiles, &ContentLocations](const FSourceControlStateRef& State)
 		{
-			const FString& Filename = State->GetFilename();
-
-			if (FPackageName::IsPackageFilename(Filename))
+			if (State->IsAdded() || State->IsModified() || State->IsDeleted() || State->IsConflicted() || State->CanCheckIn() || State->IsCheckedOut() || State->CanRevert())
 			{
-				FString PackageName;
-				FString FailureReason;
-				if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, &FailureReason))
-				{
-					UE_LOGF(LogSourceControl, Warning, "%ls", *FailureReason);
-					return false;
-				}
+				const FString& Filename = State->GetFilename();
+				const FString Extension = FPaths::GetExtension(Filename);
 
-				if (State->IsDeleted() && !PackageNames.Contains(PackageName))
+				const bool bIsPackage = FPackageName::IsPackageExtension(*Extension);
+				const bool bIsContent = Algo::AnyOf(ContentLocations, [&Filename](const FString& Location) { return FPathViews::IsParentPathOf(Location, Filename); });
+				if (bIsPackage && bIsContent)
 				{
-					FileNamesToPackageNames.Add(Filename, PackageName);
-					return true;
+					OutRevertablePackageFiles.Add(Filename);
 				}
 			}
 
@@ -1569,31 +1549,15 @@ bool USourceControlHelpers::ListRevertablePackages(TArray<FString>& OutRevertabl
 		}
 	);
 
-	// And append them to the list
-	for (FSourceControlStateRef& Item : PendingDeleteItems)
-	{
-		const FString* PackageName = FileNamesToPackageNames.Find(Item->GetFilename());
-		if (PackageName)
-		{
-			PackageStates.Add(*PackageName, Item);
-		}
-	}
-
-	for (auto& PackageState : PackageStates)
-	{
-		const FString PackageName = PackageState.Key;
-		OutRevertablePackageNames.Add(PackageName);
-	}
-
 	return true;
 }
 
 bool USourceControlHelpers::RevertAllChangesAndReloadWorld()
 {
-	TArray<FString> PackagesToReload;
-	ListRevertablePackages(PackagesToReload);
+	TArray<FString> PackageFilesToReload;
+	ListRevertablePackages(PackageFilesToReload);
 
-	return RevertAndReloadPackages(PackagesToReload, /*bRevertAll=*/true, /*bReloadWorld=*/true);
+	return RevertAndReloadPackages(PackageFilesToReload, /*bRevertAll=*/true, /*bReloadWorld=*/true);
 }
 
 bool USourceControlHelpers::RevertAndReloadPackages(const TArray<FString>& InPackagesToRevert, bool bRevertAll, bool bReloadWorld)

@@ -23,8 +23,6 @@ class UObject;
 class UPackage;
 
 /** Editor-only bridges bound by the editor (UUnrealEdEngine) so SourceControl needn't depend on UnrealEd. */
-using FSourceControlSubmittablePackageStates = TMap<FString, FSourceControlStatePtr>;
-DECLARE_DELEGATE_TwoParams(FSourceControlFindSubmittablePackagesDelegate, FSourceControlSubmittablePackageStates& /*OutPackageStates*/, bool /*bIncludeChecked*/);
 DECLARE_DELEGATE_OneParam(FSourceControlMarkFilesForAddDelegate, const TArray<FString>& /*Files*/);
 DECLARE_DELEGATE_RetVal_OneParam(int32, FSourceControlDeleteObjectsDelegate, const TArray<UObject*>& /*Objects*/);
 DECLARE_DELEGATE_ThreeParams(FSourceControlReloadPackagesDelegate, TArray<UPackage*>& /*Packages*/, FText& /*OutErrorMsg*/, bool /*bInteractive*/);
@@ -32,7 +30,6 @@ DECLARE_DELEGATE_RetVal(TSharedPtr<void>, FSourceControlBeginBookmarkScopeDelega
 DECLARE_DELEGATE_RetVal(TSharedPtr<void>, FSourceControlBeginAssetEditorReloadScopeDelegate);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FSourceControlCanDeleteAssetsDelegate, const TArray<UObject*>& /*Objects*/);
 
-SOURCECONTROL_API FSourceControlFindSubmittablePackagesDelegate& GetSourceControlFindSubmittablePackagesDelegate();
 SOURCECONTROL_API FSourceControlMarkFilesForAddDelegate& GetSourceControlMarkFilesForAddDelegate();
 SOURCECONTROL_API FSourceControlDeleteObjectsDelegate& GetSourceControlDeleteObjectsDelegate();
 SOURCECONTROL_API FSourceControlReloadPackagesDelegate& GetSourceControlReloadPackagesDelegate();

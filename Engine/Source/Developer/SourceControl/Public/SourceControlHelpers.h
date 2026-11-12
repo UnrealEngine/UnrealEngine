@@ -1484,11 +1484,6 @@ public:
 	static UE_API bool GetAssetDataFromFileHistory(FSourceControlStatePtr InSourceControlState, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr, int64 MaxFetchSize = -1);
 
 	/**
-	 * Find packages that can be reverted in Source Control locations
-	 */
-	static UE_API bool ListRevertablePackages(TArray<FString>& OutRevertablePackageNames);
-
-	/**
 	 * Get the list of files and directories that source control should check when looking for changes.
 	 *
 	 * @param	bContentOnly	True to only include content directories.
