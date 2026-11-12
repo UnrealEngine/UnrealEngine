@@ -961,6 +961,22 @@ namespace HordeServer.Tests.Jobs
 		}
 
 		[TestMethod]
+		public async Task TryCancelLeaseReturnsUpdatedJobAsync()
+		{
+			Fixture fixture = await CreateFixtureAsync();
+
+			IJob job = Deref(await fixture.Job1.TryAssignLeaseAsync(0, new PoolId("foo"), fixture.Agent1.Id,
+				SessionIdUtils.GenerateNewId(), new LeaseId(BinaryIdUtils.CreateNew()), LogIdUtils.GenerateNewId()));
+
+			IJob? cancelledJob = await job.TryCancelLeaseAsync(0);
+			Assert.IsNotNull(cancelledJob);
+
+			IJob dbJob = Deref(await JobCollection.GetAsync(fixture.Job1.Id));
+			Assert.AreEqual(dbJob.UpdateIndex, cancelledJob.UpdateIndex);
+			Assert.IsNull(cancelledJob.Batches[0].AgentId);
+		}
+
+		[TestMethod]
 		public Task LostLeaseTestWithDependencyAsync()
 		{
 			return LostLeaseTestInternalAsync(true);

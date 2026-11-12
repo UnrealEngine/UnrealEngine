@@ -105,11 +105,6 @@ namespace HordeServer.Jobs
 			public (JobId, JobStepBatchId) Id => (_job.Id, Batch.Id);
 
 			/// <summary>
-			/// Whether the item has been removed from the list
-			/// </summary>
-			public bool _removed;
-
-			/// <summary>
 			/// Constructor
 			/// </summary>
 			/// <param name="job">The job instance</param>
@@ -1306,13 +1301,8 @@ namespace HordeServer.Jobs
 					_assignAttemptCounter.Add(1, new KeyValuePair<string, object?>(Tags.Result, AssignResults.ConformRequested));
 					span.SetAttribute(Tags.Result, AssignResults.ConformRequested);
 
-					// Clear out the assignment for this item, and try to reassign it. RunAssignTaskAsync
-					// removes the _inFlightAssigns entry when this task returns.
-					item._assignTask = null;
-					if (!item._removed)
-					{
-						AssignQueueItemToAnyWaiter(item, caller: AssignCallers.TryCreateLeaseConform);
-					}
+					// RunAssignTaskAsync removes the _inFlightAssigns entry when this task returns.
+					RetryAssignQueueItem(item, caller: AssignCallers.TryCreateLeaseConform);
 					return null;
 				}
 			}
@@ -1394,6 +1384,11 @@ namespace HordeServer.Jobs
 				await CancelLeaseAsync(waiter.Agent, job.Id, batch.Id, cancellationToken);
 				_assignAttemptCounter.Add(1, new KeyValuePair<string, object?>(Tags.Result, AssignResults.Cancelled));
 				span.SetAttribute(Tags.Result, AssignResults.Cancelled);
+
+				// Don't offer the batch again here: its queue entry is stale, so a retry would fail the update index check
+				// and refresh straight back into the queue, looping while the cause persists.
+				item._assignTask = null;
+				return null;
 			}
 			else
 			{
@@ -1409,7 +1404,7 @@ namespace HordeServer.Jobs
 					List<Action>? pendingDebugLogs = null;
 					lock (_lockObject)
 					{
-						List<QueueItem> removeItems = _queue.Where(x => x._job == job).ToList();
+						List<QueueItem> removeItems = _queue.Where(x => x._job.Id == job.Id).ToList();
 						foreach (QueueItem removeItem in removeItems)
 						{
 							RemoveQueueItem(removeItem, ref pendingDebugLogs);
@@ -1431,14 +1426,28 @@ namespace HordeServer.Jobs
 				}
 			}
 
-			// Clear out the assignment for this item, and try to reassign it. RunAssignTaskAsync removes
-			// the _inFlightAssigns entry when this task returns.
-			item._assignTask = null;
-			if (!item._removed)
-			{
-				AssignQueueItemToAnyWaiter(item, caller: AssignCallers.TryCreateLeaseRetry);
-			}
+			// RunAssignTaskAsync removes the _inFlightAssigns entry when this task returns.
+			RetryAssignQueueItem(item, caller: AssignCallers.TryCreateLeaseRetry);
 			return null;
+		}
+
+		/// <summary>
+		/// Clears the assignment for an item and offers its batch to the waiting agents again, using the batch's current queue item
+		/// </summary>
+		/// <param name="item">The queue item whose assignment finished without a lease</param>
+		/// <param name="caller">Tag identifying the call site, used as a metric dimension</param>
+		internal void RetryAssignQueueItem(QueueItem item, string caller)
+		{
+			item._assignTask = null;
+			lock (_lockObject)
+			{
+				// TickAsync replaces every queue item, so this one may no longer be in the queue. Its job is never
+				// refreshed after that and would fail the update index check forever; retry with the current item.
+				if (_batchIdToQueueItem.TryGetValue(item.Id, out QueueItem? currentItem))
+				{
+					AssignQueueItemToAnyWaiter(currentItem, caller);
+				}
+			}
 		}
 
 		async Task<ExecuteJobTask?> CreateExecuteJobTaskAsync(LeaseId leaseId, StreamConfig streamConfig, IJob job, IJobStepBatch batch, IAgent agent, AgentWorkspaceInfo workspace, AgentWorkspaceInfo? autoSdkWorkspace, LogId logId, CancellationToken cancellationToken)
@@ -1861,8 +1870,6 @@ namespace HordeServer.Jobs
 
 			_queue.Remove(item);
 			_batchIdToQueueItem.Remove(item.Id);
-
-			item._removed = true;
 		}
 	}
 }

@@ -2227,20 +2227,8 @@ namespace HordeServer.Jobs
 			_logger.LogInformation("Cancelling lease {LeaseId} for agent {AgentId}", jobDocument.Batches[batchIdx].LeaseId, jobDocument.Batches[batchIdx].AgentId);
 			JobAudit(jobDocument.Id, "Cancelling lease {LeaseId} for agent {AgentId}", jobDocument.Batches[batchIdx].LeaseId, jobDocument.Batches[batchIdx].AgentId);
 
-			jobDocument = Clone(jobDocument);
-
 			UpdateDefinition<JobDocument> update = Builders<JobDocument>.Update.Unset(x => x.Batches[batchIdx].AgentId).Unset(x => x.Batches[batchIdx].SessionId).Unset(x => x.Batches[batchIdx].LeaseId);
-			if (await TryUpdateAsync(jobDocument, update, cancellationToken) == null)
-			{
-				return null;
-			}
-
-			JobStepBatchDocument batch = jobDocument.Batches[batchIdx];
-			batch.AgentId = null;
-			batch.SessionId = null;
-			batch.LeaseId = null;
-
-			return jobDocument;
+			return await TryUpdateAsync(jobDocument, update, cancellationToken);
 		}
 
 		/// <inheritdoc/>

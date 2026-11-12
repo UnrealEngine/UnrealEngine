@@ -417,6 +417,44 @@ namespace HordeServer.Tests.Jobs
 		}
 
 		[TestMethod]
+		public async Task RetryAssignUsesCurrentQueueItemAfterTickAsync()
+		{
+			Fixture fixture = await CreateFixtureAsync();
+			IPool pool = await CreatePoolAsync(new PoolConfig { Name = Fixture.PoolName, EnableAutoscaling = false, MinAgents = 0, NumReserveAgents = 0 });
+
+			IAgent agent = Deref(await fixture.Agent1.TryUpdateAsync(new UpdateAgentOptions { Enabled = true, ExplicitPools = [pool.Id] }));
+			agent = Deref(await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(), null));
+
+			await JobTaskSource.TickAsync(CancellationToken.None);
+			Assert.AreEqual(1, JobTaskSource.GetQueueForTesting().Count);
+			JobTaskSource.QueueItem staleItem = JobTaskSource.GetQueueForTesting().Min!;
+
+			// Mark the item as having an assignment in flight, so the agent waits instead of taking it
+			staleItem._assignTask = Task.CompletedTask;
+			Task<CreateLeaseOptions?> lease = Deref(await JobTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			Assert.IsFalse(lease.IsCompleted);
+
+			// Update the job and rebuild the queue, leaving the in-flight item with an out-of-date job
+			IJob job = Deref(await staleItem._job.TryUpdateJobAsync(name: "Updated job"));
+			await JobTaskSource.TickAsync(CancellationToken.None);
+			JobTaskSource.QueueItem currentItem = JobTaskSource.GetQueueForTesting().Min!;
+			Assert.AreNotSame(staleItem, currentItem);
+			Assert.IsTrue(staleItem._job.UpdateIndex < job.UpdateIndex);
+			Assert.AreEqual(job.UpdateIndex, currentItem._job.UpdateIndex);
+			Assert.IsFalse(lease.IsCompleted);
+
+			// Retrying the stale item would fail the update index check on every attempt
+			JobTaskSource.RetryAssignQueueItem(staleItem, "Test");
+			Assert.IsNull(staleItem._assignTask);
+			Assert.IsNotNull(currentItem._assignTask);
+			CreateLeaseOptions? leaseResult = await lease.WaitAsync(TimeSpan.FromSeconds(30));
+			Assert.IsNotNull(leaseResult);
+
+			job = Deref(await JobService.GetJobAsync(job.Id));
+			Assert.AreEqual(agent.Id, job.Batches[staleItem._batchIdx].AgentId);
+		}
+
+		[TestMethod]
 		[DataRow(true, DisplayName = "A Full Conform lease is assigned")]
 		[DataRow(false, DisplayName = "A Non-Full Conform lease assigned")]
 		public async Task AgentAssignConformLeaseAsync(bool fullConform)
