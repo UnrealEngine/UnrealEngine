@@ -5639,6 +5639,12 @@ namespace UnrealBuildTool
 			// Describe what's being built.
 			logger.LogDebug("Building {AppName} - {TargetName} - {Platform} - {Configuration}", AppName, TargetName, Platform, Configuration);
 
+			// The embedded manifest is per-target data compiled into Projects, so it needs a per-target Projects module
+			if (Rules.EmbedPluginDescriptors.Any() && (Rules.bBuildEditor || !CompileMonolithic || UseSharedBuildEnvironment || (Rules.Type == TargetType.Program && !Rules.bCompileWithPluginSupport)))
+			{
+				throw new BuildLogEventException("EmbedPluginDescriptors is set on target '{TargetName}', which builds the editor, is modular, uses a shared build environment, or is a program without plugin support. It requires a non-editor monolithic target with a unique build environment, and plugin support for programs.", TargetName);
+			}
+
 			// Setup the target's binaries.
 			SetupBinaries(logger);
 
@@ -7035,6 +7041,37 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns the directories whose files staging moves elsewhere: the project's additional plugin directories and the sources of its
+		/// [Staging] RemapDirectories entries
+		/// </summary>
+		private List<DirectoryReference> GetStagingRelocatedDirectories()
+		{
+			List<DirectoryReference> directories = [.. ProjectDescriptor?.AdditionalPluginDirectories ?? []];
+			ConfigHierarchy gameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, ProjectFile?.Directory, Platform, Rules.CustomConfig);
+			if (gameConfig.GetArray("Staging", "RemapDirectories", out List<string>? entries))
+			{
+				// Remap sources are relative to the root directory and start with Engine or the project name, as in DeploymentContext
+				string projectName = ProjectFile?.GetFileNameWithoutExtension() ?? String.Empty;
+				foreach (string entry in entries)
+				{
+					if (ConfigHierarchy.TryParse(entry, out Dictionary<string, string>? properties) && properties.TryGetValue("From", out string? from))
+					{
+						string[] segments = Utils.ExpandVariables(from, new() { ["ProjectName"] = projectName }, useAdditionalVariablesOnly: true).Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+						if (segments.Length > 1 && segments[0].Equals("Engine", StringComparison.OrdinalIgnoreCase))
+						{
+							directories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, segments[1..]));
+						}
+						else if (segments.Length > 1 && ProjectFile != null && segments[0].Equals(projectName, StringComparison.OrdinalIgnoreCase))
+						{
+							directories.Add(DirectoryReference.Combine(ProjectFile.Directory, segments[1..]));
+						}
+					}
+				}
+			}
+			return directories;
+		}
+
+		/// <summary>
 		/// Modify a module rules based on the current target, be very careful not to violate the shared environment!
 		/// </summary>
 		/// <param name="moduleName">name of the module</param>
@@ -7064,6 +7101,27 @@ namespace UnrealBuildTool
 				{
 					moduleRules.PrivateDefinitions.Add($"UE_ENGINE_DIRECTORY=\"{enginePath}\"");
 				}
+			}
+
+			if (moduleName == "Projects" && Rules.EmbedPluginDescriptors.Any())
+			{
+				if (moduleRules.bUsePrecompiled)
+				{
+					throw new BuildLogEventException("EmbedPluginDescriptors is set on target '{TargetName}', which uses a precompiled Projects module. The embedded plugin manifest is compiled into Projects, so it requires Projects to be built for the target.", TargetName);
+				}
+
+				moduleRules.PrivateDefinitions.Add("WITH_EMBEDDED_PLUGIN_MANIFEST=1");
+				List<UEBuildPlugin> plugins = [];
+				// Plugins the target disables, such as with -DisablePlugin=, are not embedded
+				foreach (string pluginName in Rules.EmbedPluginDescriptors.Except(Rules.DisablePlugins, StringComparer.OrdinalIgnoreCase))
+				{
+					UEBuildPlugin plugin = EnabledPlugins?.FirstOrDefault(x => x.Name.Equals(pluginName, StringComparison.OrdinalIgnoreCase))
+						?? throw new BuildLogEventException("EmbedPluginDescriptors on target '{TargetName}' lists plugin '{PluginName}', which is not enabled for the target.", TargetName, pluginName);
+					plugins.Add(plugin);
+				}
+
+				List<string> childPluginSuffixes = [Platform.ToString(), .. UnrealPlatformGroup.GetValidGroups().Where(x => UEBuildPlatform.IsPlatformInGroup(Platform, x)).Select(x => x.ToString())];
+				moduleRules.FilesToGenerate.Add("EmbeddedPluginManifest.gen.cpp", EmbeddedPluginManifest.Generate(plugins, Unreal.EngineDirectory, ProjectFile?.Directory, GetStagingRelocatedDirectories(), childPluginSuffixes, Rules.DisablePluginModules));
 			}
 			// BuildSettings exposes this as GetRelativeBaseDirectory().
 			if (moduleName == "BuildSettings" && Binaries.Count > 0)

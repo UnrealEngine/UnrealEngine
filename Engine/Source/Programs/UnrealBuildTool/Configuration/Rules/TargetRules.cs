@@ -945,6 +945,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bRuntimeDependenciesComeFromBuildPlugins { get; set; }
 
+		/// <summary>
+		/// Plugins whose descriptors are embedded in the executable so the plugin manager can find them without a staged descriptor.
+		/// </summary>
+		public List<string> EmbedPluginDescriptors { get; } = [];
+
 #pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules
