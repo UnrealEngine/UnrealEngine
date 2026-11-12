@@ -22,6 +22,7 @@
 #include "Animation/MeshDeformerProvider.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "ShaderPlatformConfig.h"
+#include <atomic>
 
 #if WITH_EDITORONLY_DATA
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -733,6 +734,50 @@ RENDERCORE_API bool MobileUsesGBufferCustomData(FStaticShaderPlatform ShaderPlat
 {
 	// we can pack CustomData into static lighting related space
 	return MobileUsesExtendedGBuffer(ShaderPlatform) || !IsStaticLightingAllowed();
+}
+
+static TAutoConsoleVariable<bool> CVarMobileDeferredLightingSingleShadingModelPass(
+	TEXT("r.Mobile.DeferredLighting.SingleShadingModelPass"),
+	false,
+	TEXT("Whether mobile deferred shading draws each directional and local light, and the reflection and sky lighting, in one pass over\n")
+	TEXT("every lit shading model with the shading model support permutation. Otherwise a view with lit shading models other than DefaultLit\n")
+	TEXT("draws each directional and local light twice, once over DefaultLit and once over the other lit shading models. One pass saves that\n")
+	TEXT("second draw in such views and the DefaultLit light pipelines, and runs the shading model support permutation on DefaultLit pixels\n")
+	TEXT("in every view. Simple (particle) lights follow the directional light's passes under clustered deferred shading and are otherwise\n")
+	TEXT("unchanged (one pass over every lit pixel with the DefaultLit permutation). Only applies when the GBuffer has custom data. Read\n")
+	TEXT("once per shader platform, at first use, and kept for the life of the process, as the base pass caches the shading model stencil\n")
+	TEXT("value in its mesh draw commands. Recorded PSO caches and pipeline prewarm lists keep the light pipelines of the value they were\n")
+	TEXT("recorded with: re-record them after changing it.\n")
+	TEXT("Default = false."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+// The one predicate for the base pass stencil class, the light passes and their PSO precache
+RENDERCORE_API bool MobileDeferredLightingUsesSingleShadingModelPass(FStaticShaderPlatform ShaderPlatform)
+{
+	// Read per shader platform, like MobileUsesExtendedGBuffer: the renderer passes the scene's and the material's platform, a game's
+	// own one, the previewed one in an editor preview
+	static FShaderPlatformCachedIniValue<bool> SingleShadingModelPassIniValue(CVarMobileDeferredLightingSingleShadingModelPass.AsVariable());
+
+	// Latched per shader platform at first use (0 = not read yet, 1 = off, 2 = on): the base pass caches the stencil class in its mesh
+	// draw commands, and ECVF_ReadOnly does not stop a device profile change from setting the value again at runtime
+	static std::atomic<int8> LatchedValues[SP_NumPlatforms] = {};
+	std::atomic<int8>& Latched = LatchedValues[(int32)(EShaderPlatform)ShaderPlatform];
+	int8 Value = Latched.load(std::memory_order_relaxed);
+	if (Value == 0)
+	{
+		// First wins: callers that make the first call together all return the value that was stored
+		int8 Expected = 0;
+		Value = SingleShadingModelPassIniValue.Get(ShaderPlatform) ? 2 : 1;
+		if (!Latched.compare_exchange_strong(Expected, Value, std::memory_order_relaxed))
+		{
+			Value = Expected;
+		}
+	}
+
+	// Without GBuffer custom data every lit shading model is shaded as DefaultLit in one pass already. With it, one pass decodes
+	// every lit pixel's shading model ID, which each layout keeps exactly (FetchMobileGBufferInfo holds a packed GBufferA at 10 bits)
+	return Value == 2 && MobileUsesGBufferCustomData(ShaderPlatform);
 }
 
 RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Platform)
