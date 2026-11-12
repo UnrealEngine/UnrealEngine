@@ -91,6 +91,19 @@ void FPyReferenceCollector::PurgeWrappedObjectInstancesOfType(PyTypeObject* InTy
 	}
 }
 
+void FPyReferenceCollector::ForEachWrappedInstanceOfType(PyTypeObject* InType, TFunctionRef<void(FPyWrapperBase*)> InFunc)
+{
+	FPyScopedGIL GIL;
+
+	for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
+	{
+		if (Py_TYPE(PythonWrappedInstance) == InType)
+		{
+			InFunc(PythonWrappedInstance);
+		}
+	}
+}
+
 void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	if (!PythonWrappedInstances.IsEmpty())
