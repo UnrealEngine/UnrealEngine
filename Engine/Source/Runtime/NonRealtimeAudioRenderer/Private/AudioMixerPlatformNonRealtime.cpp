@@ -2,6 +2,7 @@
 
 #include "AudioMixerPlatformNonRealtime.h"
 #include "AudioMixer.h"
+#include "AudioMixerCoreCVars.h"
 #include "AudioMixerDevice.h"
 #include "AudioPluginUtilities.h"
 #include "HAL/PlatformAffinity.h"
@@ -211,7 +212,13 @@ namespace Audio
 
 		OpenStreamParams = Params;
 		//OpenStreamParams.NumFrames = DefaultRenderFrameSizeCvar;
-		
+
+		// The mixer renders at the rate it asks for here. RenderAudio counts time and the file writer labels its
+		// output by the rate this platform reports, so the two have to agree.
+		if (AudioMixerCoreCVars::ShouldNonRealtimeUseDeviceSampleRate() && OpenStreamParams.SampleRate > 0.0f)
+		{
+			SampleRate = OpenStreamParams.SampleRate;
+		}
 
 		AudioStreamInfo.Reset();
 
