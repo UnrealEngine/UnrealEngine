@@ -292,53 +292,182 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 	return true;
 }
 
-namespace NetWasteExport
+namespace NetworkingExport
 {
-	// Runs NetworkingInsights.ExportNetWaste on a trace without network data and checks that it logs ExpectedLogLine and writes no file.
-	bool RunExpectingError(FAutomationTestBase& Test, const FString& ExportArgs, const FString& ReportPath, const FString& ExpectedLogLine)
-	{
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
-		const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
-		const FString TestResultsDirPath = TEXT("TestResults");
-		const FString CmdLogPath = TestResultsDirPath / TEXT("Logs/cmd_netwaste.log");
-		const FString ExportTask = TEXT("NetworkingInsights.ExportNetWaste ") + ExportArgs;
-		const double Timeout = 30.0;
+	const TCHAR* const TraceWithoutNetworkData = TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
+	// Listen server with a single connection (id 1) that has only outgoing packets.
+	const TCHAR* const TraceWithNetworkData = TEXT("EngineTest/SourceAssets/Utrace/r425_win64_game_13649855.utrace");
+	const TCHAR* const TestResultsDirPath = TEXT("TestResults");
+	const TCHAR* const CmdLogPath = TEXT("TestResults/Logs/cmd_networking.log");
+	// Analysis of the network trace takes about 25 seconds.
+	const double Timeout = 120.0;
 
-		if (!Test.TestTrue(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath)))
+	// Runs ExportTask in a separate Insights process and waits until its scheduled commands have finished.
+	bool RunExport(FAutomationTestBase& Test, const TCHAR* TracePath, const FString& ExportTask)
+	{
+		const FString SourceTracePath = FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TracePath);
+		if (!Test.TestTrue(TEXT("Trace in project exists"), FPaths::FileExists(SourceTracePath)))
 		{
 			return false;
 		}
-		PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
-		IFileManager::Get().DeleteDirectory(*TestResultsDirPath, false, true);
+		IFileManager::Get().DeleteDirectory(TestResultsDirPath, false, true);
+		if (!Test.TestFalse(TEXT("Results of an earlier run are deleted"), IFileManager::Get().DirectoryExists(TestResultsDirPath)))
+		{
+			return false;
+		}
 
-		const FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdLogPath, *ExportTask);
+		const FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *SourceTracePath, CmdLogPath, *ExportTask);
 		UE::Insights::FMiscUtils::OpenUnrealInsights(*InsightsParameters);
 
 		FInsightsTestUtils Utils(&Test);
-		Test.TestTrue(FString::Printf(TEXT("Line '%s' should exist in file: '%s'"), *ExpectedLogLine, *CmdLogPath), Utils.FileContainsString(CmdLogPath, ExpectedLogLine, Timeout));
-		// The export runs in another process; check for the file only once its scheduled commands have finished.
-		Test.TestTrue(TEXT("Exported commands finished"), Utils.FileContainsString(CmdLogPath, TEXT("Commands executed in"), Timeout));
-		Test.TestFalse(TEXT("No export file is written"), !ReportPath.IsEmpty() && PlatformFile.FileExists(*ReportPath));
+		return Test.TestTrue(TEXT("Exported commands finished"), Utils.FileContainsString(CmdLogPath, TEXT("Commands executed in"), Timeout));
+	}
 
-		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, &Test, Timeout));
+	bool LogContains(FAutomationTestBase& Test, const FString& ExpectedLogLine)
+	{
+		FInsightsTestUtils Utils(&Test);
+		return Test.TestTrue(FString::Printf(TEXT("Line '%s' should exist in file: '%s'"), *ExpectedLogLine, CmdLogPath), Utils.FileContainsString(CmdLogPath, ExpectedLogLine, 1.0));
+	}
+
+	void DeleteTestResults(FAutomationTestBase& Test)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(FPlatformFileManager::Get().GetPlatformFile(), TestResultsDirPath, &Test, Timeout));
+	}
+
+	// Checks that the export logs ExpectedLogLine and writes no file.
+	bool RunExpectingError(FAutomationTestBase& Test, const TCHAR* TracePath, const FString& CommandName, const FString& ExportArgs, const FString& ReportPath, const FString& ExpectedLogLine)
+	{
+		if (RunExport(Test, TracePath, CommandName + TEXT(" ") + ExportArgs))
+		{
+			LogContains(Test, ExpectedLogLine);
+			Test.TestFalse(TEXT("No export file is written"), !ReportPath.IsEmpty() && FPaths::FileExists(ReportPath));
+		}
+		DeleteTestResults(Test);
 		return true;
 	}
-} // namespace UE::Insights::Automation::NetWasteExport
+
+	// Checks that the export on the network trace writes ExpectedRowCount rows under ExpectedHeader, one of them ExpectedRow. The command log stays readable until the latent cleanup runs.
+	bool RunExpectingSuccess(FAutomationTestBase& Test, const FString& CommandName, const FString& ReportPath, const FString& ExportArgs, const FString& ExpectedHeader, int32 ExpectedRowCount, const FString& ExpectedRow)
+	{
+		if (RunExport(Test, TraceWithNetworkData, FString::Printf(TEXT("%s %s %s"), *CommandName, *ReportPath, *ExportArgs)))
+		{
+			LogContains(Test, FString::Printf(TEXT("%s: wrote %d rows to \"%s\"."), *CommandName, ExpectedRowCount, *ReportPath));
+
+			TArray<FString> Lines;
+			if (Test.TestTrue(TEXT("Export file is written"), FFileHelper::LoadFileToStringArray(Lines, *ReportPath)) && Test.TestTrue(TEXT("Export file has a header"), Lines.Num() > 0))
+			{
+				Test.TestEqual(TEXT("CSV header"), Lines[0], ExpectedHeader);
+				Test.TestEqual(TEXT("CSV row count"), Lines.Num() - 1, ExpectedRowCount);
+				Test.TestTrue(FString::Printf(TEXT("CSV contains row '%s'"), *ExpectedRow), Lines.Contains(ExpectedRow));
+			}
+		}
+		DeleteTestResults(Test);
+		return true;
+	}
+} // namespace UE::Insights::Automation::NetworkingExport
 
 // The goal of this test is to verify that the network waste export reports a trace without network data and writes nothing
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetWasteWithoutNetworkDataTest, TestNames::GetCommandsExportName() + TEXT("NetWasteWithoutNetworkData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportNetWasteWithoutNetworkDataTest::RunTest(const FString& Parameters)
 {
 	const FString ReportPath = TEXT("TestResults/SingleCommand/NetWaste.csv");
-	return NetWasteExport::RunExpectingError(*this, ReportPath, ReportPath, TEXT("NetworkingInsights.ExportNetWaste: trace has no network data."));
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithoutNetworkData, TEXT("NetworkingInsights.ExportNetWaste"), ReportPath, ReportPath, TEXT("NetworkingInsights.ExportNetWaste: trace has no network data."));
 }
 
 // The goal of this test is to verify that the network waste export rejects a missing output filename
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetWasteMissingFilenameTest, TestNames::GetCommandsExportName() + TEXT("NetWasteMissingFilename"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
 bool FCommandsExportNetWasteMissingFilenameTest::RunTest(const FString& Parameters)
 {
-	return NetWasteExport::RunExpectingError(*this, FString(), FString(), TEXT("NetworkingInsights.ExportNetWaste: missing output filename."));
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithoutNetworkData, TEXT("NetworkingInsights.ExportNetWaste"), FString(), FString(), TEXT("NetworkingInsights.ExportNetWaste: missing output filename."));
+}
+
+// The goal of this test is to verify that the packet export rejects an option given in place of the output filename and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketsOptionWithoutFilenameTest, TestNames::GetCommandsExportName() + TEXT("PacketsOptionWithoutFilename"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketsOptionWithoutFilenameTest::RunTest(const FString& Parameters)
+{
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithoutNetworkData, TEXT("NetworkingInsights.ExportPackets"), TEXT("-connection=1"), TEXT("-connection=1"), TEXT("NetworkingInsights.ExportPackets: missing output filename."));
+}
+
+// The goal of this test is to verify that the packet export reports a trace without network data and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketsWithoutNetworkDataTest, TestNames::GetCommandsExportName() + TEXT("PacketsWithoutNetworkData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketsWithoutNetworkDataTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/Packets.csv");
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithoutNetworkData, TEXT("NetworkingInsights.ExportPackets"), ReportPath + TEXT(" -minSizeBits=100 -droppedOnly"), ReportPath, TEXT("NetworkingInsights.ExportPackets: trace has no network data."));
+}
+
+// The goal of this test is to verify that the packet content export rejects a non-numeric sequence
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketContentInvalidSequenceTest, TestNames::GetCommandsExportName() + TEXT("PacketContentInvalidSequence"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketContentInvalidSequenceTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/PacketContent.csv");
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithoutNetworkData, TEXT("NetworkingInsights.ExportPacketContent"), ReportPath + TEXT(" -sequence=abc"), ReportPath,
+		TEXT("NetworkingInsights.ExportPacketContent: invalid value in -sequence=abc (expected an unsigned integer no greater than 4294967295)."));
+}
+
+// The goal of this test is to verify that the packet export writes one row per packet of a trace with network data
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketsDataTest, TestNames::GetCommandsExportName() + TEXT("PacketsData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketsDataTest::RunTest(const FString& Parameters)
+{
+	return NetworkingExport::RunExpectingSuccess(*this, TEXT("NetworkingInsights.ExportPackets"), TEXT("TestResults/SingleCommand/Packets.csv"), FString(),
+		TEXT("ConnectionId,ConnectionIndex,ConnectionName,ConnectionAddress,Mode,PacketIndex,SequenceNumber,TimeStamp,ContentSizeBits,DeliveryStatus,ConnectionState,EventCount"), 21867,
+		TEXT("1,0,\"\",\"\",outgoing,0,289,28.157241,243,Delivered,Invalid,3"));
+}
+
+// The goal of this test is to verify that the packet export accepts -gameInstance and -gameInstanceIndex filters that match the same game instance
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketsGameInstanceIndexDataTest, TestNames::GetCommandsExportName() + TEXT("PacketsGameInstanceIndexData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketsGameInstanceIndexDataTest::RunTest(const FString& Parameters)
+{
+	return NetworkingExport::RunExpectingSuccess(*this, TEXT("NetworkingInsights.ExportPackets"), TEXT("TestResults/SingleCommand/Packets.csv"), TEXT("-gameInstance=80 -gameInstanceIndex=0"),
+		TEXT("ConnectionId,ConnectionIndex,ConnectionName,ConnectionAddress,Mode,PacketIndex,SequenceNumber,TimeStamp,ContentSizeBits,DeliveryStatus,ConnectionState,EventCount"), 21867,
+		TEXT("1,0,\"\",\"\",outgoing,0,289,28.157241,243,Delivered,Invalid,3"));
+}
+
+// The goal of this test is to verify that the net stats export reports a -gameInstanceIndex filter that matches no game instance and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetStatsUnknownGameInstanceIndexTest, TestNames::GetCommandsExportName() + TEXT("NetStatsUnknownGameInstanceIndex"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetStatsUnknownGameInstanceIndexTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/NetStats.csv");
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithNetworkData, TEXT("NetworkingInsights.ExportNetStats"), ReportPath + TEXT(" -gameInstanceIndex=5"), ReportPath,
+		TEXT("NetworkingInsights.ExportNetStats: no game instance matches -gameInstanceIndex=5. Available game instances: [80 (index 0, 1.625 s to 338.266)]."));
+}
+
+// The goal of this test is to verify that the net stats export reports -gameInstance and -gameInstanceIndex filters that name different game instances and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetStatsMismatchedGameInstanceTest, TestNames::GetCommandsExportName() + TEXT("NetStatsMismatchedGameInstance"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetStatsMismatchedGameInstanceTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/NetStats.csv");
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithNetworkData, TEXT("NetworkingInsights.ExportNetStats"), ReportPath + TEXT(" -gameInstance=80 -gameInstanceIndex=1"), ReportPath,
+		TEXT("NetworkingInsights.ExportNetStats: no game instance matches -gameInstance=80 -gameInstanceIndex=1. Available game instances: [80 (index 0, 1.625 s to 338.266)]."));
+}
+
+// The goal of this test is to verify that the packet content export writes the events of the packet with the requested sequence
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportPacketContentDataTest, TestNames::GetCommandsExportName() + TEXT("PacketContentData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportPacketContentDataTest::RunTest(const FString& Parameters)
+{
+	NetworkingExport::RunExpectingSuccess(*this, TEXT("NetworkingInsights.ExportPacketContent"), TEXT("TestResults/SingleCommand/PacketContent.csv"), TEXT("-connection=1 -mode=outgoing -sequence=293"),
+		TEXT("EventIndex,Level,Name,ObjectName,NetId,StartPos,EndPos,Bits,ChannelIndex,BunchSeq,Reliable,Open,Close,Partial,PartialInitial,PartialFinal,CommitInjectDepth,IsCommitSummary"), 76,
+		TEXT("6,1,\"ShooterPlayerController\",\"ShooterPlayerController\",2,1522,1689,167,,,,,,,,,0,0"));
+	NetworkingExport::LogContains(*this, TEXT("NetworkingInsights.ExportPacketContent: connection 1 (index 0), outgoing packet 4 (sequence 293): 4424 content bits, Delivered."));
+	return true;
+}
+
+// The goal of this test is to verify that the net stats export accepts a -connection filter that matches a connection
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetStatsConnectionDataTest, TestNames::GetCommandsExportName() + TEXT("NetStatsConnectionData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetStatsConnectionDataTest::RunTest(const FString& Parameters)
+{
+	return NetworkingExport::RunExpectingSuccess(*this, TEXT("NetworkingInsights.ExportNetStats"), TEXT("TestResults/SingleCommand/NetStats.csv"), TEXT("-connection=1"),
+		TEXT("EventTypeIndex,Name,Level,TotalInclusiveBits,TotalExclusiveBits,InstanceCount,ConnectionCount"), 101,
+		TEXT("0,\"PacketHeaderAndInfo\",0,1661870,1661870,21867,1"));
+}
+
+// The goal of this test is to verify that the net stats export reports a -connection filter that matches no connection and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetStatsUnknownConnectionTest, TestNames::GetCommandsExportName() + TEXT("NetStatsUnknownConnection"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetStatsUnknownConnectionTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/NetStats.csv");
+	return NetworkingExport::RunExpectingError(*this, NetworkingExport::TraceWithNetworkData, TEXT("NetworkingInsights.ExportNetStats"), ReportPath + TEXT(" -connection=999"), ReportPath,
+		TEXT("NetworkingInsights.ExportNetStats: no connection matches -connection=999. Available connection ids: [1 (unnamed, index 0)]."));
 }
 
 #endif //WITH_AUTOMATION_TESTS
