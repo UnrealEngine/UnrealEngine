@@ -988,15 +988,8 @@ void FSceneRenderer::RenderDistanceFieldLighting(
 
 bool ShouldRenderDistanceFieldAO(TConstArrayView<FViewInfo> Views, const FEngineShowFlags& EngineShowFlags, bool bAnyViewHasGIMethodSupportingDFAO)
 {
-	bool bShouldRenderRTAO = false;
-	for (int ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		bShouldRenderRTAO = bShouldRenderRTAO || ShouldRenderRayTracingAmbientOcclusion(Views[ViewIndex]);
-	}
-
 	return EngineShowFlags.DistanceFieldAO
 		&& bAnyViewHasGIMethodSupportingDFAO
-		&& !bShouldRenderRTAO
 		&& !EngineShowFlags.VisualizeDistanceFieldAO
 		&& !EngineShowFlags.VisualizeMeshDistanceFields
 		&& !EngineShowFlags.VisualizeGlobalDistanceField

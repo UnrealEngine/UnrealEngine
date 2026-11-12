@@ -74,36 +74,6 @@ static TAutoConsoleVariable<int32> CVarReflectionTemporalAccumulation(
 	TEXT("Accumulates the samples over multiple frames."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarAOReconstructionSampleCount(
-	TEXT("r.AmbientOcclusion.Denoiser.ReconstructionSamples"), 16,
-	TEXT("Maximum number of samples for the reconstruction pass (default = 16)."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAOPreConvolutionCount(
-	TEXT("r.AmbientOcclusion.Denoiser.PreConvolution"), 2,
-	TEXT("Number of pre-convolution passes (default = 1)."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarAOKernelSpreadFactor(
-	TEXT("r.AmbientOcclusion.Denoiser.KernelSpreadFactor"), 4,
-	TEXT("Spread factor of the preconvolution passes."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAOTemporalAccumulation(
-	TEXT("r.AmbientOcclusion.Denoiser.TemporalAccumulation"), 1,
-	TEXT("Accumulates the samples over multiple frames."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAOHistoryConvolutionSampleCount(
-	TEXT("r.AmbientOcclusion.Denoiser.HistoryConvolution.SampleCount"), 1,
-	TEXT("Number of samples to use for history post filter (default = 16)."),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarAOHistoryConvolutionKernelSpreadFactor(
-	TEXT("r.AmbientOcclusion.Denoiser.HistoryConvolution.KernelSpreadFactor"), 7,
-	TEXT("Multiplication factor applied on the kernel sample offset (default = 7)."),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarGIReconstructionSampleCount(
 	TEXT("r.GlobalIllumination.Denoiser.ReconstructionSamples"), 16,
 	TEXT("Maximum number of samples for the reconstruction pass (default = 16)."),
@@ -183,9 +153,6 @@ enum class ESignalProcessing
 	// Denoise first bounce specular.
 	Reflections,
 
-	// Denoise ambient occlusion.
-	AmbientOcclusion,
-
 	// Denoise first bounce diffuse and ambient occlusion.
 	DiffuseAndAmbientOcclusion,
 
@@ -213,7 +180,6 @@ static bool UsesConstantPixelDensityPassLayout(ESignalProcessing SignalProcessin
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
 		SignalProcessing == ESignalProcessing::PolychromaticPenumbraHarmonic ||
 		SignalProcessing == ESignalProcessing::Reflections ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy);
@@ -224,7 +190,6 @@ static bool SignalSupportsUpscaling(ESignalProcessing SignalProcessing)
 {
 	return (
 		SignalProcessing == ESignalProcessing::Reflections ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion);
 }
 
@@ -235,29 +200,21 @@ static bool SignalUsesInjestion(ESignalProcessing SignalProcessing)
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask);
 }
 
-/** Returns whether a signal processing uses a reduction pass before the reconstruction. */
-static bool SignalUsesReduction(ESignalProcessing SignalProcessing)
-{
-	return false; //SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic;
-}
-
 /** Returns whether a signal processing uses an additional pre convolution pass. */
 static bool SignalUsesPreConvolution(ESignalProcessing SignalProcessing)
 {
 	return
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
 		SignalProcessing == ESignalProcessing::Reflections ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion;
 }
 
 /** Returns whether a signal processing uses a history rejection pre convolution pass. */
 static bool SignalUsesRejectionPreConvolution(ESignalProcessing SignalProcessing)
 {
-	return (
+	return false;//(
 		//SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
-		//SignalProcessing == ESignalProcessing::Reflections ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion);
+		//SignalProcessing == ESignalProcessing::Reflections);
 }
 
 /** Returns whether a signal processing uses a convolution pass after temporal accumulation pass. */
@@ -265,7 +222,6 @@ static bool SignalUsesPostConvolution(ESignalProcessing SignalProcessing)
 {
 	return (
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion);
 }
 
@@ -287,7 +243,6 @@ static int32 SignalMaxBatchSize(ESignalProcessing SignalProcessing)
 	else if (
 		SignalProcessing == ESignalProcessing::Reflections ||
 		SignalProcessing == ESignalProcessing::PolychromaticPenumbraHarmonic ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy)
@@ -312,7 +267,6 @@ static bool SignalSupportMultiSPP(ESignalProcessing SignalProcessing)
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
 		SignalProcessing == ESignalProcessing::PolychromaticPenumbraHarmonic ||
 		SignalProcessing == ESignalProcessing::Reflections ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseSphericalHarmonic ||
 		SignalProcessing == ESignalProcessing::IndirectProbeHierarchy);
@@ -345,12 +299,6 @@ const TCHAR* const kInjestResourceNames[] = {
 	nullptr,
 
 	// Reflections
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
-	// AmbientOcclusion
 	nullptr,
 	nullptr,
 	nullptr,
@@ -394,12 +342,6 @@ const TCHAR* const kReduceResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// AmbientOcclusion
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// DiffuseIndirect
 	nullptr,
 	nullptr,
@@ -435,12 +377,6 @@ const TCHAR* const kReconstructionResourceNames[] = {
 	// Reflections
 	TEXT("Reflections.Denoiser.Reconstruction0"),
 	TEXT("Reflections.Denoiser.Reconstruction1"),
-	nullptr,
-	nullptr,
-
-	// AmbientOcclusion
-	TEXT("AO.Denoiser.Reconstruction0"),
-	nullptr,
 	nullptr,
 	nullptr,
 
@@ -482,12 +418,6 @@ const TCHAR* const kPreConvolutionResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// AmbientOcclusion
-	TEXT("AO.Denoiser.PreConvolution0"),
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// DiffuseIndirect
 	TEXT("DiffuseIndirectPreConvolution0"),
 	TEXT("DiffuseIndirectPreConvolution1"),
@@ -526,12 +456,6 @@ const TCHAR* const kRejectionPreConvolutionResourceNames[] = {
 	TEXT("Reflections.Denoiser.RejectionPreConvolution2"),
 	nullptr,
 
-	// AmbientOcclusion
-	TEXT("AO.Denoiser.RejectionPreConvolution0"),
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// DiffuseIndirect
 	nullptr,
 	nullptr,
@@ -567,12 +491,6 @@ const TCHAR* const kTemporalAccumulationResourceNames[] = {
 	// Reflections
 	TEXT("Reflections.Denoiser.TemporalAccumulation0"),
 	TEXT("Reflections.Denoiser.TemporalAccumulation1"),
-	nullptr,
-	nullptr,
-
-	// AmbientOcclusion
-	TEXT("AO.Denoiser.TemporalAccumulation0"),
-	nullptr,
 	nullptr,
 	nullptr,
 
@@ -614,12 +532,6 @@ const TCHAR* const kHistoryConvolutionResourceNames[] = {
 	nullptr,
 	nullptr,
 
-	// AmbientOcclusion
-	TEXT("AO.Denoiser.HistoryConvolution0"),
-	nullptr,
-	nullptr,
-	nullptr,
-
 	// DiffuseIndirect
 	TEXT("DiffuseIndirect.Denoiser.HistoryConvolution0"),
 	TEXT("DiffuseIndirect.Denoiser.HistoryConvolution1"),
@@ -653,12 +565,6 @@ const TCHAR* const kDenoiserOutputResourceNames[] = {
 	nullptr,
 
 	// Reflections
-	nullptr,
-	nullptr,
-	nullptr,
-	nullptr,
-
-	// AmbientOcclusion
 	nullptr,
 	nullptr,
 	nullptr,
@@ -705,7 +611,6 @@ static bool ShouldCompileSignalPipeline(ESignalProcessing SignalProcessing, ESha
 	}
 	else if (
 		SignalProcessing == ESignalProcessing::ShadowVisibilityMask ||
-		SignalProcessing == ESignalProcessing::AmbientOcclusion ||
 		SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion)
 	{
 		// Only for ray tracing denoising.
@@ -1375,12 +1280,6 @@ static void DenoiseSignalAtConstantPixelDensity(
 			ReconstructionTextureCount = HistoryTextureCountPerSignal = 2;
 			bHasReconstructionLayoutDifferentFromHistory = false;
 		}
-		else if (Settings.SignalProcessing == ESignalProcessing::AmbientOcclusion)
-		{
-			ReconstructionDescs[0].Format = HistoryDescs[0].Format = PF_FloatRGBA;
-			ReconstructionTextureCount = HistoryTextureCountPerSignal = 1;
-			bHasReconstructionLayoutDifferentFromHistory = false;
-		}
 		else if (Settings.SignalProcessing == ESignalProcessing::DiffuseAndAmbientOcclusion)
 		{
 			ReconstructionDescs[0].Format = PF_FloatRGBA;
@@ -1720,10 +1619,6 @@ static void DenoiseSignalAtConstantPixelDensity(
 						RejectionSignalProcessingDescs[BatchedSignalId].Format = PF_FloatRGBA;
 					}
 					RejectionTextureCount = Settings.SignalBatchSize;
-				}
-				else if (Settings.SignalProcessing == ESignalProcessing::AmbientOcclusion)
-				{
-					RejectionSignalProcessingDescs[0].Format = PF_FloatRGBA;
 				}
 				else
 				{
@@ -2611,55 +2506,6 @@ public:
 		return ReflectionsOutput;
 	}
 	
-	FAmbientOcclusionOutputs DenoiseAmbientOcclusion(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FPreviousViewInfo* PreviousViewInfos,
-		const FSceneTextureParameters& SceneTextures,
-		const FAmbientOcclusionInputs& ReflectionInputs,
-		const FAmbientOcclusionRayTracingConfig RayTracingConfig) const override
-	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientOcclusionDenoiser, "DenoiseAmbientOcclusion");
-
-		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
-		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
-
-		FSSDSignalTextures InputSignal;
-		InputSignal.Textures[0] = ReflectionInputs.Mask;
-		InputSignal.Textures[1] = ReflectionInputs.RayHitDistance;
-		
-		FSSDConstantPixelDensitySettings Settings;
-		FSSDConstantPixelDensityViewSettings ViewSettings;
-		ViewSettings.FullResViewport = View.ViewRect;
-		Settings.SignalProcessing = ESignalProcessing::AmbientOcclusion;
-		Settings.InputResolutionFraction = RayTracingConfig.ResolutionFraction;
-		Settings.ReconstructionSamples = FMath::Clamp(CVarAOReconstructionSampleCount.GetValueOnRenderThread(), 1, kStackowiakMaxSampleCountPerSet);
-		Settings.PreConvolutionCount = CVarAOPreConvolutionCount.GetValueOnRenderThread();
-		Settings.KernelSpreadFactor = CVarAOKernelSpreadFactor.GetValueOnRenderThread();
-		Settings.bUseTemporalAccumulation = CVarAOTemporalAccumulation.GetValueOnRenderThread() != 0;
-		Settings.HistoryConvolutionSampleCount = CVarAOHistoryConvolutionSampleCount.GetValueOnRenderThread();
-		Settings.HistoryConvolutionKernelSpreadFactor = CVarAOHistoryConvolutionKernelSpreadFactor.GetValueOnRenderThread();
-		Settings.MaxInputSPP = RayTracingConfig.RayCountPerPixel;
-		Settings.ViewSettingsArray = TArrayView<FSSDConstantPixelDensityViewSettings>(&ViewSettings, 1);
-
-		TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> PrevHistories;
-		TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> NewHistories;
-		PrevHistories[0] = &PreviousViewInfos->AmbientOcclusionHistory;
-		NewHistories[0] = View.ViewState ? &View.ViewState->PrevFrameViewInfo.AmbientOcclusionHistory : nullptr;
-
-		FSSDSignalTextures SignalOutput;
-		DenoiseSignalAtConstantPixelDensity(
-			GraphBuilder, TConstArrayView<FViewInfo>(&View, 1), SceneTextures, ViewInfoPooledRenderTargets,
-			InputSignal, Settings,
-			PrevHistories,
-			NewHistories,
-			&SignalOutput);
-
-		FAmbientOcclusionOutputs AmbientOcclusionOutput;
-		AmbientOcclusionOutput.AmbientOcclusionMask = SignalOutput.Textures[0];
-		return AmbientOcclusionOutput;
-	}
-
 	FSSDSignalTextures DenoiseDiffuseIndirect(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
@@ -2704,23 +2550,6 @@ public:
 			&SignalOutput);
 
 		return SignalOutput;
-	}
-
-	FDiffuseIndirectOutputs DenoiseSkyLight(
-		FRDGBuilder& GraphBuilder,
-		const FViewInfo& View,
-		FPreviousViewInfo* PreviousViewInfos,
-		const FSceneTextureParameters& SceneTextures,
-		const FDiffuseIndirectInputs& Inputs,
-		const FAmbientOcclusionRayTracingConfig Config) const override
-	{
-		return IScreenSpaceDenoiser::DenoiseSkyLight(
-			GraphBuilder,
-			TConstArrayView<FViewInfo>(&View, 1),
-			PreviousViewInfos,
-			SceneTextures,
-			Inputs,
-			Config);
 	}
 	
 	FSSDSignalTextures DenoiseDiffuseIndirectHarmonic(
@@ -2816,57 +2645,4 @@ const IScreenSpaceDenoiser* IScreenSpaceDenoiser::GetDefaultDenoiser()
 int GetReflectionsDenoiserMode()
 {
 	return CVarUseReflectionDenoiser.GetValueOnRenderThread();
-}
-
-IScreenSpaceDenoiser::FDiffuseIndirectOutputs IScreenSpaceDenoiser::DenoiseSkyLight(
-	FRDGBuilder& GraphBuilder,
-	TConstArrayView<FViewInfo> Views,
-	FPreviousViewInfo* PreviousViewInfos,
-	const FSceneTextureParameters& SceneTextures,
-	const FDiffuseIndirectInputs& Inputs,
-	const FAmbientOcclusionRayTracingConfig Config)
-{
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseSkyLight");
-
-	FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
-	SetupSceneViewInfoPooledRenderTargets(Views[0], &ViewInfoPooledRenderTargets);
-
-	FSSDSignalTextures InputSignal;
-	InputSignal.Textures[0] = Inputs.Color;
-	InputSignal.Textures[1] = Inputs.RayHitDistance;
-
-	FSSDConstantPixelDensitySettings Settings;
-	Settings.SignalProcessing = ESignalProcessing::DiffuseAndAmbientOcclusion;
-	Settings.InputResolutionFraction = Config.ResolutionFraction;
-	Settings.ReconstructionSamples = FMath::Clamp(CVarGIReconstructionSampleCount.GetValueOnRenderThread(), 1, kStackowiakMaxSampleCountPerSet);
-	Settings.PreConvolutionCount = CVarGIPreConvolutionCount.GetValueOnRenderThread();
-	Settings.bUseTemporalAccumulation = CVarGITemporalAccumulation.GetValueOnRenderThread() != 0;
-	Settings.HistoryConvolutionSampleCount = CVarGIHistoryConvolutionSampleCount.GetValueOnRenderThread();
-	Settings.HistoryConvolutionKernelSpreadFactor = CVarGIHistoryConvolutionKernelSpreadFactor.GetValueOnRenderThread();
-	Settings.MaxInputSPP = Config.RayCountPerPixel;
-
-	TArray<FSSDConstantPixelDensityViewSettings, TInlineAllocator<6>> ViewSettingsArray;
-	ViewSettingsArray.SetNum(Views.Num());
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-	{
-		ViewSettingsArray[ViewIndex].FullResViewport = Views[ViewIndex].ViewRect;
-	}
-	Settings.ViewSettingsArray = ViewSettingsArray;
-
-	TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> PrevHistories;
-	TStaticArray<FScreenSpaceDenoiserHistory*, IScreenSpaceDenoiser::kMaxBatchSize> NewHistories;
-	PrevHistories[0] = &PreviousViewInfos->SkyLightHistory;
-	NewHistories[0] = Views[0].ViewState ? &Views[0].ViewState->PrevFrameViewInfo.SkyLightHistory : nullptr;
-
-	FSSDSignalTextures SignalOutput;
-	DenoiseSignalAtConstantPixelDensity(
-		GraphBuilder, Views, SceneTextures, ViewInfoPooledRenderTargets,
-		InputSignal, Settings,
-		PrevHistories,
-		NewHistories,
-		&SignalOutput);
-
-	FDiffuseIndirectOutputs GlobalIlluminationOutputs;
-	GlobalIlluminationOutputs.Color = SignalOutput.Textures[0];
-	return GlobalIlluminationOutputs;
 }

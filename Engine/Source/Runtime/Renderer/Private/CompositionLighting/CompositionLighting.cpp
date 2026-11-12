@@ -90,8 +90,6 @@ bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenW
 		&& (FSSAOHelper::GetNumAmbientOcclusionLevels() != 0)
 		&& (FSSAOHelper::IsBasePassAmbientOcclusionRequired(View) || IsAmbientCubemapPassRequired(View) || IsReflectionEnvironmentActive(View) || IsSkylightActive(View) || IsForwardShadingEnabled(View.GetShaderPlatform()) || View.Family->EngineShowFlags.VisualizeBuffer || bLumenWantsSSAO);
 
-	bEnabled &= !ShouldRenderRayTracingAmbientOcclusion(View);
-
 	return bEnabled;
 }
 

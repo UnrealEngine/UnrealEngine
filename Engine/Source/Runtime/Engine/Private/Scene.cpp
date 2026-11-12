@@ -580,10 +580,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	AmbientOcclusionMipThreshold = 0.01f;
 	AmbientOcclusionRadiusInWS = false;
 	AmbientOcclusionTemporalBlendWeight = 0.1f;
-	RayTracingAO = 0;
-	RayTracingAOSamplesPerPixel = 1;
-	RayTracingAOIntensity = 1.0;
-	RayTracingAORadius = 200.0f;
+	RayTracingAO_DEPRECATED = 0;
+	RayTracingAOSamplesPerPixel_DEPRECATED = 1;
+	RayTracingAOIntensity_DEPRECATED = 1.0;
+	RayTracingAORadius_DEPRECATED = 200.0f;
 	DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::Lumen;
 	IndirectLightingColor = FLinearColor(1.0f, 1.0f, 1.0f);
 	IndirectLightingIntensity = 1.0f;

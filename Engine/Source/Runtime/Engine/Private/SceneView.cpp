@@ -1866,10 +1866,6 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		SET_PP(LumenMaxRefractionBounces);
 		SET_PP(ReflectionMethod);
 		SET_PP(LumenReflectionQuality);
-		SET_PP(RayTracingAO);
-		SET_PP(RayTracingAOSamplesPerPixel);
-		SET_PP(RayTracingAOIntensity);
-		SET_PP(RayTracingAORadius);
 
 		// Path Tracing related settings
 		SET_PP(PathTracingMaxBounces);

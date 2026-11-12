@@ -612,11 +612,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 			{
 				extern bool ShouldRenderScreenSpaceAmbientOcclusion(const FViewInfo& View, bool bLumenWantsSSAO);
 
-				if (ShouldRenderRayTracingAmbientOcclusion(View) && (Views.Num() == 1) && !bLumenWantsSSAO)
-				{
-					AmbientOcclusionMethod = EAmbientOcclusionMethod::RTAO;
-				}
-				else if (ShouldRenderScreenSpaceAmbientOcclusion(View, bLumenWantsSSAO))
+				if (ShouldRenderScreenSpaceAmbientOcclusion(View, bLumenWantsSSAO))
 				{
 					AmbientOcclusionMethod = EAmbientOcclusionMethod::SSAO;
 				}
@@ -1201,14 +1197,6 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		{
 			AmbientOcclusionMask = nullptr;
 			bWritableAmbientOcclusionMask = false;
-		}
-		else if (ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::RTAO)
-		{
-			RenderRayTracingAmbientOcclusion(
-				GraphBuilder,
-				View,
-				SceneTextureParameters,
-				&AmbientOcclusionMask);
 		}
 		else if (ViewPipelineState.AmbientOcclusionMethod == EAmbientOcclusionMethod::SSAO)
 		{
