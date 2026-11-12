@@ -833,7 +833,25 @@ FString FDynamicMesh3::MeshInfoString() const
 
 SIZE_T FDynamicMesh3::GetByteCount() const
 {
-	SIZE_T ByteCount = VertexRefCounts.GetByteCount() + VertexEdgeLists.GetByteCount() + TriangleRefCounts.GetByteCount() + EdgeRefCounts.GetByteCount();
+	SIZE_T ByteCount = Vertices.GetByteCount() + VertexRefCounts.GetByteCount() + VertexEdgeLists.GetByteCount()
+		+ Triangles.GetByteCount() + TriangleRefCounts.GetByteCount() + TriangleEdges.GetByteCount()
+		+ Edges.GetByteCount() + EdgeRefCounts.GetByteCount();
+	if (VertexNormals.IsSet())
+	{
+		ByteCount += VertexNormals->GetByteCount();
+	}
+	if (VertexColors.IsSet())
+	{
+		ByteCount += VertexColors->GetByteCount();
+	}
+	if (VertexUVs.IsSet())
+	{
+		ByteCount += VertexUVs->GetByteCount();
+	}
+	if (TriangleGroups.IsSet())
+	{
+		ByteCount += TriangleGroups->GetByteCount();
+	}
 	if (HasAttributes())
 	{
 		ByteCount += Attributes()->GetByteCount();
