@@ -228,7 +228,12 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 			}
 
-			const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+			// Without a search there's no query to estimate the speed ratio from, so the previously calculated play rate is kept
+			float WantedPlayRate = MotionMatchingState.SearchResult.WantedPlayRate;
+			if (bSearch)
+			{
+				WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);
+			}
 			MotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
 			if (const FPoseIndicesHistory* PoseIndicesHistory = PoseHistory->GetPoseIndicesHistory())
