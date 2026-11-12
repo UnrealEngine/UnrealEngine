@@ -158,7 +158,9 @@ void FNetworkPredictionTrace::TraceSimulationCreated_Internal(FNetworkPrediction
 
 void FNetworkPredictionTrace::TraceWorldFrameStart(UGameInstance* GameInstance, float DeltaSeconds)
 {
-	if (!GameInstance || GameInstance->GetWorld()->GetNetMode() == NM_Standalone)
+	// A game instance can be left without a world while its world still ticks, so don't assume GetWorld() is valid.
+	const UWorld* World = GameInstance ? GameInstance->GetWorld() : nullptr;
+	if (!World || World->GetNetMode() == NM_Standalone)
 	{
 		// No networking yet, don't start tracing
 		return;

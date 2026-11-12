@@ -612,6 +612,16 @@ void UGameInstance::OnWorldChanged(UWorld* OldWorld, UWorld* NewWorld)
 	}
 	else
 	{
+		// Every context whose OwningGameInstance is this game instance calls this, including secondary contexts that only
+		// borrow it (e.g. a GamePreview FPreviewScene). FWorldContext::SetCurrentWorld updates its world before calling us,
+		// so if our own context still has a world, a borrowing context lost its world and ours didn't change. Clearing our
+		// context then would leave GetWorld() null while our world keeps ticking, and broadcasting would make listeners tear
+		// down state for a world that is still running.
+		if (WorldContext && WorldContext->World() != nullptr)
+		{
+			return;
+		}
+
 		// Clear our world context if our world is cleared
 		WorldContext = nullptr;
 	}
