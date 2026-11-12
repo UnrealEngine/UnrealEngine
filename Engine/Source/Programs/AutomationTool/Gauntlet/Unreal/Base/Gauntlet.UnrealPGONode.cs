@@ -307,18 +307,19 @@ namespace Gauntlet
 
 	/// <summary>
 	/// Implemented by PGO platforms that can merge indexed profiles, using the platform toolchain's own merge tool.
+	/// The platform profile is the one the platform builds with; an instrumented build may record its toolchain beside it.
 	/// </summary>
 	public interface IPGOProfileMerger
 	{
 		/// <summary>
-		/// Merges the given indexed profiles into one.
+		/// Merges the given indexed profiles into the platform profile OutputProfile.
 		/// </summary>
 		void MergeProfiles(IReadOnlyList<string> InputProfiles, string OutputProfile);
 
 		/// <summary>
-		/// The merge tool's version, or null if it can't be determined.
+		/// The version of the tool that merges into the given platform profile, or null if it can't be determined.
 		/// </summary>
-		EpicGames.Core.VersionNumber GetMergeToolVersion();
+		EpicGames.Core.VersionNumber GetMergeToolVersion(string PlatformProfile);
 	}
 
 	/// <summary>

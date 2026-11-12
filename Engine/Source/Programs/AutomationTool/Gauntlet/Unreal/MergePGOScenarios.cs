@@ -74,6 +74,7 @@ namespace Gauntlet
 	[ParamHelp("Profile=<path>", "The scenario's profile", Required = true)]
 	[ParamHelp("BuildVersion=<version>", "Build the scenario was profiled on")]
 	[ParamHelp("Job=<id>", "Job that captured the scenario")]
+	[ParamHelp("PlatformProfile=<path>", "The platform profile the scenario is merged into, beside which the instrumented build may record its toolchain (default: the scenario profile)")]
 	public class RecordPGOScenario : BuildCommand
 	{
 		public override ExitCode Execute()
@@ -84,13 +85,14 @@ namespace Gauntlet
 			{
 				throw new AutomationException("The scenario profile {0} does not exist", Profile);
 			}
+			string PlatformProfile = Path.GetFullPath(ParseParamValue("PlatformProfile", Profile));
 
 			PGOCaptureRecord Record = new PGOCaptureRecord
 			{
 				BuildVersion = ParseParamValue("BuildVersion", ""),
 				Job = ParseParamValue("Job", ""),
 				CaptureTime = DateTime.UtcNow,
-				MergeToolVersion = PGOPlatformManager.GetProfileMerger(Platform).GetMergeToolVersion()
+				MergeToolVersion = PGOPlatformManager.GetProfileMerger(Platform).GetMergeToolVersion(PlatformProfile)
 			};
 			Record.Write(Profile);
 			return ExitCode.Success;
@@ -119,7 +121,7 @@ namespace Gauntlet
 			int MaxAgeDays = ParseParamInt("MaxAgeDays", 0);
 
 			IPGOProfileMerger Merger = PGOPlatformManager.GetProfileMerger(Platform);
-			VersionNumber MergeToolVersion = Merger.GetMergeToolVersion();
+			VersionNumber MergeToolVersion = Merger.GetMergeToolVersion(OutputProfile);
 
 			List<string> InputProfiles = new List<string>();
 			List<string> CapturedScenarios = new List<string>();
