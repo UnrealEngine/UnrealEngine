@@ -1143,6 +1143,12 @@ namespace EpicGames.UHT.Utils
 					return new();
 				}
 
+				if (reader.ReadBoolean() != module.ApplyVerseTypes ||
+					reader.ReadBoolean() != module.ValidateVerseTypes)
+				{
+					return new();
+				}
+
 				List<UhtInputFile> cachedFiles = [];
 				reader.ReadList(cachedFiles, () => new UhtInputFile(reader));
 
@@ -1211,6 +1217,8 @@ namespace EpicGames.UHT.Utils
 					headerWriter.WriteInt32(CacheVersion);
 					headerWriter.WriteString(module.Session.AssemblyHash);
 					headerWriter.WriteVariableLengthBytes(configData);
+					headerWriter.WriteBoolean(module.ApplyVerseTypes);
+					headerWriter.WriteBoolean(module.ValidateVerseTypes);
 					headerWriter.WriteList(cachedFiles, (writer, cachedFile) => cachedFile.Write(headerWriter));
 					cacheStream.Write(headerWriter.ToByteArray());
 
