@@ -1656,6 +1656,15 @@ FToolsetImage UEditorAppToolset::CaptureEditorImage()
 
 UE::EditorToolset::EPIEStartupStatus UE::EditorToolset::FPIEStartupState::Tick(double Now, bool bHasSession, bool bHasWorld)
 {
+	if (!bHasSession)
+	{
+		Phase = EPIEStartupPhase::Requested;
+	}
+	else
+	{
+		Phase = bPostStarted && bHasWorld ? EPIEStartupPhase::WarmingUp : EPIEStartupPhase::Starting;
+	}
+
 	// Phase changes must not extend the deadline.
 	if (Now - RequestTime > TimeoutSeconds)
 	{
@@ -1692,6 +1701,23 @@ UE::EditorToolset::EPIEStartupStatus UE::EditorToolset::FPIEStartupState::Tick(d
 
 namespace
 {
+	// A session that outlives the wait keeps loading, so the agent has to know not to start another one.
+	const TCHAR* GetStartupTimeoutError(UE::EditorToolset::EPIEStartupPhase Phase)
+	{
+		switch (Phase)
+		{
+		case UE::EditorToolset::EPIEStartupPhase::Requested:
+			return TEXT("Timed out waiting for PIE to start.");
+		case UE::EditorToolset::EPIEStartupPhase::Starting:
+			return TEXT("PIE is still starting: a play session exists, but it had not finished starting when the wait ran out. Do not call StartPIE again. The editor can refuse or not answer tool calls while PIE loads; wait and retry them.");
+		case UE::EditorToolset::EPIEStartupPhase::WarmingUp:
+			return TEXT("PIE started, but the wait ran out before it settled, so it may still be loading. The session is running; do not call StartPIE again. The editor can refuse or not answer tool calls while PIE loads; wait and retry them.");
+		}
+
+		checkNoEntry();
+		return TEXT("");
+	}
+
 	/**
 	 * Completes StartPIE after startup and warmup. Local single-player worlds normally exist
 	 * at OnPostStarted; deferred online login adds a wait for world creation.
@@ -1764,7 +1790,7 @@ namespace
 			switch (Status)
 			{
 			case UE::EditorToolset::EPIEStartupStatus::TimedOut:
-				Result->SetError(TEXT("Timed out waiting for PIE to start."));
+				Result->SetError(GetStartupTimeoutError(StartupState.GetPhase()));
 				return false;
 			case UE::EditorToolset::EPIEStartupStatus::Ended:
 				Result->SetError(TEXT("PIE ended before warmup completed."));
