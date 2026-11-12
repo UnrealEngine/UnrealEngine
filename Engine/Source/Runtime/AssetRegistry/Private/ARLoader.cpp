@@ -21,6 +21,7 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformProperties.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -73,6 +74,28 @@ FAssetRegistryLoadOptions GetLoadOptions()
 		UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper::IsEnabledDuringStartup();
 
 	return Options;
+}
+
+/**
+ * True if cooked game clients should skip loading LocalizedText tag values from the premade registry and
+ * read them on demand instead. The premade registry's pak stays mounted for the process lifetime (and
+ * ActiveMounts never unregisters the initial provider), so the deferred region is always re-readable.
+ */
+static bool ShouldDeferTagTextLoading()
+{
+	if (!FPlatformProperties::RequiresCookedData() || !IsRunningGame())
+	{
+		return false;
+	}
+	checkf(FCommandLine::IsInitialized() && GConfig && GConfig->IsReadyForUse(),
+		TEXT("Premade AssetRegistry load started before the command line and config were ready."));
+	if (FParse::Param(FCommandLine::Get(), TEXT("NoDeferTagTextLoading")))
+	{
+		return false;
+	}
+	bool bEnabled = false;
+	GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bDeferTagTextLoading_Client"), bEnabled, GEngineIni);
+	return bEnabled;
 }
 
 /** Returns the paths to possible Premade AssetRegistry files, ordered from highest priority to lowest. */
@@ -170,7 +193,7 @@ ELoadResult FPreloader::TryLoad()
 	checkf(!ARPath.IsEmpty(), TEXT("TryLoad must not be called until after TrySetPath has succeeded."));
 
 	FAssetRegistryLoadOptions Options = UE::AssetRegistry::Premade::GetLoadOptions();
-	const int32 ThreadReduction = 2; // This thread + main thread already has work to do 
+	const int32 ThreadReduction = 2; // This thread + main thread already has work to do
 	int32 MaxWorkers = CanLoadAsync() ? FPlatformMisc::NumberOfCoresIncludingHyperthreads() - ThreadReduction : 0;
 	if (!CanLoadAsync() && !FForkProcessHelper::IsForkedChildProcess())
 	{
@@ -180,6 +203,10 @@ ELoadResult FPreloader::TryLoad()
 		MaxWorkers = LowLevelTasks::FScheduler::Get().GetNumWorkers();
 	}
 	Options.ParallelWorkers = FMath::Clamp(MaxWorkers, 0, 16);
+	if (ShouldDeferTagTextLoading())
+	{
+		Options.DeferTextLoadingFilePath = ARPath;
+	}
 
 	TUniquePtr<FArchive> FileArchive = UE::AssetRegistry::Impl::OpenReadStateFileArchive(ARPath);
 	if (!FileArchive)

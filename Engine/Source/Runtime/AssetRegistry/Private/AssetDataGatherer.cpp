@@ -6514,6 +6514,7 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 
 			FAssetRegistryReader RegistryReader(FilemappedReader,
 				UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? BackingFile : nullptr,
+				FString() /* no deferred text loading for editor caches */,
 				FixedTagPrivate::FWeakStorePtr(), NumAsyncWorkers, Header);
 			return RegistryReader.IsError() ? FCachePayload() : SerializeCacheLoad(RegistryReader);
 		};

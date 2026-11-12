@@ -7,12 +7,16 @@
 #include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "AutoRTFM.h"
+#include "HAL/FileManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/PackageName.h"
 #include "Misc/Optional.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -508,6 +512,12 @@ namespace FixedTagPrivate
 
 	//////////////////////////////////////////////////////////////////////////
 
+	/** Parse a LocalizedText value from its null-terminated UTF8 complex string in the store's text blob. */
+	static FText TextFromComplexUtf8(const UTF8CHAR* Buffer)
+	{
+		return FTextStringHelper::CreateFromBuffer(StringCast<TCHAR>(Buffer).Get());
+	}
+
 	template <bool bForStorage>
 	FString	FValueHandle::AsString() const
 	{
@@ -523,8 +533,8 @@ namespace FixedTagPrivate
 		case EValueType::NumberlessExportPath:	return Store.NumberlessExportPaths[Index].ToString();
 		case EValueType::ExportPath:			return Store.ExportPaths[Index].ToString();
 		case EValueType::LocalizedText:
-			return bForStorage ? StringCast<TCHAR>(*Store.Texts[Index].GetAsComplexString()).Get()
-				: Store.Texts[Index].GetAsText().ToString();
+			return bForStorage ? FString(StringCast<TCHAR>(Store.GetText(Index)).Get())
+				: TextFromComplexUtf8(Store.GetText(Index)).ToString();
 		}
 
 		check(false);
@@ -544,7 +554,10 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return sizeof(FName);
 		case EValueType::NumberlessExportPath:	return sizeof(FNumberlessExportPath);
 		case EValueType::ExportPath:			return sizeof(FAssetRegistryExportPath);
-		case EValueType::LocalizedText:			return sizeof(Store.Texts[Index]) + Store.Texts[Index].GetResourceSize();
+		case EValueType::LocalizedText:
+			// Report 0 rather than trigger the deferred text read for a size query.
+			return Store.IsTextResident()
+				? sizeof(uint32) + (TCString<UTF8CHAR>::Strlen(Store.GetText(Index)) + 1) * sizeof(UTF8CHAR) : 0;
 		}
 
 		check(false);
@@ -577,7 +590,7 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return Store.Names[Index];
 		case EValueType::NumberlessExportPath:	return Store.NumberlessExportPaths[Index].ToName();
 		case EValueType::ExportPath:			return Store.ExportPaths[Index].ToName();
-		case EValueType::LocalizedText:			return FName(Store.Texts[Index].GetAsText().ToString());
+		case EValueType::LocalizedText:			return FName(TextFromComplexUtf8(Store.GetText(Index)).ToString());
 		}
 
 		check(false);
@@ -599,7 +612,7 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return MakeNumberedPath(Store.Names[Index]);
 		case EValueType::NumberlessExportPath:	return MakeNumberedPath(Store.NumberlessExportPaths[Index]);
 		case EValueType::ExportPath:			return Store.ExportPaths[Index];
-		case EValueType::LocalizedText:			return FAssetRegistryExportPath(Store.Texts[Index].GetAsText().ToString());
+		case EValueType::LocalizedText:			return FAssetRegistryExportPath(TextFromComplexUtf8(Store.GetText(Index)).ToString());
 		}
 
 		check(false);
@@ -610,7 +623,7 @@ namespace FixedTagPrivate
 	{
 		if (Id.Type == EValueType::LocalizedText)
 		{
-			Out = GStores[StoreIndex].Texts[Id.Index].GetAsText();
+			Out = TextFromComplexUtf8(GStores[StoreIndex].GetText(Id.Index));
 			return true;
 		}
 
@@ -621,7 +634,7 @@ namespace FixedTagPrivate
 	{
 		if (Id.Type == EValueType::LocalizedText)
 		{
-			Out = GStores[StoreIndex].Texts[Id.Index];
+			Out = FMarshalledText(FUtf8String(GStores[StoreIndex].GetText(Id.Index)));
 			return true;
 		}
 		return false;
@@ -659,7 +672,7 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return EqualsInsensitive(Str, Store.Names[Index]);
 		case EValueType::NumberlessExportPath:	return EqualsInsensitive(Str, Store.NumberlessExportPaths[Index]);
 		case EValueType::ExportPath:			return EqualsInsensitive(Str, Store.ExportPaths[Index]);
-		case EValueType::LocalizedText:			return EqualsInsensitive(Str, *Store.Texts[Index].GetAsComplexString());
+		case EValueType::LocalizedText:			return EqualsInsensitive(Str, Store.GetText(Index));
 		}
 
 		check(false);
@@ -682,7 +695,7 @@ namespace FixedTagPrivate
 		case EValueType::Name:					return EqualsInsensitive(StoreA.Names[A.Index],					StoreB.Names[B.Index]);
 		case EValueType::NumberlessExportPath:	return EqualsInsensitive(StoreA.NumberlessExportPaths[A.Index], StoreB.NumberlessExportPaths[B.Index]);
 		case EValueType::ExportPath:			return EqualsInsensitive(StoreA.ExportPaths[A.Index],			StoreB.ExportPaths[B.Index]);
-		case EValueType::LocalizedText:			return EqualsInsensitive(StoreA.Texts[A.Index],					StoreB.Texts[B.Index]);
+		case EValueType::LocalizedText:			return EqualsInsensitive(StoreA.GetText(A.Index),				StoreB.GetText(B.Index));
 		}
 
 		check(false);
@@ -1025,7 +1038,27 @@ namespace FixedTagPrivate
 
 	//////////////////////////////////////////////////////////////////////////
 
-	enum EOrder { Member, TextFirst, SkipText };
+	// Member: the view-count header order, and the data order of OldBeginMagic stores.
+	// SkipText: the bulk views after the text data.
+	enum EOrder { Member, SkipText };
+
+	/**
+	 * Visit the field that holds FTexts in the given Store. In an FStoreData this is the parsed FMarshalledText
+	 * array in the Texts field; in loaded FStores the text blobs are stored as offsets in TextOffsets.
+	 * Note that the TextData blob view is sized separately from TextDataBytes.
+	 */
+	template<typename StoreType, typename VisitorType>
+	void VisitTextsView(StoreType&& Store, VisitorType&& Visitor)
+	{
+		if constexpr (requires { Store.Texts; })
+		{
+			Visitor(Store.Texts);
+		}
+		else
+		{
+			Visitor(Store.TextOffsets);
+		}
+	}
 
 	template<EOrder Order = Member, typename StoreType, typename VisitorType>
 	void VisitViews(StoreType&& Store, VisitorType&& Visitor)
@@ -1034,11 +1067,6 @@ namespace FixedTagPrivate
 		// Serializing string offsets is redundant, they can be recreated from null terminators,
 		// but I've chosen to include them for code simplicity. --jtorp
 
-		if (Order == EOrder::TextFirst)
-		{
-			Visitor(Store.Texts);
-		}
-
 		Visitor(Store.NumberlessNames);
 		Visitor(Store.Names);
 		Visitor(Store.NumberlessExportPaths);
@@ -1046,9 +1074,9 @@ namespace FixedTagPrivate
 
 		if (Order == EOrder::Member)
 		{
-			Visitor(Store.Texts);
+			VisitTextsView(Store, Visitor);
 		}
-		
+
 		Visitor(Store.AnsiStringOffsets);
 		Visitor(Store.WideStringOffsets);
 		Visitor(Store.AnsiStrings);
@@ -1310,6 +1338,126 @@ namespace FixedTagPrivate
 		View = MakeArrayView(reinterpret_cast<T*>(Data), View.Num());
 	}
 
+	/**
+	 * Fill Store.TextOffsets/TextData from an array of individually parsed FMarshalledTexts. Used when
+	 * loading formats older than FAssetRegistryVersion::MarshalledTextAsBlob, which stored each text as a
+	 * separate string, so that query code only has to handle the blob layout.
+	 */
+	static void ConvertTextsToBlob(FStore& Store, TConstArrayView<FMarshalledText> Texts)
+	{
+		SetNum(Store.TextOffsets, Texts.Num());
+		if (Texts.Num() == 0)
+		{
+			SetNum(Store.TextData, 0);
+			return;
+		}
+
+		uint64 TotalBytes = 0;
+		for (const FMarshalledText& Text : Texts)
+		{
+			TotalBytes += Text.GetAsComplexString().Len() + 1;
+		}
+		check(TotalBytes <= MAX_int32);
+		SetNum(Store.TextData, static_cast<int32>(TotalBytes));
+
+		SetUntypedDataPtr(Store.TextOffsets, Store.AllocateMemoryForView(GetBytes(Store.TextOffsets), alignof(uint32)));
+		SetUntypedDataPtr(Store.TextData, Store.AllocateMemoryForView(GetBytes(Store.TextData), alignof(UTF8CHAR)));
+
+		uint32 Offset = 0;
+		for (int32 TextIndex = 0; TextIndex < Texts.Num(); ++TextIndex)
+		{
+			const FUtf8String& String = Texts[TextIndex].GetAsComplexString();
+			Store.TextOffsets[TextIndex] = Offset;
+			if (String.Len() > 0)
+			{
+				FMemory::Memcpy(Store.TextData.GetData() + Offset, GetData(String), String.Len() * sizeof(UTF8CHAR));
+			}
+			Store.TextData[Offset + String.Len()] = UTF8CHAR('\0');
+			Offset += String.Len() + 1;
+		}
+	}
+
+	/** Returned by ResolveDeferredText when the backing file cannot be read; never mutated. */
+	static constexpr UTF8CHAR GEmptyDeferredText[1] = { UTF8CHAR('\0') };
+
+	const UTF8CHAR* FStore::ResolveDeferredText(uint32 Idx) const
+	{
+		checkf(DeferredTexts.IsValid(), TEXT("ResolveDeferredText called on a store without deferred texts"));
+		FDeferredTextRegion& Region = *DeferredTexts;
+
+		if (Region.State.load(std::memory_order_acquire) == FDeferredTextRegion::EState::Loaded)
+		{
+			return &TextData[TextOffsets[Idx]];
+		}
+
+		FStore& MutableStore = const_cast<FStore&>(*this);
+		TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_DeferredTextQuery);
+		const double QueryStartTime = FPlatformTime::Seconds();
+		FScopeLock Lock(&MutableStore.ViewPointersCS);
+		switch (Region.State.load(std::memory_order_relaxed))
+		{
+		case FDeferredTextRegion::EState::Loaded:
+			return &TextData[TextOffsets[Idx]];
+		case FDeferredTextRegion::EState::Failed:
+			return GEmptyDeferredText;
+		default:
+			break;
+		}
+
+		const double LoadStartTime = FPlatformTime::Seconds();
+		bool bReadOk = false;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_DeferredTextLoad);
+			LLM_SCOPE(ELLMTag::AssetRegistry);
+			TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Region.FilePath));
+			// A size change indicates another file now shadows FilePath, so the recorded offsets would not apply.
+			bReadOk = Reader.IsValid() && Reader->TotalSize() == Region.FileSize;
+			if (bReadOk)
+			{
+				SetUntypedDataPtr(MutableStore.TextOffsets,
+					MutableStore.AllocateMemoryForView(GetBytes(TextOffsets), alignof(uint32)));
+				SetUntypedDataPtr(MutableStore.TextData,
+					MutableStore.AllocateMemoryForView(GetBytes(TextData), alignof(UTF8CHAR)));
+				Reader->Seek(Region.TextOffsetsOffset);
+				Reader->Serialize(MutableStore.TextOffsets.GetData(), GetBytes(TextOffsets));
+				Reader->Seek(Region.TextDataOffset);
+				Reader->Serialize(MutableStore.TextData.GetData(), GetBytes(TextData));
+				bReadOk = !Reader->IsError();
+			}
+			// Before using the data, validate that every TextOffset we serialized is within TextData and is null-terminated.
+			if (bReadOk && TextOffsets.Num() > 0)
+			{
+				bReadOk = TextData.Num() > 0 && TextData.Last() == UTF8CHAR('\0');
+				for (int32 OffsetIndex = 0; bReadOk && OffsetIndex < TextOffsets.Num(); ++OffsetIndex)
+				{
+					bReadOk = TextOffsets[OffsetIndex] < static_cast<uint32>(TextData.Num());
+				}
+			}
+		}
+		// Exclude logging/ensure overhead; LoadMs includes opening, allocation, reads, validation and closing the file.
+		const double LoadMs = (FPlatformTime::Seconds() - LoadStartTime) * 1000.0;
+		const double WaitMs = (LoadStartTime - QueryStartTime) * 1000.0;
+
+		if (!bReadOk)
+		{
+			UE_LOGF(LogAssetDataTags, Error,
+				"Failed to load deferred LocalizedText tag data from '%ls'; localized tag values will be empty. LoadMs=%.3f WaitMs=%.3f (excludes reporting).",
+				*Region.FilePath, LoadMs, WaitMs);
+			Region.State.store(FDeferredTextRegion::EState::Failed, std::memory_order_release);
+			return GEmptyDeferredText;
+		}
+
+		UE_LOGF(LogAssetDataTags, Log,
+			"Loaded deferred LocalizedText tag data on first query: %d values, %llu bytes (including offsets) from '%ls'. LoadMs=%.3f WaitMs=%.3f (excludes reporting).",
+			TextOffsets.Num(), static_cast<uint64>(GetBytes(TextOffsets) + GetBytes(TextData)), *Region.FilePath, LoadMs, WaitMs);
+#if !UE_BUILD_SHIPPING
+		ensureMsgf(!FPlatformProperties::RequiresCookedData() || GIsEditor,
+			TEXT("Deferred LocalizedText tag data was queried at runtime in a cooked build; see callstack to identify the consumer."));
+#endif
+		Region.State.store(FDeferredTextRegion::EState::Loaded, std::memory_order_release);
+		return &TextData[TextOffsets[Idx]];
+	}
+
 	template <FAssetRegistryVersion::Type Version>
 	class TSerializer
 	{
@@ -1500,11 +1648,14 @@ namespace FixedTagPrivate
 		
 		void SaveViewData(TArrayView<ANSICHAR> View) { BulkSerialize(View); }
 		void SaveViewData(TArrayView<WIDECHAR> View) { BulkSerialize(View); }
+		void SaveViewData(TArrayView<UTF8CHAR> View) { BulkSerialize(View); }
 		void LoadViewData(TArrayView<ANSICHAR> View) { BulkSerialize(View); }
 		void LoadViewData(TArrayView<WIDECHAR> View) { BulkSerialize(View); }
+		void LoadViewData(TArrayView<UTF8CHAR> View) { BulkSerialize(View); }
 		static_assert(PLATFORM_LITTLE_ENDIAN, "Byte-swapping WIDECHAR on load needed to load on big-endian platforms");
 		void SkipViewData(TArrayView<WIDECHAR> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); }
 		void SkipViewData(TArrayView<ANSICHAR> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); }
+		void SkipViewData(TArrayView<UTF8CHAR> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); }
 		void SkipViewData(TArrayView<uint32> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); };
 
 		template<class T>
@@ -1609,6 +1760,33 @@ namespace FixedTagPrivate
 				LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
 			}
 		}
+		void LoadViewFromMemoryMappedArchive(FStore& Store, TArrayView<UTF8CHAR>& View)
+		{
+#if WITH_EDITOR
+			if (Store.BackingFile.IsValid())
+			{
+				if (int64 Size = GetBytes(View))
+				{
+					int64 Offset = Ar.Tell();
+					FMemoryView Part = Store.BackingFile->GetView(Offset, Size);
+					if (void* DataPtr = const_cast<void*>(Part.GetData()))
+					{
+						SetUntypedDataPtr(View, DataPtr);
+						Ar.Seek(Offset + Size);
+					}
+					else
+					{
+						// in an unlikely case we could not map, switch to allocation
+						LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
+					}
+				}
+			}
+			else
+#endif
+			{
+				LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
+			}
+		}
 
 
 		FArchive& Ar;
@@ -1626,11 +1804,37 @@ namespace FixedTagPrivate
 
 		void SaveTextData(TArrayView<const FMarshalledText> Texts)
 		{
-			FArrayWriter Data;
-			TSerializer<Version>(Data).SaveViewData(Texts);
-			SaveItem(Data.Num());
+			static_assert(Version >= FAssetRegistryVersion::MarshalledTextAsBlob, "Saving only supports the latest text format");
+
+			// Write the texts as a uint32 offsets view plus one contiguous blob of null-terminated UTF8
+			// complex strings, so that loading can bulk-read or memory-map them without per-string parsing.
+			TArray<uint32> Offsets;
+			Offsets.Reserve(Texts.Num());
+			uint64 TotalBytes = 0;
+			for (const FMarshalledText& Text : Texts)
+			{
+				Offsets.Add(static_cast<uint32>(TotalBytes));
+				TotalBytes += Text.GetAsComplexString().Len() + 1;
+			}
+			// LoadTextData sizes the TextData view with an int32.
+			check(TotalBytes <= MAX_int32);
+			SaveItem(static_cast<uint32>(TotalBytes));
 			AlignPosInArchive();
-			Ar.Serialize(Data.GetData(), Data.Num());
+			BulkSerialize(MakeArrayView(Offsets));
+			AlignPosInArchive();
+			for (const FMarshalledText& Text : Texts)
+			{
+				const FUtf8String& String = Text.GetAsComplexString();
+				if (String.Len() > 0)
+				{
+					Ar.Serialize((void*)GetData(String), (String.Len() + 1) * sizeof(UTF8CHAR));
+				}
+				else
+				{
+					UTF8CHAR NullTerminator{ '\0' };
+					Ar.Serialize(&NullTerminator, sizeof(UTF8CHAR));
+				}
+			}
 		}
 
 		void Save(const FStoreData& Store)
@@ -1690,13 +1894,41 @@ namespace FixedTagPrivate
 				// Load view data
 				if (Order.GetValue() == ELoadOrder::TextFirst)
 				{
-					uint32 TextDataBytes = LoadItem<uint32>();
+					if constexpr (Version >= FAssetRegistryVersion::MarshalledTextAsBlob)
+					{
+						LoadTextData(Store);
+					}
+					else
+					{
+						uint32 TextDataBytes = LoadItem<uint32>();
+						(void)TextDataBytes;
+						AlignPosInArchive();
+						LoadLegacyTextData(Store);
+					}
 
-					VisitViews<EOrder::TextFirst>(Store, [&](auto& View) { AlignPosInArchive(); LoadViewFromMemoryMappedArchive(Store, View); });
+					VisitViews<EOrder::SkipText>(Store, [&](auto& View) { AlignPosInArchive(); LoadViewFromMemoryMappedArchive(Store, View); });
+				}
+				else if constexpr (Version < FAssetRegistryVersion::MemoryMappedTagDataStore)
+				{
+					// OldBeginMagic stores serialize each view unaligned in Member order, with each text as a separate string.
+					VisitViews(Store, [&](auto& View)
+						{
+							if ((void*)&View == (void*)&Store.TextOffsets)
+							{
+								LoadLegacyTextData(Store);
+							}
+							else
+							{
+								LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
+							}
+						});
 				}
 				else
 				{
-					VisitViews(Store, [&] (auto View) { LoadViewData(View); });
+					// BeginMagic predates MemoryMappedTagDataStore, so newer versions never use OldBeginMagic.
+					UE_LOGF(LogAssetDataTags, Warning, "Bad init magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
+					Ar.SetError();
+					return;
 				}
 
 				if (LoadItem<uint32>() != EndMagic)
@@ -1716,7 +1948,21 @@ namespace FixedTagPrivate
 				checkf(Order.GetValue() == ELoadOrder::TextFirst, TEXT("SkipBytes of old versions is not supported."));
 				uint32 TextDataBytes = LoadItem<uint32>();
 
-				VisitViews<EOrder::TextFirst>(*PlaceholderStore, [&](auto& View)
+				if constexpr (Version >= FAssetRegistryVersion::MarshalledTextAsBlob)
+				{
+					AlignPosInArchive();
+					SkipViewData(PlaceholderStore->TextOffsets);
+					AlignPosInArchive();
+					Ar.Seek(Ar.Tell() + TextDataBytes);
+				}
+				else
+				{
+					// TextDataBytes is the exact serialized size of the legacy per-string text data
+					AlignPosInArchive();
+					Ar.Seek(Ar.Tell() + TextDataBytes);
+				}
+
+				VisitViews<EOrder::SkipText>(*PlaceholderStore, [&](auto& View)
 					{
 						AlignPosInArchive();
 						SkipViewData(View);
@@ -1730,26 +1976,54 @@ namespace FixedTagPrivate
 			}
 		}
 
-		TArray<uint8> ReadTextData()
-		{
-			uint32 TextDataBytes = LoadItem<uint32>();
-			TArray<uint8> Out;
-			Out.SetNumUninitialized(TextDataBytes);
-			AlignPosInArchive();
-			Ar.Serialize(Out.GetData(), Out.Num());
-			return Out;
-		}
-
+		/**
+		 * Version >= MarshalledTextAsBlob: reads TextDataBytes and then bulk-loads (or memory-maps) the
+		 * text offsets view and the UTF8 blob. TextOffsets' element count was set by LoadHeader.
+		 */
 		void LoadTextData(FStore& Store)
 		{
-			LoadViewFromMemoryMappedArchive(Store, Store.Texts);
+			static_assert(Version >= FAssetRegistryVersion::MarshalledTextAsBlob, "LoadTextData reads the blob text format");
+			uint32 TextDataBytes = LoadItem<uint32>();
+			check(TextDataBytes <= static_cast<uint32>(MAX_int32));
+			SetNum(Store.TextData, static_cast<int32>(TextDataBytes));
+			if (Store.DeferredTexts)
+			{
+				// Deferred: record the absolute file offsets of both views (archive offsets equal file offsets
+				// on the cooked load paths) and seek past. FStore::ResolveDeferredText reads them on demand.
+				Store.DeferredTexts->FileSize = Ar.TotalSize();
+				AlignPosInArchive();
+				Store.DeferredTexts->TextOffsetsOffset = Ar.Tell();
+				Ar.Seek(Ar.Tell() + GetBytes(Store.TextOffsets));
+				AlignPosInArchive();
+				Store.DeferredTexts->TextDataOffset = Ar.Tell();
+				Ar.Seek(Ar.Tell() + TextDataBytes);
+				return;
+			}
+			AlignPosInArchive();
+			LoadViewFromMemoryMappedArchive(Store, Store.TextOffsets);
+			AlignPosInArchive();
+			LoadViewFromMemoryMappedArchive(Store, Store.TextData);
+		}
+
+		/**
+		 * Versions < MarshalledTextAsBlob: parses the legacy per-string text data from the archive's current
+		 * position and converts it to the blob layout. The element count comes from the store's header.
+		 */
+		void LoadLegacyTextData(FStore& Store)
+		{
+			// Deferred loading is only supported for the blob format; legacy files load texts eagerly.
+			Store.DeferredTexts.Reset();
+			TArray<FMarshalledText> LegacyTexts;
+			LegacyTexts.SetNum(Store.TextOffsets.Num());
+			LoadViewData(MakeArrayView(LegacyTexts));
+			ConvertTextsToBlob(Store, LegacyTexts);
 		}
 
 		void LoadFinalData(FStore& Store, ELoadOrder Order)
 		{
 			checkf(Order == ELoadOrder::TextFirst, TEXT("Loading old versions of cache is no longer supported"));
 			VisitViews<EOrder::SkipText>(Store, [&] (auto& View) { AlignPosInArchive(); LoadViewFromMemoryMappedArchive(Store, View); });
-			
+
 			if (LoadItem<uint32>() != EndMagic)
 			{
 				UE_LOGF(LogAssetDataTags, Warning, "Bad end magic, archive '%ls' is corrupt", *Ar.GetArchiveName());
@@ -1764,7 +2038,7 @@ namespace FixedTagPrivate
 		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Save(Store);
 	}
 
-	TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version /*= FAssetRegistryVersion::LatestVersion*/, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile /*= nullptr*/)
+	TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version /*= FAssetRegistryVersion::LatestVersion*/, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile /*= nullptr*/, const FString& InDeferTextFilePath /*= FString()*/)
 	{
 		if (Ar.IsError())
 		{
@@ -1775,6 +2049,15 @@ namespace FixedTagPrivate
 #if WITH_EDITOR
 		Store->BackingFile = InBackingFile;
 #endif
+		if (Version >= FAssetRegistryVersion::MarshalledTextAsBlob && !InDeferTextFilePath.IsEmpty()
+#if WITH_EDITOR
+			&& !Store->BackingFile.IsValid()
+#endif
+			)
+		{
+			Store->DeferredTexts = MakeUnique<FDeferredTextRegion>();
+			Store->DeferredTexts->FilePath = InDeferTextFilePath;
+		}
 
 		// Versioning support inside of TSerializer was added with FAssetRegistryVersion::ClassPaths so everything before can just be
 		// serialized with FAssetRegistryVersion::ClassPaths - 1 = FAssetRegistryVersion::AddedChunkHashes.
@@ -1794,6 +2077,10 @@ namespace FixedTagPrivate
 		{
 			TSerializer<FAssetRegistryVersion::TagSetMapSupports64BitStringNum>(Ar).Load(*Store);
 		}
+		else if (Version <= FAssetRegistryVersion::MemoryMappedTagDataStore)
+		{
+			TSerializer<FAssetRegistryVersion::MemoryMappedTagDataStore>(Ar).Load(*Store);
+		}
 		else // Add more branches should serialization format change
 		{
 			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Load(*Store);
@@ -1809,8 +2096,16 @@ namespace FixedTagPrivate
 			return;
 		}
 
-		// We only support SkipBytes for the latest version.
-		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).SkipBytes();
+		// We do not support SkipBytes for older versions; our caller must not call us in that case.
+		check(Version >= FAssetRegistryVersion::MemoryMappedTagDataStore);
+		if (Version < FAssetRegistryVersion::MarshalledTextAsBlob)
+		{
+			TSerializer<FAssetRegistryVersion::MemoryMappedTagDataStore>(Ar).SkipBytes();
+		}
+		else
+		{
+			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).SkipBytes();
+		}
 	}
 
 	FAsyncStoreLoader::FAsyncStoreLoader()
@@ -1819,23 +2114,14 @@ namespace FixedTagPrivate
 
 	TFuture<void> FAsyncStoreLoader::ReadInitialDataAndKickLoad(FArchive& Ar, uint32 MaxWorkerTasks, FAssetRegistryVersion::Type HeaderVersion)
 	{
-		// should only load latest version of data
+		// Older versions load through LoadStore; see FAssetRegistryReader.
 		check(HeaderVersion == FAssetRegistryVersion::LatestVersion);
-		Order = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).LoadHeader(*Store);
-
+		TSerializer<FAssetRegistryVersion::LatestVersion> Serializer(Ar);
+		Order = Serializer.LoadHeader(*Store);
 		checkf(Order == ELoadOrder::TextFirst, TEXT("Reading old formats isn't supported."));
 
-		UE::AssetRegistry::AlignPosInArchive(Ar);
-		TArray<uint8> TextData = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).ReadTextData();
-
-		if (TextData.Num())
-		{
-			return Async(EAsyncExecution::TaskGraph, [Data = MoveTemp(TextData), OutStore = Store]()
-			{
-				FMemoryReader Reader(Data);
-				TSerializer<FAssetRegistryVersion::LatestVersion>(Reader).LoadTextData(*OutStore);
-			});
-		}
+		// The blob layout requires no per-string parsing; load (or map) it in place instead of kicking a task.
+		Serializer.LoadTextData(*Store);
 		return TFuture<void>();
 	}
 
@@ -1843,7 +2129,6 @@ namespace FixedTagPrivate
 	{
 		if (Order.IsSet())
 		{
-			// should only load latest version of data
 			check(HeaderVersion == FAssetRegistryVersion::LatestVersion);
 			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).LoadFinalData(/* Out */ *Store, Order.GetValue());
 
@@ -2166,13 +2451,44 @@ void FAssetDataTagMapSharedView::FMemoryCounter::Include(const FAssetDataTagMapS
 	}
 }
 
+namespace
+{
+struct FTextMemoryUsage
+{
+	SIZE_T Offsets = 0;
+	SIZE_T Data = 0;
+	SIZE_T DeferredRegion = 0;
+};
+
+FTextMemoryUsage GetTextMemoryUsage(const FixedTagPrivate::FStore& Store)
+{
+	FTextMemoryUsage Result;
+	if (Store.DeferredTexts)
+	{
+		Result.DeferredRegion = sizeof(FixedTagPrivate::FDeferredTextRegion) + Store.DeferredTexts->FilePath.GetAllocatedSize();
+		// Num is the serialized size even before allocation. Do not inspect the views while the loader
+		// may be assigning them. Both Loaded and Failed publish stable views; a failed read may retain allocations.
+		if (Store.DeferredTexts->State.load(std::memory_order_acquire) == FixedTagPrivate::FDeferredTextRegion::EState::NotLoaded)
+		{
+			return Result;
+		}
+	}
+	Result.Offsets = Store.TextOffsets.GetData() ? static_cast<SIZE_T>(Store.TextOffsets.Num()) * sizeof(uint32) : 0;
+	Result.Data = Store.TextData.GetData() ? static_cast<SIZE_T>(Store.TextData.Num()) * sizeof(UTF8CHAR) : 0;
+	return Result;
+}
+}
+
 SIZE_T FAssetDataTagMapSharedView::FMemoryCounter::GetFixedSize() const
 {
 	SIZE_T Out = 0;
 	for (uint32 StoreIndex : FixedStoreIndices)
 	{
+		const FixedTagPrivate::FStore& Store = FixedTagPrivate::GStores[StoreIndex];
 		Out += sizeof(FixedTagPrivate::FStore);
-		VisitViews(FixedTagPrivate::GStores[StoreIndex], [&Out] (auto& View) { Out += View.Num() * View.GetTypeSize(); });
+		VisitViews<FixedTagPrivate::EOrder::SkipText>(Store, [&Out] (auto& View) { Out += View.Num() * View.GetTypeSize(); });
+		const FTextMemoryUsage TextMemory = GetTextMemoryUsage(Store);
+		Out += TextMemory.Offsets + TextMemory.Data + TextMemory.DeferredRegion;
 	}
 
 	return Out;
@@ -2182,10 +2498,15 @@ void FAssetDataTagMapSharedView::FMemoryCounter::ReportFixedStoreBreakdown() con
 {
 	for (uint32 StoreIndex : FixedStoreIndices)
 	{
+		const FixedTagPrivate::FStore& Store = FixedTagPrivate::GStores[StoreIndex];
 		uint32 Idx = 0;
-		VisitViews(FixedTagPrivate::GStores[StoreIndex], [StoreIndex, &Idx] (auto& View) {
+		VisitViews<FixedTagPrivate::EOrder::SkipText>(Store, [StoreIndex, &Idx] (auto& View) {
 			UE_LOGF(LogAssetDataTags, Log, "Store[%d]:View[%d]: Num=%d Size=%" SIZE_T_FMT "k", StoreIndex, Idx++, View.Num(), View.Num() * View.GetTypeSize() / 1024);
 		});
+		const FTextMemoryUsage TextMemory = GetTextMemoryUsage(Store);
+		UE_LOGF(LogAssetDataTags, Log, "Store[%d]:TextOffsets: Size=%" SIZE_T_FMT "k", StoreIndex, TextMemory.Offsets / 1024);
+		UE_LOGF(LogAssetDataTags, Log, "Store[%d]:TextData: Size=%" SIZE_T_FMT "k", StoreIndex, TextMemory.Data / 1024);
+		UE_LOGF(LogAssetDataTags, Log, "Store[%d]:DeferredTextRegion: Size=%" SIZE_T_FMT " bytes", StoreIndex, TextMemory.DeferredRegion);
 	}
 }
 
@@ -2229,7 +2550,12 @@ namespace UE::AssetRegistry
 #if WITH_DEV_AUTOMATION_TESTS 
 
 #include "Misc/AutomationTest.h"
+#include "Async/ParallelFor.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
+#include "Serialization/NameAsStringProxyArchive.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAssetRegistryExportPathTest, "System.AssetRegistry.ExportPath", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
 
@@ -2276,7 +2602,7 @@ static TRefCountPtr<const FStore> MakeTestStore(FStoreData& Data)
 	Out->Names					= MakeArrayView(Data.Names);
 	Out->NumberlessExportPaths	= MakeArrayView(Data.NumberlessExportPaths);
 	Out->ExportPaths			= MakeArrayView(Data.ExportPaths);
-	Out->Texts					= MakeArrayView(Data.Texts);
+	ConvertTextsToBlob(*Out, Data.Texts);
 
 	Out->AnsiStrings			= MakeArrayView(Data.AnsiStrings);
 	Out->WideStrings			= MakeArrayView(Data.WideStrings);
@@ -2325,6 +2651,91 @@ static uint32 CountOccurences(const TArray<ANSICHAR>& Characters, FAnsiStringVie
 
 		It = It.RightChop(Substring.Len());
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeferredTextMemoryAccountingTest, "System.AssetRegistry.FixedTag.DeferredTextMemoryAccounting",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeferredTextMemoryAccountingTest::RunTest(const FString& Parameters)
+{
+	FStoreBuilder Builder(FOptions{});
+	const FPartialMapHandle PartialMap = Builder.AddTagMap(MakeLooseMap({{"DisplayName", "INVTEXT(\"Deferred text\")"}}));
+	const FStoreData Data = Builder.Finalize();
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	FNameAsStringProxyArchive SaveAr(Writer);
+	SaveStore(Data, SaveAr);
+
+	const FString FilePath = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("DeferredText"), TEXT(".bin"));
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*FilePath); };
+	if (!TestTrue(TEXT("Save generated fixture"), FFileHelper::SaveArrayToFile(Bytes, *FilePath)))
+	{
+		return false;
+	}
+	SIZE_T TextBytes = Data.Texts.Num() * sizeof(uint32);
+	for (const FMarshalledText& Text : Data.Texts)
+	{
+		TextBytes += Text.GetAsComplexString().Len() + 1;
+	}
+	// A resized copy stands in for a file that shadows the original path after load.
+	const FString ResizedPath = FilePath + TEXT(".resized");
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*ResizedPath); };
+	TArray<uint8> ResizedBytes = Bytes;
+	ResizedBytes.Add(0);
+	if (!TestTrue(TEXT("Save resized fixture"), FFileHelper::SaveArrayToFile(ResizedBytes, *ResizedPath)))
+	{
+		return false;
+	}
+	AddExpectedError(TEXT("Failed to load deferred LocalizedText tag data"), EAutomationExpectedErrorFlags::Contains, 2);
+	for (const FString& ReadPath : {FilePath, FilePath + TEXT(".missing"), ResizedPath})
+	{
+		const bool bFileExists = ReadPath == FilePath;
+		FMemoryReader Reader(Bytes);
+		FNameAsStringProxyArchive LoadAr(Reader);
+		TRefCountPtr<const FStore> Store = LoadStore(LoadAr, FAssetRegistryVersion::LatestVersion, nullptr, ReadPath);
+		if (!TestTrue(TEXT("Load fixture"), Store.IsValid() && !LoadAr.IsError()))
+		{
+			return false;
+		}
+		FAssetDataTagMapSharedView Map(PartialMap.MakeFullHandle(Store->Index));
+		FAssetDataTagMapSharedView::FMemoryCounter Counter;
+		Counter.Include(Map);
+		const SIZE_T Before = Counter.GetFixedSize();
+		Counter.ReportFixedStoreBreakdown();
+		TestEqual(TEXT("Unread text reports no resource size"), Map.FindTag(FName("DisplayName")).GetResourceSize(), int64(0));
+		TestTrue(TEXT("Accounting does not allocate deferred text"), Store->TextData.GetData() == nullptr && Store->TextOffsets.GetData() == nullptr);
+		if (bFileExists)
+		{
+			std::atomic<int32> InvalidSizes{0};
+			ParallelFor(128, [&](int32 Index)
+			{
+				if (Index % 2)
+				{
+					Map.FindTag(FName("DisplayName")).AsText();
+				}
+				const SIZE_T Size = Counter.GetFixedSize();
+				if (Size != Before && Size != Before + TextBytes)
+				{
+					++InvalidSizes;
+				}
+			});
+			TestEqual(TEXT("Concurrent accounting observes a consistent text size"), InvalidSizes.load(), 0);
+			TestEqual(TEXT("Published text increases memory by offsets plus blob"), Counter.GetFixedSize() - Before, TextBytes);
+			TestEqual(TEXT("First query preserves text"), Map.FindTag(FName("DisplayName")).AsString(), FString(TEXT("Deferred text")));
+			TestTrue(TEXT("Loaded text reports its resource size"), Map.FindTag(FName("DisplayName")).GetResourceSize() > 0);
+		}
+		else
+		{
+			TestTrue(TEXT("Missing or resized file returns empty text"), Map.FindTag(FName("DisplayName")).AsText().IsEmpty());
+			TestEqual(TEXT("Failed text reports no resource size"), Map.FindTag(FName("DisplayName")).GetResourceSize(), int64(0));
+			TestEqual(TEXT("Open or size failure does not count unallocated text"), Counter.GetFixedSize(), Before);
+		}
+		const SIZE_T After = Counter.GetFixedSize();
+		Map.FindTag(FName("DisplayName")).AsText();
+		TestEqual(TEXT("Repeated query does not change accounted size"), Counter.GetFixedSize(), After);
+		Counter.ReportFixedStoreBreakdown();
+	}
+	return true;
 }
 
 bool FStoreTest::RunTest(const FString& Parameters)

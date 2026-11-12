@@ -153,6 +153,14 @@ struct FAssetRegistryLoadOptions
 	 * on disk will be skipped.
 	 */
 	FixedTagPrivate::FWeakStorePtr Store;
+	/**
+	 * If non-empty and the file being loaded is FAssetRegistryVersion::MarshalledTextAsBlob or later,
+	 * LocalizedText tag values are not loaded; the tag store records this path plus the text region's file
+	 * offsets and reads the region on first LocalizedText query. The path must remain readable (e.g. a file
+	 * inside an always-mounted pak) for the lifetime of the loaded state. Ignored for older file versions and
+	 * when a memory-mapped backing file is in use. A failed deferred read yields empty text values.
+	 */
+	FString DeferTextLoadingFilePath;
 	int32 ParallelWorkers = 0;
 	bool bLoadDependencies = true;
 	bool bLoadPackageData = true;

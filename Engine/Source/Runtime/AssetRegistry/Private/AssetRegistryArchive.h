@@ -25,8 +25,12 @@ class FAssetRegistryReader : public FArchiveProxy
 {
 public:
 	/// @param InBackingFile shared pointer to a class that allows mapping the underlying file into memory
+	/// @param InDeferTextFilePath if non-empty (and no backing file, and the file is version
+	///        MarshalledTextAsBlob+), LocalizedText values are not loaded; the store re-reads them from this
+	///        path on first query. The file must stay readable for the store's lifetime.
 	/// @param NumWorkers > 0 for parallel loading
 	FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile,
+		const FString& InDeferTextFilePath,
 		const FixedTagPrivate::FWeakStorePtr& PreviousLoadedStore, int32 NumWorkers, FAssetRegistryHeader Header);
 	~FAssetRegistryReader();
 	const TRefCountPtr<const FixedTagPrivate::FStore>& GetTags() const;

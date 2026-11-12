@@ -2916,7 +2916,7 @@ bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOpt
 	else
 	{
 		FAssetRegistryReader Reader(OriginalAr, nullptr /* BackingFile */,
-			Options.Store, Options.ParallelWorkers, Header);
+			Options.DeferTextLoadingFilePath, Options.Store, Options.ParallelWorkers, Header);
 
 		if (Reader.IsError())
 		{

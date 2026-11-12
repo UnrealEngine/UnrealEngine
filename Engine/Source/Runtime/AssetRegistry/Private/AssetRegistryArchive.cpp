@@ -294,6 +294,7 @@ void FAssetRegistryWriter::SerializeTagsAndBundles(const FAssetData& Out)
 
 FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 	TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile,
+	const FString& InDeferTextFilePath,
 	const FixedTagPrivate::FWeakStorePtr& PreviousLoadedStore,
 	int32 NumWorkers, FAssetRegistryHeader Header)
 	: FArchiveProxy(Inner)
@@ -302,6 +303,9 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 
 	SetFilterEditorOnly(Header.bFilterEditorOnlyData);
 	FArchive::SetFilterEditorOnly(Header.bFilterEditorOnlyData); // Workaround for bug in FArchiveProxy
+
+	// Deferred text loading requires the blob text format
+	const bool bDeferTexts = !InDeferTextFilePath.IsEmpty() && Header.Version >= FAssetRegistryVersion::MarshalledTextAsBlob;
 
 	// Load older versions for compatibility
 	if (UNLIKELY(Header.Version < FAssetRegistryVersion::MemoryMappedTagDataStore))
@@ -312,14 +316,19 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 	else
 	{
 		TRefCountPtr<const FixedTagPrivate::FStore> PreviousStore = PreviousLoadedStore.Pin();
-		if (NumWorkers > 0 && !PreviousStore) // Multithreaded loading does not yet support PreviousStore
+		// Multithreaded loading supports only the latest version and does not yet support PreviousStore
+		if (NumWorkers > 0 && !PreviousStore && Header.Version == FAssetRegistryVersion::LatestVersion)
 		{
 			TFunction<TArray<FDisplayNameEntryId> ()> GetFutureNames = LoadNameBatchAsync(*this, NumWorkers, GetNameBatchLoadingFlags());
 
 			FixedTagPrivate::FAsyncStoreLoader StoreLoader;
 			StoreLoader.SetStoreBackingFile(InBackingFile);
+			if (bDeferTexts)
+			{
+				StoreLoader.SetStoreDeferredTextFilePath(InDeferTextFilePath);
+			}
 			Task = StoreLoader.ReadInitialDataAndKickLoad(*this, NumWorkers, Header.Version);
-		
+
 			Names = GetFutureNames();
 			Tags = StoreLoader.LoadFinalData(*this, Header.Version);
 		}
@@ -333,7 +342,8 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
 			}
 			else
 			{
-				Tags = FixedTagPrivate::LoadStore(*this, Header.Version, InBackingFile);
+				Tags = FixedTagPrivate::LoadStore(*this, Header.Version, InBackingFile,
+					bDeferTexts ? InDeferTextFilePath : FString());
 			}
 		}
 	}
@@ -475,7 +485,7 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FString(), FixedTagPrivate::FWeakStorePtr(), 0, Header);
 		RegistryReader.WaitForTasks();
 
 		for (FAssetDataTagMapSharedView& FixedMap : FixedMaps)
@@ -490,7 +500,7 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FString(), FixedTagPrivate::FWeakStorePtr(), 0, Header);
 		RegistryReader.WaitForTasks();
 
 		for (const FAssetDataTagMapSharedView& FixedMap1 : FixedMaps)

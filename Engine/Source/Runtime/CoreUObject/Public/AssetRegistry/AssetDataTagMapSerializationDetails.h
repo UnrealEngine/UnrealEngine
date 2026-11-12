@@ -93,13 +93,45 @@ namespace FixedTagPrivate
 		FStore* Owner = nullptr;
 	};
 
+	/**
+	 * Describes a LocalizedText region (TextOffsets + TextData views) that was skipped at load time and is
+	 * read from the backing file on first LocalizedText query. Only used for files of version
+	 * FAssetRegistryVersion::MarshalledTextAsBlob or later, and only when the file is guaranteed to remain
+	 * readable for the store's lifetime (e.g. the premade AssetRegistry.bin inside an always-mounted pak).
+	 */
+	struct FDeferredTextRegion
+	{
+		enum class EState : uint8 { NotLoaded, Loaded, Failed };
+
+		FString FilePath;
+		/** Size of FilePath at load; a reopened file of another size fails the deferred read. */
+		int64 FileSize = 0;
+		int64 TextOffsetsOffset = 0;
+		int64 TextDataOffset = 0;
+		std::atomic<EState> State { EState::NotLoaded };
+	};
+
 	/// Stores a fixed set of values and all the key-values maps used for lookup
 	struct FStore : public UE::CoreUObject::Private::FStoreBase
 	{
 		// Values for non-visualizable maps in this store
 		TArrayView<FNumberlessExportPath> NumberlessExportPaths;
 		TArrayView<FAssetRegistryExportPath> ExportPaths;
-		TArrayView<FMarshalledText> Texts;
+		/**
+		 * LocalizedText values as null-terminated UTF8 complex strings concatenated in TextData and indexed
+		 * by TextOffsets (FAssetRegistryVersion::MarshalledTextAsBlob). Bulk-loaded (or memory-mapped when a
+		 * BackingFile is provided) rather than parsed into one string allocation per value; older formats are
+		 * converted to this layout at load. FText values are materialized on demand at query time.
+		 */
+		TArrayView<uint32> TextOffsets;
+		TArrayView<UTF8CHAR> TextData;
+
+		/**
+		 * When set (before load, single-threaded), the text views above are left unloaded (Num set, data null)
+		 * and are read from FilePath on first LocalizedText query. Never cleared once set; the query fast path
+		 * keys off its presence.
+		 */
+		TUniquePtr<FDeferredTextRegion> DeferredTexts;
 
 		const uint32 Index;
 
@@ -125,6 +157,27 @@ namespace FixedTagPrivate
 		
 		const ANSICHAR* GetAnsiString(uint32 Idx) const { return &AnsiStrings[AnsiStringOffsets[Idx]]; }
 		const WIDECHAR* GetWideString(uint32 Idx) const { return &WideStrings[WideStringOffsets[Idx]]; }
+		const UTF8CHAR* GetText(uint32 Idx) const
+		{
+			if (LIKELY(!DeferredTexts))
+			{
+				return &TextData[TextOffsets[Idx]];
+			}
+			return ResolveDeferredText(Idx);
+		}
+
+		/** False while deferred texts are unread or failed to read; does not trigger the read. */
+		bool IsTextResident() const
+		{
+			return !DeferredTexts || DeferredTexts->State.load(std::memory_order_acquire) == FDeferredTextRegion::EState::Loaded;
+		}
+
+		/**
+		 * Slow path for GetText on a store with deferred texts: one-shot reads the text region from the
+		 * backing file (thread-safe), then serves lookups from the loaded views. Returns an empty string if
+		 * the read fails; never returns null.
+		 */
+		COREUOBJECT_API const UTF8CHAR* ResolveDeferredText(uint32 Idx) const;
 
 	private:
 		friend FStoreManager;
@@ -302,7 +355,7 @@ namespace FixedTagPrivate
 	enum class ELoadOrder { Member, TextFirst };
 
 	COREUOBJECT_API void SaveStore(const FStoreData& Store, FArchive& Ar);
-	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile = nullptr);
+	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile = nullptr, const FString& InDeferTextFilePath = FString());
 	/** Advance the offset of Ar to skip over the bytes for an FStore that starts at its current offset. */
 	COREUOBJECT_API void SkipBytesStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion);
 
@@ -340,6 +393,28 @@ namespace FixedTagPrivate
 				UE_LOGF(LogAssetData, Error, "Reading asset registry from a memory mapped file is not supported in a non-editor binary.");
 			}
 #endif
+		}
+
+		/**
+		 * Requests deferred loading of LocalizedText values: the text region is skipped at load and read from
+		 * InFilePath on first LocalizedText query. Caller must guarantee the file (version
+		 * MarshalledTextAsBlob or later) remains readable for the store's lifetime. Ignored when a memory-mapped
+		 * backing file is in use.
+		 */
+		inline void SetStoreDeferredTextFilePath(const FString& InFilePath)
+		{
+			if (InFilePath.IsEmpty())
+			{
+				return;
+			}
+#if WITH_EDITOR
+			if (Store->BackingFile.IsValid())
+			{
+				return;
+			}
+#endif
+			Store->DeferredTexts = MakeUnique<FDeferredTextRegion>();
+			Store->DeferredTexts->FilePath = InFilePath;
 		}
 
 	private:

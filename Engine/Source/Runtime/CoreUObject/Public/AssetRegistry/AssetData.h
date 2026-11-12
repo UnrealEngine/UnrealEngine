@@ -107,6 +107,7 @@ struct FAssetRegistryVersion
 		ManageDependenciesCookRule,			// CookRule property added to EDependencyProperties for EDependencyCategory::Manage
 		TagSetMapSupports64BitStringNum,	// 64-bit arrays for strings
 		MemoryMappedTagDataStore,			// Tag data store is now memory mapped
+		MarshalledTextAsBlob,				// LocalizedText tag values stored as an offset-indexed UTF8 blob instead of per-value strings
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
