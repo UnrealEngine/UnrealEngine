@@ -223,6 +223,9 @@ enc_temp_folder/
 # Ignore content folders
 Content/
 
+# Exception for agent skills that have a lowercase "content" folder
+!/Engine/Extras/AgentTools/Skills/**/content/
+
 # Ignore DDC
 /Engine/DerivedDataCache/**
 
