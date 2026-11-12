@@ -352,11 +352,13 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 			CefString(&OutSettings.log_file) = TCHAR_TO_WCHAR(*CefLogFile);
 			OutSettings.log_severity = bVerboseLogging ? LOGSEVERITY_VERBOSE : LOGSEVERITY_WARNING;
 
-			uint16 DebugPort;
+#if !UE_BUILD_SHIPPING
+			uint16 DebugPort = 0;
 			if(FParse::Value(FCommandLine::Get(), TEXT("cefdebug="), DebugPort))
 			{
 				OutSettings.remote_debugging_port = DebugPort;
 			}
+#endif
 
 			// Specify locale from our settings
 			FString LocaleCode = GetCurrentLocaleCode();
