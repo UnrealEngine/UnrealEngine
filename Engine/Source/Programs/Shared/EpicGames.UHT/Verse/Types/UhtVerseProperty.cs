@@ -316,39 +316,7 @@ static class UhtVersePropertyExtensions
 	{
 		public UhtPropertyExportFlags GetPropertyExportFlags()
 		{
-			UhtPropertyExportFlags exportFlags = UhtPropertyExportFlags.None;
-			UhtVerseData? verseData = property.OuterType as UhtVerseData;
-			if (verseData == null)
-			{
-				return exportFlags;
-			}
-
-			UhtVerseType? outer = verseData.Outer;
-			if (outer == null)
-			{
-				return exportFlags;
-			}
-
-			bool needTPtrOrTVal = outer.TypeKind switch
-			{
-				UhtVerseTypeKind.RootModule => true,
-				UhtVerseTypeKind.PackageModule => true,
-				UhtVerseTypeKind.Module => true,
-				UhtVerseTypeKind.Class => true,
-				_ => false,
-			};
-
-			if (needTPtrOrTVal)
-			{
-				exportFlags |= verseData.IsVar ? UhtPropertyExportFlags.TPtr : UhtPropertyExportFlags.TVal;
-			}
-
-			if (!property.IsNativeRepresentation)
-			{
-				exportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
-			}
-
-			return exportFlags;
+			return property.OuterType is UhtVerseData verseData ? verseData.GetPropertyExportFlags(property) : UhtPropertyExportFlags.None;
 		}
 
 		/// <summary>
@@ -362,40 +330,7 @@ static class UhtVersePropertyExtensions
 		/// </list>
 		/// Testing the type requires the Verse symbol table, so this can only be used after the symbol table has been populated.
 		/// </summary>
-		public bool IsNativeRepresentation
-		{
-			get
-			{
-				UhtVerseData? verseData = property.OuterType as UhtVerseData;
-				if (verseData == null)
-				{
-					return false;
-				}
-
-				if (verseData.IsNative)
-				{
-					return true;
-				}
-
-				bool isClassType = property is UhtVerseObjectProperty || property is UhtVerseStructProperty;
-				if (verseData.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Predicts) && !isClassType)
-				{
-					return true;
-				}
-
-				if (verseData.FindAttribute(UhtVerseAttributeNames.Replicated) != null)
-				{
-					return true;
-				}
-
-				if (verseData.Outer is UhtVerseClass outerClass && outerClass.FindAttribute(UhtVerseAttributeNames.Replicatable) != null)
-				{
-					return true;
-				}
-
-				return false;
-			}
-		}
+		public bool IsNativeRepresentation => property.OuterType is UhtVerseData verseData && verseData.IsNativeRepresentation(property);
 
 		/// <summary>
 		/// Return the brace initializer required for C++ types that are not default constructible.  This mirrors

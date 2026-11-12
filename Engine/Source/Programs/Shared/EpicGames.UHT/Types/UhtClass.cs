@@ -2167,7 +2167,7 @@ namespace EpicGames.UHT.Types
 							mismatchFunction.LogError($"Failed to match with C++ function because {reason}");
 						}
 					}
-					verseFunction.LogError($"Unable to find a match for verse function '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetUHTDeclaration()}");
+					verseFunction.LogError($"Unable to find a match for verse function '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetCppDeclaration()}");
 				}
 				else
 				{
@@ -2176,7 +2176,7 @@ namespace EpicGames.UHT.Types
 					{
 						matchedFunction.LogError($"Matched with function '{verseFunction.Name}'");
 					}
-					verseFunction.LogError($"Multiple possibilities looking for a match for '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetUHTDeclaration()}");
+					verseFunction.LogError($"Multiple possibilities looking for a match for '{verseFunction.Name}'.  Expected the following code: {verseFunction.GetCppDeclaration()}");
 				}
 			}
 		}

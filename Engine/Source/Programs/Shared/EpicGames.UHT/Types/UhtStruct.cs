@@ -365,9 +365,36 @@ namespace EpicGames.UHT.Types
 		{
 
 			// If this isn't a verse field or we aren't validating or applying verse types, then skip
-			if (!IsVerseField || !(Module.ValidateVerseTypes || Module.ApplyVerseTypes) || VerseType == null)
+			if (!IsVerseField || !(Module.ValidateVerseTypes || Module.ApplyVerseTypes))
 			{
 				return;
+			}
+
+			// If we don't have an associated verse type, then generate an error
+			if (VerseType == null)
+			{
+				bool generateError = EngineType switch
+				{
+					UhtEngineType.Class => true,
+					UhtEngineType.Interface => true,
+					UhtEngineType.ScriptStruct => true,
+					_ => false,
+				};
+				if (generateError)
+				{
+					this.LogError($"The {EngineType.LowercaseText} is a Verse type but no matching type found in the Verse source files");
+				}
+				return;
+			}
+
+			// Since binding the verse class to the struct will change the engine name, we now update the 
+			// property's engine name to account for the change in the container name
+			if (Module.ApplyVerseTypes)
+			{
+				foreach (UhtProperty property in Properties)
+				{
+					property.OnOwnersVerseEngineNameChanged();
+				}
 			}
 
 			// Collect the properties we define an do general validation
@@ -426,7 +453,7 @@ namespace EpicGames.UHT.Types
 					// Native types aways generate errors if missing.  We also generate errors if we aren't applying verse types
 					if (verseData.IsNative || !Module.ApplyVerseTypes)
 					{
-						this.LogError($"The Verse {verseData.TypeKind.Name} '{verseData.Outer!.Name}' defines the member '{verseData.Name}' that isn't present.  Add the following code: {verseData.GetUHTDeclaration()}");
+						this.LogError($"The Verse {verseData.TypeKind.Name} '{verseData.Outer!.Name}' defines the member '{verseData.Name}' that isn't present.  Add the following code: {verseData.GetCppDeclaration()}");
 					}
 
 					// This handles the application of non-native verse types.
@@ -459,7 +486,7 @@ namespace EpicGames.UHT.Types
 					// Make sure the type is expected
 					if (!verseData.Property.IsExpectedProperty(property))
 					{
-						this.LogError($"The Verse {verseChild.TypeKind.Name} '{verseChild.Name}' defines the member '{verseData.Name}' but appears to be incorrect.  Expected the following code: {verseData.GetUHTDeclaration()}");
+						this.LogError($"The Verse {verseChild.TypeKind.Name} '{verseChild.Name}' defines the member '{verseData.Name}' but appears to be incorrect.  Expected the following code: {verseData.GetCppDeclaration()}");
 					}
 
 					// If we are applying verse types and the type isn't native, then it should be removed from the C++ code. 

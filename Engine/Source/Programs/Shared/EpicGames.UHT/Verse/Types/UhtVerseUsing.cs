@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Utils;
 
@@ -27,7 +26,7 @@ public sealed class UhtVerseUsing(UhtVerseType outer, string path, int lineNumbe
 	public UhtVerseNameIndices NameIndices { get; set; }
 
 	/// <inheritdoc/>
-	protected override void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
+	public override void PopulateSymbolTable(IUhtVerseSymbolTable verseSymbolTable)
 	{
 		if (!UhtVerseNameIndices.TryFromAddedVerseName(verseSymbolTable, Name, out UhtVerseNameIndices nameIndices))
 		{

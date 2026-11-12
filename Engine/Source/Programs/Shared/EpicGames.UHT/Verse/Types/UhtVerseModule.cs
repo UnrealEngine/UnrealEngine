@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
-using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
@@ -64,6 +63,16 @@ public abstract class UhtVerseModuleBase : UhtVerseType
 	protected UhtVerseModuleBase(UhtVerseModuleKind moduleKind, UhtVerseType outer, string name, int lineNumber) : base(outer, name, lineNumber)
 	{
 		ModuleKind = moduleKind;
+	}
+
+	/// <summary>
+	/// Return the C++ declaration VNI generates for a native class, struct, or interface (see the UHT_Sample headers generated
+	/// by VNI and FNativeInterfaceWriter::WriteClass and WriteInterface).  Unions aren't supported.
+	/// </summary>
+	/// <returns>Expected declaration</returns>
+	public override string GetCppDeclaration()
+	{
+		return UhtVerseClass.GetCppDeclarationForClass(this);
 	}
 }
 
@@ -207,15 +216,15 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 	}
 
 	/// <inheritdoc/>
-	protected override void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
+	public override void BindToUEType()
 	{
 		if (RequiresModuleDefinition())
 		{
-			string? ueSourceName = GetUEBindingSourceName();
-			if (ueSourceName != null)
-			{
-				BindToUEType(sourceSymbolTable, package, ueSourceName);
-			}
+			base.BindToUEType();
+		}
+		foreach (UhtVerseType type in Children)
+		{
+			type.BindToUEType();
 		}
 	}
 	#endregion
@@ -278,7 +287,14 @@ public sealed class UhtVerseModulePart : UhtVerseModuleBase
 		// If we have any native data or functions, then the modulePart needs to be present
 		foreach (UhtVerseType type in Children)
 		{
-			if (type.IsNative && (type.TypeKind == UhtVerseTypeKind.Data || type.TypeKind == UhtVerseTypeKind.Var || type.TypeKind == UhtVerseTypeKind.Function))
+			bool requiredModuleDefinition = type switch
+			{
+				UhtVerseData verseData => verseData.IsExported,
+				UhtVerseFunction verseFunction => verseFunction.IsExported,
+				_ => false,
+			};
+
+			if (requiredModuleDefinition)
 			{
 				return true;
 			}

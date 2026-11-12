@@ -870,6 +870,13 @@ namespace EpicGames.UHT.Utils
 		private readonly List<UhtHeaderFile> _headerFiles = [];
 
 		/// <summary>
+		/// Collection of verse files from the manifest.
+		/// of the packages
+		/// </summary>
+		public IReadOnlyList<UhtVerseSourceFile> VerseFiles => _verseFiles;
+		private readonly List<UhtVerseSourceFile> _verseFiles = [];
+
+		/// <summary>
 		/// Collection of header files topologically sorted.  This will not be populated until after header files
 		/// are parsed and resolved.
 		/// </summary>
@@ -1576,6 +1583,11 @@ namespace EpicGames.UHT.Utils
 			StepParseSources();
 			StepWriteInputCache();
 			StepResolveWellKnownTypes();
+			StepBindVerseSuperAndBases();
+			RecursiveVerseStructCheck();
+			StepResolveVerseBases();
+			StepResolveVerseProperties();
+			StepResolveVerseFinal();
 			StepBindSuperAndBases();
 			RecursiveStructCheck();
 			StepResolveBases();
@@ -2248,6 +2260,7 @@ namespace EpicGames.UHT.Utils
 
 					_sourceFiles.AddRange(module.Headers);
 					_sourceFiles.AddRange(module.VerseFiles);
+					_verseFiles.AddRange(module.VerseFiles);
 				}
 
 				// Locate the NoExportTypes.h file
@@ -2414,20 +2427,6 @@ namespace EpicGames.UHT.Utils
 			});
 		}
 
-		private void StepBindSuperAndBases()
-		{
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
-			Logger.LogTrace("Step - Bind super and bases");
-			ForEach(SourceFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
-		}
-
-		private void StepResolveBases()
-		{
-			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve bases");
-			Logger.LogTrace("Step - Resolve bases");
-			ResolveAllSources(UhtResolvePhase.Bases);
-		}
-
 		private void StepPresortTypes()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Presort types");
@@ -2435,18 +2434,64 @@ namespace EpicGames.UHT.Utils
 			PresortTypes();
 		}
 
+		private void StepBindVerseSuperAndBases()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind verse super and bases");
+			Logger.LogTrace("Step - Bind verse super and bases");
+			ForEach(VerseFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
+		}
+
+		private void StepResolveVerseBases()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve verse bases");
+			Logger.LogTrace("Step - Resolve verse bases");
+			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bases), true);
+			
+			// For non-module types, we bind them to UE types in the base resolve phase, so piggyback 
+			// off this step to bind the modules.
+			ForEach(Modules, module => module.BindToUETypes(), true);
+		}
+
+		private void StepResolveVerseProperties()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve properties");
+			Logger.LogTrace("Step - Resolve properties");
+			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Properties), true);
+		}
+
+		private void StepResolveVerseFinal()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve final");
+			Logger.LogTrace("Step - Resolve final");
+			ForEach(VerseFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Final), true);
+		}
+
+		private void StepBindSuperAndBases()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
+			Logger.LogTrace("Step - Bind super and bases");
+			ForEach(HeaderFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
+		}
+
+		private void StepResolveBases()
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve bases");
+			Logger.LogTrace("Step - Resolve bases");
+			ForEach(HeaderFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Bases), true);
+		}
+
 		private void StepResolveProperties()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve properties");
 			Logger.LogTrace("Step - Resolve properties");
-			ResolveAllSources(UhtResolvePhase.Properties);
+			ForEach(HeaderFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Properties), true);
 		}
 
 		private void StepResolveFinal()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve final");
 			Logger.LogTrace("Step - Resolve final");
-			ResolveAllSources(UhtResolvePhase.Final);
+			ForEach(HeaderFiles, sourceFile => sourceFile.Resolve(UhtResolvePhase.Final), true);
 		}
 
 		private void StepResolveValidate()
@@ -2485,11 +2530,6 @@ namespace EpicGames.UHT.Utils
 					}
 				}
 			}
-		}
-
-		private void ResolveAllSources(UhtResolvePhase resolvePhase)
-		{
-			ForEach(SourceFiles, sourceFile => sourceFile.Resolve(resolvePhase), true);
 		}
 		#endregion
 
@@ -2759,31 +2799,40 @@ namespace EpicGames.UHT.Utils
 			classStack.RemoveAt(classStack.Count - 1);
 		}
 
+		private void RecursiveVerseStructCheck()
+		{
+			Try(null, () =>
+			{
+				{
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive verse classes");
+					Logger.LogTrace("Step - Check for recursive verse classes");
+
+					int[] verseClassVerified = new int[VerseClassCount];
+					ForEach(VerseFiles, verseSourceFile =>
+					{
+						if (verseSourceFile.PackageModulePart != null)
+						{
+							List<UhtVerseClass> classStack = new(32); // arbitrary capacity
+							TopologicalStructVisitChildren(verseClassVerified, verseSourceFile.PackageModulePart, classStack);
+						}
+					}, true);
+				}
+			});
+		}
+
 		private void RecursiveStructCheck()
 		{
 			Try(null, () =>
 			{
 				{
-					using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive structs and verse classes");
-					Logger.LogTrace("Step - Check for recursive structs and verse classes");
+					using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Check for recursive structs");
+					Logger.LogTrace("Step - Check for recursive structs");
 
 					int[] objectTypeVerified = new int[ObjectTypeCount];
-					int[] verseClassVerified = new int[VerseClassCount];
-					ForEachSource(sourceFile =>
+					ForEach(HeaderFiles, headerFile =>
 					{
-						if (sourceFile is UhtHeaderFile headerFile)
-						{
-							List<UhtStruct> structStack = new(32); // arbitrary capacity
-							TopologicalStructVisitChildren(objectTypeVerified, headerFile, structStack);
-						}
-						else if (sourceFile is UhtVerseSourceFile verseSourceFile)
-						{
-							if (verseSourceFile.PackageModulePart != null)
-							{
-								List<UhtVerseClass> classStack = new(32); // arbitrary capacity
-								TopologicalStructVisitChildren(verseClassVerified, verseSourceFile.PackageModulePart, classStack);
-							}
-						}
+						List<UhtStruct> structStack = new(32); // arbitrary capacity
+						TopologicalStructVisitChildren(objectTypeVerified, headerFile, structStack);
 					}, true);
 				}
 			});

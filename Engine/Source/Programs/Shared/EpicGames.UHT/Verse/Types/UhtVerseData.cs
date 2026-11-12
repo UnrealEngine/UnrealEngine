@@ -169,17 +169,110 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		}
 	}
 
-	/// <inheritdoc/>
-	public override string GetUHTDeclaration()
+	/// <summary>
+	/// Return the export flags of the C++ declaration of the data: the TVal or TPtr wrapper of data in modules and classes,
+	/// and if the data isn't a native representation, the UE_VERSE_FIELD macro.
+	/// </summary>
+	/// <param name="typeProperty">Property for the type of the data, or null if the type is unknown</param>
+	/// <returns>Export flags</returns>
+	public UhtPropertyExportFlags GetPropertyExportFlags(UhtVerseProperty? typeProperty)
 	{
-		if (Property == null)
+		UhtPropertyExportFlags exportFlags = UhtPropertyExportFlags.None;
+		if (Outer == null)
 		{
-			throw new UhtIceException("Attempt to generate UHT declaration on data without a property");
+			return exportFlags;
 		}
+
+		bool needTPtrOrTVal = Outer.TypeKind switch
+		{
+			UhtVerseTypeKind.RootModule => true,
+			UhtVerseTypeKind.PackageModule => true,
+			UhtVerseTypeKind.Module => true,
+			UhtVerseTypeKind.Class => true,
+			_ => false,
+		};
+
+		if (needTPtrOrTVal)
+		{
+			exportFlags |= IsVar ? UhtPropertyExportFlags.TPtr : UhtPropertyExportFlags.TVal;
+		}
+
+		if (!IsNativeRepresentation(typeProperty))
+		{
+			exportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
+		}
+
+		return exportFlags;
+	}
+
+	/// <summary>
+	/// True if the data uses a native representation.  This mirrors CDataDefinition::IsNativeRepresentation in the
+	/// uLang compiler.  The data uses a native representation if any of the following are true:
+	/// <list type="bullet">
+	/// <item><description>The data is &lt;native&gt;</description></item>
+	/// <item><description>The data is &lt;predicts&gt; and the type isn't a class</description></item>
+	/// <item><description>The data has the @replicated attribute</description></item>
+	/// <item><description>The data is contained in a class with the @replicatable attribute</description></item>
+	/// </list>
+	/// </summary>
+	/// <param name="typeProperty">Property for the type of the data, or null if the type is unknown, in which case the
+	/// type is assumed not to be a class</param>
+	/// <returns>True if the data uses a native representation</returns>
+	public bool IsNativeRepresentation(UhtVerseProperty? typeProperty)
+	{
+		if (this.IsNative)
+		{
+			return true;
+		}
+
+		bool isClassType = typeProperty is UhtVerseObjectProperty || typeProperty is UhtVerseStructProperty;
+		if (TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Predicts) && !isClassType)
+		{
+			return true;
+		}
+
+		if (FindAttribute(UhtVerseAttributeNames.Replicated) != null)
+		{
+			return true;
+		}
+
+		if (Outer is UhtVerseClass outerClass && outerClass.FindAttribute(UhtVerseAttributeNames.Replicatable) != null)
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// Return the C++ declaration VNI generates for the data (FNativeInterfaceWriter::WriteDataMember).  The name, the TVal
+	/// or TPtr wrapper, and the UE_VERSE_FIELD macro only depend on the data.  If the data doesn't have a property, i.e. it
+	/// doesn't have a type or the type isn't supported, the C++ type and initializer can't be determined, so a comment
+	/// naming the Verse type is used in place of the C++ type.
+	/// </summary>
+	/// <returns>Expected declaration</returns>
+	public override string GetCppDeclaration()
+	{
+		UhtPropertyExportFlags exportFlags = GetPropertyExportFlags(Property);
+
+		string cppType = Property != null ? $"{Property.WrappedCppType}" : $"/* C++ type of the Verse type \"{(Type != null ? Type.Value.Text.ToString().Trim() : "unknown")}\" */";
+
+		// Like VNI (GetDataMemberCppName), data that isn't native has a prefix so the name doesn't collide with native code
+		string name = this.IsNative ? Name : $"{UhtNames.VerseNotNativePrefix}{Name}";
+		string? initializer = Property?.GetDefaultMemberPropertyInitializer();
 
 		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
 		StringBuilder builder = borrow.StringBuilder;
-		builder.Append($"{Environment.NewLine}\tUPROPERTY(){Environment.NewLine}\t{Property.MemberDecl};{Environment.NewLine}");
+		builder.Append($"{Environment.NewLine}\tUPROPERTY(){Environment.NewLine}\t");
+		if (exportFlags.HasAnyFlags(UhtPropertyExportFlags.IsWrappedInRestValue))
+		{
+			builder.Append($"UE_VERSE_FIELD(({cppType}), {name}, ({initializer ?? "{}"}));");
+		}
+		else
+		{
+			builder.Append($"{cppType} {name}{initializer};");
+		}
+		builder.Append(Environment.NewLine);
 		return builder.ToString();
 	}
 }

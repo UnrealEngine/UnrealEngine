@@ -112,6 +112,13 @@ namespace EpicGames.UHT.Types
 		public UhtPackage ScriptPackage { get; init; }
 
 		/// <summary>
+		/// If verse files were parsed, this will point to the verse vni package.
+		/// Value is not set until after script parsing is complete.
+		/// </summary>
+		[JsonIgnore]
+		public UhtPackage? VersePackage { get; internal set; }
+
+		/// <summary>
 		/// Name of the module based on the script package name with out the "/Script/" prefix
 		/// </summary>
 		public string ShortName { get; init; }
@@ -616,7 +623,7 @@ namespace EpicGames.UHT.Types
 			// Bind the verse types. This has the potential to change the engine name of types
 			// which is why we delay the population of the engine symbol table until after 
 			// verse types have been bound
-			BindVerseTypes(sourceSymbolTable, verseSymbolTable);
+			BindVerseTypes(verseSymbolTable);
 
 			// Queue the engine symbol table population
 			Session.QueueModuleSymbolPopulation(this, UhtTypeTableType.Engine);
@@ -717,9 +724,8 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Resolve any bindings between verse code and the C++ code.
 		/// </summary>
-		/// <param name="sourceSymbolTable">Source name symbol table used to locate types</param>
 		/// <param name="verseSymbolTable">Verse symbol table</param>
-		public void BindVerseTypes(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable)
+		private void BindVerseTypes(IUhtVerseSymbolTable verseSymbolTable)
 		{
 			if (_verseFiles.Count == 0)
 			{
@@ -740,15 +746,23 @@ namespace EpicGames.UHT.Types
 			// We only use UE types contained within the VNI package
 			string packageName = this.VerseUEVNIPackageName.ToString();
 			_packages.TryGetValue(packageName, out UhtPackage? package);
+			VersePackage = package;
 
-			// Bind all the native verse types to 
+			// Populate the symbol tables
 			foreach (UhtVerseSourceFile sourceFile in _verseFiles)
 			{
-				sourceFile.RootModulePart?.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
+				sourceFile.RootModulePart?.PopulateSymbolTable(verseSymbolTable);
 			}
 
-			// Bind all the module
-			VerseRootModule?.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
+			VerseRootModule?.PopulateSymbolTable(verseSymbolTable);
+		}
+
+		/// <summary>
+		/// Associate all modules with their UE classes
+		/// </summary>
+		public void BindToUETypes()
+		{
+			VerseRootModule?.BindToUEType();
 		}
 
 		#region IUhtMessageSite implementation

@@ -3,8 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types;
 
@@ -234,19 +234,18 @@ public sealed class UhtVerseClass : UhtVerseType
 			// not the actual UE name.
 			if (ClassKind == UhtVerseClassKind.Interface)
 			{
-				ReadOnlySpan<char> span = ueSourceName.AsSpan();
-				int namespaceSeparator = span.LastIndexOf("::");
-				namespaceSeparator = namespaceSeparator < 0 ? 0 : namespaceSeparator + 2;
-				ueSourceName = $"{span[..namespaceSeparator]}U{span[namespaceSeparator..]}";
+				ueSourceName = ueSourceName.PrefixQualifiedCppName('U');
 			}
 		}
 		return ueSourceName;
 	}
 
 	/// <inheritdoc/>
-	protected override void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
+	public override void PopulateSymbolTable(IUhtVerseSymbolTable verseSymbolTable)
 	{
-		base.ResolveTypeSpecificBindings(sourceSymbolTable, verseSymbolTable, package);
+		base.PopulateSymbolTable(verseSymbolTable);
+
+		// Add the type parameter names to the name table for faster lookup
 		if (TypeParameters != null)
 		{
 			foreach (UhtVerseParameter parameter in TypeParameters)
@@ -256,6 +255,245 @@ public sealed class UhtVerseClass : UhtVerseType
 					parameter.NameIndex = verseSymbolTable.AddName(parameter.Name);
 				}
 			}
+		}
+	}
+	#endregion
+
+	#region UE type validation
+	/// <summary>
+	/// Return the C++ declaration VNI generates for a native class, struct, or interface (see the UHT_Sample headers generated
+	/// by VNI and FNativeInterfaceWriter::WriteClass and WriteInterface).  Unions aren't supported.
+	/// </summary>
+	/// <returns>Expected declaration</returns>
+	public override string GetCppDeclaration()
+	{
+		return GetCppDeclarationForClass(this);
+	}
+
+	/// <summary>
+	/// Return the C++ declaration VNI generates for a native class, struct, interface, or module (see the UHT_Sample headers generated
+	/// by VNI and FNativeInterfaceWriter::WriteClass, WriteInterface, WriteModuleClass).  Unions aren't supported.
+	/// </summary>
+	/// <returns>Expected declaration</returns>
+	public static string GetCppDeclarationForClass(UhtVerseType type)
+	{
+		UhtVerseClass? asClass = type as UhtVerseClass;
+		if (asClass != null && asClass.ClassKind == UhtVerseClassKind.Union)
+		{
+			return ""; // We just don't support unions.  This return is perfectly ok
+		}
+
+		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+		StringBuilder builder = borrow.StringBuilder;
+		string newLine = Environment.NewLine;
+
+		string ueSourceName = type.GetUEBindingSourceNameOrDefault();
+		ReadOnlySpan<char> cppNamespace = ueSourceName.ExtractNamespaceFromQualifiedCppName().TrimStart("::");
+		ReadOnlySpan<char> cppName = ueSourceName.ExtractNameFromQualifiedCppName();
+		builder.Append(newLine);
+		if (cppNamespace.Length > 0)
+		{
+			builder.Append($"namespace {cppNamespace}{newLine}{{{newLine}");
+		}
+
+		string ueVerseSourceName = type.TypeKind == UhtVerseTypeKind.Interface ? ueSourceName.RemovePrefixedQualifiedCppName() : ueSourceName;
+		builder.Append($"// Add @cpp_name(\"{ueVerseSourceName}\") to the verse declaration{newLine}");
+
+		switch (type.TypeKind)
+		{
+			case UhtVerseTypeKind.Interface:
+				// The UInterface declares the type and the IInterface declares the members
+				builder.Append($"UINTERFACE({GetUhtSpecifiers(type)}){newLine}class {cppName} : public UInterface");
+				AppendSuperInterfaces(type, builder);
+				builder.Append($"{newLine}{{{newLine}\tGENERATED_BODY(){newLine}}};{newLine}{newLine}");
+				builder.Append($"class I{cppName[1..]} : public IInterface");
+				break;
+
+			case UhtVerseTypeKind.Struct:
+				builder.Append($"USTRUCT({GetUhtSpecifiers(type)}){newLine}struct {cppName}");
+				AppendSuperInterfaces(type, builder);
+				break;
+
+			case UhtVerseTypeKind.Class:
+				UhtVerseClass? superClass = null;
+				foreach (UhtVerseClass baseClass in asClass!.ResolvedBases)
+				{
+					if (baseClass.ClassKind != UhtVerseClassKind.Interface)
+					{
+						superClass = baseClass;
+						break;
+					}
+				}
+				ReadOnlySpan<char> superName = superClass != null ? superClass.GetUEBindingSourceNameOrDefault() : "UObject";
+				builder.Append($"UCLASS({GetUhtSpecifiers(type)}){newLine}class {cppName} : public {superName}");
+				AppendSuperInterfaces(type, builder);
+				break;
+
+			case UhtVerseTypeKind.Module:
+			case UhtVerseTypeKind.PackageModule:
+			case UhtVerseTypeKind.RootModule:
+				builder.Append($"VMODULE({GetUhtSpecifiers(type)}){newLine}class {cppName} : public UObject");
+				break;
+		}
+
+		builder.Append($"{newLine}{{{newLine}\tGENERATED_BODY(){newLine}");
+		AppendMemberDeclarations(type, builder);
+		builder.Append($"}};{newLine}");
+		if (cppNamespace.Length > 0)
+		{
+			builder.Append($"}} // namespace {cppNamespace}{newLine}");
+		}
+		return builder.ToString();
+	}
+
+	/// <summary>
+	/// Return the specifiers of the UCLASS, USTRUCT, or UINTERFACE macro (FUhtSpecifiers), i.e.
+	/// abstract, MinimalAPI, Verse = (persona_constructible, name = "my_class", module = "my_module").  The specifiers
+	/// generated from attributes, such as tool tips, are not included.
+	/// </summary>
+	private static string GetUhtSpecifiers(UhtVerseType type)
+	{
+		List<string> specifiers = [];
+		List<string> verseSpecifiers = [];
+		if (type is UhtVerseClass verseClass)
+		{
+			if (verseClass.ClassKind == UhtVerseClassKind.Class)
+			{
+				if (verseClass.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Abstract))
+				{
+					specifiers.Add("abstract");
+				}
+				specifiers.Add("MinimalAPI");
+			}
+
+			if (verseClass.ClassKind == UhtVerseClassKind.Struct && verseClass.IsPersonaConstructible)
+			{
+				verseSpecifiers.Add("persona_constructible");
+			}
+		}
+		else if (type is UhtVerseModule verseModule)
+		{
+			foreach (UhtVerseModulePart part in verseModule.Parts)
+			{
+				if (part.ModuleKind == UhtVerseModuleKind.RootModule)
+				{
+					verseSpecifiers.Add("is_root");
+					break;
+				}
+			}
+			verseSpecifiers.Add($"name = \"{verseModule.Name}\"");
+		}
+
+		if (verseSpecifiers.Count == 0)
+		{
+			specifiers.Add("Verse");
+		}
+		else
+		{
+			specifiers.Add($"Verse = ({String.Join(", ", verseSpecifiers)})");
+		}
+		return String.Join(", ", specifiers);
+	}
+
+	/// <summary>
+	/// True if a struct can be constructed from a persona (CClass::IsPersonaConstructible).  The struct must not be abstract
+	/// or parametric, and the constructor and all data members must be public.
+	/// </summary>
+	private bool IsPersonaConstructible
+	{
+		get
+		{
+			if (TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Abstract) || TypeParameters != null ||
+				(ConstructorAccessLevel != UhtVerseAccessLevel.Default && ConstructorAccessLevel != UhtVerseAccessLevel.Public))
+			{
+				return false;
+			}
+			foreach (UhtVerseType child in Children)
+			{
+				if (child is UhtVerseData && GetEffectiveMemberAccessLevel(child) != UhtVerseAccessLevel.Public)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	}
+
+	/// <summary>
+	/// Return the access level of a member, including the default when the member doesn't specify one.  Like the compiler
+	/// (CClass::GetDefaultDefinitionAccessLevel), the members of a struct default to public in packages targeting Verse
+	/// version 1 (StructFieldsMustBePublic) or later.  UHT doesn't know the Verse version of the package, so the default
+	/// version (Verse::Version::Default, which is version 1) is assumed.  Other members default to internal.
+	/// </summary>
+	/// <param name="member">Member of this type</param>
+	/// <returns>Effective access level</returns>
+	private UhtVerseAccessLevel GetEffectiveMemberAccessLevel(UhtVerseType member)
+	{
+		if (member.AccessLevel != UhtVerseAccessLevel.Default)
+		{
+			return member.AccessLevel;
+		}
+		return ClassKind == UhtVerseClassKind.Struct ? UhtVerseAccessLevel.Public : UhtVerseAccessLevel.Default;
+	}
+
+	/// <summary>
+	/// Append the interfaces the type directly inherits (FNativeInterfaceWriter::WriteInterfaces), i.e.
+	/// VINTERFACES(verse::Iawaitable, verse::Ilistenable)
+	/// </summary>
+	private static void AppendSuperInterfaces(UhtVerseType type, StringBuilder builder)
+	{
+		if (type is UhtVerseClass verseClass)
+		{
+			bool hasInterfaces = false;
+			foreach (UhtVerseClass baseClass in verseClass.ResolvedBases)
+			{
+				if (baseClass.ClassKind == UhtVerseClassKind.Interface)
+				{
+					ReadOnlySpan<char> baseInterface = baseClass.GetUEBindingSourceNameOrDefault().ReplacePrefixedQualifiedCppName('I');
+					builder.Append($"{(hasInterfaces ? ", " : " VINTERFACES(")}{baseInterface}");
+					hasInterfaces = true;
+				}
+			}
+			if (hasInterfaces)
+			{
+				builder.Append(')');
+			}
+		}
+	}
+
+	/// <summary>
+	/// Append the declarations of the members exported to C++ (FNativeInterfaceWriter::WriteUhtBlocks).  Native data and the
+	/// functions are public, and the data that only exists in Verse is private.
+	/// </summary>
+	private static void AppendMemberDeclarations(UhtVerseType type, StringBuilder builder)
+	{
+		List<string> publicDeclarations = [];
+		List<string> functionDeclarations = [];
+		List<string> privateDeclarations = [];
+		foreach (UhtVerseType child in type.Members)
+		{
+			switch (child)
+			{
+				case UhtVerseData data when data.IsExported:
+					(data.IsNative ? publicDeclarations : privateDeclarations).Add(data.GetCppDeclaration());
+					break;
+
+				case UhtVerseFunction function when function.IsExported:
+					functionDeclarations.Add(function.GetCppDeclaration());
+					break;
+			}
+		}
+
+		if (publicDeclarations.Count > 0 || functionDeclarations.Count > 0)
+		{
+			builder.Append($"{Environment.NewLine}public:");
+			publicDeclarations.ForEach(x => builder.Append(x));
+			functionDeclarations.ForEach(x => builder.Append(x));
+		}
+		if (privateDeclarations.Count > 0)
+		{
+			builder.Append($"{Environment.NewLine}private:");
+			privateDeclarations.ForEach(x => builder.Append(x));
 		}
 	}
 	#endregion

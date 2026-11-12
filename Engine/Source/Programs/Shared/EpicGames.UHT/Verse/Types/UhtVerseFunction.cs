@@ -236,7 +236,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	/// FNativeInterfaceWriter::WriteFunctionReturn and WriteFunctionDeclNameAndArgs)
 	/// </summary>
 	/// <returns>Expected declaration</returns>
-	public override string GetUHTDeclaration()
+	public override string GetCppDeclaration()
 	{
 		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
 		StringBuilder builder = borrow.StringBuilder;
@@ -260,6 +260,13 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		}
 		bool isIncompleteResult = !isSuspends && ReturnProperty != null && ReturnProperty.IsIncompleteType;
 
+		string functionName = baseFunction.CppFunctionName;
+		bool needImplName = false; // baseFunction.Children.Count == 0; - disable for now
+		if (needImplName)
+		{
+			functionName += "Impl";
+		}
+
 		builder.Append(Environment.NewLine);
 		builder.Append($"\tUFUNCTION(Verse = ({(isNativeCallable ? "native_callable" : "verse_callable")}");
 		if (isDecides)
@@ -274,6 +281,10 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		{
 			builder.Append(", no_rollback");
 		}
+		if (needImplName)
+		{
+			builder.Append($", name = \"{baseFunction.CppFunctionName}\"");
+		}
 		builder.Append($")){Environment.NewLine}\t");
 
 		if (isInterface)
@@ -285,7 +296,7 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 			builder.Append("static ");
 		}
 		builder.Append(isSuspends ? "FVerseResult" : isIncompleteResult ? "EVerseNativeCallResult" : resultType);
-		builder.Append($" {baseFunction.CppFunctionName}(");
+		builder.Append($" {functionName}(");
 
 		UhtFirstAppend firstAppend = new(builder);
 		if (isSuspends)

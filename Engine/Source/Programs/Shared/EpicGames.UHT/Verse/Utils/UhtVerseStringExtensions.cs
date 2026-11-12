@@ -144,6 +144,60 @@ static class UhtVerseStringExtensions
 			}
 			return -1;
 		}
+
+		/// <summary>
+		/// Extract the name from a qualified name
+		/// </summary>
+		/// <returns>The name</returns>
+		public ReadOnlySpan<char> ExtractNameFromQualifiedCppName()
+		{
+			int namespaceSeparator = text.LastIndexOf("::");
+			namespaceSeparator = namespaceSeparator < 0 ? 0 : namespaceSeparator + 2;
+			return text[namespaceSeparator..];
+		}
+
+		/// <summary>
+		/// Extract the namespace from a qualified name
+		/// </summary>
+		/// <returns>The namespace</returns>
+		public ReadOnlySpan<char> ExtractNamespaceFromQualifiedCppName()
+		{
+			int namespaceSeparator = text.LastIndexOf("::");
+			namespaceSeparator = namespaceSeparator < 0 ? 0 : namespaceSeparator;
+			return text[..namespaceSeparator];
+		}
+
+		/// <summary>
+		/// Given a qualified cpp name, insert a prefix to the type name.
+		/// For example, adding a 'U' prefix to ::this::is::a::type will yield ::this::is::a::Utype
+		/// </summary>
+		/// <param name="prefix">Prefix to be added</param>
+		/// <returns>Resulting cpp name</returns>
+		public string PrefixQualifiedCppName(char prefix)
+		{
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNamespaceFromQualifiedCppName()}";
+		}
+
+		/// <summary>
+		/// Given a qualified cpp name, replace a prefix in the type name.
+		/// For example, replace a 'U' prefix with 'I' for ::this::is::a::Utype will yield ::this::is::a::Itype
+		/// </summary>
+		/// <param name="prefix">New prefix</param>
+		/// <returns>Resulting cpp name</returns>
+		public string ReplacePrefixedQualifiedCppName(char prefix)
+		{
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNamespaceFromQualifiedCppName()[1..]}";
+		}
+
+		/// <summary>
+		/// Given a qualified cpp name, remove a prefix in the type name.
+		/// For example, remove a 'U' prefix for ::this::is::a::Utype will yield ::this::is::a::type
+		/// </summary>
+		/// <returns>Resulting cpp name</returns>
+		public string RemovePrefixedQualifiedCppName()
+		{
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{text.ExtractNamespaceFromQualifiedCppName()[1..]}";
+		}
 	}
 
 	extension (string text)

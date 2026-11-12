@@ -721,6 +721,11 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 				child.Resolve(phase);
 			}
 		}
+
+		if (phase == UhtResolvePhase.Bases)
+		{
+			BindToUEType();
+		}
 	}
 	#endregion
 
@@ -744,34 +749,53 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	}
 
 	/// <summary>
-	/// Search for the given UE type source name and bind/validate it to this verse type
+	/// Return existing binding name or a default binding name
 	/// </summary>
-	/// <param name="sourceSymbolTable">UE source name symbol table</param>
-	/// <param name="package">Optional package.  If null, then an error will be generated.</param>
-	/// <param name="ueSourceName">Name of the UE source type</param>
-	public void BindToUEType(IUhtSourceSymbolTable sourceSymbolTable, UhtPackage? package, string ueSourceName)
+	/// <returns>The type's binding name</returns>
+	public string GetUEBindingSourceNameOrDefault()
+	{
+		string? name = GetUEBindingSourceName();
+		if (name != null)
+		{
+			return name;
+		}
+		
+		return TypeKind == UhtVerseTypeKind.Interface ? $"verse::U{Name}" : $"verse::{Name}";
+	}
+
+	/// <summary>
+	/// Search for a UE definition that matches the verse definition
+	/// </summary>
+	public virtual void BindToUEType()
 	{
 		const UhtFindOptions FindOptions = UhtFindOptions.SelfOnly | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.Enum;
 
+		// Get the source name.  If there is none, then skip for now
+		string? ueSourceName = GetUEBindingSourceName();
+		if (String.IsNullOrEmpty(ueSourceName))
+		{
+			return;
+		}
+
 		// Try to get the referenced type
 		UhtType? ueType = null;
-		if (package != null)
+		if (Module.VersePackage != null)
 		{
 			UhtTokenList tokens = UhtTokenList.FromQualifiedName(this, ueSourceName);
-			ueType = sourceSymbolTable.FindType(null, package, FindOptions, tokens, null);
+			ueType = Session.SourceSymbolTable.FindType(null, Module.VersePackage, FindOptions, tokens, null);
 		}
 
 		// If we couldn't find a UE type for the verse types
 		if (ueType == null)
 		{
-			this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that doesn't exist the module \"{Module.ShortName}\"");
+			this.LogError($"Verse definition \"{Name}\" references the UE type \"{GetUEBindingSourceName()}\" that doesn't exist the module \"{Module.ShortName}\".  Expected the following code: {GetCppDeclaration()}");
 			return;
 		}
 
 		UhtField? fieldObj = ueType as UhtField;
 		if (fieldObj == null || !fieldObj.IsVerseField)
 		{
-			this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type");
+			this.LogError($"Verse definition \"{Name}\" references the UE type \"{ueSourceName}\" that isn't a UCLASS, USTRUCT, or UENUM or isn't marked as a verse type.  Expected the following code: {GetCppDeclaration()}");
 			return;
 		}
 
@@ -798,13 +822,7 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 				fieldObj.MetaData.Add(UhtNames.DisplayName, Name);
 			}
 
-			foreach (UhtType child in fieldObj.Children)
-			{
-				if (child is UhtProperty property)
-				{
-					property.OnOwnersVerseEngineNameChanged();
-				}
-			}
+			// The notification of the properties that the engine name has changed will be done in ResolveVerseProperties instead of here.
 		}
 
 		// If we are to validate verse types against the UE types
@@ -859,49 +877,30 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	}
 
 	/// <summary>
-	/// Resolve the binding for just this type
+	/// Populate the symbol table with the given types.
 	/// </summary>
-	/// <param name="sourceSymbolTable">UE source name symbol table</param>
-	/// <param name="verseSymbolTable">UE verse symbol table</param>
-	/// <param name="package">Optional package.  If null, then an error will be generated.</param>
-	protected virtual void ResolveTypeSpecificBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
+	/// <param name="verseSymbolTable">Verse symbol table</param>
+	public virtual void PopulateSymbolTable(IUhtVerseSymbolTable verseSymbolTable)
 	{
-		string? ueSourceName = GetUEBindingSourceName();
-		if (ueSourceName != null)
-		{
-			BindToUEType(sourceSymbolTable, package, ueSourceName);
-		}
-
 		// This will only add types that can be found (i.e. a UhtVerseFindOptions if not None)
 		NameIndex = verseSymbolTable.AddName(Name);
 		verseSymbolTable.AddType(this, NameIndex);
-	}
 
-	/// <summary>
-	/// Resolve the binding for this type and all children
-	/// </summary>
-	/// <param name="sourceSymbolTable">UE source name symbol table</param>
-	/// <param name="verseSymbolTable">UE verse symbol table</param>
-	/// <param name="package">Optional package.  If null, then an error will be generated.</param>
-	public void ResolveBindings(IUhtSourceSymbolTable sourceSymbolTable, IUhtVerseSymbolTable verseSymbolTable, UhtPackage? package)
-	{
-		ResolveTypeSpecificBindings(sourceSymbolTable, verseSymbolTable, package);
-
+		// Allow children to populate
 		foreach (UhtVerseType child in Children)
 		{
-			child.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
+			child.PopulateSymbolTable(verseSymbolTable);
 		}
 	}
 	#endregion
 
 	#region UE type validation
-
 	/// <summary>
 	/// Return the text of how the given verse type should appear in UHT header files.
 	/// </summary>
 	/// <returns>UHT header file representation</returns>
 	/// <exception cref="NotImplementedException"></exception>
-	public virtual string GetUHTDeclaration()
+	public virtual string GetCppDeclaration()
 	{
 		throw new NotImplementedException();
 	}
