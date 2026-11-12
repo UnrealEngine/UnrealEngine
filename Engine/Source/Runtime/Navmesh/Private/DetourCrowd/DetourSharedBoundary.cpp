@@ -75,6 +75,7 @@ int32 dtSharedBoundary::CacheData(dtReal* Center, dtReal Radius, dtPolyRef Cente
 	// bail if requested poly is not valid (e.g. rebuild in progress)
 	if (NavQuery && !NavQuery->isValidPolyRef(CenterPoly, &SingleAreaFilter))
 	{
+		SingleAreaFilter.setAreaCost(SingleAreaId, DT_UNWALKABLE_POLY_COST);
 		return -1;
 	}
 

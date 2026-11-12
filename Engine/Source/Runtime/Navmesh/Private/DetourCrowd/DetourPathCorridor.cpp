@@ -618,7 +618,7 @@ bool dtPathCorridor::canMoveOverOffmeshConnection(dtPolyRef offMeshConRef, dtPol
 		return true;
 	}
 
-	return true;
+	return false; //@UE the end points were not written
 }
 
 void dtPathCorridor::pruneOffmeshConenction(dtPolyRef offMeshConRef)

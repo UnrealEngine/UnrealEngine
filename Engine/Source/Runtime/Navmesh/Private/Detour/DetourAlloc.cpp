@@ -91,7 +91,7 @@ void dtIntArray::copy(const dtIntArray& src)
 	if (src.size() > 0)
 	{
 		resize(src.size());
-		memcpy(m_data, src.getData(), m_size);
+		memcpy(m_data, src.getData(), m_size*sizeof(int)); //@UE m_size counts ints and memcpy takes bytes
 	}
 	else
 	{

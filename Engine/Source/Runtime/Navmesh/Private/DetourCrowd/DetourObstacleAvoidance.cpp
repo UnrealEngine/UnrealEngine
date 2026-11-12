@@ -443,7 +443,7 @@ dtReal dtObstacleAvoidanceQuery::processSample(const dtReal* vcand, const dtReal
 
 bool dtObstacleAvoidanceQuery::setCustomSamplingPattern(int idx, const dtReal* angles, const dtReal* radii, int nsamples)
 {
-	if (nsamples < 0 || nsamples >= DT_MAX_CUSTOM_SAMPLES)
+	if (nsamples < 0 || nsamples > DT_MAX_CUSTOM_SAMPLES) //@UE the pattern arrays hold DT_MAX_CUSTOM_SAMPLES samples
 		return false;
 
 	if (idx < 0 || idx >= m_maxPatterns)

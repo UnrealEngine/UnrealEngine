@@ -33,8 +33,11 @@ class dtProximityGrid
 	struct Item
 	{
 		unsigned short id;
-		short x,y;
 		unsigned short next;
+		//@UE BEGIN
+		// Cells are stored as int, the type addItem() computes, because a short wraps past cell 32767.
+		int x,y;
+		//@UE END
 	};
 	Item* m_pool;
 	int m_poolHead;

@@ -122,8 +122,10 @@ void dtProximityGrid::addItem(const unsigned short id,
 				const unsigned short idx = (unsigned short)m_poolHead;
 				m_poolHead++;
 				Item& item = m_pool[idx];
-				item.x = (short)x;
-				item.y = (short)y;
+				//@UE BEGIN Item stores int cells (upstream casts to short).
+				item.x = x;
+				item.y = y;
+				//@UE END
 				item.id = id;
 				item.next = m_buckets[h];
 				m_buckets[h] = idx;

@@ -80,6 +80,11 @@ void dtPathQueue::update(const int maxIters)
 	// or upto maxIters pathfinder iterations has been consumed.
 	int iterCount = maxIters;
 	
+	//@UE BEGIN
+	// Wrap the head before the loop: the loop only increments it, and an int that overflows gives a negative index.
+	m_queueHead %= MAX_QUEUE;
+	//@UE END
+
 	for (int i = 0; i < MAX_QUEUE; ++i)
 	{
 		PathQuery& q = m_queue[m_queueHead % MAX_QUEUE];
