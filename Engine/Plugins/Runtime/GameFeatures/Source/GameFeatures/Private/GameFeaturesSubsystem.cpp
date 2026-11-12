@@ -2940,7 +2940,7 @@ bool UGameFeaturesSubsystem::CancellAmortizedLoads(const FString& PluginURL)
 	{
 		for (TPair<FGuid, TWeakPtr<FAmmortizedLoadContext>>& AmmortizedLoad : ActiveAmmoritzedLoads)
 		{
-			if (AmmortizedLoad.Value.IsValid())
+			if (AmmortizedLoad.Value.IsValid() && AmmortizedLoad.Value.Pin()->bCancellable)
 			{
 				for (const TPair<FString, UE::GameFeatures::FResult>& PluginToResult : AmmortizedLoad.Value.Pin()->Results)
 				{
@@ -3359,12 +3359,17 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins_Amortized(const FBuil
 	LoadBuiltInGameFeaturePluginsInternal(GetInternalEnabledPlugins(), AdditionalFilter_Copyable, AdditionalFilter_Copyable, AmortizeRate, InCompleteDelegate);
 }
 
+void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins_Amortized(const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate, bool bCancellable)
+{
+	LoadBuiltInGameFeaturePluginsInternal(GetInternalEnabledPlugins(), AdditionalFilter_Copyable, AdditionalFilter_Copyable, AmortizeRate, InCompleteDelegate, bCancellable);
+}
+
 void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins_Amortized(const TArray<TSharedRef<IPlugin>>& Plugins, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate)
 {
 	LoadBuiltInGameFeaturePluginsInternal(Plugins, AdditionalFilter_Copyable, AdditionalFilter_Copyable, AmortizeRate, InCompleteDelegate);
 }
 
-void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TSharedRef<IPlugin>> Plugins, FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/)
+void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TSharedRef<IPlugin>> Plugins, FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/, bool bCancellable /*= true*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins");
 
@@ -3381,6 +3386,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 	ActiveAmmoritzedLoads.Add(ReferenceGuid, LoadContext);
 
 	LoadContext->CompleteDelegate = InCompleteDelegate;
+	LoadContext->bCancellable = bCancellable;
 
 	FBuiltInPluginLoadTimeTracker PluginLoadTimeTracker;
 
