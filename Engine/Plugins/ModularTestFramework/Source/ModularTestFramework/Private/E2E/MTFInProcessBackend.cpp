@@ -839,7 +839,7 @@ public:
 		// Our request has not started, so ending play below can't reach it; left queued, an attaching suite would adopt it and never end it.
 		const TOptional<FRequestPlaySessionParams> QueuedRequest = GEditor != nullptr ? GEditor->GetPlaySessionRequest() : TOptional<FRequestPlaySessionParams>();
 		const bool bOwnRequestQueued = bRequestedOwnPIE && QueuedRequest.IsSet() && OwnRequestPlaySettings.IsValid() && QueuedRequest->EditorPlaySettings == OwnRequestPlaySettings.Get();
-		if (AttachMode != 0 && bOwnRequestQueued)
+		if (AttachMode != 0 && bOwnRequestQueued && GEditor != nullptr)
 		{
 			UE_LOGF(LogMTFE2EInProc, Display, "Cancelling the PIE request this backend queued; the backend is going away before the session started");
 			GEditor->CancelRequestPlaySession();
