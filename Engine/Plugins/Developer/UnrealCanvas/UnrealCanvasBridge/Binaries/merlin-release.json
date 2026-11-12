@@ -1,11 +1,33 @@
 {
   "assets": {
+    "groups": [
+      {
+        "id": "sam2.1-base-plus",
+        "info_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/README.md",
+        "label": "SAM 2.1 base-plus segmentation",
+        "summary": "A smaller, faster model size for the Segmentation node."
+      },
+      {
+        "id": "sam2.1-large",
+        "info_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/README.md",
+        "label": "SAM 2.1 large segmentation",
+        "summary": "The Segmentation node's default model size, and its highest quality."
+      },
+      {
+        "id": "da3-base",
+        "info_url": "https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/README.md",
+        "label": "Depth Anything 3 Base",
+        "summary": "The model the Depth Estimation node runs."
+      }
+    ],
     "items": [
       {
+        "group": "sam2.1-base-plus",
         "id": "sam2.1-base-plus-encoder",
         "kind": "file",
         "label": "SAM 2.1 base-plus encoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_encoder.onnx",
@@ -18,10 +40,12 @@
         "summary": "ONNX image encoder for SAM2 segmentation. ~265 MB."
       },
       {
+        "group": "sam2.1-base-plus",
         "id": "sam2.1-base-plus-decoder",
         "kind": "file",
         "label": "SAM 2.1 base-plus decoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_decoder.onnx",
@@ -34,10 +58,12 @@
         "summary": "ONNX prompt decoder for SAM2 segmentation. ~16 MB."
       },
       {
+        "group": "sam2.1-large",
         "id": "sam2.1-large-encoder",
         "kind": "file",
         "label": "SAM 2.1 large encoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_large_encoder.onnx",
@@ -50,10 +76,12 @@
         "summary": "ONNX image encoder for highest-quality SAM2 segmentation. ~813 MB."
       },
       {
+        "group": "sam2.1-large",
         "id": "sam2.1-large-decoder",
         "kind": "file",
         "label": "SAM 2.1 large decoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_large_decoder.onnx",
@@ -66,10 +94,12 @@
         "summary": "ONNX prompt decoder for highest-quality SAM2 segmentation. ~16 MB."
       },
       {
+        "group": "da3-base",
         "id": "da3-base-weights",
         "kind": "file",
         "label": "Depth Anything 3 Base weights",
         "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/depth-anything/DA3-BASE/blob/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/README.md",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/DA3-BASE/model.safetensors",
@@ -82,10 +112,12 @@
         "summary": "Depth model for the Depth Estimation node. ~517 MB."
       },
       {
+        "group": "da3-base",
         "id": "da3-base-config",
         "kind": "file",
         "label": "Depth Anything 3 Base configuration",
         "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/depth-anything/DA3-BASE/blob/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/README.md",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/DA3-BASE/config.json",
@@ -98,10 +130,12 @@
         "summary": "The model's settings file. ~1 KB."
       },
       {
+        "group": "da3-base",
         "id": "da3-source",
         "kind": "archive",
         "label": "Depth Anything 3 code",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/LICENSE",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/Depth-Anything-3-3d835ec1a580",
@@ -118,31 +152,31 @@
       }
     ]
   },
-  "commit_date": "2026-11-08T00:50:26-08:00",
+  "commit_date": "2026-11-11T18:11:55-05:00",
   "platforms": {
     "linux-x64": {
-      "sha256": "f517e460d6eab86510ceb9d689eea7c60cd94a0f199d0e71b89dcb9aafefb1b4",
-      "size": 34760822,
-      "source_asset": "unrealcanvas-server-v0.22.0-linux-x64.zip",
+      "sha256": "8c39c8ee7b036c5356a7dfd7cacd75afe5560bcd84533c854789e086923b3fce",
+      "size": 35181681,
+      "source_asset": "unrealcanvas-server-v0.23.0-linux-x64.zip",
       "zip": "unrealcanvas-server-linux-x64.zip"
     },
     "macos-arm64": {
-      "sha256": "22de4dfc1f356d5e8017acb210bf86b21e23e9b0c7db734a95bebd937496b670",
-      "size": 37012286,
-      "source_asset": "unrealcanvas-server-v0.22.0-macos-arm64.zip",
+      "sha256": "01d7f31b1faf374dfdaf6134b99960a1e5f7be81bf73dee0b267399addd275a4",
+      "size": 37494335,
+      "source_asset": "unrealcanvas-server-v0.23.0-macos-arm64.zip",
       "zip": "unrealcanvas-server-macos-arm64.zip"
     },
     "windows-x64": {
-      "sha256": "60849b9898198c67d78d0b15248848158d59ec4d6dff2743c40531cd815814e0",
-      "size": 37444197,
-      "source_asset": "unrealcanvas-server-v0.22.0-windows-x64.zip",
+      "sha256": "3ab8414481427349f615671a23cf7f4fe19e88ddc6672210e4ce427c0e8281c5",
+      "size": 37879786,
+      "source_asset": "unrealcanvas-server-v0.23.0-windows-x64.zip",
       "zip": "unrealcanvas-server-windows-x64.zip"
     }
   },
   "release_url": "",
-  "released_at": "2026-11-09T01:24:47Z",
+  "released_at": "2026-11-12T01:44:11Z",
   "schema": 1,
-  "server_version": "0.22.0",
-  "tag": "v0.22.0",
-  "version": "v0.22.0"
+  "server_version": "0.23.0",
+  "tag": "v0.23.0",
+  "version": "v0.23.0"
 }
