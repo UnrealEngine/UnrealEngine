@@ -159,10 +159,10 @@ void FSplitAttributeWelder::WeldSplitUnitVectors(const int32 ParentVID, FDynamic
 		const bool bVecNormalized = Vec.Normalize();
 		const bool bOtherVecNormalized = otherVec.Normalize();
 	
-		if (bVecNormalized && bOtherVecNormalized)
+		if (DotThreshold >= 0 && bVecNormalized && bOtherVecNormalized)
 		{
 			const float  CosAngle = FVector3f::DotProduct(Vec, otherVec);
-			return ( FMath::Abs(1.f - CosAngle) <= DotThreshold);
+			return Vec == otherVec || FMath::Abs(1.f - CosAngle) <= DotThreshold;
 		}
 
 		const bool bBothZero = (!bVecNormalized && !bOtherVecNormalized);
