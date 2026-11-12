@@ -915,21 +915,24 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 	}
 
 	TMap<FName, TVertexAttributesRef<FVector3f>> MorphTargetsMap;
-	if (bHasMorphTargetAttributes)
 	{
 		FSkeletalMeshAttributes MeshOutAttributes(MeshOut);
 		
+		// Drop stale morph targets even if MeshIn has none, since FMeshDescription::Empty() keeps registered attributes.
 		for (const FName Name : MeshOutAttributes.GetMorphTargetNames())
 		{
 			MeshOutAttributes.UnregisterMorphTargetAttribute(Name);
 		}
 		
-		for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+		if (bHasMorphTargetAttributes)
 		{
-			FName MorphTargetName = AttributeInfo.Key;
+			for (const TTuple<FName, TUniquePtr<FDynamicMeshMorphTargetAttribute>>& AttributeInfo: MeshIn->Attributes()->GetMorphTargetAttributes())
+			{
+				FName MorphTargetName = AttributeInfo.Key;
 
-			MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
-			MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+				MeshOutAttributes.RegisterMorphTargetAttribute(MorphTargetName, false);
+				MorphTargetsMap.Add(MorphTargetName, MeshOutAttributes.GetVertexMorphPositionDelta(MorphTargetName));
+			}
 		}
 	}
 
