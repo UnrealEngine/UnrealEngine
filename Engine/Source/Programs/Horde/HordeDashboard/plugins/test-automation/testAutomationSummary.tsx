@@ -3,7 +3,7 @@
 import { Callout, DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSets, Modal, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, Spinner, SpinnerSize, IComboBoxOption, Link } from "@fluentui/react";
 import { useState, useEffect, useCallback, useRef, Fragment } from "react";
 import { observer } from "mobx-react-lite";
-import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
+import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
 import { TestNameHoverCard } from "./testNameHoverCard";
 import { TestOutcome } from './api';
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
@@ -225,14 +225,14 @@ const getHoverClass = (): string =>
 
 type ChipTagProps = {
     text: string, cueColor?: string, outcomeColor?: string, title?: string, onClick?: (viaKeyboard: boolean) => void, style?: React.CSSProperties,
-    chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void, href?: string
+    chipRef?: (el: HTMLElement | null) => void, onMouseEnter?: () => void, onMouseLeave?: () => void, href?: string, outcomeTint?: number
 };
 
-export const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outcomeColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href }) => {
+export const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outcomeColor, title, onClick, style, chipRef, onMouseEnter, onMouseLeave, href, outcomeTint = OUTCOME_TINT }) => {
     // left border = new/known cue, tinted background = outcome, with a gap between them
     const tone: React.CSSProperties = {
         ...(cueColor ? { borderColor: cueColor } : {}),
-        ...(outcomeColor ? { backgroundColor: 'transparent', backgroundImage: `linear-gradient(to right, transparent ${CHIP_GAP}px, color-mix(in srgb, ${outcomeColor} ${OUTCOME_TINT}%, transparent) ${CHIP_GAP}px)` } : {})
+        ...(outcomeColor ? { backgroundColor: 'transparent', backgroundImage: `linear-gradient(to right, transparent ${CHIP_GAP}px, color-mix(in srgb, ${outcomeColor} ${outcomeTint}%, transparent) ${CHIP_GAP}px)` } : {})
     };
     if (href) {
         return <a ref={chipRef} className={onClick ? mergeStyles(issueStyles.linkTagSmall, getHoverClass()) : mergeStyles(issueStyles.linkTagSmall)} title={title}
@@ -255,10 +255,10 @@ export const ChipTag: React.FC<ChipTagProps> = observer(({ text, cueColor, outco
         } : undefined}><span className="text">{text}</span></span>;
 });
 
-type OverflowItem = { key: string, label: string, detail: string, cueColor?: string, outcomeColor: string, onClick: () => void, href?: string };
+type OverflowItem = { key: string, label: string, detail: string, cueColor?: string, outcomeColor: string, outcomeTint?: number, onClick: () => void, href?: string };
 
 // "+N" chip expanding on hover (or Enter) into a list of chips
-const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: string, items: OverflowItem[] }> = ({ text, cueColor, outcomeColor, items }) => {
+export const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: string, outcomeTint?: number, items: OverflowItem[] }> = ({ text, cueColor, outcomeColor, outcomeTint, items }) => {
     const [target, setTarget] = useState<HTMLElement | null>(null);
     // a keyboard-opened list is not closed by the mouse leaving
     const [mode, setMode] = useState<"closed" | "hover" | "keyboard">("closed");
@@ -271,7 +271,7 @@ const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: st
     const close = () => { window.clearTimeout(closeTimer.current); setMode("closed"); };
 
     return <>
-        <ChipTag chipRef={setTarget} text={text} cueColor={cueColor} outcomeColor={outcomeColor} onMouseEnter={show} onMouseLeave={hide}
+        <ChipTag chipRef={setTarget} text={text} cueColor={cueColor} outcomeColor={outcomeColor} outcomeTint={outcomeTint} onMouseEnter={show} onMouseLeave={hide}
             onClick={(viaKeyboard) => { if (!viaKeyboard) { show(); } else if (mode === "keyboard") { close(); } else { window.clearTimeout(closeTimer.current); setMode("keyboard"); } }} />
         {mode !== "closed" && target &&
             // events bubble through the portal to the parent row, so stop them here
@@ -281,7 +281,7 @@ const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: st
                 <Stack>
                     <Stack style={{ padding: 8, maxWidth: 400, maxHeight: 300, overflowY: 'auto' }} tokens={{ childrenGap: 4 }}>
                         {items.map((item, index) =>
-                            <ChipTag key={`${index}_${item.key}`} text={item.label} cueColor={item.cueColor} outcomeColor={item.outcomeColor} title={item.detail} style={{ alignSelf: 'flex-start' }}
+                            <ChipTag key={`${index}_${item.key}`} text={item.label} cueColor={item.cueColor} outcomeColor={item.outcomeColor} outcomeTint={item.outcomeTint} title={item.detail} style={{ alignSelf: 'flex-start' }}
                                 onClick={() => { close(); item.onClick(); }} href={item.href} />
                         )}
                     </Stack>
@@ -290,6 +290,13 @@ const OverflowChip: React.FC<{ text: string, cueColor?: string, outcomeColor: st
         }
     </>;
 }
+
+// half of the compact issue chip, split vertically: new on top, known at the bottom
+export const IssueHalf: React.FC<{ count: number, color?: string }> = ({ count, color }) =>
+    <Stack horizontalAlign="center" verticalAlign="center"
+        style={{ height: 13, backgroundColor: count > 0 ? color : (dashboard.darktheme ? "#ffffff0f" : "#0000000f") }}>
+        <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: count > 0 ? (dashboard.darktheme ? "#ffffffe0" : "#ffffff") : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
+    </Stack>;
 
 const MAX_FAILING_CHIPS = 3;
 const MIN_DAYS_BEHIND_CALLOUT = 2;
@@ -462,13 +469,6 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
     const latestSessions = sessions.map(([, session]) => session);
     const { knownIssues, unacknowledged: unacknowledgedFingerprints } = testIssueHandler.matchLatestSessions(test.id, latestSessions);
 
-    // one compact chip split vertically: new on top, known at the bottom
-    const renderIssueHalf = (count: number, color: string | undefined): JSX.Element =>
-        <Stack horizontalAlign="center" verticalAlign="center"
-            style={{ height: 13, backgroundColor: count > 0 ? color : (dashboard.darktheme ? "#ffffff0f" : "#0000000f") }}>
-            <Text style={{ fontSize: 10, lineHeight: 13, fontWeight: 600, color: count > 0 ? (dashboard.darktheme ? "#ffffffe0" : "#ffffff") : undefined, opacity: count > 0 ? 1 : 0.5 }}>{count}</Text>
-        </Stack>;
-
     // chips link to the first new failure
     const unacknowledgedSet = new Set<string>(unacknowledgedFingerprints);
     const mappedFailingMetas = failingMetas.map(m => ({
@@ -561,8 +561,8 @@ const TestSummaryRow: React.FC<{ test: TestNameRef, sessions: [MetadataRef, Test
                                 handler.setSearchParam('issues', test.id);
                             }}
                             title={`Issues:\n${unacknowledgedFingerprints.length} New\n${knownIssues.length} Known`}>
-                            {renderIssueHalf(unacknowledgedFingerprints.length, testIssueColor(true))}
-                            {renderIssueHalf(knownIssues.length, testIssueColor(false))}
+                            <IssueHalf count={unacknowledgedFingerprints.length} color={testIssueColor(true)} />
+                            <IssueHalf count={knownIssues.length} color={testIssueColor(false)} />
                         </Stack>
                     </Stack>
                 }
@@ -601,6 +601,19 @@ const MissingTestRow: React.FC<{ test: TestNameRef }> = ({ test }) => {
         </Stack>
 }
 
+// the environments of a test that have a latest result, minus the ones the tag filter leaves out
+export const latestResultsOf = (status: TestMetaStatus | undefined, metadata: Iterable<MetadataRef>, selectedTags: TestTagRef[] | undefined): [MetadataRef, TestSessionStatus][] => {
+    const results: [MetadataRef, TestSessionStatus][] = [];
+    for (const meta of metadata) {
+        const metaStatus = status?.sessions.get(meta);
+        if (!metaStatus?.getLastSession()) continue;
+        // skip if it filters by tags and no tag match
+        if (!!selectedTags && !metaStatus.includeTags(selectedTags)) continue;
+        results.push([meta, metaStatus]);
+    }
+    return results;
+}
+
 const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestNameRef[], selectedTags: TestTagRef[] | undefined, handler: TestDataHandler): [[TestNameRef, [MetadataRef, TestSessionStatus][]][], [TestNameRef, [MetadataRef, TestSessionStatus][]][], SameNameMetaMask] => {
     const filteredMetadata = handler.filteredMetadata;
 
@@ -618,26 +631,15 @@ const filterSessionsWithMetaMask = (testStatus: TestStatus, filteredTests: TestN
         const metaRefs: MetadataRef[] = [];
         metaMask.add(test, metaRefs);
 
-        const metaResults: [MetadataRef, TestSessionStatus][] = [];
+        const metaResults = latestResultsOf(status, filteredMetadata, selectedTags);
 
-        filteredMetadata.forEach(meta => {
-            const metaStatus = status.sessions.get(meta);
-            if (!metaStatus) return;
-
-            const session = metaStatus.getLastSession();
-            if (!session) return;
-
-            if (!!selectedTags && !metaStatus.includeTags(selectedTags)) {
-                // skip if it filters by tags and no tag match
-                return;
-            }
-
+        metaResults.forEach(([meta, metaStatus]) => {
+            const session = metaStatus.getLastSession()!;
             const outcome = session.outcome;
             if ( outcome === TestOutcome.Failure || outcome === TestOutcome.Unspecified ) {
                 totalFailureCount += session.phasesFailedCount + session.phasesUnspecifiedCount;
             }
 
-            metaResults.push([meta, metaStatus]);
             metaRefs.push(meta);
         });
 

@@ -11,6 +11,7 @@ import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { projectStore } from 'horde/backend/ProjectStore';
 import { NoMetaValue, TestDataHandler, TestDataVersionRegistrar, TestSessionDetails } from "./testData";
 import { TestSummary } from "./testAutomationSummary";
+import { TeamDetailsDialogHost, TeamSummaryStrip } from "./testAutomationTeamStrips";
 import { getStatusColors, getStreamOptions, getTestSessionStatusColor, MultiOptionChooser, PhaseViewLink, SessionStatusBar, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { getPhaseViewUrl } from "./testAutomationLinks";
 import { TestPhasesView } from "./testAutomationPhaseView";
@@ -646,7 +647,7 @@ const TestAutomationPanel: React.FC = observer(() => {
                     </Stack>
                 }
                 { (!!status.length || hasMissing) && view === "0" &&
-                    <TestSummary handler={handler} />
+                    <><TeamSummaryStrip handler={handler} /><TestSummary handler={handler} /></>
                 }
                 { (!!status.length || hasMissing) && view === "1" &&
                     <TestAutomationHealth handler={handler} />
@@ -789,6 +790,7 @@ export const TestAutomationView: React.FC = () => {
                     }
                     {initialized && !testDataId && !testId  && !!handler.availableStreams.length &&
                         <Stack horizontal grow style={{ width: '100%', height: 'calc(100vh - 162px)' }}>
+                            <TeamDetailsDialogHost/>
                             <TestAutomationSidebarLeft/>
                             <Stack grow style={{ minWidth: 0 }}>
                                 <TestAutomationFilterBar/>

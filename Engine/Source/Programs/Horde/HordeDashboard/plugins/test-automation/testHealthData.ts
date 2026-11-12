@@ -27,6 +27,16 @@ export const healthStars: Map<TestHealth, number> = new Map([
     [TestHealth.NA, 0],
 ]);
 
+// Array.from rather than iterator helpers: ratedHealths runs when the module loads, before anything can render
+const healthStarEntries = Array.from(healthStars.entries());
+
+// the grade worth that many stars
+export const healthFromStars = (stars: number): TestHealth | undefined => healthStarEntries.find(([, value]) => value === stars)?.[0];
+
+// rated grades, best first
+export const ratedHealths: TestHealth[] = healthStarEntries.filter(([, stars]) => stars > 0)
+    .sort((a, b) => b[1] - a[1]).map(([health]) => health);
+
 export const healthColors: Map<TestHealth, string> = new Map([
     [TestHealth.Healthy, "#67bc54"],
     [TestHealth.Fair, "#cae120ff"],
@@ -158,7 +168,7 @@ export function computeHealth(counts: TestHealthCounts): { health: TestHealth, s
     if (successRate > 60) {
         nStars += 1;
     }
-    const health = healthStars.entries().find(([_, value]) => value === nStars)?.[0] ?? TestHealth.NA;
+    const health = healthFromStars(nStars) ?? TestHealth.NA;
     return { health, stars: healthStars.get(health)!, explain: { catastrophicFailureRate, failureRate, successRate, redundantErrorRate } };
 }
 
@@ -172,7 +182,7 @@ export function aggregateMetaHealth(metaHealths: TestMetaHealth[]): TestHealth |
     if (sampled.length) {
         nStars = Math.min(nStars, Math.min(...sampled.map(m => healthStars.get(m.health)!)) + 1);
     }
-    return healthStars.entries().find(([_, value]) => value === nStars)?.[0];
+    return healthFromStars(nStars);
 }
 
 export type TestHealthTiming = {

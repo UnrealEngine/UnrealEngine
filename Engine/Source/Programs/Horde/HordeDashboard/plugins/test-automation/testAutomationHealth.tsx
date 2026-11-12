@@ -23,6 +23,7 @@ import { testTeamHandler } from "./testTeam";
 import { firstOwnerLabel } from "./testOwners";
 import { getSessionHref } from "./testAutomationLinks";
 import { TeamPicker, teamPickValue } from "./testAutomationTeam";
+import { TeamHealthStrip } from "./testAutomationTeamStrips";
 import { badgeStyle, harnessColors, healthBadgeBackground, ProfileBadge, profileColors, syncMetaColorDomains, TeamBadge, teamColorBorder, teamColors, teamLabel, userTagStyle } from "./testMetaBadges";
 
 /// Colors
@@ -1330,7 +1331,9 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
         setHealthDetailsState({test: testHealth});
     }, [handler.searchUpdated, testId, healthListState.items]);
 
-    return  <Stack grow style={{position: "relative"}}>
+    return  <Stack grow>
+                {!handler.queryAuditsLoading && !listQueryLoading && <TeamHealthStrip handler={handler} items={healthListState.items} />}
+                <Stack grow style={{position: "relative"}}>
                 {!!healthDetailsState.test &&
                     <TestHealthDetailsModal
                         test={healthDetailsState.test}
@@ -1364,5 +1367,6 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
                         <Spinner size={SpinnerSize.large} />
                     </Stack>
                 }
+                </Stack>
             </Stack>
 });
