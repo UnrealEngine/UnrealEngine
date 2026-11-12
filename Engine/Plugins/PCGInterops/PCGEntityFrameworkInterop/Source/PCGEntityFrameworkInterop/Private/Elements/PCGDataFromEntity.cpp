@@ -48,28 +48,6 @@ namespace PCGDataFromEntity
 
 	const FLazyName EntityReferenceAttribute = "EntityReference";
 	const FLazyName ComponentReferenceAttribute = "ComponentReference";
-
-	// TODO: Is this needed?
-	// Preserves the attribute names PCG has always produced for tags (the leaf of the class name with "_Tag" dropped and "_" read as "."), kept for that reason only
-	FName GetTagAttributeName(const FVerseTagTypeInfo& Tag)
-	{
-		const UClass* TagClass = Tag.GetInternalType().Get();
-		if (!TagClass)
-		{
-			return NAME_None;
-		}
-
-		FString Name = TagClass->GetName();
-		Name.RemoveFromEnd(TEXT("_Tag"));
-		Name.ReplaceInline(TEXT("_"), TEXT("."));
-
-		int32 LastSeparatorIndex = 0;
-		if (Name.FindLastChar(TEXT('.'), LastSeparatorIndex))
-		{
-			Name.RightChopInline(LastSeparatorIndex + 1);
-		}
-		return FName(Name);
-	}
 }
 
 #if WITH_EDITOR
@@ -283,7 +261,7 @@ void PCGDataFromEntity::FElement::AddEntityTags(verse::entity* Entity, UPCGMetad
 	{
 		for (auto It = TagComponent->CreateTypeInfoIterator(); It; ++It)
 		{
-			const FName TagName = GetTagAttributeName(*It);
+			const FName TagName = (*It).GetSanitizedLeafNodeName();
 			if (ReservedTags.Contains(TagName))
 			{
 				continue;

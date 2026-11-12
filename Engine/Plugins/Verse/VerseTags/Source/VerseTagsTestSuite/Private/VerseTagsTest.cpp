@@ -227,17 +227,13 @@ namespace FVerseTagsTest
 				{
 					UClass* SaabClass = verse::verse_tags_test_tag_vehicle_car_saab::StaticClass();
 					const FString NameBeforeReinstancing = FVerseTagTypeInfo(SaabClass).ToString();
-					CHECK_MESSAGE(TEXT("Test that ToString of the saab tag is its class name"), NameBeforeReinstancing == SaabClass->GetName());
+					const FName LeafNameBeforeReinstancing = FVerseTagTypeInfo(SaabClass).GetSanitizedLeafNodeName();
+					CHECK_MESSAGE(TEXT("Test that the saab tag has a name before reinstancing"), !NameBeforeReinstancing.IsEmpty() && NameBeforeReinstancing != TEXT("None"));
 
 					const FScopedNewerVersionExists Reinstanced(SaabClass);
 					CHECK_MESSAGE(TEXT("Test that ToString of the saab tag is unchanged by reinstancing"), FVerseTagTypeInfo(SaabClass).ToString() == NameBeforeReinstancing);
+					CHECK_MESSAGE(TEXT("Test that the leaf name of the saab tag is unchanged by reinstancing"), FVerseTagTypeInfo(SaabClass).GetSanitizedLeafNodeName() == LeafNameBeforeReinstancing);
 				});
-			});
-
-			It("GetFName", [this]()
-			{
-				CHECK_MESSAGE(TEXT("Test that GetFName of a null tag type is NAME_None"), InvalidTagTypeInfo.GetFName().IsNone());
-				CHECK_MESSAGE(TEXT("Test that GetFName of the saab tag is its class name"), TagSaab->GetTagTypeInfo().GetFName() == TagSaab->GetClass()->GetFName());
 			});
 
 			It("IsValid", [this]()

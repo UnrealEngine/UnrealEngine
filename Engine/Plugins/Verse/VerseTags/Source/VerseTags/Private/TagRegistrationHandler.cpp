@@ -58,6 +58,21 @@ const FVerseTagTypeInfo& FVerseTagNode::GetCompleteTag() const
 	return Tag;
 }
 
+FName FVerseTagNode::GetCompleteTagName() const
+{
+	return Tag.GetSanitizedFullName();
+}
+
+FString FVerseTagNode::GetCompleteTagString() const
+{
+	return Tag.GetSanitizedFullName().ToString();
+}
+
+FName FVerseTagNode::GetSimpleTagName() const
+{
+	return Tag.GetSanitizedLeafNodeName();
+}
+
 #if WITH_EDITORONLY_DATA
 FText FVerseTagNode::GetTagDisplayName() const
 {
