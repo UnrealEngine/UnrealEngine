@@ -53,7 +53,8 @@ public:
 			}
 		}
 
-		return (DepthStencilRenderTargetImage == Image);
+		return ((DepthStencilRenderTargetImage == Image) ||
+			(FragmentDensityImage == Image));
 	}
 
 	VkRect2D GetRenderArea() const

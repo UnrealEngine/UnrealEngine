@@ -736,7 +736,7 @@ void FVulkanTexture::DestroySurface()
 	}
 	else if (bIsLocalOwner || bHasExternalOwner)
 	{
-		const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
+		const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_Foveation);
 		Device->NotifyDeletedImage(Image, bRenderTarget);
 
 		if (bIsLocalOwner)
