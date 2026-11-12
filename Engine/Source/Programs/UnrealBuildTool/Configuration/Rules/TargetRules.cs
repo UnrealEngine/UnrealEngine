@@ -895,6 +895,32 @@ namespace UnrealBuildTool
 		public bool bSupportDelayedCompiledInTypes { get; set; }
 
 		/// <summary>
+		/// Write a hash of each module's source files (ModuleSourceHashes) to the module manifest beside the module's binary, or to the
+		/// target receipt for a monolithic target, so processes can check that the modules they share were built from the same source.
+		/// </summary>
+		public bool bWriteModuleSourceHashes { get; set; }
+
+#pragma warning disable CA2227
+		/// <summary>
+		/// Other targets whose modules also get a source hash in this target (see bWriteModuleSourceHashes), resolved from the rules of
+		/// their Development configuration for this platform.
+		/// Defaults to EditorModuleSourceHashTargets for Editor targets; the default is copied when first read, so set Type before modifying it.
+		/// </summary>
+		public List<string> ModuleSourceHashTargets
+		{
+			get => _moduleSourceHashTargetsOverride ??= Type == TargetType.Editor ? [.. EditorModuleSourceHashTargets] : [];
+			set => _moduleSourceHashTargetsOverride = value;
+		}
+		private List<string>? _moduleSourceHashTargetsOverride;
+
+		/// <summary>
+		/// Default ModuleSourceHashTargets for Editor targets
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "EditorModuleSourceHashTargets")]
+		List<string> EditorModuleSourceHashTargets { get; set; } = [];
+#pragma warning restore CA2227
+
+		/// <summary>
 		/// Set this to reference a VSTest run settings file from generated projects.
 		/// </summary>
 		public FileReference? VSTestRunSettingsFile { get; set; }

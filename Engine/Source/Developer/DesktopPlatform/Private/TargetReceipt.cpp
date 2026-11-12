@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TargetReceipt.h"
+#include "Algo/AllOf.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/Char.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Dom/JsonObject.h"
@@ -238,6 +240,23 @@ bool FTargetReceipt::Read(const FString& FileName, bool bExpandVariables)
 			}
 
 			AdditionalProperties.Add(MoveTemp(Property));
+		}
+	}
+
+	// Read the module source hashes
+	const TSharedPtr<FJsonObject>* ModuleSourceHashesObject;
+	if (Object->TryGetObjectField(TEXT("ModuleSourceHashes"), ModuleSourceHashesObject))
+	{
+		for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : (*ModuleSourceHashesObject)->Values)
+		{
+			FString HashString;
+			FIoHash Hash;
+			// TryLexFromString only checks the length, and asserts on a non-hex digit
+			if (!Pair.Value->TryGetString(HashString) || !Algo::AllOf(HashString, [](TCHAR Char) { return FChar::IsHexDigit(Char); }) || !TryLexFromString(Hash, FStringView(HashString)))
+			{
+				return false;
+			}
+			ModuleSourceHashes.Add(FString(FStringView(Pair.Key)), Hash);
 		}
 	}
 

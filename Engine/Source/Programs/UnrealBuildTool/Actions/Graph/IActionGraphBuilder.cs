@@ -57,6 +57,14 @@ namespace UnrealBuildTool
 		void AddSourceFiles(DirectoryItem sourceDir, FileItem[] sourceFiles);
 
 		/// <summary>
+		/// Adds the scan for the files a module source hash covers. Adding or removing such a file invalidates the makefile.
+		/// </summary>
+		/// <param name="moduleDirectories">The module's directories that were scanned</param>
+		/// <param name="includeTestFiles">Whether the module's Tests folders were scanned</param>
+		/// <param name="directoryToSourceHashFiles">The files found in each directory searched</param>
+		void AddSourceHashScan(DirectoryItem[] moduleDirectories, bool includeTestFiles, Dictionary<DirectoryItem, FileItem[]> directoryToSourceHashFiles);
+
+		/// <summary>
 		/// Adds a list of known header files
 		/// </summary>
 		/// <param name="headerFiles">List of header files to track</param>

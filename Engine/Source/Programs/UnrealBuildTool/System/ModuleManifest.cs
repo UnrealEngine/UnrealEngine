@@ -41,6 +41,12 @@ namespace UnrealBuildTool
 		/// Map of dependencies for each merged library.
 		/// </summary>
 		public Dictionary<string, HashSet<string>> LibraryDependencies { get; set; } = [];
+
+		/// <summary>
+		/// A hash of each listed module's source files, for modules selected by TargetRules.bWriteModuleSourceHashes and
+		/// TargetRules.ModuleSourceHashTargets
+		/// </summary>
+		public Dictionary<string, IoHash> ModuleSourceHashes { get; set; } = [];
 #pragma warning restore CA2227
 
 		/// <summary>
@@ -69,6 +75,10 @@ namespace UnrealBuildTool
 				if (!ModuleNameToFileName.ContainsKey(pair.Key))
 				{
 					ModuleNameToFileName.Add(pair.Key, pair.Value);
+					if (other.ModuleSourceHashes.TryGetValue(pair.Key, out IoHash sourceHash))
+					{
+						ModuleSourceHashes[pair.Key] = sourceHash;
+					}
 				}
 			}
 		}
@@ -121,6 +131,18 @@ namespace UnrealBuildTool
 			foreach (string moduleName in modules.KeyNames)
 			{
 				receipt.ModuleNameToFileName.Add(moduleName, modules.GetStringField(moduleName));
+			}
+
+			if (jsonObject.TryGetObjectField("ModuleSourceHashes", out JsonObject? moduleSourceHashes))
+			{
+				foreach (string moduleName in moduleSourceHashes.KeyNames)
+				{
+					// A malformed entry only loses that module's hash, rather than the module list the rest of the manifest provides
+					if (moduleSourceHashes.TryGetStringField(moduleName, out string? sourceHashString) && IoHash.TryParse(sourceHashString, out IoHash sourceHash))
+					{
+						receipt.ModuleSourceHashes.Add(moduleName, sourceHash);
+					}
+				}
 			}
 			return receipt;
 		}
@@ -202,6 +224,16 @@ namespace UnrealBuildTool
 							outputWriter.WriteValue(dependencyName);
 						}
 						outputWriter.WriteArrayEnd();
+					}
+					outputWriter.WriteObjectEnd();
+				}
+
+				if (ModuleSourceHashes.Count != 0)
+				{
+					outputWriter.WriteObjectStart("ModuleSourceHashes");
+					foreach (KeyValuePair<string, IoHash> moduleSourceHash in ModuleSourceHashes.OrderBy(x => x.Key, StringComparer.Ordinal))
+					{
+						outputWriter.WriteValue(moduleSourceHash.Key, moduleSourceHash.Value.ToString());
 					}
 					outputWriter.WriteObjectEnd();
 				}

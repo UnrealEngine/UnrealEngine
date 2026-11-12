@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleManifest.h"
+#include "Algo/AllOf.h"
+#include "Misc/Char.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
 #include "Misc/StringBuilder.h"
@@ -147,6 +149,51 @@ bool FModuleManifest::TryRead(const FString& FileName, FModuleManifest& OutManif
 					}
 
 					FindOrAddHeterogeneous(OutManifest.ModuleNameToFileName, ModuleName.ToView(), ModulePath.ToView());
+
+					if (ObjectEnd())
+					{
+						break;
+					}
+
+					if (!Comma() || !Whitespace())
+					{
+						return false;
+					}
+				}
+			}
+		}
+
+		// ModuleSourceHashes is an object of ModuleName:Hash pairs, the hash written as 40 hex digits
+		else if (Field.ToView() == TEXTVIEW("ModuleSourceHashes"))
+		{
+			if (!Whitespace() || !ObjectStart())
+			{
+				return false;
+			}
+
+			if (!Whitespace())
+			{
+				return false;
+			}
+
+			if (!ObjectEnd())
+			{
+				for (;;)
+				{
+					TStringBuilder<64> ModuleName;
+					TStringBuilder<64> HashString;
+					if (!FSimpleParse::ParseString(Ptr, ModuleName) || !Whitespace() || !Colon() || !Whitespace() || !FSimpleParse::ParseString(Ptr, HashString) || !Whitespace())
+					{
+						return false;
+					}
+
+					// A malformed hash string only loses that module's entry, rather than the module list the rest of the manifest provides.
+					// TryLexFromString only checks the length, and asserts on a non-hex digit.
+					FIoHash Hash;
+					if (Algo::AllOf(HashString.ToView(), [](TCHAR Char) { return FChar::IsHexDigit(Char); }) && TryLexFromString(Hash, HashString.ToView()))
+					{
+						OutManifest.ModuleSourceHashes.Add(ModuleName.ToString(), Hash);
+					}
 
 					if (ObjectEnd())
 					{

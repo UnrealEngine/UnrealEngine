@@ -152,6 +152,25 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Creates a tracker that also checks the given values
+		/// </summary>
+		/// <param name="configValues">Values to check as well, replacing any for the same key</param>
+		/// <returns>The combined tracker</returns>
+		public ConfigValueTracker With(IReadOnlyDictionary<ConfigDependencyKey, IReadOnlyList<string>?> configValues)
+		{
+			if (configValues.Count == 0)
+			{
+				return this;
+			}
+			Dictionary<ConfigDependencyKey, IReadOnlyList<string>?> combined = new(_dependencies);
+			foreach ((ConfigDependencyKey key, IReadOnlyList<string>? values) in configValues)
+			{
+				combined[key] = values;
+			}
+			return new ConfigValueTracker(combined);
+		}
+
+		/// <summary>
 		/// Checks whether the list of dependencies is still valid
 		/// </summary>
 		/// <returns></returns>

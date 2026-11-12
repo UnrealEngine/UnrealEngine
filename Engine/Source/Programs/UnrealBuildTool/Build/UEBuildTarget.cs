@@ -2553,6 +2553,101 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Rules files of the targets in ModuleSourceHashTargets and their modules, added to the makefile so a change to those targets' module graphs is picked up
+		/// </summary>
+		readonly HashSet<FileReference> _moduleSourceHashRulesFiles = [];
+
+		/// <summary>
+		/// Config values that add to the module graphs of the targets in ModuleSourceHashTargets but not this target's, checked like this target's
+		/// own config so a change regenerates the makefile
+		/// </summary>
+		readonly Dictionary<ConfigDependencyKey, IReadOnlyList<string>?> _moduleSourceHashConfigValues = [];
+
+		/// <summary>
+		/// Marks the modules that register a source hash, for <see cref="TargetRules.bWriteModuleSourceHashes"/> and <see cref="TargetRules.ModuleSourceHashTargets"/>
+		/// </summary>
+		/// <remarks>
+		/// The targets in ModuleSourceHashTargets are set up from their rules, so the selection is independent of their build state. A module
+		/// they contain is hashed with their bForceIncludeTestsFolder for it, so both sides hash the files that target compiles; if they disagree,
+		/// the first target listed wins and a warning is logged.
+		/// </remarks>
+		/// <param name="logger">Logger for output</param>
+		void SelectModuleSourceHashModules(ILogger logger)
+		{
+			Dictionary<string, (bool IncludesTests, string TargetName)> otherTargetModuleIncludesTests = [];
+			foreach (string targetName in Rules.ModuleSourceHashTargets)
+			{
+				UEBuildTarget otherTarget = Create(new TargetDescriptor(ProjectFile, targetName, Platform, UnrealTargetConfiguration.Development, Architectures, null), logger);
+				// The same rules files this target's own makefile tracks for itself, platform extensions included
+				_moduleSourceHashRulesFiles.Add(otherTarget.TargetRulesFile);
+				_moduleSourceHashRulesFiles.Add(otherTarget.Rules.TargetSourceFile);
+				if (otherTarget.TargetType == TargetType.Program)
+				{
+					// A program also enables the plugins its own config lists (see SetupPlugins); tracked as a value, which also catches the file being added
+					DirectoryReference programDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs", otherTarget.TargetName);
+					ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, programDirectory, Platform).TryGetValues("Plugins", "ProgramEnabledPlugins", out IReadOnlyList<string>? programPlugins);
+					_moduleSourceHashConfigValues[new(ConfigHierarchyType.Engine, programDirectory, Platform, "Plugins", "ProgramEnabledPlugins")] = programPlugins;
+				}
+				foreach (UEBuildModuleCPP module in otherTarget.Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>())
+				{
+					bool includesTests = module.Rules.bForceIncludeTestsFolder;
+					if (!otherTargetModuleIncludesTests.TryAdd(module.Name, (includesTests, targetName)) && otherTargetModuleIncludesTests[module.Name].IncludesTests != includesTests)
+					{
+						logger.LogWarning("Module {Module} sets bForceIncludeTestsFolder differently in {FirstTarget} and {SecondTarget}; its source hash uses the first one's setting, so it can't match the second",
+							module.Name, otherTargetModuleIncludesTests[module.Name].TargetName, targetName);
+					}
+				}
+				// Every module it created, like this target's own makefile tracks: external and include-only modules' rules can add modules too
+				foreach (UEBuildModule module in otherTarget._modules.Values)
+				{
+					_moduleSourceHashRulesFiles.Add(module.RulesFile);
+					foreach (string externalDependency in module.Rules.ExternalDependencies)
+					{
+						_moduleSourceHashRulesFiles.Add(Path.IsPathRooted(externalDependency) ? new(externalDependency) : FileReference.Combine(module.RulesFile.Directory, externalDependency));
+					}
+					if (module.Rules.SubclassRules != null)
+					{
+						foreach (string subclassRule in module.Rules.SubclassRules)
+						{
+							_moduleSourceHashRulesFiles.Add(new(subclassRule));
+						}
+					}
+				}
+			}
+
+			// Only modules in a binary are compiled, which is what finds their files; a module only referenced for its include paths isn't
+			foreach (UEBuildModuleCPP module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bUsePrecompiled))
+			{
+				bool otherTargetHasModule = otherTargetModuleIncludesTests.TryGetValue(module.Name, out (bool IncludesTests, string) otherTarget);
+				module.WriteSourceHash = Rules.bWriteModuleSourceHashes || otherTargetHasModule;
+				module.SourceHashIncludesTestFiles = otherTargetHasModule ? otherTarget.IncludesTests : module.Rules.bForceIncludeTestsFolder;
+			}
+		}
+
+		/// <summary>
+		/// The files each module's source hash covers, for a WriteMetadata action that writes the hashes, and the prerequisites for that action
+		/// </summary>
+		/// <param name="makefileBuilder">Builder for the makefile, which records the list of files</param>
+		/// <param name="fileToManifest">The module manifests the action writes; only the modules they list are covered</param>
+		/// <param name="writesReceiptHashes">Whether the action writes the hashes to the receipt, which covers every module</param>
+		/// <param name="listFile">For an action that doesn't depend on its info file, a list of the files, written even when it's empty: it changes
+		/// when a file is removed or hashing is turned off, which none of the action's other prerequisites reflect. An action that depends on a
+		/// stamp of its info file gets the same from the files in the info.</param>
+		/// <param name="outPrerequisites">Receives the files, plus the list</param>
+		Dictionary<string, List<FileReference>> GetModuleSourceHashFiles(TargetMakefileBuilder makefileBuilder, Dictionary<FileReference, ModuleManifest> fileToManifest, bool writesReceiptHashes, FileReference? listFile, out List<FileItem> outPrerequisites)
+		{
+			HashSet<string> manifestModuleNames = [.. fileToManifest.Values.SelectMany(x => x.ModuleNameToFileName.Keys)];
+			List<UEBuildModuleCPP> modules = [.. _modules.Values.OfType<UEBuildModuleCPP>().Where(x => x.WriteSourceHash && (writesReceiptHashes || manifestModuleNames.Contains(x.Name)))];
+			outPrerequisites = [.. modules.SelectMany(x => x.SourceHashFiles)];
+			if (listFile != null)
+			{
+				IEnumerable<string> lines = modules.OrderBy(x => x.Name, StringComparer.Ordinal).SelectMany(x => x.SourceHashFiles.Select(y => $"{x.Name}|{y.FullName}"));
+				outPrerequisites.Add(makefileBuilder.CreateIntermediateTextFile(listFile, lines, false));
+			}
+			return modules.ToDictionary(x => x.Name, x => x.SourceHashFiles.ConvertAll(y => y.Location));
+		}
+
+		/// <summary>
 		/// Prepare all the module manifests for this target
 		/// </summary>
 		/// <returns>Dictionary mapping from filename to module manifest</returns>
@@ -3423,6 +3518,7 @@ namespace UnrealBuildTool
 			UEBuildModule.CacheDependenciesForStableTopologicalSort(_modules.Values);
 
 			AddCompiledInModuleDependencies();
+			SelectModuleSourceHashModules(logger);
 
 			// Build the target's binaries.
 			DirectoryReference exeDir = GetExecutableDir();
@@ -3612,11 +3708,12 @@ namespace UnrealBuildTool
 				// Create an action which to generate the module receipts
 				if (versionFile == null)
 				{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs, Rules.bReplaceModuleManifests, fileNameToExecutableClassManifestInputs);
+					Dictionary<string, List<FileReference>> moduleToSourceHashFiles = GetModuleSourceHashFiles(makefileBuilder, fileNameToModuleManifest, CompileMonolithic, null, out List<FileItem> sourceHashPrereqItems);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, null, null, ReceiptFileName, receipt, fileNameToModuleManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, fileNameToClassManifestInputs, Rules.bReplaceModuleManifests, fileNameToExecutableClassManifestInputs, moduleToSourceHashFiles, CompileMonolithic);
 					FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 
 					// Make a copy of this since OutputItems might be added byh post build actions
-					List<FileItem> targetPrereqItems = [.. makefile.OutputItems];
+					List<FileItem> targetPrereqItems = [.. makefile.OutputItems, .. sourceHashPrereqItems];
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
@@ -3655,8 +3752,12 @@ namespace UnrealBuildTool
 						}
 					}
 
-					List<FileItem> enginePrereqItems = [];
-					List<FileItem> targetPrereqItems = [];
+					// The engine action's list goes with the engine intermediates, like the response files of the engine binaries it describes, so a
+					// new project intermediate folder doesn't rerun it, and a project file added or removed doesn't either; -NoEngineChanges rejects both
+					// An installed engine gets no engine action, so it needs no list
+					FileReference engineListFile = FileReference.Combine(EngineIntermediateDirectory, "ModuleSourceHashFiles.txt");
+					Dictionary<string, List<FileReference>> engineModuleToSourceHashFiles = GetModuleSourceHashFiles(makefileBuilder, engineFileToManifest, false, Unreal.IsFileInstalled(engineListFile) ? null : engineListFile, out List<FileItem> enginePrereqItems);
+					Dictionary<string, List<FileReference>> targetModuleToSourceHashFiles = GetModuleSourceHashFiles(makefileBuilder, targetFileToManifest, CompileMonolithic, null, out List<FileItem> targetPrereqItems);
 
 					foreach (FileItem outputItem in makefile.OutputItems)
 					{
@@ -3672,14 +3773,14 @@ namespace UnrealBuildTool
 
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs, Rules.bReplaceModuleManifests, []);
+					WriteMetadataTargetInfo engineInfo = new(null, versionFile, receipt.Version, null, null, engineFileToManifest, null, Rules.bMergeModules, engineFileToClassManifestInputs, Rules.bReplaceModuleManifests, [], engineModuleToSourceHashFiles);
 						FileReference engineInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "EngineMetadata.json");
 						string engineInfoName = TargetName.Equals(versionFile.GetFileNameWithoutExtension(), StringComparison.Ordinal) ? versionFile.GetFileName() : $"{versionFile.GetFileName()} ({TargetName})";
 						CreateWriteMetadataAction(makefileBuilder, engineInfoName, engineInfoFile, engineInfo, enginePrereqItems);
 					}));
 					writeMetadataTasks.Add(Task.Run(() =>
 					{
-					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs, Rules.bReplaceModuleManifests, []);
+					WriteMetadataTargetInfo targetInfo = new(ProjectFile, versionFile, null, ReceiptFileName, receipt, targetFileToManifest, fileNameToLoadOrderManifest, Rules.bMergeModules, targetFileToClassManifestInputs, Rules.bReplaceModuleManifests, [], targetModuleToSourceHashFiles, CompileMonolithic);
 						FileReference targetInfoFile = FileReference.Combine(ProjectIntermediateDirectory, "TargetMetadata.json");
 						CreateWriteMetadataAction(makefileBuilder, ReceiptFileName.GetFileName(), targetInfoFile, targetInfo, targetPrereqItems);
 					}));
@@ -3794,6 +3895,8 @@ namespace UnrealBuildTool
 				}
 			}
 			makefile.ExternalDependencies.UnionWith(makefile.PluginFiles);
+			makefile.ExternalDependencies.UnionWith(_moduleSourceHashRulesFiles.Select(FileItem.GetItemByFileReference));
+			makefile.ConfigValueTracker = makefile.ConfigValueTracker.With(_moduleSourceHashConfigValues);
 
 			// Track config files
 			makefile.ExternalDependencies.UnionWith(ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, Rules.ProjectFile?.Directory, Rules.Platform).FileReferences.Select(FileItem.GetItemByFileReference));

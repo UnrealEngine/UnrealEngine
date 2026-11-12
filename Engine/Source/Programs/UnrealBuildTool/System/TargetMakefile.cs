@@ -60,6 +60,61 @@ namespace UnrealBuildTool
 		}
 	}
 
+	/// <summary>
+	/// A scan for the files a module source hash covers, repeated to check that no such file has been added or removed since
+	/// </summary>
+	class TargetMakefileSourceHashScan
+	{
+		/// <summary>
+		/// The module's directories that were scanned
+		/// </summary>
+		public DirectoryItem[] ModuleDirectories;
+
+		/// <summary>
+		/// Whether the module's Tests folders were scanned
+		/// </summary>
+		public bool IncludeTestFiles;
+
+		/// <summary>
+		/// The files found in each directory searched
+		/// </summary>
+		public Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceHashFiles;
+
+		public TargetMakefileSourceHashScan(DirectoryItem[] moduleDirectories, bool includeTestFiles, Dictionary<DirectoryItem, FileItem[]> directoryToSourceHashFiles)
+		{
+			ModuleDirectories = moduleDirectories;
+			IncludeTestFiles = includeTestFiles;
+			DirectoryToSourceHashFiles = directoryToSourceHashFiles;
+		}
+
+		public TargetMakefileSourceHashScan(BinaryArchiveReader reader)
+		{
+			ModuleDirectories = reader.ReadArray(() => reader.ReadDirectoryItem()!)!;
+			IncludeTestFiles = reader.ReadBool();
+			DirectoryToSourceHashFiles = reader.ReadDictionary(() => reader.ReadDirectoryItem()!, () => reader.ReadArray(() => reader.ReadFileItem()!))!;
+		}
+
+		public void Write(BinaryArchiveWriter writer)
+		{
+			writer.WriteArray(ModuleDirectories, x => writer.WriteDirectoryItem(x));
+			writer.WriteBool(IncludeTestFiles);
+			writer.WriteDictionary(DirectoryToSourceHashFiles, k => writer.WriteDirectoryItem(k), v => writer.WriteArray(v, e => writer.WriteFileItem(e)));
+		}
+
+		/// <summary>
+		/// Repeats the scan and checks that it finds the same directories and files
+		/// </summary>
+		/// <param name="excludedFolderNames">Directory names to skip, such as other platforms</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>True if nothing was added or removed</returns>
+		public bool IsUpToDate(IReadOnlySet<string> excludedFolderNames, ILogger logger)
+		{
+			Dictionary<DirectoryItem, FileItem[]> current = UEBuildModuleCPP.ScanSourceHashFiles(ModuleDirectories, excludedFolderNames, IncludeTestFiles, logger);
+			return current.Count == DirectoryToSourceHashFiles.Count
+				&& current.All(x => DirectoryToSourceHashFiles.TryGetValue(x.Key, out FileItem[]? files) && files.SequenceEqual(x.Value));
+		}
+	}
+
 	class TargetMakefileBuilder : IActionGraphBuilder
 	{
 		private readonly ILogger _logger;
@@ -124,6 +179,15 @@ namespace UnrealBuildTool
 			lock (Makefile.DirectoryToSourceFiles)
 			{
 				Makefile.DirectoryToSourceFiles[sourceDir] = [.. sourceFiles.Select(fi => new TargetMakefileSourceFileInfo(fi))];
+			}
+		}
+
+		/// <inheritdoc/>
+		public void AddSourceHashScan(DirectoryItem[] moduleDirectories, bool includeTestFiles, Dictionary<DirectoryItem, FileItem[]> directoryToSourceHashFiles)
+		{
+			lock (Makefile.SourceHashScans)
+			{
+				Makefile.SourceHashScans.Add(new TargetMakefileSourceHashScan(moduleDirectories, includeTestFiles, directoryToSourceHashFiles));
 			}
 		}
 
@@ -354,6 +418,11 @@ namespace UnrealBuildTool
 		public Dictionary<DirectoryItem, TargetMakefileSourceFileInfo[]> DirectoryToSourceFiles;
 
 		/// <summary>
+		/// Scans for the files covered by module source hashes. Any of these files being added or removed will invalidate the makefile.
+		/// </summary>
+		public List<TargetMakefileSourceHashScan> SourceHashScans;
+
+		/// <summary>
 		/// Set of all known header files, changes will not invalidate the makefile but are used to determine if a header is included in the target.
 		/// </summary>
 		public HashSet<FileItem> HeaderFiles;
@@ -496,6 +565,7 @@ namespace UnrealBuildTool
 			HotReloadModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			SourceDirectories = [];
 			DirectoryToSourceFiles = [];
+			SourceHashScans = [];
 			HeaderFiles = [];
 			WorkingSet = [];
 			CandidatesForWorkingSet = [];
@@ -550,6 +620,7 @@ namespace UnrealBuildTool
 			HotReloadModuleNames = reader.ReadHashSet(() => reader.ReadString(), StringComparer.OrdinalIgnoreCase)!;
 			SourceDirectories = reader.ReadList(() => reader.ReadDirectoryItem())!;
 			DirectoryToSourceFiles = reader.ReadDictionary(() => reader.ReadDirectoryItem()!, () => reader.ReadArray(() => new TargetMakefileSourceFileInfo(reader)))!;
+			SourceHashScans = reader.ReadList(() => new TargetMakefileSourceHashScan(reader))!;
 			HeaderFiles = reader.ReadHashSet(() => reader.ReadFileItem())!;
 			WorkingSet = reader.ReadHashSet(() => reader.ReadFileItem())!;
 			CandidatesForWorkingSet = reader.ReadHashSet(() => reader.ReadFileItem())!;
@@ -646,6 +717,7 @@ namespace UnrealBuildTool
 			writer.WriteHashSet(HotReloadModuleNames, x => writer.WriteString(x));
 			writer.WriteList(SourceDirectories, x => writer.WriteDirectoryItem(x));
 			writer.WriteDictionary(DirectoryToSourceFiles, k => writer.WriteDirectoryItem(k), v => writer.WriteArray(v, e => e.Write(writer)));
+			writer.WriteList(SourceHashScans, x => x.Write(writer));
 			writer.WriteHashSet(HeaderFiles, x => writer.WriteFileItem(x));
 			writer.WriteHashSet(WorkingSet, x => writer.WriteFileItem(x));
 			writer.WriteHashSet(CandidatesForWorkingSet, x => writer.WriteFileItem(x));
@@ -982,6 +1054,14 @@ namespace UnrealBuildTool
 								return false;
 							}
 						}
+					}
+
+					// Check if any files covered by a module source hash have been added or removed. Rescanned on every build rather than when a
+					// directory's timestamp changes, which deleting a file doesn't reliably update.
+					if (!makefile.SourceHashScans.AsParallel().All(x => x.IsUpToDate(excludedFolderNames, logger)))
+					{
+						reasonNotLoaded1 = "source hash file added or removed";
+						return false;
 					}
 
 					// Check if any external dependencies have changed. These comparisons are done against the makefile creation time.

@@ -71,6 +71,21 @@ namespace UnrealBuildTool
 		public bool HasProto;
 
 		/// <summary>
+		/// If a hash of this module's source files is written to the target receipt. Set by UEBuildTarget.
+		/// </summary>
+		public bool WriteSourceHash;
+
+		/// <summary>
+		/// If the source hash covers the module's test folders. Set by UEBuildTarget to match what the target the hash is compared with compiles.
+		/// </summary>
+		public bool SourceHashIncludesTestFiles;
+
+		/// <summary>
+		/// The files the module's source hash covers, sorted by path. Set when the module is compiled with WriteSourceHash.
+		/// </summary>
+		public List<FileItem> SourceHashFiles = [];
+
+		/// <summary>
 		/// The directory for this module's generated code
 		/// </summary>
 		public readonly DirectoryReference? GeneratedCodeDirectory;
@@ -851,6 +866,11 @@ namespace UnrealBuildTool
 				{
 					rulesGeneratedCppFiles.Add(generatedFile);
 				}
+			}
+
+			if (WriteSourceHash)
+			{
+				SourceHashFiles = FindSourceHashFiles(target.Platform, graph, logger);
 			}
 
 			List<FileItem> headerFiles = inputFiles.HeaderFiles;
@@ -3028,6 +3048,69 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Gets the files in a directory that a module source hash covers
+		/// </summary>
+		/// <param name="directory">Directory to search</param>
+		/// <param name="includeSourceFiles">Whether the directory is searched for the module's input files, so its source files are covered</param>
+		/// <param name="includeVerseFiles">Whether the directory is in the module's Verse folder, so its Verse files are covered</param>
+		/// <returns>The files, sorted by name</returns>
+		static FileItem[] GetSourceHashFiles(DirectoryItem directory, bool includeSourceFiles, bool includeVerseFiles)
+		{
+			// Hidden source files are skipped like UBT skips them when finding input files, but UHT reads hidden Verse files
+			FileItem[] files = [.. directory.EnumerateFiles().Where(x =>
+				(includeSourceFiles && s_sourceHashExtensions.Contains(x.Location.GetExtension()) && !x.Name.StartsWith('.')) ||
+				(includeVerseFiles && (x.HasExtension(".verse") || x.HasExtension(".vmodule"))))];
+			Array.Sort(files, (a, b) => String.CompareOrdinal(a.Name, b.Name));
+			return files;
+		}
+
+		static readonly HashSet<string> s_noExcludedNames = [];
+
+		/// <summary>
+		/// Finds the files a module source hash covers, in the directories searched for the module's input files
+		/// </summary>
+		/// <param name="moduleDirectories">The module's directories</param>
+		/// <param name="excludedNames">Directory names to skip, such as other platforms, except in a module's Verse folder</param>
+		/// <param name="includeTestFiles">Whether the module's Tests folders are searched</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The files in each directory searched</returns>
+		public static Dictionary<DirectoryItem, FileItem[]> ScanSourceHashFiles(IEnumerable<DirectoryItem> moduleDirectories, IReadOnlySet<string> excludedNames, bool includeTestFiles, ILogger logger)
+		{
+			Dictionary<DirectoryItem, FileItem[]> directoryToSourceFiles = [];
+			Dictionary<DirectoryItem, FileItem[]> directoryToVerseFiles = [];
+			foreach (DirectoryItem dir in moduleDirectories)
+			{
+				FindInputFilesFromDirectoryRecursive(dir, excludedNames, [], directoryToSourceFiles, new InputFileCollection(), logger, includeTestFiles);
+
+				// UHT and VNI read the whole Verse folder, other platforms' folders included; Verse files elsewhere, such as script templates, aren't inputs
+				if (dir.TryGetDirectory("Verse", out DirectoryItem? verseDirectory))
+				{
+					FindInputFilesFromDirectoryRecursive(verseDirectory, s_noExcludedNames, [], directoryToVerseFiles, new InputFileCollection(), logger, true);
+				}
+			}
+			return directoryToSourceFiles.Keys.Union(directoryToVerseFiles.Keys).ToDictionary(x => x, x => GetSourceHashFiles(x, directoryToSourceFiles.ContainsKey(x), directoryToVerseFiles.ContainsKey(x)));
+		}
+
+		/// <summary>
+		/// Finds the files the module's source hash covers, and records the scan in the makefile so that adding or removing one regenerates it
+		/// </summary>
+		/// <param name="platform">The platform the module is being built for</param>
+		/// <param name="graph">The action graph</param>
+		/// <param name="logger">Logger for output</param>
+		/// <returns>The files, sorted by path</returns>
+		List<FileItem> FindSourceHashFiles(UnrealTargetPlatform platform, IActionGraphBuilder graph, ILogger logger)
+		{
+			// Scanned with the test folder setting of the target the hash is compared with, not the one this target compiles with
+			IReadOnlySet<string> excludedNames = UEBuildPlatform.GetBuildPlatform(platform).GetExcludedFolderNames();
+			Dictionary<DirectoryItem, FileItem[]> directoryToSourceFiles = ScanSourceHashFiles(ModuleDirectories, excludedNames, SourceHashIncludesTestFiles, logger);
+			graph.AddSourceHashScan(ModuleDirectories, SourceHashIncludesTestFiles, directoryToSourceFiles);
+
+			List<FileItem> sourceFiles = [.. directoryToSourceFiles.Values.SelectMany(x => x)];
+			sourceFiles.Sort((a, b) => String.CompareOrdinal(a.FullName, b.FullName));
+			return sourceFiles;
+		}
+
+		/// <summary>
 		/// Finds all the source files that should be built for this module when using test mode
 		/// </summary>
 		/// <param name="baseDirectory">Directory to search from</param>
@@ -3151,12 +3234,17 @@ namespace UnrealBuildTool
 		// is skipped, only if it has an extension that would normally be compiled
 		static readonly string[] s_knownInputFileExtensions =
 		[
-			".h", ".ipsh",
+			".h", ".isph",
 			".cpp", ".cxx", ".ixx", ".c", ".cc",
 			".m", ".mm", ".swift",
 			".rc", ".ispc",
 			".proto",
 		];
+
+		// Extensions covered by module source hashes: every compiled input, plus included-only files that change behavior too. Verse files are
+		// covered separately, in the module's Verse folder. Declared after s_knownInputFileExtensions, which static initialization reads in
+		// declaration order.
+		static readonly HashSet<string> s_sourceHashExtensions = new([.. s_knownInputFileExtensions, ".hpp", ".hh", ".hxx", ".inl", ".inc", ".rc2"], StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Finds the input files that should be built for this module, from a given directory

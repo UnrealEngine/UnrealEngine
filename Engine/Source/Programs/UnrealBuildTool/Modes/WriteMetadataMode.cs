@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.UHT.Serialization;
@@ -25,8 +27,10 @@ namespace UnrealBuildTool
 	/// <param name="FileToClassManifestInputs">Per .uclasses manifest file, the map of module name to the path of that module's UHT-written .classes.json, or null when the module has no reflected types. The files do not exist yet when this is called.</param>
 	/// <param name="ReplaceModuleManifests">If the module manifests and the class manifests beside them must list only the modules of this build. When true neither is merged with the on disk version when buildids match</param>
 	/// <param name="FileToExecutableClassManifestInputs">Per .uclasses manifest beside a monolithic executable, the same map as FileToClassManifestInputs. Written with an empty build id and never merged with the on disk version: nothing else writes these files</param>
+	/// <param name="ModuleToSourceHashFiles">Per module, the files whose hash is written to ModuleSourceHashes (see TargetRules.bWriteModuleSourceHashes)</param>
+	/// <param name="WriteModuleSourceHashesToReceipt">If the hashes go in the receipt rather than the module manifests: a monolithic target has no module manifests, and its executable belongs to it alone</param>
 	[Serializable]
-	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, bool ReplaceModuleManifests, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToExecutableClassManifestInputs)
+	record WriteMetadataTargetInfo(FileReference? ProjectFile, FileReference? VersionFile, BuildVersion? Version, FileReference? ReceiptFile, TargetReceipt? Receipt, Dictionary<FileReference, ModuleManifest> FileToManifest, Dictionary<FileReference, LoadOrderManifest>? FileToLoadOrderManifest, bool MergeModules, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToClassManifestInputs, bool ReplaceModuleManifests, Dictionary<FileReference, Dictionary<string, FileReference?>> FileToExecutableClassManifestInputs, Dictionary<string, List<FileReference>>? ModuleToSourceHashFiles = null, bool WriteModuleSourceHashesToReceipt = false)
 	{
 		/// <summary>
 		/// Map of load order manifest filenames to their locations on disk (generally, at most one load order manifest is expected).
@@ -46,7 +50,7 @@ namespace UnrealBuildTool
 		/// Version number for output files. This is not used directly, but can be appended to command-line invocations of the tool to ensure that actions to generate metadata are updated if the output format changes. 
 		/// The action graph is regenerated whenever UBT is rebuilt, so this should always match.
 		/// </summary>
-		public const int CurrentVersionNumber = 4;
+		public const int CurrentVersionNumber = 5;
 
 		/// <summary>
 		/// Serializer options for serializing <see cref="WriteMetadataTargetInfo"/> instances.
@@ -117,6 +121,39 @@ namespace UnrealBuildTool
 			else
 			{
 				buildId = Guid.NewGuid().ToString();
+			}
+
+			// Module source hashes go in the module manifest beside each module's binary, which describes that binary whichever target built
+			// it last, or in the receipt for a target whose executable belongs to it alone
+			if (targetInfo.ModuleToSourceHashFiles != null && targetInfo.ModuleToSourceHashFiles.Count > 0)
+			{
+				Dictionary<string, List<FileReference>> moduleToFiles = targetInfo.ModuleToSourceHashFiles;
+				if (!targetInfo.WriteModuleSourceHashesToReceipt)
+				{
+					moduleToFiles = [];
+					foreach (string moduleName in targetInfo.FileToManifest.Values.SelectMany(x => x.ModuleNameToFileName.Keys))
+					{
+						if (targetInfo.ModuleToSourceHashFiles.TryGetValue(moduleName, out List<FileReference>? files))
+						{
+							moduleToFiles.TryAdd(moduleName, files);
+						}
+					}
+				}
+				Dictionary<string, IoHash> moduleSourceHashes = await ComputeModuleSourceHashesAsync(moduleToFiles, filePath.ChangeExtension(".sourcehashcache"));
+				foreach (ModuleManifest manifest in targetInfo.FileToManifest.Values)
+				{
+					foreach (string moduleName in manifest.ModuleNameToFileName.Keys)
+					{
+						if (moduleSourceHashes.TryGetValue(moduleName, out IoHash moduleSourceHash))
+						{
+							manifest.ModuleSourceHashes[moduleName] = moduleSourceHash;
+						}
+					}
+				}
+				if (targetInfo.WriteModuleSourceHashesToReceipt && targetInfo.Receipt != null)
+				{
+					targetInfo.Receipt.ModuleSourceHashes = moduleSourceHashes;
+				}
 			}
 
 			// Read all the existing manifests and merge them into the new ones if they have the same build id, unless merging modules or replacing the manifests
@@ -203,6 +240,116 @@ namespace UnrealBuildTool
 			}
 
 			return 0;
+		}
+
+		/// <summary>
+		/// Content hash of a source file, reused while the file's timestamp and size are unchanged
+		/// </summary>
+		/// <param name="LastWriteTimeTicks">UTC timestamp of the file when it was hashed</param>
+		/// <param name="Length">Size of the file when it was hashed</param>
+		/// <param name="Hash">Hash of the file's contents</param>
+		record SourceHashCacheEntry(long LastWriteTimeTicks, long Length, IoHash Hash);
+
+		/// <summary>
+		/// Hashes each module's source files: root-relative paths and contents, so renaming or moving a file changes the hash too
+		/// </summary>
+		/// <param name="moduleToFiles">Files to hash for each module</param>
+		/// <param name="cacheFile">File hashes from the previous run, so only changed files are read</param>
+		/// <returns>The hash of each module</returns>
+		static async Task<Dictionary<string, IoHash>> ComputeModuleSourceHashesAsync(Dictionary<string, List<FileReference>> moduleToFiles, FileReference cacheFile)
+		{
+			Dictionary<string, SourceHashCacheEntry> previousCache = [];
+			if (FileReference.Exists(cacheFile))
+			{
+				try
+				{
+					previousCache = JsonSerializer.Deserialize<Dictionary<string, SourceHashCacheEntry>>(await FileReference.ReadAllBytesAsync(cacheFile)) ?? [];
+				}
+				catch (JsonException)
+				{
+					previousCache = [];
+				}
+			}
+
+			ConcurrentDictionary<string, SourceHashCacheEntry> cache = new();
+			await Parallel.ForEachAsync(moduleToFiles.Values.SelectMany(x => x), async (file, cancellationToken) =>
+			{
+				FileInfo fileInfo = file.ToFileInfo();
+				if (!fileInfo.Exists && !OperatingSystem.IsWindows())
+				{
+					// UBT's file cache matches paths case-insensitively, so after a case-only rename it can still pass the old casing, which a
+					// case-sensitive file system doesn't find
+					fileInfo = FindFileIgnoringCase(fileInfo) ?? fileInfo;
+				}
+				if (!fileInfo.Exists)
+				{
+					return;
+				}
+
+				if (!previousCache.TryGetValue(file.FullName, out SourceHashCacheEntry? entry) || entry.LastWriteTimeTicks != fileInfo.LastWriteTimeUtc.Ticks || entry.Length != fileInfo.Length)
+				{
+					entry = new(fileInfo.LastWriteTimeUtc.Ticks, fileInfo.Length, IoHash.Compute(await File.ReadAllBytesAsync(fileInfo.FullName, cancellationToken)));
+				}
+				cache[file.FullName] = entry;
+			});
+
+			Dictionary<string, IoHash> moduleSourceHashes = moduleToFiles.ToDictionary(x => x.Key, x => CombineSourceFileHashes(x.Value, cache));
+
+			// Unchanged entries are the same instances as the previous cache's, so this only finds files that were rehashed, added or removed
+			if (cache.Count != previousCache.Count || cache.Any(x => !previousCache.TryGetValue(x.Key, out SourceHashCacheEntry? previousEntry) || previousEntry != x.Value))
+			{
+				await FileReference.WriteAllBytesAsync(cacheFile, JsonSerializer.SerializeToUtf8Bytes(cache));
+			}
+			return moduleSourceHashes;
+		}
+
+		/// <summary>
+		/// Combines the hashes of a module's source files with their root-relative paths, in path order so the result doesn't depend on
+		/// the order the files were hashed in. The paths are uppercased, since UBT matches paths case-insensitively and can pass a file's
+		/// old casing after a case-only rename; the original path only breaks ties.
+		/// </summary>
+		/// <param name="files">The module's files</param>
+		/// <param name="fileHashes">Hash of each file that exists, by full path</param>
+		/// <returns>The module's hash</returns>
+		static IoHash CombineSourceFileHashes(List<FileReference> files, ConcurrentDictionary<string, SourceHashCacheEntry> fileHashes)
+		{
+			using Blake3.Hasher hasher = Blake3.Hasher.New();
+			Span<byte> fileHash = stackalloc byte[IoHash.NumBytes];
+			byte[] relativePathBytes = new byte[256];
+			IEnumerable<(string, FileReference)> orderedFiles = files
+				.Select(x => (x.MakeRelativeTo(Unreal.RootDirectory).Replace('\\', '/').ToUpperInvariant(), x))
+				.OrderBy(x => x.Item1, StringComparer.Ordinal)
+				.ThenBy(x => x.Item2.FullName, StringComparer.Ordinal);
+			foreach ((string relativePath, FileReference file) in orderedFiles)
+			{
+				if (fileHashes.TryGetValue(file.FullName, out SourceHashCacheEntry? entry))
+				{
+					// Null terminated, so a path can't run into the hash that follows it
+					int length = Encoding.UTF8.GetByteCount(relativePath) + 1;
+					if (relativePathBytes.Length < length)
+					{
+						relativePathBytes = new byte[length * 2];
+					}
+					Encoding.UTF8.GetBytes(relativePath, relativePathBytes);
+					relativePathBytes[length - 1] = 0;
+					hasher.Update(relativePathBytes.AsSpan(0, length));
+
+					entry.Hash.CopyTo(fileHash);
+					hasher.Update<byte>(fileHash);
+				}
+			}
+			return IoHash.FromBlake3(hasher);
+		}
+
+		/// <summary>
+		/// Finds a file whose name matches another's ignoring case, in the same directory
+		/// </summary>
+		/// <param name="fileInfo">The file to match</param>
+		/// <returns>The matching file, or null if there is none</returns>
+		static FileInfo? FindFileIgnoringCase(FileInfo fileInfo)
+		{
+			DirectoryInfo? directory = fileInfo.Directory;
+			return directory != null && directory.Exists ? directory.EnumerateFiles().FirstOrDefault(x => String.Equals(x.Name, fileInfo.Name, StringComparison.OrdinalIgnoreCase)) : null;
 		}
 
 		/// <summary>
@@ -362,6 +509,10 @@ namespace UnrealBuildTool
 					continue;
 				}
 				targetManifest.ModuleNameToFileName.Add(modulePair.Key, modulePair.Value);
+				if (sourceManifest.ModuleSourceHashes.TryGetValue(modulePair.Key, out IoHash sourceHash))
+				{
+					targetManifest.ModuleSourceHashes[modulePair.Key] = sourceHash;
+				}
 			}
 		}
 	}

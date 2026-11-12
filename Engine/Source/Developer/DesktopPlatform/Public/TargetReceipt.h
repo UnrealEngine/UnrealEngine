@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformMisc.h"
+#include "IO/IoHash.h"
 #include "Misc/Optional.h"
 #include "Modules/BuildVersion.h"
 
@@ -113,6 +114,9 @@ struct FTargetReceipt
 
 	/** Additional build properties passed through from the module rules */
 	TArray<FReceiptProperty> AdditionalProperties;
+
+	/** A hash of each listed module's source files, for targets that write them (TargetRules.bWriteModuleSourceHashes, ModuleSourceHashTargets) */
+	TMap<FString, FIoHash> ModuleSourceHashes;
 
 	/**
 	 * Read a target receipt from disk

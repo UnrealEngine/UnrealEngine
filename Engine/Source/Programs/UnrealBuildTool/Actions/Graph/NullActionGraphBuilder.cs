@@ -66,6 +66,11 @@ internal sealed class NullActionGraphBuilder : IActionGraphBuilder
 	}
 
 	/// <inheritdoc/>
+	public void AddSourceHashScan(DirectoryItem[] moduleDirectories, bool includeTestFiles, Dictionary<DirectoryItem, FileItem[]> directoryToSourceHashFiles)
+	{
+	}
+
+	/// <inheritdoc/>
 	public void AddHeaderFiles(FileItem[] headerFiles)
 	{
 	}

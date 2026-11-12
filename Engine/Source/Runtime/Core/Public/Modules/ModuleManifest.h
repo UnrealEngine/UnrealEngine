@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "IO/IoHash.h"
 #include "Modules/BuildVersion.h"
 
 /**
@@ -20,6 +21,8 @@ public:
 	FString CompilerVersion;
 	TMap<FString, FString> ModuleNameToFileName;
 	TMap<FString, TArray<FString>> LibraryDependencies;
+	/** A hash of each listed module's source files, for targets that write them (TargetRules.bWriteModuleSourceHashes, ModuleSourceHashTargets) */
+	TMap<FString, FIoHash> ModuleSourceHashes;
 
 	/**
 	 * Default constructor 

@@ -54,6 +54,12 @@ class ForwardingActionGraphBuilder : IActionGraphBuilder
 	}
 
 	/// <inheritdoc/>
+	public virtual void AddSourceHashScan(DirectoryItem[] moduleDirectories, bool includeTestFiles, Dictionary<DirectoryItem, FileItem[]> directoryToSourceHashFiles)
+	{
+		_inner.AddSourceHashScan(moduleDirectories, includeTestFiles, directoryToSourceHashFiles);
+	}
+
+	/// <inheritdoc/>
 	public virtual void AddHeaderFiles(FileItem[] headerFiles)
 	{
 		_inner.AddHeaderFiles(headerFiles);

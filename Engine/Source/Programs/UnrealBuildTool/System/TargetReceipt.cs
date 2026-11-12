@@ -356,6 +356,12 @@ namespace UnrealBuildTool
 		/// Additional build properties passed through from the module rules
 		/// </summary>
 		public List<ReceiptProperty> AdditionalProperties { get; set; } = [];
+
+		/// <summary>
+		/// A hash of each module's source files, for modules selected by TargetRules.bWriteModuleSourceHashes and
+		/// TargetRules.ModuleSourceHashTargets
+		/// </summary>
+		public Dictionary<string, IoHash> ModuleSourceHashes { get; set; } = [];
 #pragma warning restore CA2227
 
 		/// <summary>
@@ -755,6 +761,20 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// Read the module source hashes
+			JsonObject? moduleSourceHashesObject;
+			if (rawObject.TryGetObjectField("ModuleSourceHashes", out moduleSourceHashesObject))
+			{
+				foreach (string moduleName in moduleSourceHashesObject.KeyNames)
+				{
+					// A malformed entry only loses that module's hash, rather than the rest of the receipt
+					if (moduleSourceHashesObject.TryGetStringField(moduleName, out string? sourceHashString) && IoHash.TryParse(sourceHashString, out IoHash sourceHash))
+					{
+						receipt.ModuleSourceHashes[moduleName] = sourceHash;
+					}
+				}
+			}
+
 			return receipt;
 		}
 
@@ -902,6 +922,16 @@ namespace UnrealBuildTool
 						writer.WriteObjectEnd();
 					}
 					writer.WriteArrayEnd();
+				}
+
+				if (ModuleSourceHashes.Count > 0)
+				{
+					writer.WriteObjectStart("ModuleSourceHashes");
+					foreach (KeyValuePair<string, IoHash> moduleSourceHash in ModuleSourceHashes.OrderBy(x => x.Key, StringComparer.Ordinal))
+					{
+						writer.WriteValue(moduleSourceHash.Key, moduleSourceHash.Value.ToString());
+					}
+					writer.WriteObjectEnd();
 				}
 
 				writer.WriteObjectEnd();
