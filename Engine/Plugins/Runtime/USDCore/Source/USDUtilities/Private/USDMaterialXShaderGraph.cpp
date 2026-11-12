@@ -264,6 +264,10 @@ bool FUsdMaterialXShaderGraph::ComputeShaderGraph(mx::NodePtr Node, const pxr::U
 		TGuardValue<bool> GuardInput(bTangentSpaceInput, bTangentSpaceInput || IsTangentSpaceInput(UsdInput));
 
 		mx::InputPtr Input = GetInput(Node, UsdInput);
+		if (!Input)
+		{
+			continue;
+		}
 
 		bool bHasValue = true;
 		TUsdStore<pxr::UsdShadeInput::SourceInfoVector> ConnectedSources = UsdInput.GetConnectedSources();
@@ -472,11 +476,11 @@ bool FUsdMaterialXShaderGraph::SetInterfaceName(mx::InputPtr Input, const pxr::U
 	return bIsSet;
 }
 
-mx::NodePtr FUsdMaterialXShaderGraph::GetNode(const pxr::UsdShadeConnectionSourceInfo& Source, mx::GraphElementPtr Graph, bool& bIsNodeAlreadyExist)
+mx::NodePtr FUsdMaterialXShaderGraph::GetNode(const pxr::UsdShadeConnectionSourceInfo& Source, mx::GraphElementPtr Graph, bool& bOutDoesNodeAlreadyExist)
 {
 	bool bIsGeomPropValue;
-	bIsNodeAlreadyExist = true;
-	mx::NodeDefPtr NodeDef = GetNodeDef(Source, bIsGeomPropValue);
+	bOutDoesNodeAlreadyExist = true;
+	mx::NodeDefPtr NodeDef = GetNodeDef(Source, Graph, bIsGeomPropValue);
 
 	if (!NodeDef)
 	{
@@ -503,7 +507,7 @@ mx::NodePtr FUsdMaterialXShaderGraph::GetNode(const pxr::UsdShadeConnectionSourc
 			pxr::UsdShadeShader{ Source.source.GetPrim() }.GetInput(pxr::TfToken{ "geomprop" }).Get<std::string>(&(*GeomPropName));
 			ConnectedNode->setAttribute("UE:GeomPropName", *GeomPropName);
 		}
-		bIsNodeAlreadyExist = false;
+		bOutDoesNodeAlreadyExist = false;
 	}
 
 	return ConnectedNode;
@@ -514,9 +518,11 @@ mx::InputPtr FUsdMaterialXShaderGraph::GetInput(mx::NodePtr Node, const pxr::Usd
 	std::string InputName = UsdInput.GetBaseName().GetString();
 	std::string InputType = UsdInput.GetTypeName().GetAsToken().GetString();
 
-	bool bMatch = GetMatchingType(InputName, InputType);
+	GetMatchingType(InputName, InputType);
 
-	if (!bMatch && InputName == "geomprop")
+	// We only replace the geomprop input if the geompropvalue node has been converted,
+	// otherwise it's a vector2 intended to be a texcoord that will be dealt with by the MaterialX Translator
+	if (InputName == "geomprop" && Node->getCategory() != "geompropvalue")
 	{
 		if (Node->getCategory() == "geomcolor")
 		{
@@ -535,10 +541,10 @@ mx::InputPtr FUsdMaterialXShaderGraph::GetInput(mx::NodePtr Node, const pxr::Usd
 			// node is meant to consume. Same "UE:GeomPropName" key the <sparse_volume> path uses
 			Node->setAttribute("UE:GeomPropName", *Value);
 			if (!GeomPropValueNames.FindByPredicate(
-					[&Value](const FGeomProp& Other)
-					{
-						return Other.Name == Value->c_str();
-					}
+				[&Value](const FGeomProp& Other)
+				{
+					return Other.Name == Value->c_str();
+				}
 				))
 			{
 				// we only set the the input as being in Tangent Space if also its type is a vec3
@@ -554,6 +560,20 @@ mx::InputPtr FUsdMaterialXShaderGraph::GetInput(mx::NodePtr Node, const pxr::Usd
 			{
 				InputType = Input->getType();
 			}
+		}
+	}
+
+	// check if the input exist in the nodedef, otherwise invalidate the input but keep the rest of graph 
+	if (mx::NodeDefPtr NodeDef = Node->getNodeDef())
+	{
+		if (!NodeDef->getActiveInput(InputName))
+		{
+			USD_LOG_ERROR(
+				TEXT("<%s> input doesn't exist in <%s> nodedef"),
+				*UsdToUnreal::ConvertString(InputName),
+				*UsdToUnreal::ConvertString(NodeDef->getName().c_str())
+			);
+			return nullptr;
 		}
 	}
 
@@ -580,7 +600,7 @@ mx::InputPtr FUsdMaterialXShaderGraph::GetInput(mx::NodePtr Node, const pxr::Usd
 	return Input;
 }
 
-mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectionSourceInfo& Source, bool& bIsGeomPropValue)
+mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectionSourceInfo& Source, mx::GraphElementPtr Graph, bool& bOutIsGeomPropValue)
 {
 	pxr::UsdShadeShader UsdConnectedShader{ Source.source.GetPrim() };
 
@@ -592,53 +612,99 @@ mx::NodeDefPtr FUsdMaterialXShaderGraph::GetNodeDef(const pxr::UsdShadeConnectio
 	pxr::TfToken NodeDefTokenId;
 	UsdConnectedShader.GetShaderId(&NodeDefTokenId);
 
+	bool bReplaceGeomPropValue = true;
 	std::string NodeDefString = NodeDefTokenId.GetString();
-	bIsGeomPropValue = false;
-	if (std::size_t Pos = NodeDefString.find("geompropvalue"); Pos != std::string::npos)
+	if (NodeDefString == "ND_geompropvalue_vector2")
 	{
-		// we convert a geomprop either to an image or a geomcolor in case if the name is displayColor
-		std::string NodeName = "image";
-		if (IsGeomColor(UsdConnectedShader))
+		if (pxr::UsdShadeInput InputGeomProp = UsdConnectedShader.GetInput(pxr::TfToken{ "geomprop" }))
 		{
-			NodeName = "geomcolor";
-		}
-		else
-		{
-			if (bConvertGeomPropValueToSparseVolume)
+			TUsdStore<std::string> Value;
+			if (InputGeomProp.Get<std::string>(&Value.Get()) &&
+				*Value == "st")
 			{
-				// we convert the geompropvalue to a sparse_volume node
-				// at this point we can only assume that the output is attached to the 'Attributes A' of the SparseVolumeTexture
-				NodeName = "sparse_volume_A";
+				bReplaceGeomPropValue = false;
+			}
+			else // look if the interfacename has the value 'st'
+			{
+				TUsdStore<pxr::UsdShadeInput::SourceInfoVector> GeomPropSources = InputGeomProp.GetConnectedSources();
+				for (const pxr::UsdShadeConnectionSourceInfo& GeomPropSource : GeomPropSources.Get())
+				{
+					const std::string& GeomPropSourceName = GeomPropSource.sourceName.GetString();
+
+					if (auto It = InterfaceNames.find(Graph); It != InterfaceNames.end())
+					{
+						if (It->second.find(GeomPropSourceName) != It->second.end())
+						{
+							mx::InputPtr InterfaceInput =  It->first->getInput(GeomPropSourceName);
+							if (InterfaceInput->getValueString() == "st")
+							{
+								bReplaceGeomPropValue = false;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	bOutIsGeomPropValue = false;
+	auto ReplaceGeomPropValue = [&]()
+	{
+		if (std::size_t Pos = NodeDefString.find("geompropvalue"); Pos != std::string::npos)
+		{
+			// we convert a geomprop either to an image or a geomcolor in case if the name is displayColor
+			std::string NodeName = "image";
+			if (IsGeomColor(UsdConnectedShader))
+			{
+				NodeName = "geomcolor";
 			}
 			else
 			{
-				bIsGeomPropValue = true;
-			}
-			// we replace the nodedef of a <geompropvalue> by either an <image> or a <sparse_volume> 
-			// e.g: ND_geompropvalue_vector3
-			//		ND_image_vector3
-			// or   ND_sparse_volume_A_vector3
-			// for integers/bool let's just convert them to float
+				if (bConvertGeomPropValueToSparseVolume)
+				{
+					// we convert the geompropvalue to a sparse_volume node
+					// at this point we can only assume that the output is attached to the 'Attributes A' of the SparseVolumeTexture
+					NodeName = "sparse_volume_A";
+				}
+				else
+				{
+					bOutIsGeomPropValue = true;
+				}
+				// we replace the nodedef of a <geompropvalue> by either an <image> or a <sparse_volume> 
+				// e.g: ND_geompropvalue_vector3
+				//		ND_image_vector3
+				// or   ND_sparse_volume_A_vector3
+				// for integers/bool let's just convert them to float
 
-			if (std::size_t pos = NodeDefString.rfind("integer"); pos != std::string::npos)
-			{
-				NodeDefString.replace(pos, sizeof("integer") - 1, "float");
+				if (std::size_t pos = NodeDefString.rfind("integer"); pos != std::string::npos)
+				{
+					NodeDefString.replace(pos, sizeof("integer") - 1, "float");
+				}
+				else if (pos = NodeDefString.rfind("boolean"); pos != std::string::npos)
+				{
+					NodeDefString.replace(pos, sizeof("boolean") - 1, "float");
+				}
+				else if (pos = NodeDefString.rfind("string"); pos != std::string::npos)
+				{
+					USD_LOG_WARNING(
+						TEXT("'%s': '%s' are not supported"),
+						*UsdToUnreal::ConvertString(Source.source.GetPrim().GetName()),
+						*UsdToUnreal::ConvertString(NodeDefString)
+					);
+					return false;
+				}
 			}
-			else if (pos = NodeDefString.rfind("boolean"); pos != std::string::npos)
-			{
-				NodeDefString.replace(pos, sizeof("boolean") - 1, "float");
-			}
-			else if (pos = NodeDefString.rfind("string"); pos != std::string::npos)
-			{
-				USD_LOG_WARNING(
-					TEXT("'%s': '%s' are not supported"),
-					*UsdToUnreal::ConvertString(Source.source.GetPrim().GetName()),
-					*UsdToUnreal::ConvertString(NodeDefString)
-				);
-				return nullptr;
-			}
+			NodeDefString.replace(Pos, sizeof("geompropvalue") - 1, NodeName);
 		}
-		NodeDefString.replace(Pos, sizeof("geompropvalue") - 1, NodeName);
+		return true;
+	};
+
+	if (bReplaceGeomPropValue)
+	{
+		if (!ReplaceGeomPropValue())
+		{
+			return nullptr;
+		}
 	}
 
 	mx::NodeDefPtr NodeDef = Document->getNodeDef(NodeDefString);
@@ -706,23 +772,23 @@ mx::NodeGraphPtr FUsdMaterialXShaderGraph::GetNodeGraph(const pxr::UsdShadeConne
 
 bool FUsdMaterialXShaderGraph::GetMatchingType(const std::string& Name, std::string& InOutType)
 {
-	bool bMatch = false;
-
-	if (MaterialXTypes.find(InOutType) == MaterialXTypes.end())
+	if (MaterialXTypes.find(InOutType) != MaterialXTypes.end())
 	{
-		if (auto It = UsdToMaterialXTypes.find(InOutType); It != UsdToMaterialXTypes.end())
-		{
-			InOutType = It->second;
-			bMatch = true;
-		}
-		else if (Name == "file")	 // we're dealing with a texture, USD calls the type "asset" for the input
-		{
-			InOutType = "filename";
-			bMatch = true;
-		}
+		return true;
 	}
 
-	return bMatch;
+	if (auto It = UsdToMaterialXTypes.find(InOutType); It != UsdToMaterialXTypes.end())
+	{
+		InOutType = It->second;
+		return true;
+	}
+	else if (Name == "file") // we're dealing with a texture, USD calls the type "asset" for the input
+	{
+		InOutType = "filename";
+		return true;
+	}
+
+	return false;
 }
 
 bool FUsdMaterialXShaderGraph::IsTangentSpaceInput(const pxr::UsdShadeInput& UsdInput) const

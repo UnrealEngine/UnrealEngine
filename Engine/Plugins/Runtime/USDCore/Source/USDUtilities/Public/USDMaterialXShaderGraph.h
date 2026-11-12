@@ -73,14 +73,14 @@ private:
 	 * Get the MaterialX node from a UsdShadeConnectionSourceInfo
 	 * @param Source - upstream source in the Shader Graph, usually the connected node to an input
 	 * @param Graph - either the Document or a nodegraph
-	 * @param bIsNodeAlreadyExist - return true if the node was already present in the shader graph, false otherwise
+	 * @param bOutDoesNodeAlreadyExist - return true if the node was already present in the shader graph, false otherwise
 	 * @return The corresponding MaterialX node in the shader graph, if it doesn't exist it creates one
 	 */
-	MaterialX::NodePtr GetNode(const pxr::UsdShadeConnectionSourceInfo& Source, MaterialX::GraphElementPtr Graph, bool& bIsNodeAlreadyExist);
+	MaterialX::NodePtr GetNode(const pxr::UsdShadeConnectionSourceInfo& Source, MaterialX::GraphElementPtr Graph, bool& bOutDoesNodeAlreadyExist);
 
 	MaterialX::InputPtr GetInput(MaterialX::NodePtr Node, const pxr::UsdShadeInput& UsdInput);
 
-	MaterialX::NodeDefPtr GetNodeDef(const pxr::UsdShadeConnectionSourceInfo& Source, bool& bIsGeomPropValue);
+	MaterialX::NodeDefPtr GetNodeDef(const pxr::UsdShadeConnectionSourceInfo& Source, MaterialX::GraphElementPtr Graph, bool& bOutIsGeomPropValue);
 
 	MaterialX::NodeGraphPtr GetNodeGraph(const pxr::UsdShadeConnectionSourceInfo& Source, MaterialX::GraphElementPtr Graph);
 	/**
