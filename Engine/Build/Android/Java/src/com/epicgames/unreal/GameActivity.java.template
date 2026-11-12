@@ -8360,6 +8360,38 @@ Trace.endSection();
 				DisplayMetrics metrics = GetDefaultDisplayMetrics();
 				return ExtractFieldsToKVString(metrics, ";", false);
 			}
+			case "unreal.displaymetrics.logical":
+			{
+				// Window pixels, pixels per dp as apps lay out now (density follows the user's Display size setting), and pixels
+				// per dp at the device's default Display size (density rescaled from densityDpi to DENSITY_DEVICE_STABLE)
+				DisplayMetrics metrics = GetDefaultDisplayMetrics();
+				if (metrics.densityDpi <= 0)
+				{
+					return "";
+				}
+
+				// The activity's window, which is smaller than the display in split-screen and freeform windows. Large screens can
+				// put the app in those even when it isn't resizeable. Before API 30 the window is assumed to fill the display.
+				int windowWidth;
+				int windowHeight;
+				if (ANDROID_BUILD_VERSION >= 30)
+				{
+					android.graphics.Rect windowBounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+					windowWidth = windowBounds.width();
+					windowHeight = windowBounds.height();
+				}
+				else
+				{
+					android.graphics.Point realSize = new android.graphics.Point();
+					getWindowManager().getDefaultDisplay().getRealSize(realSize);
+					windowWidth = realSize.x;
+					windowHeight = realSize.y;
+				}
+				float stableDensity = metrics.density * DisplayMetrics.DENSITY_DEVICE_STABLE / metrics.densityDpi;
+
+				// Float.toString always writes ASCII digits and '.', whatever the locale, so the C++ side can parse it
+				return windowWidth + "," + windowHeight + "," + Float.toString(metrics.density) + "," + Float.toString(stableDensity);
+			}
 			case "unreal.display":
 			{
 				Display displayobj = GetDefaultDisplay();

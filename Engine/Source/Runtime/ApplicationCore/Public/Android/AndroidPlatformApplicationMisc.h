@@ -23,6 +23,7 @@ struct FAndroidApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void ClipboardPaste(class FString& Dest);
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& OutScreenDensity);
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
+	static APPLICATIONCORE_API bool GetLogicalWindowSize(bool bIncludeUserZoom, FVector2f& OutLogicalSize);
 	static APPLICATIONCORE_API void EnableMotionData(bool bEnable);
 
 	static EScreenPhysicalAccuracy GetNativePhysicalScreenDensity(int32& OutScreenDensity);

@@ -238,6 +238,11 @@ namespace
 	FMemory::Memzero(AllTouches, sizeof(AllTouches));
 	[self setAutoresizingMask: UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
 	bIsInitialized = false;
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	// Seed the cached size before the game thread can see this view; layoutSubviews keeps it current
+	FPlatformApplicationMisc::CacheViewSizeInPoints(FVector2f((float)self.bounds.size.width, (float)self.bounds.size.height));
+#endif
 	
 	[self InitKeyboard];
 	
@@ -413,6 +418,13 @@ namespace
 - (void)layoutSubviews
 {
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	// UIKit runs this on the UI thread after every bounds change, including Split View and Stage Manager resizes. The resolution
+	// CVar callbacks also call it from the game thread through forceLayoutSubviews, which never changes the bounds.
+	if ([NSThread isMainThread])
+	{
+		FPlatformApplicationMisc::CacheViewSizeInPoints(FVector2f((float)self.bounds.size.width, (float)self.bounds.size.height));
+	}
+
 	// IOSApplication::OrientationChange calls into Slate which issues rendering commands
 	if(![IOSAppDelegate GetDelegate].bIsSuspended)
 	{

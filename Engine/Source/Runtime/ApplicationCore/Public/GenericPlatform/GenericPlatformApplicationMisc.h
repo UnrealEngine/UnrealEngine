@@ -343,6 +343,27 @@ struct FGenericPlatformApplicationMisc
 	static void ComputePhysicalScreenData();
 
 	/**
+	 * Gets the size of the area the application renders into, in the logical units the platform's own UI toolkit lays out in
+	 * (iOS points, Android density-independent pixels): the app's window, or on iOS the engine's view, which fills the window
+	 * except in embedded apps, where the host sizes it. It follows windows smaller than the screen: Android split-screen and
+	 * freeform windows, iPad Split View and Stage Manager. Android reads it live, so it follows a foldable switching between
+	 * screens; iOS caches it on the UI thread when the view is created and at each layout. The orientation can lag a rotation,
+	 * so compare sides by length.
+	 *
+	 * @param bIncludeUserZoom	Whether the user's display zoom setting (iOS Display Zoom and More Space, Android Display size)
+	 *							changes the result, as it does for native apps. False gives the device's default size, except on
+	 *							zoomed iPhones with downsampling panels, where iOS exposes no unzoomed scale.
+	 * @param OutLogicalSize	Receives the logical size, or zero when the platform has no logical units.
+	 * @return Whether a logical size was obtained. Always false on desktop and console platforms, which have no logical units;
+	 *			on iOS also false until the engine's view exists and has a size.
+	 */
+	static bool GetLogicalWindowSize(bool bIncludeUserZoom, FVector2f& OutLogicalSize)
+	{
+		OutLogicalSize = FVector2f::ZeroVector;
+		return false;
+	}
+
+	/**
 	 * If we know or can approximate the pixel density of the screen we will convert the incoming inches
 	 * to pixels on the device.  If the accuracy is unknown OutPixels will be set to 0.
 	 */

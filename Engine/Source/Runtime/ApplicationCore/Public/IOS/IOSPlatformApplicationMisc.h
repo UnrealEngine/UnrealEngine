@@ -34,6 +34,10 @@ struct FIOSPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 
 	static UE_API EScreenPhysicalAccuracy ComputePhysicalScreenDensity(int32& ScreenDensity);
 	static UE_API EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
+	static UE_API bool GetLogicalWindowSize(bool bIncludeUserZoom, FVector2f& OutLogicalSize);
+
+	/** Caches the main view's size in points for GetLogicalWindowSize. Call on the UI thread. */
+	static void CacheViewSizeInPoints(const FVector2f& ViewSizeInPoints);
 
     static UE_API bool RequiresVirtualKeyboard();
 

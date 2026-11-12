@@ -273,6 +273,42 @@ EScreenPhysicalAccuracy FAndroidApplicationMisc::ComputePhysicalScreenDimensions
 	return Accuracy;
 }
 
+bool FAndroidApplicationMisc::GetLogicalWindowSize(bool bIncludeUserZoom, FVector2f& OutLogicalSize)
+{
+	OutLogicalSize = FVector2f::ZeroVector;
+#if USE_ANDROID_JNI
+	// "windowWidth,windowHeight,density,stableDensity": window pixels, then pixels per dp now and at the default Display size
+	extern FString AndroidThunkCpp_GetMetaDataString(const FString& Key);
+	const FString MetricsString = AndroidThunkCpp_GetMetaDataString(TEXT("unreal.displaymetrics.logical"));
+	TArray<FString> MetricsValues;
+	MetricsString.ParseIntoArray(MetricsValues, TEXT(","));
+	if (MetricsValues.Num() != 4)
+	{
+		return false;
+	}
+
+	float WindowWidth = 0.0f;
+	float WindowHeight = 0.0f;
+	float Density = 0.0f;
+	float StableDensity = 0.0f;
+	LexFromString(WindowWidth, *MetricsValues[0]);
+	LexFromString(WindowHeight, *MetricsValues[1]);
+	LexFromString(Density, *MetricsValues[2]);
+	LexFromString(StableDensity, *MetricsValues[3]);
+
+	const float PixelsPerDp = bIncludeUserZoom ? Density : StableDensity;
+	if (!FMath::IsFinite(PixelsPerDp) || WindowWidth <= 0.0f || WindowHeight <= 0.0f || PixelsPerDp <= 0.0f)
+	{
+		return false;
+	}
+
+	OutLogicalSize = FVector2f(WindowWidth, WindowHeight) / PixelsPerDp;
+	return true;
+#else
+	return false;
+#endif
+}
+
 EScreenPhysicalAccuracy FAndroidApplicationMisc::GetNativePhysicalScreenDensity(int32& OutScreenDensity)
 {
 #if USE_ANDROID_JNI

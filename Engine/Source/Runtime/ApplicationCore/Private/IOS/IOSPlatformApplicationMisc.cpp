@@ -3,6 +3,7 @@
 #include "IOS/IOSPlatformApplicationMisc.h"
 
 #include "HAL/PlatformProcess.h"
+#include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 
 #include "IOS/IOSApplication.h"
@@ -14,6 +15,13 @@
 
 FIOSApplication* FIOSPlatformApplicationMisc::CachedApplication = nullptr;
 FGetGamePadGlyphDelegate FIOSPlatformApplicationMisc::GetGamePadGlyphDelegate;
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+// Written on the UI thread by CacheViewSizeInPoints, read on the game thread by GetLogicalWindowSize
+static FCriticalSection GViewSizeCriticalSection;
+static FVector2f GViewSizeInPoints = FVector2f::ZeroVector;
+static bool GbViewIsOnIPad = false;
+#endif
 
 static TAutoConsoleVariable<int32> CVarPhysicalScreenDensity(
 	TEXT("ios.PhysicalScreenDensity"),
@@ -364,6 +372,64 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 		OutScreenSize);
 
 	return Accuracy;
+#endif
+}
+
+bool FIOSPlatformApplicationMisc::GetLogicalWindowSize(bool bIncludeUserZoom, FVector2f& OutLogicalSize)
+{
+	OutLogicalSize = FVector2f::ZeroVector;
+#if PLATFORM_VISIONOS || PLATFORM_TVOS
+	// tvOS lays out in points too, but a TV is a console-class screen, which has no logical units in this API
+	return false;
+#else
+	FVector2f ViewSizeInPoints;
+	bool bIsIPad = false;
+	{
+		FScopeLock Lock(&GViewSizeCriticalSection);
+		ViewSizeInPoints = GViewSizeInPoints;
+		bIsIPad = GbViewIsOnIPad;
+	}
+
+	if (ViewSizeInPoints.X <= 0.0f || ViewSizeInPoints.Y <= 0.0f)
+	{
+		// No view yet, or its host has not sized it
+		return false;
+	}
+
+	// The scales are cached on the UI thread. NativeScale is the pixels per point in use, so it rises under Display Zoom
+	// and drops under iPad More Space; ScreenScale is the device's standard factor.
+	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+	const double NativeScale = AppDelegate.NativeScale;
+	const double ScreenScale = AppDelegate.ScreenScale;
+	if (NativeScale <= 0.0 || ScreenScale <= 0.0)
+	{
+		return false;
+	}
+
+	if (!bIncludeUserZoom)
+	{
+		// Rescale from the zoomed points to the default ones. iPads have no downsampling panels, so ScreenScale is their
+		// unzoomed factor. Downsampling iPhones (mini and Plus models) put NativeScale below ScreenScale when unzoomed, so the
+		// smaller of the two is the unzoomed factor on iPhone. A zoomed downsampling iPhone is the exception: iOS exposes no
+		// unzoomed scale there, so the size can still come out smaller than the default.
+		const double UnzoomedScale = bIsIPad ? ScreenScale : FMath::Min(ScreenScale, NativeScale);
+		ViewSizeInPoints *= (float)(NativeScale / UnzoomedScale);
+	}
+
+	OutLogicalSize = ViewSizeInPoints;
+	return true;
+#endif
+}
+
+void FIOSPlatformApplicationMisc::CacheViewSizeInPoints(const FVector2f& ViewSizeInPoints)
+{
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	check([NSThread isMainThread]);
+	const bool bIsIPad = [[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPad;
+
+	FScopeLock Lock(&GViewSizeCriticalSection);
+	GViewSizeInPoints = ViewSizeInPoints;
+	GbViewIsOnIPad = bIsIPad;
 #endif
 }
 
