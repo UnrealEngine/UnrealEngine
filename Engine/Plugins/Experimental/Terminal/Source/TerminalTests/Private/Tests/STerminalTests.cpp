@@ -13,6 +13,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Input/HittestGrid.h"
 #include "Misc/App.h"
+#include "Misc/Guid.h"
 #include "Rendering/DrawElements.h"
 #include "Types/PaintArgs.h"
 #include "Widgets/Layout/SScrollBar.h"
@@ -46,6 +47,43 @@ static FKeyEvent MakeCopyPasteKeyEvent(FKey Key)
 #else
 	return MakeKeyEvent(Key, /*bShift*/ false, /*bCtrl*/ true);
 #endif
+}
+
+/** Saves the host clipboard on construction and puts it back on destruction, so running this suite
+ *  locally does not leave the developer's clipboard holding test fixtures. */
+class FSTerminalScopedClipboard
+{
+public:
+	FSTerminalScopedClipboard()
+	{
+		FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+	}
+
+	~FSTerminalScopedClipboard()
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+	}
+
+	FSTerminalScopedClipboard(const FSTerminalScopedClipboard&) = delete;
+	FSTerminalScopedClipboard& operator=(const FSTerminalScopedClipboard&) = delete;
+
+private:
+	FString SavedClipboard;
+};
+
+/** Probe the OS clipboard with a unique marker. An automation host with no clipboard owner accepts
+ *  a copy and returns nothing on the paste, which makes a round-trip assertion untestable rather
+ *  than failing; callers gate on this so the absence of a clipboard is not reported as a defect in
+ *  the widget. Call before the code under test writes its own value. */
+static bool IsClipboardRoundTripAvailable()
+{
+	const FString Probe = FGuid::NewGuid().ToString();
+	FPlatformApplicationMisc::ClipboardCopy(*Probe);
+
+	FString Readback;
+	FPlatformApplicationMisc::ClipboardPaste(Readback);
+
+	return Readback == Probe;
 }
 
 /** Minimal recording ITerminalSession implementation for widget-level tests. */
@@ -91,9 +129,9 @@ public:
 static const TSet<FKey> EmptyPressedButtons;
 
 /** Synthesize a mouse button event at a local pixel position. */
-static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false)
+static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
 {
-	FModifierKeysState Modifiers(bShift, bShift, false, false, false, false, false, false, false);
+	FModifierKeysState Modifiers(bShift, bShift, false, false, bAlt, false, false, false, false);
 	return FPointerEvent(
 		0,
 		ScreenPosition,
@@ -473,6 +511,147 @@ void FSTerminalSpec::Define()
 		});
 	});
 
+	Describe("Rectangular Selection", [this]()
+	{
+		It("should select the same column range on each row", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->SelectionAnchor = FIntPoint(1, 0);
+			Terminal->SelectionActive = FIntPoint(3, 2);
+			Terminal->bHasSelection = true;
+			Terminal->bRectangularSelection = true;
+
+			TestFalse(TEXT("cell before rectangle"), Terminal->IsCellSelected(1, 0));
+			TestTrue(TEXT("cell in rectangle"), Terminal->IsCellSelected(1, 2));
+			TestFalse(TEXT("cell after rectangle"), Terminal->IsCellSelected(1, 4));
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
+		});
+
+		It("should normalize a reverse drag", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->SelectionAnchor = FIntPoint(3, 2);
+			Terminal->SelectionActive = FIntPoint(1, 0);
+			Terminal->bHasSelection = true;
+			Terminal->bRectangularSelection = true;
+
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
+		});
+
+		It("should clear rectangular mode after Alt+click", [this]()
+		{
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestFalse(TEXT("rectangular selection"), Terminal->bRectangularSelection);
+		});
+
+		It("should suppress mouse tracking for Alt+double-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+		});
+
+		It("should preserve mouse tracking for Alt+right-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::RightMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::RightMouseButton, false, true));
+
+			const TArray<uint8> Expected = { 0x1B, '[', 'M', 34, 33, 33, 0x1B, '[', 'M', 35, 33, 33 };
+			TestEqual(TEXT("mouse tracking bytes"), FakeSession->WrittenBytes, Expected);
+		});
+
+		It("should keep local selection active after a tracked right-click", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(2.5f * Terminal->CellWidth, 1.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(EndPosition, EKeys::RightMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::RightMouseButton, false, true));
+
+			TestTrue(TEXT("selection remains active"), Terminal->bSelecting);
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			TestFalse(TEXT("selection completes on left release"), Terminal->bSelecting);
+		});
+
+		It("should complete local selection when mouse tracking starts during the drag", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(2.5f * Terminal->CellWidth, 1.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition));
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition));
+
+			TestFalse(TEXT("selection completes"), Terminal->bSelecting);
+			TestTrue(TEXT("selection remains available"), Terminal->bHasSelection);
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+		});
+
+		It("should suppress a tracked release after focus loss", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnFocusLost(FFocusEvent());
+			TestTrue(TEXT("local mouse ownership retained"), Terminal->bLocalSelectionOwnsMouse);
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+
+			TestEqual(TEXT("no mouse tracking bytes"), FakeSession->WrittenBytes.Num(), 0);
+			TestFalse(TEXT("local mouse ownership cleared"), Terminal->bLocalSelectionOwnsMouse);
+		});
+
+		It("should restore mouse tracking after capture loss", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D Position(0.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(Position, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseCaptureLost(FCaptureLostEvent());
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(Position));
+
+			TestFalse(TEXT("local mouse ownership cleared"), Terminal->bLocalSelectionOwnsMouse);
+			TestFalse(TEXT("selection cancelled"), Terminal->bSelecting);
+			TestTrue(TEXT("mouse tracking resumed"), FakeSession->WrittenBytes.Num() > 0);
+		});
+	});
+
 	Describe("ClearSelection", [this]()
 	{
 		It("should reset all selection state", [this]()
@@ -481,12 +660,14 @@ void FSTerminalSpec::Define()
 			Terminal->SelectionActive = FIntPoint(3, 4);
 			Terminal->bHasSelection = true;
 			Terminal->bSelecting = true;
+			Terminal->bRectangularSelection = true;
 			Terminal->SelectionAutoScrollDirection = 3;
 
 			Terminal->ClearSelection();
 
 			TestFalse(TEXT("bHasSelection"), Terminal->bHasSelection);
 			TestFalse(TEXT("bSelecting"), Terminal->bSelecting);
+			TestFalse(TEXT("bRectangularSelection"), Terminal->bRectangularSelection);
 			TestEqual(TEXT("auto-scroll cleared"), Terminal->SelectionAutoScrollDirection, 0);
 			TestEqual(TEXT("anchor reset"), Terminal->SelectionAnchor, FIntPoint(-1, -1));
 			TestEqual(TEXT("active reset"), Terminal->SelectionActive, FIntPoint(-1, -1));
@@ -606,6 +787,23 @@ void FSTerminalSpec::Define()
 
 			TestTrue(TEXT("has selection"), Terminal->bHasSelection);
 			TestTrue(TEXT("spans multiple rows"), Terminal->SelectionAnchor.Y != Terminal->SelectionActive.Y);
+		});
+
+		It("should start rectangular selection with Alt+drag", [this]()
+		{
+			WriteText(TEXT("ABCDE\r\nFGHIJ\r\nKLMNO"));
+			Terminal->Parser.MouseTrackingMode = FVTParser::EMouseTrackingMode::Any;
+			const FGeometry Geometry = MakeGeometry();
+			const FVector2D StartPosition(1.5f * Terminal->CellWidth, 0.5f * Terminal->CellHeight);
+			const FVector2D EndPosition(3.5f * Terminal->CellWidth, 2.5f * Terminal->CellHeight);
+
+			Terminal->OnMouseButtonDown(Geometry, MakeMouseEvent(StartPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseMove(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+			Terminal->OnMouseButtonUp(Geometry, MakeMouseEvent(EndPosition, EKeys::LeftMouseButton, false, true));
+
+			TestTrue(TEXT("rectangular selection"), Terminal->bRectangularSelection);
+			TestTrue(TEXT("has selection"), Terminal->bHasSelection);
+			TestEqual(TEXT("selected text"), Terminal->GetSelectedText(), FString(TEXT("BCD\nGHI\nLMN")));
 		});
 	});
 
@@ -1028,15 +1226,25 @@ void FSTerminalSpec::Define()
 			Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
 			Terminal->bHasSelection = true;
 
+			const FSTerminalScopedClipboard ScopedClipboard;
+			const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 			const FGeometry Geometry = MakeGeometry();
 			Terminal->OnKeyDown(Geometry, MakeCopyPasteKeyEvent(EKeys::C));
 
 			TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
 			TestEqual(TEXT("no bytes sent to the shell"), FakeSession->WrittenBytes.Num(), 0);
 
-			FString ClipboardText;
-			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-			TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("Hello")));
+			if (bClipboardAvailable)
+			{
+				FString ClipboardText;
+				FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+				TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("Hello")));
+			}
+			else
+			{
+				AddWarning(TEXT("This host has no clipboard round-trip; the copy assertion was not evaluated."));
+			}
 		});
 
 		It("should send ETX on Ctrl+C when there is no selection", [this]()
@@ -1094,6 +1302,93 @@ void FSTerminalSpec::Define()
 			}
 		});
 
+		It("should send Shift+Enter through compatible and Win32 input modes", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> CompatibleExpected = { 0x1B, 0x0D };
+			TestEqual(TEXT("compatible byte sequence"), FakeSession->WrittenBytes, CompatibleExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.bWin32InputMode = true;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> Expected = { 0x1B, '[', '1', '3', ';', '2', '8', ';', '1', '3', ';', '1', ';', '1', '6', ';', '1', '_' };
+			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			const TArray<uint8> KittyExpected = { 0x1B, '[', '1', '3', ';', '2', 'u' };
+			FakeSession->WrittenBytes.Reset();
+			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
+			KittyTerminal->Session = FakeSession;
+			KittyTerminal->Buffer.Initialize(80, 24, 100);
+			KittyTerminal->Parser.SetBuffer(&KittyTerminal->Buffer);
+			KittyTerminal->Parser.bWin32InputMode = true;
+			ParseTerminalString(KittyTerminal->Parser, TEXT("\x1B[>1u"));
+			TestEqual(TEXT("Kitty flags enabled"), KittyTerminal->Parser.KittyKeyboardFlags, static_cast<uint8>(1));
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			KittyTerminal->Parser.Reset();
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			TestEqual(TEXT("Kitty override after parser reset"), FakeSession->WrittenBytes, KittyExpected);
+		});
+
+		It("should send Escape through compatible and Win32 input modes", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> CompatibleExpected = { 0x1B };
+			TestEqual(TEXT("compatible byte sequence"), FakeSession->WrittenBytes, CompatibleExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->Parser.bWin32InputMode = true;
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> Expected = { 0x1B, '[', '2', '7', ';', '1', ';', '2', '7', ';', '1', ';', '0', ';', '1', '_' };
+			TestEqual(TEXT("Win32 byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			FakeSession->WrittenBytes.Reset();
+			const TSharedRef<STerminal> KittyTerminal = SNew(STerminal).EnableKittyKeyboardDisambiguation(true);
+			KittyTerminal->Session = FakeSession;
+			KittyTerminal->Parser.bWin32InputMode = true;
+			KittyTerminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> KittyExpected = { 0x1B, '[', '2', '7', 'u' };
+			TestEqual(TEXT("Kitty byte sequence"), FakeSession->WrittenBytes, KittyExpected);
+		});
+
+		It("should prefer negotiated Kitty input while Win32 input remains active", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+			Terminal->Parser.bWin32InputMode = true;
+			ParseTerminalString(Terminal->Parser, TEXT("\x1B[?u\x1B[>1u"));
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::D, false, true));
+
+			const TArray<uint8> Expected = { 0x1B, '[', '1', '0', '0', ';', '5', 'u' };
+			TestEqual(TEXT("Ctrl+D byte sequence"), FakeSession->WrittenBytes, Expected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Escape));
+			const TArray<uint8> EscapeExpected = { 0x1B, '[', '2', '7', 'u' };
+			TestEqual(TEXT("Escape byte sequence"), FakeSession->WrittenBytes, EscapeExpected);
+
+			FakeSession->WrittenBytes.Reset();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Enter, true));
+			const TArray<uint8> ShiftEnterExpected = { 0x1B, '[', '1', '3', ';', '2', 'u' };
+			TestEqual(TEXT("Shift+Enter byte sequence"), FakeSession->WrittenBytes, ShiftEnterExpected);
+
+			const TArray<uint8> QueryResponse = { 0x1B, '[', '?', '0', 'u' };
+			TestEqual(TEXT("Kitty query response"), Terminal->Parser.ResponseBuffer, QueryResponse);
+			TestEqual(TEXT("Kitty flags enabled"), Terminal->Parser.KittyKeyboardFlags, static_cast<uint8>(1));
+		});
+
 		It("should consume unmapped modified keys without writing to the session", [this]()
 		{
 			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
@@ -1144,14 +1439,24 @@ void FSTerminalSpec::Define()
 				Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
 				Terminal->bHasSelection = true;
 
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
 				TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
 
-				FString ClipboardText;
-				FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-				TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("World")));
+				if (bClipboardAvailable)
+				{
+					FString ClipboardText;
+					FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+					TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("World")));
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; the copy assertion was not evaluated."));
+				}
 			});
 
 			It("should decline without a selection so the translator can send ETX", [this]()
@@ -1179,17 +1484,63 @@ void FSTerminalSpec::Define()
 
 		Describe("HandlePasteShortcut", [this]()
 		{
+			It("should handle the paste shortcut without a session", [this]()
+			{
+				Terminal->Session.Reset();
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+			});
+
 			It("should write clipboard contents to the session when the paste modifier is held", [this]()
 			{
 				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
 				Terminal->Session = FakeSession;
+
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
 
 				FPlatformApplicationMisc::ClipboardCopy(TEXT("paste me"));
 
 				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
-				TestTrue(TEXT("some bytes written"), FakeSession->WrittenBytes.Num() > 0);
+				if (bClipboardAvailable)
+				{
+					TestTrue(TEXT("some bytes written"), FakeSession->WrittenBytes.Num() > 0);
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; there was nothing for the paste to read."));
+				}
+			});
+
+			It("should preserve multiline clipboard contents", [this]()
+			{
+				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+				Terminal->Session = FakeSession;
+
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+				FPlatformApplicationMisc::ClipboardCopy(TEXT("first\r\nsecond"));
+				FString ClipboardReadback;
+				FPlatformApplicationMisc::ClipboardPaste(ClipboardReadback);
+				const bool bMultilineClipboardAvailable = bClipboardAvailable && (ClipboardReadback.Contains(TEXT("\r")) || ClipboardReadback.Contains(TEXT("\n")));
+
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				if (bMultilineClipboardAvailable)
+				{
+					ClipboardReadback.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+					ClipboardReadback.ReplaceInline(TEXT("\r"), TEXT("\n"));
+					const FTCHARToUTF8 ClipboardUtf8(*ClipboardReadback);
+					TArray<uint8> Expected;
+					Expected.Append(reinterpret_cast<const uint8*>(ClipboardUtf8.Get()), ClipboardUtf8.Length());
+					TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				}
+				else
+				{
+					AddWarning(TEXT("This host did not preserve multiline clipboard content; the multiline paste assertion was not evaluated."));
+				}
 			});
 
 			It("should wrap the paste in bracketed-paste markers when enabled", [this]()
@@ -1198,13 +1549,23 @@ void FSTerminalSpec::Define()
 				Terminal->Session = FakeSession;
 				Terminal->Parser.bBracketedPaste = true;
 
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 				FPlatformApplicationMisc::ClipboardCopy(TEXT("x"));
 
 				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
-				const TArray<uint8> Expected = { 0x1B, '[', '2', '0', '0', '~', 'x', 0x1B, '[', '2', '0', '1', '~' };
-				TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				if (bClipboardAvailable)
+				{
+					const TArray<uint8> Expected = { 0x1B, '[', '2', '0', '0', '~', 'x', 0x1B, '[', '2', '0', '1', '~' };
+					TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; there was nothing for the paste to wrap."));
+				}
 			});
 
 			It("should decline when the paste modifier is not held", [this]()

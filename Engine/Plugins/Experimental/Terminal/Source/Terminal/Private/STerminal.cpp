@@ -301,6 +301,7 @@ void STerminal::Construct(const FArguments& InArgs)
 	MeasureCellSize();
 
 	ScrollBar = InArgs._ExternalScrollbar;
+	bEnableKittyKeyboardDisambiguation = InArgs._EnableKittyKeyboardDisambiguation;
 	if (ScrollBar.IsValid())
 	{
 		ScrollBar->SetOnUserScrolled(FOnUserScrolled::CreateSP(this, &STerminal::HandleScrollBarScrolled));
@@ -376,11 +377,16 @@ void STerminal::RegisterTextInputMethodContext()
 
 	TextInputContext->CacheWindow();
 
-	// Ensure the native OS window has focus so the IME targets it.
-	if (const TSharedPtr<FGenericWindow> NativeWindow = TextInputContext->GetWindow())
+	// Activation targets the context's native window, so a widget that is not in one has nothing to
+	// activate against and the platform text input system reports the attempt as a failure.
+	const TSharedPtr<FGenericWindow> NativeWindow = TextInputContext->GetWindow();
+	if (!NativeWindow.IsValid())
 	{
-		NativeWindow->SetWindowFocus();
+		return;
 	}
+
+	// Ensure the native OS window has focus so the IME targets it.
+	NativeWindow->SetWindowFocus();
 
 	TextInputMethodSystem->ActivateContext(TextInputContext.ToSharedRef());
 }
@@ -1033,7 +1039,7 @@ FReply STerminal::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& 
 	}
 
 	// Encode as UTF-8 and write to the session.
-	const FUtf8String CharUtf8(FString(1, &Character));
+	const FUtf8String CharUtf8(FString::ConstructFromPtrSize(&Character, 1));
 	UE_LOGF(LogTerminal, VeryVerbose, "OnKeyChar: U+%04X (%d bytes UTF-8).", static_cast<uint32>(Character), CharUtf8.Len());
 	Session->WriteInput(MakeArrayView(reinterpret_cast<const uint8*>(*CharUtf8), CharUtf8.Len()));
 
@@ -1153,6 +1159,10 @@ TOptional<FReply> STerminal::HandlePasteShortcut(const FKeyEvent& InKeyEvent, bo
 	{
 		return {};
 	}
+	if (!Session.IsValid())
+	{
+		return FReply::Handled();
+	}
 
 	FString ClipboardText;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -1231,7 +1241,33 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 	UE::Terminal::FKeyTranslationOptions TranslationOptions;
 	TranslationOptions.bApplicationCursorKeys = Parser.bApplicationCursorKeys;
+	TranslationOptions.bWin32InputMode = Parser.bWin32InputMode;
+	TranslationOptions.KittyKeyboardFlags = Parser.KittyKeyboardFlags | (bEnableKittyKeyboardDisambiguation ? 0x01 : 0);
 	const TArray<uint8> SequenceData = UE::Terminal::TranslateKeyToBytes(InKeyEvent, TranslationOptions);
+	if ((InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::Escape) && UE_LOG_ACTIVE(LogTerminal, VeryVerbose))
+	{
+		FString SequenceHex;
+		for (const uint8 Byte : SequenceData)
+		{
+			if (!SequenceHex.IsEmpty())
+			{
+				SequenceHex.AppendChar(TEXT(' '));
+			}
+			SequenceHex.Appendf(TEXT("%02X"), Byte);
+		}
+
+		bool bMenusVisible = false;
+		FString FocusedWidgetType = TEXT("<Slate unavailable>");
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication& SlateApplication = FSlateApplication::Get();
+			bMenusVisible = SlateApplication.AnyMenusVisible();
+			const TSharedPtr<SWidget> FocusedWidget = SlateApplication.GetKeyboardFocusedWidget();
+			FocusedWidgetType = FocusedWidget.IsValid() ? FocusedWidget->GetTypeAsString() : TEXT("<none>");
+		}
+
+		UE_LOGF(LogTerminal, VeryVerbose, "Input key: key=%ls shift=%d control=%d alt=%d command=%d win32=%d kitty=%u application_cursor=%d menus=%d focused_widget=%ls bytes=[%ls].", *InKeyEvent.GetKey().ToString(), InKeyEvent.IsShiftDown() ? 1 : 0, InKeyEvent.IsControlDown() ? 1 : 0, InKeyEvent.IsAltDown() ? 1 : 0, InKeyEvent.IsCommandDown() ? 1 : 0, TranslationOptions.bWin32InputMode ? 1 : 0, TranslationOptions.KittyKeyboardFlags, TranslationOptions.bApplicationCursorKeys ? 1 : 0, bMenusVisible ? 1 : 0, *FocusedWidgetType, *SequenceHex);
+	}
 
 	if (SequenceData.Num() > 0)
 	{
@@ -1250,8 +1286,14 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse press to the application when tracking is active.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	const bool bOverrideMouseTracking = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MouseEvent.IsAltDown();
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bLocalSelectionOwnsMouse = false;
+	}
+
+	// Alt+left reserves the gesture for local selection even when the application tracks the mouse.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bOverrideMouseTracking)
 	{
 		if (Session.IsValid())
 		{
@@ -1268,8 +1310,10 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
+		bLocalSelectionOwnsMouse = true;
 		const FIntPoint Cell = PixelToCell(MyGeometry, MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 		const double CurrentTime = FPlatformTime::Seconds();
+		bRectangularSelection = MouseEvent.IsAltDown();
 
 		// Detect multi-click (double/triple).
 		if (CurrentTime - LastClickTime < 0.4 && Cell == LastClickCell)
@@ -1285,6 +1329,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 		if (ClickCount == 2)
 		{
+			bRectangularSelection = false;
 			// Double-click: select word.
 			const int32 AbsRow = Cell.Y;
 			int32 WordStart = Cell.X;
@@ -1320,6 +1365,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 		}
 		else if (ClickCount >= 3)
 		{
+			bRectangularSelection = false;
 			// Triple-click: select entire row.
 			const int32 AbsRow = Cell.Y;
 			SelectionAnchor = FIntPoint(0, AbsRow);
@@ -1344,8 +1390,11 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 
 FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse release to the application when tracking is active.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	const bool bLeftMouseButton = MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+	const bool bLocalSelectionOwnsRelease = bLeftMouseButton && bLocalSelectionOwnsMouse;
+
+	// A local selection owns the left-button release that completes its gesture.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bLocalSelectionOwnsRelease)
 	{
 		if (Session.IsValid())
 		{
@@ -1357,10 +1406,18 @@ FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 			else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton) { Button = 2; }
 			SendMouseEvent(Button, Col, Row, true);
 		}
+		if (bLeftMouseButton)
+		{
+			bLocalSelectionOwnsMouse = false;
+		}
+		else if (bLocalSelectionOwnsMouse)
+		{
+			return FReply::Handled();
+		}
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
-	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bSelecting)
+	if (bLeftMouseButton && bSelecting)
 	{
 		bSelecting = false;
 		SelectionAutoScrollDirection = 0;
@@ -1371,19 +1428,24 @@ FReply STerminal::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEve
 		else
 		{
 			bHasSelection = false;
+			bRectangularSelection = false;
 		}
+		bLocalSelectionOwnsMouse = false;
 		Invalidate(EInvalidateWidgetReason::Paint);
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
+	if (bLeftMouseButton)
+	{
+		bLocalSelectionOwnsMouse = false;
+	}
 	return FReply::Handled().ReleaseMouseCapture();
 }
 
 FReply STerminal::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	// Forward mouse motion to the application when any-event tracking (1003) is active,
-	// or button-event tracking (1002) with a button held.
-	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None)
+	// Local selection keeps tracked mouse motion until its left-button gesture ends.
+	if (Parser.MouseTrackingMode != FVTParser::EMouseTrackingMode::None && !bLocalSelectionOwnsMouse)
 	{
 		// Determine which button is held: 0=left, 1=middle, 2=right, 3=none.
 		int32 HeldButton = 3;
@@ -1499,10 +1561,23 @@ FReply STerminal::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FP
 	return FReply::Handled();
 }
 
+void STerminal::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	SLeafWidget::OnMouseCaptureLost(CaptureLostEvent);
+	bSelecting = false;
+	if (!bHasSelection)
+	{
+		bRectangularSelection = false;
+	}
+	bLocalSelectionOwnsMouse = false;
+	SelectionAutoScrollDirection = 0;
+}
+
 FReply STerminal::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
 {
 	bHasFocus = true;
 	Buffer.Cursor.bBlinkOn = true;
+	UE_LOGF(LogTerminal, VeryVerbose, "Focus received: cause=%d user=%u menus=%d.", static_cast<int32>(InFocusEvent.GetCause()), InFocusEvent.GetUser(), FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible() ? 1 : 0);
 
 	// A composition that ended while focus was elsewhere must not swallow the first key after focus returns.
 	bPendingCompositionEndKey = false;
@@ -1518,6 +1593,7 @@ void STerminal::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
 	bHasFocus = false;
 	Buffer.Cursor.bBlinkOn = true;
+	UE_LOGF(LogTerminal, VeryVerbose, "Focus lost: cause=%d user=%u menus=%d.", static_cast<int32>(InFocusEvent.GetCause()), InFocusEvent.GetUser(), FSlateApplication::IsInitialized() && FSlateApplication::Get().AnyMenusVisible() ? 1 : 0);
 
 	// Deactivate IME. Cancel any in-progress composition first so a half-composed string is dropped.
 	// Re-fetch the system from Slate rather than trusting the cached TextInputMethodSystem pointer
@@ -1546,6 +1622,11 @@ void STerminal::OnFocusLost(const FFocusEvent& InFocusEvent)
 
 	// Clear active drag-selection to avoid ambiguous state.
 	bSelecting = false;
+	if (!bHasSelection)
+	{
+		bRectangularSelection = false;
+	}
+	// Keep local mouse ownership until the captured release arrives.
 	SelectionAutoScrollDirection = 0;
 
 	Invalidate(EInvalidateWidgetReason::Paint);
@@ -1641,7 +1722,6 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 			PendingParseData.Append(Output.GetData() + BytesToParse, Output.Num() - BytesToParse);
 		}
 
-		// Drain any responses the parser generated (DA, DSR replies).
 		if (Parser.ResponseBuffer.Num() > 0)
 		{
 			Session->WriteInput(Parser.ResponseBuffer);
@@ -1826,6 +1906,15 @@ bool STerminal::IsCellSelected(int32 AbsoluteRow, int32 Column) const
 		return false;
 	}
 
+	if (bRectangularSelection)
+	{
+		const int32 StartRow = FMath::Min(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 EndRow = FMath::Max(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 StartColumn = FMath::Min(SelectionAnchor.X, SelectionActive.X);
+		const int32 EndColumn = FMath::Max(SelectionAnchor.X, SelectionActive.X);
+		return AbsoluteRow >= StartRow && AbsoluteRow <= EndRow && Column >= StartColumn && Column <= EndColumn;
+	}
+
 	// Normalize selection range so Start <= End.
 	FIntPoint Start = SelectionAnchor;
 	FIntPoint End = SelectionActive;
@@ -1864,6 +1953,24 @@ FString STerminal::GetSelectedText() const
 		return FString();
 	}
 
+	if (bRectangularSelection)
+	{
+		const int32 StartRow = FMath::Min(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 EndRow = FMath::Max(SelectionAnchor.Y, SelectionActive.Y);
+		const int32 StartColumn = FMath::Min(SelectionAnchor.X, SelectionActive.X);
+		const int32 EndColumn = FMath::Max(SelectionAnchor.X, SelectionActive.X);
+		FString Result;
+		for (int32 Row = StartRow; Row <= EndRow; ++Row)
+		{
+			if (Row > StartRow)
+			{
+				Result.AppendChar(TEXT('\n'));
+			}
+			Result += Buffer.GetTextInRange(Row, StartColumn, Row, EndColumn);
+		}
+		return Result;
+	}
+
 	FIntPoint Start = SelectionAnchor;
 	FIntPoint End = SelectionActive;
 	if (Start.Y > End.Y || (Start.Y == End.Y && Start.X > End.X))
@@ -1878,6 +1985,7 @@ void STerminal::ClearSelection()
 {
 	bSelecting = false;
 	bHasSelection = false;
+	bRectangularSelection = false;
 	SelectionAutoScrollDirection = 0;
 	SelectionAnchor = FIntPoint(-1, -1);
 	SelectionActive = FIntPoint(-1, -1);

@@ -661,6 +661,72 @@ void FVTParserSpec::Define()
 			TestFalse(TEXT("synchronized output off"), Parser->bSynchronizedOutput);
 		});
 
+		It("DECSET ?9001 / DECRST ?9001: Win32 input mode", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?9001h"));
+			TestTrue(TEXT("Win32 input mode on"), Parser->bWin32InputMode);
+			ParseString(*Parser, TEXT("\x1B[?9001l"));
+			TestFalse(TEXT("Win32 input mode off"), Parser->bWin32InputMode);
+		});
+
+		It("should negotiate supported Kitty keyboard protocol flags", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?u"));
+			const TArray<uint8> InitialResponse = { 0x1B, '[', '?', '0', 'u' };
+			TestEqual(TEXT("initial query response"), Parser->ResponseBuffer, InitialResponse);
+
+			Parser->ResponseBuffer.Reset();
+			ParseString(*Parser, TEXT("\x1B[>9u"));
+			TestEqual(TEXT("pushed flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[?u"));
+			const TArray<uint8> EnabledResponse = { 0x1B, '[', '?', '1', 'u' };
+			TestEqual(TEXT("enabled query response"), Parser->ResponseBuffer, EnabledResponse);
+
+			ParseString(*Parser, TEXT("\x1B[<u"));
+			TestEqual(TEXT("popped flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
+		It("should set and reset Kitty keyboard protocol flags", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=9;1u"));
+			TestEqual(TEXT("replaced flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[=2;2u"));
+			TestEqual(TEXT("ignored unsupported flag"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[=1;3u"));
+			TestEqual(TEXT("removed flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+
+			Parser->Reset();
+			TestEqual(TEXT("reset flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
+		It("should keep independent Kitty keyboard modes for the main and alternate screens", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[>0u"));
+			TestEqual(TEXT("pushed main flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			ParseString(*Parser, TEXT("\x1B[?1049l"));
+			TestEqual(TEXT("active main flags after alternate screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[<u"));
+			TestEqual(TEXT("restored main flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestEqual(TEXT("initial alternate flags"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[?1049l"));
+			TestEqual(TEXT("main flags after alternate screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestEqual(TEXT("alternate flags after main screen"), Parser->KittyKeyboardFlags, static_cast<uint8>(1));
+		});
+
+		It("should evict the oldest Kitty keyboard mode when the stack is full", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[=1;1u"));
+			ParseString(*Parser, TEXT("\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u\x1B[>0u\x1B[>1u"));
+			ParseString(*Parser, TEXT("\x1B[<7u"));
+			TestEqual(TEXT("oldest flags evicted"), Parser->KittyKeyboardFlags, static_cast<uint8>(0));
+		});
+
 		It("DECSET ?1000 / DECRST ?1000: normal mouse tracking", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[?1000h"));
@@ -734,7 +800,7 @@ void FVTParserSpec::Define()
 		It("DSR 5n: should report status OK", [this]()
 		{
 			ParseString(*Parser, TEXT("\x1B[5n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			TestTrue(TEXT("response contains 0n"), Response.Contains(TEXT("0n")));
 		});
 
@@ -743,7 +809,7 @@ void FVTParserSpec::Define()
 			Buffer->Cursor.Row = 4;
 			Buffer->Cursor.Column = 9;
 			ParseString(*Parser, TEXT("\x1B[6n"));
-			FString Response(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
+			FString Response = FString::ConstructFromPtrSize(reinterpret_cast<const char*>(Parser->ResponseBuffer.GetData()), Parser->ResponseBuffer.Num());
 			// Should report row 5, column 10 (1-based).
 			TestTrue(TEXT("response contains 5;10R"), Response.Contains(TEXT("5;10R")));
 		});
@@ -771,6 +837,15 @@ void FVTParserSpec::Define()
 
 			TestEqual(TEXT("restored row"), Buffer->Cursor.Row, 5);
 			TestEqual(TEXT("restored column"), Buffer->Cursor.Column, 10);
+		});
+
+		It("Reset: should restore the primary screen buffer", [this]()
+		{
+			ParseString(*Parser, TEXT("\x1B[?1049h"));
+			TestTrue(TEXT("alternate buffer active"), Buffer->IsAlternateBufferActive());
+
+			Parser->Reset();
+			TestFalse(TEXT("primary buffer active"), Buffer->IsAlternateBufferActive());
 		});
 
 		It("ESC H: should set tab stop at current column", [this]()
