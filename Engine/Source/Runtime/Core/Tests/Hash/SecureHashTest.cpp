@@ -4,7 +4,10 @@
 
 #include "Misc/SecureHash.h"
 
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/UnrealMemory.h"
+#include "Misc/ScopeExit.h"
 #include "String/HexToBytes.h"
 #include "Containers/StringView.h"
 #include "Containers/StringConv.h"
@@ -204,6 +207,87 @@ TEST_CASE_NAMED(FHashSecureHashTest, "System::Core::Hash::SecureHash", "[Core][S
 			Hex << Hash;
 
 			REQUIRE(Hex.ToView() == StringCast<TCHAR>(TestCase.Hash.GetData()));
+		}
+	}
+}
+
+TEST_CASE_NAMED(FHashPlatformSHA256Test, "System::Core::Hash::PlatformSHA256", "[Core][SHA256][SmokeFilter]")
+{
+	// Platforms with a native implementation ignore the cvar, everything else gets both of its paths tested.
+	IConsoleVariable* AllowHardware = IConsoleManager::Get().FindConsoleVariable(TEXT("crypto.AllowSha256Hardware"));
+	REQUIRE(AllowHardware != nullptr);
+	// The value is changed at the priority the cvar already has: that cannot be refused because of a higher priority
+	// setter, and it does not leave the cvar at a priority that would block later ini or hotfix values.
+	const bool bOldAllowHardware = AllowHardware->GetBool();
+	ON_SCOPE_EXIT
+	{
+		AllowHardware->SetWithCurrentPriority(bOldAllowHardware);
+	};
+
+	// https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/SHA256.pdf
+	SECTION("Examples")
+	{
+		struct FSHA256TestCase
+		{
+			FAnsiStringView Hash;
+			FAnsiStringView Input;
+		};
+
+		static const FSHA256TestCase TestCases[] =
+		{
+			{ "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "" },
+			{ "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "abc" },
+			{ "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq" },
+			{ "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1", "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu" },
+		};
+
+		for (const bool bAllowHardware : { true, false })
+		{
+			AllowHardware->SetWithCurrentPriority(bAllowHardware);
+			REQUIRE(AllowHardware->GetBool() == bAllowHardware);
+			for (const FSHA256TestCase& TestCase : TestCases)
+			{
+				FSHA256Signature Signature;
+				REQUIRE(FPlatformMisc::GetSHA256Signature(TestCase.Input.GetData(), TestCase.Input.Len(), Signature));
+				REQUIRE(Signature.ToString() == StringCast<TCHAR>(TestCase.Hash.GetData()).Get());
+			}
+		}
+	}
+
+	// Sizes on either side of the padding and block boundaries, hashing a buffer filled with 'a'.
+	SECTION("Boundaries")
+	{
+		struct FSHA256SizeTestCase
+		{
+			FAnsiStringView Hash;
+			int32 Size;
+		};
+
+		static const FSHA256SizeTestCase TestCases[] =
+		{
+			{ "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318", 55 },
+			{ "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a", 56 },
+			{ "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34", 63 },
+			{ "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", 64 },
+			{ "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0", 65 },
+			{ "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb", 119 },
+			{ "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c", 120 },
+			{ "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", 1000000 },
+		};
+
+		for (const bool bAllowHardware : { true, false })
+		{
+			AllowHardware->SetWithCurrentPriority(bAllowHardware);
+			REQUIRE(AllowHardware->GetBool() == bAllowHardware);
+			for (const FSHA256SizeTestCase& TestCase : TestCases)
+			{
+				TArray<uint8> Input;
+				Input.Init(uint8('a'), TestCase.Size);
+
+				FSHA256Signature Signature;
+				REQUIRE(FPlatformMisc::GetSHA256Signature(Input.GetData(), Input.Num(), Signature));
+				REQUIRE(Signature.ToString() == StringCast<TCHAR>(TestCase.Hash.GetData()).Get());
+			}
 		}
 	}
 }

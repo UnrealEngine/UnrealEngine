@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/SecureHash.h"
+#include "Misc/SecureHashPrivate.h"
 
 #include "Async/AsyncWork.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Memory/MemoryView.h"
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
@@ -1200,6 +1202,247 @@ void FSHA1::Transform(const uint8* buffer, uint64 len)
 #undef SHABLK
 #undef SHABLK0
 #undef ROL32
+
+#define SHA256_BLOCK_SIZE 64
+
+// FIPS 180-4 section 4.2.2
+static const uint32 GSha256RoundConstants[64] =
+{
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+};
+
+#if UE_PLATFORM_SHA_X86
+
+// Clang only accepts the SHA intrinsics in functions that are allowed to use the SHA instruction set. The engine is not
+// compiled with -msha, since the compiler could then emit these instructions anywhere, so enable it for the functions
+// up to the matching pop only. They must not be called unless CanUseShaInstructions() returns true. The inlined helpers
+// need to be inside the region too, a function can only be inlined into a caller with the same target features.
+// MSVC accepts any intrinsic regardless of the compiler options.
+#if PLATFORM_COMPILER_CLANG
+#pragma clang attribute push (__attribute__((target("sha"))), apply_to=function)
+#endif
+
+// 4 rounds using the 4 message words in M
+static FORCEINLINE void Sha256RoundsX86(__m128i& ABEF, __m128i& CDGH, __m128i M, const uint32* RoundConstants)
+{
+	__m128i MK = _mm_add_epi32(M, _mm_loadu_si128((const __m128i*)RoundConstants));
+	CDGH = _mm_sha256rnds2_epu32(CDGH, ABEF, MK);
+	MK = _mm_shuffle_epi32(MK, _MM_SHUFFLE(0, 0, 3, 2));
+	ABEF = _mm_sha256rnds2_epu32(ABEF, CDGH, MK);
+}
+
+// message words for the next 4 rounds from the words of the previous 16 rounds
+static FORCEINLINE __m128i Sha256ScheduleX86(__m128i M0, __m128i M1, __m128i M2, __m128i M3)
+{
+	M0 = _mm_sha256msg1_epu32(M0, M1);
+	M0 = _mm_add_epi32(M0, _mm_alignr_epi8(M3, M2, 4));
+	return _mm_sha256msg2_epu32(M0, M3);
+}
+
+static void Sha256TransformX86(uint32* State, const uint8* Buffer, uint64 Size)
+{
+	// https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sha-extensions.html
+	// https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#othertechs=SHA
+
+	// to load the message as 32-bit big-endian integers
+	const __m128i REVERSE_BYTES = _mm_setr_epi8(
+		0x03, 0x02, 0x01, 0x00, 0x07, 0x06, 0x05, 0x04,
+		0x0b, 0x0a, 0x09, 0x08, 0x0f, 0x0e, 0x0d, 0x0c);
+
+	// load current state, the round instructions expect it split as ABEF and CDGH
+	__m128i TMP = _mm_loadu_si128((const __m128i*)(State + 0));
+	__m128i CDGH = _mm_loadu_si128((const __m128i*)(State + 4));
+	TMP = _mm_shuffle_epi32(TMP, _MM_SHUFFLE(2, 3, 0, 1));
+	CDGH = _mm_shuffle_epi32(CDGH, _MM_SHUFFLE(0, 1, 2, 3));
+	__m128i ABEF = _mm_alignr_epi8(TMP, CDGH, 8);
+	CDGH = _mm_blend_epi16(CDGH, TMP, 0xF0);
+
+	while (Size >= SHA256_BLOCK_SIZE)
+	{
+		// remember current state
+		const __m128i ABEF_SAVE = ABEF;
+		const __m128i CDGH_SAVE = CDGH;
+
+		// The message words are kept in named locals rather than an array so that they stay in registers,
+		// going through memory puts store forwarding on the critical path.
+		const __m128i* Data = (const __m128i*)Buffer;
+		__m128i M0 = _mm_shuffle_epi8(_mm_loadu_si128(Data + 0), REVERSE_BYTES);
+		__m128i M1 = _mm_shuffle_epi8(_mm_loadu_si128(Data + 1), REVERSE_BYTES);
+		__m128i M2 = _mm_shuffle_epi8(_mm_loadu_si128(Data + 2), REVERSE_BYTES);
+		__m128i M3 = _mm_shuffle_epi8(_mm_loadu_si128(Data + 3), REVERSE_BYTES);
+
+		// 0..15
+		Sha256RoundsX86(ABEF, CDGH, M0, GSha256RoundConstants + 0);
+		Sha256RoundsX86(ABEF, CDGH, M1, GSha256RoundConstants + 4);
+		Sha256RoundsX86(ABEF, CDGH, M2, GSha256RoundConstants + 8);
+		Sha256RoundsX86(ABEF, CDGH, M3, GSha256RoundConstants + 12);
+
+		// 16..63
+		for (int32 Round = 16; Round < 64; Round += 16)
+		{
+			M0 = Sha256ScheduleX86(M0, M1, M2, M3);
+			Sha256RoundsX86(ABEF, CDGH, M0, GSha256RoundConstants + Round + 0);
+			M1 = Sha256ScheduleX86(M1, M2, M3, M0);
+			Sha256RoundsX86(ABEF, CDGH, M1, GSha256RoundConstants + Round + 4);
+			M2 = Sha256ScheduleX86(M2, M3, M0, M1);
+			Sha256RoundsX86(ABEF, CDGH, M2, GSha256RoundConstants + Round + 8);
+			M3 = Sha256ScheduleX86(M3, M0, M1, M2);
+			Sha256RoundsX86(ABEF, CDGH, M3, GSha256RoundConstants + Round + 12);
+		}
+
+		// add the working vars back into state
+		ABEF = _mm_add_epi32(ABEF, ABEF_SAVE);
+		CDGH = _mm_add_epi32(CDGH, CDGH_SAVE);
+
+		Buffer += SHA256_BLOCK_SIZE;
+		Size -= SHA256_BLOCK_SIZE;
+	}
+
+	// save state
+	TMP = _mm_shuffle_epi32(ABEF, _MM_SHUFFLE(0, 1, 2, 3));
+	CDGH = _mm_shuffle_epi32(CDGH, _MM_SHUFFLE(2, 3, 0, 1));
+	_mm_storeu_si128((__m128i*)(State + 0), _mm_blend_epi16(TMP, CDGH, 0xF0));
+	_mm_storeu_si128((__m128i*)(State + 4), _mm_alignr_epi8(CDGH, TMP, 8));
+}
+
+#if PLATFORM_COMPILER_CLANG
+#pragma clang attribute pop
+#endif
+
+#endif
+
+// The software path is always compiled so that it can be selected with crypto.AllowSha256Hardware.
+// It is also what ARM uses, there is no ARMv8 SHA-256 implementation here.
+static inline uint32 Sha256RotateRight(uint32 Value, uint32 Count)
+{
+	return (Value >> Count) | (Value << (32 - Count));
+}
+
+static void Sha256TransformFallback(uint32* State, const uint8* Buffer, uint64 Size)
+{
+	while (Size >= SHA256_BLOCK_SIZE)
+	{
+		uint32 W[64];
+		for (int32 Index = 0; Index < 16; ++Index)
+		{
+			W[Index] = (uint32(Buffer[Index * 4]) << 24) | (uint32(Buffer[Index * 4 + 1]) << 16) | (uint32(Buffer[Index * 4 + 2]) << 8) | uint32(Buffer[Index * 4 + 3]);
+		}
+		for (int32 Index = 16; Index < 64; ++Index)
+		{
+			const uint32 S0 = Sha256RotateRight(W[Index - 15], 7) ^ Sha256RotateRight(W[Index - 15], 18) ^ (W[Index - 15] >> 3);
+			const uint32 S1 = Sha256RotateRight(W[Index - 2], 17) ^ Sha256RotateRight(W[Index - 2], 19) ^ (W[Index - 2] >> 10);
+			W[Index] = W[Index - 16] + S0 + W[Index - 7] + S1;
+		}
+
+		uint32 A = State[0];
+		uint32 B = State[1];
+		uint32 C = State[2];
+		uint32 D = State[3];
+		uint32 E = State[4];
+		uint32 F = State[5];
+		uint32 G = State[6];
+		uint32 H = State[7];
+
+		for (int32 Index = 0; Index < 64; ++Index)
+		{
+			const uint32 S1 = Sha256RotateRight(E, 6) ^ Sha256RotateRight(E, 11) ^ Sha256RotateRight(E, 25);
+			const uint32 Choice = (E & F) ^ (~E & G);
+			const uint32 Temp1 = H + S1 + Choice + GSha256RoundConstants[Index] + W[Index];
+			const uint32 S0 = Sha256RotateRight(A, 2) ^ Sha256RotateRight(A, 13) ^ Sha256RotateRight(A, 22);
+			const uint32 Majority = (A & B) ^ (A & C) ^ (B & C);
+			const uint32 Temp2 = S0 + Majority;
+
+			H = G;
+			G = F;
+			F = E;
+			E = D + Temp1;
+			D = C;
+			C = B;
+			B = A;
+			A = Temp1 + Temp2;
+		}
+
+		// add the working vars back into state
+		State[0] += A;
+		State[1] += B;
+		State[2] += C;
+		State[3] += D;
+		State[4] += E;
+		State[5] += F;
+		State[6] += G;
+		State[7] += H;
+
+		Buffer += SHA256_BLOCK_SIZE;
+		Size -= SHA256_BLOCK_SIZE;
+	}
+}
+
+static bool GAllowSha256Hardware = true;
+
+static FAutoConsoleVariableRef CVarAllowSha256Hardware(
+	TEXT("crypto.AllowSha256Hardware"),
+	GAllowSha256Hardware,
+	TEXT("Controls the SHA-256 hardware path. When disabled, or when the CPU has no SHA instructions, the software implementation is used."));
+
+// The cvar can change between two calls made for the same hash. That is fine, both implementations leave the same state.
+static void Sha256Transform(uint32* State, const uint8* Buffer, uint64 Size)
+{
+#if UE_PLATFORM_SHA_X86
+	if (GAllowSha256Hardware && CanUseShaInstructions())
+	{
+		Sha256TransformX86(State, Buffer, Size);
+		return;
+	}
+#endif
+
+	Sha256TransformFallback(State, Buffer, Size);
+}
+
+void UE::Core::Private::HashBufferSHA256(const void* Data, uint64 DataSize, uint8 OutHash[32])
+{
+	uint32 State[8] =
+	{
+		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+	};
+
+	const uint8* Bytes = static_cast<const uint8*>(Data);
+	const uint64 TailSize = DataSize % SHA256_BLOCK_SIZE;
+	const uint64 FullBlocksSize = DataSize - TailSize;
+	Sha256Transform(State, Bytes, FullBlocksSize);
+
+	// Final block(s): remaining bytes, a 0x80 terminator, zero padding, then the message length in bits as a 64-bit big-endian value.
+	uint8 Tail[SHA256_BLOCK_SIZE * 2] = {};
+	if (TailSize > 0)
+	{
+		FMemory::Memcpy(Tail, Bytes + FullBlocksSize, TailSize);
+	}
+	Tail[TailSize] = 0x80;
+
+	const uint64 PaddedTailSize = (TailSize < SHA256_BLOCK_SIZE - 8) ? SHA256_BLOCK_SIZE : SHA256_BLOCK_SIZE * 2;
+	const uint64 BitSize = DataSize * 8;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		Tail[PaddedTailSize - 1 - Index] = uint8(BitSize >> (Index * 8));
+	}
+	Sha256Transform(State, Tail, PaddedTailSize);
+
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		OutHash[Index * 4] = uint8(State[Index] >> 24);
+		OutHash[Index * 4 + 1] = uint8(State[Index] >> 16);
+		OutHash[Index * 4 + 2] = uint8(State[Index] >> 8);
+		OutHash[Index * 4 + 3] = uint8(State[Index]);
+	}
+}
+
+#undef SHA256_BLOCK_SIZE
 
 // Use this function to hash in binary data
 void FSHA1::Update(const uint8* data, uint64 len)

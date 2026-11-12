@@ -31,6 +31,7 @@
 #include "HAL/FileManagerGeneric.h"
 #include "Misc/VarargsHelper.h"
 #include "Misc/SecureHash.h"
+#include "Misc/SecureHashPrivate.h"
 #include "HAL/ExceptionHandling.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
@@ -2058,9 +2059,8 @@ const TCHAR* FGenericPlatformMisc::GetDefaultPathSeparator()
 
 bool FGenericPlatformMisc::GetSHA256Signature(const void* Data, uint32 ByteSize, FSHA256Signature& OutSignature)
 {
-	checkf(false, TEXT("No SHA256 Platform implementation"));
-	FMemory::Memzero(OutSignature.Signature);
-	return false;
+	UE::Core::Private::HashBufferSHA256(Data, ByteSize, OutSignature.Signature);
+	return true;
 }
 
 FString FGenericPlatformMisc::GetDefaultLanguage()
