@@ -603,6 +603,65 @@ void UNiagaraRibbonRendererProperties::PostEditChangeProperty(struct FPropertyCh
 	{
 		UpdateMICs();
 	}
+
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, CustomVertices) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bCustomShapeClosed) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomNormals) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomTextureV))
+	{
+		if (bAutoGenerateCustomNormals)
+		{
+			GenerateCustomShapeNormals();
+		}
+		if (bAutoGenerateCustomTextureV)
+		{
+			GenerateCustomShapeTextureV();
+		}
+	}
+}
+
+void UNiagaraRibbonRendererProperties::GenerateCustomShapeNormals()
+{
+	for (FNiagaraRibbonShapeCustomVertex& Vertex : CustomVertices)
+	{
+		Vertex.Normal = Vertex.Position.GetSafeNormal();
+	}
+}
+
+void UNiagaraRibbonRendererProperties::GenerateCustomShapeTextureV()
+{
+	const int32 NumVertices = CustomVertices.Num();
+	if (NumVertices == 0)
+	{
+		return;
+	}
+	if (NumVertices == 1)
+	{
+		CustomVertices[0].TextureV = 0.0f;
+		return;
+	}
+
+	const bool bClosed = bCustomShapeClosed != 0;
+	TArray<float> CumulativeLengths;
+	CumulativeLengths.SetNumUninitialized(NumVertices);
+	CumulativeLengths[0] = 0.0f;
+	for (int32 Index = 1; Index < NumVertices; ++Index)
+	{
+		CumulativeLengths[Index] = CumulativeLengths[Index - 1] + (CustomVertices[Index].Position - CustomVertices[Index - 1].Position).Size();
+	}
+
+	float TotalLength = CumulativeLengths[NumVertices - 1];
+	if (bClosed)
+	{
+		TotalLength += (CustomVertices[0].Position - CustomVertices[NumVertices - 1].Position).Size();
+	}
+
+	const float EvenSpacingDenominator = bClosed ? float(NumVertices) : float(NumVertices - 1);
+	for (int32 Index = 0; Index < NumVertices; ++Index)
+	{
+		// Fall back to even spacing if the cross-section has zero length.
+		CustomVertices[Index].TextureV = TotalLength > UE_SMALL_NUMBER ? CumulativeLengths[Index] / TotalLength : float(Index) / EvenSpacingDenominator;
+	}
 }
 
 const TArray<FNiagaraVariable>& UNiagaraRibbonRendererProperties::GetOptionalAttributes()

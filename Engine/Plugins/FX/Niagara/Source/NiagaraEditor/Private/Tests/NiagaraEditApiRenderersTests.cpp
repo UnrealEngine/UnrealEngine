@@ -23,6 +23,7 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraMeshRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraSimulationStageBase.h"
@@ -31,6 +32,7 @@
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
@@ -43,6 +45,45 @@ namespace NiagaraEditApiRenderersTestsPrivate
 UNiagaraEditApiRenderers* Api()
 {
 	return GEditor->GetEditorSubsystem<UNiagaraEditApiSubsystem>()->Renderers;
+}
+
+/** A unit diamond with zeroed normals and a V that generation never produces. */
+TArray<FNiagaraRibbonShapeCustomVertex> MakeDiamondShape()
+{
+	TArray<FNiagaraRibbonShapeCustomVertex> Vertices;
+	for (const FVector2f& Position : { FVector2f(1.0f, 0.0f), FVector2f(0.0f, 1.0f), FVector2f(-1.0f, 0.0f), FVector2f(0.0f, -1.0f) })
+	{
+		FNiagaraRibbonShapeCustomVertex& Vertex = Vertices.AddDefaulted_GetRef();
+		Vertex.Position = Position;
+		Vertex.TextureV = 0.7f;
+	}
+	return Vertices;
+}
+
+bool HasTextureV(const UNiagaraRibbonRendererProperties& Ribbon, const TArray<float>& Expected)
+{
+	if (Ribbon.CustomVertices.Num() != Expected.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Expected.Num(); ++Index)
+	{
+		if (!FMath::IsNearlyEqual(Ribbon.CustomVertices[Index].TextureV, Expected[Index], 1e-4f))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+/** Writes a ribbon property with the notifications set_editor_property sends. */
+void WriteRibbonProperty(UNiagaraRibbonRendererProperties& Ribbon, FName PropertyName, TFunctionRef<void()> Write)
+{
+	const FProperty* Property = UNiagaraRibbonRendererProperties::StaticClass()->FindPropertyByName(PropertyName);
+	const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(Property, &Ribbon, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+	PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
+	Write();
+	PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
 }
 
 }
@@ -682,6 +723,40 @@ void FNiagaraEditApiRenderersSpec::Define()
 			}
 		}
 		TestEqual(TEXT("The area exposes its six calls"), NumFunctions, 6);
+		TestTrue(TEXT("Ribbon shape vertices are Python types"), FNiagaraRibbonShapeCustomVertex::StaticStruct()->HasMetaData(NAME_PythonType));
+	});
+
+	It("Writing a ribbon's custom shape regenerates normals and V while auto generation is on, and undo restores the written values", [this]()
+	{
+		UNiagaraRibbonRendererProperties* Ribbon = Cast<UNiagaraRibbonRendererProperties>(Add(UNiagaraRibbonRendererProperties::StaticClass()));
+		if (!TestNotNull(TEXT("The ribbon is added"), Ribbon))
+		{
+			return;
+		}
+		const FName NAME_CustomVertices = GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, CustomVertices);
+		WriteRibbonProperty(*Ribbon, NAME_CustomVertices, [Ribbon]() { Ribbon->CustomVertices = MakeDiamondShape(); });
+		TestTrue(TEXT("With auto generation off the vertices are kept as written"), Ribbon->CustomVertices[1].Normal.IsZero() && HasTextureV(*Ribbon, { 0.7f, 0.7f, 0.7f, 0.7f }));
+
+		WriteRibbonProperty(*Ribbon, GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomNormals), [Ribbon]() { Ribbon->bAutoGenerateCustomNormals = 1; });
+		TestTrue(TEXT("Turning auto normals on generates them"), Ribbon->CustomVertices[1].Normal.Equals(FVector2f(0.0f, 1.0f)));
+		TestTrue(TEXT("Auto normals leave V as written"), HasTextureV(*Ribbon, { 0.7f, 0.7f, 0.7f, 0.7f }));
+
+		WriteRibbonProperty(*Ribbon, NAME_CustomVertices, [Ribbon]() { FNiagaraRibbonShapeCustomVertex Inserted; Inserted.Position = FVector2f(2.0f, 2.0f); Ribbon->CustomVertices.Insert(Inserted, 1); });
+		TestTrue(TEXT("An inserted vertex gets a generated normal"), Ribbon->CustomVertices[1].Normal.Equals(FVector2f(UE_INV_SQRT_2, UE_INV_SQRT_2), 1e-4f));
+		WriteRibbonProperty(*Ribbon, NAME_CustomVertices, [Ribbon]() { Ribbon->CustomVertices.RemoveAt(1); });
+
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("NiagaraEditApiRenderersTests", "AutoV", "Turn on auto V"));
+			WriteRibbonProperty(*Ribbon, GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bAutoGenerateCustomTextureV), [Ribbon]() { Ribbon->bAutoGenerateCustomTextureV = 1; });
+		}
+		TestTrue(TEXT("Turning auto V on generates it along the closed cross-section"), HasTextureV(*Ribbon, { 0.0f, 0.25f, 0.5f, 0.75f }));
+		TestTrue(TEXT("Turning auto V on can be undone"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the flag and the written V"), !Ribbon->bAutoGenerateCustomTextureV && HasTextureV(*Ribbon, { 0.7f, 0.7f, 0.7f, 0.7f }));
+		TestTrue(TEXT("Turning auto V on can be redone"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo restores the generated V"), Ribbon->bAutoGenerateCustomTextureV && HasTextureV(*Ribbon, { 0.0f, 0.25f, 0.5f, 0.75f }));
+
+		WriteRibbonProperty(*Ribbon, GET_MEMBER_NAME_CHECKED(UNiagaraRibbonRendererProperties, bCustomShapeClosed), [Ribbon]() { Ribbon->bCustomShapeClosed = 0; });
+		TestTrue(TEXT("Opening the shape regenerates V along the open strip"), HasTextureV(*Ribbon, { 0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f }));
 	});
 }
 
