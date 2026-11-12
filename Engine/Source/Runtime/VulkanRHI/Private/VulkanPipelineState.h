@@ -187,8 +187,9 @@ protected:
 
 			// Skips vkCmdBindDescriptorSets when the sets and dynamic offsets
 			// already bound match the ones being requested.
-			if (CmdBuffer.UpdateBoundDescriptorSets(BindPoint,
-					PipelineLayout,
+			// Graphics only: compute acquires a new set for every dispatch and never requests the one already bound.
+			if (BindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS &&
+				CmdBuffer.UpdateBoundGraphicsDescriptorSets(PipelineLayout,
 					FirstSet, NumSets, &DescriptorSetHandles[FirstSet],
 					(uint32)DynamicOffsets.Num(), DynamicOffsets.GetData()))
 			{

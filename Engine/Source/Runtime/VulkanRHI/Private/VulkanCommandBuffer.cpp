@@ -447,31 +447,14 @@ void FVulkanCommandBuffer::Reset()
 	}
 }
 
-static int32 DescriptorSetCacheIndex(VkPipelineBindPoint BindPoint)
-{
-	switch (BindPoint)
-	{
-	case VK_PIPELINE_BIND_POINT_GRAPHICS:	return 0;
-	case VK_PIPELINE_BIND_POINT_COMPUTE:	return 1;
-	default:								return INDEX_NONE;
-	}
-}
-
-bool FVulkanCommandBuffer::UpdateBoundDescriptorSets(VkPipelineBindPoint BindPoint,
-	VkPipelineLayout Layout,
+bool FVulkanCommandBuffer::UpdateBoundGraphicsDescriptorSets(VkPipelineLayout Layout,
 	uint32 FirstSet,
 	uint32 NumSets,
 	const VkDescriptorSet* Sets,
 	uint32 NumDynamicOffsets,
 	const uint32* DynamicOffsets)
 {
-	const int32 CacheIndex = DescriptorSetCacheIndex(BindPoint);
-	if (CacheIndex == INDEX_NONE)
-	{
-		return false;
-	}
-
-	FBoundDescriptorSets& Bound = BoundDescriptorSets[CacheIndex];
+	FBoundDescriptorSets& Bound = BoundGraphicsDescriptorSets;
 
 	// Sets bound with a different layout are never considered current, which covers the sets that an incompatible layout disturbs
 	if (Bound.Layout == Layout &&
@@ -500,10 +483,7 @@ bool FVulkanCommandBuffer::UpdateBoundDescriptorSets(VkPipelineBindPoint BindPoi
 
 void FVulkanCommandBuffer::InvalidateBoundDescriptorSets()
 {
-	for (FBoundDescriptorSets& Bound : BoundDescriptorSets)
-	{
-		Bound.Reset();
-	}
+	BoundGraphicsDescriptorSets.Reset();
 }
 
 void FVulkanCommandBuffer::BindDescriptorHeapIfNeeded()

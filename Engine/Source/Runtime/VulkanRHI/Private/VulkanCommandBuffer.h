@@ -172,9 +172,8 @@ public:
 	void BindGraphicsShaderObjects(TArrayView<VkShaderEXT> ShaderObjects, TArrayView<VkShaderStageFlagBits> ShaderStages);
 	void BindComputeShaderObject(FVulkanShader* VulkanShader, uint32 SpecializationHash);
 
-	// True when the requested binding is already current and the caller can skip vkCmdBindDescriptorSets, records the binding otherwise
-	bool UpdateBoundDescriptorSets(VkPipelineBindPoint BindPoint,
-		VkPipelineLayout Layout,
+	// True when the requested graphics binding is already current and the caller can skip vkCmdBindDescriptorSets, records the binding otherwise
+	bool UpdateBoundGraphicsDescriptorSets(VkPipelineLayout Layout,
 		uint32 FirstSet,
 		uint32 NumSets,
 		const VkDescriptorSet* Sets,
@@ -216,8 +215,8 @@ private:
 		}
 	};
 
-	// Graphics and compute track separately; other bind points are not cached.
-	FBoundDescriptorSets BoundDescriptorSets[2];
+	// Graphics only: compute acquires a new set for every dispatch, an identical rebind never happens there
+	FBoundDescriptorSets BoundGraphicsDescriptorSets;
 
 	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
 	TArray<VkShaderEXT, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> CurrentGraphicsShaderObjects;
