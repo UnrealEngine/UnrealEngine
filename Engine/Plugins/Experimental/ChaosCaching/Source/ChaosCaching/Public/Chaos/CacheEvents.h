@@ -61,7 +61,7 @@ struct FCacheEventTrack
 	FCacheEventTrack();
 	FCacheEventTrack(FName InName, UScriptStruct* InStruct);
 
-	~FCacheEventTrack();
+	CHAOSCACHING_API ~FCacheEventTrack();
 
 	UPROPERTY()
 	FName Name;
