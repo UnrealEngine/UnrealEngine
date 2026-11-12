@@ -5,6 +5,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CoreStats.h"
@@ -1039,6 +1040,21 @@ bool IsUsingZenPakFileStreaming()
 	}
 
 	return GIsUsingZenPakFileStreaming == 1;
+}
+
+bool IsUsingZenLooseFileStreaming()
+{
+#if !UE_BUILD_SHIPPING && !WITH_EDITOR
+	// The storage server exists only after command-line files are expanded, so -ZenPak is not cached before then.
+	return FPlatformFileManager::Get().FindPlatformFile(TEXT("StorageServer")) != nullptr && !IsUsingZenPakFileStreaming();
+#else
+	return false;
+#endif
+}
+
+bool IsUsingPakFiles()
+{
+	return FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")) != nullptr && !IsUsingZenLooseFileStreaming();
 }
 
 }

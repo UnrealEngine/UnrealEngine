@@ -21,6 +21,7 @@
 #include "AutoRTFM.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Containers/MpscQueue.h"
+#include "CoreGlobals.h"
 #include "DependsNode.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -715,7 +716,8 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl
 
 	{
 		SCOPED_BOOT_TIMING("LoadPremadeAssetRegistry_Plugins");
-		FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+		// Loose streamed registries live outside the pak layer, so search the full file chain in that mode.
+		FPakPlatformFile* PakPlatformFile = UE::IsUsingZenLooseFileStreaming() ? nullptr : (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
 		TArray<TSharedRef<IPlugin>> ContentPlugins = IPluginManager::Get().GetEnabledPluginsWithContent();
 		for (const TSharedRef<IPlugin>& ContentPlugin : ContentPlugins)
 		{

@@ -12,6 +12,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "CoreGlobals.h"
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDependencyContext.h"
@@ -816,7 +817,7 @@ void UAssetManager::PostInitProperties()
 		bShouldGuessTypeAndName = false;
 
 		// Only cooked builds supoprt pak files and chunk download
-		bIsLoadingFromPakFiles = FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")) != nullptr;
+		bIsLoadingFromPakFiles = UE::IsUsingPakFiles();
 		bShouldAcquireMissingChunksOnLoad = Settings.bShouldAcquireMissingChunksOnLoad;
 #endif
 		
@@ -3302,7 +3303,7 @@ bool UAssetManager::OnAssetRegistryAvailableAfterInitialization(FName InName, FA
 			TArray<uint8> Bytes;
 			const FString Filename = FPaths::ProjectDir() / (TEXT("AssetRegistry") + InName.ToString()) + TEXT(".bin");
 			// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
-			FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+			FPakPlatformFile* PakPlatformFile = UE::IsUsingZenLooseFileStreaming() ? nullptr : (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
 			bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*Filename) : FPaths::FileExists(Filename);
 			if (bFileExists && FFileHelper::LoadFileToArray(Bytes, *Filename))
 			{

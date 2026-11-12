@@ -2384,6 +2384,7 @@ class FDefaultPakPlatformFile
 	mutable FTransactionallySafeCriticalSection PakListCritical;
 	TSharedPtr<UE::IoStore::IFileIoDispatcherBackend> IoDispatcherFileBackend;
 	TSharedPtr<FFilePackageStoreBackend> PackageStoreBackend;
+	FDelegateHandle SignatureErrorHandle;
 
 	FTSTicker::FDelegateHandle RetireReadersHandle;
 
@@ -2392,6 +2393,9 @@ class FDefaultPakPlatformFile
 	// this respects IsNonPakFilenameAllowed()
 	bool bLookLooseFirst = false;
 	std::atomic<bool> bProcessHasEverMountedAPakFile{ false };
+
+	/** The base build is streamed as loose files; paks only supply explicitly mounted runtime content. */
+	bool bStreamingLooseFiles = false;
 #endif
 
 	/**

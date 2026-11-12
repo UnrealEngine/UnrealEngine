@@ -6,6 +6,7 @@
 
 #include "ShaderCodeLibraryUtilities.h"
 
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoDispatcher.h"
@@ -216,8 +217,7 @@ namespace UE::ShaderLibrary::Private
 
 	bool IsRunningWithPakFile()
 	{
-		static const bool bRunningWithPakFile =
-			(FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")) != nullptr);
+		static const bool bRunningWithPakFile = UE::IsUsingPakFiles();
 		return bRunningWithPakFile;
 	}
 

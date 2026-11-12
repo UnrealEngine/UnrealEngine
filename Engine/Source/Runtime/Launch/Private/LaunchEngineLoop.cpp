@@ -879,7 +879,7 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 	IPlatformFile* CurrentPlatformFile = &FPlatformFileManager::Get().GetPlatformFile();
 
 	// NetworkPlatformFile can be only one of StorageServerClient, StreamingFile or NetworkFile
-	// Having a NetworkPlatformFile present prevents creation of Pakfile, CachedReadFile and SandboxFile
+	// Network platform files disable CachedReadFile and SandboxFile. StorageServer also supports a pak layer.
 	IPlatformFile* NetworkPlatformFile = nullptr;
 
 #if !UE_BUILD_SHIPPING
@@ -968,6 +968,22 @@ bool LaunchCheckForFileOverride(const TCHAR* CmdLine, bool& OutFileOverrideFound
 			FPlatformFileManager::Get().SetPlatformFile(*CurrentPlatformFile);
 		}
 	}
+#if !UE_BUILD_SHIPPING && !WITH_EDITOR
+	else if (UE::IsUsingZenLooseFileStreaming() && !FParse::Param(CmdLine, TEXT("NoPak")))
+	{
+		// Install the empty pak layer at startup so runtime mounts never mutate the active platform file chain.
+		if (IPlatformFile* PakPlatformFile = FPlatformFileManager::Get().GetPlatformFile(TEXT("PakFile")))
+		{
+			if (!PakPlatformFile->Initialize(CurrentPlatformFile, CmdLine))
+			{
+				UE_LOGF(LogInit, Error, "Failed to initialize PakPlatformFile for runtime mounts over the storage server");
+				return false;
+			}
+			CurrentPlatformFile = PakPlatformFile;
+			FPlatformFileManager::Get().SetPlatformFile(*CurrentPlatformFile);
+		}
+	}
+#endif
 
 	if (!NetworkPlatformFile)
 	{
@@ -3839,7 +3855,8 @@ void FEngineLoop::MountPaksAfterEarlyStartup()
 	if (BundleManager == nullptr || BundleManager->IsNullInterface() || !BundleManager->SupportsEarlyStartupPatching())
 	{
 		// Mount Paks that were installed during EarlyStartupScreen
-		if (FCoreDelegates::OnMountAllPakFiles.IsBound() && FPaths::HasProjectPersistentDownloadDir() )
+		// Loose streamed builds only mount explicitly requested runtime content, not cached patches from another build.
+		if (FCoreDelegates::OnMountAllPakFiles.IsBound() && FPaths::HasProjectPersistentDownloadDir() && !UE::IsUsingZenLooseFileStreaming())
 		{
 			SCOPED_BOOT_TIMING("MountPaksAfterEarlyStartupScreen");
 

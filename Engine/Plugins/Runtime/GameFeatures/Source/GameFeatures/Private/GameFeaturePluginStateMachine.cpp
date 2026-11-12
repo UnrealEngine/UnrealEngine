@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Ticker.h"
+#include "CoreGlobals.h"
 #include "Engine/StreamableManager.h"
 #include "GameFeatureData.h"
 #include "GameFeatureTypes.h"
@@ -2428,7 +2429,8 @@ static FString GetPluginAssetRegistryFilename(const FGameFeaturePluginStateMachi
 {
 	const FString PluginFolder = FPaths::GetPath(InStateProperties.PluginInstalledFilename);
 	TArray<FString> PluginAssetRegistrySearchPaths;
-	FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+	// Loose streamed registries live outside the pak layer, so search the full file chain in that mode.
+	FPakPlatformFile* PakPlatformFile = UE::IsUsingZenLooseFileStreaming() ? nullptr : (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
 	// For GFPs cooked as DLC
 	PluginAssetRegistrySearchPaths.Add(PluginFolder / TEXT("AssetRegistry.bin"));
 	// For GFPs with a unique chunk

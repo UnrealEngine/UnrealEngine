@@ -6,6 +6,7 @@
 #include "AutoRTFM.h"
 #include "Containers/LruCache.h"
 #include "Containers/StringConv.h"
+#include "CoreGlobals.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformTime.h"
@@ -995,8 +996,8 @@ public:
 			{
 #if (UE_GAME || UE_SERVER)
 				// Games (including clients) and servers have no business traversing the filesystem when reading from the pak files - make sure the paths are correct!
-				static bool bReadingFromPakFiles = FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")) != nullptr;
-				if (LIKELY(bReadingFromPakFiles))
+				// Not cached: this can run before the platform file chain is set up.
+				if (LIKELY(UE::IsUsingPakFiles()))
 				{
 					return -1;
 				}

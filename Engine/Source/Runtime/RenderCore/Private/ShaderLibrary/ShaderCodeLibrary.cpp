@@ -314,7 +314,8 @@ namespace UE::ShaderLibrary::Private
 			if (!HasComponent(ChunkInfo.ChunkLibraryName))
 			{
 				// Parts of shader library might be in the UFS (e.g. .metallibs), hence we need to look for them in the appropriate directory.
-				if (OpenShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId, ChunkInfo.Priority) && !MountInfo.IsChunkPlaceholder())
+				// Without base paks a placeholder opens loose base content; record it so a runtime pak reporting the same chunk id cannot close it.
+				if (OpenShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId, ChunkInfo.Priority) && (!MountInfo.IsChunkPlaceholder() || !IsRunningWithPakFile()))
 				{
 					FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
 					ComponentOpeningPakFiles.Add(ChunkInfo.ChunkLibraryName, MountInfo.PakFilename);
@@ -340,7 +341,14 @@ namespace UE::ShaderLibrary::Private
 			return false;
 		}
 
-		void OnPakFileUnmounting(const FMountedPakFileInfo& MountInfo, const FString& Directory)
+		/** Archive a loose-file component is opened from; mirrors FShaderLibraryInstance::Create. */
+		FString GetLooseCodeArchiveFilename(const FString& ShaderCodeDir, const FString& Library) const
+		{
+			const FString ShaderFormatAndPlatform = LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString() + TEXT("-") + FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform).ToString();
+			return GetCodeArchiveFilename(ShaderCodeDir, Library, FName(ShaderFormatAndPlatform), ShaderCodeArchive::ESaveToDiskTarget::Staging);
+		}
+
+		void OnPakFileUnmounting(const FMountedPakFileInfo& MountInfo, const FString& Directory, const IPakFile* PakFile = nullptr)
 		{
 			// Same as above; closing by the bare name here would release the monolithic component (e.g. Global)
 			if (MountInfo.ChunkId == INDEX_NONE)
@@ -369,7 +377,10 @@ namespace UE::ShaderLibrary::Private
 				FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
 				if (const FString* OpeningPakFile = ComponentOpeningPakFiles.Find(ChunkInfo.ChunkLibraryName))
 				{
-					if (*OpeningPakFile != MountInfo.PakFilename)
+					// A placeholder-opened component was still read from this pak if the directory scan found the archive inside it.
+					const bool bOpenedFromThisPak = *OpeningPakFile == MountInfo.PakFilename
+						|| (*OpeningPakFile == FMountedPakFileInfo::PlaceholderPakFilename && PakFile && PakFile->PakContains(GetLooseCodeArchiveFilename(Directory, ChunkInfo.ChunkLibraryName)));
+					if (!bOpenedFromThisPak)
 					{
 						UE_LOGF(LogShaderLibrary, Display, "Keeping shader library component '%ls' open on unmount of '%ls': it was opened by '%ls'", *ChunkInfo.ChunkLibraryName, *MountInfo.PakFilename, **OpeningPakFile);
 						return;
@@ -1303,7 +1314,8 @@ public:
 				bResult = !NewComponentIDs.IsEmpty();
 
 #if UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
-				if (!bResult)
+				// Without base paks, runtime paks may have opened some chunks; the loose scan must still find the rest.
+				if (!bResult || !IsRunningWithPakFile())
 				{
 					// Some deployment flows (e.g. Launch on) avoid pak files despite project packaging settings. 
 					// In case we run under such circumstances, we need to discover the components ourselves
@@ -1533,7 +1545,7 @@ public:
 
 #if UE_SHADERLIB_SUPPORT_CHUNK_DISCOVERY
 			// Similar logic as in OpenLibrary to deal with loose files.
-			if (!bResult && !IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
+			if (!IsRunningWithPakFile() && ShouldLookForLooseCookedChunks())
 			{
 				TArray<FString> UshaderbytecodeFiles;
 				FString SearchMask = Directory / FString::Printf(TEXT("ShaderArchive-*%s*.ushaderbytecode"), *Name);
@@ -1743,10 +1755,10 @@ public:
 		});
 	}
 
-	void OnPakFileUnmounting(const UE::ShaderLibrary::Private::FMountedPakFileInfo& MountInfo)
+	void OnPakFileUnmounting(const UE::ShaderLibrary::Private::FMountedPakFileInfo& MountInfo, const IPakFile* PakFile = nullptr)
 	{
-		PakFileStateChangeInternal(FShaderPipelineCache::Closed, [&MountInfo](UE::ShaderLibrary::Private::FNamedShaderLibrary* InNamedShaderLibrary) {
-			InNamedShaderLibrary->OnPakFileUnmounting(MountInfo, InNamedShaderLibrary->BaseDirectory);
+		PakFileStateChangeInternal(FShaderPipelineCache::Closed, [&MountInfo, PakFile](UE::ShaderLibrary::Private::FNamedShaderLibrary* InNamedShaderLibrary) {
+			InNamedShaderLibrary->OnPakFileUnmounting(MountInfo, InNamedShaderLibrary->BaseDirectory, PakFile);
 		});
 	}
 
@@ -2766,7 +2778,7 @@ static void FShaderLibraryPakFileUnmountingCallback(const IPakFile& PakFile)
 	// If shaderlibrary has not yet been initialized, report the chunk as pending
 	if (FShaderLibrariesCollection::FPin Collection = FShaderLibrariesCollection::Pin())
 	{
-		Collection->OnPakFileUnmounting(PakFileInfo);
+		Collection->OnPakFileUnmounting(PakFileInfo, &PakFile);
 	}
 	else
 	{

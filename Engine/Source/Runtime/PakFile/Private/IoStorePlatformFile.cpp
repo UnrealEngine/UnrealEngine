@@ -8,6 +8,7 @@
 #include "Async/ManualResetEvent.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
+#include "CoreGlobals.h"
 #include "FileIoDispatcherBackend.h"
 #include "FilePackageStore.h"
 #include "HAL/IConsoleManager.h"
@@ -2055,5 +2056,6 @@ TUniquePtr<FPakPlatformFile> MakeIoStorePlatformFile()
 
 bool ShouldUseIoStorePlatformFile()
 {
-	return UE::IoStore::Private::ShouldUseIoStorePlatformFile(IPlatformFile::GetPlatformPhysical(), FCommandLine::Get());
+	// Loose streaming needs FDefaultPakPlatformFile's runtime-only mounting; stale physical containers must not select a different implementation.
+	return !UE::IsUsingZenLooseFileStreaming() && UE::IoStore::Private::ShouldUseIoStorePlatformFile(IPlatformFile::GetPlatformPhysical(), FCommandLine::Get());
 }

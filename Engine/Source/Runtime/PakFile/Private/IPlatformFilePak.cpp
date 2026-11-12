@@ -4732,6 +4732,10 @@ FDefaultPakPlatformFile::~FDefaultPakPlatformFile()
 #endif // UE_WITH_IODISPATCHER_DEBUG_INFO
 
 	FTSTicker::RemoveTicker(RetireReadersHandle);
+	if (FIoDispatcher::IsInitialized())
+	{
+		FIoDispatcher::Get().OnSignatureError().Remove(SignatureErrorHandle);
+	}
 
 	UE::FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
 	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
@@ -4757,6 +4761,11 @@ FDefaultPakPlatformFile::~FDefaultPakPlatformFile()
 bool FDefaultPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 {
 #if !UE_BUILD_SHIPPING
+	if (bStreamingLooseFiles)
+	{
+		FFilenameSecurityDelegate& FilenameSecurityDelegate = GetFilenameSecurityDelegate();
+		return !FilenameSecurityDelegate.IsBound() || FilenameSecurityDelegate.Execute(*InFilename);
+	}
 	const bool bHasMountedPakFile = bProcessHasEverMountedAPakFile.load(std::memory_order_relaxed);
 #else
 	const bool bHasMountedPakFile = true;
@@ -6033,13 +6042,24 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 
 	ConfigureStartupWildcards(FCommandLine::Get());
 
+#if !UE_BUILD_SHIPPING
+	bStreamingLooseFiles = UE::IsUsingZenLooseFileStreaming();
+	if (bStreamingLooseFiles)
+	{
+		UE_LOGF(LogPakFile, Display, "PakPlatformFile supports runtime mounts over loose files streamed from the storage server");
+	}
+	const bool bRuntimeMountsOnly = bStreamingLooseFiles;
+#else
+	const bool bRuntimeMountsOnly = false;
+#endif
+
 	if (FIoDispatcher::IsInitialized())
 	{
 		FString GlobalUTocPath = FString::Printf(TEXT("%sPaks/global.utoc"), *FPaths::ProjectContentDir());
-		const bool bShouldMountGlobal = FPlatformFileManager::Get().GetPlatformFile().FileExists(*GlobalUTocPath);
-		if (bShouldMountGlobal || PakPlatformFile_IsForceUseIoStore(CmdLine))
+		const bool bShouldMountGlobal = !bRuntimeMountsOnly && FPlatformFileManager::Get().GetPlatformFile().FileExists(*GlobalUTocPath);
+		if (bShouldMountGlobal || PakPlatformFile_IsForceUseIoStore(CmdLine) || bRuntimeMountsOnly)
 		{
-			if (ShouldCheckPak())
+			if (bShouldMountGlobal && ShouldCheckPak())
 			{
 				ensure(CheckIoStoreContainerBlockSignatures(*GlobalUTocPath));
 			}
@@ -6054,9 +6074,25 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 			{
 				IoDispatcherFileBackend = CreateIoDispatcherFileBackend();
 			}
-			IoDispatcher.Mount(IoDispatcherFileBackend.ToSharedRef());
+			// The storage server backends mount later at priority 0 and claim every request, so runtime containers must sort ahead of them.
+			const int32 BackendPriority = bRuntimeMountsOnly ? 1 : 0;
+			IoDispatcher.Mount(IoDispatcherFileBackend.ToSharedRef(), BackendPriority);
 			PackageStoreBackend = MakeShared<FFilePackageStoreBackend>();
-			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
+			FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), BackendPriority);
+
+			// Runtime containers need signature-error forwarding even when no global container is mounted.
+			SignatureErrorHandle = IoDispatcher.OnSignatureError().AddLambda([](const FIoSignatureError& Error)
+			{
+				FPakChunkSignatureCheckFailedData FailedData(Error.ContainerName, TPakChunkHash(), TPakChunkHash(), Error.BlockIndex);
+#if PAKHASH_USE_CRC
+				FailedData.ExpectedHash = GetTypeHash(Error.ExpectedHash);
+				FailedData.ReceivedHash = GetTypeHash(Error.ActualHash);
+#else
+				FailedData.ExpectedHash = Error.ExpectedHash;
+				FailedData.ReceivedHash = Error.ActualHash;
+#endif
+				FPakPlatformFile::BroadcastPakChunkSignatureCheckFailure(FailedData);
+			});
 
 			if (bShouldMountGlobal)
 			{
@@ -6064,24 +6100,16 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 				if (IoDispatcherMountStatus.IsOk())
 				{
 					UE_LOGF(LogPakFile, Display, "Initialized I/O dispatcher file backend. Mounted the global container: %ls", *GlobalUTocPath);
-					IoDispatcher.OnSignatureError().AddLambda([](const FIoSignatureError& Error)
-					{
-						FPakChunkSignatureCheckFailedData FailedData(Error.ContainerName, TPakChunkHash(), TPakChunkHash(), Error.BlockIndex);
-#if PAKHASH_USE_CRC
-						FailedData.ExpectedHash = GetTypeHash(Error.ExpectedHash);
-						FailedData.ReceivedHash = GetTypeHash(Error.ActualHash);
-#else
-						FailedData.ExpectedHash = Error.ExpectedHash;
-						FailedData.ReceivedHash = Error.ActualHash;
-#endif
-						FPakPlatformFile::BroadcastPakChunkSignatureCheckFailure(FailedData);
-					});
 					FIoDispatcherInternal::MountContainerMeta(GlobalUTocPath);
 				}
 				else
 				{
 					UE_LOGF(LogPakFile, Error, "Initialized I/O dispatcher file backend. Failed to mount the global container: '%ls'", *IoDispatcherMountStatus.Status().ToString());
 				}
+			}
+			else if (bRuntimeMountsOnly)
+			{
+				UE_LOGF(LogPakFile, Display, "Initialized I/O dispatcher file backend for runtime mounted containers");
 			}
 			else
 			{
@@ -6090,10 +6118,13 @@ bool FDefaultPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdL
 		}
 	}
 
-	// Find and mount pak files from the specified directories.
-	TArray<FString> PakFolders;
-	GetPakFolders(FCommandLine::Get(), PakFolders);
-	MountAllPakFiles(PakFolders, GMountStartupPaksWildCard);
+	if (!bRuntimeMountsOnly)
+	{
+		// Find and mount pak files from the specified directories.
+		TArray<FString> PakFolders;
+		GetPakFolders(FCommandLine::Get(), PakFolders);
+		MountAllPakFiles(PakFolders, GMountStartupPaksWildCard);
+	}
 
 #if !UE_BUILD_SHIPPING
 	GPakExec = MakeUnique<FPakExec>(*this);

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Rendering/NaniteStreamingManager.h"
+#include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
 #include "RenderGraphBuilder.h"
@@ -4243,7 +4244,7 @@ void FStreamingManager::AsyncUpdate()
 
 #if !WITH_EDITOR
 		// Issue warning if we end up taking the legacy path
-		static const bool bUsingPakFiles = FPlatformFileManager::Get().FindPlatformFile(TEXT("PakFile")) != nullptr;
+		static const bool bUsingPakFiles = UE::IsUsingPakFiles();
 		if (NumLegacyRequestsIssued > 0 && bUsingPakFiles)
 		{
 			static bool bHasWarned = false;

@@ -828,6 +828,12 @@ bool CORE_API IsRunningCookOnTheFly();
 
 namespace UE {
 	bool CORE_API IsUsingZenPakFileStreaming();
+
+	/** True when the base build is streamed as loose files from a storage server. A pak platform file in the chain then only serves content mounted at runtime. */
+	bool CORE_API IsUsingZenLooseFileStreaming();
+
+	/** True when content is read from pak or IoStore containers rather than loose files. */
+	bool CORE_API IsUsingPakFiles();
 }
 
 /* Used to wrap around null checks with `this` which should be optimized out when not using -fno-delete-null-pointer-checks.
