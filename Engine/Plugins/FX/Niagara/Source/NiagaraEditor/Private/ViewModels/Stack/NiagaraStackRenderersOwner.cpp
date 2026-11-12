@@ -13,7 +13,6 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraRendererProperties.h"
-#include "NiagaraScriptMergeManager.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Styling/CoreStyle.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
@@ -22,6 +21,18 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraRenderersOwner"
+
+namespace NiagaraStackRenderersOwnerPrivate
+{
+	void NotifyAttributesAdded()
+	{
+		FNotificationInfo Info(LOCTEXT("AddedVariables", "One or more variables have been added to the Spawn script to support the added renderer."));
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Info"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+}
 
 TSharedPtr<FNiagaraEmitterHandleViewModel> FNiagaraStackRenderersOwner::PinEmitterHandleViewModel() const
 {
@@ -64,20 +75,34 @@ void FNiagaraStackRenderersOwner::GetRenderers(TArray<UNiagaraRendererProperties
 	}
 }
 
+bool FNiagaraStackRenderersOwner::SupportsRendererClass(const UClass* RendererClass) const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel();
+	return HandleViewModel.IsValid() && UE::Niagara::AssetOperations::IsRendererClassSupported(*HandleViewModel->GetEmitterHandle(), RendererClass);
+}
+
+UNiagaraRendererProperties* FNiagaraStackRenderersOwner::AddNewRenderer(const FNiagaraRendererCreationInfo& CreationInfo)
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel();
+	if (!HandleViewModel.IsValid())
+	{
+		return nullptr;
+	}
+	TArray<FNiagaraVariable> AddedAttributes;
+	UNiagaraRendererProperties* Renderer = UE::Niagara::AssetOperations::AddRenderer(*HandleViewModel->GetEmitterHandle(), CreationInfo, INDEX_NONE, true, &AddedAttributes);
+	if (AddedAttributes.Num() > 0)
+	{
+		NiagaraStackRenderersOwnerPrivate::NotifyAttributesAdded();
+	}
+	return Renderer;
+}
+
 void FNiagaraStackRenderersOwner::RemoveRenderer(UNiagaraRendererProperties* Renderer)
 {
 	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
 	{
-		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
-		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Stateless)
-		{
-			Handle.GetStatelessEmitter()->RemoveRenderer(Renderer, FGuid());
-		}
-		else
-		{
-			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
-			Emitter.Emitter->RemoveRenderer(Renderer, Emitter.Version);
-		}
+		// The stack entry owns the delete transaction.
+		UE::Niagara::AssetOperations::RemoveRenderer(*HandleViewModel->GetEmitterHandle(), Renderer, false);
 	}
 }
 
@@ -117,14 +142,7 @@ bool FNiagaraStackRenderersOwner::IsRendererDifferentFromBase(UNiagaraRendererPr
 {
 	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
 	{
-		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
-		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard && Renderer != nullptr)
-		{
-			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
-			const FVersionedNiagaraEmitter BaseEmitter = Emitter.GetEmitterData()->GetParent();
-			return BaseEmitter.Emitter != nullptr &&
-				FNiagaraScriptMergeManager::Get()->IsRendererDifferentFromBase(Emitter, BaseEmitter, Renderer->GetMergeId());
-		}
+		return UE::Niagara::AssetOperations::CanResetRendererToBase(*HandleViewModel->GetEmitterHandle(), Renderer);
 	}
 	return false;
 }
@@ -133,13 +151,7 @@ void FNiagaraStackRenderersOwner::ResetRendererToBase(UNiagaraRendererProperties
 {
 	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = PinEmitterHandleViewModel())
 	{
-		const FNiagaraEmitterHandle& Handle = *HandleViewModel->GetEmitterHandle();
-		if (Handle.GetEmitterMode() == ENiagaraEmitterMode::Standard && Renderer != nullptr)
-		{
-			const FVersionedNiagaraEmitter Emitter = Handle.GetInstance();
-			const FVersionedNiagaraEmitter BaseEmitter = Emitter.GetEmitterData()->GetParent();
-			FNiagaraScriptMergeManager::Get()->ResetRendererToBase(Emitter, BaseEmitter, Renderer->GetMergeId());
-		}
+		UE::Niagara::AssetOperations::ResetRendererToBase(*HandleViewModel->GetEmitterHandle(), Renderer);
 	}
 }
 
@@ -187,24 +199,16 @@ void FNiagaraStackRenderersOwnerStandard::AddRenderer(UNiagaraRendererProperties
 
 		FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 		bool bVarsAdded = false;
-		TArray<FNiagaraVariable> MissingAttributes = UNiagaraStackRendererItem::GetMissingVariables(RendererToAdd, EmitterData);
-		for (int32 i = 0; i < MissingAttributes.Num(); i++)
+		for (const FNiagaraVariable& Attribute : UE::Niagara::AssetOperations::GetMissingRendererAttributes(*RendererToAdd, *EmitterData))
 		{
-			if (UNiagaraStackRendererItem::AddMissingVariable(EmitterData, MissingAttributes[i]))
-			{
-				bVarsAdded = true;
-			}
+			bVarsAdded |= UE::Niagara::AssetOperations::AddMissingRendererAttribute(*EmitterData, Attribute);
 		}
 
 		FNiagaraSystemUpdateContext SystemUpdate(Emitter, true);
 
 		if (bVarsAdded)
 		{
-			FNotificationInfo Info(LOCTEXT("AddedVariables", "One or more variables have been added to the Spawn script to support the added renderer."));
-			Info.ExpireDuration = 5.0f;
-			Info.bFireAndForget = true;
-			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Info"));
-			FSlateNotificationManager::Get().AddNotification(Info);
+			NiagaraStackRenderersOwnerPrivate::NotifyAttributesAdded();
 		}
 	}
 }
@@ -236,12 +240,6 @@ FNiagaraStackRenderersOwnerStateless::~FNiagaraStackRenderersOwnerStateless()
 	{
 		DelegateEmitterWeak->OnRenderersChanged().RemoveAll(this);
 	}
-}
-
-bool FNiagaraStackRenderersOwnerStateless::SupportsRendererClass(const UClass* RendererClass) const
-{
-	static const FName NAME_SupportsStateless("SupportsStateless");
-	return RendererClass->HasMetaData(NAME_SupportsStateless);
 }
 
 void FNiagaraStackRenderersOwnerStateless::AddRenderer(UNiagaraRendererProperties* RendererToAdd)

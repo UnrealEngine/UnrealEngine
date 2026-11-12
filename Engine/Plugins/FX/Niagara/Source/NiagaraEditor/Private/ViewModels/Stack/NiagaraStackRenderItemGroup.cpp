@@ -164,14 +164,10 @@ public:
 		}
 
 		TSharedRef<FRenderItemGroupAddAction> RenderAddAction = StaticCastSharedRef<FRenderItemGroupAddAction>(AddAction);
-
-		FScopedTransaction ScopedTransaction(LOCTEXT("AddNewRendererTransaction", "Add new renderer"));
-
-		UNiagaraRendererProperties* RendererProperties = RenderAddAction->GetRendererCreationInfo().RendererFactory.Execute(RenderersOwner->GetOwnerObject());
-		check(RendererProperties != nullptr);
-		
-		RenderersOwner->AddRenderer(RendererProperties);
-		OnItemAdded.ExecuteIfBound(RendererProperties);
+		if (UNiagaraRendererProperties* RendererProperties = RenderersOwner->AddNewRenderer(RenderAddAction->GetRendererCreationInfo()))
+		{
+			OnItemAdded.ExecuteIfBound(RendererProperties);
+		}
 	}
 
 private:
@@ -267,8 +263,9 @@ void UNiagaraStackRenderItemGroup::RefreshChildrenInternal(const TArray<UNiagara
 		RenderersOwner->GetRenderers(Renderers);
 		for (UNiagaraRendererProperties* RendererProperties : Renderers)
 		{
+			// Rows are keyed by renderer name, which a reset to base hands from the old renderer to its replacement after this refresh has run.
 			UNiagaraStackRendererItem* RendererItem = FindCurrentChildOfTypeByPredicate<UNiagaraStackRendererItem>(CurrentChildren,
-				[=](UNiagaraStackRendererItem* CurrentRendererItem) { return CurrentRendererItem->GetRendererProperties() == RendererProperties; });
+				[=](UNiagaraStackRendererItem* CurrentRendererItem) { return CurrentRendererItem->GetRendererProperties() == RendererProperties && CurrentRendererItem->GetStackEditorDataKey() == FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*RendererProperties); });
 
 			if (RendererItem == nullptr)
 			{

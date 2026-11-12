@@ -10,7 +10,9 @@
 
 class FNiagaraSystemViewModel;
 class FNiagaraEmitterHandleViewModel;
+class UNiagaraEmitterBase;
 class UNiagaraStackEntry;
+struct FNiagaraEmitterHandle;
 class UNiagaraStackRoot;
 
 struct FNiagaraStackViewModelOptions
@@ -210,10 +212,19 @@ private:
 	NIAGARAEDITOR_API void RestartSearch(const FNiagaraStackSearchConfig& InConfig);
 	NIAGARAEDITOR_API void UpdateStackWithValidationResults();
 
+	/** Subscribes to the renderer list changes of the handle's current standard and stateless emitters, replacing earlier subscriptions. */
+	void BindRendererOwners(const FNiagaraEmitterHandle& EmitterHandle);
+	void UnbindRendererOwners();
+	/** A mode change can create the stateless emitter, so the renderer subscriptions follow it. */
+	void EmitterModeChanged();
+
 private:
 	TWeakPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel;
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
-	
+
+	/** The handle's standard and stateless emitters, whose renderer list changes refresh the whole stack. */
+	TArray<TWeakObjectPtr<UNiagaraEmitterBase>> RendererOwners;
+
 	TArray<UNiagaraStackEntry*> RootEntries;
 
 	UPROPERTY()

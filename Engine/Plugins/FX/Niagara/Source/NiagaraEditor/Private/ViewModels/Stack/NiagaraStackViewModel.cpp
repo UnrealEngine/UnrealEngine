@@ -5,13 +5,16 @@
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include "NiagaraEmitter.h"
 #include "NiagaraEmitterEditorData.h"
+#include "NiagaraEmitterHandle.h"
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraStackEditorData.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
 #include "NiagaraValidationRules.h"
 #include "ScopedTransaction.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraScriptViewModel.h"
@@ -148,7 +151,8 @@ void UNiagaraStackViewModel::InitializeWithViewModels(TSharedPtr<FNiagaraSystemV
 					EmitterViewModel->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackViewModel::RequestRefreshDeferred);
 				}
 			}
-			InEmitterHandleViewModel->GetEmitterHandle()->OnEmitterModeChanged().AddUObject(this, &UNiagaraStackViewModel::RequestRefreshDeferred);
+			InEmitterHandleViewModel->GetEmitterHandle()->OnEmitterModeChanged().AddUObject(this, &UNiagaraStackViewModel::EmitterModeChanged);
+			BindRendererOwners(*InEmitterHandleViewModel->GetEmitterHandle());
 		}
 		else
 		{
@@ -251,6 +255,8 @@ void UNiagaraStackViewModel::Reset()
 			}
 		}
 	}
+
+	UnbindRendererOwners();
 
 	EmitterHandleViewModel.Reset();
 	SystemViewModel.Reset();
@@ -563,6 +569,9 @@ void UNiagaraStackViewModel::SearchTick()
 			SearchResult.GetEntry()->SetIsSearchResult(false);
 		}
 		CurrentSearchResults.Empty();
+		// A refresh restarts the search and may have replaced queued entries.
+		const bool bDroppedQueuedEntries = ItemsToSearch.Num() > 0;
+		ItemsToSearch.Empty();
 		// generates ItemsToSearch, these will be processed on tick, in batches
 		if (CurrentSearchText.IsEmpty() == false)
 		{
@@ -571,7 +580,13 @@ void UNiagaraStackViewModel::SearchTick()
 		// we need to call the SearchCompletedDelegate to go through SynchronizeTreeExpansion in SNiagaraStack so that when exiting search we return the stack expansion to the state it was before searching
 		else
 		{
+			// The dropped search would have refreshed the filtering when it finished.
+			if (bDroppedQueuedEntries)
+			{
+				RootEntry->RefreshFilteredChildren();
+			}
 			SearchCompletedDelegate.Broadcast(CurrentSearchConfig.Get(FNiagaraStackSearchConfig()));
+			CurrentSearchConfig.Reset();
 		}
 		bRestartSearch = false;
 	}
@@ -955,6 +970,42 @@ void UNiagaraStackViewModel::EntryRequestFullRefresh()
 void UNiagaraStackViewModel::RequestRefreshDeferred()
 {
 	bRefreshPending = true;
+}
+
+void UNiagaraStackViewModel::BindRendererOwners(const FNiagaraEmitterHandle& EmitterHandle)
+{
+	UnbindRendererOwners();
+	// Summary rows have no renderer group to refresh them, and a reset keeps the renderer's summary identity.
+	UNiagaraEmitterBase* const HandleEmitters[] = { EmitterHandle.GetInstance().Emitter.Get(), EmitterHandle.GetStatelessEmitter() };
+	for (UNiagaraEmitterBase* HandleEmitter : HandleEmitters)
+	{
+		if (HandleEmitter != nullptr)
+		{
+			HandleEmitter->OnRenderersChanged().AddUObject(this, &UNiagaraStackViewModel::RequestRefreshDeferred);
+			RendererOwners.Add(HandleEmitter);
+		}
+	}
+}
+
+void UNiagaraStackViewModel::UnbindRendererOwners()
+{
+	for (const TWeakObjectPtr<UNiagaraEmitterBase>& RendererOwner : RendererOwners)
+	{
+		if (UNiagaraEmitterBase* Emitter = RendererOwner.Get())
+		{
+			Emitter->OnRenderersChanged().RemoveAll(this);
+		}
+	}
+	RendererOwners.Empty();
+}
+
+void UNiagaraStackViewModel::EmitterModeChanged()
+{
+	if (TSharedPtr<FNiagaraEmitterHandleViewModel> HandleViewModel = EmitterHandleViewModel.Pin())
+	{
+		BindRendererOwners(*HandleViewModel->GetEmitterHandle());
+	}
+	RequestRefreshDeferred();
 }
 
 void UNiagaraStackViewModel::RefreshTopLevelViewModels()

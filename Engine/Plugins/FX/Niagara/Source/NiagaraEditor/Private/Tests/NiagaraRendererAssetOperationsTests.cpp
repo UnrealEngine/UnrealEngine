@@ -9,26 +9,36 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "HAL/FileManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraEditorModule.h"
+#include "NiagaraEditorSettings.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitterFactoryNew.h"
 #include "NiagaraEmitter.h"
+#include "NiagaraEmitterEditorData.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraMessages.h"
 #include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraStackEditorData.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/INiagaraStackItemGroupAddUtilities.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
+#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "ViewModels/Stack/NiagaraStackRenderersOwner.h"
 #include "ViewModels/Stack/NiagaraStackRenderItemGroup.h"
@@ -360,6 +370,66 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				TestEqual(TEXT("Closed view does not interfere"), Renderers()[0], OriginalOrder[1]);
 			});
 
+			It("The stack add menu offers the addable classes and adds and deletes through the shared operations", [this]()
+			{
+				CreateView();
+				UNiagaraStackRenderItemGroup* Group = RendererGroup();
+				if (!TestNotNull(TEXT("The emitter has a renderer group"), Group))
+				{
+					return;
+				}
+				TArray<TSharedRef<INiagaraStackItemGroupAddAction>> Actions;
+				Group->GetAddUtilities()->GenerateAddActions(Actions);
+				TArray<FString> ExpectedNames;
+				const TArray<UClass*> AddableClasses = GetAddableRendererClasses(Handle());
+				for (const FNiagaraRendererCreationInfo& CreationInfo : FNiagaraEditorModule::Get().GetRendererCreationInfos())
+				{
+					if (AddableClasses.Contains(FSoftClassPath(CreationInfo.RendererClassPath.ToString()).ResolveClass()))
+					{
+						ExpectedNames.Add(CreationInfo.DisplayName.ToString());
+					}
+				}
+				TArray<FString> OfferedNames;
+				for (const TSharedRef<INiagaraStackItemGroupAddAction>& Action : Actions)
+				{
+					OfferedNames.Add(Action->GetDisplayName().ToString());
+				}
+				ExpectedNames.Sort();
+				OfferedNames.Sort();
+				TestEqual(TEXT("The add menu offers exactly the addable registrations"), OfferedNames, ExpectedNames);
+				const FText SpriteName = UNiagaraSpriteRendererProperties::StaticClass()->GetDisplayNameText();
+				const TSharedRef<INiagaraStackItemGroupAddAction>* SpriteAction = Actions.FindByPredicate([&SpriteName](const TSharedRef<INiagaraStackItemGroupAddAction>& Action) { return Action->GetDisplayName().EqualTo(SpriteName); });
+				if (!TestNotNull(TEXT("The add menu offers sprites"), SpriteAction))
+				{
+					return;
+				}
+				const int32 UndoBefore = Transactions->GetQueueLength();
+				Group->GetAddUtilities()->ExecuteAddAction(*SpriteAction, INDEX_NONE);
+				const UNiagaraSpriteRendererProperties* Added = Renderers().Num() == 4 ? Cast<UNiagaraSpriteRendererProperties>(Renderers()[3]) : nullptr;
+				if (!TestNotNull(TEXT("The menu appends a sprite"), Added))
+				{
+					return;
+				}
+				TestEqual(TEXT("The menu's sprite has the editor's default material"), Added->Material.Get(), Cast<UMaterialInterface>(GetDefault<UNiagaraEditorSettings>()->DefaultSpriteRendererMaterial.TryLoad()));
+				TestEqual(TEXT("The menu add is one undo entry"), Transactions->GetQueueLength(), UndoBefore + 1);
+				TestTrue(TEXT("The menu add is titled by the operation"), Transactions->GetUndoContext().Title.ToString().Contains(TEXT("Add new renderer")));
+
+				UNiagaraStackRendererItem* AddedItem = RendererItems().Num() == 4 ? RendererItems()[3] : nullptr;
+				if (!TestNotNull(TEXT("The stack shows the added renderer"), AddedItem))
+				{
+					return;
+				}
+				{
+					const FScopedTransaction Transaction(AddedItem->GetDeleteTransactionText());
+					AddedItem->Delete();
+				}
+				TestEqual(TEXT("Deleting in the stack removes it"), Renderers(), OriginalOrder);
+				TestTrue(TEXT("The delete can be undone"), GEditor->UndoTransaction());
+				TArray<UNiagaraRendererProperties*> ExpectedAfterUndo = OriginalOrder;
+				ExpectedAfterUndo.Add(const_cast<UNiagaraSpriteRendererProperties*>(Added));
+				TestEqual(TEXT("Undo restores it at the end"), Renderers(), ExpectedAfterUndo);
+			});
+
 			It("Unrelated views do not refresh and removed entries cannot move", [this]()
 			{
 				CreateView();
@@ -536,8 +606,155 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				TestTrue(TEXT("Copy has a new merge identity"), Renderers()[0]->GetMergeId() != CopySource->GetMergeId());
 				TestFalse(TEXT("Copy is locally owned"), HasBaseRenderer(Handle(), Renderers()[0]));
 			}
+
+			Items = RendererItems();
+			UNiagaraStackRendererItem* const* InheritedItem = Items.FindByPredicate([this](const UNiagaraStackRendererItem* Item) { return HasBaseRenderer(Handle(), Item->GetRendererProperties()); });
+			if (!TestNotNull(TEXT("An inherited entry remains"), InheritedItem))
+			{
+				return;
+			}
+			FText DeleteMessage;
+			TestEqual(TEXT("Inherited delete eligibility follows processing mode"), (*InheritedItem)->TestCanDeleteWithMessage(DeleteMessage), bProcessingOnly);
+			if (bProcessingOnly)
+			{
+				UNiagaraRendererProperties* Deleted = (*InheritedItem)->GetRendererProperties();
+				{
+					const FScopedTransaction Transaction((*InheritedItem)->GetDeleteTransactionText());
+					(*InheritedItem)->Delete();
+				}
+				TestFalse(TEXT("A processing stack deletes the inherited renderer it offers to"), Renderers().Contains(Deleted));
+			}
 		});
 	}
+
+	It("An open stack follows a switch to lightweight mode onto the new stateless emitter's renderer changes", [this]()
+	{
+		bUseStateless = false;
+		CreateView();
+		FNiagaraEmitterHandle& StandardHandle = System->GetEmitterHandle(0);
+		if (!TestNull(TEXT("The standard handle starts without a stateless emitter"), StandardHandle.GetStatelessEmitter()))
+		{
+			return;
+		}
+		StandardHandle.SetEmitterMode(*System, ENiagaraEmitterMode::Stateless);
+		const UNiagaraStatelessEmitter* NewStateless = StandardHandle.GetStatelessEmitter();
+		const UNiagaraStackViewModel* StackViewModel = Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel();
+		TestTrue(TEXT("The open stack listens to the new stateless emitter's renderer changes"), NewStateless != nullptr && StackViewModel != nullptr && const_cast<UNiagaraStatelessEmitter*>(NewStateless)->OnRenderersChanged().IsBoundToObject(StackViewModel));
+	});
+
+	It("Adding through one registration uses that registration's factory", [this]()
+	{
+		bUseStateless = false;
+		const FNiagaraRendererCreationInfo Preset(NSLOCTEXT("RendererReorderTests", "PresetSprite", "Preset sprite"), UNiagaraSpriteRendererProperties::StaticClass()->GetClassPathName(), FNiagaraRendererCreationInfo::FRendererFactory::CreateLambda(
+			[](UObject* OuterEmitter) -> UNiagaraRendererProperties*
+			{
+				UNiagaraSpriteRendererProperties* Sprite = NewObject<UNiagaraSpriteRendererProperties>(OuterEmitter, NAME_None, RF_Transactional);
+				Sprite->SortOrderHint = 42;
+				return Sprite;
+			}));
+		const UNiagaraRendererProperties* Added = UE::Niagara::AssetOperations::AddRenderer(Handle(), Preset);
+		TestTrue(TEXT("The registration's factory made the renderer"), Added != nullptr && Added->SortOrderHint == 42 && Renderers().Contains(Added));
+	});
+
+	It("Stack reset to base goes through the shared operation, keeps the renderer's place and is one undo step", [this]()
+	{
+		bUseStateless = false;
+		AddRenderer();
+		AddRenderer();
+		AddRenderer();
+		CreateView(false, true);
+		UNiagaraRendererProperties* Original = Renderers()[1];
+		const FProperty* SortOrderProperty = UNiagaraRendererProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraRendererProperties, SortOrderHint));
+		const int32 BaseSortOrder = Original->SortOrderHint;
+		const int32 ChangedSortOrder = BaseSortOrder + 5;
+		PropertyAccessUtil::SetPropertyValue_Object(SortOrderProperty, Original, SortOrderProperty, &ChangedSortOrder, INDEX_NONE, PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
+		TArray<UNiagaraStackRendererItem*> Items = RendererItems();
+		FText Message;
+		if (!TestEqual(TEXT("Three inherited entries"), Items.Num(), 3) || !TestTrue(TEXT("The changed renderer offers reset"), Items[1]->TestCanResetToBaseWithMessage(Message)))
+		{
+			return;
+		}
+		const int32 QueueLength = Transactions->GetQueueLength();
+		const FGuid MergeId = Original->GetMergeId();
+		Items[1]->ResetToBase();
+		const TArray<UNiagaraRendererProperties*> AfterReset = Renderers();
+		UNiagaraRendererProperties* const* FoundReplacement = AfterReset.FindByPredicate([&MergeId](const UNiagaraRendererProperties* Candidate) { return Candidate->GetMergeId() == MergeId; });
+		if (!TestNotNull(TEXT("A renderer with the original's merge id remains"), FoundReplacement))
+		{
+			return;
+		}
+		UNiagaraRendererProperties* Replacement = *FoundReplacement;
+		TestTrue(TEXT("The renderer is replaced in place"), Replacement != Original && AfterReset.Num() == 3 && AfterReset.IndexOfByKey(Replacement) == 1);
+		TestEqual(TEXT("The replacement has the parent's settings"), Replacement->SortOrderHint, BaseSortOrder);
+		if (TestEqual(TEXT("The reset is one undo step"), Transactions->GetQueueLength(), QueueLength + 1))
+		{
+			const FString Title = Transactions->GetTransaction(Transactions->GetQueueLength() - 1)->GetTitle().ToString();
+			TestTrue(FString::Printf(TEXT("The title '%s' says what it did"), *Title), Title.Contains(TEXT("Reset renderer to base")));
+		}
+		RendererGroup()->RefreshChildren();
+		Items = RendererItems();
+		TestTrue(TEXT("The stack shows the replacement in place"), Items.Num() == 3 && Items[1]->GetRendererProperties() == Replacement);
+		TestTrue(TEXT("The reset can be undone"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the original in place"), Renderers().Num() == 3 && Renderers()[1] == Original && Original->SortOrderHint == ChangedSortOrder);
+	});
+
+	It("An open stack rebinds a reset renderer's row, which keeps its name-keyed display name and notes through undo and redo", [this]()
+	{
+		bUseStateless = false;
+		AddRenderer();
+		AddRenderer();
+		CreateView(false, true);
+		UNiagaraRendererProperties* Original = Renderers()[0];
+		const FString OriginalName = Original->GetName();
+		const FProperty* SortOrderProperty = UNiagaraRendererProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraRendererProperties, SortOrderHint));
+		const int32 ChangedSortOrder = Original->SortOrderHint + 5;
+		PropertyAccessUtil::SetPropertyValue_Object(SortOrderProperty, Original, SortOrderProperty, &ChangedSortOrder, INDEX_NONE, PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
+		const UNiagaraEmitterEditorData* EditorData = Cast<UNiagaraEmitterEditorData>(Handle().GetEmitterData()->GetEditorData());
+		UNiagaraStackViewModel* StackViewModel = Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel();
+		if (!TestNotNull(TEXT("The emitter has editor data"), EditorData))
+		{
+			return;
+		}
+		const FText SparksName = NSLOCTEXT("RendererReorderTests", "Sparks", "Sparks");
+		const FString OriginalKey = FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*Original);
+		EditorData->GetStackEditorData().SetStackEntryDisplayName(OriginalKey, SparksName);
+		FNiagaraStackNoteData SparksNote;
+		SparksNote.Message = NSLOCTEXT("RendererReorderTests", "SparksNote", "Sparks note");
+		EditorData->GetStackEditorData().AddOrReplaceStackNote(OriginalKey, SparksNote, false);
+		StackViewModel->Tick();
+		const TFunction<void(const TCHAR*, UNiagaraRendererProperties*)> TestFirstRow = [this, &StackViewModel, &SparksName, &SparksNote](const TCHAR* When, UNiagaraRendererProperties* Expected)
+		{
+			StackViewModel->Tick();
+			TArray<UNiagaraStackRendererItem*> Items = RendererItems();
+			if (TestEqual(FString::Printf(TEXT("Two renderer rows %s"), When), Items.Num(), 2))
+			{
+				TestTrue(FString::Printf(TEXT("The first row is bound to the expected renderer %s"), When), Items[0]->GetRendererProperties() == Expected);
+				const TOptional<FText> AlternateName = Items[0]->GetAlternateDisplayName();
+				TestTrue(FString::Printf(TEXT("The row shows the display name %s"), When), AlternateName.IsSet() && AlternateName->EqualTo(SparksName));
+				TestTrue(FString::Printf(TEXT("The row shows the note %s"), When), Items[0]->HasStackNoteData() && Items[0]->GetStackNoteData().Message.EqualTo(SparksNote.Message));
+			}
+		};
+
+		// The path Python and external edits take: no stack command follows the operation.
+		UNiagaraRendererProperties* Replacement = ResetRendererToBase(Handle(), Original);
+		if (!TestNotNull(TEXT("The reset returns the replacement"), Replacement))
+		{
+			return;
+		}
+		TestFirstRow(TEXT("after reset"), Replacement);
+		// Property and summary rows key on the object name too, so a shared name carries all of them.
+		TestEqual(TEXT("The replacement takes the original's name"), Replacement->GetName(), OriginalName);
+		TestNotEqual(TEXT("The original gets a new name"), Original->GetName(), OriginalName);
+
+		TestTrue(TEXT("The reset can be undone"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the original and its name"), Renderers()[0] == Original && Original->GetName() == OriginalName && Replacement->GetName() != OriginalName);
+		TestFirstRow(TEXT("after undo"), Original);
+		TestTrue(TEXT("The reset can be redone"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo restores the replacement and its name"), Renderers()[0] == Replacement && Replacement->GetName() == OriginalName && Original->GetName() != OriginalName);
+		TestFirstRow(TEXT("after redo"), Replacement);
+		TestTrue(TEXT("The reset can be undone again"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undoing again restores the original and its name"), Renderers()[0] == Original && Original->GetName() == OriginalName);
+	});
 
 	It("Renderer bindings finish rebuilding before a native move returns", [this]()
 	{

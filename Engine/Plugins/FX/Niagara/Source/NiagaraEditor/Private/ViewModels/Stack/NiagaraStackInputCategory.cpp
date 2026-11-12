@@ -614,7 +614,7 @@ void UNiagaraStackSummaryCategory::RefreshChildrenInternal(const TArray<UNiagara
 			if(MatchingRendererProperties != nullptr)
 			{
 				UNiagaraStackRendererItem* StackRenderer = FindCurrentChildOfTypeByPredicate<UNiagaraStackRendererItem>(CurrentChildren,
-				[&](UNiagaraStackRendererItem* CurrentRenderer) { return CurrentRenderer->GetRendererProperties()->GetMergeId() == (*MatchingRendererProperties)->GetMergeId(); });
+				[Renderer = *MatchingRendererProperties](UNiagaraStackRendererItem* CurrentRenderer) { return CurrentRenderer->GetRendererProperties() == Renderer; });
 		
 				if (StackRenderer == nullptr)
 				{

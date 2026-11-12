@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
+#include "AssetOperations/NiagaraRendererAssetOperations.h"
 
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -185,81 +186,12 @@ void UNiagaraStackRendererItem::MoveRendererDown() const
 
 TArray<FNiagaraVariable> UNiagaraStackRendererItem::GetMissingVariables(UNiagaraRendererProperties* RendererProperties, const FVersionedNiagaraEmitterData* EmitterData)
 {
-	TArray<FNiagaraVariable> MissingAttributes;
-	const TArray<FNiagaraVariable>& RequiredAttrs = RendererProperties->GetRequiredAttributes();
-	const UNiagaraScript* Script = EmitterData->SpawnScriptProps.Script;
-	if (Script != nullptr && Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
-	{
-		MissingAttributes.Empty();
-		for (FNiagaraVariable Attr : RequiredAttrs)
-		{
-			FNiagaraVariable OriginalAttr = Attr;
-			// TODO .. should we always be namespaced?
-			FString AttrName = Attr.GetName().ToString();
-			if (AttrName.RemoveFromStart(TEXT("Particles.")))
-			{
-				Attr.SetName(*AttrName);
-			}
-
-			bool ContainsVar = Script->GetVMExecutableData().Attributes.ContainsByPredicate([&Attr](const FNiagaraVariable& Var) { return Var.GetName() == Attr.GetName(); });
-			if (!ContainsVar)
-			{
-				MissingAttributes.Add(OriginalAttr);
-			}
-		}
-	}
-	return MissingAttributes;
+	return RendererProperties != nullptr && EmitterData != nullptr ? UE::Niagara::AssetOperations::GetMissingRendererAttributes(*RendererProperties, *EmitterData) : TArray<FNiagaraVariable>();
 }
 
 bool UNiagaraStackRendererItem::AddMissingVariable(const FVersionedNiagaraEmitterData* EmitterData, const FNiagaraVariable& Variable)
 {
-	UNiagaraScript* Script = EmitterData->SpawnScriptProps.Script;
-	if (!Script)
-	{
-		return false;
-	}
-	UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Script->GetLatestSource());
-	if (!Source)
-	{
-		return false;
-	}
-
-	UNiagaraGraph* Graph = Source->NodeGraph;
-	if (!Graph)
-	{
-		return false;
-	}
-
-	UNiagaraNodeOutput* OutputNode = Graph->FindOutputNode(ENiagaraScriptUsage::ParticleSpawnScript);
-	if (!OutputNode)
-	{
-		return false;
-	}
-
-	FScopedTransaction ScopedTransaction(LOCTEXT("FixRendererError", "Fixing rendering module error: Add Attribute"));
-	Graph->Modify();
-
-	FGraphNodeCreator<UNiagaraNodeAssignment> NodeBuilder(*Graph);
-	UNiagaraNodeAssignment* NewAssignmentNode = NodeBuilder.CreateNode();
-	FString VarDefaultValue = FNiagaraConstants::GetAttributeDefaultValue(Variable);
-	NewAssignmentNode->AddAssignmentTarget(Variable, &VarDefaultValue);
-	NodeBuilder.Finalize();
-
-	TArray<FNiagaraStackGraphUtilities::FStackNodeGroup> StackNodeGroups;
-	FNiagaraStackGraphUtilities::GetStackNodeGroups(*OutputNode, StackNodeGroups);
-
-	FNiagaraStackGraphUtilities::FStackNodeGroup AssignmentGroup;
-	AssignmentGroup.StartNodes.Add(NewAssignmentNode);
-	AssignmentGroup.EndNode = NewAssignmentNode;
-
-	check(StackNodeGroups.Num() >= 2);
-
-	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroup = StackNodeGroups[StackNodeGroups.Num() - 1];
-	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroupPrevious = StackNodeGroups[StackNodeGroups.Num() - 2];
-	FNiagaraStackGraphUtilities::ConnectStackNodeGroup(AssignmentGroup, OutputGroupPrevious, OutputGroup);
-
-	FNiagaraStackGraphUtilities::RelayoutGraph(*Graph);
-	return true;
+	return EmitterData != nullptr && UE::Niagara::AssetOperations::AddMissingRendererAttribute(*EmitterData, Variable);
 }
 
 bool UNiagaraStackRendererItem::IsExcludedFromScalability() const
@@ -406,9 +338,6 @@ void UNiagaraStackRendererItem::Delete()
 {
 	if (RenderersOwner.IsValid() && RenderersOwner->IsValid() && IsReadOnly() == false)
 	{
-		GetStackEditorData().Modify();
-		GetStackEditorData().SetStackEntryDisplayName(GetStackEditorDataKey(), FText());
-
 		UNiagaraRendererProperties* Renderer = RendererProperties.Get();
 		RenderersOwner->RemoveRenderer(Renderer);
 

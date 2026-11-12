@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraExternalSystemEditorUtilities.h"
+#include "AssetOperations/NiagaraRendererAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/SharedStruct.h"
@@ -1275,24 +1276,17 @@ UNiagaraRendererProperties* FNiagaraExt_StackItemReference::GetRenderer(FNiagara
 	{
 		if (FNiagaraEmitterHandle* Emitter = GetEmitter(Context))
 		{
-			if (FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData())
+			const TConstArrayView<UNiagaraRendererProperties*> Renderers = UE::Niagara::AssetOperations::GetRenderers(*Emitter);
+			if (Renderers.IsValidIndex(RendererIndex))
 			{
-				if (EmitterData->GetRenderers().IsValidIndex(RendererIndex))
-				{
-					return EmitterData->GetRenderer(RendererIndex);
-				}
-				else if (RendererIndex != INDEX_NONE)
-				{
-					const int32 RendererCount = EmitterData->GetRenderers().Num();
-					Context.Error(FText::Format(
-						NSLOCTEXT("NiagaraExternalEdit", "StackRef_Renderer_IndexOutOfBounds", "Renderer index {0} is out of bounds for emitter '{1}' (has {2} renderers). Stack reference: {3}"),
-						RendererIndex,
-						FText::FromName(Emitter->GetName()),
-						RendererCount,
-						FText::FromString(GetStackItemPath(*this))));
-				}
+				return Renderers[RendererIndex];
 			}
-			//TODO: Stateless.
+			Context.Error(FText::Format(
+				NSLOCTEXT("NiagaraExternalEdit", "StackRef_Renderer_IndexOutOfBounds", "Renderer index {0} is out of bounds for emitter '{1}' (has {2} renderers). Stack reference: {3}"),
+				RendererIndex,
+				FText::FromName(Emitter->GetName()),
+				Renderers.Num(),
+				FText::FromString(GetStackItemPath(*this))));
 		}
 	}
 	else if(bRequired)
@@ -1750,14 +1744,16 @@ namespace
 		if (const FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
 		{
 			OutSimTarget = EmitterData->SimTarget;
+		}
 
-			const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
-			OutRendererClasses.Reset();
-			for (UNiagaraRendererProperties* Renderer : Renderers)
-	{
+		OutRendererClasses.Reset();
+		for (UNiagaraRendererProperties* Renderer : UE::Niagara::AssetOperations::GetRenderers(EmitterHandle))
+		{
+			if (Renderer != nullptr)
+			{
 				OutRendererClasses.AddUnique(Renderer->GetClass());
 			}
-	}
+		}
 	}
 }
 
@@ -1831,16 +1827,15 @@ void UNiagaraExternalEditUtilities::GetEmitterTopology(const FNiagaraExt_StackIt
 		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("EmitterUpdateScript")), OutTopology.EmitterUpdateScript, Context);
 		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleSpawnScript")), OutTopology.ParticleSpawnScript, Context);
 		GetScriptStackTopology(FNiagaraExt_StackItemReference(System, OutTopology.EmitterName, TEXT("ParticleUpdateScript")), OutTopology.ParticleUpdateScript, Context);
+	}
 
-		const TArray<UNiagaraRendererProperties*>& Renderers = EmitterData->GetRenderers();
-		OutTopology.Renderers.Reset(Renderers.Num());
-		for (int32 i = 0; i < Renderers.Num(); ++i)
-		{
-			UNiagaraRendererProperties* Renderer = Renderers[i];
-			FNiagaraExt_RendererRef& RendererRef = OutTopology.Renderers.AddDefaulted_GetRef();
-			RendererRef.RendererIndex = i;
-			RendererRef.RendererClass = Renderer->GetClass();
-		}
+	const TConstArrayView<UNiagaraRendererProperties*> Renderers = UE::Niagara::AssetOperations::GetRenderers(*Emitter);
+	OutTopology.Renderers.Reset(Renderers.Num());
+	for (int32 i = 0; i < Renderers.Num(); ++i)
+	{
+		FNiagaraExt_RendererRef& RendererRef = OutTopology.Renderers.AddDefaulted_GetRef();
+		RendererRef.RendererIndex = i;
+		RendererRef.RendererClass = Renderers[i] != nullptr ? Renderers[i]->GetClass() : nullptr;
 	}
 }
 
@@ -2063,13 +2058,16 @@ void UNiagaraExternalEditUtilities::GetSystemDependencies(UNiagaraSystem* System
 	// Walk every emitter, collecting used assets as side-effects of InitFromStackInput.
 	for (FNiagaraEmitterHandle& EmitterHandle : System->GetEmitterHandles())
 	{
-		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		for (UNiagaraRendererProperties* Renderer : UE::Niagara::AssetOperations::GetRenderers(EmitterHandle))
 		{
-			// Collect renderer classes.
-			for (UNiagaraRendererProperties* Renderer : EmitterData->GetRenderers())
+			if (Renderer != nullptr)
 			{
 				Context.UsedRenderers.Add(Renderer->GetClass());
 			}
+		}
+
+		if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
+		{
 
 			FName EmitterName = EmitterHandle.GetName();
 			auto WalkScriptForDeps = [ & ](FName ScriptName)
@@ -2481,40 +2479,35 @@ void UNiagaraExternalEditUtilities::AddRenderer(const FNiagaraExt_StackItemRefer
 		return;
 	}
 
-	// Validate emitter instance
-	UNiagaraEmitter* Emitter = EmitterHandle->GetInstance().Emitter;
-	if (!Emitter)
+	if (!UE::Niagara::AssetOperations::GetAddableRendererClasses(*EmitterHandle).Contains(RendererClass.Get()))
 	{
 		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Add_InvalidEmitter", "Cannot add renderer to emitter '{0}': emitter instance is invalid."),
-			FText::FromName(EmitterHandle->GetName())));
+			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Add_UnsupportedClass", "Cannot add renderer to emitter '{0}': '{1}' is not a renderer this emitter can add."),
+			FText::FromName(EmitterHandle->GetName()), RendererClass->GetDisplayNameText()));
 		return;
 	}
 
-	// Validate emitter data
-	FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData();
-	if (!EmitterData)
+	const int32 NumRenderers = UE::Niagara::AssetOperations::GetRenderers(*EmitterHandle).Num();
+	const int32 RequestedIndex = NewRendererLocation.RendererIndex;
+	if (RequestedIndex != INDEX_NONE && (RequestedIndex < 0 || RequestedIndex > NumRenderers))
 	{
 		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Add_InvalidEmitterData", "Cannot add renderer to emitter '{0}': emitter data is invalid."),
-			FText::FromName(EmitterHandle->GetName())));
+			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Add_InvalidIndex", "Cannot add renderer to emitter '{0}': index {1} is out of range, use 0 to {2}."),
+			FText::FromName(EmitterHandle->GetName()), FText::AsNumber(RequestedIndex), FText::AsNumber(NumRenderers)));
 		return;
 	}
 
-	// Create and add the new renderer
-	int32 NewRendererIndex = EmitterData->GetRenderers().Num();
-	UNiagaraRendererProperties* NewRenderer = NewObject<UNiagaraRendererProperties>(Emitter, RendererClass.Get());
-	Emitter->AddRenderer(NewRenderer, EmitterData->Version.VersionGuid);
-
-	// Move to specified position if requested
-	if (NewRendererLocation.RendererIndex != INDEX_NONE)
+	UNiagaraRendererProperties* NewRenderer = UE::Niagara::AssetOperations::AddRenderer(*EmitterHandle, RendererClass, RequestedIndex);
+	if (!NewRenderer)
 	{
-		NewRendererIndex = NewRendererLocation.RendererIndex;
-		Emitter->MoveRenderer(NewRenderer, NewRendererIndex, EmitterData->Version.VersionGuid);
+		Context.Error(FText::Format(
+			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Add_Failed", "Cannot add renderer to emitter '{0}': emitter data is invalid."),
+			FText::FromName(EmitterHandle->GetName())));
+		return;
 	}
 
 	// Populate the out-ref so callers don't need a follow-up GetEmitterTopology.
-	OutRef.RendererIndex = NewRendererIndex;
+	OutRef.RendererIndex = UE::Niagara::AssetOperations::GetRenderers(*EmitterHandle).IndexOfByKey(NewRenderer);
 	OutRef.RendererClass = RendererClass;
 }
 
@@ -2527,16 +2520,6 @@ void UNiagaraExternalEditUtilities::RemoveRenderer(const FNiagaraExt_StackItemRe
 		return;
 	}
 
-	// Validate emitter instance
-	UNiagaraEmitter* Emitter = EmitterHandle->GetInstance().Emitter;
-	if (!Emitter)
-	{
-		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Remove_InvalidEmitter", "Cannot remove renderer from emitter '{0}': emitter instance is invalid."),
-			FText::FromName(EmitterHandle->GetName())));
-		return;
-	}
-
 	// Get the renderer (error already emitted by GetRenderer if not found)
 	UNiagaraRendererProperties* Renderer = RendererToRemove.GetRenderer(Context);
 	if (!Renderer)
@@ -2544,18 +2527,12 @@ void UNiagaraExternalEditUtilities::RemoveRenderer(const FNiagaraExt_StackItemRe
 		return;
 	}
 
-	// Validate emitter data
-	FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData();
-	if (!EmitterData)
+	if (UE::Niagara::AssetOperations::HasBaseRenderer(*EmitterHandle, Renderer) || !UE::Niagara::AssetOperations::RemoveRenderer(*EmitterHandle, Renderer))
 	{
 		Context.Error(FText::Format(
-			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Remove_InvalidEmitterData", "Cannot remove renderer from emitter '{0}': emitter data is invalid."),
-			FText::FromName(EmitterHandle->GetName())));
-		return;
+			NSLOCTEXT("NiagaraExternalEdit", "Renderer_Remove_Refused", "Cannot remove renderer '{0}' from emitter '{1}': it is inherited from the parent emitter, or no longer belongs to this emitter."),
+			Renderer->GetClass()->GetDisplayNameText(), FText::FromName(EmitterHandle->GetName())));
 	}
-
-	// Remove the renderer
-	Emitter->RemoveRenderer(Renderer, EmitterData->Version.VersionGuid);
 }
 
 void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const UNiagaraScript* ModuleAsset, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context)
