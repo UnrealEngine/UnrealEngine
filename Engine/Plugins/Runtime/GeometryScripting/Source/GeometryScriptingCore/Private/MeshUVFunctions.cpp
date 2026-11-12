@@ -1099,10 +1099,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
 			Op.CalculateResult(nullptr);
 			if (Op.GetResultInfo().Result == EGeometryResultType::Success)
 			{
-				// the op reports packing failure as a non-fatal warning and keeps the input layout
-				if (Op.GetResultInfo().Warnings.Num() > 0)
+				// the op reports pack, stack and normalize failures as non-fatal warnings and keeps the input layout;
+				// UDIM layout repeats a warning for each failed tile, so report each distinct message once
+				TSet<FString> ReportedWarnings;
+				for (const FGeometryWarning& Warning : Op.GetResultInfo().Warnings)
 				{
-					UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("LayoutMeshUVs_PackFailed", "LayoutMeshUVs: packing failed"));
+					bool bAlreadyReported = false;
+					ReportedWarnings.Add(Warning.Message.ToString(), &bAlreadyReported);
+					if (!bAlreadyReported)
+					{
+						UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, FText::Format(LOCTEXT("LayoutMeshUVs_Warning", "LayoutMeshUVs: {0}"), Warning.Message));
+					}
 				}
 				TUniquePtr<FDynamicMesh3> ResultMesh = Op.ExtractResult();
 				EditMesh = MoveTemp(*ResultMesh);
@@ -1180,9 +1187,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMe
 			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AutoGeneratePatchBuilderMeshUVs_Failed", "AutoGeneratePatchBuilderMeshUVs: UV Generation Failed"));
 		}
 		// the generator reports island solve and packing failures as non-fatal warnings
-		else if (Result.Warnings.Num() > 0)
+		else
 		{
-			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("AutoGeneratePatchBuilderMeshUVs_Warnings", "AutoGeneratePatchBuilderMeshUVs: some UV islands failed to solve or pack"));
+			for (const FGeometryWarning& Warning : Result.Warnings)
+			{
+				UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::OperationFailed, FText::Format(LOCTEXT("AutoGeneratePatchBuilderMeshUVs_Warning", "AutoGeneratePatchBuilderMeshUVs: {0}"), Warning.Message));
+			}
 		}
 
 	});

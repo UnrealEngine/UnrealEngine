@@ -5,6 +5,7 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "GeometryScript/GeometryScriptTypes.h"
+#include "GeometryScript/MeshBasicEditFunctions.h"
 #include "GeometryScript/MeshPrimitiveFunctions.h"
 #include "GeometryScript/MeshUVFunctions.h"
 #include "Misc/AutomationTest.h"
@@ -316,6 +317,132 @@ bool FGeometryScriptLayoutUVsGutterAtAtlasBorderClampedTest::RunTest(const FStri
 	{
 		UTEST_EQUAL("The message is a warning", Debug->Messages[0].MessageType, EGeometryScriptDebugMessageType::WarningMessage);
 	}
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptPatchBuilderPackFailedWarningTest,
+	"GeometryScript.UVs.AutoGeneratePatchBuilderMeshUVs.PackFailedWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptPatchBuilderPackFailedWarningTest::RunTest(const FString& Parameters)
+{
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+
+	UDynamicMesh* const Mesh = NewObject<UDynamicMesh>();
+	UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSphereLatLong(
+		Mesh, FGeometryScriptPrimitiveOptions(), FTransform::Identity, 50, 32, 32);
+
+	// Too many unmerged patches to pack at the smallest packing resolution
+	FGeometryScriptPatchBuilderOptions Options;
+	Options.InitialPatchCount = 1000;
+	Options.MinPatchSize = 1;
+	Options.PatchMergingMetricThresh = 0.001f;
+	Options.PatchMergingAngleThresh = 0.0f;
+	Options.PackingOptions.TargetImageWidth = 16;
+
+	AddExpectedMessage(TEXT("AutoGeneratePatchBuilderMeshUVs: Failed to pack UV islands"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMeshUVs(Mesh, 0, Options, Debug);
+
+	UTEST_EQUAL("One message was reported", Debug->Messages.Num(), 1);
+	const FGeometryScriptDebugMessage& Message = Debug->Messages[0];
+	UTEST_EQUAL("The message is a warning", Message.MessageType, EGeometryScriptDebugMessageType::WarningMessage);
+	UTEST_TRUE("The message names the packing failure", Message.Message.ToString().Contains(TEXT("Failed to pack UV islands")));
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptLayoutUVsFailedWarningTest,
+	"GeometryScript.UVs.LayoutMeshUVs.FailedWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptLayoutUVsFailedWarningTest::RunTest(const FString& Parameters)
+{
+	// Unpacked sphere with too many islands to lay out at the smallest packing resolution
+	UDynamicMesh* const Mesh = NewObject<UDynamicMesh>();
+	UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSphereLatLong(
+		Mesh, FGeometryScriptPrimitiveOptions(), FTransform::Identity, 50, 32, 32);
+	FGeometryScriptPatchBuilderOptions PatchOptions;
+	PatchOptions.InitialPatchCount = 1000;
+	PatchOptions.MinPatchSize = 1;
+	PatchOptions.PatchMergingMetricThresh = 0.001f;
+	PatchOptions.PatchMergingAngleThresh = 0.0f;
+	PatchOptions.bAutoPack = false;
+	UGeometryScriptDebug* const PatchDebug = NewObject<UGeometryScriptDebug>();
+	UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMeshUVs(Mesh, 0, PatchOptions, PatchDebug);
+	UTEST_EQUAL("The unpacked unwrap reports no messages", PatchDebug->Messages.Num(), 0);
+
+	struct FLayoutCase
+	{
+		EGeometryScriptUVLayoutType LayoutType;
+		const TCHAR* ExpectedText;
+	};
+	const FLayoutCase LayoutCases[] = {
+		{ EGeometryScriptUVLayoutType::Repack, TEXT("LayoutMeshUVs: Failed to pack UV islands") },
+		{ EGeometryScriptUVLayoutType::Normalize, TEXT("LayoutMeshUVs: Failed to normalize UV islands") },
+	};
+	for (const FLayoutCase& LayoutCase : LayoutCases)
+	{
+		FGeometryScriptLayoutUVsOptions Options;
+		Options.LayoutType = LayoutCase.LayoutType;
+		Options.TextureResolution = 16;
+
+		AddExpectedMessage(LayoutCase.ExpectedText, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+		UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(Mesh, 0, Options, FGeometryScriptMeshSelection(), Debug);
+
+		UTEST_EQUAL("One message was reported", Debug->Messages.Num(), 1);
+		const FGeometryScriptDebugMessage& Message = Debug->Messages[0];
+		UTEST_EQUAL("The message is a warning", Message.MessageType, EGeometryScriptDebugMessageType::WarningMessage);
+		UTEST_TRUE("The message names the failed layout", Message.Message.ToString().Contains(LayoutCase.ExpectedText));
+	}
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptLayoutUVsUDIMFailedWarningTest,
+	"GeometryScript.UVs.LayoutMeshUVs.UDIMFailedWarning",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptLayoutUVsUDIMFailedWarningTest::RunTest(const FString& Parameters)
+{
+	// Two copies of a many-island sphere, packed into UDIM tiles 1001 and 1002
+	UDynamicMesh* SphereMeshes[2];
+	for (UDynamicMesh*& SphereMesh : SphereMeshes)
+	{
+		SphereMesh = NewObject<UDynamicMesh>();
+		UGeometryScriptLibrary_MeshPrimitiveFunctions::AppendSphereLatLong(
+			SphereMesh, FGeometryScriptPrimitiveOptions(), FTransform::Identity, 50, 32, 32);
+		FGeometryScriptPatchBuilderOptions PatchOptions;
+		PatchOptions.InitialPatchCount = 1000;
+		PatchOptions.MinPatchSize = 1;
+		PatchOptions.PatchMergingMetricThresh = 0.001f;
+		PatchOptions.PatchMergingAngleThresh = 0.0f;
+		PatchOptions.PackingOptions.TargetImageWidth = 4096;
+		UGeometryScriptDebug* const PatchDebug = NewObject<UGeometryScriptDebug>();
+		UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMeshUVs(SphereMesh, 0, PatchOptions, PatchDebug);
+		UTEST_EQUAL("The unwrap reports no messages", PatchDebug->Messages.Num(), 0);
+	}
+	UGeometryScriptLibrary_MeshUVFunctions::TranslateMeshUVs(SphereMeshes[1], 0, FVector2D(1, 0), FGeometryScriptMeshSelection());
+	UDynamicMesh* const Mesh = SphereMeshes[0];
+	UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMesh(Mesh, SphereMeshes[1], FTransform::Identity);
+
+	// Both tiles have too many islands to pack, but the failure is reported once
+	FGeometryScriptLayoutUVsOptions Options;
+	Options.LayoutType = EGeometryScriptUVLayoutType::Repack;
+	Options.TextureResolution = 16;
+	Options.bEnableUDIMLayout = true;
+
+	AddExpectedMessage(TEXT("LayoutMeshUVs: Failed to pack UV islands"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+	UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(Mesh, 0, Options, FGeometryScriptMeshSelection(), Debug);
+
+	UTEST_EQUAL("One message was reported", Debug->Messages.Num(), 1);
+	UTEST_TRUE("The message names the packing failure",
+		Debug->Messages[0].Message.ToString().Contains(TEXT("LayoutMeshUVs: Failed to pack UV islands")));
 
 	return true;
 }
