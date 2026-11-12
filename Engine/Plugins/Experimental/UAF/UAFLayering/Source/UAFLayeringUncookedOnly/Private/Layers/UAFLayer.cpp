@@ -11,6 +11,7 @@
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/LayeringEditorUtils.h"
+#include "ScopedTransaction.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SLayer.h"
@@ -210,19 +211,32 @@ bool UUAFLayer::CreateLayerAnimNodeDesc(const UE::UAF::Layering::FLayerAnimNodeC
 
 void UUAFLayer::TogglePreviewVisibility()
 {
+	EUAFLayerState NewLayerState = LayerState;
 	switch (LayerState)
 	{
 	case EUAFLayerState::Enabled:
-		LayerState = EUAFLayerState::PreviewDisabled;
+		NewLayerState = EUAFLayerState::PreviewDisabled;
 		break;
 	case EUAFLayerState::PreviewDisabled:
-		LayerState = EUAFLayerState::Enabled;
+		NewLayerState = EUAFLayerState::Enabled;
 		break;
 	case EUAFLayerState::Disabled:
 	default:
-		// Do nothing 
 		break;
 	}
+
+	// A disabled layer has no preview state to toggle, so do not dirty the asset for it
+	if (NewLayerState == LayerState)
+	{
+		return;
+	}
+
+	// LayerState is a saved property, so the toggle is an asset edit like the enable/disable context menu.
+	// No broadcast: the layer widgets read the state live and the compile ignores PreviewDisabled, so it would only request a recompile with the same result.
+	// Undo and redo still broadcast, through the editor data's PostUndo, which does not know which property the transaction restored.
+	const FScopedTransaction Transaction(LOCTEXT("TogglePreviewVisibilityAction", "Toggle Layer Preview Visibility"));
+	Modify();
+	LayerState = NewLayerState;
 }
 
 void UUAFLayer::BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges) const

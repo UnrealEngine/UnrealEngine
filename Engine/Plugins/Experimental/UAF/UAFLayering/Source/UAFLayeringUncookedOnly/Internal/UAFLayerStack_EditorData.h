@@ -51,6 +51,7 @@ public:
 	UE_API virtual ~UUAFLayerStack_EditorData() override;
 	
 	// Begin FEditorUndoClient interface
+	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	// End FEditorUndoClient interface
@@ -89,7 +90,7 @@ public:
 	void MoveLayerDown(const TNonNullPtr<UUAFLayer> LayerToMove);
 	
 	// Removes the given layer from the layer stack 
-	void RemoveLayer(const TNonNullPtr<UUAFLayer> LayerToDelete);
+	UE_API void RemoveLayer(const TNonNullPtr<UUAFLayer> LayerToDelete);
 	
 	// Checks if NewLayerName is a valid name for the given layer 
 	bool IsLayerNameValid(const TNonNullPtr<const UUAFLayer> InLayer, const FName NewLayerName) const;
@@ -99,7 +100,7 @@ public:
 	FName GetUniqueNameForLayer(const TNonNullPtr<UUAFLayer> InLayer) const;
 	
 	// Set the state of the given layer
-	void SetLayerState(const TNonNullPtr<UUAFLayer> Layer, EUAFLayerState LayerState);
+	UE_API void SetLayerState(const TNonNullPtr<UUAFLayer> Layer, EUAFLayerState LayerState);
 	
 	// Selects the given layer within the layer stack 
 	UE_API void SelectLayer(const TObjectPtr<UUAFLayer> Layer) const;
