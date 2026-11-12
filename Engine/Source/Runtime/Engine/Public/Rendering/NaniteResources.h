@@ -487,7 +487,8 @@ struct FResources
 	uint32	NumHierarchyNodes		= 0;
 	uint32	NumHierarchyDwords		= 0;
 	uint32	NumResidentClusters		= 0;
-	uint32	MaxRayTracingCutClusters	= 0;	// Upper bound of the clusters any ray tracing cut can emit from the CLAS-installed pages.
+	uint32	MaxRayTracingCutClusters	= 0;	// Upper bound of the clusters the base mesh ray tracing cut can emit from the CLAS-installed pages. Without an assembly part layout, the base mesh is the whole resource.
+	TArray< uint32 >	MaxRayTracingCutClustersPerAssemblyPart;	// Upper bound of the clusters the cut of each instance of an assembly part can emit (see GetAssemblyPartIndex). Empty without an assembly part layout.
 	uint32	NumAssemblyTransforms	= 0;
 	uint32	PersistentHash			= NANITE_INVALID_PERSISTENT_HASH;
 
