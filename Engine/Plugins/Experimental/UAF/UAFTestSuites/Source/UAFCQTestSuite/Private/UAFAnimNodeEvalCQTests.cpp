@@ -26,6 +26,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/SystemReference.h"
 #include "Module/UAFSystemAssetData.h"
+#include "ObjectTools.h"
 #include "Param/ParamType.h"
 #include "RigVMFunctions/Animation/RigVMFunction_GetDeltaTime.h"
 #include "RigVMModel/RigVMClient.h"
@@ -39,6 +40,7 @@
 #include "UAF/AnimNodes/UAFModifyCurveNode.h"
 #include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "UObject/UObjectGlobals.h"
 #include "UncookedOnlyUtils.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Variables/UAFInputVariableContext.h"
@@ -84,7 +86,8 @@ namespace UE::UAF::Tests::AnimNodeEval
 	// Builds a transient UUAFSystem that runs a root desc through Run Anim Node -> Write System Output.
 	// InMakeRootDesc receives the system before the desc is baked into the pin default, so descs can
 	// reference variables added to the system (e.g. for bindable-value bindings).
-	// Returns an error description on setup failure, empty on success.
+	// Returns an error description on setup failure, empty on success. OutSystem is set as soon as the system
+	// exists, even if a later setup step fails, so the caller can always delete it.
 	static FString BuildAnimNodeTestSystem(TFunctionRef<TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>(UUAFSystem*)> InMakeRootDesc, UUAFSystem*& OutSystem)
 	{
 		USkeletalMesh* SkeletalMesh = LoadTestSkeletalMesh();
@@ -100,6 +103,7 @@ namespace UE::UAF::Tests::AnimNodeEval
 		{
 			return TEXT("UUAFSystem creation failed");
 		}
+		OutSystem = System;
 
 		UUAFSystem_EditorData* SystemED = Cast<UUAFSystem_EditorData>(UE::UAF::UncookedOnly::FUtils::GetEditorData(System));
 		IRigVMClientHost* SystemClientHost = Cast<IRigVMClientHost>(SystemED);
@@ -153,8 +157,6 @@ namespace UE::UAF::Tests::AnimNodeEval
 			return TEXT("Graph link creation failed");
 		}
 		UUAFRigVMAssetLibrary::RecompileVM(System);
-
-		OutSystem = System;
 		return FString();
 	}
 
@@ -258,6 +260,23 @@ namespace UE::UAF::Tests::AnimNodeEval
 // unbound-curve write and read-modify-write.
 TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 {
+	// BuildAnimNodeTestSystem creates a standalone System, so garbage collection alone never frees it
+	TArray<UObject*> CreatedAssets;
+
+	AFTER_EACH()
+	{
+		// Resetting a system reference only queues its pooled instance for release, and that instance keeps the System
+		// referenced until the queue is flushed. Garbage collection flushes it first, so the delete below succeeds.
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		for (int32 Index = CreatedAssets.Num() - 1; Index >= 0; --Index)
+		{
+			ObjectTools::DeleteSingleObject(CreatedAssets[Index]);
+		}
+		CreatedAssets.Reset();
+		UE::UAF::Tests::FUtils::CleanupAfterTests();
+	}
+
 	// Runs the system for a few frames with a stub output adapter and reads InCurveName off the
 	// retained output pose. Lives on the test class because FSystemReference and
 	// FUAFSystemOutputComponent expose their test seams through friendship with it.
@@ -331,6 +350,10 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 
 		UUAFSystem* System = nullptr;
 		FString Error = BuildAnimNodeTestSystem(Tree, System);
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
 		ASSERT_THAT(AreEqual(FString(), Error));
 
 		float CurveValue = 0.0f;
@@ -363,6 +386,10 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 
 		UUAFSystem* System = nullptr;
 		FString Error = BuildAnimNodeTestSystem(Tree, System);
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
 		ASSERT_THAT(AreEqual(FString(), Error));
 
 		float CurveValue = 0.0f;
@@ -395,6 +422,10 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 
 		UUAFSystem* System = nullptr;
 		FString Error = BuildAnimNodeTestSystem(Tree, System);
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
 		ASSERT_THAT(AreEqual(FString(), Error));
 
 		float CurveValue = 0.0f;
@@ -436,6 +467,10 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 				return Tree;
 			},
 			System);
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
 		ASSERT_THAT(AreEqual(FString(), Error));
 
 		float CurveValue = 0.0f;
@@ -467,7 +502,12 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 		BlendLayer.LayerNodeWeight = 0.5f;
 
 		UUAFSystem* System = nullptr;
-		ASSERT_THAT(AreEqual(FString(), BuildAnimNodeTestSystem(Tree, System)));
+		const FString Error = BuildAnimNodeTestSystem(Tree, System);
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
+		ASSERT_THAT(AreEqual(FString(), Error));
 		ASSERT_THAT(AreEqual(EAnimNextRigVMAssetState::CompiledWithSuccess, UUAFRigVMAssetLibrary::GetCompilationState(System),
 			TEXT("Run Anim Node with Blend Layer compiles with no warnings or errors")));
 	}
@@ -534,6 +574,15 @@ TEST_CLASS(FUAFAnimNodeEvalCQTests, "Animation.UAF.AnimNode")
 				return Tree;
 			},
 			System);
+		// The anim tree is a standalone asset too. It goes in before the System, so the System that references it is deleted first.
+		if (AnimTree.Get() != nullptr)
+		{
+			CreatedAssets.Add(AnimTree.Get());
+		}
+		if (System != nullptr)
+		{
+			CreatedAssets.Add(System);
+		}
 		if (!Error.IsEmpty())
 		{
 			return Error;
