@@ -731,6 +731,9 @@ async function swKilled() {
       return {};
     } } : {}),
     canvas: canvas,
+    // the exact factor the canvas was sized with above: the engine sizes the canvas and maps pointer and touch coordinates with
+    // it for the page's life (WasmApplication.cpp), so a turn of the phone during loading cannot change it (UE-411884)
+    canvasScale: dpr,
     wasmManifest: manifest.map(e => ({ path: e.path, url: e.url, size: e.size, late: e.late })),   // late: the small-chunk fetch backend
     locateFile: (file) => project + '/Binaries/Wasm/' + file,
     print: t => {

@@ -21,6 +21,13 @@
 #include "Serialization/JsonWriter.h"
 #include "UObject/UObjectGlobals.h"
 
+#if PLATFORM_WASM
+#include "Engine/GameEngine.h"
+#include "Framework/Application/SlateApplication.h"
+#include "UnrealEngine.h"
+#include "Widgets/SWindow.h"
+#endif
+
 #include <atomic>
 #include <stdio.h>
 
@@ -611,6 +618,112 @@ namespace UE::WasmPage
 		fflush(stdout);
 	}
 
+#if PLATFORM_WASM
+	// The canvas is the display (WasmPlatformApplicationMisc.cpp): the Wasm application broadcasts the display metrics when it
+	// gives the game window the canvas's new size (a turn of the phone, a browser window resize; WasmApplication.cpp
+	// HandleResize), on the game thread, before it tells Slate the window's size. The page's -ResX/-ResY and -windowed describe
+	// only the canvas at start, so the command-line window override goes off, else every later
+	// UGameUserSettings::ApplyResolutionSettings that checks overrides puts the start size back, and the settings take what it
+	// carried: the canvas's drawing-buffer size and the windowed mode. They are stored as UGameEngine::OnViewportResized stores a
+	// resized viewport's, at once: a turn during start-up came before the game's start-up settings apply, which re-applied the
+	// start size the settings still held (UE-411884). The request matches GSystemResolution, so the resolution sink does not
+	// resize again (as OnViewportResized); Slate resizes the window from OnSizeChanged. Nothing is saved to the player's settings here
+	// A resolution string as the engine's resolution sink and -Res= read it ("1280x720", "1280x720w", "...f", "...wf"; the engine's
+	// ParseResolution in UnrealEngine.cpp, not exported): trimmed and lower-cased, X up to the 'x', then Y with an optional
+	// suffix: "wf" windowed fullscreen, "f" fullscreen, "w" windowed, no suffix keeps InOutMode; any other text after Y, or no Y,
+	// is not a resolution (false, nothing written)
+	static bool ParseResolutionString(const FString& In, int32& OutX, int32& OutY, EWindowMode::Type& InOutMode)
+	{
+		const FString Text = In.TrimStartAndEnd().ToLower();
+		int32 Separator = INDEX_NONE;
+		if (Text.IsEmpty() || !Text.FindChar(TEXT('x'), Separator))
+		{
+			return false;
+		}
+		FString YText = Text.Mid(Separator + 1).TrimStartAndEnd();
+		if (YText.IsEmpty())
+		{
+			return false;
+		}
+		EWindowMode::Type Mode = InOutMode;
+		if (!YText.Right(1).IsNumeric())
+		{
+			int32 Strip = 0;
+			if (YText.Right(2) == TEXT("wf")) { Mode = EWindowMode::WindowedFullscreen; Strip = 2; }
+			else if (YText.Right(1) == TEXT("f")) { Mode = EWindowMode::Fullscreen; Strip = 1; }
+			else if (YText.Right(1) == TEXT("w")) { Mode = EWindowMode::Windowed; Strip = 1; }
+			YText = YText.LeftChop(Strip).TrimStartAndEnd();
+		}
+		if (!YText.IsNumeric())
+		{
+			return false;
+		}
+		OutX = FMath::Max(FMath::TruncToInt32(FCString::Atof(*Text)), 0);
+		OutY = FMath::Max(FMath::TruncToInt32(FCString::Atof(*YText)), 0);
+		InOutMode = Mode;
+		return true;
+	}
+
+	static void OnCanvasResized(const FDisplayMetrics& Metrics)
+	{
+		check(IsInGameThread());
+		UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
+		const TSharedPtr<SWindow> Window = GameEngine ? GameEngine->GameViewportWindow.Pin() : nullptr;
+		const int32 Width = Metrics.PrimaryDisplayWidth;
+		const int32 Height = Metrics.PrimaryDisplayHeight;
+		// each canvas resize (a turn, a browser window resize: rare) with the game window's mode, as an event, not the start-up
+		// configuration line
+		printf("UE_RUN CANVAS_RESIZE {\"size\":\"%dx%d\",\"game_window\":\"%s\"}\n", Width, Height,
+			!Window.IsValid() ? "none" : Window->GetWindowMode() == EWindowMode::Windowed ? "windowed"
+			: Window->GetWindowMode() == EWindowMode::WindowedFullscreen ? "windowed fullscreen" : "fullscreen");
+		fflush(stdout);
+		// a game window the game made fullscreen keeps its own size, and so does one the game asked to make fullscreen: an r.SetRes
+		// request the resolution sink applies on the next tick, which differs from the applied resolution and asks for a
+		// non-windowed mode (an applied request blocks nothing). Otherwise the page's start-up override ends, also before the
+		// engine or its game window is up
+		static IConsoleVariable* const SetRes = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SetRes"));
+		int32 RequestX = 0, RequestY = 0;
+		EWindowMode::Type RequestMode = GSystemResolution.WindowMode;
+		const bool bFullscreenRequested = SetRes && ParseResolutionString(SetRes->GetString(), RequestX, RequestY, RequestMode)
+			&& RequestMode != EWindowMode::Windowed
+			&& (RequestX != GSystemResolution.ResX || RequestY != GSystemResolution.ResY || RequestMode != GSystemResolution.WindowMode);
+		if ((Window.IsValid() && Window->GetWindowMode() != EWindowMode::Windowed) || bFullscreenRequested)
+		{
+			return;
+		}
+		UGameEngine::EnableGameWindowSettingsOverride(false);
+		if (!Window.IsValid() || Width <= 0 || Height <= 0)
+		{
+			return;
+		}
+		GSystemResolution.ResX = Width;
+		GSystemResolution.ResY = Height;
+		FSystemResolution::RequestResolutionChange(Width, Height, Window->GetWindowMode());
+		if (UGameUserSettings* Settings = GameEngine->GetGameUserSettings())
+		{
+			// The confirmed resolution becomes the canvas's size, as OnViewportResized confirms it. The one difference from it: a
+			// mode the player picked in a settings screen and has not applied (staged) stays staged, neither applied nor confirmed,
+			// so applying or reverting it later works as the settings screen expects; the confirmed mode is the one in effect.
+			// With nothing staged, the windowed mode is stored and confirmed with the size
+			Settings->SetScreenResolution(FIntPoint(Width, Height));
+			const EWindowMode::Type Staged = Settings->GetFullscreenMode();
+			const EWindowMode::Type Confirmed = Settings->GetLastConfirmedFullscreenMode();
+			if (Staged == Confirmed)
+			{
+				Settings->SetFullscreenMode(EWindowMode::Windowed);
+				Settings->ConfirmVideoMode();
+			}
+			else
+			{
+				Settings->SetFullscreenMode(Confirmed);
+				Settings->ConfirmVideoMode();
+				Settings->SetFullscreenMode(Staged);
+			}
+			Settings->RequestUIUpdate();
+		}
+	}
+#endif
+
 	static FDelayedAutoRegisterHelper GRegister(EDelayedRegisterRunPhase::ObjectSystemReady, []()
 	{
 		ApplyDefaultCulture();
@@ -618,6 +731,37 @@ namespace UE::WasmPage
 		{
 			BootMarker("engine_init");
 			ApplyWebStartSettings();
+#if PLATFORM_WASM
+			// Every later canvas resize (WasmApplication.cpp). A pump before this (a start-up loading screen) may already have
+			// given the window a new canvas size: caught up here once, from the canvas, which does nothing when it still has the
+			// size the engine started with
+			if (FSlateApplication::IsInitialized())
+			{
+				FSlateApplication::Get().GetPlatformApplication()->OnDisplayMetricsChanged().AddStatic(&OnCanvasResized);
+				FDisplayMetrics Metrics;
+				FDisplayMetrics::RebuildDisplayMetrics(Metrics);
+				// against the page's start size too: an earlier resize the engine already stored in GSystemResolution
+				// (UGameEngine::OnViewportResized) still leaves the page's override on
+				// (-Res=<W>x<H>[w|f|wf] first, as UGameEngine::DetermineGameWindowResolution reads it; else -ResX= and -ResY=)
+				int32 StartX = 0, StartY = 0;
+				FString ResString;
+				EWindowMode::Type StartMode = GSystemResolution.WindowMode;
+				bool bStartSize = false;
+				if (FParse::Value(FCommandLine::Get(), TEXT("Res="), ResString) && ParseResolutionString(ResString, StartX, StartY, StartMode))
+				{
+					bStartSize = StartX > 0 && StartY > 0;
+				}
+				else
+				{
+					bStartSize = FParse::Value(FCommandLine::Get(), TEXT("ResX="), StartX) && FParse::Value(FCommandLine::Get(), TEXT("ResY="), StartY);
+				}
+				if (Metrics.PrimaryDisplayWidth != GSystemResolution.ResX || Metrics.PrimaryDisplayHeight != GSystemResolution.ResY
+					|| (bStartSize && (Metrics.PrimaryDisplayWidth != StartX || Metrics.PrimaryDisplayHeight != StartY)))
+				{
+					OnCanvasResized(Metrics);
+				}
+			}
+#endif
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
 			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 				[](void*) { WasmPage_InstallExec(double(UPTRINT(GExecBuffer)), double(UPTRINT(&GExecFull)), ExecBufferSize); }, nullptr);

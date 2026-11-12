@@ -25,13 +25,23 @@ static TAutoConsoleVariable<int32> CVarWasmEscapeOnPointerLockLoss(TEXT("Wasm.Es
 	TEXT("the browser keeps for itself), the game gets an Escape press, so 'Escape opens the pause menu' takes one press. So does ")
 	TEXT("a focus loss while the browser refused the game's lock (UE-411838). 0: off"));
 
-/** Canvas pixels per CSS pixel: event coordinates are CSS pixels, the canvas is sized in device pixels (index.html) */
+/**
+ * Main thread: canvas pixels per CSS pixel (event coordinates are CSS pixels, the canvas is sized in device pixels). The page's
+ * own factor, Module.canvasScale: the number wasm-loader.js sized the canvas with, set before the engine starts. A turn of the
+ * phone before the engine reads it does not change it, while the canvas's width-to-CSS-width ratio does (a portrait buffer
+ * under a landscape box gave 0.46, UE-411884). That ratio is only the fallback for a page that sets no factor (or not a finite
+ * positive number), returned negated so the caller can say which source it used.
+ */
 EM_JS(double, WasmApplication_CanvasScale, (), {
+	var Page = (typeof Module !== "undefined") ? Module["canvasScale"] : undefined;
+	if (typeof Page === "number" && isFinite(Page) && Page > 0) { return Page; }
 	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) ? Module["canvas"] : null;
-	return (Canvas && Canvas.clientWidth > 0) ? Canvas.width / Canvas.clientWidth : 1.0;
+	var Ratio = (Canvas && Canvas.clientWidth > 0 && Canvas.width > 0) ? Canvas.width / Canvas.clientWidth : 1.0;
+	return -Ratio;
 });
 
-/** Main thread: sizes the canvas to its CSS size at Scale device pixels per CSS pixel (a rotation, a window resize), packed as width | height << 16 */
+/** Main thread: sizes the canvas to its CSS size at Scale device pixels per CSS pixel (a rotation, a window resize), packed as width | height << 16.
+ *  Rounded as wasm-loader.js rounds its first size, so a canvas the page sized stays as it is */
 EM_JS(int, WasmApplication_ResizeCanvas, (double Scale), {
 	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) ? Module["canvas"] : null;
 	if (!Canvas || Canvas.clientWidth <= 0 || Canvas.clientHeight <= 0) { return 0; }
@@ -183,7 +193,8 @@ EM_JS(void, WasmApplication_HoldCanvasTouches, (), {
 namespace
 {
 	FWasmApplication* GApplication = nullptr;
-	float GCanvasScale = 1.0f;
+	/** Canvas pixels per CSS pixel, for the page's life: the canvas size and the event coordinates both use it */
+	double GCanvasScale = 1.0;
 
 	/** The single printable character of a DOM KeyboardEvent.key ("a", "A", "1", " "), or 0 for named keys ("Enter") */
 	uint32 PrintableCharacter(const char* Key)
@@ -290,10 +301,10 @@ namespace
 		FWasmApplication::FEvent Out;
 		Out.Type = EventType == EMSCRIPTEN_EVENT_MOUSEDOWN ? EType::MouseDown : (EventType == EMSCRIPTEN_EVENT_MOUSEUP ? EType::MouseUp : EType::MouseMove);
 		Out.Code = Event->button;
-		Out.X = float(Event->targetX) * GCanvasScale;
-		Out.Y = float(Event->targetY) * GCanvasScale;
-		Out.DX = float(Event->movementX) * GCanvasScale;
-		Out.DY = float(Event->movementY) * GCanvasScale;
+		Out.X = float(double(Event->targetX) * GCanvasScale);
+		Out.Y = float(double(Event->targetY) * GCanvasScale);
+		Out.DX = float(double(Event->movementX) * GCanvasScale);
+		Out.DY = float(double(Event->movementY) * GCanvasScale);
 		if (Out.Type == EType::MouseMove && bResetRawMouseBaseline)
 		{
 			bResetRawMouseBaseline = false;
@@ -312,8 +323,8 @@ namespace
 		}
 		FWasmApplication::FEvent Out;
 		Out.Type = FWasmApplication::FEvent::EType::Wheel;
-		Out.X = float(Event->mouse.targetX) * GCanvasScale;
-		Out.Y = float(Event->mouse.targetY) * GCanvasScale;
+		Out.X = float(double(Event->mouse.targetX) * GCanvasScale);
+		Out.Y = float(double(Event->mouse.targetY) * GCanvasScale);
 		// One notch: 100 pixels (DOM_DELTA_PIXEL in Chrome), 3 lines or one page; up is positive in UE
 		const double Notches = Event->deltaMode == DOM_DELTA_PIXEL ? Event->deltaY / 100.0 : (Event->deltaMode == DOM_DELTA_LINE ? Event->deltaY / 3.0 : Event->deltaY);
 		Out.DY = float(-Notches);
@@ -374,8 +385,8 @@ namespace
 			FWasmApplication::FEvent Out;
 			Out.Type = Type;
 			Out.Code = UETouch;
-			Out.X = float(Point.targetX) * GCanvasScale;
-			Out.Y = float(Point.targetY) * GCanvasScale;
+			Out.X = float(double(Point.targetX) * GCanvasScale);
+			Out.Y = float(double(Point.targetY) * GCanvasScale);
 			GApplication->Pending.Add(Out);
 		}
 		// Handled: the browser does not scroll or zoom the page, or send the emulated mouse events
@@ -437,7 +448,10 @@ FWasmApplication::FWasmApplication()
 	double Scale = 1.0;
 	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 		[](void* Out) { *static_cast<double*>(Out) = WasmApplication_CanvasScale(); }, &Scale);
-	GCanvasScale = float(Scale);
+	const bool bPageScale = Scale > 0.0;
+	GCanvasScale = bPageScale ? Scale : -Scale;
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: canvas scale %.3f, %s"), GCanvasScale,
+		bPageScale ? TEXT("the page's (Module.canvasScale)") : TEXT("the canvas's size ratio (the page sets no Module.canvasScale)"));
 	// The calling thread (the game thread) receives the callbacks; the main thread proxies each event to it
 	const pthread_t GameThread = EM_CALLBACK_THREAD_CONTEXT_CALLING_THREAD;
 	const int32 Results[] = {
@@ -547,6 +561,28 @@ void FWasmApplication::InitializeWindow(const TSharedRef<FGenericWindow>& InWind
 	const TSharedRef<FWasmWindow> Window = StaticCastSharedRef<FWasmWindow>(InWindow);
 	Window->Initialize(InDefinition, bShowImmediately);
 	Windows.Add(Window);
+	// The canvas's window is remembered: the first Normal, regular window, until it is destroyed (then the next one, a game
+	// window made again). It gets one size check on the next pump: a turn of the phone before the resize callback was
+	// registered (its event had no listener) or before this window existed left the canvas and the window at the page's first
+	// size (UE-411884). HandleResize does nothing when the canvas's window already has the canvas's size
+	if (!GetCanvasWindow().IsValid() && IsCanvasWindowDefinition(*InDefinition))
+	{
+		CanvasWindow = Window;
+		FEvent Check;
+		Check.Type = FEvent::EType::Resize;
+		Pending.Add(Check);
+	}
+}
+
+bool FWasmApplication::IsCanvasWindowDefinition(const FGenericWindowDefinition& Definition)
+{
+	return Definition.Type == EWindowType::Normal && Definition.IsRegularWindow;
+}
+
+TSharedPtr<FGenericWindow> FWasmApplication::GetCanvasWindow() const
+{
+	const TSharedPtr<FWasmWindow> Window = CanvasWindow.Pin();
+	return (Window.IsValid() && !Window->bDestroyed) ? TSharedPtr<FGenericWindow>(Window) : TSharedPtr<FGenericWindow>();
 }
 
 TSharedPtr<FGenericWindow> FWasmApplication::GetWindowUnderCursor()
@@ -663,7 +699,7 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 			MessageHandler->OnTouchEnded(FVector2D(Event.X, Event.Y), Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 			break;
 		case FEvent::EType::Resize:
-			HandleResize(Window);
+			HandleResize(GetCanvasWindow());
 			break;
 		case FEvent::EType::ReleaseKeys:
 		{
@@ -687,6 +723,12 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 
 void FWasmApplication::HandleResize(const TSharedPtr<FGenericWindow>& Window)
 {
+	// No canvas window (none yet, or it was destroyed): the canvas stays as it is; the next canvas window's creation checks again
+	if (!Window.IsValid())
+	{
+		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: resize check skipped, no canvas window"));
+		return;
+	}
 	int Packed = 0;
 	const double Scale = GCanvasScale;
 	struct FArgs { double Scale; int* Packed; } Args{ Scale, &Packed };
@@ -694,7 +736,7 @@ void FWasmApplication::HandleResize(const TSharedPtr<FGenericWindow>& Window)
 		[](void* Arg) { FArgs& A = *static_cast<FArgs*>(Arg); *A.Packed = WasmApplication_ResizeCanvas(A.Scale); }, &Args);
 	const int32 Width = Packed & 0xFFFF;
 	const int32 Height = (Packed >> 16) & 0xFFFF;
-	if (Width <= 0 || Height <= 0 || !Window.IsValid())
+	if (Width <= 0 || Height <= 0)
 	{
 		return;
 	}

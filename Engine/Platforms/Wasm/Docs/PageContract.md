@@ -266,6 +266,10 @@ so such a compute failure is only logged unless the kernel is frame-critical; fr
 - `Module.ueWebPage = { lock(), wanted }`: the page calls `lock()` on clicks in the canvas; `wanted = false` says the game's
   menu is open (the hint switches its first key to "Back to the game"). The page installs a default with pointer lock.
 - `Module.ueAudioContext`: the page resumes it on the first gesture.
+- `Module.canvasScale`: the device pixels per CSS pixel the page sized the canvas with (`wasm-loader.js`: at most `ue-max-dpr`),
+  set before the engine starts. The engine sizes the canvas and maps pointer and touch coordinates with it for the page's life,
+  so a phone turned while the game loads keeps it. A custom page that sizes the canvas itself sets it too; without it the engine
+  falls back to the canvas's width over its CSS width when it starts, which is wrong if the page turned before then.
 - `window.ueExtraArgs`: arguments a page script adds before the game starts (an intro shell).
 - **The intro-shell slot**: `<meta name="ue-shell" content="shell/intro.js">` (setting `IntroShellScript`) loads a
   project-staged script after the page scripts. It calls `ue.shell.register({ show(container), handoff(), hideLoader })`:
