@@ -33,8 +33,8 @@ namespace UE::NavDrivablePath
 	{
 		/**
 		 * OutCorridor runs from Start.NodeRef to Goal.NodeRef and crosses no excluded portal; the locations seed the search
-		 * positions. Both refs must be live polygons of NavMesh, whose tiles the search reads without checking, and Filter
-		 * must be valid. Fails when no such corridor exists or Recast is compiled out.
+		 * positions. Filter must be valid. Fails when a ref is not a live polygon of NavMesh, when no such corridor exists,
+		 * or when Recast is compiled out.
 		 */
 		static bool FindCorridor(const ARecastNavMesh& NavMesh
 			, const FNavLocation& Start

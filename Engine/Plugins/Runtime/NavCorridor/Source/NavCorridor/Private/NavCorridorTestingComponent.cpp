@@ -161,7 +161,7 @@ void UNavCorridorTestingComponent::UpdateTests()
 	if (bFollowPathOnGoalCorridor)
 	{
 		const UNavCorridorTestingComponent* GoalComp = this;
-		if (const UNavCorridorTestingComponent* Comp = GoalActor->FindComponentByClass<UNavCorridorTestingComponent>())
+		if (const UNavCorridorTestingComponent* Comp = GoalActor ? GoalActor->FindComponentByClass<UNavCorridorTestingComponent>() : nullptr)
 		{
 			GoalComp = Comp;
 		}
@@ -298,6 +298,8 @@ ANavCorridorTestingActor::ANavCorridorTestingActor(const FObjectInitializer& Obj
 #if WITH_EDITOR
 void ANavCorridorTestingActor::PostEditMove(bool bFinished)
 {
+	Super::PostEditMove(bFinished);
+
 	if (DebugComp)
 	{
 		DebugComp->UpdateTests();

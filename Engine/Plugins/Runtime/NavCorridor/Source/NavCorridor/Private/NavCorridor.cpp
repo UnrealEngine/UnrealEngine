@@ -1620,14 +1620,16 @@ void FNavCorridor::OffsetPathLocationsFromWalls(const float Offset, bool bOffset
 					const FReal OffsetU = Offset / PortalWidth;
 
 					// Find where the portals path location is along the portal. The offset direction depends whether the points is on left or right edge of the portal.
+					// A positive offset moves the location toward the middle of the portal and stops there.
+					constexpr FReal PortalMiddleU = 0.5;
 					FReal LocationU = UE::AI::ProjectPointOnSegment2D(CurrPortal.Location, CurrPortal.Left, CurrPortal.Right);
-					if (LocationU < 0.5)
+					if (LocationU < PortalMiddleU)
 					{
-						LocationU += OffsetU;
+						LocationU = FMath::Min(LocationU + OffsetU, PortalMiddleU);
 					}
 					else
 					{
-						LocationU -= OffsetU;
+						LocationU = FMath::Max(LocationU - OffsetU, PortalMiddleU);
 					}
 					LocationU = FMath::Clamp(LocationU, LeftVis, RightVis);
 

@@ -310,7 +310,12 @@ namespace UE::NavDrivablePath::Test
 				else
 				{
 					// Restarts from the left point: the right side crossed over it, so it is a corner of the route.
-					OutRoute.Add(Left);
+					// The route already ends at the apex, so a left point on the apex is not added again.
+					if (!IsSamePoint(OutRoute.Last(), Left))
+					{
+						OutRoute.Add(Left);
+					}
+
 					Apex = Left;
 					Left = Apex;
 					Right = Apex;
@@ -330,7 +335,11 @@ namespace UE::NavDrivablePath::Test
 				}
 				else
 				{
-					OutRoute.Add(Right);
+					if (!IsSamePoint(OutRoute.Last(), Right))
+					{
+						OutRoute.Add(Right);
+					}
+
 					Apex = Right;
 					Left = Apex;
 					Right = Apex;

@@ -8,6 +8,7 @@
 #include "NavMesh/RecastNavMesh.h"
 
 #if WITH_RECAST
+#include "Detour/DetourNavMesh.h"
 #include "GraphAStar.h"
 #include "Navigation/RecastGraphAStar.h"
 #include "NavMesh/RecastHelpers.h"
@@ -96,8 +97,9 @@ namespace UE::NavDrivablePath
 		}
 
 #if WITH_RECAST
-		// FRecastGraphWrapper::Initialize asserts on a navmesh without Detour data.
-		if (NavMesh.GetRecastMesh() == nullptr)
+		// FRecastGraphWrapper::Initialize asserts on a navmesh without Detour data, and the search nodes read the tiles of their refs unchecked.
+		const dtNavMesh* const DetourMesh = NavMesh.GetRecastMesh();
+		if (DetourMesh == nullptr || !DetourMesh->isValidPolyRef(Start.NodeRef) || !DetourMesh->isValidPolyRef(Goal.NodeRef))
 		{
 			return false;
 		}
