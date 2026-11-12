@@ -1902,6 +1902,7 @@ void Serialize(W& Writer, const FLoreBranchInfoEventDataView& Data)
 	Serialize(Writer, TEXT("latestRemote"), Data.GetLatestRemote().ToString());
 	Serialize(Writer, TEXT("parent"), Data.GetParent().ToString());
 	Serialize(Writer, TEXT("branchPoint"), Data.GetBranchPoint().ToString());
+	Serialize(Writer, TEXT("stack"), Data.GetStack());
 	Serialize(Writer, TEXT("creator"), Data.GetCreator().ToString());
 	Serialize(Writer, TEXT("created"), StaticCast<uint64_t>(Data.GetCreated()));
 	Serialize(Writer, TEXT("archived"), Data.IsArchived());
