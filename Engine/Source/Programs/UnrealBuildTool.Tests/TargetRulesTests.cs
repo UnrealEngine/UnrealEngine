@@ -116,7 +116,7 @@ namespace UnrealBuildTool.Tests
 			}
 
 			// The web settings that change how engine modules compile, and only those
-			HashSet<string> expectedUnique = ["bWasm64", "Malloc", "bSimd128", "bSseEmulation", "bHonorSizeOptimization", "LTO", "ExtraCompileArgs", "bICU"];
+			HashSet<string> expectedUnique = ["Malloc", "bSimd128", "bSseEmulation", "bHonorSizeOptimization", "LTO", "ExtraCompileArgs", "bICU"];
 
 			DirectoryReference testStubsDirectory = TestDirs.Stubs;
 
@@ -386,18 +386,11 @@ namespace UnrealBuildTool.Tests
 				testTargetRules.bDisableLinking = false;
 				testTargetRules.BuildEnvironment = TargetBuildEnvironment.Shared;
 				testTargetRules.bCompileICU = true;
-				SetWasmSetting(testTargetRules, "bWasm64", true);
 				ReadOnlyTargetRules target = new(testTargetRules);
 				ModuleRules core = new(target) { bUsePrecompiled = false };
 
-				// A wasm64 build that compiles its own Core links ICU, whatever an engine's precompiled Core has
+				// A build that compiles its own Core links ICU, whatever an engine's precompiled Core has
 				throwIfICUCannotLink("Core", core, target, false, true);
-
-				// The library is wasm64 only
-				SetWasmSetting(testTargetRules, "bWasm64", false);
-				BuildLogEventException wasm32 = Assert.ThrowsExactly<BuildLogEventException>(() => throwIfICUCannotLink("Core", core, target, true, true));
-				StringAssert.Contains(wasm32.Message, "wasm32", StringComparison.Ordinal);
-				SetWasmSetting(testTargetRules, "bWasm64", true);
 
 				// The engine's precompiled Core must have the same ICU choice, in both directions, bOverrideBuildEnvironment or not
 				core.bUsePrecompiled = true;

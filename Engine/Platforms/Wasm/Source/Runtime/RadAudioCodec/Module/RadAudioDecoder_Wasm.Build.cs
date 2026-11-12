@@ -11,14 +11,13 @@ public class RadAudioDecoder_Wasm : RadAudioDecoder
 	protected override string[] GetRadAudioPlatformString(ReadOnlyTargetRules Target, out bool bIsWindowsLib)
 	{
 		bIsWindowsLib = false;
-		return new string[] { Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32" };
+		return new string[] { "wasm64" };
 	}
 
 	public RadAudioDecoder_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
 		// The base looks for the library next to this subclass (the platform folder); the web library lives with the others
-		string Arch = Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
 		PublicAdditionalLibraries.Clear();
-		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "..", "SDK", "Lib", "libradaudio_decoder_" + Arch + ".a"));
+		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "..", "SDK", "Lib", "libradaudio_decoder_wasm64.a"));
 	}
 }

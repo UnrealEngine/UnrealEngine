@@ -79,7 +79,7 @@ The project it makes cooks both mobile tiers (the script's default, as the engin
 and `--desktop-tier` adds the experimental desktop tier. `--web-ready` is accepted for compatibility and changes no
 plugin settings, so the project keeps `OnlineSubsystemUtils`, whose `IpNetDriver` joins native servers through the
 WebSocket relay ([Networking.md](Networking.md)). libOpus
-ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
+ships prebuilt, and the Opus audio decoder is on.
 
 **Renderer tiers.** Every Wasm build cooks two tiers by default: forward (`SP_WEBGPU_ES3_1`, "WebGPU Mobile Forward":
 the mobile renderer, forward shading, works on every WebGPU GPU; phones and low-end GPUs run it) and deferred
@@ -121,7 +121,7 @@ installed engine whose Core was compiled without ICU (every installed build so f
 above, and links them into every game, so a Target.cs setting that changes how engine code compiles needs a source build of
 the engine. With the installed engine UBT stops with its shared build environment error ("modifies the values of
 properties") when a game turns a default above back on, changes `bWithServerCode` or one of the game's choices above, or
-changes one of the `WasmPlatform` compile settings `bWasm64`, `bSimd128`, `bSseEmulation`, `Malloc`, `ExtraCompileArgs`,
+changes one of the `WasmPlatform` compile settings `bSimd128`, `bSseEmulation`, `Malloc`, `ExtraCompileArgs`,
 `bHonorSizeOptimization`, `LTO` or `bICU` from its default (`bICU` is the exception below). Set those inside the Wasm check above: UBT compares them for every target in
 a shared build environment (every target with the installed engine, and editor targets with any engine). Do not get around the
 error with `bOverrideBuildEnvironment`: the setting then reaches only the project's code (with `bSimd128` or `bSseEmulation`,

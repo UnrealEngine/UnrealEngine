@@ -28,7 +28,6 @@ public class WasmSmokeHighHeapTarget : TargetRules
 		WasmPlatform.bNodeSmoke = true;
 		// The checks are written for this link: wasm64 lowered to 32-bit memory (-sMEMORY64=2) with a 4 GB maximum heap. Set
 		// here, after UnrealBuildTool applies its command line, so -NoWasmLowerMemory64 or -WasmMaximumMemoryMB= cannot change it
-		WasmPlatform.bWasm64 = true;
 		WasmPlatform.bLowerMemory64 = true;
 		WasmPlatform.MaximumMemoryMB = 4096;
 		// static data at 2 GB, the heap and the stacks after it; the initial heap holds both

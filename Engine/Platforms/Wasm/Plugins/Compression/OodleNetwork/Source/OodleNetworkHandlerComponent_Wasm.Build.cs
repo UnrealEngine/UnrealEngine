@@ -9,8 +9,7 @@ using UnrealBuildTool;
 
 public class OodleNetworkHandlerComponent_Wasm : OodleNetworkHandlerComponent
 {
-	string Arch => Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-	protected override string LibDirectory => Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "OodleNetStub", Arch);
+	protected override string LibDirectory => Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "OodleNetStub", "wasm64");
 	protected override string ReleaseLibraryName => "libOodleNetStub.a";
 	protected override string DebugLibraryName => "libOodleNetStub.a";
 

@@ -445,7 +445,7 @@ EM_JS(int, WasmRegex_GroupIndex, (double Source, int SourceLength, int Flags, do
 
 namespace UE::Wasm::Regex::Private
 {
-	// Addresses go to JavaScript as doubles (exact below 2^53), the same on wasm32 and wasm64
+	// Addresses go to JavaScript as doubles (exact below 2^53), not as wasm64 BigInt pointers
 	double Address(const void* Pointer)
 	{
 		return static_cast<double>(reinterpret_cast<UPTRINT>(Pointer));

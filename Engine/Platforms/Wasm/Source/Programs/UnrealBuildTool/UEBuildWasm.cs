@@ -22,11 +22,6 @@ namespace UnrealBuildTool
 	partial struct UnrealArch
 	{
 		/// <summary>
-		/// 32-bit WebAssembly
-		/// </summary>
-		public static UnrealArch Wasm32 { get; } = FindOrAddByName("wasm32", bIsX64: false);
-
-		/// <summary>
 		/// 64-bit WebAssembly (Memory64)
 		/// </summary>
 		public static UnrealArch Wasm64 { get; } = FindOrAddByName("wasm64", bIsX64: false);
@@ -262,10 +257,9 @@ namespace UnrealBuildTool
 			TargetReceipt.TryRead(receipt, out TargetReceipt? read) && read.HasValueForAdditionalProperty(WasmICUReceiptProperty, "true");
 
 		/// <summary>
-		/// Refuses, while UBT sets up Core, what cannot link: ICU in a wasm32 build (the library is prebuilt for wasm64 only), and a build
-		/// that links the engine's precompiled Core (installed, or -UsePrecompiled in a shared build environment) with the other ICU
-		/// choice than that Core was compiled with, whatever bOverrideBuildEnvironment says: game code compiled with one UE_ENABLE_ICU
-		/// value would link Core objects compiled with the other
+		/// Refuses, while UBT sets up Core, a build that cannot link: one that links the engine's precompiled Core (installed, or
+		/// -UsePrecompiled in a shared build environment) with the other ICU choice than that Core was compiled with, whatever
+		/// bOverrideBuildEnvironment says: game code compiled with one UE_ENABLE_ICU value would link Core objects compiled with the other
 		/// </summary>
 		/// <param name="moduleName">Name of the module being set up</param>
 		/// <param name="rules">Rules of that module</param>
@@ -278,10 +272,6 @@ namespace UnrealBuildTool
 			if (!String.Equals(moduleName, "Core", StringComparison.Ordinal))
 			{
 				return;
-			}
-			if (target.bCompileICU && !target.WasmPlatform.bWasm64)
-			{
-				throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "{Target} asks for ICU (-WasmICU or WasmPlatform.bICU) in a wasm32 build: the ICU library is prebuilt for wasm64 only (Engine/Platforms/Wasm/Build/BuildThirdParty.py ICU), and the default wasm64 build runs on browsers without 64-bit memory too (-WasmLowerMemory64). Remove WasmPlatform.bWasm64 = false from the target, or build it without ICU.", target.Name));
 			}
 			if (LinksPrecompiledEngineCore(moduleName, rules, target) && target.bCompileICU != bPrecompiledCoreHasICU)
 			{
@@ -323,12 +313,6 @@ namespace UnrealBuildTool
 			Target.bCompileICU = bCompileICU;
 			Target.bCompileCEF3 = false;
 			Target.bWithLiveCoding = false;
-			// Constinit UObjects follow the target, as on every other platform (-ConstInitUObject / -NoConstInitUObject). Their
-			// compiled-in object references need 8-byte pointers, so a wasm32 build (-Wasm64 off) cannot have them
-			if (!Target.WasmPlatform.bWasm64)
-			{
-				Target.bEnableConstInitUObject = false;
-			}
 			// The web toolchain has no AutoRTFM compiler pass or runtime
 			Target.bUseAutoRTFMCompiler = false;
 			// Chained PCHs are off on every clang platform (Windows, Linux and Apple force it too)
@@ -484,10 +468,7 @@ namespace UnrealBuildTool
 			// A Shipping game copies the previous log to a backup before
 			// opening the new one; in OPFS that is a start-up cost on the game thread and keeps a file nobody reads
 			CompileEnvironment.Definitions.Add("PRESERVE_LOG_BACKUPS_IN_SHIPPING=0");
-			bool bWasm64 = Target.Architecture == UnrealArch.Wasm64;
-			CompileEnvironment.Definitions.Add("PLATFORM_WASM32=" + (bWasm64 ? "0" : "1"));
-			CompileEnvironment.Definitions.Add("PLATFORM_WASM64=" + (bWasm64 ? "1" : "0"));
-			CompileEnvironment.Definitions.Add("UE_ARCH_NAME=" + (bWasm64 ? "wasm64" : "wasm32"));
+			CompileEnvironment.Definitions.Add("UE_ARCH_NAME=wasm64");
 			// UE_TRACE_ENABLED follows bEnableTrace (ResetTarget). A page cannot listen, so no trace control channel; LLM goes off
 			// in WasmPlatform.h (PLATFORM_SUPPORTS_LLM 0)
 			CompileEnvironment.Definitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");

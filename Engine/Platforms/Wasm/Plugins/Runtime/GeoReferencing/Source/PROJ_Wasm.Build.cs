@@ -9,8 +9,7 @@ public class PROJ_Wasm : PROJ
 {
 	public PROJ_Wasm(ReadOnlyTargetRules Target) : base(Target)
 	{
-		string Triplet = Target.Architecture == UnrealArch.Wasm64 ? "wasm64-emscripten" : "wasm32-emscripten";
-		string Root = Path.Join(PluginDirectory, "Source", "ThirdParty", VcPkgInstalled, Triplet);
+		string Root = Path.Join(PluginDirectory, "Source", "ThirdParty", VcPkgInstalled, "wasm64-emscripten");
 		PublicSystemIncludePaths.Add(Path.Join(Root, "include"));
 		PublicAdditionalLibraries.Add(Path.Join(Root, "lib", "libproj.a"));
 

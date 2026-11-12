@@ -10,8 +10,7 @@ public class BinkAudioDecoder_Wasm : BinkAudioDecoder
 {
 	protected override string GetLibrary(ReadOnlyTargetRules Target)
 	{
-		string Arch = Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-		return Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "BinkAudio", Arch, "libBinkAudio.a");
+		return Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "BinkAudio", "wasm64", "libBinkAudio.a");
 	}
 
 	public BinkAudioDecoder_Wasm(ReadOnlyTargetRules Target) : base(Target)
