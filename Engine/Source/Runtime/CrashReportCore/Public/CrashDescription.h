@@ -463,6 +463,31 @@ struct FPrimaryCrashProperties
 	FCrashPropertyXmlNode PlatformPropertiesExtras;
 
 	/**
+	 *	Result of the memory test CRC ran before sending the report ("Passed", "Failed" or "Skipped"), see FMemTestReport
+	 */
+	FCrashProperty MemTestOutcome;
+
+	/**
+	 *	Why the memory test did not run (e.g. "Disabled", "Ensure", "OOMCrash", "AllocFailed"). Empty unless MemTestOutcome is "Skipped"
+	 */
+	FCrashProperty MemTestSkipReason;
+
+	/**
+	 *	Amount of memory the test covered in MB, which may be less than requested if memory was short. 0 if MemTestOutcome is "Skipped"
+	 */
+	FCrashProperty MemTestSizeMB;
+
+	/**
+	 *	Which memory test implementation ran, e.g. "FMath". Empty if MemTestOutcome is "Skipped"
+	 */
+	FCrashProperty MemTestType;
+
+	/**
+	 *	How long the memory test took to run, in milliseconds. 0 if MemTestOutcome is "Skipped"
+	 */
+	FCrashProperty MemTestTimeTakenMs;
+
+	/**
 	 * Whether it was an OOM or not
 	 */
 	bool bIsOOM;

@@ -373,6 +373,19 @@ namespace UE::Core::Private
 		TEXT("If true, force the crash report dialog to not be displayed in the event of a crash."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<bool> CVarEnableMemTest(
+		TEXT("WindowsPlatformCrashContext.EnableMemTest"),
+		false,
+		TEXT("If true, CrashReportClient runs a memory test before sending a crash report."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
+		{
+			// Reports CRC generates after the process is gone (e.g. AbnormalShutdown) only see the value cached in the crash context.
+			FCrashOverrideParameters Params;
+			Params.EnableMemTest = CVar->GetBool();
+			FCoreDelegates::CrashOverrideParamsChanged.Broadcast(Params);
+		}),
+		ECVF_Default);
+
 #if UE_BUILD_SHIPPING
 	static TAutoConsoleVariable<bool> CVarHideCrashReportDialogDuringExit(
 		TEXT("WindowsPlatformCrashContext.HideCrashReportDialogDuringExit"),
@@ -1002,6 +1015,7 @@ int32 ReportCrashForMonitor(
 	SharedContext->UserSettings.bSendUnattendedBugReports = bSendUnattendedBugReports;
 	SharedContext->UserSettings.bSendUsageData = bSendUsageData;
 	SharedContext->UserSettings.bImplicitSend = bImplicitSend;
+	SharedContext->UserSettings.bEnableMemTest = UE::Core::Private::CVarEnableMemTest.GetValueOnAnyThread();
 
 	SharedContext->SessionContext.bIsExitRequested = IsEngineExitRequested();
 	FCString::Strncpy(SharedContext->ErrorMessage, ErrorMessage, CR_MAX_ERROR_MESSAGE_CHARS);
@@ -1174,6 +1188,8 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 		GConfig->GetBool(TEXT("/Script/UnrealEd.AnalyticsPrivacySettings"), TEXT("bSendUsageData"), bSendUsageData, GEditorSettingsIni);
 	}
 
+	const bool bEnableMemTest = UE::Core::Private::CVarEnableMemTest.GetValueOnAnyThread();
+
 #if !UE_EDITOR
 	// NOTE: A blueprint-only game packaged from a vanilla engine downloaded from Epic Game Store isn't considered a 'Licensee' version because the engine was built by Epic.
 	//       There is no way at the moment do distinguish this case properly.
@@ -1237,6 +1253,11 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 			if (!bSendUsageData)
 			{
 				CrashReportClientArguments += TEXT(" -NoAnalytics ");
+			}
+
+			if (bEnableMemTest)
+			{
+				CrashReportClientArguments += TEXT(" -EnableMemTest");
 			}
 
 			// Pass nullrhi to CRC when the engine is in this mode to stop the CRC attempting to initialize RHI when the capability isn't available

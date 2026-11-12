@@ -21,6 +21,7 @@
 #include "HAL/MemoryMisc.h"
 #include "Logging/LogMacros.h"
 #include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Guid.h"
 #include "Misc/OutputDevice.h"
@@ -542,6 +543,47 @@ void FWindowsPlatformMemory::BinnedFreeToOS( void* Ptr, SIZE_T Size )
 	CA_SUPPRESS(6001)
 	// Windows maintains the size of allocation internally, so Size is unused
 	verify(VirtualFree( Ptr, 0, MEM_RELEASE ) != 0);
+}
+
+FPlatformMemoryTestResult FWindowsPlatformMemory::TestPhysicalMemory(uint32 MinBytes, uint32 MaxBytes)
+{
+	// The test algorithm in FMath is somewhat simplistic and we may find that we need a better implementation at some point.
+	FPlatformMemoryTestResult Result;
+	Result.Type = TEXT("FMath");
+
+	// Only use part of the memory that is free right now, so the test runs on physical RAM instead of forcing paging.
+	// Whole pages only, since that's the granularity the OS allocates in.
+	const uint32 PageSize = static_cast<uint32>(GetConstants().PageSize);
+	// At least one page, so the retry loop below always ends on a real allocation attempt.
+	MinBytes = FMath::Max(MinBytes, PageSize);
+	uint32 NumBytes = AlignDown(static_cast<uint32>(FMath::Min(static_cast<uint64>(MaxBytes), GetStats().AvailablePhysical / 2)), PageSize);
+	if (NumBytes < MinBytes)
+	{
+		Result.Status = EPlatformMemoryTestStatus::InsufficientMemory;
+		return Result;
+	}
+
+	// Call VirtualAlloc directly rather than BinnedAllocFromOS: this allocation is deliberately large, so it shouldn't trip the
+	// UE_CHECK_LARGE_ALLOCATIONS ensure there, and it isn't allocator memory LLM should track. VirtualAlloc returns null on
+	// failure, so retry with less instead of treating it as an OOM, halving down to MinBytes and trying that last.
+	void* Mem = VirtualAlloc(nullptr, NumBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	while (!Mem && NumBytes > MinBytes)
+	{
+		NumBytes = FMath::Max(AlignDown(NumBytes / 2, PageSize), MinBytes);
+		Mem = VirtualAlloc(nullptr, NumBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	}
+	if (!Mem)
+	{
+		Result.Status = EPlatformMemoryTestStatus::AllocFailed;
+		return Result;
+	}
+
+	const bool bPassed = FMath::MemoryTest(Mem, NumBytes);
+	verify(VirtualFree(Mem, 0, MEM_RELEASE) != 0);
+
+	Result.Status = bPassed ? EPlatformMemoryTestStatus::Passed : EPlatformMemoryTestStatus::Failed;
+	Result.TestedBytes = NumBytes;
+	return Result;
 }
 
 

@@ -233,6 +233,7 @@ struct FUserSettingsContext
 	bool					bSendUnattendedBugReports = false;
 	bool					bSendUsageData = false;
 	bool					bImplicitSend = false;
+	bool					bEnableMemTest = false;
 	TCHAR					LogFilePath[CR_MAX_DIRECTORY_CHARS];
 };
 
@@ -654,6 +655,9 @@ public:
 
 	/** Helper to get the standard string for the crash type based on crash event bool values. */
 	CORE_API static const TCHAR* GetCrashTypeString(ECrashContextType Type);
+
+	/** Inverse of GetCrashTypeString. Returns an unset optional if TypeString doesn't name a crash type. */
+	CORE_API static TOptional<ECrashContextType> GetCrashTypeFromString(FStringView TypeString);
 
 	/** Get the Game Name of the crash */
 	CORE_API static FString GetCrashGameName();

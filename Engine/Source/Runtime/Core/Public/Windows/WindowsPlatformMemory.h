@@ -98,6 +98,7 @@ struct FWindowsPlatformMemory
 	static CORE_API bool PageProtect(void* const Ptr, const SIZE_T Size, const bool bCanRead, const bool bCanWrite);
 	static CORE_API void* BinnedAllocFromOS( SIZE_T Size );
 	static CORE_API void BinnedFreeToOS( void* Ptr, SIZE_T Size );
+	static CORE_API FPlatformMemoryTestResult TestPhysicalMemory(uint32 MinBytes, uint32 MaxBytes);
 	static CORE_API void MiMallocInit();
 
 	class FPlatformVirtualMemoryBlock : public FBasicVirtualMemoryBlock

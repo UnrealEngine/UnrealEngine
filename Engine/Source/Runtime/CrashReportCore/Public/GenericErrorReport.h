@@ -13,6 +13,35 @@ class FCrashDebugHelperModule;
 class FText;
 struct FPrimaryCrashProperties;
 
+/** Outcome of the memory test CRC runs before sending a report */
+enum class EMemTestOutcome : uint8
+{
+	/** The test ran and found no errors */
+	Passed,
+	/** The test ran and found errors, suggesting faulty RAM */
+	Failed,
+	/** The test did not run, see FMemTestReport::SkipReason */
+	Skipped,
+};
+
+/** Converts the outcome to the string stored in the crash report (MemTest.Outcome) */
+CRASHREPORTCORE_API const TCHAR* LexToString(EMemTestOutcome Outcome);
+
+/** Result of the memory test CRC runs before sending a report, written to the report's MemTest.* properties */
+struct FMemTestReport
+{
+	/** Whether the test passed, failed or did not run */
+	EMemTestOutcome Outcome = EMemTestOutcome::Skipped;
+	/** Why the test did not run (e.g. "Disabled", "Ensure", "AllocFailed"). Empty unless Outcome is Skipped */
+	FString SkipReason;
+	/** Which test implementation ran, e.g. "FMath". Empty if Outcome is Skipped */
+	FString Type;
+	/** Amount of memory actually tested, which may be less than requested. 0 if Outcome is Skipped */
+	uint32 SizeMB = 0;
+	/** How long the test took to run, in milliseconds. 0 if Outcome is Skipped */
+	uint32 TimeTakenMs = 0;
+};
+
 /**
  * Helper that works with Windows Error Reports
  */
@@ -58,6 +87,9 @@ public:
 
 	/** Sets the version string in the error report and saves the change */
 	void SetCrashReportClientVersion(const FString& InVersion);
+
+	/** Sets the memory test result in the error report and saves the change */
+	void SetMemTestReport(const FMemTestReport& InMemTestReport);
 
 	/**
 	 * Provide full paths to all the report files

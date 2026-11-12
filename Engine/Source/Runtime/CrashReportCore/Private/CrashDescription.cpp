@@ -174,6 +174,11 @@ FPrimaryCrashProperties::FPrimaryCrashProperties()
 	, CPUBrand(FGenericCrashContext::RuntimePropertiesTag, TEXT("CPUBrand"), this)
 	, Threads(FGenericCrashContext::RuntimePropertiesTag, TEXT("Threads"), this)
 	, PlatformPropertiesExtras(FGenericCrashContext::PlatformPropertiesTag, TEXT(""), this)
+	, MemTestOutcome(FGenericCrashContext::RuntimePropertiesTag, TEXT("MemTest.Outcome"), this)
+	, MemTestSkipReason(FGenericCrashContext::RuntimePropertiesTag, TEXT("MemTest.SkipReason"), this)
+	, MemTestSizeMB(FGenericCrashContext::RuntimePropertiesTag, TEXT("MemTest.SizeMB"), this)
+	, MemTestType(FGenericCrashContext::RuntimePropertiesTag, TEXT("MemTest.Type"), this)
+	, MemTestTimeTakenMs(FGenericCrashContext::RuntimePropertiesTag, TEXT("MemTest.TimeTakenMs"), this)
 	, bIsOOM(false)
 	, bLowMemoryWarning(false)
 	, bInBackground(false)
@@ -292,6 +297,11 @@ FString FPrimaryCrashProperties::EncodeArrayStringAsXMLString( const TArray<FStr
  * @EventParam DeploymentName - Deployment name, also known as EpicApp. (e.g. "DevPlaytest", "PublicTest", "Live", etc)
  * @EventParam EngineData - Json object containing any context that had been added to the crash context using FGenericCrashContext::SetEngineData.
  * @EventParam GameData - Json object containing any context that had been added to the crash context using FGenericCrashContext::SetGameData.
+ * @EventParam MemTestOutcome - Result of the memory test CRC ran before sending the report ("Passed", "Failed" or "Skipped"). Empty if CRC didn't record one.
+ * @EventParam MemTestSkipReason - Why the memory test did not run (e.g. "Disabled", "Ensure", "OOMCrash", "AllocFailed"). Empty unless MemTestOutcome is "Skipped".
+ * @EventParam MemTestSizeMB - Amount of memory the test covered in MB, which may be less than requested if memory was short. 0 if MemTestOutcome is "Skipped". (integer)
+ * @EventParam MemTestType - Which memory test implementation ran. Empty if MemTestOutcome is "Skipped". (e.g. "FMath")
+ * @EventParam MemTestTimeTakenMs - How long the memory test took to run, in milliseconds. 0 if MemTestOutcome is "Skipped". (integer)
  */
 void SendPreUploadEnsureAnalytics(const TArray<FAnalyticsEventAttribute>& InCrashAttributes)
 {
@@ -329,6 +339,11 @@ void SendPreUploadEnsureAnalytics(const TArray<FAnalyticsEventAttribute>& InCras
  * @EventParam DeploymentName - Deployment name, also known as EpicApp. (e.g. "DevPlaytest", "PublicTest", "Live", etc)
  * @EventParam EngineData - Json object containing any context that had been added to the crash context using FGenericCrashContext::SetEngineData.
  * @EventParam GameData - Json object containing any context that had been added to the crash context using FGenericCrashContext::SetGameData.
+ * @EventParam MemTestOutcome - Result of the memory test CRC ran before sending the report ("Passed", "Failed" or "Skipped"). Empty if CRC didn't record one.
+ * @EventParam MemTestSkipReason - Why the memory test did not run (e.g. "Disabled", "OOMCrash", "AllocFailed"). Empty unless MemTestOutcome is "Skipped".
+ * @EventParam MemTestSizeMB - Amount of memory the test covered in MB, which may be less than requested if memory was short. 0 if MemTestOutcome is "Skipped". (integer)
+ * @EventParam MemTestType - Which memory test implementation ran. Empty if MemTestOutcome is "Skipped". (e.g. "FMath")
+ * @EventParam MemTestTimeTakenMs - How long the memory test took to run, in milliseconds. 0 if MemTestOutcome is "Skipped". (integer)
  */
 void SendPreUploadCrashAnalytics(const TArray<FAnalyticsEventAttribute>& InCrashAttributes)
 {
@@ -467,6 +482,12 @@ void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAtt
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("bLowMemoryWarning"), bLowMemoryWarning ? TEXT("true") : TEXT("false")));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("bInBackground"), bInBackground ? TEXT("true") : TEXT("false")));
 	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("bIsRequestingExit"), bIsRequestingExit ? TEXT("true") : TEXT("false")));
+
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("MemTestOutcome"), MemTestOutcome.AsString()));
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("MemTestSkipReason"), MemTestSkipReason.AsString()));
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("MemTestSizeMB"), MemTestSizeMB.AsInt64()));
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("MemTestType"), MemTestType.AsString()));
+	OutCrashAttributes.Add(FAnalyticsEventAttribute(TEXT("MemTestTimeTakenMs"), MemTestTimeTakenMs.AsInt64()));
 
 	if (XmlFile->IsValid())
 	{

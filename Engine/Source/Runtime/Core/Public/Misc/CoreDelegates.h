@@ -70,6 +70,8 @@ struct FCrashOverrideParameters
 	bool bSetGameNameSuffix = false;
 	TOptional<bool> SendUnattendedBugReports;
 	TOptional<bool> SendUsageData;
+	/** Whether CRC runs a memory test for reports it generates after the process is gone (e.g. AbnormalShutdown). */
+	TOptional<bool> EnableMemTest;
 
 	CORE_API ~FCrashOverrideParameters();
 };

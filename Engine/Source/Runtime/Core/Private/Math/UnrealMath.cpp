@@ -3047,7 +3047,6 @@ bool FMath::MemoryTest( void* BaseAddress, uint32 NumBytes )
 	volatile uint32* Ptr;
 	uint32 NumDwords = NumBytes / 4;
 	uint32 TestWords[2] = { 0xdeadbeef, 0x1337c0de };
-	bool bSucceeded = true;
 
 	for ( int32 TestIndex=0; TestIndex < 2; ++TestIndex )
 	{
@@ -3065,8 +3064,7 @@ bool FMath::MemoryTest( void* BaseAddress, uint32 NumBytes )
 		{
 			if ( *Ptr != TestWords[TestIndex] )
 			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Failed memory test at 0x%08x, wrote: 0x%08x, read: 0x%08x\n"), Ptr, TestWords[TestIndex], *Ptr );
-				bSucceeded = false;
+				return false;
 			}
 			*Ptr = ~TestWords[TestIndex];
 			Ptr++;
@@ -3079,14 +3077,13 @@ bool FMath::MemoryTest( void* BaseAddress, uint32 NumBytes )
 			Ptr--;
 			if ( *Ptr != ~TestWords[TestIndex] )
 			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Failed memory test at 0x%08x, wrote: 0x%08x, read: 0x%08x\n"), Ptr, ~TestWords[TestIndex], *Ptr );
-				bSucceeded = false;
+				return false;
 			}
 			*Ptr = TestWords[TestIndex];
 		}
 	}
 
-	return bSucceeded;
+	return true;
 }
 
 /**

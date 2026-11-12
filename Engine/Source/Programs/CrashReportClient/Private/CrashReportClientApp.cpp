@@ -107,6 +107,8 @@ static bool bForceHideSubmitAndRestartButtonFromCmd = false;
 static bool bImplicitSendFromCmd = false;
 /** If we want to enable analytics */
 static bool AnalyticsEnabledFromCmd = true;
+/** If the crashed process enabled the memory test */
+static bool bEnableMemTestFromCmd = false;
 
 /** If in monitor mode, watch this pid. */
 static uint64 MonitorPid = 0;
@@ -194,6 +196,11 @@ void ParseCommandLine(const TCHAR* CommandLine)
 		if (Switches.Contains(TEXT("NoAnalytics")))
 		{
 			AnalyticsEnabledFromCmd = false;
+		}
+
+		if (Switches.Contains(TEXT("EnableMemTest")))
+		{
+			bEnableMemTestFromCmd = true;
 		}
 
 		if (Switches.Contains(TEXT("HideSubmitAndRestart")))
@@ -734,16 +741,97 @@ FPlatformErrorReport CollectErrorReport(FRecoveryService* RecoveryService, uint3
 #endif
 }
 
+// Reasons not to run that come from the settings or the crash report, before looking at the machine's current memory.
+static TOptional<FStringView> GetMemTestSkipReason(bool bEnableMemTest)
+{
+	if (!bEnableMemTest)
+	{
+		return TEXTVIEW("Disabled");
+	}
+
+	const FPrimaryCrashProperties& CrashProperties = *FPrimaryCrashProperties::Get();
+
+	// Unknown crash types are treated as fatal crashes. Legacy WER reports have no CrashType, only bIsEnsure.
+	const ECrashContextType CrashType = FGenericCrashContext::GetCrashTypeFromString(CrashProperties.CrashType)
+		.Get(CrashProperties.bIsEnsure ? ECrashContextType::Ensure : ECrashContextType::Crash);
+
+	// The process keeps running after non-fatal events (ensures, stalls, ...), and may still be alive after a hang (e.g. behind a dialog,
+	// or if hangs aren't fatal). The test would compete with it for memory.
+	if (FGenericCrashContext::IsTypeContinuable(CrashType) || CrashType == ECrashContextType::Hang)
+	{
+		return TEXTVIEW("ProcessStillAlive");
+	}
+	// The machine is likely still short on memory, and the test would only add to the pressure.
+	if (CrashProperties.bIsOOM || CrashType == ECrashContextType::OutOfMemory)
+	{
+		return TEXTVIEW("OOMCrash");
+	}
+	if (CrashProperties.bLowMemoryWarning)
+	{
+		return TEXTVIEW("LowMemory");
+	}
+	return {};
+}
+
+static FMemTestReport RunMemTest(bool bEnableMemTest)
+{
+	auto MakeSkippedReport = [](FStringView SkipReason)
+	{
+		UE_LOGF(CrashReportClientLog, Log, "Skipping memtest: %.*ls", SkipReason.Len(), SkipReason.GetData());
+		return FMemTestReport{
+			.Outcome = EMemTestOutcome::Skipped,
+			.SkipReason = FString(SkipReason),
+		};
+	};
+
+	if (const TOptional<FStringView> SkipReason = GetMemTestSkipReason(bEnableMemTest))
+	{
+		return MakeSkippedReport(*SkipReason);
+	}
+
+	constexpr uint32 MinTestBytes = 64 * 1024 * 1024;
+	constexpr uint32 RequestedBytes = 1024 * 1024 * 1024;
+	UE_LOGF(CrashReportClientLog, Log, "Running memtest (requested %u MB)", RequestedBytes / (1024 * 1024));
+	const double StartSeconds = FPlatformTime::Seconds();
+	const FPlatformMemoryTestResult PlatformResult = FPlatformMemory::TestPhysicalMemory(MinTestBytes, RequestedBytes);
+	const uint32 TimeTakenMs = static_cast<uint32>((FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+
+	EMemTestOutcome Outcome;
+	switch (PlatformResult.Status)
+	{
+		case EPlatformMemoryTestStatus::Passed:             Outcome = EMemTestOutcome::Passed; break;
+		case EPlatformMemoryTestStatus::Failed:             Outcome = EMemTestOutcome::Failed; break;
+		case EPlatformMemoryTestStatus::InsufficientMemory: return MakeSkippedReport(TEXTVIEW("InsufficientMemory"));
+		case EPlatformMemoryTestStatus::AllocFailed:        return MakeSkippedReport(TEXTVIEW("AllocFailed"));
+		case EPlatformMemoryTestStatus::Unsupported:
+		default:                                            return MakeSkippedReport(TEXTVIEW("UnsupportedPlatform"));
+	}
+
+	const uint32 TestedSizeMB = PlatformResult.TestedBytes / (1024 * 1024);
+	UE_LOGF(CrashReportClientLog, Log, "Finished memtest on %u MB in %u ms: %ls", TestedSizeMB, TimeTakenMs, LexToString(Outcome));
+
+	return FMemTestReport{
+		.Outcome = Outcome,
+		.Type = PlatformResult.Type,
+		.SizeMB = TestedSizeMB,
+		.TimeTakenMs = TimeTakenMs,
+	};
+}
+
 SubmitCrashReportResult SendErrorReport(FPlatformErrorReport& ErrorReport, 
 	TOptional<bool> bNoDialogOpt = TOptional<bool>(), 
-	TOptional<bool> bImplicitSendOpt = TOptional<bool>())
+	TOptional<bool> bImplicitSendOpt = TOptional<bool>(),
+	TOptional<bool> bEnableMemTestOpt = TOptional<bool>())
 {
 	if (!IsEngineExitRequested() && ErrorReport.HasFilesToUpload() && FPrimaryCrashProperties::Get() != nullptr)
 	{
 		const bool bImplicitSend = bImplicitSendOpt.Get(false);
 		const bool bUnattended = CRASH_REPORT_UNATTENDED_ONLY ? true : bNoDialogOpt.Get(FApp::IsUnattended());
+		const bool bEnableMemTest = bEnableMemTestOpt.Get(false);
 
 		ErrorReport.SetCrashReportClientVersion(FCrashReportCoreConfig::Get().GetVersion());
+
+		ErrorReport.SetMemTestReport(RunMemTest(bEnableMemTest));
 
 		if (bUnattended)
 		{
@@ -990,6 +1078,7 @@ static bool LoadTempCrashContextFromFile(FSharedCrashContext& CrashContext, uint
 	FindAndParseValue(ContextProperties, TEXT("NoDialog"), UserSettings.bNoDialog);
 	FindAndParseValue(ContextProperties, TEXT("SendUnattendedBugReports"), UserSettings.bSendUnattendedBugReports);
 	FindAndParseValue(ContextProperties, TEXT("SendUsageData"), UserSettings.bSendUsageData);
+	FindAndParseValue(ContextProperties, TEXT("EnableMemTest"), UserSettings.bEnableMemTest);
 	FindAndCopyValue(ContextProperties, TEXT("LogFilePath"), UserSettings.LogFilePath);
 
 	// Dynamic data
@@ -1188,7 +1277,7 @@ static void HandleAbnormalShutdown(FSharedCrashContext& CrashContext, uint64 Pro
 
 		bool bPortableCallstackAvailable = false; // Should always be false here. The process is dead.
 		FPlatformErrorReport ErrorReport = CollectErrorReport(RecoveryService.Get(), ProcessID, CrashContext, WritePipe, bPortableCallstackAvailable);
-		SendErrorReport(ErrorReport, /*bNoDialog*/ true);
+		SendErrorReport(ErrorReport, /*bNoDialog*/ true, /*bImplicitSend*/ TOptional<bool>(), CrashContext.UserSettings.bEnableMemTest);
 
 		// delete the temporary directory
 		PlatformFile.DeleteDirectoryRecursively(*TempCrashDirectory);
@@ -1276,7 +1365,7 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 		// At this point all overrides has been applied
 		FCrashReportCoreConfig::Get().PrintSettingsToLog();
 		
-		SendErrorReport(ErrorReport, FApp::IsUnattended(), bImplicitSendFromCmd);
+		SendErrorReport(ErrorReport, FApp::IsUnattended(), bImplicitSendFromCmd, bEnableMemTestFromCmd);
 
 		if (AnalyticsEnabledFromCmd)
 		{
@@ -1367,7 +1456,7 @@ void RunCrashReportClient(const TCHAR* CommandLine)
 #endif
 					const bool bNoDialog = (CrashContext->UserSettings.bNoDialog || CrashContext->UserSettings.bImplicitSend) && CrashContext->UserSettings.bSendUnattendedBugReports;
 					FCrashReportAnalyticsSessionSummary::Get().OnCrashReportProcessing(/*bIsUserInteractive*/!bNoDialog);
-					const SubmitCrashReportResult Result = SendErrorReport(ErrorReport, bNoDialog, CrashContext->UserSettings.bImplicitSend);
+					const SubmitCrashReportResult Result = SendErrorReport(ErrorReport, bNoDialog, CrashContext->UserSettings.bImplicitSend, CrashContext->UserSettings.bEnableMemTest);
 
 					if (bReportCrashAnalyticInfo)
 					{

@@ -371,6 +371,12 @@ bool FGenericPlatformMemory::PageProtect(void* const Ptr, const SIZE_T Size, con
 	return false;
 }
 
+FPlatformMemoryTestResult FGenericPlatformMemory::TestPhysicalMemory(uint32 MinBytes, uint32 MaxBytes)
+{
+	UE_LOGF(LogMemory, Verbose, "FGenericPlatformMemory::TestPhysicalMemory not implemented on this platform");
+	return {};
+}
+
 
 void FGenericPlatformMemory::DumpStats( class FOutputDevice& Ar )
 {

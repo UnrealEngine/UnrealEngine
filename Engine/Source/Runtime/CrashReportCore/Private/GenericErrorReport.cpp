@@ -36,6 +36,17 @@ namespace
 	}
 }
 
+const TCHAR* LexToString(EMemTestOutcome Outcome)
+{
+	switch (Outcome)
+	{
+		case EMemTestOutcome::Passed:  return TEXT("Passed");
+		case EMemTestOutcome::Failed:  return TEXT("Failed");
+		case EMemTestOutcome::Skipped: return TEXT("Skipped");
+		default:                       return TEXT("Unknown");
+	}
+}
+
 
 // ----------------------------------------------------------------
 // FGenericErrorReport
@@ -235,6 +246,17 @@ void FGenericErrorReport::SetPrimaryCrashProperties( FPrimaryCrashProperties& ou
 void FGenericErrorReport::SetCrashReportClientVersion(const FString& InVersion)
 {
 	FPrimaryCrashProperties::Get()->CrashReportClientVersion = InVersion;
+	FPrimaryCrashProperties::Get()->Save();
+}
+
+void FGenericErrorReport::SetMemTestReport(const FMemTestReport& InMemTestReport)
+{
+	FPrimaryCrashProperties::Get()->MemTestOutcome = LexToString(InMemTestReport.Outcome);
+	FPrimaryCrashProperties::Get()->MemTestSkipReason = InMemTestReport.SkipReason;
+	FPrimaryCrashProperties::Get()->MemTestType = InMemTestReport.Type;
+	// FCrashProperty only takes int64 integers; the narrower integer fields would be ambiguous between its bool and int64 assignment operators.
+	FPrimaryCrashProperties::Get()->MemTestSizeMB = static_cast<int64>(InMemTestReport.SizeMB);
+	FPrimaryCrashProperties::Get()->MemTestTimeTakenMs = static_cast<int64>(InMemTestReport.TimeTakenMs);
 	FPrimaryCrashProperties::Get()->Save();
 }
 

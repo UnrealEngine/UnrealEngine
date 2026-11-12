@@ -566,6 +566,10 @@ void FGenericCrashContext::Initialize()
 		{
 			NCached::UserSettings.bSendUsageData = InParams.SendUsageData.GetValue();
 		}
+		if (InParams.EnableMemTest.IsSet())
+		{
+			NCached::UserSettings.bEnableMemTest = InParams.EnableMemTest.GetValue();
+		}
 		SerializeTempCrashContextToFile();
 	});
 
@@ -1143,6 +1147,7 @@ void FGenericCrashContext::SerializeUserSettings(FString& Buffer)
 	AddCrashPropertyInternal(Buffer, TEXT("NoDialog"), NCached::UserSettings.bNoDialog);
 	AddCrashPropertyInternal(Buffer, TEXT("SendUnattendedBugReports"), NCached::UserSettings.bSendUnattendedBugReports);
 	AddCrashPropertyInternal(Buffer, TEXT("SendUsageData"), NCached::UserSettings.bSendUsageData);
+	AddCrashPropertyInternal(Buffer, TEXT("EnableMemTest"), NCached::UserSettings.bEnableMemTest);
 	if (FCommandLine::IsInitialized())
 	{
 		AddCrashPropertyInternal(Buffer, FGenericCrashContext::LogFilePathTag, FPlatformOutputDevices::GetAbsoluteLogFilename()); // Don't use the value cached, it may be out of date.
@@ -1540,6 +1545,19 @@ const TCHAR* FGenericCrashContext::GetCrashTypeString(ECrashContextType Type)
 	default:
 		return CrashTypeCrash;
 	}
+}
+
+TOptional<ECrashContextType> FGenericCrashContext::GetCrashTypeFromString(FStringView TypeString)
+{
+	for (int32 TypeIndex = 0; TypeIndex < static_cast<int32>(ECrashContextType::Max); ++TypeIndex)
+	{
+		const ECrashContextType Type = static_cast<ECrashContextType>(TypeIndex);
+		if (TypeString == GetCrashTypeString(Type))
+		{
+			return Type;
+		}
+	}
+	return {};
 }
 
 const TCHAR* FGenericCrashContext::GetCrashConfigFilePath()

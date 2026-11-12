@@ -195,6 +195,31 @@ struct FGenericPlatformMemoryStats : public FPlatformMemoryConstants
 	void SetEndFrameCsvStats() const {}
 };
 
+/** Outcome of FPlatformMemory::TestPhysicalMemory */
+enum class EPlatformMemoryTestStatus : uint8
+{
+	/** The test ran and found no errors */
+	Passed,
+	/** The test ran and found errors, suggesting faulty RAM */
+	Failed,
+	/** The platform has no memory test */
+	Unsupported,
+	/** Less than the minimum test size is available */
+	InsufficientMemory,
+	/** The OS refused to allocate even the minimum test size */
+	AllocFailed,
+};
+
+/** Result of FPlatformMemory::TestPhysicalMemory */
+struct FPlatformMemoryTestResult
+{
+	EPlatformMemoryTestStatus Status = EPlatformMemoryTestStatus::Unsupported;
+	/** Which test implementation the platform uses, e.g. TEXT("FMath"). Null if Unsupported */
+	const TCHAR* Type = nullptr;
+	/** Amount of memory actually tested. Zero unless Passed or Failed */
+	uint32 TestedBytes = 0;
+};
+
 // Contains shared/private information for a single page allocation from the kernel. A page
 // allocation may contain many pages.
 struct FForkedPageAllocation
@@ -460,6 +485,15 @@ struct FGenericPlatformMemory
 	 * Returns platform heap allocator. It can be a large page heap or a simple page heap, depending on a platform define.
 	 */
 	static FPlatformHeap* GetPlatformHeapAllocator() { return nullptr; }
+
+	/**
+	 * Allocates up to MaxBytes from the OS and tests it for hardware faults. Takes less than MaxBytes if memory is short, but never
+	 * less than MinBytes.
+	 *
+	 * @param MinBytes Smallest amount worth testing
+	 * @param MaxBytes Largest amount to test
+	 */
+	static CORE_API FPlatformMemoryTestResult TestPhysicalMemory(uint32 MinBytes, uint32 MaxBytes);
 
 	/**
 	 * Performs initial setup for MiMalloc.
