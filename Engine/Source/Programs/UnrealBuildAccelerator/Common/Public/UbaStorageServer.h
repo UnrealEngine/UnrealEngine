@@ -150,6 +150,8 @@ namespace uba
 			const u8* memoryBegin = nullptr;
 			const u8* memoryPos = nullptr;
 			bool ownsMapping = false;
+			bool isFileBacked = false; // Page faults on the view block on the disk
+			TString ioTrackName; // Set only when isFileBacked
 
 			#if UBA_TRACK_FETCH_STORE_HINTS
 			TString hint;

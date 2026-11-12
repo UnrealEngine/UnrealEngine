@@ -587,8 +587,13 @@ namespace uba
 
 	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize)
 	{
+		return WriteCompressedFile(out, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, readBuffer, finalize, false);
+	}
+
+	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize, bool readMemIsFileBacked)
+	{
 		CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
-		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data, readBuffer, finalize);
+		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data, readBuffer, finalize, readMemIsFileBacked);
 	}
 
 	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail)
@@ -711,14 +716,15 @@ namespace uba
 			out.sourceStoredSize = externalMapping.storedSize;
 			out.isIndependent = createIndependentMapping;
 			out.dropAfterUse = dropAfterUse;
+			bool isFileBacked = m_sharedMemory.IsExternalMapping(externalMapping.handle); // GetMemoryBuffer only refuses external mappings it does not own, and those are virtual files mapped from real files
 			if (out.isIndependent)
 			{
 				CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
 				out.memoryOffset = 0;
-				return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName);//casFile);
+				return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName, isFileBacked);//casFile);
 			}
 			UBA_ASSERTF(!out.dropAfterUse, TC("External file mapping %s has dropAfterUse set but is not an independent mapping"), fileName);
-			return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
+			return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0, 0, nullptr, {}, isFileBacked);
 		}
 
 		FileHandle readHandle;

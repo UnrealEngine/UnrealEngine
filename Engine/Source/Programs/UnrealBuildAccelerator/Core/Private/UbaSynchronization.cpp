@@ -11,27 +11,9 @@ namespace uba
 {
 	#if UBA_USE_PARKINGLOT
 
-	inline static u32 getCurrentThreadId()
-	{
-		#if PLATFORM_WINDOWS
-		return GetCurrentThreadId();
-		#elif PLATFORM_LINUX
-		static thread_local u32 threadId = []
-		{
-			static_assert(sizeof(pid_t) <= sizeof(u32));
-			u32 id = (u32)static_cast<pid_t>(syscall(SYS_gettid));
-			UBA_ASSERT(id != 0);
-			return id;
-		}();
-		return threadId;
-		#elif PLATFORM_MAC
-		return (u32)pthread_mach_thread_np(pthread_self());
-		#endif
-	}
-
 	bool CriticalSection::TryEnter()
 	{
-		const u32 currentThreadId = getCurrentThreadId();
+		const u32 currentThreadId = GetCurrentThreadIdU32();
 		u32 currentState = state.load(std::memory_order_relaxed);
 
 		// Try to acquire the lock if it was unlocked, even if there are waiting threads.
@@ -58,7 +40,7 @@ namespace uba
 
 	void CriticalSection::Enter()
 	{
-		const u32 currentThreadId = getCurrentThreadId();
+		const u32 currentThreadId = GetCurrentThreadIdU32();
 		u32 currentState = state.load(std::memory_order_relaxed);
 
 		// Try to acquire the lock if it was unlocked, even if there are waiting threads.
@@ -131,7 +113,7 @@ namespace uba
 	{
 		u32 currentState = state.load(std::memory_order_relaxed);
 		UBA_ASSERT(currentState & lockCountMask);
-		UBA_ASSERT(threadId.load(std::memory_order_relaxed) == getCurrentThreadId());
+		UBA_ASSERT(threadId.load(std::memory_order_relaxed) == GetCurrentThreadIdU32());
 
 		if ((currentState & lockCountMask) == (1 << lockCountShift))
 		{

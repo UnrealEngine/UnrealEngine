@@ -24,6 +24,8 @@ namespace uba
 
 	void ElevateCurrentThreadPriority();
 	void PrefetchVirtualMemory(const void* mem, u64 size);
+	void TouchPages(const void* mem, u64 size); // Reads one byte per OsPageSize so page faults of a file-backed view happen here
+	void TouchPagesTracked(const void* mem, u64 size, const tchar* ioTrackName); // TouchPages inside a MappedRead IoTrack claim. Not for detours, claiming uses thread_local
 
 	void GetMachineId(StringBufferBase& out);
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal); // Total is the commit limit, or physical plus a page file guess when the page file cannot be queried. Prefer GetMemoryInfo2

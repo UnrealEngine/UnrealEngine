@@ -4,6 +4,7 @@
 #include "UbaFile.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
+#include "UbaTimer.h"
 
 #if PLATFORM_WINDOWS
 #include <powerbase.h>
@@ -165,6 +166,12 @@ namespace uba
 		#elif PLATFORM_MAC
 		pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 		#endif
+	}
+
+	void TouchPagesTracked(const void* mem, u64 size, const tchar* ioTrackName)
+	{
+		IoTrackScope ioTrack(TC("MappedRead"), ioTrackName);
+		TouchPages(mem, size);
 	}
 
 #if PLATFORM_WINDOWS

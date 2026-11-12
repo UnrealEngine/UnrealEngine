@@ -23,6 +23,12 @@ namespace uba
 		#define UBA_FM_FUNC(func) out.func = func##Func;
 		UBA_FM_FUNCTIONS
 		#undef UBA_FM_FUNC
+
+		// Older wine dlls do not export it
+		auto isDiskBackedFunc = (decltype(FileMapping_IsDiskBacked)*)(void*)GetProcAddress(wineDll, "FileMapping_IsDiskBacked");
+		if (!isDiskBackedFunc)
+			isDiskBackedFunc = []() { return false; };
+		out.IsDiskBacked = isDiskBackedFunc;
 		out.linuxBackend = true;
 		return true;
 	}

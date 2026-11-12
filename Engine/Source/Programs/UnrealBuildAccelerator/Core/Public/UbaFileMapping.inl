@@ -20,16 +20,22 @@ Bottleneck& g_createFileHandleBottleneck = *new Bottleneck(8); // Allocated and 
 
 HANDLE InternalCreateFileMappingW(Logger& logger, HANDLE hFile, DWORD flProtect, DWORD dwMaximumSizeHigh, DWORD dwMaximumSizeLow, LPCWSTR lpName, const tchar* hint)
 {
+	bool isFileBacked = hFile != INVALID_HANDLE_VALUE; // Pagefile-backed mappings don't touch the disk
+
 	HANDLE res;
 	if (flProtect == PAGE_READWRITE)
 	{
 		// Experiment to try to prevent lock happening on AWS servers when lots of helpers are sending back obj files.
 		Timer timer;
 		BottleneckScope bs(g_createFileHandleBottleneck, timer);
+		IoTrackScope ioTrack(TC("CreateFileMapping"), hint, isFileBacked);
 		res = ::CreateFileMappingW(hFile, NULL, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName);
 	}
 	else
+	{
+		IoTrackScope ioTrack(TC("CreateFileMapping"), hint, isFileBacked);
 		res = ::CreateFileMappingW(hFile, NULL, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName);
+	}
 
 #if UBA_DEBUG_FILE_MAPPING
 	if (res)
@@ -1014,6 +1020,15 @@ bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 
 #endif
 }
 
+bool FileMapping_IsDiskBacked()
+{
+#if PLATFORM_LINUX
+	return FmBackingDir() != nullptr;
+#else
+	return false;
+#endif
+}
+
 FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint)
 {
 #if PLATFORM_WINDOWS
@@ -1108,7 +1123,11 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 		// the fd, which stays owned by the file handle. Only PAGE_READWRITE grows: the linux side treats any protect other
 		// than its own PAGE_READONLY value as writable, and the windows values differ
 		int fd = AsWineFd(file);
-		FileMappingHandle h = g_wineFdMapping.backend->CreateFromFile(logger, FileHandle(u64(u32(fd))), protect, protect == PAGE_READWRITE ? maxSize : 0, hint);
+		FileMappingHandle h;
+		{
+			IoTrackScope ioTrack(TC("CreateFileMapping"), hint);
+			h = g_wineFdMapping.backend->CreateFromFile(logger, FileHandle(u64(u32(fd))), protect, protect == PAGE_READWRITE ? maxSize : 0, hint);
+		}
 		if (!h.IsValid())
 			return {};
 		h.internal = WineFdMappingFlag | u64(u32(fd));
@@ -1153,7 +1172,11 @@ u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 des
 	ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
 	if (IsWineFdMapping(fileMappingObject))
 		return g_wineFdMapping.map(logger, fileMappingObject.shmFd, desiredAccess, offset, bytesToMap);
-	u8* res = (u8*)::MapViewOfFile(AsHANDLE(fileMappingObject), desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
+	u8* res;
+	{
+		IoTrackScope ioTrack(TC("MapViewOfFile"), nullptr);
+		res = (u8*)::MapViewOfFile(AsHANDLE(fileMappingObject), desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
+	}
 	if (!res)
 		return nullptr;
 	if (allowDiscard)
@@ -1238,7 +1261,7 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().unmapViewOfFile);
-	if (g_wineFdMapping.tryUnmap && g_wineFdMapping.tryUnmap(logger, address, bytesToUnmap)) // Wine fd views are not tracked by UBA_DEBUG_FILE_MAPPING
+	if (g_wineFdMapping.tryUnmap && g_wineFdMapping.tryUnmap(logger, address, bytesToUnmap, hint)) // Wine fd views are not tracked by UBA_DEBUG_FILE_MAPPING
 		return true;
 #endif
 
@@ -1257,6 +1280,7 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 #if PLATFORM_WINDOWS
 	if (allowDiscard)
 		InternalDiscard(logger, (u8*)address, bytesToUnmap, TC("UnmapViewOfFile"), hint);
+	IoTrackScope ioTrack(TC("UnmapViewOfFile"), hint);
 	return ::UnmapViewOfFile(address);
 #else
 	UBA_ASSERTF(bytesToUnmap, TC("bytesToUnmap is zero unmapping %p (%s)"), address, hint);

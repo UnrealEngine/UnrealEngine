@@ -6,6 +6,7 @@
 #include "UbaFileAccessor.h"
 #include "UbaIoStallDetector.h"
 #include "UbaNetworkServer.h"
+#include "UbaTimer.h"
 #include "UbaTrace.h"
 
 namespace uba
@@ -937,8 +938,14 @@ namespace uba
 
 				todoRemoveMe(8);
 
+				bool isFileBacked = useFileMapping && (ownsMapping || m_sharedMemory.IsFileBacked());
+				StringBuffer<512> ioTrackName;
+				if (isFileBacked)
+					ioTrackName.Append(ownsMapping ? casFile.data : CasKeyString(casKey).str);
+
 				if (useFileMapping)
 				{
+					IoTrackScope ioTrack(TC("MappedRead"), ioTrackName.data, isFileBacked); // Page faults on a file-backed view block on the disk
 					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.Prefetch");
 					PrefetchVirtualMemory(memoryPos, toWrite);
 					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.Copy");
@@ -1020,6 +1027,9 @@ namespace uba
 				fetch.fileMappingHandle = fileMappingHandle;
 				fetch.mappedView = mappedView;
 				fetch.ownsMapping = ownsMapping;
+				fetch.isFileBacked = isFileBacked;
+				if (isFileBacked)
+					fetch.ioTrackName = ioTrackName.data;
 				fetch.memoryBegin = memoryBegin;
 				fetch.memoryPos = memoryPos;
 				fetch.left = left;
@@ -1059,13 +1069,17 @@ namespace uba
 				}
 
 				{
-					UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Prefetch");
-					PrefetchVirtualMemory(pos, toWrite); // async readahead so cold pages fault in while we copy instead of one fault at a time inside the memcpy
-				}
+					IoTrackScope ioTrack(TC("MappedRead"), fetch.ioTrackName.c_str(), fetch.isFileBacked);
 
-				{
-					UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Copy");
-					memcpy(writer.AllocWrite(toWrite), pos, toWrite);
+					{
+						UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Prefetch");
+						PrefetchVirtualMemory(pos, toWrite); // async readahead so cold pages fault in while we copy instead of one fault at a time inside the memcpy
+					}
+
+					{
+						UBA_SET_CURRENT_THREAD_WORK("FetchSegment.Copy");
+						memcpy(writer.AllocWrite(toWrite), pos, toWrite);
+					}
 				}
 
 				fetch.sendCasTime += GetTime() - start;
@@ -1141,12 +1155,19 @@ namespace uba
 					}
 					if (i == 0)
 					{
+						IoTrackScope ioTrack(TC("MappedRead"), fetch.ioTrackName.c_str(), fetch.isFileBacked);
 						UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Copy");
 						memcpy(writer.AllocWrite(toWrite), pos, toWrite); // first segment rides the batch message's own response
 					}
 					else
 					{
 						u16 segmentMessageId = reader.ReadU16();
+						if (fetch.isFileBacked)
+						{
+							// SendResponse copies from the view but can also block on the network, so only the page faults are claimed
+							UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Touch");
+							TouchPagesTracked(pos, toWrite, fetch.ioTrackName.c_str());
+						}
 						UBA_SET_CURRENT_THREAD_WORK("FetchSegments.Send");
 						if (!m_server.SendResponse(connectionInfo, segmentMessageId, pos, u32(toWrite)))
 							return false;

@@ -331,6 +331,10 @@ extern "C" bool WINAPI FileMapping_ResolveBacking(uba::Logger& logger, const tch
 	char* unixDir = preferredDir ? wine_get_unix_file_name(preferredDir) : nullptr; // HeapAlloc'd, leaked once per session
 	return uba::FileMapping_ResolveBackingUnix(logger, unixDir, shmFloorBytes, outEnv, outEnvCap);
 }
+extern "C" bool WINAPI FileMapping_IsDiskBacked()
+{
+	return uba::FileMapping_IsDiskBacked();
+}
 
 extern "C" u32 WINAPI FileSystem_Init()
 {

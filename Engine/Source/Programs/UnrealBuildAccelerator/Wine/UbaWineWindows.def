@@ -50,6 +50,7 @@ EXPORTS
 	FileMapping_MapFromHost
 	FileMapping_MapFromHost2
 	FileMapping_ResolveBacking
+	FileMapping_IsDiskBacked
 	FileSystem_Init
 	FileSystem_Stat
 	FileSystem_OpenDir

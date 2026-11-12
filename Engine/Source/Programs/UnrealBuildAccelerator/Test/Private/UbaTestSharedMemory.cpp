@@ -114,4 +114,37 @@ namespace uba
 
 		return true;
 	}
+
+	UBA_TEST(SharedMemory, IsFileBacked)
+	{
+		TrackSystemUsage tsu(logger);
+		FileMappingBackend backend;
+
+		// Linux disk backing is process wide and cached once ResolveBacking has run, so the allocator is checked against it instead of forcing it
+		bool isDiskBacked = FileMapping_IsDiskBacked();
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			CHECK_TRUE(!mem.IsFileBacked());
+			CHECK_TRUE(mem.Init(1024 * 1024));
+			CHECK_TRUE(mem.IsFileBacked() == isDiskBacked);
+			mem.Deinit(false);
+			CHECK_TRUE(!mem.IsFileBacked());
+		}
+
+		StringBuffer<> tempFile;
+		tempFile.Append(testRootDir).Append(TC("SharedMemoryTempFile.tmp"));
+		{
+			SharedMemoryAllocator mem(logger, backend);
+			CHECK_TRUE(mem.Init(1024 * 1024, 16ull * 1024 * 1024, tempFile.data, false));
+			#if PLATFORM_WINDOWS
+			CHECK_TRUE(mem.IsFileBacked());
+			#else
+			CHECK_TRUE(mem.IsFileBacked() == isDiskBacked);
+			#endif
+			mem.Deinit(false);
+			CHECK_TRUE(!mem.IsFileBacked());
+		}
+
+		return true;
+	}
 }

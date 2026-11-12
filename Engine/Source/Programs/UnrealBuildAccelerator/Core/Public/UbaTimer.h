@@ -62,15 +62,30 @@ namespace uba
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// Tracking of in-flight kernel filesystem calls so a watchdog (IoStallDetector) can spot calls
-	// held for minutes by stalled storage (aws/ebs brownouts). Lock-free and tls-free: a scope claims
-	// a free entry with one cas and releases it with one store. Nested scopes claim separate entries;
-	// the watchdog reports the oldest. If all entries are busy the call goes untracked - during a real
-	// stall the stuck calls keep their entries, which is exactly what the watchdog needs to see.
+	// held for minutes by stalled storage (aws/ebs brownouts). Lock-free: a scope claims a free entry
+	// with one cas, scanning from a per-thread start slot, and releases it with two stores. Release only
+	// waits while the watchdog copies that entry's op/name, so the name buffer can be freed as soon as
+	// release returns. Nested scopes claim separate entries; the watchdog reports the oldest. If all entries are busy the call goes
+	// untracked - during a real stall the stuck calls keep their entries, which is exactly what the
+	// watchdog needs to see. Claiming uses tls, so it must not be called from posix detours.
 	struct IoTrackEntry;
 	class StringBufferBase;
+	constexpr u32 IoTrackEntryCount = 256;
+	constexpr u64 IoTrackMaxDescribedNameLen = 400; // Bounds the copy a release can wait on
 	IoTrackEntry* IoTrackClaim(const tchar* op, const tchar* name, u64 start);
 	void IoTrackRelease(IoTrackEntry* entry);
-	u64 IoTrackGetOldest(StringBufferBase& outDesc); // Returns start time of oldest in-flight tracked call (0 if none) and writes "op(name)" to outDesc
+	u64 IoTrackGetOldest(StringBufferBase& outDesc, u64 now, u64 describeMinAge); // Returns start time of oldest tracked call started at or before now (0 if none); writes "op(name)" to outDesc only if it has been in flight for at least describeMinAge and is still in flight when the copy starts. Must not be called from more than one thread at a time
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	struct IoTrackScope
+	{
+		IoTrackScope(const tchar* op, const tchar* name, bool enabled = true) : entry(enabled ? IoTrackClaim(op, name, GetTime()) : nullptr) {}
+		~IoTrackScope() { if (entry) IoTrackRelease(entry); }
+		IoTrackEntry* entry;
+		IoTrackScope(const IoTrackScope&) = delete;
+		void operator=(const IoTrackScope&) = delete;
+	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

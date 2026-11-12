@@ -9,6 +9,7 @@
 #include "UbaFileMapping.h"
 #include "UbaLogger.h"
 #include "UbaProcessStats.h"
+#include "UbaTimer.h"
 #include "UbaUnorderedMap.h"
 
 namespace uba
@@ -104,20 +105,24 @@ namespace uba
 		g_wineFdMapping.backend = &backend;
 		g_wineFdMapping.map = [](Logger& logger, int fd, u32 desiredAccess, u64 offset, u64 size) -> u8*
 			{
-				if (!size) // Same as MapViewOfFile, the rest of the file
+				u8* address;
 				{
-					WineFsStat stat;
-					if (u32 error = functions.fstat(fd, &stat))
+					IoTrackScope ioTrack(TC("MapViewOfFile"), nullptr);
+					if (!size) // Same as MapViewOfFile, the rest of the file
 					{
-						SetLastError(error);
-						return nullptr;
+						WineFsStat stat;
+						if (u32 error = functions.fstat(fd, &stat))
+						{
+							SetLastError(error);
+							return nullptr;
+						}
+						size = stat.size > offset ? stat.size - offset : 0; // Zero fails in mmap, like MapViewOfFile past the end
 					}
-					size = stat.size > offset ? stat.size - offset : 0; // Zero fails in mmap, like MapViewOfFile past the end
+					FileMappingHandle h(~0ull); // Caller owned fd, same as a handle from the linux FileMapping_CreateFromFile
+					h.shmFd = fd;
+					u32 access = FILE_MAP_READ | (desiredAccess & FILE_MAP_WRITE); // Views are always readable. FILE_MAP_COPY has no meaning here
+					address = backend.Map(logger, h, access, offset, size, false);
 				}
-				FileMappingHandle h(~0ull); // Caller owned fd, same as a handle from the linux FileMapping_CreateFromFile
-				h.shmFd = fd;
-				u32 access = FILE_MAP_READ | (desiredAccess & FILE_MAP_WRITE); // Views are always readable. FILE_MAP_COPY has no meaning here
-				u8* address = backend.Map(logger, h, access, offset, size, false);
 				if (!address)
 					return nullptr; // Last error is set by the wine dll
 				SCOPED_FUTEX(g_wineFsMappedViewsLock, lock);
@@ -125,7 +130,7 @@ namespace uba
 				++g_wineFsMappedViewCount;
 				return address;
 			};
-		g_wineFdMapping.tryUnmap = [](Logger& logger, const void* address, u64 size)
+		g_wineFdMapping.tryUnmap = [](Logger& logger, const void* address, u64 size, const tchar* hint)
 			{
 				if (!g_wineFsMappedViewCount)
 					return false;
@@ -137,6 +142,7 @@ namespace uba
 				g_wineFsMappedViews.erase(findIt);
 				--g_wineFsMappedViewCount;
 				lock.Leave();
+				IoTrackScope ioTrack(TC("UnmapViewOfFile"), hint);
 				backend.Unmap(logger, address, size, TC("WineFdMapping"), false);
 				return true;
 			};
@@ -237,6 +243,7 @@ namespace uba
 			return;
 		logger.Info(TC("  ------- Wine direct file system -------"));
 		logger.Info(TC("  Operation               Direct      Wine"));
+		Vector<TString> examples;
 		for (u32 op = 0; op != WineFsOp_Count; ++op)
 		{
 			u64 fallback = 0;
@@ -252,8 +259,11 @@ namespace uba
 				if (!count)
 					continue;
 				logger.Info(TC("     %-25s %9llu"), g_wineFsReasonNames[reason], count);
-				SCOPED_FUTEX(g_wineFsFallbackExamplesLock, lock);
-				for (auto& example : g_wineFsFallbackExamples[op][reason])
+				{
+					SCOPED_FUTEX(g_wineFsFallbackExamplesLock, lock);
+					examples = g_wineFsFallbackExamples[op][reason];
+				}
+				for (auto& example : examples)
 					logger.Info(TC("        %s"), example.c_str());
 			}
 		}

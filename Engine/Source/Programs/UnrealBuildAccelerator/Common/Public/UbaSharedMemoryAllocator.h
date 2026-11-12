@@ -101,6 +101,8 @@ namespace uba
 		bool GetExternalMapping(FileMappingHandle& out, SharedMemoryHandle handle);
 		void UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size);
 
+		bool IsFileBacked() const { return m_isFileBacked; } // True when page faults on the mapping can block on the disk (windows temp file, linux disk backing dir). False for pagefile, memfd and shm
+
 	private:
 		friend struct SharedMemoryBuffer;
 		struct InternalHandle;
@@ -118,6 +120,7 @@ namespace uba
 
 		u64 m_commitStepSize;
 		FileHandle m_tempFile = InvalidFileHandle;
+		bool m_isFileBacked = false;
 		FileMappingHandle m_fileMapping;
 		u64 m_capacity = 0; // Capacity is total reserved address space from system
 		u64 m_reserved = 0; // Reserved is the amount of address space used

@@ -74,11 +74,18 @@ namespace uba
 
 	bool SetDeleteOnClose(Logger& logger, const tchar* fileName, FileHandle& handle, bool value)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo);
 		FILE_DISPOSITION_INFO info;
 		info.DeleteFile = value;
-		if (!::SetFileInformationByHandle(AsHANDLE(handle), FileDispositionInfo, &info, sizeof(info)))
-			return logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(handle), fileName, LastErrorToText().data);
+		BOOL success;
+		u32 error = ERROR_SUCCESS;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo, TC("SetFileInfo"), fileName);
+			success = ::SetFileInformationByHandle(AsHANDLE(handle), FileDispositionInfo, &info, sizeof(info));
+			if (!success)
+				error = GetLastError();
+		}
+		if (!success)
+			return logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(handle), fileName, LastErrorToText(error).data);
 		return true;
 	}
 
@@ -316,7 +323,7 @@ namespace uba
 	{
 		u32 error;
 		{
-			ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
+			ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile, TC("MoveFile"), m_fileName);
 			error = WineFs_LinkUnnamed(m_fileHandle, ToView(m_fileName));
 		}
 		if (error == 0)
@@ -366,7 +373,12 @@ namespace uba
 			else
 			{
 				ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
-				placed = WineFs_MoveFile(ToView(realFileName), ToView(m_fileName)) || MoveFileExW(realFileName, m_fileName, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED); // Wine copies across devices, keeping the write time
+				{
+					IoTrackScope ioTrack(TC("MoveFile"), m_fileName);
+					placed = WineFs_MoveFile(ToView(realFileName), ToView(m_fileName));
+				}
+				if (!placed)
+					placed = MoveFileExW(realFileName, m_fileName, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED); // Wine copies across devices, keeping the write time
 				if (!placed)
 					m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, LastErrorToText().data);
 			}
@@ -774,7 +786,7 @@ namespace uba
 			{
 				int res;
 				{
-					ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
+					ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile, TC("MoveFile"), m_fileName);
 					res = rename(realFileName, m_fileName);
 				}
 				if (res == -1)
@@ -788,15 +800,30 @@ namespace uba
 					ExtendedTimerScope ts(KernelStats::GetCurrent().renameFileFallback);
 
 					// Need to copy, can't rename over devices
-					int targetFd = open(m_fileName, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, m_flagsAndAttributes);
+					int targetFd;
+					int openError = 0;
+					{
+						IoTrackScope ioTrack(TC("CreateFile"), m_fileName);
+						targetFd = open(m_fileName, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, m_flagsAndAttributes);
+						if (targetFd == -1)
+							openError = errno;
+					}
 					auto closeTargetFile = MakeGuard([&]() { close(targetFd); });
 					if (targetFd == -1)
-						return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(errno));
+						return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(openError));
 						
 					int sourceFd = AsFileDescriptor(m_fileHandle);
 					#if PLATFORM_MAC
-					if (fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL) == -1)
-						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));
+					int copyRes;
+					int copyError = 0;
+					{
+						IoTrackScope ioTrack(TC("CopyFile"), m_fileName);
+						copyRes = fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL);
+						if (copyRes == -1)
+							copyError = errno;
+					}
+					if (copyRes == -1)
+						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(copyError));
 					#else
 					if (sourceFd < 0)
 						return m_logger.Error(TC("Invalid temporary file handle for move of %s"), realFileName);
@@ -808,7 +835,11 @@ namespace uba
 					u64 left = sourceSize;
 					while (left)
 					{
-						auto written = copy_file_range(sourceFd, NULL, targetFd, NULL, left, 0);
+						ssize_t written;
+						{
+							IoTrackScope ioTrack(TC("CopyFile"), m_fileName);
+							written = copy_file_range(sourceFd, NULL, targetFd, NULL, left, 0);
+						}
 						if (written == -1)
 							break;
 						left -= written;
@@ -824,12 +855,24 @@ namespace uba
 						{
 							u8 buffer[256*1024];
 							u64 toCopy = Min(left, u64(sizeof_array(buffer)));
-							auto bytesRead = read(sourceFd, buffer, toCopy);
+							ssize_t bytesRead;
+							int readError = 0;
+							{
+								IoTrackScope ioTrack(TC("CopyFile"), realFileName);
+								bytesRead = read(sourceFd, buffer, toCopy);
+								if (bytesRead <= 0)
+									readError = errno;
+							}
 							if (bytesRead <= 0)
-								return m_logger.Error(TC("Failed to do read from file %s (%s)"), realFileName, strerror(errno));
+								return m_logger.Error(TC("Failed to do read from file %s (%s)"), realFileName, strerror(readError));
 							u64 written;
-							if (int error = Fd_Write(targetFd, buffer, u64(bytesRead), written))
-								return m_logger.Error(TC("Failed to write to file %s (%s)"), m_fileName, strerror(error));
+							int writeError;
+							{
+								IoTrackScope ioTrack(TC("CopyFile"), m_fileName);
+								writeError = Fd_Write(targetFd, buffer, u64(bytesRead), written);
+							}
+							if (writeError)
+								return m_logger.Error(TC("Failed to write to file %s (%s)"), m_fileName, strerror(writeError));
 							left -= bytesRead;
 						}
 					}

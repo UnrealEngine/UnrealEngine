@@ -664,6 +664,15 @@ namespace uba
 		#endif
 	}
 
+	void TouchPages(const void* mem, u64 size)
+	{
+		const volatile u8* bytes = (const volatile u8*)mem;
+		for (u64 offset = 0; offset < size; offset += OsPageSize)
+			(void)bytes[offset];
+		if (size)
+			(void)bytes[size - 1];
+	}
+
 #if PLATFORM_WINDOWS
 	void* g_startOfCurrentLibrary;
 	void* g_endOfCurrentLibrary;

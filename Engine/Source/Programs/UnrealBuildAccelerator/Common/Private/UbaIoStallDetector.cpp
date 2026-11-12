@@ -43,7 +43,7 @@ namespace uba
 		{
 			u64 now = GetTime();
 			StringBuffer<512> desc;
-			u64 oldest = IoTrackGetOldest(desc);
+			u64 oldest = IoTrackGetOldest(desc, now, MsToTime(StallThresholdMs));
 
 			bool stalled = oldest && TimeToMs(now - oldest) >= StallThresholdMs;
 			if (stalled)

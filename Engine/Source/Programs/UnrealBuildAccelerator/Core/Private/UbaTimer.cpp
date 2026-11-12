@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTimer.h"
+#include "UbaBase.h"
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
+#include <errno.h>
 #include <wchar.h>
 #if !PLATFORM_WINDOWS
 #include <sys/time.h>
@@ -75,43 +77,89 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct IoTrackEntry
+	struct alignas(CacheLineSize) IoTrackEntry
 	{
 		Atomic<u32> used;
+		Atomic<u32> reading; // Set by the watchdog while it copies op/name; release waits for it to clear
 		Atomic<u64> start;
 		Atomic<const tchar*> op;
-		Atomic<const tchar*> name; // Points at the tracked caller's buffer; only valid while start is unchanged
+		Atomic<const tchar*> name; // Points at the tracked caller's buffer; release does not return while the watchdog copies it
+		u8 padding[CacheLineSize - 2*sizeof(Atomic<u32>) - sizeof(Atomic<u64>) - 2*sizeof(Atomic<const tchar*>)]; // Explicit so msvc does not warn (C4324) about padding added by alignas
 	};
-	constexpr u32 IoTrackEntryCount = 64;
+	static_assert(sizeof(IoTrackEntry) == CacheLineSize);
+	constexpr u32 IoTrackReleaseSpinCount = 64;
 	IoTrackEntry g_ioTrackEntries[IoTrackEntryCount];
+
+	static u32 IoTrackGetThreadStartIndex()
+	{
+		u32 threadId = GetCurrentThreadIdU32();
+		constexpr u32 FibonacciHashMultiplier = 0x9E3779B1u;
+		constexpr u32 FibonacciHashShift = 16;
+		return ((threadId * FibonacciHashMultiplier) >> FibonacciHashShift) % IoTrackEntryCount; // Windows thread ids are multiples of 4, so mix before the modulo
+	}
 
 	IoTrackEntry* IoTrackClaim(const tchar* op, const tchar* name, u64 start)
 	{
+		static thread_local u32 t_startIndex = IoTrackGetThreadStartIndex();
+		u32 index = t_startIndex;
 		for (u32 i = 0; i != IoTrackEntryCount; ++i)
 		{
-			IoTrackEntry& entry = g_ioTrackEntries[i];
+			IoTrackEntry& entry = g_ioTrackEntries[index];
+			if (++index == IoTrackEntryCount)
+				index = 0;
 			u32 expected = 0;
 			if (entry.used.load(std::memory_order_relaxed) || !entry.used.compare_exchange_strong(expected, 1, std::memory_order_acquire, std::memory_order_relaxed))
 				continue;
 			entry.op.store(op, std::memory_order_relaxed);
 			entry.name.store(name, std::memory_order_relaxed);
-			entry.start.store(start, std::memory_order_release); // Publishes op/name; readers re-check start after reading them
+			entry.start.store(start, std::memory_order_release); // Publishes op/name to the watchdog's start load
 			return &entry;
 		}
 		return nullptr;
 	}
 
+	// The release runs before the tracked call's caller reads its error, so the wait keeps errno and the last error intact
+	static UBA_NOINLINE void IoTrackWaitForDescribe(IoTrackEntry* entry)
+	{
+		int savedErrno = errno;
+		#if PLATFORM_WINDOWS
+		u32 savedLastError = GetLastError();
+		#endif
+		for (u32 spinCount = 0; entry->reading.load(std::memory_order_seq_cst); ++spinCount)
+		{
+			if (spinCount < IoTrackReleaseSpinCount)
+			{
+				YieldInSpinWait();
+			}
+			else
+			{
+				Sleep(0); // The watchdog thread may have been preempted mid-copy
+			}
+		}
+		#if PLATFORM_WINDOWS
+		SetLastError(savedLastError);
+		#endif
+		errno = savedErrno;
+	}
+
+	// Dekker handshake with IoTrackGetOldest: with seq_cst on both stores and both loads, either the watchdog
+	// sees start cleared and skips the copy, or this sees reading set and waits until the copy is done. The wait
+	// only happens while the watchdog copies this one entry (at most IoTrackMaxDescribedNameLen chars, once per watchdog tick, only for
+	// calls in flight past describeMinAge). used is cleared after the wait, so the entry can't be re-claimed mid-copy
 	void IoTrackRelease(IoTrackEntry* entry)
 	{
-		entry->start.store(0, std::memory_order_release);
+		entry->start.store(0, std::memory_order_seq_cst);
+		if (entry->reading.load(std::memory_order_seq_cst))
+		{
+			IoTrackWaitForDescribe(entry);
+		}
 		entry->used.store(0, std::memory_order_release);
 	}
 
-	u64 IoTrackGetOldest(StringBufferBase& outDesc)
+	u64 IoTrackGetOldest(StringBufferBase& outDesc, u64 now, u64 describeMinAge)
 	{
 		outDesc.Clear();
 
-		u64 now = GetTime();
 		u64 oldest = 0;
 		IoTrackEntry* oldestEntry = nullptr;
 		for (u32 i = 0; i != IoTrackEntryCount; ++i)
@@ -126,21 +174,26 @@ namespace uba
 				oldestEntry = &entry;
 			}
 		}
-		if (!oldest)
-			return 0;
+		if (!oldest || now - oldest < describeMinAge)
+			return oldest;
 
-		// name points at the tracked caller's buffer; it stays valid while the call is in flight,
-		// so re-check start after copying and discard the copy if the call finished meanwhile
-		const tchar* op = oldestEntry->op.load(std::memory_order_relaxed);
-		const tchar* name = oldestEntry->name.load(std::memory_order_relaxed);
-		outDesc.Append(op ? op : TC("<unknown>"));
-		if (name)
+		// See IoTrackRelease. A start equal to oldest can belong to a newer claim of the entry with the same
+		// timestamp; op/name are then that claim's, which the handshake keeps alive just the same
+		oldestEntry->reading.store(1, std::memory_order_seq_cst);
+		if (oldestEntry->start.load(std::memory_order_seq_cst) == oldest)
 		{
-			u64 nameLen = TStrlen(name);
-			outDesc.Append('(').Append(name, nameLen < 400 ? nameLen : 400).Append(')');
+			const tchar* op = oldestEntry->op.load(std::memory_order_relaxed);
+			const tchar* name = oldestEntry->name.load(std::memory_order_relaxed);
+			outDesc.Append(op ? op : TC("<unknown>"));
+			if (name)
+			{
+				u64 nameLen = 0;
+				while (nameLen != IoTrackMaxDescribedNameLen && name[nameLen])
+					++nameLen;
+				outDesc.Append('(').Append(name, nameLen).Append(')');
+			}
 		}
-		if (oldestEntry->start.load(std::memory_order_acquire) != oldest)
-			outDesc.Clear();
+		oldestEntry->reading.store(0, std::memory_order_release);
 
 		return oldest;
 	}

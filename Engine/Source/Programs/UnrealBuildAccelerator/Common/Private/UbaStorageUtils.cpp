@@ -2,12 +2,14 @@
 
 #include "UbaStorageUtils.h"
 #include "UbaCompressedFileHeader.h"
+#include "UbaEnvironment.h"
 #include "UbaFileMapping.h"
 #include "UbaIoStallDetector.h"
 #include "UbaNetworkMessage.h"
 #include "UbaStorage.h"
 #include "UbaFileAccessor.h"
 #include "UbaStats.h"
+#include "UbaTimer.h"
 #include "UbaWorkManager.h"
 #include <oodle2.h>
 
@@ -1219,7 +1221,7 @@ namespace uba
 	{
 	}
 
-	bool CompressWriter::CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize)
+	bool CompressWriter::CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize, bool readMemIsFileBacked)
 	{
 		FileAccessor destinationFile(m_logger, toFile);
 		if (!destinationFile.CreateWrite(false, DefaultAttributes() | FILE_FLAG_SEQUENTIAL_SCAN, 0, tempPath))
@@ -1231,7 +1233,7 @@ namespace uba
 				if (headerSize)
 					if (!destination.Write(header, headerSize))
 						return false;
-				if (!CompressFromMemOrFile(destination, from, readHandle, readMem, fileSize, readBuffer))
+				if (!CompressFromMemOrFile(destination, from, readHandle, readMem, fileSize, readBuffer, readMemIsFileBacked))
 					return false;
 				written = destination.GetWritten();
 				return true;
@@ -1269,7 +1271,7 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
+	bool CompressWriter::CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint, bool readMemIsFileBacked)
 	{
 		u64 mappingSize = fileSize + 1024;
 
@@ -1278,7 +1280,7 @@ namespace uba
 		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
 
 		LinearWriterSharedMemory destination(m_allocator, destMapping, mappingSize, hint);
-		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize))
+		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize, nullptr, readMemIsFileBacked))
 			return false;
 
 		destGuard.Cancel();
@@ -1335,7 +1337,7 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, const SharedMemoryBuffer* readBuffer, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten)
+	bool CompressWriter::CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, const SharedMemoryBuffer* readBuffer, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten, const tchar* fileBackedHint)
 	{
 		#ifndef __clang_analyzer__
 
@@ -1375,6 +1377,7 @@ namespace uba
 			EventSlim* events;
 			const u8* uncompressedData = nullptr;
 			const SharedMemoryBuffer* readBuffer = nullptr;
+			const tchar* fileBackedHint = nullptr;
 			u64 written = 0;
 			u64 workCount = 0;
 			u64 maxUncompressedBlock = 0;
@@ -1391,6 +1394,7 @@ namespace uba
 		rec.bufferSlots = &m_bufferSlots;
 		rec.uncompressedData = uncompressedData;
 		rec.readBuffer = readBuffer;
+		rec.fileBackedHint = fileBackedHint;
 		rec.maxUncompressedBlock = maxUncompressedBlock;
 		rec.fileSize = fileSize;
 		rec.casCompressor = m_casCompressor;
@@ -1421,11 +1425,24 @@ namespace uba
 						delete recPtr;
 				});
 
+			auto finishBlock = [&rec](u64 index)
+				{
+					if (index)
+						rec.events[index-1].IsSet(); // Earlier blocks still read the buffer and write destination until their events are set
+					rec.events[index].Set();
+				};
+
 			while (true)
 			{
 				u64 index = rec.compressCounter++;
 				if (index >= rec.workCount)
 					return;
+
+				if (rec.error)
+				{
+					finishBlock(index);
+					continue;
+				}
 
 				if (!compressSlotBuffer)
 				{
@@ -1443,19 +1460,33 @@ namespace uba
 					{
 						if (!gatheredData)
 							gatheredData = (u8*)malloc(rec.maxUncompressedBlock);
-						if (!gatheredData || !rec.readBuffer->ReadMemory(gatheredData, startOffset, uncompressedBlockSize))
+						bool gathered = false;
+						if (gatheredData)
+						{
+							IoTrackScope ioTrack(TC("MappedRead"), rec.fileBackedHint, rec.fileBackedHint != nullptr);
+							gathered = rec.readBuffer->ReadMemory(gatheredData, startOffset, uncompressedBlockSize);
+						}
+						if (!gathered)
 						{
 							rec.logger->Error(TC("Failed to gather %llu bytes for %s"), u64(uncompressedBlockSize), rec.destination->GetHint());
 							rec.error = true;
-							rec.events[index].Set();
-							return;
+							finishBlock(index);
+							continue; // Unclaimed blocks still have to set their events or the caller waits forever
 						}
 						uncompressedDataSlot = gatheredData;
+					}
+					else if (rec.fileBackedHint)
+					{
+						TouchPagesTracked(uncompressedDataSlot, u64(uncompressedBlockSize), rec.fileBackedHint);
 					}
 				}
 				else
 				{
 					uncompressedDataSlot = rec.uncompressedData + startOffset;
+					if (rec.fileBackedHint)
+					{
+						TouchPagesTracked(uncompressedDataSlot, u64(uncompressedBlockSize), rec.fileBackedHint);
+					}
 				}
 				OO_SINTa compressedBlockSize;
 				{
@@ -1467,8 +1498,8 @@ namespace uba
 					{
 						rec.logger->Error(TC("Failed to compress %llu bytes for %s"), u64(uncompressedBlockSize), rec.destination->GetHint());
 						rec.error = true;
-						rec.events[index].Set();
-						return;
+						finishBlock(index);
+						continue;
 					}
 					kernelStats.memoryCompress.bytes += compressedBlockSize;
 				}
@@ -1512,7 +1543,7 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const SharedMemoryBuffer* readBuffer)
+	bool CompressWriter::CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const SharedMemoryBuffer* readBuffer, bool readMemIsFileBacked)
 	{
 		if (!destination.Write(&fileSize, sizeof(u64))) // Store file size first in compressed file
 			return false;
@@ -1525,10 +1556,11 @@ namespace uba
 		u32 workCount = u32((fileSize + maxUncompressedBlock - 1) / maxUncompressedBlock);
 
 		u64 left = fileSize;
+		const tchar* fileBackedHint = (readMemIsFileBacked || m_allocator.IsFileBacked()) ? from : nullptr;
 
 		if (readBuffer && workCount)
 		{
-			if (!CompressFromMem(destination, workCount, nullptr, readBuffer, fileSize, maxUncompressedBlock, totalWritten))
+			if (!CompressFromMem(destination, workCount, nullptr, readBuffer, fileSize, maxUncompressedBlock, totalWritten, fileBackedHint))
 				return false;
 		}
 		else if (workCount > 1)
@@ -1552,12 +1584,12 @@ namespace uba
 							FileMapping_Unmap(m_logger, uncompressedData, fileSize, from);
 					});
 
-				if (!CompressFromMem(destination, workCount, uncompressedData, nullptr, fileSize, maxUncompressedBlock, totalWritten))
+				if (!CompressFromMem(destination, workCount, uncompressedData, nullptr, fileSize, maxUncompressedBlock, totalWritten, from))
 					return false;
 			}
 			else
 			{
-				if (!CompressFromMem(destination, workCount, readMem, nullptr, fileSize, maxUncompressedBlock, totalWritten))
+				if (!CompressFromMem(destination, workCount, readMem, nullptr, fileSize, maxUncompressedBlock, totalWritten, fileBackedHint))
 					return false;
 			}
 		}
@@ -1583,6 +1615,10 @@ namespace uba
 					scratchMem = uncompressedData;
 					scratchSize = BufferSlotHalfSize;
 					uncompressedData = readMem + fileSize - left;
+					if (fileBackedHint)
+					{
+						TouchPagesTracked(uncompressedData, uncompressedBlockSize, fileBackedHint);
+					}
 				}
 				else
 				{

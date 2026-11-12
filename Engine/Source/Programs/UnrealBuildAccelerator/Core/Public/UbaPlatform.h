@@ -68,6 +68,7 @@
 	#include <signal.h>
 
 	#if PLATFORM_MAC
+	#include <pthread.h>
 	#include <sys/random.h>
     #include <sys/posix_shm.h>
 	#include  <mach-o/dyld.h>
@@ -171,6 +172,24 @@ namespace uba
 	bool GetOsVersion(StringBufferBase& outPretty, u32& outValue);
 	u32 GetCurrentProcessId();
 
+	inline u32 GetCurrentThreadIdU32()
+	{
+		#if PLATFORM_WINDOWS
+		return GetCurrentThreadId();
+		#elif PLATFORM_LINUX
+		static thread_local u32 threadId = []
+		{
+			static_assert(sizeof(pid_t) <= sizeof(u32));
+			u32 id = (u32)static_cast<pid_t>(syscall(SYS_gettid));
+			UBA_ASSERT(id != 0);
+			return id;
+		}();
+		return threadId;
+		#elif PLATFORM_MAC
+		return (u32)pthread_mach_thread_np(pthread_self());
+		#endif
+	}
+
 	void AddExceptionHandler();
 	void InitMemory();
 	bool SetMemoryWorkingSet(u64 minWorkingSet);
@@ -178,6 +197,7 @@ namespace uba
 	bool UseSemaphoreForSharedEvents();
 
 	inline constexpr u64 PageSize = 64 * 1024;
+	inline constexpr u64 OsPageSize = 4 * 1024; // Smallest os page size; stepping by it touches every page on 16kb-page systems too
 
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;

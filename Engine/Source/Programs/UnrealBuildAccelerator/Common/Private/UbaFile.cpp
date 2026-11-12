@@ -292,8 +292,6 @@ namespace uba
 	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile, bool errorOnFail)
 	{
 #if PLATFORM_WINDOWS
-		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
-
 		// This was profiled to be much faster on wine.. but that was before native nt handles.. now I suspect the other path is faster
 		// .. it also cause issues with certain compressed obj files
 		//if (IsRunningWine())
@@ -302,7 +300,12 @@ namespace uba
 		if (IsWineFd(hFile))
 		{
 			WineFsStat wineStat;
-			if (u32 error = WineFs_FStat(hFile, wineStat))
+			u32 error;
+			{
+				ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+				error = WineFs_FStat(hFile, wineStat);
+			}
+			if (error)
 				return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (fstat) failed on %s (%s)"), fileName, LastErrorToText(error).data) : false;
 			out.attributes = wineStat.attributes;
 			out.lastWriteTime = wineStat.lastWriteTime;
@@ -312,7 +315,11 @@ namespace uba
 
 		IO_STATUS_BLOCK b;
 		FILE_NETWORK_OPEN_INFORMATION info;
-		NTSTATUS res = NtQueryInformationFile(AsHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
+		NTSTATUS res;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			res = NtQueryInformationFile(AsHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
+		}
 		if (res != STATUS_SUCCESS)
 			return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (NtQueryInformationFile) failed on %s (0x%x)"), fileName, res) : false;
 		out.attributes = info.FileAttributes;
@@ -333,9 +340,29 @@ namespace uba
 	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName, bool errorOnFail)
 	{
 #if PLATFORM_WINDOWS
-		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 		WineFsStat wineStat;
-		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		u32 wineRes;
+		u32 wineError = ERROR_SUCCESS;
+		FILE_NETWORK_OPEN_INFORMATION info = {};
+		NTSTATUS res = STATUS_SUCCESS;
+		StringBuffer<MaxPath> ntFileName;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			wineRes = WineFs_Stat(ToView(fileName), wineStat);
+			if (wineRes == WineFsResult_Fallback)
+			{
+				PrefixFileName(fileName, TCV("\\??\\"), ntFileName);
+				UNICODE_STRING us;
+				us.Length = USHORT(TStrlen(fileName)*sizeof(tchar));
+				us.MaximumLength = us.Length;
+				us.Buffer = (tchar*)fileName;
+				OBJECT_ATTRIBUTES oa;
+				InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
+				res = NtQueryFullAttributesFile(&oa, &info);
+			}
+			else if (wineRes != WineFsResult_Success)
+				wineError = GetLastError();
+		}
 		if (wineRes == WineFsResult_Success)
 		{
 			out.attributes = wineStat.attributes;
@@ -344,16 +371,7 @@ namespace uba
 			return true;
 		}
 		if (wineRes != WineFsResult_Fallback)
-			return errorOnFail ? logger.Error(TC("GetFileBasicInformation failed on %s (%s)"), fileName, LastErrorToText().data) : false;
-		FILE_NETWORK_OPEN_INFORMATION info;
-		MAKE_NT_FILENAME(fileName);
-		UNICODE_STRING us;
-		us.Length = USHORT(TStrlen(fileName)*sizeof(tchar));
-		us.MaximumLength = us.Length;
-		us.Buffer = (tchar*)fileName;
-		OBJECT_ATTRIBUTES oa;
-		InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
-		NTSTATUS res = NtQueryFullAttributesFile(&oa, &info);
+			return errorOnFail ? logger.Error(TC("GetFileBasicInformation failed on %s (%s)"), fileName, LastErrorToText(wineError).data) : false;
 		if (res != STATUS_SUCCESS)
 			return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (NtQueryFullAttributesFile) failed on %s (0x%x)"), fileName, res) : false;
 		out.attributes = info.FileAttributes;
@@ -373,15 +391,27 @@ namespace uba
 
 	bool GetFileInformationByHandle(FileInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
 		if (IsWineFd(hFile))
 		{
 			WineFsStat wineStat;
-			if (u32 error = WineFs_FStat(hFile, wineStat))
+			u32 error;
+			bool hasVolumeSerial = false;
+			u32 volumeSerialError = ERROR_SUCCESS;
+			{
+				ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+				error = WineFs_FStat(hFile, wineStat);
+				if (!error)
+				{
+					hasVolumeSerial = WineFs_GetVolumeSerial(out.volumeSerialNumber, ToView(fileName), wineStat);
+					if (!hasVolumeSerial)
+						volumeSerialError = GetLastError();
+				}
+			}
+			if (error)
 				return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, LastErrorToText(error).data);
-			if (!WineFs_GetVolumeSerial(out.volumeSerialNumber, ToView(fileName), wineStat))
-				return logger.Error(TC("GetFileInformationByHandle failed to get volume serial for %s (%s)"), fileName, LastErrorToText().data);
+			if (!hasVolumeSerial)
+				return logger.Error(TC("GetFileInformationByHandle failed to get volume serial for %s (%s)"), fileName, LastErrorToText(volumeSerialError).data);
 			out.attributes = wineStat.attributes;
 			out.lastWriteTime = wineStat.lastWriteTime;
 			out.size = wineStat.size;
@@ -389,8 +419,16 @@ namespace uba
 			return true;
 		}
 		BY_HANDLE_FILE_INFORMATION info;
-		if (!::GetFileInformationByHandle(AsHANDLE(hFile), &info))
-			return logger.Error(TC("GetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
+		BOOL success;
+		u32 error = ERROR_SUCCESS;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			success = ::GetFileInformationByHandle(AsHANDLE(hFile), &info);
+			if (!success)
+				error = GetLastError();
+		}
+		if (!success)
+			return logger.Error(TC("GetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText(error).data);
 		out.attributes = info.dwFileAttributes;
 		out.volumeSerialNumber = info.dwVolumeSerialNumber;
 		out.lastWriteTime = (u64&)info.ftLastWriteTime;
@@ -401,9 +439,16 @@ namespace uba
 		if (hFile == InvalidFileHandle)
 			return logger.Error(TC("GetFileInformationByHandle called with invalid handle for %s"), fileName);
 		struct stat attr;
-		int res = fstat(AsFileDescriptor(hFile), &attr);
+		int res;
+		int error = 0;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			res = fstat(AsFileDescriptor(hFile), &attr);
+			if (res != 0)
+				error = errno;
+		}
 		if (res != 0)
-			return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, strerror(errno));
+			return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, strerror(error));
 		out.lastWriteTime = FromTimeSpec(attr.st_mtimespec);
 		out.attributes = attr.st_mode;
 		out.volumeSerialNumber = attr.st_dev;
@@ -464,10 +509,24 @@ namespace uba
 
 	bool FileExists(Logger& logger, const tchar* fileName, u64* outSize, u32* outAttributes, u64* lastWriteTime)
 	{
-		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
 		WineFsStat wineStat;
-		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		u32 wineRes;
+		WIN32_FILE_ATTRIBUTE_DATA data = {};
+		BOOL hasAttributes = FALSE;
+		DWORD lastError = ERROR_SUCCESS;
+		StringBuffer<MaxPath> longFileName;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			wineRes = WineFs_Stat(ToView(fileName), wineStat);
+			if (wineRes != WineFsResult_Success && wineRes != WineFsResult_FileNotFound && wineRes != WineFsResult_PathNotFound)
+			{
+				PrefixFileName(fileName, TCV("\\\\?\\"), longFileName);
+				hasAttributes = ::GetFileAttributesExW(fileName, GetFileExInfoStandard, &data);
+				if (!hasAttributes)
+					lastError = GetLastError();
+			}
+		}
 		if (wineRes == WineFsResult_FileNotFound || wineRes == WineFsResult_PathNotFound)
 			return false;
 		if (wineRes == WineFsResult_Success)
@@ -480,11 +539,8 @@ namespace uba
 				*lastWriteTime = wineStat.lastWriteTime;
 			return true;
 		}
-		MAKE_LONG_FILENAME(fileName);
-		WIN32_FILE_ATTRIBUTE_DATA data;
-		if (!::GetFileAttributesExW(fileName, GetFileExInfoStandard, &data))
+		if (!hasAttributes)
 		{
-			DWORD lastError = GetLastError();
 			if (lastError != ERROR_FILE_NOT_FOUND && lastError != ERROR_PATH_NOT_FOUND)
 				logger.Error(TC("GetFileAttributesW failed on %s (%s)"), fileName, LastErrorToText(lastError).data);
 			return false;
@@ -506,19 +562,27 @@ namespace uba
 		return true;
 #else
 		struct stat attr;
-		if (stat(fileName, &attr) == -1)
+		int res;
+		int error = 0;
 		{
-			if (errno == ENOENT)
+			ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo, TC("GetFileInfo"), fileName);
+			res = stat(fileName, &attr);
+			if (res == -1)
+				error = errno;
+		}
+		if (res == -1)
+		{
+			if (error == ENOENT)
 			{
 				SetLastError(ERROR_FILE_NOT_FOUND);
 				return false;
 			}
-			if (errno == ENOTDIR)
+			if (error == ENOTDIR)
 			{
 				SetLastError(ERROR_PATH_NOT_FOUND);
 				return false;
 			}
-			UBA_ASSERTF(false, TC("FileExists error handling for %u is not implemented (%s)"), errno, strerror(errno));
+			UBA_ASSERTF(false, TC("FileExists error handling for %u is not implemented (%s)"), error, strerror(error));
 			return false;
 		}
 
@@ -1146,7 +1210,12 @@ namespace uba
 		if (IsWineFd(fileHandle))
 		{
 			WineFsStat wineStat;
-			if (u32 error = WineFs_FStat(fileHandle, wineStat))
+			u32 error;
+			{
+				IoTrackScope ioTrack(TC("GetFileTime"), nullptr);
+				error = WineFs_FStat(fileHandle, wineStat);
+			}
+			if (error)
 			{
 				SetLastError(error);
 				return false;
@@ -1155,7 +1224,11 @@ namespace uba
 			return true;
 		}
 		FILETIME lastWriteTime;
-		auto res = ::GetFileTime(AsHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
+		BOOL res;
+		{
+			IoTrackScope ioTrack(TC("GetFileTime"), nullptr);
+			res = ::GetFileTime(AsHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
+		}
 		outTime = (u64&)lastWriteTime;
 		return res;
 #else
@@ -1165,10 +1238,17 @@ namespace uba
 			return false;
 		}
 		struct stat attr;
-		int res = fstat(AsFileDescriptor(fileHandle), &attr);
+		int res;
+		int error = 0;
+		{
+			IoTrackScope ioTrack(TC("GetFileTime"), nullptr);
+			res = fstat(AsFileDescriptor(fileHandle), &attr);
+			if (res != 0)
+				error = errno;
+		}
 		if (res != 0)
 		{
-			UBA_ASSERTF(errno == ENOENT, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(errno));
+			UBA_ASSERTF(error == ENOENT, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(error));
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
 		}
@@ -1249,7 +1329,12 @@ namespace uba
 		if (IsWineFd(hFile))
 		{
 			WineFsStat wineStat;
-			if (u32 error = WineFs_FStat(hFile, wineStat))
+			u32 error;
+			{
+				IoTrackScope ioTrack(TC("GetFileInfo"), nullptr);
+				error = WineFs_FStat(hFile, wineStat);
+			}
+			if (error)
 			{
 				SetLastError(error);
 				return false;
@@ -1258,7 +1343,12 @@ namespace uba
 			return true;
 		}
 		LARGE_INTEGER lpFileSize;
-		if (!::GetFileSizeEx(AsHANDLE(hFile), &lpFileSize))
+		BOOL success;
+		{
+			IoTrackScope ioTrack(TC("GetFileInfo"), nullptr);
+			success = ::GetFileSizeEx(AsHANDLE(hFile), &lpFileSize);
+		}
+		if (!success)
 			return false;
 		outFileSize = u64(lpFileSize.QuadPart);
 		return true;
@@ -1269,7 +1359,11 @@ namespace uba
 			return false;
 		}
 		struct stat attr;
-		int res = fstat(AsFileDescriptor(hFile), &attr);
+		int res;
+		{
+			IoTrackScope ioTrack(TC("GetFileInfo"), nullptr);
+			res = fstat(AsFileDescriptor(hFile), &attr);
+		}
 		if (res == 0)
 		{
 			outFileSize = attr.st_size;
@@ -1286,28 +1380,41 @@ namespace uba
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
 		WineFsStat wineStat;
-		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		u32 wineRes;
+		{
+			IoTrackScope ioTrack(TC("GetFileInfo"), fileName);
+			wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		}
 		if (wineRes == WineFsResult_Success)
 			return wineStat.attributes;
 		if (wineRes != WineFsResult_Fallback)
 			return INVALID_FILE_ATTRIBUTES;
 		MAKE_LONG_FILENAME(fileName);
+		IoTrackScope ioTrack(TC("GetFileInfo"), fileName);
 		return ::GetFileAttributesW(fileName);
 #else
 		struct stat attr;
-		if (stat(fileName, &attr) == -1)
+		int res;
+		int error = 0;
 		{
-			if (errno == ENOENT)
+			IoTrackScope ioTrack(TC("GetFileInfo"), fileName);
+			res = stat(fileName, &attr);
+			if (res == -1)
+				error = errno;
+		}
+		if (res == -1)
+		{
+			if (error == ENOENT)
 			{
 				SetLastError(ERROR_FILE_NOT_FOUND);
 				return INVALID_FILE_ATTRIBUTES;
 			}
-			if (errno == ENOTDIR)
+			if (error == ENOTDIR)
 			{
 				SetLastError(ERROR_DIRECTORY);
 				return INVALID_FILE_ATTRIBUTES;
 			}
-			UBA_ASSERTF(false, TC("GetFileAttributesW error handling not implemented %s (%s)"), fileName, strerror(errno));
+			UBA_ASSERTF(false, TC("GetFileAttributesW error handling not implemented %s (%s)"), fileName, strerror(error));
 			return INVALID_FILE_ATTRIBUTES;
 		}
 		return attr.st_mode;

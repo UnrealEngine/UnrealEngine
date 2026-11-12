@@ -244,6 +244,9 @@ namespace uba
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override final;
 		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override final;
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {}) final;
+	private:
+		bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize, bool readMemIsFileBacked);
+	public:
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSouirce, bool allowFail);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);

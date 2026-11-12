@@ -71,6 +71,10 @@ namespace uba
 	// SCM_RIGHTS fd server other processes fetch mapping fds through (posix). outEnv is legacy, left empty.
 	bool FileMapping_ResolveBacking(Logger& logger, const fmchar* preferredDir, u64 shmFloorBytes, char* outEnv = nullptr, int outEnvCap = 0);
 
+	// True when FileMapping_Create backs new mappings with a file on disk (linux UBA_FILE_MAPPING_DIR, or UBA_FILE_MAPPING_MEMFD=0 at ResolveBacking).
+	// False for memfd, mac shm and the windows pagefile. Describes this process's FileMapping_Create only; use FileMappingBackend::IsDiskBacked for a wine backend
+	bool FileMapping_IsDiskBacked();
+
 	// Start just the SCM_RIGHTS fd server (posix; idempotent, no backing resolution). Call before publishing
 	// a shareable mapping (e.g. the trace) so readers can fetch its fd immediately instead of racing the
 	// server's later startup during storage init. No-op on Windows.
@@ -100,6 +104,7 @@ namespace uba
 		#define UBA_FM_FUNC(func) decltype(FileMapping_##func)* func = FileMapping_##func;
 		UBA_FM_FUNCTIONS
 		#undef UBA_FM_FUNC
+		bool (*IsDiskBacked)() = FileMapping_IsDiskBacked; // Optional in the wine dll, so not in UBA_FM_FUNCTIONS
 
 		#if PLATFORM_WINDOWS
 		bool linuxBackend = false;
@@ -115,7 +120,7 @@ namespace uba
 	{
 		const FileMappingBackend* backend = nullptr; // Linux FileMapping_* in UbaWine.dll.so, operating on the fd directly
 		u8* (*map)(Logger& logger, int fd, u32 desiredAccess, u64 offset, u64 size) = nullptr; // backend->Map with MapViewOfFile semantics, tracks the view for tryUnmap
-		bool (*tryUnmap)(Logger& logger, const void* address, u64 size) = nullptr; // Returns false if the address is not a view of a wine fd mapping
+		bool (*tryUnmap)(Logger& logger, const void* address, u64 size, const tchar* hint) = nullptr; // Returns false if the address is not a view of a wine fd mapping
 	};
 	extern WineFdMappingFunctions g_wineFdMapping;
 

@@ -185,6 +185,7 @@ namespace uba
 		}
 		if (!m_fileMapping.IsValid())
 			return m_logger.Error(TC("Failed to create file mapping for SharedMemoryAllocator"));
+		m_isFileBacked = m_tempFile != InvalidFileHandle || m_fileMappingBackend.IsDiskBacked(); // A wine backend reports the backing of its own linux FileMapping_Create
 
 		m_memory = m_fileMappingBackend.Map(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity, false);
 		UBA_ASSERTF(m_memory, TC("MapViewOfFile failed trying to map %llu bytes (%s)"), m_capacity, LastErrorToText().data);
@@ -212,6 +213,7 @@ namespace uba
 		if (m_tempFile != InvalidFileHandle && !keepFileMapping)
 			CloseFile(TC(""), m_tempFile);
 		m_tempFile = InvalidFileHandle;
+		m_isFileBacked = false;
 	}
 
 	void SharedMemoryAllocator::Reserve(u64 size)
