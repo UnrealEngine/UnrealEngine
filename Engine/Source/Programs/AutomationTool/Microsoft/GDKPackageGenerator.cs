@@ -649,32 +649,6 @@ namespace AutomationUtils.GDK
 		}
 
 
-		private List<FileReference> MoveFiles(List<FileReference> Files, DirectoryReference SrcDir, DirectoryReference DstDir)
-		{
-			DirectoryReference.CreateDirectory(DstDir);
-
-			List<FileReference> DstFiles = new List<FileReference>();
-			foreach (FileReference SrcFile in Files)
-			{
-				FileReference DstFile = FileReference.Combine(DstDir, SrcFile.MakeRelativeTo(SrcDir));
-				DirectoryReference.CreateDirectory(DstFile.Directory);
-				FileReference.Move(SrcFile, DstFile);
-
-				DstFiles.Add(DstFile);
-			}
-
-			return DstFiles;
-		}
-
-		private void DeleteFiles(List<FileReference> Files)
-		{
-			foreach (FileReference File in Files)
-			{
-				FileReference.Delete(File);
-			}
-		}
-
-
 
 		protected void PackageImmediate(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null, string PackageOutputPathFragment = "")
 		{
@@ -765,11 +739,6 @@ namespace AutomationUtils.GDK
 				{
 					RegExReplaceDict.Add(Replacement.Key, Replacement.Value);
 				}
-			}
-
-			public void IgnoreMessages(List<string> Ignore)
-			{
-				IgnoreList.AddRange(Ignore);
 			}
 
 			public string FilterMessage(string Message)
