@@ -712,9 +712,6 @@ void FMaterialStats::BuildShaderPlatformDB(const bool bAllowIgnoringCompilationE
 		bArrStatsQualitySelector[EMaterialQualityLevel::High] = true;
 	}
 
-	FProjectStatus ProjectStatus;
-	const bool bHasProjectStatus = IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus);
-
 	// Map DDPI PlatformGroupName ("Desktop"/"Mobile"/"Console") to enum
 	auto CategoryFromPlatformGroup = [](const FName InPlatformGroupName) -> EPlatformCategoryType
 	{
@@ -732,29 +729,12 @@ void FMaterialStats::BuildShaderPlatformDB(const bool bAllowIgnoringCompilationE
 	for (int32 PlatformIndex = 0; PlatformIndex < SP_CUSTOM_PLATFORM_FIRST; ++PlatformIndex)
 	{
 		const EShaderPlatform ShaderPlatform = (EShaderPlatform)PlatformIndex;
-		if (!FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
-		{
-			continue;
-		}
-
-		const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
-		const IShaderFormat* ShaderFormatModule = GetTargetPlatformManagerRef().FindShaderFormat(ShaderFormat);
-		if (ShaderFormatModule == nullptr || !ShaderFormatModule->CanCompileBinaryShaders())
+		if (!FMaterialStatsUtils::CanCompileMaterialsForPlatform(ShaderPlatform))
 		{
 			continue;
 		}
 
 		const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(ShaderPlatform);
-		if (IniPlatformName.IsNone())
-		{
-			continue;
-		}
-
-		if (bHasProjectStatus && !ProjectStatus.IsTargetPlatformSupported(IniPlatformName))
-		{
-			continue;
-		}
-
 		const FText FriendlyName = FDataDrivenShaderPlatformInfo::GetFriendlyName(ShaderPlatform);
 		const FName DisplayName = FriendlyName.IsEmpty() ? FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform) : FName(*FriendlyName.ToString());
 		const FName PlatformGroupName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(IniPlatformName).PlatformGroupName;	

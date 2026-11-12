@@ -19,6 +19,7 @@
 #include "MeshMaterialShader.h"
 #include "MaterialDomain.h"
 #include "MaterialShaderMapLayout.h"
+#include "MaterialShaderCompileTimesPrivate.h"
 #include "SceneInterface.h"
 #include "ShaderCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -197,6 +198,45 @@ public:
 		return bAnyTypesExcluded ? PipelinedShaderTypes.Contains(Type) : false;
 	}
 };
+
+void ForEachShaderInMaterialShaderMapLayout(
+	const FMaterial& Material,
+	EShaderPlatform Platform,
+	const FMaterialShaderMapLayout& Layout,
+	const FMaterialShaderMapId& ShaderMapId,
+	TFunctionRef<void(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, const FShaderPipelineType* PipelineType, int32 PermutationId)> Visitor)
+{
+	// The same conditions as FMaterialShaderMap::SubmitCompileJobs, so that the visited shaders are the ones a compile puts in the map.
+	// A layout only holds pipelines when the platform compiles them (ShouldCompileShaderPipelines).
+	auto VisitLayout = [&Material, &Visitor, &ShaderMapId, Platform](const FShaderMapLayout& ShaderMapLayout, const FVertexFactoryType* VertexFactoryType)
+	{
+		const FPipelinedShaderFilter PipelinedShaderFilter(Platform, ShaderMapLayout.ShaderPipelines, ShaderMapId);
+		for (const FShaderLayoutEntry& Shader : ShaderMapLayout.Shaders)
+		{
+			if (Material.ShouldCache(Shader.ShaderType, VertexFactoryType) && !PipelinedShaderFilter.IsPipelinedType(Shader.ShaderType))
+			{
+				Visitor(VertexFactoryType, Shader.ShaderType, nullptr, Shader.PermutationId);
+			}
+		}
+
+		for (const FShaderPipelineType* Pipeline : ShaderMapLayout.ShaderPipelines)
+		{
+			if (Material.ShouldCachePipeline(Pipeline, VertexFactoryType))
+			{
+				for (const FShaderType* StageType : Pipeline->GetStages())
+				{
+					Visitor(VertexFactoryType, StageType, Pipeline, kUniqueShaderPermutationId);
+				}
+			}
+		}
+	};
+
+	for (const FMeshMaterialShaderMapLayout& MeshLayout : Layout.MeshShaderMaps)
+	{
+		VisitLayout(MeshLayout, MeshLayout.VertexFactoryType);
+	}
+	VisitLayout(Layout, nullptr);
+}
 
 /** Converts an FMaterialShadingModelField to a string description containing all the shading models present, delimited by "|" */
 FString GetShadingModelFieldString(FMaterialShadingModelField ShadingModels, const FShadingModelToStringDelegate& Delegate, const FString& Delimiter)
@@ -3384,6 +3424,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 		if (SingleJob)
 		{
 			FShader* Shader = ProcessCompilationResultsForSingleJob(SingleJob, nullptr, MaterialShaderMapHash);
+			UE::MaterialShaderCompileTimes::RecordJob(CompilingId, *SingleJob, nullptr);
 			for (const auto& Pair : SingleJob->SharingPipelines)
 			{
 				const FVertexFactoryType* VFType = Pair.Key;
@@ -3402,6 +3443,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 						ShaderMapForPipeline->AddShaderPipeline(Pipeline);
 					}
 					Pipeline->AddShader(Shader, SingleJob->Key.PermutationId);
+					UE::MaterialShaderCompileTimes::RecordJob(CompilingId, *SingleJob, PipelineType);
 				}
 			}
 		}
@@ -3431,6 +3473,7 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 			{
 				SingleJob = CurrentJob.StageJobs[Index]->GetSingleShaderJob();
 				FShader* Shader = ProcessCompilationResultsForSingleJob(SingleJob, PipelineJob->Key.ShaderPipeline, MaterialShaderMapHash);
+				UE::MaterialShaderCompileTimes::RecordJob(CompilingId, *SingleJob, PipelineJob->Key.ShaderPipeline);
 				Shader = ShaderPipeline->FindOrAddShader(Shader, SingleJob->Key.PermutationId);
 				check(VertexFactoryType == CurrentJob.StageJobs[Index]->GetSingleShaderJob()->Key.VFType);
 			}

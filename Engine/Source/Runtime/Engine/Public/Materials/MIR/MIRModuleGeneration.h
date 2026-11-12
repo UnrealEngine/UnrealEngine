@@ -85,6 +85,9 @@ struct FBuildModuleParams
 	// Output pin to preview when PreviewExpression is set.
 	int32 PreviewOutputIndex = 0;
 
+	// Writes the preview value raw, without gamma encoding and clamp.
+	bool bPreviewLinear = false;
+
 	// Compatibility or strict semantics followed by expression translation.
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 

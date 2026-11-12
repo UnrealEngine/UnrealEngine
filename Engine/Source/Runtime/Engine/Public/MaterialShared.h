@@ -2767,6 +2767,12 @@ public:
 	/** Whether translating this resource should (re)populate the editor FMaterialInsights held by this resource. */
 	virtual bool ShouldWriteMaterialInsights() const { return true; }
 
+	/**
+	 * Capture insights even for a platform no active feature level renders. By default they are captured only for the
+	 * platforms the editor displays, so a translation for any other platform has no IR text.
+	 */
+	virtual bool ShouldCaptureMaterialInsightsOnAnyPlatform() const { return false; }
+
 	ENGINE_API const FMaterialCachedExpressionData& GetCachedExpressionData() const;
 
 	/** Is the material required to be complete? Default materials, special engine materials, etc */
@@ -3300,6 +3306,9 @@ protected:
 
 	/** @return The output pin index on GetMaterialGraphNodePreviewExpression() to source the preview value from. */
 	virtual int32 GetMaterialGraphNodePreviewOutputIndex() const { return 0; }
+
+	/** Writes the preview value raw, without the gamma encoding and clamp a node preview drawn as a thumbnail gets. */
+	virtual bool IsMaterialGraphPreviewLinear() const { return false; }
 #endif
 
 	void SetAllowPixelDepthOffset(bool bEnable) { bAllowPixelDepthOffset = bEnable; }
@@ -4013,6 +4022,32 @@ protected:
  * In case it is not, it handles creating that output efficiently, without triggering shader compilation.
  */
 ENGINE_API TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMaterialInterface* InMaterial, const EShaderPlatform InShaderPlatform = GMaxRHIShaderPlatform);
+
+/**
+ * Visits every shader the shader map of the material for the platform and quality level holds, without compiling it:
+ * each material shader (null vertex factory type), each mesh material shader, and each stage of each shader pipeline
+ * (non-null pipeline type), with its permutation id, filtered as FMaterialShaderMap::SubmitCompileJobs filters them.
+ * InTargetPlatform selects the layout the cook builds for that platform (no editor-only shaders); null is the editor's
+ * own. InQualityLevel EMaterialQualityLevel::Num is the quality-less resource.
+ * The layout depends on the material's translation. InCompiledShaderMap, a compile of that shader map, supplies it;
+ * otherwise the material is translated for the platform's own feature level, and if that fails, nothing is visited,
+ * OutErrors receives the translation errors and the function returns false.
+ */
+ENGINE_API bool ForEachMaterialShaderInLayout_GameThread(
+	UMaterialInterface* InMaterial,
+	const EShaderPlatform InShaderPlatform,
+	const EMaterialQualityLevel::Type InQualityLevel,
+	const ITargetPlatform* InTargetPlatform,
+	const FMaterialShaderMap* InCompiledShaderMap,
+	TArray<FString>& OutErrors,
+	TFunctionRef<void(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, const FShaderPipelineType* PipelineType, int32 PermutationId)> Visitor);
+
+/**
+ * The quality level of the resource the cook builds to serve InQualityLevel for a shader map owner (a material, or a
+ * material instance with its own static permutation): InQualityLevel when the owner has a quality switch or a quality
+ * override for it, otherwise EMaterialQualityLevel::Num, the quality-less resource.
+ */
+ENGINE_API EMaterialQualityLevel::Type GetMaterialQualityLevelForCooking(UMaterialInterface* InShaderMapOwner, const EShaderPlatform InShaderPlatform, const EMaterialQualityLevel::Type InQualityLevel);
 #endif
 
 inline bool ShouldIncludeMaterialInDefaultOpaquePass(const FMaterial& Material)

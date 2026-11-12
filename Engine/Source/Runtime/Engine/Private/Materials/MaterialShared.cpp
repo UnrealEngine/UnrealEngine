@@ -4018,6 +4018,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	Params.StaticParameters = &InStaticParameters;
 	Params.PreviewExpression = GetMaterialGraphNodePreviewExpression();
 	Params.PreviewOutputIndex = GetMaterialGraphNodePreviewOutputIndex();
+	Params.bPreviewLinear = IsMaterialGraphPreviewLinear();
 	Params.ShaderMapId = &InShaderMapId;
 	Params.bAllowPixelDepthOffset = AllowPixelDepthOffset();
 	Params.OutCompileErrors = &CompileErrors;
@@ -4026,7 +4027,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	// MaterialInsights is an editor-only diagnostic payload, kept on the resource that produced it.  Skip during cook, skip
 	// for resources that are never inspected (preview thumbnails), and skip shader platforms the editor has no way to display
 	// (see ShouldCaptureMaterialInsights), typically those compiled only for stats.
-	if (GetMaterialInterface() != nullptr && !IsRunningCookCommandlet() && ShouldWriteMaterialInsights() && ShouldCaptureMaterialInsights(GetShaderPlatform()))
+	if (GetMaterialInterface() != nullptr && !IsRunningCookCommandlet() && ShouldWriteMaterialInsights() && (ShouldCaptureMaterialInsightsOnAnyPlatform() || ShouldCaptureMaterialInsights(GetShaderPlatform())))
 	{
 		// Discard whatever the previous translation captured; these insights describe this translation only.
 		MaterialInsights = MakePimpl<FMaterialInsights>();
@@ -8183,7 +8184,8 @@ public:
 
 	virtual ~FDebugShaderInfoMaterialResource() = default;
 
-	bool TryBuildCompilationOutput(FMaterialCompilationOutput& OutCompilationOutput)
+	// OutErrors, when given, receives the translation errors. TargetPlatform selects the shader map id the cook builds.
+	bool TryBuildCompilationOutput(FMaterialCompilationOutput& OutCompilationOutput, TArray<FString>* OutErrors = nullptr, const ITargetPlatform* TargetPlatform = nullptr)
 	{
 		FStaticParameterSet UsedStaticParams;
 
@@ -8202,7 +8204,7 @@ public:
 		}
 
 		FMaterialShaderMapId ShaderMapId;
-		BuildShaderMapId(ShaderMapId, nullptr);
+		BuildShaderMapId(ShaderMapId, TargetPlatform);
 
 		// This path stays deliberately MIR-only rather than routing through the shared dispatch in
 		// TranslateMaterialToHLSL: it gates no content and only estimates a shader layout.
@@ -8210,13 +8212,15 @@ public:
 		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
 			// Everything else this material needs is derived from the resource itself, so the remaining
-			// fields stay null: no target platform, no preview expression, no insights and no error output.
+			// fields stay null: no preview expression and no insights.
 			FTranslateMaterialParams TranslateParams;
 			TranslateParams.Material = this;
+			TranslateParams.TargetPlatform = TargetPlatform;
 			TranslateParams.FeatureLevel = ShaderMapId.FeatureLevel;
 			TranslateParams.QualityLevel = GetQualityLevel();
 			TranslateParams.StaticParameters = &UsedStaticParams;
 			TranslateParams.bAllowPixelDepthOffset = AllowPixelDepthOffset();
+			TranslateParams.OutCompileErrors = OutErrors;
 
 			MIR::FModule Module;
 			return TranslateMaterialToMIR(TranslateParams, Module, OutCompilationOutput);
@@ -8224,8 +8228,22 @@ public:
 		else
 		{
 			FUtf8String MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(this), GetShaderPlatform(), false);
-			FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, UsedStaticParams, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, nullptr, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
-			EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
+			// A translator is single use, and a derived data cache entry that fails validation asks for a fresh one that skips the cache.
+			auto Translate = [this, &OutCompilationOutput, &UsedStaticParams, &ShaderMapId, TargetPlatform, &MaterialTranslationDDCKeyString](bool bDisableDDC)
+			{
+				FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, UsedStaticParams, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
+				return MaterialTranslator.Translate(bDisableDDC);
+			};
+			EHLSLMaterialTranslatorResult Result = Translate(false);
+			if (Result == EHLSLMaterialTranslatorResult::RetryWithoutDDC)
+			{
+				OutCompilationOutput = FMaterialCompilationOutput();
+				Result = Translate(true);
+			}
+			if (OutErrors)
+			{
+				*OutErrors = GetCompileErrors();
+			}
 
 			return Result == EHLSLMaterialTranslatorResult::Success;
 		}
@@ -8275,6 +8293,69 @@ TArray<FDebugShaderTypeInfo> GetShadersUsingCompilationParameters_GameThread(UMa
 	}
 
 	return ShaderTypeInfos;
+}
+
+bool ForEachMaterialShaderInLayout_GameThread(
+	UMaterialInterface* InMaterial,
+	const EShaderPlatform InShaderPlatform,
+	const EMaterialQualityLevel::Type InQualityLevel,
+	const ITargetPlatform* InTargetPlatform,
+	const FMaterialShaderMap* InCompiledShaderMap,
+	TArray<FString>& OutErrors,
+	TFunctionRef<void(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, const FShaderPipelineType* PipelineType, int32 PermutationId)> Visitor)
+{
+	OutErrors.Reset();
+
+	FDebugShaderInfoMaterialResource ShaderInfoResource(InMaterial->GetMaterial(), Cast<UMaterialInstance>(InMaterial), FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform), InShaderPlatform, InQualityLevel);
+
+	FMaterialCompilationOutput TranslatedOutput;
+	if (!InCompiledShaderMap && !ShaderInfoResource.TryBuildCompilationOutput(TranslatedOutput, &OutErrors, InTargetPlatform))
+	{
+		if (OutErrors.IsEmpty())
+		{
+			OutErrors.Add(FString::Printf(TEXT("Failed to translate material %s."), *ShaderInfoResource.GetFriendlyName()));
+		}
+		return false;
+	}
+
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(InTargetPlatform);
+
+	// The editor adds IsODSCOnly to every permutation, for shaders it compiles on demand; a cook for a target platform does not.
+	EShaderPermutationFlags PermutationFlags = GetShaderPermutationFlags(LayoutParams);
+	if (InTargetPlatform)
+	{
+		EnumRemoveFlags(PermutationFlags, EShaderPermutationFlags::IsODSCOnly);
+	}
+
+	const FMaterialCompilationOutput& CompilationOutput = InCompiledShaderMap ? InCompiledShaderMap->GetCompilationOutput() : TranslatedOutput;
+	FCompilationShaderParameters MaterialParameters(&ShaderInfoResource, CompilationOutput);
+	// The parameters read the material cache tag count off the resource's shader map, which this resource has none of.
+	MaterialParameters.NumMaterialCacheTags = (int8)CompilationOutput.UniformExpressionSet.GetMaterialCacheTagStacks().Num();
+	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(InShaderPlatform, PermutationFlags, MaterialParameters);
+	FMaterialShaderMapId ShaderMapId;
+	if (InCompiledShaderMap)
+	{
+		ShaderMapId = InCompiledShaderMap->GetShaderMapId();
+	}
+	else
+	{
+		ShaderInfoResource.BuildShaderMapId(ShaderMapId, InTargetPlatform);
+	}
+	ForEachShaderInMaterialShaderMapLayout(ShaderInfoResource, InShaderPlatform, Layout, ShaderMapId, Visitor);
+	return true;
+}
+
+EMaterialQualityLevel::Type GetMaterialQualityLevelForCooking(UMaterialInterface* InShaderMapOwner, const EShaderPlatform InShaderPlatform, const EMaterialQualityLevel::Type InQualityLevel)
+{
+	if (InQualityLevel >= EMaterialQualityLevel::Num)
+	{
+		return EMaterialQualityLevel::Num;
+	}
+
+	TArray<bool, TInlineAllocator<EMaterialQualityLevel::Num>> QualityLevelsUsed;
+	InShaderMapOwner->GetQualityLevelUsageForCooking(QualityLevelsUsed, InShaderPlatform);
+	return QualityLevelsUsed[InQualityLevel] ? InQualityLevel : EMaterialQualityLevel::Num;
 }
 
 namespace UE::MaterialDebug

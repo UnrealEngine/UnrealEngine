@@ -12,12 +12,21 @@ public class MaterialEditor : ModuleRules
 			}
 		);
 
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AsyncFunctionResult",
+				"EditorSubsystem"
+			}
+		);
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[]
 			{
 				"AssetTools",
 				"DetailCustomizations",
 				"EditorWidgets",
+				"ImageWrapper",
 				"MessageLog",
 				"MaterialShaderQualitySettings",
 				"Settings",
@@ -59,7 +68,7 @@ public class MaterialEditor : ModuleRules
 				"Landscape",
 				"Kismet", // for rich diffing machinery which was mostly implemented in the kismet module
 				"SourceControl",
-				"EditorSubsystem",
+				"ImageCore",
 				"PhysicsCore"
             }
         );

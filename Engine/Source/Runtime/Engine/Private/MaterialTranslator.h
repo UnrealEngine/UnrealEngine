@@ -38,6 +38,9 @@ struct FTranslateMaterialParams
 	// Output pin index on PreviewExpression to source the preview value from. Unused when PreviewExpression is null.
 	int32 PreviewOutputIndex = 0;
 
+	// Writes the preview value raw, without gamma encoding and clamp (FMaterial::IsMaterialGraphPreviewLinear).
+	bool bPreviewLinear = false;
+
 	// Required by TranslateMaterialToHLSL for path dispatch and the legacy translator.
 	const FMaterialShaderMapId* ShaderMapId = nullptr;
 

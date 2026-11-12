@@ -353,6 +353,34 @@ static bool MarkSubstrateAutoConversionSaved(UMaterial* Material)
 // FMatExpressionPreview //
 ///////////////////////////
 
+// A linear preview keeps the value as it is: a scalar goes to R and a two component value to RG, with the rest 0.
+static int32 PadPreviewToFloat3(FMaterialCompiler* Compiler, int32 Code)
+{
+	if (Code == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	const EMaterialValueType Type = Compiler->GetType(Code);
+	if (IsLWCType(Type))
+	{
+		Code = Compiler->ValidCast(Code, MakeNonLWCType(Type));
+	}
+
+	switch (MakeNonLWCType(Compiler->GetType(Code)))
+	{
+	case MCT_Float:
+	case MCT_Float1:
+		return Compiler->AppendVector(Code, Compiler->Constant2(0.0f, 0.0f));
+	case MCT_Float2:
+		return Compiler->AppendVector(Code, Compiler->Constant(0.0f));
+	case MCT_Float4:
+		return Compiler->ComponentMask(Code, true, true, true, false);
+	default:
+		return Code;
+	}
+}
+
 FMatExpressionPreview::FMatExpressionPreview()
 	: FEditorMaterialResourceBase()
 	, FMaterialRenderProxy(TEXT("FMatExpressionPreview"))
@@ -369,6 +397,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression, 
 	, UnrelatedNodesOpacity(1.0f)
 	, Expression(InExpression)
 	, OutputIndex(InOutputIndex)
+	, BlendMode(InExpression->Material && InExpression->Material->MaterialDomain == MD_LightFunction ? BLEND_Opaque : BLEND_Translucent)
 {
 	FMaterial::AddEditorLoadedMaterialResource(this);
 	FPlatformMisc::CreateGuid(Id);
@@ -480,8 +509,15 @@ int32 FMatExpressionPreview::CompilePropertyAndSetMaterialProperty(EMaterialProp
 			CompiledPreviewNumChannels = 0;
 		}
 
-		// Get back into gamma corrected space, as DrawTile does not do this adjustment.
-		Ret = Compiler->Power(Compiler->Max(PreviewCodeChunk, Compiler->Constant(0)), Compiler->Constant(1.f / 2.2f));
+		if (IsMaterialGraphPreviewLinear())
+		{
+			Ret = PadPreviewToFloat3(Compiler, PreviewCodeChunk);
+		}
+		else
+		{
+			// Get back into gamma corrected space, as DrawTile does not do this adjustment.
+			Ret = Compiler->Power(Compiler->Max(PreviewCodeChunk, Compiler->Constant(0)), Compiler->Constant(1.f / 2.2f));
+		}
 	}
 	else if (Property == MP_WorldPositionOffset || Property == MP_Displacement)
 	{

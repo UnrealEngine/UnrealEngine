@@ -5,7 +5,10 @@
 #include "CoreMinimal.h"
 #include "Hash/ShaderHash.h"
 #include "RHIDefinitions.h"
+#include "Templates/Function.h"
 
+class FMaterial;
+class FMaterialShaderMapId;
 class FShaderType;
 class FShaderPipelineType;
 class FVertexFactoryType;
@@ -51,3 +54,15 @@ public:
 };
 
 const FMaterialShaderMapLayout& AcquireMaterialShaderMapLayout(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters);
+
+/**
+ * Visits every shader of Layout that FMaterialShaderMap::SubmitCompileJobs compiles for Material: the shaders and
+ * pipelines Material caches, each pipeline stage with its pipeline, and each standalone shader unless a pipeline that
+ * optimizes unused outputs replaces it.
+ */
+void ForEachShaderInMaterialShaderMapLayout(
+	const FMaterial& Material,
+	EShaderPlatform Platform,
+	const FMaterialShaderMapLayout& Layout,
+	const FMaterialShaderMapId& ShaderMapId,
+	TFunctionRef<void(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, const FShaderPipelineType* PipelineType, int32 PermutationId)> Visitor);

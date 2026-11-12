@@ -179,6 +179,9 @@ public:
 	static FString GetPlatformTypeName(const EPlatformCategoryType InEnumValue);
 	static FString ShaderPlatformTypeName(const EShaderPlatform PlatformID);
 
+	/** Whether the Platform Stats panel offers ShaderPlatform: a shader format that compiles binaries is installed and the project targets the platform. */
+	static bool CanCompileMaterialsForPlatform(const EShaderPlatform ShaderPlatform);
+
 	/**
 	* Gets instruction counts that best represent the likely usage of this material based on shading model and other factors.
 	* @param Results - an array of descriptions to be populated

@@ -226,6 +226,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.TargetInsights = Params.TargetInsights,
 		.PreviewExpression = Params.PreviewExpression,
 		.PreviewOutputIndex = Params.PreviewOutputIndex,
+		.bPreviewLinear = Params.bPreviewLinear,
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,

@@ -141,7 +141,7 @@ public:
 	virtual bool IsSpecialEngineMaterial() const override { return false; }
 	virtual bool IsWireframe() const override { return false; }
 	virtual bool IsMasked() const override { return false; }
-	virtual enum EBlendMode GetBlendMode() const override { return BLEND_Translucent; }
+	virtual enum EBlendMode GetBlendMode() const override { return BlendMode; }
 	virtual FMaterialShadingModelField GetShadingModels() const override { return MSM_Unlit; }
 	virtual bool IsShadingModelFromMaterialExpression() const override { return false; }
 	virtual float GetOpacityMaskClipValue() const override { return 0.5f; }
@@ -192,6 +192,8 @@ private:
 	FGuid Id;
 	mutable int32 CompiledPreviewNumChannels = 0;
 	int32 OutputIndex = INDEX_NONE;
+	/** Translucent, so nodes only translucent materials may use (scene depth) translate; opaque in a light function, which must be. */
+	EBlendMode BlendMode = BLEND_Translucent;
 };
 
 /** Wrapper for each material expression, including a trimmed name */

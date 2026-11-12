@@ -1199,12 +1199,28 @@ struct MIR::Internal::FModuleBuilder
 					MIR::FValue* Zero = Emitter.ConstantZero(MIR::EScalarKind::Float);
 
 					// Get preview expression back into gamma corrected space, as DrawTile does not do this adjustment.
-					PropertyValue = Emitter.Pow(Emitter.Max(PropertyValue, Zero), Emitter.ConstantFloat(1.0f / 2.2f));
+					if (!Params.bPreviewLinear)
+					{
+						PropertyValue = Emitter.Pow(Emitter.Max(PropertyValue, Zero), Emitter.ConstantFloat(1.0f / 2.2f));
+					}
+					else
+					{
+						// Without the gamma math, nothing demotes a large world coordinate value to the float the output takes.
+						PropertyValue = Emitter.CastToFloatKind(PropertyValue);
+					}
 
 					// Preview should display scalars as red, so if this is a scalar, create a vector padded with zeroes
 					if (PropertyValue->Type.IsScalar())
 					{
 						PropertyValue = Emitter.Vector3(PropertyValue, Zero, Zero);
+					}
+					else if (Params.bPreviewLinear && PropertyValue->Type.IsVector(2))
+					{
+						PropertyValue = Emitter.Vector3(Emitter.Subscript(PropertyValue, 0), Emitter.Subscript(PropertyValue, 1), Zero);
+					}
+					else if (Params.bPreviewLinear && PropertyValue->Type.IsVector(4))
+					{
+						PropertyValue = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
 					}
 				}
 				else if (Property == MP_FrontMaterial)

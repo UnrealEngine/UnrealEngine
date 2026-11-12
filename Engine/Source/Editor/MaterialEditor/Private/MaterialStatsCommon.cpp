@@ -12,6 +12,9 @@
 #include "RHIShaderFormatDefinitions.inl"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ShaderStatDefinitions.h"
+#include "Interfaces/IProjectManager.h"
+#include "Interfaces/IShaderFormat.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "ShaderCompilerCore.h"
 #include "BasePassShaderTypes.h"
 #include "Styling/StyleColors.h"
@@ -164,6 +167,29 @@ FString FMaterialStatsUtils::ShaderPlatformTypeName(const EShaderPlatform Platfo
 		FormatName.MidInline(3, MAX_int32, EAllowShrinking::No);
 	}
 	return FormatName;
+}
+
+bool FMaterialStatsUtils::CanCompileMaterialsForPlatform(const EShaderPlatform ShaderPlatform)
+{
+	if (!FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform))
+	{
+		return false;
+	}
+
+	const IShaderFormat* ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(LegacyShaderPlatformToShaderFormat(ShaderPlatform));
+	if (ShaderFormat == nullptr || !ShaderFormat->CanCompileBinaryShaders())
+	{
+		return false;
+	}
+
+	const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(ShaderPlatform);
+	if (IniPlatformName.IsNone())
+	{
+		return false;
+	}
+
+	FProjectStatus ProjectStatus;
+	return !IProjectManager::Get().QueryStatusForCurrentProject(ProjectStatus) || ProjectStatus.IsTargetPlatformSupported(IniPlatformName);
 }
 
 void FMaterialStatsUtils::GetPlatformOfflineCompilerSettings(const EShaderPlatform ShaderPlatform, FExtraShaderCompilerSettings& SCSettings)
