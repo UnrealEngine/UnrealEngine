@@ -30,6 +30,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 	bRenderInitialized = false;
 	bIsBeingOrderedFront = false;
 	bIsBeingResized = false;
+	bIsInLiveResize = false;
 	Opacity = 0.0f;
 
 	id NewSelf = [super initWithContentRect:ContentRect styleMask:Style backing:BufferingType defer:Flag];
@@ -451,6 +452,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (void)windowWillStartLiveResize:(NSNotification*)Notification
 {
 	SCOPED_AUTORELEASE_POOL;
+	bIsInLiveResize = true;
 	if (MacApplication)
 	{
 		MacApplication->DismissAllMenusOnGameThread();
@@ -461,6 +463,7 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (void)windowDidEndLiveResize:(NSNotification*)Notification
 {
 	SCOPED_AUTORELEASE_POOL;
+	bIsInLiveResize = false;
 	if (MacApplication)
 	{
 		MacApplication->DeferEvent(Notification);
@@ -470,7 +473,9 @@ NSString* NSPerformDragOperation = @"NSPerformDragOperation";
 - (NSSize)windowWillResize:(NSWindow *)sender toSize:(NSSize)frameSize
 {
 	SCOPED_AUTORELEASE_POOL;
-	if (MacApplication && sender == self && !bIsBeingOrderedFront) // Skip informing Slate if we're simply changing the z order of windows
+	// A coalesced live resize keeps the viewport at its old size until the drag ends, so a step has nothing to flush and must not block on the game thread.
+	const bool bIsCoalescedLiveResizeStep = bIsInLiveResize && FMacApplication::ShouldCoalesceLiveResize();
+	if (MacApplication && sender == self && !bIsBeingOrderedFront && !bIsCoalescedLiveResizeStep) // Skip informing Slate if we're simply changing the z order of windows
 	{
 		const bool bWaitForThread = true;
 		

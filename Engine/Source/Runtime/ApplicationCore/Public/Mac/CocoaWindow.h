@@ -25,6 +25,8 @@
 	bool bZoomed;
 	bool bIsOnActiveSpace;
 	bool bIsBeingResized;
+	/** True between windowWillStartLiveResize and windowDidEndLiveResize; set on the main thread. */
+	bool bIsInLiveResize;
 	bool bMinimized;
 	bool bKeyWindow;
 	NSScreen* CachedScreen;

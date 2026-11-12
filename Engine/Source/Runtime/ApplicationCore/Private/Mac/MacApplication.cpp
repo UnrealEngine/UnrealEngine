@@ -15,6 +15,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Mac/MacPlatformApplicationMisc.h"
 #include "Mac/MacWindowMoveStorm.h"
 #include "HAL/ThreadHeartBeat.h"
@@ -71,6 +72,12 @@ namespace MacApplicationCVars
 		TEXT("Slate.MacWindowMoveReentrancyGuard"),
 		bWindowMoveReentrancyGuard,
 		TEXT("Coalesces re-entrant window move notifications instead of letting them nest. Set to 0 to restore the pre-fix behaviour so the regression can be demonstrated; a large enough notification storm will then exhaust the stack and crash."));
+}
+
+namespace MacApplicationSettings
+{
+	/** bLiveResizeGameWindow in [/Script/MacTargetPlatform.MacTargetSettings], read once when the application is created so any thread can use it. */
+	static bool bLiveResizeGameWindow = false;
 }
 
 // Simple wrapper for Legacy HID Implementation and AppleControllerInterface GCController implementation selection
@@ -183,6 +190,11 @@ FMacApplication::FMacApplication()
 ,	LastNativeEvent(nil)
 ,	bDisplayReconfiguring(false)
 {
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("bLiveResizeGameWindow"), MacApplicationSettings::bLiveResizeGameWindow, GEngineIni);
+	}
+
 	TextInputMethodSystem = MakeShareable(new FMacTextInputMethodSystem);
 	if (!TextInputMethodSystem->Initialize())
 	{
@@ -723,10 +735,12 @@ void FMacApplication::DeferEvent(NSObject* Object)
 			{
 				if (DeferredEvent.Window)
 				{
+					// Decided when the notification is posted, so a step that reaches the game thread after the drag has ended is still skipped.
+					const bool bIsCoalescedLiveResizeStep = DeferredEvent.Window->bIsInLiveResize && ShouldCoalesceLiveResize();
 					const bool bWaitForThread = false;
 					GameThreadCall(^{
 						TSharedPtr<FMacWindow> Window = FindWindowByNSWindow(DeferredEvent.Window);
-						if (Window.IsValid())
+						if (Window.IsValid() && !bIsCoalescedLiveResizeStep)
 						{
 							OnWindowDidResize(Window.ToSharedRef());
 						}
@@ -954,6 +968,12 @@ void FMacApplication::ProcessEvent(const FDeferredMacEvent& Event)
 		}
 		else if (Event.NotificationName == NSWindowDidEndLiveResizeNotification)
 		{
+			if (ShouldCoalesceLiveResize())
+			{
+				// The steps of the drag were skipped, so apply the final size once.
+				OnWindowWillResize(EventWindow.ToSharedRef());
+				OnWindowDidResize(EventWindow.ToSharedRef());
+			}
 			MessageHandler->FinishedReshapingWindow(EventWindow.ToSharedRef());
 		}
 		else if (Event.NotificationName == NSWindowDidEnterFullScreenNotification)
@@ -1445,10 +1465,19 @@ void FMacApplication::HandleWindowDidMove(TSharedRef<FMacWindow> Window)
 
     if ([Window->GetWindowHandle() windowMode] == EWindowMode::Fullscreen)
     {
-        // Fullscreen mode always moves to 0,0
-        MessageHandler->OnMovedWindow(Window, 0, 0);
-        Window->PositionX = 0;
-        Window->PositionY = 0;
+		// Exclusive fullscreen covers the captured display, which is only at 0,0 when it is the main display.
+		// Its display mode has just changed, which can move it in the desktop layout, so refresh the screens first.
+		UpdateScreensArray();
+
+		int32 DisplayX = 0;
+		int32 DisplayY = 0;
+		int32 DisplayWidth = 0;
+		int32 DisplayHeight = 0;
+		Window->GetFullScreenInfo(DisplayX, DisplayY, DisplayWidth, DisplayHeight);
+
+		MessageHandler->OnMovedWindow(Window, DisplayX, DisplayY);
+		Window->PositionX = DisplayX;
+		Window->PositionY = DisplayY;
     }
     else
     {
@@ -1476,6 +1505,12 @@ void FMacApplication::HandleWindowDidMove(TSharedRef<FMacWindow> Window)
         Window->PositionX = FMath::TruncToInt(SlatePosition.X);
         Window->PositionY = FMath::TruncToInt(SlatePosition.Y);
     }
+}
+
+bool FMacApplication::ShouldCoalesceLiveResize()
+{
+	// Editor and program UI reflows while the user drags; a game only needs the final size.
+	return !MacApplicationSettings::bLiveResizeGameWindow && !GIsEditor && !IS_PROGRAM;
 }
 
 void FMacApplication::OnWindowWillResize(TSharedRef<FMacWindow> Window)
@@ -1506,23 +1541,12 @@ void FMacApplication::OnWindowDidResize(TSharedRef<FMacWindow> Window, bool bRes
 			MacCursor->SetShouldIgnoreLocking(false);
 		}
 	}
-    
-	if (Window->GetWindowHandle().TargetWindowMode == EWindowMode::Fullscreen)
-	{
-        if (SystemResolutionX != 0 && SystemResolutionY != 0)
-        {
-            // If resolution setting has changed recently, use the target resolution, window size is no longer accurate
-            MessageHandler->OnSizeChanged(Window, SystemResolutionX, SystemResolutionY);
-        }
-        else
-        {
-            MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-        }
-	}
-	else
-    {
-        MessageHandler->OnSizeChanged(Window, WindowWidth, WindowHeight);
-	}
+
+	int32 ReportedWidth = (int32)WindowWidth;
+	int32 ReportedHeight = (int32)WindowHeight;
+	// The window size lags behind display mode changes, so exclusive fullscreen reports the display mode.
+	Window->GetExclusiveFullscreenSize(ReportedWidth, ReportedHeight);
+	MessageHandler->OnSizeChanged(Window, ReportedWidth, ReportedHeight);
 	MessageHandler->OnResizingWindow(Window);
 }
 
@@ -2526,6 +2550,8 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 		FMonitorInfo Info;
 		Info.ID = FString::Printf(TEXT("%u"), DisplayID);
+		// Lets RHIGetAvailableResolutionsForDisplay list this display's modes rather than the main display's.
+		Info.NativeHandle = reinterpret_cast<void*>(static_cast<UPTRINT>(DisplayID));
 
 		CFArrayRef ArrDisplay = CGDisplayCopyAllDisplayModes(DisplayID, nullptr);
 		if (ArrDisplay)
@@ -2558,17 +2584,17 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 
 			Info.DisplayRect = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->FramePixels.origin.x  + Screen->SafeAreaInsets.left),
-				FMath::TruncToInt(Screen->FramePixels.origin.y + Screen->SafeAreaInsets.top),
-				FMath::TruncToInt(Screen->FramePixels.size.width - Screen->SafeAreaInsets.right),
-				FMath::TruncToInt(Screen->FramePixels.size.height - Screen->SafeAreaInsets.bottom)
+				FMath::TruncToInt(NSMinX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->FramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->FramePixels))
 			);
 			Info.WorkArea = FPlatformRect
 			(
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.x),
-				FMath::TruncToInt(Screen->VisibleFramePixels.origin.y),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.width),
-				FMath::TruncToInt(Screen->VisibleFramePixels.size.height)
+				FMath::TruncToInt(NSMinX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMinY(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxX(Screen->VisibleFramePixels)),
+				FMath::TruncToInt(NSMaxY(Screen->VisibleFramePixels))
 			);
 
 			Info.bIsPrimary = Screen->Screen == [NSScreen mainScreen];
