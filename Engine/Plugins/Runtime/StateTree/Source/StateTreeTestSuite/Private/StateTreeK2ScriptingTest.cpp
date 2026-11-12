@@ -20,6 +20,7 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorModule.h"
 #include "StateTreeEditorTypes.h"
 #include "StateTreeState.h"
 #include "StateTreeTransitionViewModel.h"
@@ -90,9 +91,12 @@ namespace Private
 		TArray<FString> Descriptions;
 		for (const FStateTreeTransition& Transition : Transitions)
 		{
-			Descriptions.Add(FString::Printf(TEXT("%s(%s %s %s %s){%s}"), *Transition.ID.ToString(), *UEnum::GetValueAsString(Transition.Trigger),
-				*UEnum::GetValueAsString(Transition.State.LinkType), *Transition.State.ID.ToString(), *Transition.RequiredEvent.Tag.ToString(),
-				*DescribeNodes(Transition.Conditions)));
+			Descriptions.Add(FString::Printf(TEXT("%s(%s %s %s '%s' %s %s consume=%d %s delay=%d %g %g %s enabled=%d){%s}"), *Transition.ID.ToString(),
+				*UEnum::GetValueAsString(Transition.Trigger), *UEnum::GetValueAsString(Transition.State.LinkType), *Transition.State.ID.ToString(),
+				*Transition.State.Name.ToString(),
+				*Transition.RequiredEvent.Tag.ToString(), *GetNameSafe(Transition.RequiredEvent.PayloadStruct), Transition.RequiredEvent.bConsumeEventOnSelect,
+				*UEnum::GetValueAsString(Transition.Priority), Transition.bDelayTransition, Transition.DelayDuration, Transition.DelayRandomVariance,
+				*UEnum::GetValueAsString(Transition.ReactivateTargetState), Transition.bTransitionEnabled, *DescribeNodes(Transition.Conditions)));
 		}
 		return FString::Join(Descriptions, TEXT(","));
 	}
@@ -343,7 +347,7 @@ struct FStateTreeTest_K2Scripting_Transitions : FStateTreeTestBase
 		AITEST_TRUE(TEXT("A Go To State on a removed state raises, though the state keeps the editor data as its outer"), Raises([&Removed, &Combat]()
 			{
 				return Removed.K2_AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Combat, FGameplayTag()).IsValid();
-			}, TEXT("Cannot add a Go To State transition to state 'Removed': it is not in a State Tree.")));
+			}, TEXT("A Go To State transition needs a state in a State Tree; state 'Removed' is not in one.")));
 		AITEST_TRUE(TEXT("The removed state got no transition"), Removed.Transitions.IsEmpty());
 		UStateTreeState& Unselectable = Root.AddChildState(FName("Unselectable"));
 		Unselectable.SelectionBehavior = EStateTreeStateSelectionBehavior::None;
@@ -354,7 +358,7 @@ struct FStateTreeTest_K2Scripting_Transitions : FStateTreeTestBase
 		AITEST_TRUE(TEXT("A Go To State on a state outside any tree raises, naming that state"), Raises([Loose, &Combat]()
 			{
 				return Loose->K2_AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Combat, FGameplayTag()).IsValid();
-			}, TEXT("Cannot add a Go To State transition to state 'Loose': it is not in a State Tree.")));
+			}, TEXT("A Go To State transition needs a state in a State Tree; state 'Loose' is not in one.")));
 		AITEST_EQUAL(TEXT("Refused transitions are not added"), Idle.Transitions.Num(), 3);
 
 		// Moving and removing
@@ -534,6 +538,17 @@ struct FStateTreeTest_K2Scripting_TransitionNotifications : FStateTreeTestBase
 		AITEST_TRUE(TEXT("The editor mode hears that the state's nodes changed, to rebuild an open details panel"), Events.Contains(IdleNodesChanged));
 
 		Events.Reset();
+		AITEST_TRUE(TEXT("A transition setting is set"), Succeeds([&Idle, First]()
+			{
+				Idle.K2_SetTransitionPriority(First, EStateTreeTransitionPriority::High);
+				const FStateTreeTransition* Transition = Idle.GetTransitionByID(First);
+				return Transition && Transition->Priority == EStateTreeTransitionPriority::High;
+			}));
+		AITEST_TRUE(TEXT("The view model hears that the transition changed with the setting"), Events.Contains(Describe(TEXT("modified"), &Idle, { First })));
+		AITEST_TRUE(TEXT("The tree view hears of the setting"), Events.Contains(IdleChanged));
+		AITEST_TRUE(TEXT("The editor mode hears of the setting"), Events.Contains(IdleNodesChanged));
+
+		Events.Reset();
 		AITEST_TRUE(TEXT("A transition is removed"), Succeeds([&Idle, First]() { return Idle.K2_RemoveTransition(First); }));
 		AITEST_TRUE(TEXT("The view model hears of the removed transition"), Events.Contains(Describe(TEXT("removed"), &Idle, { First })));
 		AITEST_TRUE(TEXT("The tree view hears of the removal"), Events.Contains(IdleChanged));
@@ -542,6 +557,279 @@ struct FStateTreeTest_K2Scripting_TransitionNotifications : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(FStateTreeTest_K2Scripting_TransitionNotifications, "System.StateTree.K2Scripting.TransitionNotifications",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+struct FStateTreeTest_K2Scripting_TransitionSettings : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		using Private::FailsSilentlyFromCpp;
+		using Private::Raises;
+		using Private::Succeeds;
+
+		const FName ScriptFunctions[] = { GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_GetTransition), GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionTrigger),
+			GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionTarget), GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionPriority),
+			GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionDelay), GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionRequiredEvent),
+			GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionReactivateTargetState), GET_FUNCTION_NAME_CHECKED(UStateTreeState, K2_SetTransitionEnabled) };
+		for (const FName FunctionName : ScriptFunctions)
+		{
+			const UFunction* Function = UStateTreeState::StaticClass()->FindFunctionByName(FunctionName);
+			AITEST_NOT_NULL(*FString::Printf(TEXT("%s is reflected"), *FunctionName.ToString()), Function);
+			AITEST_TRUE(*FString::Printf(TEXT("%s is callable from Python"), *FunctionName.ToString()), Function->HasMetaData(TEXT("PythonCallable")));
+			AITEST_FALSE(*FString::Printf(TEXT("%s is not exposed to Blueprints"), *FunctionName.ToString()), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		}
+
+		AITEST_NOT_NULL(TEXT("The editor exists"), GEditor);
+		const FScopedTestTransactionBuffer Transactions;
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree.EditorData);
+		AITEST_NOT_NULL(TEXT("The tree has editor data"), EditorData);
+		UStateTreeState& Root = EditorData->AddSubTree(FName("Root"));
+		UStateTreeState& Idle = Root.AddChildState(FName("Idle"));
+		UStateTreeState& Combat = Root.AddChildState(FName("Combat"));
+		UStateTreeState& Unselectable = Root.AddChildState(FName("Unselectable"));
+		Unselectable.SelectionBehavior = EStateTreeStateSelectionBehavior::None;
+		const FGameplayTag EventTag = GetTestTag1();
+		const UScriptStruct* Payload = FTestTask_PrintValueInstanceData::StaticStruct();
+		const FGuid UnknownID = FGuid::NewGuid();
+		const FString Unknown = UnknownID.ToString();
+		const FString TreeName = FString::Printf(TEXT("State Tree '%s'"), *StateTree.GetName());
+		const FGuid Edited = Idle.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded).ID;
+		const FGuid Completed = Idle.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Combat).ID;
+		const FGuid GoesNowhere = Idle.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::None).ID;
+
+		// Looked up on each use: an edit may reallocate the transitions. A missing transition fails the test instead of crashing it.
+		const auto Get = [this, &Idle](const FGuid& ID) -> const FStateTreeTransition&
+			{
+				static const FStateTreeTransition Missing;
+				const FStateTreeTransition* Transition = Idle.GetTransitionByID(ID);
+				if (Transition == nullptr)
+				{
+					GetTestRunner().AddError(FString::Printf(TEXT("No transition with ID '%s' on state 'Idle'."), *ID.ToString()));
+					return Missing;
+				}
+				return *Transition;
+			};
+		/** Calls Set from script. @return true if it raised exactly Message and changed no transition. */
+		const auto RaisesAndKeeps = [&Idle](TFunction<void()>&& Set, const FString& Message)
+			{
+				const FString Before = Private::DescribeTransitions(Idle.Transitions);
+				return Raises([&Set]() { Set(); return false; }, Message) && Private::DescribeTransitions(Idle.Transitions) == Before;
+			};
+		/** Calls Set from script. @return true if it raised nothing and Check then holds. */
+		const auto Sets = [](TFunction<void()>&& Set, TFunction<bool()>&& Check)
+			{
+				return Succeeds([&Set, &Check]() { Set(); return Check(); });
+			};
+
+		// Reading
+		AITEST_TRUE(TEXT("A transition is read by its ID"), Succeeds([&Idle, Edited]()
+			{
+				const FStateTreeTransition Copy = Idle.K2_GetTransition(Edited);
+				return Copy.ID == Edited && Copy.Trigger == EStateTreeTransitionTrigger::OnTick && Copy.State.LinkType == EStateTreeTransitionType::Succeeded;
+			}));
+		AITEST_TRUE(TEXT("Reading an unknown transition raises"), Raises([&Idle, UnknownID]() { return Idle.K2_GetTransition(UnknownID).ID.IsValid(); },
+			FString::Printf(TEXT("No transition with ID '%s' in state 'Root/Idle'."), *Unknown)));
+
+		// Trigger and required event
+		AITEST_TRUE(TEXT("The trigger is set to On Event with a tag"), Sets([&Idle, Edited, EventTag]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnEvent, EventTag, nullptr); },
+			[&Get, Edited, EventTag]()
+			{
+				const FStateTreeEventDesc& Event = Get(Edited).RequiredEvent;
+				return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnEvent && Event.Tag == EventTag && Event.PayloadStruct == nullptr;
+			}));
+		AITEST_TRUE(TEXT("The required event is set to a payload struct alone"), Sets([&Idle, Edited, Payload]() { Idle.K2_SetTransitionRequiredEvent(Edited, FGameplayTag(), Payload, false); },
+			[&Get, Edited, Payload]()
+			{
+				const FStateTreeEventDesc& Event = Get(Edited).RequiredEvent;
+				return !Event.Tag.IsValid() && Event.PayloadStruct == Payload && !Event.bConsumeEventOnSelect;
+			}));
+		AITEST_TRUE(TEXT("A required event with neither a tag nor a payload struct raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionRequiredEvent(Edited, FGameplayTag(), nullptr, true); },
+			TEXT("Pass the event tag or the payload struct of the On Event transition in state 'Root/Idle'; got neither.")));
+		AITEST_TRUE(TEXT("Another trigger keeps the required event, as the details panel does when it hides it"),
+			Sets([&Idle, Edited]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, FGameplayTag(), nullptr); },
+			[&Get, Edited, Payload]() { return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnTick && Get(Edited).RequiredEvent.PayloadStruct == Payload; }));
+		AITEST_TRUE(TEXT("A required event on another trigger raises"), RaisesAndKeeps([&Idle, Edited, EventTag]() { Idle.K2_SetTransitionRequiredEvent(Edited, EventTag, nullptr, true); },
+			TEXT("Only an On Event transition takes a required event; this transition in state 'Root/Idle' is on 'EStateTreeTransitionTrigger::OnTick'.")));
+		AITEST_TRUE(TEXT("On Event is set with a payload struct and no tag"),
+			Sets([&Idle, Edited, EventTag]()
+			{
+				// The first call clears the hidden payload struct and leaves a tag, so the last call alone must clear the tag and set the struct.
+				Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnEvent, EventTag, nullptr);
+				Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, FGameplayTag(), nullptr);
+				Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), FTestTask_PrintValueInstanceData::StaticStruct());
+			},
+			[&Get, Edited, Payload]()
+			{
+				const FStateTreeEventDesc& Event = Get(Edited).RequiredEvent;
+				return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnEvent && !Event.Tag.IsValid() && Event.PayloadStruct == Payload;
+			}));
+		AITEST_TRUE(TEXT("The trigger is set back to On Tick"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, FGameplayTag(), nullptr); },
+			[&Get, Edited]() { return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnTick; }));
+		AITEST_TRUE(TEXT("The hidden None trigger raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::None, FGameplayTag(), nullptr); },
+			TEXT("'EStateTreeTransitionTrigger::None' is not a transition trigger.")));
+		AITEST_TRUE(TEXT("An event tag on another trigger raises"), RaisesAndKeeps([&Idle, Edited, EventTag]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, EventTag, nullptr); },
+			FString::Printf(TEXT("Only an On Event transition takes an event tag; got 'EStateTreeTransitionTrigger::OnTick' with tag '%s'."), *EventTag.ToString())));
+		AITEST_TRUE(TEXT("On Event without a tag or a payload struct raises"), RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionTrigger(Completed, EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), nullptr); },
+			TEXT("Pass the event tag or the payload struct of the On Event transition in state 'Root/Idle'; got neither.")));
+		AITEST_TRUE(TEXT("A payload struct on another trigger raises"), RaisesAndKeeps([&Idle, Edited, Payload]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, FGameplayTag(), Payload); },
+			FString::Printf(TEXT("Only an On Event transition takes an event payload struct; got 'EStateTreeTransitionTrigger::OnTick' with struct '%s'."), *Payload->GetName())));
+		AITEST_TRUE(TEXT("A completion trigger on a transition of type None raises"), RaisesAndKeeps([&Idle, GoesNowhere]() { Idle.K2_SetTransitionTrigger(GoesNowhere, EStateTreeTransitionTrigger::OnStateCompleted, FGameplayTag(), nullptr); },
+			TEXT("A transition on 'EStateTreeTransitionTrigger::OnStateCompleted' must go somewhere; type 'EStateTreeTransitionType::None' is only for the other triggers.")));
+
+		// Delay
+		AITEST_TRUE(TEXT("The delay is set"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionDelay(Edited, true, 1.5f, 0.5f); },
+			[&Get, Edited]() { return Get(Edited).bDelayTransition && Get(Edited).DelayDuration == 1.5f && Get(Edited).DelayRandomVariance == 0.5f; }));
+		AITEST_TRUE(TEXT("A delay on a completion trigger raises"), RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionDelay(Completed, true, 1.0f, 0.0f); },
+			TEXT("A transition on 'EStateTreeTransitionTrigger::OnStateCompleted' has no delay; set it on a transition with another trigger in state 'Root/Idle'.")));
+		AITEST_TRUE(TEXT("A negative duration raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionDelay(Edited, true, -1.0f, 0.0f); },
+			TEXT("The transition delay's duration must be 0 to 25 seconds; got -1.")));
+		AITEST_TRUE(TEXT("A random variance past the details panel's range raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionDelay(Edited, true, 1.0f, 30.0f); },
+			TEXT("The transition delay's random variance must be 0 to 25 seconds; got 30.")));
+		AITEST_TRUE(TEXT("A completion trigger turns the delay off, as in the details panel"),
+			Sets([&Idle, Edited]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnStateSucceeded, FGameplayTag(), nullptr); },
+			[&Get, Edited]() { return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnStateSucceeded && !Get(Edited).bDelayTransition; }));
+		AITEST_TRUE(TEXT("The trigger is set back to On Tick again"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionTrigger(Edited, EStateTreeTransitionTrigger::OnTick, FGameplayTag(), nullptr); },
+			[&Get, Edited]() { return Get(Edited).Trigger == EStateTreeTransitionTrigger::OnTick; }));
+
+		// Priority
+		AITEST_TRUE(TEXT("The priority is set"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionPriority(Edited, EStateTreeTransitionPriority::High); },
+			[&Get, Edited]() { return Get(Edited).Priority == EStateTreeTransitionPriority::High; }));
+		AITEST_TRUE(TEXT("The hidden priority None raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionPriority(Edited, EStateTreeTransitionPriority::None); },
+			TEXT("'EStateTreeTransitionPriority::None' is not a transition priority.")));
+		AITEST_TRUE(TEXT("A priority on a completion trigger raises"), RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionPriority(Completed, EStateTreeTransitionPriority::High); },
+			TEXT("A transition on 'EStateTreeTransitionTrigger::OnStateCompleted' has no priority; set it on a transition with another trigger in state 'Root/Idle'.")));
+
+		// Target
+		AITEST_TRUE(TEXT("The target is set to a state"), Sets([&Idle, Edited, &Combat]() { Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::GotoState, &Combat); },
+			[&Get, Edited, &Combat]()
+			{
+				const FStateTreeStateLink& Link = Get(Edited).State;
+				return Link.LinkType == EStateTreeTransitionType::GotoState && Link.ID == Combat.ID && Link.Name == Combat.Name;
+			}));
+		AITEST_TRUE(TEXT("The target is set to a type without a state"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::Succeeded, nullptr); },
+			[&Get, Edited]() { return Get(Edited).State.LinkType == EStateTreeTransitionType::Succeeded && !Get(Edited).State.ID.IsValid(); }));
+		AITEST_TRUE(TEXT("A Go To State without a target raises"), RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::GotoState, nullptr); },
+			TEXT("Pass the target state of the Go To State transition on state 'Root/Idle'; got None.")));
+		AITEST_TRUE(TEXT("A target on a type that takes none raises"), RaisesAndKeeps([&Idle, Edited, &Combat]() { Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::Succeeded, &Combat); },
+			TEXT("Only a Go To State transition takes a target state; got 'EStateTreeTransitionType::Succeeded' with state 'Root/Combat'.")));
+		AITEST_TRUE(TEXT("A target that cannot be selected raises"), RaisesAndKeeps([&Idle, Edited, &Unselectable]() { Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::GotoState, &Unselectable); },
+			TEXT("State 'Root/Unselectable' cannot be selected (its selection behavior is None), so a transition cannot go to it.")));
+		AITEST_TRUE(TEXT("Type None on a completion trigger raises"), RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionTarget(Completed, EStateTreeTransitionType::None, nullptr); },
+			TEXT("A transition on 'EStateTreeTransitionTrigger::OnStateCompleted' must go somewhere; type 'EStateTreeTransitionType::None' is only for the other triggers.")));
+
+		// Reactivation, which the default editor schema hides
+		AITEST_TRUE(TEXT("Reactivation raises when the editor schema does not allow it"),
+			RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionReactivateTargetState(Edited, EStateTreeTransitionChangeTypeRules::ForceChanged); },
+			FString::Printf(TEXT("The editor schema of %s does not allow transitions to set target-state reactivation."), *TreeName)));
+		EditorData->EditorSchema = NewObject<UStateTreeTestReactivationEditorSchema>(EditorData);
+		// As in the details panel, only for a target the state is nested in.
+		AITEST_TRUE(TEXT("Reactivation on a transition without a target state raises"),
+			RaisesAndKeeps([&Idle, Edited]() { Idle.K2_SetTransitionReactivateTargetState(Edited, EStateTreeTransitionChangeTypeRules::ForceChanged); },
+			TEXT("Target-state reactivation applies only to a transition to state 'Root/Idle' or to a state it is nested in; this transition goes to 'EStateTreeTransitionType::Succeeded'.")));
+		AITEST_TRUE(TEXT("Reactivation on a transition to a sibling state raises"),
+			RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionReactivateTargetState(Completed, EStateTreeTransitionChangeTypeRules::ForceChanged); },
+			TEXT("Target-state reactivation applies only to a transition to state 'Root/Idle' or to a state it is nested in; this transition goes to state 'Root/Combat'.")));
+		const FGuid ToParent = Idle.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root).ID;
+		AITEST_TRUE(TEXT("Reactivation is set on a transition to a parent state"),
+			Sets([&Idle, ToParent]() { Idle.K2_SetTransitionReactivateTargetState(ToParent, EStateTreeTransitionChangeTypeRules::ForceChanged); },
+			[&Get, ToParent]() { return Get(ToParent).ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceChanged; }));
+		const FGuid ToSelf = Idle.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Idle).ID;
+		AITEST_TRUE(TEXT("Reactivation is set on a transition to the state itself"),
+			Sets([&Idle, ToSelf]() { Idle.K2_SetTransitionReactivateTargetState(ToSelf, EStateTreeTransitionChangeTypeRules::ForceSustained); },
+			[&Get, ToSelf]() { return Get(ToSelf).ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceSustained; }));
+
+		// A state in a subtree is nested in the states that link to the subtree.
+		UStateTreeState& SubTree = EditorData->AddSubTree(FName("Sub"));
+		SubTree.Type = EStateTreeStateType::Subtree;
+		UStateTreeState& InSubTree = SubTree.AddChildState(FName("InSub"));
+		UStateTreeState& Link = Combat.AddChildState(FName("Link"), EStateTreeStateType::Linked);
+		Link.SetLinkedState(SubTree.GetLinkToState());
+		const FGuid ToLinkParent = InSubTree.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Combat).ID;
+		AITEST_TRUE(TEXT("Reactivation is set on a transition to the parent of a state that links to the subtree"), Succeeds([&InSubTree, ToLinkParent]()
+			{
+				InSubTree.K2_SetTransitionReactivateTargetState(ToLinkParent, EStateTreeTransitionChangeTypeRules::ForceChanged);
+				const FStateTreeTransition* Transition = InSubTree.GetTransitionByID(ToLinkParent);
+				return Transition && Transition->ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceChanged;
+			}));
+
+		// A tree validation has not yet given an editor schema follows the editor schema its schema registers, which validation would create.
+		{
+			UStateTree& UnvalidatedTree = NewStateTree();
+			UStateTreeEditorData* UnvalidatedData = Cast<UStateTreeEditorData>(UnvalidatedTree.EditorData);
+			AITEST_NOT_NULL(TEXT("The unvalidated tree has editor data"), UnvalidatedData);
+			UnvalidatedData->Schema = NewObject<UStateTreeTestSchema2>(UnvalidatedData);
+			AITEST_NULL(TEXT("The unvalidated tree has no editor schema"), UnvalidatedData->EditorSchema.Get());
+			UStateTreeState& UnvalidatedRoot = UnvalidatedData->AddSubTree(FName("Root"));
+			const FGuid ToItself = UnvalidatedRoot.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &UnvalidatedRoot).ID;
+			FStateTreeEditorModule::GetModule().RegisterEditorSchemaClass(UStateTreeTestSchema2::StaticClass(), UStateTreeTestReactivationEditorSchema::StaticClass());
+			ON_SCOPE_EXIT
+			{
+				FStateTreeEditorModule::GetModule().UnregisterEditorSchemaClass(UStateTreeTestSchema2::StaticClass());
+			};
+			AITEST_TRUE(TEXT("Reactivation is set when the registered editor schema allows it"), Succeeds([&UnvalidatedRoot, ToItself]()
+				{
+					UnvalidatedRoot.K2_SetTransitionReactivateTargetState(ToItself, EStateTreeTransitionChangeTypeRules::ForceChanged);
+					const FStateTreeTransition* Transition = UnvalidatedRoot.GetTransitionByID(ToItself);
+					return Transition && Transition->ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceChanged;
+				}));
+			// An editor schema of another class than the schema registers is converted by validation, so the registered class decides.
+			UnvalidatedData->EditorSchema = NewObject<UStateTreeEditorSchema>(UnvalidatedData);
+			AITEST_TRUE(TEXT("Reactivation follows the registered editor schema over an editor schema of another class"), Succeeds([&UnvalidatedRoot, ToItself]()
+				{
+					UnvalidatedRoot.K2_SetTransitionReactivateTargetState(ToItself, EStateTreeTransitionChangeTypeRules::ForceSustained);
+					const FStateTreeTransition* Transition = UnvalidatedRoot.GetTransitionByID(ToItself);
+					return Transition && Transition->ReactivateTargetState == EStateTreeTransitionChangeTypeRules::ForceSustained;
+				}));
+		}
+
+		// The nested-state visit cannot follow a linked state that links to nothing, so the setting is refused rather than ensuring.
+		UStateTreeState& Unlinked = Combat.AddChildState(FName("Unlinked"), EStateTreeStateType::Linked);
+		AITEST_TRUE(TEXT("Reactivation raises while the tree has a linked state that links to nothing"),
+			RaisesAndKeeps([&Idle, ToParent]() { Idle.K2_SetTransitionReactivateTargetState(ToParent, EStateTreeTransitionChangeTypeRules::Default); },
+			FString::Printf(TEXT("Linked state 'Root/Combat/Unlinked' links to no state in %s; link it or change its type before setting target-state reactivation."), *TreeName)));
+		AITEST_TRUE(TEXT("The unlinked state is removed"), Combat.K2_RemoveChildState(&Unlinked));
+
+		// Setting the value a transition already has changes nothing: no transaction, no notification of a change.
+		const int32 TransactionsBefore = GEditor->Trans->GetQueueLength();
+		const FString TransitionsBefore = Private::DescribeTransitions(Idle.Transitions);
+		AITEST_TRUE(TEXT("Setting the current priority succeeds"), Succeeds([&Idle, Edited]()
+			{
+				Idle.K2_SetTransitionPriority(Edited, EStateTreeTransitionPriority::High);
+				return true;
+			}));
+		AITEST_TRUE(TEXT("Setting the current target succeeds"), Succeeds([&Idle, Edited]()
+			{
+				Idle.K2_SetTransitionTarget(Edited, EStateTreeTransitionType::Succeeded, nullptr);
+				return true;
+			}));
+		AITEST_EQUAL(TEXT("Setting current values opens no transaction"), GEditor->Trans->GetQueueLength(), TransactionsBefore);
+		AITEST_EQUAL(TEXT("Setting current values changes no transition"), Private::DescribeTransitions(Idle.Transitions), TransitionsBefore);
+		AITEST_TRUE(TEXT("A refused value raises even when it is the current one"),
+			RaisesAndKeeps([&Idle, Completed]() { Idle.K2_SetTransitionPriority(Completed, EStateTreeTransitionPriority::Normal); },
+			TEXT("A transition on 'EStateTreeTransitionTrigger::OnStateCompleted' has no priority; set it on a transition with another trigger in state 'Root/Idle'.")));
+		AITEST_TRUE(TEXT("Setting a new value opens a transaction"), Succeeds([&Idle, Edited]()
+			{
+				Idle.K2_SetTransitionPriority(Edited, EStateTreeTransitionPriority::Low);
+				return true;
+			}));
+		AITEST_EQUAL(TEXT("The new value is in one transaction"), GEditor->Trans->GetQueueLength(), TransactionsBefore + 1);
+
+		// Enabling
+		AITEST_TRUE(TEXT("The transition is disabled"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionEnabled(Edited, false); }, [&Get, Edited]() { return !Get(Edited).bTransitionEnabled; }));
+		AITEST_TRUE(TEXT("The transition is enabled again"), Sets([&Idle, Edited]() { Idle.K2_SetTransitionEnabled(Edited, true); }, [&Get, Edited]() { return Get(Edited).bTransitionEnabled; }));
+		AITEST_TRUE(TEXT("Setting a transition that does not exist raises"), RaisesAndKeeps([&Idle, UnknownID]() { Idle.K2_SetTransitionEnabled(UnknownID, false); },
+			FString::Printf(TEXT("No transition with ID '%s' in state 'Root/Idle'."), *Unknown)));
+
+		// C++ callers outside a script frame get no change and no error.
+		const FString BeforeCpp = Private::DescribeTransitions(Idle.Transitions);
+		AITEST_TRUE(TEXT("A refused setting from C++"), FailsSilentlyFromCpp([&Idle, Completed]() { Idle.K2_SetTransitionPriority(Completed, EStateTreeTransitionPriority::High); return false; }));
+		AITEST_TRUE(TEXT("An unknown transition from C++"), FailsSilentlyFromCpp([&Idle, UnknownID]() { return Idle.K2_GetTransition(UnknownID).ID.IsValid(); }));
+		AITEST_EQUAL(TEXT("Nothing was changed from C++"), Private::DescribeTransitions(Idle.Transitions), BeforeCpp);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST_WITH_FLAGS(FStateTreeTest_K2Scripting_TransitionSettings, "System.StateTree.K2Scripting.TransitionSettings",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 struct FStateTreeTest_K2Scripting_UndoRedo : FStateTreeTestBase
@@ -676,6 +964,37 @@ struct FStateTreeTest_K2Scripting_UndoRedo : FStateTreeTestBase
 		AITEST_NOT_NULL(TEXT("Redo brings the transition back"), Root.GetTransitionByID(AddedTransition));
 		const FGuid SecondTransition = Root.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded).ID;
 		AITEST_TRUE(TEXT("Move transition"), UndoesAndRedoes(TEXT("Move transition"), *EditorData, [&Root, SecondTransition]() { Root.K2_MoveTransition(SecondTransition, 0); }));
+		const FGameplayTag EventTag = GetTestTag1();
+		AITEST_TRUE(TEXT("Set transition trigger"), UndoesAndRedoes(TEXT("Set transition trigger"), *EditorData, [&Root, SecondTransition, EventTag]()
+			{
+				Root.K2_SetTransitionTrigger(SecondTransition, EStateTreeTransitionTrigger::OnEvent, EventTag, nullptr);
+			}));
+		AITEST_TRUE(TEXT("Set transition required event"), UndoesAndRedoes(TEXT("Set transition required event"), *EditorData, [&Root, SecondTransition, EventTag]()
+			{
+				Root.K2_SetTransitionRequiredEvent(SecondTransition, EventTag, FTestTask_PrintValueInstanceData::StaticStruct(), false);
+			}));
+		// To the state itself: Root has no parents, so only such a transition can set reactivation, below.
+		AITEST_TRUE(TEXT("Set transition target"), UndoesAndRedoes(TEXT("Set transition target"), *EditorData, [&Root, SecondTransition]()
+			{
+				Root.K2_SetTransitionTarget(SecondTransition, EStateTreeTransitionType::GotoState, &Root);
+			}));
+		AITEST_TRUE(TEXT("Set transition priority"), UndoesAndRedoes(TEXT("Set transition priority"), *EditorData, [&Root, SecondTransition]()
+			{
+				Root.K2_SetTransitionPriority(SecondTransition, EStateTreeTransitionPriority::Critical);
+			}));
+		AITEST_TRUE(TEXT("Set transition delay"), UndoesAndRedoes(TEXT("Set transition delay"), *EditorData, [&Root, SecondTransition]()
+			{
+				Root.K2_SetTransitionDelay(SecondTransition, true, 2.0f, 1.0f);
+			}));
+		EditorData->EditorSchema = NewObject<UStateTreeTestReactivationEditorSchema>(EditorData);
+		AITEST_TRUE(TEXT("Set transition reactivation"), UndoesAndRedoes(TEXT("Set transition reactivation"), *EditorData, [&Root, SecondTransition]()
+			{
+				Root.K2_SetTransitionReactivateTargetState(SecondTransition, EStateTreeTransitionChangeTypeRules::ForceSustained);
+			}));
+		AITEST_TRUE(TEXT("Set transition enabled"), UndoesAndRedoes(TEXT("Set transition enabled"), *EditorData, [&Root, SecondTransition]()
+			{
+				Root.K2_SetTransitionEnabled(SecondTransition, false);
+			}));
 		FGuid TransitionCondition;
 		AITEST_TRUE(TEXT("Add transition condition"), UndoesAndRedoes(TEXT("Add transition condition"), *EditorData, [&Root, AddedTransition, &TransitionCondition]()
 			{
