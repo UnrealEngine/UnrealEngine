@@ -241,7 +241,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CallReimport(Wave, SourceFile);
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	void DeleteCreatedWavesAndFiles()
@@ -285,7 +285,7 @@ BEGIN_DEFINE_SPEC(
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		FString Raised;
 		TestNull(TEXT("Imported wave"), CallImport(File, AssetName, Template, Raised));
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	void SetParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
@@ -297,7 +297,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CallAndCaptureErrors(Submix, NewParent);
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	AudioAssetEditorSubsystemSpecPrivate::FSpecEndpointFactory SpecEndpointFactory;
@@ -319,7 +319,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CallSetEndpointType(Submix, EndpointType);
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 		return Raised;
 	}
 
@@ -687,7 +687,7 @@ void FAudioAssetEditorSubsystemSpec::Define()
 			{
 				UE::Audio::EditorScripting::SaveDefaultConfig(TEXT("SaveAudioSettings"), *GetMutableDefault<UAudioSettings>(), ConfigFile);
 			});
-			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+			TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 			TestFalse(TEXT("Config file written"), FPaths::FileExists(ConfigFile));
 		});
 	});

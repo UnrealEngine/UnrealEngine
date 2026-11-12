@@ -55,7 +55,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CaptureErrors(MoveTemp(Call));
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	// Reads audio-thread state, so only call it where audio has no thread of its own, as in the editor.
