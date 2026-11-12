@@ -865,11 +865,7 @@ namespace
 	{
 		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
 		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
-#if PLATFORM_WASM
-		Info.mode = WGPUCallbackMode_AllowSpontaneous;
-#else
-		Info.mode = WGPUCallbackMode_AllowProcessEvents;
-#endif
+		Info.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Info.userdata1 = new FCreationScope{ Key, Kind, What, MoveTemp(Sync) };
 		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
 		{
@@ -1382,11 +1378,7 @@ namespace UE::WebGPU
 				}
 				GWebGPUExecutor.BeginAsync();
 				WGPUCreateRenderPipelineAsyncCallbackInfo Callback = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-		#if PLATFORM_WASM
-				Callback.mode = WGPUCallbackMode_AllowSpontaneous;
-		#else
-				Callback.mode = WGPUCallbackMode_AllowProcessEvents;
-		#endif
+				Callback.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 				Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
 				Callback.userdata2 = bPrewarmSlot ? reinterpret_cast<void*>(uintptr_t(1)) : nullptr;
 				Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPURenderPipeline Pipeline, WGPUStringView Message, void* User1, void* User2)
@@ -1830,11 +1822,7 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		PrewarmStarted();   // r.WebGPU.PrewarmMaxInFlight
 		GWebGPUExecutor.BeginAsync();
 		WGPUCreateComputePipelineAsyncCallbackInfo Callback = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-#if PLATFORM_WASM
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
-#else
-		Callback.mode = WGPUCallbackMode_AllowProcessEvents;
-#endif
+		Callback.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
 		Callback.userdata2 = new FString(ANSI_TO_TCHAR(*CS->EntryPoint));   // for the failed-pipeline line
 		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void* User2)

@@ -11,8 +11,8 @@ namespace UE::WebGPU
 
 	namespace
 	{
-		// Submit-to-callback latency, executor only
-		// Atomic: on Dawn native the callback can fire on another thread
+		// Submit-to-callback latency: the callback runs on the executor (WebGPUExecutorCallbackMode); atomic, as the report reads
+		// them at frame end
 		std::atomic<uint64> DoneCount{0}, DoneSumUs{0}, DoneMaxUs{0};
 		uint32 LastReportFrame = 0;
 		bool bStarted = false;
@@ -157,8 +157,10 @@ namespace UE::WebGPU
 		{
 			return;
 		}
+		// native Dawn delivers it only while the executor pumps events: this async count keeps it pumping until it ran
+		GWebGPUExecutor.BeginAsync();
 		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = new double(FPlatformTime::Seconds());
 		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
 		{
@@ -169,6 +171,7 @@ namespace UE::WebGPU
 			DoneSumUs.fetch_add(Us);
 			uint64 Max = DoneMaxUs.load();
 			while (Us > Max && !DoneMaxUs.compare_exchange_weak(Max, Us)) {}
+			GWebGPUExecutor.EndAsync();
 		};
 		wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
 	}

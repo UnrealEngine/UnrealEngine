@@ -20,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Async/Async.h"
 #include "WebGPUShaderCode.h"
 #include "WebGPURHI.h"
 #include "WebGPUPrivate.h"   // T15 and the Dawn probe: the RHI's executor and device
@@ -38,6 +39,100 @@ namespace
 	constexpr int32 TestSize = 256;
 	int32 GFailures = 0;
 	FString GFirstFailure;
+	std::atomic<const TCHAR*> GCurrentTest { TEXT("startup") };   // the test running, named by the run watchdog
+
+	/**
+	 * -WebGPUHelloTimeout=<s>: the run watchdog's limit, 1 to 3600 s (default 180). A value of 0 or less, or one that is not
+	 * a number, keeps the default and is warned about; a larger one is capped. The value used is logged at start-up
+	 */
+	uint64 RunWatchdogMillis()
+	{
+		constexpr int64 DefaultSeconds = 180, MaxSeconds = 3600;
+		int64 Seconds = DefaultSeconds;
+		FString Given;
+		FString Note;
+		if (FParse::Value(FCommandLine::Get(), TEXT("WebGPUHelloTimeout="), Given))
+		{
+			const int64 Asked = Given.IsNumeric() ? FCString::Atoi64(*Given) : 0;
+			if (Asked <= 0)
+			{
+				Note = FString::Printf(TEXT(" (-WebGPUHelloTimeout=%s ignored: it must be 1 to %lld s)"), *Given, (long long)MaxSeconds);
+			}
+			else if (Asked > MaxSeconds)
+			{
+				Seconds = MaxSeconds;
+				Note = FString::Printf(TEXT(" (-WebGPUHelloTimeout=%s capped at %lld s)"), *Given, (long long)MaxSeconds);
+			}
+			else
+			{
+				Seconds = Asked;
+			}
+		}
+		const FString Line = FString::Printf(TEXT("WEBGPUHELLO run watchdog %lld s%s"), (long long)Seconds, *Note);
+		FPlatformMisc::LocalPrint(*Line);
+		if (Note.IsEmpty())
+		{
+			UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+		}
+		else
+		{
+			UE_LOGF(LogWebGPUHello, Warning, "%ls", *Line);
+		}
+		return uint64(Seconds) * 1000u;
+	}
+
+	/**
+	 * The run watchdog (with threads only: without them it cannot run beside the tests): when the tests have not finished
+	 * within -WebGPUHelloTimeout, the test that is running is reported as failed ("timed out", through the log too) and the
+	 * program exits with 1, so a hang reads as a named failure. On the web the exit is proxied to the browser main thread: if
+	 * that thread is the one that hangs, the lines are printed and the harness's own timeout ends the run
+	 */
+	struct FRunWatchdog
+	{
+		FEvent* Done = nullptr;
+		TFuture<void> Thread;
+		void Start()
+		{
+			if (!FPlatformProcess::SupportsMultithreading())
+			{
+				// no watchdog without threads: say so, and do not report a limit that nothing applies
+				FPlatformMisc::LocalPrint(TEXT("WEBGPUHELLO run watchdog off (no threads)"));
+				UE_LOGF(LogWebGPUHello, Display, "WEBGPUHELLO run watchdog off (no threads)");
+				return;
+			}
+			const uint64 Millis = RunWatchdogMillis();
+			Done = FPlatformProcess::GetSynchEventFromPool(true);
+			Thread = Async(EAsyncExecution::Thread, [this, Millis]()
+			{
+				if (!Done->Wait(uint32(Millis)))   // at most 3,600,000 ms: below MAX_uint32, which FEvent reads as no limit
+				{
+					const FString Line = FString::Printf(TEXT("WEBGPUHELLO test-fail %s timed out after %llu s"), GCurrentTest.load(), (unsigned long long)(Millis / 1000u));
+					const FString Result = FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), GCurrentTest.load());
+					FPlatformMisc::LocalPrint(*Line);
+					FPlatformMisc::LocalPrint(*Result);
+					UE_LOGF(LogWebGPUHello, Error, "%ls", *Line);
+					UE_LOGF(LogWebGPUHello, Error, "%ls", *Result);
+					GLog->Flush();
+					fflush(stdout);
+#if PLATFORM_WASM
+					FWasmStartup::ExitProcess(1);
+#else
+					FPlatformMisc::RequestExitWithStatus(true, 1, TEXT("WebGPUHello timed out"));
+#endif
+				}
+			});
+		}
+		void Stop()
+		{
+			if (Done)
+			{
+				Done->Trigger();
+				Thread.Wait();
+				FPlatformProcess::ReturnSynchEventToPool(Done);
+				Done = nullptr;
+			}
+		}
+	};
 
 	void Report(const TCHAR* Name, bool bPassed, const FString& Detail)
 	{
@@ -1089,6 +1184,983 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		Report(TEXT("T19-twin-coherence"), bAll, Detail.TrimStart());
 	}
 
+	// T18: the readback hand-over (FWebGPUReadbackLanding, WebGPUReadback.cpp) of staging buffers and CPU-readback textures.
+	// A map lands while a reader holds the previous result, after a newer one, or fails; a reader locks twice; a lock waits
+	// past its deadline. Each leg checks one rule of the hand-over
+
+	uint32 T18Word(uint32 Index, uint32 Salt) { return (Index + 1) * 0x9E3779B1u ^ Salt; }
+
+	FBufferRHIRef T18Source(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, uint32 Words, uint32 Salt)
+	{
+		TResourceArray<uint32> Data;
+		Data.SetNumUninitialized(Words);
+		for (uint32 Index = 0; Index < Words; ++Index)
+		{
+			Data[Index] = T18Word(Index, Salt);
+		}
+		return RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(Name, Words)
+			.AddUsage(BUF_ShaderResource).SetInitialState(ERHIAccess::SRVCompute).SetInitActionResourceArray(&Data));
+	}
+
+	/** A Width x Height RGBA8 source texture whose every byte is Value */
+	FTextureRHIRef T18Texture(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, uint32 Width, uint32 Height, uint8 Value)
+	{
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(Name, Width, Height, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::CopySrc));
+		TArray<uint8> Texels;
+		Texels.Init(Value, Width * Height * 4);
+		RHICmdList.UpdateTexture2D(Texture, 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Width * 4, Texels.GetData());
+		return Texture;
+	}
+
+	FTextureRHIRef T18ReadbackTexture(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, uint32 Width, uint32 Height)
+	{
+		return RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(Name, Width, Height, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::CPUReadback).SetInitialState(ERHIAccess::CopyDest));
+	}
+
+	const FWebGPUReadbackLanding& T18Landing(FRHIStagingBuffer* Staging) { return static_cast<FWebGPUStagingBuffer*>(Staging)->Landing; }
+	const FWebGPUReadbackLanding& T18Landing(FRHITexture* Texture) { return *static_cast<FWebGPUTexture*>(Texture->GetTextureBaseRHI())->Readback; }
+
+	/** Waits (up to 5 s) until every copy into the destination up to Generation has resolved (landed or failed) */
+	bool T18WaitResolved(const FWebGPUReadbackLanding& Landing, uint32 Generation)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (Landing.ResolvedThrough.load() < Generation && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		return Landing.ResolvedThrough.load() >= Generation;
+	}
+
+	/** The index of the first of Words words of Data that is not Salt's pattern: -1 when none, -2 when Data is null */
+	int32 T18FirstBadWord(const void* Data, uint32 Words, uint32 Salt)
+	{
+		if (!Data)
+		{
+			return -2;
+		}
+		const uint32* Read = static_cast<const uint32*>(Data);
+		for (uint32 Index = 0; Index < Words; ++Index)
+		{
+			if (Read[Index] != T18Word(Index, Salt))
+			{
+				return int32(Index);
+			}
+		}
+		return -1;
+	}
+
+	/** The index of the first of Count bytes of Data that is not Value: -1 when none, -2 when Data is null */
+	int32 T18FirstBadByte(const void* Data, uint32 Count, uint8 Value)
+	{
+		if (!Data)
+		{
+			return -2;
+		}
+		const uint8* Read = static_cast<const uint8*>(Data);
+		for (uint32 Index = 0; Index < Count; ++Index)
+		{
+			if (Read[Index] != Value)
+			{
+				return int32(Index);
+			}
+		}
+		return -1;
+	}
+
+#if !UE_BUILD_SHIPPING
+	/** The test cvars of the hand-over (WebGPUReadback.cpp); each leg sets what it needs and clears all of them after it */
+	struct FT18CVars
+	{
+		IConsoleVariable* Delay = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.DelayMapCallback"));
+		IConsoleVariable* Until = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.HoldMapUntilReleased"));
+		IConsoleVariable* FailMap = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.FailMap"));
+		IConsoleVariable* TimeoutMs = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.LockTimeoutMs"));
+		IConsoleVariable* ReleaseBetween = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.ReleaseBetweenWaitAndRead"));
+		IConsoleVariable* AllowDoubleLock = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.AllowDoubleLock"));
+		IConsoleVariable* FailMapRead = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WebGPU.Test.FailMapRead"));
+		bool Found() const { return Delay && Until && FailMap && TimeoutMs && ReleaseBetween && AllowDoubleLock && FailMapRead; }
+		static void Set(IConsoleVariable* CVar, int32 Value) { CVar->Set(Value, ECVF_SetByCode); }
+		void Clear() const
+		{
+			for (IConsoleVariable* CVar : { Delay, Until, FailMap, TimeoutMs, ReleaseBetween, AllowDoubleLock, FailMapRead })
+			{
+				Set(CVar, 0);
+			}
+		}
+	};
+
+	/** Waits (up to 5 s) until a held hand-over has run since Before (WebGPUTestHeldMapsRun) */
+	bool T18WaitHeldRun(int32 Before)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (UE::WebGPU::WebGPUTestHeldMapsRun() <= Before && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		return UE::WebGPU::WebGPUTestHeldMapsRun() > Before;
+	}
+
+	/** Waits (up to 5 s) until a map's hand-over is held (its callback ran and r.WebGPU.Test.DelayMapCallback boxed it) */
+	bool T18WaitHeld()
+	{
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (UE::WebGPU::WebGPUTestHeldMapsWaiting() == 0 && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		return UE::WebGPU::WebGPUTestHeldMapsWaiting() > 0;
+	}
+
+	/** Waits (up to 5 s) until an unheld hand-over has run since Before (WebGPUTestHandOversRun): a map that resolved */
+	bool T18WaitHandOver(int32 Before)
+	{
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while (UE::WebGPU::WebGPUTestHandOversRun() <= Before && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		return UE::WebGPU::WebGPUTestHandOversRun() > Before;
+	}
+
+	/** Runs the held hand-overs on the executor (a held hand-over releases references, so never on this thread) */
+	void T18ReleaseHeld()
+	{
+		GWebGPUExecutor.EnqueueAndWait([]() { UE::WebGPU::WebGPUTestReleaseHeldMaps(true); });
+	}
+#endif
+
+	void T18Readbacks(FRHICommandListImmediate& RHICmdList)
+	{
+		FString Detail;
+		bool bAll = true;
+		auto Leg = [&Detail, &bAll](const TCHAR* Name, bool bOk, const FString& What)
+		{
+			Detail += FString::Printf(TEXT(" %s=%s(%s)"), Name, bOk ? TEXT("ok") : TEXT("bad"), *What);
+			bAll &= bOk;
+		};
+		constexpr uint32 SmallWords = 64, LargeWords = 16384;
+		constexpr uint32 TexWidth = 64, TexHeight = 4, TexBytes = TexWidth * TexHeight * 4;
+		FBufferRHIRef Small = T18Source(RHICmdList, TEXT("T18Small"), SmallWords, 0x1111u);
+		FBufferRHIRef Large = T18Source(RHICmdList, TEXT("T18Large"), LargeWords, 0x2222u);
+		FTextureRHIRef First = T18Texture(RHICmdList, TEXT("T18First"), TexWidth, TexHeight, 0x31);
+		FTextureRHIRef Second = T18Texture(RHICmdList, TEXT("T18Second"), TexWidth, TexHeight, 0x32);
+		auto Map = [&RHICmdList](FRHITexture* Readback) -> const uint8*
+		{
+			void* Data = nullptr;
+			int32 Width = 0, Height = 0;
+			RHICmdList.MapStagingSurface(Readback, Data, Width, Height);
+			return static_cast<const uint8*>(Data);
+		};
+
+		// hold: a lock keeps its memory, unchanged, while a larger copy into the same staging buffer lands; the next lock gets it
+		GCurrentTest = TEXT("T18Readbacks:hold");
+		{
+			FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+			RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const void* Held = RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+			RHICmdList.CopyToStagingBuffer(Large, Staging, 0, LargeWords * 4);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bLanded = T18WaitResolved(T18Landing(Staging), 2);
+			const bool bSameMemory = Held && static_cast<const uint8*>(Held) == T18Landing(Staging).Contents.GetData();
+			const int32 Bad = T18FirstBadWord(Held, SmallWords, 0x1111u);
+			RHICmdList.UnlockStagingBuffer(Staging);
+			const int32 BadNext = T18FirstBadWord(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, LargeWords * 4), LargeWords, 0x2222u);
+			RHICmdList.UnlockStagingBuffer(Staging);
+			Leg(TEXT("hold"), bLanded && bSameMemory && Bad == -1 && BadNext == -1,
+				FString::Printf(TEXT("landed=%d same_memory=%d first_bad=%d next_first_bad=%d"), bLanded, bSameMemory, Bad, BadNext));
+		}
+
+		// short_after_long: two long copies, each locked (the second lock gives the first long copy's memory back as the spare),
+		// then a short copy, whose map reads into that recycled memory. A lock past the short copy's end reads zeros there,
+		// never the long copy's old bytes, from the start and from an offset past the short copy
+		GCurrentTest = TEXT("T18Readbacks:short_after_long");
+		{
+			FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+			for (int32 Long = 0; Long < 2; ++Long)
+			{
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, LargeWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				RHICmdList.LockStagingBuffer(Staging, nullptr, 0, LargeWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+			}
+			RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bResolved = T18WaitResolved(T18Landing(Staging), 3);
+			const uint8* Whole = static_cast<const uint8*>(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, LargeWords * 4));
+			const int32 Bad = T18FirstBadWord(Whole, SmallWords, 0x1111u);
+			const int32 TailBad = T18FirstBadByte(Whole ? Whole + SmallWords * 4 : nullptr, (LargeWords - SmallWords) * 4, 0);
+			RHICmdList.UnlockStagingBuffer(Staging);
+			const int32 OffsetBad = T18FirstBadByte(RHICmdList.LockStagingBuffer(Staging, nullptr, SmallWords * 4, (LargeWords - SmallWords) * 4),
+				(LargeWords - SmallWords) * 4, 0);
+			RHICmdList.UnlockStagingBuffer(Staging);
+			Leg(TEXT("short_after_long"), bResolved && Bad == -1 && TailBad == -1 && OffsetBad == -1,
+				FString::Printf(TEXT("resolved=%d first_bad=%d tail_first_nonzero=%d offset_first_nonzero=%d"), bResolved, Bad, TailBad, OffsetBad));
+		}
+
+		// tex_short_after_long: the same for a CPU-readback texture: two whole-texture copies, each mapped, then a copy of its first
+		// row only. The map returns the extent's size, the row's texels, then zeros, never the earlier copies' texels
+		GCurrentTest = TEXT("T18Readbacks:tex_short_after_long");
+		{
+			FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+			for (int32 Long = 0; Long < 2; ++Long)
+			{
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				Map(Readback);
+				RHICmdList.UnmapStagingSurface(Readback);
+			}
+			FRHICopyTextureInfo Row;
+			Row.Size = FIntVector(TexWidth, 1, 1);
+			RHICmdList.CopyTexture(Second, Readback, Row);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bResolved = T18WaitResolved(T18Landing(Readback), 3);
+			const uint8* Texels = Map(Readback);
+			const int32 Bad = T18FirstBadByte(Texels, TexWidth * 4, 0x32);
+			const int32 TailBad = T18FirstBadByte(Texels ? Texels + TexWidth * 4 : nullptr, TexBytes - TexWidth * 4, 0);
+			RHICmdList.UnmapStagingSurface(Readback);
+			Leg(TEXT("tex_short_after_long"), bResolved && Bad == -1 && TailBad == -1,
+				FString::Printf(TEXT("resolved=%d first_bad=%d tail_first_nonzero=%d"), bResolved, Bad, TailBad));
+		}
+
+#if !UE_BUILD_SHIPPING
+		const FT18CVars CVars;
+		if (!CVars.Found())
+		{
+			Leg(TEXT("cvars"), false, TEXT("an r.WebGPU.Test cvar of the hand-over is missing"));
+		}
+		else
+		{
+			CVars.Clear();
+			// stale: the first of two copies into one staging buffer lands after the second (held until the second's hand-over
+			// ran). It must not publish: the lock returns the second copy. The leg fails if the held hand-over never ran
+			GCurrentTest = TEXT("T18Readbacks:stale");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				FT18CVars::Set(CVars.Delay, 1);
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bResolved = T18WaitResolved(T18Landing(Staging), 2);
+				const bool bHeldRan = T18WaitHeldRun(HeldBefore);
+				const int32 Bad = T18FirstBadWord(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4), SmallWords, 0x1111u);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				CVars.Clear();
+				Leg(TEXT("stale"), bResolved && bHeldRan && Bad == -1, FString::Printf(TEXT("resolved=%d held_ran=%d first_bad=%d"), bResolved, bHeldRan, Bad));
+			}
+
+			// stale_texture: the same for two copies into one CPU-readback texture, read with MapStagingSurface
+			GCurrentTest = TEXT("T18Readbacks:stale_texture");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				const int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				FT18CVars::Set(CVars.Delay, 1);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.CopyTexture(Second, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bHeldRan = T18WaitHeldRun(HeldBefore);
+				const uint8* Texels = Map(Readback);
+				const int32 Bad = T18FirstBadByte(Texels, TexBytes, 0x32);
+				RHICmdList.UnmapStagingSurface(Readback);
+				CVars.Clear();
+				Leg(TEXT("stale_texture"), bHeldRan && Bad == -1, FString::Printf(TEXT("held_ran=%d first_bad=%d"), bHeldRan, Bad));
+			}
+
+			// fail_newer: the older copy is held (released on the executor) while the newer one's map fails. The failed newer map
+			// must not make the older pending one look resolved (the count stays 0), and the lock then returns the older bytes
+			GCurrentTest = TEXT("T18Readbacks:fail_newer");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				const int32 HandOversBefore = UE::WebGPU::WebGPUTestHandOversRun();
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				FT18CVars::Set(CVars.FailMap, 2);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);   // generation 1: held
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);   // generation 2: fails
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bHeld = T18WaitHeld();
+				const bool bFailedRan = T18WaitHandOver(HandOversBefore);   // the failed newer map has resolved: a wrong count shows now
+				const uint32 ResolvedWhileHeld = T18Landing(Staging).ResolvedThrough.load();
+				FT18CVars::Set(CVars.Until, 0);
+				T18ReleaseHeld();
+				const bool bResolved = T18WaitResolved(T18Landing(Staging), 2);
+				const bool bHeldRan = T18WaitHeldRun(HeldBefore);
+				const int32 Bad = T18FirstBadWord(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4), SmallWords, 0x1111u);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				CVars.Clear();
+				Leg(TEXT("fail_newer"), bHeld && bFailedRan && ResolvedWhileHeld == 0 && bResolved && bHeldRan && Bad == -1,
+					FString::Printf(TEXT("held=%d failed_map_resolved=%d resolved_while_held=%u resolved=%d held_ran=%d first_bad=%d"), bHeld, bFailedRan,
+						ResolvedWhileHeld, bResolved, bHeldRan, Bad));
+			}
+
+			// fail_newest: two copies of distinct bytes, the second's map fails (its landing poisoned), nothing held: the lock
+			// returns the first copy's bytes promptly, never the failed map's, and logs once that the newest copy failed (a second
+			// lock logs nothing more)
+			GCurrentTest = TEXT("T18Readbacks:fail_newest");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 Newest0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				FT18CVars::Set(CVars.FailMap, 2);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const double Start = FPlatformTime::Seconds();
+				const void* Data = RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+				const int32 Bad = T18FirstBadWord(Data, SmallWords, 0x1111u);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 Newest = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed) - Newest0;
+				const int32 NewestCount = UE::WebGPU::WebGPUTestReadbackWarningCount(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				CVars.Clear();
+				Leg(TEXT("fail_newest"), Bad == -1 && Ms < 1000.0 && Newest == 1 && NewestCount == 1,
+					FString::Printf(TEXT("first_bad=%d lock_ms=%.1f newest_failed_messages=%d newest_failed_count=%d"), Bad, Ms, Newest, NewestCount));
+			}
+
+			// fail_read: two copies of distinct bytes, the second's map succeeds and its read fails (r.WebGPU.Test.FailMapRead,
+			// its landing poisoned): a failed read is a failed map. The lock returns the first copy's bytes, never the failed
+			// read's, and logs once that the newest copy failed, counting 1
+			GCurrentTest = TEXT("T18Readbacks:fail_read");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 Newest0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				FT18CVars::Set(CVars.FailMapRead, 2);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const int32 Bad = T18FirstBadWord(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4), SmallWords, 0x1111u);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 Newest = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed) - Newest0;
+				const int32 NewestCount = UE::WebGPU::WebGPUTestReadbackWarningCount(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				CVars.Clear();
+				Leg(TEXT("fail_read"), Bad == -1 && Newest == 1 && NewestCount == 1,
+					FString::Printf(TEXT("first_bad=%d newest_failed_messages=%d newest_failed_count=%d"), Bad, Newest, NewestCount));
+			}
+
+			// fail_only: one copy whose map fails: the lock returns zeros promptly (never the poisoned landing, never a hang), and
+			// the all-failed message is logged once for the buffer
+			GCurrentTest = TEXT("T18Readbacks:fail_only");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 Empty0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed);
+				FT18CVars::Set(CVars.FailMap, 1);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const double Start = FPlatformTime::Seconds();
+				const int32 Bad = T18FirstBadByte(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4), SmallWords * 4, 0);
+				const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+				RHICmdList.UnlockStagingBuffer(Staging);
+				RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 Empty = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed) - Empty0;
+				CVars.Clear();
+				Leg(TEXT("fail_only"), Bad == -1 && Ms < 1000.0 && Empty == 1, FString::Printf(TEXT("first_bad=%d lock_ms=%.1f all_failed_messages=%d"), Bad, Ms, Empty));
+			}
+
+			// timeout_msg and tex_timeout_msg: the only copy is held and fails; the read waits 50 ms and gives up with it
+			// unresolved, and the held map resolves right after the read's snapshot (r.WebGPU.Test.ReleaseBetweenWaitAndRead).
+			// The read reports its snapshot: "timed out", not "all failed", and returns zeros. A later read, every copy now
+			// resolved and none landed, logs the all-failed message (its own once-flag), and a third read logs nothing more
+			auto TimeoutLeg = [&CVars](const TCHAR* Name, TFunctionRef<void()> Issue, TFunctionRef<const uint8*()> Read, TFunctionRef<void()> Done,
+				const FWebGPUReadbackLanding& Landing, uint32 Bytes, TFunction<void(const TCHAR*, bool, const FString&)> Out)
+			{
+				const int32 Timeout0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::Timeout), Empty0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed);
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				FT18CVars::Set(CVars.FailMap, 1);
+				Issue();
+				const bool bHeld = T18WaitHeld();
+				FT18CVars::Set(CVars.TimeoutMs, 50);
+				FT18CVars::Set(CVars.ReleaseBetween, 1);
+				const int32 Bad = T18FirstBadByte(Read(), Bytes, 0);
+				Done();
+				FT18CVars::Set(CVars.ReleaseBetween, 0);
+				FT18CVars::Set(CVars.TimeoutMs, 0);
+				const int32 Timeout1 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::Timeout) - Timeout0, Empty1 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed) - Empty0;
+				const bool bResolved = T18WaitResolved(Landing, 1);
+				const int32 BadLater = T18FirstBadByte(Read(), Bytes, 0);
+				Done();
+				Read();
+				Done();
+				const int32 Timeout2 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::Timeout) - Timeout0, Empty2 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed) - Empty0;
+				CVars.Clear();
+				Out(Name, bHeld && Bad == -1 && Timeout1 == 1 && Empty1 == 0 && bResolved && BadLater == -1 && Timeout2 == 1 && Empty2 == 1,
+					FString::Printf(TEXT("held=%d first_bad=%d timeout_messages=%d all_failed_messages=%d resolved=%d later_first_bad=%d then_timeout=%d then_all_failed=%d"),
+						bHeld, Bad, Timeout1, Empty1, bResolved, BadLater, Timeout2, Empty2));
+			};
+			// timeout_early: generation 1 held, generation 2 lands first (resolved early); the lock waits 50 ms and gives up. Its
+			// message counts 1 copy unresolved, not 2 (the early one is resolved)
+			GCurrentTest = TEXT("T18Readbacks:timeout_early");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				const int32 Timeout0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::Timeout);
+				const int32 HandOversBefore = UE::WebGPU::WebGPUTestHandOversRun();
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);   // generation 1: held
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);   // generation 2: lands
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bHeld = T18WaitHeld();
+				const bool bEarlyRan = T18WaitHandOver(HandOversBefore);
+				FT18CVars::Set(CVars.TimeoutMs, 50);
+				RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 Timeout = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::Timeout) - Timeout0;
+				const int32 Unresolved = UE::WebGPU::WebGPUTestReadbackWarningCount(UE::WebGPU::EWebGPUReadbackWarning::Timeout);
+				FT18CVars::Set(CVars.Until, 0);
+				T18ReleaseHeld();
+				CVars.Clear();
+				Leg(TEXT("timeout_early"), bHeld && bEarlyRan && Timeout == 1 && Unresolved == 1,
+					FString::Printf(TEXT("held=%d early_resolved=%d timeout_messages=%d unresolved_reported=%d"), bHeld, bEarlyRan, Timeout, Unresolved));
+			}
+			GCurrentTest = TEXT("T18Readbacks:timeout_msg");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				TimeoutLeg(TEXT("timeout_msg"),
+					[&]() { RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4); RHICmdList.SubmitAndBlockUntilGPUIdle(); },
+					[&]() { return static_cast<const uint8*>(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4)); },
+					[&]() { RHICmdList.UnlockStagingBuffer(Staging); },
+					T18Landing(Staging), SmallWords * 4, Leg);
+			}
+			GCurrentTest = TEXT("T18Readbacks:tex_timeout_msg");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				TimeoutLeg(TEXT("tex_timeout_msg"),
+					[&]() { RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo()); RHICmdList.SubmitAndBlockUntilGPUIdle(); },
+					[&]() { return Map(Readback); },
+					[&]() { RHICmdList.UnmapStagingSurface(Readback); },
+					T18Landing(Readback), TexBytes, Leg);
+			}
+
+			// double_lock: a second lock before Unlock (the path of builds without checks, forced by the test cvar) returns the
+			// first lock's memory with its bytes unchanged although a newer copy landed; a larger third lock gets memory of its
+			// own with the locked copy's words, then zeros; only the last Unlock ends the lock, and a fresh lock after it hands
+			// over the newer copy
+			GCurrentTest = TEXT("T18Readbacks:double_lock");
+			{
+				FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+				FT18CVars::Set(CVars.AllowDoubleLock, 1);
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const void* First1 = RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				RHICmdList.CopyToStagingBuffer(Large, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bResolved = T18WaitResolved(T18Landing(Staging), 2);
+				const void* Again = RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				const void* Larger = RHICmdList.LockStagingBuffer(Staging, nullptr, 0, LargeWords * 4);
+				const int32 Bad = T18FirstBadWord(First1, SmallWords, 0x1111u);
+				const int32 LargerCopyBad = T18FirstBadWord(Larger, SmallWords, 0x1111u);
+				const int32 LargerBad = T18FirstBadByte(Larger ? static_cast<const uint8*>(Larger) + SmallWords * 4 : nullptr, (LargeWords - SmallWords) * 4, 0);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 DepthAfterTwo = static_cast<FWebGPUStagingBuffer*>(Staging.GetReference())->GetLockDepth();
+				RHICmdList.UnlockStagingBuffer(Staging);
+				const int32 DepthAfter = static_cast<FWebGPUStagingBuffer*>(Staging.GetReference())->GetLockDepth();
+				const int32 NextBad = T18FirstBadWord(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4), SmallWords, 0x2222u);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				CVars.Clear();
+				Leg(TEXT("double_lock"), bResolved && First1 && Again == First1 && Bad == -1 && Larger && Larger != First1 && LargerCopyBad == -1
+					&& LargerBad == -1 && DepthAfterTwo == 1 && DepthAfter == 0 && NextBad == -1,
+					FString::Printf(TEXT("resolved=%d same_pointer=%d first_bad=%d larger_copy_bad=%d larger_tail_nonzero=%d depth_after_two_unlocks=%d depth_after=%d next_first_bad=%d"),
+						bResolved, First1 && Again == First1, Bad, LargerCopyBad, LargerBad, DepthAfterTwo, DepthAfter, NextBad));
+			}
+
+			// tex_double_map: the same for a staging surface: a second map before Unmap returns the first map's bytes, only the
+			// last unmap frees them, and a fresh map after it reads the newer copy
+			GCurrentTest = TEXT("T18Readbacks:tex_double_map");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				FT18CVars::Set(CVars.AllowDoubleLock, 1);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const uint8* First1 = Map(Readback);
+				RHICmdList.CopyTexture(Second, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bResolved = T18WaitResolved(T18Landing(Readback), 2);
+				const uint8* Again = Map(Readback);
+				const int32 Bad = T18FirstBadByte(First1, TexBytes, 0x31);
+				RHICmdList.UnmapStagingSurface(Readback);
+				const int32 StillBad = T18FirstBadByte(First1, TexBytes, 0x31);   // the first map's bytes live until the last unmap
+				RHICmdList.UnmapStagingSurface(Readback);
+				const int32 NextBad = T18FirstBadByte(Map(Readback), TexBytes, 0x32);
+				RHICmdList.UnmapStagingSurface(Readback);
+				CVars.Clear();
+				Leg(TEXT("tex_double_map"), bResolved && First1 && Again == First1 && Bad == -1 && StillBad == -1 && NextBad == -1,
+					FString::Printf(TEXT("resolved=%d same_pointer=%d first_bad=%d after_one_unmap_bad=%d next_first_bad=%d"),
+						bResolved, First1 && Again == First1, Bad, StillBad, NextBad));
+			}
+
+			// tex_fail_only: the only copy into a CPU-readback texture fails: the map returns zeros of the extent's size (never a
+			// null pointer or the poisoned landing), promptly, and the all-failed message is logged once
+			GCurrentTest = TEXT("T18Readbacks:tex_fail_only");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				const int32 Empty0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed);
+				FT18CVars::Set(CVars.FailMap, 1);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const double Start = FPlatformTime::Seconds();
+				const int32 Bad = T18FirstBadByte(Map(Readback), TexBytes, 0);
+				const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+				RHICmdList.UnmapStagingSurface(Readback);
+				const int32 Empty = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::AllFailed) - Empty0;
+				CVars.Clear();
+				Leg(TEXT("tex_fail_only"), Bad == -1 && Ms < 1000.0 && Empty == 1, FString::Printf(TEXT("first_bad=%d map_ms=%.1f all_failed_messages=%d"), Bad, Ms, Empty));
+			}
+
+			// tex_fail_newer: the older texture copy is held while the newer one fails: the count stays 0 while it is held, the map
+			// does not return before the release, and it then returns the older copy's texels
+			GCurrentTest = TEXT("T18Readbacks:tex_fail_newer");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				const int32 HandOversBefore = UE::WebGPU::WebGPUTestHandOversRun();
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				FT18CVars::Set(CVars.FailMap, 2);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());    // generation 1: held
+				RHICmdList.CopyTexture(Second, Readback, FRHICopyTextureInfo());   // generation 2: fails
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const bool bHeld = T18WaitHeld();
+				const bool bFailedRan = T18WaitHandOver(HandOversBefore);   // the failed newer map has resolved: a wrong count shows now
+				const uint32 ResolvedWhileHeld = T18Landing(Readback).ResolvedThrough.load();
+				FT18CVars::Set(CVars.Until, 0);
+				// with threads, the release comes from another thread while the map waits; the map must return only after it. The
+				// releaser records when it releases, right before it does
+				const bool bThreads = FPlatformProcess::SupportsMultithreading();
+				std::atomic<double> ReleasedAt{0.0};
+				TFuture<void> Releaser;
+				if (bThreads)
+				{
+					Releaser = Async(EAsyncExecution::Thread, [&ReleasedAt]()
+					{
+						FPlatformProcess::SleepNoStats(0.2f);
+						ReleasedAt.store(FPlatformTime::Seconds());
+						T18ReleaseHeld();
+					});
+				}
+				else
+				{
+					ReleasedAt.store(FPlatformTime::Seconds());
+					T18ReleaseHeld();
+				}
+				const int32 Bad = T18FirstBadByte(Map(Readback), TexBytes, 0x31);
+				const double ReturnedAt = FPlatformTime::Seconds();
+				RHICmdList.UnmapStagingSurface(Readback);
+				if (bThreads)
+				{
+					Releaser.Wait();
+				}
+				CVars.Clear();
+				const double Released = ReleasedAt.load();
+				const bool bWaitedForRelease = Released > 0.0 && ReturnedAt >= Released;
+				Leg(TEXT("tex_fail_newer"), bHeld && bFailedRan && ResolvedWhileHeld == 0 && bWaitedForRelease && Bad == -1,
+					FString::Printf(TEXT("held=%d failed_map_resolved=%d resolved_while_held=%u returned_after_release_ms=%.1f waited_for_release=%d first_bad=%d"), bHeld,
+						bFailedRan, ResolvedWhileHeld, (ReturnedAt - Released) * 1000.0, bWaitedForRelease, Bad));
+			}
+
+			// tex_fail_newest: two texture copies of distinct texels, the newest fails: the map returns the first copy's texels and
+			// logs once that the newest copy failed (a second map logs nothing more)
+			GCurrentTest = TEXT("T18Readbacks:tex_fail_newest");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				const int32 Newest0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				FT18CVars::Set(CVars.FailMap, 2);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.CopyTexture(Second, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const double Start = FPlatformTime::Seconds();
+				const int32 Bad = T18FirstBadByte(Map(Readback), TexBytes, 0x31);
+				const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+				RHICmdList.UnmapStagingSurface(Readback);
+				Map(Readback);
+				RHICmdList.UnmapStagingSurface(Readback);
+				const int32 Newest = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed) - Newest0;
+				const int32 NewestCount = UE::WebGPU::WebGPUTestReadbackWarningCount(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				CVars.Clear();
+				Leg(TEXT("tex_fail_newest"), Bad == -1 && Ms < 1000.0 && Newest == 1 && NewestCount == 1,
+					FString::Printf(TEXT("first_bad=%d map_ms=%.1f newest_failed_messages=%d newest_failed_count=%d"), Bad, Ms, Newest, NewestCount));
+			}
+
+			// tex_fail_read: the same as fail_read for a CPU-readback texture: the newest copy's read fails; the map returns the
+			// first copy's texels and logs once that the newest copy failed, counting 1
+			GCurrentTest = TEXT("T18Readbacks:tex_fail_read");
+			{
+				FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
+				const int32 Newest0 = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				FT18CVars::Set(CVars.FailMapRead, 2);
+				RHICmdList.CopyTexture(First, Readback, FRHICopyTextureInfo());
+				RHICmdList.CopyTexture(Second, Readback, FRHICopyTextureInfo());
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const int32 Bad = T18FirstBadByte(Map(Readback), TexBytes, 0x31);
+				RHICmdList.UnmapStagingSurface(Readback);
+				const int32 Newest = UE::WebGPU::WebGPUTestReadbackWarnings(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed) - Newest0;
+				const int32 NewestCount = UE::WebGPU::WebGPUTestReadbackWarningCount(UE::WebGPU::EWebGPUReadbackWarning::NewestFailed);
+				CVars.Clear();
+				Leg(TEXT("tex_fail_read"), Bad == -1 && Newest == 1 && NewestCount == 1,
+					FString::Printf(TEXT("first_bad=%d newest_failed_messages=%d newest_failed_count=%d"), Bad, Newest, NewestCount));
+			}
+		}
+
+		// destroyed_map: a CPU-readback texture released while still mapped takes its staging-surface map with it. Its RHI
+		// references come back at the next render pass and the delete runs at the next flush of resources; then no map entry
+		// is left for its address, and a new texture of the same size (which may get the same address) maps as a first map
+		// (no nested map counted) with its own texels
+		GCurrentTest = TEXT("T18Readbacks:destroyed_map");
+		if (CVars.Found())
+		{
+			const int32 Nested0 = UE::WebGPU::WebGPUTestNestedLocks(true);
+			FT18CVars::Set(CVars.AllowDoubleLock, 1);   // a nested map is counted, not a failed check
+			FTextureRHIRef Old = T18ReadbackTexture(RHICmdList, TEXT("T18Destroyed"), TexWidth, TexHeight);
+			RHICmdList.CopyTexture(First, Old, FRHICopyTextureInfo());
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bOldMapped = Map(Old) != nullptr;   // left mapped
+			const void* OldAddress = Old.GetReference();
+			Old.SafeRelease();
+			FTextureRHIRef PassTarget = MakeTarget(RHICmdList, TEXT("T18DestroyedPass"));
+			bool bDestroyed = false;
+			for (int32 Attempt = 0; Attempt < 20 && !bDestroyed; ++Attempt)
+			{
+				RHICmdList.SubmitAndBlockUntilGPUIdle();   // the executor hands the RHI's references back
+				DrawTriangle(RHICmdList, PassTarget);       // a render pass: the render side drops them
+				RHICmdList.SubmitAndBlockUntilGPUIdle(true);   // and deletes what is no longer referenced
+				bDestroyed = !UE::WebGPU::WebGPUTestTextureLive(OldAddress);
+			}
+			bool bEntryLeft = true;
+			{
+				FScopeLock Lock(&GWebGPURHI->LocksSection);
+				bEntryLeft = GWebGPURHI->StagingMaps.Contains(static_cast<FRHITexture*>(const_cast<void*>(OldAddress)));
+			}
+			FTextureRHIRef New = T18ReadbackTexture(RHICmdList, TEXT("T18Destroyed"), TexWidth, TexHeight);
+			RHICmdList.CopyTexture(Second, New, FRHICopyTextureInfo());
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bSameAddress = New.GetReference() == OldAddress;
+			const int32 Bad = T18FirstBadByte(Map(New), TexBytes, 0x32);
+			RHICmdList.UnmapStagingSurface(New);
+			const int32 Nested = UE::WebGPU::WebGPUTestNestedLocks(true) - Nested0;
+			CVars.Clear();
+			Leg(TEXT("destroyed_map"), bOldMapped && bDestroyed && !bEntryLeft && Bad == -1 && Nested == 0,
+				FString::Printf(TEXT("old_mapped=%d old_destroyed=%d entry_left=%d same_address=%d first_bad=%d nested_maps=%d"), bOldMapped, bDestroyed, bEntryLeft,
+					bSameAddress, Bad, Nested));
+		}
+
+		// readback_only_drain: 64 readback-only submissions (copy to a staging buffer, write a fence, lock with the fence, unlock;
+		// no render pass). The references each one hands back to the render side (the copy's source and staging buffer, the
+		// map request's, the fence write's) are dropped at the end of each translate chain, so the undrained count stays
+		// bounded instead of growing by about 5 a round
+		GCurrentTest = TEXT("T18Readbacks:readback_only_drain");
+		{
+			constexpr int32 Rounds = 64, WarmUp = 4, Bound = 32;
+			FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+			FGPUFenceRHIRef Fence = RHICreateGPUFence(TEXT("T18Drain"));
+			int32 QueuedMax = 0, QueuedLast = 0;
+			for (int32 Round = 0; Round < Rounds; ++Round)
+			{
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.WriteGPUFence(Fence);
+				RHICmdList.LockStagingBuffer(Staging, Fence.GetReference(), 0, SmallWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				QueuedLast = UE::WebGPU::WebGPUTestDeferredReleasesQueued();
+				QueuedMax = Round >= WarmUp ? FMath::Max(QueuedMax, QueuedLast) : QueuedMax;
+			}
+			Leg(TEXT("readback_only_drain"), QueuedMax <= Bound,
+				FString::Printf(TEXT("rounds=%d queued_max=%d queued_last=%d bound=%d"), Rounds, QueuedMax, QueuedLast, Bound));
+		}
+
+		// no_alloc: after a warm-up, 100 staging readbacks (copy, wait, lock, unlock) grow no readback array on the issuing
+		// thread and free none (the copy reuses the memory the lock gave back)
+		GCurrentTest = TEXT("T18Readbacks:no_alloc");
+		{
+			FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+			uint32 Issued = 0;
+			bool bResolved = true;
+			auto Round = [&]()
+			{
+				RHICmdList.CopyToStagingBuffer(Small, Staging, 0, SmallWords * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				bResolved &= T18WaitResolved(T18Landing(Staging), ++Issued);
+				RHICmdList.LockStagingBuffer(Staging, nullptr, 0, SmallWords * 4);
+				RHICmdList.UnlockStagingBuffer(Staging);
+			};
+			for (int32 Warm = 0; Warm < 4; ++Warm) { Round(); }
+			const int32 Allocs = UE::WebGPU::WebGPUTestReadbackAllocs(), Frees = UE::WebGPU::WebGPUTestReadbackFrees();
+			for (int32 Measured = 0; Measured < 100; ++Measured) { Round(); }
+			const int32 NewAllocs = UE::WebGPU::WebGPUTestReadbackAllocs() - Allocs, NewFrees = UE::WebGPU::WebGPUTestReadbackFrees() - Frees;
+			Leg(TEXT("no_alloc"), bResolved && NewAllocs == 0 && NewFrees == 0, FString::Printf(TEXT("resolved=%d allocs=%d frees=%d"), bResolved, NewAllocs, NewFrees));
+		}
+#else
+		Leg(TEXT("cvars"), true, TEXT("skipped: the test cvars and counters are not in Shipping"));
+#endif
+
+		// lone_read: a surface read with nothing else queued; natively only the read's own async count keeps the executor pumping
+		// the event its callback waits in. It has its own deadline: with threads a watchdog thread (5 s); without threads (the
+		// web's -nothreading; native cannot start the executor without them) the read's measured time is checked after it returns
+		GCurrentTest = TEXT("T18Readbacks:lone_read");
+		{
+			constexpr uint32 Width = 16, Height = 4;
+			FTextureRHIRef Texture = T18Texture(RHICmdList, TEXT("T18Lone"), Width, Height, 0x5A);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const bool bThreads = FPlatformProcess::SupportsMultithreading();
+			FEvent* ReadDone = bThreads ? FPlatformProcess::GetSynchEventFromPool(true) : nullptr;
+			TFuture<void> Watchdog;
+			if (bThreads)
+			{
+				Watchdog = Async(EAsyncExecution::Thread, [ReadDone]()
+				{
+					if (!ReadDone->Wait(5000))
+					{
+						LowLevelFatalError(TEXT("WEBGPUHELLO T18 lone_read: the surface read did not return within 5 s"));
+					}
+				});
+			}
+			const double Start = FPlatformTime::Seconds();
+			TArray<FColor> Pixels;
+			RHICmdList.ReadSurfaceData(Texture, FIntRect(0, 0, Width, Height), Pixels, FReadSurfaceDataFlags());
+			const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+			if (bThreads)
+			{
+				ReadDone->Trigger();
+				Watchdog.Wait();
+				FPlatformProcess::ReturnSynchEventToPool(ReadDone);
+			}
+			int32 Bad = -1;
+			for (int32 Index = 0; Index < Pixels.Num() && Bad < 0; ++Index) { if (Pixels[Index] != FColor(0x5A, 0x5A, 0x5A, 0x5A)) { Bad = Index; } }
+			Leg(TEXT("lone_read"), Pixels.Num() == int32(Width * Height) && Bad < 0 && Ms < 5000.0,
+				FString::Printf(TEXT("pixels=%d first_bad=%d read_ms=%.1f threads=%d"), Pixels.Num(), Bad, Ms, bThreads));
+		}
+
+		Report(TEXT("T18-readback-handover"), bAll, Detail.TrimStart());
+	}
+
+	/**
+	 * T20 (-DeferDestroyOffExecutorTest, not in the default set; a death run where checks are on: Debug, Development): a real
+	 * buffer handle passed to WebGPUDeferDestroy from this thread, not the executor. The executor-thread check must stop the
+	 * program there, with its message ("WebGPUDeferDestroy called off the executor thread") in the log; the test's line after
+	 * the call is never reached. Where checks are compiled out it reports a skip and calls nothing off the executor
+	 */
+	void T20DeferDestroyOffExecutor()
+	{
+#if !DO_CHECK
+		Report(TEXT("T20-defer-destroy-off-executor"), true, TEXT("skipped: checks are compiled out"));
+#else
+		WGPUBuffer Buffer = nullptr;
+		GWebGPUExecutor.EnqueueAndWait([&Buffer]()
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = 256;
+			Desc.usage = WGPUBufferUsage_CopyDst;
+			Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		});
+		FPlatformMisc::LocalPrint(TEXT("WEBGPUHELLO T20 WebGPUDeferDestroy of a real buffer from the test thread: the executor-thread check must stop the program"));
+		GLog->Flush();
+		WebGPUDeferDestroy(Buffer);
+		Report(TEXT("T20-defer-destroy-off-executor"), false, TEXT("the call returned: no executor-thread check stopped it"));
+#endif
+	}
+
+	// The frame loop's window (native only: a viewport presents into a window; the web presents into the page's canvas), and
+	// its message pump. Defined at the end of the file, after the Windows headers
+#if PLATFORM_WINDOWS
+	void* CreateFrameLoopWindow(uint32 Width, uint32 Height);
+	void PumpFrameLoopWindow();
+#endif
+
+	/**
+	 * -frameloop=<frames> (not in the default set; default 600 frames): reports the numbers a paired base-against-change
+	 * comparison of native pacing reads (it decides nothing but that every readback resolved). Presents the frames into a
+	 * 512x512 viewport (natively a window placed off-screen; on the web the page's canvas), and each frame issues one
+	 * staging-buffer readback and one CPU-readback-texture readback and polls both, with no blocking wait. One line per frame
+	 * (WEBGPUHELLO frameloop frame=...): frames in flight (submitted minus GPU-completed), the readbacks that resolved that frame
+	 * and their latency in frames (issue to the first frame whose poll sees them resolved), the time in EndDrawingViewport (the
+	 * frames-in-flight wait), this frame's mean submit-to-callback time of the readback maps and mean present-to-work-done time
+	 * in ms, the executor's busy time, its wgpuInstanceProcessEvents calls (count, time) and the staging buffers created while
+	 * the previous one was still mapping. Then a summary line, which adds each map callback's wait for its pump (bounded by the
+	 * time since the previous pump started) and the staging map-read buffers created, destroyed and live (count and bytes, the
+	 * loop's maximum and at its end), and a test line (pass: every readback resolved). With
+	 * -frameloopload, a producer thread keeps the executor's queue non-empty for the whole loop (closures of about 50 us, at
+	 * most 64 queued), so a native drain does not end by itself
+	 */
+	void FrameLoop(FRHICommandListImmediate& RHICmdList, int32 Frames)
+	{
+		constexpr uint32 Size = 512, Words = 64, TexWidth = 64, TexHeight = 4;
+		const bool bLoad = FParse::Param(FCommandLine::Get(), TEXT("frameloopload"));
+		void* Window = nullptr;
+#if PLATFORM_WINDOWS
+		Window = CreateFrameLoopWindow(Size, Size);
+#endif
+		FViewportRHIRef Viewport = RHICreateViewport(Window, Size, Size, false, PF_B8G8R8A8);
+		const FWebGPUViewport* WebViewport = static_cast<const FWebGPUViewport*>(Viewport.GetReference());
+		FBufferRHIRef Source = T18Source(RHICmdList, TEXT("FrameLoopSource"), Words, 0x3333u);
+		FTextureRHIRef SourceTexture = T18Texture(RHICmdList, TEXT("FrameLoopTexture"), TexWidth, TexHeight, 0x44);
+		FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+		FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("FrameLoopReadback"), TexWidth, TexHeight);
+		const FWebGPUReadbackLanding& StagingLanding = T18Landing(Staging);
+		const FWebGPUReadbackLanding& TextureLanding = T18Landing(Readback);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+		std::atomic<bool> bStopProducer{false};
+		std::atomic<int32> Queued{0};
+		TFuture<void> Producer;
+		if (bLoad && FPlatformProcess::SupportsMultithreading())
+		{
+			Producer = Async(EAsyncExecution::Thread, [&bStopProducer, &Queued]()
+			{
+				while (!bStopProducer.load())
+				{
+					if (Queued.load() < 64)
+					{
+						Queued.fetch_add(1);
+						GWebGPUExecutor.Enqueue([&Queued]()
+						{
+							const double Until = FPlatformTime::Seconds() + 50.0e-6;
+							while (FPlatformTime::Seconds() < Until) {}
+							Queued.fetch_sub(1);
+						});
+					}
+					else
+					{
+						FPlatformProcess::YieldThread();
+					}
+				}
+			});
+		}
+
+		struct FPending { uint32 Generation; int32 Frame; };
+		TArray<FPending> StagingPending, TexturePending;
+		TArray<double> EndDrawingUs, StagingLatency, TextureLatency, InFlight;
+		// The RHI's pacing counters (FWebGPUWaitStats, not in Shipping, where they print as n/a; read by a paired comparison, nothing gates on them) and the executor's busy time
+		struct FCounters
+		{
+			uint64 MapCount = 0, MapUs = 0, DoneCount = 0, DoneUs = 0, Pumps = 0, PumpUs = 0, PumpsInDrain = 0, NewBuffers = 0, BusyUs = 0;
+			uint64 WaitCount = 0, WaitUs = 0, Created = 0, Destroyed = 0;
+			int64 LiveBytes = 0;
+			static FCounters Read()
+			{
+				FCounters C;
+#if !UE_BUILD_SHIPPING
+				C.MapCount = GWebGPUWaitStats.MapCount.load(); C.MapUs = GWebGPUWaitStats.MapSumMicros.load();
+				C.DoneCount = GWebGPUWaitStats.DoneTotalCount.load(); C.DoneUs = GWebGPUWaitStats.DoneTotalMicros.load();
+				C.Pumps = GWebGPUWaitStats.PumpCount.load(); C.PumpUs = GWebGPUWaitStats.PumpMicros.load();
+				C.PumpsInDrain = GWebGPUWaitStats.PumpInDrainCount.load();
+				C.NewBuffers = GWebGPUWaitStats.StagingBuffersWhileMapping.load();
+				C.WaitCount = GWebGPUWaitStats.CallbackWaitCount.load(); C.WaitUs = GWebGPUWaitStats.CallbackWaitSumMicros.load();
+				C.Created = GWebGPUWaitStats.StagingBuffersCreated.load(); C.Destroyed = GWebGPUWaitStats.StagingBuffersDestroyed.load();
+				C.LiveBytes = GWebGPUWaitStats.StagingLiveBytes.load();
+#endif
+				C.BusyUs = GWebGPUWaitStats.ExecutorBusyTotalMicros.load();
+				return C;
+			}
+		};
+		const FCounters FirstCounters = FCounters::Read();
+		FCounters Last = FirstCounters;
+		uint64 LiveMax = 0;
+		int64 LiveBytesMax = 0;
+		uint32 StagingIssued = StagingLanding.Issued.load(), TextureIssued = TextureLanding.Issued.load();
+		const double LoopStart = FPlatformTime::Seconds();
+		auto Poll = [](const FWebGPUReadbackLanding& Landing, TArray<FPending>& Pending, TArray<double>& Latency, int32 Frame, double& OutSum) -> int32
+		{
+			int32 Resolved = 0;
+			const uint32 Through = Landing.ResolvedThrough.load();
+			while (Pending.Num() > 0 && Pending[0].Generation <= Through)
+			{
+				Latency.Add(double(Frame - Pending[0].Frame));
+				OutSum += double(Frame - Pending[0].Frame);
+				Pending.RemoveAt(0, EAllowShrinking::No);
+				++Resolved;
+			}
+			return Resolved;
+		};
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+#if PLATFORM_WINDOWS
+			PumpFrameLoopWindow();
+#endif
+			FTextureRHIRef BackBuffer = RHIGetViewportBackBuffer(Viewport);
+			DrawTriangle(RHICmdList, BackBuffer);
+			RHICmdList.CopyToStagingBuffer(Source, Staging, 0, Words * 4);
+			RHICmdList.CopyTexture(SourceTexture, Readback, FRHICopyTextureInfo());
+			const double EndStart = FPlatformTime::Seconds();
+			RHICmdList.EndDrawingViewport(Viewport, FRHIPresentArgs(uint64(Frame), true, false));
+			const double EndUs = (FPlatformTime::Seconds() - EndStart) * 1.0e6;
+			GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); });   // the executor's busy time up to this frame's end
+			for (const uint32 Now = StagingLanding.Issued.load(); StagingIssued < Now;) { StagingPending.Add({ ++StagingIssued, Frame }); }
+			for (const uint32 Now = TextureLanding.Issued.load(); TextureIssued < Now;) { TexturePending.Add({ ++TextureIssued, Frame }); }
+			double StagingSum = 0.0, TextureSum = 0.0;
+			const int32 StagingDone = Poll(StagingLanding, StagingPending, StagingLatency, Frame, StagingSum);
+			const int32 TextureDone = Poll(TextureLanding, TexturePending, TextureLatency, Frame, TextureSum);
+			const uint64 Submitted = WebViewport->FramesSubmitted.load(), Completed = WebViewport->FramesCompleted->load();
+			const uint64 Flight = Submitted > Completed ? Submitted - Completed : 0;
+			const FCounters Now = FCounters::Read();
+			auto Mean = [](uint64 Sum, uint64 Count) { return Count ? double(Sum) / 1000.0 / double(Count) : -1.0; };
+#if !UE_BUILD_SHIPPING
+			const FString Gate = FString::Printf(TEXT("map_ms=%.3f done_ms=%.3f pumps=%llu pump_us=%llu staging_new_buffers=%llu"),
+				Mean(Now.MapUs - Last.MapUs, Now.MapCount - Last.MapCount), Mean(Now.DoneUs - Last.DoneUs, Now.DoneCount - Last.DoneCount),
+				(unsigned long long)(Now.Pumps - Last.Pumps), (unsigned long long)(Now.PumpUs - Last.PumpUs), (unsigned long long)(Now.NewBuffers - FirstCounters.NewBuffers));
+#else
+			const FString Gate = TEXT("map_ms=n/a done_ms=n/a pumps=n/a pump_us=n/a staging_new_buffers=n/a");
+#endif
+			const FString Line = FString::Printf(TEXT("WEBGPUHELLO frameloop frame=%d in_flight=%llu staging_resolved=%d staging_latency_frames=%.2f texture_resolved=%d texture_latency_frames=%.2f end_drawing_us=%.0f executor_busy_us=%llu %s"),
+				Frame, (unsigned long long)Flight, StagingDone, StagingDone ? StagingSum / StagingDone : -1.0, TextureDone, TextureDone ? TextureSum / TextureDone : -1.0, EndUs,
+				(unsigned long long)(Now.BusyUs - Last.BusyUs), *Gate);
+			FPlatformMisc::LocalPrint(*Line);
+			UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+			EndDrawingUs.Add(EndUs);
+			InFlight.Add(double(Flight));
+			LiveMax = FMath::Max(LiveMax, Now.Created - Now.Destroyed);
+			LiveBytesMax = FMath::Max(LiveBytesMax, Now.LiveBytes);
+			Last = Now;
+		}
+		const double LoopSeconds = FPlatformTime::Seconds() - LoopStart;
+		bStopProducer.store(true);
+		if (Producer.IsValid())
+		{
+			Producer.Wait();
+		}
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		GWebGPUExecutor.EnqueueAndWait([]() {});   // every producer closure queued before this has run
+		// what was still in flight resolves now (latency counted at the loop's last frame + 1)
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		while ((StagingLanding.ResolvedThrough.load() < StagingIssued || TextureLanding.ResolvedThrough.load() < TextureIssued) && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.001f);
+		}
+		double Unused = 0.0;
+		Poll(StagingLanding, StagingPending, StagingLatency, Frames, Unused);
+		Poll(TextureLanding, TexturePending, TextureLatency, Frames, Unused);
+		auto Average = [](const TArray<double>& Values) { double Sum = 0.0; for (double Value : Values) { Sum += Value; } return Values.Num() ? Sum / Values.Num() : -1.0; };
+		auto Percentile = [](TArray<double> Values, double At) { if (Values.Num() == 0) { return -1.0; } Values.Sort(); return Values[FMath::Min(Values.Num() - 1, int32(At * Values.Num()))]; };
+#if !UE_BUILD_SHIPPING
+		const FCounters End = FCounters::Read();
+		const FString GateSummary = FString::Printf(TEXT("map_ms_mean=%.3f map_ms_max_all=%.3f pumps_per_frame=%.2f pumps_in_drain=%llu pumps_in_drain_per_frame=%.2f pump_us_per_frame=%.1f staging_new_buffers=%llu"),
+			End.MapCount > FirstCounters.MapCount ? double(End.MapUs - FirstCounters.MapUs) / 1000.0 / double(End.MapCount - FirstCounters.MapCount) : -1.0,
+			double(GWebGPUWaitStats.MapMaxMicros.load()) / 1000.0, Frames ? double(Last.Pumps - FirstCounters.Pumps) / Frames : 0.0,
+			(unsigned long long)(Last.PumpsInDrain - FirstCounters.PumpsInDrain), Frames ? double(Last.PumpsInDrain - FirstCounters.PumpsInDrain) / Frames : 0.0,
+			Frames ? double(Last.PumpUs - FirstCounters.PumpUs) / Frames : 0.0, (unsigned long long)(End.NewBuffers - FirstCounters.NewBuffers))
+			+ FString::Printf(TEXT(" callback_wait_ms_mean=%.3f callback_wait_ms_max_all=%.3f staging_buffers_created=%llu staging_buffers_destroyed=%llu staging_live_max=%llu staging_live_end=%llu staging_live_bytes_max=%lld staging_live_bytes_end=%lld"),
+			End.WaitCount > FirstCounters.WaitCount ? double(End.WaitUs - FirstCounters.WaitUs) / 1000.0 / double(End.WaitCount - FirstCounters.WaitCount) : -1.0,
+			double(GWebGPUWaitStats.CallbackWaitMaxMicros.load()) / 1000.0, (unsigned long long)(End.Created - FirstCounters.Created),
+			(unsigned long long)(End.Destroyed - FirstCounters.Destroyed), (unsigned long long)LiveMax, (unsigned long long)(End.Created - End.Destroyed),
+			(long long)LiveBytesMax, (long long)End.LiveBytes);
+#else
+		const FString GateSummary = TEXT("map_ms_mean=n/a map_ms_max_all=n/a pumps_per_frame=n/a pumps_in_drain=n/a pumps_in_drain_per_frame=n/a pump_us_per_frame=n/a staging_new_buffers=n/a")
+			TEXT(" callback_wait_ms_mean=n/a callback_wait_ms_max_all=n/a staging_buffers_created=n/a staging_buffers_destroyed=n/a staging_live_max=n/a")
+			TEXT(" staging_live_end=n/a staging_live_bytes_max=n/a staging_live_bytes_end=n/a");
+#endif
+		// the verdict: every readback resolved (the numbers are for the paired comparison, never bounds here)
+		const int32 Unresolved = StagingPending.Num() + TexturePending.Num();
+		const FString Summary = FString::Printf(TEXT("frames=%d load=%d load_asked=%d seconds=%.2f adapter=%s in_flight_mean=%.2f in_flight_max=%.0f end_drawing_us_p50=%.0f end_drawing_us_p99=%.0f staging_latency_frames_mean=%.2f staging_latency_frames_max=%.0f texture_latency_frames_mean=%.2f texture_latency_frames_max=%.0f executor_busy_us_per_frame=%.0f %s unresolved=%d"),
+			Frames, Producer.IsValid(), bLoad, LoopSeconds, *GRHIAdapterName, Average(InFlight), Percentile(InFlight, 1.0), Percentile(EndDrawingUs, 0.5),
+			Percentile(EndDrawingUs, 0.99), Average(StagingLatency), Percentile(StagingLatency, 1.0), Average(TextureLatency), Percentile(TextureLatency, 1.0),
+			Frames ? double(Last.BusyUs - FirstCounters.BusyUs) / Frames : 0.0, *GateSummary, Unresolved);
+		Report(TEXT("frameloop"), Frames > 0 && Unresolved == 0, Summary);
+		// the window stays until the program exits: the viewport's surface is released later, on the executor
+	}
+
 	/**
 	 * T17 (-FailCreateBufferTest=<case>, not in the default set): one RHI operation in which a buffer mapped at creation cannot
 	 * be created, as when the browser cannot allocate its mapping. The program must stop there with an out-of-memory error that
@@ -1551,35 +2623,80 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		DawnMappedCreateProbe();
 	}
 #endif
+	if (FParse::Param(FCommandLine::Get(), TEXT("DeferDestroyOffExecutorTest")))
+	{
+		// T20 ends the run: it returns only when no check stopped it (a failure), or as a skip where checks are compiled out
+		T20DeferDestroyOffExecutor();
+		const int32 Exit = GFailures == 0 ? 0 : 1;
+		FPlatformMisc::LocalPrint(Exit == 0 ? TEXT("WEBGPUHELLO PASS") : *FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), *GFirstFailure));
+		GLog->Flush();
+#if PLATFORM_WASM
+		FWasmStartup::ExitProcess(Exit); // does not return
+#else
+		FPlatformMisc::RequestExitWithStatus(true, Exit, TEXT("WebGPUHello T20 done"));
+		return Exit;
+#endif
+	}
+	FRunWatchdog Watchdog;
+	Watchdog.Start();
 	CreateShaders();
+	GCurrentTest = TEXT("T1Clear");
 	T1Clear(RHICmdList);
+	GCurrentTest = TEXT("T2Triangle");
 	T2Triangle(RHICmdList);
+	GCurrentTest = TEXT("T3Winding");
 	T3Winding(RHICmdList);
+	GCurrentTest = TEXT("T4Depth");
 	T4Depth(RHICmdList);
+	GCurrentTest = TEXT("T5Texture");
 	T5Texture(RHICmdList);
+	GCurrentTest = TEXT("T6Uniforms");
 	T6Uniforms(RHICmdList);
+	GCurrentTest = TEXT("T7Compute");
 	T7Compute(RHICmdList);
+	GCurrentTest = TEXT("T8Copies");
 	T8Copies(RHICmdList);
+	GCurrentTest = TEXT("T9Msaa");
 	T9Msaa(RHICmdList);
+	GCurrentTest = TEXT("T10Draws");
 	T10Draws(RHICmdList);
+	GCurrentTest = TEXT("T11BC1");
 	T11BC1(RHICmdList);
+	GCurrentTest = TEXT("T12DepthSample");
 	T12DepthSample(RHICmdList);
+	GCurrentTest = TEXT("T13GPUScene");
 	T13GPUScene(RHICmdList);
+	GCurrentTest = TEXT("T14GBuffer");
 	T14GBuffer(RHICmdList);
+	GCurrentTest = TEXT("T16Readbacks");
 	T16Readbacks(RHICmdList);
+	GCurrentTest = TEXT("T18Readbacks");
+	T18Readbacks(RHICmdList);
+	GCurrentTest = TEXT("T19TwinCoherence");
 	T19TwinCoherence(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
 	{
+		GCurrentTest = TEXT("PresentTriangle");
 		PresentTriangle(RHICmdList);
+	}
+	int32 FrameLoopFrames = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("frameloop="), FrameLoopFrames) || FParse::Param(FCommandLine::Get(), TEXT("frameloop")))
+	{
+		GCurrentTest = TEXT("frameloop");
+		FrameLoop(RHICmdList, FrameLoopFrames > 0 ? FrameLoopFrames : 600);
 	}
 #if PLATFORM_WASM
 	if (FParse::Param(FCommandLine::Get(), TEXT("MapOOMTest")))
 	{
+		GCurrentTest = TEXT("T15MapOutOfMemory");
 		T15MapOutOfMemory(RHICmdList);
+		GCurrentTest = TEXT("T15BindingsOutOfMemory");
 		T15BindingsOutOfMemory(RHICmdList);
 	}
 #endif
+	GCurrentTest = TEXT("final-submit");
 	RHICmdList.SubmitAndBlockUntilGPUIdle();
+	Watchdog.Stop();
 
 	const int32 Errors = GWebGPUErrorCount.load();
 	Report(TEXT("webgpu-errors"), Errors == 0, FString::Printf(TEXT("%d"), Errors));
@@ -1593,3 +2710,36 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	return GFailures == 0 ? 0 : 1;
 #endif
 }
+
+#if PLATFORM_WINDOWS
+// The frame loop's window, last in the file so the Windows headers' macros reach nothing above
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+
+namespace
+{
+	/** A borderless window placed off-screen (no focus, no taskbar button), for a viewport to present into */
+	void* CreateFrameLoopWindow(uint32 Width, uint32 Height)
+	{
+		HWND Window = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"WebGPUHello frame loop", WS_POPUP,
+			-10000, -10000, int(Width), int(Height), nullptr, nullptr, ::GetModuleHandleW(nullptr), nullptr);
+		if (Window)
+		{
+			::ShowWindow(Window, SW_SHOWNOACTIVATE);
+		}
+		return Window;
+	}
+
+	/** The window's messages, once a frame, so it does not read as hung */
+	void PumpFrameLoopWindow()
+	{
+		MSG Message;
+		while (::PeekMessageW(&Message, nullptr, 0, 0, PM_REMOVE))
+		{
+			::TranslateMessage(&Message);
+			::DispatchMessageW(&Message);
+		}
+	}
+}
+#endif

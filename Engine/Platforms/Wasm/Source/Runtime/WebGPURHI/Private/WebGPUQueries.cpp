@@ -124,11 +124,7 @@ namespace
 		}
 		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
 		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
-#if PLATFORM_WASM
-		Info.mode = WGPUCallbackMode_AllowSpontaneous;
-#else
-		Info.mode = WGPUCallbackMode_AllowProcessEvents;
-#endif
+		Info.mode = UE::WebGPU::WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Info.userdata1 = new FQuerySetCheck{ &Handle, &State, Handle, Count, What, OnUnusable };
 		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* UserData1, void*)
 		{
@@ -269,7 +265,8 @@ namespace
 		return State;
 	}
 
-	/** The result store and the generation check happen together (native Dawn calls the map callback on its own thread) */
+	/** The result store and the generation check happen together (the map callback runs on the executor while the render thread
+	 *  reads and re-begins queries) */
 	FCriticalSection GEngineTimestampLock;
 
 	/** The latest point read back, in microseconds (map callbacks, which run one at a time in submission order) */
@@ -477,7 +474,7 @@ namespace
 		}
 		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
 		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
 		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 		{
@@ -654,7 +651,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 		CreateCheckedTimestampQuerySet(T.QuerySet, T.QuerySetCheck, MaxTimedPasses * 2, TEXT("pass timing"), []()
 		{
 			GLastGPUFrameMs.store(-1.0, std::memory_order_relaxed);
-			// the game thread reads the flag (the check's callback may run on another thread on native Dawn)
+			// the game thread reads the flag; the check's callback runs on the executor, which is not the game thread
 			AsyncTask(ENamedThreads::GameThread, []() { GRHISupportsDynamicResolution = false; });
 		});
 	}
@@ -760,7 +757,7 @@ void UE::WebGPU::OnTimestampsSubmitted()
 	Set.Frame = GExecutorFrame.load(std::memory_order_relaxed);
 	GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
 	WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-	Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 	Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
 	Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 	{
@@ -850,10 +847,10 @@ namespace
 
 	std::atomic<bool> GOcclusionUsed{false};   // the engine made an occlusion query
 	/** The generation check and the result store happen together, and a re-begin on the
-	 *  render thread cannot fall between them (native Dawn calls the map callback on its own thread) */
+	 *  render thread cannot fall between them (the map callback runs on the executor while the render thread reads) */
 	FCriticalSection GOcclusionResultLock;
 
-	/** The WEBGPU_OCCLUSION line's counters (-WebGPUStats=N); atomic, since native Dawn maps on its own thread */
+	/** The WEBGPU_OCCLUSION line's counters (-WebGPUStats=N); atomic, as the executor's callbacks and the render thread both add to them */
 	enum class EOcclusionStat : uint8
 	{
 		Begun, Measured, NoPass, NoSet, Nested, Full,   // the executor's begins, and why a begin was not measured
@@ -1035,7 +1032,7 @@ void UE::WebGPU::OnOcclusionSubmitted()
 	}
 	GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
 	WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-	Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 	Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
 	Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 	{

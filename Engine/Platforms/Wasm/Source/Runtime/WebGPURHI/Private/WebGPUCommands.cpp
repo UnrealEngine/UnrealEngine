@@ -440,12 +440,18 @@ namespace
 	using FReleaseBatch = TArray<TRefCountPtr<FRHIResource>>;
 	TQueue<FReleaseBatch*, EQueueMode::Mpsc> GDeferredReleases;
 	FReleaseBatch GPendingReleases;   // executor
+#if !UE_BUILD_SHIPPING
+	std::atomic<int32> GDeferredReleasesQueued{0};   // references in GDeferredReleases (WebGPUHello T18)
+#endif
 
 	void FlushDeferredReleases()
 	{
 		if (GPendingReleases.Num())
 		{
 			FReleaseBatch* Batch = new FReleaseBatch(MoveTemp(GPendingReleases));
+#if !UE_BUILD_SHIPPING
+			GDeferredReleasesQueued.fetch_add(Batch->Num());
+#endif
 			GDeferredReleases.Enqueue(Batch);
 			GPendingReleases.Reset(1024);
 		}
@@ -454,6 +460,8 @@ namespace
 
 void UE::WebGPU::DeferReleaseResource(TRefCountPtr<FRHIResource>&& Resource)
 {
+	// executor only (closures and the callbacks, which run there: WebGPUExecutorCallbackMode); the list has no lock
+	checkf(GWebGPUExecutor.IsExecutorThread(), TEXT("DeferReleaseResource called off the executor thread"));
 	if (GPendingReleases.Max() == 0)
 	{
 		GPendingReleases.Reserve(1024);
@@ -477,13 +485,26 @@ uint64 UE::WebGPU::SubmitSerial()
 
 void UE::WebGPU::ReleaseDeferred()
 {
-	// The context's calls are serialized (one translate at a time): one consumer
+	// The context's calls are serialized (one translate at a time): one consumer. Called at render-pass boundaries and at the
+	// end of every translate chain (RHIFinalizeContexts), so a stream without render passes drains too. A batch holds only
+	// references the executor gave up (DeferRelease clears its own; FlushDeferredReleases moves the batch out), so dropping
+	// them here never takes a reference executor work still uses
 	FReleaseBatch* Batch = nullptr;
 	while (GDeferredReleases.Dequeue(Batch))
 	{
+#if !UE_BUILD_SHIPPING
+		GDeferredReleasesQueued.fetch_sub(Batch->Num());
+#endif
 		delete Batch;
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+int32 UE::WebGPU::WebGPUTestDeferredReleasesQueued()
+{
+	return GDeferredReleasesQueued.load();
+}
+#endif
 
 void UE::WebGPU::ForgetBoundHandle(const void* Handle)
 {

@@ -294,20 +294,25 @@ namespace
 	TArray<WGPUTexture> GDeferredTextureDestroys;
 }
 
+// Executor only, like every caller (closures and the callbacks, which run there: WebGPUExecutorCallbackMode); the lists have
+// no lock. The checks cost one thread-id read per call where checks are on
 void WebGPUDeferDestroy(WGPUBuffer Buffer)
 {
+	checkf(GWebGPUExecutor.IsExecutorThread(), TEXT("WebGPUDeferDestroy called off the executor thread"));
 	if (CVarWebGPUDestroyOnRelease.GetValueOnAnyThread()) { GDeferredBufferDestroys.Add(Buffer); }
 	else { wgpuBufferRelease(Buffer); }
 }
 
 void WebGPUDeferDestroy(WGPUTexture Texture)
 {
+	checkf(GWebGPUExecutor.IsExecutorThread(), TEXT("WebGPUDeferDestroy called off the executor thread"));
 	if (CVarWebGPUDestroyOnRelease.GetValueOnAnyThread()) { GDeferredTextureDestroys.Add(Texture); }
 	else { wgpuTextureRelease(Texture); }
 }
 
 void WebGPUFlushDeferredDestroys()
 {
+	checkf(GWebGPUExecutor.IsExecutorThread(), TEXT("WebGPUFlushDeferredDestroys called off the executor thread"));
 	for (WGPUBuffer Buffer : GDeferredBufferDestroys) { wgpuBufferDestroy(Buffer); wgpuBufferRelease(Buffer); }
 	for (WGPUTexture Texture : GDeferredTextureDestroys) { wgpuTextureDestroy(Texture); wgpuTextureRelease(Texture); }
 	GDeferredBufferDestroys.Reset();
@@ -370,6 +375,8 @@ FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 		Raw->bOwnsHandle = false;
 		GWebGPUExecutor.Enqueue([Raw, Keep = Buffer]() mutable { VolatileArenaAllocate(Raw->AllocatedSize, Raw->Buffer, Raw->ArenaOffset); DeferRelease(Keep); });
 	}
+	// Buffer is dropped on the executor, as before (not through DeferRelease): a copy of the creator's TRefCountPtr
+	// (exception 1 of DeferReleaseResource's rule, WebGPUBindGroups.h)
 	else GWebGPUExecutor.Enqueue([Raw, Buffer, Usage, Label]()
 	{
 		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -473,7 +480,7 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 			struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint64 Size; FEvent* Done; };
 			FMapRequest* Request = new FMapRequest{ Staging, Out, CopySize, Done };
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+			Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h); this waiter holds the async count
 			Callback.userdata1 = Request;
 			Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 			{
@@ -497,6 +504,7 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 			wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, CopySize, Callback);
 		});
 		{
+			check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the callback this waits for: it would deadlock
 			FWebGPUScopedWait Timed(EWebGPUWait::BufferLock);
 			Done->Wait();
 		}
@@ -626,6 +634,14 @@ static uint64 WebGPUTextureSize(const FRHITextureDesc& Desc)
 	return UE::RHITextureUtils::CalculateTexturePlaneSize(Desc) * Desc.ArraySize * FaceCount;
 }
 
+#if !UE_BUILD_SHIPPING
+bool UE::WebGPU::WebGPUTestTextureLive(const void* Texture)
+{
+	FScopeLock Lock(&GLiveResourcesLock);
+	return GLiveTextures.Contains(static_cast<FWebGPUTexture*>(const_cast<void*>(Texture)));
+}
+#endif
+
 FWebGPUTexture::~FWebGPUTexture()
 {
 	if (StatsSize)
@@ -638,6 +654,13 @@ FWebGPUTexture::~FWebGPUTexture()
 		GLiveTextures.Remove(this);
 	}
 #endif
+	// A staging-surface map still open when the texture goes dies with it: a new texture at this address must not find it as
+	// an open map (RHIMapStagingSurface). Only while the RHI lives (Shutdown clears GIsRHIInitialized and GWebGPURHI)
+	if (GIsRHIInitialized && GWebGPURHI)
+	{
+		FScopeLock Lock(&GWebGPURHI->LocksSection);
+		GWebGPURHI->StagingMaps.Remove(this);
+	}
 
 	WGPUTexture Handle = Texture;
 	TArray<WGPUTextureView> AllViews;
@@ -770,6 +793,8 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 		GLiveTextures.Add(Raw);
 	}
 #endif
+	// Keep (and UploadAll's Target below) are dropped on the executor, as before (not through DeferRelease): copies of the
+	// creator's TRefCountPtr (exception 1 of DeferReleaseResource's rule, WebGPUBindGroups.h)
 	GWebGPUExecutor.Enqueue([Raw, Keep = Texture]() { CreateTextureObject(Raw); });
 
 	auto UploadAll = [](TRefCountPtr<FWebGPUTexture> Target, TArray<uint8>&& Data)
@@ -1026,7 +1051,8 @@ void FWebGPUDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdLis
 			}
 			TRefCountPtr<FRHITexture> Old = MoveTemp(Reference->ExecutorTexture);
 			Reference->ExecutorTexture = MoveTemp(Target);
-			// The executor never drops the last RHI reference: the render side releases them (WebGPUBindGroups.h)
+			// Old and Reference can be references built from raw pointers when updates were recorded: handed back
+			// (DeferReleaseResource's rule, WebGPUBindGroups.h)
 			DeferRelease(Old);
 			DeferRelease(Reference);
 		});
@@ -1543,7 +1569,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 	FSubmitStats::Add(EStat::Commands);
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUUniformBuffer>(UniformBuffer), Data = MoveTemp(Data)]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Keep); };   // The buffer's last reference may be this one (WebGPUBindGroups.h)
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // built from a raw pointer (at creation or when the update is recorded): handed back (WebGPUBindGroups.h)
 		if (SubmitLevers().bSkipSameUniforms && Keep->Buffer && !Keep->bRingBacked && Keep->Shadow.Num() == Data.Num()
 			&& FMemory::Memcmp(Keep->Shadow.GetData(), Data.GetData(), Data.Num()) == 0)
 		{
@@ -1638,7 +1664,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 
 FUniformBufferRHIRef FWebGPUDynamicRHI::RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation)
 {
-	// Referenced before Fill, whose closure (run inline on the executor thread) would otherwise drop the last reference
+	// Referenced before Fill, whose closure (run inline on the executor thread) would otherwise give up the last reference
 	TRefCountPtr<FWebGPUUniformBuffer> UniformBuffer = new FWebGPUUniformBuffer(Layout);
 	UniformBuffer->bSingleFrame = Usage != UniformBuffer_MultiFrame;
 	UniformBuffer->Fill(Contents);

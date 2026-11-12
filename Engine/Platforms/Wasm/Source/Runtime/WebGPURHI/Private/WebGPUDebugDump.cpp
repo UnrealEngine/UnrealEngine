@@ -447,7 +447,7 @@ namespace
 			GWebGPUExecutor.BeginAsync();
 			FTextureInFlight* Held = new FTextureInFlight(Dump);
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+			Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 			Callback.userdata1 = Held;
 			Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 			{
@@ -604,7 +604,7 @@ void UE::WebGPU::StartBufferDumps()
 		GWebGPUExecutor.BeginAsync();
 		FInFlight* Held = new FInFlight(Dump);
 		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = Held;
 		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 		{
