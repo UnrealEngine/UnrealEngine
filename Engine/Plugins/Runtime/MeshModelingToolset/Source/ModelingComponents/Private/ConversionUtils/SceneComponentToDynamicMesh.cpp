@@ -326,8 +326,12 @@ namespace Private::ConversionHelper
 		const FStaticMeshLODResources* LODResources = nullptr;
 		if (FStaticMeshRenderData* RenderData = FromStaticMeshAsset->GetRenderData())
 		{
-			LODResources = &RenderData->LODResources[UseLODIndex];
+			if (RenderData->LODResources.IsValidIndex(UseLODIndex))
+			{
+				LODResources = &RenderData->LODResources[UseLODIndex];
+			}
 		}
+
 		if (LODResources == nullptr)
 		{
 			OutErrorMessage = LOCTEXT("CopyMeshFromStaticMesh_NoLODResources", "LOD Data is not available");
