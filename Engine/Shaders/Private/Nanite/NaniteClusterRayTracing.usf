@@ -140,6 +140,37 @@ bool IsAssemblyPartCluster(FCandidateCluster CandidateCluster)
 	return IsValidHierarchyAssemblyTransformIndex(CandidateCluster.HierarchyAssemblyTransformIndex);
 }
 
+// Assembly part sharing: see FNaniteRayTracingAssemblyGeometry for the layout of the assembly part data. Offsets are in uints.
+bool IsAssemblyPartSharingRequest(FGeometryClusterCutRequest RequestData)
+{
+	return RequestData.AssemblyPartDataOffset != NANITE_RAYTRACING_INVALID_OFFSET;
+}
+
+bool IsAssemblyPartRequest(FGeometryClusterCutRequest RequestData)
+{
+	return RequestData.AssemblyPartIndex != NANITE_RAYTRACING_INVALID_OFFSET;
+}
+
+uint GetAssemblyPresentBitsOffset(uint AssemblyPartDataOffset, uint NumAssemblyTransforms)
+{
+	return AssemblyPartDataOffset + NumAssemblyTransforms;
+}
+
+uint GetAssemblyMaxScaleOffset(uint AssemblyPartDataOffset, uint NumAssemblyTransforms)
+{
+	return GetAssemblyPresentBitsOffset(AssemblyPartDataOffset, NumAssemblyTransforms) + DivideAndRoundUp(NumAssemblyTransforms, 32u);
+}
+
+uint GetAssemblyClaimedBitsOffset(uint AssemblyPartDataOffset, uint NumAssemblyTransforms, uint NumAssemblyParts)
+{
+	return GetAssemblyMaxScaleOffset(AssemblyPartDataOffset, NumAssemblyTransforms) + NumAssemblyParts;
+}
+
+uint GetAssemblyPartDataEnd(uint AssemblyPartDataOffset, uint NumAssemblyTransforms, uint NumAssemblyParts)
+{
+	return GetAssemblyClaimedBitsOffset(AssemblyPartDataOffset, NumAssemblyTransforms, NumAssemblyParts) + DivideAndRoundUp(NumAssemblyParts, 32u);
+}
+
 #if NANITE_HIERARCHY_TRAVERSAL
 
 RWByteAddressBuffer Nodes;
@@ -152,6 +183,24 @@ ByteAddressBuffer PageDataBuffer;
 ByteAddressBuffer CLASDataBuffer;
 StructuredBuffer<uint> ReferenceErrors;
 uint UseReferenceErrors;
+
+RWByteAddressBuffer AssemblyPartData;
+// Seed count followed by one candidate node per claimed assembly part, consumed by PrepareAssemblyPartSeedsCS.
+RWByteAddressBuffer AssemblyPartSeeds;
+uint MaxAssemblyPartSeeds;
+
+// A part's cut is shared by all its present instances, so it uses the largest of their scales.
+// Final once pass 1's node levels are done, which is before pass 2 and ClusterCull read it.
+float GetAssemblyPartErrorScale(FGeometryClusterCutRequest PartRequestData)
+{
+	const uint MaxScaleOffset = GetAssemblyMaxScaleOffset(PartRequestData.AssemblyPartDataOffset, PartRequestData.NumAssemblyTransforms);
+	return asfloat(AssemblyPartData.Load((MaxScaleOffset + PartRequestData.AssemblyPartIndex) * 4u));
+}
+
+uint GetAssemblyTransformPartIndex(FGeometryClusterCutRequest RequestData, uint AssemblyTransformIndex)
+{
+	return AssemblyPartData.Load((RequestData.AssemblyPartDataOffset + AssemblyTransformIndex) * 4u);
+}
 
 struct FTraversalCallback
 {
@@ -177,16 +226,23 @@ struct FTraversalCallback
 	}
 
 	// Cut requests for a geometry are laid out contiguously starting at the base request seeded by InitQueueCS.
-	// Slot 0 is the base BLAS, followed by one request per part instance for assemblies.
+	// Slot 0 is the base BLAS, followed by one request per part instance for assemblies, or one per assembly part when sharing.
 	uint GetEffectiveRequestIndex()
 	{
 		BRANCH
-		if (!IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+		if (!IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex) || IsAssemblyPartRequest(RequestData))
 		{
 			return CandidateNode.RequestIndex;
 		}
 
-		checkSlow(HierarchyAssemblyTransformIndex + 1 < RequestData.NumBLAS);
+		BRANCH
+		if (IsAssemblyPartSharingRequest(RequestData))
+		{
+			// Only the instance that claimed a single-group part gets here from the base request (see VisitAssemblyPartInstance).
+			return CandidateNode.RequestIndex + 1u + GetAssemblyTransformPartIndex(RequestData, HierarchyAssemblyTransformIndex);
+		}
+
+		checkSlow(HierarchyAssemblyTransformIndex < RequestData.NumAssemblyTransforms);
 		const uint PartRequestIndex = CandidateNode.RequestIndex + HierarchyAssemblyTransformIndex + 1u;
 		checkSlow(CutRequests[PartRequestIndex].BLASDataIndex == RequestData.BaseBLASDataIndex + HierarchyAssemblyTransformIndex + 1u);
 		return PartRequestIndex;
@@ -216,7 +272,11 @@ struct FTraversalCallback
 
 			float ErrorScale = 1.0f;
 			BRANCH
-			if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
+			if (IsAssemblyPartRequest(RequestData))
+			{
+				ErrorScale = GetAssemblyPartErrorScale(RequestData);
+			}
+			else if (IsValidHierarchyAssemblyTransformIndex(HierarchyAssemblyTransformIndex))
 			{
 				// MaxParentLODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space error.
 				ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, HierarchyAssemblyTransformIndex);
@@ -231,9 +291,74 @@ struct FTraversalCallback
 			{
 				bShouldVisitChild = MinCutError < HierarchyNodeSlice.MaxParentLODError * ErrorScale;
 			}
+
+			BRANCH
+			if (bShouldVisitChild
+				&& IsValidHierarchyAssemblyTransformIndex(HierarchyNodeSlice.AssemblyTransformIndex)
+				&& IsAssemblyPartSharingRequest(RequestData)
+				&& !IsAssemblyPartRequest(RequestData))
+			{
+				bShouldVisitChild = VisitAssemblyPartInstance(HierarchyNodeSlice, ErrorScale);
+			}
 		}
 
 		return bShouldVisitChild;
+	}
+
+	// Pass 1 reached a present instance of a shared assembly part. Records it for the instance BLAS records and the part's cut,
+	// and lets only the first instance of each part continue: pass 2 traverses the part once from its seed.
+	bool VisitAssemblyPartInstance(FHierarchyNodeSlice HierarchyNodeSlice, float InstanceErrorScale)
+	{
+		// The traversal only outputs loaded slices, so an instance behind an unloaded one isn't present.
+		if (!HierarchyNodeSlice.bLoaded)
+		{
+			return false;
+		}
+
+		const uint AssemblyTransformIndex = HierarchyNodeSlice.AssemblyTransformIndex;
+		const uint AssemblyPartIndex = GetAssemblyTransformPartIndex(RequestData, AssemblyTransformIndex);
+
+		const uint PresentBitsOffset = GetAssemblyPresentBitsOffset(RequestData.AssemblyPartDataOffset, RequestData.NumAssemblyTransforms);
+		AssemblyPartData.InterlockedOr((PresentBitsOffset + (AssemblyTransformIndex >> 5u)) * 4u, 1u << (AssemblyTransformIndex & 31u));
+
+		// Scales are positive, so the uint max is the float max.
+		const uint MaxScaleOffset = GetAssemblyMaxScaleOffset(RequestData.AssemblyPartDataOffset, RequestData.NumAssemblyTransforms);
+		AssemblyPartData.InterlockedMax((MaxScaleOffset + AssemblyPartIndex) * 4u, asuint(InstanceErrorScale));
+
+		const uint ClaimedBitsOffset = GetAssemblyClaimedBitsOffset(RequestData.AssemblyPartDataOffset, RequestData.NumAssemblyTransforms, RequestData.NumAssemblyParts);
+		const uint ClaimedBit = 1u << (AssemblyPartIndex & 31u);
+		uint PreviousClaimedBits;
+		AssemblyPartData.InterlockedOr((ClaimedBitsOffset + (AssemblyPartIndex >> 5u)) * 4u, ClaimedBit, PreviousClaimedBits);
+		const bool bClaimed = (PreviousClaimedBits & ClaimedBit) == 0u;
+
+		BRANCH
+		if (HierarchyNodeSlice.bLeaf)
+		{
+			// A part with a single group has no node to seed pass 2 from. The claimer's clusters go straight to the part's request
+			// (GetEffectiveRequestIndex), and ClusterCull tests them with the final max scale.
+			return bClaimed;
+		}
+
+		BRANCH
+		if (bClaimed)
+		{
+			uint SeedIndex;
+			AssemblyPartSeeds.InterlockedAdd(0, 1u, SeedIndex);
+
+			// Each part is claimed at most once per frame, so the buffer is sized to never overflow.
+			check(SeedIndex < MaxAssemblyPartSeeds);
+			if (SeedIndex < MaxAssemblyPartSeeds)
+			{
+				FCandidateNodeRT Seed;
+				Seed.NodeIndex = HierarchyNodeSlice.ChildStartReference;
+				Seed.RequestIndex = CandidateNode.RequestIndex + 1u + AssemblyPartIndex;
+				Seed.HierarchyAssemblyTransformIndex = AssemblyTransformIndex;
+
+				AssemblyPartSeeds.Store3(4u + SeedIndex * GetCandidateNodeSizeRT(), PackCandidateNodeRT(Seed).xyz);
+			}
+		}
+
+		return false;
 	}
 
 	void RequestNodeStreaming(FHierarchyNodeSlice HierarchyNodeSlice)
@@ -272,7 +397,11 @@ struct FTraversalCallback
 
 		float ErrorScale = 1.0f;
 		BRANCH
-		if (IsAssemblyPartCluster(CandidateCluster))
+		if (IsAssemblyPartRequest(RequestData))
+		{
+			ErrorScale = GetAssemblyPartErrorScale(RequestData);
+		}
+		else if (IsAssemblyPartCluster(CandidateCluster))
 		{
 			// Cluster.LODError is stored in the part's local space. Lift it into primitive space so it is comparable to the primitive-space error.
 			ErrorScale = GetAssemblyLODErrorScale(RequestData.AssemblyTransformOffset, CandidateCluster.HierarchyAssemblyTransformIndex);
@@ -424,8 +553,8 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		return;
 	}
 
-	// One thread per cut request (assemblies generate one request per assembly part instance).
-	// A part instance reuses or rebuilds based on the cache state generated by MarkBLASCacheMissesCS so the whole geometry is a unit.
+	// One thread per cut request (assemblies generate one request per assembly part instance, or per assembly part when sharing).
+	// A request reuses or rebuilds based on the cache state generated by MarkBLASCacheMissesCS so the whole geometry is a unit.
 	
 	const FGeometryClusterCutRequest RequestData = CutRequests[Index];
 	const bool bIsBaseBLAS = (RequestData.BLASDataIndex == RequestData.BaseBLASDataIndex);
@@ -959,15 +1088,16 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 	const FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[CacheIndex];
 
+	// Shared assembly part builds aren't what instances read. FillAssemblyTransformBLASDataCS accounts for the per-transform records instead.
 	BRANCH
-	if (BuildIndex < NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX || BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
+	if ((BuildIndex < NANITE_RAYTRACING_AS_FIRST_SPECIAL_INDEX || BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX) && !IsAssemblyPartRequest(RequestData))
 	{
 		const uint PartIndex = RequestData.BLASDataIndex - RequestData.BaseBLASDataIndex;
-		const uint NumBLASOffset = RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)) + NANITE_RAYTRACING_RESOURCE_NUM_BLAS_OFFSET;
+		const uint ActiveBLASIndexEndOffset = RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)) + NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET;
 
 		// Currently we store the highest BLAS index active in the current cut for this resource.
 		// TODO: Maintain compacted list of active BLAS for this resource instead.
-		RWResourceData.InterlockedMax(NumBLASOffset, PartIndex + 1);
+		RWResourceData.InterlockedMax(ActiveBLASIndexEndOffset, PartIndex + 1);
 	}
 
 	if (BuildIndex == NANITE_RAYTRACING_AS_UNUSED_INDEX)
@@ -1076,6 +1206,134 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 }
 
 #endif // AllocateBLASCS
+
+#if defined(ClearAssemblyPartStateCS) || defined(FillAssemblyTransformBLASDataCS)
+
+StructuredBuffer<FNaniteRayTracingAssemblyGeometry> AssemblyGeometries;
+uint NumAssemblyGeometries;
+
+#endif
+
+#ifdef ClearAssemblyPartStateCS
+
+ByteAddressBuffer BLASRebuildFlags;
+StructuredBuffer<uint> ReferenceErrors;
+RWByteAddressBuffer RWAssemblyPartData;
+
+// One group per assembly geometry that shares part BLAS.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ClearAssemblyPartStateCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint GeometryIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	if (GeometryIndex >= NumAssemblyGeometries)
+	{
+		return;
+	}
+
+	const FNaniteRayTracingAssemblyGeometry Geometry = AssemblyGeometries[GeometryIndex];
+
+	// Same condition as InitQueueCS seeding the traversal. 
+	// Geometries that aren't traversed keep the presence bits of their last rebuild, which match their cached part builds.
+	if (ReferenceErrors[Geometry.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK] == (~0U) || BLASRebuildFlags.Load(Geometry.BLASDataOffset * 4u) == 0u)
+	{
+		return;
+	}
+
+	const uint Begin = GetAssemblyPresentBitsOffset(Geometry.AssemblyPartDataOffset, Geometry.NumAssemblyTransforms);
+	const uint End = GetAssemblyPartDataEnd(Geometry.AssemblyPartDataOffset, Geometry.NumAssemblyTransforms, Geometry.NumAssemblyParts);
+
+	for (uint Offset = Begin + GroupIndex; Offset < End; Offset += THREADGROUP_SIZE)
+	{
+		RWAssemblyPartData.Store(Offset * 4u, 0u);
+	}
+}
+
+#endif // ClearAssemblyPartStateCS
+
+#ifdef PrepareAssemblyPartSeedsCS
+
+RWByteAddressBuffer Nodes;
+ByteAddressBuffer AssemblyPartSeeds;
+uint MaxAssemblyPartSeeds;
+
+// Restarts the node queue with the claimed assembly parts for the second traversal pass.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void PrepareAssemblyPartSeedsCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
+
+	const uint NumSeeds = min(AssemblyPartSeeds.Load(0), min(MaxAssemblyPartSeeds, MaxNodes));
+
+	if (Index == 0)
+	{
+		// The first pass's nodes are no longer needed. Its candidate clusters stay queued for the ClusterCull that follows both passes.
+		QueueState[0].NodeWriteOffset[0][0] = NumSeeds;
+		QueueState[0].NodeWriteTotal[0] = NumSeeds;
+	}
+
+	if (Index < NumSeeds)
+	{
+		Nodes.Store3(Index * GetCandidateNodeSizeRT(), AssemblyPartSeeds.Load3(4u + Index * GetCandidateNodeSizeRT()));
+	}
+}
+
+#endif // PrepareAssemblyPartSeedsCS
+
+#ifdef FillAssemblyTransformBLASDataCS
+
+ByteAddressBuffer AssemblyPartData;
+RWByteAddressBuffer RWBLASData;
+RWByteAddressBuffer RWResourceData;
+
+// One group per assembly geometry that shares part BLAS. Points the BLAS record of every present assembly transform at its part's build.
+// Runs every frame after AllocateBLASCS, because BLAS data is cleared every frame, including frames where the geometry is a cache hit.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void FillAssemblyTransformBLASDataCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint GeometryIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	if (GeometryIndex >= NumAssemblyGeometries)
+	{
+		return;
+	}
+
+	const FNaniteRayTracingAssemblyGeometry Geometry = AssemblyGeometries[GeometryIndex];
+	const uint PresentBitsOffset = GetAssemblyPresentBitsOffset(Geometry.AssemblyPartDataOffset, Geometry.NumAssemblyTransforms);
+	const uint FirstPartBLASDataIndex = Geometry.BLASDataOffset + 1u + Geometry.NumAssemblyTransforms;
+
+	uint ActiveBLASIndexEnd = 0u;
+
+	for (uint AssemblyTransformIndex = GroupIndex; AssemblyTransformIndex < Geometry.NumAssemblyTransforms; AssemblyTransformIndex += THREADGROUP_SIZE)
+	{
+		const uint PresentBits = AssemblyPartData.Load((PresentBitsOffset + (AssemblyTransformIndex >> 5u)) * 4u);
+		if ((PresentBits & (1u << (AssemblyTransformIndex & 31u))) == 0u)
+		{
+			continue;
+		}
+
+		const uint AssemblyPartIndex = AssemblyPartData.Load((Geometry.AssemblyPartDataOffset + AssemblyTransformIndex) * 4u);
+		const FNaniteRayTracingASData PartBLASData = RWBLASData.Load<FNaniteRayTracingASData>((FirstPartBLASDataIndex + AssemblyPartIndex) * uint(sizeof(FNaniteRayTracingASData)));
+
+		// A part build can be null: it emitted nothing (e.g. only curve clusters), it was skipped, or the geometry isn't referenced this frame.
+		if (PartBLASData.Address == 0)
+		{
+			continue;
+		}
+
+		RWBLASData.Store<FNaniteRayTracingASData>((Geometry.BLASDataOffset + 1u + AssemblyTransformIndex) * uint(sizeof(FNaniteRayTracingASData)), PartBLASData);
+		ActiveBLASIndexEnd = max(ActiveBLASIndexEnd, AssemblyTransformIndex + 2u);
+	}
+
+	if (ActiveBLASIndexEnd > 0u)
+	{
+		// Same meaning as for per-transform builds (see AllocateBLASCS): the highest active BLAS index + 1, which bounds the instance's assembly runs.
+		const uint RootPageIndex = Geometry.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK;
+		RWResourceData.InterlockedMax(RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)) + NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET, ActiveBLASIndexEnd);
+	}
+}
+
+#endif // FillAssemblyTransformBLASDataCS
 
 #ifdef ResetAllocatorCS
 

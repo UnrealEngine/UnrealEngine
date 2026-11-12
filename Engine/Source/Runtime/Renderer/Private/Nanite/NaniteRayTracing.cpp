@@ -6,6 +6,8 @@
 
 #include "Rendering/NaniteStreamingManager.h"
 
+#include "Algo/BinarySearch.h"
+
 #include "NaniteStreamOut.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteShared.h"
@@ -23,6 +25,7 @@
 
 #include "RendererOnScreenNotification.h"
 #include "Math/UnitConversion.h"
+#include "ComponentRecreateRenderStateContext.h"
 
 #include "NaniteRayTracingDefinitions.h"
 #include "RayTracingInstanceBuffer.h"
@@ -95,6 +98,22 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingMeasuredCutCapacities(
 	TEXT("Whether to reserve the CLAS addresses of every assembly part BLAS from the cluster count its cut emitted in a previous frame (plus headroom), capped by its cut bound.\n")
 	TEXT("Reserves fewer addresses, but a part whose cut outgrows its reservation is missing from the ray tracing scene until the measurement catches up.\n")
 	TEXT("0 = always reserve the cut bound, which never overflows."),
+	ECVF_RenderThreadSafe
+);
+
+static bool GNaniteRayTracingShareAssemblyPartBLAS = true;
+static FAutoConsoleVariableRef CVarNaniteRayTracingShareAssemblyPartBLAS(
+	TEXT("r.RayTracing.Nanite.Assemblies.SharePartBLAS"),
+	GNaniteRayTracingShareAssemblyPartBLAS,
+	TEXT("Whether Nanite assemblies build one ray tracing BLAS per assembly part and share it between the part's instances, instead of one BLAS per assembly transform.\n")
+	TEXT("A shared part BLAS has the detail of the part's largest instance that is refined this frame."),
+	FConsoleVariableDelegate::CreateLambda(
+		[](IConsoleVariable*)
+		{
+			// Sharing is decided when a geometry is registered, so re-register every geometry.
+			FGlobalComponentRecreateRenderStateContext Context;
+		}
+	),
 	ECVF_RenderThreadSafe
 );
 
@@ -354,6 +373,8 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Assembly Part Reserved Clusters"), STAT_Na
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Assembly Part Cut Cluster Bounds"), STAT_NaniteRayTracingBLASAssemblyPartCutClusterBounds, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Overflowed Cut Requests"), STAT_NaniteRayTracingBLASOverflowedCutRequests, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Cut Cluster Bound Violations"), STAT_NaniteRayTracingBLASCutClusterBoundViolations, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Shared Assembly Parts"), STAT_NaniteRayTracingBLASSharedAssemblyParts, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Shared Assembly Transforms"), STAT_NaniteRayTracingBLASSharedAssemblyTransforms, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("BLAS Build Result Max Size"), STAT_NaniteRayTracingBLASBuildResultMaxSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("BLAS Build Scratch Size"), STAT_NaniteRayTracingBLASBuildScratchSize, STATGROUP_NaniteRayTracing);
 
@@ -828,6 +849,10 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, MaxCLASAddresses)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWBLASClusterCounts)
+
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AssemblyPartData)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, AssemblyPartSeeds)
+			SHADER_PARAMETER(uint32, MaxAssemblyPartSeeds)
 		END_SHADER_PARAMETER_STRUCT()
 
 		class FCullingTypeDim : SHADER_PERMUTATION_SPARSE_INT("CULLING_TYPE", NANITE_CULLING_TYPE_NODES, NANITE_CULLING_TYPE_CLUSTERS); // don't need cluster permutation
@@ -925,6 +950,79 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingAllocateBLASCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "AllocateBLASCS", SF_Compute);
+
+	class FNaniteRayTracingClearAssemblyPartStateCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingClearAssemblyPartStateCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingClearAssemblyPartStateCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingAssemblyGeometry>, AssemblyGeometries)
+			SHADER_PARAMETER(uint32, NumAssemblyGeometries)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BLASRebuildFlags)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ReferenceErrors)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWAssemblyPartData)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingClearAssemblyPartStateCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "ClearAssemblyPartStateCS", SF_Compute);
+
+	class FNaniteRayTracingPrepareAssemblyPartSeedsCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingPrepareAssemblyPartSeedsCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingPrepareAssemblyPartSeedsCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_STRUCT_INCLUDE(FRayTracingQueueParameters, QueueParameters)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyPartSeeds)
+			SHADER_PARAMETER(uint32, MaxAssemblyPartSeeds)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingPrepareAssemblyPartSeedsCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "PrepareAssemblyPartSeedsCS", SF_Compute);
+
+	class FNaniteRayTracingFillAssemblyTransformBLASDataCS : public FNaniteRayTracingCLASGlobalShader
+	{
+		DECLARE_GLOBAL_SHADER(FNaniteRayTracingFillAssemblyTransformBLASDataCS);
+		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingFillAssemblyTransformBLASDataCS, FNaniteRayTracingCLASGlobalShader);
+
+		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteRayTracingAssemblyGeometry>, AssemblyGeometries)
+			SHADER_PARAMETER(uint32, NumAssemblyGeometries)
+
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, AssemblyPartData)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWBLASData)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWResourceData)
+		END_SHADER_PARAMETER_STRUCT()
+
+		static const uint32 ThreadGroupSize = 64;
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+		{
+			FNaniteRayTracingCLASGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		}
+	};
+	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingFillAssemblyTransformBLASDataCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "FillAssemblyTransformBLASDataCS", SF_Compute);
 
 	class FNaniteRayTracingDebugCS : public FNaniteRayTracingCLASGlobalShader
 	{
@@ -1326,6 +1424,7 @@ namespace Nanite
 		SET_MEMORY_STAT(STAT_NaniteRayTracingAuxiliaryDataBuffer, AuxiliaryDataBuffer->GetSize());
 
 		SegmentMappingBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * 8), TEXT("NaniteRayTracing.SegmentMappingBuffer"));
+		AssemblyPartDataBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * 8), TEXT("NaniteRayTracing.AssemblyPartDataBuffer"));
 
 		if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 		{
@@ -1383,6 +1482,7 @@ namespace Nanite
 	{
 		AuxiliaryDataBuffer.SafeRelease();
 		SegmentMappingBuffer.SafeRelease();
+		AssemblyPartDataBuffer.SafeRelease();
 
 		if (!bInitialized)
 		{
@@ -1480,19 +1580,13 @@ namespace Nanite
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
 			Data->NumAssemblyTransforms = MeshInfo.NumAssemblyTransforms;
-			Data->BLASDataOffset = BLASDataAllocator.Allocate(Data->GetNumBLAS());
-			Data->DebugName = MeshInfo.DebugName;
-
-			Data->NumResidentClusters = 0;
-			Data->NumResidentClustersUpdate = MeshInfo.NumResidentClusters;
-			Data->MaxCutClusters = MeshInfo.MaxRayTracingCutClusters;
-			Data->BLASClusterCapacities.SetNumZeroed(Data->GetNumBLAS());
 
 			if (Data->NumAssemblyTransforms > 0)
 			{
 				const TArray<uint32>& AssemblyPartFirstTransforms = MeshInfo.AssemblyPartFirstTransforms;
 				checkf(!AssemblyPartFirstTransforms.IsEmpty(), TEXT("Nanite assembly %s has no assembly part layout. Rebuild its Nanite data."), *MeshInfo.DebugName.ToString());
 				const int32 NumAssemblyParts = AssemblyPartFirstTransforms.Num();
+				Data->NumAssemblyParts = uint32(NumAssemblyParts);
 
 				// The bounds can still be empty if the streaming manager hasn't processed the resource yet. They arrive with the first update.
 				Data->MaxCutClustersPerAssemblyPart = MeshInfo.MaxRayTracingCutClustersPerAssemblyPart;
@@ -1509,7 +1603,20 @@ namespace Nanite
 					check(AssemblyPartIndex >= 0 && AssemblyPartIndex < NumAssemblyParts);
 					Data->AssemblyTransformToAssemblyPart[AssemblyTransformIndex] = uint32(AssemblyPartIndex);
 				}
+
+				if (GNaniteRayTracingShareAssemblyPartBLAS)
+				{
+					Data->AssemblyPartDataOffset = AssemblyPartDataAllocator.Allocate(Data->GetAssemblyPartDataSize());
+				}
 			}
+
+			Data->BLASDataOffset = BLASDataAllocator.Allocate(Data->GetNumBLASDataEntries());
+			Data->DebugName = MeshInfo.DebugName;
+
+			Data->NumResidentClusters = 0;
+			Data->NumResidentClustersUpdate = MeshInfo.NumResidentClusters;
+			Data->MaxCutClusters = MeshInfo.MaxRayTracingCutClusters;
+			Data->BLASClusterCapacities.SetNumZeroed(Data->GetNumCutRequests());
 
 			Data->PrimitiveId = INDEX_NONE;
 
@@ -1524,6 +1631,12 @@ namespace Nanite
 
 			PendingSegmentMappingUpload.Add(Id);
 			PendingSegmentMappingUploadCount += Data->SegmentMapping.Num();
+
+			if (Data->SharesAssemblyPartBLAS())
+			{
+				PendingAssemblyPartDataUpload.Add(Id);
+				PendingAssemblyPartDataUploadCount += Data->GetAssemblyPartDataSize();
+			}
 		}
 		else
 		{
@@ -2033,6 +2146,41 @@ namespace Nanite
 		PendingSegmentMappingUploadCount = 0;
 	}
 
+	void FRayTracingManager::ProcessPendingAssemblyPartDataUploads(FRDGBuilder& GraphBuilder)
+	{
+		if (PendingAssemblyPartDataUpload.IsEmpty())
+		{
+			return;
+		}
+
+		AssemblyPartDataUploadBuffer.Init(GraphBuilder, PendingAssemblyPartDataUploadCount, sizeof(uint32), false, TEXT("NaniteRayTracing.AssemblyPartDataUploadBuffer"));
+
+		const uint32 Zero = 0u;
+
+		for (uint32 GeometryId : PendingAssemblyPartDataUpload)
+		{
+			const FInternalData& Data = *Geometries[GeometryId];
+
+			for (uint32 AssemblyTransformIndex = 0; AssemblyTransformIndex < Data.NumAssemblyTransforms; ++AssemblyTransformIndex)
+			{
+				AssemblyPartDataUploadBuffer.Add(Data.AssemblyPartDataOffset + AssemblyTransformIndex, &Data.AssemblyTransformToAssemblyPart[AssemblyTransformIndex]);
+			}
+
+			// The GPU-written state starts cleared, so a geometry that is a cache hit on its first frames has no present instances.
+			for (uint32 Offset = Data.NumAssemblyTransforms; Offset < Data.GetAssemblyPartDataSize(); ++Offset)
+			{
+				AssemblyPartDataUploadBuffer.Add(Data.AssemblyPartDataOffset + Offset, &Zero);
+			}
+		}
+
+		FRDGBufferRef AssemblyPartDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, AssemblyPartDataBuffer, sizeof(uint32) * AssemblyPartDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.AssemblyPartDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
+
+		AssemblyPartDataUploadBuffer.ResourceUploadTo(GraphBuilder, AssemblyPartDataBufferRDG);
+
+		PendingAssemblyPartDataUpload.Empty();
+		PendingAssemblyPartDataUploadCount = 0;
+	}
+
 	void FRayTracingManager::ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer)
 	{
 		if (GNaniteRayTracingForceUpdateVisible)
@@ -2236,18 +2384,14 @@ namespace Nanite
 				{
 					for (uint32 RuntimeResourceID : ModifiedRayTracingResources)
 					{
-						// The cache is keyed by BLAS data index, so resolve the geometry and invalidate every BLAS slot.
+						// The cache is keyed by BLAS data index, so resolve the geometry and invalidate its BLAS builds.
 						const uint32* GeometryId = ResourceToRayTracingIdMap.Find(RuntimeResourceID);
 						if (GeometryId && Geometries.IsValidIndex(*GeometryId))
 						{
 							const FInternalData* Data = Geometries[*GeometryId];
 							if (Data->BLASDataOffset != INDEX_NONE)
 							{
-								const uint32 NumBLAS = Data->GetNumBLAS();
-								for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
-								{
-									BLASCache->InvalidateEntry(Data->BLASDataOffset + BLASIndex);
-								}
+								InvalidateBLASCacheEntries(*Data);
 							}
 						}
 					}
@@ -2275,7 +2419,7 @@ namespace Nanite
 
 			UpdateBLAS(GraphBuilder);
 
-			// A Nanite assembly primitive expands into one TLAS instance per assembly part instance, and how far the ray tracing cut reached is only known on the GPU. 
+			// A Nanite assembly expands into one TLAS instance per part instance, and how far the ray tracing cut reached is only known on the GPU. 
 			// Reserve a range at the end of the buffer for those appended instances.
 			// (must be updated after UpdateBLAS(...) once bHasAssemblyGeometries is calculated).
 			MaxAppendInstances = bHasAssemblyGeometries ? uint32(FMath::Max(0, CVarNaniteRayTracingMaxAppendInstances.GetValueOnRenderThread())) : 0;
@@ -2300,6 +2444,7 @@ namespace Nanite
 		const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
 
 		ProcessPendingSegmentMappingUploads(GraphBuilder);
+		ProcessPendingAssemblyPartDataUploads(GraphBuilder);
 
 		if (BLASCache)
 		{
@@ -2333,14 +2478,10 @@ namespace Nanite
 						// cannot pick up a stale (false) cache hit on its first frame.
 						if (BLASCache)
 						{
-							const uint32 NumBLAS = Data->GetNumBLAS();
-							for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
-							{
-								BLASCache->InvalidateEntry(Data->BLASDataOffset + BLASIndex);
-							}
+							InvalidateBLASCacheEntries(*Data);
 						}
 
-						BLASDataAllocator.Free(Data->BLASDataOffset, Data->GetNumBLAS());
+						BLASDataAllocator.Free(Data->BLASDataOffset, Data->GetNumBLASDataEntries());
 					}
 
 					if (Data->SegmentMappingOffset != INDEX_NONE)
@@ -2351,6 +2492,16 @@ namespace Nanite
 					if (PendingSegmentMappingUpload.Remove(GeometryId) > 0)
 					{
 						PendingSegmentMappingUploadCount -= Data->SegmentMapping.Num();
+					}
+
+					if (Data->SharesAssemblyPartBLAS())
+					{
+						AssemblyPartDataAllocator.Free(Data->AssemblyPartDataOffset, Data->GetAssemblyPartDataSize());
+
+						if (PendingAssemblyPartDataUpload.Remove(GeometryId) > 0)
+						{
+							PendingAssemblyPartDataUploadCount -= Data->GetAssemblyPartDataSize();
+						}
 					}
 
 					GeometriesPendingUpdate.Remove(GeometryId);
@@ -2789,6 +2940,17 @@ namespace Nanite
 			ResetPageState(GraphBuilder);
 
 			SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
+		}
+	}
+
+	void FRayTracingManager::InvalidateBLASCacheEntries(const FInternalData& Data)
+	{
+		check(BLASCache && Data.BLASDataOffset != INDEX_NONE);
+
+		// Only cut request builds hold cache state. Assembly transform records are filled from part builds on the GPU and never cached.
+		for (uint32 CutRequestIndex = 0; CutRequestIndex < Data.GetNumCutRequests(); ++CutRequestIndex)
+		{
+			BLASCache->InvalidateEntry(Data.BLASDataOffset + Data.GetCutRequestBLASIndex(CutRequestIndex));
 		}
 	}
 
@@ -3931,8 +4093,8 @@ namespace Nanite
 						continue;
 					}
 
-					const uint32 BLASIndex = Request.BLASIndex;
-					if (!ensure(BLASIndex < uint32(Data->BLASClusterCapacities.Num())))
+					const uint32 CutRequestIndex = Request.CutRequestIndex;
+					if (!ensure(CutRequestIndex < uint32(Data->BLASClusterCapacities.Num())))
 					{
 						continue;
 					}
@@ -3954,11 +4116,11 @@ namespace Nanite
 					if (ObservedClusters > Request.CutClusterBound)
 					{
 						++NumCutClusterBoundViolations;
-						UE_CLOGF(NumCutClusterBoundViolations == 1, LogRenderer, Warning, "Nanite ray tracing cut of %ls BLAS %u emitted %u clusters, exceeding its cut bound of %u.",
-							*Data->DebugName.ToString(), BLASIndex, ObservedClusters, Request.CutClusterBound);
+						UE_CLOGF(NumCutClusterBoundViolations == 1, LogRenderer, Warning, "Nanite ray tracing cut request %u of %ls emitted %u clusters, exceeding its cut bound of %u.",
+							CutRequestIndex, *Data->DebugName.ToString(), ObservedClusters, Request.CutClusterBound);
 					}
 
-					Data->BLASClusterCapacities[BLASIndex] = FMath::Min(ObservedClusters, Data->GetCutClusterBound(BLASIndex));
+					Data->BLASClusterCapacities[CutRequestIndex] = FMath::Min(ObservedClusters, Data->GetCutClusterBound(CutRequestIndex));
 				}
 
 				SET_DWORD_STAT(STAT_NaniteRayTracingBLASOverflowedCutRequests, NumOverflowedRequests);
@@ -4014,17 +4176,17 @@ namespace Nanite
 
 		const bool bUseMeasuredCutCapacities = GNaniteRayTracingMeasuredCutCapacities;
 
-		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities](const FInternalData& Data, uint32 BLASIndex) -> uint32
+		auto GetMaxEmittedClusters = [bUseMeasuredCutCapacities](const FInternalData& Data, uint32 CutRequestIndex) -> uint32
 			{
-				const uint32 CutClusterBound = Data.GetCutClusterBound(BLASIndex);
+				const uint32 CutClusterBound = Data.GetCutClusterBound(CutRequestIndex);
 
-				if (BLASIndex == 0 || !bUseMeasuredCutCapacities)
+				if (CutRequestIndex == 0 || !bUseMeasuredCutCapacities)
 				{
 					return CutClusterBound;
 				}
 				else
 				{
-					const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[BLASIndex];
+					const uint32 ExpectedNumberOfClusters = Data.BLASClusterCapacities[CutRequestIndex];
 					const uint32 Headroom = FMath::Max(8u, ExpectedNumberOfClusters / 4u);
 					return FMath::Min(ExpectedNumberOfClusters + Headroom, CutClusterBound);
 				}
@@ -4038,6 +4200,11 @@ namespace Nanite
 		uint32 TotalAssemblyPartReservedClusters = 0;
 		uint32 TotalAssemblyPartCutClusterBounds = 0;
 
+		// Assembly geometries that share one BLAS per assembly part, and their total part count (one pass 2 seed per part at most).
+		TArray<FNaniteRayTracingAssemblyGeometry> AssemblyGeometries;
+		uint32 TotalSharedAssemblyParts = 0;
+		uint32 TotalSharedAssemblyTransforms = 0;
+
 		// TODO: Only process VisibleGeometries?
 		// However BLASDataBuffer and ResourceDataBuffer are currently cleared every frame and rely on all geometries being processed.
 		for (FInternalData* Data : Geometries)
@@ -4045,26 +4212,39 @@ namespace Nanite
 			check(Data->NumResidentClustersUpdate > 0);
 
 			uint32 MaxEmittedClusters = 0;
-			for (uint32 BLASIndex = 0; BLASIndex < Data->GetNumBLAS(); ++BLASIndex)
+			for (uint32 CutRequestIndex = 0; CutRequestIndex < Data->GetNumCutRequests(); ++CutRequestIndex)
 			{
-				const uint32 MaxClusters = GetMaxEmittedClusters(*Data, BLASIndex);
+				const uint32 MaxClusters = GetMaxEmittedClusters(*Data, CutRequestIndex);
 
 				MaxEmittedClusters += MaxClusters;
 				MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxClusters);
 
-				if (BLASIndex > 0)
+				if (CutRequestIndex > 0)
 				{
 					TotalAssemblyPartReservedClusters += MaxClusters;
-					TotalAssemblyPartCutClusterBounds += Data->GetCutClusterBound(BLASIndex);
+					TotalAssemblyPartCutClusterBounds += Data->GetCutClusterBound(CutRequestIndex);
 				}
 			}
 			MaxTotalCLASCount += MaxEmittedClusters;
 
-			// One BLAS build slot (and one cut request) per assembly part.
-			TotalBLAS += Data->GetNumBLAS();
+			// One BLAS build slot (and one cut request) per assembly part, or per assembly transform without sharing.
+			TotalBLAS += Data->GetNumCutRequests();
 
 			TotalResidentClusters += Data->NumResidentClustersUpdate;
 			TotalMaxCutClusters += Data->MaxCutClusters;
+
+			if (Data->SharesAssemblyPartBLAS())
+			{
+				FNaniteRayTracingAssemblyGeometry& AssemblyGeometry = AssemblyGeometries.AddDefaulted_GetRef();
+				AssemblyGeometry.BLASDataOffset = Data->BLASDataOffset;
+				AssemblyGeometry.AssemblyPartDataOffset = Data->AssemblyPartDataOffset;
+				AssemblyGeometry.NumAssemblyTransforms = Data->NumAssemblyTransforms;
+				AssemblyGeometry.NumAssemblyParts = Data->NumAssemblyParts;
+				AssemblyGeometry.RuntimeResourceID = Data->RuntimeResourceID;
+
+				TotalSharedAssemblyParts += Data->NumAssemblyParts;
+				TotalSharedAssemblyTransforms += Data->NumAssemblyTransforms;
+			}
 		}
 
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASResidentClusters, TotalResidentClusters);
@@ -4073,6 +4253,8 @@ namespace Nanite
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASMaxCLASPerBLASCount, MaxCLASPerBLASCount);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASAssemblyPartReservedClusters, TotalAssemblyPartReservedClusters);
 		SET_DWORD_STAT(STAT_NaniteRayTracingBLASAssemblyPartCutClusterBounds, TotalAssemblyPartCutClusterBounds);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASSharedAssemblyParts, TotalSharedAssemblyParts);
+		SET_DWORD_STAT(STAT_NaniteRayTracingBLASSharedAssemblyTransforms, TotalSharedAssemblyTransforms);
 
 		// Every geometry contributes at least its base part, so any excess means at least one geometry is an assembly.
 		bHasAssemblyGeometries = TotalBLAS > uint32(Geometries.Num());
@@ -4117,31 +4299,44 @@ namespace Nanite
 
 			for (FInternalData* Data : Geometries)
 			{
-				const uint32 NumBLAS = Data->GetNumBLAS();
+				const uint32 NumCutRequests = Data->GetNumCutRequests();
 
-				for (uint32 BLASIndex = 0; BLASIndex < NumBLAS; ++BLASIndex)
+				for (uint32 CutRequestIndex = 0; CutRequestIndex < NumCutRequests; ++CutRequestIndex)
 				{
-					const uint32 MaxClusters = GetMaxEmittedClusters(*Data, BLASIndex);
+					const uint32 MaxClusters = GetMaxEmittedClusters(*Data, CutRequestIndex);
 
 					// Each part reserves its capacity (see GetMaxEmittedClusters). The summed capacities match CLASAddressesBuffer,
 					// so a part's clusters never overrun another part's or geometry's address slice.
 					FGeometryClusterCutRequest& Request = UploadData[NumRequests];
 					Request.HierarchyOffset = Data->HierarchyOffset;
 					Request.BaseAddressIndex = BaseAddressIndex;
-					Request.BLASDataIndex = Data->BLASDataOffset + BLASIndex;
+					Request.BLASDataIndex = Data->BLASDataOffset + Data->GetCutRequestBLASIndex(CutRequestIndex);
 					Request.BaseBLASDataIndex = Data->BLASDataOffset;
 					Request.RuntimeResourceID = Data->RuntimeResourceID;
 					Request.MaxClusters = MaxClusters;
 					check(MaxClusters > 0);
-					Request.NumBLAS = NumBLAS;
 					Request.AssemblyTransformOffset = Data->AssemblyTransformOffset;
+					Request.NumAssemblyTransforms = Data->NumAssemblyTransforms;
+
+					if (Data->SharesAssemblyPartBLAS())
+					{
+						Request.AssemblyPartDataOffset = Data->AssemblyPartDataOffset;
+						Request.NumAssemblyParts = Data->NumAssemblyParts;
+						Request.AssemblyPartIndex = CutRequestIndex > 0 ? Data->GetCutRequestAssemblyPartIndex(CutRequestIndex) : NANITE_RAYTRACING_INVALID_OFFSET;
+					}
+					else
+					{
+						Request.AssemblyPartDataOffset = NANITE_RAYTRACING_INVALID_OFFSET;
+						Request.NumAssemblyParts = 0;
+						Request.AssemblyPartIndex = NANITE_RAYTRACING_INVALID_OFFSET;
+					}
 
 					ReadbackRequests.Add(FBLASClusterCountRequestSnapshot{
 						Data->RuntimeResourceID,
 						Data->GeometryGeneration,
-						BLASIndex,
+						CutRequestIndex,
 						MaxClusters,
-						Data->GetCutClusterBound(BLASIndex)});
+						Data->GetCutClusterBound(CutRequestIndex)});
 
 					BaseAddressIndex += MaxClusters;
 					++NumRequests;
@@ -4266,6 +4461,31 @@ namespace Nanite
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::MarkBLASCacheMisses"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FNaniteRayTracingMarkBLASCacheMissesCS::ThreadGroupSize));
 		}
 
+		// Assembly part sharing state, uploaded in PostSceneUpdate. The traversal binds it unconditionally, even when no geometry shares part BLAS.
+		FRDGBufferRef AssemblyPartDataRDG = GraphBuilder.RegisterExternalBuffer(AssemblyPartDataBuffer);
+
+		// Seed count followed by one candidate node (3 uints, see GetCandidateNodeSizeRT) per claimed assembly part.
+		FRDGBufferRef AssemblyPartSeedsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * (1u + 3u * TotalSharedAssemblyParts)), TEXT("NaniteRayTracing.AssemblyPartSeeds"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(AssemblyPartSeedsRDG), 0u);
+
+		FRDGBufferRef AssemblyGeometriesRDG = nullptr;
+		if (!AssemblyGeometries.IsEmpty())
+		{
+			AssemblyGeometriesRDG = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.AssemblyGeometries"), AssemblyGeometries);
+
+			// Rebuilding geometries start their presence, max scales and claims from scratch. The others keep the presence of their cached builds.
+			FNaniteRayTracingClearAssemblyPartStateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingClearAssemblyPartStateCS::FParameters>();
+			PassParameters->AssemblyGeometries = GraphBuilder.CreateSRV(AssemblyGeometriesRDG);
+			PassParameters->NumAssemblyGeometries = AssemblyGeometries.Num();
+			PassParameters->BLASRebuildFlags = GraphBuilder.CreateSRV(BLASRebuildFlagsRDG);
+			PassParameters->ReferenceErrors = GraphBuilder.CreateSRV(ReferenceErrorsBufferRDG);
+			PassParameters->RWAssemblyPartData = GraphBuilder.CreateUAV(AssemblyPartDataRDG);
+
+			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingClearAssemblyPartStateCS>();
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ClearAssemblyPartState"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(AssemblyGeometries.Num()));
+		}
+
 		FRayTracingQueueParameters QueueParameters;
 		GetQueueParams(GraphBuilder, ShaderMap, /*bStreamingRequestsOnly*/ false, QueueParameters);
 
@@ -4324,9 +4544,14 @@ namespace Nanite
 
 			SharedParameters.MinCutError = GNaniteRayTracingMinCutError;
 
+			SharedParameters.AssemblyPartData = GraphBuilder.CreateUAV(AssemblyPartDataRDG);
+			SharedParameters.AssemblyPartSeeds = GraphBuilder.CreateUAV(AssemblyPartSeedsRDG);
+			SharedParameters.MaxAssemblyPartSeeds = TotalSharedAssemblyParts;
+
 			ShaderPrint::SetParameters(GraphBuilder, SharedParameters.ShaderPrint);
 
-			// Node passes
+			// Node passes. Their candidate clusters accumulate for the single ClusterCull below.
+			auto AddNodeCullPasses = [&GraphBuilder, ShaderMap, &QueueParameters, &SharedParameters]()
 			{
 				FRDGBufferRef NodeCullArgs0 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs0"));
 				FRDGBufferRef NodeCullArgs1 = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(NANITE_NODE_CULLING_ARG_LEVEL_COUNT * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)), TEXT("Nanite.CullArgs1"));
@@ -4362,6 +4587,29 @@ namespace Nanite
 						NodeLevel * NANITE_NODE_CULLING_ARG_COUNT * sizeof(uint32)
 					);
 				}
+			};
+
+			AddNodeCullPasses();
+
+			// Second pass: traverse each shared assembly part claimed by the first pass once, at the largest scale among its present instances.
+			// TODO: Avoid the second set of node passes. Either compute presence and the max scales in a flat per-transform pre-pass (needs each transform's
+			// ParentLODError on the GPU), or descend parts in the first pass with a static per-part max scale and re-test their candidates in ClusterCull.
+			if (TotalSharedAssemblyParts > 0)
+			{
+				RDG_EVENT_SCOPE(GraphBuilder, "AssemblyParts");
+
+				{
+					FNaniteRayTracingPrepareAssemblyPartSeedsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingPrepareAssemblyPartSeedsCS::FParameters>();
+					PassParameters->QueueParameters = QueueParameters;
+					PassParameters->AssemblyPartSeeds = GraphBuilder.CreateSRV(AssemblyPartSeedsRDG);
+					PassParameters->MaxAssemblyPartSeeds = TotalSharedAssemblyParts;
+
+					auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingPrepareAssemblyPartSeedsCS>();
+
+					FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PrepareAssemblyPartSeeds"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(TotalSharedAssemblyParts, FNaniteRayTracingPrepareAssemblyPartSeedsCS::ThreadGroupSize));
+				}
+
+				AddNodeCullPasses();
 			}
 
 			// Cluster culling pass
@@ -4497,6 +4745,20 @@ namespace Nanite
 				{
 					BLASCache->SubmitRequestBuffer(GraphBuilder, BLASCacheRequestBuffer);
 				}
+			}
+
+			if (AssemblyGeometriesRDG)
+			{
+				FNaniteRayTracingFillAssemblyTransformBLASDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingFillAssemblyTransformBLASDataCS::FParameters>();
+				PassParameters->AssemblyGeometries = GraphBuilder.CreateSRV(AssemblyGeometriesRDG);
+				PassParameters->NumAssemblyGeometries = AssemblyGeometries.Num();
+				PassParameters->AssemblyPartData = GraphBuilder.CreateSRV(AssemblyPartDataRDG);
+				PassParameters->RWBLASData = GraphBuilder.CreateUAV(BLASDataBufferRDG);
+				PassParameters->RWResourceData = GraphBuilder.CreateUAV(ResourceDataRDG);
+
+				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingFillAssemblyTransformBLASDataCS>();
+
+				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::FillAssemblyTransformBLASData"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(AssemblyGeometries.Num()));
 			}
 
 			// Move cache-bound BLASes from staging to cache buffer

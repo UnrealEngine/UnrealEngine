@@ -137,7 +137,7 @@ namespace Nanite
 		{
 			uint32 RuntimeResourceID = 0;
 			uint32 GeometryGeneration = 0;
-			uint32 BLASIndex = 0;
+			uint32 CutRequestIndex = 0;	// Relative to the geometry (see FInternalData::GetNumCutRequests), which is also its BLASClusterCapacities index.
 			uint32 MaxClusters = 0;
 			uint32 CutClusterBound = 0;	// GetCutClusterBound when the request was issued, to detect a cut that exceeds its bound.
 		};
@@ -146,6 +146,7 @@ namespace Nanite
 		FRDGBufferRef PreparePackedNaniteViewsBuffer(FRDGBuilder& GraphBuilder, FIntPoint RasterTextureSize);
 
 		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
+		void ProcessPendingAssemblyPartDataUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void UpdateStreaming(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
@@ -215,6 +216,7 @@ namespace Nanite
 			uint32 NumMaterials;
 			uint32 NumSegments;
 			uint32 NumAssemblyTransforms;
+			uint32 NumAssemblyParts = 0;
 
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;
@@ -222,20 +224,27 @@ namespace Nanite
 			// Upper bound of the clusters the base mesh cut request (BLAS 0) can emit (see FResources::MaxRayTracingCutClusters).
 			uint32 MaxCutClusters = 0;
 
-			// Upper bound of the clusters the cut request of each assembly part instance can emit (see FResources::MaxRayTracingCutClustersPerAssemblyPart).
+			// Upper bound of the clusters the cut request of each assembly part can emit (see FResources::MaxRayTracingCutClustersPerAssemblyPart).
 			// Both are empty for geometries that aren't assemblies.
 			TArray<uint32> MaxCutClustersPerAssemblyPart;
-			TArray<uint32> AssemblyTransformToAssemblyPart;	// Indexed by assembly transform. Its BLAS index is 1 + assembly transform index.
+			TArray<uint32> AssemblyTransformToAssemblyPart;
 
-			// Upper bound of the clusters the cut request of a BLAS can emit. At least 1, as requests must reserve at least one address
-			// (the cut emits nothing until the root page is installed).
-			uint32 GetCutClusterBound(uint32 BLASIndex) const
+			// Assembly part of a cut request other than the base mesh (request 0).
+			uint32 GetCutRequestAssemblyPartIndex(uint32 CutRequestIndex) const
 			{
-				const uint32 Bound = BLASIndex == 0 ? MaxCutClusters : MaxCutClustersPerAssemblyPart[AssemblyTransformToAssemblyPart[BLASIndex - 1]];
+				check(CutRequestIndex > 0u);
+				return SharesAssemblyPartBLAS() ? CutRequestIndex - 1u : AssemblyTransformToAssemblyPart[CutRequestIndex - 1u];
+			}
+
+			// Upper bound of the clusters a cut request can emit. At least 1, as requests must reserve at least one address
+			// (the cut emits nothing until the root page is installed).
+			uint32 GetCutClusterBound(uint32 CutRequestIndex) const
+			{
+				const uint32 Bound = CutRequestIndex == 0u ? MaxCutClusters : MaxCutClustersPerAssemblyPart[GetCutRequestAssemblyPartIndex(CutRequestIndex)];
 				return FMath::Max(Bound, 1u);
 			}
 
-			TArray<uint32> BLASClusterCapacities;
+			TArray<uint32> BLASClusterCapacities; // Indexed by cut request.
 
 			uint32 PrimitiveId;
 
@@ -244,10 +253,40 @@ namespace Nanite
 
 			uint32 BLASDataOffset = INDEX_NONE;
 
-			// Number of BLAS build slots this geometry needs.
-			// Slot 0 is the base geometry (clusters with no assembly transform).
-			// Slots 1..NumAssemblyTransforms are the instanced parts.
-			uint32 GetNumBLAS() const { return 1u + NumAssemblyTransforms; }
+			// Assembly part sharing: one BLAS per assembly part instead of one per assembly transform.
+			// See FNaniteRayTracingAssemblyGeometry for the BLAS data and assembly part data layouts.
+			uint32 AssemblyPartDataOffset = INDEX_NONE;
+
+			bool SharesAssemblyPartBLAS() const
+			{
+				return AssemblyPartDataOffset != INDEX_NONE;
+			}
+
+			// Number of BLAS data entries this geometry needs.
+			// Entry 0 is the base geometry (clusters with no assembly transform). Entries 1..NumAssemblyTransforms are what the assembly transforms' instances read.
+			// When sharing, those are records pointing at the part builds that follow them.
+			uint32 GetNumBLASDataEntries() const
+			{
+				return 1u + NumAssemblyTransforms + (SharesAssemblyPartBLAS() ? NumAssemblyParts : 0u);
+			}
+
+			// Number of cut requests (and BLAS builds) per frame: the base, then one per assembly part when sharing, otherwise one per assembly transform.
+			uint32 GetNumCutRequests() const
+			{
+				return 1u + (SharesAssemblyPartBLAS() ? NumAssemblyParts : NumAssemblyTransforms);
+			}
+
+			// BLAS data entry, relative to BLASDataOffset, built by a cut request.
+			uint32 GetCutRequestBLASIndex(uint32 CutRequestIndex) const
+			{
+				return (SharesAssemblyPartBLAS() && CutRequestIndex > 0u) ? NumAssemblyTransforms + CutRequestIndex : CutRequestIndex;
+			}
+
+			// Size in uints of the assembly part data (see FNaniteRayTracingAssemblyGeometry).
+			uint32 GetAssemblyPartDataSize() const
+			{
+				return NumAssemblyTransforms + FMath::DivideAndRoundUp(NumAssemblyTransforms, 32u) + NumAssemblyParts + FMath::DivideAndRoundUp(NumAssemblyParts, 32u);
+			}
 
 			// Offset to store in the primitive shader data.
 			uint32 GetPrimitiveShaderDataOffset() const
@@ -278,6 +317,8 @@ namespace Nanite
 
 		TMap<uint32, uint32> ResourceToRayTracingIdMap;
 		TSparseArray<FInternalData*> Geometries;
+
+		void InvalidateBLASCacheEntries(const FInternalData& Data);
 
 		struct FVisiblePrimitive
 		{
@@ -313,6 +354,12 @@ namespace Nanite
 		FRDGScatterUploadBuffer SegmentMappingUploadBuffer;
 		TSet<uint32> PendingSegmentMappingUpload;
 		uint32 PendingSegmentMappingUploadCount = 0;
+
+		TRefCountPtr<FRDGPooledBuffer> AssemblyPartDataBuffer;
+		FSpanAllocator AssemblyPartDataAllocator;
+		FRDGScatterUploadBuffer AssemblyPartDataUploadBuffer;
+		TSet<uint32> PendingAssemblyPartDataUpload;
+		uint32 PendingAssemblyPartDataUploadCount = 0;
 
 		uint32 MaxGeometryIndex = 0;
 		uint32 MaxUniqueGeometryCount = 1;

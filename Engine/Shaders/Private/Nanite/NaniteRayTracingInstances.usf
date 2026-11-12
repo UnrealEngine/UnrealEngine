@@ -22,9 +22,9 @@
 
 ByteAddressBuffer NaniteBLASData;
 
-// A Nanite assembly primitive expands into one TLAS instance per assembly part.
-// BLAS 0 is the base geometry and sits directly on the instance transform; 
-// BLASes 1..N carry an additional part to instance transform whose index is the part index minus one.
+// A Nanite assembly expands into one TLAS instance per part instance.
+// BLAS 0 is the base geometry and sits directly on the instance transform;
+// BLASes 1..N carry the part instance's assembly transform, whose index is the BLAS index minus one.
 uint2 LoadNaniteBLASAddress(FPrimitiveSceneData PrimitiveData, uint BLASIndex)
 {
 	if (PrimitiveData.NaniteResourceID == uint(-1) || PrimitiveData.NaniteRayTracingDataOffset == uint(-1))
@@ -53,7 +53,7 @@ ByteAddressBuffer ResourceDataBuffer;
 RWStructuredBuffer<FNaniteRayTracingAssemblyInstanceRun> RWAssemblyInstanceRuns;
 RWStructuredBuffer<uint> RWAssemblyInstanceRunAllocator;
 
-// Emits the runs covering the assembly parts of a visible primitive instance.
+// Emits the runs covering the assembly part instances of a visible primitive instance.
 void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGroupIndex, uint SourceGroupThreadIndex)
 {
 	if (PrimitiveData.NaniteAssemblyTransformCount == 0 || PrimitiveData.NaniteResourceID == uint(-1))
@@ -64,14 +64,14 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 	const uint RootPageIndex = PrimitiveData.NaniteResourceID & NANITE_MAX_GPU_PAGES_MASK;
 	const FNaniteRayTracingResourceData ResourceData = ResourceDataBuffer.Load<FNaniteRayTracingResourceData>(RootPageIndex * uint(sizeof(FNaniteRayTracingResourceData)));
 
-	if (ResourceData.NumBLAS <= 1)
+	if (ResourceData.ActiveBLASIndexEnd <= 1)
 	{
 		return;
 	}
 
-	// Part 0 already has a TLAS instance written by the caller, so only the assembly parts are appended.
-	const uint NumParts = ResourceData.NumBLAS - 1;
-	const uint NumRuns = DivideAndRoundUp(NumParts, (uint)THREADGROUP_SIZE);
+	// BLAS 0 already has a TLAS instance written by the caller, so only the part instances are appended.
+	const uint AssemblyTransformEnd = ResourceData.ActiveBLASIndexEnd - 1;
+	const uint NumRuns = DivideAndRoundUp(AssemblyTransformEnd, (uint)THREADGROUP_SIZE);
 
 	// Reserve every run of the instance in one atomic so they stay contiguous.
 	uint BaseRunIndex;
@@ -81,19 +81,19 @@ void EmitAssemblyInstanceRuns(FPrimitiveSceneData PrimitiveData, uint SourceGrou
 	{
 		const uint OutputRunIndex = BaseRunIndex + RunIndex;
 
-		// Overflowing the run buffer drops the remaining parts of this instance for the frame rather than corrupting others.
+		// Overflowing the run buffer drops the remaining part instances of this assembly for the frame rather than corrupting others.
 		if (OutputRunIndex >= MaxAssemblyInstanceRuns)
 		{
 			break;
 		}
 
-		const uint BasePartIndex = RunIndex * THREADGROUP_SIZE;
+		const uint BaseAssemblyTransformIndex = RunIndex * THREADGROUP_SIZE;
 
 		FNaniteRayTracingAssemblyInstanceRun Run;
 		Run.SourceGroupIndex = SourceGroupIndex;
 		Run.SourceGroupThreadIndex = SourceGroupThreadIndex;
-		Run.BaseBLASIndex = 1 + BasePartIndex;
-		Run.NumBLAS = min(NumParts - BasePartIndex, (uint)THREADGROUP_SIZE);
+		Run.BaseBLASIndex = 1 + BaseAssemblyTransformIndex;
+		Run.NumBLAS = min(AssemblyTransformEnd - BaseAssemblyTransformIndex, (uint)THREADGROUP_SIZE);
 
 		RWAssemblyInstanceRuns[OutputRunIndex] = Run;
 	}
@@ -222,8 +222,8 @@ void NaniteRayTracingAppendAssemblyInstancesCS(uint GroupThreadIndex : SV_GroupI
 
 	const uint2 BlasAddress = LoadNaniteBLASAddress(PrimitiveData, BLASIndex);
 
-	// The part range is currently sparse (see AllocateBLASCS): a part that emitted no clusters, or whose cache entry missed, keeps a null address.
-	// Such a part contributes nothing rather than a degenerate instance.
+	// The BLAS slot range is currently sparse (see AllocateBLASCS): a part instance whose BLAS emitted no clusters, or whose cache entry missed, keeps a null address.
+	// Such a part instance contributes nothing rather than a degenerate instance.
 	if (all(BlasAddress == 0))
 	{
 		return;
