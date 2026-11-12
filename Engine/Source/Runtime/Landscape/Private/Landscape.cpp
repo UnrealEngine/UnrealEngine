@@ -7242,31 +7242,13 @@ FBox ULandscapeInfo::GetLoadedBounds() const
 #if WITH_EDITOR
 FBox ULandscapeInfo::GetCompleteBounds() const
 {
-	ALandscape* Landscape = LandscapeActor.Get();
+	// Get bounds of all loaded proxies
+	FBox Bounds = GetLoadedBounds();
 
-	// In a non-WP situation, the current actor's bounds will do.
-	if(!Landscape || !Landscape->GetWorld() || !Landscape->GetWorld()->GetWorldPartition())
+	// In WP mode, add the bounds of each unloaded proxy
+	ForEachUnloadedProxyDesc([&Bounds](const FLandscapeActorDesc& LandscapeActorDesc)
 	{
-		return GetLoadedBounds();
-	}
-
-	FBox Bounds(EForceInit::ForceInit);
-
-	FWorldPartitionHelpers::ForEachActorDescInstance<ALandscapeProxy>(Landscape->GetWorld()->GetWorldPartition(), [this, &Bounds, Landscape](const FWorldPartitionActorDescInstance* ActorDescInstance)
-	{
-		FLandscapeActorDesc* LandscapeActorDesc = (FLandscapeActorDesc*)ActorDescInstance->GetActorDesc();
-		ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(ActorDescInstance->GetActor());
-
-		// Prioritize loaded bounds, as the bounds in the actor desc might not be up-to-date
-		if(LandscapeProxy && (LandscapeProxy->GetGridGuid() == LandscapeGuid))
-		{
-			LandscapeInfoBoundsHelper::AccumulateBounds(LandscapeProxy, Bounds);
-		}
-		else if (LandscapeActorDesc->GridGuid == LandscapeGuid)
-		{
-			Bounds += LandscapeActorDesc->GetEditorBounds();
-		}
-
+		Bounds += LandscapeActorDesc.GetEditorBounds();
 		return true;
 	});
 
