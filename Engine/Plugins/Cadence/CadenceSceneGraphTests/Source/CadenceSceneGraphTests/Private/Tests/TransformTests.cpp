@@ -1701,6 +1701,7 @@ void FPredictedTransformAccessTests::Define()
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.TransformAdd"), 0);
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformWrite"), 0);
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 2);
+			AddExpectedMessagePlain(TEXT("can't read the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 			if (!GiveDescendantParentTheIdentityOrigin())
 			{
 				return;
@@ -1875,6 +1876,7 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 2);
+			AddExpectedMessagePlain(TEXT("can't write the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 			ClientWrite->SetAllowPredictsWrites(false);
 			DrivenForwardWrites = 0;
 			DrivenWritesLanded = 0;
@@ -1922,6 +1924,7 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.DrivenTransformWrite"), 3);
+			AddExpectedMessagePlain(TEXT("can't write the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 			ClientWrite->SetAllowPredictsWrites(false);
 			const int32 ClientReadsBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Read, /*bResimulating*/ false);
 			const int32 ClientWritesBefore = ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ false) + ClientProbe->CountAccesses(EPredictedTransformTarget::Write, /*bResimulating*/ true);
@@ -2049,6 +2052,7 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 3);
+			AddExpectedMessagePlain(TEXT("can't read the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 			CallOn(Fixture.ServerContext.World, [this]()
 			{
 				ServerProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ServerDescendantParent), TNonNullPtr<verse::entity>(ServerIdentityOrigin));
@@ -2085,6 +2089,7 @@ void FPredictedTransformAccessTests::Define()
 				return;
 			}
 			Fixture.CVars.SetInt(TEXT("SceneGraph.Predicts.OriginTransformRead"), 3);
+			AddExpectedMessagePlain(TEXT("can't read the transform"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 			CallOn(Fixture.ClientContext.World, [this]()
 			{
 				ClientProbe->SetOriginEntity(verse::FExecutionContext::GetActiveContext(), TNonNullPtr<verse::entity>(ClientDescendantParent->GetEntity()), TNonNullPtr<verse::entity>(ClientIdentityOrigin));
