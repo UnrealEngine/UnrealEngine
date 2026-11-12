@@ -4,7 +4,9 @@
 
 #include "PCGContext.h"
 #include "PCGParamData.h"
+#include "Data/PCGMultiDomainData.h"
 #include "Data/PCGPointArrayData.h"
+#include "Data/PCGSplineData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Metadata/PCGMetadataPartitionCommon.h"
@@ -53,6 +55,100 @@ namespace PCGMetadataPartitionCommonTests
 		for (int32 i = 0; i < Expected.Num(); ++i)
 		{
 			CHECK(NonEmptyResult[i] == Expected[i]);
+		}
+	}
+
+	static const FName AttrD = TEXT("AttrD");
+	static const FName UnknownDomainName = TEXT("Unknown");
+
+	/** Basic context fixture where the keys of the multi-domain test data follow its elements. */
+	class FMultiDomainTest : public PCGTests::FPCGBaseTestWithBasicContext
+	{
+	private:
+		FPCGMultiDomainDataAccessorScope AccessorScope;
+	};
+
+	FPCGAttributePropertySelector MakeSelector(const FName AttributeName, const FName DomainName = NAME_None)
+	{
+		return FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName, DomainName);
+	}
+
+	void SetupDataDomainIntAttribute(UPCGData* Data, const FName AttributeName, const int32 Value)
+	{
+		FPCGMetadataDomain* DataDomain = Data->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data);
+		check(DataDomain);
+		FPCGMetadataAttribute<int32>* Attr = DataDomain->CreateAttribute<int32>(AttributeName, 0, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+		check(Attr);
+		Attr->SetValue(DataDomain->AddEntry(), Value);
+	}
+
+	int32 GetDataDomainIntValue(const UPCGData* Data, const FName AttributeName)
+	{
+		const FPCGMetadataDomain* DataDomain = Data->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+		const FPCGMetadataAttribute<int32>* Attr = DataDomain ? DataDomain->GetConstTypedAttribute<int32>(AttributeName) : nullptr;
+		REQUIRE_NOT_EQUAL(Attr, nullptr);
+		return Attr->GetValueFromItemKey(PCGFirstEntryKey);
+	}
+
+	/**
+	 *       Elements1 (default)    Elements2        Data
+	 * Elem   AttrA  AttrB           AttrA  AttrC     AttrD
+	 *   0      1      0               7      5         42
+	 *   1      2      0               8      5
+	 *   2      1      0               7      5
+	 *   3      2      1               8      6
+	 *   4      1      1
+	 */
+	void SetupMultiDomainData(UPCGMultiDomainData* Data)
+	{
+		using namespace PCGMultiDomainDataConstants;
+
+		Data->SetNumElements1(5);
+		Data->CreateAttributeWithValues<int32>(Elements1DomainID, AttrA, {1, 2, 1, 2, 1});
+		Data->CreateAttributeWithValues<int32>(Elements1DomainID, AttrB, {0, 0, 0, 1, 1});
+
+		Data->SetNumElements2(4);
+		Data->CreateAttributeWithValues<int32>(Elements2DomainID, AttrA, {7, 8, 7, 8});
+		Data->CreateAttributeWithValues<int32>(Elements2DomainID, AttrC, {5, 5, 5, 6});
+
+		SetupDataDomainIntAttribute(Data, AttrD, 42);
+	}
+
+	void VerifyElements1Untouched(const UPCGMultiDomainData* Data)
+	{
+		using namespace PCGMultiDomainDataConstants;
+
+		CHECK(Data->GetAttributeValues<int32>(Elements1DomainID, AttrA) == TArray<int32>({1, 2, 1, 2, 1}));
+		CHECK(Data->GetAttributeValues<int32>(Elements1DomainID, AttrB) == TArray<int32>({0, 0, 0, 1, 1}));
+	}
+
+	void VerifyElements2Untouched(const UPCGMultiDomainData* Data)
+	{
+		using namespace PCGMultiDomainDataConstants;
+
+		CHECK(Data->GetAttributeValues<int32>(Elements2DomainID, AttrA) == TArray<int32>({7, 8, 7, 8}));
+		CHECK(Data->GetAttributeValues<int32>(Elements2DomainID, AttrC) == TArray<int32>({5, 5, 5, 6}));
+	}
+
+	void VerifyGenericPartitionFails(const UPCGData* Data, const TArray<FPCGAttributePropertySelector>& Selectors, FPCGContext* Context)
+	{
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+		CHECK(PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selectors, Context).IsEmpty());
+		CHECK(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+	}
+
+	void VerifyPartitionAndRemoveDuplicatesFail(const UPCGData* Data, const TArray<FPCGAttributePropertySelector>& Selectors, FPCGContext* Context)
+	{
+		{
+			PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+			CHECK(PCGMetadataPartitionCommon::AttributePartition(Data, Selectors, Context).IsEmpty());
+			CHECK(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
+		}
+
+		{
+			PCGTests::FPCGTestsLogOutputDevice LogCapture(/*bSuppressErrors=*/true);
+			CHECK(PCGMetadataPartitionCommon::RemoveDuplicates(Data, Selectors, Context) == nullptr);
+			CHECK(LogCapture.NbMessageReceived.Contains(ELogVerbosity::Error));
 		}
 	}
 }
@@ -823,4 +919,350 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributePartitio
 	// 	TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selector, &Context);
 	// 	VerifyGenericPartition(Result, {{0, 2}, {1, 3}});
 	// }
+}
+
+/**
+ * AttributeGenericPartition on data that has more than one multi-entry domain.
+ * The buckets index the elements of the domain the selectors target.
+ */
+TEST_CASE_METHOD(PCGMetadataPartitionCommonTests::FMultiDomainTest, "PCG::AttributePartition::MultiDomain::GenericPartition", "[PCG][AttributePartition]")
+{
+	using namespace PCGMetadataPartitionCommonTests;
+	using namespace PCGMultiDomainDataConstants;
+
+	UPCGMultiDomainData* Data = CreateData<UPCGMultiDomainData>();
+	SetupMultiDomainData(Data);
+
+	SECTION("Selector without domain partitions the default domain")
+	{
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, MakeSelector(AttrA), &Context);
+		VerifyGenericPartition(Result, {{0, 2, 4}, {1, 3}});
+	}
+
+	SECTION("Selector naming the default domain gives the same partition")
+	{
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, MakeSelector(AttrA, Elements1DomainName), &Context);
+		VerifyGenericPartition(Result, {{0, 2, 4}, {1, 3}});
+	}
+
+	SECTION("Selector on another domain partitions the elements of that domain")
+	{
+		// Same attribute name as on the default domain, but different values and a different number of elements.
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, MakeSelector(AttrA, Elements2DomainName), &Context);
+		VerifyGenericPartition(Result, {{0, 2}, {1, 3}});
+	}
+
+	SECTION("Attribute is only looked up on the domain of its selector")
+	{
+		// AttrC only exists on Elements2, AttrB only on Elements1.
+		VerifyGenericPartitionFails(Data, {MakeSelector(AttrC)}, &Context);
+		VerifyGenericPartitionFails(Data, {MakeSelector(AttrB, Elements2DomainName)}, &Context);
+	}
+
+	SECTION("Multiple selectors on the default domain, with and without its name")
+	{
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrA), MakeSelector(AttrB, Elements1DomainName)};
+
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selectors, &Context);
+		VerifyGenericPartition(Result, {{0, 2}, {1}, {3}, {4}});
+	}
+
+	SECTION("Multiple selectors on another domain")
+	{
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrA, Elements2DomainName), MakeSelector(AttrC, Elements2DomainName)};
+
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selectors, &Context);
+		VerifyGenericPartition(Result, {{0, 2}, {1}, {3}});
+	}
+
+	SECTION("Data domain is partitioned as a single element")
+	{
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, MakeSelector(AttrD, PCGDataConstants::DataDomainName), &Context);
+		VerifyGenericPartition(Result, {{0}});
+	}
+
+	SECTION("Buckets hold element indices, not metadata entry keys")
+	{
+		// Shrinking then growing leaves entries without element behind, so the entry keys of the elements are no longer contiguous.
+		UPCGMultiDomainData* SparseData = CreateData<UPCGMultiDomainData>();
+		SparseData->SetNumElements2(4);
+		SparseData->SetNumElements2(1);
+		SparseData->SetNumElements2(3);
+		REQUIRE(SparseData->GetConstElementsEntryKeys(Elements2DomainID)[1] != 1);
+
+		SparseData->CreateAttributeWithValues<int32>(Elements2DomainID, AttrA, {5, 6, 5});
+
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(SparseData, MakeSelector(AttrA, Elements2DomainName), &Context);
+		VerifyGenericPartition(Result, {{0, 2}, {1}});
+	}
+}
+
+/**
+ * Selectors have to agree on a single domain, known by the data.
+ * None of the partition entry points should go through otherwise.
+ */
+TEST_CASE_METHOD(PCGMetadataPartitionCommonTests::FMultiDomainTest, "PCG::AttributePartition::MultiDomain::InvalidDomains", "[PCG][AttributePartition]")
+{
+	using namespace PCGMetadataPartitionCommonTests;
+	using namespace PCGMultiDomainDataConstants;
+
+	UPCGMultiDomainData* Data = CreateData<UPCGMultiDomainData>();
+	SetupMultiDomainData(Data);
+
+	TArray<FPCGAttributePropertySelector> Selectors;
+
+	SECTION("Two different elements domains")
+	{
+		Selectors = {MakeSelector(AttrA, Elements1DomainName), MakeSelector(AttrA, Elements2DomainName)};
+	}
+
+	SECTION("Default domain mixed with another elements domain")
+	{
+		Selectors = {MakeSelector(AttrA), MakeSelector(AttrC, Elements2DomainName)};
+	}
+
+	SECTION("Elements domain mixed with the data domain")
+	{
+		Selectors = {MakeSelector(AttrA), MakeSelector(AttrD, PCGDataConstants::DataDomainName)};
+	}
+
+	SECTION("Unknown domain")
+	{
+		Selectors = {MakeSelector(AttrA, UnknownDomainName)};
+	}
+
+	SECTION("Unknown domain after a valid one")
+	{
+		Selectors = {MakeSelector(AttrA), MakeSelector(AttrB, UnknownDomainName)};
+	}
+
+	SECTION("Unknown domain before a valid one")
+	{
+		Selectors = {MakeSelector(AttrA, UnknownDomainName), MakeSelector(AttrB)};
+	}
+
+	VerifyGenericPartitionFails(Data, Selectors, &Context);
+	VerifyPartitionAndRemoveDuplicatesFail(Data, Selectors, &Context);
+}
+
+/**
+ * AttributePartition data-producing API on data that has more than one multi-entry domain.
+ * Only the partitioned domain is split, the other domains are carried over as they are.
+ */
+TEST_CASE_METHOD(PCGMetadataPartitionCommonTests::FMultiDomainTest, "PCG::AttributePartition::MultiDomain::Partition", "[PCG][AttributePartition]")
+{
+	using namespace PCGMetadataPartitionCommonTests;
+	using namespace PCGMultiDomainDataConstants;
+
+	UPCGMultiDomainData* Data = CreateData<UPCGMultiDomainData>();
+	SetupMultiDomainData(Data);
+
+	SECTION("Partition on the default domain")
+	{
+		TArray<UPCGData*> Result = PCGMetadataPartitionCommon::AttributePartition(Data, MakeSelector(AttrA), &Context);
+		REQUIRE_EQUAL(Result.Num(), 2);
+
+		const TArray<TArray<int32>> ExpectedAttrA = {{1, 1, 1}, {2, 2}};
+		const TArray<TArray<int32>> ExpectedAttrB = {{0, 0, 1}, {0, 1}};
+
+		for (int32 i = 0; i < Result.Num(); ++i)
+		{
+			const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(Result[i]);
+			REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+			CHECK(OutData->GetAttributeValues<int32>(Elements1DomainID, AttrA) == ExpectedAttrA[i]);
+			CHECK(OutData->GetAttributeValues<int32>(Elements1DomainID, AttrB) == ExpectedAttrB[i]);
+
+			VerifyElements2Untouched(OutData);
+			CHECK(GetDataDomainIntValue(OutData, AttrD) == 42);
+		}
+	}
+
+	SECTION("Partition on another domain")
+	{
+		TArray<UPCGData*> Result = PCGMetadataPartitionCommon::AttributePartition(Data, MakeSelector(AttrA, Elements2DomainName), &Context);
+		REQUIRE_EQUAL(Result.Num(), 2);
+
+		const TArray<TArray<int32>> ExpectedAttrA = {{7, 7}, {8, 8}};
+		const TArray<TArray<int32>> ExpectedAttrC = {{5, 5}, {5, 6}};
+
+		for (int32 i = 0; i < Result.Num(); ++i)
+		{
+			const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(Result[i]);
+			REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+			CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrA) == ExpectedAttrA[i]);
+			CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrC) == ExpectedAttrC[i]);
+
+			VerifyElements1Untouched(OutData);
+			CHECK(GetDataDomainIntValue(OutData, AttrD) == 42);
+		}
+	}
+
+	SECTION("Multi-selector partition on another domain")
+	{
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrA, Elements2DomainName), MakeSelector(AttrC, Elements2DomainName)};
+
+		TArray<UPCGData*> Result = PCGMetadataPartitionCommon::AttributePartition(Data, Selectors, &Context);
+		REQUIRE_EQUAL(Result.Num(), 3);
+
+		const TArray<TArray<int32>> ExpectedAttrA = {{7, 7}, {8}, {8}};
+		const TArray<TArray<int32>> ExpectedAttrC = {{5, 5}, {5}, {6}};
+
+		for (int32 i = 0; i < Result.Num(); ++i)
+		{
+			const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(Result[i]);
+			REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+			CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrA) == ExpectedAttrA[i]);
+			CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrC) == ExpectedAttrC[i]);
+
+			VerifyElements1Untouched(OutData);
+		}
+	}
+
+	SECTION("Partition takes the values of the elements, not of the first metadata entries")
+	{
+		UPCGMultiDomainData* SparseData = CreateData<UPCGMultiDomainData>();
+		SparseData->SetNumElements2(4);
+		SparseData->SetNumElements2(1);
+		SparseData->SetNumElements2(3);
+		SparseData->CreateAttributeWithValues<int32>(Elements2DomainID, AttrA, {5, 6, 5});
+		SparseData->CreateAttributeWithValues<int32>(Elements2DomainID, AttrC, {10, 20, 30});
+
+		TArray<UPCGData*> Result = PCGMetadataPartitionCommon::AttributePartition(SparseData, MakeSelector(AttrA, Elements2DomainName), &Context);
+		REQUIRE_EQUAL(Result.Num(), 2);
+
+		const UPCGMultiDomainData* First = Cast<UPCGMultiDomainData>(Result[0]);
+		REQUIRE_NOT_EQUAL(First, nullptr);
+		CHECK(First->GetAttributeValues<int32>(Elements2DomainID, AttrA) == TArray<int32>({5, 5}));
+		CHECK(First->GetAttributeValues<int32>(Elements2DomainID, AttrC) == TArray<int32>({10, 30}));
+
+		const UPCGMultiDomainData* Second = Cast<UPCGMultiDomainData>(Result[1]);
+		REQUIRE_NOT_EQUAL(Second, nullptr);
+		CHECK(Second->GetAttributeValues<int32>(Elements2DomainID, AttrA) == TArray<int32>({6}));
+		CHECK(Second->GetAttributeValues<int32>(Elements2DomainID, AttrC) == TArray<int32>({20}));
+	}
+
+	SECTION("Data domain cannot be reconstructed")
+	{
+		VerifyPartitionAndRemoveDuplicatesFail(Data, {MakeSelector(AttrD, PCGDataConstants::DataDomainName)}, &Context);
+	}
+}
+
+/** RemoveDuplicates on data that has more than one multi-entry domain. */
+TEST_CASE_METHOD(PCGMetadataPartitionCommonTests::FMultiDomainTest, "PCG::AttributePartition::MultiDomain::RemoveDuplicates", "[PCG][AttributePartition]")
+{
+	using namespace PCGMetadataPartitionCommonTests;
+	using namespace PCGMultiDomainDataConstants;
+
+	UPCGMultiDomainData* Data = CreateData<UPCGMultiDomainData>();
+	SetupMultiDomainData(Data);
+
+	SECTION("Keeps first occurrence per unique value on the default domain")
+	{
+		const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(PCGMetadataPartitionCommon::RemoveDuplicates(Data, MakeSelector(AttrA), &Context));
+		REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+		CHECK(OutData->GetAttributeValues<int32>(Elements1DomainID, AttrA) == TArray<int32>({1, 2}));
+		CHECK(OutData->GetAttributeValues<int32>(Elements1DomainID, AttrB) == TArray<int32>({0, 0}));
+		VerifyElements2Untouched(OutData);
+	}
+
+	SECTION("Keeps first occurrence per unique value on another domain")
+	{
+		const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(PCGMetadataPartitionCommon::RemoveDuplicates(Data, MakeSelector(AttrA, Elements2DomainName), &Context));
+		REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+		CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrA) == TArray<int32>({7, 8}));
+		CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrC) == TArray<int32>({5, 5}));
+		VerifyElements1Untouched(OutData);
+	}
+
+	SECTION("Multi-selector removes duplicates by attribute tuple on another domain")
+	{
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrA, Elements2DomainName), MakeSelector(AttrC, Elements2DomainName)};
+
+		const UPCGMultiDomainData* OutData = Cast<UPCGMultiDomainData>(PCGMetadataPartitionCommon::RemoveDuplicates(Data, Selectors, &Context));
+		REQUIRE_NOT_EQUAL(OutData, nullptr);
+
+		CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrA) == TArray<int32>({7, 8, 8}));
+		CHECK(OutData->GetAttributeValues<int32>(Elements2DomainID, AttrC) == TArray<int32>({5, 5, 6}));
+		VerifyElements1Untouched(OutData);
+	}
+}
+
+/**
+ * Domains that are valid for the data, but that the data can't be partitioned on.
+ * The index-based API stays permissive, only the data-producing ones need the support of the data.
+ */
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributePartition::UnsupportedDomains", "[PCG][AttributePartition]")
+{
+	using namespace PCGMetadataPartitionCommonTests;
+
+	SECTION("Data domain of point data")
+	{
+		UPCGPointArrayData* Data = CreateData<UPCGPointArrayData>();
+		SetupTestPointData(Data, 4);
+		SetupDataDomainIntAttribute(Data, AttrD, 42);
+
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrD, PCGDataConstants::DataDomainName)};
+
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selectors, &Context);
+		VerifyGenericPartition(Result, {{0}});
+
+		VerifyPartitionAndRemoveDuplicatesFail(Data, Selectors, &Context);
+	}
+
+	SECTION("Data domain of param data")
+	{
+		UPCGParamData* Data = CreateData<UPCGParamData>();
+		SetupParamDataWithIntAttribute(Data, AttrA, {1, 2, 1});
+		SetupDataDomainIntAttribute(Data, AttrD, 42);
+
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrD, PCGDataConstants::DataDomainName)};
+
+		TArray<TArray<int32>> Result = PCGMetadataPartitionCommon::AttributeGenericPartition(Data, Selectors, &Context);
+		VerifyGenericPartition(Result, {{0}});
+
+		VerifyPartitionAndRemoveDuplicatesFail(Data, Selectors, &Context);
+	}
+
+	SECTION("Elements domain mixed with the data domain on param data")
+	{
+		UPCGParamData* Data = CreateData<UPCGParamData>();
+		SetupParamDataWithIntAttribute(Data, AttrA, {1, 2, 1});
+		SetupDataDomainIntAttribute(Data, AttrD, 42);
+
+		const TArray<FPCGAttributePropertySelector> Selectors = {MakeSelector(AttrA), MakeSelector(AttrD, PCGDataConstants::DataDomainName)};
+
+		VerifyGenericPartitionFails(Data, Selectors, &Context);
+		VerifyPartitionAndRemoveDuplicatesFail(Data, Selectors, &Context);
+	}
+
+	SECTION("Elements domain name of another data type is unknown")
+	{
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		SetupParamDataWithIntAttribute(ParamData, AttrA, {1, 2, 1});
+
+		const TArray<FPCGAttributePropertySelector> PointSelectors = {MakeSelector(AttrA, PCGPointDataConstants::ElementsDomainName)};
+		VerifyGenericPartitionFails(ParamData, PointSelectors, &Context);
+		VerifyPartitionAndRemoveDuplicatesFail(ParamData, PointSelectors, &Context);
+
+		UPCGPointArrayData* PointData = CreateData<UPCGPointArrayData>();
+		SetupTestPointData(PointData, 4);
+		PointData->Metadata->CreateAttribute<int32>(AttrA, 0, false, false);
+
+		const TArray<FPCGAttributePropertySelector> ParamSelectors = {MakeSelector(AttrA, PCGParamDataConstants::ElementsDomainName)};
+		VerifyGenericPartitionFails(PointData, ParamSelectors, &Context);
+		VerifyPartitionAndRemoveDuplicatesFail(PointData, ParamSelectors, &Context);
+	}
+
+	SECTION("Data that doesn't support partitioning")
+	{
+		UPCGSplineData* Data = CreateData<UPCGSplineData>();
+		SetupDataDomainIntAttribute(Data, AttrD, 42);
+
+		VerifyPartitionAndRemoveDuplicatesFail(Data, {MakeSelector(AttrD)}, &Context);
+	}
 }
