@@ -22,12 +22,15 @@
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #if WITH_MODULAR_TEST_RUNNER
 #include "IAutomationControllerModule.h"
 #endif
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "MTFScopedSuspendErrorCapture.h"
@@ -37,10 +40,24 @@
 #include "Tickable.h"
 #include "UnrealEngine.h"
 #include "HAL/ThreadSafeBool.h"
+#include "LevelEditor.h"
 #include "UnrealEdGlobals.h"
 #include "WorldTickDriver.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMTFE2EInProc, Log, All);
+
+static TAutoConsoleVariable<int32> CVarMTFInProcessAttachToPIE(
+	TEXT("MTF.InProcess.AttachToPIE"),
+	0,
+	TEXT("InProcess backend with a PIE session already running. 0: wait for it to end, then start our own. ")
+	TEXT("1: adopt it if one is running, else start our own. 2: adopt it, skip the suite if none is running. Adopts Play As Client sessions only; an adopted session is left running. ")
+	TEXT("Clients beyond the suite's stay connected, so server-side client counts include them. ")
+	TEXT("Start runs with ModularTest.Run or Session Frontend; a plain Automation RunTests ends the PIE before the run starts."));
+
+static TAutoConsoleVariable<bool> CVarMTFInProcessPlayInViewport(
+	TEXT("MTF.InProcess.PlayInViewport"),
+	false,
+	TEXT("InProcess backend in an editor that renders: play the first PIE client in the level viewport instead of a new window."));
 
 namespace UE::MTF::Internal
 {
@@ -69,6 +86,17 @@ namespace UE::MTF::Internal
 	};
 	constexpr auto GetCancelPendingMemberPtr();
 	template struct TCancelPendingPtrCarrier<static_cast<void (UEngine::*)(FWorldContext&)>(&UEngine::CancelPending)>;
+
+	// PlayOnLocalPCSessions is protected; its entries outlive exited processes until the next PIE start.
+	template <auto MemberPtr>
+	struct TPlayOnLocalPCSessionsPtrCarrier
+	{
+		friend constexpr auto GetPlayOnLocalPCSessionsMemberPtr() { return MemberPtr; }
+	};
+	constexpr auto GetPlayOnLocalPCSessionsMemberPtr();
+	template struct TPlayOnLocalPCSessionsPtrCarrier<&UEditorEngine::PlayOnLocalPCSessions>;
+
+	static bool IsNewProcessSessionRunning();
 }
 
 // RequestPlaySession queues for next editor tick and fires PostPIEStarted when ready.
@@ -89,6 +117,10 @@ public:
 	TWeakObjectPtr<UMTFEnv> OwningEnv;
 	int32 RequestedClientCount = 0;
 	EStartupPhase Phase = EStartupPhase::Queued;
+	bool bRequestedOwnPIE = false;
+	// The queued request's own copy of PlaySettings; a later RequestPlaySession replaces the request and its copy.
+	TWeakObjectPtr<ULevelEditorPlaySettings> OwnRequestPlaySettings;
+	TWeakObjectPtr<UGameInstance> OwnServerGameInstance;
 	FString FailureReason;
 	FString SkipReason;
 	double StartTimeSeconds = 0.0;
@@ -143,6 +175,21 @@ public:
 
 	// RequestLateJoin has no cancel: an abandoned-while-pending spawn still materializes, so gate fresh drains to avoid double-spawning a ghost.
 	int32 OutstandingLateJoinSpawns = 0;
+
+	// MTF.InProcess.AttachToPIE, read at Create. Adopted sessions are the user's: never end, park or late-join.
+	int32 AttachMode = 0;
+	bool bAttached = false;
+
+	// The suite's own declarations; the resolved config's framework fallbacks would never match a user's session.
+	FString DeclaredServerMap;
+	TSubclassOf<AGameModeBase> DeclaredServerGameMode;
+
+	// Adopted session's clients beyond the topology; ticked through our waits so they stay connected.
+	TArray<TWeakObjectPtr<UGameInstance>> UnadoptedClientInstances;
+
+	void AdoptRunningPIESession();
+	bool IsAdoptedSessionFullyStarted() const;
+	bool CanStageAdoptedSession(UGameInstance* ServerGameInstance, const TArray<UGameInstance*>& ClientGameInstances);
 
 	void ResetPendingAdditionalClient()
 	{
@@ -382,12 +429,16 @@ public:
 			ParkAdditionalClient(Index);
 		}
 
-		ParkUntrackedClientInstances();
+		// Adopted sessions' extra clients are the user's: parking would travel them away.
+		if (!bAttached)
+		{
+			ParkUntrackedClientInstances();
+		}
 
 		// A drain abandoned mid-flight must not gate the next test's fresh drain; anything it spawned is tracked by now or gets swept on a later reset.
 		OutstandingLateJoinSpawns = 0;
 
-		if (!UE::MTF::AreTimeoutsSuppressed() && !AreParkedClientsSettled())
+		if (!bAttached && !UE::MTF::AreTimeoutsSuppressed() && !AreParkedClientsSettled())
 		{
 			const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
 			const double SettleCap = Settings->InProcessStartupSeconds * UE::MTF::GetEffectiveTimeoutScale();
@@ -427,7 +478,7 @@ public:
 			return true;
 		}
 
-		return GEditor == nullptr || GEditor->PlayWorld == nullptr;
+		return bAttached || GEditor == nullptr || GEditor->PlayWorld == nullptr;
 	}
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
@@ -446,6 +497,12 @@ public:
 
 	virtual bool RequestAdditionalClient(int32 ReservedIdx, const FMTFRoleSetupOp& InInitOp, const FMTFRoleSetupOp& InCleanupOp) override
 	{
+		// Refuse before the init op runs.
+		if (bAttached)
+		{
+			return RequestAdditionalClient(ReservedIdx);
+		}
+
 		if (InInitOp.IsSet())
 		{
 			TMap<uint64, UE::MTF::FOpHandler>& InitRegistry = InInitOp.bServerSide
@@ -483,6 +540,11 @@ public:
 
 	virtual bool RequestAdditionalClient(int32 ReservedIdx) override
 	{
+		if (bAttached)
+		{
+			UE_LOGF(LogMTFE2EInProc, Error, "RequestAdditionalClient: late join is not supported in an adopted PIE session; the extra PIE client would stay after the run");
+			return false;
+		}
 		if (Phase != EStartupPhase::Finalized)
 		{
 			UE_LOGF(LogMTFE2EInProc, Error, "RequestAdditionalClient: backend not finalized (phase=%d)", static_cast<int32>(Phase));
@@ -767,7 +829,23 @@ public:
 
 		UE::MTF::Private::FMTFHandleResolveCache::Get().Clear();
 
-		if (GEditor != nullptr && GEditor->PlayWorld != nullptr)
+		// With attach on, end only our own PIE: still starting, or the server GameInstance we staged is still alive. Any other session is
+		// the user's (e.g. a cancel before adoption, PIE started after an attach-only skip, or one that replaced ours).
+		// Not a world: PlayWorld is reassigned per PIE instance and tick, and client worlds are replaced on travel.
+		const bool bStagedOwnSession = !OwnServerGameInstance.IsExplicitlyNull();
+		const bool bPlayWorldIsOurs = bRequestedOwnPIE && (!bStagedOwnSession || OwnServerGameInstance.IsValid());
+		const bool bUserSession = AttachMode != 0 && !bPlayWorldIsOurs;
+
+		// Our request has not started, so ending play below can't reach it; left queued, an attaching suite would adopt it and never end it.
+		const TOptional<FRequestPlaySessionParams> QueuedRequest = GEditor != nullptr ? GEditor->GetPlaySessionRequest() : TOptional<FRequestPlaySessionParams>();
+		const bool bOwnRequestQueued = bRequestedOwnPIE && QueuedRequest.IsSet() && OwnRequestPlaySettings.IsValid() && QueuedRequest->EditorPlaySettings == OwnRequestPlaySettings.Get();
+		if (AttachMode != 0 && bOwnRequestQueued)
+		{
+			UE_LOGF(LogMTFE2EInProc, Display, "Cancelling the PIE request this backend queued; the backend is going away before the session started");
+			GEditor->CancelRequestPlaySession();
+		}
+
+		if (!bAttached && !bUserSession && GEditor != nullptr && GEditor->PlayWorld != nullptr)
 		{
 			GEditor->RequestEndPlayMap();
 		}
@@ -873,6 +951,26 @@ public:
 					PumpedWorlds.Add(CurrentParkedWorld);
 				}
 			}
+
+			// Adopted extra clients have no role: tick them here (noise suppressed above) or they time out during our waits.
+			for (const TWeakObjectPtr<UGameInstance>& UnadoptedGI : UnadoptedClientInstances)
+			{
+				FWorldContext* UnadoptedCtx = UnadoptedGI.IsValid() ? UnadoptedGI->GetWorldContext() : nullptr;
+				UWorld* UnadoptedWorld = UnadoptedCtx != nullptr ? UnadoptedCtx->World() : nullptr;
+				if (UnadoptedWorld == nullptr || PumpedWorlds.Contains(UnadoptedWorld))
+				{
+					continue;
+				}
+
+				FScopedConditionalWorldSwitcher UnadoptedSwitcher(UnadoptedWorld);
+				GEngine->TickWorldTravel(*UnadoptedCtx, DeltaSeconds);
+				if (UWorld* CurrentUnadoptedWorld = UnadoptedCtx->World())
+				{
+					UE::WorldTickDriver::TickWorldForContext(*UnadoptedCtx, LEVELTICK_All, DeltaSeconds);
+					CurrentUnadoptedWorld->UpdateLevelStreaming();
+					PumpedWorlds.Add(CurrentUnadoptedWorld);
+				}
+			}
 		}
 
 		// UWorld::Tick only ticks world-bound tickables. World-less ones, such as the StreamableManager's deferred completion delegates, would otherwise stall for the whole wait.
@@ -961,6 +1059,31 @@ public:
 				return false;
 			}
 
+			// A session that is ending is not adoptable; wait it out below like any prior session.
+			const bool bPlaySessionUp = GEditor != nullptr && GEditor->IsPlaySessionInProgress();
+			if (AttachMode != 0 && bPlaySessionUp && !GEditor->ShouldEndPlayMap())
+			{
+				AdoptRunningPIESession();
+				return false;
+			}
+			if (AttachMode == 2 && !bPlaySessionUp)
+			{
+				const FString Reason = TEXT("MTF.InProcess.AttachToPIE=2 and no PIE session is running; start PIE, then run again");
+				UE_LOGF(LogMTFE2EInProc, Display, "%ls", *Reason);
+				MarkSkipped(Reason);
+				return false;
+			}
+
+			// Starting our PIE ends Play in New Process sessions (EndPlayOnLocalPc), and those can't be adopted.
+			const bool bNewProcessSessionRunning = UE::MTF::Internal::IsNewProcessSessionRunning();
+			if (AttachMode != 0 && bNewProcessSessionRunning)
+			{
+				const FString Reason = TEXT("A Play in New Process session is running; MTF.InProcess.AttachToPIE adopts Play As Client sessions in this editor only, and starting PIE would end it");
+				UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
+				MarkFailed(Reason);
+				return false;
+			}
+
 			// Prior session's async CancelRequestPlaySession would kill our RequestPlaySession.
 			if (GEditor == nullptr || GEditor->PlayWorld != nullptr)
 			{
@@ -984,6 +1107,9 @@ public:
 			RegisterConnectFailureWatch();
 			StartTimeSeconds = FPlatformTime::Seconds();
 			GUnrealEd->RequestPlaySession(Params);
+			bRequestedOwnPIE = true;
+			const TOptional<FRequestPlaySessionParams> QueuedRequest = GUnrealEd->GetPlaySessionRequest();
+			OwnRequestPlaySettings = QueuedRequest.IsSet() ? QueuedRequest->EditorPlaySettings.Get() : nullptr;
 			Phase = EStartupPhase::Pending;
 			return false;
 		}
@@ -1088,6 +1214,11 @@ public:
 			}
 		}
 
+		if (bAttached && !CanStageAdoptedSession(FoundServerGI, FoundClientGIs))
+		{
+			return false;
+		}
+
 		if (FoundServerGI == nullptr)
 		{
 			LastStagingShortfall = FString::Printf(TEXT("no server GameInstance, %d client(s) present"), FoundClientGIs.Num());
@@ -1097,7 +1228,7 @@ public:
 
 		// Engine clamps client instances to min 1, so a 0-client topology produces one spurious client world we don't bind.
 		const int32 ExpectedPIEClientCount = FMath::Max(RequestedClientCount, 1);
-		if (FoundClientGIs.Num() > ExpectedPIEClientCount)
+		if (!bAttached && FoundClientGIs.Num() > ExpectedPIEClientCount)
 		{
 			const FString Reason = FString::Printf(TEXT("InProcess produced %d client GameInstance(s); expected %d (topology=%d)"), FoundClientGIs.Num(), ExpectedPIEClientCount, RequestedClientCount);
 			UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
@@ -1105,7 +1236,7 @@ public:
 			return false;
 		}
 
-		if (FoundClientGIs.Num() < ExpectedPIEClientCount)
+		if (!bAttached && FoundClientGIs.Num() < ExpectedPIEClientCount)
 		{
 			LastStagingShortfall = FString::Printf(TEXT("%d/%d client GameInstance(s) present"), FoundClientGIs.Num(), ExpectedPIEClientCount);
 			UE_LOGF(LogMTFE2EInProc, Verbose, "TryStagePIEInstances: %ls", *LastStagingShortfall);
@@ -1129,6 +1260,11 @@ public:
 			StagedClients.Add(ClientRole);
 		}
 
+		if (!bAttached)
+		{
+			OwnServerGameInstance = FoundServerGI;
+		}
+
 		Phase = EStartupPhase::Ready;
 		return true;
 	}
@@ -1138,6 +1274,9 @@ public:
 		const FString Reason = TEXT("Failed to set up PIE (Play-In-Editor cancelled during InProcess backend startup)");
 		UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
 		MarkFailed(Reason);
+
+		// Our request is gone, so a PIE running at teardown is the user's
+		bRequestedOwnPIE = false;
 	}
 
 	// Registered post-drain so prior suites' async CancelPIE broadcasts can't reach us.
@@ -1287,6 +1426,7 @@ public:
 		Self->StartTimeSeconds = FPlatformTime::Seconds();
 		Self->ServerRoleClassOverride = Builder.GetServerRoleClass();
 		Self->ClientRoleClassOverride = Builder.GetClientRoleClass();
+		Self->AttachMode = CVarMTFInProcessAttachToPIE.GetValueOnGameThread();
 
 		Self->PlaySettings = NewObject<ULevelEditorPlaySettings>();
 
@@ -1309,6 +1449,8 @@ public:
 			const FMTFResolvedRoleConfig& Resolved = Env.GetResolvedRoleConfig(RoleIdx);
 			GameModeOverride = Resolved.GameMode;
 			MapOverride = Resolved.Map;
+			Self->DeclaredServerMap = Roles[RoleIdx].GetInitialMap();
+			Self->DeclaredServerGameMode = Roles[RoleIdx].GetGameMode();
 			break;
 		}
 
@@ -1323,6 +1465,15 @@ public:
 		// OSS login callbacks never fire headless without credentials; tests would hang SuiteSetup.
 		Self->Params.bAllowOnlineSubsystem = false;
 		Self->Params.GameModeOverride = GameModeOverride;
+
+		// PIE gives the viewport to the first client and new windows to the rest
+		if (CVarMTFInProcessPlayInViewport.GetValueOnGameThread() && FApp::CanEverRender())
+		{
+			if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+			{
+				Self->Params.DestinationSlateViewport = LevelEditorModule->GetFirstActiveViewport();
+			}
+		}
 
 		// Controller and worker share this process; apply cvars now so OnGameStateSet sees the override when InProcess worlds spawn.
 		for (const FMTFRoleSpec& Spec : Builder.GetRoles())
@@ -1358,13 +1509,166 @@ namespace UE::MTF::InProcess
 {
 	MODULARTESTFRAMEWORK_API TUniquePtr<IMTFBackendState> CreateBackendState(UMTFEnv& Env, FMTFEnvBuilder& Builder, TObjectPtr<UMTFServerRole>& /*OutServer*/, TArray<TObjectPtr<UMTFClientRole>>& /*OutClients*/)
 	{
-		// Without -nomcp, online-services log noise drowns real failures in the log.
-		if (!FParse::Param(FCommandLine::Get(), TEXT("nomcp")))
+		// Without -nomcp, online-services log noise drowns real failures in the log. Not for an adopted PIE: it keeps the user's online setup.
+		const bool bAdoptablePlaySession = GEditor != nullptr && GEditor->IsPlaySessionInProgress() && !GEditor->ShouldEndPlayMap();
+		const bool bWillAdoptPIE = CVarMTFInProcessAttachToPIE.GetValueOnGameThread() != 0 && bAdoptablePlaySession;
+		if (!bWillAdoptPIE && !FParse::Param(FCommandLine::Get(), TEXT("nomcp")))
 		{
 			UE_LOGF(LogMTFE2EInProc, Warning,
 				"Running MTF E2E without -nomcp. Online services may reject identity-less PIE clients and the log will contain online-services errors. Add -nomcp for a clean run.");
 		}
 		return FMTFInProcessBackend::Create(Env, Builder);
+	}
+}
+
+void FMTFInProcessBackend::AdoptRunningPIESession()
+{
+	// Set before any failure so the destructor never ends a session we did not start.
+	bAttached = true;
+
+	if (GEditor->IsSimulateInEditorInProgress())
+	{
+		const FString Reason = TEXT("The running session is Simulate In Editor; MTF.InProcess.AttachToPIE needs Play In Editor");
+		UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
+		MarkFailed(Reason);
+		return;
+	}
+
+	UE_LOGF(LogMTFE2EInProc, Display, "Adopting the running PIE session (MTF.InProcess.AttachToPIE=%d); it stays running after the suite", AttachMode);
+
+	if (!AppliedCVarOverrideNames.IsEmpty())
+	{
+		UE_LOGF(LogMTFE2EInProc, Warning, "InProcess WithCVar: %d override(s) applied to a PIE session that was already running; values read when its worlds spawned are not affected", AppliedCVarOverrideNames.Num());
+	}
+
+	// No RequestPlaySession and no PIE delegates: the Pending rescan stages the worlds that already exist.
+	RegisterConnectFailureWatch();
+	StartTimeSeconds = FPlatformTime::Seconds();
+	bAwaitingDeferredPIEInstances = true;
+	Phase = EStartupPhase::Pending;
+}
+
+bool FMTFInProcessBackend::IsAdoptedSessionFullyStarted() const
+{
+	if (GEditor == nullptr || GEditor->PlayWorld == nullptr || GEditor->IsPlaySessionRequestQueued())
+	{
+		return false;
+	}
+
+	// Online PIE creates each instance as its login completes, after PlayWorld already exists.
+	const TOptional<FPlayInEditorSessionInfo>& SessionInfo = GEditor->*UE::MTF::Internal::GetPlayInEditorSessionInfoMemberPtr();
+	return SessionInfo.IsSet() && SessionInfo->NumOutstandingPIELogins == 0;
+}
+
+bool FMTFInProcessBackend::CanStageAdoptedSession(UGameInstance* ServerGameInstance, const TArray<UGameInstance*>& ClientGameInstances)
+{
+	auto FailAdoption = [this](const FString& Reason)
+	{
+		UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
+		MarkFailed(Reason);
+	};
+
+	// A shortfall is final once every instance exists; before that, keep waiting.
+	const bool bFullyStarted = IsAdoptedSessionFullyStarted();
+	auto NeededSetup = [this]() { return FString::Printf(TEXT("Restart PIE with Net Mode Play As Client, Run Under One Process and Number of Players >= %d."), FMath::Max(RequestedClientCount, 1)); };
+
+	UWorld* ServerWorld = ServerGameInstance != nullptr ? ServerGameInstance->GetWorld() : nullptr;
+	if (ServerWorld == nullptr)
+	{
+		LastStagingShortfall = FString::Printf(TEXT("no server GameInstance, %d client(s) present"), ClientGameInstances.Num());
+		if (GEditor != nullptr && !GEditor->IsPlaySessionInProgress())
+		{
+			FailAdoption(TEXT("The adopted PIE session ended before the suite started"));
+			return false;
+		}
+		if (bFullyStarted)
+		{
+			FailAdoption(FString::Printf(TEXT("Running PIE has no server world in this process. %ls"), *NeededSetup()));
+		}
+		return false;
+	}
+
+	if (ServerWorld->GetNetMode() != NM_DedicatedServer)
+	{
+		FailAdoption(FString::Printf(TEXT("Running PIE is standalone or a listen server; MTF.InProcess.AttachToPIE needs Play As Client. %ls"), *NeededSetup()));
+		return false;
+	}
+
+	if (!DeclaredServerMap.IsEmpty())
+	{
+		const FString RunningMap = UWorld::RemovePIEPrefix(FPackageName::ObjectPathToPackageName(ServerWorld->GetPathName()));
+		const FString NeededMap = FPackageName::ObjectPathToPackageName(DeclaredServerMap);
+		const bool bMapMatches = FPackageName::IsShortPackageName(NeededMap) ? FPackageName::GetShortName(RunningMap) == NeededMap : RunningMap == NeededMap;
+		if (!bMapMatches)
+		{
+			FailAdoption(FString::Printf(TEXT("Running PIE plays %ls; the suite needs %ls"), *RunningMap, *NeededMap));
+			return false;
+		}
+	}
+
+	if (DeclaredServerGameMode != nullptr)
+	{
+		const AGameModeBase* RunningGameMode = ServerWorld->GetAuthGameMode();
+		if (RunningGameMode == nullptr && !bFullyStarted)
+		{
+			LastStagingShortfall = TEXT("server world has no game mode yet");
+			return false;
+		}
+		if (RunningGameMode == nullptr || !RunningGameMode->IsA(DeclaredServerGameMode.Get()))
+		{
+			FailAdoption(FString::Printf(TEXT("Running PIE's game mode is %ls; the suite needs %ls or a child"), *GetPathNameSafe(RunningGameMode != nullptr ? RunningGameMode->GetClass() : nullptr), *DeclaredServerGameMode->GetPathName()));
+			return false;
+		}
+	}
+
+	if (ClientGameInstances.Num() < RequestedClientCount)
+	{
+		LastStagingShortfall = FString::Printf(TEXT("%d/%d client GameInstance(s) present"), ClientGameInstances.Num(), RequestedClientCount);
+		if (bFullyStarted)
+		{
+			FailAdoption(FString::Printf(TEXT("Running PIE has %d client(s); the suite needs %d. %ls"), ClientGameInstances.Num(), RequestedClientCount, *NeededSetup()));
+		}
+		return false;
+	}
+
+	// A client whose login is still outstanding would miss the unadopted list and stop ticking during MTF waits.
+	if (!bFullyStarted)
+	{
+		LastStagingShortfall = TEXT("PIE logins outstanding");
+		return false;
+	}
+
+	// Client i is the i-th client world context, the order PIE created them in.
+	UnadoptedClientInstances.Reset();
+	UnadoptedClientInstances.Append(MakeArrayView(ClientGameInstances).RightChop(RequestedClientCount));
+
+	if (!UnadoptedClientInstances.IsEmpty())
+	{
+		UE_LOGF(LogMTFE2EInProc, Display, "Adopted PIE session: %d of %d client(s) used by the suite; the rest stay with the user and keep ticking during MTF waits", RequestedClientCount, ClientGameInstances.Num());
+	}
+
+	return true;
+}
+
+namespace UE::MTF::Internal
+{
+	static bool IsNewProcessSessionRunning()
+	{
+		if (GEditor == nullptr)
+		{
+			return false;
+		}
+
+		// auto: FPlayOnPCInfo is protected. Non-const: IsProcRunning takes the handle by reference
+		for (auto& Session : GEditor->*GetPlayOnLocalPCSessionsMemberPtr())
+		{
+			if (Session.ProcessHandle.IsValid() && FPlatformProcess::IsProcRunning(Session.ProcessHandle))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
 

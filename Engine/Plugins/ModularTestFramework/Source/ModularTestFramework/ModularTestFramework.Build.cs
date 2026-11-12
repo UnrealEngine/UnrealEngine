@@ -54,6 +54,9 @@ public class ModularTestFramework : ModuleRules
 			PrivateDependencyModuleNames.Add("UnrealEd");
 			PrivateDependencyModuleNames.Add("MainFrame");
 
+			// LevelEditor: MTF.InProcess.PlayInViewport plays the first PIE client in the level viewport.
+			PrivateDependencyModuleNames.Add("LevelEditor");
+
 			// PythonScriptPlugin: worker pre-handshake pass executes companion Python tests so @unreal.uclass handlers exist before TryFindTypeSlow.
 			PrivateDependencyModuleNames.Add("PythonScriptPlugin");
 

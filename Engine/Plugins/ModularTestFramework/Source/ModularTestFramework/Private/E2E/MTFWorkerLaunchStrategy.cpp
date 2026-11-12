@@ -355,11 +355,18 @@ namespace UE::MTF::E2E
 		return FString::Printf(TEXT("%ls-NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), OnlineStackArg, *GuidStr, ParentPid, *CompanionsArg, *ResolutionPreferenceArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
 	}
 
+	static FString WorkerProjectArgs(const FString& AdditionalArgs, const FString& ProjectArgs);
+
 	static FString ServerWorkerProjectArgs()
 	{
-		const FString ExtraArgs = GetDefault<UModularTestFrameworkProjectSettings>()->ServerWorkerExtraArgs.TrimStartAndEnd();
+		const UModularTestFrameworkProjectSettings* MTFSettings = GetDefault<UModularTestFrameworkProjectSettings>();
+		return WorkerProjectArgs(MTFSettings->AdditionalServerWorkerExtraArgs, MTFSettings->ServerWorkerExtraArgs);
+	}
 
-		return ExtraArgs.IsEmpty() ? FString() : FString::Printf(TEXT(" %ls"), *ExtraArgs);
+	static FString ClientWorkerProjectArgs()
+	{
+		const UModularTestFrameworkProjectSettings* MTFSettings = GetDefault<UModularTestFrameworkProjectSettings>();
+		return WorkerProjectArgs(MTFSettings->AdditionalClientWorkerExtraArgs, MTFSettings->ClientWorkerExtraArgs);
 	}
 
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs)
@@ -418,20 +425,20 @@ namespace UE::MTF::E2E
 
 			if (ClientArgs.IsEmpty())
 			{
-				return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *CommonArgs);
+				return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls%ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *ClientWorkerProjectArgs(), *CommonArgs);
 			}
 
-			return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls %ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *ClientArgs, *CommonArgs);
+			return FString::Printf(TEXT("%ls-MTF.E2EWorker.Index=%d%ls %ls%ls %ls"), *URLSegment, ClientIndex, *CookedBaseDirArg, *ClientArgs, *ClientWorkerProjectArgs(), *CommonArgs);
 		}
 
 		const FString ProjectPath = FPaths::GetProjectFilePath();
 
 		if (ClientArgs.IsEmpty())
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URLSegment, ClientIndex, *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d%ls %ls"), *ProjectPath, *URLSegment, ClientIndex, *ClientWorkerProjectArgs(), *CommonArgs);
 		}
 
-		return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d %ls %ls"), *ProjectPath, *URLSegment, ClientIndex, *ClientArgs, *CommonArgs);
+		return FString::Printf(TEXT("\"%ls\" %ls-game -MTF.E2EWorker.Index=%d %ls%ls %ls"), *ProjectPath, *URLSegment, ClientIndex, *ClientArgs, *ClientWorkerProjectArgs(), *CommonArgs);
 	}
 
 	// AllowChecksumDrift required: pre-warm spawn precedes companion mount, so FRepLayout checksums drift vs the controller's at-boot state.
@@ -446,7 +453,9 @@ namespace UE::MTF::E2E
 		const FString RoleName = bServer ? NAME_Server.ToString() : ClientRoleName(ClientIndex).ToString();
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		const FString RHIArgs = bVisibleClient ? GetVisibleClientArgs() : FString(TEXT("-NullRHI"));
+		// A visible client's args go ahead of the project args instead, so they win for values as on the direct launch (FParse takes the first occurrence)
+		const FString RHIArgs = bVisibleClient ? FString() : FString(TEXT("-NullRHI"));
+		const FString VisibleClientArgs = bVisibleClient ? FString::Printf(TEXT(" %ls"), *GetVisibleClientArgs()) : FString();
 
 		const FString CommonArgs = FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.WaitForConfig -MTF.E2E.AllowChecksumDrift -MTF.E2EWorker.ParentPid=%u%ls%ls%ls %ls -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs(), *RHIArgs);
 
@@ -461,7 +470,7 @@ namespace UE::MTF::E2E
 				return FString::Printf(TEXT("%ls -NoFakeForking%ls%ls %ls"), *URL, *BaseDirArg, *ServerWorkerProjectArgs(), *CommonArgs);
 			}
 
-			return FString::Printf(TEXT("%ls -MTF.E2EWorker.Index=%d%ls %ls"), *URL, ClientIndex, *BaseDirArg, *CommonArgs);
+			return FString::Printf(TEXT("%ls -MTF.E2EWorker.Index=%d%ls%ls%ls %ls"), *URL, ClientIndex, *BaseDirArg, *VisibleClientArgs, *ClientWorkerProjectArgs(), *CommonArgs);
 		}
 
 		const FString ProjectPath = FPaths::GetProjectFilePath();
@@ -472,7 +481,7 @@ namespace UE::MTF::E2E
 			return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
-		return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URL, ClientIndex, *CommonArgs);
+		return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d%ls%ls %ls"), *ProjectPath, *URL, ClientIndex, *VisibleClientArgs, *ClientWorkerProjectArgs(), *CommonArgs);
 	}
 
 	FString BuildPreSpawnServerCmdline(const FGuid& SessionGuid)
@@ -579,5 +588,12 @@ namespace UE::MTF::E2E
 
 		const FString URL = FString::Printf(TEXT("%ls?Game=%ls"), *MapPath, *GameModePath);
 		return BuildPreSpawnCmdline(URL, /*bServer=*/false, ClientIndex, SessionGuid, IsVisibleClientRequested());
+	}
+
+	static FString WorkerProjectArgs(const FString& AdditionalArgs, const FString& ProjectArgs)
+	{
+		const FString ExtraArgs = FString::Printf(TEXT("%ls %ls"), *AdditionalArgs, *ProjectArgs).TrimStartAndEnd();
+
+		return ExtraArgs.IsEmpty() ? FString() : FString::Printf(TEXT(" %ls"), *ExtraArgs);
 	}
 }

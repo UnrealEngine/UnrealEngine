@@ -785,3 +785,36 @@ namespace UE::MTF::Private
 		GActiveTest = Prev;
 	}
 }
+
+namespace UE::MTF
+{
+	static TOptional<FString> GRunArgsOverride;
+
+	void SetRunArgsOverride(TOptional<FString> Override)
+	{
+		check(IsInGameThread());
+
+		GRunArgsOverride = MoveTemp(Override);
+	}
+
+	FString GetRunArgs()
+	{
+		if (!GRunArgsOverride.IsSet())
+		{
+			return FCommandLine::Get();
+		}
+
+		return FString::Printf(TEXT("%ls %ls"), *GRunArgsOverride.GetValue(), FCommandLine::Get());
+	}
+
+	bool GetRunArg(const TCHAR* Key, FString& OutValue)
+	{
+		// Parsed apart from the command line, so an empty run value doesn't read the command line's first token
+		if (GRunArgsOverride.IsSet() && FParse::Value(*GRunArgsOverride.GetValue(), Key, OutValue, /*bShouldStopOnSeparator=*/ false))
+		{
+			return true;
+		}
+
+		return FParse::Value(FCommandLine::Get(), Key, OutValue, /*bShouldStopOnSeparator=*/ false);
+	}
+}

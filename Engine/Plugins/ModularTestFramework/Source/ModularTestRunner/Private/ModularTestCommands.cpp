@@ -35,6 +35,7 @@
 //   -TagFilter="<expr>"                     Epic-standard tag filter (e.g. "[Smoke] AND NOT [Slow]")
 //                                           Read from CVar Automation.TestTagGlobalFilter
 //   -ModularTest.RunCount=<N>               Run the same set N times in the same process
+//   -ModularTest.KeepRunArgs                Console runs: keep every -flag for the run's tests (UE::MTF::GetRunArgs), ahead of the command line
 //
 // Rendering modes (pick one; tests behave differently per mode):
 //   -RenderOffScreen                        Headless with GPU (recommended - supports all tests)
@@ -58,6 +59,7 @@
 #include "MTFNativeTestIndex.h"
 #include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/Char.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -105,6 +107,7 @@ struct FParsedRunOptions
 static FParsedRunOptions ParseRunParams(FModularTestRunParams& Params, const TArray<FString>& Args)
 {
 	FParsedRunOptions Options;
+	const bool bKeepRunArgs = Args.Contains(TEXT("-ModularTest.KeepRunArgs"));
 
 	for (const FString& Arg : Args)
 	{
@@ -130,12 +133,47 @@ static FParsedRunOptions ParseRunParams(FModularTestRunParams& Params, const TAr
 		}
 		else if (Arg.StartsWith(TEXT("-")))
 		{
-			UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Unknown flag '%ls' - ignoring", *Arg);
+			if (!bKeepRunArgs)
+			{
+				UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] Unknown flag '%ls' - ignoring", *Arg);
+			}
 		}
 		else
 		{
 			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(Arg));
 		}
+	}
+
+	// Opt-in: every -flag, known ones too, is kept for UE::MTF::GetRunArgs
+	if (bKeepRunArgs)
+	{
+		TArray<FString> KeptArgs;
+		TArray<FString> KeptNames;
+		for (const FString& Arg : Args)
+		{
+			if (!Arg.StartsWith(TEXT("-")))
+			{
+				continue;
+			}
+
+			FString Name = Arg;
+			FString Value;
+			const bool bHasValue = Arg.Split(TEXT("="), &Name, &Value);
+			int32 NameLength = 0;
+			while (NameLength < Name.Len() && !FChar::IsWhitespace(Name[NameLength]))
+			{
+				++NameLength;
+			}
+			KeptNames.Add(Name.Left(NameLength));
+
+			// The console drops the quotes of a whole quoted token ("-Key=a b"), so quote the value again for FParse
+			const bool bNeedsQuotes = bHasValue && Value.Contains(TEXT(" ")) && !Value.Contains(TEXT("\""));
+			KeptArgs.Add(bNeedsQuotes ? FString::Printf(TEXT("%ls=\"%ls\""), *Name, *Value) : Arg);
+		}
+
+		Params.Overrides.Args = FString::Join(KeptArgs, TEXT(" "));
+		// Names only: values can hold tokens
+		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Run args: %ls", *FString::Join(KeptNames, TEXT(" ")));
 	}
 
 	return Options;

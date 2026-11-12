@@ -37,6 +37,9 @@ struct FModularTestRunOverrides
 	TOptional<double> TimeoutScale;
 
 	TOptional<bool> RecycleEnv;
+
+	/** A console run's -flags, read through UE::MTF::GetRunArg/GetRunArgs ahead of the process command line. */
+	TOptional<FString> Args;
 };
 
 namespace UE::MTF

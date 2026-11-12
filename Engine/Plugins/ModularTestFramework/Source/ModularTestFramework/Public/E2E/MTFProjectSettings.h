@@ -23,5 +23,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Workers")
 	FString ServerWorkerExtraArgs;
 
+	/** Added to every client worker; unlike suite client args, prewarmed clients stay claimable */
+	UPROPERTY(Config, EditAnywhere, Category = "Workers")
+	FString ClientWorkerExtraArgs;
+
+	/** Added before ServerWorkerExtraArgs, so a launcher's -ini override can add args without replacing the project's */
+	UPROPERTY(Config, EditAnywhere, Category = "Workers")
+	FString AdditionalServerWorkerExtraArgs;
+
+	/** Added before ClientWorkerExtraArgs, so a launcher's -ini override can add args without replacing the project's */
+	UPROPERTY(Config, EditAnywhere, Category = "Workers")
+	FString AdditionalClientWorkerExtraArgs;
+
 	virtual FName GetCategoryName() const override { return FName("Game"); }
 };

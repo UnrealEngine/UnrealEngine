@@ -132,12 +132,19 @@ namespace UE::MTF
 	}
 
 	static bool GRunOverridesApplied = false;
+	// One run's args at a time; only the last hold's release ends them
+	static bool GRunArgsOverrideApplied = false;
 
-#if WITH_EDITOR
-	// Ref-counted so nested Apply/Release pairs (eg, the run-override self-test inside a run) leave the enclosing run's holds in place.
+	// Ref-counted so nested Apply/Release pairs (eg, the run-override self-test inside a run) leave the enclosing run's holds and args in place.
 	static int32 GRunHoldCount = 0;
 
+#if WITH_EDITOR
 	static TOptional<bool> GSavedMessageLogPopupDisabled;
+
+	// Held for MTF.InProcess.AttachToPIE runs: the controller ends PIE at run start and end unless KeepPIEOpen is set.
+	static TOptional<bool> GSavedAutomationKeepPIEOpen;
+
+	static void HoldKeepPIEOpen();
 
 	static const FName GPythonContentAllowAllOwner = "ModularTestFramework";
 #endif
@@ -157,12 +164,21 @@ namespace UE::MTF
 				DisableMessageLogPopup->Set(true);
 			}
 
+			// An adopted PIE belongs to the user, so the run must not end it.
+			const IConsoleVariable* AttachToPIE = IConsoleManager::Get().FindConsoleVariable(TEXT("MTF.InProcess.AttachToPIE"));
+			if (AttachToPIE != nullptr && AttachToPIE->GetInt() != 0)
+			{
+				HoldKeepPIEOpen();
+			}
+
 			// Shipping Python (eg, UEFN) denies content Python by default; held until the run boundary so Python tests stay admitted from discovery through the run.
 			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
 			{
 				PythonPlugin->RegisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
 			}
 		}
+#else
+		++GRunHoldCount;
 #endif
 
 		ApplyRunOverrideKnobs(Overrides);
@@ -171,6 +187,13 @@ namespace UE::MTF
 	void ApplyRunOverrideKnobs(const FModularTestRunOverrides& Overrides)
 	{
 		check(IsInGameThread());
+
+		// Apart from the knobs below, so a run with only args leaves a host's directly pushed knobs untouched
+		if (Overrides.Args.IsSet())
+		{
+			SetRunArgsOverride(Overrides.Args);
+			GRunArgsOverrideApplied = true;
+		}
 
 		// All-unset means the run carries no overrides; skipping keeps hosts that push the setters directly untouched.
 		if (!Overrides.SuspendTimeouts.IsSet() && !Overrides.TimeoutScale.IsSet() && !Overrides.RecycleEnv.IsSet())
@@ -206,12 +229,31 @@ namespace UE::MTF
 				GSavedMessageLogPopupDisabled.Reset();
 			}
 
+			if (GSavedAutomationKeepPIEOpen.IsSet())
+			{
+				if (IAutomationControllerModule* ControllerModule = FModuleManager::GetModulePtr<IAutomationControllerModule>("AutomationController"))
+				{
+					ControllerModule->GetAutomationController()->SetKeepPIEOpen(GSavedAutomationKeepPIEOpen.GetValue());
+				}
+
+				GSavedAutomationKeepPIEOpen.Reset();
+			}
+
 			if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
 			{
 				PythonPlugin->UnregisterPythonContentAllowAllOverride(GPythonContentAllowAllOwner);
 			}
 		}
+#else
+		GRunHoldCount = FMath::Max(GRunHoldCount - 1, 0);
 #endif
+
+		// Also when nothing was held, so a replaced run's leftover args go
+		if (GRunArgsOverrideApplied && GRunHoldCount == 0)
+		{
+			GRunArgsOverrideApplied = false;
+			SetRunArgsOverride(TOptional<FString>());
+		}
 
 		if (!GRunOverridesApplied)
 		{
@@ -229,6 +271,7 @@ namespace UE::MTF
 	{
 		check(IsInGameThread());
 
+		// Knobs only: run args have their own flag, and the lifecycle self-test restores knobs by this result
 		return GRunOverridesApplied;
 	}
 
@@ -1043,6 +1086,25 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		{
 			ReleaseOwnedRunOverrides();
 		}
+
+#if WITH_EDITOR
+		// A reused executor (eg, a later Session Frontend run) starts without the run holds, and a Mount made with attach off holds
+		// them without KeepPIEOpen; an adopted PIE needs it
+		const IConsoleVariable* AttachToPIE = IConsoleManager::Get().FindConsoleVariable(TEXT("MTF.InProcess.AttachToPIE"));
+		const bool bAttachToPIE = AttachToPIE != nullptr && AttachToPIE->GetInt() != 0;
+		if (bAttachToPIE)
+		{
+			if (UE::MTF::GRunHoldCount == 0)
+			{
+				UE::MTF::ApplyRunOverrides(FModularTestRunOverrides());
+				AdoptRunOverrides();
+			}
+			else
+			{
+				UE::MTF::HoldKeepPIEOpen();
+			}
+		}
+#endif
 
 		bRunStarted = true;
 		bTallyEmitted = false;
@@ -2905,6 +2967,27 @@ void FModularTestExecutor::UnbindOnTestsComplete()
 
 	OnTestsCompleteHandle.Reset();
 	OnTestsAvailableHandle.Reset();
+}
+
+namespace UE::MTF
+{
+#if WITH_EDITOR
+	// Released with the last run hold (ReleaseAppliedRunOverrides).
+	static void HoldKeepPIEOpen()
+	{
+		if (GSavedAutomationKeepPIEOpen.IsSet())
+		{
+			return;
+		}
+
+		if (IAutomationControllerModule* ControllerModule = FModuleManager::LoadModulePtr<IAutomationControllerModule>("AutomationController"))
+		{
+			IAutomationControllerManagerRef Controller = ControllerModule->GetAutomationController();
+			GSavedAutomationKeepPIEOpen = Controller->KeepPIEOpen();
+			Controller->SetKeepPIEOpen(true);
+		}
+	}
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

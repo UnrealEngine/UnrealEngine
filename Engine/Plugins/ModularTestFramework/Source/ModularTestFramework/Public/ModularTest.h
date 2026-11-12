@@ -479,6 +479,16 @@ namespace UE::MTF
 
 	MODULARTESTFRAMEWORK_API TArray<FModularTestUnresolvedPluginRef> GetUnresolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);
 	MODULARTESTFRAMEWORK_API TArray<FString> GetResolvedPluginNames(const TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>& Plugins);
+
+	// Game thread only. Set by the runner from a console run's -flags; unset = command line only.
+	MODULARTESTFRAMEWORK_API void SetRunArgsOverride(TOptional<FString> Override);
+
+	// The run's -flags, then the command line, so FParse finds a run arg first. Game thread only.
+	// Controller process only: workers don't get the run's -flags and read their own command line.
+	MODULARTESTFRAMEWORK_API FString GetRunArgs();
+
+	// FParse::Value over the run's -flags, then the command line; quoted values keep their spaces. Game thread, controller only.
+	MODULARTESTFRAMEWORK_API bool GetRunArg(const TCHAR* Key, FString& OutValue);
 }
 
 namespace UE::MTF::Private
