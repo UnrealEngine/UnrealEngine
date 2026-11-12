@@ -5959,7 +5959,7 @@ void FToolsetLibrarySpec::Define()
 		It(TEXT("rejects a path under a valid root when the writable-folder permission list denies it."),
 			[this]()
 		{
-			// UEFN/Valkyrie projects narrow writability via IAssetTools's writable-folder list to less
+			// A UEFN project narrows writability via IAssetTools's writable-folder list to less
 			// than "any plugin under the project's Plugins/ dir"; this proves ValidateAssetPath actually
 			// consults that list rather than only the root/mount check.
 			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();

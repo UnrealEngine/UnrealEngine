@@ -66,7 +66,7 @@ public class UnrealConsoleTarget : TargetRules
 		    bBuildAdditionalConsoleApp = false;
 		}	
 
-		// UE59_COMPAT (AGENTS.md rule 19, no debug symbols by default): UE6 sets DebugInfoMode.Engine here, which overrides
+		// UE59_COMPAT (5.9 leaves DebugInfo to the command line and BuildConfiguration.xml): UE6 sets DebugInfoMode.Engine here, which overrides
 		// -NoDebugInfo and the tree's BuildConfiguration.xml; pass -DebugInfo=Engine to UBT for UE6's behaviour.
 		//DebugInfo = DebugInfoMode.Engine; //!
 		EnableDebugInfoPlugins.Add("PerforceSourceControl");

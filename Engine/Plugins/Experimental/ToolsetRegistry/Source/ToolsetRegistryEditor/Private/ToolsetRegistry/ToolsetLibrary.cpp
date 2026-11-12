@@ -1117,7 +1117,7 @@ bool UToolsetLibrary::TryValidateAssetPath(const FString& FolderPath, bool bRequ
 		return false;
 	}
 
-	// A UEFN/Valkyrie project narrows writability further than "under some project plugin's
+	// A UEFN project narrows writability further than "under some project plugin's
 	// root" (e.g. to only the plugins owned by the currently open project(s)); this is a no-op
 	// when nothing has populated the list, which is the case for a plain .uproject.
 	if (bRequireWritable && !IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath }))

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // UE 5.9 compat layer for Unreal Console.
-// UC's files are FN Main / UE6 code; on 5.9 they build against Release-5.8's engine until the engine layers they need land.
+// UC's files are UE6 code; on 5.9 they build against Release-5.8's engine until the engine layers they need land.
 // Each macro defaults to what the tree provides, so a layer whose engine part has not landed compiles out cleanly and lanes
-// can merge in any order. Remove a macro once its layer is in (console-ai.md 4.0).
+// can merge in any order. Remove a macro once its layer is in.
 
 #pragma once
 
