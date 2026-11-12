@@ -342,6 +342,13 @@ void FMiscTraceAnalyzer::OnChannelAnnounce(const FOnEventContext& Context)
 	uint32 ChannelId = Context.EventData.GetValue<uint32>("Id");
 	bool bEnabled = Context.EventData.GetValue<bool>("IsEnabled");
 	bool bReadOnly = Context.EventData.GetValue<bool>("ReadOnly", false);
+	uint64 RegisterCycle = Context.EventData.GetValue<uint64>("RegisterCycle");
+	uint64 Cycle = Context.EventData.GetValue<uint64>("Cycle");
+	// @note: Announce time may be negative if channel was registered
+	// before trace was initialized (e.g. static initialization)
+	double RegiserTimeSeconds =  RegisterCycle ? Context.EventTime.AsSeconds(Cycle) : 0.0;
+
+	//todo: Pass to anounce time and state snapshot cycle to provider
 
 	ChannelProvider.AnnounceChannel(*ChannelName, ChannelId, bReadOnly);
 	ChannelProvider.UpdateChannel(ChannelId, bEnabled);
@@ -351,6 +358,8 @@ void FMiscTraceAnalyzer::OnChannelToggle(const FOnEventContext& Context)
 {
 	uint32 ChannelId = Context.EventData.GetValue<uint32>("Id");
 	bool bEnabled = Context.EventData.GetValue<bool>("IsEnabled");
+	uint64 Cycle = Context.EventData.GetValue<uint64>("Cycle");
+	double Time = Cycle ? Context.EventTime.AsSeconds(Cycle) : 0.0;
 	ChannelProvider.UpdateChannel(ChannelId, bEnabled);
 }
 

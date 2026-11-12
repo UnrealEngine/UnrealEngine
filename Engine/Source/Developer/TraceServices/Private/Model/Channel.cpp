@@ -22,7 +22,22 @@ void FChannelProvider::AnnounceChannel(const TCHAR* InChannelName, uint32 Id, bo
 		ChannelName[0] = TChar<TCHAR>::ToUpper(ChannelName[0]);
 	}
 
-	Channels.Add(FChannelEntry{ Id, ChannelName, false, bReadOnly });
+	// A channel announced again (ex. by a trace with several connections) keeps
+	// its entry and state.
+	FChannelEntry* FoundEntry = Channels.FindByPredicate(
+		[Id](const FChannelEntry& Entry)
+		{
+			return Entry.Id == Id;
+		});
+	if (FoundEntry)
+	{
+		FoundEntry->Name = MoveTemp(ChannelName);
+		FoundEntry->bReadOnly = bReadOnly;
+	}
+	else
+	{
+		Channels.Add(FChannelEntry{ Id, MoveTemp(ChannelName), false, bReadOnly });
+	}
 
 	TimeStamp = FDateTime::Now();
 }

@@ -16,6 +16,17 @@ namespace Trace {
 
 typedef bool ChannelIterCallback(const FChannelInfo& OutChannelInfo, void*);
 
+/** Which channels an enumeration of the registered channels visits (see FChannel::AnnounceChannels()). */
+enum class EChannelEnumeration : uint8
+{
+	/** All channels, do not update tracking. */
+	All,
+	/** All channels and set tracking. */
+	AllAndSet,
+	/** The channels registered since the previous AllAndSet or New enumeration. */
+	New,
+};
+
 /*
 	A named channel which can be used to filter trace events. Channels can be
 	combined using the '|' operator which allows expressions like
@@ -33,11 +44,12 @@ typedef bool ChannelIterCallback(const FChannelInfo& OutChannelInfo, void*);
 class AUTORTFM_OVERRIDE_MAY_DISABLE FChannel
 {
 public:
+	/** Iterates over a range of the registered channels, from Cursor up to (excluding) End. */
 	struct Iter
 	{
-		~Iter();
 		const FChannel*	GetNext();
-		void*Inner[3];
+		FChannel*		Cursor;
+		FChannel*		End;
 	};
 
 	struct InitArgs
@@ -85,8 +97,18 @@ public:
 	TRACELOG_API bool	Toggle(bool bEnabled, const TCHAR** OutReason = nullptr);
 
 	static void Initialize();
-	static Iter	ReadNew();
-	void Announce() const;
+
+	/**
+	 * Writes a Trace.ChannelAnnounce event, with the current state, for each of the
+	 * enumerated channels. The announce is a uncached important event, only written
+	 * by TraceLog's writer. A channel registered during a AllAndSet or New enumeration 
+	 * may only be enumerated by the next New enumeration. AllAndSet and New enumerations 
+	 * must not run concurrently.
+	 *
+	 * @param Enumeration Which channels to announce.
+	 */
+	static void AnnounceChannels(EChannelEnumeration Enumeration);
+
 	static bool Toggle(const ANSICHAR* ChannelName, bool bEnabled);
 	static void ToggleAll(bool bEnabled);
 	static void PanicDisableAll(); // Disabled channels wont be logged with UE_TRACE_LOG
@@ -100,8 +122,10 @@ public:
 	bool operator | (const FChannel& Rhs) const;
 
 private:
+	static Iter Enumerate(EChannelEnumeration Enumeration);
 	bool ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** OutReason = nullptr);
 	static void ToggleAllInternal(bool bEnabled, bool bIssueCallback);
+	void Announce() const;
 	
 	FChannel* volatile Next;
 	struct
@@ -112,6 +136,7 @@ private:
 	} Name;
 	volatile int32 Enabled;
 	InitArgs Args;
+	uint64 RegisterCycle;
 	volatile uint8 Lock;
 };
 

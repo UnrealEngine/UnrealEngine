@@ -670,11 +670,7 @@ static void Writer_DescribeEvents(FEventNode::FIter Iter)
 static void Writer_AnnounceChannels()
 {
 	FProfilerScope _(__func__);
-	FChannel::Iter Iter = FChannel::ReadNew();
-	while (const FChannel* Channel = Iter.GetNext())
-	{
-		Channel->Announce();
-	}
+	FChannel::AnnounceChannels(EChannelEnumeration::New);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -718,7 +714,7 @@ static void Writer_WriteThreadGroup(volatile FThreadGroupNode* Group)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Writer_SendBuiltInConnectionEvents()
+static void Writer_SendBuiltInConnectionEvents(EChannelEnumeration ChannelEnumeration)
 {
 	// The event types must be described before this is called, so the events can
 	// be analyzed as soon as they are received.
@@ -735,6 +731,11 @@ static void Writer_SendBuiltInConnectionEvents()
 		<< NewTrace.StartDateTime(GStartDateTime);
 
 	Writer_EnumerateThreads(&Writer_WriteThreadInfo, &Writer_WriteThreadGroup);
+
+	// Announce the channels with their current state. A connection restarts the
+	// tracking of the new channels, which the updates announce; a snapshot must
+	// not disturb the tracking of the ongoing connection.
+	FChannel::AnnounceChannels(ChannelEnumeration);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -936,9 +937,9 @@ static bool Writer_UpdateConnection()
 	FEventNode::OnConnect();
 	Writer_DescribeEvents(FEventNode::ReadNew());
 
-	// Send the new trace and thread events, ahead of the important events. The
-	// threads registering from now on write their events to the shared buffers.
-	Writer_SendBuiltInConnectionEvents();
+	// Send the new trace, thread and channel events, ahead of the important events.
+	// The threads registering from now on write their events to the shared buffers.
+	Writer_SendBuiltInConnectionEvents(EChannelEnumeration::AllAndSet);
 
 	// Send cached events (i.e. importants)
 #if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE
@@ -1618,8 +1619,8 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		// The first events we will send are ones that describe the trace's events
 		Writer_DescribeEvents(FEventNode::Read());
 
-		// Send the new trace and thread events, ahead of the important events
-		Writer_SendBuiltInConnectionEvents();
+		// Send the new trace, thread and channel events, ahead of the important events
+		Writer_SendBuiltInConnectionEvents(EChannelEnumeration::All);
 
 		// Send cached events (i.e. importants)
 #if TRACE_PRIVATE_ALLOW_IMPORTANTS_CACHE

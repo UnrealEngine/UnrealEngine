@@ -4,8 +4,8 @@
 
 #include "Math/UnrealMathUtility.h"
 #include "Trace/Detail/Atomic.h"
-#include "Trace/Detail/Channel.h"
 #include "Trace/Lock.h"
+#include "Trace/Platform.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 
@@ -26,26 +26,40 @@ struct FTraceChannel : public FChannel
 static FTraceChannel	TraceLogChannelDetail;
 FChannel&				TraceLogChannel			= TraceLogChannelDetail;
 
-#if TRACE_PRIVATE_FULL_ENABLED
+///////////////////////////////////////////////////////////////////////////////
+// The channel announce is a uncached important event, written by the writer for
+// the registered channels with the other built-in events (see
+// FChannel::AnnounceChannels() and Writer_SendBuiltinEvents()). The toggles are
+// normal events, written on the toggling thread, with a serial so that the toggles
+// of different threads are analyzed in order.
+UE_TRACE_MINIMAL_EVENT_BEGIN(Trace, ChannelAnnounce, Important|Uncached|NoSync)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, RegisterCycle) // May be before trace init
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle) // Time the enabled state was sampled
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, IsEnabled)
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, ReadOnly)
+	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
+UE_TRACE_MINIMAL_EVENT_END()
+
+UE_TRACE_MINIMAL_EVENT_BEGIN(Trace, ChannelToggle)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
+	UE_TRACE_MINIMAL_EVENT_FIELD(bool, IsEnabled)
+	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Cycle)
+UE_TRACE_MINIMAL_EVENT_END()
+
+// Static registration so the announce is described on connection, before it is
+// first emitted.
+static struct FChannelAnnounceEventRegistrator
+{
+	FChannelAnnounceEventRegistrator()
+	{
+		FTraceChannelAnnounceFields::GetUid();
+	}
+} GChannelAnnounceEventRegistrator;
 
 ///////////////////////////////////////////////////////////////////////////////
-UE_TRACE_EVENT_BEGIN(Trace, ChannelAnnounce, NoSync|Important)
-	UE_TRACE_EVENT_FIELD(uint32, Id)
-	UE_TRACE_EVENT_FIELD(bool, IsEnabled)
-	UE_TRACE_EVENT_FIELD(bool, ReadOnly)
-	UE_TRACE_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Trace, ChannelToggle, NoSync|Important)
-	UE_TRACE_EVENT_FIELD(uint32, Id)
-	UE_TRACE_EVENT_FIELD(bool, IsEnabled)
-UE_TRACE_EVENT_END()
-
-#endif // TRACE_PRIVATE_FULL_ENABLED
-
-///////////////////////////////////////////////////////////////////////////////
-static FChannel* volatile	GHeadChannel;			// = nullptr;
-static FChannel* volatile	GNewChannelList;		// = nullptr;
+static FChannel* volatile	GHeadChannel;			// = nullptr; the registered channels, the most recent first
+static FChannel*			GEnumeratedChannelHead;	// = nullptr; GHeadChannel at the last tracked enumeration, see FChannel::Enumerate()
 static bool 				GChannelsInitialized;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -86,62 +100,48 @@ static uint32 GetChannelNameLength(const ANSICHAR* ChannelName)
 
 
 ///////////////////////////////////////////////////////////////////////////////
-FChannel::Iter::~Iter()
-{
-	if (Inner[2] == nullptr)
-	{
-		return;
-	}
-
-	using namespace Private;
-	for (auto* Node = (FChannel*)Inner[2];; PlatformYield())
-	{
-		FChannel* OldHead = AtomicLoadRelaxed(&GHeadChannel);
-		AtomicStoreRelaxed(&(Node->Next), OldHead);
-		if (AtomicCompareExchangeRelaxed(&GHeadChannel, (FChannel*)Inner[1], OldHead))
-		{
-			break;
-		}
-	}
-}
-
-///////////////////////////////////////////////////////////////////////////////
 const FChannel* FChannel::Iter::GetNext()
 {
 	using namespace Private;
 
-	auto* Ret = (FChannel*)Inner[0];
-	if (Ret != nullptr)
+	if (Cursor == End)
 	{
-		Inner[0] = AtomicLoadRelaxed(&Ret->Next);
-		if (Inner[0] != nullptr)
-		{
-			Inner[2] = Inner[0];
-		}
+		return nullptr;
 	}
+
+	FChannel* Ret = Cursor;
+	Cursor = AtomicLoadRelaxed(&Ret->Next);
 	return Ret;
 }
 
 
 
 ///////////////////////////////////////////////////////////////////////////////
-FChannel::Iter FChannel::ReadNew()
+FChannel::Iter FChannel::Enumerate(EChannelEnumeration Enumeration)
 {
 	using namespace Private;
 
-	FChannel* List = AtomicLoadRelaxed(&GNewChannelList);
-	if (List == nullptr)
+	// Channels are prepended to the list, so the channels registered since the last
+	// tracked enumeration are the ones ahead of the head it saw. A channel registered
+	// while enumerating is ahead of the head read here, and enumerated by the next
+	// New enumeration.
+	FChannel* Head = AtomicLoadAcquire(&GHeadChannel);
+	FChannel* End = (Enumeration == EChannelEnumeration::New) ? GEnumeratedChannelHead : nullptr;
+	if (Enumeration != EChannelEnumeration::All)
 	{
-		return {};
+		GEnumeratedChannelHead = Head;
 	}
+	return { Head, End };
+}
 
-	while (!AtomicCompareExchangeAcquire(&GNewChannelList, (FChannel*)nullptr, List))
+///////////////////////////////////////////////////////////////////////////////
+void FChannel::AnnounceChannels(EChannelEnumeration Enumeration)
+{
+	Iter Channels = Enumerate(Enumeration);
+	while (const FChannel* Channel = Channels.GetNext())
 	{
-		PlatformYield();
-		List = AtomicLoadRelaxed(&GNewChannelList);
+		Channel->Announce();
 	}
-
-	return { { List, List, List } };
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -153,36 +153,45 @@ void FChannel::Setup(const ANSICHAR* InChannelName, const InitArgs& InArgs)
 	Name.Len = GetChannelNameLength(Name.Ptr);
 	Name.Hash = GetChannelHash(Name.Ptr, Name.Len);
 	Args = InArgs;
+	RegisterCycle = TimeGetTimestamp();
 
-	// Append channel to the linked list of new channels.
+	// If channel is initialized after all channels are disabled (post static init)
+	// this channel needs to be disabled too. The state is set before the channel is
+	// in the list, so that it is announced with its actual state.
+	if (GChannelsInitialized)
+	{
+		Enabled = -1;
+	}
+
+	// Prepend channel to the linked list of channels.
 	for (;; PlatformYield())
 	{
-		FChannel* HeadChannel = AtomicLoadRelaxed(&GNewChannelList);
+		FChannel* HeadChannel = AtomicLoadRelaxed(&GHeadChannel);
 		AtomicStoreRelaxed(&Next, HeadChannel);
-		if (AtomicCompareExchangeRelease(&GNewChannelList, this, Next))
+		if (AtomicCompareExchangeRelease(&GHeadChannel, this, Next))
 		{
 			break;
 		}
 	}
 
-	// If channel is initialized after all channels are disabled (post static init)
-	// this channel needs to be disabled too.
+	// Initialize() may have disabled the channels in the list before this one was
+	// in it.
 	if (GChannelsInitialized)
 	{
-		Enabled = -1;
+		AtomicCompareExchangeRelease(&Enabled, -1, 0);
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 void FChannel::Announce() const
 {
-#if TRACE_PRIVATE_FULL_ENABLED
-	UE_TRACE_LOG(Trace, ChannelAnnounce, TraceLogChannel, Name.Len * sizeof(ANSICHAR))
+	UE_TRACE_MINIMAL_LOG(Trace, ChannelAnnounce, TraceLogChannel, Name.Len * sizeof(ANSICHAR))
 		<< ChannelAnnounce.Id(Name.Hash)
+		<< ChannelAnnounce.RegisterCycle(RegisterCycle)
+		<< ChannelAnnounce.Cycle(Private::TimeGetTimestamp())
 		<< ChannelAnnounce.IsEnabled(IsEnabled())
 		<< ChannelAnnounce.ReadOnly(Args.bReadOnly)
 		<< ChannelAnnounce.Name(Name.Ptr, Name.Len);
-#endif // TRACE_PRIVATE_FULL_ENABLED
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -208,17 +217,9 @@ void FChannel::ToggleAllInternal(bool bEnabled, bool bIssueCallback)
 {
 	using namespace Private;
 
-	FChannel* ChannelLists[] =
+	for (FChannel* Channel = AtomicLoadAcquire(&GHeadChannel); Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
 	{
-		AtomicLoadAcquire(&GNewChannelList),
-		AtomicLoadAcquire(&GHeadChannel),
-	};
-	for (FChannel* Channel : ChannelLists)
-	{
-		for (; Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
-		{
-			Channel->ToggleInternal(bEnabled, bIssueCallback);
-		}
+		Channel->ToggleInternal(bEnabled, bIssueCallback);
 	}
 }
 
@@ -227,65 +228,30 @@ void FChannel::PanicDisableAll()
 {
 	using namespace Private;
 
-	FChannel* ChannelLists[] =
+	for (FChannel* Channel = AtomicLoadAcquire(&GHeadChannel); Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
 	{
-		AtomicLoadAcquire(&GNewChannelList),
-		AtomicLoadAcquire(&GHeadChannel),
-	};
-	for (FChannel* Channel : ChannelLists)
-	{
-		for (; Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
-		{
-			AtomicStoreRelaxed(&Channel->Enabled, -1);
-		}
+		AtomicStoreRelaxed(&Channel->Enabled, -1);
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 FChannel* FChannel::FindChannel(const ANSICHAR* ChannelName)
 {
-	using namespace Private;
-
 	const uint32 ChannelNameLen = GetChannelNameLength(ChannelName);
 	const uint32 ChannelNameHash = GetChannelHash(ChannelName, ChannelNameLen);
-
-	FChannel* ChannelLists[] =
-	{
-		AtomicLoadAcquire(&GNewChannelList),
-		AtomicLoadAcquire(&GHeadChannel),
-	};
-	for (FChannel* Channel : ChannelLists)
-	{
-		for (; Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
-		{
-			if (Channel->Name.Hash == ChannelNameHash)
-			{
-				return Channel;
-			}
-		}
-	}
-
-	return nullptr;
+	return FindChannel(ChannelNameHash);
 }
-	
+
 ///////////////////////////////////////////////////////////////////////////////
 FChannel* FChannel::FindChannel(FChannelId ChannelId)
 {
 	using namespace Private;
 
-	FChannel* ChannelLists[] =
+	for (FChannel* Channel = AtomicLoadAcquire(&GHeadChannel); Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
 	{
-		AtomicLoadAcquire(&GNewChannelList),
-		AtomicLoadAcquire(&GHeadChannel),
-	};
-	for (FChannel* Channel : ChannelLists)
-	{
-		for (; Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
+		if (Channel->Name.Hash == ChannelId)
 		{
-			if (Channel->Name.Hash == ChannelId)
-			{
-				return Channel;
-			}
+			return Channel;
 		}
 	}
 
@@ -296,31 +262,23 @@ FChannel* FChannel::FindChannel(FChannelId ChannelId)
 void FChannel::EnumerateChannels(ChannelIterCallback Func, void* User)
 {
 	using namespace Private;
-	FChannel* ChannelLists[] =
-	{
-		AtomicLoadAcquire(&GNewChannelList),
-		AtomicLoadAcquire(&GHeadChannel),
-	};
 
 	FChannelInfo Info;
-	for (FChannel* Channel : ChannelLists)
+	for (FChannel* Channel = AtomicLoadAcquire(&GHeadChannel); Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
 	{
-		for (; Channel != nullptr; Channel = AtomicLoadRelaxed(&Channel->Next))
+		Info.Name = Channel->Name.Ptr;
+		Info.Desc = Channel->Args.Desc;
+		Info.bIsEnabled = Channel->IsEnabled();
+		Info.bIsReadOnly = Channel->Args.bReadOnly;
+		Info.Id = Channel->Name.Hash;
+		bool Result = Func(Info, User);
+		if (!Result)
 		{
-			Info.Name = Channel->Name.Ptr;
-			Info.Desc = Channel->Args.Desc;
-			Info.bIsEnabled = Channel->IsEnabled();
-			Info.bIsReadOnly = Channel->Args.bReadOnly;
-			Info.Id = Channel->Name.Hash;
-			bool Result = Func(Info, User);
-			if (!Result)
-			{
-				return;
-			}
+			return;
 		}
 	}
 }
-	
+
 ///////////////////////////////////////////////////////////////////////////////
 bool FChannel::Toggle(bool bEnabled, const TCHAR** OutReason)
 {
@@ -354,11 +312,10 @@ bool FChannel::ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** 
 	{
 		AtomicStoreRelaxed(&Enabled, NewEnabled);
 
-#if TRACE_PRIVATE_FULL_ENABLED
-		UE_TRACE_LOG(Trace, ChannelToggle, TraceLogChannel)
+		UE_TRACE_MINIMAL_LOG(Trace, ChannelToggle, TraceLogChannel)
 			<< ChannelToggle.Id(Name.Hash)
-			<< ChannelToggle.IsEnabled(IsEnabled());
-#endif // TRACE_PRIVATE_FULL_ENABLED
+			<< ChannelToggle.IsEnabled(IsEnabled())
+			<< ChannelToggle.Cycle(TimeGetTimestamp());
 
 		OnToggled(bEnabled);
 	}
