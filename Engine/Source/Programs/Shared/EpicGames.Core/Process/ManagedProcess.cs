@@ -94,6 +94,7 @@ namespace EpicGames.Core
 			IDLE_PRIORITY_CLASS = 0x00000040,
 			HIGH_PRIORITY_CLASS = 0x00000080,
 			REALTIME_PRIORITY_CLASS = 0x00000100,
+			CREATE_UNICODE_ENVIRONMENT = 0x00000400,
 			BELOW_NORMAL_PRIORITY_CLASS = 0x00004000,
 			ABOVE_NORMAL_PRIORITY_CLASS = 0x00008000,
 			EXTENDED_STARTUPINFO_PRESENT = 0x00080000
@@ -433,19 +434,17 @@ namespace EpicGames.Core
 				if (environment != null)
 				{
 					// The native format for the environment block is a sequence of null terminated strings with a final null terminator.
-					List<byte> environmentBytes = [];
+					StringBuilder environmentText = new();
 					foreach (KeyValuePair<string, string> pair in environment)
 					{
-						environmentBytes.AddRange(Console.OutputEncoding.GetBytes(pair.Key));
-						environmentBytes.Add((byte)'=');
-						environmentBytes.AddRange(Console.OutputEncoding.GetBytes(pair.Value));
-						environmentBytes.Add((byte)0);
+						environmentText.Append(pair.Key);
+						environmentText.Append('=');
+						environmentText.Append(pair.Value);
+						environmentText.Append('\0');
 					}
-					environmentBytes.Add((byte)0);
+					environmentText.Append('\0');
 
-					// Allocate an unmanaged block of memory to store it.
-					environmentBlock = Marshal.AllocHGlobal(environmentBytes.Count);
-					Marshal.Copy(environmentBytes.ToArray(), 0, environmentBlock, environmentBytes.Count);
+					environmentBlock = Marshal.StringToHGlobalUni(environmentText.ToString());
 				}
 
 				PROCESS_INFORMATION processInfo = new();
@@ -453,6 +452,10 @@ namespace EpicGames.Core
 				{
 					// Get the flags to create the new process
 					ProcessCreationFlags flags = ProcessCreationFlags.CREATE_NO_WINDOW | ProcessCreationFlags.CREATE_SUSPENDED;
+					if (environmentBlock != IntPtr.Zero)
+					{
+						flags |= ProcessCreationFlags.CREATE_UNICODE_ENVIRONMENT;
+					}
 					switch (priority)
 					{
 						case ProcessPriorityClass.Normal:
