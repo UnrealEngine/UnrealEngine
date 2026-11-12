@@ -2056,11 +2056,6 @@ public interface IXLocApi
     System.Threading.Tasks.Task<XLoc.Xml.Types.SearchCriteria> GetSearchCriteriaAsync(string api_key, string auth_token, string api_sig, string localization_id);
 }
 
-[System.CodeDom.Compiler.GeneratedCodeAttribute("System.ServiceModel", "4.0.0.0")]
-public interface IXLocApiChannel : IXLocApi, System.ServiceModel.IClientChannel
-{
-}
-
 [System.Diagnostics.DebuggerStepThroughAttribute()]
 [System.CodeDom.Compiler.GeneratedCodeAttribute("System.ServiceModel", "4.0.0.0")]
 public partial class XLocApiClient : System.ServiceModel.ClientBase<IXLocApi>, IXLocApi

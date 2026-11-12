@@ -187,11 +187,6 @@ public partial class UploadGameFileResponse
     }
 }
 
-[System.CodeDom.Compiler.GeneratedCodeAttribute("System.ServiceModel", "4.0.0.0")]
-public interface ITransferServiceChannel : ITransferService, System.ServiceModel.IClientChannel
-{
-}
-
 [System.Diagnostics.DebuggerStepThroughAttribute()]
 [System.CodeDom.Compiler.GeneratedCodeAttribute("System.ServiceModel", "4.0.0.0")]
 public partial class TransferServiceClient : System.ServiceModel.ClientBase<ITransferService>, ITransferService
@@ -226,16 +221,5 @@ public partial class TransferServiceClient : System.ServiceModel.ClientBase<ITra
     System.Threading.Tasks.Task<UploadGameFileResponse> ITransferService.UploadGameFileAsync(GameFileUploadMessage request)
     {
         return base.Channel.UploadGameFileAsync(request);
-    }
-    
-    public System.Threading.Tasks.Task<UploadGameFileResponse> UploadGameFileAsync(string ApiKey, string AuthToken, XLoc.Contracts.GameFileUploadInfo FileMetaData, long Length, System.IO.Stream FileByteStream)
-    {
-        GameFileUploadMessage inValue = new GameFileUploadMessage();
-        inValue.ApiKey = ApiKey;
-        inValue.AuthToken = AuthToken;
-        inValue.FileMetaData = FileMetaData;
-        inValue.Length = Length;
-        inValue.FileByteStream = FileByteStream;
-        return ((ITransferService)(this)).UploadGameFileAsync(inValue);
     }
 }
