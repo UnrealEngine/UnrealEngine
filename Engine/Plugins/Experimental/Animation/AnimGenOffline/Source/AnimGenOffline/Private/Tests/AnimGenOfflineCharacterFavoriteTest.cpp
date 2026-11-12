@@ -12,6 +12,7 @@
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineRegistry.h"
 #include "Tests/AnimGenOfflineRegressionFixtures.h"
+#include "Tests/AnimGenOfflineDrawSplineTest.h"
 #include "ControlRigAssetReference.h"
 #include "ControlRigRuntimeAsset.h"
 #include "Engine/SkeletalMesh.h"
@@ -23,6 +24,7 @@
 #include "ISequencer.h"
 #include "AnimGenOfflineCharacterFavoriteAsset.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetDataTagMap.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -43,6 +45,7 @@
 #include "InputCoreTypes.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/HittestGrid.h"
 #include "Layout/Children.h"
 #include "Rendering/DrawElements.h"
@@ -118,8 +121,8 @@ namespace UE::AnimGenOffline::CharacterFavoriteTests
 		Favorite.FavoriteId = FName(*FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		Favorite.Name = Name;
 		Favorite.Settings.PoseGeneratorClass = FSoftClassPath(TEXT("/Script/AnimGenOfflineRuntime.AnimGenOfflinePoseGenerator"));
-		Favorite.Settings.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/Characters/FirstMesh.FirstMesh"));
-		Favorite.Settings.ControlRigAssetPath = FSoftObjectPath(TEXT("/Game/Characters/FirstRig.FirstRig"));
+		Favorite.Settings.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/FirstMesh.FirstMesh"));
+		Favorite.Settings.ControlRigAssetPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/FirstRig.FirstRig"));
 		return Favorite;
 	}
 
@@ -183,6 +186,240 @@ bool FAnimGenOfflineCharacterFavoriteConfigTest::RunTest(const FString& Paramete
 
 namespace UE::AnimGenOffline
 {
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseGeneratorSelectionTest, "Animation.AnimGenOffline.Core.CharacterFavorites.RequiredPoseGenerator",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflinePoseGeneratorSelectionTest::RunTest(const FString& Parameters)
+	{
+		FAnimGenOfflineRegistry IsolatedRegistry;
+		TestFalse(TEXT("An unregistered generator has no editor factory"),
+			IsolatedRegistry.HasPoseGeneratorFactory(UAnimGenOfflineRegressionGenerator::StaticClass()));
+		IsolatedRegistry.RegisterPoseGenerator(UAnimGenOfflinePoseGenerator::StaticClass(), &UAnimGenOfflineRegressionEditor::MakeInstance);
+		TestTrue(TEXT("A derived generator inherits its registered base factory"),
+			IsolatedRegistry.HasPoseGeneratorFactory(UAnimGenOfflineRegressionGenerator::StaticClass()));
+		TestFalse(TEXT("Unrelated classes have no generator factory"), IsolatedRegistry.HasPoseGeneratorFactory(UObject::StaticClass()));
+		TestFalse(TEXT("A null class has no generator factory"), IsolatedRegistry.HasPoseGeneratorFactory(nullptr));
+		FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
+		const bool bHadRegressionFactory = Registry.HasPoseGeneratorFactory(UAnimGenOfflineRegressionGenerator::StaticClass());
+		const bool bHadSplineFactory = Registry.HasPoseGeneratorFactory(UAnimGenOfflineDrawSplineTestGenerator::StaticClass());
+		if (!bHadRegressionFactory)
+		{
+			Registry.RegisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass(), &UAnimGenOfflineRegressionEditor::MakeInstance);
+		}
+		if (!bHadSplineFactory)
+		{
+			Registry.RegisterPoseGenerator(UAnimGenOfflineDrawSplineTestGenerator::StaticClass(), &UAnimGenOfflineRegressionEditor::MakeInstance);
+		}
+		ON_SCOPE_EXIT
+		{
+			if (!bHadRegressionFactory)
+			{
+				Registry.UnregisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass());
+			}
+			if (!bHadSplineFactory)
+			{
+				Registry.UnregisterPoseGenerator(UAnimGenOfflineDrawSplineTestGenerator::StaticClass());
+			}
+		};
+		const TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>(GetTransientPackage()));
+		FAnimGenOfflineCharacterSettings Settings;
+		Settings.Source = EAnimGenOfflineCharacterSource::SkeletalMesh;
+		Settings.SkeletalMeshPath = FSoftObjectPath(Mesh.Get());
+		Settings.PoseGeneratorClass = FSoftClassPath(UAnimGenOfflineRegressionGenerator::StaticClass());
+		Settings.bSetupLayeredControlRig = false;
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog).AsyncInitialize(true);
+		if (!Dialog->ListView)
+		{
+			AddError(TEXT("The dialog needs a generator list."));
+			return false;
+		}
+		TGuardValue<bool> InitializationGuard(Dialog->bAdvancingInitialization, true);
+		Dialog->Items.Reset();
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("No registered generators leaves the picker empty"), Dialog->ListView->GetSelectedItems().IsEmpty());
+		TestNull(TEXT("A saved class is not used when no generators are available"), Dialog->GetSelectedClass().Get());
+		TestTrue(TEXT("A character can be added with no generators available"), Dialog->IsOkEnabled());
+		bool bAddRequested = false;
+		Dialog->OnAddCharacter.BindLambda([this, &bAddRequested](const FAnimGenOfflineAddCharacterOptions& Options)
+			{
+				bAddRequested = true;
+				TestNull(TEXT("Adding without registered generators passes no generator"), Options.PoseGeneratorClass.Get());
+				return false;
+			});
+		Dialog->OnOkClicked();
+		Dialog->OnAddCharacter.Unbind();
+		TestTrue(TEXT("The add action dispatches a character without a generator"), bAddRequested);
+
+		const TSharedRef<FAnimGenOfflineGeneratorPickerItem> FirstGenerator = MakeShared<FAnimGenOfflineGeneratorPickerItem>();
+		FirstGenerator->GeneratorClass = UAnimGenOfflineRegressionGenerator::StaticClass();
+		FirstGenerator->SkeletalMeshPath = Settings.SkeletalMeshPath;
+		FirstGenerator->Priority = 1;
+		Dialog->Items.Add(FirstGenerator);
+		Settings.PoseGeneratorClass.Reset();
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("A single generator is selected when saved settings have none"), Dialog->ListView->IsItemSelected(FirstGenerator));
+		const FGeometry ListGeometry = FGeometry::MakeRoot(FVector2f(300.0f, 100.0f), FSlateLayoutTransform());
+		const FPointerEvent BackgroundClick(0, FVector2D(250.0f, 90.0f), FVector2D(250.0f, 90.0f),
+			TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.0f, FModifierKeysState());
+		Dialog->ListView->OnMouseButtonDown(ListGeometry, BackgroundClick);
+		TestTrue(TEXT("Clicking empty picker space keeps the only generator selected"), Dialog->ListView->IsItemSelected(FirstGenerator));
+		Dialog->ListView->ClearSelection();
+		TestTrue(TEXT("Clearing the picker restores the only generator"), Dialog->ListView->IsItemSelected(FirstGenerator));
+		TestTrue(TEXT("Restoring the generator preserves character settings"), Dialog->Options.SkeletalMeshPath == Settings.SkeletalMeshPath);
+
+		const TSharedRef<FAnimGenOfflineGeneratorPickerItem> SecondGenerator = MakeShared<FAnimGenOfflineGeneratorPickerItem>();
+		SecondGenerator->GeneratorClass = UAnimGenOfflineDrawSplineTestGenerator::StaticClass();
+		SecondGenerator->SkeletalMeshPath = Settings.SkeletalMeshPath;
+		SecondGenerator->Priority = 2;
+		Dialog->Items.Add(SecondGenerator);
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("Empty saved selection uses the highest priority generator"), Dialog->ListView->IsItemSelected(SecondGenerator));
+		Dialog->ListView->SetSelection(FirstGenerator, ESelectInfo::OnMouseClick);
+		Dialog->ListView->ClearSelection();
+		TestTrue(TEXT("Multiple generators retain the user's selected generator"), Dialog->ListView->IsItemSelected(FirstGenerator));
+		TestEqual(TEXT("Exactly one generator remains selected"), Dialog->ListView->GetNumItemsSelected(), 1);
+		Settings.ForwardRetargeterPath = FSoftObjectPath(TEXT("/Script/MissingPlugin.ForwardRetargeter"));
+		Settings.ReverseRetargeterPath = FSoftObjectPath(TEXT("/Script/MissingPlugin.ReverseRetargeter"));
+		Settings.PoseGeneratorClass = FSoftClassPath(FirstGenerator->GeneratorClass.Get());
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("A saved available generator takes precedence over priority"), Dialog->ListView->IsItemSelected(FirstGenerator));
+		TestEqual(TEXT("The saved generator retains its forward override"), Dialog->Options.ForwardRetargeterPath, Settings.ForwardRetargeterPath);
+		TestEqual(TEXT("The saved generator retains its reverse override"), Dialog->Options.ReverseRetargeterPath, Settings.ReverseRetargeterPath);
+		Dialog->SelectedClass.Reset();
+		TestEqual(TEXT("An expired weak selection resolves its configured class"), Dialog->GetSelectedClass().Get(), FirstGenerator->GeneratorClass.Get());
+		Settings.PoseGeneratorClass.Reset();
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("A generatorless favorite selects an available generator"), Dialog->ListView->IsItemSelected(SecondGenerator));
+		TestTrue(TEXT("A newly assigned generator clears old forward overrides"), Dialog->Options.ForwardRetargeterPath.IsNull());
+		TestTrue(TEXT("A newly assigned generator clears old reverse overrides"), Dialog->Options.ReverseRetargeterPath.IsNull());
+		Settings.PoseGeneratorClass = FSoftClassPath(TEXT("/Script/MissingPlugin.MissingGenerator"));
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("An unavailable saved generator uses an available replacement"), Dialog->ListView->IsItemSelected(SecondGenerator));
+		TestTrue(TEXT("A replacement clears the forward override"), Dialog->Options.ForwardRetargeterPath.IsNull());
+		TestTrue(TEXT("A replacement clears the reverse override"), Dialog->Options.ReverseRetargeterPath.IsNull());
+		Dialog->RememberedCharacterSettings = Settings;
+		Dialog->FavoriteStore.Reset();
+		Dialog->bInitializing = true;
+		Dialog->InitializationStage = SAnimGenOfflineAddCharacterDialog::EInitializationStage::LoadCharacter;
+		Dialog->InitializeOnTick(FPlatformTime::Seconds(), 0.0f);
+		TestEqual(TEXT("Async loading uses the replacement generator"), Dialog->InitialCharacterSettings.PoseGeneratorClass,
+			FSoftClassPath(SecondGenerator->GeneratorClass.Get()));
+		TestFalse(TEXT("Async loading does not request the unavailable saved generator"), Dialog->RequiredInitializationPaths.Contains(Settings.PoseGeneratorClass));
+		TestTrue(TEXT("Async loading preserves the character source"), Dialog->RequiredInitializationPaths.Contains(Settings.SkeletalMeshPath));
+		TestTrue(TEXT("Async loading clears incompatible overrides"), Dialog->InitialCharacterSettings.ForwardRetargeterPath.IsNull() &&
+			Dialog->InitialCharacterSettings.ReverseRetargeterPath.IsNull());
+		Dialog->Items.Reset();
+		Dialog->ApplyCharacterSettings(Settings);
+		TestTrue(TEXT("An empty registry clears the previous selection"), Dialog->ListView->GetSelectedItems().IsEmpty());
+		TestTrue(TEXT("An empty registry still permits adding a character"), Dialog->IsOkEnabled());
+		const FAnimGenOfflineCharacterSettings PreservedSettings = Dialog->CaptureCharacterSettings();
+		TestEqual(TEXT("An empty registry preserves the favorite's saved generator"), PreservedSettings.PoseGeneratorClass, Settings.PoseGeneratorClass);
+		TestEqual(TEXT("An empty registry preserves the favorite's forward override"), PreservedSettings.ForwardRetargeterPath, Settings.ForwardRetargeterPath);
+		TestEqual(TEXT("An empty registry preserves the favorite's reverse override"), PreservedSettings.ReverseRetargeterPath, Settings.ReverseRetargeterPath);
+		Dialog->InitializationStage = SAnimGenOfflineAddCharacterDialog::EInitializationStage::LoadCharacter;
+		Dialog->InitializeOnTick(FPlatformTime::Seconds(), 0.0f);
+		TestFalse(TEXT("An empty registry does not load the unavailable saved generator"), Dialog->RequiredInitializationPaths.Contains(Settings.PoseGeneratorClass));
+		TestEqual(TEXT("Async initialization preserves the unavailable generator setting"), Dialog->InitialCharacterSettings.PoseGeneratorClass, Settings.PoseGeneratorClass);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFavoriteThumbnailProgressTest,
+		"Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailProgress",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineFavoriteThumbnailProgressTest::RunTest(const FString& Parameters)
+	{
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog).AsyncInitialize(true);
+		Dialog->bInitializing = false;
+		Dialog->FavoriteItems.Reset();
+		Dialog->FilteredFavoriteItems.Reset();
+		TestTrue(TEXT("An idle favorites pane hides its spinner"), Dialog->GetFavoriteProgressVisibility() == EVisibility::Collapsed);
+		Dialog->PendingThumbnailItems.Add(TWeakPtr<FAnimGenOfflineCharacterFavoriteItem>());
+		TestTrue(TEXT("Expired thumbnail requests do not show activity"), Dialog->GetFavoriteProgressVisibility() == EVisibility::Collapsed);
+		TestTrue(TEXT("Expired pending requests stop the thumbnail timer"), Dialog->LoadFavoriteThumbnailOnTick(0.0, 0.0f) == EActiveTimerReturnType::Stop);
+
+		const TSharedRef<FAnimGenOfflineCharacterFavoriteItem> Item = MakeShared<FAnimGenOfflineCharacterFavoriteItem>();
+		Dialog->FavoriteItems.Add(Item);
+		Dialog->FilteredFavoriteItems.Add(Item);
+		Dialog->PendingThumbnailItems.Add(Item);
+		TestTrue(TEXT("A visible queued thumbnail shows activity"), Dialog->GetFavoriteProgressVisibility() == EVisibility::HitTestInvisible);
+		Item->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
+		TestTrue(TEXT("An already displayed thumbnail does not keep the spinner active"), Dialog->GetFavoriteProgressVisibility() == EVisibility::Collapsed);
+		TestTrue(TEXT("Completed pending thumbnails stop the timer"), Dialog->LoadFavoriteThumbnailOnTick(0.0, 0.0f) == EActiveTimerReturnType::Stop);
+		Item->CapturedThumbnailBrush.Reset();
+
+		const TStrongObjectPtr<USkeletalMesh> Mesh(NewObject<USkeletalMesh>(GetTransientPackage()));
+		const FSoftObjectPath MeshPath(Mesh.Get());
+		Item->ThumbnailLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			TArray<FSoftObjectPath>{MeshPath}, FStreamableDelegate(), FStreamableManager::DefaultAsyncLoadPriority, false, true);
+		if (!Item->ThumbnailLoadHandle)
+		{
+			AddError(TEXT("The cancellation check needs a stalled thumbnail handle."));
+			return false;
+		}
+		Dialog->ActiveThumbnailItems.Add(Item);
+		TestTrue(TEXT("A pending texture transfer shows activity"), Dialog->GetFavoriteProgressVisibility() == EVisibility::HitTestInvisible);
+		Item->ThumbnailLoadHandle->CancelHandle();
+		TestTrue(TEXT("A canceled texture transfer hides activity before the next tick"), Dialog->GetFavoriteProgressVisibility() == EVisibility::Collapsed);
+		TestTrue(TEXT("Canceled texture handles drain and stop the timer"), Dialog->LoadFavoriteThumbnailOnTick(0.0, 0.0f) == EActiveTimerReturnType::Stop);
+		TestFalse(TEXT("Canceled texture handles are released"), Item->ThumbnailLoadHandle.IsValid());
+
+		IConsoleVariable* DelayFrames = IConsoleManager::Get().FindConsoleVariable(TEXT("s.StreamableDelegateDelayFrames"));
+		if (!DelayFrames)
+		{
+			AddError(TEXT("The completion check needs the streamable delegate delay setting."));
+			return false;
+		}
+		const int32 PreviousDelay = DelayFrames->GetInt();
+		DelayFrames->SetWithCurrentPriority(2);
+		ON_SCOPE_EXIT
+		{
+			DelayFrames->SetWithCurrentPriority(PreviousDelay);
+		};
+		const TWeakPtr<FAnimGenOfflineCharacterFavoriteItem> WeakItem = Item;
+		Item->ThumbnailLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			TArray<FSoftObjectPath>{MeshPath}, FStreamableDelegate::CreateLambda([WeakItem]()
+			{
+				const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> LoadedItem = WeakItem.Pin();
+				if (!LoadedItem)
+				{
+					return;
+				}
+				LoadedItem->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
+				LoadedItem->ThumbnailLoadHandle.Reset();
+			}), FStreamableManager::DefaultAsyncLoadPriority, false, true);
+		if (!Item->ThumbnailLoadHandle)
+		{
+			AddError(TEXT("The completion check needs a stalled thumbnail handle."));
+			return false;
+		}
+		Item->ThumbnailLoadHandle->StartStalledHandle();
+		if (!Item->ThumbnailLoadHandle)
+		{
+			AddError(TEXT("The completion callback must be deferred."));
+			return false;
+		}
+		TestTrue(TEXT("The in-memory source is already loaded"), Item->ThumbnailLoadHandle->HasLoadCompleted());
+		Dialog->ActiveThumbnailItems.Add(Item);
+		TestTrue(TEXT("A completed texture transfer hides activity before the next tick"), Dialog->GetFavoriteProgressVisibility() == EVisibility::Collapsed);
+		TestTrue(TEXT("A delayed callback keeps Slate awake"), Dialog->LoadFavoriteThumbnailOnTick(0.0, 0.0f) == EActiveTimerReturnType::Continue);
+		TestTrue(TEXT("The completed handle stays tracked until its callback"), Item->ThumbnailLoadHandle.IsValid());
+		const double Deadline = FPlatformTime::Seconds() + 5.0;
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dialog, Item, Mesh, Deadline]()
+		{
+			if (Item->ThumbnailLoadHandle && FPlatformTime::Seconds() < Deadline)
+			{
+				return false;
+			}
+			TestFalse(TEXT("The real deferred callback releases the handle"), Item->ThumbnailLoadHandle.IsValid());
+			TestTrue(TEXT("The deferred callback assigns the thumbnail"), Item->CapturedThumbnailBrush.IsValid());
+			TestTrue(TEXT("Delivered thumbnails stop the timer"), Dialog->LoadFavoriteThumbnailOnTick(0.0, 0.0f) == EActiveTimerReturnType::Stop);
+			TestTrue(TEXT("All thumbnail work has drained"), Dialog->PendingThumbnailItems.IsEmpty() && Dialog->ActiveThumbnailItems.IsEmpty());
+			return true;
+		}));
+		return true;
+	}
+
 	// 1. Open the dialog, restore last-used settings, and select favorites with custom or stored mesh thumbnails.
 	// 2. Change character settings and verify selection, dirty state, update eligibility, thumbnail layers, and default protection.
 	// 3. Repair incomplete favorites and verify optional dependencies are retained while Add requires an explicit mesh selection.
@@ -191,7 +428,7 @@ namespace UE::AnimGenOffline
 
 	bool FAnimGenOfflineCharacterFavoriteDialogTest::RunTest(const FString& Parameters)
 	{
-		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /Game/Characters/FirstMesh.FirstMesh'"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /AnimGenOffline/Tests/Characters/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
 		using namespace CharacterFavoriteTests;
 		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
@@ -223,10 +460,23 @@ namespace UE::AnimGenOffline
 		TestTrue(TEXT("The stored mesh thumbnail creates a direct Slate brush"),
 			MeshThumbnailItem.CapturedThumbnailBrush.IsValid());
 
+		FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
+		const bool bRegisterTestFactory = Dialog->Items.IsEmpty() && !Registry.HasPoseGeneratorFactory(UAnimGenOfflineRegressionGenerator::StaticClass());
+		if (bRegisterTestFactory)
+		{
+			Registry.RegisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass(), &UAnimGenOfflineRegressionEditor::MakeInstance);
+		}
+		ON_SCOPE_EXIT
+		{
+			if (bRegisterTestFactory)
+			{
+				Registry.UnregisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass());
+			}
+		};
 		if (Dialog->Items.IsEmpty())
 		{
 			TSharedPtr<FAnimGenOfflineGeneratorPickerItem> Generator = MakeShared<FAnimGenOfflineGeneratorPickerItem>();
-			Generator->GeneratorClass = UAnimGenOfflinePoseGenerator::StaticClass();
+			Generator->GeneratorClass = UAnimGenOfflineRegressionGenerator::StaticClass();
 			Generator->DisplayName = TEXT("Test Generator");
 			Dialog->Items.Add(MoveTemp(Generator));
 		}
@@ -234,9 +484,9 @@ namespace UE::AnimGenOffline
 		First->Favorite = MakeFavorite(TEXT("First Character"));
 		First->Favorite.Settings.PoseGeneratorClass = FSoftClassPath(Dialog->Items[0]->GeneratorClass.Get());
 		First->Favorite.Settings.ForwardRetargeterPath =
-			FSoftObjectPath(TEXT("/Game/Characters/RTG_FirstForward.RTG_FirstForward"));
+			FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/RTG_FirstForward.RTG_FirstForward"));
 		First->Favorite.Settings.ReverseRetargeterPath =
-			FSoftObjectPath(TEXT("/Game/Characters/RTG_FirstReverse.RTG_FirstReverse"));
+			FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/RTG_FirstReverse.RTG_FirstReverse"));
 		First->bIsPluginDefault = true;
 		TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Second = MakeShared<FAnimGenOfflineCharacterFavoriteItem>();
 		Second->Favorite = MakeFavorite(TEXT("Second Character"));
@@ -253,7 +503,7 @@ namespace UE::AnimGenOffline
 		Second->SearchText = Second->Favorite.Name;
 		Dialog->bHideIncompleteFavorites = false;
 		Dialog->FavoriteEnvironment->GeneratorMeshes.Add(FirstSettings.PoseGeneratorClass, FirstSettings.SkeletalMeshPath);
-		const FSoftObjectPath MissingMesh(TEXT("/Game/Characters/MissingMesh.MissingMesh"));
+		const FSoftObjectPath MissingMesh(TEXT("/AnimGenOffline/Tests/Characters/MissingMesh.MissingMesh"));
 		Dialog->FavoriteEnvironment->IsAssetAvailable = [MissingMesh](const FSoftObjectPath& Path, bool bSkeletalMesh)
 			{
 				return Path != MissingMesh;
@@ -315,16 +565,16 @@ namespace UE::AnimGenOffline
 		Dialog->Options.bSetupLayeredControlRig = !FirstSettings.bSetupLayeredControlRig;
 		TestTrue(TEXT("Control rig checkbox edits enable Update"), Dialog->CanUpdateFavorite());
 		Dialog->Options.bSetupLayeredControlRig = FirstSettings.bSetupLayeredControlRig;
-		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/Characters/EditedMesh.EditedMesh"));
+		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/EditedMesh.EditedMesh"));
 		TestTrue(TEXT("Mesh edits enable Update"), Dialog->CanUpdateFavorite());
 		Dialog->Options.SkeletalMeshPath = FirstSettings.SkeletalMeshPath;
-		Dialog->Options.ControlRigAssetPath = FSoftObjectPath(TEXT("/Game/Characters/EditedRig.EditedRig"));
+		Dialog->Options.ControlRigAssetPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/EditedRig.EditedRig"));
 		TestTrue(TEXT("Rig asset edits enable Update"), Dialog->CanUpdateFavorite());
 		Dialog->Options.ControlRigAssetPath = FirstSettings.ControlRigAssetPath;
-		Dialog->Options.ForwardRetargeterPath = FSoftObjectPath(TEXT("/Game/Characters/EditedForward.EditedForward"));
+		Dialog->Options.ForwardRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/EditedForward.EditedForward"));
 		TestTrue(TEXT("Forward retargeter edits enable Update"), Dialog->CanUpdateFavorite());
 		Dialog->Options.ForwardRetargeterPath = FirstSettings.ForwardRetargeterPath;
-		Dialog->Options.ReverseRetargeterPath = FSoftObjectPath(TEXT("/Game/Characters/EditedReverse.EditedReverse"));
+		Dialog->Options.ReverseRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/EditedReverse.EditedReverse"));
 		TestTrue(TEXT("Reverse retargeter edits enable Update"), Dialog->CanUpdateFavorite());
 		Dialog->Options.ReverseRetargeterPath = FirstSettings.ReverseRetargeterPath;
 		TestFalse(TEXT("Restoring all settings disables Update"), Dialog->CanUpdateFavorite());
@@ -359,7 +609,7 @@ namespace UE::AnimGenOffline
 		Dialog->ListView->OnMouseButtonDown(GridGeometry, BackgroundClick);
 		TestTrue(TEXT("Clicking the generator list does not deselect the favorite"), Dialog->SelectedFavorite == First);
 		Dialog->ApplyCharacterSettings(FirstSettings);
-		Dialog->Options.ControlRigAssetPath = FSoftObjectPath(TEXT("/Game/Characters/PendingRig.PendingRig"));
+		Dialog->Options.ControlRigAssetPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/PendingRig.PendingRig"));
 		const FAnimGenOfflineCharacterSettings PendingSettings = Dialog->CaptureCharacterSettings();
 		TestTrue(TEXT("Pending changes enable Update before deselection"), Dialog->CanUpdateFavorite());
 		const FReply ClickReply = Dialog->FavoriteTileView->OnMouseButtonDown(GridGeometry, BackgroundClick);
@@ -394,8 +644,8 @@ namespace UE::AnimGenOffline
 		TestFalse(TEXT("Reselecting starts with Update disabled"), Dialog->CanUpdateFavorite());
 
 		Dialog->OnSelectionChanged(nullptr, ESelectInfo::OnMouseClick);
-		TestTrue(TEXT("Clearing the generator row leaves no configured class"), Dialog->CaptureCharacterSettings().PoseGeneratorClass.IsNull());
-		TestTrue(TEXT("Clearing the generator row dirties the selected favorite"), Dialog->CanUpdateFavorite());
+		TestTrue(TEXT("Attempted generator deselection preserves the saved configuration"), Dialog->CaptureCharacterSettings() == FirstSettings);
+		TestFalse(TEXT("Attempted generator deselection leaves the selected favorite unchanged"), Dialog->CanUpdateFavorite());
 		Dialog->ApplyCharacterSettings(FirstSettings);
 		TestFalse(TEXT("Restoring the generator row leaves nothing to update"), Dialog->CanUpdateFavorite());
 
@@ -446,15 +696,16 @@ namespace UE::AnimGenOffline
 		Dialog->bHideIncompleteFavorites = false;
 		Dialog->FilterFavorites(FText::GetEmpty());
 		Dialog->FavoriteTileView->SetSelection(MissingGenerator);
-		TestTrue(TEXT("An unavailable generator path is retained when selected"), Dialog->CaptureCharacterSettings().PoseGeneratorClass == MissingGenerator->Favorite.Settings.PoseGeneratorClass);
+		const FSoftClassPath FallbackGeneratorClass(Dialog->GetSelectedClass().Get());
+		TestFalse(TEXT("An unavailable generator selects an available replacement"), FallbackGeneratorClass.IsNull());
 		Dialog->OnSelectionChanged(nullptr, ESelectInfo::Direct);
-		TestTrue(TEXT("A deferred empty list selection retains the unavailable generator path"), Dialog->CaptureCharacterSettings().PoseGeneratorClass == MissingGenerator->Favorite.Settings.PoseGeneratorClass);
-		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/Characters/RepairedMesh.RepairedMesh"));
+		TestTrue(TEXT("A deferred empty list selection retains the replacement generator"), Dialog->CaptureCharacterSettings().PoseGeneratorClass == FallbackGeneratorClass);
+		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/RepairedMesh.RepairedMesh"));
 		TestTrue(TEXT("A mesh repair enables Update after an empty generator callback"), Dialog->CanUpdateFavorite());
 		Dialog->Options.ControlRigAssetPath.Reset();
 		TestTrue(TEXT("Partial repairs can update a favorite with an unavailable generator"), Dialog->CanUpdateFavorite());
-		TestTrue(TEXT("Partial repairs do not erase the unavailable generator"), Dialog->CaptureCharacterSettings().PoseGeneratorClass == MissingGenerator->Favorite.Settings.PoseGeneratorClass);
-		TestTrue(TEXT("A valid mesh can add a character without an available generator"), Dialog->IsOkEnabled());
+		TestTrue(TEXT("Partial repairs retain the replacement generator"), Dialog->CaptureCharacterSettings().PoseGeneratorClass == FallbackGeneratorClass);
+		TestTrue(TEXT("A valid mesh can add a character with the replacement generator"), Dialog->IsOkEnabled());
 		const FSoftObjectPath RepairedMesh = Dialog->Options.SkeletalMeshPath;
 		Dialog->Options.SkeletalMeshPath.Reset();
 		TestFalse(TEXT("Add Character requires an explicitly selected mesh"), Dialog->IsOkEnabled());
@@ -468,12 +719,15 @@ namespace UE::AnimGenOffline
 		Dialog->ListView->SetSelection(Dialog->Items[0], ESelectInfo::OnMouseClick);
 		TestTrue(TEXT("Selecting an available generator completes the repair"), Dialog->IsOkEnabled());
 
+		const FSoftClassPath ExpectedGeneratorClass = Dialog->CaptureCharacterSettings().PoseGeneratorClass;
+		TestFalse(TEXT("The repair has a configured generator before deselection"), ExpectedGeneratorClass.IsNull());
 		Dialog->OnSelectionChanged(nullptr, ESelectInfo::OnMouseClick);
-		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/Characters/UpdatedWithoutGenerator.UpdatedWithoutGenerator"));
+		Dialog->Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/UpdatedWithoutGenerator.UpdatedWithoutGenerator"));
 		const FAnimGenOfflineCharacterSettings UpdatedSettings = Dialog->CaptureCharacterSettings();
-		TestTrue(TEXT("Clearing the generator leaves no configured class"), UpdatedSettings.PoseGeneratorClass.IsNull());
-		TestTrue(TEXT("A mesh change enables Update with no generator selected"), Dialog->CanUpdateFavorite());
-		TestTrue(TEXT("Add Character is enabled with a valid mesh and no generator"), Dialog->IsOkEnabled());
+		TestEqual(TEXT("Clearing the generator retains its configured class"), UpdatedSettings.PoseGeneratorClass, ExpectedGeneratorClass);
+		TestEqual(TEXT("Clearing the generator retains its selected class"), FSoftClassPath(Dialog->GetSelectedClass().Get()), ExpectedGeneratorClass);
+		TestTrue(TEXT("A mesh change enables Update while retaining the generator"), Dialog->CanUpdateFavorite());
+		TestTrue(TEXT("Add Character remains enabled after attempted deselection"), Dialog->IsOkEnabled());
 
 		return true;
 	}
@@ -946,6 +1200,8 @@ namespace UE::AnimGenOffline
 
 	bool FAnimGenOfflineCharacterFavoriteBrowserTest::RunTest(const FString& Parameters)
 	{
+		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /AnimGenOffline/Tests/Characters/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
 		using namespace CharacterFavoriteTests;
 		const FScopedCharacterFavoriteUserState RestoreUserState;
 		const FScopedCharacterFavoriteUsageStore Usage;
@@ -990,19 +1246,19 @@ namespace UE::AnimGenOffline
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> MissingGenerator =
 			AddFavorite(TEXT("Missing Generator"), TEXT("Missing"), IncompleteSettings);
 		IncompleteSettings = ValidSettings;
-		IncompleteSettings.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/MissingMesh.MissingMesh"));
+		IncompleteSettings.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/MissingMesh.MissingMesh"));
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> MissingMesh =
 			AddFavorite(TEXT("Missing Mesh"), TEXT("Zulu"), IncompleteSettings);
 		IncompleteSettings = ValidSettings;
-		IncompleteSettings.ControlRigAssetPath = FSoftObjectPath(TEXT("/Game/MissingRig.MissingRig"));
+		IncompleteSettings.ControlRigAssetPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/MissingRig.MissingRig"));
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> MissingRig =
 			AddFavorite(TEXT("Missing Rig"), TEXT("Zulu"), IncompleteSettings);
 		IncompleteSettings = ValidSettings;
-		IncompleteSettings.ForwardRetargeterPath = FSoftObjectPath(TEXT("/Game/MissingForward.MissingForward"));
+		IncompleteSettings.ForwardRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/MissingForward.MissingForward"));
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> MissingForwardRetargeter =
 			AddFavorite(TEXT("Missing Forward Retargeter"), TEXT("Zulu"), IncompleteSettings);
 		IncompleteSettings = ValidSettings;
-		IncompleteSettings.ReverseRetargeterPath = FSoftObjectPath(TEXT("/Game/MissingReverse.MissingReverse"));
+		IncompleteSettings.ReverseRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/MissingReverse.MissingReverse"));
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> MissingReverseRetargeter =
 			AddFavorite(TEXT("Missing Reverse Retargeter"), TEXT("Zulu"), IncompleteSettings);
 		TestTrue(TEXT("The available generator and assets are complete"), First->bIsComplete);
@@ -1681,6 +1937,15 @@ namespace UE::AnimGenOffline
 			Dialog->FavoriteItems.Add(MoveTemp(Item));
 		}
 		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Target = Dialog->FavoriteItems.Last();
+		if (!Target)
+		{
+			AddError(TEXT("The initial selection test needs a target favorite."));
+			return false;
+		}
+		if (!Dialog->Items.IsEmpty() && Dialog->Items[0].IsValid())
+		{
+			Target->Favorite.Settings.PoseGeneratorClass = FSoftClassPath(Dialog->Items[0]->GeneratorClass.Get());
+		}
 		Dialog->bHideIncompleteFavorites = true;
 		Dialog->FavoriteSearchBox->SetText(FText::FromString(TEXT("Unmatched search")));
 		TestTrue(TEXT("The starting filters hide the matching favorite"), Dialog->FilteredFavoriteItems.IsEmpty());
@@ -1912,6 +2177,135 @@ namespace UE::AnimGenOffline
 		}
 		TestTrue(TEXT("Canceled requests safely finish without a UI callback"), CanceledRequest->bComplete.Load());
 		TestTrue(TEXT("Cancellation remains set after worker completion"), CanceledRequest->bCanceled.Load());
+		return true;
+	}
+}
+
+namespace UE::AnimGenOffline
+{
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePluginDefaultFavoriteUpdateTest,
+		"Animation.AnimGenOffline.Core.CharacterFavorites.PluginDefaultUpdate",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflinePluginDefaultFavoriteUpdateTest::RunTest(const FString& Parameters)
+	{
+		FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
+		const bool bRegisterTestFactory = !Registry.HasPoseGeneratorFactory(UAnimGenOfflineRegressionGenerator::StaticClass());
+		if (bRegisterTestFactory)
+		{
+			Registry.RegisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass(), &UAnimGenOfflineRegressionEditor::MakeInstance);
+		}
+		FAnimGenOfflineCharacterFavorite DefaultFavorite;
+		DefaultFavorite.FavoriteId = FName(*FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		DefaultFavorite.Name = TEXT("Plugin Default Update Test");
+		DefaultFavorite.Settings.PoseGeneratorClass = FSoftClassPath(UAnimGenOfflineRegressionGenerator::StaticClass());
+		DefaultFavorite.Settings.SkeletalMeshPath = FSoftObjectPath(Tests::TestAssetPaths::UEFNMannequinMesh);
+		FAnimGenOfflineRegistry FavoriteRegistry;
+		FavoriteRegistry.RegisterDefaultCharacterFavorite(DefaultFavorite);
+		ON_SCOPE_EXIT
+		{
+			if (bRegisterTestFactory)
+			{
+				Registry.UnregisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass());
+			}
+		};
+		const FString PackageName = TEXT("/Engine/Transient/PluginDefaultFavoriteUpdate_") + DefaultFavorite.FavoriteId.ToString();
+		UPackage* Package = CreatePackage(*PackageName);
+		if (!Package)
+		{
+			AddError(TEXT("The favorite fixture package must be available"));
+			return false;
+		}
+		const TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset> Asset(
+			NewObject<UAnimGenOfflineCharacterFavoriteAsset>(Package, FName("Favorite"), RF_Public));
+		if (!Asset)
+		{
+			AddError(TEXT("The favorite fixture must be available"));
+			return false;
+		}
+		Asset->Favorite = DefaultFavorite;
+		Asset->bOverridesPluginDefault = true;
+		ON_SCOPE_EXIT
+		{
+			Package->SetDirtyFlag(false);
+		};
+		for (int32 FeatureMask = 0; FeatureMask < 8; ++FeatureMask)
+		{
+			Asset->Favorite.Settings.bCreateSpline = (FeatureMask & 1) != 0;
+			Asset->Favorite.Settings.bAddTransformTrack = (FeatureMask & 2) != 0;
+			Asset->Favorite.Settings.bSetupLayeredControlRig = (FeatureMask & 4) != 0;
+			FAnimGenOfflineCharacterFavorite Parsed;
+			const bool bParsed = UAnimGenOfflineCharacterFavoriteAsset::ReadRegistryFavorite(FAssetData(Asset.Get()), Parsed);
+			TestTrue(TEXT("Every feature combination exports readable metadata"), bParsed);
+			TestTrue(TEXT("Metadata preserves every feature combination"), bParsed && Parsed.Settings == Asset->Favorite.Settings);
+		}
+		Asset->Favorite = DefaultFavorite;
+		const TSharedRef<FAnimGenOfflineCharacterFavoriteStore> Store = MakeShared<FAnimGenOfflineCharacterFavoriteStore>(FavoriteRegistry);
+		const FAssetData InitialData(Asset.Get());
+		Store->LoadAssets(MakeArrayView(&InitialData, 1), false);
+		Store->PrepareFavoriteFile = [](const FString&, FText&)
+		{
+			return true;
+		};
+		Store->SaveFavoriteFile = [](UAnimGenOfflineCharacterFavoriteAsset&)
+		{
+			return FAnimGenOfflineCharacterFavoriteSaveResult{true, FText::GetEmpty()};
+		};
+		{
+			const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+			TGuardValue<bool> AdvanceGuard(Dialog->bAdvancingInitialization, true);
+			Dialog->FavoriteStore = Store;
+			Dialog->RefreshFavoriteSelection(DefaultFavorite.FavoriteId, true);
+			if (!Dialog->SelectedFavorite)
+			{
+				AddError(TEXT("The plugin default must be selected before updating"));
+				return false;
+			}
+			TestTrue(TEXT("The selected favorite is a plugin default"), Dialog->SelectedFavorite->bIsPluginDefault);
+			Dialog->Options.bCreateSpline = false;
+			Dialog->Options.bAddTransformTrack = false;
+			TestTrue(TEXT("Disabled features enable Update Favorite"), Dialog->CanUpdateFavorite());
+			Dialog->OnUpdateFavoriteClicked();
+			TestFalse(TEXT("Update Favorite saves Spline disabled"), Asset->Favorite.Settings.bCreateSpline);
+			TestFalse(TEXT("Update Favorite saves Transform Track disabled"), Asset->Favorite.Settings.bAddTransformTrack);
+			TestFalse(TEXT("The updated favorite has no pending edits"), Dialog->CanUpdateFavorite());
+		}
+		const FAssetData UpdatedData(Asset.Get());
+		const TSharedRef<FAnimGenOfflineCharacterFavoriteStore> ReloadedStore = MakeShared<FAnimGenOfflineCharacterFavoriteStore>(FavoriteRegistry);
+		ReloadedStore->LoadAssets(MakeArrayView(&UpdatedData, 1), false);
+		{
+			const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+			TGuardValue<bool> AdvanceGuard(Dialog->bAdvancingInitialization, true);
+			Dialog->FavoriteStore = ReloadedStore;
+			Dialog->RefreshFavoriteSelection(DefaultFavorite.FavoriteId, true);
+			TestFalse(TEXT("Reopening the dialog retains Spline disabled"), Dialog->Options.bCreateSpline);
+			TestFalse(TEXT("Reopening the dialog retains Transform Track disabled"), Dialog->Options.bAddTransformTrack);
+		}
+		FString LegacyMetadata;
+		FAnimGenOfflineCharacterFavorite::StaticStruct()->ExportText(LegacyMetadata, &Asset->Favorite, nullptr, nullptr, PPF_None, nullptr);
+		FAssetDataTagMap LegacyTags;
+		LegacyTags.Add(FName("AnimGenFavoriteV1"), MoveTemp(LegacyMetadata));
+		FAssetData LegacyData(Asset.Get(), FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+		LegacyData.TagsAndValues = FAssetDataTagMapSharedView(MoveTemp(LegacyTags));
+		FAnimGenOfflineCharacterFavorite ParsedLegacy;
+		TestFalse(TEXT("Legacy metadata requests loading the actual saved asset"),
+			UAnimGenOfflineCharacterFavoriteAsset::ReadRegistryFavorite(LegacyData, ParsedLegacy));
+		ReloadedStore->LoadAssets(MakeArrayView(&LegacyData, 1), false);
+		const FAnimGenOfflineStoredCharacterFavorite* Restored = ReloadedStore->FindFavorite(DefaultFavorite.FavoriteId);
+		if (!Restored)
+		{
+			AddError(TEXT("The legacy override must remain available"));
+			return false;
+		}
+		TestTrue(TEXT("Legacy overrides recover their saved settings"), Restored->Favorite.Settings == Asset->Favorite.Settings);
+		TestTrue(TEXT("Recovering legacy settings retains plugin default protection"), Restored->bIsPluginDefault);
+		const FAnimGenOfflineCharacterFavorite* RegisteredDefault = FavoriteRegistry.FindDefaultCharacterFavorite(DefaultFavorite.FavoriteId);
+		if (!RegisteredDefault)
+		{
+			AddError(TEXT("The registered plugin default must remain available"));
+			return false;
+		}
+		TestTrue(TEXT("The registry default itself remains unchanged"), RegisteredDefault->Settings == DefaultFavorite.Settings);
 		return true;
 	}
 }

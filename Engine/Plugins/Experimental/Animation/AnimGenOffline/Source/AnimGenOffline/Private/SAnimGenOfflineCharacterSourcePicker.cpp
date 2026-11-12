@@ -217,6 +217,13 @@ namespace UE::AnimGenOffline
 		return true;
 	}
 
+	bool SAnimGenOfflineAddCharacterDialog::HasCharacterSourceSelection() const
+	{
+		return Options.Source == EAnimGenOfflineCharacterSource::SkeletalMesh
+			? !Options.SkeletalMeshPath.IsNull()
+			: !Options.ActorClassPath.IsNull();
+	}
+
 	bool SAnimGenOfflineAddCharacterDialog::IsCharacterSourceReady() const
 	{
 		if (!CharacterSourceError.IsEmpty())
@@ -479,8 +486,15 @@ namespace UE::AnimGenOffline
 	void SAnimGenOfflineAddCharacterDialog::ValidateSelectedRetargeters()
 	{
 		RetargeterValidationError = FText::GetEmpty();
+		RetargeterValidationDetail = FText::GetEmpty();
 		bRetargetersValidated = true;
 		RetargeterValidationState = ECharacterValidationState::Unverified;
+		if (!HasCharacterSourceSelection())
+		{
+			RetargeterValidationState = ECharacterValidationState::NotApplicable;
+			RetargeterValidationDetail = LOCTEXT("RetargetWaitingForCharacter", "Select a character source to validate retargeting.");
+			return;
+		}
 		UClass* GeneratorClass = SelectedClass.Get();
 		const UAnimGenOfflinePoseGenerator* Generator = GeneratorClass ? GeneratorClass->GetDefaultObject<UAnimGenOfflinePoseGenerator>() : nullptr;
 		const FSoftObjectPath GenerationMeshPath = Generator ? Generator->GetGenerationSkeletalMeshPath() : FSoftObjectPath();

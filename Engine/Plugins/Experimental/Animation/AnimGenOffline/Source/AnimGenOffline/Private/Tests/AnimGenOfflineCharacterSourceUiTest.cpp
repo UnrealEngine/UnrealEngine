@@ -175,6 +175,21 @@ namespace UE::AnimGenOffline
 		UserState->SetLastCharacterSettings(FAnimGenOfflineCharacterSettings());
 		UserState->SetCharacterSourceMode(EAnimGenOfflineCharacterSourceMode::LevelActor);
 		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
+		if (!Dialog->ListView)
+		{
+			AddError(TEXT("Character source UI requires a generator list."));
+			return false;
+		}
+		// Installed generator plugins must not drive retargeter validation for the procedural fixtures.
+		Dialog->Items.Reset();
+		{
+			TGuardValue<bool> ApplyingGuard(Dialog->bApplyingCharacterSettings, true);
+			Dialog->ListView->ClearSelection();
+		}
+		Dialog->SelectedClass.Reset();
+		Dialog->ConfiguredGeneratorClass.Reset();
+		// Synchronous checks never pump the core ticker, so drain validation queued during construction.
+		Dialog->TickCharacterValidation(0.0f);
 		TestTrue(TEXT("Remembered Level Actor mode opens Blueprint controls"), Dialog->CharacterSourceMode == EAnimGenOfflineCharacterSourceMode::Blueprint);
 		TestTrue(TEXT("An empty actor selection has no configured favorite error"), Dialog->CharacterSourceError.IsEmpty());
 		TestFalse(TEXT("An empty actor selection cannot be confirmed"), Dialog->IsCharacterSourceReady());

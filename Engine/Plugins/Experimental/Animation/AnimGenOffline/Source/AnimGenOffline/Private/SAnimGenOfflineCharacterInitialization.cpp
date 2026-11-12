@@ -490,6 +490,10 @@ namespace UE::AnimGenOffline
 			RetargeterValidationTask.Reset();
 			return true;
 		};
+		if (!HasCharacterSourceSelection())
+		{
+			return Finish(ECharacterValidationState::NotApplicable, LOCTEXT("RetargetWaitingForCharacter", "Select a character source to validate retargeting."));
+		}
 		if (!Generator || GenerationPath.IsNull())
 		{
 			return Finish(bHasOverrides ? ECharacterValidationState::Unverified : ECharacterValidationState::NotApplicable,
@@ -959,7 +963,7 @@ namespace UE::AnimGenOffline
 			}
 			TArray<FAssetData> Assets;
 			Registry.GetAssetsByPath(FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath(), Assets, true);
-			Registry.GetAssetsByPath(FName("/Game/AnimGenOffline/CharacterPresets"), Assets, true);
+			Registry.GetAssetsByPath(FAnimGenOfflineCharacterFavoriteStore::GetLegacyProjectFavoritePackagePath(), Assets, true);
 			TArray<FSoftObjectPath> Paths;
 			Paths.Reserve(Assets.Num());
 			for (const FAssetData& Asset : Assets)
@@ -1005,6 +1009,7 @@ namespace UE::AnimGenOffline
 					}
 				}
 			}
+			const bool bHasInitialGenerator = NormalizePoseGeneratorSettings(InitialCharacterSettings).IsValid();
 			TArray<FSoftObjectPath> Paths;
 			Paths.Reserve(4);
 			if (InitialCharacterSettings.Source != EAnimGenOfflineCharacterSource::SkeletalMesh)
@@ -1015,7 +1020,10 @@ namespace UE::AnimGenOffline
 			{
 				Paths.Add(InitialCharacterSettings.SkeletalMeshPath);
 			}
-			Paths.Add(InitialCharacterSettings.PoseGeneratorClass);
+			if (bHasInitialGenerator)
+			{
+				Paths.Add(InitialCharacterSettings.PoseGeneratorClass);
+			}
 			RequiredInitializationPaths = Paths;
 			InitializationStage = EInitializationStage::ApplyCharacter;
 			RequestInitializationAssets(MoveTemp(Paths));

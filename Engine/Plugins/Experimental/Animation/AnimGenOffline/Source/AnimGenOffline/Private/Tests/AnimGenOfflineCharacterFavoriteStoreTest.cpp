@@ -181,7 +181,8 @@ bool FAnimGenOfflineDefaultFavoriteThumbnailTest::RunTest(const FString& Paramet
 	TestEqual(TEXT("The store exposes the plugin thumbnail"), StoredDefault->DefaultThumbnailAssetPath, PluginThumbnail);
 
 	const FAnimGenOfflineCharacterFavorite ProjectThumbnailFavorite = MakeFavorite(TEXT("Plugin.ProjectThumbnail"), TEXT("Rejected Thumbnail"));
-	Registry.RegisterDefaultCharacterFavorite(ProjectThumbnailFavorite, FSoftObjectPath(TEXT("/Game/Thumbnail.Thumbnail")));
+	Registry.RegisterDefaultCharacterFavorite(ProjectThumbnailFavorite,
+		FSoftObjectPath(FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath().ToString() / TEXT("Thumbnail.Thumbnail")));
 	TestTrue(TEXT("Project content cannot become an immutable plugin thumbnail"),
 		Registry.GetDefaultCharacterFavoriteThumbnail(ProjectThumbnailFavorite.FavoriteId).IsNull());
 	return true;
@@ -199,8 +200,8 @@ bool FAnimGenOfflineCharacterFavoriteValidationReasonsTest::RunTest(const FStrin
 	using namespace CharacterFavoriteAssetTests;
 	FAnimGenOfflineCharacterFavoriteEnvironment Environment;
 	FAnimGenOfflineCharacterFavorite Favorite = MakeFavorite(TEXT("Repair"), TEXT("Repairable Character"));
-	Favorite.Settings.ForwardRetargeterPath = FSoftObjectPath(TEXT("/Game/Retarget/RTG_Forward.RTG_Forward"));
-	Favorite.Settings.ReverseRetargeterPath = FSoftObjectPath(TEXT("/Game/Retarget/RTG_Reverse.RTG_Reverse"));
+	Favorite.Settings.ForwardRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Retarget/RTG_Forward.RTG_Forward"));
+	Favorite.Settings.ReverseRetargeterPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Retarget/RTG_Reverse.RTG_Reverse"));
 	Environment.IsAssetAvailable = [](const FSoftObjectPath& AssetPath, bool bSkeletalMesh)
 		{
 			return false;
@@ -675,7 +676,7 @@ bool FAnimGenOfflineCharacterFavoriteRegistryPartialLoadTest::RunTest(const FStr
 	const TArray<FString> DiscoveryPaths =
 	{
 		FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath().ToString(),
-		TEXT("/Game/AnimGenOffline/CharacterPresets")
+		FAnimGenOfflineCharacterFavoriteStore::GetLegacyProjectFavoritePackagePath().ToString()
 	};
 	FAssetRegistryModule::GetRegistry().ScanPathsSynchronous(DiscoveryPaths, true);
 	TestTrue(TEXT("The baseline favorite store loads"), Store.Load(LoadError));
@@ -696,7 +697,7 @@ bool FAnimGenOfflineCharacterFavoriteRegistryPartialLoadTest::RunTest(const FStr
 	{
 		const FString FavoriteName = FString::Printf(TEXT("Favorite%d"), FavoriteIndex);
 		const FString FavoritePackageRoot = FavoriteIndex == 9
-			? FString(TEXT("/Game/AnimGenOffline/CharacterPresets")) / TestId
+			? FAnimGenOfflineCharacterFavoriteStore::GetLegacyProjectFavoritePackagePath().ToString() / TestId
 			: PackageRoot;
 		Assets.Add(MakeFavoriteAsset(FavoritePackageRoot / FavoriteName,
 			MakeFavorite(*(TestId + FavoriteName), FavoriteIndex == 4 ? TEXT("") : *FavoriteName)));
@@ -738,11 +739,13 @@ namespace UE::AnimGenOffline
 	bool FAnimGenOfflineCharacterFavoriteThumbnailUndoTest::RunTest(const FString& Parameters)
 	{
 		using namespace CharacterFavoriteAssetTests;
+		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /AnimGenOffline/Tests/Characters/ThumbnailUndoMesh.ThumbnailUndoMesh'"),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 		const FString AssetName = TEXT("ThumbnailUndo_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset> Asset = MakeFavoriteAsset(
 			FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath().ToString() / AssetName,
 			MakeFavorite(*AssetName, *AssetName));
-		Asset->Favorite.Settings.SkeletalMeshPath = FSoftObjectPath(TEXT("/Game/Characters/ThumbnailUndoMesh.ThumbnailUndoMesh"));
+		Asset->Favorite.Settings.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Tests/Characters/ThumbnailUndoMesh.ThumbnailUndoMesh"));
 		Asset->Favorite.Settings.ControlRigAssetPath.Reset();
 		FAssetRegistryModule::AssetCreated(Asset.Get());
 		ON_SCOPE_EXIT

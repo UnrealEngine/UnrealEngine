@@ -34,4 +34,6 @@ namespace UE::AnimGenOffline
 	bool CanStartFavoriteThumbnailLoad();
 	// Cancels and joins all workers before engine objects or this module can be torn down.
 	void ShutdownFavoriteThumbnailLoader();
+	// Accepts new loads again after a shutdown that did not end the editor session.
+	void RestartFavoriteThumbnailLoader();
 }

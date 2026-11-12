@@ -443,6 +443,7 @@ namespace UE::AnimGenOffline
 								SAssignNew(ListView, SListView<TSharedPtr<FAnimGenOfflineGeneratorPickerItem>>)
 								.ListItemsSource(&Items)
 								.SelectionMode(ESelectionMode::Single)
+								.ClearSelectionOnClick(false)
 								.OnGenerateRow(this, &SAnimGenOfflineAddCharacterDialog::OnGenerateRow)
 								.OnSelectionChanged(this, &SAnimGenOfflineAddCharacterDialog::OnSelectionChanged)
 								.OnMouseButtonDoubleClick(this, &SAnimGenOfflineAddCharacterDialog::OnItemDoubleClicked)
@@ -1377,21 +1378,51 @@ namespace UE::AnimGenOffline
 		OnOkClicked();
 	}
 
+	TSharedPtr<FAnimGenOfflineGeneratorPickerItem> SAnimGenOfflineAddCharacterDialog::NormalizePoseGeneratorSettings(FAnimGenOfflineCharacterSettings& Settings) const
+	{
+		TSharedPtr<FAnimGenOfflineGeneratorPickerItem> GeneratorSelection;
+		for (const TSharedPtr<FAnimGenOfflineGeneratorPickerItem>& GeneratorItem : Items)
+		{
+			if (!GeneratorItem.IsValid() || !GeneratorItem->GeneratorClass.IsValid())
+			{
+				continue;
+			}
+			if (FSoftClassPath(GeneratorItem->GeneratorClass.Get()) == Settings.PoseGeneratorClass)
+			{
+				GeneratorSelection = GeneratorItem;
+				break;
+			}
+			if (!GeneratorSelection.IsValid() || GeneratorItem->Priority > GeneratorSelection->Priority)
+			{
+				GeneratorSelection = GeneratorItem;
+			}
+		}
+		if (!GeneratorSelection)
+		{
+			return nullptr;
+		}
+		const FSoftClassPath SelectedGeneratorPath(GeneratorSelection->GeneratorClass.Get());
+		if (Settings.PoseGeneratorClass != SelectedGeneratorPath)
+		{
+			Settings.ForwardRetargeterPath.Reset();
+			Settings.ReverseRetargeterPath.Reset();
+		}
+		Settings.PoseGeneratorClass = SelectedGeneratorPath;
+		return GeneratorSelection;
+	}
+
 	void SAnimGenOfflineAddCharacterDialog::ApplyCharacterSettings(const FAnimGenOfflineCharacterSettings& SavedSettings)
 	{
 		FAnimGenOfflineCharacterSettings Settings = SavedSettings;
 		{
 			TGuardValue<bool> ApplyingGuard(bApplyingCharacterSettings, true);
+			const TSharedPtr<FAnimGenOfflineGeneratorPickerItem> GeneratorSelection = NormalizePoseGeneratorSettings(Settings);
 			SelectedClass.Reset();
 			ListView->ClearSelection();
-			for (const TSharedPtr<FAnimGenOfflineGeneratorPickerItem>& GeneratorItem : Items)
+			if (GeneratorSelection.IsValid())
 			{
-				if (FSoftClassPath(GeneratorItem->GeneratorClass.Get()) == Settings.PoseGeneratorClass)
-				{
-					ListView->SetSelection(GeneratorItem, ESelectInfo::Direct);
-					ListView->RequestScrollIntoView(GeneratorItem);
-					break;
-				}
+				ListView->SetSelection(GeneratorSelection, ESelectInfo::Direct);
+				ListView->RequestScrollIntoView(GeneratorSelection);
 			}
 			Options.Source = Settings.Source;
 			Options.ActorClassPath = Settings.ActorClassPath;
@@ -2137,6 +2168,7 @@ namespace UE::AnimGenOffline
 	void SAnimGenOfflineAddCharacterDialog::BuildItems()
 	{
 		Items.Reset();
+		const FAnimGenOfflineRegistry& Registry = GetCharacterFavoriteRegistry();
 
 		// The concrete generator list is tiny, so a small fixed reserve avoids reallocations.
 		Items.Reserve(16);
@@ -2148,7 +2180,8 @@ namespace UE::AnimGenOffline
 			{
 				continue;
 			}
-			if (CandidateClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Hidden | CLASS_Deprecated | CLASS_NewerVersionExists))
+			if (CandidateClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Hidden | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+				!Registry.HasPoseGeneratorFactory(CandidateClass))
 			{
 				continue;
 			}
@@ -2192,6 +2225,16 @@ namespace UE::AnimGenOffline
 
 	void SAnimGenOfflineAddCharacterDialog::OnSelectionChanged(TSharedPtr<FAnimGenOfflineGeneratorPickerItem> Item, ESelectInfo::Type SelectInfo)
 	{
+		if (!Item.IsValid() && !bApplyingCharacterSettings && !Items.IsEmpty() && ListView.IsValid())
+		{
+			const TSharedPtr<FAnimGenOfflineGeneratorPickerItem>* PreviousSelection = Items.FindByPredicate(
+				[this](const TSharedPtr<FAnimGenOfflineGeneratorPickerItem>& Candidate)
+				{
+					return Candidate.IsValid() && Candidate->GeneratorClass == SelectedClass;
+				});
+			ListView->SetSelection(PreviousSelection ? *PreviousSelection : Items[0], ESelectInfo::Direct);
+			return;
+		}
 		SelectedClass = Item.IsValid() ? Item->GeneratorClass : nullptr;
 		if (bApplyingCharacterSettings)
 		{
@@ -2326,9 +2369,7 @@ namespace UE::AnimGenOffline
 		{
 			return false;
 		}
-		return Options.Source == EAnimGenOfflineCharacterSource::SkeletalMesh
-			? !Options.SkeletalMeshPath.IsNull()
-			: !Options.ActorClassPath.IsNull();
+		return HasCharacterSourceSelection();
 	}
 
 	FReply SAnimGenOfflineAddCharacterDialog::OnOkClicked()
@@ -2447,16 +2488,22 @@ namespace UE::AnimGenOffline
 
 	TSubclassOf<UAnimGenOfflinePoseGenerator> SAnimGenOfflineAddCharacterDialog::GetSelectedClass() const
 	{
-		UClass* RawClass = SelectedClass.Get();
-		if (!RawClass)
-		{
-			RawClass = ConfiguredGeneratorClass.ResolveClass();
-		}
-		if (!RawClass || !RawClass->IsChildOf(UAnimGenOfflinePoseGenerator::StaticClass()))
+		if (Items.IsEmpty())
 		{
 			return nullptr;
 		}
-		return TSubclassOf<UAnimGenOfflinePoseGenerator>(RawClass);
+		UClass* GeneratorClass = SelectedClass.Get();
+		if (!GeneratorClass || GeneratorClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+		{
+			GeneratorClass = ConfiguredGeneratorClass.ResolveClass();
+		}
+		if (!GeneratorClass || !GeneratorClass->IsChildOf(UAnimGenOfflinePoseGenerator::StaticClass()) ||
+			GeneratorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists) ||
+			!GetCharacterFavoriteRegistry().HasPoseGeneratorFactory(GeneratorClass))
+		{
+			return nullptr;
+		}
+		return TSubclassOf<UAnimGenOfflinePoseGenerator>(GeneratorClass);
 	}
 
 	bool FAnimGenOfflineAddCharacterOptions::IsValid() const

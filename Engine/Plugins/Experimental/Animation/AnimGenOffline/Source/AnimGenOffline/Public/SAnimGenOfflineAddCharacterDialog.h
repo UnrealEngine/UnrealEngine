@@ -148,7 +148,9 @@ namespace UE::AnimGenOffline
 
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
+		friend class FAnimGenOfflinePluginDefaultFavoriteUpdateTest;
 		friend class FAnimGenOfflineCharacterFavoriteDialogTest;
+		friend class FAnimGenOfflinePoseGeneratorSelectionTest;
 		friend class FAnimGenOfflineAsyncCharacterDialogTest;
 		friend class FAnimGenOfflineCharacterRefreshIsolationTest;
 		friend class FAnimGenOfflineAsyncBlueprintDialogTest;
@@ -162,6 +164,7 @@ namespace UE::AnimGenOffline
 		friend class FAnimGenOfflineImmediateFavoriteRequestTest;
 		friend class FAnimGenOfflineAddCharacterWindowPlacementTest;
 		friend class FAnimGenOfflineCharacterFavoriteThumbnailRefreshTest;
+		friend class FAnimGenOfflineFavoriteThumbnailProgressTest;
 		friend class FAnimGenOfflineAssembledSourceIntentTest;
 		friend class FAnimGenOfflineSelectedActorTickAdoptionTest;
 		friend class FAnimGenOfflineMissingPresetTargetTest;
@@ -352,6 +355,7 @@ namespace UE::AnimGenOffline
 		bool bRetargetersValidated = false;
 		TSharedRef<SWidget> MakeFavoritePanel();
 		FAnimGenOfflineCharacterSettings CaptureCharacterSettings() const;
+		TSharedPtr<FAnimGenOfflineGeneratorPickerItem> NormalizePoseGeneratorSettings(FAnimGenOfflineCharacterSettings& Settings) const;
 		void ApplyCharacterSettings(const FAnimGenOfflineCharacterSettings& Settings);
 		bool CanUpdateFavorite() const;
 		FReply OnUpdateFavoriteClicked();
@@ -423,6 +427,7 @@ namespace UE::AnimGenOffline
 		void ApplyPreparedCharacterSource();
 		void RefreshCharacterMeshChoices();
 		EActiveTimerReturnType PollCharacterPreparation(double CurrentTime, float DeltaTime);
+		bool HasCharacterSourceSelection() const;
 		bool IsCharacterSourceReady() const;
 		bool HasMissingAnimationTarget() const;
 		AActor* GetPreparedCharacterActor() const;

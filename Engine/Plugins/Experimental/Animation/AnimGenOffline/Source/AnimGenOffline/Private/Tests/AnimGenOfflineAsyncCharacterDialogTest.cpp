@@ -457,6 +457,27 @@ namespace UE::AnimGenOffline
 			.AsyncInitialize(true)
 			.FavoriteUsageStore(MakeShared<FAnimGenOfflineCharacterFavoriteUsageStore>(UsageFilename));
 		FObjectReader Reader(UserState, OriginalUserState);
+		// Installed generator plugins must not add retargeter validation to the procedural fixtures.
+		const auto IsolateFromInstalledGenerators = [this](SAnimGenOfflineAddCharacterDialog& TargetDialog)
+		{
+			if (!TargetDialog.ListView)
+			{
+				AddError(TEXT("Refresh isolation requires a generator list."));
+				return false;
+			}
+			TargetDialog.Items.Reset();
+			{
+				TGuardValue<bool> ApplyingGuard(TargetDialog.bApplyingCharacterSettings, true);
+				TargetDialog.ListView->ClearSelection();
+			}
+			TargetDialog.SelectedClass.Reset();
+			TargetDialog.ConfiguredGeneratorClass.Reset();
+			return true;
+		};
+		if (!IsolateFromInstalledGenerators(*Dialog))
+		{
+			return false;
+		}
 		FSlateApplication::Get().AddWindow(Dialog);
 		Dialog->StartInitialization();
 		Observation->StartTime = FPlatformTime::Seconds();
@@ -485,7 +506,7 @@ namespace UE::AnimGenOffline
 				CurrentObservation->bConfigurationDimmed |= !bConfigurationEnabled;
 				CurrentObservation->bCardsRebuilt |= CurrentDialog->FavoriteTileView->WidgetFromItem(CurrentObservation->OriginalItems[0]) != CurrentObservation->OriginalRow;
 			});
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dialog, Observation, Settings]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dialog, Observation, Settings, IsolateFromInstalledGenerators]()
 		{
 			const double CurrentTime = FPlatformTime::Seconds();
 			if (CurrentTime - Observation->StartTime >= 30.0)
@@ -671,6 +692,12 @@ namespace UE::AnimGenOffline
 			DefaultMainBody->SetSkeletalMeshAsset(Observation->Mesh.Get());
 			const TSharedRef<SAnimGenOfflineAddCharacterDialog> SearchDialog = SNew(SAnimGenOfflineAddCharacterDialog)
 				.AsyncInitialize(true).FavoriteUsageStore(Dialog->FavoriteUsageStore);
+			if (!IsolateFromInstalledGenerators(*SearchDialog))
+			{
+				Dialog->CancelInitialization();
+				Dialog->RequestDestroyWindow();
+				return true;
+			}
 			SearchDialog->FavoriteStore = Dialog->FavoriteStore;
 			SearchDialog->BuildFavoriteEnvironment();
 			SearchDialog->InitializationStage = SAnimGenOfflineAddCharacterDialog::EInitializationStage::LoadCharacter;
@@ -766,6 +793,10 @@ namespace UE::AnimGenOffline
 				const TSharedRef<SAnimGenOfflineAddCharacterDialog> BootstrapDialog = SNew(SAnimGenOfflineAddCharacterDialog)
 					.AsyncInitialize(true)
 					.FavoriteUsageStore(Dialog->FavoriteUsageStore);
+				if (!IsolateFromInstalledGenerators(*BootstrapDialog))
+				{
+					break;
+				}
 				BootstrapDialog->InitializationStage = StageIndex == 0 ?
 					SAnimGenOfflineAddCharacterDialog::EInitializationStage::DiscoverFavorites : SAnimGenOfflineAddCharacterDialog::EInitializationStage::BuildFavorites;
 				BootstrapDialog->RememberedCharacterSettings = FAnimGenOfflineCharacterSettings();

@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AnimGenOfflineModule.h"
+#include "AnimGenOfflineFavoriteThumbnailLoader.h"
 #include "AnimGenOfflineGeneratorSection.h"
 #include "AnimGenOfflineGeneratorTrack.h"
 #include "Tests/AnimGenOfflineTestFixtures.h"
@@ -122,6 +123,7 @@ namespace UE::AnimGenOffline
 		ON_SCOPE_EXIT
 		{
 			Module.UnregisterTransactionListener();
+			RestartFavoriteThumbnailLoader();
 		};
 
 		Module.RegisterTransactionListener();
@@ -129,6 +131,7 @@ namespace UE::AnimGenOffline
 			Transactor->OnBeforeRedoUndo().IsBoundToObject(&Module));
 
 		Module.HandleEnginePreExit();
+		TestFalse(TEXT("Pre-exit stops new favorite thumbnail loads"), CanStartFavoriteThumbnailLoad());
 		TestFalse(TEXT("Pre-exit removes the listener before the buffer is destroyed"),
 			Transactor->OnBeforeRedoUndo().IsBoundToObject(&Module));
 		TestFalse(TEXT("Pre-exit clears the delegate handle"), Module.BeforeRedoUndoHandle.IsValid());
@@ -145,6 +148,9 @@ namespace UE::AnimGenOffline
 		Module.UnregisterTransactionListener();
 		TestFalse(TEXT("Module cleanup removes the listener without pre-exit"),
 			Transactor->OnBeforeRedoUndo().IsBoundToObject(&Module));
+
+		RestartFavoriteThumbnailLoader();
+		TestTrue(TEXT("The favorite thumbnail loader accepts loads again after a restart"), CanStartFavoriteThumbnailLoad());
 		return true;
 	}
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineMasterDrawingSwitchTest,

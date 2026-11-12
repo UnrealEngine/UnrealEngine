@@ -280,4 +280,10 @@ namespace UE::AnimGenOffline
 		FavoriteThumbnailLoader::Tasks.Reset();
 		FavoriteThumbnailLoader::ExternalCacheIndexes.Reset();
 	}
+
+	void RestartFavoriteThumbnailLoader()
+	{
+		check(IsInGameThread());
+		FavoriteThumbnailLoader::bShuttingDown = false;
+	}
 }
