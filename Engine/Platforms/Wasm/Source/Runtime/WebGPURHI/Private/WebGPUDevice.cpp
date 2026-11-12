@@ -1031,13 +1031,53 @@ namespace
 			(unsigned long long)(GWebGPU.Limits.maxBufferSize / (1024 * 1024)), BufferCapMB, bDesktopTier ? TEXT("") : TEXT("; mobile tier cap 192 MB"));
 	}
 
+	/**
+	 * The dynamic uniform buffers per pipeline layout the RHI asks the device for, from the adapter's count; the first half
+	 * of it per stage take dynamic offsets (GWebGPU.DynamicUniformsPerStage). The outcomes, which the asserts below check:
+	 * an adapter that offers 10 or more gets 10, so 5 per stage (Chrome 10, WebKit 65535, Firefox 15 on Vulkan); one that
+	 * offers 8 or 9 keeps its own, so 4 per stage (Firefox 8 on D3D12 and Metal). Which uniform bindings take dynamic
+	 * offsets is part of each layout's signature and so of every pipeline key, and a device that took 12 or more (6 or
+	 * more per stage) made other layouts than a prewarm list recorded on Chrome (5 per stage) names in every stage of more
+	 * than 5 uniform bindings, so it never met those pipelines (UE-413628); one that offers 8 or 9 still differs from those
+	 * lists in every stage of 5 or more. WebGPU's default 8 is the floor, also for an adapter that reports the limit as
+	 * undefined (not an undefined request and an unbounded per-stage count) or as 0 (on the web a limit the browser does
+	 * not report reaches C++ as 0); every adapter offers at least that. bAdapterCount (-WebGPUAdapterDynamicUniforms, the A/B
+	 * arm and the rollback) asks for the adapter's whole count, so its half per stage: a list recorded on Chrome then differs
+	 * from such a device's draws wherever that half is not 5 (in every stage of more than 5 uniform bindings where the
+	 * adapter offers 12 or more, of 5 or more where it offers 8 or 9, and nowhere where it offers 10 or 11), and the replay
+	 * skips those lines (WebGPUPipelines.cpp StaleRecordedLayout, counted in the prewarm summary). The request never asks
+	 * for more than the adapter offers (requestDevice rejects that).
+	 */
+	constexpr uint32 DynamicUniformBuffersToRequest(uint32 AdapterCount, bool bAdapterCount)
+	{
+		const uint32 Offered = AdapterCount != WGPU_LIMIT_U32_UNDEFINED && AdapterCount > 8u ? AdapterCount : 8u;
+		return bAdapterCount || Offered < 10u ? Offered : 10u;
+	}
+	// The outcomes in DynamicUniformBuffersToRequest's doc, per stage (half the layout's count), checked wherever this compiles
+	static_assert(DynamicUniformBuffersToRequest(8u, false) / 2 == 4 && DynamicUniformBuffersToRequest(9u, false) / 2 == 4
+		&& DynamicUniformBuffersToRequest(10u, false) / 2 == 5 && DynamicUniformBuffersToRequest(15u, false) / 2 == 5
+		&& DynamicUniformBuffersToRequest(65535u, false) / 2 == 5
+		&& DynamicUniformBuffersToRequest(WGPU_LIMIT_U32_UNDEFINED, false) / 2 == 4 && DynamicUniformBuffersToRequest(0u, false) / 2 == 4,
+		"dynamic uniform offsets per stage: 4 where the adapter offers 8 or 9, 5 where it offers 10 or more");
+	static_assert(DynamicUniformBuffersToRequest(8u, true) / 2 == 4 && DynamicUniformBuffersToRequest(10u, true) / 2 == 5
+		&& DynamicUniformBuffersToRequest(15u, true) / 2 == 7 && DynamicUniformBuffersToRequest(65535u, true) / 2 == 32767,
+		"dynamic uniform offsets per stage under -WebGPUAdapterDynamicUniforms: the adapter's half");
+
 #if PLATFORM_WASM
 	/**
 	 * The device the page created while the game downloaded (Build/Template/wasm-prewarm.js leaves it in
 	 * Module.preinitializedWebGPUDevice), so the browser's GPU process can start on the device and the game's shaders before
-	 * the engine runs. Taken only when it has every feature and limit the RHI asks for on this adapter (Features, Required),
-	 * so the renderer gets the same device either way; otherwise each gap is logged, the page is told, and the RHI requests
-	 * its own device. -WebGPUNoPageDevice leaves it unused.
+	 * the engine runs. The contract between the two: the page asks for at least every feature and limit the RHI asks for on
+	 * that adapter, and the RHI takes the page's device when it has every one of them (Features, Required), so the renderer
+	 * gets what it asks for either way. A granted limit may exceed the request where the RHI never uses the value it reads
+	 * back from the device it gets (GWebGPU.Limits), or reads back a value the adapter has anyway (a page that has not picked its tier asks
+	 * for the desktop tier's limits too). maxDynamicUniformBuffersPerPipelineLayout is the first kind: the page asks for the
+	 * adapter's whole count (at least 8) on purpose, since the RHI asks for at most 10 by default and for the adapter's count
+	 * under -WebGPUAdapterDynamicUniforms (DynamicUniformBuffersToRequest), so both take its device; its per-stage count
+	 * comes from Required. The storage buffers per stage are read back where a test option lowers the request, so
+	 * -WebGPUMaxStorageBuffersPerStage leaves the page's device (the adapter's limit) unused. It is declined too under -WebGPUNoPageDevice,
+	 * when it cannot be imported and when its limits cannot be read. Each reason is logged, the page is told, and the RHI
+	 * requests its own device.
 	 */
 	WGPUDevice TakePageDevice(const TArray<WGPUFeatureName>& Features, const WGPULimits& Required)
 	{
@@ -1416,12 +1456,14 @@ void FWebGPUDynamicRHI::Init()
 			}
 			// (with the CSM shader branch the mobile base pass's pixel shader binds a fifth uniform buffer, its
 			// loose parameters, ring-backed per draw; past the 4 dynamic offsets of a stage it took a fixed offset, so every
-			// base-pass draw made a new bind group: 9-10 to 72-73 a frame, executor +1.0-1.65 ms). Chrome offers 10, Firefox 15
-			// Every limit above is the adapter's own value, so the request never asks for more than the adapter offers (requestDevice
-			// rejects that); this one too, with WebGPU's default 8 as its floor. An adapter that reports the limit as undefined gets
-			// the default 8, not an undefined request and an unbounded per-stage count
-			const uint32 AdapterDynamicUniforms = AdapterLimits.maxDynamicUniformBuffersPerPipelineLayout;
-			Required.maxDynamicUniformBuffersPerPipelineLayout = AdapterDynamicUniforms != WGPU_LIMIT_U32_UNDEFINED && AdapterDynamicUniforms > 8u ? AdapterDynamicUniforms : 8u;
+			// base-pass draw made a new bind group: 9-10 to 72-73 a frame, executor +1.0-1.65 ms). The limits above are the
+			// adapter's own values, but for the storage buffers -WebGPUMaxStorageBuffersPerStage lowers; this one is capped at 10
+			// on every device unless -WebGPUAdapterDynamicUniforms asks for the adapter's own (DynamicUniformBuffersToRequest
+			// says why). The per-stage count comes from this request, not from the device granted, so a page-made device that
+			// grants the adapter's whole count (TakePageDevice: it has at least this) gets this request's per-stage count too:
+			// 5, 4 where the adapter offers 8 or 9, the adapter's half under the argument
+			static const bool bAdapterDynamicUniforms = FParse::Param(FCommandLine::Get(), TEXT("WebGPUAdapterDynamicUniforms"));
+			Required.maxDynamicUniformBuffersPerPipelineLayout = DynamicUniformBuffersToRequest(AdapterLimits.maxDynamicUniformBuffersPerPipelineLayout, bAdapterDynamicUniforms);
 			GWebGPU.DynamicUniformsPerStage = int32(Required.maxDynamicUniformBuffersPerPipelineLayout / 2);
 			{
 				// The adapter as the engine sees it, once on the console in every configuration (LocalPrint: Shipping's page console
@@ -1444,12 +1486,13 @@ void FWebGPUDynamicRHI::Init()
 					(wgpuAdapterHasFeature(Adapter, Feature.Feature) ? Has : Lacks) += FString::Printf(TEXT(" %s"), Feature.Name);
 				}
 				const WGPULimits& L = AdapterLimits;
-				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU limits adapter \"%s\" (%s %s): invocations %u (%u %u %u), workgroup storage %u, per stage %u storage buffers %u sampled %u samplers %u uniform %u storage textures, inter-stage %u, vertex attributes %u, color bytes per sample %u, storage binding %llu, buffer %llu, 2D %u; has%s; lacks%s\n"),
+				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU limits adapter \"%s\" (%s %s): invocations %u (%u %u %u), workgroup storage %u, per stage %u storage buffers %u sampled %u samplers %u uniform %u storage textures, inter-stage %u, vertex attributes %u, color bytes per sample %u, storage binding %llu, buffer %llu, 2D %u, dynamic uniforms %u (%d per stage used); has%s; lacks%s\n"),
 					*Description, *Vendor, *Architecture, L.maxComputeInvocationsPerWorkgroup, L.maxComputeWorkgroupSizeX, L.maxComputeWorkgroupSizeY,
 					L.maxComputeWorkgroupSizeZ, L.maxComputeWorkgroupStorageSize, L.maxStorageBuffersPerShaderStage, L.maxSampledTexturesPerShaderStage,
 					L.maxSamplersPerShaderStage, L.maxUniformBuffersPerShaderStage, L.maxStorageTexturesPerShaderStage, L.maxInterStageShaderVariables,
 					L.maxVertexAttributes, L.maxColorAttachmentBytesPerSample, (unsigned long long)L.maxStorageBufferBindingSize,
-					(unsigned long long)L.maxBufferSize, L.maxTextureDimension2D, Has.IsEmpty() ? TEXT(" none") : *Has, Lacks.IsEmpty() ? TEXT(" none") : *Lacks));
+					(unsigned long long)L.maxBufferSize, L.maxTextureDimension2D, L.maxDynamicUniformBuffersPerPipelineLayout, WebGPUDynamicUniformsPerStageInUse(),
+					Has.IsEmpty() ? TEXT(" none") : *Has, Lacks.IsEmpty() ? TEXT(" none") : *Lacks));
 				// What the mobile tier's engine shaders use: on an adapter below one of these, those pipelines fail validation (and are
 				// skipped). Named here, once, so a device's missing passes can be traced to the limit
 				FString Short;
@@ -1541,7 +1584,7 @@ void FWebGPUDynamicRHI::Init()
 				WebGPURequestEnter(-1);
 			};
 #if PLATFORM_WASM
-			// The device the page made during the download, when it is the device this request would make
+			// The device the page made during the download, unless TakePageDevice declines it (its doc says when)
 			if (WGPUDevice PageDevice = TakePageDevice(Features, Required))
 			{
 				GWebGPU.Device = PageDevice;
