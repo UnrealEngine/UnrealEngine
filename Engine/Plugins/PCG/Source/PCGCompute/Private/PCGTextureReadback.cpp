@@ -182,7 +182,7 @@ void FPCGTextureReadbackInterface::Dispatch_RenderThread(FRHICommandListImmediat
 		{
 			// NOTE: Lock() returns the row pitch in pixels as ReadbackWidth, which may be larger than the source texture width due to GPU alignment (e.g. D3D12 256-byte row pitch).
 			// Call sites must capture SourceDimensions and use ReadbackWidth only as a row stride when unpacking the buffer.
-			// See PCGTextureData and PCGSaveTextureToAsset for examples.
+			// See PCGTextureData and PCGTextureHelpers for examples.
 			int32 ReadbackWidth = 0, ReadbackHeight = 0;
 			void* OutBuffer = GPUTextureReadBackPtr->Lock(ReadbackWidth, &ReadbackHeight);
 

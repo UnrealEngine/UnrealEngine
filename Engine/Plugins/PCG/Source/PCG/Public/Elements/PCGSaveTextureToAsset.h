@@ -6,11 +6,10 @@
 #include "PCGAssetExporterUtils.h"
 #include "PCGContext.h"
 #include "PCGSettings.h"
-#include "PixelFormat.h"
+#include "Helpers/PCGTextureHelpers.h"
 
 #include "PCGSaveTextureToAsset.generated.h"
 
-class UPCGTexture2DSingleBaseData;
 class UTexture2D;
 
 /** Save the input texture to a UTexture2D asset. Output format is auto-detected from the input texture (BGRA8, RGBA16F, or RGBA32F). Outputs a soft object path attribute for the saved texture. Editor only. */
@@ -48,22 +47,13 @@ public:
 
 struct FPCGSaveTextureToAssetContext : public FPCGAssetExportContext
 {
-public:
-	virtual ~FPCGSaveTextureToAssetContext();
-
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
 public:
-	TObjectPtr<const UPCGTexture2DSingleBaseData> InputTextureData = nullptr;
+	/** Readback of the input texture (a batch of one). */
+	PCGTextureHelpers::FReadbackBatch Readback;
 	TObjectPtr<UTexture2D> ExportedTexture = nullptr;
-	uint8* RawReadbackData = nullptr;
-	int32 ReadbackWidth = INDEX_NONE;
-	int32 ReadbackHeight = INDEX_NONE;
-	bool bUpdatedReadbackTextureResource = false;
-	EPixelFormat ReadbackFormat = PF_B8G8R8A8;
-	bool bReadbackDispatched = false;
-	bool bReadbackComplete = false;
 };
 
 class FPCGSaveTextureToAssetElement : public IPCGElementWithCustomContext<FPCGSaveTextureToAssetContext>
@@ -78,5 +68,4 @@ protected:
 	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 	static bool ExecuteExportInternal(FPCGContext* InContext);
-	static bool ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext);
 };
