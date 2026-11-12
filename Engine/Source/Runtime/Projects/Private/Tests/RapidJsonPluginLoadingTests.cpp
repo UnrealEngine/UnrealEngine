@@ -6,6 +6,8 @@
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonSerializer.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "Dom/JsonObject.h"
+#include "ModuleDescriptor.h"
 #include "RapidJsonPluginLoading.h"
 #include "PluginDescriptor.h"
 #include "ProjectDescriptor.h"
@@ -493,6 +495,37 @@ TEST_CASE_NAMED(FProjectsLoadingRapidJsonPluginLoadingCaseInsensitiveKeys, "Syst
 	REQUIRE(AAA == 1);
 	REQUIRE(BBB == 2);
 	REQUIRE(CCC == 3);
+}
+
+TEST_CASE_NAMED(FProjectsWritingModuleDescriptorTargetListsTests, "System::Engine::Projects::Writing::ModuleDescriptor::TargetLists", "[ApplicationContextMask][EngineFilter]")
+{
+	// Each list holds different values so a list written from the wrong field is caught.
+	FModuleDescriptor Module(FName("AAA"), EHostType::Editor);
+	Module.ProgramAllowList = { TEXT("ProgramAllowed") };
+	Module.ProgramDenyList = { TEXT("ProgramDenied") };
+	Module.GameTargetAllowList = { TEXT("GameTargetAllowed") };
+	Module.GameTargetDenyList = { TEXT("GameTargetDeniedA"), TEXT("GameTargetDeniedB") };
+
+	FJsonObject JsonObject;
+	Module.UpdateJson(JsonObject);
+
+	TArray<FString> ProgramAllowList;
+	TArray<FString> ProgramDenyList;
+	TArray<FString> GameTargetAllowList;
+	TArray<FString> GameTargetDenyList;
+	REQUIRE(JsonObject.TryGetStringArrayField(TEXT("ProgramAllowList"), ProgramAllowList));
+	REQUIRE(JsonObject.TryGetStringArrayField(TEXT("ProgramDenyList"), ProgramDenyList));
+	REQUIRE(JsonObject.TryGetStringArrayField(TEXT("GameTargetAllowList"), GameTargetAllowList));
+	REQUIRE(JsonObject.TryGetStringArrayField(TEXT("GameTargetDenyList"), GameTargetDenyList));
+	REQUIRE(ProgramAllowList == Module.ProgramAllowList);
+	REQUIRE(ProgramDenyList == Module.ProgramDenyList);
+	REQUIRE(GameTargetAllowList == Module.GameTargetAllowList);
+	REQUIRE(GameTargetDenyList == Module.GameTargetDenyList);
+
+	FModuleDescriptor ReadBack;
+	REQUIRE(ReadBack.Read(JsonObject));
+	REQUIRE(ReadBack.GameTargetAllowList == Module.GameTargetAllowList);
+	REQUIRE(ReadBack.GameTargetDenyList == Module.GameTargetDenyList);
 }
 
 #endif // WITH_TESTS

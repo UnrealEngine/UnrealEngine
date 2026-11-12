@@ -444,9 +444,9 @@ void FModuleDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	if (GameTargetAllowList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> GameTargetAllowListValues;
-		for (const FString& Program : ProgramAllowList)
+		for (const FString& GameTarget : GameTargetAllowList)
 		{
-			GameTargetAllowListValues.Add(MakeShareable(new FJsonValueString(Program)));
+			GameTargetAllowListValues.Add(MakeShareable(new FJsonValueString(GameTarget)));
 		}
 		JsonObject.SetArrayField(TEXT("GameTargetAllowList"), GameTargetAllowListValues);
 	}
@@ -458,9 +458,9 @@ void FModuleDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	if (GameTargetDenyList.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> GameTargetDenyListValues;
-		for (const FString& Program : ProgramDenyList)
+		for (const FString& GameTarget : GameTargetDenyList)
 		{
-			GameTargetDenyListValues.Add(MakeShareable(new FJsonValueString(Program)));
+			GameTargetDenyListValues.Add(MakeShareable(new FJsonValueString(GameTarget)));
 		}
 		JsonObject.SetArrayField(TEXT("GameTargetDenyList"), GameTargetDenyListValues);
 	}
