@@ -1377,6 +1377,14 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnOpenSettings(const FOpenSettingsRequest& Request)
+	{
+		if (HostServices.OpenSettings)
+		{
+			HostServices.OpenSettings(Request);
+		}
+	}
+
 	bool FWebApplication::SupportsAgentSelection() const
 	{
 		return OnAgentSelectHandle.IsSet();
@@ -1670,7 +1678,9 @@ namespace UE::AIAssistant
 		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
 			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet())
 			&& (!HostServices.GetAssetInfo || OnAssetInfoRequestHandle.IsSet())
-			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents || OnAgentSelectHandle.IsSet()))
+			&& (!HostServices.SelectAgent || !HostServices.GetAvailableAgents
+				|| OnAgentSelectHandle.IsSet())
+			&& (!HostServices.OpenSettings || OnOpenSettingsHandle.IsSet()))
 		{
 			return;
 		}
@@ -1966,6 +1976,51 @@ namespace UE::AIAssistant
 							This->UpdateAvailableAgents();
 						});
 				}
+
+				if (This->HostServices.OpenSettings && !This->OnOpenSettingsHandle.IsSet())
+				{
+					// A reset while the registration is pending replaces the page, so the old
+					// page's answer must not take the handle the new page's registration needs.
+					uint32 RegisteredPageStateGeneration = 0;
+					{
+						UE::TUniqueLock StateLock(This->StateMutex);
+						RegisteredPageStateGeneration = This->PageStateGeneration;
+					}
+					WebApi.RegisterOnOpenSettings(
+						[WeakThis](FOpenSettingsRequest Request)
+						{
+							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+							{
+								This->OnOpenSettings(Request);
+							}
+						}).Next([WeakThis, RegisteredPageStateGeneration](
+							TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+						{
+							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+							{
+								UE::TUniqueLock StateLock(This->StateMutex);
+								if (This->PageStateGeneration != RegisteredPageStateGeneration)
+								{
+									return;
+								}
+							}
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(
+									LogAIAssistant, Warning,
+									"registerOnOpenSettings unavailable; "
+									"the page cannot open settings: %ls",
+									*HandleOrError.GetError());
+								return;
+							}
+							This->OnOpenSettingsHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
 			});
 	}
 
@@ -2152,6 +2207,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnAgentSelect(*OnAgentSelectHandle);
 			}
+			if (OnOpenSettingsHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnOpenSettings(*OnOpenSettingsHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -2164,6 +2223,7 @@ namespace UE::AIAssistant
 		OnFileOpenHandle.Reset();
 		OnAssetInfoRequestHandle.Reset();
 		OnAgentSelectHandle.Reset();
+		OnOpenSettingsHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()

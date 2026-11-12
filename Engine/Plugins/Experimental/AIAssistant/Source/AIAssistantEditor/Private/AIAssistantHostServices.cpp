@@ -10,17 +10,24 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "EditorScriptingHelpers.h"
 #include "EditorShowObject.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
 #include "IModelContextProtocolModule.h"
+#include "ISettingsCategory.h"
+#include "ISettingsContainer.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsModule.h"
+#include "ISettingsSection.h"
 #include "Misc/Base64.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "PlatformHttp.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -29,6 +36,7 @@
 #include "Serialization/JsonWriter.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/SoftObjectPath.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantEditorHostSignIn.h"
@@ -113,6 +121,64 @@ namespace UE::AIAssistant
 				return;
 			}
 			IContentBrowserSingleton::Get().SyncBrowserToFolders({ Path });
+		}
+
+		// Match a settings category or section by its registered name, then by the name the window
+		// shows, so the page can name a section the way the user sees it.
+		template<typename SettingsItemType>
+		TSharedPtr<SettingsItemType> FindSettingsItem(
+			const TArray<TSharedPtr<SettingsItemType>>& Items, const FString& Name)
+		{
+			// FNAME_Find returns None for a name never registered, where FNAME_Add would add it.
+			const FName RegisteredName(*Name, FNAME_Find);
+			if (!RegisteredName.IsNone())
+			{
+				for (const TSharedPtr<SettingsItemType>& Item : Items)
+				{
+					if (Item->GetName() == RegisteredName)
+					{
+						return Item;
+					}
+				}
+			}
+			for (const TSharedPtr<SettingsItemType>& Item : Items)
+			{
+				if (Item->GetDisplayName().ToString().Equals(Name, ESearchCase::IgnoreCase))
+				{
+					return Item;
+				}
+			}
+			return nullptr;
+		}
+
+		void OpenSettings(const FOpenSettingsRequest& Request)
+		{
+			const TOptional<FSettingsSectionPath> Path = FindSettingsSection(Request);
+			if (!Path.IsSet())
+			{
+				UE_LOGF(
+					LogAIAssistant, Warning, "Settings section not found: %ls > %ls > %ls",
+					*Request.Container, *Request.Category, *Request.Section);
+				return;
+			}
+			// The viewer selects nothing for a section the host hides, as UEFN's restrictive mode
+			// does for Editor Preferences sections off its allow-list, so opening it would leave
+			// the user on an empty page. Tell them instead.
+			if (!Path->bVisible)
+			{
+				UE_LOGF(
+					LogAIAssistant, Warning,
+					"Settings section %ls > %ls > %ls is hidden in this editor",
+					*Request.Container, *Request.Category, *Request.Section);
+				FNotificationInfo Notification(NSLOCTEXT(
+					"AIAssistantHostServices", "SettingsSectionHidden",
+					"The requested settings are not available in this editor."));
+				Notification.ExpireDuration = 4.0f;
+				FSlateNotificationManager::Get().AddNotification(Notification);
+				return;
+			}
+			FModuleManager::GetModuleChecked<ISettingsModule>("Settings").ShowViewer(
+				Path->Container, Path->Category, Path->Section);
 		}
 
 		void RevealFile(const FString& FilePath)
@@ -254,7 +320,56 @@ namespace UE::AIAssistant
 		{
 			RequestAgentSelection(AgentId);
 		};
+		HostServices.OpenSettings = OpenSettings;
 		return HostServices;
+	}
+
+	TOptional<FSettingsSectionPath> FindSettingsSection(const FOpenSettingsRequest& Request)
+	{
+		ISettingsModule* const SettingsModule =
+			FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+		if (SettingsModule == nullptr)
+		{
+			return {};
+		}
+		// The settings editor registers auto-discovered UDeveloperSettings, which the assistant's
+		// are, only once a settings window exists. Force that, as creating the window would,
+		// so a fresh editor has the section to find.
+		if (ISettingsEditorModule* const SettingsEditor =
+			FModuleManager::GetModulePtr<ISettingsEditorModule>("SettingsEditor"))
+		{
+			SettingsEditor->UpdateSettings(/*bForce*/ true);
+		}
+		const FName ContainerName(*Request.Container, FNAME_Find);
+		const TSharedPtr<ISettingsContainer> Container =
+			ContainerName.IsNone() ? nullptr : SettingsModule->GetContainer(ContainerName);
+		if (!Container.IsValid())
+		{
+			return {};
+		}
+		TArray<TSharedPtr<ISettingsCategory>> Categories;
+		Container->GetCategories(Categories);
+		const TSharedPtr<ISettingsCategory> Category =
+			FindSettingsItem(Categories, Request.Category);
+		if (!Category.IsValid())
+		{
+			return {};
+		}
+		// A host such as UEFN hides sections it has not allow-listed. The name still resolves,
+		// and the path says whether the viewer will show it.
+		TArray<TSharedPtr<ISettingsSection>> Sections;
+		Category->GetSections(Sections, /*bIgnoreVisibility*/ true);
+		const TSharedPtr<ISettingsSection> Section = FindSettingsItem(Sections, Request.Section);
+		if (!Section.IsValid())
+		{
+			return {};
+		}
+		FSettingsSectionPath Path;
+		Path.Container = Container->GetName();
+		Path.Category = Category->GetName();
+		Path.Section = Section->GetName();
+		Path.bVisible = Category->GetSection(Section->GetName()).IsValid();
+		return Path;
 	}
 
 	TOptional<FString> FindEditorMcpServersRawJson()

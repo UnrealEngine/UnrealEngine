@@ -38,6 +38,24 @@
 
 namespace AIAssistantHostServicesTest
 {
+	// The request a page sends for a settings section.
+	UE::AIAssistant::FOpenSettingsRequest SettingsRequest(
+		const TCHAR* Container, const TCHAR* Category, const TCHAR* Section)
+	{
+		UE::AIAssistant::FOpenSettingsRequest Request;
+		Request.Container = Container;
+		Request.Category = Category;
+		Request.Section = Section;
+		return Request;
+	}
+
+	// Whether the editor resolves the section a page names.
+	bool HasSettingsSection(const TCHAR* Container, const TCHAR* Category, const TCHAR* Section)
+	{
+		return UE::AIAssistant::FindSettingsSection(
+			SettingsRequest(Container, Category, Section)).IsSet();
+	}
+
 	// Return the only server in an ACP server array, or null for any other shape.
 	TSharedPtr<FJsonObject> ParseOnlyMcpServer(const TOptional<FString>& RawJson)
 	{
@@ -457,6 +475,73 @@ void FAIAssistantHostServicesTest::Define()
 				return;
 			}
 			TestTrue(TEXT("PngDataUrl"), Info->Thumbnail.StartsWith(TEXT("data:image/png;base64,")));
+		});
+	});
+
+	Describe(TEXT("FindSettingsSection"), [this]
+	{
+		using AIAssistantHostServicesTest::HasSettingsSection;
+		using AIAssistantHostServicesTest::SettingsRequest;
+
+		It(TEXT("finds the assistant's preferences by the names the editor shows"), [this]
+		{
+			const TOptional<FSettingsSectionPath> Path = FindSettingsSection(
+				SettingsRequest(TEXT("Editor"), TEXT("General"), TEXT("Unreal Assistant")));
+			if (!TestTrue(TEXT("Found"), Path.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Container"), Path->Container, FName(TEXT("Editor")));
+			TestEqual(TEXT("Category"), Path->Category, FName(TEXT("General")));
+			TestEqual(TEXT("Section"), Path->Section, FName(TEXT("AIAssistantContextUser")));
+		});
+
+		It(TEXT("finds a section by its registered name"), [this]
+		{
+			const TOptional<FSettingsSectionPath> Path = FindSettingsSection(
+				SettingsRequest(TEXT("Editor"), TEXT("General"), TEXT("AIAssistantContextUser")));
+			if (!TestTrue(TEXT("Found"), Path.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Section"), Path->Section, FName(TEXT("AIAssistantContextUser")));
+		});
+
+		It(TEXT("finds the project settings for the assistant"), [this]
+		{
+			const TOptional<FSettingsSectionPath> Path = FindSettingsSection(
+				SettingsRequest(TEXT("Project"), TEXT("Editor"), TEXT("Unreal Assistant")));
+			if (!TestTrue(TEXT("Found"), Path.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Container"), Path->Container, FName(TEXT("Project")));
+			TestEqual(TEXT("Section"), Path->Section, FName(TEXT("AIAssistantContextProject")));
+		});
+
+		It(TEXT("matches the names the editor shows without regard to case"), [this]
+		{
+			const TOptional<FSettingsSectionPath> Path = FindSettingsSection(
+				SettingsRequest(TEXT("Project"), TEXT("editor"), TEXT("unreal assistant")));
+			if (!TestTrue(TEXT("Found"), Path.IsSet()))
+			{
+				return;
+			}
+			TestEqual(TEXT("Section"), Path->Section, FName(TEXT("AIAssistantContextProject")));
+		});
+
+		It(TEXT("reports nothing for a section the editor does not have"), [this]
+		{
+			TestFalse(
+				TEXT("UnknownSection"),
+				HasSettingsSection(TEXT("Editor"), TEXT("General"), TEXT("No Such Section")));
+			TestFalse(
+				TEXT("UnknownCategory"),
+				HasSettingsSection(
+					TEXT("Editor"), TEXT("No Such Category"), TEXT("Unreal Assistant")));
+			TestFalse(
+				TEXT("UnknownContainer"),
+				HasSettingsSection(TEXT("Launcher"), TEXT("General"), TEXT("Unreal Assistant")));
 		});
 	});
 }

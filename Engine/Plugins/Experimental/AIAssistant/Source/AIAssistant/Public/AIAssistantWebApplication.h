@@ -370,6 +370,9 @@ namespace UE::AIAssistant
 		// Handle the user picking an agent in the frontend's selector.
 		AIASSISTANT_API void OnAgentSelect(const FString& AgentId);
 
+		// Handle the frontend asking for a settings section.
+		AIASSISTANT_API void OnOpenSettings(const FOpenSettingsRequest& Request);
+
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -473,6 +476,8 @@ namespace UE::AIAssistant
 		// Handle for agent-select callback registration. Set only while the page has an agent
 		// selector, which is what lets an agent change switch the page in place.
 		TOptional<TTuple<FString, FString>> OnAgentSelectHandle;
+		// Handle for open-settings callback registration.
+		TOptional<TTuple<FString, FString>> OnOpenSettingsHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.

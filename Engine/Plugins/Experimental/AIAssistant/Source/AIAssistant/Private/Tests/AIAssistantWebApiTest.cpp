@@ -1293,6 +1293,108 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
+	Describe(TEXT("RegisterOnOpenSettings"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnOpenSettings(
+				[&CallCount](FOpenSettingsRequest Request)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenSettings"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("CallCount"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the section the user asks for"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			TArray<FOpenSettingsRequest> Requests;
+			auto Result = WebApi->RegisterOnOpenSettings(
+				[&Requests](FOpenSettingsRequest Request)
+				{
+					Requests.Add(MoveTemp(Request));
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenSettings"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({"container":"Editor","category":"General",)js")
+				TEXT(R"js("section":"Unreal Assistant"})js"),
+				false);
+			if (TestEqual(TEXT("NumRequests"), Requests.Num(), 1))
+			{
+				TestEqual(TEXT("Container"), Requests[0].Container, FString(TEXT("Editor")));
+				TestEqual(TEXT("Category"), Requests[0].Category, FString(TEXT("General")));
+				TestEqual(TEXT("Section"), Requests[0].Section, FString(TEXT("Unreal Assistant")));
+			}
+		});
+
+		It(TEXT("stops delivering after UnregisterOnOpenSettings"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnOpenSettings(
+				[&CallCount](FOpenSettingsRequest Request)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnOpenSettings"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({"container":"Editor","category":"General",)js")
+				TEXT(R"js("section":"Unreal Assistant"})js"),
+				false);
+
+			WebApi->UnregisterOnOpenSettings(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnOpenSettings"), *CallbackHandle).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({"container":"Project","category":"Editor",)js")
+				TEXT(R"js("section":"Unreal Assistant"})js"),
+				false);
+			TestEqual(TEXT("CallCount"), CallCount, 1);
+		});
+	});
+
 }
 
 

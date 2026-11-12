@@ -17,6 +17,7 @@
 #include "AIAssistantLog.h"
 #include "AIAssistantAgentEnvironmentTypes.h"
 #include "AIAssistantConversationTypes.h"
+#include "AIAssistantSettingsTypes.h"
 #include "AIAssistantStagingBackend.h"
 #include "AIAssistantToolAccessPreference.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
@@ -215,6 +216,15 @@ namespace UE::AIAssistant
 
 		// Unregister agent-select callback.
 		void UnregisterOnAgentSelect(const FEventCallbackHandle& Registration);
+
+		using FOnOpenSettingsCallback = TFunction<void(FOpenSettingsRequest)>;
+
+		// Register a callback for when the user asks for a settings section in the frontend.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnOpenSettings(
+			FOnOpenSettingsCallback OnOpenSettings);
+
+		// Unregister open-settings callback.
+		void UnregisterOnOpenSettings(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

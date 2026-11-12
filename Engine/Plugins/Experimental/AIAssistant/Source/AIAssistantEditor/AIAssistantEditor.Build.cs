@@ -51,6 +51,8 @@ public class AIAssistantEditor : ModuleRules
 				"Projects",
 				"PropertyEditor",
 				"PythonScriptPlugin",
+				"Settings",
+				"SettingsEditor",
 				"Slate",
 				"SlateCore",
 				"StatusBar",

@@ -423,6 +423,22 @@ try {
 		UnregisterEventCallback(TEXT("unregisterOnAgentSelect"), Handle);
 	}
 
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnOpenSettings(FOnOpenSettingsCallback OnOpenSettings)
+	{
+		return RegisterEventCallback<FOpenSettingsRequest>(
+			TEXT("registerOnOpenSettings"),
+			[OnOpenSettings = MoveTemp(OnOpenSettings)](const FOpenSettingsRequest& Request) {
+				OnOpenSettings(Request);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnOpenSettings(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnOpenSettings"), Handle);
+	}
+
 	void FWebApi::UnregisterEventCallback(
 		const TCHAR* JsFunctionName,
 		const FEventCallbackHandle& Handle)
