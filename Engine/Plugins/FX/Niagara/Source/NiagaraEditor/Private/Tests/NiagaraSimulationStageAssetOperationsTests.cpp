@@ -22,6 +22,7 @@
 #include "ScopedTransaction.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
+#include "UObject/PropertyAccessUtil.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
@@ -220,6 +221,29 @@ void FNiagaraSimulationStageAssetOperationsSpec::Define()
 		TestTrue(TEXT("Stage order"), GetStages() == TArray<UNiagaraSimulationStageBase*>{InheritedStage, FirstStage, SecondStage});
 		TestTrue(TEXT("Base stage is inherited"), IsSimulationStageInherited(*InheritedStage));
 		TestFalse(TEXT("Local stage is not inherited"), IsSimulationStageInherited(*FirstStage));
+	});
+
+	It("Resetting an inherited stage to the parent's from the stack is one undoable step", [this]()
+	{
+		UNiagaraSimulationStageGeneric* Stage = CastChecked<UNiagaraSimulationStageGeneric>(InheritedStage);
+		const FProperty* ExecuteBehaviorProperty = UNiagaraSimulationStageGeneric::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ExecuteBehavior));
+		const ENiagaraSimStageExecuteBehavior ChangedBehavior = ENiagaraSimStageExecuteBehavior::OnSimulationReset;
+		PropertyAccessUtil::SetPropertyValue_Object(ExecuteBehaviorProperty, Stage, ExecuteBehaviorProperty, &ChangedBehavior, INDEX_NONE, PropertyAccessUtil::EditorReadOnlyFlags, EPropertyAccessChangeNotifyMode::Default);
+		CreateModel();
+		UNiagaraStackSimulationStageGroup* Group = FindStageGroup(InheritedStage);
+		UNiagaraStackSimulationStagePropertiesItem* PropertiesItem = Group != nullptr ? Group->GetSimulationStagePropertiesItem().Get() : nullptr;
+		FText CanResetMessage;
+		if (!TestTrue(TEXT("The changed stage can be reset"), PropertiesItem != nullptr && PropertiesItem->TestCanResetToBaseWithMessage(CanResetMessage)))
+		{
+			return;
+		}
+		PropertiesItem->ResetToBase();
+		TestTrue(TEXT("The reset restores the parent's value"), Stage->ExecuteBehavior == ENiagaraSimStageExecuteBehavior::Always);
+		TestEqual(TEXT("The reset is one undo step"), Transactions->GetQueueLength(), 1);
+		TestTrue(TEXT("The reset can be undone"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the changed value"), Stage->ExecuteBehavior == ChangedBehavior);
+		TestTrue(TEXT("The reset can be redone"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo restores the parent's value"), Stage->ExecuteBehavior == ENiagaraSimStageExecuteBehavior::Always);
 	});
 
 	It("Native add inserts a stage with its script and output graph and remains undoable", [this]()
