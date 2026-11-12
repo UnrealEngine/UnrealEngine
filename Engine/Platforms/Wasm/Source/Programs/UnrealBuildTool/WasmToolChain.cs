@@ -648,6 +648,27 @@ namespace UnrealBuildTool
 			return Value == null ? Key : $"{Key}={Value}";
 		}
 
+		/// <summary>
+		/// The receipt lists the .wasm em++ writes beside the game's .js, which the .js loads. A receipt is what an installed build
+		/// tags and copies (the engine's prebuilt UnrealGame, which a content-only project runs) and what UAT stages from; with only
+		/// the .js in it, an installed engine would ship UnrealGame without its .wasm. The .js.symbols map is not listed: whether
+		/// the link writes it also depends on ExtraLinkArgs (emscripten's -g levels), and UAT stages it from beside the .js when it
+		/// is there
+		/// </summary>
+		public override void ModifyBuildProducts(ReadOnlyTargetRules Target, UEBuildBinary Binary, IEnumerable<string> Libraries, IEnumerable<UEBuildBundleResource> BundleResources, Dictionary<FileReference, BuildProductType> BuildProducts)
+		{
+			base.ModifyBuildProducts(Target, Binary, Libraries, BundleResources, BuildProducts);
+			if (Binary.Type != UEBuildBinaryType.Executable)
+			{
+				return;
+			}
+			// (the .js the binary registered, which carries any -Cmd suffix of a console-app-only executable)
+			foreach (FileReference OutputFile in BuildProducts.Where(x => x.Value == BuildProductType.Executable && x.Key.HasExtension(".js")).Select(x => x.Key).ToList())
+			{
+				BuildProducts[OutputFile.ChangeExtension(".wasm")] = BuildProductType.RequiredResource;
+			}
+		}
+
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
 			if (LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly)

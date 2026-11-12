@@ -11,11 +11,12 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
   `bTargetMobileDeferredTier=False` to cook the forward tier only.
 - **The desktop tier is experimental and not part of Preview 1:** `SP_WEBGPU_SM5` (the deferred renderer, and with it
   Lumen on the web) stays in the engine behind `bTargetDesktopTier`, off by default.
-- **A C++ project, an engine with the web libraries, and an agent:** shipping a game on the web in Preview 1 takes an
+- **An engine with the web libraries, and an agent:** shipping a game on the web in Preview 1 takes an
   agent (an LLM coding assistant) doing the work with the skills this platform ships (`Skills/web-deploy`, the trim
-  skill). Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build
-  from this preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only
-  (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added.
+  skill). The web needs an engine that has the web libraries: the installed (Launcher) build from this preview on (it
+  ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only) project needs no
+  C++ class: it runs the engine's UnrealGame for the web. Every project needs emscripten installed, content-only
+  projects included.
 
 | Page | What it covers |
 |---|---|
@@ -40,7 +41,8 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
   source build with `Engine/Platforms/Wasm`.
 - **An agent:** an LLM coding assistant that reads this guide and follows the `web-deploy` skill. Preview 1's web path
   is written for an agent doing the work, with a person reviewing.
-- **emscripten 6.0.10** (`Config/Wasm_SDK.json`; no other version is accepted). Clone emsdk and run `emsdk install 6.0.10`,
+- **emscripten 6.0.10** for every project, content-only projects included (`Config/Wasm_SDK.json`; no other version is
+  accepted). Clone emsdk and run `emsdk install 6.0.10`,
   then either `emsdk activate 6.0.10 --permanent` (on Windows: writes `EMSDK` to your user environment; simplest if it is your only
   emsdk) or `emsdk activate 6.0.10` with `WASM_EMSDK_ROOT` set to that folder (if `EMSDK` names another emscripten version
   for other projects). If you use AutoSDK: sync `$(UE_SDKS_ROOT)/Host<OS>/Wasm/6.0.10` and leave `WASM_EMSDK_ROOT` and
@@ -54,8 +56,10 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
 
 ## 2. Make a project that runs on the web
 
-Any C++ project can target Wasm, from the installed build or a source build. A content-only (Blueprint-only) project is
-not supported for the web in this preview and needs one C++ class added first. In the editor: **Project Settings >
+Any project can target Wasm, from the installed build or a source build. A content-only (Blueprint-only) project runs the
+engine's UnrealGame (UAT stages its `.js` and `.wasm` in `<Project>/Binaries/Wasm`; an installed engine needs it prebuilt
+in `Engine/Binaries/Wasm`), or a temporary target UnrealBuildTool builds for it when it enables a code plugin the engine
+does not enable by default. In the editor: **Project Settings >
 Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings`, saved in
 `Platforms/Wasm/Config/WasmEngine.ini`; `Config/DefaultEngine.ini` is read under it): page title, start mode, key hint, branding, compatibility rules, the renderer tiers, Brotli
 quality, container compression. UAT writes them into the staged page.
@@ -63,8 +67,8 @@ quality, container compression. UAT writes them into the staged page.
 Headless (scripts, agents), a new project from a stock template, made the way the New Project dialog does it (template
 files, its shared content packs, the new-project settings: Substrate and Lumen on). A C++ template (TP_ThirdPerson,
 TP_FirstPerson, TP_TopDown, ...) gives a code project, the route for a web game: build its `<Name>Editor Win64 Development`
-and `<Name>` game targets (or let `BuildCookRun -build` do it) before cooking. A Blueprint template (TP_ThirdPersonBP)
-gives a content-only project, which needs one C++ class first:
+and `<Name>` game targets (or let `BuildCookRun -build` do it) before cooking. A Blueprint template (TP_BlankBP,
+TP_ThirdPersonBP) gives a content-only project, which packages as it is:
 
 ```bat
 python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out D:\Work\MyWebGame --web-ready
