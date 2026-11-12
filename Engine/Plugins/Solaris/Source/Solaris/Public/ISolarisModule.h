@@ -176,7 +176,7 @@ public:
 		const TCHAR* ProjectName,
 		EBuildMode BuildMode,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics,
-		const FVerseProjectContainer* AdditionalPackages = nullptr) const = 0;
+		const FVerseProjectContainer* PackagesToOverwrite = nullptr) const = 0;
 
 	/**
 	 * Create a project based on a list of VNI package descriptors

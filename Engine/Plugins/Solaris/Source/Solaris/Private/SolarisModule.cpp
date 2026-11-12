@@ -670,10 +670,10 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const TCHAR* ProjectName,
 	EBuildMode BuildMode,
 	const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics,
-	const FVerseProjectContainer* AdditionalPackages /*= nullptr*/) const
+	const FVerseProjectContainer* PackagesToOverwrite /*= nullptr*/) const
 {
-	TSharedRef<FVersePackages> VersePackages = GetAllVersePackages(AdditionalPackages ? *AdditionalPackages : FVerseProjectContainer{});
-	return CreateProjectSource(ProjectName, VersePackages->Packages, BuildMode, IdeDiagnostics, AdditionalPackages);
+	TSharedRef<FVersePackages> VersePackages = GetAllVersePackages(PackagesToOverwrite ? *PackagesToOverwrite : FVerseProjectContainer{});
+	return CreateProjectSource(ProjectName, VersePackages->Packages, BuildMode, IdeDiagnostics, PackagesToOverwrite);
 }
 #endif // WITH_VERSE_COMPILER
 
@@ -3052,14 +3052,29 @@ bool HasValkyrieSourceCommandLineSwitch()
 
 TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 	const TCHAR* ProjectName,
-	const TArray<FVersePackageDesc>& Packages,
+	const TArray<FVersePackageDesc>& InPackages,
 	EBuildMode BuildMode,
 	const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics,
-	const FVerseProjectContainer* AdditionalPackages /*= nullptr*/) const
+	const FVerseProjectContainer* PackagesToOverwrite /*= nullptr*/) const
 {
 	using namespace ::Verse::Names;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::CreateProjectSource);
+
+	TSet<FString> PackageNamesToOverwrite;
+	if (PackagesToOverwrite)
+	{
+		PackageNamesToOverwrite.Reserve(PackagesToOverwrite->Packages.Num());
+		for (const FVersePackageContainer& PackageToOverwrite : PackagesToOverwrite->Packages)
+		{
+			PackageNamesToOverwrite.Add(PackageToOverwrite.Name);
+		}
+	}
+	const bool bHasPackagesToOverwrite = !PackageNamesToOverwrite.IsEmpty();
+	auto IsOverwritten = [&PackageNamesToOverwrite](const FVersePackageDesc& PackageDesc)
+	{
+		return PackageNamesToOverwrite.Contains(FULangConversionUtils::ULangStrToFString(PackageDesc._Name));
+	};
 
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	const USolarisGameSettings* Settings = GetDefault<USolarisGameSettings>();
@@ -3072,7 +3087,9 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 
 	// translate the Packages array to the compiler's data structures
 	uLang::TArray<uLang::SPackageDesc> ConvertedPackages;
-	ConvertedPackages.Reserve(Packages.Num());
+	ConvertedPackages.Reserve(InPackages.Num());
+	TArray<const FVersePackageDesc*> Packages;
+	Packages.Reserve(InPackages.Num());
 
 	// We need Asset Registry to have actually begun scanning to be able to use it. Unless we're running a cooked build where AR is already cooked
 	const bool bUseAssetRegistryToFindVerseSnippets = UE::AssetRegistry::ShouldSearchAllAssetsAtStart() || FPlatformProperties::RequiresCookedData();
@@ -3084,9 +3101,9 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		// ScanPathsSynchronous will not rescan directories that have already been scanned, but each call has a fixed
 		// cost, so scan them all in a single call rather than one call per package.
 		TArray<FString> PathsToScan;
-		for (const FVersePackageDesc& PackageDesc : Packages)
+		for (const FVersePackageDesc& PackageDesc : InPackages)
 		{
-			if (PackageDesc._PackageType == EVersePackageType::Content)
+			if (PackageDesc._PackageType == EVersePackageType::Content && !(bHasPackagesToOverwrite && IsOverwritten(PackageDesc)))
 			{
 				PathsToScan.Add(FString::Format(TEXT("/{0}"), { *PackageDesc._Name }));
 			}
@@ -3097,13 +3114,19 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		}
 	}
 
-	for (const FVersePackageDesc& PackageDesc : Packages)
+	for (const FVersePackageDesc& PackageDesc : InPackages)
 	{
-		uLang::SPackageDesc ConvertedPackageDesc = {};
-		SetPackageDescFromSourcePackageDesc(&ConvertedPackageDesc, &PackageDesc);
-
 		// This is a _project-level_ determination that we're making.
 		bProjectRequiresInternalAPI |= Verse::FPackageName::PackageRequiresInternalAPI(PackageDesc._Name.AsCString(), static_cast<EVersePackageScope>(PackageDesc._Settings._VerseScope));
+
+		if (bHasPackagesToOverwrite && IsOverwritten(PackageDesc))
+		{
+			continue;
+		}
+		Packages.Add(&PackageDesc);
+
+		uLang::SPackageDesc ConvertedPackageDesc = {};
+		SetPackageDescFromSourcePackageDesc(&ConvertedPackageDesc, &PackageDesc);
 
 		// For content packages, ask the asset registry to find the source files for us since it is scanning each content folder anyway
 		if (bUseAssetRegistryToFindVerseSnippets && PackageDesc._PackageType == EVersePackageType::Content)
@@ -3162,7 +3185,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		return TOptional<TSharedRef<ISolIdeSourceProject>>();
 	}
 
-	if (AdditionalPackages)
+	if (PackagesToOverwrite)
 	{
 		auto ResolveModuleForRelativeVersePath = [](uLang::TSRef<uLang::CSourceModule> Module, const uLang::CUTF8String& RelativeVersePath, const uLang::TSRef<uLang::CDiagnostics>& Diagnostics)
 		{
@@ -3202,10 +3225,10 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		};
 
 		// Construct in-memory Verse packages from additional package descs.
-		for (const FVersePackageContainer& AdditionalPackageDesc : AdditionalPackages->Packages)
+		for (const FVersePackageContainer& OverwritePackageDesc : PackagesToOverwrite->Packages)
 		{
 			uLang::SPackageDesc ConvertedPackageDesc;
-			SetPackageDescFromSourcePackageDescForUpload(&ConvertedPackageDesc, &AdditionalPackageDesc);
+			SetPackageDescFromSourcePackageDescForUpload(&ConvertedPackageDesc, &OverwritePackageDesc);
 
 			uLang::CSourceProject::SPackage& AdditionalPackage = SourceProject->_Packages.AddDefaulted_GetRef();
 			AdditionalPackage._Package = uLang::TSRef<uLang::CSourceDataPackage>::New(ConvertedPackageDesc._Name, ConvertedPackageDesc._DirPath, ConvertedPackageDesc._Settings);
@@ -3214,8 +3237,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 			// We first build up the map for any `.vmodule` files that are within this package so that we can look it up later for source files.
 			uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> ModuleMap;
 			TArray<FVerseSourceFile> SourceFilesOnly;
-			SourceFilesOnly.Reserve(AdditionalPackageDesc.SourceFiles.Num());
-			for (const FVerseSourceFile& SourceFile : AdditionalPackageDesc.SourceFiles)
+			SourceFilesOnly.Reserve(OverwritePackageDesc.SourceFiles.Num());
+			for (const FVerseSourceFile& SourceFile : OverwritePackageDesc.SourceFiles)
 			{
 				static const FString ModuleExtFString = FULangConversionUtils::ULangStrToFString(uLang::ModuleExt);
 				if (SourceFile.Filename.EndsWith(ModuleExtFString))
@@ -3258,11 +3281,11 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		}
 	}
 
-	auto ShouldRunAssetReflection = [&Packages, &AdditionalPackages](int32 DescIndex, bool& OutEnableAssetRedirectorReflection)
+	auto ShouldRunAssetReflection = [&Packages, &PackagesToOverwrite](int32 DescIndex, bool& OutEnableAssetRedirectorReflection)
 	{
 		if (DescIndex < Packages.Num())
 		{
-			const FVersePackageDesc& PackageDesc = Packages[DescIndex];
+			const FVersePackageDesc& PackageDesc = *Packages[DescIndex];
 			OutEnableAssetRedirectorReflection = PackageDesc._Settings._bEnableAssetRedirectorReflection;
 			return (PackageDesc._PackageType == EVersePackageType::Content
 				&& PackageDesc._bEnableVerseAssetReflection);
@@ -3270,8 +3293,8 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 		else
 		{
 			// Package descs for additional packages
-			checkf(AdditionalPackages != nullptr, TEXT("Package index %d out of bounds of provided packages list and no Additionalpackages provided"), DescIndex);
-			const FVersePackageContainer& PackageDesc = AdditionalPackages->Packages[DescIndex - Packages.Num()];
+			checkf(PackagesToOverwrite != nullptr, TEXT("Package index %d out of bounds of provided packages list and no Additionalpackages provided"), DescIndex);
+			const FVersePackageContainer& PackageDesc = PackagesToOverwrite->Packages[DescIndex - Packages.Num()];
 			OutEnableAssetRedirectorReflection = PackageDesc.Settings.bEnableAssetRedirectorReflection;
 			return (PackageDesc.PackageType == EVersePackageType::Content
 				&& PackageDesc.bEnableVerseAssetReflection);
@@ -3403,7 +3426,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::CreateProjectSource(
 					else
 					{
 						// Get the assets list from the additional package because its plugin may currently be unloaded in which case scanning the AssetRegistry will not find any assets
-						const FVersePackageContainer& PackageDesc = AdditionalPackages->Packages[DescIndex - Packages.Num()];
+						const FVersePackageContainer& PackageDesc = PackagesToOverwrite->Packages[DescIndex - Packages.Num()];
 						BinaryAssets = PackageDesc.Assets;
 					}
 

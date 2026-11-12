@@ -1204,7 +1204,7 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		GetCurrentProjectName(),
 		Params.BuildMode,
 		IdeDiagnostics,
-		Params.AdditionalPackagesForHotReload);
+		Params.PackagesToOverwrite);
 
 	if (!MaybeSourceProject)
 	{

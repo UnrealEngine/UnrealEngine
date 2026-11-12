@@ -74,7 +74,7 @@ public:
 		EBuildMode BuildMode = EBuildMode::Incremental;
 
 		ELinkMode LinkMode = ELinkMode::Complete;
-		const FVerseProjectContainer* AdditionalPackagesForHotReload = nullptr;
+		const FVerseProjectContainer* PackagesToOverwrite = nullptr;
 	};
 
 	/** Requests that we rebuild all known Verse code in this project. */
