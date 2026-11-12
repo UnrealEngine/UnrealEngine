@@ -32,6 +32,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtr.h"
 
 namespace UE::Cadence::VD::Test
 {
@@ -149,6 +150,38 @@ namespace UE::Cadence::VD::Test
 		AppendValue<uint8>(Blob, bActive ? 1 : 0);
 		AppendValue<uint8>(Blob, Mode);
 		AppendValue<int64>(Blob, Speed);
+		return Blob;
+	}
+
+	/**
+	 * An object-reference <predicts> var followed by an int one, on a transient struct that only owns them, in that order: where the int is read
+	 * from shows how many bytes the reference before it takes in a capture. Held strongly, so the properties live as long as the layout.
+	 */
+	struct FPredictsObjectVarTestLayout
+	{
+		FPredictsObjectVarTestLayout()
+		{
+			Owner.Reset(NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("CadenceVDPredictsObjectVarTestStruct")), RF_Transient));
+
+			FObjectProperty* TargetProperty = new FObjectProperty(Owner.Get(), TEXT("__verse_0x12345678_Target"));
+			TargetProperty->SetPropertyClass(UInputAction::StaticClass());
+			Owner->AddCppProperty(TargetProperty);
+			Owner->AddCppProperty(new FInt64Property(Owner.Get(), TEXT("Count")));
+			Owner->StaticLink(true);
+
+			Properties = { Owner->FindPropertyByName(TEXT("__verse_0x12345678_Target")), Owner->FindPropertyByName(TEXT("Count")) };
+		}
+
+		TStrongObjectPtr<UScriptStruct> Owner;
+		TArray<const FProperty*> Properties;
+	};
+
+	/** A capture of the object-var layout, written the way FCadencePredictsVarStateSource does: the reference as an FWeakObjectPtr, then the int. */
+	static TArray<uint8> MakePredictsObjectVarBlob(const UObject* Target, int64 Count)
+	{
+		TArray<uint8> Blob;
+		AppendValue<FWeakObjectPtr>(Blob, FWeakObjectPtr(Target));
+		AppendValue<int64>(Blob, Count);
 		return Blob;
 	}
 
@@ -595,6 +628,55 @@ bool FCadenceVDPredictsVarsSizeMismatchTest::RunTest(const FString& Parameters)
 	Blob.Pop();
 	TestFalse(TEXT("a short blob fails after it"), DecodePredictsVarsFromList(Layout.Properties, Blob, Vars));
 	TestEqual(TEXT("and the earlier decode's vars are gone"), Vars.Num(), 0);
+	return true;
+}
+
+/** The decode of a capture that holds an object reference: the reference reads as an Object var, by its class and its object's name, and the var after it is read where the reference ends. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDPredictsVarsObjectDecodeTest, "Cadence.Unit.VD.PredictsVarsObjectDecode",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceVDPredictsVarsObjectDecodeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::VD;
+	using namespace UE::Cadence::VD::Test;
+
+	const FPredictsObjectVarTestLayout Layout;
+	if (!TestEqual(TEXT("the layout has two vars"), Layout.Properties.Num(), 2) || !TestNotNull(TEXT("the reference found"), Layout.Properties[0]) || !TestNotNull(TEXT("the int found"), Layout.Properties[1]))
+	{
+		return false;
+	}
+
+	const FString Mangling(TEXT("__verse_0x9ABCDEF0_"));
+	const TStrongObjectPtr<UInputAction> Referenced(NewObject<UInputAction>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UInputAction::StaticClass(), FName(*(Mangling + TEXT("Referenced")))), RF_Transient));
+
+	TArray<FCadenceVDPredictsVar> Vars;
+	if (!TestTrue(TEXT("a capture with a reference decodes"), DecodePredictsVarsFromList(Layout.Properties, MakePredictsObjectVarBlob(Referenced.Get(), 42), Vars)) || !TestEqual(TEXT("to two vars"), Vars.Num(), 2))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("reference: name reads as written in Verse"), Vars[0].Name, FString(TEXT("Target")));
+	TestEqual(TEXT("reference: kind"), Vars[0].Kind, ECadenceVDPredictsVarKind::Object);
+	TestEqual(TEXT("reference: type is the property's class"), Vars[0].Type, UInputAction::StaticClass()->GetName());
+	TestEqual(TEXT("reference: value text is the object's name without its mangling"), Vars[0].Value, Referenced->GetName().RightChop(Mangling.Len()));
+	TestEqual(TEXT("the var after the reference: kind"), Vars[1].Kind, ECadenceVDPredictsVarKind::Int);
+	TestEqual(TEXT("the var after the reference: exact value"), Vars[1].IntValue, int64(42));
+
+	/** A capture outlives the object it references: once that object is garbage the reference reads None, and the var after it is still read. */
+	UInputAction* Gone = NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient);
+	const TArray<uint8> GoneBlob = MakePredictsObjectVarBlob(Gone, 7);
+	Gone->MarkAsGarbage();
+	if (TestTrue(TEXT("a capture whose referenced object is garbage decodes"), DecodePredictsVarsFromList(Layout.Properties, GoneBlob, Vars)) && TestEqual(TEXT("to two vars"), Vars.Num(), 2))
+	{
+		TestEqual(TEXT("a reference to an object that is garbage reads None"), Vars[0].Value, FString(TEXT("None")));
+		TestEqual(TEXT("and the var after it follows its blob"), Vars[1].IntValue, int64(7));
+	}
+
+	if (TestTrue(TEXT("a capture that references no object decodes"), DecodePredictsVarsFromList(Layout.Properties, MakePredictsObjectVarBlob(nullptr, 9), Vars)) && TestEqual(TEXT("to two vars"), Vars.Num(), 2))
+	{
+		TestEqual(TEXT("a reference to no object reads None"), Vars[0].Value, FString(TEXT("None")));
+		TestEqual(TEXT("and it is still an Object var"), Vars[0].Kind, ECadenceVDPredictsVarKind::Object);
+	}
 	return true;
 }
 

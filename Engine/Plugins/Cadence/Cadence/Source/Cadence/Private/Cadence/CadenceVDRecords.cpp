@@ -216,15 +216,24 @@ namespace UE::Cadence::VD
 			return Result.RightChop(MangledPrefixLength);
 		}
 
-		/** Bytes one var takes in a state cache blob: the capture rule of FCadencePredictsVarStateSource, which bool bitfields need (a bool is one byte), else the property's size. */
+		/** Bytes one var takes in a state cache blob: the capture rule of FCadencePredictsVarStateSource, which bool bitfields need (a bool is one byte) and which holds an object reference as an FWeakObjectPtr, else the property's size. */
 		static int32 GetCapturedSize(const FProperty& Property)
 		{
-			return Property.IsA<FBoolProperty>() ? 1 : Property.GetSize();
+			if (Property.IsA<FBoolProperty>())
+			{
+				return 1;
+			}
+			if (Property.IsA<FObjectProperty>())
+			{
+				return sizeof(FWeakObjectPtr);
+			}
+			return Property.GetSize();
 		}
 
 		/**
 		 * One var's value from Value: the live value in its object (bCaptured false), or its capture in a blob (bCaptured true, where a bool is a
-		 * plain byte rather than a bit of its property's field). False for a property of a kind a var source does not cache.
+		 * plain byte rather than a bit of its property's field, and an object reference an FWeakObjectPtr rather than the property's pointer).
+		 * False for a property of a kind a var source does not cache.
 		 */
 		static bool ReadVarValue(const FProperty& Property, const void* Value, bool bCaptured, FCadenceVDPredictsVar& OutVar)
 		{
@@ -259,6 +268,24 @@ namespace UE::Cadence::VD
 				OutVar.Type = Enum != nullptr ? DemangleVerseName(Enum->GetFName()) : FString(TEXT("enum"));
 				const FString EnumeratorName = Enum != nullptr ? Enum->GetNameStringByValue(OutVar.IntValue) : FString();
 				OutVar.Value = EnumeratorName.IsEmpty() ? LexToString(OutVar.IntValue) : DemangleVerseName(FName(*EnumeratorName));
+			}
+			else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
+			{
+				const UObject* Object = nullptr;
+				if (bCaptured)
+				{
+					FWeakObjectPtr Reference;
+					FMemory::Memcpy(&Reference, Value, sizeof(FWeakObjectPtr));
+					Object = Reference.Get();
+				}
+				else
+				{
+					Object = ObjectProperty->GetObjectPropertyValue(Value);
+				}
+
+				OutVar.Kind = ECadenceVDPredictsVarKind::Object;
+				OutVar.Type = ObjectProperty->PropertyClass != nullptr ? DemangleVerseName(ObjectProperty->PropertyClass->GetFName()) : FString(TEXT("object"));
+				OutVar.Value = Object != nullptr ? DemangleVerseName(Object->GetFName()) : FString(TEXT("None"));
 			}
 			else
 			{
@@ -933,8 +960,8 @@ namespace UE::Cadence::VD
 		int32 Offset = 0;
 		for (const FProperty* Property : Properties)
 		{
-			/** Copied out so the typed reads below see an aligned value; no var is wider than 8 bytes. */
-			alignas(8) uint8 Value[8] = {};
+			/** Copied out so the typed reads below see an aligned value; a var is at most 8 bytes wide, or an FWeakObjectPtr. */
+			alignas(8) uint8 Value[sizeof(FWeakObjectPtr) > 8 ? sizeof(FWeakObjectPtr) : 8] = {};
 			const int32 Size = Private::GetCapturedSize(*Property);
 			if (Size > static_cast<int32>(sizeof(Value)))
 			{

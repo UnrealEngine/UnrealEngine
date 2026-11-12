@@ -11,11 +11,11 @@ struct FPredictsReceivedField;
 
 namespace UE::CadenceSceneGraph
 {
-	/** The <predicts> vars of Class a var source caches: not @predicts_extern, not constants, and of a type it can copy (int, float, logic, enum). Built once per class and returned by copy, since the per-class cache can grow while a caller holds the result. */
+	/** The <predicts> vars of Class a var source caches: not @predicts_extern, not constants, and of a type it can copy (int, float, logic, enum, object reference). Built once per class and returned by copy, since the per-class cache can grow while a caller holds the result. */
 	TArray<FProperty*> GetCachedPredictsVars(const UVerseClass& Class);
 }
 
-/** Caches a Verse object's <predicts> vars in the state cache's opaque bytes, so a rewind restores them before the replay re-runs the code that writes them. The summary is unused. */
+/** Caches a Verse object's <predicts> vars in the state cache's opaque bytes, so a rewind restores them before the replay re-runs the code that writes them. An object reference is cached weakly: a rewind to a capture whose object is gone restores null. The summary is unused. */
 class FCadencePredictsVarStateSource final : public ICadenceStateSource
 {
 public:

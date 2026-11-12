@@ -14,7 +14,10 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/WeakObjectPtr.h"
 #include "VerseVM/VVMVerseClass.h"
+
+#include <type_traits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVarCache, Log, All);
 
@@ -32,16 +35,35 @@ namespace UE::CadenceSceneGraph::Private
 		GLogPredictsVarCorrections,
 		TEXT("Log every received <predicts> var state that differs from what the client predicted for that frame."));
 
-	/** Plain values with no pointers, so a capture can copy their bytes. */
+	/** A capture is bytes the garbage collector never traces and that outlive the frame they were taken on, so an object reference is captured as an FWeakObjectPtr. */
+	static_assert(std::is_trivially_copyable_v<FWeakObjectPtr>, "A captured object reference is copied in and out of a capture's bytes with Memcpy.");
+
+	/** Plain values a capture copies byte for byte, and object references. */
 	static bool IsCopyableVar(const FProperty& Property)
 	{
-		return Property.IsA<FInt64Property>() || Property.IsA<FDoubleProperty>() || Property.IsA<FBoolProperty>() || Property.IsA<FEnumProperty>();
+		return Property.IsA<FInt64Property>() || Property.IsA<FDoubleProperty>() || Property.IsA<FBoolProperty>() || Property.IsA<FEnumProperty>() || Property.IsA<FObjectProperty>();
 	}
 
-	/** Bools are copied through their accessors, since a bool property may be a bitfield. */
+	/** Bools are copied through their accessors, since a bool property may be a bitfield. Cadence's visual debugger decodes captures with its own copy of this rule (CadenceVDRecords.cpp), which has to match it. */
 	static int32 GetCapturedSize(const FProperty& Property)
 	{
-		return Property.IsA<FBoolProperty>() ? 1 : Property.GetSize();
+		if (Property.IsA<FBoolProperty>())
+		{
+			return 1;
+		}
+		if (Property.IsA<FObjectProperty>())
+		{
+			return sizeof(FWeakObjectPtr);
+		}
+		return Property.GetSize();
+	}
+
+	/** A capture packs its values back to back, so a captured reference is not aligned for an FWeakObjectPtr. */
+	static FWeakObjectPtr ReadCapturedObject(const uint8* Captured)
+	{
+		FWeakObjectPtr Reference;
+		FMemory::Memcpy(&Reference, Captured, sizeof(FWeakObjectPtr));
+		return Reference;
 	}
 
 	static void CaptureValue(const FProperty& Property, const void* Value, uint8* Captured)
@@ -49,6 +71,11 @@ namespace UE::CadenceSceneGraph::Private
 		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
 			*Captured = BoolProperty->GetPropertyValue(Value) ? 1 : 0;
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
+		{
+			const FWeakObjectPtr Reference(ObjectProperty->GetObjectPropertyValue(Value));
+			FMemory::Memcpy(Captured, &Reference, sizeof(FWeakObjectPtr));
 		}
 		else
 		{
@@ -61,6 +88,11 @@ namespace UE::CadenceSceneGraph::Private
 		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
 			BoolProperty->SetPropertyValue(Value, *Captured != 0);
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&Property))
+		{
+			/** Null once the referenced object is destroyed or marked as garbage. Assigned through the value itself: SetObjectPropertyValue leaves a non-nullable property, which a Verse class-typed var is, unchanged when handed null. */
+			ObjectProperty->GetObjectPtrPropertyValueRef(Value) = ReadCapturedObject(Captured).Get();
 		}
 		else
 		{
@@ -79,6 +111,11 @@ namespace UE::CadenceSceneGraph::Private
 			/** Equal values agree before the subtraction: two equal infinities differ by NaN, and two NaNs never compare equal, so without this every such payload would count as a mispredict. */
 			return ValueA == ValueB || (FMath::IsNaN(ValueA) && FMath::IsNaN(ValueB)) || FMath::Abs(ValueA - ValueB) <= GPredictsVarFloatTolerance;
 		}
+		if (Property.IsA<FObjectProperty>())
+		{
+			/** Two references whose objects are gone both restore as null, and FWeakObjectPtr counts them equal. */
+			return ReadCapturedObject(A) == ReadCapturedObject(B);
+		}
 		return FMemory::Memcmp(A, B, GetCapturedSize(Property)) == 0;
 	}
 
@@ -87,6 +124,10 @@ namespace UE::CadenceSceneGraph::Private
 		if (Property.IsA<FBoolProperty>())
 		{
 			return *Captured != 0 ? TEXT("true") : TEXT("false");
+		}
+		if (Property.IsA<FObjectProperty>())
+		{
+			return GetNameSafe(ReadCapturedObject(Captured).Get());
 		}
 		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(&Property))
 		{
@@ -139,7 +180,7 @@ TArray<FProperty*> UE::CadenceSceneGraph::GetCachedPredictsVars(const UVerseClas
 
 			if (!IsCopyableVar(*Property))
 			{
-				UE_LOGF(LogCadencePredictsVarCache, Log, "%ls.%ls is not cached for resimulation: only int, float, logic and enum <predicts> vars are.",
+				UE_LOGF(LogCadencePredictsVarCache, Log, "%ls.%ls is not cached for resimulation: only int, float, logic, enum and object reference <predicts> vars are.",
 					*Class.GetName(), *Property->GetName());
 				continue;
 			}

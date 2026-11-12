@@ -405,6 +405,9 @@ enum class ECadenceVDPredictsVarKind : uint8
 
 	/** An enum var; Type is the enum's name. */
 	Enum,
+
+	/** A class-type var (an object reference); Type is the class's name, Value the referenced object's name. */
+	Object,
 };
 
 /**
@@ -425,18 +428,18 @@ struct FCadenceVDPredictsVar
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Name;
 
-	/** Which kind of var this is: Int and Enum read IntValue, Float reads FloatValue, Logic reads IntValue (0 or 1). */
+	/** Which kind of var this is: Int and Enum read IntValue, Float reads FloatValue, Logic reads IntValue (0 or 1), Object reads neither. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	ECadenceVDPredictsVarKind Kind = ECadenceVDPredictsVarKind::Int;
 
-	/** The var's Verse type: int, float, logic, or for an enum its name as it reads in Verse source. */
+	/** The var's Verse type: int, float, logic, or for an enum or a class-type var its enum's or class's name as it reads in Verse source. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Type;
 
 	/**
 	 * The value as text: an int in decimal, a float in decimal with its trailing zeros trimmed (FString::SanitizeFloat, so a value below a
-	 * millionth reads 0.0; FloatValue is exact), true or false, or an enumerator by its name as it reads in Verse source (its number when the enum
-	 * has no enumerator with that value).
+	 * millionth reads 0.0; FloatValue is exact), true or false, an enumerator by its name as it reads in Verse source (its number when the enum
+	 * has no enumerator with that value), or a referenced object by its name (None when the var references no object, or one that is gone).
 	 */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Value;
@@ -880,9 +883,9 @@ namespace UE::Cadence::VD
 
 	/**
 	 * Decodes a state cache blob of Object's <predicts> vars into OutVars, in the order the resolver lists them: offsets are rebuilt from that
-	 * list with the capture rule (a bool is one byte, any other var its property's size, values back to back). False with OutVars empty when
-	 * the blob's size is not the list's total, which includes any non-empty blob for an object with no vars; an empty blob of an object with no
-	 * vars decodes to nothing and returns true.
+	 * list with the capture rule (a bool is one byte, an object reference an FWeakObjectPtr, any other var its property's size, values back to
+	 * back). False with OutVars empty when the blob's size is not the list's total, which includes any non-empty blob for an object with no
+	 * vars; an empty blob of an object with no vars decodes to nothing and returns true.
 	 */
 	CADENCE_API bool DecodePredictsVars(const UObject& Object, TConstArrayView<uint8> Blob, TArray<FCadenceVDPredictsVar>& OutVars);
 
