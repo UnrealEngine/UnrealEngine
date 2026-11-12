@@ -58,7 +58,21 @@ void AppendDecimalToString(FUtf8StringBuilderBase& Builder, VFloat Float, EFloat
 		// - It prints no more than 6 digits after the decimal point, while 64-bit floats may require hundreds of digits after the decimal point for exact reproduction.
 		// - It prints 6 digits regardless of whether they are needed.
 		// - It doesn't always print a decimal point, which might be desirable to ensure the output is syntactically distinct from integers.
+#if HAS_FP_CHARCONV
+		// Same output as %f, but exact on every platform: some C libraries' %f drop digits past ~20 significant figures.
+		// 309 integer digits for the largest double, plus sign, point, 6 decimals.
+		constexpr size_t NumBufferChars = 320;
+		char Buffer[NumBufferChars];
+		std::to_chars_result Result = std::to_chars(Buffer, Buffer + NumBufferChars, Float.AsDouble(), std::chars_format::fixed, 6);
+		if (!ensure(Result.ec == std::errc{}))
+		{
+			Builder.Append(UTF8TEXT("<std::to_chars error>"));
+			return;
+		}
+		Builder.Append(FUtf8StringView(Buffer, IntCastChecked<int32>(Result.ptr - Buffer)));
+#else
 		Builder.Appendf(UTF8TEXT("%f"), Float.AsDouble());
+#endif
 	}
 	else
 	{

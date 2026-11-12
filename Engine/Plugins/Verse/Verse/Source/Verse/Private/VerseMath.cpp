@@ -88,6 +88,11 @@ namespace verse
 
 		double Pow(double X, double Exponent)
 		{
+			// Verse defines Pow(1, NaN) = 1; not every libm does.
+			if (X == 1.0)
+			{
+				return 1.0;
+			}
 			return FMath::Pow(uLang::CMath::Extensionalize(X), Exponent);
 		}
 
