@@ -79,39 +79,65 @@ void FDiskCacheGovernor::Configure(FDiskCacheGovernor::FCacheState& CacheState, 
 {
 	const int64 CycleFreq		= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 	const FAllowance& Allowance	= Config.Allowance;
-	CacheState.Demand			= Config.Demand;
 
-	ON_SCOPE_EXIT
+	// Hotfixable values; anything the pacing math cannot honor is rejected and the previous limits are kept.
+	if (Allowance.Ops == 0 || Allowance.Seconds == 0)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Streaming cache write limits, BytesPerPeriod=%u, OpsPerPeriod=%u, Period=%us, Factor=%.2f, BytesPerOp=%u, OpInterval=%ums, MaxOps=%u",
-			Allowance.Bytes, Allowance.Ops, Allowance.Seconds, GIasCacheSuspendTimeoutFactor,
-			CacheState.OpAllowance, uint32(FPlatformTime::ToMilliseconds64(CacheState.OpInterval)), CacheState.MaxOpCount);
-	};
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring streaming cache write limits, OpsPerPeriod=%u and Period=%us must be non-zero", Allowance.Ops, Allowance.Seconds);
+		return;
+	}
 
+	uint32 OpAllowance	= 0;
+	int64 OpInterval	= 0;
+	uint32 MaxOpCount	= 0;
 	if (Config.CommitBufferSize == 0)
 	{
-		CacheState.OpAllowance	= Allowance.Bytes / Allowance.Ops;
-		CacheState.OpInterval	= (CycleFreq * Allowance.Seconds) / Allowance.Ops;
-		CacheState.MaxOpCount	= 4;
-		return;
+		OpAllowance	= Allowance.Bytes / Allowance.Ops;
+		OpInterval	= (CycleFreq * Allowance.Seconds) / Allowance.Ops;
+		MaxOpCount	= 4;
 	}
-
 	// A small commit buffer will make us op bound
-	if (uint32 CommitWidth = Config.CommitBufferSize * Allowance.Ops; CommitWidth < Allowance.Bytes)
+	else if (uint64(Config.CommitBufferSize) * Allowance.Ops < Allowance.Bytes)
 	{
-		CacheState.OpAllowance	= Config.CommitBufferSize;
-		CacheState.OpInterval	= (Allowance.Seconds * CycleFreq * 3) / Allowance.Ops;
-		CacheState.MaxOpCount	= 1;
+		OpAllowance	= Config.CommitBufferSize;
+		OpInterval	= (Allowance.Seconds * CycleFreq * 3) / Allowance.Ops;
+		MaxOpCount	= 1;
+	}
+	// Allowance bound; the period's ops must also cover the journal commits.
+	else
+	{
+		const int32 BlockCount		= FMath::Max<int32>(1, Allowance.Bytes / Config.CommitBufferSize);
+		const uint32 CommitOpCost	= uint32(BlockCount) * 3;
+		const uint32 OpBudget		= Allowance.Ops > CommitOpCost ? Allowance.Ops - CommitOpCost : 0;
+		MaxOpCount = OpBudget / uint32(BlockCount);
+		if (MaxOpCount < 2)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring streaming cache write limits, OpsPerPeriod=%u cannot cover %u commit ops for BytesPerPeriod=%u", Allowance.Ops, CommitOpCost, Allowance.Bytes);
+			return;
+		}
+		OpAllowance	= Config.CommitBufferSize / MaxOpCount;
+		OpInterval	= (Allowance.Seconds * CycleFreq) / (BlockCount * (MaxOpCount - 1));
+	}
+
+	// TryBeginWrite() returns the allowance (up to MaxOpCount * OpAllowance with runoff) and the wait (OpInterval/4)
+	// through a signed int32; zero either way is a stall.
+	const int64 MaxWaitCycles = OpInterval >> 2;
+	if (MaxWaitCycles <= 0 || MaxWaitCycles >= MAX_int32 || OpAllowance == 0 || uint64(OpAllowance) * MaxOpCount > MAX_int32)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "Ignoring streaming cache write limits, BytesPerPeriod=%u, OpsPerPeriod=%u, Period=%us give an unusable BytesPerOp=%u or OpInterval=%lld cycles", Allowance.Bytes, Allowance.Ops, Allowance.Seconds, OpAllowance, OpInterval);
 		return;
 	}
 
-	// Allowance bound.
-	const int32 BlockCount		= FMath::Max<int32>(1, Allowance.Bytes / Config.CommitBufferSize);
-	const int32 CommitOpCost	= BlockCount * 3;
-	CacheState.MaxOpCount		= (Allowance.Ops - CommitOpCost) / BlockCount;
-	CacheState.OpAllowance		= Config.CommitBufferSize / CacheState.MaxOpCount;
-	CacheState.OpInterval		= (Allowance.Seconds * CycleFreq) / (BlockCount * (CacheState.MaxOpCount - 1));
-	CacheState.State			= FCacheState::EState::Waiting;
+	CacheState.Demand		= Config.Demand;
+	CacheState.OpAllowance	= OpAllowance;
+	CacheState.OpInterval	= OpInterval;
+	CacheState.MaxOpCount	= MaxOpCount;
+	CacheState.RunOff		= 0;
+	CacheState.CyclesPerByte.store(double(OpInterval) / double(OpAllowance), std::memory_order_relaxed);
+
+	UE_LOGF(LogIoStoreOnDemand, Log, "Streaming cache write limits, BytesPerPeriod=%u, OpsPerPeriod=%u, Period=%us, Factor=%.2f, BytesPerOp=%u, OpInterval=%ums, MaxOps=%u",
+		Allowance.Bytes, Allowance.Ops, Allowance.Seconds, GIasCacheSuspendTimeoutFactor,
+		OpAllowance, uint32(FPlatformTime::ToMilliseconds64(OpInterval)), MaxOpCount);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -216,16 +242,14 @@ int32 FDiskCacheGovernor::GetMaxWaitCycles(FDiskCacheGovernor::FCacheState& Cach
 void FDiskCacheGovernor::OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount_Unused)
 {
 	const double Factor = FMath::Max(0.0, FMath::Min(1.0, double(GIasCacheSuspendTimeoutFactor)));
-	if (ByteCount == 0 || Factor <= 0.0 || StreamingCacheState.OpAllowance == 0)
+	const double CyclesPerByte = StreamingCacheState.CyclesPerByte.load(std::memory_order_relaxed);
+	if (ByteCount == 0 || Factor <= 0.0 || CyclesPerByte <= 0.0)
 	{
 		return;
 	}
 
 	// Suspend the streaming cache by computing the number of cycles to wait before the next write
-	const double Ops			= double(ByteCount) / double(StreamingCacheState.OpAllowance);
-	const double CyclesPerOp	= double(StreamingCacheState.OpInterval);
-
-	if (int64 Cycles = int64(Ops * CyclesPerOp * Factor); Cycles > 0)
+	if (int64 Cycles = int64(double(ByteCount) * CyclesPerByte * Factor); Cycles > 0)
 	{
 		StreamingCacheState.CyclesSuspended.fetch_add(Cycles);
 	}
@@ -295,7 +319,6 @@ void FPlatformWriteMonitorGovernor::ConfigureStreamingCache(const FConfig& InCon
 {
 	Demand = InConfig.Demand;
 	IasMaxWritesBeforeFlush = FMath::Max(1u, InConfig.Allowance.Ops / IasOpsPerFlush);
-	IasOpCount = 0;
 
 	UE_LOGF(LogIoStoreOnDemand, Log, "Ias streaming cache write limits driven by PlatformWriteMonitor, MaxWritesBeforeFlush=%u", IasMaxWritesBeforeFlush);
 }

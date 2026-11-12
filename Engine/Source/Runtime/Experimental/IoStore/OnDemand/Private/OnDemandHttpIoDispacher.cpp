@@ -34,6 +34,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Fork.h"
 #include "Misc/SingleThreadRunnable.h"
+#include "OnDemandConfig.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandMisc.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -1895,6 +1896,7 @@ private:
 	/** Guards HttpClient recreation and access from other threads. */
 	mutable FMutex							HttpClientMutex;
 	FDelegateHandle							OnRecreateHttpClientHandle;
+	FDelegateHandle							OnConfigSectionsChangedHandle;
 #if !NO_CVARS
 	FDelegateHandle							OnJournalMagicChangedHandle;
 #endif // !NO_CVARS
@@ -1935,6 +1937,19 @@ private:
 FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 	: Cache(MoveTemp(InCache))
 {
+	if (Cache)
+	{
+		// Hotfixes to [Ias] re-apply the streaming cache write limits.
+		OnConfigSectionsChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddLambda([this](const FString& IniFilename, const TSet<FString>& SectionNames)
+			{
+				if (IniFilename == GEngineIni && SectionNames.Contains(TEXT("Ias")))
+				{
+					const FIasCacheConfig CacheConfig = Config::GetStreamingCacheConfig(FCommandLine::Get());
+					Cache->UpdateWriteRate(CacheConfig.WriteRate, CacheConfig.Demand);
+				}
+			});
+	}
+
 #if !NO_CVARS
 	if (Cache)
 	{
@@ -2036,6 +2051,8 @@ FHttpDispatcher::~FHttpDispatcher()
 		OnRecreateHttpClient.Remove(OnRecreateHttpClientHandle);
 		OnRecreateHttpClientHandle.Reset();
 	}
+
+	FCoreDelegates::TSOnConfigSectionsChanged().Remove(OnConfigSectionsChangedHandle);
 
 #if !NO_CVARS
 	if (OnJournalMagicChangedHandle.IsValid())

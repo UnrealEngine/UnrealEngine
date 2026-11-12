@@ -86,6 +86,7 @@ private:
 		uint32				MaxOpCount = 0;
 		uint32				OpAllowance = 0;
 		std::atomic_int64_t	CyclesSuspended{0};
+		std::atomic<double>	CyclesPerByte{0.0}; // OpInterval / OpAllowance as one value, read by OnInstallCacheFlushed() off the service thread
 		FDemand				Demand;
 		EState				State = EState::Waiting;
 	};

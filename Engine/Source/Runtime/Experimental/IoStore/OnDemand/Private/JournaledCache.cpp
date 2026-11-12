@@ -1763,6 +1763,7 @@ public:
 	void					CancelRead(const FIoBuffer* GivenDest);
 	void					Drop();
 	void					UpdateMagicValue(FCache* Cache, uint32 MagicValue);
+	void					ReconfigureGovernor(const IDiskCacheGovernor::FConfig& Config);
 
 private:
 	union FWork
@@ -1774,7 +1775,8 @@ private:
 			Work_Read,
 			Work_Cancel,
 			Work_Drop,
-			Work_UpdateMagicValue
+			Work_UpdateMagicValue,
+			Work_GovConfig
 		};
 
 		template <typename Type>
@@ -1803,6 +1805,10 @@ private:
 		struct {				// governor
 			uint16				_What0;
 			TField<IDiskCacheGovernor*> Gov;
+		};
+		struct {				// governor config (owned by the work item until applied)
+			uint16				_What1;
+			TField<const IDiskCacheGovernor::FConfig*> GovConfig;
 		};
 	};
 	static_assert(sizeof(FWork) == sizeof(uint16) * 9);
@@ -1845,6 +1851,23 @@ FServiceThread& FServiceThread::Get()
 FServiceThread::~FServiceThread()
 {
 	Thread.Reset();
+
+	// Work queued after the thread's final drain is never processed; release what it owns.
+	for (int32 i = 0, n = PendingWork.Num(); i < n; ++i)
+	{
+		const FWork& Work = PendingWork[i];
+		if (Work.What == FWork::Work_Read)
+		{
+			++i; // skip the read's params
+			continue;
+		}
+
+		if (Work.What == FWork::Work_GovConfig)
+		{
+			const IDiskCacheGovernor::FConfig* Config = Work.GovConfig;
+			delete Config;
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1898,6 +1921,18 @@ void FServiceThread::SetGovernor(IDiskCacheGovernor* Gov)
 	FWork Work;
 	Work.What = FWork::Work_Gov;
 	Work.Gov = Gov;
+	SubmitWork(&Work, 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FServiceThread::ReconfigureGovernor(const IDiskCacheGovernor::FConfig& Config)
+{
+	LLM_SCOPE_BYTAG(Ias);
+
+	// Applied on the service thread so the governor state is never mutated mid-write.
+	FWork Work;
+	Work.What = FWork::Work_GovConfig;
+	Work.GovConfig = new IDiskCacheGovernor::FConfig(Config);
 	SubmitWork(&Work, 1);
 }
 
@@ -2162,6 +2197,18 @@ void FServiceThread::ReceiveWork()
 			continue;
 		}
 
+		if (Work.What == FWork::Work_GovConfig)
+		{
+			const IDiskCacheGovernor::FConfig* ConfigPtr = Work.GovConfig;
+			TUniquePtr<const IDiskCacheGovernor::FConfig> Config(ConfigPtr);
+			// Without registered caches the owner may already have destroyed the governor (its Work_Gov(nullptr) can still be queued).
+			if (Governor != nullptr && Caches.Num() > 0)
+			{
+				Governor->ConfigureStreamingCache(*Config);
+			}
+			continue;
+		}
+
 		check(Work.What == FWork::Work_Read);
 		ActiveReads.Add(Work);
 		ActiveReads.Add(InboundWork[++i]); // the read's params
@@ -2273,6 +2320,7 @@ public:
 	virtual FIoStatus			Put(const FIoHash& Key, FIoBuffer& Data) override;
 	virtual FIoStatus			Evict(const FIoHash& Key) override;
 	virtual void				UpdateMagicValue(uint32 MagicValue) override;
+	virtual void				UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand) override;
 private:
 	struct FMaterialOp
 	{
@@ -2282,7 +2330,9 @@ private:
 
 	virtual void				OnRead(const FReadResult* Results, int32 Num) override;
 	static uint64				ReduceKey(const FIoHash& Key);
+	static void					SetGovernorWriteRate(IDiskCacheGovernor::FConfig& OutConfig, const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand);
 	IDiskCacheGovernor&			DiskCacheGovernor;
+	IDiskCacheGovernor::FConfig	GovernorConfig;
 	JournaledCache::FCache*		Cache = nullptr;
 	UE::Tasks::FPipe			GetPipe = UE::Tasks::FPipe(TEXT("IasCacheGetPipe"));
 	FCriticalSection			Lock;
@@ -2333,19 +2383,10 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 	static_cast<FIasCacheConfig&>(EventualConfig) = Config;
 	EventualConfig.Path = CachePath;
 
-	const FIasCacheConfig::FRate& WriteRate = Config.WriteRate;
-	const FIasCacheConfig::FDemand& Demand = Config.Demand;
-
 	// Configure the governor
-	IDiskCacheGovernor::FConfig Cfg;
-	Cfg.Allowance.Bytes		= WriteRate.Allowance;
-	Cfg.Allowance.Ops		= WriteRate.Ops;
-	Cfg.Allowance.Seconds	= WriteRate.Seconds;
-	Cfg.Demand.Threshold	= Demand.Threshold;
-	Cfg.Demand.Boost		= Demand.Boost;
-	Cfg.Demand.SuperBoost	= Demand.SuperBoost;
-	Cfg.CommitBufferSize	= JournaledCache::GetWriteCommitThreshold(CachePath);
-	DiskCacheGovernor.ConfigureStreamingCache(Cfg);
+	SetGovernorWriteRate(GovernorConfig, Config.WriteRate, Config.Demand);
+	GovernorConfig.CommitBufferSize = JournaledCache::GetWriteCommitThreshold(CachePath);
+	DiskCacheGovernor.ConfigureStreamingCache(GovernorConfig);
 
 	TUniquePtr<FCache> NewCache = MakeUnique<FCache>(MoveTemp(EventualConfig));
 
@@ -2477,6 +2518,40 @@ FIoStatus FJournaledCache::Evict(const FIoHash& Key)
 void FJournaledCache::UpdateMagicValue(uint32 MagicValue)
 {
 	JournaledCache::FServiceThread::Get().UpdateMagicValue(Cache, MagicValue);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FJournaledCache::SetGovernorWriteRate(IDiskCacheGovernor::FConfig& OutConfig, const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand)
+{
+	OutConfig.Allowance.Bytes	= WriteRate.Allowance;
+	OutConfig.Allowance.Ops		= WriteRate.Ops;
+	OutConfig.Allowance.Seconds	= WriteRate.Seconds;
+	OutConfig.Demand.Threshold	= Demand.Threshold;
+	OutConfig.Demand.Boost		= Demand.Boost;
+	OutConfig.Demand.SuperBoost	= Demand.SuperBoost;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FJournaledCache::UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand)
+{
+	IDiskCacheGovernor::FConfig NewConfig = GovernorConfig;
+	SetGovernorWriteRate(NewConfig, WriteRate, Demand);
+
+	// GovernorConfig is the last requested budget (the governor validates on apply); resend only on change since it resets pacing.
+	const bool bUnchanged =
+		NewConfig.Allowance.Bytes == GovernorConfig.Allowance.Bytes &&
+		NewConfig.Allowance.Ops == GovernorConfig.Allowance.Ops &&
+		NewConfig.Allowance.Seconds == GovernorConfig.Allowance.Seconds &&
+		NewConfig.Demand.Threshold == GovernorConfig.Demand.Threshold &&
+		NewConfig.Demand.Boost == GovernorConfig.Demand.Boost &&
+		NewConfig.Demand.SuperBoost == GovernorConfig.Demand.SuperBoost;
+	if (bUnchanged)
+	{
+		return;
+	}
+
+	GovernorConfig = NewConfig;
+	JournaledCache::FServiceThread::Get().ReconfigureGovernor(GovernorConfig);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

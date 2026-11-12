@@ -17,6 +17,32 @@ struct FIoHash;
 namespace UE::IoStore
 {
 
+struct FIasCacheConfig
+{
+	struct FRate
+	{
+		uint32	Allowance = 16 << 20;
+		uint32	Ops = 32;
+		uint32	Seconds = 60;
+	};
+
+	struct FDemand
+	{
+		uint8	Threshold = 30;
+		uint8	Boost = 60;
+		uint8	SuperBoost = 87;
+	};
+
+	FStringView Name = TEXT("ias");
+	uint64		DiskQuota = 512ull << 20;
+	uint32		MemoryQuota = 2 << 20;
+	uint32		JournalQuota = 4 << 20; // description in JournalCache.cpp
+	uint32		JournalMagic = 0; // can be used to invalidate cache
+	FRate		WriteRate;
+	FDemand		Demand;
+	bool		DropCache = false;
+};
+
 /** Cache for binary blobs with a 20 byte cache key. */
 class IIasCache
 {
@@ -58,32 +84,9 @@ public:
 
 	/** Update the value initially provided by FIasCacheConfig::JournalMagic */
 	virtual void UpdateMagicValue(uint32 MagicValue) = 0;
-};
 
-struct FIasCacheConfig
-{
-	struct FRate
-	{
-		uint32	Allowance = 16 << 20;
-		uint32	Ops = 32;
-		uint32	Seconds = 60;
-	};
-
-	struct FDemand
-	{
-		uint8	Threshold = 30;
-		uint8	Boost = 60;
-		uint8	SuperBoost = 87;
-	};
-
-	FStringView Name = TEXT("ias");
-	uint64		DiskQuota = 512ull << 20;
-	uint32		MemoryQuota = 2 << 20;
-	uint32		JournalQuota = 4 << 20; // description in JournalCache.cpp
-	uint32		JournalMagic = 0; // can be used to invalidate cache
-	FRate		WriteRate;
-	FDemand		Demand;
-	bool		DropCache = false;
+	/** Re-apply the disk write budget initially provided by FIasCacheConfig::WriteRate/Demand, e.g. after a hotfix. */
+	virtual void UpdateWriteRate(const FIasCacheConfig::FRate& WriteRate, const FIasCacheConfig::FDemand& Demand) = 0;
 };
 
 TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config, class IDiskCacheGovernor& Governor);
