@@ -116,6 +116,12 @@ private:
 	/** Append information on the path for the Copy tooltip based on the current selection */
 	FText GetSelectionInformationForCopy(EAssetViewCopyType InCopyType) const;
 
+	/** Return the tooltip for the CopyFilePath entry, including the file path of the current selection */
+	FText GetCopyFilePathTooltip() const;
+
+	/** Append "+N more" to the given path text when more than one file is selected */
+	FText AppendAdditionalFileCountForCopy(FText InFirstPathText) const;
+
 	bool AddPublicStateMenuOptions(UToolMenu* Menu);
 
 	/** Adds menu options related to working with collections */

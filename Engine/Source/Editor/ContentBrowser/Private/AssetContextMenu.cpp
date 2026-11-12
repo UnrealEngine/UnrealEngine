@@ -767,7 +767,7 @@ bool FAssetContextMenu::AddReferenceMenuOptions(UToolMenu* Menu)
 			Section.AddMenuEntry(
 				"CopyFilePath",
 				LOCTEXT("CopyFilePath", "Copy File Path"),
-				LOCTEXT("CopyFilePathTooltip", "Copies the file paths on disk for the selected assets to the clipboard."),
+				GetCopyFilePathTooltip(),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteCopyFilePath))
 			);
@@ -876,20 +876,44 @@ FText FAssetContextMenu::GetSelectionInformationForCopy(EAssetViewCopyType InCop
 			SelectionInformationForCopy = FText::FromString(MoveTemp(AdditionalInformation));
 		}
 
-		if (SelectedFiles.Num() > 1)
-		{
-			FText MoreFileCount = FText::Format(LOCTEXT("AdditionalFileCountTooltip", "+{0} more"), FText::AsNumber(SelectedFiles.Num() - 1));
-
-			TArray<FText> SelectionInformationTexts;
-			SelectionInformationTexts.Reserve(2);
-			SelectionInformationTexts.Add(MoveTemp(SelectionInformationForCopy));
-			SelectionInformationTexts.Add(MoveTemp(MoreFileCount));
-
-			SelectionInformationForCopy = FText::Join(LOCTEXT("JoinAdditionalFileCountTooltip", "\n"), SelectionInformationTexts);
-		}
+		SelectionInformationForCopy = AppendAdditionalFileCountForCopy(MoveTemp(SelectionInformationForCopy));
 	}
 
 	return SelectionInformationForCopy;
+}
+
+FText FAssetContextMenu::GetCopyFilePathTooltip() const
+{
+	static const FText CopyFilePathBaseTooltip = LOCTEXT("CopyFilePathBaseTooltip", "Copies the file paths on disk for the selected asset(s) to the clipboard:");
+
+	if (SelectedFiles.IsEmpty())
+	{
+		return CopyFilePathBaseTooltip;
+	}
+
+	TArray<FText> TextsToJoin;
+	TextsToJoin.Reserve(2);
+	TextsToJoin.Add(CopyFilePathBaseTooltip);
+	TextsToJoin.Add(AppendAdditionalFileCountForCopy(FText::FromString(ContentBrowserUtils::GetItemFilePathText(SelectedFiles[0]))));
+
+	return FText::Join(LOCTEXT("CopyTooltipDelimiter", "\n"), TextsToJoin);
+}
+
+FText FAssetContextMenu::AppendAdditionalFileCountForCopy(FText InFirstPathText) const
+{
+	if (SelectedFiles.Num() <= 1)
+	{
+		return InFirstPathText;
+	}
+
+	FText MoreFileCount = FText::Format(LOCTEXT("AdditionalFileCountTooltip", "+{0} more"), FText::AsNumber(SelectedFiles.Num() - 1));
+
+	TArray<FText> SelectionInformationTexts;
+	SelectionInformationTexts.Reserve(2);
+	SelectionInformationTexts.Add(MoveTemp(InFirstPathText));
+	SelectionInformationTexts.Add(MoveTemp(MoreFileCount));
+
+	return FText::Join(LOCTEXT("JoinAdditionalFileCountTooltip", "\n"), SelectionInformationTexts);
 }
 
 bool FAssetContextMenu::AddAssetTypeMenuOptions(UToolMenu* Menu)

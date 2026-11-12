@@ -86,6 +86,9 @@ namespace ContentBrowserUtils
 	/** Copies file paths on disk to the specified items to the clipboard */
 	void CopyFilePathsToClipboard(const TArray<FContentBrowserItem>& ItemsToCopy);
 
+	/** Returns the text CopyFilePathsToClipboard copies for a single item: its full path on disk, or a "no file on disk" message */
+	FString GetItemFilePathText(const FContentBrowserItem& Item);
+
 	/** Check whether the given item is considered to be developer content */
 	bool IsItemDeveloperContent(const FContentBrowserItem& InItem);
 

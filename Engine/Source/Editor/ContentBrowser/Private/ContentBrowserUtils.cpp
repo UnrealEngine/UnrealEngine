@@ -554,22 +554,25 @@ void ContentBrowserUtils::CopyFilePathsToClipboard(const TArray<FContentBrowserI
 			ClipboardText += LINE_TERMINATOR;
 		}
 
-		FString ItemFilename;
-		if (Item.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
-		{
-			ItemFilename = FPaths::ConvertRelativePathToFull(ItemFilename);
-			FPaths::MakePlatformFilename(ItemFilename);
-			ClipboardText += ItemFilename;
-		}
-		else
-		{
-			// Add a message for when a user tries to copy the path to a file that doesn't exist on disk of the form
-			// <ItemName>: No file on disk
-			ClipboardText += FString::Printf(TEXT("%s: No file on disk"), *Item.GetDisplayName().ToString());
-		}
+		ClipboardText += GetItemFilePathText(Item);
 	}
 
 	FPlatformApplicationMisc::ClipboardCopy(*ClipboardText);
+}
+
+FString ContentBrowserUtils::GetItemFilePathText(const FContentBrowserItem& Item)
+{
+	FString ItemFilename;
+	if (Item.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
+	{
+		ItemFilename = FPaths::ConvertRelativePathToFull(ItemFilename);
+		FPaths::MakePlatformFilename(ItemFilename);
+		return ItemFilename;
+	}
+
+	// Add a message for when a user tries to copy the path to a file that doesn't exist on disk of the form
+	// <ItemName>: No file on disk
+	return FString::Printf(TEXT("%s: No file on disk"), *Item.GetDisplayName().ToString());
 }
 
 bool ContentBrowserUtils::IsItemDeveloperContent(const FContentBrowserItem& InItem)
