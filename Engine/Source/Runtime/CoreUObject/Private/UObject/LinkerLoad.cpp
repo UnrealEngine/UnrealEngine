@@ -2898,12 +2898,128 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 		return LINKER_Loaded;
 	}
 
+	// The table describes the super types of import types, for placeholder types and dynamic imports. A package is still
+	// loadable without it. Engine versions that did not validate the table loaded such packages with an empty one.
 	if (Summary.ImportTypeHierarchiesCount < 0)
 	{
+		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Ignoring the import type hierarchies: the package summary has an invalid entry count (%d). Resave the package to fix this."),
+			Summary.ImportTypeHierarchiesCount);
+		bHasSerializedImportTypeHierarchies = true;
+		return LINKER_Loaded;
+	}
+
+	// The tables are walked without creating names or allocating anything, so that looking for a table where there is none
+	// cannot put the linker in error.
+	constexpr int64 SerializedNameSize = 2 * sizeof(int32);
+	const int64 EndOfHeader = FMath::Min<int64>(Summary.TotalHeaderSize, TotalSize());
+	const auto ReadInt32 = [this, EndOfHeader](int64& InOutOffset, int32& OutValue)
+	{
+		if (InOutOffset < 0 || InOutOffset + static_cast<int64>(sizeof(int32)) > EndOfHeader)
+		{
+			return false;
+		}
+		// Consecutive reads stay sequential for the loader
+		if (Tell() != InOutOffset)
+		{
+			Seek(InOutOffset);
+		}
+		*this << OutValue;
+		InOutOffset += sizeof(int32);
+		return true;
+	};
+
+	// Returns the offset that follows the searchable names, or INDEX_NONE when they are not where the summary says
+	const auto FindEndOfSearchableNames = [this, EndOfHeader, &ReadInt32]() -> int64
+	{
+		int64 Offset = Summary.SearchableNamesOffset;
+		int32 NumEntries = 0;
+		// One entry per import or export at most
+		if (!ReadInt32(Offset, NumEntries) || NumEntries < 0 || NumEntries > ImportMap.Num() + ExportMap.Num())
+		{
+			return INDEX_NONE;
+		}
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			int32 PackageIndex = 0;
+			int32 NumNames = 0;
+			if (!ReadInt32(Offset, PackageIndex) || !ReadInt32(Offset, NumNames) || NumNames < 0 || NumNames > (EndOfHeader - Offset) / SerializedNameSize)
+			{
+				return INDEX_NONE;
+			}
+			Offset += NumNames * SerializedNameSize;
+		}
+		return Offset;
+	};
+
+	// A table has the entry count of the summary, and each entry describes an import or an export with names of this package
+	const auto IsImportTypeHierarchyTableAt = [this, EndOfHeader, &ReadInt32](int64 Offset)
+	{
+		constexpr int32 NumNamesPerSuperType = 4;
+		int32 NumEntries = 0;
+		if (Offset <= 0 || !ReadInt32(Offset, NumEntries) || NumEntries != Summary.ImportTypeHierarchiesCount)
+		{
+			return false;
+		}
+		for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
+		{
+			int32 PackageIndex = 0;
+			int32 NumSuperTypes = 0;
+			if (!ReadInt32(Offset, PackageIndex) || !ReadInt32(Offset, NumSuperTypes))
+			{
+				return false;
+			}
+			const bool bIsValidPackageIndex = PackageIndex > 0 ? ExportMap.IsValidIndex(PackageIndex - 1) : (PackageIndex < 0 && ImportMap.IsValidIndex(-(PackageIndex + 1)));
+			if (!bIsValidPackageIndex || NumSuperTypes < 0 || NumSuperTypes > (EndOfHeader - Offset) / (NumNamesPerSuperType * SerializedNameSize))
+			{
+				return false;
+			}
+			for (int64 NameIndex = 0; NameIndex < static_cast<int64>(NumSuperTypes) * NumNamesPerSuperType; ++NameIndex)
+			{
+				int32 NameMapIndex = 0;
+				int32 NameNumber = 0;
+				if (!ReadInt32(Offset, NameMapIndex) || !ReadInt32(Offset, NameNumber) || !NameMap.IsValidIndex(NameMapIndex))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	};
+
+	// The table is saved right after the searchable names, so that location is used rather than the offset of the summary:
+	// asset header patchers that did not know about the table left its offset untouched when they resized the header,
+	// but did update the offset of the searchable names. The offset of the summary is used when no table is there.
+	int64 TableOffset = (Summary.SearchableNamesOffset > 0) ? FindEndOfSearchableNames() : static_cast<int64>(INDEX_NONE);
+	if (TableOffset == INDEX_NONE)
+	{
+		TableOffset = Summary.ImportTypeHierarchiesOffset;
+	}
+	if (!IsImportTypeHierarchyTableAt(TableOffset))
+	{
+		TableOffset = IsImportTypeHierarchyTableAt(Summary.ImportTypeHierarchiesOffset) ? Summary.ImportTypeHierarchiesOffset : INDEX_NONE;
+	}
+
+	if (IsError() || Loader->IsError())
+	{
+		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Failed to read the package while looking for the import type hierarchies."));
 		return LINKER_Failed;
 	}
 
-	Seek(Summary.ImportTypeHierarchiesOffset);
+	if (TableOffset == INDEX_NONE)
+	{
+		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("Ignoring the import type hierarchies: no table with the %d entries of the package summary was found at offset %d. Missing import types of this package will not be replaced by placeholder types, and dynamic imports of exports whose class is in this package can be skipped. Resave the package to fix this."),
+			Summary.ImportTypeHierarchiesCount, Summary.ImportTypeHierarchiesOffset);
+		bHasSerializedImportTypeHierarchies = true;
+		return LINKER_Loaded;
+	}
+
+	if (TableOffset != Summary.ImportTypeHierarchiesOffset)
+	{
+		UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("The import type hierarchies were found at offset %lld instead of offset %d of the package summary. Resave the package to fix this."),
+			TableOffset, Summary.ImportTypeHierarchiesOffset);
+	}
+
+	Seek(TableOffset);
 
 	int32 NumTypeHierarchies = 0;
 	FStructuredArchive::FArray Array = StructuredArchiveRootRecord->EnterArray(TEXT("ImportTypeHierarchies"), NumTypeHierarchies);
