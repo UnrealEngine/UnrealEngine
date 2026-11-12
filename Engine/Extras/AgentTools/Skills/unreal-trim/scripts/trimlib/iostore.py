@@ -150,10 +150,18 @@ def _oodle():
         if e:
             cands += glob.glob(os.path.join(e, 'Binaries', 'DotNET', '*', 'runtimes', 'win-x64', 'native', 'oo2core*.dll'))
             cands += glob.glob(os.path.join(e, 'Binaries', 'Win64', 'oo2core*.dll'))
-        cands += [os.environ.get('TRIM_OODLE_DLL', '')]
+            sdks = os.path.join(e, 'Source', 'Runtime', 'OodleDataCompression', 'Sdks', '*', 'lib')
+            cands += glob.glob(os.path.join(sdks, 'Linux', 'liboo2corelinux64.so*'))
+            cands += glob.glob(os.path.join(sdks, 'LinuxArm64', 'liboo2corelinuxarm64.so*'))
+            cands += glob.glob(os.path.join(sdks, 'Mac', 'liboo2coremac64.*.dylib'))
+            cands += glob.glob(os.path.join(e, 'Binaries', 'DotNET', '*', 'runtimes', '*64', 'native', 'liboo2core.*'))
+        cands += [os.path.abspath(os.environ['TRIM_OODLE_DLL'])] if os.environ.get('TRIM_OODLE_DLL') else []
         for c in cands:
             if c and os.path.exists(c):
-                lib = ctypes.WinDLL(c)
+                try:
+                    lib = ctypes.WinDLL(c) if os.name == 'nt' else ctypes.CDLL(c)
+                except OSError:
+                    continue  # another platform's library, e.g. a Windows DLL found on Linux
                 f = lib.OodleLZ_Decompress
                 f.restype = ctypes.c_int64
                 f.argtypes = [ctypes.c_void_p, ctypes.c_int64, ctypes.c_void_p, ctypes.c_int64, ctypes.c_int,
@@ -162,7 +170,8 @@ def _oodle():
                 _OODLE = lib
                 break
         else:
-            raise RuntimeError('no oo2core library found (set TRIM_OODLE_DLL)')
+            raise RuntimeError('no oo2core library found (set TRIM_OODLE_DLL to oo2core*.dll, liboo2corelinux64.so.* or '
+                               'liboo2coremac64.*.dylib)')
     return _OODLE
 
 
