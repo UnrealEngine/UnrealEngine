@@ -269,6 +269,11 @@ public:
 	 *  driven by panel open, not by tick. */
 	UE::UnrealCanvasBridge::EUnrealCanvasInstallAction EvaluateInstallAction(FText& OutReason) const;
 
+	/** The build this plugin's Binaries/ carries, when it is an update for the running
+	 *  build: not installed, its zip present in this workspace, and a newer server than
+	 *  the one running. Unset otherwise, and always in developer mode. */
+	TOptional<UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo> FindPerforceUpdate() const;
+
 	/** Re-snapshot the tool lists in place (`UnrealCanvas.RefreshToolset`). True means dispatched, not fresh. */
 	bool RefreshUnrealCanvasToolset();
 
@@ -457,6 +462,15 @@ private:
 	 *  already tried this session. True when the install started. */
 	bool MaybeStartPerforceAutoInstall();
 
+	/** During the launch update check, install FindPerforceUpdate() in place of starting
+	 *  the build just resolved; the server starts once the install finishes, on the new
+	 *  build or, if the install fails, on the old one. True when the install started. */
+	bool MaybeStartPerforceLaunchUpdate();
+
+	/** End the launch update check once the build server has answered and no update it
+	 *  started is still installing. Updates found after that are held for the user. */
+	void SettleLaunchUpdateCheck();
+
 	/** Fetch Build's manifest, then hand it to the installer. */
 	void StartRemoteInstall(const UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild& Build, bool bPinWhenInstalled, bool bAutomatic);
 
@@ -513,7 +527,7 @@ private:
 	/** Origin of the last register attempt, so RefreshUnrealCanvasToolset can retry it. Empty until then. */
 	FString LastMcpOrigin;
 
-	/** Monotonic counter bumped on every LaunchServer / ShutdownModule. The async probe
+	/** Monotonic counter bumped on every LaunchServer dispatch, RestartServer and ShutdownModule. The async probe
 	 *  continuation captures its value at dispatch time and bails if it no longer matches,
 	 *  so a restart or shutdown mid-probe cleanly supersedes the in-flight result. Only
 	 *  read/written on the game thread. */
@@ -547,6 +561,17 @@ private:
 
 	/** The running (or last) remote install was started by MaybeStartAutoInstall. */
 	bool bAutoInstallInFlight = false;
+
+	/** Set from module load until SettleLaunchUpdateCheck. Updates found meanwhile are
+	 *  forced: they install and the server switches to them without asking. */
+	bool bLaunchUpdateCheckPending = true;
+
+	/** The automatic install running (or its manifest fetch) is a forced launch update. */
+	bool bLaunchUpdateInFlight = false;
+
+	/** LateStartup has asked the build server for its builds; until then the catalog's
+	 *  status says nothing about whether an update exists. */
+	bool bLaunchCatalogRequested = false;
 
 	/** Version a dropdown pick asked to pin once its install succeeds. */
 	FString PinAfterInstallVersion;

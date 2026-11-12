@@ -16,9 +16,17 @@
 #include "SEditorViewport.h"
 #include "UObject/WeakObjectPtr.h"
 
-class FAdvancedPreviewScene;
 class FUnrealCanvasHolePunchViewportClient;
+class FUnrealCanvasPunchPreviewScene;
 class UUnrealCanvasHolePunchBinding;
+
+namespace UE::UnrealCanvas::HolePunch
+{
+	/** Registers the built-in content handlers (splat, static and skeletal mesh) with
+	 *  FUnrealCanvasPunchHandlerRegistry, once. Every scene that shows punch content
+	 *  calls it before it builds its handlers. */
+	void EnsureBuiltInContentHandlersRegistered();
+}
 
 class SUnrealCanvasHolePunchViewport : public SEditorViewport
 {
@@ -72,6 +80,10 @@ public:
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 
+	/** Also while the client's new content waits for its first frame: the editor ticks and draws only visible
+	 *  viewports, and the punch stays hidden until that frame is drawn. */
+	virtual bool IsVisible() const override;
+
 protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 
@@ -85,7 +97,7 @@ protected:
 	virtual void OnFocusViewportToSelection() override;
 
 private:
-	TSharedPtr<FAdvancedPreviewScene> PreviewScene;
+	TSharedPtr<FUnrealCanvasPunchPreviewScene> PreviewScene;
 	TSharedPtr<FUnrealCanvasHolePunchViewportClient> Client;
 	TWeakObjectPtr<UUnrealCanvasHolePunchBinding> Binding;
 	TWeakPtr<SWidget> KeyForwardTarget;

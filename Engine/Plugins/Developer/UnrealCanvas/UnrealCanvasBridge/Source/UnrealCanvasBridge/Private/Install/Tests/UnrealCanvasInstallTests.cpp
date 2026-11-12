@@ -306,6 +306,46 @@ bool FUnrealCanvasInstallStateRoundTrips::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasInstallStateDeclinedAssetsRoundTrip,
+	"UnrealCanvas.Install.State.DeclinedAssetsRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasInstallStateDeclinedAssetsRoundTrip::RunTest(const FString& Parameters)
+{
+	FUnrealCanvasInstallState State;
+	State.DeclinedAssetIds = {TEXT("sam2.1-large-encoder"), TEXT("sam2.1-large-decoder")};
+
+	const TOptional<FUnrealCanvasInstallState> Reloaded = ParseInstallState(SerializeInstallState(State));
+	if (!Reloaded.IsSet())
+	{
+		AddError(TEXT("round trip did not parse"));
+		return false;
+	}
+	TestEqual(TEXT("declined ids survive"), Reloaded->DeclinedAssetIds, State.DeclinedAssetIds);
+
+	// A file written before the field existed is every installed user's file today.
+	const TOptional<FUnrealCanvasInstallState> Older = ParseInstallState(
+		TEXT(R"({"schema":1,"installed":[],"consents":[{"version":"v1.0.0","server_tier":true,"models_tier":true}]})"));
+	if (!Older.IsSet())
+	{
+		AddError(TEXT("a state file without declined_assets did not parse"));
+		return false;
+	}
+	TestEqual(TEXT("nothing declined"), Older->DeclinedAssetIds.Num(), 0);
+	TestTrue(TEXT("consent still read"), Older->HasConsent(TEXT("v1.0.0"), true));
+
+	const TOptional<FUnrealCanvasInstallState> Messy = ParseInstallState(
+		TEXT(R"({"schema":1,"declined_assets":["a", 7, "", "a", "b"]})"));
+	if (!Messy.IsSet())
+	{
+		AddError(TEXT("declined_assets with stray values did not parse"));
+		return false;
+	}
+	const TArray<FString> Expected = {TEXT("a"), TEXT("b")};
+	TestEqual(TEXT("strings only, each once"), Messy->DeclinedAssetIds, Expected);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasInstallStateConsentIsPerVersion,
 	"UnrealCanvas.Install.State.ConsentIsPerVersion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

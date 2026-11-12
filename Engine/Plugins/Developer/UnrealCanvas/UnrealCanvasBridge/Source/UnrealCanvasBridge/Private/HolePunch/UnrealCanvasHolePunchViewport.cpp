@@ -6,7 +6,8 @@
 #include "AdvancedPreviewSceneMenus.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Cache/UnrealCanvasAssetConversionCache.h"
-#include "Components/DirectionalLightComponent.h"
+#include "CameraController.h"
+#include "CanvasTypes.h"
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
@@ -28,8 +29,10 @@
 #include "UnrealCanvasHolePunchBinding.h"
 #include "HolePunch/UnrealCanvasPunchContentHandler.h"
 #include "HolePunch/UnrealCanvasPunchFrameCapture.h"
+#include "HolePunch/UnrealCanvasPunchFraming.h"
 #include "HolePunch/UnrealCanvasPunchMediaKinds.h"
 #include "HolePunch/UnrealCanvasPunchMeshViews.h"
+#include "HolePunch/UnrealCanvasPunchPreviewScene.h"
 #include "HitProxies.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -41,7 +44,6 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Preferences/PersonaOptions.h"
-#include "Settings/LevelEditorViewportSettings.h"
 #include "SkeletalDebugRendering.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
@@ -84,26 +86,7 @@ static TAutoConsoleVariable<bool> CVarUnrealCanvasHolePunchShowMesh(
 	true,
 	TEXT("Draw the skeletal mesh surface in the hole-punch viewport (false = bones only). Applied within ~0.5s."));
 
-/** Perspective FOV for the punched viewport. The editor default (90) reads
- *  fisheye up close; lower values give a longer lens. */
-static TAutoConsoleVariable<float> CVarUnrealCanvasHolePunchFOV(
-	TEXT("UnrealCanvas.HolePunch.FOV"),
-	60.0f,
-	TEXT("Horizontal FOV (degrees, 20-120) for the hole-punch viewport. Lower = longer lens, less fisheye up close. Applied within ~0.5s."));
-
-/** The direction new mesh content is first seen from: the front (+Y, so +X is
- *  to the right and +Z up), a little from above, as Unreal Canvas's web viewer frames
- *  a mesh (MeshViewer: 0.25 radius above the center, 1.35 fit distances away at
- *  a 45 degree vertical FOV, so atan(0.25 tan(22.5) / 1.35) = 4.4 degrees down)
- *  and as the static mesh editor faces it. The node's thumbnail comes from the
- *  web viewer, so the punch that replaces it shows the same side. */
-static const FRotator UnrealCanvasPunchFrontView(-4.4f, -90.0f, 0.0f);
-
-/** Bounds on the wide-view fit (WideViewFit): a view under this many pixels
- *  tall is mid layout and frames as square, and no aspect counts past this
- *  (a strip of a few pixels would put the camera hundreds of radii away). */
-static constexpr int32 MinFitViewSize = 16;
-static constexpr float MaxFitAspect = 4.0f;
+namespace PunchFraming = UE::UnrealCanvas::PunchFraming;
 
 /** Unlit-translucent ghost material for the skeletal "surface opacity"
  *  slider, built in code: none of the engine's stock translucent debug
@@ -188,6 +171,13 @@ public:
 	virtual bool IsShowing() const override { return KeepAlive.IsValid() && Component && Component->IsVisible(); }
 	virtual FBoxSphereBounds GetVisibleBounds() const override
 	{
+		// The component is a scene component with no bounds of its own (a point at its origin); the asset knows
+		// where its splats are. All of them are framed, as Unreal Canvas's web viewer frames a splat, so a capture
+		// of a whole scene is first seen from outside, like an object.
+		if (Component && KeepAlive.IsValid() && KeepAlive->GetBounds().IsValid)
+		{
+			return FBoxSphereBounds(FBox(KeepAlive->GetBounds())).TransformBy(Component->GetComponentTransform());
+		}
 		return Component ? Component->Bounds : FBoxSphereBounds(FVector::ZeroVector, FVector(50.0), 50.0);
 	}
 	virtual bool WantsSplatEnvironment() const override { return true; }
@@ -445,7 +435,7 @@ private:
 	UMaterialInterface* OverrideMaterial = nullptr; // owned by the viewport client
 };
 
-static void EnsureBuiltInPunchHandlersRegistered()
+void UE::UnrealCanvas::HolePunch::EnsureBuiltInContentHandlersRegistered()
 {
 	static bool bRegistered = false;
 	if (bRegistered)
@@ -463,16 +453,16 @@ static void EnsureBuiltInPunchHandlersRegistered()
 		[](FAdvancedPreviewScene& Scene) -> TSharedRef<IUnrealCanvasPunchContentHandler> { return MakeShared<FUnrealCanvasSkeletalMeshPunchHandler>(Scene); });
 }
 
-/** Interactive preview client: the punched widget is hit-testable, so the
- *  standard SEditorViewport navigation applies inside the rect — LMB orbit,
- *  wheel zoom, MMB pan — while everything outside stays with the browser.
+/** Interactive preview client: the punched widget is hit-testable, so editor
+ *  viewport navigation applies inside the rect (fly, or orbit when the node asks
+ *  for it: ApplyNav) while everything outside stays with the browser.
  *  Selection still works because the probe only punches ALREADY-selected
  *  nodes: the selecting click lands on the DOM before any overlay exists. */
 class FUnrealCanvasHolePunchViewportClient : public FEditorViewportClient
 {
 public:
 	FUnrealCanvasHolePunchViewportClient(
-		FAdvancedPreviewScene* InPreviewScene,
+		FUnrealCanvasPunchPreviewScene* InPreviewScene,
 		const TWeakPtr<SEditorViewport>& InWidget,
 		TWeakObjectPtr<UUnrealCanvasHolePunchBinding> InBinding,
 		int32 InSlot)
@@ -483,9 +473,9 @@ public:
 	{
 		SetRealtime(true);
 
-		// Standard level-viewport navigation (RMB-look + WASD fly, Alt+LMB
-		// orbit, wheel dolly) rather than forced orbit-camera mode — matches
-		// UE muscle memory per user feedback. Gentler default speed via CVar.
+		// Level-viewport navigation (RMB-look + WASD fly, Alt+LMB orbit, wheel
+		// dolly) until the node asks for orbit (ApplyNav). Gentler default speed
+		// via CVar.
 		ApplyCameraSpeed();
 
 		// Seed the toggles from the console (launch ExecCmds land before
@@ -502,7 +492,7 @@ public:
 		// The pulsing the first round exposed: auto-exposure kept re-adapting
 		// as the view moved. Preview content wants a locked exposure.
 		ExposureSettings.bFixed = true;
-		ExposureSettings.FixedEV100 = 0.7f;
+		ExposureSettings.FixedEV100 = PunchFraming::FixedEV100;
 
 		MeshComponent = NewObject<UStaticMeshComponent>();
 		InPreviewScene->AddComponent(MeshComponent, FTransform::Identity);
@@ -511,7 +501,7 @@ public:
 		// Display handlers from the registry: UnrealCanvasBridge built-ins plus any
 		// other module's registrations. "uasset" is a reference view, not a
 		// conversion kind — it displays through the same handler pool.
-		EnsureBuiltInPunchHandlersRegistered();
+		UE::UnrealCanvas::HolePunch::EnsureBuiltInContentHandlersRegistered();
 		for (const FString& ViewKind : FUnrealCanvasPunchHandlerRegistry::GetViewKinds())
 		{
 			if (const TArray<FUnrealCanvasPunchHandlerRegistry::FFactory>* Factories = FUnrealCanvasPunchHandlerRegistry::Find(ViewKind))
@@ -534,21 +524,9 @@ public:
 		if (UUnrealCanvasHolePunchBinding* B = Binding.Get())
 		{
 			ContentChangedHandle = B->OnContentChanged.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::HandleContentChanged);
+			LightChangedHandle = B->OnLightChanged.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::ApplyPageLight);
 			FocusRequestedHandle = B->OnFocusRequested.AddRaw(this, &FUnrealCanvasHolePunchViewportClient::FocusOnContent);
 		}
-
-		// Seed the lighting sliders from the preview scene's actual key light,
-		// so the first open shows the profile's values, not invented defaults.
-		if (const UDirectionalLightComponent* Light = InPreviewScene->DirectionalLight)
-		{
-			LightIntensity = Light->Intensity;
-			const FRotator R = Light->GetComponentRotation();
-			LightYaw = R.Yaw;
-			LightPitch = R.Pitch;
-		}
-		DefaultLightIntensity = LightIntensity;
-		DefaultLightYaw = LightYaw;
-		DefaultLightPitch = LightPitch;
 	}
 
 	virtual ~FUnrealCanvasHolePunchViewportClient() override
@@ -562,6 +540,10 @@ public:
 			if (ContentChangedHandle.IsValid())
 			{
 				B->OnContentChanged.Remove(ContentChangedHandle);
+			}
+			if (LightChangedHandle.IsValid())
+			{
+				B->OnLightChanged.Remove(LightChangedHandle);
 			}
 			if (FocusRequestedHandle.IsValid())
 			{
@@ -583,6 +565,14 @@ public:
 		{
 			RequestRealTimeFrames(2);
 		}
+		// A viewport that cannot draw (never sized, every window hidden) must not hold its content back for good.
+		if (IsFirstDrawPending() && FPlatformTime::Seconds() - PendingReadySinceSeconds > FirstDrawWaitSeconds)
+		{
+			UE_LOGF(LogUnrealCanvasHolePunchView, Log, "punch: no frame drawn %.0f ms after content was ready, showing it anyway",
+				(FPlatformTime::Seconds() - PendingReadySinceSeconds) * 1000.0);
+			AdoptStandInCamera();
+			PublishContentReady();
+		}
 		FEditorViewportClient::Tick(DeltaSeconds);
 		ProcessContent(DeltaSeconds);
 		RefitOnResize();
@@ -597,7 +587,26 @@ public:
 	{
 		FollowLeaderCamera();
 		FollowLinkedCamera();
+		// The content's first frame is drawn from the page's latest stand-in camera, however late it came, and a
+		// wipe's other side draws from it too.
+		if (InViewport == Viewport && IsFirstDrawPending())
+		{
+			AdoptStandInCamera();
+			PublishLeaderCamera();
+		}
 		FEditorViewportClient::Draw(InViewport, Canvas);
+		// The render target now holds this content, so the punch may show it. Revealed any earlier, it shows the
+		// last frame drawn, which is the previous content (a card showing the mesh of the card selected before it).
+		// A hit-proxy pass (mouse picking) or a draw into another viewport (a high-resolution screenshot) leaves
+		// that target as it was.
+		if (InViewport == Viewport && !Canvas->IsHitTesting())
+		{
+			bContentDrawn = true;
+			if (IsFirstDrawPending())
+			{
+				PublishContentReady();
+			}
+		}
 	}
 
 	/** Linked surfaces (same link key) share one camera with no leader: a
@@ -624,16 +633,18 @@ public:
 			}
 			bAdoptLinkedCamera = false;
 		}
-		const FVector Location = GetViewLocation();
-		const FRotator Rotation = GetViewRotation();
-		if (Location.Equals(LastLinkedLocation, 0.01) && Rotation.Equals(LastLinkedRotation, 0.01f) && FMath::IsNearlyEqual(ViewFOV, LastLinkedFOV))
+		const FVector Location = PlainViewLocation();
+		const FRotator Rotation = PlainViewRotation();
+		const FVector LookAt = GetLookAtLocation();
+		if (Location.Equals(LastLinkedLocation, 0.01) && Rotation.Equals(LastLinkedRotation, 0.01f)
+			&& LookAt.Equals(LastLinkedLookAt, 0.01) && FMath::IsNearlyEqual(ViewFOV, LastLinkedFOV))
 		{
 			return;
 		}
 		UUnrealCanvasHolePunchBinding::FLeaderCamera Camera;
 		Camera.Location = Location;
 		Camera.Rotation = Rotation;
-		Camera.LookAt = GetLookAtLocation();
+		Camera.LookAt = LookAt;
 		Camera.FOV = ViewFOV;
 		Camera.bValid = true;
 		B->PublishLinkCamera(CurrentLink, Camera, ClientId);
@@ -656,9 +667,12 @@ public:
 		{
 			return;
 		}
+		// The camera taken is a plain view (PlainViewRotation).
+		ToggleOrbitCamera(false);
 		SetViewLocation(Linked->Camera.Location);
 		SetViewRotation(Linked->Camera.Rotation);
 		SetLookAtLocation(Linked->Camera.LookAt);
+		AimPivotAheadInOrbit();
 		ViewFOV = Linked->Camera.FOV;
 		AppliedLinkSeq = Linked->Seq;
 		bAdoptLinkedCamera = false;
@@ -668,8 +682,9 @@ public:
 	/** The camera the link last agreed on, so only a move of this client's own publishes. */
 	void RememberLinkedCamera()
 	{
-		LastLinkedLocation = GetViewLocation();
-		LastLinkedRotation = GetViewRotation();
+		LastLinkedLocation = PlainViewLocation();
+		LastLinkedRotation = PlainViewRotation();
+		LastLinkedLookAt = GetLookAtLocation();
 		LastLinkedFOV = ViewFOV;
 	}
 
@@ -683,8 +698,8 @@ public:
 			return;
 		}
 		UUnrealCanvasHolePunchBinding::FLeaderCamera Camera;
-		Camera.Location = GetViewLocation();
-		Camera.Rotation = GetViewRotation();
+		Camera.Location = PlainViewLocation();
+		Camera.Rotation = PlainViewRotation();
 		Camera.LookAt = GetLookAtLocation();
 		Camera.FOV = ViewFOV;
 		Camera.bValid = true;
@@ -699,9 +714,12 @@ public:
 			return;
 		}
 		const UUnrealCanvasHolePunchBinding::FLeaderCamera& Camera = B->GetLeaderCamera();
+		// A plain view, while a drag on this side would keep it in orbit form.
+		ToggleOrbitCamera(false);
 		SetViewLocation(Camera.Location);
 		SetViewRotation(Camera.Rotation);
 		SetLookAtLocation(Camera.LookAt);
+		AimPivotAheadInOrbit();
 		ViewFOV = Camera.FOV;
 	}
 
@@ -724,6 +742,8 @@ public:
 	 *  too, so an earlier failure of the same signature no longer stands. */
 	void ResetContentReady()
 	{
+		PendingReadySig.Reset();
+		bContentDrawn = false;
 		if (UUnrealCanvasHolePunchBinding* B = OwnedBinding())
 		{
 			B->ClearContentReady();
@@ -733,6 +753,13 @@ public:
 		{
 			EB->SetSlotContentState(Slot, ClientId, CurrentSig, false);
 		}
+	}
+
+	/** Content is applied and waits for its first frame before it counts as ready. The viewport keeps drawing
+	 *  meanwhile, hidden or not (SUnrealCanvasHolePunchViewport::IsVisible). */
+	bool IsFirstDrawPending() const
+	{
+		return !PendingReadySig.IsEmpty();
 	}
 
 	/** All content reaction lives here, invoked from Tick AND from the
@@ -745,6 +772,8 @@ public:
 
 	void ProcessContent(float DeltaSeconds)
 	{
+		LeaveOrbitBetweenDrags();
+
 		// React to the punched surface's content EVERY tick (string compares)
 		// — the floor/HDRI flip must land while the settle-gate still hides
 		// the punch, or maximizing a splat flashes the mesh environment.
@@ -809,6 +838,7 @@ public:
 			}
 			// The content moved and the camera stays: a refit (RefitOnResize) would aim at where it was.
 			Framing.Reset();
+			StandInPlacement.Reset();
 		}
 
 		// The web View picker's map view is presentation state too: applied in
@@ -817,6 +847,22 @@ public:
 		{
 			AppliedMeshView = Latest.Mode;
 			ApplyMeshView();
+		}
+
+		// So is the node's camera mode.
+		if (Latest.Nav != AppliedNav)
+		{
+			AppliedNav = Latest.Nav;
+			ApplyNav();
+		}
+
+		// And the page's light.
+		ApplyPageLight();
+
+		// Applied content shows once its first frame is drawn; until then the page's view still stands in for it.
+		if (IsFirstDrawPending() && Sig == CurrentSig)
+		{
+			AdoptStandInCamera();
 		}
 
 		// Convergence guard: the punch only ticks while painted, and 1-2 frame
@@ -1149,7 +1195,7 @@ public:
 					ToggleShowMesh();
 				}
 			}
-			if (CVarUnrealCanvasHolePunchFOV.GetValueOnGameThread() != LastAppliedFOV)
+			if (PunchFraming::GetConfiguredFOV() != LastAppliedFOV)
 			{
 				ApplyFOV();
 			}
@@ -1316,9 +1362,116 @@ public:
 		Invalidate();
 	}
 
+	/** Navigates as the node's camera mode asks. Orbit locks the camera to orbiting
+	 *  its look-at point, the content's center once framed, or after flying the point
+	 *  straight ahead at the content's depth: left-drag orbits, middle-drag pans,
+	 *  right-drag and the wheel dolly. Fly ("" too) is the level viewport's navigation.
+	 *  EnableCameraLock would also move the camera to the editor's default orbit, so
+	 *  the lock is set here and the view kept. */
+	void ApplyNav()
+	{
+		const bool bWasLocked = bCameraLock;
+		bCameraLock = AppliedNav == TEXT("orbit");
+		LeaveOrbitBetweenDrags();
+		if (!bWasLocked)
+		{
+			AimPivotAtContentDepth();
+		}
+		// Orbit does not run the flight camera, so a glide left from Fly, or a trackpad pinch
+		// made in Orbit, would wait to move the camera when Fly returns.
+		GetCameraController()->ResetVelocity();
+		GestureMoveForwardBackwardImpulse = 0.0f;
+	}
+
+	/** The editor keeps a locked camera as an orbit around its look-at point, while
+	 *  the punch reads and sets the view as a plain one (framing, remembered and
+	 *  linked cameras). Outside a drag the view goes back to plain, as the level
+	 *  editor's does once an Alt-orbit ends; the next orbit drag converts it again. */
+	void LeaveOrbitBetweenDrags()
+	{
+		if (bIsTracking)
+		{
+			return;
+		}
+		if (bUsingOrbitCamera)
+		{
+			ToggleOrbitCamera(false);
+		}
+		if (bAimPivotAfterDrag)
+		{
+			bAimPivotAfterDrag = false;
+			AimPivotAtContentDepth();
+		}
+	}
+
+	/** The view's rotation in plain form, also during an orbit drag, when the
+	 *  editor keeps it in orbit form: what other surfaces and the camera memory take. */
+	FRotator PlainViewRotation() const
+	{
+		return bUsingOrbitCamera ? GetViewTransform().ComputeOrbitMatrix().InverseFast().Rotator() : GetViewRotation();
+	}
+
+	/** The view's location in plain form, as PlainViewRotation. */
+	FVector PlainViewLocation() const
+	{
+		return bUsingOrbitCamera ? GetViewTransform().ComputeOrbitMatrix().InverseFast().GetOrigin() : GetViewLocation();
+	}
+
+	/** In Orbit the pivot is the point straight ahead, at the distance the look-at point was, as the web viewers
+	 *  carry their pivot while flying: fly navigation never moves the look-at point, so a camera left by Fly
+	 *  (a saved, linked or wipe camera taken here) would orbit wherever the view last framed. */
+	void AimPivotAheadInOrbit()
+	{
+		if (!bCameraLock)
+		{
+			return;
+		}
+		const FVector Location = PlainViewLocation();
+		const double Distance = FMath::Max(FVector::Dist(Location, GetLookAtLocation()), MinPivotDistance);
+		SetLookAtLocation(Location + PlainViewRotation().Vector() * Distance);
+	}
+
+	/** Orbit taking over from Fly: the pivot is the point straight ahead at the depth of the content's center, as
+	 *  the web viewers put theirs, so the view turns around the content wherever the flight left the camera. At the
+	 *  look-at distance (AimPivotAheadInOrbit) when the content's center is not ahead. */
+	void AimPivotAtContentDepth()
+	{
+		if (!bCameraLock)
+		{
+			return;
+		}
+		// In a drag the view is in orbit form, where a new look-at point would move the camera: aimed when it ends.
+		if (bUsingOrbitCamera)
+		{
+			bAimPivotAfterDrag = true;
+			return;
+		}
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		const FVector Location = PlainViewLocation();
+		const FVector Forward = PlainViewRotation().Vector();
+		const double Depth = FVector::DotProduct(Bounds.Origin - Location, Forward);
+		if (Depth <= 0.0)
+		{
+			AimPivotAheadInOrbit();
+			return;
+		}
+		SetLookAtLocation(Location + Forward * FMath::Max(Depth, MinPivotDistance));
+	}
+
+	/** The editor's orbit-around-selection preference orbits around the
+	 *  selection's pivot, which the punch's scene never has, and otherwise around
+	 *  whatever point it orbited last: the content's look-at point instead. */
+	virtual bool GetPivotForOrbit(FVector& OutPivot) const override
+	{
+		OutPivot = GetLookAtLocation();
+		return true;
+	}
+
 	/** Renders the content in the web's map view (UnrealCanvasPunchMeshViews): a
-	 *  buffer visualization, edges over the lit surface, or the UV checker in
-	 *  every slot. Lit for "" and for ids this build does not draw. */
+	 *  buffer visualization, the Unlit view mode, edges over the lit surface, or
+	 *  the UV checker in every slot. Lit for "" and for ids this build does not draw. */
 	void ApplyMeshView()
 	{
 		const FUnrealCanvasPunchMeshView* View = UnrealCanvasPunchMeshViews::Find(AppliedMeshView);
@@ -1328,7 +1481,7 @@ public:
 		}
 		else
 		{
-			SetViewMode(VMI_Lit);
+			SetViewMode(View && View->bUnlit ? VMI_Unlit : VMI_Lit);
 		}
 		bViewMeshEdges = View && View->bMeshEdges;
 		EngineShowFlags.SetMeshEdges(bMeshEdges || bViewMeshEdges);
@@ -1348,19 +1501,41 @@ public:
 
 	void ApplyFOV()
 	{
-		LastAppliedFOV = CVarUnrealCanvasHolePunchFOV.GetValueOnGameThread();
-		ViewFOV = FMath::Clamp(LastAppliedFOV, 20.0f, 120.0f);
+		LastAppliedFOV = PunchFraming::GetConfiguredFOV();
+		ViewFOV = PunchFraming::GetFOV();
 		Invalidate();
 	}
 
 private:
-	void ApplyLightDirection()
+	/** Lights the view with the page's light, else the profile's, and floors it to match. */
+	void ApplyLight()
 	{
 		if (AdvScene)
 		{
-			AdvScene->SetLightDirection(FRotator(LightPitch, LightYaw, 0.0f));
+			AdvScene->SetKeyLight(PageLight.IsSet() ? TOptional<FUnrealCanvasPunchKeyLight>(PageLight->Key) : TOptional<FUnrealCanvasPunchKeyLight>());
 			Invalidate();
 		}
+		ApplyFloorVisibility();
+	}
+
+	/** Lights the view as the page's light says, the primary rect's for every slot (FUnrealCanvasHolePunchRect::
+	 *  Light), when it changes, and with the profile's light again once the page sends none. Also called as the light
+	 *  arrives (the binding's OnLightChanged): ApplyLight invalidates the view, which a throttled editor needs before
+	 *  it draws it. */
+	void ApplyPageLight()
+	{
+		const UUnrealCanvasHolePunchBinding* B = Binding.Get();
+		if (!B)
+		{
+			return;
+		}
+		const TOptional<FUnrealCanvasPunchLight> Light = B->GetLatest().Light;
+		if (Light == PageLight)
+		{
+			return;
+		}
+		PageLight = Light;
+		ApplyLight();
 	}
 
 	void ApplyMeshPath(const FString& Path)
@@ -1382,7 +1557,7 @@ private:
 		// Frame the orbit camera from the component's world bounds (identity
 		// transform unless recentered, so the render stays 1:1 comparable
 		// with the asset editor's).
-		FrameBounds(MeshComponent->Bounds, 2.3f, /*bFromFront*/ true, /*bFitView*/ true);
+		FrameBounds(MeshComponent->Bounds, 2.3f, /*bFromFront*/ true);
 	}
 
 	/** Mirror the web "Center mesh at ground" import preference as a display
@@ -1464,6 +1639,12 @@ public:
 				return;
 			}
 		}
+		// The no-draw fallback reports content ready with no frame of it in the render target yet.
+		if (!bContentDrawn)
+		{
+			Done(FString());
+			return;
+		}
 		// Scene RT pixels (Slate widget screenshots crop wrong inside the
 		// punch's constraint-canvas geometry). The toolbar is not in the RT —
 		// which is fine because inline punches hide the toolbar entirely, so
@@ -1487,64 +1668,77 @@ public:
 	 *  out-of-line (needs the widget's complete type). */
 	virtual void TrackingStopped() override;
 
-	/**
-	 * How much farther than a square view's framing a view of this size frames
-	 * content: a multiplier frames a square view, whose vertical FOV is the
-	 * horizontal one, and in a view wider than tall the vertical FOV is
-	 * narrower (a maximized punch cut a flat circle off at the top and bottom).
-	 * tan(HFov/2) / tan(VFov/2) is exactly the aspect ratio, so that is the
-	 * factor. 1 when the editor keeps the vertical FOV instead (Maintain Y FOV:
-	 * a wide view then gains width, not loses height), for a square or tall
-	 * view, and for one with no real size yet (mid layout). Unreal Canvas's web viewer
-	 * fits by its vertical FOV the same way.
-	 */
-	float WideViewFit(const FIntPoint& Size) const
-	{
-		const EAspectRatioAxisConstraint Axis = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;
-		if (Axis == AspectRatio_MaintainYFOV || Size.Y < MinFitViewSize || Size.X <= Size.Y)
-		{
-			return 1.0f;
-		}
-		return FMath::Min(float(Size.X) / float(Size.Y), MaxFitAspect);
-	}
-
 	/** Orbit the camera around Bounds, Multiplier radii away (at least 100 units),
-	 *  from the front (UnrealCanvasPunchFrontView) or from where it looks now; with
-	 *  bFitView, farther in a wide view (WideViewFit). That framing is kept, so a
-	 *  view that changes shape before the user moves the camera (an inline punch
-	 *  maximized) frames it again (RefitOnResize). */
-	void FrameBounds(const FBoxSphereBounds& Bounds, float Multiplier, bool bFromFront, bool bFitView)
+	 *  from the front (PunchFraming::FrontView) or from where it looks now, farther
+	 *  in a view that sees less than its FOV one way (PunchFraming::ViewFit). That
+	 *  framing is kept, so a view that changes shape before the user moves the camera
+	 *  (an inline punch maximized) frames it again (RefitOnResize). */
+	void FrameBounds(const FBoxSphereBounds& Bounds, float Multiplier, bool bFromFront)
 	{
+		// The view below is a plain one, as FocusViewportOnBox sets it.
+		ToggleOrbitCamera(false);
 		if (bFromFront)
 		{
-			SetViewRotation(UnrealCanvasPunchFrontView);
+			SetViewRotation(PunchFraming::FrontView);
 		}
 		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-		const float Fit = bFitView ? WideViewFit(Size) : 1.0f;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
 		SetLookAtLocation(Bounds.Origin);
-		SetViewLocationForOrbiting(Bounds.Origin, FMath::Max(100.0f, float(Bounds.SphereRadius) * Multiplier * Fit));
-		Framing = bFitView ? TOptional<FFraming>(FFraming{ Bounds, Multiplier, Fit, GetViewLocation(), GetViewRotation() }) : TOptional<FFraming>();
+		SetViewLocationForOrbiting(Bounds.Origin, PunchFraming::OrbitDistance(Bounds, Multiplier, Fit));
+		Framing = FFraming{ Bounds, Multiplier, Fit, GetViewLocation(), GetViewRotation() };
+		StandInPlacement.Reset();
 	}
 
-	/** The punch's own framing still stands (the camera is where FrameBounds put
-	 *  it) and the view changed shape: frame the same content again. Any camera
-	 *  move (a drag, the wheel, F, a remembered or linked camera) ends it. */
+	/** The punch's own framing, or the page's stand-in camera, still stands (the
+	 *  camera is where FrameBounds or PlaceStandInCamera put it) and the view changed
+	 *  shape: place it again. Any camera move (a drag, the wheel, F, a remembered or
+	 *  linked camera) ends it. */
 	void RefitOnResize()
 	{
+		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
+		if (StandInPlacement)
+		{
+			if (!PlainViewLocation().Equals(StandInPlacement->PlacedLocation, 0.01) || !PlainViewRotation().Equals(StandInPlacement->PlacedRotation, 0.01f)
+				|| !GetLookAtLocation().Equals(StandInPlacement->PlacedLookAt, 0.01))
+			{
+				StandInPlacement.Reset();
+			}
+			else if (!FMath::IsNearlyEqual(Fit, StandInPlacement->Fit, 0.01f))
+			{
+				const FStandInPlacement Was = *StandInPlacement;
+				PlaceStandInCamera(Was.Location, Was.LookAt);
+			}
+		}
 		if (!Framing)
 		{
 			return;
 		}
-		if (!GetViewLocation().Equals(Framing->Location, 0.01) || !GetViewRotation().Equals(Framing->Rotation, 0.01f))
+		if (!PlainViewLocation().Equals(Framing->Location, 0.01) || !PlainViewRotation().Equals(Framing->Rotation, 0.01f))
 		{
 			Framing.Reset();
 			return;
 		}
-		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-		if (!FMath::IsNearlyEqual(WideViewFit(Size), Framing->Fit, 0.01f))
+		if (!FMath::IsNearlyEqual(Fit, Framing->Fit, 0.01f))
 		{
 			const FFraming Was = *Framing;
-			FrameBounds(Was.Bounds, Was.Multiplier, /*bFromFront*/ false, /*bFitView*/ true);
+			FrameBounds(Was.Bounds, Was.Multiplier, /*bFromFront*/ false);
+		}
+	}
+
+	/** What the punch is showing, as FrameBounds frames it: its bounds and how many radii away. */
+	void GetContentFraming(FBoxSphereBounds& OutBounds, float& OutMultiplier) const
+	{
+		OutBounds = FBoxSphereBounds(FVector::ZeroVector, FVector(50.0), 50.0);
+		OutMultiplier = 2.3f;
+		if (const IUnrealCanvasPunchContentHandler* Showing = ShowingHandler())
+		{
+			OutBounds = Showing->GetVisibleBounds();
+			OutMultiplier = Showing->GetFramingDistanceMultiplier();
+		}
+		else if (MeshComponent && MeshComponent->IsVisible())
+		{
+			OutBounds = MeshComponent->Bounds;
 		}
 	}
 
@@ -1552,20 +1746,64 @@ public:
 	 *  Selected) — the escape hatch for flying off into the void. */
 	void FocusOnContent()
 	{
-		FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(50.0), 50.0);
-		float Distance = 2.3f;
-		bool bSplat = false;
-		if (const IUnrealCanvasPunchContentHandler* Showing = ShowingHandler())
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		FrameBounds(Bounds, Multiplier, /*bFromFront*/ false);
+	}
+
+	/** The page's own view stood in for this content (a card's while it converted, the maximized view's until it was
+	 *  cached, either while the punch was elsewhere): the view goes on from where that one is, over the content's
+	 *  framing and a remembered camera, and keeps up with it until the content's first frame shows. Its camera is in
+	 *  units of the first framing's distance from the content's center
+	 *  (FUnrealCanvasHolePunchRect::StandInCameraLocation), which here is FrameBounds' from the front. */
+	void AdoptStandInCamera()
+	{
+		const UUnrealCanvasHolePunchBinding* B = OwnedBinding();
+		if (!B)
 		{
-			Bounds = Showing->GetVisibleBounds();
-			Distance = Showing->GetFramingDistanceMultiplier();
-			bSplat = Showing->WantsSplatEnvironment();
+			return;
 		}
-		else if (MeshComponent && MeshComponent->IsVisible())
+		const FUnrealCanvasHolePunchRect Latest = B->GetLatest();
+		if (!Latest.bHasStandInCamera || UUnrealCanvasHolePunchBinding::MakeSignature(Latest) != CurrentSig)
 		{
-			Bounds = MeshComponent->Bounds;
+			return;
 		}
-		FrameBounds(Bounds, Distance, /*bFromFront*/ false, /*bFitView*/ !bSplat);
+		// In framing distances: a camera this far out sees no content.
+		constexpr double MaxStandInUnits = 1000.0;
+		if (Latest.StandInCameraLocation.GetAbsMax() > MaxStandInUnits || Latest.StandInCameraLookAt.GetAbsMax() > MaxStandInUnits)
+		{
+			return;
+		}
+		PlaceStandInCamera(Latest.StandInCameraLocation, Latest.StandInCameraLookAt);
+	}
+
+	/** Places a camera given in framing units (AdoptStandInCamera) for this view's fit, and keeps the placement for
+	 *  RefitOnResize. */
+	void PlaceStandInCamera(const FVector& InLocation, const FVector& InLookAt)
+	{
+		FBoxSphereBounds Bounds;
+		float Multiplier = 0.0f;
+		GetContentFraming(Bounds, Multiplier);
+		const FIntPoint Size = Viewport ? Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+		const float Fit = PunchFraming::ViewFit(Size, AspectRatio);
+		const double Distance = PunchFraming::OrbitDistance(Bounds, Multiplier, Fit);
+		const FVector Location = Bounds.Origin + InLocation * Distance;
+		const FVector LookAt = Bounds.Origin + InLookAt * Distance;
+		// A camera on its own pivot faces nowhere. AimPivotAheadInOrbit keeps a near pivot at least MinPivotDistance away.
+		if (Location.Equals(LookAt))
+		{
+			return;
+		}
+		// A plain view, as a saved camera is applied.
+		ToggleOrbitCamera(false);
+		SetViewLocation(Location);
+		SetViewRotation((LookAt - Location).Rotation());
+		SetLookAtLocation(LookAt);
+		AimPivotAheadInOrbit();
+		StandInPlacement = FStandInPlacement{ InLocation, InLookAt, Fit, GetViewLocation(), GetViewRotation(), GetLookAtLocation() };
+		// The content's own framing no longer stands, even where this camera happens to sit at its place.
+		Framing.Reset();
 	}
 
 	/** F = refocus, ALWAYS. The flight camera binds F to "move down in local
@@ -1603,32 +1841,6 @@ public:
 
 	bool IsShowingMeshEdges() const { return bMeshEdges; }
 
-	float GetLightIntensity() const { return LightIntensity; }
-	void SetLightIntensity(float InIntensity)
-	{
-		LightIntensity = InIntensity;
-		if (AdvScene)
-		{
-			AdvScene->SetLightBrightness(LightIntensity);
-			Invalidate();
-		}
-	}
-
-	float GetLightYaw() const { return LightYaw; }
-	float GetLightPitch() const { return LightPitch; }
-	float GetDefaultLightIntensity() const { return DefaultLightIntensity; }
-	float GetDefaultLightYaw() const { return DefaultLightYaw; }
-	float GetDefaultLightPitch() const { return DefaultLightPitch; }
-	void SetLightYaw(float InYaw)
-	{
-		LightYaw = InYaw;
-		ApplyLightDirection();
-	}
-	void SetLightPitch(float InPitch)
-	{
-		LightPitch = InPitch;
-		ApplyLightDirection();
-	}
 
 private:
 	/** Failure for the CURRENT signature, until a new attempt at it
@@ -1646,14 +1858,43 @@ private:
 		}
 	}
 
-	/** Mark the binding's content-ready channel for the current signature:
-	 *  the curtain and punch visibility gate on it. Also the single restore
+	/** The current signature's content is applied: the binding's content-ready
+	 *  channel, which the curtain and punch visibility gate on, says so once a
+	 *  frame of it is drawn (PublishContentReady). Also the single restore
 	 *  point for per-content camera memory: every content-becomes-ready site
 	 *  passes through here AFTER its default framing, so a remembered camera
 	 *  (the user's own, saved when they navigated away) wins over it. */
 	void MarkContentReady()
 	{
 		bAdoptLinkedCamera = true;
+		PendingReadySig = CurrentSig;
+		PendingReadySinceSeconds = FPlatformTime::Seconds();
+		bContentDrawn = false;
+		// The content may land while the punch is hidden, and with the app in the background realtime is off.
+		Invalidate();
+		if (const FSavedCamera* Cam = SavedCameras.Find(CurrentSig))
+		{
+			// A saved camera is a plain view, also when content lands during an orbit drag.
+			ToggleOrbitCamera(false);
+			SetViewLocation(Cam->Location);
+			SetViewRotation(Cam->Rotation);
+			SetLookAtLocation(Cam->LookAt);
+			AimPivotAheadInOrbit();
+		}
+		AdoptStandInCamera();
+	}
+
+	/** The pending content's first frame is drawn, or it waited too long: mark the binding's content-ready
+	 *  channel. Content that newer content replaced is dropped instead: not every signature change goes through
+	 *  ResetContentReady (an unknown view kind is marked failed). */
+	void PublishContentReady()
+	{
+		const bool bSuperseded = PendingReadySig != CurrentSig;
+		PendingReadySig.Reset();
+		if (bSuperseded)
+		{
+			return;
+		}
 		if (UUnrealCanvasHolePunchBinding* B = OwnedBinding())
 		{
 			B->SetContentReadySignature(CurrentSig);
@@ -1662,12 +1903,9 @@ private:
 		{
 			EB->SetSlotContentState(Slot, ClientId, CurrentSig, true);
 		}
-		if (const FSavedCamera* Cam = SavedCameras.Find(CurrentSig))
-		{
-			SetViewLocation(Cam->Location);
-			SetViewRotation(Cam->Rotation);
-			SetLookAtLocation(Cam->LookAt);
-		}
+		// It shows from now on, so what streams in over its first frames (Nanite pages, a splat's GPU data) keeps
+		// drawing after the reveal too.
+		NewContentDrawUntilSeconds = FPlatformTime::Seconds() + NewContentDrawSeconds;
 	}
 
 	/** The page keeps the camera of the still it shows for this content, and
@@ -1694,7 +1932,7 @@ private:
 			return;
 		}
 		SavedCameras.Add(CurrentSig,
-			{ GetViewLocation(), GetViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
+			{ PlainViewLocation(), PlainViewRotation(), GetLookAtLocation(), FPlatformTime::Seconds() });
 		// Session-local map, but a long session browsing hundreds of results
 		// must not grow it forever: evict the LEAST-RECENTLY-SAVED entry over
 		// the cap. Revisited content re-saves on leave, so hot entries renew.
@@ -1826,10 +2064,8 @@ private:
 
 		// New mesh content is framed from the front, not from whatever side the
 		// last content was left at. A camera remembered for this content still
-		// wins (MarkContentReady). A splat environment keeps the rotation it finds
-		// and its own distance.
-		const bool bMesh = !Chosen->WantsSplatEnvironment();
-		FrameBounds(Chosen->GetVisibleBounds(), Chosen->GetFramingDistanceMultiplier(), bMesh, bMesh);
+		// wins (MarkContentReady). A splat environment keeps the rotation it finds.
+		FrameBounds(Chosen->GetVisibleBounds(), Chosen->GetFramingDistanceMultiplier(), /*bFromFront*/ !Chosen->WantsSplatEnvironment());
 
 		// While the app is in the background the editor turns realtime off for every viewport, which then
 		// draws only when asked. New content must still show there (a run landing in the selected node, a
@@ -1891,7 +2127,7 @@ private:
 
 	/** Toggle the splat presentation: floor and HDRI environment off (splats
 	 *  are self-lit; the floor slices subjects placed at/below origin). Meshes
-	 *  restore the AssetViewer profile's floor/environment. */
+	 *  get the floor back (FUnrealCanvasPunchPreviewScene::SetFloor). */
 	void SetSplatEnvironment(bool bSplat)
 	{
 		if (bSplatEnvironment == bSplat || !AdvScene)
@@ -1899,8 +2135,16 @@ private:
 			return;
 		}
 		bSplatEnvironment = bSplat;
-		AdvScene->SetFloorVisibility(!bSplat, /*bDirect*/ true);
+		ApplyFloorVisibility();
 		ApplyEnvironmentVisibility();
+	}
+
+	void ApplyFloorVisibility()
+	{
+		if (AdvScene)
+		{
+			AdvScene->SetFloor(PageLight, bSplatEnvironment);
+		}
 	}
 
 	/** The HDRI backdrop sphere is permanently hidden — content sits in the
@@ -1939,8 +2183,9 @@ private:
 	bool bAdoptLinkedCamera = false;
 	FVector LastLinkedLocation = FVector::ZeroVector;
 	FRotator LastLinkedRotation = FRotator::ZeroRotator;
+	FVector LastLinkedLookAt = FVector::ZeroVector;
 	float LastLinkedFOV = 0.0f;
-	FAdvancedPreviewScene* AdvScene = nullptr; // owned by the widget, outlives the client
+	FUnrealCanvasPunchPreviewScene* AdvScene = nullptr; // owned by the widget, outlives the client
 
 	/** The freeze-frame, read back off the game thread (FUnrealCanvasPunchFrameCapture). */
 	FUnrealCanvasPunchFrameCapture FrameCapture;
@@ -1948,6 +2193,15 @@ private:
 	/** How long new content keeps the viewport drawing when it is not realtime, and until when. */
 	static constexpr double NewContentDrawSeconds = 1.0;
 	double NewContentDrawUntilSeconds = 0.0;
+	/** The signature whose content is applied and waits for its first frame (MarkContentReady), and since when. */
+	FString PendingReadySig;
+	double PendingReadySinceSeconds = 0.0;
+	/** How long applied content waits for a frame before it is reported ready anyway. */
+	static constexpr double FirstDrawWaitSeconds = 0.5;
+	/** A frame of the current content is in the render target, which CaptureFrame reads. */
+	bool bContentDrawn = false;
+	/** The nearest an Orbit pivot is put ahead of the camera, in world units. */
+	static constexpr double MinPivotDistance = 1.0;
 	UStaticMeshComponent* MeshComponent = nullptr; // PLACEHOLDER ball only (content components are handler-owned)
 	/** Display handlers, registry-built (Topic 2). Content components and
 	 *  keep-alive references live inside them. */
@@ -1959,6 +2213,7 @@ private:
 	float LastAppliedFOV = -1.0f;
 	bool bMeshEdges = false; // triangles overlay (toolbar toggle; lit + MeshEdges)
 	FString AppliedMeshView; // the web's map view the render reflects ("" = lit)
+	FString AppliedNav; // the node's camera mode the navigation follows ("" = fly)
 	bool bViewMeshEdges = false; // the map view draws edges (OR'd with the toolbar toggle)
 	bool bViewUVChecker = false; // the map view draws the UV checker in every slot
 	TStrongObjectPtr<UMaterialInterface> UVCheckerMaterial; // created on first use
@@ -1973,13 +2228,23 @@ private:
 		FRotator Rotation = FRotator::ZeroRotator;
 	};
 	TOptional<FFraming> Framing;
-	// Lighting-submenu state, seeded from the preview profile's key light.
-	float LightIntensity = 1.0f;
-	float LightYaw = 0.0f;
-	float LightPitch = -45.0f;
-	float DefaultLightIntensity = 1.0f; // seeded values, for the reset buttons
-	float DefaultLightYaw = 0.0f;
-	float DefaultLightPitch = -45.0f;
+	/** The page's stand-in camera as PlaceStandInCamera placed it, while the camera stays there: placed again for a
+	 *  view that changes shape (RefitOnResize), as a viewport hidden meanwhile keeps the size it last showed. */
+	struct FStandInPlacement
+	{
+		FVector Location = FVector::ZeroVector; // in framing units (FUnrealCanvasHolePunchRect::StandInCameraLocation)
+		FVector LookAt = FVector::ZeroVector;
+		float Fit = 1.0f;
+		FVector PlacedLocation = FVector::ZeroVector;
+		FRotator PlacedRotation = FRotator::ZeroRotator;
+		FVector PlacedLookAt = FVector::ZeroVector;
+	};
+	TOptional<FStandInPlacement> StandInPlacement;
+	/** Orbit took over from Fly during a drag, which keeps the view in orbit form: AimPivotAtContentDepth once it ends. */
+	bool bAimPivotAfterDrag = false;
+	/** The page's light as last applied (ApplyPageLight): while it sends one, its Lighting controls set the light and
+	 *  the floor (a splat's view hides it anyway, SetSplatEnvironment). */
+	TOptional<FUnrealCanvasPunchLight> PageLight;
 	float GhostOpacity = 1.0f; // skeletal surface opacity (1 = original materials)
 	TStrongObjectPtr<UMaterialInstanceDynamic> GhostMID; // shared across slots
 	bool bWantRecenter = false; // latest web "Center mesh at ground" preference
@@ -2006,6 +2271,7 @@ private:
 	FString PendingSig; // punch signature that conversion was requested for
 	FDelegateHandle EntryReadyHandle;
 	FDelegateHandle ContentChangedHandle;
+	FDelegateHandle LightChangedHandle;
 	FDelegateHandle FocusRequestedHandle;
 };
 
@@ -2065,7 +2331,7 @@ void SUnrealCanvasHolePunchViewport::Construct(const FArguments& InArgs)
 	// FAdvancedPreviewScene reads the same UAssetViewerSettings profile the
 	// static-mesh editor uses (HDRI environment, lighting, floor), so the
 	// preview here is lighting-comparable with the asset editor's.
-	PreviewScene = MakeShared<FAdvancedPreviewScene>(FPreviewScene::ConstructionValues());
+	PreviewScene = MakeShared<FUnrealCanvasPunchPreviewScene>();
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 }
 
@@ -2083,6 +2349,11 @@ FMargin SUnrealCanvasHolePunchViewport::GetRenderInsets() const
 	return FMargin(
 		FMath::Max(0.0, TopLeft.X), FMath::Max(0.0, TopLeft.Y),
 		FMath::Max(0.0, Size.X - BottomRight.X), FMath::Max(0.0, Size.Y - BottomRight.Y));
+}
+
+bool SUnrealCanvasHolePunchViewport::IsVisible() const
+{
+	return SEditorViewport::IsVisible() || (Client.IsValid() && Client->IsFirstDrawPending());
 }
 
 void SUnrealCanvasHolePunchViewport::OnFocusViewportToSelection()
@@ -2293,98 +2564,6 @@ TSharedPtr<SWidget> SUnrealCanvasHolePunchViewport::BuildViewportToolbar()
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.WireframeMode"),
 			FToolUIActionChoice(TrianglesAction),
 			EUserInterfaceActionType::ToggleButton));
-		Section.AddEntry(FToolMenuEntry::InitSubMenu(
-			"Lighting",
-			NSLOCTEXT("UnrealCanvasHolePunch", "LightingSubMenu", "Lighting"),
-			NSLOCTEXT("UnrealCanvasHolePunch", "LightingSubMenuTooltip", "Key light intensity and direction"),
-			FNewToolMenuDelegate::CreateLambda(
-				[](UToolMenu* InMenu)
-				{
-					UUnrealEdViewportToolbarContext* const Context = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
-					const TSharedPtr<SEditorViewport> ViewportWidget = Context ? Context->Viewport.Pin() : nullptr;
-					if (!ViewportWidget.IsValid())
-					{
-						return;
-					}
-					const TWeakPtr<FUnrealCanvasHolePunchViewportClient> WeakClient =
-						static_cast<SUnrealCanvasHolePunchViewport*>(ViewportWidget.Get())->GetPunchClient();
-
-					const auto MakeSpinRow = [&WeakClient](float MinValue, float MaxValue,
-						TFunction<float(FUnrealCanvasHolePunchViewportClient&)> Getter,
-						TFunction<void(FUnrealCanvasHolePunchViewportClient&, float)> Setter,
-						TFunction<float(FUnrealCanvasHolePunchViewportClient&)> DefaultGetter) -> TSharedRef<SWidget>
-					{
-						return SNew(SBox).Padding(FMargin(8.0f, 2.0f)).MinDesiredWidth(180.0f)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.0f)
-							[
-								SNew(SSpinBox<float>)
-								.MinValue(MinValue).MaxValue(MaxValue)
-								.MinSliderValue(MinValue).MaxSliderValue(MaxValue)
-								.Delta(0.0f)
-								.Value_Lambda([WeakClient, Getter]
-								{
-									const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin();
-									return C.IsValid() ? Getter(*C) : 0.0f;
-								})
-								.OnValueChanged_Lambda([WeakClient, Setter](float V)
-								{
-									if (const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin()) { Setter(*C, V); }
-								})
-							]
-							+ SHorizontalBox::Slot().AutoWidth().Padding(4.0f, 0.0f, 0.0f, 0.0f).VAlign(VAlign_Center)
-							[
-								// Property-editor reset affordance: present only while the
-								// value differs from its (profile-seeded) default.
-								SNew(SButton)
-								.ButtonStyle(FAppStyle::Get(), "NoBorder")
-								.ContentPadding(0.0f)
-								.ToolTipText(NSLOCTEXT("UnrealCanvasHolePunch", "ResetLightValue", "Reset to default"))
-								.Visibility_Lambda([WeakClient, Getter, DefaultGetter]
-								{
-									const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin();
-									return C.IsValid() && !FMath::IsNearlyEqual(Getter(*C), DefaultGetter(*C), 0.01f)
-										? EVisibility::Visible : EVisibility::Hidden;
-								})
-								.OnClicked_Lambda([WeakClient, Setter, DefaultGetter]
-								{
-									if (const TSharedPtr<FUnrealCanvasHolePunchViewportClient> C = WeakClient.Pin()) { Setter(*C, DefaultGetter(*C)); }
-									return FReply::Handled();
-								})
-								[
-									SNew(SImage).Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
-								]
-							]
-						];
-					};
-
-					FToolMenuSection& Section = InMenu->AddSection(
-						"Lighting", NSLOCTEXT("UnrealCanvasHolePunch", "LightingLabel", "Key Light"));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightIntensity",
-						MakeSpinRow(0.0f, 20.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightIntensity(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightIntensity(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightIntensity(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightIntensity", "Intensity")));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightYaw",
-						MakeSpinRow(-180.0f, 180.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightYaw(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightYaw(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightYaw(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightYaw", "Direction")));
-					Section.AddEntry(FToolMenuEntry::InitWidget(
-						"LightPitch",
-						MakeSpinRow(-90.0f, 90.0f,
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetLightPitch(); },
-							[](FUnrealCanvasHolePunchViewportClient& C, float V) { C.SetLightPitch(V); },
-							[](FUnrealCanvasHolePunchViewportClient& C) { return C.GetDefaultLightPitch(); }),
-						NSLOCTEXT("UnrealCanvasHolePunch", "LightPitch", "Elevation")));
-				}),
-			false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.DirectionalLight")));
 	}
 
 	FToolMenuContext ViewportToolbarContext;

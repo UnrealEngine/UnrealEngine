@@ -134,6 +134,19 @@ namespace UE::UnrealCanvasBridge
 			}
 		}
 
+		const TArray<TSharedPtr<FJsonValue>>* DeclinedArray = nullptr;
+		if (Root->TryGetArrayField(TEXT("declined_assets"), DeclinedArray) && DeclinedArray)
+		{
+			for (const TSharedPtr<FJsonValue>& Value : *DeclinedArray)
+			{
+				// Typed, because TryGetString reads a number as its text too.
+				if (Value.IsValid() && Value->Type == EJson::String && !Value->AsString().IsEmpty())
+				{
+					State.DeclinedAssetIds.AddUnique(Value->AsString());
+				}
+			}
+		}
+
 		return State;
 	}
 
@@ -164,6 +177,13 @@ namespace UE::UnrealCanvasBridge
 			Writer->WriteValue(TEXT("server_tier"), Entry.bServerTier);
 			Writer->WriteValue(TEXT("models_tier"), Entry.bModelsTier);
 			Writer->WriteObjectEnd();
+		}
+		Writer->WriteArrayEnd();
+
+		Writer->WriteArrayStart(TEXT("declined_assets"));
+		for (const FString& Id : State.DeclinedAssetIds)
+		{
+			Writer->WriteValue(Id);
 		}
 		Writer->WriteArrayEnd();
 

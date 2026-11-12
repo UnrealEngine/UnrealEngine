@@ -47,7 +47,9 @@
 #include "Install/UnrealCanvasInstaller.h"
 #include "Install/UnrealCanvasInstallState.h"
 #include "Install/UnrealCanvasInstallDecision.h"
-#include "Misc/MessageDialog.h"
+#include "SUnrealCanvasComponentsDialog.h"
+#include "Algo/AllOf.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "UnrealCanvasPanel"
@@ -236,7 +238,7 @@ void SUnrealCanvasPanel::Construct(const FArguments& InArgs)
 					FPaths::Combine(UE::UnrealCanvasBridge::GetInstallRoot(), LocalModule->GetInstaller().GetLastInstallVersion()));
 				if (Installed.IsSet())
 				{
-					BeginAssetInstall(Installed.GetValue(), Installed->Version);
+					BeginAssetInstall(Installed.GetValue(), Installed->Version, /*bAskedFor=*/false);
 				}
 			}
 			else if (LocalModule && LocalModule->GetServerState() == EUnrealCanvasServerState::Ready)
@@ -1218,7 +1220,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildInstallWidget(const FText& Headline
 				SNew(SButton)
 				.Text(LOCTEXT("UnrealCanvasInstall", "Install Unreal Canvas"))
 				.ToolTipText(LOCTEXT("UnrealCanvasInstallTooltip",
-					"Extract the Unreal Canvas server delivered through Perforce into your user folder"))
+					"Extract the Unreal Canvas server included with the plugin into your user folder"))
 				.OnClicked(this, &SUnrealCanvasPanel::OnInstallClicked)
 			]
 		];
@@ -1354,7 +1356,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildUpdateBanner()
 				.Text_Lambda([this]()
 				{
 					return FText::Format(LOCTEXT("UnrealCanvasUpdateAvailable",
-						"Unreal Canvas {0} is in your Perforce workspace. Updating restarts Unreal Canvas on it."),
+						"Unreal Canvas {0} is available. Updating restarts Unreal Canvas on it."),
 						FText::FromString(OfferedUpdateVersion));
 				})
 				.Font(FAppStyle::GetFontStyle("NormalFont"))
@@ -1369,7 +1371,7 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildUpdateBanner()
 				SNew(SButton)
 				.Text(LOCTEXT("UnrealCanvasUpdate", "Update"))
 				.ToolTipText(LOCTEXT("UnrealCanvasUpdateTooltip",
-					"Extract the newer Unreal Canvas server delivered through Perforce into your user folder, then restart Unreal Canvas on it"))
+					"Extract the newer Unreal Canvas server included with the plugin into your user folder, then restart Unreal Canvas on it"))
 				.OnClicked(this, &SUnrealCanvasPanel::OnInstallClicked)
 			]
 
@@ -1392,42 +1394,15 @@ void SUnrealCanvasPanel::RefreshUpdateOffer()
 
 	OfferedUpdateVersion.Reset();
 
-	// Developer mode runs the dev server, not the installed build an update would replace.
-	if (GetDefault<UUnrealCanvasBridgeSettings>()->bUseDeveloperMode)
-	{
-		return;
-	}
-
 	// A panel opened while an install runs only learns of it from the installer.
 	FUnrealCanvasBridgeModule* Module = FModuleManager::GetModulePtr<FUnrealCanvasBridgeModule>("UnrealCanvasBridge");
-	FText Reason;
-	if (!Module
-		|| Module->GetInstaller().IsInstalling()
-		|| Module->EvaluateInstallAction(Reason) != EUnrealCanvasInstallAction::UpdateAvailable)
+	if (!Module || Module->GetInstaller().IsInstalling())
 	{
 		return;
 	}
 
-	const TOptional<FUnrealCanvasReleaseInfo> Manifest = LoadReleaseManifest();
-	const FUnrealCanvasVersionInfo* Active = Module->VersionManager.FindVersion(Module->GetActiveVersionFolder());
-	if (!Manifest.IsSet() || !Active)
-	{
-		return;
-	}
-
-	// The manifest syncs freely but the zips are often filtered out of a client view,
-	// and an update that cannot install must not claim to be in the workspace.
-	const FUnrealCanvasPlatformAsset* Asset = Manifest->FindPlatform(GetRunningPlatformKey());
-	if (!Asset || !FPaths::FileExists(FUnrealCanvasInstaller::GetPackageZipPath(*Asset)))
-	{
-		return;
-	}
-
-	// UpdateAvailable means the Perforce build is not installed, not that it is newer:
-	// a plugin synced back to an older payload must not be offered as an update.
-	const Private::FServerVersion Offered = Private::ParseSemver(Manifest->ServerVersion);
-	const Private::FServerVersion Running = Private::ParseSemver(Active->UnrealCanvasServerVersion);
-	if (Running.IsAtLeast(Offered.Major, Offered.Minor, Offered.Patch))
+	const TOptional<FUnrealCanvasReleaseInfo> Manifest = Module->FindPerforceUpdate();
+	if (!Manifest.IsSet())
 	{
 		return;
 	}
@@ -1763,7 +1738,7 @@ FReply SUnrealCanvasPanel::OnDownloadComponentsClicked()
 	if (Module && Manifest.IsSet())
 	{
 		// The active build's runner, since the release itself may not be installed.
-		BeginAssetInstall(Manifest.GetValue(), Module->GetActiveVersionFolder());
+		BeginAssetInstall(Manifest.GetValue(), Module->GetActiveVersionFolder(), /*bAskedFor=*/true);
 	}
 
 	// Another editor may have installed them since the offer was made, in which case
@@ -1778,94 +1753,75 @@ FReply SUnrealCanvasPanel::OnDismissComponentsClicked()
 	return FReply::Handled();
 }
 
-bool SUnrealCanvasPanel::PromptForAssetConsent(
+TOptional<TArray<FString>> SUnrealCanvasPanel::PromptForAssetConsent(
 	const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
 	const TArray<FString>& OfferedIds,
-	const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params)
+	const UE::UnrealCanvasBridge::FUnrealCanvasAssetInvocationParams& Params,
+	bool bAskedFor)
 {
 	using namespace UE::UnrealCanvasBridge;
+
+	// Nobody is there to answer, and unlike FMessageDialog, which answers for itself
+	// when unattended, a modal window would hold the editor until someone does. Nothing
+	// is recorded, as for Not Now.
+	if (FApp::IsUnattended())
+	{
+		return {};
+	}
 
 	// Asked every time, never skipped on an earlier agreement for this version: that
 	// agreement covered the list shown then, and OfferedIds holds only what is
 	// missing now, which can be more.
-	int64 TotalBytes = 0;
-	bool bAnyShared = false;
-	FString ItemLines;
-
-	for (const FString& Id : OfferedIds)
+	const TArray<FUnrealCanvasAssetChoice> Choices = MakeAssetChoices(Manifest, OfferedIds, Params.PlatformKey);
+	if (Choices.Num() == 0)
 	{
-		const FUnrealCanvasAssetItem* Item = Manifest.FindAsset(Id);
-		const FUnrealCanvasAssetPlatform* Platform = Item ? Item->FindPlatform(Params.PlatformKey) : nullptr;
-		if (!Platform)
-		{
-			continue;
-		}
-
-		// Clamped because the size is only a display and weighting hint on the git
-		// side, so unlike the digest it is not validated at parse; one negative
-		// value must not make the total meaningless.
-		const int64 Bytes = FMath::Max<int64>(0, Platform->Size);
-		TotalBytes += Bytes;
-		bAnyShared |= Item->Scope == TEXT("shared");
-
-		ItemLines += FString::Printf(TEXT("  %s (%s)\n"),
-			*Item->Label, *FText::AsMemory(static_cast<uint64>(Bytes)).ToString());
-		if (!Item->Summary.IsEmpty())
-		{
-			ItemLines += FString::Printf(TEXT("      %s\n"), *Item->Summary);
-		}
-		ItemLines += FString::Printf(TEXT("      from %s\n"), *Platform->Url);
+		return {};
 	}
 
-	FString Destinations = FString::Printf(TEXT("  %s\n"), *Params.LocalRoot);
-	if (bAnyShared)
+	// Each update would otherwise reopen the dialog on rows the user already turned
+	// down. The components banner's Download still shows them.
+	const TArray<FString> DeclinedIds = LoadInstallState().DeclinedAssetIds;
+	if (!bAskedFor && Algo::AllOf(Choices,
+		[&DeclinedIds](const FUnrealCanvasAssetChoice& Choice) { return WasChoiceDeclined(Choice, DeclinedIds); }))
 	{
-		// Named from the same resolver the runner's default mirrors, so the dialog
-		// cannot promise a location the download does not use.
-		const FUnrealCanvasAssetItem* SharedItem = Manifest.Assets.FindByPredicate(
-			[](const FUnrealCanvasAssetItem& Item) { return Item.Scope == TEXT("shared"); });
-		if (SharedItem)
-		{
-			Destinations += FString::Printf(TEXT("  %s\n"),
-				*ResolveAssetRoot(*SharedItem, Params.LocalRoot, Params.SharedRoot));
-		}
+		return {};
 	}
 
-	// Unlike the tier-1 extraction, this tier reaches the internet. Say so plainly.
-	const FText Body = FText::Format(
-		LOCTEXT("UnrealCanvasAssetConsentBody",
-			"Download Unreal Canvas's optional components?\n\n"
-			"{0}\n"
-			"Total download: {1}\n\n"
-			"These install to:\n{2}\n"
-			"Unlike the Unreal Canvas server itself, these are fetched over the network from the "
-			"addresses listed above, and each is checked against a checksum pinned in your "
-			"Perforce workspace.\n\n"
-			"This is optional. Unreal Canvas works without them, with the nodes that need them disabled."),
-		FText::FromString(ItemLines),
-		FText::AsMemory(static_cast<uint64>(TotalBytes)),
-		FText::FromString(Destinations));
-
-	const EAppReturnType::Type Answer = FMessageDialog::Open(
-		EAppMsgType::YesNo, Body,
-		LOCTEXT("UnrealCanvasAssetConsentTitle", "Download additional Unreal Canvas components"));
-
-	if (Answer != EAppReturnType::Yes)
+	// A fullscreen panel is a topmost window of its own, which would cover a modal
+	// parented to the docked one and leave the editor blocked behind it.
+	const TSharedPtr<const SWidget> DialogParent = FullscreenWindow.IsValid()
+		? TSharedPtr<const SWidget>(FullscreenWindow)
+		: TSharedPtr<const SWidget>(AsShared());
+	FUnrealCanvasComponentsAnswer Answer = SUnrealCanvasComponentsDialog::Ask(Manifest, Choices, DeclinedIds, Params, DialogParent);
+	if (!Answer.bAnswered)
 	{
-		// A decline needs no record: Unreal Canvas runs degraded, and the next install asks
-		// again about whatever is still missing.
-		return false;
+		// The checkboxes still hold their defaults, which are not an answer to save.
+		return {};
 	}
 
+	// The checkboxes are kept however the dialog closed, since unticking every row and
+	// closing is how a user turns them all down. Only Download is consent.
+	// Loaded again: every editor on the machine shares the file, and the dialog can
+	// stay open a long time.
 	FUnrealCanvasInstallState State = LoadInstallState();
-	State.RecordConsent(Manifest.Version, /*bModelsTier=*/true);
+	UpdateDeclinedAssetIds(State.DeclinedAssetIds, Choices, Answer.SelectedIds);
+	if (Answer.bDownload)
+	{
+		State.RecordConsent(Manifest.Version, /*bModelsTier=*/true);
+	}
 	SaveInstallState(State);
-	return true;
+
+	if (!Answer.bDownload)
+	{
+		return {};
+	}
+	return MoveTemp(Answer.SelectedIds);
 }
 
 void SUnrealCanvasPanel::BeginAssetInstall(
 	const UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo& Manifest,
-	const FString& RunnerVersionFolder)
+	const FString& RunnerVersionFolder,
+	bool bAskedFor)
 {
 	using namespace UE::UnrealCanvasBridge;
 
@@ -1886,12 +1842,13 @@ void SUnrealCanvasPanel::BeginAssetInstall(
 		return;
 	}
 
-	if (!PromptForAssetConsent(Manifest, ToDownload, Params))
+	const TOptional<TArray<FString>> SelectedIds = PromptForAssetConsent(Manifest, ToDownload, Params, bAskedFor);
+	if (!SelectedIds.IsSet())
 	{
 		return;
 	}
 
-	if (!Module->GetAssetInstaller().BeginInstall(Manifest, ToDownload, Params))
+	if (!Module->GetAssetInstaller().BeginInstall(Manifest, SelectedIds.GetValue(), Params))
 	{
 		return;
 	}
@@ -1952,7 +1909,7 @@ void SUnrealCanvasPanel::ShowErrorState(const FText& Reason)
 		if (Module->EvaluateInstallAction(InstallReason) == UE::UnrealCanvasBridge::EUnrealCanvasInstallAction::InstallRequired)
 		{
 			BrowserHost->SetContent(BuildInstallWidget(LOCTEXT("UnrealCanvasInstallPrompt",
-				"A Unreal Canvas server build is available in your Perforce workspace. "
+				"An Unreal Canvas server build is included with the plugin. "
 				"Install it to start using Unreal Canvas.")));
 			return;
 		}

@@ -15,6 +15,36 @@
 class FJsonObject;
 class SWidget;
 
+/** A key light in place of the asset viewer profile's, as the page's Lighting controls set it: its intensity, and its
+ *  yaw and pitch in degrees, a rotator's, the way the light shines. */
+struct FUnrealCanvasPunchKeyLight
+{
+	float Intensity = 0.0f;
+	float Yaw = 0.0f;
+	float Pitch = 0.0f;
+
+	bool operator==(const FUnrealCanvasPunchKeyLight& Other) const
+	{
+		return Intensity == Other.Intensity && Yaw == Other.Yaw && Pitch == Other.Pitch;
+	}
+};
+
+/** The page's light for 3D views (the app's viewer3DLight): a key light, and whether the floor shows. */
+struct FUnrealCanvasPunchLight
+{
+	FUnrealCanvasPunchKeyLight Key;
+	bool bFloor = true;
+
+	bool operator==(const FUnrealCanvasPunchLight& Other) const
+	{
+		return Key == Other.Key && bFloor == Other.bFloor;
+	}
+
+	/** Obj's `light` ({"intensity","yaw","pitch","floor"?}), its numbers clamped to the Lighting controls' ranges: all
+	 *  three numbers or none. */
+	static TOptional<FUnrealCanvasPunchLight> Parse(const FJsonObject& Obj);
+};
+
 /** Latest hole-punch rect reported by the web UI. Coordinates are CSS pixels
  *  in the page's viewport space. They match the browser widget's Slate local
  *  units only at Application Scale 1; the panel converts them with Dpr. */
@@ -75,6 +105,10 @@ struct FUnrealCanvasHolePunchRect
 	 *  "uvChecker", ...; see UnrealCanvasPunchMeshViews). Presentation state, NOT
 	 *  part of the content signature. */
 	FString Mode;
+	/** 3D content only: the node's camera mode, "orbit" or "fly". Empty from pages
+	 *  that send none, which navigate as fly. Presentation state, NOT part of the
+	 *  content signature. */
+	FString Nav;
 	/** Surfaces with the same non-empty key share one camera (a compare grid's
 	 *  tiles, a split's panes). */
 	FString Link;
@@ -144,6 +178,19 @@ struct FUnrealCanvasHolePunchRect
 	FVector CameraLocation = FVector::ZeroVector;
 	FRotator CameraRotation = FRotator::ZeroRotator;
 	FVector CameraLookAt = FVector::ZeroVector;
+	/** 3D content only: the camera of the page's own view of this content while
+	 *  it stands in for this one (probe `standInCam` field, from
+	 *  data-*-native-stand-in-camera). Relative to the framing, as neither side
+	 *  knows where the other puts the content or at what scale: from the center
+	 *  of the content's bounds, in units of the view's first framing distance,
+	 *  in Unreal's axes. The viewport goes on from it once the content is ready. */
+	bool bHasStandInCamera = false;
+	FVector StandInCameraLocation = FVector::ZeroVector;
+	FVector StandInCameraLookAt = FVector::ZeroVector;
+	/** 3D content only: the page's light (probe `light` field). Unset, the view
+	 *  keeps the asset viewer profile's light. Presentation state, outside the
+	 *  signature. */
+	TOptional<FUnrealCanvasPunchLight> Light;
 };
 
 /**
@@ -212,6 +259,16 @@ public:
 	/** GetFrame for C++ callers: Done runs on the game thread with the still. */
 	void RequestFrame(TFunction<void(const FString&)> Done);
 
+	/** JS-callable: a still of 3D content no surface shows, as the punch would
+	 *  first show it, for a card that has no picture of it yet. Takes the marker's
+	 *  fields and the picture's size, `{"view","file","hash","src"?,"recenter"?,
+	 *  "w"?,"h"?}`, and resolves once the content is converted and drawn to
+	 *  `{"image":<JPEG data URL>,"camera":{"loc","rot","look"}}` (the camera as
+	 *  GetContentState reports it), or `{"error":<reason>}`. See
+	 *  UnrealCanvasPunchStill. Listed as the "stills" feature. */
+	UFUNCTION()
+	void RenderStill(const FString& RequestJson, FWebJSResponse Response);
+
 	/** JS-callable: reframe the punch camera on its content — the web probe
 	 *  routes a bare F keypress (cursor over the punch, not typing) here, so
 	 *  refocusing doesn't require the viewport to hold keyboard focus. */
@@ -253,8 +310,10 @@ public:
 	 *  state; extra surfaces are matched to their tiers by key, so the page may
 	 *  insert, remove and reorder keyed surfaces freely: each keeps its open clip
 	 *  and its sync group state, and only its place in the stack follows the list,
-	 *  FUnrealCanvasPunchSurfaceSlots). The web uses them only on a build that
-	 *  lists them. */
+	 *  FUnrealCanvasPunchSurfaceSlots), "stills" (RenderStill), "sceneCovers"
+	 *  (covers are cut out of a 3D view too, and the pointer over one is the
+	 *  page's, SUnrealCanvasPunchCutout) and "conversionProgress"
+	 *  (GetConversionProgress). The web uses them only on a build that lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
@@ -272,6 +331,17 @@ public:
 	 *  and sends it back as the rect's `cam`. */
 	UFUNCTION()
 	FString GetContentState();
+
+	/** JS-callable: where Unreal's conversion of an artifact stands, so a page that shows its own picture of the
+	 *  content until Unreal can (a big mesh converts for tens of seconds) can say how far along it is. Takes
+	 *  `{"view","hash"}` and returns `{"stage","ahead","elapsed","estimate"}`: `stage` "queued", "importing",
+	 *  "cached" or "none" (not converting: never asked for, its conversion failed, or a view that is not a
+	 *  conversion kind, such as "uasset", whose fallback artifact is asked about by its own kind), `ahead` the
+	 *  conversions that run before a queued one, `elapsed` the seconds an import has run and `estimate` the seconds
+	 *  the whole import is expected to take (0 when unknown). Listed as the "conversionProgress" feature. Game
+	 *  thread. */
+	UFUNCTION()
+	FString GetConversionProgress(const FString& RequestJson);
 
 	/** JS-callable capability handshake for mesh map views: JSON array of the
 	 *  View picker ids this build draws natively ("lit" first). The web punches
@@ -371,6 +441,11 @@ public:
 	 *  ticks, and revealing requires content-ready — without this push path,
 	 *  hidden + not-ready deadlocks until something forces the widget shown. */
 	FSimpleMulticastDelegate OnContentChanged;
+
+	/** Fires (game thread, from SetRect) when the primary rect's light changes. The editor ticks a viewport while it
+	 *  throttles, as while a mouse button is held on the page's Lighting slider, only once it is invalidated, so the
+	 *  viewport client applies the light here. */
+	FSimpleMulticastDelegate OnLightChanged;
 
 	/** Fires (game thread, from Focus) when the web asks to reframe. */
 	FSimpleMulticastDelegate OnFocusRequested;

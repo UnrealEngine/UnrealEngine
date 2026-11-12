@@ -23,6 +23,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 #endif
 
 	/**
@@ -33,4 +34,15 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Project", meta=(DisplayName="Unreal Canvas Project Target"))
 	FString ProjectTarget;
+
+	/**
+	 * An extension catalog the server lists from and trusts: an https URL, or a folder, holding
+	 * the catalog's index.json. Unlike a catalog a user adds, extensions it marks to install by
+	 * default install when the server starts, without asking (only those that run no code).
+	 * Passed to the server as --plugins-catalog. Engine config can set it for every project; a
+	 * project's own setting replaces it. Quote a URL written in an ini by hand: an unquoted //
+	 * starts a comment there. Empty = only the catalogs the server and the user name.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="Extensions", meta=(DisplayName="Extension Catalog"))
+	FString ExtensionCatalog;
 };

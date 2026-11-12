@@ -1,11 +1,33 @@
 {
   "assets": {
+    "groups": [
+      {
+        "id": "sam2.1-base-plus",
+        "info_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/README.md",
+        "label": "SAM 2.1 base-plus segmentation",
+        "summary": "A smaller, faster model size for the Segmentation node."
+      },
+      {
+        "id": "sam2.1-large",
+        "info_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/README.md",
+        "label": "SAM 2.1 large segmentation",
+        "summary": "The Segmentation node's default model size, and its highest quality."
+      },
+      {
+        "id": "da3-base",
+        "info_url": "https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/README.md",
+        "label": "Depth Anything 3 Base",
+        "summary": "The model the Depth Estimation node runs."
+      }
+    ],
     "items": [
       {
+        "group": "sam2.1-base-plus",
         "id": "sam2.1-base-plus-encoder",
         "kind": "file",
         "label": "SAM 2.1 base-plus encoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_encoder.onnx",
@@ -18,10 +40,12 @@
         "summary": "ONNX image encoder for SAM2 segmentation. ~265 MB."
       },
       {
+        "group": "sam2.1-base-plus",
         "id": "sam2.1-base-plus-decoder",
         "kind": "file",
         "label": "SAM 2.1 base-plus decoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_decoder.onnx",
@@ -34,10 +58,12 @@
         "summary": "ONNX prompt decoder for SAM2 segmentation. ~16 MB."
       },
       {
+        "group": "sam2.1-large",
         "id": "sam2.1-large-encoder",
         "kind": "file",
         "label": "SAM 2.1 large encoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_large_encoder.onnx",
@@ -50,10 +76,12 @@
         "summary": "ONNX image encoder for highest-quality SAM2 segmentation. ~813 MB."
       },
       {
+        "group": "sam2.1-large",
         "id": "sam2.1-large-decoder",
         "kind": "file",
         "label": "SAM 2.1 large decoder",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/facebookresearch/sam2/blob/0c5f8c54321b08c451d7680e12892f8017f819ca/LICENSE",
         "platforms": {
           "all": {
             "dest": "SAM2/sam2.1_onnx/sam2.1_large_decoder.onnx",
@@ -66,10 +94,12 @@
         "summary": "ONNX prompt decoder for highest-quality SAM2 segmentation. ~16 MB."
       },
       {
+        "group": "da3-base",
         "id": "da3-base-weights",
         "kind": "file",
         "label": "Depth Anything 3 Base weights",
         "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/depth-anything/DA3-BASE/blob/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/README.md",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/DA3-BASE/model.safetensors",
@@ -82,10 +112,12 @@
         "summary": "Depth model for the Depth Estimation node. ~517 MB."
       },
       {
+        "group": "da3-base",
         "id": "da3-base-config",
         "kind": "file",
         "label": "Depth Anything 3 Base configuration",
         "license": "Apache-2.0",
+        "license_url": "https://huggingface.co/depth-anything/DA3-BASE/blob/f4a6c9b3c95e41c82048423d3493a81ec3fa810e/README.md",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/DA3-BASE/config.json",
@@ -98,10 +130,12 @@
         "summary": "The model's settings file. ~1 KB."
       },
       {
+        "group": "da3-base",
         "id": "da3-source",
         "kind": "archive",
         "label": "Depth Anything 3 code",
         "license": "Apache-2.0",
+        "license_url": "https://github.com/ByteDance-Seed/Depth-Anything-3/blob/3d835ec1a5802d64a8b8b15f817a1ab54809bfe4/LICENSE",
         "platforms": {
           "windows-x64": {
             "dest": "DA3/Depth-Anything-3-3d835ec1a580",
@@ -115,50 +149,34 @@
         },
         "scope": "shared",
         "summary": "The model's Python code, at the reviewed version. ~23 MB."
-      },
-      {
-        "id": "dexined-edge-detection",
-        "kind": "file",
-        "label": "DexiNed edge detection",
-        "license": "MIT",
-        "platforms": {
-          "all": {
-            "dest": "DexiNed/dexined.onnx",
-            "sha256": "a50d01dc8481549c7dedb9eb3e0123b810a016520df75e4669a504609982cdd0",
-            "size": 47235563,
-            "url": "https://huggingface.co/opencv/edge_detection_dexined/resolve/01a752eb4006688376e576dc24941c54608f6dd0/edge_detection_dexined_2024sep.onnx"
-          }
-        },
-        "scope": "shared",
-        "summary": "ONNX perceptual-edge model. ~45 MB."
       }
     ]
   },
-  "commit_date": "2026-11-05T19:25:32-05:00",
+  "commit_date": "2026-11-11T18:11:55-05:00",
   "platforms": {
     "linux-x64": {
-      "sha256": "8355df03b9b6e0b342f5c57a21dc58d971c40d73803c9a706d24a0e438eacbb0",
-      "size": 34573875,
-      "source_asset": "unrealcanvas-server-v0.21.0-linux-x64.zip",
+      "sha256": "8c39c8ee7b036c5356a7dfd7cacd75afe5560bcd84533c854789e086923b3fce",
+      "size": 35181681,
+      "source_asset": "unrealcanvas-server-v0.23.0-linux-x64.zip",
       "zip": "unrealcanvas-server-linux-x64.zip"
     },
     "macos-arm64": {
-      "sha256": "f1459439540e192989d0613a95991568f8d863dce18e63a41c11ceff43422820",
-      "size": 36827214,
-      "source_asset": "unrealcanvas-server-v0.21.0-macos-arm64.zip",
+      "sha256": "01d7f31b1faf374dfdaf6134b99960a1e5f7be81bf73dee0b267399addd275a4",
+      "size": 37494335,
+      "source_asset": "unrealcanvas-server-v0.23.0-macos-arm64.zip",
       "zip": "unrealcanvas-server-macos-arm64.zip"
     },
     "windows-x64": {
-      "sha256": "f83f0a02db6dc6a26053d548daa1091441c5dd9793ef3554dd1d64a08e286aac",
-      "size": 37145899,
-      "source_asset": "unrealcanvas-server-v0.21.0-windows-x64.zip",
+      "sha256": "3ab8414481427349f615671a23cf7f4fe19e88ddc6672210e4ce427c0e8281c5",
+      "size": 37879786,
+      "source_asset": "unrealcanvas-server-v0.23.0-windows-x64.zip",
       "zip": "unrealcanvas-server-windows-x64.zip"
     }
   },
   "release_url": "",
-  "released_at": "2026-11-06T00:49:17Z",
+  "released_at": "2026-11-12T01:44:11Z",
   "schema": 1,
-  "server_version": "0.21.0",
-  "tag": "v0.21.0",
-  "version": "v0.21.0"
+  "server_version": "0.23.0",
+  "tag": "v0.23.0",
+  "version": "v0.23.0"
 }

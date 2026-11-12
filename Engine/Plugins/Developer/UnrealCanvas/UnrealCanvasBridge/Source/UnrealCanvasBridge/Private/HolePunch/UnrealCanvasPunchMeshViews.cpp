@@ -20,6 +20,7 @@ namespace
 	TConstArrayView<FUnrealCanvasPunchMeshView> Views()
 	{
 		static const FUnrealCanvasPunchMeshView Table[] = {
+			{ TEXT("unlit"), NAME_None, false, false, true },
 			{ TEXT("baseColor"), FName(TEXT("BaseColor")) },
 			{ TEXT("normal"), FName(TEXT("WorldNormal")) },
 			{ TEXT("roughness"), FName(TEXT("Roughness")) },

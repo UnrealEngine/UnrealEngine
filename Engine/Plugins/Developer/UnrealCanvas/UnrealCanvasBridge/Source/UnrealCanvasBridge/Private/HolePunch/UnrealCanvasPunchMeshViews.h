@@ -22,6 +22,8 @@ struct FUnrealCanvasPunchMeshView
 	bool bMeshEdges = false;
 	/** Every material slot drawn with the UV checker. */
 	bool bUVChecker = false;
+	/** The Unlit view mode: base color and emissive, no light. */
+	bool bUnlit = false;
 };
 
 namespace UnrealCanvasPunchMeshViews

@@ -2,16 +2,61 @@
 
 #include "HolePunch/SUnrealCanvasPunchCutout.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Layout/Clipping.h"
 #include "Rendering/DrawElements.h"
 
 void SUnrealCanvasPunchCutout::Construct(const FArguments& InArgs)
 {
 	Covers = InArgs._Covers;
+	SurfaceVisibility = InArgs._Visibility;
+	SetVisibility(TAttribute<EVisibility>::CreateSP(this, &SUnrealCanvasPunchCutout::GetSurfaceVisibility));
 	ChildSlot
 	[
 		InArgs._Content.Widget
 	];
+}
+
+EVisibility SUnrealCanvasPunchCutout::GetSurfaceVisibility() const
+{
+	const EVisibility Visibility = SurfaceVisibility.Get();
+	// A drag that crosses a cover (the camera's, say) keeps its capture.
+	if (!Visibility.AreChildrenHitTestVisible() || !FSlateApplication::IsInitialized() || FSlateApplication::Get().HasAnyMouseCaptor())
+	{
+		return Visibility;
+	}
+	const TArray<FBox2f> Fractions = Covers.Get();
+	if (Fractions.IsEmpty())
+	{
+		return Visibility;
+	}
+	const FGeometry& Geometry = GetTickSpaceGeometry();
+	const FVector2f Cursor = Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+	return IsOverCover(Cursor, Geometry.GetLocalSize(), Fractions) ? EVisibility::HitTestInvisible : Visibility;
+}
+
+bool SUnrealCanvasPunchCutout::IsOverCover(const FVector2f& Point, const FVector2f& Size, TConstArrayView<FBox2f> InCovers)
+{
+	for (const FBox2f& Cover : InCovers)
+	{
+		if (FBox2f(Cover.Min * Size, Cover.Max * Size).IsInsideOrOn(Point))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void SUnrealCanvasPunchCutout::MovePartAtPointLast(TArray<FBox2f>& InOutParts, const FVector2f& Point)
+{
+	const int32 PartAtPoint = InOutParts.IndexOfByPredicate([&Point](const FBox2f& Part)
+	{
+		return Part.IsInsideOrOn(Point);
+	});
+	if (PartAtPoint != INDEX_NONE)
+	{
+		InOutParts.Swap(PartAtPoint, InOutParts.Num() - 1);
+	}
 }
 
 int32 SUnrealCanvasPunchCutout::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
@@ -30,8 +75,13 @@ int32 SUnrealCanvasPunchCutout::OnPaint(const FPaintArgs& Args, const FGeometry&
 	{
 		LocalCovers.Emplace(Cover.Min * Size, Cover.Max * Size);
 	}
+	TArray<FBox2f> Parts = Uncovered(FBox2f(FVector2f::ZeroVector, Size), LocalCovers);
+	if (FSlateApplication::IsInitialized())
+	{
+		MovePartAtPointLast(Parts, GetTickSpaceGeometry().AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()));
+	}
 	int32 MaxLayer = LayerId;
-	for (const FBox2f& Part : Uncovered(FBox2f(FVector2f::ZeroVector, Size), LocalCovers))
+	for (const FBox2f& Part : Parts)
 	{
 		OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.ToPaintGeometry(Part.GetSize(), FSlateLayoutTransform(Part.Min))));
 		MaxLayer = FMath::Max(MaxLayer,

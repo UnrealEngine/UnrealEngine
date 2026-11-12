@@ -151,9 +151,9 @@ namespace UE::UnrealCanvasBridge
 			// client view. Name the path so the user can fix their spec.
 			Finish(false, FText::Format(
 				LOCTEXT("ZipMissing",
-					"The Unreal Canvas server package is not in your workspace:\n\n{0}\n\n"
-					"Sync it with:\n  p4 sync .../UnrealCanvasBridge/Binaries/...\n\n"
-					"If nothing syncs, your client view or stream filter excludes this folder."),
+					"The Unreal Canvas server package is missing:\n\n{0}\n\n"
+					"It belongs to the plugin's Binaries folder. Verify your engine installation, or if you "
+					"get the engine from source control, check that this folder is not filtered out."),
 				FText::FromString(ZipPath)));
 			return false;
 		}
@@ -231,7 +231,8 @@ namespace UE::UnrealCanvasBridge
 		if (Python.IsEmpty() || Script.IsEmpty() || !FPaths::FileExists(Script))
 		{
 			Finish(false, LOCTEXT("BootstrapMissing",
-				"The Unreal Canvas install bootstrap is missing. Run p4 sync on the plugin's Binaries folder."));
+				"The Unreal Canvas install bootstrap is missing from the plugin's Binaries folder. "
+				"Verify your engine installation, or get the folder again from source control."));
 			return false;
 		}
 		return true;
@@ -468,8 +469,8 @@ namespace UE::UnrealCanvasBridge
 				? LOCTEXT("RemoteDigestMismatch",
 					"The downloaded Unreal Canvas package failed its integrity check. Refresh the list and try again.")
 				: LOCTEXT("DigestMismatch",
-					"The Unreal Canvas server package failed its integrity check. Your sync is incomplete; "
-					"run p4 sync on the plugin's Binaries folder and try again.");
+					"The Unreal Canvas server package failed its integrity check. The plugin's Binaries folder is incomplete. "
+					"Verify your engine installation, or get the folder again from source control, and try again.");
 			break;
 		case 3:
 			Reason = LOCTEXT("ZipVanished", "The Unreal Canvas server package was not found.");

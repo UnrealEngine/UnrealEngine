@@ -159,9 +159,9 @@ static FAutoConsoleCommand GUnrealCanvasPunchStatus(
 		const FUnrealCanvasHolePunchRect R = Binding->GetLatest();
 		UE_LOGF(LogUnrealCanvasPunchDebug,
 			Log,
-			"punch status: view='%ls' file='%ls' src='%ls' vis=%d maxed=%d rect=(%.0f,%.0f %.0fx%.0f) dpr=%.2f "
+			"punch status: view='%ls' file='%ls' src='%ls' nav='%ls' vis=%d maxed=%d rect=(%.0f,%.0f %.0fx%.0f) dpr=%.2f "
 			"seq=%lld ready=%d failed=%d",
-			*R.View, *R.File, *R.SrcFile, R.bVisible ? 1 : 0, R.bMaximized ? 1 : 0,
+			*R.View, *R.File, *R.SrcFile, *R.Nav, R.bVisible ? 1 : 0, R.bMaximized ? 1 : 0,
 			R.Pos.X, R.Pos.Y, R.Size.X, R.Size.Y, R.Dpr, R.Seq,
 			Binding->IsContentReadyForLatest() ? 1 : 0,
 			Binding->IsContentFailedForLatest() ? 1 : 0);
@@ -175,8 +175,8 @@ static FAutoConsoleCommand GUnrealCanvasPunchStatus(
 		for (int32 Index = 0; Index < Extra.Num(); ++Index)
 		{
 			const FUnrealCanvasHolePunchRect& S = Extra[Index];
-			UE_LOGF(LogUnrealCanvasPunchDebug, Log, "surface %d (slot %d): view='%ls' key='%ls' vis=%d ready=%d autoplay=%d group='%ls' offset=%.3f zoom=%.2f media: %ls",
-				Index, S.SurfaceSlot, *S.View, *S.Key, S.bVisible ? 1 : 0, Binding->IsSurfaceInSlotReady(S.SurfaceSlot) ? 1 : 0,
+			UE_LOGF(LogUnrealCanvasPunchDebug, Log, "surface %d (slot %d): view='%ls' key='%ls' nav='%ls' vis=%d ready=%d autoplay=%d group='%ls' offset=%.3f zoom=%.2f media: %ls",
+				Index, S.SurfaceSlot, *S.View, *S.Key, *S.Nav, S.bVisible ? 1 : 0, Binding->IsSurfaceInSlotReady(S.SurfaceSlot) ? 1 : 0,
 				S.bAutoplay ? 1 : 0, *S.Group, S.Offset, S.ZoomScale, *SUnrealCanvasHolePunchMedia::DescribeLiveState(S.SurfaceSlot));
 		}
 		UE_LOGF(LogUnrealCanvasPunchDebug, Log, "tmv mip select: %ls, %d registration(s), %d media texture(s) tracked",
@@ -193,7 +193,7 @@ static FAutoConsoleCommand GUnrealCanvasPunchKey(
 	TEXT("Press and release a key the way the Windows message pump does, through "
 	     "FSlateApplication::OnKeyDown/OnKeyChar/OnKeyUp with the Windows virtual-key code, "
 	     "so it reaches whatever holds keyboard focus as a real keystroke would. "
-	     "Argument: SpaceBar, Escape, Period, Comma, or a key name plus its VK code in hex."),
+	     "Argument: SpaceBar, Escape, Period, Comma, a letter or a digit, or a key name plus its VK code in hex."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
@@ -231,6 +231,14 @@ static FAutoConsoleCommand GUnrealCanvasPunchKey(
 		{
 			Vk = FParse::HexNumber(*Args[1]);
 		}
+		// Slate finds a letter's or a digit's key by the character a real press
+		// carries with its key code, which is upper case, and types the lower case.
+		TCHAR DownChar = Char;
+		if (Args[0].Len() == 1 && FChar::IsAlnum(Args[0][0]))
+		{
+			Vk = DownChar = FChar::ToUpper(Args[0][0]);
+			Char = FChar::ToLower(Args[0][0]);
+		}
 		if (Vk == 0)
 		{
 			UE_LOGF(LogUnrealCanvasPunchDebug, Warning, "no VK code for '%ls': pass it as a second argument", *Args[0]);
@@ -239,15 +247,31 @@ static FAutoConsoleCommand GUnrealCanvasPunchKey(
 
 		FSlateApplication& Slate = FSlateApplication::Get();
 		const TSharedPtr<SWidget> Focused = Slate.GetKeyboardFocusedWidget();
-		Slate.OnKeyDown(Vk, Char, false);
+		Slate.OnKeyDown(Vk, DownChar, false);
 		if (Char != 0)
 		{
 			Slate.OnKeyChar(Char, false);
 		}
-		Slate.OnKeyUp(Vk, Char, false);
+		Slate.OnKeyUp(Vk, DownChar, false);
 
 		UE_LOGF(LogUnrealCanvasPunchDebug, Log, "key %ls (vk 0x%X) sent to %ls", *Args[0], Vk,
 			Focused.IsValid() ? *Focused->GetTypeAsString() : TEXT("nothing focused"));
+	}));
+
+static FAutoConsoleCommand GUnrealCanvasPunchFocus(
+	TEXT("UnrealCanvas.HolePunch.Focus"),
+	TEXT("Frame the 3D content again, as F over the punch does: outside a drag the punch hands keys to the page, "
+	     "and the page asks the binding to focus."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		UUnrealCanvasHolePunchBinding* Binding = FindPunchBinding();
+		if (!Binding)
+		{
+			UE_LOGF(LogUnrealCanvasPunchDebug, Warning, "no punch binding: is the Unreal Canvas tab open?");
+			return;
+		}
+		Binding->Focus();
+		UE_LOGF(LogUnrealCanvasPunchDebug, Log, "focus requested");
 	}));
 
 static FAutoConsoleCommand GUnrealCanvasPunchClick(
