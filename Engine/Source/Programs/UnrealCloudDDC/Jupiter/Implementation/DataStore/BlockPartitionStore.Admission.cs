@@ -31,7 +31,7 @@ internal sealed partial class BlockPartitionStore
 	/// The partition holds a keyed mutation lease until publication and fences replacement against that lease.
 	/// Reserve before the durable append; rejection leaves the log and serving state untouched.
 	/// </summary>
-	internal WriteReservation ReserveWrite(DataStorePartitionKey key, byte[]? payload, DateTime? comparedWriteTime = null, bool compared = false)
+	internal WriteReservation ReserveWrite(DataStorePartitionKey key, byte[]? payload, DateTime? comparedWriteTime = null, bool compared = false, DataStoreReplayDiagnostics? diagnostics = null)
 	{
 		lock (_gate)
 		{
@@ -41,7 +41,7 @@ internal sealed partial class BlockPartitionStore
 				EnsureRecordCapacity();
 			}
 			// Metadata-only writes need no pending storage. The keyed lease prevents deletion/overwrite until commit.
-			DateTime? matchingPayloadWriteTimeUtc = compared ? comparedWriteTime : payload != null ? GetMatchingPayloadWriteTime(key, payload) : null;
+			DateTime? matchingPayloadWriteTimeUtc = compared ? comparedWriteTime : payload != null ? GetMatchingPayloadWriteTime(key, payload, diagnostics) : null;
 			bool unchanged = matchingPayloadWriteTimeUtc.HasValue;
 			bool direct = !unchanged && _options.MaxPendingBytes != long.MaxValue && payload != null && payload.LongLength > Math.Min(_options.MaxPendingBytes, _options.TargetBlockBytes);
 			// Packing can consume the previous pending entry while the append awaits. Reserve the full
@@ -94,22 +94,29 @@ internal sealed partial class BlockPartitionStore
 		}
 	}
 
-	internal async ValueTask<WriteReservation> ReserveWriteAsync(DataStorePartitionKey key, byte[]? payload, CancellationToken token)
+	internal ValueTask<WriteReservation> ReserveWriteAsync(DataStorePartitionKey key, byte[]? payload, CancellationToken token)
+		=> ReserveWriteAsync(key, payload, null, token);
+
+	internal async ValueTask<WriteReservation> ReserveWriteAsync(DataStorePartitionKey key, byte[]? payload, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
 	{
 		if (!UsesPayloadFiles || payload == null)
 		{
-			return ReserveWrite(key, payload);
+			return ReserveWrite(key, payload, diagnostics: diagnostics);
 		}
 		while (true)
 		{
 			token.ThrowIfCancellationRequested();
 			using ReadLease? read = CaptureRead(key);
-			bool matches = read != null && await read.MatchesPayloadAsync(payload, token);
+			bool matches = read != null && await read.MatchesPayloadAsync(payload, diagnostics, token);
 			WriteReservation reservation;
 			lock (_gate)
 			{
 				if (read != null ? !read.MatchesCurrent(this, key) : _index.TryGetValue(key, out _))
 				{
+					if (diagnostics != null)
+					{
+						diagnostics.Revalidations++;
+					}
 					continue;
 				}
 				reservation = ReserveWrite(key, payload, matches ? read!.LastLogWriteTimeUtc : null, compared: true);
@@ -135,11 +142,11 @@ internal sealed partial class BlockPartitionStore
 		}
 	}
 
-	private DateTime? GetMatchingPayloadWriteTime(DataStorePartitionKey key, byte[] payload)
+	private DateTime? GetMatchingPayloadWriteTime(DataStorePartitionKey key, byte[] payload, DataStoreReplayDiagnostics? diagnostics)
 	{
 		if (_pending.TryGetValue(key, out Pending pending))
 		{
-			return pending.Payload != null && pending.Payload.AsSpan().SequenceEqual(payload) ? new DateTime(pending.Ticks, DateTimeKind.Utc) : null;
+			return pending.Payload != null && MatchesResidentPayload(pending.Payload, payload, diagnostics) ? new DateTime(pending.Ticks, DateTimeKind.Utc) : null;
 		}
 		if (!_index.TryGetValue(key, out Location location))
 		{
@@ -147,7 +154,30 @@ internal sealed partial class BlockPartitionStore
 		}
 		Block block = _blocks[location.BlockId];
 		Row row = block.Rows[location.Row];
-		return block.IsResident && block.Payload.AsSpan(row.Offset, row.Length).SequenceEqual(payload) ? new DateTime(row.Ticks, DateTimeKind.Utc) : null;
+		return block.IsResident && MatchesResidentPayload(block.Payload.AsSpan(row.Offset, row.Length), payload, diagnostics) ? new DateTime(row.Ticks, DateTimeKind.Utc) : null;
+	}
+
+	private static bool MatchesResidentPayload(ReadOnlySpan<byte> previous, byte[] payload, DataStoreReplayDiagnostics? diagnostics)
+	{
+		using DataStoreReplayDiagnostics.Timing timing = diagnostics?.Measure(DataStoreReplayStage.Comparison) ?? default;
+		if (diagnostics != null)
+		{
+			diagnostics.Comparisons++;
+			if (previous.Length != payload.Length)
+			{
+				diagnostics.FilterMismatches++;
+			}
+			else
+			{
+				diagnostics.ResidentComparisons++;
+			}
+		}
+		bool matches = previous.SequenceEqual(payload);
+		if (matches && diagnostics != null)
+		{
+			diagnostics.PayloadMatches++;
+		}
+		return matches;
 	}
 
 	// Only one idle state is retained per partition. The value handle carries a version so copies cannot

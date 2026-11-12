@@ -96,23 +96,51 @@ internal sealed partial class BlockPartitionStore
 			return new(payload, IsFinalized, LastLogWriteTimeUtc);
 		}
 		internal ValueTask<bool> MatchesPayloadAsync(byte[] payload, CancellationToken token)
-			=> MatchesPayloadAsync(payload, _payloadRow.HasValue && Length == payload.Length ? BlockPayloadChecksum.Compute(payload) : default, token);
+			=> MatchesPayloadAsync(payload, null, token);
 
-		internal async ValueTask<bool> MatchesPayloadAsync(byte[] payload, BlockPayloadChecksum checksum, CancellationToken token)
+		internal ValueTask<bool> MatchesPayloadAsync(byte[] payload, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
+			=> MatchesPayloadAsync(payload, null, diagnostics, token);
+
+		internal ValueTask<bool> MatchesPayloadAsync(byte[] payload, BlockPayloadChecksum checksum, CancellationToken token)
+			=> MatchesPayloadAsync(payload, checksum, null, token);
+
+		private async ValueTask<bool> MatchesPayloadAsync(byte[] payload, BlockPayloadChecksum? checksum, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
 		{
+			using DataStoreReplayDiagnostics.Timing timing = diagnostics?.Measure(DataStoreReplayStage.Comparison) ?? default;
 			token.ThrowIfCancellationRequested();
-			if (Length != payload.Length || (_payloadRow.HasValue && _payloadRow.Value.Checksum != checksum))
+			if (diagnostics != null)
 			{
+				diagnostics.Comparisons++;
+			}
+			if (Length != payload.Length || (_payloadRow.HasValue && _payloadRow.Value.Checksum != (checksum ?? BlockPayloadChecksum.Compute(payload))))
+			{
+				if (diagnostics != null)
+				{
+					diagnostics.FilterMismatches++;
+				}
 				return false;
 			}
+			bool matches;
 			if (_store == null || _block!.IsResident)
 			{
-				return ReadResident().GetFirstRow().AsSpan().SequenceEqual(payload);
+				if (diagnostics != null)
+				{
+					diagnostics.ResidentComparisons++;
+				}
+				matches = ReadResident().GetFirstRow().AsSpan().SequenceEqual(payload);
 			}
-			_store.AfterReadCapture?.Invoke();
-			byte[] previous = await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token);
-			// A matching checksum is only a filter; exact bytes decide whether the durable append is needed.
-			return previous.AsSpan().SequenceEqual(payload);
+			else
+			{
+				_store.AfterReadCapture?.Invoke();
+				byte[] previous = await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, diagnostics, token);
+				// Checksums are only a filter. Exact equality permits metadata-only publication.
+				matches = previous.AsSpan().SequenceEqual(payload);
+			}
+			if (matches && diagnostics != null)
+			{
+				diagnostics.PayloadMatches++;
+			}
+			return matches;
 		}
 
 		public void Dispose()

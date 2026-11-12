@@ -282,22 +282,33 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	}
 
 	internal ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
-		=> ReadAsync(file, offset, length, checksum, foreground, foreground, token);
+		=> ReadAsync(file, offset, length, checksum, foreground, foreground, null, token);
 
 	// Merges and comparisons may reuse validated cached bytes without filling the cache or extending idle residency.
 	internal ValueTask<byte[]> ReadWithoutCachePromotionAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, CancellationToken token)
-		=> ReadAsync(file, offset, length, checksum, true, false, token);
+		=> ReadWithoutCachePromotionAsync(file, offset, length, checksum, null, token);
 
-	private ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool useCache, bool populateCache, CancellationToken token)
+	internal ValueTask<byte[]> ReadWithoutCachePromotionAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
+		=> ReadAsync(file, offset, length, checksum, true, false, diagnostics, token);
+
+	private ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool useCache, bool populateCache, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 		byte[]? cached = useCache ? TryReadCached(file, offset, length, populateCache, token) : null;
 		if (cached != null)
 		{
+			if (diagnostics != null)
+			{
+				diagnostics.CacheHits++;
+			}
 			return ValueTask.FromResult(cached);
 		}
+		if (diagnostics != null)
+		{
+			diagnostics.CacheMisses++;
+		}
 		BeforeReadAdmission?.Invoke();
-		return ReadUncachedAsync(new(file, offset, length, checksum, useCache), populateCache, token);
+		return ReadUncachedAsync(new(file, offset, length, checksum, useCache), populateCache, diagnostics, token);
 	}
 
 	private byte[]? TryReadCached(PayloadFile file, int offset, int length, bool touch, CancellationToken token)
@@ -368,6 +379,16 @@ internal sealed class BlockPayloadStorage : BackgroundService
 		internal int Readers = 1;
 		internal bool Completed;
 		internal bool PopulateCache;
+		private long _admissionTicks;
+		internal long AdmissionTicks
+		{
+			get => Volatile.Read(ref _admissionTicks);
+			set => Volatile.Write(ref _admissionTicks, value);
+		}
+		internal long IoTicks { get; set; }
+		internal bool IoCompleted;
+		internal bool ReadFromDisk { get; set; }
+		internal bool ReadFromCache;
 		private readonly PayloadFile _file;
 
 		internal SharedRead(PayloadFile file, bool populateCache)
@@ -407,8 +428,9 @@ internal sealed class BlockPayloadStorage : BackgroundService
 		}
 	}
 
-	private async ValueTask<byte[]> ReadUncachedAsync(SharedReadKey key, bool populateCache, CancellationToken token)
+	private async ValueTask<byte[]> ReadUncachedAsync(SharedReadKey key, bool populateCache, DataStoreReplayDiagnostics? diagnostics, CancellationToken token)
 	{
+		using DataStoreReplayDiagnostics.Timing timing = diagnostics?.Measure(DataStoreReplayStage.PayloadWait) ?? default;
 		if (Interlocked.Increment(ref _requests) > _limits.MaxConcurrentReads + _limits.MaxQueuedReads)
 		{
 			Interlocked.Decrement(ref _requests);
@@ -424,6 +446,10 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			{
 				if (_inflightReads.TryGetValue(key, out read))
 				{
+					if (diagnostics != null)
+					{
+						diagnostics.SharedReads++;
+					}
 					read.Readers++;
 					if (populateCache)
 					{
@@ -490,6 +516,23 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			}
 			else
 			{
+				if (diagnostics != null)
+				{
+					// Each stage publishes independently; cancellation must not claim unfinished work.
+					diagnostics.Add(DataStoreReplayStage.ReadAdmission, read.AdmissionTicks);
+					if (Volatile.Read(ref read.IoCompleted))
+					{
+						diagnostics.Add(DataStoreReplayStage.ReadIo, read.IoTicks);
+						if (read.ReadFromDisk)
+						{
+							diagnostics.DiskReadResults++;
+						}
+					}
+					if (Volatile.Read(ref read.ReadFromCache))
+					{
+						diagnostics.CacheRecheckHits++;
+					}
+				}
 				ReleaseRead(key, read);
 			}
 			_latency.Record(Stopwatch.GetElapsedTime(started).TotalSeconds);
@@ -526,10 +569,19 @@ internal sealed class BlockPayloadStorage : BackgroundService
 		try
 		{
 			// Retain coverage through the final consumer copy, including uncached and retired results.
-			read.Admission = await _reads.ReserveAsync(2L * length + HeaderBytes, token, allowOversizedRecord: true);
+			long admissionStarted = Stopwatch.GetTimestamp();
+			try
+			{
+				read.Admission = await _reads.ReserveAsync(2L * length + HeaderBytes, token, allowOversizedRecord: true);
+			}
+			finally
+			{
+				read.AdmissionTicks = Stopwatch.GetTimestamp() - admissionStarted;
+			}
 			byte[]? cached = key.UseCache ? TryReadCached(file, key.Offset, length, Volatile.Read(ref read.PopulateCache), token) : null;
 			if (cached != null)
 			{
+				Volatile.Write(ref read.ReadFromCache, true);
 				result = cached;
 				return;
 			}
@@ -539,20 +591,30 @@ internal sealed class BlockPayloadStorage : BackgroundService
 			}
 			BeforeRead?.Invoke();
 			byte[] payload;
-			using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess))
+			long ioStarted = Stopwatch.GetTimestamp();
+			try
 			{
-				byte[] header = new byte[HeaderBytes];
-				await ReadExactlyAsync(handle, header, 0, token);
-				if (!header.AsSpan().SequenceEqual(file.Header) || RandomAccess.GetLength(handle) != file.DiskBytes)
+				using (Microsoft.Win32.SafeHandles.SafeFileHandle handle = File.OpenHandle(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess))
 				{
-					throw new InvalidDataException("Block payload file header or length does not match its serving generation.");
+					byte[] header = new byte[HeaderBytes];
+					await ReadExactlyAsync(handle, header, 0, token);
+					if (!header.AsSpan().SequenceEqual(file.Header) || RandomAccess.GetLength(handle) != file.DiskBytes)
+					{
+						throw new InvalidDataException("Block payload file header or length does not match its serving generation.");
+					}
+					payload = new byte[length];
+					await ReadExactlyAsync(handle, payload, HeaderBytes + (long)key.Offset, token);
+					if (BlockPayloadChecksum.Compute(payload) != key.Checksum)
+					{
+						throw new InvalidDataException("Block payload checksum mismatch.");
+					}
 				}
-				payload = new byte[length];
-				await ReadExactlyAsync(handle, payload, HeaderBytes + (long)key.Offset, token);
-				if (BlockPayloadChecksum.Compute(payload) != key.Checksum)
-				{
-					throw new InvalidDataException("Block payload checksum mismatch.");
-				}
+				read.ReadFromDisk = true;
+			}
+			finally
+			{
+				read.IoTicks = Stopwatch.GetTimestamp() - ioStarted;
+				Volatile.Write(ref read.IoCompleted, true);
 			}
 			bool populateCache = Volatile.Read(ref read.PopulateCache);
 			_readBytes.Add(length, new KeyValuePair<string, object?>("reason", populateCache ? "foreground" : "maintenance"));

@@ -28,6 +28,343 @@ public class BlockPayloadPartitionTests
 	private static DataStoreRefRecord Record(byte value) => new(new BlobId(new byte[20]), new byte[] { value });
 
 	[TestMethod]
+	[DataRow("cold")]
+	[DataRow("warm")]
+	[DataRow("different")]
+	public async Task ReplayMetricsSeparateCacheAndComparisonResultsAsync(string state)
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		if (state == "warm")
+		{
+			await fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		}
+		using ReplayProbe probe = new();
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(state == "different" ? (byte)2 : (byte)1))));
+		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		Assert.AreEqual(1L, probe.Count("enumerated"));
+		Assert.AreEqual(1L, probe.Count("applied"));
+		Assert.AreEqual(1L, probe.Count("comparison"));
+		Assert.AreEqual(state == "different" ? 0L : 1L, probe.Count("payload_match"));
+		Assert.AreEqual(state == "different" ? 1L : 0L, probe.Count("filter_mismatch"));
+		Assert.AreEqual(state == "cold" ? 1L : 0L, probe.Count("cache_miss"));
+		Assert.AreEqual(state == "warm" ? 1L : 0L, probe.Count("cache_hit"));
+		Assert.AreEqual(state == "cold" ? 1L : 0L, probe.Count("disk_read_result"));
+		Assert.AreEqual(0, fixture.Appends.Count);
+		Assert.AreEqual(0L, probe.Active);
+		Assert.AreEqual("success", probe.Outcome);
+		Assert.IsTrue(probe.Stage("enumeration") > 0);
+		Assert.IsTrue(probe.Stage("comparison") > 0);
+		if (state == "cold")
+		{
+			Assert.IsTrue(probe.Stage("read_io") > 0);
+			Assert.IsTrue(probe.Stage("payload_wait") > 0);
+		}
+	}
+
+	[TestMethod]
+	[DataRow(false, "same")]
+	[DataRow(false, "different")]
+	[DataRow(false, "length")]
+	[DataRow(true, "same")]
+	[DataRow(true, "different")]
+	[DataRow(true, "length")]
+	public async Task ResidentReplayReportsComparisonWorkAsync(bool packed, string state)
+	{
+		await using Fixture fixture = new(paged: false);
+		await fixture.Partition.EnsureHydrationAsync(default);
+		fixture.Store.Upsert(Key, new(DataStoreRefRecord.Serialize(Record(1)), true, DateTime.UtcNow), deferMerge: true);
+		if (packed)
+		{
+			Assert.IsTrue(await fixture.Store.DrainAsync());
+		}
+		using ReplayProbe probe = new();
+		DataStoreRefRecord record = state == "length" ? new(new BlobId(new byte[20]), new byte[] { 1, 2 }) : Record(state == "different" ? (byte)2 : (byte)1);
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(record)));
+		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		Assert.AreEqual(1L, probe.Count("comparison"));
+		Assert.AreEqual(state == "length" ? 0L : 1L, probe.Count("resident_comparison"));
+		Assert.AreEqual(state == "length" ? 1L : 0L, probe.Count("filter_mismatch"));
+		Assert.AreEqual(state == "same" ? 1L : 0L, probe.Count("payload_match"));
+		Assert.AreEqual(1L, probe.Count("applied"));
+		Assert.AreEqual(0L, probe.Count("cache_miss"));
+		Assert.AreEqual(0L, probe.Count("disk_read_result"));
+		Assert.IsTrue(probe.Stage("comparison") > 0);
+		Assert.AreEqual("success", probe.Outcome);
+	}
+
+	[TestMethod]
+	public async Task CanceledReplayReportsCompletedIoBeforeSharedReadPublishesCacheAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		using ReplayProbe probe = new();
+		using CancellationTokenSource cancellation = new();
+		using ManualResetEventSlim publish = new();
+		TaskCompletionSource readEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource allowRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource ioCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = _ =>
+		{
+			readEntered.TrySetResult();
+			return allowRead.Task;
+		};
+		using MeterListener listener = new();
+		listener.InstrumentPublished = (instrument, meterListener) =>
+		{
+			if (instrument.Name == "datastore.block.payload.read_bytes")
+			{
+				meterListener.EnableMeasurementEvents(instrument);
+			}
+		};
+		listener.SetMeasurementEventCallback<long>((_, _, _, _) =>
+		{
+			// This counter is emitted after disk I/O and before cache publication/task completion.
+			ioCompleted.TrySetResult();
+			Assert.IsTrue(publish.Wait(TimeSpan.FromSeconds(5)));
+		});
+		listener.Start();
+		Task<PartitionReadResult> foreground = fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		try
+		{
+			await readEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+			fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+			Task replay = fixture.Partition.IncrementallyHydrateAsync(segment, cancellation.Token);
+			Assert.AreEqual(2, fixture.Storage.ReadStatistics.Requests);
+			allowRead.TrySetResult();
+			await ioCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => replay.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.IsFalse(foreground.IsCompleted);
+			Assert.AreEqual(1, fixture.Storage.ReadStatistics.Requests);
+			Assert.AreEqual("canceled", probe.Outcome);
+			Assert.AreEqual(1L, probe.Count("shared_read"));
+			Assert.AreEqual(1L, probe.Count("disk_read_result"));
+			Assert.IsTrue(probe.Stage("read_io") > 0);
+			Assert.AreEqual(0L, probe.Count("applied"));
+			Assert.AreEqual(0L, probe.Active);
+		}
+		finally
+		{
+			allowRead.TrySetResult();
+			publish.Set();
+			await foreground.WaitAsync(TimeSpan.FromSeconds(5));
+			fixture.Storage.BeforeReadAsync = null;
+		}
+	}
+
+	[TestMethod]
+	public async Task CanceledReplayReportsItsPartialWorkAndReleasesActiveCountAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		using ReplayProbe probe = new();
+		using CancellationTokenSource cancellation = new();
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = _ =>
+		{
+			entered.TrySetResult();
+			return release.Task;
+		};
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+		Task replay = fixture.Partition.IncrementallyHydrateAsync(segment, cancellation.Token);
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await cancellation.CancelAsync();
+			await Assert.ThrowsAsync<OperationCanceledException>(() => replay.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.AreEqual("canceled", probe.Outcome);
+			Assert.AreEqual(1L, probe.Count("enumerated"));
+			Assert.AreEqual(0L, probe.Count("applied"));
+			Assert.AreEqual(0L, probe.Active);
+			Assert.IsTrue(probe.Stage("payload_wait") > 0);
+			Assert.IsTrue(probe.Stage("read_admission") > 0);
+			Assert.AreEqual(0.0, probe.Stage("read_io"));
+			Assert.AreEqual(1, fixture.Storage.ReadStatistics.Requests, "The shared producer must still be blocked when diagnostics are reported.");
+		}
+		finally
+		{
+			release.TrySetResult();
+			using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+			while (fixture.Storage.ReadStatistics.Requests != 0)
+			{
+				await Task.Delay(10, timeout.Token);
+			}
+			fixture.Storage.BeforeReadAsync = null;
+		}
+	}
+
+	[TestMethod]
+	public async Task ReplaySharingAForegroundReadReportsTheJoinedOperationAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		using ReplayProbe probe = new();
+		TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Storage.BeforeReadAsync = async token =>
+		{
+			entered.TrySetResult();
+			await release.Task.WaitAsync(token);
+		};
+		Task<PartitionReadResult> foreground = fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+		Task replay = fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		try
+		{
+			Assert.AreEqual(2, fixture.Storage.ReadStatistics.Requests);
+			Assert.AreEqual(1, fixture.Storage.ReadStatistics.Inflight);
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await Task.WhenAll(foreground, replay).WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.AreEqual(1L, probe.Count("shared_read"));
+		Assert.AreEqual(1L, probe.Count("disk_read_result"));
+		Assert.AreEqual(1L, probe.Count("applied"));
+		Assert.IsTrue(probe.Stage("read_admission") > 0);
+		Assert.IsTrue(probe.Stage("read_io") > 0);
+	}
+
+	[TestMethod]
+	public async Task UnavailablePayloadReportsReplayFailureWithoutApplyingItAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		using ReplayProbe probe = new();
+		fixture.Storage.BeforeReadAsync = _ => Task.FromException(new IOException("unavailable payload"));
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+		await Assert.ThrowsExactlyAsync<BlockPayloadUnavailableException>(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
+		Assert.AreEqual("error", probe.Outcome);
+		Assert.AreEqual(0L, probe.Count("applied"));
+		Assert.AreEqual(0L, probe.Active);
+		Assert.IsTrue(probe.Stage("payload_wait") > 0);
+		fixture.Storage.BeforeReadAsync = null;
+	}
+
+	[TestMethod]
+	public async Task ReplayReportsCacheHitAfterInitialMissAndAdmissionAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.LoadAsync(false);
+		using ReplayProbe probe = new();
+		using ManualResetEventSlim release = new();
+		TaskCompletionSource missed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int admissions = 0, reads = 0;
+		fixture.Storage.BeforeReadAdmission = () =>
+		{
+			if (Interlocked.Increment(ref admissions) == 1)
+			{
+				missed.TrySetResult();
+				Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+			}
+		};
+		fixture.Storage.BeforeRead = () => Interlocked.Increment(ref reads);
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+		Task replay = Task.Run(() => fixture.Partition.IncrementallyHydrateAsync(segment, default));
+		try
+		{
+			await missed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await fixture.Partition.FindRecordAsync(Key, false, true, true, default).WaitAsync(TimeSpan.FromSeconds(5));
+		}
+		finally
+		{
+			release.Set();
+			await replay.WaitAsync(TimeSpan.FromSeconds(5));
+		}
+		Assert.AreEqual(2, admissions);
+		Assert.AreEqual(1, reads, "Only the foreground read should read the file.");
+		Assert.AreEqual(1L, probe.Count("cache_miss"));
+		Assert.AreEqual(1L, probe.Count("cache_recheck_hit"));
+		Assert.AreEqual(0L, probe.Count("cache_hit"));
+		Assert.AreEqual(0L, probe.Count("disk_read_result"));
+		Assert.AreEqual(1L, probe.Count("applied"));
+	}
+
+	[TestMethod]
+	public async Task TruncatedReplayReportsIncompleteInsteadOfSuccessAsync()
+	{
+		await using Fixture fixture = new();
+		await fixture.Partition.EnsureHydrationAsync(default);
+		using ReplayProbe probe = new();
+		DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+		fixture.Entries.Add((segment, Key, DataStoreRefRecord.Serialize(Record(1))));
+		fixture.AfterReplayEntry = () => Task.FromException(new InvalidStreamException("truncated replay"));
+		await fixture.Partition.IncrementallyHydrateAsync(segment, default);
+		Assert.IsTrue(fixture.Partition.IsDegraded);
+		Assert.AreEqual("incomplete", probe.Outcome);
+		Assert.AreEqual(1L, probe.Count("enumerated"));
+		Assert.AreEqual(1L, probe.Count("applied"));
+		Assert.AreEqual(0L, probe.Active);
+	}
+
+	private sealed class ReplayProbe : IDisposable
+	{
+		private readonly MeterListener _listener = new();
+		private readonly Dictionary<string, long> _counts = new();
+		private readonly Dictionary<string, double> _stages = new();
+		internal long Active { get; private set; }
+		internal string? Outcome { get; private set; }
+
+		internal ReplayProbe()
+		{
+			_listener.InstrumentPublished = (instrument, listener) =>
+			{
+				if (instrument.Meter.Name == DataStoreTelemetry.Name && instrument.Name.StartsWith("datastore.replay.", StringComparison.Ordinal))
+				{
+					listener.EnableMeasurementEvents(instrument);
+				}
+			};
+			_listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+			{
+				if (instrument.Name == "datastore.replay.active")
+				{
+					Active += value;
+				}
+				foreach (KeyValuePair<string, object?> tag in tags)
+				{
+					Assert.AreNotEqual("datastore.prefix", tag.Key);
+					if (tag.Key == "datastore.replay.result")
+					{
+						string key = (string)tag.Value!;
+						_counts[key] = _counts.GetValueOrDefault(key) + value;
+					}
+					if (tag.Key == "datastore.replay.outcome")
+					{
+						Outcome = (string)tag.Value!;
+					}
+				}
+			});
+			_listener.SetMeasurementEventCallback<double>((_, value, tags, _) =>
+			{
+				foreach (KeyValuePair<string, object?> tag in tags)
+				{
+					Assert.AreNotEqual("datastore.prefix", tag.Key);
+					if (tag.Key == "datastore.replay.stage")
+					{
+						_stages[(string)tag.Value!] = value;
+					}
+				}
+			});
+			_listener.Start();
+		}
+
+		internal long Count(string result) => _counts.GetValueOrDefault(result);
+		internal double Stage(string stage) => _stages.GetValueOrDefault(stage);
+		public void Dispose() => _listener.Dispose();
+	}
+
+	[TestMethod]
 	[DataRow(false)]
 	[DataRow(true)]
 	public async Task MergeReadsReuseCachedPayloadsWithoutWarmingColdRecordsAsync(bool warm)
@@ -478,6 +815,7 @@ public class BlockPayloadPartitionTests
 		internal byte[]? Recent { get; set; }
 		internal Func<DataStoreRefRecord, Task>? OnWritten { get; set; }
 		internal Func<Task>? AfterAppend { get; set; }
+		internal Func<Task>? AfterReplayEntry { get; set; }
 
 		internal Fixture(bool background = false, bool paged = true, string keyspace = "test", long cacheBytes = 8L * 1024 * 1024 * 1024)
 		{
@@ -532,6 +870,10 @@ public class BlockPayloadPartitionTests
 			foreach ((DataStoreSegmentId segment, DataStorePartitionKey key, byte[] payload) in Entries)
 			{
 				yield return (segment, key, payload);
+				if (AfterReplayEntry != null)
+				{
+					await AfterReplayEntry();
+				}
 			}
 		}
 
