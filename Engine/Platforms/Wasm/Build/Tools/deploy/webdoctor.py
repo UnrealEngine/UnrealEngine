@@ -2299,7 +2299,7 @@ def page_rules_test():
     template = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'Template')
     rules = (('sw.js', 'if (e.url && e.sha1) map.set(', 'indexed()'),
              ('sw.js', 'if (!entry.parts) return fetch(key', 'split()'),
-             ('sw.js', "await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, { cache: 'no-store' });", 'part_url()'),
+             ('sw.js', "await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, stoppable({ cache: 'no-store' }));", 'part_url()'),
              ('sw.js', 'if (!response.ok) return response;', 'through_parts(): a part that does not answer stops the join'),
              ('sw.js', 'if (entry.size && blob.size !== entry.size) {', 'listed_size()'),
              ('sw.js', 'if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1)) return null;', 'through_parts(), sha1_of(): a sha1 that is not 40 hex digits is not compared (sha1Of(): a container, or any file listed so)'),
@@ -2311,7 +2311,7 @@ def page_rules_test():
               'through_parts(), doctor(): a code file the worker reads without storing it (uncachedCode()\'s gate)'),
              ('sw.js', 'if (got !== null && got !== entry.sha1.toLowerCase()) throw',
               'through_parts(), sha1_of(): a sha1 that sha1Of() gives null for is not compared (the .wasm\'s default verdict too)'),
-             ('sw.js', "const { parts, got } = await fetchHashed(key, url, entry, 'reload');",
+             ('sw.js', "const { parts, got, aborted } = await fetchHashed(key, url, entry, 'reload');",
               'doctor(), through_parts(): a code file that differs is fetched once more (refetchCode())'),
              ('sw.js', "mismatch(key, 'code', url, entry, shown);",
               'doctor(), through_parts(): a code file that still differs is reported to the page (refetchCode())'),
