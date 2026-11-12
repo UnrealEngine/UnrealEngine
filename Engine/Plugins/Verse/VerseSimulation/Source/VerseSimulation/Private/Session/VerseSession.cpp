@@ -52,6 +52,17 @@ Esession_environment session::GetEnvironment() const
 	return Environment;
 }
 
+TOptional<Esession_environment> session::TryGetEnvironment()
+{
+	const TNonNullPtr<session> Session = Simulation::GetSession();
+	if (!Session->bHasReceivedEnvironment)
+	{
+		return {};
+	}
+
+	return Session->Environment;
+}
+
 Esession_environment Simulation::operator_U_2eEnvironment_U(TNonNullPtr<session> Session)
 {
 	return GetSession()->GetEnvironment();
