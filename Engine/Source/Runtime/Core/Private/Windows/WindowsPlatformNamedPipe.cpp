@@ -22,7 +22,7 @@ static TAutoConsoleVariable<bool> CVarWindowsLogNamedPipeEvents(
 	TEXT("Whether to log named pipe activity"),
 	ECVF_Default);
 
-static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage, const uint32 Error = GetLastError())
+static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage, const uint32 Error)
 {
 	if (!bResult)
 	{
@@ -33,6 +33,12 @@ static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage, const uint32 E
 		UE_LOGF(LogWindows, Fatal, "%ls", *Message);
 	}
 	verify(bResult != 0);
+}
+
+static void VerifyWinResult(BOOL bResult, const TCHAR* InMessage)
+{
+	const uint32 LastError = GetLastError();
+	VerifyWinResult(bResult, InMessage, LastError);
 }
 
 #if PLATFORM_SUPPORTS_NAMED_PIPES
@@ -113,6 +119,12 @@ bool FWindowsPlatformNamedPipe::Destroy()
 {
 	FString& Name = *NamePtr;
 
+	// A client may have connected since the last poll; if not, the pending connect is cancelled below
+	if (State == State_Connecting)
+	{
+		UpdateAsyncStatus();
+	}
+
 	bool bFlushBuffers = false;
 	bool bDisconnect = true;
 	switch (State)
@@ -136,7 +148,9 @@ bool FWindowsPlatformNamedPipe::Destroy()
 			return true;
 
 		case State_Connecting:
-			// TODO: Cancel IO
+			// No client connected: don't disconnect, the pending connect is cancelled below.
+			// Disconnecting a pipe that is still listening fails on Wine with ERROR_PIPE_LISTENING.
+			bDisconnect = false;
 			break;
 
 		case State_ErrorPipeClosedUnexpectedly:
