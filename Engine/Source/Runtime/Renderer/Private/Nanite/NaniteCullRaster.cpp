@@ -2199,6 +2199,18 @@ public:
 			return false;
 		}
 
+		if (PermutationVector.Get<FMeshShaderDim>() && !NaniteMeshShadersSupported(Parameters.Platform))
+		{
+			// Mesh shaders are stripped from the build, so the mesh shader raster path is never selected.
+			return false;
+		}
+
+		if (!PermutationVector.Get<FMeshShaderDim>() && !PermutationVector.Get<FPrimShaderDim>() && FDataDrivenShaderPlatformInfo::GetStripNaniteVertexShaders(Parameters.Platform))
+		{
+			// HW rasterization vertex shaders have been removed from the build, so the vertex shader raster path is never selected.
+			return false;
+		}
+
 		// VSM rendering is depth-only and multiview
 		if (PermutationVector.Get<FVirtualTextureTargetDim>() && !PermutationVector.Get<FDepthOnlyDim>())
 		{
