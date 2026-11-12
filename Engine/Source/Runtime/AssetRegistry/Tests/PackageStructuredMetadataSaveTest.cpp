@@ -470,6 +470,36 @@ TEST_CASE_NAMED(FPackageStructuredMetadataSaveTest, "AssetRegistry::PackageReade
 		CHECK_FALSE(Section.Read(FSoftObjectPath(Asset), NotAdded));
 	}
 
+	SECTION("The hooks' save queries answer what the save writes")
+	{
+		// Public and standalone like the asset, so that only RF_Transient keeps the save from exporting it
+		Asset->QueryTransient = NewObject<UPackageStructuredMetadataTestAsset>(Package, TEXT("TransientObject"), RF_Transient | RF_Public | RF_Standalone);
+		// Of another package that is not itself transient, so that only the object's RF_Transient fails the saveable test
+		UPackage* QueryOtherPackage = CreatePackage(*(PackageName + TEXT("_QueryOther")));
+		Asset->QueryOtherPackageTransient = NewObject<UPackageStructuredMetadataTestAsset>(QueryOtherPackage, TEXT("OtherPackageTransientObject"), RF_Transient | RF_Public);
+		Asset->bRecordQueries = true;
+		ON_SCOPE_EXIT
+		{
+			Asset->QueryTransient->ClearFlags(RF_Public | RF_Standalone);
+			Asset->QueryTransient->MarkAsGarbage();
+			Asset->QueryTransient = nullptr;
+			Asset->QueryOtherPackageTransient->MarkAsGarbage();
+			Asset->QueryOtherPackageTransient = nullptr;
+			Asset->bRecordQueries = false;
+			Asset->QueryAnswers.Reset();
+		};
+
+		REQUIRE(Save());
+		REQUIRE(Asset->QueryAnswers.IsSet());
+		const FPackageStructuredMetadataTestQueryAnswers& Answers = Asset->QueryAnswers.GetValue();
+		// IsSaved for an object of the saved package, by the export set: the asset is an export; its transient object is not
+		CHECK(Answers.bAssetSaved);
+		CHECK_FALSE(Answers.bTransientSaved);
+		// IsSaved for an object of another package, by the saveable test: the class passes it; a transient object does not
+		CHECK(Answers.bClassSaved);
+		CHECK_FALSE(Answers.bOtherPackageTransientSaved);
+	}
+
 	SECTION("A resave regenerates the section instead of accumulating entries")
 	{
 		REQUIRE(Save());

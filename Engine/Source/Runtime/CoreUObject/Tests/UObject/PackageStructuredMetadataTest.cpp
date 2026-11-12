@@ -859,6 +859,7 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 
 	SECTION("Entries whose object is not an export are dropped")
 	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageStructuredMetadata, ELogVerbosity::Error);
 		// Imports and null cannot own an entry
 		FBuilder Builder;
 		Builder.Add(ObjA, FConstStructView::Make(A));
@@ -1024,7 +1025,10 @@ TEST_CASE_NAMED(FPackageStructuredMetadataRoundTripTest, "CoreUObject::PackageSt
 			const UScriptStruct* StructA = FPackageStructuredMetadataTestStructA::StaticStruct();
 			const FPackageIndex StructImport = Tables.MapObject(StructA);
 			REQUIRE(StructImport.IsImport());
+			// The rename edits Tables in place, which Source views: restored on exit, so the rest of this section reads the struct under its own name
+			const FName OriginalStructName = Tables.ImportMap[StructImport.ToImport()].ObjectName;
 			Tables.ImportMap[StructImport.ToImport()].ObjectName = TEXT("PackageStructuredMetadataTestStructARenamed");
+			ON_SCOPE_EXIT { Tables.ImportMap[StructImport.ToImport()].ObjectName = OriginalStructName; };
 			const FString OldStructPath = FString::Printf(TEXT("%s.PackageStructuredMetadataTestStructARenamed"), *StructA->GetOutermost()->GetName());
 			const FCoreRedirect Redirect(ECoreRedirectFlags::Type_Struct, OldStructPath, StructA->GetPathName());
 			REQUIRE(FCoreRedirects::AddRedirectList(MakeArrayView(&Redirect, 1), TEXT("PackageStructuredMetadataTest")));

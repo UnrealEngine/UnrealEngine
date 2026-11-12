@@ -10,6 +10,7 @@
 #include "CoreTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
@@ -100,25 +101,55 @@ private:
 } // namespace UE::PackageStructuredMetadata
 
 /**
+ * What the save in progress writes, for UObject::GetPackageStructuredMetadata hooks. Valid only during the hook call and on its thread:
+ * do not keep it. Ask only about objects the package references.
+ */
+struct FPackageStructuredMetadataSaveQueries
+{
+	/**
+	 * Whether the save writes the object: for an object of the package being saved, whether it is exported; for an object of another
+	 * package, whether it passes SavePackage's saveable test (this does not say whether that package's own save writes it).
+	 */
+	TFunction<bool(const UObject*)> IsSaved;
+};
+
+/**
  * Passed to UObject::GetPackageStructuredMetadata. A struct is left out if it hard-references an object the package does not save
  * or uses a custom version the exports do not; lazy object pointers are not supported. Keep structs small: every editor load reads them.
+ * Valid during the hook call only: a hook must not keep the context (see FPackageStructuredMetadataSaveQueries).
  */
 class FPackageStructuredMetadataContext
 {
 public:
+	/**
+	 * InSaveQueries: the save in progress (SavePackage), or the queries a test builds to simulate one. Its IsSaved function must be set
+	 * (ensured); left unset, it answers false. The queries must outlive the context.
+	 */
+	COREUOBJECT_API FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InOutBuilder, const FPackageStructuredMetadataSaveQueries& InSaveQueries);
+
+	/** The queries must outlive the context: a temporary would not. */
+	FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InOutBuilder, const FPackageStructuredMetadataSaveQueries&& InSaveQueries) = delete;
+
+	/**
+	 * Without save queries, for the callers that call the hooks outside a save: there is no save to ask, so IsSaved ensures and answers
+	 * false. A hook that asks it must be called by a save, or with the queries a test builds to simulate one.
+	 */
 	COREUOBJECT_API FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InBuilder);
 
-	/** The export being queried. */
+	/** The object whose hook is called: in a save, the export being saved. */
 	const UObject* GetObject() const
 	{
 		return Object;
 	}
 
-	/** The package being saved. */
+	/** The package of the object: in a save, the package being saved. */
 	const UPackage* GetPackage() const
 	{
 		return Package;
 	}
+
+	/** Whether the save in progress writes InObject (see FPackageStructuredMetadataSaveQueries::IsSaved). False for null. */
+	COREUOBJECT_API bool IsSaved(const UObject* InObject) const;
 
 	/** Adds a copy of a native struct without a native Serialize, once per struct type. False if rejected. */
 	COREUOBJECT_API bool Add(FConstStructView Struct);
@@ -136,4 +167,5 @@ private:
 	const UObject* Object = nullptr;
 	const UPackage* Package = nullptr;
 	UE::PackageStructuredMetadata::FBuilder& Builder;
+	const FPackageStructuredMetadataSaveQueries& SaveQueries;
 };

@@ -27,7 +27,7 @@ struct FPackageFileSummary;
 struct FSoftObjectPath;
 struct FWeakObjectPtr;
 
-/** Readers log corrupt data here. */
+/** Readers log corrupt data here, and FBuilder::Build the entries it leaves out (the save's own checks log to LogSavePackage). */
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageStructuredMetadata, Log, All);
 
 /**
@@ -153,8 +153,9 @@ public:
 	}
 
 	/**
-	 * Serializes the payloads in export order; returns how many are kept. Drops entries whose object is not an export and, with an
-	 * ensure, payloads with an unmapped reference or name, or a custom version not in AllowedCustomVersions. Call once, before WriteTo.
+	 * Serializes the payloads in export order; returns how many are kept. Drops, with a warning, entries whose object is not an export or
+	 * whose struct is not an import and, with an ensure, payloads with an unmapped reference or name, or a custom version not in
+	 * AllowedCustomVersions. Call once, before WriteTo.
 	 */
 	COREUOBJECT_API int32 Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath, FMapName MapName,
 		const FCustomVersionContainer* AllowedCustomVersions = nullptr);

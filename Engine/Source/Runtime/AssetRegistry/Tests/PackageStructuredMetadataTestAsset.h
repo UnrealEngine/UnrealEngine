@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
@@ -18,6 +19,17 @@
 #if WITH_TESTS
 
 class FPackageStructuredMetadataContext;
+
+/** What the IsSaved save query answered: for each of its two cases, once where it answers true and once where it answers false. */
+struct FPackageStructuredMetadataTestQueryAnswers
+{
+	/** Objects of the saved package, answered by the export set: the test asset (an export) and its transient object (not exported). */
+	bool bAssetSaved = false;
+	bool bTransientSaved = false;
+	/** Objects of other packages, answered by the saveable test: the asset's class (native) and a transient object of another package. */
+	bool bClassSaved = false;
+	bool bOtherPackageTransientSaved = false;
+};
 
 /** Native Serialize that registers a custom version (borrows FAutomationObjectVersion): allowed as a member, rejected as a payload. */
 USTRUCT()
@@ -179,6 +191,21 @@ public:
 
 	/** Adds rejected for bAddDescTwice and UnsupportedStruct. */
 	mutable int32 NumRejectedAdds = 0;
+
+	/** Records the answers of the save queries in QueryAnswers. */
+	UPROPERTY()
+	bool bRecordQueries = false;
+
+	/** A transient object of the package, asked about when bRecordQueries. */
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> QueryTransient;
+
+	/** A transient object of another package, asked about when bRecordQueries. */
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> QueryOtherPackageTransient;
+
+	/** What the save queries answered (bRecordQueries); unset until a save records them. */
+	mutable TOptional<FPackageStructuredMetadataTestQueryAnswers> QueryAnswers;
 
 #if WITH_EDITORONLY_DATA
 	static void GetPackageStructuredMetadata(FPackageStructuredMetadataContext& Context);

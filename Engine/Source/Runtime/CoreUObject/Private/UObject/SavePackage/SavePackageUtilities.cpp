@@ -1978,11 +1978,27 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 
 	// Build orders the entries by export later
 	TUniquePtr<UE::PackageStructuredMetadata::FBuilder> Builder = MakeUnique<UE::PackageStructuredMetadata::FBuilder>();
+
+	// The save queries for the hooks: every export is harvested, so the export set is final; the metadata harvest below can still add the
+	// payload structs as imports
+	FPackageStructuredMetadataSaveQueries SaveQueries;
+	// For an object of this package: whether the harvest exports it.
+	// For an object of another package: the saveable test the harvester requires of an import (TryHarvestImport), without its warning.
+	SaveQueries.IsSaved = [&SaveContext, Package](const UObject* Object)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+		UObject* MutableObject = const_cast<UObject*>(Object);
+		return Object->GetPackage() == Package ? SaveContext.IsExport(MutableObject) : !SaveContext.IsUnsaveable(MutableObject, SaveContext.GetCachedObjectStatus(MutableObject), /*bEmitWarning*/ false);
+	};
+
 	for (const TPair<TObjectPtr<UObject>, FExportData>& Pair : SaveContext.GetExports())
 	{
 		if (UObject* Export = Pair.Key)
 		{
-			FPackageStructuredMetadataContext Context(Export, Package, *Builder);
+			FPackageStructuredMetadataContext Context(Export, Package, *Builder, SaveQueries);
 			Export->GetClass()->CallGetPackageStructuredMetadata(Context);
 		}
 	}
@@ -1992,7 +2008,8 @@ void HarvestPackageStructuredMetadata(FSaveContext& SaveContext, FPackageHarvest
 	}
 
 	// Payloads must not widen what the package saves: one that breaks a rule is left out before any of it is harvested. Only the
-	// struct type becomes an import; soft paths and names are added to their tables. All of it is editor-only.
+	// struct type becomes an import; soft paths are added to the soft object path table, and the names a payload holds to the package
+	// header's names, never to the names its export data references. All of it is editor-only.
 	const FCustomVersionContainer& PackageCustomVersions = Harvester.GetCustomVersions();
 	for (int32 PendingIndex = Builder->Num() - 1; PendingIndex >= 0; --PendingIndex)
 	{

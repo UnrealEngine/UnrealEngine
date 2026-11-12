@@ -484,6 +484,12 @@ int32 FBuilder::Build(FMapObject MapObject, FMapSoftObjectPath MapSoftObjectPath
 		{
 			Mapped.Add({ &Entry, ObjectIndex, StructIndex });
 		}
+		else
+		{
+			// Left out with a warning: in a save the object is the hook's own export and the struct a native import, so only a direct FBuilder
+			// user (a test) or a code mistake gets here
+			UE_LOGF(LogPackageStructuredMetadata, Warning, "Package structured metadata of %ls: %ls is left out, its %ls", *GetPathNameSafe(Entry.Object), *GetPathNameSafe(Entry.Struct), !ObjectIndex.IsExport() && !StructIndex.IsImport() ? TEXT("object is not an export of the package and its struct not an import") : ObjectIndex.IsExport() ? TEXT("struct is not an import of the package") : TEXT("object is not an export of the package"));
+		}
 	}
 	Algo::StableSortBy(Mapped, [](const FMapped& Item) { return Item.ObjectIndex.ToExport(); });
 
@@ -821,11 +827,35 @@ bool FReader::ReadEntry(int32 EntryIndex, void* OutMemory, TArray<FSoftObjectPat
 
 } // namespace UE::PackageStructuredMetadata
 
-FPackageStructuredMetadataContext::FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InBuilder)
+FPackageStructuredMetadataContext::FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InOutBuilder, const FPackageStructuredMetadataSaveQueries& InSaveQueries)
 	: Object(InObject)
 	, Package(InPackage)
-	, Builder(InBuilder)
+	, Builder(InOutBuilder)
+	, SaveQueries(InSaveQueries)
 {
+	ensureMsgf(SaveQueries.IsSaved, TEXT("FPackageStructuredMetadataSaveQueries passed with IsSaved unset: it must be set"));
+}
+
+/** The answers of the constructor without save queries: there is no save to ask. */
+static const FPackageStructuredMetadataSaveQueries& GetPackageStructuredMetadataQueriesWithoutSave()
+{
+	static const FPackageStructuredMetadataSaveQueries Queries = []()
+	{
+		FPackageStructuredMetadataSaveQueries Result;
+		Result.IsSaved = [](const UObject*) { return ensureMsgf(false, TEXT("IsSaved asked outside a save: a context without save queries answers false")); };
+		return Result;
+	}();
+	return Queries;
+}
+
+FPackageStructuredMetadataContext::FPackageStructuredMetadataContext(const UObject* InObject, const UPackage* InPackage, UE::PackageStructuredMetadata::FBuilder& InBuilder)
+	: FPackageStructuredMetadataContext(InObject, InPackage, InBuilder, GetPackageStructuredMetadataQueriesWithoutSave())
+{
+}
+
+bool FPackageStructuredMetadataContext::IsSaved(const UObject* InObject) const
+{
+	return SaveQueries.IsSaved && InObject != nullptr && SaveQueries.IsSaved(InObject);
 }
 
 bool FPackageStructuredMetadataContext::Add(FConstStructView Struct)

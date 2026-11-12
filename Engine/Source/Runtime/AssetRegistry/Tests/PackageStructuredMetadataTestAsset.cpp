@@ -55,6 +55,14 @@ void UPackageStructuredMetadataTestAsset::GetPackageStructuredMetadata(FPackageS
 		++SecondDesc.Int;
 		Asset->NumRejectedAdds += Context.Add(SecondDesc) ? 0 : 1;
 	}
+	if (Asset->bRecordQueries)
+	{
+		FPackageStructuredMetadataTestQueryAnswers& Answers = Asset->QueryAnswers.Emplace();
+		Answers.bAssetSaved = Context.IsSaved(Asset);
+		Answers.bTransientSaved = Context.IsSaved(Asset->QueryTransient.Get());
+		Answers.bClassSaved = Context.IsSaved(Asset->GetClass());
+		Answers.bOtherPackageTransientSaved = Context.IsSaved(Asset->QueryOtherPackageTransient.Get());
+	}
 	if (Asset->UnsupportedStruct)
 	{
 		// The typed overload rejects a native Serialize at compile time
