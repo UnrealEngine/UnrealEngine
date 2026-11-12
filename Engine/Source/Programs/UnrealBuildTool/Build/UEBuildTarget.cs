@@ -2577,6 +2577,14 @@ namespace UnrealBuildTool
 			Dictionary<string, (bool IncludesTests, string TargetName)> otherTargetModuleIncludesTests = [];
 			foreach (string targetName in Rules.ModuleSourceHashTargets)
 			{
+				// An installed engine ships without most programs' sources, and the modules they share with this target are precompiled, which
+				// get no hash anyway
+				if (Unreal.IsEngineInstalled() && RulesAssembly.GetTargetFileName(targetName) == null)
+				{
+					logger.LogDebug("Not hashing modules for {Target}, which this installed engine has no rules for", targetName);
+					continue;
+				}
+
 				UEBuildTarget otherTarget = Create(new TargetDescriptor(ProjectFile, targetName, Platform, UnrealTargetConfiguration.Development, Architectures, null), logger);
 				// The same rules files this target's own makefile tracks for itself, platform extensions included
 				_moduleSourceHashRulesFiles.Add(otherTarget.TargetRulesFile);
