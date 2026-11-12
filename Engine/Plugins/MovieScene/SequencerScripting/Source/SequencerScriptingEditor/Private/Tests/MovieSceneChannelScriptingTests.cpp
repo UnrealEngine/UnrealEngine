@@ -24,6 +24,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/ScopeExit.h"
 #include "MovieScene.h"
 #include "MovieSceneScriptingChannel.h"
 #include "ScopedTransaction.h"
@@ -152,6 +153,40 @@ void FMovieSceneChannelScriptingSpec::Define()
 
 			TestTrue(TEXT("Key removed"), UMovieSceneSectionExtensions::RemoveChannelKeyAtFrame(Section, NAME_None, 10));
 			TestEqual(TEXT("No keys left"), Channels[0]->GetKeys().Num(), 0);
+		});
+
+		It("lists a native shake class while the asset folder permissions hide native types", [this]()
+		{
+			UMovieSceneCameraShakeSourceTriggerTrack* Track = Sequence->GetMovieScene()->AddTrack<UMovieSceneCameraShakeSourceTriggerTrack>();
+			UMovieSceneSection* Section = Track->CreateNewSection();
+			Track->AddSection(*Section);
+			Section->GetChannelProxy().GetChannel<FMovieSceneCameraShakeSourceTriggerChannel>(0)->GetData().AddKey(FFrameNumber(0),
+				FMovieSceneCameraShakeSourceTrigger(UCameraShakeBase::StaticClass()));
+
+			const FName Owner(*FGuid::NewGuid().ToString());
+			IAssetTools::Get().GetFolderPermissionList()->AddDenyListItem(Owner, TEXT("/Script"));
+			ON_SCOPE_EXIT
+			{
+				IAssetTools::Get().GetFolderPermissionList()->UnregisterOwner(Owner);
+			};
+			FString Snapshot;
+			const TArray<FString> Errors = UE::SequencerScripting::Tests::CaptureScriptErrors([Section, &Snapshot]()
+			{
+				Snapshot = UMovieSceneSectionExtensions::GetChannelKeys(Section, NAME_None);
+			});
+			TestTrue(TEXT("Listing a native shake class raises nothing"), Errors.IsEmpty());
+			const TArray<TSharedPtr<FJsonValue>> Keys = UE::SequencerScripting::Tests::ParseChannelKeys(Snapshot);
+			if (TestEqual(TEXT("One key snapshot"), Keys.Num(), 1))
+			{
+				const TSharedPtr<FJsonObject> Key = Keys[0].IsValid() ? Keys[0]->AsObject() : nullptr;
+				const TSharedPtr<FJsonObject>* Value = nullptr;
+				const bool bHasValue = Key.IsValid() && Key->TryGetObjectField(TEXT("value"), Value) && Value && Value->IsValid();
+				TestTrue(TEXT("The key snapshot has a value object"), bHasValue);
+				if (bHasValue && Value)
+				{
+					TestEqual(TEXT("Native shake class"), (*Value)->GetStringField(TEXT("shakeClass")), UCameraShakeBase::StaticClass()->GetPathName());
+				}
+			}
 		});
 
 		It("only lets a script reference a shake class the editor's pickers would offer", [this]()
