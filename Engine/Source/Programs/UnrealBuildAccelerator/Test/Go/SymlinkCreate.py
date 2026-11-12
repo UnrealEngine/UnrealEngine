@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Test preload Go symlink creation, stat/statx/open/unlink errors, readlink, and host output publication with Go and UbaCli.
+"""Test preload Go symlink creation, stat/statx/open/unlink/close errors, readlink, and host output publication with Go and UbaCli.
 
 Builds an unstripped, dynamically linked Linux/amd64 probe.
 Go and Python are host-side test tools, with no added worker prerequisites.
@@ -48,7 +48,7 @@ def main():
         log_path = root / (mode + ".log")
         with log_path.open("w") as log:
             proc = subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT, timeout=90)
-        outputs = {"file": "payload"}
+        outputs = {"file": "payload", "close-write-false": "closed output", "close-write-true": "closed output"}
         links = {"alias": "dir", "dangling": "missing"}
         for trap in (88, 266):
             prefix = f"s{trap}-"
@@ -62,7 +62,7 @@ def main():
             if not path.is_symlink() or os.readlink(path) != target:
                 publication_errors.append(name)
         for name, content in outputs.items():
-            if (work / name).is_symlink() or (work / name).read_text() != content:
+            if (work / name).is_symlink() or not (work / name).is_file() or (work / name).read_text() != content:
                 publication_errors.append(name)
         for name in ("new", "s88-empty-target", "s266-empty-target", "s88-null-target", "s266-null-target",
                      "unlink-file", "unlink-absolute", "unlink-link"):

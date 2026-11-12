@@ -143,7 +143,7 @@ namespace uba
 
 	// Refcounted close. trueSnapshot must do dup→fstat→close so we measure the file AFTER stdio buffers flush.
 	template<typename TrueClose, typename TrueSnapshot>
-	int Shared_close(const char* funcName, int fd, const TrueClose& trueClose, const TrueSnapshot& trueSnapshot);
+	int Shared_close(const char* funcName, int fd, int& error, const TrueClose& trueClose, const TrueSnapshot& trueSnapshot);
 
 	// Pre-finalize a tracked write fd before a syscall that implicitly closes it (dup2/dup3 with newfd open). See .inl for rationale.
 	template<typename TrueSnapshot>

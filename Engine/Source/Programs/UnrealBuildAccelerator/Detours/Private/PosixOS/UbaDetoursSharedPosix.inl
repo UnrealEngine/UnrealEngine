@@ -1535,7 +1535,8 @@ namespace uba
 		}
 		if (!needFinalize)
 			return;
-		Shared_close(funcName, fd, []() { return 0; }, trueSnapshot);
+		int error = 0;
+		Shared_close(funcName, fd, error, []() { return 0; }, trueSnapshot);
 	}
 
 	// =========================================================================
@@ -2015,7 +2016,7 @@ namespace uba
 	// Rpc_UpdateCloseHandle logic; only the syscall mechanics (close + the
 	// dup/fstat/close-of-dup snapshot) come from the caller's lambdas.
 	template<typename TrueClose, typename TrueSnapshot>
-	int Shared_close(const char* funcName, int fd, const TrueClose& trueClose, const TrueSnapshot& trueSnapshot)
+	int Shared_close(const char* funcName, int fd, int& error, const TrueClose& trueClose, const TrueSnapshot& trueSnapshot)
 	{
 		auto runClose = [&]()
 			{
@@ -2076,7 +2077,7 @@ namespace uba
 		bool snapOk = trueSnapshot(fd, fileSize, lastWritten, attributes);
 
 		int res = trueClose();
-		int closeErrno = (res < 0) ? errno : 0;
+		int closeError = (res < 0) ? error : 0;
 
 		FileInfo& fi = *fo->fileInfo;
 		const tchar* path = GetCloseName(*fo);
@@ -2089,7 +2090,7 @@ namespace uba
 		SharedMemoryHandle memoryHandle = GetCloseMapping(*fo, attributes);
 		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, fileSize, lastWritten, attributes, true, fi.fileNameKey);
 		if (res < 0)
-			errno = closeErrno; // preserve close()'s errno across Rpc_UpdateCloseHandle
+			error = closeError; // preserve close()'s error across Rpc_UpdateCloseHandle
 		return res;
 	}
 

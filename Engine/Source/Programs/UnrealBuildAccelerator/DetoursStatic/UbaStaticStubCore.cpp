@@ -1087,7 +1087,7 @@ u64 SyscallDispatch(u64* saved)
 			int fd = (int)a1;
 			if (!__atomic_load_n(&g_initDone, __ATOMIC_ACQUIRE)) { WriteSavedFromKernelRet(saved, Real_close(errno, fd) < 0 ? -(s64)errno : 0); break; }
 			auto trueClose = [&]() { return Real_close(errno, fd); };
-			int rc = Shared_close("close", fd, trueClose, StubFstatSnapshot);
+			int rc = Shared_close("close", fd, errno, trueClose, StubFstatSnapshot);
 			DEBUG_LOG(TC("close: fd=%d -> %d"), fd, rc);
 			WriteSavedFromKernelRet(saved, rc < 0 ? -(s64)errno : 0);
 			break;

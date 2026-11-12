@@ -819,12 +819,11 @@ static bool GoHandleClose(int fd, long* result, int* errOut)
 		if (g_fileHandles.find(fd) == g_fileHandles.end())
 			return false;
 	}
-	*result = Shared_close("close(go)", fd, [fd]() {
-		RawSyscallResult r = RawSyscallDirect(SYS_close, fd, 0, 0);
-		if (r.r1 < 0 && r.r1 >= -4095) { errno = (int)(-r.r1); return -1; }
-		return (int)r.r1;
+	int capturedErr = 0;
+	*result = Shared_close("close(go)", fd, capturedErr, [fd, &capturedErr]() {
+		return Real_close(capturedErr, fd);
 	}, LdpreloadSnapshot);
-	*errOut = (*result < 0) ? errno : 0;
+	*errOut = (*result < 0) ? capturedErr : 0;
 	return true;
 }
 

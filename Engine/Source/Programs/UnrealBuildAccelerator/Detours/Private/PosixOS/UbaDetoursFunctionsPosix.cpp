@@ -148,12 +148,13 @@ FILE* Shared_fopen(const char* funcName, const char* path, const char* mode, con
 
 bool LdpreloadSnapshot(int fd, u64& outSize, u64& outLastWritten, u32& outAttributes)
 {
-	int dupFd = Real_dup(errno, fd);
+	int error = 0;
+	int dupFd = Real_dup(error, fd);
 	if (dupFd == -1)
 		return false;
 	struct stat attr;
-	int rc = Real_fstat(errno,dupFd, &attr);
-	Real_close(errno,dupFd);
+	int rc = Real_fstat(error,dupFd, &attr);
+	Real_close(error,dupFd);
 	if (rc != 0)
 		return false;
 	outSize = attr.st_size;
@@ -179,7 +180,7 @@ FILE* Shared_freopen(const char* funcName, const char* file, const char* mode, F
 
 	int oldFd = fileno(stream);
 	fflush(stream);
-	Shared_close(funcName, oldFd, []() { return 0; }, LdpreloadSnapshot); // retire UBA state; glibc closes oldFd inside trueFreopen below
+	Shared_close(funcName, oldFd, errno, []() { return 0; }, LdpreloadSnapshot); // retire UBA state; glibc closes oldFd inside trueFreopen below
 
 	SharedOpenPrep prep;
 	Shared_prepareOpen(funcName, file, flags, openMode, errno, trueOpen, prep);
@@ -1713,7 +1714,7 @@ UBA_EXPORT int UBA_WRAPPER(dup2)(int oldfd, int newfd)
 UBA_EXPORT int UBA_WRAPPER(close)(int fd)
 {
 	UBA_INIT_DETOUR(close, fd);
-	return Shared_close("close", fd, [&]() { return Real_close(errno,fd); }, LdpreloadSnapshot);
+	return Shared_close("close", fd, errno, [&]() { return Real_close(errno,fd); }, LdpreloadSnapshot);
 }
 
 UBA_EXPORT uid_t UBA_WRAPPER(getuid)(void)  { return g_virtualUid; }
@@ -1861,7 +1862,7 @@ UBA_EXPORT int UBA_WRAPPER(fclose)(FILE* stream)
 
 	fflush(stream); // flush stdio buffer before Shared_close's dup/fstat — otherwise size is page-aligned and soong_zip embeds truncated content
 	
-	return Shared_close("fclose", fileno(stream), [&]() { return TRUE_WRAPPER(fclose)(stream); }, LdpreloadSnapshot);
+	return Shared_close("fclose", fileno(stream), errno, [&]() { return TRUE_WRAPPER(fclose)(stream); }, LdpreloadSnapshot);
 }
 
 // Random-suffix retry loop via UBA_WRAPPER(open) so the dirtable sees the file before downstream rename (sed -i, install -p).
@@ -3404,7 +3405,7 @@ UBA_EXPORT long UBA_WRAPPER(syscall)(long number, ...)
 	case SYS_close:
 	{
 		int fd = (int)(long)(uintptr_t)a1;
-		return Shared_close("syscall.close", fd, [fd]() { return Real_close(errno,fd); }, LdpreloadSnapshot);
+		return Shared_close("syscall.close", fd, errno, [fd]() { return Real_close(errno,fd); }, LdpreloadSnapshot);
 	}
 
 	case SYS_gettid:

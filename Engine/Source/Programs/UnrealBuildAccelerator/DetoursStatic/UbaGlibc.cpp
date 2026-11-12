@@ -114,7 +114,7 @@ int GlibcClose(int fd)
 		return true;
 	};
 
-	int rc = Shared_close("close", fd, trueClose, trueSnapshot);
+	int rc = Shared_close("close", fd, errno, trueClose, trueSnapshot);
 	DEBUG_LOG(TC("__libc_close: fd=%d -> %d"), fd, rc);
 	return rc;
 }
