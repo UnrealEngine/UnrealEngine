@@ -15,6 +15,7 @@
 #include "Player/DRM/DRMManager.h"
 
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/IConsoleManager.h"
 
 
 DECLARE_CYCLE_STAT(TEXT("FAdaptiveStreamingPlayer::WorkerThread"), STAT_ElectraPlayer_AdaptiveWorker, STATGROUP_ElectraPlayer);
@@ -24,6 +25,10 @@ DECLARE_CYCLE_STAT(TEXT("FAdaptiveStreamingPlayer::EventThread"), STAT_ElectraPl
 
 namespace Electra
 {
+
+static TAutoConsoleVariable<FString> CVarElectraOverrideCodecPriorities(TEXT("Electra.OverrideCodecPriorities"), FString(), TEXT("Overrides codec priorites."));
+
+
 FAdaptiveStreamingPlayer *FAdaptiveStreamingPlayer::PointerToLatestPlayer;
 
 TSharedPtr<IAdaptiveStreamingPlayer, ESPMode::ThreadSafe> IAdaptiveStreamingPlayer::Create(const IAdaptiveStreamingPlayer::FCreateParam& InCreateParameters)
@@ -115,6 +120,7 @@ FAdaptiveStreamingPlayer::FAdaptiveStreamingPlayer(const IAdaptiveStreamingPlaye
 
 	VideoResolutionLimitWidth = 0;
 	VideoResolutionLimitHeight = 0;
+	InitialCodecPriorities = CVarElectraOverrideCodecPriorities.GetValueOnAnyThread();
 
 	TMediaInterlockedExchangePointer(PointerToLatestPlayer, this);
 
@@ -4777,26 +4783,27 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	CreateRenderers();
 
 	// Have codec priorities?
-	if (PlayerOptions.HaveKey(OptionKeyCodecPriorities))
+	FString CodecPrios(InitialCodecPriorities);
+	if (CodecPrios.IsEmpty() && PlayerOptions.HaveKey(OptionKeyCodecPriorities))
+	{
+		CodecPrios = PlayerOptions.GetValue(OptionKeyCodecPriorities).GetFString();
+	}
+	if (!CodecPrios.IsEmpty())
 	{
 		FCodecSelectionPriorities csp;
-		FString Prios(PlayerOptions.GetValue(OptionKeyCodecPriorities).GetFString());
-		if (!Prios.IsEmpty())
+		if (!CodecPrios.Contains(TEXT("=")))
 		{
-			if (!Prios.Contains(TEXT("=")))
+			TArray<FString> Codecs;
+			CodecPrios.ParseIntoArrayWS(Codecs);
+			for(int32 i=0; i<Codecs.Num(); ++i)
 			{
-				TArray<FString> Codecs;
-				Prios.ParseIntoArrayWS(Codecs);
-				for(int32 i=0; i<Codecs.Num(); ++i)
-				{
-					Codecs[i] += FString::Printf(TEXT("=%d"), Codecs.Num() - i);
-				}
-				Prios = FString::Join(Codecs, TEXT(","));
+				Codecs[i] += FString::Printf(TEXT("=%d"), Codecs.Num() - i);
 			}
-			if (csp.Initialize(Prios))
-			{
-				CodecPriorities = MoveTemp(csp);
-			}
+			CodecPrios = FString::Join(Codecs, TEXT(","));
+		}
+		if (csp.Initialize(CodecPrios))
+		{
+			CodecPriorities = MoveTemp(csp);
 		}
 	}
 

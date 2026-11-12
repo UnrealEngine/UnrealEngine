@@ -2409,6 +2409,7 @@ private:
 	TSharedPtrTS<FStreamSelectionAttributes>							PendingTrackSelectionTxt;
 
 	TOptional<FCodecSelectionPriorities>								CodecPriorities;
+	FString																InitialCodecPriorities;
 
 	EPlayerState														CurrentState;
 	EPipelineState														PipelineState;

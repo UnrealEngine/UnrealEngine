@@ -1956,12 +1956,17 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 		};
 
 
-		// Get codec priorities from the Period's supplemental property.
-		Period->CodecSelectionPriorities = ParsePlatformCodecSelectionPriorities(MPDPeriod->GetSupplementalProperties());
-		// If there are none take the ones from the MPD level.
-		if (!Period->CodecSelectionPriorities.IsSet())
+		// Get the global codec selection priorities. These win over whatever the manifest contains.
+		TOptional<FCodecSelectionPriorities> CodecPrioritiesToUse = PlayerSessionServices->GetCodecSelectionPriorities();
+		if (!CodecPrioritiesToUse.IsSet())
 		{
-			Period->CodecSelectionPriorities = CodecSelectionPriorities;
+			// Get codec priorities from the Period's supplemental property.
+			CodecPrioritiesToUse = ParsePlatformCodecSelectionPriorities(MPDPeriod->GetSupplementalProperties());
+			// If there are none take the ones from the MPD level.
+			if (!CodecPrioritiesToUse.IsSet())
+			{
+				CodecPrioritiesToUse = CodecSelectionPriorities;
+			}
 		}
 
 		Period->AdaptationSets.Empty();
@@ -2629,6 +2634,73 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 				Period->AdaptationSets.Emplace(AdaptationSet);
 			}
 		}
+
+
+		// Apply codec priorities here now. We want to narrow the AdaptationSets down to only the one that
+		// is prioritized the highest. There is no need to report different codecs up to the media player
+		// as we do not need to / want to switch between them dynamically.
+		TMap<FString, TArray<TSharedPtrTS<FAdaptationSet>>> BucketedAdaptationSets;
+		for(int32 nA=0; nA<Period->AdaptationSets.Num(); ++nA)
+		{
+			// Bucket by stream type, language and roles. We may only reduce AdaptationSets that have the same purpose.
+			const EStreamType StreamType = GetStreamType(Period->AdaptationSets[nA]->GetCodec());
+			FTrackMetadata tm;
+			Period->AdaptationSets[nA]->MapRoleAccessibilityToHTML5(tm, StreamType);
+			FString Lang = Period->AdaptationSets[nA]->GetLanguageTag().Get();
+			FString Bucket = FString::Printf(TEXT("%d;%s;%s"), (int32)StreamType, *Lang, *tm.Kind);
+			BucketedAdaptationSets.FindOrAdd(Bucket).Add(Period->AdaptationSets[nA]);
+		}
+		TArray<TSharedPtrTS<FAdaptationSet>> AdaptationSetsToRemove;
+		for(auto &Bucket : BucketedAdaptationSets)
+		{
+			if (Bucket.Value.Num() > 1)
+			{
+				if (CodecPrioritiesToUse.IsSet())
+				{
+					const FCodecSelectionPriorities& SelPrio = CodecPrioritiesToUse.GetValue();
+					int32 BestPrio = TNumericLimits<int32>::Min();
+					int32 BestPos = -1;
+					for(int32 i=0; i<Bucket.Value.Num(); ++i)
+					{
+						const int32 Prio = SelPrio.GetClassPriority(Bucket.Value[i]->GetCodec().RFC6381);
+						if (Prio > BestPrio || BestPos < 0)
+						{
+							BestPos = i;
+							BestPrio = Prio;
+						}
+					}
+					for(int32 i=0; i<Bucket.Value.Num(); ++i)
+					{
+						if (i != BestPos)
+						{
+							AdaptationSetsToRemove.Emplace(Bucket.Value[i]);
+						}
+					}
+
+				}
+				else
+				{
+					// Remove all but the first one.
+					for(int32 i=1; i<Bucket.Value.Num(); ++i)
+					{
+						AdaptationSetsToRemove.Emplace(Bucket.Value[i]);
+					}
+				}
+			}
+		}
+		if (AdaptationSetsToRemove.Num())
+		{
+			for(int32 nA=0; nA<Period->AdaptationSets.Num(); ++nA)
+			{
+				if (AdaptationSetsToRemove.Contains(Period->AdaptationSets[nA]))
+				{
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Ignoring AdaptationSet in Period \"%s\" with codec \"%s\" due to prioritization."), *Period->GetID(), *Period->AdaptationSets[nA]->GetCodec().RFC6381));
+					Period->AdaptationSets.RemoveAt(nA);
+					--nA;
+				}
+			}
+		}
+
 
 		// Go over the AdaptationSets that are now remaining and check if they are set to switch between.
 		for(auto &AdaptationSet : Period->GetAdaptationSets())

@@ -27,11 +27,14 @@ struct FActiveHLSPlaylist::FInternalBuilder
 {
 	struct FGroupPrio
 	{
-		FGroupPrio(int32 InGroupIndex, int32 InPriority)
-			: GroupIndex(InGroupIndex), Priority(InPriority)
+		FGroupPrio(int32 InGroupIndex, int32 InPriority, int32 InAudioPriority=0)
+			: GroupIndex(InGroupIndex), Priority(InPriority), AudioPriority(InAudioPriority)
 		{}
 		int32 GroupIndex;
+		// Codec selection priority of the group's primary codec (video for video groups, audio for audio-only groups).
 		int32 Priority;
+		// For video groups only: the best codec selection priority of the decodable audio codecs the group's variants carry.
+		int32 AudioPriority;
 	};
 
 	struct FAudioRenditionGroup
@@ -146,17 +149,64 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 {
 	IPlayerStreamFilter* Filter = PlayerSessionServices->GetStreamFilter();
 
+	// User defined codec selection priorities. If not set all codecs have the same priority of 0.
+	const TOptional<FCodecSelectionPriorities> CodecPriorities = PlayerSessionServices->GetCodecSelectionPriorities();
+	const FCodecSelectionPriorities CodecSel = CodecPriorities.Get(FCodecSelectionPriorities());
+
 	TUniquePtr<FInternalBuilder> Builder=MakeUnique<FInternalBuilder>();
 	// Set up the audio rendition groups filtered by supported codecs
 	for(int32 i=0, iMax=InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)].Num(); i<iMax; ++i)
 	{
+		const FMultiVariantPlaylistHLS::FRenditionGroup& rg = InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i];
 		FInternalBuilder::FAudioRenditionGroup& arg = Builder->AudioRenditionGroups.Emplace_GetRef();
-		arg.GroupName = InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].GroupID;
-		for(int32 j=0, jMax=InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].Renditions.Num(); j<jMax; ++j)
+		arg.GroupName = rg.GroupID;
+		for(int32 j=0, jMax=rg.Renditions.Num(); j<jMax; ++j)
 		{
-			if (Filter->CanDecode(InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].Renditions[j].ParsedCodecFromStreamInf))
+			if (Filter->CanDecode(rg.Renditions[j].ParsedCodecFromStreamInf))
 			{
 				arg.UsableRenditionIndices.Emplace(j);
+			}
+		}
+
+		/*
+			If codec priorities are given, reduce the renditions to those using the highest prioritized codec.
+			This is done per bucket of renditions serving the same purpose (same language and characteristics)
+			so that a language that is only available with a lower prioritized codec is not lost.
+			Renditions have no CODECS attribute of their own. The codecs were distributed onto the renditions
+			by position from the EXT-X-STREAM-INF CODECS (see AssignCodecsToRenditions()), which is only
+			reliable when there is exactly one codec per rendition. If that is not the case we do not reduce.
+		*/
+		if (CodecPriorities.IsSet() && arg.UsableRenditionIndices.Num() > 1 && rg.CodecNamesFromStreamInf.Num() > 1 && rg.Renditions.Num() == rg.CodecNamesFromStreamInf.Num())
+		{
+			auto GetBucket = [](const FMultiVariantPlaylistHLS::FRendition& InRendition) -> FString
+			{
+				return FString::Printf(TEXT("%s;%s;%s"),
+					*InRendition.LanguageRFC5646.Get(true, true, true, true, true, true),
+					*InRendition.AssocLanguageRFC5646.Get(true, true, true, true, true, true),
+					*InRendition.Characteristics);
+			};
+			TMap<FString, int32> BestPrioPerBucket;
+			for(int32 ri : arg.UsableRenditionIndices)
+			{
+				const int32 Prio = CodecSel.GetClassPriority(rg.Renditions[ri].ParsedCodecFromStreamInf.RFC6381);
+				const FString Bucket = GetBucket(rg.Renditions[ri]);
+				if (int32* BestPrio = BestPrioPerBucket.Find(Bucket))
+				{
+					*BestPrio = FMath::Max(*BestPrio, Prio);
+				}
+				else
+				{
+					BestPrioPerBucket.Emplace(Bucket, Prio);
+				}
+			}
+			for(int32 k=arg.UsableRenditionIndices.Num()-1; k>=0; --k)
+			{
+				const FMultiVariantPlaylistHLS::FRendition& r = rg.Renditions[arg.UsableRenditionIndices[k]];
+				if (CodecSel.GetClassPriority(r.ParsedCodecFromStreamInf.RFC6381) < BestPrioPerBucket.FindChecked(GetBucket(r)))
+				{
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Ignoring audio rendition \"%s\" in group \"%s\" with codec \"%s\" due to prioritization."), *r.Name, *rg.GroupID, *r.ParsedCodecFromStreamInf.RFC6381));
+					arg.UsableRenditionIndices.RemoveAt(k);
+				}
 			}
 		}
 	}
@@ -168,12 +218,13 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 	const TArray<FMultiVariantPlaylistHLS::FAudioVariantGroup>& agrps = InOutPathway->AudioOnlyVariantGroups;
 	if (agrps.Num())
 	{
-		FCodecSelectionPriorities acSel = PlayerSessionServices->GetCodecSelectionPriorities().Get(FCodecSelectionPriorities());
+		const FCodecSelectionPriorities& acSel = CodecSel;
 		for(int32 i=0; i<agrps.Num(); ++i)
 		{
 			for(int32 j=0; j<agrps[i].ParsedCodecs.Num(); ++j)
 			{
-				if (Filter->CanDecode(agrps[i].ParsedCodecs[j]))
+				// The group's codecs may include subtitle codecs, which must not determine the priority.
+				if (agrps[i].ParsedCodecs[j].Type == FCodecTypeFormat::EType::Audio && Filter->CanDecode(agrps[i].ParsedCodecs[j]))
 				{
 					int32 Priority = acSel.GetClassPriority(agrps[i].ParsedCodecs[j].RFC6381);
 					Builder->UsableAudioVariantGroupIndices.Emplace(FInternalBuilder::FGroupPrio(i, Priority));
@@ -198,23 +249,62 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 	// Check the video variant groups for supported codec.
 	if (vgrps.Num())
 	{
-		FCodecSelectionPriorities vcSel = PlayerSessionServices->GetCodecSelectionPriorities().Get(FCodecSelectionPriorities());
+		const FCodecSelectionPriorities& vcSel = CodecSel;
+		// Audio priority to use for groups that carry no decodable audio codec. With priorities given this
+		// ranks them like an unlisted codec, otherwise all groups have the same audio priority.
+		const int32 kNoAudioPriority = CodecPriorities.IsSet() ? -1 : 0;
 		for(int32 i=0; i<vgrps.Num(); ++i)
 		{
 			for(int32 j=0; j<vgrps[i].ParsedCodecs.Num(); ++j)
 			{
 				if (Filter->CanDecode(vgrps[i].ParsedCodecs[j]))
 				{
-					int32 Priority = vcSel.GetClassPriority(vgrps[i].ParsedCodecs[j].RFC6381);
-					Builder->UsableVideoVariantGroupIndices.Emplace(FInternalBuilder::FGroupPrio(i, Priority));
+					const int32 Priority = vcSel.GetClassPriority(vgrps[i].ParsedCodecs[j].RFC6381);
+
+					/*
+						The group only holds the video codecs, but the audio codecs of the variants are part of what
+						separated the groups (eg. "avc1,mp4a" vs. "avc1,ec-3"). Determine the best priority among the
+						decodable audio codecs (inband, from referenced rendition groups or an associated audio-only variant)
+						to break ties between groups with equal video priority.
+					*/
+					int32 AudioPriority = kNoAudioPriority;
+					bool bHaveAudio = false;
+					for(int32 nsi : vgrps[i].StreamInfIndices)
+					{
+						for(const FCodecTypeFormat& ctf : sInfs[nsi].ParsedCodecs)
+						{
+							if (ctf.Type == FCodecTypeFormat::EType::Audio && Filter->CanDecode(ctf))
+							{
+								const int32 Prio = vcSel.GetClassPriority(ctf.RFC6381);
+								AudioPriority = bHaveAudio ? FMath::Max(AudioPriority, Prio) : Prio;
+								bHaveAudio = true;
+							}
+						}
+					}
+					Builder->UsableVideoVariantGroupIndices.Emplace(FInternalBuilder::FGroupPrio(i, Priority, AudioPriority));
 					break;
 				}
 			}
 		}
-		// Sort by codec priority
+
+		// With codec priorities given, ignore groups whose video codec is not listed as long as there is one that is.
+		if (CodecPriorities.IsSet() && Builder->UsableVideoVariantGroupIndices.ContainsByPredicate([](const FInternalBuilder::FGroupPrio& e){ return e.Priority >= 0; }))
+		{
+			for(int32 k=Builder->UsableVideoVariantGroupIndices.Num()-1; k>=0; --k)
+			{
+				if (Builder->UsableVideoVariantGroupIndices[k].Priority < 0)
+				{
+					const FMultiVariantPlaylistHLS::FVideoVariantGroup& vg = vgrps[Builder->UsableVideoVariantGroupIndices[k].GroupIndex];
+					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Ignoring video variants with codec \"%s\" on pathway \"%s\" due to prioritization."), vg.ParsedCodecs.Num() ? *vg.ParsedCodecs[0].RFC6381 : TEXT(""), *InOutPathway->PathwayID));
+					Builder->UsableVideoVariantGroupIndices.RemoveAt(k);
+				}
+			}
+		}
+
+		// Sort by video codec priority first, then by audio codec priority.
 		Builder->UsableVideoVariantGroupIndices.StableSort([](const FInternalBuilder::FGroupPrio& a, const FInternalBuilder::FGroupPrio& b)
 		{
-			return a.Priority > b.Priority;
+			return a.Priority != b.Priority ? a.Priority > b.Priority : a.AudioPriority > b.AudioPriority;
 		});
 
 		// If there is no usable video we fail. We do not play back audio-only in this case.
@@ -317,13 +407,17 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 	}
 
 	// For the video variant groups, assign an internal score and apply penalties for things like empty audio rendition groups.
-	// Then use the group that has the highest score.
+	// Then use the group that has the highest score. Among groups with the same score the one with the highest
+	// video codec priority is used, followed by the highest audio codec priority.
+	// Playable audio thus takes precedence over the codec priority.
 	if (Builder->UsableVideoVariantGroupIndices.Num())
 	{
 		struct FVideoVariantGroupScore
 		{
 			int32 Score;
 			int32 Index;
+			int32 VideoPriority;
+			int32 AudioPriority;
 		};
 		TArray<FVideoVariantGroupScore> GroupScores;
 		check(Builder->VideoGroupAssociatedAudio.Num() == Builder->UsableVideoVariantGroupIndices.Num());
@@ -332,6 +426,8 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 			FVideoVariantGroupScore& gs = GroupScores.Emplace_GetRef();
 			gs.Score = 100;
 			gs.Index = Builder->UsableVideoVariantGroupIndices[i].GroupIndex;
+			gs.VideoPriority = Builder->UsableVideoVariantGroupIndices[i].Priority;
+			gs.AudioPriority = Builder->UsableVideoVariantGroupIndices[i].AudioPriority;
 			const TArray<FInternalBuilder::FVideoVariantAudio>& gva = Builder->VideoGroupAssociatedAudio[i];
 			for(int32 j=0; j<gva.Num(); ++j)
 			{
@@ -341,7 +437,18 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 				}
 			}
 		}
-		GroupScores.StableSort([](const FVideoVariantGroupScore& a, const FVideoVariantGroupScore& b){return a.Score > b.Score;});
+		GroupScores.StableSort([](const FVideoVariantGroupScore& a, const FVideoVariantGroupScore& b)
+		{
+			if (a.Score != b.Score)
+			{
+				return a.Score > b.Score;
+			}
+			if (a.VideoPriority != b.VideoPriority)
+			{
+				return a.VideoPriority > b.VideoPriority;
+			}
+			return a.AudioPriority > b.AudioPriority;
+		});
 		Builder->SelectedVideoVariantGroup = GroupScores[0].Index;
 	}
 
@@ -657,7 +764,22 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		if (AudioGroups.Num())
 		{
 			const FMultiVariantPlaylistHLS::FRenditionGroup* rg = GetRenditionGroup(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio, AudioGroups[0]);
-			for(int32 i=0; i<rg->Renditions.Num(); ++i)
+			// Only create tracks for the renditions that are decodable and have not been removed by codec prioritization.
+			// Renditions in the other referenced groups are located by name and therefore do not need to be filtered.
+			const FInternalBuilder::FAudioRenditionGroup* arg = InBuilder->AudioRenditionGroups.FindByKey(AudioGroups[0]);
+			check(rg && arg);
+			TArray<int32> RenditionIndices(arg->UsableRenditionIndices);
+			// If none is usable, which includes the case where the variant does not specify the audio codec at all,
+			// we add all of them as before. The group has already been penalized during selection.
+			if (RenditionIndices.IsEmpty())
+			{
+				for(int32 i=0; i<rg->Renditions.Num(); ++i)
+				{
+					RenditionIndices.Emplace(i);
+				}
+			}
+			int32 NumTracksAdded = 0;
+			for(int32 i : RenditionIndices)
 			{
 				FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm = InPathway->AudioTracks.Emplace_GetRef();
 				for(auto& vvIt : GroupStreamInfs)
@@ -668,7 +790,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				tm.Meta.ID = FString::Printf(TEXT("aud:%s:%s"), *AudioGroups[0], *rg->Renditions[i].Name);
 				tm.Meta.Label = rg->Renditions[i].Name;
 				tm.Meta.LanguageTagRFC5646 = rg->Renditions[i].LanguageRFC5646;
-				tm.Meta.Kind = i==0 ? TEXT("main") : TEXT("translation");
+				tm.Meta.Kind = NumTracksAdded++ == 0 ? TEXT("main") : TEXT("translation");
 					/*
 						An AUDIO Rendition MAY include the following characteristic:
 						"public.accessibility.describes-video".

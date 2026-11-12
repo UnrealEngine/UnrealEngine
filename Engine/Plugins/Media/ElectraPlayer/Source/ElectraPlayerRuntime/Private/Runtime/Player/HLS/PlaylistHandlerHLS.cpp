@@ -71,6 +71,28 @@ private:
 		return true;
 	};
 
+	static FString GetBaseCodec(const FString& InCodec)
+	{
+		int32 DotPos;
+		if (InCodec.FindChar(TCHAR('.'), DotPos))
+		{
+			return InCodec.Left(DotPos);
+		}
+		return InCodec;
+	};
+	static FString GetBaseCodec(const FCodecTypeFormat& InCodec)
+	{
+		if (InCodec.FourCC)
+		{
+			return MakePrintable4CC(InCodec.FourCC);
+		}
+		else
+		{
+			return GetBaseCodec(InCodec.RFC6381);
+		}
+	}
+
+
 	void LoadMainPlaylist(const FString& InUrl);
 	TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> CreateMediaPlaylistLoadRequest(const TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>& InPlaylist);
 	void RepeatPlaylistLoad(TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequestToRepeat, const FTimeValue& InAtUTC);
@@ -2427,15 +2449,6 @@ void FPlaylistHandlerHLS::AssignInternalVariantStreamIDs(TSharedPtr<FMultiVarian
 void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
 {
 	auto UpdateHashStr = [](FSHA1& InOutHash, const FString& InString)	{ if (InString.Len()) InOutHash.UpdateWithString(*InString, InString.Len()); };
-	auto GetBaseCodec = [](const FString& InCodec) -> FString
-	{
-		int32 DotPos;
-		if (InCodec.FindChar(TCHAR('.'), DotPos))
-		{
-			return InCodec.Left(DotPos);
-		}
-		return InCodec;
-	};
 	// Group video streams by property for each pathway, since pathways may have different variant streams.
 	for(int32 pwIdx=0; pwIdx<InMultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
 	{
@@ -2466,7 +2479,7 @@ void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMulti
 				{
 					bHasVideo = true;
 				}
-				BaseCodecs.AddUnique(GetBaseCodec(si.Codecs[i]));
+				BaseCodecs.AddUnique(GetBaseCodec(si.ParsedCodecs[i]));
 			}
 			// No recognized video codec, no need to create a group.
 			if (!bHasVideo)
@@ -2576,16 +2589,6 @@ void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMulti
 void FPlaylistHandlerHLS::GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantPlaylistHLS, ESPMode::ThreadSafe> InMultiVariantPlaylist)
 {
 	auto UpdateHashStr = [](FSHA1& InOutHash, const FString& InString)	{ if (InString.Len()) InOutHash.UpdateWithString(*InString, InString.Len()); };
-	auto GetBaseCodec = [](const FString& InCodec) -> FString
-	{
-		int32 DotPos;
-		if (InCodec.FindChar(TCHAR('.'), DotPos))
-		{
-			return InCodec.Left(DotPos);
-		}
-		return InCodec;
-	};
-
 	// Group audio streams by property for each pathway, since pathways may have different variant streams.
 	for(int32 pwIdx=0; pwIdx<InMultiVariantPlaylist->PathwayStreamInfs.Num(); ++pwIdx)
 	{
@@ -2614,7 +2617,7 @@ void FPlaylistHandlerHLS::GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantP
 				}
 				else if (si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Audio)
 				{
-					UpdateHashStr(Hash, GetBaseCodec(si.Codecs[i]));
+					UpdateHashStr(Hash, GetBaseCodec(si.ParsedCodecs[i]));
 				}
 			}
 			if (!bHasVideo)

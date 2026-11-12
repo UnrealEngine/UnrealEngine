@@ -237,8 +237,6 @@ private:
 	FStreamSelectionAttributes AudioStreamPreferences;
 	FStreamSelectionAttributes SubtitleStreamPreferences;
 
-	TOptional<FCodecSelectionPriorities> CodecSelectionPriorities;
-
 	FString PeriodID;
 
 	FString ActiveVideoAdaptationSetID;
@@ -766,22 +764,6 @@ IManifest::IPlayPeriod::EReadyState FDASHPlayPeriod::GetReadyState()
 
 void FDASHPlayPeriod::PrioritizeSelection(TArray<FPrioritizedSelection>& Selection, bool bAdaptationSetLevel, bool bSortByBitrateDescending)
 {
-	if (CodecSelectionPriorities.IsSet())
-	{
-		for(auto &Candidate : Selection)
-		{
-			int32 NewPriority = -1;
-			if (bAdaptationSetLevel)
-			{
-				NewPriority = CodecSelectionPriorities.GetValue().GetClassPriority(Candidate.CodecTypeFormat.RFC6381);
-			}
-			else
-			{
-				NewPriority = CodecSelectionPriorities.GetValue().GetStreamPriority(Candidate.CodecTypeFormat.RFC6381);
-			}
-			Candidate.Priority = NewPriority;
-		}
-	}
 	// Sort first by descending bitrate?
 	if (bSortByBitrateDescending)
 	{
@@ -947,12 +929,6 @@ void FDASHPlayPeriod::Load()
 
 		// Prepare the adaptation sets and periods.
 		Manifest->PreparePeriodAdaptationSets(Period, false);
-		// Get the global codec selection priorities. These win over whatever the manifest contains.
-		CodecSelectionPriorities = PlayerSessionServices->GetCodecSelectionPriorities();
-		if (!CodecSelectionPriorities.IsSet())
-		{
-			CodecSelectionPriorities = Period->GetCodecSelectionPriorities();
-		}
 
 		// We need to select one adaptation set per stream type we wish to play.
 		TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> VideoAS = SelectAdaptationSetByAttributes(SourceBufferInfoVideo, Period, EStreamType::Video, VideoStreamPreferences);

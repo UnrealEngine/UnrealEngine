@@ -708,16 +708,10 @@ public:
 		void UpdateRunningMetaData(const FString& InKindOfValue, const FVariant& InNewValue) override
 		{ }
 
-		TOptional<FCodecSelectionPriorities> GetCodecSelectionPriorities() const
-		{
-			return CodecSelectionPriorities;
-		}
-
 	private:
 		friend class FManifestDASHInternal;
 		TArray<TSharedPtrTS<FAdaptationSet>> AdaptationSets;
 		TWeakPtrTS<FDashMPD_PeriodType> Period;
-		TOptional<FCodecSelectionPriorities> CodecSelectionPriorities;
 		FString ID;
 		FTimeValue Start;
 		FTimeValue End;
