@@ -21,7 +21,9 @@
  * can see, and how much of each, for cover), ProbeGround (what is under an actor, its height above it and slope) and
  * OverlapScene (who is inside a radius or box, optionally with line of sight from its centre). Reads the PIE or -game world (by default
  * the play world with a local player: a client under multiplayer PIE; NavMeshToolset defaults to the authority world
- * instead), each process of a multiplayer PIE session, or the editor world. Loads on Win64 dedicated servers too. Every
+ * instead), each process of a multiplayer PIE session, or the editor world; CompareWorlds reads the host and every
+ * client at once, matching each actor across them, for what differs between machines (a material colour, a missing
+ * actor, an effect played twice). Loads on Win64 dedicated servers too. Every
  * actor in a result carries an Actor reference for tools that take one (EditorToolset.ActorToolset, NavMeshToolset), a
  * Name (its label) and, when that differs, an Id (its object name), which is what PlayCheck's camera and drive tools
  * match: pass Id to PlayCheckCameraToolset.StageCamera's NameFilter or PlayCheckDriveToolset.FrameActor.
@@ -41,7 +43,7 @@ public:
 	 * (components, physics, children) only for the actors you need, narrowed with the filters. Changes nothing.
 	 * @param Classes Only actors of these classes or their subclasses, as class paths (e.g. /Script/Engine.StaticMeshActor or a Blueprint class path); unset or empty for any.
 	 * @param Tags Only actors carrying at least one of these tags; unset or empty for any.
-	 * @param Properties Game properties to read from each listed actor, as text, by name or path: Health, a Blueprint variable such as TotalDamage, HealthComponent.Health, Ammo[0]. Actors without one leave it out. The subject is never listed: its own values are in Subject.Properties. Stats.PropertiesNotFound lists any neither has, and is empty when all were found.
+	 * @param Properties Game properties to read from each listed actor, as text, by name or path: Health, a Blueprint variable such as TotalDamage, HealthComponent.Health, Ammo[0]. Materials[N] on a mesh component is the material its slot N renders with, and a name after it is that material's parameter as rendered: Mesh.Materials[0].Paint Tint. Actors without one leave it out. The subject is never listed: its own values are in Subject.Properties. Stats.PropertiesNotFound lists any neither has, and is empty when all were found.
 	 * @param Detail Summary, Standard or Full.
 	 * @param Subject What to measure from: player (the local viewing player's pawn), player:N (the Nth player controller in the world), camera (the player's view), point:X,Y,Z or point:X,Y,Z,Yaw, none, or an actor's label or name.
 	 * @param Radius Only actors whose bounds come within this many centimetres of the subject; 0 for no limit.
@@ -50,13 +52,53 @@ public:
 	 * @param bIncludeEnvironment Also include lights, volumes, sky, fog, navigation and other non-gameplay actors.
 	 * @param bBearingFromView Measure bearings from the player's view (control rotation) instead of the pawn's body facing.
 	 * @param World Which world: empty for the play world with a local player, or editor, server, client, pie:N, or a name from ListSceneWorlds.
+	 * @param bIncludeEffects Also list the effects (Niagara and Cascade systems) playing now, with a count per asset, including ones spawned at a location that belong to no actor.
+	 * @param EffectPattern Only effects whose asset name matches: a case-insensitive substring, or /regex/. Empty for any.
 	 * @return The snapshot.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
 	static FPlayCheckSceneSnapshot GetSceneSnapshot(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		TOptional<TArray<FString>> Properties, EPlayCheckSceneDetail Detail = EPlayCheckSceneDetail::Summary, const FString& Subject = TEXT("player"), double Radius = 0.0,
 		const FString& NamePattern = TEXT(""), int32 MaxActors = 0, bool bIncludeEnvironment = false, bool bBearingFromView = false,
-		const FString& World = TEXT(""));
+		const FString& World = TEXT(""), bool bIncludeEffects = false, const FString& EffectPattern = TEXT(""));
+
+	/**
+	 * Compares the same actors across several worlds at once: by default every play world, which under multiplayer PIE is
+	 * the server and each client, so one call shows what differs between machines. Each actor's copies are matched by
+	 * network id when replicated and by level path when placed in the level, never by name (names differ per world);
+	 * an actor only one world spawned is listed with that world alone. For each actor it gives every world's name,
+	 * location, role and the Properties you name (material parameters included: Mesh.Materials[0].Paint Tint), and flags
+	 * an actor missing from a world or a property that differs. Per world it counts actors by class and, by default, the
+	 * effects playing per asset (an effect played twice on one client shows in EffectCountsDiffer; a dedicated server
+	 * plays none). For effects over a moment rather than right now, record each world and use GetRecordedEffects.
+	 * Changes nothing.
+	 * @param Classes Only actors of these classes or their subclasses, as class paths; unset or empty for any.
+	 * @param Tags Only actors carrying at least one of these tags; unset or empty for any.
+	 * @param Properties Properties to compare, by name or path as for GetSceneSnapshot; unset for none.
+	 * @param Worlds The worlds to compare, as World arguments take them (server, client, pie:N, a name); unset or empty for every play world.
+	 * @param Collections Material parameter collections to compare per world, by asset path (/Game/UI/MPC_TeamColours); unset for none.
+	 * @param NamePattern Only actors whose label or name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param bOnlyDifferences List only actors that differ; counts still cover every actor.
+	 * @param bIncludeEffects Count the effects playing in each world, per asset.
+	 * @param EffectPattern Only effects whose asset name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param bIncludeEnvironment Also compare lights, volumes and other non-gameplay actors.
+	 * @param MaxActors Most actors to list, differing first; 1..1000.
+	 * @return The comparison.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneComparison CompareWorlds(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, TOptional<TArray<FString>> Properties,
+		TOptional<TArray<FString>> Worlds, TOptional<TArray<FString>> Collections, const FString& NamePattern = TEXT(""), bool bOnlyDifferences = false,
+		bool bIncludeEffects = true, const FString& EffectPattern = TEXT(""), bool bIncludeEnvironment = false, int32 MaxActors = 100);
+
+	/**
+	 * Reads every parameter of a material parameter collection as one world renders it, with the asset's default and
+	 * whether something changed it. Each world (the host and each client) keeps its own values. Changes nothing.
+	 * @param Collection The collection's asset path, such as /Game/UI/MPC_TeamColours.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The collection's values in that world.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneCollectionValues GetMaterialCollection(const FString& Collection, const FString& World = TEXT(""));
 
 	/**
 	 * Lists every world the engine has right now (editor, PIE server and clients, -game) with the spec the World
@@ -180,13 +222,14 @@ public:
 	 * @param bCaptureLogs Also record the game's log lines, each with the engine frame it was logged in, for GetRecordedLogs. On by default; turn it off on a very chatty game.
 	 * @param LogVerbosity The most verbose log lines to record: Warning keeps errors and warnings, Log (the default) everything but Verbose.
 	 * @param LogCategories Only record log lines whose category matches: a case-insensitive substring, or /regex/ (/^LogNet/). Empty for all.
+	 * @param bRecordEffects Also record each effect (Niagara or Cascade system) that starts or stops playing, for GetRecordedEffects. On by default.
 	 * @return The recording's status.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static FPlayCheckSceneRecordingStatus StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		TOptional<TArray<FString>> Properties, const FString& NamePattern = TEXT(""), const FString& Subject = TEXT("player"), int32 EveryNFrames = 1, bool bWriteJsonLines = true,
 		bool bIncludeEnvironment = false, const FString& Name = TEXT(""), const FString& World = TEXT(""), bool bCaptureLogs = true,
-		EPlayCheckSceneLogVerbosity LogVerbosity = EPlayCheckSceneLogVerbosity::Log, const FString& LogCategories = TEXT(""));
+		EPlayCheckSceneLogVerbosity LogVerbosity = EPlayCheckSceneLogVerbosity::Log, const FString& LogCategories = TEXT(""), bool bRecordEffects = true);
 
 	/**
 	 * Stops the recording, finishes writing its files, and keeps it readable through GetRecordedFrames until the next one
@@ -244,6 +287,23 @@ public:
 	static FPlayCheckSceneLogs GetRecordedLogs(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& CategoryPattern = TEXT(""),
 		const FString& TextPattern = TEXT(""), EPlayCheckSceneLogVerbosity Verbosity = EPlayCheckSceneLogVerbosity::Log, int32 MaxLines = 200,
 		const FString& World = TEXT(""));
+
+	/**
+	 * Lists the effects (Niagara and Cascade systems) a recording saw start, oldest first, each with its asset, owner (unset
+	 * for one spawned at a location), place, start frame and end frame, and a count per asset. To check how many of an
+	 * effect a moment played on each machine (a doubled explosion on the shooting client, say), record every world,
+	 * then read each one's effects over the moment's frame range: even an effect that lasts one frame is counted.
+	 * Changes nothing.
+	 * @param FromFrame First engine frame an effect may start on; unset for the start of the recording.
+	 * @param ToFrame Last engine frame an effect may start on; unset for the latest.
+	 * @param AssetPattern Only effects whose asset name matches: a case-insensitive substring, or /regex/. Empty for all.
+	 * @param MaxEffects Most effects to list, the earliest kept when more match (CountsByAsset still counts all); 1..5000.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The effects and counts.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneRecordedEffects GetRecordedEffects(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& AssetPattern = TEXT(""),
+		int32 MaxEffects = 200, const FString& World = TEXT(""));
 
 	/**
 	 * Merges the log lines of several recording files into one list ordered by server world time: a dedicated server's

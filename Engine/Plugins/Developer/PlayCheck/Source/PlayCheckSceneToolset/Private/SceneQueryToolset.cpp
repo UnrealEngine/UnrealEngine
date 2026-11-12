@@ -2,6 +2,7 @@
 
 #include "SceneQueryToolset.h"
 #include "Engine/World.h"
+#include "PlayCheckSceneCompare.h"
 #include "PlayCheckSceneRecorder.h"
 #include "PlayCheckSceneSnapshot.h"
 #include "PlayCheckSceneTrace.h"
@@ -54,7 +55,7 @@ namespace
 
 FPlayCheckSceneSnapshot USceneQueryToolset::GetSceneSnapshot(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 	TOptional<TArray<FString>> Properties, const EPlayCheckSceneDetail Detail, const FString& Subject, const double Radius, const FString& NamePattern, const int32 MaxActors,
-	const bool bIncludeEnvironment, const bool bBearingFromView, const FString& World)
+	const bool bIncludeEnvironment, const bool bBearingFromView, const FString& World, const bool bIncludeEffects, const FString& EffectPattern)
 {
 	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
 	if (Resolved == nullptr)
@@ -72,7 +73,34 @@ FPlayCheckSceneSnapshot USceneQueryToolset::GetSceneSnapshot(TOptional<TArray<TS
 	Query.MaxActors = MaxActors;
 	Query.bIncludeEnvironment = bIncludeEnvironment;
 	Query.bBearingFromView = bBearingFromView;
+	Query.bIncludeEffects = bIncludeEffects;
+	Query.EffectPattern = EffectPattern.TrimStartAndEnd();
 	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::TakeSnapshot(*Resolved, Query));
+}
+
+FPlayCheckSceneComparison USceneQueryToolset::CompareWorlds(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, TOptional<TArray<FString>> Properties,
+	TOptional<TArray<FString>> Worlds, TOptional<TArray<FString>> Collections, const FString& NamePattern, const bool bOnlyDifferences, const bool bIncludeEffects,
+	const FString& EffectPattern, const bool bIncludeEnvironment, const int32 MaxActors)
+{
+	FPlayCheckSceneCompareQuery Query;
+	Query.Classes = Classes.Get({});
+	Query.Tags = Tags.Get({});
+	Query.Properties = Properties.Get({});
+	Query.Worlds = Worlds.Get({});
+	Query.Collections = Collections.Get({});
+	Query.NamePattern = NamePattern.TrimStartAndEnd();
+	Query.bOnlyDifferences = bOnlyDifferences;
+	Query.bIncludeEffects = bIncludeEffects;
+	Query.EffectPattern = EffectPattern.TrimStartAndEnd();
+	Query.bIncludeEnvironment = bIncludeEnvironment;
+	Query.MaxActors = MaxActors;
+	return UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::CompareWorlds(Query));
+}
+
+FPlayCheckSceneCollectionValues USceneQueryToolset::GetMaterialCollection(const FString& Collection, const FString& World)
+{
+	UWorld* const Resolved = UE::PlayCheckSceneToolset::RequireWorld(World);
+	return Resolved != nullptr ? UE::PlayCheckSceneToolset::ValueOrToolError(UE::PlayCheckScene::ReadMaterialCollection(*Resolved, Collection)) : FPlayCheckSceneCollectionValues();
 }
 
 TArray<FPlayCheckSceneWorldInfo> USceneQueryToolset::ListSceneWorlds()
@@ -174,7 +202,8 @@ FPlayCheckSceneOverlap USceneQueryToolset::OverlapScene(const FString& Center, c
 
 FPlayCheckSceneRecordingStatus USceneQueryToolset::StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 	TOptional<TArray<FString>> Properties, const FString& NamePattern, const FString& Subject, const int32 EveryNFrames, const bool bWriteJsonLines, const bool bIncludeEnvironment,
-	const FString& Name, const FString& World, const bool bCaptureLogs, const EPlayCheckSceneLogVerbosity LogVerbosity, const FString& LogCategories)
+	const FString& Name, const FString& World, const bool bCaptureLogs, const EPlayCheckSceneLogVerbosity LogVerbosity, const FString& LogCategories,
+	const bool bRecordEffects)
 {
 	UPlayCheckSceneRecorder* const Recorder = UE::PlayCheckSceneToolset::RequireRecorder(World);
 	if (Recorder == nullptr)
@@ -193,6 +222,7 @@ FPlayCheckSceneRecordingStatus USceneQueryToolset::StartSceneRecording(TOptional
 	Options.bCaptureLogs = bCaptureLogs;
 	Options.LogVerbosity = LogVerbosity;
 	Options.LogCategories = LogCategories.TrimStartAndEnd();
+	Options.bRecordEffects = bRecordEffects;
 	Options.Name = Name;
 	return UE::PlayCheckSceneToolset::ValueOrToolError(Recorder->StartRecording(Options));
 }
@@ -225,6 +255,15 @@ FPlayCheckSceneLogs USceneQueryToolset::GetRecordedLogs(TOptional<int64> FromFra
 	return Recorder != nullptr
 		? UE::PlayCheckSceneToolset::ValueOrToolError(Recorder->GetLogs(FromFrame, ToFrame, CategoryPattern.TrimStartAndEnd(), TextPattern.TrimStartAndEnd(), Verbosity, MaxLines))
 		: FPlayCheckSceneLogs();
+}
+
+FPlayCheckSceneRecordedEffects USceneQueryToolset::GetRecordedEffects(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& AssetPattern,
+	const int32 MaxEffects, const FString& World)
+{
+	UPlayCheckSceneRecorder* const Recorder = UE::PlayCheckSceneToolset::RequireRecorder(World);
+	return Recorder != nullptr
+		? UE::PlayCheckSceneToolset::ValueOrToolError(Recorder->GetEffects(FromFrame, ToFrame, AssetPattern.TrimStartAndEnd(), MaxEffects))
+		: FPlayCheckSceneRecordedEffects();
 }
 
 FPlayCheckSceneTimeline USceneQueryToolset::GetSceneTimeline(const TArray<FString>& RecordingPaths, TOptional<int64> FromServerTimeMs,

@@ -2,6 +2,7 @@
 
 #include "PlayCheckSceneRecording.h"
 #include "JsonObjectConverter.h"
+#include "PlayCheckSceneEffects.h"
 #include "PlayCheckSceneSnapshot.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -54,6 +55,9 @@ namespace
 		}
 		OutRecord.Type = static_cast<ERecordType>(Type);
 		OutRecord.PayloadEnd = Ar.Tell() + Length;
+		// No string in the payload can be longer than the payload: a corrupt length then fails the read instead of
+		// allocating what it claims first.
+		Ar.ArMaxSerializeSize = FMath::Max<int64>(Length, 1);
 		return MakeValue(true);
 	}
 
@@ -84,6 +88,92 @@ namespace
 	{
 		return FMath::RoundToInt64(Seconds * 1000.0);
 	}
+
+	bool ReadEffectStarted(FArchive& Ar, FPlayCheckSceneRecordedEffect& OutEffect)
+	{
+		uint64 Frame = 0;
+		double WorldSeconds = 0.0;
+		double ServerWorldSeconds = 0.0;
+		uint32 Id = 0;
+		uint8 bHasOwner = 0;
+		FString Owner;
+		FVector3f Location = FVector3f::ZeroVector;
+		Ar << Frame << WorldSeconds << ServerWorldSeconds << Id << OutEffect.AssetName << OutEffect.Asset << bHasOwner << Owner << Location;
+		OutEffect.Id = static_cast<int32>(Id);
+		OutEffect.StartFrame = static_cast<int64>(Frame);
+		OutEffect.StartWorldTimeMs = Milliseconds(WorldSeconds);
+		OutEffect.StartServerWorldTimeMs = Milliseconds(ServerWorldSeconds);
+		if (bHasOwner != 0)
+		{
+			OutEffect.Owner = MoveTemp(Owner);
+		}
+		OutEffect.Location = FVector(FMath::RoundToDouble(Location.X) + 0.0, FMath::RoundToDouble(Location.Y) + 0.0, FMath::RoundToDouble(Location.Z) + 0.0);
+		return !Ar.IsError();
+	}
+}
+
+void WriteEffectStarted(TArray<uint8>& Bytes, const FEffectStartedRecord& Effect)
+{
+	AppendRecord(Bytes, ERecordType::EffectStarted, [&](FArchive& Ar)
+	{
+		uint64 Frame = Effect.Frame;
+		double WorldSeconds = Effect.WorldSeconds;
+		double ServerWorldSeconds = Effect.ServerWorldSeconds;
+		uint32 Id = Effect.Id;
+		FString AssetName = Effect.AssetName;
+		FString Asset = Effect.Asset;
+		uint8 bHasOwner = Effect.Owner.IsSet() ? 1 : 0;
+		FString Owner = Effect.Owner.Get(FString());
+		FVector3f Location(Effect.Location);
+		Ar << Frame << WorldSeconds << ServerWorldSeconds << Id << AssetName << Asset << bHasOwner << Owner << Location;
+	});
+}
+
+void WriteEffectEnded(TArray<uint8>& Bytes, uint64 Frame, uint32 Id)
+{
+	AppendRecord(Bytes, ERecordType::EffectEnded, [&](FArchive& Ar) { Ar << Frame << Id; });
+}
+
+TValueOrError<FPlayCheckSceneRecordedEffects, FString> SelectEffects(const FPlayCheckSceneRecordingInfo& Info, TConstArrayView<FPlayCheckSceneRecordedEffect> Effects,
+	const TOptional<int64> FromFrame, const TOptional<int64> ToFrame, const FString& AssetPattern, const int32 MaxEffects)
+{
+	if (!Info.Options.bRecordEffects)
+	{
+		return MakeError(FString(TEXT("This recording was made with RecordEffects off, so it has no effects; record again with it on.")));
+	}
+	if (MaxEffects < 1 || MaxEffects > MaxEffectsCeiling)
+	{
+		return MakeError(FString::Printf(TEXT("MaxEffects must be in 1..%d, got %d."), MaxEffectsCeiling, MaxEffects));
+	}
+	if (FromFrame.IsSet() && ToFrame.IsSet() && FromFrame.GetValue() > ToFrame.GetValue())
+	{
+		return MakeError(FString::Printf(TEXT("FromFrame (%lld) is after ToFrame (%lld)."), FromFrame.GetValue(), ToFrame.GetValue()));
+	}
+	const FNamePattern Pattern(AssetPattern);
+	FPlayCheckSceneRecordedEffects Result;
+	Result.Recording = Info;
+	Result.Stats.EffectsInRecording = Effects.Num();
+	TMap<FString, int32> CountsByPath;
+	for (const FPlayCheckSceneRecordedEffect& Effect : Effects)
+	{
+		if ((FromFrame.IsSet() && Effect.StartFrame < FromFrame.GetValue()) || (ToFrame.IsSet() && Effect.StartFrame > ToFrame.GetValue())
+			|| (!Pattern.IsEmpty() && !Pattern.Matches(Effect.AssetName)))
+		{
+			continue;
+		}
+		++Result.Stats.Matched;
+		++CountsByPath.FindOrAdd(Effect.Asset);
+		if (Result.Effects.Num() < MaxEffects)
+		{
+			Result.Effects.Add(Effect);
+		}
+	}
+	TSet<FString> Paths;
+	CountsByPath.GetKeys(Paths);
+	Result.CountsByAsset = CountsByAsset(CountsByPath, Paths);
+	Result.Stats.Returned = Result.Effects.Num();
+	Result.Stats.bTruncated = Result.Stats.Matched > Result.Stats.Returned;
+	return MakeValue(MoveTemp(Result));
 }
 
 void WriteActorAdded(TArray<uint8>& Bytes, uint64 Frame, uint32 Id, const FString& Name, const FString& Class, const EPlayCheckSceneKind Kind, const FString& ObjectName)
@@ -328,11 +418,17 @@ TValueOrError<FPlayCheckSceneRecordingInfo, FString> ReadFileHeader(FArchive& Ar
 	{
 		return MakeError(FString::Printf(TEXT("Recording format version %u; this build reads %u."), Version, RecordingFormatVersion));
 	}
+	Ar.ArMaxSerializeSize = FMath::Max<int64>(Ar.TotalSize() - Ar.Tell(), 1);
 	Ar << HeaderJson;
 	FPlayCheckSceneRecordingInfo Info;
 	if (Ar.IsError() || !FJsonObjectConverter::JsonObjectStringToUStruct(HeaderJson, &Info))
 	{
 		return MakeError(FString(TEXT("Recording header is truncated or malformed.")));
+	}
+	// Recordings from before effects were recorded have no such option, and no effects.
+	if (!HeaderJson.Contains(TEXT("\"bRecordEffects\""), ESearchCase::CaseSensitive))
+	{
+		Info.Options.bRecordEffects = false;
 	}
 	return MakeValue(MoveTemp(Info));
 }
@@ -455,6 +551,43 @@ TValueOrError<void, FString> FRecordingReader::Feed(const TConstArrayView<uint8>
 			if (OnLogLine)
 			{
 				OnLogLine(Line);
+			}
+			break;
+		}
+		case ERecordType::EffectStarted:
+		{
+			FPlayCheckSceneRecordedEffect Effect;
+			if (!ReadEffectStarted(Ar, Effect) || Ar.Tell() > Record.PayloadEnd)
+			{
+				return MakeError(FString::Printf(TEXT("Malformed EffectStarted record at byte %lld."), Record.Start));
+			}
+			const FPlayCheckSceneRecordedEffect& Started = Effects.Add(static_cast<uint32>(Effect.Id), MoveTemp(Effect));
+			if (OnEffect)
+			{
+				OnEffect(Started, true, static_cast<uint64>(Started.StartFrame));
+			}
+			break;
+		}
+		case ERecordType::EffectEnded:
+		{
+			uint64 Frame = 0;
+			uint32 Id = 0;
+			Ar << Frame << Id;
+			if (Ar.IsError() || Ar.Tell() > Record.PayloadEnd)
+			{
+				return MakeError(FString::Printf(TEXT("Malformed EffectEnded record at byte %lld."), Record.Start));
+			}
+			if (FPlayCheckSceneRecordedEffect* const Effect = Effects.Find(Id))
+			{
+				Effect->EndFrame = static_cast<int64>(Frame);
+				if (OnEffect)
+				{
+					OnEffect(*Effect, false, Frame);
+				}
+				if (bForgetEndedEffects)
+				{
+					Effects.Remove(Id);
+				}
 			}
 			break;
 		}

@@ -13,7 +13,7 @@
 
 class AActor;
 class ULevel;
-namespace UE::PlayCheckScene::Private { struct FRecorderState; }
+namespace UE::PlayCheckScene::Private { struct FRecorderState; struct FFrameHeader; }
 
 /**
  * Records a play world's tracked actors every frame, like video but data: after every world tick, each tracked
@@ -79,6 +79,16 @@ public:
 	PLAYCHECKSCENE_API TValueOrError<FPlayCheckSceneLogs, FString> GetLogs(TOptional<int64> FromFrame, TOptional<int64> ToFrame,
 		const FString& CategoryPattern, const FString& TextPattern, EPlayCheckSceneLogVerbosity Verbosity, int32 MaxLines) const;
 
+	/**
+	 * The effects the current or last recording saw start (with RecordEffects), oldest first, with a count per asset.
+	 * @param FromFrame First engine frame an effect may start on; unset for the start.
+	 * @param ToFrame Last engine frame an effect may start on; unset for the latest.
+	 * @param AssetPattern Only effects whose asset name matches (case-insensitive substring, or /regex/); empty for all.
+	 * @param MaxEffects Most effects to list; when more match, the earliest are kept and counts still cover all. 1..5000.
+	 */
+	PLAYCHECKSCENE_API TValueOrError<FPlayCheckSceneRecordedEffects, FString> GetEffects(TOptional<int64> FromFrame, TOptional<int64> ToFrame,
+		const FString& AssetPattern, int32 MaxEffects) const;
+
 	/** Blocks until the background task has written everything sealed so far. */
 	PLAYCHECKSCENE_API void FlushBackground();
 
@@ -88,6 +98,10 @@ private:
 	void OnActorDestroyed(AActor* Actor);
 	void OnLevelAddedToWorld(ULevel* Level, UWorld* InWorld);
 	void SampleFrame();
+	// Seals the chunk when it is full and stops at MaxMemoryMB; after every write, sampled tick or not.
+	void CheckLimits();
+	// Writes an EffectStarted record for each effect playing that was not at the last check, and EffectEnded for each gone.
+	void SampleEffects(const UWorld& World, uint64 Frame, double WorldSeconds, double ServerWorldSeconds);
 	void Seal();
 	void StopInternal(const FString& Reason);
 	// Writes the log lines queued since the last sample, with the times of the frames they were logged in.
@@ -102,6 +116,10 @@ namespace UE::PlayCheckScene
 	/** Reads a .pcsrec file's frames, with the same parameters as UPlayCheckSceneRecorder::GetFrames. */
 	PLAYCHECKSCENE_API TValueOrError<FPlayCheckSceneFrames, FString> LoadRecordingFrames(const FString& Path, TOptional<int64> FromFrame, TOptional<int64> ToFrame,
 		int32 Every, const FString& NamePattern, int32 MaxFrames);
+
+	/** Reads a .pcsrec file's effects, with the same parameters as UPlayCheckSceneRecorder::GetEffects. */
+	PLAYCHECKSCENE_API TValueOrError<FPlayCheckSceneRecordedEffects, FString> LoadRecordingEffects(const FString& Path, TOptional<int64> FromFrame, TOptional<int64> ToFrame,
+		const FString& AssetPattern, int32 MaxEffects);
 
 	/** Reads a .pcsrec file's log lines, with the same parameters as UPlayCheckSceneRecorder::GetLogs. */
 	PLAYCHECKSCENE_API TValueOrError<FPlayCheckSceneLogs, FString> LoadRecordingLogs(const FString& Path, TOptional<int64> FromFrame, TOptional<int64> ToFrame,

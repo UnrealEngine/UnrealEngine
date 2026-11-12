@@ -31,6 +31,10 @@ class FArchive;
  *                call stack (the last three empty unless a Blueprint exception), int64 lines dropped (0 unless
  *                LinesDropped). Written at the sample after the line was logged, before that sample's Properties and
  *                Frame records.
+ *   EffectStarted uint64 frame, double world seconds, double server world seconds, uint32 id, FString asset name,
+ *                FString asset path, uint8 has owner, FString owner label, FVector3f location. Written at the first
+ *                sample the effect is playing on, before that sample's Properties and Frame records.
+ *   EffectEnded  uint64 frame, uint32 id. Written at the first sample the effect has stopped (or gone) on.
  */
 namespace UE::PlayCheckScene::Private
 {
@@ -39,6 +43,7 @@ namespace UE::PlayCheckScene::Private
 	inline constexpr uint32 RecordingFormatVersion = 2;
 	inline constexpr int32 MaxFramesCeiling = 1000;
 	inline constexpr int32 MaxLogLinesCeiling = 5000;
+	inline constexpr int32 MaxEffectsCeiling = 5000;
 
 	enum class ERecordType : uint8
 	{
@@ -47,6 +52,8 @@ namespace UE::PlayCheckScene::Private
 		Frame = 3,
 		Properties = 4,
 		LogLine = 5,
+		EffectStarted = 6,
+		EffectEnded = 7,
 	};
 
 	/** One property value of one actor, as a Properties record holds it. An unset value means the actor lost it. */
@@ -120,6 +127,28 @@ namespace UE::PlayCheckScene::Private
 	/** Appends a LogLine record and returns the offset it starts at. Null strings are written empty. */
 	int32 WriteLogLine(TArray<uint8>& Bytes, const FLogLineRecord& Line);
 
+	struct FEffectStartedRecord
+	{
+		uint64 Frame = 0;
+		double WorldSeconds = 0.0;
+		double ServerWorldSeconds = 0.0;
+		uint32 Id = 0;
+		FString AssetName;
+		FString Asset;
+		TOptional<FString> Owner;
+		FVector Location = FVector::ZeroVector;
+	};
+
+	void WriteEffectStarted(TArray<uint8>& Bytes, const FEffectStartedRecord& Effect);
+	void WriteEffectEnded(TArray<uint8>& Bytes, uint64 Frame, uint32 Id);
+
+	/**
+	 * The effects that started within a frame range and whose asset name matches AssetPattern (a case-insensitive
+	 * substring or /regex/, empty for any), counted per asset, the first MaxEffects listed. Shared by live recordings and files.
+	 */
+	TValueOrError<FPlayCheckSceneRecordedEffects, FString> SelectEffects(const FPlayCheckSceneRecordingInfo& Info, TConstArrayView<FPlayCheckSceneRecordedEffect> Effects,
+		TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& AssetPattern, int32 MaxEffects);
+
 	/** Reads the LogLine record starting at Offset in Bytes. */
 	TValueOrError<FPlayCheckSceneLogEntry, FString> ReadLogLine(TConstArrayView<uint8> Bytes, int32 Offset);
 
@@ -177,6 +206,10 @@ namespace UE::PlayCheckScene::Private
 		TFunction<void(const FFrameHeader&, const TMap<uint32, FSampleRecord>&)> OnFrame;
 		TFunction<void(const FPlayCheckSceneRecordedActor&, bool bAdded)> OnActorEvent;
 		TFunction<void(const FPlayCheckSceneLogEntry&)> OnLogLine;
+		/** An effect starting (bStarted) or ending, at Frame; an ended one has its EndFrame set. */
+		TFunction<void(const FPlayCheckSceneRecordedEffect&, bool bStarted, uint64 Frame)> OnEffect;
+		/** Drops each effect once OnEffect has had its end, for a reader that runs as long as the recording. */
+		bool bForgetEndedEffects = false;
 
 		/** Starts from a known actor table, for a read that begins at a keyframe. */
 		void SeedActors(const TMap<uint32, FPlayCheckSceneRecordedActor>& InActors) { Actors = InActors; }
@@ -188,8 +221,10 @@ namespace UE::PlayCheckScene::Private
 		bool IsStopped() const { return bStopped; }
 		const TMap<uint32, FPlayCheckSceneRecordedActor>& GetActors() const { return Actors; }
 		const FPropertyState& GetProperties() const { return Properties; }
+		const TMap<uint32, FPlayCheckSceneRecordedEffect>& GetEffects() const { return Effects; }
 
 	private:
+		TMap<uint32, FPlayCheckSceneRecordedEffect> Effects;
 		TMap<uint32, FPlayCheckSceneRecordedActor> Actors;
 		TMap<uint32, FSampleRecord> State;
 		FPropertyState Properties;

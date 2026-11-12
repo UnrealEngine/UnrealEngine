@@ -119,7 +119,7 @@ const FPlayCheckSceneActor* UPlayCheckSceneTestBase::FindActor(const FPlayCheckS
 void UPlayCheckSceneTest_WritesVersionedHeader::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	const FPlayCheckSceneSnapshot Snapshot = Snap(Suite, MakeQuery(TEXT("point:0,0,0"), EPlayCheckSceneDetail::Summary));
-	TEST_ASSERT_EQUAL_INT(TEXT("schemaVersion"), Snapshot.SchemaVersion, 2);
+	TEST_ASSERT_EQUAL_INT(TEXT("schemaVersion"), Snapshot.SchemaVersion, 3);
 	TEST_ASSERT_TRUE(TEXT("detail"), Snapshot.Detail == EPlayCheckSceneDetail::Summary);
 	TEST_ASSERT_EQUAL_STRING(TEXT("world name"), Snapshot.World.Name, Suite->GetTestWorld()->GetName());
 	TEST_ASSERT_TRUE(TEXT("world type"), Snapshot.World.Type == EWorldType::Game);

@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/OutputDeviceNull.h"
+#include "PlayCheckSceneCompare.h"
 #include "PlayCheckSceneParsing.h"
 #include "PlayCheckSceneRecorder.h"
 #include "PlayCheckSceneSnapshot.h"
@@ -20,6 +21,7 @@ namespace
 	// The tag a harness greps for; the full file path follows it.
 	constexpr const TCHAR* SnapshotFileTag = TEXT("[PlayCheckScene] snapshot_file=");
 	constexpr const TCHAR* TraceFileTag = TEXT("[PlayCheckScene] trace_file=");
+	constexpr const TCHAR* CompareFileTag = TEXT("[PlayCheckScene] compare_file=");
 
 	TArray<FString> SplitList(const FString& Value)
 	{
@@ -313,6 +315,74 @@ namespace
 		RunTraceCommand(TEXT("scene.overlap"), TEXT("_overlap"), Args, HandedWorld, &OverlapScene);
 	}
 
+	// Spans worlds, so it takes no world= key: the query's Worlds field picks them (every play world by default).
+	void OnCompareCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneCompareQuery Query;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.compare"), *FPlayCheckSceneCompareQuery::StaticStruct(), &Query, Args, { TEXT("log") }, Extras))
+		{
+			return;
+		}
+		bool bLog = false;
+		if (const FString* const Log = Extras.Find(TEXT("log")); Log != nullptr && !ParseFlag(*Log, bLog))
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.compare: log takes 0, 1, true or false");
+			return;
+		}
+		TValueOrError<FPlayCheckSceneComparison, FString> Result = CompareWorlds(Query);
+		if (Result.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.compare: %ls", *Result.GetError());
+			return;
+		}
+		const FString Text = ToJson(Result.GetValue());
+		// Numbered within the frame, so a second compare in one frame does not replace the first's file.
+		static uint64 LastFrame = 0;
+		static int32 InFrame = 0;
+		InFrame = LastFrame == GFrameCounter ? InFrame + 1 : 0;
+		LastFrame = GFrameCounter;
+		const FString BaseName = InFrame == 0 ? FString::Printf(TEXT("compare_f%llu"), static_cast<uint64>(GFrameCounter))
+			: FString::Printf(TEXT("compare_f%llu_%d"), static_cast<uint64>(GFrameCounter), InFrame + 1);
+		TValueOrError<FString, FString> Path = WriteSceneFile(BaseName, Text);
+		if (Path.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.compare: %ls", *Path.GetError());
+			return;
+		}
+		UE_LOGF(LogPlayCheckScene, Display, "%ls%ls", CompareFileTag, *Path.GetValue());
+		if (bLog)
+		{
+			UE_LOGF(LogPlayCheckScene, Display, "%ls", *Text);
+		}
+	}
+
+	void OnCollectionCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneRecordOptions Unused;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.collection"), *FPlayCheckSceneRecordOptions::StaticStruct(), &Unused, Args, { TEXT("world"), TEXT("collection") }, Extras))
+		{
+			return;
+		}
+		const FString* const Collection = Extras.Find(TEXT("collection"));
+		if (Collection == nullptr)
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.collection: give collection=<asset path>");
+			return;
+		}
+		if (UWorld* const World = FindWorld(TEXT("scene.collection"), Extras, HandedWorld))
+		{
+			TValueOrError<FPlayCheckSceneCollectionValues, FString> Values = ReadMaterialCollection(*World, *Collection);
+			if (Values.HasError())
+			{
+				UE_LOGF(LogPlayCheckScene, Error, "scene.collection: %ls", *Values.GetError());
+				return;
+			}
+			UE_LOGF(LogPlayCheckScene, Display, "scene.collection: %ls", *ToJson(Values.GetValue()));
+		}
+	}
+
 	void OnWorldsCommand(const TArray<FString>& Args, UWorld* HandedWorld)
 	{
 		for (const FPlayCheckSceneWorldInfo& Info : DescribeWorlds())
@@ -373,7 +443,8 @@ namespace
 		TEXT("scene.snapshot [Key=Value ...] [world=<spec>] [log=0|1]\n")
 		TEXT("Write a scene snapshot as JSON under <Project>/Saved/PlayCheck/Scene/ and log its path after '[PlayCheckScene] snapshot_file='. ")
 		TEXT("Keys are FPlayCheckSceneQuery's fields: Detail=Summary|Standard|Full, Subject=player|player:N|camera|point:X,Y,Z[,Yaw]|none|<actor>, ")
-		TEXT("Radius=<cm>, Classes=A,B, Tags=A,B, NamePattern=<substring or /regex/>, IncludeEnvironment=0|1, BearingFromView=0|1, MaxActors=N, Properties=Health,Comp.Value. ")
+		TEXT("Radius=<cm>, Classes=A,B, Tags=A,B, NamePattern=<substring or /regex/>, IncludeEnvironment=0|1, BearingFromView=0|1, MaxActors=N, Properties=Health,Comp.Value,Mesh.Materials[0].Tint, ")
+		TEXT("IncludeEffects=0|1, EffectPattern=<substring or /regex/>. ")
 		TEXT("world takes auto, editor, server, client, pie:N or a world name, and defaults to the world the console runs in. log=1 also logs the JSON."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnSnapshotCommand));
 
@@ -409,6 +480,20 @@ namespace
 		TEXT("NamePattern, IncludeEnvironment, IncludeCenterActor, CheckLineOfSight, SightChannel, MaxActors."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnOverlapCommand));
 
+	FAutoConsoleCommandWithWorldAndArgs CompareCommand(
+		TEXT("scene.compare"),
+		TEXT("scene.compare [Key=Value ...] [log=0|1]\n")
+		TEXT("Compare the same actors across worlds (every play world by default: the PIE server and each client) and write the comparison as JSON under ")
+		TEXT("<Project>/Saved/PlayCheck/Scene/, logging its path after '[PlayCheckScene] compare_file='. Keys are FPlayCheckSceneCompareQuery's fields: ")
+		TEXT("Worlds=server,pie:1, Classes, Tags, NamePattern, IncludeEnvironment, Properties=Mesh.Materials[0].Tint, IncludeEffects=0|1, EffectPattern, ")
+		TEXT("Collections=/Game/MPC_Team, OnlyDifferences=0|1, MaxActors=N."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnCompareCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs CollectionCommand(
+		TEXT("scene.collection"),
+		TEXT("scene.collection collection=<asset path> [world=<spec>] -- log a material parameter collection's values in the world, one JSON line."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnCollectionCommand));
+
 	FAutoConsoleCommandWithWorldAndArgs WorldsCommand(
 		TEXT("scene.worlds"),
 		TEXT("scene.worlds -- log every world the engine has a context for, one JSON line each, with the spec world= takes."),
@@ -419,7 +504,7 @@ namespace
 		TEXT("scene.record.start [Key=Value ...] [world=<spec>]\n")
 		TEXT("Record the tracked actors' location, rotation and velocity every frame to <Project>/Saved/PlayCheck/Scene/Recordings/<Name>.pcsrec ")
 		TEXT("(and a .jsonl beside it with WriteJsonLines=1), written on a background thread. Keys are FPlayCheckSceneRecordOptions' fields: ")
-		TEXT("Name, Subject, Classes, Tags, NamePattern, IncludeEnvironment, Properties, CaptureLogs, LogVerbosity, LogCategories, EveryNFrames, KeyframeEveryNSamples, PositionTolerance, ")
+		TEXT("Name, Subject, Classes, Tags, NamePattern, IncludeEnvironment, Properties, CaptureLogs, LogVerbosity, LogCategories, RecordEffects, EveryNFrames, KeyframeEveryNSamples, PositionTolerance, ")
 		TEXT("RotationTolerance, VelocityTolerance, WriteBinaryFile, WriteJsonLines, MaxMemoryMB. ")
 		TEXT("Stop with scene.record.stop, which logs each path after '[PlayCheckScene] recording_file='."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnRecordStartCommand));

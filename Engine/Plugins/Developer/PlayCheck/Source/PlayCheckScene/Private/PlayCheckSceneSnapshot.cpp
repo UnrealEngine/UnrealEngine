@@ -19,6 +19,7 @@
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PlayCheckSceneEffects.h"
 #include "PlayCheckSceneShared.h"
 
 namespace UE::PlayCheckScene
@@ -583,6 +584,10 @@ TValueOrError<FPlayCheckSceneSnapshot, FString> TakeSnapshot(UWorld& World, cons
 	{
 		// Always set when asked, so a reader can tell "all found" from "not asked".
 		Stats.PropertiesNotFound = Properties.NotFound();
+	}
+	if (Query.bIncludeEffects)
+	{
+		Snapshot.Effects = DescribeEffects(World, FNamePattern(Query.EffectPattern), Subject, Snapshot.Query.MaxActors);
 	}
 	const double DescribedSeconds = FPlatformTime::Seconds();
 

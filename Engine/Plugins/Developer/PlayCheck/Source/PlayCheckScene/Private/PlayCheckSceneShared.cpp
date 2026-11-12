@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayCheckSceneShared.h"
+#include "Algo/AllOf.h"
 #include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/MaterialBillboardComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Debug/DebugDrawComponent.h"
 #include "Engine/Brush.h"
@@ -22,9 +24,17 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerState.h"
+#include "Engine/Texture.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/DefaultValueHelper.h"
 #include "PlayCheckSceneSnapshot.h"
 #include "UObject/Package.h"
+#include "VT/RuntimeVirtualTexture.h"
+#if UE_WITH_IRIS
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#endif
 
 namespace UE::PlayCheckScene::Private
 {
@@ -180,13 +190,15 @@ FPropertyReader::FPropertyReader(const TArray<FString>& InPaths)
 			else
 			{
 				const FString IndexText = Part.Mid(Open + 1, Part.Len() - Open - 2);
-				if (!Part.EndsWith(TEXT("]")) || IndexText.IsEmpty() || !IndexText.IsNumeric() || IndexText.Contains(TEXT(".")) || IndexText.StartsWith(TEXT("-")))
+				// Digits only, and no more than an int32 holds: Atoi would wrap a longer one to a negative index.
+				const bool bDigits = !IndexText.IsEmpty() && IndexText.Len() <= 10 && Algo::AllOf(IndexText, [](const TCHAR Char) { return FChar::IsDigit(Char); });
+				if (!Part.EndsWith(TEXT("]")) || !bDigits || FCString::Atoi64(*IndexText) > MAX_int32)
 				{
 					Steps.Reset();
 					break;
 				}
 				Step.Name = FName(*Part.Left(Open));
-				Step.ArrayIndex = FCString::Atoi(*IndexText);
+				Step.ArrayIndex = static_cast<int32>(FCString::Atoi64(*IndexText));
 			}
 			if (Step.Name.IsNone())
 			{
@@ -225,17 +237,106 @@ const FProperty* FPropertyReader::FindProperty(const UStruct& Struct, const FNam
 	return Properties.Add(Key, FindFProperty<FProperty>(&Struct, Name));
 }
 
+namespace
+{
+	FString MaterialPathText(const UMaterialInterface* const Material)
+	{
+		return Material != nullptr ? Material->GetPathName() : FString(TEXT("None"));
+	}
+
+	// A material parameter's value as the material renders it: the instance's own override, else its parents', else
+	// the material's default. Scalars read as numbers, colours as (R=,G=,B=,A=), double vectors as (X=,Y=,Z=,W=), textures
+	// and runtime virtual textures as their path. Only the material's own (global) parameters: not a layer's or blend's.
+	TOptional<FString> MaterialParameterText(const UMaterialInterface& Material, const FName Name)
+	{
+		const FHashedMaterialParameterInfo Info(Name);
+		float Scalar = 0.0f;
+		if (Material.GetScalarParameterValue(Info, Scalar))
+		{
+			return FString::SanitizeFloat(Scalar);
+		}
+		// Double vectors before colours: Niagara writes a world position as both under one name, and the double one is
+		// the precise one.
+		FVector4d DoubleVector;
+		if (Material.GetDoubleVectorParameterValue(Info, DoubleVector))
+		{
+			return FString::Printf(TEXT("(X=%f,Y=%f,Z=%f,W=%f)"), DoubleVector.X, DoubleVector.Y, DoubleVector.Z, DoubleVector.W);
+		}
+		FLinearColor Color;
+		if (Material.GetVectorParameterValue(Info, Color))
+		{
+			return Color.ToString();
+		}
+		UTexture* Texture = nullptr;
+		if (Material.GetTextureParameterValue(Info, Texture))
+		{
+			return Texture != nullptr ? Texture->GetPathName() : FString(TEXT("None"));
+		}
+		URuntimeVirtualTexture* VirtualTexture = nullptr;
+		if (Material.GetRuntimeVirtualTextureParameterValue(Info, VirtualTexture))
+		{
+			return VirtualTexture != nullptr ? VirtualTexture->GetPathName() : FString(TEXT("None"));
+		}
+		return {};
+	}
+
+	// How many material slots Primitive has. A material billboard keeps its materials in Elements and reports none.
+	int32 MaterialSlotCount(const UPrimitiveComponent& Primitive)
+	{
+		if (const UMaterialBillboardComponent* const Billboard = Cast<UMaterialBillboardComponent>(&Primitive))
+		{
+			return Billboard->Elements.Num();
+		}
+		return Primitive.GetNumMaterials();
+	}
+}
+
 TOptional<FString> FPropertyReader::Read(const AActor& Actor, const int32 Index)
 {
 	const TArray<FSegment>& Steps = Segments[Index];
-	// Walk object and struct properties, and array elements, to the last step.
+	// Walk object and struct properties, and array elements, to the last step. Two steps are not properties: Materials[N]
+	// on a primitive component is the material its slot N renders with, and a name on a material is one of its parameters.
 	const void* Container = &Actor;
 	const UStruct* Struct = Actor.GetClass();
+	const UObject* Object = &Actor;
 	for (int32 Step = 0; Step < Steps.Num(); ++Step)
 	{
+		const bool bLast = Step == Steps.Num() - 1;
+		// On a material, a parameter wins over a property of the same name: UMaterial's own Roughness or Metallic input
+		// would otherwise hide the parameter the material renders with.
+		if (const UMaterialInterface* const Material = Cast<UMaterialInterface>(Object); Material != nullptr && bLast && Steps[Step].ArrayIndex == INDEX_NONE)
+		{
+			if (TOptional<FString> Parameter = MaterialParameterText(*Material, Steps[Step].Name))
+			{
+				Found[Index] = true;
+				return Parameter;
+			}
+		}
 		const FProperty* Property = FindProperty(*Struct, Steps[Step].Name);
 		if (Property == nullptr)
 		{
+			const UPrimitiveComponent* const Primitive = Cast<UPrimitiveComponent>(Object);
+			if (Primitive != nullptr && Steps[Step].Name == TEXT("Materials") && Steps[Step].ArrayIndex != INDEX_NONE)
+			{
+				if (Steps[Step].ArrayIndex < 0 || Steps[Step].ArrayIndex >= MaterialSlotCount(*Primitive))
+				{
+					return {};
+				}
+				const UMaterialInterface* const Material = Primitive->GetMaterial(Steps[Step].ArrayIndex);
+				if (bLast)
+				{
+					Found[Index] = true;
+					return MaterialPathText(Material);
+				}
+				if (Material == nullptr)
+				{
+					return {};
+				}
+				Container = Material;
+				Struct = Material->GetClass();
+				Object = Material;
+				continue;
+			}
 			return {};
 		}
 		const void* Value = Property->ContainerPtrToValuePtr<void>(Container);
@@ -251,7 +352,7 @@ TOptional<FString> FPropertyReader::Read(const AActor& Actor, const int32 Index)
 				Value = Elements.GetRawPtr(ArrayIndex);
 				Property = Array->Inner;
 			}
-			else if (ArrayIndex < Property->ArrayDim)
+			else if (ArrayIndex >= 0 && ArrayIndex < Property->ArrayDim)
 			{
 				// A fixed-size C++ array: elements sit one after another.
 				Value = Property->ContainerPtrToValuePtr<void>(Container, ArrayIndex);
@@ -261,25 +362,27 @@ TOptional<FString> FPropertyReader::Read(const AActor& Actor, const int32 Index)
 				return {};
 			}
 		}
-		if (Step == Steps.Num() - 1)
+		if (bLast)
 		{
 			Found[Index] = true;
 			return PropertyValueText(*Property, Value);
 		}
 		if (const FObjectPropertyBase* const ObjectProperty = CastField<FObjectPropertyBase>(Property))
 		{
-			const UObject* const Object = ObjectProperty->GetObjectPropertyValue(Value);
-			if (Object == nullptr)
+			const UObject* const Next = ObjectProperty->GetObjectPropertyValue(Value);
+			if (Next == nullptr)
 			{
 				return {};
 			}
-			Container = Object;
-			Struct = Object->GetClass();
+			Container = Next;
+			Struct = Next->GetClass();
+			Object = Next;
 		}
 		else if (const FStructProperty* const StructProperty = CastField<FStructProperty>(Property))
 		{
 			Container = Value;
 			Struct = StructProperty->Struct;
+			Object = nullptr;
 		}
 		else
 		{
@@ -407,7 +510,26 @@ const TCHAR* DistanceBand(const double Distance)
 FString NetGuidString(const UWorld& World, const AActor& Actor)
 {
 	const UNetDriver* const Driver = World.GetNetDriver();
-	if (Driver == nullptr || Driver->IsUsingIrisReplication() || !Driver->GuidCache.IsValid())
+	if (Driver == nullptr)
+	{
+		return FString();
+	}
+	if (Driver->IsUsingIrisReplication())
+	{
+#if UE_WITH_IRIS
+		// The server assigns the handle and sends it to every client; its id leaves out which replication system holds it.
+		if (const UEngineReplicationBridge* const Bridge = UE::Net::FReplicationSystemUtil::GetEngineReplicationBridge(&World))
+		{
+			const UE::Net::FNetRefHandle Handle = Bridge->GetReplicatedRefHandle(&Actor);
+			if (Handle.IsValid())
+			{
+				return FString::Printf(TEXT("iris:%llu"), Handle.GetId());
+			}
+		}
+#endif
+		return FString();
+	}
+	if (!Driver->GuidCache.IsValid())
 	{
 		return FString();
 	}

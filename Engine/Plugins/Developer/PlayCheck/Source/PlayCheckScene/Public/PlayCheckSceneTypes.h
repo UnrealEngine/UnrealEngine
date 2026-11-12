@@ -145,10 +145,23 @@ struct FPlayCheckSceneQuery
 
 	/**
 	 * Game properties to report for each listed actor, as text, by name or path: Health, a Blueprint variable such as
-	 * TotalDamage, HealthComponent.Health, Ammo[0]. An actor without a property just leaves it out.
+	 * TotalDamage, HealthComponent.Health, Ammo[0]. Materials[N] on a mesh component is the material its slot N renders
+	 * with, and a name after it is that material's parameter as rendered: Mesh.Materials[0].Paint Tint. An actor without a
+	 * property just leaves it out.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	TArray<FString> Properties;
+
+	/**
+	 * Also list the effects (Niagara and Cascade systems) playing in the world, including the ones spawned at a location
+	 * that belong to no actor, with a count per effect asset.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bIncludeEffects = false;
+
+	/** Only effects whose asset name matches: a case-insensitive substring, or a regular expression between slashes. Empty for any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString EffectPattern;
 };
 
 /** What a scene recording tracks and how it is written. Every field has a usable default. */
@@ -204,6 +217,13 @@ struct FPlayCheckSceneRecordOptions
 	/** Only record log lines whose category matches: a case-insensitive substring, or a regular expression between slashes (/^LogNet/). Empty for all. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	FString LogCategories;
+
+	/**
+	 * Also record each effect (Niagara or Cascade system) that starts or stops playing, with its asset, place and owner,
+	 * for GetRecordedEffects: how many of each a shot or explosion played in this world, even ones that last one frame.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bRecordEffects = true;
 
 	/** Sample every Nth world tick; 1 for every frame. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
@@ -386,7 +406,10 @@ struct FPlayCheckSceneNetInfo
 {
 	GENERATED_BODY()
 
-	/** The actor's NetGUID: the same actor has the same one on the server and every client. Empty when it has none. */
+	/**
+	 * The actor's network id: the same actor has the same one on the server and every client. Its NetGUID, or under Iris
+	 * replication iris:<handle id>. Empty when it has none (not replicated, or not replicated yet).
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString NetGuid;
 
@@ -655,15 +678,73 @@ struct FPlayCheckSceneStats
 	FPlayCheckSceneTiming Timing;
 };
 
+/** An effect (a Niagara or Cascade system) playing in a world. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneEffect
+{
+	GENERATED_BODY()
+
+	/** The effect asset's name, such as NS_Rocket_Impact: what counts are keyed by. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString AssetName;
+
+	/** The effect asset's path. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Asset;
+
+	/** The component's object name. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Component;
+
+	/** The label of the actor it is attached to or belongs to; unset for an effect spawned at a location, which belongs to no actor. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<FString> Owner;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FVector Location = FVector::ZeroVector;
+
+	/** From the subject, when there is one. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<int32> Distance;
+
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<int32> Bearing;
+
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<EPlayCheckSceneDirection> Direction;
+};
+
+/** The effects playing in a world at one frame. A dedicated server plays none: the engine spawns effects only where something renders. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneEffects
+{
+	GENERATED_BODY()
+
+	/** Every playing effect that matches EffectPattern, not only the listed ones. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Playing = 0;
+
+	/** Playing effects per asset name. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, int32> CountsByAsset;
+
+	/** Nearest first, or by asset name when there is no subject; at most MaxActors. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneEffect> List;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bTruncated = false;
+};
+
 /** The state of a world at one frame, relative to a subject. */
 USTRUCT(BlueprintType)
 struct FPlayCheckSceneSnapshot
 {
 	GENERATED_BODY()
 
-	/** Bumped on any change a reader would notice. 2: Id moved from Standard to every actor. */
+	/** Bumped on any change a reader would notice. 2: Id moved from Standard to every actor. 3: Effects, and NetGuid under Iris. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
-	int32 SchemaVersion = 2;
+	int32 SchemaVersion = 3;
 
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	EPlayCheckSceneDetail Detail = EPlayCheckSceneDetail::Summary;
@@ -687,6 +768,10 @@ struct FPlayCheckSceneSnapshot
 	/** Nearest bounds first, or by name when there is no subject. */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TArray<FPlayCheckSceneActor> Actors;
+
+	/** Set with IncludeEffects. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<FPlayCheckSceneEffects> Effects;
 
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FPlayCheckSceneStats Stats;
@@ -794,6 +879,10 @@ struct FPlayCheckSceneRecordingStatus
 	/** Log lines dropped because more arrived between two samples than the recorder holds (100000). */
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int64 LogLinesDropped = 0;
+
+	/** Effects that started playing while recording (with RecordEffects). */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 EffectsStarted = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
 	TOptional<FPlayCheckSceneRecordingFiles> Files;
@@ -1144,4 +1233,382 @@ struct FPlayCheckSceneLogEvent
 
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FPlayCheckSceneLogEntry Log;
+};
+
+/** An effect a recording saw play. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneRecordedEffect
+{
+	GENERATED_BODY()
+
+	/** The recording's id for this play of the effect: a pooled component played again gets a new one. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Id = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString AssetName;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Asset;
+
+	/** The label of the actor it belonged to when it started; unset for one spawned at a location. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<FString> Owner;
+
+	/** Where it was when it started. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FVector Location = FVector::ZeroVector;
+
+	/** The first recorded frame it was playing on: the counter PlayCheck capture manifests' engine_frame uses. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 StartFrame = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 StartWorldTimeMs = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 StartServerWorldTimeMs = 0;
+
+	/** The first recorded frame it had stopped on; unset while it still played when the recording ended. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<int64> EndFrame;
+};
+
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneRecordedEffectsStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 EffectsInRecording = 0;
+
+	/** Effects that started in the frame range and match AssetPattern. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Matched = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Returned = 0;
+
+	/** True when more matched than MaxEffects; the earliest are kept, and CountsByAsset still counts every match. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bTruncated = false;
+};
+
+/** The effects a recording saw start, oldest first. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneRecordedEffects
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneRecordingInfo Recording;
+
+	/** How many of each asset started in the range: the number of explosions a shot played in this world, say. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, int32> CountsByAsset;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneRecordedEffect> Effects;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneRecordedEffectsStats Stats;
+};
+
+/** An effect in a recording's JSON Lines file: {"event":"effectStarted"|"effectEnded","frame":N,"effect":{...}}. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneEffectEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Event;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 Frame = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneRecordedEffect Effect;
+};
+
+/** One parameter of a material parameter collection in one world. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCollectionParameter
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Name;
+
+	/** Scalar or Vector. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Type;
+
+	/** The value this world renders with: a number, or (R=,G=,B=,A=). */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Value;
+
+	/** The collection asset's default. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Default;
+
+	/** True when something in this world set it away from the default. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bChanged = false;
+};
+
+/** A material parameter collection's values in one world. Each world (host and every client) keeps its own. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCollectionValues
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Collection;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneWorldInfo World;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneTime Time;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneCollectionParameter> Parameters;
+};
+
+/** What CompareWorlds compares. Every field has a usable default. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareQuery
+{
+	GENERATED_BODY()
+
+	/** The worlds to compare, as World arguments take them (server, client, pie:N, a name). Empty for every play world: the PIE server and each client, or the -game world. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FString> Worlds;
+
+	/** Only actors of one of these classes or their subclasses. Empty for any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<TSubclassOf<AActor>> Classes;
+
+	/** Only actors carrying at least one of these tags. Empty for any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FName> Tags;
+
+	/** Only actors whose label or name matches: a case-insensitive substring, or a regular expression between slashes. Empty for any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString NamePattern;
+
+	/** Also compare lights, volumes and other non-gameplay actors. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bIncludeEnvironment = false;
+
+	/** Properties to compare on each actor, as for snapshots, material parameters included: Mesh.Materials[0].Paint Tint. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FString> Properties;
+
+	/** Also count the effects playing in each world, per asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bIncludeEffects = true;
+
+	/** Only effects whose asset name matches: a case-insensitive substring, or a regular expression between slashes. Empty for any. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString EffectPattern;
+
+	/** Material parameter collections to compare, by asset path (/Game/UI/MPC_TeamColours). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FString> Collections;
+
+	/** List only actors that differ (missing from a world, or a property differs); counts still cover every actor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bOnlyDifferences = false;
+
+	/** Most actors to list, differing first; at most 1000. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 MaxActors = 100;
+};
+
+/** One actor as one world has it. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareEntry
+{
+	GENERATED_BODY()
+
+	/** The world, as its Spec. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString World;
+
+	/** The actor's label in this world: names differ between worlds. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Name;
+
+	/** The object name, when it differs from the label. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Id;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TEnumAsByte<ENetRole> Role = ROLE_None;
+
+	/** The query's Properties this actor has in this world, path to value as text. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<TMap<FString, FString>> Properties;
+};
+
+/** One actor across worlds. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareActor
+{
+	GENERATED_BODY()
+
+	/**
+	 * What ties its copies together: net:<network id> for a replicated actor, level:<path> for one placed in the level,
+	 * local:<world>/<name> for one only its own world has (spawned locally and not replicated, so no other world can).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Key;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Class;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	EPlayCheckSceneKind Kind = EPlayCheckSceneKind::Actor;
+
+	/** One entry per world that has it, in the order of the comparison's Worlds. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneCompareEntry> Entries;
+
+	/** The worlds that don't have it, as Specs. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FString> MissingFrom;
+
+	/** Properties whose value differs between the worlds that have it, or that only some of them have. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FString> DifferingProperties;
+
+	/** Missing from a world, or a property differs. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bDiffers = false;
+};
+
+/** What one world has, counted. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareWorldCounts
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString World;
+
+	/** Matched actors in this world. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Actors = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, int32> ByClass;
+
+	/** Set with IncludeEffects: playing effects per asset name. A dedicated server always has none. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<TMap<FString, int32>> EffectsByAsset;
+};
+
+/** One collection parameter across worlds. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareCollectionParameter
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Collection;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Parameter;
+
+	/** Scalar or Vector: a collection can have one of each with the same name. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString Type;
+
+	/** World Spec to value. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, FString> Values;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bDiffers = false;
+};
+
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneCompareStats
+{
+	GENERATED_BODY()
+
+	/** Distinct actors over every world. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Actors = 0;
+
+	/** Actors every compared world has, with the same values. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Same = 0;
+
+	/** Actors missing from at least one world. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 MissingSomewhere = 0;
+
+	/** Actors with a property that differs between the worlds that have them. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 ValuesDiffer = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 Returned = 0;
+
+	/** True when MaxActors cut the list. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bTruncated = false;
+
+	/** Requested Properties that no actor in any world has. Set, perhaps empty, whenever Properties were asked for. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<TArray<FString>> PropertiesNotFound;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int32 TotalUs = 0;
+};
+
+/** The same actors, effects and collection values across several worlds (the host and each client), with what differs. */
+USTRUCT(BlueprintType)
+struct FPlayCheckSceneComparison
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneWorldInfo> Worlds;
+
+	/** When it was read: one frame, since every PIE world ticks in the same process. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneTime Time;
+
+	/** The query as applied. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneCompareQuery Query;
+
+	/** Differing first (missing somewhere, then values), then by class and name. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneCompareActor> Actors;
+
+	/** Per world, in the order of Worlds. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FPlayCheckSceneCompareWorldCounts> Counts;
+
+	/** Classes whose actor count differs between worlds. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<FString> ClassCountsDiffer;
+
+	/** Set with IncludeEffects: effect assets whose playing count differs between the worlds that render (dedicated servers are left out). */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<TArray<FString>> EffectCountsDiffer;
+
+	/** Set with Collections: every parameter of every collection, per world. */
+	UPROPERTY(VisibleAnywhere, Category = "PlayCheck")
+	TOptional<TArray<FPlayCheckSceneCompareCollectionParameter>> Collections;
+
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSceneCompareStats Stats;
 };

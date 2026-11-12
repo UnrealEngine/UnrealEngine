@@ -30,5 +30,8 @@ public class PlayCheckScene : ModuleRules
 				"PhysicsCore",
 			}
 		);
+
+		// An actor's Iris handle: the id the server and every client share, so CompareWorlds can match one actor across worlds.
+		SetupIrisSupport(Target);
 	}
 }

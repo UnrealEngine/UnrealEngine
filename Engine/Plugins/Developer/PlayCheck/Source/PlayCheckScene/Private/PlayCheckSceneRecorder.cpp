@@ -2,6 +2,8 @@
 
 #include "PlayCheckSceneRecorder.h"
 #include "Algo/StableSort.h"
+#include "FXSystemAsset.h"
+#include "FXSystemComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -13,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "PlayCheckSceneEffects.h"
 #include "PlayCheckSceneLogCapture.h"
 #include "PlayCheckSceneRecording.h"
 #include "PlayCheckSceneSnapshot.h"
@@ -194,6 +197,18 @@ namespace UE::PlayCheckScene::Private
 		double LastSampleWorldSeconds = 0.0;
 		double LastSampleServerWorldSeconds = 0.0;
 		TArray<FPropertyRecord> PropertyScratch;
+		// With RecordEffects, checked every tick: every effect seen to start, and the ones playing at the last check by
+		// component, each with its index in Effects and the asset it plays. A pooled component that stops and plays again,
+		// or switches asset, is a new entry. EffectBytes is what Effects holds, which counts towards MaxMemoryMB.
+		struct FPlayingEffect
+		{
+			int32 Index = INDEX_NONE;
+			FObjectKey Asset;
+		};
+		TArray<FPlayCheckSceneRecordedEffect> Effects;
+		TMap<FObjectKey, FPlayingEffect> PlayingEffects;
+		TSet<FObjectKey> EffectScratch;
+		int64 EffectBytes = 0;
 		TArray<FTrackedActor> Tracked;
 		TSet<FObjectKey> Seen;
 		TArray<TWeakObjectPtr<AActor>> PendingSpawns;
@@ -323,6 +338,15 @@ namespace UE::PlayCheckScene::Private
 				{
 					FPlayCheckSceneLogEvent Event;
 					Event.Log = Line;
+					Raw->WriteLine(ToJson(Event));
+				};
+				Background->Reader.bForgetEndedEffects = true;
+				Background->Reader.OnEffect = [Raw](const FPlayCheckSceneRecordedEffect& Effect, const bool bStarted, const uint64 Frame)
+				{
+					FPlayCheckSceneEffectEvent Event;
+					Event.Event = bStarted ? TEXT("effectStarted") : TEXT("effectEnded");
+					Event.Frame = static_cast<int64>(Frame);
+					Event.Effect = Effect;
 					Raw->WriteLine(ToJson(Event));
 				};
 				Background->Reader.OnFrame = [Raw, PropertyNames = Info.Options.Properties](const FFrameHeader& Header, const TMap<uint32, FSampleRecord>& Samples)
@@ -511,6 +535,17 @@ void UPlayCheckSceneRecorder::SampleFrame()
 	FRecorderState& S = *State;
 	if (S.TicksSeen++ % S.Options.EveryNFrames != 0)
 	{
+		// Effects are checked on every tick, sampled or not: a one-shot can start and finish between two samples.
+		if (S.Options.bRecordEffects)
+		{
+			if (const UWorld* const World = S.World.Get())
+			{
+				const AGameStateBase* const GameState = World->GetGameState();
+				const double WorldSeconds = World->GetTimeSeconds();
+				SampleEffects(*World, GFrameCounter, WorldSeconds, GameState != nullptr ? GameState->GetServerWorldTimeSeconds() : WorldSeconds);
+				CheckLimits();
+			}
+		}
 		return;
 	}
 	const double StartSeconds = FPlatformTime::Seconds();
@@ -611,6 +646,10 @@ void UPlayCheckSceneRecorder::SampleFrame()
 	// Lines logged since the last sample go first, with this frame's times or, if they were logged in the last
 	// sampled frame after it was sampled, with that frame's.
 	WriteQueuedLogLines(Header.WorldSeconds, Header.ServerWorldSeconds);
+	if (S.Options.bRecordEffects)
+	{
+		SampleEffects(*World, Header.Frame, Header.WorldSeconds, Header.ServerWorldSeconds);
+	}
 	// The frame's records start with its property values, so the index points there.
 	const int32 FrameRecordsStart = S.Current.Num();
 	if (!S.PropertyScratch.IsEmpty())
@@ -627,14 +666,83 @@ void UPlayCheckSceneRecorder::SampleFrame()
 	S.SampleSecondsLast = FPlatformTime::Seconds() - StartSeconds;
 	S.SampleSecondsTotal += S.SampleSecondsLast;
 	S.SampleSecondsMax = FMath::Max(S.SampleSecondsMax, S.SampleSecondsLast);
+	CheckLimits();
+}
 
+void UPlayCheckSceneRecorder::CheckLimits()
+{
+	FRecorderState& S = *State;
 	if (S.Current.Num() >= ChunkBytes)
 	{
 		Seal();
 	}
-	if (S.SealedBytes + S.Current.Num() > static_cast<int64>(S.Options.MaxMemoryMB) * 1024 * 1024)
+	if (S.SealedBytes + S.Current.Num() + S.EffectBytes > static_cast<int64>(S.Options.MaxMemoryMB) * 1024 * 1024)
 	{
 		StopInternal(FString::Printf(TEXT("it reached MaxMemoryMB (%d)"), S.Options.MaxMemoryMB));
+	}
+}
+
+void UPlayCheckSceneRecorder::SampleEffects(const UWorld& World, const uint64 Frame, const double WorldSeconds, const double ServerWorldSeconds)
+{
+	FRecorderState& S = *State;
+	const auto End = [&S, Frame](const FRecorderState::FPlayingEffect& Playing)
+	{
+		FPlayCheckSceneRecordedEffect& Ended = S.Effects[Playing.Index];
+		Ended.EndFrame = static_cast<int64>(Frame);
+		WriteEffectEnded(S.Current, Frame, static_cast<uint32>(Ended.Id));
+	};
+	S.EffectScratch.Reset();
+	ForEachPlayingEffect(World, [&](const UFXSystemComponent& Effect)
+	{
+		const FObjectKey Key(&Effect);
+		const FObjectKey Asset(Effect.GetFXSystemAsset());
+		S.EffectScratch.Add(Key);
+		if (const FRecorderState::FPlayingEffect* const Playing = S.PlayingEffects.Find(Key))
+		{
+			if (Playing->Asset == Asset)
+			{
+				return;
+			}
+			// Given another asset while playing, which restarts it: that play ends and a new one starts.
+			End(*Playing);
+			S.PlayingEffects.Remove(Key);
+		}
+		FPlayCheckSceneRecordedEffect& Started = S.Effects.AddDefaulted_GetRef();
+		Started.Id = S.Effects.Num();
+		Started.AssetName = EffectAssetName(Effect);
+		Started.Asset = EffectAssetPath(Effect);
+		if (const AActor* const Owner = EffectOwner(Effect))
+		{
+			Started.Owner = Owner->GetActorNameOrLabel();
+		}
+		// Rounded before it is written, so the file reads back the same whole centimetres.
+		Started.Location = Whole(Effect.GetComponentLocation());
+		Started.StartFrame = static_cast<int64>(Frame);
+		Started.StartWorldTimeMs = FMath::RoundToInt64(WorldSeconds * 1000.0);
+		Started.StartServerWorldTimeMs = FMath::RoundToInt64(ServerWorldSeconds * 1000.0);
+		S.PlayingEffects.Add(Key, { S.Effects.Num() - 1, Asset });
+		S.EffectBytes += sizeof(FPlayCheckSceneRecordedEffect)
+			+ (Started.AssetName.Len() + Started.Asset.Len() + Started.Owner.Get(FString()).Len() + 3) * static_cast<int64>(sizeof(TCHAR));
+
+		FEffectStartedRecord Record;
+		Record.Frame = Frame;
+		Record.WorldSeconds = WorldSeconds;
+		Record.ServerWorldSeconds = ServerWorldSeconds;
+		Record.Id = static_cast<uint32>(Started.Id);
+		Record.AssetName = Started.AssetName;
+		Record.Asset = Started.Asset;
+		Record.Owner = Started.Owner;
+		Record.Location = Started.Location;
+		WriteEffectStarted(S.Current, Record);
+	});
+	// Stopped, returned to its pool or destroyed since the last check.
+	for (auto It = S.PlayingEffects.CreateIterator(); It; ++It)
+	{
+		if (!S.EffectScratch.Contains(It.Key()))
+		{
+			End(It.Value());
+			It.RemoveCurrent();
+		}
 	}
 }
 
@@ -739,13 +847,14 @@ FPlayCheckSceneRecordingStatus UPlayCheckSceneRecorder::GetStatus() const
 	Status.ActorsAdded = S.Actors.Num();
 	Status.ActorsRemoved = S.ActorsRemoved;
 	Status.SamplesWritten = S.SamplesWritten;
-	Status.Bytes = S.SealedBytes + S.Current.Num();
+	Status.Bytes = S.SealedBytes + S.Current.Num() + S.EffectBytes;
 	Status.BytesPerFrame = S.Index.IsEmpty() ? 0 : static_cast<int32>(Status.Bytes / S.Index.Num());
 	Status.SampleUsAverage = S.Index.IsEmpty() ? 0 : FMath::RoundToInt32(S.SampleSecondsTotal * 1.0e6 / S.Index.Num());
 	Status.SampleUsMax = FMath::RoundToInt32(S.SampleSecondsMax * 1.0e6);
 	Status.SampleUsLast = FMath::RoundToInt32(S.SampleSecondsLast * 1.0e6);
 	Status.LogLines = S.LogIndex.Num();
 	Status.LogLinesDropped = S.LogLinesDropped;
+	Status.EffectsStarted = S.Effects.Num();
 	if (S.PropertyReader.IsSet() && S.PropertyReader->Num() > 0 && !S.Index.IsEmpty())
 	{
 		// Always set once there is something to judge by, so a reader can tell "all found" from "not asked".
@@ -781,6 +890,20 @@ TValueOrError<FPlayCheckSceneFrames, FString> UPlayCheckSceneRecorder::GetFrames
 	return ReadFrames(State->Info, Chunks, State->Index, State->Actors, FromFrame, ToFrame, Every, NamePattern, MaxFrames);
 }
 
+TValueOrError<FPlayCheckSceneRecordedEffects, FString> UPlayCheckSceneRecorder::GetEffects(const TOptional<int64> FromFrame, const TOptional<int64> ToFrame,
+	const FString& AssetPattern, const int32 MaxEffects) const
+{
+	if (!State.IsValid())
+	{
+		return MakeError(FString(TEXT("Nothing has been recorded in this world; start a recording first.")));
+	}
+	if (!State->Options.bRecordEffects)
+	{
+		return MakeError(FString(TEXT("This recording was started with RecordEffects off.")));
+	}
+	return SelectEffects(State->Info, State->Effects, FromFrame, ToFrame, AssetPattern, MaxEffects);
+}
+
 void UPlayCheckSceneRecorder::WriteQueuedLogLines(const double CurrentWorldSeconds, const double CurrentServerWorldSeconds)
 {
 	FRecorderState& S = *State;
@@ -796,7 +919,7 @@ void UPlayCheckSceneRecorder::WriteQueuedLogLines(const double CurrentWorldSecon
 	int64 OverMemory = 0;
 	for (const FCapturedLogLineRef& Line : Lines)
 	{
-		if (S.SealedBytes + S.Current.Num() > MemoryLimit)
+		if (S.SealedBytes + S.Current.Num() + S.EffectBytes > MemoryLimit)
 		{
 			OverMemory = Lines.Num() - (&Line - Lines.GetData());
 			break;
@@ -1021,4 +1144,31 @@ TValueOrError<FPlayCheckSceneFrames, FString> UE::PlayCheckScene::LoadRecordingF
 		return MakeError(Indexed.StealError());
 	}
 	return ReadFrames(Info.GetValue(), MakeArrayView(&Records, 1), Index, Actors, FromFrame, ToFrame, Every, NamePattern, MaxFrames);
+}
+
+TValueOrError<FPlayCheckSceneRecordedEffects, FString> UE::PlayCheckScene::LoadRecordingEffects(const FString& Path, const TOptional<int64> FromFrame, const TOptional<int64> ToFrame,
+	const FString& AssetPattern, const int32 MaxEffects)
+{
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *Path))
+	{
+		return MakeError(FString::Printf(TEXT("Could not read '%s'."), *Path));
+	}
+	FMemoryReader Ar(Bytes, /*bIsPersistent=*/true);
+	TValueOrError<FPlayCheckSceneRecordingInfo, FString> Info = ReadFileHeader(Ar);
+	if (Info.HasError())
+	{
+		return MakeError(FString::Printf(TEXT("%s: %s"), *Path, *Info.GetError()));
+	}
+	FRecordingReader Reader;
+	TValueOrError<void, FString> Fed = Reader.Feed(TConstArrayView<uint8>(Bytes.GetData() + Ar.Tell(), Bytes.Num() - Ar.Tell()));
+	if (Fed.HasError())
+	{
+		return MakeError(FString::Printf(TEXT("%s: %s"), *Path, *Fed.GetError()));
+	}
+	// Ids are handed out in the order effects start, so sorting by id puts them oldest first.
+	TArray<FPlayCheckSceneRecordedEffect> Effects;
+	Reader.GetEffects().GenerateValueArray(Effects);
+	Effects.Sort([](const FPlayCheckSceneRecordedEffect& A, const FPlayCheckSceneRecordedEffect& B) { return A.Id < B.Id; });
+	return SelectEffects(Info.GetValue(), Effects, FromFrame, ToFrame, AssetPattern, MaxEffects);
 }
