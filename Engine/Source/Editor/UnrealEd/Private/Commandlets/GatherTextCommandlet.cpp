@@ -7,6 +7,7 @@
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
+#include "LocInfoFile.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
@@ -25,9 +26,6 @@ namespace GatherTextCommandlet
 {
 	static constexpr int32 LocalizationLogIdentifier = 304;
 
-	static bool bForceLegacyScheduler = false;
-	static FAutoConsoleVariableRef CVarForceLegacyScheduler(TEXT("Localization.ForceGatherTextLegacyScheduler"), bForceLegacyScheduler, TEXT("True to force the GatherText commandlet to use the legacy scheduler for its tasks, or false to use the new scheduler"));
-
 	static bool bAllowParallelTasks = true;
 	static FAutoConsoleVariableRef CVarAllowParallelTasks(TEXT("Localization.AllowParallelGatherTextTasks"), bAllowParallelTasks, TEXT("True to allow the GatherText commandlet to run tasks in parallel, or false to force everything to run in sequence"));
 }
@@ -43,7 +41,7 @@ UGatherTextCommandlet::UGatherTextCommandlet(const FObjectInitializer& ObjectIni
 const FString UGatherTextCommandlet::UsageText
 	(
 	TEXT("GatherTextCommandlet usage...\r\n")
-	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-Preview -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision>]\r\n")
+	TEXT("    <GameName> GatherTextCommandlet -Config=<path to config ini file> [-Preview -EnableSCC -DisableSCCSubmit -GatherType=<All | Source | Asset | Metadata> -WorkspaceRevision=<revision> -IncrementalGather]\r\n")
 	TEXT("    \r\n")
 	TEXT("    <path to config ini file> Full path to the .ini config file that defines what gather steps the commandlet will run.\r\n")
 	TEXT("    Preview\t Runs the commandlet and its child commandlets in preview. Some commandlets will not be executed in preview mode. Use this to dump all generated warnings without writing any files. Using this switch implies -DisableSCCSubmit\r\n")
@@ -52,6 +50,7 @@ const FString UGatherTextCommandlet::UsageText
 	TEXT("    GatherType\t Only performs a gather on the specified type of file (currently only works in preview mode). Source only runs commandlets that gather source files. Asset only runs commandlets that gather asset files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.")
 	TEXT("Metadata only runs commandlets that gather metadata files. All runs commandlets that gather both source and asset files. Leaving this param out implies a gather type of All.\r\n")
 	TEXT("    WorkspaceRevision\t The revision control revision that the whole workspace is synced to (eg, a Perforce changelist number). Only pass it when it's known for sure. The steps that record a gather revision next to their manifest record this one; leaving this param out makes them clear the one they recorded, as their manifest no longer matches it.\r\n")
+	TEXT("    IncrementalGather\t Gathers again only the files that changed since each target's gather revision, and keeps the rest of its manifest. A target is gathered in full when that isn't possible (eg, its gather revision or the workspace revision is unknown). Needs -WorkspaceRevision and revision control.\r\n")
 	);
 
 
@@ -131,9 +130,6 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 		return -1;
 	}
 
-	bLegacyScheduler = GatherTextCommandlet::bForceLegacyScheduler || Switches.Contains(TEXT("LegacyScheduler"));
-	UE_LOGF(LogGatherTextCommandlet, Display, "LegacyScheduler: %ls", bLegacyScheduler ? TEXT("Yes") : TEXT("No"));
-
 	bRunningInPreview = Switches.Contains(UGatherTextCommandletBase::PreviewSwitch);
 	if (bRunningInPreview)
 	{
@@ -175,8 +171,8 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 	// queried from revision control: a workspace can have files synced at different revisions (eg, UAT Localize syncs the localization data
 	// to head), so the newest synced revision can be newer than the gathered files
 	{
-		const FString* WorkspaceRevision = ParamVals.Find(UGatherTextCommandletBase::WorkspaceRevisionParam);
-		if (WorkspaceRevision && !WorkspaceRevision->IsEmpty())
+		WorkspaceRevision = ParamVals.FindRef(UGatherTextCommandletBase::WorkspaceRevisionParam);
+		if (!WorkspaceRevision.IsEmpty())
 		{
 			UE_LOGFMT(LogGatherTextCommandlet, Display, "Gathering at workspace revision {revision}.",
 				("revision", *WorkspaceRevision),
@@ -190,6 +186,29 @@ int32 UGatherTextCommandlet::Execute(const FString& Params, const TSharedPtr<con
 				("id", GatherTextCommandlet::LocalizationLogIdentifier)
 			);
 		}
+	}
+
+	// An incremental gather lists the files that changed since each target's gather revision, so it needs revision control (-EnableSCC, which
+	// preview runs don't use)
+	// Note: It only sees the changes submitted between the gather revision and the workspace revision, so the workspace must be synced to the
+	// workspace revision, without local changes (eg, on a build machine): a local change has no revision to record as the gather revision
+	bIncrementalGather = Switches.Contains(UGatherTextCommandletBase::IncrementalGatherSwitch);
+	if (bIncrementalGather)
+	{
+		if (!CommandletSourceControlInfo)
+		{
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "An incremental gather (-{incrementalGatherSwitch}) needs revision control (-{enableSourceControlSwitch}), which isn't used in preview (-{previewSwitch}).",
+				("incrementalGatherSwitch", UGatherTextCommandletBase::IncrementalGatherSwitch),
+				("enableSourceControlSwitch", UGatherTextCommandletBase::EnableSourceControlSwitch),
+				("previewSwitch", UGatherTextCommandletBase::PreviewSwitch),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+
+		UE_LOGFMT(LogGatherTextCommandlet, Display, "Running an incremental gather.",
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
 	}
 
 	double AllCommandletExecutionStartTime = FPlatformTime::Seconds();
@@ -447,6 +466,9 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 	// Schedule each step defined in the config file.
 	EGatherTextCommandletPhase PreviousTaskPhase = EGatherTextCommandletPhase::FirstPhase;
 	bool bPreviousTaskWasParallel = false;
+	FString IncompatibleStepName;
+	TArray<UGatherTextCommandletBase*> IncrementalGatherCommandlets;
+	int32 NumAssetGatherSteps = 0;
 	for (const FString& StepName : StepNames)
 	{
 		FString CommandletClassName = GConfig->GetStr( *StepName, TEXT("CommandletClass"), GatherTextConfigPath ) + TEXT("Commandlet");
@@ -478,58 +500,70 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 		FString GeneratedCmdLine = FString::Printf(TEXT("-Config=\"%s\" -Section=%s"), *GatherTextConfigPath, *StepName);
 		GeneratedCmdLine += GeneratedParamsAndSwitches;
 
-		bool bParallelTask = false;
-		EGatherTextCommandletPhase TaskPhase = PreviousTaskPhase;
-		if (!bLegacyScheduler)
+		const bool bParallelTask = Commandlet->CanParallelize();
+
+		// Which phase should this commandlet run it?
+		if (!Commandlet->ConfigurePhase(GeneratedCmdLine))
 		{
-			bParallelTask = Commandlet->CanParallelize();
-
-			// Which phase should this commandlet run it?
-			if (!Commandlet->ConfigurePhase(GeneratedCmdLine))
-			{
-				UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} failed to configure a valid phase.",
-					("commandletName", CommandletClassName),
-					("section", StepName),
-					("id", GatherTextCommandlet::LocalizationLogIdentifier)
-				);
-				return false;
-			}
-
-			TaskPhase = Commandlet->GetPhase();
-			if (TaskPhase == EGatherTextCommandletPhase::NumPhases)
-			{
-				TaskPhase = EGatherTextCommandletPhase::Undefined;
-				UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} returned an invalid phase. It will be set to Undefined.",
-					("commandletName", CommandletClassName),
-					("section", StepName),
-					("id", GatherTextCommandlet::LocalizationLogIdentifier)
-				);
-			}
-			if (TaskPhase == EGatherTextCommandletPhase::Undefined)
-			{
-				TaskPhase = PreviousTaskPhase;
-				if (bPreviousTaskWasParallel && !bParallelTask)
-				{
-					// If the previous task was parallel and this is sequential, then we actually want to place this in the next phase to 
-					// ensure it runs after the previous task (as sequential tasks run before parallel tasks within the same phase)
-					if (int32 PhaseIndex = (int32)TaskPhase;
-						PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases - 1)
-					{
-						TaskPhase = (EGatherTextCommandletPhase)(PhaseIndex + 1);
-					}
-				}
-				UE_LOGFMT(LogGatherTextCommandlet, Warning, "The commandlet name {commandletName} in section {section} is using an Undefined phase and has been placed in the {phase} phase. You should upgrade your commandlet to use a specific phase to ensure it gets sequenced correctly!",
-					("commandletName", CommandletClassName),
-					("section", StepName),
-					("phase", LexToString(TaskPhase)),
-					("id", GatherTextCommandlet::LocalizationLogIdentifier)
-				);
-			}
-
-			bPreviousTaskWasParallel = bParallelTask;
-			PreviousTaskPhase = TaskPhase;
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} failed to configure a valid phase.",
+				("commandletName", CommandletClassName),
+				("section", StepName),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+			return false;
 		}
+
+		EGatherTextCommandletPhase TaskPhase = Commandlet->GetPhase();
+		if (TaskPhase == EGatherTextCommandletPhase::NumPhases)
+		{
+			TaskPhase = EGatherTextCommandletPhase::Undefined;
+			UE_LOGFMT(LogGatherTextCommandlet, Error, "The commandlet name {commandletName} in section {section} returned an invalid phase. It will be set to Undefined.",
+				("commandletName", CommandletClassName),
+				("section", StepName),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+		}
+		if (TaskPhase == EGatherTextCommandletPhase::Undefined)
+		{
+			TaskPhase = PreviousTaskPhase;
+			if (bPreviousTaskWasParallel && !bParallelTask)
+			{
+				// If the previous task was parallel and this is sequential, then we actually want to place this in the next phase to
+				// ensure it runs after the previous task (as sequential tasks run before parallel tasks within the same phase)
+				if (int32 PhaseIndex = (int32)TaskPhase;
+					PhaseIndex < (int32)EGatherTextCommandletPhase::NumPhases - 1)
+				{
+					TaskPhase = (EGatherTextCommandletPhase)(PhaseIndex + 1);
+				}
+			}
+			UE_LOGFMT(LogGatherTextCommandlet, Warning, "The commandlet name {commandletName} in section {section} is using an Undefined phase and has been placed in the {phase} phase. You should upgrade your commandlet to use a specific phase to ensure it gets sequenced correctly!",
+				("commandletName", CommandletClassName),
+				("section", StepName),
+				("phase", LexToString(TaskPhase)),
+				("id", GatherTextCommandlet::LocalizationLogIdentifier)
+			);
+		}
+
+		bPreviousTaskWasParallel = bParallelTask;
+		PreviousTaskPhase = TaskPhase;
 		check(TaskPhase < EGatherTextCommandletPhase::NumPhases);
+
+		// An incremental gather needs every step that updates the manifest to be able to do it from only the changed files
+		if (bIncrementalGather && IncompatibleStepName.IsEmpty() && TaskPhase <= EGatherTextCommandletPhase::PostUpdateManifests)
+		{
+			if (Commandlet->CanGatherIncrementally())
+			{
+				IncrementalGatherCommandlets.Add(Commandlet.Get());
+				if (Commandlet->IsA<UGatherTextFromAssetsCommandlet>())
+				{
+					++NumAssetGatherSteps;
+				}
+			}
+			else
+			{
+				IncompatibleStepName = FString::Printf(TEXT("%s (%s)"), *StepName, *CommandletClassName);
+			}
+		}
 
 		FGatherTextCommandletPhase& Phase = GatherTextPhases[(int32)TaskPhase];
 		TArray<FGatherTextCommandletTask>& TasksArray = bParallelTask ? Phase.ParallelTasks : Phase.SequentialTasks;
@@ -537,6 +571,20 @@ bool UGatherTextCommandlet::ScheduleGatherConfig(const FString& GatherTextConfig
 		FGatherTextCommandletTask& Task = TasksArray.AddDefaulted_GetRef();
 		Task.CommandletParams = MoveTemp(GeneratedCmdLine);
 		Task.Commandlet = Commandlet.Get();
+	}
+
+	if (bIncrementalGather)
+	{
+		// Each step still filters its files as in a full gather, and only keeps those that changed
+		// Note: An incremental gather always has revision control (see Main)
+		check(CommandletSourceControlInfo);
+		if (const TSharedPtr<FGatherTextIncrementalGatherContext> TargetIncrementalGatherContext = DecideIncrementalGather(*CommandletSourceControlInfo, GatherTextConfigPath, LocalizationTargetName, PlatformSplitMode, IncompatibleStepName, NumAssetGatherSteps))
+		{
+			for (UGatherTextCommandletBase* IncrementalGatherCommandlet : IncrementalGatherCommandlets)
+			{
+				IncrementalGatherCommandlet->SetIncrementalGatherContext(TargetIncrementalGatherContext);
+			}
+		}
 	}
 
 	// Schedule the clean-up of any stale per-platform data
@@ -720,6 +768,127 @@ bool UGatherTextCommandlet::ExecuteGatherTextPhases(const TSharedPtr<FLocalizati
 	}
 
 	return true;
+}
+
+TSharedPtr<FGatherTextIncrementalGatherContext> UGatherTextCommandlet::DecideIncrementalGather(const FLocalizationSCC& InSourceControlInfo, const FString& GatherTextConfigPath, const FString& LocalizationTargetName, const ELocTextPlatformSplitMode PlatformSplitMode, const FString& IncompatibleStepName, const int32 NumAssetGatherSteps)
+{
+	auto GatherInFull = [&LocalizationTargetName](const FString& InReason)
+	{
+		UE_LOGFMT(LogGatherTextCommandlet, Display, "Incremental gather: target '{target}' will be gathered in full, as {reason}.",
+			("target", *LocalizationTargetName),
+			("reason", *InReason),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
+	};
+
+	auto GatherInFullWithWarning = [&LocalizationTargetName](const FString& InReason)
+	{
+		UE_LOGFMT(LogGatherTextCommandlet, Warning, "Incremental gather: target '{target}' will be gathered in full, as {reason}.",
+			("target", *LocalizationTargetName),
+			("reason", *InReason),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
+	};
+
+	if (WorkspaceRevision.IsEmpty())
+	{
+		GatherInFull(TEXT("the workspace revision is unknown (no -WorkspaceRevision)"));
+		return nullptr;
+	}
+
+	if (PlatformSplitMode != ELocTextPlatformSplitMode::None)
+	{
+		GatherInFull(TEXT("its platform data is split (PlatformSplitMode)"));
+		return nullptr;
+	}
+
+	if (!IncompatibleStepName.IsEmpty())
+	{
+		GatherInFull(FString::Printf(TEXT("its step %s can't be gathered incrementally"), *IncompatibleStepName));
+		return nullptr;
+	}
+
+	// The asset steps of a target report to the same context, by the outermost packages that their text is named under (eg, the world of an
+	// external actor): when a step gathers a world again, the merge drops the world's previous text, including that of external packages that
+	// another asset step has but didn't gather again, so a target with several asset steps is gathered in full
+	if (NumAssetGatherSteps > 1)
+	{
+		GatherInFull(FString::Printf(TEXT("it has %d asset gather steps (GatherTextFromAssets)"), NumAssetGatherSteps));
+		return nullptr;
+	}
+
+	FString DestinationPath;
+	FString ManifestName;
+	if (!GetPathFromConfig(TEXT("CommonSettings"), TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath) || !GetStringFromConfig(TEXT("CommonSettings"), TEXT("ManifestName"), ManifestName, GatherTextConfigPath))
+	{
+		GatherInFull(TEXT("its config has no destination path or manifest name in the 'CommonSettings' section"));
+		return nullptr;
+	}
+
+	// The previous manifest is kept for the files that didn't change, so it must exist
+	const FString ManifestPath = FPaths::ConvertRelativePathToFull(DestinationPath) / ManifestName;
+	if (!FPaths::FileExists(ManifestPath))
+	{
+		GatherInFull(FString::Printf(TEXT("there's no previous manifest '%s'"), *ManifestPath));
+		return nullptr;
+	}
+
+	FString GatherRevision;
+	if (FString Reason;
+		!UE::Localization::LocInfo::ReadGatherRevision(UE::Localization::LocInfo::GetLocInfoPath(DestinationPath, ManifestName), GatherRevision, Reason))
+	{
+		GatherInFull(Reason);
+		return nullptr;
+	}
+
+	// A workspace older than the gather revision would gather back older text (eg, a target gathered on a newer sync)
+	const bool bNothingToGatherAgain = GatherRevision.Equals(WorkspaceRevision, ESearchCase::CaseSensitive);
+	if (!bNothingToGatherAgain)
+	{
+		bool bIsGatherRevisionNewer = false;
+		if (FText Error;
+			!InSourceControlInfo.IsRevisionNewer(GatherRevision, WorkspaceRevision, bIsGatherRevisionNewer, Error))
+		{
+			GatherInFullWithWarning(FString::Printf(TEXT("its gather revision '%s' couldn't be compared with the workspace revision '%s' (%s)"), *GatherRevision, *WorkspaceRevision, *Error.ToString()));
+			return nullptr;
+		}
+		if (bIsGatherRevisionNewer)
+		{
+			GatherInFullWithWarning(FString::Printf(TEXT("its gather revision '%s' is newer than the workspace revision '%s'"), *GatherRevision, *WorkspaceRevision));
+			return nullptr;
+		}
+	}
+
+	// The previous manifest completes the text gathered again, after the gather: check that it loads now, while the target can still be gathered
+	// in full (it's checked last, as it's the costliest check: GenerateGatherManifest loads it again for the merge)
+	if (FText Error; !FLocTextHelper(LocalizationTargetName, /*InLocFileNotifies*/nullptr).LoadManifest(ManifestPath, ELocTextHelperLoadFlags::Load, &Error))
+	{
+		GatherInFullWithWarning(FString::Printf(TEXT("its previous manifest '%s' couldn't be loaded (%s)"), *ManifestPath, *Error.ToString()));
+		return nullptr;
+	}
+
+	TSharedRef<FGatherTextIncrementalGatherContext> TargetIncrementalGatherContext = MakeShared<FGatherTextIncrementalGatherContext>();
+	TargetIncrementalGatherContext->GatherRevision = GatherRevision;
+	TargetIncrementalGatherContext->WorkspaceRevision = WorkspaceRevision;
+	TargetIncrementalGatherContext->PreviousManifestPath = ManifestPath;
+
+	if (bNothingToGatherAgain)
+	{
+		UE_LOGFMT(LogGatherTextCommandlet, Display, "Incremental gather: target '{target}' has nothing to gather again, as it was gathered at the workspace revision '{revision}'.",
+			("target", *LocalizationTargetName),
+			("revision", *WorkspaceRevision),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
+	}
+	else
+	{
+		UE_LOGFMT(LogGatherTextCommandlet, Display, "Incremental gather: target '{target}' is gathered from the files changed since its gather revision '{gatherRevision}'.",
+			("target", *LocalizationTargetName),
+			("gatherRevision", *GatherRevision),
+			("id", GatherTextCommandlet::LocalizationLogIdentifier)
+		);
+	}
+	return TargetIncrementalGatherContext;
 }
 
 void UGatherTextCommandlet::CleanupStalePlatformData()

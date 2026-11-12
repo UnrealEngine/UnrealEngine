@@ -74,6 +74,15 @@ private:
 	/** Clean-up any stale per-platform data in SplitPlatformConfigs */
 	void CleanupStalePlatformData();
 
+	/**
+	 * For an incremental gather (-IncrementalGather): decide how the target of this gather config is gathered, and log it.
+	 * Returns what its steps need to only gather what changed since its gather revision, or null if it's gathered in full.
+	 * IncompatibleStepName is the first of its gather steps that can't be gathered incrementally, if any, and NumAssetGatherSteps is its number of
+	 * asset gather steps (a target with several is gathered in full).
+	 * InSourceControlInfo is the revision control of the gather, used to compare revisions.
+	 */
+	TSharedPtr<FGatherTextIncrementalGatherContext> DecideIncrementalGather(const FLocalizationSCC& InSourceControlInfo, const FString& GatherTextConfigPath, const FString& LocalizationTargetName, const ELocTextPlatformSplitMode PlatformSplitMode, const FString& IncompatibleStepName, const int32 NumAssetGatherSteps);
+
 	// Helper function to generate a changelist description
 	FText GetChangelistDescription(const TArray<FString>& GatherTextConfigPaths) const;
 
@@ -89,6 +98,11 @@ private:
 	};
 	TMap<FString, FSplitPlatformConfig> SplitPlatformConfigs;
 
-	bool bLegacyScheduler = false;
 	bool bRunningInPreview = false;
+
+	/** True when running an incremental gather (-IncrementalGather) */
+	bool bIncrementalGather = false;
+
+	/** The revision control revision that the workspace is synced to (-WorkspaceRevision), if known */
+	FString WorkspaceRevision;
 };
