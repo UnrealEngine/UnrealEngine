@@ -40,6 +40,12 @@ EM_JS(double, WasmApplication_CanvasScale, (), {
 	return -Ratio;
 });
 
+/** Main thread: the 3D scene's share of the canvas's resolution (wasm-loader.js Module.sceneScale: a touch screen's canvas is denser than its scene), 1 without one */
+EM_JS(double, WasmApplication_SceneScale, (), {
+	var Scale = (typeof Module !== "undefined") ? Module["sceneScale"] : undefined;
+	return (typeof Scale === "number" && isFinite(Scale) && Scale > 0 && Scale < 1) ? Scale : 1.0;
+});
+
 /** Main thread: sizes the canvas to its CSS size at Scale device pixels per CSS pixel (a rotation, a window resize), packed as width | height << 16.
  *  Rounded as wasm-loader.js rounds its first size, so a canvas the page sized stays as it is */
 EM_JS(int, WasmApplication_ResizeCanvas, (double Scale), {
@@ -445,13 +451,33 @@ FWasmApplication::FWasmApplication()
 	: GenericApplication(MakeShareable(new FWasmCursor()))
 {
 	GApplication = this;
-	double Scale = 1.0;
+	double Scales[2] = { 1.0, 1.0 };
 	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
-		[](void* Out) { *static_cast<double*>(Out) = WasmApplication_CanvasScale(); }, &Scale);
-	const bool bPageScale = Scale > 0.0;
-	GCanvasScale = bPageScale ? Scale : -Scale;
+		[](void* Out) { static_cast<double*>(Out)[0] = WasmApplication_CanvasScale(); static_cast<double*>(Out)[1] = WasmApplication_SceneScale(); }, Scales);
+	const bool bPageScale = Scales[0] > 0.0;
+	GCanvasScale = bPageScale ? Scales[0] : -Scales[0];
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: canvas scale %.3f, %s"), GCanvasScale,
 		bPageScale ? TEXT("the page's (Module.canvasScale)") : TEXT("the canvas's size ratio (the page sets no Module.canvasScale)"));
+	// A touch screen's canvas has the pixel density of a native phone build (wasm-loader.js ue-touch-dpr), so widgets laid out
+	// in viewport pixels reach as far as natively; its 3D scene keeps the page's lower resolution through the secondary screen
+	// percentage, as Android's DPI-based window does (AndroidWindow.cpp). A value the project or the command line set stays.
+	// The mobile renderer applies no screen percentage without HDR (r.MobileHDR 0) or with the forward tier's tonemap
+	// subpass: there the 3D scene renders at the full canvas, as on a native phone with those settings, and the log says so
+	if (Scales[1] < 1.0)
+	{
+		IConsoleVariable* SecondaryScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SecondaryScreenPercentage.GameViewport"));
+		const bool bApply = SecondaryScreenPercentage && (SecondaryScreenPercentage->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor;
+		if (bApply)
+		{
+			SecondaryScreenPercentage->Set(float(Scales[1] * 100.0), ECVF_SetByDeviceProfile);
+		}
+		const IConsoleVariable* MobileHDR = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileHDR"));
+		const IConsoleVariable* TonemapSubpass = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.TonemapSubpass"));
+		const bool bNoScreenPercentage = (MobileHDR && MobileHDR->GetInt() == 0) || (TonemapSubpass && TonemapSubpass->GetInt() == 1);
+		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: touch screen canvas, 3D scene at %.0f%% (r.SecondaryScreenPercentage.GameViewport %s)%s"),
+			Scales[1] * 100.0, bApply ? TEXT("set") : TEXT("already set, kept"),
+			bNoScreenPercentage ? TEXT("; with r.MobileHDR 0, or r.Mobile.TonemapSubpass 1 on the forward tier, the mobile renderer applies no screen percentage and the 3D scene renders at the full canvas") : TEXT(""));
+	}
 	// The calling thread (the game thread) receives the callbacks; the main thread proxies each event to it
 	const pthread_t GameThread = EM_CALLBACK_THREAD_CONTEXT_CALLING_THREAD;
 	const int32 Results[] = {

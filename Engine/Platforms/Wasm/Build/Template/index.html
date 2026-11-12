@@ -12,9 +12,10 @@
      iOS page kept single-threaded, ?threads=force starts it threaded there),
      ?memory=1 (the memory recorder, wasm-memory.js; Development stages only), ?startgate=auto|tap|focus|off (the start gate).
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
-     (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
-     playing, none by default), ue-gpucheck (1: the first-visit GPU check picks a starting resolution), ue-native-build (a link
-     for players whose browser cannot run the game), ue-start-gate (auto|tap|focus|off: wasm-gate.js). -->
+     (device pixels per CSS pixel, default 1), ue-touch-dpr (a touch screen's, default 2; 1 renders as before), ue-start
+     (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while playing, none by default), ue-gpucheck (1: the
+     first-visit GPU check picks a starting resolution), ue-native-build (a link for players whose browser cannot run the game),
+     ue-start-gate (auto|tap|focus|off: wasm-gate.js). -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
 <!-- The name under a home-screen icon on iOS. Installing the game (a progressive web app: Add to Home Screen, Install in
      Chrome and Edge, then it opens without the browser's bars) is opt-in: with bInstallable UAT stages manifest.webmanifest
@@ -31,6 +32,10 @@
      safe in Test and Shipping (setting QueryArgs) -->
 <meta name="ue-query-args" content="safe">
 <meta name="ue-max-dpr" content="1">
+<!-- A phone's or tablet's canvas: at least this many device pixels per CSS pixel (at most the device's), the density a native
+     mobile build gives the game, so touch controls laid out in pixels cover the same part of the screen; the 3D scene keeps
+     the ue-max-dpr resolution (wasm-loader.js). 1 gives a touch screen the ue-max-dpr canvas, as before -->
+<meta name="ue-touch-dpr" content="2">
 <meta name="ue-start" content="auto">
 <!-- The start gate (wasm-gate.js): auto (the default: on an iPhone or iPad nothing loads until a touch or key, an earlier user
      activation, a home-screen app, or the page visible and focused for 200 ms; an iOS link preview waits on "Tap to start"),

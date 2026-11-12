@@ -377,10 +377,32 @@ async function swKilled() {
   }
   const status = $('status');
   const canvas = $('canvas');
-  // The render target at most ue-max-dpr device pixels per CSS pixel (default 1)
-  const dpr = Math.min(window.devicePixelRatio || 1, Number(pageMeta('ue-max-dpr')) || 1);
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
+  // The render target at most ue-max-dpr device pixels per CSS pixel (default 1). A touch screen (touch points and a coarse
+  // primary pointer: the engine's test for its virtual joysticks, WasmPlatformMisc.cpp) gets at least ue-touch-dpr (default 2,
+  // also for a page without the setting; at most the device's), the density a native phone build gives the game (Android's
+  // r.MobileContentScaleFactor 1: 720 lines; iOS: contentScaleFactor 2). Widgets laid out and hit-tested in viewport pixels
+  // need it: at 1 pixel per CSS pixel a phone's viewport has half the native pixels, so the templates' UMG thumbsticks (which
+  // take any finger within 250 pixels of their centre) reached twice as far across the screen, and a finger sliding off the
+  // movement stick drove the camera stick too. (The engine's own virtual joystick scales with the viewport either way.) The
+  // 3D scene keeps the ue-max-dpr resolution: the engine renders it at Module.sceneScale (WasmApplication.cpp)
+  const deviceDpr = window.devicePixelRatio || 1;
+  const sceneDpr = Math.min(deviceDpr, Number(pageMeta('ue-max-dpr')) || 1);
+  const touchScreen = navigator.maxTouchPoints > 0 && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  // ue-touch-dpr 1 (or less, 0 included) keeps the ue-max-dpr canvas, also when ue-max-dpr is below 1; no setting or a value
+  // that is not a number gives the default 2
+  const touchMeta = pageMeta('ue-touch-dpr').trim();
+  const touchDpr = touchMeta !== '' && Number.isFinite(Number(touchMeta)) ? Number(touchMeta) : 2;
+  let dpr = touchScreen && touchDpr > 1 ? Math.min(deviceDpr, Math.max(sceneDpr, touchDpr)) : sceneDpr;
+  const cssWidth = canvas.clientWidth, cssHeight = canvas.clientHeight;
+  canvas.width = Math.round(cssWidth * dpr);
+  canvas.height = Math.round(cssHeight * dpr);
+  // a custom page whose canvas has no CSS size grows with its buffer: the denser touch canvas would then no longer be dpr
+  // device pixels per CSS pixel (the engine's input scale), so such a page keeps the ue-max-dpr canvas
+  if (dpr > sceneDpr && (Math.abs(canvas.clientWidth - cssWidth) > 1 || Math.abs(canvas.clientHeight - cssHeight) > 1)) {
+    dpr = sceneDpr;
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+  }
   let manifest = [];
   let files = [];
   try {
@@ -716,7 +738,7 @@ async function swKilled() {
   if (window.ueShellReady) await Promise.race([window.ueShellReady, new Promise((r) => setTimeout(r, 3000))]);
   const args = (map ? [map] : []).concat(queryArgs, stagedArgs, window.ueExtraArgs || [], defaults, profileIni,
     // -ForceRes: the display metrics report r.SetRes' 1280x720, so without it the engine picked a smaller window (888x500);
-    // the canvas is already at most ue-max-dpr device pixels per CSS pixel
+    // the canvas is already at its density (ue-max-dpr, or ue-touch-dpr on a touch screen)
     ['-resx=' + canvas.width, '-resy=' + canvas.height, '-windowed', '-ForceRes'],
     // the harness's own arguments (wasm-harness.js: the page's time origin for the engine's boot markers)
     (window.__harness && window.__harness.ueArgs) || []);
@@ -734,6 +756,8 @@ async function swKilled() {
     // the exact factor the canvas was sized with above: the engine sizes the canvas and maps pointer and touch coordinates with
     // it for the page's life (WasmApplication.cpp), so a turn of the phone during loading cannot change it (UE-411884)
     canvasScale: dpr,
+    // a touch screen's canvas denser than ue-max-dpr: the 3D scene's share of it (r.SecondaryScreenPercentage.GameViewport)
+    ...(dpr > sceneDpr ? { sceneScale: sceneDpr / dpr } : {}),
     wasmManifest: manifest.map(e => ({ path: e.path, url: e.url, size: e.size, late: e.late })),   // late: the small-chunk fetch backend
     locateFile: (file) => project + '/Binaries/Wasm/' + file,
     print: t => {
