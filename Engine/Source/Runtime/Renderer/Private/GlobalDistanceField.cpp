@@ -25,7 +25,6 @@
 #include "HeightfieldLighting.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/Lumen.h"
-#include "Lumen/LumenWebDirectDispatch.h"
 #include "Math/Color.h"
 #include "Math/DoubleFloat.h"
 #include "Misc/LargeWorldCoordinates.h"
@@ -230,27 +229,6 @@ static TAutoConsoleVariable<int32> CVarAOGlobalDistanceFieldAverageCulledObjects
 	512,
 	TEXT("Average expected number of objects per cull grid cell, used to preallocate memory for the cull grid."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarAOGlobalDistanceFieldWebDirectDispatch(
-	TEXT("r.AOGlobalDistanceField.WebDirectDispatch"),
-	1,
-	TEXT("On web shader platforms, dispatch the global distance field update passes that are sized on the GPU (object culling to\n")
-	TEXT("the cull grid, page allocation, both page composites and the page free list return) directly, with an upper bound of\n")
-	TEXT("groups computed on the CPU from the update bounds, instead of indirectly. The web GPU API validates every indirect\n")
-	TEXT("dispatch with work of its own; the shaders return at once from the groups past the indirect arguments' counts, so the\n")
-	TEXT("result is the same. A bound past the RHI's group count limit keeps that pass indirect.\n")
-	TEXT("No effect on other shader platforms."),
-	ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarAOGlobalDistanceFieldWebDirectDispatchValidate(
-	TEXT("r.AOGlobalDistanceField.WebDirectDispatch.Validate"),
-	0,
-	TEXT("With r.AOGlobalDistanceField.WebDirectDispatch on, read back the page and cull grid tile counts of each clipmap update\n")
-	TEXT("and log a warning when one exceeds the upper bound its passes were dispatched with (pages would be left unupdated).\n")
-	TEXT("Logs a summary every 256 checked updates. For testing: it adds a GPU readback per updated clipmap."),
-	ECVF_RenderThreadSafe
 );
 
 int32 GAOGlobalDistanceFieldMipFactor = 4;
@@ -1631,7 +1609,6 @@ class FCullObjectsToGridCS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
 		SHADER_PARAMETER(uint32, PackedClipmapIndex)
 		SHADER_PARAMETER(uint32, ObjectIndexBufferStride)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1684,7 +1661,6 @@ class FCompositeObjectsIntoObjectGridPagesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, ComposeTileBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CullGridObjectHeader)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CullGridObjectArray)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FComposeParentDistanceField : SHADER_PERMUTATION_BOOL("COMPOSE_PARENT_DISTANCE_FIELD");
@@ -1729,7 +1705,6 @@ class FCompositeObjectsIntoPagesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDistanceFieldObjectBufferParameters, DistanceFieldObjectBuffers)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDistanceFieldAtlasParameters, DistanceFieldAtlas)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGlobalDistanceFieldUpdateParameters, GlobalDistanceFieldUpdateParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FComposeParentDistanceField : SHADER_PERMUTATION_BOOL("COMPOSE_PARENT_DISTANCE_FIELD");
@@ -1823,7 +1798,6 @@ class FAllocatePagesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDistanceFieldAtlasParameters, DistanceFieldAtlas)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationHigh)
 		SHADER_PARAMETER(FVector3f, PreViewTranslationLow)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FProcessDistanceFields : SHADER_PERMUTATION_BOOL("PROCESS_DISTANCE_FIELDS");
@@ -2245,291 +2219,7 @@ struct FGlobalDistanceFieldPackedClipmap
 	FRDGTextureRef TempMipTexture = nullptr;
 
 	FGlobalDistanceFieldUpdateParameters UpdateParameters;
-
-	// Upper bounds of the cull grid and page tiles that BuildGridTilesCS can emit (web direct dispatch only)
-	uint32 MaxCullGridUpdateTiles = 0;
-	uint32 MaxPageUpdateTiles = 0;
 };
-
-/**
- * The update passes that the GPU sizes with indirect arguments, issued as direct dispatches on web shader platforms.
- *
- * The web GPU API validates every indirect compute dispatch with work of its own (a buffer, a bind group and a validation
- * dispatch per call), which costs far more than these dispatches. With r.AOGlobalDistanceField.WebDirectDispatch=1 on a web
- * shader platform, each such pass dispatches an upper bound of groups computed on the CPU from the clipmap's update bounds.
- * Its shader (compiled for the web shader compiler only) reads the group counts from the indirect arguments the pass would have
- * been dispatched with and returns at once from every group at or past them (LumenWebDirectDispatch.ush), so each pass does
- * exactly the work of its indirect dispatch. Other shader platforms bind nothing and keep every indirect dispatch.
- */
-namespace GlobalDistanceFieldWebDirectDispatch
-{
-	static bool IsEnabled(EShaderPlatform ShaderPlatform)
-	{
-		return IsWebGPUShaderPlatform(ShaderPlatform) && CVarAOGlobalDistanceFieldWebDirectDispatch.GetValueOnRenderThread() != 0;
-	}
-
-	/**
-	 * An indirect dispatch of IndirectArgs at offset 0 (FComputeShaderUtils::AddPass). When enabled, it is a direct dispatch of
-	 * UpperBoundX groups if that fits the RHI's group count limit. UpperBoundX must cover every group of the indirect dispatch.
-	 * WebDirectDispatchParameters, when the shader has them, bind the indirect arguments that the shader tests its groups
-	 * against; a pass without them must bound its own work.
-	 */
-	template<typename TShaderClass>
-	static void AddPass(
-		FRDGBuilder& GraphBuilder,
-		FRDGEventName&& PassName,
-		const TShaderRef<TShaderClass>& ComputeShader,
-		typename TShaderClass::FParameters* Parameters,
-		FLumenWebDirectDispatchParameters* WebDirectDispatchParameters,
-		FRDGBufferRef IndirectArgs,
-		uint32 UpperBoundX)
-	{
-		const EShaderPlatform ShaderPlatform = ComputeShader.GetShaderMap()->GetShaderPlatform();
-
-		if (WebDirectDispatchParameters)
-		{
-			LumenWebDirectDispatch::BindArgs(GraphBuilder, ShaderPlatform, *WebDirectDispatchParameters, IndirectArgs, 0);
-		}
-
-		// A bound of 0 means that no group does work: one group keeps the pass and its resource transitions as they were
-		const FIntVector UpperBound((int32)FMath::Clamp<uint32>(UpperBoundX, 1u, (uint32)MAX_int32), 1, 1);
-
-		if (IsEnabled(ShaderPlatform) && UpperBound.X <= GRHIMaxDispatchThreadGroupsPerDimension.X)
-		{
-			FComputeShaderUtils::ValidateIndirectArgsBuffer(IndirectArgs, 0);
-			ClearUnusedGraphResources(ComputeShader, Parameters, { IndirectArgs });
-
-			GraphBuilder.AddPass(
-				Forward<FRDGEventName>(PassName),
-				Parameters,
-				ERDGPassFlags::Compute,
-				[Parameters, ComputeShader, IndirectArgs, UpperBound](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
-				{
-					// The pass keeps its indirect args access, which orders it after the pass that wrote the counts
-					IndirectArgs->MarkResourceAsUsed();
-					FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *Parameters, UpperBound);
-				});
-		}
-		else
-		{
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				Forward<FRDGEventName>(PassName),
-				ComputeShader,
-				Parameters,
-				IndirectArgs,
-				0);
-		}
-	}
-
-	/**
-	 * Upper bounds of the cull grid and page tiles that BuildGridTilesCS emits for the clipmap's update bounds. It emits a page
-	 * tile only when the page's tile bounds are within an update bounds' reach on every axis (its extent, plus the influence
-	 * radius when it expands by it), and a cull grid tile only when it holds an emitted page tile. The page ranges are computed
-	 * from the values the shader reads and widened by two pages on each side against float rounding; overlapping update bounds
-	 * are counted once at cull grid tile granularity. r.AOGlobalDistanceField.WebDirectDispatch.Validate checks the bounds
-	 * against the GPU's counts.
-	 */
-	static void ComputeMaxUpdateTiles(FGlobalDistanceFieldPackedClipmap& PackedClipmap, TConstArrayView<FClipmapUpdateBounds> UpdateBoundsList, const FVector& PreViewTranslation)
-	{
-		const int32 CullGridFactor = GlobalDistanceField::CullGridFactor;
-		const FIntVector PageGridResolution = PackedClipmap.PageGridResolution;
-		const FIntVector CullGridResolution = PackedClipmap.CullGridResolution;
-
-		TBitArray<> MarkedCullGridTiles(false, (int32)PackedClipmap.CullGridSize);
-		uint64 NumPageTilesInRanges = 0;
-
-		// Page tiles added on each side of every range: the shader tests in 32 bit floats, so a range computed here can differ
-		// from the shader's by a rounding step; two tiles cover that with room to spare
-		const int32 MarginTiles = 2;
-
-		for (const FClipmapUpdateBounds& UpdateBounds : UpdateBoundsList)
-		{
-			// The values the shader reads: the uploaded update bounds are 32 bit floats
-			const FVector TranslatedCenter = FVector(FVector3f(UpdateBounds.Center + PreViewTranslation));
-			const FVector Extent = FVector(FVector3f(UpdateBounds.Extent));
-			const FVector Reach = Extent + PackedClipmap.PageTileWorldExtent + FVector(UpdateBounds.bExpandByInfluenceRadius ? PackedClipmap.InfluenceRadius : 0.0f);
-
-			FIntVector MinPageCoord;
-			FIntVector MaxPageCoord;
-			bool bAnyPage = true;
-
-			for (int32 Axis = 0; Axis < 3; ++Axis)
-			{
-				const double Scale = PackedClipmap.PageGridCoordToTranslatedWorldCenterScale[Axis];
-				const double Bias = PackedClipmap.PageGridCoordToTranslatedWorldCenterBias[Axis];
-				const double LowCoord = (TranslatedCenter[Axis] - Reach[Axis] - Bias) / Scale;
-				const double HighCoord = (TranslatedCenter[Axis] + Reach[Axis] - Bias) / Scale;
-
-				if (FMath::IsFinite(LowCoord) && FMath::IsFinite(HighCoord))
-				{
-					// Clamped before the conversion so that a huge bound cannot overflow the integer range
-					const double CoordLimit = PageGridResolution[Axis] + MarginTiles + 1.0;
-					MinPageCoord[Axis] = FMath::Max(FMath::FloorToInt32(FMath::Clamp(LowCoord, -CoordLimit, CoordLimit)) - MarginTiles, 0);
-					MaxPageCoord[Axis] = FMath::Min(FMath::CeilToInt32(FMath::Clamp(HighCoord, -CoordLimit, CoordLimit)) + MarginTiles, PageGridResolution[Axis] - 1);
-				}
-				else
-				{
-					// Not a finite range: assume the whole axis
-					MinPageCoord[Axis] = 0;
-					MaxPageCoord[Axis] = PageGridResolution[Axis] - 1;
-				}
-
-				bAnyPage = bAnyPage && MinPageCoord[Axis] <= MaxPageCoord[Axis];
-			}
-
-			if (bAnyPage)
-			{
-				const FIntVector NumPages = MaxPageCoord - MinPageCoord + FIntVector(1, 1, 1);
-				NumPageTilesInRanges += (uint64)NumPages.X * (uint64)NumPages.Y * (uint64)NumPages.Z;
-
-				const FIntVector MinCullCoord = MinPageCoord / CullGridFactor;
-				const FIntVector MaxCullCoord = MaxPageCoord / CullGridFactor;
-
-				for (int32 CullZ = MinCullCoord.Z; CullZ <= MaxCullCoord.Z; ++CullZ)
-				{
-					for (int32 CullY = MinCullCoord.Y; CullY <= MaxCullCoord.Y; ++CullY)
-					{
-						for (int32 CullX = MinCullCoord.X; CullX <= MaxCullCoord.X; ++CullX)
-						{
-							MarkedCullGridTiles[(CullZ * CullGridResolution.Y + CullY) * CullGridResolution.X + CullX] = true;
-						}
-					}
-				}
-			}
-		}
-
-		// Pages in the marked cull grid tiles (a tile at the grid's far edge holds fewer than CullGridFactor^3)
-		uint32 NumMarkedCullGridTiles = 0;
-		uint64 NumPageTilesInMarkedCullGridTiles = 0;
-
-		for (TConstSetBitIterator<> It(MarkedCullGridTiles); It; ++It)
-		{
-			const int32 LinearIndex = It.GetIndex();
-			const FIntVector CullCoord(
-				LinearIndex % CullGridResolution.X,
-				(LinearIndex / CullGridResolution.X) % CullGridResolution.Y,
-				LinearIndex / (CullGridResolution.X * CullGridResolution.Y));
-
-			uint64 NumPagesInTile = 1;
-			for (int32 Axis = 0; Axis < 3; ++Axis)
-			{
-				NumPagesInTile *= (uint64)FMath::Min(CullGridFactor, PageGridResolution[Axis] - CullCoord[Axis] * CullGridFactor);
-			}
-
-			++NumMarkedCullGridTiles;
-			NumPageTilesInMarkedCullGridTiles += NumPagesInTile;
-		}
-
-		PackedClipmap.MaxCullGridUpdateTiles = NumMarkedCullGridTiles;
-		PackedClipmap.MaxPageUpdateTiles = (uint32)FMath::Min3(NumPageTilesInRanges, NumPageTilesInMarkedCullGridTiles, (uint64)PackedClipmap.PageGridSize);
-	}
-
-	/** r.AOGlobalDistanceField.WebDirectDispatch.Validate: one clipmap update's tile counts read back against its bounds. */
-	struct FPendingValidation
-	{
-		TUniquePtr<FRHIGPUBufferReadback> PageTiles;
-		TUniquePtr<FRHIGPUBufferReadback> CullGridTiles;
-		uint32 MaxPageUpdateTiles = 0;
-		uint32 MaxCullGridUpdateTiles = 0;
-		int32 ClipmapIndex = 0;
-	};
-
-	struct FValidationState
-	{
-		TArray<FPendingValidation> Pending;
-		uint64 NumChecked = 0;
-		uint64 NumOverBound = 0;
-		uint32 MaxPageTiles = 0;
-		uint32 MaxPageTilesBound = 0;
-	};
-
-	static FValidationState& GetValidationState()
-	{
-		static FValidationState State;
-		return State;
-	}
-
-	static bool IsValidating(EShaderPlatform ShaderPlatform)
-	{
-		return IsEnabled(ShaderPlatform) && CVarAOGlobalDistanceFieldWebDirectDispatchValidate.GetValueOnRenderThread() != 0;
-	}
-
-	/** Checks the read backs that are ready (render thread). */
-	static void ProcessValidations()
-	{
-		FValidationState& State = GetValidationState();
-
-		for (int32 Index = 0; Index < State.Pending.Num(); )
-		{
-			FPendingValidation& Validation = State.Pending[Index];
-			if (!Validation.PageTiles->IsReady() || !Validation.CullGridTiles->IsReady())
-			{
-				++Index;
-				continue;
-			}
-
-			const uint32 NumPageTiles = *(const uint32*)Validation.PageTiles->Lock(sizeof(uint32));
-			Validation.PageTiles->Unlock();
-			const uint32 NumCullGridTiles = *(const uint32*)Validation.CullGridTiles->Lock(sizeof(uint32));
-			Validation.CullGridTiles->Unlock();
-
-			++State.NumChecked;
-			if (NumPageTiles >= State.MaxPageTiles)
-			{
-				State.MaxPageTiles = NumPageTiles;
-				State.MaxPageTilesBound = Validation.MaxPageUpdateTiles;
-			}
-
-			if (NumPageTiles > Validation.MaxPageUpdateTiles || NumCullGridTiles > Validation.MaxCullGridUpdateTiles)
-			{
-				++State.NumOverBound;
-				UE_LOG(LogRenderer, Warning, TEXT("r.AOGlobalDistanceField.WebDirectDispatch: clipmap %d updated %u page tiles and %u cull grid tiles, past the direct dispatch bounds %u and %u: pages were left unupdated."),
-					Validation.ClipmapIndex, NumPageTiles, NumCullGridTiles, Validation.MaxPageUpdateTiles, Validation.MaxCullGridUpdateTiles);
-			}
-
-			if (State.NumChecked % 256 == 0)
-			{
-				UE_LOG(LogRenderer, Display, TEXT("r.AOGlobalDistanceField.WebDirectDispatch.Validate: %llu clipmap updates checked, %llu past their bounds; most page tiles %u (bound %u)."),
-					State.NumChecked, State.NumOverBound, State.MaxPageTiles, State.MaxPageTilesBound);
-			}
-
-			State.Pending.RemoveAtSwap(Index);
-		}
-	}
-
-	/** Reads back the clipmap's page and cull grid tile counts (their buffers need BUF_SourceCopy). */
-	static void AddValidation(FRDGBuilder& GraphBuilder, const FGlobalDistanceFieldPackedClipmap& PackedClipmap)
-	{
-		const int32 MaxPendingValidations = 32;
-		FValidationState& State = GetValidationState();
-		if (State.Pending.Num() >= MaxPendingValidations)
-		{
-			return;
-		}
-
-		FPendingValidation& Validation = State.Pending.AddDefaulted_GetRef();
-		Validation.PageTiles = MakeUnique<FRHIGPUBufferReadback>(TEXT("GlobalDistanceField.ValidatePageTiles"));
-		Validation.CullGridTiles = MakeUnique<FRHIGPUBufferReadback>(TEXT("GlobalDistanceField.ValidateCullGridTiles"));
-		Validation.MaxPageUpdateTiles = PackedClipmap.MaxPageUpdateTiles;
-		Validation.MaxCullGridUpdateTiles = PackedClipmap.MaxCullGridUpdateTiles;
-		Validation.ClipmapIndex = PackedClipmap.Index;
-
-		FRHIGPUBufferReadback* PageTilesReadback = Validation.PageTiles.Get();
-		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("GlobalDistanceField.ValidatePageTiles"), PackedClipmap.PageUpdateIndirectArgBuffer,
-			[PageTilesReadback, Buffer = PackedClipmap.PageUpdateIndirectArgBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				PageTilesReadback->EnqueueCopy(RHICmdList, Buffer->GetRHI(), sizeof(uint32));
-			});
-
-		FRHIGPUBufferReadback* CullGridTilesReadback = Validation.CullGridTiles.Get();
-		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("GlobalDistanceField.ValidateCullGridTiles"), PackedClipmap.CullGridUpdateIndirectArgBuffer,
-			[CullGridTilesReadback, Buffer = PackedClipmap.CullGridUpdateIndirectArgBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-			{
-				CullGridTilesReadback->EnqueueCopy(RHICmdList, Buffer->GetRHI(), sizeof(uint32));
-			});
-	}
-}
 
 /**
  * Shader logic for updating modified Global Distance Field regions.
@@ -2554,11 +2244,6 @@ void UpdateGlobalDistanceFieldCache(
 	bool bLumenEnabled)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Update %s", CacheType == GDF_MostlyStatic ? TEXT("MostlyStatic") : TEXT("Movable"));
-
-	if (GlobalDistanceFieldWebDirectDispatch::IsValidating(View.GetShaderPlatform()))
-	{
-		GlobalDistanceFieldWebDirectDispatch::ProcessValidations();
-	}
 
 	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
 	TArray<FGlobalDistanceFieldPackedClipmap, TInlineAllocator<GlobalDistanceField::MaxClipmaps>> PackedClipmaps;
@@ -2655,11 +2340,6 @@ void UpdateGlobalDistanceFieldCache(
 				CreateUploadBuffer(GraphBuilder, TEXT("GlobalDistanceField.UpdateBoundsBuffer"),
 					sizeof(FVector4f), FMath::RoundUpToPowerOfTwo(FMath::Max(UpdateBoundsData.Num(), 2)),
 					UpdateBoundsData);
-
-			if (GlobalDistanceFieldWebDirectDispatch::IsEnabled(View.GetShaderPlatform()))
-			{
-				GlobalDistanceFieldWebDirectDispatch::ComputeMaxUpdateTiles(PackedClipmap, Clipmap.UpdateBounds, PreViewTranslation);
-			}
 		}
 	}
 
@@ -2877,19 +2557,11 @@ void UpdateGlobalDistanceFieldCache(
 			StreamingReadback.ReadbackBuffersNumPending = FMath::Min(StreamingReadback.ReadbackBuffersNumPending + 1u, StreamingReadback.MaxPendingStreamingReadbackBuffers);
 		}
 
-		// r.AOGlobalDistanceField.WebDirectDispatch.Validate reads the tile counts back, so their buffers are copy sources
-		const bool bValidateWebDirectDispatch = GlobalDistanceFieldWebDirectDispatch::IsValidating(View.GetShaderPlatform());
-		FRDGBufferDesc TileCountIndirectArgsDesc = FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1);
-		if (bValidateWebDirectDispatch)
-		{
-			TileCountIndirectArgsDesc.Usage |= BUF_SourceCopy;
-		}
-
 		// Clear indirect dispatch arguments
 		for (FGlobalDistanceFieldPackedClipmap& PackedClipmap : PackedClipmaps)
 		{
-			PackedClipmap.PageUpdateIndirectArgBuffer = GraphBuilder.CreateBuffer(TileCountIndirectArgsDesc, TEXT("GlobalDistanceField.PageUpdateIndirectArgs"));
-			PackedClipmap.CullGridUpdateIndirectArgBuffer = GraphBuilder.CreateBuffer(TileCountIndirectArgsDesc, TEXT("GlobalDistanceField.CullGridUpdateIndirectArgs"));
+			PackedClipmap.PageUpdateIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GlobalDistanceField.PageUpdateIndirectArgs"));
+			PackedClipmap.CullGridUpdateIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GlobalDistanceField.CullGridUpdateIndirectArgs"));
 			PackedClipmap.PageComposeIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GlobalDistanceField.PageComposeIndirectArgs"));
 			PackedClipmap.PageComposeHeightfieldIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GlobalDistanceField.PageComposeHeightfieldIndirectArgs"));
 			PackedClipmap.BuildObjectGridIndirectArgBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("GlobalDistanceField.BuildObjectGridIndirectArgs"));
@@ -2949,11 +2621,6 @@ void UpdateGlobalDistanceFieldCache(
 				ComputeShader,
 				PassParameters,
 				GroupSize);
-
-			if (bValidateWebDirectDispatch)
-			{
-				GlobalDistanceFieldWebDirectDispatch::AddValidation(GraphBuilder, PackedClipmap);
-			}
 		}
 
 		for (FGlobalDistanceFieldPackedClipmap& PackedClipmap : PackedClipmaps)
@@ -3104,14 +2771,13 @@ void UpdateGlobalDistanceFieldCache(
 
 				auto ComputeShader = View.ShaderMap->GetShader<FCullObjectsToGridCS>();
 
-				GlobalDistanceFieldWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("CullObjectsToGrid Clipmap:%d", PackedClipmap.Index),
 					ComputeShader,
 					PassParameters,
-					&PassParameters->WebDirectDispatch,
 					PackedClipmap.CullGridUpdateIndirectArgBuffer,
-					PackedClipmap.MaxCullGridUpdateTiles);
+					0);
 			}
 		}
 
@@ -3119,9 +2785,6 @@ void UpdateGlobalDistanceFieldCache(
 		FRDGBufferRef PageFreeListReturnAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("GlobalDistanceField.PageFreeListReturnAllocator"));
 		FRDGBufferRef PageFreeListReturnBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), GGlobalDistanceFieldMaxPageNum), TEXT("GlobalDistanceField.PageFreeListReturn"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PageFreeListReturnAllocatorBuffer, PF_R32_UINT), 0);
-
-		// Each page update tile returns at most one page to the free list (web direct dispatch bound)
-		uint64 MaxPageFreeListReturns = 0;
 
 		// TODO: atlas PageComposeTileBuffer and use SkipBarrier in order to allow overlap in this pass.
 		// Allocate pages for objects and build page lists
@@ -3171,16 +2834,13 @@ void UpdateGlobalDistanceFieldCache(
 			PermutationVector.Set<FAllocatePagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 			auto ComputeShader = View.ShaderMap->GetShader<FAllocatePagesCS>(PermutationVector);
 
-			GlobalDistanceFieldWebDirectDispatch::AddPass(
+			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("AllocatePages Clipmap:%d", PackedClipmap.Index),
 				ComputeShader,
 				PassParameters,
-				&PassParameters->WebDirectDispatch,
 				PackedClipmap.PageUpdateIndirectArgBuffer,
-				PackedClipmap.MaxPageUpdateTiles);
-
-			MaxPageFreeListReturns += PackedClipmap.MaxPageUpdateTiles;
+				0);
 		}
 
 		// Return to the free list
@@ -3216,17 +2876,13 @@ void UpdateGlobalDistanceFieldCache(
 
 				auto ComputeShader = View.ShaderMap->GetShader<FPageFreeListReturnCS>();
 
-				// PageFreeListReturnCS skips every element at or past the return count, so a direct dispatch needs no early-out
-				const uint64 MaxReturns = FMath::Min<uint64>(MaxPageFreeListReturns, GGlobalDistanceFieldMaxPageNum);
-
-				GlobalDistanceFieldWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ReturnToPageFreeList"),
 					ComputeShader,
 					PassParameters,
-					nullptr,
 					FreeListReturnIndirectArgBuffer,
-					(uint32)FMath::DivideAndRoundUp<uint64>(MaxReturns, FPageFreeListReturnCS::GetGroupSize()));
+					0);
 			}
 		}
 
@@ -3279,17 +2935,13 @@ void UpdateGlobalDistanceFieldCache(
 					PermutationVector.Set<FCompositeObjectsIntoPagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 					auto ComputeShader = View.ShaderMap->GetShader<FCompositeObjectsIntoPagesCS>(PermutationVector);
 
-					// AllocatePagesCS adds GLOBAL_DISTANCE_FIELD_PAGE_GROUP_NUM groups per allocated page, at most one page per update tile
-					const uint32 PageComposeGroupsPerPage = FMath::Cube(GGlobalDistanceFieldPageResolutionInAtlas / 4);
-
-					GlobalDistanceFieldWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("CompositeObjectsIntoPages Clipmap:%d", PackedClipmap.Index),
 						ComputeShader,
 						PassParameters,
-						&PassParameters->WebDirectDispatch,
 						PackedClipmap.PageComposeIndirectArgBuffer,
-						PackedClipmap.MaxPageUpdateTiles * PageComposeGroupsPerPage);
+						0);
 				}
 			}
 		}
@@ -3321,14 +2973,13 @@ void UpdateGlobalDistanceFieldCache(
 					PermutationVector.Set<FCompositeObjectsIntoObjectGridPagesCS::FOffsetDataStructure>(GDistanceFieldOffsetDataStructure);
 					auto ComputeShader = View.ShaderMap->GetShader<FCompositeObjectsIntoObjectGridPagesCS>(PermutationVector);
 
-					GlobalDistanceFieldWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("CompositeObjectsIntoObjectGridPages Clipmap:%d", PackedClipmap.Index),
 						ComputeShader,
 						PassParameters,
-						&PassParameters->WebDirectDispatch,
 						PackedClipmap.BuildObjectGridIndirectArgBuffer,
-						PackedClipmap.MaxPageUpdateTiles);
+						0);
 				}
 			}
 		}

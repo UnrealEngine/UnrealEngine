@@ -89,7 +89,8 @@ cooked without the deferred tier or on a device that cannot run it.
 The desktop tier (`SP_WEBGPU_SM5`, "WebGPU SM5 (experimental)": the deferred renderer with GPU Scene, software Lumen,
 distance fields and TAA; no Nanite, no ray tracing, no 64-bit image atomics) is **experimental and not part of Preview 1**.
 It is cooked only with **Target desktop tier** (`bTargetDesktopTier=True`, off by default) and runs only when asked for
-(`?tier=desktop`).
+(`?tier=desktop`), never in a Linux browser (Chrome on Linux spent about 1.3 ms of its GPU process on each indirect compute
+dispatch there, which halved the tier's frame rate).
 
 **Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
 CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos

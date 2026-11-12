@@ -11,7 +11,6 @@
 #include "UnrealEngine.h"
 #include "PixelShaderUtils.h"
 #include "SceneViewState.h"
-#include "RHIGlobals.h"
 
 namespace
 {
@@ -58,14 +57,6 @@ namespace
 		TEXT("r.MotionBlur.HalfResGather"), 1,
 		TEXT("Whether to do motion blur filter dynamically at half res under heavy motion."),
 		ECVF_Scalability | ECVF_RenderThreadSafe);
-
-	TAutoConsoleVariable<int32> CVarMotionBlurWebDirectDispatch(
-		TEXT("r.MotionBlur.WebDirectDispatch"), 1,
-		TEXT("On web shader platforms, dispatch each tile classification of the motion blur filter directly with one group per\n")
-		TEXT("filter tile instead of indirectly. The web GPU API validates every indirect dispatch with work of its own; the shader\n")
-		TEXT("returns at once from the groups past the classification's tile count, so the result is the same.\n")
-		TEXT("No effect on other shader platforms."),
-		ECVF_RenderThreadSafe);
 
 	TAutoConsoleVariable<int32> CVarMotionBlurAllowExternalVelocityFlatten(
 		TEXT("r.MotionBlur.AllowExternalVelocityFlatten"), 1,
@@ -1151,13 +1142,6 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 			OriginalPassParameters.OutputMip2 ? TEXT(" OutputMip2") : TEXT(""),
 			Viewports.Color.Rect.Width(), Viewports.Color.Rect.Height());
 
-		// Web shader platforms: one group per filter tile, dispatched directly (the shader drops the groups past the tile count).
-		const FIntVector DirectFilterGroupCount(TileListMaxSize, 1, 1);
-		const bool bDirectFilterDispatch = IsWebGPUShaderPlatform(View.GetShaderPlatform())
-			&& CVarMotionBlurWebDirectDispatch.GetValueOnRenderThread() != 0
-			&& TileListMaxSize > 0
-			&& TileListMaxSize <= GRHIMaxDispatchThreadGroupsPerDimension.X;
-
 		for (int32 TileClassifcation = 0; TileClassifcation < int32(FMotionBlurFilterCS::ETileClassification::MAX); TileClassifcation++)
 		{
 			FMotionBlurFilterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMotionBlurFilterCS::FParameters>();
@@ -1176,26 +1160,13 @@ FMotionBlurOutputs AddMotionBlurFilterPass(
 			}
 
 			TShaderMapRef<FMotionBlurFilterCS> ComputeShader(View.ShaderMap, PermutationVector);
-			if (bDirectFilterDispatch)
-			{
-				PassParameters->DispatchParameters = nullptr;
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("MotionBlur Filter(%s)", kTileClassificationNames[int32(PermutationVector.Get<FMotionBlurFilterCS::FTileClassificationDim>())]),
-					ComputeShader,
-					PassParameters,
-					DirectFilterGroupCount);
-			}
-			else
-			{
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("MotionBlur Filter(%s)", kTileClassificationNames[int32(PermutationVector.Get<FMotionBlurFilterCS::FTileClassificationDim>())]),
-					ComputeShader,
-					PassParameters,
-					DispatchParameters,
-					/* IndirectArgsOffset = */ sizeof(FRHIDispatchIndirectParameters) * TileClassifcation);
-			}
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("MotionBlur Filter(%s)", kTileClassificationNames[int32(PermutationVector.Get<FMotionBlurFilterCS::FTileClassificationDim>())]),
+				ComputeShader,
+				PassParameters,
+				DispatchParameters,
+				/* IndirectArgsOffset = */ sizeof(FRHIDispatchIndirectParameters) * TileClassifcation);
 		}
 	}
 
