@@ -165,6 +165,8 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.graphics.Insets;
 import android.view.WindowManager;
 import android.view.Display;
 import android.view.Window;
@@ -477,6 +479,14 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	// Keep a reference to the main content view so we can bring up the virtual keyboard without an editbox
 	private View mainView;
 	private boolean bKeyboardShowing;
+	// Kept off screen and transparent during the IME show animation, so the field neither tracks
+	// the slide-up nor takes touches before it is visible. Cleared by WindowInsetsAnimation.onProgress
+	// once the keyboard is within one field height of its final position, by onEnd (API 30+),
+	// or by CheckKeyboardDisplayed when no animation ran (pre-30, or the IME was already visible).
+	private boolean bWaitingForImeShowAnimation;
+	// Fade-in length for the revealed EditText, from the VirtualKeyboardInputFadeInMs project setting.
+	// Runs over the last stretch of the IME slide-up; 0 shows the field as soon as it is revealed.
+	private int VirtualKeyboardInputFadeInMs = 100;
 	private boolean bKeyboardInputCommittedByEnterKey = false;
 	
 	private View mainDecorView;
@@ -4565,6 +4575,12 @@ Trace.endSection();
 				Log.debug( "Did not find DepthBufferPreference, using default.");
 			}
 
+			if (bundle.containsKey("com.epicgames.unreal.GameActivity.VirtualKeyboardInputFadeInMs"))
+			{
+				VirtualKeyboardInputFadeInMs = bundle.getInt("com.epicgames.unreal.GameActivity.VirtualKeyboardInputFadeInMs");
+				Log.debug( "Found VirtualKeyboardInputFadeInMs = " + VirtualKeyboardInputFadeInMs);
+			}
+
 			if (bundle.containsKey("com.epicgames.unreal.GameActivity.PropagateAlpha"))
 			{
 				PropagateAlpha = bundle.getInt("com.epicgames.unreal.GameActivity.PropagateAlpha");
@@ -4933,6 +4949,11 @@ Trace.beginSection("UI Building");
 
 		containerFrameLayout = new FrameLayout(activityContext);
 		virtualKeyboardLayout = new LinearLayout(activityContext);
+		// The EditText is anchored at the bottom of this layout. The window insets listener
+		// pads the layout by the navigation bars and the IME, so the field sits above the
+		// keyboard and clear of the navigation bar without manual positioning.
+		virtualKeyboardLayout.setOrientation(LinearLayout.VERTICAL);
+		virtualKeyboardLayout.setGravity(Gravity.BOTTOM);
 
 		if (!isStandalone)
 		{
@@ -4961,6 +4982,21 @@ Trace.beginSection("UI Building");
 				mainRootView.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
 					@Override
        				public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+						// Pad the virtual keyboard layout by the navigation bars and display cutout on the sides and,
+						// at the bottom, by the IME or a visible navigation bar, whichever is taller: a floating IME
+						// reports a zero inset and the field must still clear the bar. The insets are authoritative
+						// under immersive flags, unlike getWindowVisibleDisplayFrame.
+						if (Build.VERSION.SDK_INT >= 30)
+						{
+							Insets sideInsets = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+							int bottomInset = Math.max(insets.getInsets(WindowInsets.Type.ime()).bottom, insets.getInsets(WindowInsets.Type.navigationBars()).bottom);
+							virtualKeyboardLayout.setPadding(sideInsets.left, 0, sideInsets.right, bottomInset);
+						}
+						else
+						{
+							virtualKeyboardLayout.setPadding(insets.getStableInsetLeft(), 0, insets.getStableInsetRight(), insets.getSystemWindowInsetBottom());
+						}
+
 						safezone.set(0,0,0,0);
 						StringBuilder cutoutRects = new StringBuilder();
 						StringBuilder roundedCorners = new StringBuilder();
@@ -5044,9 +5080,39 @@ Trace.beginSection("UI Building");
 						return insets;
 					}
 				});
+
+				// Reveal the EditText when the IME show animation finishes, so it appears at
+				// its final position instead of tracking the slide-up.
+				if (Build.VERSION.SDK_INT >= 30)
+				{
+					mainRootView.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE)
+					{
+						@Override
+						public WindowInsets onProgress(WindowInsets insets, java.util.List<WindowInsetsAnimation> runningAnimations)
+						{
+							// The layout is already padded by the final IME inset, so the difference to the animated
+							// inset is the keyboard's remaining travel. Start the fade-in once that is within one
+							// field height, so the EditText is opaque by the time the keyboard lands.
+							if (bWaitingForImeShowAnimation && virtualKeyboardLayout.getPaddingBottom() - insets.getInsets(WindowInsets.Type.ime()).bottom <= newVirtualKeyboardInput.getHeight())
+							{
+								revealVirtualKeyboardInput();
+							}
+							return insets;
+						}
+
+						@Override
+						public void onEnd(WindowInsetsAnimation animation)
+						{
+							if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0 && bWaitingForImeShowAnimation)
+							{
+								revealVirtualKeyboardInput();
+							}
+						}
+					});
+				}
 			}
-			
-		
+
+
 			createVirtualKeyboardInput();
 		
 			mainView.getViewTreeObserver().addOnGlobalLayoutListener( new ViewTreeObserver.OnGlobalLayoutListener()
@@ -5088,13 +5154,6 @@ Trace.beginSection("UI Building");
     					keyboardRect.right = ( leftDiff > 0 ) ? visibleRect.left : mainDecorViewRect.right; // keyboard is on the left
     					keyboardRect.bottom = ( topDiff > 0 ) ? visibleRect.top : mainDecorViewRect.bottom; // keyboard is on the top
 
-						//keyboard Y coord
-						int keyboardYPos = visibleRect.bottom - newVirtualKeyboardInput.getHeight();
-
-						//avoid negative coords if the keyboard is shown on top of the screen
-						if(keyboardYPos < 0)
-							keyboardYPos = visibleRect.top + newVirtualKeyboardInput.getHeight();
-
 						int visibleScreenYOffset = Math.max(bottomDiff, topDiff);
 
 						//Log.debug("VK: show?" + visibleScreenYOffset + "," + newVirtualKeyboardInput.getY());
@@ -5111,11 +5170,6 @@ Trace.beginSection("UI Building");
 							{
 								nativeVirtualKeyboardShown( keyboardRect.left, keyboardRect.top, keyboardRect.right, keyboardRect.bottom );
 
-								//Log.debug("VK: show");
-								//#jira UE-55117 Android virtual keyboard can have text input hidden by software buttons
-								newVirtualKeyboardInput.getLayoutParams().width = Math.abs(visibleRect.right - visibleRect.left);
-								newVirtualKeyboardInput.setX(leftDiff);
-								newVirtualKeyboardInput.setY(keyboardYPos);
 								if (!bSurfaceViewIsTransparent)
 								{
 									bSurfaceViewIsTransparent = true;
@@ -5131,14 +5185,14 @@ Trace.beginSection("UI Building");
 							{
 								nativeVirtualKeyboardShown( keyboardRect.left, keyboardRect.top, keyboardRect.right, keyboardRect.bottom );
 							
-								if (newVirtualKeyboardInput.getY() > 0)
+								if (newVirtualKeyboardInput.getAlpha() > 0f)
 								{
 
 									//Log.debug("VK: hide");
 
-									//set offscreen
-									newVirtualKeyboardInput.setY(-1000);
-									
+									// Hidden until the next show reveals it.
+									newVirtualKeyboardInput.setAlpha(0f);
+
 									if (bSurfaceViewIsTransparent)
                                     {
                                     	bSurfaceViewIsTransparent = false;
@@ -5913,6 +5967,12 @@ Trace.endSection();
 	{
 		super.onConfigurationChanged(newConfig);
 //$${gameActivityonConfigurationChangedAdditions}$$
+		// A config change can interrupt the IME show animation before onEnd fires;
+		// don't leave the EditText transparent.
+		if (bWaitingForImeShowAnimation)
+		{
+			revealVirtualKeyboardInput();
+		}
 		// recalculate current orientation (the one in the Configuration object is only portrait/landscape and does not convert to EDeviceScreenOrientation)
 		// AndroidThunkJava_GetDeviceOrientation will call nativeOnOrientationChanged if the current orientation actually changes from last time
 		AndroidThunkJava_GetDeviceOrientation();
@@ -6236,12 +6296,16 @@ Trace.endSection();
 				{
 					virtualKeyboardLayout.addView(newVirtualKeyboardInput);
 				}
-				
+
 				//newVirtualKeyboardInput.setBackgroundColor(Color.TRANSPARENT);
 				//newVirtualKeyboardInput.setCursorVisible(false);
 
-				//set offscreen
-				newVirtualKeyboardInput.setY(-1000);
+				// Above the top edge and transparent during the IME slide-up, so the field cannot be
+				// seen or tapped; moved into place and faded in as the keyboard nears its final position.
+				newVirtualKeyboardInput.animate().cancel();
+				newVirtualKeyboardInput.setTranslationY(-mainDecorView.getHeight());
+				newVirtualKeyboardInput.setAlpha(0f);
+				bWaitingForImeShowAnimation = true;
 
 				//set new content
 				newVirtualKeyboardInput.setText(virtualKeyboardInputContent);
@@ -6313,7 +6377,7 @@ Trace.endSection();
 					nativeVirtualKeyboardVisible(true);
 					bKeyboardShowing = true;
 					bKeyboardInputCommittedByEnterKey = false;
-					
+
 					CheckKeyboardDisplayed();
 				}
 			}
@@ -6331,16 +6395,29 @@ Trace.endSection();
 							Log.warn("Unable to clear focus from virtualKeyboardInput");
 						}
 					}
-					//set offscreen
-					newVirtualKeyboardInput.setY(-1000);
+
+					// Hide the IME before detaching the EditText: after removeView the
+					// EditText's getWindowToken() returns null and hideSoftInputFromWindow
+					// becomes a no-op. Use the decor view's token — always valid while
+					// the activity exists, independent of the EditText's attach state.
+					InputMethodManager imm =(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+					imm.hideSoftInputFromWindow(getWindow().getDecorView().getWindowToken(), 0);
+
+					// Stop a pending fade-in before the EditText is detached.
+					newVirtualKeyboardInput.animate().cancel();
+					bWaitingForImeShowAnimation = false;
 
 					if (virtualKeyboardLayout.getChildCount() == 1)
 					{
 						virtualKeyboardLayout.removeView(newVirtualKeyboardInput);
 					}
 
-					InputMethodManager imm =(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
-					imm.hideSoftInputFromWindow(newVirtualKeyboardInput.getWindowToken(), 0);
+					// Transfer focus to mainView so the IMM's served-view reference is
+					// no longer our EditText. Without this, the IMM keeps a stale handle
+					// to the removed EditText; when hardware keys are typed afterward,
+					// the system resolves to that handle and shows the floating IME
+					// control panel as a fallback "where do you want to type?" affordance.
+					mainView.requestFocus();
 
 					String finalMessage = newVirtualKeyboardInput.getText().toString();
 					nativeVirtualKeyboardDismissed(!bKeyboardInputCommittedByEnterKey, finalMessage);
@@ -6356,6 +6433,20 @@ Trace.endSection();
 	}
 
 	// timer to check if the onGlobalLayout callback was correctly called when displaying the virtual keyboard
+	private void revealVirtualKeyboardInput()
+	{
+		bWaitingForImeShowAnimation = false;
+		newVirtualKeyboardInput.setTranslationY(0f);
+		if (VirtualKeyboardInputFadeInMs > 0)
+		{
+			newVirtualKeyboardInput.animate().alpha(1f).setDuration(VirtualKeyboardInputFadeInMs);
+		}
+		else
+		{
+			newVirtualKeyboardInput.setAlpha(1f);
+		}
+	}
+
 	private void CheckKeyboardDisplayed()
 	{
 		virtualKeyboardHandler.postDelayed(new Runnable()
@@ -6364,10 +6455,11 @@ Trace.endSection();
 			{
 				synchronized(_activity) 
 				{
-					if(bKeyboardShowing && newVirtualKeyboardInput.getY() < 0) 
+					// showSoftInput runs no IME animation when the IME is already visible, and pre-30
+					// has no animation callback at all; reveal the EditText if it is still waiting.
+					if (bKeyboardShowing && bWaitingForImeShowAnimation)
 					{
-						//couldn't show the VK input. Force layout refresh
-						mainView.requestLayout();
+						revealVirtualKeyboardInput();
 					}
 				}
 			}
@@ -9180,7 +9272,7 @@ Trace.endSection();
 		{
 			Rect r = new Rect();
 			view.getGlobalVisibleRect(r);
-			if (r.contains(x, y) || newVirtualKeyboardInput.getY() < 0) 
+			if (r.contains(x, y) || bWaitingForImeShowAnimation) 
 			{
 				//Log.debug("VK: AndroidThunkJava_VirtualInputIgnoreClick true");
 				return true;

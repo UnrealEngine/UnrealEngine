@@ -631,6 +631,10 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Block Android system keys being sent from controllers"))
 	bool bBlockAndroidKeysOnControllers;
 
+	// Fade-in length in milliseconds of the virtual keyboard text field once the keyboard has slid into place. 0 shows the field immediately.
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Virtual keyboard text field fade-in (ms)", ClampMin = "0"))
+	int32 VirtualKeyboardInputFadeInMs = 100;
+
 	// Block force feedback on the device when controllers are attached.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = Input, meta = (DisplayName = "Block force feedback on the device when controllers are attached"))
 	bool bControllersBlockDeviceFeedback;

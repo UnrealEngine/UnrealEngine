@@ -3028,6 +3028,10 @@ LD_HWASAN=1 exec $cmd";
 			string orientation = ConvertOrientationIniValue(GetOrientation(arch));
 			ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bFullScreen", out bool enableFullScreen);
 			ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bUseDisplayCutout", out bool useDisplayCutout);
+			if (!ini.TryGetValue("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "VirtualKeyboardInputFadeInMs", out int virtualKeyboardInputFadeInMs))
+			{
+				virtualKeyboardInputFadeInMs = 100;
+			}
 			ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "RoundedEdgeSafeZone", out string roundedEdgeSafeZone);
 			ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bAllowResizing", out bool allowResizing);
 			ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSupportSizeChanges", out bool supportSizeChanges);
@@ -3362,6 +3366,7 @@ LD_HWASAN=1 exec $cmd";
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.bUseExternalFilesDir\" android:value=\"{0}\"/>", useExternalFilesDir ? "true" : "false"));
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.bPublicLogFiles\" android:value=\"{0}\"/>", publicLogFiles ? "true" : "false"));
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.bUseDisplayCutout\" android:value=\"{0}\"/>", useDisplayCutout ? "true" : "false"));
+			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.VirtualKeyboardInputFadeInMs\" android:value=\"{0}\"/>", virtualKeyboardInputFadeInMs));
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.RoundedEdgeSafeZone\" android:value=\"{0}\"/>", roundedEdgeSafeZone));
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.bAllowIMU\" android:value=\"{0}\"/>", allowIMU ? "true" : "false"));
 			text.AppendLine(String.Format("\t\t<meta-data android:name=\"com.epicgames.unreal.GameActivity.bSupportsVulkan\" android:value=\"{0}\"/>", supportsVulkan ? "true" : "false"));
