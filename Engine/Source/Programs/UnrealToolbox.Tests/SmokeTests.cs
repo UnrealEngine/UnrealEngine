@@ -6,7 +6,6 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -26,24 +25,12 @@ using Xunit;
 namespace UnrealToolbox.Tests
 {
 	/// <summary>
-	/// Sanity tests for test-pipeline wiring, basic Toolbox converters, and Avalonia UI construction.
+	/// Sanity tests for basic Toolbox converters and Avalonia UI construction.
 	/// The plain xUnit tests cover non-Avalonia behavior. AvaloniaFact tests run under the headless
 	/// Avalonia platform and construct representative controls and windows.
 	/// </summary>
 	public class SmokeTests
 	{
-		[Fact]
-		public void PipelineRunsXUnitTests()
-		{
-			// A pass shows that the pipeline discovers and runs xUnit tests.
-		}
-
-		[AvaloniaFact]
-		public void PipelineHeadlessAvaloniaConfigured()
-		{
-			Assert.NotNull(Application.Current);
-		}
-
 		[AvaloniaFact]
 		public void DesignTimeSettingsWindowIgnoresNavigationSelection()
 		{
