@@ -549,6 +549,14 @@ uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
 	return bEnableShadingModelSupport ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
+// One light pass over every lit shading model (r.Mobile.DeferredLighting.SingleShadingModelPass), on the scene's platform: the base
+// pass marks the stencil class with the material's, which is the same platform. The predicate is false without GBuffer custom data,
+// so the shading model support permutation it selects is always in the scene's shader maps.
+static bool UseSingleShadingModelPass(const FScene& Scene)
+{
+	return MobileDeferredLightingUsesSingleShadingModelPass(Scene.GetShaderPlatform());
+}
+
 static void RenderSkyLightToSky(
 	FRHICommandList& RHICmdList,
 	const FScene& Scene,
@@ -661,7 +669,8 @@ void RenderReflectionEnvironmentSkyLighting(
 	uint8 StencilRef = PassShadingModelStencilValue(/*bEnableShadingModelSupport=*/false);
 
 	bool bEnableShadingModelSupport = false;
-	if (!IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView) && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()))
+	if ((!IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView) && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()))
+		|| UseSingleShadingModelPass(Scene))
 	{
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
 			false, CF_Always,
@@ -801,14 +810,20 @@ static void RenderDirectionalLight(
 		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI();
 	}
 	
-	// Do two passes, first masking DefautLit, second masking all other shading models
+	// Do two passes, first masking DefautLit, second masking all other shading models (one pass masking all of them with a single shading model pass)
 	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
 	int32 NumPasses = 1;
 	uint32 PassEnableShadingModelSupport = 0;
 	uint32 ShadingModelStencilRef[2] = {};
 	ShadingModelStencilRef[0] = PassShadingModelStencilValue(/*bEnableShadingModelSupport=*/false);
 
-	if (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()))
+	if (UseSingleShadingModelPass(Scene))
+	{
+		// One pass: the base pass marks every lit shading model, DefaultLit included, with the shading models' stencil value
+		PassEnableShadingModelSupport = 1;
+		ShadingModelStencilRef[0] = PassShadingModelStencilValue(/*bEnableShadingModelSupport=*/true);
+	}
+	else if (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()))
 	{
 		const int32 PassIndex = NumPasses++;
 		PassEnableShadingModelSupport |= (1 << PassIndex);
@@ -1127,9 +1142,10 @@ static void RenderLocalLight(
 	const bool bCapsuleLight = CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
 								(PassParameters.Light.SourceRadius != 0	|| PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
 	
-	// Do two passes, first masking DefautLit, second masking all other shading models
+	// Do two passes, first masking DefautLit, second masking all other shading models (one pass masking all of them with a single shading model pass)
 	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
-	int32 NumPasses = !bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()) ? 2 : 1;
+	const bool bSingleShadingModelPass = UseSingleShadingModelPass(Scene);
+	int32 NumPasses = !bSingleShadingModelPass && !bOnlyDefaultLitInView && MobileUsesGBufferCustomData(Scene.GetShaderPlatform()) ? 2 : 1;
 
 	for (int32 PassIndex = 0; PassIndex < NumPasses; PassIndex++)
 	{
@@ -1141,7 +1157,7 @@ static void RenderLocalLight(
 			const uint8 LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
 			LightingChannelMask &= ~(1u << LightingChannel);
 
-			const bool bEnableShadingModelSupport = (PassIndex > 0);
+			const bool bEnableShadingModelSupport = bSingleShadingModelPass || (PassIndex > 0);
 			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View, LightBounds, LightingChannel, bEnableShadingModelSupport);
 
 			FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
@@ -1392,6 +1408,8 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 	// The material's platform, which is the scene's that the light passes read (GMaxRHIShaderPlatform outside an editor preview)
 	const EShaderPlatform ShaderPlatform = Material.GetShaderPlatform();
 	const bool bMobileUsesShadowMaskTexture = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows);
+	// A single shading model pass draws the shading model support permutation only (the precache folds the repeated initializers)
+	const bool bSingleShadingModelPass = MobileDeferredLightingUsesSingleShadingModelPass(ShaderPlatform);
 
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, bool bInlineReflectionAndSky, bool bOnlyDefaultLitInView, int32 ShadowQuality, bool bHasBoxSphere)
@@ -1399,7 +1417,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 			const uint32 CustomPassIndex = 1;
 			const int PassEnableShadingModelSupport = (!bOnlyDefaultLitInView && MobileUsesGBufferCustomData(ShaderPlatform)) ? (1 << CustomPassIndex) : 0;
 			const bool bDynamicSkyLight = true;
-			const bool bShadingModelSupport = PassEnableShadingModelSupport & (1 << PassIndex);
+			const bool bShadingModelSupport = bSingleShadingModelPass || (PassEnableShadingModelSupport & (1 << PassIndex));
 			const bool bUseClusteredLights = UseClusteredDeferredShading(ShaderPlatform);
 			const bool bClustredReflection = bInlineReflectionAndSky && bHasBoxSphere;
 			const bool bPlanarReflection = false;
@@ -1527,11 +1545,13 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 	// The material's platform, which is the scene's that the light passes read (GMaxRHIShaderPlatform outside an editor preview)
 	const EShaderPlatform ShaderPlatform = Material.GetShaderPlatform();
+	// A single shading model pass draws the shading model support permutation only (the precache folds the repeated initializers)
+	const bool bSingleShadingModelPass = MobileDeferredLightingUsesSingleShadingModelPass(ShaderPlatform);
 
 	auto AddPSOInitializer =
 		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight)
 		{
-			const bool bEnableShadingModelSupport = (PassIndex > 0);
+			const bool bEnableShadingModelSupport = bSingleShadingModelPass || (PassIndex > 0);
 			const bool bShouldCastShadow = false;
 			const int32 LightingChannel = 0;
 			const bool bReverseCulling = false;

@@ -364,6 +364,18 @@ RENDERCORE_API bool MobileUsesExtendedGBuffer(const FStaticShaderPlatform Platfo
 
 RENDERCORE_API bool MobileUsesGBufferCustomData(const FStaticShaderPlatform Platform);
 
+/**
+ * Whether mobile deferred shading marks DefaultLit with the other lit shading models' stencil class (SetMobileBasePassDepthState:
+ * the base pass and the depth and velocity prepasses) and draws each directional and local light, and the reflection and sky
+ * lighting, once over that class with the shading model support permutation (the light passes and their PSO precache
+ * collectors), when Platform renders mobile deferred: r.Mobile.DeferredLighting.SingleShadingModelPass is on for Platform and
+ * its GBuffer has custom data. False
+ * without custom data, where every lit pixel is already in the DefaultLit class and lit by one pass. Only mobile deferred code
+ * reads it; on other platforms its value has no meaning. Simple (particle) lights follow the directional light under clustered
+ * deferred shading and are otherwise unchanged.
+ */
+RENDERCORE_API bool MobileDeferredLightingUsesSingleShadingModelPass(const FStaticShaderPlatform Platform);
+
 RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileUsesFullDepthPrepass(const FStaticShaderPlatform Platform);

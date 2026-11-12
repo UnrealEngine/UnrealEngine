@@ -41,7 +41,8 @@ EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform Shade
 
 uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel, const FStaticShaderPlatform Platform)
 {
-	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit))
+	// A single deferred lighting pass for all lit shading models marks DefaultLit as the other lit shading models
+	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit) && !MobileDeferredLightingUsesSingleShadingModelPass(Platform))
 	{
 		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 	}
