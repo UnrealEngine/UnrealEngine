@@ -241,7 +241,8 @@ private:
 	// Display level; any other failure is logged as an error.
 	void OnPageLoadError(bool bTimedOut = false);
 	void HandlePageLoadError(EWebBrowserDocumentState DocumentState);
-	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState);
+	// Handles document completion using PageUrl, the main frame's loaded URL, to authorize web API setup.
+	void HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState, const FString& PageUrl);
 	// Applies the navigation policy. Returns true to block the navigation.
 	bool HandleBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 

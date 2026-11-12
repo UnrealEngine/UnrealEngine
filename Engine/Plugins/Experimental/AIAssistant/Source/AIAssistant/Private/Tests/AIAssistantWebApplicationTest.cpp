@@ -2800,6 +2800,69 @@ namespace UE::AIAssistant
 #endif
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestPageLoadOutsideMainUrlReplacesConnectedPage,
+		"AIAssistant.Assistant.WebApplication.PageLoadOutsideMainUrlReplacesConnectedPage",
+		AIAssistantTest::Flags);
+
+	// Page loads outside and under main_url disconnect and reconnect the API, even without navigation callbacks.
+	bool FAIAssistantWebApplicationTestPageLoadOutsideMainUrlReplacesConnectedPage::RunTest(const FString& UnusedParameters)
+	{
+		FWebHostServices HostServices;
+		HostServices.CreateStagingBackend = [](const FString&) -> TSharedPtr<IAgentStagingBackend>
+		{
+			return MakeShared<FFakeStagingBackend>();
+		};
+		FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+		const TSharedPtr<FSpyWebApplication> WebApplication = WebApplicationWithTracker.WebApplication;
+		if (!WebApplicationWithTracker.EnsureInitialized())
+		{
+			return false;
+		}
+
+		AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+		WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/false);
+		TestEqual(TEXT("NotLoadedOutsideMainUrl"), WebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+
+		WebApplicationWithTracker.WebApiCountBeforeNavigation = WebApplicationWithTracker.WebApiTracker.WebApis.Num();
+		WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/true);
+		TestTrue(TEXT("HasStagingBackend"), FAIAssistantWebApplicationAccessor::GetStagingBackend(*WebApplication).IsValid());
+		return WebApplicationWithTracker.TestInitialized();
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestPageLoadOutsideMainUrlCancelsCheck,
+		"AIAssistant.Assistant.WebApplication.PageLoadOutsideMainUrlCancelsCheck",
+		AIAssistantTest::Flags);
+
+	// A load outside main_url invalidates the earlier page's availability check, even without a navigation callback.
+	bool FAIAssistantWebApplicationTestPageLoadOutsideMainUrlCancelsCheck::RunTest(const FString& UnusedParameters)
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		const TSharedPtr<FSpyWebApplication> WebApplication = WebApplicationWithTracker.WebApplication;
+		WebApplicationWithTracker.NavigateToMainUrl();
+		const TSharedPtr<FFakeWebApi> FakeWebApi = WebApplicationWithTracker.GetWebApi();
+		if (!FakeWebApi)
+		{
+			return false;
+		}
+		const TArray<FFakeWebApi::FExecutedAsyncFunction> Checks =
+			FakeWebApi->FindExecutedAsyncFunctions(TEXT(""), FFakeWebApi::GetWebApiAvailableFunction());
+		if (!TestEqual(TEXT("OneCheck"), Checks.Num(), 1))
+		{
+			return false;
+		}
+
+		AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+		WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/false);
+		FWebApiAvailability Available;
+		Available.bValue = true;
+		FakeWebApi->CompleteAsyncFunction(Checks[0], Available.ToJson(false), false);
+
+		TestEqual(TEXT("NotLoaded"), WebApplication->GetLoadState(), FWebApplication::ELoadState::NotLoaded);
+		return TestEqual(TEXT("NoLocaleUpdate"), FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("updateGlobalLocale")).Num(), 0);
+	}
+
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationStagingScopeSpec,
 		"AIAssistant.Assistant.WebApplication.StagingScope",
@@ -3277,6 +3340,39 @@ namespace UE::AIAssistant
 				return;
 			}
 			TestEqual(TEXT("AnsweredTheRunningCall"), Landed->ToolCallId, MakeToolCallId(1, 1));
+		});
+
+		It(TEXT("sends no tool answer to a page outside main_url that replaced the page without a navigation"), [this]
+		{
+			// Complete the environment update queued by toolset registration so tool answers can execute.
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			const TUniquePtr<FAgentEnvironmentHandle> AgentEnvironment = Tracker->TestExpectAddAgentEnvironment();
+			if (!AgentEnvironment.IsValid() || !Tracker->TestExpectSetAgentEnvironment(AgentEnvironment->Id))
+			{
+				return;
+			}
+			AddToolCall(TEXT("SpreadJelly"));
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+				TEXT("conv-1"));
+			const TSharedPtr<FFakeWebApi> FakeWebApi = Tracker->GetWebApi();
+			if (!FakeWebApi)
+			{
+				return;
+			}
+			WebApplication->bCallBaseAddUserMessageToConversation = true;
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			AddExpectedMessage(TEXT("so the editor does not connect it to the assistant"), EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			WebApplication->OnPageLoadComplete(/*bAllowAgentProcessBridge=*/true, /*bIsAssistantPage=*/false);
+			// The reset answers the queued call. The running call produces a response when its tool completes.
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			TestEqual(TEXT("AnsweredCount"), WebApplication->AddUserMessageToConversationCalls.Num(), 2);
+			TestEqual(TEXT("NoAnswerToThePage"), FakeWebApi->FindExecutedAsyncFunctions(nullptr, TEXT("addMessageToConversation")).Num(), 0);
 		});
 
 		It(TEXT("answers a running call abandoned by a page reset once, when its tool lands"),

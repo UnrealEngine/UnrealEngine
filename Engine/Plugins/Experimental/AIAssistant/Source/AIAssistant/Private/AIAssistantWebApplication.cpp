@@ -571,9 +571,8 @@ namespace UE::AIAssistant
 		LoadState = ELoadState::NotLoaded;
 	}
 
-	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge)
+	void FWebApplication::OnPageLoadComplete(bool bAllowAgentProcessBridge, bool bIsAssistantPage)
 	{
-		EnsureInitialized();
 		// The page polls for the bridge, so a host created after ue:ready is still found.
 		UpdateAgentProcessBinding(bAllowAgentProcessBridge);
 		uint32 CheckedPageStateGeneration = 0;
@@ -581,12 +580,30 @@ namespace UE::AIAssistant
 			UE::TUniqueLock StateLock(StateMutex);
 			// The browser reports a load again whenever a frame inside the page finishes loading. The page itself
 			// was checked already, or is being checked.
-			if (bPageLoaded)
+			if (bPageLoaded && bLoadedPageIsAssistantPage == bIsAssistantPage)
 			{
 				return;
 			}
+			// If a load changes whether the page is under main_url, discard the earlier page's state.
+			// The browser already displays the replacement page. Disable API calls before draining queued tool responses.
+			if (bPageLoaded)
+			{
+				bApplicationAvailable = false;
+				ResetPageState();
+				LoadState = ELoadState::NotLoaded;
+			}
 			bPageLoaded = true;
+			bLoadedPageIsAssistantPage = bIsAssistantPage;
 			CheckedPageStateGeneration = PageStateGeneration;
+		}
+		// Recreate the staging backend after ResetPageState clears it.
+		EnsureInitialized();
+		// API setup shares the agent environment and registers callbacks that can supply tool calls.
+		// Only pages under main_url receive this setup.
+		if (!bIsAssistantPage)
+		{
+			UE_LOGF(LogAIAssistant, Warning, "The assistant panel loaded a page outside main_url, so the editor does not connect it to the assistant");
+			return;
 		}
 
 		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");

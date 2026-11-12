@@ -279,7 +279,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 				{
 					return;
 				}
-				This->HandlePageLoadCompleted(BrowserWindow->GetDocumentLoadingState());
+				This->HandlePageLoadCompleted(BrowserWindow->GetDocumentLoadingState(), BrowserWindow->GetUrl());
 			};
 			if (IsInGameThread())
 			{
@@ -463,18 +463,37 @@ void SAIAssistantWebBrowser::InitializeWebApplication()
 	SetWebApplication(NewWebApplication);
 }
 
-void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState)
+void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState DocumentState, const FString& PageUrl)
 {
 	check(IsInGameThread());
 	if (DocumentState != EWebBrowserDocumentState::Completed)
 	{
 		return;
 	}
+	const bool bFirstLoadReport = PageLoadState != EPageLoadState::Loaded;
 	PageLoadState = EPageLoadState::Loaded;
-	// Allow the agent bridge only on the assistant's own pages, because a redirect can land elsewhere without a
-	// navigation the policy sees.
-	const bool bAllowAgentProcessBridge = IsAgentProcessBridgePage(WebBrowserWidget.IsValid() ? WebBrowserWidget->GetUrl() : FString());
-	WithWebApplication([bAllowAgentProcessBridge](TSharedRef<FWebApplication> WebApplication) { WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge); });
+	// Validate the loaded main-frame URL before enabling the web API or agent bridge.
+	// Use the same main_url as LoadMainUrl.
+	const TSharedPtr<const FConfig> BridgeConfig = GetAgentProcessBridgeConfig();
+	const FString MainUrl = BridgeConfig.IsValid() ? BridgeConfig->MainUrl : CurrentConfig->GetOrLoad()->MainUrl;
+	const bool bIsAssistantPage = IsMainPageUrl(MainUrl, PageUrl);
+	if (!bIsAssistantPage)
+	{
+		if (bFirstLoadReport)
+		{
+			UE_LOGF(LogAIAssistant, Display, "The assistant panel loaded a page from %ls, which is outside main_url %ls", *FPlatformHttp::GetUrlBase(PageUrl), *MainUrl);
+		}
+		// If navigation did not start a load timer, start one to reconnect after the timeout.
+		if (!PageLoadTickerHandle.IsValid())
+		{
+			StartPageLoadTimer();
+		}
+	}
+	const bool bAllowAgentProcessBridge = IsAgentProcessBridgePage(PageUrl);
+	WithWebApplication([bAllowAgentProcessBridge, bIsAssistantPage](TSharedRef<FWebApplication> WebApplication)
+	{
+		WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge, bIsAssistantPage);
+	});
 	TrySelectDesiredConversation();
 	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
 	// boxes that are clicked on. Without this, this isn't always the case.
