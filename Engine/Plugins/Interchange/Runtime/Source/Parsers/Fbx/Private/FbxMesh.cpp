@@ -29,29 +29,24 @@
 
 namespace UE::Interchange::Private
 {
-	// Define our own winged edge struct and map lookup. FBX doesn't make any guarantees on edge directionality
-	// and so the assumption is that the direction can be either way.  
+	// FBX doesn't make any guarantees on edge directionality, so the vertices are stored in ascending order.
 	struct FWingedEdge
 	{
-		int32 VertexA, VertexB;
-				
-		[[nodiscard]] bool operator==(FWingedEdge InOtherEdge) const
+		FWingedEdge(int32 InVertexA, int32 InVertexB)
+			: VertexA(FMath::Min(InVertexA, InVertexB))
+			, VertexB(FMath::Max(InVertexA, InVertexB))
 		{
-			return (VertexA == InOtherEdge.VertexA && VertexB == InOtherEdge.VertexB) ||
-				(VertexB == InOtherEdge.VertexA && VertexA == InOtherEdge.VertexB);
 		}
-		
-		[[nodiscard]] uint32 GetTypeHash() const
+
+		int32 VertexA;
+		int32 VertexB;
+
+		[[nodiscard]] bool operator==(const FWingedEdge& Other) const = default;
+
+		[[nodiscard]] friend uint32 GetTypeHash(const FWingedEdge& Edge)
 		{
-			// The hash function needs to be symmetric for each vertex. We should assume that VertexA != VertexB.
-			// Also do some bit spreading in case the container wants higher, rather than lower bits.
-			return (static_cast<uint32>(VertexA) ^ static_cast<uint32>(VertexB)) * 0x85ebca6b;
+			return HashCombineFast(::GetTypeHash(Edge.VertexA), ::GetTypeHash(Edge.VertexB));
 		}
-	};
-			
-	static uint32 GetTypeHash(const FWingedEdge& InEdge)
-	{
-		return InEdge.GetTypeHash();
 	};
 
 
