@@ -2,14 +2,19 @@
 
 #include "EntityMetaDataStore.h"
 
+#include "Algo/Sort.h"
 #include "Algo/StableSort.h"
+#include "Algo/Unique.h"
 #include "Containers/Set.h"
+#include "Misc/EditorPathHelper.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Serialization/ArchiveUObject.h"
-#include "Serialization/StructuredArchiveAdapters.h"
+#include "UObject/LazyObjectPtr.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/PropertyVisitor.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::EntityMetaData
 {
@@ -29,104 +34,187 @@ namespace Private
 		return FName(SubPath.FindLastChar('.', LastDot) ? SubPath.RightChop(LastDot + 1) : SubPath);
 	}
 
-	/**
-	 * Finds, and optionally replaces, the object references a metadata struct holds that appear in a replacement map. Strong and
-	 * weak references are both followed. Deliberately not an object reference collector: struct serialization would then
-	 * only visit the properties holding strong references, and metadata references meshes through weak pointers.
-	 */
-	class FMetadataReferenceReplacer : public FArchiveUObject
+	/** One object reference of a metadata struct, as VisitReferences reports it. */
+	struct FMetadataReference
 	{
-	public:
-		FMetadataReferenceReplacer(const TMap<UObject*, UObject*>& InReplacementMap, bool bInReplace)
-			: ReplacementMap(InReplacementMap)
-			, bReplace(bInReplace)
+		enum class EKind : uint8
 		{
-			ArIsModifyingWeakAndStrongReferences = bInReplace;
-			ArIgnoreOuterRef = true;
-			ArIgnoreClassRef = true;
-			ArIgnoreArchetypeRef = true;
-		}
+			Hard,
+			Weak,
+			/** A soft (or lazy) pointer: references an object only while it resolves. */
+			Soft,
+			Interface,
+		};
 
-		void SerializeMetadata(UScriptStruct* Struct, void* Memory)
-		{
-			FStructuredArchiveFromArchive Adapter(*this);
-			Struct->SerializeItem(Adapter.GetSlot(), Memory, /*Defaults*/ nullptr);
-		}
+		const FProperty* Property = nullptr;
+		void* Value = nullptr;
+		EKind Kind = EKind::Hard;
 
-		bool HasFound() const
+		/** The referenced object: for a soft pointer, the object it resolves to now. */
+		UObject* Get() const
 		{
-			return bFound;
-		}
-
-		virtual FArchive& operator<<(UObject*& Object) override
-		{
-			if (UObject* const* Replacement = Object ? ReplacementMap.Find(Object) : nullptr)
+			switch (Kind)
 			{
-				bFound = true;
-				if (bReplace)
+			case EKind::Weak:
+				// Even if garbage: an object can be replaced after it was marked
+				return FWeakObjectProperty::GetPropertyValue(Value).Get(/*bEvenIfGarbage*/ true);
+			case EKind::Interface:
+				return FInterfaceProperty::GetPropertyValue(Value).GetObject();
+			default:
+				return CastFieldChecked<FObjectPropertyBase>(Property)->GetObjectPropertyValue(Value);
+			}
+		}
+
+		/** Whether a soft pointer names no object at all. */
+		bool IsNullSoftPointer() const
+		{
+			if (Property->IsA<FSoftObjectProperty>())
+			{
+				return FSoftObjectProperty::GetPropertyValue(Value).IsNull();
+			}
+			return FLazyObjectProperty::GetPropertyValue(Value).IsNull();
+		}
+
+		void Set(UObject* Object) const
+		{
+			if (Kind == EKind::Interface)
+			{
+				FScriptInterface* Interface = FInterfaceProperty::GetPropertyValuePtr(Value);
+				Interface->SetObject(Object);
+				Interface->SetInterface(Object ? Object->GetInterfaceAddress(CastFieldChecked<FInterfaceProperty>(Property)->InterfaceClass) : nullptr);
+			}
+			else if (Property->IsA<FSoftObjectProperty>())
+			{
+				// Keeps the path as written when it already names the object, like reference replacement archives do
+				FSoftObjectPtr* SoftPointer = FSoftObjectProperty::GetPropertyValuePtr(Value);
+				const FSoftObjectPath ObjectPath = FEditorPathHelper::GetEditorPath(Object);
+				if (ObjectPath == SoftPointer->GetUniqueID())
 				{
-					Object = *Replacement;
+					SoftPointer->ResetWeakPtr();
+				}
+				else
+				{
+					*SoftPointer = ObjectPath;
 				}
 			}
-			return *this;
+			else if (!Object && Property->IsA<FObjectProperty>())
+			{
+				// Written directly: the setter refuses null on a non-nullable property, which would keep the old object
+				*FObjectProperty::GetPropertyValuePtr(Value) = nullptr;
+			}
+			else
+			{
+				const FObjectPropertyBase* ObjectProperty = CastFieldChecked<FObjectPropertyBase>(Property);
+				UObject* const Previous = ObjectProperty->GetObjectPropertyValue(Value);
+				ObjectProperty->SetObjectPropertyValue(Value, Object);
+				// Clears an object the property cannot hold, as serializing through a replacement archive does
+				ObjectProperty->CheckValidObject(Value, Previous);
+			}
 		}
-
-		virtual FString GetArchiveName() const override
-		{
-			return TEXT("FMetadataReferenceReplacer");
-		}
-
-	private:
-		const TMap<UObject*, UObject*>& ReplacementMap;
-		bool bReplace = false;
-		bool bFound = false;
 	};
+
+	/**
+	 * Visits the object references a metadata struct holds through its reflected properties: UStruct::Visit over the reference
+	 * properties, which skips the rest of the struct. Members that are not serialized are not references, nor are the objects
+	 * of delegates. Structured metadata does not support native serialization, so the properties are all there is.
+	 */
+	template <typename FuncType>
+	static void VisitReferences(UScriptStruct* Struct, void* Memory, FuncType&& Func)
+	{
+		Struct->Visit(Memory, [&Func](const FPropertyVisitorContext& Context)
+		{
+			const FPropertyVisitorInfo& Info = Context.Path.Top();
+			const FProperty* Property = Info.Property;
+			if (Info.ParentStructType && Property->HasAnyPropertyFlags(CPF_SkipSerialization))
+			{
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+
+			if (Property->IsA<FObjectPropertyBase>())
+			{
+				const FMetadataReference::EKind Kind = Property->IsA<FWeakObjectProperty>() ? FMetadataReference::EKind::Weak
+					: (Property->IsA<FSoftObjectProperty>() || Property->IsA<FLazyObjectProperty>()) ? FMetadataReference::EKind::Soft
+					: FMetadataReference::EKind::Hard;
+				Func(FMetadataReference{ Property, Context.Data.PropertyData, Kind });
+				// Not into the properties of the referenced object
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			if (Property->IsA<FInterfaceProperty>())
+			{
+				Func(FMetadataReference{ Property, Context.Data.PropertyData, FMetadataReference::EKind::Interface });
+				return EPropertyVisitorControlFlow::StepOver;
+			}
+			return EPropertyVisitorControlFlow::StepInto;
+		}, FPropertyVisitorContext::EScope::ObjectRefs);
+	}
+
+	/**
+	 * Collects the objects a metadata struct references by hard or weak pointer, possibly more than once. Returns whether it
+	 * holds a soft pointer: these reference an object whenever they resolve, which can change later, and are not collected.
+	 */
+	static bool CollectReferences(UScriptStruct* Struct, void* Memory, TArray<const UObject*, TInlineAllocator<8>>& OutObjects)
+	{
+		bool bHasSoftPointer = false;
+		VisitReferences(Struct, Memory, [&OutObjects, &bHasSoftPointer](const FMetadataReference& Reference)
+		{
+			if (Reference.Kind == FMetadataReference::EKind::Soft)
+			{
+				bHasSoftPointer |= !Reference.IsNullSoftPointer();
+			}
+			else if (const UObject* Object = Reference.Get())
+			{
+				OutObjects.Add(Object);
+			}
+		});
+		return bHasSoftPointer;
+	}
+
+	/** Whether a metadata struct references an object of the replacement map. */
+	static bool ReferencesReplacedObject(UScriptStruct* Struct, void* Memory, const TMap<UObject*, UObject*>& ReplacementMap)
+	{
+		bool bFound = false;
+		VisitReferences(Struct, Memory, [&ReplacementMap, &bFound](const FMetadataReference& Reference)
+		{
+			const UObject* Object = Reference.Get();
+			bFound |= Object && ReplacementMap.Contains(Object);
+		});
+		return bFound;
+	}
+
+	/** Applies a replacement map to the references of a metadata struct. */
+	static void ReplaceReferences(UScriptStruct* Struct, void* Memory, const TMap<UObject*, UObject*>& ReplacementMap)
+	{
+		VisitReferences(Struct, Memory, [&ReplacementMap](const FMetadataReference& Reference)
+		{
+			UObject* const Object = Reference.Get();
+			UObject* const* Replacement = Object ? ReplacementMap.Find(Object) : nullptr;
+			// A soft pointer keeps its path when the object is replaced by nothing
+			if (Replacement && (*Replacement || Reference.Kind != FMetadataReference::EKind::Soft))
+			{
+				Reference.Set(*Replacement);
+			}
+		});
+	}
 
 	/**
 	 * Clears the hard references of a metadata struct to objects the garbage collector found unreachable, keeping their paths: what a
-	 * read of the package gives when those objects are not loaded. Weak references are left to clear themselves.
+	 * read of the package gives when those objects are not loaded. Weak and soft references are left to clear themselves.
 	 */
-	class FUnreachableReferenceReleaser : public FArchiveUObject
+	static void ReleaseUnreachableReferences(UScriptStruct* Struct, void* Memory, TArray<FSoftObjectPath>& OutReleasedPaths)
 	{
-	public:
-		FUnreachableReferenceReleaser(TArray<FSoftObjectPath>& InReleasedPaths)
-			: ReleasedPaths(InReleasedPaths)
+		VisitReferences(Struct, Memory, [&OutReleasedPaths](const FMetadataReference& Reference)
 		{
-			ArIsModifyingWeakAndStrongReferences = true;
-			ArIgnoreOuterRef = true;
-			ArIgnoreClassRef = true;
-			ArIgnoreArchetypeRef = true;
-		}
-
-		void SerializeMetadata(UScriptStruct* Struct, void* Memory)
-		{
-			FStructuredArchiveFromArchive Adapter(*this);
-			Struct->SerializeItem(Adapter.GetSlot(), Memory, /*Defaults*/ nullptr);
-		}
-
-		virtual FArchive& operator<<(UObject*& Object) override
-		{
-			if (Object && Object->IsUnreachable())
+			if (Reference.Kind == FMetadataReference::EKind::Hard || Reference.Kind == FMetadataReference::EKind::Interface)
 			{
-				ReleasedPaths.Emplace(Object);
-				Object = nullptr;
+				const UObject* Object = Reference.Get();
+				if (Object && Object->IsUnreachable())
+				{
+					OutReleasedPaths.Emplace(Object);
+					Reference.Set(nullptr);
+				}
 			}
-			return *this;
-		}
-
-		virtual FArchive& operator<<(FWeakObjectPtr& Value) override
-		{
-			return *this;
-		}
-
-		virtual FString GetArchiveName() const override
-		{
-			return TEXT("FUnreachableReferenceReleaser");
-		}
-
-	private:
-		TArray<FSoftObjectPath>& ReleasedPaths;
-	};
+		});
+	}
 
 	/** Drops ids that are no longer valid or already listed as added, and duplicates. */
 	static void Normalize(TArray<FEntityMetaDataId>& Ids, const FEntityMetaDataStore& Store, const TSet<FEntityMetaDataId>& Exclude)
@@ -508,52 +596,92 @@ void FEntityMetaDataStore::ReplaceObjectReferences(const TMap<UObject*, UObject*
 		return;
 	}
 
-	// First pass finds the affected records without touching them, so they can be announced with their old references
-	TSet<int32> AffectedSlots;
-	for (FMetadataPool& Pool : MetadataPools)
+	// Only the records referencing a replaced object, and those of the pools that are not indexed, can be affected
+	TSet<int32> CandidateSlots;
+	if (!ReferencersByObject.IsEmpty())
 	{
-		for (int32 Index = 0; Index < Pool.Count; ++Index)
+		for (const TPair<UObject*, UObject*>& Replacement : ReplacementMap)
 		{
-			Private::FMetadataReferenceReplacer Finder(ReplacementMap, /*bReplace*/ false);
-			Finder.SerializeMetadata(Pool.Struct, Pool.Get(Index));
-			if (Finder.HasFound())
+			if (const TSet<int32>* Referencers = ReferencersByObject.Find(Replacement.Key))
 			{
-				AffectedSlots.Add(Pool.Owners[Index]);
+				CandidateSlots.Append(*Referencers);
 			}
 		}
 	}
-	if (AffectedSlots.IsEmpty())
+	for (const uint16 PoolIdx : UnindexedPools)
+	{
+		CandidateSlots.Append(MetadataPools[PoolIdx].Owners);
+	}
+	if (CandidateSlots.IsEmpty())
 	{
 		return;
 	}
 
+	// First pass finds the affected records without touching them, so they can be announced with their old references
+	struct FAffectedRecord
+	{
+		int32 Slot = INDEX_NONE;
+		/** First metadata struct holding a replaced object, in pool order. */
+		FMetadataRef First;
+	};
+	auto IsBefore = [](const FMetadataRef& A, const FMetadataRef& B)
+	{
+		return A.Pool != B.Pool ? A.Pool < B.Pool : A.Index < B.Index;
+	};
+	TArray<FAffectedRecord> AffectedRecords;
+	for (const int32 Slot : CandidateSlots)
+	{
+		const FMetadataRef* First = nullptr;
+		for (const FMetadataRef& Ref : Records[Slot].Metadata)
+		{
+			FMetadataPool& Pool = MetadataPools[Ref.Pool];
+			if (Private::ReferencesReplacedObject(Pool.Struct, Pool.Get(Ref.Index), ReplacementMap) && (!First || IsBefore(Ref, *First)))
+			{
+				First = &Ref;
+			}
+		}
+		if (First)
+		{
+			AffectedRecords.Add(FAffectedRecord{ Slot, *First });
+		}
+	}
+	if (AffectedRecords.IsEmpty())
+	{
+		return;
+	}
+
+	// Reported in the order a walk of the pools finds them
+	AffectedRecords.Sort([&IsBefore](const FAffectedRecord& A, const FAffectedRecord& B)
+	{
+		return IsBefore(A.First, B.First);
+	});
+
 	if (ChangingEvent.IsBound())
 	{
 		FEntityMetaDataPendingChanges Pending;
-		for (const int32 Slot : AffectedSlots)
+		for (const FAffectedRecord& Affected : AffectedRecords)
 		{
-			Pending.Updating.Add(MakeId(Slot));
+			Pending.Updating.Add(MakeId(Affected.Slot));
 		}
 		ChangingEvent.Broadcast(*this, Pending);
 	}
 
-	for (FMetadataPool& Pool : MetadataPools)
+	for (const FAffectedRecord& Affected : AffectedRecords)
 	{
-		for (int32 Index = 0; Index < Pool.Count; ++Index)
+		UnindexReferences(Affected.Slot);
+		for (const FMetadataRef& Ref : Records[Affected.Slot].Metadata)
 		{
-			if (AffectedSlots.Contains(Pool.Owners[Index]))
-			{
-				Private::FMetadataReferenceReplacer Replacer(ReplacementMap, /*bReplace*/ true);
-				Replacer.SerializeMetadata(Pool.Struct, Pool.Get(Index));
-			}
+			FMetadataPool& Pool = MetadataPools[Ref.Pool];
+			Private::ReplaceReferences(Pool.Struct, Pool.Get(Ref.Index), ReplacementMap);
 		}
+		IndexReferences(Affected.Slot);
 	}
 
 	if (OutChanges)
 	{
-		for (const int32 Slot : AffectedSlots)
+		for (const FAffectedRecord& Affected : AffectedRecords)
 		{
-			OutChanges->Updated.Add(MakeId(Slot));
+			OutChanges->Updated.Add(MakeId(Affected.Slot));
 		}
 		Private::NormalizeChanges(*OutChanges, *this);
 	}
@@ -877,10 +1005,14 @@ void FEntityMetaDataStore::SetMetadata(int32 Slot, const TArray<FPackageMetadata
 			UnresolvedObjectPaths.Add(Slot, TPair<uint16, FSoftObjectPath>(PoolIndex, UnresolvedPath));
 		}
 	}
+
+	IndexReferences(Slot);
 }
 
 void FEntityMetaDataStore::ClearMetadata(int32 Slot)
 {
+	UnindexReferences(Slot);
+
 	// Read the refs back each time: removing an element can move another element of this record into its place
 	FEntityRecord& Record = Records[Slot];
 	for (int32 RefIdx = 0; RefIdx < Record.Metadata.Num(); ++RefIdx)
@@ -915,6 +1047,67 @@ uint16 FEntityMetaDataStore::FindOrAddPool(UScriptStruct* Struct)
 	const uint16 Index = IntCastChecked<uint16>(MetadataPools.Emplace(Struct));
 	PoolByStruct.Add(Struct, Index);
 	return Index;
+}
+
+void FEntityMetaDataStore::GatherReferencedObjects(int32 Slot, TArray<const UObject*, TInlineAllocator<8>>& OutObjects)
+{
+	for (const FMetadataRef& Ref : Records[Slot].Metadata)
+	{
+		FMetadataPool& Pool = MetadataPools[Ref.Pool];
+		if (Private::CollectReferences(Pool.Struct, Pool.Get(Ref.Index), OutObjects))
+		{
+			UnindexedPools.Add(Ref.Pool);
+		}
+	}
+	// By pointer: TArray::Sort would dereference the objects and compare their names
+	Algo::Sort(OutObjects);
+	OutObjects.SetNum(Algo::Unique(OutObjects));
+}
+
+void FEntityMetaDataStore::IndexReferences(int32 Slot)
+{
+	TArray<const UObject*, TInlineAllocator<8>> Objects;
+	GatherReferencedObjects(Slot, Objects);
+	for (const UObject* Object : Objects)
+	{
+		ReferencersByObject.FindOrAdd(Object).Add(Slot);
+	}
+}
+
+void FEntityMetaDataStore::UnindexReferences(int32 Slot)
+{
+	if (ReferencersByObject.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<const UObject*, TInlineAllocator<8>> Objects;
+	GatherReferencedObjects(Slot, Objects);
+	for (const UObject* Object : Objects)
+	{
+		// Absent for a weakly referenced object that ReleaseUnreachableReferences already dropped
+		if (TSet<int32>* Referencers = ReferencersByObject.Find(Object))
+		{
+			Referencers->Remove(Slot);
+			if (Referencers->IsEmpty())
+			{
+				ReferencersByObject.Remove(Object);
+			}
+		}
+	}
+}
+
+void FEntityMetaDataStore::GetReferencers(const UObject* Object, TArray<FEntityMetaDataId>& OutIds) const
+{
+	if (const TSet<int32>* Referencers = ReferencersByObject.Find(Object))
+	{
+		TArray<int32> Slots = Referencers->Array();
+		Slots.Sort();
+		for (const int32 Slot : Slots)
+		{
+			OutIds.Add(MakeId(Slot));
+		}
+	}
 }
 
 int32 FEntityMetaDataStore::NumMetadataStructs() const
@@ -1103,24 +1296,35 @@ void FEntityMetaDataStore::ReleaseUnreachableReferences()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FEntityMetaDataStore::ReleaseUnreachableReferences);
 
-	TArray<FSoftObjectPath> ReleasedPaths;
-	for (int32 PoolIdx = 0; PoolIdx < MetadataPools.Num(); ++PoolIdx)
+	// The index goes first: these objects are about to be destroyed, and weak references to them clear themselves
+	TArray<int32> Slots;
+	for (auto It = ReferencersByObject.CreateIterator(); It; ++It)
 	{
-		FMetadataPool& Pool = MetadataPools[PoolIdx];
-		if (!Pool.Struct->RefLink && !(Pool.Struct->StructFlags & STRUCT_SerializeNative))
+		if (It.Key()->IsUnreachable())
 		{
-			// No object reference the serialization below could visit
-			continue;
+			Slots.Append(It.Value().Array());
+			It.RemoveCurrent();
 		}
+	}
+	if (Slots.IsEmpty())
+	{
+		return;
+	}
 
-		for (int32 Index = 0; Index < Pool.Count; ++Index)
+	Slots.Sort();
+	Slots.SetNum(Algo::Unique(Slots));
+
+	TArray<FSoftObjectPath> ReleasedPaths;
+	for (const int32 Slot : Slots)
+	{
+		for (const FMetadataRef& Ref : Records[Slot].Metadata)
 		{
+			FMetadataPool& Pool = MetadataPools[Ref.Pool];
 			ReleasedPaths.Reset();
-			Private::FUnreachableReferenceReleaser Releaser(ReleasedPaths);
-			Releaser.SerializeMetadata(Pool.Struct, Pool.Get(Index));
+			Private::ReleaseUnreachableReferences(Pool.Struct, Pool.Get(Ref.Index), ReleasedPaths);
 			for (FSoftObjectPath& Path : ReleasedPaths)
 			{
-				UnresolvedObjectPaths.Add(Pool.Owners[Index], TPair<uint16, FSoftObjectPath>(static_cast<uint16>(PoolIdx), MoveTemp(Path)));
+				UnresolvedObjectPaths.Add(Slot, TPair<uint16, FSoftObjectPath>(Ref.Pool, MoveTemp(Path)));
 			}
 		}
 	}
@@ -1143,6 +1347,8 @@ void FEntityMetaDataStore::Reset()
 	IndexByPath.Reset();
 	RecordsByAbsentAncestor.Reset();
 	UnresolvedObjectPaths.Reset();
+	ReferencersByObject.Reset();
+	UnindexedPools.Reset();
 
 	// Index 0 of the class table is the unknown class, referenced forever
 	Classes.AddRef(FTopLevelAssetPath());
@@ -1152,7 +1358,12 @@ SIZE_T FEntityMetaDataStore::GetAllocatedSize() const
 {
 	SIZE_T Size = Records.GetAllocatedSize() + FreeSlots.GetAllocatedSize() + Packages.GetAllocatedSize() + Classes.GetAllocatedSize()
 		+ RecordsByPackage.GetAllocatedSize() + LivePackages.GetAllocatedSize() + MetadataPools.GetAllocatedSize() + PoolByStruct.GetAllocatedSize()
-		+ IndexByPath.GetAllocatedSize() + RecordsByAbsentAncestor.GetAllocatedSize() + UnresolvedObjectPaths.GetAllocatedSize();
+		+ IndexByPath.GetAllocatedSize() + RecordsByAbsentAncestor.GetAllocatedSize() + UnresolvedObjectPaths.GetAllocatedSize()
+		+ ReferencersByObject.GetAllocatedSize() + UnindexedPools.GetAllocatedSize();
+	for (const TPair<const UObject*, TSet<int32>>& Pair : ReferencersByObject)
+	{
+		Size += Pair.Value.GetAllocatedSize();
+	}
 	for (const FEntityRecord& Record : Records)
 	{
 		Size += Record.Metadata.GetAllocatedSize() + Record.Path.GetSubPathUtf8String().GetAllocatedSize();

@@ -239,7 +239,8 @@ namespace UE::EntityMetaData
 
 		/**
 		 * Applies an object replacement map (Blueprint reinstancing, asset reload) to the object references the metadata
-		 * holds. Records whose metadata referenced a replaced object are reported as updated.
+		 * holds. Records whose metadata referenced a replaced object are reported as updated. References are those of the
+		 * reflected properties of the metadata structs (see UStruct::Visit): hard, weak and soft pointers and interfaces.
 		 */
 		UE_API void ReplaceObjectReferences(const TMap<UObject*, UObject*>& ReplacementMap, FEntityMetaDataChanges* OutChanges = nullptr);
 
@@ -357,6 +358,16 @@ namespace UE::EntityMetaData
 		 * Not reported as a change: the metadata holds the same references, only no longer loaded.
 		 */
 		UE_API void ReleaseUnreachableReferences();
+
+		/** Entities whose metadata references the object by hard or weak pointer, in slot order. */
+		UE_API void GetReferencers(const UObject* Object, TArray<FEntityMetaDataId>& OutIds) const;
+
+		/** Number of distinct objects the metadata references by hard or weak pointer. */
+		int32 NumReferencedObjects() const
+		{
+			return ReferencersByObject.Num();
+		}
+
 		UE_API void Reset();
 		UE_API SIZE_T GetAllocatedSize() const;
 
@@ -446,6 +457,13 @@ namespace UE::EntityMetaData
 		void ClearMetadata(int32 Slot);
 		uint16 FindOrAddPool(UScriptStruct* Struct);
 
+		/** Objects the record's metadata references by hard or weak pointer, each once. Flags the pools holding soft pointers. */
+		void GatherReferencedObjects(int32 Slot, TArray<const UObject*, TInlineAllocator<8>>& OutObjects);
+		/** Adds the record to the referencers of the objects its metadata references. */
+		void IndexReferences(int32 Slot);
+		/** Removes the record from the referencers of the objects its metadata references: call before the metadata changes. */
+		void UnindexReferences(int32 Slot);
+
 		/** Sparse: a record with Serial 0 is a free slot. */
 		TArray<FEntityRecord> Records;
 		TArray<int32> FreeSlots;
@@ -479,6 +497,19 @@ namespace UE::EntityMetaData
 
 		/** Unresolved object references per record slot, with the pool of the metadata struct that stored them. */
 		TMultiMap<int32, TPair<uint16, FSoftObjectPath>> UnresolvedObjectPaths;
+
+		/**
+		 * Record slots per object their metadata references by hard or weak pointer, so ReplaceObjectReferences and
+		 * ReleaseUnreachableReferences visit the referencing records only. The keys are not kept alive: ReleaseUnreachableReferences
+		 * drops them before their objects are destroyed.
+		 */
+		TMap<const UObject*, TSet<int32>> ReferencersByObject;
+
+		/**
+		 * Pools that held a soft pointer. These are not indexed, as they can start resolving to an object at any time:
+		 * ReplaceObjectReferences visits every element of these pools.
+		 */
+		TSet<uint16> UnindexedPools;
 
 		FOnChanging ChangingEvent;
 	};

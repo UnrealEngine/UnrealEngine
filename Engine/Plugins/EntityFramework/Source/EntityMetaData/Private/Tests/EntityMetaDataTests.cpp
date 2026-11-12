@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Algo/Reverse.h"
+#include "AssetCompilingManager.h"
 #include "Editor.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/StaticMesh.h"
@@ -18,8 +19,10 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "Tests/EntityMetaDataTestTypes.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -73,6 +76,24 @@ namespace EntityMetaDataTests
 		MetadataStruct.LocalTransform = LocalTransform;
 		MetadataStruct.Origin = Origin;
 		return MetadataStruct;
+	}
+
+	static TArray<FEntityMetaDataId> GetReferencers(const FEntityMetaDataStore& Store, const UObject* Object)
+	{
+		TArray<FEntityMetaDataId> Ids;
+		Store.GetReferencers(Object, Ids);
+		return Ids;
+	}
+
+	/** Objects of the test class in the transient package, kept alive by the array. */
+	static TArray<TStrongObjectPtr<UObject>> MakeTestObjects(int32 Num)
+	{
+		TArray<TStrongObjectPtr<UObject>> Objects;
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Objects.Emplace(NewObject<UEntityMetaDataTestObject>(GetTransientPackage()));
+		}
+		return Objects;
 	}
 
 	static double GetTranslation(const FEntityMetaDataStore& Store, FEntityMetaDataId Id)
@@ -806,6 +827,355 @@ namespace EntityMetaDataTests
 				TestTrue(TEXT("B is untouched"), Store.FindMetadata<FEntityTransformMetadata>(B)->Origin.Get() == Sphere);
 			});
 
+			It("IndexesTheObjectsItsMetadataReferences", [this]()
+			{
+				UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+				if (!Cube || !Sphere)
+				{
+					AddError(TEXT("No cube or sphere mesh"));
+					return;
+				}
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), MakeTransformMetadata(FTransform::Identity, Cube));
+				AddMetadata(AddEntity(World, BPath), MakeTransformMetadata(FTransform::Identity, Sphere));
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				TestEqual(TEXT("A references the cube"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("B references the sphere"), GetReferencers(Store, Sphere), TArray<FEntityMetaDataId>{ B });
+				TestEqual(TEXT("Two referenced objects"), Store.NumReferencedObjects(), 2);
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Cube, Sphere);
+				Store.ReplaceObjectReferences(ReplacementMap);
+				TestEqual(TEXT("Replaced: both reference the sphere"), GetReferencers(Store, Sphere), TArray<FEntityMetaDataId>{ A, B });
+				TestEqual(TEXT("Replaced: the cube is no longer referenced"), Store.NumReferencedObjects(), 1);
+
+				// Replacing again finds the records through the updated index
+				ReplacementMap.Reset();
+				ReplacementMap.Add(Sphere, Cube);
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("Replaced back: both are updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A, B });
+				TestEqual(TEXT("Replaced back: both reference the cube"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ A, B });
+				TestEqual(TEXT("Replaced back: the sphere is no longer referenced"), Store.NumReferencedObjects(), 1);
+
+				// A package update: A drops its reference, B changes it
+				World.Entities[1].Metadata[0].Value = FInstancedStruct::Make(MakeTransformMetadata(FTransform::Identity));
+				World.Entities[2].Metadata[0].Value = FInstancedStruct::Make(MakeTransformMetadata(FTransform::Identity, Sphere));
+				Store.ApplyPackage(World);
+				TestEqual(TEXT("Updated: nothing references the cube"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>());
+				TestEqual(TEXT("Updated: B references the sphere"), GetReferencers(Store, Sphere), TArray<FEntityMetaDataId>{ B });
+
+				// B goes away and N takes its slot
+				World.Entities.RemoveAt(2);
+				Store.ApplyPackage(World);
+				TestEqual(TEXT("Removed: nothing is referenced"), Store.NumReferencedObjects(), 0);
+				AddMetadata(AddEntity(World, NPath), MakeTransformMetadata(FTransform::Identity, Cube));
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId N = Store.FindEntity(FSoftObjectPath(NPath));
+				TestEqual(TEXT("N reuses B's slot"), N.Index, B.Index);
+				TestEqual(TEXT("Slot reuse: N references the cube"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ N });
+				TestEqual(TEXT("Slot reuse: nothing references the sphere"), GetReferencers(Store, Sphere), TArray<FEntityMetaDataId>());
+
+				ReplacementMap.Reset();
+				ReplacementMap.Add(Cube, Sphere);
+				Changes.Reset();
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("Slot reuse: only N is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ N });
+				TestTrue(TEXT("Slot reuse: N references the replacement"), Store.FindMetadata<FEntityTransformMetadata>(N)->Origin.Get() == Sphere);
+
+				Store.RemovePackage(FName(WorldPackage));
+				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
+			});
+
+			// What a construction script rerun broadcasts: a map of objects no metadata references
+			It("TouchesNoRecordForAnUnrelatedReplacementMap", [this]()
+			{
+				UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+				if (!Cube || !Sphere)
+				{
+					AddError(TEXT("No cube or sphere mesh"));
+					return;
+				}
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), MakeTransformMetadata(FTransform::Identity, Cube));
+				AddMetadata(AddEntity(World, BPath), MakeTransformMetadata(FTransform::Identity));
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+
+				int32 NumAnnounced = 0;
+				Store.OnChanging().AddLambda([&NumAnnounced](const FEntityMetaDataStore&, const FEntityMetaDataPendingChanges&)
+				{
+					++NumAnnounced;
+				});
+
+				// Sphere set behind the store's back: only a visit of B's metadata could find it
+				FEntityTransformMetadata* BTransform = const_cast<FEntityTransformMetadata*>(Store.FindMetadata<FEntityTransformMetadata>(B));
+				BTransform->Origin = Sphere;
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Sphere, Cube);
+				ReplacementMap.Add(GetTransientPackage(), Cube);
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+
+				TestTrue(TEXT("Nothing reported"), Changes.IsEmpty());
+				TestEqual(TEXT("Nothing announced"), NumAnnounced, 0);
+				TestTrue(TEXT("B's metadata was not visited"), BTransform->Origin.Get() == Sphere);
+				TestTrue(TEXT("A is untouched"), Store.FindMetadata<FEntityTransformMetadata>(A)->Origin.Get() == Cube);
+				TestEqual(TEXT("The index is untouched"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ A });
+				BTransform->Origin = nullptr;
+			});
+
+			// Weak and soft pointers are replaced too: weak ones are indexed, soft ones can resolve later and are always visited
+			It("ReplacesWeakAndSoftReferences", [this]()
+			{
+				UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+				UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+				if (!Cube || !Sphere)
+				{
+					AddError(TEXT("No cube or sphere mesh"));
+					return;
+				}
+
+				FSoftComponentReference SoftReference;
+				SoftReference.OtherActor = FSoftObjectPath(Cube);
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), FAssetCompileData(Cube));
+				AddMetadata(AddEntity(World, BPath), SoftReference);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				TestEqual(TEXT("Only the weak reference is indexed"), GetReferencers(Store, Cube), TArray<FEntityMetaDataId>{ A });
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Cube, Sphere);
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("Both are updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A, B });
+				TestTrue(TEXT("The weak reference is replaced"), Store.FindMetadata<FAssetCompileData>(A)->Asset.Get() == Sphere);
+				TestEqual(TEXT("The soft reference is replaced"), Store.FindMetadata<FSoftComponentReference>(B)->OtherActor.ToSoftObjectPath(), FSoftObjectPath(Sphere));
+				TestEqual(TEXT("The index follows the weak reference"), GetReferencers(Store, Sphere), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("The cube is no longer referenced"), Store.NumReferencedObjects(), 1);
+			});
+
+			// Every way reflected properties hold a hard or weak reference
+			It("ReplacesReferencesOfEveryPropertyKind", [this]()
+			{
+				constexpr int32 NumReferences = 14;
+				const TArray<TStrongObjectPtr<UObject>> Old = MakeTestObjects(NumReferences + 2);
+				const TArray<TStrongObjectPtr<UObject>> New = MakeTestObjects(NumReferences + 2);
+				UClass* OldClass = UEntityMetaDataTestObject::StaticClass();
+				UClass* NewClass = UPackage::StaticClass();
+
+				FEntityMetaDataTestReferences References;
+				References.Hard = Old[0].Get();
+				References.Weak = Old[1].Get();
+				References.Interface = Old[2].Get();
+				References.Class = OldClass;
+				References.StaticArray[0] = Old[3].Get();
+				References.StaticArray[1] = Old[4].Get();
+				References.Array = { Old[5].Get(), Old[6].Get() };
+				References.Set.Add(Old[7].Get());
+				References.Map.Add(Old[8].Get(), Old[9].Get());
+				References.Optional = TObjectPtr<UObject>(Old[10].Get());
+				References.Nested.Hard = Old[11].Get();
+				References.Nested.Weak = Old[12].Get();
+				References.NestedArray.AddDefaulted_GetRef().Hard = Old[13].Get();
+				References.SoftPath = FSoftObjectPath(Old[14].Get());
+				References.Skipped = Old[15].Get();
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), References);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				for (int32 Index = 0; Index < NumReferences; ++Index)
+				{
+					TestEqual(*FString::Printf(TEXT("A references object %d"), Index), GetReferencers(Store, Old[Index].Get()), TArray<FEntityMetaDataId>{ A });
+				}
+				TestEqual(TEXT("A references the class"), GetReferencers(Store, OldClass), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("The soft path and the skipped member are not references"), Store.NumReferencedObjects(), NumReferences + 1);
+
+				// Neither a soft path nor a member its serialization skips is replaced
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Old[14].Get(), New[14].Get());
+				ReplacementMap.Add(Old[15].Get(), New[15].Get());
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestTrue(TEXT("Nothing is updated for the soft path and the skipped member"), Changes.IsEmpty());
+
+				for (int32 Index = 0; Index < NumReferences; ++Index)
+				{
+					ReplacementMap.Add(Old[Index].Get(), New[Index].Get());
+				}
+				ReplacementMap.Add(OldClass, NewClass);
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("A is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
+
+				const FEntityMetaDataTestReferences* Replaced = Store.FindMetadata<FEntityMetaDataTestReferences>(A);
+				TestTrue(TEXT("Hard"), Replaced->Hard.Get() == New[0].Get());
+				TestTrue(TEXT("Weak"), Replaced->Weak.Get() == New[1].Get());
+				TestTrue(TEXT("Interface"), Replaced->Interface.GetObject() == New[2].Get());
+				TestTrue(TEXT("Class"), Replaced->Class.Get() == NewClass);
+				TestTrue(TEXT("Static array"), Replaced->StaticArray[0].Get() == New[3].Get() && Replaced->StaticArray[1].Get() == New[4].Get());
+				TestTrue(TEXT("Array"), Replaced->Array.Num() == 2 && Replaced->Array[0].Get() == New[5].Get() && Replaced->Array[1].Get() == New[6].Get());
+				// Read by iteration: the replacement writes set elements and map keys in place, without rehashing the container
+				TestTrue(TEXT("Set"), Replaced->Set.Num() == 1 && Replaced->Set.CreateConstIterator()->Get() == New[7].Get());
+				TestTrue(TEXT("Map key and value"), Replaced->Map.Num() == 1 && Replaced->Map.CreateConstIterator()->Key.Get() == New[8].Get() && Replaced->Map.CreateConstIterator()->Value.Get() == New[9].Get());
+				TestTrue(TEXT("Optional"), Replaced->Optional.IsSet() && Replaced->Optional.GetValue().Get() == New[10].Get());
+				TestTrue(TEXT("Nested struct"), Replaced->Nested.Hard.Get() == New[11].Get() && Replaced->Nested.Weak.Get() == New[12].Get());
+				TestTrue(TEXT("Array of structs"), Replaced->NestedArray.Num() == 1 && Replaced->NestedArray[0].Hard.Get() == New[13].Get());
+				TestEqual(TEXT("The soft path is untouched"), Replaced->SoftPath, FSoftObjectPath(Old[14].Get()));
+				TestTrue(TEXT("The skipped member is untouched"), Replaced->Skipped.Get() == Old[15].Get());
+
+				for (int32 Index = 0; Index < NumReferences; ++Index)
+				{
+					TestEqual(*FString::Printf(TEXT("A references replacement %d"), Index), GetReferencers(Store, New[Index].Get()), TArray<FEntityMetaDataId>{ A });
+				}
+				TestEqual(TEXT("A references the new class"), GetReferencers(Store, NewClass), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("The replaced objects are no longer referenced"), Store.NumReferencedObjects(), NumReferences + 1);
+
+				Store.RemovePackage(FName(WorldPackage));
+				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
+			});
+
+			// Soft pointers are followed whenever they resolve, including to an object that did not exist when the metadata was set
+			// A replacement the property cannot hold is not stored
+			It("ClearsReplacementsThePropertyCannotHold", [this]()
+			{
+				AddExpectedError(TEXT("Reference will be nulled"), EAutomationExpectedErrorFlags::Contains, 1);
+				const TArray<TStrongObjectPtr<UObject>> NotAClass = MakeTestObjects(1);
+				UClass* OldClass = UEntityMetaDataTestObject::StaticClass();
+				FEntityMetaDataTestReferences References;
+				References.Class = OldClass;
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), References);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(OldClass, NotAClass[0].Get());
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("A is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
+				TestNull(TEXT("The class reference is cleared"), Store.FindMetadata<FEntityMetaDataTestReferences>(A)->Class.Get());
+				TestEqual(TEXT("Nothing is indexed"), Store.NumReferencedObjects(), 0);
+			});
+
+			It("ReplacesSoftReferencesThatResolveLater", [this]()
+			{
+				const TArray<TStrongObjectPtr<UObject>> Old = MakeTestObjects(2);
+				const TArray<TStrongObjectPtr<UObject>> New = MakeTestObjects(2);
+				UClass* OldClass = UEntityMetaDataTestObject::StaticClass();
+				UClass* NewClass = UPackage::StaticClass();
+				// A package of its own, so the object cannot be left over from an earlier run
+				const FName LatePackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/EntityMetaDataLateBound"));
+				const FSoftObjectPath LatePath(FTopLevelAssetPath(LatePackageName, TEXT("Late")));
+				TestNull(TEXT("The late object is not in memory yet"), LatePath.ResolveObject());
+
+				FEntityMetaDataTestSoftReferences Resolved;
+				Resolved.Soft = Old[0].Get();
+				Resolved.SoftClass = OldClass;
+				Resolved.Hard = Old[1].Get();
+				FEntityMetaDataTestSoftReferences Unresolved;
+				Unresolved.Soft = LatePath;
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), Resolved);
+				AddMetadata(AddEntity(World, BPath), Unresolved);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				TestEqual(TEXT("The hard reference is indexed"), GetReferencers(Store, Old[1].Get()), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("The soft references are not"), Store.NumReferencedObjects(), 1);
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Old[0].Get(), New[0].Get());
+				ReplacementMap.Add(Old[1].Get(), New[1].Get());
+				ReplacementMap.Add(OldClass, NewClass);
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("Only A is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ A });
+				const FEntityMetaDataTestSoftReferences* ReplacedA = Store.FindMetadata<FEntityMetaDataTestSoftReferences>(A);
+				TestEqual(TEXT("Soft object"), ReplacedA->Soft.ToSoftObjectPath(), FSoftObjectPath(New[0].Get()));
+				TestEqual(TEXT("Soft class"), ReplacedA->SoftClass.ToSoftObjectPath(), FSoftObjectPath(NewClass));
+				TestTrue(TEXT("Hard"), ReplacedA->Hard.Get() == New[1].Get());
+				TestEqual(TEXT("The index follows the hard reference"), GetReferencers(Store, New[1].Get()), TArray<FEntityMetaDataId>{ A });
+
+				// The object B's soft pointer names comes into memory
+				UPackage* LatePackage = CreatePackage(*LatePackageName.ToString());
+				UObject* Late = NewObject<UEntityMetaDataTestObject>(LatePackage, TEXT("Late"));
+				UObject* Other = NewObject<UEntityMetaDataTestObject>(LatePackage, TEXT("Other"));
+				ReplacementMap.Reset();
+				ReplacementMap.Add(Late, Other);
+				Changes.Reset();
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("B is updated once its soft pointer resolves"), Changes.Updated, TArray<FEntityMetaDataId>{ B });
+				TestEqual(TEXT("B's soft pointer is replaced"), Store.FindMetadata<FEntityMetaDataTestSoftReferences>(B)->Soft.ToSoftObjectPath(), FSoftObjectPath(Other));
+			});
+
+			// A weak reference to a collected object clears itself: nothing to release, and nothing left in the index
+			It("DropsWeakReferencesToCollectedObjects", [this]()
+			{
+				UPackage* WeakOrigin = CreatePackage(TEXT("/Temp/EntityMetaDataReleasedWeakOrigin"));
+				UPackage* HardOrigin = CreatePackage(TEXT("/Temp/EntityMetaDataReleasedHardOrigin"));
+				const FSoftObjectPath HardOriginPath(HardOrigin);
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), FAssetCompileData(WeakOrigin));
+				AddMetadata(AddEntity(World, BPath), MakeTransformMetadata(FTransform::Identity, HardOrigin));
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				TestEqual(TEXT("A references the weak origin"), GetReferencers(Store, WeakOrigin), TArray<FEntityMetaDataId>{ A });
+				TestEqual(TEXT("B references the hard origin"), GetReferencers(Store, HardOrigin), TArray<FEntityMetaDataId>{ B });
+
+				const FDelegateHandle Handle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddLambda([&Store]()
+				{
+					Store.ReleaseUnreachableReferences();
+				});
+				ON_SCOPE_EXIT
+				{
+					FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(Handle);
+				};
+				WeakOrigin = nullptr;
+				HardOrigin = nullptr;
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+				TestFalse(TEXT("The weak reference cleared itself"), Store.FindMetadata<FAssetCompileData>(A)->Asset.IsValid());
+				TArray<FSoftObjectPath> Unresolved;
+				Store.GetUnresolvedObjectPaths(A, FAssetCompileData::StaticStruct(), Unresolved);
+				TestTrue(TEXT("A weak reference leaves no unresolved path"), Unresolved.IsEmpty());
+				Store.GetUnresolvedObjectPaths(B, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				TestEqual(TEXT("The hard reference leaves its path"), Unresolved, TArray<FSoftObjectPath>{ HardOriginPath });
+				TestEqual(TEXT("Nothing is referenced"), Store.NumReferencedObjects(), 0);
+
+				// Removing the records finds nothing left to remove from the index
+				Store.RemovePackage(FName(WorldPackage));
+				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
+			});
+
 			// Two unloaded objects both read as null: only the unresolved path tells them apart
 			It("UpdatesWhenAnUnresolvedReferenceNamesAnotherObject", [this]()
 			{
@@ -842,9 +1212,12 @@ namespace EntityMetaDataTests
 				FPackageContents World = MakeContents(WorldPackage);
 				AddEntity(World, LevelPath);
 				AddMetadata(AddEntity(World, APath), MakeTransformMetadata(FTransform::Identity, Origin));
+				AddMetadata(AddEntity(World, BPath), MakeTransformMetadata(FTransform::Identity, GetTransientPackage()));
 				FEntityMetaDataStore Store;
 				Store.ApplyPackage(World);
 				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+				TestEqual(TEXT("A references the origin"), GetReferencers(Store, Origin), TArray<FEntityMetaDataId>{ A });
 
 				const FDelegateHandle Handle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddLambda([&Store]()
 				{
@@ -862,6 +1235,80 @@ namespace EntityMetaDataTests
 				TArray<FSoftObjectPath> Unresolved;
 				Store.GetUnresolvedObjectPaths(A, FEntityTransformMetadata::StaticStruct(), Unresolved);
 				TestEqual(TEXT("A keeps the origin's path"), Unresolved, TArray<FSoftObjectPath>{ OriginPath });
+				TestTrue(TEXT("B keeps its reachable origin"), Store.FindMetadata<FEntityTransformMetadata>(B)->Origin.Get() == GetTransientPackage());
+				TestEqual(TEXT("Only the reachable origin is still indexed"), Store.NumReferencedObjects(), 1);
+				TestEqual(TEXT("B references it"), GetReferencers(Store, GetTransientPackage()), TArray<FEntityMetaDataId>{ B });
+
+				// A's slot is reused: the released reference left nothing behind
+				World.Entities.RemoveAt(1);
+				Store.ApplyPackage(World);
+				AddMetadata(AddEntity(World, NPath), MakeTransformMetadata(FTransform::Identity, GetTransientPackage()));
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId N = Store.FindEntity(FSoftObjectPath(NPath));
+				TestEqual(TEXT("N reuses A's slot"), N.Index, A.Index);
+				TestEqual(TEXT("Two records reference the reachable origin"), GetReferencers(Store, GetTransientPackage()).Num(), 2);
+				TestTrue(TEXT("B references the reachable origin"), GetReferencers(Store, GetTransientPackage()).Contains(B));
+				TestTrue(TEXT("N references the reachable origin"), GetReferencers(Store, GetTransientPackage()).Contains(N));
+				Unresolved.Reset();
+				Store.GetUnresolvedObjectPaths(N, FEntityTransformMetadata::StaticStruct(), Unresolved);
+				TestTrue(TEXT("N has no unresolved path"), Unresolved.IsEmpty());
+				Store.RemovePackage(FName(WorldPackage));
+				TestEqual(TEXT("Removed package: nothing is referenced"), Store.NumReferencedObjects(), 0);
+			});
+
+			// A non-nullable property refuses null through its checked setter: its reference is cleared all the same
+			It("ClearsNonNullableReferences", [this]()
+			{
+				FProperty* HardProperty = FEntityMetaDataTestInner::StaticStruct()->FindPropertyByName(TEXT("Hard"));
+				HardProperty->SetPropertyFlags(CPF_NonNullable);
+				ON_SCOPE_EXIT
+				{
+					HardProperty->ClearPropertyFlags(CPF_NonNullable);
+				};
+
+				UPackage* Released = CreatePackage(TEXT("/Temp/EntityMetaDataNonNullableReleased"));
+				const FSoftObjectPath ReleasedPath(Released);
+				const TWeakObjectPtr<UPackage> WeakReleased(Released);
+				const TArray<TStrongObjectPtr<UObject>> Replaced = MakeTestObjects(1);
+				FEntityMetaDataTestInner ReferencesReleased;
+				ReferencesReleased.Hard = Released;
+				FEntityMetaDataTestInner ReferencesReplaced;
+				ReferencesReplaced.Hard = Replaced[0].Get();
+
+				FPackageContents World = MakeContents(WorldPackage);
+				AddEntity(World, LevelPath);
+				AddMetadata(AddEntity(World, APath), ReferencesReleased);
+				AddMetadata(AddEntity(World, BPath), ReferencesReplaced);
+				FEntityMetaDataStore Store;
+				Store.ApplyPackage(World);
+				const FEntityMetaDataId A = Store.FindEntity(FSoftObjectPath(APath));
+				const FEntityMetaDataId B = Store.FindEntity(FSoftObjectPath(BPath));
+
+				TMap<UObject*, UObject*> ReplacementMap;
+				ReplacementMap.Add(Replaced[0].Get(), nullptr);
+				FEntityMetaDataChanges Changes;
+				Store.ReplaceObjectReferences(ReplacementMap, &Changes);
+				TestEqual(TEXT("Only B is updated"), Changes.Updated, TArray<FEntityMetaDataId>{ B });
+				TestNull(TEXT("B's reference is replaced by nothing"), Store.FindMetadata<FEntityMetaDataTestInner>(B)->Hard.Get());
+				TestEqual(TEXT("Only A's reference is still indexed"), Store.NumReferencedObjects(), 1);
+
+				const FDelegateHandle Handle = FCoreUObjectDelegates::PostReachabilityAnalysis.AddLambda([&Store]()
+				{
+					Store.ReleaseUnreachableReferences();
+				});
+				ON_SCOPE_EXIT
+				{
+					FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(Handle);
+				};
+				Released = nullptr;
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+				TestFalse(TEXT("The store did not keep the object alive"), WeakReleased.IsValid());
+				TestNull(TEXT("A's reference is cleared"), Store.FindMetadata<FEntityMetaDataTestInner>(A)->Hard.Get());
+				TArray<FSoftObjectPath> Unresolved;
+				Store.GetUnresolvedObjectPaths(A, FEntityMetaDataTestInner::StaticStruct(), Unresolved);
+				TestEqual(TEXT("A keeps the object's path"), Unresolved, TArray<FSoftObjectPath>{ ReleasedPath });
+				TestEqual(TEXT("Nothing is indexed"), Store.NumReferencedObjects(), 0);
 			});
 		});
 
