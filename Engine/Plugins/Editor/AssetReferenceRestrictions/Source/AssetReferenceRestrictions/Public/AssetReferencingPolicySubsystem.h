@@ -59,6 +59,10 @@ public:
 	// Returns the referenced packages exempt from the editor-only hard reference validation of the given referencer, or nullptr if none
 	UE_API const TSet<FName>* FindAllowedEditorOnlyHardReferences(const FName ReferencerPackageName) const;
 
+	// Object paths of the external actors deleted by the changes being validated.
+	// While set, soft references to these actors are reported and no other actors are checked. Pass an empty set once validation is done.
+	UE_API void SetDeletedExternalActorPaths(TSet<FSoftObjectPath>&& InActorPaths);
+
 private:
 	UE_API void UpdateDBIfNecessary() const;
 
@@ -67,6 +71,8 @@ private:
 	TSharedPtr<FDomainDatabase> DomainDB;
 
 	TMap<FName, TSet<FName>> EditorOnlyHardReferenceAllowList;
+
+	TSet<FSoftObjectPath> DeletedExternalActorPaths;
 };
 
 #undef UE_API

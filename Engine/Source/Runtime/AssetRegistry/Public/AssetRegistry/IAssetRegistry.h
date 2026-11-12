@@ -1262,6 +1262,11 @@ public:
 		TArray<FAssetData> Data;
 		TArray<FName> DataDependencies;
 		bool bGetDependencies;
+
+		// Soft object paths listed in the package header, filled when bGetSoftObjectPaths is set.
+		// Unlike DataDependencies, these keep the referenced object, e.g. an actor in a map, rather than only its package.
+		TArray<FSoftObjectPath> SoftObjectPaths;
+		bool bGetSoftObjectPaths = false;
 	};
 
 	/** Load FPackageRegistry data from the supplied package */

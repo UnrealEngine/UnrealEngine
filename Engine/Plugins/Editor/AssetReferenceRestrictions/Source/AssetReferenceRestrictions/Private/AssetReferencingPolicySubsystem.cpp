@@ -6,9 +6,11 @@
 #include "AssetReferencingPolicySettings.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/PackageReader.h"
 #include "DomainAssetReferenceFilter.h"
 #include "Editor.h"
 #include "EditorValidatorSubsystem.h"
+#include "Engine/Level.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -39,6 +41,20 @@ namespace AssetReferencingPolicySubsystem::Private
 		TEXT("AssetReferencingPolicy.CheckForMissingRefsToExternalActors"),
 		bCheckForMissingRefsToExternalActors,
 		TEXT("Error on missing dependencies to external actors when validating asset references.")
+	);
+
+	bool bCheckForMissingSoftRefsToExternalActors = false;
+	static FAutoConsoleVariableRef CVarCheckForMissingSoftRefsToExternalActors(
+		TEXT("AssetReferencingPolicy.CheckForMissingSoftRefsToExternalActors"),
+		bCheckForMissingSoftRefsToExternalActors,
+		TEXT("Error on soft references to the external actors deleted by the changes being validated, as set with SetDeletedExternalActorPaths.")
+	);
+
+	bool bCheckAllSoftRefsToExternalActors = false;
+	static FAutoConsoleVariableRef CVarCheckAllSoftRefsToExternalActors(
+		TEXT("AssetReferencingPolicy.CheckAllSoftRefsToExternalActors"),
+		bCheckAllSoftRefsToExternalActors,
+		TEXT("When no deleted external actors are set, error on soft references to any actor of a level using external actors that has no asset data and isn't saved in the map package. Child actors exist but have no asset data of their own, so references to them are reported too.")
 	);
 
 	bool bFixupRedirectedRefs = false;
@@ -127,6 +143,11 @@ void UAssetReferencingPolicySubsystem::ReloadEditorOnlyHardReferenceAllowList()
 const TSet<FName>* UAssetReferencingPolicySubsystem::FindAllowedEditorOnlyHardReferences(const FName ReferencerPackageName) const
 {
 	return EditorOnlyHardReferenceAllowList.Find(ReferencerPackageName);
+}
+
+void UAssetReferencingPolicySubsystem::SetDeletedExternalActorPaths(TSet<FSoftObjectPath>&& InActorPaths)
+{
+	DeletedExternalActorPaths = MoveTemp(InActorPaths);
 }
 
 bool UAssetReferencingPolicySubsystem::ShouldValidateAssetReferences(const FAssetData& Asset) const
@@ -377,6 +398,96 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 						});
 				}
 			}
+		}
+	}
+
+	// A soft reference to an external actor names the actor's map package, not the actor's own package, so the dependency checks above
+	// only see a dependency on a map that exists. Read the soft object paths from the package header and check the actors they name.
+	// A missing actor can't be told apart from a child actor, which is saved in its parent's package and has no asset data of its own.
+	// So when the deleted actors are set, only references to them are reported. Otherwise nothing is checked unless
+	// CheckAllSoftRefsToExternalActors is on, which reports every actor without asset data, child actors included.
+	const bool bCheckDeletedActors = AssetReferencingPolicySubsystem::Private::bCheckForMissingSoftRefsToExternalActors && !DeletedExternalActorPaths.IsEmpty();
+	const bool bCheckAllActors = AssetReferencingPolicySubsystem::Private::bCheckAllSoftRefsToExternalActors && DeletedExternalActorPaths.IsEmpty();
+	FString PackageFilename;
+	if ((bCheckDeletedActors || bCheckAllActors) && FPackageName::DoesPackageExist(PackageFName.ToString(), &PackageFilename))
+	{
+		TArray<FSoftObjectPath> SoftObjectPaths;
+		FPackageReader PackageReader;
+		if (PackageReader.OpenPackageFile(PackageFilename))
+		{
+			PackageReader.GetSoftObjectPaths(SoftObjectPaths);
+		}
+
+		struct FMapInfo
+		{
+			bool bCanCheckActors = false;
+			TSet<FSoftObjectPath> Exports;
+		};
+		TMap<FName, FMapInfo> Maps;
+		TSet<FSoftObjectPath> ReportedActorPaths;
+		for (const FSoftObjectPath& SoftObjectPath : SoftObjectPaths)
+		{
+			// An actor is a direct child of its level, e.g. Map.Map:PersistentLevel.Actor, and a reference to one of its components names the actor too
+			FString ActorSubPath(UTF8_TO_TCHAR(*SoftObjectPath.GetSubPathUtf8String()));
+			const int32 LevelEnd = ActorSubPath.Find(TEXT("."));
+			if (LevelEnd == INDEX_NONE)
+			{
+				continue;
+			}
+			const int32 ActorEnd = ActorSubPath.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart, LevelEnd + 1);
+			if (ActorEnd != INDEX_NONE)
+			{
+				ActorSubPath.LeftInline(ActorEnd);
+			}
+
+			const FSoftObjectPath ActorPath(SoftObjectPath.GetAssetPath(), ActorSubPath);
+			if (ReportedActorPaths.Contains(ActorPath) || (bCheckDeletedActors && !DeletedExternalActorPaths.Contains(ActorPath)))
+			{
+				continue;
+			}
+
+			// An actor with asset data exists, e.g. a deleted actor re-added by another change
+			FAssetData ActorData;
+			if (AssetRegistry.TryGetAssetByObjectPath(ActorPath, ActorData) != UE::AssetRegistry::EExists::DoesNotExist)
+			{
+				continue;
+			}
+
+			// Objects saved in the map package, such as its level script blueprint or an actor converted from an external one, have no asset data,
+			// so they are found in the map's exports. A level that doesn't use external actors saves all of them in the map, so it is skipped
+			// without reading its exports. A map that doesn't exist is reported by the package checks above, and one in an unmounted plugin
+			// can't be checked.
+			const FName MapPackageName = SoftObjectPath.GetLongPackageFName();
+			FMapInfo* Map = Maps.Find(MapPackageName);
+			if (!Map)
+			{
+				Map = &Maps.Add(MapPackageName);
+				FString MapFilename;
+				FPackageReader MapReader;
+				if (FPackageName::DoesPackageExist(MapPackageName.ToString(), &MapFilename)
+					&& (bCheckDeletedActors || ULevel::GetIsLevelUsingExternalActorsFromPackage(MapPackageName))
+					&& MapReader.OpenPackageFile(MapFilename))
+				{
+					TMap<FSoftObjectPath, FPackageReader::FObjectData> MapExports;
+					TMap<FSoftObjectPath, FPackageReader::FObjectData> MapImports;
+					TMap<FName, bool> MapSoftPackageReferences;
+					Map->bCanCheckActors = MapReader.ReadLinkerObjects(MapExports, MapImports, MapSoftPackageReferences);
+					MapExports.GetKeys(Map->Exports);
+				}
+			}
+			if (!Map->bCanCheckActors || Map->Exports.Contains(ActorPath))
+			{
+				continue;
+			}
+
+			ReportedActorPaths.Add(ActorPath);
+			Errors.Add(FAssetReferenceError{
+				.Type = EAssetReferenceErrorType::DoesNotExist,
+				.ReferencedAsset = FAssetData(MapPackageName.ToString(), ActorPath.ToString(), UObject::StaticClass()->GetClassPathName()),
+				.Message = bCheckDeletedActors
+					? LOCTEXT("IllegalReference_DeletedSoftRefToExternalActor", "soft references a deleted external actor:")
+					: LOCTEXT("IllegalReference_MissingSoftRefToExternalActor", "soft references a missing external actor:"),
+				});
 		}
 	}
 
