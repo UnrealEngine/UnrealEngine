@@ -175,7 +175,7 @@ static class UhtVerseStringExtensions
 		/// <returns>Resulting cpp name</returns>
 		public string PrefixQualifiedCppName(char prefix)
 		{
-			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNamespaceFromQualifiedCppName()}";
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNameFromQualifiedCppName()}";
 		}
 
 		/// <summary>
@@ -186,7 +186,7 @@ static class UhtVerseStringExtensions
 		/// <returns>Resulting cpp name</returns>
 		public string ReplacePrefixedQualifiedCppName(char prefix)
 		{
-			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNamespaceFromQualifiedCppName()[1..]}";
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{prefix}{text.ExtractNameFromQualifiedCppName()[1..]}";
 		}
 
 		/// <summary>
@@ -196,7 +196,7 @@ static class UhtVerseStringExtensions
 		/// <returns>Resulting cpp name</returns>
 		public string RemovePrefixedQualifiedCppName()
 		{
-			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{text.ExtractNamespaceFromQualifiedCppName()[1..]}";
+			return $"{text.ExtractNamespaceFromQualifiedCppName()}::{text.ExtractNameFromQualifiedCppName()[1..]}";
 		}
 	}
 
