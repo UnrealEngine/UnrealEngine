@@ -1301,7 +1301,7 @@ bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex
 {
 	using namespace UE::NetworkPhysics;
 	UNetworkPhysicsComponent* Component = Slots.IsValidIndex(SlotIndex) ? Slots[SlotIndex].Get() : nullptr;
-	const Private::FSnapshotTypeEntry* Type = IsValid(Component) ? Private::FindSnapshotType(Component->SnapshotTypeId) : nullptr;
+	const UE::NetworkPhysics::Private::FSnapshotTypeEntry* Type = IsValid(Component) ? UE::NetworkPhysics::Private::FindSnapshotType(Component->SnapshotTypeId) : nullptr;
 	if (!Type || !Type->InputHelper)
 	{
 		return false;
@@ -1318,10 +1318,10 @@ bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex
 	if (!Entry.IsValid() || Entry->CheckedPayload.GetReference() != Current)
 	{
 		// A newer snapshot with inputs for the slot replaces the layout; one without keeps the layout of the older snapshot
-		FSnapshotRecord* Record = Private::FindRecord(Current, SlotIndex);
+		FSnapshotRecord* Record = UE::NetworkPhysics::Private::FindRecord(Current, SlotIndex);
 		if (Record && Record->TypeId == Component->SnapshotTypeId && Record->Inputs.IsValid() && Record->Inputs->HasDataInHistory())
 		{
-			if (TUniquePtr<FNetworkPhysicsPayload> Layout = Private::ExtractLatest(*Type->InputHelper, Record->Inputs.Get()))
+			if (TUniquePtr<FNetworkPhysicsPayload> Layout = UE::NetworkPhysics::Private::ExtractLatest(*Type->InputHelper, Record->Inputs.Get()))
 			{
 				if (!Entry.IsValid())
 				{
@@ -1332,7 +1332,7 @@ bool ANetworkPhysicsSnapshotReplicator::GetInputRelaySlot(const uint32 SlotIndex
 				Entry->Slot.TypeId = Component->SnapshotTypeId;
 				Entry->Slot.QuantizationType = Type->GetQuantizationType ? Type->GetQuantizationType(Component->ActorComponent.Get()) : 0;
 				Entry->Slot.Layout = static_cast<const FNetworkPhysicsData*>(Entry->Layout.Get());
-				Entry->Slot.LayoutHash = Private::ComputeInputRelayLayoutHash(*Type, Entry->Slot.QuantizationType, *Entry->Slot.Layout);
+				Entry->Slot.LayoutHash = UE::NetworkPhysics::Private::ComputeInputRelayLayoutHash(*Type, Entry->Slot.QuantizationType, *Entry->Slot.Layout);
 			}
 		}
 		if (Entry.IsValid())
@@ -1432,7 +1432,7 @@ void ANetworkPhysicsSnapshotReplicator::BuildSnapshot()
 		{
 			continue;
 		}
-		const Private::FSnapshotTypeEntry* Type = Private::FindSnapshotType(Component->SnapshotTypeId);
+		const UE::NetworkPhysics::Private::FSnapshotTypeEntry* Type = UE::NetworkPhysics::Private::FindSnapshotType(Component->SnapshotTypeId);
 		AActor* ComponentOwner = Component->GetOwner();
 		if (!Type || !ComponentOwner)
 		{
@@ -1472,15 +1472,15 @@ void ANetworkPhysicsSnapshotReplicator::BuildSnapshot()
 			const FRepMovement& Movement = ComponentOwner->GetReplicatedMovement();
 			FSnapshotMovement& Out = Record.Movement;
 			Record.bHasMovement = true;
-			Out.Location[0] = Private::Quantize100(Movement.Location.X);
-			Out.Location[1] = Private::Quantize100(Movement.Location.Y);
-			Out.Location[2] = Private::Quantize100(Movement.Location.Z);
-			Out.LinearVelocity[0] = Private::Quantize100(Movement.LinearVelocity.X);
-			Out.LinearVelocity[1] = Private::Quantize100(Movement.LinearVelocity.Y);
-			Out.LinearVelocity[2] = Private::Quantize100(Movement.LinearVelocity.Z);
-			Out.AngularVelocity[0] = Private::Quantize100(Movement.AngularVelocity.X);
-			Out.AngularVelocity[1] = Private::Quantize100(Movement.AngularVelocity.Y);
-			Out.AngularVelocity[2] = Private::Quantize100(Movement.AngularVelocity.Z);
+			Out.Location[0] = UE::NetworkPhysics::Private::Quantize100(Movement.Location.X);
+			Out.Location[1] = UE::NetworkPhysics::Private::Quantize100(Movement.Location.Y);
+			Out.Location[2] = UE::NetworkPhysics::Private::Quantize100(Movement.Location.Z);
+			Out.LinearVelocity[0] = UE::NetworkPhysics::Private::Quantize100(Movement.LinearVelocity.X);
+			Out.LinearVelocity[1] = UE::NetworkPhysics::Private::Quantize100(Movement.LinearVelocity.Y);
+			Out.LinearVelocity[2] = UE::NetworkPhysics::Private::Quantize100(Movement.LinearVelocity.Z);
+			Out.AngularVelocity[0] = UE::NetworkPhysics::Private::Quantize100(Movement.AngularVelocity.X);
+			Out.AngularVelocity[1] = UE::NetworkPhysics::Private::Quantize100(Movement.AngularVelocity.Y);
+			Out.AngularVelocity[2] = UE::NetworkPhysics::Private::Quantize100(Movement.AngularVelocity.Z);
 			Out.Rotation[0] = FRotator::CompressAxisToShort(Movement.Rotation.Pitch);
 			Out.Rotation[1] = FRotator::CompressAxisToShort(Movement.Rotation.Yaw);
 			Out.Rotation[2] = FRotator::CompressAxisToShort(Movement.Rotation.Roll);
@@ -1492,9 +1492,9 @@ void ANetworkPhysicsSnapshotReplicator::BuildSnapshot()
 			Out.bRepAcceleration = Movement.bRepAcceleration;
 			if (Out.bRepAcceleration)
 			{
-				Out.Acceleration[0] = Private::Quantize100(Movement.Acceleration.X);
-				Out.Acceleration[1] = Private::Quantize100(Movement.Acceleration.Y);
-				Out.Acceleration[2] = Private::Quantize100(Movement.Acceleration.Z);
+				Out.Acceleration[0] = UE::NetworkPhysics::Private::Quantize100(Movement.Acceleration.X);
+				Out.Acceleration[1] = UE::NetworkPhysics::Private::Quantize100(Movement.Acceleration.Y);
+				Out.Acceleration[2] = UE::NetworkPhysics::Private::Quantize100(Movement.Acceleration.Z);
 			}
 		}
 	}
