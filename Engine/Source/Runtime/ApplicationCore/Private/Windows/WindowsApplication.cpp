@@ -59,6 +59,18 @@ DEFINE_LOG_CATEGORY(LogWindowsDesktop);
 
 DECLARE_CYCLE_STAT(TEXT("WindowsApplication Custom Message Handler"), STAT_CustomMessageHandler_ProcessMessage, STATGROUP_Quick);
 
+// winnt.h only declares GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS. Any object compiled with INITGUID gets a selectany definition of every GUID
+// declared in the Windows headers it includes, so in a monolithic link the declaration can be resolved from an unrelated static library that
+// happens to do that, pulling that library's object, and everything it depends on, into the image. That can link in code nothing calls,
+// including TLS callbacks and static initializers that then run in every process, and which library supplies it can change with unrelated
+// link order changes. Monolithic builds use this copy instead; modular builds use the header's GUID and verify the copy still matches it.
+static constexpr GUID VideoCurrentMonitorBrightnessGuidCopy = {0x8ffee2c6, 0x2d01, 0x46be, {0xad, 0xb9, 0x39, 0x8a, 0xdd, 0xc5, 0xb4, 0xff}};
+#if IS_MONOLITHIC
+static const GUID& VideoCurrentMonitorBrightnessGuid = VideoCurrentMonitorBrightnessGuidCopy;
+#else
+static const GUID& VideoCurrentMonitorBrightnessGuid = GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS;
+#endif
+
 /**
  * Hack to get around multiple mouse events being triggered for touch events.
  * Enabling this will prevent pen tablets from working since until we switch to the windows 8 sdk (and can use WM_POINTER*) events we cannot detect the difference
@@ -1195,7 +1207,10 @@ void FWindowsApplication::UpdateBrightnessChangeRegistration()
 	BrightnessChangeNotificationWindowHandle = nullptr;
 	if (TargetWindowHandle != nullptr)
 	{
-		BrightnessChangeNotificationHandle = ::RegisterPowerSettingNotification(TargetWindowHandle, &GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
+#if !IS_MONOLITHIC
+		checkf(VideoCurrentMonitorBrightnessGuidCopy == GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS, TEXT("VideoCurrentMonitorBrightnessGuidCopy no longer matches GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS from winnt.h"));
+#endif
+		BrightnessChangeNotificationHandle = ::RegisterPowerSettingNotification(TargetWindowHandle, &VideoCurrentMonitorBrightnessGuid, DEVICE_NOTIFY_WINDOW_HANDLE);
 		if (BrightnessChangeNotificationHandle != nullptr)
 		{
 			BrightnessChangeNotificationWindowHandle = TargetWindowHandle;
@@ -2662,7 +2677,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if (wParam == PBT_POWERSETTINGCHANGE)
 				{
 					const POWERBROADCAST_SETTING* BroadcastSetting = reinterpret_cast<const POWERBROADCAST_SETTING*>(lParam);
-					if (BroadcastSetting != nullptr && BroadcastSetting->PowerSetting == GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS)
+					if (BroadcastSetting != nullptr && BroadcastSetting->PowerSetting == VideoCurrentMonitorBrightnessGuid)
 					{
 						const uint32 BrightnessValue = BroadcastSetting->DataLength >= sizeof(DWORD) ? *reinterpret_cast<const DWORD*>(BroadcastSetting->Data) : 0;
 						UE_LOGF(LogWindowsDesktop, Verbose, "Brightness change notification: %u", BrightnessValue);
