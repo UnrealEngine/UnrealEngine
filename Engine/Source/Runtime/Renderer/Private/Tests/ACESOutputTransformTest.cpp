@@ -71,18 +71,6 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, OutRoundTrip)
 	END_SHADER_PARAMETER_STRUCT()
 
-	static bool IsSupportedPlatform(EShaderPlatform Platform)
-	{
-		// TODO: Enable these tests on mobile after validating the precision thresholds for golden values and round trips.
-		return !IsMobilePlatform(Platform);
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		// Keep shader compilation and the automation test's environment check in sync.
-		return IsSupportedPlatform(Parameters.Platform);
-	}
-
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -95,36 +83,7 @@ IMPLEMENT_GLOBAL_SHADER(FACESOutputTransformTestCS, "/Engine/Private/ACES/ACESOu
 
 } // namespace UE::Renderer::Private::ACES2Test
 
-class FACESOutputTransformTestBase : public FAutomationTestBase
-{
-public:
-	FACESOutputTransformTestBase(const FString& InName, const bool bInComplexTask)
-		: FAutomationTestBase(InName, bInComplexTask)
-	{
-	}
-
-	virtual bool CanRunInEnvironment(const FString& TestParams, FString* OutReason, bool* OutWarn) const override
-	{
-		if (!UE::Renderer::Private::ACES2Test::FACESOutputTransformTestCS::IsSupportedPlatform(GMaxRHIShaderPlatform))
-		{
-			if (OutReason)
-			{
-				*OutReason = TEXT("ACES2 output transform test shaders are not compiled for mobile shader platforms.");
-			}
-
-			if (OutWarn)
-			{
-				*OutWarn = false;
-			}
-
-			return false;
-		}
-
-		return true;
-	}
-};
-
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FACESOutputTransformTest, FACESOutputTransformTestBase, "System.Renderer.ColorManagement.ACES2OutputTransform",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FACESOutputTransformTest, "System.Renderer.ColorManagement.ACES2OutputTransform",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
 
 bool FACESOutputTransformTest::RunTest(const FString& Parameters)
