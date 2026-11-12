@@ -2879,6 +2879,25 @@ void UNiagaraStackFunctionInput::OnRenamed(FText NewNameText)
 			NewName);
 		ensureMsgf(IsFinalized(), TEXT("Input not finalized when renamed."));
 
+		const bool bEmitterScoped = OldVar.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString) || OldVar.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString);
+		const bool bOldNameStillReferenced = (bEmitterScoped && Emitter.Emitter == nullptr) || CachedSysViewModel->GetGraphParameterReferences(OldVar, ENiagaraGetGraphParameterReferencesMode::AllGraphs).ContainsByPredicate(
+			[bEmitterScoped, &Emitter, &System](const FNiagaraGraphParameterReference& Reference)
+			{
+				const UObject* ReferenceNode = Reference.Value.Get();
+				return ReferenceNode != nullptr && (!bEmitterScoped || ReferenceNode->IsIn(Emitter.Emitter) || !ReferenceNode->IsIn(&System));
+			}
+		);
+		if (!bOldNameStillReferenced)
+		{
+			if (bEmitterScoped)
+			{
+				Emitter.Emitter->HandleVariableRenamed(OldVar, NewVar, true, Emitter.Version);
+			}
+			else
+			{
+				System.HandleVariableRenamed(OldVar, NewVar, true);
+			}
+		}
 
 		if (CachedSysViewModel->GetSystemStackViewModel())
 			CachedSysViewModel->GetSystemStackViewModel()->InvalidateCachedParameterUsage();

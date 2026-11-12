@@ -109,6 +109,9 @@ struct FNiagaraParameterBindingInterface
 	virtual FNiagaraVariableBase GetAliasedParameter() const { return FNiagaraVariableBase(); }
 	virtual FNiagaraVariableBase GetResolvedParameter() const { return FNiagaraVariableBase(); }
 
+	/** The aliased graph parameter as the parameter panel lists it, for bindings whose GetAliasedParameter reports a candidate such as one vector component. */
+	virtual FNiagaraVariableBase GetReferencedAliasedParameter() const { return GetAliasedParameter(); }
+
 	/** Both forms are supplied because the binding kinds differ in which one they store. */
 	virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) { return false; }
 

@@ -13,9 +13,12 @@
 #include "EditApi/NiagaraEditApiSubsystem.h"
 #include "Editor/Transactor.h"
 #include "Misc/ScopeExit.h"
+#include "NiagaraComponentRendererProperties.h"
 #include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceGrid2DCollection.h"
+#include "NiagaraEditorData.h"
 #include "NiagaraEditorTestUtilities.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraGraph.h"
 #include "NiagaraMeshRendererProperties.h"
@@ -24,9 +27,11 @@
 #include "NiagaraParameterPanelTypes.h"
 #include "NiagaraParameterReferences.h"
 #include "NiagaraScriptSource.h"
+#include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "NiagaraUnusedParameterCleanup.h"
 #include "ParameterBindings/NiagaraParameterBindingResolver.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "StructUtils/InstancedStruct.h"
@@ -36,7 +41,9 @@
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
+#include "ViewModels/Stack/NiagaraStackModuleItem.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 
 namespace NiagaraParameterBindingInterfaceTestsPrivate
@@ -912,6 +919,13 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestEqual("It stores the vector parameter", ReadVariableName(1, TEXT("AliasedParameter")), FName(TEXT("Particles.Color")));
 			TestEqual("It stores the component index", ReadInt(1, TEXT("Component")), 1);
 			TestTrue("The other entry is untouched", Entry(0).GetAliasedParameter().GetName().IsNone());
+			const FNiagaraVariableBase Color = Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color"));
+			int32 VectorReported = 0;
+			FNiagaraParameterReferenceWalk::ForEachReference(NaniteRenderer, [&VectorReported, &Entry, &Color](const FNiagaraParameterReference& Reference)
+			{
+				VectorReported += Reference.Binding == &Entry(1) && Reference.AliasedParameter == Color ? 1 : 0;
+			});
+			TestEqual("The reference walk reports the whole vector, as the panel lists it", VectorReported, 1);
 
 			TestFalse("An unknown component is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color.Q"))));
 			TestFalse("The whole vector is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color"))));
@@ -1263,13 +1277,32 @@ BEGIN_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec, "Niagara.Editor.ParameterBi
 			return false;
 		}
 		FText Reason;
-		if (!Panel->GetCanRenameParameterAndToolTip(*Item, FText::FromName(NewName), false, Reason))
+		if (!TestTrue(*FString::Printf(TEXT("The panel can rename %s"), *Parameter.GetName().ToString()), Panel->GetCanRenameParameterAndToolTip(*Item, FText::FromName(NewName), false, Reason)))
 		{
-			AddInfo(FString::Printf(TEXT("The panel shows %s as locked: %s"), *Parameter.GetName().ToString(), *Reason.ToString()));
-			Item->bExternallyReferenced = false;
+			return false;
 		}
 		Panel->RenameParameter(*Item, NewName);
 		return true;
+	}
+
+	bool RenameInStack(const FNiagaraVariableBase& Parameter, FName NewName)
+	{
+		TArray<UNiagaraStackModuleItem*> Modules;
+		Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry()->GetUnfilteredChildrenOfType(Modules, true);
+		for (UNiagaraStackModuleItem* Module : Modules)
+		{
+			TArray<UNiagaraStackFunctionInput*> Inputs;
+			Module->GetUnfilteredChildrenOfType(Inputs, true);
+			for (UNiagaraStackFunctionInput* Input : Inputs)
+			{
+				if (Input->GetInputParameterHandle().GetName() == Parameter.GetName() && Input->SupportsRename())
+				{
+					Input->OnRenamed(FText::FromName(NewName));
+					return true;
+				}
+			}
+		}
+		return TestTrue(*FString::Printf(TEXT("The stack has a renameable %s input"), *Parameter.GetName().ToString()), false);
 	}
 
 	bool DeleteInPanel(const FNiagaraVariableBase& Parameter)
@@ -1280,10 +1313,9 @@ BEGIN_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec, "Niagara.Editor.ParameterBi
 			return false;
 		}
 		FText Reason;
-		if (!Panel->GetCanDeleteParameterAndToolTip(*Item, Reason))
+		if (!TestTrue(*FString::Printf(TEXT("The panel can delete %s"), *Parameter.GetName().ToString()), Panel->GetCanDeleteParameterAndToolTip(*Item, Reason)))
 		{
-			AddInfo(FString::Printf(TEXT("The panel shows %s as undeletable: %s"), *Parameter.GetName().ToString(), *Reason.ToString()));
-			Item->bExternallyReferenced = false;
+			return false;
 		}
 		Panel->DeleteParameters({ *Item });
 		return true;
@@ -1300,6 +1332,7 @@ void FNiagaraParameterBindingPanelSpec::Define()
 	BeforeEach([this]()
 	{
 		UNiagaraEmitter* Emitter = FNiagaraEditorTestUtilities::CreateEmptyTestEmitter();
+		Emitter->bIsInheritable = false;
 		TestTrue("The stack writes are added", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Emitter, { LOD, Count, Color }));
 		UE::Niagara::AssetOperations::AddSimulationStage(FVersionedNiagaraEmitter(Emitter, Emitter->GetExposedVersion().VersionGuid), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
 		Emitter->AddRenderer(NewObject<UNiagaraMeshRendererProperties>(Emitter, NAME_None, RF_Transactional), Emitter->GetExposedVersion().VersionGuid);
@@ -1373,6 +1406,55 @@ void FNiagaraParameterBindingPanelSpec::Define()
 		TestEqual("Redo renames the colour binding again", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), FName("Particles.RenamedColor"));
 	});
 
+	It("follows a stack rename of a set parameters input on renderer and stage bindings", [this]()
+	{
+		if (!RenameInStack(Count, FName("Emitter.StackRenamedCount")) || !RenameInStack(Color, FName("Particles.StackRenamedColor")))
+		{
+			return;
+		}
+		TestEqual("The stage binding follows", Stage->NumIterations.GetAliasedParameter().GetName(), FName("Emitter.StackRenamedCount"));
+		TestEqual("The colour binding follows", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), FName("Particles.StackRenamedColor"));
+	});
+
+	It("keeps bindings on a parameter a library module still writes after a stack rename", [this]()
+	{
+		const FNiagaraVariableBase LibraryColor(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.Color"));
+		UNiagaraScript* ColorModule = LoadObject<UNiagaraScript>(nullptr, TEXT("/Niagara/Modules/Update/Color/Color.Color"));
+		FVersionedNiagaraEmitter Instance = System->GetEmitterHandle(0).GetInstance();
+		const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(Instance.GetEmitterData()->GraphSource);
+		UNiagaraNodeOutput* Output = Source->NodeGraph->FindOutputNode(ENiagaraScriptUsage::ParticleUpdateScript);
+		if (!TestNotNull("The Color module loads", ColorModule) || !TestNotNull("The emitter has a particle update output", Output) || !TestNotNull("The Color module is added", FNiagaraStackGraphUtilities::AddScriptModuleToStack(ColorModule, *Output)))
+		{
+			return;
+		}
+		if (!TestTrue("A set parameters module also writes the colour", NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Instance.Emitter, { LibraryColor })) || !TestTrue("The colour binds", UE::Niagara::AssetOperations::SetParameterBinding(*SpriteRenderer, SpriteRenderer->ColorBinding, LibraryColor)))
+		{
+			return;
+		}
+		Model->GetEmitterHandleViewModels()[0]->GetEmitterStackViewModel()->GetRootEntry()->RefreshChildren();
+		if (!RenameInStack(LibraryColor, FName("Particles.StackRenamedColor")))
+		{
+			return;
+		}
+		TestTrue("The set parameters input is renamed", Model->GetGraphParameterReferences(FNiagaraVariable(LibraryColor.GetType(), FName("Particles.StackRenamedColor")), ENiagaraGetGraphParameterReferencesMode::AllGraphs).Num() > 0);
+		TestEqual("The colour binding stays on the library module's write", SpriteRenderer->ColorBinding.GetParamMapBindableVariable().GetName(), LibraryColor.GetName());
+	});
+
+	It("renames a panel-owned parameter when its set parameters input is renamed in the stack", [this]()
+	{
+		UNiagaraEditorParametersAdapter* Adapter = Model->GetEditorOnlyParametersAdapter();
+		UNiagaraScriptVariable* ScriptVariable = NewObject<UNiagaraScriptVariable>(Adapter, NAME_None, RF_Transactional);
+		ScriptVariable->Init(FNiagaraVariable(Color), FNiagaraVariableMetaData());
+		Adapter->GetParameters().Add(ScriptVariable);
+		Panel->Refresh();
+		if (!TestTrue("The panel lists the parameter", FindItem(Color).IsSet()) || !RenameInStack(Color, FName("Particles.StackRenamedColor")))
+		{
+			return;
+		}
+		TestEqual("The panel-owned parameter follows", ScriptVariable->Variable.GetName(), FName("Particles.StackRenamedColor"));
+		TestFalse("The panel no longer lists the old name", FindItem(Color).IsSet());
+	});
+
 	It("re-resolves Emitter namespace bindings when the emitter is renamed from its handle", [this]()
 	{
 		Model->GetEmitterHandleViewModels()[0]->SetName(FName("PanelRenamedEmitter"));
@@ -1392,6 +1474,97 @@ void FNiagaraParameterBindingPanelSpec::Define()
 		TestTrue("The stage binding is unbound", Stage->NumIterations.GetAliasedParameter().GetName().IsNone());
 		TestTrue("The colour binding is back at its default", UE::Niagara::AssetOperations::IsParameterBindingAtDefault(*SpriteRenderer, SpriteRenderer->ColorBinding));
 	});
+
+	It("drops component renderer property bindings when their parameter is deleted from the panel", [this]()
+	{
+		FVersionedNiagaraEmitter Instance = System->GetEmitterHandle(0).GetInstance();
+		UNiagaraComponentRendererProperties* ComponentRenderer = NewObject<UNiagaraComponentRendererProperties>(Instance.Emitter, NAME_None, RF_Transactional);
+		Instance.Emitter->AddRenderer(ComponentRenderer, Instance.Version);
+		FNiagaraComponentPropertyBinding ColorProperty;
+		ColorProperty.AttributeBinding.Setup(FNiagaraVariable(Color), FNiagaraVariable(Color));
+		ColorProperty.PropertyName = FName("TestColor");
+		ComponentRenderer->PropertyBindings.Add(ColorProperty);
+		FNiagaraComponentPropertyBinding UnrelatedProperty;
+		UnrelatedProperty.AttributeBinding.Setup(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.Unrelated")), FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), FName("Particles.Unrelated")));
+		UnrelatedProperty.PropertyName = FName("Unrelated");
+		ComponentRenderer->PropertyBindings.Add(UnrelatedProperty);
+		if (!DeleteInPanel(Color))
+		{
+			return;
+		}
+		if (TestEqual("Only the unrelated property binding is left", ComponentRenderer->PropertyBindings.Num(), 1))
+		{
+			TestEqual("It is the unrelated one", ComponentRenderer->PropertyBindings[0].PropertyName, FName("Unrelated"));
+		}
+	});
+
+	It("follows a stack rename on component renderer property bindings", [this]()
+	{
+		FVersionedNiagaraEmitter Instance = System->GetEmitterHandle(0).GetInstance();
+		UNiagaraComponentRendererProperties* ComponentRenderer = NewObject<UNiagaraComponentRendererProperties>(Instance.Emitter, NAME_None, RF_Transactional);
+		Instance.Emitter->AddRenderer(ComponentRenderer, Instance.Version);
+		FNiagaraComponentPropertyBinding ColorProperty;
+		ColorProperty.AttributeBinding.Setup(FNiagaraVariable(Color), FNiagaraVariable(Color));
+		ColorProperty.PropertyName = FName("TestColor");
+		ComponentRenderer->PropertyBindings.Add(ColorProperty);
+		if (!RenameInStack(Color, FName("Particles.StackRenamedColor")))
+		{
+			return;
+		}
+		if (TestEqual("The property binding is kept", ComponentRenderer->PropertyBindings.Num(), 1))
+		{
+			TestEqual("The property binding follows", ComponentRenderer->PropertyBindings[0].AttributeBinding.GetParamMapBindableVariable().GetName(), FName("Particles.StackRenamedColor"));
+		}
+	});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraParameterBindingUnusedCleanupScopeTest, "Niagara.Editor.ParameterBindingInterface.UnusedCleanupScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraParameterBindingUnusedCleanupScopeTest::RunTest(const FString& Parameters)
+{
+	const FNiagaraVariableBase Color(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.CleanupColor"));
+	TStrongObjectPtr<UNiagaraEmitter> Source(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	Source->bIsInheritable = false;
+	if (!TestTrue(TEXT("The source writes the colour"), NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Source, { Color })))
+	{
+		return false;
+	}
+	Source->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(Source.Get(), NAME_None, RF_Transactional), Source->GetExposedVersion().VersionGuid);
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Source.Get()));
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Source, Source->GetExposedVersion().VersionGuid);
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+	};
+	if (!TestEqual(TEXT("The system has two emitters"), System->GetNumEmitters(), 2))
+	{
+		return false;
+	}
+
+	FVersionedNiagaraEmitter Used = System->GetEmitterHandle(1).GetInstance();
+	UNiagaraSpriteRendererProperties* Sprite = Used.GetEmitterData()->GetRenderers().Num() > 0 ? Cast<UNiagaraSpriteRendererProperties>(Used.GetEmitterData()->GetRenderers()[0]) : nullptr;
+	if (!TestNotNull(TEXT("The second emitter has a sprite renderer"), Sprite) || !TestTrue(TEXT("Its sprite binds the colour"), UE::Niagara::AssetOperations::SetParameterBinding(*Sprite, Sprite->ColorBinding, Color)))
+	{
+		return false;
+	}
+	UNiagaraComponentRendererProperties* ComponentRenderer = NewObject<UNiagaraComponentRendererProperties>(Used.Emitter, NAME_None, RF_Transactional);
+	Used.Emitter->AddRenderer(ComponentRenderer, Used.Version);
+	FNiagaraComponentPropertyBinding ColorProperty;
+	ColorProperty.AttributeBinding.Setup(FNiagaraVariable(Color), FNiagaraVariable(Color));
+	ColorProperty.PropertyName = FName("TestColor");
+	ComponentRenderer->PropertyBindings.Add(ColorProperty);
+
+	const FName UnusedEmitterName(System->GetEmitterHandle(0).GetUniqueInstanceName());
+	const FNiagaraUnusedParameterAnalysis Analysis = FNiagaraUnusedParameterCleanup::Analyze(*System, ENiagaraParameterCleanupScope::ParticleParameters);
+	const FNiagaraParameterUsage* Unused = Analysis.Usages.FindByPredicate([&Color, UnusedEmitterName](const FNiagaraParameterUsage& Usage) { return Usage.Parameter == Color && Usage.OwningEmitterName == UnusedEmitterName && Usage.Verdict == ENiagaraParameterUsageVerdict::Unused; });
+	if (!TestNotNull(TEXT("The first emitter's colour is unused"), Unused))
+	{
+		return false;
+	}
+	TestEqual(TEXT("It is removed"), FNiagaraUnusedParameterCleanup::Remove(*System, { *Unused }).Num(), 1);
+	TestEqual(TEXT("The other emitter keeps its sprite binding"), Sprite->ColorBinding.GetParamMapBindableVariable().GetName(), Color.GetName());
+	TestEqual(TEXT("The other emitter keeps its component property binding"), ComponentRenderer->PropertyBindings.Num(), 1);
+	return true;
 }
 
 #endif

@@ -43,6 +43,7 @@ struct NIAGARANANITE_API FNiagaraParameterComponentBinding : public FNiagaraPara
 
 	virtual FNiagaraVariableBase GetAliasedParameter() const override { return DisplayParameter; }
 	virtual FNiagaraVariableBase GetResolvedParameter() const override { return ResolvedParameter; }
+	virtual FNiagaraVariableBase GetReferencedAliasedParameter() const override { return AliasedParameter; }
 
 	/** Takes a candidate from ExpandCandidate and splits it back into the vector parameter and the component index. */
 	virtual bool SetBoundParameter(const FNiagaraVariableBase& InAliasedParameter, const FNiagaraVariableBase& InResolvedParameter, const FNiagaraParameterBindingContext& Context) override;

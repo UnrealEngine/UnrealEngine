@@ -770,7 +770,16 @@ TArray<FNiagaraParameterUsage> FNiagaraUnusedParameterCleanup::Remove(UNiagaraSy
 			RemoveSystemParameterRegistration(System, Usage.Parameter);
 		}
 
-		System.HandleVariableRemoved(Usage.Parameter, true);
+		const FNiagaraEmitterHandle* OwningHandle = Usage.OwningEmitterName.IsNone() ? nullptr : System.GetEmitterHandles().FindByPredicate([&Usage](const FNiagaraEmitterHandle& Handle) { return FName(Handle.GetUniqueInstanceName()) == Usage.OwningEmitterName; });
+		UNiagaraEmitterBase* OwningEmitter = OwningHandle != nullptr ? OwningHandle->GetEmitterBase() : nullptr;
+		if (OwningEmitter != nullptr && (Usage.Parameter.IsInNameSpace(FNiagaraConstants::ParticleAttributeNamespaceString) || Usage.Parameter.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString)))
+		{
+			OwningEmitter->HandleVariableRemoved(FNiagaraVariable(Usage.Parameter), true, OwningHandle->GetInstance().Version);
+		}
+		else
+		{
+			System.HandleVariableRemoved(Usage.Parameter, true);
+		}
 	}
 
 	for (const FNiagaraParameterUsage& Usage : ToRemove)

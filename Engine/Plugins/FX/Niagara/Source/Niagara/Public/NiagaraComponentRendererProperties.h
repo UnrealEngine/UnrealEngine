@@ -78,6 +78,7 @@ public:
 
 	virtual TArray<FNiagaraVariable> GetBoundAttributes() const override;
 	virtual const TArray<FNiagaraVariable>& GetOptionalAttributes() override;
+	virtual void RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter) override;
 #endif // WITH_EDITORONLY_DATA
 
 	/** The scene component class to instantiate */

@@ -365,6 +365,21 @@ bool UNiagaraComponentRendererProperties::IsSupportedVariableForBinding(const FN
 }
 #endif
 
+#if WITH_EDITORONLY_DATA
+void UNiagaraComponentRendererProperties::RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitterBase& InEmitter)
+{
+	Super::RemoveVariable(OldVariable, InEmitter);
+	const int32 NumRemoved = PropertyBindings.RemoveAll([&OldVariable, &InEmitter, SourceMode = GetCurrentSourceMode()](const FNiagaraComponentPropertyBinding& Binding)
+	{
+		return Binding.AttributeBinding.Matches(OldVariable, InEmitter, SourceMode);
+	});
+	if (NumRemoved > 0)
+	{
+		UpdateSetterFunctions();
+	}
+}
+#endif
+
 void UNiagaraComponentRendererProperties::UpdateSetterFunctions()
 {
 	SetterFunctionMapping.Empty();
