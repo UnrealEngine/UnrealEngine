@@ -10,6 +10,12 @@
 
 namespace UE::Groom::Test
 {
+	/** Curves of 300 and 4 vertices: the first exceeds HAIR_MAX_NUM_POINT_PER_CURVE (255). */
+	static bool BuildTrimmedGroup(FHairDescriptionGroups& Out)
+	{
+		return FGroomBuilder::BuildHairDescriptionGroups(MakeHairDescription({ 300, 4 }), Out) && Out.HairGroups.Num() == 1;
+	}
+
 	TEST_CLASS_WITH_FLAGS(Build, "Editor.Groom", GroomTestFlags)
 	{
 		// UE-398099: a 1-vertex curve with an added ending control point hits check(CurveNumVertices >= 2).
@@ -52,6 +58,119 @@ namespace UE::Groom::Test
 			UGroomAsset* Groom = CreateGroomAsset(MakeHairDescription({ 4, 1, 0, 4 }));
 			ASSERT_THAT(IsNotNull(Groom));
 			ASSERT_THAT(IsTrue(Groom->IsValid()));
+		}
+
+		/** Group 0 of NumCurves vertical curves of NumVertices (no ending control point, so tips are source vertices), generated guides. */
+		bool BuildCurves(int32 NumCurves, int32 NumVertices, TFunctionRef<void(FHairGroupsInterpolation&)> Edit, FHairStrandsDatas& OutStrands, FHairStrandsDatas& OutGuides)
+		{
+			TArray<int32> Counts;
+			Counts.Init(NumVertices, NumCurves);
+			FHairDescriptionGroups Groups;
+			if (!FGroomBuilder::BuildHairDescriptionGroups(MakeHairDescription(Counts), Groups, false /*bAllowAddEndControlPoint*/) || Groups.HairGroups.Num() != 1)
+			{
+				return false;
+			}
+			FHairGroupsInterpolation Settings;
+			Settings.InterpolationSettings.GuideType = EGroomGuideType::Generated;
+			Edit(Settings);
+			FGroomBuilder::BuildData(Groups.HairGroups[0], Settings, OutStrands, OutGuides);
+			return true;
+		}
+
+		// Points past HAIR_MAX_NUM_POINT_PER_CURVE are dropped and reported; the next curve is intact
+		TEST_METHOD(TrimmedPointCurve)
+		{
+			FHairDescriptionGroups Groups;
+			ASSERT_THAT(IsTrue(BuildTrimmedGroup(Groups)));
+			const FHairDescriptionGroup& Group = Groups.HairGroups[0];
+			ASSERT_THAT(IsTrue((Group.Info.Flags & uint32(EHairGroupInfoFlags::HasTrimmedPoint)) != 0));
+			ASSERT_THAT(IsTrue(Group.Strands.HasFlags(EHairStrandsFlags::HasTrimmedPoint)));
+
+			const FHairStrandsRawDatas& Strands = Group.Strands;
+			ASSERT_THAT(AreEqual(int32(Strands.GetNumCurves()), 2));
+			ASSERT_THAT(AreEqual(int32(Strands.StrandsCurves.CurvesCount[0]), int32(HAIR_MAX_NUM_POINT_PER_CURVE)));
+			const int32 Curve1Count = 4 + (GetHairStrandsUsesTriangleStrips() ? 1 : 0);
+			ASSERT_THAT(AreEqual(int32(Strands.StrandsCurves.CurvesCount[1]), Curve1Count));
+			ASSERT_THAT(AreEqual(int32(Strands.GetNumPoints()), int32(HAIR_MAX_NUM_POINT_PER_CURVE) + Curve1Count));
+		}
+
+		TEST_METHOD(CurveDecimationCount)
+		{
+			// 10 curves: 2.5 truncates to 2 (round/ceil would give 3), 0.5 and 0 clamp to 1
+			const TPair<float, int32> Cases[] = { { 1.0f, 10 }, { 0.25f, 2 }, { 0.05f, 1 }, { 0.0f, 1 } };
+			for (const TPair<float, int32>& Case : Cases)
+			{
+				const float Decimation = Case.Key;
+				FHairStrandsDatas Strands;
+				FHairStrandsDatas Guides;
+				ASSERT_THAT(IsTrue(BuildCurves(10, 8, [Decimation](FHairGroupsInterpolation& Settings) { Settings.DecimationSettings.CurveDecimation = Decimation; }, Strands, Guides)));
+				ASSERT_THAT(AreEqual(int32(Strands.GetNumCurves()), Case.Value, FString::Printf(TEXT("Curve count at decimation %.2f"), Decimation)));
+				for (const uint16 PointCount : Strands.StrandsCurves.CurvesCount)
+				{
+					ASSERT_THAT(AreEqual(int32(PointCount), 8, TEXT("Curve decimation keeps every point")));
+				}
+			}
+		}
+
+		TEST_METHOD(VertexDecimationKeepsEnds)
+		{
+			constexpr int32 NumVertices = 32;
+			// 3.2 rounds up to 4; 0 clamps to the 2 ends
+			const TPair<float, int32> Cases[] = { { 0.5f, 16 }, { 0.1f, 4 }, { 0.0f, 2 } };
+			for (const TPair<float, int32>& Case : Cases)
+			{
+				const float Decimation = Case.Key;
+				const int32 Expected = Case.Value;
+				FHairStrandsDatas Strands;
+				FHairStrandsDatas Guides;
+				ASSERT_THAT(IsTrue(BuildCurves(4, NumVertices, [Decimation](FHairGroupsInterpolation& Settings) { Settings.DecimationSettings.VertexDecimation = Decimation; }, Strands, Guides)));
+				const TArray<FVector3f>& Positions = Strands.StrandsPoints.PointsPosition;
+				for (uint32 CurveIndex = 0, Offset = 0; CurveIndex < Strands.GetNumCurves(); Offset += Strands.StrandsCurves.CurvesCount[CurveIndex++])
+				{
+					const int32 Count = Strands.StrandsCurves.CurvesCount[CurveIndex];
+					ASSERT_THAT(AreEqual(Count, Expected, FString::Printf(TEXT("Point count at decimation %.2f"), Decimation)));
+					ASSERT_THAT(IsTrue(Positions.IsValidIndex(Offset + Count - 1)));
+					ASSERT_THAT(IsNear(Positions[Offset].Z, 0.0f, 1e-4f, TEXT("Root kept")));
+					ASSERT_THAT(IsNear(Positions[Offset + Count - 1].Z, float(NumVertices - 1), 1e-4f, TEXT("Tip kept")));
+				}
+			}
+		}
+
+		// Generated guides go through their own decimation call (GroomBuilder.cpp BuildData): 2.5 truncates to 2, 0 clamps to 1
+		TEST_METHOD(GuideDensityCount)
+		{
+			const TPair<float, int32> Cases[] = { { 0.25f, 2 }, { 0.0f, 1 } };
+			for (const TPair<float, int32>& Case : Cases)
+			{
+				const float Density = Case.Key;
+				FHairStrandsDatas Strands;
+				FHairStrandsDatas Guides;
+				ASSERT_THAT(IsTrue(BuildCurves(10, 8, [Density](FHairGroupsInterpolation& Settings) { Settings.InterpolationSettings.HairToGuideDensity = Density; }, Strands, Guides)));
+				ASSERT_THAT(AreEqual(int32(Guides.GetNumCurves()), Case.Value, FString::Printf(TEXT("Guide count at density %.2f"), Density)));
+			}
+		}
+	};
+
+	TEST_CLASS_WITH_FLAGS(BuildRepro, "Editor.Groom", GroomReproTestFlags)
+	{
+		// BuildHairDescriptionGroups adds a mapping entry for each trimmed source vertex, so points of later curves read shifted source
+		// vertices (PointMapping bulk: deformation, sim cache). Expected values are source vertex indices counting trimmed and dropped
+		// vertices, as SourcePointCount does: {300, 4} -> 300 + i, {300, 1 (dropped), 4} -> 301 + i.
+		TEST_METHOD(TrimmedPointMapping)
+		{
+			const TPair<TArray<int32>, uint32> Cases[] = { { { 300, 4 }, 300u }, { { 300, 1, 4 }, 301u } };
+			for (const TPair<TArray<int32>, uint32>& Case : Cases)
+			{
+				FHairDescriptionGroups Groups;
+				ASSERT_THAT(IsTrue(FGroomBuilder::BuildHairDescriptionGroups(MakeHairDescription(Case.Key), Groups) && Groups.HairGroups.Num() == 1));
+				const FHairStrandsRawDatas& Strands = Groups.HairGroups[0].Strands;
+				const TArray<uint32>& Mapping = Strands.StrandsPoints.PointsMapping;
+				ASSERT_THAT(AreEqual(Mapping.Num(), int32(Strands.GetNumPoints()), TEXT("One source mapping entry per kept point")));
+				for (uint32 VertexIndex = 0; VertexIndex < 4; ++VertexIndex)
+				{
+					ASSERT_THAT(AreEqual(Mapping[HAIR_MAX_NUM_POINT_PER_CURVE + VertexIndex], Case.Value + VertexIndex, TEXT("Last curve maps to its own source vertices")));
+				}
+			}
 		}
 	};
 }
