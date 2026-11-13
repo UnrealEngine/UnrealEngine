@@ -173,6 +173,8 @@ void FStaticMeshStreamIn::CreateBuffers(const FContext& Context)
 			IntermediateBuffersArray[LODIdx].CreateFromCPUData(*StreamingRHICmdList, LODResource);
 
 #if RHI_RAYTRACING
+			// TODO: Could also skip evicted geometries to avoid a transient intermediate allocation.
+			// DoFinishUpdate() would then need to create the intermediate on the render thread when the geometry was made resident in between (eviction state can change before it runs).
 			if (IsRayTracingEnabled() && LODResource.RayTracingGeometry != nullptr && LODResource.GetNumVertices() > 0)
 			{
 #if DO_CHECK

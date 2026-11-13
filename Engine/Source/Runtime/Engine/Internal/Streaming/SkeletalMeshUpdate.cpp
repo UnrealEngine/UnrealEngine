@@ -149,6 +149,8 @@ void FSkeletalMeshStreamIn::CreateBuffers(const FContext& Context)
 
 #if RHI_RAYTRACING
 			// Skip LODs that have their render data stripped
+			// TODO: Could also skip evicted geometries to avoid a transient intermediate allocation.
+			// DoFinishUpdate() would then need to create the intermediate on the render thread when the geometry was made resident in between (eviction state can change before it runs).
 			if (IsRayTracingEnabled() && Context.Mesh->GetSupportRayTracing() && LODResource.GetNumVertices() > 0 && LODResource.bReferencedByStaticSkeletalMeshObjects_RenderThread)
 			{
 				IntermediateRayTracingGeometry[LODIndex].CreateFromCPUData(*StreamingRHICmdList, LODResource.StaticRayTracingGeometry);
@@ -220,11 +222,11 @@ void FSkeletalMeshStreamIn::DoFinishUpdate(const FContext& Context)
 		{
 			FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
 
-			// Skip LODs that have their render data stripped
-			if (LODResource.GetNumVertices() > 0 && LODResource.bReferencedByStaticSkeletalMeshObjects_RenderThread)
+			// Skip LODs that have their render data stripped or are evicted
+			if (LODResource.GetNumVertices() > 0 && LODResource.bReferencedByStaticSkeletalMeshObjects_RenderThread && !LODResource.StaticRayTracingGeometry.IsEvicted())
 			{
 				// Under very rare circumstances that we switch ray tracing on/off right in the middle of streaming RayTracingGeometryRHI might not be valid.
-				if (IsRayTracingEnabled() && ensure(LODResource.StaticRayTracingGeometry.IsValid() && !LODResource.StaticRayTracingGeometry.IsEvicted()))
+				if (IsRayTracingEnabled() && ensure(LODResource.StaticRayTracingGeometry.IsValid()))
 				{
 					LODResource.StaticRayTracingGeometry.RequestBuildIfNeeded(FRHICommandListImmediate::Get(), ERTAccelerationStructureBuildPriority::Normal);
 				}
