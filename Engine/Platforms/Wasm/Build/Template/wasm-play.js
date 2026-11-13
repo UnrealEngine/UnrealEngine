@@ -204,12 +204,24 @@ function crashReport(kind, message) {
 // The end card. The engine says it is ending ('ue-exit' {code}, WasmPage at engine exit: QuitGame, the console's
 // exit, -UERunExitAfterReady); the page shows the card over the last frame: "Play again" reloads, and a project link
 // (<meta name="ue-end-link" content="https://..."> with ue-end-link-text) is offered as a plain link the player clicks (a page
-// cannot open a tab without a click). Code 0 is a normal end; any other code is an error card
-function gameEnded(code, doneLogged) {
+// cannot open a tab without a click). Code 0 is a normal end; any other code is an error card. When the engine says why it
+// exited ({message}: the message box it exited on, which the browser cannot show; {question}: the box asked something, e.g.
+// "load the default map instead?" for a map that is not packaged, and got no answer), the card shows that text instead of
+// "The game has ended."
+function gameEnded(code, doneLogged, message, question) {
   if (failed || coverState === 'ended') return;
-  if (code) { failKind('abort', 'The game ended with code ' + code + '.'); return; }
+  message = String(message || '').trim().slice(0, 1000);
+  if (code) { failKind('abort', 'The game ended with code ' + code + '.' + (message ? '\n\n' + message : '')); return; }
   coverTo('ended');
+  if (message) console.log('PAGE END_MESSAGE ' + JSON.stringify({ message, question: !!question }));
   if (!doneLogged) console.log('UE_RUN DONE 0');   // the engine printed it already under -UERunExitAfterReady
+  // A project's own template may lack the elements (Build/Wasm/Template): the card then keeps its own text
+  const title = $('ended-title'), sub = $('ended-sub'), why = $('ended-why');
+  if (message && sub) {
+    if (title) title.textContent = T('The game stopped.');
+    sub.textContent = message;
+    if (question && why) { why.textContent = T('The game asked a question that cannot be answered in the browser, so it ended.'); why.hidden = false; }
+  }
   if (harness) return;
   if (document.pointerLockElement) document.exitPointerLock();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -224,7 +236,10 @@ function gameEnded(code, doneLogged) {
   $('art').hidden = true;
   $('steps').hidden = true;
 }
-window.addEventListener('ue-exit', (event) => gameEnded(Number((event.detail || {}).code) || 0, !!(event.detail || {}).done));
+window.addEventListener('ue-exit', (event) => {
+  const d = event.detail || {};
+  gameEnded(Number(d.code) || 0, !!d.done, typeof d.message === 'string' ? d.message : '', !!d.question);
+});
 
 // The engine opened a link (FPlatformProcess::LaunchURL) and the browser blocked the new tab: the page offers the
 // link for the player to click (a click is a gesture, so that tab opens). Only http(s) links

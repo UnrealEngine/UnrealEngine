@@ -82,12 +82,14 @@ Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
 | `ue-webgpu-tier` | the WebGPU RHI has decided its tier, after its fallbacks | `{tier}`: `forward`, `deferred` or `desktop`; the loader re-posts `prefetch-tier` when it differs from the page's pick | - |
 | `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
 | `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
-| `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`) | - |
+| `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done, message, question}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`; `message`: why, when the engine exited on a message box the browser cannot show, e.g. a map that is not packaged, also printed as `UE_RUN EXIT_MESSAGE {code, question, message}`; `question`: that box asked something and got the default answer) | - |
 
 **The cover's states**, forward only on every load path: `loading` > `engine` > `level` > `ready` > (`click` with
 `ue-start=click`) > `lifted`, or `failed` / `ended` from any state; each is a `PAGE COVER <state> <ms>` line and
 `body[data-cover]`. **The end card** shows on `ue-exit` code 0 with "Play again" and an optional `https` link
-(`<meta name="ue-end-link">`, `ue-end-link-text`); a non-zero code shows the error card.
+(`<meta name="ue-end-link">`, `ue-end-link-text`); a non-zero code shows the error card. With a `message` the card reads
+"The game stopped." and the engine's text instead of "The game has ended." (a `PAGE END_MESSAGE {message, question}` line);
+the browser shows no message box, so `FPlatformMisc::MessageBoxExt` gives the generic default answer (OkCancel: Cancel).
 
 **The ready rule** (`web.ReadyRule 1`, the default): `web.ReadyFrames` (5) frames presented after the startup level loaded,
 with no package loading asynchronously and no hold. A game with more to do holds it:

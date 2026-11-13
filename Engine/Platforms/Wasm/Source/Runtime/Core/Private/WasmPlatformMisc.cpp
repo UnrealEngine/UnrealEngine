@@ -5,6 +5,7 @@
 #include "WasmStartup.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
@@ -25,6 +26,24 @@
 namespace UE::Wasm::Private
 {
 	std::atomic<int32> GReturnCode{-1};
+
+	/** The last message box (MessageBoxExt) and the exit message RequestExit took from it. Any thread; function-local, so a box
+	 *  during static init finds it constructed */
+	struct FMessageBoxState
+	{
+		FCriticalSection Lock;
+		FString LastText;
+		uint64 LastFrame = 0;
+		bool bLastQuestion = false;
+		bool bHasLast = false;
+		FString ExitText;
+		bool bExitQuestion = false;
+	};
+	static FMessageBoxState& MessageBoxState()
+	{
+		static FMessageBoxState State;
+		return State;
+	}
 }
 
 void FWasmPlatformMisc::PlatformPreInit()
@@ -199,9 +218,47 @@ void FWasmPlatformMisc::LowLevelOutputDebugString(const TCHAR* Message)
 	LocalPrint(Message);
 }
 
+EAppReturnType::Type FWasmPlatformMisc::MessageBoxExt(EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption)
+{
+	// Only the game thread's boxes are recorded (GFrameCounter is the game thread's), so a box from another thread neither
+	// becomes nor replaces the exit message
+	if (IsInGameThread())
+	{
+		UE::Wasm::Private::FMessageBoxState& State = UE::Wasm::Private::MessageBoxState();
+		FScopeLock Lock(&State.Lock);
+		State.LastText = Text ? FString(Text).Left(1000) : FString();
+		State.LastFrame = GFrameCounter;
+		State.bLastQuestion = MsgType != EAppMsgType::Ok;
+		State.bHasLast = !State.LastText.IsEmpty();
+	}
+	return FGenericPlatformMisc::MessageBoxExt(MsgType, Text, Caption);
+}
+
+FString FWasmPlatformMisc::GetExitMessage(bool* bOutQuestion)
+{
+	UE::Wasm::Private::FMessageBoxState& State = UE::Wasm::Private::MessageBoxState();
+	FScopeLock Lock(&State.Lock);
+	if (bOutQuestion)
+	{
+		*bOutQuestion = State.bExitQuestion;
+	}
+	return State.ExitText;
+}
+
 void FWasmPlatformMisc::RequestExit(bool Force, const TCHAR* CallSite)
 {
 	UE_LOGF(LogCore, Log, "FPlatformMisc::RequestExit(%i, %ls)", Force, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
+	{
+		// The page has no dialog, so a box the engine exits on right after (same frame: the map that is not packaged, a
+		// commandlet's question) is the only reason the player can be given. A box from an earlier frame is not the reason
+		UE::Wasm::Private::FMessageBoxState& State = UE::Wasm::Private::MessageBoxState();
+		FScopeLock Lock(&State.Lock);
+		if (IsInGameThread() && State.bHasLast && State.LastFrame == GFrameCounter && State.ExitText.IsEmpty())
+		{
+			State.ExitText = State.LastText;
+			State.bExitQuestion = State.bLastQuestion;
+		}
+	}
 	if (Force)
 	{
 		// UE 5.9: emscripten_force_exit runs exitRuntime, which calls every C++ static destructor on the browser
