@@ -14,19 +14,6 @@
 struct FModelContextProtocolResourceDescriptor;
 
 UENUM(meta = (Bitflags))
-enum class EModelContextProtocolToolResultType
-{
-	None = 0,
-	Text = 1 << 0,
-	Image = 1 << 1,
-	Audio = 1 << 2,
-	ResourceLink = 1 << 3 UMETA(Hidden), 
-	EmbeddedResource = 1 << 4 UMETA(Hidden),
-	StructuredContent = 1 << 5
-};
-ENUM_CLASS_FLAGS(EModelContextProtocolToolResultType)
-
-UENUM(meta = (Bitflags))
 enum class EModelContextProtocolAudience
 {
 	None = 0,
