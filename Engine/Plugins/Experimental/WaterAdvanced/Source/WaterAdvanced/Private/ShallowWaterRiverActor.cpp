@@ -34,6 +34,13 @@
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Engine/OverlapResult.h"
+#if WITH_EDITOR
+#include "Misc/ScopeExit.h"
+#include "PrimitiveSceneProxy.h"
+#include "PrimitiveViewRelevance.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
+#endif // WITH_EDITOR
 
 #include "TextureResource.h"
 #include "RenderUtils.h"
@@ -461,7 +468,7 @@ void UShallowWaterRiverComponent::BeginPlay()
 	UpdateRenderState();
 
 	// make sure the simulation is not going to be run in case of various initialization edge cases
-	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
+	bool bReadBakedSim = ShouldReadBakedSim();
 	if (RiverSimSystem != nullptr && bReadBakedSim)
 	{
 		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), bReadBakedSim);
@@ -556,10 +563,24 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		return;
 	}
 
+	// Velocity vector options only shape the arrows, which are rebuilt from the CPU-side bake whenever the render state
+	// is recreated, so recreate it instead of falling through to the Rebuild() below. The member name is used because
+	// editing one channel of the color reports the channel as Property.
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, bNormalizeVelocityVectors)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, VelocityVectorLengthMultiplier)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, VelocityVectorStride)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, VelocityVectorMinDepth)
+		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, VelocityVectorColor))
+	{
+		MarkRenderStateDirty();
+		return;
+	}
+
 	// this should go before rebuild not after...something is wrong
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, RenderState) && RiverSimSystem != nullptr && RiverSimSystem->IsActive())
 	{
-		bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;	
+		bool bReadBakedSim = ShouldReadBakedSim();
 		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), bReadBakedSim);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, bUseHeightfieldCollision)
@@ -847,7 +868,7 @@ void UShallowWaterRiverComponent::Rebuild()
 	// A baked state renders the bake, whose textures cover exactly the domain and grid it was baked over. The water
 	// bodies can change after a bake (spline edits, components added to the actor), and a domain recomputed from them
 	// would move and stretch the baked water, so baked states keep the bake's.
-	const bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
+	const bool bReadBakedSim = ShouldReadBakedSim();
 	const UShallowWaterSimulationDataBase* BakedSimData = BakedSim != nullptr ? BakedSim->BakedSimulationData.Get() : nullptr;
 	if (bReadBakedSim && BakedSimData != nullptr && BakedSimData->HasValidData())
 	{
@@ -3295,7 +3316,9 @@ void UShallowWaterRiverComponent::RefreshWaterBodyMaterialParameters()
 	// Mirrors the parameter binding in UpdateRenderState() without its material reassignment and Niagara
 	// reinitialization. The baked texture is rebuilt in place, but the painted mask can be a new object.
 	const bool bLiveSim = RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
-	if (RenderState != EShallowWaterRenderState::WaterComponentWithBakedSim && !bLiveSim)
+	const bool bBakedSimWaterBody = RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim
+		|| RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors;
+	if (!bBakedSimWaterBody && !bLiveSim)
 	{
 		return;
 	}
@@ -3781,6 +3804,19 @@ void UShallowWaterRiverComponent::SetBakedWaterSimTextureSampleParametersOnMID(U
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
+#if WITH_EDITOR
+	// The velocity vector arrows exist only in BakedSimWithVelocityVectors and follow the current bake. Recreating the
+	// render state rebuilds them, which covers callers that change RenderState or the bake without re-registering the
+	// component. On scope exit so the early returns below refresh them too.
+	ON_SCOPE_EXIT
+	{
+		if (IsRegistered())
+		{
+			MarkRenderStateDirty();
+		}
+	};
+#endif // WITH_EDITOR
+
 	TObjectPtr<UTextureRenderTarget2D> OceanPatchNormalRT = GetSharedFFTOceanPatchNormalRTFromSubsystem(GetWorld());
 
 	if (OceanPatchNormalRT == nullptr)
@@ -3853,15 +3889,18 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		SplineRiverUnderWaterMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Materials/M_UnderWater_PostProcess_Volume_Spline.M_UnderWater_PostProcess_Volume_Spline"));
 	}
 
-	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
-	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+	bool bReadBakedSim = ShouldReadBakedSim();
+	// BakedSimWithVelocityVectors renders the water exactly as WaterComponentWithBakedSim does; its arrows come from the
+	// scene proxy (see CreateSceneProxy()).
+	const bool bBakedSimWaterBody = RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors;
+	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || bBakedSimWaterBody || RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
 	// WaterComponentWithLiveSim contributes through bUseLiveSimRendering rather than the render state, so the
 	// non-editor fallback matches WaterComponent (which asks for no secondary effects) all the way through.
 	// BeginPlay() only activates the system when bReadBakedSim, which excludes every live state, so asking an
 	// inactive system for secondary effects is inert today - but it would emit them off a simulation that never
 	// ran if anything later activates the system at runtime.
 	bool RenderSecondary =
-		RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ||
+		bBakedSimWaterBody ||
 		RenderState == EShallowWaterRenderState::BakedSim ||
 		RenderState == EShallowWaterRenderState::LiveSim ||
 		bUseLiveSimRendering;
@@ -3880,7 +3919,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		RiverSimSystem->ReinitializeSystem();
 	}
 
-	if ((RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim) && 
+	if ((RenderState == EShallowWaterRenderState::BakedSim || bBakedSimWaterBody) && 
 		(BakedWaterSurfaceTexture == nullptr || BakedWaterSurfaceTexture->GetSizeX() == 0 || BakedWaterSurfaceTexture->GetSizeY() == 0))
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::UpdateRenderState() - No baked sim to render");		
@@ -3900,7 +3939,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		{
 			CurrWaterBodyComponent->SetVisibility(RenderWaterBody);
 
-			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || bUseLiveSimRendering)
+			if (bBakedSimWaterBody || bUseLiveSimRendering)
 			{
 				const bool bLiveSim = bUseLiveSimRendering;
 
@@ -3993,7 +4032,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			}
 
 			CurrWaterBodyComponent->SetUseBakedSimulationForQueriesAndPhysics(
-				RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::BakedSim);
+				bBakedSimWaterBody || RenderState == EShallowWaterRenderState::BakedSim);
 
 			/*
 			// #todo(dmp): I'd prefer if we could set an editor time only static switch to control using baked sims in the material or not
@@ -4108,6 +4147,226 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 		return;
 	}
 }
+
+#if WITH_EDITOR
+namespace UE::ShallowWaterRiver::Private
+{
+	/** Height, in cm, the vectors are lifted above the baked water surface so they do not z-fight with it. */
+	constexpr float VelocityVectorSurfaceOffset = 5.f;
+
+	/** Arrowhead length as a fraction of the vector length. */
+	constexpr float VelocityVectorHeadFraction = 0.3f;
+
+	/** Angle between the arrowhead barbs and the shaft. */
+	constexpr float VelocityVectorHeadAngleDegrees = 25.f;
+
+	/** Screen-space line thickness, in pixels. */
+	constexpr float VelocityVectorThickness = 2.f;
+
+	/** Padding, in cm, that keeps the bounds from collapsing to zero height over flat water. */
+	constexpr double VelocityVectorBoundsPadding = 1.;
+
+	/** Draws the BakedSimWithVelocityVectors arrows from line vertices the component built on the game thread. */
+	class FShallowWaterVelocityVectorSceneProxy final : public FPrimitiveSceneProxy
+	{
+	public:
+		virtual SIZE_T GetTypeHash() const override
+		{
+			static size_t UniquePointer;
+			return reinterpret_cast<size_t>(&UniquePointer);
+		}
+
+		FShallowWaterVelocityVectorSceneProxy(const UShallowWaterRiverComponent* InComponent, TSharedRef<const TArray<FVector>, ESPMode::ThreadSafe> InLineVertices)
+			: FPrimitiveSceneProxy(InComponent)
+			, LineVertices(MoveTemp(InLineVertices))
+			, Color(InComponent->VelocityVectorColor)
+		{
+			bWillEverBeLit = false;
+		}
+
+		virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_ShallowWaterVelocityVectorSceneProxy_GetDynamicMeshElements);
+
+			const TArray<FVector>& Vertices = *LineVertices;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				if (VisibilityMap & (1 << ViewIndex))
+				{
+					FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
+					const uint8 DepthPriorityGroup = GetDepthPriorityGroup(Views[ViewIndex]);
+					for (int32 VertexIndex = 0; VertexIndex + 1 < Vertices.Num(); VertexIndex += 2)
+					{
+						PDI->DrawLine(Vertices[VertexIndex], Vertices[VertexIndex + 1], Color, DepthPriorityGroup, VelocityVectorThickness, /*DepthBias*/ 0.f, /*bScreenSpace*/ true);
+					}
+				}
+			}
+		}
+
+		virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override
+		{
+			// Scene captures are skipped: the arrows write depth, and the river's bottom captures record scene depth.
+			FPrimitiveViewRelevance Result;
+			Result.bDrawRelevance = IsShown(View) && !View->bIsSceneCapture;
+			Result.bDynamicRelevance = true;
+			Result.bShadowRelevance = false;
+			Result.bEditorPrimitiveRelevance = UseEditorCompositing(View);
+			return Result;
+		}
+
+		virtual uint32 GetMemoryFootprint() const override
+		{
+			return sizeof(*this) + GetAllocatedSize();
+		}
+
+		uint32 GetAllocatedSize() const
+		{
+			return FPrimitiveSceneProxy::GetAllocatedSize() + LineVertices->GetAllocatedSize();
+		}
+
+	private:
+		TSharedRef<const TArray<FVector>, ESPMode::ThreadSafe> LineVertices;
+		FLinearColor Color;
+	};
+}
+
+void UShallowWaterRiverComponent::RebuildVelocityVectorLines()
+{
+	using namespace UE::ShallowWaterRiver::Private;
+
+	VelocityVectorLineVertices.Reset();
+	VelocityVectorBounds = FBox(ForceInit);
+
+	if (RenderState != EShallowWaterRenderState::BakedSimWithVelocityVectors || BakedSim == nullptr)
+	{
+		return;
+	}
+
+	// Read the CPU-side bake (the same data queries and collision use) rather than the baked textures, which may be
+	// virtual or not yet streamed in, and whose 8-bit velocity is coarser than the sim grid's half floats.
+	const UShallowWaterSimulationDataBase* SimData = BakedSim->BakedSimulationData;
+	if (SimData == nullptr || !SimData->HasValidData())
+	{
+		return;
+	}
+
+	// A UPROPERTY clamp only binds the Details panel; Python or C++ can still write 0, which would never advance.
+	const int32 Stride = FMath::Max(VelocityVectorStride, 1);
+	const double CellSize = FMath::Min(SimData->Size.X / SimData->NumCells.X, SimData->Size.Y / SimData->NumCells.Y);
+	const double LengthMultiplier = FMath::Max(VelocityVectorLengthMultiplier, 0.f);
+	const double NormalizedLength = CellSize * Stride * LengthMultiplier;
+	const double HeadCos = FMath::Cos(FMath::DegreesToRadians(VelocityVectorHeadAngleDegrees));
+	const double HeadSin = FMath::Sin(FMath::DegreesToRadians(VelocityVectorHeadAngleDegrees));
+
+	// Samples sit at block centers, but a stride wider than the grid would start past its far edge and draw nothing,
+	// so a narrow axis falls back to its middle cell.
+	const int32 StartX = FMath::Min(Stride / 2, (SimData->NumCells.X - 1) / 2);
+	const int32 StartY = FMath::Min(Stride / 2, (SimData->NumCells.Y - 1) / 2);
+
+	// One arrow per Stride x Stride block of cells, as three segments: the shaft, centered on its sample, and the two
+	// barbs of the head. The sim grid is axis aligned and its velocity is in cm/s, so a non-normalized arrow at a
+	// multiplier of 1 spans the distance the water covers in one second.
+	TArray<FVector> LineVertices;
+	LineVertices.Reserve((SimData->NumCells.X / Stride + 1) * (SimData->NumCells.Y / Stride + 1) * 6);
+	for (int32 Y = StartY; Y < SimData->NumCells.Y; Y += Stride)
+	{
+		for (int32 X = StartX; X < SimData->NumCells.X; X += Stride)
+		{
+			const FIntVector2 Index(X, Y);
+
+			FVector Velocity = FVector::ZeroVector;
+			float Height = 0.f;
+			float Depth = 0.f;
+			SimData->QueryShallowWaterSimulationAtIndex(Index, Velocity, Height, Depth);
+			if (Depth < VelocityVectorMinDepth)
+			{
+				continue;
+			}
+
+			const FVector2D Velocity2D(Velocity.X, Velocity.Y);
+			const double Speed = Velocity2D.Size();
+			if (Speed <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			const FVector2D Direction = Velocity2D / Speed;
+			const double Length = bNormalizeVelocityVectors ? NormalizedLength : Speed * LengthMultiplier;
+			if (Length <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+
+			FVector Position = SimData->IndexToWorld(Index);
+			Position.Z = Height + VelocityVectorSurfaceOffset;
+
+			const FVector Shaft = FVector(Direction.X, Direction.Y, 0.) * Length;
+			const FVector Tail = Position - Shaft * 0.5;
+			const FVector Tip = Position + Shaft * 0.5;
+
+			// The barbs point back from the tip, rotated off the shaft by the head angle either way within the surface.
+			const double HeadLength = Length * VelocityVectorHeadFraction;
+			const FVector BarbLeft(-(Direction.X * HeadCos - Direction.Y * HeadSin), -(Direction.X * HeadSin + Direction.Y * HeadCos), 0.);
+			const FVector BarbRight(-(Direction.X * HeadCos + Direction.Y * HeadSin), -(-Direction.X * HeadSin + Direction.Y * HeadCos), 0.);
+
+			LineVertices.Add(Tail);
+			LineVertices.Add(Tip);
+			LineVertices.Add(Tip);
+			LineVertices.Add(Tip + BarbLeft * HeadLength);
+			LineVertices.Add(Tip);
+			LineVertices.Add(Tip + BarbRight * HeadLength);
+		}
+	}
+
+	if (LineVertices.IsEmpty())
+	{
+		return;
+	}
+
+	// The reserve assumes every sample is wet; drop the slack before the proxy holds the array for the state's lifetime.
+	LineVertices.Shrink();
+	VelocityVectorBounds = FBox(LineVertices).ExpandBy(VelocityVectorBoundsPadding);
+	VelocityVectorLineVertices = MakeShared<const TArray<FVector>, ESPMode::ThreadSafe>(MoveTemp(LineVertices));
+}
+
+void UShallowWaterRiverComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
+{
+	// Rebuilt here, once per render state, so the bounds update and the proxy that Super creates both see the current
+	// state, bake, and options, while transform-only bounds updates reuse the cache.
+	RebuildVelocityVectorLines();
+
+	Super::CreateRenderState_Concurrent(Context);
+}
+
+FPrimitiveSceneProxy* UShallowWaterRiverComponent::CreateSceneProxy()
+{
+	// Only BakedSimWithVelocityVectors draws anything of its own; every other state renders through the water bodies
+	// and the Niagara system, and keeps the proxy-less component it always had.
+	if (VelocityVectorLineVertices.IsValid())
+	{
+		return new UE::ShallowWaterRiver::Private::FShallowWaterVelocityVectorSceneProxy(this, VelocityVectorLineVertices.ToSharedRef());
+	}
+
+	return nullptr;
+}
+
+FBoxSphereBounds UShallowWaterRiverComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	// The arrows are built in world space, so their bounds ignore LocalToWorld. Other states keep the base bounds.
+	if (VelocityVectorBounds.IsValid)
+	{
+		return FBoxSphereBounds(VelocityVectorBounds);
+	}
+
+	return Super::CalcBounds(LocalToWorld);
+}
+
+FBox UShallowWaterRiverComponent::GetStreamingBounds() const
+{
+	// The arrows are a visualization, so they must not move the actor between World Partition streaming cells.
+	return Super::CalcBounds(GetComponentTransform()).GetBox();
+}
+#endif // WITH_EDITOR
 
 AShallowWaterRiver::AShallowWaterRiver(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

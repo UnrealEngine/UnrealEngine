@@ -41,6 +41,8 @@ enum EShallowWaterRenderState : int
 	// Appended, not inserted: this enum is serialized by value as a TEnumAsByte UPROPERTY in level
 	// packages, so reordering would repoint every existing river's Render State.
 	WaterComponentWithLiveSim,
+	/** As WaterComponentWithBakedSim, plus the baked flow drawn as velocity arrows on the water surface. */
+	BakedSimWithVelocityVectors,
 };
 
 UENUM(BlueprintType)
@@ -109,6 +111,29 @@ public:
 	 *  surface. Only affects Reset - the Render State dropdown can still select either directly. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Rendering", meta = (DisplayName = "Reset Uses Waterbody Rendering"))
 	bool bResetUsesWaterbodyRendering = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Draw every velocity vector at the same length, so only the flow direction shows. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Normalize Velocity Vectors", EditCondition = "RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors", EditConditionHides))
+	bool bNormalizeVelocityVectors = false;
+
+	/** Velocity vector length scale. At 1, a vector is its world-space velocity (cm/s drawn as cm, the distance the
+	 *  water covers in one second); a normalized vector spans the spacing between neighboring vectors. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Velocity Vector Length Multiplier", EditCondition = "RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors", EditConditionHides, ClampMin = "0.01", ClampMax = "10.0", UIMin = "0.1", UIMax = "4.0"))
+	float VelocityVectorLengthMultiplier = 1.f;
+
+	/** Sim cells between neighboring velocity vectors along each axis. Low values draw many vectors and cost more. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Velocity Vector Stride", EditCondition = "RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors", EditConditionHides, ClampMin = "1", UIMin = "1", UIMax = "64"))
+	int32 VelocityVectorStride = 16;
+
+	/** Cells shallower than this are treated as dry and get no velocity vector. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Velocity Vector Min Depth", EditCondition = "RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors", EditConditionHides, ClampMin = "0.0", Units = "cm"))
+	float VelocityVectorMinDepth = 1.f;
+
+	/** Color of the velocity vectors, drawn as unlit screen-space lines. */
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Velocity Vector Color", EditCondition = "RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors", EditConditionHides))
+	FLinearColor VelocityVectorColor = FLinearColor(1.f, 0.85f, 0.f);
+#endif // WITH_EDITORONLY_DATA
 	
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimMaterial;
@@ -418,6 +443,15 @@ public:
 
 	UE_API void UpdateRenderState();
 
+#if WITH_EDITOR
+	//~ Begin UPrimitiveComponent Interface
+	UE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBox GetStreamingBounds() const override;
+	//~ End UPrimitiveComponent Interface
+#endif // WITH_EDITOR
+
 	/** True for every render state that runs the simulation live, as opposed to reading a bake. The callers that
 	 *  drive Rebuild() (PostLoad, TickComponent), Bake() and the secondary emitters all key off this rather than
 	 *  a single state, so a new live state picks up that behaviour without hunting down each comparison. Note
@@ -426,6 +460,16 @@ public:
 	{
 		return RenderState == EShallowWaterRenderState::LiveSim
 			|| RenderState == EShallowWaterRenderState::WaterComponentWithLiveSim;
+	}
+
+	/** True for every render state that has the Niagara system read the bake (ReadCachedSim) instead of simulating,
+	 *  including WaterComponent. */
+	bool ShouldReadBakedSim() const
+	{
+		return RenderState == EShallowWaterRenderState::BakedSim
+			|| RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim
+			|| RenderState == EShallowWaterRenderState::WaterComponent
+			|| RenderState == EShallowWaterRenderState::BakedSimWithVelocityVectors;
 	}
 
 #if WITH_EDITOR
@@ -619,6 +663,18 @@ private:
 
 	/** Destroy the heightfield physics actor and clean up. */
 	void DestroyHeightfieldPhysicsActor();
+
+#if WITH_EDITOR
+	/** Rebuilds the cached BakedSimWithVelocityVectors arrows from the CPU-side bake. Leaves the cache empty in every
+	 *  other render state and without baked data. */
+	void RebuildVelocityVectorLines();
+
+	/** World-space line segments (vertex pairs) of the velocity vector arrows, shared read-only with the scene proxy. */
+	TSharedPtr<const TArray<FVector>, ESPMode::ThreadSafe> VelocityVectorLineVertices;
+
+	/** Bounds of VelocityVectorLineVertices; invalid when there are no arrows. */
+	FBox VelocityVectorBounds = FBox(ForceInit);
+#endif // WITH_EDITOR
 
 	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
 
