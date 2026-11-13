@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "IAnimNextRigVMGraphInterface.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextRigVMFunctionData.h"
 #include "AutomationTestModule.h"
@@ -402,4 +403,24 @@ public:
 		
 		return EAnimNextRigVMAssetState::Invalid;
 	}
+	// Simulates an entry whose graph creation was undone, for graphless-entry regression tests.
+	UFUNCTION(BlueprintCallable, Category = "UAF|Test")
+	static bool RemoveGraphKeepingEntry(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph)
+	{
+		if (InAsset == nullptr || InGraph == nullptr)
+		{
+			return false;
+		}
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+		UUAFRigVMAssetEntry* Entry = EditorData->FindEntryForRigVMGraph(InGraph);
+		IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry);
+		if (GraphInterface == nullptr || !EditorData->RemoveEdGraph(InGraph))
+		{
+			return false;
+		}
+		const bool bRemoved = EditorData->RemoveModel(InGraph->GetNodePath(), false, false);
+		return bRemoved && EditorData->FindEntry(Entry->GetEntryName()) == Entry
+			&& GraphInterface->GetRigVMGraph() == nullptr && GraphInterface->GetEdGraph() == nullptr;
+	}
+
 };

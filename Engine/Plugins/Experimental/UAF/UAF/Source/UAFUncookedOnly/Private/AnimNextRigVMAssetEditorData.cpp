@@ -1036,6 +1036,11 @@ UObject* UUAFRigVMAssetEditorData::GetEditorObjectForRigVMGraph(const URigVMGrap
 					}
 				}
 
+				if (EdGraph == nullptr)
+				{
+					continue;
+				}
+
 				if (URigVMEdGraph* RigVMEdGraph = FindSubgraph(GraphNodePath, EdGraph))
 				{
 					return RigVMEdGraph;
