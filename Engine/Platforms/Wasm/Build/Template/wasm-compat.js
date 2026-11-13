@@ -112,8 +112,12 @@ window.ueCompat = (() => {
   };
   // A stage with more than one texture set (UAT -WasmAddTextureSet) names them in order of preference,
   // <meta name="ue-texture-sets" content="bc=texture-compression-bc;astc=texture-compression-astc">: the game plays the first set
-  // whose features the adapter has, and ?textures=<name> plays that one (where the adapter has its features). The loader passes
-  // the engine and the data cache only the chosen set's files. Without the tag the stage has one set, ue-texture-formats.
+  // whose features the adapter has, except on a phone or tablet (the probe's handheld: an Android or iOS user agent, an iPad in
+  // desktop mode included), which plays the first set with texture-compression-astc whose features the adapter has, ahead of a
+  // BC set listed before it (an iPhone with BC and ASTC: ASTC's 8x8 blocks for color textures take less GPU memory than BC's
+  // 4x4), and the listed order where none fits. ?textures=<name> plays that one (where the adapter has its features), on any
+  // device. The loader passes the engine and the data cache only the chosen set's files. Without the tag the stage has one set,
+  // ue-texture-formats.
   // "@mobile" after a set's features: the set runs the mobile forward renderer only (its cook's loose deferred-tier files, in a
   // build without tier containers, differ from the stage's, which UAT keeps), so startArgs passes it -WebGPUNoMobileDeferred
   // -WebGPUNoSM5 whatever the tier pick. "@nodesktop": the set runs the mobile renderers only (its cook's loose desktop-tier files
@@ -453,12 +457,18 @@ window.ueCompat = (() => {
       const forcedSet = new URLSearchParams(location.search).get('textures');
       if (textureSets.length) {
         const candidates = forcedSet ? textureSets.filter((s) => s.name === forcedSet) : textureSets;
-        chosenSet = candidates.find((s) => s.features.every((f) => adapter.features.has(f))) || null;
+        const fits = (s) => s.features.every((f) => adapter.features.has(f));
+        // a phone or tablet: the first ASTC set that fits, ahead of the listed order (the restrictions, "@mobile" and
+        // "@nodesktop", only limit the renderers, and a phone or tablet starts on the forward one; ?tier= keeps the set's limit)
+        const astcFirst = handheld && !forcedSet ? candidates.find((s) => s.features.includes('texture-compression-astc') && fits(s)) || null : null;
+        const listed = candidates.find(fits) || null;
+        chosenSet = astcFirst || listed;
         // none fits: the first candidate's missing features say why (the BC set's message where the stage prefers BC)
         required = chosenSet ? chosenSet.features : candidates.length ? candidates[0].features : [];
         if (forcedSet && !candidates.length) message = `This page has no texture set "${forcedSet}" (?textures=): it has ${textureSets.map((s) => s.name).join(', ')}.`;
         summary.texture_set = chosenSet ? chosenSet.name : null;
         console.log('WEB_COMPAT texture set ' + (chosenSet ? chosenSet.name : 'none') + (forcedSet ? ' (?textures=' + forcedSet + ')' : '')
+          + (astcFirst && astcFirst !== listed ? ' (ASTC first on a phone or tablet)' : '')
           + ' of ' + textureSets.map((s) => s.name + '=' + s.features.join(',') + (s.mobileOnly ? '@mobile' : s.noDesktop ? '@nodesktop' : '')).join(' '));
       }
       resolveSet(chosenSet);

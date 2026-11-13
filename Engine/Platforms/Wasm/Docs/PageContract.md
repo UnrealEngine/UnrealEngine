@@ -23,6 +23,7 @@ The template's head holds one `<!--UE_HEAD_INJECT-->` marker, on its own line in
 inside its `<head>`: without one the tag goes before its first `</head>` and the package warns to add it; more than one marker
 (or no marker and no `</head>`) stops the package with an error naming the page. `-WasmAddTextureSet` in
 `-AdditionalPackageOptions` is split like a command line: a path with spaces needs double quotes.
+`ue-texture-sets` lists a stage's texture sets in order of preference: the page plays the first set whose WebGPU features the adapter has, except on a phone or tablet (an Android or iOS browser, an iPad in desktop mode included), which plays the first set with `texture-compression-astc` that the adapter fully supports ahead of a BC set listed before it, since ASTC's color textures take less GPU memory; `?textures=<name>` plays the named set on any device.
 
 | Meta | Default | Meaning |
 |---|---|---|
