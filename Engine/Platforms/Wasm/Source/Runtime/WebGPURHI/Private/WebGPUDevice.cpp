@@ -1847,6 +1847,9 @@ void FWebGPUDynamicRHI::Init()
 	// WebGPU occlusion results are only "some samples passed or not" on some backends (Dawn D3D12: binary queries)
 	GRHISupportsExactOcclusionQueries = false;
 	GRHISupportsTextureStreaming = true;
+	// createTexture rejects a block-compressed texture (BC, ASTC) whose size is not whole blocks, so textures start at a mip
+	// that is (UTexture::GetResourcePostInitState)
+	GRHIRequiresWholeBlockTextureSizes = true;
 	GRHISupportsMSAADepthSampleAccess = false;
 	GRHIRequiresRenderTargetForPixelShaderUAVs = true;
 	GSupportsRenderTargetFormat_PF_FloatRGBA = true;
