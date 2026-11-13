@@ -490,8 +490,11 @@ namespace UE::WasmPage::PipelinePrewarm
 		TArray<FPipelineCacheFileFormatPSO> PSOs;   // the PSO cache files' graphics entries, replayed after the list
 		int32 PSOFiles = 0;
 	};
-	/** Set once a prewarm was queued: the RHI's prewarm statistics are logged once its render pipelines have compiled */
-	static std::atomic<bool> GPrewarmQueued{false};
+	/** The parts queued, each counted by its render command once its lines are handed over: the RHI's prewarm statistics are
+	 *  logged once every prewarm handed over has run and none is compiling, and again for a part counted since. A count, not a
+	 *  flag, so a part handed over while the game thread logs the statistics gets its own later line */
+	static std::atomic<int32> GPrewarmPartsQueued{0};
+	static int32 GPrewarmPartsSummarized = 0;   // game thread
 	/** Set when PSO cache entries were queued: the statistics are logged once more later, with how many a draw has used */
 	static std::atomic<bool> GPSOCacheQueued{false};
 	static double GPSOStatsAt = 0.0;   // game thread
@@ -666,7 +669,7 @@ namespace UE::WasmPage::PipelinePrewarm
 					*Replay->ShaderFormat, Counts.PSORender, Counts.PSODuplicate, Counts.PSOMissingShader, Counts.PSOUnusable);
 				GPSOCacheQueued = Counts.PSORender > 0;
 			}
-			GPrewarmQueued = true;
+			++GPrewarmPartsQueued;
 		});
 	}
 
@@ -737,18 +740,24 @@ namespace UE::WasmPage::PipelinePrewarm
 		QueueReplay(MoveTemp(Replay), TEXT("after-ready"), true);
 	}
 
-	/** Game thread: once the queued prewarm's render pipelines have compiled, the RHI's statistics (created, skipped and why) */
+	/** Game thread: once every prewarm handed to the RHI has run and none of its pipelines is compiling, the RHI's statistics
+	 *  (created, skipped and why) */
 	static void TickReplay()
 	{
-		// The RHI's executor takes the queued prewarms over the next frames: wait some before reading "nothing compiling"
 		if (GSplitPending && FWasmPageBridge::IsReady())
 		{
 			GSplitPending = false;
 			QueueAfterReady();
 		}
-		if (GPrewarmQueued && ++GFramesSinceQueued >= 60 && WebGPUPendingRenderPipelines() == 0)
+		// The RHI's executor takes the queued prewarms over the next frames, compute ones first, so render ones can wait in its
+		// backlog while no render pipeline compiles: the statistics wait for every prewarm not run yet and for both kinds
+		// compiling, after at least 60 frames as before. The parts are read before those counts, so a part counted after this
+		// read (its prewarms handed over too late for these counts) is still owed a line, which a later tick logs
+		const int32 PartsQueued = GPrewarmPartsQueued.load();
+		if (PartsQueued != GPrewarmPartsSummarized && ++GFramesSinceQueued >= 60 && WebGPUPendingPrewarms() == 0
+			&& WebGPUPendingRenderPipelines() == 0 && WebGPUPendingComputePipelines() == 0)
 		{
-			GPrewarmQueued = false;
+			GPrewarmPartsSummarized = PartsQueued;
 			int32 Queued = 0, Created = 0, Skipped = 0;
 			WebGPUPrewarmStats(Queued, Created, Skipped);   // logs "WebGPU prewarm: ..."
 			GPSOStatsAt = GPSOCacheQueued ? FPlatformTime::Seconds() + 30.0 : 0.0;

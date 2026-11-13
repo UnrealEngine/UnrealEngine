@@ -360,8 +360,11 @@ struct FWebGPUDeviceState
 	bool bTier2Formats = false;   // texture-formats-tier2: read-write storage in the tier-1 formats and rgba16float/rgba8...
 	uint32 SubgroupMinSize = 0;
 	uint32 SubgroupMaxSize = 0;
-	/** Uniform bindings of one stage that take dynamic offsets (WebGPUBindGroups.cpp), half the device's
-	 *  maxDynamicUniformBuffersPerPipelineLayout: 4 at WebGPU's default of 8, 5 in Chrome (10), 7 in Firefox (15) */
+	/** Uniform bindings of one stage that take dynamic offsets (WebGPUBindGroups.cpp): half the count the RHI requests
+	 *  (WebGPUDevice.cpp DynamicUniformBuffersToRequest: 4 where the adapter offers 8 or 9, 5 where it offers 10 or more;
+	 *  the adapter's half under -WebGPUAdapterDynamicUniforms), never the granted device's limit, which a page-made device
+	 *  sets to the adapter's whole count. The count in use is WebGPUDynamicUniformsPerStageInUse (0 without the bind group
+	 *  cache) */
 	int32 DynamicUniformsPerStage = 4;
 	FString AdapterName;
 	uint32 VendorId = 0;
@@ -369,6 +372,13 @@ struct FWebGPUDeviceState
 };
 
 extern FWebGPUDeviceState GWebGPU;
+
+/** The uniform bindings of one stage that take dynamic offsets in this run: GWebGPU.DynamicUniformsPerStage, or 0 without
+ *  the bind group cache (a -WebGPUSubmit list that leaves bgcache out binds every uniform buffer at a fixed offset; its
+ *  records name that lever set "nobgcache"). The one count the stage groups' layouts (WebGPUBindGroups.cpp), the replay's
+ *  check of recorded layouts (WebGPUPipelines.cpp StaleRecordedLayout) and the lines that print it (the adapter limits
+ *  line, the prewarm summary) use */
+int32 WebGPUDynamicUniformsPerStageInUse();
 
 // ----------------------------------------------------------------------------------------------------------------------
 // Formats

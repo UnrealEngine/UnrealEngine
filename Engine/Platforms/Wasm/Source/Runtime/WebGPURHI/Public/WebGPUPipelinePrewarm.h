@@ -18,7 +18,10 @@ struct FWebGPUPrewarmDesc
 	uint32 SampleCount = 1;
 	uint32 Signatures[2] = { 0, 0 };           // the recorded bind-group layout signatures (vertex, pixel)
 	/** The recorded layouts' entries, 12 integers each (WebGPUPipelines.cpp LayoutEntryWords): a stage whose layout built
-	 *  with nothing bound differs from the record (bound depth or unfilterable textures) is made from these instead */
+	 *  with nothing bound differs from the record (bound depth or unfilterable textures) is made from these instead. A
+	 *  line whose recorded layout is stale on this device is skipped instead (WebGPUPipelines.cpp StaleRecordedLayout: a
+	 *  multisampled float entry, dynamic offsets other than this device's, checked entry by entry, or more storage buffers
+	 *  than it allows per stage) */
 	TArray<uint32> LayoutWords[2];
 	/** Each stage's storage texture formats as recorded ("storage" in the warm-list line: (binding, WGPUTextureFormat)
 	 *  pairs); they pick the module variant, as for compute. Empty for a list recorded before them */
@@ -37,8 +40,9 @@ struct FWebGPUPrewarmDesc
  *  has; 0 (undefined) for PF_Unknown and formats the device has no texture format for */
 WEBGPURHI_API uint32 WebGPUTextureFormatFor(EPixelFormat Format, ETextureCreateFlags Flags);
 
-/** Queues the pipeline's async creation on the executor (counted in r.WebGPU.PendingPipelines while it compiles). Skipped
- *  when its layouts, built with nothing bound, differ from the recorded signatures */
+/** Queues the pipeline's async creation on the executor (counted in r.WebGPU.PendingPipelines while it compiles). Skipped,
+ *  for the reasons WebGPUPipelines.cpp's prewarm checks in turn and counted in WebGPUPrewarmStats' skipped count, when it
+ *  cannot be made as recorded on this device: among them a recorded layout stale on this device (LayoutWords) */
 WEBGPURHI_API void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc);
 
 #define WEBGPU_HAS_COMPUTE_PREWARM 1   // the game's driver builds its compute replay only against an engine with this
@@ -49,14 +53,17 @@ struct FWebGPUComputePrewarmDesc
 {
 	FComputeShaderRHIRef Shader;
 	uint32 Signature = 0;
+	/** The recorded layout's entries: a line whose layout is stale on this device is skipped, by the rule
+	 *  FWebGPUPrewarmDesc::LayoutWords gives */
 	TArray<uint32> LayoutWords;
 	TArray<TPair<uint32, uint32>> StorageFormats;   // (binding, WGPUTextureFormat)
 };
 
 /** Queues the compute pipeline's async creation on the executor (r.WebGPU.PendingComputePipelines while it compiles); a
- *  dispatch that needs it before it is ready creates it synchronously (counted as late). A shader over the device's workgroup
- *  size limits is not created, and one that fails is not created again: either is kept marked, its dispatches are skipped, and the
- *  first dispatch that needs it tells the page */
+ *  dispatch that needs it before it is ready creates it synchronously (counted as late). Skipped when the shader has no
+ *  code or its recorded layout is stale on this device (LayoutWords); the lines skipped for their dynamic offsets are in
+ *  WebGPUPrewarmStats' line. A shader over the device's workgroup size limits is not created, and one that fails is not
+ *  created again: either is kept marked, its dispatches are skipped, and the first dispatch that needs it tells the page */
 WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc);
 
 /** -WebGPUPipelineRecord: the JSON lines recorded since the last call: one when the RHI first meets a render or compute
@@ -65,9 +72,12 @@ WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc&
  *  {"compiled","ms"} timing line when an asynchronous render pipeline finishes compiling */
 WEBGPURHI_API void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines);
 
-/** Prewarms queued, created (a new cache entry) and skipped (no shader module, or a layout mismatch). The log line also counts
- *  the entries with unbound layouts (bUnboundLayouts): queued, created, skipped for a storage texture, and how many of the
- *  pipelines they created a draw has used so far (the rest were compiled for nothing) */
+/** Render prewarms queued, created (a new cache entry) and skipped (WebGPUPrewarmRenderPipeline). The log line counts on
+ *  their own the render and compute lines skipped for dynamic offsets other than this device's, each once whatever else
+ *  skips it, of the lines that have run (all those handed over once WebGPUPendingPrewarms() is 0). It also counts the
+ *  entries with unbound layouts (bUnboundLayouts): queued, created, skipped for a storage texture, and how many of the
+ *  pipelines they created a draw has used so far (the rest were compiled for nothing); and the compute prewarms (queued,
+ *  created, ready before their dispatch, late, skipped) */
 WEBGPURHI_API void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped);
 
 /** Render and compute pipelines still compiling asynchronously, readable from any thread. The cvars
@@ -76,6 +86,13 @@ WEBGPURHI_API void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32
 #define WEBGPU_HAS_PENDING_COUNTS 1
 WEBGPURHI_API int32 WebGPUPendingRenderPipelines();
 WEBGPURHI_API int32 WebGPUPendingComputePipelines();
+/** Prewarms handed over (WebGPUPrewarmRenderPipeline, WebGPUPrewarmComputePipeline) that have not run yet: on their way to
+ *  the executor, waiting for a slot (r.WebGPU.PrewarmMaxInFlight) or running; readable from any thread. Read before the two
+ *  pending counts: with all three at 0, every prewarm handed over has run, its pipeline has compiled and WebGPUPrewarmStats
+ *  counts it (a prewarm's work and each creation callback lower their count last, after the counts and the cache entry
+ *  they fill) */
+#define WEBGPU_HAS_PENDING_PREWARMS 1
+WEBGPURHI_API int32 WebGPUPendingPrewarms();
 
 /** Render pipelines still compiling that a draw has asked for (and skipped); prewarm compiles nobody has drawn yet are
  *  not among them. The loading cover waits for these instead of every pending one */
