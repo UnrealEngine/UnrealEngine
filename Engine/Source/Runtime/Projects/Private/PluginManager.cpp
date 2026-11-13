@@ -43,16 +43,6 @@
 #include "TargetReceipt.h"
 #endif
 
-#ifndef WITH_EMBEDDED_PLUGIN_MANIFEST
-	#define WITH_EMBEDDED_PLUGIN_MANIFEST 0
-#endif
-
-#if WITH_EMBEDDED_PLUGIN_MANIFEST
-#include "EmbeddedPluginManifest.h"
-#include "String/ParseLines.h"
-#include "String/ParseTokens.h"
-#endif
-
 DEFINE_LOG_CATEGORY_STATIC( LogPluginManager, Log, All );
 
 #define LOCTEXT_NAMESPACE "PluginManager"
@@ -1176,44 +1166,6 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 		}
 		ReadPluginsInDirectory(ExtraSearchPath, EPluginType::External, Plugins, ChildPlugins);
 	}
-
-#if !WITH_EDITOR && WITH_EMBEDDED_PLUGIN_MANIFEST
-	// The staged manifest only lists the plugins of the configurations staged with it, and may predate this executable
-	UE::String::ParseLines(UE::Projects::Private::GetEmbeddedPluginManifest(), [&Plugins, &ChildPlugins, OutPluginSources](FUtf8StringView Line)
-	{
-		TArray<FUtf8StringView, TInlineAllocator<4>> Fields;
-		UE::String::ParseTokens(Line, UTF8CHAR('\t'), Fields);
-		if (Fields.Num() != 4)
-		{
-			UE_LOGF(LogPluginManager, Error, "Malformed embedded plugin manifest line: %ls", *FString(Line));
-			return;
-		}
-
-		// A plugin discovered elsewhere keeps that descriptor, so modules this executable adds to an already staged plugin are not loaded
-		const FString PluginName(Fields[0]);
-		if (DiscoveredPluginMapUtils::FindPluginInMap(Plugins, PluginName) != nullptr)
-		{
-			return;
-		}
-
-		FPluginDescriptor Descriptor;
-		FText FailReason;
-		if (!Descriptor.Read(FString(Fields[3]), FailReason))
-		{
-			UE_LOGF(LogPluginManager, Error, "Failed to read the embedded descriptor of plugin %ls: %ls", *PluginName, *FailReason.ToString());
-			return;
-		}
-
-		const bool bIsEnginePlugin = Fields[1] == UTF8TEXTVIEW("Engine");
-		const FString FileName = FPaths::Combine(bIsEnginePlugin ? FPaths::EngineDir() : FPaths::ProjectDir(), FString(Fields[2]));
-		UE_LOGF(LogPluginManager, Log, "Discovered plugin %ls from the embedded plugin manifest", *PluginName);
-		if (OutPluginSources)
-		{
-			OutPluginSources->Add(FString::Printf(TEXT("Embedded: %s"), *FPaths::ConvertRelativePathToFull(FileName)));
-		}
-		CreatePluginObject(FileName, Descriptor, bIsEnginePlugin ? EPluginType::Engine : EPluginType::Project, Plugins, ChildPlugins);
-	}, UE::String::EParseLinesOptions::SkipEmpty);
-#endif
 
 	SlowTask_ReadAll.EnterProgressFrame();
 	FScopedSlowTask SlowTask_ReadChildren((float)ChildPlugins.Num());
