@@ -530,15 +530,12 @@ namespace NiagaraEditApiLightweightPrivate
 	bool TryPrepareSpawnInfo(const UNiagaraStatelessEmitter& Emitter, FNiagaraStatelessSpawnInfo& SpawnInfo, const FNiagaraStatelessSpawnInfo* Current, FString& OutError)
 	{
 		const UStruct& Owner = *FNiagaraStatelessSpawnInfo::StaticStruct();
-		if (!FMath::IsFinite(SpawnInfo.SpawnTime) || SpawnInfo.SpawnTime < 0.0f)
-		{
-			OutError = TEXT("SpawnTime must be a finite, non-negative number of seconds.");
-			return false;
-		}
-		return TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Amount), SpawnInfo.Amount, Current ? &Current->Amount : nullptr, 0, TNumericLimits<int32>::Max(), OutError)
+		return TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnTime), SpawnInfo.SpawnTime, Current ? &Current->SpawnTime : nullptr, 0.0f, TNumericLimits<float>::Max(), OutError)
+			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Amount), SpawnInfo.Amount, Current ? &Current->Amount : nullptr, 0, TNumericLimits<int32>::Max(), OutError)
 			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Rate), SpawnInfo.Rate, Current ? &Current->Rate : nullptr, 0.0f, TNumericLimits<float>::Max(), OutError)
 			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnProbability), SpawnInfo.SpawnProbability, Current ? &Current->SpawnProbability : nullptr, 0.0f, 1.0f, OutError)
 			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, LoopCountLimit), SpawnInfo.LoopCountLimit, Current ? &Current->LoopCountLimit : nullptr, 1, TNumericLimits<int32>::Max(), OutError)
+			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnTime), SpawnInfo.SpawnTime, OutError)
 			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Rate), SpawnInfo.Rate, OutError)
 			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnProbability), SpawnInfo.SpawnProbability, OutError);
 	}

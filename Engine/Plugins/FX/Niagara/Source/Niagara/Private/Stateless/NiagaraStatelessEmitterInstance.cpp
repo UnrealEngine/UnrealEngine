@@ -19,6 +19,7 @@ namespace NiagaraStatelessEmitterInstancePrivate
 	static const float DefaultLoopDelay			= 0.0f;
 	static const float DefaultSpawnRate			= 0.0f;
 	static const float DefaultSpawnProbability	= 0.0f;
+	static const float DefaultSpawnTime			= 0.0f;
 	static const int32 DefaultLoopCountLimit	= 1;
 	static const int32 DefaultSpawnAmount		= 0;
 
@@ -839,7 +840,15 @@ void FNiagaraStatelessEmitterInstance::InitSpawnInfosForLoop(float Initializatio
 			continue;
 		}
 
-		const float SpawnTime = CurrentLoopAgeStart + CurrentLoopDelay + SpawnInfo.SpawnTime;
+		// Constants skip the random draw so existing content keeps its random sequence
+		const float LoopSpawnTime = SpawnInfo.SpawnTime.IsConstant() ? SpawnInfo.SpawnTime.Min : EvaluateDistribution(SpawnInfo.SpawnTime, RandomStream, RendererBindings, DefaultSpawnTime);
+		// Written so a NaN from a binding is skipped
+		if (!(LoopSpawnTime >= 0.0f && LoopSpawnTime < CurrentLoopDuration))
+		{
+			continue;
+		}
+
+		const float SpawnTime = CurrentLoopAgeStart + CurrentLoopDelay + LoopSpawnTime;
 		if (SpawnTime < InitializationAge)
 		{
 			continue;

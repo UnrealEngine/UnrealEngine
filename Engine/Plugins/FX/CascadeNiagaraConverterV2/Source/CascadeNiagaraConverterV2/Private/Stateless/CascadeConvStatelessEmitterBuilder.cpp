@@ -198,7 +198,7 @@ namespace
 	void SetSpawnInfoBurst(FNiagaraStatelessSpawnInfo& Info, int32 CountLow, int32 Count, float Time)
 	{
 		Info.Type = ENiagaraStatelessSpawnInfoType::Burst;
-		Info.SpawnTime = Time;
+		Info.SpawnTime.InitConstant(Time);
 		if (CountLow >= 0 && CountLow != Count)
 		{
 			// FNiagaraDistributionRangeInt has no InitRange; set the range fields directly.

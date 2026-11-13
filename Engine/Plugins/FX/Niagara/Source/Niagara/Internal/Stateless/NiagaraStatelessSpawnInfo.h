@@ -28,8 +28,9 @@ struct FNiagaraStatelessSpawnInfo
 	ENiagaraStatelessSpawnInfoType	Type = ENiagaraStatelessSpawnInfoType::Burst;
 
 	// Time to spawn particles at
-	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst"))
-	float SpawnTime = 0.0f;
+	// Note: In the case of a random range or binding the value is only evaluated at the start of each loop.
+	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst", ClampMin = "0.0"))
+	FNiagaraDistributionRangeFloat SpawnTime = FNiagaraDistributionRangeFloat(0.0f);
 
 	// Number of particles to spawn at the provided time
 	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (EditConditionHides, EditCondition = "Type == ENiagaraStatelessSpawnInfoType::Burst", ClampMin = "0", DisplayName = "Spawn Count", DisableArrayDistribution))

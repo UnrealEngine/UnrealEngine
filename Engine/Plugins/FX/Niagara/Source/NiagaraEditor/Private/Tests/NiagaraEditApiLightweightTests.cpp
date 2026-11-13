@@ -918,10 +918,10 @@ void FNiagaraEditApiLightweightSpec::Define()
 			Burst.Amount.Mode = ENiagaraDistributionMode::UniformRange;
 			Burst.Amount.Min = 5;
 			Burst.Amount.Max = 9;
-			Burst.SpawnTime = 0.25f;
+			Burst.SpawnTime.InitConstant(0.25f);
 			TestNotRaised(TEXT("A burst entry"), [this, &Ids, &Burst]() { Api()->SetSpawnInfo(Stateless, Ids[0], Burst); });
 			const FNiagaraStatelessSpawnInfo WrittenBurst = CopySpawnInfo(Ids[0]);
-			TestTrue(TEXT("The burst reads back"), WrittenBurst.Amount.Min == 5 && WrittenBurst.Amount.Max == 9 && WrittenBurst.SpawnTime == 0.25f);
+			TestTrue(TEXT("The burst reads back"), WrittenBurst.Amount.Min == 5 && WrittenBurst.Amount.Max == 9 && WrittenBurst.SpawnTime.Min == 0.25f);
 		});
 
 		It("A bad entry is refused without a change or a transaction", [this]()
@@ -950,7 +950,7 @@ void FNiagaraEditApiLightweightSpec::Define()
 			Entry.Amount.InitConstant(-3);
 			TestEntryRaised(TEXT("A negative amount"), Entry, TEXT("Amount is -3 to -3"));
 			Entry = Valid;
-			Entry.SpawnTime = std::numeric_limits<float>::quiet_NaN();
+			Entry.SpawnTime.InitConstant(std::numeric_limits<float>::quiet_NaN());
 			TestEntryRaised(TEXT("A NaN spawn time"), Entry, TEXT("SpawnTime"));
 			Entry = Valid;
 			Entry.LoopCountLimit.InitConstant(0);
@@ -1103,9 +1103,9 @@ void FNiagaraEditApiLightweightSpec::Define()
 			Stateless->GetSpawnInfoByIndex(0)->SourceId = Ids[0].SourceId;
 
 			FNiagaraStatelessSpawnInfo Entry = CopySpawnInfo(Ids[0]);
-			Entry.SpawnTime = 0.5f;
+			Entry.SpawnTime.InitConstant(0.5f);
 			TestNotRaised(TEXT("Writing the entry"), [this, &Ids, &Entry]() { Api()->SetSpawnInfo(Stateless, Ids[0], Entry); });
-			TestEqual(TEXT("The write lands"), CopySpawnInfo(Ids[0]).SpawnTime, 0.5f);
+			TestEqual(TEXT("The write lands"), CopySpawnInfo(Ids[0]).SpawnTime.Min, 0.5f);
 			TestNotRaised(TEXT("Removing the entry"), [this, &Ids]() { Api()->RemoveSpawnInfo(Stateless, Ids[0]); });
 			TestTrue(TEXT("Only the other entry remains"), Api()->GetSpawnInfos(Stateless) == TArray<FNiagaraEditApiLightweightSpawnInfoId>({ Ids[1] }));
 		});

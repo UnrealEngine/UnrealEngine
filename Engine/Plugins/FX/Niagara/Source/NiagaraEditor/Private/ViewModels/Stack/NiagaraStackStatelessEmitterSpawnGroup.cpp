@@ -575,6 +575,7 @@ void UNiagaraStackStatelessEmitterSpawnItem::OnSpawnInfoModified(TArray<UObject*
 		{
 			return;
 		}
+		SpawnInfo->SpawnTime.UpdateValuesFromDistribution();
 		SpawnInfo->Rate.UpdateValuesFromDistribution();
 		SpawnInfo->SpawnProbability.UpdateValuesFromDistribution();
 

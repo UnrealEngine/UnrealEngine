@@ -5,6 +5,7 @@
 #include "NiagaraLightweightConversionModule.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceCurveBase.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraEmitter.h"
@@ -112,6 +113,7 @@ namespace NiagaraLightweightConversion
 	static UNiagaraNodeFunctionCall* GetDynamicInputNode(UNiagaraNodeFunctionCall& Node, const TCHAR* InputName);
 	static UNiagaraDataInterfaceCurve* FindBroadcastCurveViaVectorFromFloat(UNiagaraNodeFunctionCall& Node, const TCHAR* InputName);
 	static bool ReadLifetimeInput(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, FNiagaraDistributionRangeFloat& Out);
+	static bool ReadSpawnTimeInput(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, FNiagaraDistributionRangeFloat& Out);
 
 	// Reads an enum/static-switch input from the override pin (not in RapidIterationParameters).
 	static TOptional<int32> ReadEnumFromOverridePin(UNiagaraNodeFunctionCall& ModuleNode, const TCHAR* InputName)
@@ -283,7 +285,7 @@ namespace NiagaraLightweightConversion
 	}
 
 	// SpawnBurst -> Burst SpawnInfo, SpawnRate -> Rate SpawnInfo.
-	static int32 MapSpawnInfo(const FRapidIterationReader& Reader, const FString& ScriptName, FNiagaraStatelessSpawnInfo& OutSpawn)
+	static int32 MapSpawnInfo(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, const FString& ScriptName, FNiagaraStatelessSpawnInfo& OutSpawn)
 	{
 		int32 N = 0;
 		const bool bIsRate = ScriptName.Contains(TEXT("SpawnRate"));
@@ -298,7 +300,7 @@ namespace NiagaraLightweightConversion
 		{
 			OutSpawn.Type = ENiagaraStatelessSpawnInfoType::Burst;
 			if (TOptional<int32> V = Reader.ReadInt(TEXT("Spawn Count"))) { OutSpawn.Amount.InitConstant(*V); ++N; }
-			if (TOptional<float> V = Reader.ReadFloat(TEXT("Spawn Time"))) { OutSpawn.SpawnTime = *V; ++N; }
+			if (ReadSpawnTimeInput(Reader, Node, OutSpawn.SpawnTime)) { ++N; }
 		}
 
 		// Shared optional inputs.
@@ -427,6 +429,25 @@ namespace NiagaraLightweightConversion
 			return true;
 		}
 		return false;
+	}
+
+	// A User parameter linked to the input becomes a binding; otherwise a constant or stock random range.
+	static bool ReadSpawnTimeInput(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, FNiagaraDistributionRangeFloat& Out)
+	{
+		const UEdGraphPin* Pin = GetInputPin(Node, TEXT("Spawn Time"));
+		const UEdGraphPin* LinkedPin = Pin && Pin->LinkedTo.Num() == 1 ? Pin->LinkedTo[0] : nullptr;
+		if (LinkedPin && LinkedPin->GetOwningNode()->GetClass()->GetFName() == TEXT("NiagaraNodeParameterMapGet"))
+		{
+			const FNiagaraVariable Parameter = UEdGraphSchema_Niagara::PinToNiagaraVariable(LinkedPin);
+			if (Parameter.GetType() != FNiagaraTypeDefinition::GetFloatDef() || !Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString))
+			{
+				return false;
+			}
+			Out.Mode = ENiagaraDistributionMode::Binding;
+			Out.ParameterBinding = Parameter;
+			return true;
+		}
+		return ReadFloatInput(Reader, Node, TEXT("Spawn Time"), Out) && Out.Min >= 0.0f;
 	}
 
 	static bool ReadLifetimeInput(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, FNiagaraDistributionRangeFloat& Out)
@@ -1078,7 +1099,7 @@ void FNiagaraLightweightConverter::ConvertToLightweight(FNiagaraSystemViewModel&
 					: &NewStatelessEmitter->AddSpawnInfo();
 				if (SpawnInfo != nullptr)
 				{
-					const int32 SpawnFields = NiagaraLightweightConversion::MapSpawnInfo(MakeReader(FuncNode->GetFunctionName()), ScriptName, *SpawnInfo);
+					const int32 SpawnFields = NiagaraLightweightConversion::MapSpawnInfo(MakeReader(FuncNode->GetFunctionName()), *FuncNode, ScriptName, *SpawnInfo);
 					ModulesValuesTransferred += SpawnFields;
 					++SpawnInfoIndex;
 					UE_LOGF(LogNiagaraLightweightConversion, Log, "ConvertToLightweight: Mapped spawn module '%ls' -> SpawnInfo (%d field(s))", *ScriptName, SpawnFields);

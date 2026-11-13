@@ -808,6 +808,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 			else //if (SpawnInfo.Type == ENiagaraStatelessSpawnInfoType::Burst)
 			{
 				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.Amount, 0);
+				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.SpawnTime, 0.0f);
 			}
 			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.SpawnProbability, 0.0f);
 			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.LoopCountLimit, 0);

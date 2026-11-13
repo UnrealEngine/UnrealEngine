@@ -137,7 +137,7 @@ namespace NiagaraStandardConversion::Mappings
 			else
 			{
 				G.SetDistribution(*Node, TEXT("Spawn Count"), S->Amount);
-				G.SetFloat(*Node, TEXT("Spawn Time"), S->SpawnTime);
+				G.SetDistribution(*Node, TEXT("Spawn Time"), S->SpawnTime);
 				G.SetEditCondition(*Node, TEXT("Loop Count Limit"), S->bLoopCountLimitEnabled);
 				if (S->bLoopCountLimitEnabled) { G.SetDistribution(*Node, TEXT("Loop Count Limit"), S->LoopCountLimit); }
 			}

@@ -12,9 +12,12 @@ bool FNiagaraStatelessSpawnInfo::IsValid(TOptional<float> LoopDuration) const
 		{
 			case ENiagaraStatelessSpawnInfoType::Burst:
 			{
-				if (SpawnTime < 0.0f || SpawnTime >= LoopDuration.Get(SpawnTime + UE_SMALL_NUMBER))
+				if (!SpawnTime.IsBinding() && !SpawnTime.IsExpression())
 				{
-					return false;
+					if (SpawnTime.Max < 0.0f || SpawnTime.Min >= LoopDuration.Get(SpawnTime.Min + UE_SMALL_NUMBER))
+					{
+						return false;
+					}
 				}
 
 				if (Amount.IsBinding() || Amount.IsExpression())
