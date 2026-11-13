@@ -141,6 +141,9 @@ namespace UE::WasmPlatformEditor
 		double Start = 0;
 		bool bBound = false;
 		bool bDone = false;
+		// this launch set UE59_WASM_SERVE_SECONDS / UE59_WASM_NO_BROWSER for its UAT: only then does its end clear them (a launch
+		// that fails before it sets them leaves another's alone)
+		bool bSetEnvironment = false;
 		FTSTicker::FDelegateHandle Ticker;
 		// the worker that existed before this launch (a menu Launch On earlier in the session): never bound
 		const ILauncherWorker* Previous = nullptr;
@@ -160,6 +163,7 @@ namespace UE::WasmPlatformEditor
 				Ticker.Reset();
 			}
 			bExit = false;
+			bSetEnvironment = false;
 			bBound = false;
 			bDone = false;
 			PendingRequest.Reset();
@@ -187,6 +191,14 @@ namespace UE::WasmPlatformEditor
 				return;
 			}
 			bDone = true;
+			// the switches of this scripted launch reached its UAT through the environment: cleared now, so a later Launch On from
+			// the menu (which sets neither) is not served without a browser or for a fixed time
+			if (bSetEnvironment)
+			{
+				bSetEnvironment = false;
+				FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_SERVE_SECONDS"), TEXT(""));
+				FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_NO_BROWSER"), TEXT(""));
+			}
 			UE_LOGF(LogWasmLaunch, Display, "Wasm LAUNCH DONE %ls code=%d seconds=%.1f", What, Code, FPlatformTime::Seconds() - Start);
 			if (bExit)
 			{
@@ -342,6 +354,7 @@ namespace UE::WasmPlatformEditor
 		// RunClient reads an empty value as absent)
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_SERVE_SECONDS"), *Serve);
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_NO_BROWSER"), bNoBrowser ? TEXT("1") : TEXT(""));
+		GLaunch.bSetEnvironment = true;
 		// As the Launch menu does (TurnkeyEditorSupport.cpp LaunchRunningMap without the Turnkey SDK pre-check): a launcher
 		// session on the device; the editor starts it on its next tick
 		FRequestPlaySessionParams::FLauncherDeviceInfo Device;
