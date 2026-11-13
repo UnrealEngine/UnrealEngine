@@ -3,12 +3,14 @@
 using { /Verse.org/Native }
 using { /Verse.org/SceneGraph }
 using { /Verse.org/Simulation }
+using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @doc("Agent component to manage possessed entities.")
 @hide_in_editor
 possessor_component<native><internal> := class<final_super>(component):
     
     @doc("All entities possessed by this agent.")
+    @replicated("")
     var<private> PossessedEntities<native><internal> : []possessable_component = array{}
 
     @doc("Event that will fire when a new entity is possessed.")
