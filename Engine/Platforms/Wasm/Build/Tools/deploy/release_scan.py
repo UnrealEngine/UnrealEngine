@@ -40,7 +40,8 @@ SECRETS = [
     (rb'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----', 'private key block', 'finding'),
     (rb'AKIA[0-9A-Z]{16}', 'AWS access key id', 'finding'),
     (rb'ASIA[0-9A-Z]{16}', 'AWS temporary key id', 'finding'),
-    (rb'AIza[0-9A-Za-z_\-]{35}', 'Google API key', 'finding'),
+    # no letter or digit on either side: 39 characters inside a longer run of them (shader archives, cooked data) are chance
+    (rb'(?<![0-9A-Za-z])AIza[0-9A-Za-z_\-]{35}(?![0-9A-Za-z])', 'Google API key', 'finding'),
     (rb'(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{36}', 'GitHub token', 'finding'),
     (rb'xox[abprs]-[0-9A-Za-z\-]{10,}', 'Slack token', 'finding'),
     (rb'eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}', 'JWT-shaped token', 'finding'),
@@ -91,9 +92,13 @@ PATHS = [
 ]
 # UBA's virtual build root (-VFS): names no machine, so a warning; a real drive path stays a finding
 UEVFS = (rb'Z:[\\/]UEVFS[\\/][^\x00-\x1f"\'<>|]{1,120}', 'virtual build path (UBA -VFS root)')
-# Paths in stock engine content that ship in every stage and name no machine of ours: warnings, not findings
+# Paths in stock engine content or engine test code that ship in every stage and name no machine of ours: warnings, not
+# findings
 STOCK = [
     (rb'^F:\\Perforce\\Releases\\4\.24\\Engine\\Content\\Slate\\Fonts\\', "stock engine content path (Epic's 4.24 font import)"),
+    # the literals of Core's DirectoryTreeTest.cpp (WITH_TESTS builds such as EngineTest), whole paths only
+    (rb'^[DdEe]:([\\/])root1?\1(?:Project|Engine)(?:\1(?:Content|Plugins|Plugin[12]|Dir2|Sub|Foo|Foo-Bar|Leaf|Path[12]\.uasset))*\1?\Z',
+     'engine unit test fixture path (Core DirectoryTreeTest)'),
 ]
 
 # Every file is scanned except media that cannot carry a build path (an allow list missed loose shader
@@ -432,6 +437,46 @@ def self_test():
                 b'\x03K\x00\x00\x00F:\\Perforce\\Releases\\4.24\\Engine\\Content\\Slate\\Fonts\\DroidSansFallback.ttf\x00')
         expect(not r['findings'] and any(w.startswith('stock engine content path') for w in kinds(r, 'warnings')),
                "the stock font's import path (an Epic machine's) is a warning, not a finding")
+
+        # Core's DirectoryTreeTest literals in an EngineTest wasm are warnings; a real path of the same look stays a finding
+        fixtures = ('d:/root/Project/Plugins/Plugin1/Content/Dir2/Path2.uasset', 'd:/root1/Project/Plugins/Content',
+                    'e:\\root\\Project\\Plugins\\Plugin2\\Content\\Path1.uasset',
+                    'd:\\root1\\Project\\Plugins\\Content\\Plugin1\\Dir2\\')
+        r = one(os.path.join(d, 'fixture'), wasm, b'\x00asm' + b''.join(u16(s) for s in fixtures))
+        expect(not r['findings'] and [(i['kind'], i['count']) for i in r['warnings']]
+               == [('engine unit test fixture path (Core DirectoryTreeTest) (UTF-16LE)', len(fixtures))],
+               'DirectoryTreeTest fixture paths are a warning, not a finding'
+               + ('' if not r['findings'] else ': ' + report_text(r)))
+        cases = [
+            ('d:\\root\\Project\\Plugins\\Secret\\Source\\Secret\\Private\\Secret.cpp', 'absolute project source path (UTF-16LE)'),
+            ('D:\\Perforce\\Dev-Editor\\Engine\\Source\\Runtime\\Core\\Private\\Misc.cpp', 'absolute engine source path (UTF-16LE)'),
+            ('D:\\Perforce\\Dev-Editor\\Game\\Config\\DefaultGame.ini', 'build-machine path (UTF-16LE)'),
+            ('/home/jdoe/proj/Shooter/Source/Shooter/Private/Gun.cpp', 'absolute project source path (UTF-16LE)'),
+        ]
+        for i, (text, want) in enumerate(cases):
+            r = one(os.path.join(d, 'fixture-%d' % i), wasm, b'\x00asm' + u16(fixtures[0]) + u16(text))
+            expect(kinds(r) == [want], 'beside a fixture path, %s is found as %s%s'
+                   % (text, want, '' if kinds(r) == [want] else ' (got %s)' % kinds(r)))
+
+        # a Google API key is a whole token: found in text, js and json (and a shader archive), not inside an encoded run
+        gkey = 'AIza' + 'SyD4n7Xq2LmP9vR3kT8wZ1bC6hJ0fE5gY_a'
+        archive = 'Game/Content/ShaderArchive-Global-SF_WEBGPU_SM5-SF_WEBGPU_SM5.ushaderbytecode'
+        run = b'kQ9+bW3/zR7x' * 40
+        r = one(os.path.join(d, 'key-run'), archive, b'\x11SHDR' + run + b'AIza' + b'k3_Qx-9TbZr0mW2yLpH7vN4cJ8sD1fGeUoA5i' + run)
+        expect(not r['findings'], 'a chance AIza match inside an encoded shader run is not a key'
+               + ('' if not r['findings'] else ': ' + report_text(r)))
+        keys = (('config.json', '{"apiKey":"%s"}' % gkey), ('Game/Binaries/Wasm/Game.js', 'var k="%s";' % gkey),
+                ('notes.txt', 'maps key=%s\n' % gkey), (archive, '\x00%s\x00' % gkey))
+        for i, (name, data) in enumerate(keys):
+            r = one(os.path.join(d, 'key-%d' % i), name, data.encode())
+            expect(kinds(r) == ['Google API key'], 'a Google API key in %s is found' % name.rsplit('/', 1)[-1])
+        # the boundary is letters and digits only: '/', '_' and '-' beside a key do not hide it
+        for i, data in enumerate(('https://host/keys/%s' % gkey, 'GOOGLE_API_KEY_%s' % gkey, '%s/next' % gkey)):
+            r = one(os.path.join(d, 'key-edge-%d' % i), 'notes.txt', data.encode())
+            expect(kinds(r) == ['Google API key'], 'a Google API key is found in %s' % data.replace(gkey, '<key>'))
+        # known limit: a letter or digit right before the key, as in a URL-encoded '=', hides it
+        r = one(os.path.join(d, 'key-edge-enc'), 'notes.txt', ('key%%3D%s' % gkey).encode())
+        expect(not r['findings'], 'a key right after %3D is not found (a letter or digit before it)')
 
         # chunked reading: a path across a chunk boundary is found once
         global CHUNK
