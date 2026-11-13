@@ -77,17 +77,16 @@ TEST_CLASS(FUAFFunctionReferenceCopyTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Re-stamping a nested chooser table tolerates an asset registry query that creates a UObject"), [&]()
 			{
-				using namespace UE::UAF::Tests::FunctionReferenceCopy;
 
-				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
+				UUAFSystem* Asset = UE::UAF::Tests::FunctionReferenceCopy::CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
 				ASSERT_THAT(IsNotNull(Asset));
-				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				const FRigVMGraphFunctionHeader Header = UE::UAF::Tests::FunctionReferenceCopy::ResolveHeaderByName(TEXT("GetFloat"), Asset);
 				ASSERT_THAT(IsTrue(Header.IsValid()));
 
 				UChooserTable* ChooserTable = NewObject<UChooserTable>(GetTransientPackage());
 				UChooserTable* NestedTable = NewObject<UChooserTable>(ChooserTable);
 				FUAFTestFunctionReferenceCarrier Carrier;
-				Carrier.Reference = MakeStaleVariantGuidReference(Header, nullptr);
+				Carrier.Reference = UE::UAF::Tests::FunctionReferenceCopy::MakeStaleVariantGuidReference(Header, nullptr);
 				ASSERT_THAT(IsFalse(Carrier.Reference.IsNone()));
 				NestedTable->ResultsStructs.Add(FInstancedStruct::Make(Carrier));
 
@@ -110,11 +109,10 @@ TEST_CLASS(FUAFFunctionReferenceCopyTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("A reference whose owner has no function with its Guid is re-aimed by name"), [&]()
 			{
-				using namespace UE::UAF::Tests::FunctionReferenceCopy;
 
-				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
+				UUAFSystem* Asset = UE::UAF::Tests::FunctionReferenceCopy::CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
 				ASSERT_THAT(IsNotNull(Asset));
-				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				const FRigVMGraphFunctionHeader Header = UE::UAF::Tests::FunctionReferenceCopy::ResolveHeaderByName(TEXT("GetFloat"), Asset);
 				ASSERT_THAT(IsTrue(Header.IsValid()));
 
 				// The source's identity: same name, Guids this asset has never seen
@@ -140,11 +138,10 @@ TEST_CLASS(FUAFFunctionReferenceCopyTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("A reference that resolves on its owner is not changed"), [&]()
 			{
-				using namespace UE::UAF::Tests::FunctionReferenceCopy;
 
-				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
+				UUAFSystem* Asset = UE::UAF::Tests::FunctionReferenceCopy::CreateAssetWithParameterlessFunction(TEXT("GetFloat"));
 				ASSERT_THAT(IsNotNull(Asset));
-				const FRigVMGraphFunctionHeader Header = ResolveHeaderByName(TEXT("GetFloat"), Asset);
+				const FRigVMGraphFunctionHeader Header = UE::UAF::Tests::FunctionReferenceCopy::ResolveHeaderByName(TEXT("GetFloat"), Asset);
 				ASSERT_THAT(IsTrue(Header.IsValid()));
 
 				FUAFPropertyBinding Binding;
