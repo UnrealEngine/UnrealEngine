@@ -22,8 +22,9 @@
 
 #define LOCTEXT_NAMESPACE "RigMapperEditorSubsystem"
 
-UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh)
+UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh, bool& bOutCreatedSequence)
 {
+	bOutCreatedSequence = false;
 	if (!TargetMesh)
 	{
 		return nullptr;
@@ -44,6 +45,7 @@ UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Pat
 	if (!AnimSequence)
 	{
 		AnimSequence = NewObject<UAnimSequence>(Package, *UniqueAssetName, bCreatePackage ? RF_Public | RF_Standalone : RF_NoFlags);
+		bOutCreatedSequence = true;
 	}
 
 	AnimSequence->SetSkeleton(TargetMesh->GetSkeleton());
@@ -67,8 +69,9 @@ FGuid CreateSequencerSpawnable(const UMovieScene* MovieScene, UObject* ObjectToS
 	return FSequencerUtilities::CreateOrReplaceBinding(nullptr, MovieScene->GetTypedOuter<UMovieSceneSequence>(), ObjectToSpawn, CreateBindingParams);
 }
 
-UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& PackageName, const FString& AssetName, const FFrameRate& FrameRate, const FControlRigAssetStrongReference& ControlRigAssetReference, USkeletalMesh* SkeletalMesh)
+UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& PackageName, const FString& AssetName, const FFrameRate& FrameRate, const FControlRigAssetStrongReference& ControlRigAssetReference, USkeletalMesh* SkeletalMesh, bool& bOutCreatedSequence)
 {
+	bOutCreatedSequence = false;
 	if (!SkeletalMesh || !ControlRigAssetReference.IsValid())
 	{
 		UE_LOGF(LogRigMapperEditor, Error, "Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig provided")
@@ -151,7 +154,50 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 	FAssetRegistryModule::AssetCreated(Sequence);
 	Sequence->MarkPackageDirty();
 	
+	bOutCreatedSequence = bCreatedSequence;
 	return Cast<UMovieSceneControlRigParameterSection>(NewSection);
+}
+
+// A conversion that fails after creating its destination must not leave a new, registered, dirty asset behind.
+void DiscardCreatedAsset(UObject* Asset)
+{
+	if (!Asset)
+	{
+		return;
+	}
+
+	FAssetRegistryModule::AssetDeleted(Asset);
+	Asset->ClearFlags(RF_Public | RF_Standalone);
+	Asset->MarkAsGarbage();
+
+	UPackage* Package = Asset->GetPackage();
+	if (Package != GetTransientPackage())
+	{
+		Package->SetDirtyFlag(false);
+	}
+}
+
+void DiscardControlRigSequenceSection(UMovieSceneControlRigParameterSection* Section, const bool bCreatedSequence)
+{
+	ULevelSequence* Sequence = Section ? Section->GetTypedOuter<ULevelSequence>() : nullptr;
+	if (!Sequence)
+	{
+		return;
+	}
+
+	if (bCreatedSequence)
+	{
+		DiscardCreatedAsset(Sequence);
+		return;
+	}
+
+	// The sequence existed before the conversion, so only the track the conversion added is removed.
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (MovieScene && Track)
+	{
+		MovieScene->RemoveTrack(*Track);
+	}
 }
 
 ULevelSequence* URigMapperEditorSubsystem::GetSequenceFromSection(const UMovieSceneControlRigParameterSection* Section)
@@ -240,9 +286,7 @@ bool URigMapperEditorSubsystem::ConvertCurveValuesToCsv(TArray<FString>& CurveNa
 			return Name.ToString();
 		});
 
-	WriteCurveValuesToCsv(OutputFile, CurveNames, FrameTimes, CurveValuesPerFrame);
-	
-	return true;
+	return WriteCurveValuesToCsv(OutputFile, CurveNames, FrameTimes, CurveValuesPerFrame);
 }
 
 bool URigMapperEditorSubsystem::ConvertCsv(const FFilePath& InputFile, const FFilePath& OutputFile, const TArray<URigMapperDefinition*>& Definitions, bool bOutputIntermediateCsvFiles)
@@ -261,6 +305,12 @@ bool URigMapperEditorSubsystem::ConvertCsv(const FFilePath& InputFile, const FFi
 
 bool URigMapperEditorSubsystem::ConvertCurveValuesToAnimSequence(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UAnimSequence* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
+	if (!Target)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert curves: the target anim sequence is invalid")
+		return false;
+	}
+
 	TArray<FName> CurveNamesConverted;
 	CurveNamesConverted.Reserve(CurveNames.Num());
 	for (const FString& Str : CurveNames)
@@ -404,6 +454,12 @@ bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSeque
 
 bool URigMapperEditorSubsystem::LoadCurveValuesFromAnimSequence(const UAnimSequence* Source, TArray<FString>& CurveNames, TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame)
 {
+	if (!Source)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: the source anim sequence is invalid")
+		return false;
+	}
+
 	FFramePoses Poses;
 	
 	const TArray<FFloatCurve>& FloatCurves = Source->GetDataModel()->GetFloatCurves();
@@ -459,7 +515,14 @@ bool URigMapperEditorSubsystem::ConvertAnimSequence(const UAnimSequence* Source,
 
 UAnimSequence* URigMapperEditorSubsystem::ConvertAnimSequenceNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh);
+	if (!Source)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert anim sequence: the source anim sequence is invalid")
+		return nullptr;
+	}
+
+	bool bCreatedSequence = false;
+	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh, bCreatedSequence);
 
 	if (NewSequence)
 	{
@@ -470,6 +533,10 @@ UAnimSequence* URigMapperEditorSubsystem::ConvertAnimSequenceNew(const UAnimSequ
 		if (!ConvertAnimSequence(Source, NewSequence, Definitions))
 		{
 			UE_LOGF(LogRigMapperEditor, Error, "Failed to convert anim sequence using selected RigMapper Definitions");
+			if (bCreatedSequence)
+			{
+				DiscardCreatedAsset(NewSequence);
+			}
 			return nullptr;
 		}
 
@@ -498,12 +565,31 @@ bool URigMapperEditorSubsystem::ConvertCsvToAnimSequence(const FFilePath& InputF
 
 UAnimSequence* URigMapperEditorSubsystem::ConvertCsvToAnimSequenceNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh);
-	
+	// Load before creating the destination so a file that cannot be read does not leave a new, dirty asset behind.
+	TArray<FString> CurveNames;
+	TArray<FFrameTime> FrameTimes;
+	FFrameValues CurveValuesPerFrame;
+
+	if (!LoadCurveValuesFromCsv(InputFile, CurveNames, FrameTimes, CurveValuesPerFrame))
+	{
+		return nullptr;
+	}
+
+	bool bCreatedSequence = false;
+	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh, bCreatedSequence);
+	if (!NewSequence)
+	{
+		return nullptr;
+	}
+
 	SetAnimSequenceRate(NewSequence, FrameRate, true);
 
-	if (!ConvertCsvToAnimSequence(InputFile, NewSequence, Definitions))
+	if (!ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, NewSequence, Definitions))
 	{
+		if (bCreatedSequence)
+		{
+			DiscardCreatedAsset(NewSequence);
+		}
 		return nullptr;
 	}
 	NewSequence->PostLoad();
@@ -545,12 +631,7 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSeq
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSectionNewFromReference(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigAssetReference, TargetMesh);
-	if (!NewSection)
-	{
-		return nullptr;
-	}
-
+	// Load before creating the destination so a source that cannot be read does not leave a new, dirty asset behind.
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
@@ -559,16 +640,31 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSeq
 	{
 		return nullptr;
 	}
+
+	// An anim sequence is not inside a movie scene, so the destination takes the sequence's own frame rate.
+	bool bCreatedSequence = false;
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), GetAnimSequenceRate(Source), ControlRigAssetReference, TargetMesh, bCreatedSequence);
+	if (!NewSection)
+	{
+		return nullptr;
+	}
 	
 	if (ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, NewSection, Definitions))
 	{
 		return NewSection;
 	}
+	DiscardControlRigSequenceSection(NewSection, bCreatedSequence);
 	return nullptr;
 }
 
 bool URigMapperEditorSubsystem::ConvertCurveValuesToControlRigSection(TArray<FString>& CurveNames, const TArray<FFrameTime>& FrameTimes, FFrameValues& CurveValuesPerFrame, UMovieSceneControlRigParameterSection* Target, const TArray<URigMapperDefinition*>& Definitions)
 {
+	if (!Target || !Target->GetTypedOuter<UMovieScene>() || !Target->GetControlRig())
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert curves: the target control rig section is invalid")
+		return false;
+	}
+
 	TArray<FName> CurveNamesConverted;
 	CurveNamesConverted.Reserve(CurveNames.Num());
 	for (const FString& Str : CurveNames)
@@ -735,8 +831,12 @@ bool URigMapperEditorSubsystem::LoadCurveValuesFromControlRigSection(const UMovi
 {
 	FFramePoses Poses;
 	
-	const UMovieScene* MovieScene = Source->GetTypedOuter<UMovieScene>();
-	check(MovieScene);
+	const UMovieScene* MovieScene = Source ? Source->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!MovieScene)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot load curves: the source control rig section is invalid")
+		return false;
+	}
 	
 	// todo: non float channels
 	if (const FMovieSceneChannelEntry* Entry = Source->GetChannelProxy().FindEntry(FMovieSceneFloatChannel::StaticStruct()->GetFName()))
@@ -788,7 +888,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSection(const UMovieSceneContro
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
 
-	if (Definitions.IsEmpty())
+	if (Definitions.IsEmpty() || !Definitions[0])
 	{
 		return false;
 	}
@@ -807,16 +907,39 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertControl
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertControlRigSectionNewFromReference(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigAssetReference, TargetMesh);
-	if (!NewSection)
+	const UMovieScene* SourceMovieScene = Source ? Source->GetTypedOuter<UMovieScene>() : nullptr;
+	if (!SourceMovieScene)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Cannot convert control rig section: the source control rig section is invalid")
+		return nullptr;
+	}
+
+	// Load before creating the destination so a source that cannot be read does not leave a new, dirty asset behind.
+	TArray<FString> CurveNames;
+	TArray<FFrameTime> FrameTimes;
+	FFrameValues CurveValuesPerFrame;
+
+	if (Definitions.IsEmpty() || !Definitions[0])
+	{
+		return nullptr;
+	}
+	if (!LoadCurveValuesFromControlRigSection(Source, CurveNames, FrameTimes, CurveValuesPerFrame, Definitions[0]->Inputs))
 	{
 		return nullptr;
 	}
 
-	if (ConvertControlRigSection(Source, NewSection, Definitions))
+	bool bCreatedSequence = false;
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), SourceMovieScene->GetDisplayRate(), ControlRigAssetReference, TargetMesh, bCreatedSequence);
+	if (!NewSection)
+	{
+		return nullptr;
+	}
+	
+	if (ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, NewSection, Definitions))
 	{
 		return NewSection;
 	}
+	DiscardControlRigSequenceSection(NewSection, bCreatedSequence);
 	return nullptr;
 }
 
@@ -841,16 +964,28 @@ UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertCsvToCo
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertCsvToControlRigSectionNewFromReference(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), FrameRate, ControlRigAssetReference, TargetMesh);
+	// Load before creating the destination so a file that cannot be read does not leave a new, dirty asset behind.
+	TArray<FString> CurveNames;
+	TArray<FFrameTime> FrameTimes;
+	FFrameValues CurveValuesPerFrame;
+
+	if (!LoadCurveValuesFromCsv(InputFile, CurveNames, FrameTimes, CurveValuesPerFrame))
+	{
+		return nullptr;
+	}
+
+	bool bCreatedSequence = false;
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), FrameRate, ControlRigAssetReference, TargetMesh, bCreatedSequence);
 	if (!NewSection)
 	{
 		return nullptr;
 	}
 
-	if (ConvertCsvToControlRigSection(InputFile, NewSection, Definitions))
+	if (ConvertCurveValuesToControlRigSection(CurveNames, FrameTimes, CurveValuesPerFrame, NewSection, Definitions))
 	{
 		return NewSection;
 	}
+	DiscardControlRigSequenceSection(NewSection, bCreatedSequence);
 	return nullptr;
 }
 
@@ -860,7 +995,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToCsv(const UMovieSceneC
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
 
-	if (Definitions.IsEmpty())
+	if (Definitions.IsEmpty() || !Definitions[0])
 	{
 		return false;
 	}
@@ -878,7 +1013,7 @@ bool URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequence(const UMo
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
 
-	if (Definitions.IsEmpty())
+	if (Definitions.IsEmpty() || !Definitions[0])
 	{
 		return false;
 	}
@@ -898,14 +1033,12 @@ UAnimSequence* URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequence
 		return nullptr;
 	}
 	
-	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh);
-	SetAnimSequenceRate(NewSequence, Sequence->GetMovieScene()->GetDisplayRate(), true);
-	
+	// Load before creating the destination so a source that cannot be read does not leave a new, dirty asset behind.
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
 
-	if (Definitions.IsEmpty())
+	if (Definitions.IsEmpty() || !Definitions[0])
 	{
 		return nullptr;
 	}
@@ -914,8 +1047,20 @@ UAnimSequence* URigMapperEditorSubsystem::ConvertControlRigSectionToAnimSequence
 		return nullptr;
 	}
 
+	bool bCreatedSequence = false;
+	UAnimSequence* NewSequence = CreateNewAnimSequence(NewAssetName.ToString(), NewAssetPath.Path, TargetMesh, bCreatedSequence);
+	if (!NewSequence)
+	{
+		return nullptr;
+	}
+	SetAnimSequenceRate(NewSequence, Sequence->GetMovieScene()->GetDisplayRate(), true);
+
 	if (!ConvertCurveValuesToAnimSequence(CurveNames, FrameTimes, CurveValuesPerFrame, NewSequence, Definitions))
 	{
+		if (bCreatedSequence)
+		{
+			DiscardCreatedAsset(NewSequence);
+		}
 		return nullptr;
 	}
 	NewSequence->PostLoad();
