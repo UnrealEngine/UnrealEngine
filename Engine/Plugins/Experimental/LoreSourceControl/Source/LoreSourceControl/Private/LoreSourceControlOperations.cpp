@@ -6149,7 +6149,9 @@ void FLoreInvokeWorker::PreExecuteRepository(const FRepositoryInputContext& InCo
 		Method == TEXT("lore_revision_history") ||
 		Method == TEXT("lore_revision_info") ||
 		Method == TEXT("lore_branch_info") ||
-		Method == TEXT("lore_repository_info");
+		Method == TEXT("lore_repository_info") ||
+		Method == TEXT("lore_auth_user_info") ||
+		Method == TEXT("lore_auth_local_user_info");
 }
 
 bool FLoreInvokeWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
