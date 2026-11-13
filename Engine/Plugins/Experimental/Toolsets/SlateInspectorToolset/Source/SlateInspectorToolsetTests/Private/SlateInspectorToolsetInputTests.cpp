@@ -12,6 +12,7 @@
 #include "Input/Reply.h"
 #include "InputCoreTypes.h"
 #include "Layout/WidgetPath.h"
+#include "Misc/App.h"
 #include "SlateInspectorToolset.h"
 #include "SlateInspectorToolsetObserverManager.h"
 #include "Widgets/Input/SButton.h"
@@ -307,10 +308,29 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 		return Point;
 	}
 
+	/**
+	 * True, after saying why, when Slate cannot paint (eg: -nullrhi). Pointer input is hit-tested against painted widgets,
+	 * and screenshots and snapshot rects read painted geometry, so tests that need them return early instead of failing.
+	 */
+	bool SkipWithoutPainting()
+	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs Slate painting, which -nullrhi turns off."));
+			return true;
+		}
+		return false;
+	}
+
 	// -- MouseMove / MouseMoveTo tests -------------------------------
 
 	TEST_METHOD(MouseMove_AbsoluteUpdatesHover)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -339,6 +359,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseMoveTo_OffsetFromCenter)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -368,6 +393,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseDown_ButtonReportsPressed)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -394,6 +424,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseUp_AfterDownFiresClickOnce)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -414,6 +449,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseDown_PreciseClickButton_UpInPlaceClicks)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -435,6 +475,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseDown_PreciseClickButton_MoveAwayCancelsClick)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -459,6 +504,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseDown_RightButtonRecorded)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -486,6 +536,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseUp_WithoutDownDoesNotClick)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -506,6 +561,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(MouseDown_TwiceThenUp_ClicksOnce)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -545,6 +605,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(ReleaseHeldInput_ReleasesHeldButtonAndFinger)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -575,6 +640,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(HeldInputWatchdog_ReleasesButtonAfterTimeout)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -599,6 +669,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Drag_RightButtonRecorded)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -644,6 +719,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Drag_EmptyEndRef_EndsAtLastWaypoint)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -674,6 +754,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Drag_RightButtonOffsetScrollsScrollBox)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -730,6 +815,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Scroll_ChangesScrollBoxOffset)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -754,6 +844,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Scroll_HorizontalDeltaSendsGesture)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -788,6 +883,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(Scroll_WithModifiersRecorded)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1424,6 +1524,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchStart_RecordsOnTouchStarted)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1450,6 +1555,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchStart_AbsolutePositionHitsWindowUnderPoint)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1468,6 +1578,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchStartEnd_ClicksButton)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1497,6 +1612,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchMove_RecordsMove)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1524,6 +1644,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchEnd_RecordsEnd)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -1551,6 +1676,11 @@ TEST_CLASS(SlateInspectorToolsetInputTest, "AIAssistant.Toolsets.SlateInspectorT
 
 	TEST_METHOD(TouchStart_WhileDownReturnsFalse)
 	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
