@@ -392,3 +392,80 @@ TEST_CASE_METHOD(FHttpFirstThenWebSocketsFixture, "WebSockets works correctly wh
 
 	WebSocket->Connect();
 }
+
+TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect over TLS then send and receive message", WEBSOCKETS_TAG "[SSL]")
+{
+	// The local WebTests server only speaks plain ws://, so this is the one test that
+	// reaches libwebsockets' TLS backend and the SSL_CTX that FSslManager builds -
+	// the path a shipping client actually uses. Nothing in-tree serves wss://, so it
+	// talks to a public third-party echo service. That needs internet access, and the
+	// service is outside our control: if this starts failing or proves unstable for
+	// reasons unrelated to the engine, replace it with an echo endpoint of our own
+	// (ideally by teaching WebTestsServerCpp to serve wss://) rather than disabling
+	// the test.
+	FString Url = TEXT("wss://ws.postman-echo.com/raw");
+
+	const FString SentMessage = TEXT("hi secure websockets tests");
+	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(Url);
+
+	// RunUntilQuitRequested() ticks until a delegate asks it to stop and has no
+	// timeout of its own. That is fine against the local server, which always
+	// answers or refuses immediately, but a connection to the public internet can
+	// simply hang - so give this test its own deadline and fail rather than wedge
+	// the whole suite. The handle is cleared on every terminal path because the
+	// delegate captures the fixture, which dies as soon as the run loop exits.
+	TSharedRef<FTSTicker::FDelegateHandle> TimeoutHandle = MakeShared<FTSTicker::FDelegateHandle>();
+	auto ClearTimeout = [TimeoutHandle]()
+	{
+		if (TimeoutHandle->IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(*TimeoutHandle);
+			TimeoutHandle->Reset();
+		}
+	};
+
+	*TimeoutHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[this, TimeoutHandle](float) -> bool
+		{
+			TimeoutHandle->Reset(); // returning false below unregisters us
+			UNSCOPED_INFO("timed out waiting for the wss round trip");
+			CHECK(false);
+			RequestQuit();
+			return false;
+		}), 30.0f);
+
+	WebSocket->OnConnected().AddLambda([WebSocket, SentMessage](){
+		WebSocket->Send(SentMessage);
+	});
+
+	WebSocket->OnMessage().AddLambda([this, WebSocket, SentMessage, ClearTimeout](const FString& MessageString) {
+		// Some echo services greet before echoing (echo.websocket.org sends
+		// "Request served by ..."), so wait for our own payload rather than
+		// asserting on the first frame.
+		if (MessageString != SentMessage)
+		{
+			return;
+		}
+		// Deliberately not clearing the deadline here. Close() only starts the
+		// closing handshake, and nothing quits the tick loop until OnClosed or
+		// OnConnectionError fires - so if the peer never completes the handshake,
+		// cancelling the deadline now would hang the whole suite.
+		WebSocket->Close();
+		SetSucceeded();
+	});
+
+	WebSocket->OnClosed().AddLambda([this, ClearTimeout](int32 /* StatusCode */, const FString& /* Reason */, bool /* bWasClean */){
+		ClearTimeout();
+		CHECK(HasSucceeded());
+		RequestQuit();
+	});
+
+	WebSocket->OnConnectionError().AddLambda([this, ClearTimeout](const FString& Error){
+		ClearTimeout();
+		UNSCOPED_INFO("wss connection error: " << TCHAR_TO_UTF8(*Error));
+		CHECK(false);
+		RequestQuit();
+	});
+
+	WebSocket->Connect();
+}

@@ -44,7 +44,10 @@ public class libstrophe : ModuleRules
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
 			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
-			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, PlatformSubdir, ConfigName, "strophe.lib"));
+			// See the comment in libcurl.Build.cs: libstrophe's TLS backend is compiled
+			// against OpenSSL's headers, so it gets one build per OpenSSL version.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, PlatformSubdir, ConfigName, OpenSSLSubdir, "strophe.lib"));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{

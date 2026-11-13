@@ -67,7 +67,7 @@ tls_t *tls_new(xmpp_conn_t *conn)
     return tls;
 }
 
-void tls_free(tls_t *tls)
+void strophe_tls_free(tls_t *tls)
 {
     gnutls_deinit(tls->session);
     gnutls_certificate_free_credentials(tls->cred);

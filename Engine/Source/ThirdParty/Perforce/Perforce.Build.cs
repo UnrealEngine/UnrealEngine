@@ -9,7 +9,33 @@ public class Perforce : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
+		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64 && OpenSSL.TargetUsesOpenSSL3(Target))
+		{
+			// P4API links OpenSSL statically from whatever the target supplies, so a
+			// build is only valid for the OpenSSL version it was compiled against.
+			// Perforce publishes each release per OpenSSL series; source.txt in this
+			// folder records the packages and their checksums. The headers ship with
+			// the libraries because they differ between patch releases.
+			string P4APIPath = Path.Combine(Target.UEThirdPartySourceDirectory, "Perforce", "p4api-2025.1", "Win64", OpenSSL.GetDependentLibrarySubdirectory(Target));
+
+			PublicSystemIncludePaths.Add(Path.Combine(P4APIPath, "include"));
+
+			string ConfigPath = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT) ? "Debug" : "Release";
+			string LibFolder = Path.Combine(P4APIPath, "lib", Target.Architecture.WindowsLibDir, ConfigPath);
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libclient.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "librpc.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libsupp.lib"));
+
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4api.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_c.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_curl.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(LibFolder, "libp4script_sqlite.lib"));
+
+			// The curl bundled in libp4api seeds its random numbers through BCrypt.
+			PublicSystemLibraries.Add("bcrypt.lib");
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 		{
 			// SDK downloaded at http://ftp.perforce.com/perforce/r21.2/bin.ntx64/p4api_vs2015_dyn_openssl1.1.1.zip
 			string Windows_P4APIPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2021.2/";

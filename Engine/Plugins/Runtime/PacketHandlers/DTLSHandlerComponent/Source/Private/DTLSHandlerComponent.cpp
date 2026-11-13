@@ -5,21 +5,12 @@
 
 #if WITH_SSL
 
-#define UI UI_ST
-THIRD_PARTY_INCLUDES_START
 #include "DTLSCertificate.h"
-#include <openssl/ssl.h>
 #include "DTLSContext.h"
-#include <openssl/dtls1.h>
-#include "Interfaces/ISslManager.h"
-#include <openssl/err.h>
-#include "SslModule.h"
+#include "Ssl.h"
 #include "Stats/Stats.h"
-#include <openssl/bio.h>
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
-#include <openssl/ossl_typ.h>
-THIRD_PARTY_INCLUDES_END
+#define UI UI_ST
+#include "SslIncludes.h"
 #undef UI
 
 TAutoConsoleVariable<int32> CVarPreSharedKeys(TEXT("DTLS.PreSharedKeys"), 1, TEXT("If non-zero, use pre-shared keys, otherwise self-signed certificates will be generated."));

@@ -87,8 +87,12 @@ public class libWebSockets : ModuleRules
 			{
 				PlatformSubdir = Path.Combine(PlatformSubdir, "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName());
 			}
+			// See the comment in libcurl.Build.cs: one build per OpenSSL version, so
+			// switching version does not mean rebuilding this library.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+
 			PublicSystemIncludePaths.Add(IncludeDirectory);
-			PublicAdditionalLibraries.Add(Path.Combine(WebSocketsPackagePath, "lib", PlatformSubdir, ConfigName, "websockets_static.lib"));
+			PublicAdditionalLibraries.Add(Path.Combine(WebSocketsPackagePath, "lib", PlatformSubdir, ConfigName, OpenSSLSubdir, "websockets_static.lib"));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{

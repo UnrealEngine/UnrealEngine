@@ -25,7 +25,14 @@ void tls_initialize(void);
 void tls_shutdown(void);
 
 tls_t *tls_new(xmpp_conn_t *conn);
-void tls_free(tls_t *tls);
+/* UE: renamed from tls_free. OpenSSL 3's libssl exports an internal record-layer
+ * function of that name (ssl/record/methods/tls_common.c), so the two collide at
+ * link time when both static libraries are pulled into the same binary. OpenSSL
+ * 1.1.1 had no such symbol. This API is private to libstrophe - tls.h is not in
+ * the published include set and nothing outside the library calls it - so the
+ * rename is purely internal.
+ */
+void strophe_tls_free(tls_t *tls);
 
 int tls_set_credentials(tls_t *tls, const char *cafilename);
 #if defined(USE_UNREAL_SSL)

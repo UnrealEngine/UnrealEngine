@@ -99,20 +99,20 @@ tls_t *tls_new(xmpp_conn_t *conn)
     tls->sock = sock;
 
     if (!(tls->hsec32 = LoadLibrary ("secur32.dll"))) {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
     if (!(pInitSecurityInterface =
 	  (void *)GetProcAddress(tls->hsec32, "InitSecurityInterfaceA"))) {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
     tls->sft = pInitSecurityInterface();
 
     if (!tls->sft) {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
@@ -120,7 +120,7 @@ tls_t *tls_new(xmpp_conn_t *conn)
 
     if (ret != SEC_E_OK)
     {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
@@ -145,7 +145,7 @@ tls_t *tls_new(xmpp_conn_t *conn)
 
     if (ret != SEC_E_OK)
     {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
@@ -158,28 +158,28 @@ tls_t *tls_new(xmpp_conn_t *conn)
     ret = tls->sft->QueryCredentialsAttributes(&(tls->hcred), SECPKG_ATTR_SUPPORTED_ALGS, &spc_sa);
     if (ret != SEC_E_OK)
     {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
     ret = tls->sft->QueryCredentialsAttributes(&(tls->hcred), SECPKG_ATTR_CIPHER_STRENGTHS, &spc_cs);
     if (ret != SEC_E_OK)
     {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
     ret = tls->sft->QueryCredentialsAttributes(&(tls->hcred), SECPKG_ATTR_SUPPORTED_PROTOCOLS, &spc_sp);
     if (ret != SEC_E_OK)
     {
-	tls_free(tls);
+	strophe_tls_free(tls);
 	return NULL;
     }
 
     return tls;
 }
 
-void tls_free(tls_t *tls)
+void strophe_tls_free(tls_t *tls)
 {
     if (tls->recvbuffer) {
 	xmpp_free(tls->ctx, tls->recvbuffer);

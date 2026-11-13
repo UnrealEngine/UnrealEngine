@@ -61,7 +61,13 @@ public class WebRTC : ModuleRules
 
 			string PlatformSubdir = Target.Platform.ToString();
 
-			string IncludePath = Path.Combine(WebRtcSdkPath, "Include");
+			// A WebRTC build and the headers it was built from have to stay together,
+			// so the per-OpenSSL-version split covers both. The suffix is empty for
+			// everything still on 1.1.1t, leaving those targets on the original layout.
+			string OpenSSLVariant = OpenSSL.GetDependentLibrarySubdirectory(Target);
+			string IncludeSubdir = string.IsNullOrEmpty(OpenSSLVariant) ? "Include" : "Include-" + OpenSSLVariant;
+
+			string IncludePath = Path.Combine(WebRtcSdkPath, IncludeSubdir);
 			PublicSystemIncludePaths.Add(IncludePath);
 
 			// Include our compatiblity headers
@@ -80,7 +86,7 @@ public class WebRTC : ModuleRules
 				PublicDefinitions.Add("WEBRTC_WIN=1");
 
 				PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64"; // windows-based platform extensions can share this library
-				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
+				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath, OpenSSLVariant);
 
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "webrtc.lib"));
 

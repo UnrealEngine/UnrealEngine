@@ -39,7 +39,7 @@ tls_t *tls_new(xmpp_conn_t *conn)
     return NULL;
 }
 
-void tls_free(tls_t *tls)
+void strophe_tls_free(tls_t *tls)
 {
     return;
 }

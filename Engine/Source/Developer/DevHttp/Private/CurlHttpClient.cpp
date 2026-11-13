@@ -25,7 +25,7 @@
 
 #if WITH_SSL
 #include "Ssl.h"
-#include <openssl/ssl.h>
+#include "SslIncludes.h" // include instead of <openssl/ssl.h>; see the header
 #endif
 
 #ifndef CURL_NO_OLDIES

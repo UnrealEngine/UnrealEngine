@@ -77,13 +77,20 @@ public class libcurl : ModuleRules
 				PlatformSubdir = Path.Combine(PlatformSubdir, "arm64");
 			}
 
+			// libcurl is compiled against OpenSSL's headers, so a build is only valid
+			// for the OpenSSL version it was built with. Keeping one per version under
+			// its own folder means switching OpenSSL is a change in OpenSSL.Build.cs
+			// rather than a rebuild of this library. Empty for everything still on
+			// 1.1.1t - those builds stay where they have always been.
+			string OpenSSLSubdir = OpenSSL.GetDependentLibrarySubdirectory(Target);
+
 			if (bDebugMode)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", PlatformSubdir, "Debug", "libcurl-d.lib"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", PlatformSubdir, "Debug", OpenSSLSubdir, "libcurl-d.lib"));
 			}
 			else
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", PlatformSubdir, "Release", "libcurl.lib"));
+				PublicAdditionalLibraries.Add(Path.Combine(LibCurlPath, "lib", PlatformSubdir, "Release", OpenSSLSubdir, "libcurl.lib"));
 			}
 		}
 

@@ -101,7 +101,7 @@ err:
     return NULL;
 }
 
-void tls_free(tls_t *tls)
+void strophe_tls_free(tls_t *tls)
 {
     SSL_shutdown(tls->ssl);
     SSL_free(tls->ssl);

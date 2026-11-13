@@ -7,18 +7,9 @@
 
 #if WITH_SSL
 
+#include "Ssl.h"
 #define UI UI_ST
-THIRD_PARTY_INCLUDES_START
-#include "Interfaces/ISslCertificateManager.h"
-#include <openssl/ssl.h>
-#include "SslModule.h"
-#include <openssl/bio.h>
-#include <openssl/dtls1.h>
-#include <openssl/evp.h>
-#include <openssl/ossl_typ.h>
-#include <openssl/x509.h>
-#include <openssl/x509_vfy.h>
-THIRD_PARTY_INCLUDES_END
+#include "SslIncludes.h"
 #undef UI
 
 namespace DTLSContext
