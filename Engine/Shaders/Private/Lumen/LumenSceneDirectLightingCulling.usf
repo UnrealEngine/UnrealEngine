@@ -9,7 +9,6 @@
 #include "LumenCardTile.ush"
 #include "LumenSceneDirectLighting.ush"
 #include "SurfaceCache/LumenSurfaceCache.ush"
-#include "../ComputeShaderUtils.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -681,7 +680,6 @@ RWBuffer<uint> RWDispatchTilesPerLightIndirectArgs;
 
 uint VertexCountPerInstanceIndirect;
 uint PerLightDispatchFactor;
-uint2 DispatchGroupCountLimit;
 
 #ifdef InitializeLightTileIndirectArgsCS
 
@@ -707,10 +705,8 @@ void InitializeLightTileIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThrea
 	{
 		uint NumLightTilesPerLight = LightTileAllocatorPerLight[PerViewLightIndex];
 
-		// FRHIDispatchIndirectParameters, wrapped into Y and Z past the RHI's group count limit (the shadow passes read the
-		// linear group id and test it against the slot's group count)
-		const uint3 GroupCount = GetGroupCountWrapped(PerLightDispatchFactor * NumLightTilesPerLight, DispatchGroupCountLimit);
-		WriteDispatchIndirectArgs(RWDispatchTilesPerLightIndirectArgs, PerViewLightIndex, GroupCount.x, GroupCount.y, GroupCount.z);
+		// FRHIDispatchIndirectParameters
+		WriteDispatchIndirectArgs(RWDispatchTilesPerLightIndirectArgs, PerViewLightIndex, PerLightDispatchFactor * NumLightTilesPerLight, 1, 1);
 
 		// FRHIDrawIndirectParameters
 		RWDrawTilesPerLightIndirectArgs[4 * PerViewLightIndex + 0] = VertexCountPerInstanceIndirect;
