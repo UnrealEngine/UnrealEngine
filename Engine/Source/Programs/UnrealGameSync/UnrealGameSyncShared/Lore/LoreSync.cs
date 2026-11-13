@@ -1918,6 +1918,10 @@ namespace UnrealGameSync.Lore
 			logger.LogInformation("Lore: {Count:N0} files may have changed outside UGS since the last sync (found from {Source} in {Time:n1}s){Full}.", candidates.Count, (journalChanged != null) ? "the disk's change journal" : "the files Lore changed and the files open at the last sync", checkTimer.Elapsed.TotalSeconds, perforceSynced ? "; Perforce wrote newer revisions, so every file is checked" : fullCheck ? "; a full check is due" : "");
 
 			IReadOnlyList<string> putBack = Array.Empty<string>();
+
+			// Files the check didn't verify (it failed, or couldn't say which files are open) keep their old record, so the next check finds them again
+			bool checkFailed = false;
+			HashSet<string> notVerified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			try
 			{
 				if (fullCheck)
@@ -1931,6 +1935,11 @@ namespace UnrealGameSync.Lore
 					trace.Set("check_seconds", check.Duration.TotalSeconds);
 					trace.Set("check_repaired", check.NotEdited.Count + check.Extra.Count);
 					putBack = check.Repaired ? check.NotEdited.Concat(check.Extra).ToList() : Array.Empty<string>();
+					if (check.ContentSkipped)
+					{
+						notVerified.UnionWith(check.NotEdited);
+						notVerified.UnionWith(check.Extra);
+					}
 				}
 				else if (candidates.Count > 0)
 				{
@@ -1938,10 +1947,16 @@ namespace UnrealGameSync.Lore
 					trace.Set("checked_files", candidates.Count);
 					trace.Set("check_repaired", check.NotEdited.Count + check.Extra.Count);
 					putBack = check.Repaired ? check.NotEdited.Concat(check.Extra).ToList() : Array.Empty<string>();
+					if (check.ContentSkipped)
+					{
+						notVerified.UnionWith(check.NotEdited);
+						notVerified.UnionWith(check.Extra);
+					}
 				}
 			}
 			catch (LoreException ex)
 			{
+				checkFailed = true;
 				logger.LogWarning("Lore: couldn't check the workspace for files Perforce changed outside UGS ({Message}); 'ugs lore-check -Repair' does it.", ex.Message);
 			}
 
@@ -1966,7 +1981,7 @@ namespace UnrealGameSync.Lore
 			using (PerfTrace.Phase("lore_drifted_record", ("files", synced.Count + candidates.Count)))
 			{
 				drifted.Update(root, synced, deleted);
-				drifted.Refresh(root, candidates);
+				drifted.Refresh(root, checkFailed ? Array.Empty<string>() : candidates.Where(x => !notVerified.Contains(x)));
 				drifted.NoteChange(session.Target.Change);
 			}
 			LoreDriftedFiles.SaveJournalPosition(project.DataFolder, LoreChangeJournal.GetPosition(root));

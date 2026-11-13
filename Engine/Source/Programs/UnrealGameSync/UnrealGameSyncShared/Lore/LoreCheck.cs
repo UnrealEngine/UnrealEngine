@@ -63,6 +63,12 @@ namespace UnrealGameSync.Lore
 		public bool Repaired { get; set; }
 
 		/// <summary>
+		/// Whether the repair of <see cref="NotEdited"/> and <see cref="Extra"/> was skipped, because Perforce couldn't say which files are open: those
+		/// files are as they were, neither put back nor known to be the user's
+		/// </summary>
+		public bool ContentSkipped { get; set; }
+
+		/// <summary>
 		/// Time taken
 		/// </summary>
 		public TimeSpan Duration { get; set; }
@@ -337,6 +343,7 @@ namespace UnrealGameSync.Lore
 			{
 				result.Repaired = true;
 			}
+			result.ContentSkipped = contentSkipped;
 			if (contentSkipped)
 			{
 				logger.LogWarning("Lore check: Perforce couldn't say which files are open, so the {Count} files that differ from the revision are left as they are (any of them may be open for edit); run the check again to put them back.", result.NotEdited.Count + result.Extra.Count);
@@ -347,12 +354,13 @@ namespace UnrealGameSync.Lore
 
 				// Lore can't replace read-only files, so they're writable for the reset, and read-only again after it, as Perforce keeps them
 				List<FileReference> files = result.NotEdited.Select(x => FileReference.Combine(root, x)).ToList();
-				foreach (FileReference file in files)
-				{
-					LoreSync.SetReadOnly(file, false);
-				}
 				try
 				{
+					// Inside the try, so a failure partway through the attributes is rolled back like one of the reset
+					foreach (FileReference file in files)
+					{
+						LoreSync.SetReadOnly(file, false);
+					}
 					LoreSync.FaultPoint("before_check_reset");
 					await session.Workspace.ResetAsync(result.NotEdited, null, false, cancellationToken);
 				}

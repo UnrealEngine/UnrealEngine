@@ -146,7 +146,7 @@ namespace UnrealGameSyncCmd.Commands
 			ToolsCommandCommandOptions options = context.Arguments!.ApplyTo<ToolsCommandCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed();
 
-			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
+			DirectoryReference dataFolder = ToolsCommand.GetDataFolder();
 			DirectoryReference.CreateDirectory(dataFolder);
 
 			// create a temporary service provider for the tool update monitor

@@ -1753,7 +1753,11 @@ namespace UnrealGameSync.Lore
 			settings.ClientStream = settings.Stream;
 			settings.TakeoverChange = target.Change;
 			settings.TakeoverRevision = target.Signature;
-			workspaceSettings.Save(logger);
+			if (!workspaceSettings.Save(logger))
+			{
+				// The marker stays: it's what tells the next sync the client moved but the settings didn't
+				throw new LoreHaveFloorException($"Perforce moved the client to {settings.Stream}, but the workspace settings couldn't be saved; the sync fails and the next one retries the stream switch.");
+			}
 			LoreWorkspaceBackup.Save(project.LocalRootPath, logger);
 			FileUtils.ForceDeleteFile(switchMarker);
 			logger.LogInformation("Lore: the Perforce client is on {Stream}; recorded {Count:N0} files at CL {Change} and dropped {Dropped:N0} in {Time:n1}s (listing {List:n1}s, checking the files on disk {Check:n1}s, dropping and switching the client {Switch:n1}s, recording {Record:n1}s).", settings.Stream, onDisk.Count, target.Change, drop.Count, timer.Elapsed.TotalSeconds, listSeconds, checkSeconds, switchSeconds, timer.Elapsed.TotalSeconds - listSeconds - checkSeconds - switchSeconds);

@@ -37,6 +37,15 @@ namespace UnrealGameSyncCmd.Commands
 
 	internal class ToolsCommand : ICommand
 	{
+		/// <summary>
+		/// The folder the tools are installed under: UGS_DATA_DIR if set (as for the settings), else the user's UnrealGameSync folder
+		/// </summary>
+		internal static DirectoryReference GetDataFolder()
+		{
+			string? dataDirOverride = Environment.GetEnvironmentVariable("UGS_DATA_DIR");
+			return String.IsNullOrEmpty(dataDirOverride) ? DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync") : new DirectoryReference(dataDirOverride);
+		}
+
 		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args, UserSettings? globalSettings)
 		{
 			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -58,7 +67,7 @@ namespace UnrealGameSyncCmd.Commands
 
 			using IPerforceConnection perforce = await PerforceConnection.CreateAsync(logger);
 
-			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
+			DirectoryReference dataFolder = GetDataFolder();
 			DirectoryReference.CreateDirectory(dataFolder);
 
 			// create a temporary service provider for the tool update monitor

@@ -2319,8 +2319,11 @@ namespace UnrealGameSync
 
 										// If we are syncing to a newer change than the last code change we found (and it is not the first sync in a workspace)
 										// go head and use the last code change we found as the minimum change in our query
+										// A Lore stream switch leaves the previous stream's code change in the state until its first sync ends, and the search
+										// for the new stream must not start from it
 										int? minChangeNumber = null;
-										if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0))
+										bool switchingStreams = Context.UserWorkspaceSettings?.Lore?.IsOnOtherStreamThanClient ?? false;
+										if ((Context.ChangeNumber >= state.CurrentCodeChangeNumber) && (state.CurrentCodeChangeNumber > 0) && !switchingStreams)
 										{
 											minChangeNumber = state.CurrentCodeChangeNumber;
 										}
