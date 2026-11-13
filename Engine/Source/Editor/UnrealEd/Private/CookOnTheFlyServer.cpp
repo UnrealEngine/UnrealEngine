@@ -2937,10 +2937,10 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 			if (bPrintDiagnostic)
 			{
 				UE_CLOGF((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators), LogCook, Display,
-					"Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageNameStr,
+					"Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageNameStr,
 					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), LexToString(Reason));
 				UE_CLOGF(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames, LogCook, Display,
-					"Cooking %ls -> Rejected %ls", *PackageNameStr, LexToString(Reason));
+					"Cooking %ls -> Rejected (%ls)", *PackageNameStr, LexToString(Reason));
 			}
 		}
 

@@ -611,6 +611,30 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		COTFS.GetCookingDLC(),
 		TargetPlatform, &COTFS);
 
+	// The dependencies reported by a package loaded from cooked content are incomplete compared to its uncooked
+	// source, so to avoid false skips in incremental cook we should not allow an attempt to cook from cooked.
+	// This notably comes up when build dependencies are detected on cooked basegame packages in DLC cooks.
+	if (Package->HasAnyPackageFlags(PKG_Cooked))
+	{
+		SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
+		const TCHAR* RejectedReason = TEXT("LoadedFromCooked");
+		const bool bCommitTypeCook = EnumHasAnyFlags(CommitType, EReachability::TargetAll);
+		const TCHAR* CommitTypeVerb = bCommitTypeCook ? TEXT("Cooking") : TEXT("Committing BuildDependencies for");
+		if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
+		{
+			UE_LOGF(LogCook, Display, "%ls %ls, Instigator: { %ls } -> Rejected (%ls)", CommitTypeVerb, *PackageName,
+				*(PackageData.GetInstigatorAny(bCommitTypeCook ? EReachability::TargetAll : EReachability::Build).ToString()),
+				RejectedReason);
+		}
+		// Suppress for build-dependency saves unless per-package display was requested; this fires for many basegame
+		// build dependencies.
+		else if (bCommitTypeCook || (GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames))
+		{
+			UE_LOGF(LogCook, Display, "%ls %ls -> Rejected (%ls)", CommitTypeVerb, *PackageName, RejectedReason);
+		}
+		return;
+	}
+
 	if (EnumHasAnyFlags(CommitType, EReachability::TargetAll))
 	{
 		// Skip saving the Package, and mark it as a benign savefail result, if it is a generator that the
@@ -622,12 +646,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("!bCookSaveGeneratorPackage");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
 					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -640,12 +664,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("EngineEditorContent");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
 					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -656,12 +680,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 			const TCHAR* RejectedReason = TEXT("NotAssetManagerShouldCookForPlatform");
 			if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+				UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
 					*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 			}
 			else
 			{
-				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+				UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
 			}
 			return;
 		}
@@ -680,12 +704,12 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 					const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
 					if (GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators)
 					{
-						UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected %ls", *PackageName,
+						UE_LOGF(LogCook, Display, "Cooking %ls, Instigator: { %ls } -> Rejected (%ls)", *PackageName,
 							*(PackageData.GetInstigatorAny(EReachability::TargetAll).ToString()), RejectedReason);
 					}
 					else
 					{
-						UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected %ls", *PackageName, RejectedReason);
+						UE_LOGF(LogCook, Display, "Cooking %ls -> Rejected (%ls)", *PackageName, RejectedReason);
 					}
 					return;
 				}
