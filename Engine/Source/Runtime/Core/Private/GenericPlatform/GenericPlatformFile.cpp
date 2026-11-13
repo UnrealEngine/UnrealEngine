@@ -3,6 +3,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Algo/Accumulate.h"
 #include "HAL/FileManager.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "HAL/PlatformMisc.h"
@@ -38,6 +39,62 @@ bool FPakFileExt::IsOnDemandContainerToc(const TCHAR* Filename)
 bool FPakFileExt::IsContainerTocPatch(const TCHAR* Filename)
 {
 	return FStringView(Filename).EndsWith(TEXTVIEW("_P.utoc"), ESearchCase::IgnoreCase);
+}
+
+int32 FPakFileExt::GetDefaultOrder(FStringView FilePath)
+{
+	if (FilePath.StartsWith(FString::Printf(TEXT("%sPaks/%s-"), *FPaths::ProjectContentDir(), FApp::GetProjectName())))
+	{
+		return 4;
+	}
+	else if (FilePath.StartsWith(FPaths::ProjectContentDir()))
+	{
+		return 3;
+	}
+	else if (FilePath.StartsWith(FPaths::EngineContentDir()))
+	{
+		return 2;
+	}
+	else if (FilePath.StartsWith(FPaths::ProjectSavedDir()))
+	{
+		return 1;
+	}
+
+	return 0;
+}
+
+int32 FPakFileExt::GetPatchOrderOffset(FStringView FilePath)
+{
+	const FString BaseFilename(FPathViews::GetBaseFilenameWithPath(FilePath));
+	if (!BaseFilename.EndsWith(TEXT("_P")))
+	{
+		return 0;
+	}
+
+	// Prioritize based on the chunk version number
+	// Default to version 1 for single patch system
+	int32 ChunkVersionNumber = 1;
+	int32 VersionEndIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	if (VersionEndIndex != INDEX_NONE && VersionEndIndex > 0)
+	{
+		int32 VersionStartIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
+		if (VersionStartIndex != INDEX_NONE)
+		{
+			VersionStartIndex++;
+			FString VersionString = BaseFilename.Mid(VersionStartIndex, VersionEndIndex - VersionStartIndex);
+			if (VersionString.IsNumeric())
+			{
+				int32 ChunkVersionSigned = FCString::Atoi(*VersionString);
+				if (ChunkVersionSigned >= 1)
+				{
+					// Increment by one so that the first patch file still gets more priority than the base pak file
+					ChunkVersionNumber = ChunkVersionSigned + 1;
+				}
+			}
+		}
+	}
+
+	return 100 * ChunkVersionNumber;
 }
 
 class FGenericBaseRequest;

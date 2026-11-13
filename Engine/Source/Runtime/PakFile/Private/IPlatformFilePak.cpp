@@ -6953,58 +6953,12 @@ TArray<FString> FPakPlatformFile::GetStartupMountPakFiles(IPlatformFile* LowLeve
 
 uint32 FPakPlatformFile::GetPatchPakOrderOffset(FStringView PakFilename)
 {
-	const FString BaseFilename(FPathViews::GetBaseFilenameWithPath(PakFilename));
-	if (!BaseFilename.EndsWith(TEXT("_P")))
-	{
-		return 0;
-	}
-
-	// Prioritize based on the chunk version number
-	// Default to version 1 for single patch system
-	uint32 ChunkVersionNumber = 1;
-	int32 VersionEndIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-	if (VersionEndIndex != INDEX_NONE && VersionEndIndex > 0)
-	{
-		int32 VersionStartIndex = BaseFilename.Find("_", ESearchCase::CaseSensitive, ESearchDir::FromEnd, VersionEndIndex - 1);
-		if (VersionStartIndex != INDEX_NONE)
-		{
-			VersionStartIndex++;
-			FString VersionString = BaseFilename.Mid(VersionStartIndex, VersionEndIndex - VersionStartIndex);
-			if (VersionString.IsNumeric())
-			{
-				int32 ChunkVersionSigned = FCString::Atoi(*VersionString);
-				if (ChunkVersionSigned >= 1)
-				{
-					// Increment by one so that the first patch file still gets more priority than the base pak file
-					ChunkVersionNumber = (uint32)ChunkVersionSigned + 1;
-				}
-			}
-		}
-	}
-
-	return 100 * ChunkVersionNumber;
+	return static_cast<uint32>(FPakFileExt::GetPatchOrderOffset(PakFilename));
 }
 
 int32 FPakPlatformFile::GetPakOrderFromPakFilePath(const FStringView PakFilePath)
 {
-	if (PakFilePath.StartsWith(FString::Printf(TEXT("%sPaks/%s-"), *FPaths::ProjectContentDir(), FApp::GetProjectName())))
-	{
-		return 4;
-	}
-	else if (PakFilePath.StartsWith(FPaths::ProjectContentDir()))
-	{
-		return 3;
-	}
-	else if (PakFilePath.StartsWith(FPaths::EngineContentDir()))
-	{
-		return 2;
-	}
-	else if (PakFilePath.StartsWith(FPaths::ProjectSavedDir()))
-	{
-		return 1;
-	}
-
-	return 0;
+	return FPakFileExt::GetDefaultOrder(PakFilePath);
 }
 
 IPakFile* FDefaultPakPlatformFile::HandleMountPakDelegate(const FString& PakFilePath, int32 PakOrder)

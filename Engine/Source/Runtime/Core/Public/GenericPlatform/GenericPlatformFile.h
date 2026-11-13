@@ -908,6 +908,9 @@ struct FPakFileExt
 	CORE_API static bool IsPakFile(const TCHAR* Filename);
 	CORE_API static bool IsOnDemandContainerToc(const TCHAR* Filename);
 	CORE_API static bool IsContainerTocPatch(const TCHAR* Filename);
+
+	CORE_API static int32 GetDefaultOrder(FStringView FilePath);
+	CORE_API static int32 GetPatchOrderOffset(FStringView FilePath);
 };
 
 inline uint32 GetTypeHash(const FFileJournalFileHandle& A)
