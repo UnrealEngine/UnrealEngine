@@ -518,7 +518,7 @@ namespace LensInterpolationUtils
 
 			if (Results.BlendedDistortionParams.IsSet())
 			{
-				Results.BlendedDistortionParams->Parameters = BlendCurve.MultiEval(InZoom, InterpolationStates[0].DistortionInfo.Parameters, InterpolationStates[0].DistortionInfo.Parameters);
+				Results.BlendedDistortionParams->Parameters = BlendCurve.MultiEval(InZoom, InterpolationStates[0].DistortionInfo.Parameters, InterpolationStates[1].DistortionInfo.Parameters);
 			}
 			
 			if (Results.UndistortedMaps.IsSet())
