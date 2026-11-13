@@ -255,7 +255,7 @@ bool GetSubstrateUsesAnisotropy(const FViewInfo& View)
 	return false;
 }
 
-static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, const FSubstrateViewData* SubstrateViewData, bool bNeedsMaterialBuffer, bool bBlendableGBufferEnabled, FSubstrateGlobalUniformParameters& OutSubstrateUniformParameters);
+static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSubstrateViewData* SubstrateViewData, bool bNeedsMaterialBuffer, bool bBlendableGBufferEnabled, FSubstrateGlobalUniformParameters& OutSubstrateUniformParameters);
 
 bool SupportsCMask(const FStaticShaderPlatform InPlatform)
 {
@@ -373,11 +373,11 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 		{
 			FSubstrateGlobalUniformParameters* SubstrateUniformParameters = GraphBuilder.AllocParameters<FSubstrateGlobalUniformParameters>();
 
-			BindSubstrateGlobalUniformParameters(GraphBuilder, &Out, bNeedsMaterialBuffer, bBlendableGBufferEnabled, *SubstrateUniformParameters);
+			BindSubstrateGlobalUniformParameters(GraphBuilder, View, &Out, bNeedsMaterialBuffer, bBlendableGBufferEnabled, *SubstrateUniformParameters);
 			Out.SubstrateGlobalUniformParameters = GraphBuilder.CreateUniformBuffer(SubstrateUniformParameters);
 		}
 
-		// Detect the complexity and mark less-compled tile types as available.
+		// Detect the complexity and mark less-complex tile types as available.
 		// The CPU complexity is conservative, and indicate the max complexity that an material can have. However in order to dispatch all relevant 
 		// tile types, we need to dispatch tile type with lower complexity as some part of the object might have lower complexity. 
 		{
@@ -792,7 +792,7 @@ static FRDGTextureRef GetDefaultSubstrateMaterialTextureArray(FRDGBuilder& Graph
 	return DefaultSubstrateMaterialTextureArray;
 }
 
-static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, const FSubstrateViewData* SubstrateViewData, bool bNeedsMaterialBuffer, bool bBlendableGBufferEnabled, FSubstrateGlobalUniformParameters& OutSubstrateUniformParameters)
+static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSubstrateViewData* SubstrateViewData, bool bNeedsMaterialBuffer, bool bBlendableGBufferEnabled, FSubstrateGlobalUniformParameters& OutSubstrateUniformParameters)
 {
 	FSubstrateSceneData* SubstrateSceneData = SubstrateViewData->SceneData;
 	if (IsSubstrateEnabled() && SubstrateSceneData)
@@ -808,8 +808,11 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 		OutSubstrateUniformParameters.OpaqueRoughRefractionTexture = SubstrateSceneData->OpaqueRoughRefractionTexture;
 		OutSubstrateUniformParameters.ClosureOffsetTexture = SubstrateSceneData->ClosureOffsetTexture;
 		OutSubstrateUniformParameters.ClosureTileCountBuffer = SubstrateViewData->ClosureTileCountBuffer ? GraphBuilder.CreateSRV(SubstrateViewData->ClosureTileCountBuffer, PF_R32_UINT) : nullptr;
-		OutSubstrateUniformParameters.ClosureTileBuffer = SubstrateViewData->ClosureTileBuffer ? GraphBuilder.CreateSRV(SubstrateViewData->ClosureTileBuffer, PF_R32_UINT) : nullptr;
-		OutSubstrateUniformParameters.SampledMaterialTexture = SubstrateSceneData->SampledMaterialTexture;
+
+		// ClosureTileBuffer is allocated for all views when any view needs closure offsets, but it is only written by the ClosureTileAndOffsets passes of views using Complex/ComplexSpecial tiles. 
+		// So we bind a default buffer a never-written resource assert during the TileClassificationMark pass for instance.
+		const bool bClosureTileBufferWritten = SubstrateViewData->ClosureTileBuffer && SubstrateSceneData->ClosureOffsetTexture && (GetSubstrateUsesTileType(View, ESubstrateTileType::EComplex) || GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial));
+		OutSubstrateUniformParameters.ClosureTileBuffer = bClosureTileBufferWritten ? GraphBuilder.CreateSRV(SubstrateViewData->ClosureTileBuffer, PF_R32_UINT) : GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 4, 0u), PF_R32_UINT);
 
 		if (OutSubstrateUniformParameters.ClosureOffsetTexture == nullptr)
 		{
@@ -832,7 +835,8 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 			OutSubstrateUniformParameters.OpaqueRoughRefractionTexture = SystemTextures.Black;
 		}
 
-		if (SubstrateSceneData->SampledMaterialTexture == nullptr)
+		OutSubstrateUniformParameters.SampledMaterialTexture = SubstrateSceneData->SampledMaterialTexture;
+		if (OutSubstrateUniformParameters.SampledMaterialTexture == nullptr)
 		{
 			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 			OutSubstrateUniformParameters.SampledMaterialTexture = SystemTextures.Black;
