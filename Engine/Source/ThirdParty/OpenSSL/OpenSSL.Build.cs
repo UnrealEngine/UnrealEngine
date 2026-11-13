@@ -62,6 +62,11 @@ public class OpenSSL : ModuleRules
 	{
 		Type = ModuleType.External;
 
+		// Lets shared headers such as SslIncludes.h tell whether the module including
+		// them links this OpenSSL. WITH_SSL cannot answer that: it describes the SSL
+		// module, and some modules link OpenSSL on platforms where SSL does not.
+		PublicDefinitions.Add("WITH_OPENSSL_MODULE=1");
+
 		string OpenSSLVersion = TargetUsesOpenSSL3(Target) ? OpenSSL3VersionString : OpenSSL1VersionString;
 		string IncOpenSSLPath = Path.Combine(ModuleDirectory, OpenSSLVersion, "include");
 		string LibOpenSSLPath = Path.Combine(PlatformModuleDirectory, OpenSSLVersion, "lib");

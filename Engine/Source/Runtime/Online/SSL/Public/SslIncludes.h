@@ -48,6 +48,19 @@
  * requirement, so include Ssl.h directly where you need the UE API.
  */
 
+// Only when the including module links the engine's OpenSSL module, which defines
+// WITH_OPENSSL_MODULE for its dependents. On platforms where the SSL module itself
+// does not (WITH_SSL is 0 there), "#include <openssl/...>" would otherwise resolve
+// to whatever OpenSSL the platform SDK ships - a different library, and one whose
+// headers may not even compile on their own. Modules that link OpenSSL directly on
+// such a platform still get it.
+//
+// So in a module without an OpenSSL dependency this header is empty, and OpenSSL
+// types come out undeclared. The fix for that is the dependency
+// (AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL")), not a direct
+// <openssl/...> include.
+#if defined(WITH_OPENSSL_MODULE) && WITH_OPENSSL_MODULE
+
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #endif
@@ -69,3 +82,5 @@ THIRD_PARTY_INCLUDES_START
 #include <openssl/x509_vfy.h>
 // IWYU pragma: end_keep
 THIRD_PARTY_INCLUDES_END
+
+#endif // WITH_OPENSSL_MODULE
