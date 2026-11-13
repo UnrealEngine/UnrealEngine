@@ -51,12 +51,19 @@ static TAutoConsoleVariable<int32> CVarLumenWorldCacheMaxEntriesLog2(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenWorldCacheCellDensity(
-	TEXT("r.Lumen.WorldCache.CellDensity"),
-	20.0f,
-	TEXT("Number of cells per unit of distance from the camera.\n")
-	TEXT("Cell size at camera distance D is 2^floor(log2(D)) / CellDensity. E.g. 20 means that cells at 10m are 25.6cm wide.\n")
-	TEXT("Higher values reduce world cache artifacts like leaking but require more memory and make it slower to update. Clamped to [1, 63]."),
+static TAutoConsoleVariable<float> CVarLumenWorldCacheFirstClipmapRadius(
+	TEXT("r.Lumen.WorldCache.FirstClipmapRadius"),
+	512.0f,
+	TEXT("World space radius of the first clipmap. Every next clipmap doubles the radius and the cell size, so this is the distance from the camera within which cells stop getting smaller.\n")
+	TEXT("Lower values add finer cells near the camera, reducing artifacts like leaking there, but require more memory."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenWorldCacheClipmapResolution(
+	TEXT("r.Lumen.WorldCache.ClipmapResolution"),
+	80,
+	TEXT("Number of cells across the diameter of every clipmap. Cell size is 2 * ClipmapRadius / ClipmapResolution.\n")
+	TEXT("Higher values increase cache resolution at every distance, but the number of entries grows with the square of it."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -183,7 +190,7 @@ static TAutoConsoleVariable<int32> CVarLumenWorldCacheResetEveryNthFrame(
 
 namespace LumenWorldCache
 {
-	static_assert(LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP - LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP <= 24, "Snapping to finest grid coordinates requires enough int32 precision to work");
+	static_assert(LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP <= 23, "Snapping to finest grid coordinates requires enough int32 precision to work");
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
@@ -242,7 +249,8 @@ namespace LumenWorldCache
 		OutParameters.LumenWorldCacheMaxEntries = ViewContext ? ViewContext->MaxEntries : 0;
 		OutParameters.LumenWorldCacheHashToIndexShift = ViewContext ? 32 - ViewContext->MaxEntriesLog2 : 0;
 		OutParameters.LumenWorldCacheFilterLookup = CVarLumenWorldCacheFilterLookup.GetValueOnRenderThread() ? 1 : 0;
-		OutParameters.LumenWorldCacheCellSize = ViewContext ? ViewContext->CellSize : 1.0f;
+		OutParameters.LumenWorldCacheFirstClipmapCellSize = ViewContext ? ViewContext->GetFirstClipmapCellSize() : 1.0f;
+		OutParameters.LumenWorldCacheClipmapDistanceScaleSq = ViewContext ? FMath::Square(2.0f / ViewContext->FirstClipmapRadius) : 1.0f;
 		OutParameters.LumenWorldCachePreExposure = Lumen::GetCachedLightingPreExposure();
 		OutParameters.LumenWorldCacheOneOverPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
 		OutParameters.LumenWorldCacheQuantizationError = Lumen::GetLightingQuantizationError();
@@ -296,7 +304,8 @@ void FLumenWorldCacheState::SafeRelease()
 
 	MaxEntries = 0;
 	LightingFormat = PF_Unknown;
-	CellSize = 0.0f;
+	FirstClipmapRadius = 0.0f;
+	ClipmapResolution = 0;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
@@ -597,22 +606,27 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 	ViewContext.View = &View;
 	ViewContext.MaxEntries = MaxEntries;
 	ViewContext.MaxEntriesLog2 = MaxEntriesLog2;
-	// Clipmap spans 4 * CellDensity + 1 cells and is stored in 8 bits
-	ViewContext.CellSize = 1.0f / FMath::Clamp(CVarLumenWorldCacheCellDensity.GetValueOnRenderThread(), 1.0f, 63.0f);
+	ViewContext.FirstClipmapRadius = FMath::Clamp(CVarLumenWorldCacheFirstClipmapRadius.GetValueOnRenderThread(), 32.0f, 8192.0f);
+
+	// Keys store cell coordinates mod 256 and unwrap them into [-128, 127] around the cache origin, so a clipmap spanning +/- (ClipmapResolution / 2 + 1) cells plus cache origin movement has to fit into it
+	const int32 WrapMargin = 2;
+	const int32 MaxClipmapResolution = 2 * (127 - 1 - WrapMargin);
+	ViewContext.ClipmapResolution = FMath::Clamp(CVarLumenWorldCacheClipmapResolution.GetValueOnRenderThread(), 2, MaxClipmapResolution);
+
 	ViewContext.CacheOrigin = -View.ViewMatrices.GetPreViewTranslation();
 	ViewContext.HistoryCacheOrigin = ViewContext.CacheOrigin;
 
-	// Snap camera position to the finest (LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP) grid coordinates
+	// Snap camera position to the finest clipmap grid coordinates
 	{
-		const double MinClipmapCellSize = double(1u << LUMEN_WORLD_CACHE_KEY_MIN_CLIPMAP) * ViewContext.CellSize;
+		const double FinestCellSize = ViewContext.GetFirstClipmapCellSize();
 		const FVector CameraPosition = -View.ViewMatrices.GetPreViewTranslation();
 
 		const FVector CameraCellCoord(
-			FMath::FloorToDouble(CameraPosition.X / MinClipmapCellSize),
-			FMath::FloorToDouble(CameraPosition.Y / MinClipmapCellSize),
-			FMath::FloorToDouble(CameraPosition.Z / MinClipmapCellSize));
+			FMath::FloorToDouble(CameraPosition.X / FinestCellSize),
+			FMath::FloorToDouble(CameraPosition.Y / FinestCellSize),
+			FMath::FloorToDouble(CameraPosition.Z / FinestCellSize));
 
-		ViewContext.SnappedCameraPosition = CameraCellCoord * MinClipmapCellSize;
+		ViewContext.SnappedCameraPosition = CameraCellCoord * FinestCellSize;
 		ViewContext.SnappedCameraCellCoord = FIntVector(
 			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CameraCellCoord.X))),
 			static_cast<int32>(static_cast<uint32>(static_cast<int64>(CameraCellCoord.Y))),
@@ -627,7 +641,8 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 
 		if (WorldCacheState.MaxEntries == MaxEntries
 			&& WorldCacheState.LightingFormat == LightingFormat
-			&& WorldCacheState.CellSize == ViewContext.CellSize
+			&& WorldCacheState.FirstClipmapRadius == ViewContext.FirstClipmapRadius
+			&& WorldCacheState.ClipmapResolution == ViewContext.ClipmapResolution
 			&& WorldCacheState.HashKeys
 			&& WorldCacheState.EntryState
 			&& WorldCacheState.Lighting
@@ -723,7 +738,8 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 
 		WorldCacheState.MaxEntries = MaxEntries;
 		WorldCacheState.LightingFormat = LightingFormat;
-		WorldCacheState.CellSize = ViewContext.CellSize;
+		WorldCacheState.FirstClipmapRadius = ViewContext.FirstClipmapRadius;
+		WorldCacheState.ClipmapResolution = ViewContext.ClipmapResolution;
 		WorldCacheState.CacheOrigin = ViewContext.CacheOrigin;
 	}
 }

@@ -18,7 +18,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheCommonParameters, )
 	SHADER_PARAMETER(uint32, LumenWorldCacheMaxEntries)
 	SHADER_PARAMETER(uint32, LumenWorldCacheHashToIndexShift)
 	SHADER_PARAMETER(uint32, LumenWorldCacheFilterLookup)
-	SHADER_PARAMETER(float, LumenWorldCacheCellSize)
+	SHADER_PARAMETER(float, LumenWorldCacheFirstClipmapCellSize)
+	SHADER_PARAMETER(float, LumenWorldCacheClipmapDistanceScaleSq)
 	SHADER_PARAMETER(float, LumenWorldCachePreExposure)
 	SHADER_PARAMETER(float, LumenWorldCacheOneOverPreExposure)
 	SHADER_PARAMETER(FVector3f, LumenWorldCacheQuantizationError)
@@ -52,16 +53,22 @@ public:
 
 	uint32 MaxEntries = 0;
 	uint32 MaxEntriesLog2 = 0;
-	float CellSize = 1.0f;
+	float FirstClipmapRadius = 1.0f;
+	uint32 ClipmapResolution = 2;
 
 	FVector CacheOrigin = FVector::ZeroVector;
 	FVector HistoryCacheOrigin = FVector::ZeroVector;
 
-	// Positions snapped to the MinClipmap level grid, used to avoid LWC precision issues in shaders
+	// Positions snapped to the first clipmap grid, used to avoid LWC precision issues in shaders
 	FVector SnappedCameraPosition = FVector::ZeroVector;
 	FIntVector SnappedCameraCellCoord = FIntVector::ZeroValue;
 
 	bool bFrozen = false;
+
+	float GetFirstClipmapCellSize() const
+	{
+		return 2.0f * FirstClipmapRadius / ClipmapResolution;
+	}
 };
 
 namespace LumenWorldCache
