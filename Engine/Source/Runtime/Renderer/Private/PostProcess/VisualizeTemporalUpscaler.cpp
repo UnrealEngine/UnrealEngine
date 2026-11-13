@@ -148,6 +148,7 @@ FScreenPassTexture AddVisualizeTemporalUpscalerPass(FRDGBuilder& GraphBuilder, c
 			PassInputs.SceneDepth = Inputs.Inputs.SceneDepth;
 			PassInputs.SceneVelocity = Inputs.Inputs.SceneVelocity;
 			PassInputs.LensDistortionLUT = Inputs.Inputs.LensDistortionLUT;
+			PassInputs.History = &FPreviousViewInfo::TemporalUpscalerVisualizationHistory;
 
 			FVisualizeBufferTile& Tile = Tiles[4 * 2 + 0];
 			Tile.Input = AddVisualizeMotionVectorsPass(GraphBuilder, View, PassInputs, EVisualizeMotionVectors::ReprojectionAlignment);

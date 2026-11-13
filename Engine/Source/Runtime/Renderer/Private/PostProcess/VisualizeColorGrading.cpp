@@ -8,9 +8,10 @@
 #include "RenderGraphUtils.h"
 #include "SceneRendering.h"
 #include "GenerateMips.h"
-#include "CanvasItem.h"
-#include "SceneViewExtension.h"
-#include "PostProcess/PostProcessMaterialInputs.h"
+#include "PostProcess/DisplayComposite.h"
+#include "RenderBroker.h"
+#include "Visualization/ColorScopesVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 
 static bool UseWaveOps(EShaderPlatform ShaderPlatform)
 {
@@ -147,12 +148,6 @@ namespace UE::ColorParade
 		check(IsPlatformSupported(GMaxRHIShaderPlatform));
 		check(InputSRV);
 		check(Output);
-		// The histogram is stored as a uint32 texture, with one value per channel, to support atomics.
-		// This defines a limit on the output rect.
-		constexpr int MaxWidth = (1U << 16U) / NumComponents;
-		constexpr int MaxHeight = (1U << 16U);
-		check(OutputViewRect.Size().X < MaxWidth);
-		check(OutputViewRect.Size().Y < MaxHeight);
 		check(InputViewRect.Size().X > 0);
 		check(InputViewRect.Size().Y > 0);
 		check(OutputViewRect.Size().X > 0);
@@ -161,7 +156,10 @@ namespace UE::ColorParade
 		RDG_EVENT_SCOPE(GraphBuilder, "ColorParade");
 
 		FIntPoint OutputSize = OutputViewRect.Size();
-		FIntPoint HistogramSize(OutputSize.X, FBuildColorParadeHistogramCS::NumBins);
+		// One histogram column per output column, but no more than input columns, as the extra ones would stay empty, and no wider than a texture
+		// holding NumComponents values per column can be.
+		const int32 MaxHistogramColumns = int32(GetMax2DTextureDimension()) / NumComponents;
+		FIntPoint HistogramSize(FMath::Min3(OutputSize.X, InputViewRect.Width(), MaxHistogramColumns), FBuildColorParadeHistogramCS::NumBins);
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 
@@ -211,8 +209,8 @@ namespace UE::ColorParade
 										 RDG_EVENT_NAME("BuildColorParadeHistogramCS"),
 										 ComputeShader,
 										 PassParameters,
-										 // One thread handles N input values, where N = InputWidth/OutputWidth.
-										 FComputeShaderUtils::GetGroupCount(FIntPoint(OutputSize.X, InputViewRect.Size().Y), FBuildColorParadeHistogramCS::GroupSize));
+										 // One thread handles N input values, where N = InputWidth/HistogramWidth.
+										 FComputeShaderUtils::GetGroupCount(FIntPoint(HistogramSize.X, InputViewRect.Size().Y), FBuildColorParadeHistogramCS::GroupSize));
 		}
 
 		// Draw this histogram data into a nice graph
@@ -300,7 +298,6 @@ namespace UE::VectorScope
 			SHADER_PARAMETER(FIntVector4, OutputViewRect)
 			SHADER_PARAMETER(FIntVector4, InputColorViewRect)
 			SHADER_PARAMETER(uint32, Flags)
-			SHADER_PARAMETER(float, Rotation)
 			SHADER_PARAMETER(float, Brightness)
 			SHADER_PARAMETER(float, Gamma)
 			SHADER_PARAMETER(float, DesaturationPower)
@@ -373,7 +370,7 @@ namespace UE::VectorScope
 										 RDG_EVENT_NAME("BuildVectorScopeHistogramCS"),
 										 ComputeShader,
 										 PassParameters,
-										 FComputeShaderUtils::GetGroupCount(InputColorViewSize.X * InputColorViewSize.Y, FBuildVectorScopeHistogramCS::GroupSize.X));
+										 FComputeShaderUtils::GetGroupCountWrapped(InputColorViewSize.X * InputColorViewSize.Y, FBuildVectorScopeHistogramCS::GroupSize.X));
 		}
 
 		{
@@ -382,7 +379,6 @@ namespace UE::VectorScope
 			PassParameters->OutputTexture = GraphBuilder.CreateUAV(Output);
 			PassParameters->OutputViewRect = FIntVector4(OutputViewRect.Min.X, OutputViewRect.Min.Y, OutputViewRect.Max.X, OutputViewRect.Max.Y);
 			PassParameters->InputColorViewRect = FIntVector4(InputViewRect.Min.X, InputViewRect.Min.Y, InputViewRect.Max.X, InputViewRect.Max.Y);
-			PassParameters->Rotation = Parameters.Rotation;
 			PassParameters->Brightness = Parameters.Brightness;
 			PassParameters->Gamma = Parameters.Gamma;
 			PassParameters->DesaturationPower = Parameters.DesaturationPower;
@@ -560,298 +556,217 @@ namespace UE::ColorHistogram
 	}
 } // namespace UE::ColorHistogram
 
-static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const FSceneView& View, FScreenPassTexture& SceneColor, FScreenPassRenderTarget& OverrideOutput)
+namespace UE::Renderer::ColorScopes
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeColorGrading");
-
-	auto FinalizeOutput = [](FRDGBuilder& GraphBuilder, const FSceneView& View, FScreenPassTexture& Output, FScreenPassRenderTarget& OverrideOutput) -> FScreenPassTexture
+#if UE_WITH_RENDER_VISUALIZATION
+	/** Draws a scope at four times its displayed size, with mips to filter it down. */
+	static FRDGTextureRef CreateScopeTexture(FRDGBuilder& GraphBuilder, FIntPoint DisplaySize, const TCHAR* Name)
 	{
-		if (OverrideOutput.IsValid())
+		constexpr int32 DownsampleFactor = 4;
+		FIntPoint RenderSize = DisplaySize.ComponentMax(FIntPoint(1, 1)) * DownsampleFactor;
+		const int32 MaxDimension = int32(GetMax2DTextureDimension());
+		if (RenderSize.GetMax() > MaxDimension)
 		{
-			AddDrawTexturePass(GraphBuilder, View, Output, OverrideOutput);
-			return OverrideOutput;
+			// Only for views over twice the maximum texture size: keep the aspect ratio, so mip 2 is smaller than the display size.
+			RenderSize = FIntPoint(int32(int64(RenderSize.X) * MaxDimension / RenderSize.GetMax()), int32(int64(RenderSize.Y) * MaxDimension / RenderSize.GetMax())).ComponentMax(FIntPoint(1, 1));
 		}
-
-		return Output;
-	};
-
-	FRDGTextureSRVRef InputSRV = GraphBuilder.CreateSRV(SceneColor.Texture);
-	FScreenPassTexture Output = MoveTemp(SceneColor);
-
-	FRHISamplerState* BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-
-	// Color Parade
-	UE::ColorParade::FDrawParameters RGBParadeDrawParameters
-	{
-		.MinValue = -0.1f,
-		.MaxValue =  1.1f,
-		.Gamma 	  = 1.0f / GEngine->DisplayGamma
-	};
-	FRDGTextureRef RGBParade = nullptr;
-	FIntRect RGBParadeRect{};
-	if (UE::ColorParade::IsPlatformSupported(GMaxRHIShaderPlatform))
-	{
-		int DownsampleFactor = 4;
-
-		int Width = FMath::Min(Output.ViewRect.Size().X, Output.ViewRect.Size().Y) / 2;
-		FIntPoint Size {Width, (Output.ViewRect.Size().Y * Width) / Output.ViewRect.Size().X};
-		FIntPoint RenderSize = Size * DownsampleFactor;
-		RenderSize = FIntPoint { FMath::Max(RenderSize.X, 1), FMath::Max(RenderSize.Y, 1) };
-		uint8 NumMips = DownsampleFactor;
-
-		FIntPoint OutputPosition{ Output.ViewRect.Max.X - Size.X, Output.ViewRect.Max.Y - Size.Y };
-		RGBParadeRect = FIntRect(OutputPosition, OutputPosition + Size);
-
-		FRDGTextureDesc RGBParadeDesc = FRDGTextureDesc::Create2D(
+		// At least mips 0-2, so mip 2 is the display size; tiny views can't fit a fourth.
+		const int32 NumMips = FMath::Min(DownsampleFactor, int32(FMath::FloorLog2(uint32(RenderSize.GetMax()))) + 1);
+		const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
 			RenderSize,
 			PF_FloatRGB,
 			FClearValueBinding::Black,
 			TexCreate_ShaderResource | TexCreate_UAV,
 			NumMips);
-
-		RGBParade = GraphBuilder.CreateTexture(RGBParadeDesc, TEXT("ColorParade"));
-
-		UE::ColorParade::Draw(GraphBuilder, InputSRV, Output.ViewRect, RGBParade, FIntRect(0, 0, RenderSize.X, RenderSize.Y), RGBParadeDrawParameters);
-
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, RGBParade, BilinearClampSampler);
+		return GraphBuilder.CreateTexture(Desc, Name);
 	}
 
-	// VectorScope
-	UE::VectorScope::FDrawParameters VectorScopeDrawParameters
+	static FText GetInvalidRangeReason(float MinValue, float MaxValue)
 	{
-		.Gamma = 1.0f / GEngine->DisplayGamma
-	};
-	FRDGTextureRef VectorScope = nullptr;
-	FIntRect VectorScopeRect {};
-	if (UE::VectorScope::IsPlatformSupported(GMaxRHIShaderPlatform))
-	{
-		int DownsampleFactor = 4;
-
-		int Width = FMath::Min(Output.ViewRect.Size().X, Output.ViewRect.Size().Y) / 3;
-		FIntPoint Size{ Width, Width };
-		FIntPoint RenderSize = Size * DownsampleFactor;
-		RenderSize = FIntPoint { FMath::Max(RenderSize.X, 1), FMath::Max(RenderSize.Y, 1) };
-		uint8 NumMips = DownsampleFactor;
-
-		FIntPoint OutputPosition{ 0, Output.ViewRect.Max.Y - Size.Y };
-		VectorScopeRect = FIntRect(OutputPosition, OutputPosition + Size);
-
-		FRDGTextureDesc VectorScopeDesc = FRDGTextureDesc::Create2D(
-			RenderSize,
-			PF_FloatRGB,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_UAV,
-			NumMips);
-
-		VectorScope = GraphBuilder.CreateTexture(VectorScopeDesc, TEXT("VectorScope"));
-
-		UE::VectorScope::Draw(GraphBuilder, InputSRV, Output.ViewRect, VectorScope, FIntRect(0, 0, RenderSize.X, RenderSize.Y), VectorScopeDrawParameters);
-
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, VectorScope, BilinearClampSampler);
+		return MaxValue > MinValue ? FText() : NSLOCTEXT("ColorScopes", "InvalidRange", "MaxValue must be greater than MinValue.");
 	}
 
-	// ColorHistogram
-	UE::ColorHistogram::FDrawParameters ColorHistogramDrawParameters{};
-	FRDGTextureRef ColorHistogram = nullptr;
-	FIntRect ColorHistogramRect {};
-	if (UE::ColorHistogram::IsPlatformSupported(GMaxRHIShaderPlatform))
+	/** The shaders raise the scaled counts to Gamma and DesaturationPower: pow is only defined for those on non-negative counts. */
+	static FText GetInvalidToneReason(float Brightness, float Gamma, float DesaturationPower)
 	{
-		int DownsampleFactor = 4;
-
-		int Width = FMath::Min(Output.ViewRect.Size().X, Output.ViewRect.Size().Y) / 3;
-		FIntPoint Size{ Width, Width / 2 };
-		FIntPoint RenderSize = Size * DownsampleFactor;
-		RenderSize = FIntPoint { FMath::Max(RenderSize.X, 1), FMath::Max(RenderSize.Y, 1) };
-		uint8 NumMips = DownsampleFactor;
-
-		FIntPoint OutputPosition{ Output.ViewRect.Max.X - Size.X, 0 };
-		ColorHistogramRect = FIntRect(OutputPosition, OutputPosition + Size);
-
-		FRDGTextureDesc ColorHistogramDesc = FRDGTextureDesc::Create2D(
-			RenderSize,
-			PF_FloatRGB,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_UAV,
-			NumMips);
-
-		ColorHistogram = GraphBuilder.CreateTexture(ColorHistogramDesc, TEXT("ColorHistogramTexture"));
-
-		UE::ColorHistogram::Draw(GraphBuilder, InputSRV, Output.ViewRect, ColorHistogram, FIntRect(0, 0, RenderSize.X, RenderSize.Y), ColorHistogramDrawParameters);
-
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, ColorHistogram, BilinearClampSampler);
+		return Brightness >= 0.0f && Gamma > 0.0f && DesaturationPower > 0.0f
+			? FText()
+			: NSLOCTEXT("ColorScopes", "InvalidTone", "Brightness must not be negative, and Gamma and DesaturationPower must be positive.");
 	}
 
-	if (RGBParade)
+	/** Why the shaders can't draw a scope with Parameters, or empty if they can. */
+	static FText GetInvalidParametersReason(const FColorParadeDrawParameters& Parameters)
 	{
-		FIntPoint InputPosition = FIntPoint::ZeroValue;
-		AddDrawTexturePass(GraphBuilder, View, RGBParade, Output.Texture, InputPosition, RGBParade->Desc.Extent, RGBParadeRect.Min, RGBParadeRect.Size(), BilinearClampSampler);
-
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("ColorParade UI"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-		[&](FCanvas& Canvas)
-		{
-			UFont* Font = GEngine->GetMonospaceFont();
-
-			const float DPIScale = Canvas.GetDPIScale();
-			Canvas.SetBaseTransform(FMatrix(
-				FScaleMatrix(DPIScale)
-				* FTranslationMatrix(FVector(RGBParadeRect.Min.X, RGBParadeRect.Min.Y, 0))
-				* Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-			auto DrawShadowedString = [&](float X, float Y, FStringView Text, const FLinearColor& Color = FLinearColor::White)
-			{
-				Canvas.DrawShadowedString(X / DPIScale, Y / DPIScale, Text, Font, Color);
-			};
-		
-			auto GetStringSize = [&](FStringView StringView) -> FVector2f
-			{
-				int32 XL = 0;
-				int32 YL = 0;
-				StringSize(Font, XL, YL, StringView);
-				return FVector2f(XL, YL);
-			};
-
-			FVector2f TickLabelSize = GetStringSize(TEXT("-0.00 ")) * FVector2f(1.2f, 1.0f); // Monospace, only character count matters
-			Canvas.DrawTile(-TickLabelSize.X, 0, TickLabelSize.X, RGBParadeRect.Size().Y, 0, 0, 0, 0, FLinearColor::Black, nullptr, false);
-
-			int NumTicks = 13;
-			for (int TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
-			{
-				float Progress = float(TickIndex) / (NumTicks - 1);
-				float TickValue = FMath::Lerp(RGBParadeDrawParameters.MinValue, RGBParadeDrawParameters.MaxValue, Progress);
-				float Y = (1.0f - Progress) * RGBParadeRect.Size().Y;
-				FCanvasLineItem Line { FVector2D(0, Y) / DPIScale, FVector2D(5, Y) / DPIScale };
-				Line.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.2f));
-				Canvas.DrawItem(Line);
-				FString Label = FString::Printf(TEXT("% 0.2f"), TickValue);
-				if (TickIndex == 0)
-				{
-					DrawShadowedString(-TickLabelSize.X, Y - TickLabelSize.Y, Label);
-				}
-				else if (TickIndex == NumTicks - 1)
-				{
-					DrawShadowedString(-TickLabelSize.X, Y, Label);
-				}
-				else
-				{
-					DrawShadowedString(-TickLabelSize.X, Y - (TickLabelSize.Y / 2), Label);
-				}
-			}
-		});
+		const FText RangeReason = GetInvalidRangeReason(Parameters.MinValue, Parameters.MaxValue);
+		return RangeReason.IsEmpty() ? GetInvalidToneReason(Parameters.Brightness, Parameters.Gamma, Parameters.DesaturationPower) : RangeReason;
 	}
 
-	if (VectorScope)
+	static FText GetInvalidParametersReason(const FVectorScopeDrawParameters& Parameters)
 	{
-		FIntPoint InputPosition = FIntPoint::ZeroValue;
-		AddDrawTexturePass(GraphBuilder, View, VectorScope, Output.Texture, InputPosition, VectorScope->Desc.Extent, VectorScopeRect.Min, VectorScopeRect.Size(), BilinearClampSampler);
-
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("VectorScope UI"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-		[&](FCanvas& Canvas)
-		{
-			UFont* Font = GEngine->GetMonospaceFont();
-
-			const float DPIScale = Canvas.GetDPIScale();
-			Canvas.SetBaseTransform(FMatrix(
-				FScaleMatrix(DPIScale)
-				* FTranslationMatrix(FVector(VectorScopeRect.Min.X, VectorScopeRect.Min.Y, 0))
-				* Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-			auto DrawShadowedString = [&](float X, float Y, FStringView Text, const FLinearColor& Color = FLinearColor::White)
-			{
-				Canvas.DrawShadowedString(X / DPIScale, Y / DPIScale, Text, Font, Color);
-			};
-		
-			auto GetStringSize = [&](FStringView StringView) -> FVector2f
-			{
-				int32 XL = 0;
-				int32 YL = 0;
-				StringSize(Font, XL, YL, StringView);
-				return FVector2f(XL, YL);
-			};
-
-			int NumTicks = 72;
-			for (int TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
-			{
-				float Progress = float(TickIndex) / (NumTicks - 1);
-
-				FVector2D Start(FMath::Sin(Progress * 2.0f * PI), FMath::Cos(Progress * 2.0f * PI));
-				bool bIsEven = (TickIndex & 1) == 0;
-				FVector2D End = Start * (bIsEven ? 0.98f : 0.95f);
-
-				FVector2D ChartRadius = VectorScopeRect.Size() / 2;
-				FVector2D StartPos = ChartRadius + Start * ChartRadius;
-				FVector2D EndPos = ChartRadius + End * ChartRadius;
-				FCanvasLineItem Line { StartPos / DPIScale, EndPos / DPIScale };
-				Line.SetColor(FLinearColor(0.3f, 0.3f, 0.3f));
-				Canvas.DrawItem(Line);
-			}
-		});
+		return GetInvalidToneReason(Parameters.Brightness, Parameters.Gamma, Parameters.DesaturationPower);
 	}
 
-	if (ColorHistogram)
+	static FText GetInvalidParametersReason(const FColorHistogramDrawParameters& Parameters)
 	{
-		FIntPoint InputPosition = FIntPoint::ZeroValue;
-		AddDrawTexturePass(GraphBuilder, View, ColorHistogram, Output.Texture, InputPosition, ColorHistogram->Desc.Extent, ColorHistogramRect.Min, ColorHistogramRect.Size(), BilinearClampSampler);
-
-		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("ColorHistogram UI"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-		[&](FCanvas& Canvas)
-		{
-			UFont* Font = GEngine->GetMonospaceFont();
-
-			const float DPIScale = Canvas.GetDPIScale();
-			Canvas.SetBaseTransform(FMatrix(
-				FScaleMatrix(DPIScale)
-				* FTranslationMatrix(FVector(ColorHistogramRect.Min.X, ColorHistogramRect.Min.Y, 0))
-				* Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-			for (float YNorm : { 1.0f/3, 2.0f/3 })
-			{
-				int Y = YNorm * ColorHistogramRect.Size().Y;
-				FCanvasLineItem Line { FVector2D(0, Y) / DPIScale, FVector2D(ColorHistogramRect.Size().X, Y) / DPIScale };
-				Line.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 0.2f));
-				Canvas.DrawItem(Line);
-			}
-		});
+		return GetInvalidRangeReason(Parameters.MinValue, Parameters.MaxValue);
 	}
 
-	return FinalizeOutput(GraphBuilder, View, Output, OverrideOutput);
-}
-
-
-class FVisualizeColorGradingExtension : public FSceneViewExtensionBase
-{
-public:
-	FVisualizeColorGradingExtension( const FAutoRegister& AutoRegister)
-	: FSceneViewExtensionBase( AutoRegister )
+	/**
+	 * Offers Endpoint, and draws its scope with DrawScope(Texture, Parameters) for each request: with the request's parameters, or
+	 * DefaultParameters if it has none. Each response's data is the draw parameters it was drawn with.
+	 * Requests that crop or scale the scope get it filtered from its mips: the broker would point sample mip 0, skipping narrow features.
+	 */
+	template<typename FDrawParameters>
+	static void RespondToScopeRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, FName Endpoint, const FText& Description, FIntPoint DisplaySize,
+		const TCHAR* TextureName, const FDrawParameters& DefaultParameters, TFunctionRef<void(FRDGTextureRef, const FDrawParameters&)> DrawScope)
 	{
-		FCoreDelegates::OnEnginePreExit.AddLambda([]()
-			{ 
-				Instance = nullptr;
-			});
-	}
+		using namespace UE::Renderer::Requests;
 
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override
-	{
-		if (!InView.Family->EngineShowFlags.VisualizeColorGrading)
+		FBroker& Broker = FBroker::Get(View);
+		const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+			.EndpointName = Endpoint,
+			.ParametersType = FDrawParameters::StaticStruct(),
+			.PrimaryOutput = ScopeOutput,
+			.Description = Description });
+		if (Requests.IsEmpty())
 		{
 			return;
 		}
 
-		if (Pass == EPostProcessingPass::VisualizeDepthOfField)
+		// The scopes share their shader platform requirement.
+		if (!UE::ColorParade::IsPlatformSupported(GMaxRHIShaderPlatform))
 		{
-			InOutPassCallbacks.AddDefaulted_GetRef().BindLambda(
-				[this](FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
-				{
-					FScreenPassTexture InputSceneColor = FScreenPassTexture{ Inputs.GetInput(EPostProcessMaterialInput::SceneColor) };
-					FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-					return VisualizeColorGrading(GraphBuilder, View, InputSceneColor, Output);
-				});
+			for (const FRequest* Request : Requests)
+			{
+				Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("ColorScopes", "Unsupported", "Color scopes require SM6."));
+			}
+			return;
+		}
+
+		for (const FRequest* Request : Requests)
+		{
+			const FDrawParameters* RequestParameters = Request->Parameters.template GetPtr<FDrawParameters>();
+			const FDrawParameters& Parameters = RequestParameters ? *RequestParameters : DefaultParameters;
+			const FText InvalidReason = GetInvalidParametersReason(Parameters);
+			if (!InvalidReason.IsEmpty())
+			{
+				Broker.Fail(*Request, EResultCode::BadRequest, InvalidReason);
+				continue;
+			}
+
+			const FRDGTextureRef Scope = CreateScopeTexture(GraphBuilder, DisplaySize, TextureName);
+			const FIntPoint ScopeExtent = Scope->Desc.Extent;
+			const FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
+				ScopeExtent,
+				Scope->Desc.Format,
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_RenderTargetable);
+			FOutputTextureMapping Mapping;
+			if (!Broker.MapOutputTexture(GraphBuilder, *Request, ScopeOutput, FScreenPassTextureViewport(Scope), OutputDesc, Mapping))
+			{
+				continue;
+			}
+
+			DrawScope(Scope, Parameters);
+			FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, Scope, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+
+			FResponseBuilder Response;
+			Response.Data = FInstancedStruct::Make(Parameters);
+			if (Mapping.Input.Rect == FIntRect(FIntPoint::ZeroValue, ScopeExtent) && Mapping.Output.ViewRect.Size() == ScopeExtent)
+			{
+				// Untransformed: the mapped output is left unused. Nothing writes the scope after this, so the broker can hand it out as is,
+				// with its mips; a copy would only hold mip 0.
+				Response.Textures.Add({ .Name = ScopeOutput, .Texture = FScreenPassTexture(Scope), .Flags = EResourceExportFlags::None });
+			}
+			else
+			{
+				AddDisplayCompositePass(GraphBuilder, View, FScreenPassTexture(Scope, Mapping.Input.Rect), Mapping.Output,
+					EDisplayColorEncoding::Linear, EDisplayCompositeFlags::Opaque, Mapping.Output.ViewRect);
+				Response.Textures.Add({ .Name = ScopeOutput, .Texture = Mapping.Output, .Flags = EResourceExportFlags::TransformApplied });
+			}
+			Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
 		}
 	}
+#endif
 
-	inline static TSharedPtr<FVisualizeColorGradingExtension,ESPMode::ThreadSafe> Instance = nullptr;
-};
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor)
+	{
+#if UE_WITH_RENDER_VISUALIZATION
+		static const FText ParadeDescription = INVTEXT(
+			"Color parade of the post processing chain's scene color, after the tonemapper: per scene color column, the histogram of red,\n"
+			"green and blue values, from MinValue (bottom) to MaxValue (top), values beyond counted at the ends, at the aspect ratio of\n"
+			"scene color's view.\n"
+			"Parameters: optional FColorParadeDrawParameters; without, the range is -0.1 to 1.1 and Gamma is 1.\n"
+			"Scope: PF_FloatRGB, linear (1 = white); histogram counts are mapped to brightness with the parameters' Brightness, Gamma and\n"
+			"DesaturationPower. Has mips averaging mip 0, unless the request crops, scales or provides the texture; cropped or scaled scopes\n"
+			"are filtered from the mips. Mip 2 is sized as the color grading view mode displays it over a view of scene color's resolution,\n"
+			"within the maximum texture size.\n"
+			"Data: the FColorParadeDrawParameters the scope was drawn with.");
+		static const FText VectorScopeDescription = INVTEXT(
+			"Vector scope of the post processing chain's scene color, after the tonemapper: the histogram of hue (angle) and saturation\n"
+			"(radius), square, Cb increasing to the right and Cr upwards; colors outside the plotted range, only possible for values beyond\n"
+			"0-1, aren't counted.\n"
+			"Parameters: optional FVectorScopeDrawParameters; without, the defaults, with Gamma 1.\n"
+			"Scope: PF_FloatRGB, linear (1 = white); histogram counts are mapped to brightness with the parameters' Brightness, Gamma and\n"
+			"DesaturationPower. Has mips averaging mip 0, unless the request crops, scales or provides the texture; cropped or scaled scopes\n"
+			"are filtered from the mips. Mip 2 is sized as the color grading view mode displays it over a view of scene color's resolution,\n"
+			"within the maximum texture size.\n"
+			"Data: the FVectorScopeDrawParameters the scope was drawn with.");
+		static const FText HistogramDescription = INVTEXT(
+			"Color histogram of the post processing chain's scene color, after the tonemapper: the histogram of red, green and blue values\n"
+			"from MinValue (left) to MaxValue (right), values beyond counted in the end bins, at a 2:1 aspect ratio.\n"
+			"Parameters: optional FColorHistogramDrawParameters; without, the defaults (range 0 to 1).\n"
+			"Scope: PF_FloatRGB, linear (1 = white). Has mips averaging mip 0, unless the request crops, scales or provides the texture;\n"
+			"cropped or scaled scopes are filtered from the mips. Mip 2 is sized as the color grading view mode displays it over a view of\n"
+			"scene color's resolution, within the maximum texture size.\n"
+			"Data: the FColorHistogramDrawParameters the scope was drawn with.");
 
-void InitVisualizeColorGradingExtension()
-{
-	FVisualizeColorGradingExtension::Instance = FSceneViewExtensions::NewExtension<FVisualizeColorGradingExtension>(); 
+		FRDGTextureSRVRef InputSRV = nullptr;
+		auto GetInputSRV = [&]()
+		{
+			if (!InputSRV)
+			{
+				InputSRV = GraphBuilder.CreateSRV(SceneColor.Texture);
+			}
+			return InputSRV;
+		};
+
+		const FIntPoint ViewSize = SceneColor.ViewRect.Size();
+		const int32 MinViewSize = FMath::Min(ViewSize.X, ViewSize.Y);
+		// The scopes are linear by default, so their mips are linear averages and any output encodes them for its own display.
+		constexpr float Gamma = 1.0f;
+		const FIntRect InputViewRect = SceneColor.ViewRect;
+
+		const UE::ColorParade::FDrawParameters DefaultParadeParameters
+		{
+			.MinValue = -0.1f,
+			.MaxValue =  1.1f,
+			.Gamma 	  = Gamma
+		};
+		const int32 ParadeWidth = MinViewSize / 2;
+		RespondToScopeRequests<UE::ColorParade::FDrawParameters>(GraphBuilder, View, ParadeEndpoint, ParadeDescription,
+			FIntPoint(ParadeWidth, (ViewSize.Y * ParadeWidth) / FMath::Max(ViewSize.X, 1)), TEXT("ColorParade"), DefaultParadeParameters,
+			[&](FRDGTextureRef Scope, const UE::ColorParade::FDrawParameters& Parameters)
+		{
+			UE::ColorParade::Draw(GraphBuilder, GetInputSRV(), InputViewRect, Scope, FIntRect(FIntPoint::ZeroValue, Scope->Desc.Extent), Parameters);
+		});
+
+		const UE::VectorScope::FDrawParameters DefaultVectorScopeParameters{ .Gamma = Gamma };
+		const int32 VectorScopeWidth = MinViewSize / 3;
+		RespondToScopeRequests<UE::VectorScope::FDrawParameters>(GraphBuilder, View, VectorScopeEndpoint, VectorScopeDescription,
+			FIntPoint(VectorScopeWidth, VectorScopeWidth), TEXT("VectorScope"), DefaultVectorScopeParameters,
+			[&](FRDGTextureRef Scope, const UE::VectorScope::FDrawParameters& Parameters)
+		{
+			UE::VectorScope::Draw(GraphBuilder, GetInputSRV(), InputViewRect, Scope, FIntRect(FIntPoint::ZeroValue, Scope->Desc.Extent), Parameters);
+		});
+
+		const int32 HistogramWidth = MinViewSize / 3;
+		RespondToScopeRequests<UE::ColorHistogram::FDrawParameters>(GraphBuilder, View, HistogramEndpoint, HistogramDescription,
+			FIntPoint(HistogramWidth, HistogramWidth / 2), TEXT("ColorHistogramTexture"), UE::ColorHistogram::FDrawParameters{},
+			[&](FRDGTextureRef Scope, const UE::ColorHistogram::FDrawParameters& Parameters)
+		{
+			UE::ColorHistogram::Draw(GraphBuilder, GetInputSRV(), InputViewRect, Scope, FIntRect(FIntPoint::ZeroValue, Scope->Desc.Extent), Parameters);
+		});
+#endif
+	}
 }

@@ -941,6 +941,16 @@ struct FGTAOTAAHistory
 };
 
 // Structure that hold all information related to previous frame.
+/** Scene color reprojected by the next frame's reprojection alignment visualization, to verify the motion vectors reproject correctly. */
+struct FVisualizeMotionVectorsHistory
+{
+	TRefCountPtr<IPooledRenderTarget> SceneColor;
+	FIntRect SceneColorRect;
+
+	// The distorting displacement applied to SceneColor, if it was lens distorted.
+	TRefCountPtr<IPooledRenderTarget> DistortingDisplacementTexture;
+};
+
 struct FPreviousViewInfo
 {
 	// View rect
@@ -961,8 +971,6 @@ struct FPreviousViewInfo
 	TRefCountPtr<IPooledRenderTarget> HZB;
 	TRefCountPtr<IPooledRenderTarget> NaniteHZB;
 
-	// Distorting displacement texture applied.
-	TRefCountPtr<IPooledRenderTarget> DistortingDisplacementTexture;
 
 	// Bit mask used to interpret per-instance occlusion query results for this view.
 	// Expected to contain a single active bit or zero if instance occlusion query data is not available.
@@ -1052,10 +1060,9 @@ struct FPreviousViewInfo
 	// View size of the EyeAdaptation texture
 	FIntRect MobileBloomSetup_EyeAdaptationViewSize;
 
-	// Scene color used for reprojecting next frame to verify the motion vector reprojects correctly.
-	TRefCountPtr<IPooledRenderTarget> VisualizeMotionVectors;
-	FIntRect VisualizeMotionVectorsRect;
-	bool bIsVisualizeMotionVectorsDistorted = false;
+	// Scene colors reprojected by the next frame's reprojection alignment visualizations, one per visualization since they visualize different scene colors.
+	FVisualizeMotionVectorsHistory MotionVectorsEndpointHistory;
+	FVisualizeMotionVectorsHistory TemporalUpscalerVisualizationHistory;
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 };
@@ -2518,6 +2525,14 @@ public:
 		return Views.Num() == 2 && IStereoRendering::IsASecondaryView(Views[1]);
 	}
 
+	enum class ERendererOutput
+	{
+		DepthPrepassOnly,	// Only render depth prepass and its related code paths
+		FinalSceneColor		// Render the whole pipeline
+	};
+
+	ERendererOutput GetRendererOutput() const;
+
 protected:
 
 	/** Size of the family. */
@@ -2548,14 +2563,6 @@ protected:
 	bool bDumpMeshDrawCommandInstancingStats;
 
 	// Shared functionality between all scene renderers
-
-	enum class ERendererOutput
-	{
-		DepthPrepassOnly,	// Only render depth prepass and its related code paths
-		FinalSceneColor		// Render the whole pipeline
-	};
-
-	ERendererOutput GetRendererOutput() const;
 
 	FDynamicShadowsTaskData* BeginInitDynamicShadows(FRDGBuilder& GraphBuilder, bool bRunningEarly, IVisibilityTaskData* VisibilityTaskData, FInstanceCullingManager& InstanceCullingManager);
 	void FinishInitDynamicShadows(FRDGBuilder& GraphBuilder, FDynamicShadowsTaskData* TaskData);

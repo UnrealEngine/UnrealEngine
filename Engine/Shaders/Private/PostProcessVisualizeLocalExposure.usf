@@ -39,17 +39,26 @@ uint DebugMode;
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
+// The bilinear bounds of the region of Input that is drawn: cropped outputs don't filter in pixels beyond the crop.
+float2 InputUVClampMin;
+float2 InputUVClampMax;
+// Output pixels per Input texel of the drawn region.
+float2 InputToOutputScale;
 
-float DiagonalStripesPattern(float2 ScreenPos, float Thickness)
-{    
-    float V = frac((ScreenPos.x + ScreenPos.y) / Thickness);
-    return step(0.5f, V);
+// The stripes are positioned in Input texels scaled to output pixels, rather than at SV_Position: cropped outputs keep the stripes of the
+// whole view, and the period stays Thickness output pixels at any scale, so point sampling doesn't alias them away when minified.
+float DiagonalStripesPattern(float2 InputPos, float Thickness)
+{
+	const float2 Pos = InputPos * InputToOutputScale;
+	return step(0.5f, frac((Pos.x + Pos.y) / Thickness));
 }
 
 float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoVSOutput Stereo, float4 SvPosition : SV_POSITION) : SV_Target0
 {
-	float2 UV = UVAndScreenPos.xy;
-	float2 ViewportUV = (int2(SvPosition.xy) - Output_ViewportMin) * Output_ViewportSizeInverse;
+	// Magnified outputs would otherwise filter in texels beyond the edges of the drawn region.
+	float2 UV = clamp(UVAndScreenPos.xy, InputUVClampMin, InputUVClampMax);
+	// Relative to the whole view: the output may hold only a cropped region of it.
+	float2 ViewportUV = (UV - Input_UVViewportMin) * Input_UVViewportSizeInverse;
 
 	float2 ExposureScaleMiddleGrey = EyeAdaptationBuffer[0].xw;
 
@@ -89,43 +98,27 @@ float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, FStereoVSOutput S
 	else if (DebugMode == VISUALIZE_LOCAL_EXPOSURE_MODE_THRESHOLDS)
 	{
 		OutValue = SceneColor.rgb;
+		const float Stripes = DiagonalStripesPattern(UV * Input_Extent, 32.0f);
 
 		if (BaseCentered > 0)
 		{
 			if (BaseCentered - LocalExposure_HighlightThreshold > 0)
 			{
-				OutValue = lerp(OutValue, float3(0,1,0), DiagonalStripesPattern(SvPosition.xy, 32.0f));
+				OutValue = lerp(OutValue, float3(0,1,0), Stripes);
 			}
 		}
 		else
 		{
 			if (BaseCentered + LocalExposure_ShadowThreshold < 0)
 			{
-				OutValue = lerp(OutValue, float3(1,0,0), DiagonalStripesPattern(SvPosition.xy, 32.0f));
+				OutValue = lerp(OutValue, float3(1,0,0), Stripes);
 			}
 		}
 	}
 #if !EXPOSURE_FUSION
 	else if (DebugMode == VISUALIZE_LOCAL_EXPOSURE_MODE_BASE_LUMINANCE)
 	{
-		float ContrastScale = BaseCentered > 0 ? LocalExposure_HighlightContrastScale : LocalExposure_ShadowContrastScale;
-
-		// Apply threshold
-		float ThresholdOffset;
-		{
-			if (BaseCentered > 0)
-			{
-				ThresholdOffset = BaseCentered - max(0.0f, BaseCentered - LocalExposure_HighlightThreshold);
-			}
-			else
-			{
-				ThresholdOffset = BaseCentered - min(0.0f, BaseCentered + LocalExposure_ShadowThreshold);
-			}
-
-			BaseCentered -= ThresholdOffset;
-		}
-
-		OutValue = exp2(MiddleGreyLumValue + ThresholdOffset + BaseCentered * ContrastScale);
+		OutValue = exp2(CalculateLogLocalExposureBase(BaseLogLum, MiddleGreyLumValue, LocalExposure_HighlightContrastScale, LocalExposure_ShadowContrastScale));
 	}
 	else if (DebugMode == VISUALIZE_LOCAL_EXPOSURE_MODE_DETAIL_LUMINANCE)
 	{

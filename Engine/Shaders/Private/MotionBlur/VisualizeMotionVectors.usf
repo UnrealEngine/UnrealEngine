@@ -77,8 +77,9 @@ void MainPS(
 
 		float2 UndistortedPrevScreenPos = UndistortedScreenPos - ScreenVelocity;
 		float2 DistortedPrevScreenPos = ApplyLensDistortionOnScreenPos(PrevDistortingDisplacementTexture, PrevDistortingDisplacementSampler, UndistortedPrevScreenPos);
-		float2 PrevColorTextureUV = ApplyScreenTransform(UndistortedPrevScreenPos, PrevScreenPosToPrevColor);
-		PrevColorTextureUV = clamp(PrevColorTextureUV, Color_UVViewportBilinearMin, Color_UVViewportBilinearMax);
+		// The previous scene color was distorted by the previous frame's lens distortion, and its viewport can differ from this frame's.
+		float2 PrevColorTextureUV = ApplyScreenTransform(DistortedPrevScreenPos, PrevScreenPosToPrevColor);
+		PrevColorTextureUV = clamp(PrevColorTextureUV, PrevColor_UVViewportBilinearMin, PrevColor_UVViewportBilinearMax);
 
 		float4 PrevColor = PrevColorTexture.SampleLevel(PrevColorSampler, PrevColorTextureUV, 0.0);
 

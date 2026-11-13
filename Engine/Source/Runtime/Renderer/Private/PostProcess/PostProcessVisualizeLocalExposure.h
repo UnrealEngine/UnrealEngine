@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "OverridePassSequence.h"
+#include "PostProcess/PostProcessEndpoints.h"
+#include "ScreenPass.h"
 
 class FEyeAdaptationParameters;
 class FLocalExposureParameters;
@@ -11,11 +12,9 @@ struct FExposureFusionData;
 
 struct FVisualizeLocalExposureInputs
 {
-	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
-	FScreenPassRenderTarget OverrideOutput;
-
 	FScreenPassTexture SceneColor;
-	FScreenPassTexture HDRSceneColor;
+	EDisplayColorEncoding SceneColorEncoding = EDisplayColorEncoding::OutputDevice;
+	FScreenPassTextureSlice HDRSceneColor;
 
 	FRDGBufferRef EyeAdaptationBuffer = nullptr;
 
@@ -25,7 +24,18 @@ struct FVisualizeLocalExposureInputs
 	FRDGTextureRef LumBilateralGridTexture = nullptr;
 	FRDGTextureRef BlurredLumTexture = nullptr;
 
-	FExposureFusionData* ExposureFusionData = nullptr;
+	/** Null with the bilateral grid method. */
+	const FExposureFusionData* ExposureFusionData = nullptr;
 };
 
-FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs);
+namespace UE::Renderer::LocalExposure
+{
+	/** Whether a request needs the local exposure passes, even if the view doesn't otherwise run them. */
+	bool IsVisualizationRequested(const FViewInfo& View);
+
+	/**
+	 * Answers the PostProcess.LocalExposure.* endpoints of the view's local exposure method. Fails the requests when the method's local
+	 * exposure passes didn't run.
+	 */
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs);
+}

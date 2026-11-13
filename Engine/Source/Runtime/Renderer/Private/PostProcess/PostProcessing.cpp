@@ -90,6 +90,7 @@
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
 #include "PostProcess/TemporalAA.h"
+#include "PostProcess/VisualizeColorGrading.h"
 #include "PostProcess/VisualizeMotionVectors.h"
 #include "PostProcess/VisualizeShadingModels.h"
 #include "RenderBroker.h"
@@ -360,6 +361,43 @@ static void RespondToSceneColorRequest(FRDGBuilder& GraphBuilder, const FViewInf
 	}
 }
 
+/**
+ * Whether endpoints are requested that read scene color right before the authoring overlay. Scene color mustn't be the view family's
+ * output then, which can be a back buffer that can't be sampled or copied from: the chain draws into its own texture and copies it out.
+ */
+static bool HasSceneColorEndpointRequests(const FViewInfo& View)
+{
+	return UE::Renderer::Requests::FBroker::Get(View).HasRequestForEndpointStartingWith(TEXT("PostProcess."));
+}
+
+/**
+ * Answers the endpoints that read scene color right before the authoring overlay. The local exposure and motion vectors endpoints also need
+ * intermediates of the chain; chains that don't provide them don't offer those endpoints. Then copies scene color into the view family's
+ * output when the scene color endpoints were the last pass, see HasSceneColorEndpointRequests.
+ */
+template<typename TPassSequence, typename EPassType>
+static void AddSceneColorEndpointsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, TPassSequence& PassSequence, EPassType Pass, FScreenPassTexture& SceneColor,
+	EDisplayColorEncoding SceneColorEncoding, const FVisualizeLocalExposureInputs* LocalExposureInputs = nullptr, const FVisualizeMotionVectorsInputs* MotionVectorsInputs = nullptr)
+{
+	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, SceneColorEncoding);
+	if (LocalExposureInputs)
+	{
+		UE::Renderer::LocalExposure::RespondToEndpointRequests(GraphBuilder, View, *LocalExposureInputs);
+	}
+	if (MotionVectorsInputs)
+	{
+		UE::Renderer::MotionVectors::RespondToEndpointRequests(GraphBuilder, View, *MotionVectorsInputs, SceneColorEncoding);
+	}
+	UE::Renderer::ColorScopes::RespondToEndpointRequests(GraphBuilder, View, SceneColor);
+
+	FScreenPassRenderTarget OverrideOutput;
+	if (PassSequence.IsEnabled(Pass) && PassSequence.AcceptOverrideIfLastPass(Pass, OverrideOutput))
+	{
+		AddDrawTexturePass(GraphBuilder, View, SceneColor, OverrideOutput);
+		SceneColor = OverrideOutput;
+	}
+}
+
 FDefaultTemporalUpscaler::FOutputs AddThirdPartyTemporalUpscalerPasses(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -585,10 +623,10 @@ void AddPostProcessingPasses(
 		VisualizePostProcessStack,
 		VisualizeSubstrate,
 		VisualizeLightGrid,
-		VisualizeSkyAtmosphere,
 		VisualizeLevelInstance,
 		VisualizeGBuffer,
 		ChannelMask,
+		SceneColorEndpoints,
 		AuthoringOverlay,
 		VisualizeVirtualTexture,
 		VisualizeShadingModels,
@@ -598,8 +636,6 @@ void AddPostProcessingPasses(
 		VisualizeMegaLightsOverview,
 		VisualizeLumenPTOverview,
 		VisualizeHDR,
-		VisualizeLocalExposure,
-		VisualizeMotionVectors,
 		VisualizeTemporalUpscaler,
 		HMDDistortion,
 		HighResolutionScreenshotMask,
@@ -646,10 +682,10 @@ void AddPostProcessingPasses(
 		TEXT("VisualizePostProcessStack"),
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
-		TEXT("VisualizeSkyAtmosphere"),
 		TEXT("VisualizeLevelInstance"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
+		TEXT("SceneColorEndpoints"),
 		TEXT("AuthoringOverlay"),
 		TEXT("VisualizeVirtualTexture"),
 		TEXT("VisualizeShadingModels"),
@@ -659,8 +695,6 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeLumenPTOverview"),
 		TEXT("VisualizeHDR"),
-		TEXT("VisualizeLocalExposure"),
-		TEXT("VisualizeMotionVectors"),
 		TEXT("VisualizeTemporalUpscaler"),
 		TEXT("HMDDistortion"),
 		TEXT("HighResolutionScreenshotMask"),
@@ -689,17 +723,16 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 
 #if WITH_EDITOR
-	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, GIsEditor && EngineShowFlags.EditingLevelInstance && EngineShowFlags.VisualizeLevelInstanceEditing && !bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::ChannelMask, View.Family->ChannelMaskParams.ColorChannelMask != EColorChannelMask::All || View.Family->ChannelMaskParams.bDrawAlphaBlendedCheckerboard);
 #else
-	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, false);
 	PassSequence.SetEnabled(EPass::VisualizeLevelInstance, false);
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
 #endif
 
 
 	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Deferred);
+	PassSequence.SetEnabled(EPass::SceneColorEndpoints, HasSceneColorEndpointRequests(View));
 	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
@@ -710,7 +743,6 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeLumenPTOverview, LumenPT::ShouldAddVisualizePostProcessingPass(View, ViewIndex, LumenPTFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
-	PassSequence.SetEnabled(EPass::VisualizeMotionVectors, EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
 	PassSequence.SetEnabled(EPass::HMDDistortion, EngineShowFlags.StereoRendering && EngineShowFlags.HMDDistortion);
 	PassSequence.SetEnabled(EPass::HighResolutionScreenshotMask, IsHighResolutionScreenshotMaskEnabled(View));
@@ -833,13 +865,17 @@ void AddPostProcessingPasses(
 			// Skip if not using histogram eye adaptation.
 			(bEyeAdaptationEnabled && AutoExposureMethod == EAutoExposureMethod::AEM_Histogram);
 
-		const bool bLocalExposureEnabled =
+		const bool bLocalExposureAppliedToScene =
 			EngineShowFlags.VisualizeLocalExposure ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
 			View.GetPostProcessRenderInputs().LocalExposureHighlightContrastCurve.IsSet() ||
 			View.GetPostProcessRenderInputs().LocalExposureShadowContrastCurve.IsSet() ||
 			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f);
+
+		// The local exposure endpoints only observe: when the scene doesn't use local exposure, it's computed for them but not applied, see
+		// bLocalExposureAppliedToScene.
+		const bool bLocalExposureEnabled = bLocalExposureAppliedToScene || UE::Renderer::LocalExposure::IsVisualizationRequested(View);
 
 		// Whether separate translucency is composed in TSR.
 		bool bComposeSeparateTranslucencyInTSR = PostDOFTranslucencyResources.IsValid() && TAAConfig == EMainTAAPassConfig::TSR;
@@ -858,7 +894,6 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, bTonemapEnabled && !PostProcessMaterialAfterTonemappingChain.IsEmpty() && !bVisualizeGBuffer && IsSDRReferredAfterTonemapMaterials(*View.Family));
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, bTonemapEnabled && IsSDRSceneInHDROutput(*View.Family));
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, bVisualizeDepthOfField);
-		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, EngineShowFlags.VisualizeLocalExposure);
 
 		static_assert(static_cast<int32>(EPass::MotionBlur) == 0);
 		constexpr int32 FirstAfterPass = static_cast<int32>(ISceneViewExtension::EPostProcessingPass::MotionBlur);
@@ -1511,7 +1546,7 @@ void AddPostProcessingPasses(
 				LocalExposureParameters,
 				SceneDownsampleChain.GetLastTexture(),
 				LastEyeAdaptationBuffer,
-				bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
+				bLocalExposureAppliedToScene && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
 		}
 		// Add histogram eye adaptation pass even if no histogram exists to support the manual clamping mode.
 		else if (bEyeAdaptationEnabled)
@@ -1521,7 +1556,7 @@ void AddPostProcessingPasses(
 				EyeAdaptationParameters,
 				LocalExposureParameters,
 				HistogramTexture,
-				bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
+				bLocalExposureAppliedToScene && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
 		}
 
 		if (bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion)
@@ -1535,8 +1570,13 @@ void AddPostProcessingPasses(
 				SceneColorSlice);
 		}
 
+		// What the scene uses of local exposure, see bLocalExposureEnabled.
+		FRDGTextureRef SceneLocalExposureBilateralGridTexture = bLocalExposureAppliedToScene ? LocalExposureBilateralGridTexture : nullptr;
+		FRDGTextureRef SceneLocalExposureBlurredLogLumTexture = bLocalExposureAppliedToScene ? LocalExposureBlurredLogLumTexture : BlackDummy.Texture;
+		const FScreenPassTexture SceneExposureFusion = bLocalExposureAppliedToScene ? ExposureFusionData.Result : FScreenPassTexture();
+
 		const bool bLocalExposureBlurredLogLuminanceInBloomAlpha = AllowLocalExposureLogLuminanceInBloomAlpha()
-			&& bLocalExposureEnabled
+			&& bLocalExposureAppliedToScene
 			&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
 			&& bBloomEnabled
 			&& !bFFTBloomEnabled;
@@ -1585,8 +1625,8 @@ void AddPostProcessingPasses(
 					EyeAdaptationParameters,
 					EyeAdaptationBuffer,
 					LocalExposureParameters,
-					CVarBloomApplyLocalExposure.GetValueOnRenderThread() ? LocalExposureBilateralGridTexture : nullptr,
-					LocalExposureBlurredLogLumTexture);
+					CVarBloomApplyLocalExposure.GetValueOnRenderThread() ? SceneLocalExposureBilateralGridTexture : nullptr,
+					SceneLocalExposureBlurredLogLumTexture);
 
 				Bloom = Outputs.BloomTexture;
 				SceneColorApplyParameters = Outputs.SceneColorApplyParameters;
@@ -1596,7 +1636,7 @@ void AddPostProcessingPasses(
 				const bool bApplyLocalExposureToBloom = 
 					CVarBloomApplyLocalExposure.GetValueOnRenderThread()
 					&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
-					&& LocalExposureBilateralGridTexture != nullptr;
+					&& SceneLocalExposureBilateralGridTexture != nullptr;
 
 				const bool bBloomSetupRequiredEnabled = View.FinalPostProcessSettings.BloomThreshold > -1.0f || bApplyLocalExposureToBloom;
 
@@ -1622,8 +1662,8 @@ void AddPostProcessingPasses(
 						if (bApplyLocalExposureToBloom)
 						{
 							SetupPassInputs.LocalExposureParameters = &LocalExposureParameters;
-							SetupPassInputs.LocalExposureTexture = LocalExposureBilateralGridTexture;
-							SetupPassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
+							SetupPassInputs.LocalExposureTexture = SceneLocalExposureBilateralGridTexture;
+							SetupPassInputs.BlurredLogLuminanceTexture = SceneLocalExposureBlurredLogLumTexture;
 						}
 
 						DownsampleInput = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, AddBloomSetupPass(GraphBuilder, View, SetupPassInputs));
@@ -1635,7 +1675,7 @@ void AddPostProcessingPasses(
 					LensFlareSceneDownsampleChain = &BloomDownsampleChain;
 				}
 
-				Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain, bLocalExposureBlurredLogLuminanceInBloomAlpha ? LocalExposureBlurredLogLumTexture : nullptr);
+				Bloom = AddGaussianBloomPasses(GraphBuilder, View, LensFlareSceneDownsampleChain, bLocalExposureBlurredLogLuminanceInBloomAlpha ? SceneLocalExposureBlurredLogLumTexture : nullptr);
 			}
 
 			if (bLensFlareEnabled)
@@ -1701,9 +1741,9 @@ void AddPostProcessingPasses(
 				PassInputs.SceneColor = SceneColorSlice;
 				PassInputs.Bloom = Bloom;
 				PassInputs.SceneColorApplyParamaters = SceneColorApplyParameters;
-				PassInputs.LocalExposureBilateralGridTexture = LocalExposureBilateralGridTexture;
-				PassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
-				PassInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ExposureFusionData.Result);
+				PassInputs.LocalExposureBilateralGridTexture = SceneLocalExposureBilateralGridTexture;
+				PassInputs.BlurredLogLuminanceTexture = SceneLocalExposureBlurredLogLumTexture;
+				PassInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneExposureFusion);
 				PassInputs.LocalExposureParameters = &LocalExposureParameters;
 				PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 				PassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
@@ -1845,7 +1885,6 @@ void AddPostProcessingPasses(
 		PassSequence.SetEnabled(EPass::AfterTonemapMaterialsToHDR, false);
 		PassSequence.SetEnabled(EPass::SDRSceneToHDR, false);
 		PassSequence.SetEnabled(EPass::VisualizeDepthOfField, false);
-		PassSequence.SetEnabled(EPass::VisualizeLocalExposure, false);
 		PassSequence.Finalize();
 
 		{
@@ -1981,23 +2020,6 @@ void AddPostProcessingPasses(
 	}
 
 #if WITH_EDITOR
-	if (PassSequence.IsEnabled(EPass::VisualizeSkyAtmosphere))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyAtmosphere, OverrideOutput);
-
-		FScreenPassTexture DebugColorOutput = AddSkyAtmosphereDebugPasses(GraphBuilder, Scene, *View.Family, View, SceneColor);
-		if (OverrideOutput.IsValid())
-		{
-			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
-			SceneColor = OverrideOutput;
-		}
-		else
-		{
-			SceneColor = DebugColorOutput;
-		}
-	}
-
 	if (PassSequence.IsEnabled(EPass::VisualizeLevelInstance))
 	{
 		FVisualizeLevelInstanceInputs PassInputs;
@@ -2041,7 +2063,33 @@ void AddPostProcessingPasses(
 		? EDisplayColorEncoding::OutputDevice
 		: EDisplayColorEncoding::DisplayGamma;
 	UE::Renderer::ViewModes::SetPostProcessingOutput(View, SceneColorEncoding, PassSequence.IsEnabled(EPass::SecondaryUpscale));
-	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, SceneColorEncoding);
+	{
+		FVisualizeLocalExposureInputs LocalExposureInputs;
+		LocalExposureInputs.SceneColor = SceneColor;
+		LocalExposureInputs.SceneColorEncoding = SceneColorEncoding;
+		LocalExposureInputs.HDRSceneColor = SceneColorBeforeTonemapSlice;
+		LocalExposureInputs.LumBilateralGridTexture = LocalExposureBilateralGridTexture;
+		LocalExposureInputs.BlurredLumTexture = LocalExposureBlurredLogLumTexture;
+		LocalExposureInputs.ExposureFusionData = ExposureFusionData.Result.IsValid() ? &ExposureFusionData : nullptr;
+		LocalExposureInputs.LocalExposureParameters = &LocalExposureParameters;
+		LocalExposureInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
+		LocalExposureInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
+
+		FVisualizeMotionVectorsInputs MotionVectorsInputs;
+		MotionVectorsInputs.SceneColor = SceneColor;
+		MotionVectorsInputs.SceneDepth = SceneDepth;
+		// Velocity falls back to a black texture when this render didn't produce it, which the endpoint reports as unavailable instead.
+		if (HasBeenProduced(View.GetSceneTextures().Velocity))
+		{
+			MotionVectorsInputs.SceneVelocity = Velocity;
+		}
+		if (bApplyLensDistortionInTSR)
+		{
+			MotionVectorsInputs.LensDistortionLUT = View.LensDistortionLUT;
+		}
+
+		AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding, &LocalExposureInputs, &MotionVectorsInputs);
+	}
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
@@ -2159,37 +2207,6 @@ void AddPostProcessingPasses(
 		PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 
 		SceneColor = AddVisualizeHDRPass(GraphBuilder, View, PassInputs);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeLocalExposure))
-	{
-		FVisualizeLocalExposureInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLocalExposure, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.HDRSceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
-		PassInputs.LumBilateralGridTexture = LocalExposureBilateralGridTexture;
-		PassInputs.BlurredLumTexture = LocalExposureBlurredLogLumTexture;
-		PassInputs.ExposureFusionData = View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion ? &ExposureFusionData : nullptr;
-		PassInputs.LocalExposureParameters = &LocalExposureParameters;
-		PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
-		PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
-
-		SceneColor = AddVisualizeLocalExposurePass(GraphBuilder, View, PassInputs);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeMotionVectors))
-	{
-		FVisualizeMotionVectorsInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMotionVectors, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.SceneVelocity = Velocity;
-		if (bApplyLensDistortionInTSR)
-		{
-			PassInputs.LensDistortionLUT = View.LensDistortionLUT;
-		}
-
-		SceneColor = AddVisualizeMotionVectorsPass(GraphBuilder, View, PassInputs, EVisualizeMotionVectors::ReprojectionAlignment);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeTemporalUpscaler))
@@ -2372,6 +2389,7 @@ void AddDebugViewPostProcessingPasses(
 	{
 		Visualize,
 		TonemapAfter,
+		SceneColorEndpoints,
 		AuthoringOverlay,
 		PrimaryUpscale,
 		SecondaryUpscale,
@@ -2382,6 +2400,7 @@ void AddDebugViewPostProcessingPasses(
 	{
 		TEXT("Visualize"),
 		TEXT("TonemapAfter"),
+		TEXT("SceneColorEndpoints"),
 		TEXT("AuthoringOverlay"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale")
@@ -2393,6 +2412,7 @@ void AddDebugViewPostProcessingPasses(
 	PassSequence.SetNames(PassNames, UE_ARRAY_COUNT(PassNames));
 	PassSequence.SetEnabled(EPass::Visualize, true);
 	PassSequence.SetEnabled(EPass::TonemapAfter, bTonemapAfter);
+	PassSequence.SetEnabled(EPass::SceneColorEndpoints, HasSceneColorEndpointRequests(View));
 
 
 	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Deferred);
@@ -2613,7 +2633,7 @@ void AddDebugViewPostProcessingPasses(
 
 	// Debug view modes only use the gamma-only tonemapper, if any.
 	UE::Renderer::ViewModes::SetPostProcessingOutput(View, EDisplayColorEncoding::DisplayGamma, PassSequence.IsEnabled(EPass::SecondaryUpscale));
-	RespondToSceneColorRequest(GraphBuilder, View, SceneColor, EDisplayColorEncoding::DisplayGamma);
+	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, EDisplayColorEncoding::DisplayGamma);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))
@@ -2829,6 +2849,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		HighResolutionScreenshotMask,
 		VisualizeGBuffer,
 		ChannelMask,
+		SceneColorEndpoints,
 		AuthoringOverlay,
 		PrimaryUpscale,
 		SecondaryUpscale,
@@ -2877,6 +2898,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("HighResolutionScreenshotMask"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("ChannelMask"),
+		TEXT("SceneColorEndpoints"),
 		TEXT("AuthoringOverlay"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale"),
@@ -2937,6 +2959,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	PassSequence.SetEnabled(EPass::ChannelMask, false);
 #endif
 
+	PassSequence.SetEnabled(EPass::SceneColorEndpoints, HasSceneColorEndpointRequests(View));
 	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Mobile);
 	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
 	PassSequence.SetEnabled(EPass::PrimaryUpscale, bShouldPrimaryUpscale);
@@ -3812,6 +3835,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			: EDisplayColorEncoding::DisplayGamma;
 	}
 	UE::Renderer::ViewModes::SetPostProcessingOutput(View, SceneColorEncoding, PassSequence.IsEnabled(EPass::SecondaryUpscale));
+	AddSceneColorEndpointsPass(GraphBuilder, View, PassSequence, EPass::SceneColorEndpoints, SceneColor, SceneColorEncoding);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if (PassSequence.IsEnabled(EPass::AuthoringOverlay))

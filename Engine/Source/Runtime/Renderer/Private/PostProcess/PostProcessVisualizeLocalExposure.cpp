@@ -3,26 +3,11 @@
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/PostProcessLocalExposure.h"
-#include "PostProcess/PostProcessVisualizeBuffer.h"
-#include "UnrealEngine.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RenderBroker.h"
 #include "SceneRendering.h"
-
-TAutoConsoleVariable<int> CVarLocalExposureVisualizationMode(
-	TEXT("r.LocalExposure.VisualizationMode"),
-	0,
-	TEXT("When enabling Show->Visualize->Local Exposure is enabled, this cvar controls which mode to use.\n")
-	TEXT("    0: Overview\n")
-	TEXT("    1: Local Exposure\n")
-	TEXT("    2: Thresholds\n")
-	TEXT("    3: Base Luminance\n")
-	TEXT("    4: Detail Luminance\n")
-	TEXT("    5: Valid Bilateral Grid Lookup\n")
-	TEXT("    6: Fusion - Base Exposure\n")
-	TEXT("    7: Fusion - Shadows Exposure\n")
-	TEXT("    8: Fusion - Highlights Exposure\n")
-	TEXT("    9: Fusion - Weights\n"),
-	ECVF_RenderThreadSafe);
+#include "Visualization/LocalExposureVisualization.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
 
 class FVisualizeLocalExposurePS : public FGlobalShader
 {
@@ -36,6 +21,9 @@ public:
 		SHADER_PARAMETER_STRUCT(FLocalExposureParameters, LocalExposure)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
+		SHADER_PARAMETER(FVector2f, InputUVClampMin)
+		SHADER_PARAMETER(FVector2f, InputUVClampMax)
+		SHADER_PARAMETER(FVector2f, InputToOutputScale)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HDRSceneColorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
@@ -74,83 +62,150 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FVisualizeLocalExposurePS, "/Engine/Private/PostProcessVisualizeLocalExposure.usf", "MainPS", SF_Pixel);
 
-FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs)
+#if UE_WITH_RENDER_VISUALIZATION
+
+namespace UE::Renderer::LocalExposure
 {
-	check(Inputs.SceneColor.IsValid());
-	check(Inputs.HDRSceneColor.IsValid());
-	check(Inputs.EyeAdaptationBuffer);
-	check(Inputs.EyeAdaptationParameters);
-
-	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeLocalExposure");
-
-	enum class EVisualizeId : int32
+	namespace
 	{
-		Overview = 0,
-		LocalExposure = 1,
-		Thresholds = 2,
-		BaseLuminance = 3,
-		DetailLuminance = 4,
-		ValidLookup = 5,
-		FusionBase = 6,
-		FusionShadows = 7,
-		FusionHighlights = 8,
-		FusionWeights = 9,
-		MAX,
-	};
-
-	static const TCHAR* kVisualizationName[] = {
-		TEXT(""),
-		TEXT("LocalExposure"),
-		TEXT("Thresholds"),
-		TEXT("BaseLuminance"),
-		TEXT("DetailLuminance"),
-		TEXT("ValidLookup"),
-		TEXT("FusionBase"),
-		TEXT("FusionShadows"),
-		TEXT("FusionHighlights"),
-		TEXT("FusionWeights"),
-	};
-	static_assert(UE_ARRAY_COUNT(kVisualizationName) == int32(EVisualizeId::MAX), "kVisualizationName doesn't match EVisualizeId");
-
-	const EVisualizeId Visualization = EVisualizeId(FMath::Clamp(CVarLocalExposureVisualizationMode.GetValueOnRenderThread(), 0, int32(EVisualizeId::MAX) - 1));
-
-	const bool bIsOverviewVisualize = Visualization == EVisualizeId::Overview;
-
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-
-	if (!Output.IsValid())
-	{
-		Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Inputs.SceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeLocalExposure"));
-	}
-
-	auto Visualize = [&](EVisualizeId VisualizeId, FString Label, FScreenPassRenderTarget OverrideOutput = FScreenPassRenderTarget())
+		/** VISUALIZE_LOCAL_EXPOSURE_MODE_* in PostProcessVisualizeLocalExposure.usf. */
+		enum class EVisualizeMode : uint32
 		{
-			FScreenPassRenderTarget TmpOutput = OverrideOutput;
+			Exposure = 1,
+			Thresholds = 2,
+			BaseLuminance = 3,
+			DetailLuminance = 4,
+			GridValidity = 5,
+			FusionBase = 6,
+			FusionShadows = 7,
+			FusionHighlights = 8,
+			FusionWeights = 9,
+		};
 
-			if (!TmpOutput.IsValid())
+		enum class EMethod : uint8
+		{
+			Any,
+			BilateralGrid,
+			Fusion,
+		};
+
+		struct FModeEndpoint
+		{
+			const FLazyName& Name;
+			EVisualizeMode Mode;
+			EMethod Method;
+			/** The encoding of the output; unset for modes drawn over scene color, which are in its encoding. */
+			TOptional<EDisplayColorEncoding> Encoding;
+			FText Description;
+		};
+
+		TConstArrayView<FModeEndpoint> GetModeEndpoints()
+		{
+			static const FModeEndpoint ModeEndpoints[] =
 			{
-				FIntPoint TmpOutputExtent = FIntPoint::DivideAndRoundUp(Inputs.SceneColor.ViewRect.Size(), 4);
-				FIntRect TmpOutputViewRect = FIntRect(FIntPoint(0, 0), TmpOutputExtent);
+				{ ExposureEndpoint, EVisualizeMode::Exposure, EMethod::Any, EDisplayColorEncoding::DisplayGamma, INVTEXT(
+					"The view's local exposure scale, log2 / 2 in green where it darkens and in red where it brightens, at the resolution of the\n"
+					"post processing chain's scene color.\n"
+					"Color: the format of scene color, display gamma; alpha is 1.\n"
+					"Data: the encoding, and the highlight and shadow contrast scales in effect: the view's settings times their contrast curves.") },
+				{ ThresholdsEndpoint, EVisualizeMode::Thresholds, EMethod::Any, {}, INVTEXT(
+					"The post processing chain's scene color after the tonemapper, at its resolution, striped green where the local exposure's base\n"
+					"luminance is above the highlight threshold, and red where it's below the shadow threshold. The stripes are diagonal and repeat\n"
+					"every 32 output pixels horizontally, whatever the request's scale.\n"
+					"Color: the format of scene color, display-referred, in the encoding reported in the data; alpha is 1.\n"
+					"Data: the encoding, and the highlight and shadow thresholds of the view's local exposure settings.") },
+				{ BaseLuminanceEndpoint, EVisualizeMode::BaseLuminance, EMethod::BilateralGrid, EDisplayColorEncoding::Linear, INVTEXT(
+					"Only with the bilateral grid local exposure method: the exposed base luminance after the thresholds and contrast scales are\n"
+					"applied, middle grey at 0.18 times the middle grey exposure compensation, at the resolution of the post processing chain's\n"
+					"scene color. Not tonemapped.\n"
+					"Color: PF_FloatRGBA, linear, the luminance in RGB; alpha is 1.\n"
+					"Data: the encoding, Linear.") },
+				{ DetailLuminanceEndpoint, EVisualizeMode::DetailLuminance, EMethod::BilateralGrid, EDisplayColorEncoding::Linear, INVTEXT(
+					"Only with the bilateral grid local exposure method: the detail luminance after the detail strength is applied, as the factor\n"
+					"over the base luminance (1 is no detail), at the resolution of the post processing chain's scene color. Not tonemapped.\n"
+					"Color: PF_FloatRGBA, linear, the factor in RGB; alpha is 1.\n"
+					"Data: the encoding, Linear.") },
+				{ GridValidityEndpoint, EVisualizeMode::GridValidity, EMethod::BilateralGrid, {}, INVTEXT(
+					"Only with the bilateral grid local exposure method: the post processing chain's scene color after the tonemapper, at its\n"
+					"resolution, tinted green where the bilateral grid has data for the pixel's luminance, and red where it hasn't.\n"
+					"Color: the format of scene color, display-referred, in the encoding reported in the data; alpha is 1.\n"
+					"Data: the encoding.") },
+				{ FusionBaseEndpoint, EVisualizeMode::FusionBase, EMethod::Fusion, EDisplayColorEncoding::DisplayGamma, INVTEXT(
+					"Only with the exposure fusion local exposure method: the base exposure's luminance through the exposure fusion tonemap curve,\n"
+					"at the resolution of the post processing chain's scene color.\n"
+					"Color: the format of scene color, display gamma, the luminance in RGB; alpha is 1.\n"
+					"Data: the encoding.") },
+				{ FusionShadowsEndpoint, EVisualizeMode::FusionShadows, EMethod::Fusion, EDisplayColorEncoding::DisplayGamma, INVTEXT(
+					"Only with the exposure fusion local exposure method: the shadows exposure's luminance through the exposure fusion tonemap\n"
+					"curve, at the resolution of the post processing chain's scene color.\n"
+					"Color: the format of scene color, display gamma, the luminance in RGB; alpha is 1.\n"
+					"Data: the encoding.") },
+				{ FusionHighlightsEndpoint, EVisualizeMode::FusionHighlights, EMethod::Fusion, EDisplayColorEncoding::DisplayGamma, INVTEXT(
+					"Only with the exposure fusion local exposure method: the highlights exposure's luminance through the exposure fusion tonemap\n"
+					"curve, at the resolution of the post processing chain's scene color.\n"
+					"Color: the format of scene color, display gamma, the luminance in RGB; alpha is 1.\n"
+					"Data: the encoding.") },
+				{ FusionWeightsEndpoint, EVisualizeMode::FusionWeights, EMethod::Fusion, EDisplayColorEncoding::DisplayGamma, INVTEXT(
+					"Only with the exposure fusion local exposure method: the blend weights of the shadows (red), highlights (green) and base (blue)\n"
+					"exposures, 0 to 1, at the resolution of the post processing chain's scene color.\n"
+					"Color: the format of scene color, display gamma; alpha is 1.\n"
+					"Data: the encoding.") },
+			};
+			return ModeEndpoints;
+		}
 
-				FRDGTextureDesc TmpOutputDesc = Inputs.SceneColor.Texture->Desc;
-				TmpOutputDesc.Extent = TmpOutputExtent;
-				TmpOutputDesc.Flags |= TexCreate_UAV | TexCreate_RenderTargetable;
-				TmpOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(TmpOutputDesc, TEXT("VisualizeLumenScene")), TmpOutputViewRect, ERenderTargetLoadAction::ENoAction);
+		FInstancedStruct MakeResponseData(const FModeEndpoint& Endpoint, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs)
+		{
+			const EDisplayColorEncoding Encoding = Endpoint.Encoding.Get(Inputs.SceneColorEncoding);
+			if (Endpoint.Mode == EVisualizeMode::Exposure)
+			{
+				FLocalExposureExposureResponseData Data;
+				Data.Encoding = Encoding;
+				Data.HighlightContrastScale = Inputs.LocalExposureParameters->HighlightContrastScale;
+				Data.ShadowContrastScale = Inputs.LocalExposureParameters->ShadowContrastScale;
+				if (View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion)
+				{
+					// Undo GetLocalExposureParameters' conversion to exposure fusion factors: highlights 2^-Lerp(6, 0, Scale), shadows 2^Lerp(6, 0, Scale).
+					Data.HighlightContrastScale = 1.0f + FMath::Log2(Data.HighlightContrastScale) / 6.0f;
+					Data.ShadowContrastScale = 1.0f - FMath::Log2(Data.ShadowContrastScale) / 6.0f;
+				}
+				return FInstancedStruct::Make(Data);
 			}
+			if (Endpoint.Mode == EVisualizeMode::Thresholds)
+			{
+				FLocalExposureThresholdsResponseData Data;
+				Data.Encoding = Encoding;
+				Data.HighlightThreshold = Inputs.LocalExposureParameters->HighlightThreshold;
+				Data.ShadowThreshold = Inputs.LocalExposureParameters->ShadowThreshold;
+				return FInstancedStruct::Make(Data);
+			}
+			FLocalExposureVisualizationResponseData Data;
+			Data.Encoding = Encoding;
+			return FInstancedStruct::Make(Data);
+		}
 
+		/** Draws the region of the view that Mapping maps into its output, at the output's resolution. */
+		void AddVisualizePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs, FRDGTextureRef HDRSceneColor, const FModeEndpoint& Endpoint,
+			const Requests::FOutputTextureMapping& Mapping)
+		{
+			const FScreenPassRenderTarget& Output = Mapping.Output;
 			const FScreenPassTextureViewport InputViewport(Inputs.SceneColor);
-			const FScreenPassTextureViewport OutputViewport(TmpOutput);
+			const FScreenPassTextureViewport OutputViewport(Output);
 
 			const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-			auto PassParameters = GraphBuilder.AllocParameters<FVisualizeLocalExposurePS::FParameters>();
-			PassParameters->RenderTargets[0] = TmpOutput.GetRenderTargetBinding();
+			FVisualizeLocalExposurePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeLocalExposurePS::FParameters>();
+			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->EyeAdaptation = *Inputs.EyeAdaptationParameters;
 			PassParameters->LocalExposure = *Inputs.LocalExposureParameters;
 			PassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
 			PassParameters->Output = GetScreenPassTextureViewportParameters(OutputViewport);
-			PassParameters->HDRSceneColorTexture = Inputs.HDRSceneColor.Texture;
+			const FScreenPassTextureViewportParameters DrawnInput = GetScreenPassTextureViewportParameters(Mapping.Input);
+			PassParameters->InputUVClampMin = DrawnInput.UVViewportBilinearMin;
+			PassParameters->InputUVClampMax = DrawnInput.UVViewportBilinearMax;
+			PassParameters->InputToOutputScale = FVector2f(OutputViewport.Rect.Size()) / FVector2f(Mapping.Input.Rect.Size());
+			PassParameters->HDRSceneColorTexture = HDRSceneColor;
 			PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(Inputs.EyeAdaptationBuffer);
 			PassParameters->LumBilateralGrid = Inputs.LumBilateralGridTexture;
@@ -173,60 +228,104 @@ FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, cons
 			PassParameters->FilmWhiteClip = Settings.FilmWhiteClip;
 
 			PassParameters->BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-			PassParameters->DebugMode = uint32(VisualizeId);
+			PassParameters->DebugMode = uint32(Endpoint.Mode);
 
 			FVisualizeLocalExposurePS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVisualizeLocalExposurePS::FExposureFusion>(Inputs.ExposureFusionData != nullptr);
-			auto PixelShader = View.ShaderMap->GetShader<FVisualizeLocalExposurePS>(PermutationVector);
+			TShaderRef<FVisualizeLocalExposurePS> PixelShader = View.ShaderMap->GetShader<FVisualizeLocalExposurePS>(PermutationVector);
 
-			FRDGEventName PassName = RDG_EVENT_NAME("LocalExposure Visualize(%s) %dx%d", kVisualizationName[int32(VisualizeId)], OutputViewport.Rect.Width(), OutputViewport.Rect.Height());
-			AddDrawScreenPass(GraphBuilder, MoveTemp(PassName), View, OutputViewport, InputViewport, PixelShader, PassParameters);
-
-			FVisualizeBufferTile Tile;
-			Tile.Input = TmpOutput;
-			Tile.Label = Label;
-			return Tile;
-		};
-
-	if (bIsOverviewVisualize)
-	{
-		TArray<FVisualizeBufferTile> Tiles;
-		Tiles.SetNum(16);
-		if (Visualization == EVisualizeId::Overview)
-		{
-			Tiles[4 * 0 + 0] = Visualize(EVisualizeId::LocalExposure, FString::Printf(TEXT("Local Exposure (H=%.2f / S=%.2f)"), Inputs.LocalExposureParameters->HighlightContrastScale, Inputs.LocalExposureParameters->ShadowContrastScale));
-			Tiles[4 * 0 + 3] = Visualize(EVisualizeId::Thresholds, FString::Printf(TEXT("Thresholds (H=%.2f / S=%.2f)"), Inputs.LocalExposureParameters->HighlightThreshold, Inputs.LocalExposureParameters->ShadowThreshold));
-
-			if (Inputs.ExposureFusionData != nullptr)
-			{
-				Tiles[4 * 3 + 0] = Visualize(EVisualizeId::FusionShadows, TEXT("Shadows"));
-				Tiles[4 * 3 + 1] = Visualize(EVisualizeId::FusionBase, TEXT("Base"));
-				Tiles[4 * 3 + 2] = Visualize(EVisualizeId::FusionHighlights, TEXT("Highlights"));
-				Tiles[4 * 3 + 3] = Visualize(EVisualizeId::FusionWeights, TEXT("Weights"));
-			}
-			else
-			{
-				Tiles[4 * 3 + 0] = Visualize(EVisualizeId::BaseLuminance, TEXT("Base Luminance"));
-				Tiles[4 * 3 + 1] = Visualize(EVisualizeId::DetailLuminance, TEXT("Detail Luminance"));
-			}
-		}
-		else
-		{
-			unimplemented();
-		}
-
-		{
-			FVisualizeBufferInputs VisualizeBufferInputs;
-			VisualizeBufferInputs.OverrideOutput = Output;
-			VisualizeBufferInputs.SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Inputs.SceneColor));
-			VisualizeBufferInputs.Tiles = Tiles;
-			AddVisualizeBufferPass(GraphBuilder, View, VisualizeBufferInputs);
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("%s %dx%d", *Endpoint.Name.Resolve().ToString(), OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
+				View, OutputViewport, Mapping.Input, PixelShader, PassParameters);
 		}
 	}
-	else
+
+	bool IsVisualizationRequested(const FViewInfo& View)
 	{
-		Visualize(Visualization, TEXT(""), Output);
+		return Requests::FBroker::Get(View).HasRequestForEndpointStartingWith(TEXT("PostProcess.LocalExposure."));
 	}
 
-	return MoveTemp(Output);
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs)
+	{
+		using namespace UE::Renderer::Requests;
+
+		// The view's method setting decides what's offered, rather than the passes that ran, so requests for the method's endpoints get a
+		// reason when local exposure didn't run.
+		const bool bFusion = View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion;
+		const bool bAvailable = Inputs.HDRSceneColor.IsValid() && (bFusion ? Inputs.ExposureFusionData != nullptr : Inputs.LumBilateralGridTexture != nullptr);
+
+		FBroker& Broker = FBroker::Get(View);
+		FScreenPassTexture HDRSceneColor;
+		for (const FModeEndpoint& Endpoint : GetModeEndpoints())
+		{
+			if (Endpoint.Method != EMethod::Any && (Endpoint.Method == EMethod::Fusion) != bFusion)
+			{
+				continue;
+			}
+
+			const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+				.EndpointName = Endpoint.Name,
+				.PrimaryOutput = VisualizationEndpointOutput,
+				.Description = Endpoint.Description });
+			if (Requests.IsEmpty())
+			{
+				continue;
+			}
+
+			if (!bAvailable)
+			{
+				for (const FRequest* Request : Requests)
+				{
+					Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("LocalExposure", "Unavailable", "The view's post processing doesn't run local exposure."));
+				}
+				continue;
+			}
+
+			if (!HDRSceneColor.IsValid())
+			{
+				HDRSceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, Inputs.HDRSceneColor);
+			}
+
+			// Drawn per request straight into its region and scale, e.g. overview tiles at a fraction of the view's resolution.
+			FRDGTextureDesc OutputDesc = Inputs.SceneColor.Texture->Desc;
+			OutputDesc.Reset();
+			OutputDesc.Flags |= TexCreate_ShaderResource;
+			if (Endpoint.Encoding == EDisplayColorEncoding::Linear)
+			{
+				// Linear luminance exceeds 1.
+				OutputDesc.Format = PF_FloatRGBA;
+				OutputDesc.Flags &= ~TexCreate_SRGB;
+			}
+			const FInstancedStruct Data = MakeResponseData(Endpoint, View, Inputs);
+			for (const FRequest* Request : Requests)
+			{
+				FOutputTextureMapping Mapping;
+				if (!Broker.MapOutputTexture(GraphBuilder, *Request, VisualizationEndpointOutput, FScreenPassTextureViewport(Inputs.SceneColor), OutputDesc, Mapping))
+				{
+					continue;
+				}
+				AddVisualizePass(GraphBuilder, View, Inputs, HDRSceneColor.Texture, Endpoint, Mapping);
+
+				FResponseBuilder Response;
+				Response.Textures.Add({ .Name = VisualizationEndpointOutput, .Texture = Mapping.Output, .Flags = EResourceExportFlags::TransformApplied });
+				Response.Data = Data;
+				Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+			}
+		}
+	}
 }
+
+#else // UE_WITH_RENDER_VISUALIZATION
+
+namespace UE::Renderer::LocalExposure
+{
+	bool IsVisualizationRequested(const FViewInfo& View)
+	{
+		return false;
+	}
+
+	void RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs)
+	{
+	}
+}
+
+#endif // UE_WITH_RENDER_VISUALIZATION

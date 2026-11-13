@@ -222,7 +222,6 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(GBufferC, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(HZB, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(NaniteHZB, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(DistortingDisplacementTexture, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(CompressedOpaqueDepth, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(CompressedOpaqueShadingModel, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(ScreenSpaceRayTracingInput, bLogSizes) +
@@ -247,7 +246,10 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		ReflectedSkyLightHistory.GetGPUSizeBytes(bLogSizes) +
 		PolychromaticPenumbraHarmonicsHistory.GetGPUSizeBytes(bLogSizes) +
 		GetRenderTargetGPUSizeBytes(MobileBloomSetup_EyeAdaptation, bLogSizes) +
-		GetRenderTargetGPUSizeBytes(VisualizeMotionVectors, bLogSizes);
+		GetRenderTargetGPUSizeBytes(MotionVectorsEndpointHistory.SceneColor, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(MotionVectorsEndpointHistory.DistortingDisplacementTexture, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(TemporalUpscalerVisualizationHistory.SceneColor, bLogSizes) +
+		GetRenderTargetGPUSizeBytes(TemporalUpscalerVisualizationHistory.DistortingDisplacementTexture, bLogSizes);
 
 	for (const TPair<FLightComponentId, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)
 	{
@@ -897,7 +899,8 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferA);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferB);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferC);
-	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.DistortingDisplacementTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.MotionVectorsEndpointHistory.DistortingDisplacementTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.TemporalUpscalerVisualizationHistory.DistortingDisplacementTexture);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.CompressedOpaqueDepth);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.CompressedOpaqueShadingModel);
 	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.ScreenSpaceRayTracingInput);

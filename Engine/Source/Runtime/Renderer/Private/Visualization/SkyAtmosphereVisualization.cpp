@@ -1,0 +1,217 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SkyAtmosphereVisualization.h"
+#include "RenderTargetViewModeCompositor.h"
+
+#if UE_WITH_RENDER_VISUALIZATION
+
+#include "CanvasTypes.h"
+#include "PostProcess/DisplayComposite.h"
+#include "RenderGraphBuilder.h"
+#include "SceneRendering.h"
+#include "UnrealEngine.h"
+
+namespace UE::Renderer::SkyAtmosphere::ViewModes
+{
+	using namespace UE::Renderer::ViewModes;
+
+	namespace
+	{
+		/** Where the charts go in the view, in pixels relative to the view rect. */
+		struct FChartLayout
+		{
+			static constexpr float Margin = 2.0f;
+			static constexpr float SunElevationLeft = 70.0f;
+
+			FIntRect Hemisphere;
+			FIntRect SunElevation;
+			FIntRect Extinction;
+			FIntRect ExtinctionGround;
+
+			FChartLayout(FIntPoint ViewSize, FIntPoint SunElevationSize)
+			{
+				const float Width = float(ViewSize.X);
+				const float Height = float(ViewSize.Y);
+
+				// The sun previews keep their size along the bottom, shrunk to fit narrow views.
+				const float SunElevationScale = FMath::Min(1.0f, (Width - SunElevationLeft - Margin) / FMath::Max(float(SunElevationSize.X), 1.0f));
+				const FVector2f SunElevationExtent = FVector2f(SunElevationSize) * FMath::Max(SunElevationScale, 0.0f);
+				SunElevation = ToRect(FVector2f(SunElevationLeft, Height - Margin - SunElevationExtent.Y), SunElevationExtent);
+
+				// The hemisphere above the unshrunk previews, in the bottom left; the extinction graph on the right, from 10% to 80% of the
+				// height, with its ground band below at a fixed height, starting at the ground level label.
+				const float HemisphereSize = Width * 0.25f;
+				Hemisphere = ToRect(FVector2f(Margin, Height - HemisphereSize - SunElevationSize.Y - 2.0f * Margin), FVector2f(HemisphereSize));
+				Extinction = ToRect(FVector2f(Width * 0.8f - Margin, Height * 0.1f), FVector2f(Width * 0.2f, Height * 0.7f));
+				ExtinctionGround = ToRect(FVector2f(Width * 0.8f - Margin, Height * 0.8f), FVector2f(Width * 0.2f, float(ExtinctionChartGroundHeight)));
+			}
+
+		private:
+			static FIntRect ToRect(FVector2f Min, FVector2f Size)
+			{
+				return FIntRect(FIntPoint(FMath::RoundToInt(Min.X), FMath::RoundToInt(Min.Y)), FIntPoint(FMath::RoundToInt(Min.X + Size.X), FMath::RoundToInt(Min.Y + Size.Y)));
+			}
+		};
+
+		void AddLabelsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, const FSkyAtmosphereVisualizationResponseData& Data, const FChartLayout& Layout,
+			bool bHemisphere, bool bSunElevation, bool bExtinction)
+		{
+			AddDrawViewCanvasPass(GraphBuilder, RDG_EVENT_NAME("Labels"), View, Output, [Data, Layout, bHemisphere, bSunElevation, bExtinction, ViewSize = Output.ViewRect.Size()](FCanvas& Canvas)
+			{
+				const FLinearColor TextColor(FLinearColor::White);
+				const FLinearColor GrayTextColor(FLinearColor::Gray);
+				const FLinearColor WarningColor(1.0f, 0.5f, 0.0f);
+				UFont* Font = GetStatsFont();
+
+				if (Data.ViewAltitudeKm < 0.0f)
+				{
+					const FString Text = FString::Printf(TEXT("SkyAtmosphere: View is %.3f km under the planet ground level!"), -Data.ViewAltitudeKm);
+					Canvas.DrawShadowedString(ViewSize.X * 0.5f - 250.0f, ViewSize.Y * 0.5f, *Text, Font, WarningColor);
+				}
+
+				if (bExtinction)
+				{
+					const float Left = float(Layout.Extinction.Min.X);
+					const float Top = float(Layout.Extinction.Min.Y);
+					const FString Text = FString::Printf(TEXT("Atmosphere top = %.1f km"), Data.AtmosphereHeightKm);
+					Canvas.DrawShadowedString(Left, Top, *Text, Font, TextColor);
+					Canvas.DrawShadowedString(Left + 60.0f, Top + 30.0f, TEXT("Rayleigh extinction"), Font, FLinearColor::Red);
+					Canvas.DrawShadowedString(Left + 60.0f, Top + 45.0f, TEXT("Mie extinction"), Font, FLinearColor::Green);
+					Canvas.DrawShadowedString(Left + 60.0f, Top + 60.0f, TEXT("Absorption"), Font, FLinearColor::Blue);
+					Canvas.DrawShadowedString(Left + 2.0f, Top + 150.0f, TEXT("<=== Low visual contribution"), Font, GrayTextColor);
+					Canvas.DrawShadowedString(ViewSize.X - 170.0f, Top + 166.0f, TEXT("High visual contribution ===>"), Font, GrayTextColor);
+					Canvas.DrawShadowedString(Left, float(Layout.ExtinctionGround.Min.Y), TEXT("Ground level"), Font, TextColor);
+				}
+				if (bSunElevation)
+				{
+					const TCHAR* Title = TEXT("Time-of-day preview");
+					int32 TitleWidth = 0;
+					int32 TitleHeight = 0;
+					StringSize(Font, TitleWidth, TitleHeight, Title);
+					const float TitleLeft = 0.5f * float(Layout.SunElevation.Min.X + Layout.SunElevation.Max.X - TitleWidth);
+					Canvas.DrawShadowedString(TitleLeft, float(Layout.SunElevation.Min.Y) - 2.0f * FChartLayout::Margin, Title, Font, TextColor);
+				}
+				if (bHemisphere)
+				{
+					Canvas.DrawShadowedString(FChartLayout::Margin, float(Layout.Hemisphere.Min.Y), TEXT("Hemisphere view"), Font, TextColor);
+				}
+			});
+		}
+
+		class FSkyAtmosphereViewModeCompositor final : public IRenderTargetViewModeCompositor
+		{
+		public:
+			virtual bool AddRequests(FSceneRenderer& Renderer) override
+			{
+				if (!Renderer.ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere)
+				{
+					return false;
+				}
+
+				ViewRequests.SetNum(Renderer.Views.Num());
+				for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ++ViewIndex)
+				{
+					// The sky charts are rendered at the requested size, so they're requested at the size they're shown. The view rects aren't
+					// prepared yet, see GetOutputRect: the unscaled view rect is the output's size, or larger for RawOutput views.
+					const FChartLayout Layout(Renderer.Views[ViewIndex].UnscaledViewRect.Size(), SunElevationChartSize);
+					const float HemisphereScale = float(FMath::Max(Layout.Hemisphere.Width(), 1)) / float(HemisphereChartSize.X);
+					const float SunElevationScale = float(FMath::Max(Layout.SunElevation.Width(), 1)) / float(SunElevationChartSize.X);
+
+					ViewRequests[ViewIndex].Hemisphere = AddViewRequest(Renderer, ViewIndex, HemisphereEndpoint, HemisphereScale);
+					ViewRequests[ViewIndex].SunElevation = AddViewRequest(Renderer, ViewIndex, SunElevationEndpoint, SunElevationScale);
+					ViewRequests[ViewIndex].Extinction = AddViewRequest(Renderer, ViewIndex, ExtinctionEndpoint);
+				}
+				return true;
+			}
+
+			virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override
+			{
+				if (!ViewRequests.IsValidIndex(ViewIndex))
+				{
+					return;
+				}
+
+				const FChartRequests& ChartRequests = ViewRequests[ViewIndex];
+				const Requests::FPendingResponse* HemisphereResponse = GetResponse(Renderer, ChartRequests.Hemisphere);
+				const Requests::FPendingResponse* SunElevationResponse = GetResponse(Renderer, ChartRequests.SunElevation);
+				const Requests::FPendingResponse* ExtinctionResponse = GetResponse(Renderer, ChartRequests.Extinction);
+				const FScreenPassTexture Hemisphere = GetTexture(HemisphereResponse, VisualizationEndpointOutput);
+				const FScreenPassTexture SunElevation = GetTexture(SunElevationResponse, VisualizationEndpointOutput);
+				const FScreenPassTexture Extinction = GetTexture(ExtinctionResponse, VisualizationEndpointOutput);
+
+				const FSkyAtmosphereVisualizationResponseData* Data = nullptr;
+				for (const Requests::FPendingResponse* Response : { HemisphereResponse, SunElevationResponse, ExtinctionResponse })
+				{
+					if (!Data && Response)
+					{
+						Data = Response->Data.GetPtr<FSkyAtmosphereVisualizationResponseData>();
+					}
+				}
+				if (!Data)
+				{
+					return;
+				}
+
+				RDG_EVENT_SCOPE(GraphBuilder, "SkyAtmosphereVisualization");
+
+				const FViewInfo& View = Renderer.Views[ViewIndex];
+				const FChartLayout Layout(Output.ViewRect.Size(), SunElevationChartSize);
+
+				// The charts are linear, the sky charts pre-exposed like scene color: the display transform maps 1 to SDR reference white.
+				auto DrawChart = [&](const FScreenPassTexture& Chart, const FIntRect& Rect)
+				{
+					if (Chart.IsValid() && Rect.Area() > 0)
+					{
+						AddClippedDisplayCompositePass(GraphBuilder, View, Chart, Rect + Output.ViewRect.Min, Output, OutputEncoding, EDisplayCompositeFlags::Opaque);
+					}
+				};
+				DrawChart(Hemisphere, Layout.Hemisphere);
+				DrawChart(SunElevation, Layout.SunElevation);
+				// The atmosphere and the ground band of the extinction chart scale separately, keeping the ground level at its label.
+				if (Extinction.IsValid())
+				{
+					const int32 ChartHeight = Extinction.ViewRect.Height();
+					const int32 GroundTop = Extinction.ViewRect.Max.Y - FMath::RoundToInt(float(ExtinctionChartGroundHeight * ChartHeight) / ExtinctionChartSize.Y);
+
+					FScreenPassTexture Atmosphere = Extinction;
+					Atmosphere.ViewRect.Max.Y = GroundTop;
+					FScreenPassTexture Ground = Extinction;
+					Ground.ViewRect.Min.Y = GroundTop;
+
+					DrawChart(Atmosphere, Layout.Extinction);
+					DrawChart(Ground, Layout.ExtinctionGround);
+				}
+
+				AddLabelsPass(GraphBuilder, View, Output, *Data, Layout, Hemisphere.IsValid(), SunElevation.IsValid(), Extinction.IsValid());
+			}
+
+		private:
+			struct FChartRequests
+			{
+				TSharedPtr<const Requests::FRequest> Hemisphere;
+				TSharedPtr<const Requests::FRequest> SunElevation;
+				TSharedPtr<const Requests::FRequest> Extinction;
+			};
+
+			/** Per view. */
+			TArray<FChartRequests, TInlineAllocator<1>> ViewRequests;
+		};
+	}
+
+	TUniquePtr<IRenderTargetViewModeCompositor> CreateRenderTargetCompositor()
+	{
+		return MakeUnique<FSkyAtmosphereViewModeCompositor>();
+	}
+}
+
+#else // UE_WITH_RENDER_VISUALIZATION
+
+namespace UE::Renderer::SkyAtmosphere::ViewModes
+{
+	TUniquePtr<UE::Renderer::ViewModes::IRenderTargetViewModeCompositor> CreateRenderTargetCompositor()
+	{
+		return nullptr;
+	}
+}
+
+#endif // UE_WITH_RENDER_VISUALIZATION

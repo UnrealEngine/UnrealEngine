@@ -55,7 +55,6 @@
 #include "LightFunctionAtlas.h"
 #include "SceneRenderBuilder.h"
 #include "MeshEdgesRendering.h"
-#include "PostProcess/VisualizeColorGrading.h"
 #include "MaterialCache/MaterialCacheFieldProvider.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
@@ -139,7 +138,6 @@ void FRendererModule::StartupModule()
 		{
 			InitMeshEdgesViewExtension();
 			InitSkinnedMeshDebugViewExtension();
-			InitVisualizeColorGradingExtension();
 #if UE_ENABLE_DEBUG_DRAWING
 			FAnimSequenceTransformProviderDebugView::Init();
 #endif

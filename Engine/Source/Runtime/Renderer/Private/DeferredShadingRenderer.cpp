@@ -189,6 +189,7 @@
 #include "VirtualShadowMapVisualizationData.h"
 #include "VirtualShadowMapDefinitions.h"
 #include "Visualization/LocalFogVolumeVisualization.h"
+#include "Visualization/MotionVectorsVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
@@ -2317,7 +2318,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	RenderWaterInfoTexture(GraphBuilder, *this, Scene);
 
-	const bool bShouldRenderVelocities = ShouldRenderVelocities();
+	// Translucency velocity also writes scene depth, so it's only rendered for the renderer's own uses of velocity, not to answer the motion
+	// vector visualization endpoint, which mustn't change the rendered image.
+	const bool bShouldRenderTranslucencyVelocities = ShouldRenderVelocities();
+	const bool bShouldRenderVelocities = bShouldRenderTranslucencyVelocities || UE::Renderer::MotionVectors::IsVisualizationEndpointRequested(Views);
 	const EShaderPlatform Platform = GetViewFamilyInfo(Views).GetShaderPlatform();
 	const bool bBasePassCanOutputVelocity = FVelocityRendering::BasePassCanOutputVelocity(Platform);
 	const bool bHairStrandsEnable = HairStrandsBookmarkParameters.HasInstances() && Views.Num() > 0 && IsHairStrandsEnabled(EHairStrandsShaderType::Strands, Platform);
@@ -3480,7 +3484,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		bool bEarlyTranslucencyVelocity = [&]()
 		{
 			if (!bShouldRenderTranslucency
-				|| !bShouldRenderVelocities
+				|| !bShouldRenderTranslucencyVelocities
 				|| bHasRayTracedOverlay
 				|| !GSupportsEfficientAsyncCompute
 				|| CVarTranslucencyVelocity.GetValueOnRenderThread() == 0
@@ -3994,7 +3998,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
 			}
 
-			if (bShouldRenderVelocities && !bEarlyTranslucencyVelocity)
+			if (bShouldRenderTranslucencyVelocities && !bEarlyTranslucencyVelocity)
 			{
 				bool bRecreateSceneTextures = !HasBeenProduced(SceneTextures.Velocity);
 

@@ -242,7 +242,8 @@ float CalculateBaseLogLuminance(float LogLum, float BlurredLumBlend, float Expos
 	return CalculateBaseLogLuminance(LogLum, BlurredLumBlend, ExposureScale, BilateralGridUV, LumBilateralGrid, LumBilateralGridSampler, BlurredLum);
 }
 
-float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale, float DetailStrength)
+// The log luminance the base layer is mapped to: compressed towards LogMiddleGrey by the contrast scales, beyond the thresholds.
+float CalculateLogLocalExposureBase(float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale)
 {
 	float BaseCentered = BaseLogLum - LogMiddleGrey;
 
@@ -254,7 +255,12 @@ float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleG
 	float T = smoothstep(ThresholdHigh, ThresholdLow, abs(BaseCentered));
 	float ThresholdOffset = (BaseCentered > 0 ? 1 : -1) * min(abs(BaseCentered), ThresholdLow) * T;
 
-	return LogMiddleGrey + lerp(ThresholdOffset, BaseCentered, ContrastScale) - lerp(LogLum, BaseLogLum, DetailStrength);
+	return LogMiddleGrey + lerp(ThresholdOffset, BaseCentered, ContrastScale);
+}
+
+float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale, float DetailStrength)
+{
+	return CalculateLogLocalExposureBase(BaseLogLum, LogMiddleGrey, HighlightContrastScale, ShadowContrastScale) - lerp(LogLum, BaseLogLum, DetailStrength);
 }
 
 float CalculateLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey, float HighlightContrastScale, float ShadowContrastScale, float DetailStrength)

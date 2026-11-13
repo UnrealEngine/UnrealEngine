@@ -9,6 +9,7 @@
 #include "RenderTargetViewModeCompositor.h"
 #include "SceneExtensions.h"
 #include "SceneRendering.h"
+#include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
 #include "ToonProfileVisualization.h"
 
@@ -43,6 +44,7 @@ namespace UE::Renderer::Visualization
 				LightFunctionAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				LocalFogVolume::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				RectLightAtlas::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
+				SkyAtmosphere::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				SparseVolumeTextureStreaming::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 				ToonProfile::RespondToEndpointRequests(GraphBuilder, SceneRenderer);
 			}

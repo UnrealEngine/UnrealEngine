@@ -15,6 +15,7 @@
 #include "DistanceFieldLightingShared.h"
 #include "DynamicRHI.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
+#include "ColorManagement/ColorSpace.h"
 #include "ExtensibleUniformBuffer.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
@@ -71,6 +72,8 @@
 #include "UnrealEngine.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "Visualization/RenderTargetViewModeCompositor.h"
+#include "Visualization/SkyAtmosphereVisualization.h"
 #include "VolumeLighting.h"
 #include "VolumetricCloudRendering.h"
 #include "SceneViewState.h"
@@ -1147,6 +1150,17 @@ IMPLEMENT_GLOBAL_SHADER(FRenderCameraAerialPerspectiveVolumeCS, "/Engine/Private
 
 //////////////////////////////////////////////////////////////////////////
 
+namespace UE::Renderer::SkyAtmosphere
+{
+	/** The charts of the visualization endpoints, SKY_ATMOSPHERE_CHART_* in RenderSkyAtmosphereDebugPS. */
+	enum class EVisualizationChart : uint32
+	{
+		Hemisphere,
+		SunElevation,
+		Extinction,
+	};
+}
+
 class FRenderDebugSkyAtmospherePS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FRenderDebugSkyAtmospherePS);
@@ -1163,8 +1177,11 @@ class FRenderDebugSkyAtmospherePS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, MultiScatteredLuminanceLutTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TransmittanceLutTextureSampler)
 		SHADER_PARAMETER_SAMPLER(SamplerState, MultiScatteredLuminanceLutTextureSampler)
-		SHADER_PARAMETER(float, ViewPortWidth)
-		SHADER_PARAMETER(float, ViewPortHeight)
+		SHADER_PARAMETER(uint32, Chart)
+		SHADER_PARAMETER(FVector2f, ChartSize)
+		SHADER_PARAMETER(float, SunElevationCount)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToChart)
+		SHADER_PARAMETER(FMatrix44f, WorkingColorSpaceToRec709)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -1174,14 +1191,19 @@ class FRenderDebugSkyAtmospherePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// TODO: Exclude when shipping.
-		return true;
+		return AllowDebugViewmodes(Parameters.Platform);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("MULTISCATTERING_APPROX_SAMPLING_ENABLED"), 1);
+
+		using UE::Renderer::SkyAtmosphere::EVisualizationChart;
+		OutEnvironment.SetDefine(TEXT("SKY_ATMOSPHERE_CHART_HEMISPHERE"), uint32(EVisualizationChart::Hemisphere));
+		OutEnvironment.SetDefine(TEXT("SKY_ATMOSPHERE_CHART_SUN_ELEVATION"), uint32(EVisualizationChart::SunElevation));
+		OutEnvironment.SetDefine(TEXT("SKY_ATMOSPHERE_CHART_EXTINCTION"), uint32(EVisualizationChart::Extinction));
+		OutEnvironment.SetDefine(TEXT("SKY_ATMOSPHERE_CHART_EXTINCTION_GROUND_HEIGHT"), UE::Renderer::SkyAtmosphere::ExtinctionChartGroundHeight);
 	}
 };
 IMPLEMENT_GLOBAL_SHADER(FRenderDebugSkyAtmospherePS, "/Engine/Private/SkyAtmosphere.usf", "RenderSkyAtmosphereDebugPS", SF_Pixel);
@@ -2494,111 +2516,122 @@ void FSceneRenderer::RenderSkyAtmosphereEditorNotifications(FRDGBuilder& GraphBu
 
 
 
-bool ShouldRenderSkyAtmosphereDebugPasses(const FScene* Scene, const FEngineShowFlags& EngineShowFlags)
+#if UE_WITH_RENDER_VISUALIZATION
+void UE::Renderer::SkyAtmosphere::RespondToEndpointRequests(FRDGBuilder& GraphBuilder, const FSceneRenderer& SceneRenderer)
 {
-	return EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphere(Scene, EngineShowFlags);
-}
+	using namespace UE::Renderer::Requests;
 
-FScreenPassTexture AddSkyAtmosphereDebugPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor)
-{
-#if WITH_EDITOR
-	check(ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, SkyAtmosphereDebugVisualize, "SkyAtmosphereDebugVisualize");
-
-	const bool bSkyAtmosphereVisualizeShowFlag = ViewFamily.EngineShowFlags.VisualizeSkyAtmosphere;
-	FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene->GetSkyAtmosphereSceneInfo();
-	const FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy = SkyInfo.GetSkyAtmosphereSceneProxy();
-
-	const FAtmosphereSetup& Atmosphere = SkyAtmosphereSceneProxy.GetAtmosphereSetup();
-
-	if (bSkyAtmosphereVisualizeShowFlag)
+	struct FChartEndpoint
 	{
-		FRDGTextureRef TransmittanceLut = GraphBuilder.RegisterExternalTexture(SkyInfo.GetTransmittanceLutTexture());
-		FRDGTextureRef MultiScatteredLuminanceLut = GraphBuilder.RegisterExternalTexture(SkyInfo.GetMultiScatteredLuminanceLutTexture());
-
-		FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
-		FRHIDepthStencilState* DepthStencilStateWrite = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-		FRHISamplerState* SamplerLinearClamp = TStaticSamplerState<SF_Trilinear>::GetRHI();
-
-		// Render the sky and atmosphere on the scene luminance buffer
-		{
-			FRenderDebugSkyAtmospherePS::FPermutationDomain PermutationVector;
-			TShaderMapRef<FRenderDebugSkyAtmospherePS> PixelShader(View.ShaderMap, PermutationVector);
-
-			FRenderDebugSkyAtmospherePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderDebugSkyAtmospherePS::FParameters>();
-			PassParameters->Atmosphere = SkyInfo.GetAtmosphereUniformBuffer();
-			PassParameters->SkyAtmosphere = SkyInfo.GetInternalCommonParametersUniformBuffer();
-			PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-			PassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenPassSceneColor.Texture, ERenderTargetLoadAction::ELoad);
-			PassParameters->TransmittanceLutTextureSampler = SamplerLinearClamp;
-			PassParameters->MultiScatteredLuminanceLutTextureSampler = SamplerLinearClamp;
-			PassParameters->TransmittanceLutTexture = TransmittanceLut;
-			PassParameters->MultiScatteredLuminanceLutTexture = MultiScatteredLuminanceLut;
-			PassParameters->ViewPortWidth = float(View.ViewRect.Width());
-			PassParameters->ViewPortHeight = float(View.ViewRect.Height());
-
-			FPixelShaderUtils::AddFullscreenPass<FRenderDebugSkyAtmospherePS>(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("SkyAtmosphere"), PixelShader, PassParameters,
-				View.ViewRect, PreMultipliedColorTransmittanceBlend, nullptr, DepthStencilStateWrite);
-		}
-	}
-
-	// Now debug print
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad),
-		[bSkyAtmosphereVisualizeShowFlag, &View, &Atmosphere](FCanvas& Canvas)
+		const FLazyName& Name;
+		EVisualizationChart Chart;
+		FIntPoint Size;
+		FText Description;
+	};
+	static const FChartEndpoint ChartEndpoints[] =
 	{
-		FLinearColor TextColor(FLinearColor::White);
-		FLinearColor GrayTextColor(FLinearColor::Gray);
-		FLinearColor WarningColor(1.0f, 0.5f, 0.0f);
-		FString Text;
+		{ HemisphereEndpoint, EVisualizationChart::Hemisphere, HemisphereChartSize, INVTEXT(
+			"The sky seen from the view's altitude, lit by the first atmosphere light, independent of the scene's geometry.\n"
+			"Color: PF_FloatRGBA, 512x512 at scale 1, rendered at the requested output's resolution; linear luminance times PreExposure,\n"
+			"Rec.709 primaries, clamped to 0 - 65504; alpha is 1. All directions are projected into the inscribed disk, without ground\n"
+			"reflection: the zenith at the center, the horizon at 1/sqrt(2) of the radius, and the nadir at the edge; black outside the disk.\n"
+			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
+		{ SunElevationEndpoint, EVisualizationChart::SunElevation, SunElevationChartSize, INVTEXT(
+			"Previews of the sky seen from the view's altitude as the sun rises, independent of the scene's geometry.\n"
+			"Color: PF_FloatRGBA, 1024x64 at scale 1, rendered at the requested output's resolution; linear luminance times PreExposure,\n"
+			"Rec.709 primaries, clamped to 0 - 65504; alpha is 1. 8 tiles of equal width, left to right; tile i has the sun at an elevation\n"
+			"of -0.05 + (i / 8)^2 * pi / 2 radians. In a tile, x is the azimuth from facing the sun (left) to facing away from it (right),\n"
+			"and y the elevation from the zenith (top) to the horizon (bottom).\n"
+			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
+		{ ExtinctionEndpoint, EVisualizationChart::Extinction, ExtinctionChartSize, INVTEXT(
+			"Extinction of the atmosphere's media against the altitude.\n"
+			"Color: PF_FloatRGBA, 256x768 at scale 1, rendered at the requested output's resolution; linear; alpha is 1. The top 752 of\n"
+			"768 rows are the graph, from the atmosphere's top (top) to the ground (bottom); per row, the red, green and blue channels are\n"
+			"1 from the left up to the Rayleigh, Mie and absorption extinction, scaled so 0.01 per km spans the width, and 0 beyond.\n"
+			"The bottom 16 rows are a brown ground band.\n"
+			"Data: the height of the atmosphere and the view's altitude, in km, and the view's PreExposure.") },
+	};
+	static_assert(SunElevationChartCount == 8 && ExtinctionChartGroundHeight == 16 && HemisphereChartSize.X == 512 && HemisphereChartSize.Y == 512
+		&& SunElevationChartSize.X == 1024 && SunElevationChartSize.Y == 64 && ExtinctionChartSize.X == 256 && ExtinctionChartSize.Y == 768, "Update the SkyAtmosphere.* descriptions.");
 
-		const float ViewPortWidth = float(View.ViewRect.Width());
-		const float ViewPortHeight = float(View.ViewRect.Height());
+	// The charts sample the LUTs that the renderer generates this frame, which it doesn't for depth prepass only renders.
+	FScene* Scene = SceneRenderer.Scene;
+	const bool bAvailable = Scene
+		&& ShouldRenderSkyAtmosphere(Scene, SceneRenderer.ViewFamily.EngineShowFlags)
+		&& SceneRenderer.GetRendererOutput() == FSceneRenderer::ERendererOutput::FinalSceneColor
+		&& AllowDebugViewmodes(SceneRenderer.ShaderPlatform);
 
-		if (bSkyAtmosphereVisualizeShowFlag)
+	for (const FViewInfo& View : SceneRenderer.Views)
+	{
+		FBroker& Broker = FBroker::Get(View);
+		for (const FChartEndpoint& Endpoint : ChartEndpoints)
 		{
-			const float ViewPlanetAltitude = (View.ViewLocation * FAtmosphereSetup::CmToSkyUnit - (FVector)Atmosphere.PlanetCenterKm).Size() - Atmosphere.BottomRadiusKm;
-			const bool bViewUnderGroundLevel = ViewPlanetAltitude < 0.0f;
-			if (bViewUnderGroundLevel)
+			const TConstArrayView<const FRequest*> Requests = Broker.Offer(View, {
+				.EndpointName = Endpoint.Name,
+				.PrimaryOutput = VisualizationEndpointOutput,
+				.Description = Endpoint.Description });
+			if (Requests.IsEmpty())
 			{
-				Text = FString::Printf(TEXT("SkyAtmosphere: View is %.3f km under the planet ground level!"), -ViewPlanetAltitude);
-				Canvas.DrawShadowedString(ViewPortWidth * 0.5 - 250.0f, ViewPortHeight * 0.5f, *Text, GetStatsFont(), WarningColor);
+				continue;
 			}
 
-			// This needs to stay in sync with RenderSkyAtmosphereDebugPS.
-			const float DensityViewTop = ViewPortHeight * 0.1f;
-			const float DensityViewBottom = ViewPortHeight * 0.8f;
-			const float DensityViewLeft = ViewPortWidth * 0.8f;
-			const float Margin = 2.0f;
-			const float TimeOfDayViewHeight = 64.0f;
-			const float TimeOfDayViewTop = ViewPortHeight - (TimeOfDayViewHeight + Margin * 2.0);
-			const float HemiViewHeight = ViewPortWidth * 0.25f;
-			const float HemiViewTop = ViewPortHeight - HemiViewHeight - TimeOfDayViewHeight - Margin * 2.0;
+			if (!bAvailable)
+			{
+				for (const FRequest* Request : Requests)
+				{
+					Broker.Fail(*Request, EResultCode::Unavailable, NSLOCTEXT("SkyAtmosphere", "Unavailable", "The render draws no sky atmosphere, or the platform doesn't support debug view modes."));
+				}
+				continue;
+			}
 
-			Text = FString::Printf(TEXT("Atmosphere top = %.1f km"), Atmosphere.TopRadiusKm - Atmosphere.BottomRadiusKm);
-			Canvas.DrawShadowedString(DensityViewLeft, DensityViewTop, *Text, GetStatsFont(), TextColor);
-			Text = FString::Printf(TEXT("Rayleigh extinction"));
-			Canvas.DrawShadowedString(DensityViewLeft + 60.0f, DensityViewTop + 30.0f, *Text, GetStatsFont(), FLinearColor(FLinearColor::Red));
-			Text = FString::Printf(TEXT("Mie extinction"));
-			Canvas.DrawShadowedString(DensityViewLeft + 60.0f, DensityViewTop + 45.0f, *Text, GetStatsFont(), FLinearColor(FLinearColor::Green));
-			Text = FString::Printf(TEXT("Absorption"));
-			Canvas.DrawShadowedString(DensityViewLeft + 60.0f, DensityViewTop + 60.0f, *Text, GetStatsFont(), FLinearColor(FLinearColor::Blue));
-			Text = FString::Printf(TEXT("<=== Low visual contribution"));
-			Canvas.DrawShadowedString(DensityViewLeft + 2.0, DensityViewTop + 150.0f, *Text, GetStatsFont(), GrayTextColor);
-			Text = FString::Printf(TEXT("High visual contribution ===>"));
-			Canvas.DrawShadowedString(ViewPortWidth - 170.0f, DensityViewTop + 166.0f, *Text, GetStatsFont(), GrayTextColor);
-			Text = FString::Printf(TEXT("Ground level"));
-			Canvas.DrawShadowedString(DensityViewLeft, DensityViewBottom, *Text, GetStatsFont(), TextColor);
+			RDG_EVENT_SCOPE(GraphBuilder, "SkyAtmosphereVisualization");
+			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-			Text = FString::Printf(TEXT("Time-of-day preview"));
-			Canvas.DrawShadowedString(ViewPortWidth * 0.5f - 80.0f, TimeOfDayViewTop, *Text, GetStatsFont(), TextColor);
+			FSkyAtmosphereRenderSceneInfo& SkyInfo = *Scene->GetSkyAtmosphereSceneInfo();
+			const FAtmosphereSetup& Atmosphere = SkyInfo.GetSkyAtmosphereSceneProxy().GetAtmosphereSetup();
 
-			Text = FString::Printf(TEXT("Hemisphere view"));
-			Canvas.DrawShadowedString(Margin, HemiViewTop, *Text, GetStatsFont(), TextColor);
+			FSkyAtmosphereVisualizationResponseData Data;
+			Data.AtmosphereHeightKm = Atmosphere.TopRadiusKm - Atmosphere.BottomRadiusKm;
+			Data.ViewAltitudeKm = (View.ViewLocation * FAtmosphereSetup::CmToSkyUnit - (FVector)Atmosphere.PlanetCenterKm).Size() - Atmosphere.BottomRadiusKm;
+			Data.PreExposure = View.PreExposure;
+
+			// The sky charts ray march every pixel: each request's output is drawn at its own resolution rather than resampled from the full size chart.
+			const FScreenPassTextureViewport ChartViewport(FIntRect(FIntPoint::ZeroValue, Endpoint.Size));
+			const FRDGTextureDesc ChartDesc = FRDGTextureDesc::Create2D(Endpoint.Size, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+			for (const FRequest* Request : Requests)
+			{
+				FOutputTextureMapping Mapping;
+				if (!Broker.MapOutputTexture(GraphBuilder, *Request, VisualizationEndpointOutput, ChartViewport, ChartDesc, Mapping))
+				{
+					continue;
+				}
+
+				FRenderDebugSkyAtmospherePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FRenderDebugSkyAtmospherePS::FParameters>();
+				PassParameters->Atmosphere = SkyInfo.GetAtmosphereUniformBuffer();
+				PassParameters->SkyAtmosphere = SkyInfo.GetInternalCommonParametersUniformBuffer();
+				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+				PassParameters->RenderTargets[0] = Mapping.Output.GetRenderTargetBinding();
+				PassParameters->TransmittanceLutTextureSampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+				PassParameters->MultiScatteredLuminanceLutTextureSampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+				PassParameters->TransmittanceLutTexture = GraphBuilder.RegisterExternalTexture(SkyInfo.GetTransmittanceLutTexture());
+				PassParameters->MultiScatteredLuminanceLutTexture = GraphBuilder.RegisterExternalTexture(SkyInfo.GetMultiScatteredLuminanceLutTexture());
+				PassParameters->Chart = uint32(Endpoint.Chart);
+				PassParameters->ChartSize = FVector2f(Endpoint.Size);
+				PassParameters->SunElevationCount = float(SunElevationChartCount);
+				PassParameters->SvPositionToChart = Mapping.OutputToInput;
+				PassParameters->WorkingColorSpaceToRec709 = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
+
+				const FIntRect OutputRect = Mapping.Output.ViewRect;
+				TShaderMapRef<FRenderDebugSkyAtmospherePS> PixelShader(View.ShaderMap);
+				FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("%s %dx%d", *Endpoint.Name.Resolve().ToString(), OutputRect.Width(), OutputRect.Height()),
+					PixelShader, PassParameters, OutputRect);
+
+				FResponseBuilder Response;
+				Response.Textures.Add({ .Name = VisualizationEndpointOutput, .Texture = Mapping.Output, .Flags = EResourceExportFlags::TransformApplied });
+				Response.Data = FInstancedStruct::Make(Data);
+				Broker.Respond(GraphBuilder, *Request, MoveTemp(Response));
+			}
 		}
-	});
-
-#endif
-	return MoveTemp(ScreenPassSceneColor);
+	}
 }
-
+#endif // UE_WITH_RENDER_VISUALIZATION

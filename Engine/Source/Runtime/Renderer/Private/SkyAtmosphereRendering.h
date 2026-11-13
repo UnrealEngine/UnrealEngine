@@ -277,6 +277,3 @@ void GetSkyAtmosphereLightsUniformBuffers(
 	const EUniformBufferUsage UniformBufferUsage);
 
 
-bool ShouldRenderSkyAtmosphereDebugPasses(const FScene* Scene, const FEngineShowFlags& EngineShowFlags);
-FScreenPassTexture AddSkyAtmosphereDebugPasses(FRDGBuilder& GraphBuilder, FScene* Scene, const FSceneViewFamily& ViewFamily, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor);
-

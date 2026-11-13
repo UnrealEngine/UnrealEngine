@@ -63,13 +63,15 @@ void BuildColorParadeHistogramCS(
 
 	// Read input value. If the output graph is smaller than the input image, aggregate multiple pixels
 	float3 IntensityAcc = (float3)0;
+	int NumColumnsToRead = 0;
 	bool bHasInf = false;
 	bool bHasNan = false;
 	{
 		int InputColumnsPerOutputColumn = ceil(InputViewRectSize.x / OutputHistogramSize.x);
 		int StartColumn = InputColorViewRect.x + DispatchThreadId.x * InputColumnsPerOutputColumn;
-		int NumColumnsToRead = min(InputViewRectSize.x - StartColumn, InputColumnsPerOutputColumn);
-		int EndColumn = min(StartColumn + NumColumnsToRead, InputColorViewRect.z);
+		int EndColumn = min(StartColumn + InputColumnsPerOutputColumn, int(InputColorViewRect.z));
+		// Threads past the last input column read nothing, and must not count as samples.
+		NumColumnsToRead = max(EndColumn - StartColumn, 0);
 		int Row = min(InputColorViewRect.y + DispatchThreadId.y, InputColorViewRect.w-1);
 
 		for (int Column = StartColumn; Column < EndColumn; ++Column)
@@ -80,7 +82,7 @@ void BuildColorParadeHistogramCS(
 			bHasNan = bHasNan || any(isnan(InputValue));
 			IntensityAcc += InputValue;
 		}
-		IntensityAcc /= NumColumnsToRead;
+		IntensityAcc /= max(NumColumnsToRead, 1);
 	}
 
 #if DIM_WAVE_OPS
@@ -95,10 +97,10 @@ void BuildColorParadeHistogramCS(
 		ClearLDS(GroupThreadIndex);
 		GroupMemoryBarrierWithGroupSync();
 
-		// Write histogram
-		if (DispatchThreadId.y < InputViewRectSize.y)
+		// Write histogram. NaNs are only flagged per column: saturate may keep them, and they'd index outside the bins.
+		float Component = IntensityAcc[ComponentIndex];
+		if (DispatchThreadId.y < InputViewRectSize.y && NumColumnsToRead > 0 && !isnan(Component))
 		{
-			float Component = IntensityAcc[ComponentIndex];
 			float UnitIntensity = saturate((Component - MinValue) / (MaxValue - MinValue));
 			float BinIndexFloat = UnitIntensity * (NUM_BINS - 1);
 			int BinIndex = round(BinIndexFloat);
@@ -172,14 +174,19 @@ float Brightness;
 float Gamma;
 float DesaturationPower;
 
+// The histogram column UV.x falls in, among the columns the input's columns are binned into. The last one may aggregate fewer input columns.
+int GetHistogramImageColumn(const float2 UV)
+{
+	int InputColumnsPerOutputColumn = ceil(float(InputViewSize.x) / HistogramSize.x);
+	int HistogramActualWidth = min((InputViewSize.x + InputColumnsPerOutputColumn - 1) / InputColumnsPerOutputColumn, HistogramSize.x);
+	return clamp(int(floor(UV.x * HistogramActualWidth)), 0, HistogramActualWidth - 1);
+}
+
 float SampleHistogram(const float2 UV, int Channel)
 {
 	float2 HistogramBufferSize = float2(HistogramSize.x * 3, HistogramSize.y);
 
-	int InputColumnsPerOutputColumn = ceil(float(InputViewSize.x) / HistogramSize.x);
-	float HistogramActualWidth = InputViewSize.x / InputColumnsPerOutputColumn;
-
-	float HistogramColumn = ImageColumnToHistogramColumn(floor(UV.x * HistogramActualWidth), Channel, InputViewSize);
+	float HistogramColumn = ImageColumnToHistogramColumn(GetHistogramImageColumn(UV), Channel, InputViewSize);
 	float2 BufferUV = float2((HistogramColumn + 0.5) / HistogramBufferSize.x, UV.y);
 
 	return DEQUANT(HistogramTexture.Load(int3(BufferUV.x * HistogramBufferSize.x, BufferUV.y * HistogramBufferSize.y, 0)).r);
@@ -187,10 +194,7 @@ float SampleHistogram(const float2 UV, int Channel)
 
 uint GetColumnFlags(const float2 UV, int Channel)
 {
-	int InputColumnsPerOutputColumn = ceil(float(InputViewSize.x) / HistogramSize.x);
-	float HistogramActualWidth = InputViewSize.x / InputColumnsPerOutputColumn;
-
-	int HistogramColumn = ImageColumnToHistogramColumn(floor(UV.x * HistogramActualWidth), Channel, InputViewSize);
+	int HistogramColumn = ImageColumnToHistogramColumn(GetHistogramImageColumn(UV), Channel, InputViewSize);
 	return ColumnFlagsBuffer[HistogramColumn];
 }
 
@@ -201,7 +205,7 @@ void DrawColorParadeCS(
 	uint2 GroupThreadId : SV_GroupThreadID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
-	if (any(OutputViewRect.xy + DispatchThreadId > OutputViewRect.zw))
+	if (any(OutputViewRect.xy + int2(DispatchThreadId) >= OutputViewRect.zw))
 	{
 		return;
 	}

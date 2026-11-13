@@ -10,9 +10,10 @@
 
 #define THREADGROUP_THREADCOUNT (THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y)
 
+// Bins of equal width over the range. Values outside the range, e.g. HDR output, are counted in the end bins.
 int IntensityToIntensityBin(float NormalizedIntensity)
 {
-	int Bin = round(NormalizedIntensity * (PER_CHANNEL_RESOLUTION - 1));
+	int Bin = min(int(saturate(NormalizedIntensity) * PER_CHANNEL_RESOLUTION), PER_CHANNEL_RESOLUTION - 1);
 	return Bin;
 }
 
@@ -88,9 +89,13 @@ void BuildColorHistogramCS(
 
 	for (int Channel = 0; Channel < NUM_CHANNELS; ++Channel)
 	{
-		int Bin = IntensityToIntensityBin(NormalizedSample[Channel]);
-
-		InterlockedAdd(LDS[Bin], 1);
+		// Padding threads take part in the group syncs, but aren't samples. NaNs aren't either: saturate may keep them, and they'd index
+		// outside the bins.
+		if (bHasValidPixel && !isnan(NormalizedSample[Channel]))
+		{
+			int Bin = IntensityToIntensityBin(NormalizedSample[Channel]);
+			InterlockedAdd(LDS[Bin], 1);
+		}
 
 		GroupMemoryBarrierWithGroupSync();
 
@@ -119,6 +124,20 @@ int4 OutputViewRect;
 int4 InputColorViewRect;
 uint Flags;
 
+// The largest count per channel among the bins in [FirstBin, EndBin).
+uint3 LoadMaxBinCounts(int FirstBin, int EndBin)
+{
+	uint3 Counts = 0;
+	for (int Bin = FirstBin; Bin < EndBin; ++Bin)
+	{
+		for (int Channel = 0; Channel < 3; ++Channel)
+		{
+			Counts[Channel] = max(Counts[Channel], HistogramTexture[int2(Bin, Channel)]);
+		}
+	}
+	return Counts;
+}
+
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void DrawColorHistogramCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID,
@@ -132,7 +151,11 @@ void DrawColorHistogramCS(
 	float2 UV = (float2(PixelPosition) + 0.5) / OutputViewSize;
 	UV.y = 1.0 - UV.y; // flip y
 
-	int Bin = IntensityToIntensityBin(UV.x);
+	// Every bin is shown, including the end bins: each column shows the tallest of the bins overlapping its range, so a bin straddling two
+	// columns shows in both. The range ends rounded up, at the first bin starting at or past the column's end.
+	const int FirstBin = min(PixelPosition.x * PER_CHANNEL_RESOLUTION / OutputViewSize.x, PER_CHANNEL_RESOLUTION - 1);
+	const int EndBin = clamp(((PixelPosition.x + 1) * PER_CHANNEL_RESOLUTION + OutputViewSize.x - 1) / OutputViewSize.x, FirstBin + 1, PER_CHANNEL_RESOLUTION);
+	const uint3 BinCounts = LoadMaxBinCounts(FirstBin, EndBin);
 
 	float3 Output = 0;
 
@@ -144,7 +167,7 @@ void DrawColorHistogramCS(
 		int Channel = int(UV.y * 3);
 		UV.y = frac(UV.y * 3);
 
-		uint NumSamples = HistogramTexture[int2(Bin, Channel)];
+		uint NumSamples = BinCounts[Channel];
 		uint LargestBinCount = MetaDataBuffer[Channel];
 
 		float BarHeight = float(NumSamples) / LargestBinCount; 
@@ -159,10 +182,7 @@ void DrawColorHistogramCS(
 	}
 	else
 	{
-		uint3 NumSamples = 0;
-		NumSamples[0] = HistogramTexture[int2(Bin, 0)];
-		NumSamples[1] = HistogramTexture[int2(Bin, 1)];
-		NumSamples[2] = HistogramTexture[int2(Bin, 2)];
+		uint3 NumSamples = BinCounts;
 
 		uint3 LargestBinCount = 0;
 		LargestBinCount[0] = MetaDataBuffer[0];

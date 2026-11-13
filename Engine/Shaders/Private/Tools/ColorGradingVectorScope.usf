@@ -8,6 +8,7 @@
 
 #define MATERIAL_DOMAIN_UI 1 // required for LuminanceFactors()
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 
 #define THREADGROUP_THREADCOUNT (THREADGROUP_SIZE_X * THREADGROUP_SIZE_Y)
 
@@ -52,13 +53,13 @@ float3 NormalizedYCbCrToRGB(float3 In)
 
 int HueToHueBin(float Hue)
 {
-	int HueBin = round(Hue * (HUE_RESOLUTION - 1));
+	int HueBin = round(saturate(Hue) * (HUE_RESOLUTION - 1));
 	return HueBin;
 }
 
 int SaturationToSaturationBin(float Saturation)
 {
-	int SaturationBin = round(Saturation * (SATURATION_RESOLUTION - 1));
+	int SaturationBin = round(saturate(Saturation) * (SATURATION_RESOLUTION - 1));
 	return SaturationBin;
 }
 
@@ -71,17 +72,14 @@ RWTexture2D<uint> OutputHistogramTexture;
 
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void BuildVectorScopeHistogramCS(
-	uint2 DispatchThreadId : SV_DispatchThreadID,
-	uint2 GroupId : SV_GroupID,
-	uint2 GroupThreadId : SV_GroupThreadID,
+	uint3 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
 	int2 InputColorViewSize = InputColorViewRect.zw - InputColorViewRect.xy;
 
 	uint TotalPixelCount = uint(InputColorViewSize.x) * uint(InputColorViewSize.y);
-	uint PixelIndex = DispatchThreadId.x;
-	uint GroupStartPixelIndex = GroupId.x * THREADGROUP_THREADCOUNT;
-	uint GroupEndPixelIndex = min(GroupStartPixelIndex + THREADGROUP_THREADCOUNT, TotalPixelCount);
+	// The dispatch is wrapped into Y for large views, see FComputeShaderUtils::GetGroupCountWrapped.
+	uint PixelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_THREADCOUNT);
 	int2 BufferPixelPosition = InputColorViewRect.xy + int2(PixelIndex % InputColorViewSize.x, PixelIndex / InputColorViewSize.x);
 
 	bool bHasValidPixel = PixelIndex < TotalPixelCount;
@@ -93,8 +91,15 @@ void BuildVectorScopeHistogramCS(
 		NormalizedYCbCr = RGBToNormalizedYCbCr(RGBSample);
 	}
 
+	// NaNs pass the range tests below, and saturate may keep them, indexing outside the histogram.
 	float Luma = NormalizedYCbCr[0];
-	if (Luma < LuminanceFilterMinMax[0] || Luma > LuminanceFilterMinMax[1])
+	if (!bHasValidPixel || any(isnan(NormalizedYCbCr)) || Luma < LuminanceFilterMinMax[0] || Luma > LuminanceFilterMinMax[1])
+	{
+		return;
+	}
+
+	// Colors outside the plotted square, only possible for values beyond 0-1 such as HDR output, can't be shown, so they aren't counted.
+	if (any(NormalizedYCbCr.yz < 0.0f) || any(NormalizedYCbCr.yz > 1.0f))
 	{
 		return;
 	}
@@ -115,10 +120,15 @@ RWTexture2D<float3> OutputTexture;
 int4 OutputViewRect;
 int4 InputColorViewRect;
 uint Flags;
-float Rotation;
 float Brightness;
 float Gamma;
 float DesaturationPower;
+
+// Maps output UV to histogram UV (x: saturation, y: hue): hue increases to the right and saturation upwards.
+float2 OutputUVToHistogramUV(float2 OutputUV)
+{
+	return float2(1 - OutputUV.y, OutputUV.x);
+}
 
 [numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void DrawVectorScopeCS(
@@ -138,24 +148,10 @@ void DrawVectorScopeCS(
 		return;
 	}
 
-	// Rotate
-	{
-		float Rot = PI*0.5;
-		float SinRot;
-		float CosRot;
-		sincos(Rot, SinRot, CosRot);
-		Clip = float2(
-			dot(float2(CosRot, -SinRot), Clip),
-			dot(float2(SinRot,  CosRot), Clip)
-		);
-		UV = Clip * 0.5 + 0.5;
-	}
+	UV = OutputUVToHistogramUV(UV);
 
 	float HueNorm = UV.y;
-	int HueBin = HueToHueBin(HueNorm);
-
 	float SaturationNorm = UV.x;
-	int SaturationBin = SaturationToSaturationBin(SaturationNorm);
 
 	float3 ColorNormYCbCr = float3(
 		// Arbitrary fade to white at center
@@ -168,7 +164,24 @@ void DrawVectorScopeCS(
 
 	bool bColorize = (Flags & FLAG_COLORIZE) != 0;
 
-	uint NumSamples = HistogramTexture.Load(int3(SaturationBin, HueBin, 0)).r;
+	// Each output pixel shows the most populated bin it overlaps: with fewer output pixels than bins, sampling a single bin would skip
+	// bins. The pixel's footprint is an axis aligned rectangle of bins; bin i covers [i - 0.5, i + 0.5) / (Resolution - 1), see
+	// HueToHueBin and SaturationToSaturationBin.
+	const float2 FootprintUV0 = OutputUVToHistogramUV(float2(PixelPosition) / OutputViewSize);
+	const float2 FootprintUV1 = OutputUVToHistogramUV(float2(PixelPosition + 1) / OutputViewSize);
+	const float2 BinScale = float2(SATURATION_RESOLUTION - 1, HUE_RESOLUTION - 1);
+	const int2 MaxBin = int2(SATURATION_RESOLUTION - 1, HUE_RESOLUTION - 1);
+	const int2 FirstBin = clamp(int2(floor(min(FootprintUV0, FootprintUV1) * BinScale + 0.5)), 0, MaxBin);
+	const int2 LastBin = clamp(int2(ceil(max(FootprintUV0, FootprintUV1) * BinScale + 0.5)) - 1, FirstBin, MaxBin);
+
+	uint NumSamples = 0;
+	for (int HueBin = FirstBin.y; HueBin <= LastBin.y; ++HueBin)
+	{
+		for (int SaturationBin = FirstBin.x; SaturationBin <= LastBin.x; ++SaturationBin)
+		{
+			NumSamples = max(NumSamples, HistogramTexture.Load(int3(SaturationBin, HueBin, 0)).r);
+		}
+	}
 
 	uint2 InputColorViewSize = InputColorViewRect.zw - InputColorViewRect.xy;
 	uint NumPixels = InputColorViewSize.x * InputColorViewSize.y;

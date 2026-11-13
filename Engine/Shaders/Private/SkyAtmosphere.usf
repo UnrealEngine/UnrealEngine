@@ -1723,24 +1723,43 @@ void RenderCameraAerialPerspectiveVolumeCS(uint3 ThreadId : SV_DispatchThreadID)
 // Debug
 ////////////////////////////////////////////////////////////
 
-float ViewPortWidth;
-float ViewPortHeight;
+// The charts of the SkyAtmosphere.* visualization endpoints, SKY_ATMOSPHERE_CHART_* set from C++ for FRenderDebugSkyAtmospherePS only.
+#ifdef SKY_ATMOSPHERE_CHART_HEMISPHERE
+
+#include "ColorSpace.ush"
+#include "ScreenPass.ush"
+
+uint Chart;
+float2 ChartSize;
+float SunElevationCount;
+// Maps the pixels drawn to texel positions in the chart at its full size, so the chart can be drawn at the requested output's resolution.
+FScreenTransform SvPositionToChart;
+// FColorSpaceTransform::GetWorkingColorSpaceToSRGB(), including the chromatic adaptation between their white points; row vector convention.
+float4x4 WorkingColorSpaceToRec709;
 
 float Mean3(float3 v)
 {
 	return dot(v, float3(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f));
 }
 
-float3 SimpleTonemap(float3 Luminance)
+// The sky charts integrate in the working color space; they're returned as Rec.709, in the half-float range of the chart texture.
+float3 SkyLuminanceToChartColor(float3 Luminance)
 {
-	return pow(Luminance, 1.0 / 2.2);
+#if WORKING_COLOR_SPACE_IS_SRGB
+	const float3 Rec709 = Luminance;
+#else
+	const float3 Rec709 = mul(Luminance, (float3x3)WorkingColorSpaceToRec709);
+#endif
+	return ClampToHalfFloatRange(Rec709);
 }
 
+// Each chart fills its target with linear values, see the SkyAtmosphere.* endpoint descriptions. The sky charts are pre-exposed by the view, like scene color:
+// IntegrateSingleScatteredLuminance scales the light illuminance by OutputPreExposure.
 void RenderSkyAtmosphereDebugPS(
 	in float4 SVPos : SV_POSITION,
 	out float4 OutLuminance : SV_Target0)
 {
-	float2 PixPos = SVPos.xy;
+	const float2 PixPos = ApplyScreenTransform(SVPos.xy, SvPositionToChart);
 
 	// Common ray marching input
 	SamplingSetup Sampling = (SamplingSetup)0;
@@ -1758,18 +1777,13 @@ void RenderSkyAtmosphereDebugPS(
 	// We position the camera at the same height as the view port camera, along z-up vector
 	float3 WorldPos = float3(0.0f, 0.0f, length((View.TranslatedWorldCameraOrigin - GetSkyPlanetTranslatedWorldCenterAndViewHeightParameter()) * CM_TO_SKY_UNIT));
 
-	// Some organisation constants
-	const float Margin = 2.0f;
-	const float TimeOfDayHeight = 64.0f;
-	const float TimeOfDayTop = TimeOfDayHeight + Margin*2.0f;
+	OutLuminance = float4(0.0f, 0.0f, 0.0f, 1.0f);
 
-	// Hemisphere view, also show a bit of ground.
-	float2 DebugSize = ViewPortWidth * 0.25f;
-	float2 DebugPos = float2(2.0f, ViewPortHeight - DebugSize.y - TimeOfDayTop);
-	if(all(PixPos < (DebugPos+DebugSize)) && all(PixPos > DebugPos))
+	BRANCH
+	if (Chart == SKY_ATMOSPHERE_CHART_HEMISPHERE)
 	{
-		float2 UV = clamp(PixPos - DebugPos, 0.0f, DebugSize) / DebugSize;
-
+		// Hemisphere view, also show a bit of ground.
+		float2 UV = PixPos / ChartSize;
 		UV = UV * 2.0f - 1.0f;
 		float UVLen = length(UV);
 		if (UVLen < 1.0f)
@@ -1785,26 +1799,16 @@ void RenderSkyAtmosphereDebugPS(
 				View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor, 
 				NullLightIlluminance,
 				AerialPespectiveViewDistanceScale);
-			OutLuminance = float4(SimpleTonemap(SS.L), 0.0f);
-			return;
+			OutLuminance.rgb = SkyLuminanceToChartColor(SS.L);
 		}
-		OutLuminance = 0.0f;
-		return;
 	}
-
-	// All-at-once time of day visualization.
-	DebugSize = float2(1024.0f, TimeOfDayHeight);
-	DebugPos = float2(70.0f, ViewPortHeight - DebugSize.y - Margin);
-	// Adaptive TimeOfDay count
-	const float DesiredTimeOfDayWidth = 128.0f;
-	float NumTimeOfDay = floor((ViewPortWidth - DebugPos.x) / DesiredTimeOfDayWidth);
-	DebugSize.x = NumTimeOfDay * DesiredTimeOfDayWidth;
-	if (all(PixPos < (DebugPos + DebugSize)) && all(PixPos > DebugPos))
+	else if (Chart == SKY_ATMOSPHERE_CHART_SUN_ELEVATION)
 	{
-		float2 UV = clamp(PixPos - DebugPos, 0.0f, DebugSize) / DebugSize;
+		// All-at-once time of day visualization: SunElevationCount previews, the sun rising from below the horizon to the zenith.
+		float2 UV = PixPos / ChartSize;
 
-		float CurrentTimeOfDay = floor(UV.x*NumTimeOfDay) / NumTimeOfDay;
-		UV.x = frac(UV.x*NumTimeOfDay);
+		float CurrentTimeOfDay = floor(UV.x*SunElevationCount) / SunElevationCount;
+		UV.x = frac(UV.x*SunElevationCount);
 
 		float LightHorizonAngle = -0.05f + CurrentTimeOfDay * CurrentTimeOfDay * PI * 0.5f;
 		float3 LightDir = float3(cos(LightHorizonAngle), 0.0f, sin(LightHorizonAngle));
@@ -1826,25 +1830,24 @@ void RenderSkyAtmosphereDebugPS(
 			View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor, 
 			NullLightIlluminance,
 			AerialPespectiveViewDistanceScale);
-
-		OutLuminance = float4(SimpleTonemap(SS.L), 0.0f);
-		return;
+		OutLuminance.rgb = SkyLuminanceToChartColor(SS.L);
 	}
-	 
-	// Atmosphere density distribution.
-	DebugSize = float2(ViewPortWidth * 0.2f, ViewPortHeight * 0.7f);
-	DebugPos = float2(ViewPortWidth - DebugSize.x - 2.0f, ViewPortHeight * 0.1f);
-	if (all(PixPos < (DebugPos + DebugSize)) && all(PixPos > DebugPos))
+	else if (Chart == SKY_ATMOSPHERE_CHART_EXTINCTION)
 	{
-		float2 UV = clamp(PixPos - DebugPos, 0.0f, DebugSize) / DebugSize;
+		// Atmosphere density distribution, over a brown ground band at the bottom.
+		const float GroundHeight = SKY_ATMOSPHERE_CHART_EXTINCTION_GROUND_HEIGHT;
+		const float2 GraphSize = float2(ChartSize.x, ChartSize.y - GroundHeight);
+		if (PixPos.y >= GraphSize.y)
+		{
+			OutLuminance.rgb = float3(0.0144f, 0.0039f, 0.0004f); // sRGB (0.125, 0.05, 0.005), no exposure for constant visual
+			return;
+		}
+
+		float2 UV = PixPos / GraphSize;
 		UV.y = 1.0f - UV.y;
 		UV = UV.yx;
 
-		float3 Color = float3(pow(1.0f-UV, 200.0f), 0.0f);
-
 		const float TotMax = 0.01f;	// Cosntant max extinction is less confusing
-
-
 
 		float3 SampleWorldPos = float3(0.0f, 0.0f, Atmosphere.BottomRadiusKm + UV.x * (Atmosphere.TopRadiusKm - Atmosphere.BottomRadiusKm));
 		MediumSampleRGB Sample = SampleAtmosphereMediumRGB(SampleWorldPos);
@@ -1858,22 +1861,11 @@ void RenderSkyAtmosphereDebugPS(
 
 		Curves = saturate((Curves - UV.y)*100000.0f);
 
-		OutLuminance = float4(Curves, 0.0f); // No exposure for constant visual
-		return;
+		OutLuminance.rgb = Curves; // No exposure for constant visual
 	}
-
-	// Brown ground
-	DebugSize.y += 15.0f;
-	if (all(PixPos < (DebugPos + DebugSize)) && all(PixPos > DebugPos))
-	{
-		OutLuminance = float4(float3(0.125f, 0.05f, 0.005f), 0.0f); // No exposure for constant visual
-		return;
-	}
-
-	clip(-1.0f);
-	OutLuminance = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	return;
 }
+
+#endif // SKY_ATMOSPHERE_CHART_HEMISPHERE
 
 
 

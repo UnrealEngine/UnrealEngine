@@ -3,18 +3,22 @@
 #include "RenderTargetViewModeCompositor.h"
 #include "AmbientLightingVolumeVisualization.h"
 #include "CanvasTypes.h"
+#include "ColorScopesVisualization.h"
 #include "CSMDepthBuffersVisualization.h"
 #include "CSMOverlayVisualization.h"
 #include "GlobalShader.h"
 #include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
 #include "LightFunctionAtlasVisualization.h"
+#include "LocalExposureVisualization.h"
 #include "LocalFogVolumeVisualization.h"
+#include "MotionVectorsVisualization.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
 #include "RectLightAtlasVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
+#include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
 #include "ToonProfileVisualization.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
@@ -292,12 +296,17 @@ namespace UE::Renderer::ViewModes
 		// Composed in this order.
 		TUniquePtr<IRenderTargetViewModeCompositor> AllCompositors[] =
 		{
+			// Replace the view: drawn first.
+			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
+			MotionVectors::ViewModes::CreateRenderTargetCompositor(),
+			ColorScopes::ViewModes::CreateRenderTargetCompositor(),
 			IlluminanceMeter::ViewModes::CreateRenderTargetCompositor(),
 			ToonProfile::ViewModes::CreateRenderTargetCompositor(),
 			LightFunctionAtlas::ViewModes::CreateRenderTargetCompositor(),
 			RectLightAtlas::ViewModes::CreateRenderTargetCompositor(),
 			IESAtlas::ViewModes::CreateRenderTargetCompositor(),
 			LocalFogVolume::ViewModes::CreateRenderTargetCompositor(),
+			SkyAtmosphere::ViewModes::CreateRenderTargetCompositor(),
 			CSMOverlay::ViewModes::CreateRenderTargetCompositor(),
 			CSMDepthBuffers::ViewModes::CreateRenderTargetCompositor(),
 			SparseVolumeTextureStreaming::ViewModes::CreateRenderTargetCompositor(),
