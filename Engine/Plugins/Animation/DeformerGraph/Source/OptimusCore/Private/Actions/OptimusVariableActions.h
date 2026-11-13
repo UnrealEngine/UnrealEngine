@@ -24,7 +24,8 @@ public:
 
 	FOptimusVariableAction_AddVariable(
 	    FOptimusDataTypeRef InDataType,
-	    FName InName
+	    FName InName,
+	    const FString& InDefaultValue = FString()
 		);
 
 	UOptimusVariableDescription* GetVariable(IOptimusPathResolver* InRoot) const;
@@ -39,6 +40,9 @@ private:
 
 	// The data type of the variable
 	FOptimusDataTypeRef DataType;
+
+	// The serialized default value of the variable, empty to use the type default
+	FString DefaultValue;
 };
 
 

@@ -28,7 +28,7 @@ public:
 
 	UOptimusResourceDescription() = default;
 
-	/** Returns the owning deformer to operate on this resource */
+	/** Returns the owning deformer to operate on this resource, or null if the resource is no longer in a container */
 	// FIXME: Move to interface-based system.
 	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
