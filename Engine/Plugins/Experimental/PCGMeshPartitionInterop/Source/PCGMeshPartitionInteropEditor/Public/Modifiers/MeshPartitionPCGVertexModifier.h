@@ -54,6 +54,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCGVertexModifier")
 	void SetBoundsCylinder(double Radius, double Height) override;
 
+	void SetSeed(const int32 InSeed) { Seed = InSeed; }
+	void SetWeightChannelNames(const TArray<MeshPartition::FChannelName>& InWeightChannelNames) { WeightChannelNames = InWeightChannelNames; }
+
+	int32 GetSeed() const { return Seed; }
+
 	// MeshPartition::UModifierComponent
 	virtual TArray<FBox> ComputeBounds() const override;
 	virtual bool IsContiguous() const override { return bIsContiguous; }

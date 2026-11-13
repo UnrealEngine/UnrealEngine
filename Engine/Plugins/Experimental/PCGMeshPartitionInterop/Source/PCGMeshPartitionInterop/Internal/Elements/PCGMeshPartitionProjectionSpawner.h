@@ -25,7 +25,7 @@ class UInstancedProjectionModifier;
 /**
 * Class that defines a PCG node for adding mesh projection modifier instances to a megamesh.
 */
-UCLASS(BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Projection Spawner Settings"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Projection Spawner Settings"))
 class UPCGProjectionSpawnerSettings : public UPCGSettings
 {
 	GENERATED_BODY()

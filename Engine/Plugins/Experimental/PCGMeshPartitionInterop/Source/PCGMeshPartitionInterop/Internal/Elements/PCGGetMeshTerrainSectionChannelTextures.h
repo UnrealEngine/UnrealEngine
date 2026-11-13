@@ -20,7 +20,7 @@ namespace UE::MeshPartition
 {
 
 /** Emits the input mesh terrain section's baked channel textures. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGetMeshTerrainSectionChannelTexturesSettings : public UPCGSettings
 {
 	GENERATED_BODY()

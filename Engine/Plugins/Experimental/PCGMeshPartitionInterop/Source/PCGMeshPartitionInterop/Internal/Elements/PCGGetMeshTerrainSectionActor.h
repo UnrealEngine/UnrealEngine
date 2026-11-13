@@ -12,7 +12,7 @@ namespace UE::MeshPartition
 {
 
 /** Emits an attribute set with the soft object path to the actor of the given mesh terrain section. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGetMeshTerrainSectionActorSettings : public UPCGSettings
 {
 	GENERATED_BODY()

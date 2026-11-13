@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGMeshPartitionSelectionKey.h"
-#include "PCGMeshPartitionData.h"
+#include "Data/PCGMeshPartitionData.h"
 
 namespace UE::MeshPartition
 {

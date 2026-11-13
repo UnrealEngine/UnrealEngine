@@ -28,7 +28,7 @@ namespace UE::MeshPartition
  * Outputs Layer Info and Scattering Data as GPU-resident raw buffer proxies, plus NumScatteringThreads as an attribute set so downstream
  * custom HLSL kernels can size their dispatch.
  */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGenerateMeshTerrainScatteringDataSettings : public UPCGSettings
 {
 	GENERATED_BODY()

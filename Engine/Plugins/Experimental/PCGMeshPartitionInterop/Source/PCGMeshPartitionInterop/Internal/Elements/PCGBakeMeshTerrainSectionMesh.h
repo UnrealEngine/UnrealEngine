@@ -57,7 +57,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 }
 
 /** Renders a mesh terrain section into a texture by UV unwrap. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGBakeMeshTerrainSectionMeshSettings : public UPCGSettings
 {
 	GENERATED_BODY()

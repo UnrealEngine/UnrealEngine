@@ -7,7 +7,7 @@
 #include "PCGSettings.h"
 #include "Async/PCGAsyncLoadingContext.h"
 
-#include "PCGGetMeshPartitionGrassTypes.generated.h"
+#include "PCGGetMeshPartitionTexelSizes.generated.h"
 
 namespace UE::MeshPartition
 {
@@ -15,16 +15,16 @@ namespace UE::MeshPartition
 class UMeshPartitionDefinition;
 
 
-/** Emits an attribute set with the landscape grass types declared by a mesh partition definition's material. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPCGGetMeshPartitionGrassTypesSettings : public UPCGSettings
+/** Emits an attribute set with the channel textures and material cache texel sizes from a mesh partition definition. */
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGGetMeshPartitionTexelSizesSettings : public UPCGSettings
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UPCGSettings interface
 #if WITH_EDITOR
-	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetMeshPartitionGrassTypes")); }
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetMeshPartitionTexelSizes")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Generic; }
@@ -37,26 +37,26 @@ protected:
 	//~ End UPCGSettings interface
 
 public:
-	/** Mesh partition definition whose material is queried for landscape grass types. */
+	/** Mesh partition definition to read texel sizes from. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	TSoftObjectPtr<UMeshPartitionDefinition> Definition;
 
-	/** Output attribute name for the material-side grass name (the FName key on the LandscapeGrassOutput input). */
+	/** Output attribute name for the channel textures texel size (in world units). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FName GrassNameAttributeName = FName(TEXT("GrassName"));
+	FName ChannelTexturesTexelSizeAttributeName = FName(TEXT("ChannelTexturesTexelSize"));
 
-	/** Output attribute name for the soft object path to the ULandscapeGrassType asset. */
+	/** Output attribute name for the material cache texel size (in world units). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	FName GrassTypeAttributeName = FName(TEXT("GrassType"));
+	FName MaterialCacheTexelSizeAttributeName = FName(TEXT("MaterialCacheTexelSize"));
 
 	/** By default, the definition is loaded asynchronously; toggle to force synchronous load. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
 };
 
-struct FPCGGetMeshPartitionGrassTypesContext : public FPCGContext, public IPCGAsyncLoadingContext {};
+struct FPCGGetMeshPartitionTexelSizesContext : public FPCGContext, public IPCGAsyncLoadingContext {};
 
-class FPCGGetMeshPartitionGrassTypesElement : public IPCGElementWithCustomContext<FPCGGetMeshPartitionGrassTypesContext>
+class FPCGGetMeshPartitionTexelSizesElement : public IPCGElementWithCustomContext<FPCGGetMeshPartitionTexelSizesContext>
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }

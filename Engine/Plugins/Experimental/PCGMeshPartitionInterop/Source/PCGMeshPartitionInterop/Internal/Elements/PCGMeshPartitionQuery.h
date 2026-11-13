@@ -18,7 +18,7 @@ class AMeshPartition;
 class UModifierComponent;
 class UPCGDataComponent;
 
-UCLASS(BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Query Settings"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Query Settings"))
 class UPCGQuerySettings : public UPCGSettings
 {
 	GENERATED_BODY()

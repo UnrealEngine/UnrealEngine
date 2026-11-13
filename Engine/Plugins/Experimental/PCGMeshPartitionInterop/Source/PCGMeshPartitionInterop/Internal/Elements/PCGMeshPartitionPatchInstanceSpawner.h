@@ -45,7 +45,7 @@ struct FPCGPatchInstanceModifierSpawnerParams
 	bool operator==(const MeshPartition::FPCGPatchInstanceModifierSpawnerParams& InOther) const;
 };
 
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGPatchInstanceSpawnerSettings : public UPCGSettings
 {
 	GENERATED_BODY()

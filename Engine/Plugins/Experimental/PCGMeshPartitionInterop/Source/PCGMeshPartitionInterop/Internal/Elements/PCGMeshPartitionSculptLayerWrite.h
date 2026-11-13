@@ -4,8 +4,8 @@
 
 #include "Data/PCGMeshPartitionData.h" // MeshPartition::EPCGQueryType
 #include "Elements/PCGMeshPartitionModifierSpawnerElementBase.h"
+#include "Elements/PCGMeshPartitionWrite.h" // EPCGMegaMeshWritePositioningMode
 #include "Modifiers/MeshPartitionProjectModifierTypes.h" // ESculptLayerProjectMethod
-#include "PCGMeshPartitionWrite.h" // EPCGMegaMeshWritePositioningMode
 #include "PCGContext.h"
 #include "PCGSettings.h"
 
@@ -34,7 +34,7 @@ class UProjectMeshLayersModifier;
 /**
 *
 */
-UCLASS(BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Layer Write Settings"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Layer Write Settings"))
 class UPCGSculptLayerWriteSettings : public UPCGSettings
 {
 	GENERATED_BODY()

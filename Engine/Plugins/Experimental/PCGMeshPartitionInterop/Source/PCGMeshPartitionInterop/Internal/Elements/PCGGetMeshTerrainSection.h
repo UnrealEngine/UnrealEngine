@@ -12,7 +12,7 @@ namespace UE::MeshPartition
 {
 
 /** Emits one UPCGMeshTerrainSectionData per mesh terrain section that overlaps the generation volume. */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGGetMeshTerrainSectionSettings : public UPCGSettings
 {
 	GENERATED_BODY()

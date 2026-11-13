@@ -30,7 +30,7 @@ namespace UE::MeshPartition
  *
  * Outputs the two textures as GPU-resident texture data and the tile buffers as raw buffer proxies.
  */
-UCLASS(BlueprintType, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGAnalyzeMeshSectionSettings : public UPCGSettings
 {
 	GENERATED_BODY()

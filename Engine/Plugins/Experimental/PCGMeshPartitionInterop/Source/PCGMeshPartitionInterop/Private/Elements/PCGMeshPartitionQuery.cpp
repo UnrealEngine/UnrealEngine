@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGMeshPartitionQuery.h"
+#include "Elements/PCGMeshPartitionQuery.h"
 
 #include "PCGComponent.h"
 #include "PCGGraphExecutionStateInterface.h"

@@ -19,7 +19,7 @@ namespace UE::MeshPartition
 * The PCG Adapter modifier spawns a MeshPartition::UPCGDataComponent on the final processed mesh.
 * The PCGDataComponent contains a cached FDynamicMesh and FDynamicMeshAABBTree which are used for editor and runtime pcg sampling of the built mesh data
 */
-UCLASS(meta=(BlueprintSpawnableComponent, DisplayName = "Mesh Partition PCG Adapter Component"))
+UCLASS(MinimalAPI, meta=(BlueprintSpawnableComponent, DisplayName = "Mesh Partition PCG Adapter Component"))
 class UPCGAdapterComponent : public MeshPartition::UModifierComponent
 {
 	GENERATED_BODY()

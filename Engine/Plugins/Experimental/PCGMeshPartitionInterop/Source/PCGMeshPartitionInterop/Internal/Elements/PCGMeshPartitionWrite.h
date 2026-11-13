@@ -18,7 +18,7 @@ class USimpleWriteModifier;
 /**
 *
 */
-UCLASS(BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Write Settings"))
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), Meta = (DisplayName = "Mesh Partition PCG Write Settings"))
 class UPCGWriteSettings : public UPCGSettings
 {
 	GENERATED_BODY()
