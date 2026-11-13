@@ -341,6 +341,12 @@ bool UChaosMoverBackend::IsLocallyControlled() const
 	return !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 }
 
+bool UChaosMoverBackend::IsRemotelyControlled() const
+{
+	const APawn* OwnerAsPawn = Cast<APawn>(GetMoverComponent().GetOwner());
+	return OwnerAsPawn && OwnerAsPawn->GetController() && !OwnerAsPawn->IsLocallyControlled();
+}
+
 void UChaosMoverBackend::CreateNetworkPhysicsDataHelpers(
 	TUniquePtr<FNetworkPhysicsDataHelper>& OutInputHelper,
 	TUniquePtr<FNetworkPhysicsDataHelper>& OutStateHelper)
@@ -702,8 +708,7 @@ void UChaosMoverBackend::ProduceInputData(int32 PhysicsStep, int32 NumSteps, con
 	SimInputs.UpDir = MoverComp.GetUpDirection();
 	SimInputs.bIsGeneratingInputsLocally = bIsGeneratingInputsLocally;
 	AActor* OwningActor = MoverComp.GetOwner();
-	APawn* OwnerAsPawn = Cast<APawn>(OwningActor);
-	SimInputs.bIsRemotelyControlled = OwnerAsPawn ? (OwnerAsPawn->GetController() && !OwnerAsPawn->IsLocallyControlled()) : false;
+	SimInputs.bIsRemotelyControlled = IsRemotelyControlled();
 	SimInputs.OwningActor = OwningActor;
 	SimInputs.World = GetWorld();
 	SimInputs.AsyncNetworkPhysicsComponent = GetAsyncNetworkPhysicsComponent();

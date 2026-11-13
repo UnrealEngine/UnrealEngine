@@ -115,6 +115,10 @@ public:
 	// Returns true when this machine should generate simulation inputs locally (Autonomous Proxy character on a client or NPC on a server).
 	CHAOSMOVER_API virtual bool IsLocallyControlled() const;
 
+	// Returns true when a remote machine controls the body, which is the server's view of a client's pawn.
+	// Reads the owning pawn's controller. Backends whose owner is not a pawn override this.
+	CHAOSMOVER_API virtual bool IsRemotelyControlled() const;
+
 	CHAOSMOVER_API virtual UWorld* GetWorld() const override;
 
 	// Game-thread access to the controlled body's owner, including any updated object override.
