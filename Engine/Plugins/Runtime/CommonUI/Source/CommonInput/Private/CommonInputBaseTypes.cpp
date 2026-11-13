@@ -9,6 +9,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Styling/SlateBrush.h"
+#include "UObject/GarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonInputBaseTypes)
 
@@ -343,6 +344,14 @@ void UCommonInputPlatformSettings::AddControllerDataEntry(TSoftClassPtr<UCommonI
 	if (ensure(!Entry.IsNull()))
 	{
 		ControllerData.AddUnique(Entry);
+
+		// Loading is not allowed during garbage collection. Emptying the class cache makes the next InitializeControllerData call, made by every query, rebuild it from ControllerData.
+		if (IsGarbageCollecting())
+		{
+			ControllerDataClasses.Reset();
+			return;
+		}
+
 		if (ControllerData.Num() == (ControllerDataClasses.Num() + 1))
 		{
 			if (TSubclassOf<UCommonInputBaseControllerData> ControllerDataClass = Entry.LoadSynchronous())
