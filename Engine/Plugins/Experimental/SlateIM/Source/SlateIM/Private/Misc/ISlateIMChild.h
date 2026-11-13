@@ -46,10 +46,8 @@ struct FSlateIMChild : private TUnion<TYPE_OF_NULLPTR, TSharedRef<SWidget>, TSha
 	TSharedPtr<WidgetType> GetWidget() const
 	{
 		TSharedPtr<SWidget> Widget = GetWidget();
-
-		// Compare the class data rather than the type names: SLATE_DECLARE_WIDGET names the type after the template
-		// (e.g. "SSpinBox" for SSpinBox<int32> and SSpinBox<float>), while each instantiation has its own class data.
-		if (Widget && &Widget->GetWidgetClass() == &WidgetType::StaticWidgetClass())
+		
+		if (Widget && Widget->GetWidgetClass().GetWidgetType() == WidgetType::StaticWidgetClass().GetWidgetType())
 		{
 			return StaticCastSharedPtr<WidgetType>(Widget);
 		}
