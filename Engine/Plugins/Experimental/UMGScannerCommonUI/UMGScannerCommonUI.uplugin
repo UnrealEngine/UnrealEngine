@@ -1,0 +1,40 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "UMG Scanner CommonUI",
+	"Description": "Teaches UMG Scanner what CommonUI widgets offer: common buttons, rotators and tabs, input bindings with their keys as the action router processes them, and the widgets that display a binding.",
+	"Category": "UI",
+	"CreatedBy": "Epic Games, Inc.",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "UMGScannerCommonUI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "UMGScanner",
+			"Enabled": true
+		},
+		{
+			"Name": "CommonUI",
+			"Enabled": true
+		},
+		{
+			"Name": "EnhancedInput",
+			"Enabled": true
+		},
+		{
+			"Name": "WidgetHelper",
+			"Enabled": true
+		}
+	]
+}

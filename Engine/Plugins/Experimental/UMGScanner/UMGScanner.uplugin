@@ -1,0 +1,28 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "UMG Scanner",
+	"Description": "Asks a live UMG widget what it can do. Lists the actions a widget and its descendants offer, with their triggers, availability and expected outcome, for Python and AI tools. Widget classes describe themselves through an extension API; UMGScannerCommonUI and UMGScannerMVVM add CommonUI and view model support.",
+	"Category": "UI",
+	"CreatedBy": "Epic Games, Inc.",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "UMGScanner",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "WidgetHelper",
+			"Enabled": true
+		}
+	]
+}
