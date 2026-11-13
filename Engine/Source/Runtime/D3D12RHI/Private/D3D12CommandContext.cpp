@@ -38,7 +38,8 @@ static void UpdateD3D12ASDStatistics(FD3D12Adapter& Adapter)
 
 	SET_D3D12_ASD_STAT_AND_CSV(DefaultPSDBRegistered, Statistics.DefaultPSDBRegistered ? 1 : 0);
 
-	// PSDB misses are a subset of total misses. Kept out of CSV until verified across IHVs (AMD reports 0 so far).
+	// PSDB misses satisfied by another cache and total cache misses are mutually exclusive.
+	// Keep PSDB misses out of CSV until verified across IHVs (AMD reports 0 so far).
 	SET_D3D12_ASD_STAT_AND_CSV(PSOsCreated, PSOStatistics.NumCreated);
 	SET_D3D12_ASD_STAT(PSOPSDBCacheMissed, PSOStatistics.NumPSDBCacheMissed);
 	SET_D3D12_ASD_STAT_AND_CSV(PSOTotalCacheMissed, PSOStatistics.NumTotalCacheMissed);

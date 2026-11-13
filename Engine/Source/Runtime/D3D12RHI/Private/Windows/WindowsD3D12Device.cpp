@@ -1541,6 +1541,19 @@ static void RegisterASDApplication()
 #endif // D3D12RHI_USE_ASD
 }
 
+static FD3D12ObjectCacheStats ConvertD3D12ObjectCacheStats(const D3D12_CREATE_STATE_OBJECT_STATISTICS& Statistics)
+{
+	FD3D12ObjectCacheStats Result;
+	Result.NumCreated = Statistics.NumCreated;
+	Result.NumOtherCacheHits = Statistics.NumPSDBCacheMissed;
+	Result.NumTotalCacheMissed = Statistics.NumTotalCacheMissed;
+	Result.NumCacheUnknown = Statistics.NumCacheUnknown;
+	// Concurrent counter updates can temporarily make misses and unknowns exceed creations.
+	const int64 NumPSDBCacheHits = static_cast<int64>(Result.NumCreated) - Result.NumOtherCacheHits - Result.NumTotalCacheMissed - Result.NumCacheUnknown;
+	Result.NumPSDBCacheHits = static_cast<uint32>(FMath::Max<int64>(NumPSDBCacheHits, 0));
+	return Result;
+}
+
 FD3D12PSOCacheStats FD3D12DynamicRHI::RHIGetPSOCacheStats() const
 {
 	check(IsInGameThread());
@@ -1568,14 +1581,8 @@ FD3D12PSOCacheStats FD3D12DynamicRHI::RHIGetPSOCacheStats() const
 	{
 		Result.Status = ED3D12PSOCacheStatsStatus::Valid;
 		Result.bDefaultPSDBRegistered = Statistics.DefaultPSDBRegistered != 0;
-		Result.PipelineStateObjects.NumCreated = Statistics.PipelineStateObjectStatistics.NumCreated;
-		Result.PipelineStateObjects.NumPSDBCacheMissed = Statistics.PipelineStateObjectStatistics.NumPSDBCacheMissed;
-		Result.PipelineStateObjects.NumTotalCacheMissed = Statistics.PipelineStateObjectStatistics.NumTotalCacheMissed;
-		Result.PipelineStateObjects.NumCacheUnknown = Statistics.PipelineStateObjectStatistics.NumCacheUnknown;
-		Result.StateObjects.NumCreated = Statistics.StateObjectStatistics.NumCreated;
-		Result.StateObjects.NumPSDBCacheMissed = Statistics.StateObjectStatistics.NumPSDBCacheMissed;
-		Result.StateObjects.NumTotalCacheMissed = Statistics.StateObjectStatistics.NumTotalCacheMissed;
-		Result.StateObjects.NumCacheUnknown = Statistics.StateObjectStatistics.NumCacheUnknown;
+		Result.PipelineStateObjects = ConvertD3D12ObjectCacheStats(Statistics.PipelineStateObjectStatistics);
+		Result.StateObjects = ConvertD3D12ObjectCacheStats(Statistics.StateObjectStatistics);
 	}
 	return Result;
 }

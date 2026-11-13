@@ -32,16 +32,19 @@ enum class ED3D12PSOCacheStatsStatus : uint8
 };
 
 /**
- * D3D12 pipeline creation counters for PSDB and local driver caches, accumulated since device creation, including background precaching.
+ * D3D12 pipeline creation counters for PSDB and other observed caches, accumulated since device creation, including background precaching.
+ * PSDB hits, other cache hits, total cache misses, and unknown outcomes are mutually exclusive.
  * Counters are updated individually, so concurrent creation can make a snapshot temporarily inconsistent.
  */
 struct FD3D12ObjectCacheStats
 {
 	/** Successfully created objects. */
 	uint32 NumCreated = 0;
-	/** Objects not found in the PSDB; these may still hit a local driver cache. */
-	uint32 NumPSDBCacheMissed = 0;
-	/** Misses across all driver caches, not just the PSDB. */
+	/** Creations satisfied by the PSDB, inferred from the other counters. */
+	uint32 NumPSDBCacheHits = 0;
+	/** Creations not satisfied by the PSDB but satisfied by another observed cache. */
+	uint32 NumOtherCacheHits = 0;
+	/** Creations with a required lookup that missed all observed caches. */
 	uint32 NumTotalCacheMissed = 0;
 	/** Creations for which the runtime could not observe cache lookup status. */
 	uint32 NumCacheUnknown = 0;
