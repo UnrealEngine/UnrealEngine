@@ -1,10 +1,11 @@
 # Crash reports
 
-A web game that crashes produces a real UE crash report: the engine's `CrashContext.runtime-xml` with its portable call stack
-and the browser's details (the game's log and crash data only when the project asks for them), uploaded by the page after
-the module has stopped, in the format CrashReportClient sends, so the engine's crash
+A web game that crashes produces a real UE crash report: the engine's `CrashContext.runtime-xml` with its portable call stack,
+reduced to a list of fields ([What leaves](#what-leaves): no ID of the player or the browser, no command line, log or free
+text), uploaded by the page after the module has stopped, in the format CrashReportClient sends, so the engine's crash
 pipeline takes it. Off by default: nothing is uploaded, in any build configuration, until the project names an endpoint.
-Breakpad symbols are written by build machines only, unless a build asks otherwise.
+Breakpad symbols, with line records in the configurations that can have them, are written by build machines only, unless a
+build asks otherwise.
 
 What turns it on:
 
@@ -12,11 +13,12 @@ What turns it on:
 |---|---|---|---|
 | `CrashReportUrl=<https endpoint>` | `[/Script/WasmTargetPlatform.WasmTargetSettings]`, the project's `Platforms/Wasm/Config/WasmEngine.ini` | empty: the page sends nothing, shows no "Send a report" button, and a stopped pthread or an unhandled wasm rejection does not stop the page (as without crash reports) | nothing until a crash |
 | `bWritePsym=True` / `False` in a `[WasmCrashSymbols]` section of the same ini (its own section, read by UnrealBuildTool: `WasmTargetRules.bWritePsym`; not in the settings' section, which saving Project Settings rewrites), `-WasmPsym` / `-NoWasmPsym` on the UBT command line (`-ubtargs=-WasmPsym` for BuildCookRun), or `WasmPlatform.bWritePsym` in the Target.cs | | on build machines (`IsBuildMachine=1`, which Horde sets), off elsewhere | the function-only `<Game>.wasm.psym` ([below](#breakpad-symbols-for-the-crash-backend-psym)): a post-build step of 7 to 14 s for Lyra Development (a 69 MB file); the link is unchanged |
-| `bPsymLines=True` in `[WasmCrashSymbols]`, `-WasmPsymLines` on the UBT command line, or `WasmPlatform.bPsymLines` in the Target.cs | | off, on build machines too | line records in the `.psym` (Development, DebugGame, Debug; it writes the `.psym` too): Lyra Development's link 29 s to 199 s and 3.3 to 27.7 GB, a 274 MB `.psym` and a 719 MB debug `.wasm`, and about 130 s for the post-build step |
+| `bPsymLines=True` / `False` in `[WasmCrashSymbols]`, `-WasmPsymLines` / `-NoWasmPsymLines` on the UBT command line, or `WasmPlatform.bPsymLines` in the Target.cs | | on build machines (`IsBuildMachine=1`), off elsewhere; an explicit setting wins either way | line records in the `.psym` (Development, DebugGame, Debug; it writes the `.psym` too): Lyra Development's link 29 s to 199 s and 3.3 to 27.7 GB, a 274 MB `.psym` and a 719 MB debug `.wasm`, and about 130 s for the post-build step |
 
-A Horde job that builds a game or the installed engine gets the function-only `.psym` by default; for file and line records
-it adds `-WasmPsymLines` to its UBT arguments (BuildCookRun: `-ubtargs=-WasmPsymLines`; BuildGraph's Compile task:
-`Arguments="-WasmPsymLines"`). A job that wants none adds `-NoWasmPsym`.
+A Horde job that builds a game or the installed engine gets the `.psym` with file and line records by default (Development,
+DebugGame and Debug; Shipping and Test name functions only). A job that wants function records only adds `-NoWasmPsymLines`
+to its UBT arguments (BuildCookRun: `-ubtargs=-NoWasmPsymLines`; BuildGraph's Compile task: `Arguments="-NoWasmPsymLines"`);
+one that wants none adds `-NoWasmPsym -NoWasmPsymLines`. A local build asks for lines with `-WasmPsymLines`.
 
 ## Setting an endpoint
 
@@ -26,10 +28,10 @@ Project Settings > Platforms > Wasm > Error reports (`[/Script/WasmTargetPlatfor
 | Setting | Page `<meta>` | What |
 |---|---|---|
 | `CrashReportUrl` | `ue-crash-url` | the endpoint, https (http only on `localhost` or `127.0.0.1`, for a local receiver). Empty (the default): no report, ever. Applies to every configuration, Shipping included |
-| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report" and nothing leaves before the click; a line under the buttons says what the report holds and names the endpoint's host. False (`always`): the report goes at once |
+| `bCrashReportAsksFirst` | `ue-crash-consent` | True (default, `ask`): the error card offers "Send a report" and nothing leaves before the click; a line under the buttons says what the report holds and names the endpoint's host (the report is built when the game stops, so the click sends what the line describes, and a report that will not be sent withdraws the button and the line). False (`always`): the report goes at once |
 | `CrashReportFormat` | `ue-crash-format` | `Json` (default, `json`): one JSON POST, for an endpoint of your own (the format the page sent before). `CrashReportClient` (`crc`): CrashReportClient's Data Router upload, for the engine's crash pipeline |
 | `bCrashReportEnsures` | `ue-crash-ensures` | also report the engine's first four distinct ensures, as non-fatal reports (only with `bCrashReportAsksFirst` False: the game goes on, so nobody is asked). Default False |
-| `bCrashReportIncludeLog` | `ue-crash-log` | also send the game's log (`<Project>.log`), the context's game data (`FGenericCrashContext::SetGameData`) and the last 60 engine lines (masked as the console's are, up to 300 characters each), the log and game data as written, as CrashReportClient's `bSendLogFile` does on other platforms. Default False: a report carries the crash context (its game data left out), its call stack and the browser's details only |
+| `bCrashReportIncludeLog` | `ue-crash-log` | not read in UE 5.9: a report never carries the game's log, the context's game data or the engine lines. UAT still writes the meta |
 | `bCrashReportOutOfMemory` | `ue-crash-oom` | also report a stop that ran out of memory: the page's out-of-memory card, or an engine context of type `OutOfMemory`. Default False: on phones and tablets most of them are the browser's memory limit for the tab, not a bug, so they are not uploaded (the console says `PAGE CRASH_REPORT not sent: out of memory (ue-crash-oom 0)`) |
 
 ```ini
@@ -49,30 +51,61 @@ page load. `-nocrashreports` on the command line turns reports off for that run.
 `crc` (CrashReportClient's `FCrashUploadToDataRouter`, `Engine/Source/Runtime/CrashReportCore/Private/CrashUpload.cpp`):
 
 ```
-POST <CrashReportUrl>?AppID=CrashReporter&AppVersion=<EngineVersion>&AppEnvironment=<Dev|Release>&UploadType=crashreports&UserID=<LoginId>|<EpicAccountId>|
+POST <CrashReportUrl>?AppID=CrashReporter&AppVersion=<EngineVersion>&AppEnvironment=<Dev|Release>&UploadType=crashreports&UserID=||
 Content-Type: application/octet-stream
 body: zlib( 'CR1', <folder> and <folder>.uecrash as 260-character ANSI arrays (int32 length, then the characters, zero-padded),
             int32 uncompressed size, int32 file count,
             per file: int32 index, the name as a 260-character array, int32 length + the bytes )   (little-endian)
 ```
 
-`<folder>` is the context's `CrashGUID` (`UECC-Wasm-<GUID>_<index>`); `AppEnvironment` is `Dev` for an internal build. The
-files: `CrashContext.runtime-xml` and `WasmCrashInfo.json` (the page's kind, message, browser and GPU, the page path without
-its query, the binaries' URLs and sha1s, the symbol map's name, the files that differed from `wasm-cache.json`); with
-`bCrashReportIncludeLog` also `<Project>.log` (this page load's OPFS log, its last 2 MB, else the engine's last 60 lines the
-page kept, as they were when the game stopped). An ensure's report has no log. The browser's `CompressionStream('deflate')`
-is zlib; without it the page writes stored deflate blocks, which are zlib too.
+`<folder>` is the context's `CrashGUID` (`UECC-Wasm-<GUID>_<index>`); `AppEnvironment` is `Dev` for an internal build;
+`UserID` keeps CrashReportClient's `LoginId|EpicAccountId|OperatingSystemId` shape with each part empty. The files:
+`CrashContext.runtime-xml` and `WasmCrashInfo.json`. An ensure's report is the same. The browser's
+`CompressionStream('deflate')` is zlib; without it the page writes stored deflate blocks, which are zlib too.
 
-`json`: one POST of `application/json`: `kind`, `message` (the page's), `browser`, `adapter`, `page`, `files` (the binaries'
-sha1s), `symbols`, `mismatches`, the last 60 engine lines with `bCrashReportIncludeLog` (as they were when the game stopped, also when the report is sent later, after a click), and the context's `crash_type`, `crash_guid`, `error_message`, `callstack` and
-`context` (the whole XML).
+`json`: one POST of `application/json`: `WasmCrashInfo.json`'s fields and `context` (the context as it leaves).
 
-What leaves, in both formats: no cookies, no storage contents, no command line, no page query string. The context's
-`<CommandLine>` (which holds the page's `?args=` and the tokens a portal adds) is removed, by the engine and again by the page,
-and URL query strings are removed from its call stack and its `<ErrorMessage>`. By default the context's `<GameData>` (a project's own values)
-is left out and no log or engine line is sent; with `bCrashReportIncludeLog` the log, the game data and the engine lines go as
-the engine wrote them (the engine lines with the page's usual line rules: `[command line removed]` for the command line).
-`UserName` is empty outside internal builds, as the generic context sends it.
+`WasmCrashInfo.json` (version 3): `version`, `project` (the `ue-project` name), `kind` (the page's: `abort`, `out-of-memory`,
+`device-lost`, `page`, `ensure`), the context's `crash_type`, `crash_guid`, `error_message` and `callstack`,
+`context_source`, `files` (the staged binaries' file names and sha1s, the build's public file hashes) and `symbols` (the
+symbol map's name).
+
+### What leaves
+
+The page builds a new `FGenericCrashContext` from a list of the engine's fields (`reportFields` in `Build/Template/wasm-play.js`);
+a field that is not listed, or whose value does not have the listed form (a number, a flag, a short build word, a build label without spaces or quotes), is left out:
+
+| Section | Fields |
+|---|---|
+| `RuntimeProperties` | `CrashVersion`, `ExecutionGuid` (a random ID per run of the game, which ties a run's ensures to its crash), `CrashGUID`, `IsEnsure`, `IsStall`, `IsAssert`, `CrashType`, `ErrorMessage` (reduced, below), `CrashReporterMessage` (only `Attended` or `Unattended`), `SecondsSinceStart`, `IsInternalBuild`, `IsPerforceBuild`, `IsWithDebugInfo`, `IsSourceDistribution`, `IsUERelease`, `IsRequestingExit`, `GameName`, `ExecutableName`, `BuildConfiguration`, `PlatformName`, `PlatformFullName`, `PlatformNameIni`, `EngineMode`, `EngineModeEx`, `EngineVersion`, `EngineCompatibleVersion`, `BuildVersion`, `Symbols`, `CrashDumpMode`, `NumMinidumpFramesToIgnore`, every `MemoryStats.*` number, `CallStack` (reduced, below), `PCallStack` (its frame lines), `PCallStackHash` |
+| `PlatformProperties` | `Wasm.Module`, `Wasm.Symbols`, `Wasm.ContextSource`, `Wasm.PageKind`, `Wasm.JsThread`, `Wasm.Browser` (the browser's name, major version and OS, as the upload's own User-Agent header has them), `Wasm.Pointer64`, `Wasm.IsGameThread`, `Wasm.IsOutOfMemory`, `Wasm.HeapBytes`, `Wasm.HeapMaxBytes` |
+| `EngineData` | `RHI.RHIName`, `RHI.FeatureLevel` (the web graphics tier) |
+
+Left out, among others: `LoginId` and `MachineId` (the random ID the engine keeps for the browser), `EpicAccountId`,
+`UserName`, `CommandLine`, `BaseDir` and `RootDir`, `UserActivityHint`, `UserDescription`, `GameSessionID`, `DeploymentName`,
+the CPU and OS fields (`Misc.*`), the GPU's name and device ID (`RHI.AdapterName`, `RHI.DeviceId`, `RHI.GPUVendor`), every
+other engine data value, the game data (`FGenericCrashContext::SetGameData`), the locale, and `Wasm.JsStack`.
+
+- `ErrorMessage` is reduced to where the error happened: the engine's `Fatal error: [File:<file>] [Line: <n>]`,
+  `Assertion failed: [File:<file>] [Line: <n>]` or `Ensure condition failed: [File:<file>] [Line: <n>]` (without the checked
+  expression, which the file and line name in the build's source, and without the message a fatal log or a `checkf` formats,
+  which can hold anything the game printed), or a WebAssembly trap's kind, one of the browser engines' own trap texts
+  (`trapKinds`: `RuntimeError: memory access out of bounds`). Any other message (an abort's or a script's text, a script's
+  own `RuntimeError`, the browser's other text) is sent empty.
+- `CallStack` keeps only its frames: `at <function> (<file>:<line>:<column>)`, `at <file>:wasm-function[<n>]:0x<offset>` (V8)
+  or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL reduced to its file name (no host, folders or
+  query); a function name that is not an identifier path reads `<function>`. An exception's message lines are left out.
+  `PCallStack` is what the crash pipeline symbolicates.
+
+Nothing else leaves: no cookies (`credentials: 'omit'`), no Referer, no storage contents, no log, no engine lines, no page
+address, title or query string, and no list of the files that differed from `wasm-cache.json`.
+
+The report is built when the game stops, under both consents, so an error after the stop (a render-fence timeout after a
+stopped main thread, say) does not become its context; under consent `ask` the click uploads it (a retry after a failed
+upload sends the same bytes). Each upload logs `PAGE CRASH_REPORT sent <format> <kind> <bytes> bytes, status <n>, CrashGUID
+<guid>, endpoint <origin and path>, request id <X-Epic-Correlation-ID or X-Request-ID when the response exposes it, or none>`;
+a failure logs `PAGE CRASH_REPORT failed, CrashGUID <guid or none>: ...` (an ensure's, `PAGE CRASH_REPORT ensure failed,
+CrashGUID <guid>: ...`). The endpoint's query is never logged. The error card's log download keeps a CrashGUID readable.
 
 ## Where the context comes from
 
@@ -151,10 +184,11 @@ at `0x3d6ec0` is DWARF address `0x27b209`). `wasm_psym.py --lookup <psym> <repor
 With `bWritePsym` alone the `.psym` names functions only (FUNC records, as `symbolize.py` names them, each with its line-0
 record), in every configuration: the link is as without crash symbols, and the post-build step writes the `.psym` from the
 `.wasm` and the symbol map in seconds. The crash backend then gives a function name for each frame but no file and line.
-Line records (`FILE` records, and under each FUNC its `<addr> <size> <line> <file>` records) are an opt-in on top for the
-builds that link without Binaryen's optimizer (Development, DebugGame and Debug): `-WasmPsymLines` on the UBT command line
-(`-ubtargs=-WasmPsymLines` for BuildCookRun), `bPsymLines=True` in the ini's `[WasmCrashSymbols]` section, or `WasmPlatform.bPsymLines = true`
-in the Target.cs; it writes the `.psym` whatever `bWritePsym` says. The compiles then add `-gline-tables-only -fdebug-default-version=4
+Line records (`FILE` records, and under each FUNC its `<addr> <size> <line> <file>` records) are on by default on build
+machines (`IsBuildMachine=1`) for the builds that link without Binaryen's optimizer (Development, DebugGame and Debug), and
+an opt-in elsewhere: `-WasmPsymLines` / `-NoWasmPsymLines` on the UBT command line (`-ubtargs=-WasmPsymLines` for
+BuildCookRun), `bPsymLines=True` / `False` in the ini's `[WasmCrashSymbols]` section, or `WasmPlatform.bPsymLines` in the
+Target.cs, each over the default; it writes the `.psym` whatever `bWritePsym` says. The compiles then add `-gline-tables-only -fdebug-default-version=4
 -gno-column-info` (no code change), and the link (em++ `-gseparate-dwarf`) writes the DWARF into `<Game>.wasm.debug.wasm`,
 which the post-build step reads. With DWARF in the module Binaryen keeps each function's local declarations in their
 original order (other code bytes than a link without DWARF), so the link then rewrites the shipped `.wasm` the way a link
@@ -192,7 +226,8 @@ Paths are under `Engine/Platforms/Wasm/`; line numbers as of this writing.
 - `Source/Runtime/Core/Private/WasmPlatformCrashContext.cpp:257`, `Build/Template/wasm-play.js:377`: the portable call stack takes every wasm frame; frames of another wasm module a page script runs are not told apart from the game's.
 - `Build/Template/wasm-loader.js:824`: with an endpoint, any unhandled `WebAssembly.RuntimeError` rejection stops the game and is reported, a page script's own wasm module's too; an Emscripten abort with no wasm frames carries no wasm stack. A rejection is taken for a trap only when its stack has `wasm-function[N]` frames or an `Aborted(` message; a browser that names frames `$funcN` (a module with a name section) is not stopped on.
 - `Build/Template/wasm-play.js:365`: the game's module is the first `.wasm` in the stage's file list (a Wasm stage has one).
-- `Build/Template/wasm-play.js:413`: the context's `ErrorMessage` goes as the engine wrote it, without its URL query strings but without the console's masking of key=value secrets and long tokens (as CrashReportClient sends it).
+- `Build/Template/wasm-play.js` (`crashBuild`): the `crc` format's `UserID` is `||` (each part empty); CrashReportClient always fills `LoginId`, so a receiver that requires it would refuse the report.
+- `Build/Template/wasm-play.js` (`reportStack`): a frame is told by its shape; a line of an exception's message that has a frame's exact shape (`at Name (file.js:1:2)`) is kept as a frame, its URL reduced to the file name.
 - `Build/Template/wasm-play.js:393`: a frame's URL query is removed up to its `:line:column`; a query value that itself ends in `:digits` on a frame without a location keeps those digits.
 - `Build/Template/wasm-play.js:348`: a report waits up to 2 s for the engine's context (a reload in that time loses it); an earlier recorded stop can shorten the wait.
 - `Source/Runtime/WebGPURHI/Private/WebGPUDevice.cpp:1566`: `GIsGPUCrashed` is a plain bool written from the device-lost callback, as other RHIs write it; a concurrent read (hang detection) is a data race.
@@ -200,7 +235,7 @@ Paths are under `Engine/Platforms/Wasm/`; line numbers as of this writing.
 - `Build/Tools/deploy/wasm_psym.py:911`: a DWARF row of line 0 is a line-0 record; the engine's BreakpadSymbolEncoder reads line 0 as the previous record's line.
 - `Build/Tools/deploy/wasm_psym.py` (CodeMap, symbol map check): a debug `.wasm` or symbol map of another link with the same code and function count is not told apart; the build deletes and writes both with each link, so only a hand-made input can mix them.
 - `Build/Tools/deploy/wasm_psym.py:603`: DWARF 5 string offsets assume `DW_AT_str_offsets_base` comes first; the build emits DWARF 4.
-- `Source/Programs/UnrealBuildTool/WasmTargetRules.cs:110`: `bPsymLines` changes the compile, so a target that sets it needs its own build environment (not an installed engine's), in every configuration; `-WasmPsymLines` gives lines only to the code compiled in that build.
+- `Source/Programs/UnrealBuildTool/WasmTargetRules.cs:112`: `bPsymLines` changes the compile, so a target that sets it other than its default needs its own build environment (not an installed engine's), in every configuration; `-WasmPsymLines` gives lines only to the code compiled in that build. On a build machine every web compile adds `-gline-tables-only` by default, and Development, DebugGame and Debug links take the DWARF path (Lyra Development: 29 s to 199 s).
 - `Source/Programs/UnrealBuildTool/WasmToolChain.cs:106`: line records need the `-O1` link that `LinkOptimization` picks; a level given through `ExtraLinkArgs` is not seen.
 - `Source/Programs/UnrealBuildTool/WasmToolChain.cs:803`: with the `.psym` on, the symbol map is a link output; a link whose extra arguments keep em++ from writing it links again each build (and names functions by index). With it off, a map deleted by hand comes back only with the next link.
 - `Source/Programs/UnrealBuildTool/WasmToolChain.cs:927`: the DWARF post-link step keeps the name section for `-WasmKeepNames` and for `ExtraLinkArgs`, not for other link arguments that ask for it.

@@ -148,6 +148,36 @@ namespace UnrealBuildTool.Tests
 			}
 		}
 
+		[TestMethod]
+		public void TestWasmCrashSymbolsDefaultToBuildMachines()
+		{
+			// Found by name, so this project builds without the Wasm platform extension
+			if (typeof(TargetRules).GetProperty("WasmPlatform") is not PropertyInfo wasmPlatformProperty)
+			{
+				Assert.Inconclusive("This UnrealBuildTool has no Wasm platform extension");
+				return;
+			}
+
+			Type rulesType = wasmPlatformProperty.PropertyType;
+			bool Get(object rules, string name) => (bool)(rulesType.GetField(name)?.GetValue(rules) ?? throw new InvalidOperationException($"WasmTargetRules.{name} is missing"));
+			object NewRules(params string[] arguments)
+			{
+				object rules = Activator.CreateInstance(rulesType) ?? throw new InvalidOperationException("WasmTargetRules could not be made");
+				new CommandLineArguments(arguments).ApplyTo(rules, new TestLogger());
+				return rules;
+			}
+
+			// The crash symbols and their line records: on by default on build machines (IsBuildMachine=1) only
+			Assert.AreEqual(Unreal.IsBuildMachine(), Get(NewRules(), "bWritePsym"));
+			Assert.AreEqual(Unreal.IsBuildMachine(), Get(NewRules(), "bPsymLines"));
+
+			// The command line wins over the default either way
+			Assert.IsTrue(Get(NewRules("-WasmPsymLines"), "bPsymLines"));
+			Assert.IsFalse(Get(NewRules("-NoWasmPsymLines"), "bPsymLines"));
+			Assert.IsTrue(Get(NewRules("-WasmPsym"), "bWritePsym"));
+			Assert.IsFalse(Get(NewRules("-NoWasmPsym"), "bWritePsym"));
+		}
+
 		/// <summary>
 		/// A different value of the same type: a bool negated, an int plus one, a string with a suffix
 		/// </summary>
