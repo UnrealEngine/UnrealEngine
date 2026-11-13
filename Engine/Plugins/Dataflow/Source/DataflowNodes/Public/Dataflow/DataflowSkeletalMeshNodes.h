@@ -55,6 +55,8 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 		const FReferenceSkeleton& InReferenceSkeleton,
 		const TSharedRef<const FDataflowSharedBoneDrawConfig>& InBoneDrawConfig);
 
+	UE_API virtual ~FDataflowDebugDrawSkeletonObject() override;
+
 	/** Populate dataflow elements */
 	UE_API virtual void PopulateDataflowElements() override;
 

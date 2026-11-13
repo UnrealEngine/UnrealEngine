@@ -15,6 +15,7 @@
 #include "Dataflow/DataflowElement.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Misc/ScopeLock.h"
+#include "Async/Async.h"
 
 //#if WITH_EDITOR
 //#include "Dataflow/DataflowRenderingViewMode.h"
@@ -98,6 +99,19 @@ FDataflowDebugDrawSkeletonObject::FDataflowDebugDrawSkeletonObject(
 	, ReferenceSkeleton(InReferenceSkeleton)
 	, BoneDrawConfig(InBoneDrawConfig)
 {}
+
+FDataflowDebugDrawSkeletonObject::~FDataflowDebugDrawSkeletonObject()
+{
+	// The bone elements own HDataflowElementHitProxy instances, which must be destroyed on the game thread,
+	// but the debug draw scene proxy can release the last reference to this object from a render task
+	if (!IsInGameThread() && !BoneElements.IsEmpty())
+	{
+		AsyncTask(ENamedThreads::GameThread, [BoneElementsToRelease = MoveTemp(BoneElements)]() mutable
+		{
+			BoneElementsToRelease.Empty();
+		});
+	}
+}
 
 void FDataflowDebugDrawSkeletonObject::OverrideBoneTransforms(const TArray<FTransform>& InBoneTransforms)
 {
