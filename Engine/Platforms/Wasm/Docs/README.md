@@ -51,8 +51,8 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
 
 Any C++ project can target Wasm, from the installed build or a source build. A content-only (Blueprint-only) project is
 not supported for the web in this preview and needs one C++ class added first. In the editor: **Project Settings >
-Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings` in
-`Config/DefaultEngine.ini`): page title, start mode, key hint, branding, compatibility rules, the renderer tiers, Brotli
+Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings`, saved in
+`Platforms/Wasm/Config/WasmEngine.ini`; `Config/DefaultEngine.ini` is read under it): page title, start mode, key hint, branding, compatibility rules, the renderer tiers, Brotli
 quality, container compression. UAT writes them into the staged page.
 
 Headless (scripts, agents), a new project from a stock template, made the way the New Project dialog does it (template
