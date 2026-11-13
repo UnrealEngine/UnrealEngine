@@ -164,7 +164,7 @@ void UnlinkPackages(const TArray<FString>& InFiles)
 			{
 				LoadedObjects.Emplace(Package);
 
-				if (!Package->IsFullyLoaded())
+				if (!Package->IsFullyLoaded() && FPackageName::DoesPackageExist(PackageName))
 				{
 					PendingPackageRequestIds.Emplace(LoadPackageAsync(PackageName));
 				}

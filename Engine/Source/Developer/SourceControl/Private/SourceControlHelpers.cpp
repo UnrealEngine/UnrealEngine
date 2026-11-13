@@ -1274,7 +1274,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		{
 			PackagesToResetLoaders.Emplace(Package);
 
-			if (!Package->IsFullyLoaded())
+			if (!Package->IsFullyLoaded() && FPackageName::DoesPackageExist(Package->GetName()))
 			{
 				const int32 RequestId = LoadPackageAsync(Package->GetName(), FLoadPackageAsyncOptionalParams{ .PackagePriority = INT32_MAX });
 				if (RequestId != INDEX_NONE)

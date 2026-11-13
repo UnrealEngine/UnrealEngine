@@ -1901,7 +1901,7 @@ static void FullyLoadAndResetLoaderForPackages(TArray<FString>& InPackageNamesTo
 			PackagesToResetLoaders.Emplace(Package);
 			OutLoadedPackages.Emplace(Package);
 
-			if (!Package->IsFullyLoaded())
+			if (!Package->IsFullyLoaded() && FPackageName::DoesPackageExist(Package->GetName()))
 			{
 				const int32 RequestId = LoadPackageAsync(Package->GetName(), FLoadPackageAsyncOptionalParams{ .PackagePriority = INT32_MAX });
 				if (RequestId != INDEX_NONE)
