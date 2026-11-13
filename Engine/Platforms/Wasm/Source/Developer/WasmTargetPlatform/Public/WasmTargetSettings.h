@@ -36,12 +36,12 @@ enum class EWasmMobilePolicy : uint8
 UENUM(BlueprintType)
 enum class EWasmCrashReportFormat : uint8
 {
-	/** CrashReportClient's upload (the Data Router format: a zlib-compressed CR1 container of CrashContext.runtime-xml, the
-	 *  log and WasmCrashInfo.json, with its AppID/AppVersion/AppEnvironment/UploadType/UserID query), which the engine's crash
+	/** CrashReportClient's upload (the Data Router format: a zlib-compressed CR1 container of CrashContext.runtime-xml and
+	 *  WasmCrashInfo.json, with its AppID/AppVersion/AppEnvironment/UploadType/UserID query), which the engine's crash
 	 *  pipeline accepts */
 	CrashReportClient,
-	/** One JSON POST: kind, message, the last engine lines, browser and GPU, the binaries' sha1s, the crash context's type,
-	 *  GUID and call stack, and the context itself */
+	/** One JSON POST: kind, the binaries' sha1s, the crash context's type, GUID, error location and call stack, and the
+	 *  context itself (its listed fields only) */
 	Json,
 };
 
@@ -256,8 +256,9 @@ public:
 	// ---- Error reports ---------------------------------------------------------------------------------------
 
 	/** An https endpoint that takes the crash report when the game stops with an error, in every build configuration
-	 *  (Shipping too): the engine's crash context, the log and the browser's details, masked (no command line, query string or
-	 *  cookies; Docs/CrashReporting.md). Empty: nothing is ever uploaded */
+	 *  (Shipping too): a list of the crash context's fields (the error's location, the call stacks, the build, memory figures,
+	 *  the web graphics tier, the browser's name); no player or browser IDs, command line, log or free text
+	 *  (Docs/CrashReporting.md). Empty: nothing is ever uploaded */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	FString CrashReportUrl;
 
@@ -280,9 +281,8 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportOutOfMemory = false;
 
-	/** Also send the game's log, the crash context's game data (as written) and the last engine lines (masked, up to 300 characters each) (as CrashReportClient's
-	 *  bSendLogFile on other platforms). Off by default: a report carries the crash context, without its game data, its
-	 *  call stack and the browser's details only */
+	/** Not read in UE 5.9: a report never carries the game's log, the crash context's game data or the engine lines
+	 *  (Docs/CrashReporting.md) */
 	UPROPERTY(EditAnywhere, config, Category = "Error reports")
 	bool bCrashReportIncludeLog = false;
 	// (the crash symbols' bWritePsym and bPsymLines are UnrealBuildTool's, in the ini's own [WasmCrashSymbols] section: saving

@@ -69,23 +69,28 @@ nothing anywhere, never shows "Send a report", and a pthread's stop (`UE_CRASH_S
 an unhandled wasm rejection does not stop the page. `ue-crash-format` (setting `CrashReportFormat`): `json` (default) or `crc`;
 `crc` is CrashReportClient's Data Router upload, a zlib-compressed CR1 container of `CrashContext.runtime-xml` (the engine's crash
 context: written by the engine before it aborts, or completed by the page from the JavaScript stack for a wasm trap or an
-Emscripten abort) and `WasmCrashInfo.json` (kind, browser and GPU, the binaries' sha1s, the symbol map's name, and
-`mismatches`: the files that differed from `wasm-cache.json`, with both sha1s), plus `<Project>.log` with `ue-crash-log` `1`,
-posted as `application/octet-stream` with the query `AppID=CrashReporter&AppVersion=<engine version>&AppEnvironment=
-<Dev|Release>&UploadType=crashreports&UserID=<LoginId>|<EpicAccountId>|`; `json` is one JSON POST: kind, message, browser and
-GPU, the page path without its query, the binaries' sha1s, `mismatches`, the last 60 engine lines with `ue-crash-log` `1`, and
-the context's `crash_type`, `crash_guid`, `error_message`, `callstack` and `context`. `credentials: 'omit'` either way. The
-context's `<CommandLine>` is removed and URL query strings are removed from its call stack and its `<ErrorMessage>`; its `<GameData>` is left
-out unless `ue-crash-log` is `1`. Wasm traps, Emscripten aborts and script errors are reported (kind `abort` or
-`page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
-"Send a report" and nothing leaves before the click, with one muted line under the buttons (`#report-note`) naming what the
-report holds (the error, its call stack, the page path, the game's name and engine version, the browser, GPU and memory figures,
-the files' checksums, the session ID and activity hint, the random LoginId, the EpicAccountId when signed in, and the log and game data with `ue-crash-log` `1`;
-translated through the page strings, the button's `aria-describedby`) and the endpoint's host; `always`: sent at once, no line. `ue-crash-ensures` `1` (setting
-`bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are non-fatal reports too (event
-`ue-ensure`). `ue-crash-log` `1` (setting `bCrashReportIncludeLog`; default `0`): the report also carries the game's log,
-the context's game data as written and the last 60 engine lines (masked, up to 300 characters each); with `0` it carries the crash context (without its game
-data), its call stack and the browser's details only. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
+Emscripten abort) and `WasmCrashInfo.json`, posted as `application/octet-stream` with the query
+`AppID=CrashReporter&AppVersion=<engine version>&AppEnvironment=<Dev|Release>&UploadType=crashreports&UserID=||`; `json` is
+one JSON POST of `WasmCrashInfo.json`'s fields and `context`. `credentials: 'omit'` and no Referer either way. What leaves is
+a list of fields ([CrashReporting.md](CrashReporting.md#what-leaves)): the context is rebuilt from the report's IDs and
+type, the build, the memory figures, `RHI.RHIName` and `RHI.FeatureLevel`, the browser's name, major version and OS, the
+`<ErrorMessage>` reduced to the engine's `[File:] [Line:]` line (or a wasm trap's kind in words; any other message is sent
+empty) and the `<CallStack>`'s frames with each URL as its file name, plus `<PCallStack>`; `WasmCrashInfo.json` (version 3)
+holds the kind, the context's type, GUID, error message and call stack, the project's name and the staged binaries' file
+names and sha1s. No LoginId, MachineId, EpicAccountId, user name, command line, folders, activity hint, session, engine or
+game data, GPU name, log, engine line, page address or `mismatches` list leaves. Wasm traps, Emscripten aborts and script
+errors are reported (kind `abort` or `page`) as well as the classified kinds. The report is built when the game stops, under
+both consents. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers "Send a report" and nothing
+leaves before the click, which uploads the report built at the stop, with one muted line under the buttons (`#report-note`)
+naming what the report holds ("where the error happened and its call stack, the game's name and version, your browser's name
+and version, the web graphics tier, memory figures, the game files' checksums and random IDs for this report"; translated
+through the page strings, the button's `aria-describedby`) and the endpoint's host; a report that will not be sent
+(`-nocrashreports`, an out-of-memory context without `ue-crash-oom` `1`) withdraws the button and the line. `always`: sent
+at once, no line. Each upload logs `PAGE CRASH_REPORT sent <format> <kind> <bytes> bytes, status <n>, CrashGUID <guid>,
+endpoint <origin and path>, request id <id or none>`, a failure `PAGE CRASH_REPORT failed, CrashGUID <guid or none>: ...`.
+`ue-crash-ensures` `1` (setting `bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are
+non-fatal reports too (event `ue-ensure`). `ue-crash-log` (setting `bCrashReportIncludeLog`) is not read: no log, game data
+or engine line is ever sent. `ue-crash-oom` `1` (setting `bCrashReportOutOfMemory`; default `0`): an out-of-memory stop (the page's
 `out-of-memory` card, or an engine context of type `OutOfMemory`) is reported too; with `0` it is never uploaded. A lost GPU
 device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashreports` on the command line: no report. Symbolizing: `Build/Tools/deploy/symbolize.py` with the
 `.js.symbols` in `Wasm-Debug` (every configuration) reads the upload body, its `CrashContext.runtime-xml` or the JSON.

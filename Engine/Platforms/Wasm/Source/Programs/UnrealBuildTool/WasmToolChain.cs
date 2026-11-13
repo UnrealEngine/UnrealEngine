@@ -91,8 +91,8 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Whether this target keeps DWARF line tables for the crash backend's .psym (WasmTargetRules.bPsymLines, off by
-		/// default, on build machines too): only in a link whose level is -O1 (Binaryen runs no optimizer there, only the passes the link asks for, and
+		/// Whether this target keeps DWARF line tables for the crash backend's .psym (WasmTargetRules.bPsymLines, by
+		/// default on build machines only): only in a link whose level is -O1 (Binaryen runs no optimizer there, only the passes the link asks for, and
 		/// keeps the code the same). The compiles and the link both read it
 		/// </summary>
 		bool bPsymLines
