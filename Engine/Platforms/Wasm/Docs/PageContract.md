@@ -78,7 +78,10 @@ the context's `crash_type`, `crash_guid`, `error_message`, `callstack` and `cont
 context's `<CommandLine>` is removed and URL query strings are removed from its call stack and its `<ErrorMessage>`; its `<GameData>` is left
 out unless `ue-crash-log` is `1`. Wasm traps, Emscripten aborts and script errors are reported (kind `abort` or
 `page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
-"Send a report" and nothing leaves before the click; `always`: sent at once. `ue-crash-ensures` `1` (setting
+"Send a report" and nothing leaves before the click, with one muted line under the buttons (`#report-note`) naming what the
+report holds (the error, its call stack, the page path, the game's name and engine version, the browser, GPU and memory figures,
+the files' checksums, the session ID and activity hint, the random LoginId, the EpicAccountId when signed in, and the log and game data with `ue-crash-log` `1`;
+translated through the page strings, the button's `aria-describedby`) and the endpoint's host; `always`: sent at once, no line. `ue-crash-ensures` `1` (setting
 `bCrashReportEnsures`, with `always` only): the engine's first four distinct ensures are non-fatal reports too (event
 `ue-ensure`). `ue-crash-log` `1` (setting `bCrashReportIncludeLog`; default `0`): the report also carries the game's log,
 the context's game data as written and the last 60 engine lines (masked, up to 300 characters each); with `0` it carries the crash context (without its game
