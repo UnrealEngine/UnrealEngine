@@ -2,6 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { runAsCoreOp } from "../common/caller";
 import { ContextualLogger, sanitizeError } from "../common/logger";
 import { P4_FORCE, Change, PerforceContext, Workspace } from "../common/perforce";
 import { gatesSame, GateEventContext, GateInfo } from "./branch-interfaces"
@@ -36,7 +37,7 @@ async function getRequestedGateCl(context: GateContext, previousGateInfo?: GateI
 
 	let clString = null
 	try {
-		clString = await context.p4!.print(lastGoodCLPath)
+		clString = await runAsCoreOp('gateCheck', () => context.p4!.print(lastGoodCLPath))
 	}
 	catch (err) {
 		context.logger.printException(err, `Error reading last good CL from ${lastGoodCLPath}`)

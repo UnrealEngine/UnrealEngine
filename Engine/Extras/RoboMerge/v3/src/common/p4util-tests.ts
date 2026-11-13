@@ -3,6 +3,8 @@
 import { ContextualLogger } from './logger'
 import { chunkByArgLength, decodeP4Path } from './p4util'
 import { checkTaggedResult, isExecP4Error, P4PathError, PerforceContext } from './perforce'
+import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
+import { CallerStats } from './caller-stats'
 
 const colors = require('colors')
 colors.enable()
@@ -85,6 +87,30 @@ export async function runTests(parentLogger: ContextualLogger) {
 	ran = await runWith(Promise.reject([new Error('exit 1'), tagged([found, missing, failure])]), false)
 	expect('without skipWarnings a failed command is passed on as before',
 		isExecP4Error(ran.err) && !(ran.err[0] instanceof P4PathError) && ran.err[1] === tagged([found, missing, failure]), ran)
+
+	// RoboMerge's own work names what it is doing, so the core row shows which work ran its p4 commands
+	const innermost = runAsCoreOp('nodeTick', () => runAsCoreOp('nodePoll', currentCoreOp))
+	expect('the innermost core op wins', innermost === 'nodePoll', innermost)
+	expect('no core op outside one', currentCoreOp() === undefined, currentCoreOp())
+	const afterAwait = await runAsCoreOp('nodePoll', async () => {
+		await new Promise(resolve => setTimeout(resolve, 1))
+		return currentCoreOp()
+	})
+	expect('a core op lasts across an await', afterAwait === 'nodePoll', afterAwait)
+	const cleared = runAsCoreOp('branchmaps', () => runAsRoboMerge(currentCoreOp))
+	expect('runAsRoboMerge clears the core op', cleared === undefined, cleared)
+	const programArgs = runAsCoreOp('nodePoll', () => p4ProgramArgs('v1'))
+	expect('a core op never reaches p4', programArgs[0] === '-zprog=robomerge' && programArgs[1] === '-zversion=v1', programArgs)
+	const stats = new CallerStats(() => 1000)
+	stats.recordP4(undefined, 'changes', 10, false, 'nodePoll')
+	stats.recordP4(undefined, 'print', 5, false)
+	stats.recordP4({channel: 'mcp', user: 'u', op: 'trackChange'}, 'changes', 7, false, 'nodePoll')
+	const rows = stats.view(null).rows
+	const core = rows.find(r => r.channel === 'core')!
+	const mcp = rows.find(r => r.channel === 'mcp')!
+	expect('a core command is put down to its core op', core.ops.nodePoll?.p4Commands === 1 && core.ops.nodePoll.p4Ms === 10
+		&& Object.keys(core.ops).length === 1 && core.totals.p4Commands === 2, core)
+	expect('a caller command is put down to the caller op, not the core op', mcp.ops.trackChange?.p4Commands === 1 && !mcp.ops.nodePoll, mcp)
 
 	const chunks = chunkByArgLength(Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`))
 	expect('chunkByArgLength keeps every path, in order, under the limit',

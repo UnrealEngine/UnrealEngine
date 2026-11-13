@@ -14,6 +14,7 @@
 
 import { PerforceContext, IntegratedRecord, DescribeResult, FstatOpts, P4PathError, isExecP4Error } from '../common/perforce'
 import { ContextualLogger, sanitizeError } from '../common/logger'
+import { runAsCoreOp } from '../common/caller'
 import { chunkByArgLength } from '../common/p4util'
 import { PendingChange } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
@@ -1071,7 +1072,7 @@ export async function classifyBackoutRestore(
 // decision log. The common 'proceed' outcome -- the feature looked and did
 // nothing -- is noise and is not recorded.
 export async function applyBackoutStompRestore(params: BackoutRestoreParams): Promise<BackoutRestoreOutcome> {
-	const outcome = await applyBackoutStompRestoreImpl(params)
+	const outcome = await runAsCoreOp('backoutRestore', () => applyBackoutStompRestoreImpl(params))
 
 	if (outcome.outcome === 'failed' || outcome.outcome === 'redundant') {
 		recordBackoutRestoreDecision({

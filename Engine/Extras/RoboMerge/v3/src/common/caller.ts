@@ -84,7 +84,20 @@ export function runAsCaller<T>(caller: Caller | undefined, fn: () => T): T {
 }
 
 export function runAsRoboMerge<T>(fn: () => T): T {
-	return scopeStorage.run(undefined, fn)
+	return scopeStorage.run(undefined, () => coreOpStorage.run(undefined, fn))
+}
+
+// What RoboMerge's own work is doing (e.g. 'nodePoll'), so analytics can put its p4 commands down to it. The
+// innermost name wins, and work started under a name keeps it, except where runAsRoboMerge clears it (e.g. the
+// bots a branchmap reload restarts). For analytics only: it never reaches p4, and a caller's work ignores it.
+const coreOpStorage = new AsyncLocalStorage<string | undefined>()
+
+export function runAsCoreOp<T>(op: string, fn: () => T): T {
+	return coreOpStorage.run(op, fn)
+}
+
+export function currentCoreOp(): string | undefined {
+	return coreOpStorage.getStore()
 }
 
 // -zprog and -zversion for a p4 command. RoboMerge's own work keeps the plain values it always sent.

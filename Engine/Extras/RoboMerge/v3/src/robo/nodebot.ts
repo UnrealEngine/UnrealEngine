@@ -3,7 +3,7 @@
 import * as Sentry from '@sentry/node';
 import * as p4util from '../common/p4util';
 import { _nextTick, allSettledOrThrow } from '../common/helper';
-import { currentCaller } from '../common/caller';
+import { currentCaller, runAsCoreOp } from '../common/caller';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
 import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
@@ -406,8 +406,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	/** @return true if full tick completed, only used for analytics */
-	async tick() {
-		await Promise.all(Array.from(this.edges.values(), async edgeBot => edgeBot.tick()))
+	tick() {
+		return runAsCoreOp('nodeTick', () => this.tickAsCoreOp())
+	}
+
+	private async tickAsCoreOp() {
+		await runAsCoreOp('edgeTick', () => Promise.all(Array.from(this.edges.values(), async edgeBot => edgeBot.tick())))
 		if (this.previewMode) {
 			return false
 		}
@@ -450,7 +454,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// would not revisit a CL that's already below this.lastCl, so without this step a description
 		// edit could go unnoticed indefinitely.
 		if (!this.isManuallyPaused) {
-			await this.reparseOutstandingSyntaxErrors(availableEdges)
+			await runAsCoreOp('syntaxRecheck', () => this.reparseOutstandingSyntaxErrors(availableEdges))
 		}
 
 		// see if our flow is paused
@@ -498,7 +502,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			gets to 5 minutes between skips (skip 9) after 25 minutes
 		 */
 		// process the list of changes from p4 changes
-		const changes = await this.getChanges(minCl)
+		const changes = await runAsCoreOp('nodePoll', () => this.getChanges(minCl))
 		if (changes.length === 0) {
 			if (++this.ticksSinceLastNewP4Commit > 3) {
 				// max gap of 5 minutes
@@ -519,7 +523,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				// make sure the list is sorted in ascending order
 				changes.sort((a, b) => a.change - b.change)
 				// allSettled: a failure must not end the tick while other groups still hold edge client locks
-				await allSettledOrThrow(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes)));
+				await runAsCoreOp('merge', () => allSettledOrThrow(Array.from(availableEdgesAtCL.entries()).map(async ([minCL,edgesAtCL]) => this._processListOfChanges(edgesAtCL, minCL, changes))));
 			}
 		}
 		this.sendNagNotifications()

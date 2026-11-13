@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as fs from 'fs';
-import { runAsRoboMerge } from '../common/caller';
+import { runAsCoreOp, runAsRoboMerge } from '../common/caller';
 import { ContextualLogger } from '../common/logger';
 import { PerforceContext, Workspace } from '../common/perforce';
 import { VersionReader } from '../common/version';
@@ -624,7 +624,7 @@ export class Settings {
 	 *  also triggering the per-node Mongo save path in _saveObject. */
 	private _writeSettingsFile(ensureInP4?: boolean) {
 		// the P4 backup is RoboMerge's own work, whichever request's change set it off
-		runAsRoboMerge(() => this._writeSettingsFileAsRoboMerge(ensureInP4))
+		runAsRoboMerge(() => runAsCoreOp('settingsBackup', () => this._writeSettingsFileAsRoboMerge(ensureInP4)))
 	}
 
 	private _writeSettingsFileAsRoboMerge(ensureInP4?: boolean) {

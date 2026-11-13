@@ -101,15 +101,16 @@ export class CallerStats {
 		delta.requestMs = ms
 		delta.requestFailures = failed ? 1 : 0
 		const shared = caller.channel === 'web' && caller.user && !caller.write && !ranP4
-		this.add(shared ? {channel: 'web', user: SHARED_WEB_USER, op: caller.op} : caller, delta, null)
+		this.add(shared ? {channel: 'web', user: SHARED_WEB_USER} : caller, delta, null, caller.op)
 	}
 
-	recordP4(caller: Caller | undefined, command: string, ms: number, failed: boolean) {
+	// coreOp: what RoboMerge's own work was doing, for a command no caller ran
+	recordP4(caller: Caller | undefined, command: string, ms: number, failed: boolean, coreOp?: string) {
 		const delta = newCounts()
 		delta.p4Commands = 1
 		delta.p4Ms = ms
 		delta.p4Failures = failed ? 1 : 0
-		this.add(caller, delta, command)
+		this.add(caller, delta, command, caller ? caller.op : coreOp)
 	}
 
 	// Rows for the last windowMs, widened to whole 5-minute buckets, or since the process started
@@ -139,13 +140,13 @@ export class CallerStats {
 		return rows
 	}
 
-	private add(caller: Caller | undefined, delta: Counts, command: string | null) {
+	private add(caller: Caller | undefined, delta: Counts, command: string | null, op: string | undefined) {
 		const now = this.now()
 		for (const rows of [this.currentBucket(now), this.sinceStart, this.unreported]) {
 			const row = rowFor(rows, caller)
 			addCounts(row.totals, delta)
-			if (caller && caller.op) {
-				addCounts(entryFor(row.ops, caller.op), delta)
+			if (op) {
+				addCounts(entryFor(row.ops, op), delta)
 			}
 			if (command) {
 				addCounts(entryFor(row.commands, command), delta)

@@ -11,7 +11,7 @@ import { VersionReader } from './version';
 import { decodeP4Path, makeRegexFromPerforcePath } from './p4util';
 import { allSettledOrThrow } from './helper';
 import { buildViewMapper, P4ViewMapper } from './p4-view-mapper';
-import { currentScope, p4ProgramArgs } from './caller';
+import { currentCoreOp, currentScope, p4ProgramArgs } from './caller';
 import { callerStats, p4CommandName } from './caller-stats';
 
 type Type = 'string' | 'integer' | 'boolean'
@@ -2599,6 +2599,7 @@ export class PerforceContext {
 		if (scope) {
 			++scope.p4Commands
 		}
+		const coreOp = currentCoreOp()
 		const command = p4CommandName(args)
 		args = PerforceContext._getP4Cmd(roboWorkspace, args, optsIn)
 		// -zprog/-zversion name the caller and are for the p4 server only: never in logs, P4 Tasks or errors
@@ -2744,7 +2745,7 @@ export class PerforceContext {
 
 		const result = doExecFile(optsIn && typeof optsIn.numRetries === 'number' && optsIn.numRetries >= 0 ? optsIn.numRetries : 3)
 		// once per command, retries included
-		const record = (failed: boolean) => callerStats.recordP4(caller, command, Date.now() - cmd_rec.start.valueOf(), failed)
+		const record = (failed: boolean) => callerStats.recordP4(caller, command, Date.now() - cmd_rec.start.valueOf(), failed, coreOp)
 		result.then(() => record(false), () => record(true))
 		return result
 	}

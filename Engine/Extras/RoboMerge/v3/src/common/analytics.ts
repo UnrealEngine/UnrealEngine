@@ -163,8 +163,8 @@ export class Analytics {
 		this.accumulators = new Map;
 	}
 
-	// Per caller: event=caller for the totals, event=caller_op per request op, event=caller_p4 per p4 command.
-	// Channel 'core' is RoboMerge's own work.
+	// Per caller: event=caller for the totals, event=caller_op per op, event=caller_p4 per p4 command.
+	// Channel 'core' is RoboMerge's own work; its ops are what that work was doing (runAsCoreOp).
 	callerLines(rows: CallerRow[]) {
 		const lines: string[] = []
 		const fields = (counts: Counts) => `requests=${counts.requests},request_ms=${counts.requestMs},request_failures=${counts.requestFailures},` +
