@@ -67,4 +67,12 @@ public:
 	/** Which background to use on the video background. */
 	UPROPERTY(config, EditAnywhere, Category = Viewer)
 	EMediaPlayerEditorBackground MediaBackground = EMediaPlayerEditorBackground::Black;
+
+	/** How many samples the Metadata tab keeps listed. Older samples are removed. */
+	UPROPERTY(config, EditAnywhere, Category = Metadata, meta = (ClampMin = 1))
+	int32 MaxListedMetadataSamples = 1000;
+
+	/** How many bytes of each payload the Metadata tab shows, as text or as hex. Longer payloads are truncated. Applies to samples received afterwards. */
+	UPROPERTY(config, EditAnywhere, Category = Metadata, meta = (ClampMin = 1, ForceUnits = Bytes))
+	int32 MaxMetadataPayloadBytes = 4096;
 };

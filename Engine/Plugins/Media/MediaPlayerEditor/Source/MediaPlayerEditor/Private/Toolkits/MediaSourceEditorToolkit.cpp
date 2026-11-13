@@ -31,6 +31,7 @@
 #include "Widgets/SMediaImageTextureChannelToggle.h"
 #include "Widgets/SMediaPlayerEditorDetails.h"
 #include "Widgets/SMediaPlayerEditorMediaDetails.h"
+#include "Widgets/SMediaPlayerEditorMetadata.h"
 #include "Widgets/SMediaPlayerEditorViewer.h"
 #include "Widgets/SMediaSourceEditorDetails.h"
 #include "UObject/UnrealType.h"
@@ -43,6 +44,7 @@ namespace MediaSourceEditorToolkit
 	static const FName AppIdentifier("MediaSourceEditorApp");
 	static const FName DetailsTabId("Details");
 	static const FName MediaDetailsTabId("MediaDetails");
+	static const FName MetadataTabId("Metadata");
 	static const FName PlayerDetailsTabId("PlayerDetails");
 	static const FName ViewerTabId("Viewer");
 }
@@ -88,7 +90,7 @@ void FMediaSourceEditorToolkit::Initialize(UMediaSource* InMediaSource, const ET
 
 TSharedRef<FTabManager::FLayout> FMediaSourceEditorToolkit::CreateLayout()
 {
-	return FTabManager::NewLayout("Standalone_MediaSourceEditor_v0.3")
+	return FTabManager::NewLayout("Standalone_MediaSourceEditor_v0.4")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -120,6 +122,7 @@ TSharedRef<FTabManager::FLayout> FMediaSourceEditorToolkit::CreateLayout()
 							FTabManager::NewStack()
 								->AddTab(MediaSourceEditorToolkit::DetailsTabId, ETabState::OpenedTab)
 								->AddTab(MediaSourceEditorToolkit::PlayerDetailsTabId, ETabState::OpenedTab)
+								->AddTab(MediaSourceEditorToolkit::MetadataTabId, ETabState::ClosedTab)
 								->SetForegroundTab(MediaSourceEditorToolkit::DetailsTabId)
 								->SetSizeCoefficient(0.8f)
 						)
@@ -144,6 +147,11 @@ void FMediaSourceEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Info"));
 
+	InTabManager->RegisterTabSpawner(MediaSourceEditorToolkit::MetadataTabId, FOnSpawnTab::CreateSP(this, &FMediaSourceEditorToolkit::HandleTabManagerSpawnTab, MediaSourceEditorToolkit::MetadataTabId))
+		.SetDisplayName(LOCTEXT("MetadataTabName", "Metadata"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Info"));
+
 	InTabManager->RegisterTabSpawner(MediaSourceEditorToolkit::PlayerDetailsTabId, FOnSpawnTab::CreateSP(this, &FMediaSourceEditorToolkit::HandleTabManagerSpawnTab, MediaSourceEditorToolkit::PlayerDetailsTabId))
 		.SetDisplayName(LOCTEXT("PlayerDetailsTabName", "Player Details"))
 		.SetGroup(WorkspaceMenuCategoryRef)
@@ -161,6 +169,7 @@ void FMediaSourceEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTa
 
 	InTabManager->UnregisterTabSpawner(MediaSourceEditorToolkit::ViewerTabId);
 	InTabManager->UnregisterTabSpawner(MediaSourceEditorToolkit::PlayerDetailsTabId);
+	InTabManager->UnregisterTabSpawner(MediaSourceEditorToolkit::MetadataTabId);
 	InTabManager->UnregisterTabSpawner(MediaSourceEditorToolkit::MediaDetailsTabId);
 	InTabManager->UnregisterTabSpawner(MediaSourceEditorToolkit::DetailsTabId);
 }
@@ -397,6 +406,11 @@ TSharedRef<SDockTab> FMediaSourceEditorToolkit::HandleTabManagerSpawnTab(const F
 	else if (TabIdentifier == MediaSourceEditorToolkit::MediaDetailsTabId)
 	{
 		TabWidget = SNew(SMediaPlayerEditorMediaDetails, MediaPlayer, MediaTexture);
+	}
+	else if (TabIdentifier == MediaSourceEditorToolkit::MetadataTabId)
+	{
+		TabWidget = SNew(SMediaPlayerEditorMetadata, *MediaPlayer)
+			.bNameMediaSource(false);	// redundant in media source editor.
 	}
 	else if (TabIdentifier == MediaSourceEditorToolkit::PlayerDetailsTabId)
 	{

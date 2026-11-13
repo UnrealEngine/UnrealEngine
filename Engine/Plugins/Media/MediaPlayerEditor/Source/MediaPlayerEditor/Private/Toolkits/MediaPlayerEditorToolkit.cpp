@@ -12,6 +12,7 @@
 #include "Widgets/SMediaPlayerEditorDetails.h"
 #include "Widgets/SMediaPlayerEditorInfo.h"
 #include "Widgets/SMediaPlayerEditorMedia.h"
+#include "Widgets/SMediaPlayerEditorMetadata.h"
 #include "Widgets/SMediaPlayerEditorPlaylist.h"
 #include "Widgets/SMediaPlayerEditorStats.h"
 #include "Widgets/SMediaPlayerEditorViewer.h"
@@ -24,6 +25,7 @@ namespace MediaPlayerEditorToolkit
 	static const FName DetailsTabId("Details");
 	static const FName InfoTabId("Info");
 	static const FName MediaTabId("Media");
+	static const FName MetadataTabId("Metadata");
 	static const FName PlaylistTabId("Playlist");
 	static const FName StatsTabId("Stats");
 	static const FName ViewerTabId("Viewer");
@@ -53,7 +55,7 @@ void FMediaPlayerEditorToolkit::Initialize(UMediaPlayer* InMediaPlayer, const ET
 
 TSharedRef<FTabManager::FLayout> FMediaPlayerEditorToolkit::CreateLayout()
 {
-	return FTabManager::NewLayout("Standalone_MediaPlayerEditor_v11")
+	return FTabManager::NewLayout("Standalone_MediaPlayerEditor_v12")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -93,10 +95,11 @@ TSharedRef<FTabManager::FLayout> FMediaPlayerEditorToolkit::CreateLayout()
 						)
 						->Split
 						(
-							// details, info, stats
+							// details, info, metadata, stats
 							FTabManager::NewStack()
 								->AddTab(MediaPlayerEditorToolkit::DetailsTabId, ETabState::OpenedTab)
 								->AddTab(MediaPlayerEditorToolkit::InfoTabId, ETabState::OpenedTab)
+								->AddTab(MediaPlayerEditorToolkit::MetadataTabId, ETabState::ClosedTab)
 								->AddTab(MediaPlayerEditorToolkit::StatsTabId, ETabState::ClosedTab)
 								->SetForegroundTab(MediaPlayerEditorToolkit::DetailsTabId)
 								->SetSizeCoefficient(0.5f)
@@ -135,6 +138,11 @@ void FMediaPlayerEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Media"));
 
+	InTabManager->RegisterTabSpawner(MediaPlayerEditorToolkit::MetadataTabId, FOnSpawnTab::CreateSP(this, &FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab, MediaPlayerEditorToolkit::MetadataTabId))
+		.SetDisplayName(LOCTEXT("MetadataTabName", "Metadata"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Info"));
+
 	InTabManager->RegisterTabSpawner(MediaPlayerEditorToolkit::ViewerTabId, FOnSpawnTab::CreateSP(this, &FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab, MediaPlayerEditorToolkit::ViewerTabId))
 		.SetDisplayName(LOCTEXT("PlayerTabName", "Player"))
 		.SetGroup(WorkspaceMenuCategoryRef)
@@ -158,6 +166,7 @@ void FMediaPlayerEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTa
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::ViewerTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::StatsTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::PlaylistTabId);
+	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::MetadataTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::MediaTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::InfoTabId);
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::DetailsTabId);
@@ -223,6 +232,10 @@ TSharedRef<SDockTab> FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab(const F
 	else if (TabIdentifier == MediaPlayerEditorToolkit::MediaTabId)
 	{
 		TabWidget = SNew(SMediaPlayerEditorMedia, *MediaPlayer, Style);
+	}
+	else if (TabIdentifier == MediaPlayerEditorToolkit::MetadataTabId)
+	{
+		TabWidget = SNew(SMediaPlayerEditorMetadata, *MediaPlayer);
 	}
 	else if (TabIdentifier == MediaPlayerEditorToolkit::PlaylistTabId)
 	{

@@ -163,6 +163,14 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 			);
 
 			SettingsMenuBuilder.AddSubMenu(
+				LOCTEXT("MetadataTrackMenuLabel", "Metadata"),
+				LOCTEXT("MetadataTrackMenuTooltip", "Select the active metadata track"),
+				FNewMenuDelegate::CreateRaw(this, &SMediaPlayerEditorViewer::HandleTrackMenuNewMenu, EMediaPlayerTrack::Metadata),
+				false,
+				FSlateIcon()
+			);
+
+			SettingsMenuBuilder.AddSubMenu(
 				LOCTEXT("SubtitleTrackMenuLabel", "Subtitles"),
 				LOCTEXT("SubtitleTrackMenuTooltip", "Select the active subtitle track"),
 				FNewMenuDelegate::CreateRaw(this, &SMediaPlayerEditorViewer::HandleTrackMenuNewMenu, EMediaPlayerTrack::Subtitle),
@@ -1185,7 +1193,8 @@ void SMediaPlayerEditorViewer::HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder,
 		{
 			const FText DisplayName = MediaPlayer->GetTrackDisplayName(TrackType, TrackIndex);
 			const FString Language = MediaPlayer->GetTrackLanguage(TrackType, TrackIndex);
-			const FCulturePtr Culture = I18n.GetCulture(Language);
+			// An empty name would resolve to the editor's own culture.
+			const FCulturePtr Culture = Language.IsEmpty() ? FCulturePtr() : I18n.GetCulture(Language);
 			const FString LanguageDisplayName = Culture.IsValid() ? Culture->GetDisplayName() : FString();
 			const FString LanguageNativeName = Culture.IsValid() ? Culture->GetNativeName() : FString();
 			
