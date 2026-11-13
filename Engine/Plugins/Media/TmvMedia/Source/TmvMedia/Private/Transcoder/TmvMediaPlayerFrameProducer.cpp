@@ -538,6 +538,13 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			return;
 		}
 
+		// As for a full pipeline while playing: a frame being converted and encoded is progress, however long a large frame
+		// takes, so the watchdog only runs while none is.
+		if (ProducerResource && ProducerResource->GetProcessingCount() > 0)
+		{
+			WatchdogTimeRemaining = 10.0f;
+		}
+
 		if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
 		{
 			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Timed out waiting for media to finish encoding.");
@@ -655,15 +662,22 @@ bool UTmvMediaPlayerFrameProducer::TryFailOnInsufficientMemory(UTmvMediaTranscod
 
 void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit(UTmvMediaTranscodeJob* InParentJob)
 {
-	if (bConcurrencyLimitApplied || !ProducerResource.IsValid())
+	if (!ProducerResource.IsValid())
 	{
+		return;
+	}
+
+	// The job's frame count can become known after the limit is settled: its frame rate can come from the first sample.
+	if (bConcurrencyLimitApplied)
+	{
+		InParentJob->FramesInFlight = GetFramesInFlight(InParentJob);
 		return;
 	}
 
 	if (!UE::TmvMedia::IsMemoryAwareConcurrencyEnabled())
 	{
 		MaxProcessingFrames = RequestedMaxProcessingFrames;	// Legacy fixed cap.
-		InParentJob->FramesInFlight = MaxProcessingFrames;
+		InParentJob->FramesInFlight = GetFramesInFlight(InParentJob);
 		bConcurrencyLimitApplied = true;
 		return;
 	}
@@ -685,8 +699,32 @@ void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit(UTmvMedia
 
 	MaxProcessingFrames = UE::TmvMedia::ClampConcurrencyToBudget(
 		Budget, RequestedMaxProcessingFrames, TEXT("Transcode Frame Producer"));
-	InParentJob->FramesInFlight = MaxProcessingFrames;
+	InParentJob->FramesInFlight = GetFramesInFlight(InParentJob);
 	bConcurrencyLimitApplied = true;
+}
+
+int32 UTmvMediaPlayerFrameProducer::GetFramesInFlight(const UTmvMediaTranscodeJob* InParentJob) const
+{
+	using namespace UE::TmvMedia;
+	const FTimespan SampleDuration = ProducerResource ? ProducerResource->GetLastRenderedSampleDuration() : FTimespan::Zero();
+	const FFrameRate FrameRate = TimeUtils::GetOrComputeFrameRate(MediaFrameRate, SampleDuration);
+	if (!FrameRate.IsValid() || MediaPlaybackRange.IsEmpty())
+	{
+		return MaxProcessingFrames;
+	}
+
+	// Frames starting in the range: a partial frame at its end counts, a duration a hair over whole frames doesn't.
+	const double RangeSeconds = MediaPlaybackRange.Size<FTimespan>().GetTotalSeconds();
+	int32 NumFrames = FMath::CeilToInt32(FrameRate.AsFrameTime(RangeSeconds).AsDecimal() - 0.01);
+
+	// An output frame rate below the source's drops the frames in between, which are never encoded: the output has as
+	// many frames as GetOutputFrameRange gives the range.
+	const FTmvMediaTranscodeJobSettings& Settings = InParentJob->Settings;
+	if (Settings.bEnableOutputFrameRate && Settings.OutputFrameRate.IsValid())
+	{
+		NumFrames = FMath::Min(NumFrames, FMath::Max(1, FMath::RoundToInt32(RangeSeconds * Settings.OutputFrameRate.AsDecimal())));
+	}
+	return NumFrames > 0 ? FMath::Min(MaxProcessingFrames, NumFrames) : MaxProcessingFrames;
 }
 
 void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime, float InDeltaTime)

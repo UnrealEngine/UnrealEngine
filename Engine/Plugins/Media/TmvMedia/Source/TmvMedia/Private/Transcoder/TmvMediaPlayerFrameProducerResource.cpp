@@ -884,6 +884,8 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 	EAsyncExecution ExecutionTarget = EAsyncExecution::ThreadPool;
 #endif
 
+	++ProcessingCount;
+
 	if (FTmvMediaGpuTextureReadback::SupportsAnyThreadReadback())
 	{
 		TWeakPtr<FTmvMediaPlayerFrameProducerResource> LocalWeakThis = SharedThis(this);
@@ -911,6 +913,7 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 				{
 					UE::TmvMedia::ReportReadbackFailure(ParentJob);
 				}
+				--LocalThis->ProcessingCount;
 				--LocalThis->SubmittedCount;
 			}
 		});
@@ -939,6 +942,7 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 		if (!FrameMips)
 		{
 			UE::TmvMedia::ReportReadbackFailure(ParentJob_RenderThread.Get());
+			--ProcessingCount;
 			--SubmittedCount;
 			return;
 		}
@@ -952,6 +956,7 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaPlayerFrameProducer::ProcessFrame);
 				LocalThis->DispatchOutputFrames(LocalThis->ParentJob_RenderThread.Get(), MoveTemp(FrameMipsMovable), NumOutputFrames);
+				--LocalThis->ProcessingCount;
 				--LocalThis->SubmittedCount;
 			}
 		});

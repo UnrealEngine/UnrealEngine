@@ -398,7 +398,8 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		SetVideoTrackInfo(LocalVideoTrackInfo);
 	}
 
-	int32 NumThreads = UE::TmvMedia::GetRequestedFramesInFlight(InParentJob->Settings.NumProducerThreads);
+	// No more frames in flight than the job has: the encoders share the hardware threads between the frames in flight.
+	int32 NumThreads = static_cast<int32>(FMath::Min<int64>(UE::TmvMedia::GetRequestedFramesInFlight(InParentJob->Settings.NumProducerThreads), TotalNum));
 
 	// Loop through all frames.
 	NumActiveFrames = 0;
