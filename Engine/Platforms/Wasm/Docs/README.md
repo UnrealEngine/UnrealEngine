@@ -106,10 +106,17 @@ changes one of the `WasmPlatform` compile settings `bWasm64`, `bSimd128`, `bSseE
 `bHonorSizeOptimization` or `LTO` from its default. Set those inside the Wasm check above: UBT compares them for every target in
 a shared build environment (every target with the installed engine, and editor targets with any engine). Do not get around the
 error with `bOverrideBuildEnvironment`: the setting then reaches only the project's code (with `bSimd128` or `bSseEmulation`,
-the engine headers the project compiles then fail to build). The UBT options `-WasmSizeOpt` and `-WASMLTO=` reach only the
-project's own modules there, and `-WasmMalloc=` links an allocator the engine's Core was not compiled for
-(`-WasmMalloc=dlmalloc` fails to link); UBT warns about them. Link settings (memory, stack, pthread pool, `-WasmKeepNames`) and
-every Project Settings > Platforms > Wasm option work with both engines.
+the engine headers the project compiles then fail to build). The UBT options `-WasmSizeOpt`, `-WASMLTO=` and `-LTCG` (or
+`bAllowLTCG` in BuildConfiguration.xml) reach only the project's own modules there, and `-WasmMalloc=mimalloc` links an
+allocator the engine's Core was not compiled for; UBT warns about each. That Core calls emmalloc's memory statistics, which
+`dlmalloc` lacks and `none` does not link (with `none` the game also has to provide `malloc` and `free`), so UBT refuses
+`-WasmMalloc=dlmalloc` and `none` there before anything compiles (a Target.cs value gets the shared build environment error
+first); with `bOverrideBuildEnvironment`, for an engine whose Core was compiled for another allocator, it warns instead. A
+source engine built with `-UsePrecompiled` in a shared build environment (`-SharedBuildEnvironment`) links its UnrealGame
+target's precompiled modules and gets the same warnings and refusal. A target in a unique build environment, and a program,
+link the engine modules of their own `-precompile` run instead; UBT does not check those, so build them with the settings that
+run used. Link settings (memory, stack, pthread pool, `-WasmKeepNames`) and every Project Settings > Platforms > Wasm option
+work with both engines.
 
 ## 3. Build, cook, package
 
