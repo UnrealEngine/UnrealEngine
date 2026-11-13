@@ -205,6 +205,9 @@ private:
 	UPROPERTY(transient)
 	TMap<FString, FRollbackNetStartupActorInfo> RollbackNetStartupActors;
 
+	/** Levels added to the world whose unmapped references are imported once the level has been restored to the replay time. */
+	TArray<TWeakObjectPtr<ULevel>> LevelsPendingUnmappedImport;
+
 public:
 	double GetLastCheckpointTime() const { return ReplayHelper.LastCheckpointTime; }
 
@@ -593,6 +596,7 @@ public:
 	ENGINE_API virtual void NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel=false, EChannelCloseReason CloseReason = EChannelCloseReason::Destroyed) override;
 	ENGINE_API virtual void NotifyActorLevelUnloaded(AActor* Actor) override;
 	ENGINE_API virtual void NotifyStreamingLevelUnload(ULevel* InLevel) override;
+	ENGINE_API virtual void OnLevelAddedToWorld(ULevel* Level, UWorld* InWorld) override;
 
 	/** Call this function during playback to track net startup actors that need a hard reset when scrubbing, which is done by destroying and then re-spawning */
 	ENGINE_API virtual void QueueNetStartupActorForRollbackViaDeletion(AActor* Actor);
@@ -704,6 +708,9 @@ private:
 
 	// Performs the logic for actually fast-forwarding a level.
 	ENGINE_API bool FastForwardLevels(const FGotoResult& GotoResult);
+
+	// Imports the unmapped references of each added level once it has been restored to the replay time.
+	void ImportUnmappedGuidsInReadyLevels();
 
 	ENGINE_API void OnPostLoadMapWithWorld(UWorld* World);
 

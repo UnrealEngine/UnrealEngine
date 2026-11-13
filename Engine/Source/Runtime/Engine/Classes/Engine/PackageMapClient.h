@@ -36,6 +36,7 @@
 
 LLM_DECLARE_TAG_API(GuidCache, ENGINE_API);
 
+class ULevel;
 class UNetConnection;
 class UNetDriver;
 enum class EChannelGetAdditionalRequiredBunchesFlags : uint32;
@@ -281,6 +282,9 @@ public:
 
 	ENGINE_API const TArray<FNetworkGUID>* FindUnmappedStablyNamedGuidsWithOuter(FNetworkGUID OuterGUID) const;
 	const void RemoveUnmappedStablyNamedGuidsWithOuter(FNetworkGUID OuterGUID) { UnmappedStablyNamedGuids_OuterToInner.Remove(OuterGUID); }
+
+	/** Marks the outer GUIDs that are in Level as imported, so UNetDriver::UpdateUnmappedObjects retries the unmapped stably-named references waiting on them. */
+	ENGINE_API void ImportUnmappedStablyNamedGuidsInLevel(const ULevel* Level);
 
 	TMap< FNetworkGUID, FNetGuidCacheObject >		ObjectLookup;
 	TMap< TWeakObjectPtr< UObject >, FNetworkGUID >	NetGUIDLookup;

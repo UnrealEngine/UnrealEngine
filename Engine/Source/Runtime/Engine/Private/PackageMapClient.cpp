@@ -2935,6 +2935,65 @@ const TArray<FNetworkGUID>* FNetGUIDCache::FindUnmappedStablyNamedGuidsWithOuter
 	return nullptr;
 }
 
+void FNetGUIDCache::ImportUnmappedStablyNamedGuidsInLevel(const ULevel* Level)
+{
+	const UObject* const World = Level != nullptr ? Level->GetOuter() : nullptr;
+	if (World == nullptr)
+	{
+		return;
+	}
+
+	const FName LevelName = Level->GetFName();
+	const FName WorldName = World->GetFName();
+
+	// Walks the path chain without resolving it, and only resolves the level once both its name and its world's match (level names
+	// aren't unique), so unrelated objects aren't loaded or marked broken.
+	auto IsInLevel = [this, Level, LevelName, WorldName](const FNetworkGUID NetGuid)
+	{
+		// Bounded like serialized outer chains, so corrupted data with a cycle can't hang the walk.
+		int32 Depth = 0;
+		for (FNetworkGUID ChainGuid = NetGuid; ChainGuid.IsValid() && !ChainGuid.IsDefault() && Depth <= INTERNAL_LOAD_OBJECT_RECURSION_LIMIT; ChainGuid = GetOuterNetGUID(ChainGuid), ++Depth)
+		{
+			const FNetGuidCacheObject* const CacheObject = GetCacheObject(ChainGuid);
+			if (CacheObject == nullptr || CacheObject->PathName.IsNone())
+			{
+				return false;
+			}
+
+			if (CacheObject->PathName == LevelName)
+			{
+				const FNetGuidCacheObject* const OuterCacheObject = GetCacheObject(GetOuterNetGUID(ChainGuid));
+				if (OuterCacheObject != nullptr && OuterCacheObject->PathName == WorldName && GetObjectFromNetGUID(ChainGuid, false) == Level)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	};
+
+	LLM_SCOPE_BYTAG(GuidCache);
+
+	// Importing an outer makes UNetDriver::UpdateUnmappedObjects import its tracked inners once it maps.
+	for (const TPair<FNetworkGUID, UE::Net::Private::FRefCountedNetGUIDArray>& OuterToInners : UnmappedStablyNamedGuids_OuterToInner)
+	{
+		if (IsInLevel(OuterToInners.Key))
+		{
+			ImportedNetGuids.Add(OuterToInners.Key);
+		}
+	}
+
+	// Inners already moved off the map above wait here for their outer to map again, e.g. after the level streamed out.
+	for (const TPair<FNetworkGUID, TSet<FNetworkGUID>>& OuterToPending : PendingOuterNetGuids)
+	{
+		if (IsInLevel(OuterToPending.Key))
+		{
+			ImportedNetGuids.Add(OuterToPending.Key);
+		}
+	}
+}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 FNetworkGUID FNetGUIDCache::GetNetworkGUIDFromRemoteObjectId(const FRemoteObjectId RemoteObjectId, const bool bIsStatic)
 {

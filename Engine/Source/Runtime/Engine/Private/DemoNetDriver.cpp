@@ -2905,6 +2905,8 @@ void UDemoNetDriver::TickDemoPlayback(float DeltaSeconds)
 		return;
 	}
 
+	ImportUnmappedGuidsInReadyLevels();
+
 	// If we don't have data on frame 0 wait until we have it
 	if (!GetReplayStreamer()->IsDataAvailable() && ReplayHelper.DemoFrameNum == 0)
 	{
@@ -5753,6 +5755,66 @@ void UDemoNetDriver::NotifyActorLevelUnloaded(AActor* Actor)
 	}
 
 	Super::NotifyActorLevelUnloaded(Actor);
+}
+
+void UDemoNetDriver::OnLevelAddedToWorld(ULevel* Level, UWorld* InWorld)
+{
+	Super::OnLevelAddedToWorld(Level, InWorld);
+
+	if (Level == nullptr || Level->bClientOnlyVisible || InWorld != World || !IsPlaying())
+	{
+		return;
+	}
+
+	// Unlike a server, a replay can reference objects in levels that aren't loaded yet. Optimized remapping only retries a reference
+	// once its GUID or its outer's is imported, which never happens for objects in a level, so import them once the level is ready.
+	LevelsPendingUnmappedImport.AddUnique(Level);
+}
+
+void UDemoNetDriver::ImportUnmappedGuidsInReadyLevels()
+{
+	// A time skip stays in progress until its packets are processed, which can take several ticks.
+	if (bIsFastForwarding)
+	{
+		return;
+	}
+
+	FNetGUIDCache* const NetGuidCache = GetNetGuidCache().Get();
+	if (NetGuidCache == nullptr)
+	{
+		LevelsPendingUnmappedImport.Reset();
+		return;
+	}
+
+	for (int32 Index = LevelsPendingUnmappedImport.Num() - 1; Index >= 0; --Index)
+	{
+		ULevel* const Level = LevelsPendingUnmappedImport[Index].Get();
+		if (Level == nullptr || !Level->bIsVisible || Level->bIsBeingRemoved)
+		{
+			LevelsPendingUnmappedImport.RemoveAtSwap(Index);
+			continue;
+		}
+
+		// Remapping before the level is fast-forwarded could bind references to map-default actors the replay has since destroyed.
+		// Bunches still queued after the fast-forward, including deferred channel closes, aren't waited on: they often wait on these
+		// very references, so a reference may briefly point to an object a queued bunch later updates or destroys.
+		if (HasLevelStreamingFixes())
+		{
+			if (ReplayHelper.NewStreamingLevelsThisFrame.Contains(Level) || ReplayHelper.LevelsPendingFastForward.Contains(Level))
+			{
+				continue;
+			}
+
+			const int32* const LevelStatusIndex = ReplayHelper.LevelStatusesByName.Find(FReplayHelper::GetLevelPackageName(*Level));
+			if (LevelStatusIndex != nullptr && !ReplayHelper.AllLevelStatuses[*LevelStatusIndex].bIsReady)
+			{
+				continue;
+			}
+		}
+
+		NetGuidCache->ImportUnmappedStablyNamedGuidsInLevel(Level);
+		LevelsPendingUnmappedImport.RemoveAtSwap(Index);
+	}
 }
 
 void UDemoNetDriver::QueueNetStartupActorForRollbackViaDeletion(AActor* Actor)
