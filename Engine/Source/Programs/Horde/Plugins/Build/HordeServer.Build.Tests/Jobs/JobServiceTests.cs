@@ -13,6 +13,7 @@ using HordeCommon.Rpc.Messages;
 using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Artifacts;
+using HordeServer.Auditing;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Templates;
 using HordeServer.Logs;
@@ -83,6 +84,52 @@ namespace HordeServer.Tests.Jobs
 			Assert.AreEqual(chainedJob!.CodeCommitId, job!.CodeCommitId);
 			Assert.AreEqual(chainedJob!.PreflightCommitId, job!.PreflightCommitId);
 			Assert.AreEqual(chainedJob!.StartedByUserId, job!.StartedByUserId);
+		}
+
+		[TestMethod]
+		public async Task JobAuditLogOmitsStepTransitionsAsync()
+		{
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateRefId = new TemplateId("template1");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateRefId, Name = "Test Template" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateRefId } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+			IGraph graph = await GraphCollection.AddAsync(template);
+
+			IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), new CreateJobOptions());
+
+			job = Deref(await JobService.UpdateBatchAsync(job, job.Batches[0].Id, streamConfig, LogIdUtils.GenerateNewId(), JobStepBatchState.Running));
+			job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Running));
+			job = Deref(await JobService.UpdateStepAsync(job, job.Batches[0].Id, job.Batches[0].Steps[0].Id, streamConfig, JobStepState.Completed, JobStepOutcome.Success));
+
+			IAuditLogChannel<JobId> log = JobService.GetJobLogger(job.Id);
+			await log.FlushAsync();
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in log.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+
+			Assert.IsTrue(messages.Any(x => x.Contains("Job " + job.Id + " added", StringComparison.Ordinal)));
+			Assert.IsTrue(messages.Any(x => x.Contains("Creating job at CL", StringComparison.Ordinal)));
+			Assert.IsTrue(messages.Any(x => x.Contains("Transitioning job", StringComparison.Ordinal) && x.Contains("to state", StringComparison.Ordinal)));
+			Assert.IsFalse(messages.Any(x => x.Contains("Transitioned job", StringComparison.Ordinal)));
+			Assert.IsFalse(messages.Any(x => x.Contains("Setting step", StringComparison.Ordinal)));
 		}
 
 		[TestMethod]

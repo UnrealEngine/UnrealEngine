@@ -2429,7 +2429,7 @@ namespace HordeServer.Jobs
 						if (JobStepExtensions.IsPendingState(step.State))
 						{
 							step.State = JobStepState.Skipped;
-							JobAudit(job.Id, logger, jobAudit, "Setting batch {BatchId}, step {StepId} to Skipped", batch.Id, step.Id);
+							logger.LogInformation("Setting job {JobId}, batch {BatchId}, step {StepId} to Skipped", job.Id, batch.Id, step.Id);
 						}
 					}
 				}
@@ -2876,6 +2876,7 @@ namespace HordeServer.Jobs
 							{
 								newState = JobStepState.Skipped;
 								newOutcome = JobStepOutcome.Failure;
+								logger.LogInformation("Setting job {JobId}, batch {BatchId}, step {StepId} to Skipped with outcome Failure due to dependencies", job.Id, batch.Id, step.Id);
 
 								// [TEMPORARY][START] This explicit emission of a skipped job step ref should be removed upon UE-357024.
 								try
@@ -2905,7 +2906,6 @@ namespace HordeServer.Jobs
 								}
 
 								logger.LogInformation("Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
-								JobAudit(job.Id, logger, jobAudit, "Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
 								newState = JobStepState.Ready;
 							}
 						}
@@ -2914,14 +2914,12 @@ namespace HordeServer.Jobs
 						{
 							step.State = newState;
 							updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].State, newState));
-							JobAudit(job.Id, logger, jobAudit, "Setting step {StepId} state to {StepState}", step.Id, newState);
 						}
 
 						if (newOutcome != step.Outcome)
 						{
 							step.Outcome = newOutcome;
 							updates.Add(updateBuilder.Set(x => x.Batches[batchIdx].Steps[stepIdx].Outcome, newOutcome));
-							JobAudit(job.Id, logger, jobAudit, "Setting step {StepId} outcome to {StepOutcome}", step.Id, newOutcome);
 						}
 					}
 
