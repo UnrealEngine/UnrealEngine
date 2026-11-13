@@ -973,7 +973,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 			writeTags: access.writeTags,
 			p4Users: await this.currentP4Users(),
 			knownKeys: Session.getBotGroupKeys(this.authData.tags),
-			sendMessage: (msg: string, args?: any[]) => this.sendMessage(msg, args, 'mcp')
+			sendMessage: (msg: string, args?: any[], tool?: string) => this.sendMessage(msg, args, 'mcp', tool)
 		}
 
 		const contentType = this.request.headers?.['content-type']
@@ -1595,10 +1595,10 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 
 	// Who the bot process puts this request's p4 commands down to (see common/caller.ts). A route that needs no
 	// sign-in (e.g. /preview) is a web caller with no user, so its p4 load is not counted as RoboMerge's own.
-	private caller(channel?: CallerChannel): Caller | undefined {
+	private caller(channel?: CallerChannel, op?: string): Caller | undefined {
 		const resolved = channel || (this.bearerAuth ? 'api' : 'web')
 		return makeCaller({channel: resolved, user: this.authData && this.authData.user, agent: resolved === 'web' ? undefined : this.agentName(),
-			write: this.writeRequest})
+			op, write: this.writeRequest})
 	}
 
 	// The name a programmatic client gives itself, else the product in its User-Agent ("claude-code" from "claude-code/2.1.0")
@@ -1610,7 +1610,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 		return header('x-robomerge-agent') || (header('user-agent') || '').split(/[\/\s]/)[0]
 	}
 
-	private sendMessage(msg: string, args?: any[], channel?: CallerChannel): OperationReturnType | Promise<OperationReturnType> {
+	private sendMessage(msg: string, args?: any[], channel?: CallerChannel, op?: string): OperationReturnType | Promise<OperationReturnType> {
 		// Standard way to capture sendMessage errors
 		const captureError = (err: Error) => {
 			if (err) {
@@ -1627,7 +1627,7 @@ ${saveName ? '<script src="/js/save-log.js"></script>' : ''}
 
 		let returnVal
 		try {
-			returnVal = this.functions.sendMessage(msg, args, this.caller(channel))
+			returnVal = this.functions.sendMessage(msg, args, this.caller(channel, op))
 		}
 		catch (err) {
 			captureError(err as Error)

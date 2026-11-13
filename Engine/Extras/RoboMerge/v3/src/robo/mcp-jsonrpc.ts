@@ -134,7 +134,9 @@ export async function handleJsonRpc(body: string, ctx: MCPContext, mode: MCPMode
 
 			const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {}
 			const isWrite = requested && !requested.annotations.readOnlyHint
-			const op = await dispatchTool(params.name, args, isWrite && ctx.writeTags ? {...ctx, tags: ctx.writeTags} : ctx)
+			const tool = requested ? requested.name : 'unknown'
+			const toolCtx: MCPContext = {...ctx, sendMessage: (msg, msgArgs) => ctx.sendMessage(msg, msgArgs, tool)}
+			const op = await dispatchTool(params.name, args, isWrite && ctx.writeTags ? {...toolCtx, tags: ctx.writeTags} : toolCtx)
 			if (!op || op.statusCode !== 200) {
 				return result(request.id, toolResult(op ? op.message : 'RoboMerge returned no result', true))
 			}

@@ -1222,8 +1222,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 		callers.length = 0
 		await __secureAppForTest(cookieFor(['GW']), callerStub, undefined,
 			JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'get_branches', arguments: {}}}), agentHeaders).mcp()
-		assert(callers.length > 0 && callers.every(c => JSON.stringify(c.caller) === '{"channel":"mcp","user":"ann","agent":"claude-code"}'),
+		assert(callers.length > 0 && callers.every(c => c.caller.channel === 'mcp' && c.caller.user === 'ann' && c.caller.agent === 'claude-code'),
 			`every message of an MCP call is mcp, with the agent from the User-Agent: ${JSON.stringify(callers)}`)
+		assert(JSON.stringify(callers.find(c => c.msg === 'getBranches')!.caller) === '{"channel":"mcp","user":"ann","agent":"claude-code","op":"get_branches"}',
+			`a tool's messages carry the tool as their op: ${JSON.stringify(callers)}`)
+		assert(callers.find(c => c.msg === 'getMcpMode')!.caller.op === undefined, 'the mode lookup before the tool runs names no tool')
 		callers.length = 0
 		await __secureAppForTest(cookieFor(['GW']), callerStub, undefined,
 			JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name: 'get_branches', arguments: {}}}),

@@ -96,12 +96,15 @@ export class IPC {
 		'set_temp_gate', 'remove_temp_gate', 'reconsider', 'acknowledge', 'unacknowledge', 'create_shelf', 'verifystomp',
 		'stompchanges', 'verifyunlock', 'unlockchanges', 'approve', 'submit_shelf', 'approveinfo', 'bypassgatewindow'])
 
-	// op is the node or edge operation for those, else the message's name. A Slack action names its user only in its arguments.
+	// op is the caller's own when it names one (an MCP tool), else the message's name; a node or edge operation
+	// replaces the message's name or follows the tool's ("node_op.pause"). A Slack action names its user only in its arguments.
 	private static callerFor(msg: Message) {
 		const args = msg.args || []
 		const operation = msg.name === 'doNodeOp' ? args[2] : msg.name === 'doEdgeOp' ? args[3] : undefined
 		const query: Query | undefined = msg.name === 'doNodeOp' ? args[3] : msg.name === 'doEdgeOp' ? args[4] : undefined
-		const op = operation === undefined ? msg.name : IPC.OPERATIONS.has(operation) ? operation : 'unknown'
+		const known = operation === undefined ? undefined : IPC.OPERATIONS.has(operation) ? operation : 'unknown'
+		const tool = msg.caller!.op
+		const op = tool ? (known ? `${tool}.${known}` : tool) : (known || msg.name)
 		const who = msg.name === 'getWorkspaces' ? args[0] : query && query.who
 		return makeCaller({...msg.caller, op, user: msg.caller!.user || who})
 	}

@@ -219,6 +219,11 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 
 		await ipc.handle({name: 'doEdgeOp', args: ['NOBOT', 'NONODE', 'NOEDGE', 'made_up_op', {}], caller: {channel: 'web', user: 'ipc.tester'}})
 		assert(seenInside[3].op === 'unknown', 'an operation doOperation does not run is counted as unknown')
+
+		await ipc.handle({name: 'getBackoutRestoreLog', caller: {channel: 'mcp', user: 'ipc.tester', op: 'get_branches'}})
+		await ipc.handle({name: 'doNodeOp', args: ['NOBOT', 'NONODE', 'pause', {}], caller: {channel: 'mcp', user: 'ipc.tester', op: 'node_op'}})
+		assert(seenInside[4].op === 'get_branches', 'an MCP tool names the op')
+		assert(seenInside[5].op === 'node_op.pause', 'a node op under a tool is named by both')
 		assert(!callerStats.view(null).rows.some(r => r.channel === 'web' && r.user === 'ipc.tester'),
 			'a web request that ran no p4 goes in the shared web row')
 

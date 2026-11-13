@@ -519,7 +519,7 @@
 	// Admin caller-timeout fixtures. Shape matches CallerTimeout in src/robo/caller-timeouts.ts.
 	window.__mockCallerTimeouts = [
 		{ user: 'jane.doe', agent: 'claude-code', until: new Date(Date.now() + 45 * 60 * 1000).toISOString(),
-			reason: 'trackChange in a tight loop', by: 'some.admin', at: new Date(Date.now() - 15 * 60 * 1000).toISOString() },
+			reason: 'track_change in a tight loop', by: 'some.admin', at: new Date(Date.now() - 15 * 60 * 1000).toISOString() },
 		{ user: 'build.bot', agent: '', until: null, reason: '', by: 'some.admin', at: hoursAgo(30) },
 		{ user: '', agent: 'python-*', until: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
 			reason: 'unattended scripts: give your agent a name', by: 'some.admin', at: hoursAgo(2) }
@@ -538,13 +538,13 @@
 					describe: counts(0, 0, 0, 1900, 420_000, 3), submit: counts(0, 0, 0, 90, 400_000, 12) } },
 			{ channel: 'mcp', user: 'jane.doe', agent: 'claude-code', lastSeen: Date.now() - 3 * 60 * 1000,
 				totals: counts(212, 905_000, 4, 3380, 1_120_000, 61),
-				ops: { trackChange: counts(140, 820_000, 2, 3100, 1_050_000, 58), getBranches: counts(70, 21_000, 0, 0, 0, 0),
-					reconsider: counts(2, 64_000, 2, 280, 70_000, 3) },
+				ops: { track_change: counts(140, 820_000, 2, 3100, 1_050_000, 58), get_branches: counts(70, 21_000, 0, 0, 0, 0),
+					'edge_op.reconsider': counts(2, 64_000, 2, 280, 70_000, 3) },
 				commands: { describe: counts(0, 0, 0, 1400, 300_000, 0), integrated: counts(0, 0, 0, 1210, 640_000, 40),
 					changes: counts(0, 0, 0, 770, 180_000, 21) } },
 			{ channel: 'mcp', user: 'sam.lee', agent: 'cursor', lastSeen: Date.now() - 90 * 1000,
 				totals: counts(48, 61_000, 0, 120, 44_000, 1),
-				ops: { trackChange: counts(12, 52_000, 0, 120, 44_000, 1), getBranches: counts(36, 9_000, 0, 0, 0, 0) },
+				ops: { track_change: counts(12, 52_000, 0, 120, 44_000, 1), get_branches: counts(36, 9_000, 0, 0, 0, 0) },
 				commands: { describe: counts(0, 0, 0, 80, 20_000, 0), integrated: counts(0, 0, 0, 40, 24_000, 1) } },
 			{ channel: 'api', user: 'build.bot', agent: 'python-requests', lastSeen: Date.now() - 11 * 60 * 1000,
 				totals: counts(36, 52_000, 0, 72, 31_000, 0),

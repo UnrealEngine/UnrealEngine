@@ -19,7 +19,7 @@ export interface MCPContext {
 	writeTags?: Set<string>
 	p4Users?: string[]
 	knownKeys?: string[]
-	sendMessage: (msg: string, args?: any[]) => PromiseLike<OperationReturnType | null | undefined> | OperationReturnType | null | undefined
+	sendMessage: (msg: string, args?: any[], tool?: string) => PromiseLike<OperationReturnType | null | undefined> | OperationReturnType | null | undefined
 }
 
 type Args = {[key: string]: any}
