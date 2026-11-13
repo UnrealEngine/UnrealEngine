@@ -271,6 +271,123 @@ int32 UCharacterWardrobeTool::RemoveItems(TConstArrayView<FMetaHumanPaletteItemK
 	return NumRemoved;
 }
 
+const FMetaHumanCharacterPaletteItem* UCharacterWardrobeTool::FindItemMovableToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName) const
+{
+	if (!Collection || Key.IsNull())
+	{
+		return nullptr;
+	}
+
+	const FMetaHumanCharacterPaletteItem* ExistingItem = Collection->GetItems().FindByPredicate([&Key](const FMetaHumanCharacterPaletteItem& Item)
+	{
+		return Item.GetItemKey() == Key;
+	});
+
+	if (!ExistingItem || ExistingItem->SlotName == NewSlotName)
+	{
+		return nullptr;
+	}
+
+	// The Wardrobe Item is an external asset, so it can be pending deletion while the Collection still references it.
+	const UMetaHumanWardrobeItem* WardrobeItem = GetValid(ExistingItem->WardrobeItem);
+	if (!WardrobeItem)
+	{
+		return nullptr;
+	}
+
+	if (!GetVisibleSlots().Contains(NewSlotName))
+	{
+		return nullptr;
+	}
+
+	const UMetaHumanCollectionEditorPipeline* EditorPipeline = Collection->GetEditorPipeline();
+	if (!EditorPipeline
+		|| EditorPipeline->TestWardrobeItemCompatibilityWithSlot(NewSlotName, WardrobeItem) != EMetaHumanWardrobeItemCompatibility::Add)
+	{
+		return nullptr;
+	}
+
+	return ExistingItem;
+}
+
+bool UCharacterWardrobeTool::CanMoveItemToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName) const
+{
+	return FindItemMovableToSlot(Key, NewSlotName) != nullptr;
+}
+
+int32 UCharacterWardrobeTool::MoveItemsToSlot(TConstArrayView<FMetaHumanPaletteItemKey> Keys, FName NewSlotName)
+{
+	int32 NumMoved = 0;
+	bool bMarkedModified = false;
+
+	for (const FMetaHumanPaletteItemKey& Key : Keys)
+	{
+		const FMetaHumanCharacterPaletteItem* ExistingItem = FindItemMovableToSlot(Key, NewSlotName);
+		if (!ExistingItem)
+		{
+			continue;
+		}
+
+		const FName OldSlotName = ExistingItem->SlotName;
+
+		// Copy before replacing: the replace overwrites the array element ExistingItem points at.
+		FMetaHumanCharacterPaletteItem MovedItem = *ExistingItem;
+		MovedItem.SlotName = NewSlotName;
+
+		if (!bMarkedModified)
+		{
+			MarkModified();
+			bMarkedModified = true;
+		}
+
+		// The key doesn't include the slot, so the replacement can't collide with another item.
+		if (!Collection->TryReplaceItem(Key, MovedItem))
+		{
+			continue;
+		}
+
+		++NumMoved;
+
+		// Replacing an item doesn't touch slot selections the way removing one does, so a worn item's selection
+		// still names the old slot and has to be moved by hand.
+		TNotNull<UMetaHumanInstance*> Instance = Collection->GetMutableDefaultInstance();
+		const FMetaHumanPipelineSlotSelection OldSelection(OldSlotName, Key);
+		if (Instance->ContainsSlotSelection(OldSelection))
+		{
+			Instance->Modify();
+			ensure(Instance->TryRemoveSlotSelection(OldSelection));
+
+			if (DoesSlotAllowMultipleSelection(NewSlotName))
+			{
+				ensure(Instance->TryAddSlotSelection(FMetaHumanPipelineSlotSelection(NewSlotName, Key)));
+			}
+			else
+			{
+				// Single-selection slot: replace whatever is currently selected.
+				Instance->SetSingleSlotSelection(NewSlotName, Key);
+			}
+		}
+	}
+
+	if (NumMoved > 0)
+	{
+		// Replacing an item clears the Collection's built data, but only a selection change clears the Instance's
+		// assembly output. Without this, moving an unworn item leaves the Instance looking assembled over invalid
+		// built data, so the host skips the rebuild and parameter previews stop working.
+		Collection->GetMutableDefaultInstance()->ClearAssemblyOutput();
+
+		// Broadcast (and repaint / persist) only once, however many items moved.
+		NotifyCommitted();
+	}
+
+	return NumMoved;
+}
+
+bool UCharacterWardrobeTool::MoveItemToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName)
+{
+	return MoveItemsToSlot(MakeArrayView(&Key, 1), NewSlotName) > 0;
+}
+
 bool UCharacterWardrobeTool::IsWorn(FName SlotName, const FMetaHumanPaletteItemKey& Key) const
 {
 	if (!IsValid(Collection))

@@ -157,6 +157,12 @@ private:
 	/** Drop-target handler: adds every compatible, not-yet-present dragged asset to the slot. */
 	void OnAssetsDroppedOnSlot(FName InSlotName, TArrayView<FAssetData> InAssets);
 
+	/** Drop-target query: true if at least one dragged item can be moved into the slot. */
+	bool CanMoveItemsToSlot(FName InSlotName, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems) const;
+
+	/** Drop-target handler: moves every dragged item the slot accepts into it, as one undoable action. */
+	void OnItemsMovedToSlot(FName InSlotName, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems);
+
 	/** Filters the displayed items by name as the user types in the search box. */
 	void OnSearchTextChanged(const FText& InText);
 

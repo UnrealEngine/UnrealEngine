@@ -2,7 +2,6 @@
 
 #pragma once
 
-// Core
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
@@ -97,6 +96,25 @@ public:
 	 * removal is one undo step and triggers a single view rebuild.
 	 */
 	UE_API int32 RemoveItems(TConstArrayView<FMetaHumanPaletteItemKey> Keys);
+
+	/**
+	 * Whether the item can be moved to another slot: it is in the Collection, not already in that slot, and the
+	 * slot is visible and accepts it. A move ignores whether the slot holds the same Wardrobe Item under another
+	 * variation, because items are keyed by variation.
+	 */
+	UE_API bool CanMoveItemToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName) const;
+
+	/**
+	 * Move items already in the Collection to another slot, in place, in a single transaction, broadcasting one
+	 * change when done. Each item keeps its key, variation and instance parameter overrides. A worn item stays
+	 * worn in the new slot, honoring that slot's single- vs multi-selection rule. Items that can't be moved (see
+	 * CanMoveItemToSlot) are skipped. Returns the number of items actually moved. Prefer this over looping
+	 * MoveItemToSlot so a multi-item move triggers a single view and preview rebuild.
+	 */
+	UE_API int32 MoveItemsToSlot(TConstArrayView<FMetaHumanPaletteItemKey> Keys, FName NewSlotName);
+
+	/** Move one item to another slot. Returns false and changes nothing if CanMoveItemToSlot is false. */
+	UE_API bool MoveItemToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName);
 
 	/** Whether the given item is currently worn (selected in the default Instance). */
 	UE_API bool IsWorn(FName SlotName, const FMetaHumanPaletteItemKey& Key) const;
@@ -218,6 +236,9 @@ private:
 	 * the host's is transient, as a preview Collection is.
 	 */
 	void MarkModified();
+
+	/** The Collection's item the key names if it can be moved to the slot (see CanMoveItemToSlot), otherwise null. */
+	const FMetaHumanCharacterPaletteItem* FindItemMovableToSlot(const FMetaHumanPaletteItemKey& Key, FName NewSlotName) const;
 
 	/** The Collection's default Instance, or null. All parameter reads go through this. */
 	const UMetaHumanInstance* GetCharacterInstance() const;

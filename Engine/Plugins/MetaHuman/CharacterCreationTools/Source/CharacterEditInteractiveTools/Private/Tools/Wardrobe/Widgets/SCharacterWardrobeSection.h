@@ -9,6 +9,7 @@
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 // AssetRegistry
 #include "AssetRegistry/AssetData.h"
@@ -18,8 +19,12 @@
 // MetaHumanCharacterPalette
 #include "MetaHumanCharacterPaletteItem.h"
 
+// UnrealEd
+#include "DragAndDrop/DecoratedDragDropOp.h"
+
 // Slate
 #include "Framework/SlateDelegates.h"
+#include "Input/Events.h"
 #include "Input/Reply.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -84,6 +89,34 @@ struct FCharacterWardrobeSection
 	TArray<FCharacterWardrobeSectionItem> Items;
 };
 
+/**
+ * Drag payload for moving items already in the gallery from one slot to another. Distinct from an asset drag so
+ * that dropping it on a section moves the items instead of adding the same assets again.
+ */
+class FCharacterWardrobeItemDragDropOp : public FDecoratedDragDropOp
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FCharacterWardrobeItemDragDropOp, FDecoratedDragDropOp)
+
+	/**
+	 * Creates the op for the given items, which must all come from SourceSlotName's section of the edit session
+	 * identified by InSourceScope.
+	 */
+	static TSharedRef<FCharacterWardrobeItemDragDropOp> New(FName InSourceSlotName, TWeakObjectPtr<const UObject> InSourceScope, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems);
+
+	/** The slot the dragged items currently belong to. */
+	FName SourceSlotName;
+
+	/**
+	 * Identifies the edit session the items come from. Item keys are only unique within their own Collection, so
+	 * only a section with the same scope may accept the drop.
+	 */
+	TWeakObjectPtr<const UObject> SourceScope;
+
+	/** The dragged items. */
+	TArray<TSharedPtr<FCharacterWardrobeSectionItem>> Items;
+};
+
 /** Fired when a single item in the section is activated (double-clicked) or a per-item action is chosen. */
 DECLARE_DELEGATE_OneParam(FOnCharacterWardrobeItemActivated, TSharedPtr<FCharacterWardrobeSectionItem> /*Item*/);
 
@@ -101,6 +134,12 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FCharacterWardrobeAreAssetsAcceptable, F
 
 /** Notifies the owner that assets were dropped into this section's slot. */
 DECLARE_DELEGATE_TwoParams(FOnCharacterWardrobeAssetsDropped, FName /*SlotName*/, TArrayView<FAssetData> /*Assets*/);
+
+/** Asks the owner whether gallery items dragged from another slot can be moved into this section's slot. */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FCharacterWardrobeCanMoveItems, FName /*TargetSlotName*/, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& /*Items*/);
+
+/** Notifies the owner that gallery items were dropped into this section's slot, to move them there. */
+DECLARE_DELEGATE_TwoParams(FOnCharacterWardrobeItemsMoved, FName /*TargetSlotName*/, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& /*Items*/);
 
 /**
  * One collapsible wardrobe section: a slot's items shown as either a grid of tiles or a multi-column table
@@ -174,6 +213,15 @@ public:
 		/** Notifies the owner that assets were dropped onto the section, to add them to its slot. */
 		SLATE_EVENT(FOnCharacterWardrobeAssetsDropped, OnAssetsDropped)
 
+		/** Identifies the edit session this section belongs to; move drags are only accepted from the same scope. */
+		SLATE_ARGUMENT(TWeakObjectPtr<const UObject>, MoveScope)
+
+		/** Asks the owner whether items dragged from another section can be moved into this one's slot. */
+		SLATE_EVENT(FCharacterWardrobeCanMoveItems, OnCanMoveItems)
+
+		/** Notifies the owner that items dragged from another section were dropped here, to move them to this slot. */
+		SLATE_EVENT(FOnCharacterWardrobeItemsMoved, OnItemsMoved)
+
 	SLATE_END_ARGS()
 
 	/** Constructs the section from its model (slot name, display name, items + worn state). */
@@ -200,6 +248,27 @@ private:
 
 	/** Drop-target handler: forwards dropped assets (with this section's slot) to the owner. */
 	void HandleAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssets);
+
+	/**
+	 * Starts a move drag for an item. Drags the whole selection when the item is part of it, otherwise just the
+	 * item. Catalog (browse-only) items aren't draggable; returns unhandled when nothing is.
+	 */
+	FReply HandleItemDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, TSharedPtr<FCharacterWardrobeSectionItem> InItem);
+
+	/** Drop-target query: true if the drag is a move drag from another slot whose items this section's slot accepts. */
+	bool IsMoveDragAcceptable(TSharedPtr<FDragDropOperation> InDragDropOp) const;
+
+	/** Drop-target query: true if the drag is a move drag from another slot of the same edit session, accepted or not (rejected ones show red when hovered). */
+	bool IsMoveDragRecognized(TSharedPtr<FDragDropOperation> InDragDropOp) const;
+
+	/** Shows whether the hovering move drag would be accepted here, in the drag's hover text and icon. */
+	void HandleMoveDragEnter(const FDragDropEvent& InDragDropEvent);
+
+	/** Restores the move drag's default hover text and icon. */
+	void HandleMoveDragLeave(const FDragDropEvent& InDragDropEvent);
+
+	/** Moves the dropped items into this section's slot. */
+	FReply HandleMoveDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent);
 
 	/** Builds the right-click context menu for the current selection (>= 1 item), or null if nothing is selected. */
 	TSharedPtr<SWidget> BuildItemContextMenu();
@@ -234,6 +303,12 @@ private:
 	/** The pipeline slot this section represents (sent back with expansion changes). */
 	FName SlotName;
 
+	/** The slot's label, shown in move-drag feedback. */
+	FText SlotDisplayName;
+
+	/** The edit session this section belongs to; see FCharacterWardrobeItemDragDropOp::SourceScope. */
+	TWeakObjectPtr<const UObject> MoveScope;
+
 	/** The items shown in the view; owns the item source array. */
 	TArray<TSharedPtr<FCharacterWardrobeSectionItem>> Items;
 
@@ -267,4 +342,6 @@ private:
 	FCharacterWardrobeIsItemWorn IsItemWornDelegate;
 	FCharacterWardrobeAreAssetsAcceptable OnAreAssetsAcceptableDelegate;
 	FOnCharacterWardrobeAssetsDropped OnAssetsDroppedDelegate;
+	FCharacterWardrobeCanMoveItems OnCanMoveItemsDelegate;
+	FOnCharacterWardrobeItemsMoved OnItemsMovedDelegate;
 };

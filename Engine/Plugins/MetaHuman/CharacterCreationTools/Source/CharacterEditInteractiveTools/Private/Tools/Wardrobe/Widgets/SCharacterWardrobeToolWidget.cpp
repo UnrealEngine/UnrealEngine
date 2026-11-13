@@ -384,6 +384,9 @@ void SCharacterWardrobeToolWidget::RebuildSections()
 				.IsItemWorn(FCharacterWardrobeIsItemWorn::CreateSP(this, &SCharacterWardrobeToolWidget::IsItemWorn))
 				.OnAreAssetsAcceptable(this, &SCharacterWardrobeToolWidget::AreAssetsAcceptableForSlot)
 				.OnAssetsDropped(this, &SCharacterWardrobeToolWidget::OnAssetsDroppedOnSlot)
+				.MoveScope(WardrobeToolWeak)
+				.OnCanMoveItems(FCharacterWardrobeCanMoveItems::CreateSP(this, &SCharacterWardrobeToolWidget::CanMoveItemsToSlot))
+				.OnItemsMoved(this, &SCharacterWardrobeToolWidget::OnItemsMovedToSlot)
 			];
 	}
 }
@@ -934,6 +937,44 @@ void SCharacterWardrobeToolWidget::OnAssetsDroppedOnSlot(FName InSlotName, TArra
 			AddWardrobeAssetToSlot(AssetData, InSlotName);
 		}
 	}
+}
+
+bool SCharacterWardrobeToolWidget::CanMoveItemsToSlot(FName InSlotName, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems) const
+{
+	const UCharacterWardrobeTool* Tool = WardrobeToolWeak.Get();
+	if (!Tool)
+	{
+		return false;
+	}
+
+	// Accept the drop if at least one dragged item would move; the drop handler skips the rest.
+	return Algo::AnyOf(InItems, [Tool, InSlotName](const TSharedPtr<FCharacterWardrobeSectionItem>& Item)
+		{
+			return Item.IsValid() && Tool->CanMoveItemToSlot(Item->PaletteItem.GetItemKey(), InSlotName);
+		});
+}
+
+void SCharacterWardrobeToolWidget::OnItemsMovedToSlot(FName InSlotName, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems)
+{
+	UCharacterWardrobeTool* Tool = WardrobeToolWeak.Get();
+	if (!Tool)
+	{
+		return;
+	}
+
+	TArray<FMetaHumanPaletteItemKey> Keys;
+	Keys.Reserve(InItems.Num());
+	for (const TSharedPtr<FCharacterWardrobeSectionItem>& Item : InItems)
+	{
+		if (Item.IsValid())
+		{
+			Keys.Add(Item->PaletteItem.GetItemKey());
+		}
+	}
+
+	// Moving the whole selection is one user action, so it is one transaction and one commit.
+	const FScopedTransaction Transaction(LOCTEXT("MoveWardrobeItems", "Move Wardrobe Items"));
+	Tool->MoveItemsToSlot(Keys, InSlotName);
 }
 
 #undef LOCTEXT_NAMESPACE

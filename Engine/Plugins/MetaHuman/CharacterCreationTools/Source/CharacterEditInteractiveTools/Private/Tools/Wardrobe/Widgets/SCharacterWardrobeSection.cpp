@@ -22,6 +22,7 @@
 
 // EditorWidgets
 #include "SAssetDropTarget.h"
+#include "SDropTarget.h"
 
 // SlateCore
 #include "Layout/Margin.h"
@@ -67,6 +68,20 @@ FText FCharacterWardrobeSectionItem::GetDisplayName() const
 	}
 
 	return PaletteItem.GetOrGenerateDisplayName();
+}
+
+TSharedRef<FCharacterWardrobeItemDragDropOp> FCharacterWardrobeItemDragDropOp::New(FName InSourceSlotName, TWeakObjectPtr<const UObject> InSourceScope, const TArray<TSharedPtr<FCharacterWardrobeSectionItem>>& InItems)
+{
+	TSharedRef<FCharacterWardrobeItemDragDropOp> Operation = MakeShared<FCharacterWardrobeItemDragDropOp>();
+	Operation->SourceSlotName = InSourceSlotName;
+	Operation->SourceScope = InSourceScope;
+	Operation->Items = InItems;
+	Operation->CurrentHoverText = InItems.Num() == 1
+		? InItems[0]->GetDisplayName()
+		: FText::Format(LOCTEXT("DragMultipleItemsFormat", "{0} items"), FText::AsNumber(InItems.Num()));
+	Operation->SetupDefaults();
+	Operation->Construct();
+	return Operation;
 }
 
 namespace UE::CharacterEditPipelineTools::Private
@@ -471,6 +486,7 @@ namespace UE::CharacterEditPipelineTools::Private
 			SLATE_ARGUMENT(TSharedPtr<FCharacterWardrobeSectionItem>, Item)
 			SLATE_ARGUMENT(TSharedPtr<FAssetThumbnailPool>, ThumbnailPool)
 			SLATE_EVENT(FCharacterWardrobeIsItemWorn, IsItemWorn)
+			SLATE_EVENT(FOnDragDetected, OnDragDetected)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable)
@@ -478,7 +494,7 @@ namespace UE::CharacterEditPipelineTools::Private
 			Item = InArgs._Item;
 			ThumbnailPool = InArgs._ThumbnailPool;
 			IsItemWornDelegate = InArgs._IsItemWorn;
-			SMultiColumnTableRow<TSharedPtr<FCharacterWardrobeSectionItem>>::Construct(FSuperRowType::FArguments(), InOwnerTable);
+			SMultiColumnTableRow<TSharedPtr<FCharacterWardrobeSectionItem>>::Construct(FSuperRowType::FArguments().OnDragDetected(InArgs._OnDragDetected), InOwnerTable);
 		}
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
@@ -549,6 +565,8 @@ namespace UE::CharacterEditPipelineTools::Private
 void SCharacterWardrobeSection::Construct(const FArguments& InArgs, const FCharacterWardrobeSection& InSection)
 {
 	SlotName = InSection.SlotName;
+	SlotDisplayName = InSection.DisplayName;
+	MoveScope = InArgs._MoveScope;
 	bSlotAllowsMultipleSelection = InSection.bAllowsMultipleSelection;
 	ThumbnailPool = InArgs._ThumbnailPool;
 	TileThumbnailSize = FMath::Max(InArgs._ThumbnailSize, 16);
@@ -562,6 +580,8 @@ void SCharacterWardrobeSection::Construct(const FArguments& InArgs, const FChara
 	IsItemWornDelegate = InArgs._IsItemWorn;
 	OnAreAssetsAcceptableDelegate = InArgs._OnAreAssetsAcceptable;
 	OnAssetsDroppedDelegate = InArgs._OnAssetsDropped;
+	OnCanMoveItemsDelegate = InArgs._OnCanMoveItems;
+	OnItemsMovedDelegate = InArgs._OnItemsMoved;
 
 	Items.Reserve(InSection.Items.Num());
 	for (const FCharacterWardrobeSectionItem& Item : InSection.Items)
@@ -674,35 +694,45 @@ void SCharacterWardrobeSection::Construct(const FArguments& InArgs, const FChara
 	// (subject to the owner's acceptance check), mirroring the "+" add menu.
 	ChildSlot
 	[
-		SNew(SAssetDropTarget)
-		.bSupportsMultiDrop(true)
-		.OnAreAssetsAcceptableForDrop(this, &SCharacterWardrobeSection::HandleAreAssetsAcceptable)
-		.OnAssetsDropped(this, &SCharacterWardrobeSection::HandleAssetsDropped)
+		SNew(SDropTarget)
+		// The drag's acceptance is cached per drag: it asks the owner, which resolves asset classes.
+		.bUseAllowDropCache(true)
+		.OnAllowDrop(SDropTarget::FVerifyDrag::CreateSP(this, &SCharacterWardrobeSection::IsMoveDragAcceptable))
+		.OnIsRecognized(SDropTarget::FVerifyDrag::CreateSP(this, &SCharacterWardrobeSection::IsMoveDragRecognized))
+		.OnDragEnter(SDropTarget::FOnDragAction::CreateSP(this, &SCharacterWardrobeSection::HandleMoveDragEnter))
+		.OnDragLeave(SDropTarget::FOnDragAction::CreateSP(this, &SCharacterWardrobeSection::HandleMoveDragLeave))
+		.OnDropped(this, &SCharacterWardrobeSection::HandleMoveDropped)
 		[
-			SNew(SVerticalBox)
-
-			// Header: hover-highlight + click-to-toggle, arrow driven by bExpanded.
-			+ SVerticalBox::Slot()
-			.AutoHeight()
+			SNew(SAssetDropTarget)
+			.bSupportsMultiDrop(true)
+			.OnAreAssetsAcceptableForDrop(this, &SCharacterWardrobeSection::HandleAreAssetsAcceptable)
+			.OnAssetsDropped(this, &SCharacterWardrobeSection::HandleAssetsDropped)
 			[
-				SNew(UE::CharacterEditPipelineTools::Private::SWardrobeSectionHeader)
-				.HeaderContent(HeaderRowContent)
-				.OnClicked(this, &SCharacterWardrobeSection::HandleExpansionToggled)
-				.IsExpanded(TAttribute<bool>::CreateSP(this, &SCharacterWardrobeSection::IsExpanded))
-			]
+				SNew(SVerticalBox)
 
-			// Body: items view (or empty-state label), shown only while expanded.
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SAssignNew(BodyBox, SBox)
-				.Visibility(bExpanded ? EVisibility::Visible : EVisibility::Collapsed)
-				// Cap the body height so a section with many items scrolls (via the items view's own scrollbar)
-				// instead of growing without bound; shorter sections still size to their content.
-				.MaxDesiredHeight(FCharacterEditToolsEditorStyle::Get().GetFloat("CharacterEditTools.Wardrobe.SectionBodyMaxHeight"))
-				.Padding(4.0f)
+				// Header: hover-highlight + click-to-toggle, arrow driven by bExpanded.
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					BodyContent
+					SNew(UE::CharacterEditPipelineTools::Private::SWardrobeSectionHeader)
+					.HeaderContent(HeaderRowContent)
+					.OnClicked(this, &SCharacterWardrobeSection::HandleExpansionToggled)
+					.IsExpanded(TAttribute<bool>::CreateSP(this, &SCharacterWardrobeSection::IsExpanded))
+				]
+
+				// Body: items view (or empty-state label), shown only while expanded.
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(BodyBox, SBox)
+					.Visibility(bExpanded ? EVisibility::Visible : EVisibility::Collapsed)
+					// Cap the body height so a section with many items scrolls (via the items view's own scrollbar)
+					// instead of growing without bound; shorter sections still size to their content.
+					.MaxDesiredHeight(FCharacterEditToolsEditorStyle::Get().GetFloat("CharacterEditTools.Wardrobe.SectionBodyMaxHeight"))
+					.Padding(4.0f)
+					[
+						BodyContent
+					]
 				]
 			]
 		]
@@ -717,6 +747,94 @@ bool SCharacterWardrobeSection::HandleAreAssetsAcceptable(TArrayView<FAssetData>
 void SCharacterWardrobeSection::HandleAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssets)
 {
 	OnAssetsDroppedDelegate.ExecuteIfBound(SlotName, InAssets);
+}
+
+FReply SCharacterWardrobeSection::HandleItemDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, TSharedPtr<FCharacterWardrobeSectionItem> InItem)
+{
+	// Catalog items are browse-only and tied to the slot that offers them, so they can't be moved.
+	if (!InItem.IsValid() || InItem->bIsDefaultItem || !InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return FReply::Unhandled();
+	}
+
+	TArray<TSharedPtr<FCharacterWardrobeSectionItem>> DraggedItems = GetSelectedItems();
+	if (DraggedItems.Contains(InItem))
+	{
+		DraggedItems.RemoveAll([](const TSharedPtr<FCharacterWardrobeSectionItem>& InSelectedItem)
+		{
+			return InSelectedItem->bIsDefaultItem;
+		});
+	}
+	else
+	{
+		DraggedItems = { InItem };
+	}
+
+	return FReply::Handled().BeginDragDrop(FCharacterWardrobeItemDragDropOp::New(SlotName, MoveScope, DraggedItems));
+}
+
+bool SCharacterWardrobeSection::IsMoveDragAcceptable(TSharedPtr<FDragDropOperation> InDragDropOp) const
+{
+	if (!IsMoveDragRecognized(InDragDropOp))
+	{
+		return false;
+	}
+
+	const TSharedPtr<FCharacterWardrobeItemDragDropOp> MoveOperation = StaticCastSharedPtr<FCharacterWardrobeItemDragDropOp>(InDragDropOp);
+	return OnCanMoveItemsDelegate.IsBound() && OnCanMoveItemsDelegate.Execute(SlotName, MoveOperation->Items);
+}
+
+bool SCharacterWardrobeSection::IsMoveDragRecognized(TSharedPtr<FDragDropOperation> InDragDropOp) const
+{
+	if (!InDragDropOp.IsValid() || !InDragDropOp->IsOfType<FCharacterWardrobeItemDragDropOp>())
+	{
+		return false;
+	}
+
+	const TSharedPtr<FCharacterWardrobeItemDragDropOp> MoveOperation = StaticCastSharedPtr<FCharacterWardrobeItemDragDropOp>(InDragDropOp);
+
+	// Dropping on the slot the items came from is a no-op, and items from another edit session can't be moved
+	// into this one, so those sections show no drop hint at all.
+	return MoveOperation->SourceSlotName != SlotName
+		&& MoveOperation->SourceScope.IsValid()
+		&& MoveOperation->SourceScope == MoveScope;
+}
+
+void SCharacterWardrobeSection::HandleMoveDragEnter(const FDragDropEvent& InDragDropEvent)
+{
+	const TSharedPtr<FDragDropOperation> Operation = InDragDropEvent.GetOperation();
+	if (!IsMoveDragRecognized(Operation))
+	{
+		return;
+	}
+
+	const bool bCanMove = IsMoveDragAcceptable(Operation);
+	StaticCastSharedPtr<FCharacterWardrobeItemDragDropOp>(Operation)->SetToolTip(
+		bCanMove
+			? FText::Format(LOCTEXT("MoveToSlotFormat", "Move to {0}"), SlotDisplayName)
+			: FText::Format(LOCTEXT("CannotMoveToSlotFormat", "{0} doesn't accept this item"), SlotDisplayName),
+		FAppStyle::GetBrush(bCanMove ? TEXT("Graph.ConnectorFeedback.OK") : TEXT("Graph.ConnectorFeedback.Error")));
+}
+
+void SCharacterWardrobeSection::HandleMoveDragLeave(const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FCharacterWardrobeItemDragDropOp> MoveOperation = InDragDropEvent.GetOperationAs<FCharacterWardrobeItemDragDropOp>())
+	{
+		MoveOperation->ResetToDefaultToolTip();
+	}
+}
+
+FReply SCharacterWardrobeSection::HandleMoveDropped(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	const TSharedPtr<FCharacterWardrobeItemDragDropOp> MoveOperation = InDragDropEvent.GetOperationAs<FCharacterWardrobeItemDragDropOp>();
+	if (!MoveOperation.IsValid() || !OnItemsMovedDelegate.IsBound())
+	{
+		return FReply::Unhandled();
+	}
+
+	MoveOperation->ResetToDefaultToolTip();
+	OnItemsMovedDelegate.Execute(SlotName, MoveOperation->Items);
+	return FReply::Handled();
 }
 
 TSharedRef<ITableRow> SCharacterWardrobeSection::OnGenerateItemTile(TSharedPtr<FCharacterWardrobeSectionItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
@@ -735,6 +853,7 @@ TSharedRef<ITableRow> SCharacterWardrobeSection::OnGenerateItemTile(TSharedPtr<F
 
 	return SNew(FItemRow, InOwnerTable)
 		.Padding(2.0f)
+		.OnDragDetected(FOnDragDetected::CreateSP(this, &SCharacterWardrobeSection::HandleItemDragDetected, InItem))
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
@@ -786,7 +905,8 @@ TSharedRef<ITableRow> SCharacterWardrobeSection::OnGenerateTableRow(TSharedPtr<F
 	return SNew(UE::CharacterEditPipelineTools::Private::SCharacterWardrobeItemRow, InOwnerTable)
 		.Item(InItem)
 		.ThumbnailPool(ThumbnailPool)
-		.IsItemWorn(IsItemWornDelegate);
+		.IsItemWorn(IsItemWornDelegate)
+		.OnDragDetected(FOnDragDetected::CreateSP(this, &SCharacterWardrobeSection::HandleItemDragDetected, InItem));
 }
 
 void SCharacterWardrobeSection::HandleItemDoubleClicked(TSharedPtr<FCharacterWardrobeSectionItem> InItem)
