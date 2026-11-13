@@ -3,8 +3,12 @@
 #include "ParameterBindings/NiagaraParameterBindingResolver.h"
 
 #include "NiagaraConstants.h"
+#include "NiagaraDataInterface.h"
+#include "NiagaraEditorModule.h"
 #include "NiagaraEmitter.h"
-#include "NiagaraNodeParameterMapBase.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeOutput.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScript.h"
@@ -80,11 +84,37 @@ namespace ResolverPrivate
 		return nullptr;
 	}
 
-	void AppendGraphParameterMaps(const UNiagaraGraph* Graph, TArray<FNiagaraParameterMapHistory, TInlineAllocator<2>>& InOutHistories)
+	UNiagaraSystem* ResolveBindingSystem(const UObject& Owner)
 	{
-		if (Graph != nullptr)
+		UNiagaraSystem* System = Owner.GetTypedOuter<UNiagaraSystem>();
+		if (System == nullptr)
 		{
-			InOutHistories.Append(UNiagaraNodeParameterMapBase::GetParameterMaps(Graph));
+			if (UNiagaraDataInterface* DataInterface = Cast<UNiagaraDataInterface>(const_cast<UObject*>(&Owner)))
+			{
+				FVersionedNiagaraEmitter Emitter;
+				FNiagaraEditorModule::Get().GetTargetSystemAndEmitterForDataInterface(DataInterface, System, Emitter);
+			}
+		}
+		return System;
+	}
+
+	void AppendGraphParameterMaps(const UNiagaraGraph* Graph, TArray<FNiagaraParameterMapHistory, TInlineAllocator<2>>& InOutHistories, const FGuid& ExclusiveEmitterHandle = FGuid())
+	{
+		if (Graph == nullptr)
+		{
+			return;
+		}
+		TArray<UNiagaraNodeOutput*> OutputNodes;
+		Graph->FindOutputNodes(OutputNodes);
+		for (UNiagaraNodeOutput* OutputNode : OutputNodes)
+		{
+			FNiagaraParameterMapHistoryBuilder Builder;
+			if (ExclusiveEmitterHandle.IsValid())
+			{
+				Builder.ExclusiveEmitterHandle = ExclusiveEmitterHandle;
+			}
+			Builder.BuildParameterMaps(OutputNode);
+			InOutHistories.Append(Builder.Histories);
 		}
 	}
 }
@@ -113,6 +143,16 @@ FVersionedNiagaraEmitterBase ResolveBindingEmitter(const UObject& Owner)
 	if (UNiagaraEmitter* Emitter = Owner.GetTypedOuter<UNiagaraEmitter>())
 	{
 		return FVersionedNiagaraEmitterBase(Emitter, Emitter->GetExposedVersion().VersionGuid);
+	}
+	if (UNiagaraDataInterface* DataInterface = Cast<UNiagaraDataInterface>(const_cast<UObject*>(&Owner)))
+	{
+		UNiagaraSystem* System = nullptr;
+		FVersionedNiagaraEmitter Emitter;
+		FNiagaraEditorModule::Get().GetTargetSystemAndEmitterForDataInterface(DataInterface, System, Emitter);
+		if (Emitter.Emitter != nullptr)
+		{
+			return FVersionedNiagaraEmitterBase(Emitter.Emitter, Emitter.Version);
+		}
 	}
 	return FVersionedNiagaraEmitterBase();
 }
@@ -294,14 +334,16 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 		return Candidates;
 	}
 	const FNiagaraParameterBindingContext& Context = Resolved.GetContext();
-	UNiagaraSystem* System = Owner.GetTypedOuter<UNiagaraSystem>();
+	UNiagaraSystem* System = ResolveBindingSystem(Owner);
+	const UNiagaraEmitterBase* Emitter = Resolved.GetEmitter().Emitter;
 
 	TArray<FNiagaraParameterMapHistory, TInlineAllocator<2>> Histories;
 	if (System != nullptr && System->GetSystemUpdateScript() != nullptr)
 	{
 		if (const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(System->GetSystemUpdateScript()->GetLatestSource()))
 		{
-			AppendGraphParameterMaps(Source->NodeGraph, Histories);
+			const FNiagaraEmitterHandle* EmitterHandle = Emitter != nullptr ? System->GetEmitterHandles().FindByPredicate([Emitter](const FNiagaraEmitterHandle& Handle) { return Handle.GetEmitterBase() == Emitter; }) : nullptr;
+			AppendGraphParameterMaps(Source->NodeGraph, Histories, EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid());
 		}
 	}
 	if (const FVersionedNiagaraEmitterData* EmitterData = GetOwnerEmitterData(Owner))
@@ -312,8 +354,7 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 		}
 	}
 
-	const UNiagaraEmitter* Emitter = Owner.GetTypedOuter<UNiagaraEmitter>();
-	const FString EmitterName = Emitter != nullptr ? Emitter->GetUniqueEmitterName() : FString();
+	const FString EmitterName = Emitter != nullptr ? FString(Emitter->GetUniqueEmitterName()) : FString();
 
 	TSet<FNiagaraVariableBase> Visited;
 	TArray<FNiagaraVariableBase> Expanded;

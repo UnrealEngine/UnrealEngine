@@ -158,85 +158,6 @@ struct FNiagaraStackAssetAction_VarBind : public FEdGraphSchemaAction
 	static TArray<FNiagaraVariableBase> FindVariables(UNiagaraSystem* NiagaraSystem, const FVersionedNiagaraEmitter& InEmitter, bool bSystem, bool bEmitter, bool bParticles, bool bUser, bool bAllowStatic);
 };
 
-class FNiagaraVariableAttributeBindingCustomization : public IPropertyTypeCustomization
-{
-public:
-	/** @return A new instance of this class */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
-	{
-		return MakeShared<FNiagaraVariableAttributeBindingCustomization>();
-	}
-
-	/** IPropertyTypeCustomization interface begin */
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {};
-	/** IPropertyTypeCustomization interface end */
-private:
-	bool IsValid() const;
-	FText GetMissingText() const;
-
-	EVisibility IsResetToDefaultsVisible() const;
-	FReply OnResetToDefaultsClicked();
-	void ResetToDefault();
-	FName GetVariableName() const;
-	FText GetCurrentText() const;
-	FText GetTooltipText() const;
-	TSharedRef<SWidget> OnGetMenuContent() const;
-	TArray<FName> GetNames() const;
-
-	void ChangeSource(FName InVarName);
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
-	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
-	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedActions, ESelectInfo::Type InSelectionType);
-	void OnBindingValueChanged();
-
-	TSharedPtr<IPropertyHandle>					PropertyHandle;
-	TSharedPtr<SComboButton>					ComboButton;
-
-	bool										bIsRevertingIncompatibleBinding = false;
-
-	FVersionedNiagaraEmitterBaseWeakPtr			WeakVersionedEmitter;
-	FGuid										EmitterHandleGuid;		/** The emitter handle guid this binding is used in. Used to gather available parameters for the system & this emitter (not all emitters) */
-	TWeakObjectPtr<UNiagaraRendererProperties>	WeakRendererProperties;
-	TWeakObjectPtr<UNiagaraSimulationStageBase>	WeakSimulationStage;
-
-	struct FNiagaraVariableAttributeBinding*		TargetVariableBinding = nullptr;
-	const struct FNiagaraVariableAttributeBinding*	DefaultVariableBinding = nullptr;
-};
-
-class FNiagaraUserParameterBindingCustomization : public IPropertyTypeCustomization
-{
-public:
-	/** @return A new instance of this class */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
-	{
-		return MakeShared<FNiagaraUserParameterBindingCustomization>();
-	}
-
-	/** IPropertyTypeCustomization interface begin */
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {};
-	/** IPropertyTypeCustomization interface end */
-private:
-	FText GetCurrentText() const;
-	FText GetTooltipText() const;
-	FName GetVariableName() const;
-	TSharedRef<SWidget> OnGetMenuContent() const;
-	TArray<FName> GetNames() const;
-	void ChangeSource(FName InVarName);
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
-	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
-	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedActions, ESelectInfo::Type InSelectionType);
-
-	bool IsValid() const { return BaseSystemWeakPtr.IsValid() && ObjectCustomizingWeakPtr.IsValid(); }
-
-	TSharedPtr<IPropertyHandle> PropertyHandle;
-	TWeakObjectPtr<UObject> ObjectCustomizingWeakPtr;
-	TWeakObjectPtr<class UNiagaraSystem> BaseSystemWeakPtr;
-	struct FNiagaraUserParameterBinding* TargetUserParameterBinding;
-
-};
-
 class FNiagaraMaterialAttributeBindingCustomization : public IPropertyTypeCustomization
 {
 public:
@@ -288,39 +209,6 @@ private:
 	class UNiagaraStatelessEmitter* StatelessEmitter = nullptr;
 	//-TODO:stateless:Remove and unify emitter
 	struct FNiagaraMaterialAttributeBinding* TargetParameterBinding;
-
-};
-
-class FNiagaraDataInterfaceBindingCustomization : public IPropertyTypeCustomization
-{
-public:
-	/** @return A new instance of this class */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
-	{
-		return MakeShared<FNiagaraDataInterfaceBindingCustomization>();
-	}
-
-	/** IPropertyTypeCustomization interface begin */
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override {};
-	/** IPropertyTypeCustomization interface end */
-private:
-	FText GetCurrentText() const;
-	FText GetTooltipText() const;
-	FName GetVariableName() const;
-	TSharedRef<SWidget> OnGetMenuContent() const;
-	TArray<FName> GetNames() const;
-	void ChangeSource(FName InVarName);
-	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);
-	TSharedRef<SWidget> OnCreateWidgetForAction(struct FCreateWidgetForActionData* const InCreateData);
-	void OnActionSelected(const TArray< TSharedPtr<FEdGraphSchemaAction> >& SelectedActions, ESelectInfo::Type InSelectionType);
-
-	EVisibility IsResetToDefaultsVisible() const;
-	FReply OnResetToDefaultsClicked();
-
-	TSharedPtr<IPropertyHandle> PropertyHandle;
-	class UNiagaraSimulationStageBase* BaseStage;
-	struct FNiagaraVariableDataInterfaceBinding* TargetDataInterfaceBinding;
 
 };
 

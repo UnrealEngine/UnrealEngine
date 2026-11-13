@@ -47,8 +47,10 @@ struct NIAGARANANITE_API FNiagaraParameterComponentBinding : public FNiagaraPara
 
 	/** Takes a candidate from ExpandCandidate and splits it back into the vector parameter and the component index. */
 	virtual bool SetBoundParameter(const FNiagaraVariableBase& InAliasedParameter, const FNiagaraVariableBase& InResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+	virtual bool CanClearBoundParameter() const override { return true; }
+	virtual bool ClearBoundParameter(const FNiagaraParameterBindingContext& Context) override;
 
-	// Compares with a default constructed binding, as FNiagaraFloatParameterComponentBindingCustomization does.
+	// Compares with a default constructed binding.
 	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override;
 	virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 

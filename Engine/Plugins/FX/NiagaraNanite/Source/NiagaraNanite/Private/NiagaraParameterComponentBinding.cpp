@@ -120,6 +120,14 @@ bool FNiagaraParameterComponentBinding::SetBoundParameter(const FNiagaraVariable
 	return true;
 }
 
+bool FNiagaraParameterComponentBinding::ClearBoundParameter(const FNiagaraParameterBindingContext& Context)
+{
+	AliasedParameter = FNiagaraVariableBase();
+	ResolvedParameter = FNiagaraVariableBase();
+	DisplayParameter = FNiagaraVariableBase();
+	return true;
+}
+
 bool FNiagaraParameterComponentBinding::IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const
 {
 	const FNiagaraParameterComponentBinding DefaultBinding;

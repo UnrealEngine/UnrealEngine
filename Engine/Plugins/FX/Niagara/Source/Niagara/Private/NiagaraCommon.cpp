@@ -784,6 +784,17 @@ bool FNiagaraVariableAttributeBinding::IsSupportedParameter(const FNiagaraVariab
 	return FNiagaraParameterBindingInterface::IsSupportedParameter(AliasedParameter, Context);
 }
 
+FText FNiagaraVariableAttributeBinding::GetBindingDescription(const FNiagaraParameterBindingContext& Context) const
+{
+	const FText Description = FText::Format(NSLOCTEXT("NiagaraVariableAttributeBinding", "AttributeBindingTooltip", "Use the variable \"{0}\" if it exists."), FText::FromName(GetName()));
+	const FString DefaultValueString = GetDefaultValueString();
+	if (DefaultValueString.IsEmpty())
+	{
+		return Description;
+	}
+	return FText::Format(NSLOCTEXT("NiagaraVariableAttributeBinding", "AttributeBindingTooltipValue", "{0}  Use the value \"{1}\" if the variable does not exist."), Description, FText::FromString(DefaultValueString));
+}
+
 bool FNiagaraVariableAttributeBinding::IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const
 {
 	const FNiagaraVariableAttributeBinding* DefaultBinding = static_cast<const FNiagaraVariableAttributeBinding*>(Default);

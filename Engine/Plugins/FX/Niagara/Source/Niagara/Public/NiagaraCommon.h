@@ -1393,6 +1393,7 @@ struct FNiagaraVariableAttributeBinding : public FNiagaraParameterBindingInterfa
 	virtual bool SupportsImplicitBindingSource() const override { return true; }
 	virtual ENiagaraBindingSource GetBindingSource() const override { return BindingSourceMode; }
 	virtual bool UsesOwnerDefault() const override { return true; }
+	NIAGARA_API virtual FText GetBindingDescription(const FNiagaraParameterBindingContext& Context) const override;
 	NIAGARA_API virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override;
 	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 	NIAGARA_API virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
@@ -1542,8 +1543,10 @@ struct FNiagaraVariableDataInterfaceBinding : public FNiagaraParameterBindingInt
 	// Only the aliased form is stored, as the panel does, so this is aliased too; consumers resolve the emitter name themselves.
 	virtual FNiagaraVariableBase GetResolvedParameter() const override { return BoundVariable; }
 	NIAGARA_API virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+	virtual bool CanClearBoundParameter() const override { return true; }
+	virtual bool ClearBoundParameter(const FNiagaraParameterBindingContext& Context) override { return ResetBindingToDefault(nullptr, Context); }
 
-	// Reset unbinds, as FNiagaraDataInterfaceBindingCustomization does.
+	// Reset unbinds.
 	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return BoundVariable.GetName().IsNone(); }
 	NIAGARA_API virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override;
 	NIAGARA_API virtual bool RenameParameter(const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, const FNiagaraParameterBindingContext& Context) override;
@@ -1772,6 +1775,16 @@ struct FNiagaraUserParameterBinding : public FNiagaraParameterBindingInterface
 	virtual FNiagaraVariableBase GetAliasedParameter() const override { return Parameter; }
 	virtual FNiagaraVariableBase GetResolvedParameter() const override { return Parameter; }
 	NIAGARA_API virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) override;
+
+	// Unbinding keeps the type, which is the binding's constraint.
+	virtual bool CanClearBoundParameter() const override { return true; }
+	virtual bool ClearBoundParameter(const FNiagaraParameterBindingContext& Context) override
+	{
+		Parameter.SetName(NAME_None);
+		return true;
+	}
+	virtual bool IsBindingAtDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) const override { return Parameter.GetName().IsNone(); }
+	virtual bool ResetBindingToDefault(const FNiagaraParameterBindingInterface* Default, const FNiagaraParameterBindingContext& Context) override { return ClearBoundParameter(Context); }
 #endif
 
 	/** Link to a User Parameter to control a value within a Niagara System. */

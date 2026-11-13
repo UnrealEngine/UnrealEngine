@@ -115,6 +115,13 @@ struct FNiagaraParameterBindingInterface
 	/** Both forms are supplied because the binding kinds differ in which one they store. */
 	virtual bool SetBoundParameter(const FNiagaraVariableBase& AliasedParameter, const FNiagaraVariableBase& ResolvedParameter, const FNiagaraParameterBindingContext& Context) { return false; }
 
+	/** Whether the binding can be left bound to nothing, which for a binding with a constant value means it uses that value. */
+	virtual bool CanClearBoundParameter() const { return false; }
+	virtual bool ClearBoundParameter(const FNiagaraParameterBindingContext& Context) { return false; }
+
+	/** What the binding does with its parameter, for a binding whose behaviour the bound name alone does not explain. Empty to use the generic description. */
+	virtual FText GetBindingDescription(const FNiagaraParameterBindingContext& Context) const { return FText(); }
+
 	/** False for a binding that stores its own default or has none, so callers can skip constructing one and pass null. */
 	virtual bool UsesOwnerDefault() const { return false; }
 

@@ -215,6 +215,24 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestFalse("System parameters are not accepted", Constraints.AllowSystemParameters());
 			TestFalse("Emitter parameters are not accepted", Constraints.AllowEmitterParameters());
 		});
+
+		It("unbinds on clear and on reset, keeping the type that constrains it", [this]()
+		{
+			FNiagaraUserParameterBinding Binding(FNiagaraTypeDefinition::GetUTextureDef());
+			const FNiagaraParameterBindingContext Context = MakeContext(TEXT("NumIterations"));
+			TestTrue("It can be cleared", Binding.CanClearBoundParameter());
+			TestTrue("An unbound binding is at its default", Binding.IsBindingAtDefault(nullptr, Context));
+
+			Binding.Parameter.SetName(TEXT("User.Texture"));
+			TestFalse("A bound one is not", Binding.IsBindingAtDefault(nullptr, Context));
+			TestTrue("The clear succeeds", Binding.ClearBoundParameter(Context));
+			TestTrue("It is unbound", Binding.Parameter.GetName().IsNone());
+			TestTrue("The type is kept", Binding.Parameter.GetType() == FNiagaraTypeDefinition::GetUTextureDef());
+
+			Binding.Parameter.SetName(TEXT("User.Texture"));
+			TestTrue("The reset succeeds", Binding.ResetBindingToDefault(nullptr, Context));
+			TestTrue("The reset unbinds", Binding.IsBindingAtDefault(nullptr, Context));
+		});
 	});
 
 	Describe("FNiagaraVariableDataInterfaceBinding", [this]()
@@ -241,6 +259,16 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestTrue("The set is accepted", Stage->DataInterface.SetBoundParameter(Aliased, Resolved, MakeContext(TEXT("DataInterface"))));
 			TestTrue("The aliased name is stored", Stage->DataInterface.BoundVariable.GetName() == Aliased.GetName());
 			TestTrue("The type is stored", Stage->DataInterface.BoundVariable.GetType() == GridType);
+		});
+
+		It("unbinds on clear", [this]()
+		{
+			Stage->IterationSource = ENiagaraIterationSource::DataInterface;
+			const FNiagaraVariableBase Grid = Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceGrid2DCollection::StaticClass()), TEXT("Emitter.Grid"));
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->DataInterface, Grid));
+			TestTrue("It can be cleared", Stage->DataInterface.CanClearBoundParameter());
+			TestTrue("The clear succeeds", UE::Niagara::AssetOperations::ClearParameterBinding(*Stage, Stage->DataInterface));
+			TestTrue("It is unbound", Stage->DataInterface.BoundVariable.GetName().IsNone());
 		});
 	});
 
@@ -276,6 +304,14 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Particles.Flag")), Context));
 			TestFalse("An emitter int is refused",
 				Stage->EnabledBinding.IsSupportedParameter(Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Flag")), Context));
+		});
+
+		It("describes itself by its variable, and cannot be cleared", [this]()
+		{
+			Stage->EnabledBinding.SetValue(FName(TEXT("Emitter.Enabled")), EmitterBase, ENiagaraRendererSourceDataMode::Emitter);
+			const FString Description = Stage->EnabledBinding.GetBindingDescription(MakeContext(TEXT("EnabledBinding"))).ToString();
+			TestTrue("The description names the variable", Description.Contains(TEXT("Emitter.Enabled")));
+			TestFalse("It cannot be cleared", Stage->EnabledBinding.CanClearBoundParameter());
 		});
 	});
 
@@ -421,6 +457,58 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 
 			TestEqual("Nothing was broadcast", Broadcasts, 0);
 			TestEqual("No transaction was recorded", GEditor->Trans->GetQueueLength(), QueueLength);
+		});
+
+		It("clears a binding so it uses its constant value, through undo", [this]()
+		{
+			const FNiagaraVariableBase Count = Variable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Emitter.Count"));
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count);
+
+			TestTrue("The clear succeeds", UE::Niagara::AssetOperations::ClearParameterBinding(*Stage, Stage->NumIterations));
+			TestTrue("The aliased parameter is cleared", Stage->NumIterations.GetAliasedParameter().GetName().IsNone());
+			TestTrue("The resolved parameter is cleared", Stage->NumIterations.GetResolvedParameter().GetName().IsNone());
+
+			GEditor->UndoTransaction();
+			TestTrue("Undo restores the binding", Stage->NumIterations.GetAliasedParameter() == Count);
+		});
+
+		It("refuses to clear a binding kind that cannot be unbound", [this]()
+		{
+			UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->EnabledBinding, Variable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Emitter.Enabled")));
+			TestFalse("The clear is refused", UE::Niagara::AssetOperations::ClearParameterBinding(*Stage, Stage->EnabledBinding));
+			TestEqual("The binding is untouched", Stage->EnabledBinding.GetParamMapBindableVariable().GetName(), FName(TEXT("Emitter.Enabled")));
+		});
+
+		It("sets a constant value through its owner, refusing the wrong type, through undo", [this]()
+		{
+			FNiagaraInt32 Original;
+			Original.Value = Stage->NumIterations.GetConstantValue().Get<FNiagaraInt32>().Value;
+			FNiagaraInt32 Seven;
+			Seven.Value = 7;
+			TestTrue("The set succeeds", UE::Niagara::AssetOperations::SetParameterBindingConstant(*Stage, Stage->NumIterations, FConstStructView::Make(Seven)));
+			TestEqual("The value is stored", Stage->NumIterations.GetConstantValue().Get<FNiagaraInt32>().Value, 7);
+
+			FNiagaraFloat WrongType;
+			WrongType.Value = 2.0f;
+			TestFalse("A value of another type is refused", UE::Niagara::AssetOperations::SetParameterBindingConstant(*Stage, Stage->NumIterations, FConstStructView::Make(WrongType)));
+			TestEqual("The value is untouched", Stage->NumIterations.GetConstantValue().Get<FNiagaraInt32>().Value, 7);
+
+			int32 Broadcasts = 0;
+			const FDelegateHandle DelegateHandle = UE::Niagara::AssetOperations::OnParameterBindingChanged().AddLambda([&Broadcasts](UObject&) { ++Broadcasts; });
+			const int32 QueueLength = GEditor->Trans->GetQueueLength();
+			TestTrue("Setting the same value succeeds", UE::Niagara::AssetOperations::SetParameterBindingConstant(*Stage, Stage->NumIterations, FConstStructView::Make(Seven)));
+			UE::Niagara::AssetOperations::OnParameterBindingChanged().Remove(DelegateHandle);
+			TestEqual("Without a broadcast", Broadcasts, 0);
+			TestEqual("Or a transaction", GEditor->Trans->GetQueueLength(), QueueLength);
+
+			GEditor->UndoTransaction();
+			TestEqual("Undo restores the value", Stage->NumIterations.GetConstantValue().Get<FNiagaraInt32>().Value, Original.Value);
+		});
+
+		It("refuses a constant value for a binding without one", [this]()
+		{
+			FNiagaraBool Value;
+			TestFalse("The set is refused", UE::Niagara::AssetOperations::SetParameterBindingConstant(*Stage, Stage->EnabledBinding, FConstStructView::Make(Value)));
 		});
 	});
 
@@ -930,6 +1018,17 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestFalse("An unknown component is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color.Q"))));
 			TestFalse("The whole vector is refused", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetColorDef(), TEXT("Particles.Color"))));
 			TestTrue("The refusals left the binding alone", Entry(1).GetAliasedParameter() == Green);
+
+			TestTrue("The clear succeeds", UE::Niagara::AssetOperations::ClearParameterBinding(*NaniteRenderer, Entry(1)));
+			TestTrue("The component is unbound", Entry(1).GetAliasedParameter().GetName().IsNone() && ReadVariableName(1, TEXT("AliasedParameter")).IsNone());
+			FNiagaraFloat Half;
+			Half.Value = 0.5f;
+			TestTrue("The constant is set through the owner", UE::Niagara::AssetOperations::SetParameterBindingConstant(*NaniteRenderer, Entry(1), FConstStructView::Make(Half)));
+			TestTrue("And reads back", Entry(1).GetConstantValue().IsValid() && Entry(1).GetConstantValue().Get<FNiagaraFloat>().Value == 0.5f);
+			TestTrue("The component binds again", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Green));
+			TestTrue("A bound component resets to its untyped default", UE::Niagara::AssetOperations::ResetParameterBinding(*NaniteRenderer, Entry(1)));
+			TestTrue("It is unbound", Entry(1).GetAliasedParameter().GetName().IsNone());
+			TestTrue("The component binds once more", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Green));
 
 			TestTrue("A float binds whole", UE::Niagara::AssetOperations::SetParameterBinding(*NaniteRenderer, Entry(1), Variable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Emitter.Scalar"))));
 			TestEqual("At component zero", ReadInt(1, TEXT("Component")), 0);
@@ -1516,6 +1615,45 @@ void FNiagaraParameterBindingPanelSpec::Define()
 			TestEqual("The property binding follows", ComponentRenderer->PropertyBindings[0].AttributeBinding.GetParamMapBindableVariable().GetName(), FName("Particles.StackRenamedColor"));
 		}
 	});
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraParameterBindingSiblingCandidatesTest, "Niagara.Editor.ParameterBindingInterface.SiblingCandidates", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNiagaraParameterBindingSiblingCandidatesTest::RunTest(const FString& Parameters)
+{
+	const FNiagaraVariableBase SiblingCount(FNiagaraTypeDefinition::GetIntDef(), FName("Emitter.SiblingOnly"));
+	const FNiagaraVariableBase SiblingColor(FNiagaraTypeDefinition::GetColorDef(), FName("Particles.SiblingColor"));
+	TStrongObjectPtr<UNiagaraEmitter> Source(FNiagaraEditorTestUtilities::CreateEmptyTestEmitter());
+	Source->bIsInheritable = false;
+	UE::Niagara::AssetOperations::AddSimulationStage(FVersionedNiagaraEmitter(Source.Get(), Source->GetExposedVersion().VersionGuid), UNiagaraSimulationStageGeneric::StaticClass(), INDEX_NONE, false);
+	Source->AddRenderer(NewObject<UNiagaraSpriteRendererProperties>(Source.Get(), NAME_None, RF_Transactional), Source->GetExposedVersion().VersionGuid);
+	TStrongObjectPtr<UNiagaraSystem> System(FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(Source.Get()));
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Source, Source->GetExposedVersion().VersionGuid);
+	ON_SCOPE_EXIT
+	{
+		System->KillAllActiveCompilations();
+	};
+	if (!TestEqual(TEXT("The system has two emitters"), System->GetNumEmitters(), 2))
+	{
+		return false;
+	}
+
+	UNiagaraEmitter* Sibling = System->GetEmitterHandle(1).GetInstance().Emitter;
+	if (!TestTrue(TEXT("Only the sibling writes the parameters"), NiagaraParameterBindingInterfaceTestsPrivate::AddWriters(*Sibling, { SiblingCount, SiblingColor })))
+	{
+		return false;
+	}
+
+	const FVersionedNiagaraEmitterData* EmitterData = System->GetEmitterHandle(0).GetEmitterData();
+	UNiagaraSimulationStageGeneric* Stage = NiagaraParameterBindingInterfaceTestsPrivate::FirstStage(*System);
+	UNiagaraSpriteRendererProperties* Sprite = EmitterData->GetRenderers().Num() > 0 ? Cast<UNiagaraSpriteRendererProperties>(EmitterData->GetRenderers()[0]) : nullptr;
+	if (!TestNotNull(TEXT("The first emitter has a stage"), Stage) || !TestNotNull(TEXT("And a sprite renderer"), Sprite))
+	{
+		return false;
+	}
+	TestFalse(TEXT("The stage is not offered the sibling's emitter parameter"), UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*Stage, Stage->NumIterations).ContainsByPredicate([&SiblingCount](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == SiblingCount.GetName(); }));
+	TestFalse(TEXT("The sprite is not offered the sibling's particle attribute"), UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(*Sprite, Sprite->ColorBinding).ContainsByPredicate([&SiblingColor](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == SiblingColor.GetName(); }));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNiagaraParameterBindingUnusedCleanupScopeTest, "Niagara.Editor.ParameterBindingInterface.UnusedCleanupScope", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "StructUtils/StructView.h"
 
 class UObject;
 struct FNiagaraParameterBindingInterface;
@@ -63,4 +64,25 @@ namespace UE::Niagara::AssetOperations
 	 * @return					Whether the binding is now at its default. False when the binding kind has none, i.e. a user parameter binding.
 	 */
 	bool ResetParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, bool bShouldTransact = true);
+
+	/**
+	 * Unbinds the binding, so one with a constant value uses it. A refused call neither modifies, dirties nor notifies anything, with the
+	 * same mid-edit exception as SetParameterBinding.
+	 * @param Owner				The object the binding is a property of, which is modified and notified as for a details panel edit.
+	 * @param Binding			The binding to clear, which must be one of the owner's.
+	 * @param bShouldTransact	False lets a caller group several edits under its own transaction.
+	 * @return					Whether the binding is now unbound. False for a binding kind that cannot be unbound (CanClearBoundParameter).
+	 */
+	bool ClearParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, bool bShouldTransact = true);
+
+	/**
+	 * Sets the value an unbound binding uses. Does not unbind a bound one. A refused call neither modifies, dirties nor notifies anything,
+	 * with the same mid-edit exception as SetParameterBinding.
+	 * @param Owner				The object the binding is a property of, which is modified and notified as for a details panel edit.
+	 * @param Binding			The binding to change, which must be one of the owner's and allow a constant value.
+	 * @param Value				Of the binding's constant type, GetConstantTypeDef.
+	 * @param bShouldTransact	False lets a caller group several edits under its own transaction.
+	 * @return					Whether the binding now holds the value.
+	 */
+	bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact = true);
 }

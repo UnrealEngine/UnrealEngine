@@ -53,6 +53,14 @@ struct FNiagaraParameterBinding : public FNiagaraParameterBindingInterface
 		return true;
 	}
 
+	virtual bool CanClearBoundParameter() const override { return true; }
+	virtual bool ClearBoundParameter(const FNiagaraParameterBindingContext& Context) override
+	{
+		AliasedParameter = FNiagaraVariableBase();
+		ResolvedParameter = FNiagaraVariableBase();
+		return true;
+	}
+
 	NIAGARA_API bool IsSetToDefault() const;
 	NIAGARA_API void SetToDefault();
 

@@ -83,13 +83,13 @@ namespace ParameterBindingPrivate
 	{
 		const FNiagaraParameterBindingInterface& Live = Resolved.GetBinding();
 		const FNiagaraVariableBase Stored = Result.GetAliasedParameter();
-		if (Live.GetAliasedParameter().GetType().IsValid() && !Stored.GetType().IsValid())
-		{
-			return false;
-		}
 		if (bIsReset && Result.IsBindingAtDefault(RestoredDefault, Resolved.GetContext()))
 		{
 			return true;
+		}
+		if (Live.GetAliasedParameter().GetType().IsValid() && !Stored.GetType().IsValid())
+		{
+			return false;
 		}
 		return Stored.GetName().IsNone() || Live.IsSupportedParameter(Stored, Resolved.GetContext());
 	}
@@ -173,6 +173,56 @@ bool ResetParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Bi
 	}
 
 	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("ResetParameterBinding", "Reset {0}"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
+}
+
+bool ClearParameterBinding(UObject& Owner, FNiagaraParameterBindingInterface& Binding, bool bShouldTransact)
+{
+	using namespace ParameterBindingPrivate;
+
+	const FResolvedParameterBinding Resolved(Owner, Binding);
+	if (!Resolved.IsValid() || !Resolved.IsEditable() || !Resolved.GetBinding().CanClearBoundParameter())
+	{
+		return false;
+	}
+
+	FWorkingCopy WorkingCopy(Resolved);
+	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
+	if (!Result.ClearBoundParameter(Resolved.GetContext()) || !Result.GetAliasedParameter().GetName().IsNone())
+	{
+		return false;
+	}
+
+	if (WorkingCopy.IsUnchanged(Resolved))
+	{
+		return true;
+	}
+
+	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("ClearParameterBinding", "Unbind {0}"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
+}
+
+bool SetParameterBindingConstant(UObject& Owner, FNiagaraParameterBindingInterface& Binding, FConstStructView Value, bool bShouldTransact)
+{
+	using namespace ParameterBindingPrivate;
+
+	const FResolvedParameterBinding Resolved(Owner, Binding);
+	if (!Resolved.IsValid() || !Resolved.IsEditable() || !Resolved.GetBinding().AllowConstantValue())
+	{
+		return false;
+	}
+
+	FWorkingCopy WorkingCopy(Resolved);
+	FNiagaraParameterBindingInterface& Result = WorkingCopy.Get();
+	if (!Result.SetConstantValue(Value))
+	{
+		return false;
+	}
+
+	if (WorkingCopy.IsUnchanged(Resolved))
+	{
+		return true;
+	}
+
+	return WorkingCopy.Commit(Resolved, FText::Format(LOCTEXT("SetParameterBindingConstant", "Set {0} value"), FText::FromString(Resolved.GetLocation().ToDisplayString())), bShouldTransact);
 }
 
 }

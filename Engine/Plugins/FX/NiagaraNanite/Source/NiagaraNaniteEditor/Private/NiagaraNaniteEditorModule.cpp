@@ -4,7 +4,7 @@
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorSettings.h"
 
-#include "Customizations/NiagaraParameterComponentBindingCustomization.h"
+#include "Customizations/NiagaraParameterBindingInterfaceCustomization.h"
 #include "Renderer/NiagaraNaniteRendererProperties.h"
 #include "NiagaraParameterComponentBinding.h"
 
@@ -42,7 +42,7 @@ void FNiagaraNaniteEditorModule::StartupModule()
 	NiagaraFloatParameterComponentBindingName = FNiagaraFloatParameterComponentBinding::StaticStruct()->GetFName();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		NiagaraFloatParameterComponentBindingName,
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraFloatParameterComponentBindingCustomization::MakeInstance)
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FNiagaraParameterBindingInterfaceCustomization::MakeInstance)
 	);
 }
 
