@@ -2,6 +2,8 @@
 
 #include "MovieJobVariableAssignmentContainer.h"
 
+#include "Containers/BitArray.h"
+#include "Containers/Map.h"
 #include "Graph/MovieGraphCommon.h"
 #include "Graph/MovieGraphConfig.h"
 
@@ -355,6 +357,107 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 	// Get the existing property descs. Modify (update, add, remove) the descs as needed to reflect the variables in the
 	// graph preset. If the descs were changed, flag bNeedsToRegenerate to trigger rebuilding the property bag.
 	const UPropertyBag* PropertyBag = Value.GetPropertyBagStruct();
+
+	// Assignments are fetched far more often than a graph's variables change, so first check whether the bag already matches the
+	// variables. This reaches the same conclusion as the full update below, but without copying or re-sorting the descs, and it
+	// only parses each desc's variable GUID once.
+	auto DoesDescMatchVariable = [](const FPropertyBagPropertyDesc& Desc, const UMovieGraphVariable* Variable) -> bool
+	{
+		if ((Desc.Name != FName(Variable->GetMemberName()))
+			|| (static_cast<uint8>(Desc.ValueType) != static_cast<uint8>(Variable->GetValueType()))
+			|| (Desc.ValueTypeObject != Variable->GetValueTypeObject())
+			|| (static_cast<uint8>(Desc.ContainerTypes.GetFirstContainerType()) != static_cast<uint8>(Variable->GetValueContainerType())))
+		{
+			return false;
+		}
+
+		auto FindMetaData = [&Desc](const FName InKey) -> const FPropertyBagPropertyDescMetaData*
+		{
+			return Desc.MetaData.FindByPredicate([InKey](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
+			{
+				return InMetaDataEntry.Key == InKey;
+			});
+		};
+
+		const FPropertyBagPropertyDescMetaData* ToolTipMetaDataEntry = FindMetaData(ToolTipMetaDataKey);
+		if (ToolTipMetaDataEntry && (ToolTipMetaDataEntry->Value != Variable->Description))
+		{
+			return false;
+		}
+
+		const FPropertyBagPropertyDescMetaData* DisplayNameMetaDataEntry = FindMetaData(DisplayNameMetaDataKey);
+		if (DisplayNameMetaDataEntry && (DisplayNameMetaDataEntry->Value != Variable->GetMemberName()))
+		{
+			return false;
+		}
+
+		const FPropertyBagPropertyDescMetaData* CategoryMetaDataEntry = FindMetaData(CategoryMetaDataKey);
+		if (CategoryMetaDataEntry && (CategoryMetaDataEntry->Value != FName(Variable->GetCategory())))
+		{
+			return false;
+		}
+
+		return true;
+	};
+
+	auto IsPropertyBagUpToDate = [&GetVariableGuidFromDesc, &DoesDescMatchVariable, &GraphVariables, PropertyBag]() -> bool
+	{
+		// Variables which share a GUID with an earlier variable are represented by that earlier variable's descs.
+		TMap<FGuid, int32> VariableIndexByGuid;
+		VariableIndexByGuid.Reserve(GraphVariables.Num());
+		TBitArray<> VariablesWithDesc(false, GraphVariables.Num());
+		for (int32 VariableIndex = 0; VariableIndex < GraphVariables.Num(); ++VariableIndex)
+		{
+			const UMovieGraphVariable* Variable = GraphVariables[VariableIndex];
+			if (!Variable)
+			{
+				return false;
+			}
+
+			if (VariableIndexByGuid.Contains(Variable->GetGuid()))
+			{
+				VariablesWithDesc[VariableIndex] = true;
+			}
+			else
+			{
+				VariableIndexByGuid.Add(Variable->GetGuid(), VariableIndex);
+			}
+		}
+
+		if (!PropertyBag)
+		{
+			return GraphVariables.IsEmpty();
+		}
+
+		int32 PreviousVariableIndex = 0;
+		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+		{
+			// Every desc has to belong to a variable, and the descs have to be in the same order as the variables.
+			const int32* VariableIndex = VariableIndexByGuid.Find(GetVariableGuidFromDesc(Desc));
+			if (!VariableIndex || (*VariableIndex < PreviousVariableIndex))
+			{
+				return false;
+			}
+
+			PreviousVariableIndex = *VariableIndex;
+			VariablesWithDesc[*VariableIndex] = true;
+
+			// The descs responsible for the override checkmark carry nothing else that can go out of date
+			if (!Desc.Name.ToString().StartsWith(EditConditionPrefix) && !DoesDescMatchVariable(Desc, GraphVariables[*VariableIndex]))
+			{
+				return false;
+			}
+		}
+
+		// Every variable needs a desc
+		return !VariablesWithDesc.Contains(false);
+	};
+
+	if (IsPropertyBagUpToDate())
+	{
+		return;
+	}
+
 	bool bNeedsToRegenerate = false;
 	TArray<FPropertyBagPropertyDesc> ModifiedDescs;
 	if (PropertyBag)
