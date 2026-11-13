@@ -665,6 +665,26 @@ void SetLLVMFunctionAttributesForDefinition(const Decl *D, llvm::Function *F) {
   StampAutoRTFMAttributes(D, *F);
 }
 
+// An outlined SEH helper has no declaration of its own, and it only ever runs as
+// part of an activation of its parent, either called from the parent's body or,
+// for a filter, called by the exception dispatcher on the parent's behalf. A
+// helper of an enabled parent keeps the default enable mode, so the parent's
+// closed body has a closed helper to call. A helper of a parent in any other mode
+// is only reached from an uninstrumented body, so it needs no closed variant and
+// is stamped disable. Copying an open or internal mode instead would give the
+// helper a mode trampoline for its address-taken uses, and the exception tables
+// name a filter by its address. The helper inherits the parent's no-sanitize
+// property whatever the mode.
+void SetOutlinedSEHHelperAttributes(const Decl* Parent, llvm::Function* F) {
+  const std::optional<autortfm_mode> Mode = ResolveModeForCodeGen(Parent);
+  if (IsFixedMode(Mode) && *Mode != autortfm_mode_enable) {
+    llvm::AutoRTFM::SetMode(*F, autortfm_mode_disable);
+  }
+  if (GetNoSanitize(Parent)) {
+    llvm::AutoRTFM::SetNoSanitize(*F, true);
+  }
+}
+
 // Public version of GetExplicitAutoRTFMNoSanitizeAttrDecl as defined in the
 // AutoRTFM.h header.
 bool GetNoSanitize(const Decl* D, const Decl** NoSanitizeSourceDecl) {

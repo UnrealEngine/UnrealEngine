@@ -145,6 +145,11 @@ void SetFunctionAttributes(const Decl* D, llvm::Function *F, const LangOptions &
 // AutoRTFM function attributes to the definition (implementation).
 void SetLLVMFunctionAttributesForDefinition(const Decl *D, llvm::Function *F);
 
+// Called by CodeGenFunction::startOutlinedSEHHelper() to apply AutoRTFM function
+// attributes to an outlined SEH __except filter or __finally block, which has no
+// declaration of its own. Parent is the function containing the __try.
+void SetOutlinedSEHHelperAttributes(const Decl* Parent, llvm::Function* F);
+
 // Called by IntExprEvaluator::VisitUnaryExprOrTypeTraitExpr() to evaluate a
 // __autortfm_get_mode() expression. The return value is assigned to Result.
 // Returns true on success, false on failure.

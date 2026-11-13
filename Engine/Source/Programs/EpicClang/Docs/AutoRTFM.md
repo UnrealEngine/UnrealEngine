@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-11-02
+Last updated: 2026-11-05
 
 AutoRTFM's compiler instrumentation is implemented across Clang and LLVM. This
 document covers the compilation pipeline, where the code lives, and the
@@ -157,7 +157,7 @@ and `0002-AutoRTFM-clangd.patch`, and they land in these files.
 | Skipped function bodies | `Sema/SemaDecl.cpp` (`canSkipFunctionBody`) |
 | Intrinsic keywords | `Basic/TokenKinds.def`, `AST/Stmt.h`, `Parse/ParseExpr.cpp`, `AST/ComputeDependence.cpp`, `AST/ExprConstant.cpp`, `AST/ItaniumMangle.cpp` |
 | Lambdas, templates, redeclarations | `Parse/ParseExprCXX.cpp`, `Sema/SemaLambda.cpp`, `Sema/SemaTemplateInstantiateDecl.cpp`, `Sema/SemaDecl.cpp`, `Sema/SemaExpr.cpp`, `Sema/SemaOverload.cpp` |
-| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGCall.cpp` (call-site markers), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
+| CodeGen | `CodeGen/CodeGenModule.cpp` (attribute stamping), `CodeGen/CGException.cpp` (outlined SEH helper stamping), `CodeGen/CGCall.cpp` (call-site markers), `CodeGen/CGDeclCXX.cpp` (static-local-init markers), `CodeGen/BackendUtil.cpp` (pass registration) |
 | LLVM IR | `IR/Attributes.td`, `IR/Attributes.cpp`, `IR/CallingConv.h`, `Bitcode/LLVMBitCodes.h`, `Bitcode/Reader/BitcodeReader.cpp`, `Bitcode/Writer/BitcodeWriter.cpp`, `AsmParser/LLParser.cpp` |
 | LLVM passes and backend | `Passes/PassRegistry.def`, `Passes/PassBuilder.cpp`, `Transforms/IPO/FunctionAttrs.cpp`, `Transforms/Utils/CodeExtractor.cpp`, `CodeGen/TargetLoweringObjectFileImpl.cpp`, `Target/X86/X86CallingConv.td`, `Target/X86/X86RegisterInfo.cpp` |
 | Linker | `lld/COFF/InputFiles.cpp` |
@@ -596,6 +596,17 @@ the tracker only for `infer` would leave an externally disabled function
 reading back as the `enable` default in the IR, which would get it cloned and
 instrumented. It falls back to `GetDeclaredMode` only where there is no tracker
 or where the declaration is a record rather than a function.
+
+An outlined SEH helper, which is the function Clang emits for an `__except`
+filter expression or a `__finally` block, has no declaration for either hook to
+read. `CGException.cpp` instead calls `SetOutlinedSEHHelperAttributes` with the
+function that contains the `__try`. The helper keeps the `enable` default when
+that function is enabled, so its closed body has a closed helper to call. For any
+other mode the helper is stamped `disable`, because it is then only reached from
+an uninstrumented body. An `open` or `internal` mode is not copied, since it
+would give the helper a mode trampoline for its address-taken uses and the
+exception tables name a filter by its address. The helper inherits the
+no-sanitize property unchanged.
 
 `BackendUtil.cpp` parses the mapping files, registers `EarlyPass` at
 pipeline-start and `InstrumentationPass` at optimizer-last, and hands both a

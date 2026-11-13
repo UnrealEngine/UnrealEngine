@@ -23,6 +23,7 @@ Subject: AutoRTFM core
  clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
  clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
  clang/lib/CodeGen/CGDeclCXX.cpp               | 29 ++++++
+ clang/lib/CodeGen/CGException.cpp             |  3 +
  clang/lib/CodeGen/CMakeLists.txt              |  2 +
  clang/lib/CodeGen/CodeGenModule.cpp           |  5 +
  clang/lib/CodeGen/ItaniumCXXABI.cpp           | 11 ++-
@@ -57,7 +58,7 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 56 files changed, 824 insertions(+), 21 deletions(-)
+ 57 files changed, 827 insertions(+), 21 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
@@ -807,6 +808,26 @@ diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
      if (ExitBlock) {
        Builder.CreateBr(ExitBlock);
        EmitBlock(ExitBlock);
+diff --git a/clang/lib/CodeGen/CGException.cpp b/clang/lib/CodeGen/CGException.cpp
+--- a/clang/lib/CodeGen/CGException.cpp
++++ b/clang/lib/CodeGen/CGException.cpp
+@@ -20,6 +20,7 @@
+ #include "clang/AST/StmtCXX.h"
+ #include "clang/AST/StmtObjC.h"
+ #include "clang/AST/StmtVisitor.h"
++#include "clang/AutoRTFM/AutoRTFM.h"
+ #include "clang/Basic/DiagnosticSema.h"
+ #include "llvm/IR/IntrinsicInst.h"
+ #include "llvm/IR/Intrinsics.h"
+@@ -2067,6 +2068,8 @@ void CodeGenFunction::startOutlinedSEHHelper(CodeGenFunction &ParentCGF,
+   CurSEHParent = ParentCGF.CurSEHParent;
+ 
+   CGM.SetInternalFunctionAttributes(GlobalDecl(), CurFn, FnInfo);
++  clang::AutoRTFM::SetOutlinedSEHHelperAttributes(CurSEHParent.getDecl(),
++                                                  CurFn);
+   EmitCapturedLocals(ParentCGF, OutlinedStmt, IsFilter);
+ }
+ 
 diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
 --- a/clang/lib/CodeGen/CMakeLists.txt
 +++ b/clang/lib/CodeGen/CMakeLists.txt
