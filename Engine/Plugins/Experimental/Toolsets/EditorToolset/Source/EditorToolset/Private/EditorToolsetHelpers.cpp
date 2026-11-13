@@ -20,6 +20,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
+#include "ScopedTransaction.h"
 #include "SubobjectData.h"
 #include "SubobjectDataBlueprintFunctionLibrary.h"
 #include "SubobjectDataHandle.h"
@@ -204,7 +205,8 @@ namespace UE::EditorToolset
 			Cast<UActorComponent>(USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(*NewData))) : nullptr;
 	}
 
-	UActorComponent* AddComponent(UObject* Owner, UClass* ComponentType, const FString& Name)
+	UActorComponent* AddComponent(
+		UObject* Owner, UClass* ComponentType, const FString& Name, const FText& UndoDescription)
 	{
 		if (!Owner)
 		{
@@ -215,6 +217,13 @@ namespace UE::EditorToolset
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 				TEXT("%s is not an ActorComponent."), ComponentType ? *ComponentType->GetName() : TEXT("null")));
+			return nullptr;
+		}
+		// USubobjectDataSubsystem refuses these, but only after the parent has been modified.
+		if (ComponentType->ClassWithin && ComponentType->ClassWithin != UObject::StaticClass())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s cannot be added because it has \"Within\" markup."), *ComponentType->GetName()));
 			return nullptr;
 		}
 		if (!RequireEditable(Owner))
@@ -264,6 +273,13 @@ namespace UE::EditorToolset
 			UKismetSystemLibrary::RaiseScriptError(
 				FString::Printf(TEXT("%s is not an Actor, Blueprint, or SceneComponent."), *Owner->GetName()));
 			return nullptr;
+		}
+
+		// The arguments are good, so the edits start here.
+		TOptional<FScopedTransaction> Transaction;
+		if (!UndoDescription.IsEmpty())
+		{
+			Transaction.Emplace(UndoDescription);
 		}
 
 		// Get SubobjectDataHandles to the actor and the component we will attach to.
@@ -323,6 +339,20 @@ namespace UE::EditorToolset
 		else
 		{
 			BaseHandle = ActorHandle;
+		}
+
+		// Attaching a new scene component to an instance adds it to the parent's children without recording the
+		// parent, so undo would leave the removed component listed there.
+		if (!Blueprint)
+		{
+			if (const FSubobjectData* BaseData = BaseHandle.GetData())
+			{
+				if (USceneComponent* BaseComponent = const_cast<USceneComponent*>(Cast<USceneComponent>(
+					USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(*BaseData))))
+				{
+					BaseComponent->Modify();
+				}
+			}
 		}
 
 		// Now, create the new component sub-object, which will be attached either to the actor or a

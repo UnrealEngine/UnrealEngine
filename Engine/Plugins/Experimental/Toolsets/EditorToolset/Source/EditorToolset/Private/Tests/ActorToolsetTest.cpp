@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DiffTestHelpers.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "EditorToolsetHelpers.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Level.h"
@@ -120,6 +121,79 @@ BEGIN_DEFINE_SPEC(FActorToolsetSpec, "AIAssistant.Toolsets.EditorToolset.ActorTo
 			: nullptr;
 	}
 
+	// Finds a scene component by name on the Blueprint's current CDO. Blueprint edits recompile and can
+	// replace the CDO, so it's looked up fresh each time.
+	USceneComponent* FindBlueprintComponent(UBlueprint* Blueprint, const TCHAR* Name)
+	{
+		AActor* Cdo = GetBlueprintCdo(Blueprint);
+		if (!Cdo)
+		{
+			return nullptr;
+		}
+		for (UActorComponent* Component : UActorToolset::GetComponents(Cdo, nullptr))
+		{
+			if (Component && Component->GetName().Contains(Name))
+			{
+				return Cast<USceneComponent>(Component);
+			}
+		}
+		return nullptr;
+	}
+
+	// The newest transaction on the editor's undo stack, or null when the stack is empty.
+	const FTransaction* NewestUndoTransaction() const
+	{
+		const UTransactor* Transactor = GEditor ? GEditor->Trans.Get() : nullptr;
+		const int32 Index = Transactor ? Transactor->GetQueueLength() - Transactor->GetUndoCount() - 1 : INDEX_NONE;
+		return Index >= 0 ? Transactor->GetTransaction(Index) : nullptr;
+	}
+
+	// Runs Edit and checks that it recorded an undo transaction titled ExpectedTitle, then undoes that
+	// transaction and runs ExpectUndone. It only undoes a transaction that Edit recorded, never one
+	// that was already on the user's undo stack, and it leaves nothing behind to redo. ExpectEdited, if
+	// given, runs after Edit and before the undo, to check that the edit did what it should.
+	void ExpectUndoable(
+		const TCHAR* Tool, const TCHAR* ExpectedTitle, TFunctionRef<void()> Edit, TFunctionRef<void()> ExpectUndone,
+		TFunctionRef<void()> ExpectEdited = []() {})
+	{
+		if (!TestNotNull(TEXT("Editor undo stack"), GEditor ? GEditor->Trans.Get() : nullptr))
+		{
+			return;
+		}
+		const FTransaction* Before = NewestUndoTransaction();
+		const FGuid BeforeId = Before ? Before->GetId() : FGuid();
+		Edit();
+		ExpectEdited();
+		const FTransaction* After = NewestUndoTransaction();
+		const bool bRecorded = After && After->GetId() != BeforeId;
+		if (!TestTrue(FString::Printf(TEXT("%s records an undo transaction"), Tool), bRecorded) || !After)
+		{
+			return;
+		}
+		TestEqual(FString::Printf(TEXT("%s transaction title"), Tool), After->GetTitle().ToString(),
+			FString(ExpectedTitle));
+		if (TestTrue(FString::Printf(TEXT("%s can be undone"), Tool),
+			GEditor->UndoTransaction(/*bCanRedo=*/ false, TEXT("ActorToolsetSpec"))))
+		{
+			ExpectUndone();
+		}
+	}
+
+	// Runs Edit and checks that it left the undo stack as it was, as a call that changes nothing should.
+	void ExpectNoUndoEntry(const TCHAR* Tool, TFunctionRef<void()> Edit)
+	{
+		if (!TestNotNull(TEXT("Editor undo stack"), GEditor ? GEditor->Trans.Get() : nullptr))
+		{
+			return;
+		}
+		const FTransaction* Before = NewestUndoTransaction();
+		const FGuid BeforeId = Before ? Before->GetId() : FGuid();
+		Edit();
+		const FTransaction* After = NewestUndoTransaction();
+		TestTrue(FString::Printf(TEXT("%s records no undo transaction"), Tool),
+			(After ? After->GetId() : FGuid()) == BeforeId);
+	}
+
 END_DEFINE_SPEC(FActorToolsetSpec)
 
 void FActorToolsetSpec::Define()
@@ -175,7 +249,7 @@ void FActorToolsetSpec::Define()
 			AActor* Actor = SpawnTestActor();
 			if (TestNotNull(TEXT("Actor spawned"), Actor))
 			{
-				TestTrue(TEXT("Set succeeds"), UActorToolset::SetLabel(Actor, TEXT("MyLabel")));
+				UActorToolset::SetLabel(Actor, TEXT("MyLabel"));
 				TestEqual(TEXT("Label matches"), UActorToolset::GetLabel(Actor), FString(TEXT("MyLabel")));
 			}
 		});
@@ -491,11 +565,10 @@ void FActorToolsetSpec::Define()
 				return;
 			}
 			TestNull(TEXT("No parent initially"), UActorToolset::GetParentComponent(Actor->GetRootComponent()));
-			TestTrue(TEXT("Attach succeeds"), UActorToolset::SetParentComponent(
-				Actor->GetRootComponent(), ParentActor->GetRootComponent()));
+			UActorToolset::SetParentComponent(Actor->GetRootComponent(), ParentActor->GetRootComponent());
 			TestEqual(TEXT("Parent matches"),
 				UActorToolset::GetParentComponent(Actor->GetRootComponent()), ParentActor->GetRootComponent());
-			TestTrue(TEXT("Detach succeeds"), UActorToolset::SetParentComponent(Actor->GetRootComponent(), nullptr));
+			UActorToolset::SetParentComponent(Actor->GetRootComponent(), nullptr);
 			TestNull(TEXT("No attach parent actor"), Actor->GetAttachParentActor());
 		});
 
@@ -651,7 +724,7 @@ void FActorToolsetSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("Reparent under current root succeeds"), UActorToolset::SetParentComponent(Child, Root));
+			UActorToolset::SetParentComponent(Child, Root);
 			Cdo = GetBlueprintCdo(Blueprint);
 			Root = FindByName(TEXT("NewRoot"));
 			Child = FindByName(TEXT("Child"));
@@ -696,7 +769,7 @@ void FActorToolsetSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("Reparent succeeds"), UActorToolset::SetParentComponent(SiblingB, SiblingA));
+			UActorToolset::SetParentComponent(SiblingB, SiblingA);
 			Cdo = GetBlueprintCdo(Blueprint);
 			SiblingA = FindByName(TEXT("SiblingA"));
 			SiblingB = FindByName(TEXT("SiblingB"));
@@ -911,7 +984,7 @@ void FActorToolsetSpec::Define()
 			{
 				return;
 			}
-			TestTrue(TEXT("Removed"), UActorToolset::RemoveComponent(NewComponent));
+			UActorToolset::RemoveComponent(NewComponent);
 			TestFalse(TEXT("No longer present"),
 				UActorToolset::GetComponents(Actor, nullptr).Contains(NewComponent));
 		});
@@ -969,7 +1042,7 @@ void FActorToolsetSpec::Define()
 			// above), not just that RemoveComponent reported success.
 			if (Light)
 			{
-				TestTrue(TEXT("Removed from blueprint"), UActorToolset::RemoveComponent(Light));
+				UActorToolset::RemoveComponent(Light);
 				AActor* CdoAfterRemove = GetBlueprintCdo(Blueprint);
 				if (TestNotNull(TEXT("CDO after remove"), CdoAfterRemove))
 				{
@@ -1072,6 +1145,741 @@ void FActorToolsetSpec::Define()
 				TestTrue(TEXT("Names the class"), State.Contains(TEXT("Actor")));
 				TestTrue(TEXT("Has a components section"), State.Contains(TEXT("\"components\"")));
 			}
+		});
+	});
+
+	// Each write tool must record one undo transaction, so Ctrl+Z reverts it instead of skipping to
+	// an earlier edit (UE-411086). Components made with NewObject aren't transactional, so the tests
+	// flag the ones they edit, as components made by the editor are.
+	Describe(TEXT("Undo"), [this]()
+	{
+		It(TEXT("SetLabel is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			const FString Original = UActorToolset::GetLabel(Actor);
+			ExpectUndoable(TEXT("SetLabel"), TEXT("Set Actor Label"),
+				[Actor]()
+				{
+					UActorToolset::SetLabel(Actor, TEXT("Undoable"));
+				},
+				[this, Actor, Original]()
+				{
+					TestEqual(TEXT("Label restored"), UActorToolset::GetLabel(Actor), Original);
+				});
+		});
+
+		It(TEXT("AddTag is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("AddTag"), TEXT("Add Actor Tag"),
+				[Actor]()
+				{
+					UActorToolset::AddTag(Actor, TEXT("undoable"));
+				},
+				[this, Actor]()
+				{
+					TestFalse(TEXT("Tag removed"), UActorToolset::HasTag(Actor, TEXT("undoable")));
+				});
+		});
+
+		It(TEXT("RemoveTag is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			// Added directly, so the setup doesn't leave a transaction on the user's undo stack.
+			Actor->Tags.Add(TEXT("undoable"));
+			ExpectUndoable(TEXT("RemoveTag"), TEXT("Remove Actor Tag"),
+				[Actor]()
+				{
+					UActorToolset::RemoveTag(Actor, TEXT("undoable"));
+				},
+				[this, Actor]()
+				{
+					TestTrue(TEXT("Tag restored"), UActorToolset::HasTag(Actor, TEXT("undoable")));
+				});
+		});
+
+		It(TEXT("SetActorTransform is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor(FVector(1, 2, 3));
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			Actor->GetRootComponent()->SetFlags(RF_Transactional);
+			ExpectUndoable(TEXT("SetActorTransform"), TEXT("Set Actor Transform"),
+				[Actor]()
+				{
+					UActorToolset::SetActorTransform(Actor, FVector(100, 200, 300), {}, {});
+				},
+				[this, Actor]()
+				{
+					TestEqual(TEXT("Location restored"), Actor->GetActorLocation(), FVector(1, 2, 3));
+				});
+		});
+
+		It(TEXT("LookAt is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			Actor->GetRootComponent()->SetFlags(RF_Transactional);
+			const FRotator Original = Actor->GetActorRotation();
+			ExpectUndoable(TEXT("LookAt"), TEXT("Look At"),
+				[Actor]()
+				{
+					UActorToolset::LookAt(Actor, FVector(0, 1000, 0));
+				},
+				[this, Actor, Original]()
+				{
+					TestTrue(TEXT("Rotation restored"), Actor->GetActorRotation().Equals(Original, 0.01));
+				});
+		});
+
+		It(TEXT("SetComponentTransform is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			Root->SetFlags(RF_Transactional);
+			ExpectUndoable(TEXT("SetComponentTransform"), TEXT("Set Component Transform"),
+				[Root]()
+				{
+					UActorToolset::SetComponentTransform(Root, FVector(10, 20, 30), {}, {});
+				},
+				[this, Root]()
+				{
+					TestEqual(TEXT("Location restored"), Root->GetComponentLocation(), FVector::ZeroVector);
+				});
+		});
+
+		It(TEXT("SetParentComponent is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActor* ParentActor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Parent spawned"), ParentActor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* ParentRoot = ParentActor->GetRootComponent();
+			Root->SetFlags(RF_Transactional);
+			ParentRoot->SetFlags(RF_Transactional);
+			ExpectUndoable(TEXT("SetParentComponent"), TEXT("Set Component Parent"),
+				[Root, ParentRoot]()
+				{
+					UActorToolset::SetParentComponent(Root, ParentRoot);
+				},
+				[this, Root]()
+				{
+					TestNull(TEXT("Detached again"), Root->GetAttachParent());
+				});
+		});
+
+		It(TEXT("AddComponent is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			// The new component is attached under the root, so the root has to be restored on undo too. Its
+			// undo record only exists if the root is transactional, as it is on an editor-spawned actor.
+			USceneComponent* Root = Actor->GetRootComponent();
+			Root->SetFlags(RF_Transactional);
+			const int32 ChildCountBefore = Root->GetAttachChildren().Num();
+			TWeakObjectPtr<UActorComponent> Added;
+			ExpectUndoable(TEXT("AddComponent"), TEXT("Add Component"),
+				[Actor, &Added]()
+				{
+					Added = UActorToolset::AddComponent(
+						Actor, UPointLightComponent::StaticClass(), TEXT("UndoLight"));
+				},
+				[this, Actor, Root, ChildCountBefore, &Added]()
+				{
+					TestFalse(TEXT("Component removed"),
+						Added.IsValid() && UActorToolset::GetComponents(Actor, nullptr).Contains(Added.Get()));
+					TestEqual(TEXT("Root's child list is restored"), Root->GetAttachChildren().Num(), ChildCountBefore);
+				});
+		});
+
+		It(TEXT("AddComponent records no undo transaction when its arguments are rejected"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			FString Error;
+			ExpectNoUndoEntry(TEXT("AddComponent with a non-component class"),
+				[this, Actor, &Error]()
+				{
+					Error = CaptureError([Actor]()
+					{
+						UActorToolset::AddComponent(Actor, AActor::StaticClass(), TEXT("NotAComponent"));
+					});
+				});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("is not an ActorComponent")));
+		});
+
+		It(TEXT("AddComponent rejects a component class with Within markup without recording a transaction"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			FString Error;
+			ExpectNoUndoEntry(TEXT("AddComponent with a Within class"),
+				[this, Actor, &Error]()
+				{
+					Error = CaptureError([Actor]()
+					{
+						UActorToolset::AddComponent(
+							Actor, UActorToolsetTestWithinComponent::StaticClass(), TEXT("WithinComponent"));
+					});
+				});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("Within")));
+		});
+
+		It(TEXT("SetParentComponent attaches a component that was only set up with SetupAttachment"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			USceneComponent* Parent = Actor->GetRootComponent();
+			USceneComponent* Child = NewObject<USceneComponent>(Actor, TEXT("SetUpChild"));
+			// SetupAttachment sets the parent without adding the child to the parent's children.
+			Child->SetupAttachment(Parent);
+			TestFalse(TEXT("Not yet listed as a child"), Parent->GetAttachChildren().Contains(Child));
+			UActorToolset::SetParentComponent(Child, Parent);
+			TestTrue(TEXT("Now listed as a child"), Parent->GetAttachChildren().Contains(Child));
+		});
+
+		It(TEXT("blueprint: SetParentComponent to the current parent records no undo transaction"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoSameParent"), AActor::StaticClass());
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("SameParentA"));
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("SameParentB"));
+			USceneComponent* ParentComponent = FindBlueprintComponent(Blueprint, TEXT("SameParentA"));
+			USceneComponent* Child = FindBlueprintComponent(Blueprint, TEXT("SameParentB"));
+			if (!TestNotNull(TEXT("Parent added"), ParentComponent) || !TestNotNull(TEXT("Child added"), Child))
+			{
+				return;
+			}
+			UActorToolset::SetParentComponent(Child, ParentComponent);
+			// Blueprint edits recompile and can replace the CDO's components, so look them up again.
+			ParentComponent = FindBlueprintComponent(Blueprint, TEXT("SameParentA"));
+			Child = FindBlueprintComponent(Blueprint, TEXT("SameParentB"));
+			if (!TestNotNull(TEXT("Parent after reparent"), ParentComponent)
+				|| !TestNotNull(TEXT("Child after reparent"), Child))
+			{
+				return;
+			}
+			ExpectNoUndoEntry(TEXT("SetParentComponent"),
+				[Child, ParentComponent]()
+				{
+					UActorToolset::SetParentComponent(Child, ParentComponent);
+				});
+		});
+
+		It(TEXT("SetLabel applies a change that is only in letter case"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			// Set directly, so the setup doesn't leave a transaction on the user's undo stack.
+			Actor->SetActorLabel(TEXT("CaseLabel"));
+			// FString's == ignores case, so the labels are compared case-sensitively.
+			ExpectUndoable(TEXT("SetLabel"), TEXT("Set Actor Label"),
+				[Actor]()
+				{
+					UActorToolset::SetLabel(Actor, TEXT("caselabel"));
+				},
+				[this, Actor]()
+				{
+					TestTrue(TEXT("Label restored"),
+						UActorToolset::GetLabel(Actor).Equals(TEXT("CaseLabel"), ESearchCase::CaseSensitive));
+				},
+				[this, Actor]()
+				{
+					TestTrue(TEXT("Label changed case"),
+						UActorToolset::GetLabel(Actor).Equals(TEXT("caselabel"), ESearchCase::CaseSensitive));
+				});
+		});
+
+		It(TEXT("SetLabel raises for an invalid label and records no undo transaction"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			const FString Original = UActorToolset::GetLabel(Actor);
+			FString Error;
+			ExpectNoUndoEntry(TEXT("SetLabel with an empty label"),
+				[this, Actor, &Error]()
+				{
+					Error = CaptureError([Actor]()
+					{
+						UActorToolset::SetLabel(Actor, TEXT("   "));
+					});
+				});
+			TestTrue(TEXT("Raises"), Error.Contains(TEXT("Invalid actor label")));
+			TestEqual(TEXT("Label unchanged"), UActorToolset::GetLabel(Actor), Original);
+		});
+
+		It(TEXT("SetLabel trims surrounding whitespace"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			const FString Original = UActorToolset::GetLabel(Actor);
+			ExpectUndoable(TEXT("SetLabel"), TEXT("Set Actor Label"),
+				[Actor]()
+				{
+					UActorToolset::SetLabel(Actor, TEXT("  PaddedLabel  "));
+				},
+				[this, Actor, Original]()
+				{
+					TestTrue(TEXT("Label restored"),
+						UActorToolset::GetLabel(Actor).Equals(Original, ESearchCase::CaseSensitive));
+				},
+				[this, Actor]()
+				{
+					TestTrue(TEXT("Label is trimmed"),
+						UActorToolset::GetLabel(Actor).Equals(TEXT("PaddedLabel"), ESearchCase::CaseSensitive));
+				});
+		});
+
+		It(TEXT("SetLabel to the current label records no undo transaction"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			const FString Label = Actor->GetActorLabel();
+			ExpectNoUndoEntry(TEXT("SetLabel"),
+				[Actor, &Label]()
+				{
+					UActorToolset::SetLabel(Actor, Label);
+				});
+		});
+
+		It(TEXT("SetParentComponent to the current parent records no undo transaction"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActor* ParentActor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Parent spawned"), ParentActor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* ParentRoot = ParentActor->GetRootComponent();
+			Root->AttachToComponent(ParentRoot, FAttachmentTransformRules::KeepWorldTransform);
+			ExpectNoUndoEntry(TEXT("SetParentComponent"),
+				[Root, ParentRoot]()
+				{
+					UActorToolset::SetParentComponent(Root, ParentRoot);
+				});
+		});
+
+		It(TEXT("SetParentComponent records no undo transaction when the attachment would loop"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActor* ParentActor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Parent spawned"), ParentActor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* ParentRoot = ParentActor->GetRootComponent();
+			Root->AttachToComponent(ParentRoot, FAttachmentTransformRules::KeepWorldTransform);
+			FString Error;
+			ExpectNoUndoEntry(TEXT("SetParentComponent"),
+				[this, Root, ParentRoot, &Error]()
+				{
+					// ParentRoot is Root's parent, so attaching it under Root would form a loop.
+					Error = CaptureError([Root, ParentRoot]()
+					{
+						UActorToolset::SetParentComponent(ParentRoot, Root);
+					});
+				});
+			TestTrue(TEXT("Looping attachment is rejected"), Error.Contains(TEXT("attachment loop")));
+			TestEqual(TEXT("Hierarchy unchanged"), Root->GetAttachParent(), ParentRoot);
+		});
+
+		It(TEXT("RemoveComponent is undoable"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor))
+			{
+				return;
+			}
+			// Made with the helper the tool wraps, which records no transaction of its own, so the
+			// setup doesn't leave one on the user's undo stack.
+			UActorComponent* Component = UE::EditorToolset::AddComponent(
+				Actor, UPointLightComponent::StaticClass(), TEXT("UndoLight"));
+			if (!TestNotNull(TEXT("Component added"), Component))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("RemoveComponent"), TEXT("Remove Component"),
+				[Component]()
+				{
+					UActorToolset::RemoveComponent(Component);
+				},
+				[this, Actor, Component]()
+				{
+					TestTrue(TEXT("Component restored"),
+						UActorToolset::GetComponents(Actor, nullptr).Contains(Component));
+				});
+		});
+
+		// Blueprint actors take different paths: edits go through the SubobjectData subsystem or the
+		// root component's template, then recompile the Blueprint. Setup uses the helpers the tools
+		// wrap, so it leaves no transactions on the user's undo stack.
+		It(TEXT("blueprint: SetActorTransform is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoSetActorTransform"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				return;
+			}
+			const FVector Original = UActorToolset::GetActorTransform(Cdo).GetTranslation();
+			ExpectUndoable(TEXT("SetActorTransform"), TEXT("Set Actor Transform"),
+				[Cdo]()
+				{
+					UActorToolset::SetActorTransform(Cdo, FVector(11, 22, 33), {}, {});
+				},
+				[this, Blueprint, Original]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestEqual(TEXT("Default location restored"),
+							UActorToolset::GetActorTransform(Restored).GetTranslation(), Original);
+					}
+				});
+		});
+
+		It(TEXT("blueprint: SetLabel on the CDO is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoSetLabel"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				return;
+			}
+			const FString Original = UActorToolset::GetLabel(Cdo);
+			ExpectUndoable(TEXT("SetLabel"), TEXT("Set Actor Label"),
+				[Cdo]()
+				{
+					UActorToolset::SetLabel(Cdo, TEXT("UndoLabel"));
+				},
+				[this, Blueprint, Original]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestEqual(TEXT("Label restored"), UActorToolset::GetLabel(Restored), Original);
+					}
+				});
+		});
+
+		It(TEXT("blueprint: LookAt is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoLookAt"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				return;
+			}
+			const FRotator Original = UActorToolset::GetActorTransform(Cdo).Rotator();
+			ExpectUndoable(TEXT("LookAt"), TEXT("Look At"),
+				[Cdo]()
+				{
+					UActorToolset::LookAt(Cdo, FVector(0, 100, -100));
+				},
+				[this, Blueprint, Original]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestTrue(TEXT("Default rotation restored"),
+							UActorToolset::GetActorTransform(Restored).Rotator().Equals(Original, 0.01));
+					}
+				});
+		});
+
+		It(TEXT("blueprint: SetComponentTransform is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoSetComponentTransform"), AActor::StaticClass());
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("UndoComponent"));
+			USceneComponent* Component = FindBlueprintComponent(Blueprint, TEXT("UndoComponent"));
+			if (!TestNotNull(TEXT("Component added"), Component))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("SetComponentTransform"), TEXT("Set Component Transform"),
+				[Component]()
+				{
+					UActorToolset::SetComponentTransform(Component, FVector(10, 20, 30), {}, {});
+				},
+				[this, Blueprint]()
+				{
+					USceneComponent* Restored = FindBlueprintComponent(Blueprint, TEXT("UndoComponent"));
+					if (TestNotNull(TEXT("Component after undo"), Restored))
+					{
+						TestEqual(TEXT("Relative location restored"),
+							Restored->GetRelativeLocation(), FVector::ZeroVector);
+					}
+				});
+		});
+
+		It(TEXT("blueprint: SetParentComponent reparenting a non-root component is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoSetParentComponent"), AActor::StaticClass());
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("UndoSiblingA"));
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("UndoSiblingB"));
+			USceneComponent* SiblingA = FindBlueprintComponent(Blueprint, TEXT("UndoSiblingA"));
+			USceneComponent* SiblingB = FindBlueprintComponent(Blueprint, TEXT("UndoSiblingB"));
+			if (!TestNotNull(TEXT("SiblingA added"), SiblingA) || !TestNotNull(TEXT("SiblingB added"), SiblingB))
+			{
+				return;
+			}
+			const USceneComponent* OriginalParent = UActorToolset::GetParentComponent(SiblingB);
+			if (!TestNotNull(TEXT("SiblingB's original parent"), OriginalParent))
+			{
+				return;
+			}
+			// Undo can replace the CDO's components, so the original parent is compared by name.
+			const FString OriginalParentName = OriginalParent->GetName();
+			ExpectUndoable(TEXT("SetParentComponent"), TEXT("Set Component Parent"),
+				[SiblingA, SiblingB]()
+				{
+					UActorToolset::SetParentComponent(SiblingB, SiblingA);
+				},
+				[this, Blueprint, OriginalParentName]()
+				{
+					USceneComponent* RestoredB = FindBlueprintComponent(Blueprint, TEXT("UndoSiblingB"));
+					if (TestNotNull(TEXT("SiblingB after undo"), RestoredB))
+					{
+						const USceneComponent* RestoredParent = UActorToolset::GetParentComponent(RestoredB);
+						if (TestNotNull(TEXT("SiblingB's parent after undo"), RestoredParent))
+						{
+							TestEqual(TEXT("SiblingB is back under its original parent"),
+								RestoredParent->GetName(), OriginalParentName);
+						}
+					}
+				});
+		});
+
+		It(TEXT("blueprint: SetParentComponent promoting a new root is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoPromoteRoot"), AActor::StaticClass());
+			UE::EditorToolset::AddComponent(Blueprint, USceneComponent::StaticClass(), TEXT("UndoNewRoot"));
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			USceneComponent* NewRoot = FindBlueprintComponent(Blueprint, TEXT("UndoNewRoot"));
+			if (!TestNotNull(TEXT("CDO"), Cdo) || !TestNotNull(TEXT("New root added"), NewRoot))
+			{
+				return;
+			}
+			USceneComponent* OriginalRoot = UActorToolset::GetRootComponent(Cdo);
+			if (!TestNotNull(TEXT("Original root"), OriginalRoot))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("SetParentComponent"), TEXT("Set Component Parent"),
+				[OriginalRoot, NewRoot]()
+				{
+					UActorToolset::SetParentComponent(OriginalRoot, NewRoot);
+				},
+				[this, Blueprint]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestEqual(TEXT("Both components are back"),
+							UActorToolset::GetComponents(Restored, nullptr).Num(), 2);
+						const USceneComponent* RestoredRoot = UActorToolset::GetRootComponent(Restored);
+						if (TestNotNull(TEXT("Root after undo"), RestoredRoot))
+						{
+							TestFalse(TEXT("The promoted component is no longer the root"),
+								RestoredRoot->GetName().Contains(TEXT("UndoNewRoot")));
+						}
+					}
+				});
+		});
+
+		It(TEXT("blueprint: AddComponent is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoAddComponent"), AActor::StaticClass());
+			if (!TestNotNull(TEXT("Blueprint created"), Blueprint))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("AddComponent"), TEXT("Add Component"),
+				[Blueprint]()
+				{
+					UActorToolset::AddComponent(Blueprint, UPointLightComponent::StaticClass(), TEXT("UndoLight"));
+				},
+				[this, Blueprint]()
+				{
+					TestNull(TEXT("Component removed"), FindBlueprintComponent(Blueprint, TEXT("UndoLight")));
+				});
+		});
+
+		It(TEXT("blueprint: RemoveComponent is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoRemoveComponent"), AActor::StaticClass());
+			UE::EditorToolset::AddComponent(Blueprint, UPointLightComponent::StaticClass(), TEXT("UndoLight"));
+			USceneComponent* Component = FindBlueprintComponent(Blueprint, TEXT("UndoLight"));
+			if (!TestNotNull(TEXT("Component added"), Component))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("RemoveComponent"), TEXT("Remove Component"),
+				[Component]()
+				{
+					UActorToolset::RemoveComponent(Component);
+				},
+				[this, Blueprint]()
+				{
+					TestNotNull(TEXT("Component restored"), FindBlueprintComponent(Blueprint, TEXT("UndoLight")));
+				});
+		});
+
+		// A CDO isn't transactional by default, so a tag edit on one has to be recorded some other way.
+		It(TEXT("blueprint: AddTag on the CDO is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoAddTag"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				return;
+			}
+			ExpectUndoable(TEXT("AddTag"), TEXT("Add Actor Tag"),
+				[Cdo]()
+				{
+					UActorToolset::AddTag(Cdo, TEXT("undoable"));
+				},
+				[this, Blueprint]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestFalse(TEXT("Tag removed"), UActorToolset::HasTag(Restored, TEXT("undoable")));
+					}
+				});
+		});
+
+		It(TEXT("blueprint: RemoveTag on the CDO is undoable"), [this]()
+		{
+			UBlueprint* Blueprint = CreateTestBlueprint(TEXT("UndoRemoveTag"), AActor::StaticClass());
+			AActor* Cdo = GetBlueprintCdo(Blueprint);
+			if (!TestNotNull(TEXT("Blueprint CDO"), Cdo))
+			{
+				return;
+			}
+			// Added directly, so the setup doesn't leave a transaction on the user's undo stack.
+			Cdo->Tags.Add(TEXT("undoable"));
+			ExpectUndoable(TEXT("RemoveTag"), TEXT("Remove Actor Tag"),
+				[Cdo]()
+				{
+					UActorToolset::RemoveTag(Cdo, TEXT("undoable"));
+				},
+				[this, Blueprint]()
+				{
+					AActor* Restored = GetBlueprintCdo(Blueprint);
+					if (TestNotNull(TEXT("CDO after undo"), Restored))
+					{
+						TestTrue(TEXT("Tag restored"), UActorToolset::HasTag(Restored, TEXT("undoable")));
+					}
+				});
+		});
+
+		// AttachToComponent changes the new parent's child list without recording the parent, so these check the
+		// parents as well as the component that moved.
+		It(TEXT("SetParentComponent leaves no stale child on the new parent after undo"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActor* ParentActor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Parent spawned"), ParentActor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* ParentRoot = ParentActor->GetRootComponent();
+			Root->SetFlags(RF_Transactional);
+			ParentRoot->SetFlags(RF_Transactional);
+			ExpectUndoable(TEXT("SetParentComponent"), TEXT("Set Component Parent"),
+				[Root, ParentRoot]()
+				{
+					UActorToolset::SetParentComponent(Root, ParentRoot);
+				},
+				[this, ParentActor, ParentRoot]()
+				{
+					TestEqual(TEXT("New parent lists no children"), ParentRoot->GetAttachChildren().Num(), 0);
+					TArray<AActor*> AttachedActors;
+					ParentActor->GetAttachedActors(AttachedActors);
+					TestEqual(TEXT("New parent reports no attached actors"), AttachedActors.Num(), 0);
+				});
+		});
+
+		It(TEXT("SetParentComponent moving between parents restores both parents on undo"), [this]()
+		{
+			AActor* Actor = SpawnTestActor();
+			AActor* OldParentActor = SpawnTestActor();
+			AActor* NewParentActor = SpawnTestActor();
+			if (!TestNotNull(TEXT("Actor spawned"), Actor) || !TestNotNull(TEXT("Old parent spawned"), OldParentActor)
+				|| !TestNotNull(TEXT("New parent spawned"), NewParentActor))
+			{
+				return;
+			}
+			USceneComponent* Root = Actor->GetRootComponent();
+			USceneComponent* OldParentRoot = OldParentActor->GetRootComponent();
+			USceneComponent* NewParentRoot = NewParentActor->GetRootComponent();
+			Root->SetFlags(RF_Transactional);
+			OldParentRoot->SetFlags(RF_Transactional);
+			NewParentRoot->SetFlags(RF_Transactional);
+			// Attached directly, so the setup doesn't leave a transaction on the user's undo stack.
+			Root->AttachToComponent(OldParentRoot, FAttachmentTransformRules::KeepWorldTransform);
+			ExpectUndoable(TEXT("SetParentComponent"), TEXT("Set Component Parent"),
+				[Root, NewParentRoot]()
+				{
+					UActorToolset::SetParentComponent(Root, NewParentRoot);
+				},
+				[this, Root, OldParentRoot, NewParentRoot]()
+				{
+					TestEqual(TEXT("Back under the old parent"), Root->GetAttachParent(), OldParentRoot);
+					TestTrue(TEXT("Old parent lists the child again"), OldParentRoot->GetAttachChildren().Contains(Root));
+					TestEqual(TEXT("New parent lists no children"), NewParentRoot->GetAttachChildren().Num(), 0);
+				});
 		});
 	});
 }

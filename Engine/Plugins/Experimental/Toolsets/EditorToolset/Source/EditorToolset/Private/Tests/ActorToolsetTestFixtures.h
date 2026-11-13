@@ -4,6 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 
 #include "ActorToolsetTestFixtures.generated.h"
 
@@ -15,6 +16,13 @@
  */
 UCLASS(MinimalAPI)
 class UActorToolsetTestComponent : public UActorComponent
+{
+	GENERATED_BODY()
+};
+
+/** A component with "Within" markup, which USubobjectDataSubsystem refuses to add. */
+UCLASS(MinimalAPI, Within = Actor)
+class UActorToolsetTestWithinComponent : public UActorComponent
 {
 	GENERATED_BODY()
 };
