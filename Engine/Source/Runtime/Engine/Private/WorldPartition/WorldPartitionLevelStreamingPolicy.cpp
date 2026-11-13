@@ -71,9 +71,9 @@ FString UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(const FName& InC
 			return FString::Printf(TEXT("/Memory/%s_%s"), *FPackageName::GetShortName(InWorld->GetPackage()), *InCellName.ToString());
 		}
 		
-		// This is for non-PIE mode in editor, such as with -game and -server. It kind of mimics OFPAs being
-		// flattened into the level list upon cooking.
-		return FString::Printf(TEXT("%s/%s"), *InWorld->GetPackage()->GetName(), *InCellName.ToString());
+		// This is for non-PIE mode in editor, such as with -game and -server. Match the cooked cell package name
+		// so that uncooked and cooked processes can be networked together (not yet for instanced worlds and EDL cells).
+		return FString::Printf(TEXT("%s/%s/%s"), *InWorld->GetPackage()->GetName(), FPackageName::GetGeneratedPackageSubPath(), *InCellName.ToString());
 	}
 
 	return FString::Printf(TEXT("/%s"), *InCellName.ToString());
