@@ -66,6 +66,13 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   In process over the corpus at 16 threads (translate and validate per module): -9.2% wall and -13.4% CPU against the previous kit.
   `UETINT_KIT_VERSION` in `ue_tint.h` names the patch sets: any change to the patch set or the build flags edits it, so
   ShaderFormatWGSL recompiles against the new library.
+- In-process shader translator (UE 5.9, Win64 arm64): `Source/ThirdParty/Tint/chromium-8059/lib/Win64/arm64/Release/ue_tint.lib`
+  with the same `ue_tint.h`; ShaderFormatWGSL links it in Win64 arm64 builds (`lib/Win64/<architecture>/Release`). The
+  x64 library's sources and recipe (`-Compiler clang-cl -UeLibrary -Prelink`), cross-compiled on Win64 x64: clang-cl
+  (AutoSDK LLVM 20.1.8) with `--target=aarch64-pc-windows-msvc` (CMAKE_SYSTEM_PROCESSOR ARM64), the MSVC 14.44 headers
+  with the MSVC 14.52 arm64 runtime libraries and Windows SDK 10.0.26100.0, /MD, full LTO, prelinked to the six `UETint_*`
+  functions. No profile: the kit profile was trained on x64. Its external symbols are the x64 library's; a DLL referencing
+  every `UETint_*` function links for arm64 against the MSVC 14.50 runtime libraries.
 - In-process shader translator (UE 5.9, Mac, universal: arm64 and x86_64): `Source/ThirdParty/Tint/chromium-8059/lib/Mac/arm64/Release/libue_tint.a`
   with the same `ue_tint.h`. ShaderFormatWGSL links it on Mac (`WITH_UE_TINT=1`; no `UETINT_STATIC`: the header's
   non-Windows declarations link against the archive as they are). Built by `BuildForMac.sh library` (BuildCMakeLib,
@@ -97,13 +104,14 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   asserts and with the skip flag, validate, validate-only), 0 mismatches; crossgate 25,680 same, 10 failing in both, 0
   mismatches.
 
-## Files (39: the 27 of the first kit commit, 18,981,350 bytes, less its tint.exe, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, the ICU archive, the two emdawnwebgpu archives, and the Win64, Mac and Linux in-process shader translator libraries and their header; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild; the Tint executables were removed in UE 5.9)
+## Files (40: the 27 of the first kit commit, 18,981,350 bytes, less its tint.exe, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, the ICU archive, the two emdawnwebgpu archives, and the Win64 (x64 and arm64), Mac and Linux in-process shader translator libraries and their header; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild; the Tint executables were removed in UE 5.9)
 
 | Path (under `Engine/Platforms/Wasm`) | Bytes | sha1 | What | Licence |
 |---|---|---|---|---|
 | `Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.dll` | 9,519,616 | `924f27cecf6b4352f56115b1b342034528984492` | Dawn chromium/8059 (42d0e90fe355), webgpu_dawn shared library (native Dawn for the editor and Win64 tools) | BSD-3-Clause (Dawn) |
 | `Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.lib` | 118,034 | `0033300d26df83fd9f93389c6fc3ae82efd036d2` | import library of webgpu_dawn.dll | BSD-3-Clause (Dawn) |
 | `Source/ThirdParty/Tint/chromium-8059/lib/Win64/x64/Release/ue_tint.lib` | 28,959,960 | `776a0ab3e09f938cabfddaff2a40d594acbd4280` | ue_tint, the in-process shader translator for Win64 (Dawn chromium/8059 + Tint patches 1-32 + the SPIRV-Tools patch, BuildDawn.ps1 -UeLibrary -Prelink: clang-cl, MSVC 14.44, /MD, full LTO with the kit profile): one prelinked object, only the UETint_* C API external; ShaderFormatWGSL links it | BSD-3-Clause (Dawn/Tint); Apache-2.0 (SPIRV-Tools, abseil) |
+| `Source/ThirdParty/Tint/chromium-8059/lib/Win64/arm64/Release/ue_tint.lib` | 20,295,038 | `6f9dcf1c37bbcd72c603ada6276cb607626ae8d8` | ue_tint, the in-process shader translator for Win64 arm64 (Dawn chromium/8059 + Tint patches 1-32 + the SPIRV-Tools patch, the BuildDawn.ps1 -UeLibrary -Prelink recipe cross-compiled to aarch64: clang-cl 20.1.8, MSVC 14.44 headers, /MD, full LTO, no profile): one prelinked object, only the UETint_* C API external; ShaderFormatWGSL links it in arm64 builds | BSD-3-Clause (Dawn/Tint); Apache-2.0 (SPIRV-Tools, abseil) |
 | `Source/ThirdParty/Tint/chromium-8059/lib/Mac/arm64/Release/libue_tint.a` | 25,993,856 | `928156e391ffbdb7f209ee920bf5980368e56237` | ue_tint, the in-process shader translator for Mac, universal (arm64 and x86_64) (Dawn chromium/8059 + Tint patches 1-32 + the SPIRV-Tools patch, BuildForMac.sh library: Apple clang 17, ThinLTO with the kit profile, code generation in the partial link): one object, only the UETint_* C API global; ShaderFormatWGSL links it | BSD-3-Clause (Dawn/Tint); Apache-2.0 (SPIRV-Tools, abseil) |
 | `Source/ThirdParty/Tint/chromium-8059/lib/Linux/x86_64/Release/libue_tint.a` | 15,053,574 | `b8f0afb3601c224d82f471e6eb620c0e1e82eb87` | ue_tint, the in-process shader translator for Linux x86_64 (Dawn chromium/8059 + Tint patches 1-32 + the SPIRV-Tools patch, BuildDawn.ps1 -Stage ConfigureLinux/BuildLinux: AutoSDK v26 clang 20.1.8, full LTO, no profile): one object, only the UETint_* C API global; ShaderFormatWGSL links it | BSD-3-Clause (Dawn/Tint); Apache-2.0 (SPIRV-Tools, abseil) |
 | `Source/ThirdParty/Tint/chromium-8059/include/ue_tint.h` | 7,878 | `5eece83e4b74cf70fe456b7d82f4d4f36973a961` | the C API of ue_tint.lib and the libue_tint.a archives (dawn-tint-0022-0025, 0032) | BSD-3-Clause (Dawn/Tint) |
