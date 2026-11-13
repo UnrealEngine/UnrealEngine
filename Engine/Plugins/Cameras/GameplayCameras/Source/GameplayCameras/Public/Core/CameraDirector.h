@@ -73,6 +73,7 @@ public:
 
 	// UObject interface.
 	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
 protected:
 
@@ -109,6 +110,19 @@ public:
 	bool bRunInEditor = false;
 
 private:
+
+	/** Gathers the rig usage info and converts it to asset registry tags. */
+	void GatherRigUsageTags(TArray<FAssetRegistryTag>& OutTags) const;
+
+private:
+
+#if WITH_EDITOR
+	/**
+	 * Rig usage tags gathered in PreSave, for when SavePackage asks for asset registry tags. Gathering may
+	 * serialize objects from other packages, which isn't allowed once SavePackage starts writing.
+	 */
+	TArray<FAssetRegistryTag> PreSaveRigUsageTags;
+#endif  // WITH_EDITOR
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
