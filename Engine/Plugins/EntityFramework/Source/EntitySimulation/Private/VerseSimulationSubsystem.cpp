@@ -432,12 +432,16 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromUniqueNetId(const F
 				AgentClass = verse::player::StaticClass();
 			}
 
-			// On the client, only local players will have a controller. On Server, all active players will have a controller.
-			if (AController* Controller = PlayerState->GetPlayerController())
+			// On the client, only local players have a controller. On the server, every active player and bot has one.
+			// A bot's controller can already own an agent: a possessed entity binds its agent to the controller before
+			// the bot PlayerState gets its id, and a second agent keyed by that id would split the bot in two.
+			// An agent kept across rounds can come back here with the new id of its next controller. agent::SetUser
+			// never replaces a user, so the agent keeps its first user and both ids resolve to it.
+			if (AgentController)
 			{
-				if (verse::agent* Agent = GetOrCreateAgentFromController(Controller))
+				if (verse::agent* Agent = GetOrCreateAgentFromController(AgentController))
 				{
-					UE_LOGF(LogVerseSimulationSubsystem, Log, "GetOrCreateAgentFromUniqueNetId: Found agent by player controller %ls, assigned it ID %ls", *GetNameSafe(Controller ), *UniqueId.ToString());
+					UE_LOGF(LogVerseSimulationSubsystem, Log, "GetOrCreateAgentFromUniqueNetId: Found agent by controller %ls, assigned it ID %ls", *GetNameSafe(AgentController), *UniqueId.ToString());
 					AssignAgentToUser(Agent, UniqueId);
 					TrackedAgentsByID.Emplace(UniqueId, Agent);
 					return Agent;
