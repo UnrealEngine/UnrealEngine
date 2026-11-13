@@ -2,6 +2,7 @@
 
 #include "TmvMediaMp4Muxer.h"
 #include "MP4Utilities.h"
+#include "TmvMediaMp4SampleEntry.h"
 #include "TmvMediaMp4UtilsLog.h"
 
 namespace UE::TmvMedia
@@ -74,7 +75,8 @@ int32 FTmvMediaMp4Muxer::AddTrack(const FTmvMediaMuxerTrackConfig& InTrackConfig
 		IMP4RawMuxer::FTrackSpec::FVideo Video;
 		Video.DisplayWidth = InTrackConfig.DisplayWidth;
 		Video.DisplayHeight = InTrackConfig.DisplayHeight;
-		Video.CompressorName = InTrackConfig.CompressorName;
+		Video.CompressorName = !InTrackConfig.CompressorName.IsEmpty()
+			? InTrackConfig.CompressorName : Mp4::GetBindingCompressorName(InTrackConfig.SampleEntryFormat);
 		TrackSpec.Properties.Emplace<IMP4RawMuxer::FTrackSpec::FVideo>(MoveTemp(Video));
 		break;
 	}
@@ -96,6 +98,11 @@ int32 FTmvMediaMp4Muxer::AddTrack(const FTmvMediaMuxerTrackConfig& InTrackConfig
 	TrackSpec.Timescale = InTrackConfig.Timescale;
 	TrackSpec.ConstantSampleDuration = InTrackConfig.ConstantSampleDuration;
 	TrackSpec.SampleEntryBoxes = InTrackConfig.CodecSpecificBoxes;
+	if (!Mp4::AppendCodecConfigurationBoxes(InTrackConfig.SampleEntryFormat, InTrackConfig.CodecConfiguration, TrackSpec.SampleEntryBoxes, LastError))
+	{
+		UE_LOGF(LogTmvMediaMp4Utils, Error, "FTmvMediaMp4Muxer::AddTrack failed: %ls", *LastError);
+		return -1;
+	}
 	TrackSpec.SubSampleFlags = InTrackConfig.SubSampleFlags;
 	TrackSpec.Name = InTrackConfig.TrackName;
 

@@ -2,6 +2,7 @@
 
 #include "ApvMediaTmvEncoder.h"
 
+#include "Apv/ApvDecoderConfiguration.h"
 #include "Apv/ApvEncoder.h"
 #include "Apv/ApvMipBufferUtils.h"
 #include "ImageCoreUtils.h"
@@ -262,6 +263,11 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	// All encoded frames are in a single access unit.
 	InAccessUnit.Write(BitStreamBuffer.GetData(), EncodeStat.write);
 	return ETmvMediaEncoderResult::Success;
+}
+
+bool FApvMediaTmvEncoder::GetCodecConfiguration(TConstArrayView64<uint8> InAccessUnit, FTmvMediaCodecConfiguration& OutConfiguration) const
+{
+	return UE::ApvMedia::MakeDecoderConfiguration(InAccessUnit, OutConfiguration);
 }
 
 void FApvMediaTmvEncoder::SetThreadBudget(int32 InNumThreads)

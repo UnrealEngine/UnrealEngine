@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
+#include "Encoder/TmvMediaCodecConfiguration.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
 #include "Misc/Timecode.h"
@@ -24,8 +25,14 @@ struct FTmvMediaMuxerTrackConfig : public FTmvMediaTrackInfo
 	 */
 	bool bIsAllKeyframes = true;
 
-	/** Optional compressor name string (video tracks only). */
+	/**
+	 * Optional compressor name string (video tracks only). When empty, a muxer writes the name its container's binding
+	 * for the codec requires, if any.
+	 */
 	FString CompressorName;
+
+	/** Codec configuration of the track, which the muxer frames as its container's binding for the codec requires. */
+	FTmvMediaCodecConfiguration CodecConfiguration;
 
 	/**
 	 * If set, enables subsample information for each sample.

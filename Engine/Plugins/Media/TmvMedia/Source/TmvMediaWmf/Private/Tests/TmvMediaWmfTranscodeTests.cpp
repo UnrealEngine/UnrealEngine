@@ -178,6 +178,20 @@ namespace UE::TmvMedia::Wmf::Tests
 		return InTracks.FindByPredicate([InType](const FTmvMediaDemuxerTrackInfo& Track) { return Track.TrackType == InType; });
 	}
 
+	/** Boxes of a sample entry (complete: size, type, payload) that have the given type. */
+	TArray<const TArray<uint8>*> FindBoxes(const TArray<TArray<uint8>>& InBoxes, uint32 InType)
+	{
+		TArray<const TArray<uint8>*> Found;
+		for (const TArray<uint8>& Box : InBoxes)
+		{
+			if (Box.Num() >= 8 && UE::TmvMedia::Utils::MakeFourCC(Box[4], Box[5], Box[6], Box[7]) == InType)
+			{
+				Found.Add(&Box);
+			}
+		}
+		return Found;
+	}
+
 	bool LoadPng(const FString& InPath, FImage& OutImage)
 	{
 		TArray64<uint8> Bytes;
@@ -607,6 +621,76 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 				using namespace UE::TmvMedia::Wmf::Tests;
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				AssertSameFrames(FPaths::Combine(Dir, TEXT("TickedFrames")), FPaths::Combine(Dir, TEXT("PumpedFrames")), NumFrames);
+			});
+	}
+
+	/**
+	 * Checks the video track of an APV container output: an 'apv1' sample entry with the 'apvC' box the APV ISOBMFF
+	 * binding requires (a FullBox, version 0, holding configuration version 1 and InNumEntries configuration entries),
+	 * and a 'colr' box.
+	 */
+	void AssertApvSampleEntry(const FString& InPath, uint8 InNumEntries)
+	{
+		using namespace UE::TmvMedia::Wmf::Tests;
+		using UE::TmvMedia::Utils::MakeFourCC;
+		const TArray<FTmvMediaDemuxerTrackInfo> Tracks = ReadTracks(InPath);
+		const FTmvMediaDemuxerTrackInfo* Video = FindTrack(Tracks, ETmvMediaTrackType::Video);
+		ASSERT_THAT(IsNotNull(Video));
+		if (!Video)
+		{
+			return;
+		}
+		ASSERT_THAT(AreEqual(MakeFourCC('a', 'p', 'v', '1'), Video->SampleEntryFormat));
+
+		const TArray<const TArray<uint8>*> Apvc = FindBoxes(Video->CodecSpecificBoxes, MakeFourCC('a', 'p', 'v', 'C'));
+		ASSERT_THAT(AreEqual(1, Apvc.Num()));
+		const TArray<uint8>& Box = *Apvc[0];
+		ASSERT_THAT(IsTrue(Box.Num() > 14));
+		ASSERT_THAT(IsTrue(Box[8] == 0 && Box[9] == 0 && Box[10] == 0 && Box[11] == 0));	// version, flags
+		ASSERT_THAT(AreEqual(static_cast<uint8>(1), Box[12]));	// configurationVersion
+		ASSERT_THAT(AreEqual(InNumEntries, Box[13]));	// number_of_configuration_entry
+
+		ASSERT_THAT(AreEqual(1, FindBoxes(Video->CodecSpecificBoxes, MakeFourCC('c', 'o', 'l', 'r')).Num()));
+	}
+
+	/** The APV container outputs carry the decoder configuration of their sample entry: a TMV with mips and an APV MP4. */
+	TEST_METHOD(ApvContainerOutputsCarryTheirDecoderConfiguration)
+	{
+		using namespace UE::TmvMedia::Wmf::Tests;
+		MakeSourceMp4(TEXT("ApvConfig"));
+		const TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> Apv = ITmvMediaModule::GetOrLoad().FindEncoderFactory(TEXT("OpenApv"));
+		ASSERT_THAT(IsTrue(Apv.IsValid()));
+		auto MakeApvItem = [this, Apv](const FString& InOutputDir, const TCHAR* InMuxerName, bool bInEnableMips)
+		{
+			FTmvMediaTranscodeListItem Item = MakeItem(SourceMp4, InOutputDir, true);
+			Item.Settings.Muxer.Name = InMuxerName;
+			Item.Settings.bEnableMipMapping = bInEnableMips;
+			Apv->GetEncoderOptions(Item.EncoderOptions);
+			return Item;
+		};
+		const FString TmvDir = FPaths::Combine(Dir, TEXT("Tmv"));
+		const FString Mp4Dir = FPaths::Combine(Dir, TEXT("ApvMp4"));
+		TestCommandBuilder
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeApvItem, TmvDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				*bFinished = false;
+				Job = Enqueue(MakeApvItem(TmvDir, TEXT("Tmv"), true), bFinished);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeApvItem, TmvDir, Mp4Dir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				AssertApvSampleEntry(FPaths::Combine(TmvDir, TEXT("Out.tmv")), 2);	// primary frames, mips
+				*bFinished = false;
+				Job = Enqueue(MakeApvItem(Mp4Dir, TEXT("ApvMp4"), false), bFinished);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, Mp4Dir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				AssertApvSampleEntry(FPaths::Combine(Mp4Dir, TEXT("Out.mp4")), 1);	// primary frames
 			});
 	}
 
