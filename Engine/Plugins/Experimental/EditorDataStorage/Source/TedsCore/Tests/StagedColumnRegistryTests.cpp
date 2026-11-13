@@ -37,6 +37,25 @@ namespace UE::Editor::DataStorage::Tests
 		Registry.Stage(Scratch, Row, Ops);
 	}
 
+	static void StageZeroed(
+		Queries::FStagedColumnRegistry& Registry, FScratchBuffer& Scratch, RowHandle Row, TConstArrayView<const UScriptStruct*> Columns)
+	{
+		Queries::FColumnOperationState Ops;
+		Ops.ZeroInitColumns.Append(Columns.GetData(), Columns.Num());
+		Ops.OperationFlags = Queries::EColumnOperationFlags::HasZeroInit;
+		Registry.Stage(Scratch, Row, Ops);
+	}
+
+	static void StageAddAndRemove(Queries::FStagedColumnRegistry& Registry, FScratchBuffer& Scratch, RowHandle Row,
+		const UScriptStruct* Column, const UScriptStruct* RemovedColumn)
+	{
+		Queries::FColumnOperationState Ops;
+		Ops.ZeroInitColumns.Add(Column);
+		Ops.RemoveColumns.Add(RemovedColumn);
+		Ops.OperationFlags = Queries::EColumnOperationFlags::HasZeroInit | Queries::EColumnOperationFlags::HasRemoves;
+		Registry.Stage(Scratch, Row, Ops);
+	}
+
 	static void StageRemove(Queries::FStagedColumnRegistry& Registry, FScratchBuffer& Scratch, RowHandle Row, const UScriptStruct* Column)
 	{
 		Queries::FColumnOperationState Ops;
@@ -59,6 +78,26 @@ namespace UE::Editor::DataStorage::Tests
 				}
 			});
 		Ops.OperationFlags = Queries::EColumnOperationFlags::HasData;
+		Queries::SecureDataColumnsToScratch(Scratch, Ops.DataColumns);
+		Registry.Stage(Scratch, Row, Ops);
+	}
+
+	static void StageZeroedAndInt(
+		Queries::FStagedColumnRegistry& Registry, FScratchBuffer& Scratch, RowHandle Row, const UScriptStruct* Column, int32 Value)
+	{
+		FTestColumnInt IntColumn{ .TestInt = Value };
+		Queries::FColumnOperationState Ops;
+		Ops.DataColumns.Add(FColumnCreationInfo
+			{
+				.ColumnType = FTestColumnInt::StaticStruct(),
+				.ColumnData = &IntColumn,
+				.CopyConstructor = [](const UScriptStruct&, void* Destination, void* Source)
+				{
+					new(Destination) FTestColumnInt(*static_cast<const FTestColumnInt*>(Source));
+				}
+			});
+		Ops.ZeroInitColumns.Add(Column);
+		Ops.OperationFlags = Queries::EColumnOperationFlags::HasData | Queries::EColumnOperationFlags::HasZeroInit;
 		Queries::SecureDataColumnsToScratch(Scratch, Ops.DataColumns);
 		Registry.Stage(Scratch, Row, Ops);
 	}
@@ -259,6 +298,138 @@ namespace UE::Editor::DataStorage::Tests
 			// More records than one block holds, so the two values land in different blocks.
 			TestLastValueWins(300, 1, TEXT("radix sort"));
 			TestLastValueWins(300, 1000, TEXT("stable sort"));
+		});
+
+		It("shares the bits of a column set that repeats after a different one", [this]()
+		{
+			FScratchBuffer Scratch;
+			Queries::FStagedColumnRegistry Registry;
+			const RowHandle First = CreateRow();
+			const RowHandle Middle = CreateRow();
+			const RowHandle Last = CreateRow();
+
+			// Records are visited newest first and the middle record breaks the run, so the first record has to find the last one's set
+			// through the lookup.
+			StageTag(Registry, Scratch, First, FTestTagColumnC::StaticStruct());
+			StageTag(Registry, Scratch, Middle, FTestTagColumnD::StaticStruct());
+			StageTag(Registry, Scratch, Last, FTestTagColumnC::StaticStruct());
+			Flush(Registry, Scratch);
+
+			TestTrue(TEXT("The first row should have the repeated tag"), TedsInterface->HasColumns<FTestTagColumnC>(First));
+			TestFalse(TEXT("The first row should not have the middle tag"), TedsInterface->HasColumns<FTestTagColumnD>(First));
+			TestTrue(TEXT("The middle row should have its own tag"), TedsInterface->HasColumns<FTestTagColumnD>(Middle));
+			TestFalse(TEXT("The middle row should not have the repeated tag"), TedsInterface->HasColumns<FTestTagColumnC>(Middle));
+			TestTrue(TEXT("The last row should have the repeated tag"), TedsInterface->HasColumns<FTestTagColumnC>(Last));
+			TestFalse(TEXT("The last row should not have the middle tag"), TedsInterface->HasColumns<FTestTagColumnD>(Last));
+		});
+
+		It("keeps records that differ only in their removed columns apart", [this]()
+		{
+			FScratchBuffer Scratch;
+			Queries::FStagedColumnRegistry Registry;
+			const RowHandle Rows[] = { CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow() };
+			// Every row starts with FTestTagColumnA. Records are visited newest first, so both the run of equal columns and the
+			// lookup see removed columns that match and removed columns that don't.
+			const bool bRemoves[] = { false, true, false, true, true };
+			constexpr int32 NumRows = UE_ARRAY_COUNT(Rows);
+			for (int32 Index = 0; Index < NumRows; ++Index)
+			{
+				if (bRemoves[Index])
+				{
+					StageAddAndRemove(Registry, Scratch, Rows[Index], FTestTagColumnC::StaticStruct(), FTestTagColumnA::StaticStruct());
+				}
+				else
+				{
+					StageTag(Registry, Scratch, Rows[Index], FTestTagColumnC::StaticStruct());
+				}
+			}
+			Flush(Registry, Scratch);
+
+			for (int32 Index = 0; Index < NumRows; ++Index)
+			{
+				TestTrue(FString::Printf(TEXT("Row %d should have the added tag"), Index),
+					TedsInterface->HasColumns<FTestTagColumnC>(Rows[Index]));
+				TestEqual(FString::Printf(TEXT("Row %d should %s its starting tag"), Index, bRemoves[Index] ? TEXT("lose") : TEXT("keep")),
+					TedsInterface->HasColumns<FTestTagColumnA>(Rows[Index]), !bRemoves[Index]);
+			}
+		});
+
+		It("keeps records that differ only in their data columns apart", [this]()
+		{
+			FScratchBuffer Scratch;
+			Queries::FStagedColumnRegistry Registry;
+			const RowHandle First = CreateRow();
+			const RowHandle Middle = CreateRow();
+			const RowHandle Last = CreateRow();
+
+			// Records are visited newest first, so the middle record is compared with the last one's run and the first record
+			// has to find the last one's set through the lookup, both differing only in the data column.
+			StageTag(Registry, Scratch, First, FTestTagColumnC::StaticStruct());
+			StageZeroedAndInt(Registry, Scratch, Middle, FTestTagColumnC::StaticStruct(), 42);
+			StageTag(Registry, Scratch, Last, FTestTagColumnC::StaticStruct());
+			Flush(Registry, Scratch);
+
+			TestTrue(TEXT("The first row should have the tag"), TedsInterface->HasColumns<FTestTagColumnC>(First));
+			TestFalse(TEXT("The first row should not have the data column"), TedsInterface->HasColumns<FTestColumnInt>(First));
+			TestTrue(TEXT("The middle row should have the tag"), TedsInterface->HasColumns<FTestTagColumnC>(Middle));
+			const FTestColumnInt* Column = TedsInterface->GetColumn<FTestColumnInt>(Middle);
+			if (TestNotNull(TEXT("The middle row should have the data column"), Column))
+			{
+				TestEqual(TEXT("The middle row should have the staged value"), Column->TestInt, 42);
+			}
+			TestTrue(TEXT("The last row should have the tag"), TedsInterface->HasColumns<FTestTagColumnC>(Last));
+			TestFalse(TEXT("The last row should not have the data column"), TedsInterface->HasColumns<FTestColumnInt>(Last));
+		});
+
+		It("applies many distinct column sets, each staged twice", [this]()
+		{
+			FScratchBuffer Scratch;
+			Queries::FStagedColumnRegistry Registry;
+			const UScriptStruct* const Columns[] =
+			{
+				FTestColumnB::StaticStruct(),
+				FTestColumnC::StaticStruct(),
+				FTestColumnD::StaticStruct(),
+				FTestColumnE::StaticStruct(),
+				FTestColumnF::StaticStruct()
+			};
+			constexpr int32 NumColumns = UE_ARRAY_COUNT(Columns);
+			// Every non-empty subset of the columns is a distinct set, more than the column sets keep inline.
+			constexpr int32 NumSets = (1 << NumColumns) - 1;
+
+			// Each set is staged twice and never twice in a row, so one of its records finds it through the lookup after the column
+			// sets have grown past their inline size.
+			TArray<TPair<RowHandle, int32>> StagedRows;
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				for (int32 Mask = 1; Mask <= NumSets; ++Mask)
+				{
+					TArray<const UScriptStruct*, TInlineAllocator<NumColumns>> Set;
+					for (int32 ColumnIndex = 0; ColumnIndex < NumColumns; ++ColumnIndex)
+					{
+						if (Mask & (1 << ColumnIndex))
+						{
+							Set.Add(Columns[ColumnIndex]);
+						}
+					}
+					const RowHandle Row = CreateRow();
+					StageZeroed(Registry, Scratch, Row, Set);
+					StagedRows.Emplace(Row, Mask);
+				}
+			}
+			Flush(Registry, Scratch);
+
+			for (const TPair<RowHandle, int32>& Staged : StagedRows)
+			{
+				for (int32 ColumnIndex = 0; ColumnIndex < NumColumns; ++ColumnIndex)
+				{
+					const bool bExpected = (Staged.Value & (1 << ColumnIndex)) != 0;
+					const bool bHasColumn =
+						TedsInterface->HasColumns(Staged.Key, TConstArrayView<const UScriptStruct*>(&Columns[ColumnIndex], 1));
+					TestEqual(FString::Printf(TEXT("Set %d should %s %s"), Staged.Value, bExpected ? TEXT("have") : TEXT("not have"),
+						*Columns[ColumnIndex]->GetName()), bHasColumn, bExpected);
+				}
+			}
 		});
 	}
 } // namespace UE::Editor::DataStorage::Tests

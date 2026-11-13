@@ -86,6 +86,8 @@ namespace UE::Editor::DataStorage::Queries
 			TConstArrayView<const UScriptStruct*> RemoveColumns;
 			RowHandle SingleRow;
 			EColumnOperationFlags OperationFlags;
+			/** Index of the record's element bits during a flush. Set by CollectEntries, so Stage leaves it unset. */
+			int32 BitsIndex;
 		};
 
 		static constexpr uint32 RecordBlockSize = 16 * 1024;

@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "Algo/Compare.h"
 #include "Algo/NoneOf.h"
 #include "Algo/StableSort.h"
 #include "Async/ParallelFor.h"
@@ -34,22 +35,80 @@ TRACE_DECLARE_INT_COUNTER(COUNTER_StagedColumnRegistry_FlushAllEntries, TEXT("Te
 
 namespace UE::Editor::DataStorage::Queries
 {
-	struct FCompositionKey
+	namespace Private
 	{
-		const FMassElementBitSet* ElementsToAdd = nullptr;
-		const FMassElementBitSet* ElementsToRemove = nullptr;
-		uint32 PrecalculatedHash = 0;
-
-		bool operator==(const FCompositionKey& Other) const
+		struct FCompositionKey
 		{
-			return *ElementsToAdd == *Other.ElementsToAdd && *ElementsToRemove == *Other.ElementsToRemove;
-		}
+			const FMassElementBitSet* ElementsToAdd = nullptr;
+			const FMassElementBitSet* ElementsToRemove = nullptr;
+			uint32 PrecalculatedHash = 0;
 
-		friend uint32 GetTypeHash(const FCompositionKey& Key)
+			bool operator==(const FCompositionKey& Other) const
+			{
+				return *ElementsToAdd == *Other.ElementsToAdd && *ElementsToRemove == *Other.ElementsToRemove;
+			}
+
+			friend uint32 GetTypeHash(const FCompositionKey& Key)
+			{
+				return Key.PrecalculatedHash;
+			}
+		};
+
+		/** The column lists of a staged record. Records with equal lists share one FStagedColumnSet during a flush. */
+		struct FStagedColumnLists
 		{
-			return Key.PrecalculatedHash;
-		}
-	};
+			TConstArrayView<FColumnCreationInfo> DataColumns;
+			TConstArrayView<const UScriptStruct*> ZeroInitColumns;
+			TConstArrayView<const UScriptStruct*> RemoveColumns;
+		};
+
+		/** The element bits for one set of staged columns, converted once per flush for every record staging those columns. */
+		struct FStagedColumnSet
+		{
+			/** The lists of the first record staging these columns. */
+			FStagedColumnLists Columns;
+			FMassElementBitSet ElementsToAdd;
+			FMassElementBitSet ElementsToRemove;
+		};
+
+		struct FStagedColumnSetKeyFuncs : BaseKeyFuncs<FStagedColumnSet, FStagedColumnLists>
+		{
+			static const FStagedColumnLists& GetSetKey(const FStagedColumnSet& Set)
+			{
+				return Set.Columns;
+			}
+
+			static bool Matches(const FStagedColumnLists& Columns, const FStagedColumnLists& Other)
+			{
+				return Algo::CompareBy(Columns.DataColumns, Other.DataColumns, &FColumnCreationInfo::ColumnType)
+					&& Algo::Compare(Columns.ZeroInitColumns, Other.ZeroInitColumns)
+					&& Algo::Compare(Columns.RemoveColumns, Other.RemoveColumns);
+			}
+
+			static uint32 GetKeyHash(const FStagedColumnLists& Columns)
+			{
+				// The list sizes keep the same type in different lists, such as an add and a remove, from hashing the same.
+				uint32 Hash = HashCombineFast(GetTypeHash(Columns.DataColumns.Num()), GetTypeHash(Columns.ZeroInitColumns.Num()));
+				Hash = HashCombineFast(Hash, GetTypeHash(Columns.RemoveColumns.Num()));
+				for (const FColumnCreationInfo& Column : Columns.DataColumns)
+				{
+					Hash = HashCombineFast(Hash, GetTypeHash(Column.ColumnType));
+				}
+				for (const UScriptStruct* Column : Columns.ZeroInitColumns)
+				{
+					Hash = HashCombineFast(Hash, GetTypeHash(Column));
+				}
+				for (const UScriptStruct* Column : Columns.RemoveColumns)
+				{
+					Hash = HashCombineFast(Hash, GetTypeHash(Column));
+				}
+				return Hash;
+			}
+		};
+
+		/** Nothing is removed during a flush, so a set's id stays valid as sets are added and serves as a record's BitsIndex. */
+		using FStagedColumnSets = TSet<FStagedColumnSet, FStagedColumnSetKeyFuncs, TInlineSetAllocator<16>>;
+	} // namespace Private
 
 	FStagedColumnRegistry::FStagedColumnRegistry()
 		: TlsSlot(FPlatformTLS::AllocTlsSlot())
@@ -199,7 +258,7 @@ namespace UE::Editor::DataStorage::Queries
 
 		// Group entries by composition change signature so each table transition fires once per group.
 		// FCompositionKey holds pointers into Entries (stable during flush) to avoid copying bitsets on lookup.
-		using GroupMapTable = TMap<FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>;
+		using GroupMapTable = TMap<Private::FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>;
 		GroupMapTable GroupMap;
 
 		{
@@ -212,7 +271,7 @@ namespace UE::Editor::DataStorage::Queries
 					if (EntityManager.IsEntityActive(Entry.Entity))
 					{
 						uint32 ElementsHash = HashCombineFast(GetTypeHash(Entry.ElementsToAdd), GetTypeHash(Entry.ElementsToRemove));
-						GroupMap.FindOrAdd(FCompositionKey
+						GroupMap.FindOrAdd(Private::FCompositionKey
 							{
 								&Entry.ElementsToAdd,
 								&Entry.ElementsToRemove,
@@ -226,7 +285,7 @@ namespace UE::Editor::DataStorage::Queries
 				});
 			for (GroupMapTable& ThreadLocalGroup : ThreadLocalGroupMaps)
 			{
-				for (TPair<FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& Pair : ThreadLocalGroup)
+				for (TPair<Private::FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& Pair : ThreadLocalGroup)
 				{
 					GroupMap.FindOrAdd(Pair.Key).Append(MoveTemp(Pair.Value));
 				}
@@ -249,12 +308,12 @@ namespace UE::Editor::DataStorage::Queries
 
 		TArray<FMassEntityHandle, TInlineAllocator<32>> EntityHandles;
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
-		for (TPair<FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& GroupPair : GroupMap)
+		for (TPair<Private::FCompositionKey, TArray<FStagedColumnEntry*, TInlineAllocator<32>>>& GroupPair : GroupMap)
 		{
 			EntityHandles.Reset();
 			EntityCollections.Reset();
 
-			const FCompositionKey& Key = GroupPair.Key;
+			const Private::FCompositionKey& Key = GroupPair.Key;
 			TArray<FStagedColumnEntry*, TInlineAllocator<32>>& GroupEntries = GroupPair.Value;
 
 			EntityHandles.Reserve(GroupEntries.Num());
@@ -321,8 +380,8 @@ namespace UE::Editor::DataStorage::Queries
 	FStagedColumnRegistry::FStagedRecord& FStagedColumnRegistry::AddRecord(FScratchBuffer& Scratch)
 	{
 #if DO_CHECK
-		checkf(IsInGameThread() || !bIsCollecting.load(std::memory_order_relaxed),
-			TEXT("Columns were staged from a worker thread while FStagedColumnRegistry was collecting staged records."));
+		checkf(!bIsCollecting.load(std::memory_order_relaxed),
+			TEXT("Columns were staged while FStagedColumnRegistry was collecting staged records."));
 #endif
 
 		FThreadStandIn& StandIn = GetThreadStandIn();
@@ -345,6 +404,9 @@ namespace UE::Editor::DataStorage::Queries
 		// The row records and the sort buffer come from the scratch buffer, so a loading spike doesn't stay allocated after the
 		// scratch buffer recycles.
 		TArrayView<FRowRecord> RowRecords;
+		// Converting a column type to its bit registers the type the first time, which isn't safe while the merge below runs in
+		// parallel. So every distinct set of staged columns is converted here once and the merge only combines the results.
+		Private::FStagedColumnSets ColumnSets;
 		{
 			UE::TUniqueLock Lock(StandInsLock);
 
@@ -361,20 +423,46 @@ namespace UE::Editor::DataStorage::Queries
 				}
 			}
 
-			// Next is pairing every staged row with the record it came from, after which each thread's blocks are handed back.
-			// Each thread's records are paired newest first, so the sort below keeps them in that order within a row.
+			// Next is pairing every staged row with the record it came from and giving each record its column set, after which each
+			// thread's blocks are handed back. Each thread's records are paired newest first, so the sort below keeps them in that order
+			// within a row.
 			if (NumRowRecords > 0)
 			{
 				RowRecords = Scratch.AllocateUninitializedArray<FRowRecord>(NumRowRecords);
 			}
 			FRowRecord* NextRowRecord = RowRecords.GetData();
+			Private::FStagedColumnLists PreviousColumns;
+			int32 PreviousBitsIndex = INDEX_NONE;
 			for (TUniquePtr<FThreadStandIn>& StandIn : StandIns)
 			{
-				for (const FRecordBlock* Block = StandIn->NewestBlock; Block; Block = Block->Previous)
+				for (FRecordBlock* Block = StandIn->NewestBlock; Block; Block = Block->Previous)
 				{
 					for (int32 RecordIndex = Block->Num - 1; RecordIndex >= 0; --RecordIndex)
 					{
-						const FStagedRecord& Record = Block->Records[RecordIndex];
+						FStagedRecord& Record = Block->Records[RecordIndex];
+						const Private::FStagedColumnLists Columns
+						{
+							.DataColumns = Record.DataColumns,
+							.ZeroInitColumns = Record.ZeroInitColumns,
+							.RemoveColumns = Record.RemoveColumns
+						};
+						// A scope that stages per row leaves a run of records with the same columns, which skips the lookup.
+						if (PreviousBitsIndex == INDEX_NONE || !Private::FStagedColumnSetKeyFuncs::Matches(Columns, PreviousColumns))
+						{
+							const uint32 Hash = Private::FStagedColumnSetKeyFuncs::GetKeyHash(Columns);
+							FSetElementId SetId = ColumnSets.FindIdByHash(Hash, Columns);
+							if (!SetId.IsValidId())
+							{
+								Private::FStagedColumnSet NewSet{ .Columns = Columns };
+								ColumnsToBitSets(NewSet.ElementsToAdd, Columns.DataColumns);
+								ColumnsToBitSets(NewSet.ElementsToAdd, Columns.ZeroInitColumns);
+								ColumnsToBitSets(NewSet.ElementsToRemove, Columns.RemoveColumns);
+								SetId = ColumnSets.AddByHash(Hash, MoveTemp(NewSet));
+							}
+							PreviousColumns = Columns;
+							PreviousBitsIndex = SetId.AsInteger();
+						}
+						Record.BitsIndex = PreviousBitsIndex;
 						for (RowHandle Row : Record.Rows)
 						{
 							*NextRowRecord = FRowRecord{ .Row = Row, .Record = &Record };
@@ -440,7 +528,7 @@ namespace UE::Editor::DataStorage::Queries
 			// Additions and removals accumulate as bits, and a data column staged more than once for the row keeps the first
 			// value found. That is the last value staged by one of the threads, with no defined order between threads.
 			ParallelFor(TEXT("FStagedColumnRegistry::FlushAll: Merge staged records"), NumEntries, 64,
-				[this, RowRecords](int32 EntryIndex)
+				[this, RowRecords, &ColumnSets](int32 EntryIndex)
 				{
 					FStagedColumnEntry& Entry = Entries[EntryIndex];
 					const int32 RunStart = RunStarts[EntryIndex];
@@ -449,9 +537,9 @@ namespace UE::Editor::DataStorage::Queries
 					for (const FRowRecord& RowRecord : Run)
 					{
 						const FStagedRecord& Record = *RowRecord.Record;
-						ColumnsToBitSets(Entry.ElementsToAdd, Record.DataColumns);
-						ColumnsToBitSets(Entry.ElementsToAdd, Record.ZeroInitColumns);
-						ColumnsToBitSets(Entry.ElementsToRemove, Record.RemoveColumns);
+						const Private::FStagedColumnSet& Set = ColumnSets[FSetElementId::FromInteger(Record.BitsIndex)];
+						Entry.ElementsToAdd += Set.ElementsToAdd;
+						Entry.ElementsToRemove += Set.ElementsToRemove;
 						Entry.OperationFlags |= Record.OperationFlags;
 						for (const FColumnCreationInfo& Incoming : Record.DataColumns)
 						{
