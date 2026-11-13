@@ -85,6 +85,9 @@ stays in the engine for testing:
 - It needs `subgroups`, `clip-distances`, `texture-formats-tier2` and `rg11b10ufloat-renderable`, at least 16 storage
   buffers and 8 storage textures per shader stage. On a device without them the engine logs
   `-WebGPUSM5: the device lacks ...` and runs a Preview 1 tier. Medium is the only quality level tried on it.
+- It never runs in a Linux browser (Android and ChromeOS are not Linux here): Chrome on Linux (NVIDIA L4, Vulkan) spent
+  about 1.3 ms of its GPU process on each indirect compute dispatch, which halved the tier's frame rate. The page picks a
+  Preview 1 tier there, and the engine logs `-WebGPUSM5: the desktop tier does not run in a Linux browser`.
 
 ## 2. Prerequisites
 
@@ -712,7 +715,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | Stuck at a loader error after uploading a new build | The host cached an old `index.html` or page script. Send `Cache-Control: no-cache` on every URL. |
 | Pauses or a hang early in start-up | Chrome's Worker limit. Keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1.25` in **Page Args**. |
 | Never gets the deferred tier | Check that the project does not set `bTargetMobileDeferredTier=False` (`wasm-tiers.json` must list the deferred tier), and that the device is desktop-class. Try `?tier=deferred` and look for the engine's tier lines in the console. |
-| Never gets the desktop tier | Expected: it is experimental and runs only with `?tier=desktop` on a stage cooked with `bTargetDesktopTier=True` (`wasm-tiers.json` lists `SM5`) and a GPU with the features in section 1. Look for the `-WebGPUSM5:` lines in the console. |
+| Never gets the desktop tier | Expected: it is experimental and runs only with `?tier=desktop` on a stage cooked with `bTargetDesktopTier=True` (`wasm-tiers.json` lists `SM5`) and a GPU with the features in section 1, outside a Linux browser. Look for the `-WebGPUSM5:` lines in the console. |
 | An old build keeps loading after a restage | Load with `?sw=0` or clear site data (section 5). Make sure the stage was packaged (`-package`). |
 | `SW CACHE_PUT_FAILED` / `SW STORE_BROKEN` in the console | The browser's storage quota for the site is full. The game still loads from the network. Free space or allow persistent storage. |
 | Elements missing or flickering the first time they appear | Pipelines compiling on first use. Add a prewarm list (section 8). |

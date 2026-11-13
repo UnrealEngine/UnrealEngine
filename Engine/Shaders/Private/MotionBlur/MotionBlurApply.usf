@@ -274,16 +274,6 @@ void MainCS(
 	float4 Debug = 0;
 	mb_half4 DebugOverlay = mb_half(1.0).xxxx;
 	
-#if COMPILER_WGSL
-	// Web: the pass may be dispatched directly with one group per filter tile (PostProcessMotionBlur.cpp). Groups past this
-	// classification's tile count return before any work; the test is uniform across the workgroup (group id and a
-	// read-only buffer), so it may precede the barriers below.
-	if (GroupId >= TileListsSizeBuffer[DIM_TILE_CLASSIFICATION])
-	{
-		return;
-	}
-#endif
-
 	uint PackedGroupOffset = TileListsBuffer[GroupId + TileListOffset];
 	uint2 GroupOffset = uint2(PackedGroupOffset, PackedGroupOffset >> 16) & 0xFFFF;
 	

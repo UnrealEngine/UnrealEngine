@@ -11,7 +11,6 @@
 #include "LumenSceneLighting.h"
 #include "ShaderPrintParameters.h"
 #include "SceneViewState.h"
-#include "LumenWebDirectDispatch.h"
 
 int32 GRadianceCacheUpdate = 1;
 FAutoConsoleVariableRef CVarRadianceCacheUpdate(
@@ -380,7 +379,6 @@ class FClearProbeIndirectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAllocator)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, AllocatedProbeDataBuffer)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FClearValidOnly : SHADER_PERMUTATION_BOOL("CLEAR_VALID_ONLY");
@@ -427,7 +425,6 @@ class FUpdateCacheForUsedProbesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, FrameNumber)
 		SHADER_PARAMETER(uint32, MaxNumProbes)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FAdaptiveProbes : SHADER_PERMUTATION_BOOL("ADAPTIVE_PROBES");
@@ -571,7 +568,6 @@ class FAllocateProbeTracesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, MaxProbesToTrace)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FAdaptiveProbes : SHADER_PERMUTATION_BOOL("ADAPTIVE_PROBES");
@@ -738,7 +734,6 @@ class FComputeProbeWorldOffsetsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FOffsetUsingGBuffer : SHADER_PERMUTATION_BOOL("OFFSET_USING_GBUFFER");
@@ -851,7 +846,6 @@ class FGenerateUniformProbeTraceTilesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FUseRWProbeTraceData : SHADER_PERMUTATION_BOOL("USE_RW_PROBE_TRACE_DATA");
@@ -1014,7 +1008,6 @@ class FRadianceCacheTraceFromProbesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheUpdateParameters, RadianceCacheUpdateParameters)
 		RDG_BUFFER_ACCESS(TraceProbesIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTraceGlobalSDF : SHADER_PERMUTATION_BOOL("TRACE_GLOBAL_SDF");
@@ -1083,7 +1076,6 @@ class FFilterProbeRadianceWithGatherCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheUpdateParameters, RadianceCacheUpdateParameters)
 		RDG_BUFFER_ACCESS(FilterProbesIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER(float, SpatialFilterMaxRadianceHitAngle)
 		SHADER_PARAMETER(float, NewDataTemporalWeight)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
@@ -1135,7 +1127,6 @@ class FCalculateProbeIrradianceCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(uint32, bUseTempProbeAtlas)
 		RDG_BUFFER_ACCESS(CalculateProbeIrradianceIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -1175,7 +1166,6 @@ class FPrepareProbeOcclusionCS : public FGlobalShader
 		SHADER_PARAMETER(float, NewDataTemporalWeight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCacheParameters)
 		RDG_BUFFER_ACCESS(PrepareProbeOcclusionIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FProbeOcclusionHWRT : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION_HWRT");
@@ -1222,7 +1212,6 @@ class FFixupBordersAndGenerateMipsCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, bUseTempProbeAtlas)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		RDG_BUFFER_ACCESS(FixupProbeBordersIndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -1459,16 +1448,14 @@ void ClearRadianceProbeIndirectionTexture(
 
 	if (bClearValidOnly)
 	{
-		// DispatchAllocatedProbesIndirectArgs: DivideAndRoundUp64(min(ProbeAllocator, MaxNumProbes)) groups
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("ClearProbeIndirectionCS ValidOnly"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			IndirectArgs,
-			/*IndirectArgsOffset*/ 0,
-			FIntVector(FMath::DivideAndRoundUp(MaxNumProbes, 64), 1, 1));
+			/*IndirectArgsOffset*/ 0);
 	}
 	else
 	{
@@ -2075,15 +2062,14 @@ void UpdateRadianceCaches(
 					PermutationVector.Set<FUpdateCacheForUsedProbesCS::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 					auto ComputeShader = View.ShaderMap->GetShader<FUpdateCacheForUsedProbesCS>(PermutationVector);
 
-					LumenWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("UpdateCacheForUsedProbes"),
 						ComputePassFlags,
 						ComputeShader,
 						PassParameters,
 						PassParameters->IndirectArgs,
-						/*IndirectArgsOffset*/ 0,
-						FIntVector(FMath::DivideAndRoundUp(MaxNumProbes, 64), 1, 1));
+						/*IndirectArgsOffset*/ 0);
 				}
 			}
 		}
@@ -2300,15 +2286,14 @@ void UpdateRadianceCaches(
 				PermutationVector.Set<FAllocateProbeTracesCS::FAdaptiveProbes>(Setup.bAdaptiveProbes);
 				auto ComputeShader = View.ShaderMap->GetShader<FAllocateProbeTracesCS>(PermutationVector);
 
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("AllocateProbeTraces"),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					PassParameters->IndirectArgs,
-					/*IndirectArgsOffset*/ 0,
-					FIntVector(FMath::DivideAndRoundUp(MaxNumProbes, 64), 1, 1));
+					/*IndirectArgsOffset*/ 0);
 			}
 		}
 
@@ -2410,16 +2395,14 @@ void UpdateRadianceCaches(
 				PermutationVector.Set<FComputeProbeWorldOffsetsCS::FOffsetUsingGBuffer>(bOffsetUsingGBuffer);
 				auto ComputeShader = View.ShaderMap->GetShader<FComputeProbeWorldOffsetsCS>(PermutationVector);
 
-				// GenerateProbeTraceTilesIndirectArgs[0]: (1, 1, NumProbesToTrace <= MaxProbesToTrace)
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ComputeProbeWorldOffsets"),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					PassParameters->IndirectArgs,
-					0,
-					FIntVector(1, 1, Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y));
+					0);
 
 				RadianceCacheParameters.ProbeWorldOffset = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeWorldOffset[RadianceCacheIndex], RadianceCacheState.ProbeWorldOffsetFormat));
 			}
@@ -2544,16 +2527,14 @@ void UpdateRadianceCaches(
 
 				auto ComputeShader = View.ShaderMap->GetShader<FGenerateUniformProbeTraceTilesCS>(PermutationVector);
 
-				// GenerateProbeTraceTilesIndirectArgs[1]: (DivideAndRoundUp(NumProbesToTrace, group size), 1, 1)
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("GenerateUniformProbeTraceTiles"),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					PassParameters->IndirectArgs,
-					1 * sizeof(FRHIDispatchIndirectParameters),
-					FIntVector(FMath::DivideAndRoundUp<int32>(Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y, FGenerateUniformProbeTraceTilesCS::GetGroupSize()), 1, 1));
+					1 * sizeof(FRHIDispatchIndirectParameters));
 			}
 			else
 			{
@@ -2736,17 +2717,14 @@ void UpdateRadianceCaches(
 
 				auto ComputeShader = View.ShaderMap->GetShader<FRadianceCacheTraceFromProbesCS>(PermutationVector);
 
-				// TraceProbesIndirectArgs: (TRACE_TILE_GROUP_STRIDE 128, DivideAndRoundUp(NumProbeTraceTiles, 128), 1); at most one tile
-				// per element of ProbeTraceTileData
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("TraceFromProbes Res=%ux%u SkyVisibility:%d", RadianceCacheInputs.RadianceProbeResolution, RadianceCacheInputs.RadianceProbeResolution, Inputs.Configuration.bSkyVisibility),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					PassParameters->TraceProbesIndirectArgs,
-					0,
-					FIntVector(128, FMath::DivideAndRoundUp<int32>(ProbeTraceTileData[RadianceCacheIndex]->Desc.NumElements, 128), 1));
+					0);
 			}
 		}
 		
@@ -2797,17 +2775,14 @@ void UpdateRadianceCaches(
 				PermutationVector.Set<FFilterProbeRadianceWithGatherCS::FSpatialFilter>(bFilterProbes);
 				auto ComputeShader = View.ShaderMap->GetShader<FFilterProbeRadianceWithGatherCS>(PermutationVector);
 
-				// FilterProbesIndirectArgs: (DivideAndRoundUp(RadianceProbeResolution, group size) x 2, NumProbesToTrace)
-				const int32 FilterGroups = FMath::DivideAndRoundUp<int32>(RadianceCacheInputs.RadianceProbeResolution, FFilterProbeRadianceWithGatherCS::GetGroupSize());
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("FilterProbeRadiance Res=%ux%u", RadianceCacheInputs.RadianceProbeResolution, RadianceCacheInputs.RadianceProbeResolution),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					PassParameters->FilterProbesIndirectArgs,
-					0,
-					FIntVector(FilterGroups, FilterGroups, Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y));
+					0);
 			}
 		}
 
@@ -2843,16 +2818,14 @@ void UpdateRadianceCaches(
 
 					auto ComputeShader = View.ShaderMap->GetShader<FCalculateProbeIrradianceCS>();
 
-					// GenerateProbeTraceTilesIndirectArgs[0]: (1, 1, NumProbesToTrace <= MaxProbesToTrace)
-					LumenWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("CalculateProbeIrradiance Res=%ux%u", RadianceCacheInputs.IrradianceProbeResolution, RadianceCacheInputs.IrradianceProbeResolution),
 						ComputePassFlags,
 						ComputeShader,
 						PassParameters,
 						GenerateProbeTraceTilesIndirectArgs[RadianceCacheIndex],
-						0,
-						FIntVector(1, 1, Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y));
+						0);
 				}
 
 				RadianceCacheParameters.RadianceCacheFinalIrradianceAtlas = Setup.FinalIrradianceAtlas;
@@ -2874,16 +2847,14 @@ void UpdateRadianceCaches(
 					PermutationVector.Set<FPrepareProbeOcclusionCS::FProbeOcclusionHWRT>(bHWRT);
 					auto ComputeShader = View.ShaderMap->GetShader<FPrepareProbeOcclusionCS>(PermutationVector);
 
-					// PrepareProbeOcclusionIndirectArgs: (1, 1, NumProbesToTrace <= MaxProbesToTrace)
-					LumenWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("PrepareProbeOcclusion Res=%ux%u", RadianceCacheInputs.OcclusionProbeResolution, RadianceCacheInputs.OcclusionProbeResolution),
 						ComputePassFlags,
 						ComputeShader,
 						PassParameters,
 						PrepareProbeOcclusionIndirectArgs[RadianceCacheIndex],
-						0,
-						FIntVector(1, 1, Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y));
+						0);
 				}
 
 				RadianceCacheParameters.RadianceCacheProbeOcclusionAtlas = Setup.ProbeOcclusionAtlas;
@@ -2926,17 +2897,14 @@ void UpdateRadianceCaches(
 					PermutationVector.Set<FFixupBordersAndGenerateMipsCS::FRadianceCacheSkyVisibility>(Inputs.Configuration.bSkyVisibility);
 					auto ComputeShader = View.ShaderMap->GetShader<FFixupBordersAndGenerateMipsCS>(PermutationVector);
 
-					// FixupProbeBordersIndirectArgs: (DivideAndRoundUp(FinalProbeResolution, trace group size) x 2, NumProbesToTrace)
-					const int32 FixupGroups = FMath::DivideAndRoundUp<int32>(RadianceCacheInputs.FinalProbeResolution, FRadianceCacheTraceFromProbesCS::GetGroupSize());
-					LumenWebDirectDispatch::AddPass(
+					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("FixupBordersAndGenerateMips"),
 						ComputePassFlags,
 						ComputeShader,
 						PassParameters,
 						FixupProbeBordersIndirectArgs[RadianceCacheIndex],
-						0,
-						FIntVector(FixupGroups, FixupGroups, Setup.UpdateParameters.TempProbeAtlasSizeInProbes.X * Setup.UpdateParameters.TempProbeAtlasSizeInProbes.Y));
+						0);
 				}
 
 				RadianceCacheParameters.RadianceCacheFinalRadianceAtlas = Setup.FinalRadianceAtlas;

@@ -23,7 +23,6 @@
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenSceneLighting.h"
 #include "Lumen/LumenSparseSpanArray.h"
-#include "Lumen/LumenWebDirectDispatch.h"
 #include "Lumen/LumenWorldCache.h"
 #include "MaterialDomain.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -191,21 +190,6 @@ bool LumenSceneDirectLighting::UseLightTilesPerLightType()
 	return CVarLumenDirectLightingBatchShadows.GetValueOnRenderThread() == 2;
 }
 
-static TAutoConsoleVariable<int32> CVarLumenSceneWebDirectDispatch(
-	TEXT("r.Lumen.WebDirectDispatch"),
-	0,
-	TEXT("Whether Lumen's surface cache passes (direct lighting card and light tiles, radiosity) issue their indirect compute dispatches as direct ")
-	TEXT("dispatches of a CPU upper bound of groups on web shader platforms, the shader returning at once from the groups past the indirect ")
-	TEXT("arguments (the same output). The web GPU API validates every indirect dispatch at a high CPU cost. Other shader platforms ignore it.\n")
-	TEXT("0 - indirect dispatches (default)\n")
-	TEXT("1 - direct dispatches of the upper bound"),
-	ECVF_RenderThreadSafe);
-
-bool LumenWebDirectDispatch::IsEnabled(EShaderPlatform ShaderPlatform)
-{
-	return DoShadersReadArgs(ShaderPlatform) && CVarLumenSceneWebDirectDispatch.GetValueOnRenderThread() != 0;
-}
-
 bool LumenSceneDirectLighting::ShowStandaloneLightNames()
 {
 	return CVarLumenDirectLightingShowLightDrawEvents.GetValueOnRenderThread();
@@ -324,7 +308,6 @@ class FSpliceCardPagesIntoTilesCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardTileAllocator)
@@ -381,19 +364,14 @@ void Lumen::SpliceCardPagesIntoTiles(
 		PassParameters->CardPageIndexData = GraphBuilder.CreateSRV(CardUpdateContext.CardPageIndexData);
 		auto ComputeShader = GlobalShaderMap->GetShader<FSpliceCardPagesIntoTilesCS>();
 
-		// SetCardPageIndexIndirectArgsCS writes 4 groups per card page index. BuildCardsUpdateList adds a page only while its tiles
-		// fit in MaxUpdateTiles (a page has at least one tile), and at most one index per element of CardPageIndexData
-		const uint64 MaxCardPagesToUpdate = FMath::Min<uint64>(CardUpdateContext.MaxUpdateTiles, CardUpdateContext.CardPageIndexData->Desc.NumElements);
-
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("SpliceCardPagesIntoTiles"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			CardUpdateContext.DispatchCardPageIndicesIndirectArgs,
-			FLumenCardUpdateContext::EIndirectArgOffset::ThreadPerTile,
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(4 * MaxCardPagesToUpdate), 1, 1));
+			FLumenCardUpdateContext::EIndirectArgOffset::ThreadPerTile);
 	}
 
 	OutCardTileUpdateContext.CardTileAllocator = CardTileAllocator;
@@ -408,7 +386,6 @@ class FBuildLightTilesCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
@@ -543,7 +520,6 @@ class FCompactLightTilesCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWCompactedLightTiles)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWLightTilesPerCardTile)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCompactedLightTileAllocatorPerLight)
@@ -670,7 +646,6 @@ class FLumenCardBatchDirectLightingCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		// This shader isn't view specific but the RectLightAtlasTexture, though doesn't vary per view, is accessed through the view uniform buffer
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
@@ -744,8 +719,6 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenDirectLightingNonRayTracedShadowsParameters, )
 	RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-	// Shared by FLumenDirectLightingShadowMaskFromLightAttenuationCS and its light function variant (one entry point)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWShadowMaskTiles)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWShadowTraceAllocator)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWShadowTraces)
@@ -877,7 +850,6 @@ class FLumenSceneDirectLightingTraceDistanceFieldShadowsCS : public FGlobalShade
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgBuffer, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWebDirectDispatchParameters, WebDirectDispatch)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWShadowMaskTiles)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
@@ -1125,7 +1097,6 @@ static void RenderDirectLightIntoLumenCardsBatched(
 	FRDGBufferSRVRef LightTilesPerCardTileSRV,
 	FRDGTextureUAVRef DirectLightingAtlasUAV,
 	FRDGBufferRef IndirectArgBuffer,
-	uint32 MaxCardTiles,
 	bool bHasRectLights,
 	ERDGPassFlags ComputePassFlags)
 {
@@ -1177,16 +1148,14 @@ static void RenderDirectLightIntoLumenCardsBatched(
 	PermutationVector.Set<FLumenCardBatchDirectLightingCS::FWaveOpWaveSize>(WaveOpWaveSize);
 	auto ComputeShader = Views[0].ShaderMap->GetShader<FLumenCardBatchDirectLightingCS>(PermutationVector);
 
-	// One group per card tile, at most MaxCardTiles (the CardTiles element count)
-	LumenWebDirectDispatch::AddPass(
+	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("Batched lights"),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,
 		IndirectArgBuffer,
-		(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile,
-		FIntVector(LumenWebDirectDispatch::ToGroupCount(MaxCardTiles), 1, 1));
+		(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
 }
 
 struct FViewBatchedLightParameters
@@ -1199,29 +1168,6 @@ static void SetPerLightParameters(FPerLightParameters& DstParameters, const FLum
 	DstParameters.LightIndex = Light.LightIndex;
 	DstParameters.TanLightSourceAngle = FMath::Tan(Light.LightSceneInfo->Proxy->GetLightSourceAngle());
 	DstParameters.DeferredLightUniforms = Light.DeferredLightUniformBuffers[ViewIndex];
-}
-
-// Upper bound of the groups InitializeLightTileIndirectArgsCS writes for one light tile slot (PerLightDispatchFactor groups per light
-// tile), for the direct dispatches on web shader platforms. BuildLightTiles adds each card tile (at most MaxCardTiles) to a light's
-// own slot at most once, since the samples of a card tile are distinct lights, and to a light type slot at most
-// min(MaxLightsPerTile, number of lights of that type) times.
-static FIntVector GetWebDirectDispatchLightTileSlotGroupCount(uint32 MaxCardTiles, uint32 MaxLightTilesPerCardTile)
-{
-	const uint64 PerLightDispatchFactor = Lumen::UseThreadGroupSize32() ? 2 : 1;
-	// Wrapped into Y and Z past the RHI's limit, as InitializeLightTileIndirectArgsCS wraps the slots' indirect arguments
-	return FComputeShaderUtils::GetGroupCountWrapped(LumenWebDirectDispatch::ToGroupCount(PerLightDispatchFactor * MaxCardTiles * MaxLightTilesPerCardTile));
-}
-
-static uint32 GetWebDirectDispatchMaxLightTilesPerCardTile(TConstArrayView<FLumenGatheredLight> GatheredLights, ELumenLightType LightType, uint32 MaxLightsPerTile)
-{
-	uint32 NumLightsOfType = 0;
-
-	for (const FLumenGatheredLight& Light : GatheredLights)
-	{
-		NumLightsOfType += Light.Type == LightType ? 1 : 0;
-	}
-
-	return FMath::Min(NumLightsOfType, MaxLightsPerTile);
 }
 
 // Compute for each light the shadow mask based on light attenuation properties (distance falloff, light functions, IES, volumetric cloud)
@@ -1243,8 +1189,6 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 	FRDGBufferUAVRef ShadowTraceAllocatorUAV,
 	FRDGBufferUAVRef ShadowTracesUAV,
 	FRDGBufferSRVRef TileShadowDownsampleFactorAtlasSRV,
-	uint32 MaxCardTiles,
-	uint32 MaxLightsPerTile,
 	ERDGPassFlags ComputePassFlags)
 {
 	check(NumViews <= LUMEN_MAX_VIEWS);
@@ -1320,21 +1264,13 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 			TShaderRef<FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS> ComputeShader = MaterialShaderMap->GetShader<FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS>(PermutationVector);
 
 			FRDGBufferRef IndirectArgsBuffer = LightTileScatterParameters.DispatchIndirectArgs;
-
-			// The light's own slot. The material shader sets its own parameters, so this pass dispatches in its own lambda
-			// rather than through LumenWebDirectDispatch::AddPass
-			const EShaderPlatform ShaderPlatform = ComputeShader.GetShaderMap()->GetShaderPlatform();
-			const FIntVector WebDirectDispatchGroupCount = GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, 1);
-			const bool bWebDirectDispatch = LumenWebDirectDispatch::CanDispatchDirect(ShaderPlatform, WebDirectDispatchGroupCount);
-			LumenWebDirectDispatch::BindArgs(GraphBuilder, ShaderPlatform, PassParameters->Common.WebDirectDispatch, IndirectArgsBuffer, DispatchIndirectArgOffset);
-
 			ClearUnusedGraphResources(ComputeShader, PassParameters, { IndirectArgsBuffer });
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LF,%s)", *LightName),
 				PassParameters,
 				ComputePassFlags,
-				[PassParameters, ComputeShader, IndirectArgsBuffer, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View, bWebDirectDispatch, WebDirectDispatchGroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+				[PassParameters, ComputeShader, IndirectArgsBuffer, DispatchIndirectArgOffset, LightFunctionMaterialProxy, &Material, &View](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					IndirectArgsBuffer->MarkResourceAsUsed();
 					FComputeShaderUtils::ValidateIndirectArgsBuffer(IndirectArgsBuffer, DispatchIndirectArgOffset);
@@ -1342,15 +1278,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 					SetComputePipelineState(RHICmdList, ShaderRHI);
 					SetShaderParameters(RHICmdList, ComputeShader, ShaderRHI, *PassParameters);
 					ComputeShader->SetParameters(RHICmdList, ShaderRHI, LightFunctionMaterialProxy, Material, View);
-					if (bWebDirectDispatch)
-					{
-						FComputeShaderUtils::ValidateGroupCount(WebDirectDispatchGroupCount);
-						RHICmdList.DispatchComputeShader(WebDirectDispatchGroupCount.X, WebDirectDispatchGroupCount.Y, WebDirectDispatchGroupCount.Z);
-					}
-					else
-					{
-						RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer->GetIndirectRHICallBuffer(), DispatchIndirectArgOffset);
-					}
+					RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer->GetIndirectRHICallBuffer(), DispatchIndirectArgOffset);
 					UnsetShaderUAVs(RHICmdList, ComputeShader, ShaderRHI);
 				});
 		}
@@ -1374,17 +1302,14 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 			PermutationVector.Set<FLumenDirectLightingShadowMaskFromLightAttenuationCS::FLightFunctionAtlas>(false);
 			TShaderRef<FLumenDirectLightingShadowMaskFromLightAttenuationCS> ComputeShader = View.ShaderMap->GetShader<FLumenDirectLightingShadowMaskFromLightAttenuationCS>(PermutationVector);
 
-			// The light's own slot
-			LumenWebDirectDispatch::AddPass(
+			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(%s)", *LightName),
 				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
-				PassParameters->Common.WebDirectDispatch,
 				LightTileScatterParameters.DispatchIndirectArgs,
-				DispatchIndirectArgOffset,
-				GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, 1));
+				DispatchIndirectArgOffset);
 		}
 	}
 
@@ -1420,36 +1345,26 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 				// This is skipped via a dynamic branch so not used but still needs to be bound
 				PassParameters->Common.LightParameters = BatchedLightParameters[0];
 
-				// The light type's slot
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LightType=%d)", LightTypeIndex),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
-					PassParameters->Common.WebDirectDispatch,
 					LightTileScatterParameters.DispatchIndirectArgs,
-					IndirectArgsOffset,
-					GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, GetWebDirectDispatchMaxLightTilesPerCardTile(GatheredLights, (ELumenLightType)LightTypeIndex, MaxLightsPerTile)));
+					IndirectArgsOffset);
 			}
 			else
 			{
 				const FShaderParametersMetadata* ParametersMetaData = FLumenDirectLightingShadowMaskFromLightAttenuationCS::FParameters::FTypeInfo::GetStructMetadata();
 				FRDGBufferRef IndirectArgsBuffer = LightTileScatterParameters.DispatchIndirectArgs;
-
-				// Each light of the batch dispatches its own slot: the arguments' offset is set per dispatch below
-				const EShaderPlatform ShaderPlatform = ComputeShader.GetShaderMap()->GetShaderPlatform();
-				const FIntVector WebDirectDispatchGroupCount = GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, 1);
-				const bool bWebDirectDispatch = LumenWebDirectDispatch::CanDispatchDirect(ShaderPlatform, WebDirectDispatchGroupCount);
-				LumenWebDirectDispatch::BindArgs(GraphBuilder, ShaderPlatform, PassParameters->Common.WebDirectDispatch, IndirectArgsBuffer, 0);
-
 				ClearUnusedGraphResourcesImpl(ComputeShader->Bindings, ParametersMetaData, PassParameters, { IndirectArgsBuffer });
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("ShadowMaskFromLightAttenuationPass(LightType=%d,BatchedNum=%d)", LightTypeIndex, BatchedLightParameters.Num()),
 					PassParameters,
 					ComputePassFlags,
-					[PassParameters, ComputeShader, IndirectArgsBuffer, NumViews, ViewIndex, BatchedLightParameters, bWebDirectDispatch, WebDirectDispatchGroupCount](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+					[PassParameters, ComputeShader, IndirectArgsBuffer, NumViews, ViewIndex, BatchedLightParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 					{
 						// Marks the indirect draw parameter as used by the pass manually, given it can't be bound directly by any of the shader,
 						// meaning SetShaderParameters() won't be able to do it.
@@ -1462,16 +1377,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 
 							// TODO: Only set changed parameters
 							PassParameters->Common.LightParameters = LightParameterValues;
-							PassParameters->Common.WebDirectDispatch.WebDirectDispatchArgsOffset = IndirectArgsOffset / sizeof(uint32);
-
-							if (bWebDirectDispatch)
-							{
-								FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, WebDirectDispatchGroupCount);
-							}
-							else
-							{
-								FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
-							}
+							FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 						}
 					});
 			}
@@ -1495,8 +1401,6 @@ void TraceDistanceFieldShadows(
 	int32 ViewIndex,
 	int32 NumViews,
 	FRDGBufferUAVRef ShadowMaskTilesUAV,
-	uint32 MaxCardTiles,
-	uint32 MaxLightsPerTile,
 	ERDGPassFlags ComputePassFlags)
 {
 	extern int32 GDistanceFieldOffsetDataStructure;
@@ -1635,16 +1539,14 @@ void TraceDistanceFieldShadows(
 			FSceneRenderer::GetLightNameForDrawEvent(Light.LightSceneInfo->Proxy, LightName);
 		}
 
-		// The light's own slot
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("DistanceFieldShadowPass %s", *LightName),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			LightTileScatterParameters.DispatchIndirectArgs,
-			DispatchIndirectArgOffset,
-			GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, 1));
+			DispatchIndirectArgOffset);
 	}
 
 	for (int32 LightTypeIndex = 0; LightTypeIndex < (int32)ELumenLightType::MAX; ++LightTypeIndex)
@@ -1676,35 +1578,26 @@ void TraceDistanceFieldShadows(
 				// This is skipped via a dynamic branch so not used but still needs to be bound
 				PassParameters->LightParameters = BatchedLightParameters[0];
 
-				// The light type's slot
-				LumenWebDirectDispatch::AddPass(
+				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("DistanceFieldShadowPass LightType=%d", LightTypeIndex),
 					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					LightTileScatterParameters.DispatchIndirectArgs,
-					IndirectArgsOffset,
-					GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, GetWebDirectDispatchMaxLightTilesPerCardTile(GatheredLights, (ELumenLightType)LightTypeIndex, MaxLightsPerTile)));
+					IndirectArgsOffset);
 			}
 			else
 			{
 				const FShaderParametersMetadata* ParametersMetaData = FLumenSceneDirectLightingTraceDistanceFieldShadowsCS::FParameters::FTypeInfo::GetStructMetadata();
 				FRDGBufferRef IndirectArgsBuffer = LightTileScatterParameters.DispatchIndirectArgs;
-
-				// Each light of the batch dispatches its own slot: the arguments' offset is set per dispatch below
-				const EShaderPlatform ShaderPlatform = ComputeShader.GetShaderMap()->GetShaderPlatform();
-				const FIntVector WebDirectDispatchGroupCount = GetWebDirectDispatchLightTileSlotGroupCount(MaxCardTiles, 1);
-				const bool bWebDirectDispatch = LumenWebDirectDispatch::CanDispatchDirect(ShaderPlatform, WebDirectDispatchGroupCount);
-				LumenWebDirectDispatch::BindArgs(GraphBuilder, ShaderPlatform, PassParameters->WebDirectDispatch, IndirectArgsBuffer, 0);
-
 				ClearUnusedGraphResourcesImpl(ComputeShader->Bindings, ParametersMetaData, PassParameters, { IndirectArgsBuffer });
 
 				GraphBuilder.AddPass(
 					RDG_EVENT_NAME("DistanceFieldShadowPass LightType=%d BatchedNum=%d", LightTypeIndex, BatchedLightParameters.Num()),
 					PassParameters,
 					ComputePassFlags,
-					[PassParameters, ComputeShader, IndirectArgsBuffer, NumViews, ViewIndex, bWebDirectDispatch, WebDirectDispatchGroupCount, LocalBatchedLightParameters = MoveTemp(BatchedLightParameters)](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
+					[PassParameters, ComputeShader, IndirectArgsBuffer, NumViews, ViewIndex, LocalBatchedLightParameters = MoveTemp(BatchedLightParameters)](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
 					{
 						// Marks the indirect draw parameter as used by the pass manually, given it can't be bound directly by any of the shader,
 						// meaning SetShaderParameters() won't be able to do it.
@@ -1717,16 +1610,7 @@ void TraceDistanceFieldShadows(
 
 							// TODO: Only set changed parameters
 							PassParameters->LightParameters = MoveTemp(LightParameterValues);
-							PassParameters->WebDirectDispatch.WebDirectDispatchArgsOffset = IndirectArgsOffset / sizeof(uint32);
-
-							if (bWebDirectDispatch)
-							{
-								FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, WebDirectDispatchGroupCount);
-							}
-							else
-							{
-								FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
-							}
+							FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, IndirectArgsBuffer->GetIndirectRHICallBuffer(), IndirectArgsOffset);
 						}
 					});
 			}
@@ -1780,10 +1664,6 @@ struct FLightTileCullContext
 	FRDGBufferRef LightTileOffsetNumPerCardTile;
 	FRDGBufferRef LightTilesPerCardTile;
 	uint32 MaxCulledCardTiles;
-
-	// CPU bounds of the light tile slot dispatches: the CardTiles element count and the light samples per card tile
-	uint32 MaxCardTiles = 0;
-	uint32 MaxLightsPerTile = 0;
 };
 
 // Build list of surface cache tiles per light for future processing
@@ -1907,16 +1787,14 @@ static void CullDirectLightingTiles(
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FBuildLightTilesCS>(PermutationVector);
 
-		// One group per card tile, at most the CardTiles element count
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("BuildLightTiles MaxLightsPerTile=%d", MaxLightsPerTile),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchCardTilesIndirectArgs,
-			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile,
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(CardTiles->Desc.NumElements), 1, 1));
+			(uint32)ELumenDispatchCardTilesIndirectArgsOffset::OneGroupPerCardTile);
 	}
 
 	// Compute prefix sum for card tile array
@@ -2010,17 +1888,14 @@ static void CullDirectLightingTiles(
 
 		auto ComputeShader = GlobalShaderMap->GetShader<FCompactLightTilesCS>();
 
-		// DivideAndRoundUp64(NumLightTiles) groups. BuildLightTiles adds at most MaxLightsPerTile light tiles per card tile, so
-		// NumLightTiles is at most MaxCulledCardTiles (the LightTiles element count)
-		LumenWebDirectDispatch::AddPass(
+		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("CompactLightTiles"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			DispatchLightTilesIndirectArgs,
-			(int32)EDispatchTilesIndirectArgOffset::NumTilesDiv64,
-			FIntVector(LumenWebDirectDispatch::ToGroupCount(FMath::DivideAndRoundUp<uint64>(MaxCulledCardTiles, 64)), 1, 1));
+			(int32)EDispatchTilesIndirectArgOffset::NumTilesDiv64);
 
 		LightTiles = CompactedLightTiles;
 	}
@@ -2040,8 +1915,6 @@ static void CullDirectLightingTiles(
 	CullContext.LightTileOffsetNumPerCardTile = LightTileOffsetNumPerCardTile;
 	CullContext.LightTilesPerCardTile = LightTilesPerCardTile;
 	CullContext.MaxCulledCardTiles = MaxCulledCardTiles;
-	CullContext.MaxCardTiles = CardTiles->Desc.NumElements;
-	CullContext.MaxLightsPerTile = MaxLightsPerTile;
 }
 
 struct FLumenDirectLightingTaskData
@@ -2496,8 +2369,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 					ShadowTraceAllocatorUAV,
 					ShadowTracesUAV,
 					TileShadowDownsampleFactorAtlasSRV,
-					CullContext.MaxCardTiles,
-					CullContext.MaxLightsPerTile,
 					ComputePassFlags);
 			}
 
@@ -2563,8 +2434,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 						OriginIndex,
 						NumViewOrigins,
 						ShadowMaskTilesUAV,
-						CullContext.MaxCardTiles,
-						CullContext.MaxLightsPerTile,
 						ComputePassFlags);
 				}
 			}
@@ -2593,7 +2462,6 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 				LightTilesPerCardTileSRV,
 				DirectLightingAtlasUAV,
 				CardTileUpdateContext.DispatchCardTilesIndirectArgs,
-				CardTileUpdateContext.CardTiles->Desc.NumElements,
 				bHasRectLights,
 				ComputePassFlags);
 		}
