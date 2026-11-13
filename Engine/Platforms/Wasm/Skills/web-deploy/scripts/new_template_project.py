@@ -684,6 +684,10 @@ def self_test():
 
 
 def main(argv=None):
+    # a console or redirect that cannot encode a path (a Japanese folder on cp1252) gets '?' instead of an exception
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='replace')
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--template')
     ap.add_argument('--out', help='the new project folder; its name is the project name')
