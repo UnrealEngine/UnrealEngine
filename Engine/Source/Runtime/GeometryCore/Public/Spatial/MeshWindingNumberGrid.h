@@ -64,7 +64,7 @@ public:
 	TFunction<bool()> CancelF = [](){ return false; };
 
 	// computed results
-	FVector3f GridOrigin;
+	FVector3f GridOrigin = FVector3f::ZeroVector;
 	FDenseGrid3f WindingGrid;
 
 	// SDF grid we compute in narrow-band mode

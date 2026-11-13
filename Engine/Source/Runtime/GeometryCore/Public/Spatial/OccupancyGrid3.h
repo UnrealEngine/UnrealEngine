@@ -36,18 +36,23 @@ struct FOccupancyGrid3
 		TMeshAABBTree3<MeshType> Spatial(&InMesh);
 		TFastWindingTree FastWinding(&Spatial);
 		const FAxisAlignedBox3d Bounds = Spatial.GetBoundingBox();
-		CellSize = float(Bounds.MaxDim() / InVoxelResolution);
+		CellSize = FMath::Max(float(Bounds.MaxDim() / FMath::Max(InVoxelResolution, 1)), UE_SMALL_NUMBER);
 		CellMidPoint = {CellSize / 2.0f, CellSize / 2.0f, CellSize / 2.0f};
 
 		TMeshWindingNumberGrid WindingGrid(&InMesh, &FastWinding, CellSize);
 	
 		WindingGrid.Compute();
 
-		// Our occupancy grid is computed on the winding number grid's cell centers.
+		// Each occupancy cell samples winding at its eight corners
 		const FVector3i WindingDims = WindingGrid.Dimensions();
-		Occupancy = {WindingDims.X - 1, WindingDims.Y - 1, WindingDims.Z - 1, EDomain::Exterior};
+		if (WindingDims.X < 2 || WindingDims.Y < 2 || WindingDims.Z < 2)
+		{
+			return;
+		}
 
+		// Our occupancy grid is computed on the winding number grid's cell centers.
 		GridOrigin = WindingGrid.GridOrigin + CellMidPoint;
+		Occupancy = {WindingDims.X - 1, WindingDims.Y - 1, WindingDims.Z - 1, EDomain::Exterior};
 
 		static constexpr FVector3i CornerOffsets[] = {
 			FVector3i(0, 0, 0),
@@ -85,18 +90,40 @@ struct FOccupancyGrid3
 		});
 
 		// Make sure we include all the vertices of the mesh as a part of the boundary, if
-		// the vertex areas are marked as being exterior.
-		for (int32 VertexIdx = 0; VertexIdx < InMesh.VertexCount(); VertexIdx++)
+		// the vertex areas are marked as being exterior. The grid only spans the triangles.
+		// A triangle vertex that float rounding puts just outside it marks its nearest cell.
+		// An unreferenced vertex marks its cell like a tiny triangle if it falls inside the
+		// grid, and is ignored otherwise. Vertices more than a cell outside are skipped
+		// before a distant one can overflow the cell index.
+		const FVector3d GridMin(GridOrigin);
+		const FVector3i Dimensions = Occupancy.GetDimensions();
+		FAxisAlignedBox3d VertexBounds(GridMin, GridMin + FVector3d(Dimensions) * CellSize);
+		VertexBounds.Expand(CellSize);
+		for (int32 VertexID = 0; VertexID < InMesh.MaxVertexID(); VertexID++)
 		{
-			const FVector3d& Pos = InMesh.GetVertex(VertexIdx);
-			const FVector3i OccupancyIndex = GetCellIndexFromPoint(FVector(Pos));
-
-			if (ensure(Occupancy.IsValidIndex(OccupancyIndex)))
+			if (!InMesh.IsVertex(VertexID))
 			{
-				if (Occupancy[OccupancyIndex] == EDomain::Exterior)
-				{
-					Occupancy[OccupancyIndex] = EDomain::Boundary;
-				}
+				continue;
+			}
+			// Test the float position the cell index is computed from
+			const FVector3d Pos(FVector3f(InMesh.GetVertex(VertexID)));
+			if (!VertexBounds.Contains(Pos))
+			{
+				continue;
+			}
+			const FVector3i RawIndex = GetCellIndexFromPoint(Pos);
+			if (!Occupancy.IsValidIndex(RawIndex) && !InMesh.IsReferencedVertex(VertexID))
+			{
+				continue;
+			}
+			const FVector3i OccupancyIndex(
+				FMath::Clamp(RawIndex.X, 0, Dimensions.X - 1),
+				FMath::Clamp(RawIndex.Y, 0, Dimensions.Y - 1),
+				FMath::Clamp(RawIndex.Z, 0, Dimensions.Z - 1));
+
+			if (Occupancy[OccupancyIndex] == EDomain::Exterior)
+			{
+				Occupancy[OccupancyIndex] = EDomain::Boundary;
 			}
 		}
 	}
@@ -153,7 +180,7 @@ private:
 	// The origin of the occupancy grid. Since the occupancy of a cell is defined at the winding number grid's cell
 	// centers, this is offset by half the cell size, compared to the winding number grid's origin (same as the
 	// mesh's origin, which defined by the lowest coordinate value).
-	FVector3f GridOrigin;
+	FVector3f GridOrigin = FVector3f::ZeroVector;
 
 	// This value is the offset from the lowest coordinate of a winding number grid's cell's box, to its mid-point.    
 	FVector3f CellMidPoint;

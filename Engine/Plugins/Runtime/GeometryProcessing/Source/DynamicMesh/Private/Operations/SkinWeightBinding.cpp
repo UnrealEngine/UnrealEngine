@@ -366,6 +366,11 @@ FDynamicMeshVertexSkinWeightsAttribute* GetOrCreateSkinWeightsAttribute(
 		Attribute = new FDynamicMeshVertexSkinWeightsAttribute(&InMesh);
 		InMesh.Attributes()->AttachSkinWeightsAttribute(InProfileName, Attribute);
 	}
+	else
+	{
+		// The bind rewrites every live vertex; clear the rest so deleted-vertex slots keep no stale weights
+		Attribute->Initialize();
+	}
 	
 	return Attribute;
 }
@@ -568,10 +573,11 @@ void CreateSkinWeightsImpl_DirectDistance_Constrained(
 }
 
 // Generalized helper for geodesic-voxel bone weights, with predicates to customize which bones are computed and considered per vertex.
+// Returns false (without touching the mesh) when the mesh cannot be bound.
 // Note: EnumerateBonesForVertex *must* only enumerate bones for which ShouldComputeBone returned true,
 // otherwise Phase 2 will read uninitialized weight data.
 template<typename ShouldComputeBoneType, typename EnumerateType>
-void CreateSkinWeightsImpl_GeodesicVoxel_General(
+bool CreateSkinWeightsImpl_GeodesicVoxel_General(
 	FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName,
 	float InStiffness, int32 InVoxelResolution,
 	const AnimationCore::FBoneWeightsSettings& InSettings,
@@ -582,23 +588,50 @@ void CreateSkinWeightsImpl_GeodesicVoxel_General(
 {
 	using namespace AnimationCore;
 
-	FDynamicMeshVertexSkinWeightsAttribute *SkinWeights = GetOrCreateSkinWeightsAttribute(InMesh, ProfileName);
-		
 	const int32 MaxVertexID = InMesh.MaxVertexID();
 	const int32 MaxInfluences = InSettings.GetMaxWeightCount();
 
-	// Use the diagonal size of the bbox to make the bone distance falloff scale invariant.
-	const float DiagonalBounds = (float)FMath::Max(InMesh.GetBounds(true).DiagonalLength(), UE_SMALL_NUMBER);
+	// The occupancy grid needs real triangle bounds to voxelize into; unreferenced vertices don't count
+	FAxisAlignedBox3d TriangleBounds = FAxisAlignedBox3d::Empty();
+	for (const int32 VertexID : InMesh.VertexIndicesItr())
+	{
+		if (InMesh.IsReferencedVertex(VertexID))
+		{
+			TriangleBounds.Contain(InMesh.GetVertex(VertexID));
+		}
+	}
+	if (InMesh.TriangleCount() == 0 || !(TriangleBounds.MaxDim() > 0))
+	{
+		UE_LOGF(LogGeometry, Warning, "CreateSkinWeights: cannot voxelize a mesh with no triangles or zero-size bounds");
+		return false;
+	}
 
 	// This is grossly inefficient but tricky to do otherwise, since each bone distance
 	// computation is done per-thread. We could possibly solve this by chunking instead
 	// and accumulating partial results.
-	TArray<float> Weights;
-	Weights.SetNumUninitialized(MaxVertexID * TransformHierarchy.Num());
+	const int64 WeightsNum = static_cast<int64>(MaxVertexID) * TransformHierarchy.Num();
+	if (WeightsNum > MAX_int32)
+	{
+		UE_LOGF(LogGeometry, Warning, "CreateSkinWeights: vertex count times bone count exceeds int32; weights were not computed");
+		return false;
+	}
 
 	const FOccupancyGrid3 Occupancy(InMesh, InVoxelResolution);
 
+	// The grid is built in float, so a thin mesh far from the origin can round to no cells at all
 	const FVector3i Dimensions = Occupancy.GetOccupancyStateGrid().GetDimensions();
+	if (Dimensions.X <= 0 || Dimensions.Y <= 0 || Dimensions.Z <= 0)
+	{
+		UE_LOGF(LogGeometry, Warning, "CreateSkinWeights: the voxel grid for this mesh is empty; weights were not computed");
+		return false;
+	}
+
+	FDynamicMeshVertexSkinWeightsAttribute *SkinWeights = GetOrCreateSkinWeightsAttribute(InMesh, ProfileName);
+
+	// Use the diagonal size of the bbox to make the bone distance falloff scale invariant.
+	const float DiagonalBounds = (float)FMath::Max(TriangleBounds.DiagonalLength(), UE_SMALL_NUMBER);
+	TArray<float> Weights;
+	Weights.SetNumUninitialized(static_cast<int32>(WeightsNum));
 
 	// Phase 1: Compute per-bone geodesic distance fields via BFS through the voxel grid.
 	ParallelFor(TransformHierarchy.Num(), [&](int32 BoneIndex) {
@@ -679,32 +712,36 @@ void CreateSkinWeightsImpl_GeodesicVoxel_General(
 		// voxel is based on traversing from voxel center to voxel center).
 		for (int32 VertexIdx = 0; VertexIdx < MaxVertexID; VertexIdx++)
 		{
-			if (!InMesh.IsVertex(VertexIdx))
+			// Unreferenced vertices get empty weights in phase 2, and may lie outside the grid
+			if (!InMesh.IsReferencedVertex(VertexIdx))
 			{
 				continue;
 			}
 			const FVector3d& Pos = InMesh.GetVertex(VertexIdx);
-			const FVector3i CellIndex = Occupancy.GetCellIndexFromPoint(Pos);
+
+			// Float rounding far from the origin can put a vertex just outside the grid, so use the nearest cell
+			const FVector3i RawCellIndex = Occupancy.GetCellIndexFromPoint(Pos);
+			const FVector3i CellIndex(
+				FMath::Clamp(RawCellIndex.X, 0, Dimensions.X - 1),
+				FMath::Clamp(RawCellIndex.Y, 0, Dimensions.Y - 1),
+				FMath::Clamp(RawCellIndex.Z, 0, Dimensions.Z - 1));
 			const FVector3d CellCenter{Occupancy.GetCellCenterFromIndex(CellIndex)};
 
-			if (ensure(BoneDistance.IsValidIndex(CellIndex)))
-			{
-				float Distance = BoneDistance[CellIndex];
-				Distance += (float)FVector3d::Distance(CellCenter, Pos);
-				
-				// Normalize the distance by the diagonal size of the bbox to maintain scale invariance.
-				float Weight = Distance / DiagonalBounds;
+			float Distance = BoneDistance[CellIndex];
+			Distance += (float)FVector3d::Distance(CellCenter, Pos);
 
-				// Avoid div-by-zero but allow for the possibility that multiple bones may
-				// touch this vertex.
-				Weight = FMath::Max(Weight, UE_KINDA_SMALL_NUMBER);
+			// Normalize the distance by the diagonal size of the bbox to maintain scale invariance.
+			float Weight = Distance / DiagonalBounds;
 
-				// Compute the actual weight, factoring in the stiffness value. W = (1/S(D))^2
-				// Where S(x) is the stiffness function.
-				Weight = FMath::Square(1.0f / ComputeWeightStiffness(Weight, InStiffness));
+			// Avoid div-by-zero but allow for the possibility that multiple bones may
+			// touch this vertex.
+			Weight = FMath::Max(Weight, UE_KINDA_SMALL_NUMBER);
 
-				Weights[VertexIdx * TransformHierarchy.Num() + BoneIndex] = Weight;
-			}
+			// Compute the actual weight, factoring in the stiffness value. W = (1/S(D))^2
+			// Where S(x) is the stiffness function.
+			Weight = FMath::Square(1.0f / ComputeWeightStiffness(Weight, InStiffness));
+
+			Weights[VertexIdx * TransformHierarchy.Num() + BoneIndex] = Weight;
 		}
 	});	
 
@@ -713,6 +750,11 @@ void CreateSkinWeightsImpl_GeodesicVoxel_General(
 	{
 		if (!InMesh.IsVertex(VertexIdx))
 		{
+			return;
+		}
+		if (!InMesh.IsReferencedVertex(VertexIdx))
+		{
+			SkinWeights->SetValue(VertexIdx, FBoneWeights());
 			return;
 		}
 		FCreateSkinWeights_Closest_WorkData &WorkData = FCreateSkinWeights_Closest_WorkData::Get();
@@ -747,11 +789,14 @@ void CreateSkinWeightsImpl_GeodesicVoxel_General(
 
 		SkinWeights->SetValue(VertexIdx, FBoneWeights::Create(WorkData.BoneWeights, InSettings));
 	});
+
+	return true;
 }
 
 
-// Geodesic Voxel skin weight implementation where vertices can bind to every bone
-void CreateSkinWeightsImpl_GeodesicVoxel(
+// Geodesic Voxel skin weight implementation where vertices can bind to every bone.
+// Returns false (without touching the mesh) when the mesh cannot be bound.
+bool CreateSkinWeightsImpl_GeodesicVoxel(
 	FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName,
 	float InStiffness, int32 InVoxelResolution,
 	const AnimationCore::FBoneWeightsSettings& InSettings
@@ -760,7 +805,7 @@ void CreateSkinWeightsImpl_GeodesicVoxel(
 	const int32 MaxInfluences = InSettings.GetMaxWeightCount();
 	const FTransformHierarchyQuery Skeleton(TransformHierarchy);
 
-	CreateSkinWeightsImpl_GeodesicVoxel_General(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings, Skeleton,
+	return CreateSkinWeightsImpl_GeodesicVoxel_General(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings, Skeleton,
 		// ShouldComputeBone: skip end effectors for single influence
 		[MaxInfluences, &Skeleton](int32 BoneIndex) -> bool
 		{
@@ -781,8 +826,9 @@ void CreateSkinWeightsImpl_GeodesicVoxel(
 }
 
 
-// Geodesic Voxel skin weight implementation where vertices can only bind to bones in limited 'bone groups'
-void CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
+// Geodesic Voxel skin weight implementation where vertices can only bind to bones in limited 'bone groups'.
+// Returns false (without touching the mesh) when the mesh cannot be bound.
+bool CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 	FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName,
 	float InStiffness, int32 InVoxelResolution,
 	const AnimationCore::FBoneWeightsSettings& InSettings,
@@ -792,8 +838,7 @@ void CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 	if (VIDtoGroupIndex.IsEmpty() || BoneGroups.IsEmpty() || !ensure(VIDtoGroupIndex.Num() == InMesh.MaxVertexID()))
 	{
 		// fall back to unconstrained
-		CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings);
-		return;
+		return CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings);
 	}
 
 	const int32 MaxInfluences = InSettings.GetMaxWeightCount();
@@ -834,7 +879,7 @@ void CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 		}
 	}
 
-	CreateSkinWeightsImpl_GeodesicVoxel_General(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings, Skeleton,
+	return CreateSkinWeightsImpl_GeodesicVoxel_General(InMesh, TransformHierarchy, ProfileName, InStiffness, InVoxelResolution, InSettings, Skeleton,
 		// ShouldComputeBone: only compute bones that appear in at least one group
 		[&ActiveBones](int32 BoneIndex) -> bool
 		{
@@ -852,15 +897,22 @@ void CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 namespace UE::Geometry::SkinBinding
 {
 
-void CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& BindSettings)
+bool CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& BindSettings)
 {
 	using namespace UE::Geometry::SkinWeightBindingLocals;
+
+	if (TransformHierarchy.IsEmpty())
+	{
+		UE_LOGF(LogGeometry, Warning, "CreateSkinWeights: no bones to bind to");
+		return false;
+	}
 
 	const float ClampedStiffness = FMath::Clamp(BindSettings.Stiffness, 0.0f, 1.0f);
 
 	UE::AnimationCore::FBoneWeightsSettings BoneSettings;
 	BoneSettings.SetMaxWeightCount(BindSettings.MaxInfluences);
 
+	bool bBindingSucceeded = true;
 	switch(BindSettings.BindType)
 	{
 	default:
@@ -871,23 +923,35 @@ void CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBone
 		break;
 			
 	case ESkinBindingType::GeodesicVoxel:
-		CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BindSettings.VoxelResolution, BoneSettings);
+		bBindingSucceeded = CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BindSettings.VoxelResolution, BoneSettings);
 		break;
 	}
 
-	CopyBonesToMesh(InMesh, TransformHierarchy);
+	// A failed binding leaves the mesh untouched, so don't attach bone attributes either
+	if (bBindingSucceeded)
+	{
+		CopyBonesToMesh(InMesh, TransformHierarchy);
+	}
+	return bBindingSucceeded;
 }
 
-void CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& BindSettings,
+bool CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& BindSettings,
 	TConstArrayView<TArray<int32, TInlineAllocator<16>>> BoneGroups, TConstArrayView<int32> VIDtoGroupIndex)
 {
 	using namespace UE::Geometry::SkinWeightBindingLocals;
+
+	if (TransformHierarchy.IsEmpty())
+	{
+		UE_LOGF(LogGeometry, Warning, "CreateConstrainedSkinWeights: no bones to bind to");
+		return false;
+	}
 
 	const float ClampedStiffness = FMath::Clamp(BindSettings.Stiffness, 0.0f, 1.0f);
 
 	UE::AnimationCore::FBoneWeightsSettings BoneSettings;
 	BoneSettings.SetMaxWeightCount(BindSettings.MaxInfluences);
 
+	bool bBindingSucceeded = true;
 	switch(BindSettings.BindType)
 	{
 	default:
@@ -898,12 +962,17 @@ void CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePo
 			InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BoneSettings, BoneGroups, VIDtoGroupIndex);
 		break;
 	case ESkinBindingType::GeodesicVoxel:
-		CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
+		bBindingSucceeded = CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 			InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BindSettings.VoxelResolution, BoneSettings, BoneGroups, VIDtoGroupIndex);
 		break;
 	}
 
-	CopyBonesToMesh(InMesh, TransformHierarchy);
+	// A failed binding leaves the mesh untouched, so don't attach bone attributes either
+	if (bBindingSucceeded)
+	{
+		CopyBonesToMesh(InMesh, TransformHierarchy);
+	}
+	return bBindingSucceeded;
 }
 
 

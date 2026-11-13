@@ -98,9 +98,9 @@ bool CreateSkinWeightsFromMedialSkeleton(
 		return false;
 	}
 
-	// Step 2: Prepare mesh attributes — clear any (likely-incompatible) existing skin weights
+	// Step 2: Prepare mesh attributes
+	const bool bHadAttributes = TargetMesh.HasAttributes();
 	TargetMesh.EnableAttributes();
-	TargetMesh.Attributes()->RemoveAllSkinWeightsAttributes();
 
 	// Step 3: Build FBonePoseInfo array from hierarchy
 	TArray<FBonePoseInfo> Bones;
@@ -112,6 +112,7 @@ bool CreateSkinWeightsFromMedialSkeleton(
 		Bones[BoneIdx].LocalTransform = Poses[BoneIdx];
 	}
 
+	bool bBindingSucceeded;
 	if (bOutMeshWasCompatible)
 	{
 		// Step 4: Build bone groups per-cluster from medial skeleton cluster graph
@@ -120,16 +121,38 @@ bool CreateSkinWeightsFromMedialSkeleton(
 			Settings.ClusterNeighborSearchRange);
 
 		// Step 5: Apply constrained skin binding
-		CreateConstrainedSkinWeights(
+		bBindingSucceeded = CreateConstrainedSkinWeights(
 			TargetMesh, Bones, WeightProfileName, Settings.BindSettings,
 			BoneGroups, InMedialSkeleton.VIDtoClusterIndex);
 	}
 	else
 	{
-		CreateSkinWeights(TargetMesh, Bones, WeightProfileName, Settings.BindSettings);
+		bBindingSucceeded = CreateSkinWeights(TargetMesh, Bones, WeightProfileName, Settings.BindSettings);
 	}
 
-	return true;
+	// A successful bind replaced the mesh's bone hierarchy, so any other existing skin weight
+	// profiles are now incompatible; remove them. A failed bind left the mesh untouched.
+	if (bBindingSucceeded)
+	{
+		TArray<FName> StaleProfileNames;
+		for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& ProfilePair : TargetMesh.Attributes()->GetSkinWeightsAttributes())
+		{
+			if (ProfilePair.Key != WeightProfileName)
+			{
+				StaleProfileNames.Add(ProfilePair.Key);
+			}
+		}
+		for (const FName StaleProfileName : StaleProfileNames)
+		{
+			TargetMesh.Attributes()->RemoveSkinWeightsAttribute(StaleProfileName);
+		}
+	}
+	else if (!bHadAttributes)
+	{
+		TargetMesh.DiscardAttributes();
+	}
+
+	return bBindingSucceeded;
 }
 
 } // namespace UE::Geometry::SkinBinding

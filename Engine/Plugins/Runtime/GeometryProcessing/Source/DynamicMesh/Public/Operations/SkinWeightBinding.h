@@ -48,12 +48,14 @@ namespace SkinBinding
 		ESkinBindingType BindType = ESkinBindingType::DirectDistance;
 	};
 
-	// Create skin weights from the input bone hierarchy, and set them on the dynamic mesh
-	UE_API void CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings);
+	// Create skin weights from the input bone hierarchy, and set them on the dynamic mesh.
+	// Returns false (leaving the mesh untouched) when there are no bones or the mesh cannot be bound.
+	UE_API bool CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings);
 
 	// Create skin weights from the input bone hierarchy, with vertices constrained to only allow weights on specific subsets of bones.
+	// Returns false (leaving the mesh untouched) when there are no bones or the mesh cannot be bound.
 	// @param VIDtoGroupIndex Mapping from vertex ID to BoneGroups index, or INDEX_NONE if the vertex has no assigned group (will use unconstrained weights in this case)
-	UE_API void CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings,
+	UE_API bool CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& Settings,
 		TConstArrayView<TArray<int32, TInlineAllocator<16>>> BoneGroups, TConstArrayView<int32> VIDtoGroupIndex);
 
 };
