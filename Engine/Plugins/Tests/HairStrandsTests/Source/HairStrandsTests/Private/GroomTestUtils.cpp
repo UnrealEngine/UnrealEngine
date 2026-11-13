@@ -63,7 +63,46 @@ namespace UE::Groom::Test
 		return HairDescription;
 	}
 
-	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure)
+	FHairDescription MakeAttributeHairDescription(bool bPrecomputedWeights, int32 Side)
+	{
+		using namespace AttributeGroom;
+		check(!bPrecomputedWeights || Side == GridSize);
+		FHairDescription HairDescription;
+		for (int32 CurveIndex = 0; CurveIndex < Side * Side; ++CurveIndex)
+		{
+			const int32 X = CurveIndex % Side;
+			const int32 Y = CurveIndex / Side;
+			const bool bGuide = CurveIndex % GuideStep == 0;
+			const FStrandID StrandID = HairDescription.AddStrand();
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::VertexCount, NumVertices);
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::Width, 0.01f + 0.001f * float(X));
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ID, CurveIndex);
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::Guide, bGuide ? 1 : 0);
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ClumpID, CurveIndex / 8);
+			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::RootUV, FVector2f(float(X) / Side, float(Y) / Side));
+			if (bPrecomputedWeights)
+			{
+				int32 Guide0 = 0;
+				int32 Guide1 = 0;
+				float Weight1 = 0.0f;
+				GetAuthoredGuides(CurveIndex, Guide0, Guide1, Weight1);
+				SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ClosestGuides, FVector3f(float(Guide0), float(Guide1), float(Guide0)));
+				SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::GuideWeights, FVector3f(1.0f - Weight1, Weight1, 0.0f));
+			}
+			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+			{
+				const float T = float(VertexIndex) / (NumVertices - 1);
+				const FVertexID VertexID = HairDescription.AddVertex();
+				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Position, FVector3f(float(X) + 0.5f * T * T, float(Y) + 0.25f * FMath::Sin(T * float(X)), 4.0f * T));
+				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Color, FVector3f(T, float(X) / Side, float(Y) / Side));
+				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Roughness, 0.25f + 0.5f * T);
+				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::AO, 1.0f - 0.5f * T);
+			}
+		}
+		return HairDescription;
+	}
+
+	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure, UObject* Outer, EObjectFlags Flags)
 	{
 		FHairDescriptionGroups Groups;
 		FGroomBuilder::BuildHairDescriptionGroups(HairDescription, Groups);
@@ -71,13 +110,15 @@ namespace UE::Groom::Test
 		UGroomImportOptions* ImportOptions = NewObject<UGroomImportOptions>(GetTransientPackage());
 		ImportOptions->InterpolationSettings.SetNum(FMath::Max(1, Groups.HairGroups.Num()));
 
-		const FHairImportContext ImportContext(ImportOptions, GetTransientPackage(), UGroomAsset::StaticClass(), MakeUniqueObjectName(GetTransientPackage(), UGroomAsset::StaticClass()), RF_Transient);
+		UObject* Parent = Outer ? Outer : GetTransientPackage();
+		const FHairImportContext ImportContext(ImportOptions, Parent, UGroomAsset::StaticClass(), MakeUniqueObjectName(Parent, UGroomAsset::StaticClass()), Flags);
 		UGroomAsset* Groom = FHairStrandsImporter::ImportHair(ImportContext, HairDescription);
 		if (Groom && Configure)
 		{
 			Configure(*Groom);
 			if (!Groom->CacheDerivedDatas())
 			{
+				Groom->ClearFlags(RF_Standalone);
 				return nullptr;
 			}
 		}

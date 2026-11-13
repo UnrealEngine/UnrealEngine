@@ -7,6 +7,8 @@
 #include "Dom/JsonObject.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
+#include "GroomBindingBuilder.h"
+#include "GroomBuilder.h"
 #include "GroomTestUtils.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -19,6 +21,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Tests/GroomGoldenTestHooks.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::Groom::Test
 {
@@ -687,6 +690,55 @@ namespace UE::Groom::Test
 			ReportMismatches(Test, TEXT("Asset build differs from in-memory build (stale DDC or GroomAsset build drift):"), Comparer);
 		}
 
+		/** Post-load settings: PostLoad conversions (guide type, cards, textures, materials, width override) never reach the build summary. */
+		static FObjectRef SummarizeSettings(const UGroomAsset& Groom)
+		{
+			FObjectRef Out = MakeShared<FJsonObject>();
+			Out->SetNumberField(TEXT("NumGroups"), Groom.GetNumHairGroups());
+			const FName Members[] = { FName(TEXT("HairDescriptionType")), UGroomAsset::GetHairGroupsRenderingMemberName(), UGroomAsset::GetHairGroupsPhysicsMemberName(), UGroomAsset::GetHairGroupsInterpolationMemberName(),
+				UGroomAsset::GetHairGroupsLODMemberName(), UGroomAsset::GetHairGroupsCardsMemberName(), UGroomAsset::GetHairGroupsMeshesMemberName(), UGroomAsset::GetHairGroupsMaterialsMemberName() };
+			for (const FName Member : Members)
+			{
+				FString Text;
+				if (const FProperty* Property = FindFProperty<FProperty>(UGroomAsset::StaticClass(), Member))
+				{
+					// Every value, defaults included: a changed C++ default or a conversion writing a default must move the golden.
+					// ExportText_InContainer would skip values equal to the defaults, and array elements equal to a default struct.
+					// Groom as export root: subobjects (e.g. cards generation settings) print relative to it, not to the package a copy lives in
+					Property->ExportTextItem_InContainer(Text, &Groom, nullptr, const_cast<UGroomAsset*>(&Groom), PPF_ExternalEditor, const_cast<UGroomAsset*>(&Groom));
+				}
+				Out->SetStringField(Member.ToString(), Text);
+			}
+			return Out;
+		}
+
+		/**
+		 * True if the output of a builder (Section: "Groups" for FGroomBuilder, "Binding" for FGroomBindingBuilder) changed while its recorded
+		 * version (VersionField) did not. Settings, cvars and summary layout changes are plain golden mismatches.
+		 */
+		static bool HasUnversionedChange(const FJsonObject& Expected, const FJsonObject& Actual, const TCHAR* Section, const TCHAR* VersionField)
+		{
+			FString ExpectedVersion;
+			FString ActualVersion;
+			if (!Expected.TryGetStringField(VersionField, ExpectedVersion) || !Actual.TryGetStringField(VersionField, ActualVersion) || ExpectedVersion != ActualVersion)
+			{
+				return false;
+			}
+			const TSharedPtr<FJsonValue> ExpectedValue = Expected.TryGetField(Section);
+			const TSharedPtr<FJsonValue> ActualValue = Actual.TryGetField(Section);
+			if (!ExpectedValue.IsValid() || !ActualValue.IsValid())
+			{
+				return ExpectedValue.IsValid() != ActualValue.IsValid();
+			}
+			FJsonObject ExpectedSection;
+			FJsonObject ActualSection;
+			ExpectedSection.Values.Add(Section, ExpectedValue);
+			ActualSection.Values.Add(Section, ActualValue);
+			FComparer Comparer;
+			Comparer.CompareObject(Section, ExpectedSection, ActualSection);
+			return Comparer.NumMismatches > 0;
+		}
+
 		/** Root headers of the binding's platform data against its in-memory build Data. */
 		static void CheckBindingAssetMatches(FAutomationTestBase& Test, const UGroomBindingAsset& Binding, int32 GroupIndex, const FGroomBindingGoldenData& Data)
 		{
@@ -780,7 +832,7 @@ namespace UE::Groom::Test
 		return true;
 	}
 
-	void CheckGolden(FAutomationTestBase& Test, const FString& Name, UGroomAsset& Groom, UGroomBindingAsset* Binding)
+	void CheckGolden(FAutomationTestBase& Test, const FString& Name, UGroomAsset& Groom, UGroomBindingAsset* Binding, const FGoldenOptions& Options)
 	{
 		using namespace GoldenSummary;
 
@@ -820,8 +872,13 @@ namespace UE::Groom::Test
 
 		FObjectRef Summary = MakeShared<FJsonObject>();
 		Summary->SetNumberField(TEXT("Version"), Version);
+		Summary->SetStringField(TEXT("BuilderVersion"), FGroomBuilder::GetVersion());
 		Summary->SetObjectField(TEXT("CVars"), SummarizeCVars());
 		Summary->SetArrayField(TEXT("Groups"), Groups);
+		if (Options.bWithSettings)
+		{
+			Summary->SetObjectField(TEXT("Settings"), SummarizeSettings(Groom));
+		}
 
 		if (Binding)
 		{
@@ -838,6 +895,7 @@ namespace UE::Groom::Test
 				CheckBindingAssetMatches(Test, *Binding, GroupIndex, Data);
 			}
 			Summary->SetArrayField(TEXT("Binding"), BindingGroups);
+			Summary->SetStringField(TEXT("BindingBuilderVersion"), FGroomBindingBuilder::GetVersion());
 		}
 
 		TArray<FString> NonFinite;
@@ -852,8 +910,28 @@ namespace UE::Groom::Test
 		}
 
 		const FString Path = GetTestDataDir() / TEXT("Golden") / Name + TEXT(".json");
-		if (FParse::Param(FCommandLine::Get(), TEXT("GroomUpdateGolden")))
+		FString ExpectedText;
+		TSharedPtr<FJsonObject> Expected;
+		const bool bHasExpected = FFileHelper::LoadFileToString(ExpectedText, *Path) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ExpectedText), Expected) && Expected.IsValid();
+		FComparer Comparer;
+		if (bHasExpected)
 		{
+			Comparer.CompareObject(Name, *Expected, *Summary);
+		}
+		// Every user keeps the old build from the DDC until a builder version moves
+		const bool bUnversionedChange = bHasExpected
+			&& (HasUnversionedChange(*Expected, *Summary, TEXT("Groups"), TEXT("BuilderVersion")) || HasUnversionedChange(*Expected, *Summary, TEXT("Binding"), TEXT("BindingBuilderVersion")));
+		const TCHAR* UnversionedChangeError = TEXT("Build output changed but FGroomBuilder/FGroomBindingBuilder::GetVersion() did not: bump it (stale DDC otherwise), or ")
+			TEXT("rerun with -GroomUpdateGolden -GroomUpdateGoldenForce if only the test changed");
+
+		if (!Options.bCompareOnly && FParse::Param(FCommandLine::Get(), TEXT("GroomUpdateGolden")))
+		{
+			if (bUnversionedChange && !FParse::Param(FCommandLine::Get(), TEXT("GroomUpdateGoldenForce")))
+			{
+				Test.AddError(UnversionedChangeError);
+				ReportMismatches(Test, TEXT("Golden not written:"), Comparer);
+				return;
+			}
 			if (!FFileHelper::SaveStringToFile(ToString(Summary), *Path, FFileHelper::EEncodingOptions::ForceAnsi, &IFileManager::Get(), FILEWRITE_EvenIfReadOnly))
 			{
 				Test.AddError(FString::Printf(TEXT("Cannot write %s"), *Path));
@@ -863,17 +941,16 @@ namespace UE::Groom::Test
 			return;
 		}
 
-		FString ExpectedText;
-		TSharedPtr<FJsonObject> Expected;
-		if (!FFileHelper::LoadFileToString(ExpectedText, *Path) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ExpectedText), Expected) || !Expected.IsValid())
+		if (!bHasExpected)
 		{
 			Test.AddError(FString::Printf(TEXT("Missing or invalid golden %s: run with -GroomUpdateGolden, then p4 reconcile"), *Path));
 			return;
 		}
-
-		FComparer Comparer;
-		Comparer.CompareObject(Name, *Expected, *Summary);
 		ReportMismatches(Test, TEXT("Golden mismatch (intended? rerun with -GroomUpdateGolden and state why in the CL):"), Comparer);
+		if (bUnversionedChange)
+		{
+			Test.AddError(UnversionedChangeError);
+		}
 	}
 }
 

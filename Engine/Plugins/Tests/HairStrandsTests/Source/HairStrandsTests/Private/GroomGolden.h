@@ -12,15 +12,24 @@ class UGroomBindingAsset;
 
 namespace UE::Groom::Test
 {
+	struct FGoldenOptions
+	{
+		/** Also summarize the post-load settings (PostLoad conversions do not reach the build). */
+		bool bWithSettings = false;
+		/** Never write, even with -GroomUpdateGolden: for a second asset that must match the golden the first one wrote. */
+		bool bCompareOnly = false;
+	};
+
 	/**
 	 * Summarizes the in-memory (no DDC) build of Groom and Binding, compares it to TestData/Golden/<Name>.json, and checks the assets' own
 	 * platform data headers match the in-memory build (stale DDC, orchestration drift). -GroomUpdateGolden writes the golden instead.
+	 * Builder output changed under its unchanged GetVersion() fails (stale DDC); -GroomUpdateGoldenForce writes it anyway.
 	 */
-	void CheckGolden(FAutomationTestBase& Test, const FString& Name, UGroomAsset& Groom, UGroomBindingAsset* Binding = nullptr);
+	void CheckGolden(FAutomationTestBase& Test, const FString& Name, UGroomAsset& Groom, UGroomBindingAsset* Binding = nullptr, const FGoldenOptions& Options = FGoldenOptions());
 
 	/**
-	 * Fingerprint of what the asset's strands DDC entry for GroupIndex holds: headers, position hashes, CRC'd bulk words (interpolation only
-	 * when the asset needs it). Not covered: render curve data (r.HairStrands.RenderCurve). False if the build fails.
+	 * Fingerprint of the in-memory strands build of GroupIndex from the asset's hair description and settings: headers, position hashes, CRC'd
+	 * bulk words (interpolation only when the asset needs it). Not covered: render curve data (r.HairStrands.RenderCurve). False if the build fails.
 	 */
 	bool FingerprintStrandsBuild(const UGroomAsset& Groom, int32 GroupIndex, FString& Out);
 

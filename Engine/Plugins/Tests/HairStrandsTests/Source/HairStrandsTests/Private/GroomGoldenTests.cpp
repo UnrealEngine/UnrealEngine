@@ -17,61 +17,6 @@
 
 namespace UE::Groom::Test
 {
-	namespace AttributeGroom
-	{
-		constexpr int32 GridSize = 16;
-		constexpr int32 NumVertices = 8;
-		constexpr int32 GuideStep = 4;
-
-		/** Precomputed closest guides (strand IDs) and weight of the second one, authored for strand StrandID. */
-		static void GetAuthoredGuides(int32 StrandID, int32& OutGuide0, int32& OutGuide1, float& OutWeight1)
-		{
-			OutGuide0 = StrandID - StrandID % GuideStep;
-			OutGuide1 = (OutGuide0 + GuideStep) % (GridSize * GridSize);
-			OutWeight1 = float(StrandID % GuideStep) / GuideStep;
-		}
-	}
-
-	/** Side x Side curves of 8 vertices; every 4th curve is a guide. Optional precomputed closest guides/weights reference guide strand IDs. */
-	static FHairDescription MakeAttributeHairDescription(bool bPrecomputedWeights, int32 Side = AttributeGroom::GridSize)
-	{
-		using namespace AttributeGroom;
-		check(!bPrecomputedWeights || Side == GridSize);
-		FHairDescription HairDescription;
-		for (int32 CurveIndex = 0; CurveIndex < Side * Side; ++CurveIndex)
-		{
-			const int32 X = CurveIndex % Side;
-			const int32 Y = CurveIndex / Side;
-			const bool bGuide = CurveIndex % GuideStep == 0;
-			const FStrandID StrandID = HairDescription.AddStrand();
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::VertexCount, NumVertices);
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::Width, 0.01f + 0.001f * float(X));
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ID, CurveIndex);
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::Guide, bGuide ? 1 : 0);
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ClumpID, CurveIndex / 8);
-			SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::RootUV, FVector2f(float(X) / Side, float(Y) / Side));
-			if (bPrecomputedWeights)
-			{
-				int32 Guide0 = 0;
-				int32 Guide1 = 0;
-				float Weight1 = 0.0f;
-				GetAuthoredGuides(CurveIndex, Guide0, Guide1, Weight1);
-				SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::ClosestGuides, FVector3f(float(Guide0), float(Guide1), float(Guide0)));
-				SetHairStrandAttribute(HairDescription, StrandID, HairAttribute::Strand::GuideWeights, FVector3f(1.0f - Weight1, Weight1, 0.0f));
-			}
-			for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
-			{
-				const float T = float(VertexIndex) / (NumVertices - 1);
-				const FVertexID VertexID = HairDescription.AddVertex();
-				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Position, FVector3f(float(X) + 0.5f * T * T, float(Y) + 0.25f * FMath::Sin(T * float(X)), 4.0f * T));
-				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Color, FVector3f(T, float(X) / Side, float(Y) / Side));
-				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::Roughness, 0.25f + 0.5f * T);
-				SetHairVertexAttribute(HairDescription, VertexID, HairAttribute::Vertex::AO, 1.0f - 0.5f * T);
-			}
-		}
-		return HairDescription;
-	}
-
 	/**
 	 * Golden characterization: each fixture's in-memory build is summarized and compared to TestData/Golden/<Fixture>.json.
 	 * Intended output change: rerun with -GroomUpdateGolden, p4 reconcile TestData/Golden, state why in the CL.

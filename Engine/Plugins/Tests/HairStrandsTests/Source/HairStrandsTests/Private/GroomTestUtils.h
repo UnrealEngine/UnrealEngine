@@ -11,8 +11,10 @@
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/Function.h"
+#include "UObject/ObjectMacros.h"
 
 class UGeometryCache;
+class UObject;
 class UGroomAsset;
 class UGroomBindingAsset;
 class USkeletalMesh;
@@ -41,8 +43,29 @@ namespace UE::Groom::Test
 	/** One group, one strand per entry; strand I is a vertical line at (I, (I % 2) * RowSpacingY) + Offset, roots at Z = 0. Offset salts DDC keys. */
 	FHairDescription MakeHairDescription(TConstArrayView<int32> CurveVertexCounts, const FVector2f& Offset = FVector2f::ZeroVector, float RowSpacingY = 1.0f);
 
-	/** Transient groom built through the importer path, one interpolation setting per group. Configure, if set, edits settings before a rebuild. Null on failure. */
-	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure = nullptr);
+	namespace AttributeGroom
+	{
+		inline constexpr int32 GridSize = 16;
+		inline constexpr int32 NumVertices = 8;
+		inline constexpr int32 GuideStep = 4;
+
+		/** Precomputed closest guides (strand IDs) and weight of the second one, authored for strand StrandID. */
+		inline void GetAuthoredGuides(int32 StrandID, int32& OutGuide0, int32& OutGuide1, float& OutWeight1)
+		{
+			OutGuide0 = StrandID - StrandID % GuideStep;
+			OutGuide1 = (OutGuide0 + GuideStep) % (GridSize * GridSize);
+			OutWeight1 = float(StrandID % GuideStep) / GuideStep;
+		}
+	}
+
+	/** Side x Side curves of 8 vertices with every strand/vertex attribute; every 4th curve is a guide. Optional precomputed closest guides/weights reference guide strand IDs. */
+	FHairDescription MakeAttributeHairDescription(bool bPrecomputedWeights, int32 Side = AttributeGroom::GridSize);
+
+	/**
+	 * Groom built through the importer path, one interpolation setting per group. Configure, if set, edits settings before a rebuild. Null on failure.
+	 * Default: transient, in the transient package; a saved groom needs a package outer and RF_Public | RF_Standalone.
+	 */
+	UGroomAsset* CreateGroomAsset(FHairDescription&& HairDescription, const TFunction<void(UGroomAsset&)>& Configure = nullptr, UObject* Outer = nullptr, EObjectFlags Flags = RF_Transient);
 
 	/** <plugin>/Source/HairStrandsTests/TestData */
 	FString GetTestDataDir();
