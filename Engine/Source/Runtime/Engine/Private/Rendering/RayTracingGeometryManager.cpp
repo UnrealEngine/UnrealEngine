@@ -201,6 +201,7 @@ DECLARE_MEMORY_STAT(TEXT("Requested Memory"), STAT_RayTracingGeometryRequestedMe
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Builds"), STAT_RayTracingPendingBuilds, STATGROUP_RayTracingGeometry);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Build Primitives"), STAT_RayTracingPendingBuildPrimitives, STATGROUP_RayTracingGeometry);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Opacity Micromap Builds"), STAT_RayTracingPendingOpacityMicromapBuilds, STATGROUP_RayTracingGeometry);
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Pending Streaming Requests"), STAT_RayTracingStreaming_PendingRequests, STATGROUP_RayTracingGeometry);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("In-flight Streaming Requests"), STAT_RayTracingStreaming_InflightRequests, STATGROUP_RayTracingGeometry);
@@ -469,6 +470,7 @@ FRayTracingGeometryManager::FRayTracingGeometryManager()
 FRayTracingGeometryManager::~FRayTracingGeometryManager()
 {
 	ensure(GeometryBuildRequests.IsEmpty());
+	ensure(OpacityMicromapBuildRequests.IsEmpty());
 	ensure(RegisteredGeometries.IsEmpty());
 	ensure(RegisteredGroups.IsEmpty());
 
@@ -487,6 +489,19 @@ FRayTracingGeometryManager::FBuildRequest& FRayTracingGeometryManager::GetBuildR
 	checkf(RequestVersion == GeometryBuildRequestsVersions[RequestIndex], TEXT("Stale RayTracing::FBuildRequestHandle detected - invalid version %u (expected %u)."), RequestVersion, GeometryBuildRequestsVersions[RequestIndex]);
 
 	return GeometryBuildRequests[RequestIndex];
+}
+
+FRayTracingGeometryManager::FOpacityMicromapBuildRequest& FRayTracingGeometryManager::GetOpacityMicromapBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle Handle)
+{
+	checkf(!Handle.IsNull(), TEXT("Must provide valid RayTracing::FOpacityMicromapBuildRequestHandle."));
+
+	const uint32 RequestIndex = GetHandleIndex(Handle);
+	const uint32 RequestVersion = GetHandleVersion(Handle);
+
+	checkf(OpacityMicromapBuildRequests.IsValidIndex(RequestIndex), TEXT("Stale RayTracing::FOpacityMicromapBuildRequestHandle detected - invalid index %u."), RequestIndex);
+	checkf(RequestVersion == OpacityMicromapBuildRequestsVersions[RequestIndex], TEXT("Stale RayTracing::FOpacityMicromapBuildRequestHandle detected - invalid version %u (expected %u)."), RequestVersion, OpacityMicromapBuildRequestsVersions[RequestIndex]);
+
+	return OpacityMicromapBuildRequests[RequestIndex];
 }
 
 bool FRayTracingGeometryManager::IsHandleValid(RayTracing::FGeometryHandle Handle) const
@@ -600,6 +615,38 @@ RayTracing::FBuildRequestHandle FRayTracingGeometryManager::RequestBuildAccelera
 	return RequestHandle;
 }
 
+RayTracing::FOpacityMicromapBuildRequestHandle FRayTracingGeometryManager::RequestBuildAccelerationStructure(const FOpacityMicromapBuildParams& OpacityMicromapBuildParams)
+{
+	RayTracing::FOpacityMicromapArray* OpacityMicromapArray = OpacityMicromapBuildParams.MicromapArray;
+
+	check(OpacityMicromapArray->BuildRequestHandle.IsNull());
+	checkf(OpacityMicromapArray->GetRHI() != nullptr, TEXT("RayTracing::FOpacityMicromapArray must have a valid RHI when requesting a build."));
+
+	FOpacityMicromapBuildRequest Request;
+	Request.Owner = OpacityMicromapArray;
+	Request.InputBuffer = OpacityMicromapBuildParams.InputBuffer;
+	Request.Descs = OpacityMicromapBuildParams.Descs;
+	Request.BuildPriority = GetInitialBuildPriority(OpacityMicromapBuildParams.Priority);
+
+	FScopeLock ScopeLock(&RequestCS);
+
+	const uint32 RequestIndex = OpacityMicromapBuildRequests.Add(MoveTemp(Request));
+
+	OpacityMicromapBuildRequestsVersions.PadToNum(OpacityMicromapBuildRequests.GetMaxIndex(), 0);
+
+	const uint32 RequestVersion = OpacityMicromapBuildRequestsVersions[RequestIndex];
+
+	const RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle = MakeOpacityMicromapBuildRequestHandle(RequestVersion, RequestIndex);
+
+	OpacityMicromapBuildRequests[RequestIndex].RequestHandle = RequestHandle;
+
+	OpacityMicromapArray->BuildRequestHandle = RequestHandle;
+
+	INC_DWORD_STAT(STAT_RayTracingPendingOpacityMicromapBuilds);
+
+	return RequestHandle;
+}
+
 void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHandle InRequestHandle)
 {
 	FScopeLock ScopeLock(&RequestCS);
@@ -614,16 +661,41 @@ void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHan
 	RemoveBuildRequestAt(GetHandleIndex(InRequestHandle));
 }
 
+void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle InRequestHandle)
+{
+	FScopeLock ScopeLock(&RequestCS);
+
+	FOpacityMicromapBuildRequest& BuildRequest = GetOpacityMicromapBuildRequest(InRequestHandle);
+
+	DEC_DWORD_STAT(STAT_RayTracingPendingOpacityMicromapBuilds);
+
+	BuildRequest.Owner->BuildRequestHandle = {};
+
+	RemoveOpacityMicromapBuildRequestAt(GetHandleIndex(InRequestHandle));
+}
+
 void FRayTracingGeometryManager::RemoveBuildRequestAt(uint32 InRequestIndex)
 {
 	GeometryBuildRequests.RemoveAt(InRequestIndex);
 	BumpBuildRequestVersion(InRequestIndex);
 }
 
+void FRayTracingGeometryManager::RemoveOpacityMicromapBuildRequestAt(uint32 InRequestIndex)
+{
+	OpacityMicromapBuildRequests.RemoveAt(InRequestIndex);
+	BumpOpacityMicromapBuildRequestVersion(InRequestIndex);
+}
+
 void FRayTracingGeometryManager::BumpBuildRequestVersion(uint32 InRequestIndex)
 {
 	// Freed slots get reused by later requests, so the version must change or outstanding handles to the old request would alias the new one.
 	GeometryBuildRequestsVersions[InRequestIndex] = GetNextHandleVersion(GeometryBuildRequestsVersions[InRequestIndex]);
+}
+
+void FRayTracingGeometryManager::BumpOpacityMicromapBuildRequestVersion(uint32 InRequestIndex)
+{
+	// Freed slots get reused by later requests, so the version must change or outstanding handles to the old request would alias the new one.
+	OpacityMicromapBuildRequestsVersions[InRequestIndex] = GetNextHandleVersion(OpacityMicromapBuildRequestsVersions[InRequestIndex]);
 }
 
 bool FRayTracingGeometryManager::IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group)
@@ -1837,9 +1909,22 @@ void FRayTracingGeometryManager::BoostPriority(RayTracing::FBuildRequestHandle I
 	BuildRequest.BuildPriority += InBoostValue;
 }
 
+void FRayTracingGeometryManager::BoostPriority(RayTracing::FOpacityMicromapBuildRequestHandle InRequestHandle, float InBoostValue)
+{
+	FScopeLock ScopeLock(&RequestCS);
+
+	FOpacityMicromapBuildRequest& BuildRequest = GetOpacityMicromapBuildRequest(InRequestHandle);
+	BuildRequest.BuildPriority += InBoostValue;
+}
+
 void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InCmdList, const TArrayView<const FRayTracingGeometry*> InGeometries)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::ForceBuildIfPending);
+
+	if (InGeometries.IsEmpty())
+	{
+		return;
+	}
 
 	FScopeLock ScopeLock(&RequestCS);
 
@@ -1850,6 +1935,11 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 	TArray<FRayTracingGeometry*, SceneRenderingAllocator> ReleaseBuffers;
 	ReleaseBuffers.Reserve(InGeometries.Num());
 
+	// A BLAS build reads the opacity micromap arrays its segments link to, so every pending micromap build has to be kicked off before it.
+	// Requests don't record which geometries reference which array, so flush all of them.
+	FOpacityMicromapBuildBatch OpacityMicromapBatch;
+	AddPendingOpacityMicromapBuilds(OpacityMicromapBatch);
+
 	for (const FRayTracingGeometry* Geometry : InGeometries)
 	{
 		if (Geometry->HasPendingBuildRequest())
@@ -1858,6 +1948,12 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 			SetupBuildParams(GetBuildRequest(Geometry->RayTracingBuildRequestIndex), BuildParams, BuildScratchSizes, ReleaseBuffers);
 			RemoveBuildRequestAt(RequestIndex);
 		}
+	}
+
+	// Micromap arrays must be built before the BLAS builds that read them.
+	if (OpacityMicromapBatch.BuildParams.Num())
+	{
+		RayTracing::BuildAccelerationStructures(InCmdList, OpacityMicromapBatch.BuildParams, OpacityMicromapBatch.BuildScratchSizes);
 	}
 
 	if (BuildParams.Num())
@@ -1872,6 +1968,11 @@ void FRayTracingGeometryManager::ForceBuildIfPending(FRHIComputeCommandList& InC
 		FRHIResourceReplaceBatcher Batcher(InCmdList, 1);
 		RegisteredGeometry.StreamableAsset->ReleaseBuffersForStreaming(Batcher);
 	}
+
+	for (uint32 Index : OpacityMicromapBatch.ReleaseIndices)
+	{
+		RemoveOpacityMicromapBuildRequestAt(Index);
+	}
 }
 
 void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& InCmdList, bool bInBuildAll)
@@ -1880,10 +1981,14 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 	FScopeLock ScopeLock(&RequestCS);
 
-	if (GeometryBuildRequests.Num() == 0)
+	if (GeometryBuildRequests.IsEmpty() && OpacityMicromapBuildRequests.IsEmpty())
 	{
 		return;
 	}
+
+	// Opacity micromap builds aren't throttled because BLAS builds may depend on them, so all pending requests are processed.
+	FOpacityMicromapBuildBatch OpacityMicromapBatch;
+	AddPendingOpacityMicromapBuilds(OpacityMicromapBatch);
 
 	TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator> BuildParams;
 	BuildParams.Reserve(GeometryBuildRequests.Num());
@@ -1952,6 +2057,12 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 		}
 	}
 
+	// Micromap arrays must be built before the BLAS builds that read them.
+	if (OpacityMicromapBatch.BuildParams.Num())
+	{
+		RayTracing::BuildAccelerationStructures(InCmdList, OpacityMicromapBatch.BuildParams, OpacityMicromapBatch.BuildScratchSizes);
+	}
+
 	// kick actual build request to RHI command list
 	if (BuildParams.Num())
 	{
@@ -1964,6 +2075,44 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 
 		FRHIResourceReplaceBatcher Batcher(InCmdList, 1);
 		RegisteredGeometry.StreamableAsset->ReleaseBuffersForStreaming(Batcher);
+	}
+
+	// release requests after kicking off the actual builds to RHI command list since the params use array views of request entries
+	for (uint32 Index : OpacityMicromapBatch.ReleaseIndices)
+	{
+		RemoveOpacityMicromapBuildRequestAt(Index);
+	}
+}
+
+void FRayTracingGeometryManager::SetupOpacityMicromapBuildParams(const FOpacityMicromapBuildRequest& InBuildRequest, FOpacityMicromapBuildBatch& InOpacityMicromapBatch)
+{
+	check(!InBuildRequest.RequestHandle.IsNull() && InBuildRequest.RequestHandle == InBuildRequest.Owner->BuildRequestHandle);
+
+	// The request is consumed here, so the array must stop referring to it: otherwise releasing the array later would call RemoveBuildRequest()
+	// on a slot that has already been freed, or reused by an unrelated request.
+	InBuildRequest.Owner->BuildRequestHandle = {};
+
+	DEC_DWORD_STAT(STAT_RayTracingPendingOpacityMicromapBuilds);
+
+	FRHIOpacityMicromapBuildParams& BuildParam = InOpacityMicromapBatch.BuildParams.AddDefaulted_GetRef();
+	BuildParam.MicromapArray = InBuildRequest.Owner->GetRHI();
+	BuildParam.InputBuffer = InBuildRequest.InputBuffer;
+	BuildParam.Descs = InBuildRequest.Descs;
+
+	InOpacityMicromapBatch.BuildScratchSizes.Add(InBuildRequest.Owner->GetSizeInfo().BuildScratchSize);
+
+	InOpacityMicromapBatch.ReleaseIndices.Add(GetHandleIndex(InBuildRequest.RequestHandle));
+}
+
+void FRayTracingGeometryManager::AddPendingOpacityMicromapBuilds(FOpacityMicromapBuildBatch& InOpacityMicromapBatch)
+{
+	InOpacityMicromapBatch.BuildParams.Reserve(InOpacityMicromapBatch.BuildParams.Num() + OpacityMicromapBuildRequests.Num());
+	InOpacityMicromapBatch.BuildScratchSizes.Reserve(InOpacityMicromapBatch.BuildScratchSizes.Num() + OpacityMicromapBuildRequests.Num());
+	InOpacityMicromapBatch.ReleaseIndices.Reserve(InOpacityMicromapBatch.ReleaseIndices.Num() + OpacityMicromapBuildRequests.Num());
+
+	for (const FOpacityMicromapBuildRequest& Request : OpacityMicromapBuildRequests)
+	{
+		SetupOpacityMicromapBuildParams(Request, InOpacityMicromapBatch);
 	}
 }
 

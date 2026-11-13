@@ -12,11 +12,24 @@ class FRHICommandList;
 class FRHIComputeCommandList;
 enum class ERTAccelerationStructureBuildPriority : uint8;
 
+namespace RayTracing
+{
+	class FOpacityMicromapArray;
+}
+
 class IRayTracingGeometryManager
 {
 public:
 
 	virtual ~IRayTracingGeometryManager() = default;
+
+	struct FOpacityMicromapBuildParams
+	{
+		RayTracing::FOpacityMicromapArray* MicromapArray = nullptr;
+		FRHIBuffer* InputBuffer = nullptr;
+		TConstArrayView<FRHIOpacityMicromapDesc> Descs;
+		ERTAccelerationStructureBuildPriority Priority = {};
+	};
 
 	virtual RayTracing::FBuildRequestHandle RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode) = 0;
 
@@ -25,8 +38,12 @@ public:
 		return RequestBuildAccelerationStructure(InGeometry, InPriority, EAccelerationStructureBuildMode::Build);
 	}
 
+	virtual RayTracing::FOpacityMicromapBuildRequestHandle RequestBuildAccelerationStructure(const FOpacityMicromapBuildParams& OpacityMicromapBuildParams) = 0;
+
 	virtual void RemoveBuildRequest(RayTracing::FBuildRequestHandle RequestHandle) = 0;
+	virtual void RemoveBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle) = 0;
 	virtual void BoostPriority(RayTracing::FBuildRequestHandle RequestHandle, float InBoostValue) = 0;
+	virtual void BoostPriority(RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle, float InBoostValue) = 0;
 	virtual void ForceBuildIfPending(FRHIComputeCommandList& InCmdList, const TArrayView<const FRayTracingGeometry*> InGeometries) = 0;
 	virtual void ProcessBuildRequests(FRHIComputeCommandList& InCmdList, bool bInBuildAll = false) = 0;
 
@@ -77,6 +94,11 @@ protected:
 	static RayTracing::FBuildRequestHandle MakeBuildRequestHandle(uint32 Version, uint32 Index)
 	{
 		return RayTracing::FBuildRequestHandle(RayTracing::FGeometryManagerHandle::Pack(Version, Index));
+	}
+
+	static RayTracing::FOpacityMicromapBuildRequestHandle MakeOpacityMicromapBuildRequestHandle(uint32 Version, uint32 Index)
+	{
+		return RayTracing::FOpacityMicromapBuildRequestHandle(RayTracing::FGeometryManagerHandle::Pack(Version, Index));
 	}
 
 	static uint32 GetNextHandleVersion(uint32 Version)

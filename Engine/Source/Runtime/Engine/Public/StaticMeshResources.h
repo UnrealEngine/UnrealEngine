@@ -687,6 +687,19 @@ struct FStaticMeshVertexFactories
 using FStaticMeshLODResourcesArray = TIndirectArray<FStaticMeshLODResources>;
 using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 
+struct FStaticMeshSectionOpacityMicromapLink
+{
+	// Used to mark the link as disabled
+	static constexpr uint32 InvalidBaseLocation = MAX_uint32;
+
+	uint32 IndexBufferOffset = 0;
+	uint32 BaseLocation = InvalidBaseLocation;
+
+	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FStaticMeshSectionOpacityMicromapLink& SectionLink);
+};
+
+using FStaticMeshSectionOpacityMicromapLinkArray = TArray<FStaticMeshSectionOpacityMicromapLink>;
+
 struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 {
 	FRayTracingGeometry* RayTracingGeometry = nullptr;
@@ -695,6 +708,11 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 
 	FStaticMeshVertexBuffers* VertexBuffers = nullptr;
 	FRawStaticIndexBuffer* IndexBuffer = nullptr;
+
+	RayTracing::FOpacityMicromapArray* OpacityMicromapArray = nullptr;
+	FRawStaticIndexBuffer* OpacityMicromapIndexBuffer = nullptr;
+
+	FStaticMeshSectionOpacityMicromapLinkArray* SectionOpacityMicromapLinks = nullptr;
 
 	FByteBulkData StreamableData;
 	uint32 BuffersSize = 0;

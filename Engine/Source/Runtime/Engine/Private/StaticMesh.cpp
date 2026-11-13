@@ -10,6 +10,7 @@
 #include "Serialization/MemoryHasher.h"
 #include "Engine/StaticMeshSourceData.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/EnumClassFlags.h"
 #include "EngineLogs.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/CollisionProfile.h"
@@ -2098,6 +2099,14 @@ void FStaticMeshLODResources::DiscardCPUData()
 	FStaticMeshRayTracingProxyLOD
 ------------------------------------------------------------------------------*/
 
+FArchive& operator<<(FArchive& Ar, FStaticMeshSectionOpacityMicromapLink& SectionLink)
+{
+	Ar << SectionLink.IndexBufferOffset;
+	Ar << SectionLink.BaseLocation;
+
+	return Ar;
+}
+
 #if RHI_RAYTRACING
 void FStaticMeshRayTracingProxyLOD::SetupRayTracingGeometryInitializer(FRayTracingGeometryInitializer& Initializer, const FDebugName& DebugName, const FName& OwnerName) const
 {
@@ -2109,24 +2118,57 @@ void FStaticMeshRayTracingProxyLOD::SetupRayTracingGeometryInitializer(FRayTraci
 	Initializer.GeometryType = RTGT_Triangles;
 	Initializer.bFastBuild = false;
 
-	TArray<FRayTracingGeometrySegment> GeometrySections;
-	GeometrySections.Reserve(Sections->Num());
-	for (const FStaticMeshSection& Section : *Sections)
 	{
-		FRayTracingGeometrySegment Segment;
-		Segment.VertexBuffer = VertexBuffers->PositionVertexBuffer.VertexBufferRHI;
-		Segment.VertexBufferElementType = VET_Float3;
-		Segment.VertexBufferStride = VertexBuffers->PositionVertexBuffer.GetStride();
-		Segment.VertexBufferOffset = 0;
-		Segment.MaxVertices = VertexBuffers->PositionVertexBuffer.GetNumVertices();
-		Segment.FirstPrimitive = Section.FirstIndex / 3;
-		Segment.NumPrimitives = Section.NumTriangles;
-		Segment.bEnabled = Section.bVisibleInRayTracing;
-		Segment.bForceOpaque = Section.bForceOpaque;
-		GeometrySections.Add(Segment);
-		Initializer.TotalPrimitiveCount += Section.NumTriangles;
+		TArray<FRayTracingGeometrySegment> GeometrySections;
+		GeometrySections.Reserve(Sections->Num());
+		for (const FStaticMeshSection& Section : *Sections)
+		{
+			FRayTracingGeometrySegment Segment;
+			Segment.VertexBuffer = VertexBuffers->PositionVertexBuffer.VertexBufferRHI;
+			Segment.VertexBufferElementType = VET_Float3;
+			Segment.VertexBufferStride = VertexBuffers->PositionVertexBuffer.GetStride();
+			Segment.VertexBufferOffset = 0;
+			Segment.MaxVertices = VertexBuffers->PositionVertexBuffer.GetNumVertices();
+			Segment.FirstPrimitive = Section.FirstIndex / 3;
+			Segment.NumPrimitives = Section.NumTriangles;
+			Segment.bEnabled = Section.bVisibleInRayTracing;
+			Segment.bForceOpaque = Section.bForceOpaque;
+
+			GeometrySections.Add(Segment);
+
+			Initializer.TotalPrimitiveCount += Section.NumTriangles;
+		}
+		Initializer.Segments = MoveTemp(GeometrySections);
 	}
-	Initializer.Segments = GeometrySections;
+	
+	if (AreOpacityMicromapsEnabled() && SectionOpacityMicromapLinks != nullptr && !SectionOpacityMicromapLinks->IsEmpty())
+	{
+		TArray<FRHIRayTracingGeometryOpacityMicromapLink> SegmentsOpacityMicromaps;
+		SegmentsOpacityMicromaps.Reserve(SectionOpacityMicromapLinks->Num());
+		for (const FStaticMeshSectionOpacityMicromapLink& SectionLink : *SectionOpacityMicromapLinks)
+		{
+			FRHIRayTracingGeometryOpacityMicromapLink OmmLink;
+			if (SectionLink.BaseLocation != FStaticMeshSectionOpacityMicromapLink::InvalidBaseLocation)
+			{
+				if (OpacityMicromapArray != nullptr)
+				{
+					OmmLink.MicromapArray = OpacityMicromapArray->GetRHI();
+				}
+
+				if (OpacityMicromapIndexBuffer != nullptr)
+				{
+					OmmLink.IndexBuffer = OpacityMicromapIndexBuffer->IndexBufferRHI;
+					OmmLink.IndexFormat = OpacityMicromapIndexBuffer->Is32Bit() ? ERHIOpacityMicromapIndexFormat::Uint32 : ERHIOpacityMicromapIndexFormat::Uint16;
+					OmmLink.IndexBufferOffset = SectionLink.IndexBufferOffset;
+				}
+
+				OmmLink.BaseLocation = SectionLink.BaseLocation;
+			}
+
+			SegmentsOpacityMicromaps.Add(OmmLink);
+		}
+		Initializer.SegmentsOpacityMicromaps = MoveTemp(SegmentsOpacityMicromaps);
+	}
 }
 #endif // RHI_RAYTRACING
 
@@ -2135,6 +2177,10 @@ FStaticMeshRayTracingProxyLOD::~FStaticMeshRayTracingProxyLOD()
 	if (bOwnsRayTracingGeometry)
 	{
 		delete RayTracingGeometry;
+
+		delete OpacityMicromapArray;
+		delete OpacityMicromapIndexBuffer;
+		delete SectionOpacityMicromapLinks;
 	}
 
 	if (bOwnsBuffers)
@@ -2173,6 +2219,19 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr && bOwnsRayTracingGeometry)
 	{
+		if (AreOpacityMicromapsEnabled())
+		{
+			if (OpacityMicromapArray)
+			{
+				BeginInitResource(OwnerName, OpacityMicromapArray);
+			}
+
+			if (OpacityMicromapIndexBuffer)
+			{
+				BeginInitResource(OwnerName, OpacityMicromapIndexBuffer);
+			}
+		}
+
 		if (RayTracingGeometry->RawDataHeader.IsValid() && !bOfflineBVHMetadataApplied)
 		{
 			// The serialized offset/size locates the offline BVH blob inside StreamableData;
@@ -2221,6 +2280,16 @@ void FStaticMeshRayTracingProxyLOD::ReleaseResources()
 	if (bOwnsRayTracingGeometry)
 	{
 		BeginReleaseResource(RayTracingGeometry);
+
+		if (OpacityMicromapArray)
+		{
+			BeginReleaseResource(OpacityMicromapArray);
+		}
+
+		if (OpacityMicromapIndexBuffer)
+		{
+			BeginReleaseResource(OpacityMicromapIndexBuffer);
+		}
 	}
 
 	if (bOwnsBuffers)
@@ -2238,6 +2307,16 @@ void FStaticMeshRayTracingProxyLOD::DiscardCPUData()
 	if (bOwnsRayTracingGeometry)
 	{
 		RayTracingGeometry->RawData.Discard();
+
+		if (OpacityMicromapArray)
+		{
+			OpacityMicromapArray->DiscardCPUData();
+		}
+
+		if (OpacityMicromapIndexBuffer)
+		{
+			OpacityMicromapIndexBuffer->Discard();
+		}
 	}
 
 	if (bOwnsBuffers)
@@ -2248,6 +2327,22 @@ void FStaticMeshRayTracingProxyLOD::DiscardCPUData()
 		IndexBuffer->Discard();
 	}
 }
+
+// Bits packed into the dword that data predating opacity micromaps serialized as the bOwnsRayTracingGeometry UBOOL. 
+// FArchive writes bool as a 4-byte 0/1 value, so bit 0 keeps the original meaning and every other bit reads as zero in existing data.
+// This is what lets new flags be added here without bumping STATICMESH_DERIVEDDATA_VER.
+enum class EStaticMeshRayTracingProxyLODFlags : uint32
+{
+	None = 0,
+	OwnsRayTracingGeometry = 1u << 0,
+	HasOpacityMicromapArray = 1u << 1,
+	HasOpacityMicromapIndexBuffer = 1u << 2,
+};
+ENUM_CLASS_FLAGS(EStaticMeshRayTracingProxyLODFlags);
+
+// The width is load bearing: it has to match the 4-byte legacy UBOOL this dword replaced, 
+// or every existing derived data entry and cooked package misreads from here on.
+static_assert(sizeof(EStaticMeshRayTracingProxyLODFlags) == 4, "Ray tracing proxy LOD flags must stay 4 bytes wide to match the legacy bool layout.");
 
 void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int32 Index)
 {
@@ -2260,6 +2355,12 @@ void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int3
 #else
 	const bool bAdoptFallbackMesh = false;
 #endif
+
+	bool bHasOpacityMicromapArray = OpacityMicromapArray != nullptr;
+	bool bHasOpacityMicromapIndexBuffer = OpacityMicromapIndexBuffer != nullptr;
+
+	// Checked before the adopt-fallback block below forces ownership on, so that it sees the real state.
+	checkf((!bHasOpacityMicromapArray && !bHasOpacityMicromapIndexBuffer) || bOwnsRayTracingGeometry, TEXT("Opacity micromap data is owned alongside the ray tracing geometry, so it cannot be present on a LOD that does not own it."));
 
 	const bool bOwnsBuffersBackup = bOwnsBuffers;
 	const bool bOwnsRayTracingGeometryBackup = bOwnsRayTracingGeometry;
@@ -2297,14 +2398,79 @@ void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int3
 		Ar << *Sections;
 	}
 
-	bool bTmpOwnsRayTracingGeometry = bOwnsRayTracingGeometry;
-	Ar << bTmpOwnsRayTracingGeometry;
-	bOwnsRayTracingGeometry = bTmpOwnsRayTracingGeometry;
-
-	if (bOwnsRayTracingGeometry && RayTracingGeometry == nullptr)
+	EStaticMeshRayTracingProxyLODFlags RayTracingFlags = EStaticMeshRayTracingProxyLODFlags::None;
+	if (!Ar.IsLoading())
 	{
-		check(Ar.IsLoading());
-		RayTracingGeometry = new FRayTracingGeometry();
+		if (bOwnsRayTracingGeometry)
+		{
+			RayTracingFlags |= EStaticMeshRayTracingProxyLODFlags::OwnsRayTracingGeometry;
+		}
+
+		if (bHasOpacityMicromapArray)
+		{
+			RayTracingFlags |= EStaticMeshRayTracingProxyLODFlags::HasOpacityMicromapArray;
+		}
+
+		if (bHasOpacityMicromapIndexBuffer)
+		{
+			RayTracingFlags |= EStaticMeshRayTracingProxyLODFlags::HasOpacityMicromapIndexBuffer;
+		}
+	}
+
+	// Serialized directly rather than through operator<< so the bytes match the legacy UBOOL path exactly.
+	Ar.Serialize(&RayTracingFlags, sizeof(RayTracingFlags));
+
+	if (Ar.IsLoading())
+	{
+		bOwnsRayTracingGeometry = EnumHasAnyFlags(RayTracingFlags, EStaticMeshRayTracingProxyLODFlags::OwnsRayTracingGeometry);
+		bHasOpacityMicromapArray = EnumHasAnyFlags(RayTracingFlags, EStaticMeshRayTracingProxyLODFlags::HasOpacityMicromapArray);
+		bHasOpacityMicromapIndexBuffer = EnumHasAnyFlags(RayTracingFlags, EStaticMeshRayTracingProxyLODFlags::HasOpacityMicromapIndexBuffer);
+
+		// The two bits come from the same dword, so data that sets one without the other is corrupt and would desync the stream at the links read below.
+		checkf((!bHasOpacityMicromapArray && !bHasOpacityMicromapIndexBuffer) || bOwnsRayTracingGeometry, TEXT("Loaded ray tracing proxy LOD claims opacity micromap data without owning the ray tracing geometry."));
+	}
+
+	if (bOwnsRayTracingGeometry)
+	{
+		if (RayTracingGeometry == nullptr)
+		{
+			check(Ar.IsLoading());
+			RayTracingGeometry = new FRayTracingGeometry();
+		}
+
+		if (bHasOpacityMicromapArray && OpacityMicromapArray == nullptr)
+		{
+			check(Ar.IsLoading());
+			OpacityMicromapArray = new RayTracing::FOpacityMicromapArray();
+		}
+
+		if (bHasOpacityMicromapIndexBuffer && OpacityMicromapIndexBuffer == nullptr)
+		{
+			check(Ar.IsLoading());
+			OpacityMicromapIndexBuffer = new FRawStaticIndexBuffer();
+		}
+
+		if (bHasOpacityMicromapArray || bHasOpacityMicromapIndexBuffer)
+		{
+			if (SectionOpacityMicromapLinks == nullptr)
+			{
+				check(Ar.IsLoading());
+				SectionOpacityMicromapLinks = new FStaticMeshSectionOpacityMicromapLinkArray();
+			}
+
+			Ar << *SectionOpacityMicromapLinks;
+		}
+
+		// Opacity micromap data isn't streamed, so it's always serialized inline even when the buffers and offline BVH go to StreamableData.
+		if (OpacityMicromapArray != nullptr)
+		{
+			OpacityMicromapArray->Serialize(Ar);
+		}
+
+		if (OpacityMicromapIndexBuffer != nullptr)
+		{
+			OpacityMicromapIndexBuffer->Serialize(Ar, /*bNeedsCPUAccess=*/ false);
+		}
 	}
 
 	// TODO: Support DDC streaming in editor

@@ -25,9 +25,12 @@ public:
 	ENGINE_API virtual ~FRayTracingGeometryManager();
 
 	ENGINE_API virtual RayTracing::FBuildRequestHandle RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode) override;
+	ENGINE_API virtual RayTracing::FOpacityMicromapBuildRequestHandle RequestBuildAccelerationStructure(const FOpacityMicromapBuildParams& OpacityMicromapBuildParams) override;
 
 	ENGINE_API virtual void RemoveBuildRequest(RayTracing::FBuildRequestHandle RequestHandle) override;
+	ENGINE_API virtual void RemoveBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle) override;
 	ENGINE_API virtual void BoostPriority(RayTracing::FBuildRequestHandle RequestHandle, float InBoostValue) override;
+	ENGINE_API virtual void BoostPriority(RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle, float InBoostValue) override;
 	ENGINE_API virtual void ForceBuildIfPending(FRHIComputeCommandList& InCmdList, const TArrayView<const FRayTracingGeometry*> InGeometries) override;
 	ENGINE_API virtual void ProcessBuildRequests(FRHIComputeCommandList& InCmdList, bool bInBuildAll = false) override;
 
@@ -78,14 +81,44 @@ private:
 		bool bReleaseBuffersAfterBuild = false;
 	};
 
+	struct FOpacityMicromapBuildRequest
+	{
+		RayTracing::FOpacityMicromapArray* Owner = nullptr;
+
+		// The input buffer and descriptors only exist to feed this build, so the request holds them until the build is kicked off.
+		FBufferRHIRef InputBuffer;
+		TArray<FRHIOpacityMicromapDesc> Descs;
+
+		RayTracing::FOpacityMicromapBuildRequestHandle RequestHandle;
+
+		float BuildPriority = 0.0f;
+	};
+
+	// Opacity micromap builds scheduled for the current batch.
+	// Requests are only released once the RHI builds are kicked off, since the build params reference request data.
+	struct FOpacityMicromapBuildBatch
+	{
+		TArray<FRHIOpacityMicromapBuildParams, SceneRenderingAllocator> BuildParams;
+		TArray<uint64, SceneRenderingAllocator> BuildScratchSizes;
+		TArray<uint32, SceneRenderingAllocator> ReleaseIndices;
+	};
+
+	FOpacityMicromapBuildRequest& GetOpacityMicromapBuildRequest(RayTracing::FOpacityMicromapBuildRequestHandle Handle);
+
 	void SetupBuildParams(
 		const FBuildRequest& InBuildRequest,
 		TArray<FRayTracingGeometryBuildParams, SceneRenderingAllocator>& OutBuildParams,
 		TArray<uint64, SceneRenderingAllocator>& OutBuildScratchSizes,
 		TArray<FRayTracingGeometry*, SceneRenderingAllocator>& OutReleaseBuffers);
+	void SetupOpacityMicromapBuildParams(const FOpacityMicromapBuildRequest& InBuildRequest, FOpacityMicromapBuildBatch& InOpacityMicromapBatch);
+
+	// Schedules every pending opacity micromap build. They aren't throttled, since BLAS builds may read any of them.
+	void AddPendingOpacityMicromapBuilds(FOpacityMicromapBuildBatch& InOpacityMicromapBatch);
 
 	void RemoveBuildRequestAt(uint32 InRequestIndex);
+	void RemoveOpacityMicromapBuildRequestAt(uint32 InRequestIndex);
 	void BumpBuildRequestVersion(uint32 InRequestIndex);
+	void BumpOpacityMicromapBuildRequestVersion(uint32 InRequestIndex);
 
 	void ReleaseRayTracingGeometryGroupReference(RayTracing::FGeometryGroupHandle Handle);
 
@@ -100,6 +133,9 @@ private:
 
 	TSparseArray<FBuildRequest> GeometryBuildRequests;
 	TArray<uint16> GeometryBuildRequestsVersions;
+
+	TSparseArray<FOpacityMicromapBuildRequest> OpacityMicromapBuildRequests;
+	TArray<uint16> OpacityMicromapBuildRequestsVersions;
 
 	// Operations such as registering geometry/groups can be done from different render command pipes (eg: SkeletalMesh)
 	// so need to use critical section in relevant functions
