@@ -37,7 +37,7 @@ namespace UE::AnimGen::Editor
 		const static FEditorModeID EditorModeId;
 
 		virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
-		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI);
+		virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 
 	private:
 

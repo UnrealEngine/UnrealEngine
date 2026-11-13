@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "TickableEditorObject.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Misc/NotifyHook.h"
 #include "Styling/AppStyle.h"
@@ -63,7 +62,6 @@ namespace UE::AnimDatabase::Editor
 namespace UE::AnimGen::Editor
 {
 	class SControllerViewport;
-	struct FControllerTrainingModel;
 	class SControlObject;
 
 	/** Details customization used to render the appropriate UI for the UAnimGenControllerTrainingSettings object */
@@ -100,7 +98,7 @@ namespace UE::AnimGen::Editor
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	};
 
-	class FControllerToolkit : public FAssetEditorToolkit, public FTickableEditorObject
+	class FControllerToolkit : public FAssetEditorToolkit
 	{
 	public:
 
@@ -115,11 +113,6 @@ namespace UE::AnimGen::Editor
 		virtual FString GetWorldCentricTabPrefix() const override;
 		void AddToolbarButton(FToolBarBuilder& Builder);
 
-		/** FTickableEditorObject interface */
-		virtual void Tick(float DeltaTime) override;
-		virtual TStatId GetStatId() const override;
-		/** End FTickableEditorObject interface */
-
 		/** We keep a pointer to the controller asset. We assume this will out-live the editor toolkit. */
 		UAnimGenController* Controller = nullptr;
 
@@ -128,9 +121,6 @@ namespace UE::AnimGen::Editor
 
 		/** Model for the tracks Widget */
 		TSharedPtr<AnimDatabase::Editor::FTimelineTracksModel> TracksModel;
-
-		/** Controller Training model */
-		TSharedPtr<FControllerTrainingModel> TrainingModel;
 
 		/** Preview Scene for the viewport Widget */
 		TSharedPtr<AnimDatabase::Editor::FPreviewScene> PreviewScene;

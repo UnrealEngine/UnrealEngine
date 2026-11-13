@@ -4264,6 +4264,18 @@ namespace UE::AnimDatabase::Math
 		return false;
 	}
 
+	bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices, const int32 BoneNum)
+	{
+		for (int32 Idx : Indices)
+		{
+			if (Idx < 0 || Idx >= BoneNum)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool BoneIndicesAreSortedAndUnique(const UE::Learning::FIndexSet Indices)
 	{
 		const int32 Num = Indices.Num();
