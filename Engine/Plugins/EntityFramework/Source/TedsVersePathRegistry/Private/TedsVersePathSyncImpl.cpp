@@ -4,11 +4,14 @@
 
 #include "Algo/Copy.h"
 #include "Algo/Reverse.h"
+#include "Containers/PagedArray.h"
+#include "Containers/Set.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TedsVersePathRegistryColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "Misc/MemStack.h"
 #include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
 #include "VersePathRegistryView.h"
@@ -410,69 +413,89 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 
 	TArray<TPair<RowHandle, FPathData>> InitialRows;
 
-	VPR.ForEachPath([&](FPathHandle Handle, const FPathData& PathData)
+	struct FPathSnapshot
+	{
+		FPathHandle Handle;
+		FPathData PathData;
+		UE::Core::FStrongVersePath StrongPath;
+	};
+	// Size in bytes of each mem-stack page of the snapshot.
+	constexpr int32 SnapshotPageSize = 16384;
+	// Lives until the function returns: PathData.Path is weak, and the strong paths here keep it valid once the
+	// registry's lock is released, including for the copies in InitialRows. The mark then frees the pages.
+	FMemMark Mark(FMemStack::Get());
+	TPagedArray<FPathSnapshot, SnapshotPageSize, TMemStackAllocator<>> Snapshot;
+	TSet<FPathHandle> FunctionHandles;
+
+	// The walk holds the registry's lock, which is not recursive, so it only copies. Rows are written after it returns.
+	VPR.ForEachPath([&Snapshot, &FunctionHandles](FPathHandle Handle, const FPathData& PathData)
 		{
 			if (PathData.Kind == EPathKind::Function)
 			{
+				FunctionHandles.Add(Handle);
 				return;
 			}
 
-			if (!PathData.Parent.IsNull())
-			{
-				FPathData ParentData;
-				if (VPR.TryGetPathData(PathData.Parent, ParentData) && ParentData.Kind == EPathKind::Function)
-				{
-					return;
-				}
-			}
-
-			const FString NormalizedPath(PathData.Path.ToString());
-
-			if (const RowHandle ExistingRow = ResolveInternedRow(Storage, NormalizedPath);
-				ExistingRow != InvalidRowHandle)
-			{
-				PromoteRow(Storage, ExistingRow, PathData, Handle);
-				InitialRows.Emplace(ExistingRow, PathData);
-				return;
-			}
-
-			// Kind tag is provided by the per-kind table's schema; AddRow stamps it.
-			const TableHandle TargetTable = TableForKind(PathData.Kind);
-			const RowHandle Row = Storage.AddRow(TargetTable);
-			
-			if (GTedsVprLogPathInterning != 0)
-			{
-				UE_LOGF(LogTedsVersePathSync, Log,
-					"Intern[InitialSync]: path='%ls' raw='%s' len=%d kind=%d",
-					*NormalizedPath, *PathData.Path.ToString(), NormalizedPath.Len(), static_cast<int32>(PathData.Kind));
-			}
-			Storage.MapRow(VersePathMappingDomain, FMapKey(NormalizedPath), Row);
-
-			PopulateRowColumns(Storage, Row, PathData, Handle);
-
-			if (PathData.IsVar())
-			{
-				IsVarRows.Add(Row);
-			}
-			if (PathData.IsAbstract())
-			{
-				IsAbstractRows.Add(Row);
-			}
-			if (PathData.IsFinal())
-			{
-				IsFinalRows.Add(Row);
-			}
-			if (PathData.IsEpicInternalScope())
-			{
-				IsEpicInternalRows.Add(Row);
-			}
-			if (PathData.IsIgnoreAccessSpecifiers())
-			{
-				IsIgnoreAccessSpecifiersRows.Add(Row);
-			}
-
-			InitialRows.Emplace(Row, PathData);
+			Snapshot.Add(FPathSnapshot{.Handle = Handle, .PathData = PathData, .StrongPath = UE::Core::FStrongVersePath(PathData.Path)});
 		});
+
+	for (FPathSnapshot& Entry : Snapshot)
+	{
+		const FPathHandle Handle = Entry.Handle;
+		FPathData& PathData = Entry.PathData;
+
+		if (FunctionHandles.Contains(PathData.Parent))
+		{
+			continue;
+		}
+
+		const FString NormalizedPath(PathData.Path.ToString());
+
+		if (const FTedsRowHandle ExistingRow = ResolveInternedRow(Storage, NormalizedPath);
+			ExistingRow != FTedsRowHandle{})
+		{
+			PromoteRow(Storage, ExistingRow, PathData, Handle);
+			InitialRows.Emplace(ExistingRow, MoveTemp(PathData));
+			continue;
+		}
+
+		// Kind tag is provided by the per-kind table's schema; AddRow stamps it.
+		const TableHandle TargetTable = TableForKind(PathData.Kind);
+		const FTedsRowHandle Row = Storage.AddRow(TargetTable);
+
+		if (GTedsVprLogPathInterning != 0)
+		{
+			UE_LOGF(LogTedsVersePathSync, Log,
+				"Intern[InitialSync]: path='%ls' raw='%s' len=%d kind=%d",
+				*NormalizedPath, *PathData.Path.ToString(), NormalizedPath.Len(), static_cast<int32>(PathData.Kind));
+		}
+		Storage.MapRow(VersePathMappingDomain, FMapKey(NormalizedPath), Row);
+
+		PopulateRowColumns(Storage, Row, PathData, Handle);
+
+		if (PathData.IsVar())
+		{
+			IsVarRows.Add(Row);
+		}
+		if (PathData.IsAbstract())
+		{
+			IsAbstractRows.Add(Row);
+		}
+		if (PathData.IsFinal())
+		{
+			IsFinalRows.Add(Row);
+		}
+		if (PathData.IsEpicInternalScope())
+		{
+			IsEpicInternalRows.Add(Row);
+		}
+		if (PathData.IsIgnoreAccessSpecifiers())
+		{
+			IsIgnoreAccessSpecifiersRows.Add(Row);
+		}
+
+		InitialRows.Emplace(Row, MoveTemp(PathData));
+	}
 
 	auto BatchAdd = [&Storage](const TArray<RowHandle>& Rows, const UScriptStruct* Tag)
 		{
