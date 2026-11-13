@@ -126,6 +126,11 @@ public class UnrealCanvasBridge : ModuleRules
 			"MediaAssets",
 			// UMediaSoundComponent is a USynthComponent: the punch's video sound.
 			"AudioMixer",
+			// Asks Electra's decoder registry which codecs the punch can play
+			// (UUnrealCanvasHolePunchBinding::GetVideoDecoders): a Linux editor built
+			// without libav has no H.264 decoder.
+			"ElectraCodecFactory",
+			"ElectraBase",
 			// Background TMV transcodes of punched videos (FUnrealCanvasPunchTmvCache), so
 			// scrubbing a long-GOP source stops costing a player seek per frame.
 			// TmvMedia is off by default. This plugin's own descriptor,
