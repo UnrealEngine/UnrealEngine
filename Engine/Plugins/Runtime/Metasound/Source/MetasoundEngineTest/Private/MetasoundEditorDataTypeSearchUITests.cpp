@@ -89,6 +89,8 @@ namespace Metasound::Test::EditorDataTypeSearchUI
 				Editor = nullptr;
 			}
 
+			Metasound::Test::EditorUtils::ResetTransactionsRecordingPackage(AssetPackage);
+
 			Frontend::IDocumentBuilderRegistry* Registry = Frontend::IDocumentBuilderRegistry::Get();
 			if (Patch)
 			{

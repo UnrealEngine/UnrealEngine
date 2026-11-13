@@ -28,6 +28,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundVertex.h"
 #include "IMetasoundEditor.h"
+#include "MetaSoundEditorTestUtils.h"
 #include "Misc/App.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -180,6 +181,8 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 				Editor->CloseWindow(EAssetEditorCloseReason::AssetEditorHostClosed);
 				Editor = nullptr;
 			}
+
+			Metasound::Test::EditorUtils::ResetTransactionsRecordingPackage(AssetPackage);
 
 			// Finish building in the builder registry so the builder is deregistered.
 			if (Patch)

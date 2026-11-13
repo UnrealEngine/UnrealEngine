@@ -7,6 +7,8 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundEditorGraphNode.h"
@@ -64,6 +66,38 @@ namespace Metasound::Test::EditorUtils
 			}
 		}
 		return nullptr;
+	}
+
+	// Resets the editor transaction buffer if any undo entry records an object in InPackage. A later undo over a test's
+	// garbage package crashes. The buffer cannot drop single entries, so a reset also clears unrelated history.
+	inline void ResetTransactionsRecordingPackage(const UPackage* InPackage)
+	{
+		if (!InPackage || !GEditor || !GEditor->Trans)
+		{
+			return;
+		}
+
+		TArray<UObject*> TransactionObjects;
+		for (int32 Index = 0; Index < GEditor->Trans->GetQueueLength(); ++Index)
+		{
+			const FTransaction* Transaction = GEditor->Trans->GetTransaction(Index);
+			if (!Transaction)
+			{
+				continue;
+			}
+
+			TransactionObjects.Reset();
+			Transaction->GetTransactionObjects(TransactionObjects);
+			const bool bRecordsPackage = TransactionObjects.ContainsByPredicate([InPackage](const UObject* InObject)
+			{
+				return InObject && (InObject->GetPackage() == InPackage);
+			});
+			if (bRecordsPackage)
+			{
+				GEditor->ResetTransaction(INVTEXT("MetaSound editor test teardown"));
+				return;
+			}
+		}
 	}
 }
 
