@@ -407,7 +407,8 @@ namespace NiagaraLightweightConversion
 				const TOptional<float> Min = ReadInputConstant<float>(Reader, *Dynamic, TEXT("Minimum"), FNiagaraTypeDefinition::GetFloatDef());
 				const TOptional<float> Max = ReadInputConstant<float>(Reader, *Dynamic, TEXT("Maximum"), FNiagaraTypeDefinition::GetFloatDef());
 				if (!Min.IsSet() || !Max.IsSet() || !FMath::IsFinite(*Min) || !FMath::IsFinite(*Max)) { return false; }
-				Out.InitRange(*Min, *Max);
+				// The stock input accepts its bounds in either order; a Lightweight range needs them ordered.
+				Out.InitRange(FMath::Min(*Min, *Max), FMath::Max(*Min, *Max));
 				return true;
 			}
 			if (IsStockInput(*Dynamic, TEXT("Multiply_Float"), TEXT("/Niagara/DynamicInputs/Multiply/")))
@@ -431,7 +432,7 @@ namespace NiagaraLightweightConversion
 		return false;
 	}
 
-	// A User parameter linked to the input becomes a binding; otherwise a constant or stock random range.
+	// A User, System or parameter collection parameter linked to the input becomes a binding; otherwise a constant or stock random range.
 	static bool ReadSpawnTimeInput(const FRapidIterationReader& Reader, UNiagaraNodeFunctionCall& Node, FNiagaraDistributionRangeFloat& Out)
 	{
 		const UEdGraphPin* Pin = GetInputPin(Node, TEXT("Spawn Time"));
@@ -439,7 +440,8 @@ namespace NiagaraLightweightConversion
 		if (LinkedPin && LinkedPin->GetOwningNode()->GetClass()->GetFName() == TEXT("NiagaraNodeParameterMapGet"))
 		{
 			const FNiagaraVariable Parameter = UEdGraphSchema_Niagara::PinToNiagaraVariable(LinkedPin);
-			if (Parameter.GetType() != FNiagaraTypeDefinition::GetFloatDef() || !Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString))
+			const bool bBindableNamespace = Parameter.IsInNameSpace(FNiagaraConstants::UserNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString) || Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString);
+			if (Parameter.GetType() != FNiagaraTypeDefinition::GetFloatDef() || !bBindableNamespace)
 			{
 				return false;
 			}

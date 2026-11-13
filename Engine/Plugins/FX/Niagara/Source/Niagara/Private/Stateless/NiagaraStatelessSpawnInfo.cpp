@@ -14,7 +14,9 @@ bool FNiagaraStatelessSpawnInfo::IsValid(TOptional<float> LoopDuration) const
 			{
 				if (!SpawnTime.IsBinding() && !SpawnTime.IsExpression())
 				{
-					if (SpawnTime.Max < 0.0f || SpawnTime.Min >= LoopDuration.Get(SpawnTime.Min + UE_SMALL_NUMBER))
+					const float EarliestTime = FMath::Min(SpawnTime.Min, SpawnTime.Max);
+					const float LatestTime = FMath::Max(SpawnTime.Min, SpawnTime.Max);
+					if (LatestTime < 0.0f || EarliestTime >= LoopDuration.Get(EarliestTime + UE_SMALL_NUMBER))
 					{
 						return false;
 					}

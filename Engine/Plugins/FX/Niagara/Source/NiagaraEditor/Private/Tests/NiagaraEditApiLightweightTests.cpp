@@ -964,6 +964,8 @@ void FNiagaraEditApiLightweightSpec::Define()
 			Entry.Rate.Mode = ENiagaraDistributionMode::Binding;
 			Entry.Rate.ParameterBinding = FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Missing"));
 			TestEntryRaised(TEXT("An unknown rate binding"), Entry, TEXT("no user parameter"));
+			Entry.Rate.ParameterBinding = FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("System.Missing"));
+			TestEntryRaised(TEXT("An unknown System rate binding"), Entry, TEXT("not a System attribute"));
 			TestRaised(TEXT("An empty id"), [this, &Valid]() { Api()->SetSpawnInfo(Stateless, FNiagaraEditApiLightweightSpawnInfoId(), Valid); }, TEXT("id is empty"));
 			TestRaised(TEXT("An unknown id"), [this, &Valid]() { Api()->SetSpawnInfo(Stateless, MakeId(Stateless, FGuid::NewGuid()), Valid); }, TEXT("re-read GetSpawnInfos"));
 			TestRaised(TEXT("A null emitter"), [&Id, &Valid]() { Api()->SetSpawnInfo(nullptr, Id, Valid); }, TEXT("null"));
@@ -971,6 +973,18 @@ void FNiagaraEditApiLightweightSpec::Define()
 			const FNiagaraStatelessSpawnInfo After = CopySpawnInfo(Id);
 			TestTrue(TEXT("Refusals leave the entry"), After.Rate.Min == 10.0f && After.Rate.Max == 20.0f && After.Amount.Min == Valid.Amount.Min);
 			TestEqual(TEXT("Refusals record nothing"), Transactions->GetQueueLength(), QueueLength);
+		});
+
+		It("A spawn time bound to a System attribute is accepted, as the stack's binding picker offers them", [this]()
+		{
+			const FNiagaraEditApiLightweightSpawnInfoId Id = Api()->GetSpawnInfos(Stateless)[0];
+			FNiagaraStatelessSpawnInfo Entry = CopySpawnInfo(Id);
+			Entry.Type = ENiagaraStatelessSpawnInfoType::Burst;
+			Entry.SpawnTime.Mode = ENiagaraDistributionMode::Binding;
+			Entry.SpawnTime.ParameterBinding = FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("System.Age"));
+			TestNotRaised(TEXT("The System binding"), [this, &Id, &Entry]() { Api()->SetSpawnInfo(Stateless, Id, Entry); });
+			const FNiagaraStatelessSpawnInfo Written = CopySpawnInfo(Id);
+			TestTrue(TEXT("The binding reads back"), Written.SpawnTime.IsBinding() && Written.SpawnTime.ParameterBinding.GetName() == TEXT("System.Age"));
 		});
 
 		It("Adding an entry has listeners rebuild their rows before the post the details panel reads them on", [this]()

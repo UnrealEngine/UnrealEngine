@@ -7,8 +7,15 @@
 #include "EditApi/NiagaraEditApiUtilities.h"
 #include "NiagaraCommon.h"
 #include "NiagaraConstants.h"
+#include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraGraph.h"
+#include "NiagaraNodeParameterMapBase.h"
+#include "NiagaraParameterCollection.h"
+#include "NiagaraParameterMapHistory.h"
 #include "NiagaraParameterReferences.h"
+#include "NiagaraScript.h"
+#include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
 #include "PropertyBindingDataView.h"
 #include "Stateless/NiagaraStatelessDistribution.h"
@@ -100,6 +107,31 @@ namespace NiagaraEditApiLightweightPrivate
 		Available.Sort();
 		OutError = FString::Printf(TEXT("The system has no user parameter named '%s'. It has: %s."), *Binding.ToString(), Available.Num() > 0 ? *FString::Join(Available, TEXT(", ")) : TEXT("none"));
 		return false;
+	}
+
+	/** The non-User parameters the stack's binding picker offers, matched on exact name and type as the runtime does. */
+	bool IsSystemOrCollectionParameter(const UNiagaraSystem& System, const FNiagaraVariableBase& Parameter)
+	{
+		if (Parameter.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
+		{
+			const UNiagaraScript* SystemUpdateScript = System.GetSystemUpdateScript();
+			const UNiagaraScriptSource* Source = SystemUpdateScript ? Cast<UNiagaraScriptSource>(SystemUpdateScript->GetLatestSource()) : nullptr;
+			if (!Source)
+			{
+				return false;
+			}
+			for (const FNiagaraParameterMapHistory& History : UNiagaraNodeParameterMapBase::GetParameterMaps(Source->NodeGraph))
+			{
+				if (History.Variables.ContainsByPredicate([&Parameter](const FNiagaraVariableBase& Variable) { return Variable == Parameter; }))
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+		TArray<UNiagaraParameterCollection*> Collections;
+		FNiagaraEditorUtilities::GetAvailableParameterCollections(Collections);
+		return Collections.ContainsByPredicate([&Parameter](const UNiagaraParameterCollection* Collection) { return Collection && Collection->GetParameters().Contains(Parameter); });
 	}
 
 	/** A stale id must fail; addressing by index would silently retarget the edit after a remove. */
@@ -456,6 +488,15 @@ namespace NiagaraEditApiLightweightPrivate
 				return false;
 			}
 			const UNiagaraSystem* System = Emitter.GetTypedOuter<UNiagaraSystem>();
+			if (System && (Range.ParameterBinding.IsInNameSpace(FNiagaraConstants::SystemNamespaceString) || Range.ParameterBinding.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString)))
+			{
+				if (!IsSystemOrCollectionParameter(*System, Range.ParameterBinding))
+				{
+					OutError = FString::Printf(TEXT("%s binds '%s', which is not a System attribute or parameter collection parameter of type %s."), *PropertyName.ToString(), *Range.ParameterBinding.GetName().ToString(), *Range.GetBindingTypeDef().GetName());
+					return false;
+				}
+				return true;
+			}
 			FNiagaraVariableBase Parameter;
 			FString BindingError;
 			if (System && !TryValidateBinding(*System, Range.GetBindingTypeDef(), Range.ParameterBinding.GetName(), Parameter, BindingError))

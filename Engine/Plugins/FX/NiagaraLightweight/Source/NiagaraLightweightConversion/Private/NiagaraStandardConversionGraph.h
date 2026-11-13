@@ -48,6 +48,8 @@ public:
 private:
 	bool Error(const UNiagaraNodeFunctionCall* Node, const TCHAR* InputName, const FString& Message);
 	bool ValidateRead(UNiagaraNodeFunctionCall& Node, const TCHAR* InputName, FNiagaraVariableBase Value);
+	/** True for the parameters a Lightweight distribution can bind: the source system's User parameters and System attributes, and parameter collection parameters. */
+	bool IsSourceBinding(const FNiagaraVariableBase& Value) const;
 	bool ConfigureRandom(UNiagaraNodeFunctionCall& Node);
 	UNiagaraNodeOutput* FindOutput(ENiagaraScriptUsage Usage, const TCHAR* Context);
 	bool ResolveInput(UNiagaraNodeFunctionCall& Node, const TCHAR* InputName, FNiagaraVariable& OutVariable, UEdGraphPin*& OutStaticPin, UNiagaraScriptVariable*& OutScriptVariable, bool bRequireActive = true);
@@ -62,5 +64,6 @@ private:
 	TStrongObjectPtr<UNiagaraSystem> TraversalContext;
 	TMap<const UNiagaraNodeFunctionCall*, ENiagaraScriptUsage> NodeUsages;
 	TSet<FNiagaraVariableBase> UserBindings;
+	TSet<FNiagaraVariableBase> SystemBindings;
 };
 }

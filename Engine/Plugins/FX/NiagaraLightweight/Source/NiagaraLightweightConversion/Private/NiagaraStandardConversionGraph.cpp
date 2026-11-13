@@ -3,6 +3,7 @@
 #include "NiagaraStandardConversionGraph.h"
 
 #include "EdGraphSchema_Niagara.h"
+#include "NiagaraConstants.h"
 #include "NiagaraDataInterfaceColorCurve.h"
 #include "NiagaraDataInterfaceCurve.h"
 #include "NiagaraDataInterfaceVector2DCurve.h"
@@ -13,6 +14,7 @@
 #include "NiagaraNodeCustomHlsl.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeOutput.h"
+#include "NiagaraParameterCollection.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
@@ -168,6 +170,20 @@ FGraphBuilder::FGraphBuilder(UNiagaraEmitter& InEmitter, TArray<FString>& OutErr
 				if (Parameter.GetName().ToString().StartsWith(TEXT("User.")))
 				{
 					UserBindings.Add(Parameter);
+				}
+			}
+			for (const UNiagaraScript* SystemScript : { SourceSystem->GetSystemSpawnScript(), SourceSystem->GetSystemUpdateScript() })
+			{
+				if (!SystemScript)
+				{
+					continue;
+				}
+				for (const FNiagaraVariableBase& Attribute : SystemScript->GetVMExecutableData().Attributes)
+				{
+					if (Attribute.IsInNameSpace(FNiagaraConstants::SystemNamespaceString))
+					{
+						SystemBindings.Add(Attribute);
+					}
 				}
 			}
 		}
@@ -528,7 +544,7 @@ bool FGraphBuilder::ValidateRead(UNiagaraNodeFunctionCall& Node, const TCHAR* In
 	{
 		return Error(&Node, InputName, TEXT("Conversion cannot introduce helper attributes."));
 	}
-	if (UserBindings.Contains(Value)) { return true; }
+	if (IsSourceBinding(Value)) { return true; }
 	bool bInitializer = false, bParticleState = false, bSolver = false;
 	for (const TPair<const UNiagaraNodeFunctionCall*, ENiagaraScriptUsage>& Entry : NodeUsages)
 	{
@@ -558,6 +574,20 @@ bool FGraphBuilder::ValidateRead(UNiagaraNodeFunctionCall& Node, const TCHAR* In
 	if (Value == FNiagaraVariableBase(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Engine.Owner.Scale")) ||
 		Value == FNiagaraVariableBase(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Engine.Emitter.SimulationPosition"))) { return true; }
 	return Error(&Node, InputName, FString::Printf(TEXT("Parameter '%s' has no checked standard-module input mapping."), *Value.GetName().ToString()));
+}
+
+bool FGraphBuilder::IsSourceBinding(const FNiagaraVariableBase& Value) const
+{
+	if (UserBindings.Contains(Value) || SystemBindings.Contains(Value))
+	{
+		return true;
+	}
+	if (Value.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
+	{
+		const UNiagaraParameterCollection* Collection = GetDefault<UEdGraphSchema_Niagara>()->VariableIsFromParameterCollection(FNiagaraVariable(Value));
+		return Collection && Collection->GetParameters().Contains(Value);
+	}
+	return false;
 }
 
 bool FGraphBuilder::SetLinked(UNiagaraNodeFunctionCall& Node, const TCHAR* InputName, FNiagaraVariableBase Value)
@@ -652,9 +682,9 @@ bool FGraphBuilder::SetFloatDistribution(UNiagaraNodeFunctionCall& Node, const T
 {
 	if (Distribution.IsBinding())
 	{
-		if (!UserBindings.Contains(Distribution.ParameterBinding) || Distribution.ParameterBinding.GetType() != Type)
+		if (!IsSourceBinding(Distribution.ParameterBinding) || Distribution.ParameterBinding.GetType() != Type)
 		{
-			return Error(&Node, InputName, TEXT("Binding requires an existing exactly typed User parameter."));
+			return Error(&Node, InputName, FString::Printf(TEXT("Binding '%s' requires an existing exactly typed User, System or parameter collection parameter."), *Distribution.ParameterBinding.GetName().ToString()));
 		}
 		return SetLinked(Node, InputName, Distribution.ParameterBinding);
 	}
@@ -825,9 +855,9 @@ bool FGraphBuilder::SetDistribution(UNiagaraNodeFunctionCall& Node, const TCHAR*
 {
 	if (Value.IsBinding())
 	{
-		if (Value.ParameterBinding.GetType() != FNiagaraTypeDefinition::GetIntDef() || !UserBindings.Contains(Value.ParameterBinding))
+		if (Value.ParameterBinding.GetType() != FNiagaraTypeDefinition::GetIntDef() || !IsSourceBinding(Value.ParameterBinding))
 		{
-			return Error(&Node, InputName, TEXT("Integer binding requires an existing typed User parameter."));
+			return Error(&Node, InputName, FString::Printf(TEXT("Integer binding '%s' requires an existing typed User, System or parameter collection parameter."), *Value.ParameterBinding.GetName().ToString()));
 		}
 		return SetLinked(Node, InputName, Value.ParameterBinding);
 	}

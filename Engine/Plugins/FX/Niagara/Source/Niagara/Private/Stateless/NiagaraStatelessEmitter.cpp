@@ -3,6 +3,7 @@
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterData.h"
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
+#include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessModule.h"
 #include "Stateless/NiagaraStatelessDrawDebugContext.h"
 #include "Stateless/NiagaraStatelessParticleSimExecData.h"
@@ -42,21 +43,21 @@
 namespace NiagaraStatelessEmitterPrivate
 {
 	template<typename TAction>
-	void ForEachParameterCollectionBinding(TConstArrayView<TObjectPtr<UNiagaraStatelessModule>> Modules, TAction Action)
+	void ForEachParameterCollectionBinding(const UNiagaraStatelessEmitter& Emitter, TConstArrayView<TObjectPtr<UNiagaraStatelessModule>> Modules, TAction Action)
 	{
+		const auto VisitReference = [&Action](const FNiagaraParameterReference& Reference)
+		{
+			if (Reference.Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
+			{
+				Action(Reference.Parameter);
+			}
+		};
+
+		// The walk does not follow sub-objects, so the emitter's own bindings (emitter state and spawn infos) are walked separately from its modules
+		FNiagaraParameterReferenceWalk::ForEachReference(Emitter.GetClass(), &Emitter, VisitReference);
 		for (const UNiagaraStatelessModule* Module : Modules)
 		{
-			FNiagaraParameterReferenceWalk::ForEachReference(
-				Module->GetClass(),
-				Module,
-				[&Action](const FNiagaraParameterReference& Reference)
-				{
-					if (Reference.Parameter.IsInNameSpace(FNiagaraConstants::ParameterCollectionNamespaceString))
-					{
-						Action(Reference.Parameter);
-					}
-				}
-			);
+			FNiagaraParameterReferenceWalk::ForEachReference(Module->GetClass(), Module, VisitReference);
 		}
 	}
 
@@ -142,6 +143,20 @@ namespace NiagaraStatelessInternal
 			}
 		}
 		return INDEX_NONE;
+	}
+
+	// The emitter instance evaluates these distributions itself, so their expression is replaced with the built one, which is the only one with resolved parameter offsets
+	template<typename TDistribution, typename TDefaultValue>
+	void ConvertInstanceDistribution(const FNiagaraStatelessEmitterDataBuildContext& BuildContext, TDistribution& Distribution, TDefaultValue DefaultValue)
+	{
+		BuildContext.ConvertDistributionToRange(Distribution, DefaultValue);
+		if (Distribution.IsExpression())
+		{
+			if (const FNiagaraStatelessExpression* Expression = Distribution.ParameterExpression.template GetPtr<FNiagaraStatelessExpression>())
+			{
+				Distribution.ParameterExpression = Expression->Build(BuildContext);
+			}
+		}
 	}
 
 	bool IsValid(const FNiagaraStatelessEmitterData& EmitterData)
@@ -364,7 +379,7 @@ void UNiagaraStatelessEmitter::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::C
 	// A binding resolves to the first saved collection whose namespace and parameters hold it, so every collection
 	// whose namespace can hold a binding is an input: its parameters decide the resolution.
 	TArray<FNiagaraVariableBase> BindingVariables;
-	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(Modules,
+	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(*this, Modules,
 		[&BindingVariables](const FNiagaraVariableBase& Variable)
 		{
 			BindingVariables.AddUnique(Variable);
@@ -611,7 +626,7 @@ void UNiagaraStatelessEmitter::CacheParameterCollectionReferences()
 	const bool bCanLoad = !FUObjectThreadContext::Get().IsRoutingPostLoad;
 	const bool bSearchLoadedCollections = !IsRunningCookCommandlet();
 	TOptional<TArray<FAssetData>> CollectionAssets;
-	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(Modules,
+	NiagaraStatelessEmitterPrivate::ForEachParameterCollectionBinding(*this, Modules,
 		[this, bCanLoad, bSearchLoadedCollections, &CollectionAssets](const FNiagaraVariableBase& Variable)
 		{
 			if (!CollectionAssets.IsSet())
@@ -797,21 +812,21 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		}
 
 		// Populate any renderer bindings from the emitter state and spawn infos
-		EmitterBuildContext.ConvertDistributionToRange(StatelessEmitterData->EmitterState.LoopDuration, 0.0f);
-		EmitterBuildContext.ConvertDistributionToRange(StatelessEmitterData->EmitterState.LoopDelay, 0.0f);
-		for ( const FNiagaraStatelessSpawnInfo& SpawnInfo : StatelessEmitterData->SpawnInfos )
+		NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, StatelessEmitterData->EmitterState.LoopDuration, 0.0f);
+		NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, StatelessEmitterData->EmitterState.LoopDelay, 0.0f);
+		for ( FNiagaraStatelessSpawnInfo& SpawnInfo : StatelessEmitterData->SpawnInfos )
 		{
 			if (SpawnInfo.Type == ENiagaraStatelessSpawnInfoType::Rate)
 			{
-				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.Rate, 0.0f);
+				NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, SpawnInfo.Rate, 0.0f);
 			}
 			else //if (SpawnInfo.Type == ENiagaraStatelessSpawnInfoType::Burst)
 			{
-				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.Amount, 0);
-				EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.SpawnTime, 0.0f);
+				NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, SpawnInfo.Amount, 0);
+				NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, SpawnInfo.SpawnTime, 0.0f);
 			}
-			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.SpawnProbability, 0.0f);
-			EmitterBuildContext.ConvertDistributionToRange(SpawnInfo.LoopCountLimit, 0);
+			NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, SpawnInfo.SpawnProbability, 0.0f);
+			NiagaraStatelessInternal::ConvertInstanceDistribution(EmitterBuildContext, SpawnInfo.LoopCountLimit, 0);
 		}
 
 		// Prepare renderer bindings this avoids having to do this per instance spawned
