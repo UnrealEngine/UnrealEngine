@@ -274,6 +274,7 @@ namespace UnrealGameSync
 		float[] _columnWeights = Array.Empty<float>();
 		int[] _minColumnWidths = Array.Empty<int>();
 		int[] _desiredColumnWidths = Array.Empty<int>();
+		int _columnWidthsDpi;
 		string? _lastColumnSettings;
 		List<ColumnHeader> _customColumns = new List<ColumnHeader>();
 		int _maxBuildBadgeChars;
@@ -812,6 +813,7 @@ namespace UnrealGameSync
 				}
 
 				float dpiScaleX = DeviceDpi / 96.0f;
+				_columnWidthsDpi = DeviceDpi;
 
 				_minColumnWidths = Enumerable.Repeat((int)(32 * dpiScaleX), BuildList.Columns.Count).ToArray();
 				_minColumnWidths[IconColumn.Index] = (int)(50 * dpiScaleX);
@@ -3823,8 +3825,8 @@ namespace UnrealGameSync
 				return;
 			}
 
-			float dpiScaleX = e.Graphics.DpiX / 96.0f;
-			float dpiScaleY = e.Graphics.DpiY / 96.0f;
+			float dpiScaleX = DeviceDpi / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 
 			float iconY = e.Bounds.Top + (e.Bounds.Height - 16 * dpiScaleY) / 2;
 
@@ -3856,15 +3858,15 @@ namespace UnrealGameSync
 				float minX = 4 * dpiScaleX;
 				if ((summary != null && _eventMonitor.WasSyncedByCurrentUser(summary.ChangeNumber)) || (_workspace != null && _workspace.CurrentChangeNumber == change.Number))
 				{
-					e.Graphics.DrawImage(Properties.Resources.Icons, minX, iconY, PreviousSyncIcon, GraphicsUnit.Pixel);
+					DrawBuildListIcon(e.Graphics, minX, iconY, PreviousSyncIcon);
 				}
 				else if (_workspaceSettings != null && _workspace != null && _workspace.State.AdditionalChangeNumbers.Contains(change.Number))
 				{
-					e.Graphics.DrawImage(Properties.Resources.Icons, minX, iconY, AdditionalSyncIcon, GraphicsUnit.Pixel);
+					DrawBuildListIcon(e.Graphics, minX, iconY, AdditionalSyncIcon);
 				}
 				else if (allowSync && ((summary != null && summary.LastStarReview != null && summary.LastStarReview.Type == EventType.Starred) || _promotedChangeNumbers.Contains(change.Number)))
 				{
-					e.Graphics.DrawImage(Properties.Resources.Icons, minX, iconY, PromotedBuildIcon, GraphicsUnit.Pixel);
+					DrawBuildListIcon(e.Graphics, minX, iconY, PromotedBuildIcon);
 				}
 				minX += PromotedBuildIcon.Width * dpiScaleX;
 
@@ -3924,7 +3926,7 @@ namespace UnrealGameSync
 							}
 						}
 					}
-					e.Graphics.DrawImage(Properties.Resources.Icons, minX, iconY, qualityIcon, GraphicsUnit.Pixel);
+					DrawBuildListIcon(e.Graphics, minX, iconY, qualityIcon);
 
 					minX += qualityIcon.Width * dpiScaleX;
 				}
@@ -3999,12 +4001,12 @@ namespace UnrealGameSync
 					Tuple<string, float> progress = _workspace.CurrentProgress;
 
 					maxX -= CancelIcon.Width * dpiScaleX;
-					e.Graphics.DrawImage(Properties.Resources.Icons, maxX, iconY, CancelIcon, GraphicsUnit.Pixel);
+					DrawBuildListIcon(e.Graphics, maxX, iconY, CancelIcon);
 
 					if (!Splitter.IsLogVisible())
 					{
 						maxX -= InfoIcon.Width * dpiScaleX;
-						e.Graphics.DrawImage(Properties.Resources.Icons, maxX, iconY, InfoIcon, GraphicsUnit.Pixel);
+						DrawBuildListIcon(e.Graphics, maxX, iconY, InfoIcon);
 					}
 
 					float minX = e.Bounds.Left;
@@ -4021,10 +4023,10 @@ namespace UnrealGameSync
 						EventData? review = _eventMonitor.GetReviewByCurrentUser(change.Number);
 
 						maxX -= FrownIcon.Width * dpiScaleX;
-						e.Graphics.DrawImage(Properties.Resources.Icons, maxX, iconY, (review == null || !EventMonitor.IsPositiveReview(review.Type)) ? FrownIcon : DisabledFrownIcon, GraphicsUnit.Pixel);
+						DrawBuildListIcon(e.Graphics, maxX, iconY, (review == null || !EventMonitor.IsPositiveReview(review.Type)) ? FrownIcon : DisabledFrownIcon);
 
 						maxX -= HappyIcon.Width * dpiScaleX;
-						e.Graphics.DrawImage(Properties.Resources.Icons, maxX, iconY, (review == null || !EventMonitor.IsNegativeReview(review.Type)) ? HappyIcon : DisabledHappyIcon, GraphicsUnit.Pixel);
+						DrawBuildListIcon(e.Graphics, maxX, iconY, (review == null || !EventMonitor.IsNegativeReview(review.Type)) ? HappyIcon : DisabledHappyIcon);
 					}
 					else if (e.ItemIndex == BuildList.HoverItem && allowSync)
 					{
@@ -5525,10 +5527,10 @@ namespace UnrealGameSync
 
 			using (Graphics graphics = CreateGraphics())
 			{
-				int statusPanelHeight = (int)(148.0f * graphics.DpiY / 96.0f);
+				int statusPanelHeight = (int)(148.0f * DeviceDpi / 96.0f);
 				if (alert != null)
 				{
-					statusPanelHeight += (int)(40.0f * graphics.DpiY / 96.0f);
+					statusPanelHeight += (int)(40.0f * DeviceDpi / 96.0f);
 				}
 				if (StatusLayoutPanel.RowStyles[0].Height != statusPanelHeight)
 				{
@@ -5692,7 +5694,9 @@ namespace UnrealGameSync
 				Dictionary<string, string> variables = _workspace.GetVariables(GetEditorBuildConfig());
 				string[] gpuEntries = GpuDriverInfo.CollectSdkInfoEntries(BranchDirectoryName, _logger);
 				string[] combined = sdkInfoEntries.Concat(gpuEntries).ToArray();
-				using SdkInfoWindow window = new SdkInfoWindow(combined, variables, _badgeFont!);
+				// Give the dialog its own copy of the badge font: a DPI change while it is open replaces and disposes ours
+				using Font badgeFont = new Font(_badgeFont!, _badgeFont!.Style);
+				using SdkInfoWindow window = new SdkInfoWindow(combined, variables, badgeFont);
 				window.ShowDialog();
 			}
 		}
@@ -6117,10 +6121,20 @@ namespace UnrealGameSync
 						{
 							Rectangle subItemRect = hitTest.Item.SubItems[StatusColumn.Index].Bounds;
 
+							// Match the DPI-scaled icon positions used when drawing the status column
+							float dpiScaleX = DeviceDpi / 96.0f;
+
 							if (_workspace.IsBusy())
 							{
-								Rectangle cancelRect = new Rectangle(subItemRect.Right - 16, subItemRect.Top, 16, subItemRect.Height);
-								Rectangle infoRect = new Rectangle(subItemRect.Right - 32, subItemRect.Top, 16, subItemRect.Height);
+								int cancelWidth = (int)(CancelIcon.Width * dpiScaleX);
+								int infoWidth = (int)(InfoIcon.Width * dpiScaleX);
+								Rectangle cancelRect = new Rectangle(subItemRect.Right - cancelWidth, subItemRect.Top, cancelWidth, subItemRect.Height);
+								Rectangle infoRect = new Rectangle(subItemRect.Right - cancelWidth - infoWidth, subItemRect.Top, infoWidth, subItemRect.Height);
+
+								// The icons can be wider than a narrow status column; only accept clicks inside the column itself
+								cancelRect.Intersect(subItemRect);
+								infoRect.Intersect(subItemRect);
+
 								if (cancelRect.Contains(args.Location))
 								{
 									CancelWorkspaceUpdate();
@@ -6132,8 +6146,15 @@ namespace UnrealGameSync
 							}
 							else
 							{
-								Rectangle happyRect = new Rectangle(subItemRect.Right - 32, subItemRect.Top, 16, subItemRect.Height);
-								Rectangle frownRect = new Rectangle(subItemRect.Right - 16, subItemRect.Top, 16, subItemRect.Height);
+								int frownWidth = (int)(FrownIcon.Width * dpiScaleX);
+								int happyWidth = (int)(HappyIcon.Width * dpiScaleX);
+								Rectangle happyRect = new Rectangle(subItemRect.Right - frownWidth - happyWidth, subItemRect.Top, happyWidth, subItemRect.Height);
+								Rectangle frownRect = new Rectangle(subItemRect.Right - frownWidth, subItemRect.Top, frownWidth, subItemRect.Height);
+
+								// The icons can be wider than a narrow status column; only accept clicks inside the column itself
+								happyRect.Intersect(subItemRect);
+								frownRect.Intersect(subItemRect);
+
 								if (happyRect.Contains(args.Location))
 								{
 									_eventMonitor.PostEvent(change.Number, EventType.Good);
@@ -6161,7 +6182,7 @@ namespace UnrealGameSync
 							if (layoutInfo._descriptionBadges.Count > 0)
 							{
 								Point buildListLocation = GetBadgeListLocation(layoutInfo._descriptionBadges, hitTest.SubItem.Bounds, HorizontalAlign.Right, VerticalAlignment.Middle);
-								buildListLocation.Offset(-2, 0);
+								buildListLocation.Offset(-(int)(2 * DeviceDpi / 96.0f), 0); // Same inset as when drawing the badges
 
 								foreach (BadgeInfo badge in layoutInfo._descriptionBadges)
 								{
@@ -6395,6 +6416,7 @@ namespace UnrealGameSync
 					if (layoutInfo._descriptionBadges.Count > 0)
 					{
 						Point listLocation = GetBadgeListLocation(layoutInfo._descriptionBadges, hitTest.SubItem!.Bounds, HorizontalAlign.Right, VerticalAlignment.Middle);
+						listLocation.Offset(-(int)(2 * DeviceDpi / 96.0f), 0); // Same inset as when drawing the badges
 						newHoverBadgeUniqueId = HitTestBadge(e.Location, layoutInfo._descriptionBadges, listLocation)?._uniqueId;
 					}
 				}
@@ -6924,6 +6946,14 @@ namespace UnrealGameSync
 			}
 		}
 
+		// Draws an icon from the icon strip at this control's DPI. Without an explicit destination size, GDI+ scales the 96 DPI strip by the
+		// system DPI, so the icons would be drawn at the primary monitor's size and overlap each other on a monitor with a lower scale.
+		void DrawBuildListIcon(Graphics graphics, float x, float y, Rectangle icon)
+		{
+			float dpiScale = DeviceDpi / 96.0f;
+			graphics.DrawImage(Properties.Resources.Icons, new RectangleF(x, y, icon.Width * dpiScale, icon.Height * dpiScale), icon, GraphicsUnit.Pixel);
+		}
+
 		private void BuildList_FontChanged(object? sender, EventArgs e)
 		{
 			_buildFont?.Dispose();
@@ -6933,12 +6963,67 @@ namespace UnrealGameSync
 			_selectedBuildFont = new Font(_buildFont!, FontStyle.Bold);
 
 			_badgeFont?.Dispose();
-			_badgeFont = new Font(_buildFont!.FontFamily, _buildFont.SizeInPoints - 2, FontStyle.Bold);
+			// Font sizes are in points at the system DPI, and the list font has already been scaled from there to the list's DPI. Scale the
+			// difference the same way, or the badges shrink to a fraction of the text on a monitor with a lower scale than the primary one.
+			using (Graphics screenGraphics = Graphics.FromHwnd(IntPtr.Zero))
+			{
+				_badgeFont = new Font(_buildFont!.FontFamily, Math.Max(1.0f, _buildFont.SizeInPoints - (2.0f * BuildList.DeviceDpi / screenGraphics.DpiY)), FontStyle.Bold);
+			}
 		}
 
 		private void WorkspaceControl_DpiChangedAfterParent(object sender, System.EventArgs e)
 		{
+			// The badge font depends on the list's DPI, which can change without the list's font changing
+			BuildList_FontChanged(BuildList, EventArgs.Empty);
+			RescaleColumnWidthsForDpi();
 			UpdateBuildMetadataCallback();
+		}
+
+		// The column widths and limits are in pixels for the DPI they were calculated at, and resizing only moves them by the change in the
+		// list's width, so on a monitor with a different scale the fixed-width columns would keep their old size and squeeze the description.
+		void RescaleColumnWidthsForDpi()
+		{
+			if (_columnWidthsDpi == 0 || _columnWidthsDpi == DeviceDpi || _columnWidths.Length != BuildList.Columns.Count)
+			{
+				return;
+			}
+
+			float scale = (float)DeviceDpi / _columnWidthsDpi;
+			_columnWidthsDpi = DeviceDpi;
+
+			for (int idx = 0; idx < _minColumnWidths.Length; idx++)
+			{
+				_minColumnWidths[idx] = (int)Math.Round(_minColumnWidths[idx] * scale);
+			}
+			for (int idx = 0; idx < _desiredColumnWidths.Length; idx++)
+			{
+				if (_desiredColumnWidths[idx] < 65536)
+				{
+					_desiredColumnWidths[idx] = (int)Math.Round(_desiredColumnWidths[idx] * scale);
+				}
+			}
+
+			// If the user has widened the columns past the edge of the list, keep them that way rather than fitting them to it below
+			bool columnsOverflowed = _buildListWidth > 0 && _columnWidths.Sum() > _buildListWidth;
+
+			// Scale the current widths to keep their proportions, then fit them to the list as it is now. The list may already have been resized
+			// for the new monitor, with the columns adjusted using the old limits, so scaling alone can leave them too narrow or too wide. Fitting
+			// caps each column at its desired width, so let it keep any extra width the user gave it.
+			_columnWidths = _columnWidths.Select(x => x * scale).ToArray();
+			_buildListWidth = BuildList.Width;
+			int[] desiredColumnWidths = _desiredColumnWidths;
+			_desiredColumnWidths = desiredColumnWidths.Select((x, idx) => (idx < _columnWidths.Length) ? Math.Max(x, (int)Math.Ceiling(_columnWidths[idx])) : x).ToArray();
+			float availableWidth = Math.Max(BuildList.Width - (32.0f * DeviceDpi / 96.0f), _minColumnWidths.Sum());
+			float[] nextColumnWidths = GetTargetColumnWidths(columnsOverflowed ? Math.Max(availableWidth, _columnWidths.Sum()) : availableWidth);
+			_desiredColumnWidths = desiredColumnWidths;
+
+			BuildList.BeginUpdate();
+			_columnWidths = nextColumnWidths;
+			for (int idx = 0; idx < BuildList.Columns.Count; idx++)
+			{
+				BuildList.Columns[idx].Width = (int)nextColumnWidths[idx];
+			}
+			BuildList.EndUpdate();
 		}
 
 		public void ExecCommand(string description, string statusText, string fileName, string arguments, string workingDir, bool useLogWindow)
@@ -8736,6 +8821,14 @@ namespace UnrealGameSync
 
 		private void BuildList_Resize(object sender, EventArgs e)
 		{
+			// When moving to a monitor with a different scale, the list can be resized before the DPI change handler rescales the columns.
+			// Rescale them now instead; adjusting them for the new width with limits for the old DPI could shrink columns the user widened.
+			if (_columnWidthsDpi != 0 && _columnWidthsDpi != DeviceDpi && _columnWidths.Length == BuildList.Columns.Count)
+			{
+				RescaleColumnWidthsForDpi();
+				return;
+			}
+
 			int prevBuildListWidth = _buildListWidth;
 
 			_buildListWidth = BuildList.Width;

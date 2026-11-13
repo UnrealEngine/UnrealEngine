@@ -27,13 +27,24 @@ namespace UnrealGameSync
 		readonly Dictionary<FontStyle, Font> _fontCache = new Dictionary<FontStyle, Font>();
 		public readonly Font BadgeFont;
 
-		public StatusElementResources(Font baseFont)
+		/// <summary>
+		/// DPI of the control the elements are drawn on. Graphics.DpiX/DpiY always report the system DPI (the primary monitor's scale), so
+		/// they cannot be used to scale for the monitor the control is actually on.
+		/// </summary>
+		public readonly int Dpi;
+
+		public float DpiScale => Dpi / 96.0f;
+
+		public StatusElementResources(Font baseFont, int dpi)
 		{
 			_fontCache.Add(FontStyle.Regular, baseFont);
+			Dpi = dpi;
 
+			// Point sizes are converted to pixels at the system DPI, so scale the badge font from the system DPI to the control's DPI, as
+			// WinForms does for control fonts. Otherwise badges are drawn at the primary monitor's size on every monitor.
 			using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
 			{
-				BadgeFont = new Font(baseFont.FontFamily, 7.0f/* * Graphics.DpiY / 96.0f*/, FontStyle.Bold);
+				BadgeFont = new Font(baseFont.FontFamily, 7.0f * dpi / graphics.DpiY, FontStyle.Bold);
 			}
 		}
 
@@ -101,12 +112,13 @@ namespace UnrealGameSync
 
 		public override Size Measure(Graphics graphics, StatusElementResources resources)
 		{
-			return new Size((int)(_icon.Width * graphics.DpiX / 96.0f), (int)(_icon.Height * graphics.DpiY / 96.0f));
+			return new Size((int)(_icon.Width * resources.DpiScale), (int)(_icon.Height * resources.DpiScale));
 		}
 
 		public override void Draw(Graphics graphics, StatusElementResources resources)
 		{
-			graphics.DrawImage(_icon, Bounds.Location);
+			// Draw at the measured (control DPI) size; drawing at a point would scale the image by the system DPI instead
+			graphics.DrawImage(_icon, Bounds);
 		}
 	}
 
@@ -127,7 +139,7 @@ namespace UnrealGameSync
 
 		public override Size Measure(Graphics graphics, StatusElementResources resources)
 		{
-			float dpiScaling = _applyDpiScaling ? (graphics.DpiX / 96.0f) : 1.0f;
+			float dpiScaling = _applyDpiScaling ? resources.DpiScale : 1.0f;
 
 			return new Size((int)(_iconSize.Width * dpiScaling), (int)(_iconSize.Height * dpiScaling));
 		}
@@ -537,7 +549,7 @@ namespace UnrealGameSync
 				_resources.Dispose();
 				_resources = null;
 			}
-			_resources = new StatusElementResources(Font);
+			_resources = new StatusElementResources(Font, DeviceDpi);
 		}
 
 		public void SetProjectLogo(Image newProjectLogo, bool dispose)
@@ -558,7 +570,7 @@ namespace UnrealGameSync
 
 		public void Set(IEnumerable<StatusLine> newLines, IEnumerable<StatusLine> newInfoLines, StatusLine? newCaption, StatusLine? newAlert, Color? newTintColor)
 		{
-			_resources ??= new StatusElementResources(Font);
+			_resources ??= new StatusElementResources(Font, DeviceDpi);
 			
 			if (((_tintColor == null) != (newTintColor == null)) || (_tintColor != null && _tintColor.StandardColor != newTintColor))
 			{
@@ -667,6 +679,12 @@ namespace UnrealGameSync
 
 		protected void LayoutElements(Graphics graphics)
 		{
+			// The cached resources are sized for a DPI; rebuild them if the panel has moved to a monitor with another scale
+			if (_resources == null || _resources.Dpi != DeviceDpi)
+			{
+				ResetFontCache();
+			}
+
 			// Layout the alert message
 			int bodyHeight = Height;
 			if (_alert != null)
@@ -679,7 +697,7 @@ namespace UnrealGameSync
 
 			// Get the logo size
 			Image drawProjectLogo = _projectLogo.ResolveImage() ?? Properties.Resources.DefaultProjectLogo;
-			float logoScale = Math.Min((float)bodyHeight - ((_caption != null) ? Font.Height : 0) / drawProjectLogo.Height, graphics.DpiY / 96.0f);
+			float logoScale = Math.Min(((float)bodyHeight - ((_caption != null) ? Font.Height : 0)) / drawProjectLogo.Height, DeviceDpi / 96.0f);
 			int logoWidth = (int)(drawProjectLogo.Width * logoScale);
 			int logoHeight = (int)(drawProjectLogo.Height * logoScale);
 

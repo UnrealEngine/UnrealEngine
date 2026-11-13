@@ -282,6 +282,9 @@ namespace UnrealGameSync
 #pragma warning restore CA2213
 		StatusElementResources _statusElementResources;
 
+		// DPI that the build list's column widths are sized for; the designer's widths are for 96 DPI
+		int _columnWidthsDpi = 96;
+
 		IssueDetailsWindow(IssueMonitor issueMonitor, IssueData issue, List<IssueBuildData> issueBuilds, List<IssueDiagnosticData> diagnostics, IPerforceSettings perforceSettings, TimeSpan? serverTimeOffset, IServiceProvider serviceProvider, string? currentStream)
 		{
 			_issueMonitor = issueMonitor;
@@ -300,7 +303,8 @@ namespace UnrealGameSync
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
 			Text = String.Format("Issue {0}", issue.Id);
-			_statusElementResources = new StatusElementResources(BuildListView.Font);
+			_statusElementResources = new StatusElementResources(BuildListView.Font, BuildListView.DeviceDpi);
+			BuildListView.DpiChangedAfterParent += BuildListView_DpiChanged;
 			Disposed += IssueDetailsWindow_Disposed;
 
 			issueMonitor.OnIssuesChanged += OnUpdateIssuesAsync;
@@ -311,17 +315,8 @@ namespace UnrealGameSync
 			System.Reflection.PropertyInfo doubleBufferedProperty = typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 			doubleBufferedProperty.SetValue(BuildListView, true, null);
 
-			using (Graphics graphics = Graphics.FromHwnd(IntPtr.Zero))
-			{
-				float dpiScaleX = graphics.DpiX / 96.0f;
-				foreach (ColumnHeader? column in BuildListView.Columns)
-				{
-					if (column != null)
-					{
-						column.Width = (int)(column.Width * dpiScaleX);
-					}
-				}
-			}
+			IssueBrowserWindow.RescaleColumnsForDpi(BuildListView, ref _columnWidthsDpi);
+			BuildListView.HandleCreated += BuildListView_DpiChanged;
 
 			int selectIdx = 0;
 			foreach (string stream in issueBuilds.Select(x => x.Stream).Distinct().OrderBy(x => x))
@@ -1258,8 +1253,38 @@ namespace UnrealGameSync
 			_boldFont?.Dispose();
 			_boldFont = new Font(BuildListView.Font.FontFamily, BuildListView.Font.SizeInPoints, FontStyle.Bold);
 
-			_statusElementResources?.Dispose();
-			_statusElementResources = new StatusElementResources(BuildListView.Font);
+			// The rows already in the list hold the old resources, which are sized for the old font and DPI. Give them the new ones before
+			// disposing the old, or they keep drawing at the old scale with a disposed badge font.
+			StatusElementResources? prevResources = _statusElementResources;
+			_statusElementResources = new StatusElementResources(BuildListView.Font, BuildListView.DeviceDpi);
+
+			foreach (ListViewItem? item in BuildListView.Items)
+			{
+				if (item != null)
+				{
+					foreach (ListViewItem.ListViewSubItem? subItem in item.SubItems)
+					{
+						if (subItem?.Tag is StatusLineListViewWidget widget && widget.Resources == prevResources)
+						{
+							widget.Resources = _statusElementResources;
+						}
+					}
+				}
+			}
+
+			prevResources?.Dispose();
+			BuildListView.Invalidate();
+		}
+
+		// The list gets its monitor's DPI when its handle is created, and a new one when the window moves to another monitor. WinForms does
+		// not rescale list view columns, and the resources are sized for the DPI too, which can change without the font changing.
+		private void BuildListView_DpiChanged(object? sender, EventArgs e)
+		{
+			IssueBrowserWindow.RescaleColumnsForDpi(BuildListView, ref _columnWidthsDpi);
+			if (_statusElementResources.Dpi != BuildListView.DeviceDpi)
+			{
+				BuildListView_FontChanged(BuildListView, EventArgs.Empty);
+			}
 		}
 
 		private void BuildListView_MouseClick(object sender, MouseEventArgs args)

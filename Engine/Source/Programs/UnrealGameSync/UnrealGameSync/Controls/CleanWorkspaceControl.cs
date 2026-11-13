@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class CleanWorkspaceControl : UserControl
+	partial class CleanWorkspaceControl : UserControl, IDpiLayoutFixupAware
 	{
 		// Theme accessors mirroring ThemedForm, since this is hosted as a child control rather than a top-level form.
 		static ApplicationThemeManager? ThemeManager => ProgramApplicationContext.GetThemeManager();
@@ -297,6 +297,28 @@ namespace UnrealGameSync
 		{
 			base.OnClientSizeChanged(e);
 			LayoutStatusControls();
+		}
+
+		// The DPI layout repair restores the buttons and status controls from their anchors; put them back where this control lays them out
+		void IDpiLayoutFixupAware.OnDpiLayoutRestored()
+		{
+			// While hidden (e.g. on a background tab) every child reports Visible = false, so the layout below would pick the wrong view.
+			// It is done when the control is shown again instead.
+			if (Visible)
+			{
+				LayoutStatusControls();
+			}
+		}
+
+		// Raised when this control or any of its parents is shown or hidden. Lay out again on showing, in case the size or DPI changed while
+		// hidden, when the layout could not tell which view is active.
+		protected override void OnVisibleChanged(EventArgs e)
+		{
+			base.OnVisibleChanged(e);
+			if (Visible)
+			{
+				LayoutStatusControls();
+			}
 		}
 
 		private void LayoutStatusControls()

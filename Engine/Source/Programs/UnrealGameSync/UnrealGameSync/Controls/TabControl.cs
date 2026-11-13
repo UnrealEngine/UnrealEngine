@@ -353,8 +353,8 @@ namespace UnrealGameSync
 		{
 			using (Graphics graphics = CreateGraphics())
 			{
-				float dpiScaleX = graphics.DpiX / 96.0f;
-				float dpiScaleY = graphics.DpiY / 96.0f;
+				float dpiScaleX = DeviceDpi / 96.0f;
+				float dpiScaleY = DeviceDpi / 96.0f;
 
 				for (int idx = 0; idx < _tabs.Count; idx++)
 				{
@@ -387,6 +387,31 @@ namespace UnrealGameSync
 						remainingWidth -= _tabs[_selectedTabIdx]._width;
 					}
 
+					// Shrink the other tabs in proportion to their widths, but not below a minimum. Tabs that would go below it are held at the
+					// minimum and the rest share what is left, so the tabs still fit when some of them are clamped.
+					// If there are too many tabs for even the minimum, lower it so that they all fit, but keep the tabs wide enough to click
+					int numShrinkableTabs = _tabs.Count - 1 - ((_selectedTabIdx != -1 && _selectedTabIdx != _tabs.Count - 1) ? 1 : 0);
+					int minTabWidth = (int)(TabPadding * 3 * dpiScaleX);
+					if (numShrinkableTabs > 0)
+					{
+						minTabWidth = Math.Max((int)(TabPadding * dpiScaleX), Math.Min(minTabWidth, remainingWidth / numShrinkableTabs));
+					}
+					bool[] clamped = new bool[_tabs.Count];
+					for (bool changed = true; changed && usedWidth > 0;)
+					{
+						changed = false;
+						for (int idx = 0; idx < _tabs.Count - 1; idx++)
+						{
+							if (idx != _selectedTabIdx && !clamped[idx] && (_tabs[idx]._width * remainingWidth) / usedWidth < minTabWidth)
+							{
+								clamped[idx] = true;
+								usedWidth -= _tabs[idx]._width;
+								remainingWidth -= minTabWidth;
+								changed = true;
+							}
+						}
+					}
+
 					int newX = 0;
 					for (int idx = 0; idx < _tabs.Count; idx++)
 					{
@@ -394,7 +419,7 @@ namespace UnrealGameSync
 						int prevWidth = _tabs[idx]._width;
 						if (idx != _selectedTabIdx && idx != _tabs.Count - 1)
 						{
-							_tabs[idx]._width = Math.Max((_tabs[idx]._width * remainingWidth) / usedWidth, TabPadding * 3);
+							_tabs[idx]._width = (clamped[idx] || usedWidth <= 0) ? minTabWidth : Math.Max((_tabs[idx]._width * remainingWidth) / usedWidth, minTabWidth);
 						}
 						_tabs[idx]._textSize.Width -= prevWidth - _tabs[idx]._width;
 						newX += _tabs[idx]._width;
@@ -646,8 +671,8 @@ namespace UnrealGameSync
 				SmoothingMode prevSmoothingMode = e.Graphics.SmoothingMode;
 				e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-				float dpiScaleX = e.Graphics.DpiX / 96.0f;
-				float dpiScaleY = e.Graphics.DpiY / 96.0f;
+				float dpiScaleX = DeviceDpi / 96.0f;
+				float dpiScaleY = DeviceDpi / 96.0f;
 
 				int closeMidX = selectedTab._minX + selectedTab._width - (int)((TabPadding + TabCloseButtonWidth) * dpiScaleX / 2);// + (13 / 2);
 				int closeMidY = (ClientSize.Height - (int)(4 * dpiScaleY)) / 2;
@@ -693,7 +718,7 @@ namespace UnrealGameSync
 
 		void DrawBackground(Graphics graphics, TabData tab, Brush backgroundBrush, Brush stripeBrush, Tuple<Color, float>? highlight, bool isSelected)
 		{
-			float dpiScaleY = graphics.DpiY / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 
 			graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
 
@@ -732,8 +757,8 @@ namespace UnrealGameSync
 
 		void DrawText(Graphics graphics, TabData tab)
 		{
-			float dpiScaleX = graphics.DpiX / 96.0f;
-			float dpiScaleY = graphics.DpiY / 96.0f;
+			float dpiScaleX = DeviceDpi / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 			TextRenderer.DrawText(graphics, tab._name, Font, new Rectangle(tab._minX + (int)(TabPadding * dpiScaleX), 0, tab._textSize.Width, ClientSize.Height - (int)(3 * dpiScaleY)), _textColor, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
 		}
 
@@ -758,7 +783,7 @@ namespace UnrealGameSync
 			Color borderColor = BackColor.GetBrightness() > 0.5f
 				? Color.FromArgb(_hoverStripeColor.R / 2, _hoverStripeColor.G / 2, _hoverStripeColor.B / 2)
 				: Color.FromArgb((_hoverStripeColor.R + 255) / 2, (_hoverStripeColor.G + 255) / 2, (_hoverStripeColor.B + 255) / 2);
-			float dpiScaleY = graphics.DpiY / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 			int stripeY = ClientSize.Height - (int)(5 * dpiScaleY);
 			int stripeHeight = (int)(5 * dpiScaleY) - 2;
 			using (SolidBrush brush = new SolidBrush(Color.FromArgb(borderAlpha, borderColor)))
@@ -774,8 +799,8 @@ namespace UnrealGameSync
 				return;
 			}
 
-			float dpiScaleX = graphics.DpiX / 96.0f;
-			float dpiScaleY = graphics.DpiY / 96.0f;
+			float dpiScaleX = DeviceDpi / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 
 			int stripeY = ClientSize.Height - (int)(5 * dpiScaleY);
 			int stripeHeight = (int)(5 * dpiScaleY) - 2;

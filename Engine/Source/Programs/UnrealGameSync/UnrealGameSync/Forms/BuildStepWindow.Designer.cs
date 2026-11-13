@@ -231,7 +231,7 @@ namespace UnrealGameSync
             // OtherUseLogWindowCheckBox
             // 
             this.OtherUseLogWindowCheckBox.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.OtherUseLogWindowCheckBox.AutoSize = true;
+            this.OtherUseLogWindowCheckBox.AutoSize = false;
             this.OtherUseLogWindowCheckBox.Checked = true;
             this.OtherUseLogWindowCheckBox.CheckState = System.Windows.Forms.CheckState.Checked;
             this.OtherUseLogWindowCheckBox.Location = new System.Drawing.Point(578, 93);

@@ -85,7 +85,7 @@ namespace UnrealGameSync
 
 				using (Brush stripeBrush = new SolidBrush(stripeColor))
 				{
-					e.Graphics.FillRectangle(stripeBrush, 0, 0, /*6*/10 * e.Graphics.DpiX / 96.0f, Bounds.Height);
+					e.Graphics.FillRectangle(stripeBrush, 0, 0, /*6*/10 * DeviceDpi / 96.0f, Bounds.Height);
 				}
 			}
 		}

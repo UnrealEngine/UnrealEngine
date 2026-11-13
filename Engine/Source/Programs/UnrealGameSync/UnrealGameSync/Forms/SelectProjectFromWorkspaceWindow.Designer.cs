@@ -71,6 +71,7 @@ namespace UnrealGameSync
 			// 
 			// ShowProjectDirsFiles
 			// 
+			this.ShowProjectDirsFiles.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
 			this.ShowProjectDirsFiles.AutoSize = true;
 			this.ShowProjectDirsFiles.Location = new System.Drawing.Point(12, 455);
 			this.ShowProjectDirsFiles.Name = "ShowProjectDirsFiles";
@@ -92,6 +93,7 @@ namespace UnrealGameSync
 			this.Controls.Add(this.OkBtn);
 			this.Controls.Add(this.ProjectTreeView);
 			this.Icon = global::UnrealGameSync.Properties.Resources.Icon;
+			this.MinimumSize = new System.Drawing.Size(400, 200);
 			this.Name = "SelectProjectFromWorkspaceWindow";
 			this.ShowInTaskbar = false;
 			this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;

@@ -21,7 +21,7 @@ namespace UnrealGameSync
 	/// The search box narrows the list so a large removal can be reviewed by name; hidden rows keep their check state.
 	/// The download the sync performs afterwards is estimated only on request (WorkspaceUpdate.EstimateDownloadAsync).
 	/// </summary>
-	public partial class FilterChangeWindow : ThemedForm
+	public partial class FilterChangeWindow : ThemedForm, IDpiLayoutFixupAware
 	{
 		readonly Dictionary<string, bool> _filesToDelete;
 		readonly Func<Action<int>, CancellationToken, Task<(int Files, long Bytes)>>? _estimateDownload;
@@ -103,6 +103,13 @@ namespace UnrealGameSync
 
 			SummaryLabel.SizeChanged += (sender, args) => LayoutSearchRow();
 			LayoutSearchRow();
+		}
+
+		// The DPI layout repair restores the search row and list from their anchors; fit them to the summary again
+		void IDpiLayoutFixupAware.OnDpiLayoutRestored()
+		{
+			LayoutSearchRow();
+			LayoutShownLabel();
 		}
 
 		/// <summary>

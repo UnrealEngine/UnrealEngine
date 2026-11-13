@@ -133,8 +133,8 @@ namespace UnrealGameSync.Forms
 			// 
 			// CombinedViewsWindow
 			// 
-			AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
-			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+			AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
+			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			ClientSize = new System.Drawing.Size(720, 635);
 			Controls.Add(TopPanel);
 			Icon = (System.Drawing.Icon)resources.GetObject("$this.Icon");

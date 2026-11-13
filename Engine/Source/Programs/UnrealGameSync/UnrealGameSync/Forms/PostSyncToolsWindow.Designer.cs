@@ -130,8 +130,8 @@ namespace UnrealGameSync.Forms
 			// PostSyncToolsWindow
 			//
 			AcceptButton = OkButton;
-			AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
-			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+			AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
+			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			CancelButton = CancButton;
 			ClientSize = new System.Drawing.Size(900, 370);
 			Controls.Add(PostSyncStepsGrid);

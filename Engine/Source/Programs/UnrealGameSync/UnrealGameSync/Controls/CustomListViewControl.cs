@@ -73,7 +73,21 @@ namespace UnrealGameSync
 
 	class StatusLineListViewWidget : CustomListViewWidget
 	{
-		public StatusElementResources Resources { get; }
+		StatusElementResources _resources;
+
+		/// <summary>
+		/// Fonts and DPI scale used to lay out and draw the line. Owners replace this when the list's font or DPI changes.
+		/// </summary>
+		public StatusElementResources Resources
+		{
+			get => _resources;
+			set
+			{
+				_resources = value;
+				Invalidate();
+			}
+		}
+
 		public StatusLine Line { get; } = new StatusLine();
 
 		public HorizontalAlignment HorizontalAlignment
@@ -88,7 +102,7 @@ namespace UnrealGameSync
 		public StatusLineListViewWidget(ListViewItem item, StatusElementResources resources)
 			: base(item)
 		{
-			Resources = resources;
+			_resources = resources;
 			HorizontalAlignment = HorizontalAlignment.Center;
 		}
 
@@ -386,15 +400,14 @@ namespace UnrealGameSync
 
 		public void DrawIcon(Graphics graphics, Rectangle bounds, Rectangle icon)
 		{
-			_ = this;
-
-			float dpiScaleX = graphics.DpiX / 96.0f;
-			float dpiScaleY = graphics.DpiY / 96.0f;
+			float dpiScaleX = DeviceDpi / 96.0f;
+			float dpiScaleY = DeviceDpi / 96.0f;
 
 			float iconX = bounds.Left + (bounds.Width - 16 * dpiScaleX) / 2;
 			float iconY = bounds.Top + (bounds.Height - 16 * dpiScaleY) / 2;
 
-			graphics.DrawImage(Properties.Resources.Icons, iconX, iconY, icon, GraphicsUnit.Pixel);
+			// Give the destination size explicitly; otherwise GDI+ scales the 96 DPI strip by the system DPI rather than this control's DPI
+			graphics.DrawImage(Properties.Resources.Icons, new RectangleF(iconX, iconY, icon.Width * dpiScaleX, icon.Height * dpiScaleY), icon, GraphicsUnit.Pixel);
 		}
 
 		public void DrawNormalSubItem(DrawListViewSubItemEventArgs e)

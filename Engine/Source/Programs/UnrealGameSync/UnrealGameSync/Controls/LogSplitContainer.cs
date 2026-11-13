@@ -137,7 +137,32 @@ namespace UnrealGameSync
 			SplitterMoved += OnSplitterMoved;
 		}
 
-		protected static Font CaptionFont => SystemFonts.IconTitleFont!;
+		Font? _captionFont;
+		int _captionFontDpi;
+		(string Name, float Size, FontStyle Style) _captionSystemFont;
+
+		/// <summary>
+		/// System fonts are sized for the system DPI (the primary monitor's scale), so scale the caption font to the monitor this control is on.
+		/// </summary>
+		protected Font CaptionFont
+		{
+			get
+			{
+				// Each SystemFonts property returns a new Font that belongs to the caller, so this one is disposed here. Compare it with the one
+				// the cached font was made from, in case the user changes the system font.
+				using Font systemFont = SystemFonts.IconTitleFont!;
+				(string Name, float Size, FontStyle Style) systemFontKey = (systemFont.Name, systemFont.SizeInPoints, systemFont.Style);
+				if (_captionFont == null || _captionFontDpi != DeviceDpi || _captionSystemFont != systemFontKey)
+				{
+					_captionFont?.Dispose();
+					using Graphics screenGraphics = Graphics.FromHwnd(IntPtr.Zero);
+					_captionFont = new Font(systemFont.FontFamily, systemFont.SizeInPoints * DeviceDpi / screenGraphics.DpiY, systemFont.Style);
+					_captionFontDpi = DeviceDpi;
+					_captionSystemFont = systemFontKey;
+				}
+				return _captionFont;
+			}
+		}
 
 		protected override void Dispose(bool disposing)
 		{
@@ -146,6 +171,8 @@ namespace UnrealGameSync
 			if (disposing)
 			{
 				_logIcon.Dispose();
+				_captionFont?.Dispose();
+				_captionFont = null;
 			}
 		}
 
@@ -297,6 +324,22 @@ namespace UnrealGameSync
 			base.OnFontChanged(e);
 
 			UpdateMetrics();
+		}
+
+		// The caption font follows this control's DPI, so the splitter has to be resized for it even when the control's size stays the same
+		protected override void OnDpiChangedAfterParent(EventArgs e)
+		{
+			base.OnDpiChangedAfterParent(e);
+
+			if (Height >= SplitterWidth)
+			{
+				UpdateMetrics();
+
+				if (!_logVisible)
+				{
+					SplitterDistance = Height - SplitterWidth;
+				}
+			}
 		}
 
 		protected override void OnMouseMove(MouseEventArgs e)

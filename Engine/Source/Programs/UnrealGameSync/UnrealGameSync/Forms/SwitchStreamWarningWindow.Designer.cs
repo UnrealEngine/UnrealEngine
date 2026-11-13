@@ -125,8 +125,8 @@ namespace UnrealGameSync.Forms
 			// 
 			// SwitchStreamWarningWindow
 			// 
-			AutoScaleDimensions = new System.Drawing.SizeF(10F, 25F);
-			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+			AutoScaleDimensions = new System.Drawing.SizeF(144F, 144F);
+			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			ClientSize = new System.Drawing.Size(990, 453);
 			Controls.Add(flowLayoutPanel1);
 			Name = "SwitchStreamWarningWindow";

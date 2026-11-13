@@ -25,6 +25,28 @@ namespace UnrealGameSync
 		readonly Dictionary<string, Func<IssueData, bool>> _customFilters = new Dictionary<string, Func<IssueData, bool>>();
 		List<IssueData> _issues = new List<IssueData>();
 		readonly SynchronizationContext _mainThreadSynchronizationContext;
+
+		// DPI that the list view's column widths are sized for; the designer's widths are for 96 DPI
+		int _columnWidthsDpi = 96;
+
+		/// <summary>
+		/// Scales the widths of a list view's columns from the DPI they are sized for to the list's current DPI.
+		/// </summary>
+		internal static void RescaleColumnsForDpi(ListView listView, ref int columnWidthsDpi)
+		{
+			int dpi = listView.DeviceDpi;
+			if (dpi != columnWidthsDpi)
+			{
+				foreach (ColumnHeader? column in listView.Columns)
+				{
+					if (column != null)
+					{
+						column.Width = (int)Math.Round(column.Width * dpi / (double)columnWidthsDpi);
+					}
+				}
+				columnWidthsDpi = dpi;
+			}
+		}
 		Task? _backgroundTask;
 		bool _disposed;
 
@@ -44,14 +66,11 @@ namespace UnrealGameSync
 			InitializeComponent();
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
-			float dpiScaleX = DeviceDpi / 96.0f;
-			foreach (ColumnHeader? column in IssueListView.Columns)
-			{
-				if (column != null)
-				{
-					column.Width = (int)(column.Width * dpiScaleX);
-				}
-			}
+			// WinForms does not rescale list view columns for a new DPI, but the icons are drawn at the list's DPI. Scale the columns whenever it
+			// changes: the list gets its monitor's DPI when its handle is created, and a new one when the window moves to another monitor.
+			RescaleColumnsForDpi(IssueListView, ref _columnWidthsDpi);
+			IssueListView.HandleCreated += (sender, args) => RescaleColumnsForDpi(IssueListView, ref _columnWidthsDpi);
+			IssueListView.DpiChangedAfterParent += (sender, args) => RescaleColumnsForDpi(IssueListView, ref _columnWidthsDpi);
 
 			System.Reflection.PropertyInfo doubleBufferedProperty = typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 			doubleBufferedProperty.SetValue(IssueListView, true, null);
