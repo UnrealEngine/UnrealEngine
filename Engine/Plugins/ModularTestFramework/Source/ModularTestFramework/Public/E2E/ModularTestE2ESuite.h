@@ -46,6 +46,8 @@ public:
 
 	MODULARTESTFRAMEWORK_API virtual bool AreWorkerCompanionsPending() const override;
 
+	MODULARTESTFRAMEWORK_API virtual void OnBeforeSuiteTeardown() override final;
+
 	MODULARTESTFRAMEWORK_API virtual void OnBeforeTest(UModularTest* Test) override;
 
 	MODULARTESTFRAMEWORK_API virtual float GetPhaseTimeout_Implementation() const override;

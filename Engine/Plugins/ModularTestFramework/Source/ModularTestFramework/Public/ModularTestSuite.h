@@ -87,6 +87,9 @@ public:
 
 	MODULARTESTFRAMEWORK_API virtual bool AreWorkerCompanionsPending() const;
 
+	/** Called by the runner before TeardownTestSuite can unload suite content. */
+	MODULARTESTFRAMEWORK_API virtual void OnBeforeSuiteTeardown();
+
 	/** Called by the runner before each test's Setup phase. Override to take
 	 *  per-test snapshots or start per-test capture (e.g. leak detection). */
 	MODULARTESTFRAMEWORK_API virtual void OnBeforeTest(class UModularTest* Test);

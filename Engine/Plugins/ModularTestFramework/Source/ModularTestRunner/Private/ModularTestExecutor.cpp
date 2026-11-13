@@ -1665,6 +1665,7 @@ void FModularTestExecutor::BeginSuiteTeardown(UModularTestSuite* Suite, const FS
 	UE_LOGF(LogModularTest, Display, "[SuiteTeardown] Starting: %ls", *LiveTeardownSuiteDisplayName);
 	RecordLivePhase(TEXT("SuiteTeardown"), Suite, Suite->GetPhaseTimeout() * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 	EmitLivePhaseEvent(EModularTestPhaseEventType::PhaseStarted, TEXT("SuiteTeardown"), LiveTeardownPluginName, LiveTeardownBucketKey, LiveTeardownSuiteDisplayName, 0.0, EModularTestPhaseOutcome::Completed);
+	Suite->OnBeforeSuiteTeardown();
 	Suite->TeardownTestSuite();
 }
 

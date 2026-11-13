@@ -98,6 +98,10 @@ bool UModularTestSuite::AreWorkerCompanionsPending() const
 	return false;
 }
 
+void UModularTestSuite::OnBeforeSuiteTeardown()
+{
+}
+
 void UModularTestSuite::OnBeforeTest(UModularTest* Test)
 {
 }

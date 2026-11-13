@@ -255,6 +255,11 @@ UMTFServerOpHandler* UMTFServerRole::GetOpsByClass(TSubclassOf<UMTFServerOpHandl
 	UClass* Key = HandlerClass.Get();
 	if (TObjectPtr<UMTFServerOpHandler>* Existing = HandlerInstances.Find(Key))
 	{
+		// The server world can change while a handler is alive, so hand it out on the role's current world.
+		if (*Existing != nullptr)
+		{
+			(*Existing)->SetHandlerWorld(GetHandlerWorld());
+		}
 		return *Existing;
 	}
 
@@ -272,6 +277,8 @@ void UMTFServerRole::ClearHandlers()
 	{
 		if (It.Value() != nullptr && It.Value()->ShouldPersistPerSuite())
 		{
+			// A kept handler outlives map changes, so give it the role's current world again.
+			It.Value()->SetHandlerWorld(GetHandlerWorld());
 			continue;
 		}
 		It.RemoveCurrent();

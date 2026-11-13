@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "E2E/MTFActorHandle.h"
 #include "E2E/MTFObjectHandle.h"
@@ -24,6 +26,12 @@ class UMTFBuiltInServerOps final : public UMTFServerOpHandler
 	GENERATED_BODY()
 
 public:
+	/** Spawn tracking must survive the handler reset between tests. */
+	virtual bool ShouldPersistPerSuite() const override
+	{
+		return true;
+	}
+
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API bool LoadMap(const FString& PackagePath);
 
@@ -36,11 +44,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API FString GetCVarString(const FString& Name);
 
+	/** The framework destroys surviving actors before suite teardown; actors can be shared across tests. */
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API FActorHandle SpawnActor(TSubclassOf<AActor> ActorClass, const FTransform& Transform);
 
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API bool DestroyActor(const FActorHandle& Handle);
+
+	/** Destroys every surviving actor that SpawnActor created. Called before suite content unloads; repeated calls are safe. */
+	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
+	MODULARTESTFRAMEWORK_API bool DestroySpawnedActors();
 
 	UFUNCTION(BlueprintCallable, Category = "MTF|BuiltInServer")
 	MODULARTESTFRAMEWORK_API TArray<FActorHandle> FindActorsOfClass(TSubclassOf<AActor> ActorClass);
@@ -169,6 +182,10 @@ private:
 	MODULARTESTFRAMEWORK_API bool SetCVarFloat_Impl(const FString& Name, float Value);
 	MODULARTESTFRAMEWORK_API int32 GetCVarInt_Impl(const FString& Name);
 	MODULARTESTFRAMEWORK_API float GetCVarFloat_Impl(const FString& Name);
+	MODULARTESTFRAMEWORK_API bool DestroySpawnedActors_Impl();
+
+	/** Lives on the process that runs the server world, so each entry is the spawned actor or nothing. */
+	TArray<TWeakObjectPtr<AActor>> SpawnedActors;
 };
 
 UCLASS(MinimalAPI)

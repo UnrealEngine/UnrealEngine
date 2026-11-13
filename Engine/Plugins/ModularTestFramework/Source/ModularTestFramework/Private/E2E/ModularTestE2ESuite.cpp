@@ -3,6 +3,7 @@
 #include "E2E/ModularTestE2ESuite.h"
 
 #include "E2E/MTFBackendRequirement.h"
+#include "E2E/MTFBuiltInOps.h"
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFRoles.h"
 #include "GameFramework/GameModeBase.h"
@@ -339,6 +340,25 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 
 	bSetupComplete = true;
 	return true;
+}
+
+void UE2EModularTestSuite::OnBeforeSuiteTeardown()
+{
+	Super::OnBeforeSuiteTeardown();
+
+	// A server that is not ready (travelling, or gone after a cancelled run) cannot run operations, so cleanup is skipped on purpose.
+	UMTFServerRole* const Server = Env != nullptr ? Env->GetServer() : nullptr;
+	if (Server != nullptr && Server->IsReady())
+	{
+		FMTFDeadlineScope CleanupDeadline(
+			Env, GetPhaseTimeout() * UE::MTF::GetEffectiveTimeoutScale());
+		UMTFBuiltInServerOps* const Ops = Server->GetOps<UMTFBuiltInServerOps>();
+		if (!Ops->DestroySpawnedActors())
+		{
+			// Not a suite failure: the server's leak check still reports an actor that outlives this call.
+			UE_LOGF(LogMTFE2ESuite, Warning, "Could not destroy the actors spawned by built-in operations before suite teardown");
+		}
+	}
 }
 
 void UE2EModularTestSuite::TeardownTestSuite_Implementation()

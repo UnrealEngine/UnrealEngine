@@ -50,6 +50,7 @@ MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, SetCVar, const FString&,
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FString, GetCVarString, const FString&, Name)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, FActorHandle, SpawnActor, TSubclassOf<AActor>, ActorClass, const FTransform&, Transform)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, DestroyActor, const FActorHandle&, Handle)
+MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, DestroySpawnedActors)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, TArray<FActorHandle>, FindActorsOfClass, TSubclassOf<AActor>, ActorClass)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, bool, ActorExists, const FActorHandle&, Handle)
 MTF_DEFINE_SERVER_OPERATION(UMTFBuiltInServerOps, float, GetWorldTimeSeconds)
@@ -129,7 +130,30 @@ FActorHandle UMTFBuiltInServerOps::SpawnActor_Impl(TSubclassOf<AActor> ActorClas
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AActor* Actor = World->SpawnActor(RawClass, &Transform, Params);
+	if (Actor != nullptr)
+	{
+		SpawnedActors.Add(Actor);
+	}
 	return FActorHandle::FromActor(Actor, EMTFRoleMask::Server | EMTFRoleMask::Client);
+}
+
+bool UMTFBuiltInServerOps::DestroySpawnedActors_Impl()
+{
+	TArray<TWeakObjectPtr<AActor>> ActorsToDestroy = MoveTemp(SpawnedActors);
+	bool bAllDestroyed = true;
+	for (const TWeakObjectPtr<AActor>& WeakActor : ActorsToDestroy)
+	{
+		if (AActor* const Actor = WeakActor.Get())
+		{
+			if (!Actor->Destroy())
+			{
+				SpawnedActors.Add(Actor);
+				bAllDestroyed = false;
+			}
+		}
+	}
+
+	return bAllDestroyed;
 }
 
 bool UMTFBuiltInServerOps::DestroyActor_Impl(const FActorHandle& Handle)
@@ -140,7 +164,17 @@ bool UMTFBuiltInServerOps::DestroyActor_Impl(const FActorHandle& Handle)
 		return false;
 	}
 	AActor* Actor = Handle.Resolve<AActor>(World);
-	return Actor != nullptr && World->DestroyActor(Actor);
+	if (Actor == nullptr || !World->DestroyActor(Actor))
+	{
+		return false;
+	}
+
+	const TWeakObjectPtr<AActor> DestroyedActor(Actor);
+	SpawnedActors.RemoveAllSwap([DestroyedActor](const TWeakObjectPtr<AActor>& SpawnedActor)
+	{
+		return SpawnedActor.HasSameIndexAndSerialNumber(DestroyedActor);
+	});
+	return true;
 }
 
 TArray<FActorHandle> UMTFBuiltInServerOps::FindActorsOfClass_Impl(TSubclassOf<AActor> ActorClass)

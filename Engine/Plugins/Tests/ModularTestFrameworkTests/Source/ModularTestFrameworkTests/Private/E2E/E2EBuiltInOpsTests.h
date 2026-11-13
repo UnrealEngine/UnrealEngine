@@ -8,6 +8,57 @@
 #include "E2EBuiltInOpsTests.generated.h"
 
 UCLASS()
+class UMTFAcc_BuiltIn_SpawnCleanupSuite : public UMTFAcc_Suite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+	virtual bool IsSetupTestSuiteComplete_Implementation() override;
+	virtual void TeardownTestSuite_Implementation() override;
+
+private:
+	friend class UMTFAcc_BuiltIn_SpawnedActorsReleasedAtSuiteTeardown;
+
+	FActorHandle SurvivingActor;
+	FActorHandle DestroyedActor;
+	FActorHandle ReflectedSurvivingActor;
+	FActorHandle ReflectedDestroyedActor;
+	bool bActorsSpawned = false;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_SpawnedActorsReleasedAtSuiteTeardown : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(
+		UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_WorldRefreshSuite : public UMTFAcc_Suite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFAcc_BuiltIn_HandlerWorldRefreshedAfterLoadMap : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(
+		UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
 class UMTFAcc_BuiltIn_SetActorLocation_RoundTrip : public UMTFAcc_TestBase
 {
 	GENERATED_BODY()
