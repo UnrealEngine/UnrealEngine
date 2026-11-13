@@ -16,6 +16,8 @@
 #include "OnlineSessionGDK.h"
 #include "Online/OnlineSessionNames.h"
 
+extern TAutoConsoleVariable<bool> CVarXboxPresenceJoinableHonorsRestriction;
+
 namespace OnlineFriendsGDKCVars
 {
 	/** Minimum seconds between avoid-list refreshes triggered by ApplicationHasReactivatedDelegate*/
@@ -544,7 +546,7 @@ void FOnlineFriendsGDK::OnUsersSessionPresenceUpdate(TArray<FOnlineSession>& Onl
 
 				// Update our presence
 				FriendRef->Presence.SessionId = FUniqueNetIdString::Create(ConnectionString, GDK_SUBSYSTEM);
-				FriendRef->Presence.bIsJoinable = !ConnectionString.IsEmpty();
+				FriendRef->Presence.bIsJoinable = !ConnectionString.IsEmpty() && (Session.SessionSettings.bAllowJoinViaPresence || !CVarXboxPresenceJoinableHonorsRestriction.GetValueOnAnyThread());
 			}
 		}
 	}

@@ -14,6 +14,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 extern TAutoConsoleVariable<bool> CVarXboxMpaEnabled;
+extern TAutoConsoleVariable<bool> CVarXboxPresenceJoinableHonorsRestriction;
 
 FOnlineAsyncTaskGDKQueryFriends::FOnlineAsyncTaskGDKQueryFriends(FOnlineSubsystemGDK* const InGDKInterface,
 																   FGDKContextHandle InGDKContext,
@@ -754,7 +755,8 @@ void FOnlineAsyncTaskGDKQueryFriendSessionDetails::ProcessResults()
 
 
 					FoundFriend->Presence.SessionId = FUniqueNetIdString::Create(FString(UserActivity.connectionString), GDK_SUBSYSTEM);
-					FoundFriend->Presence.bIsJoinable = UserActivity.currentPlayers < UserActivity.maxPlayers;
+					FoundFriend->Presence.bIsJoinable = UserActivity.currentPlayers < UserActivity.maxPlayers
+						&& (UserActivity.joinRestriction == XblMultiplayerActivityJoinRestriction::Followed || !CVarXboxPresenceJoinableHonorsRestriction.GetValueOnAnyThread());
 				}
 				else
 				{

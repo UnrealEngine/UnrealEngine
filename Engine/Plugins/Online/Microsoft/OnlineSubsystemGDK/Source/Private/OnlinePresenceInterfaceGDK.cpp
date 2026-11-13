@@ -18,6 +18,11 @@
 
 extern TAutoConsoleVariable<bool> CVarXboxMpaEnabled;
 
+TAutoConsoleVariable<bool> CVarXboxPresenceJoinableHonorsRestriction(
+	TEXT("xb.presenceJoinableHonorsRestriction"),
+	true,
+	TEXT("When true, a friend's presence is only joinable if their session or multiplayer activity allows joining (Followed, not Invite Only). When false, any session with join info is joinable.")
+);
 
 void SetPresencePropertyFromStat(FPresenceProperties& PresenceProperties, const FString& StatName, const FString& StatType, const FString& StatValue)
 {
@@ -518,7 +523,7 @@ void FOnlinePresenceGDK::OnFriendSessionUpdated(bool bWasSuccessful, TArray<FOnl
 			FString ConnectionString;
 			Session.SessionSettings.Get(SETTING_CUSTOM_JOIN_INFO, ConnectionString);
 
-			Presence->bIsJoinable = !ConnectionString.IsEmpty();
+			Presence->bIsJoinable = !ConnectionString.IsEmpty() && (Session.SessionSettings.bAllowJoinViaPresence || !CVarXboxPresenceJoinableHonorsRestriction.GetValueOnAnyThread());
 			Presence->SessionId = FUniqueNetIdString::Create(ConnectionString, GDK_SUBSYSTEM);
 
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_FOnlinePresenceGDK_OnFriendSessionUpdated_Delegate);
