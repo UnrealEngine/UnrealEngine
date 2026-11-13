@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestInstancedModifiers.h"
 #include "MoverTestObject.h"
 #include "MoverTestObjectSimulation.h"
 #include "MoverSimulation.h"
+#include "MoverLog.h"
 #include "MoverSimulationTypes.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
@@ -169,11 +171,16 @@ TEST_CASE("Mover::InstancedMovementModifier::QueueValidation", "[Mover][Instance
 	FInstancedModifierTestFixture Fixture;
 	REQUIRE(Fixture.Simulation != nullptr);
 
-	const FMoverInstanceHandle WrongTypeHandle = Fixture.Queue(MakeShared<FMovementModifierInstancedData>());
-	CHECK_FALSE(WrongTypeHandle.IsValid());
+	{
+		// Each rejection logs an error by design; keep them out of the log so CI doesn't flag a passing run.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
 
-	const FMoverInstanceHandle NoClassHandle = Fixture.TestObject->QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams());
-	CHECK_FALSE(NoClassHandle.IsValid());
+		const FMoverInstanceHandle WrongTypeHandle = Fixture.Queue(MakeShared<FMovementModifierInstancedData>());
+		CHECK_FALSE(WrongTypeHandle.IsValid());
+
+		const FMoverInstanceHandle NoClassHandle = Fixture.TestObject->QueueInstancedMovementModifier(FQueueInstancedMovementModifierParams());
+		CHECK_FALSE(NoClassHandle.IsValid());
+	}
 
 	const FMoverInstanceHandle DefaultDataHandle = Fixture.Queue(nullptr);
 	CHECK(DefaultDataHandle.IsValid());
@@ -217,7 +224,10 @@ TEST_CASE("Mover::InstancedMovementModifier::QueueRejectsUnregisteredLogic", "[M
 	// A staged unregistration is honored by the queue immediately, before the tick applies it.
 	Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
 	CHECK_FALSE(Fixture.Simulation->IsModifierLogicClassRegistered(UTestSimpleModifier::StaticClass()));
-	CHECK_FALSE(Fixture.Queue(Fixture.MakeData(250.0)).IsValid());
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
+		CHECK_FALSE(Fixture.Queue(Fixture.MakeData(250.0)).IsValid());
+	}
 
 	Fixture.Liaison->Tick(0.1f);
 	CHECK(Fixture.Logic->CallLog->UnregisteredCount == 1);
@@ -238,7 +248,10 @@ TEST_CASE("Mover::InstancedMovementModifier::QueuedModifierDroppedIfLogicUnregis
 	REQUIRE(Handle.IsValid());
 	Fixture.Simulation->UnregisterModifierLogicClass(UTestSimpleModifier::StaticClass());
 
-	Fixture.Liaison->Tick(0.1f);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		Fixture.Liaison->Tick(0.1f);
+	}
 	CHECK(Fixture.Logic->CallLog->ActivationCount == 0);
 	CHECK(Fixture.LastModifiers().FindActiveModifier(Handle) == nullptr);
 }
@@ -410,7 +423,10 @@ TEST_CASE("Mover::InstancedMovementModifier::ReplicatedActivationRebindsToRegist
 
 	// Without the logic registered, the activation can't run and is removed.
 	FMovementModifierInstanceGroup UnresolvableGroup = ReceivedGroup;
-	UnresolvableGroup.ResolveMissingLogicObjects(TArray<TObjectPtr<UMovementModifierLogic>>());
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		UnresolvableGroup.ResolveMissingLogicObjects(TArray<TObjectPtr<UMovementModifierLogic>>());
+	}
 	CHECK(UnresolvableGroup.GetActiveModifiers().IsEmpty());
 
 	// Fed back into the simulation as the start state, the tick binds it to the registered logic and runs it.
@@ -437,7 +453,10 @@ TEST_CASE("Mover::InstancedMovementModifier::IncompatibleDataIsNotBound", "[Move
 
 	// Base data paired with a logic class that expects FTestSimpleModifierData, as a mismatched network payload could be.
 	FMovementModifierInstance Mismatched(MakeShared<FMovementModifierInstancedData>(), UTestSimpleModifier::StaticClass());
-	CHECK_FALSE(Mismatched.ResolveMissingLogicObjects(RegisteredLogic));
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		CHECK_FALSE(Mismatched.ResolveMissingLogicObjects(RegisteredLogic));
+	}
 	CHECK_FALSE(Mismatched.HasLogicObject());
 
 	FMovementModifierInstance Matched(MakeShared<FTestSimpleModifierData>(), UTestSimpleModifier::StaticClass());
@@ -656,7 +675,10 @@ TEST_CASE("Mover::InstancedMovementModifier::LogicObjectsCarryOverToReplacementS
 	UE::Mover::Test::FBareSimulationFixture Unprepared;
 	REQUIRE(Unprepared.Simulation != nullptr);
 	Unprepared.SetActiveModifiers(HandedOverModifiers);
-	Unprepared.Liaison->Tick(0.1f);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		Unprepared.Liaison->Tick(0.1f);
+	}
 	CHECK(Unprepared.TestObject->LastSyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty());
 }
 
@@ -881,7 +903,10 @@ TEST_CASE("Mover::InstancedMovementModifier::AsyncSupportFiltering", "[Mover][In
 		Group.ActivateModifiers(ToActivate, SimContext, TimeStep, StartingState, SyncState, AuxState);
 		REQUIRE(Group.GetActiveModifiers().Num() == 2);
 
-		Group.RemoveModifiersWithoutAsyncSupport();
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Group.RemoveModifiersWithoutAsyncSupport();
+		}
 		REQUIRE(Group.GetActiveModifiers().Num() == 1);
 		CHECK(Group.GetActiveModifiers()[0]->GetLogicObject() == AsyncLogic);
 		CHECK(GameThreadLogic->CallLog->DeactivationCount == 0);
@@ -1012,9 +1037,12 @@ TEST_CASE("Mover::InstancedMovementModifier::QueueRejectsLogicTheSimulationCantR
 		};
 
 	// Rejected at queue time, so no handle is handed out for an activation that would never run.
-	const FMoverInstanceHandle RejectedHandle = Fixture.TestObject->QueueInstancedMovementModifier(
-		FQueueInstancedMovementModifierParams(UTestSimpleModifier::StaticClass(), MakeData()));
-	CHECK_FALSE(RejectedHandle.IsValid());
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
+		const FMoverInstanceHandle RejectedHandle = Fixture.TestObject->QueueInstancedMovementModifier(
+			FQueueInstancedMovementModifierParams(UTestSimpleModifier::StaticClass(), MakeData()));
+		CHECK_FALSE(RejectedHandle.IsValid());
+	}
 
 	const FMoverInstanceHandle AcceptedHandle = Fixture.TestObject->QueueInstancedMovementModifier(
 		FQueueInstancedMovementModifierParams(UTestAsyncModifier::StaticClass(), MakeData()));
@@ -1032,9 +1060,12 @@ TEST_CASE("Mover::InstancedMovementModifier::QueueRejectsDataWhoseCloneReturnsNu
 	FInstancedModifierTestFixture Fixture;
 	REQUIRE(Fixture.Simulation != nullptr);
 
-	const FMoverInstanceHandle Handle = Fixture.TestObject->QueueInstancedMovementModifier(
-		FQueueInstancedMovementModifierParams(UTestSimpleModifier::StaticClass(), MakeShared<FTestNullCloneModifierData>()));
-	CHECK_FALSE(Handle.IsValid());
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Fatal);
+		const FMoverInstanceHandle Handle = Fixture.TestObject->QueueInstancedMovementModifier(
+			FQueueInstancedMovementModifierParams(UTestSimpleModifier::StaticClass(), MakeShared<FTestNullCloneModifierData>()));
+		CHECK_FALSE(Handle.IsValid());
+	}
 
 	Fixture.Liaison->Tick(0.1f);
 	CHECK(Fixture.LastModifiers().GetActiveModifiers().IsEmpty());
@@ -1147,7 +1178,10 @@ TEST_CASE("Mover::InstancedMovementModifier::RegistrationRejectsLogicTheSimulati
 	UTestSimpleModifier* GameThreadLogic = NewObject<UTestSimpleModifier>(GetTransientPackage());
 	UTestAsyncModifier* AsyncLogic = NewObject<UTestAsyncModifier>(GetTransientPackage());
 
-	TestSimulation->RegisterModifierLogicObject(GameThreadLogic);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		TestSimulation->RegisterModifierLogicObject(GameThreadLogic);
+	}
 	TestSimulation->RegisterModifierLogicObject(AsyncLogic);
 	CHECK_FALSE(TestSimulation->IsModifierLogicClassRegistered(UTestSimpleModifier::StaticClass()));
 	CHECK(TestSimulation->IsModifierLogicClassRegistered(UTestAsyncModifier::StaticClass()));
@@ -1159,7 +1193,10 @@ TEST_CASE("Mover::InstancedMovementModifier::RegistrationRejectsLogicTheSimulati
 	// Carrying logic over from a replaced simulation applies the same rule.
 	TArray<TObjectPtr<UMovementModifierLogic>> LogicToCarry;
 	LogicToCarry.Add(GameThreadLogic);
-	TestSimulation->RegisterMissingModifierLogicObjects(LogicToCarry);
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		TestSimulation->RegisterMissingModifierLogicObjects(LogicToCarry);
+	}
 	Fixture.Liaison->Tick(0.1f);
 	CHECK_FALSE(TestSimulation->IsModifierLogicClassRegistered(UTestSimpleModifier::StaticClass()));
 	CHECK(GameThreadLogic->CallLog->RegisteredCount == 0);
@@ -1251,40 +1288,7 @@ TEST_CASE("Mover::InstancedMovementModifier::ContinuingActivationKeepsUnregister
 	CHECK(Fixture.Logic->CallLog->DeactivationCount == DeactivationCountBefore);
 }
 
-namespace UE::Mover::Test
-{
-	/** Captures warnings logged while in scope. */
-	struct FScopedWarningCapture : public FOutputDevice
-	{
-		FScopedWarningCapture()
-		{
-			GLog->AddOutputDevice(this);
-		}
-
-		virtual ~FScopedWarningCapture() override
-		{
-			GLog->RemoveOutputDevice(this);
-		}
-
-		virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
-		{
-			if (Verbosity == ELogVerbosity::Warning)
-			{
-				Warnings.Add(Message);
-			}
-		}
-
-		bool HasWarningContaining(const TCHAR* Text) const
-		{
-			GLog->Flush();
-			return Warnings.ContainsByPredicate([Text](const FString& Warning) { return Warning.Contains(Text); });
-		}
-
-		TArray<FString> Warnings;
-	};
-}
-
-TEST_CASE("Mover::InstancedMovementModifier::WarnsWhenIndistinguishableActivationsChangeCount", "[Mover][InstancedMovementModifier]")
+TEST_CASE("Mover::InstancedMovementModifier::DetectsIndistinguishableActivationCountChange", "[Mover][InstancedMovementModifier]")
 {
 	FInstancedModifierTestFixture Fixture;
 	REQUIRE(Fixture.Simulation != nullptr);
@@ -1307,17 +1311,14 @@ TEST_CASE("Mover::InstancedMovementModifier::WarnsWhenIndistinguishableActivatio
 	FMoverAuxStateContext ScratchAuxState;
 	const FMoverSyncState SyncState;
 	const FMoverAuxStateContext AuxState;
-	const TCHAR* WarningText = TEXT("can't be told apart across the network");
 
-	SECTION("No warning while they all continue")
+	SECTION("Not detected while they all continue")
 	{
 		const FMovementModifierInstanceGroup Replicated = UE::Mover::Test::NetSerializeRoundTrip(Local);
-		UE::Mover::Test::FScopedWarningCapture Capture;
-		FMovementModifierInstanceGroup::ApplyActivationChanges(Local, Replicated, RegisteredLogic, SimContext, TimeStep, SyncState, AuxState);
-		CHECK_FALSE(Capture.HasWarningContaining(WarningText));
+		CHECK_FALSE(FMovementModifierInstanceGroup::HasIndistinguishableActivationCountChange(Local, Replicated));
 	}
 
-	SECTION("A warning when one ends and the other continues")
+	SECTION("Detected when one ends and the other continues")
 	{
 		// The authority's state now holds only one of them: same key, so which one ended can't be told.
 		TSharedRef<FTestSimpleModifierData> SurvivorData = Fixture.MakeData(100000.0);
@@ -1328,8 +1329,11 @@ TEST_CASE("Mover::InstancedMovementModifier::WarnsWhenIndistinguishableActivatio
 		OneSurvivor.ActivateModifiers(ToActivate, SimContext, TimeStep, StartingState, ScratchSyncState, ScratchAuxState);
 		REQUIRE(OneSurvivor.GetActiveModifiers().Num() == 1);
 
-		UE::Mover::Test::FScopedWarningCapture Capture;
-		FMovementModifierInstanceGroup::ApplyActivationChanges(Local, OneSurvivor, RegisteredLogic, SimContext, TimeStep, SyncState, AuxState);
-		CHECK(Capture.HasWarningContaining(WarningText));
+		CHECK(FMovementModifierInstanceGroup::HasIndistinguishableActivationCountChange(Local, OneSurvivor));
+		{
+			// ApplyActivationChanges logs the ambiguity as a warning, by design.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			FMovementModifierInstanceGroup::ApplyActivationChanges(Local, OneSurvivor, RegisteredLogic, SimContext, TimeStep, SyncState, AuxState);
+		}
 	}
 }

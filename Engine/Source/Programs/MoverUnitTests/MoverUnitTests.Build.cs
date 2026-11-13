@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64", "Linux")]
+[SupportedPlatforms("Win64", "Mac", "Linux")]
 public class MoverUnitTests : TestModuleRules
 {
 	static MoverUnitTests()
@@ -12,6 +12,7 @@ public class MoverUnitTests : TestModuleRules
 			TestMetadata = new Metadata();
 			TestMetadata.TestName = "MoverPlugin";
 			TestMetadata.TestShortName = "Mover";
+			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 		}
 	}

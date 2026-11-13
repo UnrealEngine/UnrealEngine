@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms("Win64", "Linux")]
+[SupportedPlatforms("Win64", "Mac", "Linux")]
 public class MoverUnitTestsTarget : TestTargetRules
 {
 	public MoverUnitTestsTarget(TargetInfo Target) : base(Target)

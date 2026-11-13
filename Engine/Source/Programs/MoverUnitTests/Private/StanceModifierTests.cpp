@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DefaultMovementSet/MovementModifiers/InstancedStanceModifier.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "MoveLibrary/MoverGameplayTagUtils.h"
+#include "MoverLog.h"
 #include "MoverSimulation.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTestBackendLiaison.h"
@@ -120,7 +122,11 @@ TEST_CASE("Mover::InstancedStanceModifier::ProneEndsItself", "[Mover][InstancedM
 	const FMoverInstanceHandle Handle = Fixture.QueueStance(EStanceMode::Prone);
 	REQUIRE(Handle.IsValid());
 
-	Fixture.Liaison->Tick(0.1f);
+	{
+		// Prone logs a not-implemented warning by design; keep it out of the log so CI doesn't flag a passing run.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+		Fixture.Liaison->Tick(0.1f);
+	}
 	const FMovementModifierInstance* Active = Fixture.LastSyncState().InstancedMovementModifiers.FindActiveModifier(Handle);
 	REQUIRE(Active != nullptr);
 	CHECK(Active->GetData()->DurationMs == 0.0);

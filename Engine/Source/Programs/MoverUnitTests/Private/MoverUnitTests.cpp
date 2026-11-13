@@ -3,8 +3,10 @@
 #include "HAL/PlatformMisc.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "MoverUnitTests.h"
+#include "Serialization/AsyncLoading2.h"
 #include "SlateGlobals.h"
 #include "Styling/SlateWidgetStyleContainerBase.h"
 #include "TestCommon/Initialization.h"
@@ -27,6 +29,10 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogSlateStyle, ELogVerbosity::Error);
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Fatal);
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogStreaming, ELogVerbosity::Error);
+		// InitAll constructs every CDO, including the subsystem of Mover's Water dependency, which loads plugin meshes
+		// that the stubbed platform file can't resolve.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageName, ELogVerbosity::Fatal);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogStreamingMissing, ELogVerbosity::Error);
 		InitAll(true, true);
 	}
 

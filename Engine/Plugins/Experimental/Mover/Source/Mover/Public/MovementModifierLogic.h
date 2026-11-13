@@ -367,7 +367,8 @@ struct FMovementModifierInstanceGroup
 	 *
 	 * Limitation: activations of the same logic and data type started in the same substep share a key, so they can't be told apart.
 	 * While they all continue, pairing them in order is correct. If some end while others continue, a survivor can take an ended
-	 * activation's handle and OnDeactivated can run for the wrong one. A warning is logged when this happens.
+	 * activation's handle and OnDeactivated can run for the wrong one. A warning is logged when this happens (see
+	 * HasIndistinguishableActivationCountChange).
 	 *
 	 * Handles aren't replicated, so activations are paired one-to-one, in order, by logic class, data type and start time; an
 	 * activation replaced by another of the same kind therefore ends and starts. A paired activation in Current without a handle
@@ -377,6 +378,12 @@ struct FMovementModifierInstanceGroup
 	 * SupportsAsync, for simulations that tick off the game thread.
 	 */
 	static UE_API void ApplyActivationChanges(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current, const TArray<TObjectPtr<UMovementModifierLogic>>& RegisteredLogic, const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bAsyncOnly = false);
+
+	/**
+	 * True when some activations share a key (same logic class, data type and start time) and their number differs between
+	 * Previous and Current, so ApplyActivationChanges can't tell which of them ended or started.
+	 */
+	static UE_API bool HasIndistinguishableActivationCountChange(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current);
 
 	/**
 	 * Removes active modifiers whose logic doesn't SupportsAsync, without deactivating them, and logs a warning for each. For
@@ -411,6 +418,10 @@ struct FMovementModifierInstanceGroup
 	const TArray<TSharedPtr<FMovementModifierInstance>>& GetActiveModifiers() const { return ActiveModifiers; }
 
 private:
+	/** Calls Func once for each shared activation key whose count differs between Previous and Current. */
+	static void ForEachIndistinguishableActivationCountChange(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current,
+		TFunctionRef<void(const FMovementModifierInstance& Key, int32 PreviousCount, int32 CurrentCount)> Func);
+
 	/** Removes every active modifier ShouldCancel accepts, then calls OnDeactivated on each. Returns how many were removed. */
 	int32 CancelMatchingModifiers(TFunctionRef<bool(const FMovementModifierInstance&)> ShouldCancel, const FInstancedMovementModifierDeactivatedParams& DeactivationParams);
 

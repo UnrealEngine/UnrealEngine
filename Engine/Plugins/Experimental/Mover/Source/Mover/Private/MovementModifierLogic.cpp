@@ -530,63 +530,89 @@ void FMovementModifierInstanceGroup::GetActiveModifierTags(FGameplayTagContainer
 	}
 }
 
+namespace UE::Mover::Private
+{
+	// The start time identifies an activation across the network: it's replicated, and set once when the activation starts.
+	// Without it, an activation the authority replaced with another of the same kind would read as unchanged. The data isn't
+	// compared, since an activation's data legitimately changes while it runs.
+	static bool IsSameModifierActivation(const FMovementModifierInstance& A, const FMovementModifierInstance& B)
+	{
+		const FMovementModifierInstancedData* DataA = A.GetData();
+		const FMovementModifierInstancedData* DataB = B.GetData();
+		return DataA && DataB
+			&& A.GetLogicClass() == B.GetLogicClass()
+			&& DataA->GetScriptStruct() == DataB->GetScriptStruct()
+			&& DataA->StartSimTimeMs == DataB->StartSimTimeMs;
+	}
+}
+
+void FMovementModifierInstanceGroup::ForEachIndistinguishableActivationCountChange(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current,
+	TFunctionRef<void(const FMovementModifierInstance& Key, int32 PreviousCount, int32 CurrentCount)> Func)
+{
+	using UE::Mover::Private::IsSameModifierActivation;
+
+	TArray<const FMovementModifierInstance*, TInlineAllocator<4>> CheckedKeys;
+	auto CountMatching = [](const FMovementModifierInstanceGroup& Group, const FMovementModifierInstance& Key)
+		{
+			int32 Count = 0;
+			for (const TSharedPtr<FMovementModifierInstance>& Modifier : Group.ActiveModifiers)
+			{
+				if (Modifier.IsValid() && IsSameModifierActivation(*Modifier, Key))
+				{
+					++Count;
+				}
+			}
+			return Count;
+		};
+
+	for (const FMovementModifierInstanceGroup* Group : { &Previous, &Current })
+	{
+		for (const TSharedPtr<FMovementModifierInstance>& Modifier : Group->ActiveModifiers)
+		{
+			if (!Modifier.IsValid() || CheckedKeys.ContainsByPredicate([&Modifier](const FMovementModifierInstance* Checked) { return IsSameModifierActivation(*Checked, *Modifier); }))
+			{
+				continue;
+			}
+			CheckedKeys.Add(Modifier.Get());
+
+			const int32 PreviousCount = CountMatching(Previous, *Modifier);
+			const int32 CurrentCount = CountMatching(Current, *Modifier);
+			if (FMath::Max(PreviousCount, CurrentCount) > 1 && PreviousCount != CurrentCount)
+			{
+				Func(*Modifier, PreviousCount, CurrentCount);
+			}
+		}
+	}
+}
+
+bool FMovementModifierInstanceGroup::HasIndistinguishableActivationCountChange(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current)
+{
+	bool bHasChange = false;
+	ForEachIndistinguishableActivationCountChange(Previous, Current,
+		[&bHasChange](const FMovementModifierInstance&, int32, int32)
+		{
+			bHasChange = true;
+		});
+	return bHasChange;
+}
+
 void FMovementModifierInstanceGroup::ApplyActivationChanges(const FMovementModifierInstanceGroup& Previous, const FMovementModifierInstanceGroup& Current, const TArray<TObjectPtr<UMovementModifierLogic>>& RegisteredLogic, const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState, bool bAsyncOnly)
 {
+	using UE::Mover::Private::IsSameModifierActivation;
+
 	if (Previous.ActiveModifiers.IsEmpty() && Current.ActiveModifiers.IsEmpty())
 	{
 		return;
 	}
 
-	// The start time identifies an activation across the network: it's replicated, and set once when the activation starts.
-	// Without it, an activation the authority replaced with another of the same kind would read as unchanged. The data isn't
-	// compared, since an activation's data legitimately changes while it runs.
-	auto IsSameActivation = [](const FMovementModifierInstance& A, const FMovementModifierInstance& B)
-		{
-			const FMovementModifierInstancedData* DataA = A.GetData();
-			const FMovementModifierInstancedData* DataB = B.GetData();
-			return DataA && DataB
-				&& A.GetLogicClass() == B.GetLogicClass()
-				&& DataA->GetScriptStruct() == DataB->GetScriptStruct()
-				&& DataA->StartSimTimeMs == DataB->StartSimTimeMs;
-		};
-
 	// Activations with the same key (started in the same substep with the same logic and data type) can't be told apart. Pairing
 	// them in order is right while they all continue, but if their number changes, handles and callbacks may go to the wrong one.
-	{
-		TArray<const FMovementModifierInstance*, TInlineAllocator<4>> CheckedKeys;
-		auto CountMatching = [&IsSameActivation](const FMovementModifierInstanceGroup& Group, const FMovementModifierInstance& Key)
-			{
-				int32 Count = 0;
-				for (const TSharedPtr<FMovementModifierInstance>& Modifier : Group.ActiveModifiers)
-				{
-					if (Modifier.IsValid() && IsSameActivation(*Modifier, Key))
-					{
-						++Count;
-					}
-				}
-				return Count;
-			};
-
-		for (const FMovementModifierInstanceGroup* Group : { &Previous, &Current })
+	ForEachIndistinguishableActivationCountChange(Previous, Current,
+		[](const FMovementModifierInstance& Key, int32 PreviousCount, int32 CurrentCount)
 		{
-			for (const TSharedPtr<FMovementModifierInstance>& Modifier : Group->ActiveModifiers)
-			{
-				if (!Modifier.IsValid() || CheckedKeys.ContainsByPredicate([&](const FMovementModifierInstance* Checked) { return IsSameActivation(*Checked, *Modifier); }))
-				{
-					continue;
-				}
-				CheckedKeys.Add(Modifier.Get());
-
-				const int32 PreviousCount = CountMatching(Previous, *Modifier);
-				const int32 CurrentCount = CountMatching(Current, *Modifier);
-				if (FMath::Max(PreviousCount, CurrentCount) > 1 && PreviousCount != CurrentCount)
-				{
-					UE_LOGF(LogMover, Warning, "Instanced movement modifier logic %ls: %d activations with the same data type and start time became %d. They can't be told apart across the network, so handles and OnActivated/OnDeactivated may be attributed to the wrong activation.",
-						*GetNameSafe(Modifier->GetLogicClass()), PreviousCount, CurrentCount);
-				}
-			}
-		}
-	}
+			UE_LOGF(LogMover, Warning, "Instanced movement modifier logic %ls: %d activations with the same data type and start time became %d. They can't be told apart across the network, so handles and OnActivated/OnDeactivated may be attributed to the wrong activation.",
+				*GetNameSafe(Key.GetLogicClass()), PreviousCount, CurrentCount);
+		});
 
 	// Pair each current activation with the first unpaired previous one that is the same activation.
 	TArray<bool> IsPreviousPaired;
@@ -604,7 +630,7 @@ void FMovementModifierInstanceGroup::ApplyActivationChanges(const FMovementModif
 		for (int32 PreviousIndex = 0; PreviousIndex < Previous.ActiveModifiers.Num(); ++PreviousIndex)
 		{
 			const TSharedPtr<FMovementModifierInstance>& PreviousModifier = Previous.ActiveModifiers[PreviousIndex];
-			if (!IsPreviousPaired[PreviousIndex] && PreviousModifier.IsValid() && IsSameActivation(*CurrentModifier, *PreviousModifier))
+			if (!IsPreviousPaired[PreviousIndex] && PreviousModifier.IsValid() && IsSameModifierActivation(*CurrentModifier, *PreviousModifier))
 			{
 				IsPreviousPaired[PreviousIndex] = true;
 				bIsPaired = true;

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "MoverLog.h"
 #include "MoverTestBackendLiaison.h"
 #include "MoverTestLayeredMoves.h"
 #include "MoverTestObject.h"
@@ -158,7 +160,11 @@ TEST_CASE("Mover::Workflow::LayeredMoveWithUnregisteredLogicIsDropped", "[Mover]
 	{
 		Sim->QueueLayeredMoveInstance(UE::Mover::Test::MakeClassOnlyTestMove());
 
-		Liaison->Tick(0.1f);
+		{
+			// The dropped move logs a warning by design; keep it out of the log so CI doesn't flag a passing run.
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).IsEmpty());
 		CHECK(TestObj->LastSyncState.LayeredMoveInstances.FindActiveMove<UTestLayeredMoveLogic>() == nullptr);
@@ -377,7 +383,10 @@ TEST_CASE("Mover::Workflow::DestroyedStagedRegistrationDoesNotUnregister", "[Mov
 
 		// The failed registration must not be treated as an unregistration of the class.
 		CHECK(Sim->IsMoveLogicClassRegistered(TestLogicClass));
-		Liaison->Tick(0.1f);
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Num() == 1);
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Contains(WeakRegisteredLogic.Get()));
 	}
@@ -407,7 +416,10 @@ TEST_CASE("Mover::Workflow::LayeredMoveWithIncompatibleDataIsDropped", "[Mover][
 
 		// Base data paired with a logic class that expects FTestTypedLayeredMoveData, as a mismatched network payload could be.
 		Sim->QueueLayeredMoveInstance(MakeShared<FLayeredMoveInstance>(MakeShared<FLayeredMoveInstancedData>(), UTestTypedLayeredMoveLogic::StaticClass()));
-		Liaison->Tick(0.1f);
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 
 		CHECK(Logic->StartCallCount == 0);
 		CHECK(Logic->GenerateMoveCallCount == 0);
@@ -468,7 +480,10 @@ TEST_CASE("Mover::Workflow::FindRegisteredMoveLogicObjectReturnsTheObjectThatWil
 			CHECK(FoundLogic->GetInstancedDataType() == FTestTypedLayeredMoveData::StaticStruct());
 		}
 
-		Liaison->Tick(0.1f);
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Num() == 1);
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Contains(ReplacementLogic));
 		CHECK(Sim->FindRegisteredMoveLogicObject(ULayeredMoveLogic::StaticClass()) == ReplacementLogic);
@@ -500,7 +515,10 @@ TEST_CASE("Mover::Workflow::LayeredMoveLogicDuplicateRegistrationIsIgnored", "[M
 		UTestLayeredMoveLogic* SecondLogic = NewObject<UTestLayeredMoveLogic>(TestObj);
 		Sim->RegisterMoveLogicObject(SecondLogic);
 		Sim->QueueLayeredMoveInstance(UE::Mover::Test::MakeClassOnlyTestMove());
-		Liaison->Tick(0.1f);
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Num() == 1);
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).Contains(FirstLogic));
@@ -541,7 +559,10 @@ TEST_CASE("Mover::Workflow::LayeredMoveLogicUnregisterAndReregister", "[Mover][W
 		// A move queued after unregistering must not bind to the removed logic.
 		Sim->UnregisterMoveLogicClass(UTestLayeredMoveLogic::StaticClass());
 		Sim->QueueLayeredMoveInstance(UE::Mover::Test::MakeClassOnlyTestMove());
-		Liaison->Tick(0.1f);
+		{
+			LOG_SCOPE_VERBOSITY_OVERRIDE(LogMover, ELogVerbosity::Error);
+			Liaison->Tick(0.1f);
+		}
 		CHECK(UE::Mover::Test::GetRegisteredObjects(*Sim).IsEmpty());
 		CHECK(FirstLogic->StartCallCount == 0);
 		CHECK(TestObj->LastSyncState.LayeredMoveInstances.FindActiveMove<UTestLayeredMoveLogic>() == nullptr);
