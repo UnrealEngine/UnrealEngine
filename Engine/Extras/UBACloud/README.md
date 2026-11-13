@@ -1,4 +1,6 @@
-# UBACloud
+# UBACloud (Experimental)
+
+This feature is Experimental. You can use it, but it may change or be removed in a future release.
 
 UBACloud runs Unreal Build Accelerator (UBA) helpers in your cloud account. UnrealBuildTool (UBT) talks to a small broker that starts helper VMs when a build needs cores and removes them when they are idle. One person, the creator, sets it up; each developer uses [one file](#developers).
 
@@ -14,6 +16,8 @@ Engine\Extras\UBACloud\UBACloud.bat setup gcp
 ```
 
 Setup asks to download any missing tools, signs you in, lets you pick a cloud project (AWS: an AWS CLI profile) and shows a summary before it creates anything. You need permission to create resources in a project or account with billing enabled. It takes about 15 minutes (AWS: about 25). At the end it asks where to save your own developer config. If it stops, fix the reported problem and run the same command again. Region, number of helpers, idle time and a second install are [setup options](Docs/Commands.md#setup).
+
+**Tools**: UBACloud uses Terraform and Packer, IBM (HashiCorp) tools under the Business Source License 1.1 (BUSL-1.1), which is not an open-source license; you accept it separately when you install them ([Terraform](https://developer.hashicorp.com/terraform/install), [Packer](https://developer.hashicorp.com/packer/install)) or let setup download them into `Engine\Saved\UBACloud\tools`. It also needs your cloud's command-line tool: [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) or, for the manual Azure steps, [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli). Setup downloads Terraform, Packer and the Google Cloud or AWS CLI if they are missing.
 
 AWS: first create a profile with `aws configure sso` (or `aws configure` for access keys). If the AWS CLI is missing, `setup aws` downloads it and prints the full command to run. Azure: not tested yet; follow [Infra/Setup/Azure.md](Infra/Setup/Azure.md).
 

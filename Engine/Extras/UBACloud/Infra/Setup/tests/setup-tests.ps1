@@ -310,13 +310,14 @@ Test 'Install-Tool unpacks a verified MSI download with an administrative instal
 	Assert-Throws { Install-Tool -Tool $tool -EngineDir (New-TempDir) } 'SHA-256'
 }
 
-Test 'Confirm-ToolDownload asks once for every missing tool with the size and the folder' {
+Test 'Confirm-ToolDownload asks once for every missing tool with its license, the size and the folder' {
 	$engine = New-TempDir
 	$tools = @((New-ToolZip 'one'), (New-ToolZip 'two'))
+	$tools[0].License = 'Vendor, Example License 1.0'
 	Add-Answer ''
 	Invoke-AsWindowsDownload { Confirm-ToolDownload -Tools $tools -EngineDir $engine }
 	Assert-Equal 1 $script:Prompts.Count 'one question'
-	Assert-Equal 'UBACloud needs Fake one and Fake two (about 24 MB, only into Engine\Saved\UBACloud\tools, nothing installed system-wide). Download now? [Y/n]' $script:Prompts[0] 'question'
+	Assert-Equal 'UBACloud needs Fake one (Vendor, Example License 1.0) and Fake two (about 24 MB, only into Engine\Saved\UBACloud\tools, nothing installed system-wide). Download now? [Y/n]' $script:Prompts[0] 'question'
 	Add-Answer 'n'
 	Assert-Throws { Invoke-AsWindowsDownload { Confirm-ToolDownload -Tools $tools -EngineDir $engine } } 'Stopped'
 }
