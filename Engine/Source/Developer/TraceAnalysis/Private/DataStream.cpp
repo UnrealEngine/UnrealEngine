@@ -12,14 +12,61 @@
 #include "Logging/LogCategory.h"
 #include "Sockets.h"
 
-#if PLATFORM_LINUX
-#include <sys/socket.h>
+#include <atomic>
+
+#if !PLATFORM_WINDOWS
+#include <errno.h>
+#include <poll.h>
 #endif
 
 DEFINE_LOG_CATEGORY(LogTraceData);
 
 namespace UE {
 namespace Trace {
+
+namespace
+{
+	enum class EWaitResult
+	{
+		Ready,
+		Timeout,
+		Error,
+	};
+
+	/**
+	 * Waits up to TimeoutMs for a socket to have something to read: data, a connection, or the end of the stream. On Linux
+	 * and Mac with poll(), which takes any descriptor (select() writes past its fd_set for one of FD_SETSIZE or more); an
+	 * interrupted wait counts as a timeout.
+	 */
+	template <typename HandleType>
+	EWaitResult WaitForReadable(HandleType Handle, int32 TimeoutMs)
+	{
+#if PLATFORM_WINDOWS
+		fd_set ReadFds;
+		FD_ZERO(&ReadFds);
+		FD_SET(Handle, &ReadFds);
+		timeval Timeout;
+		Timeout.tv_sec = TimeoutMs / 1000;
+		Timeout.tv_usec = (TimeoutMs % 1000) * 1000;
+		const int Ret = select((int)Handle + 1, &ReadFds, nullptr, nullptr, &Timeout);
+#else
+		pollfd Fd;
+		Fd.fd = Handle;
+		Fd.events = POLLIN;
+		Fd.revents = 0;
+		const int Ret = poll(&Fd, 1, TimeoutMs);
+		if (Ret < 0 && errno == EINTR)
+		{
+			return EWaitResult::Timeout;
+		}
+		if (Ret > 0 && (Fd.revents & POLLNVAL) != 0)
+		{
+			return EWaitResult::Error;
+		}
+#endif
+		return Ret < 0 ? EWaitResult::Error : (Ret == 0 ? EWaitResult::Timeout : EWaitResult::Ready);
+	}
+}
 
 //--------------------------------------------------------------------
 // FFileDataStream
@@ -102,34 +149,36 @@ bool FTraceDataStream::IsOpen() const
 
 void FTraceDataStream::Close()
 {
-	Socket.shutdown(asio::ip::tcp::socket::shutdown_receive);
-	Socket.close();
+	// Read closes the socket at the end of the stream or on an error, and the stream's owner and destructor close it
+	// again. The error_code overloads: the others throw where asio is built with exceptions.
+	if (!Socket.is_open())
+	{
+		return;
+	}
+	asio::error_code ErrorCode;
+	Socket.shutdown(asio::ip::tcp::socket::shutdown_receive, ErrorCode);
+	Socket.close(ErrorCode);
 }
 
 int32 FTraceDataStream::Read(void* Dest, uint32 DestSize)
 {
-	auto Handle = Socket.native_handle();
-
-	fd_set Fds;
-	FD_ZERO(&Fds);
-	FD_SET(Handle, &Fds);
-
-	timeval Timeout;
-	Timeout.tv_sec = 1;
-	Timeout.tv_usec = 0;
-
 	while (true)
 	{
-		fd_set ReadFds = Fds;
-		int Ret = select((int)Handle + 1, &ReadFds, 0, 0, &Timeout);
+		// Checked before every wait, since another thread can close the stream (a session that stops does): a closed
+		// socket has no descriptor, and poll() skips one that is not valid and times out instead of failing.
+		if (!Socket.is_open())
+		{
+			return -1;
+		}
 
-		if (Ret < 0)
+		// Waits in 1 s steps; each wait has a timeout of its own.
+		const EWaitResult Wait = WaitForReadable(Socket.native_handle(), 1000);
+		if (Wait == EWaitResult::Error)
 		{
 			Close();
 			return -1;
 		}
-
-		if (Ret == 0)
+		if (Wait == EWaitResult::Timeout)
 		{
 			continue;
 		}
@@ -163,6 +212,13 @@ struct FDirectSocketContext
 
 	asio::io_context Context;
 	asio::ip::tcp::acceptor Acceptor;
+
+	/**
+	 * Tells the listening thread to stop waiting for a connection. The thread waits in short waits and checks it between
+	 * them, and again once it has taken a connection, so stopping never relies on closing the acceptor under a blocked accept(), which does not wake it on
+	 * every platform (on Mac it can wait forever).
+	 */
+	std::atomic<bool> bStopListening = false;
 };
 
 //--------------------------------------------------------------------
@@ -189,28 +245,40 @@ FDirectSocketStream::~FDirectSocketStream()
 
 	InternalStream.Reset();
 	AsioContext.Reset();
+
+	// The listening thread, which triggers it, has returned.
+	FPlatformProcess::ReturnSynchEventToPool(ConnectionEvent);
+	ConnectionEvent = nullptr;
 }
 
 void FDirectSocketStream::StopListening()
 {
 	if (AsioContext)
 	{
-#if PLATFORM_LINUX
-		// Socket needs to be shutdown before closing the asio acceptor, otherwise ListeningThread would deadlock.
-		shutdown(AsioContext->Acceptor.native_handle(), SHUT_RD);
-#endif
-		AsioContext->Acceptor.close();
+		AsioContext->bStopListening = true;
 	}
 
+	// The listening thread returns within one of its select() calls. The acceptor is closed once it has: closing it
+	// under the thread's wait is what could hang.
 	if (ListeningThread)
 	{
 		ListeningThread->WaitForCompletion();
 		ListeningThread.Reset();
 	}
+
+	if (AsioContext)
+	{
+		AsioContext->Acceptor.close();
+	}
 }
 
 uint16 FDirectSocketStream::StartListening(uint16 Port)
 {
+	// A stream that was stopped can listen again.
+	if (AsioContext)
+	{
+		AsioContext->bStopListening = false;
+	}
 	if (Port == 0)
 	{
 		Port = DefaultPort;
@@ -288,19 +356,71 @@ void FDirectSocketStream::Accept()
 		return;
 	}
 
-	tcp::socket Socket(AsioContext->Context);
+	// Non-blocking, so that accept() cannot block when the connection that the wait reported is gone by then. With
+	// enable_connection_aborted, accept() reports a connection aborted before it was taken: asio otherwise waits for the
+	// next connection, with no timeout, and the stop flag could not end that wait.
 	asio::error_code ErrorCode;
-	AsioContext->Acceptor.accept(Socket, ErrorCode);
-
+	AsioContext->Acceptor.non_blocking(true, ErrorCode);
+	if (!ErrorCode)
+	{
+		AsioContext->Acceptor.set_option(asio::socket_base::enable_connection_aborted(true), ErrorCode);
+	}
 	if (ErrorCode)
 	{
-		if (ErrorCode == asio::error::interrupted)
+		UE_LOGF(LogTraceData, Error, "Failed to set up the listening socket, error: %u.", ErrorCode.value());
+		return;
+	}
+
+	const auto ListenHandle = AsioContext->Acceptor.native_handle();
+	tcp::socket Socket(AsioContext->Context);
+	while (true)
+	{
+		if (AsioContext->bStopListening)
 		{
 			return;
 		}
-		UE_LOGF(LogTraceData, Error, "Failed accept sockets connection, error: %u.", ErrorCode.value());
+
+		const EWaitResult Wait = WaitForReadable(ListenHandle, 100);
+		if (Wait == EWaitResult::Error)
+		{
+			UE_LOGF(LogTraceData, Error, "Failed to wait for a direct trace connection.");
+			return;
+		}
+		if (Wait == EWaitResult::Timeout)
+		{
+			continue;
+		}
+
+		AsioContext->Acceptor.accept(Socket, ErrorCode);
+		// Nothing to take after all, or a connection that went away before it was taken: wait for the next one.
+		bool bRetry = ErrorCode == asio::error::would_block || ErrorCode == asio::error::try_again || ErrorCode == asio::error::interrupted
+			|| ErrorCode == asio::error::connection_aborted || ErrorCode == asio::error::connection_reset;
+#if defined(EPROTO)
+		bRetry = bRetry || ErrorCode.value() == EPROTO;
+#endif
+		if (bRetry)
+		{
+			continue;
+		}
+		if (ErrorCode)
+		{
+			UE_LOGF(LogTraceData, Error, "Failed accept sockets connection, error: %u.", ErrorCode.value());
+			return;
+		}
+		break;
+	}
+
+	// A connection taken once the stop is asked for is closed, not handed to the reader of the stream, which the stop
+	// closes.
+	if (AsioContext->bStopListening)
+	{
+		Socket.close(ErrorCode);
 		return;
 	}
+
+	// The accepted socket can inherit the listening socket's non-blocking mode (on Windows and Mac); reads expect a
+	// blocking one.
+	Socket.non_blocking(false, ErrorCode);
 
 #if PLATFORM_WINDOWS
 	SetHandleInformation(HANDLE(SOCKET(Socket.native_handle())), HANDLE_FLAG_INHERIT, 0);
@@ -355,9 +475,9 @@ void FDirectSocketStream::Stop()
 {
 	if (AsioContext)
 	{
-		// Stopping the listening thread by closing the acceptor, which
-		// will abort the accept operation.
-		AsioContext->Acceptor.close();
+		// The listening thread checks this between its select() calls; StopListening closes the acceptor once the
+		// thread has returned.
+		AsioContext->bStopListening = true;
 	}
 }
 
