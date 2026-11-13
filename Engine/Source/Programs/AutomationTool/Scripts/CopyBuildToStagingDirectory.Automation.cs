@@ -675,7 +675,7 @@ namespace AutomationScripts
 				SC.StageFile(StagedFileType.UFS, SourceFile);
 			}
 
-			foreach (string Culture in CulturesToStage)
+			foreach (string Culture in SC.StageTargetPlatform.GetCulturesToStageForTarget(SC, SourceDirectory, CulturesToStage))
 			{
 				StageLocalizationDataForCulture(SC, Culture, SourceDirectory);
 
@@ -700,10 +700,14 @@ namespace AutomationScripts
 			}
 		}
 
-		private static void StageLocalizationDataForCulture(DeploymentContext SC, string CultureName, DirectoryReference SourceDirectory)
+		/// <summary>
+		/// The localization folder names staging stages for a culture: the culture and its parents, with '-' read as '_'
+		/// (for example "zh_Hans_CN", "zh_CN", "zh_Hans", "zh" for zh-Hans-CN)
+		/// </summary>
+		/// <param name="CultureName">The culture, such as "en-US"</param>
+		/// <returns>The folder names, most specific first</returns>
+		public static List<string> GetCultureFolderNamesToStage(string CultureName)
 		{
-			CultureName = CultureName.Replace('-', '_');
-
 			string[] LocaleTags = CultureName.Replace('-', '_').Split('_');
 
 			List<string> PotentialParentCultures = new List<string>();
@@ -724,6 +728,13 @@ namespace AutomationScripts
 				}
 				PotentialParentCultures.Add(LocaleTags[0]);
 			}
+
+			return PotentialParentCultures;
+		}
+
+		private static void StageLocalizationDataForCulture(DeploymentContext SC, string CultureName, DirectoryReference SourceDirectory)
+		{
+			List<string> PotentialParentCultures = GetCultureFolderNamesToStage(CultureName);
 
 			foreach (DirectoryReference FoundDirectory in DirectoryReference.EnumerateDirectories(SourceDirectory, "*", SearchOption.TopDirectoryOnly))
 			{
@@ -1898,7 +1909,10 @@ namespace AutomationScripts
 					// target platform's DataDrivenPlatformInfo.ini 
 					var DDPI = UnrealBuildTool.DataDrivenPlatformInfo.GetDataDrivenInfoForPlatform(SC.StageTargetPlatform.IniPlatformType);
 					var ICUDataVersion = DDPI?.ICUDataVersion ?? "icudt64l";
-					SC.StageFiles(StagedFileType.UFS, DirectoryReference.Combine(SC.LocalRoot, "Engine", "Content", "Internationalization", InternationalizationPreset, ICUDataVersion), StageFilesSearch.AllDirectories, new StagedDirectoryReference(String.Format("Engine/Content/Internationalization/{0}", ICUDataVersion)));
+					if (SC.StageTargetPlatform.ShouldStageICUData(Params, SC))
+					{
+						SC.StageFiles(StagedFileType.UFS, DirectoryReference.Combine(SC.LocalRoot, "Engine", "Content", "Internationalization", InternationalizationPreset, ICUDataVersion), StageFilesSearch.AllDirectories, new StagedDirectoryReference(String.Format("Engine/Content/Internationalization/{0}", ICUDataVersion)));
+					}
 
 					// Engine ufs (content)
 					StageConfigFiles(SC, DirectoryReference.Combine(SC.LocalRoot, "Engine", "Config"), null);
