@@ -631,6 +631,10 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   written. A renderer fix is in progress. `ShowFlag.Fog 0` hides the fog symptom.
 - Engine HTTP is off. There are no raw sockets: UDP works only through the relay, there is no TCP, and the browser can't
   host. Online subsystems that need native sockets don't run.
+- `-messaging` (the message bus Session Frontend uses) is off: a page can't bind fixed ports, join multicast or accept
+  connections, so no messaging transport starts, and Session Frontend can't see a web session. A build started with
+  `-messaging` logs a warning saying so; a launch through UAT drops the argument. Use Unreal Insights through
+  `ws_relay.py` instead ([Debugging.md](Debugging.md#unreal-insights)).
 - Audio is decoded from RAD Audio (the default web format), Bink Audio, Opus, ADPCM or PCM; there is no Vorbis
   decoder. Sound starts only after the player clicks or presses a key (browser rule). The **Start Mode** `Click`
   setting makes that click part of the start.
