@@ -27,6 +27,7 @@
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
+#include "Iris/Serialization/NetErrorContext.h"
 #include "Iris/Serialization/NetReferenceCollector.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
@@ -157,6 +158,12 @@ void FNetRPC::DeserializeWithObject(FNetSerializationContext& Context, FNetRefHa
 	{
 		UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::Skipping RPC due missing object or function.");
 
+		if (PostNetRPCPos < Context.GetBitStreamReader()->GetPosBits())
+		{
+			Context.SetError(GNetError_InvalidValue);
+			return;
+		}
+
 		// Stop deserializing and seek past the entire payload if the resolve failed
 		Context.GetBitStreamReader()->Seek(PostNetRPCPos);
 		return;
@@ -253,6 +260,13 @@ void FNetRPC::Deserialize(FNetSerializationContext& Context)
 	if (!bResolveSucceeded)
 	{
 		UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::Skipping RPC due missing object or function.");
+
+		if (PostNetRPCPos < Context.GetBitStreamReader()->GetPosBits())
+		{
+			Context.SetError(GNetError_InvalidValue);
+			return;
+		}
+
 		// Stop deserializing and seek past the entire payload when the Resolve fails
 		Context.GetBitStreamReader()->Seek(PostNetRPCPos);
 		return;
@@ -268,6 +282,10 @@ void FNetRPC::Deserialize(FNetSerializationContext& Context)
 		{
 			UE_LOGF(LogIrisRpc, Error, "DeserializeWithObject::RPC %ls did not read expected number of bits ErrorContext: %ls", ToCStr(BlobDescriptor->DebugName), *Context.PrintReadJournal())
 			ensure(PostNetRPCPos == Context.GetBitStreamReader()->GetPosBits());
+			Context.GetBitStreamReader()->Seek(PostNetRPCPos);
+			Context.SetError(GNetError_BitStreamError);
+			// Make sure the RPC won't be executed regardless of how errors are handled.
+			Function = nullptr;
 		}
 	}
 }
@@ -295,7 +313,14 @@ uint32 FNetRPC::InternalDeserializeHeader(FNetSerializationContext& Context)
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
 	UE_NET_TRACE_SCOPE(RPCSize, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
-	return Reader->ReadBits(HeaderSizeBitCount);
+	// The size includes the header itself.
+	const uint32 RPCSize = Reader->ReadBits(HeaderSizeBitCount);
+	if (!Reader->IsOverflown() && (RPCSize <= HeaderSizeBitCount || RPCSize - HeaderSizeBitCount > Reader->GetBitsLeft()))
+	{
+		Context.SetError(GNetError_InvalidValue);
+	}
+
+	return RPCSize;
 }
 
 void FNetRPC::SerializeFunctionLocator(FNetSerializationContext& Context) const
