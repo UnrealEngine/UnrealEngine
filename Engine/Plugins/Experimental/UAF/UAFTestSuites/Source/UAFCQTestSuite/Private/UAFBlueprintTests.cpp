@@ -4,6 +4,7 @@
 #if WITH_EDITOR
 
 #include "UAFTestsUtilities.h"
+#include "AnimNextTest.h"
 #include "CQTest.h"
 #include "Editor.h"
 #include "Component/AnimNextComponent.h"
@@ -23,15 +24,37 @@
 
 TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 {
-	UBlueprint* Blueprint;
-	UObject* UAFAsset;
-	UUAFComponent* AnimNextComponent;
-	UAssetEditorSubsystem* AssetEditorSubsystem;
+	UBlueprint* Blueprint = nullptr;
+	UObject* UAFAsset = nullptr;
+	UUAFComponent* AnimNextComponent = nullptr;
+	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
 	BEFORE_EACH()
 	{
 		AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		ASSERT_THAT(IsNotNull(AssetEditorSubsystem));
+	}
+
+	AFTER_EACH()
+	{
+		// The factories create standalone assets, so garbage collection alone never frees them. They are marked as garbage
+		// rather than deleted: the Blueprint's UAF component template references the System, so a reference-checked delete
+		// of the System would fail.
+		for (UObject* Asset : TArray<UObject*>{ Blueprint, UAFAsset })
+		{
+			if (Asset != nullptr)
+			{
+				AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->MarkAsGarbage();
+			}
+		}
+		Blueprint = nullptr;
+		UAFAsset = nullptr;
+		AnimNextComponent = nullptr;
+
+		// Also resets the undo buffer, which would otherwise keep this test's transactions for the next test
+		UE::UAF::Tests::FUtils::CleanupAfterTests();
 	}
 
 	// QMetry Test Case:  UE-TC-10710 

@@ -14,6 +14,7 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleFactory.h"
 #include "NativeInputVariableTestTypes.h"
+#include "ObjectTools.h"
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
@@ -76,6 +77,10 @@ namespace UE::UAF::Tests::SharedVariableNodes
 TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 {
 	TArray<UObject*> OpenedAssets;
+
+	// The factories create standalone assets, so garbage collection alone never frees them
+	TArray<UObject*> CreatedAssets;
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
 	BEFORE_EACH()
@@ -91,6 +96,14 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 			AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
 		}
 		OpenedAssets.Reset();
+
+		// Reverse creation order deletes importers before the assets they import
+		for (int32 Index = CreatedAssets.Num() - 1; Index >= 0; --Index)
+		{
+			ObjectTools::DeleteSingleObject(CreatedAssets[Index]);
+		}
+		CreatedAssets.Reset();
+
 		UE::UAF::Tests::FUtils::CleanupAfterTests();
 	}
 
@@ -100,6 +113,8 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		UUAFSystem* System = Cast<UUAFSystem>(Created);
 		if (System != nullptr)
 		{
+			CreatedAssets.Add(System);
+
 			// Undo only restores objects flagged transactional; set it rather than rely on the factory
 			System->SetFlags(RF_Transactional);
 			AssetEditorSubsystem->OpenEditorForAsset(System);
@@ -117,6 +132,10 @@ TEST_CLASS(FSharedVariableNodeTests, "Animation.UAF.Functional")
 		{
 			return nullptr;
 		}
+
+		// Tracked before anything can fail, so an early return still cleans it up
+		CreatedAssets.Add(SharedVariables);
+
 		SharedVariables->SetFlags(RF_Transactional);
 		if (UAFTestsUtilities::AddVariable(SharedVariables, FAnimNextParamType::GetType<float>(), InVariableName.ToString(), TEXT("1.0")) == nullptr)
 		{
