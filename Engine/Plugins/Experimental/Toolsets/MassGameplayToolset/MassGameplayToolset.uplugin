@@ -5,7 +5,6 @@
 	"FriendlyName": "MassGameplayToolset",
 	"Description": "Toolset for navigating Mass entity config assets and their traits via the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

@@ -5,7 +5,6 @@
 	"FriendlyName": "Game Features Toolset",
 	"Description": "Toolset for listing, inspecting, and creating Game Feature Plugins via the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"EnabledByDefault": false,
 	"Modules": [

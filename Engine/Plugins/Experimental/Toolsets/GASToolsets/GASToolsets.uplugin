@@ -5,7 +5,6 @@
 	"FriendlyName": "GASToolsets",
 	"Description": "Toolsets for the Gameplay Ability System",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

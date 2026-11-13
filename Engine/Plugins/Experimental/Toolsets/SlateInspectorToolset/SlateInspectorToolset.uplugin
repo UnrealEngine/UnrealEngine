@@ -5,7 +5,6 @@
 	"FriendlyName": "SlateInspectorToolset",
 	"Description": "Slate UI automation and inspection tools.",
 	"NoRedist": true,
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

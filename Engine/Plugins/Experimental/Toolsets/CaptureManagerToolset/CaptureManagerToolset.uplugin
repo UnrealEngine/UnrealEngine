@@ -5,7 +5,6 @@
 	"FriendlyName": "Capture Manager Toolset",
 	"Description": "Toolset for inspecting Capture Manager takes and FootageCaptureData assets via the AI Assistant. Ingest and device tools are provided by the Capture Manager Editor plugin.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

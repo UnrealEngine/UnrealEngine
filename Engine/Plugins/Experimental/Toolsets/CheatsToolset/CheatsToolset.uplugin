@@ -5,7 +5,6 @@
 	"FriendlyName": "CheatsToolset",
 	"Description": "Toolset for listing and calling cheat commands on the local player's cheat manager.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

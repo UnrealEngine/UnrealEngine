@@ -5,7 +5,6 @@
 	"FriendlyName": "ChaosClothAsset Toolset",
 	"Description": "AI agent tools for creating and assigning ChaosClothAsset clothing to skeletal meshes.",
 	"Category": "Cloth",
-	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"EnabledByDefault": false,
 	"Modules": [

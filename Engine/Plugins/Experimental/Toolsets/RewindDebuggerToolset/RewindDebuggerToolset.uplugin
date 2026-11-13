@@ -5,7 +5,6 @@
 	"FriendlyName": "RewindDebuggerToolset",
 	"Description": "Read-only Rewind Debugger recording inspection tools.",
 	"NoRedist": true,
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

@@ -6,7 +6,6 @@
 	"Description": "AI debugger toolset for CommonUI activation & focus routing: activatable-tree snapshots, focus divergence diagnosis, activation/routing event recording, and hypothesis-testing write tools.",
 	"Category": "UI",
 	"CreatedBy": "Epic Games, Inc.",
-	"EditorOnly": true,
 	"EnabledByDefault": false,
 	"IsExperimentalVersion": true,
 	"Modules": [

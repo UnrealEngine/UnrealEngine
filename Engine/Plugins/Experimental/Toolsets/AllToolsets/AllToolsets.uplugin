@@ -5,7 +5,6 @@
 	"FriendlyName": "All Toolsets",
 	"Description": "Aggregator plugin that depends on all Toolsets plugins.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"EnabledByDefault": true,

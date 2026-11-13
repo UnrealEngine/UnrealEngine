@@ -5,6 +5,5 @@
 	"CreatedByURL": "https://epicgames.com",
 	"CanContainContent": true,
 	"ExplicitlyLoaded": false,
-	"EnabledByDefault": false,
-	"EditorOnly": true
+	"EnabledByDefault": false
 }

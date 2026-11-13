@@ -5,7 +5,6 @@
 	"FriendlyName": "Physics Toolsets",
 	"Description": "AI-callable toolsets for working with Unreal Engine physics.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

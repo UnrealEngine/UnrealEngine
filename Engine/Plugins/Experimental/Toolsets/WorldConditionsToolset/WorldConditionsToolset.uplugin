@@ -5,7 +5,6 @@
 	"FriendlyName": "WorldConditionsToolset",
 	"Description": "Toolset for WorldConditions Inspection",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

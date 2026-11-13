@@ -5,7 +5,6 @@
 	"FriendlyName": "KnowledgeBaseToolset",
 	"Description": "Toolset for discovering, searching, and writing knowledge bases via the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

@@ -5,7 +5,6 @@
 	"FriendlyName": "LiveCodingToolset",
 	"Description": "Live Coding compile toolset.",
 	"NoRedist": true,
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

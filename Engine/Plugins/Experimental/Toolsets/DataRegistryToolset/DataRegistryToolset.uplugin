@@ -5,7 +5,6 @@
 	"FriendlyName": "DataRegistryToolset",
 	"Description": "Toolset for querying and inspecting Data Registries",
 	"Category": "Other",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

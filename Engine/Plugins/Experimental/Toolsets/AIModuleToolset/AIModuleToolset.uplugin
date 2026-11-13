@@ -5,7 +5,6 @@
 	"FriendlyName": "AIModuleToolset",
 	"Description": "Toolset for AIModule Systems",
 	"Category": "AI",
-	"EditorOnly": true,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",

@@ -2,6 +2,7 @@
 
 #include "GenerateNaniteDisplacedMeshCommandlet.h"
 
+#include "Algo/AllOf.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -20,6 +21,7 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
+#include "ModuleDescriptor.h"
 #include "NaniteDisplacedMeshEditorModule.h"
 #include "NaniteDisplacedMeshLog.h"
 #include "PackageSourceControlHelper.h"
@@ -38,10 +40,25 @@
 
 namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 {
+	bool IsEditorOnlyModule(const FModuleDescriptor& Module)
+	{
+		switch (Module.Type)
+		{
+		case EHostType::Editor:
+		case EHostType::EditorNoCommandlet:
+		case EHostType::EditorAndProgram:
+		case EHostType::UncookedOnly:
+			return true;
+		default:
+			break;
+		}
+		return Module.TargetAllowList.Num() > 0 && Algo::AllOf(Module.TargetAllowList, [](EBuildTargetType TargetType) { return TargetType == EBuildTargetType::Editor; });
+	}
+
 	// Mirrors UFortEditorValidatorSubsystem::GetAllEditorOnlyPlugins: a plugin is treated as
-	// editor-only if either (a) its .uplugin sets the non-canonical "EditorOnly": true field,
-	// or (b) the project's plugin reference has it enabled but disabled for both Client and
-	// Server build targets.
+	// editor-only if (a) its .uplugin sets the non-canonical "EditorOnly": true field,
+	// (b) every module it has is an editor-only module, or (c) the project's plugin reference
+	// excludes both Client and Server build targets.
 	TArray<FString> GatherEditorOnlyPluginMounts()
 	{
 		TArray<FString> Mounts;
@@ -55,7 +72,8 @@ namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 			{
 				DescriptorJson->TryGetBoolField(TEXT("EditorOnly"), bEditorOnly);
 			}
-			if (bEditorOnly)
+			const TArray<FModuleDescriptor>& Modules = Plugin->GetDescriptor().Modules;
+			if (bEditorOnly || (Modules.Num() > 0 && Algo::AllOf(Modules, &IsEditorOnlyModule)))
 			{
 				EditorOnlyPluginNames.Add(Plugin->GetName());
 			}
@@ -65,8 +83,7 @@ namespace UE::NaniteDisplacedMesh::Private::GenerateNaniteDisplacedMesh
 		{
 			for (const FPluginReferenceDescriptor& PluginRef : Project->Plugins)
 			{
-				if (PluginRef.bEnabled
-					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Client)
+				if (!PluginRef.IsEnabledForTarget(EBuildTargetType::Client)
 					&& !PluginRef.IsEnabledForTarget(EBuildTargetType::Server))
 				{
 					EditorOnlyPluginNames.Add(PluginRef.Name);

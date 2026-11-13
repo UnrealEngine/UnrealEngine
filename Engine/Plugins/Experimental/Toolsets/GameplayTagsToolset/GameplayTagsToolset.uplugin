@@ -5,7 +5,6 @@
 	"FriendlyName": "Gameplay Tags Toolset",
 	"Description": "Toolset for reading and managing gameplay tags via the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"EnabledByDefault": false,

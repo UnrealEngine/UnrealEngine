@@ -5,7 +5,6 @@
 	"FriendlyName": "All MetaHuman Toolsets",
 	"Description": "Aggregator plugin that depends on all MetaHuman Toolsets plugins.",
 	"Category": "Other",
-	"EditorOnly": true,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,
 	"EnabledByDefault": false,
