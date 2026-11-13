@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
@@ -53,6 +54,12 @@ private:
 
 	/** Number of frame being currently processed (in flight). */
 	std::atomic<int32> NumActiveFrames = 0;
+
+	/**
+	 * The thread running ProcessAllImages, which uses the job until it returns, after its frames are done. The stage
+	 * stops once it is ready.
+	 */
+	TFuture<void> ReadingTask;
 
 	/**
 	 * Size in bytes of the first frame's decoded mip 0, recorded once by ProcessImage. Used to size

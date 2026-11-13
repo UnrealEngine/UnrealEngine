@@ -405,6 +405,17 @@ void FTmvMediaPlayerFrameProducerResource::ProcessPendingReadbackRequests(FRHICo
 	PendingRequests.RemoveAll([](const TSharedPtr<FFrameReadbackRequest>& InRequest) { return !InRequest.IsValid(); });
 }
 
+void FTmvMediaPlayerFrameProducerResource::CancelPendingReadbacks_RenderThread()
+{
+	for (TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>& PendingRequest : PendingRequests)
+	{
+		ReleaseReadbackRequest(MoveTemp(PendingRequest));
+		--SubmittedCount;
+	}
+	PendingRequests.Reset();
+	bReadbacksCancelled_RenderThread = true;
+}
+
 void FTmvMediaPlayerFrameProducerResource::SetOverlayMediaTexture(UMediaTexture* InOverlayMediaTexture)
 {
 	OverlayMediaTexture_RenderThread = InOverlayMediaTexture;
@@ -545,6 +556,11 @@ void FTmvMediaPlayerFrameProducerResource::CaptureHeldFrame_RenderThread(const F
 
 void FTmvMediaPlayerFrameProducerResource::CaptureMediaTexture_RenderThread(const FTextureResource* InMediaTextureResource, const FTimespan& InSampleTime, const FTimespan& InSampleDuration)
 {
+	if (bReadbacksCancelled_RenderThread)
+	{
+		return;
+	}
+
 	FRHITexture* MediaTextureRhi = InMediaTextureResource->GetTexture2DRHI();
 	if (!MediaTextureRhi)
 	{
@@ -965,7 +981,8 @@ void FTmvMediaPlayerFrameProducerResource::ProcessAndDispatch(TSharedPtr<UE::Tmv
 
 void FTmvMediaPlayerFrameProducerResource::DispatchOutputFrames(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InFrameMips, int32 InNumOutputFrames)
 {
-	UTmvMediaFrameConverter* FrameConverter = InParentJob ? InParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr;
+	// A stopped or stopping job no longer takes frames: one that read back after a cancel or an error is dropped.
+	UTmvMediaFrameConverter* FrameConverter = InParentJob && InParentJob->IsRunning() ? InParentJob->GetStage<UTmvMediaFrameConverter>() : nullptr;
 	if (!FrameConverter || !InFrameMips)
 	{
 		return;
@@ -976,6 +993,10 @@ void FTmvMediaPlayerFrameProducerResource::DispatchOutputFrames(UTmvMediaTransco
 	TUniquePtr<FTmvMediaFrameMips> Frame = MoveTemp(InFrameMips);
 	for (int32 RepeatIndex = 1; RepeatIndex < InNumOutputFrames; ++RepeatIndex)
 	{
+		if (!InParentJob->IsRunning())
+		{
+			return;
+		}
 		TUniquePtr<FTmvMediaFrameMips> Repeat = UE::TmvMedia::CopyFrameMips(*Frame);
 		if (!Repeat)
 		{
