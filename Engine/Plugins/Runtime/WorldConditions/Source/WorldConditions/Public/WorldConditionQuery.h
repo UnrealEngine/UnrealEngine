@@ -274,6 +274,9 @@ struct FWorldConditionQueryDefinition
 	static UE_API bool TryRetargetingPathToConditions(FPropertyBindingPath& InOutPath);
 
 private:
+	// Cook saves serialize a copy of this struct without EditableConditions (see Serialize()).
+	// A new member that should be in cooked data must also be copied there.
+
 	/**
 	 * The definition used to initialize and execute world conditions.
 	 * Created from editable conditions during edit via Initialize().

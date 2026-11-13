@@ -9,6 +9,13 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/UObjectThreadContext.h"
 
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Serialization/ArchiveSavePackageDataBuffer.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "AITestSuite_WorldConditionsTest"
 
 UE_DISABLE_OPTIMIZATION_SHIP
@@ -345,6 +352,107 @@ struct FWorldConditionTest_SerializationInStruct : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FWorldConditionTest_SerializationInStruct, "System.AI.WorldConditions.SerializationInStruct");
+
+#if WITH_EDITOR
+namespace UE::WorldConditions::Tests
+{
+	int32 GetNumEditableConditions(const FWorldConditionQueryDefinition& Definition)
+	{
+		const FArrayProperty* Property = FindFProperty<FArrayProperty>(FWorldConditionQueryDefinition::StaticStruct(), TEXT("EditableConditions"));
+		check(Property);
+		return FScriptArrayHelper(Property, Property->ContainerPtrToValuePtr<void>(&Definition)).Num();
+	}
+
+	/** Cook-save writer that records whether the source definition was modified while it was being written. */
+	class FCookWriterCheckingDefinition : public FObjectWriter
+	{
+	public:
+		FCookWriterCheckingDefinition(TArray<uint8>& InBytes, const FWorldConditionQueryDefinition& InDefinition)
+			: FObjectWriter(InBytes)
+			, Definition(InDefinition)
+			, ExpectedNumEditableConditions(GetNumEditableConditions(InDefinition))
+		{
+		}
+
+		virtual FArchive& operator<<(FName& Name) override
+		{
+			CheckDefinition();
+			return FObjectWriter::operator<<(Name);
+		}
+
+		virtual FArchive& operator<<(UObject*& Object) override
+		{
+			CheckDefinition();
+			return FObjectWriter::operator<<(Object);
+		}
+
+		virtual FArchive& operator<<(FObjectPtr& Value) override
+		{
+			CheckDefinition();
+			return FObjectWriter::operator<<(Value);
+		}
+
+		bool WasDefinitionModified() const
+		{
+			return bDefinitionModified;
+		}
+
+	private:
+		void CheckDefinition()
+		{
+			bDefinitionModified |= GetNumEditableConditions(Definition) != ExpectedNumEditableConditions;
+		}
+
+		const FWorldConditionQueryDefinition& Definition;
+		int32 ExpectedNumEditableConditions = 0;
+		bool bDefinitionModified = false;
+	};
+}
+
+// Packages cook-saved on other threads can read a definition as their archetype while it is being cook-saved,
+// so the cook save must leave it unchanged. The cooked data must not contain the editable conditions.
+struct FWorldConditionTest_CookSave : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		using namespace UE::WorldConditions::Tests;
+
+		const ITargetPlatform* TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		AITEST_NOT_NULL("Running target platform", TargetPlatform);
+
+		UWorldConditionOwnerClass* Owner = NewAutoDestroyObject<UWorldConditionOwnerClass>();
+		const bool bInitialized = Owner->Definition.Initialize(&GetWorld(), UWorldConditionTestSchema::StaticClass(),
+			{
+				FWorldConditionEditable(0, EWorldConditionOperator::Copy, FConstStructView::Make(FWorldConditionTest())),
+				FWorldConditionEditable(0, EWorldConditionOperator::And, FConstStructView::Make(FWorldConditionTest())),
+			});
+		AITEST_TRUE("Query definition should get initialized", bInitialized);
+
+		TArray<uint8> Data;
+		FCookWriterCheckingDefinition Writer(Data, Owner->Definition);
+		Writer.SetIsPersistent(true);
+		FArchiveSavePackageDataBuffer SavePackageData(TargetPlatform);
+		Writer.SetSavePackageData(&SavePackageData);
+		AITEST_TRUE("Writer should be cooking", Writer.IsCooking());
+		Owner->Serialize(Writer);
+
+		AITEST_FALSE("Cook save should not modify the definition while writing it", Writer.WasDefinitionModified());
+		AITEST_EQUAL("Cook save should keep the editable conditions", GetNumEditableConditions(Owner->Definition), 2);
+
+		UWorldConditionOwnerClass* LoadedOwner = NewAutoDestroyObject<UWorldConditionOwnerClass>();
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		TGuardValue<UObject*> SerializedObjectScope(SerializeContext->SerializedObject, LoadedOwner);
+		FObjectReader Reader(Data);
+		LoadedOwner->Serialize(Reader);
+
+		AITEST_EQUAL("Cooked data should not contain editable conditions", GetNumEditableConditions(LoadedOwner->Definition), 0);
+		AITEST_TRUE("Query definition should be initialized after loading cooked data", LoadedOwner->Definition.IsValid());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FWorldConditionTest_CookSave, "System.AI.WorldConditions.CookSave");
+#endif // WITH_EDITOR
 
 struct FWorldConditionTest_Description : FAITestBase
 {

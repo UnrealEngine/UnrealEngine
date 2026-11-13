@@ -25,6 +25,7 @@ namespace UnrealBuildTool.Rules
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.Add("EditorFramework");
+				PrivateDependencyModuleNames.Add("TargetPlatform");
 				PrivateDependencyModuleNames.Add("UnrealEd");
 			}
 		}

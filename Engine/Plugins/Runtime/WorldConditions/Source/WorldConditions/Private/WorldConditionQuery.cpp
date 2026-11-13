@@ -2,7 +2,6 @@
 
 #include "WorldConditionQuery.h"
 #include "Containers/StringFwd.h"
-#include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "PropertyBindingPath.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
@@ -655,24 +654,21 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FWorldConditionCustomVersion::GUID);
 
+	FWorldConditionQueryDefinition* TaggedPropertiesSource = this;
+
 #if WITH_EDITORONLY_DATA
 	// Editable conditions should not exist by default when loading WorldConditions
 	// in cooked builds other than for hotfix purposes.
-	// In order to fulfill the primary contract of Cook-Save (package data should not be modified during the save)
-	// we back up and clear the conditions before writing the cooked data and restore them after
-	TArray<FWorldConditionEditable> ConditionsToRestore;
-	if (Ar.IsSaving()
-		&& Ar.IsCooking())
+	// Cook save must not modify this struct: packages saving on other threads can read it as their archetype.
+	// Serialize a copy without the editable conditions instead.
+	const bool bIsCookSaving = Ar.IsSaving() && Ar.IsCooking();
+	FWorldConditionQueryDefinition CookedDefinition;
+	if (bIsCookSaving)
 	{
-		ConditionsToRestore = MoveTemp(EditableConditions);
+		CookedDefinition.SharedDefinition = SharedDefinition;
+		CookedDefinition.SchemaClass = SchemaClass;
+		TaggedPropertiesSource = &CookedDefinition;
 	}
-	ON_SCOPE_EXIT
-	{
-		if (ConditionsToRestore.Num())
-		{
-			EditableConditions = MoveTemp(ConditionsToRestore);
-		}
-	};
 
 	// Lazy-build SharedDefinition BEFORE the property serialization runs.
 	// Save runs Serialize twice - once for the name harvest pass and once for the actual
@@ -683,6 +679,7 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 	// recorded, tripping LinkerSave's "Name X is not mapped" critical-error ensure and
 	// flipping save_assets to False.
 	if (Ar.IsSaving()
+		&& !bIsCookSaving
 		&& Ar.IsPersistent()
 		&& !SharedDefinition.IsValid()
 		&& EditableConditions.Num() > 0)
@@ -699,11 +696,11 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 	{
 		if (Ar.WantBinaryPropertySerialization())
 		{
-			StaticStruct()->SerializeBin(Ar, this);
+			StaticStruct()->SerializeBin(Ar, TaggedPropertiesSource);
 		}
 		else
 		{
-			StaticStruct()->SerializeTaggedProperties(Ar, (uint8*)this, StaticStruct(), nullptr);
+			StaticStruct()->SerializeTaggedProperties(Ar, (uint8*)TaggedPropertiesSource, StaticStruct(), nullptr);
 		}
 	}
 
