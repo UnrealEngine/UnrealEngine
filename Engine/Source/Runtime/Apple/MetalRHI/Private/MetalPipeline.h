@@ -147,4 +147,7 @@ public:
 
 void ShutdownPipelineCache();
 
+/** Sets up the PSO binary archive. Call once at device init, before any pipeline compiles. */
+extern void InitializeMetalPipelineCache(FMetalDevice& Device);
+
 typedef TSharedPtr<FMetalShaderPipeline, ESPMode::ThreadSafe> FMetalShaderPipelinePtr;
