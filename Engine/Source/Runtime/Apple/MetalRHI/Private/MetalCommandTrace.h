@@ -88,6 +88,7 @@ enum class EMetalTraceCommandType : uint8
 	BuildAccelerationStructure,
 	RefitAccelerationStructure,
 	CopyAndCompactAccelerationStructure,
+	CopyAccelerationStructure,
 	WriteCompactedAccelerationStructureSize,
 
 	// Synchronization

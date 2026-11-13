@@ -445,6 +445,12 @@ public:
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
+	virtual void RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params) override final
+	{
+		FValidationRHI::ValidateCopyAccelerationStructures(Params);
+		RHIContext->RHICopyAccelerationStructures(Params);
+	}
+
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
 		// #hwrt_todo: explicit transitions and state validation for OMMs
@@ -1308,6 +1314,12 @@ public:
 		}
 
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
+	}
+
+	virtual void RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params) override final
+	{
+		FValidationRHI::ValidateCopyAccelerationStructures(Params);
+		RHIContext->RHICopyAccelerationStructures(Params);
 	}
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRHIOpacityMicromapBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final

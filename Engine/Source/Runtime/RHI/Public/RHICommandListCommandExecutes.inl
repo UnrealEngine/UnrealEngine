@@ -511,6 +511,12 @@ void FRHICommandBuildAccelerationStructures::Execute(FRHICommandListBase& CmdLis
 	INTERNAL_DECORATOR_COMPUTE(RHIBuildAccelerationStructures)(Params, ScratchBufferRange);
 }
 
+void FRHICommandCopyAccelerationStructures::Execute(FRHICommandListBase& CmdList)
+{
+	RHISTAT(CopyAccelerationStructures);
+	INTERNAL_DECORATOR_COMPUTE(RHICopyAccelerationStructures)(Params);
+}
+
 void FRHICommandBuildOpacityMicromapArrays::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BuildAccelerationStructure);
