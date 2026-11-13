@@ -11765,10 +11765,15 @@ void UCharacterMovementComponent::CapsuleTouched(UPrimitiveComponent* Overlapped
 		ImpulseDir = (ImpulseDir.GetSafeNormal() + ProjectToGravityFloor(Velocity).GetSafeNormal()) * 0.5f;
 		ImpulseDir.Normalize();
 
+		// OtherBodyIndex is only a bone index for skinned meshes. Other components can report a body index too
+		// (e.g. a Geometry Collection reports a particle index), so they get NAME_None.
 		FName BoneName = NAME_None;
 		if (OtherBodyIndex != INDEX_NONE)
 		{
-			BoneName = ((USkinnedMeshComponent*)OtherComp)->GetBoneName(OtherBodyIndex);
+			if (const USkinnedMeshComponent* OtherSkinnedMesh = Cast<USkinnedMeshComponent>(OtherComp))
+			{
+				BoneName = OtherSkinnedMesh->GetBoneName(OtherBodyIndex);
+			}
 		}
 
 		float TouchForceFactorModified = TouchForceFactor;
