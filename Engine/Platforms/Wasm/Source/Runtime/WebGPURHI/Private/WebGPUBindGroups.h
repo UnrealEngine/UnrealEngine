@@ -138,6 +138,17 @@ namespace UE::WebGPU
 	 * (FRHICommandListExecutor's Submit_Close) runs on the submitting thread and expects no other thread to drop the last
 	 * reference while it runs: the executor (the browser main thread) dropping it there raced Deleting() ("OldPacked &
 	 * DeletingBit" in MarkForDelete; MeshElements buffers that FBatchedElements releases right after recording a draw).
+	 * The race needs a resource that was already marked for delete and then revived by a later AddRef, such as a reference
+	 * built from a raw pointer at translate time. So executor work must not drop a reference that could be the last one,
+	 * with two exceptions: it may drop (1) a copy of a TRefCountPtr that has held the resource since it was created and was
+	 * never rebuilt from a raw pointer (while that copy exists the resource cannot be marked for delete, whenever the copy
+	 * was taken); or (2) a reference built from a raw pointer in work whose closure is destroyed before its blocked caller
+	 * is released, where that caller is the submitting render thread (with no RHI thread, which this RHI's device init
+	 * fixes by setting GRHISupportsRHIThread = false in WebGPUDevice.cpp, the delete pass runs only in Submit_Close on that
+	 * thread). Any other reference built from a raw pointer, such as one built at translate time, must be handed back
+	 * through DeferRelease. Sites that drop one on the executor instead include the typed-buffer twin writes (WebGPUTypedBuffers.cpp,
+	 * dropped when the writes are packed) and ReadTextureRegion's texture (WebGPUReadback.cpp, whose caller is not shown to
+	 * be the submitting render thread); whether those drops can race the delete pass is not shown.
 	 */
 	void DeferReleaseResource(TRefCountPtr<FRHIResource>&& Resource);
 

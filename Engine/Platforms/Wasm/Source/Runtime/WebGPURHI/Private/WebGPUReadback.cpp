@@ -5,7 +5,9 @@
 #include "RHICommandList.h"
 #include "RHITextureUtils.h"
 #include "WebGPUStats.h"
+#include "WebGPUBindGroups.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 
 #include "Math/PackedVector.h"
 using namespace UE::WebGPU;
@@ -18,20 +20,359 @@ namespace
 		TEXT("1: the wait drains the queue (RHIBlockUntilGPUIdle) instead, submitting and waiting for everything recorded since, as\n")
 		TEXT("before. In both modes a recorded write is flushed first and a fence with nothing outstanding returns at once."),
 		ECVF_Default);
+#if !UE_BUILD_SHIPPING
+	// Test only (WebGPUHello T18): the order, failure and timing of readback maps
+	TAutoConsoleVariable<int32> CVarWebGPUTestDelayMapCallback(TEXT("r.WebGPU.Test.DelayMapCallback"), 0,
+		TEXT("Test only (not in Shipping). N > 0: the staging-buffer or CPU-readback-texture map of generation N (per destination) ")
+		TEXT("hands its bytes over only after any later map's hand-over ran. 0: off"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestHoldMapUntilReleased(TEXT("r.WebGPU.Test.HoldMapUntilReleased"), 0,
+		TEXT("Test only (not in Shipping). 1: the hand-over r.WebGPU.Test.DelayMapCallback holds waits until the test releases it ")
+		TEXT("from an executor closure, not for a later hand-over"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestFailMap(TEXT("r.WebGPU.Test.FailMap"), 0,
+		TEXT("Test only (not in Shipping). N > 0: the staging-buffer or CPU-readback-texture map of generation N is handled as a ")
+		TEXT("failed map, its landing memory filled with a poison pattern. 0: off"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestFailMapRead(TEXT("r.WebGPU.Test.FailMapRead"), 0,
+		TEXT("Test only (not in Shipping). N > 0: the staging-buffer or CPU-readback-texture map of generation N succeeds and its ")
+		TEXT("read is handled as failed (the landing memory poisoned). 0: off"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestLockTimeoutMs(TEXT("r.WebGPU.Test.LockTimeoutMs"), 0,
+		TEXT("Test only (not in Shipping). N > 0: a staging-buffer lock or staging-surface map waits at most N ms for unresolved ")
+		TEXT("copies, instead of 10 s. 0: off"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestReleaseBetweenWaitAndRead(TEXT("r.WebGPU.Test.ReleaseBetweenWaitAndRead"), 0,
+		TEXT("Test only (not in Shipping). 1: a staging-buffer lock or staging-surface map runs the held hand-overs on the executor ")
+		TEXT("after its wait, between taking its snapshot and reporting on it. 0: off"), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarWebGPUTestAllowDoubleLock(TEXT("r.WebGPU.Test.AllowDoubleLock"), 0,
+		TEXT("Test only (not in Shipping). 1: a second staging-buffer lock or staging-surface map before its unlock takes the path ")
+		TEXT("of builds without checks (warned once; the first one's memory returned, or for a larger staging lock a copy of the ")
+		TEXT("locked bytes, then zeros) instead of failing a check. 0: off"), ECVF_Default);
+	FCriticalSection GHeldMapsLock;
+	TArray<TUniqueFunction<void()>> GHeldMaps;   // GHeldMapsLock
+	std::atomic<int32> GHeldMapCount{0};
+	std::atomic<int32> GHeldMapsRun{0};
+	std::atomic<int32> GReadbackFrees{0};
+	std::atomic<int32> GReadbackAllocs{0};
+	std::atomic<int32> GReadbackWarnings[3] = {};   // by EWebGPUReadbackWarning
+	std::atomic<int32> GReadbackWarningCounts[3] = {};   // the number the last message of each kind reported
+	std::atomic<int32> GHandOversRun{0};
+	std::atomic<int32> GNestedLocks[2] = {};   // nested staging-buffer locks, nested staging-surface maps
+#endif
+
+	/** Each kind of nested lock warns once: a staging-buffer lock, a staging-surface map */
+	std::atomic<bool> GWarnedNestedBufferLock{false};
+	std::atomic<bool> GWarnedNestedSurfaceMap{false};
+
+	/** A second lock or map before its unlock (a caller error): a check where checks are on, unless the test cvar allows it;
+	 *  otherwise one warning per kind (Test builds log it; Shipping logs only where the target keeps logging) */
+	void WebGPUNoteNestedLock(const TCHAR* What, std::atomic<bool>& bWarned)
+	{
+		checkf(WebGPUTestAllowsDoubleLock(), TEXT("A %s before its unlock (one unlock per lock)"), What);
+#if !UE_BUILD_SHIPPING
+		GNestedLocks[&bWarned == &GWarnedNestedSurfaceMap ? 1 : 0].fetch_add(1);
+#endif
+		if (!bWarned.exchange(true))
+		{
+			UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls before its unlock: it returns the first one's bytes (a larger staging lock: a copy of them, then zeros), and only the last unlock ends it", What);
+		}
+	}
+
+	/**
+	 * The reader side of a readback landing (RHILockStagingBuffer, RHIMapStagingSurface: the locking thread, never the executor,
+	 * which delivers the callbacks this waits for). Waits until every copy issued so far (Wanted) has resolved, landed or failed;
+	 * the 10 s deadline is a safety net, since WebGPU resolves every map. Then one snapshot under the landing's lock moves the
+	 * newest landed bytes into Contents (the bytes they replace become the spare, or are freed here when there is one) and reads
+	 * how far the copies resolved: HandOver changes both under that lock, so a generation resolved in the snapshot has its bytes
+	 * in it. The message comes from that snapshot, against the Wanted the wait used, and each is logged once per destination:
+	 * - "timed out": copies were still unresolved (counting neither those resolved in order nor those resolved early);
+	 * - every copy resolved and none ever landed: "all failed", the reader gets zeros;
+	 * - every copy resolved and the newest that landed is older than Wanted: copies ContentsGeneration+1 to Wanted all failed
+	 *   (one that landed would have raised LandedGeneration, and a stale map is older than ContentsGeneration), the reader gets
+	 *   copy ContentsGeneration.
+	 * Contents then holds at least ReaderBytes bytes: zeros when nothing landed (never stale memory or a null pointer), and zeros
+	 * past the end of a landed copy smaller than that
+	 */
+	void WebGPUWaitAndTakeNewest(FWebGPUCommandContext* Context, FWebGPUReadbackLanding& Landing, uint32 Wanted, uint64 ReaderBytes, const TCHAR* Kind)
+	{
+		uint32 TimeoutMs = 10000;
+#if !UE_BUILD_SHIPPING
+		if (const int32 TestMs = CVarWebGPUTestLockTimeoutMs.GetValueOnAnyThread(); TestMs > 0)
+		{
+			TimeoutMs = uint32(TestMs);
+		}
+#endif
+		if (Landing.ResolvedThrough.load() < Wanted)
+		{
+			// The deadline is a safety net, not a protocol step: WebGPU resolves every map (an aborted one too, on destroy). A copy
+			// whose map never resolved would hold ResolvedThrough below it, so every later lock or map of this destination would
+			// wait the full deadline (accepted with the design: the per-generation count serves every reader, and no map is lost)
+			check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the callbacks this waits for: it would deadlock
+			Context->Flush();
+			FWebGPUScopedWait Timed(EWebGPUWait::StagingLock);
+			const double Deadline = FPlatformTime::Seconds() + double(TimeoutMs) / 1000.0;
+			while (Landing.ResolvedThrough.load() < Wanted && FPlatformTime::Seconds() < Deadline)
+			{
+				FPlatformProcess::SleepNoStats(0.0002f);
+			}
+		}
+		uint32 Resolved = 0, ResolvedEarly = 0;
+		TArray<uint8> Replaced;
+		{
+			FScopeLock Lock(&Landing.Lock);
+			Resolved = Landing.ResolvedThrough.load(std::memory_order_relaxed);
+			for (const uint32 Early : Landing.ResolvedEarly)
+			{
+				ResolvedEarly += Early <= Wanted ? 1 : 0;
+			}
+			if (Landing.LandedGeneration > Landing.ContentsGeneration)
+			{
+				Replaced = MoveTemp(Landing.Contents);
+				Landing.Contents = MoveTemp(Landing.Landed);
+				Landing.ContentsGeneration = Landing.LandedGeneration;
+				if (Landing.Spare.Max() == 0)
+				{
+					Landing.Spare = MoveTemp(Replaced);
+				}
+				else if (Replaced.Max() > 0)
+				{
+					WebGPUCountReadbackFree();   // the spare is full: the replaced bytes are freed here, on the reading thread
+				}
+			}
+		}
+#if !UE_BUILD_SHIPPING
+		if (CVarWebGPUTestReleaseBetweenWaitAndRead.GetValueOnAnyThread() != 0)
+		{
+			// a copy that resolves after the snapshot: what is reported below must still be the snapshot's
+			GWebGPUExecutor.EnqueueAndWait([]() { WebGPUTestReleaseHeldMaps(true); });
+		}
+#endif
+		if (Resolved < Wanted)
+		{
+			if (!Landing.bWarnedTimeout)
+			{
+				Landing.bWarnedTimeout = true;
+#if !UE_BUILD_SHIPPING
+				GReadbackWarnings[uint8(EWebGPUReadbackWarning::Timeout)].fetch_add(1);
+				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::Timeout)].store(int32(Wanted - Resolved - ResolvedEarly));
+#endif
+				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls stopped waiting after %u ms with %u of %u copies unresolved: it returns the newest copy that landed (zeros if none)",
+					Kind, TimeoutMs, Wanted - Resolved - ResolvedEarly, Wanted);
+			}
+		}
+		else if (Wanted > 0 && Landing.ContentsGeneration == 0)
+		{
+			if (!Landing.bWarnedEmpty)
+			{
+				Landing.bWarnedEmpty = true;
+#if !UE_BUILD_SHIPPING
+				GReadbackWarnings[uint8(EWebGPUReadbackWarning::AllFailed)].fetch_add(1);
+				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::AllFailed)].store(int32(Wanted));
+#endif
+				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls found that the maps of all %u of its copies failed: it returns zeros", Kind, Wanted);
+			}
+		}
+		else if (Landing.ContentsGeneration < Wanted)
+		{
+			if (!Landing.bWarnedNewestFailed)
+			{
+				Landing.bWarnedNewestFailed = true;
+#if !UE_BUILD_SHIPPING
+				GReadbackWarnings[uint8(EWebGPUReadbackWarning::NewestFailed)].fetch_add(1);
+				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::NewestFailed)].store(int32(Wanted - Landing.ContentsGeneration));
+#endif
+				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls found that the maps of the newest %u of its %u copies failed: it returns copy %u",
+					Kind, Wanted - Landing.ContentsGeneration, Wanted, Landing.ContentsGeneration);
+			}
+		}
+		if (uint64(Landing.Contents.Num()) < ReaderBytes)
+		{
+			Landing.Contents.SetNumZeroed(int32(ReaderBytes));   // only the reader's thread writes Contents
+		}
+	}
+}
+
+#if !UE_BUILD_SHIPPING
+bool UE::WebGPU::WebGPUTestHoldsMap(uint32 Generation)
+{
+	const int32 Held = CVarWebGPUTestDelayMapCallback.GetValueOnAnyThread();
+	return Held > 0 && uint32(Held) == Generation;
+}
+
+void UE::WebGPU::WebGPUTestHoldMap(TUniqueFunction<void()>&& HandOver)
+{
+	FScopeLock Lock(&GHeldMapsLock);
+	GHeldMaps.Add(MoveTemp(HandOver));
+	GHeldMapCount.store(GHeldMaps.Num());
+}
+
+void UE::WebGPU::WebGPUTestReleaseHeldMaps(bool bForce)
+{
+	check(GWebGPUExecutor.IsExecutorThread());   // a held hand-over releases references: executor only
+	if (GHeldMapCount.load() == 0 || (!bForce && CVarWebGPUTestHoldMapUntilReleased.GetValueOnAnyThread() != 0))
+	{
+		return;
+	}
+	TArray<TUniqueFunction<void()>> Release;
+	{
+		FScopeLock Lock(&GHeldMapsLock);
+		Release = MoveTemp(GHeldMaps);
+		GHeldMaps.Reset();
+		GHeldMapCount.store(0);
+	}
+	for (TUniqueFunction<void()>& Late : Release)
+	{
+		Late();
+		GHeldMapsRun.fetch_add(1);
+	}
+}
+
+int32 UE::WebGPU::WebGPUTestHeldMapsRun()
+{
+	return GHeldMapsRun.load();
+}
+
+int32 UE::WebGPU::WebGPUTestHeldMapsWaiting()
+{
+	return GHeldMapCount.load();
+}
+
+bool UE::WebGPU::WebGPUTestFailsMap(uint32 Generation)
+{
+	const int32 Failed = CVarWebGPUTestFailMap.GetValueOnAnyThread();
+	return Failed > 0 && uint32(Failed) == Generation;
+}
+
+int32 UE::WebGPU::WebGPUTestReadbackFrees()
+{
+	return GReadbackFrees.load();
+}
+
+int32 UE::WebGPU::WebGPUTestReadbackAllocs()
+{
+	return GReadbackAllocs.load();
+}
+
+int32 UE::WebGPU::WebGPUTestReadbackWarnings(EWebGPUReadbackWarning Kind)
+{
+	return GReadbackWarnings[uint8(Kind)].load();
+}
+
+int32 UE::WebGPU::WebGPUTestReadbackWarningCount(EWebGPUReadbackWarning Kind)
+{
+	return GReadbackWarningCounts[uint8(Kind)].load();
+}
+
+bool UE::WebGPU::WebGPUTestFailsMapRead(uint32 Generation)
+{
+	const int32 Failed = CVarWebGPUTestFailMapRead.GetValueOnAnyThread();
+	return Failed > 0 && uint32(Failed) == Generation;
+}
+
+void UE::WebGPU::WebGPUTestNoteHandOver()
+{
+	GHandOversRun.fetch_add(1);
+}
+
+int32 UE::WebGPU::WebGPUTestHandOversRun()
+{
+	return GHandOversRun.load();
+}
+
+int32 UE::WebGPU::WebGPUTestNestedLocks(bool bSurfaceMap)
+{
+	return GNestedLocks[bSurfaceMap ? 1 : 0].load();
+}
+
+void UE::WebGPU::WebGPUCountReadbackFree()
+{
+	GReadbackFrees.fetch_add(1, std::memory_order_relaxed);
+}
+
+void UE::WebGPU::WebGPUCountReadbackAlloc()
+{
+	GReadbackAllocs.fetch_add(1, std::memory_order_relaxed);
+}
+#endif
+
+bool UE::WebGPU::WebGPUTestAllowsDoubleLock()
+{
+#if !UE_BUILD_SHIPPING
+	return CVarWebGPUTestAllowDoubleLock.GetValueOnAnyThread() != 0;
+#else
+	return false;
+#endif
+}
+
+TArray<uint8> FWebGPUReadbackLanding::TakeLanding(uint32 Bytes)
+{
+	TArray<uint8> Out;
+	{
+		FScopeLock ScopeLock(&Lock);
+		Out = MoveTemp(Spare);
+	}
+	if (uint32(Out.Max()) < Bytes)
+	{
+		WebGPUCountReadbackAlloc();
+	}
+	Out.SetNumUninitialized(int32(Bytes), EAllowShrinking::No);
+	return Out;
+}
+
+void FWebGPUReadbackLanding::HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes)
+{
+	FScopeLock ScopeLock(&Lock);
+	if (bMapped && Generation > LandedGeneration)
+	{
+		Swap(Landed, Bytes);   // Bytes now holds an older generation no reader took, if any
+		LandedGeneration = Generation;
+	}
+	if (Spare.Max() == 0)
+	{
+		Spare = MoveTemp(Bytes);   // kept for the next copy (a failed or stale map's memory too)
+	}
+	else if (Bytes.Max() > 0)
+	{
+		WebGPUCountReadbackFree();   // the spare is full (it got memory back since the last copy took it): freed with its request, on the executor
+	}
+	// Resolved, landed or failed: ResolvedThrough advances only over generations that have all resolved
+	uint32 Through = ResolvedThrough.load(std::memory_order_relaxed);
+	if (Generation != Through + 1)
+	{
+		ResolvedEarly.Add(Generation);   // an older copy is still pending (allocates only when maps resolve out of order)
+		return;
+	}
+	++Through;
+	while (ResolvedEarly.Remove(Through + 1) > 0)
+	{
+		++Through;
+	}
+	ResolvedThrough.store(Through, std::memory_order_release);
 }
 
 void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
 {
-	const uint32 Generation = static_cast<FWebGPUStagingBuffer*>(DestinationStagingBuffer)->IssuedGeneration.fetch_add(1) + 1;
-	GWebGPUExecutor.Enqueue([this, Source = TRefCountPtr<FRHIBuffer>(SourceBuffer), Staging = TRefCountPtr<FRHIStagingBuffer>(DestinationStagingBuffer), Offset, NumBytes, Generation]()
+	FWebGPUStagingBuffer* Target = static_cast<FWebGPUStagingBuffer*>(DestinationStagingBuffer);
+	const uint32 Generation = Target->Landing.Issued.fetch_add(1) + 1;
+	// the memory this copy's map reads into, taken and sized here on the issuing thread: the map callback allocates no readback
+	// memory and never writes what a locking thread holds
+	TArray<uint8> Landing = Target->Landing.TakeLanding(uint32(Align(uint64(NumBytes), uint64(4))));
+	GWebGPUExecutor.Enqueue([this, Source = TRefCountPtr<FRHIBuffer>(SourceBuffer), Staging = TRefCountPtr<FRHIStagingBuffer>(DestinationStagingBuffer), Offset, NumBytes, Generation,
+		Landing = MoveTemp(Landing)]() mutable
 	{
+		ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Staging); };   // given back to the render side (WebGPUBindGroups.h)
 		FWebGPUStagingBuffer* Dest = static_cast<FWebGPUStagingBuffer*>(Staging.GetReference());
 		const uint64 Bytes = Align(uint64(NumBytes), uint64(4));
 		if (!Dest->Buffer || Dest->Size < Bytes || Dest->bMapPending)
 		{
+#if !UE_BUILD_SHIPPING
+			if (Dest->bMapPending)
+			{
+				GWebGPUWaitStats.StagingBuffersWhileMapping.fetch_add(1, std::memory_order_relaxed);
+			}
+#endif
 			// A buffer still mapping cannot take a copy: a new one; the pending map's callback releases the old
 			if (Dest->Buffer && !Dest->bMapPending)
 			{
+#if !UE_BUILD_SHIPPING
+				GWebGPUWaitStats.NoteStagingBuffer(false, Dest->Size);
+#endif
 				WebGPUDeferDestroy(Dest->Buffer);
 			}
 			Dest->bMapPending = false;
@@ -40,6 +381,9 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
 			Dest->Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
 			Dest->Size = Bytes;
+#if !UE_BUILD_SHIPPING
+			GWebGPUWaitStats.NoteStagingBuffer(true, Bytes);
+#endif
 		}
 		EndPassIfOpen();
 		EnsureEncoder();
@@ -53,31 +397,56 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 		const FWebGPUBuffer* From = static_cast<FWebGPUBuffer*>(Source.GetReference());
 		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, (Offset & ~3u) + From->ArenaOffset, Dest->Buffer, 0, Bytes);
 		FSubmitStats::Add(EStat::StagingCopies);   // Each one submits and maps at once
-		// Submit now and map at once: the data is in Contents by the time UE's fence for this copy reports ready
+		// Submit now and map at once: by the time UE's fence for this copy reports ready its map has usually resolved; the lock
+		// still waits until it has (landed or failed), then takes the newest copy that landed
 		SubmitPending();
-		struct FMapRequest { TRefCountPtr<FRHIStagingBuffer> Keep; WGPUBuffer Buffer; uint64 Size; uint32 Generation; };
-		FMapRequest* Request = new FMapRequest{ Staging, Dest->Buffer, Dest->Size, Generation };
+		struct FMapRequest
+		{
+			TRefCountPtr<FRHIStagingBuffer> Keep; WGPUBuffer Buffer; uint32 Generation; TArray<uint8> Bytes;
+#if !UE_BUILD_SHIPPING
+			double SubmittedAt = FPlatformTime::Seconds();   // the frame loop's pacing counters, read by a paired base-against-change comparison; nothing gates on them (submit to callback)
+#endif
+		};
+		check(uint64(Landing.Num()) == Bytes);   // sized on the issuing thread
+		FMapRequest* Request = new FMapRequest{ Staging, Dest->Buffer, Generation, MoveTemp(Landing) };
 		Dest->bMapPending = true;
 		GWebGPUExecutor.BeginAsync(); // native Dawn: the executor polls ProcessEvents while this map is pending
 		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = Request;
 		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
 		{
 			FMapRequest* Map = static_cast<FMapRequest*>(User1);
 			FWebGPUStagingBuffer* Owner = static_cast<FWebGPUStagingBuffer*>(Map->Keep.GetReference());
-			// ReadMappedRange copies the mapping straight into Contents (the web bindings' GetConstMappedRange would first copy
-			// it into a second heap block). As before, Contents changes only after a successful map; a read that fails then
-			// leaves the bytes it was resized to zeroed, not uninitialized; no log line
-			if (Status == WGPUMapAsyncStatus_Success)
+#if !UE_BUILD_SHIPPING
+			GWebGPUWaitStats.AddMapLatency(Map->SubmittedAt);
+			GWebGPUWaitStats.AddCallbackWait(GWebGPUExecutor.GetPreviousPumpStart());
+#endif
+			// ReadMappedRange copies the mapping straight into the request's own memory (the web bindings' GetConstMappedRange
+			// would first copy it into a second heap block), never into what a lock holds. Only a successful map whose read
+			// succeeded hands bytes over: a failed read counts as a failed map (the lock logs it), never zeros over a good copy
+			const bool bWasMapped = Status == WGPUMapAsyncStatus_Success;
+			bool bMapped = bWasMapped;
+#if !UE_BUILD_SHIPPING
+			if (WebGPUTestFailsMap(Map->Generation))
 			{
-				Owner->Contents.SetNumUninitialized(int32(Map->Size));
-				if (wgpuBufferReadMappedRange(Map->Buffer, 0, Owner->Contents.GetData(), size_t(Map->Size)) != WGPUStatus_Success)
-				{
-					FMemory::Memzero(Owner->Contents.GetData(), Owner->Contents.Num());
-				}
+				bMapped = false;
+				FMemory::Memset(Map->Bytes.GetData(), 0xDB, Map->Bytes.Num());   // poison: a failed map must never be read
 			}
-			if (Status == WGPUMapAsyncStatus_Success)
+#endif
+			bool bReadFailed = bMapped && wgpuBufferReadMappedRange(Map->Buffer, 0, Map->Bytes.GetData(), size_t(Map->Bytes.Num())) != WGPUStatus_Success;
+#if !UE_BUILD_SHIPPING
+			if (bMapped && WebGPUTestFailsMapRead(Map->Generation))
+			{
+				bReadFailed = true;
+				FMemory::Memset(Map->Bytes.GetData(), 0xDB, Map->Bytes.Num());   // poison: a failed read must never be published
+			}
+#endif
+			if (bReadFailed)
+			{
+				bMapped = false;   // a read that fails is a failed map: it never publishes over an older good copy
+			}
+			if (bWasMapped)
 			{
 				wgpuBufferUnmap(Map->Buffer);
 			}
@@ -87,14 +456,21 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 			}
 			else
 			{
+#if !UE_BUILD_SHIPPING
+				GWebGPUWaitStats.NoteStagingBuffer(false, wgpuBufferGetSize(Map->Buffer));
+#endif
 				WebGPUDeferDestroy(Map->Buffer); // replaced while it mapped
 			}
-			uint32 Ready = Owner->ReadyGeneration.load();
-			while (Ready < Map->Generation && !Owner->ReadyGeneration.compare_exchange_weak(Ready, Map->Generation)) {}
-			delete Map;
+			WebGPUFinishMapHandOver(Map->Generation, [Map, Owner, bMapped]()
+			{
+				Owner->Landing.HandOver(Map->Generation, bMapped, Map->Bytes);
+				DeferRelease(Map->Keep);   // given back to the render side (WebGPUBindGroups.h), never dropped here
+				delete Map;   // frees any memory the hand-over left (the spare was full), on the executor
+			});
 			GWebGPUExecutor.EndAsync();
 		};
-		wgpuBufferMapAsync(Dest->Buffer, WGPUMapMode_Read, 0, Dest->Size, Callback);
+		// the copy's bytes only, not the rest of a reused larger buffer
+		wgpuBufferMapAsync(Dest->Buffer, WGPUMapMode_Read, 0, Bytes, Callback);
 	});
 }
 
@@ -104,14 +480,15 @@ void FWebGPUCommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 	FWebGPUGPUFence* Fence = static_cast<FWebGPUGPUFence*>(FenceRHI);
 	const uint64 Serial = ++Fence->Issued;   // unsignalled until this write's own callback (an earlier write's cannot signal it)
 	Fence->Written = Serial;
-	GWebGPUExecutor.Enqueue([this, Keep = TRefCountPtr<FRHIGPUFence>(FenceRHI), Serial]()
+	GWebGPUExecutor.Enqueue([this, Keep = TRefCountPtr<FRHIGPUFence>(FenceRHI), Serial]() mutable
 	{
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // given back to the render side (WebGPUBindGroups.h)
 		SubmitPending();
 		// FWebGPUGPUFence::Wait polls for this callback: native Dawn delivers it only while the executor pumps events
 		GWebGPUExecutor.BeginAsync();
 		struct FFenceWrite { TRefCountPtr<FRHIGPUFence> Fence; uint64 Serial; };
 		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h)
 		Callback.userdata1 = new FFenceWrite{ Keep, Serial };
 		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
 		{
@@ -119,6 +496,7 @@ void FWebGPUCommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 			std::atomic<uint64>& Done = static_cast<FWebGPUGPUFence*>(Held->Fence.GetReference())->Done;
 			uint64 Seen = Done.load();
 			while (Seen < Held->Serial && !Done.compare_exchange_weak(Seen, Held->Serial)) {}
+			DeferRelease(Held->Fence);   // given back to the render side (WebGPUBindGroups.h)
 			delete Held;
 			GWebGPUExecutor.EndAsync();
 		};
@@ -130,7 +508,11 @@ FWebGPUStagingBuffer::~FWebGPUStagingBuffer()
 {
 	if (WGPUBuffer Handle = Buffer)
 	{
+#if !UE_BUILD_SHIPPING
+		GWebGPUExecutor.Enqueue([Handle, Bytes = Size]() { GWebGPUWaitStats.NoteStagingBuffer(false, Bytes); WebGPUDeferDestroy(Handle); });
+#else
 		GWebGPUExecutor.Enqueue([Handle]() { WebGPUDeferDestroy(Handle); });
+#endif
 	}
 }
 
@@ -139,26 +521,46 @@ void* FWebGPUStagingBuffer::Lock(uint32 Offset, uint32 NumBytes)
 	return static_cast<FWebGPUDynamicRHI*>(GDynamicRHI)->RHILockStagingBuffer(this, nullptr, Offset, NumBytes);
 }
 
+bool FWebGPUStagingBuffer::BeginLock()
+{
+	bIsLocked = true;
+	return LockDepth++ == 0;
+}
+
+void FWebGPUStagingBuffer::Unlock()
+{
+	checkf(LockDepth > 0, TEXT("A staging buffer was unlocked while not locked"));
+	if (LockDepth > 0 && --LockDepth == 0)
+	{
+		bIsLocked = false;
+		LockScratch.Empty();
+	}
+}
+
 void* FWebGPUDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRHI, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI)
 {
-	// The copy's map started when the copy was submitted (RHICopyToStagingBuffer): wait only for what has not landed yet
 	FWebGPUStagingBuffer* Staging = static_cast<FWebGPUStagingBuffer*>(StagingBufferRHI);
-	const uint32 Wanted = Staging->IssuedGeneration.load();
-	if (Staging->ReadyGeneration.load() < Wanted)
+	FWebGPUReadbackLanding& Landing = Staging->Landing;
+	const uint64 End = uint64(Offset) + SizeRHI;
+	if (!Staging->BeginLock())
 	{
-		Context->Flush();
-		FWebGPUScopedWait Timed(EWebGPUWait::StagingLock);
-		const double Deadline = FPlatformTime::Seconds() + 10.0;
-		while (Staging->ReadyGeneration.load() < Wanted && FPlatformTime::Seconds() < Deadline)
+		// Locked already: the first lock's memory stays valid and unwritten until the last Unlock (no hand-over, no grow, no
+		// spare move), as other RHIs return their one mapping. A larger lock gets a copy of its own (the same bytes, then zeros),
+		// freed at the last Unlock
+		WebGPUNoteNestedLock(TEXT("staging buffer was locked again"), GWarnedNestedBufferLock);
+		if (uint64(Landing.Contents.Num()) >= End)
 		{
-			FPlatformProcess::SleepNoStats(0.0002f);
+			return Landing.Contents.GetData() + Offset;
 		}
+		TArray<uint8>& Scratch = Staging->LockScratch.AddDefaulted_GetRef();
+		Scratch = Landing.Contents;   // the locked copy's bytes, zeros only past their end
+		Scratch.SetNumZeroed(int32(End));
+		return Scratch.GetData() + Offset;
 	}
-	if (Staging->Contents.Num() < int32(Offset + SizeRHI))
-	{
-		Staging->Contents.SetNumZeroed(int32(Offset + SizeRHI));
-	}
-	return Staging->Contents.GetData() + Offset;
+	// The copies' maps started when they were submitted (RHICopyToStagingBuffer): wait until every copy issued so far has
+	// resolved, then take the newest one that landed (zeros when none did)
+	WebGPUWaitAndTakeNewest(Context, Landing, Landing.Issued.load(), End, TEXT("staging buffer lock"));
+	return Landing.Contents.GetData() + Offset;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
@@ -272,6 +674,10 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
 	uint8* Out = OutBytes.GetData();
 	GWebGPUExecutor.BeginAsync();
+	// Keep is dropped on the executor, as before (not through DeferRelease); it is built from the caller's raw pointer.
+	// Natively the map callback runs between closures, after this closure is destroyed, so the caller blocked in Done->Wait()
+	// is released only after Keep goes. On the web a map error reported synchronously inside this closure releases the
+	// caller first. That order is older than this change.
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Rect, MipIndex, ArraySlice, Width, Height, Rows, Images, Columns, TightPitch, Pitch, Out, Done]()
 	{
 		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -297,7 +703,7 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 		struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint32 Rows; uint32 TightPitch; uint32 Pitch; FEvent* Done; uint32 Columns; EPixelFormat Format; };
 		FMapRequest* Request = new FMapRequest{ Staging, Out, Rows * Images, TightPitch, Pitch, Done, Columns, Keep->GetDesc().Format };
 		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
-		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.mode = WebGPUExecutorCallbackMode();   // runs on the executor (WebGPUPrivate.h); this waiter holds the async count
 		Callback.userdata1 = Request;
 		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView Message, void* User1, void*)
 		{
@@ -324,6 +730,7 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 		wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Rows * Images, Callback);
 	});
 	{
+		check(!GWebGPUExecutor.IsExecutorThread());   // the executor delivers the callback this waits for: it would deadlock
 		FWebGPUScopedWait Timed(EWebGPUWait::ReadSurface);
 		Done->Wait();
 	}
@@ -420,6 +827,8 @@ void FWebGPUGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPU
 	{
 		return;
 	}
+	// both waits below (and the idle fallback) are for work-done callbacks the executor delivers: it would deadlock
+	check(!GWebGPUExecutor.IsExecutorThread());
 	if (CVarFenceWaitDrain.GetValueOnAnyThread() == 0)
 	{
 		// The fence's work-done callback covers the work submitted up to the fence (RHIWriteGPUFence submits it), so wait for that
@@ -447,38 +856,51 @@ FGPUFenceRHIRef FWebGPUDynamicRHI::RHICreateGPUFence(const FName& Name)
 void FWebGPUDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex)
 {
 	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	const FRHITextureDesc& Desc = Texture->GetDesc();
+	OutWidth = Desc.Extent.X;
+	OutHeight = Desc.Extent.Y;
+	{
+		FScopeLock Lock(&LocksSection);
+		if (FStagingMap* Mapped = StagingMaps.Find(TextureRHI))
+		{
+			// Mapped already: the first map's bytes stay valid and unchanged until the last unmap
+			WebGPUNoteNestedLock(TEXT("staging surface was mapped again"), GWarnedNestedSurfaceMap);
+			++Mapped->Depth;
+			OutData = Mapped->Bytes.GetData();
+			return;
+		}
+	}
 	TArray<uint8> Bytes;
 	uint32 BytesPerPixel = 0;
-	if (const uint32 Wanted = Texture->ReadbackIssued.load())
+	if (Texture->Readback && Texture->Readback->Issued.load() > 0)
 	{
-		// Its copy was mapped when submitted (RHICopyTexture); wait only for what has not landed yet
-		if (Texture->ReadbackReady.load() < Wanted)
-		{
-			Context->Flush();
-			FWebGPUScopedWait Timed(EWebGPUWait::StagingLock);
-			const double Deadline = FPlatformTime::Seconds() + 10.0;
-			while (Texture->ReadbackReady.load() < Wanted && FPlatformTime::Seconds() < Deadline)
-			{
-				FPlatformProcess::SleepNoStats(0.0002f);
-			}
-		}
-		Bytes = Texture->ReadbackBytes;
+		// Its copies were mapped when submitted (RHICopyTexture): wait until every copy issued so far has resolved, then take
+		// the newest one that landed, at least the extent's size in UE's block layout (zeros when no copy landed, and past the
+		// end of a copy smaller than the extent). Each map gets its own copy of those bytes, freed at its last unmap
+		FWebGPUReadbackLanding& Landing = *Texture->Readback;
+		const FPixelFormatInfo& Info = GPixelFormats[Desc.Format];
+		const uint64 ExtentBytes = uint64(FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.X), Info.BlockSizeX)) * Info.BlockBytes
+			* FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.Y), Info.BlockSizeY);
+		WebGPUWaitAndTakeNewest(Context, Landing, Landing.Issued.load(), ExtentBytes, TEXT("CPU-readback texture map"));
+		Bytes = Landing.Contents;
 	}
 	else
 	{
 		// a volume staging surface (FRHIGPUTextureReadback of a 3D texture) maps every depth slice, BufferHeight rows apart
-		ReadTextureRegion(Texture, FIntRect(0, 0, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y), 0, 0, Bytes, BytesPerPixel,
-			Texture->GetDesc().IsTexture3D() ? uint32(Texture->GetDesc().Depth) : 1u);
+		ReadTextureRegion(Texture, FIntRect(0, 0, Desc.Extent.X, Desc.Extent.Y), 0, 0, Bytes, BytesPerPixel,
+			Desc.IsTexture3D() ? uint32(Desc.Depth) : 1u);
 	}
-	OutWidth = Texture->GetDesc().Extent.X;
-	OutHeight = Texture->GetDesc().Extent.Y;
 	FScopeLock Lock(&LocksSection);
-	TArray<uint8>& Stored = StagingMaps.Add(TextureRHI, MoveTemp(Bytes));
-	OutData = Stored.GetData();
+	FStagingMap& Stored = StagingMaps.Add(TextureRHI, FStagingMap{ MoveTemp(Bytes), 1 });
+	OutData = Stored.Bytes.GetData();
 }
 
 void FWebGPUDynamicRHI::RHIUnmapStagingSurface(FRHITexture* TextureRHI, uint32 GPUIndex)
 {
+	// only the last of nested maps frees the bytes; an unmap while not mapped does nothing, as before
 	FScopeLock Lock(&LocksSection);
-	StagingMaps.Remove(TextureRHI);
+	if (FStagingMap* Mapped = StagingMaps.Find(TextureRHI); Mapped && --Mapped->Depth <= 0)
+	{
+		StagingMaps.Remove(TextureRHI);
+	}
 }

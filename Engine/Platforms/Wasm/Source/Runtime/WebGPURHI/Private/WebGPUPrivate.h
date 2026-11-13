@@ -142,13 +142,30 @@ public:
 	void BeginAsync() { PendingAsync.fetch_add(1); WakeUp(); }
 	void EndAsync() { PendingAsync.fetch_sub(1); }
 
+	/**
+	 * Native, executor only, outside any closure: while async work is outstanding, runs the callbacks Dawn has ready
+	 * (wgpuInstanceProcessEvents; every map and work-done callback is AllowProcessEvents natively, WebGPUExecutorCallbackMode).
+	 * Called in the executor loop after each Drain and, inside Drain, between closures right after a closure that called
+	 * YieldAfterCurrent (a present), or whenever at least 1 ms has passed since the last pump (the clock is read after each
+	 * closure while async work is outstanding). A callback so waits about 1 ms plus the closure that is running for the
+	 * executor, or the loop's 1 ms idle wait, never a whole drain; no native blocking wait pumps events itself, each is
+	 * released by this pump. No-op on the web, where callbacks run on the browser main thread between tasks
+	 */
+	bool PumpEvents();   // true when it called wgpuInstanceProcessEvents
+#if !UE_BUILD_SHIPPING
+	/** Native executor: when the pump before the one running now started (0 before the second pump). A callback the running
+	 *  pump delivers was not ready when that earlier pump ran, so the time since then bounds how long it waited for the pump */
+	double GetPreviousPumpStart() const { return PreviousPumpStart; }
+#endif
+
 	bool IsExecutorThread() const;
 
 	/** Runs queued work; native: the thread's loop, Wasm: the main thread's proxied drain */
 	void Drain();
 
 	/** Wasm: ends the current drain after this work item, so the browser composites the canvas (it presents the current
-	 *  texture only when the main thread's task returns); the rest of the queue runs on the next animation frame */
+	 *  texture only when the main thread's task returns); the rest of the queue runs on the next animation frame.
+	 *  Native: Drain pumps events right after this work item (PumpEvents) and continues */
 	void YieldAfterCurrent() { bYieldAfterCurrent = true; }
 
 	/** Wasm: a drain from the event loop (a producer's wake-up or the time budget); held while a present waits for its frame */
@@ -173,6 +190,10 @@ private:
 	std::atomic<bool> bStop{false};
 	std::atomic<bool> bDrainScheduled{false};
 	bool bYieldAfterCurrent = false;
+	double LastPumpSeconds = 0.0;   // native executor: when PumpEvents last called wgpuInstanceProcessEvents
+#if !UE_BUILD_SHIPPING
+	double PreviousPumpStart = 0.0, CurrentPumpStart = 0.0;   // native executor: the frame loop's pacing counters, read by a paired base-against-change comparison; nothing gates on them (callback wait)
+#endif
 	/** Wasm, main thread: set by a present's yield until the drain after the next browser frame. The browser shows one canvas
 	 *  texture per frame, so a present that ran before that frame's rendering update replaced the previous one unseen */
 	bool bAwaitingFrame = false;
@@ -211,6 +232,60 @@ struct FWebGPUWaitStats
 	 *  time from its present to its queue work-done callback (sum, max, count) */
 	std::atomic<uint64> LagFrames{0}, LagUnpresented{0}, LagIncomplete{0};
 	std::atomic<uint64> DoneCount{0}, DoneSumMicros{0}, DoneMaxMicros{0};
+#if !UE_BUILD_SHIPPING
+	/** The frame loop's pacing counters, read by a paired base-against-change comparison; nothing gates on them (not in Shipping), since start, never reset (WebGPUHello's frame loop reads them per frame):
+	 *  present to work-done (count, sum); the staging-buffer and CPU-readback-texture maps' submit-to-callback time (count,
+	 *  sum, max); native wgpuInstanceProcessEvents calls by the executor (count, time); staging buffers created because the
+	 *  previous one was still mapping; native, each readback map callback's wait for its pump, bounded by the time since the
+	 *  previous pump started (count, sum, max); and the staging buffers' map-read buffers created and destroyed, with the
+	 *  bytes they hold and the maxima of both */
+	std::atomic<uint64> DoneTotalCount{0}, DoneTotalMicros{0};
+	std::atomic<uint64> MapCount{0}, MapSumMicros{0}, MapMaxMicros{0};
+	std::atomic<uint64> PumpCount{0}, PumpMicros{0}, PumpInDrainCount{0};   // PumpInDrainCount: the pumps Drain ran between closures
+	std::atomic<uint64> StagingBuffersWhileMapping{0};
+	std::atomic<uint64> CallbackWaitCount{0}, CallbackWaitSumMicros{0}, CallbackWaitMaxMicros{0};
+	std::atomic<uint64> StagingBuffersCreated{0}, StagingBuffersDestroyed{0}, StagingLiveMax{0};
+	std::atomic<int64> StagingLiveBytes{0}, StagingLiveBytesMax{0};
+	/** A readback map callback (executor, natively inside PumpEvents): the time since the previous pump started */
+	void AddCallbackWait(double PreviousPumpStart)
+	{
+		if (PreviousPumpStart > 0.0)
+		{
+			const uint64 Us = uint64((FPlatformTime::Seconds() - PreviousPumpStart) * 1.0e6);
+			CallbackWaitCount.fetch_add(1, std::memory_order_relaxed);
+			CallbackWaitSumMicros.fetch_add(Us, std::memory_order_relaxed);
+			uint64 Max = CallbackWaitMaxMicros.load(std::memory_order_relaxed);
+			while (Us > Max && !CallbackWaitMaxMicros.compare_exchange_weak(Max, Us, std::memory_order_relaxed)) {}
+		}
+	}
+	/** A staging buffer's map-read buffer of Bytes created or handed to WebGPUDeferDestroy (executor) */
+	void NoteStagingBuffer(bool bCreated, uint64 Bytes)
+	{
+		if (bCreated)
+		{
+			const uint64 Live = StagingBuffersCreated.fetch_add(1, std::memory_order_relaxed) + 1 - StagingBuffersDestroyed.load(std::memory_order_relaxed);
+			uint64 Max = StagingLiveMax.load(std::memory_order_relaxed);
+			while (Live > Max && !StagingLiveMax.compare_exchange_weak(Max, Live, std::memory_order_relaxed)) {}
+			const int64 LiveBytes = StagingLiveBytes.fetch_add(int64(Bytes), std::memory_order_relaxed) + int64(Bytes);
+			int64 MaxBytes = StagingLiveBytesMax.load(std::memory_order_relaxed);
+			while (LiveBytes > MaxBytes && !StagingLiveBytesMax.compare_exchange_weak(MaxBytes, LiveBytes, std::memory_order_relaxed)) {}
+		}
+		else
+		{
+			StagingBuffersDestroyed.fetch_add(1, std::memory_order_relaxed);
+			StagingLiveBytes.fetch_sub(int64(Bytes), std::memory_order_relaxed);
+		}
+	}
+	/** A readback map callback (executor): the time since its copy was submitted (FPlatformTime::Seconds) */
+	void AddMapLatency(double SubmittedAt)
+	{
+		const uint64 Us = uint64((FPlatformTime::Seconds() - SubmittedAt) * 1.0e6);
+		MapCount.fetch_add(1, std::memory_order_relaxed);
+		MapSumMicros.fetch_add(Us, std::memory_order_relaxed);
+		uint64 Max = MapMaxMicros.load(std::memory_order_relaxed);
+		while (Us > Max && !MapMaxMicros.compare_exchange_weak(Max, Us, std::memory_order_relaxed)) {}
+	}
+#endif
 	/** Executor drain time since start (never reset), and its value at the last frame end */
 	std::atomic<uint64> ExecutorBusyTotalMicros{0};
 	uint64 ExecutorBusyAtLastPresent = 0;   // executor
@@ -367,17 +442,65 @@ public:
 	void ReleaseOwnershipOfDesc() { ReleaseOwnership(); }   // RHIReplaceResources with a null source
 };
 
+/**
+ * The hand-over between a readback destination's map callbacks and its reader (WebGPUReadback.cpp), one per staging buffer
+ * and per CPU-readback texture. Each copy into the destination is a generation (1, 2, ...), and its map starts when the copy
+ * is submitted:
+ * - the issuing thread takes the memory the copy's map reads into (TakeLanding: the spare a reader gave back, else new), so
+ *   a map callback allocates no readback memory and never writes memory a reader holds;
+ * - the map callback runs on the executor (WebGPUExecutorCallbackMode) and hands its bytes over (HandOver): only a successful
+ *   map of a generation newer than the last one that landed goes into Landed, so a stale map or a failed one never replaces
+ *   a newer or an older good result. Landed or failed, the callback resolves its generation;
+ * - ResolvedThrough is the highest generation G such that every copy up to G has resolved (landed or failed); a newer copy
+ *   that resolves first never makes an older pending one look resolved;
+ * - a reader waits until ResolvedThrough reaches the copies issued so far, then moves the newest landed bytes into Contents,
+ *   which no callback writes (WebGPUWaitAndTakeNewest). When no copy has landed, Contents reads as zeros.
+ * Lock is held only for moves and counters, never across a WebGPU call (on the web a callback can also run inside an
+ * executor call, on emdawnwebgpu's error path). HandOver changes Landed, ResolvedEarly and ResolvedThrough together under it,
+ * so a reader's snapshot under Lock sees a resolved generation's bytes whenever it sees the generation resolved.
+ */
+struct FWebGPUReadbackLanding
+{
+	std::atomic<uint32> Issued{0};            // copies recorded (the issuing thread)
+	std::atomic<uint32> ResolvedThrough{0};   // stored under Lock (HandOver); read without it by waits
+	FCriticalSection Lock;
+	TArray<uint8> Landed;                     // Lock: the newest successful map's bytes, not yet taken by a reader
+	TArray<uint8> Spare;                      // Lock: memory for the next copy's map
+	uint32 LandedGeneration = 0;              // Lock
+	TSet<uint32> ResolvedEarly;               // Lock: generations above ResolvedThrough that resolved first (empty in steady state)
+	/** The reader's (the locking or mapping thread): what it reads, and the generation that is (0: nothing landed yet) */
+	TArray<uint8> Contents;
+	uint32 ContentsGeneration = 0;
+	/** The reader's: each message is logged once per destination (a wait that ran out; every copy resolved and none landed;
+	 *  every copy resolved and the newest ones failed) */
+	bool bWarnedTimeout = false;
+	bool bWarnedEmpty = false;
+	bool bWarnedNewestFailed = false;
+
+	/** The issuing thread: memory of Bytes bytes for the next copy's map (the spare, grown if it is too small) */
+	TArray<uint8> TakeLanding(uint32 Bytes);
+	/** Executor, in the map callback of Generation: hands Bytes over when bMapped and newer than Landed, keeps the memory left
+	 *  over as the spare when there is none (else it stays in Bytes and is freed with it), and resolves the generation */
+	void HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes);
+};
+
 class FWebGPUTexture : public FRHITexture
 {
 public:
-	FWebGPUTexture(const FRHITextureCreateDesc& Desc) : FRHITexture(Desc) {}
+	FWebGPUTexture(const FRHITextureCreateDesc& Desc) : FRHITexture(Desc)
+	{
+		if (EnumHasAnyFlags(Desc.Flags, TexCreate_CPUReadback))
+		{
+			Readback = MakeUnique<FWebGPUReadbackLanding>();
+		}
+	}
 	virtual ~FWebGPUTexture() override;
 
 	virtual void* GetTextureBaseRHI() override { return this; }
 
-	/** A CPUReadback texture's copy, mapped as soon as its copy is submitted (RHIMapStagingSurface waits only for that) */
-	TArray<uint8> ReadbackBytes;
-	std::atomic<uint32> ReadbackIssued { 0 }, ReadbackReady { 0 };
+	/** A CPUReadback texture's copies (RHICopyTexture maps each as soon as it is submitted; RHIMapStagingSurface waits until
+	 *  every one issued has resolved). Only CPUReadback textures have one */
+	TUniquePtr<FWebGPUReadbackLanding> Readback;
 
 	WGPUTexture Texture = nullptr;      // executor
 	WGPUTextureView DefaultView = nullptr;
@@ -538,17 +661,34 @@ class FWebGPUStagingBuffer : public FRHIStagingBuffer
 public:
 	virtual ~FWebGPUStagingBuffer() override;
 	virtual void* Lock(uint32 Offset, uint32 NumBytes) override;
-	virtual void Unlock() override { bIsLocked = false; }
+	/** Ends one lock; the last of nested locks ends the lock (an unlock while not locked: a check, else ignored) */
+	virtual void Unlock() override;
 	virtual uint64 GetGPUSizeBytes() const override { return Size; }
+	/**
+	 * RHILockStagingBuffer, the locking thread: counts a lock; false when the buffer is locked already. A second lock before
+	 * Unlock is a caller error (a check, unless the test cvar r.WebGPU.Test.AllowDoubleLock allows it); otherwise it is warned
+	 * about once and returns the first lock's memory unchanged: nothing is handed over, grown or moved to the spare. A larger
+	 * second lock gets a copy of the locked bytes, then zeros, in LockScratch. Only the last Unlock ends the lock, so a caller
+	 * that locks twice and unlocks once keeps the buffer locked, and every later lock returns the same old bytes
+	 */
+	bool BeginLock();
+	int32 GetLockDepth() const { return LockDepth; }
 
 	WGPUBuffer Buffer = nullptr; // executor
 	uint64 Size = 0;             // executor
-	TArray<uint8> Contents;      // what the last finished map read back
-	/** The map starts as soon as the copy is submitted, so a lock after UE's fence finds the data (locks that started the
-	 *  map themselves cost a main-thread round trip each, about 38 ms of render-thread wait per frame in a level) */
-	std::atomic<uint32> IssuedGeneration{0}; // copies recorded (render thread)
-	std::atomic<uint32> ReadyGeneration{0};  // copies whose data is in Contents (main thread, the map callback)
-	bool bMapPending = false;                // executor
+	/** The copies' hand-over: the locking thread reads Landing.Contents from RHILockStagingBuffer to the last Unlock. A copy
+	 *  may land while the buffer is locked (other RHIs ensure on a copy into a locked staging buffer): it waits in Landed for
+	 *  the next lock, and the locked bytes stay intact. The map starts as soon as the copy is submitted, so a lock after UE's
+	 *  fence finds the data (locks that started the map themselves cost a main-thread round trip each, about 38 ms of
+	 *  render-thread wait per frame in a level) */
+	FWebGPUReadbackLanding Landing;
+	/** The locking thread: for each nested lock larger than Contents, a copy of the locked bytes, then zeros (an array each, so
+	 *  none moves), freed at the last Unlock */
+	TArray<TArray<uint8>> LockScratch;
+	bool bMapPending = false;    // executor
+
+private:
+	int32 LockDepth = 0;         // the locking thread: locks not yet unlocked, never negative
 };
 
 class FWebGPUUniformBuffer : public FRHIUniformBuffer
@@ -751,11 +891,19 @@ public:
 
 	/** Texture lock memory, by texture, mip and array slice (uploaded on unlock) */
 	TMap<TTuple<FRHITexture*, uint32, uint32>, TArray<uint8>> TextureLocks;
-	/** Mapped staging surfaces, freed on unmap */
-	TMap<FRHITexture*, TArray<uint8>> StagingMaps;
+	/** Mapped staging surfaces: each map's own copy of the texels, freed at the last unmap. A second map before Unmap is a
+	 *  caller error (a check, unless r.WebGPU.Test.AllowDoubleLock allows it); otherwise it returns the first map's bytes
+	 *  unchanged and counts in Depth, so Unmap stays balanced */
+	struct FStagingMap
+	{
+		TArray<uint8> Bytes;
+		int32 Depth = 1;
+	};
+	TMap<FRHITexture*, FStagingMap> StagingMaps;
 	FCriticalSection LocksSection;
 
-	/** Executor: reads a texture region into RGBA8/BGRA8 or float16 rows; blocks the calling thread until mapped */
+	/** Not on the executor (the executor delivers the map callback this waits for): reads a texture region into RGBA8/BGRA8
+	 *  or float16 rows; blocks the calling thread until mapped */
 	void ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel, uint32 Depth = 1);
 };
 
@@ -870,6 +1018,86 @@ namespace UE::WebGPU
 	 * chunks. False when a read fails
 	 */
 	bool WebGPUReadStoredRows(WGPUBuffer Mapped, EPixelFormat Format, uint32 Rows, uint32 Columns, uint32 Pitch, uint8* OutTight, uint32 TightPitch);
+	/**
+	 * The callback mode of every map, work-done, error-scope and async-pipeline callback registered after start-up, so every
+	 * such callback runs on the executor and may do executor work directly (releases, deferred destroys, hand-overs):
+	 * - web: AllowSpontaneous; emdawnwebgpu runs callbacks on the browser main thread, which is the executor, between tasks;
+	 *   on its error and abort paths it may also run one synchronously inside the executor call that failed, so a callback
+	 *   body takes no lock that a closure holds across a WebGPU call;
+	 * - native: AllowProcessEvents; Dawn runs them only inside wgpuInstanceProcessEvents, which only the executor calls
+	 *   (FWebGPUExecutor::PumpEvents), outside any closure, while an async count is held (each site holds one until its
+	 *   callback ran, or its waiter does).
+	 * The start-up callbacks (adapter, device, device lost) keep their own mode: the adapter and device callbacks write the
+	 * device globals (GWebGPU) before the RHI serves any command, while Init waits for them; device lost only logs
+	 */
+	inline WGPUCallbackMode WebGPUExecutorCallbackMode()
+	{
+#if PLATFORM_WASM
+		return WGPUCallbackMode_AllowSpontaneous;
+#else
+		return WGPUCallbackMode_AllowProcessEvents;
+#endif
+	}
+#if !UE_BUILD_SHIPPING
+	/** Readback arrays a hand-over freed (the spare had one already) or an issuing thread grew (T18's no_alloc leg) */
+	void WebGPUCountReadbackFree();
+	void WebGPUCountReadbackAlloc();
+	/**
+	 * Test hooks (WebGPUReadback.cpp, not in Shipping), for WebGPUHello's T18:
+	 * - r.WebGPU.Test.DelayMapCallback=<generation>: that map's hand-over is held until any later map's hand-over ran, or with
+	 *   r.WebGPU.Test.HoldMapUntilReleased=1 until the test releases it (WebGPUTestReleaseHeldMaps(true), from an executor
+	 *   closure: a held hand-over releases references, so it runs on the executor only);
+	 * - r.WebGPU.Test.FailMap=<generation>: that map is handled as a failed map, its landing memory filled with a poison pattern;
+	 * - r.WebGPU.Test.FailMapRead=<generation>: that map succeeds and its read is handled as failed (landing poisoned);
+	 * - counters of the held hand-overs that ran, of the hand-overs that ran unheld, and of the readback messages logged (each
+	 *   once per destination) with the number each reported last.
+	 */
+	bool WebGPUTestHoldsMap(uint32 Generation);
+	void WebGPUTestHoldMap(TUniqueFunction<void()>&& HandOver);
+	void WebGPUTestReleaseHeldMaps(bool bForce = false);
+	int32 WebGPUTestHeldMapsRun();
+	int32 WebGPUTestHeldMapsWaiting();   // held hand-overs not yet run
+	bool WebGPUTestFailsMap(uint32 Generation);
+	bool WebGPUTestFailsMapRead(uint32 Generation);
+	void WebGPUTestNoteHandOver();
+	int32 WebGPUTestHandOversRun();   // hand-overs that ran when their map resolved (not held)
+	bool WebGPUTestTextureLive(const void* Texture);   // the texture has not been destroyed (WebGPUResources.cpp)
+	int32 WebGPUTestNestedLocks(bool bSurfaceMap);     // nested staging-buffer locks or staging-surface maps since start
+	int32 WebGPUTestDeferredReleasesQueued();          // references handed back by the executor and not yet dropped (WebGPUCommands.cpp)
+	int32 WebGPUTestReadbackFrees();
+	int32 WebGPUTestReadbackAllocs();
+	/** The readback messages a lock or map logged (each once per destination), by kind */
+	enum class EWebGPUReadbackWarning : uint8 { Timeout, AllFailed, NewestFailed };
+	int32 WebGPUTestReadbackWarnings(EWebGPUReadbackWarning Kind);
+	/** The number the last message of that kind reported: unresolved copies (Timeout), copies (AllFailed), newest failed
+	 *  copies (NewestFailed) */
+	int32 WebGPUTestReadbackWarningCount(EWebGPUReadbackWarning Kind);
+#else
+	inline void WebGPUCountReadbackFree() {}
+	inline void WebGPUCountReadbackAlloc() {}
+#endif
+	/** r.WebGPU.Test.AllowDoubleLock (not in Shipping): a second staging-buffer lock or staging-surface map before its unlock
+	 *  takes the path of builds without checks (warned once; the first one's memory returned, or for a larger staging lock a
+	 *  copy of the locked bytes, then zeros) instead of failing a check */
+	bool WebGPUTestAllowsDoubleLock();
+	/** The end of a readback map callback (WebGPUReadback.cpp, WebGPUCopies.cpp): runs HandOver now, with no allocation; only
+	 *  the test cvar r.WebGPU.Test.DelayMapCallback (not in Shipping) boxes it, to hold that generation */
+	template <typename FHandOver>
+	void WebGPUFinishMapHandOver(uint32 Generation, FHandOver&& HandOver)
+	{
+#if !UE_BUILD_SHIPPING
+		if (WebGPUTestHoldsMap(Generation))
+		{
+			WebGPUTestHoldMap(TUniqueFunction<void()>(Forward<FHandOver>(HandOver)));
+			return;
+		}
+#endif
+		HandOver();
+#if !UE_BUILD_SHIPPING
+		WebGPUTestNoteHandOver();
+		WebGPUTestReleaseHeldMaps();
+#endif
+	}
 	/**
 	 * A buffer of Size bytes (a multiple of 4) created mapped at creation, so zero-filled, with DataSize bytes of Data at
 	 * DataOffset (at most 8, and Data reaching to within 8 bytes of the end), written with wgpuBufferWriteMappedRange from
