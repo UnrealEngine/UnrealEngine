@@ -175,7 +175,14 @@ public:
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
 	UE::PoseSearch::FMapping& GetMapping() { return Mapping; }
 	template <typename AllocatorType>
-	void UpdateMapping(const UE::PoseSearch::TMapping<AllocatorType>& NewMapping) { Mapping = NewMapping; }
+	void UpdateMapping(const UE::PoseSearch::TMapping<AllocatorType>& NewMapping)
+	{
+		// Database indexing tasks read the mapping off the game thread; rebuilding an unchanged mapping must not rewrite it.
+		if (!Mapping.Equals(NewMapping))
+		{
+			Mapping = NewMapping;
+		}
+	}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	int32 GetNumRows() const { return RowValues.Num(); }

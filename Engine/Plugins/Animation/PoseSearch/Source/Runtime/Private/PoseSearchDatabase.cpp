@@ -20,10 +20,13 @@
 #include "PoseSearchIndex.inl"
 #include "Serialization/ArchiveCountMem.h"
 #include "UObject/ObjectSaveContext.h"
+#include "UObject/UnrealType.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookDependency.h"
+#include "Cooker/CookEvents.h"
 #endif //WITH_EDITOR
 
 #if WITH_EDITOR && WITH_ENGINE
@@ -435,6 +438,34 @@ UObject* FPoseSearchDatabaseAnimationAsset::GetAnimationAsset() const
 {
 	return AnimAsset.Get();
 }
+
+#if WITH_EDITORONLY_DATA
+bool FPoseSearchDatabaseAnimationAsset::Serialize(FStructuredArchive::FSlot Slot, UStruct* DefaultsStruct, const void* Defaults)
+{
+	// Cooked databases don't reference the animation assets of disabled entries, so they aren't loaded at runtime. Index
+	// builds and derived data key builders read the database while it saves, so the entry is written from a stripped copy.
+	// FPoseSearchColumnRow::Data uses this struct too; only the elements of UPoseSearchDatabase::DatabaseAnimationAssets
+	// are stripped.
+	const FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
+	if (bEnabled || !AnimAsset || !UnderlyingArchive.IsSaving() || !UnderlyingArchive.IsCooking())
+	{
+		return false;
+	}
+
+	const FProperty* SerializedProperty = UnderlyingArchive.GetSerializedProperty();
+	const FArrayProperty* DatabaseAnimationAssetsProperty = CastField<FArrayProperty>(
+		UPoseSearchDatabase::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPoseSearchDatabase, DatabaseAnimationAssets)));
+	if (!SerializedProperty || !DatabaseAnimationAssetsProperty || SerializedProperty != DatabaseAnimationAssetsProperty->Inner)
+	{
+		return false;
+	}
+
+	FPoseSearchDatabaseAnimationAsset StrippedAnimationAsset(*this);
+	StrippedAnimationAsset.AnimAsset = nullptr;
+	StaticStruct()->SerializeTaggedProperties(Slot, reinterpret_cast<uint8*>(&StrippedAnimationAsset), DefaultsStruct, static_cast<const uint8*>(Defaults));
+	return true;
+}
+#endif // WITH_EDITORONLY_DATA
 
 float FPoseSearchDatabaseAnimationAsset::GetPlayLength(const FVector& BlendParameters) const
 {
@@ -1431,6 +1462,26 @@ bool UPoseSearchDatabase::IsCachedCookedPlatformDataLoaded(const ITargetPlatform
 	ensure(IsInGameThread());
 	return EAsyncBuildIndexResult::InProgress != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(this, ERequestAsyncBuildFlag::ContinueRequest);
 }
+
+void UPoseSearchDatabase::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	using namespace UE::PoseSearch;
+	Super::OnCookEvent(CookEvent, CookContext);
+
+	if (CookEvent != UE::Cook::ECookEvent::PlatformCookDependencies || !CookContext.IsCooking())
+	{
+		return;
+	}
+
+	// The saved search index is derived from these packages. Index requests are not access tracked, because the
+	// partial key hashes they reuse are shared by every database.
+	TSet<FName> SearchIndexInputPackages;
+	FAsyncPoseSearchDatabasesManagement::GetSearchIndexInputPackages(this, SearchIndexInputPackages);
+	for (FName PackageName : SearchIndexInputPackages)
+	{
+		CookContext.AddSaveBuildDependency(UE::Cook::FCookDependency::Package(PackageName));
+	}
+}
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1464,33 +1515,7 @@ void UPoseSearchDatabase::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FPoseSearchCustomVersion::GUID);
 
 	const bool bSavingCooked = Ar.IsSaving() && Ar.IsCooking();
-#if WITH_EDITORONLY_DATA
-	// When cooking, strip AnimAsset from disabled entries so they aren't loaded at runtime
-	if (bSavingCooked)
-	{
-		TArray<TObjectPtr<UObject>> SavedAnimAssets;
-		SavedAnimAssets.Reserve(DatabaseAnimationAssets.Num());
-		for (FPoseSearchDatabaseAnimationAsset& AnimationAsset : DatabaseAnimationAssets)
-		{
-			SavedAnimAssets.Add(AnimationAsset.AnimAsset);
-			if (!AnimationAsset.bEnabled)
-			{
-				AnimationAsset.AnimAsset = nullptr;
-			}
-		}
-
-		Super::Serialize(Ar);
-
-		for (int32 i = 0; i < DatabaseAnimationAssets.Num(); ++i)
-		{
-			DatabaseAnimationAssets[i].AnimAsset = SavedAnimAssets[i];
-		}
-	}
-	else
-#endif // WITH_EDITORONLY_DATA
-	{
-		Super::Serialize(Ar);
-	}
+	Super::Serialize(Ar);
 
 	if (!IsTemplate())
 	{
