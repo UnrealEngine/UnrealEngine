@@ -12,6 +12,7 @@
 #include "Input/UIActionRouterTypes.h"
 #include "ICommonInputModule.h"
 #include "Slate/SObjectWidget.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonActivatableWidget)
 
@@ -22,6 +23,94 @@ static FAutoConsoleVariableRef CVarWarnDesiredFocusNotImplemented(
 	TEXT("CommonUI.Debug.WarnDesiredFocusNotImplemented"),
 	bWarnDesiredFocusNotImplemented,
 	TEXT("Warn when a widget is activated without GetDesiredFocus implemented."));
+
+static bool bKeepSharedInputModeTags = false;
+static FAutoConsoleVariableRef CVarKeepSharedInputModeTags(
+	TEXT("CommonUI.KeepSharedInputModeTags"),
+	bKeepSharedInputModeTags,
+	TEXT("If enabled, activatable widgets count the input mode tags they add or remove per local player, and a deactivating widget restores or clears a tag only when no other active widget still removes or adds it."));
+
+namespace UE::CommonUI::Private
+{
+	/** Input mode tags one active widget counted on activation, and the local player it counted them for. */
+	struct FInputModeTagRegistration
+	{
+		TObjectKey<ULocalPlayer> LocalPlayer;
+		FGameplayTagContainer Added;
+		FGameplayTagContainer Removed;
+	};
+
+	/** How many active widgets of one local player add or remove each input mode tag. */
+	struct FInputModeTagCounts
+	{
+		TMap<FGameplayTag, int32> Added;
+		TMap<FGameplayTag, int32> Removed;
+	};
+
+	static TMap<TObjectKey<UCommonActivatableWidget>, FInputModeTagRegistration> InputModeTagRegistrations;
+	static TMap<TObjectKey<ULocalPlayer>, FInputModeTagCounts> InputModeTagCounts;
+
+	static void RegisterInputModeTags(const UCommonActivatableWidget* Widget, const ULocalPlayer* LocalPlayer, const FGameplayTagContainer& TagsToAdd, const FGameplayTagContainer& TagsToRemove)
+	{
+		// A widget that reactivates during its own deactivation is still registered
+		if (InputModeTagRegistrations.Contains(Widget))
+		{
+			return;
+		}
+
+		FInputModeTagRegistration& Registration = InputModeTagRegistrations.Add(Widget, FInputModeTagRegistration{ LocalPlayer, TagsToAdd, TagsToRemove });
+
+		// Activation applies removals after additions, so a tag in both lists counts only as removed
+		Registration.Added.RemoveTags(TagsToRemove);
+
+		FInputModeTagCounts& Counts = InputModeTagCounts.FindOrAdd(LocalPlayer);
+		for (const FGameplayTag& Tag : Registration.Added)
+		{
+			++Counts.Added.FindOrAdd(Tag);
+		}
+
+		for (const FGameplayTag& Tag : Registration.Removed)
+		{
+			++Counts.Removed.FindOrAdd(Tag);
+		}
+	}
+
+	static void ReleaseInputModeTag(TMap<FGameplayTag, int32>& Counts, const FGameplayTag& Tag)
+	{
+		if (int32* Count = Counts.Find(Tag))
+		{
+			if (--(*Count) <= 0)
+			{
+				Counts.Remove(Tag);
+			}
+		}
+	}
+
+	static void UnregisterInputModeTags(const UCommonActivatableWidget* Widget)
+	{
+		FInputModeTagRegistration Registration;
+		if (InputModeTagRegistrations.RemoveAndCopyValue(Widget, Registration))
+		{
+			if (FInputModeTagCounts* Counts = InputModeTagCounts.Find(Registration.LocalPlayer))
+			{
+				for (const FGameplayTag& Tag : Registration.Added)
+				{
+					ReleaseInputModeTag(Counts->Added, Tag);
+				}
+
+				for (const FGameplayTag& Tag : Registration.Removed)
+				{
+					ReleaseInputModeTag(Counts->Removed, Tag);
+				}
+
+				if (Counts->Added.IsEmpty() && Counts->Removed.IsEmpty())
+				{
+					InputModeTagCounts.Remove(Registration.LocalPlayer);
+				}
+			}
+		}
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -357,6 +446,12 @@ void UCommonActivatableWidget::DeactivateMappingContext()
 
 void UCommonActivatableWidget::UpdateInputModeTags()
 {
+	if (!bIsActive)
+	{
+		// Released even with the CVar off or without a local player, so no count outlives the activation that recorded it
+		UE::CommonUI::Private::UnregisterInputModeTags(this);
+	}
+
 	if (CommonUI::IsEnhancedInputSupportEnabled() && (!InputModeTagsToAdd.IsEmpty() || !InputModeTagsToRemove.IsEmpty()))
 	{
 		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
@@ -365,6 +460,11 @@ void UCommonActivatableWidget::UpdateInputModeTags()
 			{
 				if (bIsActive)
 				{
+					if (bKeepSharedInputModeTags)
+					{
+						UE::CommonUI::Private::RegisterInputModeTags(this, LocalPlayer, InputModeTagsToAdd, InputModeTagsToRemove);
+					}
+
 					if (!InputModeTagsToAdd.IsEmpty())
 					{
 						InputSystem->AppendTagsToInputMode(InputModeTagsToAdd);
@@ -377,14 +477,38 @@ void UCommonActivatableWidget::UpdateInputModeTags()
 				}
 				else
 				{
-					if (!InputModeTagsToRemove.IsEmpty())
+					FGameplayTagContainer TagsToRestore = InputModeTagsToRemove;
+					FGameplayTagContainer TagsToClear = InputModeTagsToAdd;
+					if (bKeepSharedInputModeTags)
 					{
-						InputSystem->AppendTagsToInputMode(InputModeTagsToRemove);
+						if (const UE::CommonUI::Private::FInputModeTagCounts* Counts = UE::CommonUI::Private::InputModeTagCounts.Find(LocalPlayer))
+						{
+							for (const FGameplayTag& Tag : InputModeTagsToRemove)
+							{
+								if (Counts->Removed.Contains(Tag))
+								{
+									TagsToRestore.RemoveTag(Tag);
+								}
+							}
+
+							for (const FGameplayTag& Tag : InputModeTagsToAdd)
+							{
+								if (Counts->Added.Contains(Tag))
+								{
+									TagsToClear.RemoveTag(Tag);
+								}
+							}
+						}
 					}
 
-					if (!InputModeTagsToAdd.IsEmpty())
+					if (!TagsToRestore.IsEmpty())
 					{
-						InputSystem->RemoveTagsFromInputMode(InputModeTagsToAdd);
+						InputSystem->AppendTagsToInputMode(TagsToRestore);
+					}
+
+					if (!TagsToClear.IsEmpty())
+					{
+						InputSystem->RemoveTagsFromInputMode(TagsToClear);
 					}
 				}
 			}
@@ -447,6 +571,9 @@ void UCommonActivatableWidget::HandleVisibilityBoundWidgetActivations()
 void UCommonActivatableWidget::Reset()
 {
 	bIsActive = false;
+
+	// Reset skips deactivation, so a reset widget would otherwise hold its input mode tag counts forever
+	UE::CommonUI::Private::UnregisterInputModeTags(this);
 
 	BP_OnWidgetActivated.Clear();
 	BP_OnWidgetDeactivated.Clear();
