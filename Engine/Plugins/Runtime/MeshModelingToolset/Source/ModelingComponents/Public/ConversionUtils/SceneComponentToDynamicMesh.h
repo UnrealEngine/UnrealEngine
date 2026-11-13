@@ -7,6 +7,8 @@
 #include "Internationalization/Text.h"
 
 class USceneComponent;
+struct FMeshDescription;
+struct FMeshBuildSettings;
 
 namespace UE {
 namespace Geometry{ class FDynamicMesh3; };
@@ -107,6 +109,14 @@ namespace Conversion {
 		// Whether in the case of non-manifold source geometry to include a vertex layer to map vertices back to src VertexIDs
 		bool bIncludeNonManifoldSrcInfo = false;
 	};
+
+	/** Converts owned source data without accessing UObjects; safe to call on a worker thread. */
+	MODELINGCOMPONENTS_API void ConvertStaticMeshSourceToDynamicMesh(
+		const FMeshDescription& MeshDescription,
+		const FMeshBuildSettings& BuildSettings,
+		const FStaticMeshConversionOptions& ConversionOptions,
+		const TArray<int32>& PolygonGroupToMaterialMap,
+		Geometry::FDynamicMesh3& OutMesh);
 
 	/**
 	 * Converts geometry from Static Mesh to Dynamic Mesh

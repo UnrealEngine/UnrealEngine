@@ -92,6 +92,72 @@ bool CanConvertSceneComponentToDynamicMesh(USceneComponent* Component)
 	return false;
 }
 
+void ConvertStaticMeshSourceToDynamicMesh(const FMeshDescription& MeshDescription, const FMeshBuildSettings& BuildSettings, const FStaticMeshConversionOptions& AssetOptions, const TArray<int32>& PolygonGroupToMaterialMap, FDynamicMesh3& OutMesh)
+{
+	const FMeshDescription* SourceMesh = &MeshDescription;
+
+	// Build scale is independent of the normal/tangent build-settings opt-in.
+	bool bHasDirtyBuildSettings = BuildSettings.bRecomputeNormals || (BuildSettings.bRecomputeTangents && AssetOptions.bRequestTangents);
+	bool bNeedsBuildScale = AssetOptions.bUseBuildScale && !BuildSettings.BuildScale3D.Equals(FVector::OneVector);
+	bool bNeedsOtherBuildSettings = AssetOptions.bApplyBuildSettings && bHasDirtyBuildSettings;
+
+	// Apply build settings to a private copy so callers can retain their unmodified source snapshot.
+	FMeshDescription LocalSourceMeshCopy;
+	if (bNeedsBuildScale || bNeedsOtherBuildSettings)
+	{
+		LocalSourceMeshCopy = *SourceMesh;
+
+		FStaticMeshAttributes Attributes(LocalSourceMeshCopy);
+
+		if (bNeedsBuildScale)
+		{
+			FTransform BuildScaleTransform = FTransform::Identity;
+			BuildScaleTransform.SetScale3D(BuildSettings.BuildScale3D);
+			FStaticMeshOperations::ApplyTransform(LocalSourceMeshCopy, BuildScaleTransform, true /*use correct normal transforms*/);
+		}
+
+		// Source descriptions may rely on build-time normal/tangent generation to match the rendered mesh.
+		if (bNeedsOtherBuildSettings)
+		{
+			if (!Attributes.GetTriangleNormals().IsValid() || !Attributes.GetTriangleTangents().IsValid())
+			{
+				// If these attributes don't exist, create them and compute their values for each triangle
+				FStaticMeshOperations::ComputeTriangleTangentsAndNormals(LocalSourceMeshCopy);
+			}
+
+			EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::BlendOverlappingNormals;
+			ComputeNTBsOptions |= BuildSettings.bRecomputeNormals ? EComputeNTBsFlags::Normals : EComputeNTBsFlags::None;
+			if (AssetOptions.bRequestTangents)
+			{
+				ComputeNTBsOptions |= BuildSettings.bRecomputeTangents ? EComputeNTBsFlags::Tangents : EComputeNTBsFlags::None;
+				ComputeNTBsOptions |= BuildSettings.bUseMikkTSpace ? EComputeNTBsFlags::UseMikkTSpace : EComputeNTBsFlags::None;
+			}
+
+			ComputeNTBsOptions |= BuildSettings.bComputeWeightedNormals ? EComputeNTBsFlags::WeightedNTBs : EComputeNTBsFlags::None;
+			if (AssetOptions.bIgnoreRemoveDegenerates == false)
+			{
+				ComputeNTBsOptions |= BuildSettings.bRemoveDegenerates ? EComputeNTBsFlags::IgnoreDegenerateTriangles : EComputeNTBsFlags::None;
+			}
+
+			FStaticMeshOperations::ComputeTangentsAndNormals(LocalSourceMeshCopy, ComputeNTBsOptions);
+		}
+
+		SourceMesh = &LocalSourceMeshCopy;
+	}
+
+	FMeshDescriptionToDynamicMesh Converter;
+	Converter.bVIDsFromNonManifoldMeshDescriptionAttr = AssetOptions.bIncludeNonManifoldSrcInfo;
+	Converter.bUseCompactedPolygonGroupIDValues = true;
+
+	// Section indices need remapping when output material IDs index the asset's material array.
+	if (!AssetOptions.bUseSectionMaterialIndices)
+	{
+		Converter.SetPolygonGroupToMaterialIndexMap(PolygonGroupToMaterialMap);
+	}
+
+	Converter.Convert(SourceMesh, OutMesh, AssetOptions.bRequestTangents);
+}
+
 // Conversion helpers
 namespace Private::ConversionHelper
 {
@@ -227,60 +293,7 @@ namespace Private::ConversionHelper
 			return false;
 		}
 
-		bool bHasDirtyBuildSettings = BuildSettings->bRecomputeNormals
-			|| (BuildSettings->bRecomputeTangents && AssetOptions.bRequestTangents);
-		bool bNeedsBuildScale = AssetOptions.bUseBuildScale && BuildSettings && !BuildSettings->BuildScale3D.Equals(FVector::OneVector);
-		bool bNeedsOtherBuildSettings = AssetOptions.bApplyBuildSettings && bHasDirtyBuildSettings;
-
-		FMeshDescription LocalSourceMeshCopy;
-		if (bNeedsBuildScale || bNeedsOtherBuildSettings)
-		{
-			LocalSourceMeshCopy = *SourceMesh;
-
-			FStaticMeshAttributes Attributes(LocalSourceMeshCopy);
-
-			if (bNeedsBuildScale)
-			{
-				FTransform BuildScaleTransform = FTransform::Identity;
-				BuildScaleTransform.SetScale3D(BuildSettings->BuildScale3D);
-				FStaticMeshOperations::ApplyTransform(LocalSourceMeshCopy, BuildScaleTransform, true /*use correct normal transforms*/);
-			}
-
-			if (bNeedsOtherBuildSettings)
-			{
-				if (!Attributes.GetTriangleNormals().IsValid() || !Attributes.GetTriangleTangents().IsValid())
-				{
-					// If these attributes don't exist, create them and compute their values for each triangle
-					FStaticMeshOperations::ComputeTriangleTangentsAndNormals(LocalSourceMeshCopy);
-				}
-
-				EComputeNTBsFlags ComputeNTBsOptions = EComputeNTBsFlags::BlendOverlappingNormals;
-				ComputeNTBsOptions |= BuildSettings->bRecomputeNormals ? EComputeNTBsFlags::Normals : EComputeNTBsFlags::None;
-				if (AssetOptions.bRequestTangents)
-				{
-					ComputeNTBsOptions |= BuildSettings->bRecomputeTangents ? EComputeNTBsFlags::Tangents : EComputeNTBsFlags::None;
-					ComputeNTBsOptions |= BuildSettings->bUseMikkTSpace ? EComputeNTBsFlags::UseMikkTSpace : EComputeNTBsFlags::None;
-				}
-				ComputeNTBsOptions |= BuildSettings->bComputeWeightedNormals ? EComputeNTBsFlags::WeightedNTBs : EComputeNTBsFlags::None;
-				if (AssetOptions.bIgnoreRemoveDegenerates == false)
-				{
-					ComputeNTBsOptions |= BuildSettings->bRemoveDegenerates ? EComputeNTBsFlags::IgnoreDegenerateTriangles : EComputeNTBsFlags::None;
-				}
-
-				FStaticMeshOperations::ComputeTangentsAndNormals(LocalSourceMeshCopy, ComputeNTBsOptions);
-			}
-
-			SourceMesh = &LocalSourceMeshCopy;
-		}
-
-		FMeshDescriptionToDynamicMesh Converter;
-		Converter.bVIDsFromNonManifoldMeshDescriptionAttr = AssetOptions.bIncludeNonManifoldSrcInfo;
-		Converter.bUseCompactedPolygonGroupIDValues = true;
-		if (!AssetOptions.bUseSectionMaterialIndices)
-		{
-			Converter.SetPolygonGroupToMaterialIndexMap(PolygonGroupToMaterialMap);
-		}
-		Converter.Convert(SourceMesh, OutMesh, AssetOptions.bRequestTangents);
+		ConvertStaticMeshSourceToDynamicMesh(*SourceMesh, *BuildSettings, AssetOptions, PolygonGroupToMaterialMap, OutMesh);
 
 		bSuccess = true;
 #else
