@@ -54,6 +54,12 @@ public:
 	UE_API bool IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const;
 	UE_API bool IsValidGameFeaturePlugin(FStringView PluginDescriptorFilename) const;
 
+	/**
+	 * Returns true if any currently enabled plugin is a built-in game feature plugin (see IsValidGameFeaturePlugin).
+	 * A project without one has nothing that needs game feature data to be loadable.
+	 */
+	UE_API bool HasEnabledBuiltInGameFeaturePlugin() const;
+
 };
 
 #undef UE_API
