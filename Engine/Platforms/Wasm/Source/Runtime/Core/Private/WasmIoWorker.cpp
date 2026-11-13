@@ -22,6 +22,50 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			// TextDecoder takes no view of shared memory
 			return new TextDecoder().decode(Bytes.slice(Address, End));
 		};
+		// A whole number from a header, NaN for anything else (no regex escapes: EM_JS bodies are C string literals)
+		var Whole = function(Text) { return /^[0-9]+$/.test(Text) ? parseInt(Text, 10) : NaN; };
+		// Whether a Content-Range is "bytes <First>-<Last>/<total>" with the file's size as total when this worker knows it
+		// (RFC 9110: the unit is case-insensitive, the positions are decimal numbers, leading zeroes allowed)
+		var RangeMatches = function(Value, Url, First, Last) {
+			var Parts = /^bytes +([0-9]+)-([0-9]+)[/]([0-9]+|[*])$/i.exec(Value.trim());
+			if (!Parts || Whole(Parts[1]) !== First || Whole(Parts[2]) !== Last) return false;
+			var Known = Files[Url] ? Files[Url].Size : undefined;
+			return Parts[3] === "*" || (Whole(Parts[3]) > Last && (Known === undefined || Whole(Parts[3]) === Known));
+		};
+		// An un-ranged answer's first Keep bytes and the length of its whole (decoded) body, read as a stream: the rest is counted,
+		// not held, so a large file's whole answer never sits in memory (a host that refuses a file's first range)
+		var ReadHead = async function(Response, Keep) {
+			var Head = new Uint8Array(Keep), Have = 0, Total = 0;
+			if (!Response.body) return { Head: Head.subarray(0, 0), Total: 0 };
+			var Reader = Response.body.getReader();
+			for (;;) {
+				var Part = await Reader.read();
+				if (Part.done) break;
+				if (Have < Keep) {
+					var Take = Math.min(Keep - Have, Part.value.byteLength);
+					Head.set(Part.value.subarray(0, Take), Have);
+					Have += Take;
+				}
+				Total += Part.value.byteLength;
+			}
+			return { Head: Head.slice(0, Have), Total: Total };
+		};
+		// An un-ranged answer's bytes [Begin, End) and the length of its whole (decoded) body, read as a stream like ReadHead
+		var ReadSpan = async function(Response, Begin, End) {
+			var Span = new Uint8Array(Math.max(0, End - Begin)), At = 0;
+			if (!Response.body) return { Span: Span.subarray(0, 0), Total: 0 };
+			var Reader = Response.body.getReader();
+			for (;;) {
+				var Part = await Reader.read();
+				if (Part.done) break;
+				var From = Math.max(Begin, At), To = Math.min(End, At + Part.value.byteLength);
+				if (To > From) Span.set(Part.value.subarray(From - At, To - At), From - Begin);
+				At += Part.value.byteLength;
+			}
+			return { Span: Span, Total: At };
+		};
+		// A file read whole from a host that refuses ranges is kept whole up to this size, else only the chunks asked for
+		var NoRangesKeepAll = 64 * 1024 * 1024;
 		// GenericPlatformIoDispatcher.cpp's FRange {Url, Offset, Size, FirstDest, NumDests} and FDest {Address, Size}, as doubles
 		var FetchRanges = function(Request) {
 			var Spec = new Float64Array(Memory.buffer, Request.Ranges, Request.NumRanges * 5).slice();
@@ -41,6 +85,14 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 					if (Response.status !== 206) {
 						if (Response.body) Response.body.cancel();
 						throw new Error("status " + Response.status);
+					}
+					// A host answering another range of the same length would feed IoStore the wrong bytes: a readable Content-Range
+					// must be the range asked for. An unreadable one (another origin without Access-Control-Expose-Headers) passes
+					var Answered = Response.headers.get("Content-Range");
+					if (Answered !== null && !RangeMatches(Answered, Url, Offset, Offset + Size - 1)) {
+						if (Response.body) Response.body.cancel();
+						console.error("LogIoDispatcher: Error: range read " + Url + " asked bytes " + Offset + "-" + (Offset + Size - 1) + ", the host answered " + Answered);
+						throw new Error("Content-Range " + Answered);
 					}
 					return Response.arrayBuffer();
 				}).then(function(Data) {
@@ -67,24 +119,75 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 		// the WasmFS fetch backend's proxy thread ran, keeps its changes 1-4 here)
 		var Files = {};   // URL -> {Size, Chunks, ChunkSize}, or the promise of it while its first fetch runs
 		var Fail = function(Status) { return { Status: Status }; };
-		// The total size of a 206's "bytes <Start>-<end>/<total>", NaN when it does not start at Start (no regex: EM_JS bodies
-		// are C string literals, where a backslash is an escape)
+		// The total size of a 206's "bytes <Start>-<end>/<total>", NaN when it does not start at Start or gives no total (the
+		// unit is case-insensitive and the positions may have leading zeroes, as in RangeMatches)
 		var ContentRange = function(Response, Start) {
-			var Value = Response.headers.get("Content-Range") || "";
-			var Prefix = "bytes " + Start + "-";
-			var Slash = Value.lastIndexOf("/");
-			return (Value.indexOf(Prefix) === 0 && Slash > Prefix.length) ? parseInt(Value.slice(Slash + 1), 10) : NaN;
+			var Parts = /^bytes +([0-9]+)-([0-9]+)[/]([0-9]+)$/i.exec((Response.headers.get("Content-Range") || "").trim());
+			return (Parts && Whole(Parts[1]) === Start) ? Whole(Parts[3]) : NaN;
 		};
 		// The first access: one ranged GET of the first two chunks; of an IoStore container only its first byte, for its size
 		var FirstFetch = async function(Url, ChunkSize) {
 			var SizeOnly = Url.split(/[?#]/)[0].toLowerCase().endsWith(".ucas");
-			var First = await fetch(Url, { headers: { "Range": "bytes=0-" + (SizeOnly ? 0 : ChunkSize * 2 - 1) } });
-			if (First.status === 416) return { Size: 0, Chunks: [new Uint8Array(0)], ChunkSize: 1 };
+			var Asked = "bytes=0-" + (SizeOnly ? 0 : ChunkSize * 2 - 1);
+			var First = await fetch(Url, { headers: { "Range": Asked } });
+			var Size = NaN, Data, Total, bNoRanges = false;
+			if (First.status === 416) {
+				// A range past the end gets the bytes up to it (RFC 9110); a host that refuses it instead still says the size
+				// ("bytes */<size>"): the file is empty only when that is 0, else its bytes are fetched again with a range inside
+				// it. A 416 without a readable size (or one the range fitted in) is fetched once more without the range
+				var Refused = First.headers.get("Content-Range");
+				// The size counts the representation's bytes, so it is the file's only without a content coding
+				var Coded = First.headers.get("Content-Encoding");
+				var bIdentity = Coded === null || Coded.trim().toLowerCase() === "identity";
+				if (bIdentity && Refused !== null && Refused.trim().toLowerCase().indexOf("bytes */") === 0) Size = Whole(Refused.trim().slice(8));
+				if (First.body) First.body.cancel();
+				if (Size === 0) return { Size: 0, Chunks: [new Uint8Array(0)], ChunkSize: 1 };
+				// bytes=0-0 lies inside any file that isn't empty, so a host refusing it refuses ranges: read the container whole
+				if (Size > 0 && SizeOnly) return { Size: Size, Chunks: [], ChunkSize: ChunkSize, NoRanges: true };
+				var Again = Size > 0 && Size < ChunkSize * 2 ? "bytes=0-" + (Size - 1) : "";
+				First = await fetch(Url, Again ? { headers: { "Range": Again } } : {});
+				if (Again && First.status === 200) {
+					// the host ignored the range inside the file: that is the whole file
+					Again = "";
+				} else if (Again && First.status !== 206) {
+					// the host refuses even a range inside the file: fetch the whole file
+					if (First.body) First.body.cancel();
+					console.warn("WasmFS fetch: " + Url + " refused bytes=0-" + (Size - 1) + " (status " + First.status + "); reading the whole file");
+					Again = "";
+					First = await fetch(Url, {});
+				}
+				// the ranged refetch must be a 206, the whole-file one a 200 (not a cached partial answer)
+				if (Again ? First.status !== 206 : First.status !== 200) {
+					if (First.body) First.body.cancel();
+					console.error("WasmFS fetch: " + Url + " asked " + Asked + ", got status 416 (Content-Range " + Refused + "), then status " + First.status + " for " + (Again || "the whole file"));
+					throw Fail(First.status === 404 ? 404 : 0);
+				}
+				// The whole-file answer is read as a stream: its first two chunks kept (none for an IoStore container, which only
+				// needs its size), the rest counted, so its size is the decoded body's whatever its encoding
+				if (!Again) {
+					// An IoStore container needs only its size: a same-origin answer (every header readable) without a
+					// Content-Encoding says it in Content-Length, so its body is not downloaded
+					var Length = Whole(First.headers.get("Content-Length") || "");
+					if (SizeOnly && First.type === "basic" && First.headers.get("Content-Encoding") === null && !isNaN(Length)) {
+						if (First.body) First.body.cancel();
+						return { Size: Length, Chunks: Length === 0 ? [new Uint8Array(0)] : [], ChunkSize: Length === 0 ? 1 : ChunkSize, NoRanges: true };
+					}
+					var Counted = await ReadHead(First, SizeOnly ? 0 : ChunkSize * 2);
+					if (SizeOnly) return { Size: Counted.Total, Chunks: Counted.Total === 0 ? [new Uint8Array(0)] : [], ChunkSize: Counted.Total === 0 ? 1 : ChunkSize, NoRanges: true };
+					Data = Counted.Head;
+					Total = Counted.Total;
+					// The host refused the file's first range, so later reads of it ask for the whole file (FetchChunks)
+					bNoRanges = true;
+				}
+			}
 			if (!First.ok) throw Fail(First.status);
-			var Data = new Uint8Array(await First.arrayBuffer());
-			var Total = First.status === 206 ? ContentRange(First, 0) : Data.byteLength;
-			if (isNaN(Total)) {
-				console.error("WasmFS fetch: " + Url + " asked bytes 0-" + (ChunkSize * 2 - 1) + ", got " + First.headers.get("Content-Range"));
+			if (Data === undefined) {
+				Data = new Uint8Array(await First.arrayBuffer());
+				Total = First.status === 206 ? ContentRange(First, 0) : Data.byteLength;
+			}
+			// after a 416 that gave the size, the answer must be that file: its total, and no more bytes than it
+			if (isNaN(Total) || (Size > 0 && (Total !== Size || Data.byteLength > Size))) {
+				console.error("WasmFS fetch: " + Url + " asked bytes 0-" + (ChunkSize * 2 - 1) + ", got " + First.headers.get("Content-Range") + (Size > 0 ? " after a 416 giving size " + Size : ""));
 				throw Fail(0);
 			}
 			if (Total <= Data.byteLength) return { Size: Data.byteLength, Chunks: [Data], ChunkSize: Math.max(1, Data.byteLength) };
@@ -97,7 +200,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			}
 			var Chunks = [Data.slice(0, ChunkSize)];
 			if (Data.byteLength >= Expected) Chunks.push(Data.slice(ChunkSize, Expected));
-			return { Size: Total, Chunks: Chunks, ChunkSize: ChunkSize };
+			return { Size: Total, Chunks: Chunks, ChunkSize: ChunkSize, NoRanges: bNoRanges };
 		};
 		var FileInfo = function(Url, ChunkSize) {
 			if (!Files[Url]) {
@@ -116,6 +219,40 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			for (var Chunk = FirstChunk; Chunk <= LastChunk && !Missing; ++Chunk) Missing = !Info.Chunks[Chunk];
 			if (!Missing) return;
 			var Start = FirstChunk * ChunkSize, End = Math.min((LastChunk + 1) * ChunkSize, Info.Size);
+			if (Info.NoRanges) {
+				// A host that refuses ranges sends the whole file each time, read as a stream. A small file is kept whole, so it is
+				// fetched once (one fetch shared by the reads that wait for it); a large one (an IoStore container) keeps only the
+				// chunks asked for, so the whole file never sits in memory
+				var bKeepAll = Info.Size <= NoRangesKeepAll;
+				if (bKeepAll && Info.WholeFetch) {
+					await Info.WholeFetch;
+					return FetchChunks(Url, Info, Offset, Length);
+				}
+				var Work = (async function() {
+					var Whole200 = await fetch(Url);
+					if (Whole200.status !== 200) {
+						if (Whole200.body) Whole200.body.cancel();
+						console.error("WasmFS fetch: " + Url + " (a host that refuses ranges) got status " + Whole200.status + " for the whole file");
+						throw Fail(Whole200.status === 404 ? 404 : 0);
+					}
+					var Keep = bKeepAll ? [0, Info.Size] : [Start, End];
+					var Got = await ReadSpan(Whole200, Keep[0], Keep[1]);
+					if (Got.Total !== Info.Size) {
+						console.error("WasmFS fetch: " + Url + " whole file is " + Got.Total + " bytes, expected " + Info.Size);
+						throw Fail(0);
+					}
+					for (var Each = Math.floor(Keep[0] / ChunkSize); Each * ChunkSize < Keep[1]; ++Each) {
+						if (!Info.Chunks[Each]) Info.Chunks[Each] = Got.Span.slice(Each * ChunkSize - Keep[0], Math.min((Each + 1) * ChunkSize, Info.Size) - Keep[0]);
+					}
+				})();
+				if (bKeepAll) {
+					Info.WholeFetch = Work;
+					try { await Work; } finally { Info.WholeFetch = null; }
+				} else {
+					await Work;
+				}
+				return;
+			}
 			var Response = await fetch(Url, { headers: { "Range": "bytes=" + Start + "-" + (End - 1) } });
 			if (!Response.ok) throw Fail(Response.status);
 			var Bytes = new Uint8Array(await Response.arrayBuffer());
