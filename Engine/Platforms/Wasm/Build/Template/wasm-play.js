@@ -313,7 +313,8 @@ function redactLine(t) {
   const s = String(t);
   if (/Command ?Line\s*:|UE_RUN CONFIG|staged_cmdline/i.test(s)) return '[command line removed]';
   return s
-    .replace(/\?[^\s"'<>]*=[^\s"'<>]*/g, '?[query removed]')
+    // a query (a '?' run with an '=' in it): each '?' run is read once, so a long run without '=' takes linear time
+    .replace(/\?[^\s"'<>]*/g, (m) => (m.indexOf('=') > 0 ? '?[query removed]' : m))
     .replace(/(-?\b(?:auth\w*|token|password|passwd|secret|key|code|ticket|session\w*|epicapp\w*|exchangecode)\s*[=:]\s*)("[^"]*"|\S+)/gi, '$1[removed]')
     .replace(/[A-Za-z0-9+/_\-]{32,}={0,2}/g, '[token removed]');
 }
