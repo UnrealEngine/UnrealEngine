@@ -420,6 +420,51 @@ namespace ViewModelTest
 		Result.Report(TEXT("A reversed box is normalised, not dropped"),
 			IsBoxVisible(50, 50, 10, 10, VL, VT, VR, VB));
 
+		// Edges are culled as segments: a long diagonal between two off-screen nodes has a box that
+		// covers the view while the line misses it, and at build scale that was most of the edges.
+		Result.Report(TEXT("A diagonal whose box covers the view but whose line misses it is culled"),
+			IsBoxVisible(-50, 300, 300, -50, VL, VT, VR, VB)
+			&& !IsSegmentVisible(-50, 300, 300, -50, VL, VT, VR, VB)
+			&& !IsSegmentVisible(300, -50, -50, 300, VL, VT, VR, VB));
+
+		Result.Report(TEXT("Expand pulls in a segment that only the grown view reaches"),
+			IsSegmentVisible(-50, 300, 300, -50, VL, VT, VR, VB, 40.0f));
+
+		Result.Report(TEXT("A segment crossing the view with both ends outside is visible"),
+			IsSegmentVisible(-50, 50, 150, 50, VL, VT, VR, VB)
+			&& IsSegmentVisible(150, 50, -50, 50, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A segment inside the view is visible"),
+			IsSegmentVisible(10, 10, 20, 30, VL, VT, VR, VB));
+
+		Result.Report(TEXT("A segment touching only a corner of the view counts as visible"),
+			IsSegmentVisible(100, 100, 200, 0, VL, VT, VR, VB));
+
+		Result.Report(TEXT("An axis-parallel segment is culled only when it runs outside the view"),
+			!IsSegmentVisible(150, -50, 150, 150, VL, VT, VR, VB)
+			&& IsSegmentVisible(50, -50, 50, 150, VL, VT, VR, VB)
+			&& !IsSegmentVisible(-50, 150, 150, 150, VL, VT, VR, VB));
+
+		Result.Report(TEXT("An empty view shows no segment"),
+			!IsSegmentVisible(10, 10, 20, 20, 0, 0, 0, 0, 1000.0f));
+
+		// At the zoom cap a long container edge bows the furthest and is drawn the widest. Its chord
+		// is placed just far enough below the view that the stroke's inner edge still touches it.
+		// Stroke reach follows Slate's spline batcher: (thickness / 2 + a 1 px filter) / layout scale.
+		{
+			constexpr float Zoom = 3.0f;
+			const float Bow = SplineBowReach * SplineBowCapPixels * Zoom;
+			for (const float LayoutScale : { 1.0f, 0.5f })
+			{
+				const float StrokeReach = (MaxContainerEdgeThickness * Zoom * 0.5f + 1.0f) / LayoutScale;
+				const float ChordY = VB + Bow + StrokeReach - 0.5f;
+				const float Margin = SplineCullMargin(Zoom, LayoutScale);
+				Result.Report(FString::Printf(TEXT("A curved edge whose stroke reaches the view at the zoom cap is kept, layout scale %.1f"), LayoutScale),
+					IsSegmentVisible(-5000, ChordY, 5000, ChordY, VL, VT, VR, VB, Margin),
+					FString::Printf(TEXT("chord %.1f below the view, margin %.1f"), ChordY - VB, Margin));
+			}
+		}
+
 		// An unmeasured or collapsed panel must not be treated as showing everything.
 		Result.Report(TEXT("An empty view shows nothing"),
 			!IsBoxVisible(10, 10, 50, 50, 0, 0, 0, 0));

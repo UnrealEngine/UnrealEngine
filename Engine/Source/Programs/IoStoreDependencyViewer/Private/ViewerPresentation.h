@@ -68,14 +68,17 @@ namespace IoStoreViewer
 	/**
 	 * How far outside the visible rect a curved edge can still show, at this zoom.
 	 *
-	 * An edge is culled by the bounding box of its endpoints, but the spline bows away from that
-	 * chord, so the margin has to cover the bulge or a long curve is dropped with its middle on
-	 * screen. The bow is capped at SplineBowCapPixels * zoom and a cubic reaches
-	 * SplineBowReach of its control offset, hence the product.
+	 * An edge is culled as the straight segment between its endpoints, but the spline bows away
+	 * from that chord, so the margin has to cover the bulge or a long curve is dropped with its
+	 * middle on screen. The bow is capped at SplineBowCapPixels * zoom and a cubic reaches
+	 * SplineBowReach of its control offset, hence the product. The cull tests the centreline, so
+	 * half the widest stroke and Slate's antialiasing filter are added on top. Slate sizes strokes
+	 * in screen pixels, so that part is divided by the layout scale.
 	 *
+	 * @param LayoutScale the paint geometry's accumulated layout scale.
 	 * @return at least MinCullMarginPixels, so a small zoom still tolerates labels and arrowheads.
 	 */
-	float SplineCullMargin(float ZoomLevel);
+	float SplineCullMargin(float ZoomLevel, float LayoutScale = 1.0f);
 
 	inline constexpr float MinCullMarginPixels = 256.0f;
 	inline constexpr float SplineBowCapPixels = 260.0f;
@@ -86,6 +89,9 @@ namespace IoStoreViewer
 	// Derived, not chosen: a cubic's midpoint lands 3/4 of the control pull off the chord, so the
 	// reach and DrawConnection's handles cannot drift apart.
 	inline constexpr float SplineBowReach = 0.75f * SplineControlPull;
+
+	/** Screen pixels Slate's line batcher adds to each side of a stroke to antialias it (FilterRadius in ElementBatcher.cpp). */
+	inline constexpr float StrokeFilterPixels = 1.0f;
 
 	/**
 	 * Whether an axis-aligned box overlaps the visible rectangle, so a caller can skip work for
@@ -104,6 +110,21 @@ namespace IoStoreViewer
 	 */
 	bool IsBoxVisible(
 		float BoxLeft, float BoxTop, float BoxRight, float BoxBottom,
+		float ViewLeft, float ViewTop, float ViewRight, float ViewBottom,
+		float Expand = 0.0f);
+
+	/**
+	 * Whether a line segment passes through the visible rectangle grown by Expand.
+	 *
+	 * Exact, unlike testing the segment's bounding box: at build scale most edges join two
+	 * off-screen nodes, and a long diagonal's box covers the view while the line misses it, which
+	 * kept hundreds of thousands of invisible edges per frame.
+	 *
+	 * Same conventions as IsBoxVisible: touching counts as visible, endpoints may be in either
+	 * order, and an empty or inverted visible rect hides everything.
+	 */
+	bool IsSegmentVisible(
+		float StartX, float StartY, float EndX, float EndY,
 		float ViewLeft, float ViewTop, float ViewRight, float ViewBottom,
 		float Expand = 0.0f);
 

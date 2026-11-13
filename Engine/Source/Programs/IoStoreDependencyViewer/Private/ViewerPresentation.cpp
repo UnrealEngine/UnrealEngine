@@ -54,9 +54,11 @@ namespace IoStoreViewer
 			MaxContainerEdgeThickness);
 	}
 
-	float SplineCullMargin(float ZoomLevel)
+	float SplineCullMargin(float ZoomLevel, float LayoutScale)
 	{
-		return FMath::Max(MinCullMarginPixels, SplineBowReach * SplineBowCapPixels * ZoomLevel);
+		const float StrokeReach = (MaxContainerEdgeThickness * ZoomLevel * 0.5f + StrokeFilterPixels)
+			/ FMath::Max(LayoutScale, KINDA_SMALL_NUMBER);
+		return FMath::Max(MinCullMarginPixels, SplineBowReach * SplineBowCapPixels * ZoomLevel + StrokeReach);
 	}
 
 	bool IsBoxVisible(
@@ -81,6 +83,53 @@ namespace IoStoreViewer
 			&& Left <= ViewRight + Expand
 			&& Bottom >= ViewTop - Expand
 			&& Top <= ViewBottom + Expand;
+	}
+
+	bool IsSegmentVisible(
+		float StartX, float StartY, float EndX, float EndY,
+		float ViewLeft, float ViewTop, float ViewRight, float ViewBottom,
+		float Expand)
+	{
+		if (!IsBoxVisible(StartX, StartY, EndX, EndY, ViewLeft, ViewTop, ViewRight, ViewBottom, Expand))
+		{
+			return false;
+		}
+
+		// Liang-Barsky: clip the segment's parameter range against each side of the grown rect.
+		const float DeltaX = EndX - StartX;
+		const float DeltaY = EndY - StartY;
+		const float Direction[4] = { -DeltaX, DeltaX, -DeltaY, DeltaY };
+		const float Distance[4] = {
+			StartX - (ViewLeft - Expand), (ViewRight + Expand) - StartX,
+			StartY - (ViewTop - Expand), (ViewBottom + Expand) - StartY };
+
+		float Enter = 0.0f;
+		float Exit = 1.0f;
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			if (Direction[Side] == 0.0f)
+			{
+				if (Distance[Side] < 0.0f)
+				{
+					return false;
+				}
+				continue;
+			}
+			const float Crossing = Distance[Side] / Direction[Side];
+			if (Direction[Side] < 0.0f)
+			{
+				Enter = FMath::Max(Enter, Crossing);
+			}
+			else
+			{
+				Exit = FMath::Min(Exit, Crossing);
+			}
+			if (Enter > Exit)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	FLinearColor GetContainerVariantColor(const TSharedPtr<FIoStoreAssetInfo>& AssetInfo)

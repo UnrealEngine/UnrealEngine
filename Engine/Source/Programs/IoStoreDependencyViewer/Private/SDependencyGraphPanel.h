@@ -286,11 +286,8 @@ private:
 	 * exhausted memory on a whole-build graph.
 	 * IoStoreViewer::IsBoxVisible holds the arithmetic, and the tests.
 	 */
-	bool IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect) const;
-
-	/** Cull margin for the current zoom, large enough to cover how far a spline bows off its chord. */
-	float SegmentCullMargin() const;
-	bool IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect) const;
+	bool IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect, float Margin) const;
+	bool IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect, float Margin) const;
 
 	/**
 	 * Narrower than this on screen and a node draws as a plain box: no outline, no label lines.

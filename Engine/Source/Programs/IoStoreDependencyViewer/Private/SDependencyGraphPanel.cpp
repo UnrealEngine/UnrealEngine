@@ -1218,6 +1218,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// two silently passes everything.
 	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
 	const FSlateRect VisibleRect(0.0f, 0.0f, LocalSize.X, LocalSize.Y);
+	const float CullMargin = IoStoreViewer::SplineCullMargin(ZoomLevel, AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
 
 	// Draw background
 	FSlateDrawElement::MakeBox(
@@ -1264,7 +1265,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 
 			// An edge is culled by its own bounding box rather than by its endpoints, so a line
 			// crossing the view with both ends outside it is still drawn.
-			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect))
+			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect, CullMargin))
 			{
 				continue;
 			}
@@ -1364,7 +1365,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 			FVector2D EndPos = GetNodeScreenPosition(DepNode);
 			EndPos += DepNode->Size * ZoomLevel * 0.5f;
 
-			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect))
+			if (!IsSegmentVisible(StartPos, EndPos, VisibleRect, CullMargin))
 			{
 				continue;
 			}
@@ -1429,7 +1430,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	// Draw nodes
 	for (const TSharedPtr<FGraphNode>& Node : AllNodes)
 	{
-		if (!IsNodeVisible(Node, VisibleRect))
+		if (!IsNodeVisible(Node, VisibleRect, CullMargin))
 		{
 			continue;
 		}
@@ -1442,14 +1443,7 @@ int32 SDependencyGraphPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	return LayerId;
 }
 
-float SDependencyGraphPanel::SegmentCullMargin() const
-{
-	// The arithmetic and the constants live in IoStoreViewer, where they are tested. DrawConnection
-	// below shapes its cubic from the same SplineControlPull the margin is derived from.
-	return IoStoreViewer::SplineCullMargin(ZoomLevel);
-}
-
-bool SDependencyGraphPanel::IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect) const
+bool SDependencyGraphPanel::IsNodeVisible(const TSharedPtr<FGraphNode>& Node, const FSlateRect& CullingRect, float Margin) const
 {
 	if (!Node.IsValid())
 	{
@@ -1464,18 +1458,17 @@ bool SDependencyGraphPanel::IsNodeVisible(const TSharedPtr<FGraphNode>& Node, co
 	return IoStoreViewer::IsBoxVisible(
 		TopLeft.X, TopLeft.Y, BottomRight.X, BottomRight.Y,
 		CullingRect.Left, CullingRect.Top, CullingRect.Right, CullingRect.Bottom,
-		SegmentCullMargin());
+		Margin);
 }
 
-bool SDependencyGraphPanel::IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect) const
+bool SDependencyGraphPanel::IsSegmentVisible(const FVector2D& Start, const FVector2D& End, const FSlateRect& CullingRect, float Margin) const
 {
-	// The bounding box of the two endpoints: conservative for a diagonal line (it can keep a line
-	// whose box overlaps the view while the line itself misses it), which is the safe direction.
-	// The margin covers the spline's bow away from that chord -- see SegmentCullMargin.
-	return IoStoreViewer::IsBoxVisible(
+	// Margin covers the spline's bow and stroke off its chord; see IoStoreViewer::SplineCullMargin.
+	// DrawConnection shapes its cubic from the same SplineControlPull the margin is derived from.
+	return IoStoreViewer::IsSegmentVisible(
 		Start.X, Start.Y, End.X, End.Y,
 		CullingRect.Left, CullingRect.Top, CullingRect.Right, CullingRect.Bottom,
-		SegmentCullMargin());
+		Margin);
 }
 
 void SDependencyGraphPanel::DrawNode(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
