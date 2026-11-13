@@ -68,7 +68,16 @@ namespace ResolverPrivate
 
 	TStrongObjectPtr<UObject> MakeDefaultOwner(const UObject& Owner)
 	{
-		return TStrongObjectPtr<UObject>(NewObject<UObject>(GetTransientPackage(), Owner.GetClass(), NAME_None, RF_Transient));
+		// Rooted rather than held by a static strong pointer, which would be released after the object system shuts down.
+		static TMap<TWeakObjectPtr<UClass>, TWeakObjectPtr<UObject>> WeakDefaultOwners;
+		TWeakObjectPtr<UObject>& WeakDefaultOwner = WeakDefaultOwners.FindOrAdd(Owner.GetClass());
+		if (!WeakDefaultOwner.IsValid())
+		{
+			UObject* NewDefaultOwner = NewObject<UObject>(GetTransientPackage(), Owner.GetClass(), NAME_None, RF_Transient);
+			NewDefaultOwner->AddToRoot();
+			WeakDefaultOwner = NewDefaultOwner;
+		}
+		return TStrongObjectPtr<UObject>(WeakDefaultOwner.Get());
 	}
 
 	const FVersionedNiagaraEmitterData* GetOwnerEmitterData(const UObject& Owner)
@@ -336,9 +345,12 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 	const FNiagaraParameterBindingContext& Context = Resolved.GetContext();
 	UNiagaraSystem* System = ResolveBindingSystem(Owner);
 	const UNiagaraEmitterBase* Emitter = Resolved.GetEmitter().Emitter;
+	FNiagaraParameterBindingConstraints Constraints;
+	Binding.GatherConstraints(Context, Constraints);
+	const bool bUserParametersOnly = !EnumHasAnyFlags(Constraints.Usage, ~ENiagaraParameterBindingUsage::User);
 
 	TArray<FNiagaraParameterMapHistory, TInlineAllocator<2>> Histories;
-	if (System != nullptr && System->GetSystemUpdateScript() != nullptr)
+	if (!bUserParametersOnly && System != nullptr && System->GetSystemUpdateScript() != nullptr)
 	{
 		if (const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(System->GetSystemUpdateScript()->GetLatestSource()))
 		{
@@ -346,12 +358,10 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 			AppendGraphParameterMaps(Source->NodeGraph, Histories, EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid());
 		}
 	}
-	if (const FVersionedNiagaraEmitterData* EmitterData = GetOwnerEmitterData(Owner))
+	const FVersionedNiagaraEmitterData* EmitterData = bUserParametersOnly ? nullptr : GetOwnerEmitterData(Owner);
+	if (const UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr)
 	{
-		if (const UNiagaraScriptSource* Source = Cast<UNiagaraScriptSource>(EmitterData->GraphSource))
-		{
-			AppendGraphParameterMaps(Source->NodeGraph, Histories);
-		}
+		AppendGraphParameterMaps(Source->NodeGraph, Histories);
 	}
 
 	const FString EmitterName = Emitter != nullptr ? FString(Emitter->GetUniqueEmitterName()) : FString();
@@ -390,8 +400,6 @@ TArray<FNiagaraVariableBase> GatherParameterBindingCandidates(UObject& Owner, co
 		}
 	}
 
-	FNiagaraParameterBindingConstraints Constraints;
-	Binding.GatherConstraints(Context, Constraints);
 	if (System != nullptr && !Constraints.bRequiresGraphReference)
 	{
 		for (const FNiagaraVariableBase& Variable : System->GetExposedParameters().ReadParameterVariables())

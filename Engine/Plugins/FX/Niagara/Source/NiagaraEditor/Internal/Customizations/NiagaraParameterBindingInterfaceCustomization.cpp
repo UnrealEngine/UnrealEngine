@@ -322,24 +322,24 @@ FText FNiagaraParameterBindingInterfaceCustomization::GetTooltipText() const
 	return FText::Join(LOCTEXT("NewLine", "\n"), Lines);
 }
 
-void FNiagaraParameterBindingInterfaceCustomization::CommitEdit(const FText& TransactionText, TFunctionRef<bool(UObject& Owner, FNiagaraParameterBindingInterface& Binding)> Edit)
+void FNiagaraParameterBindingInterfaceCustomization::CommitEdit(const FText& TransactionText, bool bWillChange, TFunctionRef<bool(UObject& Owner, FNiagaraParameterBindingInterface& Binding)> Edit)
 {
-	UObject* Owner = WeakOwner.Get();
-	FNiagaraParameterBindingInterface* Binding = GetBinding();
-	if (Owner == nullptr || Binding == nullptr)
+	if (!bWillChange || WeakOwner.Get() == nullptr || GetBinding() == nullptr)
 	{
+		UpdateConstantEditor();
 		return;
 	}
 
 	FScopedTransaction Transaction(TransactionText);
-	if (!Edit(*Owner, *Binding))
-	{
-		Transaction.Cancel();
-		UpdateConstantEditor();
-		return;
-	}
+	PropertyHandle->NotifyPreChange();
+	UObject* Owner = WeakOwner.Get();
+	FNiagaraParameterBindingInterface* Binding = GetBinding();
+	const bool bChanged = Owner != nullptr && Binding != nullptr && Edit(*Owner, *Binding);
 	PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-	PropertyHandle->NotifyFinishedChangingProperties();
+	if (bChanged)
+	{
+		PropertyHandle->NotifyFinishedChangingProperties();
+	}
 	UpdateConstantEditor();
 }
 
@@ -351,7 +351,10 @@ void FNiagaraParameterBindingInterfaceCustomization::OnConstantValueChanged()
 	}
 
 	ConstantValueParameterEditor->UpdateStructFromInternalValue(FStructView(ConstantValueData));
-	CommitEdit(LOCTEXT("SetConstant", "Change Parameter Value"), [this](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
+	const FNiagaraParameterBindingInterface* CurrentBinding = GetBinding();
+	const FConstStructView CurrentValue = CurrentBinding != nullptr ? CurrentBinding->GetConstantValue() : FConstStructView();
+	const bool bWillChange = !CurrentValue.IsValid() || CurrentValue.GetScriptStruct() != ConstantValueData.GetScriptStruct() || !CurrentValue.GetScriptStruct()->CompareScriptStruct(CurrentValue.GetMemory(), ConstantValueData.GetMemory(), PPF_None);
+	CommitEdit(LOCTEXT("SetConstant", "Change Parameter Value"), bWillChange, [this](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
 	{
 		return UE::Niagara::AssetOperations::SetParameterBindingConstant(Owner, Binding, FConstStructView(ConstantValueData), false);
 	});
@@ -474,7 +477,10 @@ void FNiagaraParameterBindingInterfaceCustomization::OnActionSelected(const TArr
 
 		FSlateApplication::Get().DismissAllMenus();
 		const FNiagaraVariableBase Candidate = static_cast<const FBindingAction*>(EdAction.Get())->Candidate;
-		CommitEdit(LOCTEXT("ChangeParameterBinding", "Change Parameter Binding"), [&Candidate](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
+		const FNiagaraParameterBindingInterface* CurrentBinding = GetBinding();
+		const FNiagaraVariableBase Current = CurrentBinding != nullptr ? CurrentBinding->GetAliasedParameter() : FNiagaraVariableBase();
+		const bool bWillChange = Current.GetName() != Candidate.GetName() || (CurrentBinding != nullptr && CurrentBinding->SupportsImplicitBindingSource());
+		CommitEdit(LOCTEXT("ChangeParameterBinding", "Change Parameter Binding"), bWillChange, [&Candidate](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
 		{
 			return Candidate.GetName().IsNone()
 				? UE::Niagara::AssetOperations::ClearParameterBinding(Owner, Binding, false)
@@ -502,7 +508,7 @@ EVisibility FNiagaraParameterBindingInterfaceCustomization::GetResetToDefaultVis
 
 FReply FNiagaraParameterBindingInterfaceCustomization::OnResetToDefaultClicked()
 {
-	CommitEdit(LOCTEXT("ResetBinding", "Reset Parameter Binding"), [](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
+	CommitEdit(LOCTEXT("ResetBinding", "Reset Parameter Binding"), GetResetToDefaultVisibility() == EVisibility::Visible, [](UObject& Owner, FNiagaraParameterBindingInterface& Binding)
 	{
 		return UE::Niagara::AssetOperations::ResetParameterBinding(Owner, Binding, false);
 	});

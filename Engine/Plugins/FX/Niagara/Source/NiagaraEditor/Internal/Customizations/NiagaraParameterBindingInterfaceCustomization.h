@@ -42,7 +42,7 @@ private:
 	void OnConstantValueChanged();
 	void UpdateConstantEditor() const;
 	void OnBindingValueChanged();
-	void CommitEdit(const FText& TransactionText, TFunctionRef<bool(UObject& Owner, FNiagaraParameterBindingInterface& Binding)> Edit);
+	void CommitEdit(const FText& TransactionText, bool bWillChange, TFunctionRef<bool(UObject& Owner, FNiagaraParameterBindingInterface& Binding)> Edit);
 
 	TSharedRef<SWidget> OnGetMenuContent();
 	void CollectAllActions(FGraphActionListBuilderBase& OutAllActions);

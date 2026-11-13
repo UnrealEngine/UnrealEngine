@@ -505,6 +505,15 @@ void FNiagaraParameterBindingInterfaceSpec::Define()
 			TestEqual("Undo restores the value", Stage->NumIterations.GetConstantValue().Get<FNiagaraInt32>().Value, Original.Value);
 		});
 
+		It("resolves an owner default once per class, not once per binding", [this]()
+		{
+			UE::Niagara::ParameterBindings::FResolvedParameterBinding First(*Stage, Stage->EnabledBinding);
+			UE::Niagara::ParameterBindings::FResolvedParameterBinding Second(*Stage, Stage->EnabledBinding);
+			const FNiagaraParameterBindingInterface* FirstDefault = First.FindDefault();
+			TestNotNull("The default resolves", FirstDefault);
+			TestTrue("The same default owner is reused", FirstDefault == Second.FindDefault());
+		});
+
 		It("refuses a constant value for a binding without one", [this]()
 		{
 			FNiagaraBool Value;
@@ -1356,6 +1365,25 @@ BEGIN_DEFINE_SPEC(FNiagaraParameterBindingPanelSpec, "Niagara.Editor.ParameterBi
 	const FNiagaraVariableBase Count{ FNiagaraTypeDefinition::GetIntDef(), FName("Emitter.TestCount") };
 	const FNiagaraVariableBase Color{ FNiagaraTypeDefinition::GetColorDef(), FName("Particles.TestColor") };
 
+	bool Bind(const TCHAR* What, UObject& Owner, FNiagaraParameterBindingInterface& Binding, const FNiagaraVariableBase& Parameter)
+	{
+		if (UE::Niagara::AssetOperations::SetParameterBinding(Owner, Binding, Parameter))
+		{
+			return true;
+		}
+		const UE::Niagara::ParameterBindings::FResolvedParameterBinding Resolved(Owner, Binding);
+		const UNiagaraRendererProperties* Renderer = Cast<UNiagaraRendererProperties>(&Owner);
+		const UNiagaraSimulationStageBase* OwnerStage = Cast<UNiagaraSimulationStageBase>(&Owner);
+		const bool bHasEmitterData = Renderer != nullptr ? Renderer->GetEmitterData() != nullptr : OwnerStage != nullptr && OwnerStage->GetEmitterData() != nullptr;
+		TArray<FString> CandidateNames;
+		for (const FNiagaraVariableBase& Candidate : UE::Niagara::ParameterBindings::GatherParameterBindingCandidates(Owner, Binding))
+		{
+			CandidateNames.Add(FString::Printf(TEXT("%s (%s)"), *Candidate.GetName().ToString(), *Candidate.GetType().GetName()));
+		}
+		AddError(FString::Printf(TEXT("%s: %s (%s) was refused. Resolved %d, editable %d, emitter data %d, candidates [%s]"), What, *Parameter.GetName().ToString(), *Parameter.GetType().GetName(), Resolved.IsValid() ? 1 : 0, Resolved.IsValid() && Resolved.IsEditable() ? 1 : 0, bHasEmitterData ? 1 : 0, *FString::Join(CandidateNames, TEXT(", "))));
+		return false;
+	}
+
 	TOptional<FNiagaraParameterPanelItem> FindItem(const FNiagaraVariableBase& Parameter) const
 	{
 		for (const FNiagaraParameterPanelItem& Item : Panel->GetViewedParameterItems())
@@ -1450,9 +1478,9 @@ void FNiagaraParameterBindingPanelSpec::Define()
 			return;
 		}
 		MeshRenderer->Meshes.SetNum(1);
-		TestTrue("The LOD binds", UE::Niagara::AssetOperations::SetParameterBinding(*MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD));
-		TestTrue("The colour binds", UE::Niagara::AssetOperations::SetParameterBinding(*SpriteRenderer, SpriteRenderer->ColorBinding, Color));
-		TestTrue("The iteration count binds", UE::Niagara::AssetOperations::SetParameterBinding(*Stage, Stage->NumIterations, Count));
+		Bind(TEXT("The LOD binds"), *MeshRenderer, MeshRenderer->Meshes[0].LODLevelBinding, LOD);
+		Bind(TEXT("The colour binds"), *SpriteRenderer, SpriteRenderer->ColorBinding, Color);
+		Bind(TEXT("The iteration count binds"), *Stage, Stage->NumIterations, Count);
 
 		FNiagaraSystemViewModelOptions Options;
 		Options.bCanAutoCompile = false;
