@@ -175,78 +175,15 @@ namespace UE::Subsonic::Core
 	}
 
 #if WITH_EDITOR
-	void FSubsonicEvent::BindParameter(const FSubsonicParameterStore& InSourceParameters, FName ParamName)
+	void FSubsonicEvent::BindParameters(const FSubsonicEventCollectionDefinition& Definition)
 	{
-		const FInstancedPropertyBag* EffectiveBag = nullptr;
-
-		// Search event-level parameters first, then fall back to collection-level.
-		const FPropertyBagPropertyDesc* PropertyDesc = Parameters.FindPropertyDescByName(ParamName);
-		if (PropertyDesc)
-		{
-			EffectiveBag = &Parameters.GetConstParameters();
-		}
-		else
-		{
-			// Fall back to collection-level source parameters.
-			PropertyDesc = InSourceParameters.FindPropertyDescByName(ParamName);
-			if (PropertyDesc)
-			{
-				EffectiveBag = &InSourceParameters.GetConstParameters();
-			}
-		}
-
-		if (!PropertyDesc || !PropertyDesc->CachedProperty)
-		{
-			return;
-		}
-
-		check(EffectiveBag);
-		const FConstStructView BagView = EffectiveBag->GetValue();
-		const void* SrcPtr = PropertyDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-		if (!ensure(SrcPtr))
-		{
-			return;
-		}
-
-		// Walk the explicit Bindings map for this parameter and resolve each bound action
-		// property path. BoundPropName is an action-relative, dot- and bracket-qualified path
-		// (e.g. "Context.Sound", "Modifiers[0].Sound") authored by the editor binding extension,
-		// so ResolvePropertyByPath is required to descend through nested structs, indexed array
-		// elements, and FInstancedPropertyBag transitions.
 		for (FSubsonicEventActionDefinition& ActionDefinition : ActionCollection)
 		{
 			const UScriptStruct* ActionStructType = ActionDefinition.Action.GetScriptStruct();
 			FSubsonicEventActionBase* ActionPtr = ActionDefinition.Action.GetMutablePtr();
-			if (!ActionPtr || !ActionStructType)
+			if (ActionPtr && ActionStructType)
 			{
-				continue;
-			}
-
-			const FSubsonicEventActionBoundProperties* BoundProps = ActionPtr->GetBindings().Find(ParamName);
-			if (!BoundProps)
-			{
-				continue;
-			}
-
-			for (const FName& BoundPropName : BoundProps->Properties)
-			{
-				BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(ActionPtr, ActionStructType, BoundPropName);
-				if (!Resolved.Property || !Resolved.ValueAddress)
-				{
-					continue;
-				}
-				if (Resolved.Property->HasMetaData("NoBinding"))
-				{
-					continue;
-				}
-				if (!BindingUtils::ArePropertiesBindingCompatible(PropertyDesc->CachedProperty, Resolved.Property))
-				{
-					continue;
-				}
-
-				// Editor binding propagation needs write access; FResolvedActionProperty's
-				// ValueAddress is const-typed so the intent is explicit at the write site.
-				Resolved.Property->CopyCompleteValue(const_cast<void*>(Resolved.ValueAddress), SrcPtr);
+				BindingUtils::SeedBindings(Definition, this, *ActionPtr, *ActionStructType);
 			}
 		}
 	}
@@ -453,60 +390,12 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicEventCollectionDefinition::BindAllParameters()
 	{
-		// Bind collection-level parameters.
-		Parameters.ForEachParameter([this](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
-		{
-			BindParameter(Desc.Name);
-		});
-
-		// Bind event-level parameters that have no collection-level counterpart.
+		// Each binding takes the value of the parameter it reads, the event's own, the collection's or an inherited
+		// ancestor's, in the order a cooked build reads them (see BindingUtils::FindBindingSource), outermost first.
+		// Editor-only: GetEffectiveAncestors() is empty in cooked builds (inherited content is folded in at PostLoad).
 		for (TPair<FName, FSubsonicEvent>& Pair : Events)
 		{
-			Pair.Value.GetParameters().ForEachParameter(
-				[this, &Pair](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
-				{
-					if (!Parameters.FindPropertyDescByName(Desc.Name))
-					{
-						Pair.Value.BindParameter(Parameters, Desc.Name);
-					}
-				});
-		}
-
-		// Bind inherited ancestor collection parameters, leftmost-first. A name already provided by the
-		// local collection store (seeded into Shadowed) is not re-bound; event-level parameters still take
-		// precedence because FSubsonicEvent::BindParameter checks the event store first. Editor-only:
-		// GetEffectiveAncestors() is empty in cooked builds (inherited content is folded in at PostLoad).
-		TSet<FName> Shadowed;
-		Parameters.ForEachParameter([&Shadowed](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
-		{
-			Shadowed.Add(Desc.Name);
-		});
-
-		for (const FSubsonicEventCollectionDefinition* Ancestor : GetEffectiveAncestors())
-		{
-			const FSubsonicParameterStore& AncestorStore = Ancestor->Parameters;
-			AncestorStore.ForEachParameter([this, &AncestorStore, &Shadowed](const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /* Access */)
-			{
-				bool bAlreadyShadowed = false;
-				Shadowed.Add(Desc.Name, &bAlreadyShadowed);
-				if (bAlreadyShadowed)
-				{
-					return;
-				}
-
-				for (TPair<FName, FSubsonicEvent>& Pair : Events)
-				{
-					Pair.Value.BindParameter(AncestorStore, Desc.Name);
-				}
-			});
-		}
-	}
-
-	void FSubsonicEventCollectionDefinition::BindParameter(FName ParamName)
-	{
-		for (TPair<FName, FSubsonicEvent>& Pair : Events)
-		{
-			Pair.Value.BindParameter(Parameters, ParamName);
+			Pair.Value.BindParameters(*this);
 		}
 	}
 
@@ -555,18 +444,30 @@ namespace UE::Subsonic::Core
 				if (Response == EStaleBindingResponse::Rebind)
 				{
 					// Update binding keys from old parameter name to the detected rename target.
-					// Falls back to removal for any parameter where no unique candidate is found.
+					// Falls back to removal for any parameter where no unique candidate is found. Every
+					// target is found before any binding moves, as the prompt found them: a rebinding marks
+					// its target bound, which would hide it from a later old name that shares it.
+					TMap<FName, FName> RenameTargets;
 					for (const TPair<FName, TArray<FStalePropertyHandle>>& Pair : StaleBindings)
 					{
-						const FName NewParamName = BindingUtils::FindRenameCandidate(*this, Pair.Key, Pair.Value);
+						RenameTargets.Add(Pair.Key, BindingUtils::FindRenameCandidate(*this, Pair.Key, Pair.Value));
+					}
+
+					for (const TPair<FName, TArray<FStalePropertyHandle>>& Pair : StaleBindings)
+					{
+						const FName NewParamName = RenameTargets.FindRef(Pair.Key);
 						for (const FStalePropertyHandle& Entry : Pair.Value)
 						{
 							if (FSubsonicEventActionDefinition* Action = FindMutableAction(Entry.Action))
 							{
 								if (FSubsonicEventActionBase* ActionBase = Action->GetMutableActionBase())
 								{
+									// A path that no longer resolves, such as an element since removed, binds nothing under
+									// any name, so its binding goes rather than move.
 									ActionBase->RemovePropertyBinding(Entry.Property);
-									if (!NewParamName.IsNone())
+									const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct();
+									const bool bResolves = ActionStruct && BindingUtils::ResolvePropertyByPath(ActionBase, ActionStruct, Entry.Property).Property;
+									if (!NewParamName.IsNone() && bResolves)
 									{
 										ActionBase->AddPropertyBinding(NewParamName, Entry.Property);
 									}

@@ -39,6 +39,7 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicActionHeader.h"
 #include "SubsonicBindingUtils.h"
+#include "SubsonicBuiltInParameters.h"
 #include "SubsonicCollectionUtilities.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
@@ -51,6 +52,7 @@
 #include "SubsonicNameTypes.h"
 #include "SubsonicPreviewScene.h"
 #include "SubsonicPropertyBindingExtension.h"
+#include "SubsonicSoundContainer.h"
 #include "SubsonicSubmixAnalyzerRack.h"
 #include "SubsonicValidation.h"
 #include "UObject/EnumProperty.h"
@@ -2145,6 +2147,7 @@ namespace UE::Subsonic::Editor
 					Context.bIsReadOnly = Entry.bIsInherited;
 					Context.Collection = EventCollection;
 					Context.OnMutated = FOnActionEventViewMutated::CreateSP(this, &FEventCollectionEditor::HandleActionEventViewMutated);
+					Context.OnConfirmBindingEdit = FOnConfirmBindingEdit::CreateSP(this, &FEventCollectionEditor::ConfirmBindingEdit);
 					Context.OnRequestRefresh = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::RequestActionEventViewRefresh);
 					Context.OnRequestSelectRow = FSimpleDelegate::CreateSP(this, &FEventCollectionEditor::SelectActionRowInList, ActionPtr.ToWeakPtr());
 					Context.OnGetAuditionDeviceId = FOnGetAuditionDeviceId::CreateSPLambda(this, [this]()
@@ -3020,6 +3023,7 @@ namespace UE::Subsonic::Editor
 		Context.bIsReadOnly = InheritedEventNames.Contains(ActionHandle.Event.EventName);
 		Context.Collection = GetEventCollection();
 		Context.OnMutated = FOnActionEventViewMutated::CreateSP(this, &FEventCollectionEditor::HandleActionEventViewMutated);
+		Context.OnConfirmBindingEdit = FOnConfirmBindingEdit::CreateSP(this, &FEventCollectionEditor::ConfirmBindingEdit);
 		return Context;
 	}
 
@@ -3520,24 +3524,8 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FSubsonicEventActionDefinition* ActionDef = Collection->GetDefinition().FindAction(ActionHandle);
-		if (!ActionDef)
-		{
-			return;
-		}
-
-		FName SourceName;
-		FGeneratorSourceParameterStore SourceParameters;
-		if (const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>())
-		{
-			SourceName = PlayAction->Name;
-
-			// The set the action plays its sound with: the base parameters for a selector's waves or a plain wave,
-			// the store otherwise.
-			const USoundWave* Sound = PlayAction->Context.GetSound();
-			const bool bPlaysBaseParameters = PlayAction->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() || (Sound && Sound->GetClass() == USoundWave::StaticClass());
-			SourceParameters = bPlaysBaseParameters ? PlayAction->Parameters.MakeParameterStore() : PlayAction->Context.SourceParameters;
-		}
-		else
+		const FSubsonicEventAction_GeneratorSourcePlay* PlayAction = ActionDef ? ActionDef->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>() : nullptr;
+		if (!PlayAction)
 		{
 			return;
 		}
@@ -3549,7 +3537,46 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		DataStore->SetParameters(ScopeKey, SourceName, MoveTemp(SourceParameters));
+		// The set the action plays its sound with: the built-in values for a selector's waves or a plain wave, the store
+		// otherwise. A sound's own values, its window, fades and release or a MetaSound's inputs, reach it only while the
+		// source still plays the sound they are set for. A selector's waves each play their own, which a push would write
+		// over, as their stop and decay are live, and a sound that started under another setup, such as a selector's wave
+		// before a switch to Sound or a sound since replaced, keeps its own until the event plays again. The shared values
+		// reach whatever plays, and the generator stacks a selector wave's own level, pitch and filters on them.
+		const FSoundContainer& Sounds = PlayAction->Context.Sounds;
+		const bool bIsSelector = PlayAction->Context.IsSoundMode<FSoundContainerMode_Selector>();
+		const USoundWave* Sound = bIsSelector ? nullptr : PlayAction->Context.GetSound();
+		const bool bPlaysSound = Sound && DataStore->FindPlayingSound(ScopeKey, PlayAction->Name) == Sound;
+		FGeneratorSourceParameterStore SourceParameters;
+		if (bIsSelector || (Sound && Sound->GetClass() == USoundWave::StaticClass()))
+		{
+			const FSoundContainerPlaybackMetadata* Shared = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			const FSoundContainerEntryPlaybackMetadata* Entry = bPlaysSound ? Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0) : nullptr;
+			SourceParameters = SoundContainer::MakeBuiltInParameterStore(Shared ? *Shared : FSoundContainerPlaybackMetadata(), Entry ? *Entry : FSoundContainerEntryPlaybackMetadata());
+			if (!bPlaysSound)
+			{
+				const FName EntryParameterNames[] =
+				{
+					BuiltInParameters::StartTime,
+					BuiltInParameters::StopTime,
+					BuiltInParameters::AttackTime,
+					BuiltInParameters::DecayTime,
+					BuiltInParameters::ReleaseTime
+				};
+				SourceParameters.GetParameters().RemovePropertiesByName(EntryParameterNames);
+			}
+		}
+		else if (bPlaysSound)
+		{
+			SourceParameters = PlayAction->Context.SourceParameters;
+		}
+		else
+		{
+			// A MetaSound's inputs fit only the MetaSound they are set for.
+			return;
+		}
+
+		DataStore->SetParameters(ScopeKey, PlayAction->Name, MoveTemp(SourceParameters));
 	}
 
 	void FEventCollectionEditor::NotifyActionEdited(const FActionHandle& ActionHandle, bool bIsInteractive)

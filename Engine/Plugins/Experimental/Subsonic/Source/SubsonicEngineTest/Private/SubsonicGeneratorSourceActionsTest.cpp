@@ -2,7 +2,6 @@
 
 #include "CQTest.h"
 #include "Containers/Array.h"
-#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Internationalization/Text.h"
@@ -14,13 +13,18 @@
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
-#include "SubsonicBuiltInParameters.h"
+#include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
-#include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicEventCollectionObjects.h"
+#include "SubsonicExecutor.h"
+#include "SubsonicExecutorHostTestAction.h"
+#include "SubsonicHandles.h"
+#include "SubsonicParameterStore.h"
+#include "SubsonicSoundContainer.h"
 #include "SubsonicValidation.h"
-#include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
+#include "UObject/UnrealType.h"
 
 namespace UE::Subsonic::Test
 {
@@ -46,12 +50,19 @@ namespace UE::Subsonic::Test
 		}
 #endif // WITH_EDITOR
 
+		FSoundContainerEntry MakeEntry(USoundWave* Wave)
+		{
+			FSoundContainerEntry Entry;
+			Entry.SoundWave = Wave;
+			return Entry;
+		}
+
 		FActionStruct MakePlayAction(USoundWave* Sound)
 		{
 			FActionStruct Action = FActionStruct::Make<FSubsonicEventAction_GeneratorSourcePlay>();
 			if (Sound)
 			{
-				Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds = { Sound };
+				Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.SoundData = { MakeEntry(Sound) };
 			}
 			return Action;
 		}
@@ -62,192 +73,174 @@ namespace UE::Subsonic::Test
 		}
 
 		template <typename ModeType>
-		TInstancedStruct<FGeneratorSourceSoundMode> MakeMode()
+		TInstancedStruct<FSoundContainerMode> MakeMode()
 		{
-			return TInstancedStruct<FGeneratorSourceSoundMode>::Make<ModeType>();
+			return TInstancedStruct<FSoundContainerMode>::Make<ModeType>();
 		}
+
+#if WITH_EDITOR
+		// No public API authors event-own parameters, so reach the Parameters member by reflection.
+		FSubsonicParameterStore& GetEventParameters(Core::FSubsonicEvent& Event)
+		{
+			const FStructProperty* ParametersProperty = CastField<FStructProperty>(
+				Core::FSubsonicEvent::StaticStruct()->FindPropertyByName(Core::FSubsonicEvent::GetParametersPropertyName()));
+			check(ParametersProperty != nullptr);
+			return *ParametersProperty->ContainerPtrToValuePtr<FSubsonicParameterStore>(&Event);
+		}
+
+		// A collection with an event of each name, each holding one Play Source conformed to Sound mode with its wave.
+		USubsonicEventCollection* MakeCollectionWithPlaySources(TConstArrayView<FName> EventNames)
+		{
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			for (const FName EventName : EventNames)
+			{
+				Definition.AddEvent(EventName);
+				if (Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction({ .Collection = Collection->GetHandle(), .EventName = EventName }))
+				{
+					FActionStruct PlayAction = MakePlayAction(MakeWave());
+					PlayAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.ConformSoundsToMode();
+					ActionDefinition->SetAction(MoveTemp(PlayAction));
+				}
+			}
+			return Collection;
+		}
+#endif // WITH_EDITOR
 	} // namespace GeneratorSourceActionsTestPrivate
 
 	TEST_CLASS_WITH_FLAGS(SubsonicGeneratorSourceActionsTest, "Audio.Subsonic.Engine.GeneratorSourceActions",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	{
-		TEST_METHOD(BaseParametersFillOneFloatPerBuiltInParameter)
+		TEST_METHOD(ANewContextPlaysOneSoundWithThePlaybackValuesItReads)
 		{
-			FGeneratorSourceBaseParameters Parameters;
-			Parameters.Volume = -6.0f;
-			Parameters.PitchShift = 7.0f;
-			Parameters.LowpassCutoff = 8000.0f;
-			Parameters.HighpassCutoff = 120.0f;
-			Parameters.StartTime = 0.125f;
-			Parameters.StopTime = 2.5f;
-			Parameters.AttackTime = 0.25f;
-			Parameters.DecayTime = 0.75f;
-			Parameters.ReleaseTime = 1.5f;
+			// Sound mode, with the shared playback values in place and the entry type conforming gives each entry.
+			const FGeneratorSourcePlayContext Context;
+			ASSERT_THAT(IsTrue(Context.IsSoundMode<FSoundContainerMode_Sound>()));
+			ASSERT_THAT(IsNotNull(Context.Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>()));
+			ASSERT_THAT(IsTrue(FGeneratorSourcePlayContext::GetSoundRules().ContainerMetadataType == FSoundContainerPlaybackMetadata::StaticStruct()));
+			ASSERT_THAT(IsTrue(FGeneratorSourcePlayContext::GetSoundRules().EntryMetadataType == FSoundContainerEntryPlaybackMetadata::StaticStruct()));
 
-			// Distinct values, so a field written under another's name fails.
-			const TPair<FName, float> Expected[] =
-			{
-				{ BuiltInParameters::Volume, -6.0f },
-				{ BuiltInParameters::PitchShift, 7.0f },
-				{ BuiltInParameters::LowpassCutoff, 8000.0f },
-				{ BuiltInParameters::HighpassCutoff, 120.0f },
-				{ BuiltInParameters::StartTime, 0.125f },
-				{ BuiltInParameters::StopTime, 2.5f },
-				{ BuiltInParameters::AttackTime, 0.25f },
-				{ BuiltInParameters::DecayTime, 0.75f },
-				{ BuiltInParameters::ReleaseTime, 1.5f }
-			};
-
-			const FGeneratorSourceParameterStore Store = Parameters.MakeParameterStore();
-			ASSERT_THAT(AreEqual(static_cast<int32>(UE_ARRAY_COUNT(Expected)), Store.Parameters.GetNumPropertiesInBag()));
-
-			for (const TPair<FName, float>& Entry : Expected)
-			{
-				const FPropertyBagPropertyDesc* Desc = Store.Parameters.FindPropertyDescByName(Entry.Key);
-				ASSERT_THAT(IsNotNull(Desc));
-				ASSERT_THAT(IsTrue(Desc->ValueType == EPropertyBagPropertyType::Float));
-
-				const TValueOrError<float, EPropertyBagResult> Value = Store.Parameters.GetValueFloat(Entry.Key);
-				ASSERT_THAT(IsTrue(Value.HasValue()));
-				ASSERT_THAT(IsNear(Entry.Value, Value.GetValue(), UE_KINDA_SMALL_NUMBER));
-			}
+			// Sound mode's one entry is there from the start, empty, so its values and their bindings have a place to live.
+			ASSERT_THAT(AreEqual(1, Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(Context.Sounds.SoundData[0].SoundWave.IsNull()));
+			ASSERT_THAT(IsNotNull(Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
 		}
 
-		TEST_METHOD(SoundModePicksItsOneEntry)
-		{
-			// A new context is in Sound mode, which plays its entry whatever its class and asks for no shuffle.
-			FGeneratorSourcePlayContext Context;
-			ASSERT_THAT(IsTrue(Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>()));
-
-			FGeneratorSourceWaveShuffle ShuffleState;
-			bool bAskedForShuffle = false;
-			const auto GetShuffleState = [&ShuffleState, &bAskedForShuffle]() -> FGeneratorSourceWaveShuffle&
-			{
-				bAskedForShuffle = true;
-				return ShuffleState;
-			};
-
-			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
-			Context.Sounds = { NewObject<UMetaSoundSource>(GetTransientPackage()) };
-			ASSERT_THAT(AreEqual(0, Context.PickSoundIndex(GetShuffleState)));
-			ASSERT_THAT(IsFalse(bAskedForShuffle));
-
-			// Without a mode nothing plays.
-			Context.SoundMode.Reset();
-			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
-		}
-
-		TEST_METHOD(SelectorPicksOnlyPlainWaves)
+		TEST_METHOD(SoundModePicksItsOneEntryWhateverItsClass)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			FGeneratorSourcePlayContext Context;
-			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
-			FGeneratorSourceWaveShuffle ShuffleState;
-			bool bAskedForShuffle = false;
-			const auto GetShuffleState = [&ShuffleState, &bAskedForShuffle]() -> FGeneratorSourceWaveShuffle&
+			FSoundContainerShuffle ShuffleState;
+			const auto GetShuffleState = [&ShuffleState]() -> FSoundContainerShuffle&
 			{
-				bAskedForShuffle = true;
 				return ShuffleState;
 			};
-			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
 
-			// An empty entry and a subclass are never picked, so the one plain wave always is, under either rule.
-			Context.Sounds = { nullptr, NewObject<USoundWaveProcedural>(GetTransientPackage()), MakeWave() };
-			for (const TInstancedStruct<FGeneratorSourceSoundMode>& Rule : { MakeMode<FGeneratorSourceSoundMode_Random>(), MakeMode<FGeneratorSourceSoundMode_Shuffle>() })
+			// Its one entry plays nothing until it holds a wave.
+			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
+			Context.Sounds.SoundData = { MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())) };
+			ASSERT_THAT(AreEqual(0, Context.PickSoundIndex(GetShuffleState)));
+			ASSERT_THAT(IsTrue(Context.GetSound() == Context.Sounds.SoundData[0].SoundWave.Get()));
+		}
+
+		TEST_METHOD(ASelectorKeepsOnlyPlainWavesToPick)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			FSoundContainerShuffle ShuffleState;
+			const auto GetShuffleState = [&ShuffleState]() -> FSoundContainerShuffle&
 			{
-				Context.SoundMode = Rule;
+				return ShuffleState;
+			};
+
+			// Conforming to a selector empties the subclass, so the one plain wave is always the pick, under either rule.
+			FGeneratorSourcePlayContext Context;
+			Context.Sounds.SoundData = { FSoundContainerEntry(), MakeEntry(NewObject<USoundWaveProcedural>(GetTransientPackage())), MakeEntry(MakeWave()) };
+			for (const TInstancedStruct<FSoundContainerMode>& Rule : { MakeMode<FSoundContainerMode_Random>(), MakeMode<FSoundContainerMode_Shuffle>() })
+			{
+				Context.SetSoundMode(Rule);
+				ASSERT_THAT(IsTrue(Context.Sounds.SoundData[1].SoundWave.IsNull()));
 				for (int32 Pick = 0; Pick < 16; ++Pick)
 				{
 					ASSERT_THAT(AreEqual(2, Context.PickSoundIndex(GetShuffleState)));
 				}
 			}
 
-			// The selector base has no rule of its own, so it picks nothing.
-			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Selector>();
-			ASSERT_THAT(AreEqual(INDEX_NONE, Context.PickSoundIndex(GetShuffleState)));
-
-			// Random reaches every wave: 300 picks miss one of three with odds of about 1 in 10^52. It never asks for the
-			// shuffle, so the data store keeps none for it.
-			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
-			Context.Sounds = { MakeWave(), MakeWave(), MakeWave() };
-			bAskedForShuffle = false;
-			TSet<int32> Picked;
-			for (int32 Pick = 0; Pick < 300; ++Pick)
-			{
-				const int32 Index = Context.PickSoundIndex(GetShuffleState);
-				ASSERT_THAT(IsTrue(Context.Sounds.IsValidIndex(Index)));
-				Picked.Add(Index);
-			}
-			ASSERT_THAT(AreEqual(3, Picked.Num()));
-			ASSERT_THAT(IsFalse(bAskedForShuffle));
+			// Only Sound mode has a sound for the MetaSound store to read.
+			ASSERT_THAT(IsNull(Context.GetSound()));
 		}
 
-		TEST_METHOD(ShufflePlaysEveryWaveOncePerPassAndNeverTwiceInARow)
-		{
-			constexpr int32 NumWaves = 5;
-			constexpr int32 NumPasses = 50;
-
-			FGeneratorSourceWaveShuffle Shuffle;
-			int32 PreviousIndex = INDEX_NONE;
-			TSet<FString> PassOrders;
-			for (int32 Pass = 0; Pass < NumPasses; ++Pass)
-			{
-				TSet<int32> Played;
-				FString PassOrder;
-				for (int32 Play = 0; Play < NumWaves; ++Play)
-				{
-					const int32 Index = Shuffle.Next(NumWaves);
-					ASSERT_THAT(IsTrue(Index >= 0 && Index < NumWaves));
-					ASSERT_THAT(IsTrue(Index != PreviousIndex));
-					Played.Add(Index);
-					PassOrder.AppendInt(Index);
-					PreviousIndex = Index;
-				}
-
-				ASSERT_THAT(AreEqual(NumWaves, Played.Num()));
-				PassOrders.Add(PassOrder);
-			}
-
-			// Each pass is shuffled again: 50 passes of five waves all in one order is out of reach.
-			ASSERT_THAT(IsTrue(PassOrders.Num() > 1));
-
-			// One wave has nothing to alternate with, none gives nothing, and a new count starts a pass within it.
-			FGeneratorSourceWaveShuffle OneWave;
-			ASSERT_THAT(AreEqual(0, OneWave.Next(1)));
-			ASSERT_THAT(AreEqual(0, OneWave.Next(1)));
-			ASSERT_THAT(AreEqual(INDEX_NONE, OneWave.Next(0)));
-			const int32 Index = Shuffle.Next(2);
-			ASSERT_THAT(IsTrue(Index == 0 || Index == 1));
-		}
-
-		TEST_METHOD(ModeChangeKeepsOnlyWhatTheModePlays)
+		TEST_METHOD(ModeChangeKeepsOnlyWhatTheModePlaysAndEachEntrysValues)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			USoundWave* Wave = MakeWave();
 			USoundWave* OtherWave = MakeWave();
 
-			// Sound mode's wave becomes the selector's first, and only the first comes back.
+			// Sound mode's wave becomes the selector's first, with the window it played with, and only the first comes back.
 			FGeneratorSourcePlayContext Context;
-			Context.Sounds = { Wave };
-			Context.SetSoundMode(MakeMode<FGeneratorSourceSoundMode_Random>());
-			ASSERT_THAT(AreEqual(1, Context.Sounds.Num()));
-			ASSERT_THAT(IsNull(Context.GetSound()));
-			Context.Sounds.Add(OtherWave);
-			Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
-			ASSERT_THAT(AreEqual(1, Context.Sounds.Num()));
+			Context.Sounds.SoundData = { MakeEntry(Wave) };
+			Context.ConformSoundsToMode();
+			FSoundContainerEntryPlaybackMetadata* ConformedEntry = Context.Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0);
+			ASSERT_THAT(IsNotNull(ConformedEntry));
+			ConformedEntry->StartTime = 0.25f;
+
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
+			ASSERT_THAT(AreEqual(1, Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsNear(0.25f, Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)->StartTime, UE_KINDA_SMALL_NUMBER));
+
+			Context.Sounds.SoundData.Add(MakeEntry(OtherWave));
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Sound>());
+			ASSERT_THAT(AreEqual(1, Context.Sounds.SoundData.Num()));
 			ASSERT_THAT(IsTrue(Context.GetSound() == Wave));
 
+			// A selector with no waves comes back to Sound mode with its one entry, empty, and the values it reads.
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
+			Context.Sounds.SoundData.Reset();
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Sound>());
+			ASSERT_THAT(AreEqual(1, Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(Context.Sounds.SoundData[0].SoundWave.IsNull()));
+			ASSERT_THAT(IsNotNull(Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(0)));
+
 			// A MetaSound does not carry into Selector mode. Its entry is emptied in place, so the waves after it keep the
-			// indices their bindings name.
-			Context.SetSoundMode(TInstancedStruct<FGeneratorSourceSoundMode>::Make<FGeneratorSourceSoundMode_Sound>());
-			Context.Sounds = { Wave, NewObject<UMetaSoundSource>(GetTransientPackage()), OtherWave };
-			Context.SetSoundMode(MakeMode<FGeneratorSourceSoundMode_Random>());
-			ASSERT_THAT(AreEqual(3, Context.Sounds.Num()));
-			ASSERT_THAT(IsTrue(Context.Sounds[0] == Wave));
-			ASSERT_THAT(IsNull(Context.Sounds[1].Get()));
-			ASSERT_THAT(IsTrue(Context.Sounds[2] == OtherWave));
+			// indices their bindings name, and every entry gets the playback values Play Source reads.
+			Context.Sounds.SoundData = { MakeEntry(Wave), MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())), MakeEntry(OtherWave) };
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
+			ASSERT_THAT(AreEqual(3, Context.Sounds.SoundData.Num()));
+			ASSERT_THAT(IsTrue(Context.Sounds.SoundData[0].SoundWave.Get() == Wave));
+			ASSERT_THAT(IsTrue(Context.Sounds.SoundData[1].SoundWave.IsNull()));
+			ASSERT_THAT(IsTrue(Context.Sounds.SoundData[2].SoundWave.Get() == OtherWave));
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				ASSERT_THAT(IsNotNull(Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(Index)));
+			}
+		}
+
+		TEST_METHOD(SoundPathsNameTheContainerAndResolveIntoItsMetadata)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			ASSERT_THAT(AreEqual(FString(TEXT("Context.Sounds")), FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath().ToString()));
+			ASSERT_THAT(AreEqual(FString(TEXT("Context.Sounds.SoundData[2]")), FSubsonicEventAction_GeneratorSourcePlay::MakeSoundEntryPropertyPath(2).ToString()));
+			ASSERT_THAT(AreEqual(FString(TEXT("Context.Sounds.SoundData[2].SoundWave")), FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(2).ToString()));
+
+			// A binding reaches a wave, an entry's value and a shared value through the instanced metadata.
+			FActionStruct Action = MakePlayAction(nullptr);
+			FGeneratorSourcePlayContext& Context = Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context;
+			Context.Sounds.SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Shuffle>());
+
+			const UScriptStruct* ActionStruct = Action.GetScriptStruct();
+			for (const TCHAR* Path : { TEXT("Context.Sounds.SoundData[2].SoundWave"), TEXT("Context.Sounds.SoundData[2].Metadata.ReleaseTime"), TEXT("Context.Sounds.ContainerMetadata.PitchShift") })
+			{
+				const Core::BindingUtils::FResolvedActionProperty Resolved = Core::BindingUtils::ResolvePropertyByPath(Action.GetMemory(), ActionStruct, FName(Path));
+				ASSERT_THAT(IsNotNull(Resolved.Property));
+				ASSERT_THAT(IsNotNull(Resolved.ValueAddress));
+			}
+
+			const Core::BindingUtils::FResolvedActionProperty Release = Core::BindingUtils::ResolvePropertyByPath(Action.GetMemory(), ActionStruct, "Context.Sounds.SoundData[2].Metadata.ReleaseTime");
+			ASSERT_THAT(IsTrue(Release.ValueAddress == &Context.Sounds.GetMutableEntryMetadata<FSoundContainerEntryPlaybackMetadata>(2)->ReleaseTime));
 		}
 
 		TEST_METHOD(TriggerModeDecidesWhetherAWaveLoopsAndHowManyMayPlay)
@@ -311,41 +304,31 @@ namespace UE::Subsonic::Test
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoSound") }, ValidateAction(MakePlayAction(nullptr))));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_NoSound") }, ValidateAction(MakePlayAction(nullptr))));
 			ASSERT_THAT(AreEqual(0, ValidateAction(MakePlayAction(MakeWave())).Num()));
 			ASSERT_THAT(AreEqual(0, ValidateAction(MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()))).Num()));
 
 			USoundWaveProcedural* ProceduralWave = NewObject<USoundWaveProcedural>(GetTransientPackage());
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_InvalidClass") }, ValidateAction(MakePlayAction(ProceduralWave))));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_CannotPlayAlone") }, ValidateAction(MakePlayAction(ProceduralWave))));
 
-			// Loop needs a wave the player can seek; a transient wave has no seekable data, so it plays once.
+			// A binding can supply the sound, which only the play can judge.
+			FActionStruct BoundSound = MakePlayAction(nullptr);
+			BoundSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().AddPropertyBinding("Sound", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
+			ASSERT_THAT(AreEqual(0, ValidateAction(BoundSound).Num()));
+
+			// Loop needs a wave the player can seek, else it plays once. Whether a wave seeks comes from the decoder of the
+			// platform's runtime format, which only a context that renders audio has, so a transient wave seeks with an audio
+			// device and not under -nosound; the warning follows it either way.
 			FActionStruct LoopAction = MakePlayAction(MakeWave());
 			LoopAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().TriggerMode = TInstancedStruct<FGeneratorSourceTriggerMode>::Make<FGeneratorSourceTriggerMode_Loop>();
-			ASSERT_THAT(IsFalse(LoopAction.Get<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds[0]->IsSeekable()));
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_LoopNotSeekable") }, ValidateAction(LoopAction)));
+			const bool bIsSeekable = LoopAction.Get<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.SoundData[0].SoundWave->IsSeekable();
+			const TArray<FString> LoopFindings = bIsSeekable ? TArray<FString>() : TArray<FString>{ TEXT("GeneratorSourcePlay_LoopNotSeekable") };
+			ASSERT_THAT(AreEqual(LoopFindings, ValidateAction(LoopAction)));
 
 			// Sound mode plays only the first of several.
 			FActionStruct Action = MakePlayAction(MakeWave());
-			Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.Add(MakeWave());
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_ExtraSounds") }, ValidateAction(Action)));
-		}
-
-		TEST_METHOD(PlaySourceShowsTheBaseParametersUnlessItsSoundIsAMetaSound)
-		{
-			using namespace GeneratorSourceActionsTestPrivate;
-
-			const FName ParametersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Parameters);
-			ASSERT_THAT(IsTrue(MakePlayAction(nullptr).Get().IsPropertyVisible(ParametersName)));
-			ASSERT_THAT(IsTrue(MakePlayAction(MakeWave()).Get().IsPropertyVisible(ParametersName)));
-
-			// A MetaSound plays with Context's store instead, and Context stays in view.
-			FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
-			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(ParametersName)));
-			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context))));
-
-			// Every selector wave plays with the base parameters.
-			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
-			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(ParametersName)));
+			Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.SoundData.Add(MakeEntry(MakeWave()));
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_ExtraSounds") }, ValidateAction(Action)));
 		}
 
 		TEST_METHOD(PlaySourceShowsItsTriggerModeUnlessItsSoundIsAMetaSound)
@@ -358,29 +341,406 @@ namespace UE::Subsonic::Test
 
 			FActionStruct PlayMetaSound = MakePlayAction(NewObject<UMetaSoundSource>(GetTransientPackage()));
 			ASSERT_THAT(IsFalse(PlayMetaSound.Get().IsPropertyVisible(TriggerModeName)));
+			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourcePlay, Context))));
 
 			// Selector mode plays only waves.
-			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
+			PlayMetaSound.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.Sounds.Mode = MakeMode<FSoundContainerMode_Random>();
 			ASSERT_THAT(IsTrue(PlayMetaSound.Get().IsPropertyVisible(TriggerModeName)));
 		}
 
-		TEST_METHOD(PlaySourceSelectorWarnsWithoutAPlainWave)
+		TEST_METHOD(PlaySourceSelectorWarnsAboutEntriesNoPlayPlays)
 		{
 			using namespace GeneratorSourceActionsTestPrivate;
 
 			FActionStruct Action = MakePlayAction(nullptr);
 			FGeneratorSourcePlayContext& Context = Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context;
-			Context.SoundMode = MakeMode<FGeneratorSourceSoundMode_Random>();
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoWaves") }, ValidateAction(Action)));
+			Context.Sounds.Mode = MakeMode<FSoundContainerMode_Random>();
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_NoPlayableEntries") }, ValidateAction(Action)));
 
-			Context.Sounds = { nullptr, NewObject<UMetaSoundSource>(GetTransientPackage()) };
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_NoWaves") }, ValidateAction(Action)));
+			Context.Sounds.SoundData = { FSoundContainerEntry(), MakeEntry(NewObject<UMetaSoundSource>(GetTransientPackage())) };
+			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("SoundContainer_NoPlayableEntries") }, ValidateAction(Action)));
 
-			Context.Sounds.Add(MakeWave());
-			ASSERT_THAT(AreEqual(TArray<FString>{ TEXT("GeneratorSourcePlay_SkippedWaves") }, ValidateAction(Action)));
+			// An empty entry is never picked; a MetaSound would be, and is passed over.
+			Context.Sounds.SoundData.Add(MakeEntry(MakeWave()));
+			ASSERT_THAT(AreEqual((TArray<FString>{ TEXT("SoundContainer_EmptyEntries"), TEXT("SoundContainer_UnplayableEntries") }), ValidateAction(Action)));
 
-			Context.Sounds = { MakeWave(), MakeWave() };
+			Context.Sounds.SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
 			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+
+			// An entry whose wave a binding can supply is the play's to judge, so it counts as one a play can pick.
+			Context.Sounds.SoundData = { FSoundContainerEntry() };
+			Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().AddPropertyBinding("Wave", FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(0));
+			ASSERT_THAT(AreEqual(0, ValidateAction(Action).Num()));
+		}
+
+		TEST_METHOD(ARenamedParameterTakesItsBindingsIntoTheContainerAlong)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			USubsonicEventCollection* Collection = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const FName EventName = "TestEvent";
+			ASSERT_THAT(IsNotNull(Definition.AddEvent(EventName)));
+			const Core::FEventHandle EventHandle{ .Collection = Collection->GetHandle(), .EventName = EventName };
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.AddAction(EventHandle);
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			FActionStruct PlayAction = MakePlayAction(MakeWave());
+			PlayAction.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context.ConformSoundsToMode();
+			ActionDefinition->SetAction(MoveTemp(PlayAction));
+
+			// A collection parameter driving the shared level and the first entry's fade-in, through the paths the card binds.
+			const FName VolumePath = "Context.Sounds.ContainerMetadata.Volume";
+			const FName AttackPath = "Context.Sounds.SoundData[0].Metadata.AttackTime";
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			Core::FSubsonicEventActionBase* Action = ActionDefinition->GetMutableActionBase();
+			ASSERT_THAT(IsNotNull(Action));
+			Action->AddPropertyBinding("Level", VolumePath);
+			Action->AddPropertyBinding("Level", AttackPath);
+			ASSERT_THAT(IsTrue(FindStaleBindings(Definition, Collection->GetHandle()).IsEmpty()));
+
+			// Renamed, the parameter leaves both bindings stale, and is the one parameter that can take them.
+			CollectionParameters.RemovePropertyByName("Level");
+			CollectionParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+			const FStaleBindingsMap StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			const TArray<FStalePropertyHandle>* StaleLevel = StaleBindings.Find("Level");
+			ASSERT_THAT(IsNotNull(StaleLevel));
+			ASSERT_THAT(AreEqual(2, StaleLevel->Num()));
+			ASSERT_THAT(AreEqual(FName("Gain"), FindRenameCandidate(Definition, "Level", *StaleLevel)));
+
+			// Rebinding, as the rename prompt's Yes does, moves both paths to the new name.
+			FOnStaleBindingsDetected& OnStaleBindingsDetected = Definition.GetOnStaleBindingsDetectedDelegate();
+			const FDelegateHandle RebindHandle = OnStaleBindingsDetected.AddLambda([](const FStaleBindingsMap&, EStaleBindingResponse& OutResponse)
+			{
+				OutResponse = EStaleBindingResponse::Rebind;
+			});
+			Definition.RemoveStaleBindings(Collection->GetHandle(), true /* bPromptRemoval */);
+			OnStaleBindingsDetected.Remove(RebindHandle);
+
+			const Core::FSubsonicEventActionDefinition* Rebound = Definition.FindAction(Core::FActionHandle{ .Event = EventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(Rebound));
+			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(VolumePath)));
+			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(AttackPath)));
+		}
+
+		TEST_METHOD(ARenameFindsItsParameterOnlyWhereTheBindingCanReadIt)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "Bound";
+			const FName OtherEventName = "Other";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName, OtherEventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const Core::FEventHandle EventHandle{ .Collection = Collection->GetHandle(), .EventName = EventName };
+			const Core::FEventHandle OtherEventHandle{ .Collection = Collection->GetHandle(), .EventName = OtherEventName };
+			Core::FSubsonicEvent* Event = Definition.FindMutableEvent(EventHandle);
+			Core::FSubsonicEvent* OtherEvent = Definition.FindMutableEvent(OtherEventHandle);
+			ASSERT_THAT(IsNotNull(Event));
+			ASSERT_THAT(IsNotNull(OtherEvent));
+
+			// An event parameter drives a nested value; another event has a parameter of the same type, unbound.
+			const FName VolumePath = "Context.Sounds.ContainerMetadata.Volume";
+			FInstancedPropertyBag& EventParameters = GetEventParameters(*Event).GetParameters();
+			EventParameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			GetEventParameters(*OtherEvent).GetParameters().AddProperty("Elsewhere", EPropertyBagPropertyType::Float);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = EventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Level", VolumePath);
+
+			// Removed, the parameter has no candidate: the other event's is one this action cannot read.
+			EventParameters.RemovePropertyByName("Level");
+			FStaleBindingsMap StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			ASSERT_THAT(IsNotNull(StaleBindings.Find("Level")));
+			ASSERT_THAT(IsTrue(FindRenameCandidate(Definition, "Level", StaleBindings["Level"]).IsNone()));
+
+			// Renamed within its own event, it is found there.
+			EventParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+			StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			ASSERT_THAT(AreEqual(FName("Gain"), FindRenameCandidate(Definition, "Level", StaleBindings["Level"])));
+
+			// A removed collection parameter bound in both events takes no event's parameter, which the other event's
+			// actions could not read.
+			EventParameters.RemovePropertyByName("Gain");
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Shared", EPropertyBagPropertyType::Float);
+			Core::FSubsonicEventActionDefinition* OtherActionDefinition = Definition.FindMutableAction({ .Event = OtherEventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(OtherActionDefinition));
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Shared", "Context.Sounds.SoundData[0].Metadata.AttackTime");
+			OtherActionDefinition->GetMutableActionBase()->AddPropertyBinding("Shared", VolumePath);
+			CollectionParameters.RemovePropertyByName("Shared");
+			EventParameters.AddProperty("OnlyHere", EPropertyBagPropertyType::Float);
+			StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			ASSERT_THAT(IsNotNull(StaleBindings.Find("Shared")));
+			ASSERT_THAT(IsTrue(FindRenameCandidate(Definition, "Shared", StaleBindings["Shared"]).IsNone()));
+		}
+
+		TEST_METHOD(ARenameFindsACollectionParameterPastAnEventOneOfAnotherType)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const Core::FEventHandle EventHandle{ .Collection = Collection->GetHandle(), .EventName = EventName };
+			Core::FSubsonicEvent* Event = Definition.FindMutableEvent(EventHandle);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = EventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(Event));
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+
+			// A collection float takes over a removed parameter's float binding even where the event defines that name as a
+			// type that cannot drive it, as the binding reads past that one to the collection's.
+			const FName VolumePath = "Context.Sounds.ContainerMetadata.Volume";
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Level", VolumePath);
+			CollectionParameters.RemovePropertyByName("Level");
+			CollectionParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+			GetEventParameters(*Event).GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Object, UObject::StaticClass());
+
+			const FStaleBindingsMap StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			ASSERT_THAT(IsNotNull(StaleBindings.Find("Level")));
+			ASSERT_THAT(AreEqual(FName("Gain"), FindRenameCandidate(Definition, "Level", StaleBindings["Level"])));
+		}
+
+		TEST_METHOD(ABindingReadsPastAnEventParameterThatCannotDriveIt)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const Core::FEventHandle EventHandle{ .Collection = Collection->GetHandle(), .EventName = EventName };
+			Core::FSubsonicEvent* Event = Definition.FindMutableEvent(EventHandle);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = EventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(Event));
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+
+			// The event's object Gain cannot drive a float, so a float bound to Gain reads the collection's, as the runtime
+			// reads it: the binding is not stale, and binding copies the collection's value into the field.
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+			ASSERT_THAT(IsTrue(CollectionParameters.SetValueFloat("Gain", -9.0f) == EPropertyBagResult::Success));
+			GetEventParameters(*Event).GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Object, UObject::StaticClass());
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Gain", "Context.Sounds.ContainerMetadata.Volume");
+			ASSERT_THAT(IsTrue(FindStaleBindings(Definition, Collection->GetHandle()).IsEmpty()));
+
+			Definition.BindAllParameters();
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = ActionDefinition->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			const FSoundContainerPlaybackMetadata* Shared = Play->Context.Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			ASSERT_THAT(IsNotNull(Shared));
+			ASSERT_THAT(IsNear(-9.0f, Shared->Volume, UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(ACollectionParameterOfAnotherTypeHidesAnAncestorsOnlyWhenPublic)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Parent = NewObject<USubsonicEventCollection>(GetTransientPackage());
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Definition.AddReferencedCollection(TScriptInterface<Core::ISubsonicEventCollectionCore>(Parent));
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = { .Collection = Collection->GetHandle(), .EventName = EventName }, .Index = 0 });
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+
+			// A float bound to the ancestor's float Gain, public, as a cooked build keeps it, reads it: the binding is not stale.
+			FInstancedPropertyBag& AncestorParameters = Parent->GetMutableDefinition().GetMutableParameters().GetParameters();
+			AncestorParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+			Parent->GetMutableDefinition().GetMutableParameters().SetMemberAccess("Gain", ESubsonicMemberAccess::Public);
+			ASSERT_THAT(IsTrue(AncestorParameters.SetValueFloat("Gain", -9.0f) == EPropertyBagResult::Success));
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Gain", "Context.Sounds.ContainerMetadata.Volume");
+			ASSERT_THAT(IsTrue(FindStaleBindings(Definition, Collection->GetHandle()).IsEmpty()));
+
+			// The collection's own object Gain, private as a new parameter is, is passed over, as a cooked build strips it:
+			// the binding still reads the ancestor's, and binding copies that value into the field.
+			FSubsonicParameterStore& CollectionStore = Definition.GetMutableParameters();
+			CollectionStore.GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Object, UObject::StaticClass());
+			ASSERT_THAT(IsTrue(FindStaleBindings(Definition, Collection->GetHandle()).IsEmpty()));
+			Definition.BindAllParameters();
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = ActionDefinition->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			const FSoundContainerPlaybackMetadata* Shared = Play->Context.Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			ASSERT_THAT(IsNotNull(Shared));
+			ASSERT_THAT(IsNear(-9.0f, Shared->Volume, UE_KINDA_SMALL_NUMBER));
+
+			// Made public, it is the one parameter of the name a cooked build keeps, and it cannot drive the field.
+			CollectionStore.SetMemberAccess("Gain", ESubsonicMemberAccess::Public);
+			ASSERT_THAT(IsNotNull(FindStaleBindings(Definition, Collection->GetHandle()).Find("Gain")));
+		}
+
+		TEST_METHOD(ABindingInsideABoundStructSeedsItsOwnValue)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = { .Collection = Collection->GetHandle(), .EventName = EventName }, .Index = 0 });
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+
+			// An instanced struct parameter for the shared values, and a float for the level alone.
+			FSoundContainerPlaybackMetadata SharedValues;
+			SharedValues.Volume = -6.0f;
+			SharedValues.PitchShift = 3.0f;
+			const FInstancedStruct SharedValue = FInstancedStruct::Make(SharedValues);
+			FInstancedPropertyBag& Parameters = Definition.GetMutableParameters().GetParameters();
+			Parameters.AddProperty("Shared", EPropertyBagPropertyType::Struct, FInstancedStruct::StaticStruct());
+			Parameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			ASSERT_THAT(IsTrue(Parameters.SetValueStruct("Shared", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<const uint8*>(&SharedValue))) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Parameters.SetValueFloat("Level", -12.0f) == EPropertyBagResult::Success));
+
+			// The level bound first and the struct after: binding seeds the struct, then the level inside it, as a play reads
+			// them, so the authored values are the ones that play.
+			Core::FSubsonicEventActionBase* Action = ActionDefinition->GetMutableActionBase();
+			Action->AddPropertyBinding("Level", "Context.Sounds.ContainerMetadata.Volume");
+			Action->AddPropertyBinding("Shared", "Context.Sounds.ContainerMetadata");
+			Definition.BindAllParameters();
+			const FSubsonicEventAction_GeneratorSourcePlay* Play = ActionDefinition->GetAction().GetPtr<FSubsonicEventAction_GeneratorSourcePlay>();
+			ASSERT_THAT(IsNotNull(Play));
+			const FSoundContainerPlaybackMetadata* Seeded = Play->Context.Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+			ASSERT_THAT(IsNotNull(Seeded));
+			ASSERT_THAT(IsNear(-12.0f, Seeded->Volume, UE_KINDA_SMALL_NUMBER));
+			ASSERT_THAT(IsNear(3.0f, Seeded->PitchShift, UE_KINDA_SMALL_NUMBER));
+		}
+
+		TEST_METHOD(ARenameNeverTakesBindingsToAParameterAnEventOneComesBefore)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const Core::FEventHandle EventHandle{ .Collection = Collection->GetHandle(), .EventName = EventName };
+			Core::FSubsonicEvent* Event = Definition.FindMutableEvent(EventHandle);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction({ .Event = EventHandle, .Index = 0 });
+			ASSERT_THAT(IsNotNull(Event));
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+
+			// A collection float renamed to a name the event defines as a float of its own: under the new name the bindings
+			// would read the event's, so the rename finds no candidate rather than misbind them.
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Level", "Context.Sounds.ContainerMetadata.Volume");
+			GetEventParameters(*Event).GetParameters().AddProperty("Gain", EPropertyBagPropertyType::Float);
+			CollectionParameters.RemovePropertyByName("Level");
+			CollectionParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+
+			const FStaleBindingsMap StaleBindings = FindStaleBindings(Definition, Collection->GetHandle());
+			ASSERT_THAT(IsNotNull(StaleBindings.Find("Level")));
+			ASSERT_THAT(IsTrue(FindRenameCandidate(Definition, "Level", StaleBindings["Level"]).IsNone()));
+
+			// A collection float the event's own comes before is no candidate, so it leaves a new one the only candidate.
+			CollectionParameters.AddProperty("New", EPropertyBagPropertyType::Float);
+			ASSERT_THAT(AreEqual(FName("New"), FindRenameCandidate(Definition, "Level", StaleBindings["Level"])));
+		}
+
+		TEST_METHOD(ABindingInsideABoundStructSetsItsOwnField)
+		{
+			// An instanced struct parameter for the shared values, and a float for the level alone.
+			FSoundContainerPlaybackMetadata SharedValues;
+			SharedValues.Volume = -6.0f;
+			SharedValues.PitchShift = 3.0f;
+			const FInstancedStruct SharedValue = FInstancedStruct::Make(SharedValues);
+			FSubsonicParameterStore Store;
+			FInstancedPropertyBag& Parameters = Store.GetParameters();
+			Parameters.AddProperty("Shared", EPropertyBagPropertyType::Struct, FInstancedStruct::StaticStruct());
+			Parameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			ASSERT_THAT(IsTrue(Parameters.SetValueStruct("Shared", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<const uint8*>(&SharedValue))) == EPropertyBagResult::Success));
+			ASSERT_THAT(IsTrue(Parameters.SetValueFloat("Level", -12.0f) == EPropertyBagResult::Success));
+
+			// The level's own binding sets it whichever binding came first, and the rest comes from the struct's, as Play
+			// Source's Execute resolves its container.
+			const FName SharedPath = "Sounds.ContainerMetadata";
+			const FName LevelPath = "Sounds.ContainerMetadata.Volume";
+			for (const bool bLevelFirst : { true, false })
+			{
+				FSubsonicResolveTestAction Action;
+				Action.AddPropertyBinding(bLevelFirst ? FName("Level") : FName("Shared"), bLevelFirst ? LevelPath : SharedPath);
+				Action.AddPropertyBinding(bLevelFirst ? FName("Shared") : FName("Level"), bLevelFirst ? SharedPath : LevelPath);
+
+				Core::FExecutorContext Context;
+				Context.ParameterStores.Add(&Store);
+				Context.ActionScriptStruct = FSubsonicResolveTestAction::StaticStruct();
+				const FSoundContainer Sounds = Action.ResolveSounds(Context);
+				const FSoundContainerPlaybackMetadata* Resolved = Sounds.ContainerMetadata.GetPtr<FSoundContainerPlaybackMetadata>();
+				ASSERT_THAT(IsNotNull(Resolved));
+				ASSERT_THAT(IsNear(-12.0f, Resolved->Volume, UE_KINDA_SMALL_NUMBER));
+				ASSERT_THAT(IsNear(3.0f, Resolved->PitchShift, UE_KINDA_SMALL_NUMBER));
+			}
+		}
+
+		TEST_METHOD(TwoRenamedParametersBothRebindToTheNameTheyShare)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+			using namespace Core::BindingUtils;
+
+			const FName EventName = "TestEvent";
+			USubsonicEventCollection* Collection = MakeCollectionWithPlaySources({ EventName });
+			Core::FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+			const Core::FActionHandle ActionHandle{ .Event = { .Collection = Collection->GetHandle(), .EventName = EventName }, .Index = 0 };
+
+			// Two collection parameters, each driving a nested value, replaced by one that can take both.
+			const FName VolumePath = "Context.Sounds.ContainerMetadata.Volume";
+			const FName AttackPath = "Context.Sounds.SoundData[0].Metadata.AttackTime";
+			FInstancedPropertyBag& CollectionParameters = Definition.GetMutableParameters().GetParameters();
+			CollectionParameters.AddProperty("Level", EPropertyBagPropertyType::Float);
+			CollectionParameters.AddProperty("Fade", EPropertyBagPropertyType::Float);
+			Core::FSubsonicEventActionDefinition* ActionDefinition = Definition.FindMutableAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(ActionDefinition));
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Level", VolumePath);
+			ActionDefinition->GetMutableActionBase()->AddPropertyBinding("Fade", AttackPath);
+			CollectionParameters.RemovePropertyByName("Level");
+			CollectionParameters.RemovePropertyByName("Fade");
+			CollectionParameters.AddProperty("Gain", EPropertyBagPropertyType::Float);
+
+			// The targets are found before either binding moves, so the second is not lost to the first.
+			FOnStaleBindingsDetected& OnStaleBindingsDetected = Definition.GetOnStaleBindingsDetectedDelegate();
+			const FDelegateHandle RebindHandle = OnStaleBindingsDetected.AddLambda([](const FStaleBindingsMap&, EStaleBindingResponse& OutResponse)
+			{
+				OutResponse = EStaleBindingResponse::Rebind;
+			});
+			Definition.RemoveStaleBindings(Collection->GetHandle(), true /* bPromptRemoval */);
+			OnStaleBindingsDetected.Remove(RebindHandle);
+
+			const Core::FSubsonicEventActionDefinition* Rebound = Definition.FindAction(ActionHandle);
+			ASSERT_THAT(IsNotNull(Rebound));
+			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(VolumePath)));
+			ASSERT_THAT(AreEqual(FName("Gain"), Rebound->GetAction().Get().GetBoundParameterForProperty(AttackPath)));
+		}
+
+		TEST_METHOD(AnEditDropsTheBindingsOfEntriesPastTheEnd)
+		{
+			using namespace GeneratorSourceActionsTestPrivate;
+
+			// A selector of three waves, with bindings on the last entry, the first and a shared value.
+			FActionStruct Action = MakePlayAction(nullptr);
+			FGeneratorSourcePlayContext& Context = Action.GetMutable<FSubsonicEventAction_GeneratorSourcePlay>().Context;
+			Context.Sounds.SoundData = { MakeEntry(MakeWave()), MakeEntry(MakeWave()), MakeEntry(MakeWave()) };
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Random>());
+			const FName LastAttackPath = "Context.Sounds.SoundData[2].Metadata.AttackTime";
+			const FName FirstVolumePath = "Context.Sounds.SoundData[0].Metadata.Volume";
+			const FName SharedVolumePath = "Context.Sounds.ContainerMetadata.Volume";
+			Action.GetMutable().AddPropertyBinding("Last", LastAttackPath);
+			Action.GetMutable().AddPropertyBinding("First", FirstVolumePath);
+			Action.GetMutable().AddPropertyBinding("Shared", SharedVolumePath);
+
+			// An interactive edit leaves them all; a committed one after Sound mode kept one entry drops the last's alone.
+			Context.SetSoundMode(MakeMode<FSoundContainerMode_Sound>());
+			ASSERT_THAT(IsFalse(Action.GetMutable().OnPostEditChange(Core::FActionHandle(), true /* bInIsInteractive */, nullptr)));
+			ASSERT_THAT(IsTrue(Action.GetMutable().OnPostEditChange(Core::FActionHandle(), false /* bInIsInteractive */, nullptr)));
+			ASSERT_THAT(IsTrue(Action.Get().GetBoundParameterForProperty(LastAttackPath).IsNone()));
+			ASSERT_THAT(AreEqual(FName("First"), Action.Get().GetBoundParameterForProperty(FirstVolumePath)));
+			ASSERT_THAT(AreEqual(FName("Shared"), Action.Get().GetBoundParameterForProperty(SharedVolumePath)));
+
+			// Nothing left to drop, a further edit reports no change.
+			ASSERT_THAT(IsFalse(Action.GetMutable().OnPostEditChange(Core::FActionHandle(), false /* bInIsInteractive */, nullptr)));
 		}
 #endif // WITH_EDITOR
 	};

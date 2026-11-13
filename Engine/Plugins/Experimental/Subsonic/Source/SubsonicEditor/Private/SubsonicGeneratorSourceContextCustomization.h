@@ -4,8 +4,13 @@
 
 #include "Containers/Array.h"
 #include "IPropertyTypeCustomization.h"
+#include "Layout/Visibility.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/NameTypes.h"
 
+class FAssetThumbnailPool;
+class IDetailChildrenBuilder;
+class IPropertyHandle;
 class IPropertyUtilities;
 class SWidget;
 class USoundWave;
@@ -19,10 +24,17 @@ namespace UE::Subsonic
 
 namespace UE::Subsonic::Editor
 {
-	// Customizes both the sound and parameter-store pairings: FGeneratorSourceContext, a Sound and its store, and Play
-	// Source's FGeneratorSourcePlayContext, whose Sound mode plays the first entry of its Sounds array. For the latter it
-	// shows the mode with its own settings, a single Sound picker in Sound mode and the Waves array in Selector mode; with
-	// actions in both kinds of mode selected, the mode alone.
+	/**
+	 * Customizes both the sound and parameter-store pairings: FGeneratorSourceContext, a Sound and its store, and Play
+	 * Source's FGeneratorSourcePlayContext, whose sounds are an FSoundContainer.
+	 *
+	 * For Play Source it shows the container's Load Behavior and Mode, then rows that follow the mode. Sound mode: one
+	 * Sound picker on the first entry's wave, then the shared level, pitch and filters and that entry's window, fades and
+	 * release, which hide while the Sound is a MetaSound, as it reads its own parameters. Selector mode: the shared values,
+	 * then the Waves, one group per entry headed by its wave and holding all of its own values. The values sit as plain
+	 * rows, out of the instanced UStructs that hold them, whose types the action's rules set. With actions in both kinds of
+	 * mode selected, Load Behavior and Mode alone show.
+	 */
 	class FGeneratorSourceContextCustomization : public IPropertyTypeCustomization
 	{
 	public:
@@ -64,8 +76,14 @@ namespace UE::Subsonic::Editor
 		// is always present, so this is false only when every available parameter has been added.
 		bool CanSetParameter();
 
-		// Empty when the handle no longer resolves (see HasValidContextHandle).
-		TArray<FContextView> GetContextViews() const;
+		// Empty when the handle no longer resolves (see HasValidContextHandle). bLoadSounds loads Play Source's Sound mode
+		// sound if it is not loaded yet; without it a view holds the sound only while it is loaded, for a check made every
+		// frame, which must never load one.
+		TArray<FContextView> GetContextViews(bool bLoadSounds = true) const;
+
+		// Sound mode's playback values hide while a selected action's Sound is a MetaSound. Read every frame, so a Sound
+		// set on the card hides them too.
+		EVisibility GetSoundModeValuesVisibility() const;
 
 		// True when the cached context handle still resolves to a live property node. A cached handle can
 		// outlive its node when the referenced Sound recompiles and the enclosing instanced-struct rebuilds
@@ -74,26 +92,37 @@ namespace UE::Subsonic::Editor
 		// AccessRawData and NotifyPreChange call on the handle.
 		bool HasValidContextHandle() const;
 
-		// Initializes each instance's Sound and drops the parameters it no longer offers, then rebuilds the rows.
+		// One selector entry of the Waves array: a group headed by its wave, holding its values.
+		void OnGenerateWaveEntry(TSharedRef<IPropertyHandle> EntryHandle, int32 Index, IDetailChildrenBuilder& ChildBuilder);
+
+		// Conforms each Play Source context's sounds to their mode, so every entry holds the values Play Source reads and
+		// a selector only the waves it picks. Then initializes each instance's Sound, drops the parameters it no longer
+		// offers, and rebuilds the rows. Bound to the mode, the entries array and each wave, never to the values, so an
+		// edit of a value rebuilds nothing.
 		void OnSoundChanged();
 
-		// Conforms each Play Source context's Sounds to its new mode, then refreshes as a Sound change does.
-		void OnSoundModeChanged();
-
-		// Sound mode's picker, which also takes a first entry into an empty Sounds array. Its Clear empties that entry
-		// and keeps it.
+		// Sound mode's picker, which also takes a first entry into an empty container. Its Clear empties that entry and
+		// keeps it.
 		void OnSoundPicked(const FAssetData& Asset);
 
 		// Opts into a new parameter, snapshotting its current default value.
 		void OnSetParameter(FName ParamName);
 
 		TSharedPtr<IPropertyHandle> StructPropertyHandle;
+
+		// FGeneratorSourceContext's Sound, or Play Source's entries array, FSoundContainer::SoundData.
 		TSharedPtr<IPropertyHandle> SoundHandle;
+
+		// Play Source's FSoundContainer members other than its entries.
+		TSharedPtr<IPropertyHandle> ContainerMetadataHandle;
+		TSharedPtr<IPropertyHandle> LoadBehaviorHandle;
 		TSharedPtr<IPropertyHandle> SoundModeHandle;
+
 		TSharedPtr<IPropertyHandle> SourceParametersHandle;
+		TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 		TWeakPtr<IPropertyUtilities> PropertyUtilitiesWeak;
 
-		// Whether the property holds Play Source's FGeneratorSourcePlayContext, whose SoundHandle is the Sounds array.
+		// Whether the property holds Play Source's FGeneratorSourcePlayContext.
 		bool bIsPlayContext = false;
 	};
 } // namespace UE::Subsonic::Editor

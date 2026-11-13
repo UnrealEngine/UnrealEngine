@@ -4,6 +4,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Delegates/Delegate.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "Misc/Attribute.h"
 #include "Misc/Optional.h"
@@ -30,9 +31,29 @@ namespace UE::Subsonic::Editor
 		FSlateRoundedBoxBrush BackgroundBrush;
 		float BarGap;
 		float BarWidth;
+
+		// The binding button beside a box while the box is hovered, which the Play Source card's knobs show too: its shape,
+		// filled with BindButtonColor and its link icon tinted BindIconColor, or BoundColor and BoundIconColor while the
+		// value is bound.
+		FSlateRoundedBoxBrush BindButtonBrush;
+		FLinearColor BindButtonColor;
+		FLinearColor BindIconColor;
+		FLinearColor BoundColor;
+		FLinearColor BoundIconColor;
+
 		FLinearColor CenterLineColor;
 		FLinearColor ClipColor;
 		FLinearColor EnvelopeColor;
+
+		// A box handle's shape and rim; MakeBox fills it with HandleColor.
+		FSlateRoundedBoxBrush HandleBrush;
+		FLinearColor HandleColor;
+
+		// The label beside a hovered or bound box.
+		FSlateRoundedBoxBrush HandleLabelBrush;
+		FLinearColor HandleLabelColor;
+		FSlateFontInfo HandleLabelFont;
+
 		FLinearColor PlayheadColor;
 		FLinearColor TimeTextColor;
 		FSlateFontInfo TimeTextFont;
@@ -46,14 +67,21 @@ namespace UE::Subsonic::Editor
 	};
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsWaveformLaneHandleEditable, EWaveformLaneHandle /* Handle */);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsWaveformLaneHandleBindable, EWaveformLaneHandle /* Handle */);
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsWaveformLaneHandleBound, EWaveformLaneHandle /* Handle */);
+	DECLARE_DELEGATE_RetVal_OneParam(FText, FGetWaveformLaneHandleLabel, EWaveformLaneHandle /* Handle */);
 	DECLARE_DELEGATE_TwoParams(FOnWaveformLaneHandleDragged, EWaveformLaneHandle /* Handle */, float /* Value */);
+	DECLARE_DELEGATE_TwoParams(FOnWaveformLaneHandleBindRequested, EWaveformLaneHandle /* Handle */, const FVector2D& /* ScreenPosition */);
 
 	// Paints fixed-resolution min/max peak bins for one sound as a compact lane of bars. Owns no
 	// audio data: Data is supplied by the caller (typically from FSoundWaveLaneDataCache) and is
 	// never (re)built from OnPaint. A null Data attribute paints background and center line only.
-	// A drag that starts on an editable handle, a window bound's bar or a fade's ramp (see
-	// FindWaveformLaneHandleAt), reports the handle's new values; the owner writes them, and the lane follows
-	// through Envelope.
+	// The full lane (bShowEnvelope) draws a box for the fade in, the level and the fade out on the envelope (see
+	// GetWaveformLaneBoxCenter). A drag that starts on an editable box or a window bound's bar (see
+	// FindWaveformLaneHandleAt) reports the handle's new values; the owner writes them, and the lane follows through
+	// Envelope. Hovering a box shows its label and a binding button, which asks the owner for the box's binding menu;
+	// a bound box keeps both in view. The pointer is a grab hand over an editable box, closed while it drags, and a
+	// resize arrow over a bar.
 	class SWaveformLane : public SLeafWidget
 	{
 	public:
@@ -66,14 +94,18 @@ namespace UE::Subsonic::Editor
 			{ }
 
 			SLATE_ARGUMENT(bool, bShowAxisLabels) // +-1.0 on the wave and a start/middle/end time row under it
-			SLATE_ARGUMENT(bool, bShowEnvelope) // the envelope's outline over the bars, and the window's bounds wherever they fall, as the mock draws them
+			SLATE_ARGUMENT(bool, bShowEnvelope) // the envelope's outline and boxes over the bars, and the window's bounds wherever they fall, as the mock draws them
 			SLATE_ARGUMENT(bool, bStackChannels) // false: one lane of per-bin max magnitude across channels
 			SLATE_ATTRIBUTE(TSharedPtr<const FWaveformLaneData>, Data)
 			SLATE_ATTRIBUTE(FWaveformLaneEnvelope, Envelope)
 			SLATE_ARGUMENT(float, LaneHeight) // desired height, 76 by default (16 for a collapsed summary); a taller slot stretches the lane
 			SLATE_ATTRIBUTE(TOptional<float>, PlayheadSeconds)
 			SLATE_STYLE_ARGUMENT(FWaveformLaneStyle, Style) // unset: "SubsonicEditor.WaveformLane" from the SubsonicStyle set
+			SLATE_EVENT(FIsWaveformLaneHandleBindable, CanBindHandle) // unbound, no box shows a binding button
+			SLATE_EVENT(FGetWaveformLaneHandleLabel, GetHandleLabel) // a hovered or bound box's label; unbound, none shows
+			SLATE_EVENT(FIsWaveformLaneHandleBound, IsHandleBound) // unbound, no box reads as bound
 			SLATE_EVENT(FIsWaveformLaneHandleEditable, IsHandleEditable) // unbound, nothing on the lane drags
+			SLATE_EVENT(FOnWaveformLaneHandleBindRequested, OnHandleBindRequested) // a press on a box's binding button, with the screen position under the button
 			SLATE_EVENT(FSimpleDelegate, OnHandleDragEnded) // on release, when the drag loses its capture, or when the lane is destroyed mid-drag
 			SLATE_EVENT(FOnWaveformLaneHandleDragged, OnHandleDragged) // each value a drag reaches (see DragWaveformLaneHandle)
 		SLATE_END_ARGS()
@@ -93,6 +125,8 @@ namespace UE::Subsonic::Editor
 		};
 
 		// WaveGeometry is the area the bars span, above the time row when axis labels show.
+		// Draws from LayerId up, and returns the last layer it used.
+		int32 DrawBoxes(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const;
 		void DrawEnvelope(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const;
 		void DrawPlayhead(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const;
 		void DrawTimeLabels(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const;
@@ -101,15 +135,35 @@ namespace UE::Subsonic::Editor
 		void DrawWindow(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const;
 		void EndHandleDrag();
 
-		// The handle a press at LocalX would drag, if it is editable and there is a wave. OutDurationSeconds is the
-		// duration of the data it was found against.
-		TOptional<EWaveformLaneHandle> FindDraggableHandle(float LocalX, float Width, float& OutDurationSeconds) const;
+		// Clears the hovered box once the pointer is off the lane. Not for the destructor, as it invalidates the lane.
+		void ClearHoverOffLane();
+
+		// The rectangle, within the wave area of WaveSize, of the binding button beside the box of Handle: on the box's
+		// right in the wave's left half, and on its left in the right half, so the label beside it stays on the lane.
+		// Unset while the box has no center (see GetWaveformLaneBoxCenter).
+		TOptional<FSlateRect> GetBindButtonRect(EWaveformLaneHandle Handle, FVector2f WaveSize, float DurationSeconds) const;
+
+		// The box handle the pointer at WavePosition, within the wave area of WaveSize, is over: the hovered box while the
+		// pointer is over it, its binding button or the gap between them; else the box under the pointer; else a bound box's
+		// button. Unset on a lane without the envelope, without a wave, or off every box.
+		TOptional<EWaveformLaneHandle> FindHoveredBox(FVector2f WavePosition, FVector2f WaveSize) const;
+
+		// The handle a press at WavePosition, within the wave area of WaveSize, would drag, if it is editable and there is
+		// a wave. OutDurationSeconds is the duration of the data it was found against.
+		TOptional<EWaveformLaneHandle> FindDraggableHandle(FVector2f WavePosition, FVector2f WaveSize, float& OutDurationSeconds) const;
+
+		// The area the bars span within Geometry, as OnPaint lays it out: below the top padding and above the time row
+		// when axis labels show.
+		FGeometry MakeWaveGeometry(const FGeometry& Geometry) const;
+
+		bool IsBoxBound(EWaveformLaneHandle Handle) const;
 
 		virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 		virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 		virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 		virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
@@ -120,10 +174,14 @@ namespace UE::Subsonic::Editor
 		bool bShowAxisLabels = false;
 		bool bShowEnvelope = false;
 		bool bStackChannels = false;
+		FIsWaveformLaneHandleBindable CanBindHandle;
 		TAttribute<TSharedPtr<const FWaveformLaneData>> Data;
 		TAttribute<FWaveformLaneEnvelope> Envelope;
+		FGetWaveformLaneHandleLabel GetHandleLabel;
+		FIsWaveformLaneHandleBound IsHandleBound;
 		FIsWaveformLaneHandleEditable IsHandleEditable;
 		float LaneHeight = 76.0f;
+		FOnWaveformLaneHandleBindRequested OnHandleBindRequested;
 		FSimpleDelegate OnHandleDragEnded;
 		FOnWaveformLaneHandleDragged OnHandleDragged;
 		TAttribute<TOptional<float>> PlayheadSeconds;
@@ -136,6 +194,9 @@ namespace UE::Subsonic::Editor
 		FWaveformLaneEnvelope DragEnvelope;
 		float DragLastValue = 0.0f;
 		FVector2f DragStartPosition = FVector2f::ZeroVector;
+
+		// The box under the pointer, or whose binding button is, between moves; unset off the boxes and while dragging.
+		TOptional<EWaveformLaneHandle> HoveredBox;
 
 		// Outer index is the band (1 unless bStackChannels); inner index is the bar.
 		mutable TArray<TArray<FBarPeaks>> CachedBands;

@@ -40,6 +40,21 @@ namespace UE::Subsonic::Core::BindingUtils
 
 			return { };
 		}
+
+		// Whether a reference of From's kind can be stored into To's kind: the same kind, whose values copy as they
+		// are, or a hard object reference into a soft one. A soft reference never drives a hard one, as that needs a
+		// load, and no other mix of kinds (weak, lazy, class) shares a value layout.
+		bool CanStoreObjectReference(const FObjectPropertyBase& From, const FObjectPropertyBase& To)
+		{
+			if (From.GetClass() == To.GetClass())
+			{
+				return true;
+			}
+
+			const bool bFromHardObject = From.IsA<FObjectProperty>() && !From.IsA<FClassProperty>();
+			const bool bToSoftObject = To.IsA<FSoftObjectProperty>() && !To.IsA<FSoftClassProperty>();
+			return bFromHardObject && bToSoftObject;
+		}
 	} // namespace BindingUtilsPrivate
 
 	FName MakePathName(TConstArrayView<FName> Segments)
@@ -92,7 +107,8 @@ namespace UE::Subsonic::Core::BindingUtils
 		const FObjectPropertyBase* ActionObj = CastField<FObjectPropertyBase>(ToAction);
 		const FObjectPropertyBase* BagObj = CastField<FObjectPropertyBase>(FromBag);
 
-		return ActionObj && BagObj && BagObj->PropertyClass->IsChildOf(ActionObj->PropertyClass);
+		return ActionObj && BagObj && BagObj->PropertyClass->IsChildOf(ActionObj->PropertyClass)
+			&& BindingUtilsPrivate::CanStoreObjectReference(*BagObj, *ActionObj);
 	}
 
 	bool CopyCompatibleValue(const FProperty* FromProp, const void* FromAddr, const FProperty* ToProp, void* ToAddr)
@@ -132,14 +148,22 @@ namespace UE::Subsonic::Core::BindingUtils
 			}
 		}
 
-		// Object subclass widening: pointer copy is type-stable across an IsChildOf relation.
-		// Mirrors the asymmetric direction (FromBag IsChildOf ToAction) ArePropertiesBindingCompatible
-		// admits so the two helpers stay in sync on accepted shapes.
+		// Object subclass widening: pointer copy is type-stable across an IsChildOf relation between properties of
+		// one kind. A hard reference into a soft one is read as an object and stored as a path, since the two kinds
+		// lay their values out differently. Mirrors the asymmetric direction (FromBag IsChildOf ToAction) and the
+		// kinds ArePropertiesBindingCompatible admits, so the two helpers stay in sync on accepted shapes.
 		const FObjectPropertyBase* FromObj = CastField<FObjectPropertyBase>(FromProp);
 		const FObjectPropertyBase* ToObj   = CastField<FObjectPropertyBase>(ToProp);
-		if (FromObj && ToObj && FromObj->PropertyClass->IsChildOf(ToObj->PropertyClass))
+		if (FromObj && ToObj && FromObj->PropertyClass->IsChildOf(ToObj->PropertyClass) && BindingUtilsPrivate::CanStoreObjectReference(*FromObj, *ToObj))
 		{
-			ToProp->CopyCompleteValue(ToAddr, FromAddr);
+			if (FromObj->GetClass() == ToObj->GetClass())
+			{
+				ToProp->CopyCompleteValue(ToAddr, FromAddr);
+			}
+			else
+			{
+				ToObj->SetObjectPropertyValue(ToAddr, FromObj->GetObjectPropertyValue(FromAddr));
+			}
 			return true;
 		}
 
@@ -348,6 +372,99 @@ namespace UE::Subsonic::Core::BindingUtils
 	}
 
 #if WITH_EDITOR
+	FBindingSource FindBindingSource(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FName ParamName, const FProperty& Target)
+	{
+		const auto CanDrive = [&Target](const FPropertyBagPropertyDesc* Desc)
+		{
+			return Desc && Desc->CachedProperty && ArePropertiesBindingCompatible(Desc->CachedProperty, &Target);
+		};
+
+		if (Event)
+		{
+			const FSubsonicParameterStore& EventParameters = Event->GetParameters();
+			if (const FPropertyBagPropertyDesc* Desc = EventParameters.FindPropertyDescByName(ParamName); CanDrive(Desc))
+			{
+				return { .Store = &EventParameters, .Desc = Desc, .bIsEventParameter = true };
+			}
+		}
+
+		// Set once the search ends: on the parameter that can drive Target, or empty at a public one that cannot.
+		TOptional<FBindingSource> Found;
+		const auto SearchLevel = [&CanDrive, &Found, ParamName](const FSubsonicParameterStore& Store)
+		{
+			if (const FPropertyBagPropertyDesc* Desc = Store.FindPropertyDescByName(ParamName))
+			{
+				if (CanDrive(Desc))
+				{
+					Found = FBindingSource{ .Store = &Store, .Desc = Desc };
+				}
+				else if (Store.GetMemberAccess(ParamName) == ESubsonicMemberAccess::Public)
+				{
+					Found = FBindingSource{ };
+				}
+			}
+			return Found.IsSet();
+		};
+
+		if (!SearchLevel(Definition.GetParameters()))
+		{
+			for (const FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
+			{
+				if (Ancestor && SearchLevel(Ancestor->GetParameters()))
+				{
+					break;
+				}
+			}
+		}
+
+		return Found.Get(FBindingSource{ });
+	}
+
+	void SeedBindings(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct)
+	{
+		struct FSeed
+		{
+			FName ParamName;
+			FName Path;
+			int32 Depth = 0;
+		};
+		TArray<FSeed, TInlineAllocator<16>> Seeds;
+		for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : Action.GetBindings())
+		{
+			for (const FName& Path : BindingPair.Value.Properties)
+			{
+				TStringBuilder<256> PathBuilder;
+				Path.ToString(PathBuilder);
+				Seeds.Add(FSeed{ BindingPair.Key, Path, GetPathDepth(PathBuilder.ToView()) });
+			}
+		}
+		Seeds.Sort([](const FSeed& A, const FSeed& B) { return A.Depth < B.Depth; });
+
+		// Each path resolves as its turn comes, after any copy of what holds it, which can move the memory it names.
+		for (const FSeed& Seed : Seeds)
+		{
+			const FResolvedActionProperty Resolved = ResolvePropertyByPath(&Action, &ActionStruct, Seed.Path);
+			if (!Resolved.Property || !Resolved.ValueAddress || Resolved.Property->HasMetaData("NoBinding"))
+			{
+				continue;
+			}
+
+			const FBindingSource Source = FindBindingSource(Definition, Event, Seed.ParamName, *Resolved.Property);
+			if (!Source.Store || !Source.Desc)
+			{
+				continue;
+			}
+
+			// CopyCompatibleValue, as the runtime overlay does: the gate admits pairs of another width or kind, such as an
+			// object parameter driving a soft object field, which a raw copy would corrupt.
+			const FConstStructView BagView = Source.Store->GetConstParameters().GetValue();
+			if (const void* SourceAddress = Source.Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory()))
+			{
+				CopyCompatibleValue(Source.Desc->CachedProperty, SourceAddress, Resolved.Property, const_cast<void*>(Resolved.ValueAddress));
+			}
+		}
+	}
+
 	FStaleBindingsMap FindStaleBindings(const FSubsonicEventCollectionDefinition& Definition, const FCollectionHandle& ParentHandle)
 	{
 		FStaleBindingsMap StaleBindings;
@@ -371,37 +488,22 @@ namespace UE::Subsonic::Core::BindingUtils
 
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : ActionBase->GetBindings())
 				{
+					// A binding is stale only when no parameter of its name can drive it, as a cooked build reads them: the
+					// event's own, else the collection's or an inherited ancestor's (see FindBindingSource).
 					const FName& ParamName = BindingPair.Key;
-					// Resolution order: (1) event-definition parameters, (2) the child's local
-					// collection parameters, (3) inherited (effective) collection parameters. A binding
-					// is stale only when no layer satisfies it -- so a binding to an inherited parameter
-					// is not flagged. Leftmost ancestor wins among (3).
-					const FPropertyBagPropertyDesc* BagDesc = Event.GetParameters().FindPropertyDescByName(ParamName);
-					if (!BagDesc)
-					{
-						const FSubsonicParameterStore* SourceStore = nullptr;
-						BagDesc = Definition.FindEffectiveCollectionParameterDesc(ParamName, SourceStore);
-					}
-
-					const bool bNoParamFound = !BagDesc || !BagDesc->CachedProperty;
 					for (const FName& BoundPropName : BindingPair.Value.Properties)
 					{
-						if (!bNoParamFound)
+						// const_cast is safe here: ResolvePropertyByPath does not write through
+						// ContainerPtr. Only the returned ValueAddress would permit writes, and it is
+						// discarded. BoundPropName is an action-relative, dot- and bracket-qualified path
+						// (e.g. "Context.Sound", "Modifiers[0].Sound") authored by the editor binding
+						// extension, so ResolvePropertyByPath is required to descend nested structs and
+						// indexed elements; a top-level name lookup would flag every such binding as stale.
+						const FResolvedActionProperty Resolved = ResolvePropertyByPath(const_cast<FSubsonicEventActionBase*>(ActionBase), ActionStructType, BoundPropName);
+						if (!Resolved.Property || !FindBindingSource(Definition, &Event, ParamName, *Resolved.Property).Desc)
 						{
-							// const_cast is safe here: ResolvePropertyByPath does not write through
-							// ContainerPtr. Only the returned ValueAddress would permit writes, and it is
-							// discarded. BoundPropName is an action-relative, dot- and bracket-qualified path
-							// (e.g. "Context.Sound", "Modifiers[0].Sound") authored by the editor binding
-							// extension, so ResolvePropertyByPath is required to descend nested structs and
-							// indexed elements; a top-level name lookup would flag every such binding as stale.
-							FResolvedActionProperty Resolved = ResolvePropertyByPath(const_cast<FSubsonicEventActionBase*>(ActionBase), ActionStructType, BoundPropName);
-							if (Resolved.Property && BagDesc->CachedProperty && ArePropertiesBindingCompatible(BagDesc->CachedProperty, Resolved.Property))
-							{
-								continue;
-							}
+							StaleBindings.FindOrAdd(ParamName).Add(FStalePropertyHandle { .Action = ActionHandle, .Property = BoundPropName });
 						}
-
-						StaleBindings.FindOrAdd(ParamName).Add(FStalePropertyHandle { .Action = ActionHandle, .Property = BoundPropName });
 					}
 				}
 			}
@@ -412,23 +514,39 @@ namespace UE::Subsonic::Core::BindingUtils
 
 	FName FindRenameCandidate(const FSubsonicEventCollectionDefinition& Definition, FName OldParamName, const TArray<FStalePropertyHandle>& StaleEntries)
 	{
-		// Collect the set of action property types that were bound to the old parameter name.
-		TArray<const FProperty*> StaleActionProps;
+		// The property each stale binding drives, with the event whose action holds it. Each entry's path resolves as
+		// FindStaleBindings resolves it, so a nested, instanced or array-element path (e.g.
+		// "Context.Sounds.SoundData[0].Metadata.AttackTime") gives its leaf property, where a lookup among the action's own
+		// members would find none and leave every such binding behind on a rename.
+		struct FStaleTarget
+		{
+			const FSubsonicEvent* Event = nullptr;
+			const FProperty* Property = nullptr;
+		};
+		TArray<FStaleTarget> StaleTargets;
+		TSet<FName> StaleEventNames;
 		for (const FStalePropertyHandle& Entry : StaleEntries)
 		{
+			StaleEventNames.Add(Entry.Action.Event.EventName);
 			if (const FSubsonicEventActionDefinition* ActionDef = Definition.FindAction(Entry.Action))
 			{
-				if (const UScriptStruct* ActionStruct = ActionDef->GetAction().GetScriptStruct())
+				const TInstancedStruct<FSubsonicEventActionBase>& Action = ActionDef->GetAction();
+				const FSubsonicEventActionBase* ActionBase = Action.GetPtr();
+				const UScriptStruct* ActionStruct = Action.GetScriptStruct();
+				if (ActionBase && ActionStruct)
 				{
-					if (const FProperty* ActionProp = ActionStruct->FindPropertyByName(Entry.Property))
+					// const_cast is safe here, as in FindStaleBindings: ResolvePropertyByPath does not write through
+					// ContainerPtr, and the returned ValueAddress is discarded.
+					const FResolvedActionProperty Resolved = ResolvePropertyByPath(const_cast<FSubsonicEventActionBase*>(ActionBase), ActionStruct, Entry.Property);
+					if (Resolved.Property)
 					{
-						StaleActionProps.AddUnique(ActionProp);
+						StaleTargets.Add({ .Event = Definition.FindEvent(Entry.Action.Event.EventName), .Property = Resolved.Property });
 					}
 				}
 			}
 		}
 
-		if (StaleActionProps.IsEmpty())
+		if (StaleTargets.IsEmpty())
 		{
 			return NAME_None;
 		}
@@ -450,57 +568,71 @@ namespace UE::Subsonic::Core::BindingUtils
 			}
 		}
 
-		// Scan a single bag for exactly one candidate parameter that:
-		// 1. Is NOT the old name
-		// 2. Is NOT already referenced by an existing binding
-		// 3. Is type-compatible with the stale action properties
-		// Returns NAME_None if zero or multiple candidates (ambiguous).
-		auto FindCandidateInBag = [&](const UPropertyBag* Bag)
+		// The parameters of the collection's bag whose type can drive every stale target: an event's parameter of one of
+		// these names cannot be told apart from the collection's, as a binding names either the same way.
+		TSet<FName> CollectionNames;
+
+		// The one parameter of Store's bag that could have taken OldParamName's place: not the old name, bound nowhere, of a
+		// type that can drive every stale target, and the one every stale binding would read under its name (see
+		// FindBindingSource), so a collection parameter that an event's own of its name comes before is not the
+		// collection's candidate. An event's parameter of a name the collection's bag also offers is none either. Unset when
+		// the bag holds no such parameter, or several (ambiguous).
+		const auto FindCandidateInStore = [&](const FSubsonicParameterStore& Store, bool bIsCollectionStore) -> TOptional<FName>
 		{
-			const FName* BagCandidate = nullptr;
-
-			if (Bag)
+			const UPropertyBag* Bag = Store.GetConstParameters().GetPropertyBagStruct();
+			if (!Bag)
 			{
-				for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
-				{
-					if (Desc.Name != OldParamName && !ExistingBoundParams.Contains(Desc.Name) && Desc.CachedProperty)
-					{
-						const bool bAllCompatible = Algo::AllOf(StaleActionProps, [&Desc](const FProperty* ActionProp)
-						{
-							return ArePropertiesBindingCompatible(Desc.CachedProperty, ActionProp);
-						});
+				return { };
+			}
 
-						if (bAllCompatible)
-						{
-							if (!BagCandidate || *BagCandidate == Desc.Name)
-							{
-								BagCandidate = &Desc.Name;
-							}
-							else
-							{
-								// Ambiguous within this bag
-								BagCandidate = nullptr;
-								break;
-							}
-						}
-					}
+			TArray<FName, TInlineAllocator<2>> Candidates;
+			for (const FPropertyBagPropertyDesc& Desc : Bag->GetPropertyDescs())
+			{
+				if (Desc.Name == OldParamName || ExistingBoundParams.Contains(Desc.Name) || !Desc.CachedProperty
+					|| !Algo::AllOf(StaleTargets, [&Desc](const FStaleTarget& Target) { return ArePropertiesBindingCompatible(Desc.CachedProperty, Target.Property); }))
+				{
+					continue;
+				}
+
+				if (bIsCollectionStore)
+				{
+					CollectionNames.Add(Desc.Name);
+				}
+				else if (CollectionNames.Contains(Desc.Name))
+				{
+					continue;
+				}
+
+				const bool bIsReadByEveryBinding = Algo::AllOf(StaleTargets, [&Definition, &Store, &Desc](const FStaleTarget& Target)
+				{
+					return FindBindingSource(Definition, Target.Event, Desc.Name, *Target.Property).Store == &Store;
+				});
+				if (bIsReadByEveryBinding)
+				{
+					Candidates.Add(Desc.Name);
 				}
 			}
-			return BagCandidate;
+
+			return Candidates.Num() == 1 ? TOptional<FName>(Candidates[0]) : TOptional<FName>();
 		};
 
-		// Check collection bags first (most common rename target), then each event bag independently.
-		// Scanning per-bag prevents unrelated parameters in other bags from creating false ambiguity.
-		if (const FName* Result = FindCandidateInBag(Definition.GetParameters().GetConstParameters().GetPropertyBagStruct()))
+		// Check the collection bag first (most common rename target), then the event's own. Scanning per-bag prevents
+		// unrelated parameters in other bags from creating false ambiguity.
+		if (const TOptional<FName> Result = FindCandidateInStore(Definition.GetParameters(), true /* bIsCollectionStore */))
 		{
 			return *Result;
 		}
 
-		for (const TPair<FName, FSubsonicEvent>& EventPair : Definition.GetEvents())
+		// An event's parameter reaches only its own actions, and the candidate takes every stale binding of OldParamName,
+		// so an event's bag is searched only while those bindings all belong to it.
+		if (StaleEventNames.Num() == 1)
 		{
-			if (const FName* Result = FindCandidateInBag(EventPair.Value.GetParameters().GetConstParameters().GetPropertyBagStruct()))
+			if (const FSubsonicEvent* Event = Definition.FindEvent(*StaleEventNames.CreateConstIterator()))
 			{
-				return *Result;
+				if (const TOptional<FName> Result = FindCandidateInStore(Event->GetParameters(), false /* bIsCollectionStore */))
+				{
+					return *Result;
+				}
 			}
 		}
 

@@ -1,0 +1,116 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StandardDataStores/SubsonicSoundContainerDataStore.h"
+
+#include "Engine/StreamableManager.h"
+#include "Sound/SoundWave.h"
+#include "SubsonicCoreLog.h"
+#include "SubsonicEventCollection.h"
+#include "SubsonicSoundContainer.h"
+#include "UObject/SoftObjectPath.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicSoundContainerDataStore)
+
+namespace UE::Subsonic
+{
+	void USubsonicSoundContainerDataStore::Deinitialize()
+	{
+		for (TPair<Core::FExecutorScopeKey, FExecutorWaves>& Pair : ExecutorWaves)
+		{
+			ReleaseRequest(Pair.Value.Request);
+		}
+		ExecutorWaves.Empty();
+
+		Super::Deinitialize();
+	}
+
+	void USubsonicSoundContainerDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+	{
+		const Core::FSubsonicEventCollectionDefinition* Collection = InExecutor.GetCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		TArray<FSoftObjectPath> Paths;
+		SoundContainer::GatherWavesToLoadWithCollection(*Collection, Paths);
+		if (Paths.IsEmpty())
+		{
+			return;
+		}
+
+		FExecutorWaves& Waves = ExecutorWaves.FindOrAdd(Core::FExecutorScopeKey(InExecutor));
+		if (Waves.Request.IsValid())
+		{
+			Waves.Request->ReleaseHandle();
+		}
+		Waves.Request = StreamableManager.RequestAsyncLoad(MoveTemp(Paths));
+	}
+
+	void USubsonicSoundContainerDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
+	{
+		FExecutorWaves Waves;
+		if (ExecutorWaves.RemoveAndCopyValue(Core::FExecutorScopeKey(InExecutor), Waves))
+		{
+			ReleaseRequest(Waves.Request);
+		}
+	}
+
+	void USubsonicSoundContainerDataStore::ReleaseRequest(const TSharedPtr<FStreamableHandle>& Request)
+	{
+		if (!Request.IsValid())
+		{
+			return;
+		}
+
+		// A release defers while the request still loads, which would keep the waves it has loaded until the rest arrive;
+		// a cancel lets them go now.
+		if (Request->IsLoadingInProgress())
+		{
+			Request->CancelHandle();
+		}
+		else
+		{
+			Request->ReleaseHandle();
+		}
+	}
+
+	void USubsonicSoundContainerDataStore::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	{
+		USubsonicSoundContainerDataStore* This = CastChecked<USubsonicSoundContainerDataStore>(InThis);
+		for (TPair<Core::FExecutorScopeKey, FExecutorWaves>& Pair : This->ExecutorWaves)
+		{
+			Collector.AddReferencedObjects(Pair.Value.Loaded);
+		}
+
+		Super::AddReferencedObjects(InThis, Collector);
+	}
+
+	USoundWave* USubsonicSoundContainerDataStore::LoadWave(const Core::FExecutorScopeKey& InKey, const FSoundContainer& Container, int32 Index)
+	{
+		if (!Container.SoundData.IsValidIndex(Index))
+		{
+			return nullptr;
+		}
+
+		const TSoftObjectPtr<USoundWave>& SoftWave = Container.SoundData[Index].SoundWave;
+		USoundWave* Wave = SoftWave.Get();
+		if (!Wave && !SoftWave.IsNull())
+		{
+			if (Container.LoadBehavior == ESubsonicSoundContainerLoadBehavior::WithCollection)
+			{
+				UE_LOGF(LogSubsonic, Warning,
+					"Loading '%ls' as it plays: its container loads with the executor, which has not loaded it yet.",
+					*SoftWave.ToString())
+			}
+			Wave = SoftWave.LoadSynchronous();
+		}
+
+		return Wave;
+	}
+
+	void USubsonicSoundContainerDataStore::KeepWave(const Core::FExecutorScopeKey& InKey, USoundWave& Wave)
+	{
+		ExecutorWaves.FindOrAdd(InKey).Loaded.AddUnique(&Wave);
+	}
+} // namespace UE::Subsonic

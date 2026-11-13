@@ -6,9 +6,12 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
 #include "ContentBrowserDelegates.h"
 #include "Delegates/Delegate.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GenericPlatform/ICursor.h"
@@ -21,6 +24,7 @@
 #include "Layout/Margin.h"
 #include "Layout/SlateRect.h"
 #include "Layout/Visibility.h"
+#include "Layout/WidgetPath.h"
 #include "Math/Color.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
@@ -41,20 +45,27 @@
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateColor.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/WidgetStyle.h"
+#include "SubsonicBindingMenu.h"
+#include "SubsonicEventCollectionObjects.h"
 #include "SubsonicPlayActionEventViewCustomization.h"
+#include "SubsonicSoundContainer.h"
 #include "SWaveformLane.h"
 #include "Textures/SlateIcon.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "WaveformLaneData.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SAudioToolkitKnobWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicPlayActionCard"
@@ -67,13 +78,17 @@ namespace UE::Subsonic::Editor
 		// The body's lane stretches to the height of the card, which the knob bank sets, and never goes below this.
 		constexpr float MinLaneHeight = 76.0f;
 
-		// A selector row's mini lane, and the editable lane the row opens to.
+		// A selector row's mini lane, and the editable lane the row opens to, which stretches to the row's bank.
 		constexpr float SelectorRowLaneHeight = 12.0f;
 		constexpr float SelectorRowLaneWidth = 52.0f;
 		constexpr float SelectorRowOpenLaneHeight = 64.0f;
 
 		constexpr float SummaryLaneHeight = 16.0f;
 		constexpr float SummaryLaneWidth = 54.0f;
+
+		// The binding button on a knob, the size of a lane box's (see SWaveformLane): a square around its link icon.
+		constexpr float BindButtonSize = 12.0f;
+		constexpr float BindIconSize = 10.0f;
 
 		const ISlateStyle* GetSubsonicStyle()
 		{
@@ -94,16 +109,27 @@ namespace UE::Subsonic::Editor
 			return Style ? Style->GetSlateColor(Name) : FSlateColor::UseForeground();
 		}
 
-		// Lets drags on a lane's bars and fade ramps edit them; default-constructed, the lane is read-only.
+		// The lanes' style, whose binding button the knobs' matches.
+		const FWaveformLaneStyle& GetLaneStyle()
+		{
+			const ISlateStyle* Style = GetSubsonicStyle();
+			return Style ? Style->GetWidgetStyle<FWaveformLaneStyle>("SubsonicEditor.WaveformLane") : FWaveformLaneStyle::GetDefault();
+		}
+
+		// Lets drags on a lane's bars and boxes edit them, and its boxes bind; default-constructed, the lane is read-only.
 		struct FLaneHandleEditing
 		{
+			FIsWaveformLaneHandleBindable CanBindHandle;
+			FGetWaveformLaneHandleLabel GetHandleLabel;
+			FIsWaveformLaneHandleBound IsHandleBound;
 			FIsWaveformLaneHandleEditable IsHandleEditable;
+			FOnWaveformLaneHandleBindRequested OnHandleBindRequested;
 			FSimpleDelegate OnHandleDragEnded;
 			FOnWaveformLaneHandleDragged OnHandleDragged;
 		};
 
-		// The body's full lane shows its axis labels and envelope outline; the collapsed summary's mini lane is too
-		// small for either. SWaveformLane checks its style, so a missing style set draws nothing instead.
+		// The body's full lane shows its axis labels, envelope outline and boxes; the collapsed summary's and the rows'
+		// mini lanes are too small for any of them. SWaveformLane checks its style, so a missing style set draws nothing.
 		TSharedRef<SWidget> MakeLane(const USoundWave& Wave, float Height, bool bIsFullLane, const TAttribute<FWaveformLaneEnvelope>& Envelope, const FLaneHandleEditing& HandleEditing = FLaneHandleEditing())
 		{
 			const ISlateStyle* Style = GetSubsonicStyle();
@@ -116,22 +142,29 @@ namespace UE::Subsonic::Editor
 			return SNew(SWaveformLane)
 				.bShowAxisLabels(bIsFullLane)
 				.bShowEnvelope(bIsFullLane)
+				.CanBindHandle(HandleEditing.CanBindHandle)
 				.Data(Cache ? Cache->GetOrBuild(Wave) : nullptr)
 				.Envelope(Envelope)
+				.GetHandleLabel(HandleEditing.GetHandleLabel)
+				.IsHandleBound(HandleEditing.IsHandleBound)
 				.IsHandleEditable(HandleEditing.IsHandleEditable)
 				.LaneHeight(Height)
+				.OnHandleBindRequested(HandleEditing.OnHandleBindRequested)
 				.OnHandleDragEnded(HandleEditing.OnHandleDragEnded)
 				.OnHandleDragged(HandleEditing.OnHandleDragged)
 				.Style(&Style->GetWidgetStyle<FWaveformLaneStyle>("SubsonicEditor.WaveformLane"));
 		}
 
-		// Re-reads the action each frame, so the lane follows the knobs and Details edits alike.
-		TAttribute<FWaveformLaneEnvelope> MakeLaneEnvelopeAttribute(const FActionEventViewContext& Context)
+		// The lane of the entry at EntryIndex, re-reading the action each frame so the lane follows the knobs and Details
+		// edits alike. A selector's wave draws its own level stacked on the shared one.
+		TAttribute<FWaveformLaneEnvelope> MakeLaneEnvelopeAttribute(const FActionEventViewContext& Context, int32 EntryIndex)
 		{
-			return TAttribute<FWaveformLaneEnvelope>::CreateLambda([Context]()
+			return TAttribute<FWaveformLaneEnvelope>::CreateLambda([Context, EntryIndex]()
 			{
 				const FSubsonicEventAction_GeneratorSourcePlay* Action = Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
-				return Action ? PlayActionCardModel::MakeLaneEnvelope(Action->Parameters) : FWaveformLaneEnvelope();
+				return Action
+					? PlayActionCardModel::MakeLaneEnvelope(Action->Context.Sounds, EntryIndex, Action->Context.IsSoundMode<FSoundContainerMode_Selector>())
+					: FWaveformLaneEnvelope();
 			});
 		}
 
@@ -159,15 +192,58 @@ namespace UE::Subsonic::Editor
 			return Context.FindAction<FSubsonicEventAction_GeneratorSourcePlay>();
 		}
 
+		// Reads an entry binding path, "Context.Sounds.SoundData[N]" and what follows it: the entry's index, and the rest,
+		// such as ".SoundWave" or ".Metadata.Volume". False for any other path.
+		bool ParseEntryBindingPath(FName Path, int32& OutEntryIndex, FString& OutRest)
+		{
+			static const FString Prefix = FString::Printf(TEXT("%s.%s["),
+				*FSubsonicEventAction_GeneratorSourcePlay::MakeSoundsPropertyPath().ToString(), *GET_MEMBER_NAME_CHECKED(FSoundContainer, SoundData).ToString());
+
+			const FString PathString = Path.ToString();
+			if (!PathString.StartsWith(Prefix, ESearchCase::CaseSensitive))
+			{
+				return false;
+			}
+
+			const int32 CloseIndex = PathString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Prefix.Len());
+			const FString Digits = CloseIndex == INDEX_NONE ? FString() : PathString.Mid(Prefix.Len(), CloseIndex - Prefix.Len());
+			if (Digits.IsEmpty() || !Digits.IsNumeric())
+			{
+				return false;
+			}
+
+			OutEntryIndex = FCString::Atoi(*Digits);
+			OutRest = PathString.RightChop(CloseIndex + 1);
+			return true;
+		}
+
+		// Whether a binding names the entry at EntryIndex: its wave or one of its values.
+		bool IsEntryBound(const FSubsonicEventAction_GeneratorSourcePlay& Action, int32 EntryIndex)
+		{
+			for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : Action.GetBindings())
+			{
+				for (const FName& Path : Binding.Value.Properties)
+				{
+					int32 BoundIndex = INDEX_NONE;
+					FString Rest;
+					if (ParseEntryBindingPath(Path, BoundIndex, Rest) && BoundIndex == EntryIndex)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		// Gives Action a new mode of ModeType unless its mode is one already, which keeps that mode's settings. Either way
-		// its sounds are conformed and the parameters no sound offers any longer dropped, so a MetaSound cleared on the
+		// its entries are conformed and the parameters no sound offers any longer dropped, so a MetaSound cleared on the
 		// way into Selector mode takes its graph inputs, and any assets they hold, with it.
 		void SwitchToMode(FSubsonicEventAction_GeneratorSourcePlay& Action, const UScriptStruct& ModeType)
 		{
-			const bool bWasSoundMode = Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>();
-			if (Action.Context.SoundMode.GetScriptStruct() != &ModeType)
+			const bool bWasSoundMode = Action.Context.IsSoundMode<FSoundContainerMode_Sound>();
+			if (Action.Context.Sounds.Mode.GetScriptStruct() != &ModeType)
 			{
-				TInstancedStruct<FGeneratorSourceSoundMode> NewMode;
+				TInstancedStruct<FSoundContainerMode> NewMode;
 				NewMode.InitializeAsScriptStruct(&ModeType);
 				Action.Context.SetSoundMode(MoveTemp(NewMode));
 			}
@@ -177,21 +253,31 @@ namespace UE::Subsonic::Editor
 			}
 
 			// Sound mode's entry is left empty by a clear, and conforming empties a MetaSound in place; either would stay
-			// first in the selector as a row that never plays. It goes unless a binding names it.
-			TArray<TObjectPtr<USoundWave>>& Sounds = Action.Context.Sounds;
-			if (bWasSoundMode && Action.Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && Sounds.Num() == 1 && !Sounds[0]
-				&& !PlayActionCardModel::IsSoundBound(Action))
+			// first in the selector as a row that never plays. It goes unless a binding names it, on its wave or a value.
+			TArray<FSoundContainerEntry>& Entries = Action.Context.Sounds.SoundData;
+			if (bWasSoundMode && Action.Context.IsSoundMode<FSoundContainerMode_Selector>() && Entries.Num() == 1 && Entries[0].SoundWave.IsNull()
+				&& !IsEntryBound(Action, 0))
 			{
-				Sounds.Reset();
+				Entries.Reset();
 			}
 			Action.Context.RemoveStaleParameters();
 		}
 
-		// False on a read-only row, and while a binding drives the knob's field.
-		bool CanEditKnob(const FActionEventViewContext& Context, PlayActionCardModel::EKnob Knob)
+		// False on a read-only row, and while a binding drives the knob's value.
+		bool CanEditKnob(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target)
 		{
 			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-			return Action && !Context.bIsReadOnly && !PlayActionCardModel::IsKnobBound(*Action, Knob);
+			return Action && !Context.bIsReadOnly && !PlayActionCardModel::IsKnobBound(*Action, Target);
+		}
+
+		// False on a read-only row, and while a binding on what holds the value at BindingPath, such as its entry, drives it:
+		// the Inspector offers no binding under a bound one. A binding of the value's own can still be changed or removed.
+		bool CanBindValue(const FActionEventViewContext& Context, FName BindingPath)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			FName BoundPath;
+			return Action && !Context.bIsReadOnly
+				&& (PlayActionCardModel::FindBoundParameter(*Action, BindingPath, &BoundPath).IsNone() || BoundPath == BindingPath);
 		}
 
 		// False on a read-only row, and while a binding drives the Sound.
@@ -199,6 +285,36 @@ namespace UE::Subsonic::Editor
 		{
 			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
 			return Action && PlayActionCardModel::CanAcceptWave(*Action, Context.bIsReadOnly);
+		}
+
+		// The parameter driving the value at BindingPath, or None.
+		FName GetBoundParameter(const FActionEventViewContext& Context, FName BindingPath)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			return Action ? Action->GetBoundParameterForProperty(BindingPath) : NAME_None;
+		}
+
+		// Names the parameter ParameterName a binding on the knob reads, and the level it reads it from, as the runtime binds
+		// it (see BindingMenu::FindParameterLevel). The binding copies the parameter's default into the knob's value (see
+		// FSubsonicEventCollectionDefinition::BindAllParameters), which the knob shows.
+		FText MakeBoundParameterText(const FActionEventViewContext& Context, FName ParameterName, const FProperty* TargetProperty)
+		{
+			const USubsonicEventCollection* Collection = Context.Collection.Get();
+			const BindingMenu::EParameterLevel Level = Collection
+				? BindingMenu::FindParameterLevel(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, ParameterName, TargetProperty)
+				: BindingMenu::EParameterLevel::None;
+
+			switch (Level)
+			{
+				case BindingMenu::EParameterLevel::Event:
+					return FText::Format(LOCTEXT("BoundToEventParameter", "Bound to the Event parameter {0}, whose default the knob shows."), FText::FromName(ParameterName));
+
+				case BindingMenu::EParameterLevel::Collection:
+					return FText::Format(LOCTEXT("BoundToCollectionParameter", "Bound to the Collection parameter {0}, whose default the knob shows."), FText::FromName(ParameterName));
+
+				default:
+					return FText::Format(LOCTEXT("BoundToMissingParameter", "Bound to {0}, which neither the Event nor the Collection defines."), FText::FromName(ParameterName));
+			}
 		}
 
 		// Live, so an asset rename shows without a rebuild.
@@ -211,16 +327,16 @@ namespace UE::Subsonic::Editor
 			});
 		}
 
-		// The edited color while the knob's field is edited, InUneditedColor otherwise. Re-reads the action each frame.
+		// The edited color while the knob's value is edited, InUneditedColor otherwise. Re-reads the action each frame.
 		// ColorType is FLinearColor for the painted layers and FSlateColor for the text.
 		template <typename ColorType>
-		TAttribute<ColorType> MakeKnobColorAttribute(const FActionEventViewContext& InContext, PlayActionCardModel::EKnob InKnob, const ColorType& InUneditedColor)
+		TAttribute<ColorType> MakeKnobColorAttribute(const FActionEventViewContext& InContext, const PlayActionCardModel::FKnobTarget& InTarget, const ColorType& InUneditedColor)
 		{
-			return TAttribute<ColorType>::CreateLambda([InContext, InKnob, InUneditedColor, EditedColor = ColorType(GetColor("SubsonicEditor.Color.Edited").GetSpecifiedColor())]()
+			return TAttribute<ColorType>::CreateLambda([InContext, InTarget, InUneditedColor, EditedColor = ColorType(GetColor("SubsonicEditor.Color.Edited").GetSpecifiedColor())]()
 			{
 				const FSubsonicEventAction_GeneratorSourcePlay* const Action = FindPlayAction(InContext);
 
-				return Action && PlayActionCardModel::IsKnobEdited(Action->Parameters, InKnob) ? EditedColor : InUneditedColor;
+				return Action && PlayActionCardModel::IsKnobEdited(Action->Context.Sounds, InTarget) ? EditedColor : InUneditedColor;
 			});
 		}
 
@@ -312,8 +428,6 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		KnobTimeLimitSeconds = GetKnobTimeLimit(*Action);
-
 		if (!GetCardWaves(*Action).IsEmpty())
 		{
 			if (FSoundWaveLaneDataCache* Cache = FSoundWaveLaneDataCache::Get())
@@ -323,8 +437,9 @@ namespace UE::Subsonic::Editor
 		}
 
 		TSharedRef<SVerticalBox> SoundBox = SNew(SVerticalBox);
-		const USoundWave* Sound = Action->Context.GetSound();
-		if (Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>())
+		const bool bIsSelector = Action->Context.IsSoundMode<FSoundContainerMode_Selector>();
+		const USoundWave* Sound = bIsSelector ? nullptr : Action->Context.GetSound();
+		if (bIsSelector)
 		{
 			SoundBox->AddSlot()
 			.FillHeight(1.0f)
@@ -373,7 +488,7 @@ namespace UE::Subsonic::Editor
 			.AutoWidth()
 			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 			[
-				BuildKnobBank()
+				BuildKnobBank(bIsSelector ? EKnobBank::Shared : EKnobBank::Sound)
 			]
 		];
 	}
@@ -384,7 +499,7 @@ namespace UE::Subsonic::Editor
 
 		// A selector made from a bound Sound would keep the binding on its first entry, where the card no longer shows it.
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (!Action || (!Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && IsSoundBound(*Action)))
+		if (!Action || (!Action->Context.IsSoundMode<FSoundContainerMode_Selector>() && IsSoundBound(*Action)))
 		{
 			return;
 		}
@@ -392,13 +507,18 @@ namespace UE::Subsonic::Editor
 		TArray<USoundWave*> NewWaves;
 		for (USoundWave* Wave : Waves)
 		{
-			if (ResolveSoundKind(Wave) == ESoundKind::Wave && !Action->Context.Sounds.Contains(Wave) && !NewWaves.Contains(Wave))
+			// By the loaded object too, which a redirect from a renamed asset leads to where the stored path does not.
+			const bool bIsHeld = Algo::AnyOf(Action->Context.Sounds.SoundData, [Wave](const FSoundContainerEntry& Entry)
+			{
+				return Entry.SoundWave.Get() == Wave || Entry.SoundWave.ToSoftObjectPath() == FSoftObjectPath(Wave);
+			});
+			if (ResolveSoundKind(Wave) == ESoundKind::Wave && !bIsHeld && !NewWaves.Contains(Wave))
 			{
 				NewWaves.Add(Wave);
 			}
 		}
 
-		if (NewWaves.IsEmpty() && Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>())
+		if (NewWaves.IsEmpty() && Action->Context.IsSoundMode<FSoundContainerMode_Selector>())
 		{
 			return;
 		}
@@ -406,11 +526,32 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("AddWavesTransaction", "Add Waves"), EActionEventViewMutation::Structural);
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			const UScriptStruct* SelectorType = MutableAction->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>()
-				? MutableAction->Context.SoundMode.GetScriptStruct()
-				: FGeneratorSourceSoundMode_Random::StaticStruct();
+			const UScriptStruct* SelectorType = MutableAction->Context.IsSoundMode<FSoundContainerMode_Selector>()
+				? MutableAction->Context.Sounds.Mode.GetScriptStruct()
+				: FSoundContainerMode_Random::StaticStruct();
 			PlayActionCardPrivate::SwitchToMode(*MutableAction, *SelectorType);
-			MutableAction->Context.Sounds.Append(NewWaves);
+
+			// An empty entry, which no play picks, takes a new wave before any is appended, keeping its values and any binding
+			// on them, as Sound mode's empty entry a knob was bound on does. One whose wave a binding supplies keeps it.
+			TArray<FSoundContainerEntry>& Entries = MutableAction->Context.Sounds.SoundData;
+			const auto IsOpenEntry = [MutableAction, &Entries](int32 Index)
+			{
+				return Entries[Index].SoundWave.IsNull() && FindBoundParameter(*MutableAction, FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(Index)).IsNone();
+			};
+			int32 NextOpen = 0;
+			for (USoundWave* Wave : NewWaves)
+			{
+				while (NextOpen < Entries.Num() && !IsOpenEntry(NextOpen))
+				{
+					++NextOpen;
+				}
+
+				FSoundContainerEntry& Entry = NextOpen < Entries.Num() ? Entries[NextOpen++] : Entries.AddDefaulted_GetRef();
+				Entry.SoundWave = Wave;
+			}
+
+			// Each new entry takes the playback values Play Source reads.
+			MutableAction->Context.ConformSoundsToMode();
 		}
 	}
 
@@ -473,10 +614,33 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	void SSubsonicPlayActionCard::RemoveKnobBinding(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target)
+	{
+		using namespace PlayActionCardModel;
+
+		const FName BindingPath = GetKnobPropertyPath(Target);
+		if (Context.bIsReadOnly || PlayActionCardPrivate::GetBoundParameter(Context, BindingPath).IsNone())
+		{
+			return;
+		}
+
+		// Asked before the edit opens, as a confirmation dialog runs a nested loop that ticks the editor.
+		if (Context.OnConfirmBindingEdit.IsBound() && !Context.OnConfirmBindingEdit.Execute())
+		{
+			return;
+		}
+
+		FScopedActionEdit Edit(Context, FText::Format(LOCTEXT("UnbindKnobTransaction", "Unbind {0}"), GetKnobSpec(Target.Knob, 0.0f).Caption), EActionEventViewMutation::Value);
+		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			MutableAction->RemovePropertyBinding(BindingPath);
+		}
+	}
+
 	void SSubsonicPlayActionCard::RemoveWave(const FActionEventViewContext& Context, int32 Index)
 	{
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (!Action || !Action->Context.Sounds.IsValidIndex(Index))
+		if (!Action || !Action->Context.Sounds.SoundData.IsValidIndex(Index))
 		{
 			return;
 		}
@@ -484,36 +648,91 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("RemoveWaveTransaction", "Remove Wave"), EActionEventViewMutation::Structural);
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			// A binding names its entry by index, so the removed entry's binding goes with it, and each later one moves down
-			// with its wave.
-			const int32 NumSounds = MutableAction->Context.Sounds.Num();
-			MutableAction->RemovePropertyBinding(FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(Index));
-			for (int32 LaterIndex = Index + 1; LaterIndex < NumSounds; ++LaterIndex)
+			// A binding names its entry by index, so the removed entry's bindings go with it and each later entry's move down
+			// with it, in index order, so a move never lands on a binding still to move.
+			struct FEntryBinding
 			{
-				const FName LaterPath = FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(LaterIndex);
-				const FName ParameterName = MutableAction->GetBoundParameterForProperty(LaterPath);
-				if (!ParameterName.IsNone())
+				FName Parameter;
+				FName Path;
+				int32 EntryIndex = INDEX_NONE;
+				FString Rest;
+			};
+
+			TArray<FEntryBinding> EntryBindings;
+			for (const TPair<FName, Core::FSubsonicEventActionBoundProperties>& Binding : MutableAction->GetBindings())
+			{
+				for (const FName& Path : Binding.Value.Properties)
 				{
-					MutableAction->RemovePropertyBinding(LaterPath);
-					MutableAction->AddPropertyBinding(ParameterName, FSubsonicEventAction_GeneratorSourcePlay::MakeSoundPropertyPath(LaterIndex - 1));
+					FEntryBinding EntryBinding{ .Parameter = Binding.Key, .Path = Path };
+					if (PlayActionCardPrivate::ParseEntryBindingPath(Path, EntryBinding.EntryIndex, EntryBinding.Rest) && EntryBinding.EntryIndex >= Index)
+					{
+						EntryBindings.Add(MoveTemp(EntryBinding));
+					}
 				}
 			}
-			MutableAction->Context.Sounds.RemoveAt(Index);
+
+			EntryBindings.Sort([](const FEntryBinding& A, const FEntryBinding& B)
+			{
+				return A.EntryIndex < B.EntryIndex;
+			});
+
+			for (const FEntryBinding& EntryBinding : EntryBindings)
+			{
+				MutableAction->RemovePropertyBinding(EntryBinding.Path);
+				if (EntryBinding.EntryIndex > Index)
+				{
+					const FString MovedPath = FSubsonicEventAction_GeneratorSourcePlay::MakeSoundEntryPropertyPath(EntryBinding.EntryIndex - 1).ToString() + EntryBinding.Rest;
+					MutableAction->AddPropertyBinding(EntryBinding.Parameter, FName(*MovedPath));
+				}
+			}
+
+			MutableAction->Context.Sounds.SoundData.RemoveAt(Index);
 		}
 	}
 
-	void SSubsonicPlayActionCard::SetKnobValue(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobSpec& Spec, float Value)
+	void SSubsonicPlayActionCard::SetKnobBinding(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target, FName ParameterName)
 	{
 		using namespace PlayActionCardModel;
 
-		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		if (!Action || IsKnobBound(*Action, Spec.Knob))
+		const FName BindingPath = GetKnobPropertyPath(Target);
+		if (ParameterName.IsNone() || !PlayActionCardPrivate::CanBindValue(Context, BindingPath) || PlayActionCardPrivate::GetBoundParameter(Context, BindingPath) == ParameterName)
 		{
 			return;
 		}
 
-		const float KnobValue = ClampKnobToWindow(Spec, Action->Parameters, ClampKnobValue(Spec, Value));
-		if (ReadKnobValue(Action->Parameters, Spec.Knob) == KnobValue)
+		// Asked before the edit opens, as a confirmation dialog runs a nested loop that ticks the editor.
+		if (Context.OnConfirmBindingEdit.IsBound() && !Context.OnConfirmBindingEdit.Execute())
+		{
+			return;
+		}
+
+		const USubsonicEventCollection* Collection = Context.Collection.Get();
+		if (!Collection)
+		{
+			return;
+		}
+
+		FScopedActionEdit Edit(Context, FText::Format(LOCTEXT("BindKnobTransaction", "Bind {0}"), GetKnobSpec(Target.Knob, 0.0f).Caption), EActionEventViewMutation::Value);
+		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
+		{
+			MutableAction->AddPropertyBinding(ParameterName, BindingPath);
+			BindingMenu::SeedBoundValues(Collection->GetDefinition(), Context.ActionHandle.Event.EventName, *MutableAction, *FSubsonicEventAction_GeneratorSourcePlay::StaticStruct());
+		}
+	}
+
+	void SSubsonicPlayActionCard::SetKnobValue(const FActionEventViewContext& Context, const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float Value)
+	{
+		using namespace PlayActionCardModel;
+
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action || IsKnobBound(*Action, Target))
+		{
+			return;
+		}
+
+		const FSoundContainerEntryPlaybackMetadata* Entry = Action->Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(Target.EntryIndex);
+		const float KnobValue = ClampKnobToWindow(Spec, Entry ? *Entry : FSoundContainerEntryPlaybackMetadata(), ClampKnobValue(Spec, Value));
+		if (ReadKnobValue(Action->Context.Sounds, Target) == KnobValue)
 		{
 			return;
 		}
@@ -521,7 +740,7 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, FText::Format(LOCTEXT("SetKnobTransaction", "Set {0}"), Spec.Caption), EActionEventViewMutation::Value);
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			WriteKnobValue(MutableAction->Parameters, Spec.Knob, KnobValue);
+			WriteKnobValue(MutableAction->Context.Sounds, Target, KnobValue);
 		}
 	}
 
@@ -535,9 +754,9 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const TArray<TObjectPtr<USoundWave>>& Sounds = Action->Context.Sounds;
+		const TArray<FSoundContainerEntry>& Entries = Action->Context.Sounds.SoundData;
 		const bool bIsPlayable = !Sound || ResolveSoundKind(Sound) == ESoundKind::Wave || Sound->IsA<UMetaSoundSource>();
-		const bool bIsHeld = Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Sound>() && Sounds.Num() <= 1 && Action->Context.GetSound() == Sound;
+		const bool bIsHeld = Action->Context.IsSoundMode<FSoundContainerMode_Sound>() && Entries.Num() <= 1 && Action->Context.GetSound() == Sound;
 		if (!bIsPlayable || bIsHeld)
 		{
 			return;
@@ -546,9 +765,14 @@ namespace UE::Subsonic::Editor
 		FScopedActionEdit Edit(Context, LOCTEXT("SetSoundTransaction", "Set Sound"), EActionEventViewMutation::Structural);
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = Edit.GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive.
-			MutableAction->Context.SoundMode.InitializeAs<FGeneratorSourceSoundMode_Sound>();
-			MutableAction->Context.Sounds = { Sound };
+			// A clear empties the one entry rather than removing it, so a binding on it keeps an entry to drive, and the entry
+			// keeps the values it played with.
+			FSoundContainer& Sounds = MutableAction->Context.Sounds;
+			FSoundContainerEntry Entry = Sounds.SoundData.IsEmpty() ? FSoundContainerEntry() : Sounds.SoundData[0];
+			Entry.SoundWave = Sound;
+			Sounds.Mode.InitializeAs<FSoundContainerMode_Sound>();
+			Sounds.SoundData = { MoveTemp(Entry) };
+			MutableAction->Context.ConformSoundsToMode();
 			if (Sound)
 			{
 				// As the action's OnPostLoad does: a MetaSound reports its graph's inputs only once initialized, and
@@ -568,20 +792,20 @@ namespace UE::Subsonic::Editor
 		}
 
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
-		const bool bWouldHideBinding = Action && !Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>()
-			&& ModeType.IsChildOf(FGeneratorSourceSoundMode_Selector::StaticStruct()) && PlayActionCardModel::IsSoundBound(*Action);
-		if (!Action || Action->Context.SoundMode.GetScriptStruct() == &ModeType || bWouldHideBinding)
+		const bool bWouldHideBinding = Action && !Action->Context.IsSoundMode<FSoundContainerMode_Selector>()
+			&& ModeType.IsChildOf(FSoundContainerMode_Selector::StaticStruct()) && PlayActionCardModel::IsSoundBound(*Action);
+		if (!Action || Action->Context.Sounds.Mode.GetScriptStruct() == &ModeType || bWouldHideBinding)
 		{
 			return;
 		}
 
 		// One selection rule for another changes nothing the card is built from, as the row's drop-down reads the rule every
 		// frame, unless conforming empties entries the card has rows for: a subclass the Details array let in.
-		const bool bEmptiesEntries = Algo::AnyOf(Action->Context.Sounds, [](const TObjectPtr<USoundWave>& Sound)
+		const bool bEmptiesEntries = Algo::AnyOf(Action->Context.Sounds.SoundData, [](const FSoundContainerEntry& Entry)
 		{
-			return PlayActionCardModel::ResolveSoundKind(Sound) == PlayActionCardModel::ESoundKind::Other;
+			return !Entry.SoundWave.IsNull() && PlayActionCardModel::ResolveSoundKind(Entry.SoundWave.LoadSynchronous()) == PlayActionCardModel::ESoundKind::Other;
 		});
-		const bool bIsRuleChange = Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() && ModeType.IsChildOf(FGeneratorSourceSoundMode_Selector::StaticStruct())
+		const bool bIsRuleChange = Action->Context.IsSoundMode<FSoundContainerMode_Selector>() && ModeType.IsChildOf(FSoundContainerMode_Selector::StaticStruct())
 			&& !bEmptiesEntries;
 		FScopedActionEdit Edit(Context,
 			bIsRuleChange ? LOCTEXT("SetWaveSelectionTransaction", "Set Wave Selection") : LOCTEXT("SetSoundModeTransaction", "Set Sound Mode"),
@@ -655,74 +879,80 @@ namespace UE::Subsonic::Editor
 			});
 	}
 
-	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildKnob(PlayActionCardModel::EKnob Knob)
+	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildKnob(const PlayActionCardModel::FKnobTarget& Target)
 	{
 		using namespace PlayActionCardModel;
 		using namespace PlayActionCardPrivate;
 
-		const FKnobSpec Spec = GetKnobSpec(Knob, KnobTimeLimitSeconds);
+		const FSubsonicEventAction_GeneratorSourcePlay* ActionAtBuild = FindPlayAction(Context);
+		const float TimeLimitSeconds = ActionAtBuild ? GetKnobTimeLimit(*ActionAtBuild, Target.EntryIndex) : 0.0f;
+		const FKnobSpec Spec = GetKnobSpec(Target.Knob, TimeLimitSeconds, Target.EntryIndex != INDEX_NONE && !IsTimeKnob(Target.Knob));
+		const FName BindingPath = GetKnobPropertyPath(Target);
 
 		const FLinearColor AccentColor = GetColor("SubsonicEditor.Color.Accent").GetSpecifiedColor();
 
-		// The knob turns in arc positions (0 at the start of the arc, 1 at its end); the spec maps them to the field.
-		return SNew(UE::Audio::WidgetToolkit::SAudioToolkitKnobWidget)
+		// The knob turns in arc positions (0 at the start of the arc, 1 at its end); the spec maps them to the value. A bound
+		// knob shows the parameter's default, which the binding copies into the value, and names the parameter in its tooltip.
+		const TSharedRef<SWidget> Knob = SNew(UE::Audio::WidgetToolkit::SAudioToolkitKnobWidget)
 			.Settings(MakeKnobSettings(Spec.Caption))
-			.FillColor(MakeKnobColorAttribute(Context, Knob, AccentColor))
-			.IndicatorColor(MakeKnobColorAttribute(Context, Knob, AccentColor))
-			.TitleColor(MakeKnobColorAttribute(Context, Knob, FSlateColor::UseSubduedForeground()))
-			.LabelTextColor(MakeKnobColorAttribute(Context, Knob, FSlateColor::UseForeground()))
-			.Value_Lambda([this, Spec]()
+			.FillColor(MakeKnobColorAttribute(Context, Target, AccentColor))
+			.IndicatorColor(MakeKnobColorAttribute(Context, Target, AccentColor))
+			.TitleColor(MakeKnobColorAttribute(Context, Target, FSlateColor::UseSubduedForeground()))
+			.LabelTextColor(MakeKnobColorAttribute(Context, Target, FSlateColor::UseForeground()))
+			.Value_Lambda([this, Spec, Target]()
 			{
 				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-				return Action ? KnobValueToArcPosition(Spec, ReadKnobValue(Action->Parameters, Spec.Knob)) : 0.0f;
+				return Action ? KnobValueToArcPosition(Spec, ReadKnobValue(Action->Context.Sounds, Target)) : 0.0f;
 			})
-			.IsEnabled_Lambda([this, Knob]()
+			.IsEnabled_Lambda([this, Target]()
 			{
-				return CanEditKnob(Context, Knob);
+				return CanEditKnob(Context, Target);
 			})
-			.ToolTipText_Lambda([this, Spec]()
+			.ToolTipText_Lambda([this, Spec, Target, BindingPath]()
 			{
-				if (Context.bIsReadOnly)
+				const FText About = Context.bIsReadOnly ? LOCTEXT("KnobReadOnlyTooltip", "Inherited: edit this on the ancestor that authors this action.") : Spec.Tooltip;
+				const FName BoundParameter = GetBoundParameter(Context, BindingPath);
+				if (BoundParameter.IsNone())
 				{
-					return LOCTEXT("KnobReadOnlyTooltip", "Inherited: edit this on the ancestor that authors this action.");
+					// A binding on what holds the value, such as its entry or the container, drives it too.
+					const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+					FName HolderPath;
+					const FName HolderParameter = Action ? FindBoundParameter(*Action, BindingPath, &HolderPath) : NAME_None;
+					return HolderParameter.IsNone()
+						? About
+						: FText::Format(LOCTEXT("KnobHolderBoundTooltip", "Driven by the binding of {0} to {1}; change it in the Inspector.\n\n{2}"),
+							FText::FromName(HolderPath), FText::FromName(HolderParameter), About);
 				}
 
-				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-				const FName BoundParameter = Action ? Action->GetBoundParameterForProperty(GetKnobPropertyPath(Spec.Knob)) : NAME_None;
-				if (!BoundParameter.IsNone())
-				{
-					return FText::Format(LOCTEXT("KnobBoundTooltip", "Parameter is currently bound to {0}"), FText::FromName(BoundParameter));
-				}
-
-				return Spec.Tooltip;
+				return FText::Format(LOCTEXT("KnobBoundTooltip", "{0}\n\n{1}"), MakeBoundParameterText(Context, BoundParameter, GetKnobProperty(Target)), About);
 			})
-			.ValueText_Lambda([this, Spec]()
+			.ValueText_Lambda([this, Spec, Target]()
 			{
 				const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
-				return Action ? FormatKnobValue(Spec, ReadKnobValue(Action->Parameters, Spec.Knob)) : FText::GetEmpty();
+				return Action ? FormatKnobValue(Spec, ReadKnobValue(Action->Context.Sounds, Target)) : FText::GetEmpty();
 			})
-			.OnValueChanged_Lambda([this, Spec](float ArcPosition)
+			.OnValueChanged_Lambda([this, Spec, Target](float ArcPosition)
 			{
-				OnKnobArcPositionChanged(Spec, ArcPosition);
+				OnKnobArcPositionChanged(Target, Spec, ArcPosition);
 			})
 			.OnMouseCaptureEnd_Lambda([this]()
 			{
 				PendingDragEdit.Reset();
 			})
-			.OnResetToDefault_Lambda([this, Spec]()
+			.OnResetToDefault_Lambda([this, Spec, Target]()
 			{
-				SetKnobValue(Context, Spec, GetKnobDefaultValue(Spec.Knob));
+				SetKnobValue(Context, Target, Spec, GetKnobDefaultValue(Target.Knob));
 			})
-			.OnValueTextCommitted_Lambda([this, Spec](const FText& Text)
+			.OnValueTextCommitted_Lambda([this, Spec, Target](const FText& Text)
 			{
 				const TOptional<float> Value = ParseKnobValue(Spec, Text);
 
-				if (Value.IsSet() && CanEditKnob(Context, Spec.Knob))
+				if (Value.IsSet() && CanEditKnob(Context, Target))
 				{
-					SetKnobValue(Context, Spec, *Value);
+					SetKnobValue(Context, Target, Spec, *Value);
 				}
 			})
-			.OnContextMenuOpening_Lambda([this, Spec]()
+			.OnContextMenuOpening_Lambda([this, Spec, Target]()
 			{
 				FMenuBuilder MenuBuilder(true /*bInShouldCloseWindowAfterMenuSelection*/, nullptr);
 				MenuBuilder.AddMenuEntry(
@@ -730,25 +960,96 @@ namespace UE::Subsonic::Editor
 					LOCTEXT("ResetKnobToDefault_Tooltip", "Return this value to its default. Ctrl+click the knob does the same."),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateSPLambda(this, [this, Spec]()
+						FExecuteAction::CreateSPLambda(this, [this, Spec, Target]()
 						{
-							SetKnobValue(Context, Spec, GetKnobDefaultValue(Spec.Knob));
+							SetKnobValue(Context, Target, Spec, GetKnobDefaultValue(Target.Knob));
 						}),
-						FCanExecuteAction::CreateSPLambda(this, [this, Spec]()
+						FCanExecuteAction::CreateSPLambda(this, [this, Target]()
 						{
-							return CanEditKnob(Context, Spec.Knob);
+							return CanEditKnob(Context, Target);
 						})));
 
 				return TSharedPtr<SWidget>(MenuBuilder.MakeWidget());
 			});
+
+		// The binding button over the knob's top right, as the mock places it, drawn as a lane box's: shown while the knob
+		// is hovered, while its menu is open, and while the value is bound, when it turns blue. An inherited row shows only a
+		// binding, and a knob a binding on its entry or container drives offers none (see CanBindValue).
+		TSharedPtr<SComboButton> BindButton;
+		const TSharedRef<SOverlay> KnobWithButton = SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				Knob
+			]
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Top)
+			[
+				SAssignNew(BindButton, SComboButton)
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+				.HasDownArrow(false)
+				.ContentPadding(FMargin(0.0f))
+				.IsEnabled_Lambda([this, BindingPath]()
+				{
+					return CanBindValue(Context, BindingPath);
+				})
+				.ToolTipText_Lambda([this, Target, BindingPath]()
+				{
+					const FName BoundParameter = GetBoundParameter(Context, BindingPath);
+					return BoundParameter.IsNone()
+						? LOCTEXT("BindKnobTooltip", "Bind this value to a parameter.")
+						: FText::Format(LOCTEXT("ChangeKnobBindingTooltip", "{0} Click to change or remove the binding."), MakeBoundParameterText(Context, BoundParameter, GetKnobProperty(Target)));
+				})
+				.OnGetMenuContent_Lambda([this, Target]()
+				{
+					return MakeBindingMenu(Target);
+				})
+				.ButtonContent()
+				[
+					SNew(SBorder)
+					.BorderImage(&GetLaneStyle().BindButtonBrush)
+					.BorderBackgroundColor_Lambda([this, BindingPath]()
+					{
+						const FWaveformLaneStyle& LaneStyle = GetLaneStyle();
+						return FSlateColor(GetBoundParameter(Context, BindingPath).IsNone() ? LaneStyle.BindButtonColor : LaneStyle.BoundColor);
+					})
+					.Padding(0.5f * (BindButtonSize - BindIconSize))
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Link"))
+						.DesiredSizeOverride(FVector2D(BindIconSize, BindIconSize))
+						.ColorAndOpacity_Lambda([this, BindingPath]()
+						{
+							const FWaveformLaneStyle& LaneStyle = GetLaneStyle();
+							return FSlateColor(GetBoundParameter(Context, BindingPath).IsNone() ? LaneStyle.BindIconColor : LaneStyle.BoundIconColor);
+						})
+					]
+				]
+			];
+
+		BindButton->SetVisibility(TAttribute<EVisibility>::CreateLambda([this, BindingPath, WeakKnob = TWeakPtr<SOverlay>(KnobWithButton), WeakButton = TWeakPtr<SComboButton>(BindButton)]()
+		{
+			if (!GetBoundParameter(Context, BindingPath).IsNone())
+			{
+				return EVisibility::Visible;
+			}
+
+			const TSharedPtr<SOverlay> KnobOverlay = WeakKnob.Pin();
+			const TSharedPtr<SComboButton> Button = WeakButton.Pin();
+			const bool bIsInUse = (KnobOverlay.IsValid() && KnobOverlay->IsHovered()) || (Button.IsValid() && Button->IsOpen());
+			return bIsInUse && CanBindValue(Context, BindingPath) ? EVisibility::Visible : EVisibility::Hidden;
+		}));
+
+		return KnobWithButton;
 	}
 
-	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildKnobBank()
+	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildKnobBank(EKnobBank Bank, int32 EntryIndex)
 	{
 		using namespace PlayActionCardModel;
 
 		// Three rows of three: the level and the window on top, pitch and the filters in the middle, the envelope
-		// stages at the bottom.
+		// stages at the bottom. A selector's shared bank leaves the window and the envelope to each wave's row, so its
+		// level, pitch and filters make a square of their own: the level and pitch over the filters.
 		struct FKnobCell
 		{
 			EKnob Knob;
@@ -769,22 +1070,52 @@ namespace UE::Subsonic::Editor
 			{ EKnob::Release, 2, 2 }
 		};
 
-		TSharedRef<SGridPanel> Bank = SNew(SGridPanel);
-		for (const FKnobCell& Cell : Cells)
+		constexpr FKnobCell SharedCells[] =
 		{
+			{ EKnob::Volume, 0, 0 },
+			{ EKnob::Pitch, 1, 0 },
+			{ EKnob::HighPass, 0, 1 },
+			{ EKnob::LowPass, 1, 1 }
+		};
+
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		TSharedRef<SGridPanel> Grid = SNew(SGridPanel);
+		for (const FKnobCell& Cell : Bank == EKnobBank::Shared ? TConstArrayView<FKnobCell>(SharedCells) : TConstArrayView<FKnobCell>(Cells))
+		{
+			TOptional<FKnobTarget> Target;
+			switch (Bank)
+			{
+				case EKnobBank::Sound:
+					Target = Action ? GetBankKnobTarget(*Action, Cell.Knob) : TOptional<FKnobTarget>();
+					break;
+
+				case EKnobBank::Shared:
+					Target = FKnobTarget{ .Knob = Cell.Knob, .EntryIndex = INDEX_NONE };
+					break;
+
+				case EKnobBank::Entry:
+					Target = FKnobTarget{ .Knob = Cell.Knob, .EntryIndex = EntryIndex };
+					break;
+			}
+
+			if (!Target.IsSet())
+			{
+				continue;
+			}
+
 			// The v1.9 mock's 58 px knob column
-			Bank->AddSlot(Cell.Column, Cell.Row)
+			Grid->AddSlot(Cell.Column, Cell.Row)
 			.Padding(2.0f)
 			[
 				SNew(SBox)
 				.WidthOverride(58.0f)
 				[
-					BuildKnob(Cell.Knob)
+					BuildKnob(*Target)
 				]
 			];
 		}
 
-		return Bank;
+		return Grid;
 	}
 
 	TSharedRef<SWidget> SSubsonicPlayActionCard::BuildLane(const USoundWave& Wave)
@@ -830,7 +1161,8 @@ namespace UE::Subsonic::Editor
 				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
 				[
-					MakeEditableLane(Wave, MinLaneHeight)
+					// Sound mode's one wave is the first entry.
+					MakeEditableLane(Wave, MinLaneHeight, 0)
 				]
 			];
 	}
@@ -843,23 +1175,29 @@ namespace UE::Subsonic::Editor
 		const FSlateBrush* DragOverBrush = GetBrush("SubsonicEventCollection.SlotCard.DragOver");
 		const FSlateBrush* SlotBrush = GetBrush("SubsonicEventCollection.SlotCard");
 
-		// The first wave with a lane starts open, so the card shows a lane as it does in Single mode.
-		const TArray<TObjectPtr<USoundWave>>& Waves = Action.Context.Sounds;
-		ExpandedWaveIndex = Waves.IndexOfByPredicate([](const TObjectPtr<USoundWave>& Wave)
+		// The first wave with a lane starts open, so the card shows a lane as it does in Sound mode.
+		const TArray<FSoundContainerEntry>& Entries = Action.Context.Sounds.SoundData;
+		ExpandedWaveIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < Entries.Num() && ExpandedWaveIndex == INDEX_NONE; ++Index)
 		{
-			return ResolveSoundKind(Wave) == ESoundKind::Wave;
-		});
+			if (GetEntryWave(Action, Index))
+			{
+				ExpandedWaveIndex = Index;
+			}
+		}
 
 		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-		for (int32 Index = 0; Index < Waves.Num(); ++Index)
+		for (int32 Index = 0; Index < Entries.Num(); ++Index)
 		{
 			Rows->AddSlot()
 			.AutoHeight()
 			.Padding(0.0f, 0.0f, 0.0f, 3.0f)
 			[
-				BuildSelectorRow(Index, Waves[Index])
+				BuildSelectorRow(Index, Entries[Index].SoundWave.IsNull() ? nullptr : Entries[Index].SoundWave.LoadSynchronous())
 			];
 		}
+
+		FillSelectorRow(ExpandedWaveIndex);
 
 		Rows->AddSlot()
 		.AutoHeight()
@@ -867,7 +1205,7 @@ namespace UE::Subsonic::Editor
 			BuildEmptySlot(true)
 		];
 
-		if (Waves.IsEmpty() && Context.bIsReadOnly)
+		if (Entries.IsEmpty() && Context.bIsReadOnly)
 		{
 			Rows->AddSlot()
 			.AutoHeight()
@@ -930,7 +1268,7 @@ namespace UE::Subsonic::Editor
 				.WidthOverride(SelectorRowLaneWidth)
 				.HeightOverride(SelectorRowLaneHeight)
 				[
-					MakeLane(*Wave, SelectorRowLaneHeight, false, MakeLaneEnvelopeAttribute(Context))
+					MakeLane(*Wave, SelectorRowLaneHeight, false, MakeLaneEnvelopeAttribute(Context, Index))
 				]
 			];
 			Header->AddSlot()
@@ -998,6 +1336,7 @@ namespace UE::Subsonic::Editor
 					if (bHasLane)
 					{
 						ExpandedWaveIndex = ExpandedWaveIndex == Index ? INDEX_NONE : Index;
+						FillSelectorRow(ExpandedWaveIndex);
 					}
 					return FReply::Handled();
 				})
@@ -1008,19 +1347,19 @@ namespace UE::Subsonic::Editor
 
 		if (bHasLane)
 		{
+			// Filled as the row first opens (see FillSelectorRow).
+			const TSharedRef<SBox> OpenArea = SNew(SBox)
+				.Visibility_Lambda([this, Index]()
+				{
+					return ExpandedWaveIndex == Index ? EVisibility::Visible : EVisibility::Collapsed;
+				});
+			SelectorRowAreas.Add(Index, FSelectorRowArea{ .Area = OpenArea, .Wave = Wave });
+
 			Row->AddSlot()
 			.AutoHeight()
 			.Padding(0.0f, 4.0f, 0.0f, 2.0f)
 			[
-				SNew(SBox)
-				.HeightOverride(SelectorRowOpenLaneHeight)
-				.Visibility_Lambda([this, Index]()
-				{
-					return ExpandedWaveIndex == Index ? EVisibility::Visible : EVisibility::Collapsed;
-				})
-				[
-					MakeEditableLane(*Wave, SelectorRowOpenLaneHeight)
-				]
+				OpenArea
 			];
 		}
 
@@ -1035,23 +1374,111 @@ namespace UE::Subsonic::Editor
 			];
 	}
 
-	TSharedRef<SWidget> SSubsonicPlayActionCard::MakeEditableLane(const USoundWave& Wave, float Height)
+	void SSubsonicPlayActionCard::FillSelectorRow(int32 Index)
+	{
+		FSelectorRowArea* RowArea = SelectorRowAreas.Find(Index);
+		const USoundWave* Wave = RowArea ? RowArea->Wave.Get() : nullptr;
+		if (!RowArea || !RowArea->Area.IsValid() || RowArea->bIsFilled || !Wave)
+		{
+			return;
+		}
+
+		// The open row reads as a Sound mode card: the wave's lane, stretched to the height of a bank of its own values.
+		RowArea->bIsFilled = true;
+		RowArea->Area->SetContent(
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				MakeEditableLane(*Wave, PlayActionCardPrivate::SelectorRowOpenLaneHeight, Index)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+			[
+				BuildKnobBank(EKnobBank::Entry, Index)
+			]);
+	}
+
+	TSharedRef<SWidget> SSubsonicPlayActionCard::MakeBindingMenu(const PlayActionCardModel::FKnobTarget& Target) const
+	{
+		using namespace PlayActionCardModel;
+
+		// The menu can outlive a rebuild of the card, so it holds the context, never the card.
+		const USubsonicEventCollection* Collection = Context.Collection.Get();
+		const FName BindingPath = GetKnobPropertyPath(Target);
+
+		BindingMenu::FMenuArgs Args;
+		Args.Collection = Collection ? &Collection->GetDefinition() : nullptr;
+		Args.EventName = Context.ActionHandle.Event.EventName;
+		Args.TargetProperty = GetKnobProperty(Target);
+		Args.GetCurrentBinding = [MenuContext = Context, BindingPath]()
+		{
+			return PlayActionCardPrivate::GetBoundParameter(MenuContext, BindingPath);
+		};
+		Args.OnBind = [MenuContext = Context, Target](FName ParameterName)
+		{
+			SetKnobBinding(MenuContext, Target, ParameterName);
+		};
+		Args.OnUnbind = [MenuContext = Context, Target]()
+		{
+			RemoveKnobBinding(MenuContext, Target);
+		};
+		return BindingMenu::MakeMenu(Args);
+	}
+
+	TSharedRef<SWidget> SSubsonicPlayActionCard::MakeEditableLane(const USoundWave& Wave, float Height, int32 EntryIndex)
 	{
 		using namespace PlayActionCardModel;
 		using namespace PlayActionCardPrivate;
 
-		FLaneHandleEditing HandleEditing;
-		HandleEditing.IsHandleEditable = FIsWaveformLaneHandleEditable::CreateLambda([this](EWaveformLaneHandle Handle)
-		{
-			return CanEditKnob(Context, GetKnobForLaneHandle(Handle));
-		});
-		HandleEditing.OnHandleDragEnded = FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragEnded);
-		HandleEditing.OnHandleDragged = FOnWaveformLaneHandleDragged::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragged);
+		const FSubsonicEventAction_GeneratorSourcePlay* ActionAtBuild = FindPlayAction(Context);
+		const float TimeLimitSeconds = ActionAtBuild ? GetKnobTimeLimit(*ActionAtBuild, EntryIndex) : 0.0f;
 
-		return MakeLane(Wave, Height, true, MakeLaneEnvelopeAttribute(Context), HandleEditing);
+		FLaneHandleEditing HandleEditing;
+		HandleEditing.CanBindHandle = FIsWaveformLaneHandleBindable::CreateSPLambda(this, [this, EntryIndex](EWaveformLaneHandle Handle)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			return Action && CanBindValue(Context, GetKnobPropertyPath(GetLaneHandleTarget(*Action, Handle, EntryIndex)));
+		});
+		HandleEditing.GetHandleLabel = FGetWaveformLaneHandleLabel::CreateSPLambda(this, [this, EntryIndex, TimeLimitSeconds](EWaveformLaneHandle Handle)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			if (!Action)
+			{
+				return FText::GetEmpty();
+			}
+
+			const FKnobTarget Target = GetLaneHandleTarget(*Action, Handle, EntryIndex);
+			const FName BoundParameter = Action->GetBoundParameterForProperty(GetKnobPropertyPath(Target));
+			if (!BoundParameter.IsNone())
+			{
+				return FText::FromName(BoundParameter);
+			}
+
+			const FKnobSpec Spec = GetKnobSpec(Target.Knob, TimeLimitSeconds);
+			return FText::Format(LOCTEXT("LaneBoxLabel", "{0} {1}"), Spec.Caption, FormatKnobValue(Spec, ReadKnobValue(Action->Context.Sounds, Target)));
+		});
+		// Bound by a binding of its own, whose button changes or removes it. A box a binding on its entry or container
+		// drives shows no button, as its knob shows none, and only stops taking drags (see IsHandleEditable).
+		HandleEditing.IsHandleBound = FIsWaveformLaneHandleBound::CreateSPLambda(this, [this, EntryIndex](EWaveformLaneHandle Handle)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			return Action && !Action->GetBoundParameterForProperty(GetKnobPropertyPath(GetLaneHandleTarget(*Action, Handle, EntryIndex))).IsNone();
+		});
+		HandleEditing.IsHandleEditable = FIsWaveformLaneHandleEditable::CreateSPLambda(this, [this, EntryIndex](EWaveformLaneHandle Handle)
+		{
+			const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(Context);
+			return Action && CanEditKnob(Context, GetLaneHandleTarget(*Action, Handle, EntryIndex));
+		});
+		HandleEditing.OnHandleBindRequested = FOnWaveformLaneHandleBindRequested::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleBindRequested, EntryIndex);
+		HandleEditing.OnHandleDragEnded = FSimpleDelegate::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragEnded);
+		HandleEditing.OnHandleDragged = FOnWaveformLaneHandleDragged::CreateSP(this, &SSubsonicPlayActionCard::OnLaneHandleDragged, EntryIndex);
+
+		return MakeLane(Wave, Height, true, MakeLaneEnvelopeAttribute(Context, EntryIndex), HandleEditing);
 	}
 
-	void SSubsonicPlayActionCard::ApplyDragValue(const PlayActionCardModel::FKnobSpec& Spec, float Value)
+	void SSubsonicPlayActionCard::ApplyDragValue(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float Value)
 	{
 		using namespace PlayActionCardModel;
 
@@ -1061,28 +1488,30 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const float KnobValue = ClampKnobToWindow(Spec, Action->Parameters, ClampKnobValue(Spec, Value));
+		const FSoundContainerEntryPlaybackMetadata* Entry = Action->Context.Sounds.GetEntryMetadata<FSoundContainerEntryPlaybackMetadata>(Target.EntryIndex);
+		const float KnobValue = ClampKnobToWindow(Spec, Entry ? *Entry : FSoundContainerEntryPlaybackMetadata(), ClampKnobValue(Spec, Value));
 		if (!PendingDragEdit.IsValid())
 		{
 			// Opened by the first change, so a press that moves nothing leaves no undo entry.
-			if (ReadKnobValue(Action->Parameters, Spec.Knob) == KnobValue)
+			if (ReadKnobValue(Action->Context.Sounds, Target) == KnobValue)
 			{
 				return;
 			}
 
+			PendingDragStartValue = ReadKnobValue(Action->Context.Sounds, Target);
 			PendingDragEdit = MakeUnique<FScopedActionEdit>(Context, FText::Format(LOCTEXT("SetKnobTransaction", "Set {0}"), Spec.Caption), EActionEventViewMutation::Value);
 		}
 
 		if (FSubsonicEventAction_GeneratorSourcePlay* MutableAction = PendingDragEdit->GetMutableAction<FSubsonicEventAction_GeneratorSourcePlay>())
 		{
-			WriteKnobValue(MutableAction->Parameters, Spec.Knob, KnobValue);
+			WriteKnobValue(MutableAction->Context.Sounds, Target, KnobValue);
 			Context.OnMutated.ExecuteIfBound(Context.ActionHandle, EActionEventViewMutation::Interactive);
 		}
 	}
 
-	void SSubsonicPlayActionCard::OnKnobArcPositionChanged(const PlayActionCardModel::FKnobSpec& Spec, float ArcPosition)
+	void SSubsonicPlayActionCard::OnKnobArcPositionChanged(const PlayActionCardModel::FKnobTarget& Target, const PlayActionCardModel::FKnobSpec& Spec, float ArcPosition)
 	{
-		ApplyDragValue(Spec, PlayActionCardModel::ArcPositionToKnobValue(Spec, ArcPosition));
+		ApplyDragValue(Target, Spec, PlayActionCardModel::ArcPositionToKnobValue(Spec, ArcPosition));
 	}
 
 	void SSubsonicPlayActionCard::OnLaneDataInvalidated(const USoundWave& Wave)
@@ -1094,16 +1523,48 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	void SSubsonicPlayActionCard::OnLaneHandleBindRequested(EWaveformLaneHandle Handle, const FVector2D& ScreenPosition, int32 EntryIndex)
+	{
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action)
+		{
+			return;
+		}
+
+		const PlayActionCardModel::FKnobTarget Target = PlayActionCardModel::GetLaneHandleTarget(*Action, Handle, EntryIndex);
+		if (!PlayActionCardPrivate::CanBindValue(Context, PlayActionCardModel::GetKnobPropertyPath(Target)))
+		{
+			return;
+		}
+
+		FSlateApplication::Get().PushMenu(AsShared(), FWidgetPath(), MakeBindingMenu(Target), ScreenPosition, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+	}
+
 	void SSubsonicPlayActionCard::OnLaneHandleDragEnded()
 	{
 		PendingDragEdit.Reset();
 	}
 
-	void SSubsonicPlayActionCard::OnLaneHandleDragged(EWaveformLaneHandle Handle, float Value)
+	void SSubsonicPlayActionCard::OnLaneHandleDragged(EWaveformLaneHandle Handle, float Value, int32 EntryIndex)
 	{
 		using namespace PlayActionCardModel;
 
-		ApplyDragValue(GetKnobSpec(GetKnobForLaneHandle(Handle), KnobTimeLimitSeconds), LaneHandleValueToKnobValue(Handle, Value));
+		const FSubsonicEventAction_GeneratorSourcePlay* Action = PlayActionCardPrivate::FindPlayAction(Context);
+		if (!Action)
+		{
+			return;
+		}
+
+		// A selector's lane draws its wave's level stacked on the shared one, so the shared level comes off what the drag
+		// reports before it reaches the wave's own.
+		const FKnobTarget Target = GetLaneHandleTarget(*Action, Handle, EntryIndex);
+		const bool bEditsStackedLevel = Target.Knob == EKnob::Volume && Target.EntryIndex != INDEX_NONE;
+		const float LevelOffsetDecibels = bEditsStackedLevel ? ReadKnobValue(Action->Context.Sounds, FKnobTarget{ .Knob = EKnob::Volume, .EntryIndex = INDEX_NONE }) : 0.0f;
+
+		// A level typed in above the knob's range drags down from where it was at the press rather than jump to the range's
+		// top; the first change of a drag reads it before writing.
+		const float ValueAtPress = PendingDragEdit.IsValid() ? PendingDragStartValue : ReadKnobValue(Action->Context.Sounds, Target);
+		ApplyDragValue(Target, GetKnobSpec(Target.Knob, GetKnobTimeLimit(*Action, EntryIndex)), LaneHandleValueToKnobValue(Handle, Value, LevelOffsetDecibels, ValueAtPress));
 	}
 
 	void SSubsonicPlayActionCard::OnSoundPicked(const FAssetData& Asset)
@@ -1129,7 +1590,7 @@ namespace UE::Subsonic::Editor
 		using namespace PlayActionCardModel;
 		using namespace PlayActionCardPrivate;
 
-		// Any other Single Sound leaves the view without a body, so the summary would never show.
+		// Any other Single Sound shows no sound on its card, so the summary has none to show either.
 		const FSubsonicEventAction_GeneratorSourcePlay* Action = FindPlayAction(InArgs._Context);
 		if (!Action || !HasCard(*Action))
 		{
@@ -1141,12 +1602,26 @@ namespace UE::Subsonic::Editor
 		{
 			ChildSlot
 			[
-				MakeHint(Action->Context.IsSoundMode<FGeneratorSourceSoundMode_Selector>() ? LOCTEXT("NoWavesHint", "No waves") : LOCTEXT("NoSoundHint", "No sound"))
+				MakeHint(Action->Context.IsSoundMode<FSoundContainerMode_Selector>() ? LOCTEXT("NoWavesHint", "No waves") : LOCTEXT("NoSoundHint", "No sound"))
 			];
 			return;
 		}
 
+		// The entry the first wave belongs to, whose own values its lane draws; Sound mode's one wave is the first entry.
 		const USoundWave* FirstWave = Waves[0];
+		int32 FirstEntryIndex = 0;
+		if (Action->Context.IsSoundMode<FSoundContainerMode_Selector>())
+		{
+			for (int32 Index = 0; Index < Action->Context.Sounds.SoundData.Num(); ++Index)
+			{
+				if (GetEntryWave(*Action, Index) == FirstWave)
+				{
+					FirstEntryIndex = Index;
+					break;
+				}
+			}
+		}
+
 		TSharedRef<SHorizontalBox> Summary = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -1156,7 +1631,7 @@ namespace UE::Subsonic::Editor
 				.WidthOverride(SummaryLaneWidth)
 				.HeightOverride(SummaryLaneHeight)
 				[
-					MakeLane(*FirstWave, SummaryLaneHeight, false, MakeLaneEnvelopeAttribute(InArgs._Context))
+					MakeLane(*FirstWave, SummaryLaneHeight, false, MakeLaneEnvelopeAttribute(InArgs._Context, FirstEntryIndex))
 				]
 			]
 			+ SHorizontalBox::Slot()

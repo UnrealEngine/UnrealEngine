@@ -5,6 +5,7 @@
 #include "IPropertyAccessEditor.h"
 #include "PropertyBindingExtension.h"
 #include "StructUtils/PropertyBag.h"
+#include "SubsonicBindingMenu.h"
 
 
 namespace UE::Subsonic
@@ -22,29 +23,10 @@ namespace UE::Subsonic
 		// Forward Declarations
 		class USubsonicEventTreeDetailsView;
 
-		// Extends FBindingContextStruct to accept a const UPropertyBag* and track
-		// whether the binding originates from an event-level parameter bag.
-		// The const_cast in the constructor is required because FBindingContextStruct::Struct
-		// is a non-const UStruct* -- the underlying property-access API is not const-correct.
-		struct FSubsonicBindingContextStruct : public FBindingContextStruct
-		{
-			bool bIsEventBinding = false;
-
-			FSubsonicBindingContextStruct(
-				const UPropertyBag* InBag,
-				const FSlateBrush* InIcon = nullptr,
-				const FText& InDisplayText = FText::GetEmpty(),
-				const FText& InTooltipText = FText::GetEmpty(),
-				const FText& InSection = FText::GetEmpty())
-				: FBindingContextStruct(const_cast<UPropertyBag*>(InBag), InIcon, InDisplayText, InTooltipText, InSection)
-			{
-			}
-		};
-
 		void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(Core::FSubsonicEventCollectionDefinition&)> TransactionFunc);
 
 		// Only shows the binding dropdown on properties not decorated with 'NoBinding' Metadata
-		// tag. Overrides ExtendWidgetRow to populate the binding menu with parameters from the
+		// tag. Overrides ExtendWidgetRow to populate the binding menu (see BindingMenu::MakeMenu) with parameters from the
 		// collection- or event-level (Event value supersedes collection value if types match)
 		// Subsonic 'Parameter' property bags.
 		class FSubsonicPropertyBindingExtension : public FPropertyBindingExtension
@@ -105,8 +87,6 @@ namespace UE::Subsonic
 				FName PropertyPath,
 				FName SourceParamName,
 				const FConfirmBindingEditFunc& ConfirmEdit);
-
-			static TSharedRef<FCheckBoxStyle> GetCheckboxEntryStyle(const FProperty& BagProp);
 
 			FNavigateToPropertyOwnerFunc NavigateToPropertyOwner;
 			FConfirmBindingEditFunc ConfirmBindingEdit;

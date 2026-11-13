@@ -4,6 +4,8 @@
 #include "CQTest.h"
 #include "DSP/Dsp.h"
 #include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
+#include "Misc/Optional.h"
 #include "WaveformLaneData.h"
 
 
@@ -233,50 +235,107 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(GetWaveformLaneEnvelopeLevel(0.0f) == 2.0f));
 		}
 
-		TEST_METHOD(LaneDragTakesABarARampOrTheLevel)
+		TEST_METHOD(LaneBoxesSitAtTheFadeEndsAndMidwayAtTheLevel)
 		{
-			// A 4 s wave played from 1 s to 3 s, a 0.5 s fade-in and a 0.25 s fade-out; bars grabbed 0.1 s either side.
+			// A 4 s wave drawn 400 px wide and 100 px high, played from 1 s to 3 s, with a 0.5 s fade-in and a 0.25 s fade-out.
 			FWaveformLaneEnvelope Envelope;
 			Envelope.StartSeconds = 1.0f;
 			Envelope.EndSeconds = 3.0f;
 			Envelope.FadeInSeconds = 0.5f;
 			Envelope.FadeOutSeconds = 0.25f;
+			Envelope.LevelLinear = 0.5f;
+			const FVector2f WaveSize(400.0f, 100.0f);
+			const float LevelY = GetWaveformLaneEnvelopeY(0.5f) * WaveSize.Y;
 
-			// With its fade present, a bar moves its bound, from either side of the bar.
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.05f, 0.1f) == EWaveformLaneHandle::WindowStart));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 0.95f, 0.1f) == EWaveformLaneHandle::WindowStart));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 2.95f, 0.1f) == EWaveformLaneHandle::WindowEnd));
+			// Each fade's box ends its ramp and the level's sits midway between them, all at the level's height.
+			const TOptional<FVector2f> FadeIn = GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeIn, Envelope, 4.0f, WaveSize);
+			const TOptional<FVector2f> Level = GetWaveformLaneBoxCenter(EWaveformLaneHandle::Level, Envelope, 4.0f, WaveSize);
+			const TOptional<FVector2f> FadeOut = GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeOut, Envelope, 4.0f, WaveSize);
+			ASSERT_THAT(IsTrue(FadeIn.IsSet() && Level.IsSet() && FadeOut.IsSet()));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(150.0f, FadeIn->X) && FMath::IsNearlyEqual(LevelY, FadeIn->Y)));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(275.0f, FadeOut->X) && FMath::IsNearlyEqual(LevelY, FadeOut->Y)));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(212.5f, Level->X) && FMath::IsNearlyEqual(LevelY, Level->Y)));
 
-			// Past the bar, the ramp sets its fade.
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.3f, 0.1f) == EWaveformLaneHandle::FadeIn));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 2.8f, 0.1f) == EWaveformLaneHandle::FadeOut));
-
-			// Between the ramps the level drags; outside the window beyond the bars, nothing does.
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 2.0f, 0.1f) == EWaveformLaneHandle::Level));
-			ASSERT_THAT(IsFalse(FindWaveformLaneHandleAt(Envelope, 4.0f, 0.5f, 0.1f).IsSet()));
-			ASSERT_THAT(IsFalse(FindWaveformLaneHandleAt(Envelope, 4.0f, 3.5f, 0.1f).IsSet()));
-
-			// With its fade at zero, the bar draws the fade out, and past it lies the level.
+			// A zero fade's box sits on its bar, and a fade longer than the window ends at the far bound, as the outline
+			// draws it.
 			Envelope.FadeInSeconds = 0.0f;
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.05f, 0.1f) == EWaveformLaneHandle::FadeIn));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.3f, 0.1f) == EWaveformLaneHandle::Level));
+			Envelope.FadeOutSeconds = 5.0f;
+			const TOptional<FVector2f> ZeroFadeIn = GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeIn, Envelope, 4.0f, WaveSize);
+			const TOptional<FVector2f> LongFadeOut = GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeOut, Envelope, 4.0f, WaveSize);
+			ASSERT_THAT(IsTrue(ZeroFadeIn.IsSet() && LongFadeOut.IsSet()));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(100.0f, ZeroFadeIn->X)));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(100.0f, LongFadeOut->X)));
 
-			// A ramp shorter than the padding still reaches a padding's width past the bar.
-			Envelope.FadeInSeconds = 0.05f;
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.15f, 0.1f) == EWaveformLaneHandle::FadeIn));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.25f, 0.1f) == EWaveformLaneHandle::Level));
+			// The window's bounds have bars rather than boxes, and a wave without a duration has neither.
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::WindowStart, Envelope, 4.0f, WaveSize).IsSet()));
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::WindowEnd, Envelope, 4.0f, WaveSize).IsSet()));
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::Level, Envelope, 0.0f, WaveSize).IsSet()));
 
-			// Where both sides claim the time, the nearer bound decides.
-			Envelope.EndSeconds = 1.15f;
+			// An empty window has no room to fade, so it draws no boxes, only the bars that take its presses.
+			Envelope.EndSeconds = Envelope.StartSeconds;
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeIn, Envelope, 4.0f, WaveSize).IsSet()));
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::Level, Envelope, 4.0f, WaveSize).IsSet()));
+			ASSERT_THAT(IsFalse(GetWaveformLaneBoxCenter(EWaveformLaneHandle::FadeOut, Envelope, 4.0f, WaveSize).IsSet()));
+		}
+
+		TEST_METHOD(LanePressTakesABoxBeforeABar)
+		{
+			// The same 4 s wave, 400 px by 100 px, played from 1 s to 3 s; a press reaches 6 px.
+			FWaveformLaneEnvelope Envelope;
+			Envelope.StartSeconds = 1.0f;
+			Envelope.EndSeconds = 3.0f;
+			Envelope.FadeInSeconds = 0.5f;
+			Envelope.FadeOutSeconds = 0.25f;
+			const FVector2f WaveSize(400.0f, 100.0f);
+			const float LevelY = GetWaveformLaneEnvelopeY(1.0f) * WaveSize.Y;
+			auto PressAt = [&Envelope, WaveSize](float X, float Y)
+			{
+				return FindWaveformLaneHandleAt(Envelope, 4.0f, FVector2f(X, Y), WaveSize, 6.0f);
+			};
+			auto Takes = [](const TOptional<EWaveformLaneHandle>& Pressed, EWaveformLaneHandle Handle)
+			{
+				return Pressed.IsSet() && *Pressed == Handle;
+			};
+
+			// A box takes a press within reach across each axis.
+			ASSERT_THAT(IsTrue(Takes(PressAt(152.0f, LevelY + 4.0f), EWaveformLaneHandle::FadeIn)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(212.5f, LevelY - 5.0f), EWaveformLaneHandle::Level)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(273.0f, LevelY), EWaveformLaneHandle::FadeOut)));
+
+			// The ramps and the level away from the boxes drag nothing, while a bar moves its bound at any height. Outside
+			// the window beyond the bars, nothing drags.
+			ASSERT_THAT(IsFalse(PressAt(125.0f, LevelY).IsSet()));
+			ASSERT_THAT(IsFalse(PressAt(212.5f, LevelY - 20.0f).IsSet()));
+			ASSERT_THAT(IsTrue(Takes(PressAt(104.0f, 5.0f), EWaveformLaneHandle::WindowStart)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(296.0f, 95.0f), EWaveformLaneHandle::WindowEnd)));
+			ASSERT_THAT(IsFalse(PressAt(50.0f, LevelY).IsSet()));
+			ASSERT_THAT(IsFalse(PressAt(350.0f, LevelY).IsSet()));
+
+			// A zero fade's box sits on its bar: a press on the box draws the fade out, and one elsewhere on the bar moves the
+			// bound.
+			Envelope.FadeInSeconds = 0.0f;
+			ASSERT_THAT(IsTrue(Takes(PressAt(101.0f, LevelY), EWaveformLaneHandle::FadeIn)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(101.0f, LevelY - 20.0f), EWaveformLaneHandle::WindowStart)));
+
+			// Where boxes crowd, the nearest takes the press.
+			Envelope.FadeInSeconds = 0.9f;
+			Envelope.FadeOutSeconds = 0.9f;
+			ASSERT_THAT(IsTrue(Takes(PressAt(194.0f, LevelY), EWaveformLaneHandle::FadeIn)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(199.0f, LevelY), EWaveformLaneHandle::Level)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(207.0f, LevelY), EWaveformLaneHandle::FadeOut)));
+
+			// Where both bars are within reach, the nearer one takes the press.
+			Envelope.EndSeconds = 1.04f;
 			Envelope.FadeInSeconds = 0.0f;
 			Envelope.FadeOutSeconds = 0.0f;
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.07f, 0.1f) == EWaveformLaneHandle::FadeIn));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.09f, 0.1f) == EWaveformLaneHandle::FadeOut));
+			ASSERT_THAT(IsTrue(Takes(PressAt(101.0f, LevelY - 20.0f), EWaveformLaneHandle::WindowStart)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(103.5f, LevelY - 20.0f), EWaveformLaneHandle::WindowEnd)));
 
-			// An empty window leaves nothing to fade over, so its bar takes the bound on either side, and a drag opens it again.
+			// An empty window leaves nothing to fade over, so its bars take every press, by the side it falls on, and a drag
+			// opens it again.
 			Envelope.EndSeconds = 1.0f;
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 0.95f, 0.1f) == EWaveformLaneHandle::WindowStart));
-			ASSERT_THAT(IsTrue(FindWaveformLaneHandleAt(Envelope, 4.0f, 1.05f, 0.1f) == EWaveformLaneHandle::WindowEnd));
+			ASSERT_THAT(IsTrue(Takes(PressAt(98.0f, LevelY), EWaveformLaneHandle::WindowStart)));
+			ASSERT_THAT(IsTrue(Takes(PressAt(102.0f, LevelY), EWaveformLaneHandle::WindowEnd)));
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(1.5f, DragWaveformLaneHandle(EWaveformLaneHandle::WindowEnd, Envelope, 4.0f, 0.5f, 0.0f))));
 			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.5f, DragWaveformLaneHandle(EWaveformLaneHandle::WindowStart, Envelope, 4.0f, -0.5f, 0.0f))));
 		}
@@ -329,12 +388,17 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(IsTrue(DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, 1.0f) == 0.0f));
 			ASSERT_THAT(IsTrue(DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, -1.0f) == 2.0f));
 
-			// A level above gain 2 (+12 dB here) holds under a press or an upward drag, and follows the pointer once it
-			// moves below the ceiling.
+			// A level above gain 2 (+12 dB here), as a selector wave's own level stacked on the shared one can reach, is drawn
+			// pinned at 2. It holds under a press or an upward drag, and falls in proportion to the drawn level as the pointer
+			// moves down: halving the drawn level halves it, rather than jumping to the pointer.
 			Envelope.LevelLinear = 4.0f;
 			ASSERT_THAT(IsTrue(DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, 0.0f) == 4.0f));
 			ASSERT_THAT(IsTrue(DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, -0.1f) == 4.0f));
-			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(1.0f, DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, 0.425f), 0.001f)));
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(2.0f, DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, 0.425f), 0.001f)));
+
+			// A silent level, which no proportion moves, rises with the pointer from 0.
+			Envelope.LevelLinear = 0.0f;
+			ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(0.5f, DragWaveformLaneHandle(EWaveformLaneHandle::Level, Envelope, 4.0f, 0.0f, -0.2125f), 0.001f)));
 		}
 
 		TEST_METHOD(EnvelopeOutlineFollowsOverlappingFades)

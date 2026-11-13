@@ -81,7 +81,9 @@ namespace UE::Subsonic::Core
 	 *
 	 * ResolveParameter is the safer read: it returns a copy rather than a pointer that can be null,
 	 * and when DataType is a USTRUCT it overlays sub-bindings, resolving any binding whose stored
-	 * path is nested under the requested property against the returned copy. It does not widen the
+	 * path is nested under the requested property against the returned copy, outermost first, so
+	 * the binding nearest a value sets it: a field's own binding overrides one on the struct that
+	 * holds it, as a binding nested anywhere overrides the requested property's own. It does not widen the
 	 * width gate -- that conversion reaches sub-bindings only, so a top-level numeric read still
 	 * requires the bag entry to match the field's own width.
 	 *
@@ -258,9 +260,19 @@ namespace UE::Subsonic::Core
 				PrefixBuilder.AppendChar(TEXT('.'));
 				const FStringView Prefix(PrefixBuilder);
 
+				// Applied outermost first (see BindingUtils::GetPathDepth), so the binding nearest a value sets
+				// it: one on a struct copies the whole struct, and one on a field inside it then overlays that field. In
+				// binding-map order the struct's copy could land last and undo the field's. Each path resolves against the
+				// copy only as its turn comes, after any copy of what holds it, which can move the memory it names.
+				struct FNestedBinding
+				{
+					FName ParamName;
+					FName SubPath;
+					int32 Depth = 0;
+				};
+				TArray<FNestedBinding, TInlineAllocator<8>> NestedBindings;
 				for (const TPair<FName, FSubsonicEventActionBoundProperties>& BindingPair : Bindings)
 				{
-					const FName ParamName = BindingPair.Key;
 					for (const FName& BoundPropPath : BindingPair.Value.Properties)
 					{
 						TStringBuilder<256> PathBuilder;
@@ -271,31 +283,37 @@ namespace UE::Subsonic::Core
 							continue; // binding targets a sibling field; not relevant to this DataType
 						}
 
-						const FName SubPath(PathView.RightChop(Prefix.Len()));
-						const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), SubPath);
-						if (!SubResolved.Property || !SubResolved.ValueAddress)
-						{
-							continue;
-						}
+						const FStringView SubPathView = PathView.RightChop(Prefix.Len());
+						NestedBindings.Add(FNestedBinding{ BindingPair.Key, FName(SubPathView), BindingUtils::GetPathDepth(SubPathView) });
+					}
+				}
+				NestedBindings.Sort([](const FNestedBinding& A, const FNestedBinding& B) { return A.Depth < B.Depth; });
 
-						for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+				for (const FNestedBinding& NestedBinding : NestedBindings)
+				{
+					const BindingUtils::FResolvedActionProperty SubResolved = BindingUtils::ResolvePropertyByPath(&Result, DataType::StaticStruct(), NestedBinding.SubPath);
+					if (!SubResolved.Property || !SubResolved.ValueAddress)
+					{
+						continue;
+					}
+
+					for (const FSubsonicParameterStore* Store : InContext.ParameterStores)
+					{
+						if (Store)
 						{
-							if (Store)
+							if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(NestedBinding.ParamName); Desc && Desc->CachedProperty)
 							{
-								if (const FPropertyBagPropertyDesc* Desc = Store->FindPropertyDescByName(ParamName); Desc && Desc->CachedProperty)
+								if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
 								{
-									if (BindingUtils::ArePropertiesBindingCompatible(Desc->CachedProperty, SubResolved.Property))
-									{
-										const FConstStructView BagView = Store->GetConstParameters().GetValue();
-										const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-										// CopyCompatibleValue handles float<->double conversion in addition
-										// to exact-type copy. CopyCompleteValue is a strict memcpy and would
-										// corrupt cross-width pairs (e.g. a double-typed bag entry overlaid
-										// onto a float action field, common when Blueprint's MakeLiteralDouble
-										// authored the bag entry).
-										BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
-										break;
-									}
+									const FConstStructView BagView = Store->GetConstParameters().GetValue();
+									const void* SrcAddr = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
+									// CopyCompatibleValue handles float<->double conversion in addition
+									// to exact-type copy. CopyCompleteValue is a strict memcpy and would
+									// corrupt cross-width pairs (e.g. a double-typed bag entry overlaid
+									// onto a float action field, common when Blueprint's MakeLiteralDouble
+									// authored the bag entry).
+									BindingUtils::CopyCompatibleValue(Desc->CachedProperty, SrcAddr, SubResolved.Property, const_cast<void*>(SubResolved.ValueAddress));
+									break;
 								}
 							}
 						}
@@ -375,7 +393,9 @@ namespace UE::Subsonic::Core
 		friend struct FSubsonicExecutor;
 
 #if WITH_EDITOR
-		UE_INTERNAL void BindParameter(const FSubsonicParameterStore& InSourceParameters, FName Name);
+		// Copies into each value this event's actions bind the value of the parameter its binding reads, the event's own,
+		// Definition's or an ancestor's, outermost first (see BindingUtils::SeedBindings).
+		UE_INTERNAL void BindParameters(const FSubsonicEventCollectionDefinition& Definition);
 		UE_INTERNAL void UnbindParameter(FName Name);
 #endif // WITH_EDITOR
 
@@ -661,7 +681,9 @@ namespace UE::Subsonic::Core
 		// stale or the edit was reverted.
 		UE_INTERNAL UE_API bool RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval = false);
 
-		// Binds all parameters across all events in the collection.
+		// Copies into each value the collection's own events' actions bind the value of the parameter its binding reads:
+		// the event's own, the collection's or an ancestor's, as a cooked build reads them (see
+		// BindingUtils::FindBindingSource), outermost first (see BindingUtils::SeedBindings).
 		UE_INTERNAL UE_API void BindAllParameters();
 #endif // WITH_EDITOR
 
@@ -672,7 +694,6 @@ namespace UE::Subsonic::Core
 #if WITH_EDITOR
 		BindingUtils::FOnStaleBindingsDetected OnStaleBindingsDetected;
 
-		UE_INTERNAL void BindParameter(FName Parameter);
 		UE_INTERNAL void UnbindParameter(FName Parameter);
 
 		// Removes all editor bindings to the given parameter name from all actions

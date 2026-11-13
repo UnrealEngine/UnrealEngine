@@ -192,15 +192,15 @@ namespace UE::Subsonic::Editor
 				break;
 
 			case EWaveformLaneHandle::Level:
-				Value = GetWaveformLaneEnvelopeLevel(GetWaveformLaneEnvelopeY(EnvelopeAtPress.LevelLinear) + DeltaYFraction);
-
-				// A level above the ceiling is drawn pinned at the top, so the pointer cannot take it higher; it holds
-				// until the pointer moves below the ceiling rather than dropping to it.
-				if (EnvelopeAtPress.LevelLinear > WaveformLaneDataPrivate::EnvelopeCeilingGain && Value >= WaveformLaneDataPrivate::EnvelopeCeilingGain)
-				{
-					Value = EnvelopeAtPress.LevelLinear;
-				}
+			{
+				// The drawn level follows the pointer within 0 and the ceiling, and the level scales with it, so one above the
+				// ceiling, drawn pinned there, falls smoothly from where it is rather than jumping to the pointer.
+				const float PressY = GetWaveformLaneEnvelopeY(EnvelopeAtPress.LevelLinear);
+				const float DrawnAtPress = GetWaveformLaneEnvelopeLevel(PressY);
+				const float Drawn = GetWaveformLaneEnvelopeLevel(PressY + DeltaYFraction);
+				Value = DrawnAtPress > 0.0f ? EnvelopeAtPress.LevelLinear * (Drawn / DrawnAtPress) : Drawn;
 				break;
+			}
 
 			case EWaveformLaneHandle::WindowStart:
 				Value = FMath::Clamp(StartSeconds + DeltaSeconds, 0.0f, FMath::Max(0.0f, EndSeconds - WaveformLaneMinWindowSeconds));
@@ -215,9 +215,9 @@ namespace UE::Subsonic::Editor
 		return Value;
 	}
 
-	TOptional<EWaveformLaneHandle> FindWaveformLaneHandleAt(const FWaveformLaneEnvelope& Envelope, float DurationSeconds, float TimeSeconds, float PaddingSeconds)
+	TOptional<FVector2f> GetWaveformLaneBoxCenter(EWaveformLaneHandle Handle, const FWaveformLaneEnvelope& Envelope, float DurationSeconds, FVector2f WaveSize)
 	{
-		if (DurationSeconds <= 0.0f)
+		if (DurationSeconds <= 0.0f || Handle == EWaveformLaneHandle::WindowStart || Handle == EWaveformLaneHandle::WindowEnd)
 		{
 			return { };
 		}
@@ -225,40 +225,68 @@ namespace UE::Subsonic::Editor
 		float StartSeconds = 0.0f;
 		float EndSeconds = 0.0f;
 		GetWaveformLaneWindowBounds(Envelope, DurationSeconds, StartSeconds, EndSeconds);
-		const float WindowSeconds = EndSeconds - StartSeconds;
-
-		// InwardSeconds runs from the side's bound into the window, negative outside it.
-		auto FindAtSide = [PaddingSeconds, WindowSeconds](float InwardSeconds, float FadeSeconds, EWaveformLaneHandle FadeHandle, EWaveformLaneHandle BoundHandle) -> TOptional<EWaveformLaneHandle>
+		if (EndSeconds <= StartSeconds)
 		{
-			if (FMath::Abs(InwardSeconds) <= PaddingSeconds)
-			{
-				// With no window left to fade over, the bar is all there is to grab, so a drag can open the window again.
-				return (FadeSeconds > 0.0f || WindowSeconds <= 0.0f) ? BoundHandle : FadeHandle;
-			}
-
-			const float RampReachSeconds = FMath::Max(FMath::Min(FadeSeconds, WindowSeconds), PaddingSeconds) + PaddingSeconds;
-			if (FadeSeconds > 0.0f && InwardSeconds > 0.0f && InwardSeconds <= RampReachSeconds)
-			{
-				return FadeHandle;
-			}
-
 			return { };
-		};
-
-		const float FromStartSeconds = TimeSeconds - StartSeconds;
-		const float FromEndSeconds = EndSeconds - TimeSeconds;
-		const TOptional<EWaveformLaneHandle> AtStart = FindAtSide(FromStartSeconds, Envelope.FadeInSeconds, EWaveformLaneHandle::FadeIn, EWaveformLaneHandle::WindowStart);
-		const TOptional<EWaveformLaneHandle> AtEnd = FindAtSide(FromEndSeconds, Envelope.FadeOutSeconds, EWaveformLaneHandle::FadeOut, EWaveformLaneHandle::WindowEnd);
-		if (AtStart.IsSet() && AtEnd.IsSet())
-		{
-			return FromStartSeconds <= FromEndSeconds ? AtStart : AtEnd;
 		}
 
-		if (AtStart.IsSet() || AtEnd.IsSet())
+		const float FadeInEndSeconds = FMath::Min(StartSeconds + FMath::Max(0.0f, Envelope.FadeInSeconds), EndSeconds);
+		const float FadeOutStartSeconds = FMath::Max(EndSeconds - FMath::Max(0.0f, Envelope.FadeOutSeconds), StartSeconds);
+
+		float Seconds = 0.5f * (FadeInEndSeconds + FadeOutStartSeconds);
+		if (Handle == EWaveformLaneHandle::FadeIn)
 		{
-			return AtStart.IsSet() ? AtStart : AtEnd;
+			Seconds = FadeInEndSeconds;
+		}
+		else if (Handle == EWaveformLaneHandle::FadeOut)
+		{
+			Seconds = FadeOutStartSeconds;
 		}
 
-		return FromStartSeconds > 0.0f && FromEndSeconds > 0.0f ? TOptional<EWaveformLaneHandle>(EWaveformLaneHandle::Level) : TOptional<EWaveformLaneHandle>();
+		return FVector2f(Seconds / DurationSeconds * WaveSize.X, GetWaveformLaneEnvelopeY(Envelope.LevelLinear) * WaveSize.Y);
+	}
+
+	TOptional<EWaveformLaneHandle> FindWaveformLaneHandleAt(const FWaveformLaneEnvelope& Envelope, float DurationSeconds, FVector2f LocalPosition, FVector2f WaveSize, float ReachPixels)
+	{
+		if (DurationSeconds <= 0.0f || WaveSize.X <= 0.0f)
+		{
+			return { };
+		}
+
+		float StartSeconds = 0.0f;
+		float EndSeconds = 0.0f;
+		GetWaveformLaneWindowBounds(Envelope, DurationSeconds, StartSeconds, EndSeconds);
+
+		if (EndSeconds > StartSeconds)
+		{
+			TOptional<EWaveformLaneHandle> NearestBox;
+			float NearestDistanceSquared = TNumericLimits<float>::Max();
+			for (const EWaveformLaneHandle Box : { EWaveformLaneHandle::FadeIn, EWaveformLaneHandle::Level, EWaveformLaneHandle::FadeOut })
+			{
+				const FVector2f Offset = LocalPosition - GetWaveformLaneBoxCenter(Box, Envelope, DurationSeconds, WaveSize).GetValue();
+				if (FMath::Abs(Offset.X) <= ReachPixels && FMath::Abs(Offset.Y) <= ReachPixels && Offset.SizeSquared() < NearestDistanceSquared)
+				{
+					NearestBox = Box;
+					NearestDistanceSquared = Offset.SizeSquared();
+				}
+			}
+
+			if (NearestBox.IsSet())
+			{
+				return NearestBox;
+			}
+		}
+
+		const float PixelsPerSecond = WaveSize.X / DurationSeconds;
+		const float StartX = StartSeconds * PixelsPerSecond;
+		const float FromStartPixels = FMath::Abs(LocalPosition.X - StartX);
+		const float FromEndPixels = FMath::Abs(LocalPosition.X - EndSeconds * PixelsPerSecond);
+		if (FromStartPixels > ReachPixels && FromEndPixels > ReachPixels)
+		{
+			return { };
+		}
+
+		const bool bTakesStart = FromStartPixels < FromEndPixels || (FromStartPixels == FromEndPixels && LocalPosition.X <= StartX);
+		return bTakesStart ? EWaveformLaneHandle::WindowStart : EWaveformLaneHandle::WindowEnd;
 	}
 } // namespace UE::Subsonic::Editor

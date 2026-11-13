@@ -8,12 +8,14 @@
 #include "Input/CursorReply.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
+#include "Layout/SlateRect.h"
 #include "Math/UnrealMathUtility.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/WidgetStyle.h"
 
 namespace UE::Subsonic::Editor
 {
@@ -38,9 +40,26 @@ namespace UE::Subsonic::Editor
 
 		constexpr float EnvelopeThickness = 1.25f;
 
-		// Local units either side of a window bound's bar that grab it; a fade's ramp also reaches at least this far
-		// past the bar, and this far beyond its inner end (see FindWaveformLaneHandleAt).
-		constexpr float HandleGrabPadding = 4.0f;
+		// Local units either side of a window bound's bar, and across each axis of a box's center, that grab it (see
+		// FindWaveformLaneHandleAt).
+		constexpr float HandleReach = 5.0f;
+
+		// A box's side, as the mock draws it.
+		constexpr float BoxSize = 9.0f;
+
+		// The binding button beside a box, the icon on it, the space between a box, its button and its label, and the
+		// label's inner margin.
+		constexpr float BindButtonSize = 12.0f;
+		constexpr float BindIconSize = 10.0f;
+		constexpr float BoxSpacing = 3.0f;
+		constexpr float HandleLabelMargin = 3.0f;
+
+		constexpr EWaveformLaneHandle BoxHandles[] = { EWaveformLaneHandle::FadeIn, EWaveformLaneHandle::Level, EWaveformLaneHandle::FadeOut };
+
+		bool IsBoxHandle(EWaveformLaneHandle Handle)
+		{
+			return Handle == EWaveformLaneHandle::FadeIn || Handle == EWaveformLaneHandle::Level || Handle == EWaveformLaneHandle::FadeOut;
+		}
 	} // namespace WaveformLanePrivate
 
 	const FName FWaveformLaneStyle::TypeName(TEXT("FWaveformLaneStyle"));
@@ -49,9 +68,19 @@ namespace UE::Subsonic::Editor
 		: BackgroundBrush(FLinearColor(FColor(0x0A, 0x0A, 0x0A)), 3.0f)
 		, BarGap(1.0f)
 		, BarWidth(2.0f)
+		, BindButtonBrush(FLinearColor::White, 2.0f)
+		, BindButtonColor(FLinearColor(FColor(0x33, 0x33, 0x33)))
+		, BindIconColor(FLinearColor(FColor(0xC0, 0xC0, 0xC0)))
+		, BoundColor(FLinearColor(FColor(0x00, 0x70, 0xE0)))
+		, BoundIconColor(FLinearColor::White)
 		, CenterLineColor(FLinearColor(FColor(0x22, 0x22, 0x22)))
 		, ClipColor(FLinearColor(FColor(0xEA, 0xB3, 0x08)))
 		, EnvelopeColor(FLinearColor(FColor(0xFF, 0xB8, 0x00)).CopyWithNewOpacity(0.9f))
+		, HandleBrush(FLinearColor::White, 2.0f, FLinearColor(FColor(0x0A, 0x0A, 0x0A)), 1.0f)
+		, HandleColor(FLinearColor(FColor(0x4A, 0x90, 0xD9)))
+		, HandleLabelBrush(FLinearColor(FColor(0x0A, 0x0A, 0x0A)).CopyWithNewOpacity(0.8f), 2.0f)
+		, HandleLabelColor(FLinearColor(FColor(0xA0, 0xA0, 0xA0)))
+		, HandleLabelFont(FCoreStyle::GetDefaultFontStyle("Regular", 7))
 		, PlayheadColor(FLinearColor::White)
 		, TimeTextColor(FLinearColor(FColor(0x55, 0x55, 0x55)))
 		, TimeTextFont(FCoreStyle::GetDefaultFontStyle("Regular", 7))
@@ -74,6 +103,9 @@ namespace UE::Subsonic::Editor
 	void FWaveformLaneStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) const
 	{
 		OutBrushes.Add(&BackgroundBrush);
+		OutBrushes.Add(&BindButtonBrush);
+		OutBrushes.Add(&HandleBrush);
+		OutBrushes.Add(&HandleLabelBrush);
 	}
 
 	SWaveformLane::~SWaveformLane()
@@ -88,10 +120,14 @@ namespace UE::Subsonic::Editor
 		bShowAxisLabels = InArgs._bShowAxisLabels;
 		bShowEnvelope = InArgs._bShowEnvelope;
 		bStackChannels = InArgs._bStackChannels;
+		CanBindHandle = InArgs._CanBindHandle;
 		Data = InArgs._Data;
 		Envelope = InArgs._Envelope;
+		GetHandleLabel = InArgs._GetHandleLabel;
+		IsHandleBound = InArgs._IsHandleBound;
 		IsHandleEditable = InArgs._IsHandleEditable;
 		LaneHeight = InArgs._LaneHeight;
+		OnHandleBindRequested = InArgs._OnHandleBindRequested;
 		OnHandleDragEnded = InArgs._OnHandleDragEnded;
 		OnHandleDragged = InArgs._OnHandleDragged;
 		PlayheadSeconds = InArgs._PlayheadSeconds;
@@ -114,6 +150,111 @@ namespace UE::Subsonic::Editor
 	{
 		// Width is stretched by the parent container; only the height is meaningful here.
 		return FVector2D(1.0f, LaneHeight);
+	}
+
+	int32 SWaveformLane::DrawBoxes(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const
+	{
+		using namespace WaveformLanePrivate;
+
+		const FVector2f WaveSize(WaveGeometry.GetLocalSize());
+		const FWaveformLaneEnvelope CurrentEnvelope = Envelope.Get(FWaveformLaneEnvelope());
+		for (const EWaveformLaneHandle Handle : BoxHandles)
+		{
+			if (const TOptional<FVector2f> Center = GetWaveformLaneBoxCenter(Handle, CurrentEnvelope, DurationSeconds, WaveSize))
+			{
+				FSlateDrawElement::MakeBox(
+					OutDrawElements,
+					LayerId,
+					WaveGeometry.ToPaintGeometry(FVector2f(BoxSize, BoxSize), FSlateLayoutTransform(Center.GetValue() - FVector2f(BoxSize * 0.5f))),
+					&Style.HandleBrush,
+					ESlateDrawEffect::None,
+					IsBoxBound(Handle) ? Style.BoundColor : Style.HandleColor);
+			}
+		}
+
+		// A hovered or bound box's button and label sit above every box.
+		const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FSlateBrush* LinkBrush = FAppStyle::Get().GetBrush("Icons.Link");
+		for (const EWaveformLaneHandle Handle : BoxHandles)
+		{
+			const bool bBound = IsBoxBound(Handle);
+			const TOptional<FSlateRect> ButtonRect = (HoveredBox.IsSet() && *HoveredBox == Handle) || bBound ? GetBindButtonRect(Handle, WaveSize, DurationSeconds) : TOptional<FSlateRect>();
+			if (!ButtonRect.IsSet())
+			{
+				continue;
+			}
+
+			const FVector2f ButtonTopLeft(ButtonRect->Left, ButtonRect->Top);
+			if (bBound || (CanBindHandle.IsBound() && CanBindHandle.Execute(Handle)))
+			{
+				FSlateDrawElement::MakeBox(
+					OutDrawElements,
+					LayerId + 3,
+					WaveGeometry.ToPaintGeometry(FVector2f(BindButtonSize, BindButtonSize), FSlateLayoutTransform(ButtonTopLeft)),
+					&Style.BindButtonBrush,
+					ESlateDrawEffect::None,
+					bBound ? Style.BoundColor : Style.BindButtonColor);
+
+				const float IconInset = 0.5f * (BindButtonSize - BindIconSize);
+				FSlateDrawElement::MakeBox(
+					OutDrawElements,
+					LayerId + 4,
+					WaveGeometry.ToPaintGeometry(FVector2f(BindIconSize, BindIconSize), FSlateLayoutTransform(ButtonTopLeft + FVector2f(IconInset))),
+					LinkBrush,
+					ESlateDrawEffect::None,
+					bBound ? Style.BoundIconColor : Style.BindIconColor);
+			}
+
+			const FText Label = GetHandleLabel.IsBound() ? GetHandleLabel.Execute(Handle) : FText::GetEmpty();
+			if (Label.IsEmpty())
+			{
+				continue;
+			}
+
+			// Beside the button, away from the box, so a box near either end of the lane keeps its label on the lane. A name
+			// longer than the room between the button and the lane's end is cut short, so it never covers the button or
+			// spills over the knobs beside the lane, and a label with no room for even the cut goes undrawn.
+			const bool bLabelOnRight = ButtonRect->Left > GetWaveformLaneBoxCenter(Handle, CurrentEnvelope, DurationSeconds, WaveSize)->X;
+			const float LabelRoom = bLabelOnRight ? WaveSize.X - ButtonRect->Right - BoxSpacing : ButtonRect->Left - BoxSpacing;
+			const float MaxTextWidth = LabelRoom - 2.0f * HandleLabelMargin;
+			FString LabelString = Label.ToString();
+			FVector2f TextSize(FontMeasure->Measure(LabelString, Style.HandleLabelFont));
+			if (TextSize.X > MaxTextWidth)
+			{
+				const FString Ellipsis = TEXT("\u2026");
+				const float EllipsisWidth = FontMeasure->Measure(Ellipsis, Style.HandleLabelFont).X;
+				const int32 LastFitIndex = FontMeasure->FindLastWholeCharacterIndexBeforeOffset(LabelString, Style.HandleLabelFont, FMath::FloorToInt32(MaxTextWidth - EllipsisWidth));
+				LabelString = LabelString.Left(FMath::Max(0, LastFitIndex + 1)) + Ellipsis;
+				TextSize = FVector2f(FontMeasure->Measure(LabelString, Style.HandleLabelFont));
+				if (TextSize.X > MaxTextWidth)
+				{
+					continue;
+				}
+			}
+
+			const FVector2f LabelSize = TextSize + FVector2f(2.0f * HandleLabelMargin, 0.0f);
+			const float LabelLeft = bLabelOnRight ? ButtonRect->Right + BoxSpacing : ButtonRect->Left - BoxSpacing - LabelSize.X;
+			const FVector2f LabelTopLeft(LabelLeft, 0.5f * (ButtonRect->Top + ButtonRect->Bottom - LabelSize.Y));
+
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				LayerId + 1,
+				WaveGeometry.ToPaintGeometry(LabelSize, FSlateLayoutTransform(LabelTopLeft)),
+				&Style.HandleLabelBrush,
+				ESlateDrawEffect::None,
+				Style.HandleLabelBrush.GetTint(FWidgetStyle()));
+
+			FSlateDrawElement::MakeText(
+				OutDrawElements,
+				LayerId + 2,
+				WaveGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(LabelTopLeft + FVector2f(HandleLabelMargin, 0.0f))),
+				LabelString,
+				Style.HandleLabelFont,
+				ESlateDrawEffect::None,
+				bBound ? FLinearColor::White : Style.HandleLabelColor);
+		}
+
+		return LayerId + 4;
 	}
 
 	void SWaveformLane::DrawEnvelope(const FGeometry& WaveGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float DurationSeconds) const
@@ -256,8 +397,8 @@ namespace UE::Subsonic::Editor
 		float WindowEndSeconds = 0.0f;
 		GetWaveformLaneWindowBounds(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds, WindowStartSeconds, WindowEndSeconds);
 
-		// The full lane marks the bounds even at the wave's ends, as the mock does, since a fade of zero is grabbed
-		// there; the mini lane marks only a window that cuts into the wave.
+		// The full lane marks the bounds even at the wave's ends, as the mock does, since a bar is grabbed there; the mini
+		// lane marks only a window that cuts into the wave.
 		if (!bShowEnvelope && WindowStartSeconds <= 0.0f && WindowEndSeconds >= DurationSeconds)
 		{
 			return;
@@ -316,30 +457,153 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	TOptional<EWaveformLaneHandle> SWaveformLane::FindDraggableHandle(float LocalX, float Width, float& OutDurationSeconds) const
+	TOptional<FSlateRect> SWaveformLane::GetBindButtonRect(EWaveformLaneHandle Handle, FVector2f WaveSize, float DurationSeconds) const
+	{
+		using namespace WaveformLanePrivate;
+
+		const TOptional<FVector2f> Center = GetWaveformLaneBoxCenter(Handle, Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds, WaveSize);
+		if (!Center.IsSet())
+		{
+			return { };
+		}
+
+		// Beside the box on the side with more room, and only where it fits on the lane, so a press on it reaches the lane
+		// and it never covers the box. A lane too narrow for it leaves the binding to the knob bank.
+		const bool bOnRight = Center->X <= WaveSize.X * 0.5f;
+		const float Left = bOnRight ? Center->X + BoxSize * 0.5f + BoxSpacing : Center->X - BoxSize * 0.5f - BoxSpacing - BindButtonSize;
+		if (Left < 0.0f || Left + BindButtonSize > WaveSize.X)
+		{
+			return { };
+		}
+
+		const float Top = FMath::Clamp(Center->Y - BindButtonSize * 0.5f, 0.0f, FMath::Max(0.0f, WaveSize.Y - BindButtonSize));
+		return FSlateRect(Left, Top, Left + BindButtonSize, Top + BindButtonSize);
+	}
+
+	TOptional<EWaveformLaneHandle> SWaveformLane::FindHoveredBox(FVector2f WavePosition, FVector2f WaveSize) const
 	{
 		using namespace WaveformLanePrivate;
 
 		const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
-		if (Width < 1.0f || !DataPtr.IsValid() || DataPtr->DurationSeconds <= 0.0f || !IsHandleEditable.IsBound())
+		if (!bShowEnvelope || !DataPtr.IsValid() || DataPtr->DurationSeconds <= 0.0f || WaveSize.X < 1.0f)
+		{
+			return { };
+		}
+
+		// Whether the pointer is over BoxHandle's box, its button, or the gap between them, so it can travel from the box
+		// onto its button. A lane too narrow for the button leaves the box alone.
+		const FWaveformLaneEnvelope CurrentEnvelope = Envelope.Get(FWaveformLaneEnvelope());
+		const auto IsOverBoxOrButton = [this, &CurrentEnvelope, &DataPtr, WavePosition, WaveSize](EWaveformLaneHandle BoxHandle)
+		{
+			const TOptional<FVector2f> Center = GetWaveformLaneBoxCenter(BoxHandle, CurrentEnvelope, DataPtr->DurationSeconds, WaveSize);
+			if (!Center.IsSet())
+			{
+				return false;
+			}
+
+			const FSlateRect BoxReach(Center->X - HandleReach, Center->Y - HandleReach, Center->X + HandleReach, Center->Y + HandleReach);
+			const TOptional<FSlateRect> ButtonRect = GetBindButtonRect(BoxHandle, WaveSize, DataPtr->DurationSeconds);
+			const FSlateRect BoxAndButton = ButtonRect.IsSet()
+				? FSlateRect(
+					FMath::Min(BoxReach.Left, ButtonRect->Left),
+					FMath::Min(BoxReach.Top, ButtonRect->Top),
+					FMath::Max(BoxReach.Right, ButtonRect->Right),
+					FMath::Max(BoxReach.Bottom, ButtonRect->Bottom))
+				: BoxReach;
+			return BoxAndButton.ContainsPoint(FVector2D(WavePosition));
+		};
+
+		// The hovered box keeps the pointer while it travels onto its button, even over another box a narrow window lays
+		// under that button.
+		if (HoveredBox.IsSet() && IsOverBoxOrButton(*HoveredBox))
+		{
+			return HoveredBox;
+		}
+
+		// Then a box under the pointer, so a bound box's button, always shown, never takes a press meant for another box.
+		const TOptional<EWaveformLaneHandle> Handle = FindWaveformLaneHandleAt(CurrentEnvelope, DataPtr->DurationSeconds, WavePosition, WaveSize, HandleReach);
+		if (Handle.IsSet() && IsBoxHandle(*Handle))
+		{
+			return Handle;
+		}
+
+		// Then a bound box's button.
+		for (const EWaveformLaneHandle BoxHandle : BoxHandles)
+		{
+			if (IsBoxBound(BoxHandle) && IsOverBoxOrButton(BoxHandle))
+			{
+				return BoxHandle;
+			}
+		}
+
+		return { };
+	}
+
+	TOptional<EWaveformLaneHandle> SWaveformLane::FindDraggableHandle(FVector2f WavePosition, FVector2f WaveSize, float& OutDurationSeconds) const
+	{
+		using namespace WaveformLanePrivate;
+
+		const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
+		if (WaveSize.X < 1.0f || !DataPtr.IsValid() || DataPtr->DurationSeconds <= 0.0f || !IsHandleEditable.IsBound())
 		{
 			return { };
 		}
 
 		const float DurationSeconds = DataPtr->DurationSeconds;
 		OutDurationSeconds = DurationSeconds;
-		const TOptional<EWaveformLaneHandle> Handle = FindWaveformLaneHandleAt(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds, LocalX / Width * DurationSeconds, HandleGrabPadding / Width * DurationSeconds);
-		return Handle.IsSet() && IsHandleEditable.Execute(*Handle) ? Handle : TOptional<EWaveformLaneHandle>();
+		const TOptional<EWaveformLaneHandle> Handle = FindWaveformLaneHandleAt(Envelope.Get(FWaveformLaneEnvelope()), DurationSeconds, WavePosition, WaveSize, HandleReach);
+
+		// Only the full lane draws its boxes, so a lane without the envelope drags its bars alone.
+		if (!Handle.IsSet() || (!bShowEnvelope && IsBoxHandle(*Handle)))
+		{
+			return { };
+		}
+
+		return IsHandleEditable.Execute(*Handle) ? Handle : TOptional<EWaveformLaneHandle>();
+	}
+
+	FGeometry SWaveformLane::MakeWaveGeometry(const FGeometry& Geometry) const
+	{
+		using namespace WaveformLanePrivate;
+
+		const FVector2D LocalSize = Geometry.GetLocalSize();
+		const float WaveTop = bShowAxisLabels ? WaveTopPadding : 0.0f;
+		const float WaveBottom = bShowAxisLabels ? LocalSize.Y - TimeRowHeight : LocalSize.Y;
+		return Geometry.MakeChild(FVector2D(LocalSize.X, FMath::Max(0.0f, WaveBottom - WaveTop)), FSlateLayoutTransform(FVector2D(0.0f, WaveTop)));
+	}
+
+	bool SWaveformLane::IsBoxBound(EWaveformLaneHandle Handle) const
+	{
+		return IsHandleBound.IsBound() && IsHandleBound.Execute(Handle);
 	}
 
 	FCursorReply SWaveformLane::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 	{
-		const float LocalX = MyGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition()).X;
+		const FGeometry WaveGeometry = MakeWaveGeometry(MyGeometry);
+		const FVector2f WavePosition = WaveGeometry.AbsoluteToLocal(CursorEvent.GetScreenSpacePosition());
+		const FVector2f WaveSize(WaveGeometry.GetLocalSize());
+
+		if (!DraggedHandle.IsSet() && HoveredBox.IsSet() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredBox))
+		{
+			const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
+			const TOptional<FSlateRect> ButtonRect = DataPtr.IsValid() ? GetBindButtonRect(*HoveredBox, WaveSize, DataPtr->DurationSeconds) : TOptional<FSlateRect>();
+			if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(FVector2D(WavePosition)))
+			{
+				return FCursorReply::Cursor(EMouseCursor::Hand);
+			}
+		}
+
 		float DurationSeconds = 0.0f;
-		const TOptional<EWaveformLaneHandle> Handle = DraggedHandle.IsSet() ? DraggedHandle : FindDraggableHandle(LocalX, MyGeometry.GetLocalSize().X, DurationSeconds);
+		const TOptional<EWaveformLaneHandle> Handle = DraggedHandle.IsSet() ? DraggedHandle : FindDraggableHandle(WavePosition, WaveSize, DurationSeconds);
 		if (Handle.IsSet())
 		{
-			return FCursorReply::Cursor(*Handle == EWaveformLaneHandle::Level ? EMouseCursor::ResizeUpDown : EMouseCursor::ResizeLeftRight);
+			// A box is grabbed: the hand opens over it and closes for the drag. A window bound's bar slides along the timeline.
+			if (WaveformLanePrivate::IsBoxHandle(*Handle))
+			{
+				return FCursorReply::Cursor(DraggedHandle.IsSet() ? EMouseCursor::GrabHandClosed : EMouseCursor::GrabHand);
+			}
+
+			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 		}
 
 		return FCursorReply::Unhandled();
@@ -348,21 +612,43 @@ namespace UE::Subsonic::Editor
 	void SWaveformLane::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 	{
 		EndHandleDrag();
+		ClearHoverOffLane();
 	}
 
 	FReply SWaveformLane::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
+		using namespace WaveformLanePrivate;
+
 		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
-			const FVector2f LocalPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FGeometry WaveGeometry = MakeWaveGeometry(MyGeometry);
+			const FVector2f WavePosition = WaveGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+			const FVector2f WaveSize(WaveGeometry.GetLocalSize());
+
+			// A box's binding button takes the press before the box it sits beside.
+			const TSharedPtr<const FWaveformLaneData> DataPtr = Data.Get();
+			const TOptional<EWaveformLaneHandle> HoveredOrButton = FindHoveredBox(WavePosition, WaveSize);
+			if (HoveredOrButton.IsSet() && DataPtr.IsValid() && CanBindHandle.IsBound() && CanBindHandle.Execute(*HoveredOrButton))
+			{
+				const TOptional<FSlateRect> ButtonRect = GetBindButtonRect(*HoveredOrButton, WaveSize, DataPtr->DurationSeconds);
+				if (ButtonRect.IsSet() && ButtonRect->ContainsPoint(FVector2D(WavePosition)))
+				{
+					OnHandleBindRequested.ExecuteIfBound(*HoveredOrButton, FVector2D(WaveGeometry.LocalToAbsolute(FVector2f(ButtonRect->Left, ButtonRect->Bottom))));
+					return FReply::Handled();
+				}
+			}
+
 			float DurationSeconds = 0.0f;
-			if (const TOptional<EWaveformLaneHandle> Handle = FindDraggableHandle(LocalPosition.X, MyGeometry.GetLocalSize().X, DurationSeconds))
+			if (const TOptional<EWaveformLaneHandle> Handle = FindDraggableHandle(WavePosition, WaveSize, DurationSeconds))
 			{
 				DraggedHandle = Handle;
 				DragDurationSeconds = DurationSeconds;
 				DragEnvelope = Envelope.Get(FWaveformLaneEnvelope());
 				DragLastValue = DragWaveformLaneHandle(*Handle, DragEnvelope, DragDurationSeconds, 0.0f, 0.0f);
-				DragStartPosition = LocalPosition;
+				DragStartPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+
+				// A dragged box keeps its label, which reads the value the drag writes.
+				HoveredBox = IsBoxHandle(*Handle) ? Handle : TOptional<EWaveformLaneHandle>();
 				return FReply::Handled().CaptureMouse(SharedThis(this));
 			}
 		}
@@ -387,29 +673,67 @@ namespace UE::Subsonic::Editor
 		}
 
 		EndHandleDrag();
+
+		// The box under the pointer now, as a drag that ends off its box, on the lane or off it, leaves it.
+		const FGeometry WaveGeometry = MakeWaveGeometry(MyGeometry);
+		const TOptional<EWaveformLaneHandle> NewHoveredBox = IsHovered()
+			? FindHoveredBox(WaveGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), FVector2f(WaveGeometry.GetLocalSize()))
+			: TOptional<EWaveformLaneHandle>();
+		if (NewHoveredBox != HoveredBox)
+		{
+			HoveredBox = NewHoveredBox;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
 		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	void SWaveformLane::ClearHoverOffLane()
+	{
+		// A drag keeps its box hovered when the pointer leaves the lane, so a drag that ends out there clears it.
+		if (!IsHovered() && HoveredBox.IsSet())
+		{
+			HoveredBox.Reset();
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+
+	void SWaveformLane::OnMouseLeave(const FPointerEvent& MouseEvent)
+	{
+		SLeafWidget::OnMouseLeave(MouseEvent);
+
+		if (!DraggedHandle.IsSet() && HoveredBox.IsSet())
+		{
+			HoveredBox.Reset();
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
 	}
 
 	FReply SWaveformLane::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
-		using namespace WaveformLanePrivate;
-
 		const FVector2f LocalSize = MyGeometry.GetLocalSize();
 		if (!DraggedHandle.IsSet() || !HasMouseCapture() || LocalSize.X < 1.0f)
 		{
+			const FGeometry WaveGeometry = MakeWaveGeometry(MyGeometry);
+			const TOptional<EWaveformLaneHandle> NewHoveredBox = FindHoveredBox(WaveGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), FVector2f(WaveGeometry.GetLocalSize()));
+			if (NewHoveredBox != HoveredBox)
+			{
+				HoveredBox = NewHoveredBox;
+				Invalidate(EInvalidateWidgetReason::Paint);
+			}
 			return FReply::Unhandled();
 		}
 
 		// Relative to the press, so pressing alone changes nothing and the handle keeps its offset from the pointer.
 		// The vertical travel is measured against the wave's height, the space the outline is drawn in.
 		const FVector2f Travel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) - DragStartPosition;
-		const float WaveHeight = bShowAxisLabels ? LocalSize.Y - WaveTopPadding - TimeRowHeight : LocalSize.Y;
+		const float WaveHeight = MakeWaveGeometry(MyGeometry).GetLocalSize().Y;
 		const float DeltaYFraction = WaveHeight >= 1.0f ? Travel.Y / WaveHeight : 0.0f;
 		const float Value = DragWaveformLaneHandle(*DraggedHandle, DragEnvelope, DragDurationSeconds, Travel.X / LocalSize.X * DragDurationSeconds, DeltaYFraction);
 		if (Value != DragLastValue)
 		{
 			DragLastValue = Value;
 			OnHandleDragged.ExecuteIfBound(*DraggedHandle, Value);
+			Invalidate(EInvalidateWidgetReason::Paint);
 		}
 
 		return FReply::Handled();
@@ -423,9 +747,8 @@ namespace UE::Subsonic::Editor
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), &Style.BackgroundBrush, ESlateDrawEffect::None, Style.BackgroundBrush.GetTint(InWidgetStyle));
 
 		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
-		const float WaveTop = bShowAxisLabels ? WaveTopPadding : 0.0f;
 		const float WaveBottom = bShowAxisLabels ? LocalSize.Y - TimeRowHeight : LocalSize.Y;
-		const FGeometry WaveGeometry = AllottedGeometry.MakeChild(FVector2D(LocalSize.X, FMath::Max(0.0f, WaveBottom - WaveTop)), FSlateLayoutTransform(FVector2D(0.0f, WaveTop)));
+		const FGeometry WaveGeometry = MakeWaveGeometry(AllottedGeometry);
 		const FVector2D WaveSize = WaveGeometry.GetLocalSize();
 
 		TArray<FVector2D> CenterLinePoints;
@@ -455,6 +778,12 @@ namespace UE::Subsonic::Editor
 		{
 			DrawValueLabels(AllottedGeometry, OutDrawElements, ++LayerId, WaveBottom);
 			DrawTimeLabels(AllottedGeometry, OutDrawElements, LayerId, DataPtr->DurationSeconds);
+		}
+
+		// Above the axis labels, so a box's label is never hidden under them.
+		if (bShowEnvelope)
+		{
+			LayerId = DrawBoxes(WaveGeometry, OutDrawElements, LayerId + 1, DataPtr->DurationSeconds);
 		}
 
 		DrawPlayhead(WaveGeometry, OutDrawElements, ++LayerId, DataPtr->DurationSeconds);

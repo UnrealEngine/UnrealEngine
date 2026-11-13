@@ -200,14 +200,17 @@ namespace UE::Subsonic
 			return Instances.ActiveSource == nullptr && Instances.ReleasedSources.IsEmpty();
 		}
 
-		void PlaySoundOnInstance(
+		// Whether the sound started: false while Trigger's MaxCount sounds play, or when no device, generator or free mixer
+		// generator source can play it.
+		bool PlaySoundOnInstance(
 			USubsonicGeneratorSourceDataStore& DataStore,
 			FName Name,
 			USoundWave& Sound,
 			FInstanceSources& InstanceSources,
 			FSubsonicRelay& Relay,
 			const FGeneratorSourceParameterStore& Params,
-			const FGeneratorSourceTrigger& Trigger)
+			const FGeneratorSourceTrigger& Trigger,
+			const FSoundContainerEntryPlaybackMetadata* StackedValues)
 		{
 			// Sounds that finished since the last tick do not count.
 			ClearStaleSoundsOnInstance(InstanceSources);
@@ -218,7 +221,7 @@ namespace UE::Subsonic
 					"Ignoring play of '%ls' on GeneratorSource '%ls': "
 						"%d of its sounds are playing, which is its One Shot Max Count.",
 					*Sound.GetName(), *Name.ToString(), NumPlaying)
-				return;
+				return false;
 			}
 
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
@@ -231,10 +234,27 @@ namespace UE::Subsonic
 						: CreateWaveGenerator(Sound, *AudioDevice, Trigger.bLoop);
 					if (!Created.Generator.IsValid())
 					{
-						return;
+						return false;
+					}
+
+					// Before any command reaches the generator, so its first parameters already stack with them.
+					if (StackedValues)
+					{
+						Created.Generator->SetStackedValues(*StackedValues);
 					}
 
 					TSharedPtr<Audio::IAudioMixerGeneratorSource> NewSource = TSharedPtr<Audio::IAudioMixerGeneratorSource>(AudioDevice->CreateGeneratorSource(Created.Generator.ToSharedRef()).Release());
+
+					// A source the mixer could not allocate, as when every generator source is busy, is done before it plays
+					// and would play nothing, so the name keeps the sound it has.
+					if (NewSource.IsValid() && NewSource->IsDone())
+					{
+						UE_LOGF(LogSubsonic, Warning,
+							"Ignoring play of '%ls' on GeneratorSource '%ls': the mixer has no free generator source.",
+							*Sound.GetName(), *Name.ToString())
+						return false;
+					}
+
 					if (NewSource.IsValid())
 					{
 						if (InstanceSources.ActiveSource != nullptr)
@@ -276,9 +296,12 @@ namespace UE::Subsonic
 						Relay.EnqueueCommand(FRelayCommand { FRelayCommand::EType::Play, { } /* payload */, InstanceSources.Generator});
 
 						InstanceSources.ActiveSource = MoveTemp(NewSource);
+						return true;
 					}
 				}
 			}
+
+			return false;
 		}
 
 		void StopSoundOnInstance(FInstanceSources& Instances, FSubsonicRelay& Relay, TOptional<float> ReleaseTime)
@@ -410,7 +433,7 @@ namespace UE::Subsonic
 
 	void USubsonicGeneratorSourceDataStore::OnCollectionUnregistered(const FCollectionHandle& InHandle)
 	{
-		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
+		for (TMap<FWaveShuffleKey, FSoundContainerShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
 		{
 			if (It.Key().Action.Event.Collection == InHandle)
 			{
@@ -432,7 +455,7 @@ namespace UE::Subsonic
 		});
 		Sources.Remove(Key);
 
-		for (TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
+		for (TMap<FWaveShuffleKey, FSoundContainerShuffle>::TIterator It = WaveShuffles.CreateIterator(); It; ++It)
 		{
 			if (It.Key().Executor == Key)
 			{
@@ -441,15 +464,15 @@ namespace UE::Subsonic
 		}
 	}
 
-	FGeneratorSourceWaveShuffle& USubsonicGeneratorSourceDataStore::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
+	FSoundContainerShuffle& USubsonicGeneratorSourceDataStore::FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action)
 	{
 		return WaveShuffles.FindOrAdd(FWaveShuffleKey{ .Executor = InKey, .Action = Action });
 	}
 
-	void USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger)
+	bool USubsonicGeneratorSourceDataStore::PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues)
 	{
 		FInstanceSources& Instances = Sources.FindOrAdd(InKey, Name);
-		GeneratorSourceDataStorePrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger);
+		return GeneratorSourceDataStorePrivate::PlaySoundOnInstance(*this, Name, Sound, Instances, *Relay, Params, Trigger, StackedValues);
 	}
 
 	void USubsonicGeneratorSourceDataStore::StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime)
@@ -467,6 +490,12 @@ namespace UE::Subsonic
 			Instances->ParameterStore = MoveTemp(Params);
 			Instances->ApplyParameters(*Relay);
 		}
+	}
+
+	const USoundBase* USubsonicGeneratorSourceDataStore::FindPlayingSound(const FExecutorScopeKey& InKey, FName Name) const
+	{
+		const FInstanceSources* Instances = Sources.Find(InKey, Name);
+		return Instances && Instances->ActiveSource.IsValid() ? Instances->Sound.Get() : nullptr;
 	}
 
 	void USubsonicGeneratorSourceDataStore::Tick(float DeltaTime)

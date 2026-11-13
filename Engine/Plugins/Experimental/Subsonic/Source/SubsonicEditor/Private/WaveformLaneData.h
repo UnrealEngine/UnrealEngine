@@ -93,20 +93,26 @@ namespace UE::Subsonic::Editor
 	};
 
 	// Handle's value after a drag that travelled DeltaSeconds along the timeline and DeltaYFraction of the wave's
-	// height downward from where EnvelopeAtPress had it. A fade's length follows the inner end of its ramp, so
-	// moving right lengthens a fade-in and shortens a fade-out, and stays within the window; a stored fade longer than
-	// the window is measured from the window's length, though EvaluateGain and the outline use the stored length. The
-	// level follows the vertical travel, so its outline moves with the pointer, within 0 and gain 2; a level already above 2 holds until
-	// the pointer moves below gain 2, then follows it. A window bound stays between the wave's start or end
-	// and WaveformLaneMinWindowSeconds short of the other bound; an end reaching the wave's end reads -1, as
-	// FWaveformLaneEnvelope::EndSeconds has it.
+	// height downward from where EnvelopeAtPress had it. A fade's length follows the inner end of its ramp, where its box
+	// sits, so moving right lengthens a fade-in and shortens a fade-out, and stays within the window; a stored fade longer
+	// than the window is measured from the window's length, though EvaluateGain and the outline use the stored length. The
+	// level scales with its drawn level, which follows the vertical travel within 0 and gain 2: a level in that range moves
+	// with the pointer, and one above it, drawn pinned at gain 2, holds as the pointer moves up and falls in proportion as
+	// it moves down. A window bound stays between the wave's start or end and WaveformLaneMinWindowSeconds short of the
+	// other bound; an end reaching the wave's end reads -1, as FWaveformLaneEnvelope::EndSeconds has it.
 	float DragWaveformLaneHandle(EWaveformLaneHandle Handle, const FWaveformLaneEnvelope& EnvelopeAtPress, float DurationSeconds, float DeltaSeconds, float DeltaYFraction);
 
-	// What a drag starting at TimeSeconds edits. Within PaddingSeconds of a window bound, its bar: the bound while
-	// that side's fade is present, the fade while it is zero, so the first drag off a bar draws the fade out; an empty
-	// window has no room to fade, so its bars always take the bound. Past the bar, a present fade's ramp, reaching at
-	// least PaddingSeconds and that much beyond the ramp's inner end.
-	// Where both sides claim the time, the nearer bound decides. Elsewhere inside the window, between the ramps,
-	// the level; unset outside it.
-	TOptional<EWaveformLaneHandle> FindWaveformLaneHandleAt(const FWaveformLaneEnvelope& Envelope, float DurationSeconds, float TimeSeconds, float PaddingSeconds);
+	// Where a lane centers the box that drags Handle, in pixels within a wave area of WaveSize. Every box sits at the
+	// level's height (see GetWaveformLaneEnvelopeY): the fade-in box at the inner end of its ramp, the fade-out box at the
+	// inner end of its own, and the level's box midway between them. A fade longer than the window ends at the window's far
+	// bound, as the outline draws it. Unset for a window bound, which has a bar instead, for an empty window, which has no
+	// room to fade and whose bars take every press (see FindWaveformLaneHandleAt), and for a non-positive duration.
+	TOptional<FVector2f> GetWaveformLaneBoxCenter(EWaveformLaneHandle Handle, const FWaveformLaneEnvelope& Envelope, float DurationSeconds, FVector2f WaveSize);
+
+	// What a press at LocalPosition, in pixels within a wave area of WaveSize, drags: the box (see GetWaveformLaneBoxCenter)
+	// whose center lies within ReachPixels across each axis, the nearest if several do, else the window bound whose bar lies
+	// within ReachPixels across, the nearer if both do, or the one on the press's side where they meet. A zero fade's box
+	// sits on its bar, so a press on the box draws the fade out while a press elsewhere on the bar moves the bound. An empty
+	// window has no room to fade, so its bars take every press. Unset elsewhere, and for a non-positive duration.
+	TOptional<EWaveformLaneHandle> FindWaveformLaneHandleAt(const FWaveformLaneEnvelope& Envelope, float DurationSeconds, FVector2f LocalPosition, FVector2f WaveSize, float ReachPixels);
 } // namespace UE::Subsonic::Editor

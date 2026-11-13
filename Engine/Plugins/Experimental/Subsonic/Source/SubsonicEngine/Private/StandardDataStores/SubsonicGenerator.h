@@ -8,6 +8,7 @@
 #include "Misc/Optional.h"
 #include "Sound/SoundGenerator.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
+#include "SubsonicSoundContainer.h"
 
 #include <atomic>
 
@@ -33,7 +34,10 @@ namespace UE::Subsonic
 	 * carries the Play command; after that only the render thread uses it.
 	 *
 	 * Parameter handling. ApplyParameters only ever sees built-in DSP entries; anything the
-	 * MetaSound graph also exposes was routed to the parameter transmitter upstream. Volume is
+	 * MetaSound graph also exposes was routed to the parameter transmitter upstream. Volume,
+	 * PitchShift and the two cutoffs stack with the sound's own values SetStackedValues stored before
+	 * playback (a selector entry's), so a live write moves what every sound shares and keeps what is
+	 * this sound's. Volume is
 	 * interpreted as Decibels (dB), not linear gain. PitchShift sets a resampler ratio and latches
 	 * bPitchShiftActive, which is never cleared -- returning to zero leaves the resampling path
 	 * engaged at a 1.0 ratio. LowpassCutoff disables at or above Nyquist rather than clamping.
@@ -122,6 +126,11 @@ namespace UE::Subsonic
 		// Game thread: associates the GeneratorSource this generator plays and stops.
 		void SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource);
 
+		// Game thread, before any relay command reaches the generator: the level, pitch and filter values of the sound's own,
+		// which every Volume, PitchShift, HighpassCutoff and LowpassCutoff after it stacks with (see
+		// SoundContainer::StackDecibels and its siblings).
+		void SetStackedValues(const FSoundContainerEntryPlaybackMetadata& InStackedValues);
+
 		// Render thread, via the relay. A set ReleaseTimeOverride replaces ReleaseTime for this stop.
 		void Play();
 		void Stop(TOptional<float> ReleaseTimeOverride = { });
@@ -189,6 +198,13 @@ namespace UE::Subsonic
 		// Current volume as linear gain. Updated from the "Volume" parameter (interpreted as dB).
 		// 0 dB = 1.0 linear (unity gain). Render thread only.
 		float VolumeLinear = 1.0f;
+
+		// The sound's own values the built-in level, pitch and filter handlers stack with; neutral unless SetStackedValues
+		// set them. Render thread only after the first relay command.
+		float StackedVolumeDecibels = 0.0f;
+		float StackedPitchSemitones = 0.0f;
+		float StackedHighpassHertz = 0.0f;
+		float StackedLowpassHertz = 0.0f;
 
 		// Cached sample rate from the audio device.
 		float SampleRate = 0.0f;

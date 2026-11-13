@@ -162,13 +162,17 @@ namespace UE::Subsonic
 
 	void FSubsonicGenerator::SetVolume(float dB)
 	{
-		VolumeLinear = Audio::ConvertToLinear(dB);
+		VolumeLinear = Audio::ConvertToLinear(SoundContainer::StackDecibels(dB, StackedVolumeDecibels));
 	}
 
-	void FSubsonicGenerator::SetPitchShift(float Semitones)
+	void FSubsonicGenerator::SetPitchShift(float SharedSemitones)
 	{
 		constexpr int32 PitchShiftInterpolationFrames = 64;
-		const float Ratio = FMath::Pow(2.0f, Semitones / 12.0f);
+		const float Semitones = SoundContainer::StackSemitones(SharedSemitones, StackedPitchSemitones);
+
+		// Within what the resampler takes, which refuses any other ratio and keeps its last. A shared pitch from Set
+		// Parameters, which no knob bounds, can reach past it, and a selector wave's own pitch stacks on that.
+		const float Ratio = FMath::Clamp(FMath::Pow(2.0f, Semitones / 12.0f), Audio::FRuntimeResampler::MinFrameRatio, Audio::FRuntimeResampler::MaxFrameRatio);
 		Resampler->SetFrameRatio(Ratio, PitchShiftInterpolationFrames);
 		PitchRatio = Ratio;
 		if (!FMath::IsNearlyZero(Semitones))
@@ -177,8 +181,9 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicGenerator::SetHighpassCutoff(float FreqHz)
+	void FSubsonicGenerator::SetHighpassCutoff(float SharedFreqHz)
 	{
+		const float FreqHz = SoundContainer::StackHighpassCutoff(SharedFreqHz, StackedHighpassHertz);
 		if (FreqHz <= 0.0f)
 		{
 			HighpassFilter.SetEnabled(false);
@@ -190,8 +195,9 @@ namespace UE::Subsonic
 		}
 	}
 
-	void FSubsonicGenerator::SetLowpassCutoff(float FreqHz)
+	void FSubsonicGenerator::SetLowpassCutoff(float SharedFreqHz)
 	{
+		const float FreqHz = SoundContainer::StackLowpassCutoff(SharedFreqHz, StackedLowpassHertz);
 		if (FreqHz <= 0.0f || FreqHz >= SampleRate * 0.5f)
 		{
 			LowpassFilter.SetEnabled(false);
@@ -291,6 +297,14 @@ namespace UE::Subsonic
 	void FSubsonicGenerator::SetSource(TWeakPtr<Audio::IAudioMixerGeneratorSource> InSource)
 	{
 		Source = InSource;
+	}
+
+	void FSubsonicGenerator::SetStackedValues(const FSoundContainerEntryPlaybackMetadata& InStackedValues)
+	{
+		StackedVolumeDecibels = InStackedValues.Volume;
+		StackedPitchSemitones = InStackedValues.PitchShift;
+		StackedHighpassHertz = InStackedValues.HighpassCutoff;
+		StackedLowpassHertz = InStackedValues.LowpassCutoff;
 	}
 
 	void FSubsonicGenerator::Play()

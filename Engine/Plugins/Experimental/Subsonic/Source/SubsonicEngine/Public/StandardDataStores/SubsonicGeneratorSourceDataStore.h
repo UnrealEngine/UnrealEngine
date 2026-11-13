@@ -103,17 +103,24 @@ namespace UE::Subsonic
 		virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
 		// Makes Sound the name's addressable sound. The one it displaces is released if it loops, and otherwise left to play
-		// out. Nothing plays, with a warning, while the name already has Trigger's MaxCount sounds playing.
-		UE_INTERNAL void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger);
+		// out. Nothing plays, with a warning, while the name already has Trigger's MaxCount sounds playing. A set
+		// StackedValues gives the sound level, pitch and filter values of its own, which every value Params or a later
+		// SetParameters writes stacks with (see FSubsonicGenerator::SetStackedValues). Returns whether the sound started:
+		// false while the name has Trigger's MaxCount sounds playing, or when no device, generator or free mixer generator
+		// source can play it, which leaves the name's sound as it was.
+		UE_INTERNAL bool PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, const FGeneratorSourceTrigger& Trigger, const FSoundContainerEntryPlaybackMetadata* StackedValues = nullptr);
 
 		UE_INTERNAL UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
+
+		// The sound the name's addressable source plays, the one SetParameters reaches; null while it has none.
+		UE_INTERNAL UE_API const USoundBase* FindPlayingSound(const FExecutorScopeKey& InKey, FName Name) const;
 
 		// A set ReleaseTime replaces the release the source was played with, for this stop only.
 		UE_INTERNAL void StopSound(const FExecutorScopeKey& InKey, FName Name, TOptional<float> ReleaseTime = { });
 
 		// Where Action's Shuffle stands within the executor InKey. Dropped when that executor or the action's
 		// collection unregisters.
-		UE_INTERNAL FGeneratorSourceWaveShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
+		UE_INTERNAL FSoundContainerShuffle& FindOrAddWaveShuffle(const FExecutorScopeKey& InKey, const Core::FActionHandle& Action);
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;
@@ -144,7 +151,7 @@ namespace UE::Subsonic
 			}
 		};
 
-		TMap<FWaveShuffleKey, FGeneratorSourceWaveShuffle> WaveShuffles;
+		TMap<FWaveShuffleKey, FSoundContainerShuffle> WaveShuffles;
 	};
 } // namespace UE::Subsonic
 #undef UE_API

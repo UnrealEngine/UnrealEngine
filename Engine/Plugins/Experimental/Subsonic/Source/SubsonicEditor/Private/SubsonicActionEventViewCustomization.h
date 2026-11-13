@@ -45,6 +45,7 @@ namespace UE::Subsonic::Editor
 
 	DECLARE_DELEGATE_TwoParams(FOnActionEventViewMutated, const Core::FActionHandle& /* ActionHandle */, EActionEventViewMutation /* Mutation */);
 	DECLARE_DELEGATE_RetVal(::Audio::FDeviceId, FOnGetAuditionDeviceId);
+	DECLARE_DELEGATE_RetVal(bool, FOnConfirmBindingEdit);
 
 	/**
 	 * Everything an event view customization needs to read and edit one action row. Copied by value into
@@ -76,6 +77,10 @@ namespace UE::Subsonic::Editor
 
 		// Asks for a name the action uses but has none for, on its row. Declining undoes the last edit.
 		FSimpleDelegate OnRequestName;
+
+		// Asked before a widget adds, changes or removes one of the action's bindings; false cancels the edit. Unbound, the
+		// edit goes ahead.
+		FOnConfirmBindingEdit OnConfirmBindingEdit;
 
 		// Resolves from the effective set, so inherited rows read their ancestor's action. Null when the
 		// handle resolves nothing or the action is not an ActionType.

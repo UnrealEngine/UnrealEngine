@@ -17,6 +17,18 @@
 
 #define UE_API SUBSONICCORE_API
 
+struct FPropertyBagPropertyDesc;
+
+namespace UE::Subsonic
+{
+	struct FSubsonicParameterStore;
+} // namespace UE::Subsonic
+
+namespace UE::Subsonic::Core
+{
+	struct FSubsonicEventActionBase;
+} // namespace UE::Subsonic::Core
+
 namespace UE::Subsonic::Core
 {
 	/**
@@ -39,6 +51,11 @@ namespace UE::Subsonic::Core
 	 * declaration states its own rules. The one rule spanning all three: int32 <-> int64 is
 	 * admitted nowhere, so a parameter and a property differing only in integer width never bind.
 	 *
+	 * Source. FindBindingSource decides which parameter of a binding's name the binding reads, as a
+	 * cooked build reads them: the event's own, the collection's or an ancestor's. Seeding bound
+	 * values (SeedBindings), staleness and the editor's binding menu all go through it, so none of
+	 * them offers, keeps or seeds a binding the runtime would read differently.
+	 *
 	 * Staleness. A parameter can be renamed, retyped, or deleted while bindings still reference
 	 * the old name or type, so a binding is a claim to revalidate rather than a settled pairing.
 	 * The editor-only section at the end of this namespace detects the breakage and prompts for a
@@ -48,7 +65,10 @@ namespace UE::Subsonic::Core
 	{
 		// Returns true when a value typed as FromBag can be assigned into ToAction. Accepts:
 		//   * exact-type match (FProperty::SameType),
-		//   * FObjectPropertyBase widening (BagObj->PropertyClass IsChildOf ActionObj->PropertyClass),
+		//   * FObjectPropertyBase widening (BagObj->PropertyClass IsChildOf ActionObj->PropertyClass) between
+		//     properties of the same kind, or from a hard object reference into a soft one, which stores the
+		//     object's path; a soft reference never drives a hard one, which would need a load, and no other
+		//     mix of kinds (weak, lazy, class) binds,
 		//   * FFloatProperty <-> FDoubleProperty in either direction (a real-valued conversion happens
 		//     at copy time; see CopyCompatibleValue).
 		// Does not currently handle inner-type variance for container properties (TArray, etc.).
@@ -60,7 +80,9 @@ namespace UE::Subsonic::Core
 		// a narrowing/widening conversion when the types differ but binding compatibility allows it.
 		// Supported pairs match ArePropertiesBindingCompatible:
 		//   * exact-type match  -> ToProp->CopyCompleteValue(ToAddr, FromAddr),
-		//   * FObjectPropertyBase widening -> CopyCompleteValue (pointer copy is type-stable),
+		//   * FObjectPropertyBase widening of the same kind -> CopyCompleteValue (pointer copy is type-stable),
+		//   * a hard object reference into a soft one -> the object read through the source and stored
+		//     through the destination, which keeps its path,
 		//   * FFloatProperty <-> FDoubleProperty -> read via the source's typed getter, cast, write
 		//     via the destination's typed setter.
 		// Returns false if the property pair isn't supported. Centralises the conversion semantics so
@@ -196,6 +218,19 @@ namespace UE::Subsonic::Core
 		// without a dialog.
 		UE_INTERNAL UE_API FResolvedActionProperty ResolvePropertyByPath(const void* ContainerPtr, const UScriptStruct* OwningStruct, FName PropertyName);
 
+		// The depth of a binding path, its count of '.' and '[', so a path is deeper than each that holds it: "A.B[2].C"
+		// is 3, and "A.B[2]", "A.B" and "A" are 2, 1 and 0. Bindings apply outermost first, so the one nearest a value
+		// sets it (see FSubsonicEventActionBase::ResolveParameter and SeedBindings).
+		inline int32 GetPathDepth(FStringView Path)
+		{
+			int32 Depth = 0;
+			for (const TCHAR Char : Path)
+			{
+				Depth += (Char == TEXT('.') || Char == TEXT('[')) ? 1 : 0;
+			}
+			return Depth;
+		}
+
 #if WITH_EDITOR
 		// Response returned by OnStaleBindingsDetected to indicate whether to remove all stale
 		// bindings (proceeding with the parameter structural change), revert the change, or rebind
@@ -223,19 +258,45 @@ namespace UE::Subsonic::Core
 		// Fired when a structural parameter change (type or name change) creates stale editor bindings.
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStaleBindingsDetected, const FStaleBindingsMap&, EStaleBindingResponse&);
 
-		// For a stale parameter name, finds a likely rename candidate in the current bags: a parameter
-		// that no binding anywhere in the collection already references, and whose type is compatible
-		// with every action property StaleEntries names. StaleEntries is what FindStaleBindings
-		// collected for OldParamName, and supplies those properties, so a set whose entries resolve to
-		// no reflected property yields no candidate at all.
+		// The parameter a binding of ParamName on the property Target reads in an action of Event, as a
+		// cooked build reads it. The event's own parameter of the name comes first when it can drive
+		// Target; the runtime reads past one that cannot. The collection's levels follow, its own
+		// parameters and then each ancestor's, leftmost first, and the first parameter of the name that
+		// can drive Target is the one. A public one that cannot ends the search, as a cooked build folds
+		// the levels into one bag that keeps only the first public parameter of a name; a private one
+		// that cannot is passed over, as a cooked build strips it. Event may be null. Store and Desc are
+		// null when no parameter of the name can drive Target, which leaves such a binding stale.
+		struct FBindingSource
+		{
+			const FSubsonicParameterStore* Store = nullptr;
+			const FPropertyBagPropertyDesc* Desc = nullptr;
+			bool bIsEventParameter = false;
+		};
+		UE_INTERNAL UE_API FBindingSource FindBindingSource(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FName ParamName, const FProperty& Target);
+
+		// Copies into each value Action, an ActionStruct of Event, binds the value of the parameter its
+		// binding reads (see FindBindingSource), outermost first, as ResolveParameter overlays them, so a
+		// value inside a bound struct ends with its own binding's value. Passes over a NoBinding value, a
+		// path that no longer resolves and a binding no parameter can drive.
+		UE_INTERNAL UE_API void SeedBindings(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent* Event, FSubsonicEventActionBase& Action, const UScriptStruct& ActionStruct);
+
+		// For a stale parameter name, finds a likely rename candidate in the current bags: the
+		// collection's, then the event's own while StaleEntries all belong to one event. The candidate
+		// is the one parameter of its bag that no binding anywhere in the collection already
+		// references and whose type can drive every action property StaleEntries names, and every
+		// stale binding must read it under its name (see FindBindingSource): a collection parameter
+		// that an event's own of its name comes before is none, and neither is an event's parameter
+		// of a name the collection's bag also offers, as the two cannot be told apart. StaleEntries is what
+		// FindStaleBindings collected for OldParamName, and supplies those properties, each path
+		// resolved as ResolvePropertyByPath resolves it, nested and array-element paths included, so a
+		// set whose entries resolve to no reflected property yields no candidate at all.
 		// Returns NAME_None if no unique candidate is found.
 		UE_INTERNAL UE_API FName FindRenameCandidate(const FSubsonicEventCollectionDefinition& Definition, FName OldParamName, const TArray<FStalePropertyHandle>& StaleEntries);
 
 		// Returns a map of parameter name to the stale binding entries referencing that name. A binding
-		// is stale when its parameter name resolves nowhere, when its path no longer resolves, or when
-		// the two properties are no longer binding-compatible. Event-definition parameters are checked
-		// first, then the effective collection parameters, so a binding to an inherited parameter is not
-		// flagged; the leftmost ancestor wins among those.
+		// is stale when its path no longer resolves, or when no parameter of its name can drive it as a
+		// cooked build reads them (see FindBindingSource), so a binding to an inherited parameter is not
+		// flagged.
 		UE_INTERNAL UE_API TMap<FName, TArray<FStalePropertyHandle>> FindStaleBindings(const FSubsonicEventCollectionDefinition& Definition, const FCollectionHandle& ParentHandle);
 
 		// Prompts the user to handle stale bindings caused by a parameter rename or removal.

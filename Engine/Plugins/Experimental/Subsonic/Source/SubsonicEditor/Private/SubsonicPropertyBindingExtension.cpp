@@ -2,17 +2,11 @@
 
 #include "SubsonicPropertyBindingExtension.h"
 
-#include "Algo/AnyOf.h"
-#include "EdGraphSchema_K2.h"
 #include "Features/IModularFeatures.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyHandle.h"
 #include "SubsonicBindingUtils.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionViews.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
@@ -29,43 +23,6 @@ namespace UE::Subsonic::Editor
 
 	namespace BindingExtensionPrivate
 	{
-		// Builds the ordered binding contexts for the parameters visible to EventName: the inherited
-		// ancestor collection bags (added rightmost-first so the leftmost ancestor wins the later
-		// name-dedup), then the local collection bag, then the event bag last (highest precedence).
-		// Event entries are flagged bIsEventBinding for the navigation hyperlink. Mirrors the resolution
-		// order used by FindStaleBindings / FindEffectiveCollectionParameterDesc.
-		void BuildBindingContexts(const UE::Subsonic::Core::FSubsonicEventCollectionDefinition& CollectionDef, FName EventName, TArray<FSubsonicBindingContextStruct>& OutContexts)
-		{
-			using namespace UE::Subsonic::Core;
-
-			constexpr FSlateBrush* NullIconBrush = nullptr;
-			const FText CollectionDesc = LOCTEXT("BindingContext_CollectionDescription", "Collection");
-
-			const TArray<const FSubsonicEventCollectionDefinition*> Ancestors = CollectionDef.GetEffectiveAncestors();
-			for (int32 Index = Ancestors.Num() - 1; Index >= 0; --Index)
-			{
-				if (const UPropertyBag* AncestorBag = Ancestors[Index]->GetParameters().GetConstParameters().GetPropertyBagStruct())
-				{
-					OutContexts.Add(FSubsonicBindingContextStruct(AncestorBag, NullIconBrush, CollectionDesc));
-				}
-			}
-
-			if (const UPropertyBag* CollectionBag = CollectionDef.GetParameters().GetConstParameters().GetPropertyBagStruct())
-			{
-				OutContexts.Add(FSubsonicBindingContextStruct(CollectionBag, NullIconBrush, CollectionDesc));
-			}
-
-			if (const FSubsonicEvent* Event = CollectionDef.FindEvent(EventName))
-			{
-				if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
-				{
-					FSubsonicBindingContextStruct Context(EventBag, NullIconBrush, LOCTEXT("BindingContext_EventDescription", "Event"));
-					Context.bIsEventBinding = true;
-					OutContexts.Add(MoveTemp(Context));
-				}
-			}
-		}
-
 		// Builds the action-relative, dot/bracket-qualified path for a detail-row handle, matching the
 		// form BindingUtils::MakePathName produces and BindingUtils::ResolvePropertyByPath consumes at
 		// runtime: "Sound" for a top-level UPROPERTY, "Context.Sound" for a nested struct field,
@@ -175,7 +132,7 @@ namespace UE::Subsonic::Editor
 				return false;
 			}
 
-			const FSubsonicEvent* Event = Collection->GetDefinition().FindEvent(DetailsView->Event);
+			const FSubsonicEvent* Event = Collection->GetDefinition().FindEffectiveEvent(DetailsView->Event);
 			if (!Event)
 			{
 				return false;
@@ -251,7 +208,7 @@ namespace UE::Subsonic::Editor
 			const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
 			if (Collection && DetailsView)
 			{
-				if (const FSubsonicEvent* Event = Collection->GetDefinition().FindEvent(DetailsView->Event))
+				if (const FSubsonicEvent* Event = Collection->GetDefinition().FindEffectiveEvent(DetailsView->Event))
 				{
 					const int32 Index = DetailsView->ActionIndex;
 					const TArray<FSubsonicEventActionDefinition>& ActionCollection = Event->GetActionCollection();
@@ -351,156 +308,24 @@ namespace UE::Subsonic::Editor
 		const FNavigateToPropertyOwnerFunc& Navigate,
 		const FConfirmBindingEditFunc& ConfirmEdit)
 	{
-		using namespace UE::Subsonic::Core;
-
-		constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-		TSharedPtr<const FUICommandList> NullCommandList;
-		FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, NullCommandList);
-
 		const USubsonicEventCollection* Collection = WeakCollection.Get();
 		const USubsonicEventTreeDetailsView* DetailsView = WeakView.Get();
-		if (!Collection || !DetailsView)
-		{
-			return MenuBuilder.MakeWidget();
-		}
 
-		// Rebuild binding contexts from live data each time the menu opens so that
-		// renamed / removed parameters are never shown with stale names. Includes inherited
-		// ancestor parameters; precedence (event > local collection > leftmost ancestor) is
-		// realized by the last-writer-wins EntryMap dedup below.
-		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
-		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
-		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, DetailsView->Event, BindingContextStructs);
-
-		struct FStructBindingEntry
+		BindingMenu::FMenuArgs Args;
+		Args.Collection = Collection ? &Collection->GetDefinition() : nullptr;
+		Args.EventName = DetailsView ? DetailsView->Event : FName();
+		Args.TargetProperty = DetailsView ? TargetProperty : nullptr;
+		Args.GetCurrentBinding = MoveTemp(GetCurrentBindingParam);
+		Args.OnBind = [WeakCollection, WeakView, PropertyPath, ConfirmEdit](FName SourceParamName)
 		{
-			int32 Index = INDEX_NONE;
-			FProperty* BagProp = nullptr;
+			AddParamBinding(WeakCollection, WeakView, PropertyPath, SourceParamName, ConfirmEdit);
 		};
-
-		TArray<FName> OrderedNames;
-		TMap<FName, FStructBindingEntry> EntryMap;
-
-		for (int32 Index = 0; Index < BindingContextStructs.Num(); ++Index)
+		Args.OnUnbind = [WeakCollection, WeakView, PropertyPath, ConfirmEdit]()
 		{
-			const FBindingContextStruct& BindingContext = BindingContextStructs[Index];
-			for (TFieldIterator<FProperty> PropIt(BindingContext.Struct); PropIt; ++PropIt)
-			{
-				FProperty* BagProp = *PropIt;
-				if (!BagProp || !BindingUtils::ArePropertiesBindingCompatible(BagProp, TargetProperty))
-				{
-					continue;
-				}
-				const FName BagPropName = BagProp->GetFName();
-				if (!EntryMap.Contains(BagPropName))
-				{
-					OrderedNames.Add(BagPropName);
-				}
-
-				// Overwrite any earlier context entry with event context (Event > Collection).
-				EntryMap.Emplace(BagPropName, FStructBindingEntry { Index, BagProp });
-			}
-		}
-
-		Algo::Sort(OrderedNames, [](const FName& A, const FName& B) { return A.LexicalLess(B); });
-
-		for (const FName& BagPropName : OrderedNames)
-		{
-			const FStructBindingEntry& Entry = EntryMap[BagPropName];
-			const int32 Index = Entry.Index;
-			const FSubsonicBindingContextStruct& BindingContext = BindingContextStructs[Index];
-			FProperty* BagProp = Entry.BagProp;
-			const FText Tooltip = FText::Format(LOCTEXT("BindingSourceLevel_Tooltip", "Defined in: {0}"),
-				BindingContext.DisplayText);
-
-			// With a navigation target supplied, the tooltip is an interactive hyperlink that selects the
-			// binding source in the editor when clicked. Without one it is plain text: a link that cannot
-			// navigate still reads as clickable, so offering it would advertise an action that does nothing.
-			TSharedPtr<SWidget> TooltipContent;
-			if (Navigate)
-			{
-				TooltipContent = SNew(SHyperlink)
-					.Text(Tooltip)
-					.Style(FAppStyle::Get(), "DarkHyperlink")
-					.OnNavigate_Lambda([Navigate, bIsEvent = BindingContext.bIsEventBinding, WeakView]()
-					{
-						if (const USubsonicEventTreeDetailsView* View = WeakView.Get())
-						{
-							const FName BagEventName = bIsEvent ? View->Event : FName();
-							Navigate(BagEventName);
-						}
-					});
-			}
-			else
-			{
-				TooltipContent = SNew(STextBlock)
-					.Text(Tooltip);
-			}
-
-			TSharedRef<FCheckBoxStyle> EntryStyle = GetCheckboxEntryStyle(*BagProp);
-			TSharedRef<SToolTip> EntryTooltip = SNew(SToolTip)
-				.IsInteractive(true)
-				.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
-				.TextMargin(FMargin(11.0f))
-				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-				[
-					TooltipContent.ToSharedRef()
-				];
-
-			MenuBuilder.AddWidget(
-				SNew(SBox)
-				.Padding(FMargin(30.0f, 2.0f, 4.0f, 4.0f))
-				[
-					SNew(SCheckBox)
-					.Style(&EntryStyle.Get())
-					.Padding(FMargin(8.0f, 0.0f, 0.0f, 0.0f))
-					.ToolTip(EntryTooltip)
-					.IsChecked_Lambda([GetCurrentBindingParam, BagPropName, EntryStyle]()
-					{
-						return GetCurrentBindingParam() == BagPropName
-							? ECheckBoxState::Checked
-							: ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([WeakCollection, WeakView, PropertyPath, GetCurrentBindingParam, BagPropName, ConfirmEdit](ECheckBoxState)
-					{
-						// Only re-bind if selecting a different parameter to avoid a spurious undo entry.
-						const bool bIsDifferentParam = GetCurrentBindingParam() != BagPropName;
-
-						// Always close the menu on click (radio button semantics), and before the edit, so a
-						// confirmation the edit asks for is not shown over the open menu.
-						FSlateApplication::Get().DismissAllMenus();
-						if (bIsDifferentParam)
-						{
-							AddParamBinding(WeakCollection, WeakView, PropertyPath, BagPropName, ConfirmEdit);
-						}
-					})
-					[
-						SNew(STextBlock)
-						.TextStyle(FAppStyle::Get(), "Menu.Label")
-						.Text(FText::FromName(BagPropName))
-					]
-				],
-				FText::GetEmpty()
-			);
-		}
-
-		const FName BoundParam = GetCurrentBindingParam();
-		if (!BoundParam.IsNone())
-		{
-			MenuBuilder.AddMenuSeparator();
-			MenuBuilder.AddMenuEntry(
-				LOCTEXT("RemoveBinding", "Remove Binding"),
-				FText::GetEmpty(),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.X"),
-				FUIAction(FExecuteAction::CreateLambda(
-					[WeakCollection, WeakView, PropertyPath, ConfirmEdit]()
-					{
-						RemoveBinding(WeakCollection, WeakView, PropertyPath, ConfirmEdit);
-					})
-				)
-			);
-		}
-		return MenuBuilder.MakeWidget();
+			RemoveBinding(WeakCollection, WeakView, PropertyPath, ConfirmEdit);
+		};
+		Args.OnNavigate = Navigate;
+		return BindingMenu::MakeMenu(Args);
 	}
 
 	FText FSubsonicPropertyBindingExtension::GetBindingText(
@@ -523,7 +348,7 @@ namespace UE::Subsonic::Editor
 		if (Collection && DetailsView)
 		{
 			const FSubsonicEventCollectionDefinition& Def = Collection->GetDefinition();
-			if (const FSubsonicEvent* Event = Def.FindEvent(DetailsView->Event))
+			if (const FSubsonicEvent* Event = Def.FindEffectiveEvent(DetailsView->Event))
 			{
 				if (const UPropertyBag* EventBag = Event->GetParameters().GetConstParameters().GetPropertyBagStruct())
 				{
@@ -636,12 +461,14 @@ namespace UE::Subsonic::Editor
 		// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
 		// extending the row if it does not belong to an action property.
 		const UScriptStruct* ActionStruct = nullptr;
+		const FSubsonicEventActionBase* ViewedAction = nullptr;
 		if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View.Event))
 		{
 			const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
 			if (ActionCollection.IsValidIndex(View.ActionIndex))
 			{
 				ActionStruct = ActionCollection[View.ActionIndex].GetAction().GetScriptStruct();
+				ViewedAction = ActionCollection[View.ActionIndex].GetAction().GetPtr();
 			}
 		}
 
@@ -670,22 +497,12 @@ namespace UE::Subsonic::Editor
 		FPropertyBindingWidgetArgs Args = InitWidgetRow(Collection, View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow, NavigateToPropertyOwner, ConfirmBindingEdit);
 
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
-		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View.Event, BindingContextStructs);
+		BindingMenu::BuildBindingContexts(CollectionDef, View.Event, BindingContextStructs);
 
-		// Only offer the binding dropdown when at least one compatible parameter exists (local, event,
-		// or inherited).
-		const bool bHasCompatibleParam = Algo::AnyOf(BindingContextStructs, [&TargetProperty](const FBindingContextStruct& Context)
-		{
-			for (TFieldIterator<FProperty> PropIt(Context.Struct); PropIt; ++PropIt)
-			{
-				if (*PropIt && BindingUtils::ArePropertiesBindingCompatible(*PropIt, TargetProperty))
-				{
-					return true;
-				}
-			}
-			return false;
-		});
-		if (!bHasCompatibleParam)
+		// Only offer the binding dropdown when the menu would offer a parameter (local, event, or inherited), or the row is
+		// bound already, so a binding no parameter can drive any longer can still be removed.
+		const bool bIsBound = ViewedAction && !ViewedAction->GetBoundParameterForProperty(PropertyPath).IsNone();
+		if (!bIsBound && !BindingMenu::HasCompatibleParameter(CollectionDef, View.Event, *TargetProperty))
 		{
 			return;
 		}
@@ -770,86 +587,11 @@ namespace UE::Subsonic::Editor
 		TransactEventCollection(LOCTEXT("AddSubsonicBinding", "Add Subsonic Parameter Binding"), *Collection, [&](FSubsonicEventCollectionDefinition& CollectionDef)
 		{
 			ActionBase->AddPropertyBinding(SourceParamName, PropertyPath);
-
-			// Resolve which bag owns the source parameter by NAME, in precedence order: the event store
-			// first, then the effective collection store (local or inherited ancestor). This is what
-			// supplies the initial value copied into the bound action property below.
-			const FInstancedPropertyBag* SourceBag = nullptr;
-			if (Event->GetParameters().FindPropertyDescByName(SourceParamName))
+			if (const UScriptStruct* ActionStruct = ActionDef.GetAction().GetScriptStruct())
 			{
-				SourceBag = &Event->GetParameters().GetConstParameters();
+				BindingMenu::SeedBoundValues(CollectionDef, DetailsView->Event, *ActionBase, *ActionStruct);
 			}
-			else
-			{
-				const FSubsonicParameterStore* SourceStore = nullptr;
-				if (CollectionDef.FindEffectiveCollectionParameterDesc(SourceParamName, SourceStore) && SourceStore)
-				{
-					SourceBag = &SourceStore->GetConstParameters();
-				}
-			}
-
-			if (!SourceBag)
-			{
-				return;
-			}
-
-			// Resolve the source property from the current bag by name rather than taking one from the
-			// menu: the PropertyBag struct may have been rebuilt since the menu was built.
-			const UPropertyBag* BagStruct = SourceBag->GetPropertyBagStruct();
-			const FPropertyBagPropertyDesc* BagDesc = BagStruct ? BagStruct->FindPropertyDescByName(SourceParamName) : nullptr;
-			if (!BagDesc || !BagDesc->CachedProperty)
-			{
-				return;
-			}
-
-			const FConstStructView BagView = SourceBag->GetValue();
-			if (!BagView.IsValid())
-			{
-				return;
-			}
-
-			const UScriptStruct* ActionStruct = ActionDef.GetAction().GetScriptStruct();
-			if (!ActionStruct)
-			{
-				return;
-			}
-
-			// ResolvePropertyByPath (not the leaf-only ResolveProperty) so a nested or array-element target
-			// resolves to the same address the runtime resolves; PropertyPath is action-relative.
-			BindingUtils::FResolvedActionProperty Resolved = BindingUtils::ResolvePropertyByPath(ActionBase, ActionStruct, PropertyPath);
-			if (!Resolved.Property || !Resolved.ValueAddress)
-			{
-				return;
-			}
-			if (!BindingUtils::ArePropertiesBindingCompatible(BagDesc->CachedProperty, Resolved.Property))
-			{
-				return;
-			}
-
-			// CopyCompatibleValue (not CopyCompleteValue) matches the runtime overlay: a strict memcpy would
-			// corrupt a cross-width pair such as a double-typed bag entry seeded onto a float action field.
-			const void* SrcPtr = BagDesc->CachedProperty->ContainerPtrToValuePtr<const void>(BagView.GetMemory());
-			BindingUtils::CopyCompatibleValue(BagDesc->CachedProperty, SrcPtr, Resolved.Property, const_cast<void*>(Resolved.ValueAddress));
 		});
-	}
-
-	TSharedRef<FCheckBoxStyle> FSubsonicPropertyBindingExtension::GetCheckboxEntryStyle(const FProperty& BagProp)
-	{
-		FEdGraphPinType PinType;
-		FLinearColor TypeColor = FLinearColor::White;
-		if (const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>())
-		{
-			if (K2Schema->ConvertPropertyToPinType(&BagProp, PinType))
-			{
-				TypeColor = K2Schema->GetPinTypeColor(PinType);
-			}
-		}
-
-		TSharedRef<FCheckBoxStyle> EntryStyle =  MakeShared<FCheckBoxStyle>(FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Menu.RadioButton"));
-		EntryStyle->CheckedImage.TintColor = FSlateColor(TypeColor);
-		EntryStyle->CheckedHoveredImage.TintColor = FSlateColor(TypeColor);
-		EntryStyle->CheckedPressedImage.TintColor = FSlateColor(TypeColor);
-		return EntryStyle;
 	}
 } // namespace UE::Subsonic::Editor
 
