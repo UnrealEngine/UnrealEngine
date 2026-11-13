@@ -3208,9 +3208,26 @@ namespace UnrealBuildTool
 			List<ProjectFile> foundProjects = [];
 			DirectoryReference path = curModuleFile.Directory;
 			bool isTemporaryModule = path.ContainsName("Intermediate", 0);
+			string moduleName = curModuleFile.GetFileNameWithoutAnyExtensions();
 
 			while (!path.IsRootDirectory())
 			{
+				// Check if this module is under any program project base folder. This comes before the game check so a program
+				// target in <game>/Source gets its same-named module (in <game>/Source/<Module>), instead of the game project.
+				if (programProjects != null)
+				{
+					foreach (ProjectFile programProject in programProjects.Values)
+					{
+						// program name needs to matche module name, e.g. to prevent FortniteGame being added to FortniteContentSentry
+						if (path == programProject.BaseDir && programProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() == moduleName)
+						{
+							baseFolder = programProject.BaseDir;
+							foundProjects.Add(programProject);
+							return foundProjects;
+						}
+					}
+				}
+
 				// Figure out which game project this target belongs to
 				foreach ((FileReference game, DirectoryReference gameDir, ProjectDescriptor gameDescriptor, DirectoryReference sourceDir) in allGames)
 				{
@@ -3229,7 +3246,7 @@ namespace UnrealBuildTool
 								return foundProjects;
 							}
 
-							ModuleDescriptor? curModuleDescriptor = gameDescriptor.Modules?.FirstOrDefault(x => x.Name == curModuleFile.GetFileNameWithoutAnyExtensions());
+							ModuleDescriptor? curModuleDescriptor = gameDescriptor.Modules?.FirstOrDefault(x => x.Name == moduleName);
 
 							// find the project that the module is under, and has a TargetType target (useful with MakeProjectPerTarget)
 							foreach (Lazy<ProjectFile> pair in ProjectFileMap.Values)
@@ -3287,21 +3304,6 @@ namespace UnrealBuildTool
 						baseFolder = modProject.BaseDir;
 						foundProjects.Add(modProject);
 						return foundProjects;
-					}
-				}
-
-				// Check if this module is under any program project base folder
-				if (programProjects != null)
-				{
-					foreach (ProjectFile programProject in programProjects.Values)
-					{
-						// program name needs to matche module name, e.g. to prevent FortniteGame being added to FortniteContentSentry
-						if (path == programProject.BaseDir && programProject.ProjectFilePath.GetFileNameWithoutAnyExtensions() == curModuleFile.GetFileNameWithoutAnyExtensions())
-						{
-							baseFolder = programProject.BaseDir;
-							foundProjects.Add(programProject);
-							return foundProjects;
-						}
 					}
 				}
 
