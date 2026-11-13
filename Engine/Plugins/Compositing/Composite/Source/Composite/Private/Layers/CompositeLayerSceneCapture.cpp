@@ -172,15 +172,19 @@ FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::Composi
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ TexId });
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TexId, &InContext, &InFrameAllocator]()
+	{
+		FPassInputDecl ChainInput;
+		ChainInput.Set<FPassExternalResourceDesc>({ TexId });
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
 	Inputs[0] = PassInput;
-	Inputs[1] = InputDecl;	
+	Inputs[1] = InputDecl;
 
 	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 }

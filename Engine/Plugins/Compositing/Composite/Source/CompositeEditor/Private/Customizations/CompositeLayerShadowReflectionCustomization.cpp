@@ -42,6 +42,9 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeLayerDetails(IDetail
 
 	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
+
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerShadowReflection* ShadowReflection = Cast<UCompositeLayerShadowReflection>(Objects[0].Get());
@@ -56,8 +59,6 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeLayerDetails(IDetail
 			SNew(SCompositeActorPickerTable, ActorListRef)
 			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
-
-		AddPassesGroup(InDetailLayout, LayerCategory, ShadowReflection);
 	}
 	else
 	{
@@ -75,8 +76,6 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeLayerDetails(IDetail
 			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
-
-		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
 	}
 }
 

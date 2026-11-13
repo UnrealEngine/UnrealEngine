@@ -104,13 +104,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (DisplayPriority = "3"))
 	ECompositeCoreMergeOp Operation = ECompositeCoreMergeOp::Over;
 
-	/** Sub-passes applied to this layer's input before it is merged into the composite stack. */
+	/** Process this layer's image during post-processing, before merging it into the composite. These passes are available on all layer types. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite",
 		meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
 	/** Convenience function to register post-processing child passes. */
 	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
+
+	/**
+	 * Returns this layer's own pass chain, built by BuildChain during the collecting registration. Additional
+	 * post-processing locations reuse the same proxies, so the chain runs once per frame, when it reads no
+	 * location-specific input and none of its passes needs scene textures or eye adaptation. Otherwise each
+	 * location rebuilds the chain. Post-processing external writes disable sharing for the whole traversal.
+	 * Composite.ShareLayerPassChains=0 disables sharing and rebuilds every location's chain.
+	 */
+	UE::CompositeCore::FPassInputDecl GetSharedLayerPassChain(FCompositeTraversalContext& InContext, TFunctionRef<UE::CompositeCore::FPassInputDecl()> BuildChain) const;
 
 	/** Fixed number of inputs used by layer merge passes. */
 	static constexpr int32 FixedNumLayerInputs = 2;

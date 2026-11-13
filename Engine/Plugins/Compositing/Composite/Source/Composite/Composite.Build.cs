@@ -38,6 +38,7 @@ public class Composite : ModuleRules
 				"VPRoles",
 				"MovieScene",
 				"LevelSequence",
+				"NNE",
 			}
 		);
 

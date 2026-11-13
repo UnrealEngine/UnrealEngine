@@ -42,6 +42,9 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeLayerDetails(IDetai
 
 	AddDefaultLayerProperties(LayerCategory, HiddenProperties);
 
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
+
 	if (Objects.Num() == 1 && Objects[0].IsValid())
 	{
 		UCompositeLayerSingleLightShadow* SingleLightShadow = Cast<UCompositeLayerSingleLightShadow>(Objects[0].Get());
@@ -56,8 +59,6 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeLayerDetails(IDetai
 			SNew(SCompositeActorPickerTable, ActorListRef)
 			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
 		];
-
-		AddPassesGroup(InDetailLayout, LayerCategory, SingleLightShadow);
 	}
 	else
 	{
@@ -75,8 +76,6 @@ void FCompositeLayerSingleLightShadowCustomization::CustomizeLayerDetails(IDetai
 			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
-
-		AddPassesGroup(InDetailLayout, LayerCategory, /* InLayer */ nullptr);
 	}
 }
 

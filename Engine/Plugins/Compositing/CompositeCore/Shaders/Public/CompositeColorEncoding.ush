@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "/Engine/Private/Common.ush"
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 
 #define ESourceEncoding_None  0
@@ -27,6 +28,12 @@ float3 CompositeDecode(float3 Color, uint Encoding, float Gamma)
 	}
 
 	return Color;
+}
+
+/** Bounds decoded RGB to the signed FP16 range before storing it in a PF_FloatRGBA target. */
+float3 CompositeClampToHalf(float3 Color)
+{
+	return clamp(Color, -MaxHalfFloat, MaxHalfFloat);
 }
 
 float3 CompositeEncode(float3 Color, uint Encoding, float InverseGamma)

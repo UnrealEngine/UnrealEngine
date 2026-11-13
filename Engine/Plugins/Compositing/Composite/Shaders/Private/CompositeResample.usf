@@ -32,6 +32,8 @@ uint bLastPass;
 float2 DisplayGamma;
 uint ReadEncoding;
 uint WriteEncoding;
+// Set when decoded input is written linear into an FP16 intermediate.
+uint bClampToHalf;
 
 // C++ stages reductions at no more than 8x per axis, so even Lanczos3 fits this budget.
 #define MAX_RESAMPLE_TAPS 64
@@ -214,6 +216,11 @@ void MainPS(
 		}
 		OutColor.rgb = max(OutColor.rgb, 0.0);
 		OutColor.a = saturate(OutColor.a);
+	}
+
+	if (bClampToHalf != 0)
+	{
+		OutColor.rgb = CompositeClampToHalf(OutColor.rgb);
 	}
 
 	OutColor.a = CompositeInvertAlpha(OutColor.a, bInvertedAlpha);
