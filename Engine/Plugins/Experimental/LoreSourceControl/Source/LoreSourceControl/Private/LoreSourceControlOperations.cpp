@@ -3990,7 +3990,7 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		{
 			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, Parameters, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
-		else
+		else if (InputFiles.Num() > 0)
 		{
 			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunBranchStatus(InContext.RepositoryRoot, Parameters, InputFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
@@ -4005,7 +4005,7 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		{
 			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, Parameters, RequestedDirectories.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
-		else
+		else if (InputFiles.Num() > 0)
 		{
 			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRepositoryStatus(InContext.RepositoryRoot, Parameters, InputFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 		}
@@ -4737,11 +4737,13 @@ bool FLorePrepareWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	if (!bIsReset && bIsBackupRequired)
 	{
 		const TArray<FString> LocationsUnderRoot = LoreSourceControlUtils::GetSourceControlLocationsUnderRoot(InContext.RepositoryRoot);
-		const TArray<FString> LocationsToCheck = LocationsUnderRoot.IsEmpty() ? TArray<FString>{ InContext.RepositoryRoot } : LocationsUnderRoot;
-		if (!LoreSourceControlAPI::RunRepositoryStatusLite(InContext.RepositoryRoot, LocationsToCheck, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+		if (LocationsUnderRoot.Num() > 0)
 		{
-			OutContext.bCommandSuccessful = false;
-			return OutContext.bCommandSuccessful;
+			if (!LoreSourceControlAPI::RunRepositoryStatusLite(InContext.RepositoryRoot, LocationsUnderRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
 		}
 
 		if (OutContext.AffectedFiles.Num() > 0)
@@ -5493,7 +5495,7 @@ bool FLoreRestoreWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	}
 
 	// Check repository status to get full state information on restore's affected files.
-	const bool bStatusSucceeded = LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
+	const bool bStatusSucceeded = OutContext.AffectedFiles.IsEmpty() || LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.States);
 	if (!bStatusSucceeded)
 	{
 		OptionalSwitchToPersonalBranch(InContext, OutContext, BranchToRestore, BranchToMerge);

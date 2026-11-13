@@ -502,10 +502,12 @@ bool CommitImpl(
 	else
 	{
 		const TArray<FString> LocationsUnderRoot = LoreSourceControlUtils::GetSourceControlLocationsUnderRoot(InRepositoryRoot);
-		const TArray<FString> LocationsToCheck = LocationsUnderRoot.IsEmpty() ? TArray<FString>{ InRepositoryRoot } : LocationsUnderRoot;
-		if (!LoreSourceControlAPI::RunRepositoryStatusLite(InRepositoryRoot, LocationsToCheck, OutMessages, OutWarnings, OutErrors, Files))
+		if (LocationsUnderRoot.Num() > 0)
 		{
-			return false;
+			if (!LoreSourceControlAPI::RunRepositoryStatusLite(InRepositoryRoot, LocationsUnderRoot, OutMessages, OutWarnings, OutErrors, Files))
+			{
+				return false;
+			}
 		}
 	}
 
