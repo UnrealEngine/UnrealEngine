@@ -25434,7 +25434,21 @@ static EMaterialValueType GetPinValueType(const UMaterialExpressionAggregate* Ex
 	{
 		return Expr->GetAggregate() == MaterialAttributesAggregate::Get() ? MCT_MaterialAttributes : MCT_Unknown;
 	}
-	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(PinIndex - 1))
+
+	const int32 EntryIndex = PinIndex - 1;
+	if (!Expr->Entries.IsValidIndex(EntryIndex))
+	{
+		return MCT_Unknown;
+	}
+
+	// Pins follow the selected attributes, not the aggregate's attribute order. The index is negative when the name is no longer in the aggregate.
+	const int32 AttributeIndex = Expr->Entries[EntryIndex].AttributeIndex;
+	if (AttributeIndex < 0)
+	{
+		return MCT_Unknown;
+	}
+
+	if (const FMaterialAggregateAttribute* Attribute = Expr->GetAggregateAttribute(AttributeIndex))
 	{
 		return Attribute->ToMaterialValueType();
 	}
