@@ -470,6 +470,10 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessSubmissionQueue()
 	SCOPED_NAMED_EVENT_TEXT("SubmissionQueue_Process", FColor::Turquoise);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ProcessSubmissionQueue"));
 
+	// The submission thread's only pool spans its whole lifetime (FRunnableThreadApple::PreRun/PostRun),
+	// so objects autoreleased by command buffer commits would otherwise never be drained.
+	MTL_SCOPED_AUTORELEASE_POOL;
+
 	FMetalCommandQueueBase::FPayloadArray PayloadsToHandDown;
 	FProcessResult Result;
 
@@ -960,6 +964,9 @@ FMetalDynamicRHI::FProcessResult FMetalDynamicRHI::ProcessInterruptQueue()
 {
 	SCOPED_NAMED_EVENT_TEXT("InterruptQueue_Process", FColor::Yellow);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ProcessInterruptQueue"));
+
+	// As in ProcessSubmissionQueue: drain objects autoreleased while resolving completed command buffers.
+	MTL_SCOPED_AUTORELEASE_POOL;
 
 	// Timer that clamps each tick to prevent false positive GPU timeouts
 	// when a debugger is attached and the process is broken.
