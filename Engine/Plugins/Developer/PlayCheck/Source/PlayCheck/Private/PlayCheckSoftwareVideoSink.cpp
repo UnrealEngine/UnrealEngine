@@ -13,7 +13,7 @@
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
-namespace
+namespace PlayCheckSoftwareVideoSinkPrivate
 {
 	// Media Foundation's fragmented mp4 sink keeps time in Fps * 1000 ticks a second.
 	constexpr int64 Mp4TicksPerFrame = 1000;
@@ -22,14 +22,14 @@ namespace
 
 int64 FPlayCheckSoftwareVideoSink::HnsToMp4Ticks(const int64 TimeHns, const int32 InFps)
 {
-	const int64 TicksPerSecond = static_cast<int64>(InFps) * Mp4TicksPerFrame;
-	return (FMath::Max<int64>(0, TimeHns) * TicksPerSecond + HundredNanosecondsPerSecond / 2) / HundredNanosecondsPerSecond;
+	const int64 TicksPerSecond = static_cast<int64>(InFps) * PlayCheckSoftwareVideoSinkPrivate::Mp4TicksPerFrame;
+	return (FMath::Max<int64>(0, TimeHns) * TicksPerSecond + PlayCheckSoftwareVideoSinkPrivate::HundredNanosecondsPerSecond / 2) / PlayCheckSoftwareVideoSinkPrivate::HundredNanosecondsPerSecond;
 }
 
 int64 FPlayCheckSoftwareVideoSink::Mp4TicksToHns(const int64 Ticks, const int32 InFps)
 {
-	const int64 TicksPerSecond = static_cast<int64>(InFps) * Mp4TicksPerFrame;
-	return (Ticks * HundredNanosecondsPerSecond + TicksPerSecond / 2) / TicksPerSecond;
+	const int64 TicksPerSecond = static_cast<int64>(InFps) * PlayCheckSoftwareVideoSinkPrivate::Mp4TicksPerFrame;
+	return (Ticks * PlayCheckSoftwareVideoSinkPrivate::HundredNanosecondsPerSecond + TicksPerSecond / 2) / TicksPerSecond;
 }
 
 int64 FPlayCheckSoftwareVideoSink::SnapToMp4Clock(const int64 TimeHns, const int32 InFps)
@@ -214,9 +214,9 @@ void FPlayCheckSoftwareVideoSink::WriteHeld_Worker(const int64 NextTicks)
 {
 	check(Held.IsSet() && Encoder.IsValid());
 	const FPlayCheckSoftwareVideoFrame& Frame = Held.GetValue();
-	const int64 EndTicks = NextTicks > HeldTicks ? NextTicks : HeldTicks + Mp4TicksPerFrame;
+	const int64 EndTicks = NextTicks > HeldTicks ? NextTicks : HeldTicks + PlayCheckSoftwareVideoSinkPrivate::Mp4TicksPerFrame;
 	const int64 DurationHns = Mp4TicksToHns(EndTicks, Fps) - Frame.TimeHns;
-	const double FrameSeconds = static_cast<double>(Frame.TimeHns) / HundredNanosecondsPerSecond;
+	const double FrameSeconds = static_cast<double>(Frame.TimeHns) / PlayCheckSoftwareVideoSinkPrivate::HundredNanosecondsPerSecond;
 	const bool bForceKeyframe = FPlayCheckRealtimeRecorder::IsKeyframeDue(Encoder->GetFramesWritten(), FrameSeconds, LastKeyframeSeconds, 1.0 / Fps);
 	const bool bWritten = Encoder->WriteFrameInPlaceAt(Frame.Size.X, Frame.Size.Y, [&Frame](FColor* const OutPixels)
 		{
