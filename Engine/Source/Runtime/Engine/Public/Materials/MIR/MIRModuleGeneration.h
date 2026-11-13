@@ -7,7 +7,6 @@
 #include "SceneTypes.h"
 #include "Materials/MIR/MIRCommon.h"
 #include "Materials/MIR/MIRUserData.h"
-#include "Materials/MaterialTranslatorProfile.h"
 #include "Misc/MemStack.h"
 #include "Templates/Function.h"
 
@@ -88,8 +87,8 @@ struct FBuildModuleParams
 	// Writes the preview value raw, without gamma encoding and clamp.
 	bool bPreviewLinear = false;
 
-	// Compatibility or strict semantics followed by expression translation.
-	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
+	// Whether expression translation reproduces the legacy translator's behavior.
+	bool bCompatibilityMode = true;
 
 	// Whether the FMaterial being translated is a preview material.
 	bool bIsPreviewMaterial = false;

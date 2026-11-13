@@ -178,7 +178,7 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	}
 	UE_MIR_CHECK(Em, PositionValue);
 
-	// Compatibility profile: a connected input with no value gives no value.
+	// Compatibility mode: a connected input with no value gives no value.
 	if (!PositionValue)
 	{
 		return;
@@ -203,7 +203,7 @@ void UMaterialExpressionMaterialXFractal::Build(MIR::FEmitter& Em)
 	MIR::FValueRef AmplitudeValue = Em.InputDefaultFloat(&Amplitude, ConstAmplitude);
 	UE_MIR_CHECK(Em, OctavesValue, LacunarityValue, DiminishValue);
 
-	// Compatibility profile: a connected input with no value gives no value, like legacy INDEX_NONE.
+	// Compatibility mode: a connected input with no value gives no value, like legacy INDEX_NONE.
 	if (!OctavesValue || !LacunarityValue || !DiminishValue)
 	{
 		return;

@@ -458,13 +458,13 @@ namespace MaterialLoopTests
 	static TStrongObjectPtr<UMaterial> CreateTestMaterial()
 	{
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
-		Material->bEnableNewHLSLGeneratorOverridden = 1;
-		Material->bEnableNewHLSLGenerator = 1;
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 		return Material;
 	}
 
 	// Translates a module whose only output is the value Build returns, evaluated in a dedicated pixel entry point.
-	static FTranslationResult Translate(UMaterial& Material, EMaterialTranslatorProfile Profile, const FBuildFunction& Build)
+	static FTranslationResult Translate(UMaterial& Material, bool bCompatibilityMode, const FBuildFunction& Build)
 	{
 		FTranslationResult Result;
 
@@ -497,7 +497,7 @@ namespace MaterialLoopTests
 		BuildParams.QualityLevel = EMaterialQualityLevel::High;
 		BuildParams.MaterialSettings = MaterialSettings;
 		BuildParams.StaticParameters = &StaticParameters;
-		BuildParams.Profile = Profile;
+		BuildParams.bCompatibilityMode = bCompatibilityMode;
 		BuildParams.MetadataBuilder = &MetadataBuilder;
 		BuildParams.SubstrateTranslatorData = &SubstrateTranslatorData;
 		BuildParams.UserData = &UserData;
@@ -1420,10 +1420,10 @@ namespace MaterialLoopTests
 		return Cases;
 	}
 
-	static void RunTestCase(FAutomationTestBase& Test, UMaterial& Material, EMaterialTranslatorProfile Profile, const FTestCase& Case)
+	static void RunTestCase(FAutomationTestBase& Test, UMaterial& Material, bool bCompatibilityMode, const FTestCase& Case)
 	{
-		const FString Context = FString::Printf(TEXT("[%s, %s]"), Case.Name, Profile == EMaterialTranslatorProfile::Strict ? TEXT("Strict") : TEXT("Compatibility"));
-		const FTranslationResult Result = Translate(Material, Profile, Case.Build);
+		const FString Context = FString::Printf(TEXT("[%s, %s]"), Case.Name, bCompatibilityMode ? TEXT("Compatibility") : TEXT("Strict"));
+		const FTranslationResult Result = Translate(Material, bCompatibilityMode, Case.Build);
 
 		if (Case.ExpectedError)
 		{
@@ -1557,9 +1557,9 @@ bool FMaterialLoopEmitterTest::RunTest(const FString& Parameters)
 
 	for (const FTestCase& Case : MakeTestCases())
 	{
-		for (const EMaterialTranslatorProfile Profile : { EMaterialTranslatorProfile::Compatibility, EMaterialTranslatorProfile::Strict })
+		for (const bool bCompatibilityMode : { true, false })
 		{
-			RunTestCase(*this, *Material, Profile, Case);
+			RunTestCase(*this, *Material, bCompatibilityMode, Case);
 		}
 	}
 	return true;

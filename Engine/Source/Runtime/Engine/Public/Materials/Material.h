@@ -1103,20 +1103,12 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Experimental bEnableExecWire is no longer supported."))
 	uint8 bEnableExecWire : 1;
 	
-	/** when true, the new material translator is used to translate this material, only used when bEnableNewHLSLGeneratorOverridden is set */
-	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
-	uint8 bEnableNewHLSLGenerator : 1;
-
-	/** When true, bEnableNewHLSLGenerator will be used to override the new translator usage */
-	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
-	uint8 bEnableNewHLSLGeneratorOverridden : 1;
-
 	/** When true, MaterialTranslatorProfile overrides the project-wide default translator profile. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
 	uint8 bMaterialTranslatorProfileOverridden : 1;
 
-	/** Behavioral profile the new material translator follows. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. Only meaningful when the new material translator is enabled. */
-	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Material translator profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
+	/** Selects how this material is translated. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (DisplayName = "Profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
 	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 
 	/** when true, the material casts ray tracing shadows. */

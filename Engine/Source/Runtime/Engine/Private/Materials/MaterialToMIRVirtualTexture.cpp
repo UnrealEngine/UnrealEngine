@@ -1445,7 +1445,7 @@ MIR::FValueRef EmitMaterialCacheBinding(MIR::FEmitter& Em, MIR::FValueRef Textur
 // Keeps a writer error live so compatibility compiles still report it.
 MIR::FValueRef RetainMaterialCacheError(MIR::FEmitter& Em, MIR::FValueRef Value)
 {
-	if (Em.IsCompatibilityProfile() && Value.IsValid() && Value.IsPoison())
+	if (Em.IsCompatibilityMode() && Value.IsValid() && Value.IsPoison())
 	{
 		FTranslationData& Data = Em.ModuleUserData().GetOrSetNew<FTranslationData>();
 		Data.PendingMaterialCacheErrors.AddUnique(Value.Value);

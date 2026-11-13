@@ -77,20 +77,6 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	uint8 bEnableExecWire_DEPRECATED : 1;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
-	uint8 bEnableNewHLSLGenerator : 1;
-
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
-	uint8 bEnableNewHLSLGeneratorOverridden : 1;
-
-	/** When true, MaterialTranslatorProfile overrides the project-wide default translator profile. */
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
-	uint8 bMaterialTranslatorProfileOverridden : 1;
-
-	/** Behavioral profile the new material translator follows. When not overridden, the project default (r.Material.Translator.DefaultProfile) applies. Only meaningful when the new material translator is enabled. */
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (DisplayName = "Material translator profile", EditCondition = "bMaterialTranslatorProfileOverridden"))
-	EMaterialTranslatorProfile MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
-
 #if WITH_EDITORONLY_DATA
 	/** 
 	 * Categories that this function belongs to in the material function library.  

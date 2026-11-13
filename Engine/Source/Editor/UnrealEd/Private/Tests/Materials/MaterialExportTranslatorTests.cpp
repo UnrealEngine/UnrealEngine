@@ -589,13 +589,6 @@ namespace MaterialExportTranslatorTests
 
 	static bool CanRunCase(FAutomationTestBase& Test, bool bRequiresSubstrate)
 	{
-		const IConsoleVariable* EnableNewTranslator = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.Translator.EnableNew"));
-		if (!EnableNewTranslator || EnableNewTranslator->GetInt() == 0)
-		{
-			Test.AddInfo(TEXT("Skipped: r.Material.Translator.EnableNew is 0."));
-			return false;
-		}
-
 		if (bRequiresSubstrate && !Substrate::IsSubstrateEnabled())
 		{
 			Test.AddInfo(TEXT("Skipped: Substrate is disabled."));
@@ -607,8 +600,8 @@ namespace MaterialExportTranslatorTests
 	static TStrongObjectPtr<UMaterial> CreateMaterial(FBuildMaterialFunction BuildMaterial, FBuildMaterialFunction BuildLegacyReference, bool bUseNewTranslator)
 	{
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
-		Material->bEnableNewHLSLGeneratorOverridden = 1;
-		Material->bEnableNewHLSLGenerator = bUseNewTranslator ? 1 : 0;
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = bUseNewTranslator ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Legacy;
 		Material->SetShadingModel(MSM_DefaultLit);
 		if (!bUseNewTranslator && BuildLegacyReference)
 		{

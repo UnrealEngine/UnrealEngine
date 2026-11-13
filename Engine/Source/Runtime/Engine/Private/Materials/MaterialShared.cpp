@@ -163,22 +163,29 @@ static bool ShouldEnableMobilePreviewHalfPrecision(EShaderPlatform ShaderPlatfor
 
 static TAutoConsoleVariable<int32> CVarMaterialTranslatorDefaultProfile(
 	TEXT("r.Material.Translator.DefaultProfile"),
-	0,
-	TEXT("Project-wide default profile the new material translator follows. Per-asset overrides take precedence.\n")
-	TEXT(" 0: Compatibility - reproduces the legacy translator's behavior for maximum backwards compatibility\n")
-	TEXT(" 1: Strict - deviates from the legacy translator for stricter, more correct semantics"),
-	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable*)
-	{
-#if WITH_EDITOR
-		RecacheAllMaterialsForTranslatorChange();
-#endif
-	}),
-	ECVF_RenderThreadSafe);
+	2,
+	TEXT("Project-wide default material translator profile. Per-asset overrides take precedence.\n")
+	TEXT(" 0: Standard - the material translator with its standard semantics\n")
+	TEXT(" 1: Compatibility - like Standard, but reproduces the legacy translator's behavior where the two differ\n")
+	TEXT(" 2: Legacy - translates with the legacy translator instead (default)"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly | ECVF_GeneralShaderChange);
 
 EMaterialTranslatorProfile GetDefaultMaterialTranslatorProfile()
 {
-	const int32 Value = CVarMaterialTranslatorDefaultProfile.GetValueOnAnyThread();
-	return Value == 0 ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Strict;
+	switch (CVarMaterialTranslatorDefaultProfile.GetValueOnAnyThread())
+	{
+		case 0:
+			return EMaterialTranslatorProfile::Standard;
+		case 1:
+			return EMaterialTranslatorProfile::Compatibility;
+		default:
+			return EMaterialTranslatorProfile::Legacy;
+	}
+}
+
+EMaterialTranslatorProfile UE::MaterialInterface::Private::ResolveTranslatorProfile(bool bOverridden, EMaterialTranslatorProfile Profile)
+{
+	return bOverridden ? Profile : GetDefaultMaterialTranslatorProfile();
 }
 
 bool IsLDRSamplerType(EMaterialSamplerType SamplerType)

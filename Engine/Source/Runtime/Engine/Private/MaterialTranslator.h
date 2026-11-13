@@ -84,7 +84,4 @@ void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
 // The first NumLeadingOwners (default materials) are cached completely before the rest begin.
 void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFunctionRef<void(int32 OwnerIndex)> BeginOwner, TFunctionRef<void(int32 OwnerIndex)> FinishOwner);
 
-// Recaches every material after a translator setting change.
-void RecacheAllMaterialsForTranslatorChange();
-
 #endif // WITH_EDITOR

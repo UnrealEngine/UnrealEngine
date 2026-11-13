@@ -184,9 +184,9 @@ void UMaterialExpressionLandscapeLayerWeight::Build(MIR::FEmitter& Em)
 	MIR::FValueRef ReturnRef;
 	if (WeightRef.IsValid())
 	{
-		// Compatibility profile: legacy compiles Layer unchecked, and either input having no value (INDEX_NONE) leaves
+		// Compatibility mode: legacy compiles Layer unchecked, and either input having no value (INDEX_NONE) leaves
 		// the node with no value.
-		MIR::FValueRef LayerRef = Em.IsCompatibilityProfile() ? Em.TryInput(&Layer) : Em.Input(&Layer);
+		MIR::FValueRef LayerRef = Em.IsCompatibilityMode() ? Em.TryInput(&Layer) : Em.Input(&Layer);
 		UE_MIR_CHECK(Em, BaseRef, LayerRef);
 		if (!BaseRef || !LayerRef)
 		{

@@ -111,8 +111,8 @@ static UMaterialExpressionConstant3Vector* AddConstant3(UMaterial* Material, con
 static UMaterial* NewTestMaterial()
 {
 	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
-	Material->bEnableNewHLSLGeneratorOverridden = true;
-	Material->bEnableNewHLSLGenerator = true;
+	Material->bMaterialTranslatorProfileOverridden = true;
+	Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
 	return Material;
 }
 
@@ -237,8 +237,11 @@ static bool CompileShaders(UMaterial* Material, TArray<FString>& OutErrors, int3
 		return false;
 	}
 
-	Material->bEnableNewHLSLGeneratorOverridden = true;
-	Material->bEnableNewHLSLGenerator = true;
+	if (!Material->IsUsingNewHLSLGenerator())
+	{
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = EMaterialTranslatorProfile::Compatibility;
+	}
 	Material->PreEditChange(nullptr);
 	Material->PostEditChange();
 
@@ -1016,7 +1019,7 @@ bool FMIRPreshaderBoolVectorTest::RunTest(const FString& Parameters)
 }
 
 // Rules that mirror legacy uniform expressions must not treat an If result as uniform, even though MIR now evaluates it in the preshader:
-// legacy If always emits shader code.  In the Compatibility profile, Atan2 of uniform inputs only keeps the first component, and Min/Max
+// legacy If always emits shader code.  In the Compatibility mode, Atan2 of uniform inputs only keeps the first component, and Min/Max
 // of uniform inputs keeps A's type instead of promoting to LWC.  Divide folds a reciprocal only for a uniform divisor of a non-uniform
 // dividend.  An If result as input must get the behavior legacy gives a non-uniform value.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRPreshaderCompatibilityUniformTest, "System.Engine.Materials.MIR.PreshaderCompatibilityUniform", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

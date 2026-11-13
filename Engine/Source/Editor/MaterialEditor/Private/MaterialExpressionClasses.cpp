@@ -7,7 +7,6 @@
 #include "Materials/MaterialExpression.h"
 #include "UObject/Package.h"
 #include "MaterialEditor.h"
-#include "MaterialEditorHelpers.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Modules/ModuleManager.h"
@@ -92,8 +91,6 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 {
 	if(!bInitialized)
 	{
-		const bool bShowNewTranslatorNodes = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
-
 		UMaterialEditorOptions* EditorOptions = UMaterialEditorOptions::Get();
 		UClass* BaseType = UMaterialExpression::StaticClass();
 		if( BaseType )
@@ -111,11 +108,6 @@ void MaterialExpressionClasses::InitMaterialExpressionClasses()
 						ExpressionInputs.Empty();
 
 						if (Class == UMaterialExpressionMaterialLayerOutput::StaticClass())
-						{
-							continue;
-						}
-
-						if (!bShowNewTranslatorNodes && Class->HasMetaData("NewMaterialTranslator"))
 						{
 							continue;
 						}

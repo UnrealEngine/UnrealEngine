@@ -36,7 +36,6 @@
 #include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"
 #include "MaterialEditorHelpers.h"
-#include "MaterialExpressionClasses.h"
 #include "MaterialGraphConnectionDrawingPolicy.h"
 #include "MaterialEditingLibrary.h"
 #include "MaterialPropertyHelpers.h"
@@ -301,14 +300,13 @@ public:
 	virtual TSharedPtr<FExtensibilityManager> GetToolBarExtensibilityManager() override { return ToolBarExtensibilityManager; }
 
 private:
-	/** Handle live update of r.Material.Translator.EnableNew/EnableNewUI. */
+	/** Handle live update of r.Material.Translator.EnableNewUI. */
 	void OnNewMaterialTranslatorUICVarChanged()
 	{
 		const bool bEnabled = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
 		if (bEnabled != bNewTranslatorUIEnabled)
 		{
 			bNewTranslatorUIEnabled = bEnabled;
-			MaterialExpressionClasses::Get()->Invalidate();
 			FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor")).RequestRefreshOfAllDetailsPanels();
 		}
 	}

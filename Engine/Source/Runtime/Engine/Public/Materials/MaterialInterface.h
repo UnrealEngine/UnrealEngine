@@ -767,7 +767,7 @@ public:
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
 
-	/** Returns the behavioral profile the new translator should follow when translating this material. Reads from the base material. */
+	/** Returns the profile selecting the translator for this material and how it translates. Reads from the base material. */
 	ENGINE_API EMaterialTranslatorProfile GetTranslatorProfile() const;
 
 	UE_DEPRECATED(5.8, "Use IsUsingNewHLSLGenerator instead")

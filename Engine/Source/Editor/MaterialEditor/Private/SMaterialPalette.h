@@ -72,8 +72,5 @@ protected:
 	/** Combo box used to select category */
 	TSharedPtr<STextComboBox> CategoryComboBox;
 
-	/** Last observed state of whether new material translator authoring UI is enabled. */
-	bool bNewTranslatorUIEnabled = false;
-
 	bool bNeedRefresh = false;
 };

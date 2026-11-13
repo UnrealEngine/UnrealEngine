@@ -93,8 +93,8 @@ void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
 	const MIR::FValueRef WeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, ParameterName, DefaultWeightRef, bTextureArrayEnabled);
 	UE_MIR_CHECK(Em, WeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
-	// Compatibility profile: legacy compiles the selected input unchecked and ignores the other one.
-	const bool bCompatibility = Em.IsCompatibilityProfile();
+	// Compatibility mode: legacy compiles the selected input unchecked and ignores the other one.
+	const bool bCompatibility = Em.IsCompatibilityMode();
 	const MIR::FValueRef LayerUsedRef = bCompatibility ? Em.TryInput(&LayerUsed) : Em.Input(&LayerUsed);
 	const MIR::FValueRef LayerNotUsedRef = bCompatibility ? Em.TryInput(&LayerNotUsed) : Em.Input(&LayerNotUsed);
 	const MIR::FValueRef SelectedRef = WeightRef.IsValid() ? LayerUsedRef : LayerNotUsedRef;
@@ -105,7 +105,7 @@ void UMaterialExpressionLandscapeLayerSwitch::Build(MIR::FEmitter& Em)
 		UE_MIR_CHECK(Em, UnselectedRef);
 	}
 
-	// Only reachable in the compatibility profile: a selected input with no value gives no value, like legacy INDEX_NONE,
+	// Only reachable in the compatibility mode: a selected input with no value gives no value, like legacy INDEX_NONE,
 	// and the unselected input, which legacy never compiles, is irrelevant when it has no value or an error.
 	if (!SelectedRef)
 	{

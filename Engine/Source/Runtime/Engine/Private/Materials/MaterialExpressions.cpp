@@ -14511,20 +14511,6 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator)
-		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGeneratorOverridden)
-		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, MaterialTranslatorProfile)
-		|| PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bMaterialTranslatorProfileOverridden))
-	{
-		if (EditorMaterial)
-		{
-			EditorMaterial->bEnableNewHLSLGenerator = bEnableNewHLSLGenerator;
-			EditorMaterial->bEnableNewHLSLGeneratorOverridden = bEnableNewHLSLGeneratorOverridden;
-			EditorMaterial->bMaterialTranslatorProfileOverridden = bMaterialTranslatorProfileOverridden;
-			EditorMaterial->MaterialTranslatorProfile = MaterialTranslatorProfile;
-		}
-	}
-
 	// many property changes can require rebuild of graph so always mark as changed
 	// not interested in PostEditChange calls though as the graph may have instigated it
 	if (PropertyChangedEvent.Property && MaterialGraph)
@@ -15406,7 +15392,7 @@ bool UMaterialFunction::SetStaticComponentMaskParameterValueEditorOnly(FName Par
 
 bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
-	return UE::MaterialInterface::Private::ShouldUseNewTranslator(bEnableNewHLSLGeneratorOverridden, bEnableNewHLSLGenerator);
+	return GetDefaultMaterialTranslatorProfile() != EMaterialTranslatorProfile::Legacy;
 }
 
 #endif // WITH_EDITOR

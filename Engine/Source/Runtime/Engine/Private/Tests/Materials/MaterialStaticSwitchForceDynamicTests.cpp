@@ -38,13 +38,6 @@ namespace MaterialStaticSwitchForceDynamicTests
 {
 	static const FName TestSwitchName("TestSwitch");
 
-	// Forced-dynamic overrides only take effect for materials using the new translator, which this cvar can disable globally.
-	static bool IsNewTranslatorAvailable()
-	{
-		const IConsoleVariable* EnableNewTranslator = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.Translator.EnableNew"));
-		return EnableNewTranslator && EnableNewTranslator->GetInt() != 0;
-	}
-
 	struct FTestMaterial
 	{
 		TStrongObjectPtr<UMaterial> Material;
@@ -66,8 +59,8 @@ namespace MaterialStaticSwitchForceDynamicTests
 		FTestMaterial Result;
 		Result.Material.Reset(NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient));
 		UMaterial& Material = *Result.Material;
-		Material.bEnableNewHLSLGeneratorOverridden = 1;
-		Material.bEnableNewHLSLGenerator = bUseNewTranslator ? 1 : 0;
+		Material.bMaterialTranslatorProfileOverridden = true;
+		Material.MaterialTranslatorProfile = bUseNewTranslator ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Legacy;
 
 		UMaterialExpressionVertexColor* VertexColor = AddExpression<UMaterialExpressionVertexColor>(Material);
 		UMaterialExpressionConstant3Vector* Constant = AddExpression<UMaterialExpressionConstant3Vector>(Material);
@@ -367,12 +360,6 @@ bool FMaterialStaticSwitchForceDynamicShaderMapIdTest::RunTest(const FString& Pa
 {
 	using namespace MaterialStaticSwitchForceDynamicTests;
 
-	if (!IsNewTranslatorAvailable())
-	{
-		AddInfo(TEXT("Skipped: r.Material.Translator.EnableNew is 0."));
-		return true;
-	}
-
 	const FTestMaterial TestMaterial = CreateTestMaterial(true);
 	UMaterial& Material = *TestMaterial.Material;
 	ON_SCOPE_EXIT
@@ -440,12 +427,6 @@ bool FMaterialStaticSwitchForceDynamicTranslationTest::RunTest(const FString& Pa
 {
 	using namespace MaterialStaticSwitchForceDynamicTests;
 
-	if (!IsNewTranslatorAvailable())
-	{
-		AddInfo(TEXT("Skipped: r.Material.Translator.EnableNew is 0."));
-		return true;
-	}
-
 	const FTestMaterial TestMaterial = CreateTestMaterial(true);
 	UMaterial& Material = *TestMaterial.Material;
 	ON_SCOPE_EXIT
@@ -489,12 +470,6 @@ bool FMaterialStaticSwitchForceDynamicInstanceRoundTripTest::RunTest(const FStri
 {
 	using namespace MaterialStaticSwitchForceDynamicTests;
 
-	if (!IsNewTranslatorAvailable())
-	{
-		AddInfo(TEXT("Skipped: r.Material.Translator.EnableNew is 0."));
-		return true;
-	}
-
 	const FTestMaterial TestMaterial = CreateTestMaterial(true);
 	UMaterial& Material = *TestMaterial.Material;
 	ON_SCOPE_EXIT
@@ -536,12 +511,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialStaticSwitchForceDynamicRegistryTest,
 bool FMaterialStaticSwitchForceDynamicRegistryTest::RunTest(const FString& Parameters)
 {
 	using namespace MaterialStaticSwitchForceDynamicTests;
-
-	if (!IsNewTranslatorAvailable())
-	{
-		AddInfo(TEXT("Skipped: r.Material.Translator.EnableNew is 0."));
-		return true;
-	}
 
 	const FTestMaterial TestMaterial = CreateTestMaterial(true);
 	UMaterial& Material = *TestMaterial.Material;

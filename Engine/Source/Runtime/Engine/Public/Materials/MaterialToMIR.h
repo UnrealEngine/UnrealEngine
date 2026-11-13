@@ -26,7 +26,7 @@ UE_API MIR::FType TypeFromMaterialValue(MIR::FEmitter& Em, EMaterialValueType Ty
 // Returns the MIR aggregate equivalent to the given material aggregate, declaring it in the module the first time it
 // is requested along with the aggregates nested in it. Constructor is only used by that first declaration. If the
 // material aggregate references a missing or cyclic nested aggregate, reports the error, sets OutError to the error
-// value and returns null. Callers must forward OutError (e.g. through UE_MIR_CHECK), since the compatibility profile
+// value and returns null. Callers must forward OutError (e.g. through UE_MIR_CHECK), since the compatibility mode
 // only reports errors that reach an output.
 UE_API const MIR::FAggregate* DeclareMaterialAggregate(MIR::FEmitter& Em, const UMaterialAggregate* Aggregate, MIR::FValueRef& OutError, MIR::FAggregateConstructor Constructor = nullptr);
 
@@ -134,7 +134,7 @@ UE_API EShaderFrequencyMask StageToShaderFrequencyMask(MIR::EStage Stage);
 
 // Read the input like the legacy CompileWithDefaultFloat1/Bool: Default is used whenever the input has no value,
 // even if connected (unlike FEmitter::InputDefaultXXX, which only use it for a disconnected input in the
-// compatibility profile).
+// compatibility mode).
 [[nodiscard]] UE_API MIR::FValueRef CompileWithDefaultFloat(MIR::FEmitter& Em, const FExpressionInput* Input, float Default);
 [[nodiscard]] UE_API MIR::FValueRef CompileWithDefaultBool(MIR::FEmitter& Em, const FExpressionInput* Input, bool Default);
 
@@ -306,7 +306,7 @@ UE_API MIR::FValueRef EmitVertexNormal(MIR::FEmitter& Em);
 UE_API MIR::FValueRef EmitVertexTangent(MIR::FEmitter& Em);
 
 // Emits and returns the custom primitive data value with given index (float).
-// SourceExpression is the expression requesting the data, if any. In the compatibility profile it is used to
+// SourceExpression is the expression requesting the data, if any. In the compatibility mode it is used to
 // match the legacy UI domain check, which only tests the expression's own material.
 UE_API MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, const UMaterialExpression* SourceExpression = nullptr);
 

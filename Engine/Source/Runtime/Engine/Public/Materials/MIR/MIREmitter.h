@@ -6,7 +6,6 @@
 #include "Materials/MIR/MIRModule.h"
 #include "Materials/MIR/MIRExtern.h"
 #include "Materials/MIR/MIRUserData.h"
-#include "Materials/MaterialTranslatorProfile.h"
 
 #if WITH_EDITOR
 
@@ -351,7 +350,7 @@ enum class ECustomOutputEvaluation : uint8
 // The emitter handles invalid inputs gracefully. If an operation is attempted
 // with invalid arguments (e.g., acting on arguments of unexpected types), the emitter
 // automatically returns the error as a poison-typed value (immediately reported in the strict
-// profile, deferred to analysis in the compatibility profile; see Error). Emitter APIs propagate
+// profile, deferred to analysis in the compatibility mode; see Error). Emitter APIs propagate
 // poison-typed values and combine poison-typed analysis errors without attempting the operation.
 class FEmitter
 {
@@ -390,8 +389,8 @@ public:
 
 	// Reports an error with given error message, preserving Source's input association on the
 	// returned value and joining any error Source already carries (see Check) so the root cause
-	// is not lost. In the strict profile the error is reported immediately and FInvalid is
-	// returned; in the compatibility profile a deferred FAnalysisError is returned instead,
+	// is not lost. In the strict mode the error is reported immediately and FInvalid is
+	// returned; in the compatibility mode a deferred FAnalysisError is returned instead,
 	// which reports only if it survives dead code elimination (matching the legacy translator).
 	[[nodiscard]] UE_API FValueRef Error(FValueRef Source, FStringView Message);
 
@@ -469,7 +468,7 @@ public:
 	UE_API FValueRef TrySubstrateInput(const FExpressionInput* Input, int32 ChildOperatorIndex);
 
 	// Retrieves the value flowing into given input, in the current variant like TryInput.
-	// If the value is missing, it returns the error value (see Error). In the compatibility profile only a disconnected
+	// If the value is missing, it returns the error value (see Error). In the compatibility mode only a disconnected
 	// input is an error: a connected input with no value gives null, like the legacy translator propagating INDEX_NONE.
 	[[nodiscard]] UE_API FValueRef Input(const FExpressionInput* Input);
 
@@ -491,7 +490,7 @@ public:
 
 	// If the input has no value flowing in (e.g., because the input is disconnected),
 	// these DefaultXXX() functions will emit a constant value, bind it to the input, and
-	// return it. In the compatibility profile the default is only used if the input is disconnected: a connected input
+	// return it. In the compatibility mode the default is only used if the input is disconnected: a connected input
 	// with no value gives null, like legacy "X.Expression ? X.Compile() : Default".
 	[[nodiscard]] UE_API FValueRef InputDefaultBool(const FExpressionInput* Input, bool Default);
 	[[nodiscard]] UE_API FValueRef InputDefaultInt(const FExpressionInput* Input, TInteger Default);
@@ -512,7 +511,7 @@ public:
 		requires std::is_invocable_r_v<FValueRef, TMakeDefault&>
 	{
 		FValueRef Value = TryInput(Input);
-		if (Value || (IsCompatibilityProfile() && IsInputConnected(Input)))
+		if (Value || (IsCompatibilityMode() && IsInputConnected(Input)))
 		{
 			return Value;
 		}
@@ -1218,9 +1217,9 @@ public:
 	// Returns whether the FMaterial is a preview material
 	bool IsPreviewMaterial() const { return bIsPreviewMaterial; }
 
-	// Returns true when the translator is operating in the Compatibility profile, in which case
+	// Returns true when the translator runs in compatibility mode, in which case
 	// expression Build() implementations should reproduce the legacy translator's behavior for maximum compatibility.
-	bool IsCompatibilityProfile() const { return Profile == EMaterialTranslatorProfile::Compatibility; }
+	bool IsCompatibilityMode() const { return bCompatibilityMode; }
 
 	// Whether this translation is a validation pass that should type check all quality branches.
 	bool IsValidating() const { return bValidationMode; }
@@ -1273,8 +1272,8 @@ private:
 	// Whether this translation is a validation pass.
 	bool bValidationMode = false;
 
-	// The behavioral profile the translator follows for this material.
-	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
+	// Whether expression translation reproduces the legacy translator's behavior.
+	bool bCompatibilityMode = true;
 
 	// The vertex stage entry point evaluating the vertex interpolator writes, see VertexInterpolator().
 	int32 VertexInterpolatorsEntryPointIndex = INDEX_NONE;

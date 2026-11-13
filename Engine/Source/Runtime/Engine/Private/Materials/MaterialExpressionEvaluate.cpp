@@ -804,7 +804,7 @@ private:
 			}
 		}
 
-		// Records a poison value (a deferred emitter error in the compatibility profile, which does not
+		// Records a poison value (a deferred emitter error in the compatibility mode, which does not
 		// trip Em.IsInvalid()) as the parse error so EE_CHECK aborts parsing. Call before inspecting a
 		// value's type directly, since the poison type violates assumptions like GetPrimitive().
 		bool CheckIsPoison(FValueRef Value)

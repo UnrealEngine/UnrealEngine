@@ -3,7 +3,6 @@
 #include "MaterialSharedPrivate.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
-#include "ComponentRecreateRenderStateContext.h"
 
 #if WITH_EDITOR
 
@@ -39,43 +38,25 @@
 
 ENGINE_API extern bool bEnableRestrictiveMaterialMode;
 
-static TAutoConsoleVariable<int32> CVarUsingUseNewMaterialTranslatorPrototype(
-	TEXT("r.Material.Translator.EnableNew"),
-	0,
-	TEXT("Controls whether to enable the new material translator prototype (WIP).\n")
-	TEXT(" 0: Fully disabled\n")
-	TEXT(" 1: Defaults to off unless overridden by material\n")
-	TEXT(" 2: Defaults to on unless overridden by material"),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarNewMaterialTranslatorUI(
 	TEXT("r.Material.Translator.EnableNewUI"),
 	0,
-	TEXT("Controls visibility of the new material translator authoring UI.\n")
-	TEXT(" 0: Hide the opt-in toggle and palette nodes (default)\n")
-	TEXT(" 1: Show so a material can opt in to the new translator"),
+	TEXT("Controls visibility of the material translator authoring UI.\n")
+	TEXT(" 0: Hide the material translator profile setting (default)\n")
+	TEXT(" 1: Show it so a material can override the default profile"),
 	ECVF_Default);
 
-static TAutoConsoleVariable<int32> CVarValidateLegacyTranslatorCompatibility(
-	TEXT("r.Material.Translator.EnableLegacyValidation"),
+static TAutoConsoleVariable<int32> CVarEnforceLegacySupport(
+	TEXT("r.Material.Translator.EnforceLegacySupport"),
 	0,
-	TEXT("When enabled, the editor translates a material with the legacy translator before the new one,\n")
+	TEXT("Enforces that materials stay supported by the legacy translator.\n")
+	TEXT("When enabled, the editor translates a material with the legacy translator before the material translator,\n")
 	TEXT("and fails the translation with legacy's own errors if legacy rejects it.\n")
 	TEXT(" 0: Disabled\n")
 	TEXT(" 1: Only for data validation, material editor previews, and materials with unsaved edits\n")
 	TEXT(" 2: For every editor translation\n")
 	TEXT(" 3: For every editor and cook translations"),
 	ECVF_Default);
-
-bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
-{
-	const int32 Mode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
-	if (Mode == 0)
-	{
-		return false;
-	}
-	return bOverridden ? bIsEnabled : (Mode == 2);
-}
 
 #if WITH_EDITOR
 
@@ -227,7 +208,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.PreviewExpression = Params.PreviewExpression,
 		.PreviewOutputIndex = Params.PreviewOutputIndex,
 		.bPreviewLinear = Params.bPreviewLinear,
-		.Profile = MaterialInterface->GetTranslatorProfile(),
+		.bCompatibilityMode = MaterialInterface->GetTranslatorProfile() == EMaterialTranslatorProfile::Compatibility,
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
 		.bValidationMode = Params.bValidationMode,
@@ -326,27 +307,6 @@ static TAutoConsoleVariable<float> CVarMaterialTranslationTimeDisplayThreshold(
 	1.0f,
 	TEXT("Time in seconds at or above which a material translation is logged at Display verbosity. Faster translations are logged at Verbose verbosity instead. Translations that failed or were served from the DDC are not logged."));
 
-void RecacheAllMaterialsForTranslatorChange()
-{
-	check(IsInGameThread());
-	FGlobalComponentRecreateRenderStateContext Recreate;
-	UMaterial::AllMaterialsCacheResourceShadersForRendering();
-	UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
-}
-
-static void OnNewMaterialTranslatorCVarChanged()
-{
-	static TOptional<int32> PreviousMode;
-	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
-	if (PreviousMode.Get(CurrentMode) != CurrentMode)
-	{
-		RecacheAllMaterialsForTranslatorChange();
-	}
-	PreviousMode = CurrentMode;
-}
-
-static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
-
 // Whether the material, any parent in its instance chain, or any function it uses has unsaved edits.
 static bool HasUnsavedEdits(UMaterialInterface const* InMaterialInterface)
 {
@@ -381,7 +341,7 @@ static bool HasUnsavedEdits(UMaterialInterface const* InMaterialInterface)
 // Whether translation should be preceded by a legacy compatibility pass.
 static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
 {
-	const int32 Mode = CVarValidateLegacyTranslatorCompatibility.GetValueOnAnyThread();
+	const int32 Mode = CVarEnforceLegacySupport.GetValueOnAnyThread();
 	if (Mode == 0)
 	{
 		return false;
@@ -473,7 +433,7 @@ static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Par
 
 	if (!bLegacyAccepted)
 	{
-		UE_LOGF(LogMaterial, Display, "Material '%ls' was rejected by the legacy translator, so its legacy errors are reported and the new translator is not run, because r.Material.Translator.EnableLegacyValidation is enabled.",
+		UE_LOGF(LogMaterial, Display, "Material '%ls' was rejected by the legacy translator, so its legacy errors are reported and the material translator is not run, because r.Material.Translator.EnforceLegacySupport is enabled.",
 			*Params.Material->GetMaterialInterface()->GetFullName());
 	}
 
@@ -489,17 +449,12 @@ void CacheMaterialsForBulkRecompile(int32 NumOwners, int32 NumLeadingOwners, TFu
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
 	const bool bUseNew = Params.ShaderMapId->bUsingNewHLSLGenerator;
-	const int32 CvarMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
 	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
-	if (bVerbose && bUseNew && CvarMode == 1)
+	if (bVerbose && bUseNew != (GetDefaultMaterialTranslatorProfile() != EMaterialTranslatorProfile::Legacy))
 	{
-		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use MIR for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
-	}
-	else if (bVerbose && !bUseNew && CvarMode == 2)
-	{
-		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
+		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use %ls for '%ls'.", bUseNew ? TEXT("MIR") : TEXT("legacy"), *Params.Material->GetMaterialInterface()->GetFullName());
 	}
 
 	// Legacy compatibility gate. Runs above the MIR DDC lookup deliberately.

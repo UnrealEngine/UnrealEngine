@@ -471,8 +471,7 @@ void FMaterialDiffPanel::SetPreviewExpression(UMaterialExpression* NewPreviewExp
 			// Create the expression preview material if it hasnt already been created
 			ExpressionPreviewMaterial = NewObject<UPreviewMaterial>(GetTransientPackage(), NAME_None, RF_Public);
 			ExpressionPreviewMaterial->bIsPreviewMaterial = true;
-			ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
-			ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
+			ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 			ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 			// MODAVI_TODO
 			//ExpressionPreviewMaterial->bEnableExecWire = Material->IsUsingControlFlow();
@@ -557,8 +556,7 @@ void FMaterialDiffPanel::UpdatePreviewMaterial() const
 		// The preview material's expressions array must stay up to date before recompiling
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
 		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
-		ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
-		ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
+		ExpressionPreviewMaterial->bMaterialTranslatorProfileOverridden = Material->bMaterialTranslatorProfileOverridden;
 		ExpressionPreviewMaterial->MaterialTranslatorProfile = Material->MaterialTranslatorProfile;
 
 		FMaterialUpdateContext UpdateContext(FMaterialUpdateContext::EOptions::SyncWithRenderingThread);

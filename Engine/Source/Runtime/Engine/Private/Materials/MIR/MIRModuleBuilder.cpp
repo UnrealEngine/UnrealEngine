@@ -202,7 +202,7 @@ struct MIR::Internal::FModuleBuilder
 	TMap<FOutputKey, MIR::FValue*> OutputValues;
 
 	// Maps an expression output to the source value it was pre-masked from, keyed by context and Substrate position.
-	// Used in compatibility profile to honor legacy connection-mask form on source/consumer mask mismatches.
+	// Used in compatibility mode to honor legacy connection-mask form on source/consumer mask mismatches.
 	TMap<FOutputKey, MIR::FValue*> PreMaskOutputValues;
 
 	// Maps (SubgraphExpression, ParentContext) to the subgraph context for that instantiation.
@@ -282,7 +282,7 @@ struct MIR::Internal::FModuleBuilder
 		Emitter.ModuleBuilder = this;
 		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
 		Emitter.bValidationMode = Params.bValidationMode;
-		Emitter.Profile = Params.Profile;
+		Emitter.bCompatibilityMode = Params.bCompatibilityMode;
 		Emitter.VertexInterpolatorsEntryPointIndex = EntryPoints->VertexInterpolators;
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
@@ -751,7 +751,7 @@ struct MIR::Internal::FModuleBuilder
 					BuiltInputValues.Add(Input, *ValuePtr);
 				}
 
-				if (Emitter.IsCompatibilityProfile())
+				if (Emitter.IsCompatibilityMode())
 				{
 					Value = ApplyLegacyComponentMask(Input, OutputKey, Value);
 				}
@@ -764,7 +764,7 @@ struct MIR::Internal::FModuleBuilder
 		}
 	}
 
-	// Compatibility profile only: honor the legacy connection-mask form.
+	// Compatibility mode only: honor the legacy connection-mask form.
 	// When Input->Mask is set with MaskR/G/B/A flags that mismatch the connected output's natural mask
 	// flags, the asset was serialized with a stale mask (see VER_UE4_FIX_REFRACTION_INPUT_MASKING).
 	// Legacy translation applies the input mask AFTER resolving OutputIndex against the upstream value.
@@ -1165,8 +1165,8 @@ struct MIR::Internal::FModuleBuilder
 					// Otherwise grab the value from the individual attribute pin.
 					PropertyValue = RequestInputValue(InputDesc.Input).Get(nullptr);
 
-					// Compatibility profile: the legacy translator compiles a MaterialAttributes value wired into a property pin as that property's attribute.
-					if (Emitter.IsCompatibilityProfile() && PropertyValue && MaterialToMIR::IsMaterialAttributes(Emitter, PropertyValue->Type))
+					// Compatibility mode: the legacy translator compiles a MaterialAttributes value wired into a property pin as that property's attribute.
+					if (Emitter.IsCompatibilityMode() && PropertyValue && MaterialToMIR::IsMaterialAttributes(Emitter, PropertyValue->Type))
 					{
 						PropertyValue = Emitter.Subscript(PropertyValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 					}
@@ -1747,8 +1747,8 @@ struct MIR::Internal::FModuleBuilder
 			? Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property))
 			: MIR::FValueRef(RequestInputValue(InputDesc.Input).Get(nullptr));
 
-		// Same as the material outputs: the compatibility profile reads a MaterialAttributes value wired into a property pin as that property's attribute.
-		if (!MaterialAttributesValue && Emitter.IsCompatibilityProfile() && Value && MaterialToMIR::IsMaterialAttributes(Emitter, Value->Type))
+		// Same as the material outputs: the compatibility mode reads a MaterialAttributes value wired into a property pin as that property's attribute.
+		if (!MaterialAttributesValue && Emitter.IsCompatibilityMode() && Value && MaterialToMIR::IsMaterialAttributes(Emitter, Value->Type))
 		{
 			Value = Emitter.Subscript(Value, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 		}

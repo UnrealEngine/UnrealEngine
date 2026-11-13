@@ -1731,9 +1731,9 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index, con
 		}
 	};
 
-	// Compatibility profile: the legacy translator tests the expression's own Material, which is null for expressions
+	// Compatibility mode: the legacy translator tests the expression's own Material, which is null for expressions
 	// inside a material function, so custom primitive data used through a function compiles in UI materials.
-	const bool bIsUIDomain = (Em.IsCompatibilityProfile() && SourceExpression)
+	const bool bIsUIDomain = (Em.IsCompatibilityMode() && SourceExpression)
 		? (SourceExpression->Material && SourceExpression->Material->MaterialDomain == MD_UI)
 		: (Em.GetMaterialInterface()->GetMaterial()->MaterialDomain == MD_UI);
 	if (bIsUIDomain)

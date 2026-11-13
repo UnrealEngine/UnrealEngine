@@ -6,16 +6,16 @@
 
 #include "MaterialTranslatorProfile.generated.h"
 
-// Selects the behavioral profile the new material translator follows when translating a material.
-// The profile is only meaningful when the new translator is enabled for the asset.
+// Selects how a material is translated.
 UENUM()
 enum class EMaterialTranslatorProfile : uint8
 {
-	// The translator aims to reproduce the legacy translator's behavior, to preserve
-	// full backwards compatibility with existing content.
+	// The material translator with its standard semantics.
+	Standard,
+
+	// Like Standard, but reproduces the legacy translator's behavior where the two differ, so existing content keeps working.
 	Compatibility,
 
-	// The translator is free to deviate from the legacy translator for better, stricter semantics.
-	// Backwards compatibility with the legacy output is not guaranteed.
-	Strict,
+	// Translates with the legacy translator instead of the material translator.
+	Legacy,
 };

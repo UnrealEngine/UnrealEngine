@@ -351,21 +351,14 @@ const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() cons
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
-	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
-	{
-		return UE::MaterialInterface::Private::ShouldUseNewTranslator(BaseMaterial->bEnableNewHLSLGeneratorOverridden, BaseMaterial->bEnableNewHLSLGenerator);
-	}
-	return UE::MaterialInterface::Private::ShouldUseNewTranslator(false, false);
+	return GetTranslatorProfile() != EMaterialTranslatorProfile::Legacy;
 }
 
 EMaterialTranslatorProfile UMaterialInterface::GetTranslatorProfile() const
 {
 	if (const UMaterial* BaseMaterial = GetMaterial_Concurrent())
 	{
-		if (BaseMaterial->bMaterialTranslatorProfileOverridden)
-		{
-			return BaseMaterial->MaterialTranslatorProfile;
-		}
+		return UE::MaterialInterface::Private::ResolveTranslatorProfile(BaseMaterial->bMaterialTranslatorProfileOverridden, BaseMaterial->MaterialTranslatorProfile);
 	}
 	return GetDefaultMaterialTranslatorProfile();
 }

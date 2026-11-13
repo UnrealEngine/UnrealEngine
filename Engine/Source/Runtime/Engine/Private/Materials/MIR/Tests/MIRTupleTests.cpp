@@ -36,8 +36,6 @@ static constexpr EShaderPlatform TestShaderPlatform = SP_PCD3D_SM6;
 static UMaterial* NewTestMaterial(EMaterialTranslatorProfile Profile)
 {
 	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
-	Material->bEnableNewHLSLGeneratorOverridden = true;
-	Material->bEnableNewHLSLGenerator = true;
 	Material->bMaterialTranslatorProfileOverridden = true;
 	Material->MaterialTranslatorProfile = Profile;
 	Material->UpdateCachedExpressionData();
@@ -82,7 +80,7 @@ struct FTupleTranslation
 			.QualityLevel = EMaterialQualityLevel::High,
 			.MaterialSettings = MaterialSettings,
 			.StaticParameters = &StaticParameters,
-			.Profile = Material->GetTranslatorProfile(),
+			.bCompatibilityMode = Material->GetTranslatorProfile() == EMaterialTranslatorProfile::Compatibility,
 			.bBreakLoopsPerOutput = Material->GetTranslatorProfile() == EMaterialTranslatorProfile::Compatibility,
 			.Temporary_PostBuildCallback = [this, &Body](FEmitter& Em)
 			{
@@ -218,7 +216,7 @@ bool FMIRTupleEmitterTest::RunTest(const FString& Parameters)
 	using namespace UE::MIRTupleTests;
 
 	FTupleTranslation Translation;
-	Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [this](FEmitter& Em)
+	Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [this](FEmitter& Em)
 	{
 		const FDynamicValues Values{ Em };
 
@@ -364,7 +362,7 @@ bool FMIRTupleEmitterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Invalid tuple usage reports errors rather than crashing. The compatibility profile defers errors to analysis, so dead ones never fail the translation.
+// Invalid tuple usage reports errors rather than crashing. The compatibility mode defers errors to analysis, so dead ones never fail the translation.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMIRTupleErrorsTest, "System.Engine.Materials.MIR.Tuple.Errors", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMIRTupleErrorsTest::RunTest(const FString& Parameters)
@@ -460,7 +458,7 @@ bool FMIRTupleHLSLTest::RunTest(const FString& Parameters)
 	// Both elements of a branched tuple are live.
 	{
 		FTupleTranslation Translation;
-		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [](FEmitter& Em)
+		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [](FEmitter& Em)
 		{
 			const FDynamicValues Values{ Em };
 			const FValueRef Tuple = Em.Branch(Values.Condition, Em.Tuple(Values.B, Values.A), Em.Tuple(Values.D, Values.C));
@@ -500,7 +498,7 @@ bool FMIRTupleHLSLTest::RunTest(const FString& Parameters)
 	// Only the second element is live: the first gets neither a local nor assignments.
 	{
 		FTupleTranslation Translation;
-		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [](FEmitter& Em)
+		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [](FEmitter& Em)
 		{
 			const FDynamicValues Values{ Em };
 			const FValueRef Tuple = Em.Branch(Values.Condition, Em.Tuple(Values.B, Values.A), Em.Tuple(Values.D, Values.C));
@@ -523,7 +521,7 @@ bool FMIRTupleHLSLTest::RunTest(const FString& Parameters)
 	// A side effect passes only the read elements of a tuple through: the others get no local.
 	{
 		FTupleTranslation Translation;
-		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [](FEmitter& Em)
+		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [](FEmitter& Em)
 		{
 			const FDynamicValues Values{ Em };
 			const FValueRef Tuple = Em.Branch(Values.Condition, Em.Tuple(Values.B, Values.A), Em.Tuple(Values.D, Values.C));
@@ -545,7 +543,7 @@ bool FMIRTupleHLSLTest::RunTest(const FString& Parameters)
 	// A side effect around a tuple stage switch passes only the read elements through.
 	{
 		FTupleTranslation Translation;
-		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [](FEmitter& Em)
+		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [](FEmitter& Em)
 		{
 			const FDynamicValues Values{ Em };
 			const FValueRef VertexTuple = Em.Tuple(Values.B, Values.A);
@@ -568,7 +566,7 @@ bool FMIRTupleHLSLTest::RunTest(const FString& Parameters)
 	// Nested branches, a shared element, mixed scalar kinds, and a tuple used in the pixel and vertex stages.
 	{
 		FTupleTranslation Translation;
-		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [](FEmitter& Em)
+		const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [](FEmitter& Em)
 		{
 			const FDynamicValues Values{ Em };
 			const FValueRef OuterCondition = Em.LessThan(Em.Subscript(Values.UV, 1), Em.ConstantFloat(0.25f));
@@ -607,7 +605,7 @@ bool FMIRTuplePreshaderTest::RunTest(const FString& Parameters)
 	TArray<const MIR::FValue*> UniformParameters;
 
 	FTupleTranslation Translation;
-	const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [&](FEmitter& Em)
+	const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [&](FEmitter& Em)
 	{
 		const FDynamicValues Values{ Em };
 		FValueRef Scalars[6];
@@ -703,7 +701,7 @@ bool FMIRTuplePrecisionTest::RunTest(const FString& Parameters)
 	const MIR::FValue* MarkedRead = nullptr;
 	const MIR::FValue* MarkedProducer = nullptr;
 	FTupleTranslation Translation;
-	const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Strict), [&](FEmitter& Em)
+	const bool bTranslated = Translation.TranslateOrError(*this, NewTestMaterial(EMaterialTranslatorProfile::Standard), [&](FEmitter& Em)
 	{
 		const FDynamicValues Values{ Em };
 		const FValueRef Producer = Em.Multiply(Values.B, Values.D);

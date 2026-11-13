@@ -23,7 +23,6 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
 #include "MaterialShared.h"
-#include "Misc/ScopedCVar.h"
 #endif
 #endif
 
@@ -257,8 +256,6 @@ bool FCompositeLayerSharedMaterialInputsTest::RunTest(const FString& Parameter)
 {
 	using namespace UE::CompositeCore;
 
-	FScopedCVar<int32> TranslatorMode(TEXT("r.Material.Translator.EnableNew"), 1, "CompositeSharingMaterialInputsTest");
-
 	struct FMaterialCase
 	{
 		bool bUseMIR;
@@ -270,8 +267,8 @@ bool FCompositeLayerSharedMaterialInputsTest::RunTest(const FString& Parameter)
 		AddInfo(FString::Printf(TEXT("MIR=%d, EyeAdaptation=%d"), Case.bUseMIR, Case.bUseEyeAdaptation));
 		TStrongObjectPtr<UMaterial> Material(NewObject<UMaterial>());
 		Material->MaterialDomain = MD_PostProcess;
-		Material->bEnableNewHLSLGeneratorOverridden = true;
-		Material->bEnableNewHLSLGenerator = Case.bUseMIR;
+		Material->bMaterialTranslatorProfileOverridden = true;
+		Material->MaterialTranslatorProfile = Case.bUseMIR ? EMaterialTranslatorProfile::Compatibility : EMaterialTranslatorProfile::Legacy;
 		TestEqual(TEXT("Material uses the requested translator"), Material->IsUsingNewHLSLGenerator(), Case.bUseMIR);
 		UMaterialExpression* Expression = Case.bUseEyeAdaptation
 			? static_cast<UMaterialExpression*>(NewObject<UMaterialExpressionEyeAdaptation>(Material.Get()))

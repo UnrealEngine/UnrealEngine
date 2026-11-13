@@ -511,10 +511,10 @@ FValueRef FEmitter::Error(FValueRef Source, FStringView Message)
 
 FValueRef FEmitter::Error(FStringView Message)
 {
-	// The compatibility profile mirrors the legacy translator, which only reported errors on
+	// The compatibility mode mirrors the legacy translator, which only reported errors on
 	// expressions it actually compiled: defer the error into the value graph as an analysis
 	// error, reported only if it survives dead code elimination and reaches a live output.
-	if (IsCompatibilityProfile())
+	if (IsCompatibilityMode())
 	{
 		return AnalysisError(FType::MakePoison(), Message);
 	}
@@ -780,7 +780,7 @@ FValueRef FEmitter::Input(const FExpressionInput* InInput)
 FValueRef FEmitter::Input(const FExpressionInput* InInput, uint64 InVariant)
 {
 	FValueRef Value = TryInput(InInput, InVariant);
-	if (!Value && !(IsCompatibilityProfile() && IsInputConnected(InInput)))
+	if (!Value && !(IsCompatibilityMode() && IsInputConnected(InInput)))
 	{
 		return Value.To(Errorf(TEXT("Missing '%s' input value."), *SlowFindInputName(Expression, InInput).ToString()));
 	}
@@ -792,10 +792,10 @@ bool FEmitter::IsInputConnected(const FExpressionInput* InInput) const
 	return InInput && InInput->GetTracedInput().Expression;
 }
 
-// Compatibility profile: like legacy, only a disconnected input takes the default.
+// Compatibility mode: like legacy, only a disconnected input takes the default.
 static bool UseInputDefault(const FEmitter& Em, const FExpressionInput* Input, FValueRef Value)
 {
-	return !Value && !(Em.IsCompatibilityProfile() && Em.IsInputConnected(Input));
+	return !Value && !(Em.IsCompatibilityMode() && Em.IsInputConnected(Input));
 }
 
 FValueRef FEmitter::InputDefaultBool(const FExpressionInput* Input, bool Default)
@@ -1683,8 +1683,8 @@ FValueRef FEmitter::TextureUniform(FName Name, UTexture* Texture, FType Type, EM
 	// @massimo.tristano move this to ExpressionsIR.cpp
 	// The legacy translator skips VerifySamplerType for some texture expressions (e.g. UMaterialExpressionTextureObject,
 	// UMaterialExpressionTextureObjectParameter -- see UE-68862) because enforcing it breaks existing materials whose
-	// authored SamplerType doesn't match the texture. Compatibility profile defers the check to BuildTextureSample, like legacy.
-	if (!IsCompatibilityProfile())
+	// authored SamplerType doesn't match the texture. Compatibility mode defers the check to BuildTextureSample, like legacy.
+	if (!IsCompatibilityMode())
 	{
 		FString SamplerTypeError;
 		if (!MaterialExpressionUtils::VerifySamplerType(GetShaderPlatform(), GetTargetPlatform(), Texture, SamplerType, SamplerTypeError))
@@ -2219,7 +2219,7 @@ FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
 	}
 
 	// First verify that all given arguments are scalars or vectors, flowing the error out otherwise
-	// (in the compatibility profile the failed check returns a deferred error, not FInvalid).
+	// (in the compatibility mode the failed check returns a deferred error, not FInvalid).
 	if (FValueRef ErrorValue = Check(CheckIsScalarOrVector(A), CheckIsScalarOrVector(B), CheckIsScalarOrVector(C), CheckIsScalarOrVector(D)))
 	{
 		return ErrorValue;
@@ -4278,7 +4278,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	// We need to check that all arguments are double precision before the call to ValidateOperatorAndGetResultType, as that may cast the inputs, changing them.
 	const bool bSubtractOperandsWereBothDouble = (Op == BO_Subtract) && B && A->Type.IsDouble() && B->Type.IsDouble();
 
-	if (IsCompatibilityProfile())
+	if (IsCompatibilityMode())
 	{
 		if (TOptional<FValueRef> Lifted = TryLiftOperatorOverAggregate(*this, Op, A, B, C))
 		{
@@ -4292,7 +4292,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 	}
 
 	// Legacy does not validate constant values.
-	const EOperatorValidationFlags ValidationFlags = IsCompatibilityProfile() ? OVF_None : OVF_ValidateConstantValues;
+	const EOperatorValidationFlags ValidationFlags = IsCompatibilityMode() ? OVF_None : OVF_ValidateConstantValues;
 
 	// Validate the operation and retrieve the result type; flow the validation error out on failure.
 	FType ResultType;
@@ -6956,7 +6956,7 @@ FSubstrateOperator& FEmitter::GetSubstrateOperator()
 	}
 
 	// This returns an FSubstrateOperator&, so there is no value slot to flow a deferred error through.
-	// An expression built at no valid operator position is fatal and shouldn't be dropped by the compatibility profile's dead code elimination.
+	// An expression built at no valid operator position is fatal and shouldn't be dropped by the compatibility mode's dead code elimination.
 	FString Message;
 	if (SubstrateOperatorIndex == INDEX_NONE)
 	{

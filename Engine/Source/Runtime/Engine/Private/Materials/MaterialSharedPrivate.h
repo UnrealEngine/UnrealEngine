@@ -4,10 +4,12 @@
 
 #include "CoreTypes.h"
 
+enum class EMaterialTranslatorProfile : uint8;
+
 namespace UE::MaterialInterface::Private
 {
-	/** Should we use the new translator or not, controlled by bOverridden and bEnableRestrictiveMaterialMode / r.Material.Translator.EnableNew as to if bIsEnabled is used. */
-	bool ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled);
+	/** Returns Profile when bOverridden, otherwise the project default from r.Material.Translator.DefaultProfile. */
+	EMaterialTranslatorProfile ResolveTranslatorProfile(bool bOverridden, EMaterialTranslatorProfile Profile);
 } //namespace UE::MaterialInterface::Private
 
 enum EMaterialSamplerType : int;

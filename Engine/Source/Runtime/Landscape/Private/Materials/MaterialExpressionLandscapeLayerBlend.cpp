@@ -732,7 +732,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		const MIR::FValueRef TerrainLayerWeightRef = UE::Landscape::Private::BuildStaticTerrainLayerWeight(Em, Layer.LayerName, DefaultWeightRef, bTextureArrayEnabled);
 		UE_MIR_CHECK(Em, TerrainLayerWeightRef);	// Null is a legitimate "no weightmap" result; only poison flows out.
 
-		// Compatibility profile: legacy only compiles the input of a weighted layer, where a connected input with no
+		// Compatibility mode: legacy only compiles the input of a weighted layer, where a connected input with no
 		// value (INDEX_NONE) leaves the node with no value.
 		if (!LayerInputRef)
 		{

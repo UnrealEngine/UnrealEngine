@@ -72,8 +72,7 @@ void SSwitchDetailPanel::CompileBranchStats(
 		// Create a transient preview material
 		UPreviewMaterial* TempMaterial = NewObject<UPreviewMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
 		TempMaterial->bIsPreviewMaterial = true;
-		TempMaterial->bEnableNewHLSLGenerator = SourceMaterial->bEnableNewHLSLGenerator;
-		TempMaterial->bEnableNewHLSLGeneratorOverridden = SourceMaterial->bEnableNewHLSLGeneratorOverridden;
+		TempMaterial->bMaterialTranslatorProfileOverridden = SourceMaterial->bMaterialTranslatorProfileOverridden;
 		TempMaterial->MaterialTranslatorProfile = SourceMaterial->MaterialTranslatorProfile;
 		TempMaterial->SetShadingModel(MSM_Unlit); // Minimize baseline shader overhead
 
@@ -168,8 +167,7 @@ void SSwitchDetailPanel::OpenBranchDiffWindow(
 	{
 		UPreviewMaterial* BranchMat = NewObject<UPreviewMaterial>(GetTransientPackage(), *FString::Printf(TEXT("BranchPreview_%s"), *Suffix), RF_Transient);
 		BranchMat->bIsPreviewMaterial = true;
-		BranchMat->bEnableNewHLSLGenerator = SourceMaterial->bEnableNewHLSLGenerator;
-		BranchMat->bEnableNewHLSLGeneratorOverridden = SourceMaterial->bEnableNewHLSLGeneratorOverridden;
+		BranchMat->bMaterialTranslatorProfileOverridden = SourceMaterial->bMaterialTranslatorProfileOverridden;
 		BranchMat->MaterialTranslatorProfile = SourceMaterial->MaterialTranslatorProfile;
 
 		if (BranchExpr)
