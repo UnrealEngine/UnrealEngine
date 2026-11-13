@@ -824,6 +824,52 @@ class KimodoGenerationCacheTests(unittest.TestCase):
             self.assertNotEqual(Path(cache_dir), legacy_dir)
             self.assertEqual(cache_key, requested_key)
 
+    def test_prompt_cache_loader_rejects_unpooled_or_mixed_embeddings(self):
+        with tempfile.TemporaryDirectory(prefix="kimodo_nf4_test_") as root:
+            cache_path = str(Path(root) / "kimodo_encodings_test.pt")
+
+            def load_entries(entries):
+                torch.save(
+                    {"version": kimodo_generate._TEXT_ENCODING_CACHE_VERSION,
+                     "entries": entries},
+                    cache_path)
+                return kimodo_generate._load_text_encoding_cache(
+                    cache_path, report_unusable=True)
+
+            pooled_entry = ["list", ["walk"], torch.ones(1, 1, 8), [1]]
+            cache = load_entries([pooled_entry])
+            self.assertEqual(list(cache), [("list", ("walk",))])
+            self.assertEqual(tuple(cache[("list", ("walk",))][0].shape), (1, 1, 8))
+            self.assertIsNone(load_entries(
+                [["list", ["run"], torch.ones(1, 2, 8), [1]]]))
+            self.assertIsNone(load_entries(
+                [pooled_entry, ["list", ["run"], torch.ones(1, 1, 4), [1]]]))
+
+    def test_cuda_probe_falls_back_only_on_compatibility_errors(self):
+        for message, falls_back in (
+                ("CUDA error: operation not supported", True),
+                ("CUDA out of memory", False)):
+            state = types.SimpleNamespace()
+            with (
+                self.subTest(message=message),
+                patch.object(kimodo_generate, "_get_persistent_state",
+                             return_value=state),
+                patch.object(torch.cuda, "is_available", return_value=True),
+                patch.object(torch.cuda, "device_count", return_value=1),
+                patch.object(torch.cuda, "current_device", return_value=0),
+                patch.object(torch.cuda, "get_device_name", return_value="Test GPU"),
+                patch.object(torch.cuda, "get_device_capability", return_value=(9, 0)),
+                patch.object(torch, "ones", side_effect=RuntimeError(message)) as probe,
+            ):
+                if falls_back:
+                    self.assertFalse(kimodo_generate._is_cuda_usable())
+                    self.assertFalse(kimodo_generate._is_cuda_usable())
+                    self.assertEqual(probe.call_count, 1)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        kimodo_generate._is_cuda_usable()
+                    self.assertEqual(state.cuda_compatibility, {})
+
     # Creates a valid tiny NF4 cache, then independently corrupts its format version, block size, and shard list.
 
 

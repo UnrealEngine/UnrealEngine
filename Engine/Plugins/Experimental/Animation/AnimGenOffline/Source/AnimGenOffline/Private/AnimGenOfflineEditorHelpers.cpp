@@ -2677,12 +2677,18 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineEditorHelpers::UpdateAttachParentRails(const AActor& Actor)
 	{
+		// A nested rail places its mount from its own actor transform, which its parent rail moves when that ticks.
+		TArray<ACameraRig_Rail*, TInlineAllocator<4>> Rails;
 		for (AActor* Parent = Actor.GetAttachParentActor(); Parent != nullptr; Parent = Parent->GetAttachParentActor())
 		{
 			if (ACameraRig_Rail* Rail = Cast<ACameraRig_Rail>(Parent))
 			{
-				Rail->Tick(0.0f);
+				Rails.Add(Rail);
 			}
+		}
+		for (int32 RailIndex = Rails.Num() - 1; RailIndex >= 0; --RailIndex)
+		{
+			Rails[RailIndex]->Tick(0.0f);
 		}
 	}
 

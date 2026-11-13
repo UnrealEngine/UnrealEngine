@@ -268,6 +268,10 @@ namespace UE::AnimGenOffline::Tests
 			TArray<TSharedPtr<SNotificationItem>> Notifications;
 			FAnimGenOfflineMenuActions::GetPendingCharacterNotifications(Notifications);
 			State->Notification = Notifications.IsEmpty() ? nullptr : Notifications[0];
+			if (!State->Notification)
+			{
+				AddError(TEXT("Character rig setup did not create a notification."));
+			}
 
 			// The filter goes in after creation, so it only meets the rig setup that is still pending.
 			State->PreviousFilter = Editor->OnMakeAssetReferenceFilter();
@@ -286,6 +290,10 @@ namespace UE::AnimGenOffline::Tests
 			const TSharedPtr<ISequencer> Sequencer = Sequence ? Sequence->GetSequencer() : nullptr;
 			if (!State->bCreated || !Sequencer)
 			{
+				if (State->bCreated)
+				{
+					AddError(TEXT("The test Sequencer closed before the FK fallback could be verified."));
+				}
 				State->Sequence.Reset();
 				return true;
 			}

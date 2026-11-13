@@ -431,6 +431,9 @@ namespace UE::AnimGenOffline
 		AddExpectedMessagePlain(TEXT("Failed to find object 'Object /AnimGenOffline/Tests/Characters/"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 
 		using namespace CharacterFavoriteTests;
+
+		// Applying character settings saves the source mode to the editor user state, which belongs to the user.
+		const FScopedCharacterFavoriteUserState RestoreUserState;
 		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog);
 		TestFalse(TEXT("Dialog opens without an active favorite"), Dialog->SelectedFavorite.IsValid());
 		TestTrue(TEXT("No favorite is highlighted on open"), Dialog->FavoriteTileView->GetSelectedItems().IsEmpty());

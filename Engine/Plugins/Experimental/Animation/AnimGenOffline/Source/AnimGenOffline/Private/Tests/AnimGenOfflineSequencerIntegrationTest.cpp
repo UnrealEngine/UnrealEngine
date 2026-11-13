@@ -1,16 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGenOfflineActorTransformSources.h"
+#include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineRegistry.h"
 #include "Tests/AnimGenOfflineRegressionFixtures.h"
 #include "Tests/AnimGenOfflineTestFixtures.h"
 #include "Tests/AutomationCommon.h"
 #include "LevelSequence.h"
 #include "ScopedTransaction.h"
+#include "Animation/SkeletalMeshActor.h"
 #include "AnimGenOfflineGeneratorTrack.h"
+#include "CameraRig_Rail.h"
+#include "CineCameraRigRail.h"
+#include "Components/SplineComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "MovieScene.h"
+#include "PreviewScene.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Templates/Casts.h"
@@ -216,6 +223,63 @@ bool FAnimGenOfflineClosedSequenceMemoryTest::RunTest(const FString& Parameters)
 		Registry->UnregisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass());
 		return true;
 	}));
+	return true;
+}
+
+// 1. Attach a character to a child rail mounted on a parent rail, then change both rails without ticking them.
+// 2. Update the attach parent rails and verify that ticking the rails again, parent first, leaves the character in place.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineNestedRailUpdateTest, "Animation.AnimGenOffline.Core.Sequencer.NestedRailUpdateOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineNestedRailUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+
+	FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().SetEditor(true).ShouldSimulatePhysics(false));
+	UWorld* World = PreviewScene.GetWorld();
+	if (!World)
+	{
+		AddError(TEXT("The nested rail fixture requires an editor world."));
+		return false;
+	}
+	ACameraRig_Rail* ParentRail = World->SpawnActor<ACameraRig_Rail>();
+	ACineCameraRigRail* ChildRail = World->SpawnActor<ACineCameraRigRail>();
+	ASkeletalMeshActor* Character = World->SpawnActor<ASkeletalMeshActor>();
+	if (!ParentRail || !ChildRail || !Character)
+	{
+		AddError(TEXT("The nested rail fixture actors could not be spawned."));
+		return false;
+	}
+	USplineComponent* ParentSpline = ParentRail->GetRailSplineComponent();
+	if (!ParentSpline || ParentSpline->GetNumberOfSplinePoints() < 2)
+	{
+		AddError(TEXT("The nested rail fixture requires a parent rail spline with two points."));
+		return false;
+	}
+	ChildRail->AttachToActor(ParentRail, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	Character->AttachToActor(ChildRail, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	ParentRail->Tick(0.0f);
+	ChildRail->Tick(0.0f);
+
+	// The parent mount turns with its rail while the child mount keeps the X of its own actor.
+	// The child mount therefore lands elsewhere when the child ticks before its parent has turned it.
+	ParentSpline->SetLocationAtSplinePoint(1, FVector(0.0, 500.0, 0.0), ESplineCoordinateSpace::Local);
+	ParentRail->bLockOrientationToRail = true;
+	ParentRail->CurrentPositionOnRail = 0.5f;
+	ChildRail->bUseAbsolutePosition = false;
+	ChildRail->bLockOrientationToRail = false;
+	ChildRail->bAttachLocationX = false;
+	ChildRail->CurrentPositionOnRail = 1.0f;
+
+	FAnimGenOfflineEditorHelpers::UpdateAttachParentRails(*Character);
+	const FVector UpdatedLocation = Character->GetActorLocation();
+	TestFalse(TEXT("The parent rail turns the child rail"), ChildRail->GetActorQuat().IsIdentity(UE_KINDA_SMALL_NUMBER));
+	TestFalse(TEXT("The child rail carries the character along its turned spline"),
+		UpdatedLocation.Equals(ChildRail->GetActorLocation(), 1.0));
+
+	ParentRail->Tick(0.0f);
+	ChildRail->Tick(0.0f);
+	TestTrue(TEXT("A parent first tick has nothing left to correct"), Character->GetActorLocation().Equals(UpdatedLocation, 0.01));
 	return true;
 }
 

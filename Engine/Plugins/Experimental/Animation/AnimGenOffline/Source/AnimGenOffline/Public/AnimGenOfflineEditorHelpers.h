@@ -292,7 +292,7 @@ namespace UE::AnimGenOffline
 		                                         TArray<FTransform>& OutTransforms,
 		                                         bool bMuteGeneratorTracks);
 
-		/** Ticks the spline rails the actor is attached to, since a rail only moves its attached actor when it ticks. */
+		/** Ticks the spline rails the actor is attached to, outermost first, since a rail only moves its attached actor when it ticks. */
 		UE_API static void UpdateAttachParentRails(const AActor& Actor);
 
 		// World-space bone transforms for MeshComp at each frame. OutBoneTransforms is flat, sized
