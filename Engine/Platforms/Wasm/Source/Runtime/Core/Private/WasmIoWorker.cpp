@@ -118,7 +118,16 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 		// WasmFetchBackend.cpp's files: each URL's chunks, cached here for the page's life (Build/Link/wasmfs_fetch.js, which
 		// the WasmFS fetch backend's proxy thread ran, keeps its changes 1-4 here)
 		var Files = {};   // URL -> {Size, Chunks, ChunkSize}, or the promise of it while its first fetch runs
+		var Sizes = {};   // URL -> the file's size in the page's file list (wasm-manifest.json "size"), sent with the memory
 		var Fail = function(Status) { return { Status: Status }; };
+		// The listed size of a file, NaN when the list has none. WasmFS joins raw names to its base URL, the list holds URL.href
+		var ListedSize = function(Url) {
+			var Size = Sizes[Url];
+			if (Size === undefined) {
+				try { Size = Sizes[new URL(Url).href]; } catch (Failure) {}
+			}
+			return Size >= 0 ? Size : NaN;
+		};
 		// The total size of a 206's "bytes <Start>-<end>/<total>", NaN when it does not start at Start or gives no total (the
 		// unit is case-insensitive and the positions may have leading zeroes, as in RangeMatches)
 		var ContentRange = function(Response, Start) {
@@ -184,6 +193,17 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			if (Data === undefined) {
 				Data = new Uint8Array(await First.arrayBuffer());
 				Total = First.status === 206 ? ContentRange(First, 0) : Data.byteLength;
+			}
+			// A 206 from another origin that does not expose Content-Range (Access-Control-Expose-Headers) has none to read: the
+			// size is the page's file list's (every file the engine mounts is listed). A file the list lacks fails the read, as
+			// before: a short body cannot tell the file's end from a range a host or proxy cut short
+			if (First.status === 206 && First.headers.get("Content-Range") === null && !(Size > 0)) {
+				var Listed = ListedSize(Url);
+				Total = Listed >= Data.byteLength ? Listed : NaN;
+				if (isNaN(Total)) {
+					console.error("WasmFS fetch: " + Url + " asked " + Asked + ", got " + Data.byteLength + " bytes, no readable Content-Range and " + (isNaN(Listed) ? "no listed size" : "listed size " + Listed));
+					throw Fail(0);
+				}
 			}
 			// after a 416 that gave the size, the answer must be that file: its total, and no more bytes than it
 			if (isNaN(Total) || (Size > 0 && (Total !== Size || Data.byteLength > Size))) {
@@ -256,9 +276,11 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 			var Response = await fetch(Url, { headers: { "Range": "bytes=" + Start + "-" + (End - 1) } });
 			if (!Response.ok) throw Fail(Response.status);
 			var Bytes = new Uint8Array(await Response.arrayBuffer());
-			// Only a 206 starting at Start and covering the range is sliced; a 200 of the whole file is cut to it; else an error
+			// Only a 206 starting at Start and covering the range is sliced; a 200 of the whole file is cut to it; else an error.
+			// A 206 whose Content-Range another origin hides passes with exactly the range's length, as IoStore's range reads take it
 			var bPartial = Response.status === 206;
-			if (bPartial ? (isNaN(ContentRange(Response, Start)) || Bytes.byteLength < End - Start) : !(Response.status === 200 && Bytes.byteLength === Info.Size)) {
+			var bHidden = bPartial && Response.headers.get("Content-Range") === null;
+			if (bPartial ? (bHidden ? Bytes.byteLength !== End - Start : (isNaN(ContentRange(Response, Start)) || Bytes.byteLength < End - Start)) : !(Response.status === 200 && Bytes.byteLength === Info.Size)) {
 				console.error("WasmFS fetch: " + Url + " asked bytes " + Start + "-" + (End - 1) + ", got status " + Response.status + " " + Response.headers.get("Content-Range") + " (" + Bytes.byteLength + " bytes)");
 				throw Fail(0);
 			}
@@ -302,6 +324,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 
 		onmessage = function(Init) {
 			Memory = Init.data.Memory;
+			Sizes = Init.data.Sizes || {};
 			var Channel = new BroadcastChannel(Init.data.Channel);
 			Channel.onmessage = function(Event) {
 				if (Event.data.Kind === "ranges") FetchRanges(Event.data);
@@ -320,7 +343,16 @@ EM_JS(int, WasmIoWorker_Create, (double Ready), {
 		var ChannelNumber = 1 + Math.floor(Math.random() * 0x7ffffffe);
 		var Source = "(" + IoWorkerMain.toString() + ")();";
 		var IoWorker = new Worker(URL.createObjectURL(new Blob([Source], { type: "text/javascript" })), { name: "ue-io" });
-		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready });
+		// Each listed file's size by its URL (as WasmStartup.cpp mounts it), for a host whose ranges hide their total size
+		var Sizes = {};
+		var Entries = (typeof Module !== "undefined" && Module["wasmManifest"]) ? Module["wasmManifest"] : [];
+		for (var Index = 0; Index < Entries.length; ++Index) {
+			var Entry = Entries[Index];
+			if (Entry && Entry.url && typeof Entry.size === "number" && Entry.size >= 0) {
+				try { Sizes[new URL(Entry.url, location.href).href] = Entry.size; } catch (Failure) {}
+			}
+		}
+		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes });
 		Module["ueIoWorker"] = IoWorker;
 		return ChannelNumber;
 	} catch (Failure) {
