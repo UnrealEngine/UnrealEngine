@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 import { ContextualLogger } from '../common/logger'
 import { Node } from './graph'
-import { isPopulate, isSameRootIntegration, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
+import { isPopulate, isSameRootIntegration, isTrackIgnored, isUnderPrefix, mapPathToRoot, nodeMergeRoot } from './trackchange'
 
 const colors = require('colors')
 colors.enable()
@@ -145,6 +145,25 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 			'Merging //Depot/Main to Dev-A (//Depot/Dev-A)',
 		]) {
 			assert(!isPopulate(desc), `not a populate: ${JSON.stringify(desc)}`)
+		}
+	})();
+
+	(() => {
+		testName = 'isTrackIgnored reads the tag as targets.ts does'
+		for (const desc of [
+			'Fix\n#ROBOMERGE-TRACK-IGNORE\n',
+			'Fix\n#robomerge-track-ignore',
+			'Fix\n  #ROBOMERGE-TRACK-IGNORE: bad merge',
+			'Fix\n\u00a0#ROBOMERGE-TRACK-IGNORE',	// trim() strips a pasted non-breaking space too
+		]) {
+			assert(isTrackIgnored(desc), `ignored: ${JSON.stringify(desc)}`)
+		}
+		for (const desc of [
+			'Fix\n#ROBOMERGE-TRACK-IGNORED',
+			'Fix\n#ROBOMERGE-TRACK-IGNORE-ME',
+			'Fix mentioning #ROBOMERGE-TRACK-IGNORE mid-line',
+		]) {
+			assert(!isTrackIgnored(desc), `not ignored: ${JSON.stringify(desc)}`)
 		}
 	})();
 

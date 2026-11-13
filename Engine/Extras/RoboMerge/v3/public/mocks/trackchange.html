@@ -22,6 +22,8 @@
 				data: {
 					originalCL: { cl: ORIGINAL_CL },
 					swarmURL: SWARM,
+					// as if the tracked CL carried #ROBOMERGE-TRACK-IGNORE
+					unreliableMessage: `CL# ${ORIGINAL_CL} is flagged as unreliable for tracking (#ROBOMERGE-TRACK-IGNORE). It is tracked here because you asked for it directly; tracking any other change ignores it.`,
 					changes: {
 						'53193322': {
 							streamDisplayName: '//Test/Main',
@@ -149,6 +151,8 @@
 	</div>
 
 	<div id="success-panel" style="display:none;">
+		<div id="unreliable-banner" class="alert alert-warning" role="alert" style="display:none; margin-bottom: 1em;"></div>
+		<div id="partial-banner" class="alert alert-warning" role="alert" style="display:none; margin-bottom: 1em;"></div>
 		<div id="changes" style="display:none;"></div>
 		<div id="graph" style="display:none; margin: auto; text-align: center;"></div>
 

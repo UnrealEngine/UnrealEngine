@@ -67,7 +67,7 @@ export function generateBackoutDescription(
 		targetCl: number, originalDescription: string, author: string, requester: string): string {
 
 	// Strip tags we do not want to carry into the backout CL.
-	const tagsToRemove = ['#lockdown', '#Synced-CL', '#ROBOMERGE-OWNER', '#ROBOMERGE-AUTHOR']
+	const tagsToRemove = ['#lockdown', '#Synced-CL', '#ROBOMERGE-OWNER', '#ROBOMERGE-AUTHOR', '#ROBOMERGE-TRACK-IGNORE']
 	const cleaned = (originalDescription || '').split('\n')
 		.filter(line => !tagsToRemove.some(tag => line.trim().toLowerCase().startsWith(tag.toLowerCase()))
 			&& !isSourceTagLine(line))

@@ -856,14 +856,19 @@ export abstract class FunctionalTest {
 			submittedCl: typeof body === 'string' ? undefined : body.data && body.data.submittedCl as number | undefined }
 	}
 
-	// CLs the track-changes page finds by walking forward from `cl`, as strings
-	async trackChangeCLs(cl: number): Promise<string[]> {
+	// The track-changes page's result for `cl`
+	async trackChange(cl: number): Promise<any> {
 		const get = bent('GET', 'json', 200, 400, 500, 503)
 		const result = await get(`${ROBOMERGE_DOMAIN}/trackchange?cl=${cl}`) as any
 		if (!result?.data?.changes) {
 			throw new Error(`trackchange for CL ${cl} returned no changes: ${JSON.stringify(result)}`)
 		}
-		return Object.keys(result.data.changes)
+		return result.data
+	}
+
+	// CLs the track-changes page finds by walking forward from `cl`, as strings
+	async trackChangeCLs(cl: number): Promise<string[]> {
+		return Object.keys((await this.trackChange(cl)).changes)
 	}
 
 	async verifyBackoutRequest(cl: number, serverId?: string) {

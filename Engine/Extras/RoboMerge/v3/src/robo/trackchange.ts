@@ -43,6 +43,8 @@ interface TrackChangeResults {
     // Set when the deadline tripped before the trace finished. Presence implies
     // the trace is incomplete; the UI uses it as both flag and user-facing copy.
     partialMessage?: string
+    // Set when the tracked CL itself carries #ROBOMERGE-TRACK-IGNORE.
+    unreliableMessage?: string
 }
 
 // Wall-clock budget before trackChange returns whatever it has gathered so far.
@@ -70,6 +72,15 @@ const POPULATE_FIRST_LINES = [
 export function isPopulate(description: string) {
     const firstLine = description.trimStart().split(/\r?\n/)[0]
     return POPULATE_FIRST_LINES.some(re => re.test(firstLine))
+}
+
+// A CL flagged as unreliable for tracking: when tracking any other change it is treated as if
+// it did not exist. Matched the way targets.ts reads a tag (line trimmed, case-insensitive,
+// ':' optional).
+const TRACK_IGNORE_TAG = /^[^\S\n]*#ROBOMERGE-TRACK-IGNORE(?![-\w[\]])/im
+
+export function isTrackIgnored(description: string) {
+    return TRACK_IGNORE_TAG.test(description)
 }
 
 export function getStreamFromPath(path: string) {
@@ -267,8 +278,14 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         return undefined
     }
 
+    // CLs carrying #ROBOMERGE-TRACK-IGNORE, so each is described only once
+    const excludedCLs = new Set<string>()
+    let trackedDesc: DescribeResult | undefined
+
     let sourceChain: TrackedCL[] = []
-    let gatherCLInfo = async (cl: TrackedCL, opts?: GatherOptions) => {
+    // 'excluded': the CL carries #ROBOMERGE-TRACK-IGNORE and must not be used as a source or
+    // destination. Never returned for the tracked CL itself.
+    let gatherCLInfo = async (cl: TrackedCL, opts?: GatherOptions): Promise<boolean | 'excluded'> => {
 
         // Always finish the initial submit (we need a starting point or the
         // whole call is meaningless). After that, drop new work past the deadline.
@@ -283,12 +300,27 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             }
         }
 
+        const isTrackedCL = compareTrackedCL(cl, initialCL)
+        if (!isTrackedCL && excludedCLs.has(Changes.changeKey(cl))) {
+            return 'excluded'
+        }
+
         let p4 = PerforceContext.getServerContext(robo.roboMergeLogger, cl.serverId)
         try {
             let desc = await p4.describe(cl.cl, { maxFiles: 1 })
             if (opts?.initialSubmit && desc.status !== 'submitted') {
                 const statusDesc = desc.status ? `is ${desc.status}` : `has no status (unexpected describe response)`
                 throw new Error(`Cannot trace CL# ${cl.cl}: changelist ${statusDesc}. Only submitted changelists can be traced.`)
+            }
+            if (isTrackedCL) {
+                trackedDesc = desc
+            }
+            if (isTrackIgnored(desc.description)) {
+                if (!isTrackedCL) {
+                    excludedCLs.add(Changes.changeKey(cl))
+                    return 'excluded'
+                }
+                data.unreliableMessage = `CL# ${cl.cl} is flagged as unreliable for tracking (#ROBOMERGE-TRACK-IGNORE). It is tracked here because you asked for it directly; tracking any other change ignores it.`
             }
             const clNode = getNode(desc)
             let initialSubmit = false
@@ -398,7 +430,24 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         for (let i=0; i < sourceChain.length; i++) {
             const sourceCL = sourceChain[i]
             const parentCL = sourceChain[i+1]
-            if (await gatherCLInfo(sourceCL, {parentCL, lastCL, inSourceChain: true})) {
+            const gathered = await gatherCLInfo(sourceCL, {parentCL, lastCL, inSourceChain: true})
+            if (gathered === 'excluded') {
+                // As if the walk back found no source: nothing at or beyond it is used, and
+                // the last CL reached becomes the start of the trace.
+                const lastChange = changes.get(lastCL)
+                if (lastChange) {
+                    lastChange.sourceCL = undefined
+                    lastChange.mergeMethod = getMergeMethod(lastChange.desc.description, lastCL, {initialSubmit: true})
+                }
+                else if (i == 0 && trackedDesc) {
+                    // Only the tracked CL can be unrecorded (source-chain CLs always are), and
+                    // with no source found gatherCLInfo would have recorded it as an initial submit.
+                    changes.set(initialCL, {desc: trackedDesc, node: getNode(trackedDesc), destCLs: [],
+                        mergeMethod: getMergeMethod(trackedDesc.description, initialCL, {initialSubmit: true})})
+                }
+                break
+            }
+            if (gathered) {
                 // Fix up the initial changes merge method and source now that we know it is not
                 // the initial submit. gatherCLInfo only records a change with a node, in the
                 // source chain, or robomerge-authored, so an unattributed manual merge is absent
@@ -553,8 +602,10 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     for (let change of extChanges) {
                         if (isMergeOf(change.desc, clToConsider.cl)) {
                             const newChangeToConsider = {cl: change.change, serverId: ext.serverID}
+                            if (await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider}) === 'excluded') {
+                                continue
+                            }
                             changeToConsider.destCLs.push(newChangeToConsider)
-                            await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider})
                             externalServerTargets.splice(idx, 1)
                             break
                         }
@@ -570,7 +621,6 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         const endToRev = parseInt(integ.endToRev.slice(1))
                         if (entry.rev <= endToRev && entry.rev > startToRev)
                         {
-                            runIntegrated = false
                             // p4 gives back a string; isMergeOf below needs a number to match source tags
                             const newChangeToConsider = {cl: Number(integ.change), serverId: clToConsider.serverId}
                             const destChange = changes.get(newChangeToConsider)
@@ -581,9 +631,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                                 }
                                 destChange.sourceCL = clToConsider
                             } else {
+                                // an excluded CL counts as no record at all, so keep looking
+                                if (await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider}) === 'excluded') {
+                                    continue
+                                }
                                 changeToConsider.destCLs.push(newChangeToConsider)
-                                await gatherCLInfo(newChangeToConsider, {parentCL: clToConsider})
                             }
+                            runIntegrated = false
                         }
                     }
                 }
@@ -645,14 +699,14 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                     if (isMergeOf(targetCL.desc, clToConsider.cl)) {
                         const newCL = {cl: targetCL.change, serverId: clToConsider.serverId}
                         if (!changeToConsider.destCLs.some(cl => compareTrackedCL(cl, newCL))) {
-                            changeToConsider.destCLs.push(newCL)
                             const existingChange = changes.get(newCL)
                             if (existingChange) {
                                 existingChange.sourceCL = clToConsider
                             }
-                            else {
-                                await gatherCLInfo(newCL, {parentCL: clToConsider})
+                            else if (await gatherCLInfo(newCL, {parentCL: clToConsider}) === 'excluded') {
+                                continue
                             }
+                            changeToConsider.destCLs.push(newCL)
                         }
                         sameServerTargets.splice(idx, 1)
                         break

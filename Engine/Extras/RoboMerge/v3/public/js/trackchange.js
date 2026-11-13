@@ -247,6 +247,11 @@ function createGraph(changes) {
 async function buildResults(data) {
 	if (Object.keys(data.data.changes).length > 0) {
 		const $successPanel = $('#success-panel');
+		if (data.data.unreliableMessage) {
+			$('#unreliable-banner', $successPanel)
+				.text(data.data.unreliableMessage)
+				.show();
+		}
 		if (data.data.partialMessage) {
 			$('#partial-banner', $successPanel)
 				.text(data.data.partialMessage)

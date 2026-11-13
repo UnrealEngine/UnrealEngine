@@ -79,6 +79,7 @@ const ROBO_TAGS = [
 	'ROBOMERGE-OWNER',
 	'ROBOMERGE-SOURCE',
 	'ROBOMERGE-SUBMITTED-BY',
+	'ROBOMERGE-TRACK-IGNORE',	// read by trackchange; not copied into merges
 ]
 
 type ChangeFlag = 'manual' | 'null' | 'ignore' | 'disregardexcludedauthors' | 'disregardassetblock'
@@ -1445,6 +1446,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 		testName = 'unknown tag'
 		const parser = parseDescription('#unknown blah', defaultArgs)
 		parserAssert(parser, 1, 0, 0, 0, 0, parser.descFinal[0] === '#unknown blah')
+	})();
+
+	(() => {
+		testName = 'track-ignore tag is not an error and is not carried into merges'
+		const parser = parseDescription('Some fix\n#ROBOMERGE-TRACK-IGNORE\n#robomerge-track-ignore: bad merge', defaultArgs)
+		parserAssert(parser, 1, 0, 0, 0, 0, parser.descFinal[0] === 'Some fix')
 	})();
 
 	(() => {

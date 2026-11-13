@@ -122,6 +122,15 @@ export class Perforce {
 		return parseInt(created.match(/Change (\d+) created/)![1])
 	}
 
+	// Append a line to a submitted CL's description (p4 change -f, as the admin user)
+	async appendToDescription(cl: number, line: string) {
+		const spec = await this.exec(['change', '-o', cl.toString()])
+		const filled = spec.replace(/^Description:\n((?:\t[^\n]*\n)*)/m, (_, body) => `Description:\n${body}\t${line}\n`)
+		// the spec is checked against a client that must exist; the CL's own one does
+		const client = spec.match(/^Client:\t(\S+)/m)![1]
+		return this.exec(['-c', client, 'change', '-f'], {stdin: filled})
+	}
+
 	// promote: shelve on an edge server and copy the shelf to the commit server (p4 shelve -p)
 	shelve(user: string, workspace: string, cl: number, promote = false) {
 		return this.exec(['-u', user, '-c', workspace, 'shelve', ...(promote ? ['-p'] : []), '-c', cl.toString()])
