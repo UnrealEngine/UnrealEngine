@@ -33,6 +33,9 @@ python ...\webrun.py run --stage <stage>\Wasm --fixture boot --profile pair --ne
 :: frames after READY; a project's own fixtures
 python ...\webrun.py run --stage <stage>\Wasm --fixture idle --out <dir>
 python ...\webrun.py run --stage <stage>\Wasm --fixtures <Project>\Build\Wasm\fixtures.json --fixture <name> --out <dir>
+:: the web platform's own fixtures (web_fixtures.json): "rotate", a phone turned to landscape during start-up; exit 3 when
+:: the canvas's drawing buffer does not follow its CSS size
+python ...\webrun.py run --stage <stage>\Wasm --fixtures Engine\Platforms\Wasm\Build\Tools\web\web_fixtures.json --fixture rotate --out <dir>
 :: the Wasm test programs (WasmSmoke, WasmRuntimeTest, WebGPUHello): build one; UAT stages only projects
 Engine\Build\BatchFiles\Build.bat WasmSmoke Wasm Development
 :: WasmSmoke and WasmRuntimeTest (bNodeSmoke links) also run in Node: one line per check, then WEBSMOKE / RUNTIMETEST PASS,

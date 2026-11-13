@@ -9,6 +9,7 @@
 
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericWindow.h"
+#include "GenericPlatform/GenericWindowDefinition.h"
 #include "GenericPlatform/ICursor.h"
 
 class FWasmWindow : public FGenericWindow
@@ -17,6 +18,8 @@ public:
 	void Initialize(const TSharedRef<FGenericWindowDefinition>& InDefinition, bool bShowImmediately);
 
 	virtual void ReshapeWindow(int32 X, int32 Y, int32 Width, int32 Height) override;
+	/** Marks the window destroyed: it stays in the application's list, but is no longer the canvas's window */
+	virtual void Destroy() override { bDestroyed = true; }
 	virtual bool GetFullScreenInfo(int32& X, int32& Y, int32& Width, int32& Height) const override;
 	virtual void Show() override { bIsVisible = true; }
 	virtual void Hide() override { bIsVisible = false; }
@@ -32,6 +35,7 @@ public:
 
 	int32 Width = 0;
 	int32 Height = 0;
+	bool bDestroyed = false;
 
 private:
 	bool bIsVisible = false;
@@ -104,6 +108,14 @@ public:
 private:
 	/** The browser window resized (a rotation): sizes the canvas to its CSS size and tells Slate the window's new size */
 	void HandleResize(const TSharedPtr<FGenericWindow>& Window);
+	/** Whether a window of this definition can be the canvas's window: a Normal, regular window (no menu, tooltip, notification,
+	 *  cursor decorator or other popup) */
+	static bool IsCanvasWindowDefinition(const FGenericWindowDefinition& Definition);
+	/** The canvas's window (CanvasWindow while it is not destroyed), or none */
+	TSharedPtr<FGenericWindow> GetCanvasWindow() const;
+	/** The canvas's window: the first Normal, regular window this application made; a window made while it lives never
+	 *  replaces it, and only after it is destroyed does the next such window take over (a game window made again) */
+	TWeakPtr<FWasmWindow> CanvasWindow;
 
 	TArray<TSharedRef<FWasmWindow>> Windows;
 	TSharedPtr<class FWasmGamepad> Gamepad;
