@@ -512,7 +512,7 @@ namespace
 		{
 			Line += FString::Printf(TEXT("%s%u,%u"), Index ? TEXT(",") : TEXT(""), Group.StorageFormats[Index].Key, uint32(Group.StorageFormats[Index].Value));
 		}
-		// The entry point, so a list can be checked against the shaders expected (the proctex bake's GenerateCS and others), and
+		// The entry point, so a list can be checked against the shaders expected (a game's shaders and others), and
 		// "sync":1: a dispatch does not wait for its pipeline to compile on its own: FindOrCreateComputePipeline makes a missing
 		// one synchronously, so the frame waits for that compile
 		Line += FString::Printf(TEXT("],\"entry\":\"%hs\",\"sync\":1,\"levers\":\"%s\",\"t\":%.3f}"), *CS->EntryPoint, *LeverSet(),
@@ -963,7 +963,7 @@ namespace UE::WebGPU
 		{
 			StripIndexFormat = WGPUIndexFormat_Undefined;
 		}
-		// Pipeline key: the initializer's shaders and states, the pass formats and the layout signatures (A.5). States are
+		// Pipeline key: the initializer's shaders and states, the pass formats and the layout signatures. States are
 		// keyed by content, not by object: some callers create an equal state each frame (522 of a cold load's 608
 		// pipelines came from one draw whose state objects changed every frame or two)
 		const uint32 StateHashes[4] = {

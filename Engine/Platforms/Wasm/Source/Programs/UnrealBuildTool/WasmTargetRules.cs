@@ -12,7 +12,7 @@ namespace UnrealBuildTool
 	public class WasmTargetRules
 	{
 		/// <summary>
-		/// Build for wasm64 (Memory64, -m64) instead of wasm32. Decided at M1 (plan D3).
+		/// Build for wasm64 (Memory64, -m64) instead of wasm32.
 		/// </summary>
 		[CommandLine("-Wasm64")]
 		public bool bWasm64 = true;
@@ -44,7 +44,7 @@ namespace UnrealBuildTool
 		/// <summary>The pthread pool size expression (JavaScript, evaluated at start-up). A large game starts about 51 pthreads
 		/// (2x the task-graph workers, which Wasm creates up front, plus about 28 fixed threads); each one past the pool waits
 		/// serially for a new Worker to load. Lyra's threads peaked at W+21 with sound (W+18 without) at 4-16 cores, all started
-		/// before READY (EMA run-f7cbb2e1d5e53c5e, with two of them WasmFS fetch threads, which now run on the page's IO worker:
+		/// before READY (measured, with two of them WasmFS fetch threads, which now run on the page's IO worker:
 		/// WasmIoWorker.h), and the task graph's standby workers (-oversubscriptionratio above 1) add 2-3 later, so W+27 covers them;
 		/// each idle pool Worker costs about 20 MiB of renderer memory in Chrome (and a pool below the peak costs 0.4-1 s of READY).
 		/// iOS gets 1 (the engine's pthread): the pool loads before main, every Worker holds its own instance of the module there
@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 		public bool bKeepSourcePaths = false;
 
 		/// <summary>Keep automation tests (WITH_DEV_AUTOMATION_TESTS) in the build, for EngineTest's functional tests in the
-		/// browser (UE 5.9 enginetest). Off by default: the browser build has no automation tests otherwise. ResetTarget runs
+		/// browser. Off by default: the browser build has no automation tests otherwise. ResetTarget runs
 		/// before a target's constructor, so a target that sets this also clears bForceDisableAutomationTests itself</summary>
 		[CommandLine("-WasmAutomationTests")]
 		public bool bAutomationTests = false;
@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 		public bool bDuplicateFunctionElimination = true;
 
 		/// <summary>Compile modules at -Oz/-Os when their OptimizationLevel asks for size
-		/// (OptimizeForSizeModules, -OptimizationLevel=Size). Opt-in (default false: b3's -O3/-O2 everywhere); -WasmSizeOpt</summary>
+		/// (OptimizeForSizeModules, -OptimizationLevel=Size). Opt-in (default false: the default -O3/-O2 everywhere); -WasmSizeOpt</summary>
 		[CommandLine("-WasmSizeOpt")]
 		public bool bHonorSizeOptimization = false;
 

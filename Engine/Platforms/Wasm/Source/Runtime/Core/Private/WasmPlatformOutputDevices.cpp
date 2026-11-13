@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // A fatal error prints the message and the call stack, then the harness marker
-// `HARNESS ABORT <message>` (plan Appendix F), then aborts. The log file's name: one no other instance of the page holds.
+// `HARNESS ABORT <message>`, then aborts. The log file's name: one no other instance of the page holds.
 
 #include "WasmPlatformOutputDevices.h"
 #include "WasmStartup.h"

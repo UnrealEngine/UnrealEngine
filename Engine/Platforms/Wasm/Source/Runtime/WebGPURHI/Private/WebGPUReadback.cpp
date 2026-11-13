@@ -154,7 +154,7 @@ void* FWebGPUDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRH
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
-// Readback (A.7): copy to a MAP_READ buffer with 256-byte rows, map, copy out on the callback, wake the caller
+// Readback: copy to a MAP_READ buffer with 256-byte rows, map, copy out on the callback, wake the caller
 
 uint32 UE::WebGPU::WebGPUStoredBlockBytes(EPixelFormat Format)
 {

@@ -72,13 +72,13 @@ WEBGPURHI_API void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32
 
 /** Render and compute pipelines still compiling asynchronously, readable from any thread. The cvars
  *  r.WebGPU.PendingPipelines and r.WebGPU.PendingComputePipelines are references the RHI writes directly, so a game-thread
- *  GetInt() returns their registration value (0), not the count: the loading cover and the proctex bake read 0 */
+ *  GetInt() returns their registration value (0), not the count: a game-side reader gets 0 */
 #define WEBGPU_HAS_PENDING_COUNTS 1
 WEBGPURHI_API int32 WebGPUPendingRenderPipelines();
 WEBGPURHI_API int32 WebGPUPendingComputePipelines();
 
 /** Render pipelines still compiling that a draw has asked for (and skipped); prewarm compiles nobody has drawn yet are
- *  not among them. The loading cover waits for these instead of every pending one (-DemolitionCoverAllPending: all) */
+ *  not among them. The loading cover waits for these instead of every pending one */
 #define WEBGPU_HAS_WANTED_COUNTS 1
 WEBGPURHI_API int32 WebGPUWantedRenderPipelines();
 /** Draws skipped so far because their pipeline was still compiling (the game counts those after the cover's lift) */

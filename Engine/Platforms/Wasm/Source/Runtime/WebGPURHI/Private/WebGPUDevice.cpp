@@ -1218,7 +1218,7 @@ void FWebGPUDynamicRHI::Init()
 				}
 			}
 
-			// Defaults, raised only where UE needs more and the adapter has it (A.3)
+			// Defaults, raised only where UE needs more and the adapter has it
 			WGPULimits Required = WGPU_LIMITS_INIT;
 			Required.maxSampledTexturesPerShaderStage = AdapterLimits.maxSampledTexturesPerShaderStage;
 			Required.maxStorageBuffersPerShaderStage = AdapterLimits.maxStorageBuffersPerShaderStage;
@@ -1335,7 +1335,7 @@ void FWebGPUDynamicRHI::Init()
 			{
 				const int32 Count = GWebGPUErrorCount.fetch_add(1) + 1;
 				const FString Text = WebGPUToString(Message);
-				// One console line per error for the harness (plan F.1)
+				// One console line per error for the harness
 				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR %d type %d: %s"), Count, int32(Type), *Text.Replace(TEXT("\n"), TEXT(" "))));
 				UE_LOGF(LogWebGPU, Error, "WebGPU error %d (type %d): %ls%ls%ls", Count, int32(Type), *Text, GWebGPUErrorContext ? TEXT(" [creating ") : TEXT(""),
 					GWebGPUErrorContext ? GWebGPUErrorContext : TEXT(""));
@@ -1484,7 +1484,7 @@ void FWebGPUDynamicRHI::Init()
 			// device-profile priority, so -WebGPUSM5 alone runs the tier; -dpcvars and the command line still override
 			{
 				// The command line wins: -dpcvars (DPCVars=, DPCVar=, ForceDPCVars=) is applied at device-profile init, before the
-				// RHI, at the same priority, so a cvar it names keeps its value (EMA's indirect arm: -dpcvars=r.Lumen.WebDirectDispatch=0
+				// RHI, at the same priority, so a cvar it names keeps its value (a test's indirect arm: -dpcvars=r.Lumen.WebDirectDispatch=0
 				// was overridden by this section)
 				TSet<FString> FromCommandLine;
 				for (const TCHAR* Tag : { TEXT("DPCVars="), TEXT("DPCVar="), TEXT("ForceDPCVars=") })
@@ -1727,7 +1727,7 @@ void FWebGPUDynamicRHI::Init()
 		}
 	}
 
-	// Capabilities (A.6)
+	// Capabilities
 	GRHIAdapterName = GWebGPU.AdapterName;
 	GRHIVendorId = GWebGPU.VendorId;
 	GRHISupportsRHIThread = false;

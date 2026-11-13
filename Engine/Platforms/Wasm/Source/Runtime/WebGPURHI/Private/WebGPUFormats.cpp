@@ -204,8 +204,8 @@ void WebGPUSetupPixelFormats()
 				Caps |= EPixelFormatCapabilities::Buffer | EPixelFormatCapabilities::VertexBuffer | EPixelFormatCapabilities::IndexBuffer
 					| EPixelFormatCapabilities::BufferLoad | EPixelFormatCapabilities::BufferStore;
 			}
-			// The one storage format a typed UAV check asks about on this RHI (RHIIsTypedUAVStoreSupported, the proctex bake's
-			// uncompressed targets: noise_masks and soil_crumbs kept their flat placeholders in the browser without it)
+			// The one storage format a typed UAV check asks about on this RHI (RHIIsTypedUAVStoreSupported, a game's
+			// uncompressed targets: two of its textures kept their flat placeholders in the browser without it)
 			if (Index == PF_B8G8R8A8 && GWebGPU.bBGRA8Storage)
 			{
 				Caps |= EPixelFormatCapabilities::UAV | EPixelFormatCapabilities::TypedUAVStore;
