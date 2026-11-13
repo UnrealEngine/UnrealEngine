@@ -97,6 +97,14 @@ public:
 	}
 
 	/**
+	 * Returns the number of submitted frames the GPU has returned, which are being converted and encoded on worker threads.
+	 */
+	int32 GetProcessingCount() const
+	{
+		return ProcessingCount.load(std::memory_order_relaxed);
+	}
+
+	/**
 	 * Set the media frame rate to use to compute the frame indices, and the frame rate the frames are output at.
 	 */
 	void SetMediaFrameRate_RenderThread(const FFrameRate& InFrameRate, const FFrameRate& InOutputFrameRate)
@@ -226,6 +234,9 @@ private:
 
 	/** Number of frames submitted to the converter/decoder (in flight after the producer). */
 	std::atomic_int32_t SubmittedCount = 0;
+
+	/** Number of the submitted frames that have been read back and are in the converter or encoder. */
+	std::atomic_int32_t ProcessingCount = 0;
 
 	/**
 	 * Size in bytes of one in-flight frame's readback staging, all mips. Written on the render thread
