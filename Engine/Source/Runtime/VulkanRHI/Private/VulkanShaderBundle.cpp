@@ -5,15 +5,35 @@
 #include "VulkanContext.h"
 #include "VulkanDevice.h"
 #include "VulkanGeneratedCommands.h"
+#include "VulkanHeapBindings.h"
 #include "VulkanPendingState.h"
 #include "VulkanPipeline.h"
 #include "RHICoreShader.h"
+#include "Async/ParallelFor.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 
 // Bounds the stream and preprocess memory of a single execute
 static constexpr int32 GVulkanMaxSequencesPerExecute = 4096;
+
+static int32 GVulkanShaderBundlesNumCPUWorkers = 4;
+static FAutoConsoleVariableRef CVarVulkanShaderBundlesNumCPUWorkers(
+	TEXT("r.Vulkan.ShaderBundles.NumCPUWorkers"),
+	GVulkanShaderBundlesNumCPUWorkers,
+	TEXT("Maximum number of threads building the sequences of native shader bundle records, including the translating thread. 0: one per task graph worker, 1: translating thread only (default: 4)."),
+	ECVF_Default
+);
+
+static int32 GVulkanShaderBundlesItemsPerTask = 512;
+static FAutoConsoleVariableRef CVarVulkanShaderBundlesItemsPerTask(
+	TEXT("r.Vulkan.ShaderBundles.ItemsPerTask"),
+	GVulkanShaderBundlesItemsPerTask,
+	TEXT("Minimum number of native shader bundle records per task building their sequences (default: 512)."),
+	ECVF_Default
+);
 
 static void AddMemoryBarrier(VkCommandBuffer CommandBufferHandle, VkPipelineStageFlags2 SrcStageMask, VkAccessFlags2 SrcAccessMask, VkPipelineStageFlags2 DstStageMask, VkAccessFlags2 DstAccessMask)
 {
@@ -47,6 +67,161 @@ static void WriteStageBlock(uint8* OutStageBlock, const FVulkanBindingPushData* 
 	}
 }
 
+// Packed globals of a record stage, allocated before the records are built
+struct FRecordGlobals
+{
+	uint8* Data = nullptr;
+	VkDeviceAddress Address = 0;
+};
+
+// Sub-allocates the packed globals of the records from a few temp block allocations, one allocation each would cost more than their copies
+class FRecordGlobalsAllocator
+{
+public:
+	FRecordGlobalsAllocator(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
+		: Allocator(InDevice.GetTempBlockAllocator())
+		, Context(InContext)
+		, Alignment((uint32)InDevice.GetLimits().minUniformBufferOffsetAlignment)
+		// Leaves room in the blocks for the other allocations
+		, ChunkSize(FMath::Min<uint32>(256 * 1024, Allocator.GetBlockSize() / 4))
+	{
+	}
+
+	FRecordGlobals Alloc(uint32 Size)
+	{
+		// The temp block allocator aligns its allocations to at least the uniform buffer offset alignment
+		VulkanRHI::FVulkanAllocation Allocation;
+		VkDescriptorAddressInfoEXT AddressInfo;
+
+		if (Size > ChunkSize)
+		{
+			uint8* Data = Allocator.Alloc(Size, Alignment, Context, Allocation, &AddressInfo);
+			return { .Data = Data, .Address = AddressInfo.address };
+		}
+
+		uint32 Offset = Align(ChunkOffset, Alignment);
+		if (!ChunkData || (Offset + Size > ChunkSize))
+		{
+			ChunkData = Allocator.Alloc(ChunkSize, Alignment, Context, Allocation, &AddressInfo);
+			ChunkAddress = AddressInfo.address;
+			Offset = 0;
+		}
+
+		ChunkOffset = Offset + Size;
+		return { .Data = ChunkData + Offset, .Address = ChunkAddress + Offset };
+	}
+
+private:
+	VulkanRHI::FTempBlockAllocator& Allocator;
+	FVulkanContextCommon& Context;
+	const uint32 Alignment;
+	const uint32 ChunkSize;
+
+	uint8* ChunkData = nullptr;
+	VkDeviceAddress ChunkAddress = 0;
+	uint32 ChunkOffset = 0;
+};
+
+// Uniform blocks get transient descriptors from the context, the records of shaders reading them are built through the regular binding path
+static bool HasUniformBlocks(const FRHIShader& Shader)
+{
+	const FShaderResourceTable& SRT = Shader.GetShaderResourceTable();
+	for (int32 BufferIndex = 0; BufferIndex < SRT.ResourceTableLayoutHashes.Num(); ++BufferIndex)
+	{
+		if (SRT.UniformBlockMap.IsValidIndex(BufferIndex) && (SRT.UniformBlockMap[BufferIndex] != 0))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// Shared by the record builds of a bundle
+struct FRecordBuildContext
+{
+	const TArray<FRHIUniformBuffer*>& StaticUniformBuffers;
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters;
+#if ENABLE_RHI_VALIDATION
+	// Only set when the records are built on the translating thread
+	RHIValidation::FTracker* Tracker;
+#endif
+};
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+// Writes the stage block of a record stage with the bindings the regular binding path would resolve (static uniform buffers bound by the
+// pipeline, then the shared and record parameters). The bindings belong to the building worker instead of the context's pending state, so
+// that records can be built on any thread, and keep the state of the worker's previous record of the stage like the pending state does.
+static void BuildRecordStageBlock(
+	uint8* OutStageBlock,
+	FVulkanHeapStageBindings& Bindings,
+	const FRecordBuildContext& BuildContext,
+	const FVulkanShader& Shader,
+	const FRHIShader& ShaderRHI,
+	const FRHIBatchedShaderParameters* Parameters,
+	const FRecordGlobals& Globals)
+{
+	Bindings.SetShader(&Shader);
+	Bindings.ApplyStaticUniformBuffers(ShaderRHI, BuildContext.StaticUniformBuffers);
+	Bindings.SetShaderParameters({}, {}, {}, BuildContext.SharedBindlessParameters);
+	if (Parameters)
+	{
+		Bindings.SetShaderParameters(Parameters->ParametersData, Parameters->Parameters, Parameters->ResourceParameters, Parameters->BindlessParameters);
+	}
+
+	// Records of shaders reading uniform blocks are built on the translating thread, which gives the blocks their transient descriptors
+	Bindings.SetResourcesFromTables(ShaderRHI, false
+#if ENABLE_RHI_VALIDATION
+		, BuildContext.Tracker
+#endif
+	);
+
+	const TConstArrayView<uint8> PackedGlobals = Bindings.GetPackedGlobals();
+	if (!PackedGlobals.IsEmpty())
+	{
+		check(Globals.Data);
+		FMemory::Memcpy(Globals.Data, PackedGlobals.GetData(), PackedGlobals.Num());
+	}
+
+	FVulkanBindingPushData PushData;
+	const bool bHasPushData = Bindings.GetBindingPushData(Globals.Address, PushData);
+	WriteStageBlock(OutStageBlock, bHasPushData ? &PushData : nullptr);
+}
+#endif
+
+// Builds the records of one task, its bindings are reused from record to record
+struct FRecordWorker
+{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// One per stage block of a sequence, compute records only use the first
+	FVulkanHeapStageBindings StageBindings[2];
+#endif
+};
+
+// Calls BuildRecord(Worker, RecordIndex) for each record index from up to r.Vulkan.ShaderBundles.NumCPUWorkers threads, the records must be independent
+template<typename TBuildRecord>
+static void BuildRecords(const TCHAR* DebugName, int32 NumRecords, bool bAllowParallel, const TBuildRecord& BuildRecord)
+{
+	int32 NumWorkers = 1;
+	if (bAllowParallel && FApp::ShouldUseThreadingForPerformance() && (GVulkanShaderBundlesNumCPUWorkers != 1))
+	{
+		// GetNumWorkerThreads() can transiently report 0 while the scheduler restarts its workers
+		NumWorkers = (GVulkanShaderBundlesNumCPUWorkers > 1) ? GVulkanShaderBundlesNumCPUWorkers : FMath::Max(FTaskGraphInterface::Get().GetNumWorkerThreads(), 1);
+	}
+	NumWorkers = FMath::Clamp(NumWorkers, 1, FMath::Max(NumRecords, 1));
+
+	// The workers bound the number of tasks
+	TArray<FRecordWorker, TInlineAllocator<8>> Workers;
+	Workers.SetNum(NumWorkers);
+
+	ParallelForWithExistingTaskContext(DebugName, MakeArrayView(Workers), NumRecords, FMath::Max(GVulkanShaderBundlesItemsPerTask, 1),
+		[&BuildRecord](FRecordWorker& Worker, int32 RecordIndex)
+		{
+			FTaskTagScope Scope(ETaskTag::EParallelRhiThread);
+			BuildRecord(Worker, RecordIndex);
+		},
+		(NumWorkers > 1) ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
+}
+
 FShaderBundleRHIRef FVulkanDynamicRHI::RHICreateShaderBundle(const FShaderBundleCreateInfo& CreateInfo)
 {
 	return new FRHIShaderBundle(CreateInfo);
@@ -67,11 +242,22 @@ void FVulkanCommandListContext::DispatchComputeShaderBundleNative(
 	struct FNativeRecord
 	{
 		const FRHIShaderBundleComputeDispatch* Dispatch;
+		FVulkanComputePipelineState* Pipeline;
 		uint32 ExecutionSetSlot;
+		bool bHasUniformBlocks;
 	};
 	TArray<FNativeRecord> NativeRecords;
 	TArray<const FRHIShaderBundleComputeDispatch*> EmulatedRecords;
 	NativeRecords.Reserve(Dispatches.Num());
+
+	// Records of a pipeline share its execution set slot
+	struct FPipelineInfo
+	{
+		bool bInExecutionSet;
+		uint32 ExecutionSetSlot;
+		bool bHasUniformBlocks;
+	};
+	TMap<FVulkanComputePipelineState*, FPipelineInfo> PipelineInfos;
 
 	for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
 	{
@@ -82,17 +268,24 @@ void FVulkanCommandListContext::DispatchComputeShaderBundleNative(
 
 		// Records without an indirect bindable shader object or room in the execution set are emulated
 		FVulkanComputePipelineState* Pipeline = Dispatch.RHIPipeline ? ResourceCast(Dispatch.RHIPipeline)->GetPipelineState() : nullptr;
-		FNativeRecord Record = { .Dispatch = &Dispatch, .ExecutionSetSlot = 0 };
-		bool bNative = Pipeline && Pipeline->UsesBindless() && Dispatch.Shader && Dispatch.Shader->HasShaderBundleUsage();
-		if (bNative)
+		const FPipelineInfo* PipelineInfo = nullptr;
+		if (Pipeline && Pipeline->UsesHeapBindings() && Dispatch.Shader && Dispatch.Shader->HasShaderBundleUsage())
 		{
-			const FVulkanGeneratedCommandsManager::FStageShader StageShader = { .Shader = Pipeline->GetComputeShader(), .SpecializationHash = Pipeline->GetSpecializationHash() };
-			bNative = GeneratedCommands.FindOrAddShaders(ExecutionSetKey, MakeConstArrayView(&StageShader, 1), MakeArrayView(&Record.ExecutionSetSlot, 1));
+			PipelineInfo = PipelineInfos.Find(Pipeline);
+			if (!PipelineInfo)
+			{
+				FPipelineInfo NewPipelineInfo = { .bInExecutionSet = false, .ExecutionSetSlot = 0, .bHasUniformBlocks = HasUniformBlocks(*Dispatch.Shader) };
+				const FVulkanGeneratedCommandsManager::FStageShader StageShader = { .Shader = Pipeline->GetComputeShader(), .SpecializationHash = Pipeline->GetSpecializationHash() };
+				NewPipelineInfo.bInExecutionSet = GeneratedCommands.FindOrAddShaders(ExecutionSetKey, MakeConstArrayView(&StageShader, 1), MakeArrayView(&NewPipelineInfo.ExecutionSetSlot, 1));
+				PipelineInfo = &PipelineInfos.Add(Pipeline, NewPipelineInfo);
+			}
 		}
 
-		if (bNative)
+		if (PipelineInfo && PipelineInfo->bInExecutionSet)
 		{
-			NativeRecords.Add(Record);
+			// Like RHISetComputePipelineState
+			Pipeline->FrameCounter.Set(GFrameNumberRenderThread);
+			NativeRecords.Add({ .Dispatch = &Dispatch, .Pipeline = Pipeline, .ExecutionSetSlot = PipelineInfo->ExecutionSetSlot, .bHasUniformBlocks = PipelineInfo->bHasUniformBlocks });
 		}
 		else
 		{
@@ -103,6 +296,21 @@ void FVulkanCommandListContext::DispatchComputeShaderBundleNative(
 	FVulkanBuffer* ArgBuffer = ResourceCast(RecordArgBuffer);
 	constexpr uint32 SequenceStride = FVulkanGeneratedCommandsManager::ComputeSequenceStride;
 	int32 NumExecutedSequences = 0;
+
+	FRecordGlobalsAllocator GlobalsAllocator(Device, *this);
+	const FRecordBuildContext BuildContext = {
+		.StaticUniformBuffers = StaticUniformBuffers,
+		.SharedBindlessParameters = SharedBindlessParameters,
+#if ENABLE_RHI_VALIDATION
+		.Tracker = Tracker
+#endif
+	};
+#if ENABLE_RHI_VALIDATION
+	// The validation tracker isn't shared between threads
+	const bool bBuildInParallel = (Tracker == nullptr);
+#else
+	const bool bBuildInParallel = true;
+#endif
 
 	for (int32 FirstRecord = 0; FirstRecord < NativeRecords.Num(); FirstRecord += GVulkanMaxSequencesPerExecute)
 	{
@@ -116,10 +324,57 @@ void FVulkanCommandListContext::DispatchComputeShaderBundleNative(
 		TArray<VkBufferCopy> ArgCopies;
 		ArgCopies.SetNumUninitialized(NumSequences);
 
-		// Each record resolves its bindings through the regular binding path, its uniform buffer push data (including a per-record
-		// copy of its global constant buffer) goes to its sequence instead of being recorded
+		// Each record's uniform buffer push data (including a per-record copy of its packed globals) goes to its sequence instead of being recorded
+		TArray<FRecordGlobals> RecordGlobals;
+		RecordGlobals.SetNum(NumSequences);
+		bool bAnyUniformBlocks = false;
 		for (int32 SequenceIndex = 0; SequenceIndex < NumSequences; ++SequenceIndex)
 		{
+			const uint32 GlobalsSize = Records[SequenceIndex].Pipeline->GetShaderCodeHeader().PackedGlobalsSize;
+			if (Records[SequenceIndex].bHasUniformBlocks)
+			{
+				bAnyUniformBlocks = true;
+			}
+			else if (GlobalsSize > 0)
+			{
+				RecordGlobals[SequenceIndex] = GlobalsAllocator.Alloc(GlobalsSize);
+			}
+		}
+
+		BuildRecords(TEXT("VulkanComputeShaderBundle"), NumSequences, bBuildInParallel,
+			[&Records, &RecordGlobals, &BuildContext, &ArgCopies, StreamData, ShaderBundle, ArgBuffer, StreamOffset = StreamAllocation.Offset](FRecordWorker& Worker, int32 SequenceIndex)
+			{
+				const FNativeRecord& Record = Records[SequenceIndex];
+				const FRHIShaderBundleComputeDispatch& Dispatch = *Record.Dispatch;
+
+				uint8* Sequence = StreamData + SequenceIndex * SequenceStride;
+				FMemory::Memcpy(Sequence, &Record.ExecutionSetSlot, sizeof(uint32));
+
+				if (!Record.bHasUniformBlocks)
+				{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+					BuildRecordStageBlock(Sequence + FVulkanGeneratedCommandsManager::ComputeStageBlockOffset, Worker.StageBindings[0], BuildContext,
+						*Record.Pipeline->GetComputeShader(), *Dispatch.Shader, Dispatch.Parameters.GetPtrOrNull(), RecordGlobals[SequenceIndex]);
+#else
+					checkNoEntry();
+#endif
+				}
+
+				ArgCopies[SequenceIndex] = {
+					.srcOffset = ArgBuffer->GetOffset() + ShaderBundle->ArgOffset + Dispatch.RecordIndex * ShaderBundle->ArgStride,
+					.dstOffset = StreamOffset + SequenceIndex * SequenceStride + FVulkanGeneratedCommandsManager::ComputeDispatchOffset,
+					.size = FVulkanGeneratedCommandsManager::ComputeSequenceStride - FVulkanGeneratedCommandsManager::ComputeDispatchOffset
+				};
+			});
+
+		// The rest resolve their bindings through the regular binding path, which makes the pipelines current without binding them
+		for (int32 SequenceIndex = 0; bAnyUniformBlocks && (SequenceIndex < NumSequences); ++SequenceIndex)
+		{
+			if (!Records[SequenceIndex].bHasUniformBlocks)
+			{
+				continue;
+			}
+
 			const FRHIShaderBundleComputeDispatch& Dispatch = *Records[SequenceIndex].Dispatch;
 
 			RHISetComputePipelineState(Dispatch.RHIPipeline);
@@ -133,18 +388,9 @@ void FVulkanCommandListContext::DispatchComputeShaderBundleNative(
 			}
 			CommitComputeResourceTables();
 
-			uint8* Sequence = StreamData + SequenceIndex * SequenceStride;
-			FMemory::Memcpy(Sequence, &Records[SequenceIndex].ExecutionSetSlot, sizeof(uint32));
-
 			FVulkanBindingPushData PushData;
 			const bool bHasPushData = PendingComputeState->GetBindingPushData(*this, PushData);
-			WriteStageBlock(Sequence + FVulkanGeneratedCommandsManager::ComputeStageBlockOffset, bHasPushData ? &PushData : nullptr);
-
-			ArgCopies[SequenceIndex] = {
-				.srcOffset = ArgBuffer->GetOffset() + ShaderBundle->ArgOffset + Dispatch.RecordIndex * ShaderBundle->ArgStride,
-				.dstOffset = StreamAllocation.Offset + SequenceIndex * SequenceStride + FVulkanGeneratedCommandsManager::ComputeDispatchOffset,
-				.size = FVulkanGeneratedCommandsManager::ComputeSequenceStride - FVulkanGeneratedCommandsManager::ComputeDispatchOffset
-			};
+			WriteStageBlock(StreamData + SequenceIndex * SequenceStride + FVulkanGeneratedCommandsManager::ComputeStageBlockOffset, bHasPushData ? &PushData : nullptr);
 		}
 
 		const VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
@@ -248,7 +494,9 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 	struct FNativeRecord
 	{
 		const FRHIShaderBundleGraphicsDispatch* Dispatch;
+		FVulkanGraphicsPipelineState* Pipeline;
 		uint32 ExecutionSetSlots[2];
+		bool bHasUniformBlocks;
 	};
 
 	// Each bucket executes with the dynamic state of its first record's pipeline
@@ -276,15 +524,16 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 		FVulkanShader* PixelShader = Pipeline ? Pipeline->GetStageShader(ShaderStage::Pixel) : nullptr;
 
 		// Execution sets only switch the bundle mode's two stages
-		bool bNative = Pipeline && Pipeline->UsesBindless() &&
+		bool bNative = Pipeline && Pipeline->UsesHeapBindings() &&
 			MeshOrVertexShader && MeshOrVertexShaderRHI && MeshOrVertexShaderRHI->HasShaderBundleUsage() &&
 			PixelShader && PixelShaderRHI && PixelShaderRHI->HasShaderBundleUsage() &&
 			!Pipeline->GetStageShader(ShaderStage::Geometry) && !Pipeline->GetStageShader(ShaderStage::Task);
 
-		FNativeRecord Record = { .Dispatch = &Dispatch, .ExecutionSetSlots = {} };
+		FNativeRecord Record = { .Dispatch = &Dispatch, .Pipeline = Pipeline, .ExecutionSetSlots = {}, .bHasUniformBlocks = false };
 		FVulkanGeneratedCommandsManager::FExecutionSetKey ExecutionSetKey = { .Stages = Stages, .FragmentInterface = 0 };
 		if (bNative)
 		{
+			Record.bHasUniformBlocks = HasUniformBlocks(*MeshOrVertexShaderRHI) || HasUniformBlocks(*PixelShaderRHI);
 			ExecutionSetKey.FragmentInterface = PixelShader->GetCodeHeader().InOutMask;
 
 			// Slots follow ascending stage bits: vertex, then fragment, then mesh
@@ -320,6 +569,25 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 	constexpr uint32 SequenceStride = FVulkanGeneratedCommandsManager::GraphicsSequenceStride;
 	int32 NumExecutedSequences = 0;
 
+	FRecordGlobalsAllocator GlobalsAllocator(Device, *this);
+	const FRecordBuildContext BuildContext = {
+		.StaticUniformBuffers = StaticUniformBuffers,
+		.SharedBindlessParameters = SharedBindlessParameters,
+#if ENABLE_RHI_VALIDATION
+		.Tracker = Tracker
+#endif
+	};
+#if ENABLE_RHI_VALIDATION
+	// The validation tracker isn't shared between threads
+	const bool bBuildInParallel = (Tracker == nullptr);
+#else
+	const bool bBuildInParallel = true;
+#endif
+
+	// The VS/MS stage block is followed by the PS stage block, like in the push data
+	constexpr int32 NumBlockStages = 2;
+	const ShaderStage::EStage BlockStages[NumBlockStages] = { MeshOrVertexStage, ShaderStage::Pixel };
+
 	// Same viewport as emulation
 	RHISetViewport(BundleState.ViewRect.Min.X, BundleState.ViewRect.Min.Y, BundleState.DepthMin, FMath::Min(BundleState.ViewRect.Max.X, 32767), FMath::Min(BundleState.ViewRect.Max.Y, 32767), BundleState.DepthMax);
 
@@ -336,13 +604,74 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 			VkDescriptorAddressInfoEXT StreamAddressInfo;
 			uint8* StreamData = Device.GetTempBlockAllocator().Alloc(NumSequences * SequenceStride, sizeof(uint32), *this, StreamAllocation, &StreamAddressInfo);
 
-			// Same as compute bundles, the pipelines are made current for their bindings without being bound
+			// Packed globals of both stages of each record
+			TArray<FRecordGlobals> RecordGlobals;
+			RecordGlobals.SetNum(NumSequences * NumBlockStages);
+			bool bAnyUniformBlocks = false;
 			for (int32 SequenceIndex = 0; SequenceIndex < NumSequences; ++SequenceIndex)
 			{
+				if (Records[SequenceIndex].bHasUniformBlocks)
+				{
+					bAnyUniformBlocks = true;
+					continue;
+				}
+
+				for (int32 BlockIndex = 0; BlockIndex < NumBlockStages; ++BlockIndex)
+				{
+					const uint32 GlobalsSize = Records[SequenceIndex].Pipeline->GetStageShader(BlockStages[BlockIndex])->GetCodeHeader().PackedGlobalsSize;
+					if (GlobalsSize > 0)
+					{
+						RecordGlobals[SequenceIndex * NumBlockStages + BlockIndex] = GlobalsAllocator.Alloc(GlobalsSize);
+					}
+				}
+			}
+
+			BuildRecords(TEXT("VulkanGraphicsShaderBundle"), NumSequences, bBuildInParallel,
+				[&Records, &RecordGlobals, &BuildContext, &BlockStages, &GetMeshOrVertexShader, StreamData, ShaderBundle, ArgBufferAddress](FRecordWorker& Worker, int32 SequenceIndex)
+				{
+					const FNativeRecord& Record = Records[SequenceIndex];
+					const FRHIShaderBundleGraphicsDispatch& Dispatch = *Record.Dispatch;
+
+					uint8* Sequence = StreamData + SequenceIndex * SequenceStride;
+					FMemory::Memcpy(Sequence, Record.ExecutionSetSlots, sizeof(FNativeRecord::ExecutionSetSlots));
+
+					if (!Record.bHasUniformBlocks)
+					{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+						const FRHIShader* BlockShaders[NumBlockStages] = { GetMeshOrVertexShader(Dispatch), Dispatch.PipelineInitializer.BoundShaderState.GetPixelShader() };
+						const FRHIBatchedShaderParameters* BlockParameters[NumBlockStages] = { Dispatch.Parameters_MSVS.GetPtrOrNull(), Dispatch.Parameters_PS.GetPtrOrNull() };
+						for (int32 BlockIndex = 0; BlockIndex < NumBlockStages; ++BlockIndex)
+						{
+							BuildRecordStageBlock(Sequence + FVulkanGeneratedCommandsManager::GraphicsStageBlocksOffset + BlockIndex * FVulkanGeneratedCommandsManager::StageBlockSize,
+								Worker.StageBindings[BlockIndex], BuildContext, *Record.Pipeline->GetStageShader(BlockStages[BlockIndex]), *BlockShaders[BlockIndex],
+								BlockParameters[BlockIndex], RecordGlobals[SequenceIndex * NumBlockStages + BlockIndex]);
+						}
+#else
+						checkNoEntry();
+#endif
+					}
+
+					// Draws straight from the record argument buffer, copies aren't allowed inside a render pass
+					const VkDrawIndirectCountIndirectCommandEXT DrawCount = {
+						.bufferAddress = ArgBufferAddress + ShaderBundle->ArgOffset + Dispatch.RecordIndex * ShaderBundle->ArgStride,
+						.stride = ShaderBundle->ArgStride,
+						.commandCount = 1
+					};
+					FMemory::Memcpy(Sequence + FVulkanGeneratedCommandsManager::GraphicsDrawOffset, &DrawCount, sizeof(DrawCount));
+				});
+
+			// The rest resolve their bindings through the regular binding path, which makes the pipelines current without binding them
+			for (int32 SequenceIndex = 0; bAnyUniformBlocks && (SequenceIndex < NumSequences); ++SequenceIndex)
+			{
+				if (!Records[SequenceIndex].bHasUniformBlocks)
+				{
+					continue;
+				}
+
 				const FRHIShaderBundleGraphicsDispatch& Dispatch = *Records[SequenceIndex].Dispatch;
 				FRHIGraphicsShader* MeshOrVertexShaderRHI = GetMeshOrVertexShader(Dispatch);
 				FRHIPixelShader* PixelShaderRHI = Dispatch.PipelineInitializer.BoundShaderState.GetPixelShader();
-				FVulkanGraphicsPipelineState* Pipeline = ResourceCast(Dispatch.RHIPipeline)->GetPipelineState();
+				FVulkanGraphicsPipelineState* Pipeline = Records[SequenceIndex].Pipeline;
 
 				PendingGfxState->SetGfxPipeline(Pipeline, false);
 				ApplyGraphicsStaticUniformBuffers(Pipeline);
@@ -362,24 +691,12 @@ void FVulkanCommandListContext::DispatchGraphicsShaderBundleNative(
 				CommitGraphicsResourceTables();
 
 				uint8* Sequence = StreamData + SequenceIndex * SequenceStride;
-				FMemory::Memcpy(Sequence, Records[SequenceIndex].ExecutionSetSlots, sizeof(FNativeRecord::ExecutionSetSlots));
-
-				// The VS/MS stage block is followed by the PS stage block, like in the push data
-				const ShaderStage::EStage BlockStages[2] = { MeshOrVertexStage, ShaderStage::Pixel };
-				for (int32 BlockIndex = 0; BlockIndex < UE_ARRAY_COUNT(BlockStages); ++BlockIndex)
+				for (int32 BlockIndex = 0; BlockIndex < NumBlockStages; ++BlockIndex)
 				{
 					FVulkanBindingPushData PushData;
 					const bool bHasPushData = PendingGfxState->GetBindingPushData(*this, BlockStages[BlockIndex], PushData);
 					WriteStageBlock(Sequence + FVulkanGeneratedCommandsManager::GraphicsStageBlocksOffset + BlockIndex * FVulkanGeneratedCommandsManager::StageBlockSize, bHasPushData ? &PushData : nullptr);
 				}
-
-				// Draws straight from the record argument buffer, copies aren't allowed inside a render pass
-				const VkDrawIndirectCountIndirectCommandEXT DrawCount = {
-					.bufferAddress = ArgBufferAddress + ShaderBundle->ArgOffset + Dispatch.RecordIndex * ShaderBundle->ArgStride,
-					.stride = ShaderBundle->ArgStride,
-					.commandCount = 1
-				};
-				FMemory::Memcpy(Sequence + FVulkanGeneratedCommandsManager::GraphicsDrawOffset, &DrawCount, sizeof(DrawCount));
 			}
 
 			// The representative pipeline sets the dynamic state, the execution set's initial shaders replace its shaders

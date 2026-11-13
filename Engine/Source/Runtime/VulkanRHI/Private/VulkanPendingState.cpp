@@ -363,10 +363,41 @@ void FVulkanPendingComputeState::TrimPipelineStates()
 	}
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+// Address of a copy of the stage's packed globals for the next draw or dispatch, MAX_uint64 when the shader has none
+static uint64 UploadPackedGlobals(FVulkanCommandListContext& Context, TConstArrayView<uint8> PackedGlobals)
+{
+	if (PackedGlobals.IsEmpty())
+	{
+		return MAX_uint64;
+	}
+
+	VkDescriptorAddressInfoEXT AddressInfo;
+	VulkanRHI::FVulkanAllocation TempAllocation;
+	uint8* MappedPointer = Context.Device.GetTempBlockAllocator().Alloc(PackedGlobals.Num(), Context.Device.GetLimits().minUniformBufferOffsetAlignment, Context, TempAllocation, &AddressInfo);
+	FMemory::Memcpy(MappedPointer, PackedGlobals.GetData(), PackedGlobals.Num());
+
+	return AddressInfo.address;
+}
+#endif
+
 void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDispatchCallPrepareTime);
+#endif
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (CurrentPipeline->UsesHeapBindings())
+	{
+		FVulkanBindingPushData PushData;
+		if (GetBindingPushData(Context, PushData))
+		{
+			Context.GetCommandBuffer().SetBindingPushConstants(SF_Compute, PushData.GlobalsAddressOrFirstBinding, PushData.Bindings);
+		}
+		CurrentPipeline->Bind(Context.GetCommandBuffer());
+		return;
+	}
 #endif
 
 	check(CurrentState);
@@ -397,10 +428,16 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 
 bool FVulkanPendingComputeState::GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData)
 {
-	check(CurrentState && CurrentPipeline->UsesBindless());
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	check(UsesHeapBindings());
 
-	ApplyUniformBlockOffsets(Context);
-	return CurrentState->GetBindingPushData(Context, OutPushData);
+	HeapBindings.ResolveUniformBlocks(Context.PendingUniformBlockOffsets, Context);
+	const uint64 GlobalsAddress = UploadPackedGlobals(Context, HeapBindings.GetPackedGlobals());
+	return HeapBindings.GetBindingPushData(GlobalsAddress, OutPushData);
+#else
+	checkNoEntry();
+	return false;
+#endif
 }
 
 void FVulkanPendingComputeState::ApplyUniformBlockOffsets(FVulkanCommandListContext& Context)
@@ -463,6 +500,24 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 	ApplyUniformBlockOffsets(Context);
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (CurrentPipeline->UsesHeapBindings())
+	{
+		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
+		UpdateDynamicStates(Context.GetCommandBuffer());
+
+		for (int32 StageIndex = 0; StageIndex < ShaderStage::NumGraphicsStages; ++StageIndex)
+		{
+			const ShaderStage::EStage Stage = (ShaderStage::EStage)StageIndex;
+			FVulkanBindingPushData PushData;
+			if (GetBindingPushData(Context, Stage, PushData))
+			{
+				Context.GetCommandBuffer().SetBindingPushConstants(ShaderStage::GetFrequencyForGfxStage(Stage), PushData.GlobalsAddressOrFirstBinding, PushData.Bindings);
+			}
+		}
+	}
+	else
+#endif
 	if (CurrentPipeline->UsesBindless())
 	{
 		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
@@ -569,14 +624,34 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 bool FVulkanPendingGfxState::GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData)
 {
-	check(CurrentState && CurrentPipeline->UsesBindless());
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	check(UsesHeapBindings());
 
-	ApplyUniformBlockOffsets(Context);
-	return CurrentState->GetBindingPushData(Context, Stage, OutPushData);
+	FVulkanHeapStageBindings& Bindings = HeapBindings[Stage];
+	if (!Bindings.GetShader())
+	{
+		return false;
+	}
+
+	Bindings.ResolveUniformBlocks(Context.PendingUniformBlockOffsets, Context);
+	const uint64 GlobalsAddress = UploadPackedGlobals(Context, Bindings.GetPackedGlobals());
+	return Bindings.GetBindingPushData(GlobalsAddress, OutPushData);
+#else
+	checkNoEntry();
+	return false;
+#endif
 }
 
 void FVulkanPendingGfxState::ApplyUniformBlockOffsets(FVulkanCommandListContext& Context)
 {
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	// Heap pipelines read the offsets when their push data is built
+	if (CurrentPipeline->UsesHeapBindings())
+	{
+		return;
+	}
+#endif
+
 	const uint8 UniformBlockConsumer = (uint8)FVulkanCommandListContext::EUniformBlockConsumer::Draw;
 	if (Context.bUniformBlockOffsetsDirty[UniformBlockConsumer])
 	{
@@ -1331,6 +1406,26 @@ void FVulkanDescriptorSetCache::FCachedPool::CalcPoolSizesRatio(float PoolSizesR
 
 bool FVulkanPendingGfxState::SetGfxPipeline(FVulkanGraphicsPipelineState* InGraphicsPipelineState, bool bForceReset)
 {
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (InGraphicsPipelineState->UsesHeapBindings())
+	{
+		if (InGraphicsPipelineState == CurrentPipeline)
+		{
+			return bForceReset;
+		}
+
+		CurrentPipeline = InGraphicsPipelineState;
+		CurrentState = nullptr;
+		PrimitiveType = InGraphicsPipelineState->PrimitiveType;
+
+		for (int32 StageIndex = 0; StageIndex < ShaderStage::NumGraphicsStages; ++StageIndex)
+		{
+			HeapBindings[StageIndex].SetShader(InGraphicsPipelineState->GetStageShader(StageIndex));
+		}
+		return true;
+	}
+#endif
+
 	bool bChanged = bForceReset;
 
 	if (InGraphicsPipelineState != CurrentPipeline)

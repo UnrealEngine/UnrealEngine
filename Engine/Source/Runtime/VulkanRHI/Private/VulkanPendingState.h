@@ -15,6 +15,7 @@
 #include "VulkanDynamicRHI.h"
 #include "VulkanPipeline.h"
 #include "VulkanPipelineState.h"
+#include "VulkanHeapBindings.h"
 
 // All the current compute pipeline states in use
 class FVulkanPendingComputeState
@@ -38,6 +39,16 @@ public:
 		if (InComputePipelineState != CurrentPipeline)
 		{
 			CurrentPipeline = InComputePipelineState;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+			if (InComputePipelineState->UsesHeapBindings())
+			{
+				CurrentState = nullptr;
+				HeapBindings.SetShader(InComputePipelineState->GetComputeShader());
+				return;
+			}
+#endif
+
 			FVulkanComputePipelineDescriptorState** Found = PipelineStates.Find(InComputePipelineState);
 			if (Found)
 			{
@@ -78,16 +89,41 @@ public:
 
 	FVulkanComputePipelineDescriptorState& GetCurrentState()
 	{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		checkf(CurrentState, TEXT("Pipelines that use heap bindings have no descriptor state."));
+#endif
 		return *CurrentState;
 	}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	bool UsesHeapBindings() const
+	{
+		return CurrentPipeline && CurrentPipeline->UsesHeapBindings();
+	}
+
+	FVulkanHeapStageBindings& GetHeapBindings()
+	{
+		return HeapBindings;
+	}
+
+	void InvalidateHeapBindings()
+	{
+		HeapBindings.Invalidate();
+	}
+#endif
 
 protected:
 	void ApplyUniformBlockOffsets(FVulkanCommandListContext& Context);
 
-	FVulkanComputePipelineState* CurrentPipeline = nullptr;
+	// A reference, pipelines that use heap bindings have no descriptor state to keep them alive
+	TRefCountPtr<FVulkanComputePipelineState> CurrentPipeline;
 	FVulkanComputePipelineDescriptorState* CurrentState = nullptr;
 
 	TMap<FVulkanComputePipelineState*, FVulkanComputePipelineDescriptorState*> PipelineStates;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	FVulkanHeapStageBindings HeapBindings;
+#endif
 
 	FVulkanDevice& Device;
 
@@ -233,11 +269,34 @@ public:
 
 	FVulkanGraphicsPipelineDescriptorState& GetCurrentState()
 	{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		checkf(CurrentState, TEXT("Pipelines that use heap bindings have no descriptor state."));
+#endif
 		return *CurrentState;
 	}
 
 	// Resolves the stage's uniform buffer bindings like PrepareForDraw, but returns their push data instead of recording it
 	bool GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData);
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	bool UsesHeapBindings() const
+	{
+		return CurrentPipeline && CurrentPipeline->UsesHeapBindings();
+	}
+
+	FVulkanHeapStageBindings& GetHeapBindings(ShaderStage::EStage Stage)
+	{
+		return HeapBindings[Stage];
+	}
+
+	void InvalidateHeapBindings()
+	{
+		for (FVulkanHeapStageBindings& StageBindings : HeapBindings)
+		{
+			StageBindings.Invalidate();
+		}
+	}
+#endif
 
 protected:
 	void ApplyUniformBlockOffsets(FVulkanCommandListContext& Context);
@@ -251,10 +310,15 @@ protected:
 
 	bool bNeedToClear;
 
-	FVulkanGraphicsPipelineState* CurrentPipeline;
+	// A reference, pipelines that use heap bindings have no descriptor state to keep them alive
+	TRefCountPtr<FVulkanGraphicsPipelineState> CurrentPipeline;
 	FVulkanGraphicsPipelineDescriptorState* CurrentState;
 
 	TMap<FVulkanGraphicsPipelineState*, FVulkanGraphicsPipelineDescriptorState*> PipelineStates;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	TStaticArray<FVulkanHeapStageBindings, ShaderStage::NumGraphicsStages> HeapBindings;
+#endif
 
 	struct FVertexStream
 	{

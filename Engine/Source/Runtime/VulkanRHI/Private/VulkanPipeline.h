@@ -9,6 +9,7 @@
 #include "VulkanResources.h"
 #include "VulkanShaderResources.h"
 #include "VulkanDescriptorSets.h"
+#include "VulkanBindlessDescriptorManager.h"
 #include "ShaderPipelineCache.h"
 #include "Templates/RefCounting.h"
 
@@ -669,6 +670,19 @@ public:
 	{
 		return bUsesBindless;
 	}
+
+	// Bindless pipeline on a device whose bindless uses descriptor heaps, its bindings go through FVulkanHeapStageBindings
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	bool UsesHeapBindings() const
+	{
+		return bUsesBindless && Device.GetBindlessDescriptorManager()->UseDescriptorHeaps();
+	}
+#else
+	constexpr bool UsesHeapBindings() const
+	{
+		return false;
+	}
+#endif
 
 	FVulkanDevice& GetDevice() const
 	{

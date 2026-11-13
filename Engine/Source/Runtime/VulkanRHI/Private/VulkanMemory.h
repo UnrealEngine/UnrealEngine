@@ -1014,6 +1014,12 @@ namespace VulkanRHI
 
 		void UpdateBlocks();
 
+		// Allocations must be smaller than a block
+		uint32 GetBlockSize() const
+		{
+			return BlockSize;
+		}
+
 	protected:
 		FTempMemoryBlock* AllocBlock();
 		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanContextCommon* Context);

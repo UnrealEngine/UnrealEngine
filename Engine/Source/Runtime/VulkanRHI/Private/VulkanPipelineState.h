@@ -110,7 +110,7 @@ public:
 		if (bUseBindless)
 		{
 			check(!bDynamic);
-			MarkDirty(DSWriter[DescriptorSet].WriteBindlessUniformBuffer(Device, BindingIndex, UniformBuffer));
+			MarkDirty(DSWriter[DescriptorSet].WriteUniformBuffer(BindingIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), Range));
 		}
 		else if (bDynamic)
 		{
@@ -301,9 +301,6 @@ public:
 
 	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
 
-	// Descriptor heaps only, false when the shader has no uniform buffers
-	bool GetBindingPushData(FVulkanCommandListContext& Context, FVulkanBindingPushData& OutPushData);
-
 	void BindDescriptorSets(FVulkanCommandBuffer& CmdBuffer)
 	{
 		Bind(CmdBuffer, ComputePipelineState->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
@@ -355,9 +352,6 @@ public:
 	}
 
 	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
-
-	// Descriptor heaps only, false when the stage has no shader or the shader has no uniform buffers
-	bool GetBindingPushData(FVulkanCommandListContext& Context, ShaderStage::EStage Stage, FVulkanBindingPushData& OutPushData);
 
 	inline void BindDescriptorSets(FVulkanCommandBuffer& CmdBuffer)
 	{

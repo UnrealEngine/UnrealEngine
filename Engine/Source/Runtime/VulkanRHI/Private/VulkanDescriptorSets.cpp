@@ -540,36 +540,3 @@ void FVulkanDescriptorSetWriter::SetExcludedResources(const TArrayView<uint32> E
 	}
 #endif
 }
-
-bool FVulkanDescriptorSetWriter::WriteBindlessUniformBuffer(FVulkanDevice& Device, uint32 DescriptorIndex, const FVulkanUniformBuffer* UniformBuffer)
-{
-	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
-	{
-		BindlessUBIndices[DescriptorIndex] = UniformBuffer->GetBindlessHandle().GetIndex();
-		BindlessUniformBlockBindings[DescriptorIndex] = {};
-		return true;
-	}
-	else
-	{
-		const VulkanRHI::FVulkanAllocation& Allocation = UniformBuffer->GetAllocation();
-		return WriteUniformBuffer(DescriptorIndex, Allocation.GetBufferHandle(), Allocation.HandleId, UniformBuffer->GetOffset(), UniformBuffer->GetSize());
-	}
-}
-
-bool FVulkanDescriptorSetWriter::WriteBindlessUniformBlock(uint32 DescriptorIndex, VkDeviceAddress Address, uint32 Size)
-{
-	BindlessUniformBlockBindings[DescriptorIndex] = { Address, Size };
-	return true;
-}
-
-void FVulkanDescriptorSetWriter::UpdateBindlessUniformBlockDescriptors(FVulkanCommandListContext& Context)
-{
-	for (int32 DescriptorIndex = 0; DescriptorIndex < BindlessUniformBlockBindings.Num(); ++DescriptorIndex)
-	{
-		const FBindlessUniformBlockBinding& Binding = BindlessUniformBlockBindings[DescriptorIndex];
-		if (Binding.Address != 0)
-		{
-			BindlessUBIndices[DescriptorIndex] = Context.AllocateTransientUniformBlockDescriptor(Binding.Address, Binding.Size).GetIndex();
-		}
-	}
-}

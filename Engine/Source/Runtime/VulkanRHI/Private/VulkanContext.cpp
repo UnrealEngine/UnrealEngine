@@ -700,6 +700,18 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 		DirtyUniformBuffers[Frequency] = MAX_uint16;
 	}
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (PendingGfxState)
+	{
+		PendingGfxState->InvalidateHeapBindings();
+	}
+
+	if (PendingComputeState)
+	{
+		PendingComputeState->InvalidateHeapBindings();
+	}
+#endif
+
 	FVulkanContextCommon::Finalize(OutPayloads);
 
 	// When the immediate context is finalized but never destroyed, so trim its pipeline states to keep them from accumulating

@@ -156,6 +156,23 @@ static void ValidateUniformBlockView(const FVulkanDevice& Device, const FRHIShad
 	UE::RHI::Private::ValidateUniformBlockBind(SRV, ViewOffset, DynamicOffset, Device.GetLimits().minUniformBufferOffsetAlignment);
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+// Bindings of the frequency's stage when the current pipeline of that frequency uses descriptor heaps, null otherwise
+static FVulkanHeapStageBindings* GetCurrentHeapBindings(FVulkanCommandListContext& Context, EShaderFrequency Frequency)
+{
+	if (Frequency == SF_Compute)
+	{
+		FVulkanPendingComputeState* PendingComputeState = Context.GetPendingComputeState();
+		return PendingComputeState->UsesHeapBindings() ? &PendingComputeState->GetHeapBindings() : nullptr;
+	}
+	else
+	{
+		FVulkanPendingGfxState* PendingGfxState = Context.GetPendingGfxState();
+		return PendingGfxState->UsesHeapBindings() ? &PendingGfxState->GetHeapBindings(ShaderStage::GetStageForFrequency(Frequency)) : nullptr;
+	}
+}
+#endif
+
 struct FVulkanResourceBinder
 {
 	FVulkanCommandListContext& Context;
@@ -274,6 +291,18 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 
 	static constexpr EShaderFrequency Frequency = static_cast<EShaderFrequency>(ShaderType::StaticFrequency);
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (FVulkanHeapStageBindings* HeapBindings = GetCurrentHeapBindings(*this, Frequency))
+	{
+		HeapBindings->SetResourcesFromTables(*Shader, true
+#if ENABLE_RHI_VALIDATION
+			, Tracker
+#endif
+		);
+		return;
+	}
+#endif
+
 	if (Frequency == SF_Compute)
 	{
 		FVulkanResourceBinder Binder(*this, PendingComputeState, SF_Compute, Shader);
@@ -314,6 +343,10 @@ static void BindUniformBuffer(
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanSetUniformBufferTime);
+#endif
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	checkSlow(!GetCurrentHeapBindings(Context, Frequency));
 #endif
 
 	const FVulkanShaderHeader& CodeHeader = Shader->GetCodeHeader();
@@ -550,27 +583,46 @@ void FVulkanCommandListContext::RHISetShaderParameters(FRHIGraphicsShader* Shade
 	FVulkanShader* Shader = nullptr;
 	const ShaderStage::EStage Stage = GetAndVerifyShaderStageAndVulkanShader(ShaderRHI, PendingGfxState, Shader);
 
-	FVulkanResourceBinder Binder(*this, PendingGfxState, Shader->Frequency, Shader);
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (PendingGfxState->UsesHeapBindings())
+	{
+		PendingGfxState->GetHeapBindings(Stage).SetShaderParameters(InParametersData, InParameters, InResourceParameters, InBindlessParameters);
+	}
+	else
+#endif
+	{
+		FVulkanResourceBinder Binder(*this, PendingGfxState, Shader->Frequency, Shader);
 
-	SetShaderParametersOnBinder(
-		Binder
-		, InParametersData
-		, InParameters
-		, InResourceParameters
-		, InBindlessParameters);
+		SetShaderParametersOnBinder(
+			Binder
+			, InParametersData
+			, InParameters
+			, InResourceParameters
+			, InBindlessParameters);
+	}
 }
 
 void FVulkanCommandListContext::RHISetShaderParameters(FRHIComputeShader* ShaderRHI, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)
 {
 	check(PendingComputeState->GetCurrentShader() == ResourceCast(ShaderRHI));
-	FVulkanResourceBinder Binder(*this, PendingComputeState, SF_Compute, ResourceCast(ShaderRHI));
 
-	SetShaderParametersOnBinder(
-		Binder
-		, InParametersData
-		, InParameters
-		, InResourceParameters
-		, InBindlessParameters);
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (PendingComputeState->UsesHeapBindings())
+	{
+		PendingComputeState->GetHeapBindings().SetShaderParameters(InParametersData, InParameters, InResourceParameters, InBindlessParameters);
+	}
+	else
+#endif
+	{
+		FVulkanResourceBinder Binder(*this, PendingComputeState, SF_Compute, ResourceCast(ShaderRHI));
+
+		SetShaderParametersOnBinder(
+			Binder
+			, InParametersData
+			, InParameters
+			, InResourceParameters
+			, InBindlessParameters);
+	}
 }
 
 void FVulkanCommandListContext::RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers)
@@ -662,7 +714,20 @@ void FVulkanCommandListContext::ApplyGraphicsStaticUniformBuffers(FVulkanGraphic
 		const EShaderFrequency Frequency = ShaderStage::GetFrequencyForGfxStage(Stage);
 		const FVulkanShader* Shader = Pipeline->GetVulkanShader(Frequency);
 		const FRHIShader* ShaderRHI = RHIShaderFromVulkanShader(Shader, Frequency);
-		ApplyStaticUniformBuffersOnContext(*this, PendingGfxState->GetCurrentState(), ShaderRHI, Shader, Frequency, Stage);
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		if (Pipeline->UsesHeapBindings())
+		{
+			if (Shader)
+			{
+				PendingGfxState->GetHeapBindings(Stage).ApplyStaticUniformBuffers(*ShaderRHI, GetStaticUniformBuffers());
+			}
+		}
+		else
+#endif
+		{
+			ApplyStaticUniformBuffersOnContext(*this, PendingGfxState->GetCurrentState(), ShaderRHI, Shader, Frequency, Stage);
+		}
 	};
 
 	ApplyStaticUniformBuffers(ShaderStage::Vertex);
@@ -686,14 +751,23 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 
 	ComputePipeline->FrameCounter.Set(GFrameNumberRenderThread);
 
-	ApplyStaticUniformBuffersOnContext(
-		*this,
-		PendingComputeState->GetCurrentState(),
-		ComputePipelineState->GetComputeShader(),
-		ComputePipeline->GetComputeShader(),
-		SF_Compute,
-		ShaderStage::Compute
-	);
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (ComputePipeline->UsesHeapBindings())
+	{
+		PendingComputeState->GetHeapBindings().ApplyStaticUniformBuffers(*ComputePipelineState->GetComputeShader(), GetStaticUniformBuffers());
+	}
+	else
+#endif
+	{
+		ApplyStaticUniformBuffersOnContext(
+			*this,
+			PendingComputeState->GetCurrentState(),
+			ComputePipelineState->GetComputeShader(),
+			ComputePipeline->GetComputeShader(),
+			SF_Compute,
+			ShaderStage::Compute
+		);
+	}
 }
 
 int32 FVulkanCommandListContext::FindOrAddPendingUniformBlockOffset(FRHIShaderResourceView* InSRV)
