@@ -1968,29 +1968,60 @@ bool FMacPlatformMisc::IsRunningOnRecommendedMinSpecHardware()
 }
 #endif // WITH_EDITOR
 
-CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height)
+CGDisplayModeRef FMacPlatformMiscEx::GetSupportedDisplayMode(CGDirectDisplayID DisplayID, uint32 Width, uint32 Height, bool bMatchPixelSize)
 {
-	CGDisplayModeRef BestMatchingMode = nullptr;
-	uint32 BestWidth = 0;
-	uint32 BestHeight = 0;
+	SCOPED_AUTORELEASE_POOL;
 
-	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, nullptr);
+	CGDisplayModeRef BestMatchingMode = nullptr;
+	int64 BestDistance = 0;
+	double BestRefreshRateDelta = 0.0;
+	bool bBestIsRetina = false;
+
+	// Keep the refresh rate the display already uses; modes of the same size can range from 24 Hz to 240 Hz.
+	double CurrentRefreshRate = 0.0;
+	if (CGDisplayModeRef CurrentMode = CGDisplayCopyDisplayMode(DisplayID))
+	{
+		CurrentRefreshRate = CGDisplayModeGetRefreshRate(CurrentMode);
+		CGDisplayModeRelease(CurrentMode);
+	}
+
+	// Include Retina modes and their low-resolution duplicates.
+	NSDictionary* Options = bMatchPixelSize ? @{ (id)kCGDisplayShowDuplicateLowResolutionModes: @YES } : nil;
+	CFArrayRef AllModes = CGDisplayCopyAllDisplayModes(DisplayID, (CFDictionaryRef)Options);
 	if (AllModes)
 	{
 		const int32 NumModes = CFArrayGetCount(AllModes);
 		for (int32 Index = 0; Index < NumModes; Index++)
 		{
 			CGDisplayModeRef Mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(AllModes, Index);
-			const int32 ModeWidth = (int32)CGDisplayModeGetWidth(Mode);
-			const int32 ModeHeight = (int32)CGDisplayModeGetHeight(Mode);
+			const int32 ModeWidth = (int32)(bMatchPixelSize ? CGDisplayModeGetPixelWidth(Mode) : CGDisplayModeGetWidth(Mode));
+			const int32 ModeHeight = (int32)(bMatchPixelSize ? CGDisplayModeGetPixelHeight(Mode) : CGDisplayModeGetHeight(Mode));
 
-			const bool bIsEqualOrBetterWidth = FMath::Abs((int32)ModeWidth - (int32)Width) <= FMath::Abs((int32)BestWidth - (int32)Width);
-			const bool bIsEqualOrBetterHeight = FMath::Abs((int32)ModeHeight - (int32)Height) <= FMath::Abs((int32)BestHeight - (int32)Height);
-			if (!BestMatchingMode || (bIsEqualOrBetterWidth && bIsEqualOrBetterHeight))
+			// Same measure as FSceneViewport's closest supported resolution, so a size the display lacks maps to the size Slate expects.
+			const int64 Distance = FMath::Abs((int64)ModeWidth - (int64)Width) + FMath::Abs((int64)ModeHeight - (int64)Height);
+			const double RefreshRateDelta = FMath::Abs(CGDisplayModeGetRefreshRate(Mode) - CurrentRefreshRate);
+			const bool bIsRetina = CGDisplayModeGetPixelWidth(Mode) > CGDisplayModeGetWidth(Mode);
+
+			bool bIsBetter = !BestMatchingMode || Distance < BestDistance;
+			if (!bIsBetter && Distance == BestDistance)
 			{
-				BestWidth = ModeWidth;
-				BestHeight = ModeHeight;
+				if (bMatchPixelSize && bIsRetina != bBestIsRetina)
+				{
+					// Between modes with the same pixel size, keep the Retina one so the UI scale matches the desktop.
+					bIsBetter = bIsRetina;
+				}
+				else
+				{
+					bIsBetter = RefreshRateDelta < BestRefreshRateDelta;
+				}
+			}
+
+			if (bIsBetter)
+			{
 				BestMatchingMode = Mode;
+				BestDistance = Distance;
+				BestRefreshRateDelta = RefreshRateDelta;
+				bBestIsRetina = bIsRetina;
 			}
 		}
 		BestMatchingMode = CGDisplayModeRetain(BestMatchingMode);

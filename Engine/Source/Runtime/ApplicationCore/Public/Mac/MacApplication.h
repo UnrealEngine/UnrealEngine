@@ -219,6 +219,9 @@ public:
 	
 	void OnWindowWillResize(TSharedRef<FMacWindow> Window);
 
+	/** Whether a live resize reports the window's size once when the drag ends instead of on every step. Safe to call from any thread. */
+	static bool ShouldCoalesceLiveResize();
+
 	/** Queues a window for text layout invalidation when safe */
 	void InvalidateTextLayout(FCocoaWindow* Window);
 
@@ -253,6 +256,9 @@ public:
 	static void OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags, void* UserInfo);
 	
 	inline bool IsDisplayReconfiguring() const { return bDisplayReconfiguring; }
+
+	/** Resolution most recently requested through the system resolution setting, or zero before the first request. */
+	FIntPoint GetRequestedSystemResolution() const { return FIntPoint((int32)SystemResolutionX, (int32)SystemResolutionY); }
 
 public:
     virtual IInputInterface* GetInputInterface() override { return this; }

@@ -29,6 +29,11 @@ public:
 
 	virtual void ReshapeWindow( int32 X, int32 Y, int32 Width, int32 Height ) override;
 
+	virtual void AdjustCachedSize(FVector2D& Size) const override;
+
+	/** Returns the captured display's mode size in exclusive fullscreen; leaves the outputs untouched otherwise. */
+	bool GetExclusiveFullscreenSize(int32& OutWidth, int32& OutHeight) const;
+
 	virtual bool GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const override;
 
 	virtual void MoveWindowTo ( int32 X, int32 Y ) override;
