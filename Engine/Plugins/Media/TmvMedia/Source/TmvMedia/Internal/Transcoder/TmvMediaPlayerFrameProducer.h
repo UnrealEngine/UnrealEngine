@@ -114,6 +114,12 @@ protected:
 	void TryApplyMemoryAwareConcurrencyLimit(UTmvMediaTranscodeJob* InParentJob);
 
 	/**
+	 * MaxProcessingFrames, or the number of frames the job encodes from the playback range when that is fewer: the frames
+	 * the encoders share the hardware threads between.
+	 */
+	int32 GetFramesInFlight(const UTmvMediaTranscodeJob* InParentJob) const;
+
+	/**
 	 * When the player delivered a sample without pixels newer than the last rendered one (an image sequence's filled
 	 * gap), which the media texture does not render, captures the frame the media texture still shows, as the player
 	 * shows it. Without this, the producer would wait for that frame until it times out.
