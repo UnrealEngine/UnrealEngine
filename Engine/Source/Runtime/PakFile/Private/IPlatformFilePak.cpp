@@ -5710,9 +5710,8 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 	ExcludedNonPakExtensions.Add(TEXT("ubulk"));
 	ExcludedNonPakExtensions.Add(TEXT("uexp"));
 	ExcludedNonPakExtensions.Add(TEXT("uptnl"));
-	// UE 5.9: a web stage keeps the desktop renderer tier's shader libraries outside the paks and containers
-	// (WasmPlatform.Automation.cs), so a mobile-tier player never downloads them; the desktop tier opens them as loose files
-#if !PLATFORM_WASM
+	// A platform whose stage keeps shader libraries loose opens them from disk (HAL/Platform.h)
+#if !PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES
 	ExcludedNonPakExtensions.Add(TEXT("ushaderbytecode"));
 #endif
 	ExcludedNonPakExtensions.Add(TEXT("metalmap"));

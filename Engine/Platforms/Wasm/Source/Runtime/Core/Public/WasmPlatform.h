@@ -76,6 +76,10 @@ typedef FWasmPlatformTypes FPlatformTypes;
 // No libogg on Wasm, so SignalProcessing's Ogg-based file encoders are off; the Opus codec stays on for voice
 #define PLATFORM_SUPPORTS_VORBIS_CODEC					0
 #define PLATFORM_SUPPORTS_OPUS_ENCODE					0
+// A web stage keeps the desktop tier's shader libraries, and the mobile deferred tier's wherever its own container does not
+// hold them, outside the paks and containers (WasmPlatform.Automation.cs StageTierLoose, PostStagingFileCopy), so a player
+// of another tier never downloads them; those tiers open them as loose files (HAL/Platform.h)
+#define PLATFORM_STAGES_LOOSE_SHADER_LIBRARIES			1
 // Shader types build their root parameter metadata on first use instead of at startup registration (RenderCore Shader.h):
 // a cooked web game compiles no shaders at run time, so start-up skips walking every shader parameter struct
 #ifndef UE_SHADER_TYPE_DEFERRED_ROOT_PARAMETERS
