@@ -44,7 +44,7 @@
 		<Aggregate Name="TargetPlatforms_Wasm_$(HostPlatform)" Label="Target Platforms/Wasm $(HostPlatform)" Requires="Compile UnrealGame Wasm $(HostPlatform)"/>
 	</Macro>
 	
-	<!-- Wasm is part of all native platforms... -->
+	<!-- Wasm can be part of all native Platforms... -->
 	<Extend Name="Platform_Agent_Target_Win64_Licensee">
 		<Do If="$(WithWasm) And $(WithWasmWin64)">
 			<Expand Name="WasmClientCompile" HostPlatform="Win64" StripFilter="$(Win64StripFilter)"/>		
@@ -91,25 +91,25 @@
 	</Extend>
 
 	<Extend Name="Platform_Append_DDCPlatformsWin64">
-		<Do If="$(WithWasm)">
+		<Do If="$(WithWasm) And $(WithWasmWin64)">
 			<Property Name="DDCPlatformsWin64" Value="$(DDCPlatformsWin64)+Wasm"/>
 		</Do>
 	</Extend>
 
 	<Extend Name="Platform_Append_DDCPlatformsLinux">
-		<Do If="$(WithWasm)">
+		<Do If="$(WithWasm) And $(WithWasmLinux)">
 			<Property Name="DDCPlatformsLinux" Value="$(DDCPlatformsLinux)+Wasm"/>
 		</Do>
 	</Extend>
 
 	<Extend Name="Platform_Append_DDCPlatformsMac">
-		<Do If="$(WithWasm)">
+		<Do If="$(WithWasm) And $(WithWasmMac)">
 			<Property Name="DDCPlatformsMac" Value="$(DDCPlatformsMac)+Wasm"/>
 		</Do>
 	</Extend>
 
 	<Extend Name="Platform_TagDDCFiles">
-		<Do If="$(WithWasm)">
+		<Do If="$(WithWasm) And (('$(HostPlatform)' == 'Win64' And $(WithWasmWin64)) Or ($(WithWasmMac) And '$(HostPlatform)' == 'Mac') Or ('$(HostPlatform)' == 'Linux' And $(WithWasmLinux)))">
 			<!-- Copy utilities/tools -->
 			<Tag Files="Engine\Binaries\DotNET\Wasm\..." With="#ToCopy"/>
 		</Do>
@@ -120,7 +120,8 @@
 		<Property Name="WasmLibHost" Value=""/>
 		<Property Name="WasmLibHost" Value="Win64" If="$(WithWasm) And $(WithWasmWin64) And ('$(HostPlatform)' == 'Mac' Or '$(HostPlatform)' == 'Linux')"/>
 		<Property Name="WasmLibHost" Value="$(HostPlatform)" If="$(WithWasm) And (('$(HostPlatform)' == 'Win64' And $(WithWasmWin64)) Or ('$(HostPlatform)' == 'Mac' And $(WithWasmMac)) Or ('$(HostPlatform)' == 'Linux' And $(WithWasmLinux)))"/>
-		<Do If="'$(WasmLibHost)' != ''">
+		<!-- WithWasm alone bundles the platform files into every installed build; the game libraries and the Platforms entry need a WasmLibHost -->
+		<Do If="$(WithWasm)">
 			<Property Name="CopyWasmFilter">
 				<!-- Build Files -->
 				Engine/Build/Wasm/...
@@ -134,11 +135,13 @@
 				<!-- Python bytecode that em++ writes beside the platform's emscripten ports when a Wasm target links in this workspace -->
 				Engine/Platforms/Wasm/Build/.../__pycache__/...
 			</Property>
+			<Property Name="CopyInstalledFilter" Value="$(CopyInstalledFilter);$(CopyWasmFilter)"/>
+			<Property Name="CopyInstalledExceptions" Value="$(CopyInstalledExceptions);$(CopyWasmExceptions)"/>
+		</Do>
+		<Do If="'$(WasmLibHost)' != ''">
 			<Tag Files="#UnrealGame Wasm $(WasmLibHost)" Except="#UnrealGame Wasm $(WasmLibHost) Unstripped" With="#Installed $(HostPlatform)"/>
 			<Tag Files="#UnrealGame Wasm $(WasmLibHost) Stripped" With="#Saved Output"/>
 			<Property Name="Platforms" Value="$(Platforms)Wasm;"/>
-			<Property Name="CopyInstalledFilter" Value="$(CopyInstalledFilter);$(CopyWasmFilter)"/>
-			<Property Name="CopyInstalledExceptions" Value="$(CopyInstalledExceptions);$(CopyWasmExceptions)"/>
 		</Do>
 		<Do If="!$(WithWasm)">
 			<Property Name="CopyWasmCsToolsExceptions">
