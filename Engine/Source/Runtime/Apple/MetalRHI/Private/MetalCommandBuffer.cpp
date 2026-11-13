@@ -35,7 +35,8 @@ FMetalCommandBuffer::~FMetalCommandBuffer()
 	if (bIsMetal4 && CommandAllocator)
 	{
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		checkf(false,
+		// Without same-frame reuse an ended buffer keeps its allocator until now.
+		checkf(bCommandBufferEnded,
 			TEXT("MTL4 command buffer %p destroyed without endCommandBuffer(); allocator %p (frame %llu) "
 			     "would be recycled while still in use"),
 			this, CommandAllocator, AllocatorFrameSignal);

@@ -60,8 +60,8 @@ public:
 	FORCEINLINE bool IsMetal4() const { return bIsMetal4; }
 
 	/**
-	 * End the command buffer and hand its allocator back. Idempotent: encoder-owned buffers end at
-	 * record time, the rest at commit, and ending twice would touch an allocator already reissued.
+	 * End the command buffer. Idempotent: encoder-owned buffers end at record time, the rest at
+	 * commit, and ending twice would touch an allocator already reissued.
 	 */
 	FORCEINLINE void EndMetal4CommandBuffer()
 	{
@@ -75,8 +75,12 @@ public:
 		GetMTL4CmdBuffer()->endCommandBuffer();
 		bCommandBufferEnded = true;
 
-		// Ended, so any thread can record with it again this frame.
-		static_cast<FMetal4CommandQueue&>(Queue).ReleaseForSameFrameReuse(TakeAllocator());
+		// Otherwise the allocator stays with this buffer until it is destroyed after completion: starting
+		// another command buffer on it while this one is in flight strands a kernel-command chunk.
+		if (MetalCommandAllocatorSameFrameReuse())
+		{
+			static_cast<FMetal4CommandQueue&>(Queue).ReleaseForSameFrameReuse(TakeAllocator());
+		}
 	}
 
 #if WITH_RHI_BREADCRUMBS

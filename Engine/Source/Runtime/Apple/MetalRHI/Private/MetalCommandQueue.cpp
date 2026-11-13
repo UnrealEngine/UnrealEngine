@@ -48,11 +48,33 @@ static TAutoConsoleVariable<int32> CVarMetalCommandAllocatorTrimIntervalFrames(
 	TEXT("allocators retired by a runtime feature level switch are still destroyed."),
 	ECVF_RenderThreadSafe);
 
+// Read from recording, submission and interrupt threads, so mirrored into an atomic.
+static std::atomic<bool> GMetalCommandAllocatorSameFrameReuse { false };
+static TAutoConsoleVariable<bool> CVarMetalCommandAllocatorSameFrameReuse(
+	TEXT("r.Metal.CommandAllocatorPool.SameFrameReuse"),
+	false,
+	TEXT("Hand an MTL4CommandAllocator to another command buffer as soon as endCommandBuffer() returns,\n")
+	TEXT("rather than once the command buffer has completed. Starting a command buffer on an allocator\n")
+	TEXT("whose earlier work is still in flight strands a kernel-command chunk, so releasing it in the trim\n")
+	TEXT("asserts in -[IOGPUMetalDeviceShmemPool dealloc]."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var)
+	{
+		GMetalCommandAllocatorSameFrameReuse.store(Var->GetBool(), std::memory_order_relaxed);
+	}),
+	ECVF_Default);
+
+bool MetalCommandAllocatorSameFrameReuse()
+{
+	return GMetalCommandAllocatorSameFrameReuse.load(std::memory_order_relaxed);
+}
+
 CSV_DEFINE_CATEGORY(MetalCommandAllocator, true);
 
 FMetalCommandAllocatorPool::FMetalCommandAllocatorPool(FMetalDevice& InDevice)
 	: Device(InDevice)
 {
+	// An ini value applied while the cvar registered never reached the change callback.
+	GMetalCommandAllocatorSameFrameReuse.store(CVarMetalCommandAllocatorSameFrameReuse.GetValueOnAnyThread(), std::memory_order_relaxed);
 }
 
 FMetalCommandAllocatorPool::~FMetalCommandAllocatorPool()
@@ -85,8 +107,10 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 	MTL4::CommandAllocator* Result = nullptr;
 
 	// Ended this frame: reusable straight away, and deliberately NOT reset - reset is what needs
-	// GPU completion, plain reuse does not.
-	for (int32 Index = SameFrameReuse.Num() - 1; !Result && Index >= 0; --Index)
+	// GPU completion, plain reuse does not. Gated too, so allocators parked before the cvar was
+	// turned off wait for the frame-end drain instead.
+	const bool bSameFrameReuse = MetalCommandAllocatorSameFrameReuse();
+	for (int32 Index = SameFrameReuse.Num() - 1; bSameFrameReuse && !Result && Index >= 0; --Index)
 	{
 		if (!AllocatorInfos.FindChecked(SameFrameReuse[Index]).bRetired)
 		{
@@ -99,24 +123,40 @@ MTL4::CommandAllocator* FMetalCommandAllocatorPool::AcquireAllocator()
 	// path does reset(). Take the largest.
 	if (!Result)
 	{
+		auto IsReusable = [this](const FFreeAllocatorEntry& Entry)
+		{
+			const FAllocatorInfo& Info = AllocatorInfos.FindChecked(Entry.Allocator);
+			return Info.OutstandingCommandBuffers == 0 && !Info.bRetired;
+		};
+
+		// Without same-frame reuse every acquire lands here, so pick by the size cached in the entry and
+		// look up only that candidate; the full scan is the fallback when it is not reusable.
 		int32 ChosenIndex = INDEX_NONE;
-		uint64 ChosenSize = 0;
 		for (int32 Index = 0; Index < FreeAllocators.Num(); ++Index)
 		{
-			const FAllocatorInfo& Info = AllocatorInfos.FindChecked(FreeAllocators[Index].Allocator);
-			if (Info.OutstandingCommandBuffers == 0
-				&& !Info.bRetired
-				&& (ChosenIndex == INDEX_NONE || Info.LastKnownSize > ChosenSize))
+			if (ChosenIndex == INDEX_NONE || FreeAllocators[Index].Size > FreeAllocators[ChosenIndex].Size)
 			{
 				ChosenIndex = Index;
-				ChosenSize = Info.LastKnownSize;
+			}
+		}
+
+		if (ChosenIndex != INDEX_NONE && !IsReusable(FreeAllocators[ChosenIndex]))
+		{
+			ChosenIndex = INDEX_NONE;
+			for (int32 Index = 0; Index < FreeAllocators.Num(); ++Index)
+			{
+				if ((ChosenIndex == INDEX_NONE || FreeAllocators[Index].Size > FreeAllocators[ChosenIndex].Size)
+					&& IsReusable(FreeAllocators[Index]))
+				{
+					ChosenIndex = Index;
+				}
 			}
 		}
 
 		if (ChosenIndex != INDEX_NONE)
 		{
 			Result = FreeAllocators[ChosenIndex].Allocator;
-			FreeAllocators.RemoveAt(ChosenIndex);
+			FreeAllocators.RemoveAtSwap(ChosenIndex, EAllowShrinking::No);
 			Result->reset();
 		}
 	}
@@ -311,7 +351,7 @@ void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Alloca
 	const uint64 Size = Allocator->allocatedSize();
 
 	FScopeLock Lock(&PoolLock);
-	FreeAllocators.Add({ Allocator, FrameSignal });
+	FreeAllocators.Add({ Allocator, FrameSignal, Size });
 	SetLastKnownSize(AllocatorInfos.FindChecked(Allocator), Size);
 	--CheckedOutCount;
 }
@@ -335,8 +375,9 @@ void FMetalCommandAllocatorPool::DrainSameFrameReuse(uint64 FrameSignal)
 	FreeAllocators.Reserve(FreeAllocators.Num() + SameFrameReuse.Num());
 	for (MTL4::CommandAllocator* Allocator : SameFrameReuse)
 	{
-		SetLastKnownSize(AllocatorInfos.FindChecked(Allocator), Allocator->allocatedSize());
-		FreeAllocators.Add({ Allocator, FrameSignal });
+		const uint64 Size = Allocator->allocatedSize();
+		SetLastKnownSize(AllocatorInfos.FindChecked(Allocator), Size);
+		FreeAllocators.Add({ Allocator, FrameSignal, Size });
 	}
 
 	SameFrameReuse.Reset();

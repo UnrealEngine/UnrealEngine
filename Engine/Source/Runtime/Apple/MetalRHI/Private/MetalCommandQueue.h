@@ -41,6 +41,9 @@ struct FMetalCommandAllocatorStats
 void MetalUpdateCommandAllocatorStats(const FMetalCommandAllocatorStats& Stats);
 #endif
 
+/** r.Metal.CommandAllocatorPool.SameFrameReuse */
+bool MetalCommandAllocatorSameFrameReuse();
+
 /**
  * Pool of MTL4CommandAllocators. An allocator cannot be reset while the commands it already encoded
  * are in flight. Each allocator counts the command buffers created on it that have not yet completed
@@ -119,6 +122,8 @@ private:
 	{
 		MTL4::CommandAllocator* Allocator;
 		uint64 FrameSignal;
+		// allocatedSize() when it was freed, so acquire picks the largest without a map lookup per entry.
+		uint64 Size;
 	};
 
 	FMetalDevice& Device;
