@@ -338,8 +338,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static EPCGAttributePropertySelection GetSelection(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
+	/** Can return the hidden EPCGPointProperties::Invalid, which Python cannot represent, so Python uses TryGetPointProperty instead. */
+	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptNoExport))
 	static EPCGPointProperties GetPointProperty(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
+
+	/** Returns false if the selector is not a point property. In Python, returns None in that case, otherwise the point property. */
+	UFUNCTION(meta = (PythonCallable, ScriptMethod = "GetPointProperty", ScriptName = "GetPointProperty"))
+	static bool TryGetPointProperty(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector, EPCGPointProperties& OutPointProperty);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|PCGAttributePropertySelector", meta = (ScriptMethod))
 	static FName GetAttributeName(UPARAM(const, ref) const FPCGAttributePropertySelector& Selector);
