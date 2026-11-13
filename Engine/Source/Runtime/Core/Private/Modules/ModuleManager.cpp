@@ -1206,6 +1206,26 @@ IModuleInterface* FModuleManager::LoadModuleWithFailureReason(const FName InModu
 
 	ProcessPendingStaticallyLinkedModuleInitializers();
 	const FInitializeStaticallyLinkedModule* ModuleInitializerPtr = StaticallyLinkedModuleInitializers.Find(InModuleName);
+
+#if UE_MERGED_MODULES && !IS_MONOLITHIC
+
+	// The merged library may already be loaded for another module and pending unload, which only InternalLoadLibrary cancels
+	if (ModuleInitializerPtr != nullptr)
+	{
+		EnsureModuleFilename();
+		if (!ModuleInfo->Filename.IsEmpty() && LibraryHandles.Contains(NormalizeLibraryPath(ModuleInfo->Filename)))
+		{
+			ModuleInfo->Handle = InternalLoadLibrary(InModuleName, FPaths::ConvertRelativePathToFull(ModuleInfo->Filename));
+			if (ModuleInfo->Handle == nullptr)
+			{
+				OutFailureReason = EModuleLoadResult::CouldNotBeLoadedByOS;
+				return nullptr;
+			}
+		}
+	}
+
+#endif // UE_MERGED_MODULES && !IS_MONOLITHIC
+
 	if (ModuleInitializerPtr != nullptr)
 	{
 		InitializeModule(ModuleInitializerPtr);
