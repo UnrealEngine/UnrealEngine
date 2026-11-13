@@ -3,6 +3,17 @@
 How the page (`Engine/Platforms/Wasm/Build/Template`) and the engine talk to each other, for projects, harnesses and agents.
 Everything here also works in Shipping: nothing depends on the engine log.
 
+## Syntax floor
+
+Every script of the page template (`sw.js`, the `wasm-*.js` files) and every inline script of `index.html` parses as
+ES2020 (`?.` and `??` are in; `??=`, `||=`, numeric separators, class fields and the regular-expression
+`d` and `v` flags are not) and has no regular-expression lookbehind (`(?<=`, `(?<!`; Safari before 16.4 cannot parse it).
+A browser below the floor runs none of the script that holds the newer syntax, so the page never shows its card and stays on
+"Starting..." (`PAGE SCRIPTS_NOT_RUN` in the console). `Build/TemplateTests/syntax_floor.mjs`, a step of `page_smoke.mjs`,
+checks this with acorn pinned to ES2020: the emsdk's (`upstream/emscripten/node_modules/acorn`), found through `UE_ACORN`
+(its `acorn.mjs`), `WASM_EMSDK_ROOT`, `EMSDK` or the emsdk of the Node that runs the test. It checks syntax only, not built-ins
+(methods and globals) newer than ES2020. A project's own page scripts follow the same floor.
+
 ## Page settings (`<meta>` in `index.html`)
 
 UAT stages the template and fills `%UE_PROJECT%` (the folder of the game's `.js` and `.wasm`) and `%UE_TITLE%`. A project can
