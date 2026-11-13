@@ -965,7 +965,7 @@ bool FCadenceVDPredictsVarsOptionalLiveTest::RunTest(const FString& Parameters)
 		OutVars.Reset();
 		for (const FProperty* Property : Layout.Properties)
 		{
-			if (!Private::ReadVarValue(*Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, OutVars.AddDefaulted_GetRef()))
+			if (!Private::AppendVarValues(Private::DemangleVerseName(Property->GetFName()), *Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, OutVars))
 			{
 				return false;
 			}
@@ -1144,7 +1144,7 @@ bool FCadenceVDPredictsVarsNestedOptionalTest::RunTest(const FString& Parameters
 		bool bReadLive = true;
 		for (const FProperty* Property : Layout.Properties)
 		{
-			bReadLive = bReadLive && Private::ReadVarValue(*Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, Vars.AddDefaulted_GetRef());
+			bReadLive = bReadLive && Private::AppendVarValues(Private::DemangleVerseName(Property->GetFName()), *Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, Vars);
 		}
 		if (TestTrue(FString::Printf(TEXT("%s: the vars read live"), State.Name), bReadLive))
 		{

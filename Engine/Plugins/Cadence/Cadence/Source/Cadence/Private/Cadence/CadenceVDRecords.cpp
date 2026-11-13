@@ -41,6 +41,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseInputReplicatedDataComponent.h"
+#include "VerseVM/VVMVerseStruct.h"
 
 #define LOCTEXT_NAMESPACE "CadenceVDRecords"
 
@@ -217,10 +218,42 @@ namespace UE::Cadence::VD
 			return Result.RightChop(MangledPrefixLength);
 		}
 
-		/** The most bytes a value that is not an option takes in a capture: an int, a float or an FWeakObjectPtr. */
+		/** The most bytes a value that is neither an option nor a struct takes in a capture: an int, a float or an FWeakObjectPtr. */
 		constexpr int32 MaxCapturedValueSize = static_cast<int32>(sizeof(FWeakObjectPtr) > sizeof(int64) ? sizeof(FWeakObjectPtr) : sizeof(int64));
 
-		/** Bytes one var takes in a state cache blob: the capture rule of FCadencePredictsVarStateSource, which bool bitfields need (a bool is one byte), which holds an object reference as an FWeakObjectPtr and an option as a set byte followed by its value's capture, else the property's size. */
+		/**
+		 * Visits the members a capture holds of the struct StructProperty holds values of, in capture order: the rule of
+		 * FCadencePredictsVarStateSource. A Verse struct's are its <predicts> members, in the order its PredictsVars lists them. A struct
+		 * Predicts replicates as one native value, and a struct that is not a Verse struct, which only such a value holds, have the properties
+		 * Predicts writes for the value: every one but the editor-only, the unreplicated and the transient.
+		 */
+		template<typename VisitType>
+		static void ForEachCapturedStructMember(const FStructProperty& StructProperty, VisitType&& Visit)
+		{
+			const UScriptStruct* Struct = StructProperty.Struct.Get();
+			const UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct);
+			if (VerseStruct != nullptr && !VerseStruct->PredictsAsNativeValue())
+			{
+				for (const TPair<FAnsiString, FName>& PredictsVar : VerseStruct->PredictsVars)
+				{
+					if (const FProperty* Member = VerseStruct->FindPropertyByName(PredictsVar.Value))
+					{
+						Visit(*Member);
+					}
+				}
+				return;
+			}
+
+			for (TFieldIterator<FProperty> It(Struct); It; ++It)
+			{
+				if (!It->HasAnyPropertyFlags(CPF_EditorOnly | CPF_RepSkip | CPF_Transient))
+				{
+					Visit(**It);
+				}
+			}
+		}
+
+		/** Bytes one var takes in a state cache blob: the capture rule of FCadencePredictsVarStateSource, which bool bitfields need (a bool is one byte), which holds an object reference as an FWeakObjectPtr, an option as a set byte followed by its value's capture and a struct as its members' captures back to back, else the property's size. */
 		static int32 GetCapturedSize(const FProperty& Property)
 		{
 			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
@@ -234,6 +267,12 @@ namespace UE::Cadence::VD
 			if (Property.IsA<FObjectProperty>())
 			{
 				return sizeof(FWeakObjectPtr);
+			}
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+			{
+				int32 CapturedSize = 0;
+				ForEachCapturedStructMember(*StructProperty, [&CapturedSize](const FProperty& Member) { CapturedSize += GetCapturedSize(Member); });
+				return CapturedSize;
 			}
 			return Property.GetSize();
 		}
@@ -253,8 +292,8 @@ namespace UE::Cadence::VD
 		}
 
 		/**
-		 * The kind, type and value of one var that is not an option, from Value: the live value in its object (bCaptured false), or its capture
-		 * (bCaptured true), aligned for the var's type. False for a property of a kind a var source does not cache.
+		 * The kind, type and value of one var that is neither an option nor a struct, from Value: the live value in its object (bCaptured false),
+		 * or its capture (bCaptured true), aligned for the var's type. False for a property of a kind a var source does not cache.
 		 */
 		static bool ReadPlainVarValue(const FProperty& Property, const void* Value, bool bCaptured, FCadenceVDPredictsVar& OutVar)
 		{
@@ -303,12 +342,11 @@ namespace UE::Cadence::VD
 			return true;
 		}
 
-		bool ReadVarValue(const FProperty& Property, const void* Value, bool bCaptured, FCadenceVDPredictsVar& OutVar)
+		bool AppendVarValues(const FString& Name, const FProperty& Property, const void* Value, bool bCaptured, TArray<FCadenceVDPredictsVar>& OutVars)
 		{
-			OutVar = FCadenceVDPredictsVar();
-			OutVar.Name = DemangleVerseName(Property.GetFName());
+			const int32 NumVarsBefore = OutVars.Num();
 
-			/** Through the options around the value, however many: ValueAddress follows the value while every option so far is set, and is null from the first unset one on. */
+			/** Through the options around the value, however many: ValueAddress follows the value while every option so far is set, and is null from the first unset one on, as it is when it comes in null. */
 			const FProperty* ValueProperty = &Property;
 			const void* ValueAddress = Value;
 			int32 NumOptions = 0;
@@ -334,33 +372,61 @@ namespace UE::Cadence::VD
 				NumSetOptions += ValueAddress != nullptr ? 1 : 0;
 			}
 
-			/** The value as a capture, aligned for the typed reads: a capture packs its values back to back. An unset option leaves it zeroed, and its value's kind and type are still read from it. */
-			alignas(8) uint8 CapturedValue[MaxCapturedValueSize] = {};
-			const bool bReadLiveValue = !bCaptured && ValueAddress != nullptr;
-			if (bCaptured && ValueAddress != nullptr)
+			bool bRead = true;
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(ValueProperty))
 			{
-				const int32 CapturedValueSize = GetCapturedSize(*ValueProperty);
-				if (CapturedValueSize > static_cast<int32>(sizeof(CapturedValue)))
+				int32 CapturedOffset = 0;
+				ForEachCapturedStructMember(*StructProperty, [&Name, ValueAddress, bCaptured, &OutVars, &bRead, &CapturedOffset](const FProperty& Member)
 				{
-					return false;
-				}
-				FMemory::Memcpy(CapturedValue, ValueAddress, CapturedValueSize);
+					const void* MemberValue = nullptr;
+					if (ValueAddress != nullptr)
+					{
+						MemberValue = bCaptured ? static_cast<const void*>(static_cast<const uint8*>(ValueAddress) + CapturedOffset) : Member.ContainerPtrToValuePtr<void>(ValueAddress);
+					}
+					CapturedOffset += GetCapturedSize(Member);
+					bRead = bRead && AppendVarValues(Name + TEXT(".") + DemangleVerseName(Member.GetFName()), Member, MemberValue, bCaptured, OutVars);
+				});
 			}
-			if (!ReadPlainVarValue(*ValueProperty, bReadLiveValue ? ValueAddress : CapturedValue, !bReadLiveValue, OutVar))
+			else
 			{
+				/** The value as a capture, aligned for the typed reads: a capture packs its values back to back. An unset option leaves it zeroed, and its value's kind and type are still read from it. */
+				alignas(8) uint8 CapturedValue[MaxCapturedValueSize] = {};
+				const bool bReadLiveValue = !bCaptured && ValueAddress != nullptr;
+				if (bCaptured && ValueAddress != nullptr)
+				{
+					const int32 CapturedValueSize = GetCapturedSize(*ValueProperty);
+					bRead = CapturedValueSize <= static_cast<int32>(sizeof(CapturedValue));
+					if (bRead)
+					{
+						FMemory::Memcpy(CapturedValue, ValueAddress, CapturedValueSize);
+					}
+				}
+
+				FCadenceVDPredictsVar& Var = OutVars.AddDefaulted_GetRef();
+				Var.Name = Name;
+				bRead = bRead && ReadPlainVarValue(*ValueProperty, bReadLiveValue ? ValueAddress : CapturedValue, !bReadLiveValue, Var);
+			}
+			if (!bRead)
+			{
+				OutVars.SetNum(NumVarsBefore);
 				return false;
 			}
 
+			/** The options read as options around every entry the value added: a ? before the type for each option, false for the value when one of them is unset, and option{...} around that for each set one. */
 			if (NumOptions > 0)
 			{
-				OutVar.Type = FString::ChrN(NumOptions, TEXT('?')) + OutVar.Type;
-				if (ValueAddress == nullptr)
+				for (int32 VarIndex = NumVarsBefore; VarIndex < OutVars.Num(); ++VarIndex)
 				{
-					OutVar.Value = TEXT("false");
-				}
-				for (int32 OptionIndex = 0; OptionIndex < NumSetOptions; ++OptionIndex)
-				{
-					OutVar.Value = FString::Printf(TEXT("option{%s}"), *OutVar.Value);
+					FCadenceVDPredictsVar& Added = OutVars[VarIndex];
+					Added.Type = FString::ChrN(NumOptions, TEXT('?')) + Added.Type;
+					if (ValueAddress == nullptr)
+					{
+						Added.Value = TEXT("false");
+					}
+					for (int32 OptionIndex = 0; OptionIndex < NumSetOptions; ++OptionIndex)
+					{
+						Added.Value = FString::Printf(TEXT("option{%s}"), *Added.Value);
+					}
 				}
 			}
 			return true;
@@ -372,10 +438,7 @@ namespace UE::Cadence::VD
 			OutVars.Reset();
 			for (const FProperty* Var : Vars)
 			{
-				if (!ReadVarValue(*Var, Var->ContainerPtrToValuePtr<void>(&Object), /*bCaptured*/ false, OutVars.AddDefaulted_GetRef()))
-				{
-					OutVars.Pop();
-				}
+				AppendVarValues(DemangleVerseName(Var->GetFName()), *Var, Var->ContainerPtrToValuePtr<void>(&Object), /*bCaptured*/ false, OutVars);
 			}
 		}
 
@@ -1032,7 +1095,7 @@ namespace UE::Cadence::VD
 		int32 Offset = 0;
 		for (const FProperty* Property : Properties)
 		{
-			if (!Private::ReadVarValue(*Property, Blob.GetData() + Offset, /*bCaptured*/ true, OutVars.AddDefaulted_GetRef()))
+			if (!Private::AppendVarValues(Private::DemangleVerseName(Property->GetFName()), *Property, Blob.GetData() + Offset, /*bCaptured*/ true, OutVars))
 			{
 				OutVars.Reset();
 				return false;

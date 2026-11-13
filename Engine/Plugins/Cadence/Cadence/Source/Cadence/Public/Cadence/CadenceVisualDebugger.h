@@ -424,7 +424,7 @@ struct FCadenceVDPredictsVar
 {
 	GENERATED_BODY()
 
-	/** The var's name as it reads in Verse source: the property's name with its mangling removed, so __verse_0x88A2282F_VelX reads VelX. */
+	/** The var's name as it reads in Verse source: the property's name with its mangling removed, so __verse_0x88A2282F_VelX reads VelX. A struct var has one entry for each member a capture holds of it, named Var.Member, and so on down through a struct inside it. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Name;
 
@@ -432,7 +432,7 @@ struct FCadenceVDPredictsVar
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	ECadenceVDPredictsVarKind Kind = ECadenceVDPredictsVarKind::Int;
 
-	/** The var's Verse type: int, float, logic, or for an enum or a class-type var its enum's or class's name as it reads in Verse source. An option's type is its value's with a ? before it. */
+	/** The var's Verse type: int, float, logic, or for an enum or a class-type var its enum's or class's name as it reads in Verse source. An option's type is its value's with a ? before it, and so is the type of each member of a struct inside an option. */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Type;
 
@@ -440,7 +440,7 @@ struct FCadenceVDPredictsVar
 	 * The value as text: an int in decimal, a float in decimal with its trailing zeros trimmed (FString::SanitizeFloat, so a value below a
 	 * millionth reads 0.0; FloatValue is exact), true or false, an enumerator by its name as it reads in Verse source (its number when the enum
 	 * has no enumerator with that value), or a referenced object by its name (None when the var references no object, or one that is gone).
-	 * An option reads option{...} around its value when set and false when unset.
+	 * An option reads option{...} around its value when set and false when unset, and so does each member of a struct inside an option.
 	 */
 	UPROPERTY(VisibleAnywhere, Category = "Cadence Predicts Var")
 	FString Value;
@@ -883,9 +883,10 @@ namespace UE::Cadence::VD
 	CADENCE_API void SetPredictsVarsResolver(FPredictsVarsResolver&& Resolver);
 
 	/**
-	 * Decodes a state cache blob of Object's <predicts> vars into OutVars, in the order the resolver lists them: offsets are rebuilt from that
-	 * list with the capture rule (a bool is one byte, an object reference an FWeakObjectPtr, an option a set byte followed by its value's
-	 * capture, any other var its property's size, values back to back). False with OutVars empty when the blob's size is not the list's total,
+	 * Decodes a state cache blob of Object's <predicts> vars into OutVars, in the order the resolver lists them, a struct var as one entry for
+	 * each member a capture holds of it: offsets are rebuilt from that list with the capture rule (a bool is one byte, an object reference an
+	 * FWeakObjectPtr, an option a set byte followed by its value's capture, a struct the captures of its <predicts> members or, where
+	 * Predicts replicates it as one native value, of that value's properties, any other var its property's size, values back to back). False with OutVars empty when the blob's size is not the list's total,
 	 * which includes any non-empty blob for an object with no vars; an empty blob of an object with no vars decodes to nothing and returns true.
 	 */
 	CADENCE_API bool DecodePredictsVars(const UObject& Object, TConstArrayView<uint8> Blob, TArray<FCadenceVDPredictsVar>& OutVars);
@@ -1031,14 +1032,17 @@ namespace UE::Cadence::VD
 			TFunctionRef<void(const APlayerState& Player, TArray<FCadenceVDInputRaise>& OutRaises)> GetRaises, TFunctionRef<FRecordParticleIds()> GetParticleIds, FCadenceVDStats& Stats);
 
 		/**
-		 * For tests: one var's value from Value: the live value in its object (bCaptured false), or its capture in a blob (bCaptured true, where a
-		 * bool is a plain byte rather than a bit of its property's field, an object reference an FWeakObjectPtr rather than the property's pointer,
-		 * and an option a set byte followed by its value's capture rather than the property's layout). A capture is read where it lies in its blob,
-		 * at any alignment. An option reports its value's kind, with a ? before its type, option{...} around a set value and false for an unset
-		 * one; an option of an option has one ? for each, and one option{...} for each that is set. A captured set option whose object is gone
-		 * reads as unset, the way a rewind restores it. False for a property of a kind a var source does not cache.
+		 * For tests: adds to OutVars what one var reads as from Value: the live value in its object (bCaptured false), or its capture in a blob
+		 * (bCaptured true, where a bool is a plain byte rather than a bit of its property's field, an object reference an FWeakObjectPtr rather
+		 * than the property's pointer, an option a set byte followed by its value's capture rather than the property's layout, and a struct its
+		 * members' captures back to back). A capture is read where it lies in its blob, at any alignment. Value is null for a value
+		 * inside an unset option. A value that is not a struct adds one entry, named Name. An option reports its value's kind, with a ? before
+		 * its type, option{...} around a set value and false for an unset one; an option of an option has one ? for each, and one option{...}
+		 * for each that is set. A captured set option whose object is gone reads as unset, the way a rewind restores it. A struct adds the
+		 * entries of each of its members, named Name.Member, with the options around the struct read as options around each of them.
+		 * False, with OutVars as it came in, for a value of a kind a var source does not cache.
 		 */
-		CADENCE_API bool ReadVarValue(const FProperty& Property, const void* Value, bool bCaptured, FCadenceVDPredictsVar& OutVar);
+		CADENCE_API bool AppendVarValues(const FString& Name, const FProperty& Property, const void* Value, bool bCaptured, TArray<FCadenceVDPredictsVar>& OutVars);
 
 		/**
 		 * For tests: the predicts var filing of one tracked source. Files Object's vars frame and, when ClientCache is null (a server),
