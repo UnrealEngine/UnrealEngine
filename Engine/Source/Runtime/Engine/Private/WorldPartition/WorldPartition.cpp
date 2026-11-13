@@ -698,6 +698,13 @@ void UWorldPartition::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
 
+	// The references only feed the WorldExternalActorsReferences tag, read by changelist validation from the editor asset registry.
+	if (SaveContext.IsCooking())
+	{
+		WorldExternalActorReferences.Reset();
+		return;
+	}
+
 	// Gather world references outside of the save package scope to avoid invalid calls to StaticFindObject from serialization.
 	const ActorsReferencesUtils::FGetActorReferencesParams Params = ActorsReferencesUtils::FGetActorReferencesParams(GetWorld())
 		.SetRequiredFlags(RF_HasExternalPackage);
