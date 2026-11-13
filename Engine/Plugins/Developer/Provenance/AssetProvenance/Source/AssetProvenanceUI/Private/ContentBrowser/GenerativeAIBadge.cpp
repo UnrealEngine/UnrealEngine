@@ -22,7 +22,6 @@ namespace UE::AssetProvenanceUI::GenerativeAIBadgeDetail
 {
 constexpr const TCHAR* ContentBrowserModuleName = TEXT("ContentBrowser");
 
-/** Off by default until how the badge reads to users is settled. */
 static TAutoConsoleVariable<bool> CVarShowGenerativeAIBadge(
 	TEXT("AssetProvenance.ShowGenerativeAIBadge"),
 	false,
