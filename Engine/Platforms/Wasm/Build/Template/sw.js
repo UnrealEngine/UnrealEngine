@@ -29,6 +29,51 @@ const blobs = new Map();
 const arriving = new Map();
 const starting = new Map();  // url?v=sha1 -> a promise of its arriving entry, or null once there is none (cached, failed)    // url?v=sha1 -> the cached file's Blob (disk-backed; slices are cheap)
 
+// UE-411931: a page that stops on a card the game cannot get past here (the browser, GPU, device or site stops; wasm-loader.js
+// stopLoads) posts {type: 'stop', why}. Its own loads stopped, but a whole-file load this worker ran for it went on: the .wasm
+// finished, the containers started about 14 s after the card and 259 MB were stored. The stop is that page's only: the whole-file
+// loads (and their staged pieces) that no other page asked for are aborted, their queued cache writes are dropped, and from then
+// on that page's prefetch messages and timers start nothing, its reads start no load and store nothing (they are answered from
+// what is cached or loading, else from the network, a code file checked as one this worker cannot store: uncachedCode), and its
+// module copy into the HTTP cache is aborted. Other pages' loads, reads and writes go on; what an aborted load stored is left to
+// the next visit (an index entry is written last, so a partial file is never read, and its pieces are reused or pruned)
+const stoppedPages = new Set();   // window client ids
+// (only a window counts as a page: one that is bound, or has posted this worker a message (its 'bind' is posted before its reads, and
+// is recorded before bind() has stored it); a Worker's requests are '', a client that never stops, since this worker cannot be sure
+// which page a Worker belongs to)
+const windowIds = new Set();   // window client ids that posted a message
+const pageOf = (clientId) => (clientId && (bound.has(clientId) || windowIds.has(clientId) || stoppedPages.has(clientId)) ? clientId : '');
+// url?v=sha1 -> {abort, pages, settled}: a whole-file load's (or its staged pieces') AbortController, the pages that asked for it
+// ('' for a client this worker cannot tie to a page, which never stops), and a promise of the end of the load, its cache writes
+// and its deletions. A stop aborts a load once every page in it has stopped; it stays here, aborted (so a fetch it makes later is
+// aborted too), until it has settled, and a new load of the file waits for that (fill)
+const loads = new Map();
+function interest(key, page) {
+  let load = loads.get(key);
+  if (!load) loads.set(key, load = { abort: typeof AbortController === 'function' ? new AbortController() : null, pages: new Set(), settled: null });
+  if (!loadAborted(load)) load.pages.add(page || '');
+  return load;
+}
+const loadAborted = (load) => !!(load && load.abort && load.abort.signal.aborted);
+// a load's fetch options, with its stop signal
+const signalled = (key, init) => { const load = loads.get(key); return load && load.abort ? { ...init, signal: load.abort.signal } : init; };
+const pageAborts = new Map();   // page -> the AbortController of its module copy into the HTTP cache (fillHttpCache)
+function stopLoads(page, why) {
+  if (!page) return;
+  stoppedPages.add(page);
+  if (pageAborts.has(page)) pageAborts.get(page).abort();
+  const aborted = [];
+  for (const [key, load] of [...loads]) {
+    if (loadAborted(load) || ![...load.pages].every((id) => stoppedPages.has(id))) continue;
+    if (load.abort) load.abort.abort();
+    for (const piece of [...tails.keys()]) if (piece.startsWith(key + '#')) tails.delete(piece);
+    if (!load.settled) loads.delete(key);   // (staged pieces only: no load to settle)
+    if (pending.has(key)) aborted.push(key.split('?')[0].split('/').pop());
+  }
+  post({ type: 'log', text: `SW STOP ${why || 'page'}: ${aborted.length} load(s) of this page aborted${aborted.length ? ' (' + aborted.join(', ') + ')' : ''}; it starts no load and stores nothing from now on` });
+}
+// a page's load: none for a page that stopped
+const fillFor = (page, url, entry) => fill(url, entry, page);
 self.addEventListener('install', () => self.skipWaiting());
 // the page asks for every game file at once, before the engine asks for any of them, so the
 // downloads overlap the wasm compile and the engine's start (the wasm and script first, then the containers)
@@ -79,9 +124,12 @@ const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(
 self.addEventListener('message', (event) => {
   indexStore();   // before the first fill queues a write
   const from = event.source && event.source.id;
+  if (from && event.source.type === 'window') windowIds.add(from);   // (pageOf)
   // a page this worker did not see navigate (a hard reload it then claimed) binds before it reads: the same retry as a navigation
   if (event.data && event.data.type === 'bind') retryBroken();
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
+  // a page that stopped on a card the game cannot get past here (wasm-loader.js stopLoads): its loads end now (stopLoads)
+  if (event.data && event.data.type === 'stop') stopLoads(from, String(event.data.why || ''));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
   // a page's mismatch listener is up: every mismatch so far, whether or not this page was told (it may have had no listener)
   if (event.data && event.data.type === 'mismatches' && from) {
@@ -141,9 +189,11 @@ const isTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|Pi
 const tierStartFiles = (map, tier) => [...map.entries()]
   .filter(([url, entry]) => (isTierContainer(url, entry) && entry.tier === tier && !isLate(entry)) || (isTierFile(url, entry, tier) && isTierBootFile(url)));
 async function prefetchTier(clientId, posted) {
+  if (stoppedPages.has(clientId)) return;   // (stopLoads)
   const tier = posted === 'mobile' ? 'forward' : posted;
   if (!TIERS.includes(tier)) return;
   const map = await manifestFor(clientId);
+  if (stoppedPages.has(clientId)) return;   // (a stop while the list was read)
   // a second post is the re-post of a fallback: the tier the RHI runs
   const repost = tierPicked.has(map);
   tierPicked.set(map, tier);
@@ -157,7 +207,7 @@ async function prefetchTier(clientId, posted) {
     late = [...map.entries()].filter(([url, entry]) => isLate(entry) && entry.tier === tier && cacheable(url, entry));
     if (late.length) post({ type: 'log', text: `SW LATE ${tier} picked after the release: ${late.length} late files of the tier load now` });
   }
-  const lateStored = Promise.all(late.map(([url, entry]) => fill(url, entry).then(() => writes.get(url + '?v=' + entry.sha1)).catch(() => {})));
+  const lateStored = Promise.all(late.map(([url, entry]) => fillFor(clientId, url, entry).then(() => writes.get(url + '?v=' + entry.sha1)).catch(() => {})));
   try {
     await prefetchTierStart(clientId, map, tier);
   } finally {
@@ -169,12 +219,12 @@ async function prefetchTierStart(clientId, map, tier) {
   // release's files are held by this message too, after the start files (which never wait for them)
   const warm = await releaseLateIfWarm(clientId, map, tier);
   try {
-    await loadTierStart(map, tier);
+    await loadTierStart(clientId, map, tier);
   } finally {
     if (warm) await warm.release;
   }
 }
-async function loadTierStart(map, tier) {
+async function loadTierStart(clientId, map, tier) {
   // the game's script and wasm loads end first (Chrome failed the wasm read with net::ERR_BLOB_OUT_OF_MEMORY when these files
   // loaded alongside it); the page posts after the wasm compiled, so this only holds a page that posts earlier
   const code = [...map.entries()].filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url))
@@ -188,13 +238,13 @@ async function loadTierStart(map, tier) {
   if (!files.length && !later.length) return;
   post({ type: 'log', text: `SW TIER ${tier}: ${files.length} start files (${files.map(([url]) => url.split('/').pop()).join(', ')}); ` +
     `${later.length} more load when read` });
-  await Promise.all(files.map(([url, entry]) => fillIfRoom(url, entry)));
+  await Promise.all(files.map(([url, entry]) => fillIfRoom(clientId, url, entry)));
 }
 // A tier's start file loads when it is stored already or its load is under way or done in this worker (no room needed), or when
 // it fits. The room check only asks (fits(..., false)): a prefetch that finds no room skips the file, which then loads when read,
 // and never marks the storage low for every later file (an estimate taken while another load writes can be stale). It resolves
 // once the file's cache writes are done too, so the message event that waits for it (waitUntil) holds the worker until then
-async function fillIfRoom(url, entry) {
+async function fillIfRoom(page, url, entry) {
   const key = url + '?v=' + entry.sha1;
   const loading = () => pending.has(key) || blobs.has(key);   // asked again after each wait: a read may start the load meanwhile
   const cache = loading() ? null : await caches.open(CACHE);
@@ -208,7 +258,7 @@ async function fillIfRoom(url, entry) {
       return;
     }
   }
-  await fill(url, entry);
+  await fillFor(page, url, entry);
   const writing = writes.get(key);
   if (writing) await writing;
 }
@@ -265,18 +315,25 @@ async function manifestFor(clientId) {
   return manifest();
 }
 async function prefetchFile(clientId, url) {
+  if (stoppedPages.has(clientId)) return;   // (stopLoads)
+  const fill = (url, entry) => fillFor(clientId, url, entry);   // (none once this page has stopped)
   const map = await manifestFor(clientId);
   const href = new URL(url, self.registration.scope).href;
   const entry = map.get(href);
   if (!entry) { post({ type: 'log', text: 'SW PRIME not listed: ' + url }); return; }
   post({ type: 'log', text: 'SW PRIME ' + href.split('/').pop() });
+  // (a load under way, or one whose download is over and whose writes are not: this page's too, room or not)
+  const key = href + '?v=' + entry.sha1;
+  if (pending.has(key) || (loads.has(key) && !loadAborted(loads.get(key)))) { await fill(href, entry); return; }
   if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);
 }
 // from: 'page', the game is ready (the page's 'prefetch-late'); 'timer', the worker's own release 20 s after the boot containers;
 // 'warm', a warm visit that releases the late containers at once, during the start. posted: the tier the page's ready release
 // names ('mobile' for forward, as in 'prefetch-tier')
 async function prefetchLate(clientId, from, posted) {
+  if (stoppedPages.has(clientId)) return;   // (stopLoads)
   const map = await manifestFor(clientId);
+  if (stoppedPages.has(clientId)) return;   // (a stop while the list was read: a shared list is not released for it)
   released.add(map);
   lateReleased = true;
   const started = from !== 'warm';
@@ -300,13 +357,13 @@ async function prefetchLate(clientId, from, posted) {
   const textChunks = new Set(late.filter(([url]) => /\.pak$/i.test(url)).map(([url]) => chunkOf(url)));
   const textPak = ([url]) => textChunks.has(chunkOf(url));
   const wanted = late.filter(([url, entry]) => cacheable(url, entry));
-  await Promise.all(wanted.filter((file) => !textPak(file)).map(([url, entry]) => fill(url, entry)));
-  await Promise.all(wanted.filter(textPak).map(([url, entry]) => fill(url, entry)));
+  await Promise.all(wanted.filter((file) => !textPak(file)).map(([url, entry]) => fillFor(clientId, url, entry)));
+  await Promise.all(wanted.filter(textPak).map(([url, entry]) => fillFor(clientId, url, entry)));
   // the message that released holds the worker until these files are stored too
   await Promise.all(wanted.map(([url, entry]) => writes.get(url + '?v=' + entry.sha1)).filter(Boolean).map((w) => w.catch(() => {})));
   if (started && wasmStoredAtStart) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
-    await fillHttpCache(map);
+    await fillHttpCache(map, clientId);
   }
 }
 // The browser keeps the code it compiled for a WebAssembly module beside the HTTP cache entry the module came from, and a
@@ -356,7 +413,7 @@ async function writeHttpCopy(record, map) {
 }
 const httpHeld = (key) => fetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
   .then((r) => { if (r.body) r.body.cancel().catch(() => {}); return r.ok; }, () => false);
-async function fillHttpCache(map) {
+async function fillHttpCache(map, page) {
   let record = null;
   for (const [url, entry] of map.entries()) {
     if (!isWasm(url) || entry.parts) continue;
@@ -382,7 +439,9 @@ async function fillHttpCache(map) {
         continue;
       }
       if (known) { delete record.held[entry.sha1]; await writeHttpCopy(record, map); }
-      const response = await fetch(key, { cache: 'force-cache' });
+      if (stoppedPages.has(page)) return;   // (stopLoads; a stop during the copy aborts it)
+      if (!pageAborts.has(page) && typeof AbortController === 'function') pageAborts.set(page, new AbortController());
+      const response = await fetch(key, pageAborts.has(page) ? { cache: 'force-cache', signal: pageAborts.get(page).signal } : { cache: 'force-cache' });
       if (response.ok && response.body) {
         // the HTTP cache keeps what passes. blob() drains the body inside the browser (Chrome hands the network's data pipe to
         // its Blob registry), where a reader loop took every chunk of the module into this worker's JS heap (Lyra: 168 MB of
@@ -431,6 +490,7 @@ async function releaseLateIfWarm(clientId, map, tier) {
   return { release: prefetchLate(clientId, 'warm').catch(() => {}) };
 }
 async function prefetch(clientId) {
+  if (stoppedPages.has(clientId)) return;   // (stopLoads)
   const map = await manifestFor(clientId);
   const rank = (url) => url.endsWith('.wasm') ? 0 : url.endsWith('.js') ? 1 : url.endsWith('.pak') ? 2 : url.endsWith('.utoc') ? 3 : url.includes('/global.') ? 4 : 5;
   const wanted = [...map.entries()]
@@ -479,7 +539,9 @@ async function prefetch(clientId) {
     }
   }
   const heldRelease = warmRelease ? warmRelease.catch(() => {}) : null;
-  await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+  // (a start-up container's load already under way is this page's too while its code loads: no other page's stop aborts it)
+  for (const [url, entry] of data) { const key = url + '?v=' + entry.sha1; if (pending.has(key) && loads.has(key)) interest(key, clientId); }
+  await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fillFor(clientId, url, entry)));
   // Ahead of the containers themselves, and only for one not in the cache yet (measured: every repeat visit fetched the
   // tails again, about 0.94 MB, though the whole container was already stored); a container's staged head too
   const cache = await caches.open(CACHE);
@@ -488,6 +550,9 @@ async function prefetch(clientId) {
     // (only for a container this worker loads whole, with a usable layout, and has not loaded or given up on yet: its pieces
     // answer reads only while that load runs)
     if (piecedLayoutProblem(entry) === null && cacheable(url, entry) && !blobs.has(key) && !failed.has(key) && !(await cachedResponse(cache, key))) {
+      if (stoppedPages.has(clientId)) return;   // (stopLoads)
+      // (the pieces are this page's load until the file's own load starts: a stop aborts them too; none for a load a stop aborted)
+      if (loadAborted(interest(key, clientId))) continue;
       for (const which of ['head', 'tail']) if (entry[which]) loadPiece(url, entry, which);
     }
   }
@@ -498,17 +563,17 @@ async function prefetch(clientId) {
     post({ type: 'log', text: 'SW WAVES ' + waves.map((w) => w + ': ' + fills.filter((f) => waveOf(f) === w).length).join(', ') + ' files' });
     // the waves wait for their files' loads only: a container's pieces belong to its load (fill -> fetchPieces), which gives up on a
     // stalled head or tail after PIECE_STALL_MS, so no piece request can hold a wave
-    await Promise.all(fills.filter((f) => waveOf(f) === waves[0]).map(([url, entry]) => fill(url, entry)));
-    for (const wave of waves.slice(1)) await Promise.all(fills.filter((f) => waveOf(f) === wave).map(([url, entry]) => fill(url, entry)));
+    await Promise.all(fills.filter((f) => waveOf(f) === waves[0]).map(([url, entry]) => fillFor(clientId, url, entry)));
+    for (const wave of waves.slice(1)) await Promise.all(fills.filter((f) => waveOf(f) === wave).map(([url, entry]) => fillFor(clientId, url, entry)));
   } else {
-    await Promise.all(fills.map(([url, entry]) => fill(url, entry)));
+    await Promise.all(fills.map(([url, entry]) => fillFor(clientId, url, entry)));
   }
   // The page releases the later chunks' containers when the game is ready (wasm-loader.js: 'ue-ready' or the ready line);
   // only if it has not 20 s after the boot containers are in does the worker release the untagged ones itself (a tier's late files
   // wait for the page's ready release, or a re-post, when the tier the RHI runs is known)
   // (after the picked tier's start files too: they are not start-up data above, and the first frame may still need them)
   setTimeout(async () => {
-    if (released.has(map)) return;
+    if (released.has(map) || stoppedPages.has(clientId)) return;
     const tier = tierPicked.get(map);
     const loads = tier ? tierStartFiles(map, tier).map(([url, entry]) => pending.get(url + '?v=' + entry.sha1)).filter(Boolean) : [];
     if (loads.length) await Promise.all(loads.map((load) => load.catch(() => null)));
@@ -599,7 +664,7 @@ function loadPiece(url, entry, which) {
   const key = `${url}?v=${entry.sha1}#${which}@${piece.offset || 0}+${piece.size ?? ''}:${piece.sha1}`;
   if (!tails.has(key)) {
     const pieceUrl = new URL(piece.url, self.registration.scope).href + '?v=' + piece.sha1;
-    tails.set(key, fetch(pieceUrl, { cache: 'no-store' })
+    tails.set(key, fetch(pieceUrl, signalled(url + '?v=' + entry.sha1, { cache: 'no-store' }))
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then(async (buffer) => {
         if (!buffer) return null;
@@ -816,13 +881,15 @@ class Sha1 {
 
 // a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (by the stage tool);
 // fetch them in order as one body. Such a file needs this worker: without it (?sw=0) the fetch backend asks for the whole URL
-async function fetchWhole(key, entry, url) {
+// (load: the whole-file load these fetches are for, whose stop aborts them; null for a code check outside a load, uncachedCode)
+async function fetchWhole(key, entry, url, load = loads.get(key)) {
+  const stoppable = (init) => (load && load.abort ? { ...init, signal: load.abort.signal } : init);
   if (!entry.parts && entry.body) return fetchPieces(key, entry, url);
-  if (!entry.parts) return fetch(key, lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' });
+  if (!entry.parts) return fetch(key, stoppable(lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' }));
   const scope = self.registration.scope;
   const bodies = [];
   for (const part of entry.parts) {
-    const response = await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, { cache: 'no-store' });
+    const response = await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, stoppable({ cache: 'no-store' }));
     if (!response.ok) return response;
     bodies.push(response.body);
   }
@@ -855,7 +922,7 @@ async function fetchWhole(key, entry, url) {
 // then take their bytes from that whole-file load. A failure is: a layout that does not add up, a head or tail that is not
 // usable, a body request that fails or has no body, a body stream that breaks after its headers, a size or sha1 that differs
 async function fetchPieces(key, entry, url) {
-  const init = lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' };
+  const init = signalled(key, lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' });
   const headSize = entry.head ? entry.head.size : 0;
   const bodySize = (entry.tail ? entry.tail.offset : entry.size) - headSize;
   const whole = (why) => {
@@ -867,6 +934,8 @@ async function fetchPieces(key, entry, url) {
   if (layout !== null) return whole(`the list's layout: ${layout}`);
   const bodyUrl = new URL(entry.body.url, self.registration.scope).href + '?v=' + entry.body.sha1;
   const abort = typeof AbortController === 'function' ? new AbortController() : null;
+  // (a stop aborts the body too, also one that came before this request)
+  if (abort && init.signal) { if (init.signal.aborted) abort.abort(); else init.signal.addEventListener('abort', () => abort.abort(), { once: true }); }
   const body = fetch(bodyUrl, abort ? { ...init, signal: abort.signal } : init).catch(() => null);
   let reader = null;        // the body's stream
   let wholeReader = null;   // the whole file's stream, once a piece failure has fallen back to it
@@ -1132,14 +1201,24 @@ async function hashAlong(progress, hasher) {
   }
 }
 // A whole body of a file, hashed as it arrives: {parts, got: {size, sha1}}, got null when the fetch failed (logged)
+// (hashOwner: the whole-file load whose own second fetch of its code body this call is, set by refetchCode just before it calls;
+// a stop of that load aborts the fetch, which then gives no verdict. Any other call, a check outside a load (uncachedCode)
+// included, is no load's and is never aborted)
+let hashOwner = null;
+const refetchOwners = new WeakMap();   // the first body's {size, sha1} -> the load it came from (fill)
 async function fetchHashed(key, url, entry, cacheMode) {
   const name = url.split('/').pop();
   const which = cacheMode === 'reload' ? 'the second fetch' : 'the fetch';
   const tag = cacheMode === 'reload' ? 'SW MISMATCH' : 'SW UNCACHED_CODE';
   const parts = [];
   let got = null;
+  // (the second fetch of a load's own code body: that load's stop aborts it, and that gives no verdict. A check outside a load
+  // (uncachedCode) is no load's and is never aborted, so a read always gets its verdict)
+  const load = hashOwner;
+  hashOwner = null;   // (read at once: only the call refetchCode makes right after setting it gets it)
   try {
-    const response = entry.parts ? await fetchWhole(key, entry, url) : await fetch(key, { cache: cacheMode });
+    const response = entry.parts ? await fetchWhole(key, entry, url, load)
+      : await fetch(key, load && load.abort ? { cache: cacheMode, signal: load.abort.signal } : { cache: cacheMode });
     if (response.ok && response.body) {
       const hasher = new Sha1();
       let size = 0;
@@ -1158,14 +1237,15 @@ async function fetchHashed(key, url, entry, cacheMode) {
   } catch (e) {
     post({ type: 'log', text: `${tag} ${name}: ${which} failed: ${e}` });
   }
-  return { parts, got };
+  return { parts, got, aborted: !got && loadAborted(load) };
 }
 // The second fetch of a code file that differed: its bytes answer this worker's reads when they match (held in memory; stored on
 // a later visit's load), else the file is refused from now on
 async function refetchCode(key, url, entry, first) {
   const name = url.split('/').pop();
   post({ type: 'log', text: `SW MISMATCH ${name}: ${first.size} bytes sha1 ${first.sha1}, the list says ${entry.size} bytes sha1 ${entry.sha1}; fetching it again (cache: reload)` });
-  const { parts, got } = await fetchHashed(key, url, entry, 'reload');
+  hashOwner = refetchOwners.get(first) || null;
+  const { parts, got, aborted } = await fetchHashed(key, url, entry, 'reload');
   if (got && !differs(got, entry)) {
     post({ type: 'log', text: `SW REFETCHED ${name}: the second fetch matches the list (read from memory on this visit, stored on a later one)` });
     blobs.set(key, memoryFile(parts, got.size, null));
@@ -1173,6 +1253,10 @@ async function refetchCode(key, url, entry, first) {
     return new Response(null);
   }
   parts.length = 0;
+  if (aborted) {   // a stop cut the second fetch off (stopLoads): no verdict, a later load fetches the file again
+    post({ type: 'log', text: `SW STOPPED ${name}: its second fetch was aborted, no verdict` });
+    return null;
+  }
   failed.delete(key);
   const shown = got || first;
   post({ type: 'log', text: `SW MISMATCH_CODE ${url}: ${shown.size} bytes sha1 ${shown.sha1}, the list says ${entry.size} bytes sha1 ${entry.sha1}; not run (its reads are refused)` });
@@ -1314,11 +1398,15 @@ function afterWrites(work) {
   if (!putsRunning && !putsWaiting.length) work();
   else whenIdle.push(work);
 }
-function queuedPut(cache, key, makeBody) {
+// (load: the whole-file load the write belongs to: once a stop has aborted it, its writes still waiting are not made)
+function queuedPut(cache, key, makeBody, load = null) {
   return new Promise((resolve, reject) => {
     const run = () => {
       ++putsRunning;
-      Promise.resolve().then(() => cache.put(key, new Response(makeBody()))).then(resolve, reject).finally(() => {
+      Promise.resolve().then(() => {
+        if (loadAborted(load)) throw new Error('stopped: not stored (stopLoads)');
+        return cache.put(key, new Response(makeBody()));
+      }).then(resolve, reject).finally(() => {
         --putsRunning;
         if (putsWaiting.length) putsWaiting.shift()();
         else if (!putsRunning) for (const work of whenIdle.splice(0)) work();
@@ -1328,7 +1416,8 @@ function queuedPut(cache, key, makeBody) {
     else putsWaiting.push(run);
   });
 }
-async function rangeNetwork(cache, key, url, range, entry) {
+// (store: whether the answer may be stored, asked once it is in: not for a read of a page that has stopped)
+async function rangeNetwork(cache, key, url, range, entry, store = () => true) {
   const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
   if (!match || !entry.size) return toNetwork(key, range);
   const first = Number(match[1]);
@@ -1345,18 +1434,25 @@ async function rangeNetwork(cache, key, url, range, entry) {
   }
   const response = await toNetwork(key, range);
   const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
-  if (got && isLate(entry)) {   // only the late containers: a boot file is stored whole by its fill
+  if (got && isLate(entry) && store()) {   // only the late containers: a boot file is stored whole by its fill
     const a = Number(got[1]);
     const z = Number(got[2]);
     response.clone().blob()
-      .then((body) => cache.put(key + '&bytes=' + a + '-' + z, new Response(body)))
+      .then((body) => { if (!store()) throw new Error('stopped: not stored (stopLoads)'); return cache.put(key + '&bytes=' + a + '-' + z, new Response(body)); })
+      .then(async () => { if (!store()) { await cache.delete(key + '&bytes=' + a + '-' + z); throw new Error('stopped: not stored (stopLoads)'); } })
       .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {});
   }
   return response;
 }
-async function deleteCached(cache, key) {
+const deleting = new Map();   // url?v=sha1 -> its deletion under way (a load's settled waits for it)
+function deleteCached(cache, key) {
   indexStored(key, false);
-  for (const request of await cache.keys()) { if (baseKey(request.url) === key) await cache.delete(request); }
+  const done = Promise.resolve(deleting.get(key)).catch(() => {}).then(async () => {
+    for (const request of await cache.keys()) { if (baseKey(request.url) === key) await cache.delete(request); }
+  });
+  const tracked = done.catch(() => {}).then(() => { if (deleting.get(key) === tracked) deleting.delete(key); });
+  deleting.set(key, tracked);
+  return done;
 }
 
 // A downloaded file whose Cache Storage copy is not complete yet: reads are answered from the fetched chunks themselves, so
@@ -1543,7 +1639,7 @@ const resumeSkipped = new Set();   // the files whose kept pieces one load passe
 const sentBrotli = new Map();   // key -> whether the host sent that file's whole load with Brotli (see fill; <key>&brotli: it did)
 async function resumeFetch(url, entry, resumeAt) {
   // (by the versioned URL, the one the whole-file load asks for: the rest is asked of the listed build, not of the bare URL)
-  const range = (to) => fetch(url + '?v=' + entry.sha1, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' + to } });
+  const range = (to) => fetch(url + '?v=' + entry.sha1, signalled(url + '?v=' + entry.sha1, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' + to } }));
   if (!entry.tail || piecedLayoutProblem(entry) !== null || resumeAt >= entry.tail.offset) return range('');
   const tail = await Promise.race([loadPiece(url, entry, 'tail'), new Promise((resolve) => setTimeout(() => resolve(null), PIECE_STALL_MS))]);
   if (!tail || tail.offset !== entry.tail.offset || tail.offset + tail.bytes.byteLength !== entry.size) return range('');
@@ -1563,14 +1659,29 @@ async function resumeFetch(url, entry, resumeAt) {
 }
 
 // Fetch the whole file once into the cache; resolves to the cached Response (or null on failure)
-function fill(url, entry) {
+// (page: the window client id the load is for, '' or none when unknown; a stopped page's call starts no load, stopLoads)
+function fill(url, entry, page) {
   const key = url + '?v=' + entry.sha1;
-  if (pending.has(key)) return pending.get(key);
+  const running = pending.get(key);
+  if (running && !loadAborted(running.load)) { interest(key, page); return running; }
+  // (a load a stop aborted is not joined: a page that did not stop loads the file again once that load, its writes and its
+  // deletions are over)
+  const prior = loads.get(key);
+  // (an aborted one, or one whose download is over and whose writes are not, with no copy in memory to answer from)
+  const settling = !!(prior && prior.settled && !prior.done) && (loadAborted(prior) || (!running && !blobs.has(key)));
+  if (settling) return stoppedPages.has(page) ? Promise.resolve(null) : prior.settled.then(() => fill(url, entry, page));
+  if (running) return stoppedPages.has(page) ? Promise.resolve(null) : running.then(() => fill(url, entry, page), () => fill(url, entry, page));
   // (a 6.2 MB .ucas body crossed the wire twice): a file whose load has ended is in memory before
   // its Cache Storage write lands; a read that passed the handler's in-memory check while the load ran, and calls fill() after
   // it ended, found no pending load and no stored copy and loaded the whole file again. The ended load's copy answers it
   const loaded = blobs.get(key);
-  if (loaded) return Promise.resolve(loaded.memory ? new Response(null) : new Response(loaded, { headers: headers(typeOf(url), { 'Content-Length': String(loaded.size) }) }));
+  if (loaded && !(loaded.unstored && !stoppedPages.has(page))) {
+    if (loads.has(key)) interest(key, page);   // (a load still writing the file is this page's too: no other page's stop aborts it)
+    return Promise.resolve(loaded.memory ? new Response(null) : new Response(loaded, { headers: headers(typeOf(url), { 'Content-Length': String(loaded.size) }) }));
+  }
+  if (page && stoppedPages.has(page)) return Promise.resolve(null);   // (stopLoads)
+  const load = interest(key, page);
+  const stopped = () => loadAborted(load);
   let started = null;
   starting.set(key, new Promise((resolve) => { started = resolve; }));
   const job = (async () => {
@@ -1616,6 +1727,7 @@ function fill(url, entry) {
     try {
       response = resuming ? await resumeFetch(url, entry, resumeAt) : await fetchWhole(key, entry, url);
     } catch (e) {
+      if (stopped()) throw e;   // a stop's abort is no failure of the file (the catch below)
       problem(key, `${e} (no response: the host or the connection is gone)`, true);
       return null;
     }
@@ -1644,7 +1756,7 @@ function fill(url, entry) {
     // (a warm visit downloaded 209.6 MB again: one cache.put of a large container had failed) the body is stored in CACHE_PART_BYTES pieces as
     // it arrives (one cache.put of a large container failed with NetworkError), plus a small index entry; a visit finds
     // the file only once every piece and the index are in (cachedResponse)
-    const puts = [];
+    const puts = load.puts = [];   // (its piece writes: the load settles after them)
     let pieceIndex = resuming ? kept.length : 0;
     let partChunks = [];
     let partBytes = 0;
@@ -1681,7 +1793,7 @@ function fill(url, entry) {
         chunks.length = 0;
         if (module && module.pieces) module.pieces[index] = body;
         return body;
-      }).then(() => {
+      }, load).then(() => {
         // the store index this worker read at its start learns the piece, so a load this worker starts again after a cut
         // sees the pieces it kept (resume or not: see above), as a new worker would
         indexStore().then((stored) => { if (stored) stored.pieces.add(key); }).catch(() => {});
@@ -1744,6 +1856,7 @@ function fill(url, entry) {
       }
     } catch (e) {
       progress.failed = true;
+      Promise.all(puts).catch(() => {});   // (the piece writes this load queued end on their own; a stop drops those still waiting)
       // say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs). The counts
       // are decoded bytes (what the reader got, kept pieces included); the wire size is the response's own as the list
       // states it: the whole .br, or the identity bytes a resume asked for (UE-411927: "112386350 of 25622250" mixed them)
@@ -1757,7 +1870,7 @@ function fill(url, entry) {
       // a broken or short download is failed before its readers wake (the module's read then errors, moduleStream), so the
       // page's next load of it, and any read that comes after, goes to the network. A whole code body that differs from the
       // list (size or sha1) is not failed: its readers' reads error (moduleStream) or wait, and it is fetched once more below
-      if (progress.failed || (!hasher && entry.size && loaded !== entry.size)) failed.add(key);
+      if (!stopped() && (progress.failed || (!hasher && entry.size && loaded !== entry.size))) failed.add(key);
       progress.done = true;
       arriving.delete(key);
       notify();
@@ -1789,7 +1902,9 @@ function fill(url, entry) {
         const got = storedSha1 = await sha1Of(stored, entry.sha1);
         if (got !== null && got !== entry.sha1.toLowerCase()) throw Object.assign(new Error('sha1 differs from the list (' + entry.sha1 + ')'), { got });
       }
+      if (stopped()) throw new Error('stopped: not stored (stopLoads)');
       await cache.put(key + '&parts', new Response(JSON.stringify({ parts: count, size: loaded })));
+      if (stopped()) { await cache.delete(key + '&parts'); throw new Error('stopped: not stored (stopLoads)'); }   // (a stop during it)
       return storedSha1;
     });
     // a read's fetch event holds these writes too (holdFor in the fetch handler)
@@ -1800,6 +1915,7 @@ function fill(url, entry) {
       writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
       if (module) moduleSettle(module);
       blob.release();
+      refetchOwners.set(progress.got, load);   // (its second fetch is this load's: fetchHashed)
       return refetchCode(key, url, entry, progress.got);
     }
     if (entry.size && blob.size !== entry.size) {
@@ -1838,6 +1954,15 @@ function fill(url, entry) {
     // copy's Blob, whose pieces this catch then deleted. Now reads stay on (or go back to) the downloaded copy, and a read that
     // cannot be served from it goes to the network (slice)
     }).catch((e) => {
+      // a stop during the writes is no failure: the download is let go (only stopped pages wanted it) and the pieces stored stay
+      // for a later visit to resume (no index entry, so none is read)
+      if (stopped()) {
+        if (module) moduleSettle(module);
+        if (blobs.get(key) === held) blobs.delete(key);
+        blob.release();
+        post({ type: 'log', text: `SW STOPPED ${url.split('/').pop()}: its cache writes were cut off` });
+        return;
+      }
       errors.push(key + ': cache.put ' + e);
       post({ type: 'log', text: 'SW CACHE_PUT_FAILED ' + key + ' ' + blob.size + ': ' + e });
       if (module) moduleSettle(module);
@@ -1857,16 +1982,28 @@ function fill(url, entry) {
       deleteCached(cache, key).catch(() => {});
     });
     return stored;
-  })().catch((e) => { problem(key, String(e), !!(e && e.network)); return null; }).finally(() => {
+  })().catch((e) => {
+    // a load a stop aborted is not failed: a page that did not stop loads the file again (stopLoads)
+    if (stopped()) { post({ type: 'log', text: `SW STOPPED ${url.split('/').pop()}: its load was aborted` }); return null; }
+    problem(key, String(e), !!(e && e.network));
+    return null;
+  }).finally(() => {
     if (loadEnds.has(key)) { endLoad(key); loadEnds.delete(key); }   // no read waits on a piece of a load that has ended
     // the container's staged pieces served this load only: their buffers go with it (reads now take the loaded or stored file)
     for (const piece of [...tails.keys()]) if (piece.startsWith(key + '#')) tails.delete(piece);
-    pending.delete(key); starting.delete(key); started(null);
+    if (pending.get(key) === job) { pending.delete(key); starting.delete(key); }
+    started(null);
     // the module's state lives while its download is held or read (moduleCompiled may still come); a failed load keeps it
     // only for its reads (this build's: another build's state is its own)
     const module = moduleReads.get(key);
     if (module && !blobs.has(key)) moduleSettle(module);
   });
+  job.load = load;
+  // the load has settled once its job, its cache writes and the deletions they start are over (one turn after the writes: a failed
+  // write's deletion starts just after it), and it leaves the registry then
+  load.settled = job.catch(() => null).then(() => Promise.all((load.puts || []).map((put) => put.catch(() => {}))))
+    .then(() => writes.get(key)).then(() => new Promise((turn) => setTimeout(turn, 0)))
+    .then(() => deleting.get(key)).catch(() => {}).then(() => { load.done = true; if (loads.get(key) === load) loads.delete(key); });
   pending.set(key, job);
   return job;
 }
@@ -2057,12 +2194,23 @@ self.addEventListener('fetch', (event) => {
     const range = request.headers.get('Range');
     const cache = await openCache();
     const key = url + '?v=' + entry.sha1;
+    // a read of a page that stopped starts no load and stores nothing (stopLoads): it joins a load under way, else it is read as
+    // a file this worker does not store
+    const page = pageOf(event.clientId);
+    const stopped = () => stoppedPages.has(page);   // (asked at each step: the page may stop while its read waits)
+    const storing = () => !stopped();
+    const live = () => pending.has(key) && !loadAborted(pending.get(key).load);   // a load under way that no stop aborted
     // a code file that still differed from the list after its second fetch is refused; a data file that differed is read from
     // the network as before, and a page that has not heard of it yet is told (a reload in this worker's life)
     if (codeMismatch(key, entry)) return refuse(key, entry);
     if (mismatches.has(mismatchKey(key, entry.size))) tellMismatch(mismatchKey(key, entry.size));
     if (failed.has(key)) return toNetwork(key, range);
-    if (blobs.has(key)) return slice(key, null, range, url, event.clientId);
+    // (not the copy of a load a stop aborted: the read waits for a fresh load, or is read as a file this worker does not store; nor,
+    // for a page that has not stopped, a stopped page's unstored copy: fill starts the load that stores it)
+    if (blobs.has(key) && !loadAborted(loads.get(key)) && !(blobs.get(key).unstored && !stopped())) {
+      if (loads.has(key)) interest(key, page);   // (a load still writing the file is this page's too: no other page's stop aborts it)
+      return slice(key, null, range, url, event.clientId);
+    }
     // a file this worker is loading, or one Cache Storage has nothing of, is not looked up there (see indexStore)
     const hit = !pending.has(key) && await mayBeStored(key) ? await cachedResponse(cache, key) : null;
     if (hit) { report(url, entry.size, true); return slice(key, hit, range, url); }
@@ -2071,7 +2219,7 @@ self.addEventListener('fetch', (event) => {
     // loaded the same bytes again after the level; a whole read joins the file's one load. A late file is never split into parts
     // (PageContract.md; check_stage.py refuses it, the page stops on one), so its own URL serves the range
     if (isLate(entry) && !releasedPage(map) && !pending.has(key) && range) {
-      if (!EARLY_LATE_FILL || !cacheable(url, entry)) return rangeNetwork(cache, key, url, range, entry);
+      if (!EARLY_LATE_FILL || !cacheable(url, entry) || stopped()) return rangeNetwork(cache, key, url, range, entry, storing);
       // (sw.js?late=early) this read starts the file's one load below, at low priority, and is answered as any read of a file
       // still arriving
       if (!lowPriority.has(key)) {
@@ -2084,18 +2232,28 @@ self.addEventListener('fetch', (event) => {
     // the reads
     // (a file whose load is under way, a tier prefetch's for one, joins that load: its bytes are being stored already and never
     // count against the room again)
-    if (!cacheable(url, entry) || (!pending.has(key) && !(await fits(entry.size)))) {
-      // a code file this worker can't store is still checked before any read gets its bytes (uncachedCode)
-      if (await uncachedCode(key, url, entry)) return slice(key, null, range, url, event.clientId);
+    // a code file this worker can't store is still checked before any read gets its bytes (uncachedCode)
+    const unstored = async () => {
+      const prior = loads.get(key);
+      if (loadAborted(prior) && prior.settled) await prior.settled;   // (so the code check's fetches are not the aborted load's)
+      if (await uncachedCode(key, url, entry)) {
+        const held = blobs.get(key);
+        const answer = await slice(key, null, range, url, event.clientId);
+        // (a page that stopped leaves a copy in memory that is no stored file: a later page's load stores it, fill)
+        if (stopped() && cacheable(url, entry) && held && blobs.get(key) === held) held.unstored = true;
+        return answer;
+      }
       if (codeMismatch(key, entry)) return refuse(key, entry);
       return toNetwork(key, range);
-    }
+    };
+    if (!cacheable(url, entry) || (stopped() && !live()) || (!pending.has(key) && !(await fits(entry.size)))) return unstored();
     // The event holds the worker until the whole-file load and its cache writes (pieces, sha1 check, index) are done
-    const filling = fill(url, entry);
+    const filling = fill(url, entry, page);
     holdFor(event, filling.then(() => writes.get(key)).catch(() => {}));
-    const fromTail = await tailRead(entry, range, url);
+    // (an aborted load's pieces and stream answer no read: the read waits for its fill's answer)
+    const fromTail = live() ? await tailRead(entry, range, url) : null;
     if (fromTail) return fromTail;
-    const progress = arriving.get(key) || await starting.get(key);
+    const progress = live() ? arriving.get(key) || await starting.get(key) : null;
     // the module's whole read joins its download (moduleStream): the page compiles as the bytes arrive
     if (progress && !range && progress.stream && !progress.done) {
       return new Response(progress.stream(event.clientId), { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(entry.size) }) });
@@ -2105,18 +2263,20 @@ self.addEventListener('fetch', (event) => {
       // for the whole-file load to reach it (engine_preinit waited 42 s at 50 Mbit); the whole file still fills behind it
       if (RANGES_TO_NETWORK && !arrivedBy(progress, entry, range) && worthNetwork(progress, entry, range)) {
         post({ type: 'log', text: 'SW RANGE_NET ' + url.split('/').pop() + ' ' + range });
-        return rangeNetwork(cache, key, url, range, entry);
+        return rangeNetwork(cache, key, url, range, entry, storing);
       }
       const answer = await partial(progress, entry, range, url, RANGES_TO_NETWORK ? RANGE_WAIT_STALL_MS : 0);
       if (answer === 'stalled') {
         post({ type: 'log', text: `SW RANGE_STALL ${url.split('/').pop()} ${range}: its load brought no byte for ${RANGE_WAIT_STALL_MS} ms, ended; from the network` });
         if (progress.stop) progress.stop();
-        return rangeNetwork(cache, key, url, range, entry);
+        return rangeNetwork(cache, key, url, range, entry, storing);
       }
       if (answer) return answer;
     }
     const filled = await filling;
-    return filled ? slice(key, filled, range, url, event.clientId) : codeMismatch(key, entry) ? refuse(key, entry) : toNetwork(key, range);
+    if (filled) return slice(key, filled, range, url, event.clientId);
+    // (a stopped page's read whose load a stop aborted is read as a file this worker does not store)
+    return codeMismatch(key, entry) ? refuse(key, entry) : stopped() ? unstored() : toNetwork(key, range);
   })().then((response) => {
     const told = fileAnswered(url, listed, response, event.clientId, request.headers.get('Range'));
     if (told) holdFor(event, told);   // the pages are told before the worker may stop
