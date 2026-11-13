@@ -6234,14 +6234,20 @@ FBinningData FRenderer::AddPass_Rasterize(
 
 	// Curve's tiled rasterizer needs to run before the tesselation passes as the tesselation AddPass_Binning() will reset the RasterGroupMeta, 
 	// and culling data will be become invalid
-	if (DispatchContext.CurveResources.IsValid() && bMainPass)
+	if (DispatchContext.CurveResources.IsValid())
 	{
 		AddPass_CurveTiledRasterize(
 			DispatchContext,
 			ClusterBinning,
-			bMainPass ? MainRasterizeArgsSWHW : PostRasterizeArgsSWHW,
+			ClusterOffsetSWHW,
 			ClusterBinning.IndirectArgs,
 			ERDGPassFlags::Compute);
+
+		// The post pass clears these tiles, so draw the debug view before it runs.
+		if (bMainPass && !VirtualShadowMapArray && IsNaniteCurveDebugEnabled())
+		{
+			AddPass_CurveDebug(DispatchContext);
+		}
 	}
 
 	if (bTessellationEnabled)
@@ -7067,11 +7073,6 @@ void FRenderer::DrawGeometry(
 			OccludedPatches,
 			false
 		);
-	}
-
-	if (DispatchContext.CurveResources.IsValid() && !VirtualShadowMapArray && IsNaniteCurveDebugEnabled())
-	{
-		AddPass_CurveDebug(DispatchContext);
 	}
 
 	if (RasterContext.RasterMode != EOutputBufferMode::DepthOnly)
