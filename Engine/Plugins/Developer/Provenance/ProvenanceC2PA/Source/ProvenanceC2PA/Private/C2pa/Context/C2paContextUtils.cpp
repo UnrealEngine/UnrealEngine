@@ -12,9 +12,9 @@
 #include "Dom/JsonValue.h"
 #include "LogProvenanceC2PA.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
+#include "Provenance/Settings/ConfiguredPathUtilsC2PA.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Settings/ProvenanceSettingsGlobalC2PA.h"
@@ -53,7 +53,7 @@ static TSharedPtr<FJsonObject> MakeTrustAnchor(const FFilePath& InFile)
 		return nullptr;
 	}
 
-	const FString Path = FPaths::IsRelative(InFile.FilePath) ? FPaths::Combine(FPaths::RootDir(), InFile.FilePath) : InFile.FilePath;
+	const FString Path = ConfiguredPathUtils::ToAbsolute(InFile.FilePath);
 	FString Certificates;
 	if (!FFileHelper::LoadFileToString(Certificates, *Path))
 	{
