@@ -13,6 +13,8 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Styling/AppStyle.h"
 #include "Materials/MaterialEnumeration.h"
 #include "Materials/MaterialInterface.h"
@@ -27,11 +29,13 @@
 #include "MaterialEditor/DEditorVectorParameterValue.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialEditingLibrary.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialLayerSignature.h"
 #include "Materials/MaterialExpressionChannelMaskParameter.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -218,6 +222,11 @@ namespace UE::MaterialPropertyHelpers::Private
 
 bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAssetData, FMaterialLayersFunctions* LayerFunction, EMaterialParameterAssociation MaterialType, int32 Index)
 {
+	return FilterLayerAssets(InAssetData, LayerFunction, MaterialType, Index, UE::MaterialLayers::FLayerSignature());
+}
+
+bool FMaterialPropertyHelpers::FilterLayerAssets(FAssetData const& InAssetData, FMaterialLayersFunctions* LayerFunction, EMaterialParameterAssociation MaterialType, int32 Index, UE::MaterialLayers::FLayerSignature const& InSignature)
+{
 	bool bShouldAssetBeFilteredOut = true;
 
 	const FName FilterTag = FName(TEXT("MaterialFunctionUsage"));
@@ -262,12 +271,90 @@ bool FMaterialPropertyHelpers::FilterLayerAssets(const struct FAssetData& InAsse
 			break;
 		}
 
+		if (bShouldAssetBeFilteredOut || (RootPath.IsNull() && !InSignature.Payload))
+		{
+			return bShouldAssetBeFilteredOut;
+		}
+
+		const FSoftObjectPath CandidateRootPath = UE::MaterialPropertyHelpers::Private::GetCandidateRootFunctionPath(InAssetData);
 		if (!RootPath.IsNull())
 		{
-			bShouldAssetBeFilteredOut = UE::MaterialPropertyHelpers::Private::GetCandidateRootFunctionPath(InAssetData) != RootPath;
+			bShouldAssetBeFilteredOut = CandidateRootPath != RootPath;
+		}
+
+		// Function instances inherit their pins, so the root function's package is the one that references the payload aggregate
+		if (!bShouldAssetBeFilteredOut && InSignature.Payload)
+		{
+			// The registry reports the dependencies of the saved package, so a root function with unsaved edits is never hidden
+			const FName CandidateRootPackageName = CandidateRootPath.GetLongPackageFName();
+			UPackage const* CandidateRootPackage = FindObjectFast<UPackage>(nullptr, CandidateRootPackageName);
+			if (!CandidateRootPackage || !CandidateRootPackage->IsDirty())
+			{
+				// A package the registry holds no dependencies for is kept, the pick is still checked against the signature
+				TArray<FName> RootDependencies;
+				if (IAssetRegistry::GetChecked().GetDependencies(CandidateRootPackageName, RootDependencies))
+				{
+					bShouldAssetBeFilteredOut = !UE::MaterialLayers::CanPackageMatchSignature(RootDependencies, InSignature);
+				}
+			}
 		}
 	}
 	return bShouldAssetBeFilteredOut;
+}
+
+bool FMaterialPropertyHelpers::FilterLayerAssetsWithLiveSignature(FAssetData const& InAssetData, FMaterialLayersFunctions* InLayerFunction, EMaterialParameterAssociation InMaterialType, int32 InIndex, TWeakObjectPtr<UMaterialInterface const> InMaterial, TWeakObjectPtr<UMaterialExpressionMaterialAttributeLayers const> InLayersExpression)
+{
+	UMaterialExpressionMaterialAttributeLayers const* LayersExpression = InLayersExpression.Get();
+	if (!LayersExpression)
+	{
+		LayersExpression = UMaterialExpressionMaterialAttributeLayers::FindInMaterial(InMaterial.Get());
+	}
+	return FilterLayerAssets(InAssetData, InLayerFunction, InMaterialType, InIndex, LayersExpression ? LayersExpression->GetSignature() : UE::MaterialLayers::FLayerSignature());
+}
+
+FText FMaterialPropertyHelpers::GetLayerSignatureError(UMaterialInterface const* InMaterial, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation)
+{
+	if (!InFunction)
+	{
+		return FText::GetEmpty();
+	}
+	return GetLayerSignatureError(UMaterialExpressionMaterialAttributeLayers::FindInMaterial(InMaterial), InFunction, InAssociation);
+}
+
+FText FMaterialPropertyHelpers::GetLayerSignatureError(UMaterialExpressionMaterialAttributeLayers const* InLayersExpression, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation)
+{
+	if (!InLayersExpression || !InFunction)
+	{
+		return FText::GetEmpty();
+	}
+
+	FText Error;
+	UE::MaterialLayers::MatchesSignature(InFunction, InLayersExpression->GetSignature(), InAssociation == EMaterialParameterAssociation::BlendParameter, Error);
+	return Error;
+}
+
+bool FMaterialPropertyHelpers::RefuseMismatchedLayerAsset(FAssetData const& InAssetData, UMaterialExpressionMaterialAttributeLayers const* InLayersExpression, EMaterialParameterAssociation InAssociation)
+{
+	if (!InLayersExpression)
+	{
+		return false;
+	}
+
+	UMaterialFunctionInterface* PickedFunction = Cast<UMaterialFunctionInterface>(InAssetData.GetAsset());
+	const FText Error = GetLayerSignatureError(InLayersExpression, PickedFunction, InAssociation);
+	if (Error.IsEmpty())
+	{
+		return false;
+	}
+
+	FNotificationInfo Info(FText::Format(LOCTEXT("LayerSignatureMismatchToast", "{0} cannot be used here: {1}"), FText::FromName(InAssetData.AssetName), Error));
+	Info.ExpireDuration = 5.0f;
+	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+	if (Notification.IsValid())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_Fail);
+	}
+	return true;
 }
 
 FReply FMaterialPropertyHelpers::OnClickedSaveNewMaterialInstance(UMaterialInterface* Parent, UObject* EditorObject)

@@ -9,6 +9,7 @@
 #include "Input/Reply.h"
 
 struct FAssetData;
+class UMaterialExpressionMaterialAttributeLayers;
 enum EMaterialLayerRowType
 {
 	Layer,
@@ -35,6 +36,8 @@ public:
 	{
 		return PropertyUtilities.Pin();
 	}
+	/** The layers node whose FMaterialLayersFunctions this customization edits, or null */
+	UMaterialExpressionMaterialAttributeLayers const* GetLayersExpression() const;
 	void RebuildChildren();
 protected:
 	void OnObjectChanged(const FAssetData&) {};

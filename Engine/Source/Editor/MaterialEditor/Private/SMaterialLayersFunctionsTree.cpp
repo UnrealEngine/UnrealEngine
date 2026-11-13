@@ -25,6 +25,8 @@
 #include "MaterialEditor/MaterialEditorPreviewParameters.h"
 #include "Widgets/Input/SButton.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialExpressionMaterialAttributeLayers.h"
+#include "Materials/MaterialAggregate.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -479,7 +481,8 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 		EMaterialParameterAssociation InAssociation = StackParameterData->ParameterInfo.Association;
 
-		FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateStatic(&FMaterialPropertyHelpers::FilterLayerAssets, Tree->FunctionInstance, InAssociation, StackParameterData->ParameterInfo.Index);
+		FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateStatic(&FMaterialPropertyHelpers::FilterLayerAssetsWithLiveSignature, Tree->FunctionInstance, InAssociation, StackParameterData->ParameterInfo.Index,
+			TWeakObjectPtr<UMaterialInterface const>(MaterialEditorInstance->SourceInstance), TWeakObjectPtr<UMaterialExpressionMaterialAttributeLayers const>());
 
 		FOnSetObject AssetChanged = FOnSetObject::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::RefreshOnAssetChange, StackParameterData->ParameterInfo.Index, InAssociation);
 
@@ -588,6 +591,29 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		}
 
 		LeftSideWidget->SetEnabled(InArgs._InTree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex]);
+
+		// Checked once per row. The tree is rebuilt when the base material or a function it uses is applied, and when a function is picked
+		const FText LayerSignatureError = GetLayerSignatureError(InArgs._InTree);
+		if (!LayerSignatureError.IsEmpty())
+		{
+			TSharedRef<SWidget> NameWidget = LeftSideWidget;
+			LeftSideWidget = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Warning"))
+					.ToolTipText(LayerSignatureError)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					NameWidget
+				];
+		}
 	}
 // END ASSET
 
@@ -870,6 +896,28 @@ FString SMaterialLayersFunctionsInstanceTreeItem::GetInstancePath(SMaterialLayer
 	return InstancePath;
 }
 
+FText SMaterialLayersFunctionsInstanceTreeItem::GetLayerSignatureError(SMaterialLayersFunctionsInstanceTree* InTree) const
+{
+	if (!InTree || !InTree->FunctionInstance || !MaterialEditorInstance)
+	{
+		return FText::GetEmpty();
+	}
+
+	const EMaterialParameterAssociation Association = StackParameterData->ParameterInfo.Association;
+	const int32 FunctionIndex = StackParameterData->ParameterInfo.Index;
+	UMaterialFunctionInterface* Function = nullptr;
+	if (Association == EMaterialParameterAssociation::BlendParameter && InTree->FunctionInstance->Blends.IsValidIndex(FunctionIndex))
+	{
+		Function = InTree->FunctionInstance->Blends[FunctionIndex];
+	}
+	else if (Association == EMaterialParameterAssociation::LayerParameter && InTree->FunctionInstance->Layers.IsValidIndex(FunctionIndex))
+	{
+		Function = InTree->FunctionInstance->Layers[FunctionIndex];
+	}
+	UMaterialInterface const* EditedMaterial = MaterialEditorInstance->SourceInstance;
+	return FMaterialPropertyHelpers::GetLayerSignatureError(EditedMaterial, Function, Association);
+}
+
 void SMaterialLayersFunctionsInstanceTree::Construct(const FArguments& InArgs)
 {
 	ColumnSizeData.SetValueColumnWidth(0.5f);
@@ -969,6 +1017,12 @@ void SMaterialLayersFunctionsInstanceTree::SetParentsExpansionState()
 
 void SMaterialLayersFunctionsInstanceTree::RefreshOnAssetChange(const struct FAssetData& InAssetData, int32 Index, EMaterialParameterAssociation MaterialType)
 {
+	// The picker reads the stored function every frame, so returning before the assignment leaves it showing the previous one
+	if (FMaterialPropertyHelpers::RefuseMismatchedLayerAsset(InAssetData, UMaterialExpressionMaterialAttributeLayers::FindInMaterial(MaterialEditorInstance->SourceInstance), MaterialType))
+	{
+		return;
+	}
+
 	FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(InAssetData, Index, MaterialType, FunctionInstanceHandle, FunctionInstance);
 	//set their overrides back to 0
 	MaterialEditorInstance->CleanParameterStack(Index, MaterialType);

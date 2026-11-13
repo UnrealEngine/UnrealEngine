@@ -39,6 +39,7 @@
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialInstanceSupport.h"
+#include "Materials/MaterialLayerSignature.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionUtils.h"
 #include "Materials/MaterialToMIR.h"
@@ -7542,6 +7543,59 @@ void UMaterialExpressionMaterialAttributeLayers::PostEditChangeProperty(FPropert
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	RebuildLayerGraph(false);
+
+	// The aggregates decide the pin types and whether the ReadOnly pin exists
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialAttributeLayers, PayloadAggregate) &&
+		MemberPropertyName != GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialAttributeLayers, ReadOnlyAggregate))
+	{
+		return;
+	}
+
+	// The graph only syncs inputs that have a pin, so the hidden ReadOnly pin would keep its link after the source is deleted.
+	// The property edit transaction already holds this node, so undo restores the link.
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialAttributeLayers, ReadOnlyAggregate) && !ReadOnlyAggregate)
+	{
+		Modify();
+		ReadOnly.Expression = nullptr;
+		ReadOnly.OutputIndex = 0;
+	}
+
+	if (GraphNode)
+	{
+		GraphNode->ReconstructNode();
+	}
+}
+
+UE::MaterialLayers::FLayerSignature UMaterialExpressionMaterialAttributeLayers::GetSignature() const
+{
+	UE::MaterialLayers::FLayerSignature Signature;
+	Signature.Payload = PayloadAggregate;
+	Signature.ReadOnly = ReadOnlyAggregate;
+	return Signature;
+}
+
+bool UMaterialExpressionMaterialAttributeLayers::IsReadOnlyInputActive() const
+{
+	return ReadOnlyAggregate && ReadOnly.GetTracedInput().Expression;
+}
+
+UMaterialExpressionMaterialAttributeLayers* UMaterialExpressionMaterialAttributeLayers::FindInMaterial(UMaterialInterface const* InMaterial)
+{
+	UMaterial const* BaseMaterial = InMaterial ? InMaterial->GetMaterial() : nullptr;
+	if (!BaseMaterial)
+	{
+		return nullptr;
+	}
+
+	for (UMaterialExpression* Expression : BaseMaterial->GetExpressions())
+	{
+		if (UMaterialExpressionMaterialAttributeLayers* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(Expression))
+		{
+			return LayersExpression;
+		}
+	}
+	return nullptr;
 }
 #endif // WITH_EDITOR
 
@@ -7699,7 +7753,7 @@ void UMaterialExpressionMaterialAttributeLayers::LogError(FMaterialCompiler* Com
 
 	if (Compiler)
 	{
-		Compiler->Errorf(ErrorMsg);
+		Compiler->Errorf(TEXT("%s"), ErrorMsg);
 	}
 	else
 	{
@@ -7715,10 +7769,21 @@ UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpres
 		return Result;
 	}
 
+	// Bottom and Top carry the payload, MaterialAttributes or an aggregate. The read-only input is never one of them.
+	auto IsPayloadInput = [](FFunctionExpressionInput const& InInput)
+	{
+		UMaterialExpressionFunctionInput const* Expression = InInput.ExpressionInput;
+		if (!Expression || Expression->BlendInputRelevance == EBlendInputRelevance::ReadOnly)
+		{
+			return false;
+		}
+		return Expression->InputType == FunctionInput_MaterialAttributes || Expression->InputType == FunctionInput_Aggregate;
+	};
+
 	// Pass 1: explicit BlendInputRelevance tags.
 	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
 	{
-		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		if (!IsPayloadInput(Input))
 		{
 			continue;
 		}
@@ -7738,10 +7803,10 @@ UMaterialExpressionMaterialAttributeLayers::FBlendCallerMAInputs UMaterialExpres
 		return Result;
 	}
 
-	// Pass 2: positional fallback over MA-typed inputs with General relevance.
+	// Pass 2: positional fallback over payload inputs with General relevance.
 	for (FFunctionExpressionInput& Input : Blend->FunctionInputs)
 	{
-		if (!Input.ExpressionInput || Input.ExpressionInput->InputType != FunctionInput_MaterialAttributes)
+		if (!IsPayloadInput(Input))
 		{
 			continue;
 		}
@@ -7769,17 +7834,33 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(FMat
 	return ValidateLayerConfiguration(ParamLayers ? *ParamLayers : DefaultLayers, Compiler, bReportErrors);
 }
 
-bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const
+bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors, TArray<FString>* OutErrors) const
 {
 #define COMPILER_OR_LOG_ERROR(Format, ...)				\
 	if (bReportErrors)									\
 	{													\
 		LogError(Compiler, Format, ##__VA_ARGS__);		\
+	}													\
+	if (OutErrors)										\
+	{													\
+		OutErrors->Add(FString::Printf(Format, ##__VA_ARGS__));	\
 	}
 
 	const TArray<UMaterialFunctionInterface*>& Layers = InLayers.Layers;
 	const TArray<UMaterialFunctionInterface*>& Blends = InLayers.Blends;
 	const TArray<bool>& LayerStates = InLayers.EditorOnly.LayerStates;
+	const UE::MaterialLayers::FLayerSignature Signature = GetSignature();
+
+	// The read-only input is passed alongside the payload, it does not count towards the payload inputs
+	auto CountPayloadInputs = [](UMaterialFunctionInterface* InFunction)
+	{
+		TArray<UMaterialExpressionFunctionInput*> InputExpressions;
+		InFunction->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
+		return Algo::CountIf(InputExpressions, [](UMaterialExpressionFunctionInput const* InInput)
+		{
+			return InInput->BlendInputRelevance != EBlendInputRelevance::ReadOnly;
+		});
+	};
 
 	bool bIsValid = true;
 	const int32 NumLayers = Layers.Num();
@@ -7807,15 +7888,17 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(cons
 					bIsValid = false;
 				}
 			}
-			else
+			else if (CountPayloadInputs(Layer) > AcceptableNumLayerMAInputs)
 			{
-				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
-				Layer->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
-				if (InputExpressions.Num() > AcceptableNumLayerMAInputs)
-				{
-					COMPILER_OR_LOG_ERROR(TEXT("Layer %i, %s, must have one MaterialAttributes input only."), LayerIndex, *Layer->GetName());
-					bIsValid = false;
-				}
+				COMPILER_OR_LOG_ERROR(TEXT("Layer %i, %s, must have one MaterialAttributes input only."), LayerIndex, *Layer->GetName());
+				bIsValid = false;
+			}
+
+			FText SignatureError;
+			if (!UE::MaterialLayers::MatchesSignature(Layer, Signature, false, SignatureError))
+			{
+				COMPILER_OR_LOG_ERROR(TEXT("Layer %i, %s: %s"), LayerIndex, *Layer->GetName(), *SignatureError.ToString());
+				bIsValid = false;
 			}
 
 			if (LayerStates[LayerIndex])
@@ -7844,16 +7927,17 @@ bool UMaterialExpressionMaterialAttributeLayers::ValidateLayerConfiguration(cons
 					bIsValid = false;
 				}
 			}
-			else
+			else if (CountPayloadInputs(Blend) != AcceptableNumBlendMAInputs)
 			{
-				TArray<UMaterialExpressionFunctionInput*> InputExpressions;
-				Blend->GetAllExpressionsOfType<UMaterialExpressionFunctionInput>(InputExpressions, false);
+				COMPILER_OR_LOG_ERROR(TEXT("Blend %i, %s, must have two MaterialAttributes inputs."), BlendIndex, *Blend->GetName());
+				bIsValid = false;
+			}
 
-				if (InputExpressions.Num() != AcceptableNumBlendMAInputs)
-				{
-					COMPILER_OR_LOG_ERROR(TEXT("Blend %i, %s, must have two MaterialAttributes inputs."), BlendIndex, *Blend->GetName());
-					bIsValid = false;
-				}
+			FText SignatureError;
+			if (!UE::MaterialLayers::MatchesSignature(Blend, Signature, true, SignatureError))
+			{
+				COMPILER_OR_LOG_ERROR(TEXT("Blend %i, %s: %s"), BlendIndex, *Blend->GetName(), *SignatureError.ToString());
+				bIsValid = false;
 			}
 		}
 		
@@ -7965,12 +8049,36 @@ UMaterialFunctionInterface* UMaterialExpressionMaterialAttributeLayers::GetParam
 #if WITH_EDITOR
 int32 UMaterialExpressionMaterialAttributeLayers::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	static constexpr TCHAR NewTranslatorRequiredError[] = TEXT("Material Attribute Layers: the payload aggregate and the ReadOnly input require the new material translator.");
+	if (PayloadAggregate || IsReadOnlyInputActive())
+	{
+		return Compiler->Errorf(NewTranslatorRequiredError);
+	}
+
 	int32 Result = INDEX_NONE;
 
 	const FMaterialLayersFunctions* OverrideLayers = Compiler->GetMaterialLayers();
 	OverrideLayerGraph(OverrideLayers);
 
-	if (ValidateLayerConfiguration(Compiler, true) && bIsLayerGraphBuilt)
+	// Legacy never passes the read-only data and wires the Input pin into a layer's first input, which may be the read-only one
+	auto DeclaresReadOnlyInput = [](TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> const& InCallers, int32 InNumActiveCallers)
+	{
+		for (int32 CallerIndex = 0; CallerIndex < InNumActiveCallers; ++CallerIndex)
+		{
+			UMaterialExpressionMaterialFunctionCall* Caller = InCallers[CallerIndex];
+			if (Caller->MaterialFunction && UE::MaterialLayers::FindReadOnlyInput(Caller->FunctionInputs))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (DeclaresReadOnlyInput(LayerCallers, NumActiveLayerCallers) || DeclaresReadOnlyInput(BlendCallers, NumActiveBlendCallers))
+	{
+		Result = Compiler->Errorf(NewTranslatorRequiredError);
+	}
+	else if (ValidateLayerConfiguration(Compiler, true) && bIsLayerGraphBuilt)
 	{
 		if (NumActiveBlendCallers > 0 && BlendCallers[NumActiveBlendCallers-1]->MaterialFunction)
 		{
@@ -8024,12 +8132,59 @@ void UMaterialExpressionMaterialAttributeLayers::GetExpressionToolTip(TArray<FSt
 
 FName UMaterialExpressionMaterialAttributeLayers::GetInputName(int32 InputIndex) const
 {
+	if (InputIndex == 1)
+	{
+		return GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialAttributeLayers, ReadOnly);
+	}
 	return NAME_None;
+}
+
+FExpressionInput* UMaterialExpressionMaterialAttributeLayers::GetInput(int32 InputIndex)
+{
+	if (InputIndex == 0)
+	{
+		return &Input;
+	}
+	if (InputIndex == 1 && ReadOnlyAggregate)
+	{
+		return &ReadOnly;
+	}
+	return nullptr;
+}
+
+TArrayView<FExpressionInput*> UMaterialExpressionMaterialAttributeLayers::GetInputsView()
+{
+	CachedInputs.Empty();
+	CachedInputs.Push(&Input);
+	if (ReadOnlyAggregate)
+	{
+		CachedInputs.Push(&ReadOnly);
+	}
+	return CachedInputs;
 }
 
 EMaterialValueType UMaterialExpressionMaterialAttributeLayers::GetInputValueType(int32 InputIndex)
 {
+	// An aggregate pin has no material value type, as on aggregate function inputs
+	if (InputIndex == 1 || PayloadAggregate)
+	{
+		return MCT_Unknown;
+	}
 	return MCT_MaterialAttributes;
+}
+
+EMaterialValueType UMaterialExpressionMaterialAttributeLayers::GetOutputValueType(int32 OutputIndex)
+{
+	if (PayloadAggregate)
+	{
+		return MCT_Unknown;
+	}
+	return Super::GetOutputValueType(OutputIndex);
+}
+
+bool UMaterialExpressionMaterialAttributeLayers::IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	return PayloadAggregate == nullptr;
 }
 #endif // WITH_EDITOR
 
@@ -15453,7 +15608,7 @@ void UMaterialFunctionMaterialLayerBlend::PostLoad()
 
 		if (!TopAssigned || !BottomAssigned)
 		{
-			UE_LOGF(LogMaterial, Warning, "Legacy Material Layer Blend Function \"%ls\" has renamed Top and Bottom input nodes. Please manually set BlendInputRelevance on these nodes to their relative type.", *GetFullName());
+			UE_LOGF(LogMaterial, Warning, "Legacy Material Layer Blend Function \"%ls\" has renamed Top and Bottom input nodes. Please manually set Layer Input Role (BlendInputRelevance) on these nodes to Blend Top and Blend Bottom.", *GetFullName());
 		}
 	}
 #endif

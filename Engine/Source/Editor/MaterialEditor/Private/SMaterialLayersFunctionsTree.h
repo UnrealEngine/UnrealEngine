@@ -95,6 +95,9 @@ public:
 	UMaterialEditorInstanceConstant* MaterialEditorInstance;
 
 	FString GetInstancePath(SMaterialLayersFunctionsInstanceTree* InTree) const;
+
+	/** Empty when this asset row's function matches the layers node of the edited instance's base material, else the mismatch. Evaluated once when the row is built. */
+	FText GetLayerSignatureError(SMaterialLayersFunctionsInstanceTree* InTree) const;
 };
 
 class SMaterialLayersFunctionsWrapper: public SCompoundWidget

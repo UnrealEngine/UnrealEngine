@@ -26,6 +26,14 @@ class IPropertyHandle;
 class UDEditorParameterValue;
 enum class ECheckBoxState : uint8;
 class UMaterialInterface;
+class UMaterialFunctionInterface;
+class UMaterialAggregate;
+class UMaterialExpressionMaterialAttributeLayers;
+
+namespace UE::MaterialLayers
+{
+	struct FLayerSignature;
+}
 
 DECLARE_DELEGATE_OneParam(FGetShowHiddenParameters, bool&);
 
@@ -258,7 +266,26 @@ public:
 
 	static UE_API void OnMaterialLayerAssetChanged(const struct FAssetData& InAssetData, int32 Index, EMaterialParameterAssociation MaterialType, TSharedPtr<class IPropertyHandle> InHandle, FMaterialLayersFunctions* InMaterialFunction);
 
+	/** True to hide InAssetData from the layer or blend picker, with no layers node to match. */
 	static UE_API bool FilterLayerAssets(const struct FAssetData& InAssetData, FMaterialLayersFunctions* LayerFunction, EMaterialParameterAssociation MaterialType, int32 Index);
+
+	/** True to hide InAssetData from the layer or blend picker. InSignature is the signature of the layers node of the edited material's base material. */
+	static UE_API bool FilterLayerAssets(FAssetData const& InAssetData, FMaterialLayersFunctions* InLayerFunction, EMaterialParameterAssociation InMaterialType, int32 InIndex, UE::MaterialLayers::FLayerSignature const& InSignature);
+
+	/**
+	 * FilterLayerAssets for a picker delegate, whose payload GC does not see. The signature is read at call time from InLayersExpression,
+	 * or when that is null from the layers node of InMaterial's base material, so the list follows edits to the node. With neither it filters as the default signature.
+	 */
+	static UE_API bool FilterLayerAssetsWithLiveSignature(FAssetData const& InAssetData, FMaterialLayersFunctions* InLayerFunction, EMaterialParameterAssociation InMaterialType, int32 InIndex, TWeakObjectPtr<UMaterialInterface const> InMaterial, TWeakObjectPtr<UMaterialExpressionMaterialAttributeLayers const> InLayersExpression);
+
+	/** Empty when InFunction matches the layers node of InMaterial's base material, else the mismatch. */
+	static UE_API FText GetLayerSignatureError(UMaterialInterface const* InMaterial, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation);
+
+	/** Empty when InFunction matches InLayersExpression, or InLayersExpression is null, else the mismatch. */
+	static UE_API FText GetLayerSignatureError(UMaterialExpressionMaterialAttributeLayers const* InLayersExpression, UMaterialFunctionInterface* InFunction, EMaterialParameterAssociation InAssociation);
+
+	/** Shows a failure toast and returns true when the function picked in InAssetData cannot be used under InLayersExpression. */
+	static UE_API bool RefuseMismatchedLayerAsset(FAssetData const& InAssetData, UMaterialExpressionMaterialAttributeLayers const* InLayersExpression, EMaterialParameterAssociation InAssociation);
 
 	static UE_API FReply OnClickedSaveNewMaterialInstance(class UMaterialInterface* Object, UObject* EditorObject);
 	static FReply OnClickedSaveNewMaterialInstance(TObjectPtr<class UMaterialInterface> Object, UObject* EditorObject) { return OnClickedSaveNewMaterialInstance(Object.Get(), EditorObject); }

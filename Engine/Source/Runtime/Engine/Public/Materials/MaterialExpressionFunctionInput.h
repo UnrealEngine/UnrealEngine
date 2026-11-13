@@ -40,9 +40,19 @@ enum EFunctionInputType : int
 UENUM()
 enum EBlendInputRelevance : int
 {
-	General,
-	Top,
-	Bottom
+	/**
+	 * No explicit role, the default for every function input.
+	 * On a layer, the first input set to None receives the layer payload (the data flowing through the layer stack).
+	 * On a blend, when no inputs are set to Blend Bottom and Blend Top, the first two payload typed inputs set to None are used in that order.
+	 * Any other input set to None is an ordinary function input and uses its preview value.
+	 */
+	General UMETA(DisplayName = "None"),
+	/** Blend functions only: receives the layer being blended on top. */
+	Top UMETA(DisplayName = "Blend Top"),
+	/** Blend functions only: receives the result of the layers below. */
+	Bottom UMETA(DisplayName = "Blend Bottom"),
+	/** Layers and blends: receives the read-only data a Material Attribute Layers node passes to every layer and blend. Appended so stored values keep their meaning. */
+	ReadOnly UMETA(DisplayName = "Read Only")
 };
 
 UCLASS(hidecategories=object, MinimalAPI)
@@ -92,8 +102,8 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpression)
 	int32 SortPriority;
 
-	/** Marks that this input is necessary for blend function use **/
-	UPROPERTY(EditAnywhere, Category = MaterialExpressionFunctionInput)
+	/** Role of this input when the function is used as a material layer or layer blend. Ignored for any other function. */
+	UPROPERTY(EditAnywhere, Category = MaterialExpressionFunctionInput, meta = (DisplayName = "Layer Input Role"))
 	TEnumAsByte<enum EBlendInputRelevance> BlendInputRelevance = EBlendInputRelevance::General;
 
 #if WITH_EDITOR

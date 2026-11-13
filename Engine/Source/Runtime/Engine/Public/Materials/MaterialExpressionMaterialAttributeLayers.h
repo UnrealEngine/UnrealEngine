@@ -10,11 +10,18 @@
 #include "MaterialExpressionMaterialAttributeLayers.generated.h"
 
 class FMaterialCompiler;
+class UMaterialAggregate;
 class UMaterialFunctionInterface;
+class UMaterialInterface;
 class UMaterialExpressionMaterialFunctionCall;
 struct FFunctionExpressionInput;
 struct FMaterialParameterInfo;
 enum EFunctionInputType : int;
+
+namespace UE::MaterialLayers
+{
+	struct FLayerSignature;
+}
 
 /**
 * These defines are for tracking the required number of inputs / outputs for blends rather than the values being
@@ -31,9 +38,31 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 
 	UPROPERTY()
 	FMaterialAttributesInput Input;
+
+	UPROPERTY()
+	FExpressionInput ReadOnly;
 	
 	UPROPERTY(EditAnywhere, Category=Layers)
 	FMaterialLayersFunctions DefaultLayers;
+
+	/** Type of the Input pin and of the output. Empty means MaterialAttributes. New material translator only. */
+	UPROPERTY(EditAnywhere, Category = Layers)
+	TObjectPtr<UMaterialAggregate> PayloadAggregate;
+
+	/** Type of the optional ReadOnly pin, passed to every layer and blend that declares a read-only input. New material translator only. */
+	UPROPERTY(EditAnywhere, Category = Layers)
+	TObjectPtr<UMaterialAggregate> ReadOnlyAggregate;
+
+#if WITH_EDITOR
+	ENGINE_API UE::MaterialLayers::FLayerSignature GetSignature() const;
+	/** True when the ReadOnly pin is declared and connected. A connection left on a pin whose aggregate was cleared does not count. */
+	bool IsReadOnlyInputActive() const;
+	/**
+	 * The first layers node among the top-level expressions of InMaterial's base material, or null. Material functions are not searched.
+	 * Callers treat null as "no constraint" on the layer and blend functions.
+	 */
+	ENGINE_API static UMaterialExpressionMaterialAttributeLayers* FindInMaterial(UMaterialInterface const* InMaterial);
+#endif
 
 	const TArray<UMaterialFunctionInterface*>& GetLayers() const
 	{
@@ -107,7 +136,8 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	static void LogError(FMaterialCompiler* Compiler, const TCHAR* Format, ...);
 	bool ValidateLayerConfiguration(FMaterialCompiler* Compiler, bool bReportErrors);
 	// Structural validation against an explicit layers stack, without consulting the cached ParamLayers/DefaultLayers.
-	bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors) const;
+	// When OutErrors is set it also receives each error message, whatever bReportErrors is.
+	bool ValidateLayerConfiguration(const FMaterialLayersFunctions& InLayers, FMaterialCompiler* Compiler, bool bReportErrors, TArray<FString>* OutErrors = nullptr) const;
 
 	struct FBlendCallerMAInputs
 	{
@@ -115,7 +145,7 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 		FFunctionExpressionInput* Top    = nullptr;
 	};
 
-	// Resolve the MaterialAttributes slots in a blend caller's FunctionInputs that should receive the Bottom and Top expressions. 
+	// Resolve the payload slots (MaterialAttributes or aggregate, never the read-only input) in a blend caller's FunctionInputs that should receive the Bottom and Top expressions.
 	static FBlendCallerMAInputs ResolveBlendCallerMAInputs(UMaterialExpressionMaterialFunctionCall* Blend);
 #endif // WITH_EDITOR
 
@@ -133,9 +163,13 @@ class UMaterialExpressionMaterialAttributeLayers : public UMaterialExpression
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
 	virtual FName GetInputName(int32 InputIndex) const override;
+	virtual FExpressionInput* GetInput(int32 InputIndex) override;
+	UE_DEPRECATED_OVERRIDE(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
+	virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	virtual bool IsInputConnectionRequired(int32 InputIndex) const override {return false;}
 	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
-	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override {return true;}
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual bool IsResultMaterialAttributes(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
 	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override {return false;}
 #endif
 	//~ End UMaterialExpression Interface

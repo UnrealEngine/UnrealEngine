@@ -264,6 +264,7 @@
 #include "Materials/MaterialExpressionFloatToUInt.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialLayerSignature.h"
 #include "StaticParameterSet.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -461,6 +462,22 @@ struct FMaterialLayersTranslationState
 	TArray<TStrongObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
 };
 
+// Passes the ReadOnly pin to the read-only input of InOutCaller, if it has one. Returns the error when it has one and the pin is not active, else null.
+static MIR::FValueRef WireMaterialLayerReadOnlyInput(UMaterialExpressionMaterialAttributeLayers const& InSelf, UMaterialExpressionMaterialFunctionCall& InOutCaller, MIR::FEmitter& InOutEm)
+{
+	FFunctionExpressionInput* ReadOnlyInput = UE::MaterialLayers::FindReadOnlyInput(InOutCaller.FunctionInputs);
+	if (!ReadOnlyInput)
+	{
+		return {};
+	}
+	if (!InSelf.IsReadOnlyInputActive())
+	{
+		return InOutEm.Errorf(TEXT("MaterialAttributeLayers: %s declares a ReadOnly input, but the ReadOnly pin of the layers node is not connected."), *InOutCaller.MaterialFunction->GetName());
+	}
+	ReadOnlyInput->Input = InSelf.ReadOnly;
+	return {};
+}
+
 static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLayers& Self, MIR::FEmitter& Em)
 {
 	// Only one MaterialAttributeLayers expression is supported per material.
@@ -484,9 +501,10 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 	}
 	const TArray<bool>& LayerStates = EffectiveLayers->EditorOnly.LayerStates;
 
-	if (!Self.ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true))
+	TArray<FString> ValidationErrors;
+	if (!Self.ValidateLayerConfiguration(*EffectiveLayers, /*Compiler*/ nullptr, /*bReportErrors*/ true, &ValidationErrors))
 	{
-		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: invalid layer configuration."));
+		UE_MIR_ERROR(Em, TEXT("MaterialAttributeLayers: %s"), ValidationErrors.IsEmpty() ? TEXT("invalid layer configuration.") : *ValidationErrors[0]);
 	}
 
 	// Build transient layer callers in build-scoped storage.
@@ -507,11 +525,13 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		{
 			Caller->Outputs.Add(FunctionOutput.Output);
 		}
-		// Wire the layers expression Input pin into the first layer caller's first input (base material attributes).
-		if (Caller->FunctionInputs.Num() > 0 && Self.Input.GetTracedInput().Expression)
+		// Wire the layers expression Input pin into the layer caller's payload input (base material attributes).
+		FFunctionExpressionInput* PayloadInput = UE::MaterialLayers::FindLayerPayloadInput(Caller->FunctionInputs);
+		if (PayloadInput && Self.Input.GetTracedInput().Expression)
 		{
-			Caller->FunctionInputs[0].Input = Self.Input;
+			PayloadInput->Input = Self.Input;
 		}
+		UE_MIR_CHECK(Em, WireMaterialLayerReadOnlyInput(Self, *Caller, Em));
 		Caller->UpdateFromFunctionResource();
 
 		State->LayerCallers.Emplace(Caller);
@@ -539,6 +559,7 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 			{
 				Caller->Outputs.Add(FunctionOutput.Output);
 			}
+			UE_MIR_CHECK(Em, WireMaterialLayerReadOnlyInput(Self, *Caller, Em));
 			Caller->UpdateFromFunctionResource();
 		}
 
@@ -592,7 +613,18 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		// No active layers: pass through the Input pin.
 		FValueRef InputValue = Em.TryInput(&Self.Input);
 		UE_MIR_CHECK(Em, InputValue);
-		Em.Output(0, InputValue ? InputValue : MaterialToMIR::EmitDefaultMaterialAttributes(Em));
+		if (!Self.PayloadAggregate)
+		{
+			Em.Output(0, InputValue ? InputValue : MaterialToMIR::EmitDefaultMaterialAttributes(Em));
+			return;
+		}
+
+		FValueRef Error;
+		MIR::FAggregate const* MIRPayloadAggregate = MaterialToMIR::DeclareMaterialAggregate(Em, Self.PayloadAggregate, Error);
+		UE_MIR_CHECK(Em, Error);
+		FValueRef OutputValue = InputValue ? Em.CheckIsAggregate(InputValue, MIRPayloadAggregate) : Em.Aggregate(MIRPayloadAggregate);
+		UE_MIR_CHECK(Em, OutputValue);
+		Em.Output(0, OutputValue);
 		return;
 	}
 

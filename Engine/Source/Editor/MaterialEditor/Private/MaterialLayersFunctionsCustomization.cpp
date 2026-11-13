@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialLayersFunctionsCustomization.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionMaterialAttributeLayers.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialInterface.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SGridPanel.h"
@@ -286,8 +288,37 @@ void FMaterialLayersFunctionsCustomization::RemoveLayer(int32 Index)
 }
 
 
+UMaterialExpressionMaterialAttributeLayers const* FMaterialLayersFunctionsCustomization::GetLayersExpression() const
+{
+	TArray<UObject*> OuterObjects;
+	SavedStructPropertyHandle->GetOuterObjects(OuterObjects);
+	if (OuterObjects.IsEmpty() || !OuterObjects[0])
+	{
+		return nullptr;
+	}
+
+	// A material can hold several layers nodes, the edited one decides
+	if (UMaterialExpressionMaterialAttributeLayers const* LayersExpression = Cast<UMaterialExpressionMaterialAttributeLayers>(OuterObjects[0]))
+	{
+		return LayersExpression;
+	}
+
+	UMaterialInterface const* Material = Cast<UMaterialInterface>(OuterObjects[0]);
+	if (!Material)
+	{
+		Material = OuterObjects[0]->GetTypedOuter<UMaterialInterface>();
+	}
+	return UMaterialExpressionMaterialAttributeLayers::FindInMaterial(Material);
+}
+
 void FMaterialLayersFunctionsCustomization::RefreshOnAssetChange(const struct FAssetData& InAssetData, int32 Index, EMaterialParameterAssociation MaterialType)
 {
+	// The picker reads the stored function every frame, so returning before the assignment leaves it showing the previous one
+	if (FMaterialPropertyHelpers::RefuseMismatchedLayerAsset(InAssetData, GetLayersExpression(), MaterialType))
+	{
+		return;
+	}
+
 	FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(InAssetData, Index, MaterialType, SavedStructPropertyHandle, MaterialLayersFunctions);
 
 	if (Index == 0 && MaterialType == EMaterialParameterAssociation::LayerParameter)
@@ -405,7 +436,8 @@ void FMaterialLayerFunctionElement::GenerateHeaderRowContent(FDetailWidgetRow& N
 	FResetToDefaultHandler ResetAssetHandler = FResetToDefaultHandler::CreateStatic(&FMaterialLayerFunctionElement::ResetLayerAssetToDefault, RowPropertyHandle, ParentCustomization, Index, RowType);
 	FResetToDefaultOverride ResetAssetOverride = FResetToDefaultOverride::Create(IsAssetResetVisible, ResetAssetHandler);
 
-	FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateStatic(&FMaterialPropertyHelpers::FilterLayerAssets, ParentCustomization->GetMaterialLayersFunctions(), InAssociation, Index);
+	FOnShouldFilterAsset AssetFilter = FOnShouldFilterAsset::CreateStatic(&FMaterialPropertyHelpers::FilterLayerAssetsWithLiveSignature, ParentCustomization->GetMaterialLayersFunctions(), InAssociation, Index,
+		TWeakObjectPtr<UMaterialInterface const>(), TWeakObjectPtr<UMaterialExpressionMaterialAttributeLayers const>(ParentCustomization->GetLayersExpression()));
 
 	FIntPoint ThumbnailOverride;
 	if (RowType == EMaterialLayerRowType::Layer)
