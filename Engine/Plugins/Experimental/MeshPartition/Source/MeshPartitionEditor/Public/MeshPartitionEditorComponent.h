@@ -360,7 +360,13 @@ protected:
 	* Called during actor deletion, giving us a chance to uninitialize modifiers
 	*/
 	UE_API void OnLevelActorDeleted(AActor* Actor);
-	
+
+	/**
+	* Removes a modifier from the current modifiers without waiting for UpdateModifierList.
+	* Uninitializes it and queues a rebuild of its bounds. No-op for a modifier that isn't current.
+	*/
+	UE_API void ReleaseModifier(MeshPartition::UModifierComponent* InModifier, const EChangeType InChangeType);
+
 	/**
 	* Called when selection changed in the editor.
 	*/

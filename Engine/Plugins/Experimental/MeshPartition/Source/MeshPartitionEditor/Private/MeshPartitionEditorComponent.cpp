@@ -966,6 +966,7 @@ void UMeshPartitionEditorComponent::OnModifierLoaded(MeshPartition::UModifierCom
 	}
 
 	InModifier->InitializeModifier();
+	InModifier->InitializingEditorComponent = this;
 	if (InModifier->IsBase())
 	{
 		InModifier->SetIsTemporarilyHiddenInEditor(ShouldHideBaseModifiers());
@@ -994,6 +995,7 @@ void UMeshPartitionEditorComponent::OnModifierUnloaded(MeshPartition::UModifierC
 	}
 
 	InModifier->UninitializeModifier();
+	InModifier->InitializingEditorComponent.Reset();
 
 	if (MeshPartition::APreviewSection* PreviewSection = InModifier->GetPreviewSection())
 	{
@@ -1038,15 +1040,22 @@ void UMeshPartitionEditorComponent::OnLevelActorDeleted(AActor* Actor)
 	Actor->GetComponents<MeshPartition::UModifierComponent>(ActorModifiers);
 	for (MeshPartition::UModifierComponent* Modifier : ActorModifiers)
 	{
-		if (CurrentModifiers.Remove(Modifier) != 0)
-		{
-			OnModifierUnloaded(Modifier);
-			QueuePendingModifierChange(Modifier, Modifier->ComputeBounds(), MeshPartition::EChangeType::StateChange);
-
-			bPendingModifierListChange = true;
-			bModifierListChanged = true;
-		}
+		ReleaseModifier(Modifier, MeshPartition::EChangeType::StateChange);
 	}
+}
+
+void UMeshPartitionEditorComponent::ReleaseModifier(MeshPartition::UModifierComponent* InModifier, const MeshPartition::EChangeType InChangeType)
+{
+	if (CurrentModifiers.Remove(InModifier) == 0)
+	{
+		return;
+	}
+
+	OnModifierUnloaded(InModifier);
+	QueuePendingModifierChange(InModifier, InModifier->ComputeBounds(), InChangeType);
+
+	bPendingModifierListChange = true;
+	bModifierListChanged = true;
 }
 
 void UMeshPartitionEditorComponent::UpdateModifierList()
@@ -1117,6 +1126,12 @@ void UMeshPartitionEditorComponent::UpdateModifierList()
 
 	for (MeshPartition::UModifierComponent* LoadedModifier : RecentlyLoadedModifiers)
 	{
+		// Release from the previous mesh partition if it hasn't updated since the reassignment
+		if (UMeshPartitionEditorComponent* PreviousComponent = LoadedModifier->InitializingEditorComponent.Get())
+		{
+			PreviousComponent->ReleaseModifier(LoadedModifier, MeshPartition::EChangeType::TransientChange);
+		}
+
 		OnModifierLoaded(LoadedModifier);
 
 		// Calling OnChanged here instead of just adding the bounds to our list has the benefit of updating

@@ -696,6 +696,9 @@ private:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<MeshPartition::APreviewSection> PreviewSection;
 
+	// Editor component that currently has this modifier initialized, if any
+	TWeakObjectPtr<UMeshPartitionEditorComponent> InitializingEditorComponent;
+
 	/**
 	* MegaMesh affected by the modifier. Its associated definition controls the ordering of priority layers,
 	*  and channels available in the final result.
@@ -762,6 +765,7 @@ private:
 	bool bIsInteractive = false;
 
 	friend struct FModifierComponentInstanceData;
+	friend class UMeshPartitionEditorComponent;
 	friend void MegaMeshModifierComponentLocals::SetSpriteSize(float Size);
 	friend void MegaMeshModifierComponentLocals::SetSpritePath(const FString& Path);
 };
