@@ -104,9 +104,17 @@ namespace
 		const int32 OptionalDataSize = sizeof(int32);
 		Code.Append(reinterpret_cast<const uint8*>(&OptionalDataSize), sizeof(OptionalDataSize));
 		const FRHICreateShaderDesc Desc(Code);
-		if constexpr (std::is_same_v<TShaderRef, FVertexShaderRHIRef>) { return RHICreateVertexShader(Desc); }
-		else if constexpr (std::is_same_v<TShaderRef, FPixelShaderRHIRef>) { return RHICreatePixelShader(Desc); }
-		else { return RHICreateComputeShader(Desc); }
+		TShaderRef Shader;
+		if constexpr (std::is_same_v<TShaderRef, FVertexShaderRHIRef>) { Shader = RHICreateVertexShader(Desc); }
+		else if constexpr (std::is_same_v<TShaderRef, FPixelShaderRHIRef>) { Shader = RHICreatePixelShader(Desc); }
+		else { Shader = RHICreateComputeShader(Desc); }
+		// the RHI keys pipelines by the shader's hash, as the shader compiler sets it: by its code here, so shaders that differ
+		// only in their WGSL text (T19's generated ones) get pipelines of their own
+		if (Shader)
+		{
+			Shader->SetHash(FShaderHash(FXxHash64::HashBuffer(Code.GetData(), Code.Num())));
+		}
+		return Shader;
 	}
 
 	// Positions in clip space from a vertex buffer (attribute 0, float2) and a color from the packed globals
@@ -817,6 +825,270 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 				bStaging, bLock, SurfaceBad[0], SurfaceBad[1], SurfaceBad[2], MappedBad[0], MappedBad[1], MappedBad[2], ClearBad));
 	}
 
+	// ------------------------------------------------------------------------------------------------------------------
+	// T19: typed views of an 8- or 16-bit format bind an expanded copy (one 32-bit word per element) next to the buffer's
+	// packed bytes. Each leg clears a buffer through a 32-bit view and writes it through a narrow one, then reads the packed
+	// bytes back (staging copy): the clear and the narrow writes on either side of it must all survive. Natively and on the web.
+
+	/** A compute shader that writes Value to the elements First to First + Count of its storage binding (a typed UAV) */
+	FComputeShaderRHIRef T19WriteShader(uint32 First, uint32 Count, uint32 Value)
+	{
+		const FAnsiString Wgsl = FAnsiString::Printf(R"WGSL(
+@group(0) @binding(0) var<storage, read_write> Data : array<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) Id : vec3u) {
+	if (Id.x < %uu) { Data[Id.x + %uu] = %uu; }
+})WGSL", Count, First, Value);
+		return MakeShader<FComputeShaderRHIRef>(EWebGPUShaderStage::Compute, *Wgsl, { StorageBinding(0, 0, 0) });
+	}
+
+	/** A pixel shader that writes Value to the element (x mod Count) of its storage binding (a typed UAV), for every pixel */
+	FPixelShaderRHIRef T19PixelWriteShader(uint32 Count, uint32 Value)
+	{
+		const FAnsiString Wgsl = FAnsiString::Printf(R"WGSL(
+@group(1) @binding(0) var<storage, read_write> Data : array<u32>;
+@fragment fn main(@builtin(position) Pos : vec4f) -> @location(0) vec4f {
+	Data[u32(Pos.x) %% %uu] = %uu;
+	return vec4f(0.0, 0.0, 0.0, 1.0);
+})WGSL", Count, Value);
+		return MakeShader<FPixelShaderRHIRef>(EWebGPUShaderStage::Pixel, *Wgsl, { StorageBinding(1, 0, 0) });
+	}
+
+	const char* CST19CopyOut = R"WGSL(
+@group(0) @binding(0) var<storage, read> Source : array<u32>;
+@group(0) @binding(1) var<storage, read_write> Out : array<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) Id : vec3u) {
+	if (Id.x < arrayLength(&Out) && Id.x < arrayLength(&Source)) { Out[Id.x] = Source[Id.x]; }
+})WGSL";
+
+	void T19Dispatch(FRHICommandListImmediate& RHICmdList, FRHIComputeShader* Shader, FRHIUnorderedAccessView* UAV, uint32 Threads)
+	{
+		SetComputePipelineState(RHICmdList, Shader);
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetUAVParameter(0, UAV);
+		RHICmdList.SetBatchedShaderParameters(Shader, Parameters);
+		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(Threads, 64u), 1, 1);
+	}
+
+	/** A full-target draw whose pixel shader writes the UAV */
+	void T19Draw(FRHICommandListImmediate& RHICmdList, FRHIPixelShader* Shader, FRHIUnorderedAccessView* UAV)
+	{
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T19"));
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T19"));
+		FGraphicsPipelineStateInitializer Init;
+		RHICmdList.ApplyCachedRenderTargets(Init);
+		Init.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(FVertexDeclarationElementList());
+		Init.BoundShaderState.VertexShaderRHI = GShaders.Quad;
+		Init.BoundShaderState.PixelShaderRHI = Shader;
+		Init.BlendState = TStaticBlendState<>::GetRHI();
+		Init.RasterizerState = TStaticRasterizerState<>::GetRHI();
+		Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Init.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(RHICmdList, Init, 0);
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetUAVParameter(0, UAV);
+		RHICmdList.SetBatchedShaderParameters(Shader, Parameters);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+	}
+
+	/** The packed bytes of a buffer, through a staging copy */
+	TArray<uint8> T19Packed(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, uint32 Bytes)
+	{
+		FStagingBufferRHIRef Staging = RHICreateStagingBuffer();
+		RHICmdList.CopyToStagingBuffer(Buffer, Staging, 0, Bytes);
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
+		TArray<uint8> Out;
+		Out.SetNumZeroed(Bytes);
+		if (const uint8* Staged = static_cast<const uint8*>(RHICmdList.LockStagingBuffer(Staging, nullptr, 0, Bytes)))
+		{
+			FMemory::Memcpy(Out.GetData(), Staged, Bytes);
+		}
+		RHICmdList.UnlockStagingBuffer(Staging);
+		return Out;
+	}
+
+	/** Elements of a narrow typed SRV, each widened to a 32-bit word by a compute shader that reads the view (not the packed bytes) */
+	TArray<uint32> T19ViewValues(FRHICommandListImmediate& RHICmdList, FRHIShaderResourceView* SRV, uint32 Elements)
+	{
+		static FComputeShaderRHIRef CopyOut;
+		if (!CopyOut)
+		{
+			CopyOut = MakeShader<FComputeShaderRHIRef>(EWebGPUShaderStage::Compute, CST19CopyOut, { StorageReadBinding(0, 0, 0), StorageBinding(0, 1, 0) });
+		}
+		FBufferRHIRef Out = RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("T19Out"), Elements)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource).SetInitialState(ERHIAccess::UAVCompute));
+		FUnorderedAccessViewRHIRef OutUAV = RHICmdList.CreateUnorderedAccessView(Out, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Out));
+		SetComputePipelineState(RHICmdList, CopyOut.GetReference());
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetShaderResourceViewParameter(0, SRV);
+		Parameters.SetUAVParameter(0, OutUAV);
+		RHICmdList.SetBatchedShaderParameters(CopyOut.GetReference(), Parameters);
+		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(Elements, 64u), 1, 1);
+		const TArray<uint8> Bytes = T19Packed(RHICmdList, Out, Elements * 4);
+		TArray<uint32> Values;
+		Values.SetNumZeroed(Elements);
+		FMemory::Memcpy(Values.GetData(), Bytes.GetData(), Elements * 4);
+		return Values;
+	}
+
+	FBufferRHIRef T19Buffer(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, uint32 Bytes)
+	{
+		return RHICmdList.CreateBuffer(FRHIBufferCreateDesc::CreateVertex(Name, Bytes)
+			.AddUsage(BUF_ShaderResource | BUF_UnorderedAccess).SetInitialState(ERHIAccess::UAVCompute));
+	}
+
+	FUnorderedAccessViewRHIRef T19TypedUAV(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, EPixelFormat Format)
+	{
+		return RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(Format));
+	}
+
+	FShaderResourceViewRHIRef T19TypedSRV(FRHICommandListImmediate& RHICmdList, FRHIBuffer* Buffer, EPixelFormat Format)
+	{
+		return RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(Format));
+	}
+
+	/** The first index in [First, End) whose byte is not Expected, or -1 */
+	int32 T19FirstBad(const TArray<uint8>& Bytes, int32 First, int32 End, uint8 Expected)
+	{
+		for (int32 Index = First; Index < End; ++Index)
+		{
+			if (Bytes[Index] != Expected)
+			{
+				return Index;
+			}
+		}
+		return -1;
+	}
+
+	void T19TwinCoherence(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Bytes = 256;
+		FString Detail;
+		bool bAll = true;
+		auto Leg = [&Detail, &bAll](const TCHAR* Name, bool bOk, const FString& What)
+		{
+			Detail += FString::Printf(TEXT(" %s=%s(%s)"), Name, bOk ? TEXT("ok") : TEXT("bad"), *What);
+			bAll &= bOk;
+		};
+
+		// clear: an R8 mask whose twin exists (an earlier frame's narrow write) cleared through an R32G32B32A32 view, then half of
+		// it written through its R8 view, twice on the same buffer (the instance-culling occlusion mask's sequence after its first
+		// frame): the other half keeps the clear
+		{
+			FBufferRHIRef Mask = T19Buffer(RHICmdList, TEXT("T19Clear"), Bytes);
+			FUnorderedAccessViewRHIRef Narrow = T19TypedUAV(RHICmdList, Mask, PF_R8_UINT);
+			FUnorderedAccessViewRHIRef Wide = T19TypedUAV(RHICmdList, Mask, PF_R32G32B32A32_UINT);
+			T19Dispatch(RHICmdList, T19WriteShader(0, Bytes, 1).GetReference(), Narrow, Bytes);   // the earlier frame: the twin exists
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			RHICmdList.ClearUAVUint(Wide, FUintVector4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+			T19Dispatch(RHICmdList, T19WriteShader(0, Bytes / 2, 5).GetReference(), Narrow, Bytes / 2);
+			const TArray<uint8> First = T19Packed(RHICmdList, Mask, Bytes);
+			RHICmdList.ClearUAVUint(Wide, FUintVector4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+			T19Dispatch(RHICmdList, T19WriteShader(Bytes / 2, Bytes / 2, 6).GetReference(), Narrow, Bytes / 2);
+			const TArray<uint8> Second = T19Packed(RHICmdList, Mask, Bytes);
+			const int32 Bad[4] = { T19FirstBad(First, 0, Bytes / 2, 5), T19FirstBad(First, Bytes / 2, Bytes, 0xFF),
+				T19FirstBad(Second, 0, Bytes / 2, 0xFF), T19FirstBad(Second, Bytes / 2, Bytes, 6) };
+			Leg(TEXT("clear"), Bad[0] < 0 && Bad[1] < 0 && Bad[2] < 0 && Bad[3] < 0, FString::Printf(TEXT("first %02x %02x second %02x %02x"),
+				First[0], First[Bytes - 1], Second[0], Second[Bytes - 1]));
+		}
+
+		// drawclear: the occlusion mask's frame order: narrow writes in a draw, then a 32-bit clear, then narrow writes of half the
+		// elements in a dispatch, with the packed bytes read after each step
+		{
+			FBufferRHIRef Mask = T19Buffer(RHICmdList, TEXT("T19DrawClear"), Bytes);
+			FUnorderedAccessViewRHIRef Narrow = T19TypedUAV(RHICmdList, Mask, PF_R8_UINT);
+			FUnorderedAccessViewRHIRef Wide = T19TypedUAV(RHICmdList, Mask, PF_R32G32B32A32_UINT);
+			T19Draw(RHICmdList, T19PixelWriteShader(Bytes, 4).GetReference(), Narrow);
+			const TArray<uint8> Drawn = T19Packed(RHICmdList, Mask, Bytes);
+			RHICmdList.ClearUAVUint(Wide, FUintVector4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+			const TArray<uint8> Cleared = T19Packed(RHICmdList, Mask, Bytes);
+			T19Dispatch(RHICmdList, T19WriteShader(0, Bytes / 2, 5).GetReference(), Narrow, Bytes / 2);
+			const TArray<uint8> Written = T19Packed(RHICmdList, Mask, Bytes);
+			const int32 Bad[4] = { T19FirstBad(Drawn, 0, Bytes, 4), T19FirstBad(Cleared, 0, Bytes, 0xFF),
+				T19FirstBad(Written, 0, Bytes / 2, 5), T19FirstBad(Written, Bytes / 2, Bytes, 0xFF) };
+			Leg(TEXT("drawclear"), Bad[0] < 0 && Bad[1] < 0 && Bad[2] < 0 && Bad[3] < 0, FString::Printf(TEXT("drawn %02x cleared %02x written %02x %02x"),
+				Drawn[0], Cleared[0], Written[0], Written[Bytes - 1]));
+		}
+
+		// partialclear: every element written through the narrow view, then narrow writes of the first half in a draw that nothing
+		// reads back (they wait to be packed), then a zero clear of the second half through a 32-bit view, then narrow writes of a
+		// few cleared elements in a dispatch, then one readback: the first half keeps the draw's value and the cleared half reads 0
+		// except where the dispatch wrote
+		{
+			constexpr uint32 Written = 8, Size = 512;   // the cleared half starts at 256 bytes, the view offset alignment
+			FBufferRHIRef Mask = T19Buffer(RHICmdList, TEXT("T19PartialClear"), Size);
+			FUnorderedAccessViewRHIRef Narrow = T19TypedUAV(RHICmdList, Mask, PF_R8_UINT);
+			FUnorderedAccessViewRHIRef SecondHalf = RHICmdList.CreateUnorderedAccessView(Mask, FRHIViewDesc::CreateBufferUAV()
+				.SetType(FRHIViewDesc::EBufferType::Typed).SetFormat(PF_R32G32B32A32_UINT).SetOffsetInBytes(Size / 2).SetNumElements(Size / 32));
+			T19Dispatch(RHICmdList, T19WriteShader(0, Size, 7).GetReference(), Narrow, Size);   // every element 7, packed
+			T19Draw(RHICmdList, T19PixelWriteShader(Size, 4).GetReference(), Narrow);   // the first half (the target is 256 wide)
+			RHICmdList.ClearUAVUint(SecondHalf, FUintVector4(0u, 0u, 0u, 0u));
+			T19Dispatch(RHICmdList, T19WriteShader(Size / 2, Written, 9).GetReference(), Narrow, Written);
+			const TArray<uint8> Packed = T19Packed(RHICmdList, Mask, Size);
+			const int32 Bad[3] = { T19FirstBad(Packed, 0, Size / 2, 4), T19FirstBad(Packed, Size / 2, Size / 2 + Written, 9),
+				T19FirstBad(Packed, Size / 2 + Written, Size, 0) };
+			Leg(TEXT("partialclear"), Bad[0] < 0 && Bad[1] < 0 && Bad[2] < 0, FString::Printf(TEXT("first %02x written %02x cleared %02x"),
+				Packed[0], Packed[Size / 2], Packed[Size - 1]));
+		}
+
+		// skipclear: one target, pipeline and set of bindings for two draws with a 32-bit clear between them; the second draw sets
+		// only the pipeline again, so its pixel-shader group can come from the stage skip. Its writes must still be noted and
+		// packed (the clear's pack emptied the pending list)
+		{
+			FBufferRHIRef Mask = T19Buffer(RHICmdList, TEXT("T19SkipClear"), Bytes);
+			FUnorderedAccessViewRHIRef Narrow = T19TypedUAV(RHICmdList, Mask, PF_R8_UINT);
+			FUnorderedAccessViewRHIRef Wide = T19TypedUAV(RHICmdList, Mask, PF_R32G32B32A32_UINT);
+			FPixelShaderRHIRef Writer = T19PixelWriteShader(Bytes, 3);
+			FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T19Skip"));
+			FGraphicsPipelineStateInitializer Init;
+			auto Begin = [&](ERenderTargetActions Actions)
+			{
+				FRHIRenderPassInfo Pass(Target, Actions);
+				RHICmdList.BeginRenderPass(Pass, TEXT("T19Skip"));
+				RHICmdList.ApplyCachedRenderTargets(Init);
+				Init.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(FVertexDeclarationElementList());
+				Init.BoundShaderState.VertexShaderRHI = GShaders.Quad;
+				Init.BoundShaderState.PixelShaderRHI = Writer.GetReference();
+				Init.BlendState = TStaticBlendState<>::GetRHI();
+				Init.RasterizerState = TStaticRasterizerState<>::GetRHI();
+				Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+				Init.PrimitiveType = PT_TriangleList;
+				SetGraphicsPipelineState(RHICmdList, Init, 0);
+			};
+			Begin(ERenderTargetActions::Clear_Store);
+			FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+			Parameters.SetUAVParameter(0, Narrow);
+			RHICmdList.SetBatchedShaderParameters(Writer.GetReference(), Parameters);
+			RHICmdList.DrawPrimitive(0, 2, 1);
+			RHICmdList.EndRenderPass();
+			RHICmdList.ClearUAVUint(Wide, FUintVector4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+			Begin(ERenderTargetActions::Load_Store);
+			RHICmdList.DrawPrimitive(0, 2, 1);
+			RHICmdList.EndRenderPass();
+			const TArray<uint8> Packed = T19Packed(RHICmdList, Mask, Bytes);
+			const int32 Bad = T19FirstBad(Packed, 0, Bytes, 3);
+			Leg(TEXT("skipclear"), Bad < 0, FString::Printf(TEXT("packed[0]=%02x first_bad=%d"), Packed[0], Bad));
+		}
+
+		// nextframe: a buffer with a narrow view but no twin is cleared through a 32-bit view, then written through a 32-bit
+		// view, and the work is submitted; the next narrow read sees the write (the clear makes no twin that the write would miss)
+		{
+			FBufferRHIRef Buffer = T19Buffer(RHICmdList, TEXT("T19NextFrame"), Bytes);
+			FShaderResourceViewRHIRef Narrow = T19TypedSRV(RHICmdList, Buffer, PF_R8_UINT);
+			FUnorderedAccessViewRHIRef Wide = T19TypedUAV(RHICmdList, Buffer, PF_R32_UINT);
+			RHICmdList.ClearUAVUint(Wide, FUintVector4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu));
+			T19Dispatch(RHICmdList, T19WriteShader(0, Bytes / 4, 0x0B0B0B0Bu).GetReference(), Wide, Bytes / 4);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			const TArray<uint32> Values = T19ViewValues(RHICmdList, Narrow, Bytes);
+			int32 Bad = -1;
+			for (int32 Index = 0; Index < int32(Bytes) && Bad < 0; ++Index) { if (Values[Index] != 0x0Bu) { Bad = Index; } }
+			Leg(TEXT("nextframe"), Bad < 0, FString::Printf(TEXT("view[0]=%02x first_bad=%d"), Values[0], Bad));
+		}
+
+		Report(TEXT("T19-twin-coherence"), bAll, Detail.TrimStart());
+	}
+
 	/**
 	 * T17 (-FailCreateBufferTest=<case>, not in the default set): one RHI operation in which a buffer mapped at creation cannot
 	 * be created, as when the browser cannot allocate its mapping. The program must stop there with an out-of-memory error that
@@ -1295,6 +1567,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T13GPUScene(RHICmdList);
 	T14GBuffer(RHICmdList);
 	T16Readbacks(RHICmdList);
+	T19TwinCoherence(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
 	{
 		PresentTriangle(RHICmdList);
