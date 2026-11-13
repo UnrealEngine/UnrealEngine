@@ -145,4 +145,22 @@ struct FStrandsPositionOutput
 
 HAIRSTRANDSCORE_API bool RequestStrandsPosition(const UGroomComponent* Component, TSharedPtr<FStrandsPositionOutput> Output, const bool bReadGuides = false);
 
+struct FHairStrandsCurves;
+
+namespace UE::Groom::Private
+{
+	/** Interpolation guides of one render curve, picked from its imported closest guides. Slots are ordered by decreasing weight. */
+	struct FImportedGuideSelection
+	{
+		static constexpr int32 SlotCount = 2;
+		int32 SimCurveIndices[SlotCount] = {};
+		float Weights[SlotCount] = {};
+		/** The slot's guide is matched against the render vertices; otherwise its point indices and lerps are 0. */
+		bool bUsed[SlotCount] = {};
+	};
+
+	/** GuideIDs/GuideWeights: the 3 imported closest guide IDs and weights. SimCurves: guide curves, GroomIDToIndex and CurvesCount are read. */
+	UE_API FImportedGuideSelection SelectImportedGuides(const FIntVector& GuideIDs, const FVector3f& GuideWeights, const FHairStrandsCurves& SimCurves);
+}
+
 #undef UE_API

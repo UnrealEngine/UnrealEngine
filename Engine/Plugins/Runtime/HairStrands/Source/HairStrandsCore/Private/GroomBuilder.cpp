@@ -16,10 +16,12 @@
 #include "Math/MathFwd.h"
 #include "RenderCurveDefinitions.h"
 
+#include "Algo/StableSort.h"
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Templates/Greater.h"
 #include "Clustering/KMeans.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGroomBuilder, Log, All);
@@ -55,7 +57,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v22_859FC2AE18F24BFC8F28CE166EB65744");
+	FString Out = TEXT("v23_5C1E0B7A9D3F4E28B6A2C4D8E0F19A37");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve4a");
@@ -204,6 +206,20 @@ namespace HairStrandsBuilder
 	void CopyToBulkData(FHairBulkContainer& Out, const TArray<typename TFormatType::Type>& Data)
 	{
 		CopyToBulkData<TFormatType>(Out.Data, Data);
+	}
+
+	/** Appends one chunk of an attribute. With several chunks, the last one is zero-padded to a full chunk so attribute offsets stay valid in it. */
+	static void AppendAttributeChunk(TArray<FHairStrandsAttributeFormat::Type>& Out, const TArray<uint8>& InData, uint32 InStrideInBytes, uint32 InElementCount, uint32 InChunkElementCount, uint32 InChunkIndex, uint32 InChunkCount)
+	{
+		const uint32 ElementIndex = InChunkIndex * InChunkElementCount;
+		const uint32 ElementCount = FMath::Min(InElementCount - ElementIndex, InChunkElementCount);
+		const uint32 SizeInUints = FMath::DivideAndRoundUp(ElementCount * InStrideInBytes, 4u);
+		Out.Append(MakeArrayView((const uint32*)(InData.GetData() + ElementIndex * InStrideInBytes), SizeInUints));
+		if (InChunkCount > 1)
+		{
+			// Padding the data size and the padding size separately would make a sub-4-byte attribute's last chunk larger than the chunk stride
+			Out.AddZeroed(FMath::DivideAndRoundUp(InChunkElementCount * InStrideInBytes, 4u) - SizeInUints);
+		}
 	}
 
 	/** Build the bulk/packed datas for gpu rendering/simulation */
@@ -673,28 +689,7 @@ namespace HairStrandsBuilder
 
 			auto AppendAttribute = [&](uint32 InAttributeIndex, uint32 InStrideInBytes, const TArray<uint8>& InData, uint32 InChunkIndex, uint32 InChunkCount)
 			{
-				const uint32 ElementIndex 	= InChunkIndex * CurveAttributeChunkElementCount;
-				const uint32 ElementCount 	= FMath::Min(OutBulkData.Header.CurveCount - ElementIndex, CurveAttributeChunkElementCount);
-
-				const uint32 OffsetInBytes	= ElementIndex * InStrideInBytes;
-				const uint32 SizeInBytes	= ElementCount * InStrideInBytes;
-				const uint32*DataInUints	= (uint32*)(InData.GetData() + OffsetInBytes);
-				const uint32 SizeInUints	= FMath::DivideAndRoundUp(SizeInBytes, 4u);
-
-				OutPackedAttributes.Append(MakeArrayView(DataInUints, SizeInUints));
-
-				// If the attribute has several chunk, pad the last chunk with 0u, so that 
-				// the attribute offset remain correct for this last chunk
-				if (InChunkCount > 1 && InChunkIndex == InChunkCount-1)
-				{
-					const uint32 PaddingElementCount = CurveAttributeChunkElementCount - ElementCount;
-					const uint32 PaddingSizeInBytes	 = PaddingElementCount * InStrideInBytes;
-					const uint32 PaddingSizeInUints	 = FMath::DivideAndRoundUp(PaddingSizeInBytes, 4u);
-					for (uint32 PadIt = 0; PadIt < PaddingSizeInUints; ++PadIt)
-					{
-						OutPackedAttributes.Add(0u);
-					}
-				}
+				AppendAttributeChunk(OutPackedAttributes, InData, InStrideInBytes, OutBulkData.Header.CurveCount, CurveAttributeChunkElementCount, InChunkIndex, InChunkCount);
 
 				if (InChunkIndex == 0)
 				{
@@ -750,28 +745,7 @@ namespace HairStrandsBuilder
 			
 			auto AppendAttribute = [&](uint32 InAttributeIndex, uint32 InStrideInBytes, const TArray<uint8>& InData, uint32 InChunkIndex, uint32 InChunkCount)
 			{
-				const uint32 ElementIndex 	= InChunkIndex * PointAttributeChunkElementCount;
-				const uint32 ElementCount 	= FMath::Min(OutBulkData.Header.PointCount - ElementIndex, PointAttributeChunkElementCount);
-
-				const uint32 OffsetInBytes	= ElementIndex * InStrideInBytes;
-				const uint32 SizeInBytes	= ElementCount * InStrideInBytes;
-				const uint32*DataInUints	= (uint32*)(InData.GetData() + OffsetInBytes);
-				const uint32 SizeInUints	= FMath::DivideAndRoundUp(SizeInBytes, 4u);
-
-				OutPackedAttributes.Append(MakeArrayView(DataInUints, SizeInUints));
-
-				// If the attribute has several chunk, pad the last chunk with 0u, so that 
-				// the attribute offset remain correct for this last chunk
-				if (InChunkCount > 1 && InChunkIndex == InChunkCount-1)
-				{
-					const uint32 PaddingElementCount = PointAttributeChunkElementCount - ElementCount;
-					const uint32 PaddingSizeInBytes	 = PaddingElementCount * InStrideInBytes;
-					const uint32 PaddingSizeInUints	 = FMath::DivideAndRoundUp(PaddingSizeInBytes, 4u);
-					for (uint32 PadIt = 0; PadIt < PaddingSizeInUints; ++PadIt)
-					{
-						OutPackedAttributes.Add(0u);
-					}
-				}
+				AppendAttributeChunk(OutPackedAttributes, InData, InStrideInBytes, OutBulkData.Header.PointCount, PointAttributeChunkElementCount, InChunkIndex, InChunkCount);
 
 				if (InChunkIndex == 0)
 				{
@@ -1883,90 +1857,96 @@ namespace HairInterpolationBuilder
 		FHairStrandsInterpolationDatas& OutInterpolation)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(HairInterpolationBuilder::FillInterpolationData);
+		using UE::Groom::Private::FImportedGuideSelection;
+		static_assert(FImportedGuideSelection::SlotCount == FClosestGuides::Count);
 
 		check(RenData.StrandsCurves.CurvesClosestGuideIDs.Num() != 0);
 		check(RenData.StrandsCurves.CurvesClosestGuideWeights.Num() != 0);
 		check(SimData.GetNumCurves() > 0);
-		int32 SimCurveCount = SimData.GetNumCurves();
 
 		OutInterpolation.SetNum(RenData.GetNumCurves(), RenData.GetNumPoints());
 		for (uint32 RenCurveIndex = 0; RenCurveIndex < RenData.GetNumCurves(); ++RenCurveIndex)
 		{
 			const uint32 RenCurveOffset = RenData.StrandsCurves.CurvesOffset[RenCurveIndex];
 			const uint16 RenCurveNumVertices = RenData.StrandsCurves.CurvesCount[RenCurveIndex];
+			const FImportedGuideSelection Guides = UE::Groom::Private::SelectImportedGuides(
+				RenData.StrandsCurves.CurvesClosestGuideIDs[RenCurveIndex], RenData.StrandsCurves.CurvesClosestGuideWeights[RenCurveIndex], SimData.StrandsCurves);
 
-			const FIntVector StrandClosestGuides = RenData.StrandsCurves.CurvesClosestGuideIDs[RenCurveIndex];
-			const FVector3f StrandGuideWeights  = RenData.StrandsCurves.CurvesClosestGuideWeights[RenCurveIndex];
-
-
-			float CurveSimWeights[FClosestGuides::Count];
-			for (int32 GuideIndex = 0; GuideIndex < FClosestGuides::Count; ++GuideIndex)
+			for (int32 Slot = 0; Slot < FImportedGuideSelection::SlotCount; ++Slot)
 			{
-				CurveSimWeights[GuideIndex] = 0;
+				OutInterpolation.CurveSimIndices[RenCurveIndex][Slot] = Guides.SimCurveIndices[Slot];
+				OutInterpolation.CurveSimRootPointIndex[RenCurveIndex][Slot] = SimData.StrandsCurves.CurvesOffset[Guides.SimCurveIndices[Slot]];
+				OutInterpolation.CurveSimWeights[RenCurveIndex][Slot] = Guides.Weights[Slot];
 			}
 
 			for (uint16 RenPointIndex = 0; RenPointIndex < RenCurveNumVertices; ++RenPointIndex)
 			{
 				const uint32 RenPointGlobalIndex = RenPointIndex + RenCurveOffset;
-				const FVector3f& RenPointPosition = RenData.StrandsPoints.PointsPosition[RenPointGlobalIndex];
 				const float RenPointDistance = RenData.StrandsPoints.PointsCoordU[RenPointGlobalIndex] * RenData.StrandsCurves.CurvesLength[RenCurveIndex];
-
-				bool bHasValidGuide = false;
-				for (uint32 GuideIndex = 0; GuideIndex < FClosestGuides::Count; ++GuideIndex)
+				for (int32 Slot = 0; Slot < FImportedGuideSelection::SlotCount; ++Slot)
 				{
-					int32 ImportedGroomID = StrandClosestGuides[GuideIndex];
-					const int* SimCurveIndex = SimData.StrandsCurves.GroomIDToIndex.Find(ImportedGroomID);
-
-					if (SimCurveIndex && *SimCurveIndex >= 0 && *SimCurveIndex < SimCurveCount)
-					{
-						// Fill the interpolation data using the ParametricDistance algorithm with a constant weight for all vertices along the strand
-						const uint32 SimOffset = SimData.StrandsCurves.CurvesOffset[*SimCurveIndex];
-						const FVertexInterpolationDesc Desc = FindMatchingVertex(RenPointDistance, SimData, *SimCurveIndex);
-
-						// Point data
-						OutInterpolation.PointSimIndices[RenPointGlobalIndex][GuideIndex] = Desc.Index0 + SimOffset;
-						OutInterpolation.PointSimLerps[RenPointGlobalIndex][GuideIndex] = Desc.T;
-
-						// Curve data
-						OutInterpolation.CurveSimIndices[RenCurveIndex][GuideIndex] = *SimCurveIndex;
-						CurveSimWeights[GuideIndex] += OutInterpolation.CurveSimWeights[RenCurveIndex][GuideIndex];
-						bHasValidGuide = true;
-					}
+					// Index relative to the guide's root (CurveSimRootPointIndex), as in the generated-guide path
+					const FVertexInterpolationDesc Desc = Guides.bUsed[Slot] ? FindMatchingVertex(RenPointDistance, SimData, Guides.SimCurveIndices[Slot]) : FVertexInterpolationDesc();
+					OutInterpolation.PointSimIndices[RenPointGlobalIndex][Slot] = Desc.Index0;
+					OutInterpolation.PointSimLerps[RenPointGlobalIndex][Slot] = Desc.T;
 				}
-
-				// To not have invalid data, filled in interpolation data with first guide
-				if (!bHasValidGuide)
-				{
-					for (uint32 GuideIndex = 0; GuideIndex < FClosestGuides::Count; ++GuideIndex)
-					{
-						const uint32 SimCurveIndex = 0; // Take the first guide
-
-						// Fill the interpolation data using the ParametricDistance algorithm with a constant weight for all vertices along the strand
-						const uint32 SimOffset = SimData.StrandsCurves.CurvesOffset[SimCurveIndex];
-						const FVertexInterpolationDesc Desc = FindMatchingVertex(RenPointDistance, SimData, SimCurveIndex);
-
-						// Point data
-						OutInterpolation.PointSimIndices[RenPointGlobalIndex][GuideIndex] = Desc.Index0 + SimOffset;
-						OutInterpolation.PointSimLerps[RenPointGlobalIndex][GuideIndex] = Desc.T;
-
-						// Curve data
-						OutInterpolation.CurveSimIndices[RenCurveIndex][GuideIndex] = SimCurveIndex;
-						CurveSimWeights[GuideIndex] += 1.0f;
-					}
-				}
-			}
-
-			// Normalize the curve weights
-			float TotalWeight = 0;
-			for (int32 GuideIndex = 0; GuideIndex < FClosestGuides::Count; ++GuideIndex)
-			{
-				TotalWeight += CurveSimWeights[GuideIndex];
-			}
-			for (int32 GuideIndex = 0; GuideIndex < FClosestGuides::Count; ++GuideIndex)
-			{
-				OutInterpolation.CurveSimWeights[RenCurveIndex][GuideIndex] = CurveSimWeights[GuideIndex] / FMath::Max(0.001f, TotalWeight);
 			}
 		}
+	}
+}
+
+namespace UE::Groom::Private
+{
+	FImportedGuideSelection SelectImportedGuides(const FIntVector& GuideIDs, const FVector3f& GuideWeights, const FHairStrandsCurves& SimCurves)
+	{
+		// 1. Collect the matching/found guides into a small inline array.
+		// 2. Sort them heaviest first.
+		// 3. Fill each slot from that array.
+		constexpr int32 ImportedGuideCount = 3;
+		constexpr int32 SlotCount = FImportedGuideSelection::SlotCount;
+		struct FFoundGuide { int32 SimCurveIndex; float Weight; };
+		TArray<FFoundGuide, TInlineAllocator<ImportedGuideCount>> FoundGuides;
+		for (int32 ImportedIndex = 0; ImportedIndex < ImportedGuideCount; ++ImportedIndex)
+		{
+			// Interpolation needs a guide segment
+			const int32* SimCurveIndex = SimCurves.GroomIDToIndex.Find(GuideIDs[ImportedIndex]);
+			if (!SimCurveIndex || !SimCurves.CurvesCount.IsValidIndex(*SimCurveIndex) || SimCurves.CurvesCount[*SimCurveIndex] < 2)
+			{
+				continue;
+			}
+			const float Weight = FMath::IsFinite(GuideWeights[ImportedIndex]) ? FMath::Max(0.0f, GuideWeights[ImportedIndex]) : 0.0f;
+			if (FFoundGuide* Duplicate = FoundGuides.FindByPredicate([SimCurveIndex](const FFoundGuide& FoundGuide) { return FoundGuide.SimCurveIndex == *SimCurveIndex; }))
+			{
+				Duplicate->Weight += Weight;
+			}
+			else
+			{
+				FoundGuides.Add({ *SimCurveIndex, Weight });
+			}
+		}
+		Algo::StableSortBy(FoundGuides, &FFoundGuide::Weight, TGreater<>());
+		FoundGuides.SetNum(FMath::Min(FoundGuides.Num(), SlotCount));
+		float FoundWeightSum = 0.0f;
+		for (const FFoundGuide& FoundGuide : FoundGuides)
+		{
+			FoundWeightSum += FoundGuide.Weight;
+		}
+
+		// Slots past the found guides use sim curve 0 with a zero weight. With no found guide, all slots use the first guide with a segment.
+		// If the found weights sum to 0, the used slots weigh the same.
+		const int32 FallbackCurveIndex = FoundGuides.IsEmpty() ? SimCurves.CurvesCount.IndexOfByPredicate([](uint16 PointCount) { return PointCount >= 2; }) : INDEX_NONE;
+		const int32 WeightedSlotCount = FoundGuides.IsEmpty() ? SlotCount : FoundGuides.Num();
+		FImportedGuideSelection Out;
+		for (int32 Slot = 0; Slot < SlotCount; ++Slot)
+		{
+			const bool bFound = Slot < FoundGuides.Num();
+			const bool bWeighted = Slot < WeightedSlotCount;
+			const bool bFallback = FoundGuides.IsEmpty() && FallbackCurveIndex != INDEX_NONE;
+			Out.SimCurveIndices[Slot] = bFound ? FoundGuides[Slot].SimCurveIndex : (bFallback ? FallbackCurveIndex : 0);
+			Out.Weights[Slot] = FoundWeightSum > 0.0f ? (bFound ? FoundGuides[Slot].Weight / FoundWeightSum : 0.0f) : (bWeighted ? 1.0f / WeightedSlotCount : 0.0f);
+			Out.bUsed[Slot] = bFound || bFallback;
+		}
+		return Out;
 	}
 }
 

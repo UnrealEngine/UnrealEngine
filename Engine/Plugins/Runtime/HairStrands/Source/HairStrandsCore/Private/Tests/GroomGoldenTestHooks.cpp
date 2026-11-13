@@ -40,8 +40,8 @@ namespace UE::Groom::Test
 		CopyWords(Strands.PointMapping, Out.PointMapping);
 		CopyWords(Strands.Positions, Out.Positions);
 		CopyWords(Strands.TranscodedPositions, Out.TranscodedPositions, S.TranscodedPositionChunkElementCount ? Bulk.GetTranscodedPositionSizeInBytes() : 0);
-		CopyWords(Strands.CurveAttributes, Out.CurveAttributes, S.CurveAttributeChunkElementCount ? Bulk.GetCurveAttributeSizeInBytes() : 0);
-		CopyWords(Strands.PointAttributes, Out.PointAttributes, S.PointAttributeChunkElementCount ? Bulk.GetPointAttributeSizeInBytes() : 0);
+		CopyWords(Strands.CurveAttributes, Out.CurveAttributes);
+		CopyWords(Strands.PointAttributes, Out.PointAttributes);
 		const FHairStrandsBulkData& GuideBulk = In.Guides.BulkData;
 		const FHairStrandsBulkData::FHeader::FStrides& GS = GuideBulk.Header.Strides;
 		const FHairStrandsBulkData::FData& Guides = GuideBulk.Data;
@@ -50,8 +50,8 @@ namespace UE::Groom::Test
 		CopyWords(Guides.PointToCurve, Out.GuidePointToCurve, GS.PointToCurveChunkElementCount ? GuideBulk.GetPointToCurveSizeInBytes() : 0);
 		CopyWords(Guides.CurveMapping, Out.GuideCurveMapping);
 		CopyWords(Guides.PointMapping, Out.GuidePointMapping);
-		CopyWords(Guides.CurveAttributes, Out.GuideCurveAttributes, GS.CurveAttributeChunkElementCount ? GuideBulk.GetCurveAttributeSizeInBytes() : 0);
-		CopyWords(Guides.PointAttributes, Out.GuidePointAttributes, GS.PointAttributeChunkElementCount ? GuideBulk.GetPointAttributeSizeInBytes() : 0);
+		CopyWords(Guides.CurveAttributes, Out.GuideCurveAttributes);
+		CopyWords(Guides.PointAttributes, Out.GuidePointAttributes);
 		if (bWithInterpolation)
 		{
 			CopyWords(In.Strands.InterpolationBulkData.Data.CurveInterpolation, Out.CurveInterpolation);

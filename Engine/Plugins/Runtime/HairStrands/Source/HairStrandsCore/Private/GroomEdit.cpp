@@ -51,7 +51,7 @@ static void HairStrandsDataToEditableHairStrands(const FHairStrandsDatas& In, TA
 	for (uint32 StrandsIt = 0; StrandsIt<StrandsCount; ++StrandsIt)
 	{			
 		const FIntVector GuideIDs	 = bHasValidClosestGuide ? In.StrandsCurves.CurvesClosestGuideIDs[StrandsIt] : FIntVector(-1,-1,-1);
-		const FVector3f GuideWeights = bHasValidClosestGuide ? (FVector3f)In.StrandsCurves.CurvesClosestGuideIDs[StrandsIt] : FVector3f::ZeroVector;
+		const FVector3f GuideWeights = bHasValidClosestGuide ? In.StrandsCurves.CurvesClosestGuideWeights[StrandsIt] : FVector3f::ZeroVector;
 
 		Out[StrandsIt].StrandID		= bHasValidStrandsIDs ? In.StrandsCurves.StrandIDs[StrandsIt] : StrandsIt;
 		Out[StrandsIt].ClumpID		= bHasValidClumpIDs ? In.StrandsCurves.ClumpIDs[StrandsIt].X : 0;
