@@ -5,6 +5,7 @@
 #include "MuR/Image.h"
 #include "MuR/System.h"
 #include "Tasks/Task.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
 class UModelResources;
@@ -17,10 +18,8 @@ class FUnrealMutableResourceProvider : public UE::Mutable::Private::FExternalRes
 {
 public:
 
-	FUnrealMutableResourceProvider(const TMap<uint32, TSoftObjectPtr<UObject>>* PassthroughObjects)
-		: PassthroughObjectsRef(PassthroughObjects)
-	{
-	}
+	/** @param InModelResources Can be null, in which case no passthrough object is resolved. */
+	CUSTOMIZABLEOBJECT_API explicit FUnrealMutableResourceProvider(const UModelResources* InModelResources);
 
 	// UE::Mutable::Private::ExternalResourceProvider interface
 	// Thread: worker
@@ -60,5 +59,7 @@ private:
 	FCriticalSection RuntimeReferencedLock;
 #endif
 
-	const TMap<uint32, TSoftObjectPtr<UObject>>* PassthroughObjectsRef;
+	/** Resources of the model this provider serves. Strong because the provider outlives the update: generated meshes and
+	 * textures keep it for streaming, and nothing else guarantees the CO is still alive by then. */
+	TStrongObjectPtr<const UModelResources> ModelResources;
 };

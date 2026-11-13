@@ -127,6 +127,11 @@ namespace UnrealMutableImageProviderInteranl
 	}
 } // namespace UnrealMutableImageProviderInteranl
 
+FUnrealMutableResourceProvider::FUnrealMutableResourceProvider(const UModelResources* InModelResources)
+	: ModelResources(InModelResources)
+{
+}
+
 //-------------------------------------------------------------------------------------------------
 TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetImageAsync(UTexture* Texture, uint8 MipmapsToSkip, bool bLoadMipTail, TFunction<void(UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>, bool)>& ResultCallback)
 {
@@ -485,13 +490,13 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetS
 
 TSoftObjectPtr<UObject> FUnrealMutableResourceProvider::GetSoftObject(uint32 Id)
 {
-	if (!PassthroughObjectsRef)
+	if (!ModelResources)
 	{
 		UE_LOGF(LogMutable, Error, "Id to Object path map not available, Object %d not resolved.", Id);
 		return TSoftObjectPtr<UObject>();
 	}
 
-	const TSoftObjectPtr<UObject>* SoftObject = PassthroughObjectsRef->Find(Id);
+	const TSoftObjectPtr<UObject>* SoftObject = ModelResources->PassthroughObjects.Find(Id);
 
 	if (!SoftObject)
 	{

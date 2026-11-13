@@ -2795,7 +2795,7 @@ namespace impl
 			
 			const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
 			
-			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(&ModelResources.PassthroughObjects);
+			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(&ModelResources);
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
