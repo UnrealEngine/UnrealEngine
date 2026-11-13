@@ -474,7 +474,7 @@ The staged `Wasm` folder is the site. Upload it as-is (never the `Wasm-Debug` fo
 |---|---|
 | **HTTPS** | WebGPU, service workers and `SharedArrayBuffer` need a secure context. |
 | `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on `index.html` and `sw.js` | Cross-origin isolation, for threads. Check that `crossOriginIsolated` is `true` in the console. |
-| `Cross-Origin-Resource-Policy: same-origin` on every file (`cross-origin` for a CDN on another origin) | Under COEP, every file must opt in. |
+| `Cross-Origin-Resource-Policy: cross-origin` on every file | Under COEP, every file must opt in; `cross-origin` also lets an isolated page on another origin embed the game in an iframe. |
 | Correct MIME types: `application/wasm` (`.wasm`), `text/javascript` (`.js`), `application/json` (`.json`), `application/octet-stream` (`.ucas`, `.utoc`, `.pak`) | Streaming WebAssembly compilation needs `application/wasm`, and scripts with a wrong type are refused. |
 | **Range requests** answered `206` with the raw bytes and no `Content-Encoding` | The engine reads containers in byte ranges. A compressed range corrupts them. |
 | **No on-the-fly compression** of the wasm, scripts or containers | See the range rule above. |
@@ -504,8 +504,8 @@ previous build online for a while, because open tabs still read its files. To tu
 `wasm-cache.json` as `{"sw": "off"}`. `BuildCookRun ... -deploy -WasmHost=static -WasmDeployPrefix=<id>` writes a full
 deploy plan for you but never uploads anything. See [Deploy.md](Deploy.md).
 
-**Embedding in another site:** the embedding page must also be cross-origin isolated, and the iframe needs
-`allow="cross-origin-isolated"`. On a portal that shows the game in its own iframe (itch.io), turn on the portal's option
+**Embedding in another site:** the embedding page must also be cross-origin isolated, the iframe needs
+`allow="cross-origin-isolated"`, and the game's host must send `Cross-Origin-Resource-Policy: cross-origin` (the templates do). On a portal that shows the game in its own iframe (itch.io), turn on the portal's option
 (itch.io: Edit game > Embed options > SharedArrayBuffer support): see
 [Cross-origin isolation by host](Deploy.md#cross-origin-isolation-by-host).
 

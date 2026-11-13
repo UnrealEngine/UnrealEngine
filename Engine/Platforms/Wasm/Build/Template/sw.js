@@ -491,7 +491,7 @@ function isolated(response, request) {
   const h = new Headers(response.headers);
   h.set('Cross-Origin-Opener-Policy', 'same-origin');
   h.set('Cross-Origin-Embedder-Policy', 'require-corp');
-  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  h.set('Cross-Origin-Resource-Policy', 'cross-origin');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
 }
 // A piece is keyed by its container's sha1 and its own place and sha1, so a stage that lays the same file out again never
@@ -889,7 +889,7 @@ function headers(type, extra) {
   const h = new Headers(extra || {});
   h.set('Content-Type', type || 'application/octet-stream');
   h.set('Cross-Origin-Embedder-Policy', 'require-corp');
-  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  h.set('Cross-Origin-Resource-Policy', 'cross-origin');
   if (ISOLATE) h.set('Cross-Origin-Opener-Policy', 'same-origin');
   h.set('Accept-Ranges', 'bytes');
   h.set('X-UE-Cache', '1');  // served by sw.js (diagnostics)
