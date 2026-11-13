@@ -390,3 +390,8 @@ has brought no byte for 1 s (since its last byte or its start: a stalled connect
 which then fails as a load that broke off: the read (a range stored before first, `SW RANGE_CACHED`) and every later read of the file go to the network. One whose load breaks off (a cut-off connection) reads the file from the
 network at once. `?swranges=wait` waits for every range, with no stall limit.
 With `ue-sw-isolation` 1 the worker adds COOP/COEP only to the game page's own navigation and same-origin Worker scripts.
+A page that stops on a card meaning the game cannot run here (the browser, GPU, device or site stops: `UE_RUN ERROR` with
+`"stop"`) stops its own loads (`PAGE LOADS_STOPPED <why>`): it aborts its early module request and its fallback, posts no
+prefetch, tier or late release and starts no module compile from then on, and posts `{type: 'stop', why}` to the worker. A
+whole-file load the worker already runs for the page goes on. The page shows a GPU stop as soon as the adapter check fails,
+and when that is before the worker is ready it posts no bind or prefetch and starts no module load at all.
