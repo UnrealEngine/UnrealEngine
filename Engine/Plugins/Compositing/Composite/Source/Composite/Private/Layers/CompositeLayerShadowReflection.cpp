@@ -189,12 +189,10 @@ FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::Com
 		return nullptr;
 	}
 
-	FMergePassProxy* DivisionProxy = nullptr;
+	FPassInputDeclArray DivisionInputs;
+	DivisionInputs.SetNum(2);
 
 	{
-		FPassInputDeclArray Inputs;
-		Inputs.SetNum(2);
-
 		static const TCHAR* DebugNames[] =
 		{
 			TEXT("CompositeShadowReflectionCGTex"),
@@ -212,17 +210,21 @@ FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::Com
 			Metadata.DebugName = DebugNames[Index];
 			const ResourceId TexId = InContext.FindOrCreateExternalTexture(Component->TextureTarget, Metadata);
 
-			Inputs[Index].Set<FPassExternalResourceDesc>({ TexId });
+			DivisionInputs[Index].Set<FPassExternalResourceDesc>({ TexId });
 		}
-
-		DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
-		DivisionProxy->bLuminanceOnly = bLuminanceOnly;
 	}
 
-	FPassInputDecl PassInput;
-	PassInput.Set<const FCompositeCorePassProxy*>(DivisionProxy);
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, &DivisionInputs, &InContext, &InFrameAllocator]()
+	{
+		FMergePassProxy* DivisionProxy = InFrameAllocator.Create<FMergePassProxy>(DivisionInputs, ECompositeCoreMergeOp::Divide, TEXT("ShadowRefl Div"), ELensDistortionHandling::Disabled);
+		DivisionProxy->bLuminanceOnly = bLuminanceOnly;
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		FPassInputDecl ChainInput;
+		ChainInput.Set<const FCompositeCorePassProxy*>(DivisionProxy);
+
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);

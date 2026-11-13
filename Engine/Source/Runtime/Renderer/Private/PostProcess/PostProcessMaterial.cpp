@@ -857,9 +857,26 @@ FScreenPassTexture AddPostProcessMaterialPass(
 	}
 
 	const bool bValidShaderPlatform = (GMaxRHIShaderPlatform != SP_PCD3D_ES3_1) && (GMaxRHIShaderPlatform != SP_PCD3D_ES3_1_DXC);
-	if (!Output.IsValid() && !bInputReadsFromOutput && !bForceIntermediateTarget && Inputs.bAllowSceneColorInputAsOutput && bValidShaderPlatform && !Inputs.bUserSceneTextureOutput)
+	// A user scene texture mapped to scene color propagates alpha in the shader at the sampled UV.
+	const bool bPreserveInputAlpha = !Material->GetBlendableOutputAlpha() && Inputs.UserSceneTextureSceneColorInput == INDEX_NONE;
+	if (!Output.IsValid() && !bInputReadsFromOutput && !bForceIntermediateTarget
+		&& (Inputs.bAllowSceneColorInputAsOutput || bPreserveInputAlpha) && bValidShaderPlatform && !Inputs.bUserSceneTextureOutput)
 	{
 		FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorOutput);
+
+		if (!Inputs.bAllowSceneColorInputAsOutput)
+		{
+			// Preserve unwritten alpha without modifying an input that other passes may still need.
+			FRDGTextureDesc CopyDesc = SceneColor.Texture->Desc;
+			CopyDesc.Reset();
+			if (Inputs.OutputFormat != PF_Unknown)
+			{
+				CopyDesc.Format = Inputs.OutputFormat;
+			}
+			FScreenPassRenderTarget PrivateInput(GraphBuilder.CreateTexture(CopyDesc, TEXT("PostProcessMaterial.PrivateInput")), SceneColor.ViewRect, ERenderTargetLoadAction::ENoAction);
+			AddDrawTexturePass(GraphBuilder, View, SceneColor, PrivateInput);
+			SceneColor = PrivateInput;
+		}
 
 		Output = FScreenPassRenderTarget(SceneColor, ERenderTargetLoadAction::ELoad);
 

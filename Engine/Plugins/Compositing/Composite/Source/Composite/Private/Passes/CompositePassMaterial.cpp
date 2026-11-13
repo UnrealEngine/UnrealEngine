@@ -24,14 +24,28 @@ namespace UE
 			* Returns true when material output cannot be shared between post-processing locations. Conservative when
 			* scene-texture usage cannot be established.
 			*/
-			static bool NeedsLocationSpecificSceneTextures(const UMaterialInterface* InMaterial)
+			static bool NeedsLocationSpecificInputs(const UMaterialInterface* InMaterial)
 			{
 				checkSlow(IsInGameThread() || IsInParallelGameThread());
+
+				const UMaterial* BaseMaterial = InMaterial ? InMaterial->GetMaterial() : nullptr;
+				// This location implicitly uses the view's separate-translucency texture as its output basis.
+				if (BaseMaterial == nullptr || InMaterial->GetBlendableLocation(BaseMaterial) == BL_TranslucencyAfterDOF)
+				{
+					return true;
+				}
+
+				// MIR does not yet record all location dependencies, including eye adaptation, in the shader map.
+				if (InMaterial->IsUsingNewHLSLGenerator())
+				{
+					return true;
+				}
 
 				const FMaterialResource* MaterialResource = InMaterial ? InMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
 				const FMaterialShaderMap* ShaderMap = MaterialResource ? MaterialResource->GetGameThreadShaderMap() : nullptr;
 
-				return ShaderMap == nullptr || ShaderMap->NeedsSceneTextures();
+				// Eye adaptation is updated between SSR input and tonemap, independently of scene-texture usage.
+				return ShaderMap == nullptr || ShaderMap->NeedsSceneTextures() || ShaderMap->UsesEyeAdaptation();
 			}
 		}
 	}
@@ -123,12 +137,14 @@ public:
 		FPostProcessMaterialInputs PostInputs = Inputs.ToPostProcessInputs(GraphBuilder, SceneTextures);
 		PostInputs.OverrideOutput = Inputs.OverrideOutput;
 		PostInputs.bStandalonePass = bStandalone;
+		// Inputs may be external textures or cached outputs still needed by other layers and locations.
+		PostInputs.bAllowSceneColorInputAsOutput = false;
 
 		if (!bStandalone && !PostInputs.OverrideOutput.IsValid())
 		{
-			// Specify the scene color output format in case a render target needs to be created and our input is render target incompatible.
+			// Preserve layer coverage even if the scene color format has no alpha channel.
 			// An override output already determines the format and cannot be combined with OutputFormat.
-			PostInputs.OutputFormat = GetSceneColorFormatChecked();
+			PostInputs.OutputFormat = GetIntermediateFormat(GetSceneColorFormatChecked());
 		}
 
 		constexpr bool bEvenIfPendingKill = false;
@@ -164,8 +180,8 @@ FCompositeCorePassProxy* UCompositePassMaterial::GetProxy(const UE::CompositeCor
 	Proxy->Material = PostProcessMaterial;
 	Proxy->bStandalone = InContext.bIsPreprocessing;
 
-	// Preprocessing has no scene textures. Otherwise, share only when an available shader map reports no usage.
-	if (!InContext.bIsPreprocessing && UE::Composite::Private::NeedsLocationSpecificSceneTextures(PostProcessMaterial))
+	// Preprocessing runs once. Otherwise, share only when the shader map reports no location-specific inputs.
+	if (!InContext.bIsPreprocessing && UE::Composite::Private::NeedsLocationSpecificInputs(PostProcessMaterial))
 	{
 		InContext.bNeedsSceneTextures = true;
 	}

@@ -252,7 +252,9 @@ namespace UE
 
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
-					const int32 BranchSourceIndex = Branch.ProxyIndex - 1;
+					// External writes can affect any layer, including the otherwise-shareable prefix.
+					const int32 BranchSourceIndex = Context.bHasPostProcessingExternalWrites ? INDEX_NONE : Branch.ProxyIndex - 1;
+					const int32 BranchLayerIndex = Context.bHasPostProcessingExternalWrites ? 0 : Branch.LayerIndex;
 
 					TArray<FCompositeCorePassProxy*> BranchedLayerProxies;
 
@@ -262,7 +264,7 @@ namespace UE
 						? UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex])
 						: EmptyInput;
 					Context.ResetForAdditionalLocation();
-					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, Branch.LayerIndex);
+					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, BranchLayerIndex);
 					ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array."));
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);

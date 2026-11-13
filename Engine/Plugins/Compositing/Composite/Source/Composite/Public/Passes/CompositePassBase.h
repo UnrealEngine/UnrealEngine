@@ -28,7 +28,7 @@ struct FCompositeTraversalContext
 	bool bIsFirstPass = true;
 
 	/**
-	 * Flag to indicate that a layer is dependent on scene textures.
+	 * Flag to indicate that a layer is dependent on scene textures or other per-location inputs (eye adaptation).
 	 * Scene-independent intermediate work can be shared between post-processing locations.
 	 * Final scene-color conversion imposes a separate sharing boundary, even without scene textures.
 	 */
@@ -44,11 +44,24 @@ struct FCompositeTraversalContext
 	 */
 	bool bCollectPreprocessingPasses = true;
 
+	/**
+	 * A post-processing pass writes an external target. Conservatively rebuild the full stack at each location:
+	 * other passes may read or overwrite that target, so neither cached reads nor skipped writes are safe.
+	 * Accumulates across the entire traversal and survives ResetForAdditionalLocation.
+	 */
+	bool bHasPostProcessingExternalWrites = false;
+
 	/** Array of passes applied at the start of rendering. */
 	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
 
 	/** Pre-processing output cached for plate layers with a valid texture during their collecting registration. */
 	TMap<TWeakObjectPtr<const UCompositeLayerBase>, UE::CompositeCore::ResourceId> PreprocessedLayerOutputs;
+
+	/**
+	 * Location-independent layer pass chains built during the collecting registration. Additional locations reuse
+	 * these proxies, so the per-frame output cache serves them instead of running the passes again.
+	 */
+	TMap<TWeakObjectPtr<const UCompositeLayerBase>, UE::CompositeCore::FPassInputDecl> SharedLayerPassOutputs;
 
 	/**
 	 * Resets the per-location flags before re-registering layers for an additional post-processing location.

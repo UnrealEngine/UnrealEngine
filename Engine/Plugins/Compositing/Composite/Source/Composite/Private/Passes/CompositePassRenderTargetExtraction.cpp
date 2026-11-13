@@ -188,5 +188,8 @@ FCompositeCorePassProxy* UCompositePassRenderTargetExtraction::GetProxy(const UE
 	Proxy->bMatchSourceResolution = bMatchSourceResolution;
 	Proxy->bConvertToLinear = bConvertToLinear;
 	Proxy->bIsPreprocessing = InContext.bIsPreprocessing;
+	// Preprocessing finishes before either location. Post-processing writes can invalidate another layer's
+	// cached inputs, or be overwritten by another extraction, so the whole stack must run at each location.
+	InContext.bHasPostProcessingExternalWrites |= !InContext.bIsPreprocessing;
 	return Proxy;
 }
