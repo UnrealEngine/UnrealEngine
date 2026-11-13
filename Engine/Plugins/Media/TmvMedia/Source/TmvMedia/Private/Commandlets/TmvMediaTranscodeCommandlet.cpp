@@ -597,6 +597,11 @@ int32 UTmvMediaTranscodeCommandlet::Main(const FString& InParams)
 		}
 	}
 
+	// Jobs are timed with the app clock, which the main loop below advances. The runner starts the first job as it is
+	// enqueued, before the loop runs: the clock has to be current then, or the job starts at time 0.
+	FApp::SetCurrentTime(FPlatformTime::Seconds());
+	FApp::UpdateLastTime();
+
 	for (int32 Index = 0; Index < TranscodeList->GetNumItems(); ++Index)
 	{
 		const FTmvMediaTranscodeListItem& Item = TranscodeList->GetItem(Index);
