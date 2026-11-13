@@ -49,6 +49,14 @@ namespace AutomationScripts.Oplog
 		public virtual bool ClearGeneratedIniFiles { get; set; } = true;
 
 		/// <summary>
+		/// True when LocResChunker does not split the localization into chunks. The localization files then ship unsplit,
+		/// where the assigner puts them. LocResChunker needs each file that it writes in the chunk assignment. Thus only an
+		/// assigner that also puts these chunk files into the assignment sets this to false. -SkipLocalization sets it to true
+		/// for one run.
+		/// </summary>
+		public virtual bool SkipLocalization { get; set; } = true;
+
+		/// <summary>
 		/// Directory chunk_assignments.json is written to (the platform's Metadata/ChunkManifest dir when run from
 		/// staging). Set before <see cref="AssignChunks"/> so an assigner can place its own report artifacts next
 		/// to it; null when the caller supplies none.

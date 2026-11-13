@@ -454,6 +454,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Packaging, AdvancedDisplay)
 	TArray<FString> LocalizationTargetsToChunk;
 
+	/** Also split the localization targets of plugins into chunks, in the chunk assignment after the cook (LocResChunker). The chunking during the cook does not read this setting. */
+	UPROPERTY(config, EditAnywhere, Category=Packaging, AdvancedDisplay)
+	bool bChunkPluginLocalizationTargets = false;
+
 	/** The chunk ID that should be used as the catch-all chunk for any non-asset localized strings */
 	UPROPERTY(config, EditAnywhere, Category=Packaging, AdvancedDisplay)
 	int32 LocalizationTargetCatchAllChunkId = 0;

@@ -72,8 +72,23 @@ struct FChunkedLocalizationTarget
 	/** Root under which the debug manifest/archive copies are written */
 	FString MetadataDestRoot;
 
+	/** Chunks that stage this target's primary output, sorted */
+	TArray<int32> PrimaryChunks;
+
+	/** Directory with the localization configs of the target. When it is empty, the generator uses the project config directory. */
+	FString ConfigDir;
+
+	/** Get the chunk whose pass writes the primary output. With one primary chunk, it is that chunk. With more, it is chunk 0. With none, it is INDEX_NONE. */
+	int32 GetPrimaryOutputChunkId() const
+	{
+		return PrimaryChunks.Num() == 1 ? PrimaryChunks[0] : (PrimaryChunks.IsEmpty() ? INDEX_NONE : 0);
+	}
+
 	/** Make a descriptor for a target under the project's own Content/Localization directory */
 	static UE_API FChunkedLocalizationTarget MakeProjectTarget(FString InTargetName, FString InContentDestRoot, FString InMetadataDestRoot);
+
+	/** Make a descriptor for a plugin localization target under InPluginContentDir directory */
+	static UE_API FChunkedLocalizationTarget MakePluginTarget(FString InTargetName, const FString& InPluginContentDir, FString InContentDestRoot, FString InMetadataDestRoot);
 };
 
 USTRUCT()
