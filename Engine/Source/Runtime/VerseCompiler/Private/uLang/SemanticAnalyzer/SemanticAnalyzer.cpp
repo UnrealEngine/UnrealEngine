@@ -12921,8 +12921,9 @@ private:
                         GetQualifiedNameString(*Source).AsCString());
                 };
 
+                const uint32_t PackageFNVersion = _Context._Package->_UploadedAtFNVersion;
                 const bool bIsAtOrAboveCutoff = bIsDeprecated
-                    && ClassifyDeprecatedUsage(DeprecatedUsage, _Context._Package->_UploadedAtFNVersion) == EDeprecatedUsageStatus::Discontinued;
+                    && ClassifyDeprecatedUsage(DeprecatedUsage, PackageFNVersion) == EDeprecatedUsageStatus::Discontinued;
 
                 if (bIsDeprecated && (bIsAtOrAboveCutoff || !bAllowDeprecated))
                 {
@@ -12936,16 +12937,22 @@ private:
                     CUTF8String DiagText;
                     if (bIsAtOrAboveCutoff)
                     {
+                        // The version the cutoff was compared against, so a misconfigured package is visible from the error alone.
+                        const CUTF8String PackageFNVersionText = PackageFNVersion == VerseFN::UploadedAtFNVersion::Latest
+                            ? CUTF8String("Latest")
+                            : CUTF8String("%u", PackageFNVersion);
                         DiagText = DeprecatedMessage.IsSet()
-                            ? CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version: %s",
+                            ? CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version (this package is at FN version %s): %s",
                                 GetQualifiedNameString(Definition).AsCString(),
                                 PropagationClause.AsCString(),
                                 static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
+                                PackageFNVersionText.AsCString(),
                                 DeprecatedMessage.GetValue().AsCString())
-                            : CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version.",
+                            : CUTF8String("'%s'%s is discontinued at FN version %llu and cannot be used at or above that version (this package is at FN version %s).",
                                 GetQualifiedNameString(Definition).AsCString(),
                                 PropagationClause.AsCString(),
-                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()));
+                                static_cast<unsigned long long>(DiscontinuedAtFNVersion.GetValue()),
+                                PackageFNVersionText.AsCString());
                     }
                     else if (DiscontinuedAtFNVersion.IsSet())
                     {
