@@ -6,7 +6,6 @@
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "IVerseAccessSpecifierProvider.h"
 
-class FProperty;
 class UClass;
 
 namespace UE::Editor::DataStorage
@@ -69,27 +68,15 @@ namespace UE::EntityEditor::AccessSpecifier
 		EVisibleAs VisibleAs);
 
 	/**
-	 * Whether Property, a Verse field shown on its own such as in a details panel, can be read from the scope. Properties with no Verse path
-	 * or no Verse path row are allowed.
-	 */
-	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanReadPropertyFromScope(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		FTedsRowHandle ScopeVersePathRow,
-		const FProperty& Property);
-
-	/**
 	 * Whether ValueRow is readable from the editing scope containing it, and every row between it and the scope root is visible at all.
 	 * Used by outliners, where an inaccessible row hides the rows under it. VisibleAs applies to ValueRow; the rows above it only have to be
 	 * visible. Returns ValueRow's own decision, or the decision of the first row above it that is hidden.
-	 * When ScopeVersePathRowOverride is valid, ValueRow and every row above it up to the editing scope root are checked as that Verse path instead
-	 * of the editing scope they belong to.
 	 */
 	UE_INTERNAL ENTITYEDITOR_API UE::Editor::DataStorage::FVerseAccessDecision CanReachValueFieldFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
-		FTedsRowHandle EditingContextRow,
-		FTedsRowHandle ValueRow,
-		EVisibleAs VisibleAs,
-		FTedsRowHandle ScopeVersePathRowOverride = FTedsRowHandle{});
+		UE::Editor::DataStorage::RowHandle EditingContextRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		EVisibleAs VisibleAs);
 
 	/**
 	 * Reports whether Verse access specifiers are being enforced in editor workflows. On when the current Verse project

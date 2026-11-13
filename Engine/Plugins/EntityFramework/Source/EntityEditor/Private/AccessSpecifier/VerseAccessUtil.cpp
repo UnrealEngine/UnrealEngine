@@ -16,7 +16,6 @@
 #include "SceneGraphEditorUtil.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "UObject/Class.h"
-#include "Verse/VerseFieldPath.h"
 #include "VerseFields/VerseFieldsAPI.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVerseAccessUtil, Log, All);
@@ -292,38 +291,11 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 	return Decision;
 }
 
-UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier::CanReadPropertyFromScope(
-	UE::Editor::DataStorage::ICoreProvider& Storage,
-	FTedsRowHandle ScopeVersePathRow,
-	const FProperty& Property)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(AccessSpecifier::CanReadPropertyFromScope);
-
-	using namespace UE::Editor::DataStorage;
-
-	const IVerseAccessSpecifierProvider* Provider = Private::GetProvider();
-	if (!AreAccessSpecifiersEnforced(Storage) || Provider == nullptr)
-	{
-		return FVerseAccessDecision{ .bAllowed = true };
-	}
-
-	const UE::Core::FVersePath FieldPath = UE::VersePathRegistry::GetFieldVersePath(Property);
-	const FTedsRowHandle FieldRow = FieldPath.IsValid()
-		? Storage.LookupMappedRow(VersePathMappingDomain, FMapKey(FieldPath))
-		: FTedsRowHandle{};
-	if (FieldRow == FTedsRowHandle{})
-	{
-		return FVerseAccessDecision{ .bAllowed = true };
-	}
-	return Private::ApplyFailurePolicy(Provider->CanRead(Storage, ScopeVersePathRow, FieldRow));
-}
-
 UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
-	FTedsRowHandle EditingContextRow,
-	FTedsRowHandle ValueRow,
-	EVisibleAs VisibleAs,
-	FTedsRowHandle ScopeVersePathRowOverride)
+	UE::Editor::DataStorage::RowHandle EditingContextRow,
+	UE::Editor::DataStorage::RowHandle ValueRow,
+	EVisibleAs VisibleAs)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -339,16 +311,8 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 		return FVerseAccessDecision{ .bAllowed = true };
 	}
 
-	// The override is checked for every row in place of the editing scope it belongs to
-	auto ResolveScopeVerseRow = [&Storage, EditingContextRow, ScopeVersePathRowOverride](FTedsRowHandle QueryRow) -> FTedsRowHandle
-	{
-		return ScopeVersePathRowOverride != FTedsRowHandle{}
-			? ScopeVersePathRowOverride
-			: SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingContextRow, QueryRow);
-	};
-
 	// The value's own field has to be readable before its pathway is worth walking.
-	const FTedsRowHandle ScopeVerseRow = ResolveScopeVerseRow(ValueRow);
+	const RowHandle ScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingContextRow, /*QueryRow=*/ValueRow);
 	const FVerseAccessDecision ValueDecision = CanReadValueFieldFromScope(Storage, ScopeVerseRow, ValueRow, VisibleAs);
 	if (!ValueDecision.bAllowed)
 	{
@@ -380,7 +344,7 @@ UE::Editor::DataStorage::FVerseAccessDecision UE::EntityEditor::AccessSpecifier:
 
 		// An ancestor only has to be visible at all to form a pathway, so even one shown as a supertype passes. Ancestors skip the failure
 		// policy: one the provider cannot answer for blocks the pathway.
-		const FTedsRowHandle AncestorScopeVerseRow = ResolveScopeVerseRow(Ancestor);
+		const RowHandle AncestorScopeVerseRow = SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingContextRow, /*QueryRow=*/Ancestor);
 		const FVerseAccessResult AncestorResult = Provider->CanRead(Storage, AncestorScopeVerseRow, AncestorFieldRow);
 		if (AncestorResult.HasError())
 		{
