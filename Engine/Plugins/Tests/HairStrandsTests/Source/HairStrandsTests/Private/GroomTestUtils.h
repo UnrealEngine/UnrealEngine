@@ -12,6 +12,7 @@
 #include "Misc/AutomationTest.h"
 #include "Templates/Function.h"
 
+class UGeometryCache;
 class UGroomAsset;
 class UGroomBindingAsset;
 class USkeletalMesh;
@@ -65,10 +66,13 @@ namespace UE::Groom::Test
 	/** Transient static mesh: a small flat grid at Z = 0, render data built. The default offset salts DDC keys. */
 	UStaticMesh* CreateStaticMesh(const FVector2f& Offset = MakeDDCSalt());
 
+	/** Transient one-frame geometry cache: NumTracks copies of CreateStaticMesh(Offset). More than one track is non-flattened. Null on failure. */
+	UGeometryCache* CreateGeometryCache(int32 NumTracks, const FVector2f& Offset = MakeDDCSalt());
+
 	UGroomBindingAsset* CreateBinding(UGroomAsset* Groom, USkeletalMesh* TargetMesh);
 
-	/** Builds and waits for completion. NotCompleted if the completion delegate never ran. */
-	EBuildOutcome BuildBinding(UGroomBindingAsset* Binding);
+	/** Builds and waits for completion. NotCompleted if the completion delegate never ran. bOutWasCompiling: IsCompiling() right after Build(). */
+	EBuildOutcome BuildBinding(UGroomBindingAsset* Binding, bool* bOutWasCompiling = nullptr);
 
 	/** FScopedCVar tag: its default is shared, so a scope ending elsewhere could unset these overrides. */
 	inline constexpr const TCHAR* CVarTag = TEXT("HairStrandsTests");

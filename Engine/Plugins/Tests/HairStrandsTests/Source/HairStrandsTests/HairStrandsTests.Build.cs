@@ -14,6 +14,7 @@ public class HairStrandsTests : ModuleRules
 				"CoreUObject",
 				"CQTest",
 				"Engine",
+				"GeometryCache",
 				"HairStrandsCore",
 				"HairStrandsEditor",
 				"Json",

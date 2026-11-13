@@ -8,6 +8,8 @@
 #include "BoneWeights.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "GeometryCache.h"
+#include "GeometryCacheConstantTopologyWriter.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomBindingCompiler.h"
@@ -27,6 +29,7 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkinnedAssetCompiler.h"
+#include "StaticMeshAttributes.h"
 #include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGroomTests, Log, All);
@@ -235,6 +238,54 @@ namespace UE::Groom::Test
 		return Mesh;
 	}
 
+	UGeometryCache* CreateGeometryCache(int32 NumTracks, const FVector2f& Offset)
+	{
+		using namespace UE::GeometryCacheHelpers;
+
+		const UStaticMesh* Mesh = CreateStaticMesh(Offset);
+		const FMeshDescription* MeshDescription = Mesh->GetMeshDescription(0);
+		if (!MeshDescription)
+		{
+			return nullptr;
+		}
+		const FStaticMeshConstAttributes Attributes(*MeshDescription);
+		const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		const TVertexInstanceAttributesConstRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+
+		UGeometryCache* Cache = NewObject<UGeometryCache>(GetTransientPackage(), NAME_None, RF_Transient);
+		FGeometryCacheConstantTopologyWriter Writer(*Cache);
+		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
+		{
+			const int32 WriterIndex = AddTrackWriterFromStaticMesh(Writer, *Mesh);
+			if (WriterIndex == INDEX_NONE)
+			{
+				return nullptr;
+			}
+			// The writer takes UVs from FDynamicMesh3 vertices, which the converter leaves at zero (UVs live in overlays): retarget needs real ones.
+			// The grid has one instance per vertex.
+			FGeometryCacheConstantTopologyWriter::FTrackWriter& TrackWriter = Writer.GetTrackWriter(WriterIndex);
+			// Indices come from the dynamic mesh, positions from the description: they must share vertex numbering
+			if (TrackWriter.ImportedVertexNumbers.Num() != MeshDescription->Vertices().Num())
+			{
+				return nullptr;
+			}
+			TArray<TArray<FVector3f>> Frames;
+			TArray<FVector3f>& Frame = Frames.AddDefaulted_GetRef();
+			Frame.Reserve(MeshDescription->Vertices().Num());
+			TrackWriter.UVs.Reset(MeshDescription->Vertices().Num());
+			for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
+			{
+				Frame.Add(Positions[VertexID]);
+				TrackWriter.UVs.Add(UVs.Get(MeshDescription->GetVertexVertexInstanceIDs(VertexID)[0], 0));
+			}
+			if (!TrackWriter.WriteAndClose(Frames))
+			{
+				return nullptr;
+			}
+		}
+		return Cache;
+	}
+
 	UGroomBindingAsset* CreateBinding(UGroomAsset* Groom, USkeletalMesh* TargetMesh)
 	{
 		UGroomBindingAsset* Binding = NewObject<UGroomBindingAsset>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -244,7 +295,7 @@ namespace UE::Groom::Test
 		return Binding;
 	}
 
-	EBuildOutcome BuildBinding(UGroomBindingAsset* Binding)
+	EBuildOutcome BuildBinding(UGroomBindingAsset* Binding, bool* bOutWasCompiling)
 	{
 		// Shared so a late completion (e.g. deferred on pending dependencies) never writes to a dead stack slot
 		TSharedRef<EBuildOutcome> Outcome = MakeShared<EBuildOutcome>(EBuildOutcome::NotCompleted);
@@ -252,6 +303,10 @@ namespace UE::Groom::Test
 		{
 			*Outcome = InResult == EGroomBindingAssetBuildResult::Succeeded ? EBuildOutcome::Succeeded : EBuildOutcome::Failed;
 		}));
+		if (bOutWasCompiling)
+		{
+			*bOutWasCompiling = Binding->IsCompiling();
+		}
 		FGroomBindingCompilingManager::Get().FinishCompilation({ Binding });
 		return *Outcome;
 	}

@@ -490,6 +490,16 @@ namespace UE::Groom::Test
 			return Out;
 		}
 
+		static FObjectRef Summarize(const FGroomBindingGoldenData& In)
+		{
+			FObjectRef Out = MakeShared<FJsonObject>();
+			Out->SetArrayField(TEXT("Ren"), Summarize(In.RenRoots));
+			Out->SetArrayField(TEXT("Sim"), Summarize(In.SimRoots));
+			Out->SetArrayField(TEXT("RenHeaders"), Summarize(In.RenHeaders));
+			Out->SetArrayField(TEXT("SimHeaders"), Summarize(In.SimHeaders));
+			return Out;
+		}
+
 		struct FComparer
 		{
 			int32 NumMismatches = 0;
@@ -676,6 +686,72 @@ namespace UE::Groom::Test
 			Comparer.CompareObject(Context, *InMemory, *Asset);
 			ReportMismatches(Test, TEXT("Asset build differs from in-memory build (stale DDC or GroomAsset build drift):"), Comparer);
 		}
+
+		/** Root headers of the binding's platform data against its in-memory build Data. */
+		static void CheckBindingAssetMatches(FAutomationTestBase& Test, const UGroomBindingAsset& Binding, int32 GroupIndex, const FGroomBindingGoldenData& Data)
+		{
+			if (!Binding.GetHairGroupsPlatformData().IsValidIndex(GroupIndex))
+			{
+				Test.AddError(FString::Printf(TEXT("Binding group %d: asset has no platform data for this group"), GroupIndex));
+				return;
+			}
+			const UGroomBindingAsset::FHairGroupPlatformData& Asset = Binding.GetHairGroupsPlatformData()[GroupIndex];
+			if (Asset.RenRootBulkDatas.Num() != Data.RenHeaders.Num() || Asset.SimRootBulkDatas.Num() != Data.SimHeaders.Num())
+			{
+				Test.AddError(FString::Printf(TEXT("Binding group %d: asset and in-memory mesh LOD counts differ"), GroupIndex));
+				return;
+			}
+			for (int32 LODIndex = 0; LODIndex < Data.RenHeaders.Num(); ++LODIndex)
+			{
+				CheckAssetMatches(Test, FString::Printf(TEXT("Binding[%d].Ren[%d]"), GroupIndex, LODIndex), Summarize(Asset.RenRootBulkDatas[LODIndex].Header), Summarize(Data.RenHeaders[LODIndex]));
+			}
+			for (int32 LODIndex = 0; LODIndex < Data.SimHeaders.Num(); ++LODIndex)
+			{
+				CheckAssetMatches(Test, FString::Printf(TEXT("Binding[%d].Sim[%d]"), GroupIndex, LODIndex), Summarize(Asset.SimRootBulkDatas[LODIndex].Header), Summarize(Data.SimHeaders[LODIndex]));
+			}
+		}
+	}
+
+	void CheckBindingBuildsMatch(FAutomationTestBase& Test, UGroomBindingAsset& Expected, UGroomBindingAsset& Actual)
+	{
+		using namespace GoldenSummary;
+
+		const int32 GroupCount = Expected.GetGroom() ? Expected.GetGroom()->GetNumHairGroups() : 0;
+		if (GroupCount == 0 || !Actual.GetGroom() || Actual.GetGroom()->GetNumHairGroups() != GroupCount)
+		{
+			Test.AddError(TEXT("Bindings have no groom or different group counts"));
+			return;
+		}
+		for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+		{
+			FGroomBindingGoldenData ExpectedData;
+			FGroomBindingGoldenData ActualData;
+			if (!BuildBindingGoldenData(&Expected, GroupIndex, ExpectedData) || !BuildBindingGoldenData(&Actual, GroupIndex, ActualData))
+			{
+				Test.AddError(FString::Printf(TEXT("Binding group %d: in-memory build failed"), GroupIndex));
+				return;
+			}
+			FComparer Comparer;
+			Comparer.CompareObject(FString::Printf(TEXT("Binding[%d]"), GroupIndex), *Summarize(ExpectedData), *Summarize(ActualData));
+			ReportMismatches(Test, TEXT("Binding builds differ:"), Comparer);
+		}
+	}
+
+	void CheckBindingAssetMatchesBuild(FAutomationTestBase& Test, UGroomBindingAsset& Binding)
+	{
+		using namespace GoldenSummary;
+
+		const int32 GroupCount = Binding.GetGroom() ? Binding.GetGroom()->GetNumHairGroups() : 0;
+		for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+		{
+			FGroomBindingGoldenData Data;
+			if (!BuildBindingGoldenData(&Binding, GroupIndex, Data))
+			{
+				Test.AddError(FString::Printf(TEXT("Binding group %d: in-memory build failed"), GroupIndex));
+				return;
+			}
+			CheckBindingAssetMatches(Test, Binding, GroupIndex, Data);
+		}
 	}
 
 	bool FingerprintStrandsBuild(const UGroomAsset& Groom, int32 GroupIndex, FString& Out)
@@ -758,32 +834,8 @@ namespace UE::Groom::Test
 					Test.AddError(FString::Printf(TEXT("Binding group %d: in-memory build failed"), GroupIndex));
 					return;
 				}
-				FObjectRef Group = MakeShared<FJsonObject>();
-				Group->SetArrayField(TEXT("Ren"), Summarize(Data.RenRoots));
-				Group->SetArrayField(TEXT("Sim"), Summarize(Data.SimRoots));
-				Group->SetArrayField(TEXT("RenHeaders"), Summarize(Data.RenHeaders));
-				Group->SetArrayField(TEXT("SimHeaders"), Summarize(Data.SimHeaders));
-				BindingGroups.Add(MakeShared<FJsonValueObject>(Group));
-
-				if (!Binding->GetHairGroupsPlatformData().IsValidIndex(GroupIndex))
-				{
-					Test.AddError(FString::Printf(TEXT("Binding group %d: asset has no platform data for this group"), GroupIndex));
-					continue;
-				}
-				const UGroomBindingAsset::FHairGroupPlatformData& Asset = Binding->GetHairGroupsPlatformData()[GroupIndex];
-				if (Asset.RenRootBulkDatas.Num() != Data.RenHeaders.Num() || Asset.SimRootBulkDatas.Num() != Data.SimHeaders.Num())
-				{
-					Test.AddError(FString::Printf(TEXT("Binding group %d: asset and in-memory mesh LOD counts differ"), GroupIndex));
-					continue;
-				}
-				for (int32 LODIndex = 0; LODIndex < Data.RenHeaders.Num(); ++LODIndex)
-				{
-					CheckAssetMatches(Test, FString::Printf(TEXT("Binding[%d].Ren[%d]"), GroupIndex, LODIndex), Summarize(Asset.RenRootBulkDatas[LODIndex].Header), Summarize(Data.RenHeaders[LODIndex]));
-				}
-				for (int32 LODIndex = 0; LODIndex < Data.SimHeaders.Num(); ++LODIndex)
-				{
-					CheckAssetMatches(Test, FString::Printf(TEXT("Binding[%d].Sim[%d]"), GroupIndex, LODIndex), Summarize(Asset.SimRootBulkDatas[LODIndex].Header), Summarize(Data.SimHeaders[LODIndex]));
-				}
+				BindingGroups.Add(MakeShared<FJsonValueObject>(Summarize(Data)));
+				CheckBindingAssetMatches(Test, *Binding, GroupIndex, Data);
 			}
 			Summary->SetArrayField(TEXT("Binding"), BindingGroups);
 		}

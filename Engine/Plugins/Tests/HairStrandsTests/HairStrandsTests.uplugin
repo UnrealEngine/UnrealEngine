@@ -28,6 +28,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "GeometryCache",
+			"Enabled": true
+		},
+		{
 			"Name": "HairStrands",
 			"Enabled": true
 		}

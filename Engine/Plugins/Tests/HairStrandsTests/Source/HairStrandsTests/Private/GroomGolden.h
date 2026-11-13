@@ -23,6 +23,12 @@ namespace UE::Groom::Test
 	 * when the asset needs it). Not covered: render curve data (r.HairStrands.RenderCurve). False if the build fails.
 	 */
 	bool FingerprintStrandsBuild(const UGroomAsset& Groom, int32 GroupIndex, FString& Out);
+
+	/** Errors on Test where the in-memory builds of two bindings differ beyond golden tolerances. */
+	void CheckBindingBuildsMatch(FAutomationTestBase& Test, UGroomBindingAsset& Expected, UGroomBindingAsset& Actual);
+
+	/** Errors on Test where the binding's platform data root headers differ from its in-memory build. */
+	void CheckBindingAssetMatchesBuild(FAutomationTestBase& Test, UGroomBindingAsset& Binding);
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
