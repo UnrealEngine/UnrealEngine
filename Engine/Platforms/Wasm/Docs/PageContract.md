@@ -310,13 +310,15 @@ player's reload starts forward and says why (`PAGE GPU_FALLBACK gpu-oom-forward`
 The RHI calls it on the browser main thread (a Worker has no page hooks) and before the stop's line is printed (after that line
 nothing is recorded); the page records only for an explicit upper-tier start argument (`-WebGPUSM5`, or `-WebGPUMobileDeferred`
 without `-WebGPUNoMobileDeferred`), so a start without tier arguments records nothing.
-After this tab's forward fallback from an out-of-memory stop, a -WebGPUSM5 from outside the page's renderer pick (a link's
-?args= on a stage whose ue-query-args is all, the staged command line, the page's ue-args settings, window.ueExtraArgs or a
-staged wasm-bench.js) still reaches the engine, and outside a Linux browser the RHI lets it win over the pick's -WebGPUNoSM5:
-that start runs the desktop renderer again where the GPU and the build have it (otherwise forward), the first start after the
-fallback still shows the toast that the game now runs on the forward renderer (later starts show none), and an out-of-memory
-stop there records nothing, because the tab has fallen back already. An outside -WebGPUMobileDeferred does not do this: the
-pick's -WebGPUNoMobileDeferred wins over it.
+The page reads the tier switches in one place (wasm-compat.js `tierSwitches`), as the engine reads them (`FParse::Param`: any
+case, with `-` or `/`): the tier it records a fallback from (`runningTier`) and whether the start asked for an upper tier, for a
+lost device, an out-of-memory stop and a failed pipeline the RHI names no tier for. The record does not wait for the RHI's
+`ue-webgpu-tier` event: that comes once the RHI has decided its tier, and a device can be lost before it.
+After this tab's forward fallback (any of the three), the page passes only its pick's forward switches: a tier switch from
+outside the pick (a link's ?args= on a stage whose ue-query-args is all, the staged command line, the page's ue-args settings,
+window.ueExtraArgs or a staged wasm-bench.js) is dropped with a `PAGE ARGS dropped ... after its GPU fallback` line, so an
+outside `-WebGPUSM5` no longer makes the RHI run the desktop renderer again, and the toast that the game now runs on the
+forward renderer is true. Without a fallback such switches stand as before (a test run's `?args=-WebGPUSM5` in Development).
 
 ## Page hooks a game may use
 

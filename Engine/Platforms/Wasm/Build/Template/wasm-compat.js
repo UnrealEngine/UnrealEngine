@@ -734,6 +734,62 @@ window.ueCompat = (() => {
     return Object.keys(limits).filter((k) => typeof limits[k] === 'number' && typeof has[k] === 'number' && has[k] < limits[k]).map((k) => `${k} ${has[k]} < ${limits[k]}`)
       .concat((Array.isArray(need.features) ? need.features : []).filter((f) => typeof f === 'string' && !features.includes(f)));
   }
+  // The page's one reader of the renderer tier switches (-WebGPUSM5, -WebGPUNoSM5, -WebGPUMobileDeferred, -WebGPUNoMobileDeferred),
+  // as the engine reads them (WebGPUDevice.cpp, WasmPlatformMisc.cpp: FParse::Param over the joined command line, a word between
+  // spaces in any case, with '-' or '/', never inside quotes): each switch a command line names, lower case with '-'. An argument
+  // is joined as LaunchWasm.cpp joins it: one with a space and no quote is quoted, so no word of it is read; one with quotes is
+  // read outside them (-a="x y" -WebGPUSM5, a string window.ueExtraArgs). runningTier, wasm-play.js's fallback records and the loader's
+  // argument assembly (dropTierSwitches) all read the switches through it (UE-414068: the lost-device record matched only
+  // '-WebGPUMobileDeferred' and '-WebGPUSM5' as written, so ?args=-webgpumobiledeferred ran deferred and recorded no fallback)
+  const tierSwitchNames = ['-webgpusm5', '-webgpunosm5', '-webgpumobiledeferred', '-webgpunomobiledeferred'];
+  const tierSwitch = (arg) => { const a = String(arg).toLowerCase().replace(/^\//, '-'); return tierSwitchNames.includes(a) ? a : ''; };
+  // An argument as the engine's parser cuts it: words and the spaces between them, alternately (a word first, maybe empty).
+  // A space is what the parser takes for one (isspace, not any Unicode space), outside quotes
+  const pieces = (arg) => {
+    const s = String(arg);
+    if (s.includes(' ') && !s.includes('"')) return [s];   // LaunchWasm.cpp quotes it whole: one word, never a tier switch
+    const out = [''];
+    let quoted = false;
+    for (const c of s) {
+      const space = !quoted && ' \t\n\v\f\r'.includes(c);
+      if (space !== ((out.length - 1) % 2 === 1)) out.push('');
+      out[out.length - 1] += c;
+      if (c === '"') quoted = !quoted;
+    }
+    return out;
+  };
+  const words = (arg) => pieces(arg).filter((w, i) => i % 2 === 0 && w !== '');
+  const tierSwitches = (args) => new Set((Array.isArray(args) ? args : []).flatMap(words).map(tierSwitch).filter(Boolean));
+  // A start that asks for a tier above forward by its switches (the RHI's precedence: -WebGPUSM5, else -WebGPUMobileDeferred
+  // without -WebGPUNoMobileDeferred, which wins); a start without one runs whatever the RHI picks
+  const asksUpperTier = (args) => { const s = tierSwitches(args); return s.has('-webgpusm5') || (s.has('-webgpumobiledeferred') && !s.has('-webgpunomobiledeferred')); };
+  // UE-414087: after this tab's GPU fallback the start runs forward, so a tier switch from outside the pick's own (tierArgs: a
+  // link's ?args= on a stage whose ue-query-args is all, the staged command line, ue-args, window.ueExtraArgs, a staged
+  // wasm-bench.js) is dropped: off Linux the RHI lets -WebGPUSM5 win over the pick's -WebGPUNoSM5, so the start ran desktop
+  // again while the toast said forward. Without a fallback the list is returned as it is (a test run's ?args=-WebGPUSM5 stands).
+  // where names the source in the PAGE ARGS line; empty: no line (a second read of the same list)
+  // Only the two that raise the tier are dropped: -WebGPUNoSM5 and -WebGPUNoMobileDeferred only hold the start at forward, so
+  // they stay (a start whose pick failed then still runs forward). A single argument (a string ueExtraArgs) is a list of one
+  function dropTierSwitches(args, where) {
+    const list = Array.isArray(args) ? args : args == null ? [] : [args];
+    if (!gpuFallback()) return list;
+    const raises = (w) => tierSwitch(w) === '-webgpusm5' || tierSwitch(w) === '-webgpumobiledeferred';
+    const dropped = list.flatMap(words).filter(raises);
+    if (!dropped.length) return list;
+    if (where) console.log('PAGE ARGS dropped ' + dropped.join(' ') + ' (' + where + '): this tab runs the forward renderer after its GPU fallback');
+    // the word goes, with one space character before it (after it, at the start), not the argument around it, whose other
+    // words and spacing stay
+    const without = (a) => {
+      const parts = pieces(a);
+      const kept = [];
+      for (let i = 0; i < parts.length; i++) {
+        if (i % 2 === 1 || !raises(parts[i])) { kept.push(parts[i]); continue; }
+        if (kept.length) kept.push(kept.pop().slice(1)); else if (i + 1 < parts.length) parts[i + 1] = parts[i + 1].slice(1);
+      }
+      return kept.join('');
+    };
+    return list.map((a) => (words(a).some(raises) ? without(a) : a)).filter((a) => a !== '');
+  }
   // The renderer a start runs, from its tier switches (tierArgs). A start without them (?compat=1, a harness run without ?tier=)
   // runs the project's own tier, which the engine starts by itself: desktop or deferred when the stage has it, else forward.
   // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start). The switches are
@@ -742,7 +798,7 @@ window.ueCompat = (() => {
   // runs only where the stage has it (once wasm-tiers.json is read) and the adapter meets its requirements (tierShortfall);
   // a desktop tier that does not run leaves the choice to the deferred switches, a deferred tier that does not run gives forward
   function runningTier(args) {
-    const given = new Set((args || []).map((x) => String(x).toLowerCase().replace(/^\//, '-')));
+    const given = tierSwitches(args);
     const has = stageHas(stageNow);
     const known = !!stageNow && !stageNow.unread;
     // (a Linux browser, as in the RHI: the desktop tier only for the link's -WebGPUSM5, and not once the start passes
@@ -1163,7 +1219,7 @@ window.ueCompat = (() => {
           ? { audioThread: window.ueProfile.audioThread && !audioThread ? (linkSound === '0' ? '?sound=0' : 'sound') : window.ueProfile.audioWhy } : {}) } };
   }
 
-  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
+  return { check, failed: () => failedId, fromDisk, probe, noAdapter: () => noAdapterSeen, report, warnings, browser, gpuBench, benchMs, pickScreenPercentage, startArgs, pick, pickTier, stageHas, runningTier, tierSwitches, asksUpperTier, dropTierSwitches, advice, policy, minAppleVersion, textureSet, hasTextureSets, deviceClass, threading };
 })();
 
 // ?bench=<kind>: a project that stages its own wasm-bench.js (the engine template has none) gets it loaded; the script sets
