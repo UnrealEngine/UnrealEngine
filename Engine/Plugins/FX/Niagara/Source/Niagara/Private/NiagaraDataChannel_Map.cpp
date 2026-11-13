@@ -175,7 +175,7 @@ void UNiagaraDataChannelHandler_MapBase::GenerateKey(FNDCAccessContextInst& Acce
 	const UObject* SystemToSpawn = GetSystemToSpawn(AccessContext);
 	if(IsValid(SystemToSpawn))
 	{
-		KeyWriter << SystemToSpawn->GetFName();
+		KeyWriter << SystemToSpawn;
 	}
 }
 

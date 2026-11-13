@@ -7,6 +7,10 @@
 #include "NiagaraSystemCollection.h"
 #include "NiagaraSystem.h"
 #include "NiagaraWorldManager.h"
+#include "Templates/TypeHash.h"
+#include "UObject/ObjectKey.h"
+#include <cstddef>
+#include <type_traits>
 #include "NiagaraDataChannel_Map.generated.h"
 
 class UNiagaraDataChannelHandler_MapBase;
@@ -164,16 +168,18 @@ struct FNDCMapKey
 	[[nodiscard]] bool operator==(const FNDCMapKey&)const = default;
 
 	TArray<uint8, TInlineAllocator<64>> KeyData;
+	TArray<FObjectKey, TInlineAllocator<1>> KeyObjects;
 };
 
 inline uint32 GetTypeHash(const FNDCMapKey& MapKey)
 {
-	return GetArrayHash(MapKey.KeyData.GetData(), MapKey.KeyData.Num());
+	return HashCombineFast(GetArrayHash(MapKey.KeyData.GetData(), MapKey.KeyData.Num()), GetArrayHash(MapKey.KeyObjects.GetData(), MapKey.KeyObjects.Num()));
 }
 
 /**
 A utility struct for Map NDCs to write an arbitrary map key based on their data/needs.
 Key can be a limited subset of the source data but it must be ensured to be unique and to avoid conflicts.
+Object identities are stored separately from the byte data and do not retain the objects.
 */
 struct FNDCMapKeyWriter 
 {
@@ -184,20 +190,51 @@ struct FNDCMapKeyWriter
 	inline void operator<<(const FName& N)
 	{
 		*this << N.GetComparisonIndex().ToUnstableInt();
+		*this << N.GetNumber();
+	}
+
+	inline void operator<<(const UObject* Object)
+	{
+		*this << FObjectKey(Object);
+	}
+
+	inline void operator<<(std::nullptr_t)
+	{
+		*this << static_cast<const UObject*>(nullptr);
+	}
+
+	template<typename T>
+		requires std::is_convertible_v<T*, const UObject*>
+	inline void operator<<(T* Object)
+	{
+		*this << static_cast<const UObject*>(Object);
+	}
+
+	template<typename T>
+		requires std::is_convertible_v<T*, const UObject*>
+	inline void operator<<(const TObjectPtr<T>& Object)
+	{
+		*this << static_cast<const UObject*>(Object.Get());
+	}
+
+	inline void operator<<(const FObjectKey& ObjectKey)
+	{
+		DestKey.KeyObjects.Add(ObjectKey);
 	}
 
 	inline void operator<<(const FNiagaraSystemCollectionData& SystemCollecton)
 	{
 		for(const TObjectPtr<UNiagaraSystem>& System : SystemCollecton.GetSystems())
 		{
-			*this << System->GetFName();
+			*this << System;
 		}
 	}
 	
 	template<typename T>
+		requires (!std::is_pointer_v<T> || !std::is_convertible_v<T, const UObject*>)
 	inline void operator<<(const T& V)
 	{
-		static_assert(TIsPODType<T>::Value, "FNDCMapKeyWriter can only handle POD types.");
+		static_assert(TIsPODType<T>::Value, "FNDCMapKeyWriter can only handle POD types and object keys.");
 		int32 CurrNum = DestKey.KeyData.Num();
 		DestKey.KeyData.AddUninitialized(sizeof(T));
 		FMemory::Memcpy(DestKey.KeyData.GetData() + CurrNum, &V, sizeof(T));
