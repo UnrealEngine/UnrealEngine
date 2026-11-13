@@ -8,9 +8,10 @@
 namespace UE::Doodle
 {
 
-// TODO: Linux support for copy image clipboard 
 struct FLinuxDoodleClipboard : FGenericDoodleClipboard
 {
+	static bool SupportsImages();
+	static bool CopyImage(FImageView InImage);
 };
 
 using FDoodleClipboard = FLinuxDoodleClipboard;

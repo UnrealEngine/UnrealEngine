@@ -49,5 +49,10 @@ public class DoodleEditor : ModuleRules
                 "WorldBookmark",
             }
         );
+
+        if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+        {
+            AddEngineThirdPartyPrivateStaticDependencies(Target, "SDL3");  // Used by the Linux image clipboard
+        }
     }
 }

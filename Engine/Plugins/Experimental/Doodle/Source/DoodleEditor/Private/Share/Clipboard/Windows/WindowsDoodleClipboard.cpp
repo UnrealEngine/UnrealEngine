@@ -169,6 +169,7 @@ bool FWindowsDoodleClipboard::CopyImage(FImageView InImage)
 		return false;
 	}
 
+	// The in-process clipboard holds text only, so always use the OS clipboard.
 	Private::FScopedClipboard Clipboard;
 	if (!Clipboard.Open() || !Clipboard.Empty())
 	{
