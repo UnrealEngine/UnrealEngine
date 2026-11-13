@@ -185,6 +185,9 @@ public:
 	
 	UE_API TSharedPtr<FRigVMParserAST> GetDiagnosticsAST(bool bForceRefresh = false, TArray<URigVMLink*> InLinksToSkip = TArray<URigVMLink*>());
 	UE_API TSharedPtr<FRigVMParserAST> GetRuntimeAST(const FRigVMParserASTSettings& InSettings = FRigVMParserASTSettings::Optimized(), bool bForceRefresh = false);
+
+	/** The already-built runtime AST, or null - unlike GetRuntimeAST this never builds one, so it is safe mid-edit. */
+	TSharedPtr<FRigVMParserAST> GetCachedRuntimeAST() const { return RuntimeAST; }
 	UE_API void ClearAST(bool bClearDiagnostics = true, bool bClearRuntime = true);
 
 	UE_API virtual uint32 GetStructureHash() const;

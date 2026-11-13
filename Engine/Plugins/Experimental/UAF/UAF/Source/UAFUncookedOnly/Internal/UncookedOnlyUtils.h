@@ -298,6 +298,30 @@ struct FUtils
 	// Re-stamps a reference holding the legacy variant Guid onto the function's identity Guid; returns true if changed.
 	static UE_API bool ReStampStaleFunctionReferenceGuid(FAnimNextFunctionReference& InOutReference);
 
+	/**
+	 * Remaps a reference whose target function got a new identity Guid from duplication. InPublishedHeaders holds the headers of
+	 * the new identities: the asset's own function store after a plain duplicate, the batch's accumulated headers at the end of an
+	 * Advanced Copy. When the Guid is not in the map, or has no header, falls back to RepairFunctionReferenceByName with
+	 * InPreferredAsset (nothing happens with nullptr). Safe to run over a whole asset and to repeat.
+	 */
+	static UE_API bool RemapDuplicatedFunctionReferenceGuid(FAnimNextFunctionReference& InOutReference, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset = nullptr);
+
+	/**
+	 * Re-aims a reference onto the same-named function of InAsset, found in InPublishedHeaders, when its Guid names nothing there.
+	 * No-op when the reference still resolves, names a different asset, or no header of InAsset carries the name.
+	 */
+	static UE_API bool RepairFunctionReferenceByName(FAnimNextFunctionReference& InOutReference, const UUAFRigVMAsset* InAsset, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders);
+
+	/**
+	 * Re-aims a reference whose owner is a loaded asset but whose Guid names none of that asset's functions onto the owner's
+	 * same-named function. That is what a binding looks like after an Advanced Copy re-pointed its owner to the copy while the
+	 * Guid still named the source function (chooser tables hold such bindings and get no duplicate-time remap). Returns true if changed.
+	 */
+	static UE_API bool RepairFunctionReferenceByNameOnOwner(FAnimNextFunctionReference& InOutReference);
+
+	/** The asset's public and private function headers keyed by identity Guid, from its function store. */
+	static UE_API TMap<FGuid, FRigVMGraphFunctionHeader> GetFunctionHeadersByGuid(const UUAFRigVMAssetEditorData* InEditorData);
+
 	// Gets the exported public functions that are used by a RigVM asset
 	static void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
@@ -394,6 +418,15 @@ struct FUtils
 	// Moves a legacy FAnimNextVariableReference value from its orphaned pin onto the retyped
 	// live pin. Call from ReconstructNode. Returns true when a value moved.
 	static UE_API bool TryUpgradeLegacyVariableReferencePin(UEdGraphNode* InNode, FName InVariablePinName);
+
+	/** Whether the pin, or any sub-pin it was split into, has a link. A split struct pin carries its links on its children. */
+	static UE_API bool IsPinLinkedIncludingSubPins(const UEdGraphPin* InPin);
+
+	/**
+	 * Set a pin's type, recombining it first if it was split: the split children describe the old type and would otherwise
+	 * survive the change with their links. Existing links on the pin are broken, as a type change invalidates them.
+	 */
+	static UE_API void SetPinTypeRecombiningSplitPins(UEdGraphPin* InPin, const FEdGraphPinType& InNewType);
 
 	/**
 	 * True unless the reference resolves to a non-Input variable. Unloaded or unresolvable

@@ -230,6 +230,12 @@ namespace ObjectTools
 		MaxRecursionDepth,
 		TEXT("How many times to recurse to find the object to search for"));
 
+	static bool bConsolidateBlueprintClassesInOneBatch = true;
+	static FAutoConsoleVariableRef CVarConsolidateBlueprintClassesInOneBatch(TEXT("ObjectTools.ConsolidateBlueprintClassesInOneBatch"),
+		bConsolidateBlueprintClassesInOneBatch,
+		TEXT("Consolidating several Blueprints replaces instances of their classes in one reinstancer batch, which orders owners before "
+			 "the subobjects they instance. Off: one class at a time, in request order."));
+
 
 	/** Returns true if the specified object can be displayed in a content browser */
 	bool IsObjectBrowsable( UObject* Obj )	// const
@@ -1170,7 +1176,7 @@ namespace ObjectTools
 		}
 	};
 	
-	void ForceReplaceReferences(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true)
+	void ForceReplaceReferences(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true, bool bAllowSelfReference = false)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ObjectTools::ForceReplaceReferences);
 
@@ -1261,7 +1267,7 @@ namespace ObjectTools
 		//ResetLoaders(nullptr);
 
 		TMap<UObject*, int32> ObjToNumRefsMap;
-		if (!bOnlyNullingOut)
+		if (!bOnlyNullingOut && !bAllowSelfReference)
 		{
 			GWarn->StatusUpdate( 0, 0, NSLOCTEXT("UnrealEd", "ConsolidateAssetsUpdate_CheckAssetValidity", "Determining Validity of Assets...") );
 			for (FReplaceRequest Request : Requests)
@@ -1515,10 +1521,10 @@ namespace ObjectTools
 		}
 	}
 
-	void ForceReplaceReferences( UObject* ObjectToReplaceWith, TArray<UObject*>& ObjectsToReplace, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true)
+	void ForceReplaceReferences( UObject* ObjectToReplaceWith, TArray<UObject*>& ObjectsToReplace, TSet<UObject*>& ObjectsToReplaceWithin, FForceReplaceInfo& OutInfo, bool bWarnAboutRootSet = true, bool bAllowSelfReference = false)
 	{
 		FReplaceRequest Request = {ObjectToReplaceWith, ObjectsToReplace};
-		ForceReplaceReferences(MakeArrayView(&Request, 1), ObjectsToReplaceWithin, OutInfo, bWarnAboutRootSet);
+		ForceReplaceReferences(MakeArrayView(&Request, 1), ObjectsToReplaceWithin, OutInfo, bWarnAboutRootSet, bAllowSelfReference);
 	}
 
 	/**
@@ -1555,7 +1561,7 @@ namespace ObjectTools
 		ForceReplaceReferences(Requests, ObjectsToReplaceWithin, ReplaceInfo, false);
 	}
 
-	FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet)
+	FConsolidationResults ConsolidateObjects(TArrayView<FReplaceRequest> Requests, TSet<UObject*>& ObjectsToConsolidateWithin, TSet<UObject*>& ObjectsToNotConsolidateWithin, bool bShouldDeleteAfterConsolidate, bool bWarnAboutRootSet, bool bAllowSelfReference)
 	{
 		for (FReplaceRequest Request : Requests)
 		{
@@ -1767,7 +1773,7 @@ namespace ObjectTools
 			}
 
 			
-			ForceReplaceReferences(Requests, ObjectsToConsolidateWithin, ReplaceInfo, bWarnAboutRootSet);
+			ForceReplaceReferences(Requests, ObjectsToConsolidateWithin, ReplaceInfo, bWarnAboutRootSet, bAllowSelfReference);
 
 			for (FReplaceRequest Request : Requests)
 			{
@@ -1794,8 +1800,9 @@ namespace ObjectTools
 						}
 					}
 					
+					// Same self-reference rule as the object pass: a copied class that names its own source class is meant to end up naming itself.
 					FForceReplaceInfo GeneratedClassReplaceInfo;
-					ForceReplaceReferences(ObjectToConsolidateTo_BP->GeneratedClass, ObjectsToConsolidate_BP, ObjectsToConsolidateWithin, GeneratedClassReplaceInfo, bWarnAboutRootSet);
+					ForceReplaceReferences(ObjectToConsolidateTo_BP->GeneratedClass, ObjectsToConsolidate_BP, ObjectsToConsolidateWithin, GeneratedClassReplaceInfo, bWarnAboutRootSet, bAllowSelfReference);
 
 					// Repair the references of GeneratedClass on the object being consolidated so they can be properly disposed of upon deletion.
 					for (int32 Index = 0, MaxIndex = ObjectsToConsolidate.Num(); Index < MaxIndex; ++Index)
@@ -1825,9 +1832,16 @@ namespace ObjectTools
 			UnconsolidatableObjects.Append( ReplaceInfo.UnreplaceableObjects );
 		}
 
+		TMap<UClass*, UClass*> OldToNewClassMap;
+		struct FConsolidatedBlueprintClasses
+		{
+			UBlueprint* Blueprint = nullptr;
+			UClass* GeneratedClass = nullptr;
+			UClass* SkeletonGeneratedClass = nullptr;
+		};
+		TArray<FConsolidatedBlueprintClasses> ConsolidatedBlueprints;
 		for (FReplaceRequest Request : Requests)
 		{
-			// See if this is a blueprint consolidate and replace instances of the generated class
 			UBlueprint* BlueprintToConsolidateTo = Cast<UBlueprint>(Request.New);
 			if (BlueprintToConsolidateTo && BlueprintToConsolidateTo->GeneratedClass)
 			{
@@ -1836,23 +1850,42 @@ namespace ObjectTools
 					UBlueprint* BlueprintToConsolidate = Cast<UBlueprint>(Old);
 					if (BlueprintToConsolidate && BlueprintToConsolidate->GeneratedClass)
 					{
-						// Replace all instances of objects based on the old blueprint's class with objects based on the new class,
-						// then repair the references on the object being consolidated so those objects can be properly disposed of upon deletion.
-						UClass* OldClass = BlueprintToConsolidate->GeneratedClass;
-						UClass* OldSkeletonClass = BlueprintToConsolidate->SkeletonGeneratedClass;
-
-						FReplaceInstancesOfClassParameters ReplaceInstanceParams;
-						ReplaceInstanceParams.ObjectsThatShouldUseOldStuff = &ObjectsToNotConsolidateWithin;
-						ReplaceInstanceParams.bPreserveRootComponent = true;
-						ReplaceInstanceParams.InstancesThatShouldUseOldClass = &ObjectsToNotConsolidateWithin;
-
-						FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldClass, BlueprintToConsolidateTo->GeneratedClass, ReplaceInstanceParams);
-						BlueprintToConsolidate->GeneratedClass = OldClass;
-						BlueprintToConsolidate->SkeletonGeneratedClass = OldSkeletonClass;
+						OldToNewClassMap.Add(BlueprintToConsolidate->GeneratedClass, BlueprintToConsolidateTo->GeneratedClass);
+						ConsolidatedBlueprints.Add({ BlueprintToConsolidate, BlueprintToConsolidate->GeneratedClass, BlueprintToConsolidate->SkeletonGeneratedClass });
 					}
 				}
 
 				bNeedsGarbageCollection = true;
+			}
+		}
+
+		if (OldToNewClassMap.Num() > 0)
+		{
+			FReplaceInstancesOfClassParameters ReplaceInstanceParams;
+			ReplaceInstanceParams.ObjectsThatShouldUseOldStuff = &ObjectsToNotConsolidateWithin;
+			ReplaceInstanceParams.bPreserveRootComponent = true;
+			ReplaceInstanceParams.InstancesThatShouldUseOldClass = &ObjectsToNotConsolidateWithin;
+
+			// When bConsolidateBlueprintClassesInOneBatch is set we reinstance in one batch, which handles subobject ordering. 
+			// This prevents a component from being reinstanced onto its old owning actor.
+			if (bConsolidateBlueprintClassesInOneBatch)
+			{
+				FBlueprintCompileReinstancer::BatchReplaceInstancesOfClass(OldToNewClassMap, ReplaceInstanceParams);
+			}
+			else
+			{
+				for (const TPair<UClass*, UClass*>& OldAndNewClass : OldToNewClassMap)
+				{
+					FBlueprintCompileReinstancer::ReplaceInstancesOfClass(OldAndNewClass.Key, OldAndNewClass.Value, ReplaceInstanceParams);
+				}
+			}
+
+			// The replacement also rewrote the consolidated Blueprints' own class pointers; restore them so their classes can be disposed
+			// of with them.
+			for (const FConsolidatedBlueprintClasses& Consolidated : ConsolidatedBlueprints)
+			{
+				Consolidated.Blueprint->GeneratedClass = Consolidated.GeneratedClass;
+				Consolidated.Blueprint->SkeletonGeneratedClass = Consolidated.SkeletonGeneratedClass;
 			}
 		}
 

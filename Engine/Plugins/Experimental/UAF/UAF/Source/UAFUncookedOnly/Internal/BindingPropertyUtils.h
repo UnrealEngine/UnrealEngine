@@ -15,6 +15,7 @@
 
 #define UE_API UAFUNCOOKEDONLY_API
 
+class UAbstractSkeletonLabelCollection;
 class UObject;
 class UStruct;
 class UScriptStruct;
@@ -28,6 +29,7 @@ struct FRigVMGraphFunctionArgument;
 struct FRigVMGraphFunctionHeader;
 struct FUAFFunctionArgument;
 struct FUAFFunctionCall;
+struct FUAFLabelReference;
 struct FUAFPropertyBinding;
 struct FInstancedStruct;
 enum class EUAFBindingSourceType : uint8;
@@ -137,10 +139,30 @@ namespace UE::UAF::UncookedOnly
 			const FString& InPropertyPath);
 
 		// Re-stamps every function reference (standalone or inside a binding) still holding a legacy variant Guid
-		// onto the function's identity Guid, including SkipBindingTraversal properties such as baked anim node
-		// descs. Returns the number of references changed.
+		// onto the function's identity Guid, and re-aims a reference whose Guid names none of its loaded owner's functions
+		// onto the owner's same-named function (FUtils::RepairFunctionReferenceByNameOnOwner). Includes SkipBindingTraversal
+		// properties such as baked anim node descs. Returns the number of references changed.
 		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(UObject& InObject);
 		static UAFUNCOOKEDONLY_API int32 ReStampStaleFunctionReferences(const UStruct* InStructType, void* InStructMemory);
+
+		// Copied label collections keyed to the collections they were duplicated from
+		using FLabelCollectionSources = TMap<const UAbstractSkeletonLabelCollection*, const UAbstractSkeletonLabelCollection*>;
+
+		// Re-points a label reference that names a copied collection but still carries the source collection's label Guid onto the
+		// copy's Guid for the same-named label: a duplicate keeps every label's name and PostDuplicate regenerates the Guids.
+		// False when the reference names no copied collection or its Guid is not one of the source's.
+		static UAFUNCOOKEDONLY_API bool TranslateLabelReferenceFromDuplicateSource(FUAFLabelReference& InOutReference, const FLabelCollectionSources& InSources);
+
+		// The same for every label reference inside a struct, SkipBindingTraversal properties (baked anim node descs) included.
+		// Returns the number of references changed.
+		static UAFUNCOOKEDONLY_API int32 RemapLabelReferencesToDuplicatedCollections(const UStruct* InStructType, void* InStructMemory, const FLabelCollectionSources& InSources);
+
+#if WITH_EDITOR
+		// The same for the copied label binding assets of an Advanced Copy, given its source -> copy object map (one per package):
+		// reference consolidation re-pointed their bindings to the copied collections while the Guids stayed the source's.
+		// Returns the number of bindings changed.
+		static UAFUNCOOKEDONLY_API int32 RemapLabelBindingsToDuplicatedCollections(const TArray<TMap<TSoftObjectPtr<UObject>, TSoftObjectPtr<UObject>>>& InDuplicatedObjects);
+#endif
 
 		// Rebuilds InOutCall's arguments to match its function's inputs, in declaration order.
 		// An input keeps the old argument with its name.
@@ -157,6 +179,13 @@ namespace UE::UAF::UncookedOnly
 		// The value a new argument for InInput starts with, which is InInput's pin default in a bindable of InInput's type.
 		// Empty when InInput's type has no bindable.
 		static UAFUNCOOKEDONLY_API TInstancedStruct<FBindableValueBase> MakeDefaultArgumentValue(const FRigVMGraphFunctionArgument& InInput);
+
+		/**
+		 * Re-aims every function reference in the object onto the duplicate's function identities (the duplicate-path counterpart
+		 * of ReStampStaleFunctionReferences). Returns the number rewritten.
+		 */
+		static UAFUNCOOKEDONLY_API int32 RemapDuplicatedFunctionReferenceGuids(UObject& InObject, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset = nullptr);
+		static UAFUNCOOKEDONLY_API int32 RemapDuplicatedFunctionReferenceGuids(const UStruct* InStructType, void* InStructMemory, const TMap<FGuid, FGuid>& InFunctionGuidOldToNew, const TMap<FGuid, FRigVMGraphFunctionHeader>& InPublishedHeaders, const UUAFRigVMAsset* InPreferredAsset = nullptr);
 
 		struct Validation
 		{

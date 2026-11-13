@@ -316,6 +316,13 @@ private:
 	UE_API void SetHostTransform(const FTransform& InHostTransform) const;
 
 #if WITH_EDITOR
+public:
+	// While suppressed, RunInitialTickInEditor records the system instead of ticking it; the recorded systems that are still alive
+	// get their initial tick when the last suppression lifts. Calls nest. Advanced Copy suppresses for the whole copy: copied actors
+	// are reinstanced while their systems still call into the source asset's classes.
+	UE_API static void SuppressInitialTickInEditor(bool bInSuppress);
+
+private:
 	// Runs a linearized version of the initial tick of the system to support generating an output pose for editor worlds that dont tick
 	// Should be called only from the game thread
 	UE_API void RunInitialTickInEditor() const;

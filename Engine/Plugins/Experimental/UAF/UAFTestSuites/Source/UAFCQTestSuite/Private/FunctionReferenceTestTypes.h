@@ -18,6 +18,16 @@ public:
 	FAnimNextFunctionReference Reference;
 };
 
+// A function reference inside an instanced struct, the shape chooser tables store their column and result data in.
+USTRUCT()
+struct FUAFTestFunctionReferenceCarrier
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FAnimNextFunctionReference Reference;
+};
+
 // Creates a UObject when the asset registry queries its tags, as a Control Rig node desc does when it imports its
 // value. Callers that query the asset registry must not hold the UObject hash lock (UE-399569).
 UCLASS()

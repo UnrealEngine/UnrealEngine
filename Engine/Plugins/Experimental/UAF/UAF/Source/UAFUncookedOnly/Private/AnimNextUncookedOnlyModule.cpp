@@ -42,6 +42,8 @@
 #include "AssetToolsModule.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
+#include "BindingPropertyUtils.h"
+#include "Module/SystemReference.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyModule"
@@ -68,6 +70,24 @@ void FModule::StartupModule()
 	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	AssetTools.RegisterOnAssetPreRenameDelegate(Private::AssetPreRenameOwnerName, FAssetPreRenameEvent::CreateRaw(this, &FModule::HandleAssetPreRename));
 	AssetPostRenameHandle = AssetTools.OnAssetPostRename().AddRaw(this, &FModule::FinishMoveInUAFAssets);
+
+	// No editor initial tick during an Advanced Copy: copied actors are reinstanced while their systems still call into source
+	// classes. The systems that skipped it are ticked when the copy completes (FSystemReference::SuppressInitialTickInEditor).
+	AdvancedCopyBeginHandle = AssetTools.GetOnAdvancedCopyPackagesBegin().AddLambda([]()
+	{
+		UE::UAF::FSystemReference::SuppressInitialTickInEditor(true);
+	});
+	AdvancedCopyCompleteHandle = AssetTools.GetOnAdvancedCopyPackagesComplete().AddLambda([](bool, const TArray<FAssetRenameData>&)
+	{
+		UE::UAF::FSystemReference::SuppressInitialTickInEditor(false);
+	});
+
+	// Copied label bindings point at the copied collections (reference consolidation) with the source collections' label Guids;
+	// the copied collections regenerated theirs. Before the save, with the source -> copy map in hand.
+	AdvancedCopyPreSaveHandle = AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().AddLambda([](const FDuplicatedObjects& InDuplicatedObjects)
+	{
+		BindingPropertyUtils::RemapLabelBindingsToDuplicatedCollections(InDuplicatedObjects);
+	});
 #endif // WITH_EDITOR
 }
 
@@ -82,6 +102,9 @@ void FModule::ShutdownModule()
 	{
 		AssetToolsModule->Get().UnregisterOnAssetPreRenameDelegate(Private::AssetPreRenameOwnerName);
 		AssetToolsModule->Get().OnAssetPostRename().Remove(AssetPostRenameHandle);
+		AssetToolsModule->Get().GetOnAdvancedCopyPackagesBegin().Remove(AdvancedCopyBeginHandle);
+		AssetToolsModule->Get().GetOnAdvancedCopyPackagesComplete().Remove(AdvancedCopyCompleteHandle);
+		AssetToolsModule->Get().GetOnAdvancedCopyPackagesPreSaveObjects().Remove(AdvancedCopyPreSaveHandle);
 	}
 #endif // WITH_EDITOR
 	UnregisterVariableBindingType("/Script/UAFUncookedOnly.AnimNextUniversalObjectLocatorBindingData");
