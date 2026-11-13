@@ -72,26 +72,10 @@ const TSubclassOf<UVerseTagBase>& FVerseTagTypeInfo::GetInternalType() const
 	return InternalTag;
 }
 
-namespace
+FName FVerseTagTypeInfo::GetFName() const
 {
-	// A reinstanced or deprecated tag class can have no CDO, which TSubclassOf::GetDefaultObject asserts on.
-	const UVerseTagBase* GetTagDefaultObjectSafe(const TSubclassOf<UVerseTagBase>& TagClass)
-	{
-		const UClass* Class = TagClass.Get();
-		return Class ? Cast<UVerseTagBase>(Class->GetDefaultObject(/*bCreateIfNeeded*/ false)) : nullptr;
-	}
-}
-
-FName FVerseTagTypeInfo::GetSanitizedFullName() const
-{
-	const UVerseTagBase* CDO = GetTagDefaultObjectSafe(InternalTag);
-	return CDO ? CDO->GetSanitizedFullName() : NAME_None;
-}
-
-FName FVerseTagTypeInfo::GetSanitizedLeafNodeName() const
-{
-	const UVerseTagBase* CDO = GetTagDefaultObjectSafe(InternalTag);
-	return CDO ? CDO->GetSanitizedLeafNodeName() : NAME_None;
+	const UClass* TagClass = InternalTag.Get();
+	return TagClass ? TagClass->GetFName() : NAME_None;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -130,7 +114,7 @@ UE::Core::FVersePath FVerseTagTypeInfo::GetTagVersePath() const
 
 FString FVerseTagTypeInfo::ToString() const
 {
-	return GetSanitizedFullName().ToString();
+	return GetFName().ToString();
 }
 
 bool FVerseTagTypeInfo::operator==(FVerseTagTypeInfo const& Other) const

@@ -126,7 +126,7 @@ FString FVerseTagTypeInfoContainer::ToString() const
 	for (int i = 0; i < InternalTags.Num(); ++i)
 	{
 		RetString += TEXT("\"");
-		RetString += InternalTags[i].GetSanitizedFullName().ToString();
+		RetString += InternalTags[i].ToString();
 		RetString += TEXT("\"");
 		
 		if (i < InternalTags.Num() - 1)

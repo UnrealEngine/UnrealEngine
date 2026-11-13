@@ -25,8 +25,11 @@ namespace verse
 
 		string ToString(TNonNullPtr<tag> Tag)
 		{
-			// return 'prettified' full name e.g. A.B.C
-			return FStringToVerseString(Tag->GetSanitizedFullName().ToString());
+			// Deprecated, output frozen: the class name with "_Tag" dropped and "_" read as ".".
+			FString Name = Tag->GetClass()->GetName();
+			Name.RemoveFromEnd(TEXT("_Tag"));
+			Name.ReplaceInline(TEXT("_"), TEXT("."));
+			return FStringToVerseString(Name);
 		}
 		
 		TOptional<TNonNullPtr<tag>> MakeTagFromSubClass(verse::subtype<tag> SubClass)
@@ -89,34 +92,5 @@ FVerseTagTypeInfo UVerseTagBase::GetTagTypeInfo() const
 bool UVerseTagBase::IsValid() const
 {
 	return GetTagTypeInfo().IsValid();
-}
-
-FName UVerseTagBase::GetSanitizedFullName() const
-{
-	if (UClass* Class = GetClass())
-	{
-		FString ClassName = Class->GetName();
-		
-		// Strip out _Tag and replace all _ with . to produce a string in familiar tag format. "A.B.C"
-		ClassName.RemoveFromEnd(TEXT("_Tag"));
-		ClassName.ReplaceInline(TEXT("_"), TEXT("."));
-		return FName(ClassName);
-
-	}
-	return NAME_None;
-}
-
-FName UVerseTagBase::GetSanitizedLeafNodeName() const
-{
-	FString MyName = GetSanitizedFullName().ToString();
-	
-	int32 FinalSectionStartIndex = 0;
-
-	if (MyName.FindLastChar(TEXT('.'), FinalSectionStartIndex))
-	{
-		return FName(MyName.RightChop(FinalSectionStartIndex + 1));
-	}
-
-	return FName(MyName);
 }
 

@@ -9,6 +9,7 @@ tag_base<native> := class<abstract>:
 tag<native><public> := class<abstract><castable>(tag_base){}
 
 @doc("Get a string representation of the tag. Useful for debugging.")
+@deprecated{Message := "Use `ToDiagnostic` for printing debugging info instead."}
 ToString<native><epic_internal>(:tag)<computes>:string
 
 @doc("Succeeds if Left and Right are equal.")

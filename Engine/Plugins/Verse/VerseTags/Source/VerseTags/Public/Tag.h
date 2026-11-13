@@ -36,12 +36,6 @@ public:
 	UE_API FVerseTagTypeInfo GetTagTypeInfo() const;
 
 	UE_API bool IsValid() const;
-
-	// Returns full name in 'prettified' human readable form e.g. "A.B.C"
-	UE_API FName GetSanitizedFullName() const;
-	
-	// Returns leaf node name in 'prettified' human readable form e.g. "A.B.C" would return "C"
-	UE_API FName GetSanitizedLeafNodeName() const;
 };
 
 namespace verse
@@ -49,8 +43,6 @@ namespace verse
 	class tag : public UVerseTagBase
 	{
 		TAG_BODY()
-
-		UE_API verse::string AsString();
 	};
 }
 

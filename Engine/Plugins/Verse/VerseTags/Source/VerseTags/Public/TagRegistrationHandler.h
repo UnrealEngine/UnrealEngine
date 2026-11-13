@@ -36,13 +36,6 @@ struct FVerseTagNode
 	FVerseTagNode() {};
 	UE_API FVerseTagNode(const FVerseTagTypeInfo& InTag, TSharedPtr<FVerseTagNode> InParentNode);
 
-	/** Get the complete tag for the node, including all parent tags, delimited by periods */
-	UE_API FName GetCompleteTagName() const;
-	UE_API FString GetCompleteTagString() const;
-
-	/** Get the simple tag for the node (doesn't include any parent tags) e.g. "A.B.C" would return "C" for the leaf node */
-	UE_API FName GetSimpleTagName() const;
-
 #if WITH_EDITORONLY_DATA
 	/** Get the tag class display name represented by the node */
 	UE_API FText GetTagDisplayName() const;
