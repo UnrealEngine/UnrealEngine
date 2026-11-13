@@ -80,9 +80,9 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_TAIL
 	if (LinearPixelIndex == 0)
 	{
-		// write other dimensions for indirect dispatch of the next bounce
-		NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1) + 1] = 1;
-		NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1) + 2] = 1;
+		// write other dimensions for indirect dispatch of the next bounce (NumPathStates is laid out as FRHIDispatchRaysIndirectParameters)
+		NumPathStates[DISPATCH_RAYS_INDIRECT_UINT_COUNT * (FirstBounce + 1) + GetDispatchRaysIndirectArgDwordOffset(1)] = 1;
+		NumPathStates[DISPATCH_RAYS_INDIRECT_UINT_COUNT * (FirstBounce + 1) + GetDispatchRaysIndirectArgDwordOffset(2)] = 1;
 	}
 #endif
 
@@ -91,7 +91,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
     #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
 	if (Iteration > 0)
 	{
-		if (LinearPixelIndex >= NumPathStates[0])
+		if (LinearPixelIndex >= NumPathStates[GetDispatchRaysIndirectArgDwordOffset(0)])
 		{
 			return; // nothing left to do on this thread
 		}
@@ -131,7 +131,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	FPathState PathState = CreatePathState(ComputePixelIndex(DispatchIdx), ComputeTextureIndex(DispatchIdx));
 #else // PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_INNER
 	// compare to number of active paths from the previous bounce
-	if (LinearPixelIndex >= NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * FirstBounce + 0])
+	if (LinearPixelIndex >= NumPathStates[DISPATCH_RAYS_INDIRECT_UINT_COUNT * FirstBounce + GetDispatchRaysIndirectArgDwordOffset(0)])
 	{
 		return; // nothing left to do on this thread
 	}
@@ -147,7 +147,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	{
 	    // Add the path to the set of valid paths for the next bounce
 		uint PathStateIndex;
-		InterlockedAdd(NumPathStates[DISPATCH_INDIRECT_UINT_COUNT * (FirstBounce + 1)], 1, PathStateIndex);
+		InterlockedAdd(NumPathStates[DISPATCH_RAYS_INDIRECT_UINT_COUNT * (FirstBounce + 1) + GetDispatchRaysIndirectArgDwordOffset(0)], 1, PathStateIndex);
 		NextActivePaths[PathStateIndex] = PathState.PackedTextureIndex;
         StorePathStateData(PathState, ComputePathStateIndex(PathState.PackedTextureIndex));
 	}

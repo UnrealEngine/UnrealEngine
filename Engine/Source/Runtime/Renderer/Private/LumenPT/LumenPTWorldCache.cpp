@@ -137,6 +137,7 @@ class FLumenPTWorldCacheInitIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, WorldCacheCompactedEntryCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWWorldCacheCompactedEntryIndirectArgs)
 		SHADER_PARAMETER(uint32, OutputThreadGroupSize)
+		SHADER_PARAMETER(int32, bDispatchRaysIndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -574,6 +575,7 @@ void LumenPTWorldCache::Update(
 		PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 		PassParameters->RWWorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateUAV(WorldCacheCompactedEntryIndirectArgs, PF_R32_UINT);
 		PassParameters->OutputThreadGroupSize = FLumenPTWorldCacheLightingCS::GetThreadGroupSize(View.GetShaderPlatform()).X;
+		PassParameters->bDispatchRaysIndirectArgs = 0;
 
 		TShaderMapRef<FLumenPTWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
 
@@ -627,13 +629,14 @@ void LumenPTWorldCache::Update(
 
 	{
 		// #LUMEN_PT_TODO: one indirect arg setup shader
-		FRDGBufferRef WorldCacheSampleMaterialIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("LumenPT.WorldCacheSampleMaterialIndirectArgs"));
+		FRDGBufferRef WorldCacheSampleMaterialIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchRaysIndirectParameters>(1), TEXT("LumenPT.WorldCacheSampleMaterialIndirectArgs"));
 
 		{
 			FLumenPTWorldCacheInitIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenPTWorldCacheInitIndirectArgsCS::FParameters>();
 			PassParameters->WorldCacheCompactedEntryCount = GraphBuilder.CreateSRV(WorldCacheCompactedEntryCount);
 			PassParameters->RWWorldCacheCompactedEntryIndirectArgs = GraphBuilder.CreateUAV(WorldCacheSampleMaterialIndirectArgs, PF_R32_UINT);
 			PassParameters->OutputThreadGroupSize = 1;
+			PassParameters->bDispatchRaysIndirectArgs = 1;
 
 			TShaderMapRef<FLumenPTWorldCacheInitIndirectArgsCS> ComputeShader(View.ShaderMap);
 

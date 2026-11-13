@@ -61,10 +61,19 @@ void LumenPTWorldCacheUpdateCS(
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 RWBuffer<uint> RWWorldCacheCompactedEntryIndirectArgs;
 uint OutputThreadGroupSize;
+int bDispatchRaysIndirectArgs;
 
 [numthreads(1, 1, 1)]
 void LumenPTWorldCacheInitIndirectArgsCS()
 {
 	const uint NumCompactedEntries = WorldCacheCompactedEntryCount[0];
-	WriteDispatchIndirectArgs(RWWorldCacheCompactedEntryIndirectArgs, 0, DivideAndRoundUp(NumCompactedEntries, OutputThreadGroupSize), 1, 1);
+	const uint NumGroups = DivideAndRoundUp(NumCompactedEntries, OutputThreadGroupSize);
+	if (bDispatchRaysIndirectArgs)
+	{
+		WriteDispatchRaysIndirectArgs(RWWorldCacheCompactedEntryIndirectArgs, 0, NumGroups, 1, 1);
+	}
+	else
+	{
+		WriteDispatchIndirectArgs(RWWorldCacheCompactedEntryIndirectArgs, 0, NumGroups, 1, 1);
+	}
 }

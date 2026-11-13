@@ -21,6 +21,7 @@ Buffer<uint> CompactedTraceTexelAllocator;
 #ifdef InitCompactedTraceTexelIndirectArgsCS
 
 RWBuffer<uint> RWIndirectArgs;
+RWBuffer<uint> RWDispatchRaysIndirectArgs;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -39,9 +40,8 @@ void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchT
 		NumGroups = DivideAndRoundUp(CompactedTraceTexelAllocator[0], 32);
 		WriteDispatchIndirectArgs(RWIndirectArgs, 2, NumGroups, 1, 1);
 
-		// NumTraces
-		NumGroups = CompactedTraceTexelAllocator[0];
-		WriteDispatchIndirectArgs(RWIndirectArgs, 3, NumGroups, 1, 1);
+		// One ray per trace, in a separate buffer since ray dispatch arguments may have a different layout
+		WriteDispatchRaysIndirectArgs(RWDispatchRaysIndirectArgs, 0, CompactedTraceTexelAllocator[0], 1, 1);
 	}
 }
 

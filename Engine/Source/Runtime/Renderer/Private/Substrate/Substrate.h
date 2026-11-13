@@ -309,6 +309,7 @@ uint32 TileTypeDispatchIndirectArgOffset(const ESubstrateTileType Type);
 bool IsStochasticLightingActive(EShaderPlatform In);
 
 uint32 GetClosureTileIndirectArgsOffset(uint32 InDownsampleFactor);
+uint32 GetClosureTileRaytracingIndirectArgsOffset(uint32 InDownsampleFactor);
 
 void AddSubstrateDBufferBasePass(
 	FRDGBuilder& GraphBuilder, 

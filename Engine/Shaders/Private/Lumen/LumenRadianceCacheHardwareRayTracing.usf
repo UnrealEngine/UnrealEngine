@@ -59,6 +59,7 @@ RWBuffer<uint> RWResolveIndirectArgs;
 uint2 OutputThreadGroupSize;
 uint TempAtlasNumTraceTiles;
 int bIsTileAllocator;
+int bDispatchRaysIndirectArgs;
 
 #ifdef LumenRadianceCacheHardwareRayTracingIndirectArgsCS
 [numthreads(1, 1, 1)]
@@ -75,7 +76,14 @@ void LumenRadianceCacheHardwareRayTracingIndirectArgsCS()
 
 	uint NumGroups = (NumRays + OutputThreadGroupSize.x - 1) / OutputThreadGroupSize.x;
 	int3 IndirectArgs = GetRayTracingThreadCountWrapped(NumGroups, RADIANCE_CACHE_TRACE_TILE_SIZE_1D);
-	WriteDispatchIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, IndirectArgs);
+	if (bDispatchRaysIndirectArgs)
+	{
+		WriteDispatchRaysIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, IndirectArgs);
+	}
+	else
+	{
+		WriteDispatchIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, IndirectArgs);
+	}
 
 	#if RESOLVE_INDIRECT_ARGS
 	{

@@ -431,7 +431,7 @@ void SetupCompactedTracesIndirectArgsCS()
 	WriteDispatchIndirectArgs(RWReflectionCompactTracingIndirectArgs, 2, GetGroupCountWrapped(DivideAndRoundUp(CompactedTraceTexelAllocator[0],256u), MaxDispatchThreadGroupsPerDimension.xy));
 
 	// Ray tracing dispatch dimensions are defined simply in terms of threads/rays, not thread groups.
-	WriteDispatchIndirectArgs(RWReflectionCompactRayTraceDispatchIndirectArgs, 0, CompactedTraceTexelAllocator[0], 1, 1);
+	WriteDispatchRaysIndirectArgs(RWReflectionCompactRayTraceDispatchIndirectArgs, 0, CompactedTraceTexelAllocator[0], 1, 1);
 }
 
 #endif

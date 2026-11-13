@@ -563,6 +563,28 @@ struct FRHIDispatchIndirectParameters : public FRHIDispatchIndirectParametersNoP
 };
 static_assert(PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE == 0 || PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE % sizeof(FRHIDispatchIndirectParameters) == 0);
 
+struct FRHIDispatchRaysIndirectParametersNoPadding
+{
+	using ArgType = TUnsignedIntType<PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE>::Type;
+
+	ArgType Width;
+	ArgType Height;
+	ArgType Depth;
+};
+static_assert(PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE >= 4);
+
+struct FRHIDispatchRaysIndirectParameters : public FRHIDispatchRaysIndirectParametersNoPadding
+{
+#if PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE == 64
+	ArgType Padding;		// Pad to power of two to prevent crossing a 64 byte boundary
+#elif PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE == 128
+	ArgType Padding[(32 - sizeof(FRHIDispatchRaysIndirectParametersNoPadding)) / sizeof(ArgType)];
+#elif PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE != 0
+	#error FRHIDispatchRaysIndirectParameters does not account for PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE.
+#endif
+};
+static_assert(PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE == 0 || PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE % sizeof(FRHIDispatchRaysIndirectParameters) == 0);
+
 struct FRHIDrawIndirectParameters
 {
 	uint32 VertexCountPerInstance;

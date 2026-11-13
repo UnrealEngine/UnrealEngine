@@ -41,13 +41,22 @@
 #define RAY_TRACING_PASS_HIT_LIGHTING	2
 
 uint2 OutputThreadGroupSize;
+int bDispatchRaysIndirectArgs;
 RWBuffer<uint> RWHardwareRayTracingIndirectArgs;
 
 #ifdef FLumenReflectionHardwareRayTracingIndirectArgsCS
 [numthreads(1, 1, 1)]
 void FLumenReflectionHardwareRayTracingIndirectArgsCS()
 {
-	WriteDispatchIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, (CompactedTraceTexelAllocator[0] + OutputThreadGroupSize.x - 1) / OutputThreadGroupSize.x, 1, 1);
+	const uint NumGroups = (CompactedTraceTexelAllocator[0] + OutputThreadGroupSize.x - 1) / OutputThreadGroupSize.x;
+	if (bDispatchRaysIndirectArgs)
+	{
+		WriteDispatchRaysIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, NumGroups, 1, 1);
+	}
+	else
+	{
+		WriteDispatchIndirectArgs(RWHardwareRayTracingIndirectArgs, 0, NumGroups, 1, 1);
+	}
 }
 #endif
 

@@ -40,6 +40,11 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 	#define PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE	0
 #endif
 
+// Size in bytes of each indirect rays dispatch dimension argument. Must match DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE in shaders
+#ifndef PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE
+	#define PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE	4
+#endif
+
 #ifndef USE_STATIC_SHADER_PLATFORM_INFO
 #define USE_STATIC_SHADER_PLATFORM_INFO 0
 #endif

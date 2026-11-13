@@ -192,6 +192,7 @@ class FLumenRadianceCacheHardwareRayTracingIndirectArgsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWResolveIndirectArgs)
 		SHADER_PARAMETER(FIntPoint, OutputThreadGroupSize)
 		SHADER_PARAMETER(int32, bIsTileAllocator)
+		SHADER_PARAMETER(int32, bDispatchRaysIndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FResolveIndirectArgs : SHADER_PERMUTATION_BOOL("RESOLVE_INDIRECT_ARGS");
@@ -438,7 +439,8 @@ namespace LumenRadianceCache
 		check(BatchSize <= LumenRadianceCache::MaxBatchSize);
 
 		FHardwareRayTracingIndirectArgs Out;
-		Out.TracingIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.IndirectArgsBuffer"));
+		const FRDGBufferDesc TracingIndirectArgsDesc = bInlineRayTracing ? FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1) : FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchRaysIndirectParameters>(1);
+		Out.TracingIndirectArgs = GraphBuilder.CreateBuffer(TracingIndirectArgsDesc, TEXT("Lumen.RadianceCache.HardwareRayTracing.IndirectArgsBuffer"));
 		Out.ResolveIndirectArgs = bProduceResolveIndirectArgs ? GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.ResolveIndirectArgs")) : nullptr;
 
 		FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FParameters>();
@@ -450,6 +452,7 @@ namespace LumenRadianceCache
 		PassParameters->RWResolveIndirectArgs = bProduceResolveIndirectArgs ? GraphBuilder.CreateUAV(Out.ResolveIndirectArgs) : nullptr;
 		PassParameters->OutputThreadGroupSize = bInlineRayTracing ? FLumenRadianceCacheHardwareRayTracingCS::GetThreadGroupSize(View.GetShaderPlatform()) : FLumenRadianceCacheHardwareRayTracingRGS::GetThreadGroupSize();
 		PassParameters->bIsTileAllocator = bIsTileAllocator ? 1 : 0;
+		PassParameters->bDispatchRaysIndirectArgs = bInlineRayTracing ? 0 : 1;
 
 		FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadianceCacheHardwareRayTracingIndirectArgsCS::FResolveIndirectArgs>(bProduceResolveIndirectArgs);

@@ -63,7 +63,7 @@ public:
 		RHI_VALIDATION_CHECK((ArgumentOffset + ArgumentSize) <= ArgumentBuffer->GetSize(), *FString::Printf(TEXT("Indirect argument doesn't fit in the buffer. %s"), *GetBufferDesc()));
 		if (ArgumentsBoundarySize > 0)
 		{
-			RHI_VALIDATION_CHECK(ArgumentOffset / ArgumentsBoundarySize == (ArgumentOffset + sizeof(FRHIDispatchIndirectParametersNoPadding) - 1) / ArgumentsBoundarySize,
+			RHI_VALIDATION_CHECK(ArgumentOffset / ArgumentsBoundarySize == (ArgumentOffset + ArgumentSize - 1) / ArgumentsBoundarySize,
 				*FString::Printf(TEXT("Indirect arguments cannot cross %d byte boundary. %s"), ArgumentsBoundarySize, *GetBufferDesc()));
 		}
 	}
@@ -71,6 +71,12 @@ public:
 	static inline void ValidateDispatchIndirectArgsBuffer(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
 	{
 		ValidateIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset, sizeof(FRHIDispatchIndirectParametersNoPadding), PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE);
+	}
+
+	static inline void ValidateDispatchRaysIndirectArgsBuffer(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+	{
+		ValidateIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset, sizeof(FRHIDispatchRaysIndirectParametersNoPadding), PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE);
+		RHI_VALIDATION_CHECK((ArgumentOffset % PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE) == 0, *FString::Printf(TEXT("Indirect rays dispatch argument offset must be a multiple of %d. Buffer: %s, Offset: %u"), PLATFORM_DISPATCH_RAYS_INDIRECT_ARGUMENT_SIZE, ArgumentBuffer->GetDebugName(), ArgumentOffset));
 	}
 
 	// Encountering an opacity micromap from a pipeline created without bAllowOpacityMicromaps is undefined behavior rather than a silently ignored optimization, 
