@@ -1484,7 +1484,7 @@ static float GetAfterTonemapMaterialsPaperWhiteNits(const FViewInfo& View)
 	return FMath::Min(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), GetOutputMaxLuminance(*View.Family, true));
 }
 
-FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling)
+FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling, const FIntRect OutputViewRect)
 {
 	check(SceneColor.IsValid());
 
@@ -1494,10 +1494,20 @@ FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, 
 	OutputDesc.Format = PF_FloatRGBA;
 	OutputDesc.Flags = GFastVRamConfig.Tonemap | TexCreate_ShaderResource | TexCreate_RenderTargetable;
 	OutputDesc.ClearValue = FClearValueBinding::Black;
-	FScreenPassRenderTarget Output(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsSDR")), SceneColor.ViewRect, View.GetOverwriteLoadAction());
+
+	const bool bResample = !OutputViewRect.IsEmpty() && OutputViewRect.Size() != SceneColor.ViewRect.Size();
+	const FIntRect OutputRect = bResample ? FIntRect(FIntPoint::ZeroValue, OutputViewRect.Size()) : SceneColor.ViewRect;
+	if (bResample)
+	{
+		OutputDesc.Extent = OutputRect.Size();
+	}
+
+	FScreenPassRenderTarget Output(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsSDR")), OutputRect, View.GetOverwriteLoadAction());
+
+	FRHISamplerState* const InputSampler = bResample ? TStaticSamplerState<SF_Bilinear>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
 
 	FAfterTonemapMaterialsToSDRPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAfterTonemapMaterialsToSDRPS::FParameters>();
-	PassParameters->Input = GetScreenPassTextureInput(SceneColor, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->Input = GetScreenPassTextureInput(SceneColor, InputSampler);
 	PassParameters->SvPositionToInputTextureUV = GetSvPositionToTextureUV(Output, SceneColor);
 	PassParameters->PaperWhiteNits = GetAfterTonemapMaterialsPaperWhiteNits(View);
 	PassParameters->OutputGamut = static_cast<uint32>(View.Family->RenderTarget->GetDisplayColorGamut());
@@ -1509,7 +1519,7 @@ FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, 
 	if (bWriteClipCeiling)
 	{
 		OutputDesc.Format = PF_R16F;
-		const FScreenPassRenderTarget ClipCeiling(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsClipCeiling")), SceneColor.ViewRect, View.GetOverwriteLoadAction());
+		const FScreenPassRenderTarget ClipCeiling(GraphBuilder.CreateTexture(OutputDesc, TEXT("AfterTonemapMaterialsClipCeiling")), OutputRect, View.GetOverwriteLoadAction());
 		PassParameters->RenderTargets[1] = ClipCeiling.GetRenderTargetBinding();
 		*OutClipCeiling = ClipCeiling;
 	}

@@ -42,8 +42,11 @@ FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewIn
 /** HDR output where after-tonemap post-process materials see SDR-referred values; see r.HDR.SDRReferredAfterTonemapMaterials. */
 bool IsSDRReferredAfterTonemapMaterials(const FSceneViewFamily& Family);
 
-/** Converts the HDR tonemapper output to extended nonlinear sRGB (sRGB primaries, 1 = paper white) in a float target. In mode 1, also writes the per-pixel cap to OutClipCeiling when given. */
-FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling = nullptr);
+/**
+ * Converts the HDR tonemapper output to extended nonlinear sRGB (sRGB primaries, 1 = paper white) in a float target. In mode 1, also writes the per-pixel cap to OutClipCeiling when given.
+ * Resamples to OutputViewRect.Size() when non-empty; its origin is ignored.
+ */
+FScreenPassTexture AddAfterTonemapMaterialsToSDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& SceneColor, FScreenPassTexture* OutClipCeiling = nullptr, FIntRect OutputViewRect = FIntRect());
 
 struct FAfterTonemapMaterialsToHDRInputs
 {

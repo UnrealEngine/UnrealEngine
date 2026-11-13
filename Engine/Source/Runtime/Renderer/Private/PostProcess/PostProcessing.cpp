@@ -1759,10 +1759,12 @@ void AddPostProcessingPasses(
 		{
 			const bool bSceneColorIsTonemapOutput = SceneColor.Texture == SceneColorAfterTonemap.Texture;
 			AfterTonemapMaterialsOutputFormat = SceneColor.Texture->Desc.Format;
-			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling);
+			// Match the final output size before running the materials.
+			const FIntRect AfterTonemapMaterialsViewRect = PassSequence.IsLastPass(EPass::AfterTonemapMaterialsToHDR) ? ViewFamilyOutput.ViewRect : FIntRect();
+			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling, AfterTonemapMaterialsViewRect);
 
 			// RDG culls this conversion when no material in the chain reads PostTonemapHDRColor.
-			PostTonemapHDRColorInput = bSceneColorIsTonemapOutput ? SceneColor : AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColorAfterTonemap);
+			PostTonemapHDRColorInput = bSceneColorIsTonemapOutput ? SceneColor : AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColorAfterTonemap, nullptr, AfterTonemapMaterialsViewRect);
 		}
 
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))
@@ -3733,7 +3735,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		if (PassSequence.IsEnabled(EPass::AfterTonemapMaterialsToHDR))
 		{
 			AfterTonemapMaterialsOutputFormat = SceneColor.Texture->Desc.Format;
-			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling);
+			// Match the final output size before running the materials.
+			const FIntRect AfterTonemapMaterialsViewRect = PassSequence.IsLastPass(EPass::AfterTonemapMaterialsToHDR) ? ViewFamilyOutput.ViewRect : FIntRect();
+			SceneColor = AddAfterTonemapMaterialsToSDRPass(GraphBuilder, View, SceneColor, &AfterTonemapMaterialsClipCeiling, AfterTonemapMaterialsViewRect);
 		}
 
 		if (PassSequence.IsEnabled(EPass::PostProcessMaterialAfterTonemapping))

@@ -54,7 +54,8 @@ void ToSDRPS(
 #endif
 	)
 {
-	const float2 UV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+	// Prevent bilinear samples from crossing the viewport edge.
+	const float2 UV = clamp(ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV), Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
 	const float4 SceneColor = Texture2DSample(Input_Texture, Input_Sampler, UV);
 
 	// Tonemapper dithering can push PQ black below 0, which the PQ curve turns into NaN.
