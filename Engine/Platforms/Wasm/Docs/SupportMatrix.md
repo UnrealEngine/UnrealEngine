@@ -54,7 +54,6 @@ cook it once with `-forcerecook` (BuildCookRun `-AdditionalCookerOptions=-forcer
 `Saved/Cooked/Wasm_ASTC` folder. Leaving out `-iterate` is not enough where the project sets
 `CookIncrementalDefaultIncremental=true`.
 
-Preview 1's web needs a C++ project and an engine that has the web libraries: the installed (Launcher) build from this
-preview on (it ships the Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only)
-project is not supported for the web in this preview and needs one C++ class added. An agent does the work through the
-shipped skills.
+The web needs an engine that has the web libraries: the installed (Launcher) build from this preview on (it ships the
+Wasm prebuilt libraries and headers), or a source build. A content-only (Blueprint-only) project runs the engine's
+UnrealGame; no C++ class is needed. Every project needs emscripten installed, content-only projects included. An agent does the work through the shipped skills.

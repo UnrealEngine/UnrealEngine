@@ -11,8 +11,6 @@
 // the editor's environment; the launcher has no field for platform switches). The end is logged as
 // "Wasm LAUNCH DONE <ok|failed|canceled> code=<n> seconds=<s>"; -Exit then closes the editor with that code.
 //
-// For a content-only project the Platforms menu greys out Wasm (Cook Content, Package Project, custom builds and the Quick
-// Launch devices), with UE::Wasm::ContentOnlyProjectMessage as tooltip: the module registers an ITurnkeyPlatformAvailability.
 // Wasm.PlatformsMenu [-Out=<file>] [-Delay=<s>] [-Exit] logs the menu's entries as the editor builds them, each with whether
 // it is enabled and its tooltip, so scripts can check what a project is offered (-Delay waits for the device proxies, which
 // the message bus finds a few seconds after start-up).
@@ -36,11 +34,7 @@
 #include "ITargetDeviceServicesModule.h"
 #include "Misc/Optional.h"
 #include "Async/Async.h"
-#include "Features/IModularFeatures.h"
-#include "Interfaces/ITurnkeyPlatformAvailability.h"
 #include "Interfaces/ITurnkeySupportModule.h"
-#include "GameProjectGenerationModule.h"
-#include "WasmProjectRequirements.h"
 #include "ToolMenus.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/Text/STextBlock.h"
@@ -50,51 +44,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogWasmLaunch, Log, All);
 
 namespace UE::WasmPlatformEditor
 {
-	/** Whether the open project can use Wasm: a content-only project cannot (as the Wasm target platform's CheckRequirements,
-	 *  which is not loaded when the SDK is missing, while the menu still lists Wasm). Code: C++ files below Source, as
-	 *  TurnkeySupport's test, or a module in the .uproject, as UAT's */
-	static bool IsProjectSupported(FText& OutReason)
-	{
-		FProjectStatus Status;
-		if (FGameProjectGenerationModule::Get().ProjectHasCodeFiles() || (IProjectManager::Get().QueryStatusForCurrentProject(Status) && Status.bCodeBasedProject))
-		{
-			return true;
-		}
-		OutReason = UE::Wasm::ContentOnlyProjectMessage();
-		return false;
-	}
-
-	/** Tells the Platforms menu (TurnkeySupport) to grey out Wasm for a project that cannot use it */
-	class FPlatformAvailability : public ITurnkeyPlatformAvailability
-	{
-	public:
-		virtual bool IsPlatformAvailableForProject(FName IniPlatformName, FText& OutReason) const override
-		{
-			if (IniPlatformName != TEXT("Wasm"))
-			{
-				return true;
-			}
-			// the open menu asks for each entry on every frame, and ProjectHasCodeFiles walks the project's Source folder: the
-			// answer is kept for 2 s (a C++ class added from the editor shows within that)
-			const double Now = FPlatformTime::Seconds();
-			if (Now - CheckedAt > 2.0)
-			{
-				CheckedAt = Now;
-				Reason = FText::GetEmpty();
-				bAvailable = IsProjectSupported(Reason);
-			}
-			OutReason = Reason;
-			return bAvailable;
-		}
-
-	private:
-		mutable double CheckedAt = -1.0e9;
-		mutable bool bAvailable = true;
-		mutable FText Reason;
-	};
-
-	static FPlatformAvailability GPlatformAvailability;
-
 	/** Logs the Platforms menu's verdict for Wasm (TurnkeySupportModule.cpp's platform list tests) and the launch devices */
 	static bool LogMenuAndDevices()
 	{
@@ -109,11 +58,6 @@ namespace UE::WasmPlatformEditor
 		const bool bShown = bEnabled && !bHidden && bCompiled && bProject;
 		UE_LOGF(LogWasmLaunch, Display, "Wasm MENU: %ls (ddpi=%d enabled=%d hidden=%d compiled=%d project=%d)", bShown ? TEXT("shown") : TEXT("not shown"),
 			bKnown, bEnabled, bHidden, bCompiled, bProject);
-		FText Reason;
-		if (bShown && !IsProjectSupported(Reason))
-		{
-			UE_LOGF(LogWasmLaunch, Display, "Wasm MENU: greyed out: %ls", *Reason.ToString());
-		}
 		if (ITargetPlatform* Platform = GetTargetPlatformManagerRef().FindTargetPlatform(TEXT("Wasm")))
 		{
 			TArray<ITargetDevicePtr> Devices;
@@ -342,14 +286,6 @@ namespace UE::WasmPlatformEditor
 			GLaunch.Finish(TEXT("failed"), 1);
 			return;
 		}
-		FText Reason;
-		if (!IsProjectSupported(Reason))
-		{
-			// the menu's Launch On is greyed out for this project
-			UE_LOGF(LogWasmLaunch, Error, "Wasm.LaunchOn: %ls", *Reason.ToString());
-			GLaunch.Finish(TEXT("failed"), 1);
-			return;
-		}
 		// set or cleared on every call, so one scripted launch's switches do not stick to later ones (
 		// RunClient reads an empty value as absent)
 		FPlatformMisc::SetEnvironmentVar(TEXT("UE59_WASM_SERVE_SECONDS"), *Serve);
@@ -539,12 +475,10 @@ public:
 		MenuCommand = IConsoleManager::Get().RegisterConsoleCommand(TEXT("Wasm.PlatformsMenu"),
 			TEXT("Logs the Platforms menu's entries, whether each is enabled and its tooltip: Wasm.PlatformsMenu [-Out=<file>] [-Delay=<s>] [-Exit]"),
 			FConsoleCommandWithArgsDelegate::CreateStatic(&UE::WasmPlatformEditor::DumpPlatformsMenu), ECVF_Default);
-		IModularFeatures::Get().RegisterModularFeature(ITurnkeyPlatformAvailability::GetModularFeatureName(), &UE::WasmPlatformEditor::GPlatformAvailability);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		IModularFeatures::Get().UnregisterModularFeature(ITurnkeyPlatformAvailability::GetModularFeatureName(), &UE::WasmPlatformEditor::GPlatformAvailability);
 		if (UE::WasmPlatformEditor::GMenuDumpTicker.IsValid())
 		{
 			FTSTicker::GetCoreTicker().RemoveTicker(UE::WasmPlatformEditor::GMenuDumpTicker);

@@ -9,10 +9,11 @@ Read `Engine/Platforms/Wasm/Docs/README.md` once; this skill is its steps. Paths
 holding `Engine/`). Every tool here is stdlib Python 3 (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe`
 works) except the browser harness, which needs Playwright.
 
-**Preview 1 scope.** This skill is how a project ships on the web in Preview 1: an agent runs it. The web needs a C++
-project and an engine with the web libraries: the installed (Launcher) build from this preview on, or a source build. A
-content-only (Blueprint-only) project is not supported for the web in this preview and needs one C++ class added: say so
-first, then add it with the user's OK. The tiers are mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) and mobile forward
+**Preview 1 scope.** This skill is how a project ships on the web in Preview 1: an agent runs it. The web needs an engine
+with the web libraries: the installed (Launcher) build from this preview on, or a source build. A content-only
+(Blueprint-only) project needs no C++ class: it runs the engine's UnrealGame (step 2 below; step 4 for one that enables a
+code plugin the engine does not enable by default). Every project needs emscripten installed, content-only projects
+included. The tiers are mobile deferred (`SP_WEBGPU_ES3_1_DEFERRED`) and mobile forward
 (`SP_WEBGPU_ES3_1`), and both are cooked by default. The page starts deferred on desktop-class GPUs that pass its GPU
 check (the desktop tier instead, only on a stage cooked with it). It starts forward on phones and tablets, on GPUs below
 the check's class or without a timing, after a GPU failure in that tab, with `?tier=forward` (or the game menu's
@@ -47,11 +48,14 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    The new project cooks both mobile tiers (the default; the page picks one per device, as above); `--forward-only` sets
    `bTargetMobileDeferredTier=False` and cooks the forward tier alone.
    `--desktop-tier` (the experimental desktop tier) only when the user asks for it.
-   UE 5.9 Preview 1 builds web games from C++ projects only, with an engine built with the web libraries. A content-only
-   (Blueprint-only) project, such as one from a Blueprint template (TP_ThirdPersonBP), needs one C++ class first (Tools > New
-   C++ Class in the editor). Until then UAT stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is
-   a content-only project. ...`), and the editor's Platforms menu greys out Wasm, giving the same reason as the tooltip. So
-   prefer a C++ template.
+   A content-only (Blueprint-only) project, such as one from a Blueprint template (TP_BlankBP, TP_ThirdPersonBP), packages
+   as it is: it runs the engine's UnrealGame, whose `.js` and `.wasm` UAT stages in `<Project>/Binaries/Wasm` (the page's
+   `ue-game` meta is `UnrealGame`, and it passes the staged `-project=` to the game); the log says `Wasm: <Name> is a
+   content-only project: it runs the engine's UnrealGame`. Only an installed engine without the prebuilt UnrealGame for a configuration asked for (or `-skipbuild` on a source engine that
+   has not built it) stops `BuildCookRun -platform=Wasm` at the start (exit code 19, `Wasm: <Name> is a content-only
+   project, and <the UnrealGame receipt> is missing ...`). Without emscripten a content-only `BuildCookRun` that builds or
+   cooks stops at the start (exit code 10, `Wasm: <Name> is a content-only project. Building and cooking for the web needs
+   emscripten (emsdk), content-only projects included ...`).
 3. Editor AI plugins, what is tested: the stock Third Person project with `AIAssistant` and `ToolsetRegistry` on cooked for
    Wasm on RC2 (UE-410387 J1), and so did the QFE default with `AllToolsets` on. On Dev-Release-5.9 a Third Person project
    with `AIAssistant` and `ToolsetRegistry` on also cooked for Wasm, and one whose `.uproject` turns `AllToolsets` on stopped
@@ -99,8 +103,7 @@ else: manifests, sha1s, `.br` siblings, no debug files in the public folder, the
 
 From the editor instead: the console command `Wasm.LaunchOn [Wasm@LocalBrowser] [-ServeSeconds=N] [-NoBrowser] [-Exit]`
 runs the editor's own Launch On (build, cook, stage, serve, open the browser) and logs
-`Wasm LAUNCH DONE <ok|failed> code=<n>`; it also logs whether the Platforms menu offers Wasm (`Wasm MENU: shown`, and
-`Wasm MENU: greyed out: <reason>` for a content-only project). `Wasm.PlatformsMenu [-Out=<file>] [-Exit]` logs every entry of
+`Wasm LAUNCH DONE <ok|failed> code=<n>`; it also logs whether the Platforms menu offers Wasm (`Wasm MENU: shown`). `Wasm.PlatformsMenu [-Out=<file>] [-Exit]` logs every entry of
 the Platforms menu as the editor builds it, with whether it can execute and its tooltip.
 
 ## 4. Run and measure
