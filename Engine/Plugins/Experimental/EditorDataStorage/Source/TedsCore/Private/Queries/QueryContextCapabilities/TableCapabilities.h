@@ -88,6 +88,7 @@ namespace UE::Editor::DataStorage::Queries
 			TableHandle Table, const FName& Domain, const Queries::TConstQueryFunction<FForeignKey>& KeyConstructor);
 		static void RegisterTableForeignKey(IContextEnvironment& Environment,
 			TableHandle Table, const FName& Domain, Queries::TConstQueryFunction<FForeignKey>&& KeyConstructor);
+		static void RemoveAllRowsInTable(IContextEnvironment& Environment, TableHandle Table);
 		static FForeignKey BuildForeignKey(const FDirectContextEnvironment& Environment, const FName& Domain, RowHandle Row);
 		static FForeignKey BuildForeignKey(const FConstDirectContextEnvironment& Environment, const FName& Domain, RowHandle Row);
 

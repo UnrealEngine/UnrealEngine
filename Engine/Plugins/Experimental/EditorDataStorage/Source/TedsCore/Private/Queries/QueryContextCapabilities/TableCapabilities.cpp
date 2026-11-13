@@ -197,6 +197,11 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.GetEnvironment()->GetTableManager().RegisterForeignKey(Table, Domain, MoveTemp(KeyConstructor));
 	}
 
+	void FTableManagementContextCapability::RemoveAllRowsInTable(IContextEnvironment& Environment, TableHandle Table)
+	{
+		Environment.GetEnvironment()->GetTableManager().RemoveAllRows(Table);
+	}
+
 	FForeignKey FTableManagementContextCapability::BuildForeignKey(
 		const FConstDirectContextEnvironment& Environment, const FName& Domain, RowHandle Row)
 	{

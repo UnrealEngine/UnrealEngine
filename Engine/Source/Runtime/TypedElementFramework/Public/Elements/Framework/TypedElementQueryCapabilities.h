@@ -6,6 +6,7 @@
 #include "Concepts/SameAs.h"
 #include "Containers/ContainersFwd.h"
 #include "DataStorage/CommonTypes.h"
+#include "DataStorage/Debug/DebugTypes.h"
 #include "DataStorage/Handles.h"
 #include "DataStorage/Queries/Conditions.h"
 #include "Elements/Framework/ColumnOperationBuilder.h"

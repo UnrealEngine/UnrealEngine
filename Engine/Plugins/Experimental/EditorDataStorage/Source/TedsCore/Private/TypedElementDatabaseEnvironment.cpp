@@ -11,7 +11,7 @@ namespace UE::Editor::DataStorage
 	FEnvironment::FEnvironment(UEditorDataStorage& InDataStorage,
 		FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager)
 		: DirectDeferredCommands(*this)
-		, TableManager(InMassEntityManager, DynamicColumnGenerator)
+		, TableManager(InDataStorage, InMassEntityManager, DynamicColumnGenerator)
 		, MappingTable(InDataStorage)
 		, Queries(DynamicColumnGenerator, InDataStorage)
 		, MementoSystem(InDataStorage, TableManager)

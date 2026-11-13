@@ -11,6 +11,7 @@
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
 #include "Queries/QueryContextCapabilities/ColumnManagement.h"
+#include "Queries/QueryContextCapabilities/DebugManagement.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
 #include "Queries/QueryContextCapabilities/RowManagement.h"
 #include "Queries/QueryContextCapabilities/StatCapabilities.h"
@@ -41,6 +42,7 @@ using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImpl
 	UE::Editor::DataStorage::Queries::FColumnManagementContextCapability,
 	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability,
 	UE::Editor::DataStorage::Queries::FStatManagementContextCapability,
+	UE::Editor::DataStorage::Queries::FDebugManagementContextCapability,
 	UE::Editor::DataStorage::Queries::FStatsContextCapability>;
 
 UCLASS(MinimalAPI)

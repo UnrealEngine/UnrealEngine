@@ -26,6 +26,24 @@ struct FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+/**
+ * The kinds of table that can be registered or generated.
+ */
+UENUM()
+enum class EEditorDataStorageTableType : uint8
+{
+	/** Not a valid table. */
+	Invalid,
+	/** Table declared by user. */
+	Declared,
+	/** Table declared by users, based on another table. */
+	Derivative,
+	/** A dynamically generated variant of a declared, derivative or relation table. */
+	Variant,
+	/** A dynamically generated table tracking relations. */
+	Relation,
+};
+
 namespace UE
 {
 	// Work around missing header/implementations on some platforms
@@ -110,14 +128,7 @@ namespace UE
 			bool operator==(const FDynamicColumnDescription&) const = default;
 		};
 
-		enum class ETableType : uint8
-		{
-			Invalid, //< Not a valid table.
-			Declared, //< Table declared by user.
-			Derivative, //< Table declared by users, based on another table.
-			Variant, //< A dynamically generated variant of a declared, derivative or relation table.
-			Relation, //< A dynamically generated table tracking relations.
-		};
+		using ETableType = EEditorDataStorageTableType;
 
 		/** 
 		 * Foreign keys provide a mechanic to generate a key that unique identifies a given row so it can be

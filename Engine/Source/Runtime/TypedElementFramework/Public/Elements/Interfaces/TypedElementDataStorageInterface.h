@@ -169,11 +169,12 @@ struct FRelationRegistrationParams
 using CoreProviderCapabilities = Queries::ITableInfo<
 	Queries::ITableManagement<
 	Queries::IStatManagement<
+	Queries::IDebugManagement<
 	Queries::IStats<
 	Queries::IRowManagement<
 	Queries::IColumnManagement<
 	Queries::IDynamicColumnInfo<
-	IModularFeature>>>>>>>;
+	IModularFeature>>>>>>>>;
 
 /**
  * The two sides of a relation.

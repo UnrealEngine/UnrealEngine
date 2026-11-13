@@ -3,23 +3,66 @@
 #include "TableManager.h"
 
 #include <cinttypes>
+#include "Algo/Unique.h"
 #include "DataStorage/Debug/Log.h"
 #include "DynamicColumnGenerator.h"
 #include "EditorDataStorageSettings.h"
+#include "Elements/Columns/StatColumns.h"
+#include "Elements/Columns/TableColumns.h"
+#include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementColumnUtils.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementQueryContract.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "HAL/PlatformTime.h"
+#include "Internationalization/Internationalization.h"
+#include "Mass/Debugger.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityRelations.h"
 #include "Mass/ArchetypeCompositionTypes.h"
 #include "TypedElementUtils.h"
 
+#define LOCTEXT_NAMESPACE "TableManager"
+
 namespace UE::Editor::DataStorage
 {
-	FTableManager::FTableManager(FMassEntityManager& InMassEntityManager, FDynamicColumnGenerator& InDynamicColumns)
-		: MassEntityManager(InMassEntityManager)
+	static const FName TableInfoTableName("Editor_TableInfoTable");
+	static const FName MirrorTableInfoTableName("Editor_TableInfoTable_Mirror");
+	static const FName MemoryTableInfoTableName("Editor_TableInfoTable_Memory");
+	static const FName MirrorAndMemoryTableInfoTableName("Editor_TableInfoTable_MirrorAndMemory");
+	static const FName TableInfoRowsTaskName("TEDS Table Info Refresh");
+	static const FName TableStatsTaskName("TEDS Table Stats Refresh");
+	static constexpr int32 FirstTableTypeIndex = static_cast<int32>(ETableType::Declared);
+
+	namespace Private
+	{
+		struct FStatDefinition
+		{
+			FName Name;
+			FText Description;
+		};
+	} // namespace Private
+
+	FTableManager::FTableManager(ICoreProvider& InDataStorage, FMassEntityManager& InMassEntityManager,
+		FDynamicColumnGenerator& InDynamicColumns)
+		: DataStorage(InDataStorage)
+		, MassEntityManager(InMassEntityManager)
 		, DynamicColumns(InDynamicColumns)
 	{
 		OnNewArchetypeEventHandle = InMassEntityManager.GetOnNewArchetypeEvent().AddRaw(this, &FTableManager::OnNewArchetype);
+		// Registered for the lifetime of the manager, as the first task is what applies option changes and so has to run before any
+		// info rows exist, and the second removes the statistics again after the last option is disabled. They're separate tasks so
+		// the scheduler shares the time between them, rather than the statistics waiting for every pending info row.
+		InDataStorage.RegisterCooperativeUpdate(TableInfoRowsTaskName, ICoreProvider::ECooperativeTaskPriority::Low,
+			[this](FTimespan TimeAllowance)
+			{
+				UpdateTableInfoRows(TimeAllowance);
+			});
+		InDataStorage.RegisterCooperativeUpdate(TableStatsTaskName, ICoreProvider::ECooperativeTaskPriority::Low,
+			[this](FTimespan TimeAllowance)
+			{
+				UpdateStats(TimeAllowance);
+			});
 	}
 
 	FTableManager::~FTableManager()
@@ -30,9 +73,104 @@ namespace UE::Editor::DataStorage
 
 	void FTableManager::Clear()
 	{
+		// The callbacks outlive this manager in the data storage, so they're removed here rather than left to fire into it after a
+		// reset. The sync queries aren't unregistered as the query store is cleared or destroyed alongside this manager.
+		DataStorage.UnregisterCooperativeUpdate(TableInfoRowsTaskName);
+		DataStorage.UnregisterCooperativeUpdate(TableStatsTaskName);
+		if (HasTableInfoRows())
+		{
+			DataStorage.OnUpdate().Remove(StatsUpdateHandle);
+			StatsUpdateHandle.Reset();
+			CountSyncQuery = InvalidQueryHandle;
+			MemorySyncQuery = InvalidQueryHandle;
+			bIsMirroringTables = false;
+			bIsTrackingTableMemory = false;
+		}
+		TableMirroringEnableCount = 0;
+		TableMemoryTrackingEnableCount = 0;
 		Tables.Reset();
 		NameLookup.Reset();
 		MassLookup.Reset();
+		PendingTableInfoRows.Reset();
+		InProgressTableInfoRows.Reset();
+		TableInfoTable = InvalidTableHandle;
+		TableInfoHierarchy = FHierarchyHandle();
+		StatRows = FStatRows();
+		for (int32& TableCountForType : TableCountPerType)
+		{
+			TableCountForType = 0;
+		}
+		CountedTableCount = 0;
+		TedsBookkeepingMemory = 0;
+		NextStatsStep = EStatsStep::ForgetRemovedStats;
+		TableInfoAllocatedSize = 0;
+		RegistryAllocatedSize = 0;
+	}
+
+	void FTableManager::EnableTableMirroring(bool bEnabled)
+	{
+		TableMirroringEnableCount = bEnabled ? TableMirroringEnableCount + 1 : TableMirroringEnableCount - 1;
+		ensureMsgf(TableMirroringEnableCount >= 0, TEXT("Table mirroring was disabled more often than it was enabled."));
+		// Clamped so an unbalanced disable can't push the count negative and swallow a later enable.
+		TableMirroringEnableCount = FMath::Max(TableMirroringEnableCount, 0);
+		// The hierarchy is registered straight away rather than when the change is applied, as tools look it up right after the
+		// enable. Registering it doesn't depend on the statistics, so it's safe during startup.
+		if (bEnabled)
+		{
+			TableInfoHierarchy = GetOrCreateTableInfoHierarchy();
+		}
+	}
+
+	bool FTableManager::IsTableMirroringEnabled() const
+	{
+		return TableMirroringEnableCount > 0;
+	}
+
+	void FTableManager::EnableTableMemoryTracking(bool bEnabled)
+	{
+		TableMemoryTrackingEnableCount = bEnabled ? TableMemoryTrackingEnableCount + 1 : TableMemoryTrackingEnableCount - 1;
+		ensureMsgf(TableMemoryTrackingEnableCount >= 0, TEXT("Table memory tracking was disabled more often than it was enabled."));
+		// Clamped so an unbalanced disable can't push the count negative and swallow a later enable.
+		TableMemoryTrackingEnableCount = FMath::Max(TableMemoryTrackingEnableCount, 0);
+	}
+
+	bool FTableManager::IsTableMemoryTrackingEnabled() const
+	{
+		return TableMemoryTrackingEnableCount > 0;
+	}
+
+	void FTableManager::UpdateTableInfoRows(FTimespan TimeAllowance)
+	{
+		// Taken before the option changes are applied so they count against the allowance as well.
+		const double EndTime = FPlatformTime::Seconds() + TimeAllowance.GetTotalSeconds();
+
+		// Option changes are applied here rather than when they're requested, so enabling several options at once sets up the info
+		// table for all of them directly, and nothing is set up before the data storage has finished initializing.
+		if (bIsMirroringTables != IsTableMirroringEnabled() || bIsTrackingTableMemory != IsTableMemoryTrackingEnabled())
+		{
+			RebuildTableInfoRows();
+		}
+
+		if (HasTableInfoRows() && !PendingTableInfoRows.IsEmpty() && FPlatformTime::Seconds() < EndTime)
+		{
+			// Swapped out because writing a row can queue further tables, which would invalidate an iterator over the pending list.
+			Swap(PendingTableInfoRows, InProgressTableInfoRows);
+			// Sources are queued again for every variant they gain, so duplicates are the common case. Removing them here keeps
+			// the cost off the archetype creation path, where the entries are added.
+			InProgressTableInfoRows.Sort();
+			InProgressTableInfoRows.SetNum(Algo::Unique(InProgressTableInfoRows), EAllowShrinking::No);
+
+			// The time is checked after each write so every run makes progress, even on an allowance too small for a single row.
+			TArray<TableHandle>::TConstIterator Iterator = InProgressTableInfoRows.CreateConstIterator();
+			do
+			{
+				WriteTableInfoRow(*Iterator);
+				++Iterator;
+			}
+			while (Iterator && FPlatformTime::Seconds() < EndTime);
+			PendingTableInfoRows.Append(MakeArrayView(InProgressTableInfoRows).RightChop(Iterator.GetIndex()));
+			InProgressTableInfoRows.Reset();
+		}
 	}
 
 	bool FTableManager::IsTableValid(TableHandle Table) const
@@ -67,6 +205,11 @@ namespace UE::Editor::DataStorage
 		// Variants are created from OnNewArchetype, which links them into their source's variant list, so they can't be
 		// registered through here.
 		checkf(Type != ETableType::Variant, TEXT("Table '%s' can't be registered as a variant."), *TableName.ToString());
+		// The table info sync queries read the table list from worker threads, which is only safe while it doesn't change during
+		// processing.
+		ensureMsgf(!MassEntityManager.IsProcessing(),
+			TEXT("Table '%s' is registered while queries are being processed, which races the queries that read the table list."),
+			*TableName.ToString());
 		checkf(!NameLookup.Contains(TableName), TEXT("Table '%s' has already been registered with the editor data storage."),
 			*TableName.ToString());
 		TableHandle Result = Tables.Num();
@@ -78,7 +221,9 @@ namespace UE::Editor::DataStorage
 				TEXT("Unable to register derivative table '%s' because it wasn't given a valid source table."), *TableName.ToString());
 			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Options.SourceTable);
 			FTableInfo& TableInfo = Tables[TableHandleAsIndex];
+			const SIZE_T DerivativesSize = TableInfo.Derivatives.GetAllocatedSize();
 			TableInfo.Derivatives.Add(Result);
+			TableInfoAllocatedSize += TableInfo.Derivatives.GetAllocatedSize() - DerivativesSize;
 			Composition = MassEntityManager.GetArchetypeComposition(TableInfo.Archetype);
 			// Only the source's id tag is stripped; its derivative tag, and those of every table above it, stay on this table.
 			// That inherited chain lets a query scoped to a table match all its derivatives through a single tag, including
@@ -131,6 +276,15 @@ namespace UE::Editor::DataStorage
 		checkf(!MassLookup.Contains(Archetype),
 			TEXT("Table '%s' resolved to an archetype already owned by another table."), *TableName.ToString());
 		MassLookup.Add(Archetype, Result);
+		if (HasTableInfoRows())
+		{
+			// Queued rather than written so the source's info row, which may still be waiting in the queue, is written first.
+			PendingTableInfoRows.Add(Result);
+			if (Type == ETableType::Derivative)
+			{
+				PendingTableInfoRows.Add(Options.SourceTable);
+			}
+		}
 		return Result;
 	}
 
@@ -240,12 +394,29 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void FTableManager::RemoveAllRows(TableHandle Table)
+	{
+		if (IsTableValid(Table))
+		{
+			const UScriptStruct* IdTag = Tables[ConvertTableHandleToIndex(Table)].IdTag;
+			// Removing relation rows in bulk would skip the bookkeeping DestroyRelation does for them.
+			if (ensureMsgf(!IdTag->IsChildOf(FMassRelation::StaticStruct()),
+				TEXT("Attempting to remove all rows from a relation table. Use DestroyRelation instead.")))
+			{
+				DataStorage.RemoveAllRowsWithColumns({ IdTag });
+			}
+		}
+	}
+
 	void FTableManager::RegisterForeignKey(TableHandle Table, const FName& Domain, Queries::TConstQueryFunction<FForeignKey> KeyConstructor)
 	{
 		if (IsTableValid(Table))
 		{
 			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Table);
-			Tables[TableHandleAsIndex].ForeignKeyConstructors.FindOrAdd(Domain) = MoveTemp(KeyConstructor);
+			FTableInfo::ForeignKeyMap& ForeignKeyConstructors = Tables[TableHandleAsIndex].ForeignKeyConstructors;
+			const SIZE_T ForeignKeyConstructorsSize = ForeignKeyConstructors.GetAllocatedSize();
+			ForeignKeyConstructors.FindOrAdd(Domain) = MoveTemp(KeyConstructor);
+			TableInfoAllocatedSize += ForeignKeyConstructors.GetAllocatedSize() - ForeignKeyConstructorsSize;
 		}
 	}
 
@@ -324,6 +495,76 @@ namespace UE::Editor::DataStorage
 			: FMassArchetypeHandle();
 	}
 
+	SIZE_T FTableManager::GetAllocatedSize() const
+	{
+		return RegistryAllocatedSize + TableInfoAllocatedSize;
+	}
+
+	bool FTableManager::HasTableInfoRows() const
+	{
+		return bIsMirroringTables || bIsTrackingTableMemory;
+	}
+
+	void FTableManager::RebuildTableInfoRows()
+	{
+		RemoveTableInfoRows();
+		CreateTableInfoRows();
+	}
+
+	void FTableManager::CreateTableInfoRows()
+	{
+		const bool bMirrorTables = IsTableMirroringEnabled();
+		const bool bTrackTableMemory = IsTableMemoryTrackingEnabled();
+		if (bMirrorTables || bTrackTableMemory)
+		{
+			// Registered before the options are set so the backfill below picks these tables up like any other table.
+			TableInfoTable = GetOrCreateTableInfoTable(bMirrorTables, bTrackTableMemory);
+			if (bMirrorTables)
+			{
+				TableInfoHierarchy = GetOrCreateTableInfoHierarchy();
+			}
+			bIsMirroringTables = bMirrorTables;
+			bIsTrackingTableMemory = bTrackTableMemory;
+
+			// Queued rather than written so the backfill is spread over as many updates as the time allowance requires. Queued in
+			// registration order, so every source is written before anything based on it.
+			const int32 TableCount = Tables.Num();
+			PendingTableInfoRows.Reserve(TableCount);
+			for (int32 Table = 0; Table < TableCount; ++Table)
+			{
+				PendingTableInfoRows.Add(Table);
+			}
+
+			if (bMirrorTables)
+			{
+				RegisterCountSyncQuery();
+			}
+			if (bTrackTableMemory)
+			{
+				RegisterMemorySyncQuery();
+			}
+			StatsUpdateHandle = DataStorage.OnUpdate().AddRaw(this, &FTableManager::WriteSyncedStats);
+		}
+	}
+
+	void FTableManager::RemoveTableInfoRows()
+	{
+		if (HasTableInfoRows())
+		{
+			bIsMirroringTables = false;
+			bIsTrackingTableMemory = false;
+			DataStorage.OnUpdate().Remove(StatsUpdateHandle);
+			StatsUpdateHandle.Reset();
+			UnregisterSyncQueries();
+			PendingTableInfoRows.Reset();
+			RemoveAllRows(TableInfoTable);
+			for (FTableInfo& TableInfo : Tables)
+			{
+				TableInfo.InfoRow = InvalidRowHandle;
+			}
+		}
+	}
+
 	void FTableManager::OnNewArchetype(const FMassArchetypeHandle& Archetype)
 	{
 		if (!bRegisteringNewTable)
@@ -370,7 +611,16 @@ namespace UE::Editor::DataStorage
 							.Source = Root
 						});
 					MassLookup.Add(Archetype, NewTable);
-					Tables[ConvertTableHandleToIndex(Root)].Variants.Add(NewTable);
+					TArray<TableHandle>& RootVariants = Tables[ConvertTableHandleToIndex(Root)].Variants;
+					const SIZE_T RootVariantsSize = RootVariants.GetAllocatedSize();
+					RootVariants.Add(NewTable);
+					TableInfoAllocatedSize += RootVariants.GetAllocatedSize() - RootVariantsSize;
+					if (HasTableInfoRows())
+					{
+						// Queued rather than written because this runs inside Mass archetype creation, where adding a row reenters Mass.
+						PendingTableInfoRows.Add(NewTable);
+						PendingTableInfoRows.Add(Root);
+					}
 					UE_LOGF(LogEditorDataStorage, VeryVerbose, "New relation table variant for '%ls'", *RelationName.ToString());
 				}
 				return;
@@ -395,10 +645,586 @@ namespace UE::Editor::DataStorage
 					.Source = Source,
 				});
 			MassLookup.Add(Archetype, NewTable);
+			const SIZE_T SourceVariantsSize = SourceTableInfo.Variants.GetAllocatedSize();
 			SourceTableInfo.Variants.Add(NewTable);
+			TableInfoAllocatedSize += SourceTableInfo.Variants.GetAllocatedSize() - SourceVariantsSize;
+			if (HasTableInfoRows())
+			{
+				PendingTableInfoRows.Add(NewTable);
+				PendingTableInfoRows.Add(Source);
+			}
 
 			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *SourceFName.ToString());
 		}
+	}
+
+	TableHandle FTableManager::GetOrCreateTableInfoTable(bool bMirrorTables, bool bTrackTableMemory)
+	{
+		// The base table holds the column every info row shares, with a derivative for each combination of options adding the columns
+		// those options fill in.
+		TableHandle BaseTable = Find(TableInfoTableName);
+		if (BaseTable == InvalidTableHandle)
+		{
+			BaseTable = DataStorage.RegisterTable<FTableHandleColumn>(TableInfoTableName);
+		}
+
+		const FTableRegistrationOptions Options{ .SourceTable = BaseTable };
+		TableHandle Table = InvalidTableHandle;
+		if (bMirrorTables && bTrackTableMemory)
+		{
+			Table = Find(MirrorAndMemoryTableInfoTableName);
+			if (Table == InvalidTableHandle)
+			{
+				Table = DataStorage.RegisterTable<
+					FTypedElementLabelColumn,
+					FTableTypeColumn,
+					FTableChildCountColumn,
+					FTableColumnCountColumn,
+					FTableRowCountColumn,
+					FTableChunkConfigColumn,
+					FTableChunkCountColumn,
+					FTableDrainCountColumn,
+					FTableMemoryColumn>(MirrorAndMemoryTableInfoTableName, Options);
+			}
+		}
+		else if (bMirrorTables)
+		{
+			Table = Find(MirrorTableInfoTableName);
+			if (Table == InvalidTableHandle)
+			{
+				Table = DataStorage.RegisterTable<
+					FTypedElementLabelColumn,
+					FTableTypeColumn,
+					FTableChildCountColumn,
+					FTableColumnCountColumn,
+					FTableRowCountColumn,
+					FTableChunkConfigColumn,
+					FTableChunkCountColumn,
+					FTableDrainCountColumn>(MirrorTableInfoTableName, Options);
+			}
+		}
+		else if (bTrackTableMemory)
+		{
+			Table = Find(MemoryTableInfoTableName);
+			if (Table == InvalidTableHandle)
+			{
+				Table = DataStorage.RegisterTable<FTableMemoryColumn>(MemoryTableInfoTableName, Options);
+			}
+		}
+		return Table;
+	}
+
+	FHierarchyHandle FTableManager::GetOrCreateTableInfoHierarchy()
+	{
+		FHierarchyHandle Hierarchy = DataStorage.FindHierarchyByName(TableInfoHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(Hierarchy))
+		{
+			FHierarchyRegistrationParams RegistrationParameters;
+			RegistrationParameters.Name = TableInfoHierarchyName;
+			RegistrationParameters.Backend = FHierarchyRegistrationParams::EBackend::Relations;
+			Hierarchy = DataStorage.RegisterHierarchy(RegistrationParameters);
+		}
+		return Hierarchy;
+	}
+
+	void FTableManager::WriteTableInfoRow(TableHandle Table)
+	{
+		const int32 TableIndex = ConvertTableHandleToIndex(Table);
+		RowHandle Row = Tables[TableIndex].InfoRow;
+		// The row is created again if it was removed by something other than this manager.
+		if (Row == InvalidRowHandle || !DataStorage.IsRowAssigned(Row))
+		{
+			Row = DataStorage.AddRow(TableInfoTable);
+			// Adding a row can flush deferred work that registers tables and moves the table list, so the entry is looked up again.
+			FTableInfo& TableInfo = Tables[TableIndex];
+			TableInfo.InfoRow = Row;
+			// A table's source never changes, so the parent only has to be set once. A source is always registered before
+			// anything based on it, so its info row exists by the time this runs.
+			if (bIsMirroringTables && IsTableValid(TableInfo.Source))
+			{
+				DataStorage.SetParentRow(TableInfoHierarchy, Row, Tables[ConvertTableHandleToIndex(TableInfo.Source)].InfoRow);
+			}
+		}
+
+		// Rows are created in the info table for the enabled options, so the columns of those options are present unless something
+		// outside of this manager removed them, in which case it's reported and the write is skipped.
+		FTableHandleColumn* HandleColumn = DataStorage.GetColumn<FTableHandleColumn>(Row);
+		if (ensureMsgf(HandleColumn, TEXT("Table info row is missing its %s column."), *FTableHandleColumn::StaticStruct()->GetName()))
+		{
+			HandleColumn->Table = Table;
+		}
+		if (bIsMirroringTables)
+		{
+			WriteTableMirrorColumns(Table, Row);
+		}
+	}
+
+	void FTableManager::WriteTableMirrorColumns(TableHandle Table, RowHandle Row)
+	{
+		const FTableInfo& TableInfo = Tables[ConvertTableHandleToIndex(Table)];
+		FTypedElementLabelColumn* LabelColumn = DataStorage.GetColumn<FTypedElementLabelColumn>(Row);
+		if (ensureMsgf(LabelColumn, TEXT("Table info row is missing its %s column."), *FTypedElementLabelColumn::StaticStruct()->GetName()))
+		{
+			LabelColumn->Label = TableInfo.Name.ToString();
+		}
+
+		FTableTypeColumn* TypeColumn = DataStorage.GetColumn<FTableTypeColumn>(Row);
+		if (ensureMsgf(TypeColumn, TEXT("Table info row is missing its %s column."), *FTableTypeColumn::StaticStruct()->GetName()))
+		{
+			TypeColumn->Type = TableInfo.Type;
+		}
+
+		FTableChildCountColumn* ChildCount = DataStorage.GetColumn<FTableChildCountColumn>(Row);
+		if (ensureMsgf(ChildCount, TEXT("Table info row is missing its %s column."), *FTableChildCountColumn::StaticStruct()->GetName()))
+		{
+			ChildCount->VariantCount = TableInfo.Variants.Num();
+			ChildCount->DerivativeCount = TableInfo.Derivatives.Num();
+		}
+
+		FTableColumnCountColumn* ColumnCountColumn = DataStorage.GetColumn<FTableColumnCountColumn>(Row);
+		if (ensureMsgf(ColumnCountColumn, TEXT("Table info row is missing its %s column."),
+			*FTableColumnCountColumn::StaticStruct()->GetName()))
+		{
+			int32 ColumnCount = 0;
+			ListColumns(Table, [&ColumnCount](const UScriptStruct*)
+				{
+					++ColumnCount;
+					return true;
+				});
+			ColumnCountColumn->ColumnCount = ColumnCount;
+		}
+
+		FTableChunkConfigColumn* ChunkConfig = DataStorage.GetColumn<FTableChunkConfigColumn>(Row);
+		if (ensureMsgf(ChunkConfig, TEXT("Table info row is missing its %s column."), *FTableChunkConfigColumn::StaticStruct()->GetName()))
+		{
+			// The settings only provide the size registration starts from, so the archetype is the only place the size it
+			// ended up with can be read.
+			// Mass only provides archetype stats in builds with entity debugging, so elsewhere the values stay zero.
+			UE::Mass::Debug::FArchetypeStats ArchetypeStats;
+#if WITH_MASSENTITY_DEBUG
+			FMassDebugger::GetArchetypeEntityStats(TableInfo.Archetype, ArchetypeStats);
+#endif // WITH_MASSENTITY_DEBUG
+			ChunkConfig->ChunkMemorySize = static_cast<int32>(ArchetypeStats.ChunkMemorySize);
+			ChunkConfig->RowsPerChunk = ArchetypeStats.EntitiesCountPerChunk;
+		}
+	}
+
+	void FTableManager::RegisterCountSyncQuery()
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		CountSyncQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Sync table counts"),
+				FProcessor(EQueryTickPhase::FrameEnd,
+					DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+					.SetExecutionMode(EExecutionMode::ThreadedChunks),
+				[this](IQueryContext& Context, const FTableHandleColumn* TableHandles, FTableRowCountColumn* RowCounts,
+					FTableChunkCountColumn* ChunkCounts, FTableDrainCountColumn* DrainCounts)
+				{
+					int64 ChunkRowCount = 0;
+					const uint32 MirroredTableCount = Context.GetRowCount();
+					for (uint32 Index = 0; Index < MirroredTableCount; ++Index)
+					{
+						UE::Mass::Debug::FArchetypeStats ArchetypeStats;
+#if WITH_MASSENTITY_DEBUG
+						// Read from worker threads, which is safe as the table list doesn't change during processing. Mass only
+						// creates variants when it applies composition changes outside of processing, and Register ensures declared
+						// tables are registered outside of it as well.
+						const FTableInfo& TableInfo = Tables[ConvertTableHandleToIndex(TableHandles->Table)];
+						FMassDebugger::GetArchetypeEntityStats(TableInfo.Archetype, ArchetypeStats);
+#endif // WITH_MASSENTITY_DEBUG
+						RowCounts->RowCount = ArchetypeStats.EntitiesCount;
+						RowCounts->PeakRowCount = ArchetypeStats.PeakEntitiesCount;
+						ChunkRowCount += ArchetypeStats.EntitiesCount;
+
+						ChunkCounts->ChunkCount = ArchetypeStats.ChunksCount;
+						ChunkCounts->PeakChunkCount = ArchetypeStats.PeakChunksCount;
+						ChunkCounts->AllocatedChunkCount = ArchetypeStats.NonEmptyChunksCount;
+						DrainCounts->DrainCount = ArchetypeStats.DrainCount;
+
+						++TableHandles;
+						++RowCounts;
+						++ChunkCounts;
+						++DrainCounts;
+					}
+
+					// One add per chunk rather than per table, as the chunks run in parallel and the total is only read once
+					// a whole pass has finished.
+					SyncedRowCount.fetch_add(ChunkRowCount, std::memory_order_relaxed);
+				})
+			.Compile());
+	}
+
+	void FTableManager::RegisterMemorySyncQuery()
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		MemorySyncQuery = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Sync table memory"),
+				FProcessor(EQueryTickPhase::FrameEnd,
+					DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+					.SetExecutionMode(EExecutionMode::ThreadedChunks),
+				[this](IQueryContext& Context, const FTableHandleColumn* TableHandles, FTableMemoryColumn* Memory)
+				{
+					uint64 ChunkTotalMemory = 0;
+					uint64 ChunkBookkeepingMemory = 0;
+					uint64 ChunkWastedMemory = 0;
+					const uint32 TrackedTableCount = Context.GetRowCount();
+					for (uint32 Index = 0; Index < TrackedTableCount; ++Index)
+					{
+						UE::Mass::Debug::FArchetypeStats ArchetypeStats;
+#if WITH_MASSENTITY_DEBUG
+						// Read from worker threads, which is safe as the table list doesn't change during processing. Mass only
+						// creates variants when it applies composition changes outside of processing, and Register ensures declared
+						// tables are registered outside of it as well.
+						const FTableInfo& TableInfo = Tables[ConvertTableHandleToIndex(TableHandles->Table)];
+						FMassDebugger::GetArchetypeEntityStats(TableInfo.Archetype, ArchetypeStats);
+#endif // WITH_MASSENTITY_DEBUG
+
+						// Chunks that released their buffer again are still tracked, so only the non-empty ones cost memory.
+						const SIZE_T ChunkMemoryTotal = ArchetypeStats.ChunkMemorySize * ArchetypeStats.NonEmptyChunksCount;
+						Memory->TotalSize = static_cast<int64>(ArchetypeStats.AllocatedSize);
+						Memory->ChunkMemoryTotal = static_cast<int64>(ChunkMemoryTotal);
+						Memory->WastedSize = static_cast<int64>(ArchetypeStats.WastedEntityMemory);
+						Memory->OverheadSize = static_cast<int64>(ArchetypeStats.BookkeepingSize);
+						Memory->Occupancy = ChunkMemoryTotal > 0
+							? static_cast<float>(ChunkMemoryTotal - ArchetypeStats.WastedEntityMemory) /
+								static_cast<float>(ChunkMemoryTotal)
+							: 0.0f;
+						ChunkTotalMemory += ArchetypeStats.AllocatedSize;
+						ChunkBookkeepingMemory += ArchetypeStats.BookkeepingSize;
+						ChunkWastedMemory += ArchetypeStats.WastedEntityMemory;
+
+						++TableHandles;
+						++Memory;
+					}
+
+					// One add per chunk rather than per table, as the chunks run in parallel and the total is only read once
+					// a whole pass has finished.
+					SyncedTotalMemory.fetch_add(ChunkTotalMemory, std::memory_order_relaxed);
+					SyncedMassBookkeepingMemory.fetch_add(ChunkBookkeepingMemory, std::memory_order_relaxed);
+					SyncedWastedMemory.fetch_add(ChunkWastedMemory, std::memory_order_relaxed);
+				})
+			.Compile());
+	}
+
+	void FTableManager::UnregisterSyncQueries()
+	{
+		if (CountSyncQuery != InvalidQueryHandle)
+		{
+			DataStorage.UnregisterQuery(CountSyncQuery);
+			CountSyncQuery = InvalidQueryHandle;
+		}
+		if (MemorySyncQuery != InvalidQueryHandle)
+		{
+			DataStorage.UnregisterQuery(MemorySyncQuery);
+			MemorySyncQuery = InvalidQueryHandle;
+		}
+		// Dropped rather than carried over, as a later pass has no use for what an earlier set of options counted.
+		SyncedRowCount.store(0, std::memory_order_relaxed);
+		SyncedTotalMemory.store(0, std::memory_order_relaxed);
+		SyncedMassBookkeepingMemory.store(0, std::memory_order_relaxed);
+		SyncedWastedMemory.store(0, std::memory_order_relaxed);
+	}
+
+	void FTableManager::CreateStatGroup()
+	{
+		static const FText StatsGroupDescription = LOCTEXT("StatsGroup", "Statistics about the tables held by the data storage.");
+		StatRows.Group = DataStorage.FindOrAddStatGroup(TableStatsGroupName, StatsGroupDescription);
+	}
+
+	void FTableManager::RemoveStats()
+	{
+		// The sets are removed first, as the statistics in them are no longer below the group if its row was removed directly.
+		RemoveCountStats();
+		RemoveMemoryStats();
+		DataStorage.RemoveStatGroup(TableStatsGroupName);
+		StatRows = FStatRows();
+	}
+
+	void FTableManager::CreateCountStats()
+	{
+		using namespace Private;
+
+		static const FStatDefinition TableCountStat
+		{
+			FName("Table count"),
+			LOCTEXT("TableCount", "The total number of tables, including the ones the data storage generates itself.")
+		};
+		static const FStatDefinition RowCountStat
+		{
+			FName("Row count"),
+			LOCTEXT("RowCount", "The total number of rows across every table.")
+		};
+		static const FStatDefinition TableCountPerTypeStats[FStatRows::TableTypeCount] =
+		{
+			{}, // Fills the unused ETableType::Invalid slot.
+			{ FName("Declared"), LOCTEXT("DeclaredTableCount", "Tables declared by a system.") },
+			{ FName("Derivative"), LOCTEXT("DerivativeTableCount", "Tables declared with another table as their template.") },
+			{ FName("Variant"), LOCTEXT("VariantTableCount", "Tables generated when rows gain or lose columns.") },
+			{ FName("Relation"), LOCTEXT("RelationTableCount", "Tables generated to track a relation between rows.") }
+		};
+
+		StatRows.TableCount = DataStorage.AddStat(StatRows.Group, TableCountStat.Name, TableCountStat.Description, FStatCountColumn{});
+		StatRows.RowCount = DataStorage.AddStat(StatRows.Group, RowCountStat.Name, RowCountStat.Description, FStatCountColumn{});
+		for (int32 Type = FirstTableTypeIndex; Type < FStatRows::TableTypeCount; ++Type)
+		{
+			const FStatDefinition& Definition = TableCountPerTypeStats[Type];
+			StatRows.TableCountPerType[Type] =
+				DataStorage.AddStat(StatRows.TableCount, Definition.Name, Definition.Description, FStatCountColumn{});
+		}
+	}
+
+	void FTableManager::RemoveCountStats()
+	{
+		// Every statistic is removed by its own handle rather than through the hierarchy, as a statistic whose parent row was removed
+		// directly is no longer below it. Removing a statistic that's already gone does nothing.
+		for (RowHandle& TableCountForType : StatRows.TableCountPerType)
+		{
+			DataStorage.RemoveStat(TableCountForType);
+			TableCountForType = InvalidRowHandle;
+		}
+		DataStorage.RemoveStat(StatRows.TableCount);
+		DataStorage.RemoveStat(StatRows.RowCount);
+		StatRows.TableCount = InvalidRowHandle;
+		StatRows.RowCount = InvalidRowHandle;
+	}
+
+	void FTableManager::CreateMemoryStats()
+	{
+		using namespace Private;
+
+		static const FStatDefinition MemoryStat
+		{
+			FName("Memory"),
+			LOCTEXT("Memory", "The memory held by every table, being the chunks they have allocated plus their bookkeeping.")
+		};
+		static const FStatDefinition RowMemoryStat
+		{
+			FName("In use"),
+			LOCTEXT("InUseMemory", "Memory used to store data for rows.")
+		};
+		static const FStatDefinition UnusedChunkMemoryStat
+		{
+			FName("Reserved"),
+			LOCTEXT("ReservedMemory", "Reserved memory in chunks that holds no row data yet.")
+		};
+		static const FStatDefinition MassBookkeepingMemoryStat
+		{
+			FName("Bookkeeping Mass"),
+			LOCTEXT("MassBookkeepingMemory",
+				"Memory Mass spends on managing the rows of the tables rather than storing them, which is all an empty table costs.")
+		};
+		static const FStatDefinition TedsBookkeepingMemoryStat
+		{
+			FName("Bookkeeping TEDS"),
+			LOCTEXT("TedsBookkeepingMemory",
+				"Memory the data storage spends on keeping track of the tables, such as their names, variants and foreign keys.")
+		};
+
+		StatRows.Memory = DataStorage.AddStat(StatRows.Group, MemoryStat.Name, MemoryStat.Description, FStatMemoryColumn{});
+		StatRows.RowMemory = DataStorage.AddStat(StatRows.Memory, RowMemoryStat.Name, RowMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.UnusedChunkMemory =
+			DataStorage.AddStat(StatRows.Memory, UnusedChunkMemoryStat.Name, UnusedChunkMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.MassBookkeepingMemory = DataStorage.AddStat(
+			StatRows.Memory, MassBookkeepingMemoryStat.Name, MassBookkeepingMemoryStat.Description, FStatMemoryColumn{});
+		StatRows.TedsBookkeepingMemory = DataStorage.AddStat(
+			StatRows.Memory, TedsBookkeepingMemoryStat.Name, TedsBookkeepingMemoryStat.Description, FStatMemoryColumn{});
+	}
+
+	void FTableManager::RemoveMemoryStats()
+	{
+		// Every statistic is removed by its own handle rather than through the hierarchy, as a statistic whose parent row was removed
+		// directly is no longer below it. Removing a statistic that's already gone does nothing.
+		DataStorage.RemoveStat(StatRows.RowMemory);
+		DataStorage.RemoveStat(StatRows.UnusedChunkMemory);
+		DataStorage.RemoveStat(StatRows.MassBookkeepingMemory);
+		DataStorage.RemoveStat(StatRows.TedsBookkeepingMemory);
+		DataStorage.RemoveStat(StatRows.Memory);
+		StatRows.Memory = InvalidRowHandle;
+		StatRows.RowMemory = InvalidRowHandle;
+		StatRows.UnusedChunkMemory = InvalidRowHandle;
+		StatRows.MassBookkeepingMemory = InvalidRowHandle;
+		StatRows.TedsBookkeepingMemory = InvalidRowHandle;
+	}
+
+	void FTableManager::ForgetRemovedStats()
+	{
+		// Removing a statistic that's already gone does nothing, so whatever is left of an incomplete set can be removed as a whole.
+		if (StatRows.Group != InvalidRowHandle && !DataStorage.IsRowAssigned(StatRows.Group))
+		{
+			RemoveStats();
+		}
+
+		if (StatRows.TableCount != InvalidRowHandle)
+		{
+			bool bIsComplete = DataStorage.IsRowAssigned(StatRows.TableCount) && DataStorage.IsRowAssigned(StatRows.RowCount);
+			for (int32 Type = FirstTableTypeIndex; Type < FStatRows::TableTypeCount; ++Type)
+			{
+				bIsComplete = bIsComplete && DataStorage.IsRowAssigned(StatRows.TableCountPerType[Type]);
+			}
+			if (!bIsComplete)
+			{
+				RemoveCountStats();
+			}
+		}
+
+		if (StatRows.Memory != InvalidRowHandle)
+		{
+			const bool bIsComplete = DataStorage.IsRowAssigned(StatRows.Memory)
+				&& DataStorage.IsRowAssigned(StatRows.RowMemory)
+				&& DataStorage.IsRowAssigned(StatRows.UnusedChunkMemory)
+				&& DataStorage.IsRowAssigned(StatRows.MassBookkeepingMemory)
+				&& DataStorage.IsRowAssigned(StatRows.TedsBookkeepingMemory);
+			if (!bIsComplete)
+			{
+				RemoveMemoryStats();
+			}
+		}
+	}
+
+	void FTableManager::UpdateStats(FTimespan TimeAllowance)
+	{
+		const double EndTime = FPlatformTime::Seconds() + TimeAllowance.GetTotalSeconds();
+		// Resumes at the step the previous run stopped before. The time is checked after each step so every run makes progress, and a
+		// run ends after one full cycle so steps with nothing new to do aren't repeated.
+		const EStatsStep FirstStep = NextStatsStep;
+		do
+		{
+			RunStatsStep(NextStatsStep);
+			NextStatsStep = static_cast<EStatsStep>((static_cast<int32>(NextStatsStep) + 1) % static_cast<int32>(EStatsStep::Count));
+		}
+		while (NextStatsStep != FirstStep && FPlatformTime::Seconds() < EndTime);
+	}
+
+	void FTableManager::RunStatsStep(EStatsStep Step)
+	{
+		// Every step looks at the options as they are now, as the info rows can be rebuilt between two runs. Statistics are written
+		// through a check, as they can be removed by something else between ForgetRemovedStats and the step writing to them.
+		switch (Step)
+		{
+		case EStatsStep::ForgetRemovedStats:
+			ForgetRemovedStats();
+			break;
+		case EStatsStep::Group:
+			if (HasTableInfoRows() && StatRows.Group == InvalidRowHandle)
+			{
+				CreateStatGroup();
+			}
+			else if (!HasTableInfoRows() && StatRows.Group != InvalidRowHandle)
+			{
+				RemoveStats();
+			}
+			break;
+		case EStatsStep::CountStats:
+			// Waits for the group, so the statistics always have it to hang off.
+			if (bIsMirroringTables && StatRows.Group != InvalidRowHandle && StatRows.TableCount == InvalidRowHandle)
+			{
+				CreateCountStats();
+			}
+			else if (!bIsMirroringTables && StatRows.TableCount != InvalidRowHandle)
+			{
+				RemoveCountStats();
+			}
+			break;
+		case EStatsStep::MemoryStats:
+			// Waits for the group, so the statistics always have it to hang off.
+			if (bIsTrackingTableMemory && StatRows.Group != InvalidRowHandle && StatRows.Memory == InvalidRowHandle)
+			{
+				CreateMemoryStats();
+			}
+			else if (!bIsTrackingTableMemory && StatRows.Memory != InvalidRowHandle)
+			{
+				RemoveMemoryStats();
+			}
+			break;
+		case EStatsStep::TableCounts:
+			if (bIsMirroringTables)
+			{
+				// Tables are only ever added, so only the ones registered since the last count have to be counted.
+				const int32 TableCount = Tables.Num();
+				for (int32 Table = CountedTableCount; Table < TableCount; ++Table)
+				{
+					++TableCountPerType[static_cast<int32>(Tables[Table].Type)];
+				}
+				CountedTableCount = TableCount;
+
+				if (FStatCountColumn* TableCountStat = DataStorage.GetColumn<FStatCountColumn>(StatRows.TableCount))
+				{
+					TableCountStat->Count = TableCount;
+				}
+				for (int32 Type = FirstTableTypeIndex; Type < FStatRows::TableTypeCount; ++Type)
+				{
+					if (FStatCountColumn* TypeCountStat = DataStorage.GetColumn<FStatCountColumn>(StatRows.TableCountPerType[Type]))
+					{
+						TypeCountStat->Count = TableCountPerType[Type];
+					}
+				}
+			}
+			break;
+		case EStatsStep::TedsBookkeepingMemory:
+			if (bIsTrackingTableMemory)
+			{
+				RefreshRegistryAllocatedSize();
+				TedsBookkeepingMemory = GetAllocatedSize();
+				if (FStatMemoryColumn* BookkeepingStat = DataStorage.GetColumn<FStatMemoryColumn>(StatRows.TedsBookkeepingMemory))
+				{
+					BookkeepingStat->Bytes = TedsBookkeepingMemory;
+				}
+			}
+			break;
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
+
+	void FTableManager::WriteSyncedStats()
+	{
+		// The totals are taken even when there's no statistic to write them to, so each read covers a single pass of the sync
+		// queries. Statistics that UpdateStats hasn't created yet, or that something else removed, are skipped until it has caught up.
+		if (bIsMirroringTables)
+		{
+			// Totalled by the processor that already visits every table, so this is a frame behind rather than costing a second pass.
+			const int64 RowCount = SyncedRowCount.exchange(0, std::memory_order_relaxed);
+			if (FStatCountColumn* RowCountStat = DataStorage.GetColumn<FStatCountColumn>(StatRows.RowCount))
+			{
+				RowCountStat->Count = RowCount;
+			}
+		}
+
+		if (bIsTrackingTableMemory)
+		{
+			const uint64 TotalMemory = SyncedTotalMemory.exchange(0, std::memory_order_relaxed);
+			const uint64 MassBookkeepingMemory = SyncedMassBookkeepingMemory.exchange(0, std::memory_order_relaxed);
+			const uint64 WastedMemory = SyncedWastedMemory.exchange(0, std::memory_order_relaxed);
+			const TPair<RowHandle, uint64> MemoryStats[] =
+			{
+				// The bookkeeping of the data storage itself is refreshed by UpdateStats, so the last value it found is added here.
+				{ StatRows.Memory, TotalMemory + TedsBookkeepingMemory },
+				{ StatRows.RowMemory, TotalMemory - MassBookkeepingMemory - WastedMemory },
+				{ StatRows.UnusedChunkMemory, WastedMemory },
+				{ StatRows.MassBookkeepingMemory, MassBookkeepingMemory }
+			};
+			for (const TPair<RowHandle, uint64>& MemoryStat : MemoryStats)
+			{
+				if (FStatMemoryColumn* Column = DataStorage.GetColumn<FStatMemoryColumn>(MemoryStat.Key))
+				{
+					Column->Bytes = MemoryStat.Value;
+				}
+			}
+		}
+	}
+
+	void FTableManager::RefreshRegistryAllocatedSize()
+	{
+		RegistryAllocatedSize = Tables.GetAllocatedSize()
+			+ NameLookup.GetAllocatedSize()
+			+ MassLookup.GetAllocatedSize()
+			+ PendingTableInfoRows.GetAllocatedSize()
+			+ InProgressTableInfoRows.GetAllocatedSize();
 	}
 
 	int32 FTableManager::ConvertTableHandleToIndex(const TableHandle InTableHandle) const
@@ -434,3 +1260,5 @@ namespace UE::Editor::DataStorage
 			});
 	}
 } // namespace UE::Editor::DataStorage
+
+#undef LOCTEXT_NAMESPACE

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "DataStorage/CommonTypes.h"
@@ -12,6 +14,7 @@
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Mass/ArchetypeTypes.h"
+#include "Misc/Timespan.h"
 #include "UObject/NameTypes.h"
 
 #include "TableManager.generated.h"
@@ -46,14 +49,35 @@ namespace UE::Editor::DataStorage
 	using FTableDerivativeDynamicTag = FEditorDataStorageTableDerivativeDynamicTag;
 
 	class FDynamicColumnGenerator;
+	class ICoreProvider;
 
 	class FTableManager final
 	{
 	public:
-		FTableManager(FMassEntityManager& InMassEntityManager, FDynamicColumnGenerator& InDynamicColumns);
+		FTableManager(ICoreProvider& InDataStorage, FMassEntityManager& InMassEntityManager, FDynamicColumnGenerator& InDynamicColumns);
 		~FTableManager();
 
 		void Clear();
+
+		/**
+		 * Passing true enables table mirroring and passing false releases an earlier enable. Mirroring stays on until every enable has
+		 * been released. While on, information about every table is mirrored into rows so tables can be inspected through TEDS itself.
+		 * The change is applied by the next call to UpdateTableInfoRows.
+		 */
+		void EnableTableMirroring(bool bEnabled);
+		bool IsTableMirroringEnabled() const;
+		/**
+		 * Passing true enables table memory tracking and passing false releases an earlier enable. Tracking stays on until every enable
+		 * has been released. While on, the memory used by the tables is reported. The change is applied by the next call to
+		 * UpdateTableInfoRows.
+		 */
+		void EnableTableMemoryTracking(bool bEnabled);
+		bool IsTableMemoryTrackingEnabled() const;
+		/**
+		 * Applies changes to the enabled options and writes the info rows of new and changed tables. Stops writing rows once the
+		 * allowance runs out and leaves the remaining tables for the next call.
+		 */
+		void UpdateTableInfoRows(FTimespan TimeAllowance);
 
 		TableHandle Register(TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName);
 		TableHandle Register(
@@ -88,6 +112,11 @@ namespace UE::Editor::DataStorage
 		
 		FTableInfoView GetInfo(TableHandle Table) const;
 		void ListRows(TableHandle Table, TFunctionRef<void(FRowHandleArrayView)> Callback) const;
+		/**
+		 * Removes every row in the table and its variants. The table itself stays registered. Passing a variant clears the table it
+		 * was generated from as a whole. Relation tables aren't supported.
+		 */
+		void RemoveAllRows(TableHandle Table);
 
 		void RegisterForeignKey(TableHandle Table, const FName& Domain, Queries::TConstQueryFunction<FForeignKey> KeyConstructor);
 		Queries::EFlowControl BuildForeignKeys(TArrayView<FForeignKey> Results, const FName& Domain,
@@ -95,6 +124,12 @@ namespace UE::Editor::DataStorage
 		void ListForeignKeyDomains(TableHandle Table, bool bIncludeSources, TFunctionRef<void(const FName&)> Callback) const;
 
 		FMassArchetypeHandle GetArchetype(TableHandle Table) const;
+
+		/**
+		 * Heap memory held to keep track of the tables. Excludes the Mass archetypes backing them and anything captured by a
+		 * foreign key constructor. Only up to date while table memory is tracked, and refreshed by UpdateStats.
+		 */
+		SIZE_T GetAllocatedSize() const;
 	private:
 		struct FTableInfo
 		{
@@ -113,9 +148,97 @@ namespace UE::Editor::DataStorage
 			// If this is a dynamically generated variant then the Source represents the table used as the basis for the variant.
 			// If this is a derived copy then the Source represents the table that was passed in as the template for this table.
 			TableHandle Source;
+			// The row describing this table while tables are mirrored or their memory is tracked. Invalid at all other times. The info
+			// rows belong to this manager, and changing them from outside of it isn't supported.
+			RowHandle InfoRow = InvalidRowHandle;
 		};
 
+		/**
+		 * The rows holding the statistics published about the tables. The group is valid while tables are mirrored or their memory is
+		 * tracked, the count statistics while tables are mirrored and the memory statistics while their memory is tracked.
+		 */
+		struct FStatRows
+		{
+			// One entry per ETableType, with the Invalid slot left unused so a type indexes the array directly.
+			static constexpr int32 TableTypeCount = static_cast<int32>(ETableType::Relation) + 1;
+
+			// Root the statistics hang off, and what a lookup in the StatsGroup mapping domain resolves to.
+			RowHandle Group = InvalidRowHandle;
+			RowHandle TableCount = InvalidRowHandle;
+			RowHandle RowCount = InvalidRowHandle;
+			// Zero initialized rather than assigned, as an invalid row handle is zero.
+			RowHandle TableCountPerType[TableTypeCount] = {};
+			RowHandle Memory = InvalidRowHandle;
+			RowHandle RowMemory = InvalidRowHandle;
+			RowHandle UnusedChunkMemory = InvalidRowHandle;
+			RowHandle MassBookkeepingMemory = InvalidRowHandle;
+			RowHandle TedsBookkeepingMemory = InvalidRowHandle;
+		};
+
+		/** The steps UpdateStats cycles through, in the order they run. */
+		enum class EStatsStep : uint8
+		{
+			ForgetRemovedStats,
+			Group,
+			CountStats,
+			MemoryStats,
+			TableCounts,
+			TedsBookkeepingMemory,
+			Count
+		};
+
+		bool HasTableInfoRows() const;
+		/**
+		 * Removes the rows describing the tables and queues them to be created again with the columns for the options that are
+		 * enabled. Rows can be left in a hierarchy, so starting over is simpler than taking columns and relations away from rows
+		 * that stay.
+		 */
+		void RebuildTableInfoRows();
+		void CreateTableInfoRows();
+		void RemoveTableInfoRows();
+
 		void OnNewArchetype(const FMassArchetypeHandle& Archetype);
+
+		/** Returns the table the info rows are stored in for the provided options. */
+		TableHandle GetOrCreateTableInfoTable(bool bMirrorTables, bool bTrackTableMemory);
+		FHierarchyHandle GetOrCreateTableInfoHierarchy();
+		void WriteTableInfoRow(TableHandle Table);
+		void WriteTableMirrorColumns(TableHandle Table, RowHandle Row);
+		/**
+		 * Starts the processor that keeps the mirrored counts without an event to write them through on, such as the number of rows
+		 * a table holds, up to date.
+		 */
+		void RegisterCountSyncQuery();
+		/** Starts the processor that keeps the memory used by every table up to date. */
+		void RegisterMemorySyncQuery();
+		void UnregisterSyncQueries();
+		/** Adds the root of the group the statistics hang off. */
+		void CreateStatGroup();
+		void RemoveStats();
+		/** Adds the count statistics to the group, leaving their values to be written separately. */
+		void CreateCountStats();
+		void RemoveCountStats();
+		/** Adds the memory statistics to the group, leaving their values to be written separately. */
+		void CreateMemoryStats();
+		void RemoveMemoryStats();
+		/**
+		 * Removes the statistics of every set that lost a row to something other than this manager, so UpdateStats creates the set
+		 * again instead of writing to rows that are gone.
+		 */
+		void ForgetRemovedStats();
+		/**
+		 * Brings the statistics published about the tables in line with the tables that are registered and the options that are
+		 * enabled, creating and removing statistics as the options change. The work is split into steps, run until the allowance
+		 * runs out and resumed by the next call. The totals of the sync queries are written by WriteSyncedStats instead.
+		 */
+		void UpdateStats(FTimespan TimeAllowance);
+		void RunStatsStep(EStatsStep Step);
+		/**
+		 * Writes the totals of the last pass of the sync queries to their statistics. Runs every frame, as every pass adds to the
+		 * totals and only reading them resets them.
+		 */
+		void WriteSyncedStats();
+		void RefreshRegistryAllocatedSize();
 
 		int32 ConvertTableHandleToIndex(const TableHandle InTableHandle) const;
 		int32 GetTableChunkSize(const FName& TableName) const;
@@ -124,11 +247,47 @@ namespace UE::Editor::DataStorage
 		TArray<FTableInfo> Tables; // Contains tables and variants.
 		TMap<FName, TableHandle> NameLookup; // Only includes tables.
 		TMap<FMassArchetypeHandle, TableHandle> MassLookup; // Includes tables and variants.
+		// Tables whose info row still needs to be created or refreshed. Only used while info rows exist.
+		TArray<TableHandle> PendingTableInfoRows;
+		// The second buffer UpdateTableInfoRows swaps the pending list into, so both keep their capacity between runs. Empty between
+		// calls.
+		TArray<TableHandle> InProgressTableInfoRows;
+		TableHandle TableInfoTable = InvalidTableHandle;
+		FHierarchyHandle TableInfoHierarchy;
+		QueryHandle CountSyncQuery = InvalidQueryHandle;
+		QueryHandle MemorySyncQuery = InvalidQueryHandle;
+		FStatRows StatRows;
+		// Heap memory of the containers inside every FTableInfo, adjusted where one of them changes so no walk over the tables is needed.
+		SIZE_T TableInfoAllocatedSize = 0;
+		// Heap memory of the containers above, only refreshed by UpdateStats while table memory is tracked as that's the only time
+		// it's reported.
+		SIZE_T RegistryAllocatedSize = 0;
+		// The memory the data storage spends on keeping track of the tables, as last found by UpdateStats.
+		SIZE_T TedsBookkeepingMemory = 0;
+		// The number of tables of each type, counted up to CountedTableCount.
+		int32 TableCountPerType[FStatRows::TableTypeCount] = {};
+		int32 CountedTableCount = 0;
+		// The step the next call to UpdateStats starts at.
+		EStatsStep NextStatsStep = EStatsStep::ForgetRemovedStats;
+		// Totalled by the last pass of the sync queries, which run their chunks in parallel.
+		std::atomic<int64> SyncedRowCount = 0;
+		std::atomic<uint64> SyncedTotalMemory = 0;
+		std::atomic<uint64> SyncedMassBookkeepingMemory = 0;
+		std::atomic<uint64> SyncedWastedMemory = 0;
+		// The number of enables of each option that haven't been released yet.
+		int32 TableMirroringEnableCount = 0;
+		int32 TableMemoryTrackingEnableCount = 0;
 
 		FDelegateHandle OnNewArchetypeEventHandle;
+		FDelegateHandle StatsUpdateHandle;
+		ICoreProvider& DataStorage;
 		FMassEntityManager& MassEntityManager;
 		FDynamicColumnGenerator& DynamicColumns;
 
 		bool bRegisteringNewTable = false;
+		// The options the info rows are set up for. They trail the enable counts until UpdateTableInfoRows applies a change, and
+		// are set once the info table has been set up.
+		bool bIsMirroringTables = false;
+		bool bIsTrackingTableMemory = false;
 	};
 } // namespace UE::Editor::DataStorage

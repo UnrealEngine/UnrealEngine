@@ -140,6 +140,12 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	 */
 	Function3(TableManagement, void, RegisterTableForeignKey, \
 		(TableHandle, Table), (const FName&, Domain), (Queries::TConstQueryFunction<FForeignKey>&&, KeyConstructor))
+	/**
+	 * Removes every row stored in the table, including rows in its variants but not in tables derived from it. The table itself stays
+	 * registered. A variant is part of the table it was generated from, so passing a variant clears that table as a whole. Relation
+	 * tables aren't supported, use DestroyRelation for their rows instead.
+	 */
+	Function1(TableManagement, void, RemoveAllRowsInTable, (TableHandle, Table))
 
 	/** Creates a foreign key for the provided row using the table the row is stored in and the assigned domain. */
 	ConstFunction2(TableManagement, FForeignKey, BuildForeignKey, (const FName&, Domain), (RowHandle, Row))
@@ -765,6 +771,19 @@ CapabilityStart(StatManagement, EContextCapabilityFlags::SupportsSingle | EConte
 	/** Calls the callback for every statistic directly below Parent. */
 	ConstFunction2(StatManagement, void, ListStats, (RowHandle, Parent), (TFunctionRef<void(RowHandle)>, Callback))
 CapabilityEnd(StatManagement)
+
+/**
+ * Capability to enable and disable the options that make the data storage collect information for debugging. Every enable has to be
+ * paired with a disable, so an option stays enabled for as long as anyone still needs it.
+ */
+CapabilityStart(DebugManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Adds an enable to each of the provided options. Every call has to be paired with a call to DisableDebugOptions. */
+	Function1(DebugManagement, void, EnableDebugOptions, (EDebugOptions, Options))
+	/** Releases one enable of each of the provided options. An option is disabled once every enable has been released. */
+	Function1(DebugManagement, void, DisableDebugOptions, (EDebugOptions, Options))
+	/** Returns true if all the provided options are enabled. */
+	ConstFunction1(DebugManagement, bool, AreDebugOptionsEnabled, (EDebugOptions, Options))
+CapabilityEnd(DebugManagement)
 
 /**
  * Capability to publish statistics. A statistic is a row with a name and optionally a description. Any other columns on
