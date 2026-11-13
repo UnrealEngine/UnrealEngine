@@ -74,6 +74,9 @@ private:
 	IPackageWriter::EWriteOptions GetCommitWriteOptions() const;
 	static void AddDependency(TMap<FPackageData*, EInstigator>& InDependencies, FPackageData* PackageData, bool bHard);
 
+	/** Investigates and logs TargetPlatform vs UsedInGame runtime dependencies. */
+	void DebugAnalyzeDependencies();
+
 	// General Package Data
 	UCookOnTheFlyServer& COTFS;
 	FPackageData& PackageData;
@@ -85,6 +88,13 @@ private:
 		TSet<FPackageData*> BuildDependencies;
 	};
 	TArray<FPlatformDiscoveryData, TInlineAllocator<1>> PlatformDependencies;
+	/**
+	 * The TargetPlatform runtime dependencies captured from the first platform that saved successfully, read by
+	 * DebugAnalyzeDependencies. Only populated when bRuntimeDependenciesDebug.
+	 */
+	TArray<FName> DebugTargetPlatformDependencies;
+	/** The platform DebugTargetPlatformDependencies was captured from; null if no platform saved successfully. */
+	const ITargetPlatform* DebugTargetPlatform = nullptr;
 	FIncrementalCookAttachments PlatformCookAttachments;
 	FTickStackData& StackData;
 	UPackage* Package;

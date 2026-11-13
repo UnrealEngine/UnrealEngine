@@ -832,6 +832,22 @@ void FCookDirector::BroadcastMessage(const IMPCollectorMessage& Message, ECookBr
 	BroadcastMessage(MarshalToCompactBinaryTCP(Message), Timing);
 }
 
+void FCookDirector::RecordDebugCommittedPackage(FName PackageName)
+{
+	DebugCommittedPackages.Add(PackageName);
+}
+
+void FCookDirector::FlushDebugCommittedPackages()
+{
+	if (DebugCommittedPackages.IsEmpty())
+	{
+		return;
+	}
+	BroadcastMessage(FDebugPackagesCommittedMessage(MoveTemp(DebugCommittedPackages)),
+		ECookBroadcastTiming::AfterAssignPackages);
+	DebugCommittedPackages.Reset();
+}
+
 void FCookDirector::BroadcastMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message, ECookBroadcastTiming Timing)
 {
 	if (bReceivingMessages)
@@ -1017,6 +1033,7 @@ void FCookDirector::TickFromSchedulerThread()
 		}
 		bReceivingMessages = false;
 	}
+	FlushDebugCommittedPackages();
 	for (TPair<UE::CompactBinaryTCP::FMarshalledMessage, ECookBroadcastTiming>& Pair : QueuedBroadcasts)
 	{
 		BroadcastMessage(MoveTemp(Pair.Key), Pair.Value);
@@ -3011,5 +3028,22 @@ bool FDirectorEventMessage::TryRead(FCbObjectView Object)
 }
 
 FGuid FDirectorEventMessage::MessageType(TEXT("58A03A38FEE045B08331BB8457AEBE35"));
+
+FDebugPackagesCommittedMessage::FDebugPackagesCommittedMessage(TArray<FName>&& InPackageNames)
+	: PackageNames(MoveTemp(InPackageNames))
+{
+}
+
+void FDebugPackagesCommittedMessage::Write(FCbWriter& Writer) const
+{
+	Writer << "PackageNames" << PackageNames;
+}
+
+bool FDebugPackagesCommittedMessage::TryRead(FCbObjectView Object)
+{
+	return LoadFromCompactBinary(Object["PackageNames"], PackageNames);
+}
+
+FGuid FDebugPackagesCommittedMessage::MessageType(TEXT("7B3C1A4E9D2F44A1B6E85C0F3D71A9C2"));
 
 }

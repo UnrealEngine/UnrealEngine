@@ -173,6 +173,10 @@ void FPackageTracker::OnCreatePackage(FName PackageName)
 	++DetailedCookStats::NumDetectedLoads;
 #endif
 	FInstigator Instigator = GetPackageCreationInstigator();
+	if (COTFS.bRuntimeDependenciesDebug && !Instigator.Referencer.IsNone())
+	{
+		COTFS.DebugRecordDiscoveredPackageFromCallstack(PackageName, Instigator.Referencer, Instigator);
+	}
 
 	FWriteScopeLock ScopeLock(Lock);
 	if (ExpectedNeverLoadPackages.Contains(PackageName))

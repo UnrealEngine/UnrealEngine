@@ -524,6 +524,7 @@ namespace UE::Cook
 		bool bDependencyTrackingEnabled = true;
 		bool bKeepRuntimeDependencyCache = false;
 		bool bCookIncrementalAllowAllClasses = false;
+		bool bRuntimeDependenciesDebug = false;
 		TArray<FName> NeverCookPackageList;
 		TMap<const ITargetPlatform*, TSet<FName>> PlatformSpecificNeverCookPackages;
 

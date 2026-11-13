@@ -1489,6 +1489,14 @@ private:
 	 */
 	void DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform);
 
+	// Hooks for diagnostics
+	void DebugRecordDiscoveredPackageFromCallstack(FName DependencyName, FName ReferencerName,
+		const UE::Cook::FInstigator& Instigator);
+	void DebugRecordDiscoveredPackage(UE::Cook::FPackageData& DependencyData, UE::Cook::FPackageData& ReferencerData,
+		const UE::Cook::FInstigator& Instigator);
+	void DebugRecordCompletedPackage(UE::Cook::FPackageData& PackageData);
+
+	// Hooks for public events
 	void BroadcastCookStarted();
 	void BroadcastCookFinished();
 
@@ -1585,6 +1593,7 @@ private:
 	 */
 	bool bDependencyTrackingEnabled = true;
 	bool bCookIncrementalAllowAllClasses = false;
+	bool bRuntimeDependenciesDebug = false;
 	bool bIncrementallyModifiedDiagnostics = false;
 	bool bFirstCookInThisProcessInitialized = false;
 	bool bFirstCookInThisProcess = true;

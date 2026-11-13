@@ -2949,6 +2949,16 @@ void UCookOnTheFlyServer::DemoteToIdle(UE::Cook::FPackageData& PackageData, UE::
 		{
 			PackageData.SetSuppressCookReason(Reason);
 		}
+
+		// The package is not going to reach SavePackage in this process, so clear and stop recording save-time debug
+		// data for it. Temporary SuppressCook reasons are exceptions: the package can be requested or reassigned to
+		// this process again, so do not clear and stop for them.
+		if (Reason != ESuppressCookReason::NotYetReadyForRequest
+			&& Reason != ESuppressCookReason::RetractedByCookDirector
+			&& Reason != ESuppressCookReason::NotReachableOnTarget)
+		{
+			DebugRecordCompletedPackage(PackageData);
+		}
 	}
 	PackageData.SendToState(UE::Cook::EPackageState::Idle, SendFlags, ConvertToStateChangeReason(Reason));
 }
@@ -2989,7 +2999,28 @@ void UCookOnTheFlyServer::PromoteToSaveComplete(UE::Cook::FPackageData& PackageD
 		return;
 	}
 	WorkerRequests->ReportPromoteToSaveComplete(PackageData);
+	DebugRecordCompletedPackage(PackageData);
 	PackageData.SendToState(UE::Cook::EPackageState::Idle, SendFlags, UE::Cook::EStateChangeReason::Saved);
+}
+
+void UCookOnTheFlyServer::DebugRecordCompletedPackage(UE::Cook::FPackageData& PackageData)
+{
+	using namespace UE::Cook;
+
+	if (!bRuntimeDependenciesDebug)
+	{
+		return;
+	}
+	PackageDatas->FindOrAddDebugPackageData(PackageData.GetPackageName(),
+		[](FDebugPackageData& DebugData)
+		{
+			DebugData.bMaybeWillFirstTimeSave = false;
+			DebugData.DiscoveredRuntimeDependencies.Empty();
+		});
+	if (CookDirector)
+	{
+		CookDirector->RecordDebugCommittedPackage(PackageData.GetPackageName());
+	}
 }
 
 void UCookOnTheFlyServer::PumpLoads(UE::Cook::FTickStackData& StackData, uint32 DesiredQueueLength, int32& OutNumPushed, bool& bOutBusy)
@@ -3496,6 +3527,14 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 		// In TargetPlatform reachability, we only queue for discovery TargetStaged references - references that are
 		// made from the output of SavePackage and so should be staged - but the caller has specified this is merely
 		// a TargetCooked reference, from e.g. AssetRegistry dependencies. Ignore the reference.
+		if (bRuntimeDependenciesDebug && !Instigator.Referencer.IsNone())
+		{
+			FPackageData* ReferencerData = PackageDatas->FindPackageDataByPackageName(Instigator.Referencer);
+			if (ReferencerData)
+			{
+				DebugRecordDiscoveredPackage(PackageData, *ReferencerData, Instigator);
+			}
+		}
 		return;
 	}
 
@@ -4851,6 +4890,17 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		{
 			// Packages loaded from another package are ignored in TargetPlatform reachability. We only report
 			// packages for cooking and staging that are reported by SavePackage.
+			if (bRuntimeDependenciesDebug)
+			{
+				// If it is an unsolicited dependency but comes from a hard import, then the UsedInGame cook would
+				// not include it below so we should not record it here as a discovered package.
+				if (Instigator.Category != EInstigator::Unsolicited ||
+					!AssetRegistry->ContainsDependency(Instigator.Referencer, PackageName,
+					UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard))
+				{
+					DebugRecordDiscoveredPackage(*PackageData, *Referencer, Instigator);
+				}
+			}
 			continue;
 		}
 
@@ -10370,6 +10420,7 @@ void UCookOnTheFlyServer::SetBeginCookConfigSettings(FBeginCookContext& BeginCon
 		RuntimeDependencyCache->SetKeepEntries(Settings.bKeepRuntimeDependencyCache);
 	}
 	bCookIncrementalAllowAllClasses = Settings.bCookIncrementalAllowAllClasses;
+	bRuntimeDependenciesDebug = Settings.bRuntimeDependenciesDebug;
 	UE::Cook::FGenerationHelper::SetBeginCookConfigSettings();
 	SetNeverCookPackageConfigSettings(BeginContext, Settings);
 	UE::Cook::WarnAboutUnappliedTargetCustomConfigs(BeginContext.TargetPlatforms);
@@ -10750,6 +10801,11 @@ void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& 
 	{
 		ParsedRequiredReachability = BeginContext.COTFS.RequiredReachability; // Take the default from UCOTFS's header.
 	}
+	bool bParsedRuntimeDependenciesDebug = FParse::Param(CommandLine, TEXT("Cook.Diagnostic.TargetPlatformReachability"));
+	if (bParsedRuntimeDependenciesDebug)
+	{
+		ParsedRequiredReachability = ERequiredReachability::TargetPlatform;
+	}
 
 	if (ParsedRequiredReachability != ERequiredReachability::TargetPlatform)
 	{
@@ -10779,9 +10835,20 @@ void FBeginCookConfigSettings::LoadRequiredReachabilityLocal(FBeginCookContext& 
 			"Cook.RequiredReachability downgraded to UsedInGame because the cooker is running in CookOnTheFly mode.");
 		ParsedRequiredReachability = ERequiredReachability::UsedInGame;
 	}
+	if (ParsedRequiredReachability != ERequiredReachability::TargetPlatform && bParsedRuntimeDependenciesDebug)
+	{
+		bParsedRuntimeDependenciesDebug = false;
+		UE_LOGF(LogCook, Fatal,
+			"-Cook.Diagnostic.TargetPlatformReachability can not be enabled because TargetPlatform RequiredReachability is not available. Terminating the cook.");
+	}
 	RequiredReachability = ParsedRequiredReachability;
+	bRuntimeDependenciesDebug = bParsedRuntimeDependenciesDebug;
 
 	UE_LOGF(LogCook, Display, "Cook.RequiredReachability = %ls", LexToString(RequiredReachability));
+	if (bRuntimeDependenciesDebug)
+	{
+		UE_LOGF(LogCook, Display, "-Cook.Diagnostic.TargetPlatformReachability is enabled; diagnostics will be written for where TargetPlatform reachability differs from UsedInGame.");
+	}
 
 	bKeepRuntimeDependencyCache = FParse::Param(CommandLine, TEXT("Cook.KeepRuntimeDependencyCache"));
 	FParse::Bool(CommandLine, TEXT("-Cook.KeepRuntimeDependencyCache="), bKeepRuntimeDependencyCache);
@@ -13274,6 +13341,29 @@ EPackageWriterResult UCookOnTheFlyServer::SavePackageBeginCacheForCookedPlatform
 		}
 	}
 	return EPackageWriterResult::Success;
+}
+
+void UCookOnTheFlyServer::DebugRecordDiscoveredPackageFromCallstack(FName DependencyName, FName ReferencerName,
+	const UE::Cook::FInstigator& Instigator)
+{
+	// Add an instrumented breakpoint here to view the callstack that causes ReferencerName to load the package
+	// for DependencyName.
+	// We do not record the dependency here because it happens too early to know whether the discovered package is
+	// already known.
+	// This function can be called from any thread, and often is called from the async loading thread.
+}
+
+void UCookOnTheFlyServer::DebugRecordDiscoveredPackage(UE::Cook::FPackageData& DependencyData,
+	UE::Cook::FPackageData& ReferencerData, const UE::Cook::FInstigator& Instigator)
+{
+	PackageDatas->FindOrAddDebugPackageData(ReferencerData.GetPackageName(),
+		[&DependencyData](UE::Cook::FDebugPackageData& Value)
+		{
+			if (Value.bMaybeWillFirstTimeSave)
+			{
+				Value.DiscoveredRuntimeDependencies.Add(DependencyData.GetPackageName());
+			}
+		});
 }
 
 static void WritePreContentInitEndSignal()

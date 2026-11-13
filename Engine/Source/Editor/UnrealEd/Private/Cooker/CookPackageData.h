@@ -1259,6 +1259,28 @@ public:
 	TSet<FPackageData*> InProgress;
 };
 
+/**
+ * Package-specific data used for debugging that is stored separately. Read/write from any thread, but only under
+ * DebugPackageDataLock, through FPackageDatas::FindDebugPackageData or FindOrAddDebugPackageData.
+ * The data is stored separately to avoid paying the memory cost in non-debug modes of the cooker.
+ */
+struct FDebugPackageData
+{
+	/**
+	 * Dependencies that were discovered by the load of their package or other sources, that would be added
+	 * to the cook if we were cooking ERequiredReachability::UsedInGame, used to provide diagnostics for the
+	 * difference between UsedInGame and TargetPlatform RequiredReachability modes.
+	 */
+	TArray<FName> DiscoveredRuntimeDependencies;
+	/**
+	 * This bool starts true, but is set to false when a package is saved or demoted, so we can skip the storage
+	 * of data during LoadPackage and other sites that only gets read during SavePackage.
+	 */
+	bool bMaybeWillFirstTimeSave : 1;
+
+	FDebugPackageData();
+};
+
 typedef TArray<FPendingCookedPlatformData> FPendingCookedPlatformDataContainer;
 
 /*
@@ -1354,6 +1376,20 @@ public:
 	 */
 	FPackageData& AddPackageDataByPackageNameChecked(const FName& PackageName, bool bRequireExists = true,
 		bool bCreateAsMap = false);
+
+	/**
+	 * Write/Read debug data for the given packagename.
+	 * This data is stored outside of FPackageData in a separate map to avoid paying the memory cost
+	 * during non-debug modes.
+	 * The data in this map is threadsafe, and may only be read/written by calling FindDebugPackageData
+	 * or FindOrAddDebugPackageData, which hold the lock while the callback executes.
+	 * Callback == void (*Callback)(FDebugPackageData& Value)
+	 * FindDebugPackageData returns true iff the FDebugPackageData exists and the callback was called.
+	 */
+	template<typename CallbackType>
+	void FindOrAddDebugPackageData(FName PackageName, CallbackType&& Callback);
+	template<typename CallbackType>
+	bool FindDebugPackageData(FName PackageName, CallbackType&& Callback);
 
 	/**
 	 * Return the PackageData with the given FileName if one exists, otherwise return nullptr.
@@ -1528,6 +1564,8 @@ private:
 	TMap<FName, FPackageData*> PackageNameToPackageData;
 	/** Guarded by ExistenceLock */
 	TMap<FName, FPackageData*> FileNameToPackageData;
+	/** Guarded by DebugPackageDataLock. Debug-data only. Can be read/write from any thread. */
+	TMap<FName, FDebugPackageData> DebugPackageDatas;
 	TRingBuffer<FPendingCookedPlatformDataContainer> PendingCookedPlatformDataLists;
 	FMapOfCachedCookedPlatformDataState CachedCookedPlatformDataObjects;
 	uint32 NextLeafToRootRank = 0;
@@ -1539,6 +1577,7 @@ private:
 	FPackageDataQueue SaveQueue;
 	UCookOnTheFlyServer& CookOnTheFlyServer;
 	mutable FRWLock ExistenceLock;
+	mutable FCriticalSection DebugPackageDataLock;
 	double LastPollAsyncTime;
 
 	static IAssetRegistry* AssetRegistry;
@@ -2218,6 +2257,27 @@ inline TSet<FPackageData*>& FPackageDatas::GetSaveStalledSet()
 inline FPackageDataQueue& FPackageDatas::GetSaveQueue()
 {
 	return SaveQueue;
+}
+
+template<typename CallbackType>
+inline void FPackageDatas::FindOrAddDebugPackageData(FName PackageName, CallbackType&& Callback)
+{
+	FScopeLock DebugScopeLock(&DebugPackageDataLock);
+	FDebugPackageData& Value = DebugPackageDatas.FindOrAdd(PackageName);
+	Callback(Value);
+}
+
+template<typename CallbackType>
+inline bool FPackageDatas::FindDebugPackageData(FName PackageName, CallbackType&& Callback)
+{
+	FScopeLock DebugScopeLock(&DebugPackageDataLock);
+	FDebugPackageData* Value = DebugPackageDatas.Find(PackageName);
+	if (Value)
+	{
+		Callback(*Value);
+		return true;
+	}
+	return false;
 }
 
 template <typename FunctionType>

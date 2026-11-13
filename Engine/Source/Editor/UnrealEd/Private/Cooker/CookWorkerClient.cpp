@@ -58,6 +58,11 @@ FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)
 		{
 			HandleHeartbeatMessage(Context, bReadSuccessful, MoveTemp(Message));
 		}));
+	Register(new TMPCollectorClientMessageCallback<FDebugPackagesCommittedMessage>([this]
+	(FMPCollectorClientMessageContext& Context, bool bReadSuccessful, FDebugPackagesCommittedMessage&& Message)
+		{
+			HandleDebugPackagesCommittedMessage(Context, bReadSuccessful, MoveTemp(Message));
+		}));
 	Register(new FAssetRegistryMPCollector(COTFS));
 	Register(new FPackageWriterMPCollector(COTFS));
 }
@@ -1312,6 +1317,28 @@ void FCookWorkerClient::HandleAbortPackagesMessage(FMPCollectorClientMessageCont
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove,
 				ESuppressCookReason::RetractedByCookDirector);
 		}
+	}
+}
+
+void FCookWorkerClient::HandleDebugPackagesCommittedMessage(FMPCollectorClientMessageContext& Context,
+	bool bReadSuccessful, FDebugPackagesCommittedMessage&& Message)
+{
+	if (!bReadSuccessful)
+	{
+		LogInvalidMessage(TEXT("DebugPackagesCommittedMessage"));
+		return;
+	}
+
+	// The Director has committed these packages, so this worker will not save them and nothing will consume the
+	// dependencies it recorded for them. Drop the data and stop recording more.
+	for (FName PackageName : Message.PackageNames)
+	{
+		COTFS.PackageDatas->FindOrAddDebugPackageData(PackageName,
+			[](FDebugPackageData& DebugData)
+			{
+				DebugData.bMaybeWillFirstTimeSave = false;
+				DebugData.DiscoveredRuntimeDependencies.Empty();
+			});
 	}
 }
 

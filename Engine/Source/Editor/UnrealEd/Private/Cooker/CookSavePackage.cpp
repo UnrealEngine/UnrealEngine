@@ -917,12 +917,19 @@ void FSaveCookedPackageContext::FinishPlatform()
 		// Report the runtime references this save produced for this platform, both to queue them for
 		// discovery/reachability and to store them in the RuntimeDependencyCache.
 		const bool bGenerationSkippedSave = GenerationHelper && !GenerationHelper->IsSaveGenerator();
-		if (EnumHasAnyFlags(CommitType, EReachability::TargetAll)
-			&& (bSuccessful || bGenerationSkippedSave)
-			&& !COTFS.CookByTheBookOptions->bSkipSoftReferences)
+		const bool bHasRuntimeReferences = EnumHasAnyFlags(CommitType, EReachability::TargetAll)
+			&& (bSuccessful || bGenerationSkippedSave);
+		if (bHasRuntimeReferences && !COTFS.CookByTheBookOptions->bSkipSoftReferences)
 		{
 			COTFS.WorkerRequests->ReportCookedRuntimeReferences(COTFS, PackageData, TargetPlatform,
 				PlatformDependencies[PlatformIndex].RuntimeDependencies.Array());
+		}
+		// Capture the runtime references from the first platform that saved successfully, for
+		// DebugAnalyzeDependencies to compare against the UsedInGame dependencies.
+		if (bHasRuntimeReferences && COTFS.bRuntimeDependenciesDebug && !DebugTargetPlatform)
+		{
+			DebugTargetPlatform = TargetPlatform;
+			DebugTargetPlatformDependencies = GetPlatformRuntimeDependencies();
 		}
 		if (CookContext->DeterminismManager)
 		{
@@ -1018,6 +1025,7 @@ void FSaveCookedPackageContext::FinishPackage()
 	{
 		if (!bHasRetryErrorCode)
 		{
+			DebugAnalyzeDependencies();
 			if (COTFS.IsCookOnTheFlyMode() && PackageData.GetUrgency() != EUrgency::Blocking &&
 				(!COTFS.CookOnTheFlyRequestManager || COTFS.CookOnTheFlyRequestManager->ShouldUseLegacyScheduling()))
 			{

@@ -2940,6 +2940,11 @@ FPackageData* FPackageDatas::UpdateFileName(FName PackageName)
 	return PackageData;
 }
 
+FDebugPackageData::FDebugPackageData()
+	: bMaybeWillFirstTimeSave(true)
+{
+}
+
 int32 FPackageDatas::GetNumCooked()
 {
 	int32 Count = 0;

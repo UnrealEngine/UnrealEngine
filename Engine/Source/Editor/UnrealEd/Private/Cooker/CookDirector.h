@@ -127,6 +127,13 @@ public:
 		ECookBroadcastTiming Timing = ECookBroadcastTiming::Immediate);
 
 	/**
+	 * Record that a package has been saved or permanently demoted, for broadcast to the CookWorkers so they can
+	 * discard the TargetPlatform-reachability debug data they recorded for it. Accumulated and sent as a single
+	 * batched message per tick. Only called when bRuntimeDependenciesDebug. SchedulerThread only.
+	 */
+	void RecordDebugCommittedPackage(FName PackageName);
+
+	/**
 	 * Increment the current heartbeat number, send a heartbeat message to all CookWorkers, and return the number in
 	 * the broadcast. This number can then be queried for whether the CookWorkers have acknowledged it in a round trip
 	 * message.
@@ -297,6 +304,8 @@ private:
 		int32& OutHeartbeatNumber);
 	/** Reset the IdleHeartbeatFence when new idle-breaking data comes in. */
 	void ResetFinalIdleHeartbeatFence();
+	/** Tick helper: broadcast the packages accumulated by RecordDebugCommittedPackage, if any. */
+	void FlushDebugCommittedPackages();
 	/** Log the occurrence of a heartbeat message from a CookWorker. */
 	void HandleHeartbeatMessage(FMPCollectorServerMessageContext& Context, bool bReadSuccessful,
 		FHeartbeatMessage&& Message);
@@ -346,6 +355,11 @@ private:
 	TArray<FPendingConnection> PendingConnections;
 	TUniquePtr<FCookWorkerProfileData> LocalWorkerProfileData;
 	TArray<TPair<UE::CompactBinaryTCP::FMarshalledMessage, ECookBroadcastTiming>> QueuedBroadcasts;
+	/**
+	 * Packages saved or permanently demoted since the last tick, accumulated by RecordDebugCommittedPackage for a
+	 * single batched broadcast. Only populated when bRuntimeDependenciesDebug. SchedulerThread only.
+	 */
+	TArray<FName> DebugCommittedPackages;
 	UCookOnTheFlyServer& COTFS;
 	FMachineResourceValues SavedResources;
 	double WorkersStalledStartTimeSeconds = 0.;
@@ -507,6 +521,28 @@ struct FDirectorEventMessage : public IMPCollectorMessage
 
 public:
 	EDirectorEvent Event;
+	static FGuid MessageType;
+};
+
+/**
+ * Message from Server to Client listing packages that the Director has recorded as saved or permanently demoted.
+ * CookWorkers accumulate TargetPlatform-reachability debug data keyed by referencer package, including for
+ * referencers they will never save themselves, so without this message that data would be kept for the lifetime
+ * of the cook. Only sent when -Cook.Diagnostic.TargetPlatformReachability is enabled.
+ */
+struct FDebugPackagesCommittedMessage : public IMPCollectorMessage
+{
+public:
+	FDebugPackagesCommittedMessage() = default;
+	explicit FDebugPackagesCommittedMessage(TArray<FName>&& InPackageNames);
+
+	virtual void Write(FCbWriter& Writer) const override;
+	virtual bool TryRead(FCbObjectView Object) override;
+	virtual FGuid GetMessageType() const override { return MessageType; }
+	virtual const TCHAR* GetDebugName() const override { return TEXT("DebugPackagesCommittedMessage"); }
+
+public:
+	TArray<FName> PackageNames;
 	static FGuid MessageType;
 };
 

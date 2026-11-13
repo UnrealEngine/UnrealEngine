@@ -2,6 +2,7 @@
 
 #include "Cooker/CookDiagnostics.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Sort.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
@@ -9,6 +10,8 @@
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
+#include "Cooker/CookRequestCluster.h"
+#include "Cooker/CookSavePackage.h"
 #include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
@@ -103,7 +106,36 @@ public:
 	TArray<FPackageReferenceAndPropertyChain> Imports;
 };
 
-[[maybe_unused]] static TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> FindExportsUsingPackageName(UPackage* Package)
+static TOptional<FAssetData> GetPackageAsset(IAssetRegistry& AssetRegistry, FName PackageName)
+{
+	TArray<FAssetData> Assets;
+	AssetRegistry.GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */);
+	TArray<FAssetData*> AssetPtrs;
+	AssetPtrs.Reserve(Assets.Num());
+	for (FAssetData& Asset : Assets)
+	{
+		AssetPtrs.Add(&Asset);
+	}
+	const FAssetData* Asset = UE::AssetRegistry::GetMostImportantAsset(AssetPtrs);
+	return Asset ? TOptional<FAssetData>(*Asset) : TOptional<FAssetData>();
+}
+
+/**
+ * Return UObject::GetFullName with the class package included, for the asset. If the asset is not loaded, construct
+ * the same "ClassPath ObjectPath" string from the AssetRegistry data.
+ */
+static FString GetAssetFullName(const FAssetData& AssetData)
+{
+	if (UObject* Object = AssetData.FastGetAsset(false /* bLoad */))
+	{
+		return Object->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage);
+	}
+	TStringBuilder<256> FullName;
+	FullName << AssetData.AssetClassPath << TEXT(' ') << AssetData.GetObjectPathString();
+	return FString(FullName.ToView());
+}
+
+static TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> FindExportsUsingPackageName(UPackage* Package)
 {
 	// Serialize all referenced exports in the source package and record all the packages each one
 	// references. Store those references in a reverse map from referenced package to Object+PropertyChain.
@@ -152,7 +184,7 @@ public:
 	return ExportsUsingPackageName;
 }
 
-[[maybe_unused]] static TArray<UClass*> GetClassesInPackageSortedByImportance(UPackage* Package)
+static TArray<UClass*> GetClassesInPackageSortedByImportance(UPackage* Package)
 {
 	enum class EClassPriority
 	{
@@ -180,17 +212,271 @@ public:
 			OldPriority = static_cast<EClassPriority>(FMath::Min(static_cast<int32>(OldPriority), static_cast<int32>(NewPriority)));
 			return true;
 		});
-	ObjectClasses.ValueSort([](EClassPriority A, EClassPriority B)
+	struct FSortableClass
+	{
+		UClass* Class;
+		FString PathName;
+		EClassPriority Priority;
+	};
+	TArray<FSortableClass> SortedClasses;
+	SortedClasses.Reserve(ObjectClasses.Num());
+	for (const TPair<UClass*, EClassPriority>& Pair : ObjectClasses)
+	{
+		SortedClasses.Add(FSortableClass{ Pair.Key, Pair.Key->GetPathName(), Pair.Value });
+	}
+	Algo::Sort(SortedClasses, [](const FSortableClass& A, const FSortableClass& B)
 		{
-			if (A != B)
+			if (A.Priority != B.Priority)
 			{
-				return (int32)A < (int32)B;
+				return (int32)A.Priority < (int32)B.Priority;
 			}
-			return false;
+			// Break ties by path name to get a fully-defined sort order; we want deterministic diagnostics.
+			return A.PathName < B.PathName;
 		});
 	TArray<UClass*> ClassArray;
-	ObjectClasses.GetKeys(ClassArray);
+	ClassArray.Reserve(SortedClasses.Num());
+	for (const FSortableClass& SortableClass : SortedClasses)
+	{
+		ClassArray.Add(SortableClass.Class);
+	}
 	return ClassArray;
+}
+
+void FSaveCookedPackageContext::DebugAnalyzeDependencies()
+{
+	if (!COTFS.bRuntimeDependenciesDebug)
+	{
+		return;
+	}
+
+	FName PackageFName = PackageData.GetPackageName();
+	TArray<FName> InDiscoveredRuntimeDependencies;
+	COTFS.PackageDatas->FindDebugPackageData(PackageFName,
+		[&InDiscoveredRuntimeDependencies](FDebugPackageData& DebugData)
+		{
+			InDiscoveredRuntimeDependencies = MoveTemp(DebugData.DiscoveredRuntimeDependencies);
+			DebugData.bMaybeWillFirstTimeSave = false;
+		});
+	if (!DebugTargetPlatform)
+	{
+		// No platform saved successfully, so there are no TargetPlatform references to compare against.
+		return;
+	}
+
+	// Add all of the unique UsedInGame dependencies into ExtraDependenciesForUsedInGame.
+	// InDiscoveredRuntimeDependencies covers unsolicited loads and other dependencies, AssetRegistry covers
+	// the declared dependencies added by RequestCluster.
+	// Unsolicited loads are attributed only to the first referencer to load the dependency in this process
+	// so which source packages report them is load-order dependent; compare runs by the reported target packages
+	// rather than by source package.
+	TSet<FName> ExtraDependenciesForUsedInGame;
+	TArray<FName> AssetRegistryDependencies;
+	TArray<FName> OtherExternalDependencies;
+	COTFS.AssetRegistry->GetDependencies(PackageFName, AssetRegistryDependencies,
+		UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+	// Localization and AssetManager references are UsedInGame soft dependencies that are not declared in the
+	// AssetRegistry; RequestCluster appends them to the declared dependencies, so account for them here as well.
+	for (FName LocalizedPackageName : FRequestCluster::GetLocalizationReferences(PackageFName, COTFS))
+	{
+		OtherExternalDependencies.Add(LocalizedPackageName);
+	}
+	for (FName AMPackageName : FRequestCluster::GetAssetManagerReferences(PackageFName))
+	{
+		OtherExternalDependencies.Add(AMPackageName);
+	}
+	ExtraDependenciesForUsedInGame.Append(InDiscoveredRuntimeDependencies);
+	ExtraDependenciesForUsedInGame.Append(AssetRegistryDependencies);
+	ExtraDependenciesForUsedInGame.Append(OtherExternalDependencies);
+	// TODO: Do we need to consider GRedirectCollector.RemoveAndCopySoftObjectPathExclusions that CookRequestCluster
+	// does? Those only apply to Startup packages.
+
+	// Remove all of the TargetReferenced dependencies from ExtraDependenciesForUsedInGame; these were captured from
+	// the first platform that saved successfully and are what we report to the director and store in the oplog.
+	for (FName Dependency : DebugTargetPlatformDependencies)
+	{
+		ExtraDependenciesForUsedInGame.Remove(Dependency);
+	}
+
+	// Remove the dependencies that RequestCluster would not cook in UsedInGame mode either, so that we only report
+	// differences caused by the reachability mode: packages that do not exist (e.g. broken AssetRegistry
+	// references), and packages that RequestCluster rejects, such as /Script packages, NeverCook packages, and
+	// packages outside the current plugin in DLC cooks.
+	for (TSet<FName>::TIterator Iter(ExtraDependenciesForUsedInGame); Iter; ++Iter)
+	{
+		FPackageData* DependencyData = COTFS.PackageDatas->TryAddPackageDataByPackageName(*Iter);
+		bool bCookable = false;
+		if (DependencyData)
+		{
+			ESuppressCookReason SuppressCookReason;
+			bool bExplorable;
+			FRequestCluster::IsRequestCookable(DebugTargetPlatform, *DependencyData, COTFS, SuppressCookReason,
+				bCookable, bExplorable);
+		}
+		if (!bCookable)
+		{
+			Iter.RemoveCurrent();
+		}
+	}
+
+	if (ExtraDependenciesForUsedInGame.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr bool bAllowResaveDiagnostics = false;
+	if (bAllowResaveDiagnostics)
+	{
+		// Check whether any of the dependencies came only from the AssetRegistry
+		TSet<FName> ARDependencySet;
+		ARDependencySet.Append(AssetRegistryDependencies);
+		TSet<FName> OtherSourcesSet;
+		OtherSourcesSet.Append(InDiscoveredRuntimeDependencies);
+		OtherSourcesSet.Append(OtherExternalDependencies);
+		bool bAnyExtraDependencyComesFromAssetRegistry =
+			Algo::AnyOf(ExtraDependenciesForUsedInGame, [&ARDependencySet, &OtherSourcesSet](FName PackageName)
+				{
+					return ARDependencySet.Contains(PackageName) && !OtherSourcesSet.Contains(PackageName);
+				});
+		if (bAnyExtraDependencyComesFromAssetRegistry)
+		{
+			// Maybe the unused dependency package was used by a previous version the source package, but postload
+			// steps removed it. Try resaving the source package, and if the unsolicited package was a UsedInGame
+			// dependency but is no longer, remove it from the list
+			FSavePackageArgs SaveArgs;
+			SaveArgs.TopLevelFlags = RF_Standalone;
+			SaveArgs.SaveFlags = SAVE_NoError // Do not crash the SaveServer on an error
+				| SAVE_BulkDataByReference	// EditorDomain saves reference bulkdata from the WorkspaceDomain rather than duplicating it
+				| SAVE_Async				// SavePackage support for PackageWriter is only implemented with SAVE_Async
+				;
+			SaveArgs.bSlowTask = false;
+			FMultiPackageReaderResults Resave = GetSaveExportsAndImports(Package, nullptr, SaveArgs);
+
+			TSet<FName> NewDependencies;
+			if (Resave.Realms[0].bValid)
+			{
+				FPackageReaderResults& Realm = Resave.Realms[0];
+				FSoftObjectPath PackageClassPath(UPackage::StaticClass());
+				for (TPair<FSoftObjectPath, FPackageReader::FObjectData>& Pair : Realm.Imports)
+				{
+					if (Pair.Value.ClassPath == PackageClassPath && Pair.Value.bUsedInGame)
+					{
+						NewDependencies.Add(Pair.Key.GetLongPackageFName());
+					}
+				}
+				for (TPair<FName, bool>& Pair : Realm.SoftPackageReferences)
+				{
+					if (Pair.Value) // Value is bUsedInGame
+					{
+						NewDependencies.Add(Pair.Key);
+					}
+				}
+			}
+			for (FName OldDependency : ARDependencySet)
+			{
+				if (!NewDependencies.Contains(OldDependency) && !OtherSourcesSet.Contains(OldDependency))
+				{
+					ExtraDependenciesForUsedInGame.Remove(OldDependency);
+				}
+			}
+		}
+	}
+
+	if (ExtraDependenciesForUsedInGame.IsEmpty())
+	{
+		return;
+	}
+
+	// No more filtering, we're going to log the dependencies.
+	TOptional<FAssetData> SourceAsset = GetPackageAsset(*COTFS.AssetRegistry, PackageFName);
+
+	TStringBuilder<1024> Message;
+	Message << "TargetReferencedOnly: References removed from package " << PackageName;
+	Message << "\n\t" << "SourceAssetClass: " << (SourceAsset ? SourceAsset->AssetClassPath : FTopLevelAssetPath());
+
+	// Key is the display name of the target, Value is its PackageName.
+	TArray<TPair<FString, FName>> TargetAssets;
+	TargetAssets.Reserve(ExtraDependenciesForUsedInGame.Num());
+	for (FName TargetPackageName : ExtraDependenciesForUsedInGame)
+	{
+		TOptional<FAssetData> TargetAsset = GetPackageAsset(*COTFS.AssetRegistry, TargetPackageName);
+		TargetAssets.Emplace(TargetAsset ? GetAssetFullName(*TargetAsset) :
+			FString::Printf(TEXT("/Script/CoreUObject.Package'%s'"), *TargetPackageName.ToString()),
+			TargetPackageName);
+	}
+	TargetAssets.Sort([](const TPair<FString, FName>& A, const TPair<FString, FName>& B)
+		{
+			return A.Key < B.Key;
+		});
+
+	// Under each target, show an export in the source package that refers to it, to show which object and code
+	// would need to change to stage the reference. Serializing every export is expensive, but we only get here for
+	// the packages that have a difference to report.
+	constexpr bool bShowReferencingExports = true;
+	TMap<FName, TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>> ExportsUsingEachPackageName;
+	if (bShowReferencingExports)
+	{
+		ExportsUsingEachPackageName = FindExportsUsingPackageName(Package);
+	}
+	bool bAnyTargetWithoutReferencingExport = false;
+
+	Message << "\n\t" << "TargetAssets:";
+	constexpr int32 MaxTargetAssets = 10;
+	for (int32 TargetIndex = 0; TargetIndex < TargetAssets.Num(); ++TargetIndex)
+	{
+		if (TargetIndex >= MaxTargetAssets)
+		{
+			Message << "\n\t\t" << "...";
+			break;
+		}
+		Message << "\n\t\t" << TargetAssets[TargetIndex].Key;
+		if (!bShowReferencingExports)
+		{
+			continue;
+		}
+
+		TMap<UObject*, TArray<FProperty*, TInlineAllocator<1>>>* ExportsUsingPackageName =
+			ExportsUsingEachPackageName.Find(TargetAssets[TargetIndex].Value);
+		if (!ExportsUsingPackageName || ExportsUsingPackageName->IsEmpty())
+		{
+			// The reference was not found by serializing the exports, e.g. it was an unsolicited load from native
+			// code, or it was declared only in the AssetRegistry.
+			Message << "\n\t\t\t" << "<NoReferencingExportFound>";
+			bAnyTargetWithoutReferencingExport = true;
+			continue;
+		}
+		// Many exports often refer to the same target, e.g. every macro node in a blueprint graph; report only the
+		// alphabetically first, to reduce noise and keep the output deterministic.
+		FString FirstExportName;
+		for (const TPair<UObject*, TArray<FProperty*, TInlineAllocator<1>>>& ExportPair : *ExportsUsingPackageName)
+		{
+			FString ExportName = ExportPair.Key->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage);
+			if (FirstExportName.IsEmpty() || ExportName < FirstExportName)
+			{
+				FirstExportName = MoveTemp(ExportName);
+			}
+		}
+		Message << "\n\t\t\t" << FirstExportName;
+	}
+
+	if (bAnyTargetWithoutReferencingExport)
+	{
+		// Without a referencing export, the classes in the source package are the best hint for which code to
+		// investigate.
+		Message << "\n\t" << "SourceClasses:";
+		TArray<UClass*> ClassesInPackage = GetClassesInPackageSortedByImportance(Package);
+		constexpr int32 MaxSourceClasses = 10;
+		for (int32 ClassIndex = 0; ClassIndex < ClassesInPackage.Num(); ++ClassIndex)
+		{
+			if (ClassIndex >= MaxSourceClasses)
+			{
+				Message << "\n\t\t" << "...";
+				break;
+			}
+			Message << "\n\t\t" << ClassesInPackage[ClassIndex]->GetPathName();
+		}
+	}
+
+	UE_LOGF(LogCook, Display, "%ls", *Message);
 }
 
 const TCHAR* LexToString(UE::Cook::EIncrementallyModifiedReason Reason)
