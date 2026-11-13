@@ -14,8 +14,8 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SubsurfaceProfile.h"
-#include "CanvasTypes.h"
 #include "GenerateMips.h"
+#include "PixelShaderUtils.h"
 #include "ClearQuad.h"
 #include "Substrate/Substrate.h"
 #include "PostProcess/TemporalAA.h"
@@ -452,24 +452,50 @@ public:
 	{}
 };
 
-// Encapsulates the post processing subsurface scattering common pixel shader.
-class FSubsurfaceVisualizePS : public FSubsurfaceShader
+// Packs the subsurface profile of each pixel of the GBuffer, for the Subsurface.Profile endpoint.
+class FSubsurfaceProfileIDPS : public FSubsurfaceShader
 {
 public:
-	DECLARE_GLOBAL_SHADER(FSubsurfaceVisualizePS);
-	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceVisualizePS, FSubsurfaceShader);
+	DECLARE_GLOBAL_SHADER(FSubsurfaceProfileIDPS);
+	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceProfileIDPS, FSubsurfaceShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceParameters, Subsurface)
-		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
+		SHADER_PARAMETER(FUintVector2, ProfileIDViewRectMin)
+		SHADER_PARAMETER(FVector2f, ProfileIDExtentInverse)
+		SHADER_PARAMETER(FVector2f, ProfileIDScatterExtentInverse)
+		SHADER_PARAMETER(uint32, ProfileIDSubsurfaceMode)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FSubsurfaceShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetRenderTargetOutputFormat(0, PF_R32_UINT);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceProfileIDPS, "/Engine/Private/PostProcessSubsurface.usf", "ProfileIDPS", SF_Pixel);
+
+// Draws the profiles packed by FSubsurfaceProfileIDPS in the colors of the subsurface view mode.
+class FSubsurfaceVisualizeProfileIDPS : public FSubsurfaceShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSubsurfaceVisualizeProfileIDPS);
+	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceVisualizeProfileIDPS, FSubsurfaceShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedProfileIDTexture)
+		SHADER_PARAMETER(FIntPoint, ProfileIDMin)
+		SHADER_PARAMETER(FIntPoint, ProfileIDSize)
+		SHADER_PARAMETER(FVector4f, OutputToProfileIDUV)
 		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler0)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
 
-IMPLEMENT_GLOBAL_SHADER(FSubsurfaceVisualizePS, "/Engine/Private/PostProcessSubsurface.usf", "VisualizePS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceVisualizeProfileIDPS, "/Engine/Private/PostProcessSubsurface.usf", "VisualizeProfileIDPS", SF_Pixel);
 
 // Encapsulates a simple copy pixel shader.
 class FSubsurfaceViewportCopyPS : public FSubsurfaceShader
@@ -1935,55 +1961,44 @@ FRDGTextureRef AddSubsurfacePass(
 	return SceneColorTextureOutput;
 }
 
-FScreenPassTexture AddVisualizeSubsurfacePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeSubsurfaceInputs& Inputs)
+FRDGTextureRef AddSubsurfaceProfileIDPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures, FIntPoint SceneTexturesExtent, bool bRecombined)
 {
-	check(Inputs.SceneColor.IsValid());
+	const FIntPoint ViewSize = View.ViewRect.Size();
+	const FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(ViewSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+	FRDGTextureRef Texture = GraphBuilder.CreateTexture(Desc, TEXT("Subsurface.Profile"));
 
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-
-	if (!Output.IsValid())
-	{
-		Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Inputs.SceneColor, View.GetOverwriteLoadAction(), TEXT("VisualizeSubsurface"));
-	}
-
-	const FScreenPassTextureViewport InputViewport(Inputs.SceneColor);
-
-	FSubsurfaceVisualizePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubsurfaceVisualizePS::FParameters>();
-	PassParameters->Subsurface = GetSubsurfaceCommonParameters(GraphBuilder, View, Inputs.SceneTextures);
-	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	PassParameters->SubsurfaceInput0.Texture = Inputs.SceneColor.Texture;
-	PassParameters->SubsurfaceInput0.Viewport = GetScreenPassTextureViewportParameters(InputViewport);
-	PassParameters->SubsurfaceSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->MiniFontTexture = GetMiniFontTexture();
+	FSubsurfaceProfileIDPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubsurfaceProfileIDPS::FParameters>();
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+	PassParameters->Subsurface = GetSubsurfaceCommonParameters(GraphBuilder, View, SceneTextures);
+	PassParameters->ProfileIDViewRectMin = FUintVector2(View.ViewRect.Min.X, View.ViewRect.Min.Y);
+	PassParameters->ProfileIDExtentInverse = FVector2f(1.0f / SceneTexturesExtent.X, 1.0f / SceneTexturesExtent.Y);
 
-	TShaderMapRef<FSubsurfaceVisualizePS> PixelShader(View.ShaderMap);
+	// The blend factor is computed as the recombine pass does, from the extent of the half resolution scattering textures.
+	const FIntPoint ScatterExtent = GetDownscaledViewport(FScreenPassTextureViewport(SceneTexturesExtent, View.ViewRect), 2).Extent;
+	PassParameters->ProfileIDScatterExtentInverse = FVector2f(1.0f / ScatterExtent.X, 1.0f / ScatterExtent.Y);
+	// Without recombination, the factor is 0 and the scene depth isn't read.
+	PassParameters->ProfileIDSubsurfaceMode = uint32(bRecombined ? GetSubsurfaceModeForView(View) : ESubsurfaceMode::Bypass);
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(Texture, ERenderTargetLoadAction::ENoAction);
 
-	RDG_EVENT_SCOPE(GraphBuilder, "VisualizeSubsurface");
+	TShaderMapRef<FSubsurfaceProfileIDPS> PixelShader(View.ShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("Subsurface.Profile"), PixelShader, PassParameters, FIntRect(FIntPoint::ZeroValue, ViewSize));
+	return Texture;
+}
 
-	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("SSS::Visualizer"), View, FScreenPassTextureViewport(Output), InputViewport, PixelShader, PassParameters);
+void AddVisualizeSubsurfaceProfileIDPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& ProfileID, const FBox2f& ProfileIDUVRect, FRDGTextureRef Output)
+{
+	const FIntPoint OutputSize = Output->Desc.Extent;
 
-	Output.LoadAction = ERenderTargetLoadAction::ELoad;
+	FSubsurfaceVisualizeProfileIDPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubsurfaceVisualizeProfileIDPS::FParameters>();
+	PassParameters->PackedProfileIDTexture = ProfileID.Texture;
+	PassParameters->ProfileIDMin = ProfileID.ViewRect.Min;
+	PassParameters->ProfileIDSize = ProfileID.ViewRect.Size();
+	PassParameters->OutputToProfileIDUV = FVector4f(ProfileIDUVRect.GetSize() / FVector2f(OutputSize), ProfileIDUVRect.Min);
+	PassParameters->MiniFontTexture = GetMiniFontTexture();
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(Output, ERenderTargetLoadAction::ENoAction);
 
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("SSS::Text"), View, Output, [](FCanvas& Canvas)
-	{
-		float X = 30;
-		float Y = 28;
-		const float YStep = 14;
-
-		FString Line = FString::Printf(TEXT("Visualize Screen Space Subsurface Scattering"));
-		Canvas.DrawShadowedString(X, Y += YStep, *Line, GetStatsFont(), FLinearColor(1, 1, 1));
-
-		Y += YStep;
-
-		uint32 Index = 0;
-		while (GSubsurfaceProfileTextureObject.GetEntryString(Index++, Line))
-		{
-			Canvas.DrawShadowedString(X, Y += YStep, *Line, GetStatsFont(), FLinearColor(1, 1, 1));
-		}
-	});
-
-	return MoveTemp(Output);
+	TShaderMapRef<FSubsurfaceVisualizeProfileIDPS> PixelShader(View.ShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("Profiles"), PixelShader, PassParameters, FIntRect(FIntPoint::ZeroValue, OutputSize));
 }
 
 void AddSubsurfacePass(

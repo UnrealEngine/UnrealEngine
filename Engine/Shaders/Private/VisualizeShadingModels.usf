@@ -1,25 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Common.ush"
 #include "DeferredShadingCommon.ush"
 #include "PostProcessCommon.ush"
 
+// ShadingModelIDPS: see ShadingModels.ID.
+
+int2 ViewRectMin;
+
+void ShadingModelIDPS(float4 SvPosition : SV_POSITION, out uint OutShadingModelID : SV_Target0)
+{
+	const uint2 PixelPos = uint2(SvPosition.xy) + ViewRectMin;
+	OutShadingModelID = GetGBufferDataUint(PixelPos).ShadingModelID;
+}
+
+// MainPS: the shading model view mode.
+
+Texture2D<uint> ShadingModelTexture;
+int2 ShadingModelMin;
+int2 ShadingModelSize;
+
+// Display-referred scene color, to shade the colors with.
 Texture2D SceneColorTexture;
 SamplerState SceneColorSampler;
+float4 SceneColorUVScaleBias;
+
+// Maps output pixels to UV of the view: xy scale, zw bias.
+float4 OutputToViewUV;
 
 DECLARE_SCALAR_ARRAY(uint, ShadingModelMaskInView, 16);
 
-void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	float2 UV = UVAndScreenPos.xy;
-	int2 PixelPos = (int2)SvPosition.xy;
+	const float2 UV = SvPosition.xy * OutputToViewUV.xy + OutputToViewUV.zw;
+	const int2 PixelPos = (int2)SvPosition.xy;
 
-	float3 SceneColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UV).rgb;
+	const int2 ShadingModelTexel = ShadingModelMin + min(int2(UV * ShadingModelSize), ShadingModelSize - 1);
+	const uint ShadingModelID = ShadingModelTexture.Load(int3(ShadingModelTexel, 0));
 
-	FGBufferData GBufferData = GetGBufferData(UV);
+	const float3 SceneColor = Texture2DSampleLevel(SceneColorTexture, SceneColorSampler, UV * SceneColorUVScaleBias.xy + SceneColorUVScaleBias.zw, 0).rgb;
 
-	float3 ShadingModelColor = GetShadingModelColor(GBufferData.ShadingModelID);
-
-	OutColor.xyz = ShadingModelColor * lerp(0.8f, 1.0f, Luminance(SceneColor));
+	OutColor.xyz = GetShadingModelColor(ShadingModelID) * lerp(0.8f, 1.0f, Luminance(SceneColor));
 
 	{
 		const int2 LegendLeftTop = int2(32, 160);
@@ -34,13 +55,13 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 
 		float3 LegendColor = 0.25f;	// dark grey
 
-		const int ShadingModelID = (InsetPx.y * ShadingModelCount) / LegendSize.y;
+		const int LegendShadingModelID = (InsetPx.y * ShadingModelCount) / LegendSize.y;
 
-		if (ShadingModelID < ShadingModelCount)
+		if (LegendShadingModelID >= 0 && LegendShadingModelID < ShadingModelCount)
 		{
-			const bool bValue = GET_SCALAR_ARRAY_ELEMENT(ShadingModelMaskInView, ShadingModelID) != 0;
+			const bool bValue = GET_SCALAR_ARRAY_ELEMENT(ShadingModelMaskInView, LegendShadingModelID) != 0;
 
-			float3 LegendShadingModelColor = GetShadingModelColor(ShadingModelID);
+			float3 LegendShadingModelColor = GetShadingModelColor(LegendShadingModelID);
 
 			if(InsetPx.x < 20)
 			{

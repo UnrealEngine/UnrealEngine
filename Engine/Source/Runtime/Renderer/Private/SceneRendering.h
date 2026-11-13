@@ -1294,6 +1294,9 @@ public:
 
 	FLocalFogVolumeViewData& LocalFogVolumeViewData = *Allocator.Create<FLocalFogVolumeViewData>();
 
+	/** Whether Subsurface.Profile was offered right after the subsurface pass, so it isn't offered again after rendering. */
+	bool bSubsurfaceProfileEndpointOffered = false;
+
 	FAmbientLightingVolumeViewData& AmbientLightingVolumeViewData = *Allocator.Create<FAmbientLightingVolumeViewData>();
 
 	FHairStrandsViewData& HairStrandsViewData = *Allocator.Create<FHairStrandsViewData>();

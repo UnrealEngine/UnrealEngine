@@ -15,13 +15,11 @@
 
 #define SUPPORT_GBUFFER_FETCH (SHADING_PATH_DEFERRED && FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
 
-float2 Input_ExtentInverse;
-
-Texture2D SceneColorTexture;
-SamplerState SceneColorSampler;
-
+#if SHADER_ADVICE_PS
 Texture2D OriginalSceneColorTexture;
-SamplerState OriginalSceneColorSampler;
+// The advice texture covers only the view rect of the GBuffer.
+int2 ViewRectMin;
+#endif
 
 #if SUPPORT_GBUFFER_FETCH
 
@@ -62,64 +60,70 @@ uint ComputeAdvice(FGBufferData BufferData, float3 OriginalSceneColor)
 	return 0;
 }
 
-uint ComputeAdvice(float2 UV)
+#endif // SUPPORT_GBUFFER_FETCH
+
+#if SHADER_ADVICE_PS
+// Writes GBufferHints.Advice.
+void AdvicePS(float4 SvPosition : SV_POSITION, out uint OutAdvice : SV_Target0)
 {
-	// Ideally without GI as we want the emissive, we should do that later.
-	float3 OriginalSceneColor = Texture2DSample(OriginalSceneColorTexture, OriginalSceneColorSampler, UV).rgb;
-	FGBufferData BufferData = GetGBufferData(UV);
-
-	return ComputeAdvice(BufferData, OriginalSceneColor);
-}
-
-// to highlight areas that have unrealistic materials
-void HighlightAdvice(inout float3 OutColor, float2 UV, uint2 PixelPos)
-{
-	uint AdviceInner = ComputeAdvice(UV);
-	uint AdviceOuter = 0;
-
-	bool SpecialDotInArea = ((PixelPos.x + PixelPos.y) % 6) == 0 && ((PixelPos.x - PixelPos.y) % 6) == 0;
-
-	AdviceOuter = max(AdviceOuter, ComputeAdvice(UV + float2( 1,  0) * Input_ExtentInverse));
-	AdviceOuter = max(AdviceOuter, ComputeAdvice(UV + float2( 0,  1) * Input_ExtentInverse));
-	AdviceOuter = max(AdviceOuter, ComputeAdvice(UV + float2(-1,  0) * Input_ExtentInverse));
-	AdviceOuter = max(AdviceOuter, ComputeAdvice(UV + float2( 0, -1) * Input_ExtentInverse));
-
-	uint Advice = (AdviceInner == AdviceOuter && !SpecialDotInArea) ? 0 : AdviceOuter;
-
-	FLATTEN if(Advice)
-	{
-		 FLATTEN if(Advice == 1)
-		 {
-			 // heavy shading cost
-			 OutColor = float3(0, 0, 0.8f);
-		 }
-		 else
-		 FLATTEN if(Advice == 2)
-		 {
-			 // warning
-			 OutColor = float3(0.8f, 0.8f, 0);
-		 }
-		 else // if(Advice == 3)
-		 {
-			 // error
-			 OutColor = float3(1, 0, 0);
-		 }
-	}
-}
-#endif
-
-void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
-{
-	float2 UV = UVAndScreenPos.xy;
-	int2 PixelPos = (uint2)SvPosition.xy;
-	
-	// background is the scene color
-	OutColor = Texture2DSample(SceneColorTexture, SceneColorSampler, UV);
+	OutAdvice = 0;
 
 #if SUPPORT_GBUFFER_FETCH
-	HighlightAdvice(OutColor.rgb, UV, PixelPos);
+	// Ideally without GI as we want the emissive, we should do that later.
+	const float2 BufferPos = SvPosition.xy + float2(ViewRectMin);
+	const float3 OriginalSceneColor = OriginalSceneColorTexture.Load(int3(BufferPos, 0)).rgb;
+	const float2 UV = BufferPos * View.BufferSizeAndInvSize.zw;
+	OutAdvice = ComputeAdvice(GetGBufferData(UV), OriginalSceneColor);
 #endif
 }
+#endif // SHADER_ADVICE_PS
+
+#if SHADER_VISUALIZE_PS
+Texture2D<uint> AdviceTexture;
+int2 AdviceMin;
+int2 AdviceSize;
+// Maps output pixels to UV of the advice's view rect: xy scale, zw bias.
+float4 OutputToAdviceUV;
+
+uint LoadAdvice(int2 AdviceCoord)
+{
+	return AdviceTexture.Load(int3(AdviceMin + clamp(AdviceCoord, 0, AdviceSize - 1), 0));
+}
+
+// Outlines the areas of GBufferHints.Advice with advice, and dots their inside, with straight alpha.
+void VisualizePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const int2 PixelPos = int2(SvPosition.xy);
+	const int2 AdviceCoord = int2((SvPosition.xy * OutputToAdviceUV.xy + OutputToAdviceUV.zw) * AdviceSize);
+
+	const uint AdviceInner = LoadAdvice(AdviceCoord);
+	uint AdviceOuter = 0;
+	AdviceOuter = max(AdviceOuter, LoadAdvice(AdviceCoord + int2( 1,  0)));
+	AdviceOuter = max(AdviceOuter, LoadAdvice(AdviceCoord + int2( 0,  1)));
+	AdviceOuter = max(AdviceOuter, LoadAdvice(AdviceCoord + int2(-1,  0)));
+	AdviceOuter = max(AdviceOuter, LoadAdvice(AdviceCoord + int2( 0, -1)));
+
+	const bool bSpecialDotInArea = ((PixelPos.x + PixelPos.y) % 6) == 0 && ((PixelPos.x - PixelPos.y) % 6) == 0;
+	const uint Advice = (AdviceInner == AdviceOuter && !bSpecialDotInArea) ? 0 : AdviceOuter;
+
+	OutColor = 0.0f;
+	FLATTEN if (Advice == 1)
+	{
+		// heavy shading cost
+		OutColor = float4(0, 0, 0.8f, 1);
+	}
+	else if (Advice == 2)
+	{
+		// warning
+		OutColor = float4(0.8f, 0.8f, 0, 1);
+	}
+	else if (Advice == 3)
+	{
+		// error
+		OutColor = float4(1, 0, 0, 1);
+	}
+}
+#endif // SHADER_VISUALIZE_PS
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

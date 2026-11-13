@@ -189,12 +189,14 @@
 #include "VirtualShadowMapVisualizationData.h"
 #include "VirtualShadowMapDefinitions.h"
 #include "Visualization/LocalFogVolumeVisualization.h"
+#include "Visualization/SubsurfaceVisualization.h"
 #include "Visualization/MotionVectorsVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "VolumetricCloudRendering.h"
 #include "VolumetricRenderTarget.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
+#include "VT/VirtualTextureVisualization.h"
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
 #include "FogSeparateComposition.h"
@@ -3457,6 +3459,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #endif
 
 			AddSubsurfacePass(GraphBuilder, SceneTextures, Views, PrebuiltSSSTiles);
+#if UE_WITH_RENDER_VISUALIZATION
+			// Placed here, before later passes, e.g. translucency velocity, may change the scene depth the recombination used.
+			UE::Renderer::Subsurface::RespondToProfileEndpointRequests(GraphBuilder, Views);
+#endif
 
 			Substrate::AddSubstrateOpaqueRoughRefractionPasses(GraphBuilder, SceneTextures, Views);
 
@@ -4322,6 +4328,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (bUseVirtualTexturing)
 		{
+			VirtualTexture::RespondToEndpointRequests(GraphBuilder, Views);
 			VirtualTexture::EndFeedback(GraphBuilder);
 		}
 

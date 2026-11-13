@@ -6,6 +6,7 @@
 #include "ColorScopesVisualization.h"
 #include "CSMDepthBuffersVisualization.h"
 #include "CSMOverlayVisualization.h"
+#include "GBufferHintsVisualization.h"
 #include "GlobalShader.h"
 #include "IESAtlasVisualization.h"
 #include "IlluminanceMeterVisualization.h"
@@ -18,11 +19,14 @@
 #include "RectLightAtlasVisualization.h"
 #include "RenderGraphBuilder.h"
 #include "SceneRendering.h"
+#include "ShadingModelVisualization.h"
 #include "SkyAtmosphereVisualization.h"
 #include "SparseVolumeTextureStreamingVisualization.h"
+#include "SubsurfaceVisualization.h"
 #include "ToonProfileVisualization.h"
 #include "VirtualShadowMaps/VirtualShadowMapVisualization.h"
 #include "VisualizeTexture.h"
+#include "VT/VirtualTextureVisualization.h"
 
 class FDesaturatePS : public FGlobalShader
 {
@@ -300,7 +304,11 @@ namespace UE::Renderer::ViewModes
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),
 			ColorScopes::ViewModes::CreateRenderTargetCompositor(),
+			ShadingModels::ViewModes::CreateRenderTargetCompositor(),
+			GBufferHints::ViewModes::CreateRenderTargetCompositor(),
 			IlluminanceMeter::ViewModes::CreateRenderTargetCompositor(),
+			Subsurface::ViewModes::CreateRenderTargetCompositor(),
+			VirtualTexture::ViewModes::CreateRenderTargetCompositor(),
 			ToonProfile::ViewModes::CreateRenderTargetCompositor(),
 			LightFunctionAtlas::ViewModes::CreateRenderTargetCompositor(),
 			RectLightAtlas::ViewModes::CreateRenderTargetCompositor(),

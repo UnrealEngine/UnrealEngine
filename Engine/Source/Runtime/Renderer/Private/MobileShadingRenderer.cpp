@@ -145,6 +145,7 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "VT/VirtualTextureSystem.h"
+#include "VT/VirtualTextureVisualization.h"
 #include "WaterInfoTextureRendering.h"
 #include "SceneViewState.h"
 #include "ShadowRendering.h"
@@ -2073,6 +2074,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bUseVirtualTexturing)
 	{
+		VirtualTexture::RespondToEndpointRequests(GraphBuilder, Views);
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 

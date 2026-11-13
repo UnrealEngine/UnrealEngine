@@ -1,54 +1,51 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Common.ush"
-#include "PostProcessCommon.ush"
-#include "ScreenPass.ush"
- 
-SCREEN_PASS_TEXTURE_VIEWPORT(Input)
-SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
-Texture2D InputTexture;
-SamplerState InputSampler;
+// Display-referred scene color, to shade the colors with.
+Texture2D SceneColorTexture;
+SamplerState SceneColorSampler;
+float4 SceneColorUVScaleBias;
 
+// See VirtualTexture.Debug.
 StructuredBuffer<uint> DebugBuffer;
-uint2 ViewSize;
+uint2 DebugViewSize;
+uint2 DebugViewRectMin;
+
+// Maps output pixels to UV of the view: xy scale, zw bias.
+float4 OutputToViewUV;
 
 uint ViewMode;
 
 float4 Colors[MAX_NUM_COLORS];
 uint ColorCount;
 
-void Main(
-	noperspective float4 UVAndScreenPos : TEXCOORD0,
-	FStereoVSOutput StereoOutput,
-	float4 SvPosition : SV_POSITION,
-	out float4 OutColor : SV_Target0)
+void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
 {
-	float2 UV = UVAndScreenPos.xy;
-	float3 SceneColor = Texture2DSample(InputTexture, InputSampler, UV).rgb;
-	float SceneColorLuminance = saturate(Luminance(SceneColor));
-	OutColor.xyz = SceneColorLuminance;
-	OutColor.w = 1;
+	const float2 UV = SvPosition.xy * OutputToViewUV.xy + OutputToViewUV.zw;
 
-	uint2 PixelPos = (uint2)(saturate(UV) * (float2)(ViewSize - 1));
-	uint ReadIndex = PixelPos.y * ViewSize.x + PixelPos.x;
-	uint PackedDebugValue = DebugBuffer[ReadIndex];
+	const uint2 PixelPos = (uint2)(saturate(UV) * (float2)(DebugViewSize - 1));
+	const uint PackedDebugValue = DebugBuffer[(DebugViewRectMin.y + PixelPos.y) * DebugViewSize.x + DebugViewRectMin.x + PixelPos.x];
 	uint DebugValue = 0;
 
-	if (ViewMode == 1)
+	if (ViewMode == VIEW_MODE_PENDING_MIPS)
 	{
 		// Pending mips in lower 16 bits.
 		DebugValue = PackedDebugValue & 0xffff;
 	}
-	else if (ViewMode == 2)
+	else if (ViewMode == VIEW_MODE_STACK_COUNT)
 	{
 		// Stack count in upper 16 bits.
 		DebugValue = PackedDebugValue >> 16;
 	}
 
+	OutColor = 0;
 	if (DebugValue != 0)
 	{
+		const float3 SceneColor = Texture2DSampleLevel(SceneColorTexture, SceneColorSampler, UV * SceneColorUVScaleBias.xy + SceneColorUVScaleBias.zw, 0).rgb;
+		const float SceneColorLuminance = saturate(Luminance(SceneColor));
+
 		DebugValue = clamp(DebugValue - 1, 0, ColorCount - 1);
-		OutColor.xyz = Colors[DebugValue].rgb * lerp(0.8, 1.0, SceneColorLuminance);
+		OutColor = float4(Colors[DebugValue].rgb * lerp(0.8, 1.0, SceneColorLuminance), 1.0);
 	}
 }

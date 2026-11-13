@@ -281,11 +281,6 @@ uint ExtractSubsurfaceProfileIntWithInvalid(float2 UV,float Depth)
 
 //=============================================================================
 
-bool InUnitBox(float2 UV)
-{
-	return UV.x >= 0 && UV.y >= 0 && UV.y < 1 && UV.y < 1;
-}
-
 // @return 0=don't blend in, 1:fully blend in
 float ComputeFullResLerp(float ProfileRadiusScale, float PixelRadiusScale, float2 UVSceneColor, float2 FullResInputSizeInverse)
 {
@@ -331,83 +326,124 @@ uint MiniFontCharFromSubsurfaceProfile(uint SubsurfaceProfileInt)
 	return _QUESTIONMARK_;
 }
 
-// visualization (doesn't have to be fast)
-void VisualizePS(in noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+// The full resolution lerp of Subsurface.Profile is quantized to the 23 bits above the profile ID and the profile bit.
+static const uint SubsurfaceProfileIDLerpMax = 0x7FFFFF;
+
+// The subsurface profile of a pixel, packed in 32 bits for the Subsurface.Profile endpoint, see SubsurfaceVisualization.h.
+uint PackSubsurfaceProfileID(uint SubsurfaceProfileInt, bool bIsProfile, float FullResLerp)
 {
-	float2 UV = UVAndScreenPos.xy;
+	const uint QuantizedLerp = uint(round(saturate(FullResLerp) * float(SubsurfaceProfileIDLerpMax)));
+	return (SubsurfaceProfileInt & 0xFF) | (bIsProfile ? 0x100u : 0u) | (QuantizedLerp << 9);
+}
 
-	OutColor = Texture2DSample(SubsurfaceInput0_Texture, SharedSubsurfaceSampler0, UV);
+void UnpackSubsurfaceProfileID(uint PackedProfileID, out uint OutSubsurfaceProfileInt, out bool bOutIsProfile, out float OutFullResLerp)
+{
+	OutSubsurfaceProfileInt = PackedProfileID & 0xFF;
+	bOutIsProfile = (PackedProfileID & 0x100u) != 0;
+	OutFullResLerp = float(PackedProfileID >> 9) / float(SubsurfaceProfileIDLerpMax);
+}
 
-	int2 PixelPos = (int2)SvPosition.xy;
+uint2 ProfileIDViewRectMin;
+float2 ProfileIDExtentInverse;
+float2 ProfileIDScatterExtentInverse;
+// The view's SUBSURFACE_RECOMBINE_MODE_*, which the blend factor depends on as in SubsurfaceRecombinePS.
+uint ProfileIDSubsurfaceMode;
 
-	float2 ViewLocalUV = (PixelPos - SubsurfaceInput0_ViewportMin) * SubsurfaceInput0_ViewportSizeInverse;
+void ProfileIDPS(float4 SvPosition : SV_POSITION, out uint OutProfileID : SV_Target0)
+{
+	const float2 UV = (float2(uint2(SvPosition.xy) + ProfileIDViewRectMin) + 0.5f) * ProfileIDExtentInverse;
 
-	float2 IDAreaLocalUV = ViewLocalUV * 2 - 1.0f;
+#if SUBSTRATE_GBUFFER_FORMAT==1
+	const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UV);
+	const uint SubsurfaceProfileInt = SubstrateSubSurfaceHeaderGetProfileId(SSSHeader);
+	const bool bIsProfile = SubstrateSubSurfaceHeaderGetIsProfile(SSSHeader);
+	const float PixelRadiusScale = SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader);
+	// Per pixel diffusion is recombined too, without a profile.
+	const bool bUseDiffusion = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
+#else
+	const FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(UV);
+	const uint SubsurfaceProfileInt = ExtractSubsurfaceProfileInt(ScreenSpaceData.GBuffer);
+	const bool bIsProfile = UseSubsurfaceProfile(ScreenSpaceData.GBuffer.ShadingModelID);
+	const float PixelRadiusScale = ScreenSpaceData.GBuffer.CustomData.a;
+	const bool bUseDiffusion = bIsProfile;
+#endif
 
-	if (InUnitBox(IDAreaLocalUV))
+	float FullResLerp = 0.0f;
+	BRANCH if (bUseDiffusion && ProfileIDSubsurfaceMode == SUBSURFACE_RECOMBINE_MODE_FULLRES)
 	{
-		float2 UV = SubsurfaceInput0_ViewportMin * SubsurfaceInput0_ExtentInverse + IDAreaLocalUV * (SubsurfaceInput0_ViewportSize * SubsurfaceInput0_ExtentInverse);
+		FullResLerp = 1.0f;
+	}
+	else if (bUseDiffusion && ProfileIDSubsurfaceMode == SUBSURFACE_RECOMBINE_MODE_HALFRES)
+	{
+		const float ProfileRadiusScale = bIsProfile ? GetSubsurfaceProfileKernel(SSSS_N_KERNELWEIGHTOFFSET + SSSS_N_KERNELWEIGHTCOUNT - 1, SubsurfaceProfileInt).a : 1.0f;
+		FullResLerp = ComputeFullResLerp(ProfileRadiusScale, PixelRadiusScale, UV, ProfileIDScatterExtentInverse);
+	}
 
-	#if SUBSTRATE_GBUFFER_FORMAT==1
-		const FSubstrateSubsurfaceHeader SSSHeader = LoadSubstrateSSSHeader(UV);
-		const uint SubsurfaceProfileInt = SubstrateSubSurfaceHeaderGetProfileId(SSSHeader);
-		const bool bIsProfile = SubstrateSubSurfaceHeaderGetIsProfile(SSSHeader);
-		const float PixelRadiusScale = SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader);
-	#else
-		const FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(UV);
-		const uint SubsurfaceProfileInt = ExtractSubsurfaceProfileInt(ScreenSpaceData.GBuffer);
-		const bool bIsProfile = UseSubsurfaceProfile(ScreenSpaceData.GBuffer.ShadingModelID);
-		const float PixelRadiusScale = ScreenSpaceData.GBuffer.CustomData.a;
-	#endif
-		const float ProfileRadiusScale = GetSubsurfaceProfileKernel(SSSS_N_KERNELWEIGHTOFFSET + SSSS_N_KERNELWEIGHTCOUNT - 1, SubsurfaceProfileInt).a;
+	OutProfileID = PackSubsurfaceProfileID(SubsurfaceProfileInt, bIsProfile, FullResLerp);
+}
 
-		OutColor = float4(0.5f, 0.5f, 0.5f, 0);
+Texture2D<uint> PackedProfileIDTexture;
+int2 ProfileIDMin;
+int2 ProfileIDSize;
+// Maps output pixels to UV of the profile ID view rect: xy scale, zw bias.
+float4 OutputToProfileIDUV;
 
-		BRANCH if (bIsProfile)
+// Draws the profiles of a Subsurface.Profile texture over the output, without filtering.
+void VisualizeProfileIDPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const int2 PixelPos = int2(SvPosition.xy);
+	const int2 ProfileIDPos = ProfileIDMin + clamp(int2((SvPosition.xy * OutputToProfileIDUV.xy + OutputToProfileIDUV.zw) * float2(ProfileIDSize)), 0, ProfileIDSize - 1);
+	uint SubsurfaceProfileInt;
+	bool bIsProfile;
+	float FullResLerp;
+	UnpackSubsurfaceProfileID(PackedProfileIDTexture.Load(int3(ProfileIDPos, 0)), SubsurfaceProfileInt, bIsProfile, FullResLerp);
+
+	OutColor = float4(0.5f, 0.5f, 0.5f, 1.0f);
+
+	BRANCH if (bIsProfile)
+	{
+		if (SubsurfaceProfileInt == 0)
 		{
-			if (SubsurfaceProfileInt == 0)
-			{
-				// default (no Profile)
-				OutColor = float4(0.8f, 0.7f, 0.6f, 0);
-			}
-			if (SubsurfaceProfileInt == 1)
-			{
-				OutColor = float4(1, 0, 0, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 2)
-			{
-				OutColor = float4(0, 1, 0, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 3)
-			{
-				OutColor = float4(0, 0, 1, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 4)
-			{
-				OutColor = float4(1, 0, 1, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 5)
-			{
-				OutColor = float4(0, 1, 1, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 6)
-			{
-				OutColor = float4(1, 1, 0, 0) * 0.5f;
-			}
-			if (SubsurfaceProfileInt == 100)
-			{
-				OutColor = float4(0, 0.2f, 0, 0);
-			}
-			if (SubsurfaceProfileInt == 255)
-			{
-				OutColor = float4(1, 1, 1, 0);
-			}
-
-			int2 LeftTop = (PixelPos / 8) * 8;
-			PrintCharacter(PixelPos, OutColor.rgb, float3(1, 1, 1), LeftTop, MiniFontCharFromSubsurfaceProfile(SubsurfaceProfileInt));
-
-			OutColor.rgb *= ComputeFullResLerp(ProfileRadiusScale, PixelRadiusScale, UV, SubsurfaceInput0_ExtentInverse);
+			// default (no Profile)
+			OutColor.rgb = float3(0.8f, 0.7f, 0.6f);
 		}
+		if (SubsurfaceProfileInt == 1)
+		{
+			OutColor.rgb = float3(1, 0, 0) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 2)
+		{
+			OutColor.rgb = float3(0, 1, 0) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 3)
+		{
+			OutColor.rgb = float3(0, 0, 1) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 4)
+		{
+			OutColor.rgb = float3(1, 0, 1) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 5)
+		{
+			OutColor.rgb = float3(0, 1, 1) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 6)
+		{
+			OutColor.rgb = float3(1, 1, 0) * 0.5f;
+		}
+		if (SubsurfaceProfileInt == 100)
+		{
+			OutColor.rgb = float3(0, 0.2f, 0);
+		}
+		if (SubsurfaceProfileInt == 255)
+		{
+			OutColor.rgb = float3(1, 1, 1);
+		}
+
+		int2 LeftTop = (PixelPos / 8) * 8;
+		PrintCharacter(PixelPos, OutColor.rgb, float3(1, 1, 1), LeftTop, MiniFontCharFromSubsurfaceProfile(SubsurfaceProfileInt));
+
+		OutColor.rgb *= FullResLerp;
 	}
 }
 
@@ -768,7 +804,7 @@ void SetupIndirectCS(
 	uint3 IndirectG_ID : SV_GroupID,
 	uint  GI : SV_GroupIndex)
 {
-	// initalize the group shared variable
+	// initialize the group shared variable
 	if (GI == 0)
 	{
 		SubsurfaceTypeFlag = 0;
@@ -831,7 +867,7 @@ void SetupIndirectCS(
 		OutColor.a = SourceDepth + Noise * (SourceDepth / 1024.0f);
 
 		//@TODO: sparkling
-		//supress the edge color lighting information at edge.
+		//suppress the edge color lighting information at edge.
 		//with firefly elimination
 	}
 #endif // SUBSURFACE_HALF_RES

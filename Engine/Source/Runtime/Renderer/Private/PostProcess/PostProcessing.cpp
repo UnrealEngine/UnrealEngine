@@ -61,7 +61,6 @@
 #include "PostProcess/PostProcessDownsample.h"
 #include "PostProcess/PostProcessEyeAdaptation.h"
 #include "PostProcess/PostProcessFFTBloom.h"
-#include "PostProcess/PostProcessGBufferHints.h"
 #include "PostProcess/PostProcessHistogram.h"
 #include "PostProcess/PostProcessHMD.h"
 #include "PostProcess/PostProcessInputs.h"
@@ -86,13 +85,11 @@
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessVisualizeNanite.h"
 #include "PostProcess/PostProcessVisualizeShadowCasters.h"
-#include "PostProcess/PostProcessVisualizeVirtualTexture.h"
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
 #include "PostProcess/TemporalAA.h"
 #include "PostProcess/VisualizeColorGrading.h"
 #include "PostProcess/VisualizeMotionVectors.h"
-#include "PostProcess/VisualizeShadingModels.h"
 #include "RenderBroker.h"
 #include "RendererInterface.h"
 #include "RenderGraphBuilder.h"
@@ -136,8 +133,6 @@
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "Visualization/VisualizeTexture.h"
-#include "VT/VirtualTextureFeedbackResource.h"
-#include "VT/VirtualTextureVisualizationData.h"
 #include "SceneViewState.h"
 
 bool IsValidBloomSetupVariation(bool bUseBloom, bool bUseSun, bool bUseDof, bool bUseEyeAdaptation);
@@ -586,7 +581,6 @@ void AddPostProcessingPasses(
 
 	FVisualizeTemporalUpscalerInputs VisualizeTemporalUpscalerInputs;
 
-	const bool bViewDebugMaterialsEnabled = View.RequiresDebugMaterials();
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
 	const bool bVisualizeHDR = EngineShowFlags.VisualizeHDR && !EngineShowFlags.Wireframe;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
@@ -628,10 +622,6 @@ void AddPostProcessingPasses(
 		ChannelMask,
 		SceneColorEndpoints,
 		AuthoringOverlay,
-		VisualizeVirtualTexture,
-		VisualizeShadingModels,
-		VisualizeGBufferHints,
-		VisualizeSubsurface,
 		VisualizeLumenSceneOverview,
 		VisualizeMegaLightsOverview,
 		VisualizeLumenPTOverview,
@@ -687,10 +677,6 @@ void AddPostProcessingPasses(
 		TEXT("ChannelMask"),
 		TEXT("SceneColorEndpoints"),
 		TEXT("AuthoringOverlay"),
-		TEXT("VisualizeVirtualTexture"),
-		TEXT("VisualizeShadingModels"),
-		TEXT("VisualizeGBufferHints"),
-		TEXT("VisualizeSubsurface"),
 		TEXT("VisualizeLumenSceneOverview"),
 		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeLumenPTOverview"),
@@ -734,10 +720,6 @@ void AddPostProcessingPasses(
 	const FAuthoringOverlayLayers AuthoringOverlayLayers = GetAuthoringOverlayLayers(View, EShadingPath::Deferred);
 	PassSequence.SetEnabled(EPass::SceneColorEndpoints, HasSceneColorEndpointRequests(View));
 	PassSequence.SetEnabled(EPass::AuthoringOverlay, AuthoringOverlayLayers.IsAnyEnabled());
-	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
-	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
-	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
-	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS);
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
@@ -2117,58 +2099,6 @@ void AddPostProcessingPasses(
 		SceneColor = AddAuthoringOverlayPasses(GraphBuilder, SceneRenderer, View, ViewIndex, SceneUniformBuffer, PassInputs);
 	}
 #endif
-	
-	if (PassSequence.IsEnabled(EPass::VisualizeVirtualTexture))
-	{
-		if (FRDGBuffer* DebugBuffer = VirtualTexture::ResolveExtendedDebugBuffer(GraphBuilder))
-		{
-			FVisualizeVirtualTextureInputs PassInputs;
-			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeVirtualTexture, PassInputs.OverrideOutput);
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.DebugBuffer = DebugBuffer;
-			PassInputs.ModeName = GetVirtualTextureVisualizationData().GetActiveMode(View);
-			PassInputs.Colors = GEngine->ShaderComplexityColors;
-
-			SceneColor = AddVisualizeVirtualTexturePass(GraphBuilder, View, PassInputs);
-		}
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeShadingModels))
-	{
-		ensureMsgf(View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale, TEXT("TAAU should be disabled when visualizing shading models."));
-
-		FVisualizeShadingModelInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeShadingModels, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneTextures = Inputs.SceneTextures;
-
-		SceneColor = AddVisualizeShadingModelPass(GraphBuilder, View, PassInputs);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeGBufferHints))
-	{
-		ensureMsgf(View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale, TEXT("TAAU should be disabled when visualizing gbuffer hints."));
-
-		FVisualizeGBufferHintsInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeGBufferHints, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.OriginalSceneColor = OriginalSceneColor;
-		PassInputs.SceneTextures = Inputs.SceneTextures;
-
-		SceneColor = AddVisualizeGBufferHintsPass(GraphBuilder, View, PassInputs);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeSubsurface))
-	{
-		ensureMsgf(View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale, TEXT("TAAU should be disabled when visualizing subsurface."));
-
-		FVisualizeSubsurfaceInputs PassInputs;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSubsurface, PassInputs.OverrideOutput);
-		PassInputs.SceneColor = SceneColor;
-		PassInputs.SceneTextures = Inputs.SceneTextures;
-
-		SceneColor = AddVisualizeSubsurfacePass(GraphBuilder, View, PassInputs);
-	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLumenSceneOverview))
 	{

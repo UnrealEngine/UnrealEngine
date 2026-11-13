@@ -46,19 +46,17 @@ void RenderSubsurfaceDiffuseInitPass(
 
 class FSceneTextureParameters;
 
-struct FVisualizeSubsurfaceInputs
-{
-	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
-	FScreenPassRenderTarget OverrideOutput;
+/**
+ * Writes the subsurface profile of each pixel in the view rect of the GBuffer to an R32_UINT texture, packed as Subsurface.Profile describes.
+ * bRecombined: whether AddSubsurfacePass recombined the view's scattering, with the scene depth SceneTextures has now.
+ */
+FRDGTextureRef AddSubsurfaceProfileIDPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures, FIntPoint SceneTexturesExtent, bool bRecombined);
 
-	// [Required] The scene color to composite with the visualization.
-	FScreenPassTexture SceneColor;
-
-	// [Required] The scene textures used to visualize shading models.
-	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTextures = nullptr;
-};
-
-FScreenPassTexture AddVisualizeSubsurfacePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeSubsurfaceInputs& Inputs);
+/**
+ * Draws the profiles of a Subsurface.Profile texture over the whole Output, in sRGB encoded colors labeled with their IDs.
+ * ProfileIDUVRect is the part of the profile texture's view rect to draw, in UV of that rect.
+ */
+void AddVisualizeSubsurfaceProfileIDPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassTexture& ProfileID, const FBox2f& ProfileIDUVRect, FRDGTextureRef Output);
 
 void AddSubsurfacePass(
 	FRDGBuilder& GraphBuilder,
