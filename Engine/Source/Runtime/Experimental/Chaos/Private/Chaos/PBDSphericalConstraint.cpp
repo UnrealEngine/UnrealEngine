@@ -46,6 +46,38 @@ void FPBDSphericalConstraint::SetProperties(
 	SetScale(MeshScale);
 }
 
+#if CHAOS_DEBUG_DRAW
+void FPBDSphericalConstraint::DebugDrawMaxDistances(
+	const TConstArrayView<FSolverVec3>& InAnimationPositions,
+	const TConstArrayView<FSolverVec3>& InAnimationNormals,
+	const TConstArrayView<FSolverReal>& InInvMasses,
+	const Chaos::FDebugDrawHandle& Handle,
+	const FDeformableDebugDrawParams& Params) const
+{
+	Chaos::IDebugDrawInterface& Draw = Handle.GetInterface();
+	const FSolverReal LocalSpaceScale = (FSolverReal)Params.LocalSpaceScale;
+	for (int32 Index = 0; Index < InAnimationPositions.Num(); ++Index)
+	{
+		if (!DeformableDebugDrawFilter::ShouldDrawParticle(Params.Filter, Index))
+		{
+			continue;
+		}
+		const FVector Position = DeformableDebugDraw::GetWorldPosition(Params, InAnimationPositions[Index]);
+		if (!InInvMasses.IsEmpty() && InInvMasses[Index] == (FSolverReal)0.)
+		{
+			Draw.SetColor(DeformableDebugDraw::KinematicColor);
+			Draw.DrawPoint(Position);
+		}
+		else
+		{
+			const FSolverReal MaxDistance = GetMaxDistance(Index) * Scale * LocalSpaceScale;
+			Draw.SetColor(DeformableDebugDraw::DynamicColor);
+			Draw.DrawLine(Position, Position + FVector(InAnimationNormals[Index]) * MaxDistance);
+		}
+	}
+}
+#endif
+
 template<typename SolverParticlesOrRange>
 void FPBDSphericalConstraint::ApplyHelperISPC(SolverParticlesOrRange& Particles, const FSolverReal /*Dt*/) const
 {

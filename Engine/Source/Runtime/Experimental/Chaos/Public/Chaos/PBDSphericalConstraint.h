@@ -115,7 +115,23 @@ public:
 	void SetScale(FSolverReal InScale) { Scale = InScale; }
 	FSolverReal GetScale() const { return Scale; }
 
+	// Unscaled max distance of the given particle, in local indexation
+	FSolverReal GetMaxDistance(int32 Index) const
+	{
+		return SphereRadii.Num() == ParticleCount ? MaxDistanceBase + MaxDistanceRange * SphereRadii[Index] : MaxDistanceBase;
+	}
+
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(MaxDistance, float);
+
+#if CHAOS_DEBUG_DRAW
+	// Draw the scaled max distance of each dynamic particle along its animation normal, and kinematic particles as points
+	CHAOS_API void DebugDrawMaxDistances(
+		const TConstArrayView<FSolverVec3>& InAnimationPositions,
+		const TConstArrayView<FSolverVec3>& InAnimationNormals,
+		const TConstArrayView<FSolverReal>& InInvMasses,
+		const Chaos::FDebugDrawHandle& Handle,
+		const FDeformableDebugDrawParams& Params) const;
+#endif
 
 private:
 
