@@ -631,11 +631,16 @@ void UMaterialExpressionLayerStack::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
+	if (InputType == FunctionInput_Aggregate && !InputAggregate)
+	{
+		UE_MIR_ERROR(Em, TEXT("Function input '%s' is of type Aggregate but has no aggregate asset."), *InputName.ToString());
+	}
+
 	FValueRef OutputValue{};
 
 	// Only an aggregate input passes the variant through. A primitive one is read whole, as it may be extracted from an
 	// aggregate below.
-	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes ? Em.GetVariant() : 0;
+	const uint64 InputVariant = InputType == FunctionInput_MaterialAttributes || InputType == FunctionInput_Aggregate ? Em.GetVariant() : 0;
 
 	// When inside a function call, find our input index and fetch the caller-provided value.
 	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
@@ -674,6 +679,20 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		{
 			return;
 		}
+	}
+
+	// A user aggregate is never cast. The value must already be of the declared aggregate. With no value from the caller
+	// or the Preview pin, the input takes the aggregate's attribute defaults.
+	if (InputType == FunctionInput_Aggregate)
+	{
+		FValueRef Error;
+		const MIR::FAggregate* MIRInputAggregate = MaterialToMIR::DeclareMaterialAggregate(Em, InputAggregate, Error);
+		UE_MIR_CHECK(Em, Error);
+
+		OutputValue = OutputValue ? Em.CheckIsAggregate(OutputValue, MIRInputAggregate) : Em.Aggregate(MIRInputAggregate);
+		UE_MIR_CHECK(Em, OutputValue);
+		Em.Output(0, OutputValue);
+		return;
 	}
 
 	// If a Value is available (either from the call or the preview input) cast it to our type.
@@ -789,6 +808,15 @@ void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Em)
 	if (!Value)
 	{
 		return;
+	}
+
+	if (OutputAggregate)
+	{
+		MIR::FValueRef Error;
+		const MIR::FAggregate* MIROutputAggregate = MaterialToMIR::DeclareMaterialAggregate(Em, OutputAggregate, Error);
+		UE_MIR_CHECK(Em, Error);
+		Value = Em.CheckIsAggregate(Value, MIROutputAggregate);
+		UE_MIR_CHECK(Em, Value);
 	}
 
 	// Precision markup for a function's output is authored on the MaterialFunctionCall node in the parent material.

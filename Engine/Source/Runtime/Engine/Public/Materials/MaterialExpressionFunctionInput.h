@@ -11,6 +11,7 @@
 #include "MaterialExpressionFunctionInput.generated.h"
 
 class FMaterialCompiler;
+class UMaterialAggregate;
 struct FPropertyChangedEvent;
 
 /** Supported input types */
@@ -30,9 +31,10 @@ enum EFunctionInputType : int
 	FunctionInput_TextureExternal UMETA(DisplayName = "TextureExternal"),
 	FunctionInput_Bool UMETA(DisplayName = "Bool"),
 	FunctionInput_Substrate UMETA(DisplayName = "Substrate"),
+	FunctionInput_Aggregate UMETA(DisplayName = "Aggregate"),
 	FunctionInput_MAX UMETA(DisplayName = "NULL"),
 };
-#define EXPECTED_NUM_INPUT_TYPES 13
+#define EXPECTED_NUM_INPUT_TYPES 14
 
 /** Supported input types */
 UENUM()
@@ -70,6 +72,13 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpressionFunctionInput)
 	TEnumAsByte<enum EFunctionInputType> InputType;
+
+	/**
+	 * User aggregate carried by this input when InputType is Aggregate. Requires the new material translator.
+	 * The value is kept when InputType changes, so check InputType before reading it, or call GetInputAggregate().
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpressionFunctionInput, meta=(EditCondition="InputType == EFunctionInputType::FunctionInput_Aggregate", EditConditionHides))
+	TObjectPtr<UMaterialAggregate> InputAggregate;
 
 	/** Value used to preview this input when editing the material function. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MaterialExpressionFunctionInput, meta=(OverridingInputProperty = "Preview"))
@@ -134,6 +143,9 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 
 	/** Generate the Id for this input. */
 	ENGINE_API void ConditionallyGenerateId(bool bForce);
+
+	/** Returns the user aggregate this input carries, or null when InputType is not Aggregate or no aggregate is set. */
+	ENGINE_API UMaterialAggregate* GetInputAggregate() const;
 
 	ENGINE_API static FString GetInputTypeDisplayName(EFunctionInputType InputType);
 	ENGINE_API static EMaterialValueType GetMaterialTypeFromInputType(EFunctionInputType InputType);

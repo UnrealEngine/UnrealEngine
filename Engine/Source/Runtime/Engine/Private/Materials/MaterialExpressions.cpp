@@ -15126,7 +15126,12 @@ int32 UMaterialFunction::Compile(FMaterialCompiler* Compiler, const FFunctionExp
 
 	if (ValidateFunctionUsage(Compiler, Output))
 	{
-		if (Output.ExpressionOutput->A.GetTracedInput().Expression)
+		if (Output.ExpressionOutput->OutputAggregate)
+		{
+			// A call compiles the output's input directly, so the check in UMaterialExpressionFunctionOutput::Compile is not reached.
+			ReturnValue = Compiler->Errorf(TEXT("Function output '%s' declares aggregate '%s', which requires the new material translator."), *Output.ExpressionOutput->OutputName.ToString(), *Output.ExpressionOutput->OutputAggregate->GetName());
+		}
+		else if (Output.ExpressionOutput->A.GetTracedInput().Expression)
 		{
 			// Compile the given function output
 			ReturnValue = Output.ExpressionOutput->A.Compile(Compiler);
@@ -17037,7 +17042,8 @@ static const TCHAR* GetInputTypeName(uint8 InputType)
 		TEXT("MA"),
 		TEXT("TExt"),
 		TEXT("B"),
-		TEXT("Stra")
+		TEXT("Stra"),
+		TEXT("Agg")
 	};
 
 	check(InputType < FunctionInput_MAX);
@@ -17658,10 +17664,13 @@ void UMaterialExpressionFunctionInput::GetCaption(TArray<FString>& OutCaptions) 
 		TEXT("MaterialAttributes"),
 		TEXT("External"),
 		TEXT("Bool"),
-		TEXT("Substrate")
+		TEXT("Substrate"),
+		TEXT("Aggregate")
 	};
 	check(InputType < FunctionInput_MAX);
-	OutCaptions.Add(FString("Input ") + InputName.ToString() + TEXT(" (") + TypeNames[InputType] + TEXT(")"));
+	const UMaterialAggregate* Aggregate = GetInputAggregate();
+	const FString TypeName = Aggregate ? Aggregate->GetName() : FString(TypeNames[InputType]);
+	OutCaptions.Add(FString("Input ") + InputName.ToString() + TEXT(" (") + TypeName + TEXT(")"));
 }
 
 void UMaterialExpressionFunctionInput::GetExpressionToolTip(TArray<FString>& OutToolTip) 
@@ -17746,9 +17755,15 @@ int32 UMaterialExpressionFunctionInput::Compile(class FMaterialCompiler* Compile
 		MCT_MaterialAttributes,
 		MCT_TextureExternal,
 		MCT_Bool,
-		MCT_Substrate
+		MCT_Substrate,
+		MCT_Unknown
 	};
 	check(InputType < FunctionInput_MAX);
+
+	if (InputType == FunctionInput_Aggregate)
+	{
+		return Compiler->Errorf(TEXT("Function input '%s' is of type Aggregate, which requires the new material translator."), *InputName.ToString());
+	}
 
 	// If we are being compiled as part of a material which calls this function
 	FExpressionInput* LocalPreviewDuringCompile = PopEffectivePreviewDuringCompile();
@@ -17818,6 +17833,11 @@ int32 UMaterialExpressionFunctionInput::Compile(class FMaterialCompiler* Compile
 
 int32 UMaterialExpressionFunctionInput::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	if (InputType == FunctionInput_Aggregate)
+	{
+		return Compiler->Errorf(TEXT("Function input '%s' is of type Aggregate, which requires the new material translator."), *InputName.ToString());
+	}
+
 	if (InputType == FunctionInput_Substrate)
 	{
 		// Compile the SubstrateData output.
@@ -17838,6 +17858,11 @@ void UMaterialExpressionFunctionInput::ConditionallyGenerateId(bool bForce)
 	{
 		Id = CookDeterminism::NewGuid(GetPathName(), CookDeterminism::ESeed::FunctionInput);
 	}
+}
+
+UMaterialAggregate* UMaterialExpressionFunctionInput::GetInputAggregate() const
+{
+	return InputType == FunctionInput_Aggregate ? InputAggregate.Get() : nullptr;
 }
 
 FString UMaterialExpressionFunctionInput::GetInputTypeDisplayName(EFunctionInputType InputType)
@@ -17877,6 +17902,9 @@ EMaterialValueType UMaterialExpressionFunctionInput::GetMaterialTypeFromInputTyp
 		return MCT_MaterialAttributes;
 	case FunctionInput_Substrate:
 		return MCT_Substrate;
+	case FunctionInput_Aggregate:
+		// A user aggregate has no material value type. MCT_Unknown lets it connect like the pins of UMaterialExpressionAggregate.
+		return MCT_Unknown;
 	default:
 		return MCT_Unknown;
 	}
@@ -18160,7 +18188,12 @@ void UMaterialExpressionFunctionOutput::PostEditChangeProperty(FPropertyChangedE
 
 void UMaterialExpressionFunctionOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString("Output ") + OutputName.ToString());
+	FString Caption = FString("Output ") + OutputName.ToString();
+	if (OutputAggregate)
+	{
+		Caption += TEXT(" (") + OutputAggregate->GetName() + TEXT(")");
+	}
+	OutCaptions.Add(MoveTemp(Caption));
 }
 
 void UMaterialExpressionFunctionOutput::GetExpressionToolTip(TArray<FString>& OutToolTip) 
@@ -18176,6 +18209,12 @@ EMaterialValueType UMaterialExpressionFunctionOutput::GetInputValueType(int32 In
 
 EMaterialValueType UMaterialExpressionFunctionOutput::GetOutputValueType(int32 OutputIndex)
 {
+	if (OutputAggregate)
+	{
+		// A user aggregate has no material value type. Without this the unknown input type falls back to the float default.
+		return MCT_Unknown;
+	}
+
 	const EMaterialValueType RealInputValueType = GetRealInputValueType(A);
 
 	if (RealInputValueType != MCT_Unknown)
@@ -18192,11 +18231,20 @@ int32 UMaterialExpressionFunctionOutput::Compile(class FMaterialCompiler* Compil
 	{
 		return Compiler->Errorf(TEXT("Missing function output '%s'"), *OutputName.ToString());
 	}
+	if (OutputAggregate)
+	{
+		return Compiler->Errorf(TEXT("Function output '%s' declares aggregate '%s', which requires the new material translator."), *OutputName.ToString(), *OutputAggregate->GetName());
+	}
 	return A.Compile(Compiler);
 }
 
 int32 UMaterialExpressionFunctionOutput::CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	if (OutputAggregate)
+	{
+		return Compiler->Errorf(TEXT("Function output '%s' declares aggregate '%s', which requires the new material translator."), *OutputName.ToString(), *OutputAggregate->GetName());
+	}
+
 	FExpressionInput ATraced = A.GetTracedInput();
 	UMaterialExpression* AExpression = ATraced.Expression;
 

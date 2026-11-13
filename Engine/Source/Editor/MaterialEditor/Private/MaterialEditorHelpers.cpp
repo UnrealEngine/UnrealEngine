@@ -5,13 +5,17 @@
 #include "AssetToolsModule.h"
 #include "MaterialEditorUtilities.h"
 #include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialGraph/MaterialGraphSchema.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
+#include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
 #include "ScopedTransaction.h"
 
@@ -22,6 +26,71 @@ bool FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled()
 	static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
 
 	return CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() != 0;
+}
+
+// Returns the user aggregate a pin declares, null when it declares none. User aggregate pins are MCT_Unknown, so the pin type alone cannot tell.
+static UMaterialAggregate* GetPinUserAggregate(UEdGraphPin const* InMaterialPin)
+{
+	const UMaterialGraphNode* Node = Cast<UMaterialGraphNode>(InMaterialPin->GetOwningNode());
+	const UMaterialExpression* Expression = Node ? Node->MaterialExpression.Get() : nullptr;
+	if (!Expression)
+	{
+		return nullptr;
+	}
+
+	const bool bIsInput = InMaterialPin->Direction == EGPD_Input;
+	const int32 PinIndex = InMaterialPin->SourceIndex;
+
+	if (const UMaterialExpressionAggregate* AggregateExpression = Cast<UMaterialExpressionAggregate>(Expression))
+	{
+		const bool bIsUserDefined = AggregateExpression->Kind == EMaterialExpressionMakeAggregateKind::UserDefined;
+
+		// Pin zero is the aggregate on both sides, the other pins are its attributes, which can be aggregates themselves.
+		if (PinIndex == 0)
+		{
+			return bIsUserDefined ? AggregateExpression->UserAggregate.Get() : nullptr;
+		}
+
+		const UMaterialAggregate* OwnerAggregate = bIsUserDefined ? AggregateExpression->UserAggregate.Get() : MaterialAttributesAggregate::Get();
+		const int32 EntryIndex = PinIndex - 1;
+		if (!OwnerAggregate || !AggregateExpression->Entries.IsValidIndex(EntryIndex))
+		{
+			return nullptr;
+		}
+
+		const int32 AttributeIndex = AggregateExpression->Entries[EntryIndex].AttributeIndex;
+		if (!OwnerAggregate->Attributes.IsValidIndex(AttributeIndex))
+		{
+			return nullptr;
+		}
+
+		FMaterialAggregateAttribute const& Attribute = OwnerAggregate->Attributes[AttributeIndex];
+		return Attribute.Type == EMaterialAggregateAttributeType::Aggregate ? Attribute.Aggregate.Get() : nullptr;
+	}
+
+	if (const UMaterialExpressionFunctionInput* FunctionInput = Cast<UMaterialExpressionFunctionInput>(Expression))
+	{
+		return FunctionInput->GetInputAggregate();
+	}
+
+	if (const UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(Expression))
+	{
+		return FunctionOutput->OutputAggregate.Get();
+	}
+
+	if (const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+	{
+		if (bIsInput)
+		{
+			const UMaterialExpressionFunctionInput* CallInput = FunctionCall->FunctionInputs.IsValidIndex(PinIndex) ? FunctionCall->FunctionInputs[PinIndex].ExpressionInput.Get() : nullptr;
+			return CallInput ? CallInput->GetInputAggregate() : nullptr;
+		}
+
+		const UMaterialExpressionFunctionOutput* CallOutput = FunctionCall->FunctionOutputs.IsValidIndex(PinIndex) ? FunctionCall->FunctionOutputs[PinIndex].ExpressionOutput.Get() : nullptr;
+		return CallOutput ? CallOutput->OutputAggregate.Get() : nullptr;
+	}
+
+	return nullptr;
 }
 
 void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
@@ -232,7 +301,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 				EFunctionInputType PinFunctionType = {};
 
 				// This could maybe be shared with UMaterialExpressionFunctionInput, but there are tricky details involved with MCT_Float1 vs MCT_Float
-				static_assert(FunctionInput_MAX == 13, "Need to update");
+				static_assert(FunctionInput_MAX == 14, "Need to update");
 				switch (PinMaterialType)
 				{
 				case MCT_Float1:             PinFunctionType = FunctionInput_Scalar;             break;
@@ -254,6 +323,13 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 					PinFunctionType = FunctionInput_Scalar;
 				}
 
+				// A user aggregate pin is MCT_Unknown, so the switch above cannot see it.
+				UMaterialAggregate* PinUserAggregate = GetPinUserAggregate(PinLinkedToInput);
+				if (PinUserAggregate)
+				{
+					PinFunctionType = FunctionInput_Aggregate;
+				}
+
 				const FVector2D Location = FVector2D(-NodeBounds.GetExtent().X, (InputIndex - Inputs.Num() / 2) * 100);
 
 				UMaterialExpressionFunctionInput* FunctionInput = FMaterialEditorUtilities::CreateNewMaterialExpression<UMaterialExpressionFunctionInput>(
@@ -266,6 +342,7 @@ void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 				FunctionInput->Id = FGuid::NewGuid();
 				FunctionInput->SortPriority = 10 * InputIndex;
 				FunctionInput->InputType = PinFunctionType;
+				FunctionInput->InputAggregate = PinUserAggregate;
 
 				// For each of the pins inside of the collapsed nodes, make a link to the new function input
 
@@ -616,6 +693,24 @@ void FMaterialEditorHelpers::ExpandNode(FMaterialEditor& MaterialEditor, FMateri
 						false);
 					Constant->Constant = FLinearColor(FunctionInput->PreviewValue);
 					PinLinkedToInput = CastChecked<UMaterialGraphNode>(Constant->GraphNode)->GetOutputPin(0);
+					break;
+				}
+				case FunctionInput_Aggregate:
+				{
+					UMaterialAggregate* InputAggregate = FunctionInput->GetInputAggregate();
+					if (!InputAggregate)
+					{
+						break;
+					}
+
+					// An Aggregate node with no assignments gives the aggregate's attribute defaults, like the unconnected input did.
+					UMaterialExpressionAggregate* DefaultAggregate = FMaterialEditorUtilities::CreateNewMaterialExpression<UMaterialExpressionAggregate>(
+						Graph,
+						NewNodePosition,
+						false);
+					DefaultAggregate->Kind = EMaterialExpressionMakeAggregateKind::UserDefined;
+					DefaultAggregate->UserAggregate = InputAggregate;
+					PinLinkedToInput = CastChecked<UMaterialGraphNode>(DefaultAggregate->GraphNode)->GetOutputPin(0);
 					break;
 				}
 				default: break;

@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionFunctionOutput.generated.h"
 
+class UMaterialAggregate;
 struct FPropertyChangedEvent;
 
 UCLASS(hidecategories=object, MinimalAPI)
@@ -32,6 +33,10 @@ class UMaterialExpressionFunctionOutput : public UMaterialExpression
 	/** Stores the expression in the material function connected to this output. */
 	UPROPERTY()
 	FExpressionInput A;
+
+	/** Optional user aggregate this output declares. When set, the connected value must be of this aggregate. Requires the new material translator. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialExpressionFunctionOutput)
+	TObjectPtr<UMaterialAggregate> OutputAggregate;
 
 	/** Whether this output was previewed the last time this function was edited. */
 	UPROPERTY()
