@@ -18,5 +18,5 @@ public:
 	 * If OutReport is non-null, it is populated with per-emitter messages and local-space values (for tooling).
 	 * Options control conversion behaviour (e.g. emitting Lightweight/stateless emitters where eligible).
 	 */
-	static UNiagaraSystem* ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix = TEXT("_ConvertedV2"), FCascadeConvConversionReport* OutReport = nullptr, const FCascadeConvOptions& Options = FCascadeConvOptions());
+	static CASCADENIAGARACONVERTERV2_API UNiagaraSystem* ConvertSystem(UParticleSystem* CascadeSystem, const FString& AssetSuffix = TEXT("_ConvertedV2"), FCascadeConvConversionReport* OutReport = nullptr, const FCascadeConvOptions& Options = FCascadeConvOptions());
 };
