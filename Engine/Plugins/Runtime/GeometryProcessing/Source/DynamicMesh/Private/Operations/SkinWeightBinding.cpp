@@ -645,9 +645,13 @@ bool CreateSkinWeightsImpl_GeodesicVoxel_General(
 
 		// Mark all the cells that the bone intersects with distance of 0 and put them
 		// on the work queue.
+		// Clamp the seeding box to the grid so a skeleton far larger than the mesh does not
+		// walk a cell range that mostly falls outside it.
 		const FBox BoneBox = Skeleton.GetBoneFanBBox(BoneIndex);
-		const FVector3i BoneMin = Occupancy.GetCellIndexFromPoint(BoneBox.Min);
-		const FVector3i BoneMax = Occupancy.GetCellIndexFromPoint(BoneBox.Max);
+		const FVector3i BoneMinUnclamped = Occupancy.GetCellIndexFromPoint(BoneBox.Min);
+		const FVector3i BoneMaxUnclamped = Occupancy.GetCellIndexFromPoint(BoneBox.Max);
+		const FVector3i BoneMin(FMath::Max(BoneMinUnclamped.X, 0), FMath::Max(BoneMinUnclamped.Y, 0), FMath::Max(BoneMinUnclamped.Z, 0));
+		const FVector3i BoneMax(FMath::Min(BoneMaxUnclamped.X, Dimensions.X - 1), FMath::Min(BoneMaxUnclamped.Y, Dimensions.Y - 1), FMath::Min(BoneMaxUnclamped.Z, Dimensions.Z - 1));
 
 		for (int32 I = BoneMin.X; I <= BoneMax.X; I++)
 		{
@@ -897,6 +901,9 @@ bool CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
 namespace UE::Geometry::SkinBinding
 {
 
+// Keep the voxel grid memory bounded: grids scale with the cube of the resolution
+static constexpr int32 MaxVoxelResolution = 1024;
+
 bool CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBonePoseInfo> TransformHierarchy, FName ProfileName, const FBindSettings& BindSettings)
 {
 	using namespace UE::Geometry::SkinWeightBindingLocals;
@@ -910,7 +917,7 @@ bool CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBone
 	const float ClampedStiffness = FMath::Clamp(BindSettings.Stiffness, 0.0f, 1.0f);
 
 	UE::AnimationCore::FBoneWeightsSettings BoneSettings;
-	BoneSettings.SetMaxWeightCount(BindSettings.MaxInfluences);
+	BoneSettings.SetMaxWeightCount(FMath::Clamp(BindSettings.MaxInfluences, 1, UE::AnimationCore::MaxInlineBoneWeightCount));
 
 	bool bBindingSucceeded = true;
 	switch(BindSettings.BindType)
@@ -923,7 +930,7 @@ bool CreateSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<SkinBinding::FBone
 		break;
 			
 	case ESkinBindingType::GeodesicVoxel:
-		bBindingSucceeded = CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BindSettings.VoxelResolution, BoneSettings);
+		bBindingSucceeded = CreateSkinWeightsImpl_GeodesicVoxel(InMesh, TransformHierarchy, ProfileName, ClampedStiffness, FMath::Clamp(BindSettings.VoxelResolution, 1, MaxVoxelResolution), BoneSettings);
 		break;
 	}
 
@@ -949,7 +956,7 @@ bool CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePo
 	const float ClampedStiffness = FMath::Clamp(BindSettings.Stiffness, 0.0f, 1.0f);
 
 	UE::AnimationCore::FBoneWeightsSettings BoneSettings;
-	BoneSettings.SetMaxWeightCount(BindSettings.MaxInfluences);
+	BoneSettings.SetMaxWeightCount(FMath::Clamp(BindSettings.MaxInfluences, 1, UE::AnimationCore::MaxInlineBoneWeightCount));
 
 	bool bBindingSucceeded = true;
 	switch(BindSettings.BindType)
@@ -963,7 +970,8 @@ bool CreateConstrainedSkinWeights(FDynamicMesh3& InMesh, TConstArrayView<FBonePo
 		break;
 	case ESkinBindingType::GeodesicVoxel:
 		bBindingSucceeded = CreateSkinWeightsImpl_GeodesicVoxel_Constrained(
-			InMesh, TransformHierarchy, ProfileName, ClampedStiffness, BindSettings.VoxelResolution, BoneSettings, BoneGroups, VIDtoGroupIndex);
+			InMesh, TransformHierarchy, ProfileName, ClampedStiffness,
+			FMath::Clamp(BindSettings.VoxelResolution, 1, MaxVoxelResolution), BoneSettings, BoneGroups, VIDtoGroupIndex);
 		break;
 	}
 
