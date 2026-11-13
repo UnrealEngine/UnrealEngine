@@ -701,7 +701,7 @@ public:
 			// Avoid calling FMemory::Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
 			if (Data || NewMax)
 			{
-				static_assert(sizeof(SizeType) <= sizeof(SIZE_T) || PLATFORM_WASM32, "SIZE_T is expected to handle all possible sizes"); // 64-bit sizes on wasm32 are range-checked below
+				static_assert(sizeof(SizeType) <= sizeof(SIZE_T), "SIZE_T is expected to handle all possible sizes");
 
 				// Check for under/overflow
 				bool bInvalidResize = NewMax < 0 || NumBytesPerElement < 1 || NumBytesPerElement > (SIZE_T)MAX_int32;
@@ -723,7 +723,7 @@ public:
 			// Avoid calling Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
 			if (Data || NewMax)
 			{
-				static_assert(sizeof(SizeType) <= sizeof(SIZE_T) || PLATFORM_WASM32, "SIZE_T is expected to handle all possible sizes"); // 64-bit sizes on wasm32 are range-checked below
+				static_assert(sizeof(SizeType) <= sizeof(SIZE_T), "SIZE_T is expected to handle all possible sizes");
 
 				// Check for under/overflow
 				bool bInvalidResize = NewMax < 0 || NumBytesPerElement < 1 || NumBytesPerElement > (SIZE_T)MAX_int32;
