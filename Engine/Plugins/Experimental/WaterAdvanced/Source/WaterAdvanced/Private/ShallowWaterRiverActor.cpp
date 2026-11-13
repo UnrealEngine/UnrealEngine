@@ -487,6 +487,17 @@ void UShallowWaterRiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 void UShallowWaterRiverComponent::OnUnregister()
 {
 	DestroyHeightfieldPhysicsActor();
+
+#if WITH_EDITOR
+	// Re-registering in the editor (Render State edits, undo, the end of PIE) destroys the heightfield above, and only
+	// the editor's first-tick BuildCollision() creates one there. Re-arm it so the next tick rebuilds, as on map open.
+	// Game worlds build in BeginPlay and are untouched.
+	if (const UWorld* World = GetWorld(); World != nullptr && !World->IsGameWorld())
+	{
+		bCollisionBuiltThisSession = false;
+	}
+#endif
+
 	Super::OnUnregister();
 }
 
@@ -592,6 +603,24 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 #endif
 }
 
+// The sim domain covers the water body component and its collision components (a river's spline meshes). It does not
+// use AActor::GetActorBounds(), which takes every colliding component on the actor: MeshPartition terrain modifiers
+// are among them, and their bounds include a terrain falloff that reaches far past the water (about 100 m in Z), which
+// inflated the domain and moved baked water away from its bake.
+static FBox GetWaterBodySimBounds(const AWaterBody& WaterBody)
+{
+	FBox Bounds(ForceInit);
+	if (const UWaterBodyComponent* WaterBodyComponent = WaterBody.GetWaterBodyComponent())
+	{
+		if (WaterBodyComponent->IsRegistered())
+		{
+			Bounds += WaterBodyComponent->Bounds.GetBox();
+		}
+		Bounds += WaterBodyComponent->GetCollisionComponentBounds();
+	}
+	return Bounds;
+}
+
 bool UShallowWaterRiverComponent::ComputeSimTransform(FVector& OutOrigin, FVector2D& OutWorldSize, FIntPoint& OutRes) const
 {
 	if (ResolutionMaxAxis <= 0)
@@ -607,11 +636,13 @@ bool UShallowWaterRiverComponent::ComputeSimTransform(FVector& OutOrigin, FVecto
 	FBoxSphereBounds::Builder CombinedWorldBoundsBuilder;
 	auto AccumulateBody = [&CombinedWorldBoundsBuilder](const TSoftObjectPtr<AWaterBody>& CurrWaterBody)
 	{
-		if (CurrWaterBody.IsLoaded() && CurrWaterBody->GetWaterBodyComponent() != nullptr)
+		if (const AWaterBody* WaterBody = CurrWaterBody.Get())
 		{
-			FBoxSphereBounds WorldBounds;
-			CurrWaterBody->GetActorBounds(true, WorldBounds.Origin, WorldBounds.BoxExtent);
-			CombinedWorldBoundsBuilder += WorldBounds;
+			const FBox WaterBodyBounds = GetWaterBodySimBounds(*WaterBody);
+			if (WaterBodyBounds.IsValid)
+			{
+				CombinedWorldBoundsBuilder += WaterBodyBounds;
+			}
 		}
 	};
 
@@ -707,7 +738,8 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	AllWaterBodies.Empty();
 
-	// collect all the water bodies	
+	// collect all the water bodies
+	TArray<FString> UnloadedSourceNames;
 	if (SourceRiverWaterBodies.Num() != 0)
 	{
 		for (TSoftObjectPtr<AWaterBody > CurrWaterBody : SourceRiverWaterBodies)
@@ -716,9 +748,9 @@ void UShallowWaterRiverComponent::Rebuild()
 			{
 				AllWaterBodies.Add(CurrWaterBody);
 			}
-			else 
+			else
 			{
-				UE_LOGF(LogShallowWater, Verbose, "UShallowWaterRiverComponent::Rebuild() - skipping null water body actor found");
+				UnloadedSourceNames.Add(CurrWaterBody.ToSoftObjectPath().GetSubPathString());
 				continue;
 			}
 		}
@@ -768,15 +800,13 @@ void UShallowWaterRiverComponent::Rebuild()
 	FBoxSphereBounds::Builder CombinedWorldBoundsBuilder;
 	for (TSoftObjectPtr<AWaterBody > CurrWaterBody : AllWaterBodies)
 	{
-		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
-
-		if (CurrWaterBodyComponent != nullptr)
+		if (const AWaterBody* WaterBody = CurrWaterBody.Get())
 		{
-			// accumulate bounds
-			FBoxSphereBounds WorldBounds;
-			CurrWaterBody->GetActorBounds(true, WorldBounds.Origin, WorldBounds.BoxExtent);				
-
-			CombinedWorldBoundsBuilder += WorldBounds;
+			const FBox WaterBodyBounds = GetWaterBodySimBounds(*WaterBody);
+			if (WaterBodyBounds.IsValid)
+			{
+				CombinedWorldBoundsBuilder += WaterBodyBounds;
+			}
 		}
 	}
 	FBoxSphereBounds CombinedBounds(CombinedWorldBoundsBuilder);
@@ -803,8 +833,8 @@ void UShallowWaterRiverComponent::Rebuild()
 	// Snapshot the domain the current baked input paint lives in BEFORE ComputeSimTransform overwrites SystemPos/
 	// WorldGridSize. The paint textures are UV-space over the sim region; if the bounding box changed they would
 	// otherwise slide/rescale in world space, so we resample them into the new domain below. (SystemPos/
-	// WorldGridSize are written only here, via ComputeSimTransform, so their prior value is exactly the domain the
-	// paint was authored against.)
+	// WorldGridSize are written only here, from ComputeSimTransform or the bake, so their prior value is exactly the
+	// domain the paint was authored against.)
 	const FVector OldSystemPos = SystemPos;
 	const FVector2D OldWorldGridSize = WorldGridSize;
 
@@ -812,6 +842,26 @@ void UShallowWaterRiverComponent::Rebuild()
 	{
 		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - Simulation grid has (0,0) size.");
 		return;
+	}
+
+	// A baked state renders the bake, whose textures cover exactly the domain and grid it was baked over. The water
+	// bodies can change after a bake (spline edits, components added to the actor), and a domain recomputed from them
+	// would move and stretch the baked water, so baked states keep the bake's.
+	const bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
+	const UShallowWaterSimulationDataBase* BakedSimData = BakedSim != nullptr ? BakedSim->BakedSimulationData.Get() : nullptr;
+	if (bReadBakedSim && BakedSimData != nullptr && BakedSimData->HasValidData())
+	{
+		SystemPos = BakedSimData->Position;
+		WorldGridSize = BakedSimData->Size;
+		SimResolution = FIntPoint(BakedSimData->NumCells.X, BakedSimData->NumCells.Y);
+	}
+
+	// Logged here rather than in the loop above because the tick retries the earlier bails every frame while the world
+	// comes up; an unloaded source only matters once the sim is built without it.
+	if (!UnloadedSourceNames.IsEmpty())
+	{
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterRiverComponent::Rebuild() - %d source water bodies are not loaded and are left out of the simulation: %ls",
+			UnloadedSourceNames.Num(), *FString::Join(UnloadedSourceNames, TEXT(", ")));
 	}
 	
 	// Keep painted strokes fixed in world space across a bbox-changing rebuild (no-op when the domain is
@@ -850,8 +900,6 @@ void UShallowWaterRiverComponent::Rebuild()
 
 	RiverSimSystem->bUseAttachParentBound = false;
 	RiverSimSystem->SetWorldLocation(SystemPos);
-
-	bool bReadBakedSim = RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::WaterComponent;
 
 	if (!RiverSimSystem->IsRegistered())
 	{
@@ -1055,6 +1103,12 @@ void UShallowWaterRiverComponent::Rebuild()
 	TArray<float> FullSourceAngleArray;
 	for (TSoftObjectPtr<AWaterBody> CurrWaterBody : SourceRiverWaterBodies)
 	{
+		// Unloaded sources were reported above; querying them would only add a failure warning per source.
+		if (!CurrWaterBody.IsLoaded())
+		{
+			continue;
+		}
+
 		FVector CurrSourcePos;
 		float CurrSourceWidth;
 		float CurrSourceDepth;
