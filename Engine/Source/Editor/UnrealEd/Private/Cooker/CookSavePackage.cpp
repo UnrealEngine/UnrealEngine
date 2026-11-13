@@ -554,7 +554,7 @@ FSaveCookedPackageContext::FSaveCookedPackageContext(UCookOnTheFlyServer& InCOTF
 	EReachability InCommitType)
 	: COTFS(InCOTFS)
 	, PackageData(InPackageData)
-	, PlatformsForPackage(InPlatformsForPackage)
+	, PlatformsForPackage(InPlatformsForPackage.GetData(), InPlatformsForPackage.Num())
 	, StackData(InStackData)
 	, Package(PackageData.GetPackage())
 	, PackageName(Package ? Package->GetName() : FString())

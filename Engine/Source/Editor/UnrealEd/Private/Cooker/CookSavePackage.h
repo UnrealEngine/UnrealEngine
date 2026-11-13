@@ -80,7 +80,7 @@ private:
 	// General Package Data
 	UCookOnTheFlyServer& COTFS;
 	FPackageData& PackageData;
-	TArrayView<const ITargetPlatform*> PlatformsForPackage;
+	TArray<const ITargetPlatform*> PlatformsForPackage;
 	TMap<FPackageData*, EInstigator> PlatformAgnosticDependencies;
 	struct FPlatformDiscoveryData
 	{
