@@ -270,6 +270,7 @@
 			__pragma(warning(disable: 4834))  /* discarding return value of function with 'nodiscard' attribute. */ \
 			__pragma(warning(disable: 4946))  /* reinterpret_cast used between related classes: '<class1>' and '<class2>' */ \
 			__pragma(warning(disable: 4996))  /* '<obj>' was declared deprecated. */ \
+			__pragma(warning(disable: 5311))  /* Deprecated literal operator form 'operator "" _x'. */ \
 			__pragma(warning(disable: 6011))  /* Dereferencing NULL pointer '<ptr>'. */ \
 			__pragma(warning(disable: 6101))  /* Returning uninitialized memory '<expr>'.  A successful path through the function does not set the named _Out_ parameter. */ \
 			__pragma(warning(disable: 6287))  /* Redundant code:  the left and right sub-expressions are identical. */ \
