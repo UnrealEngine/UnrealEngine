@@ -43,45 +43,52 @@
 
 namespace UE::CompositeEditor::Private
 {
-	static TSharedPtr<ICompositePassListOwner> MakePassListOwner(UCompositeLayerBase* Layer)
+	/**
+	 * Gets the single-list owner of one of a layer's pass lists. Every layer has its Layer passes; only plates have Media passes.
+	 * Both owners keep one list each, addressed with group INDEX_NONE.
+	 */
+	static TSharedPtr<ICompositePassListOwner> MakePassListOwner(UCompositeLayerBase* Layer, ECompositeEditorPassGroup Group)
 	{
-		if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(Layer))
+		switch (Group)
 		{
-			return MakeShared<FCompositePlatePassListOwner>(Plate);
+		case ECompositeEditorPassGroup::Layer:
+			return MakeShared<FCompositeLayerPassListOwner>(Layer);
+		case ECompositeEditorPassGroup::Media:
+			if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(Layer))
+			{
+				return MakeShared<FCompositePlatePassListOwner>(Plate);
+			}
+			return nullptr;
+		default:
+			// Scripts can pass any byte; an unknown group has no list
+			return nullptr;
 		}
-		return MakeShared<FCompositeLayerPassListOwner>(Layer);
 	}
 
-	static int32 GetPassGroupIndex(const UCompositeLayerBase* Layer, ECompositeEditorPassGroup Group)
-	{
-		if (Layer->IsA<UCompositeLayerPlate>())
-		{
-			return static_cast<int32>(Group);
-		}
-		return Group == ECompositeEditorPassGroup::Layer ? INDEX_NONE : MAX_int32;
-	}
-
-	static bool FindPass(
-		ICompositePassListOwner& Owner,
-		const UCompositeLayerBase* Layer,
+	/** Finds the pass list holding a pass and its index there, returning that list's owner */
+	static TSharedPtr<ICompositePassListOwner> FindPass(
+		UCompositeLayerBase* Layer,
 		const UCompositePassBase* Pass,
-		int32& OutGroupIndex,
+		ECompositeEditorPassGroup& OutGroup,
 		int32& OutPassIndex)
 	{
-		const int32 FirstGroup = Layer->IsA<UCompositeLayerPlate>() ? 0 : INDEX_NONE;
-		const int32 LastGroup = Layer->IsA<UCompositeLayerPlate>() ? 1 : INDEX_NONE;
-		for (int32 GroupIndex = FirstGroup; GroupIndex <= LastGroup; ++GroupIndex)
+		for (ECompositeEditorPassGroup Group : { ECompositeEditorPassGroup::Layer, ECompositeEditorPassGroup::Media })
 		{
-			const TArray<TObjectPtr<UCompositePassBase>>& Passes = Owner.GetPassesForGroup(GroupIndex);
-			const int32 PassIndex = Passes.IndexOfByKey(Pass);
+			TSharedPtr<ICompositePassListOwner> Owner = MakePassListOwner(Layer, Group);
+			if (!Owner.IsValid())
+			{
+				continue;
+			}
+
+			const int32 PassIndex = Owner->GetPassesForGroup(INDEX_NONE).IndexOfByKey(Pass);
 			if (PassIndex != INDEX_NONE)
 			{
-				OutGroupIndex = GroupIndex;
+				OutGroup = Group;
 				OutPassIndex = PassIndex;
-				return true;
+				return Owner;
 			}
 		}
-		return false;
+		return nullptr;
 	}
 }
 
@@ -669,9 +676,9 @@ UCompositePassBase* UCompositeEditorLibrary::AddPass(
 		return nullptr;
 	}
 
-	TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(Layer);
-	const int32 GroupIndex = UE::CompositeEditor::Private::GetPassGroupIndex(Layer, Group);
-	if (!Owner.IsValid() || GroupIndex == MAX_int32)
+	TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(Layer, Group);
+	constexpr int32 GroupIndex = INDEX_NONE;
+	if (!Owner.IsValid())
 	{
 		return nullptr;
 	}
@@ -698,19 +705,16 @@ UCompositePassBase* UCompositeEditorLibrary::DuplicatePass(
 	}
 
 	UCompositeLayerBase* SourceLayer = SourcePass->GetTypedOuter<UCompositeLayerBase>();
-	TSharedPtr<ICompositePassListOwner> SourceOwner = IsValid(SourceLayer)
-		? UE::CompositeEditor::Private::MakePassListOwner(SourceLayer) : nullptr;
-	int32 SourceGroup = INDEX_NONE;
+	ECompositeEditorPassGroup SourceGroup = ECompositeEditorPassGroup::Layer;
 	int32 SourceIndex = INDEX_NONE;
-	if (!SourceOwner.IsValid() || !UE::CompositeEditor::Private::FindPass(
-		*SourceOwner, SourceLayer, SourcePass, SourceGroup, SourceIndex))
+	if (!IsValid(SourceLayer) || !UE::CompositeEditor::Private::FindPass(SourceLayer, SourcePass, SourceGroup, SourceIndex).IsValid())
 	{
 		return nullptr;
 	}
 
-	TSharedPtr<ICompositePassListOwner> DestinationOwner = UE::CompositeEditor::Private::MakePassListOwner(DestinationLayer);
-	const int32 GroupIndex = UE::CompositeEditor::Private::GetPassGroupIndex(DestinationLayer, Group);
-	if (!DestinationOwner.IsValid() || GroupIndex == MAX_int32)
+	TSharedPtr<ICompositePassListOwner> DestinationOwner = UE::CompositeEditor::Private::MakePassListOwner(DestinationLayer, Group);
+	constexpr int32 GroupIndex = INDEX_NONE;
+	if (!DestinationOwner.IsValid())
 	{
 		return nullptr;
 	}
@@ -738,24 +742,53 @@ bool UCompositeEditorLibrary::MovePass(
 		return false;
 	}
 
-	TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(Layer);
-	const int32 DestinationGroup = UE::CompositeEditor::Private::GetPassGroupIndex(Layer, NewGroup);
-	int32 SourceGroup = INDEX_NONE;
+	ECompositeEditorPassGroup SourceGroup = ECompositeEditorPassGroup::Layer;
 	int32 SourceIndex = INDEX_NONE;
-	if (!Owner.IsValid() || DestinationGroup == MAX_int32
-		|| !UE::CompositeEditor::Private::FindPass(*Owner, Layer, Pass, SourceGroup, SourceIndex))
+	TSharedPtr<ICompositePassListOwner> SourceOwner = UE::CompositeEditor::Private::FindPass(Layer, Pass, SourceGroup, SourceIndex);
+	TSharedPtr<ICompositePassListOwner> DestinationOwner = UE::CompositeEditor::Private::MakePassListOwner(Layer, NewGroup);
+	if (!SourceOwner.IsValid() || !DestinationOwner.IsValid())
 	{
 		return false;
 	}
 
-	TArray<TObjectPtr<UCompositePassBase>>& DestinationPasses = Owner->GetPassesForGroup(DestinationGroup);
-	const int32 ClampedIndex = FMath::Clamp(NewIndex, 0, DestinationPasses.Num() - (SourceGroup == DestinationGroup ? 1 : 0));
-	if (!Owner->CanAddPass(Pass->GetClass(), DestinationGroup, ClampedIndex))
+	const bool bSameList = SourceGroup == NewGroup;
+	TArray<TObjectPtr<UCompositePassBase>>& DestinationPasses = DestinationOwner->GetPassesForGroup(INDEX_NONE);
+	const int32 ClampedIndex = FMath::Clamp(NewIndex, 0, DestinationPasses.Num() - (bSameList ? 1 : 0));
+	// A reorder keeps the pass in its own list, so only a move into the other list checks what that list accepts
+	if (!bSameList && !DestinationOwner->CanAddPass(Pass->GetClass(), INDEX_NONE, ClampedIndex))
 	{
 		return false;
 	}
+
 	FScopedTransaction Transaction(LOCTEXT("MovePass", "Move Pass"));
-	Owner->MovePass(SourceGroup, SourceIndex, DestinationGroup, ClampedIndex);
+	if (bSameList)
+	{
+		SourceOwner->MovePass(INDEX_NONE, SourceIndex, INDEX_NONE, ClampedIndex);
+		return true;
+	}
+
+	// Moving between a plate's two lists: the pass keeps its outer, so it leaves one array and joins the other
+	auto GetListProperty = [Layer](ECompositeEditorPassGroup InGroup)
+	{
+		return Layer->GetClass()->FindPropertyByName(InGroup == ECompositeEditorPassGroup::Media
+			? GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, MediaPasses)
+			: GET_MEMBER_NAME_CHECKED(UCompositeLayerBase, LayerPasses));
+	};
+	FProperty* SourceProperty = GetListProperty(SourceGroup);
+	FProperty* DestinationProperty = GetListProperty(NewGroup);
+	TArray<TObjectPtr<UCompositePassBase>>& SourcePasses = SourceOwner->GetPassesForGroup(INDEX_NONE);
+
+	// Change both arrays before notifying either, so listeners never see the pass missing from both lists
+	Layer->Modify();
+	Layer->PreEditChange(SourceProperty);
+	Layer->PreEditChange(DestinationProperty);
+	SourcePasses.RemoveAt(SourceIndex);
+	DestinationPasses.Insert(Pass, ClampedIndex);
+
+	FPropertyChangedEvent SourceChangedEvent(SourceProperty, EPropertyChangeType::ArrayRemove);
+	Layer->PostEditChangeProperty(SourceChangedEvent);
+	FPropertyChangedEvent DestinationChangedEvent(DestinationProperty, EPropertyChangeType::ArrayAdd);
+	Layer->PostEditChangeProperty(DestinationChangedEvent);
 	return true;
 }
 
@@ -766,16 +799,16 @@ bool UCompositeEditorLibrary::RemovePass(UCompositeLayerBase* Layer, UCompositeP
 		return false;
 	}
 
-	TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(Layer);
-	int32 GroupIndex = INDEX_NONE;
+	ECompositeEditorPassGroup Group = ECompositeEditorPassGroup::Layer;
 	int32 PassIndex = INDEX_NONE;
-	if (!Owner.IsValid() || !UE::CompositeEditor::Private::FindPass(*Owner, Layer, Pass, GroupIndex, PassIndex))
+	TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::FindPass(Layer, Pass, Group, PassIndex);
+	if (!Owner.IsValid())
 	{
 		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemovePass", "Remove Pass"));
-	Owner->RemovePasses(GroupIndex, { PassIndex });
+	Owner->RemovePasses(INDEX_NONE, { PassIndex });
 	return true;
 }
 
@@ -806,10 +839,9 @@ FGuid UCompositeEditorLibrary::BindCompositeObjectToOpenSequencer(ULevelSequence
 		{
 			return FGuid();
 		}
-		TSharedPtr<ICompositePassListOwner> Owner = UE::CompositeEditor::Private::MakePassListOwner(ParentLayer);
-		int32 GroupIndex = INDEX_NONE;
+		ECompositeEditorPassGroup Group = ECompositeEditorPassGroup::Layer;
 		int32 PassIndex = INDEX_NONE;
-		if (!Owner.IsValid() || !UE::CompositeEditor::Private::FindPass(*Owner, ParentLayer, Pass, GroupIndex, PassIndex))
+		if (!UE::CompositeEditor::Private::FindPass(ParentLayer, Pass, Group, PassIndex).IsValid())
 		{
 			return FGuid();
 		}

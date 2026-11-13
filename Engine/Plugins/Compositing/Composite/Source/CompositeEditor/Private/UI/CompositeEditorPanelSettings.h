@@ -38,4 +38,8 @@ public:
 	/** Composite mesh visualization mode driving the MPC_Composite.MeshVisualization scalar. */
 	UPROPERTY(Config)
 	ECompositeMeshVisualizationMode MeshVisualizationMode = ECompositeMeshVisualizationMode::Disabled;
+
+	/** Whether passes added or dropped onto a plate layer row in the Composure panel go to its media passes rather than its layer passes */
+	UPROPERTY(Config)
+	bool bAddPlatePassesToMediaPasses = true;
 };

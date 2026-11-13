@@ -59,7 +59,9 @@ bool FCompositeLayerPassListOwner::CanAddPass(const UClass* InPassClass, int32 I
 	FProperty* Prop = GetPassListProperty();
 	TArray<const UClass*> Allowed, Disallowed;
 	PropertyEditorUtils::GetAllowedAndDisallowedClasses({ Pinned.Get() }, *Prop, Allowed, Disallowed, false);
-	return (Allowed.IsEmpty() || Allowed.Contains(InPassClass)) && !Disallowed.Contains(InPassClass);
+	// Class filters cover subclasses too, e.g. a Blueprint subclass of a disallowed pass
+	auto IsClassOrSubclass = [InPassClass](const UClass* InFilterClass) { return InPassClass->IsChildOf(InFilterClass); };
+	return (Allowed.IsEmpty() || Allowed.ContainsByPredicate(IsClassOrSubclass)) && !Disallowed.ContainsByPredicate(IsClassOrSubclass);
 }
 
 int32 FCompositeLayerPassListOwner::AddPass(const UClass* InPassClass, int32 InGroupIndex, int32 InPassIndex)

@@ -201,6 +201,8 @@ private:
 	
 	/** Generic command callbacks to handle copy, cut, paste, delete, and enable */
 	void CopySelectedItems();
+	/** Returns whether the selected passes were exported and verified on the clipboard. */
+	bool CopySelectedItemsToClipboard();
 	bool CanCopySelectedItems();
 	void CutSelectedItems();
 	bool CanCutSelectedItems();

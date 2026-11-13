@@ -197,9 +197,10 @@ class FKeyerColorStructCustomization : public FColorStructCustomization
 public:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
-		// Find the keyer pass being customized, and store a pointer to it
+		// A shared color edit has no single plate to preview.
+		Keyer.Reset();
 		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = CustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
-		if (SelectedObjects.Num() > 0)
+		if (SelectedObjects.Num() == 1)
 		{
 			Keyer = Cast<UCompositePassColorKeyer>(SelectedObjects[0]);
 		}
