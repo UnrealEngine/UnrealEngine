@@ -716,6 +716,19 @@ namespace Audio
 		//FRunnableThread* AudioRenderThread;
 		TUniquePtr<FRunnableThread> AudioRenderThread;
 
+		/** Bumped each time BeginGeneratingAudio() starts a new AudioRenderThread. A thread abandoned by
+		  * TryFinishStopGeneratingAudio() after a timeout keeps running RunInternal()'s loop on its own stack;
+		  * comparing against the generation it was created under lets it notice a newer render thread has
+		  * taken over and stop, instead of racing that thread on shared SourceManager/AudioStreamInfo state. */
+		std::atomic<uint32> AudioRenderThreadGeneration{ 0 };
+
+		/** The generation AudioRenderThread was created under, captured by BeginGeneratingAudio() before
+		  * FRunnableThread::Create() so the new thread's RunInternal() reads a value fixed at its own
+		  * creation rather than re-querying the live, possibly-already-advanced AudioRenderThreadGeneration.
+		  * Plain, not atomic: thread creation's happens-before guarantee makes this safe to write here and
+		  * read once on the new thread, since nothing else touches it between those two points. */
+		uint32 CreatedRenderThreadGeneration = 0;
+
 		/** The render thread sync event. */
 		FEvent* AudioRenderEvent;
 

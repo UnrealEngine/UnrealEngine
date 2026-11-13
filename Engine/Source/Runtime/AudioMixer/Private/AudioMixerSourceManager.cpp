@@ -2736,6 +2736,12 @@ namespace Audio
 				// Fill PreDistanceAttenuationBuffer with incoming source data
 				if (ensure(SourceInfo.MixerSourceBuffer.IsValid() && SourceInfo.NumInputChannels > 0))
 				{
+					// Snapshot the shared pointer once: ReleaseSource() can null SourceInfo.MixerSourceBuffer
+					// from a different render thread partway through this loop (see the render-thread
+					// generation guard in IAudioMixerPlatformInterface::RunInternal for when that can happen).
+					// TSharedPtr's refcount is atomic, so this copy keeps the buffer alive and valid for the
+					// rest of this call even if the shared field is cleared concurrently.
+					const TSharedPtr<FMixerSourceBuffer, ESPMode::ThreadSafe> MixerSourceBufferPinned = SourceInfo.MixerSourceBuffer;
 					int32 FramesToWrite = NumOutputFrames;
 
 					// Skip writing some frames in the first block if a delay is requested.
@@ -2760,22 +2766,22 @@ namespace Audio
 							{
 #if ENABLE_AUDIO_DEBUG
 								// Writing to this value is a read/write race condition on the CPUCoreUtilization value. Calling this
-								// out as an acceptable race condition given that it is utilized for debug purposes only. 
-								GameThreadInfo.CPUCoreUtilization[SourceId] = SourceInfo.MixerSourceBuffer->GetCPUCoreUtilization();
+								// out as an acceptable race condition given that it is utilized for debug purposes only.
+								GameThreadInfo.CPUCoreUtilization[SourceId] = MixerSourceBufferPinned->GetCPUCoreUtilization();
 #endif // if ENABLE_AUDIO_DEBUG
-								GameThreadInfo.RelativeRenderCost[SourceId] = SourceInfo.MixerSourceBuffer->GetRelativeRenderCost();
+								GameThreadInfo.RelativeRenderCost[SourceId] = MixerSourceBufferPinned->GetRelativeRenderCost();
 
-								SourceInfo.MixerSourceBuffer->OnBufferEnd();
+								MixerSourceBufferPinned->OnBufferEnd();
 							}
 
 							// If we're out of audio in our queue, we're done
-							if (SourceInfo.MixerSourceBuffer->IsEndOfAudio())
+							if (MixerSourceBufferPinned->IsEndOfAudio())
 							{
 								SourceInfo.bIsLastBuffer = true;
 								break;
 							}
 
-							SourceInfo.CurrentPCMBuffer = SourceInfo.MixerSourceBuffer->GetNextBuffer();
+							SourceInfo.CurrentPCMBuffer = MixerSourceBufferPinned->GetNextBuffer();
 							SourceInfo.CurrentFrameIndex = 0;
 							CurrentChunkFrames = SourceInfo.GetCurrentAudioChunkNumFrames();
 

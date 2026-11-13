@@ -139,6 +139,27 @@ FAutoConsoleVariableRef CVarOverrunTimeout(
 	TEXT("Amount of time to wait for the render thread to time out before swapping to the null device. \n"),
 	ECVF_Default);
 
+static int32 AudioRenderThreadGenerationGuardEnabledCVar = 1;
+FAutoConsoleVariableRef CVarAudioRenderThreadGenerationGuardEnabled(
+	TEXT("au.AudioRenderThreadGenerationGuard.Enabled"),
+	AudioRenderThreadGenerationGuardEnabledCVar,
+	TEXT("When 1 (default), a render thread abandoned by TryFinishStopGeneratingAudio() after a device-swap timeout detects that a newer render thread has since started (see BeginGeneratingAudio) and stops itself instead of continuing to run RunInternal() against shared SourceManager state alongside it. Set to 0 to restore pre-guard behavior. \n"),
+	ECVF_Default);
+
+#if WITH_DEV_AUTOMATION_TESTS
+// TEST-ONLY: compiled only into automation-test-enabled builds (never Test or Shipping, on any
+// platform). Lets Audio.WASAPI.RenderThreadGenerationGuard force a render thread past
+// au.OverrunTimeoutMSec deterministically, instead of waiting on a real hardware/task-pool stall, so
+// TryFinishStopGeneratingAudio() takes the abandon branch on demand. 0 disables (default); do not set
+// this outside that test.
+static int32 TestForceRenderThreadStallMSecCVar = 0;
+FAutoConsoleVariableRef CVarTestForceRenderThreadStallMSec(
+	TEXT("au.Test.ForceRenderThreadStallMSec"),
+	TestForceRenderThreadStallMSecCVar,
+	TEXT("TEST-ONLY, automation-test builds only (does not exist in Test/Shipping): sleeps the render thread for this many ms on every RunInternal() outer-loop iteration, simulating the stall that makes TryFinishStopGeneratingAudio() abandon the render thread. 0 disables (default). \n"),
+	ECVF_Default);
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 static int32 UnderrunTimeoutCVar = 5;
 FAutoConsoleVariableRef CVarUnderrunTimeout(
 	TEXT("au.UnderrunTimeoutMSec"),
@@ -660,6 +681,11 @@ namespace Audio
 		
 		checkf(!bIsGeneratingAudio, TEXT("BeginGeneratingAudio() is being run with StreamState = %i and bIsGeneratingAudio = %i"), AudioStreamInfo.StreamState.load(), !!bIsGeneratingAudio);
 
+		// Bumped first, before any other shared state changes below, so a stale thread that resumes
+		// mid-setup (vanishingly unlikely, but not impossible) can never observe this call's other
+		// mutations while still believing it holds the previous generation.
+		CreatedRenderThreadGeneration = ++AudioRenderThreadGeneration;
+
 		bIsGeneratingAudio = true;
 
 		// Setup the output buffers
@@ -863,6 +889,13 @@ namespace Audio
 	{
 		UE_LOGF(LogAudioMixer, Display, "Starting AudioMixerPlatformInterface::RunInternal(), InstanceID=%d", InstanceID);
 
+		// Read, not AudioRenderThreadGeneration.load(): BeginGeneratingAudio() captured this thread's
+		// generation before FRunnableThread::Create() started it, so it's fixed by the time this runs.
+		// Loading the live counter here instead would race a thread that gets descheduled right after
+		// creation: if another full swap-and-abandon cycle completes before this thread's first
+		// instruction runs, it would adopt the newer generation as its own and never detect staleness.
+		const uint32 MyRenderThreadGeneration = CreatedRenderThreadGeneration;
+
 		// Lets prime and submit the first buffer (which is going to be the buffer underrun buffer)
 		int32 NumSamplesPopped;
 		TArrayView<const uint8> AudioToSubmit = OutputBuffer.PopBufferData(NumSamplesPopped);
@@ -871,10 +904,15 @@ namespace Audio
 
 		OutputBuffer.MixNextBuffer();
 
-		while (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopping)
+		while (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopping
+			&& (!AudioRenderThreadGenerationGuardEnabledCVar || AudioRenderThreadGeneration.load() == MyRenderThreadGeneration))
 		{
-			// Render mixed buffers till our queued buffers are filled up
-			while (bIsDeviceInitialized && OutputBuffer.MixNextBuffer())
+			// Render mixed buffers till our queued buffers are filled up. Re-checks the generation each
+			// iteration so a stale (abandoned) thread stops calling into OnProcessAudioStream as soon as a
+			// newer render thread has started, rather than only noticing at the next outer-loop check.
+			while (bIsDeviceInitialized
+				&& (!AudioRenderThreadGenerationGuardEnabledCVar || AudioRenderThreadGeneration.load() == MyRenderThreadGeneration)
+				&& OutputBuffer.MixNextBuffer())
 			{
 			}
 
@@ -910,6 +948,30 @@ namespace Audio
 					UE_LOGF(LogAudioMixer, Display, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w while StreamState=%d; skipping recovery swap (orchestrator owns teardown/swap). InstanceID=%d", TimeWaited, (int32)StreamState, InstanceID);
 				}
 			}
+
+#if WITH_DEV_AUTOMATION_TESTS
+			if (TestForceRenderThreadStallMSecCVar > 0)
+			{
+				// Applied AFTER the wait above, unconditionally on why it returned. This thread spends most
+				// of its life idly blocked in that wait, and AudioRenderEvent->Wait() - unlike Sleep() -
+				// responds to AudioRenderEvent->Trigger() (e.g. from SignalStopGeneratingAudio()), so a stop
+				// signal arriving while this thread is waiting would otherwise wake it immediately and let it
+				// notice Stopping before this hook ever got a chance to run. Placing the forced, Trigger-immune
+				// delay here instead means every iteration pays it, regardless of what woke the wait,
+				// simulating a render thread stuck in a non-responsive call (the real-world failure mode)
+				// rather than one that wakes immediately on the stop signal.
+				FPlatformProcess::Sleep(static_cast<float>(TestForceRenderThreadStallMSecCVar) / 1000.0f);
+			}
+#endif // WITH_DEV_AUTOMATION_TESTS
+		}
+
+		if (AudioRenderThreadGenerationGuardEnabledCVar && AudioRenderThreadGeneration.load() != MyRenderThreadGeneration)
+		{
+			// A newer render thread already started (BeginGeneratingAudio) while this one was abandoned
+			// (TryFinishStopGeneratingAudio). AudioStreamInfo and the device callback belong to that thread
+			// now; running shutdown here would race it, so this stale thread exits quietly instead.
+			UE_LOGF(LogAudioMixer, Warning, "AudioMixerPlatformInterface::RunInternal() stale render thread detected a newer render thread has taken over; exiting without shutdown. InstanceID=%d", InstanceID);
+			return 0;
 		}
 
 		OpenStreamParams.AudioMixer->OnAudioStreamShutdown();
