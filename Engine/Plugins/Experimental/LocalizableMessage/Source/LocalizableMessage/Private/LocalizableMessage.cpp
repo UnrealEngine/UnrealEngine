@@ -48,17 +48,28 @@ namespace UE::LocalizableMessageTextInterop
 		// This might be a combined namespace+key pair
 		if (MessageKey[0] == TEXT('~'))
 		{
-			FString Namespace;
-			FString Key;
-			if (MessageKey.Split(TEXT(","), &Namespace, &Key))
+			// The separator is the first comma that TextIdToMessageKey did not escape
+			int32 SeparatorIndex = INDEX_NONE;
+			for (int32 Index = 1; Index < MessageKey.Len(); ++Index)
 			{
-				Namespace.RemoveAt(1, EAllowShrinking::No); // Remove the ~ marker denoting that this was a combined namespace+key pair
+				if (MessageKey[Index] == TEXT(',') && MessageKey[Index - 1] != TEXT('\\'))
+				{
+					SeparatorIndex = Index;
+					break;
+				}
+			}
+
+			if (SeparatorIndex != INDEX_NONE)
+			{
+				// Skip the ~ marker denoting that this was a combined namespace+key pair
+				FString Namespace = MessageKey.Mid(1, SeparatorIndex - 1);
+				FString Key = MessageKey.RightChop(SeparatorIndex + 1);
 				Namespace.ReplaceInline(TEXT("\\,"), TEXT(","));
 				Key.ReplaceInline(TEXT("\\,"), TEXT(","));
 				OutTextId = FTextId(Namespace, Key);
 				return true;
 			}
-			// Note: We don't return false if the Split failed, as it's possible (though unlikely) that this was a non-combined key that happened to start with a ~
+			// Note: We don't return false if no separator was found, as it's possible (though unlikely) that this was a non-combined key that happened to start with a ~
 		}
 
 		OutTextId = FTextId(FTextKey(), MessageKey);
