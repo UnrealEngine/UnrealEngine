@@ -220,6 +220,8 @@ void FMetaHumanPerformanceEditorToolkit::NotifyPostChange(const FPropertyChanged
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bBodyTracking);
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MinDistance);
 		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, MaxDistance);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableFootLocking);
+		bSkipUpdate |= PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bEnableTiltCorrection);
 
 		if (bSkipUpdate)
 		{
