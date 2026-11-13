@@ -61,6 +61,7 @@ public:
 	virtual const IUnrealManifestReader* ReadWorkingManifest() const override;
 	virtual bool HasUnsignedChanges() const override;
 	virtual TValueOrError<TSharedRef<ICapturedIngredient>, FCaptureAsIngredientUnrealAssetError> CaptureAsIngredient(ECaptureAsIngredientFlags InFlags) override;
+	virtual TUniquePtr<IDataProvenance> CopyProvenanceData() const override;
 	virtual TValueOrError<void, FSignAndEmbedUnrealAssetError> SignAndEmbedTo(IFileHandle& InSourceFile, IFileHandle& InDestinationFile, FStringView InFormat) override;
 	virtual TValueOrError<void, FSignToSidecarUnrealAssetError> SignToSidecar(IFileHandle& InContentFile, IFileHandle& OutSidecarFile, FStringView InFormat, const FUnrealAssetSignToSidecarOptions& InOptions) override;
 	virtual FUnrealAssetEditScopePtr TryBeginEdit(EProvenanceEditScopeFlags InFlags) override;

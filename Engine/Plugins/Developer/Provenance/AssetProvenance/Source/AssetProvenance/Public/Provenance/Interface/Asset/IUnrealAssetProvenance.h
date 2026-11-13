@@ -11,7 +11,9 @@
 #include "Provenance/Errors/CaptureAsIngredientUnrealAssetError.h"
 #include "Provenance/Errors/SignAndEmbedUnrealAssetError.h"
 #include "Provenance/Errors/SignToSidecarUnrealAssetError.h"
+#include "Provenance/Interface/IDataProvenance.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
@@ -76,6 +78,9 @@ public:
 	virtual TValueOrError<TSharedRef<ICapturedIngredient>, FCaptureAsIngredientUnrealAssetError> CaptureAsIngredient(
 		ECaptureAsIngredientFlags InFlags = ECaptureAsIngredientFlags::Default
 		) = 0;
+
+	/** Returns a copy of the asset's provenance data. Edits to the copy never reach the asset. Null during an edit scope or if the standard cannot load the copy. */
+	virtual TUniquePtr<IDataProvenance> CopyProvenanceData() const = 0;
 
 	/**
 	 * Signs the work-in-progress manifest and writes InSourceFile's content with it embedded to InDestinationFile.

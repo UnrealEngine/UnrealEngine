@@ -2,10 +2,13 @@
 
 #include "Provenance/Interface/Asset/UnrealAssetProvenance.h"
 
+#include "IAssetProvenanceModule.h"
 #include "LogAssetProvenance.h"
 #include "Misc/Attribute.h"
+#include "Provenance/Data/ProvenanceStandardRef.h"
 #include "Provenance/Interface/Asset/Token.h"
 #include "Provenance/Interface/Asset/UnrealAssetEditScope.h"
+#include "Provenance/Interface/IProvenanceStandard.h"
 #include "Provenance/Interface/Read/IProvenanceReader.h"
 #include "Provenance/Interface/Read/IUnrealManifestReader.h"
 #include "Provenance/Interface/Write/IManifestBuilder.h"
@@ -15,6 +18,8 @@
 #include "Provenance/Signing/SigningSetupWorkflow.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
 #include "Sensitivity/Data/UnrealAssetStorageArgs.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
@@ -244,6 +249,38 @@ TValueOrError<TSharedRef<ICapturedIngredient>, FCaptureAsIngredientUnrealAssetEr
 			);
 	}
 	return MakeValue(Captured.GetValue());
+}
+
+TUniquePtr<IDataProvenance> FUnrealAssetProvenance::CopyProvenanceData() const
+{
+	if (HasActiveEditScope())
+	{
+		return nullptr;
+	}
+
+	const TOptional<FProvenanceStandardRef> Standard = IAssetProvenanceModule::Get().GetStandardByName(StandardIdentifier);
+	if (!Standard.IsSet())
+	{
+		UE_LOGF(LogAssetProvenance, Warning, "The provenance of '%ls' was not copied: its standard %ls is no longer registered.",
+			*OwnerPath, *StandardIdentifier.ToString()
+			);
+		return nullptr;
+	}
+
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes);
+	Provenance->Save(Writer);
+
+	FMemoryReader Reader(Bytes);
+	TUniquePtr<IDataProvenance> Copy = Standard->Standard->LoadProvenanceData(Reader);
+	if (!Copy)
+	{
+		UE_LOGF(LogAssetProvenance, Warning, "The provenance of '%ls' was not copied: the %ls standard could not load the copy.",
+			*OwnerPath, *StandardIdentifier.ToString()
+			);
+	}
+
+	return Copy;
 }
 
 TValueOrError<void, FSignAndEmbedUnrealAssetError> FUnrealAssetProvenance::SignAndEmbedTo(
