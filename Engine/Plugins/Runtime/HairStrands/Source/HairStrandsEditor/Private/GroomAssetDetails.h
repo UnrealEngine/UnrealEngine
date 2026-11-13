@@ -88,6 +88,8 @@ private:
 	FReply OnSaveCards(int32 GroupIndex, FProperty* Property);
 	FReply OnGenerateCardDataUsingPlugin(int32 GroupIndex);
 	FReply OnSelectBinding(int32 BindingIndex, FProperty* Property);
+	bool CanToggleBindingPreview(int32 BindingIndex) const;
+	FText GetPreviewBindingToolTip(int32 BindingIndex) const;
 	void OnGroomLODTypeChanged();
 	void OnGroomTextureLayoutChanged();
 
