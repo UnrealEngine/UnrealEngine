@@ -2109,7 +2109,7 @@ TArray<FName> UEditorAppToolset::GetToolsToHide_Implementation(const TScriptInte
 {
 	if (Provider->IsRestricted() || Provider->GetGrantedRoles().Contains(TEXT("VKCreateUGC")))
 	{
-		// A restricted host, or any Valkyrie session, runs the game its own way (Fortnite's Valkyrie
+		// A restricted host, or any session granted the role checked above, runs the game its own way (that role's
 		// editor plays via PIC and disables PIE outright), so driving editor PIE underneath it does not
 		// produce a session the agent can reason about.
 		return {

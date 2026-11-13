@@ -7,7 +7,7 @@ TPS
     Download Link: https://github.com/golang/sync
     Version: v0.20.0
         -->
-<Location>//Fortnite/Main/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests</Location>
+<Location>/Engine/Plugins/Experimental/ModelContextProtocol/Extras/Tests</Location>
 <Function>Additional Go concurrency primitives</Function>
 <Eula>https://github.com/golang/sync/blob/v0.20.0/LICENSE</Eula>
   <RedistributeTo>

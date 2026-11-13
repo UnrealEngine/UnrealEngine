@@ -112,7 +112,7 @@ def phases(a):
         raise SystemExit('phases --all-runs needs a used set written by this version of merge (run count and max column)')
     boot, late = [], []
     for p, e in us.items():
-        # --all-runs: every merged run read it, and the latest of those first reads is before the cut (R4 T8)
+        # --all-runs: every merged run read it, and the latest of those first reads is before the cut
         t = e['max'] if a.all_runs else e['min']
         if t <= cut and (not a.all_runs or e['runs'] == n_runs):
             boot.append(p)

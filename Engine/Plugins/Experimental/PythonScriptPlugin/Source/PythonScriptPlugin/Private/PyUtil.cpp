@@ -1249,7 +1249,7 @@ bool InvokeFunctionCall(UObject* InObj, const UFunction* InFunc, void* InBasePar
 	}
 
 #if UE59_COMPAT
-	// UE59 (5.9-first, PY-9 / UE-401296): without an editor (an uncooked -game run), functions of editor-only modules
+	// UE59 (5.9-first, UE-401296): without an editor (an uncooked -game run), functions of editor-only modules
 	// dereference GEditor and crash; raise a Python error naming the function instead.
 	if (!GIsEditor && InFunc->GetOutermost()->HasAnyPackageFlags(PKG_EditorOnly))
 	{

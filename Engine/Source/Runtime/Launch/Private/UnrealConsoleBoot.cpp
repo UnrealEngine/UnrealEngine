@@ -138,7 +138,7 @@ int32 RunUnrealConsoleBoot(const TCHAR* InCmdLine)
 		{
 			FModuleManager::Get().AddBinariesDirectory(*ProjectBinaries, /*bIsGameDirectory*/ true);
 
-			// The OS has to find game DLLs by name when they import each other (FortniteGame and FortniteAI do): with
+			// The OS has to find game DLLs by name when they import each other (some game modules do): with
 			// a cycle, neither can be preloaded first by path. FEngineLoop does the same through SetGameBinariesDirectory.
 			FPlatformProcess::PushDllDirectory(*ProjectBinaries);
 		}

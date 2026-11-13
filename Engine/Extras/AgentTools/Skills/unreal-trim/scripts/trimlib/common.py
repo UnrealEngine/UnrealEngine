@@ -47,7 +47,7 @@ def brotli_len(data, quality=11, lgwin=24):
 
 
 def brotli_stream_len(chunks, quality=11, lgwin=24):
-    """Compressed size of a stream of byte chunks without holding it in memory (R4 T9), or None without the module."""
+    """Compressed size of a stream of byte chunks without holding it in memory, or None without the module."""
     if _brotli is None:
         return None
     c = _brotli.Compressor(quality=quality, lgwin=lgwin)

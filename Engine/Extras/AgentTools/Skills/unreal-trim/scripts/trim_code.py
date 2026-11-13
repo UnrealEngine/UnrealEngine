@@ -44,7 +44,7 @@ def rsp_tokens(path):
 
 
 def find_emxx():
-    """em++ (UBT's link driver; emcc would not link libc++): WASM_EMSDK_ROOT or EMSDK, then PATH (R4 T10)."""
+    """em++ (UBT's link driver; emcc would not link libc++): WASM_EMSDK_ROOT or EMSDK, then PATH."""
     import shutil
     for root in (os.environ.get('WASM_EMSDK_ROOT'), os.environ.get('EMSDK')):
         if root:
@@ -301,7 +301,7 @@ def exe_report(a):
     for i, (seg, off, obj) in enumerate(syms):
         nxt = syms[i + 1] if i + 1 < len(syms) and syms[i + 1][0] == seg else None
         size = (nxt[1] if nxt else seg_end.get(seg, off)) - off
-        lib, _, member = obj.partition(':')  # "Lib.lib:Member.obj" for archive members (R4 T11)
+        lib, _, member = obj.partition(':')  # "Lib.lib:Member.obj" for archive members
         mod = member or lib
         mod = re.sub(r'(?i)\.(obj|o)$', '', mod)
         mod = re.sub(r'(?i)\.cpp$', '', mod)

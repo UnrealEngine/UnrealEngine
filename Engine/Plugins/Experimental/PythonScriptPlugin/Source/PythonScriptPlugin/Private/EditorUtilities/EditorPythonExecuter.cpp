@@ -13,7 +13,7 @@
 #include "Misc/CommandLine.h"
 #include "TickableEditorObject.h"
 #if UE59_COMPAT
-#include "Containers/Ticker.h" // UE59 (PY-9): the -game executer ticks from the core ticker
+#include "Containers/Ticker.h" // UE59: the -game executer ticks from the core ticker
 #include "HAL/PlatformProperties.h"
 #include "Misc/CoreMisc.h"
 #endif
@@ -84,7 +84,7 @@ namespace InternalEditorPythonRunner
 			}
 
 			// if we are here the editor is ready.
-#if UE59_COMPAT // UE59 (5.9-first, PY-9 / UE-401295): an uncooked -game run has no GEditor; its world is ready once GWorld is
+#if UE59_COMPAT // UE59 (5.9-first, UE-401295): an uncooked -game run has no GEditor; its world is ready once GWorld is
 			if (!bIsRunning && GWorld && GEngine && (GEditor || !GIsEditor) && DeltaTime > 0 && GLog)
 #else
 			if (!bIsRunning && GWorld && GEngine && GEditor && DeltaTime > 0 && GLog)
@@ -103,7 +103,7 @@ namespace InternalEditorPythonRunner
 						if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand))
 						{
 #if UE59_COMPAT
-							bScriptFailed = true; // UE59 (PY-9 / UE-403147): the process exit code reports it
+							bScriptFailed = true; // UE59 (issue UE-403147): the process exit code reports it
 #endif
 							if (bErrorsAreFatal)
 							{
@@ -136,7 +136,7 @@ namespace InternalEditorPythonRunner
 			bExitRequested = true;
 			DestroyNotification();
 #if UE59_COMPAT
-			// UE59 (5.9-first, PY-9 / UE-403147): a graceful editor quit always exits 0, so a script that failed (uncaught
+			// UE59 (5.9-first, UE-403147): a graceful editor quit always exits 0, so a script that failed (uncaught
 			// exception, sys.exit with a non-zero code) ends the process with exit code 1 instead, the way
 			// "Automation RunTests ...; Quit" reports failed tests. A -game run (UE-401295) has no editor to close.
 			if (bScriptFailed)
@@ -177,7 +177,7 @@ namespace InternalEditorPythonRunner
 	};
 
 #if UE59_COMPAT
-	// UE59 (PY-9 / UE-401295): FTickableEditorObject only ticks inside the editor; an uncooked -game run ticks the executer
+	// UE59 (issue UE-401295): FTickableEditorObject only ticks inside the editor; an uncooked -game run ticks the executer
 	// from the core ticker instead.
 	FTSTicker::FDelegateHandle GameTickHandle;
 #endif
@@ -224,7 +224,7 @@ void FEditorPythonExecuter::OnStartupModule()
 	if (!ScriptAndArgs.IsEmpty())
 	{
 #if UE59_COMPAT
-		// UE59 (5.9-first, PY-9 / UE-401295): allowed in an uncooked -game run of the editor binaries too; editor-only
+		// UE59 (5.9-first, UE-401295): allowed in an uncooked -game run of the editor binaries too; editor-only
 		// libraries raise a Python error there (no GEditor).
 		const bool bGameRun = !GIsEditor && IsRunningGame() && !FPlatformProperties::RequiresCookedData();
 		if (!GIsEditor && !bGameRun)

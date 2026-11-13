@@ -807,7 +807,7 @@ void FMCPClientToolsetSpec::Define()
 
 		It(TEXT("matches 404 + plain-text session-not-found body"), [this]()
 		{
-			// Hodor's observed response: 404 with a plain-text body, so no JSON-RPC code is parsed.
+			// A gateway's observed response: 404 with a plain-text body, so no JSON-RPC code is parsed.
 			TestTrue(TEXT("404 + body flag"), FMCP::IsSessionExpired(404, 0, true));
 		});
 

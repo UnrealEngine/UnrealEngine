@@ -112,7 +112,7 @@
 #endif
 
 #if UE59_COMPAT
-// UE59 (PY-26, 5.9-new; no UE6 CL): where CPython writes compiled bytecode. Empty (the default, rule 8: 5.8's
+// UE59 (5.9-new; no UE6 CL): where CPython writes compiled bytecode. Empty (the default, 5.8's
 // behaviour) leaves sys.pycache_prefix unset: __pycache__ beside each .py, or PYTHONPYCACHEPREFIX if the user set it.
 // "auto" is <Project or Engine>/Intermediate/PythonCache, so no __pycache__ folders appear next to engine, plugin or
 // project sources (the large-game web port saw 32 rewritten Perforce-tracked .pyc files); a project opts in with
@@ -1532,7 +1532,7 @@ bool FPythonScriptPlugin::InitializePython()
 		ModulePyConfig.home = PyHomePath.GetData();
 		ModulePyConfig.install_signal_handlers = 0;
 		ModulePyConfig.safe_path = 0;
-#if UE59_COMPAT // PY-26: bytecode under Intermediate (Engine.Python.PycachePrefix)
+#if UE59_COMPAT // Bytecode cache location (Engine.Python.PycachePrefix)
 		static PyUtil::FPyApiBuffer PyCachePrefix;
 		if (const FString Prefix = UE59GetPycachePrefix(); !Prefix.IsEmpty())
 		{

@@ -1098,7 +1098,7 @@ int FUnrealConsole::Run()
 #if UC_WITH_TOOLSETCORE
 		if (!McpServer || !McpServer->IsRunning() || McpServer->GetPort() != (uint32)McpPort)
 #else
-		// UE59_COMPAT: 5.8's server has IsServerRunning() and no GetPort(); the port comparison waits for MCP-4
+		// UE59_COMPAT: 5.8's server has IsServerRunning() and no GetPort(); the port comparison waits for UE6's MCP server
 		if (!McpServer || !McpServer->IsServerRunning())
 #endif
 		{

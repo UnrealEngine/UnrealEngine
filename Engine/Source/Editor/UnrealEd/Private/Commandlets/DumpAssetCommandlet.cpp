@@ -59,7 +59,7 @@ namespace UE::DumpAsset
 		// In a monolithic build every /Script/ module is statically linked and its UClasses are
 		// already registered by the time any commandlet runs, so there is nothing to pre-load for
 		// class resolution. Calling LoadModule here would only run the module's StartupModule — and a
-		// project's primary game module (e.g. FFortniteGameModule) performs game-runtime init that is
+		// project's primary game module performs game-runtime init that is
 		// not valid in a headless host and access-violates. Imported classes still resolve at
 		// LoadPackage without it. Pre-loading only matters for modular hosts, where loading a module's
 		// DLL is what registers its classes.

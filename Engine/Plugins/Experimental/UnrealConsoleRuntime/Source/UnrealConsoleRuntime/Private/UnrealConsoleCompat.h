@@ -8,7 +8,7 @@
 #pragma once
 
 // UE6's ToolsetCore (IToolsetProvider) and ToolsetRegistryEditor modules: set by UnrealConsoleRuntime.Build.cs from the
-// tree (MCP-1 and MCP-3 bring them at the UE6 pin). 0 = 5.8's single ToolsetRegistry module and 5.8's MCP server API
+// tree (the AI stack brings them at the UE6 pin). 0 = 5.8's single ToolsetRegistry module and 5.8's MCP server API
 // (FModelContextProtocolServer::IsServerRunning(), no GetPort()).
 #ifndef UC_WITH_TOOLSETCORE
 	#define UC_WITH_TOOLSETCORE 0
