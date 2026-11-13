@@ -148,6 +148,8 @@ public:
 	virtual bool AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const TMap<FString, FString>& SourceAndDestPackages, const bool bForceAutosave, const bool bCopyOverAllDestinationOverlaps, FDuplicatedObjects* OutDuplicatedObjects, EMessageSeverity::Type NotificationSeverityFilter) const override;
 	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() override;
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesBegin& GetOnAdvancedCopyPackagesBegin() override;
+	virtual UE::AssetTools::FOnAdvancedCopyPackagesComplete& GetOnAdvancedCopyPackagesComplete() override;
 	virtual void GenerateAdvancedCopyDestinations(FAdvancedCopyParams& InParams, const TArray<FName>& InPackageNamesToCopy, const class UAdvancedCopyCustomization* CopyCustomization, TMap<FString, FString>& OutPackagesAndDestinations) const override;
 	virtual bool FlattenAdvancedCopyDestinations(const TArray<TMap<FString, FString>>& PackagesAndDestinations, TMap<FString, FString>& FlattenedPackagesAndDestinations) const override;
 	virtual bool ValidateFlattenedAdvancedCopyDestinations(const TMap<FString, FString>& FlattenedPackagesAndDestinations) const override;
@@ -378,6 +380,12 @@ private:
 
 	/** Fires inside AdvancedCopyPackages between reference consolidation and save. */
 	UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects OnAdvancedCopyPackagesPreSaveObjectsDelegate;
+
+	/** Fires at the start of every Advanced Copy, before anything is duplicated. */
+	UE::AssetTools::FOnAdvancedCopyPackagesBegin OnAdvancedCopyPackagesBeginDelegate;
+
+	/** Fires at the end of every Advanced Copy, after save. */
+	UE::AssetTools::FOnAdvancedCopyPackagesComplete OnAdvancedCopyPackagesCompleteDelegate;
 
 	TMap<FName, UE::AssetTools::FCanMigrateAsset> CanMigrateAssetDelegates;
 	

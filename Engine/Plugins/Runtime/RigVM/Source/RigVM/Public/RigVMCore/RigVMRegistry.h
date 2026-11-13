@@ -628,6 +628,16 @@ protected:
 			}
 			else if (DesiredLockType == LockType_Write)
 			{
+				// Same re-entrancy guard the read path applies: a second write lock on the owning thread is
+				// undefined behaviour and usually a deadlock. Advanced Copy workflows that process many assets
+				// can double-write-lock: resolving a user-defined type loads its asset while the registry is
+				// still locked from an earlier asset, and that load calls back into the registry.
+				if (Registry->WriteLockOwnerThread == FPlatformTLS::GetCurrentThreadId())
+				{
+					bLockEnabled = false;
+					return;
+				}
+
 				Registry->Lock.WriteLock();
 				UE_AUTORTFM_OPEN
 				{

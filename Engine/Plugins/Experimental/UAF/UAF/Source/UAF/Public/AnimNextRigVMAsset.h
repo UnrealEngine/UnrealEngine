@@ -100,6 +100,10 @@ protected:
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
+#if WITH_EDITORONLY_DATA
+	virtual UObject* GetEditorOnlyData() override { return EditorData; }
+	virtual const UObject* GetEditorOnlyData() const override { return EditorData; }
+#endif
 
 public:
 	// Get the defaults bag for Internal- and Local-scope variables.

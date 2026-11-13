@@ -5,9 +5,14 @@
 =============================================================================*/
 
 #include "RigVMEditorModule.h"
+#include "RigVMAdvancedCopyCustomization.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMEditorAssetActions.h"
 #include "AssetToolsModule.h"
+#include "AssetToolsSettings.h"
+#include "RigVMHost.h"
+#include "RigVMRuntimeAsset.h"
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -190,6 +195,40 @@ void FRigVMEditorModule::StartupModule()
 		TSharedRef<IAssetTypeActions> EditorAssetActions = MakeShareable(new FRigVMEditorAssetActions());
 		RegisteredAssetTypeActions.Add(EditorAssetActions);
 		AssetTools.RegisterAssetTypeActions(EditorAssetActions);
+
+		// Add adv copy customization to fixup functions, user defined types, and other RigVM type strings / GUIDs
+		if (UAssetToolsSettings* AssetToolsSettings = GetMutableDefault<UAssetToolsSettings>())
+		{
+			const FSoftClassPath CustomizationClass(URigVMAdvancedCopyCustomization::StaticClass());
+
+			auto AddIfMissing = [AssetToolsSettings, &CustomizationClass](UClass* ClassToCopy)
+			{
+				const FSoftClassPath ClassToCopyPath(ClassToCopy);
+				const bool bAlreadyRegistered = AssetToolsSettings->AdvancedCopyCustomizations.ContainsByPredicate(
+					[&ClassToCopyPath](const FAdvancedCopyMap& Entry)
+					{
+						return Entry.ClassToCopy == ClassToCopyPath;
+					});
+
+				if (!bAlreadyRegistered)
+				{
+					FAdvancedCopyMap Entry;
+					Entry.ClassToCopy = ClassToCopyPath;
+					Entry.AdvancedCopyCustomization = CustomizationClass;
+					AssetToolsSettings->AdvancedCopyCustomizations.Add(Entry);
+				}
+			};
+
+			AddIfMissing(URigVMRuntimeAsset::StaticClass());
+			AddIfMissing(URigVMHost::StaticClass());
+			AddIfMissing(URigVMBlueprint::StaticClass());
+		}
+
+		// Bracket every Advanced Copy: Begin opens the batch for the duplicate maps, Complete runs the post-copy remap
+		AssetTools.GetOnAdvancedCopyPackagesBegin().AddUObject(
+			GetMutableDefault<URigVMAdvancedCopyCustomization>(), &URigVMAdvancedCopyCustomization::HandleAdvancedCopyBegin);
+		AssetTools.GetOnAdvancedCopyPackagesComplete().AddUObject(
+			GetMutableDefault<URigVMAdvancedCopyCustomization>(), &URigVMAdvancedCopyCustomization::HandleAdvancedCopyComplete);
 	}
 
 	StartupModuleCommon();
@@ -256,6 +295,9 @@ void FRigVMEditorModule::ShutdownModule()
 				AssetTools.UnregisterAssetTypeActions(Action);
 			}
 			RegisteredAssetTypeActions.Empty();
+
+			AssetTools.GetOnAdvancedCopyPackagesBegin().RemoveAll(GetMutableDefault<URigVMAdvancedCopyCustomization>());
+			AssetTools.GetOnAdvancedCopyPackagesComplete().RemoveAll(GetMutableDefault<URigVMAdvancedCopyCustomization>());
 		}
 	}
 

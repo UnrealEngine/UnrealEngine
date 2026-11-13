@@ -27,6 +27,8 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"UnrealEd",
+						"AssetTools",
+						"SourceControl",
 						"UAFUncookedOnly",
 						"UAFEditor",
 						"PythonScriptPlugin",

@@ -85,6 +85,10 @@ public:
 
 	void ToggleGeneratingDependencies(ECheckBoxState NewState);
 
+	ECheckBoxState IsCopyingSelectionUnfiltered() const;
+
+	void ToggleCopyingSelectionUnfiltered(ECheckBoxState NewState);
+
 	/** Opens the dialog in a new window */
 	static void OpenPackageReportDialog(const FAdvancedCopyParams& InParams, const FString& Destination, const TArray<TMap<FString, FString>>& DestinationMap, const TArray<TMap<FName, FName>>& DependencyMap, const FOnReportConfirmed& InOnReportConfirmed);
 
