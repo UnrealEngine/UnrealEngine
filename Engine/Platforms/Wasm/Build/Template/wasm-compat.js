@@ -1113,4 +1113,5 @@ if (query.get('compat') === '1') {
 }
 
 // Harness runs (?harness=1: run_page.py): the report once in the console, so every run records its browser and adapter
-if (query.get('harness') === '1') window.ueCompat.report().then(r => console.log('WEB_COMPAT ' + JSON.stringify(r)));
+// (after the start gate, wasm-gate.js, which a harness run passes unless its link names ?startgate=)
+if (query.get('harness') === '1') Promise.resolve(window.ueStartGate).then(() => window.ueCompat.report()).then(r => console.log('WEB_COMPAT ' + JSON.stringify(r)));
