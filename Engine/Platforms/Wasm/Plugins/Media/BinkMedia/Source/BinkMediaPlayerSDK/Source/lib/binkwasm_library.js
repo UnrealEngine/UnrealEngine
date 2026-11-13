@@ -8,6 +8,10 @@
 //
 // The same file serves libBink*Wasm64.a (-sMEMORY64): the __sig of each function tells Emscripten which
 // parameters are pointers, so they arrive here as Numbers in both builds.
+//
+// Programs linked with -pthread (and -sPROXY_TO_PTHREAD, where all of Bink runs on a worker) work too: the
+// audio functions are proxied to the main thread, the only place a browser allows Web Audio, and the
+// ScriptProcessorNode there reads Bink's ring out of the shared memory.
 
 mergeInto(LibraryManager.library, {
 
@@ -83,23 +87,68 @@ mergeInto(LibraryManager.library, {
 
   // ---- Web Audio
 
+  // Browsers only let a page start audio once the user has tapped, clicked or pressed a key on it (the autoplay policy).
+  //   The page's gestures are watched from the moment the module is set up, so that a gesture at any time - before or
+  //   after the movie opens - starts the sound: a context opened after one is resumed at once, one opened before it is
+  //   resumed inside the gesture handler itself.  iOS Safari does not count pointerdown as such a gesture (a resume()
+  //   there stays pending and the context stays suspended), so the events are touchend, click and keydown, and the
+  //   listeners stay until the context actually runs.  BinkWebAudioControl(1) from the app's own handler still works
+  //   the same way for apps that want to pick the moment.
+  $BinkWebAudio__postset: 'BinkWebAudio.watchGesture();',
   $BinkWebAudio: {
     context: null,
     node: null,
-    wantOn: true,       // Bink's last bink_wasm_audio_control request
-    resume: null,       // the first-input listener while one is registered
-    unlisten: function () {
-      if (BinkWebAudio.resume && typeof document !== 'undefined') {
-        var resume = BinkWebAudio.resume;
-        ['pointerdown', 'keydown', 'touchend'].forEach(function (type) { document.removeEventListener(type, resume, true); });
+    gestured: false,
+    wantOn: true,       // Bink's last bink_wasm_audio_control request: a gesture never undoes an off request
+    events: ['touchend', 'click', 'keydown'],
+    handler: null,
+
+    watchGesture: function () {
+      if (typeof document === 'undefined') {
+        return;
       }
-      BinkWebAudio.resume = null;
+      BinkWebAudio.handler = function () {
+        BinkWebAudio.gestured = true;
+        var context = BinkWebAudio.context;
+        if (context && context.state === 'running') {
+          BinkWebAudio.unwatchGesture();
+          return;
+        }
+        BinkWebAudio.resumeIfAllowed();
+      };
+      for (var i = 0; i < BinkWebAudio.events.length; ++i) {
+        document.addEventListener(BinkWebAudio.events[i], BinkWebAudio.handler, true);
+      }
+    },
+
+    unwatchGesture: function () {
+      if (BinkWebAudio.handler && typeof document !== 'undefined') {
+        for (var i = 0; i < BinkWebAudio.events.length; ++i) {
+          document.removeEventListener(BinkWebAudio.events[i], BinkWebAudio.handler, true);
+        }
+      }
+      BinkWebAudio.handler = null;
+    },
+
+    resumeIfAllowed: function () {
+      var context = BinkWebAudio.context;
+      if (BinkWebAudio.gestured && BinkWebAudio.wantOn && context && context.state === 'suspended') {
+        context.resume();
+      }
+    },
+
+    // the ring is read on the main thread; in a -pthread build the memory may have grown since this thread last
+    //   looked, in which case the cached HEAPF32 view is stale
+    heapF32: function () {
+      if (typeof wasmMemory !== 'undefined' && HEAPF32.buffer !== wasmMemory.buffer) {
+        return new Float32Array(wasmMemory.buffer);
+      }
+      return HEAPF32;
     },
   },
 
-  // Web Audio exists on the page's main thread only, and Bink opens its sound from a worker thread (the engine itself runs
-  // on one): the audio calls run on the main thread
-  // the audio callback pulls samples through three of the library's own exports: listed here so the link keeps and exports them
+  // the three Bink exports the audio callback calls are dependencies, so that emcc keeps them without the
+  //   program having to list them in EXPORTED_FUNCTIONS
   bink_wasm_audio_open__deps: ['$BinkWebAudio', 'bink_wasm_audio_frames_avail', 'bink_wasm_audio_buffer_ptr', 'bink_wasm_audio_dropped_out'],
   bink_wasm_audio_open__proxy: 'sync',
   bink_wasm_audio_open__sig: 'iiii',
@@ -136,6 +185,7 @@ mergeInto(LibraryManager.library, {
         channelData[ch] = output.getChannelData(ch);
       }
 
+      var heap = BinkWebAudio.heapF32();
       var start = 0;
       var left = output.length;
       var avail = _bink_wasm_audio_frames_avail(0);
@@ -157,7 +207,7 @@ mergeInto(LibraryManager.library, {
             channelData[k].fill(0, start, start + avail);   // more speakers than Bink channels
           } else {
             var idx = ptr / 4;
-            channelData[k].set(HEAPF32.subarray(idx, idx + avail), start);
+            channelData[k].set(heap.subarray(idx, idx + avail), start);
           }
         }
         left -= avail;
@@ -167,22 +217,10 @@ mergeInto(LibraryManager.library, {
     };
 
     node.connect(context.destination);
-    BinkWebAudio.unlisten();
     BinkWebAudio.context = context;
     BinkWebAudio.node = node;
     BinkWebAudio.wantOn = true;
-    // A browser starts audio only after the viewer interacts with the page: resume at the first input if it began suspended,
-    // unless Bink has turned the sound off meanwhile
-    if (context.state === 'suspended' && typeof document !== 'undefined') {
-      var resume = function () {
-        if (BinkWebAudio.context === context && BinkWebAudio.wantOn && context.state !== 'running' && context.state !== 'closed') {
-          context.resume();
-        }
-        BinkWebAudio.unlisten();
-      };
-      BinkWebAudio.resume = resume;
-      ['pointerdown', 'keydown', 'touchend'].forEach(function (type) { document.addEventListener(type, resume, true); });
-    }
+    BinkWebAudio.resumeIfAllowed();
     return 1;
   },
 
@@ -190,7 +228,6 @@ mergeInto(LibraryManager.library, {
   bink_wasm_audio_close__proxy: 'sync',
   bink_wasm_audio_close__sig: 'v',
   bink_wasm_audio_close: function () {
-    BinkWebAudio.unlisten();
     if (BinkWebAudio.node) {
       BinkWebAudio.node.disconnect();
       BinkWebAudio.context.close();
@@ -207,7 +244,6 @@ mergeInto(LibraryManager.library, {
     if (!context) {
       return 0;
     }
-    // remembered, so a later first-input resume or the end of an interruption doesn't undo an off request
     BinkWebAudio.wantOn = !!onoff;
     if (onoff) {
       if (context.state === 'running') {
