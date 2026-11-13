@@ -27,7 +27,7 @@
 
 	<Macro Name="WasmClientCompile" Arguments="HostPlatform;StripFilter">
 		<Agent Name="Target Wasm $(HostPlatform)" Type="$(HostPlatform)_Licensee">
-			<Node Name="Compile UnrealGame Wasm $(HostPlatform)" Requires="Update Version Files" Produces="#UnrealGame Wasm $(HostPlatform)">
+			<Node Name="Compile UnrealGame Wasm $(HostPlatform)" Requires="Update Version Files" Produces="#UnrealGame Wasm $(HostPlatform);#UnrealGame Wasm $(HostPlatform) Unstripped;#UnrealGame Wasm $(HostPlatform) Stripped">
 				<ForEach Name="Target" Values="UnrealGame;$(OptionalClientTarget)">
 					<ForEach Name="Configuration" Values="$(GameConfigurations)">
 						<Compile Target="$(Target)" Platform="Wasm" Configuration="$(Configuration)" Tag="#UnrealGame Wasm $(HostPlatform)" AllowParallelExecutor="$(bAllowParallelExecutor)" Arguments="-precompile -allmodules -nolink $(TargetDebugInfoArg) $(ExtraCompileArgs)"/>
@@ -72,16 +72,21 @@
 	</Extend>
 	-->
 
-	<!-- Adds to 'Installed Build Group Mac' -->
+	<!--
+		WasmLibHost is the host whose Wasm game compile an installed build of HostPlatform ships: its own when that host compiles
+		Wasm, otherwise Win64's for Mac and Linux. The Wasm game libraries do not depend on the host that built them (wasm64
+		objects, receipts relative to the engine directory, JavaScript glue), so Mac and Linux take the Win64 outputs the same
+		way they take the Android libraries compiled on Win64. Platform_AddRequirements and Platform_Tag_UnrealGame set it alike.
+	-->
+	<!-- Adds to 'Installed Build Group <Host>' -->
 	<Extend Name="Platform_AddRequirements">
-		<Do If="$(WithWasm) And '$(HostPlatform)' == 'Win64' And $(WithWasmWin64)">
-			<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Wasm $(HostPlatform)"/>
-		</Do>
-		<Do If="$(WithWasm) And '$(HostPlatform)' == 'Linux' And $(WithWasmLinux)">
-			<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Wasm $(HostPlatform)"/>
-		</Do>
-		<Do If="$(WithWasm) And '$(HostPlatform)' == 'Mac' And $(WithWasmMac)">
-			<Property Name="FilterRequirements" Value="$(FilterRequirements);#UnrealGame Wasm $(HostPlatform)"/>
+		<Property Name="WasmLibHost" Value=""/>
+		<Property Name="WasmLibHost" Value="Win64" If="$(WithWasm) And $(WithWasmWin64) And ('$(HostPlatform)' == 'Mac' Or '$(HostPlatform)' == 'Linux')"/>
+		<Property Name="WasmLibHost" Value="$(HostPlatform)" If="$(WithWasm) And (('$(HostPlatform)' == 'Win64' And $(WithWasmWin64)) Or ('$(HostPlatform)' == 'Mac' And $(WithWasmMac)) Or ('$(HostPlatform)' == 'Linux' And $(WithWasmLinux)))"/>
+		<Do If="'$(WasmLibHost)' != ''">
+			<Property Name="WasmLibRequirements" Value="#UnrealGame Wasm $(WasmLibHost);#UnrealGame Wasm $(WasmLibHost) Unstripped;#UnrealGame Wasm $(WasmLibHost) Stripped"/>
+			<Property Name="InstalledRequirements" Value="$(InstalledRequirements);$(WasmLibRequirements)" If="'$(HostPlatform)' != 'Mac'"/>
+			<Property Name="FilterRequirements" Value="$(FilterRequirements);$(WasmLibRequirements)" If="'$(HostPlatform)' == 'Mac'"/>
 		</Do>
 	</Extend>
 
@@ -111,7 +116,11 @@
 	</Extend>
 
 	<Extend Name="Platform_Tag_UnrealGame">
-		<Do If="$(WithWasm) And (('$(HostPlatform)' == 'Win64' And $(WithWasmWin64)) Or ($(WithWasmMac) And '$(HostPlatform)' == 'Mac') Or ('$(HostPlatform)' == 'Linux' And $(WithWasmLinux)))">
+		<!-- Same WasmLibHost as in Platform_AddRequirements above -->
+		<Property Name="WasmLibHost" Value=""/>
+		<Property Name="WasmLibHost" Value="Win64" If="$(WithWasm) And $(WithWasmWin64) And ('$(HostPlatform)' == 'Mac' Or '$(HostPlatform)' == 'Linux')"/>
+		<Property Name="WasmLibHost" Value="$(HostPlatform)" If="$(WithWasm) And (('$(HostPlatform)' == 'Win64' And $(WithWasmWin64)) Or ('$(HostPlatform)' == 'Mac' And $(WithWasmMac)) Or ('$(HostPlatform)' == 'Linux' And $(WithWasmLinux)))"/>
+		<Do If="'$(WasmLibHost)' != ''">
 			<Property Name="CopyWasmFilter">
 				<!-- Build Files -->
 				Engine/Build/Wasm/...
@@ -125,8 +134,8 @@
 				<!-- Python bytecode that em++ writes beside the platform's emscripten ports when a Wasm target links in this workspace -->
 				Engine/Platforms/Wasm/Build/.../__pycache__/...
 			</Property>
-			<Tag Files="#UnrealGame Wasm $(HostPlatform)" Except="#UnrealGame Wasm $(HostPlatform) Unstripped" With="#Installed $(HostPlatform)"/>
-			<Tag Files="#UnrealGame Wasm $(HostPlatform) Stripped" With="#Saved Output"/>
+			<Tag Files="#UnrealGame Wasm $(WasmLibHost)" Except="#UnrealGame Wasm $(WasmLibHost) Unstripped" With="#Installed $(HostPlatform)"/>
+			<Tag Files="#UnrealGame Wasm $(WasmLibHost) Stripped" With="#Saved Output"/>
 			<Property Name="Platforms" Value="$(Platforms)Wasm;"/>
 			<Property Name="CopyInstalledFilter" Value="$(CopyInstalledFilter);$(CopyWasmFilter)"/>
 			<Property Name="CopyInstalledExceptions" Value="$(CopyInstalledExceptions);$(CopyWasmExceptions)"/>
