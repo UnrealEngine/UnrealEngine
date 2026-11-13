@@ -20,6 +20,15 @@
 static TAutoConsoleVariable<int32> CVarWebGPUTwinAlwaysExpand(TEXT("r.WebGPU.TwinAlwaysExpand"), 0,
 	TEXT("1: typed views of narrow buffer formats refill their expanded copy at every bind (debug; slow)"), ECVF_RenderThreadSafe);
 
+#if !UE_BUILD_SHIPPING
+// Test only: makes one create of a buffer mapped at creation fail as when the browser cannot allocate its mapping, to drive
+// the out-of-memory stop of both helpers below on the web and natively
+static TAutoConsoleVariable<int32> CVarWebGPUTestFailMappedCreate(TEXT("r.WebGPU.Test.FailMappedCreate"), 0,
+	TEXT("Test only (not in Shipping). N > 0: fires once, at the N-th buffer created mapped at creation after the value changes to N, ")
+	TEXT("which is treated as one that could not be created (out of memory) and ends the program; setting the same value again does ")
+	TEXT("not re-arm it. 0: off"), ECVF_Default);
+#endif
+
 namespace UE::WebGPU
 {
 namespace
@@ -242,9 +251,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		WGPUBuffer ParamsBuffer = E.Params;
 		if (InEncoder)
 		{
-			// in the encoder's order: a parameter buffer of its own (a queue write to the shared one would land first)
-			// Written without the web bindings' wasm-heap copy of the mapping. A buffer mapped at creation is mapped even when it is
-			// invalid; the only failure is creation returning no buffer, not handled here yet (UE-412222)
+			// in the encoder's order: a parameter buffer of its own (a queue write to the shared one would land first), written
+			// without the web bindings' wasm-heap copy of the mapping
 			ParamsBuffer = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, 32, 0, Params, sizeof(Params));
 		}
 		else
@@ -330,8 +338,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		const uint32 RowElems = 64 * 65535;
 		const uint32 Values[16] = { Count, uint32(Kind), Comps, uint32((Base - BoundStart) / 4), RowElems, Elems, Range.First, Range.Mode,
 			Range.ElemFirst, Range.ElemEnd, Range.Raw[0], Range.Raw[1], 0, 0, 0, 0 };
-		// Written without the web bindings' wasm-heap copy of the mapping; the only failure, creation returning no buffer, is not
-		// handled here yet (UE-412222)
+		// written without the web bindings' wasm-heap copy of the mapping
 		WGPUBuffer Params = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, 64, 0, Values, sizeof(Values));
 		WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
 		Entries[0].binding = 0; Entries[0].buffer = Buffer->Expanded; Entries[0].offset = 0; Entries[0].size = Buffer->ExpandedSize;
@@ -631,17 +638,53 @@ void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder)
 
 // The mapped-at-creation writes below use wgpuBufferWriteMappedRange, whose ranges must start at a multiple of 8, be a multiple
 // of 4 long and not overlap another range of the mapping; WebGPU zero-fills a buffer mapped at creation
+
+/** A buffer mapped at creation must be a multiple of 4 bytes (WebGPU refuses others: the browser throws a RangeError and the
+ *  create returns no buffer), and these helpers take no empty buffer. Checked in every configuration, so that no buffer can
+ *  only mean that the mapping could not be allocated: a wrong size is a programming error, not out of memory */
+static void CheckMappedAtCreationSize(uint64 Size)
+{
+	if (Size == 0 || Size % 4 != 0)
+	{
+		LowLevelFatalError(TEXT("WebGPU: a buffer mapped at creation of %llu bytes (it must be a non-zero multiple of 4)"), Size);
+	}
+}
+
+/** Test only (r.WebGPU.Test.FailMappedCreate): true for the create the test picked, after releasing the real Buffer, so the
+ *  caller stops as when the browser could not allocate the mapping. Executor only. Always false in Shipping */
+static bool TestFailsMappedCreate(WGPUBuffer& Buffer)
+{
+#if !UE_BUILD_SHIPPING
+	static int32 Armed = 0, Seen = 0;
+	const int32 Nth = CVarWebGPUTestFailMappedCreate.GetValueOnAnyThread();
+	if (Nth != Armed)
+	{
+		Armed = Nth;
+		Seen = 0;
+	}
+	if (Armed > 0 && Seen >= 0 && ++Seen == Armed)
+	{
+		Seen = -1;   // fired: off until the value changes
+		wgpuBufferRelease(Buffer);
+		Buffer = nullptr;
+		return true;
+	}
+#endif
+	return false;
+}
+
 WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64 DataOffset, const void* Data, uint64 DataSize)
 {
-	check(Size % 4 == 0 && DataOffset + DataSize <= Size && (Size <= 16 || (DataOffset <= 8 && DataOffset + DataSize + 8 >= Size)));
+	CheckMappedAtCreationSize(Size);
+	check(DataOffset + DataSize <= Size && (Size <= 16 || (DataOffset <= 8 && DataOffset + DataSize + 8 >= Size)));
 	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 	Desc.size = Size;
 	Desc.usage = Usage;
 	Desc.mappedAtCreation = true;
 	WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
-	if (!Buffer)
+	if (!Buffer || TestFailsMappedCreate(Buffer))
 	{
-		return nullptr;
+		WebGPUBufferOutOfMemory(Size);
 	}
 	const uint8* Bytes = static_cast<const uint8*>(Data);
 	if (DataOffset == 0 && DataSize == Size)
@@ -683,16 +726,17 @@ WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64
 
 WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes, uint32 RowPitch)
 {
-	check(Size % 4 == 0 && PatternBytes >= 1 && PatternBytes <= 16 && (PatternBytes <= 4 ? 4 % PatternBytes == 0 : PatternBytes % 4 == 0)
+	CheckMappedAtCreationSize(Size);
+	check(PatternBytes >= 1 && PatternBytes <= 16 && (PatternBytes <= 4 ? 4 % PatternBytes == 0 : PatternBytes % 4 == 0)
 		&& (RowPitch == 0 || (RowPitch % 256 == 0 && RowBytes <= RowPitch)));
 	WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 	Desc.size = Size;
 	Desc.usage = Usage;
 	Desc.mappedAtCreation = true;
 	WGPUBuffer Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
-	if (!Buffer)
+	if (!Buffer || TestFailsMappedCreate(Buffer))
 	{
-		return nullptr;
+		WebGPUBufferOutOfMemory(Size);
 	}
 	// One image of the pattern, cached between calls (static: only the executor writes buffers), its length a multiple of
 	// 8 and of the pattern's period (4, 8, 12 or 16 bytes once repeated to whole words), so every write starts in phase. A
@@ -760,7 +804,6 @@ void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder,
 	const uint64 Start = Offset & ~uint64(3);
 	const uint64 Bytes = Align(Offset + Size, 4) - Start;
 	// the data written straight from the caller's memory (no wasm-heap copy of the mapping on the web); the words' other bytes zero
-	// a buffer that could not be created is not handled here yet (UE-412222)
 	WGPUBuffer Staging = WebGPUCreateBufferWithData(WGPUBufferUsage_CopySrc, Bytes, Offset - Start, Data, Size);
 	wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, 0, Buffer->Buffer, Start, Bytes);
 	wgpuBufferRelease(Staging);   // the encoder keeps it until the copy ran
@@ -814,7 +857,6 @@ bool WebGPUClearTypedTwin(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 Off
 	}
 	else
 	{
-		// a buffer that could not be created is not handled here yet (UE-412222)
 		WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, Bytes, Words, Comps * 4);
 		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Source, 0, Buffer->Expanded, FirstElem * Stride, Bytes);
 		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
@@ -1043,11 +1085,6 @@ void WebGPUFillTypedWindow(const FWebGPUTypedWindow& Window, WGPUCommandEncoder 
 		(Type == EType::Uint || Type == EType::Sint) ? 1u : 0x3f800000u, RowElems, Window.Format == PF_A8 ? 1u : 0u,
 		KindChannels(PackedKind(Window.Format)) };
 	WGPUBuffer ParamsBuffer = WebGPUCreateBufferWithData(WGPUBufferUsage_Uniform, sizeof(Params), 0, Params, sizeof(Params));
-	if (!ParamsBuffer)
-	{
-		wgpuCommandEncoderClearBuffer(Encoder, Window.Window, 0, WGPU_WHOLE_SIZE);
-		return;
-	}
 	FRestrider& R = Restrider();
 	WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
 	Entries[0].binding = 0; Entries[0].buffer = Twin; Entries[0].offset = 0; Entries[0].size = TwinSize;

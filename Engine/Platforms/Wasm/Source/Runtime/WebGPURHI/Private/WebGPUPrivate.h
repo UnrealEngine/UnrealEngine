@@ -873,8 +873,10 @@ namespace UE::WebGPU
 	/**
 	 * A buffer of Size bytes (a multiple of 4) created mapped at creation, so zero-filled, with DataSize bytes of Data at
 	 * DataOffset (at most 8, and Data reaching to within 8 bytes of the end), written with wgpuBufferWriteMappedRange from
-	 * Data and small stack images: on the web the bindings make no wasm-heap copy of the mapping. Unmapped; nullptr only when the
-	 * buffer could not be created (a mapped-at-creation buffer is mapped even when it is invalid)
+	 * Data and small stack images: on the web the bindings make no wasm-heap copy of the mapping. Unmapped; never nullptr: when
+	 * the mapping cannot be allocated (wgpuDeviceCreateBuffer returns no buffer) the program stops (WebGPUBufferOutOfMemory).
+	 * A GPU allocation that fails is not seen here: the buffer comes back invalid and the device reports an out-of-memory
+	 * error. Size must be a non-zero multiple of 4, which is checked in every configuration
 	 */
 	WGPUBuffer WebGPUCreateBufferWithData(WGPUBufferUsage Usage, uint64 Size, uint64 DataOffset, const void* Data, uint64 DataSize);
 	/**
@@ -882,10 +884,16 @@ namespace UE::WebGPU
 	 * dividing 4 or a multiple of 4) repeated from its start; with RowPitch (a multiple of 256), each RowPitch-byte row holds
 	 * RowBytes of the pattern from the row's start, rounded up to 4 bytes. When the pattern's period divides 256 the buffer is
 	 * filled in one run and the rows' padding holds pattern bytes too; otherwise the padding stays zero. Written with
-	 * wgpuBufferWriteMappedRange from a static image (executor only), no wasm-heap copy of the mapping. Unmapped; nullptr
-	 * only when the buffer could not be created
+	 * wgpuBufferWriteMappedRange from a static image (executor only), no wasm-heap copy of the mapping. Unmapped; never
+	 * nullptr, as WebGPUCreateBufferWithData
 	 */
 	WGPUBuffer WebGPUCreateBufferWithPattern(WGPUBufferUsage Usage, uint64 Size, const void* Pattern, uint32 PatternBytes, uint32 RowBytes = 0, uint32 RowPitch = 0);
+	/**
+	 * wgpuDeviceCreateBuffer returned no buffer for a buffer of Size bytes mapped at creation: the mapping could not be
+	 * allocated (the only reason once the size is a non-zero multiple of 4). Stops the program as out of memory; on the
+	 * browser main thread without allocating or waiting, elsewhere through FPlatformMemory::OnOutOfMemory
+	 */
+	[[noreturn]] void WebGPUBufferOutOfMemory(uint64 Size);
 	/** The CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);

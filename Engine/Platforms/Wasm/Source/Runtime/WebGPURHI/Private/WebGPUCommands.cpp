@@ -2456,8 +2456,7 @@ namespace
 			wgpuCommandEncoderClearBuffer(S.Encoder, Buffer->Buffer, Start, End - Start);
 			return;
 		}
-		// the pattern from the view's start, written without the web bindings' wasm-heap copy of the mapping; a buffer that
-		// could not be created is not handled here yet (UE-412222)
+		// the pattern from the view's start, written without the web bindings' wasm-heap copy of the mapping
 		WGPUBuffer Source = WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, End - Start, Pattern, uint32(PatternWords) * 4);
 		wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, End - Start);
 		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
@@ -2651,7 +2650,9 @@ namespace
 						: WebGPUCreateBufferWithPattern(WGPUBufferUsage_CopySrc, BufferDesc.size, Texel, uint32(TexelBytes), Width * uint32(TexelBytes), RowPitch);
 					if (!Source)
 					{
-						return false;
+						// only the zero clear's plain buffer (the pattern helper never returns without one); not expected, as
+						// WebGPU returns no buffer only for a buffer mapped at creation
+						LowLevelFatalError(TEXT("WebGPU: no buffer for a plain copy source of %llu bytes (a texture UAV clear)"), uint64(BufferDesc.size));
 					}
 					ZeroSource = Source;   // every chunk copies the same rows of texels: one buffer serves them all
 				}
