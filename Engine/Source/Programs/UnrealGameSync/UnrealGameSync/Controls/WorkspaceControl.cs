@@ -26,6 +26,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using UnrealGameSync.Forms;
+using UnrealGameSync.Lore;
 
 namespace UnrealGameSync
 {
@@ -259,6 +260,9 @@ namespace UnrealGameSync
 		// Manages overlays shown over this tab's content (e.g. the Clean Workspace UI) and the tab's status indicator state.
 		readonly TabOverlayManager _overlay;
 
+		// Options > Lore Mirror: Lore mode's commands (see LoreModeCommands)
+		ToolStripMenuItem _loreMenu = null!;
+
 		public Tuple<TaskbarState, float> DesiredTaskbarState
 		{
 			get;
@@ -302,6 +306,7 @@ namespace UnrealGameSync
 		public WorkspaceControl(IWorkspaceControlOwner owner, DirectoryReference appDataFolder, string? apiUrl, OpenProjectInfo openProjectInfo, IServiceProvider serviceProvider, UserSettings settings)
 		{
 			InitializeComponent();
+			CreateLoreMenu();
 
 			FilterContextMenu_Type_UEFN.Enabled = openProjectInfo.ProjectInfo.IsUEFNProject;
 			FilterContextMenu_Type_UEFN.Visible = openProjectInfo.ProjectInfo.IsUEFNProject;
@@ -547,7 +552,7 @@ namespace UnrealGameSync
 
 			_perforceMonitor.OnUpdate += UpdateBuildListCallback;
 			_perforceMonitor.OnUpdateMetadata += UpdateBuildMetadataCallback;
-			_perforceMonitor.OnStreamChange += StreamChanged;
+			_perforceMonitor.OnStreamChange += ClientStreamChanged;
 			_perforceMonitor.OnStreamViewChange += StreamViewChanged;
 			_perforceMonitor.OnLoginExpired += LoginExpired;
 
@@ -911,6 +916,10 @@ namespace UnrealGameSync
 		protected override void OnLoad(EventArgs e)
 		{
 			base.OnLoad(e);
+			ShowLoreSettingsRecovery();
+			WatchSettingsFiles();
+			StartBatchFileChecks();
+			StartLoreMirrorChecks();
 
 			// Find the default widths 
 			_columnWidths = new float[BuildList.Columns.Count];
@@ -942,6 +951,24 @@ namespace UnrealGameSync
 			}
 
 			_isDisposing = true;
+
+			_settingsReloadTimer?.Dispose();
+			foreach (FileSystemWatcher settingsWatcher in _settingsWatchers)
+			{
+				settingsWatcher.Dispose();
+			}
+			_settingsWatchers.Clear();
+			_cancelBatchFileCheck?.Invoke();
+			_batchFileCheckTimer?.Dispose();
+			_batchFilePollTimer?.Dispose();
+			_batchFileSnoozeTimer?.Dispose();
+			_batchFileToast?.Dispose();
+			_cancelLoreMirrorCheck?.Invoke();
+			s_loreMirrorCheckers.Remove(this);
+			_loreMirrorTimer?.Dispose();
+			_loreMenu?.Dispose();
+			_loreLinkMenu?.Dispose();
+			StopBatchFileWatchers();
 
 			// Any open overlay is a child control (and the content it hosts - e.g. the clean UI - cancels its in-flight work
 			// when disposed), so it is torn down by the base Dispose below.
@@ -1055,6 +1082,30 @@ namespace UnrealGameSync
 			//});
 		}
 
+		/// <summary>
+		/// The Perforce client is on another stream than this window. In Lore mode a stream switch's sync moves the client while it runs and
+		/// leaves the files synced, so the window reopens once it's done and only forgets the synced changelist while a switch is pending.
+		/// </summary>
+		private void ClientStreamChanged()
+		{
+			if (!LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				StreamChanged();
+			}
+			else if (!_workspace.IsBusy() && !_workspace.IsExternalSyncActive())
+			{
+				ReloadSettingsFromDisk();
+				if (GetPendingLoreStream() != null)
+				{
+					StreamChanged();
+				}
+				else
+				{
+					_owner.StreamChanged(this);
+				}
+			}
+		}
+
 		private void StreamViewChanged()
 		{
 			RefreshAfterStreamChange();
@@ -1139,6 +1190,14 @@ namespace UnrealGameSync
 
 		void StartSync(int changeNumber, bool syncOnly, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
 		{
+			string? staleFor = GetStreamThisWindowIsStaleFor();
+			if (staleFor != null)
+			{
+				MessageBox.Show(ParentForm, $"This window lists {StreamName}'s changes, but the workspace is switching to {staleFor}. Use Sync Now to finish the switch (or switch back to {StreamName} first), then pick a changelist.", "Sync", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				callback?.Invoke(WorkspaceUpdateResult.Canceled);
+				return;
+			}
+
 			WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives;
 
 			_settings.Snapshots.Clear();
@@ -1199,6 +1258,7 @@ namespace UnrealGameSync
 		{
 			try
 			{
+				ReloadSettingsFromDisk();
 				if ((options & (WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.Build)) != 0 && GetProcessesRunningInWorkspace().Length > 0)
 				{
 					if ((options & WorkspaceUpdateOptions.ScheduledBuild) != 0)
@@ -1327,7 +1387,15 @@ namespace UnrealGameSync
 
 		void StartWorkspaceUpdate(WorkspaceUpdateContext context, WorkspaceUpdateCallback? callback)
 		{
+			if (_workspace.CurrentOperation != null)
+			{
+				// Eg. a scheduled sync while the workspace switches to Lore mode
+				_logger.LogInformation("Not syncing: '{Operation}' is running.", _workspace.CurrentOperation.Name);
+				return;
+			}
+
 			context.Options |= WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
+			PauseBackgroundLoreWork();
 
 			_updateCallback = callback;
 
@@ -1376,11 +1444,784 @@ namespace UnrealGameSync
 			_updateTimer.Start();
 		}
 
+		#region Lore mode
+
+		// Lore mode's commands run as the command line tool runs them (LoreModeCommands; 'ugs backend', 'ugs clean', 'ugs lore-login',
+		// 'ugs lore-check'): this only gathers their inputs and shows their results
+
+		void CreateLoreMenu()
+		{
+			_loreMenu = new ToolStripMenuItem("Lore Mirror");
+			_loreMenu.DropDownItems.AddRange(CreateLoreMenuItems());
+			_loreMenu.DropDownOpening += (s, e) =>
+			{
+				ReloadSettingsFromDisk();
+				_loreMenu.DropDownItems.Clear();
+				_loreMenu.DropDownItems.AddRange(CreateLoreMenuItems());
+			};
+			OptionsContextMenu.Items.Insert(OptionsContextMenu.Items.IndexOf(OptionsContextMenu_PostSyncTools) + 1, _loreMenu);
+		}
+
+		// Lore mode is behind a feature flag (Application Settings); a workspace already in Lore mode keeps its commands, eg. to switch back
+		bool IsLoreModeOffered() => _settings.Global.EnableLoreMode || LoreWorkspace.IsLoreMode(_workspaceSettings);
+
+		ToolStripItem[] CreateLoreMenuItems()
+		{
+			bool loreMode = LoreWorkspace.IsLoreMode(_workspaceSettings);
+			bool idle = _workspace == null || (!_workspace.IsBusy() && !_workspace.IsExternalSyncActive());
+			// Also built at the start of the constructor, before the settings, project and Perforce monitor are set; rebuilt when the menu opens
+			bool hasMirror = _settings != null && ProjectInfo != null && LoreWorkspace.GetRemote(_workspaceSettings, ProjectInfo.StreamName, _perforceMonitor?.LatestProjectConfigFile, _settings.Global.LoreMirrors) != null;
+			return new ToolStripItem[]
+			{
+				new ToolStripMenuItem("Switch to Lore Mode...", null, (s, e) => SwitchToLoreMode()) { Enabled = idle && !loreMode && hasMirror, ToolTipText = hasMirror ? "Sync this workspace from the Lore mirror of the stream instead of Perforce ('ugs backend lore')" : "No Lore mirror is configured for this stream ([Lore] Remote= in the project's UnrealGameSync.ini)" },
+				new ToolStripMenuItem("Switch Back to Perforce Mode...", null, (s, e) => SwitchToPerforceMode()) { Enabled = idle && loreMode, ToolTipText = "Sync this workspace through Perforce again ('ugs backend perforce')" },
+				new ToolStripSeparator(),
+				new ToolStripMenuItem("Check Workspace Files...", null, (s, e) => CheckLoreWorkspace()) { Enabled = idle && loreMode, ToolTipText = "Find files Perforce changed outside UGS, eg. P4V's Get Latest ('ugs lore-check')" },
+				new ToolStripSeparator(),
+				new ToolStripMenuItem("Log In to Lore...", null, (s, e) => LogInToLore(null)) { Enabled = idle, ToolTipText = "Sign in to the Lore mirror in a browser ('ugs lore-login')" },
+			};
+		}
+
+		void ShowLoreMenu(Rectangle bounds)
+		{
+			ReloadSettingsFromDisk();
+			ShowLoreLinkMenu(CreateLoreMenuItems(), bounds);
+		}
+
+		void ShowPendingLoreStreamMenu(string pendingStream, Rectangle bounds)
+		{
+			List<ToolStripItem> items = new List<ToolStripItem>();
+			items.Add(new ToolStripMenuItem($"Finish Switching to {pendingStream} (Sync Now)", null, (s, e) => SelectLoreStream(pendingStream, true)));
+			string? recordedStream = _workspaceSettings.Lore?.ClientStream;
+			if (recordedStream != null && !LorePerforceSync.IsClientSwitchUnfinished(ProjectInfo.DataFolder))
+			{
+				items.Add(new ToolStripMenuItem($"Stay on {recordedStream}", null, (s, e) => SelectLoreStream(recordedStream)));
+			}
+			ShowLoreLinkMenu(items, bounds);
+		}
+
+		// One menu for the status panel's Lore links, filled with new items each time it opens (the previous ones are disposed then)
+		ContextMenuStrip? _loreLinkMenu;
+
+		void ShowLoreLinkMenu(IEnumerable<ToolStripItem> items, Rectangle bounds)
+		{
+			_loreLinkMenu ??= new ContextMenuStrip();
+			foreach (ToolStripItem item in _loreLinkMenu.Items.Cast<ToolStripItem>().ToList())
+			{
+				item.Dispose();
+			}
+			_loreLinkMenu.Items.Clear();
+			_loreLinkMenu.Items.AddRange(items.ToArray());
+			_loreLinkMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
+		}
+
+		/// <summary>
+		/// Runs one of Lore mode's commands on the workspace, as syncs run (see WorkspaceOperation), with its output in the log
+		/// </summary>
+		void RunLoreCommand(string name, Func<LoreCommandContext, Task> command, Action<Exception?> completed)
+		{
+			ReloadSettingsFromDisk();
+			if (_workspace.IsBusy() || _workspace.IsExternalSyncActive())
+			{
+				MessageBox.Show(ParentForm, "Please retry after the current operation has finished.", name, MessageBoxButtons.OK);
+				return;
+			}
+
+			PauseBackgroundLoreWork();
+			int change = _workspace.State.CurrentChangeNumber;
+			ConfigFile projectConfig = _perforceMonitor.LatestProjectConfigFile;
+			SyncLog.Clear();
+			WorkspaceOperation operation = new WorkspaceOperation(name, async (op, logger, cancellationToken) =>
+			{
+				logger.LogInformation("{Name}...", name);
+				using IPerforceConnection perforce = await PerforceConnection.CreateAsync(_perforceSettings, logger);
+				LoreCommandContext context = new LoreCommandContext(perforce, ProjectInfo, _workspaceSettings, _projectSettings, _settings, projectConfig, change, logger) { Progress = op.Progress, CancellationToken = cancellationToken, State = _workspace.StateWrapper };
+				await command(context);
+			}, (op, error) =>
+			{
+				_updateTimer.Stop();
+				if (error is OperationCanceledException)
+				{
+					SyncLog.AppendLine("Cancelled.");
+				}
+				else if (error != null)
+				{
+					SyncLog.AppendLine((error is LoreCommandException) ? error.Message : error.ToString());
+				}
+				DesiredTaskbarState = Tuple.Create((error == null) ? TaskbarState.NoProgress : TaskbarState.Error, 0.0f);
+				_owner.UpdateProgress();
+				UpdateStatusPanel();
+				UpdateSyncActionCheckboxes();
+				Refresh();
+				if (!_isDisposing)
+				{
+					completed(error);
+				}
+			});
+			_workspace.Run(operation);
+			UpdateStatusPanel();
+			_updateTimer.Start();
+		}
+
+		/// <summary>
+		/// Shows why a Lore mode command failed; a missing or expired Lore login offers to log in, then run <paramref name="retry"/>
+		/// </summary>
+		void ShowLoreError(string title, Exception error, Action? retry)
+		{
+			if (error is OperationCanceledException)
+			{
+				return;
+			}
+			if (error is LoreCommandException loreError && loreError.LoginRequired)
+			{
+				if (MessageBox.Show(ParentForm, $"{loreError.Message}\n\nLog in to Lore now? A browser window opens to sign in.", title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+				{
+					LogInToLore(retry);
+				}
+				return;
+			}
+			string message = (error is LoreCommandException) ? error.Message : $"{error.Message}\n\nSee the log for details.";
+			MessageBox.Show(ParentForm, message, title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
+
+		// Whether syncs get precompiled binaries, which adds the project's zipped binaries filter to what's synced (see StartWorkspaceUpdate)
+		bool SyncsPrecompiledBinaries()
+		{
+			if (_projectSettings.ArchivesDeactivated || (ProjectInfo.IsUEFNProject && !_workspaceSettings.SyncBaseContent))
+			{
+				return false;
+			}
+			IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
+			return GetSelectedArchiveChannels(archives).Count > 0 || GetSelectedProjectOverrideArchiveChannels(archives).Count > 0;
+		}
+
+		void SwitchToLoreMode()
+		{
+			if (!WaitForProgramsToFinish())
+			{
+				return;
+			}
+
+			// 'ugs backend lore -Preview', then 'ugs backend lore' once confirmed
+			bool binaries = SyncsPrecompiledBinaries();
+			LoreSwitchPreview? preview = null;
+			RunLoreCommand("Checking what switching to Lore mode does", async context => preview = await LoreModeCommands.PreviewSwitchToLoreAsync(context, new LoreSwitchOptions(), binaries), error =>
+			{
+				if (error != null || preview == null)
+				{
+					ShowLoreError("Switch to Lore Mode", error ?? new InvalidOperationException("No preview."), SwitchToLoreMode);
+					return;
+				}
+				if (preview.Plan.AlreadyLore && !preview.Plan.TakeOver)
+				{
+					MessageBox.Show(ParentForm, preview.Lines[0], "Switch to Lore Mode", MessageBoxButtons.OK, MessageBoxIcon.Information);
+					return;
+				}
+
+				// A few short points; the details go to the log
+				foreach (string line in preview.Lines)
+				{
+					_logger.LogInformation("Switch to Lore mode: {Line}", line);
+				}
+				IReadOnlyList<string> points = (preview.Summary.Count > 0) ? preview.Summary : preview.Lines;
+				string question = "Switch this workspace to Lore mode?\n\n" + String.Join("\n\n", points.Select(x => "\u2022 " + x));
+				if (MessageBox.Show(ParentForm, question, "Switch to Lore Mode", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+				{
+					return;
+				}
+
+				LoreSwitchResult? result = null;
+				RunLoreCommand("Switching to Lore mode", async context => result = await LoreModeCommands.SwitchToLoreAsync(context, new LoreSwitchOptions(), binaries), switchError =>
+				{
+					if (switchError != null || result == null)
+					{
+						ShowLoreError("Switch to Lore Mode", switchError ?? new InvalidOperationException("No result."), SwitchToLoreMode);
+						return;
+					}
+					string message = result.Message;
+					if (result.BackupChange > 0)
+					{
+						message += $"\n\nThe files that were open in Perforce are still open, with your changes; a copy of them is shelved in changelist {result.BackupChange}.";
+					}
+					message += "\n\nSync, check out and submit as usual from now on.";
+					MessageBox.Show(ParentForm, message, "Switched to Lore Mode", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				});
+			});
+		}
+
+		void SwitchToPerforceMode()
+		{
+			if (MessageBox.Show(ParentForm, "Switch this workspace back to Perforce mode?\n\nUGS records the files Lore changed in Perforce's have table (no file is downloaded or changed), and syncs through Perforce from then on. The Lore instance is kept, so switching to Lore mode again needs no takeover.", "Switch to Perforce Mode", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+			{
+				return;
+			}
+
+			// 'ugs backend perforce'
+			LoreSwitchResult? result = null;
+			RunLoreCommand("Switching to Perforce mode", async context => result = await LoreModeCommands.SwitchToPerforceAsync(context), error =>
+			{
+				if (error != null || result == null)
+				{
+					ShowLoreError("Switch to Perforce Mode", error ?? new InvalidOperationException("No result."), null);
+					return;
+				}
+				MessageBox.Show(ParentForm, result.Message, "Switched to Perforce Mode", MessageBoxButtons.OK, MessageBoxIcon.Information);
+			});
+		}
+
+		void CheckLoreWorkspace()
+		{
+			// 'ugs lore-check', then 'ugs lore-check -Repair' if files differ and the user agrees
+			LoreCheckResult? result = null;
+			RunLoreCommand("Checking the workspace's files against Lore", async context => result = await LoreModeCommands.CheckAsync(context, false), error =>
+			{
+				if (error != null || result == null)
+				{
+					ShowLoreError("Check Workspace Files", error ?? new InvalidOperationException("No result."), CheckLoreWorkspace);
+					return;
+				}
+				string summary = $"{result.Edited.Count} files have your changes (open or writable) and {result.Missing.Count} are missing; both are left alone. {result.NotEdited.Count} files were changed and {result.Extra.Count} added by Perforce outside UGS, and {result.Writable.Count} unchanged files are writable where Perforce keeps them read-only.";
+				if (result.IsConsistent)
+				{
+					MessageBox.Show(ParentForm, $"{summary}\n\nThe workspace matches its Lore revision.", "Check Workspace Files", MessageBoxButtons.OK, MessageBoxIcon.Information);
+					return;
+				}
+				if (MessageBox.Show(ParentForm, $"{summary}\n\nPut the files Perforce changed back at the workspace's revision, as a sync in Perforce mode would? Your changes are left alone. (The log lists the files.)", "Check Workspace Files", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+				{
+					LoreCheckResult? repair = null;
+					RunLoreCommand("Repairing the workspace's files", async context => repair = await LoreModeCommands.CheckAsync(context, true), repairError =>
+					{
+						if (repairError != null || repair == null)
+						{
+							ShowLoreError("Check Workspace Files", repairError ?? new InvalidOperationException("No result."), null);
+							return;
+						}
+						MessageBox.Show(ParentForm, repair.Repaired ? "The files are back as Perforce mode would have them." : "Some files couldn't be put back; see the log.", "Check Workspace Files", MessageBoxButtons.OK, repair.Repaired ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+					});
+				}
+			});
+		}
+
+		void CleanLoreWorkspace()
+		{
+			// 'ugs clean': Perforce's have table only, no file changes
+			if (MessageBox.Show(ParentForm, "This workspace keeps Perforce in sync with Lore. Clean Workspace rebuilds Perforce's have table from the files on disk (eg. after an interrupted sync); no file changes. Files you edited without checking them out are listed in the log.\n\nContinue?", "Clean Workspace", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+			{
+				return;
+			}
+			LorePerforceSyncResult? result = null;
+			RunLoreCommand("Rebuilding Perforce's have table", async context => result = await LoreModeCommands.CleanAsync(context), error =>
+			{
+				if (error != null || result == null)
+				{
+					ShowLoreError("Clean Workspace", error ?? new InvalidOperationException("No result."), null);
+					return;
+				}
+				MessageBox.Show(ParentForm, result.Message, "Clean Workspace", MessageBoxButtons.OK, result.Succeeded ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+			});
+		}
+
+		void LogInToLore(Action? then)
+		{
+			// 'ugs lore-login'
+			string? remote = LoreWorkspace.GetRemote(_workspaceSettings, ProjectInfo.StreamName, _perforceMonitor?.LatestProjectConfigFile, _settings.Global.LoreMirrors);
+			if (remote == null)
+			{
+				MessageBox.Show(ParentForm, $"No Lore mirror is configured for {ProjectInfo.StreamName} ([Lore] Remote= in the project's UnrealGameSync.ini).", "Lore Login", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+			LoreAccessResult? access = null;
+			RunLoreCommand("Logging in to Lore (sign in in your browser)", async context => access = await LoreModeCommands.LoginAsync(remote, false, context.Logger, context.CancellationToken), error =>
+			{
+				if (error != null || access == null)
+				{
+					ShowLoreError("Lore Login", error ?? new InvalidOperationException("No result."), null);
+					return;
+				}
+				if (access.State != LoreAccessState.Ok)
+				{
+					MessageBox.Show(ParentForm, access.Message, "Lore Login", MessageBoxButtons.OK, MessageBoxIcon.Error);
+					return;
+				}
+				if (then != null)
+				{
+					then();
+				}
+				else
+				{
+					MessageBox.Show(ParentForm, access.Message, "Lore Login", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				}
+			});
+		}
+
+		// A UGS that doesn't know Lore mode had dropped the workspace's Lore settings (see LoreWorkspaceBackup.RecoverResetSettings)
+		void ShowLoreSettingsRecovery()
+		{
+			string? message = LoreWorkspaceBackup.DescribeRecovery(_workspaceSettings.LoreRecovery);
+			if (message != null)
+			{
+				_workspaceSettings.LoreRecovery = LoreSettingsRecovery.None;
+				SyncLog.AppendLine(message);
+				BeginInvoke(() => MessageBox.Show(ParentForm, message, "Lore Mode", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+			}
+		}
+
+		#endregion
+
+		#region Settings saved by another process
+
+		// The command line tool ('ugs backend', 'ugs filter', ...) or another UGS may save the workspace's settings, the project's or the
+		// global ones while this tab has them in memory. They're reloaded when the files change, and before syncs and Lore commands; saving
+		// merges with them (SettingsFileMerge). So the tab neither works from stale settings nor saves them back over newer ones.
+		readonly List<FileSystemWatcher> _settingsWatchers = new List<FileSystemWatcher>();
+		System.Windows.Forms.Timer? _settingsReloadTimer;
+
+		void WatchSettingsFiles()
+		{
+			_settingsReloadTimer = new System.Windows.Forms.Timer { Interval = 500 };
+			_settingsReloadTimer.Tick += (s, e) =>
+			{
+				_settingsReloadTimer.Stop();
+				ReloadSettingsFromDisk();
+			};
+			foreach (FileReference file in new[] { _workspaceSettings.ConfigFile, _projectSettings.ConfigFile, _settings.File }.Distinct())
+			{
+				try
+				{
+					FileSystemWatcher watcher = new FileSystemWatcher(file.Directory.FullName, file.GetFileName());
+					watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName;
+					watcher.Changed += OnSettingsFileChanged;
+					watcher.Created += OnSettingsFileChanged;
+					watcher.Renamed += OnSettingsFileChanged;
+					watcher.EnableRaisingEvents = true;
+					_settingsWatchers.Add(watcher);
+				}
+				catch (Exception ex) when (ex is ArgumentException or IOException)
+				{
+					_logger.LogWarning(ex, "Unable to watch {File} for changes: {Message}", file, ex.Message);
+				}
+			}
+		}
+
+		void OnSettingsFileChanged(object sender, FileSystemEventArgs e)
+		{
+			// On a thread pool thread, several times for one save: reload once things have settled. Posted to the main thread's context
+			// rather than BeginInvoke, which throws (unhandled, on this thread) if the tab's handle is destroyed between a check and the call.
+			if (!_isDisposing)
+			{
+				try
+				{
+					_mainThreadSynchronizationContext.Post((o) =>
+					{
+						if (!IsDisposed && !_isDisposing && _settingsReloadTimer != null)
+						{
+							_settingsReloadTimer.Stop();
+							_settingsReloadTimer.Start();
+						}
+					}, null);
+				}
+				catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.ComponentModel.InvalidAsynchronousStateException)
+				{
+					// The main thread is shutting down (UGS is closing): nothing to reload
+				}
+			}
+		}
+
+		// In Lore mode, batch files Perforce rewrites with LF (eg. P4V's revert on share) can go back to CRLF without waiting for a sync: a
+		// notification asks (LoreLineEndings.GetRestorableBatchFilesAsync). Checked when a recorded one changes, when the window is activated,
+		// and every few minutes. Windows can't watch single files, so there's a watcher per folder with the recorded names as filters.
+		// Watchers are dropped while an operation runs.
+		readonly List<FileSystemWatcher> _batchFileWatchers = new List<FileSystemWatcher>();
+		List<string> _watchedBatchFiles = new List<string>();
+		System.Windows.Forms.Timer? _batchFileCheckTimer;
+		System.Windows.Forms.Timer? _batchFilePollTimer;
+		System.Windows.Forms.Timer? _batchFileSnoozeTimer;
+		Action? _cancelBatchFileCheck;
+		ReminderToast? _batchFileToast;
+		bool _batchFileConvertRequested;
+
+		const string ConvertBatchFilesArgument = "convert";
+		const string SnoozeBatchFilesArgument = "snooze";
+
+		void StartBatchFileChecks()
+		{
+			_batchFileCheckTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+			_batchFileCheckTimer.Tick += (s, e) =>
+			{
+				_batchFileCheckTimer.Stop();
+				CheckBatchFiles();
+			};
+			_batchFilePollTimer = new System.Windows.Forms.Timer { Interval = 3 * 60 * 1000 };
+			_batchFilePollTimer.Tick += (s, e) => ScheduleBatchFileCheck();
+			_batchFilePollTimer.Start();
+			// Closing the notification, or "Remind me in 5 minutes": no new one until this fires
+			_batchFileSnoozeTimer = new System.Windows.Forms.Timer { Interval = 5 * 60 * 1000 };
+			_batchFileSnoozeTimer.Tick += (s, e) =>
+			{
+				_batchFileSnoozeTimer.Stop();
+				ScheduleBatchFileCheck();
+			};
+			_batchFileToast = new ReminderToast($"lore-batch-files:{ProjectInfo.LocalRootPath}", _logger);
+			_batchFileToast.ButtonClicked += argument =>
+			{
+				if (argument == ConvertBatchFilesArgument)
+				{
+					_batchFileConvertRequested = true;
+					ScheduleBatchFileCheck();
+				}
+				else
+				{
+					_batchFileSnoozeTimer.Start();
+				}
+			};
+			_batchFileToast.Closed += () => _batchFileSnoozeTimer.Start();
+			ScheduleBatchFileCheck();
+		}
+
+		void ScheduleBatchFileCheck()
+		{
+			if (_batchFileCheckTimer != null && !_isDisposing)
+			{
+				_batchFileCheckTimer.Stop();
+				_batchFileCheckTimer.Start();
+			}
+		}
+
+		async void CheckBatchFiles()
+		{
+			if (_isDisposing || _cancelBatchFileCheck != null)
+			{
+				return;
+			}
+			if (!LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				_batchFileToast?.Hide();
+				_batchFileConvertRequested = false;
+				StopBatchFileWatchers();
+				return;
+			}
+			if (_workspace == null || _workspace.IsBusy() || _workspace.IsExternalSyncActive())
+			{
+				StopBatchFileWatchers();
+				return;
+			}
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			_cancelBatchFileCheck = cancellationSource.Cancel;
+			DirectoryReference root = ProjectInfo.LocalRootPath;
+			try
+			{
+				if (_batchFileConvertRequested)
+				{
+					int converted = await Task.Run(() => LoreLineEndings.RestoreRewrittenBatchFilesAsync(root, _logger, cancellationSource.Token));
+					_batchFileConvertRequested = false;
+					if (converted > 0)
+					{
+						_logger.LogInformation("Lore: converted {Count} batch files with LF line endings back to CRLF.", converted);
+					}
+				}
+				else if (_batchFileToast != null && _batchFileToast.IsShown)
+				{
+					// Eg. checked out or synced since: nothing left to ask about
+					if ((await Task.Run(() => LoreLineEndings.GetRewrittenLfBatchFiles(root))).Count == 0)
+					{
+						_batchFileToast.Hide();
+					}
+				}
+				else if (_batchFileToast != null && !_batchFileSnoozeTimer!.Enabled)
+				{
+					List<string> restorable = await Task.Run(() => LoreLineEndings.GetRestorableBatchFilesAsync(root, _logger, cancellationSource.Token));
+					if (restorable.Count > 0 && !_isDisposing && !cancellationSource.IsCancellationRequested)
+					{
+						ShowBatchFileToast(root, restorable);
+					}
+				}
+				if (!_isDisposing && !cancellationSource.IsCancellationRequested)
+				{
+					WatchBatchFiles(root);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			catch (Exception ex)
+			{
+				// async void: anything thrown here would end the process
+				_logger.LogWarning(ex, "Lore: couldn't check the batch files' line endings ({Message}).", ex.Message);
+			}
+			finally
+			{
+				_cancelBatchFileCheck = null;
+			}
+		}
+
+		void ShowBatchFileToast(DirectoryReference root, List<string> files)
+		{
+			string first = Path.GetFileName(files[0]);
+			string title, message;
+			if (files.Count == 1)
+			{
+				title = "Fix line endings in a batch file?";
+				message = $"{first} has LF line endings, which can make it fail when run.";
+			}
+			else
+			{
+				string others = (files.Count == 2) ? Path.GetFileName(files[1]) : $"{files.Count - 1} other batch files";
+				title = $"Fix line endings in {files.Count} batch files?";
+				message = $"{first} and {others} have LF line endings, which can make them fail when run.";
+			}
+			if (_batchFileToast!.Show(title, message, root.FullName, new[] { ("Convert to CRLF", ConvertBatchFilesArgument), ("Remind me in 5 minutes", SnoozeBatchFilesArgument) }))
+			{
+				_logger.LogInformation("Lore: asking to convert batch files with LF line endings back to CRLF: {Files}", String.Join(", ", files));
+			}
+		}
+
+		// Before an operation on the workspace starts
+		void PauseBackgroundLoreWork()
+		{
+			_cancelBatchFileCheck?.Invoke();
+			// Every tab's: the tabs share the mirror's index, and another tab's check would otherwise go on reading history
+			foreach (WorkspaceControl control in s_loreMirrorCheckers)
+			{
+				control._cancelLoreMirrorCheck?.Invoke();
+			}
+			StopBatchFileWatchers();
+		}
+
+		// In Lore mode, the newest changelist the mirror has (0 until known): newer ones are greyed out, and syncs to the latest change stop
+		// at it. Kept current in the background, which then reads the history a sync skipped (LoreRevisionIndex.FillGapAsync); not while an
+		// operation runs.
+		int _loreMirrorChange;
+		System.Windows.Forms.Timer? _loreMirrorTimer;
+		Action? _cancelLoreMirrorCheck;
+		DateTime _loreMirrorChecked = DateTime.MinValue;
+		string? _loreMirrorError;
+
+		// A lapsed Lore login found by the check opens the sign-in once (until a check succeeds), from one tab at a time
+		bool _loreLoginOpened;
+		static DateTime s_loreLoginOpenedUtc = DateTime.MinValue;
+
+		// Open tabs, so an operation in one pauses the checks in all (main thread only)
+		static readonly List<WorkspaceControl> s_loreMirrorCheckers = new List<WorkspaceControl>();
+
+		bool IsNotMirroredToLore(int changeNumber) => _loreMirrorChange > 0 && changeNumber > _loreMirrorChange && LoreWorkspace.IsLoreMode(_workspaceSettings);
+
+		void StartLoreMirrorChecks()
+		{
+			s_loreMirrorCheckers.Add(this);
+			_loreMirrorTimer = new System.Windows.Forms.Timer { Interval = 2 * 60 * 1000 };
+			_loreMirrorTimer.Tick += (s, e) => CheckLoreMirror();
+			_loreMirrorTimer.Start();
+			CheckLoreMirror();
+		}
+
+		async void CheckLoreMirror()
+		{
+			if (_isDisposing || _cancelLoreMirrorCheck != null)
+			{
+				return;
+			}
+			if (!LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				SetLoreMirrorChange(0);
+				return;
+			}
+			if (_workspace == null || s_loreMirrorCheckers.Any(x => x._workspace != null && (x._workspace.IsBusy() || x._workspace.IsExternalSyncActive())))
+			{
+				return;
+			}
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			_cancelLoreMirrorCheck = cancellationSource.Cancel;
+			_loreMirrorChecked = DateTime.UtcNow;
+			DirectoryReference root = ProjectInfo.LocalRootPath;
+			LoreWorkspaceSettings settings = _workspaceSettings.Lore ?? new LoreWorkspaceSettings();
+			try
+			{
+				int? newest = await Task.Run(() => LoreSync.GetNewestMirroredChangeAsync(root, settings, _logger, cancellationSource.Token));
+				if (newest != null && !_isDisposing)
+				{
+					SetLoreMirrorChange(newest.Value);
+				}
+				_loreMirrorError = null;
+				_loreLoginOpened = false;
+				while (!_isDisposing && await Task.Run(() => LoreSync.FillIndexGapAsync(root, settings, 2500, _logger, cancellationSource.Token)))
+				{
+				}
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			catch (LoreException ex) when (LoreAccess.IsLoginFailure(ex))
+			{
+				// Signed in now rather than at the next sync. Not while an operation runs (the sign-in is one), and not again if dismissed.
+				if (!_loreLoginOpened && !_isDisposing && !_workspace.IsBusy() && !_workspace.IsExternalSyncActive() && DateTime.UtcNow - s_loreLoginOpenedUtc > TimeSpan.FromMinutes(3))
+				{
+					_loreLoginOpened = true;
+					s_loreLoginOpenedUtc = DateTime.UtcNow;
+					_logger.LogInformation("Lore: not logged in to the mirror ({Message}); opening the sign-in.", ex.Message);
+					_mainThreadSynchronizationContext.Post(_ => LogInToLore(() => _mainThreadSynchronizationContext.Post(_ => CheckLoreMirror(), null)), null);
+				}
+			}
+			catch (Exception ex)
+			{
+				// async void: anything thrown here would end the process. Runs every few minutes, so each problem is logged once.
+				if (ex.Message != _loreMirrorError)
+				{
+					_loreMirrorError = ex.Message;
+					_logger.LogWarning(ex, "Lore: couldn't check the mirror's newest changelist ({Message}).", ex.Message);
+				}
+			}
+			finally
+			{
+				_cancelLoreMirrorCheck = null;
+			}
+		}
+
+		// Before picking the latest change to sync: until the background check has run (eg. right after the tab opens), the newest
+		// changes may not be mirrored yet. If Lore can't say, the pick is as in Perforce mode and the sync explains.
+		void EnsureLoreMirrorChangeKnown()
+		{
+			if (!LoreWorkspace.IsLoreMode(_workspaceSettings) || _loreMirrorChange > 0)
+			{
+				return;
+			}
+			_cancelLoreMirrorCheck?.Invoke();
+			DirectoryReference root = ProjectInfo.LocalRootPath;
+			LoreWorkspaceSettings settings = _workspaceSettings.Lore ?? new LoreWorkspaceSettings();
+			ModalTask<int?>? task = ModalTask.Execute(this, "Lore Mirror", "Checking which changelists the Lore mirror has...", cancellationToken => LoreSync.GetNewestMirroredChangeAsync(root, settings, _logger, cancellationToken), ModalTaskFlags.Quiet);
+			if (task != null && task.Succeeded && task.Result != null)
+			{
+				_loreMirrorChecked = DateTime.UtcNow;
+				SetLoreMirrorChange(task.Result.Value);
+			}
+			else if (task != null && task.Failed)
+			{
+				_logger.LogWarning(task.Exception, "Lore: couldn't check the mirror's newest changelist ({Message}).", task.Exception?.Message);
+			}
+		}
+
+		void SetLoreMirrorChange(int change)
+		{
+			if (_loreMirrorChange != change)
+			{
+				_loreMirrorChange = change;
+				BuildList.Invalidate();
+			}
+		}
+
+		void WatchBatchFiles(DirectoryReference root)
+		{
+			List<string> files = LoreLineEndings.GetRecordedCrlfBatchFiles(root).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+			if (_batchFileWatchers.Count > 0 && files.SequenceEqual(_watchedBatchFiles, StringComparer.OrdinalIgnoreCase))
+			{
+				return;
+			}
+			StopBatchFileWatchers();
+			foreach (IGrouping<string, FileReference> folder in files.Select(x => FileReference.Combine(root, x)).GroupBy(x => x.Directory.FullName, StringComparer.OrdinalIgnoreCase))
+			{
+				if (!Directory.Exists(folder.Key))
+				{
+					continue;
+				}
+				try
+				{
+					FileSystemWatcher watcher = new FileSystemWatcher(folder.Key);
+					foreach (FileReference file in folder)
+					{
+						watcher.Filters.Add(file.GetFileName());
+					}
+					watcher.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size;
+					watcher.Changed += (s, e) => PostBatchFileCheck();
+					watcher.Created += (s, e) => PostBatchFileCheck();
+					watcher.Renamed += (s, e) => PostBatchFileCheck();
+					// Eg. the buffer overflowed: the check looks at every recorded file anyway
+					watcher.Error += (s, e) => PostBatchFileCheck();
+					watcher.EnableRaisingEvents = true;
+					_batchFileWatchers.Add(watcher);
+				}
+				catch (Exception ex) when (ex is ArgumentException or IOException)
+				{
+					_logger.LogWarning("Unable to watch {Folder} for batch file changes: {Message}", folder.Key, ex.Message);
+				}
+			}
+			_watchedBatchFiles = files;
+		}
+
+		void StopBatchFileWatchers()
+		{
+			foreach (FileSystemWatcher watcher in _batchFileWatchers)
+			{
+				watcher.Dispose();
+			}
+			_batchFileWatchers.Clear();
+		}
+
+		void PostBatchFileCheck()
+		{
+			// On a thread pool thread (see OnSettingsFileChanged)
+			if (!_isDisposing)
+			{
+				try
+				{
+					_mainThreadSynchronizationContext.Post((o) =>
+					{
+						if (!IsDisposed)
+						{
+							ScheduleBatchFileCheck();
+						}
+					}, null);
+				}
+				catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.ComponentModel.InvalidAsynchronousStateException)
+				{
+				}
+			}
+		}
+
+		void ReloadSettingsFromDisk()
+		{
+			List<string> reloaded = new List<string>();
+			try
+			{
+				if (_workspaceSettings.ReloadIfChanged())
+				{
+					reloaded.Add("workspace");
+				}
+				if (_projectSettings.ReloadIfChanged())
+				{
+					reloaded.Add("project");
+				}
+				if (_settings.ReloadIfChanged())
+				{
+					reloaded.Add("global");
+				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to reload the settings: {Message}", ex.Message);
+				return;
+			}
+			if (reloaded.Count > 0)
+			{
+				_logger.LogInformation("Another program changed the {Settings} settings; reloaded them (backend: {Backend}).", String.Join(", ", reloaded), _workspaceSettings.Backend);
+				ShowLoreSettingsRecovery();
+				UpdateStatusPanel();
+				UpdateSyncActionCheckboxes();
+			}
+		}
+
+		#endregion
+
 		void CancelWorkspaceUpdate()
 		{
 			if (_workspace != null && _workspace.IsBusy() && MessageBox.Show("Are you sure you want to cancel the current operation?", "Cancel operation", MessageBoxButtons.YesNo) == DialogResult.Yes)
 			{
 				_workspace.CancelUpdate();
+
+				// An operation (eg. switching to Lore mode) cleans up before it completes; its progress keeps showing until then
+				if (_workspace.CurrentOperation != null)
+				{
+					UpdateStatusPanel();
+					return;
+				}
 
 				if (_updateCallback != null)
 				{
@@ -1561,6 +2402,31 @@ namespace UnrealGameSync
 			UpdateSyncActionCheckboxes();
 
 			FlashWindow(ParentForm!.Handle, true);
+
+			// The sync just refreshed the mirror's changelist index: pick up its newest changelist now (posted, so the operation has ended)
+			_mainThreadSynchronizationContext.Post(_ => CheckLoreMirror(), null);
+
+			// Lore mode: syncs come from the Lore mirror, which has its own login
+			if (result == WorkspaceUpdateResult.FailedToSync && context.LoreLoginRequired)
+			{
+				context.LoreLoginRequired = false;
+				if (MessageBox.Show(ParentForm, $"{_workspace?.State.LastSyncResultMessage}\n\nLog in to Lore now and sync again? A browser window opens to sign in.", "Lore Login", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+				{
+					WorkspaceUpdateCallback? callback = _updateCallback;
+					LogInToLore(() => StartWorkspaceUpdate(context, callback));
+				}
+			}
+
+			if (context.LoreOpenFilesNeedingAttention.Count > 0)
+			{
+				const int MaxListed = 20;
+				string list = String.Join("\n", context.LoreOpenFilesNeedingAttention.Take(MaxListed));
+				if (context.LoreOpenFilesNeedingAttention.Count > MaxListed)
+				{
+					list += $"\n... and {context.LoreOpenFilesNeedingAttention.Count - MaxListed} more (see the log)";
+				}
+				MessageBox.Show(ParentForm, $"These open files need attention before you submit them:\n\n{list}", "Open Files", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+			}
 
 			// Do this last because it may result in the control being disposed
 			if (result == WorkspaceUpdateResult.FailedToSyncLoginExpired)
@@ -2969,7 +3835,7 @@ namespace UnrealGameSync
 
 			Font currentFont = (change.Number == _workspace.PendingChangeNumber || change.Number == _workspace.CurrentChangeNumber) ? _selectedBuildFont! : _buildFont!;
 
-			bool allowSync = CanSyncChange(change.Number, false);
+			bool allowSync = CanSyncChange(change.Number, false) && !IsNotMirroredToLore(change.Number);
 			int badgeAlpha = allowSync ? 255 : 128;
 			Color baseTextColor = ProgramApplicationContext.GetTheme().TextColor;
 			Color backgroundColor = ProgramApplicationContext.GetTheme().InputBackgroundColor;
@@ -4230,7 +5096,12 @@ namespace UnrealGameSync
 				{
 					Tuple<string, float> progress = _workspace.CurrentProgress;
 
-					if (_workspace.PendingChangeNumber == -1)
+					if (_workspace.CurrentOperation != null)
+					{
+						// With the time it has been running (the panel redraws while it runs, so it counts up)
+						summaryLine.AddText($"{_workspace.CurrentOperation.Name}{(_workspace.CurrentOperation.CancelRequested ? " (cancelling)" : "")}... ({WorkspaceOperation.FormatElapsed(_workspace.CurrentOperation.Elapsed)}) | ");
+					}
+					else if (_workspace.PendingChangeNumber == -1)
 					{
 						summaryLine.AddText("Working... | ");
 					}
@@ -4316,6 +5187,24 @@ namespace UnrealGameSync
 				AddHordeStatus(projectLine);
 				projectLine.AddText("  |  ");
 				projectLine.AddLink("Settings...", FontStyle.Regular, (p, r) => { _owner.EditSelectedProject(this); });
+				if (LoreWorkspace.IsLoreMode(_workspaceSettings))
+				{
+					// Syncs come from the Lore mirror; the link has Lore mode's commands (as Options > Lore Mirror)
+					projectLine.AddText("  |  ");
+					projectLine.AddLink("Lore mode \u25BE", FontStyle.Regular, (p, r) => { ShowLoreMenu(r); });
+					string? pendingStream = GetPendingLoreStream();
+					if (pendingStream != null)
+					{
+						projectLine.AddText("  |  ");
+						projectLine.AddLink($"Switch to {pendingStream} pending \u25BE", FontStyle.Bold, (p, r) => { ShowPendingLoreStreamMenu(pendingStream, r); });
+					}
+				}
+				else if (_settings.Global.EnableLoreMode && LoreWorkspace.IsLoreAvailable(ProjectInfo.StreamName, _perforceMonitor.LatestProjectConfigFile, _settings.Global.LoreMirrors))
+				{
+					// The Lore mirror has the stream: the link offers Lore mode (as Options > Lore Mirror)
+					projectLine.AddText("  |  ");
+					projectLine.AddLink("Perforce mode \u25BE", FontStyle.Regular, (p, r) => { ShowLoreMenu(r); });
+				}
 				lines.Add(projectLine);
 
 				// Spacer
@@ -4573,14 +5462,17 @@ namespace UnrealGameSync
 			StatusLine? caption = null;
 			if (StreamName != null)
 			{
+				// In Lore mode the files come from the mirror's branch, so the caption names that instead of the stream
+				LoreWorkspaceSettings? lore = LoreWorkspace.IsLoreMode(_workspaceSettings) ? _workspaceSettings.Lore : null;
+				string captionText = (lore != null && !String.IsNullOrEmpty(lore.Remote)) ? $"{lore.Remote} ({lore.Branch})" : StreamName;
 				caption = new StatusLine();
 				if (_workspace.IsBusy() || _workspace.IsExternalSyncActive())
 				{
-					caption.AddText(StreamName);
+					caption.AddText(captionText);
 				}
 				else
 				{
-					caption.AddLink(StreamName + "\u25BE", FontStyle.Bold, (p, r) => { SelectOtherStream(r); });
+					caption.AddLink(captionText + "\u25BE", FontStyle.Bold, (p, r) => { SelectOtherStream(r); });
 				}
 			}
 
@@ -4966,6 +5858,11 @@ namespace UnrealGameSync
 
 		private void SelectStream(string newStreamName)
 		{
+			if (LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				SelectLoreStream(newStreamName);
+				return;
+			}
 			if (StreamName != newStreamName)
 			{
 				if (_workspace.IsBusy())
@@ -5026,6 +5923,98 @@ namespace UnrealGameSync
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// The stream a Lore mode stream switch moves the workspace to on its next sync, if one is pending
+		/// </summary>
+		string? GetPendingLoreStream()
+		{
+			LoreWorkspaceSettings? lore = _workspaceSettings.Lore;
+			if (!LoreWorkspace.IsLoreMode(_workspaceSettings) || lore == null)
+			{
+				return null;
+			}
+			return (lore.IsOnOtherStreamThanClient || LorePerforceSync.IsClientSwitchUnfinished(ProjectInfo.DataFolder)) ? lore.Stream : null;
+		}
+
+		/// <summary>
+		/// The stream a pending Lore stream switch moves to, if this window still lists another stream's changes (and has its archives and
+		/// build steps)
+		/// </summary>
+		string? GetStreamThisWindowIsStaleFor()
+		{
+			ReloadSettingsFromDisk();
+			string? pendingStream = GetPendingLoreStream();
+			return (pendingStream != null && !String.Equals(pendingStream, StreamName, StringComparison.OrdinalIgnoreCase)) ? pendingStream : null;
+		}
+
+		/// <summary>
+		/// 'ugs switch', which moves the Perforce client as Perforce mode does, then (now, or when you sync) a sync that moves the files
+		/// </summary>
+		void SelectLoreStream(string newStreamName, bool syncNow = false)
+		{
+			ReloadSettingsFromDisk();
+			string? pendingStream = GetPendingLoreStream();
+			string? recordedStream = _workspaceSettings.Lore?.ClientStream ?? StreamName;
+			if (pendingStream == null && String.Equals(newStreamName, LoreWorkspace.GetStreamName(_workspaceSettings, StreamName), StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+			bool cancels = pendingStream != null && String.Equals(newStreamName, recordedStream, StringComparison.OrdinalIgnoreCase) && !LorePerforceSync.IsClientSwitchUnfinished(ProjectInfo.DataFolder);
+			if (!cancels && !syncNow)
+			{
+				TaskDialogButton now = new TaskDialogButton("Switch and Sync Now");
+				TaskDialogButton later = new TaskDialogButton("Switch, Sync Later");
+				TaskDialogPage page = new TaskDialogPage
+				{
+					Caption = "Switch Stream",
+					Heading = $"Switch the workspace to {newStreamName}?",
+					Text = $"As in Perforce mode, the Perforce workspace moves to the stream now and the files move on the next sync: to the newest changelist the Lore mirror has, or to the one you pick from the list. On a full workspace that sync takes about 15-20 minutes.\n\nUntil then nothing on disk changes, and switching back to {recordedStream} cancels it.",
+					Icon = TaskDialogIcon.Information,
+					Buttons = { now, later, TaskDialogButton.Cancel },
+					DefaultButton = now,
+				};
+				TaskDialogButton choice = TaskDialog.ShowDialog(this, page);
+				if (choice != now && choice != later)
+				{
+					return;
+				}
+				syncNow = choice == now;
+			}
+
+			LoreStreamSwitchResult? result = null;
+			RunLoreCommand($"Switching to {newStreamName}", async context => result = await LoreModeCommands.SwitchStreamAsync(context, newStreamName), error =>
+			{
+				if (error != null || result == null)
+				{
+					ShowLoreError("Switch Stream", error ?? new InvalidOperationException("No result."), () => SelectLoreStream(newStreamName, syncNow));
+					return;
+				}
+				bool windowOnStream = String.Equals(StreamName, result.Stream, StringComparison.OrdinalIgnoreCase);
+				if (result.Cancelled || !syncNow)
+				{
+					if (result.ClientMoved && !windowOnStream)
+					{
+						ClientStreamChanged();
+					}
+				}
+				else if (windowOnStream)
+				{
+					StartSync(result.NewestChange, false);
+				}
+				else
+				{
+					// Files only: this window's archives and build steps are the old stream's. It reopens on the new stream after the sync.
+					StartWorkspaceUpdate(result.NewestChange, WorkspaceUpdateOptions.Sync, syncResult =>
+					{
+						if (syncResult == WorkspaceUpdateResult.Success)
+						{
+							ClientStreamChanged();
+						}
+					}, false);
+				}
+			});
 		}
 
 		private void ViewLastSyncStatus()
@@ -5645,6 +6634,7 @@ namespace UnrealGameSync
 			OptionsContextMenu_PreferSlnx.Checked = _settings.Global.PreferSlnx;
 			OptionsContextMenu_PreferSlnf.Checked = _settings.Global.PreferSlnf;
 			UpdatePreferSolutionFileTypeText();
+			_loreMenu.Visible = IsLoreModeOffered();
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
@@ -5979,6 +6969,12 @@ namespace UnrealGameSync
 
 		public void SyncLatestChange()
 		{
+			string? staleFor = GetStreamThisWindowIsStaleFor();
+			if (staleFor != null)
+			{
+				SelectLoreStream(staleFor, true);
+				return;
+			}
 			SyncLatestChange(null);
 		}
 
@@ -6248,6 +7244,11 @@ namespace UnrealGameSync
 		public void Activate()
 		{
 			UpdateSyncActionCheckboxes();
+			ScheduleBatchFileCheck();
+			if (DateTime.UtcNow - _loreMirrorChecked > TimeSpan.FromSeconds(30))
+			{
+				CheckLoreMirror();
+			}
 
 			_perforceMonitor?.Refresh();
 
@@ -6293,7 +7294,8 @@ namespace UnrealGameSync
 							ChangeLayoutInfo layoutInfo = GetChangeLayoutInfo(change);
 							if (layoutInfo._descriptionBadges.Count == 0 || clientPoint.X < GetBadgeListLocation(layoutInfo._descriptionBadges, descriptionBounds, HorizontalAlign.Right, VerticalAlignment.Middle).X - 2)
 							{
-								BuildListToolTip.Show(change.Description, BuildList, new Point(descriptionBounds.Left, descriptionBounds.Bottom + 2));
+								string toolTip = IsNotMirroredToLore(change.Number) ? $"Not in the Lore mirror yet (it has up to CL {_loreMirrorChange}).\n\n{change.Description}" : change.Description;
+								BuildListToolTip.Show(toolTip, BuildList, new Point(descriptionBounds.Left, descriptionBounds.Bottom + 2));
 								ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
 								return;
 							}
@@ -6806,6 +7808,10 @@ namespace UnrealGameSync
 				{
 					_logger.LogInformation("Sync ignored; already at or ahead of CL ({CurrentChange} >= {Change})", _workspace.CurrentChangeNumber, changeNumber);
 				}
+				else if (GetStreamThisWindowIsStaleFor() is string staleFor)
+				{
+					SyncLog.AppendLine($"Scheduled sync skipped: the workspace is switching to {staleFor}, and this window lists {StreamName}'s changes.");
+				}
 				else
 				{
 					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync
@@ -6875,6 +7881,7 @@ namespace UnrealGameSync
 				}
 			}
 
+			EnsureLoreMirrorChangeKnown();
 			for (int idx = 0; idx < BuildList.Items.Count; idx++)
 			{
 				ChangesRecord? change = (ChangesRecord?)BuildList.Items[idx].Tag;
@@ -6882,6 +7889,7 @@ namespace UnrealGameSync
 				{
 					EventSummary? summary = _eventMonitor.GetSummaryForChange(change.Number);
 					if (CanSyncChange(change.Number, false)
+						&& !IsNotMirroredToLore(change.Number)
 						&& CanSyncChangeType(changeType, change.Number, summary))
 					{
 						if (changeType.FindNewestGoodContent)
@@ -6926,7 +7934,7 @@ namespace UnrealGameSync
 					break;
 				}
 
-				if (!CanSyncChange(nextChangeNumber, false))
+				if (!CanSyncChange(nextChangeNumber, false) || IsNotMirroredToLore(nextChangeNumber))
 				{
 					break;
 				}
@@ -6982,6 +7990,19 @@ namespace UnrealGameSync
 			// If an overlay (e.g. a clean) is already open for this tab, bail out early
 			if (_overlay.ShowingOverlay)
 			{
+				return;
+			}
+
+			if (LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				if (LoreSyncedRecords.IsActive(_workspaceDataFolder))
+				{
+					CleanLoreWorkspace();
+				}
+				else
+				{
+					MessageBox.Show(ParentForm, "Clean Workspace works from Perforce's have table, which Lore mode keeps in sync with the disk from the workspace's first Lore sync.\n\nSync the workspace once, then clean it.", "Clean Workspace", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				}
 				return;
 			}
 
@@ -7052,6 +8073,11 @@ namespace UnrealGameSync
 		// to running `ugs crossbranchcache`, but from the branch that's already open in the GUI.
 		private void PrimeCrossBranchCache()
 		{
+			if (LoreWorkspace.IsLoreMode(_workspaceSettings))
+			{
+				MessageBox.Show(this, "The cross-branch cache records the files Perforce's have table lists, which doesn't describe a workspace in Lore mode.", "Prime Cross-Branch Cache", MessageBoxButtons.OK);
+				return;
+			}
 			if (_workspace == null || _workspace.IsBusy())
 			{
 				MessageBox.Show(this, "Please wait for the current operation to finish before priming the cross-branch cache.", "Prime Cross-Branch Cache", MessageBoxButtons.OK);

@@ -60,7 +60,7 @@ namespace UnrealGameSync
 		{
 			Dictionary<string, string> output = new Dictionary<string, string>(postSyncVariables);
 			
-			if (step.Contains("$(StreamPrefix)", StringComparison.OrdinalIgnoreCase))
+			if (step.Contains("$(StreamPrefix)", StringComparison.OrdinalIgnoreCase) && !output.ContainsKey("StreamPrefix"))
 			{
 				if (!String.IsNullOrWhiteSpace(Project.StreamName))
 				{

@@ -100,6 +100,7 @@ namespace UnrealGameSync
 			// Read the user's settings
 			_settings = UserSettings.Create(dataFolder, serviceProvider.GetRequiredService<ILogger<UserSettings>>());
 			PerforceModalTask.UpdateLoginOptions(_settings);
+			UgsTelemetry.SendEvent("Lore_Settings", new { EnableLoreMode = _settings.Global.EnableLoreMode, LoreMirrors = _settings.Global.LoreMirrors.Count });
 			if (!String.IsNullOrEmpty(projectFileName))
 			{
 				string fullProjectFileName = Path.GetFullPath(projectFileName);

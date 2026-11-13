@@ -54,6 +54,7 @@ namespace UnrealGameSync
 			public string StreamName { get; }
 			public bool RequiresStreamSwitch { get; private set; }
 			public bool HasOpenFiles { get; private set; }
+			public bool IsLoreMode { get; private set; }
 
 			public ValidateWorkspaceTask(string workspaceName, string streamName)
 			{
@@ -66,6 +67,12 @@ namespace UnrealGameSync
 				ClientRecord spec = await perforce.GetClientAsync(WorkspaceName, cancellationToken);
 
 				string? currentStreamName = spec.Stream;
+				if (!String.IsNullOrEmpty(spec.Root) && UserWorkspaceSettings.TryLoad(new EpicGames.Core.DirectoryReference(spec.Root), out UserWorkspaceSettings? settings) && Lore.LoreWorkspace.IsLoreMode(settings))
+				{
+					// Lore mode syncs the stream its settings name (a pending 'ugs switch' moves the Perforce client there on the next sync)
+					IsLoreMode = true;
+					currentStreamName = settings.Lore?.Stream ?? currentStreamName;
+				}
 				if (currentStreamName == null || currentStreamName != StreamName)
 				{
 					RequiresStreamSwitch = true;
@@ -200,6 +207,13 @@ namespace UnrealGameSync
 			ModalTask? task = PerforceModalTask.Execute(owner, "Checking workspace", "Checking workspace, please wait...", perforce, validateWorkspace.RunAsync, serviceProvider.GetRequiredService<ILogger<ValidateWorkspaceTask>>());
 			if (task != null && task.Succeeded)
 			{
+				if (validateWorkspace.RequiresStreamSwitch && validateWorkspace.IsLoreMode)
+				{
+					// Switching the Perforce client alone would leave Lore's files and settings on the old stream
+					MessageBox.Show(String.Format("{0} is in Lore mode, where UGS can't switch its stream from a link. Pick another workspace, or switch it from the command line ('ugs.cmd switch {1}' from the workspace folder, then a sync) and open the link again.", validateWorkspace.WorkspaceName, streamName), "Switch Streams", MessageBoxButtons.OK, MessageBoxIcon.Information);
+					selectedWorkspaceInfo = null;
+					return false;
+				}
 				if (validateWorkspace.RequiresStreamSwitch)
 				{
 					string message;

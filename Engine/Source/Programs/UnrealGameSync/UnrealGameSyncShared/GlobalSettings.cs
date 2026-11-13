@@ -72,6 +72,15 @@ namespace UnrealGameSync
 		public string Arguments { get; set; } = "";
 	}
 
+	/// <summary>
+	/// The Lore mirror of a depot's streams (see UnrealGameSync.Lore.LoreWorkspace.GetConfiguredRemote)
+	/// </summary>
+	public class LoreMirrorSettings
+	{
+		public string Depot { get; set; } = "";
+		public string Remote { get; set; } = "";
+	}
+
 	public class GlobalSettings
 	{
 		public string? LatestVersion { get; set; }
@@ -86,12 +95,27 @@ namespace UnrealGameSync
 		public List<UserPostSyncStep> PostSyncSteps { get; init; } = new List<UserPostSyncStep>();
 
 		public bool LogSyncRecords { get; set; } = false;
+
+		// Lore mode (UnrealGameSync.Lore) is offered only when enabled; workspaces already in Lore mode keep working either way
+		public bool EnableLoreMode { get; set; } = false;
+
+		// Lore mirrors by depot; they take precedence over a project's [Lore] Remote=
+		public List<LoreMirrorSettings> LoreMirrors { get; init; } = new List<LoreMirrorSettings>();
+
+		// After each Lore sync, record the files Lore wrote at the sync's changelist in Perforce's have table, so checkouts get the right
+		// base (see UnrealGameSync.Lore.LoreSyncedRecords). Not read yet: always on until Lore mode supports workspaces detached from Perforce.
+		public bool LoreKeepPerforceInSync { get; set; } = true;
 	}
 
 	public class GlobalSettingsFile
 	{
 		public FileReference File { get; }
 		public GlobalSettings Global { get; }
+
+		// The global settings as this process last read or wrote the file, so changes another process saves meanwhile aren't lost
+		// (SettingsFileMerge)
+		readonly SettingsFileBaseline _baseline = new SettingsFileBaseline();
+		readonly object _lockObject = new object();
 
 		public UserProjectSettings FindOrAddProjectSettings(ProjectInfo projectInfo, UserWorkspaceSettings settings, ILogger logger)
 		{
@@ -133,6 +157,22 @@ namespace UnrealGameSync
 		{
 			File = file;
 			Global = global;
+			if (FileReference.Exists(file))
+			{
+				SettingsFileMerge.Record(_baseline, file, global);
+			}
+		}
+
+		/// <summary>
+		/// Picks up the changes another process (eg. 'ugs filter -Global' from the command line) saved to the global settings file since this
+		/// one last read or wrote it; what this process changed since stays as it is. Returns whether the settings changed.
+		/// </summary>
+		public bool ReloadIfChanged()
+		{
+			lock (_lockObject)
+			{
+				return SettingsFileMerge.Reload(File, Global, _baseline, Array.Empty<string>());
+			}
 		}
 
 		public static GlobalSettingsFile Create(FileReference file)
@@ -149,7 +189,10 @@ namespace UnrealGameSync
 		{
 			try
 			{
-				Utility.SaveJson(File, Global);
+				lock (_lockObject)
+				{
+					SettingsFileMerge.Save(File, Global, _baseline, Array.Empty<string>());
+				}
 				return true;
 			}
 			catch (Exception ex)
@@ -201,7 +244,7 @@ namespace UnrealGameSync
 			ProjectInfo.ValidateProjectPath(projectPath);
 
 			UserWorkspaceSettings? settings;
-			if (!UserWorkspaceSettings.TryLoad(rootDir, out settings))
+			if (!UserWorkspaceSettings.TryLoad(rootDir, out settings) && !(Lore.LoreWorkspaceBackup.TryRestore(rootDir, clientName, logger) && UserWorkspaceSettings.TryLoad(rootDir, out settings)))
 			{
 				settings = new UserWorkspaceSettings();
 				settings.RootDir = rootDir;

@@ -37,7 +37,13 @@ namespace UnrealGameSyncCmd
 		public static async Task<int> Main(string[] rawArgs)
 		{
 			DirectoryReference globalConfigFolder;
-			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+			string? dataDirOverride = Environment.GetEnvironmentVariable("UGS_DATA_DIR");
+			if (!String.IsNullOrEmpty(dataDirOverride))
+			{
+				// Lets a test build keep its settings, filters and logs apart from the user's real UGS installation
+				globalConfigFolder = new DirectoryReference(dataDirOverride);
+			}
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
 				globalConfigFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
 			}
@@ -46,6 +52,10 @@ namespace UnrealGameSyncCmd
 				globalConfigFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.UserProfile)!, ".config", "UnrealGameSync");
 			}
 			DirectoryReference.CreateDirectory(globalConfigFolder);
+
+			EpicGames.Perforce.PerfTrace.InitializeFromEnvironment("ugs", rawArgs);
+			EpicGames.Perforce.PerfTrace.Write("data_dir", ("path", globalConfigFolder.FullName), ("cwd", Environment.CurrentDirectory));
+			PerfSampler.StartIfEnabled(DirectoryReference.GetCurrentDirectory());
 
 			string logName;
 			DirectoryReference logFolder;
@@ -111,6 +121,8 @@ namespace UnrealGameSyncCmd
 				GlobalSettingsFile settings = globalSettings;
 
 				CommandLineArguments args = new CommandLineArguments(rawArgs);
+
+				using CancellationTokenSource commandCancellationSource = new CancellationTokenSource();
 
 				string? commandName;
 				if (!args.TryGetPositionalArgument(out commandName))
@@ -216,6 +228,20 @@ namespace UnrealGameSyncCmd
 
 				ICommand instance = (ICommand)Activator.CreateInstance(command.Type)!;
 
+				// For commands that stop cleanly, the first Ctrl+C cancels the command, which then cleans up after itself (a second one ends the process)
+				if (instance is Command { HandlesCancellation: true })
+				{
+					Console.CancelKeyPress += (sender, e) =>
+					{
+						if (!commandCancellationSource.IsCancellationRequested)
+						{
+							e.Cancel = true;
+							Console.Error.WriteLine("Cancelling...");
+							commandCancellationSource.Cancel();
+						}
+					};
+				}
+
 				switch (instance)
 				{
 					//////////////////////////////////////
@@ -263,9 +289,24 @@ namespace UnrealGameSyncCmd
 					//////////////////////////////////////
 					case Command contextCommand:
 						{
-							using CommandContext commandContext = await CommandContext.CreateAsync(args, serviceProvider,logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+							CommandContext commandContextInstance;
+							using (EpicGames.Perforce.PerfTrace.Phase("cli_context"))
+							{
+								commandContextInstance = await CommandContext.CreateAsync(args, serviceProvider,logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage, commandCancellationSource.Token);
+							}
+							using CommandContext commandContext = commandContextInstance;
 
-							await contextCommand.ExecuteAsync(commandContext!);
+							using (EpicGames.Perforce.PerfTrace.Phase("cli_command", ("command", command.Name)))
+							{
+								try
+								{
+									await contextCommand.ExecuteAsync(commandContext!);
+								}
+								catch (OperationCanceledException) when (commandCancellationSource.IsCancellationRequested)
+								{
+									throw new UserErrorException(UgsExitCodes.Cancelled, "Cancelled.");
+								}
+							}
 							break;
 						}
 				}

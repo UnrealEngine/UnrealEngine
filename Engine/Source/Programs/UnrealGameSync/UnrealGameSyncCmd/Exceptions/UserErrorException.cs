@@ -22,5 +22,15 @@ namespace UnrealGameSyncCmd.Exceptions
 			: this(LogEvent.Create(LogLevel.Error, message, args))
 		{
 		}
+
+		/// <summary>
+		/// With an exit code other than 1 (see <see cref="UnrealGameSync.UgsExitCodes"/>)
+		/// </summary>
+		public UserErrorException(int code, string message, params object[] args)
+			: base(LogEvent.Create(LogLevel.Error, message, args).ToString())
+		{
+			Event = LogEvent.Create(LogLevel.Error, message, args);
+			Code = code;
+		}
 	}
 }

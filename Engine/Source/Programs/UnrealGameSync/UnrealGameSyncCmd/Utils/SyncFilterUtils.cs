@@ -1,6 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
@@ -18,24 +17,8 @@ namespace UnrealGameSyncCmd.Utils
 			string projectIdentifier,
 			ILogger logger)
 		{
-			Dictionary<Guid, WorkspaceSyncCategory> syncCategories = ConfigUtils.GetSyncCategories(projectConfig);
-			
-			// check if any category is from the role
-			IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig, projectIdentifier);
-			if (roles.TryGetValue(contextUserProjectSettings.Preset, out Preset? role))
-			{
-				foreach (RoleCategory roleCategory in role.Categories.Values)
-				{
-					if (syncCategories.TryGetValue(roleCategory.Id, out WorkspaceSyncCategory? category))
-					{
-						category.Enable = roleCategory.Enabled;
-					}
-				}
-			}
-
-			ConfigSection? perforceSection = projectConfig.FindSection("Perforce");
-
-			List<SyncFilterLine> combinedSyncFilter = GlobalSettingsFile.GetCombinedSyncFilterLines(syncCategories, contextUserProjectSettings.Preset, roles, userSettings.Global.Filter, workspaceSettings.Filter, perforceSection);
+			// Shared with the GUI and Lore mode's commands, which must describe the same files
+			List<SyncFilterLine> combinedSyncFilter = WorkspaceSyncInputs.ReadSyncFilterLines(workspaceSettings, contextUserProjectSettings, userSettings, projectConfig, projectIdentifier);
 			GlobalSettingsFile.SaveSyncFilterFile(workspaceSettings.RootDir, combinedSyncFilter, logger);
 			return combinedSyncFilter.Select(x => x.Line).ToArray();
 		}

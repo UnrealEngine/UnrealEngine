@@ -63,6 +63,30 @@ namespace UnrealGameSyncCmd
 				"Syncs the current workspace to the given changelist, optionally removing all local state.",
 				maxPositionalArguments: 1
 			),
+				new CommandInfo("backend", typeof(BackendCommand), typeof(BackendCommandOptions),
+				"ugs backend [lore|perforce] [-Preview] [-Binaries] [-Remote=<url>] [-Branch=<name>] [-Store=<dir>] [-ReplaceLocalEdits]",
+				"Shows or switches where the workspace's files come from: Perforce, or the Lore mirror. Switching to Lore lets Lore take over the files already synced (no re-download); -Preview says what that does without doing it."
+			),
+				new CommandInfo("lore-check", typeof(LoreCheckCommand), typeof(LoreCheckCommandOptions),
+				"ugs lore-check [-Repair]",
+				"For a workspace in Lore mode: finds files Perforce changed outside UGS (eg. P4V's Get Latest, or reverting a file), which Perforce mode would put back at the workspace's changelist on its next sync. -Repair puts them back. Your changes (open or writable files) are left alone."
+			),
+				new CommandInfo("clean", typeof(CleanCommand), null,
+				"ugs clean",
+				"For a workspace in Lore mode that keeps Perforce in sync with Lore: rebuilds Perforce's have table from the files on disk (eg. after an interrupted sync). No file changes."
+			),
+				new CommandInfo("lore-index", typeof(LoreIndexCommand), typeof(LoreIndexCommandOptions),
+				"ugs lore-index [-Remote=<url>] [-Branch=<name>] [-Store=<dir>] [-Rebuild] [-Extend=<change>] [-Lookup=<change>] [-Verify] [-Stream=<depot path>]",
+				"Builds or refreshes the changelist-to-revision index for a Lore mirror branch, and optionally resolves a changelist or checks the index against Perforce."
+			),
+				new CommandInfo("lore-login", typeof(LoreLoginCommand), typeof(LoreLoginCommandOptions),
+				"ugs lore-login [-Remote=<url>] [-CheckOnly]",
+				"Checks access to a Lore repository, running the browser sign-in if there is no valid login."
+			),
+				new CommandInfo("lore-view", typeof(LoreViewCommand), typeof(LoreViewCommandOptions),
+				"ugs lore-view [-Output=<file>] [-Check=<paths file>] [-Verbose]",
+				"Prints the Lore view equivalent to the workspace's sync paths and sync filter, optionally checking it against UGS's filtering for a list of paths."
+			),
 				new CommandInfo("clients", typeof(ClientsCommand), typeof(ClientsCommandOptions),
 				"ugs clients",
 				"Lists all clients suitable for use on the current machine."

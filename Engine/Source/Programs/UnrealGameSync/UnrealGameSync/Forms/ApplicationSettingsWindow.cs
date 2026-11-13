@@ -117,6 +117,7 @@ namespace UnrealGameSync
 			KeepInTrayCheckBox.Checked = settings.KeepInTray;
 			FilterProjectsByWorkspaceCheckBox.Checked = settings.FilterProjectsByWorkspace;
 			IpSpecificTicketsCheckBox.Checked = settings.EffectiveUseIpSpecificTickets;
+			EnableLoreModeCheckBox.Checked = settings.Global.EnableLoreMode;
 
 			foreach (KeyValuePair<string, string> themeIdNamePair in settings.ThemeList)
 			{
@@ -348,6 +349,12 @@ namespace UnrealGameSync
 			if (didThemeChange)
 			{
 				_settings.Theme = _settings.LoadTheme(themeId);
+				_settings.Save(_logger);
+			}
+
+			if (_settings.Global.EnableLoreMode != EnableLoreModeCheckBox.Checked)
+			{
+				_settings.Global.EnableLoreMode = EnableLoreModeCheckBox.Checked;
 				_settings.Save(_logger);
 			}
 

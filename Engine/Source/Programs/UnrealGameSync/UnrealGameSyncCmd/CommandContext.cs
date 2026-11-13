@@ -11,6 +11,7 @@ using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 
 using UnrealGameSync;
+using UnrealGameSync.Lore;
 using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd
@@ -45,6 +46,11 @@ namespace UnrealGameSyncCmd
 
 		public ConfigFile? ProjectConfig { get; private set; }
 
+		/// <summary>
+		/// Cancelled by Ctrl+C
+		/// </summary>
+		public CancellationToken CancellationToken { get; private set; }
+
 		private CommandContext(IServiceProvider serviceProvider)
 		{
 			ServiceProvider = serviceProvider;
@@ -55,6 +61,14 @@ namespace UnrealGameSyncCmd
 			PerforceClient?.Dispose();
 		}
 
+		/// <summary>
+		/// The workspace, for Lore mode's commands (shared with the GUI, see LoreModeCommands)
+		/// </summary>
+		public LoreCommandContext CreateLoreCommandContext()
+		{
+			return new LoreCommandContext(PerforceClient!, ProjectInfo!, UserWorkspaceSettings!, UserProjectSettings!, UserSettings!, ProjectConfig!, WorkspaceState!.Current.CurrentChangeNumber, Logger!) { CancellationToken = CancellationToken, State = WorkspaceState };
+		}
+
 		public static async Task<CommandContext> CreateAsync(
 			CommandLineArguments arguments,
 			IServiceProvider serviceProvider,
@@ -63,9 +77,11 @@ namespace UnrealGameSyncCmd
 			GlobalSettingsFile userSettings,
 			UserSettings? globalSettings,
 			IHordeClient? hordeClient,
-			ICloudStorage? cloudStorage)
+			ICloudStorage? cloudStorage,
+			CancellationToken cancellationToken = default)
 		{
 			CommandContext context = new CommandContext(serviceProvider);
+			context.CancellationToken = cancellationToken;
 			context.Arguments = arguments;
 			context.Logger = logger;
 			context.LoggerFactory = loggerFactory;
@@ -74,17 +90,41 @@ namespace UnrealGameSyncCmd
 			context.HordeClient = hordeClient;
 			context.CloudStorage = cloudStorage;
 			context.UserWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
-			context.PerforceClient = await PerforceConnectionUtils.ConnectAsync(context.UserWorkspaceSettings!, context.LoggerFactory!);
+			string? recovery = LoreWorkspaceBackup.DescribeRecovery(context.UserWorkspaceSettings.LoreRecovery);
+			if (recovery != null)
+			{
+				logger.LogWarning("{Message}", recovery);
+			}
+
+			// Workspaces in Lore mode work without Perforce: the connection is only made if a command needs it, and the project's
+			// paths, state and config come from the settings and the synced files
+			bool loreMode = LoreWorkspace.IsLoreMode(context.UserWorkspaceSettings);
+			if (loreMode)
+			{
+				context.PerforceClient = PerforceConnectionUtils.CreateLazy(context.UserWorkspaceSettings!, context.LoggerFactory!);
+			}
+			else
+			{
+				context.PerforceClient = await PerforceConnectionUtils.ConnectAsync(context.UserWorkspaceSettings!, context.LoggerFactory!);
+			}
 			
 
 			// get the local path for the project
-			List<WhereRecord> records = await context.PerforceClient.WhereAsync($"//{context.UserWorkspaceSettings.ClientName}{context.UserWorkspaceSettings.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync();
-			if(records.Count == 0)
+			string localProjectPath;
+			if (loreMode)
 			{
-				throw new Exception($"Unable to find a local path for the project. Client: {context.UserWorkspaceSettings.ClientName}, ProjectPath: {context.UserWorkspaceSettings.ProjectPath}");
+				localProjectPath = LoreWorkspace.GetLocalProjectPath(context.UserWorkspaceSettings).FullName;
 			}
+			else
+			{
+				List<WhereRecord> records = await context.PerforceClient.WhereAsync($"//{context.UserWorkspaceSettings.ClientName}{context.UserWorkspaceSettings.ProjectPath}", CancellationToken.None).Where(x => !x.Unmap).ToListAsync(CancellationToken.None);
+				if(records.Count == 0)
+				{
+					throw new Exception($"Unable to find a local path for the project. Client: {context.UserWorkspaceSettings.ClientName}, ProjectPath: {context.UserWorkspaceSettings.ProjectPath}");
+				}
 
-			string localProjectPath = records[0].Path;
+				localProjectPath = records[0].Path;
+			}
 
 			context.UserWorkspaceSettings.LocalProjectPath = new FileReference(localProjectPath);
 
@@ -99,7 +139,7 @@ namespace UnrealGameSyncCmd
 				context.WorkspaceState.Current.StreamName,
 				context.WorkspaceState.Current.ProjectIdentifier,
 				context.WorkspaceState.Current.IsEnterpriseProject);
-			context.ProjectConfig = await ConfigUtils.ReadProjectConfigFileAsync(context.PerforceClient, context.ProjectInfo, context.Logger, CancellationToken.None);
+			context.ProjectConfig = loreMode ? await LoreConfigFiles.ReadProjectConfigFileAsync(context.ProjectInfo, context.UserWorkspaceSettings.Lore ?? new LoreWorkspaceSettings(), context.Logger, CancellationToken.None) : await ConfigUtils.ReadProjectConfigFileAsync(context.PerforceClient, context.ProjectInfo, context.Logger, CancellationToken.None);
 			context.UserProjectSettings = context.UserSettings!.FindOrAddProjectSettings(context.ProjectInfo, context.UserWorkspaceSettings, context.Logger);
 
 			if (String.IsNullOrWhiteSpace(context.UserProjectSettings.Version))

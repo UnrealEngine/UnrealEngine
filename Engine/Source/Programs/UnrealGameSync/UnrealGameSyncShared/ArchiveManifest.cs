@@ -140,6 +140,7 @@ namespace UnrealGameSync
 						progress.Set(fraction);
 					}
 				}
+				EpicGames.Perforce.PerfTrace.Write("zip_extracted", ("files", extracted), ("bytes", extractedBytes), ("entries", zip.Entries.Count));
 				return (extracted, extractedBytes);
 			}
 		}
@@ -183,6 +184,7 @@ namespace UnrealGameSync
 					progress.Set(fraction);
 				}
 			}
+			EpicGames.Perforce.PerfTrace.Write("archive_removed", ("files", removed), ("manifest_files", manifest.Files.Count));
 			return removed;
 		}
 	}

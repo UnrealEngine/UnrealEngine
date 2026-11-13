@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
+using UnrealGameSync.Lore;
 
 namespace UnrealGameSyncCmd.Utils
 {
@@ -15,6 +16,18 @@ namespace UnrealGameSyncCmd.Utils
 		public static async Task<WorkspaceStateWrapper> ReadWorkspaceState(IPerforceConnection perforceClient, UserWorkspaceSettings settings, GlobalSettingsFile userSettings, ILogger logger)
 		{
 			WorkspaceStateWrapper state = userSettings.FindOrAddWorkspaceState(settings);
+
+			// Lore mode follows the stream its settings record: a Lore stream switch moves the Perforce client before the files
+			if (LoreWorkspace.IsLoreMode(settings))
+			{
+				if (state.Current.SettingsTimeUtc != settings.LastModifiedTimeUtc)
+				{
+					logger.LogDebug("Updating state due to modified settings timestamp");
+					ProjectInfo loreInfo = await LoreWorkspace.CreateProjectInfoAsync(settings, state.Current.StreamName, CancellationToken.None);
+					state.Modify(x => x.UpdateCachedProjectInfo(loreInfo, settings.LastModifiedTimeUtc));
+				}
+				return state;
+			}
 
 			// The workspace can be switched to another stream without the settings changing ('ugs switch', P4V), so compare the stream too
 			string? previousStreamName = state.Current.StreamName;

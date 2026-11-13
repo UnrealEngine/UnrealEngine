@@ -15,6 +15,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
+using UnrealGameSync.Lore;
 
 namespace UnrealGameSync
 {
@@ -422,6 +423,12 @@ namespace UnrealGameSync
 
 		public bool SyncBaseContent { get; set; } = false;
 
+		// Where file content comes from: Perforce, or a Lore mirror with Perforce as the system of record (see UnrealGameSync.Lore)
+		public WorkspaceBackend Backend { get; set; } = WorkspaceBackend.Perforce;
+
+		// Lore mirror settings, used when Backend is Lore
+		public LoreWorkspaceSettings? Lore { get; set; }
+
 		// Custom tab label settings. The color is stored as a six digit "RRGGBB" hex string; use
 		// ParseCustomTabColor/FormatCustomTabColor rather than converting it at each call site.
 		public string? CustomTabName { get; set; }
@@ -462,11 +469,22 @@ namespace UnrealGameSync
 		[JsonIgnore]
 		public FileReference ConfigFile => GetConfigFile(RootDir);
 
+		// What loading the file did about Lore settings another UGS dropped (see UnrealGameSync.Lore.LoreWorkspaceBackup)
+		[JsonIgnore]
+		public Lore.LoreSettingsRecovery LoreRecovery { get; set; }
+
 		[JsonIgnore]
 		public string ClientProjectPath => $"//{ClientName}{BranchPath}{ProjectPath}";
 
 		[JsonIgnore]
 		public FileReference? LocalProjectPath { get; set; } = null;
+
+		// The settings as this process last read or wrote the file, so changes another process saves meanwhile aren't lost (SettingsFileMerge)
+		[JsonIgnore]
+		public SettingsFileBaseline Baseline { get; } = new SettingsFileBaseline();
+
+		// Which workspace and project the settings are for: a process keeps its own (a GUI tab is for the project it has open)
+		static readonly string[] s_ownProperties = { nameof(ServerAndPort), nameof(UserName), nameof(ClientName), nameof(BranchPath), nameof(ProjectPath) };
 
 		public void Init(string? serverAndPort, string? userName, string clientName, string branchPath, string projectPath, string localPath)
 		{
@@ -487,6 +505,21 @@ namespace UnrealGameSync
 			if (Utility.TryLoadJson(configFile, out settings))
 			{
 				settings.RootDir = rootDir;
+				SettingsFileMerge.Record(settings.Baseline, configFile, settings);
+
+				// A UGS that doesn't know Lore mode drops the Lore settings when it saves the file
+				settings.LoreRecovery = global::UnrealGameSync.Lore.LoreWorkspaceBackup.RecoverResetSettings(settings);
+				if (settings.LoreRecovery != global::UnrealGameSync.Lore.LoreSettingsRecovery.None)
+				{
+					try
+					{
+						settings.SaveInternal(configFile);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+					}
+				}
+
 				settings.LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(configFile).Ticks;
 				return true;
 			}
@@ -523,8 +556,50 @@ namespace UnrealGameSync
 			lock (_syncRoot)
 			{
 				UserSettings.CreateConfigDir(fileReference.Directory);
-				Utility.SaveJson(fileReference, this);
+				if (fileReference == ConfigFile)
+				{
+					// Merged with what another process saved since this one read the file (eg. 'ugs backend' while the GUI has it open): that's
+					// picked up first, so Lore settings a UGS without Lore mode dropped meanwhile are put back, as when loading
+					ReloadIfChanged();
+					SettingsFileMerge.Save(fileReference, this, Baseline, s_ownProperties);
+				}
+				else
+				{
+					Utility.SaveJson(fileReference, this);
+				}
 				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(fileReference).Ticks;
+			}
+		}
+
+		/// <summary>
+		/// Picks up the changes another process (eg. 'ugs backend' from the command line) saved to the settings file since this one last read
+		/// or wrote it; what this process changed since, and which workspace and project the settings are for, stay as they are. Returns
+		/// whether the settings changed.
+		/// </summary>
+		public bool ReloadIfChanged()
+		{
+			lock (_syncRoot)
+			{
+				FileReference configFile = ConfigFile;
+				if (!SettingsFileMerge.Reload(configFile, this, Baseline, s_ownProperties))
+				{
+					return false;
+				}
+
+				// A UGS that doesn't know Lore mode may have dropped the Lore settings meanwhile
+				LoreRecovery = global::UnrealGameSync.Lore.LoreWorkspaceBackup.RecoverResetSettings(this);
+				if (LoreRecovery != global::UnrealGameSync.Lore.LoreSettingsRecovery.None)
+				{
+					try
+					{
+						SaveInternal(configFile);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+					}
+				}
+				LastModifiedTimeUtc = FileReference.GetLastWriteTimeUtc(configFile).Ticks;
+				return true;
 			}
 		}
 
@@ -565,6 +640,10 @@ namespace UnrealGameSync
 
 		[JsonPropertyName("Version")]
 		public string Version { get; set; } = String.Empty;
+
+		// The settings as this process last read or wrote the file (SettingsFileMerge)
+		[JsonIgnore]
+		public SettingsFileBaseline Baseline { get; } = new SettingsFileBaseline();
 
 		private static readonly object s_syncRoot = new object();
 
@@ -610,6 +689,7 @@ namespace UnrealGameSync
 			if (Utility.TryLoadJson(configFile, out settings))
 			{
 				settings.ConfigFile = configFile;
+				SettingsFileMerge.Record(settings.Baseline, configFile, settings);
 				return true;
 			}
 			else
@@ -643,8 +723,27 @@ namespace UnrealGameSync
 			lock (s_syncRoot)
 			{
 				Version = CurrentVersion();
-				// save the file with the current version
-				Utility.SaveJson(fileReference, this);
+				// save the file with the current version, merged with what another process saved since this one read it
+				if (fileReference == ConfigFile)
+				{
+					SettingsFileMerge.Save(fileReference, this, Baseline, Array.Empty<string>());
+				}
+				else
+				{
+					Utility.SaveJson(fileReference, this);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Picks up the changes another process saved to the settings file since this one last read or wrote it (see
+		/// <see cref="UserWorkspaceSettings.ReloadIfChanged"/>). Returns whether the settings changed.
+		/// </summary>
+		public bool ReloadIfChanged()
+		{
+			lock (s_syncRoot)
+			{
+				return SettingsFileMerge.Reload(ConfigFile, this, Baseline, Array.Empty<string>());
 			}
 		}
 	}

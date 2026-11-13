@@ -39,6 +39,28 @@ namespace UnrealGameSync
 		// Session lock tracking
 		private static SessionLockTracker SessionLockTracker { get; } = new SessionLockTracker();
 
+		/// <summary>
+		/// Set when UGS_DATA_DIR points this instance at an isolated data folder (perf test builds). Such an instance runs next to the user's
+		/// real UGS, so it must not share its single-instance mutex, register handlers or file associations, listen on the automation port,
+		/// report to Sentry or send telemetry.
+		/// </summary>
+		public static bool IsIsolatedInstance { get; } = !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("UGS_DATA_DIR"));
+
+		static ITelemetrySink CreateSessionTelemetrySink(string userName, string sessionId, ILogger logger)
+		{
+			if (IsIsolatedInstance)
+			{
+				return new NullTelemetrySink();
+			}
+			return CreateTelemetrySink(userName, sessionId, logger);
+		}
+
+		/// <summary>
+		/// Suffix of the names of the single-instance mutex and activation event: isolated instances run next to the regular UGS and to each
+		/// other, one per settings folder
+		/// </summary>
+		static string InstanceNameSuffix { get; } = IsIsolatedInstance ? "-Isolated-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(Environment.GetEnvironmentVariable("UGS_DATA_DIR")!).TrimEnd('\\', '/').ToUpperInvariant())), 0, 8) : "";
+
 		public static string GetVersionString()
 		{
 			AssemblyInformationalVersionAttribute? version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -49,7 +71,7 @@ namespace UnrealGameSync
 
 		public static void CaptureException(Exception exception)
 		{
-			if (DeploymentSettings.Instance.SentryDsn != null)
+			if (DeploymentSettings.Instance.SentryDsn != null && !IsIsolatedInstance)
 			{
 				SentrySdk.CaptureException(exception);
 			}
@@ -58,7 +80,7 @@ namespace UnrealGameSync
 		[STAThread]
 		static void Main(string[] args)
 		{
-			if (DeploymentSettings.Instance.SentryDsn != null)
+			if (DeploymentSettings.Instance.SentryDsn != null && !IsIsolatedInstance)
 			{
 				SentryOptions sentryOptions = new SentryOptions();
 				sentryOptions.Dsn = DeploymentSettings.Instance.SentryDsn;
@@ -91,7 +113,7 @@ namespace UnrealGameSync
 		static void RealMain(string[] args)
 		{
 			bool firstInstance;
-			using (Mutex instanceMutex = new Mutex(true, "UnrealGameSyncRunning", out firstInstance))
+			using (Mutex instanceMutex = new Mutex(true, "UnrealGameSyncRunning" + InstanceNameSuffix, out firstInstance))
 			{
 				Application.EnableVisualStyles();
 				Application.SetCompatibleTextRenderingDefault(false);
@@ -104,7 +126,7 @@ namespace UnrealGameSync
 				using WindowsFormsSynchronizationContext synchronizationContext = new WindowsFormsSynchronizationContext();
 				SynchronizationContext.SetSynchronizationContext(synchronizationContext);
 
-				using (EventWaitHandle activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "ActivateUnrealGameSync"))
+				using (EventWaitHandle activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "ActivateUnrealGameSync" + InstanceNameSuffix))
 				{
 					bool runUpdateCheck = ShouldRunAutoUpdate(args);
 
@@ -196,10 +218,19 @@ namespace UnrealGameSync
 				}
 			}
 
-			ArtifactDownload.RegisterFileAssociations(updateSpawn ?? GetCurrentExecutable());
+			if (!IsIsolatedInstance)
+			{
+				ArtifactDownload.RegisterFileAssociations(updateSpawn ?? GetCurrentExecutable());
+			}
 
-			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
+			// UGS_DATA_DIR lets a test build keep its settings, filters and logs apart from the user's real UGS installation
+			string? dataFolderOverride = Environment.GetEnvironmentVariable("UGS_DATA_DIR");
+			DirectoryReference dataFolder = String.IsNullOrEmpty(dataFolderOverride)
+				? DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync")
+				: new DirectoryReference(dataFolderOverride);
 			DirectoryReference.CreateDirectory(dataFolder);
+
+			EpicGames.Perforce.PerfTrace.InitializeFromEnvironment("gui", args);
 
 			// Create a new logger
 			using (ILoggerProvider loggerProvider = Logging.CreateLoggerProvider(FileReference.Combine(dataFolder, "UnrealGameSync.log")))
@@ -245,7 +276,7 @@ namespace UnrealGameSync
 					ILogger telemetryLogger = loggerProvider.CreateLogger("Telemetry");
 					telemetryLogger.LogInformation("Creating telemetry sink for session {SessionId}", sessionId);
 
-					using (ITelemetrySink telemetrySink = CreateTelemetrySink(launcherSettings.PerforceUserName, sessionId, telemetryLogger))
+					using (ITelemetrySink telemetrySink = CreateSessionTelemetrySink(launcherSettings.PerforceUserName, sessionId, telemetryLogger))
 					{
 						ITelemetrySink? prevTelemetrySink = UgsTelemetry.ActiveSink;
 						try
@@ -258,7 +289,10 @@ namespace UnrealGameSync
 
 							IPerforceSettings defaultSettings = new PerforceSettings(launcherSettings.PerforceServerAndPort, launcherSettings.PerforceUserName) { PreferNativeClient = true };
 
-							ProtocolHandlerUtils.InstallQuiet(logger);
+							if (!IsIsolatedInstance)
+							{
+								ProtocolHandlerUtils.InstallQuiet(logger);
+							}
 
 							UpdateMonitor updateMonitor = CreateUpdateMonitor(launcherSettings, defaultSettings, updatePath, runUpdateCheck, serviceProvider);
 							try

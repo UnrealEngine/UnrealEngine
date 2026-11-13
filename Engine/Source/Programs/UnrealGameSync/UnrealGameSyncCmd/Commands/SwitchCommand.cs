@@ -8,6 +8,7 @@ using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
+using UnrealGameSync.Lore;
 using UnrealGameSyncCmd.Utils;
 
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
@@ -42,9 +43,28 @@ namespace UnrealGameSyncCmd.Commands
 			}
 
 			// Check whether we're switching stream or project
-			if (targetName.StartsWith("//", StringComparison.Ordinal))
+			if (targetName.StartsWith("//", StringComparison.Ordinal) && LoreWorkspace.IsLoreMode(context.UserWorkspaceSettings))
+			{
+				// Lore mode: the workspace moves to the stream's mirror branch on the next sync, which also switches the Perforce client
+				try
+				{
+					// Nothing else may change the workspace meanwhile (a sync from the GUI, another command)
+					using WorkspaceLock? workspaceLock = await WorkspaceLockUtils.AcquireAsync(context.ProjectInfo!.LocalRootPath);
+					await LoreModeCommands.SwitchStreamAsync(context.CreateLoreCommandContext(), targetName);
+				}
+				catch (LoreCommandException ex)
+				{
+					throw new UserErrorException(ex.LoginRequired ? UgsExitCodes.LoreLoginRequired : UgsExitCodes.Error, "{Message}", ex.Message);
+				}
+			}
+			else if (targetName.StartsWith("//", StringComparison.Ordinal))
 			{
 				await SwitchStreamAsync(context.PerforceClient!, targetName, options.Force, context.Logger!);
+
+				// The cached stream and project identifier in the workspace state are only refreshed when the settings file changes
+				// (WorkspaceStateUtils.ReadWorkspaceState), so save it; otherwise the next sync still uses the old stream's project
+				// config and precompiled binaries.
+				context.UserWorkspaceSettings!.Save(context.Logger!);
 			}
 			else
 			{

@@ -60,6 +60,8 @@ namespace UnrealGameSync
 			CustomToolsListBox = new System.Windows.Forms.CheckedListBox();
 			groupBox7 = new System.Windows.Forms.GroupBox();
 			FilterProjectsByWorkspaceCheckBox = new System.Windows.Forms.CheckBox();
+			groupBoxLore = new System.Windows.Forms.GroupBox();
+			EnableLoreModeCheckBox = new System.Windows.Forms.CheckBox();
 			groupBox3 = new System.Windows.Forms.GroupBox();
 			tableLayoutPanel4 = new System.Windows.Forms.TableLayoutPanel();
 			HordeServerTextBox = new TextBoxWithCueBanner();
@@ -80,6 +82,7 @@ namespace UnrealGameSync
 			flowLayoutPanel1.SuspendLayout();
 			groupBox5.SuspendLayout();
 			groupBox7.SuspendLayout();
+			groupBoxLore.SuspendLayout();
 			groupBox3.SuspendLayout();
 			tableLayoutPanel4.SuspendLayout();
 			groupBox6.SuspendLayout();
@@ -223,7 +226,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 755);
+			OkBtn.Location = new System.Drawing.Point(655, 777);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -235,7 +238,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 755);
+			CancelBtn.Location = new System.Drawing.Point(750, 777);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -389,12 +392,33 @@ namespace UnrealGameSync
 			FilterProjectsByWorkspaceCheckBox.Text = "Filter project list to current workspace root";
 			FilterProjectsByWorkspaceCheckBox.UseVisualStyleBackColor = true;
 			//
+			// groupBoxLore
+			//
+			groupBoxLore.Controls.Add(EnableLoreModeCheckBox);
+			groupBoxLore.Location = new System.Drawing.Point(17, 719);
+			groupBoxLore.Name = "groupBoxLore";
+			groupBoxLore.Size = new System.Drawing.Size(822, 52);
+			groupBoxLore.TabIndex = 11;
+			groupBoxLore.TabStop = false;
+			groupBoxLore.Text = "Lore Mode (experimental)";
+			//
+			// EnableLoreModeCheckBox
+			//
+			EnableLoreModeCheckBox.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			EnableLoreModeCheckBox.AutoSize = true;
+			EnableLoreModeCheckBox.Location = new System.Drawing.Point(22, 22);
+			EnableLoreModeCheckBox.Name = "EnableLoreModeCheckBox";
+			EnableLoreModeCheckBox.Size = new System.Drawing.Size(420, 19);
+			EnableLoreModeCheckBox.TabIndex = 0;
+			EnableLoreModeCheckBox.Text = "Enable Lore mode (sync workspaces from the Lore mirror: Options > Lore Mirror)";
+			EnableLoreModeCheckBox.UseVisualStyleBackColor = true;
+			//
 			// groupBox5
 			//
 			groupBox5.Controls.Add(CustomToolsListBox);
 			groupBox5.Location = new System.Drawing.Point(17, 611);
 			groupBox5.Name = "groupBox5";
-			groupBox5.Size = new System.Drawing.Size(822, 142);
+			groupBox5.Size = new System.Drawing.Size(822, 102);
 			groupBox5.TabIndex = 7;
 			groupBox5.TabStop = false;
 			groupBox5.Text = "Custom Tools";
@@ -407,7 +431,7 @@ namespace UnrealGameSync
 			CustomToolsListBox.IntegralHeight = false;
 			CustomToolsListBox.Location = new System.Drawing.Point(18, 23);
 			CustomToolsListBox.Name = "CustomToolsListBox";
-			CustomToolsListBox.Size = new System.Drawing.Size(787, 100);
+			CustomToolsListBox.Size = new System.Drawing.Size(787, 60);
 			CustomToolsListBox.TabIndex = 0;
 			CustomToolsListBox.ItemCheck += CustomToolsListBox_ItemCheck;
 			//
@@ -457,7 +481,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 755);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 777);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -520,7 +544,8 @@ namespace UnrealGameSync
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 794);
+			ClientSize = new System.Drawing.Size(857, 816);
+			Controls.Add(groupBoxLore);
 			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
 			Controls.Add(groupBox3);
@@ -555,6 +580,8 @@ namespace UnrealGameSync
 			groupBox5.ResumeLayout(false);
 			groupBox7.ResumeLayout(false);
 			groupBox7.PerformLayout();
+			groupBoxLore.ResumeLayout(false);
+			groupBoxLore.PerformLayout();
 			groupBox3.ResumeLayout(false);
 			tableLayoutPanel4.ResumeLayout(false);
 			tableLayoutPanel4.PerformLayout();
@@ -593,6 +620,8 @@ namespace UnrealGameSync
 		private System.Windows.Forms.CheckedListBox CustomToolsListBox;
 		private System.Windows.Forms.GroupBox groupBox7;
 		private System.Windows.Forms.CheckBox FilterProjectsByWorkspaceCheckBox;
+		private System.Windows.Forms.GroupBox groupBoxLore;
+		private System.Windows.Forms.CheckBox EnableLoreModeCheckBox;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel6;
 		private System.Windows.Forms.GroupBox groupBox3;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel4;
@@ -604,4 +633,4 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Label label5;
 		private System.Windows.Forms.ComboBox ThemeComboBox;
 	}
-}
+}

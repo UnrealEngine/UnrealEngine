@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
+using UnrealGameSync.Lore;
 
 using UnrealGameSync;
 using UnrealGameSyncCmd.Options;
@@ -140,6 +141,18 @@ namespace UnrealGameSyncCmd.Commands
 			RecordProject(globalSettings, client.Name, projectPath, records[0].Path, logger);
 
 			logger.LogInformation("Initialized {ClientName} with root at {RootDir}", clientName, clientDir);
+			if (DirectoryReference.Exists(DirectoryReference.Combine(clientDir, ".lore")))
+			{
+				// The workspace settings just written replace ones that may have said Lore mode: the Lore instance keeps a copy of them
+				if (LoreWorkspaceBackup.TryRestore(clientDir, settings.ClientName, logger))
+				{
+					logger.LogInformation("Restored the workspace's settings (sync filter, Lore mode) from the copy kept in its Lore instance.");
+				}
+				else
+				{
+					logger.LogWarning("This workspace has a Lore instance (.lore), so it was synced through Lore before its UGS settings were lost. Perforce's record of its files may be out of date: run 'ugs backend lore' to sync through Lore again, or sync it fully through Perforce.");
+				}
+			}
 		}
 
 		/// <summary>
@@ -251,6 +264,18 @@ namespace UnrealGameSyncCmd.Commands
 			RecordProject(globalSettings, client.Name, projectPath, records[0].Path, logger);
 
 			logger.LogInformation("Initialized workspace at {RootDir} for {ClientProject}", clientDir, settings.ClientProjectPath);
+			if (DirectoryReference.Exists(DirectoryReference.Combine(clientDir, ".lore")))
+			{
+				// The workspace settings just written replace ones that may have said Lore mode: the Lore instance keeps a copy of them
+				if (LoreWorkspaceBackup.TryRestore(clientDir, settings.ClientName, logger))
+				{
+					logger.LogInformation("Restored the workspace's settings (sync filter, Lore mode) from the copy kept in its Lore instance.");
+				}
+				else
+				{
+					logger.LogWarning("This workspace has a Lore instance (.lore), so it was synced through Lore before its UGS settings were lost. Perforce's record of its files may be out of date: run 'ugs backend lore' to sync through Lore again, or sync it fully through Perforce.");
+				}
+			}
 		}
 
 		private static async Task<List<ClientsRecord>> FindExistingClients(IPerforceConnection perforce, string hostName, DirectoryReference clientDir)

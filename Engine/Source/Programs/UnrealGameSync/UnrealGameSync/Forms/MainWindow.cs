@@ -128,7 +128,7 @@ namespace UnrealGameSync
 
 		IMainWindowTabPanel? _currentTabPanel;
 
-		AutomationServer _automationServer;
+		AutomationServer? _automationServer;
 
 		readonly bool _allowCreatingHandle;
 
@@ -209,7 +209,10 @@ namespace UnrealGameSync
 			}
 
 			ILogger<AutomationServer> automationLogger = _serviceProvider.GetRequiredService<ILogger<AutomationServer>>();
-			_automationServer = new AutomationServer(request => { _mainThreadSynchronizationContext.Post(obj => PostAutomationRequest(request), null); }, uri, automationLogger);
+			if (!Program.IsIsolatedInstance)
+			{
+				_automationServer = new AutomationServer(request => { _mainThreadSynchronizationContext.Post(obj => PostAutomationRequest(request), null); }, uri, automationLogger);
+			}
 
 			// Allow creating controls from now on
 			TabPanel.ResumeLayout(false);

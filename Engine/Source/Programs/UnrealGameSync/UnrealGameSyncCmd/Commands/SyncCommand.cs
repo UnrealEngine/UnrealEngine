@@ -12,6 +12,7 @@ using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
+using UnrealGameSync.Lore;
 using UnrealGameSyncCmd.Utils;
 
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
@@ -54,6 +55,15 @@ namespace UnrealGameSyncCmd.Commands
 
 		[CommandLine("-ArchiveSources", ListSeparator = ';')]
 		public List<string> ArchiveSources { get; set; } = new List<string>();
+
+		// Picks a precompiled binaries channel by name (eg. "Editor (Cloud)"), the way the GUI's binaries menu does, instead of the first
+		// editor channel found.
+		[CommandLine("-ArchiveChannel")]
+		public string? ArchiveChannel { get; set; }
+
+		// Lists the precompiled binaries channels and the changes they have builds for, then exits without syncing
+		[CommandLine("-ListArchives")]
+		public bool ListArchives { get; set; }
 	}
 
 	internal class SyncCommand : Command
@@ -104,6 +114,24 @@ namespace UnrealGameSyncCmd.Commands
 				{
 					List<ChangesRecord> changes = await perforceClient.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"//{settings.ClientName}/...");
 					change = changes[0].Number;
+
+					// In Lore mode the latest is the newest changelist the mirror has
+					if (LoreWorkspace.IsLoreMode(settings))
+					{
+						try
+						{
+							int? mirrored = await LoreSync.GetNewestMirroredChangeAsync(projectInfo.LocalRootPath, settings.Lore ?? new LoreWorkspaceSettings(), logger, CancellationToken.None);
+							if (mirrored != null && mirrored.Value < change)
+							{
+								logger.LogInformation("Syncing to CL {Mirrored}, the newest in the Lore mirror (Perforce is at CL {Latest}).", mirrored.Value, change);
+								change = mirrored.Value;
+							}
+						}
+						catch (LoreException ex)
+						{
+							logger.LogWarning("Couldn't read the Lore mirror's newest changelist ({Message}); syncing to CL {Change}.", ex.Message, change);
+						}
+					}
 				}
 				else
 				{
@@ -174,11 +202,16 @@ namespace UnrealGameSyncCmd.Commands
 				updateContext.PerforceSyncOptions.LimitMap = limitMapMode;
 			}
 
-			if (syncOptions.Binaries)
+			if (syncOptions.Binaries || syncOptions.ListArchives)
 			{
 				if (context.UserProjectSettings != null && context.UserProjectSettings.ArchivesDeactivated)
 				{
 					logger.LogWarning("Binaries sync is deactivated in the project settings.");
+					if (syncOptions.ListArchives)
+					{
+						// Nothing to list, and not a reason to sync the workspace
+						return;
+					}
 				}
 				else
 				{
@@ -188,13 +221,44 @@ namespace UnrealGameSyncCmd.Commands
 						archiveSources = syncOptions.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
 					}
 
-					List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
+					List<BaseArchiveChannel> archives;
+					using (EpicGames.Perforce.PerfTraceScope traceChannels = EpicGames.Perforce.PerfTrace.Phase("archive_channels", ("sources", String.Join(";", archiveSources))))
+					{
+						archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
+						traceChannels.Set("channels", archives.Select(x => $"{x.Name} [{x.GetType().Name}, {x.ChangeNumberToArchive.Count} builds, newest {(x.ChangeNumberToArchive.Count > 0 ? x.ChangeNumberToArchive.Keys.Max() : 0)}]").ToList());
+					}
 
-					BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
+					if (syncOptions.ListArchives)
+					{
+						foreach (BaseArchiveChannel channel in archives)
+						{
+							logger.LogInformation("{Name} ({Type}, {Impl}): {Count} builds", channel.Name, channel.Type, channel.GetType().Name, channel.ChangeNumberToArchive.Count);
+							foreach ((int changeNumber, IArchive archive) in channel.ChangeNumberToArchive)
+							{
+								logger.LogInformation("  {Change} {Key}", changeNumber, archive.Key);
+							}
+						}
+						return;
+					}
+
+					BaseArchiveChannel? editorArchiveInfo;
+					if (syncOptions.ArchiveChannel != null)
+					{
+						editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType && String.Equals(x.Name, syncOptions.ArchiveChannel, StringComparison.OrdinalIgnoreCase));
+						if (editorArchiveInfo == null)
+						{
+							throw new UserErrorException("No editor archive channel named '{Name}' (available: {Channels})", syncOptions.ArchiveChannel, String.Join(", ", archives.Select(x => x.Name)));
+						}
+					}
+					else
+					{
+						editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
+					}
 					if (editorArchiveInfo == null)
 					{
 						throw new UserErrorException("No editor archives found for project");
 					}
+					logger.LogInformation("Using precompiled binaries channel '{Name}'", editorArchiveInfo.Name);
 
 					KeyValuePair<int, IArchive> revision = editorArchiveInfo.ChangeNumberToArchive.LastOrDefault(x => x.Key <= change);
 					if (revision.Key == 0)
@@ -227,6 +291,14 @@ namespace UnrealGameSyncCmd.Commands
 
 					updateContext.Options |= WorkspaceUpdateOptions.SyncArchives;
 					updateContext.ArchiveTypeToArchive[IArchiveChannel.EditorArchiveType] = revision.Value;
+
+					// Match the GUI (WorkspaceControl.StartWorkspaceUpdate): syncing precompiled binaries applies the project's
+					// ZippedBinariesSyncFilter and never generates project files or builds.
+					if (ConfigUtils.TryGetProjectSetting(projectConfig, state.Current.ProjectIdentifier, "ZippedBinariesSyncFilter", out string? zippedBinariesSyncFilter))
+					{
+						updateContext.SyncFilter.AddRange(zippedBinariesSyncFilter.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0));
+					}
+					updateContext.Options &= ~(WorkspaceUpdateOptions.Build | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.OpenSolutionAfterSync);
 				}
 			}
 

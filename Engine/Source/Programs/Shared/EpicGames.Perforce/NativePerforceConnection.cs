@@ -354,6 +354,7 @@ namespace EpicGames.Perforce
 		readonly ManualResetEvent _responseCompleteEvent;
 		readonly Stopwatch _stallTimer = new();
 		readonly HangMonitor _hangMonitor;
+		long _commandOutputBytes;
 		bool _disposed;
 
 		/// <inheritdoc/>
@@ -665,6 +666,8 @@ namespace EpicGames.Perforce
 			PinnedBuffer buffer = _buffers.First(x => x.BasePtr == readBuffer.Data);
 			buffer.CheckGuardBytes();
 
+			_commandOutputBytes += readBuffer.Length;
+
 			_currentResponse!.ReadBuffers.Writer.TryWrite((buffer, readBuffer.Length)); // Unbounded; will always succeed
 
 			int nextWriteSize = 0;
@@ -757,6 +760,8 @@ namespace EpicGames.Perforce
 			}
 
 			Stopwatch timer = Stopwatch.StartNew();
+			double traceStartMs = PerfTrace.NowMs;
+			_commandOutputBytes = 0;
 			Logger.LogTrace("Conn {ConnectionId}: {Command} {Args}", _uniqueId, command, argList.ToString());
 
 			using IDisposable scope = command.Equals("sync", StringComparison.OrdinalIgnoreCase)
@@ -814,6 +819,21 @@ namespace EpicGames.Perforce
 			}
 
 			Logger.LogTrace("Conn {ConnectionId}: Request completed in {Time}ms", _uniqueId, timer.ElapsedMilliseconds);
+
+			// Native-side view of the command: time inside the Perforce API, how much of it was spent waiting for the managed side
+			// to hand back an output buffer (stall), and the size of the tagged output it produced.
+			if (PerfTrace.IsEnabled)
+			{
+				PerfTrace.Write("p4native",
+					("conn", _uniqueId),
+					("cmd", command),
+					("nargs", args.Count),
+					("args", argList.Length > 200 ? argList.ToString(0, 200) : argList.ToString()),
+					("start", Math.Round(traceStartMs, 3)),
+					("ms", Math.Round(timer.Elapsed.TotalMilliseconds, 3)),
+					("stall_ms", Math.Round(_stallTimer.Elapsed.TotalMilliseconds, 3)),
+					("out_bytes", _commandOutputBytes));
+			}
 		}
 
 		long GetAllocatedSize()

@@ -185,7 +185,11 @@ namespace UnrealGameSync
 					progress.Set((expectedSize > 0) ? $"Downloading precompiled binaries ({StringUtils.FormatBytesString(expectedSize)})..." : "Downloading precompiled binaries...", 0.0f);
 
 					Stopwatch timer = Stopwatch.StartNew();
-					await perforce.PrintAsync(tempZipFileName.FullName, Key, cancellationToken);
+					using (PerfTraceScope tracePrint = PerfTrace.Phase("archive_p4print", ("key", Key)))
+					{
+						await perforce.PrintAsync(tempZipFileName.FullName, Key, cancellationToken);
+						tracePrint.Set("bytes", tempZipFileName.ToFileInfo().Length);
+					}
 					DownloadTime = timer.Elapsed;
 
 					DownloadedBytes = tempZipFileName.ToFileInfo().Length;
@@ -195,7 +199,10 @@ namespace UnrealGameSync
 					}
 
 					timer.Restart();
-					(ExtractedFiles, ExtractedBytes) = ArchiveUtils.ExtractFiles(tempZipFileName, localRootPath, manifestFileName, progress, logger, "Extracting precompiled binaries...");
+					using (PerfTrace.Phase("archive_extract", ("zip_bytes", DownloadedBytes)))
+					{
+						(ExtractedFiles, ExtractedBytes) = ArchiveUtils.ExtractFiles(tempZipFileName, localRootPath, manifestFileName, progress, logger, "Extracting precompiled binaries...");
+					}
 					ExtractTime = timer.Elapsed;
 				}
 				finally
@@ -343,7 +350,10 @@ namespace UnrealGameSync
 				}
 
 				ExtractOptions options = new() { Progress = new ExtractStatsLogger(logger) };
-				await artifact.Content.ExtractAsync(localRootPath.ToDirectoryInfo(), options, logger, cancellationToken);
+				using (PerfTrace.Phase("archive_horde_extract", ("artifact", Key)))
+				{
+					await artifact.Content.ExtractAsync(localRootPath.ToDirectoryInfo(), options, logger, cancellationToken);
+				}
 
 				FileReference.Delete(manifestFileName);
 
@@ -475,9 +485,13 @@ namespace UnrealGameSync
 #pragma warning disable CA2254
 					logger.LogInformation(s);
 #pragma warning restore CA2254
+					PerfTrace.Write("zen_out", ("line", s));
 				}));
 
-				await _cloudStorageClient.DownloadBuildAsync(_host, _namespaceId, _bucketId,Key, localRootPath, zenStateDirectory: zenStateFolder, progressCallback, cancellationToken);
+				using (PerfTrace.Phase("archive_zen_download", ("bucket", _bucketId), ("build", Key)))
+				{
+					await _cloudStorageClient.DownloadBuildAsync(_host, _namespaceId, _bucketId,Key, localRootPath, zenStateDirectory: zenStateFolder, progressCallback, cancellationToken);
+				}
 
 				FileReference.Delete(manifestFileName);
 
