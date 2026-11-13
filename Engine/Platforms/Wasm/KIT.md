@@ -106,7 +106,7 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
   asserts and with the skip flag, validate, validate-only), 0 mismatches; crossgate 25,680 same, 10 failing in both, 0
   mismatches.
 
-## Files (44: the 27 of the first kit commit, 18,981,350 bytes, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, tint-sm5.exe, the two emdawnwebgpu archives, the two Mac and two Linux Tint executables, and the Win64, Mac and Linux in-process shader translator libraries and their header; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild)
+## Files (45: the 27 of the first kit commit, 18,981,350 bytes, plus the two Oodle Network stub archives, the two Oodle Data archives, the two libOpus archives, the ICU archive, tint-sm5.exe, the two emdawnwebgpu archives, the two Mac and two Linux Tint executables, and the Win64, Mac and Linux in-process shader translator libraries and their header; BLAKE3 and the emdawnwebgpu port file changed in the UE 5.9 kit rebuild)
 
 | Path (under `Engine/Platforms/Wasm`) | Bytes | sha1 | What | Licence |
 |---|---|---|---|---|
@@ -136,6 +136,7 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
 | `Build/ThirdParty/OodleNetStub/wasm32/libOodleNetStub.a` | 6,344 | `e5fe51d9c9b7d4335a97323a60cb67c75561e1d3` | Oodle Network link stubs (`Build/ThirdPartySource/OodleNetStub`), wasm32; emscripten 6.0.10 (frozen cache) | Epic (engine) |
 | `Build/ThirdParty/OodleNetStub/wasm64/libOodleNetStub.a` | 6,614 | `895c27949e67f12136721cdf21403c1aaf58a2cc` | Oodle Network link stubs (`Build/ThirdPartySource/OodleNetStub`), wasm64; emscripten 6.0.10 (frozen cache) | Epic (engine) |
 | `Build/ThirdParty/libOpus/wasm32/liblibOpus.a` | 464,348 | `1f81926675a5cdb9a8cb898a57a1d924d8542139` | libOpus 1.1 (engine source, BuildForUE/opus CMake float list), `BuildThirdParty.py libOpus`, wasm32; emscripten 6.0.10 (frozen cache); Voice links it | BSD-3-Clause (Opus; engine TPS) |
+| `Build/ThirdParty/ICU/wasm64/libicu.a` | 6,537,012 | `18920e92ebe98bc9004e4506be7953a60f2565b7` | ICU 78.1 (engine source, BuildForUE CMake stub data, common and i18n lists and defines), `BuildThirdParty.py --arch wasm64 ICU`, -Os, prefix maps (no machine paths), emscripten 6.0.10 (frozen cache), wasm64 only; linked only by targets built with `-WasmICU` | Unicode License v3 (ICU; engine TPS) |
 | `Build/ThirdParty/libOpus/wasm64/liblibOpus.a` | 480,158 | `3aa8a46329e5a00f0029443c0bebb0b218022e7c` | libOpus 1.1, wasm64 (as above) | BSD-3-Clause (Opus; engine TPS) |
 | `Build/ThirdParty/emdawnwebgpu/README.md` | 5,468 | `23b1c7930615ebc4dfe926a9f0514db5b78ee969` | emdawnwebgpu package of Dawn chromium/8059 (the --use-port local port) | BSD-3-Clause (Dawn); webgpu/src/LICENSE: emscripten MIT / UIUC |
 | `Build/ThirdParty/emdawnwebgpu/emdawnwebgpu.port.py` | 9,933 | `c144f736d063dd9f562b08baec55c0f64af57f2a` | emdawnwebgpu package of Dawn chromium/8059 (the --use-port local port) | BSD-3-Clause (Dawn); webgpu/src/LICENSE: emscripten MIT / UIUC |

@@ -74,6 +74,13 @@ namespace UnrealBuildTool
 			Target.bEnableTraceSecureConnection = false;        // TLS trace needs OpenSSL sockets; the relay can serve wss:// instead
 			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
 			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
+
+			// Not a default a target turns back on: ValidateTarget decides bCompileICU from WasmPlatform.bICU after the constructor. It
+			// is written here (-WasmICU is applied by now) so the constructor sees the command line's choice, and recorded so
+			// ValidateTarget can tell a value the constructor wrote. UBT's UniqueIfNeeded comparison runs between the two and sees this
+			// value, so a UniqueIfNeeded target that changes bICU in its constructor gets a unique build environment
+			Target.bCompileICU = Target.WasmPlatform.bICU;
+			Target.WasmPlatform.bCompileICUAtReset = Target.bCompileICU;
 			ValidateTarget(Target);
 		}
 
@@ -203,6 +210,90 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>
+		/// The receipt of the engine target whose precompiled modules a shared build links (UnrealGame, UnrealClient or UnrealServer
+		/// for the target's platform and architectures, in the engine's Binaries folder), in the configuration of the engine objects
+		/// it links: Development for DebugGame, as UEBuildTarget builds engine modules (EngineTargetConfiguration)
+		/// </summary>
+		/// <param name="target">Rules of the target being built</param>
+		/// <param name="engineDirectory">The engine folder</param>
+		/// <returns>The receipt's path, whether or not the file exists</returns>
+		internal static FileReference GetPrecompiledEngineReceipt(ReadOnlyTargetRules target, DirectoryReference engineDirectory)
+		{
+			UnrealTargetConfiguration engineConfiguration = target.Configuration == UnrealTargetConfiguration.DebugGame ? UnrealTargetConfiguration.Development : target.Configuration;
+			return TargetReceipt.GetDefaultPath(engineDirectory, UEBuildTarget.GetAppNameForTargetType(target.Type), target.Platform, engineConfiguration, target.Architectures);
+		}
+
+		/// <summary>
+		/// Checks, while UBT sets up Core, the build against the engine's precompiled Core when it links one, and refuses what cannot link
+		/// (ThrowIfICUCannotLink). An installed engine's Core is described by its own receipt (UBT never rebuilds an installed engine's
+		/// objects; the receipt is a makefile dependency when it exists). In a source tree (-UsePrecompiled) other builds rewrite the
+		/// shared Core objects without that receipt, so the Core is taken to have the default (no ICU): after a shared -WasmICU build
+		/// of those objects, rebuild them without -WasmICU before a -UsePrecompiled build without ICU, which this check cannot see
+		/// </summary>
+		/// <param name="moduleName">Name of the module being set up</param>
+		/// <param name="rules">Rules of that module</param>
+		/// <param name="target">Rules of the target being built</param>
+		/// <param name="engineDirectory">The engine folder</param>
+		/// <param name="bEngineInstalled">Whether the engine is an installed one (Unreal.IsEngineInstalled)</param>
+		internal static void CheckICUForCore(string moduleName, ModuleRules rules, ReadOnlyTargetRules target, DirectoryReference engineDirectory, bool bEngineInstalled)
+		{
+			bool bPrecompiledCoreHasICU = new WasmTargetRules().bICU;
+			if (LinksPrecompiledEngineCore(moduleName, rules, target) && bEngineInstalled)
+			{
+				FileReference engineReceipt = GetPrecompiledEngineReceipt(target, engineDirectory);
+				// a dependency only when it exists: a missing external dependency would invalidate every build's makefile
+				if (FileReference.Exists(engineReceipt))
+				{
+					rules.ExternalDependencies.Add(engineReceipt.FullName);
+				}
+				bPrecompiledCoreHasICU = ReceiptSaysICU(engineReceipt);
+			}
+			ThrowIfICUCannotLink(moduleName, rules, target, bPrecompiledCoreHasICU, bEngineInstalled);
+		}
+
+		/// <summary>
+		/// Whether a receipt says its build has ICU (the WasmICU property Core's rules add on the web)
+		/// </summary>
+		/// <param name="receipt">The receipt file</param>
+		/// <returns>True when the receipt says "true"; false when it says otherwise, has no such property (a build made before the
+		/// property existed, when no web build had ICU), or cannot be read</returns>
+		internal static bool ReceiptSaysICU(FileReference receipt) =>
+			TargetReceipt.TryRead(receipt, out TargetReceipt? read) && read.HasValueForAdditionalProperty(WasmICUReceiptProperty, "true");
+
+		/// <summary>
+		/// Refuses, while UBT sets up Core, what cannot link: ICU in a wasm32 build (the library is prebuilt for wasm64 only), and a build
+		/// that links the engine's precompiled Core (installed, or -UsePrecompiled in a shared build environment) with the other ICU
+		/// choice than that Core was compiled with, whatever bOverrideBuildEnvironment says: game code compiled with one UE_ENABLE_ICU
+		/// value would link Core objects compiled with the other
+		/// </summary>
+		/// <param name="moduleName">Name of the module being set up</param>
+		/// <param name="rules">Rules of that module</param>
+		/// <param name="target">Rules of the target being built</param>
+		/// <param name="bPrecompiledCoreHasICU">Whether the engine's precompiled Core was compiled with ICU (an installed engine's receipt;
+		/// the default in a source tree)</param>
+		/// <param name="bEngineInstalled">Whether the engine is an installed one, for the message</param>
+		internal static void ThrowIfICUCannotLink(string moduleName, ModuleRules rules, ReadOnlyTargetRules target, bool bPrecompiledCoreHasICU, bool bEngineInstalled)
+		{
+			if (!String.Equals(moduleName, "Core", StringComparison.Ordinal))
+			{
+				return;
+			}
+			if (target.bCompileICU && !target.WasmPlatform.bWasm64)
+			{
+				throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "{Target} asks for ICU (-WasmICU or WasmPlatform.bICU) in a wasm32 build: the ICU library is prebuilt for wasm64 only (Engine/Platforms/Wasm/Build/BuildThirdParty.py ICU), and the default wasm64 build runs on browsers without 64-bit memory too (-WasmLowerMemory64). Remove WasmPlatform.bWasm64 = false from the target, or build it without ICU.", target.Name));
+			}
+			if (LinksPrecompiledEngineCore(moduleName, rules, target) && target.bCompileICU != bPrecompiledCoreHasICU)
+			{
+				if (!bEngineInstalled)
+				{
+					throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "{Target} builds with ICU (-WasmICU or WasmPlatform.bICU), but -UsePrecompiled links the engine's precompiled Core, which is taken to be compiled without ICU (the default), so game and engine code could disagree about UE_ENABLE_ICU. Build without -UsePrecompiled.", target.Name));
+				}
+				throw new BuildLogEventException(LogEvent.Create(LogLevel.Error, KnownLogEvents.Validation, "{Target} builds {TargetICU} ICU, but it links an installed engine whose Core module was compiled {EngineICU} ICU (its receipt's WasmICU), so game and engine code would disagree about UE_ENABLE_ICU. ICU on the web needs an engine built from source, or an installed engine built with -WasmICU, whose games then pass -WasmICU on every build (a Target.cs WasmPlatform.bICU there also needs bOverrideBuildEnvironment, which this check does not skip).",
+					target.Name, target.bCompileICU ? "with" : "without", bPrecompiledCoreHasICU ? "with" : "without"));
+			}
+		}
+
 		public override void ValidateTarget(TargetRules Target)
 		{
 			base.ValidateTarget(Target);
@@ -212,7 +303,24 @@ namespace UnrealBuildTool
 				Target.bEnableTrace = false;                        // UBT's default for programs (ResetTarget runs before Type is set)
 			}
 			Target.bCompileISPC = false;
-			Target.bCompileICU = false;
+			// ICU only on request: the pass after the target's constructor decides bCompileICU from WasmPlatform.bICU (-WasmICU) and the
+			// target type alone, whatever the target or a BuildSettings config set bCompileICU to, as this platform always overwrote it;
+			// Build.cs files see that final value, and a target constructor reads WasmPlatform.bICU, not bCompileICU. Programs (the
+			// web's test programs) never get ICU. ThrowIfICUCannotLink checks the build when it sets up Core
+			bool bCompileICU = Target.WasmPlatform.bICU && Target.Type != TargetType.Program;
+			// a value the target's constructor wrote (it differs from what ResetTarget wrote) that the decision overrides; ResetTarget's
+			// own pass sees its value unchanged. A program gets one warning for any request for ICU
+			bool bConstructorOverridden = Target.bCompileICU != Target.WasmPlatform.bCompileICUAtReset && Target.bCompileICU != bCompileICU;
+			if (Target.Type == TargetType.Program && (Target.WasmPlatform.bICU || (bConstructorOverridden && Target.bCompileICU)))
+			{
+				Logger.LogWarning(KnownLogEvents.Validation, "{Target} is a program: ICU (-WasmICU, WasmPlatform.bICU or bCompileICU) is for game, client and server targets on the web, so the program builds without it.", Target.Name);
+			}
+			else if (Target.Type != TargetType.Program && bConstructorOverridden)
+			{
+				Logger.LogWarning(KnownLogEvents.Validation, "{Target} sets bCompileICU = {Value}, which the web ignores: WasmPlatform.bICU (-WasmICU) decides, so it builds {Result} ICU. Set WasmPlatform.bICU inside its Wasm platform check instead.",
+					Target.Name, Target.bCompileICU, bCompileICU ? "with" : "without");
+			}
+			Target.bCompileICU = bCompileICU;
 			Target.bCompileCEF3 = false;
 			Target.bWithLiveCoding = false;
 			// Constinit UObjects follow the target, as on every other platform (-ConstInitUObject / -NoConstInitUObject). Their
@@ -342,16 +450,23 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <summary>The target receipt property that says whether the build has ICU ("true" or "false"); Core's rules add it, and the
+		/// Wasm staging (WasmPlatform.Automation.cs) reads it by this name</summary>
+		const string WasmICUReceiptProperty = "WasmICU";
+
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
 			// Core's fetch backend subclasses WasmFS's backend classes (WasmFetchBackend.cpp includes "wasmfs/backend.h")
 			if (ModuleName == "Core")
 			{
 				Rules.PrivateIncludePaths.Add(DirectoryReference.Combine(WasmPlatformSDK.GetEmscriptenDir(), "system", "lib").FullName);
+				// Staging reads this from the receipt (WasmPlatform.Automation.cs): a build without ICU uses only the invariant culture
+				Rules.AdditionalPropertiesForReceipt.Add(WasmICUReceiptProperty, Target.bCompileICU ? "true" : "false");
 			}
 			// Here, while UBT sets up the modules of a build, and not in ValidateTarget, which also runs for targets UBT does not build
 			// (-TargetType=, -Clean). An exception from here reaches the user as it is, before UHT or any compile
 			ThrowIfPrecompiledCoreCannotLinkAllocator(ModuleName, Rules, Target);
+			CheckICUForCore(ModuleName, Rules, Target, Unreal.EngineDirectory, Unreal.IsEngineInstalled());
 		}
 
 		/// <inheritdoc/>
