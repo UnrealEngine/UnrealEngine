@@ -1411,8 +1411,21 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 
 	if (Performance->bBodyTracking && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 	{
-		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath())), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
+		// The rig has to match the skeleton of the mesh it keys, so the body mesh's own rig comes first
+		FControlRigAssetStrongReference BodyControlRigAssetReference;
+
+		if (const USkeletalMeshComponent* BodySkeletalMeshComponent = GetBodySkeletalMeshComponent())
+		{
+			BodyControlRigAssetReference = FControlRigAssetStrongReference(BodySkeletalMeshComponent->GetDefaultAnimatingRig().LoadSynchronous());
+		}
+
+		if (!BodyControlRigAssetReference.IsValid())
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+			BodyControlRigAssetReference = FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath()));
+		}
+
+		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, BodyControlRigAssetReference, RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
 	}
 
 	for (const TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>& Item : PerformerRigs)
@@ -2972,8 +2985,13 @@ void FMetaHumanPerformanceEditorToolkit::InitializeBodyRetargeter()
 
 	IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
 
+	// the visualization mesh need not be a MetaHuman, so the retargeter is the one that suits its skeleton
+	const USkeletalMesh* BodyMesh = BodySkeletalMeshComponent->GetSkeletalMeshAsset();
+	const FString RetargeterPath = BodyTracker.GetRetargeterAssetPath(BodyMesh);
+	const UIKRetargeter* Retargeter = RetargeterPath.IsEmpty() ? nullptr : LoadObject<UIKRetargeter>(nullptr, *RetargeterPath);
+
 	BodyRetargeter = MakeUnique<FMetaHumanSMPLFNBodyRetargeter>();
-	if (!BodyRetargeter->Initialize(BodySkeletalMeshComponent->GetSkeletalMeshAsset(), LoadObject<UIKRetargeter>(nullptr, *BodyTracker.GetMetaHumanRetargeterAssetPath())))
+	if (!BodyRetargeter->Initialize(BodyMesh, Retargeter))
 	{
 		BodyRetargeter.Reset();
 	}
