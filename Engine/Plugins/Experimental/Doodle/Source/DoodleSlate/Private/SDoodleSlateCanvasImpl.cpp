@@ -12,6 +12,7 @@
 #include "DoodleViewFunctions.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/ICursor.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
 #include "Primitives/DoodleEraser.h"
@@ -333,6 +334,12 @@ void SetSceneEraseMask(const FSlateSceneInstance& Instance, TSharedPtr<FSlateEra
 		});
 }
 
+/** Returns true while the engine runs at a low frame rate to save CPU, e.g. when the editor is in the background */
+bool ShouldThrottle()
+{
+	return GEngine && GEngine->ShouldThrottleCPUUsage();
+}
+
 } // Anonymous namespace
 } // Private
 
@@ -361,6 +368,14 @@ SSlateCanvasImpl::~SSlateCanvasImpl()
 	if (StylusRegistrationHandle.IsValid() && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().OnPreTick().Remove(StylusRegistrationHandle);
+	}
+
+	if (bOSCursorHidden && FSlateApplication::IsInitialized())
+	{
+		if (const TSharedPtr<ICursor> PlatformCursor = FSlateApplication::Get().GetPlatformCursor())
+		{
+			PlatformCursor->Show(true);
+		}
 	}
 
 	for (FSlateCanvasSceneEntry& SceneEntry : SceneEntries)
@@ -671,6 +686,15 @@ void SSlateCanvasImpl::Tick(const FGeometry& InAllottedGeometry, const double In
 	Super::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
 	RefreshScenes();
 	StylusProcessor.Poll();
+
+	// Force slate to query the cursor on its next tick when throttle state changed
+	if (Private::ShouldThrottle() != bThrottled)
+	{
+		bThrottled = !bThrottled;
+		FSlateApplication::Get().OnCursorSet();
+	}
+
+	UpdateOSCursorVisibility();
 }
 
 int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
@@ -856,6 +880,8 @@ FReply SSlateCanvasImpl::OnMouseButtonUp(const FGeometry& InGeometry, const FPoi
 
 void SSlateCanvasImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent)
 {
+	UpdateOSCursorVisibility();
+
 	// A stylus stroke ends the tool when processing packets.
 	if (StylusProcessor.IsStrokeActive())
 	{
@@ -869,7 +895,7 @@ void SSlateCanvasImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLost
 FCursorReply SSlateCanvasImpl::OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InCursorEvent) const
 {
 	EMouseCursor::Type CursorQuery = bCinematicMode ? EMouseCursor::Default : CurrentTool.CursorQuery();
-	if (CursorQuery == EMouseCursor::None && !IsCursorOnCanvas())
+	if (CursorQuery == EMouseCursor::None && (!IsCursorOnCanvas() || Private::ShouldThrottle()))
 	{
 		CursorQuery = EMouseCursor::Default;
 	}
@@ -916,6 +942,33 @@ void SSlateCanvasImpl::UpdateCursorPosition(const FGeometry& InGeometry, const F
 bool SSlateCanvasImpl::IsCursorOnCanvas() const
 {
 	return IsHovered() || HasMouseCaptureByUser(CursorPositionUserIndex, CursorPositionPointerIndex);
+}
+
+void SSlateCanvasImpl::UpdateOSCursorVisibility()
+{
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+	const int32 UserIndex = SlateApp.GetUserIndexForMouse();
+
+	const bool bHideOSCursor = HasMouseCaptureByUser(UserIndex) && !HasMouseCaptureByUser(UserIndex, static_cast<int32>(FSlateApplication::CursorPointerIndex));
+	if (bHideOSCursor == bOSCursorHidden)
+	{
+		return;
+	}
+
+	const TSharedPtr<ICursor> PlatformCursor = SlateApp.GetPlatformCursor();
+	if (!PlatformCursor.IsValid())
+	{
+		return;
+	}
+
+	PlatformCursor->Show(!bHideOSCursor);
+	bOSCursorHidden = bHideOSCursor;
+
+	if (!bHideOSCursor)
+	{
+		// Slate keeps the arrow it picked during the stroke until it queries the cursor again
+		SlateApp.OnCursorSet();
+	}
 }
 
 ESizeMode SSlateCanvasImpl::GetSizeMode() const
@@ -977,7 +1030,8 @@ FSlateToolContext SSlateCanvasImpl::MakeToolContext(const FGeometry& InGeometry,
 
 FSlateToolPaintArgs SSlateCanvasImpl::MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const
 {
-	const bool bPointerOnCanvas = IsCursorOnCanvas();
+	// The OS cursor is shown instead while the engine is throttled
+	const bool bPaintCursor = IsCursorOnCanvas() && !Private::ShouldThrottle();
 
 	return FSlateToolPaintArgs
 		{
@@ -985,7 +1039,7 @@ FSlateToolPaintArgs SSlateCanvasImpl::MakeToolPaintArgs(const FGeometry& InAllot
 			.AllottedGeometry = InAllottedGeometry,
 			.DrawElements = OutDrawElements,
 			.ViewTransform = MakeViewTransform(InAllottedGeometry),
-			.CursorPosition = bPointerOnCanvas ? TOptional<FVector2f>(CursorPosition) : TOptional<FVector2f>(),
+			.CursorPosition = bPaintCursor ? TOptional<FVector2f>(CursorPosition) : TOptional<FVector2f>(),
 			.LayerId = InLayerId
 		};
 }

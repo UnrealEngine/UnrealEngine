@@ -152,6 +152,9 @@ private:
 	/** Whether the pointer the cursor position comes from is over the canvas, or captured by it */
 	bool IsCursorOnCanvas() const;
 
+	/** Hides the OS cursor while the canvas captures a touch pointer of the mouse's user, and shows it again after */
+	void UpdateOSCursorVisibility();
+
 	/** Gets the size mode for drawing the canvas into the viewport space */
 	ESizeMode GetSizeMode() const;
 
@@ -235,6 +238,12 @@ private:
 
 	/** Pointer the cursor position was last taken from */
 	uint32 CursorPositionPointerIndex = 0;
+
+	/** True if the engine was throttled at the last tick */
+	bool bThrottled = false;
+
+	/** True while the canvas hides the OS cursor */
+	bool bOSCursorHidden = false;
 
 	/** Binding to the Slate pre-tick until the stylus is first registered */
 	FDelegateHandle StylusRegistrationHandle;

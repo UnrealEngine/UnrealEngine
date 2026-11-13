@@ -122,7 +122,7 @@ struct FSlateToolPaintArgs
 	/** Maps the scene's view box space to the canvas' local space */
 	FViewTransform ViewTransform;
 
-	/** If set, position of the pointer in the canvas' local space. Unset while the pointer is away from the canvas. */
+	/** If set, position of the pointer in the canvas' local space. Unset while the pointer is away from the canvas or the engine is throttled. */
 	TOptional<FVector2f> CursorPosition;
 
 	/** First layer the tool may paint into. A tool needing more paints above it and returns the last layer it used. */
