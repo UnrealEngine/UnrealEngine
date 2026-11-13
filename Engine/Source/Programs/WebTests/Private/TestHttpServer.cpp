@@ -2419,6 +2419,8 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server preserves half-clos
 	}
 	else
 	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnection, ELogVerbosity::Fatal);
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogHttpConnectionResponseWriteContext, ELogVerbosity::Fatal);
 		TickUntil(HttpServerModule, TickFrequency, 600, [&]() {
 			if (StreamingBody.Queue->IsEmpty())
 			{
@@ -3370,6 +3372,63 @@ TEST_CASE_METHOD(FLocalHttpServerFixture, "Local http server bodyless status res
 	CHECK(!NextOutput.Contains(TEXT("queued")));
 }
 
+class FHttpConnectionTestSocket : public FSocket
+{
+public:
+	explicit FHttpConnectionTestSocket(FUniqueSocket InSocket)
+		: FSocket(InSocket->GetSocketType(), InSocket->GetDescription(), InSocket->GetProtocol())
+		, Socket(MoveTemp(InSocket))
+	{
+	}
+
+	virtual bool Send(const uint8* Data, int32 Count, int32& BytesSent) override
+	{
+		// Loopback buffers can drain without a client read, so hold writes until the test releases them.
+		if (bWritesBlocked)
+		{
+			BytesSent = 0;
+			return true;
+		}
+		return Socket->Send(Data, Count, BytesSent);
+	}
+
+	virtual bool Shutdown(ESocketShutdownMode Mode) override { return Socket->Shutdown(Mode); }
+	virtual bool Close() override { return Socket->Close(); }
+	virtual bool Bind(const FInternetAddr& Address) override { return Socket->Bind(Address); }
+	virtual bool Connect(const FInternetAddr& Address) override { return Socket->Connect(Address); }
+	virtual bool Listen(int32 MaxBacklog) override { return Socket->Listen(MaxBacklog); }
+	virtual bool WaitForPendingConnection(bool& bHasPendingConnection, const FTimespan& WaitTime) override { return Socket->WaitForPendingConnection(bHasPendingConnection, WaitTime); }
+	virtual bool HasPendingData(uint32& PendingDataSize) override { return Socket->HasPendingData(PendingDataSize); }
+	virtual FSocket* Accept(const FString& Description) override { return Socket->Accept(Description); }
+	virtual FSocket* Accept(FInternetAddr& Address, const FString& Description) override { return Socket->Accept(Address, Description); }
+	virtual bool Recv(uint8* Data, int32 BufferSize, int32& BytesRead, ESocketReceiveFlags::Type Flags = ESocketReceiveFlags::None) override { return Socket->Recv(Data, BufferSize, BytesRead, Flags); }
+	virtual bool Wait(ESocketWaitConditions::Type Condition, FTimespan WaitTime) override { return Socket->Wait(Condition, WaitTime); }
+	virtual ESocketConnectionState GetConnectionState() override { return Socket->GetConnectionState(); }
+	virtual void GetAddress(FInternetAddr& Address) override { Socket->GetAddress(Address); }
+	virtual bool GetPeerAddress(FInternetAddr& Address) override { return Socket->GetPeerAddress(Address); }
+	virtual bool SetNonBlocking(bool bIsNonBlocking = true) override { return Socket->SetNonBlocking(bIsNonBlocking); }
+	virtual bool SetBroadcast(bool bAllowBroadcast = true) override { return Socket->SetBroadcast(bAllowBroadcast); }
+	virtual bool SetNoDelay(bool bIsNoDelay = true) override { return Socket->SetNoDelay(bIsNoDelay); }
+	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->JoinMulticastGroup(GroupAddress); }
+	virtual bool JoinMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->JoinMulticastGroup(GroupAddress, InterfaceAddress); }
+	virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress) override { return Socket->LeaveMulticastGroup(GroupAddress); }
+	virtual bool LeaveMulticastGroup(const FInternetAddr& GroupAddress, const FInternetAddr& InterfaceAddress) override { return Socket->LeaveMulticastGroup(GroupAddress, InterfaceAddress); }
+	virtual bool SetMulticastLoopback(bool bLoopback) override { return Socket->SetMulticastLoopback(bLoopback); }
+	virtual bool SetMulticastTtl(uint8 TimeToLive) override { return Socket->SetMulticastTtl(TimeToLive); }
+	virtual bool SetMulticastInterface(const FInternetAddr& InterfaceAddress) override { return Socket->SetMulticastInterface(InterfaceAddress); }
+	virtual bool SetReuseAddr(bool bAllowReuse = true) override { return Socket->SetReuseAddr(bAllowReuse); }
+	virtual bool SetLinger(bool bShouldLinger = true, int32 Timeout = 0) override { return Socket->SetLinger(bShouldLinger, Timeout); }
+	virtual bool SetRecvErr(bool bUseErrorQueue = true) override { return Socket->SetRecvErr(bUseErrorQueue); }
+	virtual bool SetSendBufferSize(int32 Size, int32& NewSize) override { return Socket->SetSendBufferSize(Size, NewSize); }
+	virtual bool SetReceiveBufferSize(int32 Size, int32& NewSize) override { return Socket->SetReceiveBufferSize(Size, NewSize); }
+	virtual int32 GetPortNo() override { return Socket->GetPortNo(); }
+
+	bool bWritesBlocked = false;
+
+private:
+	FUniqueSocket Socket;
+};
+
 class FHttpConnectionFixture
 {
 public:
@@ -3397,7 +3456,7 @@ public:
 		REQUIRE(AcceptedSocket->SetNonBlocking(true));
 		REQUIRE(ClientSocket->SetNonBlocking(true));
 		Router = MakeShared<FHttpRouter>();
-		ServerSocket = AcceptedSocket.Release();
+		ServerSocket = new FHttpConnectionTestSocket(MoveTemp(AcceptedSocket));
 		Connection = MakeShared<FHttpConnection>(ServerSocket, Router, 0, 0);
 	}
 
@@ -3408,33 +3467,14 @@ public:
 
 	void BlockSocketWrites()
 	{
-		TArray<uint8> Padding;
-		Padding.Init('p', 64 * 1024);
-		for (int32 Index = 0; Index < 4096; ++Index)
-		{
-			int32 BytesSent = 0;
-			const bool bSent = ServerSocket->Send(Padding.GetData(), Padding.Num(), BytesSent);
-			if (!bSent || BytesSent <= 0)
-			{
-				REQUIRE(PrimingBytesRemaining > 0);
-				return;
-			}
-			PrimingBytesRemaining += BytesSent;
-		}
-		FAIL("The server socket did not reach backpressure");
+		ServerSocket->bWritesBlocked = true;
 	}
 
 	void ReadResponse(FString& Output)
 	{
-		uint8 Buffer[64 * 1024];
-		while (PrimingBytesRemaining > 0)
+		if (Connection->GetState() != EHttpConnectionState::Destroyed)
 		{
-			int32 BytesRead = 0;
-			if (!ClientSocket->Recv(Buffer, static_cast<int32>(FMath::Min<int64>(sizeof(Buffer), PrimingBytesRemaining)), BytesRead) || BytesRead == 0)
-			{
-				return;
-			}
-			PrimingBytesRemaining -= BytesRead;
+			ServerSocket->bWritesBlocked = false;
 		}
 		Output += SseTestHelpers::ReadAvailable(ClientSocket.Get(), 0.001f);
 	}
@@ -3453,10 +3493,9 @@ public:
 	}
 
 	FUniqueSocket ClientSocket;
-	FSocket* ServerSocket = nullptr;
+	FHttpConnectionTestSocket* ServerSocket = nullptr;
 	TSharedPtr<FHttpRouter> Router;
 	TSharedPtr<FHttpConnection> Connection;
-	int64 PrimingBytesRemaining = 0;
 };
 
 TEST_CASE_METHOD(FHttpConnectionFixture, "Local http server HEAD final responses survive blocked informational headers", HTTP_TAG)
