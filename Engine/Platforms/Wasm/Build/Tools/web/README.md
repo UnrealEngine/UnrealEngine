@@ -97,8 +97,8 @@ end-drawing lines), `crash`, `memory`, `bytes` (before READY and in total, from 
 
 `pass` is false, with `reasons`, on: a timeout; a non-zero `UE_RUN DONE`; no `UE_RUN DONE` unless the harness stopped the run
 on time; an abort or wasm trap; `UE_RUN ERROR` (except an ignored `-ini:` when the only `-ini:` on the build's own command
-line is the page's frame cap, `-ini:Engine:[ConsoleVariables]:t.MaxFPS=<display rate>`: Shipping and Test report it, and it is
-counted in `page_switches_ignored` with a warning); WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
+line is the frame cap that older pages passed, `-ini:Engine:[ConsoleVariables]:t.MaxFPS=<display rate>`: Shipping and Test
+report it, and it is counted in `page_switches_ignored` with a warning; current pages leave the display rate to the engine); WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
 expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`); with `--expect-tier forward|mobile|deferred|desktop`
 (off by default), also when another tier ran or no tier line was printed.
 

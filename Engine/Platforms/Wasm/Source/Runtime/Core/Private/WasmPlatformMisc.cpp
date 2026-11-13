@@ -14,6 +14,8 @@
 #include "Misc/Guid.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "Misc/Optional.h"
+#include "Misc/CString.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
@@ -73,6 +75,43 @@ static bool WasmWantsMobileTier()
 
 // -WasmLogChannel: LocalPrint also posts each line to BroadcastChannel 'ue-log' (set once in PlatformInit)
 static std::atomic<bool> GWasmLogChannel{false};
+
+/**
+ * The display's refresh rate as the default frame rate limit (UE-411711): UGameUserSettings::GetEffectiveFrameRateLimit uses it while
+ * FrameRateLimit is 0 (no limit set), so a project's DefaultGameUserSettings.ini, a player's saved limit, device profiles, -ExecCmds
+ * and the console keep their usual say, and nothing is saved. The page measures the rate with requestAnimationFrame
+ * (index.html: window.ueDisplayHz, rounded to a common rate); it is read at every call, so a measurement that finishes late (a
+ * background tab) applies at the next settings apply. When t.MaxFPS was set above Scalability (-dpcvars=t.MaxFPS=0 for an
+ * uncapped measurement, -ini:Engine:[ConsoleVariables], a device profile, the console), its value is returned instead, so the settings apply keeps it.
+ * 0 without a measured rate (Node, a page without the measurement)
+ */
+float FWasmPlatformMisc::GetDefaultFrameRateLimit()
+{
+	if (FWasmStartup::IsNode())
+	{
+		return 0.0f;
+	}
+	// UEngine::SetMaxFPS writes t.MaxFPS at the priority it was last set with, so a value set above Scalability (-dpcvars,
+	// -ini:Engine:[ConsoleVariables], a device profile, the console) would be replaced by the display's rate at each settings
+	// apply: keep it
+	const IConsoleVariable* MaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+	if (MaxFPS != nullptr && (MaxFPS->GetFlags() & ECVF_SetByMask) > ECVF_SetByScalability)
+	{
+		return MaxFPS->GetFloat();
+	}
+	const int32 Hz = MAIN_THREAD_EM_ASM_INT({
+		var Hz = (typeof globalThis !== "undefined" && globalThis["ueDisplayHz"]) ? Number(globalThis["ueDisplayHz"]) : 0;
+		return (Hz > 0 && Hz < 1000) ? Math.round(Hz) : 0;
+	});
+	// GameUserSettings applies its settings on the game thread only
+	static int32 LoggedHz = 0;
+	if (Hz > 0 && Hz != LoggedHz)
+	{
+		LoggedHz = Hz;
+		UE_LOGF(LogInit, Log, "Wasm: display refresh rate %d Hz is the default frame rate limit (GameUserSettings FrameRateLimit 0)", Hz);
+	}
+	return static_cast<float>(Hz);
+}
 
 void FWasmPlatformMisc::PlatformInit()
 {

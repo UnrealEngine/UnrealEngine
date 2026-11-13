@@ -21,7 +21,8 @@ adds its own with `--fixtures <file>`, including scripted input steps: keys, mou
 ## Game arguments
 
 Development pages take UE switches from the link: `index.html?args=-WebGPUStats=60%20-dpcvars=t.MaxFPS=0`. The page puts
-them after the project's own (`ue-args`); a first token naming a map loads that map.
+them after the project's own (`ue-args`); a first token naming a map loads that map. Frames are limited to the display's rate
+when the game's settings set no limit; `-dpcvars=t.MaxFPS=0` runs uncapped (PageContract.md, Frame rate).
 
 ## Crash stacks and symbols
 
