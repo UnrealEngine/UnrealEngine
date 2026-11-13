@@ -109,6 +109,18 @@ bool FLoadingHooks::OnSerializeObject(FArchive& Archive, UObject* Object)
 	FUObjectSerializeContext& SerializeContext = *FUObjectThreadContext::Get().GetSerializeContext();
 	check(Object == SerializeContext.SerializedObject);
 
+	// UObject::Serialize preloads the class and its defaults ahead of the property block, warn since the class should already be loaded
+	UClass* Class = Object->GetClass();
+	if (Class->HasAnyFlags(RF_NeedLoad))
+	{
+		UE_LOGFMT(LogNessUObject, Warning, "Class '{Class}' of Full export '{Object}' still needs loading in the Ness object hook, preloading it", Class->GetPathName(), Object->GetPathName());
+		Archive.Preload(Class);
+		if (!Object->HasAnyFlags(RF_ClassDefaultObject) && Class->GetDefaultsCount() > 0)
+		{
+			Archive.Preload(Class->GetDefaultObject());
+		}
+	}
+
 	BatchLoader.LoadObject(Object, ExportIndex);
 	return true;
 }

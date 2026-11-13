@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "UObject/NameTypes.h"
 
 #include <atomic>
 
@@ -15,6 +16,11 @@ class UObject;
 namespace Ness::UE
 {
 
+enum class EObjectPayloadType : uint8;
+enum class ESerializeMethod : uint8;
+struct FExportClass;
+struct FSerializeMethod;
+
 // Load diagnostics for the on-screen message and the roundtrip report. Packages load async, hence the atomics.
 struct FUObjectLoadStats
 {
@@ -22,6 +28,8 @@ struct FUObjectLoadStats
 	std::atomic<uint32> NumHookedPackages = 0;
 	// Exports, meta types included, whose data was read from a Ness packet.
 	std::atomic<uint32> NumLoadedExports = 0;
+	// The subset of loaded exports read entirely from the packet, their Serialize override never ran.
+	std::atomic<uint32> NumLoadedFullExports = 0;
 	// Exports with no Ness payload, left to the regular serializer
 	std::atomic<uint32> NumSkippedExports = 0;
 	// Exports saved as incomplete, they reach unsupported structs and are left to the regular serializer
@@ -48,8 +56,19 @@ FUObjectLoadStats& GetUObjectLoadStats();
 // Optional report for SaveUObjectPacket
 struct FUObjectPacketReport
 {
+	// Exports saved per effective class and payload type, with the serialize method of the class chain
+	struct FClassCounts
+	{
+		ESerializeMethod	Method{};
+		FName				MethodSuper;	// super class that decided the method, none when the class itself did
+		int32				NumFull = 0;
+		int32				NumProperties = 0;
+		int32				NumDefaultObjects = 0;
+	};
+
 	void AddPropertyLessSkip(FBindId Class);
 	void AddIncomplete(const TSet<FBindId>& UnsupportedStructs, const UObject* Object);
+	void AddSaved(const FExportClass& Export, const FSerializeMethod& Method, EObjectPayloadType PayloadType);
 	void Print() const;
 
 	// Distinct unsupported struct bind id -> number of incomplete objects that reached it.
@@ -62,6 +81,8 @@ struct FUObjectPacketReport
 	int32								NumIncompleteObjects = 0;
 	// Total number of objects skipped during save because their property-less class is unbound.
 	int32								NumPropertyLessObjects = 0;
+	// Effective class bind id -> saved exports of that class.
+	TMap<FBindId, FClassCounts>			ClassCounts;
 };
 
 } // namespace Ness::UE

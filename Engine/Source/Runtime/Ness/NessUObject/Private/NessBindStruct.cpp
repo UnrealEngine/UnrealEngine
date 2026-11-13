@@ -83,9 +83,12 @@ static bool ShouldBindAsSelf(const UStruct* Struct)
 		}
 	}
 
-	// Todo: Optimize this and replace with a UHT-generated CLASS_HasSerializer (similar to STRUCT_SerializeNative)
-	// or with some ness specific mechanism. Needs to catch classes where the custom binding may not exist yet.
-	return GUE.Customs.FindStruct(GIds.Indexer.IndexBindId(IndexType(Struct))) != nullptr;
+	if (Struct->HasAnyCastFlags(CASTCLASS_UClass) && HasSerializer(static_cast<const UClass*>(Struct)))
+	{
+		return true;
+	}
+
+	return false;
 }
 
 static const UStruct* FindNearestStructToBind(const UStruct* Struct)
@@ -170,6 +173,7 @@ static bool IsUnsupported(const UStruct* Struct)
 	if (!Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 	{
 		// todo: eventually we need something for UClass with custom serializer
+		// FExportClassifier makes sure their legacy serializer runs on load
 		return false;
 	}
 
@@ -177,6 +181,11 @@ static bool IsUnsupported(const UStruct* Struct)
 	const UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps();
 
 	return CppStructOps && !CppStructOps->IsNessCompatible();
+}
+
+bool HasSerializer(const UClass* Class)
+{
+	return Class->HasAnyClassFlags(CLASS_HasSerializer);
 }
 
 static EMemberPresence GetOccupancy(const UStruct* Struct)

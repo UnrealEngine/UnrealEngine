@@ -415,15 +415,19 @@ bool FLinkerBatchLoader::ShouldLoadProperties(int32 ObjectIndex) const
 void FLinkerBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 {
 	check(ObjectPayloadTypes[ObjectIndex] == EObjectPayloadType::Full);
+	GetUObjectLoadStats().NumLoadedFullExports.fetch_add(1, std::memory_order_relaxed);
 
-	// for now only data defined types are saved as full objects
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
 		LoadMetaStruct(Struct, ObjectIndex);
 	}
+	else if (UEnum* Enum = Cast<UEnum>(Dst))
+	{
+		LoadMetaEnum(Enum, ObjectIndex);
+	}
 	else
 	{
-		LoadMetaEnum(CastChecked<UEnum>(Dst), ObjectIndex);
+		LoadObject(Dst, GetStructView(ObjectIndex));
 	}
 }
 

@@ -45,6 +45,7 @@ void			DispatchDefaultBinds();
 bool			ShouldBind(const FProperty* Property);
 // Nearest class in InClass's super chain (self included) with bindable content, or null when the whole chain is empty
 const UClass*	FindEffectiveClass(const UClass* InClass);
+bool			HasSerializer(const UClass* Class);
 void			SetPropertyBindMode(EBindMode Mode);
 
 } // namespace Ness::UE

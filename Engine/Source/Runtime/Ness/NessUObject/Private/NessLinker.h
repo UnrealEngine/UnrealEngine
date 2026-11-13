@@ -38,7 +38,7 @@ enum class EObjectPayloadType : uint8
 {
 	None		= 0,		// nothing saved, the legacy stream carries the whole export
 	Properties	= 1 << 0,	// the export's property block
-	Full		= 1 << 1,	// the whole object, loaded through the object override (meta types for now)
+	Full		= 1 << 1,	// the whole object, loaded through the object override: meta types and exports with no Serialize override
 	Incomplete	= 1 << 7,	// flag, the payload reaches unsupported structs, the load skips it and the legacy stream carries the whole export
 };
 ENUM_CLASS_FLAGS(EObjectPayloadType);

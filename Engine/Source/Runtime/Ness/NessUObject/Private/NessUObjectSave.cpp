@@ -40,7 +40,7 @@ struct FLinkerBatchSaver::FSavedDefault
 	FBuiltStruct*	Built;
 };
 
-const TSet<FBindId>& FUnsupportedStructCache::GetUnsupportedStructs(FBindId Id)
+const TSet<FBindId>& FExportClassifier::GetUnsupportedStructs(FBindId Id)
 {
 	if (const TSet<FBindId>* Found = Unsupported.Find(Id))
 	{
@@ -53,7 +53,7 @@ const TSet<FBindId>& FUnsupportedStructCache::GetUnsupportedStructs(FBindId Id)
 	return Unsupported.Add(Id, MoveTemp(Out));
 }
 
-void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& Visited)
+void FExportClassifier::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBindId>& Visited)
 {
 	bool bAlreadyVisited = false;
 	Visited.Add(Id, &bAlreadyVisited);
@@ -98,6 +98,42 @@ void FUnsupportedStructCache::Collect(FBindId Id, TSet<FBindId>& Out, TSet<FBind
 	{
 		Collect(Inner.Id, Out, Visited);
 	}
+}
+
+const TCHAR* LexToString(ESerializeMethod Method)
+{
+	switch (Method)
+	{
+	case ESerializeMethod::Schema:		return TEXT("Schema");
+	case ESerializeMethod::Binding:		return TEXT("Binding");
+	case ESerializeMethod::Serialize:	return TEXT("Serialize");
+	}
+	return TEXT("Unknown");
+}
+
+const FSerializeMethod& FExportClassifier::GetSerializeMethod(const UClass* Class)
+{
+	const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Class));
+	if (const FSerializeMethod* Found = SerializeMethods.Find(Id))
+	{
+		return *Found;
+	}
+
+	FSerializeMethod Method;
+	// Meta types load through their meta binding whatever Serialize overrides their classes declare
+	if (Class->IsChildOf<UStruct>() || Class->IsChildOf<UEnum>() || Customs.FindStruct(Id))
+	{
+		Method = { ESerializeMethod::Binding, Class };
+	}
+	else if (HasSerializer(Class))
+	{
+		Method = { ESerializeMethod::Serialize, Class };
+	}
+	else if (const UClass* Super = Class->GetSuperClass())
+	{
+		Method = GetSerializeMethod(Super);
+	}
+	return SerializeMethods.Add(Id, Method);
 }
 
 FLinkerBatchSaver::~FLinkerBatchSaver() = default;
@@ -205,10 +241,7 @@ void FLinkerBatchSaver::Skip(FBindId Id, const UObject* Object)
 
 void FLinkerBatchSaver::MarkIncomplete(int32 ExportIndex)
 {
-	EObjectPayloadType& PayloadType = ObjectPayloadTypes[ExportIndex];
-	// Only property payloads are known to be incomplete
-	check(PayloadType == EObjectPayloadType::Properties);
-	PayloadType |= EObjectPayloadType::Incomplete;
+	ObjectPayloadTypes[ExportIndex] |= EObjectPayloadType::Incomplete;
 }
 
 void FLinkerBatchSaver::FinalizeSave()
@@ -385,27 +418,20 @@ private:
 	mutable TSet<FBindId>	Structs;
 };
 
-static bool IsIncomplete(FBindId Id, FUnsupportedStructCache& Cache, const TSet<FBindId>& DynamicStructs)
+static bool IsIncomplete(FBindId Id, FExportClassifier& Classifier, const TSet<FBindId>& DynamicStructs)
 {
-	return Cache.IsUnsupported(Id) || Algo::AnyOf(DynamicStructs, [&Cache](FBindId Struct) { return Cache.IsUnsupported(Struct); });
+	return Classifier.IsUnsupported(Id) || Algo::AnyOf(DynamicStructs, [&Classifier](FBindId Struct) { return Classifier.IsUnsupported(Struct); });
 }
 
-static TSet<FBindId> CollectUnsupportedStructs(FBindId Id, FUnsupportedStructCache& Cache, const TSet<FBindId>& DynamicStructs)
+static TSet<FBindId> CollectUnsupportedStructs(FBindId Id, FExportClassifier& Classifier, const TSet<FBindId>& DynamicStructs)
 {
-	TSet<FBindId> UnsupportedStructs = Cache.GetUnsupportedStructs(Id);
+	TSet<FBindId> UnsupportedStructs = Classifier.GetUnsupportedStructs(Id);
 	for (FBindId DynamicStruct : DynamicStructs)
 	{
-		UnsupportedStructs.Append(Cache.GetUnsupportedStructs(DynamicStruct));
+		UnsupportedStructs.Append(Classifier.GetUnsupportedStructs(DynamicStruct));
 	}
 	return UnsupportedStructs;
 }
-
-struct FExportClass
-{
-	UObject*		Object;
-	const UClass*	Class;
-	FBindId			Id;
-};
 
 static TArray<FExportClass, TInlineAllocator<8>> IndexExportClasses(const FLinkerSave& LinkerSave)
 {
@@ -440,7 +466,7 @@ static void SaveExports(FLinkerBatchSaver& BatchSaver, FRecordingDynamicIds& Dyn
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SaveExports);
 
-	FUnsupportedStructCache Cache(GUE.UnsupportedStructs, BatchSaver.GetBindings());
+	FExportClassifier Classifier(GUE.UnsupportedStructs, BatchSaver.GetBindings(), BatchSaver.GetCustoms());
 
 	for (const FExportClass& Export : Exports)
 	{
@@ -465,7 +491,11 @@ static void SaveExports(FLinkerBatchSaver& BatchSaver, FRecordingDynamicIds& Dyn
 
 			// There are no known cases of incomplete meta types so consider it as an error
 			const TSet<FBindId>& DynamicStructs = DynamicIds.GetStructs();
-			check(!IsIncomplete(Id, Cache, DynamicStructs));
+			check(!IsIncomplete(Id, Classifier, DynamicStructs));
+			if (OutReport)
+			{
+				OutReport->AddSaved(Export, Classifier.GetSerializeMethod(Export.Object->GetClass()), EObjectPayloadType::Full);
+			}
 			continue;
 		}
 
@@ -480,18 +510,26 @@ static void SaveExports(FLinkerBatchSaver& BatchSaver, FRecordingDynamicIds& Dyn
 		}
 		checkf(GUE.Schemas.FindStruct(Id), TEXT("'%s' has no schema for its class '%s'"), *Export.Object->GetPathName(), *Class->GetPathName());
 		const FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Export.Object);
+		const FSerializeMethod Method = Classifier.GetSerializeMethod(Export.Object->GetClass());
+		// Overrides, unsupported structs, Serialize overrides and the defaults bookkeeping of UClass::SerializeDefaultObject keep the legacy serializer running on the property block
+		const bool bProperties = Overrides || Classifier.IsUnsupported(Id) || Method.Method == ESerializeMethod::Serialize || Export.Object->HasAnyFlags(RF_ClassDefaultObject);
+		const EObjectPayloadType PayloadType = bProperties ? EObjectPayloadType::Properties : EObjectPayloadType::Full;
 		const int32 ExportIndex = Overrides
 			? BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overrides, Export.Object->GetArchetype())
-			: BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), EObjectPayloadType::Properties);
+			: BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype(), PayloadType);
 
 		const TSet<FBindId>& DynamicStructs = DynamicIds.GetStructs();
-		if (IsIncomplete(Id, Cache, DynamicStructs))
+		if (IsIncomplete(Id, Classifier, DynamicStructs))
 		{
 			BatchSaver.MarkIncomplete(ExportIndex);
 			if (OutReport)
 			{
-				OutReport->AddIncomplete(CollectUnsupportedStructs(Id, Cache, DynamicStructs), Export.Object);
+				OutReport->AddIncomplete(CollectUnsupportedStructs(Id, Classifier, DynamicStructs), Export.Object);
 			}
+		}
+		if (OutReport)
+		{
+			OutReport->AddSaved(Export, Method, PayloadType);
 		}
 	}
 

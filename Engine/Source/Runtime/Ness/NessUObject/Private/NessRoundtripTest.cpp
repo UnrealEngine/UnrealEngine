@@ -2160,6 +2160,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", GetUObjectLoadStats().NumLoadedExports.load());
+	UE_LOGFMT(LogNessUObject, Display, "Full exports:         {NumFull}", GetUObjectLoadStats().NumLoadedFullExports.load());
 	UE_LOGFMT(LogNessUObject, Display, "Skipped exports:      {NumSkipped}", GetUObjectLoadStats().NumSkippedExports.load());
 	UE_LOGFMT(LogNessUObject, Display, "Incomplete exports:   {NumIncomplete}", GetUObjectLoadStats().NumIncompleteExports.load());
 	UE_LOGFMT(LogNessUObject, Display, "Loaded property bags: {NumPropertyBags}", GetUObjectLoadStats().NumLoadedPropertyBags.load());
