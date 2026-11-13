@@ -1273,6 +1273,7 @@ private:
 	friend const TCHAR* DebugFName(int32, int32);
 	friend const TCHAR* DebugFName(FName&);
 
+	friend class FAtomicName;
 	friend struct FNameHelper;
 	friend FScriptName NameToScriptName(FName InName);
 	friend FMinimalName NameToMinimalName(FName InName);
