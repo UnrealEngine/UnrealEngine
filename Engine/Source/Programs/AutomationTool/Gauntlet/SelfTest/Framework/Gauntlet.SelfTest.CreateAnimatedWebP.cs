@@ -14,7 +14,7 @@ namespace Gauntlet.SelfTest
 	{
 		public override void TickTest()
 		{
-			string ImagePath = Path.Combine(Environment.CurrentDirectory, @"Engine\Source\Programs\AutomationTool\Gauntlet\SelfTest\TestData\GifTest");
+			string ImagePath = Path.Combine(Environment.CurrentDirectory, "Engine", "Source", "Programs", "AutomationTool", "Gauntlet", "SelfTest", "TestData", "GifTest");
 
 			string OutPath = Path.Combine(Path.GetTempPath(), "Test.webp");
 

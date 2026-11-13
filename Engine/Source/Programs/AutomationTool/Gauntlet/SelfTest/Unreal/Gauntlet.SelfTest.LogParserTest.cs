@@ -16,7 +16,7 @@ namespace Gauntlet.SelfTest
 	/// </summary>
 	abstract class TestUnrealLogParserBase : BaseTestNode
 	{
-		protected string BaseDataPath = Path.Combine(Environment.CurrentDirectory, @"Engine\Source\Programs\AutomationTool\Gauntlet\SelfTest\TestData\LogParser");
+		protected string BaseDataPath = Path.Combine(Environment.CurrentDirectory, "Engine", "Source", "Programs", "AutomationTool", "Gauntlet", "SelfTest", "TestData", "LogParser");
 
 		protected string GetFileContents(string FileName)
 		{
