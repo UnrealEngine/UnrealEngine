@@ -1400,6 +1400,40 @@ namespace UnrealGameSync.Tests
 		}
 
 		[Fact]
+		public void BatchFilesToResetWithASyncIncludeThePlannedConvertedOnes()
+		{
+			EpicGames.Core.DirectoryReference root = new EpicGames.Core.DirectoryReference(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ugs-lore-batch-{Guid.NewGuid():N}"));
+			System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root.FullName, "Build"));
+			try
+			{
+				string Full(string path) => System.IO.Path.Combine(root.FullName, path);
+				List<string> converted = new List<string>();
+				for (int idx = 0; idx < 30; idx++)
+				{
+					converted.Add($"Build/File{idx}.bat");
+					System.IO.File.WriteAllBytes(Full(converted[idx]), Ascii("@echo off\n"));
+				}
+				System.IO.File.WriteAllBytes(Full("Build/Edited.bat"), Ascii("@echo off\n"));
+				System.IO.File.WriteAllBytes(Full("Build/Open.bat"), Ascii("@echo off\n"));
+				System.IO.File.WriteAllBytes(Full("Build/Unplanned.bat"), Ascii("@echo off\n"));
+				string[] all = converted.Concat(new[] { "Build/Edited.bat", "Build/Open.bat", "Build/Unplanned.bat" }).ToArray();
+				Assert.Equal(33, LoreLineEndings.ConvertBatchFilesToCrlf(root, all, NullLogger.Instance, CancellationToken.None));
+				System.IO.File.WriteAllBytes(Full("Build/Edited.bat"), Ascii("@echo on\r\n"));
+
+				// Lore named three of them; the sync changes the 30, the edited one and the open one
+				string[] named = { "Build/File0.bat", "Build/File1.bat", "Build/Edited.bat" };
+				List<string> planned = converted.Concat(new[] { "Build/Edited.bat", "Build/Open.bat" }).ToList();
+				HashSet<string> keep = new HashSet<string>(new[] { "Build/Open.bat" }, StringComparer.OrdinalIgnoreCase);
+				HashSet<string> reset = LoreLineEndings.GetBatchFilesToReset(root, named, planned, keep);
+				Assert.Equal(converted.OrderBy(x => x), reset.OrderBy(x => x));
+			}
+			finally
+			{
+				System.IO.Directory.Delete(root.FullName, true);
+			}
+		}
+
+		[Fact]
 		public void RewrittenLfBatchFilesAreOnlyReadOnlyRecordedOnes()
 		{
 			EpicGames.Core.DirectoryReference root = new EpicGames.Core.DirectoryReference(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ugs-lore-batch-{Guid.NewGuid():N}"));

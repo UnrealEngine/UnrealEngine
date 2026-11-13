@@ -199,6 +199,22 @@ namespace UnrealGameSync.Lore
 		}
 
 		/// <summary>
+		/// The batch files to reset before a sync that Lore refused for local changes: those it named that <see cref="GetUnchangedCrlfBatchFiles"/>
+		/// takes for UGS's own CRLF conversion, and those of the sync's planned files that are the same. Lore names a few files per round and the
+		/// rounds are limited, so a sync that rewrites many converted batch files would run out of rounds if only the named ones were reset.
+		/// </summary>
+		/// <param name="root">Root of the workspace</param>
+		/// <param name="namedPaths">The files Lore named</param>
+		/// <param name="plannedPaths">The files the sync changes</param>
+		/// <param name="keepPaths">Planned files to leave out (open in Perforce, or kept aside as the user's)</param>
+		public static HashSet<string> GetBatchFilesToReset(DirectoryReference root, IEnumerable<string> namedPaths, IEnumerable<string> plannedPaths, ISet<string> keepPaths)
+		{
+			HashSet<string> reset = GetUnchangedCrlfBatchFiles(root, namedPaths);
+			reset.UnionWith(GetUnchangedCrlfBatchFiles(root, plannedPaths.Where(x => !keepPaths.Contains(x))));
+			return reset;
+		}
+
+		/// <summary>
 		/// The workspace-relative paths of the batch files <see cref="ConvertBatchFilesToCrlf"/> recorded
 		/// </summary>
 		public static List<string> GetRecordedCrlfBatchFiles(DirectoryReference root) => ReadCrlfBatchRecord(ProjectInfo.GetDataFolder(root)).Keys.ToList();

@@ -1485,7 +1485,9 @@ namespace UnrealGameSync.Lore
 							traceSync.Set("opened_known", openedPaths != null);
 							bool clobberAll = context.Options.HasFlag(WorkspaceUpdateOptions.Clobber);
 							// Batch files UGS put back to CRLF (LoreLineEndings) are just reset, then put back to CRLF after the sync
-							HashSet<string> crlfBatchFiles = LoreLineEndings.GetUnchangedCrlfBatchFiles(root, ex.Paths);
+							// The planned ones too, as Lore names only a few files per round: without Perforce's list of open files nothing is added
+							HashSet<string> keepPlanned = (openedPaths == null) ? new HashSet<string>(plannedPaths, StringComparer.OrdinalIgnoreCase) : new HashSet<string>(openedPaths.Concat(kept.Keys.Select(x => x.MakeRelativeTo(root).Replace('\\', '/'))), StringComparer.OrdinalIgnoreCase);
+							HashSet<string> crlfBatchFiles = LoreLineEndings.GetBatchFilesToReset(root, ex.Paths, plannedPaths, keepPlanned);
 							Dictionary<string, LocalChange> changes = new Dictionary<string, LocalChange>(StringComparer.OrdinalIgnoreCase);
 							foreach (string path in ex.Paths.Where(x => !crlfBatchFiles.Contains(x)))
 							{
