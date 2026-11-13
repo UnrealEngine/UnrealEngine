@@ -680,6 +680,12 @@ EPCGPointProperties UPCGAttributePropertySelectorBlueprintHelpers::GetPointPrope
 	return Selector.GetPointProperty();
 }
 
+bool UPCGAttributePropertySelectorBlueprintHelpers::TryGetPointProperty(const FPCGAttributePropertySelector& Selector, EPCGPointProperties& OutPointProperty)
+{
+	OutPointProperty = Selector.GetPointProperty();
+	return OutPointProperty != EPCGPointProperties::Invalid;
+}
+
 FName UPCGAttributePropertySelectorBlueprintHelpers::GetAttributeName(const FPCGAttributePropertySelector& Selector)
 {
 	return Selector.GetAttributeName();
