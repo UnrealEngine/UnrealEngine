@@ -37,7 +37,9 @@ What it serves, and to whom (a phone on the LAN reaches it too):
 - Only files under --root after following links; never a dotfile, a dot-folder or a raw .br file, as named or through a link
   (a .br goes out only as a file's Content-Encoding: br), and never the --log-json file. In a stage (wasm-manifest.json
   or wasm-cache.json at the root) only the page's own root files (its scripts, page, icons, lists, _headers, NOTICES.txt,
-  UECommandLine.txt) and the files the root's .json lists name are served;
+  UECommandLine.txt) and the files the root's .json lists name are served, and, when wasm-cache.json lists no files (the
+  host's kill switch {"sw": "off"}), the game's <Project>/Binaries/Wasm/<Game>[-Wasm-<Config>].js and .wasm as index.html
+  names them;
   --serve-any-file serves every other file under the root too (development).
 - Only requests whose Host is an IP address, localhost, this computer's name or an --allow-host name: a page on another site
   whose name a DNS rebinding points at this server is refused. __ue/session and __ue/hold also refuse an Origin other than
@@ -50,6 +52,8 @@ What it serves, and to whom (a phone on the LAN reaches it too):
 from __future__ import annotations
 
 import argparse
+import html.parser
+import unicodedata
 import json
 import os
 import posixpath
@@ -290,6 +294,105 @@ def _stage_listed(root: str, skip: str | None = None) -> set[str] | None:
     return listed
 
 
+# the page's project and game names in the stage's index.html (Build/Template/index.html; UAT fills them in)
+class _PageMeta(html.parser.HTMLParser):
+    """The page's ue-project and ue-game <meta> values, read by the standard library's HTML tokenizer (comments, quoting,
+    character references and script/style text as a browser reads them); a <meta> inside an element whose content is not the
+    document's (template, noscript, title, textarea and the like) does not count, and only the first of each name does.
+    The open inert elements are a stack: an end tag closes only the innermost one, when it names it (a </template> inside a
+    <textarea> is the textarea's text), and inside an element whose content is text (title, textarea, ...) no tag opens"""
+    OPAQUE = frozenset(("template", "noscript", "title", "textarea", "xmp", "iframe", "noembed", "noframes"))
+    TEXT_ONLY = frozenset(("title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript"))   # (noscript: as with scripting on)
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.meta: dict[str, str] = {}
+        self.open: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.open and self.open[-1] in self.TEXT_ONLY:
+            return   # (the text of a title or textarea: no tag)
+        if tag in self.OPAQUE:
+            self.open.append(tag)
+            if tag in self.TEXT_ONLY:
+                self.set_cdata_mode(tag)   # its content is text up to its own end tag (a <script> in a <textarea> is text too)
+        elif tag == "meta" and not self.open:
+            values = {}
+            for key, value in attrs:
+                values.setdefault(key, value or "")
+            name = values.get("name", "").lower()
+            if name in ("ue-project", "ue-game"):
+                self.meta.setdefault(name, values.get("content", ""))
+
+    def handle_endtag(self, tag):
+        if self.open and self.open[-1] == tag:
+            self.open.pop()
+
+    def handle_startendtag(self, tag, attrs):
+        # (a browser ignores "/>" on an element that is not void: <template/> opens a template as <template> does, and
+        # <script/> or <style/> opens its text as <script> does)
+        if tag in ("script", "style") and not (self.open and self.open[-1] in self.TEXT_ONLY):
+            self.set_cdata_mode(tag)
+            return
+        self.handle_starttag(tag, attrs)
+        if tag not in self.OPAQUE:
+            self.handle_endtag(tag)
+
+
+def _page_meta(page: str) -> dict[str, str]:
+    """The ue-project and ue-game values of the page's <meta name=... content=...> tags (the first of each)"""
+    reader = _PageMeta()
+    try:
+        reader.feed(page)
+        reader.close()
+    except Exception:   # a page the tokenizer cannot read names nothing
+        return {}
+    return reader.meta
+
+
+def _stage_name(name: str) -> bool:
+    """A project or game name that is one folder or file name: not empty, no separator, no dot segment, nothing a path cannot hold"""
+    return bool(name) and all(c.isprintable() or unicodedata.category(c) in ("Cf", "Zs") for c in name) and not name.startswith(".") and not any(c in name for c in '/\\:*?"<>|')
+
+
+def _cache_lists_nothing(root: str) -> bool:
+    """True when the stage's wasm-cache.json lists no files: an empty list ([]), the host's kill switch ({"sw": "off"}, an object of
+    nothing else), or no readable file; any other list or object (one that names files) lists its files"""
+    try:
+        with open(os.path.join(root, "wasm-cache.json"), encoding="utf-8") as handle:
+            files = json.load(handle)
+    except (OSError, ValueError, RecursionError):   # none, or unreadable: it lists nothing
+        return True
+    if isinstance(files, list):
+        return not files
+    return isinstance(files, dict) and files == {"sw": "off"}
+
+
+def _stage_binaries(root: str) -> re.Pattern | None:
+    """The game's script and module in a stage whose wasm-cache.json lists no files: the host's kill switch ({"sw": "off"})
+    or a stage packaged before wasm-cache.json. UAT stages them in <Project>/Binaries/Wasm (WasmPlatform.Automation.cs
+    GetFilesToDeployOrStage) and lists them only in wasm-cache.json (wasm-manifest.json leaves out Binaries), so without
+    this the page's own game files are refused. Only the names the page asks for (wasm-loader.js, from index.html's
+    ue-project and ue-game): <Project>/Binaries/Wasm/<Game>.js and .wasm, or <Game>-Wasm-<Config>.js and .wasm. None when
+    wasm-cache.json lists files (it names them itself), the root has no wasm-manifest.json, or the page names no project."""
+    if not _cache_lists_nothing(root):
+        return None
+    if not os.path.isfile(os.path.join(root, "wasm-manifest.json")):
+        return None
+    try:
+        with open(os.path.join(root, "index.html"), encoding="utf-8", errors="replace") as handle:
+            meta = _page_meta(handle.read(1 << 22))   # the whole page (a staged index.html is far smaller than 4 MiB)
+    except OSError:
+        return None
+    project = meta.get("ue-project", "")
+    game = meta.get("ue-game", "")
+    unfilled = lambda name: name in ("%UE_PROJECT%", "%UE_GAME%")   # the template's own placeholder, which UAT did not fill
+    if not _stage_name(project) or unfilled(project):   # no page, an unfilled %UE_PROJECT%, or a name that is not one folder
+        return None
+    game = game if _stage_name(game) and not unfilled(game) else project   # the page's own fallback
+    return re.compile(rf"^{re.escape(project)}/Binaries/Wasm/{re.escape(game)}(?:-Wasm-[A-Za-z]+)?\.(?:js|wasm)\Z")   # (\Z: no newline after it)
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: the fetch backend issues many small range requests
     # a connection that sends nothing for this long (an idle keep-alive, half a request head, a stalled TLS handshake) is
@@ -298,7 +401,8 @@ class Handler(SimpleHTTPRequestHandler):
     allow_hosts: set[str] = set()  # --allow-host names, besides IP addresses, localhost and this computer's names
     serve_any_file = False  # --serve-any-file: in a stage, also files its .json lists do not name
     log_json_path: str | None = None  # the --log-json file, never served
-    _listed_cache: tuple = (None, None)  # (the root .json files' names and times, the files they list)
+    _listed_cache: tuple = (None, None, None)  # (the root .json files' and index.html's names and times, the files they
+                                               # list, _stage_binaries)
     _own_names_cache: frozenset | None = None  # this computer's names, looked up once (getfqdn can wait on a resolver)
 
     @staticmethod
@@ -340,11 +444,14 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _common_headers(self, path: Path):
+        # (--immutable: never for the game's script and module served by their fixed names with the data cache off: those URLs
+        # name no build, so a year in the browser cache would keep an old build's binaries after the stage changes)
+        immutable = self.immutable and path.name not in NO_CACHE_NAMES and not self._fallback_binary(path)
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
         self.send_header("Accept-Ranges", "bytes")
-        if self.immutable and path.name not in NO_CACHE_NAMES:
+        if immutable:
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         else:
             self.send_header("Cache-Control", "no-cache")
@@ -387,17 +494,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.end_headers()
 
-    def _listed(self) -> set[str] | None:
-        """_stage_listed for --root, read again when a root .json changes (an updated stage)"""
+    def _fallback_binary(self, path: Path) -> bool:
+        """True for a game script or module below <Project>/Binaries/Wasm, listed or not: its URL is a fixed name that names no
+        build (a page with the data cache off asks for it by that name), so it is never cached as immutable"""
         try:
+            relative = os.path.relpath(os.path.abspath(path), os.path.abspath(self.directory)).replace(os.sep, "/")
+        except ValueError:
+            return False
+        return re.match(r"^[^/]+/Binaries/Wasm/[^/]+\.(?:js|wasm)\Z", relative) is not None
+
+    def _listed(self) -> tuple[set[str] | None, re.Pattern | None]:
+        """_stage_listed and _stage_binaries for --root, read again when a root .json or index.html changes (an updated
+        stage, a kill switch turned on or off)"""
+        try:
+            page = os.path.join(self.directory, "index.html")
             stamp = tuple(sorted((entry.name, entry.stat().st_mtime_ns, entry.stat().st_size)
                                  for entry in _root_json(self.directory, Handler.log_json_path)))
+            if os.path.isfile(page):
+                stamp += (("index.html", os.stat(page).st_mtime_ns, os.stat(page).st_size),)
         except OSError:
             stamp = ()
         with Handler._listed_lock:
             if Handler._listed_cache[0] != stamp:
-                Handler._listed_cache = (stamp, _stage_listed(self.directory, Handler.log_json_path))
-            return Handler._listed_cache[1]
+                listed = _stage_listed(self.directory, Handler.log_json_path)
+                Handler._listed_cache = (stamp, listed, _stage_binaries(self.directory) if listed is not None else None)
+            return Handler._listed_cache[1], Handler._listed_cache[2]
 
     def _body_allowed(self, path: Path) -> bool:
         """A file this server may send bytes of (the requested file, or its .br sibling): under --root after links, not the
@@ -416,7 +537,8 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _servable(self, local: Path) -> bool:
         """_body_allowed; no dot segment in the request, and not a raw .br (any case, as named or after links); in a stage,
-        one of the page's root files or a file its .json lists name (unless --serve-any-file)"""
+        one of the page's root files, a file its .json lists name, or, when wasm-cache.json lists none, the game's script and
+        module (_stage_binaries) (unless --serve-any-file)"""
         if not self._body_allowed(local):
             return False
         # the path as requested (a link inside the root keeps its own name); containment was checked above
@@ -428,8 +550,11 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         if Handler.serve_any_file:
             return True
-        listed = self._listed()
+        listed, binaries = self._listed()
         if listed is None or relative in listed:
+            return True
+        # the game's script and module when wasm-cache.json lists no files (the kill switch): only the names the page asks for
+        if binaries is not None and binaries.match(relative):
             return True
         # a stage's root: the page's own files (a stray notes.log, a backup or an archive there is not the stage's)
         return "/" not in relative and (relative in PAGE_ROOT_NAMES or relative.lower().endswith(PAGE_ROOT_SUFFIXES))
@@ -785,7 +910,8 @@ def http_get(url: str, limit_s: float, max_bytes: int = 1 << 16, method: str = "
 
 
 def _serves_same_stage(bind: str, port: int, root: str, skip: str | None = None) -> bool:
-    """True when the server on this port answers each of this stage's root files byte for byte (--port-tries).
+    """True when the server on this port answers each of this stage's root files byte for byte (--port-tries); never for a
+    stage whose wasm-cache.json lists no files (the data cache off: its game binaries are checked by no sha1).
     wasm-cache.json checks the game's files by sha1 but lists none at the root, so the page's own files (index.html, sw.js,
     the scripts) are compared too: two stages of the same game data with different pages are different stages. At most
     10 s in all (http_get: one deadline over each whole exchange). skip: this launch's --log-json file (never served)."""
@@ -806,6 +932,10 @@ def _serves_same_stage(bind: str, port: int, root: str, skip: str | None = None)
     names = sorted(name for name in candidates if served(name))
     refused = sorted(name for name in candidates if not served(name))
     if "wasm-cache.json" not in names:
+        return False
+    # with the data cache off (wasm-cache.json lists no files) the game's script and module are served under fixed names that no
+    # sha1 checks (_stage_binaries): another build's server would hand this page its own binaries, so such a stage is never reused
+    if _cache_lists_nothing(root):   # (with no fallback pattern too: the binaries are then the stage's own, unchecked)
         return False
     # reuse only a server in this launch's mode: a --serve-any-file server answers files a strict launch refuses, and a strict
     # one refuses files a --serve-any-file launch serves. 204: strict; 200 "any": --serve-any-file; anything else (404 from a

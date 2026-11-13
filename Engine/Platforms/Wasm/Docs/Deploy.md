@@ -61,6 +61,7 @@ frame (in Chrome's DevTools console, pick the frame in the context menu), or `we
 - A tab that is still open on the old build keeps reading its own files: the worker prunes only files no live page lists.
   So **keep the previous deploy's files online** until such tabs are gone (the plan's `--keep`, default one earlier prefix).
 - **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache and steps aside.
+  `serve.py` still serves such a stage (the game's `.js` and `.wasm` by the names `index.html` gives), so it can be tried locally.
 - The worker's scope is the stage folder: two games on one host live in two folders and keep separate caches.
 
 ## 3. Deploy by prefix: atomic switch, rollback
