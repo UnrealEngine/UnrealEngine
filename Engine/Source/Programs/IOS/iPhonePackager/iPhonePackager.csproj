@@ -70,7 +70,7 @@
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Ionic.Zip.Reduced">
-      <HintPath>..\..\..\..\Binaries\DotNET\Ionic.Zip.Reduced.dll</HintPath>
+      <HintPath>..\..\..\..\Binaries\ThirdParty\IOS\Ionic.Zip.Reduced.dll</HintPath>
     </Reference>
     <Reference Include="SysadminsLV.Asn1Parser">
       <HintPath>..\..\..\..\Binaries\ThirdParty\IOS\SysadminsLV.Asn1Parser.dll</HintPath>

@@ -4,11 +4,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.IO;
+using System.IO.Compression;
 using AutomationTool;
 using UnrealBuildTool;
 using System.Text.RegularExpressions;
-using Ionic.Zip;
-using Ionic.Zlib;
 using System.Security.Principal;
 using System.Threading;
 using System.Diagnostics;
@@ -1418,15 +1417,17 @@ public class IOSPlatform : ApplePlatform
 		}
 		Logger.LogInformation("Unzipping to {UnzipPath}", UnzipPath);
 
-		using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile(PackageToUnzip))
+		using (ZipArchive Zip = ZipFile.OpenRead(PackageToUnzip))
 		{
-			foreach (Ionic.Zip.ZipEntry Entry in Zip.Entries.Where(x => !x.IsDirectory))
+			// Some archivers mark a directory entry only with the MS-DOS directory attribute, rather than a trailing slash
+			foreach (ZipArchiveEntry Entry in Zip.Entries.Where(x => !x.FullName.EndsWith('/') && (x.ExternalAttributes & (int)FileAttributes.Directory) == 0))
 			{
-				string OutputFileName = Path.Combine(UnzipPath, Entry.FileName);
+				string OutputFileName = Path.Combine(UnzipPath, Entry.FullName);
 				Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
+				using (Stream InputStream = Entry.Open())
 				using (FileStream OutputStream = new FileStream(OutputFileName, FileMode.Create, FileAccess.Write))
 				{
-					Entry.Extract(OutputStream);
+					InputStream.CopyTo(OutputStream);
 				}
 				Logger.LogInformation("Extracted {OutputFileName}", OutputFileName);
 			}

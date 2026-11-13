@@ -42,7 +42,6 @@
 + /Binaries/DotNET/BuildUtilities.pdb
 + /Binaries/DotNET/DotNETUtilities.dll
 + /Binaries/DotNET/DotNETUtilities.pdb
-+ /Binaries/DotNET/Ionic.Zip.Reduced.dll
 + /Binaries/DotNET/IOS/
 + /Binaries/DotNET/IOS/**
 + /Binaries/DotNET/UnrealBuildTool/
