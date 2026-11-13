@@ -91,6 +91,13 @@ device the page completes the context for is `CrashType` `GPUCrash`. `-nocrashre
 A printed line counts only in the shape the engine prints it (anchored: at the start of the printed line, after `Fatal error: ` or
 `HARNESS ABORT `, after a fatal line's `[File:...] [Line: n]`, after the log category's prefix, or in `Aborted(...)`), and the
 card's `Fatal error:` lead is taken the same way; a line that only quotes the text (a browser's error message) stops nothing.
+A stop without a cause of its own (an abort, or the game module's start failing) is `out-of-memory` when its message names
+running out of memory (`Out of memory`, `Ran out of memory`, `Cannot enlarge memory` or the word `OOM`, in that case), or is,
+as its whole message (alone, or after `The game could not start: ` or `Uncaught `), an engine's refusal of the game's memory: WebKit's
+`RangeError: Out of memory`, V8's `RangeError: WebAssembly.Memory(): could not allocate memory` or SpiderMonkey's thrown
+string `out of memory`. A stop the
+page names itself (this browser, GPU, device or site, such as a refused WebGPU adapter) keeps its own card whatever its
+message says.
 `network` (UE-411928): a page failure whose message is a browser's fetch error (`TypeError: Failed to fetch`, Firefox's
 `NetworkError when attempting to fetch resource`, Safari's `Load failed`, a body's `network error`), such as the game's module
 whose download the host or the connection cut off, gets the headline "The connection was lost." and "The connection to the
@@ -315,7 +322,11 @@ pick's -WebGPUNoMobileDeferred wins over it.
 
 - `Module.ueWebPage = { lock(), wanted }`: the page calls `lock()` on clicks in the canvas; `wanted = false` says the game's
   menu is open (the hint switches its first key to "Back to the game"). The page installs a default with pointer lock.
-- `Module.ueAudioContext`: the page resumes it on the first gesture.
+- `Module.ueAudioContext`: the page resumes it on the first gesture. While the tab is hidden (`visibilitychange`, `pagehide`)
+  the page suspends it if it is running (or `interrupted`), sets `navigator.mediaSession.playbackState` to `paused`, and
+  resumes it on the way back only if the page suspended it; a context the game suspended or closed is left as it is, and no
+  gesture resumes it while hidden. While the tab is hidden (from the start too, for a page opened in a background tab) the page
+  looks once a second for a running context, such as one the game made or played again while hidden, and suspends it the same way.
 - `Module.canvasScale`: the device pixels per CSS pixel the page sized the canvas with (`wasm-loader.js`: at most `ue-max-dpr`, or
   `ue-touch-dpr` on a touch screen),
   set before the engine starts. The engine sizes the canvas and maps pointer and touch coordinates with it for the page's life,

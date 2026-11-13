@@ -356,23 +356,26 @@ window.ueCompat = (() => {
     // browser() reads desktop Opera as Chrome (its UA carries Chrome/ and OPR/): its setting lives elsewhere
     if (/\bOPR\//.test(navigator.userAgent || '')) return 'To turn it on in Opera: Settings > Advanced > Browser > System, '
       + 'turn on "Use hardware acceleration when available", then Relaunch.';
-    const name = /^(Chrome|Chromium)$/.test(b.name) ? b.name : 'Chrome';
-    return `To turn it on in ${name}: Settings > System > "Use graphics acceleration when available", then Relaunch.`;
+    if (/^(Chrome|Chromium)$/.test(b.name)) return `To turn it on in ${b.name}: Settings > System > "Use graphics acceleration when available", then Relaunch.`;
+    // a browser the page does not know: its settings are not Chrome's
+    return 'To turn it on: in the browser\'s settings, turn on hardware (graphics) acceleration, then restart the browser.';
   }
   // The card's text for no adapter on a desktop, by what the WebGL probe saw: hardware acceleration first (off when the probe
   // shows software rendering, else maybe off), then the GPU or driver the browser blocks; a WebGL that names a GPU puts the block first
+  // page: the browser's GPU page, '' for a browser with none (the text then leaves the "(see ...)" out)
   function noAdapterDesktop(b, page, seen) {
     const steps = accelerationSteps(b);
+    const see = page ? ` (see ${page})` : '';
     if (seen.rendering === 'software') {
       return 'The browser\'s hardware acceleration is off: it draws without the GPU (software rendering' + (seen.name ? ', ' + seen.name : '')
-        + '), and WebGPU needs the GPU. ' + steps + ` If it is already on, the browser has blocked the GPU or its driver (see ${page}).`;
+        + '), and WebGPU needs the GPU. ' + steps + ` If it is already on, the browser has blocked the GPU or its driver${see}.`;
     }
     if (seen.rendering === 'hardware') {
       return `WebGPU has no GPU to use here, although the browser's hardware acceleration is on (WebGL draws with ${seen.name}): `
-        + `the GPU or its driver may be blocked for WebGPU by the browser (see ${page}). Updating the GPU driver or the browser may help.`;
+        + `the GPU or its driver may be blocked for WebGPU by the browser${see}. Updating the GPU driver or the browser may help.`;
     }
     return 'WebGPU has no GPU to use here. The browser\'s hardware acceleration may be off. ' + steps
-      + ` If it is on, the GPU or its driver may be blocked by the browser (see ${page}).`;
+      + ` If it is on, the GPU or its driver may be blocked by the browser${see}.`;
   }
   // what the probe saw when there was no adapter ({ rendering, renderer }), else null: the card's headline (wasm-play.js)
   let noAdapterSeen = null;
@@ -394,7 +397,9 @@ window.ueCompat = (() => {
       }
       if (!adapter) {
         resolveSet(null);
-        const page = browser().name === 'Firefox' ? 'about:support' : browser().name === 'Edge' ? 'edge://gpu' : 'chrome://gpu';
+        // the browser's GPU page; none for a browser that is not Chromium or Firefox (Safari, an unknown one)
+        const page = browser().name === 'Firefox' ? 'about:support' : browser().name === 'Edge' ? 'edge://gpu'
+          : /^(Chrome|Chromium)$/.test(browser().name) ? 'chrome://gpu' : '';
         // Stock Chrome on Linux gives no adapter, NVIDIA included: Vulkan alone, ANGLE on
         // Vulkan alone and --enable-unsafe-webgpu with Vulkan all fail; Vulkan with ANGLE on Vulkan plays S2. Project runs pass
         // those switches, so only a stock browser shows this. Tested as switches on NVIDIA, not through the flags page or on AMD
@@ -412,9 +417,17 @@ window.ueCompat = (() => {
               + '), or the GPU or its driver may be blocked by the browser (see chrome://gpu).';
           return { message: linuxAdvice + ' ' + accel, adapter: null, kind: 'browser', rendering: seen.rendering };
         }
-        // Safari has no hardware acceleration setting: the old line
+        // WebKit (Safari, every iOS browser) has no hardware acceleration setting or GPU page. Seen there after the page's web
+        // process ended twice in a row (iPhone 15 Pro), and gone once the tab or the app restarted; the card says only that.
+        // The other iOS browsers are WebKit too but are not Safari (CriOS, FxiOS, EdgiOS, OPiOS and OPT/: Opera, GSA/: Google's
+        // app, Ddg/: DuckDuckGo), nor is an app's web view, nor a WebKit browser on another system that calls itself Safari; a
+        // browser that sends Safari's exact user agent is named Safari
         if (browser().name === 'Safari' || browser().os === 'iOS') {
-          return { message: `WebGPU has no GPU to use here: the GPU or its driver may be blocked by the browser (see ${page}).`, adapter: null, rendering: seen.rendering };
+          const apple = browser().os === 'macOS' || browser().os === 'iOS';
+          const app = apple && browser().name === 'Safari' && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\//.test(navigator.userAgent || '') ? 'Safari' : 'the browser';
+          const App = app[0].toUpperCase() + app.slice(1);
+          return { message: `${App} gave this page no GPU to use. This can follow several page ends in a row: `
+            + `close this tab, or quit ${app} and open the page again.`, adapter: null, rendering: seen.rendering };
         }
         noAdapterSeen = seen;
         return { message: noAdapterDesktop(browser(), page, seen), adapter: null, rendering: seen.rendering };
