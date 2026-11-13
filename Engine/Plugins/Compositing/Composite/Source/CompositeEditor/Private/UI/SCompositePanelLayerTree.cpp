@@ -456,11 +456,23 @@ private:
 
 		MenuBuilder.EndSection();
 
-		// Only offer adding a pass when the tree resolves a target layer from the active selection
 		if (CanAddPass.Get(false))
 		{
 			// The tree opens its own sections: the pass list, then a plate's Add Passes To Plate Layer choice
 			OnFillAddPassMenu.ExecuteIfBound(MenuBuilder);
+		}
+		else
+		{
+			MenuBuilder.BeginSection("Pass", LOCTEXT("AddPassSectionLabel", "Pass"));
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("SelectLayerToAddPassLabel", "Select a layer to add a pass"),
+				LOCTEXT("SelectLayerToAddPassToolTip", "Select a layer in the tree to choose a pass to add to it."),
+				FSlateIcon(),
+				FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([]
+				{
+					return false;
+				})));
+			MenuBuilder.EndSection();
 		}
 
 		return MenuBuilder.MakeWidget();
