@@ -74,7 +74,8 @@ FName UOptimusComponentSourceBinding::GetPrimaryBindingName()
 
 UOptimusDeformer* UOptimusComponentSourceBinding::GetOwningDeformer() const
 {
-	const UOptimusComponentSourceBindingContainer* Container = CastChecked<UOptimusComponentSourceBindingContainer>(GetOuter());
+	// the binding is moved to the transient package when it is removed, so the outer is not always a container
+	const UOptimusComponentSourceBindingContainer* Container = Cast<UOptimusComponentSourceBindingContainer>(GetOuter());
 	return Container ? CastChecked<UOptimusDeformer>(Container->GetOuter()) : nullptr;
 }
 
@@ -143,8 +144,10 @@ void UOptimusComponentSourceBinding::PostEditUndo()
 
 	if (BindingNameForUndo != BindingName)
 	{
-		const UOptimusDeformer *Deformer = GetOwningDeformer();
-		Deformer->Notify(EOptimusGlobalNotifyType::ComponentBindingRenamed, this);
+		if (const UOptimusDeformer* Deformer = GetOwningDeformer())
+		{
+			Deformer->Notify(EOptimusGlobalNotifyType::ComponentBindingRenamed, this);
+		}
 	}
 }
 #endif

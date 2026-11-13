@@ -228,8 +228,9 @@ UOptimusFunctionNodeGraph* UOptimusDeformer::FindFunctionByGuid(FGuid InFunction
 }
 
 UOptimusVariableDescription* UOptimusDeformer::AddVariable(
-	FOptimusDataTypeRef InDataTypeRef, 
-	FName InName /*= NAME_None */
+	FOptimusDataTypeRef InDataTypeRef,
+	FName InName /*= NAME_None */,
+	const FString& InDefaultValue /*= FString() */
 	)
 {
 	if (InName.IsNone())
@@ -255,7 +256,7 @@ UOptimusVariableDescription* UOptimusDeformer::AddVariable(
 	InName = Optimus::GetUniqueNameForScope(Variables, InName);
 
 	FOptimusVariableAction_AddVariable* AddVariabAction =
-	    new FOptimusVariableAction_AddVariable(InDataTypeRef, InName);
+	    new FOptimusVariableAction_AddVariable(InDataTypeRef, InName, InDefaultValue);
 
 	if (GetActionStack()->RunAction(AddVariabAction))
 	{

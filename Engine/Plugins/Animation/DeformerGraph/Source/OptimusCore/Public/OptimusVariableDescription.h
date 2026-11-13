@@ -50,7 +50,7 @@ public:
 	 */
 	UE_API void SetDataType(FOptimusDataTypeRef InDataType);
 
-	/** Returns the owning deformer to operate on this variable */
+	/** Returns the owning deformer to operate on this variable, or null if the variable is no longer in a container */
 	// FIXME: Move to interface-based system.
 	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
