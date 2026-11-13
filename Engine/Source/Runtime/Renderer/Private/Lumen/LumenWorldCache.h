@@ -26,7 +26,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheCommonParameters, )
 	SHADER_PARAMETER(FVector3f, LumenWorldCacheTranslatedWorldToCacheOffset)
 	SHADER_PARAMETER(FIntVector, LumenWorldCacheSnappedCameraCellCoord)
 	SHADER_PARAMETER(FVector3f, LumenWorldCacheSnappedCameraTranslatedWorldPosition)
-	SHADER_PARAMETER(FVector3f, LumenWorldCacheSnappedCameraRelativeCacheOrigin)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheSamplingParameters, )
