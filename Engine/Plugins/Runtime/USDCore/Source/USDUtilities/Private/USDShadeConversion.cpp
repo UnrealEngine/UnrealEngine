@@ -41,7 +41,6 @@
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
-#include "UDIMUtilities.h"
 
 #if WITH_EDITOR
 #include "Factories/TextureFactory.h"
@@ -50,6 +49,7 @@
 #include "MaterialEditingLibrary.h"
 #include "MaterialOptions.h"
 #include "MaterialUtilities.h"
+#include "UDIMUtilities.h"
 #endif	  // WITH_EDITOR
 
 #include "USDIncludesStart.h"
