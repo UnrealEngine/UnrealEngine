@@ -233,7 +233,9 @@ async function swKilled() {
   gpuProbe.then((gpu) => {
     const a = gpu.adapter;
     const name = a ? [a.vendor, a.architecture, a.device || a.description].filter(Boolean).join(' ') : '';
-    ueSteps.set('gpu', gpu.message ? 'warn' : 'done', gpu.message ? 'none usable' : (name || 'the browser does not name it') + (a && a.integrated ? ', integrated' : ''));
+    // (a site stop, such as the phone build on a desktop GPU, is no fault of this GPU)
+    const unusable = gpu.message && gpu.kind !== 'site';
+    ueSteps.set('gpu', unusable ? 'warn' : 'done', unusable ? 'none usable' : (name || 'the browser does not name it') + (a && a.integrated ? ', integrated' : ''));
     // the card now, not after the command line (stopLoads); a bench page's own message is no GPU stop and waits as before
     if (gpu.message && !window.ueBench) fail(gpu.message, gpu.kind || 'gpu');
   });
