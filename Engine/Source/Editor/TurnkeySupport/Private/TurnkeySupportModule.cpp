@@ -701,11 +701,13 @@ public:
 		PlatformsSettings->SaveConfig();
 	}
 
-	static bool DeviceIdForCustomBuildIsChecked(ECustomBuildType Type, FString CustomBuildName, FString DeviceId)
+	static bool DeviceIdForCustomBuildIsChecked(ECustomBuildType Type, FString CustomBuildName, FString DeviceId, TSharedPtr<ITargetDeviceProxy> DeviceProxy)
 	{
 		const UPlatformsMenuSettings* PlatformsSettings = GetDefault<UPlatformsMenuSettings>();
 		FString CheckedDeviceId = PlatformsSettings->GetDeviceIdForCustomBuild(Type, CustomBuildName);
-		return CheckedDeviceId == DeviceId;
+
+		// device IDs are <Variant>@<Device>, so the saved ID can name another variant of this device if its default variant has changed
+		return CheckedDeviceId == DeviceId || (DeviceProxy.IsValid() && DeviceProxy->HasDeviceId(CheckedDeviceId));
 	}
 
 	static void SetBuildConfigurationForCustomBuild(ECustomBuildType Type, FString CustomBuildName, EProjectPackagingBuildConfigurations BuildConfiguration)
@@ -2194,7 +2196,7 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 						FUIAction(
 							FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::SetDeviceIdForCustomBuild, Type, CustomBuild.Name, IniPlatformName, DeviceId),
 							FCanExecuteAction(),
-							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::DeviceIdForCustomBuildIsChecked, Type, CustomBuild.Name, DeviceId)
+							FIsActionChecked::CreateStatic(&FTurnkeySupportCallbacks::DeviceIdForCustomBuildIsChecked, Type, CustomBuild.Name, DeviceId, Proxy)
 						),
 						EUserInterfaceActionType::RadioButton
 					);
