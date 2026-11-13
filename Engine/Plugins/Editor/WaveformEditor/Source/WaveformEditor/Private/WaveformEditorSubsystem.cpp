@@ -17,6 +17,8 @@
 #include "UObject/Package.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorModule.h"
+#include "WaveformEditorSequenceDataProvider.h"
+#include "WaveformEditorTransformationsSettings.h"
 #include "WaveformEditorWaveWriter.h"
 #include "WaveformTransformationMarkers.h"
 
@@ -76,12 +78,30 @@ namespace UE::WaveformEditorSubsystem::Private
 		return nullptr;
 	}
 
-	FSoundWaveCuePoint* FindMarker(TArray<FSoundWaveCuePoint>& CuePoints, int32 MarkerId)
+	// An imported cue and loop can share an ID; a caller after a loop gets the loop, as the Waveform Editor shows it.
+	FSoundWaveCuePoint* FindMarker(TArray<FSoundWaveCuePoint>& CuePoints, int32 MarkerId, bool bPreferLoopRegion = false)
 	{
+		if (bPreferLoopRegion)
+		{
+			if (FSoundWaveCuePoint* LoopRegion = CuePoints.FindByPredicate([MarkerId](const FSoundWaveCuePoint& CuePoint) { return CuePoint.CuePointID == MarkerId && CuePoint.IsLoopRegion(); }))
+			{
+				return LoopRegion;
+			}
+		}
 		return CuePoints.FindByPredicate([MarkerId](const FSoundWaveCuePoint& CuePoint)
 		{
 			return CuePoint.CuePointID == MarkerId;
 		});
+	}
+
+	TArray<FSoundWaveCuePoint> GetCurrentMarkers(const USoundWave& SoundWave)
+	{
+		const UWaveformTransformationMarkers* MarkersTransformation = FindMarkerTransformation(SoundWave);
+		if (!MarkersTransformation || !MarkersTransformation->Markers)
+		{
+			return SoundWave.GetSoundWaveCuePoints();
+		}
+		return MarkersTransformation->Markers->CuesAndLoops;
 	}
 
 	// Call inside a transaction.
@@ -126,7 +146,7 @@ namespace UE::WaveformEditorSubsystem::Private
 	}
 
 	// Call inside Transaction. Raises and cancels Transaction if there's no such marker.
-	FSoundWaveCuePoint* FindMarkerToEdit(const TCHAR* FunctionName, USoundWave& SoundWave, int32 MarkerId, FScopedTransaction& Transaction)
+	FSoundWaveCuePoint* FindMarkerToEdit(const TCHAR* FunctionName, USoundWave& SoundWave, int32 MarkerId, FScopedTransaction& Transaction, bool bPreferLoopRegion = false)
 	{
 		using namespace UE::Audio::EditorScripting;
 
@@ -135,7 +155,7 @@ namespace UE::WaveformEditorSubsystem::Private
 		FSoundWaveCuePoint* CuePoint = nullptr;
 		if (FindMarkerTransformation(SoundWave) || FindMarker(ImportedCuePoints, MarkerId))
 		{
-			CuePoint = FindMarker(GetOrAddMarkers(SoundWave).CuesAndLoops, MarkerId);
+			CuePoint = FindMarker(GetOrAddMarkers(SoundWave).CuesAndLoops, MarkerId, bPreferLoopRegion);
 		}
 
 		if (!CuePoint)
@@ -383,6 +403,118 @@ bool UWaveformEditorSubsystem::SetMarker(USoundWave* SoundWave, int32 MarkerId, 
 	return true;
 }
 
+bool UWaveformEditorSubsystem::SnapLoopRegionToZeroCrossing(USoundWave* SoundWave, int32 MarkerId, EWaveformLoopRegionEdge Edge, EWaveformZeroCrossingDirection Direction)
+{
+	using namespace UE::Audio::EditorScripting;
+	using namespace UE::WaveformEditorSubsystem::Private;
+
+	const TCHAR* FunctionName = TEXT("SnapLoopRegionToZeroCrossing");
+	if (!CheckCanEditMarkers(FunctionName, SoundWave))
+	{
+		return false;
+	}
+
+	// The editor's data provider fails on a check if the imported audio can't be read.
+	TArray<uint8> RawPCMData;
+	uint32 SampleRate = 0;
+	uint16 NumChannels = 0;
+	if (!SoundWave->GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0 || RawPCMData.Num() < NumChannels * static_cast<int32>(sizeof(int16)))
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("couldn't read the imported audio of '%s'"), *ToDisplayPath(SoundWave)));
+		return false;
+	}
+
+	// Configuring the transformations asserts on a zero sample rate, and on a wave too short for a trim to leave any audio.
+	const float ConfiguredSampleRate = SoundWave->GetImportedSampleRate() > 0 ? static_cast<float>(SoundWave->GetImportedSampleRate()) : SoundWave->GetSampleRateForCurrentPlatform();
+	if (ConfiguredSampleRate <= 0.f || SoundWave->TotalSamples / ConfiguredSampleRate <= UE_KINDA_SMALL_NUMBER)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' is too short or has no sample rate"), *ToDisplayPath(SoundWave)));
+		return false;
+	}
+
+	// A freshly loaded wave's transformations aren't configured yet, and its markers aren't read from the cue points until
+	// they are. Opening the Waveform Editor configures them the same way, outside any transaction; a snap that moves the edge
+	// configures them again inside its own.
+	SoundWave->UpdateTransformations();
+	TArray<FSoundWaveCuePoint> CurrentMarkers = GetCurrentMarkers(*SoundWave);
+	const FSoundWaveCuePoint* LoopRegion = FindMarker(CurrentMarkers, MarkerId, true);
+	if (!LoopRegion)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no marker with ID %d"), *ToDisplayPath(SoundWave), MarkerId));
+		return false;
+	}
+	if (!LoopRegion->IsLoopRegion())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("marker %d of '%s' isn't a loop region"), MarkerId, *ToDisplayPath(SoundWave)));
+		return false;
+	}
+
+	// Searches what the Waveform Editor shows: the transformed audio laid over the imported frames that cue points count from.
+	const TSharedRef<FWaveformEditorSequenceDataProvider> DataProvider = MakeShared<FWaveformEditorSequenceDataProvider>(SoundWave);
+	DataProvider->UpdateRenderElements();
+	// One frame of padding lets the search, which stops before its bound, reach the last real frame.
+	TArray<float> PCMArray = DataProvider->GetTransformedPCMData();
+	const int64 LastFrame = PCMArray.Num() / NumChannels - 1;
+	PCMArray.AddZeroed(NumChannels);
+	const int64 StartFrame = LoopRegion->FramePosition;
+	if (StartFrame < 0 || StartFrame > LastFrame)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("loop region %d starts outside the %lld frames of '%s'"), MarkerId, LastFrame + 1, *ToDisplayPath(SoundWave)));
+		return false;
+	}
+	// The end is exclusive, so a loop running to the end of the audio ends on the padding frame.
+	const int64 EndFrame = FMath::Clamp(StartFrame + LoopRegion->FrameLength, StartFrame, LastFrame + 1);
+
+	// ModifyMarkerLoopRegion's bounds, narrowed so the region keeps its minimum length instead of the end being pushed out.
+	// Later searches stop before SearchTo.
+	const bool bLater = Direction == EWaveformZeroCrossingDirection::Later;
+	int64 SearchFrom = StartFrame;
+	int64 SearchTo = bLater ? EndFrame - UWaveCueArray::MinLoopSize + 1 : 0;
+	if (Edge == EWaveformLoopRegionEdge::End)
+	{
+		SearchFrom = EndFrame;
+		SearchTo = bLater ? LastFrame + 1 : StartFrame + UWaveCueArray::MinLoopSize;
+	}
+	if (bLater ? SearchTo <= SearchFrom : SearchTo > SearchFrom)
+	{
+		return false;
+	}
+
+	// Zero means no crossing: the search only reports one on a sign change from an earlier frame.
+	const float NoiseThreshold = FMath::Pow(10.f, GetDefault<UWaveformEditorTransformationsSettings>()->NoiseThreshold / 20.f);
+	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(SearchFrom, SearchTo, PCMArray, bLater, NoiseThreshold, NumChannels);
+	if (FramesToMove == 0)
+	{
+		return false;
+	}
+	const int64 TargetFrame = bLater ? SearchFrom + FramesToMove : SearchFrom - FramesToMove;
+
+	FScopedTransaction Transaction(LOCTEXT("SnapLoopRegionToZeroCrossing", "Snap Loop Region to Zero Crossing"));
+	FSoundWaveCuePoint* CuePoint = FindMarkerToEdit(FunctionName, *SoundWave, MarkerId, Transaction, true);
+	if (!CuePoint)
+	{
+		return false;
+	}
+
+	if (Edge == EWaveformLoopRegionEdge::Start)
+	{
+		CuePoint->FrameLength = CuePoint->FramePosition + CuePoint->FrameLength - TargetFrame;
+		CuePoint->FramePosition = TargetFrame;
+	}
+	else
+	{
+		CuePoint->FrameLength = TargetFrame - CuePoint->FramePosition;
+	}
+	// A loop imported shorter than the minimum grows to it, as the editor's own loop edits do.
+	CuePoint->FrameLength = FMath::Max(CuePoint->FrameLength, UWaveCueArray::MinLoopSize);
+
+	// Without an open Waveform Editor to resync it, a loop being previewed would keep playing its old bounds.
+	FindMarkerTransformation(*SoundWave)->AdjustLoopPreviewIfNotAligned();
+
+	NotifyTransformationsChanged(*SoundWave);
+	return true;
+}
+
 bool UWaveformEditorSubsystem::RemoveMarker(USoundWave* SoundWave, int32 MarkerId)
 {
 	using namespace UE::WaveformEditorSubsystem::Private;
@@ -435,12 +567,7 @@ TArray<FSoundWaveCuePoint> UWaveformEditorSubsystem::GetMarkers(USoundWave* Soun
 		return {};
 	}
 
-	const UWaveformTransformationMarkers* MarkersTransformation = UE::WaveformEditorSubsystem::Private::FindMarkerTransformation(*SoundWave);
-	if (!MarkersTransformation || !MarkersTransformation->Markers)
-	{
-		return SoundWave->GetSoundWaveCuePoints();
-	}
-	return MarkersTransformation->Markers->CuesAndLoops;
+	return UE::WaveformEditorSubsystem::Private::GetCurrentMarkers(*SoundWave);
 }
 
 void UWaveformEditorSubsystem::AnalyzeLoudness(USoundWave* SoundWave)

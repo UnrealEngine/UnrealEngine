@@ -367,6 +367,325 @@ void FWaveformEditorSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("SnapLoopRegionToZeroCrossing"), [this]()
+	{
+		// The 440 Hz sine changes sign every 54.5 frames: negative from frame 55, positive from 110, ... negative from 4855,
+		// positive from 4910. Later lands on the first frame of the new sign, earlier on the last frame before it.
+		const auto SnapAndGetLoop = [this](EWaveformLoopRegionEdge Edge, EWaveformZeroCrossingDirection Direction, FSoundWaveCuePoint& OutLoop)
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			const bool bSnapped = Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, Edge, Direction);
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				OutLoop = Markers[0];
+			}
+			return bSnapped;
+		};
+
+		It(TEXT("moves the start earlier"), [this, SnapAndGetLoop]()
+		{
+			FSoundWaveCuePoint Loop;
+			TestTrue(TEXT("Snapped"), SnapAndGetLoop(EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Earlier, Loop));
+			TestEqual(TEXT("Start"), Loop.FramePosition, static_cast<int64>(54));
+			TestEqual(TEXT("End is kept"), Loop.FramePosition + Loop.FrameLength, static_cast<int64>(4900));
+		});
+
+		It(TEXT("moves the start later"), [this, SnapAndGetLoop]()
+		{
+			FSoundWaveCuePoint Loop;
+			TestTrue(TEXT("Snapped"), SnapAndGetLoop(EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later, Loop));
+			TestEqual(TEXT("Start"), Loop.FramePosition, static_cast<int64>(110));
+			TestEqual(TEXT("End is kept"), Loop.FramePosition + Loop.FrameLength, static_cast<int64>(4900));
+		});
+
+		It(TEXT("moves the end earlier"), [this, SnapAndGetLoop]()
+		{
+			FSoundWaveCuePoint Loop;
+			TestTrue(TEXT("Snapped"), SnapAndGetLoop(EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Earlier, Loop));
+			TestEqual(TEXT("Start is kept"), Loop.FramePosition, static_cast<int64>(100));
+			TestEqual(TEXT("Length"), Loop.FrameLength, static_cast<int64>(4754));
+		});
+
+		It(TEXT("moves the end later"), [this, SnapAndGetLoop]()
+		{
+			FSoundWaveCuePoint Loop;
+			TestTrue(TEXT("Snapped"), SnapAndGetLoop(EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Later, Loop));
+			TestEqual(TEXT("Start is kept"), Loop.FramePosition, static_cast<int64>(100));
+			TestEqual(TEXT("Length"), Loop.FrameLength, static_cast<int64>(4810));
+		});
+
+		It(TEXT("moves the end to a crossing on the last frame"), [this]()
+		{
+			TArray<int16> Samples;
+			Samples.Init(8192, SampleRate);
+			Samples.Last() = -8192;
+			TArray<uint8> WaveFile;
+			SerializeWaveFile(WaveFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
+			Source->RawData.UpdatePayload(FSharedBuffer::Clone(WaveFile.GetData(), WaveFile.Num()));
+			Source->Transformations.Reset();
+
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("End"), Markers[0].FramePosition + Markers[0].FrameLength, static_cast<int64>(SampleRate - 1));
+			}
+		});
+
+		It(TEXT("moves the start of a loop that ends with the audio to a crossing leaving the minimum length"), [this]()
+		{
+			TArray<int16> Samples;
+			Samples.Init(8192, SampleRate);
+			const int32 CrossingFrame = SampleRate - static_cast<int32>(UWaveCueArray::MinLoopSize);
+			for (int32 Frame = CrossingFrame; Frame < SampleRate; ++Frame)
+			{
+				Samples[Frame] = -8192;
+			}
+			TArray<uint8> WaveFile;
+			SerializeWaveFile(WaveFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
+			Source->RawData.UpdatePayload(FSharedBuffer::Clone(WaveFile.GetData(), WaveFile.Num()));
+			Source->Transformations.Reset();
+
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Tail"), CrossingFrame - 10, 10 + UWaveCueArray::MinLoopSize);
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(CrossingFrame));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, UWaveCueArray::MinLoopSize);
+			}
+		});
+
+		It(TEXT("looks for the start's crossing only inside the loop region"), [this]()
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Between crossings"), 60, 40);
+			TestFalse(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(60));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, static_cast<int64>(40));
+			}
+		});
+
+		It(TEXT("leaves the region alone when the audio never crosses zero"), [this]()
+		{
+			TArray<int16> Samples;
+			Samples.Init(8192, SampleRate);
+			TArray<uint8> WaveFile;
+			SerializeWaveFile(WaveFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
+			Source->RawData.UpdatePayload(FSharedBuffer::Clone(WaveFile.GetData(), WaveFile.Num()));
+
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			TestFalse(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, static_cast<int64>(4800));
+			}
+		});
+
+		It(TEXT("can be undone"), [this]()
+		{
+			Source->SetFlags(RF_Transactional);
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start after undo"), Markers[0].FramePosition, static_cast<int64>(100));
+			}
+		});
+
+		It(TEXT("keeps the minimum loop length rather than pushing the end out"), [this]()
+		{
+			// The next crossing after 100 is 110, which would leave a 5-frame loop ending at 115.
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Short"), 100, 15);
+			TestFalse(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(100));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, static_cast<int64>(15));
+			}
+		});
+
+		It(TEXT("moves the start to a crossing that leaves exactly the minimum loop length"), [this]()
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Tight"), 100, 110 - 100 + UWaveCueArray::MinLoopSize);
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(110));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, UWaveCueArray::MinLoopSize);
+			}
+		});
+
+		It(TEXT("snaps the end of a region that runs past the audio to a crossing within it"), [this]()
+		{
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = 3;
+			Imported.FramePosition = SampleRate - 1000;
+			Imported.FrameLength = 2000;
+			Imported.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Imported });
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Earlier));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("End"), Markers[0].FramePosition + Markers[0].FrameLength, static_cast<int64>(SampleRate - 55));
+			}
+		});
+
+		It(TEXT("finds an imported loop before its markers transformation has read the cue points"), [this]()
+		{
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = 3;
+			Imported.FramePosition = 100;
+			Imported.FrameLength = 4800;
+			Imported.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Imported });
+			// As a reimport leaves it: a markers transformation that hasn't been configured, so its markers are still empty.
+			Source->Transformations.Reset();
+			Source->Transformations.Add(NewObject<UWaveformTransformationMarkers>(Source));
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(110));
+			}
+		});
+
+		It(TEXT("grows a loop imported shorter than the minimum to the minimum length"), [this]()
+		{
+			// Frames 55 to 58 are negative, so the crossing before the start is at 54, five frames before the end.
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = 3;
+			Imported.FramePosition = 56;
+			Imported.FrameLength = 3;
+			Imported.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Imported });
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Earlier));
+			const TArray<FSoundWaveCuePoint> Markers = Subsystem->GetMarkers(Source);
+			if (TestEqual(TEXT("Marker count"), Markers.Num(), 1))
+			{
+				TestEqual(TEXT("Start"), Markers[0].FramePosition, static_cast<int64>(54));
+				TestEqual(TEXT("Length"), Markers[0].FrameLength, UWaveCueArray::MinLoopSize);
+			}
+		});
+
+		It(TEXT("moves the preview of a loop being previewed"), [this]()
+		{
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			UWaveformTransformationMarkers* MarkersTransformation = nullptr;
+			for (UWaveformTransformationBase* Transformation : Source->Transformations)
+			{
+				MarkersTransformation = MarkersTransformation ? MarkersTransformation : Cast<UWaveformTransformationMarkers>(Transformation);
+			}
+			if (!MarkersTransformation)
+			{
+				AddError(TEXT("The loop region added no markers transformation"));
+				return;
+			}
+			MarkersTransformation->Markers->SelectedCue = Id;
+			MarkersTransformation->SetLoopPreviewing();
+			TestEqual(TEXT("Preview start before"), MarkersTransformation->StartLoopTime, 100.0 / SampleRate, 1e-6);
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			TestEqual(TEXT("Preview start after"), MarkersTransformation->StartLoopTime, 110.0 / SampleRate, 1e-6);
+		});
+
+		It(TEXT("raises for a loop region that starts past the audio"), [this]()
+		{
+			FSoundWaveCuePoint Imported;
+			Imported.CuePointID = 3;
+			Imported.FramePosition = SampleRate + 100;
+			Imported.FrameLength = 100;
+			Imported.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Imported });
+
+			ExpectRaisesContaining(CaptureRaised([this]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::End, EWaveformZeroCrossingDirection::Earlier);
+			}), TEXT("starts outside"));
+		});
+
+		It(TEXT("snaps the loop when an imported cue shares its ID"), [this]()
+		{
+			FSoundWaveCuePoint Cue;
+			Cue.CuePointID = 3;
+			Cue.FramePosition = 50;
+			FSoundWaveCuePoint Loop;
+			Loop.CuePointID = 3;
+			Loop.FramePosition = 100;
+			Loop.FrameLength = 4800;
+			Loop.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Cue, Loop });
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			for (const FSoundWaveCuePoint& Marker : Subsystem->GetMarkers(Source))
+			{
+				TestEqual(Marker.IsLoopRegion() ? TEXT("Loop start") : TEXT("Cue position"), Marker.FramePosition, static_cast<int64>(Marker.IsLoopRegion() ? 110 : 50));
+			}
+		});
+
+		It(TEXT("raises instead of asserting for a wave with no sample rate"), [this]()
+		{
+			const int32 LoopId = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			Source->SetImportedSampleRate(0);
+			Source->SetSampleRate(0, true /* bFromDecoders */);
+			ExpectRaisesContaining(CaptureRaised([this, LoopId]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Source, LoopId, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			}), TEXT("too short or has no sample rate"));
+		});
+
+		It(TEXT("raises instead of asserting for a wave too short for its trim"), [this]()
+		{
+			FSoundWaveCuePoint Loop;
+			Loop.CuePointID = 3;
+			Loop.FramePosition = 0;
+			Loop.FrameLength = 2;
+			Loop.SetLoopRegion(true);
+			Source->SetSoundWaveCuePoints({ Loop });
+			Source->Transformations.Add(NewObject<UWaveformTransformationMarkers>(Source));
+			Source->TotalSamples = 2;
+			ExpectRaisesContaining(CaptureRaised([this]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Source, 3, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			}), TEXT("too short or has no sample rate"));
+		});
+
+		It(TEXT("raises for unknown IDs and markers that aren't loop regions"), [this]()
+		{
+			const int32 MarkerId = Subsystem->AddMarker(Source, TEXT("Hit"), 1000);
+			ExpectRaisesContaining(CaptureRaised([this]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Source, 42, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			}), TEXT("no marker with ID 42"));
+			ExpectRaisesContaining(CaptureRaised([this, MarkerId]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Source, MarkerId, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			}), TEXT("isn't a loop region"));
+		});
+
+		It(TEXT("raises for a wave with no imported audio"), [this]()
+		{
+			USoundWave* Procedural = NewObject<USoundWaveProcedural>();
+			ExpectRaisesContaining(CaptureRaised([this, Procedural]()
+			{
+				Subsystem->SnapLoopRegionToZeroCrossing(Procedural, 0, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later);
+			}), TEXT("has no imported audio"));
+		});
+	});
+
 	Describe(TEXT("AnalyzeLoudness"), [this]()
 	{
 		// The source is a 440 Hz sine at half scale, so its peak is -6 dBFS and its loudness about -9.7 LUFS.
