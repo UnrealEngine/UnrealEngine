@@ -35,6 +35,10 @@ const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
 // Keyed by client name rather than edge, so edges whose names collide also queue up
 const clientQueues = new Map<string, Promise<unknown>>()
 
+// Edge workspaces this process has found or made. Nothing deletes or unloads one while RoboMerge runs, so
+// each is looked up once rather than before every merge.
+const knownWorkspaces = new Set<string>()
+
 // type ResolveResultDetail = 'quick' | 'detailed'
 
 type EdgeIntegrationResult = 'ok' | 'shelved' | 'nothing to do' | 'skipped' | 'error'
@@ -638,6 +642,14 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		const path = getRootDirectoryForBranch(workspaceName);
+		const workspaceKey = JSON.stringify([p4.serverAddress, edgeServerAddress, workspaceName])
+
+		if (knownWorkspaces.has(workspaceKey)) {
+			// still clean it: done once per bot start, so a restart cleans it again
+			await p4util.cleanWorkspace(this.logger, p4, this.graphBotName, {name: workspaceName, directory: path}, this.targetBranch.rootPath, edgeServerAddress)
+			rememberOwnWorkspace(workspaceName)
+			return workspaceName
+		}
 
 		// do we already have a workspace?
 		const existingWorkspaceInfo = await p4.find_workspace_by_name(workspaceName, {edgeServerAddress, includeUnloaded: true})
@@ -673,6 +685,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 		}
 
+		knownWorkspaces.add(workspaceKey)
 		rememberOwnWorkspace(workspaceName)
 		return workspaceName
 	}
