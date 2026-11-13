@@ -312,7 +312,24 @@ protected:
 
 	TArray<TRigVMTypeIndex> TypeIndices;
 #if WITH_EDITOR
-	mutable TMap<TRigVMTypeIndex, TArray<int32>> TypeToPermutations;
+	// The type to permutations map and whether it has been built. In commandlets the first lookup builds it under
+	// the on-demand lock while other threads may hold the registry's read lock, so copies take that lock too.
+	struct FTypeToPermutationsMap : TMap<TRigVMTypeIndex, TArray<int32>>
+	{
+		using Super = TMap<TRigVMTypeIndex, TArray<int32>>;
+
+		// In commandlets, false until the first lookup builds the map. Guarded by the on-demand lock there.
+		bool bComplete = false;
+
+		FTypeToPermutationsMap() = default;
+		RIGVM_API FTypeToPermutationsMap(const FTypeToPermutationsMap& InOther);
+		RIGVM_API FTypeToPermutationsMap& operator=(const FTypeToPermutationsMap& InOther);
+
+		// Moves only happen on arguments no other thread can see, or under the registry's write lock.
+		FTypeToPermutationsMap(FTypeToPermutationsMap&&) = default;
+		FTypeToPermutationsMap& operator=(FTypeToPermutationsMap&&) = default;
+	};
+	mutable FTypeToPermutationsMap TypeToPermutations;
 #endif
 
 	bool bUseCategories = false;
@@ -334,6 +351,21 @@ protected:
 
 #if WITH_EDITOR
 	RIGVM_API void UpdateTypeToPermutationsSlow(const FRigVMRegistryHandle& InRegistry);
+
+	// Builds TypeToPermutations, or in commandlets clears it for the first lookup to build.
+	RIGVM_API void InitializeTypeToPermutations(const FRigVMRegistryHandle& InRegistry);
+
+	// Call before updating TypeToPermutations in place.
+	void CompleteTypeToPermutations(const FRigVMRegistryHandle& InRegistry);
+
+	// Safe under the registry's read lock: concurrent first lookups serialize on the on-demand lock.
+	void EnsureTypeToPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const;
+
+	void BuildTypeToPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const;
+	bool IsTypeToPermutationsComplete() const;
+
+	// See RigVM.BuildPermutationMapsOnDemandInCommandlets.
+	static bool BuildsTypeToPermutationsOnDemand();
 #endif
 
 	friend struct FRigVMTemplate;

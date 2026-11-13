@@ -384,6 +384,7 @@ void FRigVMRegistry_NoLock::RebuildRegistry_NoLock()
 	TemplateNotationToIndex.Reset();
 	DeprecatedTemplateNotationToIndex.Reset();
 	TypesPerCategory.Reset();
+	TypeIndicesInCategory.Reset();
 	TemplatesPerCategory.Reset();
 	SoftObjectPathToTypeIndex.Reset();
 	AllowedClasses.Reset();
@@ -1780,11 +1781,32 @@ TRigVMTypeIndex FRigVMRegistry_NoLock::FindOrAddType_NoLock(const FRigVMTemplate
 	return Index;
 }
 
+static bool IsTypeIndexInCategory(
+	const TMap<FRigVMTemplateArgument::ETypeCategory, TBitArray<>>& InTypeIndicesInCategory,
+	FRigVMTemplateArgument::ETypeCategory InCategory,
+	TRigVMTypeIndex InTypeIndex)
+{
+	const TBitArray<>* CategoryBits = InTypeIndicesInCategory.Find(InCategory);
+	const int32 BitIndex = static_cast<int32>(InTypeIndex);
+	return CategoryBits && CategoryBits->IsValidIndex(BitIndex) && (*CategoryBits)[BitIndex];
+}
+
 void FRigVMRegistry_NoLock::RegisterTypeInCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory, TRigVMTypeIndex InTypeIndex)
 {
 	check(InCategory != FRigVMTemplateArgument::ETypeCategory_Invalid);
 
-	TypesPerCategory.FindChecked(InCategory).AddUnique(InTypeIndex);
+	const int32 BitIndex = static_cast<int32>(InTypeIndex);
+	check(BitIndex >= 0);
+	TBitArray<>& CategoryBits = TypeIndicesInCategory.FindOrAdd(InCategory);
+	if (BitIndex >= CategoryBits.Num())
+	{
+		CategoryBits.Add(false, BitIndex + 1 - CategoryBits.Num());
+	}
+	if (!CategoryBits[BitIndex])
+	{
+		CategoryBits[BitIndex] = true;
+		TypesPerCategory.FindChecked(InCategory).Add(InTypeIndex);
+	}
 }
 
 void FRigVMRegistry_NoLock::PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex)
@@ -1795,7 +1817,7 @@ void FRigVMRegistry_NoLock::PropagateTypeAddedToCategory_NoLock(const FRigVMTemp
 	}
 	
 	check(InCategory != FRigVMTemplateArgument::ETypeCategory_Invalid);
-	if ( ensure(TypesPerCategory.FindChecked(InCategory).Contains(InTypeIndex)) )
+	if ( ensure(IsTypeIndexInCategory(TypeIndicesInCategory, InCategory, InTypeIndex)) )
 	{
 		// Templates may inspect every registered type of the category; that is registry-global state, not a dependency
 		// of the package whose load added the type.
@@ -1941,7 +1963,7 @@ void FRigVMRegistry_NoLock::RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::
 {
 	check(InCategory != FRigVMTemplateArgument::ETypeCategory_Invalid);
 
-	if (!TypesPerCategory.FindChecked(InCategory).Contains(InTypeIndex))
+	if (!IsTypeIndexInCategory(TypeIndicesInCategory, InCategory, InTypeIndex))
 	{
 		return;
 	}
@@ -3354,7 +3376,7 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 #if WITH_EDITOR
 	for(FRigVMTemplateArgument& Argument : Template.Arguments)
 	{
-		Argument.UpdateTypeToPermutationsSlow(ThisHandle);
+		Argument.InitializeTypeToPermutations(ThisHandle);
 	}
 #endif
 
@@ -3370,11 +3392,11 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 
 	if (TemplateIndex == Templates.Num())
 	{
-		Templates.AddElement(Template);
+		Templates.AddElement(MoveTemp(Template));
 	}
 	else
 	{
-		Templates[TemplateIndex] = Template;
+		Templates[TemplateIndex] = MoveTemp(Template);
 	}
 	Templates[TemplateIndex].Index = TemplateIndex;
 	Templates[TemplateIndex].OwnerRegistry = this;

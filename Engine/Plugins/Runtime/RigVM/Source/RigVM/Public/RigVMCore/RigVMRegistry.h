@@ -4,6 +4,7 @@
 
 #include "Concepts/Enum.h"
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -544,6 +545,9 @@ protected:
 
 	// Maps storing the default types per type category
 	TMap<FRigVMTemplateArgument::ETypeCategory, TArray<TRigVMTypeIndex>> TypesPerCategory;
+
+	// Membership bits for TypesPerCategory, so registration doesn't search the arrays. Only grows, like the arrays.
+	TMap<FRigVMTemplateArgument::ETypeCategory, TBitArray<>> TypeIndicesInCategory;
 
 	// Lookup per type category to know which template to keep in sync
 	TMap<FRigVMTemplateArgument::ETypeCategory, TArray<int32>> TemplatesPerCategory;

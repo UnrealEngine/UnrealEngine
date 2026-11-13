@@ -11,7 +11,11 @@
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
 #include "Cooker/CookDependency.h"
+#include "CoreGlobals.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMTemplate)
@@ -73,7 +77,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegi
 	TypeIndices.Add(TypeIndex);
 	EnsureValidExecuteType_NoLock(InRegistry);
 #if WITH_EDITOR
-	UpdateTypeToPermutationsSlow(InRegistry);
+	InitializeTypeToPermutations(InRegistry);
 #endif
 }
 
@@ -95,7 +99,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 {
 	EnsureValidExecuteType_NoLock(InRegistry);
 #if WITH_EDITOR
-	UpdateTypeToPermutationsSlow(InRegistry);
+	InitializeTypeToPermutations(InRegistry);
 #endif
 }
 
@@ -107,7 +111,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 	check(TypeIndices.Num() > 0);
 	EnsureValidExecuteType_NoLock(InRegistry);
 #if WITH_EDITOR
-	UpdateTypeToPermutationsSlow(InRegistry);
+	InitializeTypeToPermutations(InRegistry);
 #endif
 }
 
@@ -182,7 +186,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 		}
 
 #if WITH_EDITOR
-		UpdateTypeToPermutationsSlow(InRegistry);
+		InitializeTypeToPermutations(InRegistry);
 #endif
 	}
 }
@@ -197,7 +201,99 @@ void FRigVMTemplateArgument::EnsureValidExecuteType_NoLock(const FRigVMRegistryH
 
 #if WITH_EDITOR
 
+static TAutoConsoleVariable<bool> CVarRigVMBuildPermutationMapsOnDemandInCommandlets(
+	TEXT("RigVM.BuildPermutationMapsOnDemandInCommandlets"),
+	true,
+	TEXT("If true, commandlets build each template argument's type to permutations map on first lookup instead of up front. ")
+	TEXT("Read once at first use."),
+	ECVF_ReadOnly);
+
+// Lookups only hold the registry's read lock, so on-demand builds need their own.
+static FTransactionallySafeCriticalSection GRigVMTypeToPermutationsOnDemandLock;
+
+bool FRigVMTemplateArgument::BuildsTypeToPermutationsOnDemand()
+{
+	static const bool bOnDemand = IsRunningCommandlet() && CVarRigVMBuildPermutationMapsOnDemandInCommandlets.GetValueOnAnyThread();
+	return bOnDemand;
+}
+
+FRigVMTemplateArgument::FTypeToPermutationsMap::FTypeToPermutationsMap(const FTypeToPermutationsMap& InOther)
+{
+	*this = InOther;
+}
+
+FRigVMTemplateArgument::FTypeToPermutationsMap& FRigVMTemplateArgument::FTypeToPermutationsMap::operator=(const FTypeToPermutationsMap& InOther)
+{
+	if (this == &InOther)
+	{
+		return *this;
+	}
+
+	// Another thread may be building InOther on its first lookup.
+	TOptional<UE::TScopeLock<FTransactionallySafeCriticalSection>> Lock;
+	if (BuildsTypeToPermutationsOnDemand())
+	{
+		Lock.Emplace(GRigVMTypeToPermutationsOnDemandLock);
+	}
+	Super::operator=(InOther);
+	bComplete = InOther.bComplete;
+	return *this;
+}
+
+void FRigVMTemplateArgument::InitializeTypeToPermutations(const FRigVMRegistryHandle& InRegistry)
+{
+	if (BuildsTypeToPermutationsOnDemand())
+	{
+		// No lock needed: the argument is new or the registry is write locked.
+		TypeToPermutations.Reset();
+		TypeToPermutations.bComplete = false;
+		return;
+	}
+	UpdateTypeToPermutationsSlow(InRegistry);
+}
+
+void FRigVMTemplateArgument::CompleteTypeToPermutations(const FRigVMRegistryHandle& InRegistry)
+{
+	EnsureTypeToPermutations_NoLock(InRegistry);
+}
+
+void FRigVMTemplateArgument::EnsureTypeToPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const
+{
+	if (!BuildsTypeToPermutationsOnDemand())
+	{
+		return;
+	}
+
+	UE::TScopeLock Lock(GRigVMTypeToPermutationsOnDemandLock);
+	if (!TypeToPermutations.bComplete)
+	{
+		BuildTypeToPermutations_NoLock(InRegistry);
+	}
+}
+
+bool FRigVMTemplateArgument::IsTypeToPermutationsComplete() const
+{
+	if (!BuildsTypeToPermutationsOnDemand())
+	{
+		return TypeToPermutations.bComplete;
+	}
+
+	UE::TScopeLock Lock(GRigVMTypeToPermutationsOnDemandLock);
+	return TypeToPermutations.bComplete;
+}
+
 void FRigVMTemplateArgument::UpdateTypeToPermutationsSlow(const FRigVMRegistryHandle& InRegistry)
+{
+	BuildTypeToPermutations_NoLock(InRegistry);
+}
+
+// RemoveType_NoLock keeps removed indices in the category arrays and resets their type to the wildcard.
+static bool IsRemovedType_NoLock(const TRigVMTypeIndex InTypeIndex, const FRigVMRegistryHandle& InRegistry)
+{
+	return !InRegistry->IsWildCardType_NoLock(InTypeIndex) && InRegistry->GetType_NoLock(InTypeIndex).IsUnknownType();
+}
+
+void FRigVMTemplateArgument::BuildTypeToPermutations_NoLock(const FRigVMRegistryHandle& InRegistry) const
 {
 	TypeToPermutations.Reset();
 	TypeToPermutations.Reserve(GetNumTypes_NoLock(InRegistry));
@@ -205,9 +301,15 @@ void FRigVMTemplateArgument::UpdateTypeToPermutationsSlow(const FRigVMRegistryHa
 	int32 TypeIndex = 0;
 	ForEachType([&](const TRigVMTypeIndex Type)
 	{
-		TypeToPermutations.FindOrAdd(Type).Add(TypeIndex++);
+		// Removed types keep their position but get no entry, matching what HandleTypeRemoval leaves behind.
+		if (!IsRemovedType_NoLock(Type, InRegistry))
+		{
+			TypeToPermutations.FindOrAdd(Type).Add(TypeIndex);
+		}
+		TypeIndex++;
 		return true;
 	}, InRegistry);
+	TypeToPermutations.bComplete = true;
 }
 
 bool FRigVMTemplateArgument::SupportsTypeIndex(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex) const
@@ -273,9 +375,33 @@ bool FRigVMTemplateArgument::IsSingleton(const TArray<int32>& InPermutationIndic
 bool FRigVMTemplateArgument::IsSingleton_NoLock(const TArray<int32>& InPermutationIndices, const FRigVMRegistryHandle& InRegistry) const
 {
 #if WITH_EDITOR
-	if (TypeToPermutations.Num() == 1)
+	if (!BuildsTypeToPermutationsOnDemand() || IsTypeToPermutationsComplete())
 	{
-		return true;
+		if (TypeToPermutations.Num() == 1)
+		{
+			return true;
+		}
+	}
+	else if (bUseCategories)
+	{
+		// Same answer as TypeToPermutations.Num() == 1, without building the map.
+		TOptional<TRigVMTypeIndex> FirstType;
+		bool bSingleType = true;
+		ForEachType([&FirstType, &bSingleType, &InRegistry](const TRigVMTypeIndex Type)
+		{
+			if (IsRemovedType_NoLock(Type, InRegistry))
+			{
+				return true;
+			}
+			if (!FirstType.IsSet())
+			{
+				FirstType = Type;
+				return true;
+			}
+			bSingleType = Type == FirstType.GetValue();
+			return bSingleType;
+		}, InRegistry);
+		return FirstType.IsSet() && bSingleType;
 	}
 #endif
 
@@ -374,9 +500,21 @@ const TArray<int32>& FRigVMTemplateArgument::GetPermutations(const TRigVMTypeInd
 
 const TArray<int32>& FRigVMTemplateArgument::GetPermutations_NoLock(const TRigVMTypeIndex InType, const FRigVMRegistryHandle& InRegistry) const
 {
+	// Built whole rather than per type: concurrent readers may hold references into the map.
+	EnsureTypeToPermutations_NoLock(InRegistry);
+
 	if (const TArray<int32>* Found = TypeToPermutations.Find(InType))
 	{
 		return *Found;
+	}
+
+	static const TArray<int32> Dummy;
+
+	// A complete map has every type except removed ones, which the category arrays still list. Bailing here keeps the
+	// insertion below, which runs under the registry's read lock only, from ever happening for them.
+	if (IsRemovedType_NoLock(InType, InRegistry))
+	{
+		return Dummy;
 	}
 
 	int32 IndexInTypes = 0;
@@ -396,7 +534,6 @@ const TArray<int32>& FRigVMTemplateArgument::GetPermutations_NoLock(const TRigVM
 		return TypeToPermutations.Emplace(InType, MoveTemp(Permutations));
 	}
 
-	static const TArray<int32> Dummy;
 	return Dummy;
 }
 
@@ -1570,6 +1707,7 @@ bool FRigVMTemplate::Merge(const FRigVMTemplate& InOther, const FRigVMRegistryHa
 			FRigVMTemplateArgument& NewArg = NewArgs.Add_GetRef(Arguments[ArgumentIndex]);
 			const TRigVMTypeIndex OtherTypeIndex = OtherArg.GetTypeIndex_NoLock(0, InRegistry);
 #if WITH_EDITOR
+			NewArg.CompleteTypeToPermutations(InRegistry);
 			const int32 NewPermutationIndex = NewArg.GetNumTypes_NoLock(InRegistry);
 			if (TArray<int32>* ArgTypePermutations = NewArg.TypeToPermutations.Find(OtherTypeIndex))
 			{
@@ -2373,7 +2511,9 @@ bool FRigVMTemplate::UpdateAllArgumentTypesSlow(FRigVMRegistryHandle& InRegistry
 
 		Argument.TypeIndices.Reset();
 #if WITH_EDITOR
+		// Rebuilt in full below, one permutation at a time.
 		Argument.TypeToPermutations.Reset();
+		Argument.TypeToPermutations.bComplete = true;
 #endif
 	}
 
@@ -2403,7 +2543,7 @@ bool FRigVMTemplate::UpdateAllArgumentTypesSlow(FRigVMRegistryHandle& InRegistry
 		FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
 		if(Argument.bUseCategories)
 		{
-			Argument.UpdateTypeToPermutationsSlow(InRegistry);
+			Argument.InitializeTypeToPermutations(InRegistry);
 		}
 	}
 #endif
@@ -2474,6 +2614,7 @@ bool FRigVMTemplate::UpdateArgumentTypes_Impl(
 					const TRigVMTypeIndex& TypeIndex = *TypeIndexPtr;
 					TypeHash = HashCombine(TypeHash, GetTypeHash(TypeIndex));
 #if WITH_EDITOR
+					Argument.CompleteTypeToPermutations(InRegistry);
 					Argument.TypeToPermutations.FindOrAdd(TypeIndex).Add(Permutations.Num());
 #endif
 					if(Argument.bUseCategories || Argument.IsSingleton_NoLock({}, InRegistry))
@@ -2552,7 +2693,7 @@ bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIn
 			FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
 			if(Argument.bUseCategories)
 			{
-				Argument.UpdateTypeToPermutationsSlow(InRegistry);
+				Argument.InitializeTypeToPermutations(InRegistry);
 			}
 		}
 	}
