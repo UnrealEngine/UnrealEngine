@@ -24,7 +24,10 @@ struct FTexturePatchChannelConfig
 	float CornerRadius = 0.f;
 	double EncodingScale = 1.0;
 	double ZeroInEncoding = 0.0;
+	// Weight channels only, ignored for the height channel.
 	FName WeightChannelName;
+	bool bApplyHeightMinMaxBlend = false;
+	double HeightMinMaxBlendDistance = 0.0;
 };
 
 struct FInstancedTexturePatchConfig

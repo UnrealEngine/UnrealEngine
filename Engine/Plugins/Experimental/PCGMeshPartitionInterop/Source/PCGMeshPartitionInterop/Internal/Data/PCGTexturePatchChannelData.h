@@ -177,13 +177,14 @@ public:
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
-	/** InWeightChannelName is ignored for height channels. */
-	void Initialize(const UPCGTexture2DSingleBaseData* InTextureData, EPCGTexturePatchChannelType InChannelType, FName InWeightChannelName, const FPCGTexturePatchChannelParams& InParams);
+	void Initialize(const UPCGTexture2DSingleBaseData* InTextureData, EPCGTexturePatchChannelType InChannelType, FName InWeightChannelName,
+		bool bInApplyHeightMinMaxBlend, double InHeightMinMaxBlendDistance, const FPCGTexturePatchChannelParams& InParams);
 
 	PCGMESHPARTITIONINTEROP_API const UPCGTexture2DSingleBaseData* GetTextureData() const;
 	EPCGTexturePatchChannelType GetChannelType() const { return ChannelType; }
-	/** None for height channels. */
 	FName GetWeightChannelName() const { return WeightChannelName; }
+	bool GetApplyHeightMinMaxBlend() const { return bApplyHeightMinMaxBlend; }
+	double GetHeightMinMaxBlendDistance() const { return HeightMinMaxBlendDistance; }
 	const FPCGTexturePatchChannelParams& GetParams() const { return Params; }
 
 private:
@@ -204,6 +205,12 @@ private:
 
 	UPROPERTY()
 	FName WeightChannelName;
+
+	UPROPERTY()
+	bool bApplyHeightMinMaxBlend = false;
+
+	UPROPERTY()
+	double HeightMinMaxBlendDistance = 0.0;
 
 	UPROPERTY()
 	FPCGTexturePatchChannelParams Params;

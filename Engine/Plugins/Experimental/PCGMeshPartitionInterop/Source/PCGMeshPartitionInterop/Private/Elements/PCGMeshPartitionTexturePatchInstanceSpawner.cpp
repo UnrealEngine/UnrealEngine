@@ -383,6 +383,8 @@ bool FPCGTexturePatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InCont
 		const UPCGTexturePatchChannelData& Channel = *Context->Channels[Index];
 		FTexturePatchChannelConfig& WeightConfig = Config.WeightChannels.Add_GetRef(ToChannelConfig(Channel.GetParams(), Context->ChannelTextures[Index]));
 		WeightConfig.WeightChannelName = Channel.GetWeightChannelName();
+		WeightConfig.bApplyHeightMinMaxBlend = Channel.GetApplyHeightMinMaxBlend();
+		WeightConfig.HeightMinMaxBlendDistance = Channel.GetHeightMinMaxBlendDistance();
 	}
 
 	Modifier->Configure(Config);

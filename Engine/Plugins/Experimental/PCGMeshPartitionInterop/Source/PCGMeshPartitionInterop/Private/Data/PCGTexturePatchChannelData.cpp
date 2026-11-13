@@ -26,11 +26,17 @@ UPCGTexturePatchChannelData::UPCGTexturePatchChannelData(const FObjectInitialize
 	Metadata->SetupDomain(PCGMetadataDomainID::Data, /*bIsDefault=*/true);
 }
 
-void UPCGTexturePatchChannelData::Initialize(const UPCGTexture2DSingleBaseData* InTextureData, EPCGTexturePatchChannelType InChannelType, FName InWeightChannelName, const FPCGTexturePatchChannelParams& InParams)
+void UPCGTexturePatchChannelData::Initialize(const UPCGTexture2DSingleBaseData* InTextureData, EPCGTexturePatchChannelType InChannelType, FName InWeightChannelName,
+	bool bInApplyHeightMinMaxBlend, double InHeightMinMaxBlendDistance, const FPCGTexturePatchChannelParams& InParams)
 {
 	TextureData = InTextureData;
 	ChannelType = InChannelType;
-	WeightChannelName = (InChannelType == EPCGTexturePatchChannelType::Weight) ? InWeightChannelName : NAME_None;
+
+	const bool bIsWeight = (InChannelType == EPCGTexturePatchChannelType::Weight);
+	WeightChannelName = bIsWeight ? InWeightChannelName : NAME_None;
+	bApplyHeightMinMaxBlend = bIsWeight && bInApplyHeightMinMaxBlend;
+	// Overrides bypass the property clamp, and the blend divides by the distance.
+	HeightMinMaxBlendDistance = bApplyHeightMinMaxBlend ? FMath::Max(InHeightMinMaxBlendDistance, 0.0) : 0.0;
 	Params = InParams;
 }
 
@@ -80,6 +86,12 @@ void UPCGTexturePatchChannelData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc)
 	FName WeightChannelNameCopy = WeightChannelName;
 	Ar << WeightChannelNameCopy;
 
+	bool bApplyHeightMinMaxBlendCopy = bApplyHeightMinMaxBlend;
+	Ar << bApplyHeightMinMaxBlendCopy;
+
+	double HeightMinMaxBlendDistanceCopy = HeightMinMaxBlendDistance;
+	Ar << HeightMinMaxBlendDistanceCopy;
+
 	FPCGTexturePatchChannelParams ParamsCopy = Params;
 	FPCGTexturePatchChannelParams::StaticStruct()->SerializeBin(Ar, &ParamsCopy);
 
@@ -92,7 +104,7 @@ void UPCGTexturePatchChannelData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc)
 UPCGData* UPCGTexturePatchChannelData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
 {
 	UPCGTexturePatchChannelData* NewData = FPCGContext::NewObject_AnyThread<UPCGTexturePatchChannelData>(Context);
-	NewData->Initialize(GetTextureData(), ChannelType, WeightChannelName, Params);
+	NewData->Initialize(GetTextureData(), ChannelType, WeightChannelName, bApplyHeightMinMaxBlend, HeightMinMaxBlendDistance, Params);
 
 	if (bInitializeMetadata && Metadata)
 	{
@@ -177,6 +189,11 @@ bool UPCGTexturePatchChannelData::GetDescriptionString(const FPCGDescriptionPara
 	else
 	{
 		Description.Appendf(TEXT("\n  Channel: Weight '%s'"), *WeightChannelName.ToString());
+
+		if (bApplyHeightMinMaxBlend)
+		{
+			Description.Appendf(TEXT("\n  Apply Height Min Max Blend, Blend Distance: %g"), HeightMinMaxBlendDistance);
+		}
 	}
 
 	const UPCGTexture2DSingleBaseData* Texture = GetTextureData();

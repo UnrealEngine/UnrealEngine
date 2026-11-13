@@ -56,6 +56,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable, EditCondition = "ChannelType == EPCGTexturePatchChannelType::Weight", EditConditionHides))
 	FName WeightChannelName;
 
+	/**
+	 * Only relevant when the height channel uses Min or Max blend mode. When true, the weights are not applied in areas where the height
+	 * data was ignored due to being above/below the current values in Min/Max blend mode.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable, EditCondition = "ChannelType == EPCGTexturePatchChannelType::Weight", EditConditionHides))
+	bool bApplyHeightMinMaxBlend = false;
+
+	/**
+	 * When using 'Apply Height Min Max Blend', the range of heights across which the weights blend. If equal to the height channel's
+	 * softness parameter, heights blended by the softness also have their weights linearly blended.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable, ClampMin = "0", UIMax = "1000",
+		EditCondition = "ChannelType == EPCGTexturePatchChannelType::Weight && bApplyHeightMinMaxBlend", EditConditionHides))
+	double HeightMinMaxBlendDistance = 0.0;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (PCG_Overridable, ShowOnlyInnerProperties))
 	FPCGTexturePatchChannelParams Params;
 };

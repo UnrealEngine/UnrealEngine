@@ -143,7 +143,7 @@ bool FPCGMakeTexturePatchChannelElement::ExecuteInternal(FPCGContext* InContext)
 		}
 
 		UPCGTexturePatchChannelData* ChannelData = FPCGContext::NewObject_AnyThread<UPCGTexturePatchChannelData>(InContext);
-		ChannelData->Initialize(TextureData, Settings->ChannelType, Settings->WeightChannelName, Params);
+		ChannelData->Initialize(TextureData, Settings->ChannelType, Settings->WeightChannelName, Settings->bApplyHeightMinMaxBlend, Settings->HeightMinMaxBlendDistance, Params);
 
 		// Keep the data attributes of the texture (the channel has no elements).
 		PCGMetadataHelpers::FPCGCopyAllAttributesParams CopyParams;

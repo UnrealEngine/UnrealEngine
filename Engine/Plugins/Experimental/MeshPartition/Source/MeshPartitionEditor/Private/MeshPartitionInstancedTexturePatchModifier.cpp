@@ -309,8 +309,8 @@ void UInstancedTexturePatchModifier::Configure(const FInstancedTexturePatchConfi
 		Entry->EncodingScale = Config.EncodingScale;
 		Entry->ZeroInEncoding = Config.ZeroInEncoding;
 		Entry->WeightChannelName = FChannelName(Config.WeightChannelName);
-		Entry->bApplyHeightMinMaxBlend = false;
-		Entry->HeightMinMaxBlendDistance = 0.0;
+		Entry->bApplyHeightMinMaxBlend = Config.bApplyHeightMinMaxBlend;
+		Entry->HeightMinMaxBlendDistance = FMath::Max(Config.HeightMinMaxBlendDistance, 0.0);
 	}
 
 	// Coverage changes are picked up by the displacement map rebuild done when reading the height texture.
