@@ -1056,6 +1056,8 @@ namespace
 		ViewInitOptions.ViewRotationMatrix = Matrices.ViewRotationMatrix;
 		ViewInitOptions.ProjectionMatrix   = Matrices.ProjectionMatrix;
 		ViewInitOptions.BackgroundColor    = FLinearColor::Black;
+		// Offscreen captures must not grow the scene buffers used by subsequent viewport frames.
+		ViewInitOptions.bExcludeFromSceneTextureExtents = true;
 
 		FSceneView* NewView = new FSceneView(ViewInitOptions);
 		ViewFamily.Views.Add(NewView);
