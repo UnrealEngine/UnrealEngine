@@ -20,6 +20,33 @@ export function decodeP4Path(path: string) {
 	return path.replace(/%(40|23|2A|25)/g, code => P4_ENCODED_CHARS[code])
 }
 
+// Split a list of file arguments so a single p4 invocation never overflows the
+// command line. Chunking by character length (not file count) is required
+// because depot paths vary wildly in length -- a fixed count overflows the
+// Windows ~32KB limit for long paths (the ENAMETOOLONG case). The limit is kept
+// well under 32KB to leave room for the p4 command prefix.
+const MAX_ARG_CHARS = 16000
+
+export function chunkByArgLength(args: string[]): string[][] {
+	const out: string[][] = []
+	let cur: string[] = []
+	let curLen = 0
+	for (const a of args) {
+		const len = a.length + 1 // + separating space
+		if (cur.length > 0 && curLen + len > MAX_ARG_CHARS) {
+			out.push(cur)
+			cur = []
+			curLen = 0
+		}
+		cur.push(a)
+		curLen += len
+	}
+	if (cur.length > 0) {
+		out.push(cur)
+	}
+	return out
+}
+
 const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'horde-p4bridge-',
 	'swarm-'

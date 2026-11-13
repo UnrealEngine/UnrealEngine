@@ -329,7 +329,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                             .filter(e => e.action != 'move/delete')
 
                         if (remainingEntries.length > 0) {
-                            const allRecords = await p4.integrated(null, remainingEntries.map(e => e.depotFile))
+                            const allRecords = await p4.integrated(null, remainingEntries.map(e => e.depotFile), {skipMissing: true})
                             const recordsByFile = new Map<string, IntegratedRecord[]>()
                             for (const r of allRecords) {
                                 const bucket = recordsByFile.get(r.toFile)
@@ -489,7 +489,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
         const batchIntegratedFor = async (entries: DescribeEntry[]) => {
             const filteredEntries = entries.filter(e => e.action != 'move/delete')
             if (filteredEntries.length === 0) return
-            const integrated = await p4.integrated(null, filteredEntries.map(e => e.depotFile), {intoOnly: true, startCL: clToConsider.cl})
+            const integrated = await p4.integrated(null, filteredEntries.map(e => e.depotFile), {intoOnly: true, startCL: clToConsider.cl, skipMissing: true})
             for (const r of integrated) {
                 const bucket = integratedByFile.get(r.toFile)
                 if (bucket) {

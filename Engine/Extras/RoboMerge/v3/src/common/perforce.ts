@@ -19,6 +19,9 @@ type Type = 'string' | 'integer' | 'boolean'
 type ParseOptions = {
 	expected?: {[field: string]: Type}
 	optional?: {[field: string]: Type}
+	// Drop warnings (severity 2, e.g. "no such file(s)" for one path of several) instead of failing
+	// the command, so a query over many paths keeps the records of the paths that matched
+	skipWarnings?: boolean
 }
 const p4exe = process.platform === 'win32' ? 'p4.exe' : 'p4';
 const RETRY_ERROR_MESSAGES = [
@@ -293,6 +296,33 @@ export function isExecP4Error(err: any): err is [Error, string] {
 	return Array.isArray(err) && err.length === 2 && err[0] instanceof Error && typeof err[1] === "string"
 }
 
+// Thrown (as the Error of the usual [Error, text] pair) by a skipWarnings query when p4 ran and
+// reported an error for one or more of its paths, as opposed to the command itself failing
+export class P4PathError extends Error {
+	constructor(message: string, readonly p4Error: string) {
+		super(message)
+	}
+}
+
+// Splits parsed -ztag -Mj output into the records to return and, if p4 reported a failure, its
+// text. Messages carry a severity: 2 is a warning, 3 and up an error. skipWarnings drops warnings
+// rather than failing on them. Untagged info lines at level 0 are failures (e.g. "can't add
+// existing file"); deeper levels are continuations of the line above (e.g. "also opened by") and
+// are not. Continuations stay in the error text (they name who holds a lock) but are never returned.
+export function checkTaggedResult(result: any[], skipWarnings: boolean): { records: any[], error: string | null } {
+	const isMessage = (r: any) => Object.hasOwn(r,'data') && Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')
+	const kept = skipWarnings ? result.filter(r => !(isMessage(r) && Number(r.severity) < 3)) : result
+	const failed = kept.some(r => isMessage(r) || (Object.hasOwn(r,'data') && r.level === 0))
+	if (failed) {
+		const error = kept
+						.filter(r => isMessage(r) || (Object.hasOwn(r,'data') && Object.hasOwn(r,'level')))
+						.map(r => r.data)
+						.join('')
+		return { records: [], error }
+	}
+	return { records: kept.filter(r => !Object.hasOwn(r,'level')), error: null }
+}
+
 interface ExecOpts {
 	stdin?: string
 	quiet?: boolean
@@ -341,11 +371,13 @@ export interface IntegratedOpts {
 	intoOnly?: boolean
 	startCL?: number
 	quiet?: boolean
+	skipMissing?: boolean // a path with nothing to report is left out instead of failing every path
 }
 
 export interface FstatOpts {
 	quiet?: boolean
 	includeDigest?: boolean // -Ol: include headDigest in the output
+	skipMissing?: boolean // a path with no file is left out instead of failing every path
 }
 
 export interface DescribeOpts {
@@ -2387,34 +2419,27 @@ export class PerforceContext {
 
 	// Multi-file filelog. Each entry in pathsWithRevs is a fully-formed
 	// "//depot/path#begin,end" argument; per-file revision ranges can differ.
-	// Returned records are in the same order as the input. Returns [] if every
-	// file in the batch is out of range (the same fallback as the single-file
-	// path).
-	async filelogMany(roboWorkspace: RoboWorkspace, pathsWithRevs: string[], longOutput = false) {
+	// Returned records are in the same order as the input. A file with no
+	// revisions in its range (or no file at all) is left out of the results.
+	// inherited (-i) adds records for the files each one was branched from.
+	async filelogMany(roboWorkspace: RoboWorkspace, pathsWithRevs: string[], longOutput = false, inherited = true) {
 		if (pathsWithRevs.length === 0) {
 			return []
 		}
-		let args = ['filelog', '-i']
+		let args = ['filelog']
+		if (inherited) {
+			args.push('-i')
+		}
 		if (longOutput) {
 			args.push('-l')
 		}
 		args.push(...pathsWithRevs)
 
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet:true})
+			return await this.execAndParse(roboWorkspace, args, {quiet:true}, {skipWarnings: true})
 		}
 		catch (reason) {
-			if (!isExecP4Error(reason)) {
-				throw reason
-			}
-
-			let [err, output] = reason
-			// If perforce doesn't detect revisions in the given range, return an empty set of revisions
-			if (output.match(/no revision\(s\) (?:below|above) that revision/)) {
-				return []
-			}
-
-			throw err
+			throw isExecP4Error(reason) ? reason[0] : reason
 		}
 	}
 
@@ -2433,7 +2458,7 @@ export class PerforceContext {
 		}
 		args.push(...depotPath)
 		try {
-			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			return await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -2441,7 +2466,8 @@ export class PerforceContext {
 			}
 
 			let [err, output] = reason
-			if (output.includes('no such file') || output.includes('must refer to client')) {
+			// these mean no file for a single path; with skipMissing a miss isn't an error
+			if (!opts?.skipMissing && (output.includes('no such file') || output.includes('must refer to client'))) {
 				return []
 			}
 			throw err
@@ -2449,10 +2475,9 @@ export class PerforceContext {
 	}
 
 	// Pass one or more depot paths. When multiple are passed, records come back as a
-	// single stream — caller demultiplexes by the toFile field on each record. Paths
-	// with no integration history emit a warning record (no toFile); we filter those
-	// out internally so callers get a typed IntegratedRecord[]. If all paths fail,
-	// p4 exits non-zero and we return [].
+	// single stream — caller demultiplexes by the toFile field on each record. A path
+	// with no integration history gets a warning instead of records, which empties the
+	// whole result unless skipMissing is set.
 	async integrated(roboWorkspace: RoboWorkspace, depotPath: string | string[], opts?: IntegratedOpts): Promise<IntegratedRecord[]>
 	{
 		const paths = typeof depotPath === 'string' ? [depotPath] : depotPath
@@ -2472,7 +2497,7 @@ export class PerforceContext {
 		args.push(...paths)
 
 		try {
-			const records = await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet})
+			const records = await this.execAndParse(roboWorkspace, args, {quiet: opts?.quiet}, {skipWarnings: opts?.skipMissing})
 			return (records as any[]).filter(r => r && typeof r.toFile === 'string') as IntegratedRecord[]
 		}
 		catch (reason) {
@@ -2482,7 +2507,7 @@ export class PerforceContext {
 
 			let [err, output] = reason
 			// If perforce doesn't detect revisions in the given range, return an empty set of revisions
-			if (output.includes("no file(s) integrated.") || output.includes("no permission for operation on file(s).")) {
+			if (!opts?.skipMissing && (output.includes("no file(s) integrated.") || output.includes("no permission for operation on file(s)."))) {
 				return []
 			}
 			throw err
@@ -2778,8 +2803,50 @@ export class PerforceContext {
 	static async execAndParse(logger: ContextualLogger, roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {
 
 		args = ['-ztag', '-Mj', ...args]
-		let rawResult = await PerforceContext._execP4(logger, roboWorkspace, args, execOptions)
+		const fail = (error: string, pathError: boolean) => {
+			const cmd = withoutProgramArgs(`p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`)
+			const message = `P4 Error: ${cmd}\n${error}`
+			const text = error.replace(newline_rex, '\n')
+			return [pathError ? new P4PathError(message, text) : new Error(message), text]
+		}
 
+		let rawResult: string
+		try {
+			rawResult = await PerforceContext._execP4(logger, roboWorkspace, args, execOptions)
+		}
+		catch (reason) {
+			// p4 exits non-zero if any path gets an error, and the output then still holds the other
+			// paths' records and warnings: report only the errors, as from a command that exited 0.
+			// Output that isn't tagged (e.g. a failed connection, on stderr) is a failure of the
+			// command, not of a path.
+			if (parseOptions?.skipWarnings && isExecP4Error(reason)) {
+				let records: any[] | null = null
+				try {
+					records = PerforceContext.parseTaggedOutput(reason[1].replace(newline_rex, '\n'), parseOptions)
+				}
+				catch {
+				}
+				// p4 reports why it exited non-zero: output without a message (e.g. p4 was killed
+				// before writing any) is a failure of the command
+				if (records && checkTaggedResult(records, false).error !== null) {
+					const checked = checkTaggedResult(records, true)
+					if (checked.error !== null) {
+						throw fail(checked.error, true)
+					}
+					return checked.records
+				}
+			}
+			throw reason
+		}
+
+		const checked = checkTaggedResult(PerforceContext.parseTaggedOutput(rawResult, parseOptions), !!parseOptions?.skipWarnings)
+		if (checked.error !== null) {
+			throw fail(checked.error, !!parseOptions?.skipWarnings)
+		}
+		return checked.records
+	}
+
+	private static parseTaggedOutput(rawResult: string, parseOptions?: ParseOptions) {
 		let result = []
 		let startIndex = 0;
 
@@ -2800,21 +2867,7 @@ export class PerforceContext {
 			result.push(parsedResult)
 			startIndex = endIndex + 2
 		}
-
-		// Untagged info lines at level 0 are failures (e.g. "can't add existing file"); deeper
-		// levels are continuations of the line above (e.g. "also opened by") and are not.
-		// Continuations stay in the error text (they name who holds a lock) but are never returned.
-		const failed = result.some((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || r.level === 0))
-		if (failed) {
-			const error = result
-							.filter((r) => Object.hasOwn(r,'data') && ((Object.hasOwn(r,'generic') && Object.hasOwn(r,'severity')) || Object.hasOwn(r,'level')))
-							.map((r) => r.data)
-							.join('')
-			const cmd = withoutProgramArgs(`p4 ${PerforceContext._getP4Cmd(roboWorkspace, args, execOptions).join(' ')}`)
-			throw [new Error(`P4 Error: ${cmd}\n${error}`), error.replace(newline_rex, '\n')]
-		}
-
-		return result.filter((r) => !Object.hasOwn(r,'level'))
+		return result
 	}
 
 	async execAndParse(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {

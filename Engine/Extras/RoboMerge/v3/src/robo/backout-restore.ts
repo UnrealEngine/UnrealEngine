@@ -12,8 +12,9 @@
 // absent (deleted or never existed). Two states match iff both absent, or both
 // present with the same digest -- one rule for every p4 action.
 
-import { PerforceContext, IntegratedRecord, DescribeResult, isExecP4Error } from '../common/perforce'
+import { PerforceContext, IntegratedRecord, DescribeResult, FstatOpts, P4PathError, isExecP4Error } from '../common/perforce'
 import { ContextualLogger, sanitizeError } from '../common/logger'
+import { chunkByArgLength } from '../common/p4util'
 import { PendingChange } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
 
@@ -147,51 +148,95 @@ function fstatToState(record: any): FileState | { kind: 'no-digest', rev: number
 	return { kind: 'present', digest, type, rev: isNaN(rev) ? 0 : rev }
 }
 
-async function getSourceStateAtCl(
-	p4: PerforceContext,
-	depotPath: string,
-	atCl: number
-): Promise<FileState | { kind: 'no-digest', rev: number }> {
-	if (atCl <= 0) return { kind: 'absent' }
-	try {
-		const recs = await p4.fstat(null, `${depotPath}@${atCl}`, {quiet: true, includeDigest: true}) as any[]
-		if (!recs || recs.length === 0) return { kind: 'absent' }
-		return fstatToState(recs[0])
-	}
-	catch {
-		return { kind: 'absent' }
-	}
+// The analysis asks p4 about every file of a CL that can touch hundreds of files, so each question
+// goes to p4 as one query over all the files rather than a command per file. queryMany splits the
+// paths so no command line overflows and runs the pieces in parallel. If p4 reports an error for a
+// path, which fails its whole piece, the piece's paths are asked one at a time with `one`, so the
+// error costs only its path, as when each path had its own command. A piece that fails for any
+// other reason (e.g. no connection) fails the query.
+async function queryMany<T>(
+	paths: string[],
+	many: (chunk: string[]) => Promise<T[]>,
+	one: (path: string) => Promise<T[]>,
+	what: string,
+	logger: ContextualLogger
+): Promise<T[]> {
+	const results = await Promise.all(chunkByArgLength(paths).map(async chunk => {
+		try {
+			return await many(chunk)
+		}
+		catch (err) {
+			if (!(err instanceof P4PathError)) {
+				throw err
+			}
+			logger.warn(sanitizeError(`Backout restore: p4 ${what} of ${chunk.length} file(s) failed, asking for them one at a time: ${err.p4Error.trim()}`))
+			const records: T[] = []
+			for (const path of chunk) {
+				records.push(...await one(path))
+			}
+			return records
+		}
+	}))
+	return results.flat()
 }
 
-async function getTargetStateAtRev(
+// fstat records by depotFile. Each path names one file, at most once, so records key back to
+// their path. A path with no file there has no record.
+async function fstatByFile(
 	p4: PerforceContext,
-	depotPath: string,
-	rev: number
-): Promise<FileState | { kind: 'no-digest', rev: number }> {
-	if (rev <= 0) return { kind: 'absent' }
-	try {
-		const recs = await p4.fstat(null, `${depotPath}#${rev}`, {quiet: true, includeDigest: true}) as any[]
-		if (!recs || recs.length === 0) return { kind: 'absent' }
-		return fstatToState(recs[0])
+	paths: string[],
+	includeDigest: boolean,
+	one: (path: string, opts: FstatOpts) => Promise<any[]>,
+	logger: ContextualLogger
+): Promise<Map<string, any>> {
+	// asked one at a time, a path is asked as it was when each had its own command
+	const records = await queryMany(paths, chunk => p4.fstat(null, chunk, {quiet: true, includeDigest, skipMissing: true}),
+		path => one(path, {quiet: true, includeDigest}), 'fstat', logger)
+	const byFile = new Map<string, any>()
+	for (const r of records) {
+		if (r && r.depotFile) {
+			byFile.set(r.depotFile, r)
+		}
 	}
-	catch {
-		return { kind: 'absent' }
-	}
+	return byFile
 }
 
-// Current head state of a target file (no rev/cl suffix).
-async function getTargetHeadState(
+// fstat that reads a file p4 errors on as absent
+const fstatOrAbsent = (p4: PerforceContext) => (path: string, opts: FstatOpts) => p4.fstat(null, path, opts).catch(() => [])
+
+// p4 integrated records for each target file (an empty list for a file with none). Records are
+// matched on toFile, which must equal the target path exactly, as the classification requires.
+async function integratedByTarget(
 	p4: PerforceContext,
-	depotPath: string
-): Promise<FileState | { kind: 'no-digest', rev: number }> {
-	try {
-		const recs = await p4.fstat(null, depotPath, {quiet: true, includeDigest: true}) as any[]
-		if (!recs || recs.length === 0) return { kind: 'absent' }
-		return fstatToState(recs[0])
+	tgtFiles: string[],
+	logger: ContextualLogger
+): Promise<Map<string, IntegratedRecord[]>> {
+	const records = await queryMany(tgtFiles, chunk => p4.integrated(null, chunk, {quiet: true, skipMissing: true}),
+		path => p4.integrated(null, path, {quiet: true}), 'integrated', logger)
+	const byTarget = new Map<string, IntegratedRecord[]>(tgtFiles.map(f => [f, []]))
+	for (const r of records) {
+		byTarget.get(r.toFile)?.push(r)
 	}
-	catch {
-		return { kind: 'absent' }
+	return byTarget
+}
+
+// filelog records by depotFile, for "//path#begin,end" arguments. No inherited history (-i): it
+// would add records for the files each one was branched from, which can't be told from a record
+// for another file of the query. A file with no revisions in its range has no record.
+async function filelogByFile(
+	p4: PerforceContext,
+	pathsWithRevs: string[],
+	logger: ContextualLogger
+): Promise<Map<string, any>> {
+	const records = await queryMany(pathsWithRevs, chunk => p4.filelogMany(null, chunk, false, false),
+		arg => p4.filelogMany(null, [arg], false, false), 'filelog', logger)
+	const byFile = new Map<string, any>()
+	for (const r of records as any[]) {
+		if (r && r.depotFile) {
+			byFile.set(r.depotFile, r)
+		}
 	}
+	return byFile
 }
 
 // Match iff both absent, or both present with the same digest. Type is NOT
@@ -205,35 +250,60 @@ export function statesMatch(a: FileState, b: FileState): boolean {
 	return false
 }
 
+// What findOriginalTargetCl reads from p4, fetched for all the files at once
+interface OriginalTargetInputs {
+	srcAtXOrig: Map<string, any>                        // fstat of each source file @X_orig, by depotFile
+	integratedByTarget: Map<string, IntegratedRecord[]> // p4 integrated of each target file
+}
+
+async function fetchOriginalTargetInputs(
+	p4Target: PerforceContext,
+	p4Source: PerforceContext,
+	xOrig: number,
+	backoutFilePairs: { srcFile: string, tgtFile: string }[],
+	includeDigest: boolean,
+	logger: ContextualLogger
+): Promise<OriginalTargetInputs> {
+	// Only the classification needs digests: if p4 can't give one for a file, take the file
+	// without it (the classification reads it as no-digest) rather than lose its rev
+	const [srcAtXOrig, integrated] = await Promise.all([
+		fstatByFile(p4Source, backoutFilePairs.map(p => `${p.srcFile}@${xOrig}`), includeDigest,
+			(path, opts) => p4Source.fstat(null, path, opts).catch(err => {
+				if (!opts.includeDigest) {
+					throw err
+				}
+				return p4Source.fstat(null, path, {...opts, includeDigest: false})
+			}), logger),
+		integratedByTarget(p4Target, backoutFilePairs.map(p => p.tgtFile), logger),
+	])
+	return { srcAtXOrig, integratedByTarget: integrated }
+}
+
 // Find target CL Y on B that previously integrated X_orig. For each backout
-// file, fstat its source rev as of X_orig, then walk B's `p4 integrated` records
+// file, take its source rev as of X_orig, then walk B's `p4 integrated` records
 // for one whose source range covers that rev and whose CL is strictly between
 // X_orig and X_back. Most file matches wins; ties break to the most recent CL.
 // Per-file (not a recent-changes window) so it isn't bounded by window size and
 // works in incognito mode. Returns null if no candidate is found.
-async function findOriginalTargetCl(
-	p4Target: PerforceContext,
-	p4Source: PerforceContext,
+function findOriginalTargetCl(
 	srcRoot: string,
 	xOrig: number,
 	xBack: number,
 	backoutFilePairs: { srcFile: string, tgtFile: string }[],
+	inputs: OriginalTargetInputs,
 	logger: ContextualLogger,
-	// Optional cache: callers (analyzeBackout) reuse the per-tgtFile integrated
-	// records this function fetches, avoiding a second `p4 integrated` per file.
-	integratedCache?: Map<string, IntegratedRecord[]>,
 	// Optional out-param: the per-file Y resolution, so the caller can classify each
 	// file against the CL that actually integrated ITS X_orig content (integrations
 	// can split across CLs) instead of one global majority. See PerFileYResult.
 	perFileYOut?: Map<string, PerFileYResult>
-): Promise<number | null> {
+): number | null {
 	const srcRootTrimmed = srcRoot.replace(/\/\.\.\.$/, '')
 	const clVotes = new Map<number, number>()
 	for (const { srcFile, tgtFile } of backoutFilePairs) {
 		// Source-file revision at X_orig -- captures "what was the file's rev
 		// when the integration happened" so we can find the matching range.
-		const fstats = await p4Source.fstat(null, `${srcFile}@${xOrig}`, {quiet: true})
-		const headRev = (fstats as any[])[0] && (fstats as any[])[0].headRev
+		const fstat = inputs.srcAtXOrig.get(srcFile)
+		const headRev = fstat && fstat.headRev
 		const srcRevAtXOrig = headRev ? parseInt(String(headRev), 10) : NaN
 		if (isNaN(srcRevAtXOrig)) {
 			// Couldn't establish the source rev at X_orig -- fail closed: the caller
@@ -242,13 +312,7 @@ async function findOriginalTargetCl(
 			continue
 		}
 
-		let records = integratedCache && integratedCache.get(tgtFile)
-		if (!records) {
-			records = await p4Target.integrated(null, tgtFile, { quiet: true })
-			if (integratedCache) {
-				integratedCache.set(tgtFile, records)
-			}
-		}
+		const records = inputs.integratedByTarget.get(tgtFile) || []
 		// Per-file votes: which CL integrated THIS file's X_orig content. Kept
 		// separate from the global tally so a file integrated in a non-majority CL
 		// still resolves correctly.
@@ -369,7 +433,8 @@ async function deriveSourceOriginalFromBackout(
 	if (!xBackDesc || !xBackDesc.entries || xBackDesc.entries.length === 0) {
 		return null
 	}
-	const clVotes = new Map<number, number>()
+	const revertedFiles: string[] = []
+	const priorRevPaths: string[] = []
 	for (const entry of xBackDesc.entries) {
 		const depotFile = entry.depotFile
 		if (!depotFile.startsWith(srcRootTrimmed)) {
@@ -379,19 +444,22 @@ async function deriveSourceOriginalFromBackout(
 		if (!Number.isInteger(backoutRev) || backoutRev < 2) {
 			continue   // rev 1 has no prior revision to revert
 		}
-		const priorRev = backoutRev - 1
-		let recs: any[]
-		try {
-			recs = await p4Source.fstat(null, `${depotFile}#${priorRev}`, { quiet: true }) as any[]
-		}
-		catch (err) {
-			logger.warn(sanitizeError(`Backout restore: fstat failed for ${depotFile}#${priorRev}: ${err}`))
-			continue
-		}
-		const headChange = recs && recs[0] && recs[0].headChange
+		revertedFiles.push(depotFile)
+		priorRevPaths.push(`${depotFile}#${backoutRev - 1}`)
+	}
+	const priorRevs = await fstatByFile(p4Source, priorRevPaths, false, (path, opts) => p4Source.fstat(null, path, opts).catch(err => {
+		logger.warn(sanitizeError(`Backout restore: fstat failed for ${path}: ${err}`))
+		return []
+	}), logger)
+	const clVotes = new Map<number, number>()
+	let voters = 0
+	for (const depotFile of revertedFiles) {
+		const rec = priorRevs.get(depotFile)
+		const headChange = rec && rec.headChange
 		const cl = headChange != null ? parseInt(String(headChange), 10) : NaN
 		if (!isNaN(cl) && cl < xBack) {
 			clVotes.set(cl, (clVotes.get(cl) || 0) + 1)
+			++voters
 		}
 	}
 	if (clVotes.size === 0) {
@@ -406,7 +474,7 @@ async function deriveSourceOriginalFromBackout(
 		}
 	}
 	if (best !== null) {
-		logger.info(`Backout restore: derived effective original CL ${best} from backout CL ${xBack}'s reverted revisions (${bestVotes}/${clVotes.size} files agreed)`)
+		logger.info(`Backout restore: derived effective original CL ${best} from backout CL ${xBack}'s reverted revisions (${bestVotes}/${voters} files agreed)`)
 	}
 	return best
 }
@@ -493,7 +561,8 @@ export async function analyzeBackout(args: {
 					tgtFile: rebasePath(e.depotFile, upstreamRoot, srcRoot),
 				}))
 				logger.info(`Multi-hop: X_orig CL ${xOrig} lives on ${upstreamRoot}, translating to a CL on ${srcRootTrimmed}`)
-				translated = await findOriginalTargetCl(p4Source, p4Source, upstreamRoot, xOrig, xBack, upstreamPairs, logger)
+				const upstreamInputs = await fetchOriginalTargetInputs(p4Source, p4Source, xOrig, upstreamPairs, false, logger)
+				translated = findOriginalTargetCl(upstreamRoot, xOrig, xBack, upstreamPairs, upstreamInputs, logger)
 			}
 		}
 
@@ -530,12 +599,9 @@ export async function analyzeBackout(args: {
 		tgtFile: rebasePath(e.depotFile, srcRoot, tgtRoot),
 	}))
 
-	// Cache for per-file `p4 integrated` results so findOriginalTargetCl and the
-	// per-file classification loop below don't both hit the server.
-	const integratedCache = new Map<string, IntegratedRecord[]>()
-
+	const yInputs = await fetchOriginalTargetInputs(p4Target, p4Source, xOrig, backoutFilePairs, true, logger)
 	const perFileY = new Map<string, PerFileYResult>()
-	const Y = await findOriginalTargetCl(p4Target, p4Source, srcRoot, xOrig, xBack, backoutFilePairs, logger, integratedCache, perFileY)
+	const Y = findOriginalTargetCl(srcRoot, xOrig, xBack, backoutFilePairs, yInputs, logger, perFileY)
 	if (Y === null) {
 		// No file resolved any integration of X_orig on B. We can't establish that a
 		// stomp happened anywhere -- keep the conservative CL-level block rather than
@@ -543,20 +609,33 @@ export async function analyzeBackout(args: {
 		return { abortReason: 'no-original-target-cl', originalTargetCl: null, entries: [] }
 	}
 
-	// 2) Per-file classification.
-	const entries: BackoutFileEntry[] = []
+	// 2) Per-file classification. Each step decides what it can for every file, and
+	// the files still undecided go on to the next step, so each p4 query runs once
+	// over all of them. A file is decided once it has an entry.
+	type FileWork = {
+		srcFile: string
+		tgtFile: string
+		sourceAction: string
+		entry?: BackoutFileEntry
+		Yf?: number
+		onY?: IntegratedRecord
+		nB?: number
+		vBpreRev?: number
+		states?: { vApreState: FileState, vApostState: FileState, vBpreState: FileState, vBpostState: FileState }
+	}
+	const files: FileWork[] = xOrigDesc.entries.map(e => ({
+		srcFile: e.depotFile,
+		tgtFile: rebasePath(e.depotFile, srcRoot, tgtRoot),
+		sourceAction: String(e.action || ''),
+	}))
+	const undecided = () => files.filter(f => !f.entry)
+	const decide = (f: FileWork, fields: Omit<BackoutFileEntry, 'depotFileTarget' | 'depotFileSource' | 'sourceAction'>) => {
+		f.entry = { depotFileTarget: f.tgtFile, depotFileSource: f.srcFile, sourceAction: f.sourceAction, ...fields }
+	}
 
-	for (const entry of xOrigDesc.entries) {
-		const srcFile = entry.depotFile
-		const tgtFile = rebasePath(srcFile, srcRoot, tgtRoot)
-		const sourceAction = String(entry.action || '')
-
+	for (const f of files) {
 		// Find the revision of tgtFile that landed in the original's integration.
-		let integ = integratedCache.get(tgtFile)
-		if (!integ) {
-			integ = await p4Target.integrated(null, tgtFile, { quiet: true })
-			integratedCache.set(tgtFile, integ)
-		}
+		const integ = yInputs.integratedByTarget.get(f.tgtFile) || []
 
 		// Resolve this file's original target CL (Yf). Prefer the global Y when the
 		// file has a record there -- this preserves the original behaviour for every
@@ -568,64 +647,59 @@ export async function analyzeBackout(args: {
 		// here at all -- 'normal' (integration-anchored, immune to content that
 		// recurs across backout / re-land churn; only ever proceeds, never restores).
 		let Yf: number
-		if (integ.find((r: any) => Number(r.change) === Y && r.toFile === tgtFile)) {
+		if (integ.find(r => Number(r.change) === Y && r.toFile === f.tgtFile)) {
 			Yf = Y
 		}
 		else {
-			const yres = perFileY.get(tgtFile)
+			const yres = perFileY.get(f.tgtFile)
 			if (!yres || yres.kind === 'unresolved') {
 				// Fail closed: couldn't determine where (or whether) X_orig hit B here.
-				entries.push({
-					depotFileTarget: tgtFile,
-					depotFileSource: srcFile,
-					sourceAction,
+				decide(f, {
 					classification: 'no-pre-rev',
 					nB: null, vBpreRev: null,
-					reason: `could not locate the integration of CL ${xOrig} for ${tgtFile} on the target`,
+					reason: `could not locate the integration of CL ${xOrig} for ${f.tgtFile} on the target`,
 					reasonCategory: 'unanalyzable',
 				})
 				continue
 			}
 			if (yres.kind === 'no-cover') {
-				entries.push({
-					depotFileTarget: tgtFile,
-					depotFileSource: srcFile,
-					sourceAction,
+				decide(f, {
 					classification: 'normal',
 					nB: null, vBpreRev: null,
-					reason: `CL ${xOrig} content was never integrated to ${tgtFile}; not a stomp`,
+					reason: `CL ${xOrig} content was never integrated to ${f.tgtFile}; not a stomp`,
 				})
 				continue
 			}
 			Yf = yres.cl
 		}
 
-		const onY = integ.find((r: any) => Number(r.change) === Yf && r.toFile === tgtFile)
+		const onY = integ.find(r => Number(r.change) === Yf && r.toFile === f.tgtFile)
 		if (!onY) {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+			decide(f, {
 				classification: 'no-pre-rev',
 				nB: null, vBpreRev: null,
-				reason: `no integrated record for ${tgtFile} on CL ${Yf}`,
+				reason: `no integrated record for ${f.tgtFile} on CL ${Yf}`,
 				reasonCategory: 'unanalyzable',
 			})
 			continue
 		}
+		f.Yf = Yf
+		f.onY = onY
+	}
 
-		// p4's integrated record reports endToRev as the rev BEFORE a move/delete
-		// (not the rev the integration created). Plain delete via integrate is
-		// fine, but move/delete via integrate reports the pre-delete content rev.
-		// We can't tell from the integrated record alone which kind it was, so we
-		// always go to filelog and find the actual rev created by change == Yf.
-		const flog = await p4Target.filelog(null, tgtFile, '1', '#head', false)
+	// p4's integrated record reports endToRev as the rev BEFORE a move/delete
+	// (not the rev the integration created). Plain delete via integrate is
+	// fine, but move/delete via integrate reports the pre-delete content rev.
+	// We can't tell from the integrated record alone which kind it was, so we
+	// always go to filelog and find the actual rev created by change == Yf.
+	const histories = await filelogByFile(p4Target, undecided().map(f => `${f.tgtFile}#1,#head`), logger)
+	for (const f of undecided()) {
+		const record = histories.get(f.tgtFile)
 		let nB = NaN
-		if (flog && flog.length > 0) {
-			const record = flog[0] as any
+		if (record) {
 			for (let i = 0; i < 1000; i++) {
 				if (record[`rev${i}`] === undefined) break
-				if (Number(record[`change${i}`]) === Yf) {
+				if (Number(record[`change${i}`]) === f.Yf) {
 					nB = parseInt(String(record[`rev${i}`]).replace(/^#/, ''), 10)
 					break
 				}
@@ -634,43 +708,45 @@ export async function analyzeBackout(args: {
 		if (isNaN(nB)) {
 			// Fall back to endToRev so we still get partial behaviour if filelog
 			// didn't return anything useful.
-			nB = parseInt(String(onY.endToRev).replace(/^#/, ''), 10)
+			nB = parseInt(String(f.onY!.endToRev).replace(/^#/, ''), 10)
 		}
 		if (isNaN(nB)) {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+			decide(f, {
 				classification: 'no-pre-rev',
 				nB: null, vBpreRev: null,
-				reason: `cannot identify pre-stomp rev (nB=${onY.endToRev})`,
+				reason: `cannot identify pre-stomp rev (nB=${f.onY!.endToRev})`,
 				reasonCategory: 'unanalyzable',
 			})
 			continue
 		}
-
+		f.nB = nB
 		// vBpreRev = nB - 1. When nB == 1 the file was first added on B at Y, so
 		// vBpre is absent -- a valid state the restore path handles, not an error.
-		const vBpreRev = nB - 1
+		f.vBpreRev = nB - 1
+	}
 
-		// 3) Compute four states (target #vBpreRev, target #nB, source @(xOrig-1),
-		// source @xOrig). Each is either present-with-digest, absent, or no-digest.
-		const [vBpreRaw, vBpostRaw, vApreRaw, vApostRaw] = await Promise.all([
-			getTargetStateAtRev(p4Target, tgtFile, vBpreRev),
-			getTargetStateAtRev(p4Target, tgtFile, nB),
-			getSourceStateAtCl(p4Source, srcFile, xOrig - 1),
-			getSourceStateAtCl(p4Source, srcFile, xOrig),
-		])
+	// 3) Compute four states (target #vBpreRev, target #nB, source @(xOrig-1),
+	// source @xOrig). Each is either present-with-digest, absent, or no-digest.
+	// Source @xOrig came with the Y lookup; a rev or CL below 1 is absent.
+	const stateFiles = undecided()
+	const [vBpreRecs, vBpostRecs, vApreRecs] = await Promise.all([
+		fstatByFile(p4Target, stateFiles.filter(f => f.vBpreRev! > 0).map(f => `${f.tgtFile}#${f.vBpreRev}`), true, fstatOrAbsent(p4Target), logger),
+		fstatByFile(p4Target, stateFiles.filter(f => f.nB! > 0).map(f => `${f.tgtFile}#${f.nB}`), true, fstatOrAbsent(p4Target), logger),
+		fstatByFile(p4Source, xOrig > 1 ? stateFiles.map(f => `${f.srcFile}@${xOrig - 1}`) : [], true, fstatOrAbsent(p4Source), logger),
+	])
+	for (const f of stateFiles) {
+		const nB = f.nB!, vBpreRev = f.vBpreRev!
+		const vBpreRaw = fstatToState(vBpreRecs.get(f.tgtFile))
+		const vBpostRaw = fstatToState(vBpostRecs.get(f.tgtFile))
+		const vApreRaw = fstatToState(vApreRecs.get(f.srcFile))
+		const vApostRaw = fstatToState(yInputs.srcAtXOrig.get(f.srcFile))
 
 		// If any of the four states is no-digest, we can't reliably compare.
 		// Classify as no-digest so the caller treats it like an ambiguous file
 		// and either blocks or skips depending on the rest of the CL.
 		if (vBpreRaw.kind === 'no-digest' || vBpostRaw.kind === 'no-digest' ||
 			vApreRaw.kind === 'no-digest' || vApostRaw.kind === 'no-digest') {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+			decide(f, {
 				classification: 'no-digest',
 				nB, vBpreRev,
 				vApreState: vApreRaw.kind === 'no-digest' ? undefined : vApreRaw,
@@ -683,10 +759,12 @@ export async function analyzeBackout(args: {
 			continue
 		}
 
-		const vBpreState = vBpreRaw as FileState
-		const vBpostState = vBpostRaw as FileState
-		const vApreState = vApreRaw as FileState
-		const vApostState = vApostRaw as FileState
+		const states = {
+			vApreState: vApreRaw as FileState,
+			vApostState: vApostRaw as FileState,
+			vBpreState: vBpreRaw as FileState,
+			vBpostState: vBpostRaw as FileState,
+		}
 
 		// Stomp signature: vBpost matches vApost AND vBpre does not match vApre.
 		// The second clause rules out a fast-forward clean merge (B was at vApre,
@@ -695,8 +773,8 @@ export async function analyzeBackout(args: {
 		// absent) still classifies as a candidate and resolves to the noop op,
 		// keeping B absent rather than re-adding a file it never had.
 		const signatureMatches =
-			statesMatch(vBpostState, vApostState) &&
-			!statesMatch(vBpreState, vApreState)
+			statesMatch(states.vBpostState, states.vApostState) &&
+			!statesMatch(states.vBpreState, states.vApreState)
 
 		// A genuine content stomp overwrites content that already existed on B, so B
 		// must have had a real revision before the stomp landed (nB >= 2). When
@@ -707,44 +785,40 @@ export async function analyzeBackout(args: {
 		// delete a file that legitimately exists. Treat nB==1 as normal
 		// and let the plain backout integrate revert the content in place.
 		if (signatureMatches && nB < 2) {
-			logger.info(`Backout restore: ${tgtFile} matches the stomp signature but nB=1 (its first revision on B is a branch-in/populate, not a stomp of pre-existing content); treating as normal`)
+			logger.info(`Backout restore: ${f.tgtFile} matches the stomp signature but nB=1 (its first revision on B is a branch-in/populate, not a stomp of pre-existing content); treating as normal`)
 		}
 		const isStomp = signatureMatches && nB >= 2
 
 		if (!isStomp) {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
-				classification: 'normal',
-				nB, vBpreRev,
-				vApreState, vApostState, vBpreState, vBpostState,
-			})
+			decide(f, { classification: 'normal', nB, vBpreRev, ...states })
 			continue
 		}
+		f.states = states
+	}
 
-		// Already-restored short-circuit for a backout re-processed against a target
-		// that was already restored (e.g. a reconsider that doesn't advance lastCl).
-		// If head already holds vBpre and differs from vBpost, a prior pass restored
-		// it: classify as restore-candidate WITHOUT the move/type/post-stomp guards
-		// (which would see the prior restore as a post-stomp edit and wrongly block),
-		// and the rewriter then skips the CL as redundant. Doesn't fire on a first
-		// pass (head==vBpost) or for delete/delete noop (vBpre==vBpost).
-		if (!statesMatch(vBpreState, vBpostState)) {
-			const headRaw = await getTargetHeadState(p4Target, tgtFile)
-			if (headRaw.kind !== 'no-digest' && statesMatch(headRaw as FileState, vBpreState)) {
-				entries.push({
-					depotFileTarget: tgtFile,
-					depotFileSource: srcFile,
-					sourceAction,
-					classification: 'restore-candidate',
-					nB, vBpreRev,
-					vApreState, vApostState, vBpreState, vBpostState,
-					reason: 'target head already holds pre-stomp content (backout already restored)',
-				})
-				continue
-			}
+	// Already-restored short-circuit for a backout re-processed against a target
+	// that was already restored (e.g. a reconsider that doesn't advance lastCl).
+	// If head already holds vBpre and differs from vBpost, a prior pass restored
+	// it: classify as restore-candidate WITHOUT the move/type/post-stomp guards
+	// (which would see the prior restore as a post-stomp edit and wrongly block),
+	// and the rewriter then skips the CL as redundant. Doesn't fire on a first
+	// pass (head==vBpost) or for delete/delete noop (vBpre==vBpost).
+	const headCheck = undecided().filter(f => !statesMatch(f.states!.vBpreState, f.states!.vBpostState))
+	const heads = await fstatByFile(p4Target, headCheck.map(f => f.tgtFile), true, fstatOrAbsent(p4Target), logger)
+	for (const f of headCheck) {
+		const headRaw = fstatToState(heads.get(f.tgtFile))
+		if (headRaw.kind !== 'no-digest' && statesMatch(headRaw, f.states!.vBpreState)) {
+			decide(f, {
+				classification: 'restore-candidate',
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
+				reason: 'target head already holds pre-stomp content (backout already restored)',
+			})
 		}
+	}
+
+	for (const f of undecided()) {
+		const { vBpreState, vBpostState } = f.states!
 
 		// Renames: the backout is a reverse rename, landing the move/delete path
 		// present and the move/add path absent. We can overwrite content but can't
@@ -754,27 +828,21 @@ export async function analyzeBackout(args: {
 		//   - move/add: reaching here means the stomp fired, so B wants it present,
 		//     but the reverse rename would delete it -> block. (B wanting it absent
 		//     isn't a stomp and was already classified 'normal'.)
-		if (sourceAction === 'move/delete' && vBpreState.kind !== 'present') {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+		if (f.sourceAction === 'move/delete' && vBpreState.kind !== 'present') {
+			decide(f, {
 				classification: 'restore-blocked-by-edits',
-				nB, vBpreRev,
-				vApreState, vApostState, vBpreState, vBpostState,
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
 				reason: 'rename backout would re-create a path B wanted absent; needs manual decouple',
 				reasonCategory: 'edited',
 			})
 			continue
 		}
-		if (sourceAction === 'move/add') {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+		if (f.sourceAction === 'move/add') {
+			decide(f, {
 				classification: 'restore-blocked-by-edits',
-				nB, vBpreRev,
-				vApreState, vApostState, vBpreState, vBpostState,
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
 				reason: 'rename backout would delete a path B wanted present; needs manual decouple',
 				reasonCategory: 'edited',
 			})
@@ -785,49 +853,37 @@ export async function analyzeBackout(args: {
 		// don't auto-restore -- leave it to a human.
 		if (vBpreState.kind === 'present' && vBpostState.kind === 'present' &&
 			vBpreState.type && vBpostState.type && vBpreState.type !== vBpostState.type) {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+			decide(f, {
 				classification: 'restore-blocked-by-edits',
-				nB, vBpreRev,
-				vApreState, vApostState, vBpreState, vBpostState,
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
 				reason: `type changed across stomp (${vBpreState.type} -> ${vBpostState.type})`,
 				reasonCategory: 'edited',
 			})
-			continue
 		}
+	}
 
-		// Post-stomp-change guard: block if ANYTHING landed on this file between
-		// the stomp (nB) and the backout. Stomp -> other change -> backout needs
-		// a human (see arePostStompEditsAllowed).
-		const postLog = await p4Target.filelog(null, tgtFile, (nB + 1).toString(), 'head')
-		const allowed = arePostStompEditsAllowed(postLog, xBack)
-		if (!allowed) {
-			entries.push({
-				depotFileTarget: tgtFile,
-				depotFileSource: srcFile,
-				sourceAction,
+	// Post-stomp-change guard: block if ANYTHING landed on this file between
+	// the stomp (nB) and the backout. Stomp -> other change -> backout needs
+	// a human (see arePostStompEditsAllowed).
+	const postLogs = await filelogByFile(p4Target, undecided().map(f => `${f.tgtFile}#${f.nB! + 1},head`), logger)
+	for (const f of undecided()) {
+		const postLog = postLogs.get(f.tgtFile)
+		if (!arePostStompEditsAllowed(postLog ? [postLog] : [], xBack)) {
+			decide(f, {
 				classification: 'restore-blocked-by-edits',
-				nB, vBpreRev,
-				vApreState, vApostState, vBpreState, vBpostState,
+				nB: f.nB!, vBpreRev: f.vBpreRev!,
+				...f.states!,
 				reason: 'a change landed on this file after the stomp; needs human review',
 				reasonCategory: 'edited',
 			})
 			continue
 		}
 
-		entries.push({
-			depotFileTarget: tgtFile,
-			depotFileSource: srcFile,
-			sourceAction,
-			classification: 'restore-candidate',
-			nB, vBpreRev,
-			vApreState, vApostState, vBpreState, vBpostState,
-		})
+		decide(f, { classification: 'restore-candidate', nB: f.nB!, vBpreRev: f.vBpreRev!, ...f.states! })
 	}
 
-	return { abortReason: null, originalTargetCl: Y, entries }
+	return { abortReason: null, originalTargetCl: Y, entries: files.map(f => f.entry!) }
 }
 
 // Returns true only if nothing landed on the file between the stomp (rev nB)

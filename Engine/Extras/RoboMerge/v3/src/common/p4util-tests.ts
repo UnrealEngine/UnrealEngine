@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from './logger'
-import { decodeP4Path } from './p4util'
+import { chunkByArgLength, decodeP4Path } from './p4util'
+import { checkTaggedResult, isExecP4Error, P4PathError, PerforceContext } from './perforce'
 
 const colors = require('colors')
 colors.enable()
@@ -27,6 +28,68 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// a literal % followed by 40 is stored as %2540 and must decode to %40, not @
 	check('//Depot/Main/%2540.txt', '//Depot/Main/%40.txt')
 	check('//Depot/Main/%40%40.txt', '//Depot/Main/@@.txt')
+
+	// -ztag -Mj output of a query over several paths: p4 reports a path with no match as a
+	// warning (severity 2) among the other paths' records
+	const expect = (name: string, cond: boolean, got: unknown) => {
+		if (!cond) {
+			logger.error(`checkTaggedResult: ${name} failed: ${colors.error(JSON.stringify(got))}`)
+			++fails
+		}
+		++assertions
+	}
+	const found = { depotFile: '//Depot/Main/a.txt', headRev: '3' }
+	const missing = { data: '//Depot/Main/b.txt - no such file(s).\n', generic: 17, severity: 2 }
+	const failure = { data: '//nodepot/x - must refer to client or a depot.\n', generic: 2, severity: 3 }
+
+	let got = checkTaggedResult([found, missing], false)
+	expect('a warning fails the command by default', got.error === missing.data && got.records.length === 0, got)
+	got = checkTaggedResult([found, missing], true)
+	expect('skipWarnings keeps the records of the paths that matched', got.error === null && got.records.length === 1 && got.records[0] === found, got)
+	got = checkTaggedResult([found, missing, failure], true)
+	expect('an error still fails with skipWarnings', got.error === failure.data, got)
+	got = checkTaggedResult([found, { data: "can't add existing file\n", level: 0 }], true)
+	expect('an untagged level 0 line fails', got.error !== null, got)
+	got = checkTaggedResult([found, { data: '... also opened by someone\n', level: 1 }], false)
+	expect('a continuation line neither fails nor is returned', got.error === null && got.records.length === 1, got)
+
+	// p4 exits 1 if any path gets an error, and its output then still holds the other paths'
+	// records and warnings. execAndParse runs here with p4 replaced by a canned outcome.
+	const realExec = PerforceContext._execP4
+	const runWith = async (outcome: Promise<string>, skipWarnings: boolean): Promise<{ records?: any[], err?: any }> => {
+		PerforceContext._execP4 = () => outcome
+		try {
+			return { records: await PerforceContext.execAndParse(logger, null, ['fstat', 'a', 'b', 'c'], {}, {skipWarnings}) }
+		}
+		catch (err) {
+			return { err }
+		}
+		finally {
+			PerforceContext._execP4 = realExec
+		}
+	}
+	const tagged = (records: any[]) => records.map(r => JSON.stringify(r)).join('\n') + '\n'
+	let ran = await runWith(Promise.reject([new Error('exit 1'), tagged([found, missing, failure])]), true)
+	expect('after exit 1, an error p4 reported for a path is a P4PathError with only the errors',
+		isExecP4Error(ran.err) && ran.err[0] instanceof P4PathError && ran.err[1] === failure.data, ran)
+	ran = await runWith(Promise.reject([new Error('exit 1'), 'Perforce client error:\n\tConnect to server failed\n']), true)
+	expect('a failed connection is not a path error', isExecP4Error(ran.err) && !(ran.err[0] instanceof P4PathError), ran)
+	ran = await runWith(Promise.reject([new Error('killed'), '']), true)
+	expect('a command that failed without output is not read as no records', isExecP4Error(ran.err) && !(ran.err[0] instanceof P4PathError), ran)
+	ran = await runWith(Promise.reject([new Error('killed'), tagged([found])]), true)
+	expect('a command that failed with records but no message is not read as complete', isExecP4Error(ran.err) && !(ran.err[0] instanceof P4PathError), ran)
+	ran = await runWith(Promise.reject([new Error('exit 1'), tagged([found, missing])]), true)
+	expect('after exit 1 with only warnings, skipWarnings keeps the records of the paths that matched', ran.records?.length === 1, ran)
+	ran = await runWith(Promise.resolve(tagged([found, missing])), true)
+	expect('after exit 0, skipWarnings keeps the records of the paths that matched', ran.records?.length === 1, ran)
+	ran = await runWith(Promise.reject([new Error('exit 1'), tagged([found, missing, failure])]), false)
+	expect('without skipWarnings a failed command is passed on as before',
+		isExecP4Error(ran.err) && !(ran.err[0] instanceof P4PathError) && ran.err[1] === tagged([found, missing, failure]), ran)
+
+	const chunks = chunkByArgLength(Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`))
+	expect('chunkByArgLength keeps every path, in order, under the limit',
+		chunks.flat().every((p, i) => p.endsWith(`/${i}`)) && chunks.flat().length === 300 && chunks.length > 1
+			&& chunks.every(c => c.join(' ').length < 16000), chunks.map(c => c.length))
 
 	if (fails === 0) {
 		logger.info(`P4Util tests passed (${assertions} assertions)`)

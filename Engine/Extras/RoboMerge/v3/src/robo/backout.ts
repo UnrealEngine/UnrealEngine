@@ -14,6 +14,7 @@ import {
 	PerforceContext, Workspace
 } from '../common/perforce'
 import * as p4util from '../common/p4util'
+import { chunkByArgLength } from '../common/p4util'
 import { rememberOwnWorkspace } from './own-workspaces'
 import { findSourceTag, isSourceTagLine, originCL } from './source-tags'
 
@@ -41,33 +42,6 @@ export interface BackoutWarning {
 
 // Files that drive asset versioning; backing these out is flagged (warning).
 const VERSION_FILE_REGEX = /(\/|Object|Custom)Versions?\.(h|inl)$/i
-
-// Split a list of file arguments so a single p4 invocation never overflows the
-// command line. Chunking by character length (not file count) is required
-// because depot paths vary wildly in length -- a fixed count overflows the
-// Windows ~32KB limit for long paths (the ENAMETOOLONG case). The limit is kept
-// well under 32KB to leave room for the p4 command prefix.
-const MAX_ARG_CHARS = 16000
-
-function chunkByArgLength(args: string[]): string[][] {
-	const out: string[][] = []
-	let cur: string[] = []
-	let curLen = 0
-	for (const a of args) {
-		const len = a.length + 1 // + separating space
-		if (cur.length > 0 && curLen + len > MAX_ARG_CHARS) {
-			out.push(cur)
-			cur = []
-			curLen = 0
-		}
-		cur.push(a)
-		curLen += len
-	}
-	if (cur.length > 0) {
-		out.push(cur)
-	}
-	return out
-}
 
 // "1 file" / "N files"
 export function pluralFiles(n: number): string {
