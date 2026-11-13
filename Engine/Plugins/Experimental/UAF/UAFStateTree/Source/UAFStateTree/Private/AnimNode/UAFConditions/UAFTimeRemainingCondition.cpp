@@ -5,6 +5,7 @@
 #include "AnimNode/UAFConditions/UAFConditionHelpers.h"
 #include "Conditions/StateTreeConditionHelpers.h"
 #include "StateTreeExecutionContext.h"
+#include "UAFStateTreeTransitionPayloads.h"
 
 #if WITH_EDITOR
 #include "StateTreeNodeDescriptionHelpers.h"
@@ -23,9 +24,17 @@ bool FUAFTimeRemainingCondition::TestCondition(FStateTreeExecutionContext& Conte
 
 	FUAFStateTreeContext::FPlaybackInfo PlaybackInfo;
 	ExecContext.QueryPlaybackInfo(PlaybackInfo);
-	
-	const double Resolved = PlaybackInfo.TimeLeft;
-	
+
+	double Resolved = PlaybackInfo.TimeLeft;
+	// Blend durations are measured with the host's update context; a host without one cannot early out
+	FUAFAnimGraphUpdateContext* UpdateContext = bEarlyOutForBlending ? ExecContext.GetUpdateContext() : nullptr;
+	if (UpdateContext != nullptr)
+	{
+		const FUAFTransitionBlendPayload* BlendPayload = FindOwningTransitionPayload<FUAFTransitionBlendPayload>(Context);
+		const FUAFTransitionDesc& Blend = (BlendPayload && BlendPayload->Transition.IsValid()) ? BlendPayload->Transition.Get() : GetDefaultTransitionDesc();
+		Resolved -= Blend.GetDuration(*UpdateContext);
+	}
+
 	const double Compare = CompareValue.GetValue(Instance);
 
 	if (Tolerance > 0.0)
@@ -53,7 +62,7 @@ EDataValidationResult FUAFTimeRemainingCondition::Compile(UE::StateTree::ICompil
 FText FUAFTimeRemainingCondition::GetDescription(const FGuid&, FStateTreeDataView,
 	const IStateTreeBindingLookup&, EStateTreeNodeFormatting Formatting) const
 {
-	const FText LeftText = LOCTEXT("Time Remaining", "TimeRemaining");
+	const FText LeftText = bEarlyOutForBlending ? LOCTEXT("TimeRemainingMinusBlend", "TimeRemaining - BlendTime") : LOCTEXT("Time Remaining", "TimeRemaining");
 	const FText RightText = ConditionHelpers::GetDoubleDisplayText(CompareValue, Formatting);
 	const FText OperatorText = UE::StateTree::DescHelpers::GetOperatorText(Operator, Formatting);
 

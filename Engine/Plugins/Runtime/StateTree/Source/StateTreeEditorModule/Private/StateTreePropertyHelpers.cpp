@@ -136,8 +136,14 @@ void DispatchPostEditToNodes(UObject& Owner, FPropertyChangedChainEvent& InPrope
 				FInstancedStruct& InstancedStruct = *reinterpret_cast<FInstancedStruct*>(CurrentAddress);
 				CurrentAddress = InstancedStruct.GetMutableMemory();
 
-				if (CurrentAddress == nullptr && ensure(CurrentPropNode->GetNextNode() != nullptr))
+				if (CurrentAddress == nullptr)
 				{
+					// An empty instanced struct (a transition payload with no type picked yet, a cleared property) has nothing
+					// below it to dispatch to. At the end of the chain, stop walking but still dispatch to the node found so far.
+					if (CurrentPropNode->GetNextNode() == nullptr)
+					{
+						break;
+					}
 					return;
 				}
 

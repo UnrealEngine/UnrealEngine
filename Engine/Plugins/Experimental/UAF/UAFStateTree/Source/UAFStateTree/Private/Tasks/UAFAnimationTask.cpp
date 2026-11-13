@@ -13,6 +13,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UAF/AnimNodeCore/UAFTransitionDesc.h"
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
+#include "UAFStateTreeTransitionPayloads.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimationTask"
 
@@ -24,9 +25,18 @@ bool FUAFAnimationTask::Link(FStateTreeLinker& Linker)
 
 EStateTreeRunStatus FUAFAnimationTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
+	using namespace UE::UAF;
+
 	FUAFStateTreeContext& ExecContext = Context.GetExternalData(UAFContextHandle);
-	
-	if (AnimNode.IsValid() && ExecContext.StartAnimation(AnimNode.Get().GetPtr(), DefaultTransitionBlend.GetPtr()))
+
+	if (!AnimNode.IsValid())
+	{
+		return EStateTreeRunStatus::Stopped;
+	}
+
+	// A blend payload on the transition that was taken overrides this task's default blend
+	const FUAFTransitionDesc* Blend = StateTree::PickTransitionBlend(Transition, DefaultTransitionBlend);
+	if (ExecContext.StartAnimation(AnimNode.Get().GetPtr(), Blend))
 	{
 		return EStateTreeRunStatus::Running;
 	}

@@ -1898,6 +1898,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 				FStateTreeTransitionResult Transition;
 				Transition.TargetState = InitFrameHandle.GetRootState();
 				Transition.CurrentRunStatus = Exec.LastTickStatus;
+				// The initial selection ran enter conditions too; their payloads reach the entered tasks like any transition's.
+				UE::StateTree::TransitionPayload::Append(Transition.Payloads, MoveTemp(SelectStateResult->SelectionPayloads));
 				const EStateTreeRunStatus LastTickStatus = EnterState(SelectStateResult, Transition);
 
 				Exec.LastTickStatus = LastTickStatus;
@@ -2486,7 +2488,9 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 
 		const FActiveStateID CurrentlyProcessedStateID = CurrentlyProcessedFrame->ActiveStates.FindStateID(CurrentlyProcessedState);
 		const FStateHandleContext Target = FStateHandleContext(CurrentlyProcessedFrame->StateTree, Request.TargetState);
-		const bool bRequested = RequestTransitionInternal(*CurrentlyProcessedFrame, CurrentlyProcessedStateID, Target, FTransitionArguments{ .Priority = Request.Priority, .Fallback = Request.Fallback });
+		FTransitionArguments TransitionArgs{ .Priority = Request.Priority, .Fallback = Request.Fallback };
+		UE::StateTree::TransitionPayload::Append(TransitionArgs.Payloads, Request.Payloads);
+		const bool bRequested = RequestTransitionInternal(*CurrentlyProcessedFrame, CurrentlyProcessedStateID, Target, MoveTemp(TransitionArgs));
 		if (bRequested)
 		{
 			check(RequestedTransition.IsValid());
@@ -3323,6 +3327,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 	TransitionResult.CurrentRunStatus = GetExecState().LastTickStatus;
 	TransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
 	TransitionResult.Priority = RecordedTransition.Priority;
+	TransitionResult.Payloads = RecordedTransition.Payloads;
 
 	BeginApplyTransition(TransitionResult);
 
@@ -5477,18 +5482,18 @@ bool FStateTreeExecutionContext::TestAllConditions(const FStateTreeExecutionFram
 	return TestAllConditionsInternal<false>(CurrentParentFrame, CurrentFrame, FStateTreeStateHandle(), FMemoryRequirement(), ConditionsOffset, ConditionsNum, EStateTreeUpdatePhase::EnterConditions);
 }
 
-bool FStateTreeExecutionContext::TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase)
+bool FStateTreeExecutionContext::TestAllConditionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads, TArray<FInstancedStruct>* OutPayloads)
 {
-	return TestAllConditionsInternal<true>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, MemoryRequirement, ConditionsOffset, ConditionsNum, Phase);
+	return TestAllConditionsInternal<true>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, MemoryRequirement, ConditionsOffset, ConditionsNum, Phase, AuthoredPayloads, OutPayloads);
 }
 
-bool FStateTreeExecutionContext::TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase)
+bool FStateTreeExecutionContext::TestAllConditionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads, TArray<FInstancedStruct>* OutPayloads)
 {
-	return TestAllConditionsInternal<false>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, MemoryRequirement, ConditionsOffset, ConditionsNum, Phase);
+	return TestAllConditionsInternal<false>(CurrentParentFrame, CurrentFrame, CurrentStateHandle, MemoryRequirement, ConditionsOffset, ConditionsNum, Phase, AuthoredPayloads, OutPayloads);
 }
 
 template<bool bOnActiveInstances>
-bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase)
+bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeStateHandle CurrentStateHandle, const FMemoryRequirement& MemoryRequirement, const int32 ConditionsOffset, const int32 ConditionsNum, EStateTreeUpdatePhase Phase, TConstArrayView<FInstancedStruct> AuthoredPayloads, TArray<FInstancedStruct>* OutPayloads)
 {
 	CSV_SCOPED_TIMING_STAT(StateTree, TestConditions);
 
@@ -5497,11 +5502,21 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 
 	if (ConditionsNum == 0)
 	{
+		// No conditions to pass: the transition's authored payloads are still what it carries
+		if (OutPayloads != nullptr)
+		{
+			OutPayloads->Append(AuthoredPayloads.GetData(), AuthoredPayloads.Num());
+		}
 		return true;
 	}
 
 	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
 	FCurrentlyProcessedStateScope StateScope(*this, CurrentStateHandle);
+	FOwningTransitionPayloadsScope OwningPayloadsScope(*this, AuthoredPayloads);
+
+	// What the conditions add while they are tested; committed only if the set passes
+	TArray<FInstancedStruct> ProducedPayloads;
+	FTransitionPayloadSinkScope PayloadSinkScope(*this, ProducedPayloads);
 
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, Phase);
 
@@ -5530,6 +5545,7 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 		const FStateTreeDataView ConditionInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Cond.InstanceDataHandle);
 		FNodeInstanceDataScope DataScope(*this, &Cond, ConditionIndex, Cond.InstanceDataHandle, ConditionInstanceView);
 
+		const int32 NumProducedBefore = ProducedPayloads.Num();
 		bool bValue = false;
 		if (Cond.EvaluationMode == EStateTreeConditionEvaluationMode::Evaluated)
 		{
@@ -5579,6 +5595,12 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 			UE_STATETREE_DEBUG_CONDITION_EVENT(this, ConditionIndex, FStateTreeDataView{}, bValue ? EStateTreeTraceEventType::ForcedSuccess : EStateTreeTraceEventType::ForcedFailure);
 		}
 
+		// A passing set can contain conditions that failed on their own (A || B); what they added is dropped
+		if (!bValue)
+		{
+			ProducedPayloads.SetNum(NumProducedBefore);
+		}
+
 		const int32 DeltaIndent = Cond.DeltaIndent;
 		const int32 OpenParens = FMath::Max(0, DeltaIndent) + 1;	// +1 for the current value that is stored at the empty slot at the top of the value stack.
 		const int32 ClosedParens = FMath::Max(0, -DeltaIndent) + 1;
@@ -5618,12 +5640,29 @@ bool FStateTreeExecutionContext::TestAllConditionsInternal(const FStateTreeExecu
 		}
 	}
 
+	const bool bPassed = Values[0];
+	if (bPassed && OutPayloads != nullptr)
+	{
+		// The set passed: the transition's authored payloads first, then what its conditions added
+		OutPayloads->Append(AuthoredPayloads.GetData(), AuthoredPayloads.Num());
+		UE::StateTree::TransitionPayload::Append(*OutPayloads, MoveTemp(ProducedPayloads));
+	}
+
 	if (bEvaluationScopeContainerPushed)
 	{
 		PopEvaluationScopeInstanceContainer(EvaluationScopeContainer);
 	}
 
-	return Values[0];
+	return bPassed;
+}
+
+void FStateTreeExecutionContext::AddTransitionPayload(FInstancedStruct&& Payload)
+{
+	if (!ensureMsgf(TransitionPayloadSink != nullptr, TEXT("AddTransitionPayload is only valid inside a condition's TestCondition.")))
+	{
+		return;
+	}
+	TransitionPayloadSink->Add(MoveTemp(Payload));
 }
 
 template<bool bOnActiveInstances, FStateTreeExecutionContext::EConditionFunction ConditionFunction>
@@ -5941,14 +5980,14 @@ bool FStateTreeExecutionContext::RequestTransition(
 		TransitionArgs.TransitionEvent = *TransitionEvent;
 	}
 	
-	return RequestTransitionInternal(CurrentFrame, FActiveStateID(), TargetState, TransitionArgs);
+	return RequestTransitionInternal(CurrentFrame, FActiveStateID(), TargetState, MoveTemp(TransitionArgs));
 }
 
 bool FStateTreeExecutionContext::RequestTransitionInternal(
 	const FStateTreeExecutionFrame& SourceFrame,
 	const UE::StateTree::FActiveStateID SourceStateID,
 	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-	const FTransitionArguments& Args)
+	FTransitionArguments Args)
 {
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
@@ -5962,7 +6001,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 
 	if (TargetState.StateHandle.IsCompletionState())
 	{
-		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Args);
+		SetupNextTransition(SourceFrame, SourceStateID, TargetState, MoveTemp(Args));
 		STATETREE_LOGF(Verbose, "Transition on state '%ls' -> state '%ls'",
 			*GetSafeStateName(SourceFrame, SourceFrame.ActiveStates.Last()), *TargetState.StateHandle.Describe());
 		return true;
@@ -5970,7 +6009,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 	if (!TargetState.StateHandle.IsValid() || TargetState.StateTree == nullptr)
 	{
 		// NotSet is no-operation, but can be used to mask a transition at parent state. Returning unset keeps updating current state.
-		SetupNextTransition(SourceFrame, SourceStateID, FStateHandleContext(), Args);
+		SetupNextTransition(SourceFrame, SourceStateID, FStateHandleContext(), MoveTemp(Args));
 		return true;
 	}
 
@@ -6041,8 +6080,11 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 
 		const FStateTreeExecutionState& Exec = GetExecState();
 
-		SetupNextTransition(SourceFrame, SourceStateID, TargetState, Args);
+		SetupNextTransition(SourceFrame, SourceStateID, TargetState, MoveTemp(Args));
 		RequestedTransition->Selection = StateSelectionResult; // It will keep the temporary storage alive until the end of the EnterState
+
+		// Payloads produced while selecting (enter conditions, followed transitions) come after the originating transition's, so they win by default.
+		UE::StateTree::TransitionPayload::Append(RequestedTransition->Transition.Payloads, MoveTemp(StateSelectionResult->SelectionPayloads));
 
 		// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility
 		if (bSetDeprecatedTransitionResultProperties)
@@ -6127,17 +6169,17 @@ void FStateTreeExecutionContext::SetupNextTransition(
 	const FStateTreeExecutionFrame& SourceFrame,
 	const UE::StateTree::FActiveStateID SourceStateID,
 	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-	const FTransitionArguments& Args)
+	FTransitionArguments Args)
 {
 	RequestedTransition = MakeUnique<FRequestTransitionResult>();
-	SetupNextTransition(SourceFrame, SourceStateID, TargetState, Args, RequestedTransition->Transition);
+	SetupNextTransition(SourceFrame, SourceStateID, TargetState, MoveTemp(Args), RequestedTransition->Transition);
 }
 
 void FStateTreeExecutionContext::SetupNextTransition(
 	const FStateTreeExecutionFrame& SourceFrame,
 	const UE::StateTree::FActiveStateID SourceStateID,
 	const UE::StateTree::ExecutionContext::FStateHandleContext TargetState,
-	const FTransitionArguments& Args,
+	FTransitionArguments Args,
 	FStateTreeTransitionResult& OutTransitionResult)
 {
 	const FStateTreeExecutionState& Exec = GetExecState();
@@ -6149,6 +6191,7 @@ void FStateTreeExecutionContext::SetupNextTransition(
 	OutTransitionResult.CurrentRunStatus = Exec.LastTickStatus;
 	OutTransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
 	OutTransitionResult.Priority = Args.Priority;
+	OutTransitionResult.Payloads = MoveTemp(Args.Payloads);
 
 	// Fill NextActiveFrames & NextActiveFrameEvents for backward compatibility
 	if (UE::StateTree::ExecutionContext::Private::bSetDeprecatedTransitionResultProperties)
@@ -6234,8 +6277,9 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 		if (CurrentFrame && CurrentFrame->ActiveStates.Contains(Request.SourceStateID))
 		{
 			const UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame->StateTree, Request.TargetState);
-			const FTransitionArguments TransitionArgs = FTransitionArguments{.Priority = Request.Priority, .Fallback = Request.Fallback};
-			if (RequestTransitionInternal(*CurrentFrame, Request.SourceStateID, TargetState, TransitionArgs))
+			FTransitionArguments TransitionArgs{.Priority = Request.Priority, .Fallback = Request.Fallback};
+			UE::StateTree::TransitionPayload::Append(TransitionArgs.Payloads, Request.Payloads);
+			if (RequestTransitionInternal(*CurrentFrame, Request.SourceStateID, TargetState, MoveTemp(TransitionArgs)))
 			{
 				check(RequestedTransition.IsValid());
 				RequestedTransition->Source = FStateTreeTransitionSource(CurrentFrame->StateTree, EStateTreeTransitionSourceType::ExternalRequest, Request.TargetState, Request.Priority);
@@ -6456,7 +6500,7 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 				if (Transition.HasDelay())
 				{
 					bool bTriggeredDelayedTransition = false;
-					for (const FStateTreeTransitionDelayedState& DelayedTransition : ExpiredTransitionsDelayed)
+					for (FStateTreeTransitionDelayedState& DelayedTransition : ExpiredTransitionsDelayed)
 					{
 						if (DelayedTransition.StateID == Handler.StateID && DelayedTransition.TransitionIndex == FStateTreeIndex16(TransitionIndex))
 						{
@@ -6470,7 +6514,8 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 							TransitionArgs.TransitionEvent = DelayedTransition.CapturedEvent;
 							TransitionArgs.Fallback = Transition.Fallback;
 							TransitionArgs.SelectionRules = Transition.GetStateSelectionRulesForTransition(TransitionArgs.SelectionRules);
-							if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, TransitionArgs))
+							TransitionArgs.Payloads = MoveTemp(DelayedTransition.CapturedPayloads);
+							if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, MoveTemp(TransitionArgs)))
 							{
 								// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
 								if (DelayedTransition.CapturedEvent.IsValid() && Transition.bConsumeEventOnSelect)
@@ -6496,11 +6541,13 @@ bool FStateTreeExecutionContext::TriggerTransitions(const FTriggerTransitionsInt
 
 				for (const FStateTreeSharedEvent& TransitionEvent : TransitionEvents)
 				{
+					// Filled once the conditions pass; the test writes the payloads (authored, then produced) straight into it
+					FTransitionArguments TransitionArgs;
 					bool bPassed = false;
 					{
 						FCurrentlyProcessedTransitionEventScope TransitionEventScope(*this, TransitionEvent.IsValid() ? TransitionEvent.Get() : nullptr);
 						UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnEvaluating);
-						bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, Handler.StateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions);
+						bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, Handler.StateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions, Transition.Payloads, &TransitionArgs.Payloads);
 					}
 
 					if (bPassed)
@@ -6535,6 +6582,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									DelayedState.TransitionIndex = FStateTreeIndex16(TransitionIndex);
 									DelayedState.TimeLeft = DelayDuration;
+									DelayedState.CapturedPayloads = MoveTemp(TransitionArgs.Payloads);
 									if (TransitionEvent.IsValid())
 									{
 										DelayedState.CapturedEvent = TransitionEvent;
@@ -6559,12 +6607,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnRequesting);
 						const UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame.StateTree, Transition.State);
-						FTransitionArguments TransitionArgs;
 						TransitionArgs.Priority = Transition.Priority;
 						TransitionArgs.TransitionEvent = TransitionEvent;
 						TransitionArgs.Fallback = Transition.Fallback;
 						TransitionArgs.SelectionRules = Transition.GetStateSelectionRulesForTransition(TransitionArgs.SelectionRules);
-						if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, TransitionArgs))
+						if (RequestTransitionInternal(CurrentFrame, Handler.StateID, TargetState, MoveTemp(TransitionArgs)))
 						{
 							// If the transition was successfully requested with a specific event, consume and remove the event, it's been used.
 							if (TransitionEvent.IsValid() && Transition.bConsumeEventOnSelect)
@@ -6705,10 +6752,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								: Transition.Trigger == EStateTreeTransitionTrigger::OnStateCompleted;
 							if (bTransitionAccepted)
 							{
+								FTransitionArguments TransitionArgs;
 								bool bPassed = false;
 								{
 									UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnEvaluating);
-									bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, CurrentStateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions);
+									bPassed = TestAllConditionsOnActiveInstances(CurrentParentFrame, CurrentFrame, CurrentStateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions, Transition.Payloads, &TransitionArgs.Payloads);
 								}
 
 								if (bPassed)
@@ -6717,11 +6765,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									// No priority on completion transitions, use the priority to signal that state is selected.
 									UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnRequesting);
 									const UE::StateTree::ExecutionContext::FStateHandleContext TargetState(CurrentFrame.StateTree, Transition.State);
-									FTransitionArguments TransitionArgs;
 									TransitionArgs.Priority = EStateTreeTransitionPriority::Normal;
 									TransitionArgs.Fallback = Transition.Fallback;
 									TransitionArgs.SelectionRules = Transition.GetStateSelectionRulesForTransition(TransitionArgs.SelectionRules);
-									if (RequestTransitionInternal(CurrentFrame, CurrentStateID, TargetState, TransitionArgs))
+									if (RequestTransitionInternal(CurrentFrame, CurrentStateID, TargetState, MoveTemp(TransitionArgs)))
 									{
 										RequestedTransition->Source = FStateTreeTransitionSource(CurrentFrame.StateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority);
 										break;
@@ -6995,6 +7042,8 @@ FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTrans
 		RecordedState.StateTree = ProcessFrame->StateTree;
 		RecordedState.State = SelectedState.GetStateHandle();
 	}
+
+	Recorded.Payloads = TransitionResult.Payloads;
 
 	Recorded.Events.Reserve(SelectStateResult->SelectionEvents.Num());
 	for (const FSelectionEventWithID& SelectedEvent : SelectStateResult->SelectionEvents)
@@ -7399,6 +7448,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	{
 		FCleanUpOnExit(const TSharedRef<FSelectStateResult>& InSelectionResult)
 			: SelectionResult(InSelectionResult)
+			, SelectionPayloadsNumOnEntry(InSelectionResult->SelectionPayloads.Num())
 		{ }
 		~FCleanUpOnExit()
 		{
@@ -7410,9 +7460,15 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			{
 				SelectionResult->SelectedFrames.Pop();
 			}
+			if (bSucceededToSelectState == false)
+			{
+				// Payloads placed by a sub-selection that succeeded before this call failed (an ancestor rejected it) go too
+				SelectionResult->SelectionPayloads.SetNum(SelectionPayloadsNumOnEntry);
+			}
 		}
 
 		const TSharedRef<FSelectStateResult>& SelectionResult;
+		const int32 SelectionPayloadsNumOnEntry;
 		bool bSucceededToSelectState = false;
 		bool bFrameAdded = false;
 		bool bStateAdded = false;
@@ -7747,6 +7803,9 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		OnExitScope.bStateAdded = true;
 	}
 
+	// A followed transition beneath this state can replace the selection; this state's payloads only count if it stays selected
+	const FActiveState ThisSelectedState = OutSelectionResult->SelectedStates.Last();
+
 	// Set the target, since this is recursive (can be called for linked state), it only set once the original target is found.
 	if (bIsTargetState && !OutSelectionResult->TargetState.IsValid())
 	{
@@ -7789,11 +7848,12 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				}
 			};
 
+		// What the enter conditions produce; placed on the result only once the selection beneath this state has succeeded
+		TArray<FInstancedStruct> EnterConditionPayloads;
 		if (bShouldPrerequisitesBeChecked)
 		{
 			// Check that the state can be entered
-			const bool bEnterConditionsPassed = TestAllConditionsWithValidation(NextParentFrame, *NextFrame, NextStateHandle, NextState.EnterConditionEvaluationScopeMemoryRequirement, NextState.EnterConditionsBegin, NextState.EnterConditionsNum, EStateTreeUpdatePhase::EnterConditions);
-
+			const bool bEnterConditionsPassed = TestAllConditionsWithValidation(NextParentFrame, *NextFrame, NextStateHandle, NextState.EnterConditionEvaluationScopeMemoryRequirement, NextState.EnterConditionsBegin, NextState.EnterConditionsNum, EStateTreeUpdatePhase::EnterConditions, {}, &EnterConditionPayloads);
 			if (!bEnterConditionsPassed)
 			{
 				RemoveStateSelectionEvent(OutSelectionResult);
@@ -7864,6 +7924,11 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 		if (OnExitScope.bSucceededToSelectState)
 		{
+			// This state and everything selected beneath it are in: its payloads go ahead of the deeper ones
+			if (OutSelectionResult->SelectedStates.Contains(ThisSelectedState))
+			{
+				OutSelectionResult->SelectionPayloads.Insert(MoveTemp(EnterConditionPayloads), OnExitScope.SelectionPayloadsNumOnEntry);
+			}
 			break;
 		}
 		else
@@ -8627,6 +8692,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 
 	bool bSucceededToSelectState = false;
 	EStateTreeTransitionPriority CurrentPriority = EStateTreeTransitionPriority::None;
+	const int32 SelectionPayloadsNumOnEntry = OutSelectionResult->SelectionPayloads.Num();
 
 	for (uint8 Index = 0; Index < NextState.TransitionsNum; ++Index)
 	{
@@ -8686,6 +8752,8 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 
 		for (const FStateTreeSharedEvent& SelectedStateTransitionEvent : TransitionEvents)
 		{
+			// The edge's payloads, authored then produced; placed on the result only if the selection it leads to succeeds
+			TArray<FInstancedStruct> FollowedPayloads;
 			bool bTransitionConditionsPassed = false;
 			{
 				using namespace UE::StateTree::ExecutionContext::Private;
@@ -8697,7 +8765,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 
 				FCurrentlyProcessedTransitionEventScope TransitionEventScope(*this, SelectedStateTransitionEvent.IsValid() ? SelectedStateTransitionEvent.Get() : nullptr);
 				UE_STATETREE_DEBUG_TRANSITION_EVENT(this, FStateTreeTransitionSource(NextStateTree, FStateTreeIndex16(TransitionIndex), Transition.State, Transition.Priority), EStateTreeTraceEventType::OnEvaluating);
-				bTransitionConditionsPassed = TestAllConditionsWithValidation(NextParentFrame, *NextFrame, NextStateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions);
+				bTransitionConditionsPassed = TestAllConditionsWithValidation(NextParentFrame, *NextFrame, NextStateHandle, Transition.ConditionEvaluationScopeMemoryRequirement, Transition.ConditionsBegin, Transition.ConditionsNum, EStateTreeUpdatePhase::TransitionConditions, Transition.Payloads, &FollowedPayloads);
 			}
 
 			if (bTransitionConditionsPassed)
@@ -8721,10 +8789,15 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 
 				OutSelectionResult->SelectedStates.Reset();
 				OutSelectionResult->SelectedFrames.Reset();
+				// A higher priority transition replaces an earlier successful one, payloads included; on failure the copy above is restored
+				OutSelectionResult->SelectionPayloads.SetNum(SelectionPayloadsNumOnEntry);
 				if (SelectState(SelectStateArgs, OutSelectionResult))
 				{
 					CurrentPriority = Transition.Priority;
 					bSucceededToSelectState = true;
+
+					// The followed transition is decided before the states it leads to, so its payloads go ahead of theirs
+					OutSelectionResult->SelectionPayloads.Insert(MoveTemp(FollowedPayloads), SelectionPayloadsNumOnEntry);
 
 					//@todo sort the transition by priority at compile time. This will solve having to loop back once we found a valid transition.
 					// Consume the transition event
