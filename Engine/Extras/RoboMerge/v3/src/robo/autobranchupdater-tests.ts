@@ -2,7 +2,8 @@
 
 import { ContextualLogger } from '../common/logger'
 import { PerforceContext } from '../common/perforce'
-import { AutoBranchUpdater, branchmapHeads, SharedAnswer } from './autobranchupdater'
+import { SharedAnswer } from '../common/shared-answer'
+import { AutoBranchUpdater, branchmapHeads } from './autobranchupdater'
 
 const colors = require('colors')
 colors.enable()
@@ -32,11 +33,11 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const [a, b] = await Promise.all([shared.get(30000), shared.get(30000)])
 		assert(a === 100 && b === 100 && queries === 1 && shared.latest === 100, 'callers asking at once share one query', {a, b, queries})
 
-		now = 30000
+		now = 29999
 		value = 101
-		assert(await shared.get(30000) === 100 && queries === 1, 'an answer no older than maxAgeMs is reused', queries)
+		assert(await shared.get(30000) === 100 && queries === 1, 'an answer younger than maxAgeMs is reused', queries)
 
-		now = 30001
+		now = 30000
 		assert(await shared.get(30000) === 101 && queries === 2, 'an older answer is asked for again', queries)
 
 		const failing = new SharedAnswer<number>(async () => { ++queries; throw new Error('p4 down') }, () => now)

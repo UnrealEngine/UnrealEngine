@@ -38,7 +38,7 @@ const EDGE_KEYS = ['name', 'display_name', 'target', 'targetStream', 'rootPath',
 	'status_since', 'lastBlockage', 'retry_cl', 'deferred_cl', 'deferred_visible',
 	'num_changes_remaining', 'num_changes_remaining_bound', 'lastGoodCL', 'lastGoodCLPath',
 	'lastGoodCLJobLink', 'lastGoodCLDate', 'waitingForCISLink', 'temporaryGateCL', 'temporaryGateDate',
-	'temporaryGateReason', 'gateClosedMessage', 'nextWindowOpenTime', 'windowBypass', 'disallowSkip', 'resolver']
+	'temporaryGateReason', 'gateClosedMessage', 'gateUnreadable', 'nextWindowOpenTime', 'windowBypass', 'disallowSkip', 'resolver']
 
 // visibility stays: the web process filters on it again
 const DEF_KEYS = ['name', 'upperName', 'displayName', 'rootPath', 'visibility', 'aliases', 'isMonitored',

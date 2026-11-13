@@ -406,6 +406,33 @@
 			}
 		},
 
+		// 10b. Gated branch whose gate file can't be read — the edge stops
+		//      merging and shows the error triangle with the reason.
+		{
+			bot: 'TEST2',
+			branch_spec_cl: 51_900_000,
+			def: makeDef('TEST2', 'Unreadable-Gate-Branch', {
+				flowsTo: ['Gated-Target'],
+				forceFlowTo: ['Gated-Target'],
+				gates: { 'GATED-TARGET': '//Depot/Test2/gates/broken.json' }
+			}),
+			display_name: 'Unreadable-Gate-Branch',
+			last_cl: 53_446_010,
+			swarmURL: SWARM,
+			is_active: false, is_available: true, is_blocked: false, is_paused: false,
+			queue: [], conflicts: [], tick_count: 60,
+			edges: {
+				'GATED-TARGET': makeEdge('TEST2', 'Unreadable-Gate-Branch', 'Gated-Target', {
+					num_changes_remaining: 3,
+					gateClosedMessage: 'gate file unreadable: it is not valid JSON',
+					gateUnreadable: 'it is not valid JSON',
+					lastGoodCL: 53_446_000,
+					lastGoodCLPath: '//Depot/Test2/gates/broken.json',
+					lastGoodCLDate: hoursAgo(3)
+				})
+			}
+		},
+
 		// Leaf branch — Gated-Target is referenced by Gated-Branch's flowsTo.
 		{
 			bot: 'TEST2',

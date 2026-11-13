@@ -5,6 +5,7 @@ import * as path from 'path';
 import { _setTimeout } from '../common/helper';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Change, P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
+import { SharedAnswer } from '../common/shared-answer';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
 import { GraphBot } from './graphbot';
@@ -30,38 +31,6 @@ type MirrorPaths = {
 	depotpath: string
 	realFilepath: string
 	mirrorFilepath: string
-}
-
-// One p4 answer, shared: an answer no older than the caller's maxAgeMs (counted from when it was asked for) is
-// reused, and a caller that asks while the query runs waits for it rather than running its own
-export class SharedAnswer<T> {
-	private answer: {value: T, at: number} | null = null
-	private running: Promise<T> | null = null
-
-	constructor(private readonly query: () => Promise<T>, private readonly now: () => number = Date.now) {}
-
-	// The last answer, without asking
-	get latest(): T | null {
-		return this.answer ? this.answer.value : null
-	}
-
-	get(maxAgeMs: number): Promise<T> {
-		if (this.answer && this.now() - this.answer.at <= maxAgeMs) {
-			return Promise.resolve(this.answer.value)
-		}
-		if (!this.running) {
-			const asked = this.now()
-			this.running = this.query()
-				.then(value => {
-					this.answer = {value, at: asked}
-					return value
-				})
-				.finally(() => {
-					this.running = null
-				})
-		}
-		return this.running
-	}
 }
 
 // The head change of every branchmap in rootPath, by lower-case file name: one fstat for all the bots
@@ -262,38 +231,7 @@ export class AutoBranchUpdater implements Bot {
 		}
 
 		const changes: Change[] = await this.p4.changes(this.filePath, {since: sinceCl+1, until: this.lastCl})
-		if (changes.length === 0) {
-			return ''
-		}
-
-		const uniqueUsers = changes.reduce((map, change) => {
-			if (!map.has(change.user)) {
-				map.set(change.user, {
-					changes: [],
-					emailPromise: this.p4.getEmail(change.user)
-				})
-			}
-			map.get(change.user)!.changes.push(change)
-			return map
-		}, new Map<string, { changes: Change[], emailPromise: Promise<any> }>())
-
-		await Promise.all(
-			Array.from(uniqueUsers.values())
-				 .map(userInfo => userInfo.emailPromise
-				 .then(email => email ? slackMessages.addUserToChannel(email, RoboArgs.slackAlertChannel) : null)
-				 .then(errorMsg => slackMessages.postInviteAlert(errorMsg))
-				 .catch(err => this.abuLogger.printException(err, 'Could not post invite alert'))))
-
-		const userMessages = await Promise.all(
-			Array.from(uniqueUsers.entries()).map(async ([username, userInfo]) => {
-				const pingTarget = await slackMessages.getPingTarget(userInfo.emailPromise, username)
-				const changeList = userInfo.changes.map(change => this.p4.swarmURL
-					? `<${this.p4.swarmURL}/changes/${change.change}|CL ${change.change}>`
-					: `CL ${change.change}`).join(', ')
-				return `${pingTarget} (${changeList})`
-			})
-		)
-		return '\nPossibly ' + userMessages.join(', ')
+		return slackMessages.describeLikelyAuthors(changes, this.p4)
 	}
 
 	async _tryReloadBranchDefs() {

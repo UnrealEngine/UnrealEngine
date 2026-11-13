@@ -90,6 +90,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 	private readonly mailer: Mailer
 	private readonly slackMessages?: SlackMessages
+
+	getSlackMessages() {
+		return this.slackMessages
+	}
 	protected readonly p4: PerforceContext
 
 	private readonly conflicts: Conflicts

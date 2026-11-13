@@ -1533,6 +1533,13 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 				.css('color', nodeColor)
 				.prependTo(statusCell)
 		}
+		else if (edgeData.gateUnreadable) {
+			$('<div class="status-msg">')
+				.css('color', 'var(--rm-status-blocked)')
+				.append($('<i class="fas fa-exclamation-triangle">'), '&nbsp;', document.createTextNode(`Gate file unreadable: ${edgeData.gateUnreadable}`))
+				.attr('title', edgeData.lastGoodCLPath || '')
+				.appendTo(statusCell)
+		}
 		else if (edgeData.gateClosedMessage) {
 			let msg = edgeData.gateClosedMessage
 			if (edgeData.nextWindowOpenTime) {

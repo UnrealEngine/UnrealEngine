@@ -17,7 +17,7 @@ import { PersistentConflict } from "./conflict-interfaces";
 import { BotEventTriggers } from "./events";
 import { Gate } from "./gate";
 import { ERROR_EMAIL_INTRO, NodeBot } from "./nodebot";
-import { isUserAKnownBot, postMessageToChannel } from "./notifications";
+import { isUserAKnownBot, postMessageToChannel, postToRobomergeAlerts, SlackMessages } from "./notifications";
 import { PerforceStatefulBot } from "./perforce-stateful-bot";
 import { RoboArgs } from "./roboargs";
 import { Context } from "./settings";
@@ -34,6 +34,19 @@ const UE_JIRA_REGEX = /(?:^|[^a-z0-9])((?:ue)-\d+)(?=$|[^a-z0-9])/gi
 
 // Keyed by client name rather than edge, so edges whose names collide also queue up
 const clientQueues = new Map<string, Promise<unknown>>()
+
+// A gate file has become unreadable: every edge using it has stopped merging. Pings the author of its latest change,
+// as a branchmap that won't load does.
+async function alertGateFileUnreadable(p4: PerforceContext, slackMessages: SlackMessages | undefined, path: string, reason: string, readers: string[]) {
+	let authors = ''
+	if (slackMessages) {
+		const latest = await p4.latestChange(path).catch(() => null)
+		// an alert without the author beats no alert
+		authors = latest ? await slackMessages.describeLikelyAuthors([latest], p4).catch(() => '') : ''
+	}
+	await postToRobomergeAlerts(`:warning: Gate file \`${path}\` can't be read: ${reason}. ` +
+		`These edges have stopped merging until it reads again: ${readers.join(', ')}${authors}`)
+}
 
 // Edge workspaces this process has found or made. Nothing deletes or unloads one while RoboMerge runs, so
 // each is looked up once rather than before every merge.
@@ -156,7 +169,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			, edgeLastCl: this.lastCl
 			, eventTriggers: this.eventTriggers
 			},
-			{options, p4: this.p4, logger: this.edgeBotLogger.createChild('gate')},
+			{options, p4: this.p4, logger: this.edgeBotLogger.createChild('gate'), name: this.fullName,
+				alertUnreadable: (path, reason, readers) => alertGateFileUnreadable(this.p4, sourceNode.getSlackMessages(), path, reason, readers)},
 			this.settings
 		)
 

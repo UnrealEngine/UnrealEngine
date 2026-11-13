@@ -516,6 +516,35 @@ export class SlackMessages {
 		}
 	}
 
+	/** 'Possibly @user (CL 123)' for the authors of these changes, adding them to the alert channel first so the
+	 *  ping lands. Empty when there are no changes. */
+	async describeLikelyAuthors(changes: {change: number, user: string}[], p4: PerforceContext) {
+		if (changes.length === 0) {
+			return ''
+		}
+		const byUser = new Map<string, {changes: number[], email: Promise<string | null>}>()
+		for (const change of changes) {
+			let user = byUser.get(change.user)
+			if (!user) {
+				user = {changes: [], email: p4.getEmail(change.user)}
+				byUser.set(change.user, user)
+			}
+			user.changes.push(change.change)
+		}
+
+		await Promise.all(Array.from(byUser.values()).map(user => user.email
+			.then(email => email ? this.addUserToChannel(email, RoboArgs.slackAlertChannel) : null)
+			.then(errorMsg => this.postInviteAlert(errorMsg))
+			.catch(err => this.smLogger.printException(err, 'Could not post invite alert'))))
+
+		const userMessages = await Promise.all(Array.from(byUser.entries()).map(async ([username, user]) => {
+			const pingTarget = await this.getPingTarget(user.email, username)
+			const changeList = user.changes.map(cl => p4.swarmURL ? `<${p4.swarmURL}/changes/${cl}|CL ${cl}>` : `CL ${cl}`).join(', ')
+			return `${pingTarget} (${changeList})`
+		}))
+		return '\nPossibly ' + userMessages.join(', ')
+	}
+
 	async getPingTarget(userEmailAddress: Promise<string|null>, owner: string) {
 		const userEmail = await userEmailAddress
 		const slackUser = userEmail ? await this.getSlackUser(userEmail) : null
