@@ -2216,8 +2216,8 @@ namespace {
     {
         const bool bCastable1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
         const bool bCastable2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Castable) && VerseFN::UploadedAtFNVersion::EnforceCastableSubtype(UploadedAtFnVersion);
-        const bool bConcrete1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Concrete);
-        const bool bConcrete2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Concrete);
+        const bool bConcrete1 = Enum_HasAnyFlags(Constraint1, ETypeConstraintFlags::Concrete) && VerseFN::UploadedAtFNVersion::EnforceConcreteSubtype(UploadedAtFnVersion);
+        const bool bConcrete2 = Enum_HasAnyFlags(Constraint2, ETypeConstraintFlags::Concrete) && VerseFN::UploadedAtFNVersion::EnforceConcreteSubtype(UploadedAtFnVersion);
         if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
         {
             const CTypeType* TypeType1;

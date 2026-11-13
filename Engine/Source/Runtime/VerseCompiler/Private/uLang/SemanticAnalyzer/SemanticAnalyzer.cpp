@@ -15433,7 +15433,7 @@ private:
             && !Identifier.Qualifier()
             && Identifier._Symbol == Symbol;
     }
-    
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeInvokeType(
         CExprInvocation& Invocation,
@@ -15999,34 +15999,25 @@ private:
         {
             return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::None);
         }
-        // Below each predicate's introduction version, downgrade silently to plain `subtype`.
-        // Such packages cannot reach any castable/concrete-specific API anyway: this invocation
-        // path only interprets these identifiers as the specific *_subtype predicates at or above
-        // each introduction version, so no wrapped form could have been constructed at a lower
-        // version to begin with. This is semantics-preserving and removes the need for @available
-        // guards everywhere. Note: the data-definition routing site below still gates on the
-        // version so that user-defined parametric types with these names remain reachable in
-        // low-FN packages (they're only ReservedFuture there, not Reserved).
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_subtype))
+        // The constrained predicates form their type at every upload version, so an API signature
+        // written with them means the same thing in every package that compiles it. A definition of
+        // the name in scope wins, which is only possible below the name's reservation version.
+        auto IsBuiltIn = [this, &Invocation](const CSymbol Symbol)
         {
-            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion)
-                ? ETypeConstraintFlags::Castable
-                : ETypeConstraintFlags::None;
-            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
+            return IsIdentifierSymbol(*Invocation->GetCallee(), Symbol)
+                && _Context._Scope->ResolveDefinition(Symbol, SQualifier::Unknown(), _Context._Package).Num() == 0;
+        };
+        if (IsBuiltIn(_Symbol_castable_subtype))
+        {
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable);
         }
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_concrete_subtype))
+        else if (IsBuiltIn(_Symbol_concrete_subtype))
         {
-            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion)
-                ? ETypeConstraintFlags::Concrete
-                : ETypeConstraintFlags::None;
-            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Concrete);
         }
-        else if (IsIdentifierSymbol(*Invocation->GetCallee(), _Symbol_castable_concrete_subtype))
+        else if (IsBuiltIn(_Symbol_castable_concrete_subtype))
         {
-            const ETypeConstraintFlags Flags = VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion)
-                ? (ETypeConstraintFlags::Castable | ETypeConstraintFlags::Concrete)
-                : ETypeConstraintFlags::None;
-            return AnalyzeSubtype(*Invocation, ExprCtx, Flags);
+            return AnalyzeSubtype(*Invocation, ExprCtx, ETypeConstraintFlags::Castable | ETypeConstraintFlags::Concrete);
         }
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -20716,15 +20707,19 @@ private:
             {
                 // @jira SOL-1651 : We should probably remove CExprSubtype
                 const CExprInvocation& Invocation = static_cast<const CExprInvocation&>(*DefinitionAst.Value());
-                // Version gates retained here (unlike in AnalyzeInvocation above): below each
-                // predicate's introduction version a user can legally define a parametric type
-                // named castable_subtype / concrete_subtype / castable_concrete_subtype / generator
-                // (warning #2015 only, not error 3514). Routing such data-definitions to
-                // AnalyzeTypeDefinition would shadow the user's definition.
+                // A definition of castable_subtype, concrete_subtype or castable_concrete_subtype in scope
+                // wins over the built-in predicate, which is only possible below the name's reservation version.
+                auto IsBuiltIn = [this, &Invocation](const CSymbol Symbol)
+                {
+                    return IsIdentifierSymbol(*Invocation.GetCallee(), Symbol)
+                        && _Context._Scope->ResolveDefinition(Symbol, SQualifier::Unknown(), _Context._Package).Num() == 0;
+                };
+                // `generator` keeps its version gate: below 29.30 a user may define a parametric type
+                // of that name (warning 2015, not error 3514), and routing it here would shadow that.
                 if (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_subtype)
-                    || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableSubtype(_Context._Package->_UploadedAtFNVersion))
-                    || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
-					|| (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_castable_concrete_subtype) && VerseFN::UploadedAtFNVersion::EnableCastableConcreteSubtype(_Context._Package->_UploadedAtFNVersion))
+                    || IsBuiltIn(_Symbol_castable_subtype)
+                    || IsBuiltIn(_Symbol_concrete_subtype)
+                    || IsBuiltIn(_Symbol_castable_concrete_subtype)
                     || IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_tuple)
                     || (IsIdentifierSymbol(*Invocation.GetCallee(), _Symbol_generator) && VerseFN::UploadedAtFNVersion::EnableGenerators(_Context._Package->_UploadedAtFNVersion)))
                 {

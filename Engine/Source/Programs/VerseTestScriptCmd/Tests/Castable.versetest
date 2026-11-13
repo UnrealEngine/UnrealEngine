@@ -376,29 +376,26 @@ assert:
     Value1:classA = classA{}
 
 #####################
-# castable_subtype / concrete_subtype / castable_concrete_subtype parse at all
-# FN versions; below each predicate's introduction version they silently
-# downgrade to plain subtype. Such packages cannot reach any API that
-# distinguishes the wrapped form from plain subtype anyway, so the conversion
-# is semantics-preserving.
+# castable_subtype / concrete_subtype / castable_concrete_subtype form their constrained type at
+# every FN version, so a digest and the native binding it was generated from agree whatever version
+# the project uploaded at. The constraints are enforced from FNv37.00 (EnforceCastableSubtype and
+# EnforceConcreteSubtype); below that a plain class still satisfies them.
 
-# castable_subtype below FNv32.00 - parses and downgrades to plain subtype.
+# castable_subtype below FNv32.00 - parses, constraint not yet enforced.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
             CT<public> := class{}
             F<public>(T:castable_subtype(CT)):int= 42
 
-# castable_subtype at FNv32.00 - parses; semantics are still subtype-equivalent
-# until FNv37.00 (the existing EnforceCastableSubtype gate, unchanged).
+# castable_subtype at FNv32.00 - parses; the constraint is enforced from FNv37.00.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3200, ?Scope:=PublicAPI):
         snippet:
             CT<public> := class{}
             F<public>(T:castable_subtype(CT)):int= 42
 
-# Below FNv32.00, the downgrade reaches actual call-site semantics: a
-# non-castable class satisfies castable_subtype because it's plain subtype.
+# Below FNv37.00 a non-castable class satisfies castable_subtype at the call site.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -407,7 +404,7 @@ assert_valid:
             F<public>(:castable_subtype(interface1)):void = {}
             G<public>():void = F(class1)
 
-# concrete_subtype below FNv37.00 - parses and downgrades to plain subtype.
+# concrete_subtype below FNv37.00 - parses, constraint not yet enforced.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -421,8 +418,7 @@ assert_valid:
             CT<public> := class<concrete>{}
             F<public>(T:concrete_subtype(CT)):int= 42
 
-# Below FNv37.00, the downgrade reaches semantics: a non-concrete class
-# satisfies concrete_subtype because it's plain subtype.
+# Below FNv37.00 a non-concrete class satisfies concrete_subtype at the call site.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -430,7 +426,7 @@ assert_valid:
             F<public>(:concrete_subtype(class1)):void = {}
             G<public>():void = F(class1)
 
-# castable_concrete_subtype below FNv40.00 - parses and downgrades.
+# castable_concrete_subtype below FNv37.00 - parses, constraints not yet enforced.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -444,9 +440,8 @@ assert_valid:
             CT<public> := class<castable><concrete>{}
             F<public>(T:castable_concrete_subtype(CT)):int= 42
 
-# Below FNv40.00, the downgrade reaches semantics: a class with neither
-# <castable> nor <concrete> satisfies castable_concrete_subtype because
-# it's plain subtype.
+# Below FNv37.00 a class with neither <castable> nor <concrete> satisfies
+# castable_concrete_subtype at the call site.
 assert_valid:
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -456,12 +451,8 @@ assert_valid:
 
 # Below each name's reservation version, a user can legally declare a function
 # or parametric type with that name - only warning #2015 fires, not error 3514.
-# This is why the data-definition routing site preserves the version gate: a
-# user definition `castable_subtype<public>(t:type) := ...` is reachable in
-# low-FN packages. (Call sites in expression positions still flow through the
-# AnalyzeInvocation downgrade; these tests only verify the declaration is
-# permitted with a warning, mirroring the existing FN-default 3514 tests in
-# Subtype.versetest.)
+# These tests verify the declaration is permitted with a warning, mirroring the
+# existing FN-default 3514 tests in Subtype.versetest.
 assert_semantic_error(2015):
     vpackage(P0, /A, ?UploadedAtFNVersion:=3000, ?Scope:=PublicAPI):
         snippet:
@@ -491,6 +482,58 @@ assert_semantic_error(3514):
     vpackage(P0, /A, ?UploadedAtFNVersion:=4000, ?Scope:=PublicAPI):
         snippet:
             castable_concrete_subtype<public>(t:type) := class { Tag<public>:int = 42 }
+
+# Below the reservation version a definition of the name in scope wins over the built-in
+# predicate, both when invoked and when it defines a type alias.
+assert_semantic_error(2015):
+    vpackage(P1, /User, ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            castable_subtype(t:type) := class{}
+            base := class{}
+            Foo := castable_subtype(base)
+            Make():Foo = Foo{}
+
+assert_semantic_error(2015):
+    vpackage(P1, /User, ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            castable_subtype(X:int):int = X
+            Use():int = castable_subtype(3)
+
+assert_semantic_error(2015):
+    vpackage(P1, /User, ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            concrete_subtype(X:int):int = X
+            Use():int = concrete_subtype(3)
+
+assert_semantic_error(2015):
+    vpackage(P1, /User, ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            castable_concrete_subtype(X:int):int = X
+            Use():int = castable_concrete_subtype(3)
+
+# Without such a definition the built-in predicate applies at every version, also as a type alias.
+assert_valid:
+    vpackage(P1, /User, ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            base := class<castable>{}
+            Pick(X:base):castable_subtype(base) = base
+            Check(X:base):void =
+                T := Pick(X)
+                if (Y := T[X]) {}
+
+assert_digest_generated
+{
+    vpackage(P0, /Verse.org/A, ?Scope := PublicAPI, ?UploadedAtFNVersion := 3040):
+        snippet:
+            base<public> := class<castable>{}
+            castable_base<public> := castable_subtype(base)
+            PickAlias<public>(X:base):castable_base = base
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Verse.org/A
+        base<public> := class<castable>:
+        castable_base<public> := castable_subtype(base)
+        PickAlias<public>(X:base):castable_base = external {}
+}
 
 <#> TODO: Need to address that we can't use versions to hide intrinsic attribute class-types
     assert_semantic_error(2015):
@@ -713,3 +756,40 @@ assert_valid:
     class3(t:castable_subtype(class1)) := class{}
     class4 := class:
         Data:class3(class2)
+
+# ################
+# castable_subtype forms a castable type at every upload version, so an API signature written with it
+# means the same thing in a package uploaded before 32.00 as in the native binding it was generated from.
+assert_digest_generated
+{
+    vpackage(P0, /Verse.org/A, ?Scope := PublicAPI, ?UploadedAtFNVersion := 3040):
+        snippet:
+            base<public> := class<castable>{}
+            Pick<public>(X:base):castable_subtype(base) = base
+            Keep<public>(X:base):concrete_subtype(base) = base
+
+    expected_digest(Package := P0, ?Variant := PublicOnly):
+        # Verse path: /Verse.org/A
+
+        base<public> := class<castable>:
+
+        Pick<public>(X:base):castable_subtype(base) = external {}
+
+        Keep<public>(X:base):concrete_subtype(base) = external {}
+}
+
+assert_valid:
+    vpackage(P0, /Verse.org/A, ?Scope:=PublicAPI, ?UploadedAtFNVersion:=3040):
+        snippet:
+            base<public> := class<castable>{}
+            Pick<public>(X:base):castable_subtype(base) = base
+            castable_base<public> := castable_subtype(base)
+            PickAlias<public>(X:base):castable_base = base
+    vpackage(P1, /User, ?Dependencies:=(P0), ?Scope:=PublicUser, ?UploadedAtFNVersion:=3040):
+        snippet:
+            using { /Verse.org/A }
+            Check(X:base):void =
+                T := Pick(X)
+                if (Y := T[X]) {}
+                U := PickAlias(X)
+                if (Z := U[X]) {}
