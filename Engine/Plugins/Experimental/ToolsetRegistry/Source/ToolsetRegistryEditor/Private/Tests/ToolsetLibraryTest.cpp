@@ -36,10 +36,12 @@
 #include "Tests/ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetJson.h"
+#include "ToolsetRegistry/ToolsetJsonConverter.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetLibraryImpl.h"
 #include "ToolsetRegistry/ToolsetPropertyListing.h"
 #include "ToolsetRegistry/ToolsetPropertyPath.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -110,6 +112,35 @@ namespace
 			return Element.Contains(Fragment);
 		});
 	}
+
+	// Walks the owner chain of every property it is offered, as a converter outside this plugin may.
+	// GetOwnerClass casts the owner with a check, so a property without an owner takes the editor down.
+	// It converts nothing itself.
+	class FOwnerWalkingConverter : public UE::ToolsetRegistry::FToolsetJsonConverter
+	{
+	public:
+		int32 NumOffered = 0;
+
+		virtual FString GetName() const override { return TEXT("OwnerWalkingConverter"); }
+
+		virtual bool CanConvertProperty(TNotNull<const FProperty*> Property) override
+		{
+			++NumOffered;
+			Property->GetOwnerClass();
+			return false;
+		}
+
+		virtual TSharedPtr<FJsonObject> PropertyToJsonSchema(TNotNull<const FProperty*>) override { return nullptr; }
+		virtual TSharedPtr<FJsonValue> PropertyToDefault(TNotNull<const FProperty*>, const FString&) override { return nullptr; }
+		virtual TSharedPtr<FJsonValue> PropertyToJsonData(TNotNull<FProperty*>, const void*) override { return nullptr; }
+
+		virtual UE::ToolsetRegistry::FToolsetJsonImportResult JsonDataToProperty(
+			const TSharedPtr<FJsonValue>&, TNotNull<FProperty*>, void*,
+			const UE::ToolsetRegistry::FToolsetJsonImportContext&) override
+		{
+			return UE::ToolsetRegistry::FToolsetJsonImportResult::Unhandled();
+		}
+	};
 }
 
 BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec",
@@ -1239,6 +1270,29 @@ void FToolsetLibrarySpec::Define()
 					TestTrue(TEXT("Returns nothing"), UToolsetLibrary::StructToJson(FInstancedStruct()).IsEmpty());
 				});
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("offers converters a property whose owner chain can be walked."), [this]()
+		{
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("Registry"), Registry))
+			{
+				return;
+			}
+			const TSharedPtr<FOwnerWalkingConverter> Converter = MakeShared<FOwnerWalkingConverter>();
+			Registry->RegisterConverter(Converter);
+			ON_SCOPE_EXIT
+			{
+				Registry->UnregisterConverter(Converter);
+			};
+
+			const TSharedPtr<FJsonObject> Json =
+				JsonStringToJsonObject(UToolsetLibrary::StructToJson(FInstancedStruct::Make(FVector(1.0, 2.0, 3.0))));
+			TestTrue(TEXT("Converter was offered the property"), Converter->NumOffered > 0);
+			if (TestTrue(TEXT("Is an object"), Json.IsValid()))
+			{
+				TestEqual(TEXT("z"), Json->GetNumberField(TEXT("z")), 3.0);
+			}
 		});
 	});
 
