@@ -2,6 +2,7 @@
 
 #include "LocalizationChunkDataGenerator.h"
 
+#include "Algo/AllOf.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Text.h"
 #include "LocTextHelper.h"
@@ -20,11 +21,22 @@ class FArchiveEntry;
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocalizationChunkDataGenerator, Log, All);
 
-namespace LocalizationChunkDataGeneratorPrivate
+namespace UE::LocalizationChunking
 {
 
-/** Get the chunks that the GameFeatureData of the given plugin was cooked into, which is empty if there is no such asset in any chunk or if the only chunk was the catch-all chunk. Like any other package, it may be in more than one chunk. */
-TArray<int32> FindGameFeatureDataChunkIds(const IPlugin& InPlugin, const TMap<int32, TSet<FName>>& InAllChunks, const int32 InCatchAllChunkId)
+namespace Private
+{
+
+/** True when the primary output of the target holds this text: the text of chunk 0, and the text that is in all primary chunks */
+bool IsInPrimaryOutput(const FChunkedLocalizationTarget& InTarget, const TConstArrayView<int32> InContextChunks)
+{
+	return InContextChunks.Contains(0)
+		|| (!InTarget.PrimaryChunks.IsEmpty() && Algo::AllOf(InTarget.PrimaryChunks, [InContextChunks](const int32 PrimaryChunkId) { return InContextChunks.Contains(PrimaryChunkId); }));
+}
+
+} // namespace Private
+
+TArray<int32> FindGameFeatureDataChunks(const IPlugin& InPlugin, const TMap<int32, TSet<FName>>& InFilesPerChunk, const int32 InCatchAllChunkId)
 {
 	// The GameFeatureData asset is at the root of the plugin, and is named either "GameFeatureData" or after the plugin
 	const FName CandidatePackageNames[] = {
@@ -33,7 +45,7 @@ TArray<int32> FindGameFeatureDataChunkIds(const IPlugin& InPlugin, const TMap<in
 	};
 
 	TArray<int32> PluginChunkIds;
-	for (const TPair<int32, TSet<FName>>& ChunkPair : InAllChunks)
+	for (const TPair<int32, TSet<FName>>& ChunkPair : InFilesPerChunk)
 	{
 		for (const FName CandidatePackageName : CandidatePackageNames)
 		{
@@ -45,7 +57,7 @@ TArray<int32> FindGameFeatureDataChunkIds(const IPlugin& InPlugin, const TMap<in
 		}
 	}
 
-	// Sorted for deterministic output, as InAllChunks is iterated in arbitrary order
+	// Sorted for deterministic output, as InFilesPerChunk is iterated in arbitrary order
 	PluginChunkIds.Sort();
 	
 	// If we only have one chunk and that chunk is the catch-all chunk, just return an empty array as the catch-all is the default chunk
@@ -135,11 +147,20 @@ TConstArrayView<int32> FLocalizationChunkDataGenerator::FPluginChunkPathTree::Fi
 	return BestChunkIds;
 }
 
-FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FChunkedLocalizationTarget> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook, const TMap<int32, TSet<FName>>& InAllChunks)
+FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InCatchAllChunkId, TArray<FChunkedLocalizationTarget> InLocalizationTargetsToChunk, TArray<FString> InAllCulturesToCook, const TMap<int32, TSet<FName>>& InFilesPerChunk)
 	: CatchAllChunkId(InCatchAllChunkId)
 	, LocalizationTargetsToChunk(MoveTemp(InLocalizationTargetsToChunk))
 	, AllCulturesToCook(MoveTemp(InAllCulturesToCook))
 {
+	// One lookup per manifest context, instead of testing every context against every chunk.
+	for (const TPair<int32, TSet<FName>>& Chunk : InFilesPerChunk)
+	{
+		for (const FName PackageName : Chunk.Value)
+		{
+			FileToChunks.FindOrAdd(PackageName).Add(Chunk.Key);
+		}
+	}
+
 	AllPotentialContentRoots.Add(TEXT("/Engine/"));
 	AllPotentialContentRoots.Add(TEXT("/Game/"));
 
@@ -173,7 +194,7 @@ FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InC
 			else
 			{
 				// A remapped plugin is skipped as its GameFeatureData package name is relative to /Game, so it can't be told apart from other plugins
-				if (TArray<int32> PluginChunkIds = LocalizationChunkDataGeneratorPrivate::FindGameFeatureDataChunkIds(*Plugin, InAllChunks, CatchAllChunkId);
+				if (TArray<int32> PluginChunkIds = UE::LocalizationChunking::FindGameFeatureDataChunks(*Plugin, InFilesPerChunk, CatchAllChunkId);
 					!PluginChunkIds.IsEmpty())
 				{
 					FString PluginRelativeDir = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
@@ -195,18 +216,132 @@ FLocalizationChunkDataGenerator::FLocalizationChunkDataGenerator(const int32 InC
 	}
 }
 
+TConstArrayView<int32> FLocalizationChunkDataGenerator::GetContextChunks(const FManifestContext& InContext) const
+{
+	// Note: We can't use FPackageName::IsValidLongPackageName in the tests below, as not all plugins we gathered localization from may be loaded during cook meaning the unmapped path wouldn't be recognized as a valid package root
+	FString SourcePackageName = FPackageName::ObjectPathToPackageName(InContext.SourceLocation);
+
+	// Some plugins may re-map their content onto /Game during cook, so we need to take this into account when chunking the localization data
+	for (const FString& PluginContentRootMappedToGameRoot : PluginContentRootsMappedToGameRoot)
+	{
+		if (SourcePackageName.RemoveFromStart(PluginContentRootMappedToGameRoot))
+		{
+			SourcePackageName.InsertAt(0, TEXT("/Game/"));
+			break;
+		}
+	}
+
+	// A package that the chunk assignment holds is an asset, also when this run does not know its content root. Its text
+	// thus follows its package. A name that is not in the name table is not in FileToChunks either, so do not add it.
+	if (const TArray<int32, TInlineAllocator<2>>* Chunks = FileToChunks.Find(FName(*SourcePackageName, FNAME_Find)))
+	{
+		return *Chunks;
+	}
+
+	// An asset under a known content root that no chunk holds gets no chunk
+	for (const FString& PotentialContentRoot : AllPotentialContentRoots)
+	{
+		if (SourcePackageName.StartsWith(PotentialContentRoot))
+		{
+			return TConstArrayView<int32>();
+		}
+	}
+
+	TConstArrayView<int32> PluginChunks = PluginChunkPathTree.FindChunkIds(InContext.SourceLocation);
+	return PluginChunks.IsEmpty() ? MakeArrayView(&CatchAllChunkId, 1) : PluginChunks;
+}
+
+void FLocalizationChunkDataGenerator::SetAssignedFileFilter(TFunction<bool(const FString&)> InIsFileAssigned)
+{
+	IsFileAssigned = MoveTemp(InIsFileAssigned);
+}
+
+void FLocalizationChunkDataGenerator::FilterSplitTargets()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLocalizationChunkDataGenerator::FilterSplitTargets);
+
+	ConditionalCacheLocalizationTargetData();
+
+	int32 NumSplit = 0;
+	int32 NumSkipped = 0;
+	int32 NumNotLoaded = 0;
+	for (FCachedLocalizationTargetData& Entry : CachedLocalizationTargetData)
+	{
+		if (Entry.bSkipChunking)
+		{
+			// An earlier call flagged this target already
+			++NumSkipped;
+			continue;
+		}
+
+		if (!Entry.LocTextHelper)
+		{
+			// Its source data would ship unsplit, with the text of the other chunks, so fail the run
+			++NumNotLoaded;
+			bHasErrors = true;
+			continue;
+		}
+
+		const int32 PrimaryOutputChunkId = Entry.LocalizationTarget.GetPrimaryOutputChunkId();
+		if (PrimaryOutputChunkId == INDEX_NONE)
+		{
+			++NumSplit;
+			continue;
+		}
+
+		TSet<int32> OccupiedChunks;
+		bool bHasTextWithNoChunk = false;
+		const FChunkedLocalizationTarget& Target = Entry.LocalizationTarget;
+		Entry.LocTextHelper->EnumerateSourceTexts([this, &Target, &OccupiedChunks, &bHasTextWithNoChunk](TSharedRef<FManifestEntry> InManifestEntry)
+		{
+			for (const FManifestContext& ManifestContext : InManifestEntry->Contexts)
+			{
+				const TConstArrayView<int32> ContextChunks = GetContextChunks(ManifestContext);
+				// Asset text whose package no chunk holds. The build does not ship that asset, so it must not ship its text.
+				bHasTextWithNoChunk |= ContextChunks.IsEmpty();
+
+				// The primary output ships in each primary chunk, so text that it holds needs no output of a primary chunk
+				const bool bInPrimaryOutput = UE::LocalizationChunking::Private::IsInPrimaryOutput(Target, ContextChunks);
+				for (const int32 ContextChunkId : ContextChunks)
+				{
+					if (!bInPrimaryOutput || !Target.PrimaryChunks.Contains(ContextChunkId))
+					{
+						OccupiedChunks.Add(ContextChunkId);
+					}
+				}
+			}
+			return true; // continue enumeration
+		}, false);
+
+		// The primary output holds the text of chunk 0 and of the chunk that writes it, so only text in other chunks
+		// needs a split. The primary output also leaves out the text that no chunk holds. Without such text, the
+		// source data of the target is already its full primary output.
+		OccupiedChunks.Remove(0);
+		OccupiedChunks.Remove(PrimaryOutputChunkId);
+		if (!OccupiedChunks.IsEmpty() || bHasTextWithNoChunk)
+		{
+			++NumSplit;
+			continue;
+		}
+
+		Entry.bSkipChunking = true;
+		Entry.LocTextHelper.Reset();
+		++NumSkipped;
+	}
+
+	UE_LOGF(LogLocalizationChunkDataGenerator, Display, "Chunking %d localization target(s). %d need no split. %d failed to load.",
+		NumSplit, NumSkipped, NumNotLoaded);
+}
+
 void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, const TSet<FName>& InPackagesInChunk, TArray<FString>& OutChunkFilenames)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLocalizationChunkDataGenerator::GenerateChunkData);
 
-	// The primary chunk doesn't gain a suffix to make it unique, as it is replacing the offline localization data that is usually staged verbatim
-	const bool bIsPrimaryChunk = InChunkId == 0;
-
-	// The catch-all chunk is the only chunk that can contain non-asset localization data (this is chunk 0 by default)
+	// The catch-all chunk gets the text that has no other chunk, for example non-asset text that no plugin owns (this is chunk 0 by default)
 	const bool bIsCatchAllChunk = InChunkId == CatchAllChunkId;
 
-	// We can skip empty non-primary and non-catch-all chunks
-	if (!bIsPrimaryChunk && !bIsCatchAllChunk && InPackagesInChunk.Num() == 0)
+	// We can skip empty chunks, except chunk 0 and the catch-all chunk. The primary chunk of a plugin holds its GameFeatureData, so it is never empty.
+	if (InChunkId != 0 && !bIsCatchAllChunk && InPackagesInChunk.Num() == 0)
 	{
 		return;
 	}
@@ -224,15 +359,26 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 		const TSharedPtr<FLocTextHelper>& SourceLocTextHelper = CachedLocalizationTargetDataEntry.LocTextHelper;
 
 		// If this target has no helper, then it was either an invalid target or failed to load when caching - skip it here
-		if (!SourceLocTextHelper)
+		if (!SourceLocTextHelper || CachedLocalizationTargetDataEntry.bSkipChunking)
 		{
 			continue;
 		}
 
 		// Prepare to produce the localization target for this chunk.
 		const FChunkedLocalizationTarget& Target = CachedLocalizationTargetDataEntry.LocalizationTarget;
+
+		// The primary output doesn't gain a suffix to make it unique, as it is replacing the offline localization data that is usually staged verbatim.
+		// With more than one primary chunk, the pass of chunk 0 writes it, and each primary chunk also gets its own output.
+		const bool bIsPrimaryChunk = InChunkId == Target.GetPrimaryOutputChunkId();
+
+		// The primary output holds the text of chunk 0, so chunk 0 writes nothing for a target whose primary output another chunk writes
+		if (InChunkId == 0 && !bIsPrimaryChunk)
+		{
+			continue;
+		}
+
 		const TArray<FString> AvailableCulturesToCook = SourceLocTextHelper->GetAllCultures();
-		const FString ChunkTargetName = TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(SourceLocTextHelper->GetTargetName(), InChunkId);
+		const FString ChunkTargetName = bIsPrimaryChunk ? SourceLocTextHelper->GetTargetName() : TextLocalizationResourceUtil::GetLocalizationTargetNameForChunkId(SourceLocTextHelper->GetTargetName(), InChunkId);
 		// Destination roots come from the target's descriptor so plugin-owned targets could be written beside their plugin.
 		const FString ChunkTargetContentRoot = Target.ContentDestRoot / ChunkTargetName;
 		const FString ChunkTargetMetadataRoot = Target.MetadataDestRoot / ChunkTargetName;
@@ -242,44 +388,17 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 		FLocTextHelper ChunkLocTextHelper(ChunkTargetMetadataRoot, FString::Printf(TEXT("%s.manifest"), *ChunkTargetName), FString::Printf(TEXT("%s.archive"), *ChunkTargetName), SourceLocTextHelper->GetNativeCulture(), SourceLocTextHelper->GetForeignCultures(), nullptr);
 		ChunkLocTextHelper.LoadAll(ELocTextHelperLoadFlags::Create); // Create the in-memory manifest and archives
 		FCriticalSection EnumerateGuard;
-		SourceLocTextHelper->EnumerateSourceTextsParallel([this, InChunkId, bIsPrimaryChunk, bIsCatchAllChunk, SourceLocTextHelper, &bChunkHasText, &ChunkLocTextHelper, &InPackagesInChunk, &AvailableCulturesToCook, &EnumerateGuard](TSharedRef<FManifestEntry> InManifestEntry)
+		SourceLocTextHelper->EnumerateSourceTextsParallel([this, &Target, InChunkId, bIsPrimaryChunk, bIsCatchAllChunk, SourceLocTextHelper, &bChunkHasText, &ChunkLocTextHelper, &AvailableCulturesToCook, &EnumerateGuard](TSharedRef<FManifestEntry> InManifestEntry)
 		{
 			for (const FManifestContext& ManifestContext : InManifestEntry->Contexts)
 			{
-				bool bIncludeInChunk = bIsCatchAllChunk;
-				bool bIsAssetText = false;
-				{
-					// Note: We can't use FPackageName::IsValidLongPackageName in the tests below, as not all plugins we gathered localization from may be loaded during cook meaning the unmapped path wouldn't be recognized as a valid package root
-					FString SourcePackageName = FPackageName::ObjectPathToPackageName(ManifestContext.SourceLocation);
-
-					// Some plugins may re-map their content onto /Game during cook, so we need to take this into account when chunking the localization data
-					for (const FString& PluginContentRootMappedToGameRoot : PluginContentRootsMappedToGameRoot)
-					{
-						if (SourcePackageName.RemoveFromStart(PluginContentRootMappedToGameRoot))
-						{
-							SourcePackageName.InsertAt(0, TEXT("/Game/"));
-							break;
-						}
-					}
-
-					// Is this from a potential content root? If so, treat it as an asset and test whether it was cooked into this chunk
-					for (const FString& PotentialContentRoot : AllPotentialContentRoots)
-					{
-						if (SourcePackageName.StartsWith(PotentialContentRoot))
-						{
-							bIncludeInChunk = InPackagesInChunk.Contains(*SourcePackageName);
-							bIsAssetText = true;
-							break;
-						}
-					}
-				}
-
-				// Non-asset text belongs to the chunk of the plugin containing its source file, falling back to the catch-all chunk
-				if (!bIsAssetText)
-				{
-					const TConstArrayView<int32> PluginChunkIds = PluginChunkPathTree.FindChunkIds(ManifestContext.SourceLocation);
-					bIncludeInChunk = PluginChunkIds.IsEmpty() ? bIsCatchAllChunk : PluginChunkIds.Contains(InChunkId);
-				}
+				const TConstArrayView<int32> ContextChunks = GetContextChunks(ManifestContext);
+				// The primary output ships in each primary chunk. It thus holds only the text of chunk 0 and the text that is in all
+				// primary chunks. The output of a primary chunk does not repeat that text.
+				const bool bInPrimaryOutput = UE::LocalizationChunking::Private::IsInPrimaryOutput(Target, ContextChunks);
+				const bool bIncludeInChunk = bIsPrimaryChunk
+					? bInPrimaryOutput
+					: ContextChunks.Contains(InChunkId) && !(bInPrimaryOutput && Target.PrimaryChunks.Contains(InChunkId));
 
 				if (bIncludeInChunk)
 				{
@@ -323,6 +442,43 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			continue;
 		}
 
+		// A chunk file that the chunk assignment does not hold has no container, so the generator drops its text. The
+		// primary output replaces the source files of the target, so it is not tested here.
+		auto IsChunkFileAssigned = [this, bIsPrimaryChunk](const FString& InFilename)
+		{
+			return bIsPrimaryChunk || !IsFileAssigned || IsFileAssigned(InFilename);
+		};
+		if (!IsChunkFileAssigned(ChunkTargetContentRoot / FString::Printf(TEXT("%s.locmeta"), *ChunkTargetName)))
+		{
+			UE_LOGF(LogLocalizationChunkDataGenerator, Display, "Localization target '%ls' has text for chunk %d, but the chunk assignment does not hold '%ls'. That text is not staged.",
+				*SourceLocTextHelper->GetTargetName(), InChunkId, *ChunkTargetName);
+			continue;
+		}
+
+		// Write only the cultures to cook. The native culture of the target may not be one of them. The runtime loads a chunk
+		// only when it has a LocRes for each culture of the primary LocMeta. Thus a chunk with one unassigned LocRes is not written.
+		TArray<FString> CulturesToWrite;
+		FString UnassignedCulture;
+		for (const FString& CultureToCook : AvailableCulturesToCook)
+		{
+			if (!AllCulturesToCook.Contains(CultureToCook))
+			{
+				continue;
+			}
+			if (!IsChunkFileAssigned(ChunkTargetContentRoot / CultureToCook / FString::Printf(TEXT("%s.locres"), *ChunkTargetName)))
+			{
+				UnassignedCulture = CultureToCook;
+				break;
+			}
+			CulturesToWrite.Add(CultureToCook);
+		}
+		if (!UnassignedCulture.IsEmpty())
+		{
+			UE_LOGF(LogLocalizationChunkDataGenerator, Display, "Localization target '%ls' has text for chunk %d, but the chunk assignment does not hold the '%ls' LocRes of '%ls'. That text is not staged.",
+				*SourceLocTextHelper->GetTargetName(), InChunkId, *UnassignedCulture, *ChunkTargetName);
+			continue;
+		}
+
 		// Save the manifest and archives for debug purposes within the metadata folder
 		// This won't add them to the build, and we don't care if this fails as it's only for debugging
 		ChunkLocTextHelper.SaveAll();
@@ -337,13 +493,14 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			FTextLocalizationMetaDataResource ChunkLocMeta;
 			if (!FTextLocalizationResourceGenerator::GenerateLocMeta(ChunkLocTextHelper, FString::Printf(TEXT("%s.locres"), *ChunkTargetName), ChunkLocMeta))
 			{
+				bHasErrors = true;
 				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 			}
 			else
 			{
-				ChunkLocMeta.CompiledCultures.RemoveAll([this](const FString& CompiledCulture)
+				ChunkLocMeta.CompiledCultures.RemoveAll([&CulturesToWrite](const FString& CompiledCulture)
 				{
-					return !AllCulturesToCook.Contains(CompiledCulture);
+					return !CulturesToWrite.Contains(CompiledCulture);
 				});
 
 				if (bIsPrimaryChunk)
@@ -355,14 +512,15 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 				}
 				else
 				{
-					CachedLocalizationTargetDataEntry.RelativeChunks.AddUnique(InChunkId);
-
 					if (ChunkLocMeta.SaveToFile(ChunkLocMetaFilename))
 					{
+						// The primary LocMeta must only declare a chunk whose own LocMeta reached disk, or the runtime drops the whole chunk.
+						CachedLocalizationTargetDataEntry.RelativeChunks.AddUnique(InChunkId);
 						OutChunkFilenames.Add(MoveTemp(ChunkLocMetaFilename));
 					}
 					else
 					{
+						bHasErrors = true;
 						UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to write meta-data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 					}
 				}
@@ -370,14 +528,8 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 		}
 
 		// Produce the LocRes files for each culture of the chunk target
-		for (const FString& CultureToCook : AvailableCulturesToCook)
+		for (const FString& CultureToCook : CulturesToWrite)
 		{
-			// This is an extra sanity check as the native culture of the target may not be being cooked
-			if (!AllCulturesToCook.Contains(CultureToCook))
-			{
-				continue;
-			}
-
 			FString ChunkLocResFilename = ChunkTargetContentRoot / CultureToCook / FString::Printf(TEXT("%s.locres"), *ChunkTargetName);
 
 			FTextLocalizationResource ChunkLocRes;
@@ -388,6 +540,7 @@ void FLocalizationChunkDataGenerator::GenerateChunkData(const int32 InChunkId, c
 			}
 			else
 			{
+				bHasErrors = true;
 				UE_LOGF(LogLocalizationChunkDataGenerator, Error, "Failed to generate resource data for localization target '%ls' when chunking localization data.", *ChunkTargetName);
 			}
 		}
@@ -432,7 +585,7 @@ bool FLocalizationChunkDataGenerator::FinalizeGeneratedChunks()
 		CachedLocalizationTargetDataEntry.RelativeChunks.Reset();
 	}
 
-	return bAllTargetsSucceed;
+	return bAllTargetsSucceed && !bHasErrors;
 }
 
 void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
@@ -450,21 +603,28 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 	}
 
 	auto DoesTargetAllowStaleTranslations =
-		[](const FString& LocalizationTarget) -> bool
+		[](const FChunkedLocalizationTarget& Target) -> bool
 		{
-			// Note: We have to try and load this from the gather config data, as this information is not mirrored in the LocMeta file
+			const FString& LocalizationTarget = Target.TargetName;
+
+			// Note: We have to try and load this from the gather config data, as this information is not mirrored in the LocMeta file.
+			// The configs of a plugin target can be in the plugin, so its config directory comes first.
 			const FString PotentialConfigPaths[] = {
+				Target.ConfigDir.IsEmpty() ? FString() : FPaths::Combine(Target.ConfigDir, LocalizationTarget + TEXTVIEW("_Compile.ini")),
+				Target.ConfigDir.IsEmpty() ? FString() : FPaths::Combine(Target.ConfigDir, LocalizationTarget + TEXTVIEW(".ini")),
 				FPaths::Combine(FPaths::ProjectConfigDir(), TEXTVIEW("Localization"), LocalizationTarget + TEXTVIEW("_Compile.ini")),
 				FPaths::Combine(FPaths::ProjectConfigDir(), TEXTVIEW("Localization"), LocalizationTarget + TEXTVIEW(".ini")),
 			};
 
-			for (const FString& PotentialConfigPath : PotentialConfigPaths)
+			for (const FString& PotentialConfigPathIt : PotentialConfigPaths)
 			{
-				if (!FPaths::FileExists(PotentialConfigPath))
+				if (PotentialConfigPathIt.IsEmpty() || !FPaths::FileExists(PotentialConfigPathIt))
 				{
 					continue;
 				}
 
+				// The config cache keys its files on the normalized path. The config directory of a plugin target is a full path.
+				const FString PotentialConfigPath = FConfigCacheIni::NormalizeConfigIniPath(PotentialConfigPathIt);
 				const FConfigFile* LocalizationConfig = GConfig->Find(PotentialConfigPath); // Note: Find also loads if needed
 				if (!LocalizationConfig)
 				{
@@ -501,7 +661,7 @@ void FLocalizationChunkDataGenerator::ConditionalCacheLocalizationTargetData()
 
 		FCachedLocalizationTargetData& CachedLocalizationTargetDataEntry = CachedLocalizationTargetData.AddDefaulted_GetRef();
 		CachedLocalizationTargetDataEntry.LocalizationTarget = Target;
-		CachedLocalizationTargetDataEntry.GenerateLocResFlags = DoesTargetAllowStaleTranslations(LocalizationTarget) ? EGenerateLocResFlags::AllowStaleTranslations : EGenerateLocResFlags::None;
+		CachedLocalizationTargetDataEntry.GenerateLocResFlags = DoesTargetAllowStaleTranslations(Target) ? EGenerateLocResFlags::AllowStaleTranslations : EGenerateLocResFlags::None;
 
 		// Check if this target exist. The source root is supplied by the caller, so the target doesn't need to be located under the project (e.g., a plugin-owned target reads from its own 'Content/Localization').
 		const FString& SourceRootPath = Target.SourceRoot;
