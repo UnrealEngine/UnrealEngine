@@ -2310,7 +2310,9 @@ void FRewindData::AccumulateErrorIfNecessary(FGeometryParticleHandle& Obj, const
 	// Clear any accumulated error if an explicit teleport landed within the rewind history window.
 	if (FDirtyParticleInfo* Info = FindDirtyObj(Obj))
 	{
-		if (IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
+		// While LatestFrame is smaller than the history size the earliest frame is negative, so IsFrameWithinRewindHistory(INDEX_NONE)
+		// is true and every particle without a teleport would lose its error smoothing
+		if (Info->TeleportLocalFrame != INDEX_NONE && IsFrameWithinRewindHistory(Info->TeleportLocalFrame))
 		{
 #if !UE_BUILD_SHIPPING
 			UE_LOGF(LogChaos, Verbose, "[TeleportSeq] AccumulateErrorIfNecessary: skipping + flushing render-interp error, TeleportLocalFrame=%d CurFrame=%d FramesSaved=%d",
