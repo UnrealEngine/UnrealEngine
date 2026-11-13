@@ -5,7 +5,6 @@ using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Text;
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Leases;
 using Google.Protobuf;
@@ -136,8 +135,6 @@ namespace HordeServer.Tasks
 		/// </summary>
 		protected class PropertyList
 		{
-			internal StringBuilder _formatString = new StringBuilder();
-			internal List<Func<TMessage, object>> _accessors = new List<Func<TMessage, object>>();
 			internal List<(string, Func<TMessage, object>)> _jsonAccessors = new List<(string, Func<TMessage, object>)>();
 
 			/// <summary>
@@ -158,8 +155,6 @@ namespace HordeServer.Tasks
 			[System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "<Pending>")]
 			public PropertyList Add(string name, Func<TMessage, object> accessor)
 			{
-				_formatString.Append(CultureInfo.InvariantCulture, $", {name}={{{name}}}");
-				_accessors.Add(accessor);
 				_jsonAccessors.Add((name[0..1].ToLower(CultureInfo.InvariantCulture) + name[1..], accessor));
 				return this;
 			}
@@ -195,34 +190,17 @@ namespace HordeServer.Tasks
 		public virtual Task CancelLeaseAsync(IAgent agent, LeaseId leaseId, TMessage payload, CancellationToken cancellationToken) => Task.CompletedTask;
 
 		/// <inheritdoc cref="ITaskSource.OnLeaseStartedAsync(IAgent, LeaseId, Any, ILogger, CancellationToken)"/>
-		public virtual Task OnLeaseStartedAsync(IAgent agent, LeaseId leaseId, TMessage payload, ILogger logger, CancellationToken cancellationToken)
-		{
-			object[] arguments = new object[2 + OnLeaseStartedProperties._accessors.Count];
-			arguments[0] = leaseId;
-			arguments[1] = Type;
-			for (int idx = 0; idx < OnLeaseStartedProperties._accessors.Count; idx++)
-			{
-				arguments[idx + 2] = OnLeaseStartedProperties._accessors[idx](payload);
-			}
-#pragma warning disable CA2254 // Template should be a static expression
-			logger.LogInformation($"Lease {{LeaseId}} started (Type={{Type}}{OnLeaseStartedProperties._formatString})", arguments);
-#pragma warning restore CA2254 // Template should be a static expression
-			return Task.CompletedTask;
-		}
+		public virtual Task OnLeaseStartedAsync(IAgent agent, LeaseId leaseId, TMessage payload, ILogger logger, CancellationToken cancellationToken) => Task.CompletedTask;
 
 		/// <inheritdoc cref="ITaskSource.OnLeaseFinishedAsync(IAgent, LeaseId, Any, LeaseOutcome, ReadOnlyMemory{Byte}, ILogger, CancellationToken)"/>
-		public virtual Task OnLeaseFinishedAsync(IAgent agent, LeaseId leaseId, TMessage payload, LeaseOutcome outcome, ReadOnlyMemory<byte> output, ILogger logger, CancellationToken cancellationToken)
-		{
-			logger.LogInformation("Lease {LeaseId} complete, outcome {LeaseOutcome}", leaseId, outcome);
-			return Task.CompletedTask;
-		}
+		public virtual Task OnLeaseFinishedAsync(IAgent agent, LeaseId leaseId, TMessage payload, LeaseOutcome outcome, ReadOnlyMemory<byte> output, ILogger logger, CancellationToken cancellationToken) => Task.CompletedTask;
 
 		/// <inheritdoc/>
 		public virtual ValueTask GetLeaseDetailsAsync(Any payload, Dictionary<string, string> details, CancellationToken cancellationToken)
 		{
 			details["type"] = Type;
 
-			if (OnLeaseStartedProperties._accessors.Count > 0)
+			if (OnLeaseStartedProperties._jsonAccessors.Count > 0)
 			{
 				TMessage message = payload.Unpack<TMessage>();
 				foreach ((string name, Func<TMessage, object> getMethod) in OnLeaseStartedProperties._jsonAccessors)
