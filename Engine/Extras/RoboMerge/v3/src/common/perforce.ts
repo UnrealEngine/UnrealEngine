@@ -1828,7 +1828,8 @@ export class PerforceContext {
 			}
 			else if (out.startsWith('No files to submit.')) {
 				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
-				await this.deleteCl(roboWorkspace, changelist, edgeServerAddress)
+				await this.deleteCl(roboWorkspace, changelist, edgeServerAddress).catch(deleteErr =>
+					this.logger.warn(sanitizeError(`Could not delete CL ${changelist} after it had no files to submit: ${deleteErr}`)))
 				return 0
 			}
 			else if (out.startsWith('Submit validation failed')) {
@@ -1875,8 +1876,9 @@ export class PerforceContext {
 	// delete a CL
 	// output format is just error or not
 	async deleteCl(roboWorkspace: RoboWorkspace, changelist: number, edgeServerAddress?: string) {
+		let output = ''
 		try {
-			await this._execP4(roboWorkspace, ["change", "-d", changelist.toString()], {serverAddress: edgeServerAddress})
+			output = await this._execP4(roboWorkspace, ["change", "-d", changelist.toString()], {serverAddress: edgeServerAddress})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -1887,6 +1889,10 @@ export class PerforceContext {
 			if (!output.match(/Change (\d+) unknown\./)) {
 				throw reason
 			}
+		}
+		// p4 refuses a changelist with open files, shelved files or fixes with exit code 0
+		if (output.includes("can't be deleted")) {
+			throw [new Error(`P4 Error: ${output.trim()}`), output]
 		}
 	}
 

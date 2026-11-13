@@ -395,7 +395,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		this.edgeBotLogger.info(`${logMessage}. Reverting ${pending.newCl}.`)
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
-		await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
+		await this.cleanupIntegrationCl(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
 
 		let pauseDurationSeconds = FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS
 		// if we have a target, make sure pause duration is at least 2x duration of failed integration
@@ -743,15 +743,21 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.edgeBotLogger.info(msg)
 		if (pending.newCl > 0) {
 			const p4 = targetServerP4 || this.p4
-			if (reason) {
-				// the integrate opened nothing, so the CL is almost always empty
-				await p4.deleteClRevertingIfOpen(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+			try {
+				if (reason) {
+					// the integrate opened nothing, so the CL is almost always empty
+					await p4.deleteClRevertingIfOpen(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+				}
+				else {
+					// e.g. skip-if-unchanged, a filter skip or a redundant backout restore: files are open, and
+					// change -d refuses a CL with open files
+					await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
+					await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+				}
 			}
-			else {
-				// e.g. skip-if-unchanged, a filter skip or a redundant backout restore: files are open, and
-				// change -d refuses a CL with open files
-				await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
-				await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+			catch (err) {
+				// the skip stands; a leftover CL is reclaimed if it gets in a later merge's way
+				this.edgeBotLogger.printException(err, `Failed to clean up CL ${pending.newCl} after skipping CL ${pending.change.cl}`)
 			}
 		}
 		return new EdgeIntegrationDetails('nothing to do', msg)
@@ -1111,7 +1117,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 							undefined, targetServerP4)
 					}
 					// 'block' or 'approve' -> block (revert first so the CL can't strand)
-					await targetServerP4.revertAndDelete(info.targetWorkspace, changenum)
+					await this.cleanupIntegrationCl(info.targetWorkspace, changenum, undefined, targetServerP4)
 					pending.newCl = -1
 					const filterFailure: Failure = { kind: 'Blocked',
 						description: submitFilter.message || 'Change does not include all source files' }
@@ -1127,7 +1133,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				const assetBlock = !!blockType && target.mergeMode === 'normal' && !target.flags.has('disregardassetblock')
 					&& (blockType === 'all' || (info.userRequest && !info.forceStompChanges && !info.forceCreateAShelf))
 				if (assetBlock && opened.some(f => /\.(uasset|umap)$/i.test(f.depotFile))) {
-					await targetServerP4.revertAndDelete(info.targetWorkspace, changenum)
+					await this.cleanupIntegrationCl(info.targetWorkspace, changenum, undefined, targetServerP4)
 					pending.newCl = -1
 					const assetFailure: Failure = {kind: 'Disallowed files', description: 'Changelist contains assets which are not allowed on this route'}
 					if (!info.userRequest) {
@@ -1163,7 +1169,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			// Revert attempt
 			if (pending.newCl > 0) {
-				await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
+				await this.cleanupIntegrationCl(info.targetWorkspace, pending.newCl, undefined, targetServerP4)
 				pending.newCl = -1
 			}
 
@@ -1514,11 +1520,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				this.edgeBotLogger.printException(restorePass.error, `Backout restore: rewrite failed inside merge-conflict path for CL ${pending.newCl}; reverting`)
 				try {
 					await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
-					pending.newCl = -1
 				}
 				catch (revertErr) {
 					this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
 				}
+				// never shelved or cleaned up again: what is left of the CL is half-rewritten
+				pending.newCl = -1
 				failure = {
 					kind: 'Commit failure',
 					description: `Backout-stomp restore failed: ${restorePass.error.message}`,
@@ -1638,11 +1645,11 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					// doesn't shelve partial content on a userRequest reconsider.
 					try {
 						await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl, edgeServerAddress)
-						pending.newCl = -1
 					}
 					catch (revertErr) {
 						this.edgeBotLogger.printException(revertErr, `Backout restore: revertAndDelete failed after 'failed' outcome on CL ${pending.newCl}`)
 					}
+					pending.newCl = -1
 					failure = {
 						kind: 'Commit failure',
 						description: `Backout-stomp restore failed: ${restorePass.error.message}`,
@@ -1689,10 +1696,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// no failure set means the change needs approval
 		if (failure && failure.kind !== 'Approval required') {
-			// If pending.newCl is -1, the failure path already reverted the CL
+			// If pending.newCl is -1, the failure path already dealt with the CL
 			// (e.g. backout-stomp restore 'failed' outcome). Skip the post-
-			// integration handler so it doesn't try to shelve or delete a CL
-			// that no longer exists. The blockage/notification path still runs.
+			// integration handler so it doesn't shelve or clean up that CL
+			// again. The blockage/notification path still runs.
 			if (pending.newCl > 0) {
 				await this.handlePostIntegrationFailure(failure, pending)
 			}
@@ -1896,7 +1903,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// abort abort!
 			// delete the cl
 			this._log_action(`Deleting CL ${changenum}`)
-			await p4.deleteCl(destRoboWorkspace, changenum, edgeServerAddress)
+			await p4.deleteCl(destRoboWorkspace, changenum, edgeServerAddress).catch(err =>
+				this.edgeBotLogger.printException(err, `Failed to delete CL ${changenum} after a failed shelve`))
 
 			pending.newCl = -1
 

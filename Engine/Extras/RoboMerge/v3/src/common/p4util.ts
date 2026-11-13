@@ -115,7 +115,7 @@ async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: Perforc
 				await p4.delete_shelved(workspace, change.change)
 			}
 			catch (err) {
-				// ignore delete errors on startup (as long as delete works, we're good)
+				// the delete below then fails and says so
 				logger.error(`Delete shelved failed. Will try revert anyway: ${err}`)
 			}
 		}
@@ -124,7 +124,7 @@ async function cleanPendingChangesAndReset(logger: ContextualLogger, p4: Perforc
 			await p4.revert(workspace, change.change, [], edgeServerAddress)
 		}
 		catch (err) {
-			// ignore revert errors on startup (As long as delete works, we're good)
+			// the delete below then fails if files are still open, and says so
 			logger.error(`Revert failed. Will try delete anyway: ${err}`)
 		}
 

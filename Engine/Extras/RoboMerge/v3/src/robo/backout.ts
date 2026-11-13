@@ -625,9 +625,8 @@ export async function performBackout(
 	}
 
 	const cleanup = async () => {
-		// Revert and delete are attempted independently so a revert failure
-		// still lets us delete the empty CL. Both wrappers tolerate an
-		// already-gone CL ('Change N unknown'), so this is safe to re-run.
+		// Revert and delete are attempted independently so each failure is logged.
+		// Both wrappers tolerate an already-gone CL ('Change N unknown'), so this is safe to re-run.
 		try {
 			await p4.revert(workspace, newCl, [])
 		}

@@ -140,6 +140,36 @@ export async function runTests(parentLogger: ContextualLogger) {
 	expect('a changelist already gone is not an error', deleted.commands.length === 1 && !deleted.err, deleted)
 	deleted = await deleteWith([async () => { throw [new Error('P4 Error: connect failed'), 'connect failed\n'] }])
 	expect('any other failure is passed on', !!deleted.err, deleted)
+	const shelvedRefusal = "Change 5 has shelved files associated with it and can't be deleted.\n"
+	deleted = await deleteWith([
+		async () => "Change 5 has 1 open file(s) associated with it and can't be deleted.\n",
+		async () => '//ws/a - was edit, reverted\n',
+		async () => shelvedRefusal
+	])
+	expect('a changelist p4 still refuses to delete after the revert is an error', isExecP4Error(deleted.err) && deleted.err[1] === shelvedRefusal, deleted)
+
+	// p4 change -d exits 0 when it refuses, so deleteCl reads what it said
+	const plainDelete = async (outcome: () => Promise<string>, call = 'deleteCl') => {
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4._execP4 = (_ws: any, args: string[]) => args[0] === 'revert' ? Promise.resolve('') : outcome()
+		try {
+			await p4[call]('ws', 5)
+			return {}
+		}
+		catch (err) {
+			return {err}
+		}
+	}
+	let plain = await plainDelete(async () => 'Change 5 deleted.\n')
+	expect('deleteCl succeeds when p4 deletes the changelist', !plain.err, plain)
+	plain = await plainDelete(async () => { throw [new Error('P4 Error'), 'Change 5 unknown.\n'] })
+	expect('deleteCl treats a changelist already gone as deleted', !plain.err, plain)
+	plain = await plainDelete(async () => "Change 5 has 1 open file(s) associated with it and can't be deleted.\n")
+	expect('deleteCl fails when p4 refuses because files are open', isExecP4Error(plain.err), plain)
+	plain = await plainDelete(async () => shelvedRefusal)
+	expect('deleteCl fails when p4 refuses because files are shelved', isExecP4Error(plain.err), plain)
+	plain = await plainDelete(async () => shelvedRefusal, 'revertAndDelete')
+	expect('revertAndDelete passes on a refused delete', isExecP4Error(plain.err), plain)
 
 	// revertDefault: only the workspace's default changelist, and nothing open there is not an error
 	{

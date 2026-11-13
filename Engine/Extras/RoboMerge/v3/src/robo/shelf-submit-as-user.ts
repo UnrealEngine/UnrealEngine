@@ -151,11 +151,21 @@ function descriptionErrors(branch: Branch, description: string, logger: Contextu
 }
 
 // A request whose cleanup failed may have left a changelist with files open in the workspace,
-// which would make every later unshelve fail
-async function revertLeftovers(p4: PerforceContext, workspace: Workspace) {
-	for (const change of await p4.get_pending_changes(workspace.name) as { change: number }[]) {
+// which would make every later unshelve fail. Only a failed revert stops the request: a leftover
+// changelist with nothing open is in nobody's way.
+async function revertLeftovers(p4: PerforceContext, workspace: Workspace, logger: ContextualLogger) {
+	for (const change of await p4.get_pending_changes(workspace.name) as { change: number, shelved?: number }[]) {
 		await p4.revert(workspace, change.change, [])
-		await p4.deleteCl(workspace, change.change)
+		try {
+			// p4 won't delete a changelist that still has shelved files
+			if (change.shelved !== undefined) {
+				await p4.delete_shelved(workspace, change.change)
+			}
+			await p4.deleteCl(workspace, change.change)
+		}
+		catch (err) {
+			logger.warn(sanitizeError(`submit_shelf_as: could not delete leftover CL ${change.change} in ${workspace.name}: ${err}`))
+		}
 	}
 }
 
@@ -165,7 +175,7 @@ async function unshelveAndSubmit(p4: PerforceContext, botname: string, branch: B
 	let newCl: number
 	try {
 		workspace = await acquireCommitWorkspace(p4, stream, botname, logger, 'SHELF')
-		await revertLeftovers(p4, workspace)
+		await revertLeftovers(p4, workspace, logger)
 		// the shelf's own type: a restricted shelf's description stays restricted once submitted
 		// (and on servers that force restricted changes every shelf is restricted)
 		newCl = await p4.new_cl(workspace, description, undefined, undefined, shelf.changeType === 'restricted' ? 'restricted' : 'public')
@@ -175,7 +185,7 @@ async function unshelveAndSubmit(p4: PerforceContext, botname: string, branch: B
 		return { success: false, message: `Could not prepare a changelist for shelf ${shelfCl} (see the RoboMerge log)` }
 	}
 
-	// revert and delete separately, so a failed revert still lets the empty CL go
+	// revert and delete separately, so each failure is logged
 	const cleanup = async () => {
 		try {
 			await p4.revert(workspace, newCl, [])
