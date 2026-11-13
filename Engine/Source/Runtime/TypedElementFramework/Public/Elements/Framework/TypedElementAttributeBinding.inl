@@ -136,9 +136,10 @@ namespace UE::Editor::DataStorage
 	auto FAttributeBinder::BindData(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue)
 	{
 		// Deduce the attribute type from the return value of the converter function
-		using AttributeType = decltype(InConverter(std::declval<DataType>()));
+		using AttributeType = decltype(InConverter(std::declval<const DataType&>()));
 		
-		return BindData<AttributeType, DataType>(InVariable, TFunction<AttributeType(const DataType&)>(MoveTemp(InConverter)), InDefaultValue);
+		return BindData<AttributeType, DataType>(InVariable,
+			TFunction<AttributeType(const DataType&)>(Forward<FunctionType>(InConverter)), InDefaultValue);
 	}
 	
 	template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
@@ -146,9 +147,150 @@ namespace UE::Editor::DataStorage
 	auto FAttributeBinder::BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue)
 	{
 		// Deduce the attribute type from the return value of the converter function
-		using AttributeType = decltype(InConverter(std::declval<DataType>()));
+		using AttributeType = decltype(InConverter(std::declval<const DataType&>()));
 		
-		return BindData<AttributeType, DataType>(InIdentifier, InVariable, TFunction<AttributeType(const DataType&)>(MoveTemp(InConverter)), InDefaultValue);
+		return BindData<AttributeType, DataType>(InIdentifier, InVariable,
+			TFunction<AttributeType(const DataType&)>(Forward<FunctionType>(InConverter)), InDefaultValue);
+	}
+
+	template <typename AttributeType, typename DataType, TDataColumnType ColumnType>
+		requires (TModels_V<CEqualityComparable, DataType>)
+	TAttribute<AttributeType> FAttributeBinder::BindDataCached(DataType ColumnType::* InVariable,
+		TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue)
+	{
+		return BindDataCached<AttributeType, DataType>(InVariable, MoveTemp(InConverter), TEqualTo<>(), InDefaultValue);
+	}
+
+	template <typename AttributeType, typename DataType, TDataColumnType ColumnType, typename ComparerType>
+		requires DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+	TAttribute<AttributeType> FAttributeBinder::BindDataCached(DataType ColumnType::* InVariable,
+		TFunction<AttributeType(const DataType&)> InConverter, ComparerType InComparer, const DataType& InDefaultValue)
+	{
+		using namespace DataStorage::Private;
+
+		TAttribute<AttributeType> Result;
+		if (DataStorage)
+		{
+			AttributeType ConvertedDefault = InConverter(InDefaultValue);
+
+			// Mutable so the last input and output carry over between reads, and so a comparer can keep state of its own.
+			Result = TAttribute<AttributeType>::CreateLambda(
+				[
+					Converter = MoveTemp(InConverter),
+					Comparer = MoveTemp(InComparer),
+					Variable = InVariable,
+					Storage = DataStorage,
+					Row = TargetRow,
+					ConvertedDefault = MoveTemp(ConvertedDefault),
+					LastInput = TOptional<DataType>(),
+					LastOutput = AttributeType()
+				]() mutable -> AttributeType
+				{
+					if (const ColumnType* Column = GetColumn<ColumnType>(Storage, Row))
+					{
+						const DataType& Input = Column->*Variable;
+						if (!LastInput.IsSet() || !Comparer(*LastInput, Input))
+						{
+							LastInput = Input;
+							LastOutput = Converter(Input);
+						}
+						return LastOutput;
+					}
+					return ConvertedDefault;
+				});
+		}
+		return Result;
+	}
+
+	template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType>
+		requires (TModels_V<CEqualityComparable, DataType>)
+	TAttribute<AttributeType> FAttributeBinder::BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable,
+		TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue)
+	{
+		return BindDataCached<AttributeType, DataType>(InIdentifier, InVariable, MoveTemp(InConverter), TEqualTo<>(), InDefaultValue);
+	}
+
+	template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType, typename ComparerType>
+		requires DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+	TAttribute<AttributeType> FAttributeBinder::BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable,
+		TFunction<AttributeType(const DataType&)> InConverter, ComparerType InComparer, const DataType& InDefaultValue)
+	{
+		using namespace DataStorage::Private;
+
+		TAttribute<AttributeType> Result;
+		if (DataStorage)
+		{
+			AttributeType ConvertedDefault = InConverter(InDefaultValue);
+
+			// Mutable so the last input and output carry over between reads, and so a comparer can keep state of its own.
+			Result = TAttribute<AttributeType>::CreateLambda(
+				[
+					Converter = MoveTemp(InConverter),
+					Comparer = MoveTemp(InComparer),
+					Variable = InVariable,
+					Storage = DataStorage,
+					Row = TargetRow,
+					ConvertedDefault = MoveTemp(ConvertedDefault),
+					Identifier = InIdentifier,
+					LastInput = TOptional<DataType>(),
+					LastOutput = AttributeType()
+				]() mutable -> AttributeType
+				{
+					if (const ColumnType* Column = GetColumn<ColumnType>(Storage, Row, Identifier))
+					{
+						const DataType& Input = Column->*Variable;
+						if (!LastInput.IsSet() || !Comparer(*LastInput, Input))
+						{
+							LastInput = Input;
+							LastOutput = Converter(Input);
+						}
+						return LastOutput;
+					}
+					return ConvertedDefault;
+				});
+		}
+		return Result;
+	}
+
+	template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
+		requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType> && (TModels_V<CEqualityComparable, DataType>)
+	auto FAttributeBinder::BindDataCached(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue)
+	{
+		return BindDataCached(InVariable, Forward<FunctionType>(InConverter), TEqualTo<>(), InDefaultValue);
+	}
+
+	template <typename DataType, TDataColumnType ColumnType, typename FunctionType, typename ComparerType>
+		requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
+			&& DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+	auto FAttributeBinder::BindDataCached(DataType ColumnType::* InVariable, FunctionType&& InConverter, ComparerType InComparer,
+		const DataType& InDefaultValue)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const DataType&>()));
+
+		return BindDataCached<AttributeType, DataType>(InVariable,
+			TFunction<AttributeType(const DataType&)>(Forward<FunctionType>(InConverter)), MoveTemp(InComparer), InDefaultValue);
+	}
+
+	template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
+		requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType> && (TModels_V<CEqualityComparable, DataType>)
+	auto FAttributeBinder::BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter,
+		const DataType& InDefaultValue)
+	{
+		return BindDataCached(InIdentifier, InVariable, Forward<FunctionType>(InConverter), TEqualTo<>(), InDefaultValue);
+	}
+
+	template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType, typename ComparerType>
+		requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
+			&& DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+	auto FAttributeBinder::BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter,
+		ComparerType InComparer, const DataType& InDefaultValue)
+	{
+		// Deduce the attribute type from the return value of the converter function
+		using AttributeType = decltype(InConverter(std::declval<const DataType&>()));
+
+		return BindDataCached<AttributeType, DataType>(InIdentifier, InVariable,
+			TFunction<AttributeType(const DataType&)>(Forward<FunctionType>(InConverter)), MoveTemp(InComparer), InDefaultValue);
 	}
 	
 	template <typename AttributeType, TDataColumnType ColumnType>
@@ -181,7 +323,7 @@ namespace UE::Editor::DataStorage
 		// Deduce the attribute type from the return value of the converter function
 		using AttributeType = decltype(InConverter(std::declval<const ColumnType&>()));
 		
-		return BindColumn<AttributeType, ColumnType>(TFunction<AttributeType(const ColumnType&)>(InConverter));
+		return BindColumn<AttributeType, ColumnType>(TFunction<AttributeType(const ColumnType&)>(Forward<FunctionType>(InConverter)));
 	}
 	
 	template <typename AttributeType, TColumnType... ColumnTypes>
@@ -209,7 +351,7 @@ namespace UE::Editor::DataStorage
 		// Deduce the attribute type from the return value of the converter function
 		using AttributeType = decltype(InConverter(std::declval<const bool>()));
     	
-		return BindColumnsPresence<AttributeType, ColumnTypes...>(TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+		return BindColumnsPresence<AttributeType, ColumnTypes...>(TFunction<AttributeType(const bool)>(Forward<FunctionType>(InConverter)));
 	}
 
 	template <typename AttributeType>
@@ -242,7 +384,7 @@ namespace UE::Editor::DataStorage
 		// Deduce the attribute type from the return value of the converter function
 		using AttributeType = decltype(InConverter(std::declval<const bool>()));
     	
-		return BindColumnsPresence<AttributeType>(InConditions, TFunction<AttributeType(const bool)>(MoveTemp(InConverter)));
+		return BindColumnsPresence<AttributeType>(InConditions, TFunction<AttributeType(const bool)>(Forward<FunctionType>(InConverter)));
 	}
 	
 	template <typename AttributeType>
@@ -278,7 +420,7 @@ namespace UE::Editor::DataStorage
 		using AttributeType = decltype(InConverter(std::declval<const TWeakObjectPtr<const UScriptStruct>&>(), std::declval<const void*>()));
 		
 		return BindColumnData<AttributeType>(InColumnType,
-			TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>(InConverter));
+			TFunction<AttributeType(const TWeakObjectPtr<const UScriptStruct>&, const void*)>(Forward<FunctionType>(InConverter)));
 	}
 
 	template <typename InRetValType, typename... ParamTypes, TDataColumnType ColumnType>

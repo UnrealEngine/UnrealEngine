@@ -76,7 +76,10 @@ namespace UE::Editor::DataStorage::Tests
 						TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
 						FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
 
-						TestNotNull("Expecting Valid Column", TestColumnInt);
+						if (!TestNotNull("Expecting Valid Column", TestColumnInt))
+						{
+							return;
+						}
 
 						// Create an int attribute and bind it
 						FAttributeBinder Binder(TestRowHandle);
@@ -103,7 +106,10 @@ namespace UE::Editor::DataStorage::Tests
 						TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
 						FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
 
-						TestNotNull("Expecting valid column", TestColumnInt);
+						if (!TestNotNull("Expecting valid column", TestColumnInt))
+						{
+							return;
+						}
 
 						// Create a float attribute and bind it by providing a conversion function
 						FAttributeBinder Binder(TestRowHandle);
@@ -122,6 +128,44 @@ namespace UE::Editor::DataStorage::Tests
 						TestEqual("Expecting attribute value to match column value after modification", static_cast<int>(TestAttribute.Get()), TestColumnInt->TestInt);
 					});
 				});
+
+				Describe("Cached conversion of integer column data", [this]()
+				{
+					It("Conversion should only run again when the column value changes", [this]()
+					{
+						constexpr int InitialValue = 10;
+						constexpr int UpdatedValue = 20;
+
+						TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{ .TestInt = InitialValue });
+						FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
+						if (!TestNotNull("Expecting valid column", TestColumnInt))
+						{
+							return;
+						}
+
+						// Shared rather than captured by reference, since the binder keeps its own copy of the converter.
+						TSharedRef<int32> ConversionCount = MakeShared<int32>(0);
+						FAttributeBinder Binder(TestRowHandle);
+						const TAttribute<float> TestAttribute(Binder.BindDataCached(&FTestColumnInt::TestInt,
+							[ConversionCount](const int& Data)
+							{
+								++(*ConversionCount);
+								return static_cast<float>(Data);
+							}));
+						// The default value is converted once up front, when the attribute is bound.
+						const int32 CountAfterBinding = *ConversionCount;
+
+						TestEqual("Expecting attribute value to match column value", static_cast<int>(TestAttribute.Get()), InitialValue);
+						TestEqual("Expecting the same value on a second read", static_cast<int>(TestAttribute.Get()), InitialValue);
+						TestEqual("Expecting one conversion for two reads of the same value", *ConversionCount, CountAfterBinding + 1);
+
+						TestColumnInt->TestInt = UpdatedValue;
+
+						TestEqual("Expecting the updated value", static_cast<int>(TestAttribute.Get()), UpdatedValue);
+						TestEqual("Expecting the updated value on a second read", static_cast<int>(TestAttribute.Get()), UpdatedValue);
+						TestEqual("Expecting one more conversion after the value changed", *ConversionCount, CountAfterBinding + 2);
+					});
+				});
 			});
 
 			Describe("String Attribute", [this]()
@@ -137,7 +181,10 @@ namespace UE::Editor::DataStorage::Tests
 						TedsInterface->AddColumn(TestRowHandle, FTestColumnString{.TestString = InitialValue});
 						FTestColumnString* TestColumnString = TedsInterface->GetColumn<FTestColumnString>(TestRowHandle);
 
-						TestNotNull("Expecting valid column", TestColumnString);
+						if (!TestNotNull("Expecting valid column", TestColumnString))
+						{
+							return;
+						}
 
 						// Create an int attribute and bind it
 						FAttributeBinder Binder(TestRowHandle);
@@ -164,7 +211,10 @@ namespace UE::Editor::DataStorage::Tests
 						TedsInterface->AddColumn(TestRowHandle, FTestColumnString{.TestString = InitialValue});
 						FTestColumnString* TestColumnString = TedsInterface->GetColumn<FTestColumnString>(TestRowHandle);
 
-						TestNotNull("Expecting valid column", TestColumnString);
+						if (!TestNotNull("Expecting valid column", TestColumnString))
+						{
+							return;
+						}
 
 						// Create an int attribute and bind it
 						FAttributeBinder Binder(TestRowHandle);
@@ -181,6 +231,50 @@ namespace UE::Editor::DataStorage::Tests
 
 						TestEqual("Expecting attribute value to update after modification", TestAttribute.Get().ToString(), UpdatedValue);
 						TestEqual("Expecting attribute value to match column value after modification", TestAttribute.Get().ToString(), TestColumnString->TestString);
+					});
+				});
+
+				Describe("Cached conversion of string column data with a comparer", [this]()
+				{
+					It("Conversion should run again when the comparer reports a change operator== doesn't", [this]()
+					{
+						const FString InitialValue(TEXT("Test String"));
+						const FString UpdatedValue(TEXT("test string"));
+
+						TedsInterface->AddColumn(TestRowHandle, FTestColumnString{ .TestString = InitialValue });
+						FTestColumnString* TestColumnString = TedsInterface->GetColumn<FTestColumnString>(TestRowHandle);
+						if (!TestNotNull("Expecting valid column", TestColumnString))
+						{
+							return;
+						}
+
+						TSharedRef<int32> ConversionCount = MakeShared<int32>(0);
+						FAttributeBinder Binder(TestRowHandle);
+						const TAttribute<FText> TestAttribute(Binder.BindDataCached(&FTestColumnString::TestString,
+							[ConversionCount](const FString& Data)
+							{
+								++(*ConversionCount);
+								return FText::FromString(Data);
+							},
+							[](const FString& Previous, const FString& Current)
+							{
+								return Previous.Equals(Current, ESearchCase::CaseSensitive);
+							}));
+						// The default value is converted once up front, when the attribute is bound.
+						const int32 CountAfterBinding = *ConversionCount;
+
+						TestTrue("Expecting attribute value to match column value",
+							TestAttribute.Get().ToString().Equals(InitialValue, ESearchCase::CaseSensitive));
+						TestEqual("Expecting one conversion for the first read", *ConversionCount, CountAfterBinding + 1);
+
+						// Equal to the initial value under operator==, which ignores case.
+						TestColumnString->TestString = UpdatedValue;
+
+						TestTrue("Expecting the value with the updated case",
+							TestAttribute.Get().ToString().Equals(UpdatedValue, ESearchCase::CaseSensitive));
+						TestTrue("Expecting the value with the updated case on a second read",
+							TestAttribute.Get().ToString().Equals(UpdatedValue, ESearchCase::CaseSensitive));
+						TestEqual("Expecting one more conversion after the case changed", *ConversionCount, CountAfterBinding + 2);
 					});
 				});
 			});
@@ -226,7 +320,10 @@ namespace UE::Editor::DataStorage::Tests
 					TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
 					FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
 
-					TestNotNull("Expecting valid column", TestColumnInt);
+					if (!TestNotNull("Expecting valid column", TestColumnInt))
+					{
+						return;
+					}
 
 					// Create an int attribute and bind it to the whole column
 					const TAttribute TestIntAttribute(Binder.BindColumn<FTestColumnInt>([](const FTestColumnInt& Column)
@@ -254,7 +351,10 @@ namespace UE::Editor::DataStorage::Tests
 					TedsInterface->AddColumn(TestRowHandle, FTestColumnInt{.TestInt =  InitialValue});
 					FTestColumnInt* TestColumnInt = TedsInterface->GetColumn<FTestColumnInt>(TestRowHandle);
 
-					TestNotNull("Expecting valid column", TestColumnInt);
+					if (!TestNotNull("Expecting valid column", TestColumnInt))
+					{
+						return;
+					}
 
 					// Create an int attribute and bind it to a whole column 
 					const TAttribute TestIntAttribute(Binder.BindColumnData(FTestColumnInt::StaticStruct(),

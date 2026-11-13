@@ -7,6 +7,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
+#include "Misc/Optional.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -28,6 +29,11 @@ namespace UE::Editor::DataStorage
 		// the given column is present on the row
         template <typename FunctionType>
         concept AttributeBinderColumnPresenceInvocable = std::is_invocable_v<std::decay_t<FunctionType>, const bool>;
+
+		// Concept for a comparison function used by the attribute binder to decide whether a cached conversion can be reused
+		template <typename FunctionType, typename ArgumentType>
+		concept AttributeBinderComparer =
+			std::is_invocable_r_v<bool, std::decay_t<FunctionType>&, const ArgumentType&, const ArgumentType&>;
 
 		template <TColumnType ColumnType>
 		ColumnType* GetColumn(ICoreProvider* DataStorage, RowHandle Row)
@@ -71,7 +77,7 @@ namespace UE::Editor::DataStorage
 			TFunction<PropertyType(const void*)> Converter;
 
 			// Cache to avoid a copy when returning if not necessary
-			mutable PropertyType Cache;
+			mutable PropertyType Cache{};
 
 			PropertyType* Get(void* Object) const;
 			const PropertyType* Get(const void* Object) const;

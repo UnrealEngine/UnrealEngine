@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "Concepts/EqualityComparable.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
+#include "Templates/EqualTo.h"
+#include "Templates/Models.h"
 #include "TypedElementAttributeBindingText.h"
 
 namespace UE::Editor::DataStorage
@@ -125,6 +128,127 @@ namespace UE::Editor::DataStorage
 		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
 			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
 		auto BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * Same as the BindData overloads with a conversion function, except that the conversion only runs again when the data member's
+		 * value differs from the one it last converted. Use it when the conversion is costly compared to a comparison, such as formatting
+		 * a number into text, and the value rarely changes.
+		 * The conversion function has to depend on nothing but its argument, as a change elsewhere won't be picked up until the data
+		 * member's value changes.
+		 * The last converted value and its result are kept as copies, so both types have to own their data. A non-owning type such as a
+		 * view compares through storage that may be gone by the next read. Pointers are compared by address, so a change to the data
+		 * they point at is not picked up either.
+		 * Values are compared with operator==, so the data type has to be equality comparable. Use the overloads that take a comparer
+		 * when operator== doesn't match what the conversion can tell apart. See the comparer overload below for when that is the case.
+		 *
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 * UE::Editor::DataStorage::FAttributeBinder Binder(RowHandle);
+		 * TAttribute<FText> CountAttribute(Binder.BindDataCached(&FCountColumn::Count,
+		 *                                  [](const int32& Count)
+		 *                                    {
+		 *                                       return FText::AsNumber(Count);
+		 *                                    }
+		 *                                  ));
+		 */
+		template <typename AttributeType, typename DataType, TDataColumnType ColumnType>
+			requires (TModels_V<CEqualityComparable, DataType>)
+		TAttribute<AttributeType> BindDataCached(DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter,
+			const DataType& InDefaultValue = DataType());
+
+		/**
+		 * BindDataCached with a comparer that decides whether the previous conversion can be reused. It's called with the value that was
+		 * last converted and the current value, and has to return true only if converting the current value would give the same result.
+		 * The comparer can capture state and can be mutable, so it can also base its decision on data other than its two arguments.
+		 *
+		 * Provide a comparer when:
+		 * - operator== considers values equal that the conversion tells apart. FString and FName compare without case, so a change in
+		 *   case alone won't be converted again. Floats compare +0.0 and -0.0 as equal while they can be formatted differently.
+		 * - operator== considers values different that convert to the same result. A float that is NaN never equals itself, so it's
+		 *   converted again on every read.
+		 * - The data type has no operator==.
+		 *
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @param InComparer Returns true if the previously converted value and the current value convert to the same result
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @return A TAttribute bound to the row, column pair specified
+		 *
+		 * Example:
+		 * UE::Editor::DataStorage::FAttributeBinder Binder(RowHandle);
+		 * TAttribute<FText> NameAttribute(Binder.BindDataCached(&FNameColumn::Name,
+		 *                                 [](const FString& Name)
+		 *                                   {
+		 *                                      return FText::FromString(Name);
+		 *                                   },
+		 *                                 [](const FString& Previous, const FString& Current)
+		 *                                   {
+		 *                                      return Previous.Equals(Current, ESearchCase::CaseSensitive);
+		 *                                   }
+		 *                                 ));
+		 */
+		template <typename AttributeType, typename DataType, TDataColumnType ColumnType, typename ComparerType>
+			requires DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+		TAttribute<AttributeType> BindDataCached(DataType ColumnType::* InVariable, TFunction<AttributeType(const DataType&)> InConverter,
+			ComparerType InComparer, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * BindDataCached for a dynamic column.
+		 *
+		 * @param InIdentifier The identifier for this dynamic column
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType>
+			requires (TModels_V<CEqualityComparable, DataType>)
+		TAttribute<AttributeType> BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable,
+			TFunction<AttributeType(const DataType&)> InConverter, const DataType& InDefaultValue = DataType());
+
+		/**
+		 * BindDataCached with a comparer for a dynamic column. See the comparer overload for a regular column for when to provide one.
+		 *
+		 * @param InIdentifier The identifier for this dynamic column
+		 * @param InVariable The data member inside a column to be bound
+		 * @param InConverter Conversion function to convert from DataType -> AttributeType
+		 * @param InComparer Returns true if the previously converted value and the current value convert to the same result
+		 * @param InDefaultValue The default value to be used when the column isn't present on a row
+		 * @return A TAttribute bound to the row, column pair specified
+		 */
+		template <typename AttributeType, typename DataType, TDynamicColumnTemplate ColumnType, typename ComparerType>
+			requires DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+		TAttribute<AttributeType> BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable,
+			TFunction<AttributeType(const DataType&)> InConverter, ComparerType InComparer, const DataType& InDefaultValue = DataType());
+
+		/** Overload for BindDataCached to accept lambdas instead of TFunctions. */
+		template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType> && (TModels_V<CEqualityComparable, DataType>)
+		auto BindDataCached(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
+
+		/** Overload for BindDataCached with a comparer to accept lambdas instead of TFunctions. */
+		template <typename DataType, TDataColumnType ColumnType, typename FunctionType, typename ComparerType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
+				&& DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+		auto BindDataCached(DataType ColumnType::* InVariable, FunctionType&& InConverter, ComparerType InComparer,
+			const DataType& InDefaultValue = DataType());
+
+		/** Overload for BindDataCached on a dynamic column to accept lambdas instead of TFunctions. */
+		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType> && (TModels_V<CEqualityComparable, DataType>)
+		auto BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter,
+			const DataType& InDefaultValue = DataType());
+
+		/** Overload for BindDataCached with a comparer on a dynamic column to accept lambdas instead of TFunctions. */
+		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType, typename ComparerType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
+				&& DataStorage::Private::AttributeBinderComparer<ComparerType, DataType>
+		auto BindDataCached(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter,
+			ComparerType InComparer, const DataType& InDefaultValue = DataType());
 
 		/**
 		 * Bind a whole TEDS column to a slate attribute (instead of a single member variable). This allows you to derive an attribute from multiple
