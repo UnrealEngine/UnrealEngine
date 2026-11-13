@@ -198,6 +198,9 @@ async function swKilled() {
   // The later pak chunks' containers (sw.js isLate) load whole once the game is ready; sw.js releases them itself 20 s after
   // the boot containers are in when the page has not
   let latePosted = false;
+  // The tier the game runs, named in the late release so the worker needs no memory of it (a worker restarted since the pick has
+  // none): the RHI's ('ue-webgpu-tier', below) once it has decided, else the page's pick
+  let tierByRhi = null, tierByPick = null;
   const postLate = () => {
     if (latePosted || !navigator.serviceWorker || !cached) return;   // an uncached load reads the late chunks directly
     // a page the worker does not control yet posts once it does
@@ -208,7 +211,8 @@ async function swKilled() {
     }
     latePosted = true;
     console.log('LOADTIME late_posted ' + Math.round(performance.now()));
-    navigator.serviceWorker.controller.postMessage({ type: 'prefetch-late' });
+    const tier = tierByRhi || tierByPick;
+    navigator.serviceWorker.controller.postMessage(tier ? { type: 'prefetch-late', tier: tier === 'forward' ? 'mobile' : tier } : { type: 'prefetch-late' });
   };
   // The engine's ready event (wasm-play.js lists the names); a Shipping log prints no ready line
   for (const name of ['ue-ready', 'ue-site-ready', 'ue-interactive']) {
@@ -367,7 +371,7 @@ async function swKilled() {
   // posts the tier the RHI runs when it differs from the tier the page posted (its fallbacks): the RHI's 'ue-webgpu-tier' event
   // (WebGPUDevice.cpp, once, after its tier decision)
   let repostTier = () => {};
-  window.addEventListener('ue-webgpu-tier', (event) => { const t = event.detail && event.detail.tier; if (t) repostTier(t); });
+  window.addEventListener('ue-webgpu-tier', (event) => { const t = event.detail && event.detail.tier; if (t) { tierByRhi = t; repostTier(t); } });
   // the engine's command line before the pick's and a bench's arguments, once it is built (below, where window.Module is made)
   let resolveEngineArgs = null;
   const engineArgs = new Promise((resolve) => { resolveEngineArgs = resolve; });
@@ -436,6 +440,7 @@ async function swKilled() {
             const tier = running === 'forward' ? 'mobile' : running;
             if (tier !== 'mobile') console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
             controller.postMessage({ type: 'prefetch-tier', tier });
+            tierByPick = running;
             countTier(running);
             let posted = running;
             repostTier = (rhiTier) => {
