@@ -192,8 +192,9 @@ void FAnimNode_PoseDriver::GetRBFTargets(TArray<FRBFTarget>& OutTargets, const F
 					const FBoneReference& BoneReference = SourceBones[SourceIdx];
 					if (BoneReference.HasValidSetup())
 					{
+						// The compact pose index is invalid when the current LOD strips the bone, even with a valid setup
 						const FCompactPoseBoneIndex CompactPoseIndex = BoneReference.CachedCompactPoseIndex;
-						if (CompactPoseIndex < BoneContainer->GetCompactPoseNumBones())
+						if (CompactPoseIndex.IsValid() && CompactPoseIndex < BoneContainer->GetCompactPoseNumBones())
 						{
 							RefBoneTransform = BoneContainer->GetRefPoseTransform(CompactPoseIndex);
 						}
@@ -403,8 +404,12 @@ void FAnimNode_PoseDriver::Evaluate_AnyThread(FPoseContext& Output)
 						// Don't want to modify SourceBones, set additive offset to zero (not identity transform, as need zero scale)
 						for (const FBoneReference& SourceBoneRef : SourceBones)
 						{
+							// Skip source bones that the current LOD strips
 							const FCompactPoseBoneIndex SourceCompactIndex = SourceBoneRef.GetCompactPoseIndex(BoneContainer);
-							CurrentPose.Pose[SourceCompactIndex] = AdditiveIdentity;
+							if (SourceCompactIndex.IsValid())
+							{
+								CurrentPose.Pose[SourceCompactIndex] = AdditiveIdentity;
+							}
 						}
 
 						// If filtering for specific bones, filter out bones using BonesToFilter array
