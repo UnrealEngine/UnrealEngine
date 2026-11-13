@@ -130,16 +130,17 @@ void FStaticMeshStreamIn::FIntermediateRayTracingGeometry::TransferRayTracingGeo
 #if DO_CHECK
 static void CheckRayTracingGeometryInitializer(
 	const FStaticMeshLODResources& LODResource,
-	ERayTracingGeometryInitializerType ExpectedInitializerType,
-	const FRayTracingGeometryInitializer& Initializer)
+	FRayTracingGeometry::EStreamingState ExpectedStreamingState,
+	const FRayTracingGeometry& RayTracingGeometry)
 {
+	const FRayTracingGeometryInitializer& Initializer = RayTracingGeometry.GetInitializer();
+
 	FRayTracingGeometryInitializer TmpInitializer;
 	LODResource.SetupRayTracingGeometryInitializer(TmpInitializer, Initializer.DebugName, Initializer.OwnerName);
 	// simply copied names since they're not always available during streaming
 
-	TmpInitializer.Type = ExpectedInitializerType;
-
 	check(TmpInitializer == Initializer);
+	check(RayTracingGeometry.GetStreamingState() == ExpectedStreamingState);
 }
 #endif
 
@@ -178,7 +179,7 @@ void FStaticMeshStreamIn::CreateBuffers(const FContext& Context)
 			if (IsRayTracingEnabled() && LODResource.RayTracingGeometry != nullptr && LODResource.GetNumVertices() > 0)
 			{
 #if DO_CHECK
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::StreamingDestination, LODResource.RayTracingGeometry->GetInitializer());
+				CheckRayTracingGeometryInitializer(LODResource, FRayTracingGeometry::EStreamingState::StreamedOut, *LODResource.RayTracingGeometry);
 #endif
 
 				IntermediateRayTracingGeometry[LODIdx].CreateFromCPUData(*StreamingRHICmdList, *LODResource.RayTracingGeometry);
@@ -253,9 +254,7 @@ void FStaticMeshStreamIn::DoFinishUpdate(const FContext& Context)
 #if DO_CHECK
 				// Streaming LODs in/out shouldn't affect the ray tracing geometry initializer
 				// Here we check that assumption
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::Rendering, LODResource.RayTracingGeometry->GetInitializer());
-
-				check(EnumHasAllFlags(LODResource.RayTracingGeometry->GetGeometryState(), FRayTracingGeometry::EGeometryStateFlags::StreamedIn));
+				CheckRayTracingGeometryInitializer(LODResource, FRayTracingGeometry::EStreamingState::StreamedIn, *LODResource.RayTracingGeometry);
 #endif
 
 				// Under very rare circumstances that we switch ray tracing on/off right in the middle of streaming RayTracingGeometryRHI might not be valid.

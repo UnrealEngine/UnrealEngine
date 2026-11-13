@@ -4,6 +4,7 @@
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "RayTracingGeometryManagerInterface.h"
 #include "RenderUtils.h"
 #include "RHIResourceReplace.h"
@@ -278,10 +279,60 @@ bool FRayTracingGeometry::HasValidInitializer() const
 	return bAllSegmentsAreValid;
 }
 
-void FRayTracingGeometry::SetInitializer(FRayTracingGeometryInitializer InInitializer)
+static const TCHAR* LexToString(FRayTracingGeometry::EStreamingState StreamingState)
 {
-	// TODO: Check or warn if RHI is already initialized. 
+	switch (StreamingState)
+	{
+	case FRayTracingGeometry::EStreamingState::NotStreamable:	return TEXT("NotStreamable");
+	case FRayTracingGeometry::EStreamingState::StreamedOut:		return TEXT("StreamedOut");
+	case FRayTracingGeometry::EStreamingState::StreamedIn:		return TEXT("StreamedIn");
+	default:													return TEXT("Unknown");
+	}
+}
+
+// Stored initializers are always Rendering: the streaming state replaces the StreamingDestination type, and only intermediate RHI geometries use StreamingSource.
+static FRayTracingGeometry::EStreamingState TranslateInitializerType(FRayTracingGeometryInitializer& InOutInitializer, FRayTracingGeometry::EStreamingState InStreamingState)
+{
+	FRayTracingGeometry::EStreamingState StreamingState = InStreamingState;
+
+	if (InOutInitializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
+	{
+		checkf(InStreamingState == FRayTracingGeometry::EStreamingState::NotStreamable,
+			TEXT("RayTracingGeometry (%s) initializer has StreamingDestination type and streaming state %s. Pass EStreamingState::StreamedOut instead of the StreamingDestination type."),
+			*InOutInitializer.DebugName.ToString(), LexToString(InStreamingState));
+
+		StreamingState = FRayTracingGeometry::EStreamingState::StreamedOut;
+	}
+	else
+	{
+		ensureMsgf(InOutInitializer.Type != ERayTracingGeometryInitializerType::StreamingSource,
+			TEXT("RayTracingGeometry (%s) initializer has StreamingSource type, which is only valid for intermediate RHI geometries."), *InOutInitializer.DebugName.ToString());
+	}
+
+	InOutInitializer.Type = ERayTracingGeometryInitializerType::Rendering;
+
+	return StreamingState;
+}
+
+void FRayTracingGeometry::SetInitializer(FRayTracingGeometryInitializer InInitializer, EStreamingState InStreamingState)
+{
 	// High level code should release RHI and/or recreate geometry when changing the initializer to avoid ending up in stale state.
+
+	const EStreamingState RequestedStreamingState = TranslateInitializerType(InInitializer, InStreamingState);
+
+	if (IsInitialized())
+	{
+		// InitResource() won't recreate the RHI object (e.g. InitResources(...) running again on already-initialized mesh render data), so keep the state matching it.
+		// StreamedIn and StreamedOut only differ by streaming that happened since (or ray tracing being disabled at creation), so only a change of streamability is unexpected.
+		const bool bWasStreamable = StreamingState != EStreamingState::NotStreamable;
+		const bool bIsStreamable = RequestedStreamingState != EStreamingState::NotStreamable;
+		UE_CLOGF(bWasStreamable != bIsStreamable, LogRHI, Warning, "SetInitializer(...) on initialized RayTracingGeometry (%ls) requested streaming state %ls but keeps %ls.",
+			*InInitializer.DebugName.ToString(), LexToString(RequestedStreamingState), LexToString(StreamingState));
+	}
+	else
+	{
+		StreamingState = RequestedStreamingState;
+	}
 
 	Initializer = MoveTemp(InInitializer);
 
@@ -301,13 +352,14 @@ void FRayTracingGeometry::InitRHIForStreaming(FRHIRayTracingGeometry* Intermedia
 
 	checkf(RayTracingGeometryRHI, TEXT("RayTracingGeometryRHI (%s) must be valid when InitRHIForStreaming is called.\n"), *Initializer.DebugName.ToString());
 
-	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
+	UE_CLOGF(StreamingState != EStreamingState::StreamedOut, LogRHI, Warning, "RayTracingGeometry (%ls) is streamed in from streaming state %ls, expected StreamedOut.",
+		*Initializer.DebugName.ToString(), LexToString(StreamingState));
 
 	Batcher.EnqueueReplace(RayTracingGeometryRHI, IntermediateGeometry);
 	SizeInfo = IntermediateGeometry->GetSizeInfo();
 
 	EnumAddFlags(GeometryState, EGeometryStateFlags::Valid);
-	EnumAddFlags(GeometryState, EGeometryStateFlags::StreamedIn);
+	StreamingState = EStreamingState::StreamedIn;
 
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
 }
@@ -318,13 +370,15 @@ void FRayTracingGeometry::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Bat
 
 	checkf(RayTracingGeometryRHI, TEXT("RayTracingGeometryRHI (%s) must be valid when ReleaseRHIForStreaming is called.\n"), *Initializer.DebugName.ToString());
 
-	EnumRemoveFlags(GeometryState, EGeometryStateFlags::StreamedIn);
+	UE_CLOGF(StreamingState != EStreamingState::StreamedIn, LogRHI, Warning, "RayTracingGeometry (%ls) is streamed out from streaming state %ls, expected StreamedIn.",
+		*Initializer.DebugName.ToString(), LexToString(StreamingState));
+
 	EnumRemoveFlags(GeometryState, EGeometryStateFlags::Valid);
 
 	Batcher.EnqueueReplace(RayTracingGeometryRHI, nullptr);
 	SizeInfo = {};
 
-	Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+	StreamingState = EStreamingState::StreamedOut;
 
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
 }
@@ -342,8 +396,8 @@ void FRayTracingGeometry::MakeResident(FRHICommandList& RHICmdList)
 {
 	checkf(EnumHasAllFlags(GeometryState, EGeometryStateFlags::Evicted) && RayTracingGeometryRHI == nullptr, 
 		TEXT("Evicted FRayTracingGeometry (%s) should have evicted flag set and no RHI object."), *Initializer.DebugName.ToString());
-	checkf(!EnumHasAllFlags(GeometryState, EGeometryStateFlags::StreamedIn),
-		TEXT("Evicted FRayTracingGeometry (%s) shouldn't have StreamedIn flag set."), *Initializer.DebugName.ToString());
+	checkf(!IsStreamedIn(),
+		TEXT("Evicted FRayTracingGeometry (%s) shouldn't be streamed in."), *Initializer.DebugName.ToString());
 
 	if (!ensureMsgf(DynamicGeometrySharedBufferGenerationID == NonSharedVertexBuffers,
 		TEXT("Cannot call MakeResident(...) on FRayTracingGeometry using shared vertex buffers.\n")
@@ -363,7 +417,7 @@ void FRayTracingGeometry::Evict()
 {
 	checkf(!EnumHasAllFlags(GeometryState, EGeometryStateFlags::Evicted) && RayTracingGeometryRHI != nullptr,
 		TEXT("RayTracingGeometry (%s) must not have been evicted already."), *Initializer.DebugName.ToString());
-	checkf(!EnumHasAllFlags(GeometryState, EGeometryStateFlags::StreamedIn), 
+	checkf(!IsStreamedIn(),
 		TEXT("RayTracingGeometry (%s) must be streamed out before it can be evicted."), *Initializer.DebugName.ToString());
 
 	RemoveBuildRequest();
@@ -391,63 +445,94 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 		Initializer.OfflineData = &RawData;
 	}
 
-	if (HasValidInitializer())
+	ON_SCOPE_EXIT
 	{
-		// Geometries with StreamingDestination type are initially created in invalid state until they are streamed in (see InitRHIForStreaming).
-		const bool bWithNativeResource = Initializer.Type != ERayTracingGeometryInitializerType::StreamingDestination;
-		if (bWithNativeResource)
+		// Offline data ownership is transferred to the RHI, which discards it after use.
+		// It is no longer valid to use it after this point. When no RHI object was created, RawData is kept and the next CreateRayTracingGeometry() hands it off again.
+		Initializer.OfflineData = nullptr;
+
+		GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
+	};
+
+	const bool bRayTracingEnabled = IsRayTracingEnabled();
+
+	// Evicted geometries are never streamed in: streamable geometries created while ray tracing is disabled start streamed out, and the geometry manager streams them in once it is enabled.
+	if (!bRayTracingEnabled && StreamingState == EStreamingState::StreamedIn)
+	{
+		StreamingState = EStreamingState::StreamedOut;
+	}
+
+	if (!HasValidInitializer())
+	{
+		return;
+	}
+
+	const bool bWithOfflineData = Initializer.OfflineData != nullptr;
+
+	if (!bRayTracingEnabled)
+	{
+		if (!IsStreamedOut())
 		{
 			EnumAddFlags(GeometryState, EGeometryStateFlags::Valid);
+			SetRequiresBuild(!bWithOfflineData && InBuildPriority == ERTAccelerationStructureBuildPriority::Skip);
 		}
 
-		const bool bWithOfflineData = Initializer.OfflineData != nullptr;
+		EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
+		return;
+	}
 
-		if (IsRayTracingEnabled())
+	// Streamed out geometries are created in invalid state until they are streamed in (see InitRHIForStreaming).
+	if (IsStreamedOut())
+	{
 		{
-			RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);
+			FRayTracingGeometryInitializer PlaceholderInitializer = Initializer;
+			PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
 
-			if (RayTracingGeometryRHI)
-			{
-				SizeInfo = RayTracingGeometryRHI->GetSizeInfo();
-			}
-
-			// Offline data ownership is transferred to the RHI, which discards it after use.
-			// It is no longer valid to use it after this point.
-			Initializer.OfflineData = nullptr;
-		}
-		else
-		{
-			EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
+			RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(PlaceholderInitializer);
 		}
 
-		if (!bWithOfflineData)
+		if (RayTracingGeometryRHI)
 		{
-			// Request build if not skip
-			if (InBuildPriority != ERTAccelerationStructureBuildPriority::Skip)
-			{
-				if (RayTracingGeometryRHI)
-				{
-					GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
-				}
-				SetRequiresBuild(false);
-			}
-			else if (bWithNativeResource)
-			{
-				SetRequiresBuild(true);
-			}
-		}
-		else
-		{
-			if (RayTracingGeometryRHI && RayTracingGeometryRHI->IsCompressed() && !Initializer.bTemplate)
+			SizeInfo = RayTracingGeometryRHI->GetSizeInfo();
+
+			// The placeholder has no acceleration structure to build, but RHIs can still report it as compressed (AGC sets it before skipping the allocation).
+			const bool bRequestBuild = bWithOfflineData
+				? RayTracingGeometryRHI->IsCompressed() && !Initializer.bTemplate
+				: InBuildPriority != ERTAccelerationStructureBuildPriority::Skip;
+
+			if (bRequestBuild)
 			{
 				GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
 			}
-
-			SetRequiresBuild(false);
 		}
+
+		return;
 	}
 
-	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
+	EnumAddFlags(GeometryState, EGeometryStateFlags::Valid);
+
+	RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);
+
+	if (RayTracingGeometryRHI)
+	{
+		SizeInfo = RayTracingGeometryRHI->GetSizeInfo();
+	}
+
+	if (!bWithOfflineData)
+	{
+		if (InBuildPriority == ERTAccelerationStructureBuildPriority::Skip)
+		{
+			SetRequiresBuild(true);
+		}
+		else if (RayTracingGeometryRHI)
+		{
+			GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
+		}
+	}
+	else if (RayTracingGeometryRHI && RayTracingGeometryRHI->IsCompressed() && !Initializer.bTemplate)
+	{
+		GRayTracingGeometryManager->RequestBuildAccelerationStructure(this, InBuildPriority);
+	}
 }
 
 bool FRayTracingGeometry::IsValid() const
@@ -486,7 +571,7 @@ void FRayTracingGeometry::InitRHI(FRHICommandListBase& RHICmdList)
 	if (!IsRayTracingAllowed())
 		return;
 
-	ERTAccelerationStructureBuildPriority BuildPriority = (Initializer.Type != ERayTracingGeometryInitializerType::Rendering || Initializer.bTemplate)
+	ERTAccelerationStructureBuildPriority BuildPriority = (IsStreamedOut() || Initializer.bTemplate)
 		? ERTAccelerationStructureBuildPriority::Skip
 		: ERTAccelerationStructureBuildPriority::Normal;
 	CreateRayTracingGeometry(RHICmdList, BuildPriority);
@@ -537,6 +622,7 @@ void FRayTracingGeometry::ReleaseResource()
 	// Release any resource references held by the initializer.
 	// This includes index and vertex buffers used for building the BLAS.
 	Initializer = FRayTracingGeometryInitializer{};
+	StreamingState = EStreamingState::NotStreamable;
 }
 
 bool FRayTracingGeometry::HasPendingBuildRequest() const

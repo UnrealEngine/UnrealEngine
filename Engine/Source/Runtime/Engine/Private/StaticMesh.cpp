@@ -1930,32 +1930,21 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex,
 				const bool bIsStreamableLOD = LODIndex < RenderData->LODResources.Num() - RenderData->NumInlinedLODs;
 				const bool bIsResidentLOD = LODIndex >= RenderData->CurrentFirstLODIdx;
 
-				// Streamable LODs created while ray tracing is disabled start as streaming destinations so the geometry manager streams them in
-				// once ray tracing is enabled, instead of building a geometry that the streamer doesn't track.
-				const bool bCreateAsStreamingDestination = !bIsResidentLOD || (bIsStreamableLOD && !IsRayTracingEnabled());
-
 				{
 					FRayTracingGeometryInitializer Initializer;
 					SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
 
-					if (bCreateAsStreamingDestination)
-					{
-						Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-					}
+					const FRayTracingGeometry::EStreamingState StreamingState = !bIsResidentLOD ? FRayTracingGeometry::EStreamingState::StreamedOut
+						: bIsStreamableLOD ? FRayTracingGeometry::EStreamingState::StreamedIn
+						: FRayTracingGeometry::EStreamingState::NotStreamable;
 
-					RayTracingGeometry->SetInitializer(Initializer);
+					RayTracingGeometry->SetInitializer(Initializer, StreamingState);
 				}
 
 				RayTracingGeometry->GroupHandle = RenderData->RayTracingGeometryGroupHandle;
 				RayTracingGeometry->LODIndex = LODIndex;
 
 				RayTracingGeometry->InitResource(RHICmdList);
-
-				// Can still be created evicted if ray tracing got disabled after the check above: MakeResident() expects evicted geometries to not be streamed in.
-				if (bIsStreamableLOD && !bCreateAsStreamingDestination && !RayTracingGeometry->IsEvicted())
-				{
-					RayTracingGeometry->SetAsStreamedIn();
-				}
 			}
 		);
 	}
@@ -2266,21 +2255,15 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 					&& RenderData->RayTracingProxy->bUsingRenderingLODs
 					&& LODIndex < RenderData->LODResources.Num() - RenderData->NumInlinedLODs;
 
-				// Same as FStaticMeshLODResources::InitResources(): streamable LODs created while ray tracing is disabled start as streaming destinations.
-				const bool bCreateAsStreamingDestination = bHasStreamableData
-					|| LODIndex < RenderData->CurrentFirstLODIdx
-					|| (bIsStreamableRenderingLOD && !IsRayTracingEnabled());
-
 				{
 					FRayTracingGeometryInitializer Initializer;
 					SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
 
-					if (bCreateAsStreamingDestination)
-					{
-						Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-					}
+					const FRayTracingGeometry::EStreamingState StreamingState = (bHasStreamableData || LODIndex < RenderData->CurrentFirstLODIdx) ? FRayTracingGeometry::EStreamingState::StreamedOut
+						: bIsStreamableRenderingLOD ? FRayTracingGeometry::EStreamingState::StreamedIn
+						: FRayTracingGeometry::EStreamingState::NotStreamable;
 
-					RayTracingGeometry->SetInitializer(Initializer);
+					RayTracingGeometry->SetInitializer(Initializer, StreamingState);
 				}
 
 				RayTracingGeometry->GroupHandle = RenderData->RayTracingGeometryGroupHandle;
@@ -2291,11 +2274,6 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 				if (bHasStreamableData)
 				{
 					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->SetRayTracingGeometryStreamingData(RayTracingGeometry, *this);
-				}
-				// Can still be created evicted if ray tracing got disabled after the check above: MakeResident() expects evicted geometries to not be streamed in.
-				else if (bIsStreamableRenderingLOD && !bCreateAsStreamingDestination && !RayTracingGeometry->IsEvicted())
-				{
-					RayTracingGeometry->SetAsStreamedIn();
 				}
 			}
 		);

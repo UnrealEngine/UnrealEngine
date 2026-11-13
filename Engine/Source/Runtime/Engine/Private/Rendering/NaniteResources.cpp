@@ -1973,7 +1973,6 @@ void FSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdL
 		}
 		Initializer.bAllowUpdate = true;
 		Initializer.bFastBuild = true;
-		Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
 		DynamicRayTracingGeometries[LODIndex].SetInitializer(MoveTemp(Initializer));
 		DynamicRayTracingGeometries[LODIndex].InitResource(RHICmdList);

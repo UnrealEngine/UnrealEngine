@@ -1003,14 +1003,9 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 				const bool bIsStreamableLOD = LODIndex < SkelMeshRenderData->LODRenderData.Num() - SkelMeshRenderData->NumInlinedLODs;
 				const bool bIsResidentLOD = LODIndex >= SkelMeshRenderData->CurrentFirstLODIdx; // According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
 
-				// Streamable LODs created while ray tracing is disabled start as streaming destinations so the geometry manager streams them in
-				// once ray tracing is enabled, instead of building a geometry that the streamer doesn't track.
-				const bool bCreateAsStreamingDestination = !bIsResidentLOD || (bIsStreamableLOD && !IsRayTracingEnabled());
-
-				if (bCreateAsStreamingDestination)
-				{
-					Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-				}
+				const FRayTracingGeometry::EStreamingState StreamingState = !bIsResidentLOD ? FRayTracingGeometry::EStreamingState::StreamedOut
+					: bIsStreamableLOD ? FRayTracingGeometry::EStreamingState::StreamedIn
+					: FRayTracingGeometry::EStreamingState::NotStreamable;
 
 				Initializer.SourceGeometry = SourceRayTracingGeometry.GetRHI();
 
@@ -1022,18 +1017,12 @@ void FSkeletalMeshRenderData::InitStaticRayTracingGeometry(int32 LODIndex)
 				Initializer.DebugName = FDebugName(StaticRayTracingGeometryName, DebugNumber++);
 				Initializer.OwnerName = SkelMeshRenderData->OwnerName;
 
-				RayTracingGeometry.SetInitializer(Initializer);
+				RayTracingGeometry.SetInitializer(Initializer, StreamingState);
 
 				RayTracingGeometry.SetResourceName(StaticRayTracingGeometryName);
 				RayTracingGeometry.SetOwnerName(SkelMeshRenderData->OwnerName);
 
 				RayTracingGeometry.InitResource(RHICmdList);
-
-				// Can still be created evicted if ray tracing got disabled after the check above: MakeResident() expects evicted geometries to not be streamed in.
-				if (bIsStreamableLOD && !bCreateAsStreamingDestination && !RayTracingGeometry.IsEvicted())
-				{
-					RayTracingGeometry.SetAsStreamedIn();
-				}
 
 				bReferencedByStaticSkeletalMeshObjects_RenderThread = true;
 			}
