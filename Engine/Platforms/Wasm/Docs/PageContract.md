@@ -134,10 +134,13 @@ Old name read by the page for one release: `LOADING_READY`.
   `alert`; the cover is a labelled dialog, `aria-busy` until ready. With `ue-start=click` the cover takes the keyboard focus
   and Enter or Space starts the game. `prefers-reduced-motion: reduce` turns off the spinner, pulses and fades; buttons,
   cover and canvas show a focus ring.
-- The engine's culture follows the browser by default: the page passes `-WebBrowserLang=<navigator.language>` unless the
-  link, the stage's `UECommandLine.txt` or `ue-args` name a `-culture=` (the engine cannot read `navigator.language` from its
-  pthreads). WasmPage applies it only when no culture is saved or configured (GameUserSettings, Game, Engine
-  `[Internationalization]`), so a player's own choice survives; a `UE_RUN CONFIG {"web_default_culture"...}` line says so.
+- Language: the page passes `-WebBrowserLang=<navigator.language>` unless the link, the stage's `UECommandLine.txt` or
+  `ue-args` name a `-culture=` (the engine cannot read `navigator.language` from its pthreads). A Wasm target built without
+  ICU (`UEBuildWasm.cs` builds every Wasm target without it) has only the invariant culture, so neither the browser language
+  nor `-culture=` changes the engine's text, number or date formatting, and no translation applies (WasmPage logs
+  `UE_RUN CONFIG {"web_default_culture":"<tag>","applied":false}`). A target built with ICU applies it when no culture is
+  saved or configured (GameUserSettings, Game, Engine `[Internationalization]`), so a player's own choice survives. The
+  page's own strings follow `navigator.language` either way (below).
 - Page strings: `wasm-strings.js` holds `window.ueStrings[<language>] = { '<English text>': '<translation>' }`; the page
   tries the full tag (`fr-ca`) then its first part (`fr`), and English otherwise. A project ships its own copy through
   `Build/Wasm/Template`. Not yet: the engine's non-Latin fallback fonts as a late chunk (needs a measured template).
