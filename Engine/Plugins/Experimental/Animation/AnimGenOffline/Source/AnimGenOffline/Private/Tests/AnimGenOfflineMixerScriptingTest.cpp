@@ -22,12 +22,12 @@
 
 namespace UE::AnimGenOffline::Tests::MixerScripting
 {
-	/** A mixer track bound to a possessable in a saved-path sequence. */
+	/** A mixer track bound to a possessable in a named package sequence. */
 	struct FFixture
 	{
 		FFixture()
 		{
-			const FString FolderPath = FString::Printf(TEXT("/Game/Automation/AnimGenOfflineMixerScripting/%s"), *FGuid::NewGuid().ToString());
+			const FString FolderPath = FString::Printf(TEXT("/Temp/AnimGenOfflineTests/MixerScripting/%s"), *FGuid::NewGuid().ToString());
 			Package.Reset(CreatePackage(*(FolderPath + TEXT("/Sequence"))));
 			Sequence.Reset(NewObject<ULevelSequence>(Package.Get(), TEXT("Sequence"), RF_Public | RF_Standalone | RF_Transactional));
 			Sequence->Initialize();

@@ -22,20 +22,20 @@ void UAnimGenOfflineCharacterFavoriteAsset::GetAssetRegistryTags(FAssetRegistryT
 	Super::GetAssetRegistryTags(Context);
 	FString Metadata;
 	FAnimGenOfflineCharacterFavorite RegistryFavorite = Favorite;
-	FAnimGenOfflineCharacterFavorite::StaticStruct()->ExportText(Metadata, &RegistryFavorite, nullptr, nullptr, PPF_None, nullptr);
-	Context.AddTag(FAssetRegistryTag("AnimGenFavoriteV1", Metadata, FAssetRegistryTag::TT_Hidden));
+	FAnimGenOfflineCharacterFavorite::StaticStruct()->ExportText(Metadata, &RegistryFavorite, &RegistryFavorite, nullptr, PPF_None, nullptr);
+	Context.AddTag(FAssetRegistryTag("AnimGenFavoriteV2", Metadata, FAssetRegistryTag::TT_Hidden));
 	Context.AddTag(FAssetRegistryTag("AnimGenOverridesDefault", bOverridesPluginDefault ? TEXT("1") : TEXT("0"), FAssetRegistryTag::TT_Hidden));
 }
 
 bool UAnimGenOfflineCharacterFavoriteAsset::ReadRegistryFavorite(const FAssetData& AssetData, FAnimGenOfflineCharacterFavorite& OutFavorite)
 {
 	FString Metadata;
-	if (!AssetData.GetTagValue("AnimGenFavoriteV1", Metadata))
+	if (!AssetData.GetTagValue("AnimGenFavoriteV2", Metadata))
 	{
 		return false;
 	}
 	FAnimGenOfflineCharacterFavorite Parsed;
-	if (!FAnimGenOfflineCharacterFavorite::StaticStruct()->ImportText(*Metadata, &Parsed, nullptr, PPF_None, nullptr, TEXT("AnimGenFavoriteV1")))
+	if (!FAnimGenOfflineCharacterFavorite::StaticStruct()->ImportText(*Metadata, &Parsed, nullptr, PPF_None, nullptr, TEXT("AnimGenFavoriteV2")))
 	{
 		return false;
 	}

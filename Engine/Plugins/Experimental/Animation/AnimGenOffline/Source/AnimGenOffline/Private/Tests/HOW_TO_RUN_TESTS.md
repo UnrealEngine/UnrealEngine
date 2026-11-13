@@ -11,11 +11,11 @@ each plugin branch. Use `^Animation.AnimGenOffline.` to select the whole family.
 ## Memory cleanup and tracking
 
 After each AnimGenOffline or registered generator-plugin case, the test hook performs full garbage
-collection and trims allocator caches. Unattended test editors also reset undo history. Interactive
-editor undo history remains intact. Cleanup defers while a transaction, garbage collection, or background
+collection and trims allocator caches. Test editors launched with `-unattended` also reset undo history.
+Interactive editor undo history and loaded assets remain intact, including while its tests run. Cleanup defers while a transaction, garbage collection, or background
 generation is active.
 
-Unattended runs release unreferenced standalone assets before the first eligible test and when the plugin
+Runs launched with `-unattended` release unreferenced standalone assets before the first eligible test and when the plugin
 namespace changes. A deferred asset purge is retried only at another test-start boundary. Individual cases retain
 shared assets for reuse, and ordinary cleanup calls inside a test never consume pending asset purges.
 Generator editors are owned by their generators, so the registry cannot retain closed sequences.

@@ -24,7 +24,6 @@
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "LevelSequence.h"
-#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
@@ -274,7 +273,7 @@ bool FAnimGenOfflineAddCharacterTest::RunTest(const FString& Parameters)
 				}));
 			// Each case closes before the next one opens its own sequence.
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeReadinessPoll(&IsLevelSequenceClosed, 10.0)));
-			if (FApp::IsUnattended())
+			if (IsUnattendedTestEditor())
 			{
 				ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeReadinessPoll(
 					[State](int32)

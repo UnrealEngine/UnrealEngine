@@ -3650,7 +3650,138 @@ namespace
 		AddDisabledOutlinerChannelSteps(Steps, true);
 	}
 
+	void AddGeneratedPoseKey(FKeyingScenarioState& State, int32 FrameIndex)
+	{
+		TSharedPtr<ISequencer> Sequencer;
+		UAnimGenOfflineGeneratorSection* Section = nullptr;
+		if (!ResolveScenario(State, Sequencer, Section))
+		{
+			return;
+		}
+
+		FAnimGenOfflineTargetPoseKeyingDriver::SetPlayhead(*Sequencer, State.Tick(FrameIndex));
+		FText Error;
+		if (!FAnimGenOfflineControlRigAuthoring::AddKeyFromGeneratedPose(*Sequencer, *Section, Error))
+		{
+			State.Test->AddError(FString::Printf(TEXT("Keying the generated pose at frame %d failed: %s"), FrameIndex, *Error.ToString()));
+			State.bAborted = true;
+		}
+	}
+
+	// A character on a spline stands at a different place at every key, so its captured poses must sit apart.
+	void ExpectCapturedPosesApart(FKeyingScenarioState& State, int32 FirstFrameIndex, int32 SecondFrameIndex)
+	{
+		const FAnimGenOfflineTargetPoseKeyframe* FirstPose = FindCapturedPose(State, FirstFrameIndex);
+		const FAnimGenOfflineTargetPoseKeyframe* SecondPose = FindCapturedPose(State, SecondFrameIndex);
+		if (FirstPose == nullptr || SecondPose == nullptr)
+		{
+			return;
+		}
+		const float Distance = FVector3f::Dist(FirstPose->BonePositions[0], SecondPose->BonePositions[0]);
+		State.Test->TestTrue(FString::Printf(TEXT("Frames %d and %d capture the character at different places along the spline, found %.1f cm apart"),
+			FirstFrameIndex, SecondFrameIndex, Distance), Distance > 10.0f);
+	}
+
+	// Shared start of the spline scenarios, whose character follows its spline through Sequencer. Seeds generated animation,
+	// keys target poses at frames 30 and 90 in view mode, snapshots them, and optionally switches to edit mode.
+	void AddSplineCapturedPoseSetup(TArray<FKeyingStep>& Steps, bool bEditMode)
+	{
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				SeedGeneratedAnimation(State, true);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				AddTargetPoseKey(State, 30);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				AddTargetPoseKey(State, 90);
+			});
+		Steps.Add([bEditMode](FKeyingScenarioState& State)
+			{
+				ExpectCapturedPosesApart(State, 30, 90);
+				SaveCapturedPose(State, 30, 0);
+				SaveCapturedPose(State, 90, 1);
+				if (!bEditMode)
+				{
+					return;
+				}
+				TSharedPtr<ISequencer> Sequencer;
+				UAnimGenOfflineGeneratorSection* Section = nullptr;
+				if (!ResolveScenario(State, Sequencer, Section))
+				{
+					return;
+				}
+				if (!State.Test->TestTrue(TEXT("The character switches to edit mode"),
+					FAnimGenOfflineControlRigAuthoring::SetEditing(*Sequencer, State.Binding, true)))
+				{
+					State.bAborted = true;
+				}
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				ExpectCapturedPose(State, 30, 0);
+				ExpectCapturedPose(State, 90, 1);
+			});
+	}
+
+	// Keys the generated pose at frame 60 and verifies the poses captured at frames 30 and 90 stay in place.
+	void AddSplineGeneratedPoseKeySteps(TArray<FKeyingStep>& Steps)
+	{
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				AddGeneratedPoseKey(State, 60);
+				ExpectCapturedPose(State, 30, 0);
+				ExpectCapturedPose(State, 90, 1);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				ExpectTargetPoseKeys(State, TEXT("After keying the generated pose"), State.Ticks({30, 60, 90}));
+				ExpectCapturedPose(State, 30, 0);
+				ExpectCapturedPose(State, 90, 1);
+				ExpectCapturedPosesApart(State, 30, 60);
+				ExpectCapturedPosesApart(State, 60, 90);
+			});
+	}
+
+	// SplineEditModeAddKeyPreservesCapturedPoses. In edit mode, keying the generated pose at frame 60 the way the keyframe
+	// button does must leave the poses at frames 30 and 90 in place, with all three apart along the spline.
+	void BuildSplineEditModeAddKeyPreservesCapturedPoses(TArray<FKeyingStep>& Steps)
+	{
+		AddSplineCapturedPoseSetup(Steps, true);
+		AddSplineGeneratedPoseKeySteps(Steps);
+	}
+
+	// SplineViewModeAddKeyPreservesCapturedPoses. The same keyframe button in view mode must also leave the poses at
+	// frames 30 and 90 in place, with all three apart along the spline.
+	void BuildSplineViewModeAddKeyPreservesCapturedPoses(TArray<FKeyingStep>& Steps)
+	{
+		AddSplineCapturedPoseSetup(Steps, false);
+		AddSplineGeneratedPoseKeySteps(Steps);
+	}
+
+	// SplineEditModeControlEditPreservesCapturedPoses. Editing a rig control at frame 60 in edit mode authors a pose there
+	// and must leave the poses at frames 30 and 90 in place, with all three apart along the spline.
+	void BuildSplineEditModeControlEditPreservesCapturedPoses(TArray<FKeyingStep>& Steps)
+	{
+		AddSplineCapturedPoseSetup(Steps, true);
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				EditTargetPoseControl(State, 60);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				ExpectTargetPoseKeys(State, TEXT("After the control edit"), State.Ticks({30, 60, 90}));
+				ExpectCapturedPose(State, 30, 0);
+				ExpectCapturedPose(State, 90, 1);
+				ExpectCapturedPosesApart(State, 30, 60);
+				ExpectCapturedPosesApart(State, 60, 90);
+			});
+	}
+
 	// bRetargeted uses Manny instead of Kimodo, and bSetupLayeredControlRig controls authoring rig creation.
+	// bFollowSpline attaches the character to a spline with a transform track, so Sequencer moves the actor.
 	struct FKeyingScenario
 	{
 		const TCHAR* Name = nullptr;
@@ -3658,10 +3789,15 @@ namespace
 		void (*BuildSteps)(TArray<FKeyingStep>& OutSteps) = nullptr;
 		bool bRetargeted = false;
 		bool bSetupLayeredControlRig = true;
+		bool bFollowSpline = false;
 	};
 
 	const FKeyingScenario KeyingScenarios[] =
 	{
+		{ TEXT("SplineEditModeAddKeyPreservesCapturedPoses"), false, &BuildSplineEditModeAddKeyPreservesCapturedPoses, /*bRetargeted*/ false, /*bSetupLayeredControlRig*/ true, /*bFollowSpline*/ true },
+		{ TEXT("RetargetedMannySplineEditModeAddKeyPreservesCapturedPoses"), false, &BuildSplineEditModeAddKeyPreservesCapturedPoses, /*bRetargeted*/ true, /*bSetupLayeredControlRig*/ true, /*bFollowSpline*/ true },
+		{ TEXT("SplineViewModeAddKeyPreservesCapturedPoses"), false, &BuildSplineViewModeAddKeyPreservesCapturedPoses, /*bRetargeted*/ false, /*bSetupLayeredControlRig*/ true, /*bFollowSpline*/ true },
+		{ TEXT("SplineEditModeControlEditPreservesCapturedPoses"), false, &BuildSplineEditModeControlEditPreservesCapturedPoses, /*bRetargeted*/ false, /*bSetupLayeredControlRig*/ true, /*bFollowSpline*/ true },
 		{ TEXT("DeferredExplicitKeySurvivesControlEdit"), false, &BuildDeferredExplicitKeySurvivesControlEdit },
 		{ TEXT("SubframeOutlinerSectionBoundary"), false, &BuildSubframeOutlinerSectionBoundary },
 		{ TEXT("DisabledOutlinerChannelsInView"), false, &BuildDisabledOutlinerChannelsInView },
@@ -3719,7 +3855,7 @@ namespace
 
 // 1. Create a fresh isolated Kimodo sequence with no target or rig keys and configure the case's channel and stamping choices.
 // 2. Run the selected Build... scenario described above, advancing an editor tick and reconciling the generator between steps.
-// 3. RetargetedManny variants use the Manny mesh and rig. MovePreservesOtherCapturedPosesWithoutRig omits the rig.
+// 3. RetargetedManny variants use the Manny mesh and rig. MovePreservesOtherCapturedPosesWithoutRig omits the rig. Spline variants follow a spline.
 // 4. Verify each scenario's target times, captured poses, rig channels, or visible transforms and close the sequence.
 // 5. Restore temporary stamping and live update settings when the fixture is released.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoTargetPoseKeyingTest, "Animation.AnimGenOffline.Kimodo.Sequencer.TargetPoseKeying",
@@ -3763,7 +3899,8 @@ bool FKimodoTargetPoseKeyingTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// The keying under test needs the Kimodo character and its authoring rig, nothing else of the Add Character setup.
+	// The keying under test needs the Kimodo character and its authoring rig. Only the spline scenarios add a spline
+	// and a transform track from the rest of the Add Character setup.
 	const UKimodoPoseGenerator* DefaultGenerator = GetDefault<UKimodoPoseGenerator>();
 	FAnimGenOfflineAddCharacterOptions Options;
 	Options.PoseGeneratorClass = UKimodoPoseGenerator::StaticClass();
@@ -3774,8 +3911,8 @@ bool FKimodoTargetPoseKeyingTest::RunTest(const FString& Parameters)
 		Options.SkeletalMeshPath = FSoftObjectPath(TEXT("/AnimGenOffline/Characters/UE5_Mannequins/Meshes/SKM_Manny.SKM_Manny"));
 		Options.ControlRigAssetPath = FSoftObjectPath(TEXT("/AnimGenOffline/Characters/UE5_Mannequins/Rigs/CR_Mannequin_Body.CR_Mannequin_Body"));
 	}
-	Options.bCreateSpline = false;
-	Options.bAddTransformTrack = false;
+	Options.bCreateSpline = Scenario->bFollowSpline;
+	Options.bAddTransformTrack = Scenario->bFollowSpline;
 	Options.bSetupLayeredControlRig = Scenario->bSetupLayeredControlRig;
 
 	FAnimGenOfflineEditorHelpers::FAnimGenOfflineCreateCharacterOutput Creation;

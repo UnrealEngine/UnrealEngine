@@ -56,6 +56,9 @@ namespace UE::AnimGenOffline
 
 		static FName GetProjectFavoritePackagePath();
 
+		// Favorites saved by earlier versions live here and are still discovered on load.
+		static FName GetLegacyProjectFavoritePackagePath();
+
 		// Always keeps the favorites that did read, and reports the ones skipped along the way through OutError.
 		bool Load(FText& OutError, bool bAllowSynchronousLoads = true);
 
@@ -82,6 +85,7 @@ namespace UE::AnimGenOffline
 
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
+		friend class FAnimGenOfflinePluginDefaultFavoriteUpdateTest;
 		friend class FAnimGenOfflineAssembledFavoriteDuplicateTest;
 		friend class FAnimGenOfflineAssembledSourceIntentTest;
 		friend class FAnimGenOfflineCharacterFavoritePartialLoadTest;

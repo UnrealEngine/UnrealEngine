@@ -2507,9 +2507,19 @@ namespace UE::AnimGenOffline
 	                                                         const TArray<FFrameNumber>& FrameNumbers,
 	                                                         TArray<FTransform>& OutTransforms)
 	{
+		SampleActorTransforms(Actor, Sequencer, FrameRate, FrameNumbers, OutTransforms, true);
+	}
+
+	void FAnimGenOfflineEditorHelpers::SampleActorTransforms(AActor* Actor,
+	                                                         ISequencer& Sequencer,
+	                                                         const FFrameRate& FrameRate,
+	                                                         const TArray<FFrameNumber>& FrameNumbers,
+	                                                         TArray<FTransform>& OutTransforms,
+	                                                         bool bMuteGeneratorTracks)
+	{
 		using namespace UE::MovieScene;
 
-		if (!Sequencer.GetFocusedMovieSceneSequence())
+		if (Actor == nullptr || !Sequencer.GetFocusedMovieSceneSequence())
 		{
 			OutTransforms.Reset();
 			return;
@@ -2527,21 +2537,41 @@ namespace UE::AnimGenOffline
 
 		struct FTransformProvider
 		{
-			FTransformProvider(AActor* InActor, float InDeltaTime)
-				: Actor(InActor)
+			FTransformProvider(AActor* InActor, ISequencer& InSequencer, const FGuid& InBinding, float InDeltaTime)
+				: Sequencer(InSequencer)
+				, Binding(InBinding)
+				, Actor(InActor)
 				, Component(InActor->GetRootComponent())
 				, DeltaTime(InDeltaTime)
 			{
 			}
 
-			FTransform GetTransform() const
+			// Returns false when no actor is bound at the evaluated frame, such as a spawnable outside its spawn range.
+			bool GetTransform(FTransform& OutTransform)
 			{
-				if (!Actor.IsValid() || !Component.IsValid())
+				if (!Actor.IsValid() && Binding.IsValid())
 				{
-					return FTransform::Identity;
+					// Sequencer respawns a spawnable as a new actor, so the binding is looked up again.
+					AActor* BoundActor = nullptr;
+					for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(Binding, Sequencer.GetFocusedTemplateID()))
+					{
+						BoundActor = Cast<AActor>(WeakObject.Get());
+						if (BoundActor != nullptr)
+						{
+							break;
+						}
+					}
+					Actor = BoundActor;
+					Component = BoundActor != nullptr ? BoundActor->GetRootComponent() : nullptr;
 				}
 
 				AActor* Parent = Actor.Get();
+				const USceneComponent* RootComponent = Component.Get();
+				if (Parent == nullptr || RootComponent == nullptr)
+				{
+					return false;
+				}
+
 				while (Parent)
 				{
 					Parent->GetComponents(MeshComps, true);
@@ -2563,19 +2593,22 @@ namespace UE::AnimGenOffline
 					Parent = Parent->GetAttachParentActor();
 				}
 
-				return Component->GetComponentToWorld();
+				OutTransform = RootComponent->GetComponentToWorld();
+				return true;
 			}
 
+			ISequencer& Sequencer;
+			FGuid Binding;
 			TWeakObjectPtr<AActor> Actor = nullptr;
 			TWeakObjectPtr<USceneComponent> Component = nullptr;
 			float DeltaTime = 1.0f / 30.0f;
 
 			// Scratch buffer reused across the per-frame calls so GetComponents does not heap allocate each frame.
-			mutable TArray<USkeletalMeshComponent*, TInlineAllocator<8>> MeshComps;
+			TArray<USkeletalMeshComponent*, TInlineAllocator<8>> MeshComps;
 		};
 
-		// Mute generator tracks so the already-generated animation doesn't pollute the transform. Muting
-		// marks the track changed (enough to recompile). Don't notify the sequencer or it rebuilds the tree.
+		// Muted generator tracks keep the already-generated animation out of the transform. Muting marks
+		// the track changed (enough to recompile). Don't notify the sequencer or it rebuilds the tree.
 		const UMovieScene* MovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
 		if (!MovieScene)
 		{
@@ -2584,28 +2617,40 @@ namespace UE::AnimGenOffline
 		}
 		const FGuid Binding = GetBindingGuidForActor(Sequencer, Actor);
 		TUniquePtr<FScopedControlRigPoseSource> PoseSource;
-		if (FAnimGenOfflineControlRigAuthoring::FindTrack(Sequencer, Binding))
+		bool bMutedGeneratorTracks = false;
+		if (bMuteGeneratorTracks)
 		{
-			PoseSource = MakeUnique<FScopedControlRigPoseSource>(Sequencer, Binding, EControlRigPoseSource::Authored);
-		}
-		else
-		{
-			SetTracksMuted<UAnimGenOfflineGeneratorTrack>(*MovieScene, Binding, true);
+			if (FAnimGenOfflineControlRigAuthoring::FindTrack(Sequencer, Binding))
+			{
+				PoseSource = MakeUnique<FScopedControlRigPoseSource>(Sequencer, Binding, EControlRigPoseSource::Authored);
+			}
+			else
+			{
+				SetTracksMuted<UAnimGenOfflineGeneratorTrack>(*MovieScene, Binding, true);
+				bMutedGeneratorTracks = true;
+			}
 		}
 
-		FTransformProvider Provider(Actor, DeltaTime);
+		FTransformProvider Provider(Actor, Sequencer, Binding, DeltaTime);
+		bool bSampledAllFrames = true;
 		MovieSceneToolHelpers::RunSequencerTask(&Sequencer, Actor->GetWorld(), FrameNumbers,
-			[&OutTransforms, &Provider](int32 Index)
+			[&OutTransforms, &Provider, &bSampledAllFrames](int32 Index)
 				{
-					if (OutTransforms.IsValidIndex(Index))
+					if (OutTransforms.IsValidIndex(Index) && !Provider.GetTransform(OutTransforms[Index]))
 					{
-						OutTransforms[Index] = Provider.GetTransform();
+						bSampledAllFrames = false;
 					}
 				});
 
-		if (!PoseSource)
+		if (bMutedGeneratorTracks)
 		{
 			SetTracksMuted<UAnimGenOfflineGeneratorTrack>(*MovieScene, Binding, false);
+		}
+
+		// An identity placeholder would pass as a sampled transform, so a frame without the actor fails the sample.
+		if (!bSampledAllFrames)
+		{
+			OutTransforms.Reset();
 		}
 
 		// Wind each quaternion onto the previous frame's hemisphere so interpolation never goes the long
@@ -2628,6 +2673,23 @@ namespace UE::AnimGenOffline
 
 		Sequencer.SetGlobalTime(OriginalTime.Time, false);
 		Sequencer.ForceEvaluate();
+	}
+
+	void FAnimGenOfflineEditorHelpers::UpdateAttachParentRails(const AActor& Actor)
+	{
+		// A nested rail places its mount from its own actor transform, which its parent rail moves when that ticks.
+		TArray<ACameraRig_Rail*, TInlineAllocator<4>> Rails;
+		for (AActor* Parent = Actor.GetAttachParentActor(); Parent != nullptr; Parent = Parent->GetAttachParentActor())
+		{
+			if (ACameraRig_Rail* Rail = Cast<ACameraRig_Rail>(Parent))
+			{
+				Rails.Add(Rail);
+			}
+		}
+		for (int32 RailIndex = Rails.Num() - 1; RailIndex >= 0; --RailIndex)
+		{
+			Rails[RailIndex]->Tick(0.0f);
+		}
 	}
 
 	void FAnimGenOfflineEditorHelpers::SampleActorBoneTransforms(AActor* Actor,

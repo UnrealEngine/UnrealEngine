@@ -62,8 +62,33 @@ namespace UE::AnimGenOffline
 			return EVisibility::Collapsed;
 		}
 		const bool bDiscoveringFavorites = bAsyncInitialization && bInitializing && InitializationStage <= EInitializationStage::BuildFavorites;
-		return bDiscoveringFavorites || !PendingThumbnailItems.IsEmpty() || !ActiveThumbnailItems.IsEmpty()
-			? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+		if (bDiscoveringFavorites)
+		{
+			return EVisibility::HitTestInvisible;
+		}
+		for (const TWeakPtr<FAnimGenOfflineCharacterFavoriteItem>& PendingItem : PendingThumbnailItems)
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = PendingItem.Pin();
+			if (Item && FavoriteItems.Contains(Item) && FilteredFavoriteItems.Contains(Item) &&
+				!Item->CapturedThumbnailBrush && !Item->bThumbnailLoadRequested)
+			{
+				return EVisibility::HitTestInvisible;
+			}
+		}
+		for (const TWeakPtr<FAnimGenOfflineCharacterFavoriteItem>& ActiveItem : ActiveThumbnailItems)
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = ActiveItem.Pin();
+			if (!Item || !FavoriteItems.Contains(Item))
+			{
+				continue;
+			}
+			if ((Item->ThumbnailRequest && !Item->ThumbnailRequest->bCanceled.Load()) ||
+				(Item->ThumbnailLoadHandle && !Item->ThumbnailLoadHandle->HasLoadCompleted() && !Item->ThumbnailLoadHandle->WasCanceled()))
+			{
+				return EVisibility::HitTestInvisible;
+			}
+		}
+		return EVisibility::Collapsed;
 	}
 
 	void SAnimGenOfflineAddCharacterDialog::QueueFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item)
@@ -98,6 +123,12 @@ namespace UE::AnimGenOffline
 			ThumbnailTimer.Reset();
 			return EActiveTimerReturnType::Stop;
 		}
+		PendingThumbnailItems.RemoveAll([this](const TWeakPtr<FAnimGenOfflineCharacterFavoriteItem>& PendingItem)
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = PendingItem.Pin();
+			return !Item || !FavoriteItems.Contains(Item) || !FilteredFavoriteItems.Contains(Item) ||
+				Item->CapturedThumbnailBrush || Item->bThumbnailLoadRequested;
+		});
 		for (int32 ItemIndex = 0; ItemIndex < ActiveThumbnailItems.Num(); ++ItemIndex)
 		{
 			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = ActiveThumbnailItems[ItemIndex].Pin();
@@ -105,6 +136,10 @@ namespace UE::AnimGenOffline
 			{
 				ActiveThumbnailItems.RemoveAt(ItemIndex--, EAllowShrinking::No);
 				continue;
+			}
+			if (Item->ThumbnailLoadHandle && Item->ThumbnailLoadHandle->WasCanceled())
+			{
+				Item->ThumbnailLoadHandle.Reset();
 			}
 			if (Item->ThumbnailRequest && Item->ThumbnailRequest->bComplete.Load())
 			{

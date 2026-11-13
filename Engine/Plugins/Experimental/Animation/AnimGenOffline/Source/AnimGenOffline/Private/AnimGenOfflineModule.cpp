@@ -243,6 +243,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineModule::HandleEnginePreExit()
 	{
+		FAnimGenOfflineMenuActions::CancelPendingSettingsSelection();
 		FAnimGenOfflineMenuActions::CancelPendingCharacterRigSetups();
 		ShutdownFavoriteThumbnailLoader();
 		// Cancel rather than fully shut the manager down, so it stays usable if the engine carries on.
@@ -322,6 +323,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineModule::ShutdownModule()
 	{
+		FAnimGenOfflineMenuActions::CancelPendingSettingsSelection();
 		FAnimGenOfflineMenuActions::CancelPendingCharacterRigSetups();
 		ShutdownFavoriteThumbnailLoader();
 #if WITH_DEV_AUTOMATION_TESTS

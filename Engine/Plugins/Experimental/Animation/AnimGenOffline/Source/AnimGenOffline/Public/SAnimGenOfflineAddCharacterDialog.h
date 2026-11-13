@@ -29,6 +29,8 @@ class SBox;
 class SSplitter;
 class FUICommandList;
 class FMenuBuilder;
+class ISinglePropertyView;
+class UMovieSceneSequence;
 
 namespace UE::AnimGenOffline
 {
@@ -148,7 +150,9 @@ namespace UE::AnimGenOffline
 
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
+		friend class FAnimGenOfflinePluginDefaultFavoriteUpdateTest;
 		friend class FAnimGenOfflineCharacterFavoriteDialogTest;
+		friend class FAnimGenOfflinePoseGeneratorSelectionTest;
 		friend class FAnimGenOfflineAsyncCharacterDialogTest;
 		friend class FAnimGenOfflineCharacterRefreshIsolationTest;
 		friend class FAnimGenOfflineAsyncBlueprintDialogTest;
@@ -156,12 +160,15 @@ namespace UE::AnimGenOffline
 		friend class FAnimGenOfflineAsyncFavoriteSwitchTest;
 		friend class FAnimGenOfflineRuntimeRigFavoriteCreationTest;
 		friend class FAnimGenOfflineCharacterFavoriteBrowserTest;
+		friend class FAnimGenOfflineControlRigPickerContentTest;
+		friend class FAnimGenOfflineControlRigReferenceRulesTest;
 		friend class FAnimGenOfflineCharacterFavoriteOutlineTest;
 		friend class FAnimGenOfflineNonModalCharacterDialogTest;
 		friend class FAnimGenOfflineCharacterRigHandoffTest;
 		friend class FAnimGenOfflineImmediateFavoriteRequestTest;
 		friend class FAnimGenOfflineAddCharacterWindowPlacementTest;
 		friend class FAnimGenOfflineCharacterFavoriteThumbnailRefreshTest;
+		friend class FAnimGenOfflineFavoriteThumbnailProgressTest;
 		friend class FAnimGenOfflineAssembledSourceIntentTest;
 		friend class FAnimGenOfflineSelectedActorTickAdoptionTest;
 		friend class FAnimGenOfflineMissingPresetTargetTest;
@@ -352,6 +359,7 @@ namespace UE::AnimGenOffline
 		bool bRetargetersValidated = false;
 		TSharedRef<SWidget> MakeFavoritePanel();
 		FAnimGenOfflineCharacterSettings CaptureCharacterSettings() const;
+		TSharedPtr<FAnimGenOfflineGeneratorPickerItem> NormalizePoseGeneratorSettings(FAnimGenOfflineCharacterSettings& Settings) const;
 		void ApplyCharacterSettings(const FAnimGenOfflineCharacterSettings& Settings);
 		bool CanUpdateFavorite() const;
 		FReply OnUpdateFavoriteClicked();
@@ -395,7 +403,16 @@ namespace UE::AnimGenOffline
 		// The control rig asset row, enabled only while the Control Rig option is checked.
 		TSharedRef<SWidget> MakeControlRigPicker();
 		TSharedRef<SWidget> MakeRigSelectionMenu();
+
+		// Backs the Control Rig asset picker with a property whose metadata shows engine and plugin content.
+		TStrongObjectPtr<UObject> ControlRigPickerProperty;
+		TSharedPtr<ISinglePropertyView> ControlRigPickerPropertyView;
 		void RefreshCharacterRigSelection(bool bAllowSynchronousLoads = true);
+
+		// Runs after a rig resolves. A rig the sequence may not reference makes Auto fall back to FK bone controls
+		// and leaves a manual choice unresolved, with the reason as the rig status.
+		void ApplyControlRigReferenceRules(const UMovieSceneSequence* Sequence);
+		FText RefusedControlRigWarning;
 		FSoftObjectPath ResolvedControlRigAssetPath;
 		TArray<FSoftObjectPath> CompatibleControlRigAssets;
 		FText CharacterRigStatus;
@@ -423,6 +440,7 @@ namespace UE::AnimGenOffline
 		void ApplyPreparedCharacterSource();
 		void RefreshCharacterMeshChoices();
 		EActiveTimerReturnType PollCharacterPreparation(double CurrentTime, float DeltaTime);
+		bool HasCharacterSourceSelection() const;
 		bool IsCharacterSourceReady() const;
 		bool HasMissingAnimationTarget() const;
 		AActor* GetPreparedCharacterActor() const;

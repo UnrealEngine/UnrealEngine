@@ -1877,6 +1877,9 @@ namespace UE::AnimGenOffline
 			// Sequencer updates the mixer task, but the component may not have ticked yet this frame.
 			// Evaluate that task at the forced LOD before reading the resulting pose.
 			Sequencer.ForceEvaluate();
+
+			// A spline rail has not carried the actor to the playhead either until it ticks.
+			FAnimGenOfflineEditorHelpers::UpdateAttachParentRails(*Actor);
 			MeshComp->TickAnimation(0.0f, false);
 			MeshComp->RefreshBoneTransforms();
 			MeshComp->HandleExistingParallelEvaluationTask(true, true);
