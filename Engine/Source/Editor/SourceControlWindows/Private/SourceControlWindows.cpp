@@ -788,25 +788,44 @@ void FSourceControlWindows::ChoosePackagesToCheckInCompleted(const TArray<UPacka
 		return;
 	}
 
+	TArray<FString> FilesChangedBySave;
+	FilesChangedBySave.Append(MoveTemp(SavedPackageFiles));
+	FilesChangedBySave.Append(MoveTemp(DeletedPackageFiles));
+
+	// Refresh files unknown to the state cache (eg: created by the save with auto-add disabled)
+	if (FilesChangedBySave.Num() > 0)
+	{
+		const TArray<FString> UnknownFiles = FilesChangedBySave.FilterByPredicate(
+			[&SourceControlProvider](const FString& FileName)
+			{
+				FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FileName, EStateCacheUsage::Use);
+				return !SourceControlState.IsValid() || SourceControlState->IsUnknown();
+			}
+		);
+		if (UnknownFiles.Num() > 0)
+		{
+			SourceControlProvider.Execute(ISourceControlOperation::Create<FUpdateStatus>(), UnknownFiles);
+		}
+	}
+
 	// Append the files changed by the save that can be checked in and aren't part of FileNames yet
 	TArray<FString> AllFileNames = FileNames;
-	if (SavedPackageFiles.Num() > 0 || DeletedPackageFiles.Num() > 0)
+	if (FilesChangedBySave.Num() > 0)
 	{
-		TArray<FString> FilesChangedBySave;
-		FilesChangedBySave.Append(MoveTemp(SavedPackageFiles));
-		FilesChangedBySave.Append(MoveTemp(DeletedPackageFiles));
-
-		TSet<FString> KnownFileNames(FileNames);
+		TSet<FString> FileNamesSet(FileNames);
 		for (const FString& FileName : FilesChangedBySave)
 		{
 			FSourceControlStatePtr SourceControlState = SourceControlProvider.GetState(FileName, EStateCacheUsage::Use);
-			if (SourceControlState.IsValid() && SourceControlState->CanCheckIn() && !KnownFileNames.Contains(FileName))
+			if (SourceControlState.IsValid() && (SourceControlState->CanCheckIn() || (!SourceControlState->IsSourceControlled() && SourceControlState->CanAdd() && SourceControlState->IsCurrent())))
 			{
-				const TCHAR* Change = SourceControlState->IsAdded() ? TEXT("added") : SourceControlState->IsDeleted() ? TEXT("deleted") : TEXT("saved");
-				UE_LOGF(LogSourceControl, Log, "Adding %ls file to check in: '%ls'.", Change, *FileName);
+				if (!FileNamesSet.Contains(FileName))
+				{
+					const TCHAR* Change = (SourceControlState->IsAdded() || !SourceControlState->IsSourceControlled()) ? TEXT("added") : SourceControlState->IsDeleted() ? TEXT("deleted") : TEXT("saved");
+					UE_LOGF(LogSourceControl, Log, "Adding %ls file to check in: '%ls'.", Change, *FileName);
 
-				KnownFileNames.Add(FileName);
-				AllFileNames.Add(FileName);
+					FileNamesSet.Add(FileName);
+					AllFileNames.Add(FileName);
+				}
 			}
 		}
 	}
