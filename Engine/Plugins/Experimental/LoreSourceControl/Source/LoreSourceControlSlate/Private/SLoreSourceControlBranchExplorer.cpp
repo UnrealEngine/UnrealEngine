@@ -1918,7 +1918,7 @@ private:
 			{
 				if (BranchData->IsPersonal())
 				{
-					return FText::Format(LOCTEXT("BranchBackup", "{0}\nA personal backup containing changes that have not been checked in."), FText::FromString(BranchData->Name));
+					return FText::Format(LOCTEXT("BranchBackup", "{0}\nA personal backup containing changes that have not been committed."), FText::FromString(BranchData->Name));
 				}
 				else
 				{
@@ -1973,7 +1973,7 @@ private:
 					.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
 					.DesiredSizeOverride(CoreStyleConstants::Icon16x16)
 					.ColorAndOpacity(FStyleColors::AccentOrange)
-					.ToolTipText(LOCTEXT("BranchPending", "You have changes on personal backups here that are not yet checked in."))
+					.ToolTipText(LOCTEXT("BranchPending", "You have changes on personal backups here that are not yet committed."))
 					.Visibility_Lambda([this, BranchData]()
 						{
 							if (HasPersonalBranch(BranchData))

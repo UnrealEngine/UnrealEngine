@@ -1584,7 +1584,7 @@ private:
 					.AutoHeight()
 					[
 						SNew(STextBlock)
-						.Text(LOCTEXT("ConflictsUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues."))
+						.Text(LOCTEXT("ConflictsUpcoming", "Some of your local changes conflict with later revisions on the project. Sync or Commit to review and address these issues."))
 						.WrapTextAt(300.f)
 					]
 				]

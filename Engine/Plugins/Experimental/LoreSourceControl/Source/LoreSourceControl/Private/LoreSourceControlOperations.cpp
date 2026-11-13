@@ -1988,7 +1988,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			if (BranchHeadNumberLocal > BranchHeadNumberRemote && BranchHeadNumberRemote > 0)
 			{
 				OutContext.WarningMessages.Add(
-					LOCTEXT("LoreProjectEncounteredDivergent", "The Lore repository contains unexpected divergent commits. Pushing...").ToString()
+					LOCTEXT("LoreProjectEncounteredDivergent", "The Lore repository contains unexpected divergent revisions. Pushing...").ToString()
 				);
 
 				if (!LoreSourceControlAPI::RunBranchPush(InContext.RepositoryRoot, BranchId, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
@@ -1997,7 +1997,7 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 					OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("ProjectDivergentPushFailed")));
 				#endif
 
-					OutContext.ErrorMessages.Add(LOCTEXT("LoreProjectDivergent", "The Lore repository contains divergent commits.").ToString());
+					OutContext.ErrorMessages.Add(LOCTEXT("LoreProjectDivergent", "The Lore repository contains divergent revisions.").ToString());
 					OutContext.bCommandSuccessful = false;
 					return OutContext.bCommandSuccessful;
 				}
@@ -2843,7 +2843,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const FString DefaultBranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, DefaultBranchId);
 		if (DefaultBranchHeadIdLocal != FString() || DefaultBranchHeadIdRemote != FString())
 		{
-			const FString Error = LOCTEXT("NoCommit", "Could not perform an unexpected check-in.").ToString();
+			const FString Error = LOCTEXT("NoCommit", "Could not create an unexpected revision.").ToString();
 			OutContext.ErrorMessages.Add(Error);
 			OutContext.bCommandSuccessful = false;
 			return OutContext.bCommandSuccessful;
@@ -6348,7 +6348,7 @@ bool FLoreBranchCreateWorker::ExecuteRepository(const FRepositoryInputContext& I
 	{
 		FFormatNamedArguments Args;
 		Args.Add(TEXT("Branch"), FText::FromString(*Operation->GetBranchName()));
-		OutContext.ErrorMessages.Add(FText::Format(LOCTEXT("LoreCreateBranchErrorPendingChanges", "Can't create branch '{Branch}' because there are pending changes. To solve this, Check In or Revert these changes."), Args).ToString());
+		OutContext.ErrorMessages.Add(FText::Format(LOCTEXT("LoreCreateBranchErrorPendingChanges", "Can't create branch '{Branch}' because there are pending changes. To solve this, Commit or Revert these changes."), Args).ToString());
 		OutContext.bCommandSuccessful = false;
 		return OutContext.bCommandSuccessful;
 	}

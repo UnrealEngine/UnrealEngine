@@ -137,7 +137,7 @@ static TSharedRef<SWidget> MakeMenuEntryContent(
 					.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
 					.ColorAndOpacity(FStyleColors::AccentOrange)
 					.DesiredSizeOverride(FVector2D(MenuIconSize, MenuIconSize))
-					.ToolTipText(LOCTEXT("ModuleModified", "This repository has changes that have not been checked in."))
+					.ToolTipText(LOCTEXT("ModuleModified", "This repository has changes that have not been committed."))
 				]
 				// Rewound badge.
 				+ SOverlay::Slot()

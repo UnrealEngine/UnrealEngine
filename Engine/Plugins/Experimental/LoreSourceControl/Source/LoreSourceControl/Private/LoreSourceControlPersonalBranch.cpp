@@ -200,7 +200,7 @@ bool Verify(
 		if (BranchCreatorUserId != CurrentUserId && BranchCreatorUserId != FString())
 		{
 			const FText Error = FText::Format(
-				LOCTEXT("AutoSave_BranchOwned", "The Lore project is not usable right now.\nThere are local changes from '{0}' that have not been checked in.\nTo resolve this, please open the project as '{0}' and either CHECK IN CHANGES or REVERT ALL."), FText::FromString(BranchCreatorUserName)
+				LOCTEXT("AutoSave_BranchOwned", "The Lore project is not usable right now.\nThere are local changes from '{0}' that have not been committed.\nTo resolve this, please open the project as '{0}' and either COMMIT or REVERT ALL."), FText::FromString(BranchCreatorUserName)
 			);
 			OutErrors.Add(Error.ToString());
 			return false;

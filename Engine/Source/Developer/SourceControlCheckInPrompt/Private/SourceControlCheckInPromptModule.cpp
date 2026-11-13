@@ -50,11 +50,11 @@ void FSourceControlCheckInPromptModule::ShutdownModule()
 
 void FSourceControlCheckInPromptModule::ShowModal(const FText& InMessage)
 {
-	FText Title = LOCTEXT("CheckInModal_Title", "Check In Changes");
+	FText Title = LOCTEXT("CheckInModal_Title", "Commit");
 
 	FSuppressableWarningDialog::FSetupInfo Info(InMessage, Title, "CheckInModal_Warning");
-	Info.ConfirmText = LOCTEXT("CheckInModal_Yes", "Check In Changes");
-	Info.CancelText = LOCTEXT("CheckInModal_No", "Skip Check-In");
+	Info.ConfirmText = LOCTEXT("CheckInModal_Yes", "Commit");
+	Info.CancelText = LOCTEXT("CheckInModal_No", "Skip Commit");
 	Info.CheckBoxText = FText::GetEmpty(); // Not suppressable!
 	Info.Image = const_cast<FSlateBrush*>(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.HasLocalChanges"));
 
@@ -78,7 +78,7 @@ void FSourceControlCheckInPromptModule::ShowToast(const FText& InMessage)
 	Info.bUseThrobber = false;
 	Info.ExpireDuration = 0.0f;
 	Info.FadeOutDuration = 0.0f;
-	Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("CheckInToast_CheckIn", "Check In"), LOCTEXT("CheckInToast_CheckIn_Tooltip", "Open the submit files dialog to check in your work"), FSimpleDelegate::CreateRaw(this, &FSourceControlCheckInPromptModule::OnNotificationCheckInClicked)));
+	Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("CheckInToast_CheckIn", "Commit"), LOCTEXT("CheckInToast_CheckIn_Tooltip", "Open the submit files dialog to commit your work"), FSimpleDelegate::CreateRaw(this, &FSourceControlCheckInPromptModule::OnNotificationCheckInClicked)));
 	Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("CheckInToast_Dismiss", "Dismiss"), LOCTEXT("CheckInToast_Dismiss_Tooltip", "Dismiss this notification"), FSimpleDelegate::CreateRaw(this, &FSourceControlCheckInPromptModule::OnNotificationDismissClicked)));
 	Info.Image = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.HasLocalChanges");
 	CheckInNotification = FSlateNotificationManager::Get().AddNotification(Info);

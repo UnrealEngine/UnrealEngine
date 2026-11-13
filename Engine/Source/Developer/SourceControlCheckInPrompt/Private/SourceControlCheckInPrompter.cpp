@@ -161,7 +161,7 @@ bool FSourceControlCheckInPrompter::OnAttemptPrompt(float)
 
 	// Show the prompt.
 	FSourceControlCheckInPromptModule::Get().ShowToast(
-		LOCTEXT("MessageToast", "It's been more than 24 hours since you checked in. Check in to revision control to back up your project?")
+		LOCTEXT("MessageToast", "It's been more than 24 hours since you created a commit. Commit to revision control to back up your project?")
 	);
 
 	PromptFlowMapName.Empty();

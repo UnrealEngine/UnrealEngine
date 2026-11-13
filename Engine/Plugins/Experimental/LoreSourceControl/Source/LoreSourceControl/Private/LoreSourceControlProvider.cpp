@@ -172,19 +172,19 @@ static EConflictResults::Type ShowConflictDialog(FLoreSourceControlProvider* InL
 		if (LoreSourceControlUtils::CanPromptUser())
 		{
 			FSourceControlWindows::FCheckedOutSetupInfo SetupInfo;
-			SetupInfo.TitleText = LOCTEXT("AcquireConflictTitle", "Check-In Failed: Assets Already Checked Out");
+			SetupInfo.TitleText = LOCTEXT("AcquireConflictTitle", "Committing Failed: Assets Already Checked Out");
 			SetupInfo.MessageText = LOCTEXT("AcquireConflictText", "You made changes to the following assets that are checked out by someone else. To resolve this issue:\r\n\r\n"
-				"\t<RichTextBlock.BoldHighlight>1</>. Ask your teammate to check in their changes.\r\n"
+				"\t<RichTextBlock.BoldHighlight>1</>. Ask your teammate to commit their changes.\r\n"
 				"\t<RichTextBlock.BoldHighlight>2</>. Sync to the latest revision. This will produce conflicts between your local changes and the changes made by your teammate.\r\n"
 				"\t<RichTextBlock.BoldHighlight>3</>. Resolve the conflicts.\r\n"
-				"\t<RichTextBlock.BoldHighlight>4</>. Check in your changes.\r\n\r\n"
+				"\t<RichTextBlock.BoldHighlight>4</>. Commit your changes.\r\n\r\n"
 				"<RichTextBlock.BoldHighlight>Tip</>: To avoid conflicts in the future, always sync to the latest version and check out assets before you start making changes.");
 			SetupInfo.CloseText = LOCTEXT("CloseButton", "Close");
 
 			FSourceControlWindows::PromptForCheckedOut(/*bUseSourceControlStateCache=*/true, ConflictFiles, SetupInfo);
 		}
 
-		UE_LOGF(LogSourceControl, Warning, "Check-in failed: files changed locally are checked out by someone else: %ls", *FString::Join(ConflictFiles, TEXT(", ")));
+		UE_LOGF(LogSourceControl, Warning, "Committing failed: files changed locally are checked out by someone else: %ls", *FString::Join(ConflictFiles, TEXT(", ")));
 	}
 
 	return EConflictResults::CONFLICT_CANCEL;

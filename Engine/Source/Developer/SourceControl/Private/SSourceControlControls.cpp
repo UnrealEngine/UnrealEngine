@@ -241,7 +241,7 @@ FText SSourceControlControls::GetSourceControlSyncStatusText()
 {
 	if (HasSourceControlChangesToSync())
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadText", "Sync Latest");
+		return LOCTEXT("SyncLatestButtonNotAtHeadText", "Sync");
 	}
 
 	return LOCTEXT("SyncLatestButtonAtHeadText", "At Latest");
@@ -255,7 +255,7 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync Latest or Check In Changes to review and address these issues.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync or Commit to review and address these issues.");
 	}
 	if (HasSourceControlChangesToSync())
 	{
@@ -382,7 +382,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusText()
 {
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return LOCTEXT("CheckInButtonChangesText", "Check In Changes");
+		return LOCTEXT("CheckInButtonChangesText", "Commit");
 	}
 
 	return LOCTEXT("CheckInButtonNoChangesText", "No Changes");
@@ -396,18 +396,18 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync Latest to address these issues.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync to address these issues.");
 	}
 	if (IsRestoreAsLatestEnabled.IsBound() && IsRestoreAsLatestEnabled.Execute())
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextRestore", "One or more open projects is in a rewound state. Restore its revision using the Branch History panel, or Sync Latest to reset.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextRestore", "One or more open projects is in a rewound state. Restore its revision using the Branch History panel, or Sync to reset.");
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipText", "Check-in changes for this and open projects.");
+		return LOCTEXT("CheckInButtonChangesTooltipText", "Commit changes for this and open projects.");
 	}
 
-	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this and open projects.");
+	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to commit for this and open projects.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlCheckInStatusIcon()

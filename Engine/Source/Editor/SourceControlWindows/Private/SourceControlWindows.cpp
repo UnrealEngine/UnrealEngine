@@ -592,7 +592,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 		{
 			if (!FSourceControlWindows::SyncLatest())
 			{
-				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Sync", "File check in aborted because the sync to the latest snapshot failed.");
+				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Sync", "Committing was aborted because the sync to the latest revision failed.");
 				return false;
 			}
 
@@ -606,7 +606,7 @@ bool FSourceControlWindows::PromptForCheckin(FCheckinResultInfo& OutResultInfo, 
 			const bool bConflictsRemaining = (Conflicts.Num() > 0);
 			if (bConflictsRemaining)
 			{
-				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Conflicts", "File check in aborted because the sync to the latest snapshot resulted in conflicts that need to be resolved.");
+				OutResultInfo.Description = LOCTEXT("SCC_Checkin_Aborted_Conflicts", "Committing was aborted because the sync to the latest revision resulted in conflicts that need to be resolved.");
 				return false;
 			}
 		}

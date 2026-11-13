@@ -1068,8 +1068,8 @@ private:
 			}
 			Builder.Append(TEXT("\n"));
 			Builder.Append(LOCTEXT("UnarchiveOnRestoreAsLatestMessage2",
-				"To check in your changes, the branch(es) must first be restored. "
-				"If you continue, the branch(es) will be restored before checking in the changes.\n\n"
+				"To commit your changes, the branch(es) must first be restored. "
+				"If you continue, the branch(es) will be restored before committing the changes.\n\n"
 				"Do you want to restore the branch(es) and continue?").ToString());
 
 			const FText UnarchiveOnCheckInTitle = LOCTEXT("UnarchiveOnCheckInTitle", "Target Branch is Archived");
@@ -1127,17 +1127,17 @@ private:
 	{
 		if (LoreSourceControlUtils::CanPromptUser())
 		{
-			const FText CheckInTitle = LOCTEXT("CheckInDialogTitle", "Check In Before Rewinding");
+			const FText CheckInTitle = LOCTEXT("CheckInDialogTitle", "Commit Before Rewinding");
 			const FText CheckInMessage = LOCTEXT("CheckInDialogMessage",
-				"You have local changes that are not yet checked in. "
-				"Before you can rewind to an older revision, you must either check in or revert these local changes.");
+				"You have local changes that are not yet committed. "
+				"Before you can rewind to an older revision, you must either commit or revert these local changes.");
 
 			TSharedRef<SMessageDialog> CheckInWarningDialog = SNew(SMessageDialog)
 				.Title(CheckInTitle)
 				.Message(CheckInMessage)
 				.Icon(FAppStyle::GetBrush("Icons.WarningWithColor.Large"))
 				.Buttons({
-					SMessageDialog::FButton(LOCTEXT("CheckInDialog_CheckinText", "Check in my changes"))
+					SMessageDialog::FButton(LOCTEXT("CheckInDialog_CheckinText", "Commit my changes"))
 					.SetPrimary(true),
 					SMessageDialog::FButton(LOCTEXT("CheckInDialog_RevertText", "Revert my changes and continue")),
 					SMessageDialog::FButton(LOCTEXT("CheckInDialog_CancelText", "Cancel"))
@@ -1157,7 +1157,7 @@ private:
 			const FText CheckInTitle = LOCTEXT("SyncLatestWhileRewoundTitle", "Changes Made While Rewound");
 			const FText CheckInMessage = FText::Format(LOCTEXT("SyncLatestWhileRewoundMessage",
 				"You have made changes while rewound to revision {0}. You can either bring your changes "
-				"forward alongside the latest snapshot, or revert your changes and sync a clean copy of the latest revision."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
+				"forward alongside the latest revision, or revert your changes and sync a clean copy of the latest revision."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
 
 			TSharedRef<SMessageDialog> CheckInWarningDialog = SNew(SMessageDialog)
 				.Title(CheckInTitle)
@@ -1173,7 +1173,7 @@ private:
 			return static_cast<ECheckInDialogResult>(CheckInWarningDialog->ShowModal(Cancel));
 		}
 		
-		UE_LOGF(LogSourceControl, Warning, "Not syncing latest while rewound: that would discard changes made while rewound.");
+		UE_LOGF(LogSourceControl, Warning, "Not syncing while rewound: that would discard changes made while rewound.");
 		return ECheckInDialogResult::Cancel;
 	}
 
@@ -1185,7 +1185,7 @@ private:
 			const FText FurtherRewindMessage = FText::Format(LOCTEXT("FurtherRewindDialogMessage",
 				"You have made changes while rewound to revision {0}.\r\n\r\n"
 				"To rewind to a different revision immediately, you must first discard your changes.\r\n\r\n"
-				"To keep your changes, cancel this operation. Then, either sync to the latest revision or restore revision {0} as the latest. Finally, check in your changes."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
+				"To keep your changes, cancel this operation. Then, either sync to the latest revision or restore revision {0} as the latest. Finally, commit your changes."), GetLocalSnapshotSequence(InspectingProjectRepositoryRoot));
 
 			FSuppressableWarningDialog::FSetupInfo Info(FurtherRewindMessage, FurtherRewindTitle, TEXT("ShowFurtherRewindWarning"), GEditorPerProjectIni);
 			Info.ConfirmText = FText::Format(LOCTEXT("FurtherRewindDialog_ConfirmText", "Discard my changes and rewind to {0}"), RequestedSequence);

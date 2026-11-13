@@ -120,7 +120,7 @@ private:
 		check(IsInGameThread());
 
 		const FText Message = FText::Format(
-			LOCTEXT("ArchivedBranchToast_Message", "The current branch '{0}' has been archived on the server. Checking in new changes will restore it."),
+			LOCTEXT("ArchivedBranchToast_Message", "The current branch '{0}' has been archived on the server. Committing new changes will restore it."),
 			FText::FromString(BranchData.Name)
 		);
 

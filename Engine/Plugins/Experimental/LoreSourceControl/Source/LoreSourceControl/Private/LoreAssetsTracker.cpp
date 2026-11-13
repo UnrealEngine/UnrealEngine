@@ -592,11 +592,11 @@ void FLoreAssetsTracker::UndoWarning(const TArray<FString>& Files, FSourceContro
 		if (Items.Num() == 1)
 		{
 			const FText& AssetName = LoreSourceControlUtils::GetAssetDisplayName(Items[0]->GetFilename());
-			ToastMessage = FText::Format(LOCTEXT("Conflicted_Not_Latest_Single", "Cannot edit '{0}' that has a newer version available - sync latest, and try again"), AssetName);
+			ToastMessage = FText::Format(LOCTEXT("Conflicted_Not_Latest_Single", "Cannot edit '{0}' that has a newer version available - sync, and try again"), AssetName);
 		}
 		else
 		{
-			ToastMessage = FText::Format(LOCTEXT("Conflicted_Not_Latest", "Cannot edit {0} assets that have a newer version available - sync latest, and try again"), FText::AsNumber(Items.Num()));
+			ToastMessage = FText::Format(LOCTEXT("Conflicted_Not_Latest", "Cannot edit {0} assets that have a newer version available - sync, and try again"), FText::AsNumber(Items.Num()));
 		}
 	}
 	if (ErrorType == EConflictWarningWidgetMode::CONFLICT_UNDONE_LOCKEDBYOTHER)
@@ -743,12 +743,12 @@ bool FLoreAssetsTracker::ShowChangesUndoneWindow(const TArray<FSourceControlStat
 	{
 		Message = LOCTEXT("UndoneNotCurrentConflictText", "You cannot edit the following assets because the project is not synced to the latest revision.\r\n\r\n"
 			"Your changes will be automatically rolled back. If you need to change these assets, sync the latest revision first.\r\n\r\n"
-			"<RichTextBlock.BoldHighlight>Tip</>: To avoid this issue in the future, always sync to the latest version and check in changes regularly.");
+			"<RichTextBlock.BoldHighlight>Tip</>: To avoid this issue in the future, always sync to the latest version and commit changes regularly.");
 	}
 	if (ConflictType == EConflictWarningWidgetMode::CONFLICT_UNDONE_LOCKEDBYOTHER)
 	{
 		Message = LOCTEXT("UndoneLockedByOtherConflictText", "You cannot edit the following assets because they are checked out by another user.\r\n\r\n"
-			"Your changes will be automatically rolled back. If you need to change these assets, coordinate with your teammate to check them back in.");
+			"Your changes will be automatically rolled back. If you need to change these assets, coordinate with your teammate to commit them.");
 	}
 
 	FSourceControlWindows::FCheckedOutSetupInfo SetupInfo;
@@ -797,7 +797,7 @@ void FLoreAssetsTracker::ShowChangesWhileRewoundWindow()
 	{
 		FText RewoundTitle = NSLOCTEXT("FileHelper", "RewoundDialogTitle", "Warning: Changes to Rewound Revision");
 		FText RewoundMessage = NSLOCTEXT("FileHelper", "RewoundDialogMessage",
-			"Changes you make while synced to an older revision may conflict with changes made in later revisions, if you choose to bring your changes forward the next time you sync latest.\r\n\r\n"
+			"Changes you make while synced to an older revision may conflict with changes made in later revisions, if you choose to bring your changes forward the next time you sync.\r\n\r\n"
 			"To minimize conflicts, sync to the latest revision before you make changes.");
 
 		FSuppressableWarningDialog::FSetupInfo Info(RewoundMessage, RewoundTitle, TEXT("ShowRewoundModeWarning"), GEditorPerProjectIni);

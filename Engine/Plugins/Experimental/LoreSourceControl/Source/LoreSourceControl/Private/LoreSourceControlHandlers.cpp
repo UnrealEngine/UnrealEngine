@@ -525,7 +525,7 @@ bool LoreSourceControlHandlers::CanCreateBranch(const FString& InRepositoryRoot,
 	{
 		if (OutErrorMessage != nullptr)
 		{
-			*OutErrorMessage = NSLOCTEXT("LoreSourceControlHandlers", "CanCreateBranchPendingChanges", "Can't create branch if there are changes left to check-in.");
+			*OutErrorMessage = NSLOCTEXT("LoreSourceControlHandlers", "CanCreateBranchPendingChanges", "Can't create branch if there are changes left to commit.");
 		}
 		return false;
 	}
