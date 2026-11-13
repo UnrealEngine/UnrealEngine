@@ -15,31 +15,6 @@ namespace AutomationTool
 		/// no LogName is specified, the executable name is used as logfile base name.
 		/// </summary>
 		/// <param name="Env">Environment to use.</param>
-		/// <param name="UBTExecutable">UBT executable to run.</param>
-		/// <param name="CommandLine">Command line to pass on to UBT.</param>
-		[Obsolete("Deprecated in UE5.1; function signature has changed")]
-		public static void RunUBT(CommandEnvironment Env, string UBTExecutable, string CommandLine)
-		{
-			if (!FileExists(UBTExecutable))
-			{
-				throw new AutomationException("Unable to find UBT executable: " + UBTExecutable);
-			}
-
-			FileReference LogLocation = GetUBTLogLocationFromArgs(Env, CommandLine);
-			CommandLine += String.Format(" -log=\"{0}\"", LogLocation);
-
-			IProcessResult Result = Run(UBTExecutable, CommandLine, Options: ERunOptions.AllowSpew | ERunOptions.NoStdOutCapture | ERunOptions.UTF8Output);
-			if (Result.ExitCode != 0)
-			{
-				throw new AutomationException((ExitCode)Result.ExitCode, "UnrealBuildTool failed. See log for more details. ({0})", CommandUtils.CombinePaths(Env.FinalLogFolder, LogLocation.GetFileName())) { OutputFormat = AutomationExceptionOutputFormat.Minimal };
-			}
-		}
-
-		/// <summary>
-		/// Runs UBT with the specified command line. Automatically creates a logfile. When 
-		/// no LogName is specified, the executable name is used as logfile base name.
-		/// </summary>
-		/// <param name="Env">Environment to use.</param>
 		/// <param name="UnrealBuildToolDll">UBT dll to run.</param>
 		/// <param name="CommandLine">Command line to pass on to UBT.</param>
 		public static void RunUBT(CommandEnvironment Env, FileReference UnrealBuildToolDll, string CommandLine)
@@ -126,23 +101,6 @@ namespace AutomationTool
 				CmdLine = String.Format("{0} {1} {2} -Project={3} {4}", Target, Platform, Config, CommandUtils.MakePathSafeToUseWithCommandLine(Project.FullName), AdditionalArgs);
 			}
 			return CmdLine;
-		}
-
-		/// <summary>
-		/// Builds a target using UBT.  Automatically creates a logfile. When 
-		/// no LogName is specified, the executable name is used as logfile base name.
-		/// </summary>
-		/// <param name="Env">BuildEnvironment to use.</param>
-		/// <param name="UBTExecutable">UBT executable to run.</param>
-		/// <param name="Project">Unreal project to build (optional)</param>
-		/// <param name="Target">Target to build.</param>
-		/// <param name="Platform">Platform to build for.</param>
-		/// <param name="Config">Configuration to build.</param>
-		/// <param name="AdditionalArgs">Additional arguments to pass on to UBT.</param>
-		[Obsolete("Deprecated in UE5.1; Use the alternate version below with the UnrealBuildTool.dll, not executable")]
-		public static void RunUBT(CommandEnvironment Env, string UBTExecutable, FileReference Project, string Target, UnrealTargetPlatform Platform, UnrealTargetConfiguration Config, string AdditionalArgs = "")
-		{
-			RunUBT(Env, UBTExecutable, UBTCommandline(Project, Target, Platform, Config, AdditionalArgs));
 		}
 
 		/// <summary>
