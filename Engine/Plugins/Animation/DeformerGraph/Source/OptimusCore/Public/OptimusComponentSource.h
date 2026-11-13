@@ -90,7 +90,7 @@ class UOptimusComponentSourceBinding :
 	GENERATED_BODY()
 
 public:
-	/** Returns the owning deformer to operate on this variable */
+	/** Returns the owning deformer to operate on this binding, or null if the binding is no longer in a container */
 	// FIXME: Move to interface-based system.
 	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
