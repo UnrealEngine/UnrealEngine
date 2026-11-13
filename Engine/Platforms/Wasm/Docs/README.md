@@ -131,7 +131,10 @@ The staged folder (`<out>\Wasm`, or `<Project>\Saved\StagedBuilds\Wasm`) is the 
 `sw.js`, `<Project>/Binaries/Wasm/<Game>.{js,wasm}`, the containers in `<Project>/Content/Paks`, `.br` siblings,
 `wasm-manifest.json` and `wasm-cache.json`. Files that must never go public (symbol map, UAT manifests) are moved to
 `<out>\Wasm-Debug` ([Shipping.md](Shipping.md)). A code project builds `<Project> Wasm <Config>` with UBT first; a link
-takes a few minutes and a large amount of memory.
+takes a few minutes and a large amount of memory. The two lists are written by the package step (`-package`, which
+`-run` and `-stage -deploy` also run): a stage command without it leaves the folder without them until it is packaged,
+and the page (it stops with "The game files are missing"), `-archive`, `-deploy` and the web tools need them. A kept
+stage that an earlier engine build restaged keeps its old lists until its next package: package it once after updating.
 
 ## 4. Run locally
 
@@ -142,7 +145,7 @@ takes a few minutes and a large amount of memory.
   runs the same Launch On and logs `Wasm LAUNCH DONE <ok|failed> code=<n>`; with `-Exit` the editor quits with that code.
 - **UAT:** add `-run` to BuildCookRun (switches `-WasmPort=`, `-WasmBrowser=`, `-WasmNoBrowser`, `-WasmServeSeconds=`,
   `-WasmNet=300mbit|50mbit|10mbit|<mbit>:<ms>` to shape the network).
-- **Any staged folder:** `python Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <stage>\Wasm --port 8900`, then open
+- **Any packaged folder:** `python Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <stage>\Wasm --port 8900`, then open
   `http://127.0.0.1:8900/index.html`. Game arguments go in `?args=` (Development pages accept all; Shipping only a safe list).
 
 `file://` never works: the game needs a cross-origin isolated page (COOP + COEP headers) for its threads.
@@ -158,7 +161,7 @@ steps and the host's configuration snippet. Hosts: `static` (nginx, Apache, IIS)
 
 The page and the engine print `UE_RUN BOOT <phase> <ms>`, `UE_RUN READY` and `UE_RUN DONE <code>` in the browser console
 ([PageContract.md](PageContract.md)). `Build/Tools/web/webrun.py run --stage <stage>\Wasm --fixture boot --out <dir>` loads a
-stage in Chrome and writes `result.json`. Symbols, WebGPU traces and the other switches: [Debugging.md](Debugging.md).
+packaged stage in Chrome and writes `result.json`. Symbols, WebGPU traces and the other switches: [Debugging.md](Debugging.md).
 
 ## 7. Make the download small
 

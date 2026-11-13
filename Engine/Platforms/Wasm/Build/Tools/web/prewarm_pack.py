@@ -20,7 +20,10 @@ runs on), the capture's canvas format, the in-flight cap and the per-frame modul
   python prewarm_pack.py selftest
 
 `install` puts packs into a staged build: the file in <Project>/Content/, its entries in the stage's file lists
-(wasm-cache.json and wasm-manifest.json) and its Brotli sibling as UAT packaged the stage.
+(wasm-cache.json and wasm-manifest.json) and its Brotli sibling as UAT packaged the stage. Every command reads a packaged
+stage: wasm-cache.json marks one whose lists match its files (UAT's Package writes it last; a stage command removes it,
+and the run step then packages the stage again), and install, like Package, removes it before it changes the stage and
+writes it last (update_stage_binaries.py does not follow this rule yet).
 Tiers are the page's ids (wasm-compat.js): forward (mobile is its old name), deferred and desktop, one pack per shader format.
 `make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier (by default
 every tier the stage's wasm-tiers.json lists) with
@@ -139,9 +142,13 @@ def stamp_of(entries, tier):
 
 
 def read_listing(stage: Path):
-    data = json.loads((stage / "wasm-cache.json").read_text(encoding="utf-8"))
+    path = stage / "wasm-cache.json"
+    if not path.is_file():
+        raise SystemExit(f"prewarm_pack: {stage} has no wasm-cache.json: package it first (a stage command, or a package "
+                         "or web tool that stopped part way, removes it)")
+    data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, list):
-        raise SystemExit(f"{stage / 'wasm-cache.json'} is not a file list")
+        raise SystemExit(f"{path} is not a file list")
     return data
 
 
@@ -419,13 +426,13 @@ def write_sibling(path: Path, data: bytes, with_brotli: bool, vouched: bool, mis
 
 
 def write_list(stage: Path, name: str, entries, with_brotli: bool, missing: list):
-    """One of the stage's file lists in UAT's one-entry-per-line form (an entry it did not change keeps its line) when its
-    text changed, and its Brotli sibling as UAT writes one (wasm-manifest.json's in a stage packaged with Brotli; none for
-    wasm-cache.json, which UAT writes after its Brotli step). Without the brotli module the sibling stays only where the list
-    did not change and the sibling is not older than it."""
+    """One of the stage's file lists in UAT's one-entry-per-line form (an entry it did not change keeps its line) when it
+    is missing or its text changed, and its Brotli sibling as UAT writes one (wasm-manifest.json's in a stage packaged with
+    Brotli; none for wasm-cache.json, which UAT writes after its Brotli step). Without the brotli module the sibling stays
+    only where the list did not change and the sibling is not older than it."""
     path = stage / name
     data = ("[\n" + ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n").encode("utf-8")
-    same = path.read_bytes() == data
+    same = path.is_file() and path.read_bytes() == data
     if not same:
         replace_file(path, data)
     write_sibling(path, data, with_brotli and name == "wasm-manifest.json", same and fresh_sibling(path), missing)
@@ -438,7 +445,10 @@ def install(stage: Path, packs):
     engine take only its paths, check_stage.py checks its sizes and sha1s). Brotli siblings follow the stage
     (write_sibling); without the brotli module a stage packaged with them is still right, with fewer siblings, and install
     says which. The given packs are checked against the stage's stamp before anything is written, so a pack for another
-    build leaves the stage as it was."""
+    build leaves the stage as it was. Then wasm-cache.json goes first and is written last, as UAT's Package does: an install
+    that stops part way leaves a stage without it, which the run step packages again, never lists naming the old pack.
+    Two web tools (install, update_stage_binaries.py), or a web tool and a stage or package command, on one stage at once
+    are not supported: each writes the lists it read."""
     entries, manifest, with_brotli = read_stage(stage)
     project = project_of(entries)
     by_url = {e.get("url"): e for e in entries}
@@ -456,6 +466,8 @@ def install(stage: Path, packs):
         if url not in given and PACK.match(url):
             held[url] = p.read_bytes()
     done, missing = [], []
+    for name in ("wasm-cache.json", "wasm-cache.json.br"):   # the mark of a stage whose lists match its files goes first
+        (stage / name).unlink(missing_ok=True)
     for url, data in list(given.items()) + list(held.items()):
         path = stage / url
         rewritten = not (path.is_file() and path.read_bytes() == data)
@@ -478,9 +490,9 @@ def install(stage: Path, packs):
             listed[url].update(size=len(data), sha1=sha1)
         if url in given:
             done.append(entry)
-    write_list(stage, "wasm-cache.json", entries, with_brotli, missing)
     if manifest is not None:
         write_list(stage, "wasm-manifest.json", manifest, with_brotli, missing)
+    write_list(stage, "wasm-cache.json", entries, with_brotli, missing)   # last: the mark
     if missing:
         print(f"prewarm_pack: no brotli module ({sys.executable} -m pip install brotli), so {', '.join(missing)} "
               "went without a .br: hosts serve them uncompressed until install runs again with it", file=sys.stderr)
@@ -755,6 +767,45 @@ def selftest():
             if with_br and not module:   # a later install with it writes them
                 run_install(stage, [pack_file], True)
                 assert (stage / (url + ".br")).exists() and (stage / "wasm-manifest.json.br").exists()
+    # wasm-cache.json marks a stage whose lists match its files (UAT's Package writes it last, and the run step packages a
+    # stage without it): install removes it before its first change and writes it last, so one that stops part way leaves
+    # no mark, and every command refuses a stage without it (staged again since its last package)
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        listing, _ = uat_stage(stage, True, True)
+        real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
+        pack_file = stage / "pack.json"
+        pack_file.write_text(json.dumps(real), encoding="utf-8")
+        real_replace, order = replace_file, []
+
+        def stopped(path, data):
+            raise OSError(f"stopped before {path.name}")
+
+        def recorded(path, data):
+            order.append(path.name)
+            real_replace(path, data)
+
+        globals()["replace_file"] = stopped
+        try:
+            run_install(stage, [pack_file], True)
+            raise AssertionError("the stopped install went on")
+        except OSError:
+            pass
+        finally:
+            globals()["replace_file"] = real_replace
+        assert not (stage / "wasm-cache.json").exists(), "an install that stopped part way left the mark of a packaged stage"
+        try:
+            read_listing(stage)
+            raise AssertionError("a stage without wasm-cache.json was read")
+        except SystemExit as refusal:
+            assert "package it first" in str(refusal), refusal
+        (stage / "wasm-cache.json").write_text(uat_lines(listing), encoding="utf-8", newline="\n")   # packaged again
+        globals()["replace_file"] = recorded
+        try:
+            run_install(stage, [pack_file], True)
+        finally:
+            globals()["replace_file"] = real_replace
+        assert order[-1] == "wasm-cache.json" and "wasm-manifest.json" in order, order
     print("prewarm_pack selftest: ok")
     return 0
 

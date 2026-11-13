@@ -358,6 +358,123 @@ public class WasmPlatform : Platform
 		return null;
 	}
 
+	/// <summary>The page's file lists that Package writes, wasm-cache.json first: Package writes it last, so it marks a stage
+	/// Package finished after the last change to it</summary>
+	static readonly string[] PageLists = ["wasm-cache.json", "wasm-cache.json.br", "wasm-manifest.json", "wasm-manifest.json.br"];
+
+	/// <summary>Deletes the page's file lists, wasm-cache.json first, before anything changes the stage they describe</summary>
+	/// <param name="StageDirectory">The staged Wasm folder</param>
+	static void DeletePageLists(DirectoryReference StageDirectory)
+	{
+		if (!DirectoryReference.Exists(StageDirectory))
+		{
+			return;   // a first stage: nothing to delete
+		}
+		foreach (string List in PageLists)
+		{
+			FileUtils.ForceDeleteFile(FileReference.Combine(StageDirectory, List));
+		}
+	}
+
+	/// <summary>Whether the stage has its file lists, the check of the run step, -archive and -deploy. Every stage command
+	/// deletes all four first (PreStage), since a restage into a kept stage would leave them out of date, and so does
+	/// Package; prewarm_pack.py install (Build/Tools/web) deletes wasm-cache.json first. All of them write wasm-cache.json
+	/// last, so a stage that one of them left half changed has no wasm-cache.json</summary>
+	/// <param name="StageDirectory">The staged Wasm folder</param>
+	/// <returns>True when wasm-cache.json and wasm-manifest.json are both there</returns>
+	static bool HasPageLists(DirectoryReference StageDirectory)
+	{
+		return FileReference.Exists(FileReference.Combine(StageDirectory, "wasm-cache.json"))
+			&& FileReference.Exists(FileReference.Combine(StageDirectory, "wasm-manifest.json"));
+	}
+
+	/// <summary>Refuses a command for which UAT names no stage folder: -skippak with neither -stage, -skipstage nor
+	/// -stagingdirectory leaves the deployment context without one</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the message</param>
+	static void RequireStageFolder(DeploymentContext SC, string Step)
+	{
+		if (SC.StageDirectory == null)
+		{
+			throw new AutomationException("Wasm: {0}: this command names no stage folder: add -skipstage (with -skippak, the stage is used as it was packaged) or -stage", Step);
+		}
+	}
+
+	/// <summary>Refuses a folder that was never staged (no index.html): the steps that package it or hand it on need a staged
+	/// page</summary>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the message</param>
+	static void RequireStagedPage(DeploymentContext SC, string Step)
+	{
+		RequireStageFolder(SC, Step);
+		if (!FileReference.Exists(FileReference.Combine(SC.StageDirectory, "index.html")))
+		{
+			// -skipstage and -prestaged imply -stage, so -stage is named; -archive and -deploy need the lists too, so -package
+			throw new AutomationException("Wasm: {0}: {1} is not a staged page (no index.html): stage and package it: add -stage and -package, and drop -skipstage, -skippak and -prestaged", Step, SC.StageDirectory);
+		}
+	}
+
+	/// <summary>Refuses a step that hands the stage on (-archive, -deploy) when it has no file lists: packaging stays UAT's
+	/// Package step</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <param name="SC">The stage's deployment context</param>
+	/// <param name="Step">The step, for the message</param>
+	static void RequirePageLists(ProjectParams Params, DeploymentContext SC, string Step)
+	{
+		RequireStagedPage(SC, Step);
+		if (!HasPageLists(SC.StageDirectory))
+		{
+			// PackageCommand runs the Package step for -package, and for -deploy after a stage step (RequiresPackageToDeploy)
+			// without -skipstage; -skippackage stops both
+			throw new AutomationException("Wasm: {0}: {1} has no file lists: it changed after its last package (a stage command, or a package or prewarm_pack.py install that stopped part way), or was never packaged: {2}",
+				Step, SC.StageDirectory, Params.SkipPackage ? "remove -skippackage from this command and add -package" : "add -package to this command");
+		}
+	}
+
+	/// <summary>-archive copies the stage as it is, into a folder UAT does not empty: a stage without its file lists is
+	/// refused (its archive would carry no lists, or an earlier archive's beside its new files), and a writer's leftover
+	/// *.tmp is not archived (the lists and the deploy tool leave it out too)</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <param name="SC">The stage's deployment context</param>
+	public override void GetFilesToArchive(ProjectParams Params, DeploymentContext SC)
+	{
+		RequirePageLists(Params, SC, "-archive");
+		SC.ArchiveFiles(SC.StageDirectory.FullName);
+		// ArchiveFiles' own walk keeps or skips links on Linux and macOS (DefaultSymlinkMode); an exclude list would search the
+		// stage again with FindFiles, through them. *.tmp by the lists' rule (ordinal)
+		foreach (string Leftover in SC.ArchivedFiles.Keys.Where(x => x.EndsWith(".tmp", StringComparison.Ordinal)).ToList())
+		{
+			SC.ArchivedFiles.Remove(Leftover);
+		}
+	}
+
+	/// <summary>The command whose stage step deleted the page's file lists (PreStage). UAT keeps one platform instance and passes
+	/// one ProjectParams through a command's stage, package and deploy steps</summary>
+	ProjectParams StagedParams;
+
+	/// <summary>Deletes the page's file lists before a stage command writes into the stage, a kept one too (-NoCleanStage, where
+	/// staging keeps each file's source time), so the next Package, or the run step when it finds them missing, writes them
+	/// for what was staged</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <param name="SC">The stage's deployment context</param>
+	public override void PreStage(ProjectParams Params, DeploymentContext SC)
+	{
+		base.PreStage(Params, SC);
+		StagedParams = Params;
+		DeletePageLists(SC.StageDirectory);
+	}
+
+	/// <summary>-deploy plans the stage's file lists, which only Package writes, so UAT's Package step runs before it when this
+	/// command's stage step ran (its PreStage deleted them): '-stage -deploy' without -package, and the editor's Launch On,
+	/// which adds -deploy. A command with no stage step deploys the stage as it was packaged; a -skipstage command still skips
+	/// the Package step, and -deploy then refuses a stage without lists (RequirePageLists)</summary>
+	/// <param name="Params">The command's parameters</param>
+	/// <returns>True when this command's stage step ran (its PreStage deleted the lists)</returns>
+	public override bool RequiresPackageToDeploy(ProjectParams Params)
+	{
+		return ReferenceEquals(StagedParams, Params);
+	}
+
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
 		// The game's .js and .wasm (and .symbols) are the receipt's build products. A Blueprint-only project runs the engine's
@@ -1120,6 +1237,10 @@ public class WasmPlatform : Platform
 
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
+		// The lists describe the stage the last Package finished; this one changes it, and writes them again from the folder
+		// (leaving out the temporary files, *.tmp, of a writer that stopped)
+		RequireStagedPage(SC, "-package");
+		DeletePageLists(SC.StageDirectory);
 		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
 		ApplyRelayout(Params, SC);
 		SplitDebugFiles(SC.StageDirectory);
@@ -1325,6 +1446,7 @@ public class WasmPlatform : Platform
 	/// UAT reads, so -unattended finds its test-exit line as it does in a native client's log</summary>
 	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params, DeploymentContext SC)
 	{
+		RequireStageFolder(SC, "-run");
 		string[] Args = Environment.GetCommandLineArgs();
 		int Port = int.TryParse(ParseParamValue(Args, "WasmPort"), out int P) && P > 0 && P < 65536 ? P : 8900;
 		// The editor's Wasm.LaunchOn passes these two through the environment (its launcher profile has no
@@ -1332,30 +1454,6 @@ public class WasmPlatform : Platform
 		int ServeSeconds = int.TryParse(ParseParamValue(Args, "WasmServeSeconds") ?? Environment.GetEnvironmentVariable("UE59_WASM_SERVE_SECONDS"), out int S) ? S : 0;
 		bool bOpenBrowser = !Args.Any(x => x.Equals("-WasmNoBrowser", StringComparison.OrdinalIgnoreCase))
 			&& Environment.GetEnvironmentVariable("UE59_WASM_NO_BROWSER") != "1";
-
-		// The editor's Launch On stages without -package, and the page cannot start without wasm-manifest.json
-		// ("The game files are missing"): finish the page here the way Package does
-		// A manifest older than a staged file is from an earlier packaged run into a kept stage: redo it
-		FileReference Manifest = FileReference.Combine(SC.StageDirectory, "wasm-manifest.json");
-		if (!FileReference.Exists(Manifest))
-		{
-			Logger.LogInformation("Wasm: the stage was not packaged (Launch On): writing the page's file lists before serving");
-			Package(Params, SC, 0);
-		}
-		else
-		{
-			DateTime ManifestTime = File.GetLastWriteTimeUtc(Manifest.FullName);
-			// only the files the manifest lists (WriteManifest's filter): Package's own later outputs do not count
-			bool bStale = Directory.EnumerateFiles(SC.StageDirectory.FullName, "*", SearchOption.AllDirectories)
-				.Select(F => (Full: F, Relative: Path.GetRelativePath(SC.StageDirectory.FullName, F).Replace('\\', '/')))
-				.Where(F => F.Relative.Contains('/') && !F.Relative.Contains("/Binaries/") && !F.Relative.EndsWith(".br"))
-				.Any(F => File.GetLastWriteTimeUtc(F.Full) > ManifestTime);
-			if (bStale)
-			{
-				Logger.LogInformation("Wasm: wasm-manifest.json is older than staged files (a kept stage): writing the page's file lists again");
-				Package(Params, SC, 0);
-			}
-		}
 
 		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
 		if (!FileReference.Exists(Serve))
@@ -1390,6 +1488,14 @@ public class WasmPlatform : Platform
 		// The browser: the Launch On device (Wasm@Chrome, Wasm@Edge, Wasm@Firefox; Wasm@LocalBrowser = the default
 		// browser), or -WasmBrowser=<name>
 		string Browser = ParseParamValue(Args, "WasmBrowser") ?? Params.DeviceNames.FirstOrDefault() ?? "LocalBrowser";
+		// A run whose command has no Package step (-stage -run, -skipstage, -prestaged; the editor's Launch On adds -deploy, so
+		// that step packages it), or a stage that a stopped package or web tool left without its lists: the run step finishes
+		// the page the way Package does
+		if (!HasPageLists(SC.StageDirectory))
+		{
+			Logger.LogInformation("Wasm: the stage changed after its last package, or was never packaged: writing the page's file lists before serving it");
+			Package(Params, SC, 0);
+		}
 		IProcessResult Server = Run(PythonExe, ServeArgs, null, ClientRunFlags | ERunOptions.NoWaitForExit);
 
 		// The run's own arguments go to the page as ?args= (the page puts them first; UE reads a map from the first token)
@@ -1730,6 +1836,8 @@ public class WasmPlatform : Platform
 		{
 			throw new AutomationException("Wasm: -deploy: the deploy tool is missing: {0}", Tool);
 		}
+		// The plan reads the stage's file lists
+		RequirePageLists(Params, SC, "-deploy");
 		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}", Tool.FullName,
 			SC.StageDirectory.FullName, Host, Prefix, Out.FullName, Previous == null ? "" : " --previous " + Previous);
 		IProcessResult Result = Run(GetPythonExe(), ToolArgs, null, ERunOptions.Default);
@@ -2813,7 +2921,7 @@ public class WasmPlatform : Platform
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json" || IsContainerPiece(Relative) || IsLayoutRecord(Relative))
+			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative.EndsWith(".tmp") || Relative == "wasm-manifest.json" || IsContainerPiece(Relative) || IsLayoutRecord(Relative))
 			{
 				continue;
 			}
@@ -3005,7 +3113,7 @@ public class WasmPlatform : Platform
 		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
 		{
 			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
-			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/') || IsContainerPiece(Relative) || IsLayoutRecord(Relative))   // .symbols: a debug file
+			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".tmp") || Relative.EndsWith(".symbols") || !Relative.Contains('/') || IsContainerPiece(Relative) || IsLayoutRecord(Relative))   // .symbols: a debug file
 			{
 				continue;
 			}
@@ -3025,7 +3133,10 @@ public class WasmPlatform : Platform
 			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}{5}{6}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code,
 				Set == null ? "" : ", \"set\": \"" + Set + "\"", PageTags(Relative, Layout)));
 		}
-		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-cache.json"), "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
+		// Whole or not at all, through a temporary file and a rename: the run step takes its presence for a finished package
+		string CacheList = Path.Combine(StageDirectory.FullName, "wasm-cache.json");
+		System.IO.File.WriteAllText(CacheList + ".tmp", "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
+		System.IO.File.Move(CacheList + ".tmp", CacheList, true);
 		Logger.LogInformation("Wasm: wasm-cache.json lists {Count} files", Entries.Count);
 	}
 
