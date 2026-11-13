@@ -1109,9 +1109,21 @@ void FMeshDescription::CreatePolygon_Internal(const FPolygonID PolygonID, const 
 	TArray<FIntVector3, TInlineAllocator<8>> Triangulation;
 	Triangulation.SetNum(VertexInstanceIDs.Num() - 2);
 	
+	// If we're reconstructing the polygon, the polygon might be in the groups already, so we leave it as is.
+	// If not, we assign the polygon to the given group -- removing it from an existing group, if it differs.
 	check(PolygonGroupID != INDEX_NONE);
-	PolygonPolygonGroups[PolygonID] = PolygonGroupID;
-	PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID, PolygonID);
+	
+	const FPolygonGroupID ExistingPolygonGroupID = PolygonPolygonGroups[PolygonID];
+	if (ExistingPolygonGroupID != PolygonGroupID)
+	{
+		// Remove the existing polygon-group relation, if it was set before. Otherwise, AddReferenceToKey will fail.
+		if (ExistingPolygonGroupID != INDEX_NONE)
+		{
+			PolygonGroupToPolygons.RemoveReferenceFromKey(ExistingPolygonGroupID, PolygonID);
+		}
+		PolygonPolygonGroups[PolygonID] = PolygonGroupID;
+		PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID, PolygonID);
+	}
 	
 	ComputePolygonTriangulation_Internal(VertexInstanceIDs, Triangulation);
 	SetPolygonTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, nullptr, OutEdgeIDs);
