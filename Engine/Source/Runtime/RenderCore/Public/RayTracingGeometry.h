@@ -175,7 +175,7 @@ public:
 		// Created with its acceleration structure and never streamed (non-streaming geometry, inlined mesh LODs).
 		NotStreamable,
 
-		// RHI object is a streaming placeholder (no acceleration structure memory) until InitRHIForStreaming(...).
+		// RHI object is a null placeholder (see FRayTracingGeometryInitializer::CreateNull) until InitRHIForStreaming(...).
 		StreamedOut,
 
 		// Has its acceleration structure and can be streamed out using ReleaseRHIForStreaming(...).

@@ -1671,7 +1671,6 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
 			FRayTracingGeometryInitializer IntermediateInitializer = Geometry->GetInitializer();
-			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 			IntermediateInitializer.OfflineData = nullptr;
 
 			FRayTracingGeometryRHIRef IntermediateRayTracingGeometry = RHICmdList.CreateRayTracingGeometry(IntermediateInitializer);

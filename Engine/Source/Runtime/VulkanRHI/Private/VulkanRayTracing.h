@@ -193,10 +193,10 @@ public:
 	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetDeviceAddress(); }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as a null geometry.
 	void TakeOwnership(FVulkanRayTracingGeometry& Other);
 
-	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	// Releases owned resources, leaving this as a null geometry.
 	void ReleaseOwnership();
 
 	using FRHIRayTracingGeometry::Initializer;

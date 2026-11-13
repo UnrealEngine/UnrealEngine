@@ -3468,7 +3468,7 @@ enum ERayTracingGeometryType
 };
 DECLARE_INTRINSIC_TYPE_LAYOUT(ERayTracingGeometryType);
 
-enum class ERayTracingGeometryInitializerType : uint8
+enum class UE_DEPRECATED(6.0, "Streaming is no longer an RHI concept. Use FRayTracingGeometryInitializer::CreateNull() to create a placeholder geometry that is later replaced using RHIReplaceResources.") ERayTracingGeometryInitializerType : uint8
 {
 	// Fully initializes the RayTracingGeometry object: creates underlying buffer and initializes shader parameters.
 	Rendering,
@@ -3479,7 +3479,9 @@ enum class ERayTracingGeometryInitializerType : uint8
 	// Creates buffers but does not create shader parameters. Used for intermediate objects in the streaming system.
 	StreamingSource,
 };
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 DECLARE_INTRINSIC_TYPE_LAYOUT(ERayTracingGeometryInitializerType);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 enum class ERHIOpacityMicromapFormat : uint8
 {
@@ -3618,7 +3620,14 @@ public:
 	bool bAllowUpdate = false;
 	bool bAllowCompaction = true;
 	bool bTemplate = false;
+
+	// Set by CreateNull(). Null geometries own no acceleration structure memory and only serve as placeholders to be replaced using RHIReplaceResources.
+	bool bNullResource = false;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Streaming is no longer an RHI concept. Use FRayTracingGeometryInitializer::CreateNull() to create a placeholder geometry that is later replaced using RHIReplaceResources.")
 	ERayTracingGeometryInitializerType Type = ERayTracingGeometryInitializerType::Rendering;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Partitions of geometry to allow different shader and resource bindings.
 	// All ray tracing geometries must have at least one segment.
@@ -3638,6 +3647,58 @@ public:
 	FDebugName DebugName;
 	// Store the path name of the owner object for resource tracking. FMemoryImageName allows a conversion to/from FName.
 	FName OwnerName;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRayTracingGeometryInitializer() = default;
+	FRayTracingGeometryInitializer(const FRayTracingGeometryInitializer&) = default;
+	FRayTracingGeometryInitializer(FRayTracingGeometryInitializer&&) = default;
+	FRayTracingGeometryInitializer& operator=(const FRayTracingGeometryInitializer&) = default;
+	FRayTracingGeometryInitializer& operator=(FRayTracingGeometryInitializer&&) = default;
+	~FRayTracingGeometryInitializer() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Creates an initializer for a placeholder geometry that is expected to be replaced by a fully initialized geometry using RHIReplaceResources.
+	// Null geometries own no acceleration structure memory and cannot be built or referenced by a ray tracing scene.
+	static FRayTracingGeometryInitializer CreateNull(const FDebugName& InDebugName, FName InOwnerName = NAME_None)
+	{
+		FRayTracingGeometryInitializer Result;
+		Result.bNullResource = true;
+		Result.DebugName = InDebugName;
+		Result.OwnerName = InOwnerName;
+		return Result;
+	}
+
+	bool IsNull() const
+	{
+		if (bNullResource)
+		{
+			// The null initializer should only carry debug information.
+			check(Segments.IsEmpty() && SegmentsOpacityMicromaps.IsEmpty() && !IndexBuffer && TotalPrimitiveCount == 0 && OfflineData == nullptr && SourceGeometry == nullptr);
+			return true;
+		}
+
+		return false;
+	}
+
+	// Returns true if the index buffer or any segment vertex buffer is still a null placeholder (e.g. streamed out buffers that are about to be replaced using RHIReplaceResources).
+	// Buffer descs change when the buffers are replaced, so this should be called at the bottom of the pipe (e.g. from an enqueued lambda) to be ordered with the replacement.
+	bool ReferencesNullBuffers() const
+	{
+		if (IndexBuffer && IndexBuffer->GetDesc().IsNull())
+		{
+			return true;
+		}
+
+		for (const FRayTracingGeometrySegment& Segment : Segments)
+		{
+			if (Segment.VertexBuffer && Segment.VertexBuffer->GetDesc().IsNull())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	uint32 GetIndexBufferStride() const
 	{
@@ -3719,15 +3780,18 @@ inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTrac
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (LHS.OfflineData != RHS.OfflineData
 		|| LHS.SourceGeometry != RHS.SourceGeometry
 		|| LHS.bFastBuild != RHS.bFastBuild
 		|| LHS.bAllowUpdate != RHS.bAllowUpdate
 		|| LHS.bAllowCompaction != RHS.bAllowCompaction
+		|| LHS.bNullResource != RHS.bNullResource
 		|| LHS.Type != RHS.Type)
 	{
 		return false;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Can't compare DebugName directly due to FDebugName not having equality operator
 	if (LHS.OwnerName != RHS.OwnerName)

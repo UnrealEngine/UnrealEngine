@@ -597,9 +597,9 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 		const FRayTracingGeometryInitializer& DstInitializer = P.Dst->GetInitializer();
 		const FRayTracingGeometryInitializer& SrcInitializer = P.Src->GetInitializer();
 
-		RHI_VALIDATION_CHECK(DstInitializer.Type == ERayTracingGeometryInitializerType::Rendering,
-			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be a Rendering geometry."), *DstInitializer.DebugName.ToString()));
-		RHI_VALIDATION_CHECK(SrcInitializer.Type != ERayTracingGeometryInitializerType::StreamingDestination,
+		RHI_VALIDATION_CHECK(!DstInitializer.IsNull(),
+			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must not be a null geometry."), *DstInitializer.DebugName.ToString()));
+		RHI_VALIDATION_CHECK(!SrcInitializer.IsNull(),
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Src geometry '%s' must own a built acceleration structure."), *SrcInitializer.DebugName.ToString()));
 		RHI_VALIDATION_CHECK(RHIIsRayTracingGeometryTopologyEquivalent(DstInitializer, SrcInitializer),
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must have an initializer topology-equivalent to the one of Src geometry '%s' (see RHIIsRayTracingGeometryTopologyEquivalent)."),
@@ -607,6 +607,48 @@ void FValidationRHI::ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayT
 		RHI_VALIDATION_CHECK(P.Dst->GetSizeInfo().ResultSize >= P.Src->GetSizeInfo().ResultSize,
 			*FString::Printf(TEXT("RHICopyAccelerationStructures: Dst geometry '%s' (%llu bytes) is smaller than clone source '%s' (%llu bytes)."),
 				*DstInitializer.DebugName.ToString(), P.Dst->GetSizeInfo().ResultSize, *SrcInitializer.DebugName.ToString(), P.Src->GetSizeInfo().ResultSize));
+	}
+}
+
+void FValidationRHI::ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params)
+{
+	for (const FRayTracingGeometryBuildParams& P : Params)
+	{
+		const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+
+		RHI_VALIDATION_CHECK(!Initializer.IsNull(),
+			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' is a null geometry, which owns no acceleration structure memory and cannot be built."), *Initializer.DebugName.ToString()));
+
+		// The RHI applies P.Segments vertex buffer overrides after validation, so check the buffers that the build will use.
+		TConstArrayView<FRayTracingGeometrySegment> Segments = Initializer.Segments;
+		if (P.Segments.Num() > 0)
+		{
+			Segments = P.Segments;
+		}
+
+		bool bReferencesNullBuffers = Initializer.IndexBuffer && Initializer.IndexBuffer->GetDesc().IsNull();
+		for (const FRayTracingGeometrySegment& Segment : Segments)
+		{
+			bReferencesNullBuffers |= Segment.VertexBuffer && Segment.VertexBuffer->GetDesc().IsNull();
+		}
+
+		RHI_VALIDATION_CHECK(!bReferencesNullBuffers,
+			*FString::Printf(TEXT("RHIBuildAccelerationStructures: Geometry '%s' references null placeholder buffers, which must be replaced before building."), *Initializer.DebugName.ToString()));
+	}
+}
+
+void FValidationRHI::ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params)
+{
+	for (const FRayTracingSceneBuildParams& P : Params)
+	{
+		for (const FRHIRayTracingGeometry* Geometry : P.ReferencedGeometries)
+		{
+			if (Geometry)
+			{
+				RHI_VALIDATION_CHECK(!Geometry->GetInitializer().IsNull(),
+					*FString::Printf(TEXT("RHIBuildAccelerationStructures: Ray tracing scene references null geometry '%s', which cannot be instanced in a ray tracing scene."), *Geometry->GetInitializer().DebugName.ToString()));
+			}
+		}
 	}
 }
 

@@ -950,6 +950,22 @@ public:
 
 	inline FRayTracingGeometryRHIRef CreateRayTracingGeometry(const FRayTracingGeometryInitializer& Initializer)
 	{
+		// Translate the deprecated initializer type so RHIs never see it.
+		// TODO: Remove when FRayTracingGeometryInitializer::Type is removed.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
+		{
+			return GDynamicRHI->RHICreateRayTracingGeometry(*this, FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName));
+		}
+
+		if (Initializer.Type == ERayTracingGeometryInitializerType::StreamingSource)
+		{
+			FRayTracingGeometryInitializer RenderingInitializer = Initializer;
+			RenderingInitializer.Type = ERayTracingGeometryInitializerType::Rendering;
+			return GDynamicRHI->RHICreateRayTracingGeometry(*this, RenderingInitializer);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		return GDynamicRHI->RHICreateRayTracingGeometry(*this, Initializer);
 	}
 

@@ -33,10 +33,10 @@ public:
 	FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& InInitializer);
 	~FMetalRayTracingGeometry();
 
-	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as an empty placeholder.
+	// Moves Other's resources into this geometry (see RHIReplaceResources). Like buffers, this geometry keeps its own names and Other is left as a null geometry.
 	void TakeOwnership(FMetalRayTracingGeometry& Other);
 
-	// Releases owned resources, leaving this as an empty placeholder (ERayTracingGeometryInitializerType::StreamingDestination).
+	// Releases owned resources, leaving this as a null geometry.
 	void ReleaseOwnership();
 
 	void ReleaseDescriptors();
@@ -80,7 +80,6 @@ public:
 private:
 	FMetalDevice& Device;
 
-	uint32 AccelerationStructureIndex;
 	FMetalAccelerationStructure* AccelerationStructure = nullptr;
 	
 	TArray<FRHIDescriptorHandle> HitGroupSystemVertexViews;

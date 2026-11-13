@@ -290,7 +290,8 @@ static const TCHAR* LexToString(FRayTracingGeometry::EStreamingState StreamingSt
 	}
 }
 
-// Stored initializers are always Rendering: the streaming state replaces the StreamingDestination type, and only intermediate RHI geometries use StreamingSource.
+// Translates the deprecated initializer type: StreamingDestination maps to EStreamingState::StreamedOut and stored initializers are always Rendering.
+// TODO: Remove when FRayTracingGeometryInitializer::Type is removed.
 static FRayTracingGeometry::EStreamingState TranslateInitializerType(FRayTracingGeometryInitializer& InOutInitializer, FRayTracingGeometry::EStreamingState InStreamingState)
 {
 	FRayTracingGeometry::EStreamingState StreamingState = InStreamingState;
@@ -298,7 +299,7 @@ static FRayTracingGeometry::EStreamingState TranslateInitializerType(FRayTracing
 	if (InOutInitializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
 	{
 		checkf(InStreamingState == FRayTracingGeometry::EStreamingState::NotStreamable,
-			TEXT("RayTracingGeometry (%s) initializer has StreamingDestination type and streaming state %s. Pass EStreamingState::StreamedOut instead of the StreamingDestination type."),
+			TEXT("RayTracingGeometry (%s) initializer has deprecated StreamingDestination type and streaming state %s. Pass EStreamingState::StreamedOut instead."),
 			*InOutInitializer.DebugName.ToString(), LexToString(InStreamingState));
 
 		StreamingState = FRayTracingGeometry::EStreamingState::StreamedOut;
@@ -306,7 +307,7 @@ static FRayTracingGeometry::EStreamingState TranslateInitializerType(FRayTracing
 	else
 	{
 		ensureMsgf(InOutInitializer.Type != ERayTracingGeometryInitializerType::StreamingSource,
-			TEXT("RayTracingGeometry (%s) initializer has StreamingSource type, which is only valid for intermediate RHI geometries."), *InOutInitializer.DebugName.ToString());
+			TEXT("RayTracingGeometry (%s) initializer has deprecated StreamingSource type. Streaming intermediates are regular Rendering geometries."), *InOutInitializer.DebugName.ToString());
 	}
 
 	InOutInitializer.Type = ERayTracingGeometryInitializerType::Rendering;
@@ -448,7 +449,7 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 	ON_SCOPE_EXIT
 	{
 		// Offline data ownership is transferred to the RHI, which discards it after use.
-		// It is no longer valid to use it after this point. When no RHI object was created, RawData is kept and the next CreateRayTracingGeometry() hands it off again.
+		// It is no longer valid to use it after this point. When no RHI object or only a null placeholder was created, RawData is kept and the next CreateRayTracingGeometry() hands it off again.
 		Initializer.OfflineData = nullptr;
 
 		GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
@@ -481,15 +482,11 @@ void FRayTracingGeometry::CreateRayTracingGeometry(FRHICommandListBase& RHICmdLi
 		return;
 	}
 
-	// Streamed out geometries are created in invalid state until they are streamed in (see InitRHIForStreaming).
-	// The placeholder has no acceleration structure memory, so it is never built: stream-in requests the build once it replaces the placeholder.
+	// Streamed out geometries stay in invalid state with a null placeholder RHI object until they are streamed in (see InitRHIForStreaming).
+	// Null geometries own no acceleration structure memory and have nothing to build.
 	if (IsStreamedOut())
 	{
-		FRayTracingGeometryInitializer PlaceholderInitializer = Initializer;
-		PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-
-		RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(PlaceholderInitializer);
-
+		RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName));
 		return;
 	}
 

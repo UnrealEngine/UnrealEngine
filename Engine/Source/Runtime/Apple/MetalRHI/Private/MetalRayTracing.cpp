@@ -2126,6 +2126,12 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 	bHasPendingCompactionRequests(false),
 	Device(InDevice)
 {
+	// Null geometries are placeholders that own no memory until they take ownership of another geometry (see FMetalRayTracingGeometry::TakeOwnership).
+	if (Initializer.IsNull())
+	{
+		return;
+	}
+
 	const uint32 IndexBufferStride = Initializer.GetIndexBufferStride();
 	checkf(!Initializer.IndexBuffer || (IndexBufferStride == 2 || IndexBufferStride == 4), TEXT("Index buffer must be 16 or 32 bit if in use."));
 
@@ -2141,16 +2147,6 @@ FMetalRayTracingGeometry::FMetalRayTracingGeometry(FMetalDevice& InDevice, FRHIC
 	else
 	{
 		SizeInfo = CalcRayTracingGeometrySize(Device, AccelerationStructureDescriptor);
-	}
-
-	AccelerationStructureIndex = 0;
-
-	// If this RayTracingGeometry going to be used as streaming destination
-	// we don't want to allocate its memory as it will be replaced later by streamed version
-	// but we still need correct SizeInfo as it is used to estimate its memory requirements outside of RHI.
-	if (Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
-	{
-		return;
 	}
 
 	FString DebugNameString = Initializer.DebugName.ToString();
@@ -2179,9 +2175,6 @@ void FMetalRayTracingGeometry::TakeOwnership(FMetalRayTracingGeometry& Other)
 	AccelerationStructure = Other.AccelerationStructure;
 	Other.AccelerationStructure = nullptr;
 
-	AccelerationStructureIndex = Other.AccelerationStructureIndex;
-	Other.AccelerationStructureIndex = 0;
-
 	SizeInfo = Other.SizeInfo;
 	Other.SizeInfo = {};
 
@@ -2191,7 +2184,6 @@ void FMetalRayTracingGeometry::TakeOwnership(FMetalRayTracingGeometry& Other)
 	Initializer = MoveTemp(Other.Initializer);
 	Initializer.DebugName = InitializerDebugName;
 	Initializer.OwnerName = InitializerOwnerName;
-	Initializer.Type = ERayTracingGeometryInitializerType::Rendering;
 
 	Other.ReleaseOwnership();
 
@@ -2208,17 +2200,12 @@ void FMetalRayTracingGeometry::ReleaseOwnership()
 		FMetalDynamicRHI::Get().DeferredDelete(AccelerationStructure);
 	}
 	AccelerationStructure = nullptr;
-	AccelerationStructureIndex = 0;
 	
 	ReleaseDescriptors();
 	ReleaseBindlessHandles();
 	HitGroupSystemParameters.Reset();
 
-	FRayTracingGeometryInitializer PlaceholderInitializer;
-	PlaceholderInitializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-	PlaceholderInitializer.DebugName = Initializer.DebugName;
-	PlaceholderInitializer.OwnerName = Initializer.OwnerName;
-	Initializer = MoveTemp(PlaceholderInitializer);
+	Initializer = FRayTracingGeometryInitializer::CreateNull(Initializer.DebugName, Initializer.OwnerName);
 	SizeInfo = {};
 }
 

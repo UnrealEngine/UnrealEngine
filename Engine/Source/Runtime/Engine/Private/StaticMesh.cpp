@@ -2734,7 +2734,6 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
 			FRayTracingGeometryInitializer IntermediateInitializer = RayTracingGeometry->GetInitializer();
-			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 			if (!RayTracingGeometry->RawData.IsEmpty())
 			{
