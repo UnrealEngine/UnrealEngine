@@ -2008,8 +2008,26 @@ export class PerforceContext {
 	revertAndDelete(roboWorkspace: string, cl: number, edgeServerAddress?: string) {
 		return this.revert(roboWorkspace, cl, [], edgeServerAddress)
 		.then(() => {
-			return this.deleteCl(roboWorkspace, cl, edgeServerAddress);	
+			return this.deleteCl(roboWorkspace, cl, edgeServerAddress);
 		})
+	}
+
+	// For a changelist that is usually empty, e.g. one a merge had nothing to integrate into: delete it, and
+	// revert first only if p4 refuses because files are open. p4 refuses that way with exit code 0.
+	async deleteClRevertingIfOpen(roboWorkspace: RoboWorkspace, cl: number, edgeServerAddress?: string) {
+		let output = ''
+		try {
+			output = await this._execP4(roboWorkspace, ['change', '-d', cl.toString()], {serverAddress: edgeServerAddress})
+		}
+		catch (reason) {
+			if (!isExecP4Error(reason) || !reason[1].match(/Change (\d+) unknown\./)) {
+				throw reason
+			}
+		}
+		if (output.includes("can't be deleted")) {
+			await this.revert(roboWorkspace, cl, [], edgeServerAddress)
+			await this.deleteCl(roboWorkspace, cl, edgeServerAddress)
+		}
 	}
 
 	// list files in changelist that need to be resolved

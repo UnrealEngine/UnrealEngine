@@ -112,6 +112,35 @@ export async function runTests(parentLogger: ContextualLogger) {
 		&& Object.keys(core.ops).length === 1 && core.totals.p4Commands === 2, core)
 	expect('a caller command is put down to the caller op, not the core op', mcp.ops.trackChange?.p4Commands === 1 && !mcp.ops.nodePoll, mcp)
 
+	// deleteClRevertingIfOpen: one command for an empty changelist, revert and delete only when p4 refuses
+	const deleteWith = async (outcomes: (() => Promise<string>)[]) => {
+		const commands: string[] = []
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4._execP4 = (_ws: any, args: string[]) => {
+			commands.push(args.slice(0, 2).join(' '))
+			return outcomes.shift()!()
+		}
+		try {
+			await p4.deleteClRevertingIfOpen('ws', 5)
+			return {commands}
+		}
+		catch (err) {
+			return {commands, err}
+		}
+	}
+	let deleted = await deleteWith([async () => 'Change 5 deleted.\n'])
+	expect('an empty changelist is deleted with one command', deleted.commands.join() === 'change -d' && !deleted.err, deleted)
+	deleted = await deleteWith([
+		async () => "Change 5 has 1 open file(s) associated with it and can't be deleted.\n",
+		async () => '//ws/a - was edit, reverted\n',
+		async () => 'Change 5 deleted.\n'
+	])
+	expect('open files are reverted, then the changelist deleted', deleted.commands.join() === 'change -d,revert -c,change -d' && !deleted.err, deleted)
+	deleted = await deleteWith([async () => { throw [new Error('P4 Error'), 'Change 5 unknown.\n'] }])
+	expect('a changelist already gone is not an error', deleted.commands.length === 1 && !deleted.err, deleted)
+	deleted = await deleteWith([async () => { throw [new Error('P4 Error: connect failed'), 'connect failed\n'] }])
+	expect('any other failure is passed on', !!deleted.err, deleted)
+
 	const chunks = chunkByArgLength(Array.from({length: 300}, (_, i) => `//Depot/Main/${'x'.repeat(90)}/${i}`))
 	expect('chunkByArgLength keeps every path, in order, under the limit',
 		chunks.flat().every((p, i) => p.endsWith(`/${i}`)) && chunks.flat().length === 300 && chunks.length > 1

@@ -728,11 +728,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// integration not necessary
 		this.edgeBotLogger.info(msg)
 		if (pending.newCl > 0) {
-			// revert before delete: change -d refuses a CL with open files (the
-			// 'redundant' backout-restore path can reach here with files still open).
 			const p4 = targetServerP4 || this.p4
-			await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
-			await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+			if (reason) {
+				// the integrate opened nothing, so the CL is almost always empty
+				await p4.deleteClRevertingIfOpen(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+			}
+			else {
+				// e.g. skip-if-unchanged, a filter skip or a redundant backout restore: files are open, and
+				// change -d refuses a CL with open files
+				await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
+				await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
+			}
 		}
 		return new EdgeIntegrationDetails('nothing to do', msg)
 	}
