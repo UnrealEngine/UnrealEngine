@@ -84,6 +84,24 @@ static bool IsAnAstleySingleFrom91(const TCHAR* Cassette)
 	return false;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+/**
+ * Engine switches that callers may pass with the command options, the engine reads them with FParse::Param.
+ * Without this the command would reject them unless they came after "--".
+ */
+static bool IsEngineSwitch(FStringView Arg)
+{
+	for (FStringView Switch : { TEXTVIEW("-BuildMachine"), TEXTVIEW("-Unattended") })
+	{
+		if (Arg.Equals(Switch, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -173,7 +191,8 @@ FContext::FContext(const FArguments& InArguments, int32 ArgC, const TCHAR* const
 {
 	SetArguments(InArguments);
 
-	auto NextArg = [&ArgC, &ArgV, i=int32(1), Pending=FStringView()] () mutable -> FStringView
+	FStringView Pending;
+	auto NextArg = [&ArgC, &ArgV, &Pending, i=int32(1)] () mutable -> FStringView
 	{
 		ArgC--;
 		if (auto Ret = Pending; !Ret.IsEmpty())
@@ -194,7 +213,7 @@ FContext::FContext(const FArguments& InArguments, int32 ArgC, const TCHAR* const
 	};
 
 	int32 PendingOptional = -1;
-	auto HandleOptional = [this, &PendingOptional] (FStringView Arg)
+	auto HandleOptional = [this, &PendingOptional, &Pending] (FStringView Arg)
 	{
 		if (int32 i = PendingOptional; i >= 0)
 		{
@@ -225,6 +244,17 @@ FContext::FContext(const FArguments& InArguments, int32 ArgC, const TCHAR* const
 
 			Values[i].Buffer[0] = 1;
 			SetMask |= 1ull << uint64(i);
+			return;
+		}
+
+		if (IsEngineSwitch(Arg))
+		{
+			/** Engine switches take no value. Skipping one with a suffix would leave the suffix to be parsed as the next argument */
+			if (!Pending.IsEmpty())
+			{
+				FatalError<Error::FUnexpectedValue>(Pending);
+			}
+
 			return;
 		}
 
@@ -539,6 +569,8 @@ void CommandTest()
 		{ {TEXT("-string"), TEXT("abc")}, TEXT("abc"), false },
 		{ {TEXT("-string"), TEXT("a=c"), TEXT("-bool")}, TEXT("a=c"), true },
 		{ {TEXT("-string=a=c")}, TEXT("a=c"), false },
+		{ {TEXT("-BuildMachine"), TEXT("-bool"), TEXT("-unattended")}, TEXT(""), true },
+		{ {TEXT("-string"), TEXT("abc"), TEXT("-buildmachine")}, TEXT("abc"), false },
 	};
 	for (auto& TestCase : TestCases0)
 	{
@@ -554,6 +586,16 @@ void CommandTest()
 	{
 		try { TestContext(MoveTemp(TestCase)); }
 		catch (const Error::FMissingValue&) { continue; }
+		check(false);
+	}
+
+	for (TestArgs TestCase : {
+			TestArgs{ TEXT("-Unattended=--"), TEXT("-bool") },
+			TestArgs{ TEXT("-BuildMachine=1") },
+		})
+	{
+		try { TestContext(MoveTemp(TestCase)); }
+		catch (const Error::FUnexpectedValue&) { continue; }
 		check(false);
 	}
 
