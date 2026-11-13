@@ -460,6 +460,43 @@ namespace UE::DisplayCluster::RootActor_Editor
 		}
 
 	}
+
+	/**
+	 * Syncs custom time step to instance
+	 *
+	 * @param InstanceDCRA An instance of the nDisplay root actor.
+	 */
+	static void PropagateCustomTimeStepFromDefault_Editor(ADisplayClusterRootActor* InstanceDCRA)
+	{
+		if (!IsValid(InstanceDCRA))
+		{
+			return;
+		}
+
+		const UDisplayClusterBlueprint* const DCBP = Cast<UDisplayClusterBlueprint>(UBlueprint::GetBlueprintFromClass(InstanceDCRA->GetClass()));
+
+		if (!IsValid(DCBP))
+		{
+			return;
+		}
+
+		const UDisplayClusterConfigurationData* const ArchetypeConfig = DCBP->GetConfig();
+		const UDisplayClusterConfigurationData* const InstanceConfig = InstanceDCRA->GetConfigData();
+
+		if (!IsValid(ArchetypeConfig) ||
+			!IsValid(InstanceConfig) ||
+			!IsValid(ArchetypeConfig->Cluster) ||
+			!IsValid(InstanceConfig->Cluster))
+		{
+			return;
+		}
+
+		InstanceConfig->Cluster->TimeManagement.TimeStep = nullptr;
+		if (IsValid(ArchetypeConfig->Cluster->TimeManagement.TimeStep))
+		{
+			InstanceConfig->Cluster->TimeManagement.TimeStep = DuplicateObject(ArchetypeConfig->Cluster->TimeManagement.TimeStep, InstanceConfig->Cluster);
+		}
+	}
 };
 
 
@@ -492,6 +529,9 @@ void ADisplayClusterRootActor::RerunConstructionScripts()
 			// load archetype defaults but this makes it so they are always in sync even when
 			// the archetype is being edited, since the instances get reconstructed but not re-deserialized.
 			PropagateMediaSettingsFromDefault_Editor(this);
+
+			// Also propagate the custom time step, which is an instanced property.
+			PropagateCustomTimeStepFromDefault_Editor(this);
 		}
 		RerunConstructionScripts_Editor();
 	}

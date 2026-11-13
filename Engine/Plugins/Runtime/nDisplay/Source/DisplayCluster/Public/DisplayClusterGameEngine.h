@@ -61,7 +61,12 @@ protected:
 	virtual void UpdateTimeAndHandleMaxTickRate() override;
 
 protected:
+
 	virtual bool InitializeInternals();
+
+	/** Sets up custom nDisplay timestep */
+	virtual void InitializeCustomTimestep();
+
 	EDisplayClusterOperationMode DetectOperationMode() const;
 	bool GetResolvedNodeId(const UDisplayClusterConfigurationData* ConfigData, FString& NodeId) const;
 	bool ValidateConfigFile(const FString& FilePath);
@@ -103,4 +108,7 @@ private:
 
 	// Flag used to suspend rendering and avoid Redraw method that leads to barrier lock among multiplayer client nodes, used in MP mode only
 	bool bIsRenderingSuspended = false;
+
+	/** Whether custom timestep configuration has been done already. */
+	bool bProcessedTimestepConfiguration = false;
 };

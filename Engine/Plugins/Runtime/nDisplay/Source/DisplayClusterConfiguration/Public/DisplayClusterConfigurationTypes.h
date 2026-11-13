@@ -11,6 +11,7 @@
 #include "DisplayClusterConfigurationTypes_ICVFX.h"
 #include "DisplayClusterConfigurationTypes_Viewport.h"
 #include "DisplayClusterConfigurationTypes_OutputRemap.h"
+#include "DisplayClusterConfigurationTypes_TimeManagement.h"
 #include "DisplayClusterEditorPropertyReference.h"
 
 #include "DisplayClusterConfigurationVersion.h"
@@ -487,6 +488,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Configuration")
 	FDisplayClusterConfigurationFailoverSettings Failover;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Configuration")
+	FDisplayClusterConfigurationTimeManagement TimeManagement;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, EditFixedSize, Instanced, Category = NDisplay, meta = (DisplayThumbnail = false, HideProperty))
 	TMap<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>> Nodes;
