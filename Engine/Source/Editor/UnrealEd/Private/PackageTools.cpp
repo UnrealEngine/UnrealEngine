@@ -1169,11 +1169,8 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 			}
 		}
 		// Update the rendering resources for the levels of the current world if their map build data has changed (we skip this if reloading the current world).
-		else
+		else if (UWorld* CurrentWorldPtr = CurrentWorld.Get())
 		{
-			UWorld* CurrentWorldPtr = CurrentWorld.Get();
-			check(CurrentWorldPtr);
-
 			if (RemovedStreamingLevels.Num() > 0)
 			{
 				for (ULevelStreaming* StreamingLevel : RemovedStreamingLevels)
@@ -1760,7 +1757,13 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 
 			if (bShouldGenerateUniquePackageName)
 			{
-				FString NewPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), LongPackageName).ToString();
+				// MakeUniqueObjectName only checks in-memory objects, so also skip names of unloaded packages on disk
+				FString NewPackageName;
+				do
+				{
+					NewPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), LongPackageName).ToString();
+				}
+				while (FPackageName::DoesPackageExist(NewPackageName));
 				Package = NewObject<UPackage>(nullptr, *NewPackageName, RF_Public);
 			}
 
