@@ -41,7 +41,7 @@ namespace UE
 					return true;
 				}
 
-				const FMaterialResource* MaterialResource = InMaterial ? InMaterial->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+				const FMaterialResource* MaterialResource = InMaterial->GetMaterialResource(GMaxRHIShaderPlatform);
 				const FMaterialShaderMap* ShaderMap = MaterialResource ? MaterialResource->GetGameThreadShaderMap() : nullptr;
 
 				// Eye adaptation is updated between SSR input and tonemap, independently of scene-texture usage.
