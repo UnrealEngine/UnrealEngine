@@ -82,7 +82,7 @@ namespace ViewportDropHandler_Private
 		Positioning::FObjectPositioningTraceResult TraceResult =
 			Positioning::TraceWorldForPositionWithDefault(Cursor, *View, &Params);
 
-		Positioning::ConditionallyApplyDepthDropFallback(Cursor, *View, Client.GetWorld(),
+		const bool bUsedDepthFallback = Positioning::ConditionallyApplyDepthDropFallback(Cursor, *View, Client.GetWorld(),
 			[&Storage, IgnoreRows](TSet<FPrimitiveComponentId>& OutIds) 
 			{ 
 				using namespace UE::Editor::DataStorage;
@@ -108,16 +108,30 @@ namespace ViewportDropHandler_Private
 		FVector Location = TraceResult.Location;
 		FSnappingUtils::SnapPointToGrid(Location, FVector::ZeroVector, Client.GetWorld());
 
-		FVector VertexNormal;
-		if (!FSnappingUtils::SnapLocationToNearestVertex(Location, FVector2D(CursorPos), &Client, VertexNormal, false, {}))
+		const FVector TracedLocation = Location;
+		FVector SurfaceNormal(ForceInitToZero);
+		const bool bSnappedToVertex = FSnappingUtils::SnapLocationToNearestVertex(Location, FVector2D(CursorPos), &Client, SurfaceNormal, false, {});
+		// Vertex normals come through the component's inverse-transpose unnormalized.
+		SurfaceNormal = SurfaceNormal.GetSafeNormal();
+		// Vertex snapping reports success with a zero normal both when nothing is near the cursor (location unchanged, the trace normal
+		// still applies) and when it fell back to an actor's origin (location moved, no surface there). The fallbacks have no surface at all.
+		const bool bHasVertexNormal = bSnappedToVertex && !SurfaceNormal.IsNearlyZero();
+		const bool bHasTraceNormal = !bUsedDepthFallback && TraceResult.State == Positioning::FObjectPositioningTraceResult::HitSuccess
+			&& Location.Equals(TracedLocation);
+		if (!bHasVertexNormal)
 		{
-			VertexNormal = TraceResult.SurfaceNormal;
+			SurfaceNormal = TraceResult.SurfaceNormal;
 		}
 
 		FQuat Rotation = FQuat::Identity;
-		if (GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled)
+		const FSnapToSurfaceSettings& SnapSettings = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface;
+		if (SnapSettings.bEnabled && (bHasVertexNormal || bHasTraceNormal) && !SurfaceNormal.IsNearlyZero())
 		{
-			Rotation = FindActorAlignmentRotation(FQuat::Identity, FVector::UpVector, VertexNormal);
+			Location += SurfaceNormal * SnapSettings.SnapOffsetExtent;
+			if (SnapSettings.bSnapRotation)
+			{
+				Rotation = FindActorAlignmentRotation(FQuat::Identity, FVector::UpVector, SurfaceNormal);
+			}
 		}
 		return FTransform(Rotation, Location);
 	}

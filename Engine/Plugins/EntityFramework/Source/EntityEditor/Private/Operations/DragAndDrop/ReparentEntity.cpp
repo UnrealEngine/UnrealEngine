@@ -169,8 +169,20 @@ static TOptional<FResult> ReparentEntity(ICoreProvider& Storage, RowHandle Input
 				//  drop item drags, and we need to make sure that the interactive update is safe for it in a non-reparent case.
 				&& ensure(!bWouldReparent);
 
-			ETransformElements TransformedElements = GetChangedTransformElements(Component->GetGlobalFTransform(), TransformColumn->Value);
-			UE::SceneGraphAPI::SetGlobalTransformOnComponent(Component, TransformColumn->Value, TransformedElements, bInteractive);
+			if (const FDropRelativeTransformColumn* AuthoredTransform = Storage.GetColumn<FDropRelativeTransformColumn>(SourceRow))
+			{
+				Utilities::PlaceEntityAtDropTransform(SourceEntity, AuthoredTransform->Value, TransformColumn->Value, bInteractive);
+			}
+			else
+			{
+				// An existing entity's rotation and scale are its own, not authored defaults to tilt or reset, so a move only relocates it.
+				FTransform NewGlobalTransform = Component->GetGlobalFTransform();
+				if (!NewGlobalTransform.GetTranslation().Equals(TransformColumn->Value.GetTranslation()))
+				{
+					NewGlobalTransform.SetTranslation(TransformColumn->Value.GetTranslation());
+					UE::SceneGraphAPI::SetGlobalTransformOnComponent(Component, NewGlobalTransform, ETransformElements::Translation, bInteractive);
+				}
+			}
 		}
 	}
 

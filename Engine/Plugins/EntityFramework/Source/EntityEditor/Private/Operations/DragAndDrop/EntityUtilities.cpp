@@ -112,18 +112,7 @@ void ParseCreateEntityParams(FCreateEntityParams& InOutParams, const ICoreProvid
 
 	if (const FDropTransformColumn* Column = Storage.GetColumn<FDropTransformColumn>(InputRow))
 	{
-		FTransform Origin = FTransform::Identity;
-		if (InOutParams.ParentEntity)
-		{
-			if (const verse::transform_component* Component = InOutParams.ParentEntity->GetComponentByType<verse::transform_component>())
-			{
-				Origin = Component->GetGlobalFTransform();
-			}
-		}
-
-		// UE::SceneGraphUtil::CreateEntity sets coordinates in the local system, while the input is in global coordinates.
-		InOutParams.InitialTransform = Column->Value.GetRelativeTransform(Origin);
-		InOutParams.TransformedElements = ETransformElements::Translation | GetChangedTransformElements(*InOutParams.InitialTransform, FTransform::Identity);
+		InOutParams.DropTransform = Column->Value;
 	}
 
 	if (Storage.HasColumns<FDropPreviewTag>(InputRow))
@@ -136,7 +125,28 @@ void ParseCreateEntityParams(FCreateEntityParams& InOutParams, const ICoreProvid
 
 FCreateEntityResult CreateEntity(ICoreProvider& Storage, const FCreateEntityParams& Params)
 {
-	TNotNull<verse::entity*> NewEntity = SceneGraphUtil::CreateEntity(Params);
+	// The drop is applied through the creation params so the transform is written before the entity is attached. Writing it
+	// afterwards is a non-interactive edit on an initialized entity, which tears the whole subtree down and reinitializes it.
+	SceneGraphUtil::FCreateEntityParams CreateParams = Params;
+	FTransform AuthoredLocalTransform = FTransform::Identity;
+	if (Params.DropTransform.IsSet())
+	{
+		if (const verse::transform_component* Component = Params.EntityType->GetDefaultObject<verse::entity>()->GetComponentByType<verse::transform_component>())
+		{
+			AuthoredLocalTransform = Component->GetLocalFTransform();
+		}
+		FTransform ParentGlobalTransform = FTransform::Identity;
+		if (const verse::transform_component* ParentComponent = Params.ParentEntity ? Params.ParentEntity->GetComponentByType<verse::transform_component>() : nullptr)
+		{
+			ParentGlobalTransform = ParentComponent->GetGlobalFTransform();
+		}
+		// SceneGraphUtil::CreateEntity sets coordinates in the local system, while the drop transform is in global coordinates.
+		const FTransform InitialLocalTransform = (AuthoredLocalTransform * *Params.DropTransform).GetRelativeTransform(ParentGlobalTransform);
+		CreateParams.InitialTransform = InitialLocalTransform;
+		CreateParams.TransformedElements = GetChangedTransformElements(AuthoredLocalTransform, InitialLocalTransform);
+	}
+
+	TNotNull<verse::entity*> NewEntity = SceneGraphUtil::CreateEntity(CreateParams);
 	
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	checkf(Compatibility != nullptr, TEXT("Expected DataStorageCompatibility to exist."));
@@ -146,9 +156,29 @@ FCreateEntityResult CreateEntity(ICoreProvider& Storage, const FCreateEntityPara
 	if (Params.bPreview)
 	{
 		Storage.AddColumn<FHideRowFromUITag>(Row);
+		if (Params.DropTransform.IsSet())
+		{
+			Storage.AddColumn(Row, FDropRelativeTransformColumn{ .Value = AuthoredLocalTransform });
+		}
 	}
-	
+
 	return { NewEntity, Row };
+}
+
+void PlaceEntityAtDropTransform(TNotNull<verse::entity*> Entity, const FTransform& AuthoredLocalTransform, const FTransform& DropTransform, bool bInteractive)
+{
+	verse::transform_component* Component = SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(Entity);
+	if (!Component)
+	{
+		return;
+	}
+
+	const FTransform NewGlobalTransform = AuthoredLocalTransform * DropTransform;
+	const ETransformElements TransformedElements = GetChangedTransformElements(Component->GetGlobalFTransform(), NewGlobalTransform);
+	if (TransformedElements != ETransformElements::None)
+	{
+		SceneGraphAPI::SetGlobalTransformOnComponent(Component, NewGlobalTransform, TransformedElements, bInteractive);
+	}
 }
 
 }

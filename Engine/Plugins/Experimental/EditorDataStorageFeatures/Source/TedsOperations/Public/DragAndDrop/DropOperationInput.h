@@ -32,6 +32,14 @@ struct FDropOperationTransformColumn final : public FEditorDataStorageColumn
 	FTransform Value;
 };
 
+USTRUCT(meta = (DisplayName = "Drop Operation Relative Transform"))
+struct FDropOperationRelativeTransformColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	FTransform Value;
+};
+
 USTRUCT(meta = (DisplayName = "Drop Operation Folder"))
 struct FDropOperationFolderColumn final : public FEditorDataStorageColumn
 {
@@ -76,6 +84,11 @@ using FDropPreviewTag = FDropOperationPreviewTag;
 using FDropNameColumn = FDropOperationNameColumn;
 /** Holds the transform that should be used by the operation. */
 using FDropTransformColumn = FDropOperationTransformColumn;
+/**
+ * Held on an object created by a preview drop (not on the input row): the transform the drop transform is composed onto,
+ * so preview updates recompose from it instead of accumulating onto the current transform.
+ */
+using FDropRelativeTransformColumn = FDropOperationRelativeTransformColumn;
 /** Holds the folder path that should be used by the operation. */
 using FDropFolderColumn = FDropOperationFolderColumn;
 /** Holds the TEv1 handles created by the operation. */

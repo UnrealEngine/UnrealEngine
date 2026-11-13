@@ -3,7 +3,9 @@
 #pragma once
 
 #include "DataStorage/Handles.h"
+#include "Math/Transform.h"
 #include "Misc/NotNull.h"
+#include "Misc/Optional.h"
 #include "SceneGraphUtil.h"
 
 namespace verse
@@ -31,7 +33,12 @@ namespace UE::Editor::DataStorage::Operations::Utilities
 struct FCreateEntityParams : public SceneGraphUtil::FCreateEntityParams
 {
 	using SceneGraphUtil::FCreateEntityParams::FCreateEntityParams;
-	
+
+	/**
+	 * World-space drop location and surface alignment. CreateEntity composes the entity's authored local transform onto it,
+	 * so the authored rotation, scale and offset are kept relative to the drop.
+	 */
+	TOptional<FTransform> DropTransform;
 	bool bPreview = false;
 };
 	
@@ -61,6 +68,13 @@ UE_API void ParseCreateEntityParams(FCreateEntityParams& InOutParams, const ICor
 
 /** Creates an entity for the given params and returns it along with its row handle. */
 UE_API FCreateEntityResult CreateEntity(ICoreProvider& Storage, const FCreateEntityParams& Params);
+
+/**
+ * Moves an existing preview entity by composing the world-space drop transform onto its authored local transform.
+ * The authored transform is treated as relative to the drop rather than the parent, so the preview matches 
+ * the final drop regardless of which parent each is created under.
+ */
+void PlaceEntityAtDropTransform(TNotNull<verse::entity*> Entity, const FTransform& AuthoredLocalTransform, const FTransform& DropTransform, bool bInteractive);
 	
 }
 
