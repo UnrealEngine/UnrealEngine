@@ -907,6 +907,8 @@ void FWebGPUDynamicRHI::RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
 
 void FWebGPUDynamicRHI::Init()
 {
+	GRHITransitionPrivateData_SizeInBytes = sizeof(FWebGPUTransitionData);
+	GRHITransitionPrivateData_AlignInBytes = alignof(FWebGPUTransitionData);
 	FWebGPURequestState State;
 	State.Done = FPlatformProcess::GetSynchEventFromPool(true);
 

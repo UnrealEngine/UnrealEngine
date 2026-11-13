@@ -25,6 +25,10 @@ extern std::atomic<int32> GDrawsSkippedPending;
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#endif
+
 namespace
 {
 	// Lazy clear, defined with the draw helpers below
@@ -54,7 +58,10 @@ namespace UE::WebGPU
 
 	// The open pass's end, asked for and held back while the next command may continue it
 	bool GPassEndPending = false;
-	uint64 GOpenPassKey = 0;
+	// The open pass's attachments as bound (views, resolve targets, depth slices, the depth view and its read-only aspects, the
+	// sample count), compared exactly: a hash of them could let a pass continue one whose attachments only hashed alike
+	using FPassIdentity = TArray<uint64, TInlineAllocator<28>>;
+	FPassIdentity GOpenPassIdentity;
 	bool bOpenPassContinuable = false;   // every attachment of the open pass stores and none resolves
 
 	// A render pass begins at its first draw. One that ends without a draw only clears (UE's clear passes,
@@ -516,6 +523,54 @@ namespace
 			UE_LOGF(LogWebGPU, Warning, "WEBGPU_DRAW_DROPPED %ls: VS %ls, PS %ls (logged once; every draw with these shaders is skipped)", Reason, *Name(VS), *Name(PS));
 		}
 	}
+
+	/**
+	 * Whether a render bundle's draws test and write the stencil with the pass's stencil reference, as WebGPU specifies. Firefox's
+	 * wgpu (Firefox 159 on D3D12) gives them the reference the pass last applied for a pipeline set on the pass itself: a reference
+	 * set while no stencil pipeline is bound (after executeBundles, which leaves nothing bound) never reaches the bundle's
+	 * pipelines. The mobile deferred base pass then wrote its static meshes' stencil bits with a stale reference, the lighting
+	 * passes' stencil tests skipped them, and the level drew black (UE-411536). The engine runs on a Worker, whose
+	 * WorkerNavigator has userAgent too
+	 */
+	bool BundlesKeepStencilReference()
+	{
+#if PLATFORM_WASM
+		static const bool bKeep = EM_ASM_INT({
+			var Agent = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+			return Agent.indexOf("Firefox") < 0 ? 1 : 0;
+		}) != 0;
+		return bKeep;
+#else
+		return true;
+#endif
+	}
+
+	/** Executor: the draw's depth-stencil state tests or writes the stencil of the pass's depth target */
+	bool DrawUsesStencil()
+	{
+		const FExecState& S = Exec();
+		if (!S.GraphicsInit.DepthStencilState
+			|| (S.DepthFormat != WGPUTextureFormat_Depth24PlusStencil8 && S.DepthFormat != WGPUTextureFormat_Depth32FloatStencil8))
+		{
+			return false;
+		}
+		const FDepthStencilStateInitializerRHI& D = static_cast<FWebGPUDepthStencilState*>(S.GraphicsInit.DepthStencilState)->Initializer;
+		return D.bEnableFrontFaceStencil || D.bEnableBackFaceStencil;
+	}
+
+	/** Executor: where bundles do not keep the pass's stencil reference, a draw that uses the stencil goes straight into the
+	 *  pass (its pipeline is set on the pass, which applies the reference) and the segment before it is encoded first */
+	struct FStencilDrawScope
+	{
+		TOptional<FBundleDirectScope> Direct;
+		FStencilDrawScope()
+		{
+			if (!BundlesKeepStencilReference() && DrawUsesStencil())   // before PrepareDraw, which may begin a lazy pass
+			{
+				Direct.Emplace();
+			}
+		}
+	};
 
 	/** Executor: sets the pipeline and bind groups for a draw; false when something is missing. an indexed
 	 *  draw passes its index buffer, whose format a strip pipeline needs */
@@ -1566,15 +1621,18 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			S.PassWidth = uint32(DummySize.X);   // The dummy's size (at least what the pass asked for)
 			S.PassHeight = uint32(DummySize.Y);
 		}
-		// A pass that only loads what the open pass (ended by the last command) has bound continues it
-		uint64 Key = 0x9E3779B97F4A7C15ull;
-		bool bMergeable = SubmitLevers().bMergePasses && Attachments.Num() > 0;
+		// A pass that only loads what the open pass (ended by the last command) has bound continues it. Depth-only passes
+		// merge too (a shadow atlas's cascades, each an RHI pass into one depth target): the key holds the depth view and its
+		// read-only aspects, so a continued pass writes the same aspects and keeps the open pass's depth-written record. A pass
+		// without attachments clears its dummy target above, so it never merges
+		FPassIdentity Identity;
+		bool bMergeable = SubmitLevers().bMergePasses;
 		bool bContinuable = true;   // this pass, once open, could take a later one: it stores everything and resolves nothing
 		for (const WGPURenderPassColorAttachment& Attachment : Attachments)
 		{
-			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.view)));
-			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.resolveTarget)));
-			Key = HashCombineFast(Key, uint64(Attachment.depthSlice));   // a volume's slices share one 3D view
+			Identity.Add(uint64(uintptr_t(Attachment.view)));
+			Identity.Add(uint64(uintptr_t(Attachment.resolveTarget)));
+			Identity.Add(uint64(Attachment.depthSlice));   // a volume's slices share one 3D view
 			bMergeable &= Attachment.loadOp == WGPULoadOp_Load && Attachment.resolveTarget == nullptr;
 			bContinuable &= Attachment.storeOp == WGPUStoreOp_Store && Attachment.resolveTarget == nullptr;
 		}
@@ -1583,7 +1641,8 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		bContinuable &= VolumeColors.Num() == 0;
 		if (Depth)
 		{
-			Key = HashCombineFast(Key, uint64(uintptr_t(DepthAttachment.view)) ^ (uint64(DepthAttachment.depthReadOnly) << 1) ^ (uint64(DepthAttachment.stencilReadOnly) << 2));
+			Identity.Add(uint64(uintptr_t(DepthAttachment.view)));
+			Identity.Add(uint64(DepthAttachment.depthReadOnly) | (uint64(DepthAttachment.stencilReadOnly) << 1));
 			// a pass forced writable begins a pass of its own: the copy its draws sample is made before a pass begins
 			bMergeable &= !Depth->bForcedWritableDepth;
 			bContinuable &= !Depth->bForcedWritableDepth;
@@ -1592,8 +1651,8 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			bContinuable &= DepthAttachment.depthReadOnly || DepthAttachment.depthStoreOp == WGPUStoreOp_Store;
 			bContinuable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilStoreOp != WGPUStoreOp_Discard;
 		}
-		Key = HashCombineFast(Key, uint64(S.SampleCount) | (uint64(Attachments.Num()) << 8) | (uint64(Depth != nullptr) << 16));
-		if (bMergeable && GPassEndPending && bOpenPassContinuable && S.Pass && Key == GOpenPassKey)
+		Identity.Add(uint64(S.SampleCount) | (uint64(Attachments.Num()) << 8) | (uint64(Depth != nullptr) << 16));
+		if (bMergeable && GPassEndPending && bOpenPassContinuable && S.Pass && Identity == GOpenPassIdentity)
 		{
 			GPassEndPending = false;
 			FSubmitStats::Add(EStat::PassesMerged);
@@ -1614,7 +1673,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		GResumePass.bValid = false;   // not merged: this pass's own attachments, recorded when it begins
 		EndComputePass();
 		EndOpenPass();   // pending clears wait: this pass may take them
-		GOpenPassKey = Key;
+		GOpenPassIdentity = MoveTemp(Identity);
 		bOpenPassContinuable = bContinuable;
 		if (VolumeColors.Num() > 0)
 		{
@@ -1708,6 +1767,41 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 		}
 		EndPassIfOpen();
 	});
+}
+
+void FWebGPUDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo)
+{
+	bool bUnorderedAccess = false;
+	for (const FRHITransitionInfo& Info : CreateInfo.TransitionInfos)
+	{
+		bUnorderedAccess |= EnumHasAnyFlags(Info.AccessBefore | Info.AccessAfter, ERHIAccess::UAVMask);
+	}
+	new (Transition->GetPrivateData<FWebGPUTransitionData>()) FWebGPUTransitionData{ bUnorderedAccess };
+}
+
+void FWebGPUCommandContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
+{
+	// WebGPU orders work on its own, so transitions need no barrier here. But RDG puts a transition with UAV access between a
+	// pass that writes a resource as storage and a later pass that reads it (or the reverse), begun outside render passes:
+	// a render pass held open for merging (RHIEndRenderPass) ends before such a transition, so the two passes never share one
+	// WebGPU usage scope. Other conflicts cannot arise from a merge, because a continued pass has the open pass's attachments
+	// exactly. Consecutive passes whose resources keep their access get no transition and still merge (a shadow atlas's
+	// cascades, one RDG pass each, when nothing changes UAV access between them)
+	for (const FRHITransition* Transition : Transitions)
+	{
+		if (Transition->GetPrivateData<FWebGPUTransitionData>()->bUnorderedAccess)
+		{
+			GWebGPUExecutor.Enqueue([]()
+			{
+				if (GPassEndPending && Tracing())
+				{
+					UE_LOGF(LogWebGPU, Display, "TRACE held pass ended by a UAV transition @ %ls", *BreadcrumbPath());
+				}
+				EndPassIfHeld();
+			});
+			return;
+		}
+	}
 }
 
 namespace
@@ -2053,8 +2147,10 @@ void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumP
 		if ((GVolumePass.bActive || (GVolumePass.bLayersOnDemand && IsVolumeSliceDraw())) && NumInstances < (1u << 16))
 		{
 			DrawVolumeSlices(BaseVertexIndex, NumPrimitives, NumInstances);   // a pass into every slice of a volume
+			return;
 		}
-		else if (PrepareDraw())
+		FStencilDrawScope StencilScope;
+		if (PrepareDraw())
 		{
 			FSubmitStats::Add(EStat::Draws);
 			PassDraw(VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
@@ -2091,6 +2187,7 @@ void FWebGPUCommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int
 		Pending.Apply();   // folded state
 		FScopedStatMicros Timed(EStat::DrawMicros);
 		FExecState& S = Exec();
+		FStencilDrawScope StencilScope;
 		if (PrepareDraw(false, Index.GetReference()))
 		{
 			FSubmitStats::Add(EStat::Draws);

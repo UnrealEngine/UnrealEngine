@@ -661,6 +661,12 @@ private:
 
 class FWebGPUCommandContext;
 
+/** An RHI transition's private data: whether it changes UAV access (RHICreateTransition, RHIBeginTransitions) */
+struct FWebGPUTransitionData
+{
+	bool bUnorderedAccess = false;
+};
+
 class FWebGPUDynamicRHI : public FDynamicRHIPSOFallback
 {
 public:
@@ -668,6 +674,7 @@ public:
 
 	virtual void Init() override;
 	virtual void PostInit() override;
+	virtual void RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo) override;
 	virtual void Shutdown() override;
 	virtual const TCHAR* GetName() override { return TEXT("WebGPU"); }
 	virtual ERHIInterfaceType GetInterfaceType() const override { return ERHIInterfaceType::Null; }
@@ -769,7 +776,7 @@ public:
 	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
 	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) override;
 	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
-	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override {}
+	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override;
 	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions) override {}
 	virtual void RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FVector4f& Values) override;
 	virtual void RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FUintVector4& Values) override;
