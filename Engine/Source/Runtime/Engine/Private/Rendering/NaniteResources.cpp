@@ -90,12 +90,6 @@ LLM_DEFINE_TAG(Nanite, NAME_None, NAME_None, GET_STATFNAME(STAT_NaniteLLM), GET_
 
 DECLARE_LOG_CATEGORY_CLASS(LogNanite, Log, All);
 
-static TAutoConsoleVariable<int32> CVarNaniteAllowWorkGraphMaterials(
-	TEXT("r.Nanite.AllowWorkGraphMaterials"),
-	0,
-	TEXT("Whether to enable support for Nanite work graph materials"),
-	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
 static TAutoConsoleVariable<int32> CVarNaniteAllowMeshShaders(
 	TEXT("r.Nanite.AllowMeshShaders"),
 	1,
@@ -3669,7 +3663,7 @@ void FNaniteVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 bool FNaniteVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
 	bool bShouldCompile =
-		(Parameters.ShaderType->GetFrequency() == SF_Compute || Parameters.ShaderType->GetFrequency() == SF_RayHitGroup || (Parameters.ShaderType->GetFrequency() == SF_WorkGraphComputeNode && NaniteWorkGraphMaterialsSupported() && RHISupportsWorkGraphs(Parameters.Platform))) &&
+		(Parameters.ShaderType->GetFrequency() == SF_Compute || Parameters.ShaderType->GetFrequency() == SF_RayHitGroup) &&
 		(Parameters.MaterialParameters.bIsUsedWithNanite || Parameters.MaterialParameters.bIsSpecialEngineMaterial) &&
 		Nanite::IsSupportedMaterialDomain(Parameters.MaterialParameters.MaterialDomain) &&
 		Nanite::IsSupportedBlendMode(Parameters.MaterialParameters) &&

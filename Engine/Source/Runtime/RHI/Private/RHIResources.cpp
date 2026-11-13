@@ -78,7 +78,7 @@ void FRHIResource::DeleteResources(TArray<FRHIResource*> const& Resources)
 		if (Resource->AtomicFlags.Deleting())
 		{
 			const ERHIResourceType Type = Resource->GetType();
-			NumDeletedPipelineStates += (Type == RRT_GraphicsPipelineState || Type == RRT_ComputePipelineState || Type == RRT_RayTracingPipelineState || Type == RRT_WorkGraphPipelineState) ? 1 : 0;
+			NumDeletedPipelineStates += (Type == RRT_GraphicsPipelineState || Type == RRT_ComputePipelineState || Type == RRT_RayTracingPipelineState) ? 1 : 0;
 
 #if DO_CHECK
 			CurrentlyDeleting = Resource;

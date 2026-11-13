@@ -981,8 +981,6 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 	case SF_Pixel: RHIShader = RHICreatePixelShader(CreateShaderDesc); break;
 	case SF_Geometry: RHIShader = RHICreateGeometryShader(CreateShaderDesc); break;
 	case SF_Compute: RHIShader = RHICreateComputeShader(CreateShaderDesc); break;
-	case SF_WorkGraphRoot: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
-	case SF_WorkGraphComputeNode: RHIShader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)

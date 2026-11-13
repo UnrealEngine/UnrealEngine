@@ -450,11 +450,6 @@ struct FShaderCompilerInput
 		return IsRayTracingShaderFrequency(Target.GetFrequency());
 	}
 
-	bool IsWorkGraphShader() const
-	{
-		return IsWorkGraphShaderFrequency(Target.GetFrequency());
-	}
-
 	bool ShouldUseStableConstantBuffer() const
 	{
 		// stable constant buffer is for the FShaderParameterBindings::BindForLegacyShaderParameters() code path.

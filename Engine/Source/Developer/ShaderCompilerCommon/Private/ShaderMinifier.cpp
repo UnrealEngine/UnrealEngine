@@ -487,7 +487,6 @@ enum class EBlockType : uint8 {
 	NamespaceDelimiter, // e.g. :: in an identifier like Foo::bar
 	PtrOrRef, // e.g. '*' or '&' as part of the type
 	OperatorName, // overladed operator, e.g. '+', '+=', etc.
-	NodeId, // e.g. [NodeID(Foo, 0)]
 };
 
 struct FCodeBlock
@@ -1236,10 +1235,6 @@ static FParsedShader ParseShader(const FShaderSource& InSource, FDiagnostics& Ou
 			{
 				BlockType = EBlockType::Subscript;
 			}
-			else if (Block.Contains(ANSITEXTVIEW("NodeID")))
-			{
-				BlockType = EBlockType::NodeId;
-			}
 			else
 			{
 				BlockType = EBlockType::Attribute;
@@ -1806,7 +1801,7 @@ static FShaderSource::FStringType MinifyShader(const FParsedShader& Parsed, TCon
 				continue;
 			}
 
-			if (Chunk.Type == ECodeChunkType::Function && Block.Type != EBlockType::Name && Block.Type != EBlockType::NodeId)
+			if (Chunk.Type == ECodeChunkType::Function && Block.Type != EBlockType::Name)
 			{
 				continue;
 			}
@@ -1830,7 +1825,6 @@ static FShaderSource::FStringType MinifyShader(const FParsedShader& Parsed, TCon
 
 			bool bExtractIdentifiers = (Chunk.Type == ECodeChunkType::CBuffer && Block.Type == EBlockType::Body);
 			bExtractIdentifiers |= (Chunk.Type == ECodeChunkType::Enum && Block.Type == EBlockType::Body);
-			bExtractIdentifiers |= (Chunk.Type == ECodeChunkType::Function && Block.Type == EBlockType::NodeId);
 
 			if (bExtractIdentifiers)
 			{
@@ -2500,19 +2494,6 @@ TEST_CASE_NAMED(FShaderMinifierParserTest, "Shaders::ShaderMinifier::Parse", "[E
 			TEST_EQUAL(TEXT("ParseShader: standard typedef: chunk type"), P.Chunks[1].Type, ECodeChunkType::Variable);
 		}
 	}
-
-	{
-		FShaderSource S("[Shader(\"node\")] [NodeID(\"WorkgraphNodeArray\", 0)] void WorkgraphNodeArray_0() {}");
-		auto P = ParseShader(S);
-		TEST_IF_EQUAL(TEXT("ParseShader: workgraph node: num chunks"), P.Chunks.Num(), 1)
-		{
-			TEST_EQUAL(TEXT("ParseShader: workgraph node, chunk type"), P.Chunks[0].Type, ECodeChunkType::Function);
-			TEST_IF_EQUAL(TEXT("ParseShader: workgraph node: chunk 0: num blocks"), P.Chunks[0].Blocks.Num(), 6)
-			{
-				TEST_EQUAL(TEXT("ParseShader: workgraph node: chunk 0: block 1: block type"), P.Chunks[0].Blocks[1].Type, EBlockType::NodeId);
-			}
-		}
-	}
 }
 
 TEST_CASE_NAMED(FShaderMinifierMinifyTest, "Shaders::ShaderMinifier::Minify", "[EditorContext][EngineFilter]")
@@ -2651,20 +2632,10 @@ enum EEnumUnused
 	ENUM_UNUSED_PART_2,
 };
 
-struct FWorkgraphRecord
-{
-	int Foo;
-};
-
 // Test comment 2
 [numthreads(1,1,1)]
 // Comment during function declaration
-void MainCS(
-	NodeOutput<FWorkgraphRecord> WorkgraphNode,
-	EmptyNodeOutput WorkgraphNodeAliased,
-	[NodeID("WorkgraphNodeArray", 0)]
-	EmptyNodeOutputArray WorkgraphNodeArray
-	)
+void MainCS()
 {
 	using namespace NS1::NS2;
 	using namespace NS3;
@@ -2678,29 +2649,6 @@ void MainCS(
 
 [numthreads(1,1,1)]
 void UnreferencedEntryPoint()
-{
-}
-
-[Shader("node")]
-void WorkgraphNode()
-{
-}
-
-[Shader("node")]
-[NodeID("WorkgraphNodeAliased")]
-void WorkgraphNodeFunction()
-{
-}
-
-[Shader("node")]
-[NodeID("WorkgraphNodeArray", 0)]
-void WorkgraphNodeArray_0()
-{
-}
-
-[Shader("node")]
-[NodeID("WorkgraphNodeArray", 1)]
-void WorkgraphNodeArray_1()
 {
 }
 )");
@@ -2767,11 +2715,6 @@ void WorkgraphNodeArray_1()
 		TEST_TRUE(TEXT("MinifyShader: MainCS: contains EEnumUsed"), MinifiedParsed.Source.Contains("EEnumUsed"));
 		TEST_TRUE(TEXT("MinifyShader: MainCS: contains ENUM_USED_PART_1"), MinifiedParsed.Source.Contains("ENUM_USED_PART_1"));
 		TEST_TRUE(TEXT("MinifyShader: MainCS: contains ENUM_USED_PART_2"), MinifiedParsed.Source.Contains("ENUM_USED_PART_2"));
-		TEST_TRUE(TEXT("MinifyShader: MainCS: contains struct FWorkgraphRecord"), MinifiedParsed.Source.Contains("struct FWorkgraphRecord"));
-		TEST_TRUE(TEXT("MinifyShader: MainCS: contains void WorkgraphNode()"), MinifiedParsed.Source.Contains("void WorkgraphNode()"));
-		TEST_TRUE(TEXT("MinifyShader: MainCS: contains void WorkgraphNodeFunction()"), MinifiedParsed.Source.Contains("void WorkgraphNodeFunction()"));
-		TEST_TRUE(TEXT("MinifyShader: MainCS: contains void WorkgraphNodeArray_0()"), MinifiedParsed.Source.Contains("void WorkgraphNodeArray_0()"));
-		TEST_TRUE(TEXT("MinifyShader: MainCS: contains void WorkgraphNodeArray_1()"), MinifiedParsed.Source.Contains("void WorkgraphNodeArray_1()"));
 
 		// Expect false:
 		TEST_FALSE(TEXT("MinifyShader: MainCS: contains UnreferencedFunction"), ChunkPresent(MinifiedParsed, "UnreferencedFunction"));

@@ -1998,8 +1998,6 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
 	case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
 	case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); CheckShaderCreation(Shader, Index); break;
-	case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); CheckShaderCreation(Shader, Index); break;
-	case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); CheckShaderCreation(Shader, Index); break;
 	case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 		if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)
@@ -3892,8 +3890,6 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		case SF_Pixel: Shader = RHICreatePixelShader(CreateShaderDesc); break;
 		case SF_Geometry: Shader = RHICreateGeometryShader(CreateShaderDesc); break;
 		case SF_Compute: Shader = RHICreateComputeShader(CreateShaderDesc); break;
-		case SF_WorkGraphRoot: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphRoot); break;
-		case SF_WorkGraphComputeNode: Shader = RHICreateWorkGraphShader(CreateShaderDesc, SF_WorkGraphComputeNode); break;
 		case SF_RayGen: case SF_RayMiss: case SF_RayHitGroup: case SF_RayCallable:
 #if RHI_RAYTRACING
 			if (GRHISupportsRayTracing && GRHISupportsRayTracingShaders)

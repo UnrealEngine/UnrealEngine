@@ -191,12 +191,8 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "T
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassPS##LightMapPolicyName##LayoutName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainPS"),SF_Pixel);
 
 #define IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName,bCurve,CurveName) \
-	typedef TBasePassCS<LightMapPolicyType, bVoxel, bCurve, SF_Compute> TBasePassCS##LightMapPolicyName##VoxelName##CurveName; \
+	typedef TBasePassCS<LightMapPolicyType, bVoxel, bCurve> TBasePassCS##LightMapPolicyName##VoxelName##CurveName; \
 	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassCS##LightMapPolicyName##VoxelName##CurveName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_Compute);
-
-#define IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,bVoxel,VoxelName,bCurve,CurveName) \
-	typedef TBasePassCS<LightMapPolicyType, bVoxel, bCurve, SF_WorkGraphComputeNode> TBasePassWorkGraphCS##LightMapPolicyName##VoxelName##CurveName; \
-	IMPLEMENT_MATERIAL_SHADER_TYPE(template<>,TBasePassWorkGraphCS##LightMapPolicyName##VoxelName##CurveName,TEXT("/Engine/Private/BasePassPixelShader.usf"),TEXT("MainCS"),SF_WorkGraphComputeNode);
 
 // Implement pixel and compute shader types for valid permutations, and one vertex shader that will be shared between them
 #define IMPLEMENT_BASEPASS_LIGHTMAPPED_SHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
@@ -204,12 +200,9 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FTranslucentBasePassUniformParameters, "T
 	IMPLEMENT_BASEPASS_VERTEXSHADER_TYPE(LightMapPolicyType,LightMapPolicyName) \
 	IMPLEMENT_BASEPASS_PIXELSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,GBL_Default,) \
 	IMPLEMENT_BASEPASS_PIXELSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,GBL_ForceVelocity,ForceVelocity) \
-	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,false,     ,true, Curve) \
-	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,true, Voxel,false,     ) \
-	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE  (LightMapPolicyType,LightMapPolicyName,false,     ,false,     ) \
-	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,true, Curve) \
-	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true, Voxel,false,     ) \
-	IMPLEMENT_BASEPASS_WORKGRAPHSHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,false,     )
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,true, Curve) \
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,true, Voxel,false,     ) \
+	IMPLEMENT_BASEPASS_COMPUTESHADER_TYPE(LightMapPolicyType,LightMapPolicyName,false,     ,false,     )
 
 // Implement shader types per lightmap policy
 // If renaming or refactoring these, remember to update FMaterialResource::GetRepresentativeInstructionCounts and FPreviewMaterial::ShouldCache().
@@ -565,46 +558,28 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 }
 
 template <ELightMapPolicyType Policy>
-void AddUniformBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddUniformBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug)
 	{
-		using FMyShader = TBasePassCS<TUniformLightMapPolicy<Policy>, true, true, SF_Compute>;
+		using FMyShader = TBasePassCS<TUniformLightMapPolicy<Policy>, true, true>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
-	if (ShaderFrequency == SF_Compute)
+	if (bCurve)
 	{
-		if (bCurve)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, true, SF_Compute>>(PermutationId);
-		}
-		else if (bVoxel)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, false, SF_Compute>>(PermutationId);
-		}
-		else
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, false, SF_Compute>>(PermutationId);
-		}
+		OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, true>>(PermutationId);
 	}
-	else if (ShaderFrequency == SF_WorkGraphComputeNode)
+	else if (bVoxel)
 	{
-		if (bCurve)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, true, SF_WorkGraphComputeNode>>(PermutationId);
-		}
-		else if (bVoxel)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, false, SF_WorkGraphComputeNode>>(PermutationId);
-		}
-		else
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, false, SF_WorkGraphComputeNode>>(PermutationId);
-		}
+		OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, true, false>>(PermutationId);
+	}
+	else
+	{
+		OutShaderTypes.AddShaderType<TBasePassCS<TUniformLightMapPolicy<Policy>, false, false>>(PermutationId);
 	}
 }
 
@@ -616,7 +591,6 @@ bool GetUniformBasePassShader(
 	bool bVoxel,
 	bool bCurve,
 	bool bIsDebug,
-	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
 )
 {
@@ -624,7 +598,7 @@ bool GetUniformBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddUniformBasePassComputeShader<Policy>(bVoxel, bCurve, bIsDebug, ShaderFrequency, ShaderTypes);
+		AddUniformBasePassComputeShader<Policy>(bVoxel, bCurve, bIsDebug, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -633,7 +607,7 @@ bool GetUniformBasePassShader(
 		return false;
 	}
 
-	Shaders.TryGetShader(ShaderFrequency, ComputeShader);
+	Shaders.TryGetShader(SF_Compute, ComputeShader);
 	return true;
 }
 
@@ -646,26 +620,25 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	bool bVoxel,
 	bool bCurve,
 	bool bIsDebug,
-	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
 	)
 {
 	switch (LightMapPolicy.GetIndirectPolicy())
 	{
 	case LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_PRECOMPUTED_IRRADIANCE_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_CACHED_VOLUME_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_CACHED_VOLUME_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_CACHED_POINT_INDIRECT_LIGHTING:
-		return GetUniformBasePassShader<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_CACHED_POINT_INDIRECT_LIGHTING>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_LQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_LQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_HQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_DISTANCE_FIELD_SHADOWS_AND_HQ_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	case LMP_NO_LIGHTMAP:
-		return GetUniformBasePassShader<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ShaderFrequency, ComputeShader);
+		return GetUniformBasePassShader<LMP_NO_LIGHTMAP>(Material, VertexFactoryType, FeatureLevel, bVoxel, bCurve, bIsDebug, ComputeShader);
 	default:
 		check(false);
 		return false;

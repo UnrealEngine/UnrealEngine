@@ -1068,27 +1068,6 @@ private:
 	struct FPipelineStateStats* Stats;
 };
 
-class FRHIWorkGraphShader : public FRHIShader
-{
-public:
-	explicit FRHIWorkGraphShader(EShaderFrequency InFrequency)
-		: FRHIShader(RRT_WorkGraphShader, InFrequency)
-	{
-	}
-};
-
-class FRHIWorkGraphRootShader : public FRHIWorkGraphShader
-{
-public:
-	FRHIWorkGraphRootShader() : FRHIWorkGraphShader(SF_WorkGraphRoot) {}
-};
-
-class FRHIWorkGraphComputeNodeShader : public FRHIWorkGraphShader
-{
-public:
-	FRHIWorkGraphComputeNodeShader() : FRHIWorkGraphShader(SF_WorkGraphComputeNode) {}
-};
-
 //
 // Pipeline States
 //
@@ -1139,12 +1118,6 @@ protected:
 private:
 	bool bIsValid = true;
 	bool bUsed = false;
-};
-
-class FRHIWorkGraphPipelineState : public FRHIResource
-{
-public:
-	FRHIWorkGraphPipelineState() : FRHIResource(RRT_WorkGraphPipelineState) {}
 };
 
 class FRHIRayTracingPipelineState : public FRHIResource
@@ -4759,20 +4732,12 @@ struct FBoundShaderStateInput
 		{
 			check(VertexDeclarationRHI == nullptr);
 			check(VertexShaderRHI == nullptr);
-			check(GetWorkGraphShader() == nullptr);
 			GetMeshShader()->AddRef();
 
 			if (GetAmplificationShader())
 			{
 				GetAmplificationShader()->AddRef();
 			}
-		}
-		else if (GetWorkGraphShader())
-		{
-			check(VertexDeclarationRHI == nullptr);
-			check(VertexShaderRHI == nullptr);
-			check(GetMeshShader() == nullptr);
-			GetWorkGraphShader()->AddRef();
 		}
 		else
 		{
@@ -4800,20 +4765,12 @@ struct FBoundShaderStateInput
 		{
 			check(VertexDeclarationRHI == nullptr);
 			check(VertexShaderRHI == nullptr);
-			check(GetWorkGraphShader() == nullptr);
 			GetMeshShader()->Release();
 
 			if (GetAmplificationShader())
 			{
 				GetAmplificationShader()->Release();
 			}
-		}
-		else if (GetWorkGraphShader())
-		{
-			check(VertexDeclarationRHI == nullptr);
-			check(VertexShaderRHI == nullptr);
-			check(GetMeshShader() == nullptr);
-			GetWorkGraphShader()->Release();
 		}
 		else
 		{
@@ -4858,14 +4815,6 @@ struct FBoundShaderStateInput
 	void SetGeometryShader(FRHIGeometryShader*) {}
 #endif
 
-#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
-	FRHIWorkGraphShader* GetWorkGraphShader() const { return WorkGraphMeshShaderRHI; }
-	void SetWorkGraphShader(FRHIWorkGraphShader* InWorkGraphMeshShader) { WorkGraphMeshShaderRHI = InWorkGraphMeshShader; }
-#else
-	FRHIWorkGraphShader* GetWorkGraphShader() const { return nullptr; }
-	void SetWorkGraphShader(FRHIWorkGraphShader* InWorkGraphMeshShader) {}
-#endif
-
 	FRHIVertexDeclaration* VertexDeclarationRHI = nullptr;
 	FRHIVertexShader* VertexShaderRHI = nullptr;
 	FRHIPixelShader* PixelShaderRHI = nullptr;
@@ -4876,9 +4825,6 @@ private:
 #endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	FRHIGeometryShader* GeometryShaderRHI = nullptr;
-#endif
-#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
-	FRHIWorkGraphShader* WorkGraphMeshShaderRHI = nullptr;
 #endif
 
 public:
@@ -5042,7 +4988,6 @@ public:
 			BoundShaderState.PixelShaderRHI != rhs.BoundShaderState.PixelShaderRHI ||
 			BoundShaderState.GetMeshShader() != rhs.BoundShaderState.GetMeshShader() ||
 			BoundShaderState.GetAmplificationShader() != rhs.BoundShaderState.GetAmplificationShader() ||
-			BoundShaderState.GetWorkGraphShader() != rhs.BoundShaderState.GetWorkGraphShader() ||
 			BoundShaderState.GetGeometryShader() != rhs.BoundShaderState.GetGeometryShader() ||
 			BlendState != rhs.BlendState ||
 			RasterizerState != rhs.RasterizerState ||
@@ -5287,107 +5232,6 @@ inline uint64 ComputeShaderTableHash(const TArrayView<TShaderType*>& ShaderTable
 
 	return CombinedHash;
 }
-
-class FWorkGraphPipelineStateSignature
-{
-public:
-	FWorkGraphPipelineStateSignature() = default;
-
-	bool operator==(const FWorkGraphPipelineStateSignature& Rhs) const
-	{
-		return NameHash == Rhs.NameHash && 
-			NameTableHash == Rhs.NameTableHash && 
-			ShaderTableHash == Rhs.ShaderTableHash &&
-			GraphicsPSOTableHash == Rhs.GraphicsPSOTableHash;
-	}
-
-	friend uint32 GetTypeHash(const FWorkGraphPipelineStateSignature& Initializer)
-	{
-		uint32 Hash = GetTypeHash(Initializer.NameHash);
-		Hash = HashCombine(Hash, GetTypeHash(Initializer.NameTableHash));
-		Hash = HashCombine(Hash, GetTypeHash(Initializer.ShaderTableHash));
-		Hash = HashCombine(Hash, GetTypeHash(Initializer.GraphicsPSOTableHash));
-		return Hash;
-	}
-
-	uint64 GetNameHash() const { return NameHash; }
-	uint64 GetNameTableHash() const { return NameTableHash; }
-	uint64 GetShaderTableHash() const { return ShaderTableHash; }
-	uint64 GetGraphicsPSOTableHash() const { return GraphicsPSOTableHash; }
-
-protected:
-	uint64 NameHash = 0;
-	uint64 NameTableHash = 0;
-	uint64 ShaderTableHash = 0;
-	uint64 GraphicsPSOTableHash = 0;
-};
-
-class FWorkGraphPipelineStateInitializer : public FWorkGraphPipelineStateSignature
-{
-public:
-	FWorkGraphPipelineStateInitializer() = default;
-
-	void SetProgramName(TCHAR const* InProgramName)
-	{
-		ProgramName = InProgramName;
-		NameHash = GetTypeHash(ProgramName);
-	}
-
-	/** A single mapping of shader export name to work graph node name. An array of these defines the full mapping. */
-	struct FNameMap
-	{
-		FString ExportName;
-		FString NodeName;
-		uint32 ExportNameHash;
-
-		FNameMap(FString const& InExportName, FString const& InNodeName)
-			: ExportName(InExportName)
-			, NodeName(InNodeName)
-			, ExportNameHash(GetTypeHash(InExportName))
-		{}
-
-		friend uint32 GetTypeHash(FNameMap const& NameMap)
-		{
-			return HashCombineFast(GetTypeHash(NameMap.ExportName), GetTypeHash(NameMap.NodeName));
-		}
-	};
-
-	void SetNameTable(const TArrayView<FNameMap> InNameMaps, uint64 Hash = 0)
-	{
-		NameMaps = InNameMaps;
-		NameTableHash = Hash ? Hash : GetArrayHash(NameMaps.GetData(), NameMaps.Num());
-	}
-
-	void SetShaderTable(const TArrayView<FRHIWorkGraphShader*>& InShaders, int32 InRootShaderIndex = -1, uint64 Hash = 0)
-	{
-		ShaderTable = InShaders;
-		ShaderTableHash = Hash ? Hash : ComputeShaderTableHash(InShaders);
-		// RootShaderIndex doesn't need adding to a hash because if used correctly it is an artifact of the shader table.
-		// (Only one shader in the array can have a global root signature).
-		RootShaderIndex = InRootShaderIndex;
-	}
-
-	void SetGraphicsPSOTable(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOs, uint64 Hash = 0)
-	{
-		GraphicsPSOTable = InGraphicsPSOs;
-		GraphicsPSOTableHash = Hash ? Hash : ComputeGraphicsPSOTableHash(InGraphicsPSOs);
-	}
-
-	FString const& GetProgramName() const { return ProgramName; }
-	TArray<FNameMap> const& GetNameTable() const { return NameMaps; }
-	int32 GetRootShaderIndex() const { return RootShaderIndex; }
-	TArrayView<FRHIWorkGraphShader*> const& GetShaderTable() const { return ShaderTable; }
-	TArrayView<FGraphicsPipelineStateInitializer const*> const& GetGraphicsPSOTable() const { return GraphicsPSOTable; }
-
-private:
-	RHI_API uint64 ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash = 5699878132332235837ull);
-
-	FString ProgramName;
-	TArray<FNameMap> NameMaps;
-	int32 RootShaderIndex = -1;
-	TArrayView<FRHIWorkGraphShader*> ShaderTable;
-	TArrayView<FGraphicsPipelineStateInitializer const*> GraphicsPSOTable;
-};
 
 class FRayTracingPipelineStateSignature
 {

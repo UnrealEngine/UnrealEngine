@@ -1391,18 +1391,6 @@ public:
 	{
 		return static_cast<FRHIComputeShader*>(GetRHIShaderBase(SF_Compute, bRequired));
 	}
-	/** @return the shader's work graph shader */
-	inline FRHIWorkGraphShader* GetWorkGraphShader() const
-	{
-		FRHIWorkGraphShader* RHIShader = nullptr;
-		if (ShaderContent)
-		{
-			const EShaderFrequency Frequency = ShaderContent->GetFrequency();
-			checkSlow(IsWorkGraphShaderFrequency(Frequency));
-			RHIShader = static_cast<FRHIWorkGraphShader*>(GetRHIShaderBase(Frequency));
-		}
-		return RHIShader;
-	}
 
 #if RHI_RAYTRACING
 	inline FRHIRayTracingShader* GetRayTracingShader() const

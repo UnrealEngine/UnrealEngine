@@ -132,8 +132,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 SupportsBarycentricsSemantic : int32(ERHIFeatureSupport::NumBits);
 	uint32 bSupportsWave64 : 1;
 	uint32 bSupportsIndependentSamplers : 1;
-	uint32 bSupportsWorkGraphs : 1;
-	uint32 bSupportsWorkGraphsTier1_1 : 1;
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
 	uint32 bSupportsSpecializationConstants : 1;
@@ -871,18 +869,6 @@ public:
 		return Infos[Platform].bSupportsIndependentSamplers;
 	}
 
-	static inline const bool GetSupportsWorkGraphs(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsWorkGraphs;
-	}
-
-	static inline const bool GetSupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsWorkGraphsTier1_1;
-	}
-
 	static inline const bool GetSupportsDLSSShaders(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
@@ -1311,15 +1297,4 @@ inline bool RHISupportsVolumeTextureAtomics(EShaderPlatform Platform)
 inline bool RHISupportsWaveSize64(const FStaticShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetSupportsWave64(Platform);
-}
-
-/** True if the platform supports Work Graphs */
-inline bool RHISupportsWorkGraphs(const FStaticShaderPlatform Platform)
-{
-	return FDataDrivenShaderPlatformInfo::GetSupportsWorkGraphs(Platform);
-}
-
-inline bool RHISupportsWorkGraphsTier1_1(const FStaticShaderPlatform Platform)
-{
-	return FDataDrivenShaderPlatformInfo::GetSupportsWorkGraphsTier1_1(Platform);
 }

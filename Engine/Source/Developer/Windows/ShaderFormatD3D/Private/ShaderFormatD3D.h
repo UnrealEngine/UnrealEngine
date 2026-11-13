@@ -16,7 +16,6 @@ enum class ED3DShaderModel
 	SM5_0,
 	SM6_0,
 	SM6_6,
-	SM6_8,
 };
 
 inline bool DoesShaderModelRequireDXC(ED3DShaderModel ShaderModel)
@@ -34,10 +33,6 @@ inline uint32 GetAutoBindingSpace(EShaderFrequency ShaderFrequency)
 	case SF_RayHitGroup:
 	case SF_RayCallable:
 		return UE_HLSL_SPACE_RAY_TRACING_LOCAL;
-	case SF_WorkGraphRoot:
-		return UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
-	case SF_WorkGraphComputeNode:
-		return UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
 	default:
 		return UE_HLSL_SPACE_DEFAULT;
 	}

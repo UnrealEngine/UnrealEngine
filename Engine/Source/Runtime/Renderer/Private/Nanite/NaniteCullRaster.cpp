@@ -397,31 +397,14 @@ class FNaniteCurveClusterParameters;
 
 static bool IsNaniteCurveDebugEnabled();
 
-extern bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform);
-
-static bool CanUseShaderBundleWorkGraphSW(EShaderPlatform Platform)
+static bool UseRasterShaderBundleSW()
 {
-	return CanUseShaderBundleWorkGraph(Platform);
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && GRHISupportsShaderBundleDispatch;
 }
 
-static bool CanUseShaderBundleWorkGraphHW(EShaderPlatform Platform)
+static bool UseRasterShaderBundleHW()
 {
-	return CanUseShaderBundleWorkGraph(Platform) && !!GRHIGlobals.ShaderBundles.SupportsWorkGraphGraphicsDispatch && RHISupportsWorkGraphsTier1_1(Platform);
-}
-
-static bool UseWorkGraphForRasterBundles(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0 && CanUseShaderBundleWorkGraph(Platform);
-}
-
-static bool UseRasterShaderBundleSW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphSW(Platform));
-}
-
-static bool UseRasterShaderBundleHW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphHW(Platform));
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && GRHISupportsShaderBundleDispatch;
 }
 
 static DynamicRenderScaling::FHeuristicSettings GetDynamicNaniteScalingPrimarySettings()
@@ -1744,53 +1727,6 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMicropolyRasterizeCS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("MicropolyRasterize"), SF_Compute);
 
-class FMicropolyRasterizeWG : public FMicropolyRasterizeCS
-{
-public:
-	DECLARE_SHADER_TYPE(FMicropolyRasterizeWG, Material);
-
-	FMicropolyRasterizeWG() = default;
-	FMicropolyRasterizeWG(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMicropolyRasterizeCS(Initializer)
-	{
-	}
-	
-	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
-	{
-		return NaniteWorkGraphMaterialsSupported() && RHISupportsWorkGraphs(Parameters.Platform) && FMicropolyRasterizeCS::ShouldCompilePermutation(Parameters);
-	}
-
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FMicropolyRasterizeCS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		// Compilation without optimization takes an unreasonable amount of time
-		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
-
-		OutEnvironment.SetDefine(TEXT("WORKGRAPH_NODE"), 1);
-	}
-};
-IMPLEMENT_MATERIAL_SHADER_TYPE(, FMicropolyRasterizeWG, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("MicropolyRasterize"), SF_WorkGraphComputeNode);
-
-static TShaderRef<FMicropolyRasterizeCS> GetMicropolyRasterizeShader(
-	FMaterialShaderMap const* InShaderMap,
-	FMicropolyRasterizeCS::FPermutationDomain& InPermutationVector,
-	EShaderFrequency InShaderFrequency)
-{
-	if (InShaderFrequency == SF_WorkGraphComputeNode)
-	{
-		return InShaderMap->GetShader<FMicropolyRasterizeWG>(InPermutationVector);
-	}
-	
-	return InShaderMap->GetShader<FMicropolyRasterizeCS>(InPermutationVector);
-}
-
-template<typename TShaderType, typename... TArguments>
-static inline void SetShaderBundleParameters(FRHIBatchedShaderParameters& BatchedParameters, const TShaderRef<TShaderType>& InShader, const typename TShaderType::FParameters& Parameters, EShaderFrequency Frequency, TArguments&&... InArguments)
-{
-	SetBatchedShaderParametersMixed(BatchedParameters, InShader, Parameters, Forward<TArguments>(InArguments)...);
-}
-
 class FHWRasterizeVS : public FNaniteMaterialShader
 {
 	DECLARE_SHADER_TYPE(FHWRasterizeVS, Material);
@@ -2088,44 +2024,6 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 };
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeMS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeMS"), SF_Mesh);
 
-class FHWRasterizeWGMS : public FHWRasterizeMS
-{
-public:
-	DECLARE_SHADER_TYPE(FHWRasterizeWGMS, Material);
-
-	FHWRasterizeWGMS() = default;
-	FHWRasterizeWGMS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FHWRasterizeMS(Initializer)
-	{
-	}
-
-	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
-	{
-		return NaniteWorkGraphMaterialsSupported() && RHISupportsWorkGraphsTier1_1(Parameters.Platform) && FHWRasterizeMS::ShouldCompilePermutation(Parameters);
-	}
-
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FHWRasterizeMS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("WORKGRAPH_NODE"), 1);
-	}
-};
-IMPLEMENT_MATERIAL_SHADER_TYPE(, FHWRasterizeWGMS, TEXT("/Engine/Private/Nanite/NaniteRasterizer.usf"), TEXT("HWRasterizeMS"), SF_WorkGraphComputeNode);
-
-static TShaderRef<FHWRasterizeMS> GetHWRasterizeMeshShader(
-	FMaterialShaderMap const* InShaderMap,
-	FHWRasterizeMS::FPermutationDomain& InPermutationVector,
-	EShaderFrequency InShaderFrequency)
-{
-	if (InShaderFrequency == SF_WorkGraphComputeNode)
-	{
-		return InShaderMap->GetShader<FHWRasterizeWGMS>(InPermutationVector);
-	}
-
-	return InShaderMap->GetShader<FHWRasterizeMS>(InPermutationVector);
-}
-
 class FHWRasterizePS : public FNaniteMaterialShader
 {
 public:
@@ -2305,8 +2203,6 @@ struct FRasterizerPass
 	bool bTranslucent = false;
 	bool bCastShadow = false;
 	bool bVertexUVs = false;
-	bool bUseWorkGraphSW = false;
-	bool bUseWorkGraphHW = false;
 	bool bVisualizePending = false;
 
 	// AVBOIT: set only when ClusterComputeShader was successfully fetched as the EXTINCTION_SPLAT permutation from
@@ -2322,19 +2218,11 @@ struct FRasterizerPass
 
 	inline FRHIMeshShader* GetRasterMeshShaderRHI() const
 	{
-		return (RasterMeshShader.IsValid() && (RasterMeshShader->GetFrequency() == SF_Mesh)) ? RasterMeshShader.GetMeshShader() : nullptr;
-	}
-	inline FRHIWorkGraphShader* GetRasterWorkGraphShaderRHI() const
-	{
-		return (RasterMeshShader.IsValid() && (RasterMeshShader->GetFrequency() == SF_WorkGraphComputeNode)) ? RasterMeshShader.GetWorkGraphShader() : nullptr;
+		return RasterMeshShader.IsValid() ? RasterMeshShader.GetMeshShader() : nullptr;
 	}
 	inline FRHIComputeShader* GetClusterComputeShaderRHI() const
 	{
-		return (ClusterComputeShader.IsValid() && (ClusterComputeShader->GetFrequency() == SF_Compute)) ? ClusterComputeShader.GetComputeShader() : nullptr;
-	}
-	inline FRHIWorkGraphShader* GetClusterWorkGraphShaderRHI() const
-	{
-		return (ClusterComputeShader.IsValid() && (ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode)) ? ClusterComputeShader.GetWorkGraphShader() : nullptr;
+		return ClusterComputeShader.IsValid() ? ClusterComputeShader.GetComputeShader() : nullptr;
 	}
 
 	inline uint32 CalcSortKey() const
@@ -2353,9 +2241,7 @@ struct FRasterizerPass
 			Hash = RasterPixelShader.GetPixelShader()		? GetTypeHash(RasterPixelShader.GetPixelShader()->GetHash()) : Hash;
 			Hash = RasterVertexShader.GetVertexShader()		? HashCombineFast(Hash, GetTypeHash(RasterVertexShader.GetVertexShader()->GetHash())) : Hash;
 			Hash = GetRasterMeshShaderRHI()					? HashCombineFast(Hash, GetTypeHash(GetRasterMeshShaderRHI()->GetHash())) : Hash;
-			Hash = GetRasterWorkGraphShaderRHI()			? HashCombineFast(Hash, GetTypeHash(GetRasterWorkGraphShaderRHI()->GetHash())) : Hash;
 			Hash = GetClusterComputeShaderRHI()				? HashCombineFast(Hash, GetTypeHash(GetClusterComputeShaderRHI()->GetHash())) : Hash;
-			Hash = GetClusterWorkGraphShaderRHI()			? HashCombineFast(Hash, GetTypeHash(GetClusterWorkGraphShaderRHI()->GetHash())) : Hash;
 			Hash = PatchComputeShader.GetComputeShader()	? HashCombineFast(Hash, GetTypeHash(PatchComputeShader.GetComputeShader()->GetHash())) : Hash;
 
 			SortKey |= (1u << 27) | (Hash >> 5);
@@ -2386,9 +2272,6 @@ struct FRasterizerPass
 		{
 			FRHIComputeShader* ClusterCS = GetClusterComputeShaderRHI();
 			bHasDerivativeOps |= ClusterCS ? !ClusterCS->HasNoDerivativeOps() : false;
-			
-			FRHIWorkGraphShader* ClusterWGCS = GetClusterWorkGraphShaderRHI();
-			bHasDerivativeOps |= ClusterWGCS ? !ClusterWGCS->HasNoDerivativeOps() : false;
 		}
 
 		if (PatchComputeShader.IsValid())
@@ -2449,7 +2332,7 @@ struct FRasterizerPassGroupKey
 			RasterizerPass.RasterVertexShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial, ShaderBindings);
 		}
 
-		if (RasterizerPass.RasterMeshShader.IsValid() && RasterizerPass.RasterMeshShader->GetFrequency() == SF_Mesh)
+		if (RasterizerPass.RasterMeshShader.IsValid())
 		{
 			MeshShaderHash = RasterizerPass.RasterMeshShader.GetMeshShader()->GetHash();
 			
@@ -2462,52 +2345,24 @@ struct FRasterizerPassGroupKey
 
 		if (RasterizerPass.ClusterComputeShader.IsValid())
 		{
-			if (RasterizerPass.ClusterComputeShader->GetFrequency() == SF_Compute || RasterizerPass.ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode)
-			{
-				if (RasterizerPass.ClusterComputeShader->GetFrequency() == SF_Compute)
-				{
-					ClusterComputeShaderHash = RasterizerPass.ClusterComputeShader.GetComputeShader()->GetHash();
-				}
-				else // RasterizerPass.ClusterComputeShader->GetFrequency() == SF_WorkGraphComputeNode
-				{
-					ClusterComputeShaderHash = RasterizerPass.ClusterComputeShader.GetWorkGraphShader()->GetHash();
-				}
+			ClusterComputeShaderHash = RasterizerPass.ClusterComputeShader.GetComputeShader()->GetHash();
 
-				const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.ClusterComputeShader));
-				const uint32 Offset = BindingsData.Num();
-				BindingsData.AddZeroed(Layout.GetDataSizeBytes());
-				FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
-				RasterizerPass.ClusterComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ShaderBindings);
-			}
-			else
-			{
-				check(false);
-			}
+			const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.ClusterComputeShader));
+			const uint32 Offset = BindingsData.Num();
+			BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+			FMeshDrawSingleShaderBindings ShaderBindings(Layout, BindingsData.GetData() + Offset);
+			RasterizerPass.ClusterComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ShaderBindings);
 		}
 
 		if (RasterizerPass.PatchComputeShader.IsValid())
 		{
-			if (RasterizerPass.PatchComputeShader->GetFrequency() == SF_Compute || RasterizerPass.PatchComputeShader->GetFrequency() == SF_WorkGraphComputeNode)
-			{
-				if (RasterizerPass.PatchComputeShader->GetFrequency() == SF_Compute)
-				{
-					PatchComputeShaderHash = RasterizerPass.PatchComputeShader.GetComputeShader()->GetHash();
-				}
-				else // RasterizerPass.PatchComputeShader->GetFrequency() == SF_WorkGraphComputeNode
-				{
-					PatchComputeShaderHash = RasterizerPass.PatchComputeShader.GetWorkGraphShader()->GetHash();
-				}
+			PatchComputeShaderHash = RasterizerPass.PatchComputeShader.GetComputeShader()->GetHash();
 
-				const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.PatchComputeShader));
-				const uint32 Offset = BindingsData.Num();
-				BindingsData.AddZeroed(Layout.GetDataSizeBytes());
-				FMeshDrawSingleShaderBindings ComputeShaderBindings(Layout, BindingsData.GetData() + Offset);
-				RasterizerPass.PatchComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ComputeShaderBindings);
-			}
-			else
-			{
-				check(false);
-			}
+			const FMeshDrawShaderBindingsLayout Layout(TShaderRef<FShader>(RasterizerPass.PatchComputeShader));
+			const uint32 Offset = BindingsData.Num();
+			BindingsData.AddZeroed(Layout.GetDataSizeBytes());
+			FMeshDrawSingleShaderBindings ComputeShaderBindings(Layout, BindingsData.GetData() + Offset);
+			RasterizerPass.PatchComputeShader->GetShaderBindings(Scene, FeatureLevel, *RasterizerPass.ComputeMaterialProxy, *RasterizerPass.ComputeMaterial, ComputeShaderBindings);
 		}
 
 		MaterialFlags = InMaterialFlags;
@@ -2715,8 +2570,6 @@ static void GetMaterialShaderTypes(
 	bool bFixedDisplacementFallback,
 	bool bVoxel,
 	bool bCurve,
-	bool bUseWorkGraphSW,
-	bool bUseWorkGraphHW,
 	bool bIsMaterialCache,
 	bool bExtinctionSplat,
 	FHWRasterizeVS::FPermutationDomain& PermutationVectorVS,
@@ -2752,25 +2605,11 @@ static void GetMaterialShaderTypes(
 		PermutationVectorMS.Set<FHWRasterizeMS::FMaterialCacheDim>(bIsMaterialCache);
 		if (bVertexProgrammableHW)
 		{
-			if (bUseWorkGraphHW)
-			{
-				ProgrammableShaderTypes.AddShaderType<FHWRasterizeWGMS>(PermutationVectorMS.ToDimensionValueId());
-			}
-			else
-			{
-				ProgrammableShaderTypes.AddShaderType<FHWRasterizeMS>(PermutationVectorMS.ToDimensionValueId());
-			}
+			ProgrammableShaderTypes.AddShaderType<FHWRasterizeMS>(PermutationVectorMS.ToDimensionValueId());
 		}
 		else
 		{
-			if (bUseWorkGraphHW)
-			{
-				NonProgrammableShaderTypes.AddShaderType<FHWRasterizeWGMS>(PermutationVectorMS.ToDimensionValueId());
-			}
-			else
-			{
-				NonProgrammableShaderTypes.AddShaderType<FHWRasterizeMS>(PermutationVectorMS.ToDimensionValueId());
-			}
+			NonProgrammableShaderTypes.AddShaderType<FHWRasterizeMS>(PermutationVectorMS.ToDimensionValueId());
 		}
 	}
 	// Vertex shader
@@ -2826,25 +2665,11 @@ static void GetMaterialShaderTypes(
 
 	if (bVertexProgrammable || bClusterPixelProgrammable)
 	{
-		if (bUseWorkGraphSW)
-		{
-			ProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeWG>(PermutationVectorCS_Cluster.ToDimensionValueId());
-		}
-		else
-		{
-			ProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Cluster.ToDimensionValueId());
-		}
+		ProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Cluster.ToDimensionValueId());
 	}
 	else
 	{
-		if (bUseWorkGraphSW)
-		{
-			NonProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeWG>(PermutationVectorCS_Cluster.ToDimensionValueId());
-		}
-		else
-		{
-			NonProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Cluster.ToDimensionValueId());
-		}
+		NonProgrammableShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVectorCS_Cluster.ToDimensionValueId());
 	}
 
 	if (bDisplacement)
@@ -2899,8 +2724,6 @@ void CollectRasterPSOInitializersForPermutation(
 		bFixedDisplacementFallback,
 		bVoxel,
 		bCurve,
-		false, /* bUseWorkGraphSW */
-		false, /* bUseWorkGraphHW */
 		false, /* bMaterialCache, TODO[MP]: Material cache PSO collection */
 		false, /* bExtinctionSplat: compute-only, not part of PSO collection */
 		PermutationVectorVS,
@@ -3577,7 +3400,6 @@ private:
 					if (IsMeshShaderRasterPath(HardwarePath))
 					{
 						GraphicsPSOInit.BoundShaderState.SetMeshShader(PassToBind.GetRasterMeshShaderRHI());
-						GraphicsPSOInit.BoundShaderState.SetWorkGraphShader(PassToBind.GetRasterWorkGraphShaderRHI());
 					}
 					else
 					{
@@ -3659,8 +3481,8 @@ private:
 						#if PLATFORM_USE_FALLBACK_PSO
 							Dispatch.PipelineState = nullptr; // only PipelineInitializer is needed
 						#else // PLATFORM_USE_FALLBACK_PSO
-							Dispatch.PipelineState = FirstRasterizerPass.bUseWorkGraphHW ? nullptr : FindGraphicsPipelineState(Dispatch.PipelineInitializer);
-							if (Dispatch.PipelineState == nullptr && !(FirstRasterizerPass.bUseWorkGraphHW && GraphicsPSOInit.BoundShaderState.GetWorkGraphShader()))
+							Dispatch.PipelineState = FindGraphicsPipelineState(Dispatch.PipelineInitializer);
+							if (Dispatch.PipelineState == nullptr)
 							{
 								// If we don't have precaching, then GetGraphicsPipelineState() might return a PipelineState that isn't ready.
 								const bool bSkipDraw = !PipelineStateCache::IsPSOPrecachingEnabled();
@@ -3838,17 +3660,14 @@ private:
 							Dispatch.Constants = Parameters.PassData;
 
 							const TShaderRef<FMicropolyRasterizeCS>* Shader = bPatches ? &FirstRasterizerPass.PatchComputeShader : &FirstRasterizerPass.ClusterComputeShader;
-							const EShaderFrequency ShaderFrequency = Shader->GetShader()->GetFrequency();
-							Dispatch.Shader = ShaderFrequency == SF_Compute ? Shader->GetComputeShader() : nullptr;
-							Dispatch.WorkGraphShader = ShaderFrequency == SF_WorkGraphComputeNode ? Shader->GetWorkGraphShader() : nullptr;
+							Dispatch.Shader = Shader->GetComputeShader();
 
 							Dispatch.Parameters.Emplace(ScratchAllocator);
 
-							SetShaderBundleParameters(
+							SetBatchedShaderParametersMixed(
 								*Dispatch.Parameters,
 								*Shader,
 								Parameters,
-								ShaderFrequency,
 								ViewInfo,
 								FirstRasterizerPass.ComputeMaterialProxy,
 								*FirstRasterizerPass.ComputeMaterial
@@ -5228,7 +5047,7 @@ void FRenderer::PrepareRasterizerPasses(
 	
 	Context.BundleMethod = ERHIShaderBundleMethod::Emulation;
 	
-	if ((!!GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraph(ShaderPlatform)) && !bBundleEmulation)
+	if (!!GRHISupportsShaderBundleDispatch && !bBundleEmulation)
 	{
 		Context.BundleMethod = ERHIShaderBundleMethod::Native;
 	}
@@ -5265,7 +5084,7 @@ void FRenderer::PrepareRasterizerPasses(
 		const uint32 ArgStride = NANITE_RASTERIZER_ARG_COUNT * 4u;
 		
 		// SW shader bundle
-		if (UseRasterShaderBundleSW(ShaderPlatform))
+		if (UseRasterShaderBundleSW())
 		{
 			FShaderBundleCreateInfo BundleCreateInfo;
 			BundleCreateInfo.ArgOffset = 0u;
@@ -5283,7 +5102,7 @@ void FRenderer::PrepareRasterizerPasses(
 		}
 
 		// HW shader bundle
-		if (UseRasterShaderBundleHW(ShaderPlatform))
+		if (UseRasterShaderBundleHW())
 		{
 			FShaderBundleCreateInfo BundleCreateInfo;
 			BundleCreateInfo.ArgOffset = 16u;
@@ -5377,30 +5196,23 @@ void FRenderer::PrepareRasterizerPasses(
 			return Material.GetRenderingThreadShaderMap()->GetShader<FHWRasterizePS>(PermutationVector);
 		};
 
-		const auto GetRasterComputeShader = [&](const FMaterial& Material, FMicropolyRasterizeCS::FPermutationDomain PermutationVector, EShaderFrequency ShaderFrequency, FRasterizerPass& RasterizerPass) -> TShaderRef<FMicropolyRasterizeCS>
+		const auto GetRasterComputeShader = [&](const FMaterial& Material, FMicropolyRasterizeCS::FPermutationDomain PermutationVector, FRasterizerPass& RasterizerPass) -> TShaderRef<FMicropolyRasterizeCS>
 		{
 			if (bVisualizeShadersOnDemand && PermutationVector.Get<FMicropolyRasterizeCS::FVisualizeDim>())
 			{
 				FMaterialShaderTypes ShaderTypes;
-				if (ShaderFrequency == SF_WorkGraphComputeNode)
-				{
-					ShaderTypes.AddShaderType<FMicropolyRasterizeWG>(PermutationVector.ToDimensionValueId());
-				}
-				else
-				{
-					ShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVector.ToDimensionValueId());
-				}
+				ShaderTypes.AddShaderType<FMicropolyRasterizeCS>(PermutationVector.ToDimensionValueId());
 
 				FMaterialShaders Shaders;
 				TShaderRef<FMicropolyRasterizeCS> ComputeShader;
-				if (!Material.TryGetShaders(ShaderTypes, nullptr, Shaders) || !Shaders.TryGetShader(ShaderFrequency, ComputeShader))
+				if (!Material.TryGetShaders(ShaderTypes, nullptr, Shaders) || !Shaders.TryGetShader(SF_Compute, ComputeShader))
 				{
 					RasterizerPass.bVisualizePending = true;
 				}
 				return ComputeShader;
 			}
 
-			return GetMicropolyRasterizeShader(Material.GetRenderingThreadShaderMap(), PermutationVector, ShaderFrequency);
+			return Material.GetRenderingThreadShaderMap()->GetShader<FMicropolyRasterizeCS>(PermutationVector);
 		};
 
 		const auto FillFixedMaterialShaders = [&](FRasterizerPass& RasterizerPass)
@@ -5420,8 +5232,7 @@ void FRenderer::PrepareRasterizerPasses(
 				PermutationVectorMS.Set<FHWRasterizeMS::FFixedDisplacementFallbackDim>(bFixedDisplacementFallback);
 				PermutationVectorMS.Set<FHWRasterizeMS::FMaterialCacheDim>(bIsMaterialCache);
 				
-				const EShaderFrequency ShaderFrequencyMS = RasterizerPass.bUseWorkGraphHW ? SF_WorkGraphComputeNode : SF_Mesh;
-				RasterizerPass.RasterMeshShader = GetHWRasterizeMeshShader(FixedMaterialShaderMap, PermutationVectorMS, ShaderFrequencyMS);
+				RasterizerPass.RasterMeshShader = FixedMaterialShaderMap->GetShader<FHWRasterizeMS>(PermutationVectorMS);
 				check(!RasterizerPass.RasterMeshShader.IsNull());
 			}
 			else
@@ -5460,8 +5271,7 @@ void FRenderer::PrepareRasterizerPasses(
 			PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(false);
 			RasterizerPass.bExtinctionSplatShader = false;
 
-			const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-			RasterizerPass.ClusterComputeShader = GetRasterComputeShader(*FixedMaterial, PermutationVectorCS_Cluster, ShaderFrequencyCS, RasterizerPass);
+			RasterizerPass.ClusterComputeShader = GetRasterComputeShader(*FixedMaterial, PermutationVectorCS_Cluster, RasterizerPass);
 			check(!RasterizerPass.ClusterComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 
 			RasterizerPass.PatchComputeShader.Reset();
@@ -5565,8 +5375,6 @@ void FRenderer::PrepareRasterizerPasses(
 					false /*bFixedDisplacementFallback*/,
 					RasterizerPass.RasterPipeline.bVoxel,
 					RasterizerPass.RasterPipeline.bCurve,
-					RasterizerPass.bUseWorkGraphSW,
-					RasterizerPass.bUseWorkGraphHW,
 					bIsMaterialCache,
 					bExtinctionSplatPass,
 					PermutationVectorVS,
@@ -5628,8 +5436,7 @@ void FRenderer::PrepareRasterizerPasses(
 								RasterizerPass.PixelMaterial = Material;
 							}
 
-							const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-							if (ProgrammableShaders.TryGetShader(ShaderFrequencyCS, &RasterizerPass.ClusterComputeShader) && (!RasterizerPass.bDisplacement || PatchShader.TryGetShader(ShaderFrequencyCS, &RasterizerPass.PatchComputeShader)))
+							if (ProgrammableShaders.TryGetShader(SF_Compute, &RasterizerPass.ClusterComputeShader) && (!RasterizerPass.bDisplacement || PatchShader.TryGetShader(SF_Compute, &RasterizerPass.PatchComputeShader)))
 							{
 								RasterizerPass.ComputeMaterialProxy = ProgrammableRasterProxy;
 								RasterizerPass.ComputeMaterial = Material;
@@ -5814,10 +5621,6 @@ void FRenderer::PrepareRasterizerPasses(
 			RasterizerPass.PixelMaterialProxy	= Context.FixedMaterialProxy;
 			RasterizerPass.ComputeMaterialProxy	= Context.FixedMaterialProxy;
 
-			const bool bUseWorkGraphBundles = UseWorkGraphForRasterBundles(ShaderPlatform);
-			RasterizerPass.bUseWorkGraphSW = bUseWorkGraphBundles && UseRasterShaderBundleSW(ShaderPlatform);
-			RasterizerPass.bUseWorkGraphHW = bUseWorkGraphBundles && UseRasterShaderBundleHW(ShaderPlatform);
-
 			FNaniteRasterMaterialCacheKey RasterMaterialCacheKey;
 			if (bUseSetupCache)
 			{
@@ -5838,8 +5641,6 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bSplineMesh = RasterEntry.RasterPipeline.bSplineMesh;
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
 				RasterMaterialCacheKey.bIsDisplacementFallback = RasterEntry.RasterPipeline.bIsDisplacementFallback;
-				RasterMaterialCacheKey.bUseWorkGraphSW = RasterizerPass.bUseWorkGraphSW;
-				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;
 				// AVBOIT: the extinction cull resolves different shaders (EXTINCTION_SPLAT) for the same raster
 				// pipeline as the main visbuffer cull, and otherwise produces an identical key - keep them apart.
 				RasterMaterialCacheKey.bExtinctionSplat = bExtinctionSplat;
@@ -5905,8 +5706,7 @@ void FRenderer::PrepareRasterizerPasses(
 						PermutationVectorMS.Set<FHWRasterizeMS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 						PermutationVectorMS.Set<FHWRasterizeMS::FAllowSvBarycentricsDim>(bUseBarycentricPermutation);
 
-						const EShaderFrequency ShaderFrequencyMS = RasterizerPass.bUseWorkGraphHW ? SF_WorkGraphComputeNode : SF_Mesh;
-						RasterizerPass.RasterMeshShader = GetHWRasterizeMeshShader(VertexShaderMap, PermutationVectorMS, ShaderFrequencyMS);
+						RasterizerPass.RasterMeshShader = VertexShaderMap->GetShader<FHWRasterizeMS>(PermutationVectorMS);
 						check(!RasterizerPass.RasterMeshShader.IsNull());
 					}
 				}
@@ -5964,8 +5764,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Cluster.Set<FMicropolyRasterizeCS::FExtinctionSplatDim>(false);
 					RasterizerPass.bExtinctionSplatShader = false;
 
-					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-					RasterizerPass.ClusterComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Cluster, ShaderFrequencyCS, RasterizerPass);
+					RasterizerPass.ClusterComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Cluster, RasterizerPass);
 					check(!RasterizerPass.ClusterComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 				}
 
@@ -5981,8 +5780,7 @@ void FRenderer::PrepareRasterizerPasses(
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FSplineDeformDim>(RasterizerPass.bSplineMesh);
 					PermutationVectorCS_Patch.Set<FMicropolyRasterizeCS::FSkinningDim>(RasterizerPass.bSkinnedMesh);
 
-					const EShaderFrequency ShaderFrequencyCS = RasterizerPass.bUseWorkGraphSW ? SF_WorkGraphComputeNode : SF_Compute;
-					RasterizerPass.PatchComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Patch, ShaderFrequencyCS, RasterizerPass);
+					RasterizerPass.PatchComputeShader = GetRasterComputeShader(ComputeShaderMaterial, PermutationVectorCS_Patch, RasterizerPass);
 					check(!RasterizerPass.PatchComputeShader.IsNull() || RasterizerPass.bVisualizePending);
 				}
 

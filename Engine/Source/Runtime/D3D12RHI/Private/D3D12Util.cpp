@@ -1543,57 +1543,6 @@ const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(ERHIShaderBundleMode 
 	return nullptr;
 }
 
-const FD3D12RootSignature* FD3D12Adapter::GetRootSignature(const FD3D12WorkGraphShader* WorkGraphShader)
-{
-	check(WorkGraphShader);
-
-	FD3D12QuantizedBoundShaderState QBSS{};
-	QuantizeBoundShaderStateCommon(QBSS, WorkGraphShader, GetResourceBindingTier(), SV_All, true /*bAllowUAVs*/);
-
-	QBSS.RootSignatureType = WorkGraphShader->GetFrequency() == SF_WorkGraphRoot ? RS_WorkGraphGlobal : RS_WorkGraphLocalCompute;
-	check(QBSS.bAllowIAInputLayout == false); // No access to vertex buffers needed
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-}
-
-const FD3D12RootSignature* FD3D12Adapter::GetGlobalWorkGraphRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout)
-{
-	FD3D12QuantizedBoundShaderState QBSS{};
-	FShaderRegisterCounts& QBSSRegisterCounts = QBSS.RegisterCounts[SV_All];
-
-	QBSS.ShaderBindingLayout = ShaderBindingLayout;
-	QBSS.RootSignatureType = RS_WorkGraphGlobal;
-	QBSS.bUseDiagnosticBuffer = true;
-
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	QBSS.bUseDirectlyIndexedResourceHeap = GetBindlessDescriptorAllocator().AreResourcesBindless();
-	QBSS.bUseDirectlyIndexedSamplerHeap = GetBindlessDescriptorAllocator().AreSamplersBindless();
-#endif
-
-	QBSSRegisterCounts.SamplerCount = MAX_SAMPLERS;
-	QBSSRegisterCounts.ShaderResourceCount = MAX_SRVS;
-	QBSSRegisterCounts.ConstantBufferCount = MAX_CBS;
-	QBSSRegisterCounts.UnorderedAccessCount = MAX_UAVS;
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-}
-
-const FD3D12RootSignature* FD3D12Adapter::GetWorkGraphGraphicsRootSignature(const FBoundShaderStateInput& BSS)
-{
-	FD3D12QuantizedBoundShaderState QBSS{};
-
-	const D3D12_RESOURCE_BINDING_TIER ResourceBindingTier = GetResourceBindingTier();
-
-#if PLATFORM_SUPPORTS_MESH_SHADERS
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetWorkGraphShader()), ResourceBindingTier, SV_Mesh);
-#endif
-	QuantizeBoundShaderStateCommon(QBSS, FD3D12DynamicRHI::ResourceCast(BSS.GetPixelShader()), ResourceBindingTier, SV_Pixel, true /*bAllowUAVs*/);
-
-	QBSS.RootSignatureType = RS_WorkGraphLocalRaster;
-
-	return RootSignatureManager.GetRootSignature(QBSS);
-}
-
 #if D3D12_RHI_RAYTRACING
 
 const FD3D12RootSignature* FD3D12Adapter::GetGlobalRayTracingRootSignature(const FRHIShaderBindingLayout& ShaderBindingLayout)

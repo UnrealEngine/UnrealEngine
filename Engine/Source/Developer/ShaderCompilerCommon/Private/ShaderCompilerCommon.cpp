@@ -2971,8 +2971,8 @@ namespace CrossCompiler
 		TEXT("RayMiss"),
 		TEXT("RayHitGroup"),
 		TEXT("RayCallable"),
-		TEXT("WorkGraphRoot"),
-		TEXT("WorkGraphComputeNode"),
+		TEXT("RemovedWorkGraphRoot"),
+		TEXT("RemovedWorkGraphComputeNode"),
 	};
 
 	/** Compile time check to verify that the GL mapping tables are up-to-date. */

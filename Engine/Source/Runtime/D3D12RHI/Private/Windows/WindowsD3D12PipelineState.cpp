@@ -1429,7 +1429,7 @@ bool FD3D12PipelineState::CreateGenericPipelineStateWrapper(
 	// ---- Variable state on the generic program ----
 	// Each subobject is added to the top-level Subobjects array (so the state object contains
 	// it) AND referenced by GenericProgram.ppSubobjects (so the linked program uses it).
-	// Per WorkGraphs spec (D3D12_GENERIC_PROGRAM_DESC): variable state subobjects are listed
+	// Per the D3D12_GENERIC_PROGRAM_DESC spec: variable state subobjects are listed
 	// in the generic program definition rather than via subobject associations.
 	//
 	const D3D12_STATE_SUBOBJECT* GenericSubobjectPtrs[12] = {};

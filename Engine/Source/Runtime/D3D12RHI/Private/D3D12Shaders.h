@@ -171,9 +171,9 @@ class FD3D12PixelShader : public FRHIPixelShader, public FD3D12ShaderData
 public:
 	enum { StaticFrequency = SF_Pixel };
 
-#if D3D12_RHI_WORKGRAPHS_GRAPHICS || D3D12_SUPPORTS_PARTIAL_PROGRAMS
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 	FString EntryPoint;
-#endif
+#endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 };
 
 class FD3D12ComputeShader : public FRHIComputeShader, public FD3D12ShaderData
@@ -182,16 +182,6 @@ public:
 	enum { StaticFrequency = SF_Compute };
 
 	const FD3D12RootSignature* RootSignature = nullptr;
-};
-
-class FD3D12WorkGraphShader : public FRHIWorkGraphShader, public FD3D12ShaderData
-{
-public:
-	explicit FD3D12WorkGraphShader(EShaderFrequency InFrequency) : FRHIWorkGraphShader(InFrequency) {}
-
-	const FD3D12RootSignature* RootSignature = nullptr;
-
-	FString EntryPoint;
 };
 
 #if D3D12_RHI_RAYTRACING
@@ -241,11 +231,6 @@ template<>
 struct TD3D12ResourceTraits<FRHIComputeShader>
 {
 	typedef FD3D12ComputeShader TConcreteType;
-};
-template<>
-struct TD3D12ResourceTraits<FRHIWorkGraphShader>
-{
-	typedef FD3D12WorkGraphShader TConcreteType;
 };
 template<>
 struct TD3D12ResourceTraits<FRHIVertexDeclaration>

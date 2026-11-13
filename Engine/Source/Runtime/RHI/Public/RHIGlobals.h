@@ -681,12 +681,6 @@ struct FRHIGlobals
 		/** Whether current RHI supports native shader bundle dispatch. */
 		bool SupportsDispatch = false;
 
-		/** Whether current RHI supports shader bundle dispatch using work graphs. */
-		bool SupportsWorkGraphDispatch = false;
-
-		/** Whether current RHI supports shader bundle graphics dispatch using work graphs. */
-		bool SupportsWorkGraphGraphicsDispatch = false;
-
 		/** Whether current RHI supports shader bundle dispatch and RHI parallel translate. */
 		bool SupportsParallel = false;
 
@@ -700,12 +694,6 @@ struct FRHIGlobals
 
 	/** true if the RHI supports Mesh and Amplification shaders with tier1 capability */
 	bool SupportsMeshShadersTier1 = false;
-
-	/** Whether current RHI supports work graphs with tier1_0 capability. */
-	bool SupportsShaderWorkGraphsTier1 = false;
-
-	/** Whether current RHI supports work graphs with tier1_1 capability. */
-	bool SupportsShaderWorkGraphsTier1_1 = false;
 
 	/** Whether current RHI supports Partial Programs */
 	bool SupportsPartialPrograms = false;
@@ -989,11 +977,9 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHISupportsConservativeRasterization                  GRHIGlobals.SupportsConservativeRasterization
 #define GRHISupportsShaderRootConstants                        GRHIGlobals.SupportsShaderRootConstants
 #define GRHISupportsShaderBundleDispatch                       GRHIGlobals.ShaderBundles.SupportsDispatch
-#define GRHISupportsShaderBundleWorkGraphDispatch              GRHIGlobals.ShaderBundles.SupportsWorkGraphDispatch
 #define GRHISupportsShaderBundleParallel                       GRHIGlobals.ShaderBundles.SupportsParallel
 #define GRHISupportsMeshShadersTier0                           GRHIGlobals.SupportsMeshShadersTier0
 #define GRHISupportsMeshShadersTier1                           GRHIGlobals.SupportsMeshShadersTier1
-#define GRHISupportsShaderWorkGraphsTier1                      GRHIGlobals.SupportsShaderWorkGraphsTier1
 #define GRHISupportsPartialPrograms                            GRHIGlobals.SupportsPartialPrograms
 #define GRHISupportsShaderTimestamp                            GRHIGlobals.SupportsShaderTimestamp
 #define GRHISupportsEfficientUploadOnResourceCreation          GRHIGlobals.SupportsEfficientUploadOnResourceCreation

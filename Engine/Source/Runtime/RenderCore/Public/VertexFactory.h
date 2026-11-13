@@ -257,8 +257,8 @@ static const FTypeLayoutDesc* GetVertexFactoryParametersLayout(EShaderFrequency 
 	case SF_RayMiss: return TVertexFactoryParameterTraits<SF_RayMiss, VertexFactoryType>::GetLayout();
 	case SF_RayHitGroup: return TVertexFactoryParameterTraits<SF_RayHitGroup, VertexFactoryType>::GetLayout();
 	case SF_RayCallable: return TVertexFactoryParameterTraits<SF_RayCallable, VertexFactoryType>::GetLayout();
-	case SF_WorkGraphRoot: return TVertexFactoryParameterTraits<SF_WorkGraphRoot, VertexFactoryType>::GetLayout();
-	case SF_WorkGraphComputeNode: return TVertexFactoryParameterTraits<SF_WorkGraphComputeNode, VertexFactoryType>::GetLayout();
+	case SF_RemovedWorkGraphRoot:
+	case SF_RemovedWorkGraphComputeNode: return nullptr;
 	default: checkNoEntry(); return nullptr;
 	}
 }
@@ -278,8 +278,6 @@ static FVertexFactoryShaderParameters* ConstructVertexFactoryParameters(EShaderF
 	case SF_RayMiss: return TVertexFactoryParameterTraits<SF_RayMiss, VertexFactoryType>::Create(ParameterMap);
 	case SF_RayHitGroup: return TVertexFactoryParameterTraits<SF_RayHitGroup, VertexFactoryType>::Create(ParameterMap);
 	case SF_RayCallable: return TVertexFactoryParameterTraits<SF_RayCallable, VertexFactoryType>::Create(ParameterMap);
-	case SF_WorkGraphRoot: return TVertexFactoryParameterTraits<SF_WorkGraphRoot, VertexFactoryType>::Create(ParameterMap);
-	case SF_WorkGraphComputeNode: return TVertexFactoryParameterTraits<SF_WorkGraphComputeNode, VertexFactoryType>::Create(ParameterMap);
 	default: checkNoEntry(); return nullptr;
 	}
 }
@@ -309,8 +307,6 @@ static void GetVertexFactoryParametersElementShaderBindings(EShaderFrequency Sha
 	case SF_RayMiss: TVertexFactoryParameterTraits<SF_RayMiss, VertexFactoryType>::GetElementShaderBindings(Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); break;
 	case SF_RayHitGroup: TVertexFactoryParameterTraits<SF_RayHitGroup, VertexFactoryType>::GetElementShaderBindings(Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); break;
 	case SF_RayCallable: TVertexFactoryParameterTraits<SF_RayCallable, VertexFactoryType>::GetElementShaderBindings(Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); break;
-	case SF_WorkGraphRoot: TVertexFactoryParameterTraits<SF_WorkGraphRoot, VertexFactoryType>::GetElementShaderBindings(Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); break;
-	case SF_WorkGraphComputeNode: TVertexFactoryParameterTraits<SF_WorkGraphComputeNode, VertexFactoryType>::GetElementShaderBindings(Parameters, Scene, View, Shader, InputStreamType, FeatureLevel, VertexFactory, BatchElement, ShaderBindings, VertexStreams); break;
 	default: checkNoEntry(); break;
 	}
 }

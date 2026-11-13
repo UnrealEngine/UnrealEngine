@@ -89,9 +89,6 @@ static inline uint32 GetTypeHash(const FBoundShaderStateInput& Input)
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetMeshShader()));
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetAmplificationShader()));
 #endif
-#if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
-	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetWorkGraphShader()));
-#endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetGeometryShader()));
 #endif
@@ -1394,63 +1391,6 @@ public:
 #endif
 };
 
-/* State for work graphs  */
-class FWorkGraphPipelineState : public FPipelineStateAsync
-{
-public:
-	FWorkGraphPipelineState(FRHIWorkGraphShader* InWorkGraphShader)
-		: WorkGraphShader(InWorkGraphShader)
-	{
-		WorkGraphShader->AddRef();
-	}
-
-	~FWorkGraphPipelineState()
-	{
-		WorkGraphShader->Release();
-	}
-
-	virtual bool IsCompute() const override
-	{
-		return true;
-	}
-
-	bool IsCompilationComplete() const
-	{
-		FGraphEvent* CompletionEvent = GetCompletionEvent();
-		return !CompletionEvent || CompletionEvent->IsComplete();
-	}
-
-	inline void Verify_IncUse()
-	{
-#if PIPELINESTATECACHE_VERIFYTHREADSAFE
-		int32 Result = InUseCount.Increment();
-		check(Result >= 1);
-#endif
-	}
-
-	inline void Verify_DecUse()
-	{
-#if PIPELINESTATECACHE_VERIFYTHREADSAFE
-		int32 Result = InUseCount.Decrement();
-		check(Result >= 0);
-#endif
-	}
-
-	inline void Verify_NoUse()
-	{
-#if PIPELINESTATECACHE_VERIFYTHREADSAFE
-		check(InUseCount.GetValue() == 0);
-#endif
-	}
-
-	FWorkGraphShaderRHIRef WorkGraphShader;
-	FWorkGraphPipelineStateRHIRef RHIPipeline;
-#if PIPELINESTATECACHE_VERIFYTHREADSAFE
-	FThreadSafeCounter InUseCount;
-#endif
-};
-
-
 /* State for graphics */
 class FGraphicsPipelineState : public FPipelineStateAsync
 {
@@ -1525,12 +1465,6 @@ public:
 };
 
 FRHIComputePipelineState* GetRHIComputePipelineState(FComputePipelineState* PipelineState)
-{
-	ensure(PipelineState->RHIPipeline);
-	return PipelineState->RHIPipeline;
-}
-
-FRHIWorkGraphPipelineState* GetRHIWorkGraphPipelineState(FWorkGraphPipelineState* PipelineState)
 {
 	ensure(PipelineState->RHIPipeline);
 	return PipelineState->RHIPipeline;
@@ -3547,12 +3481,10 @@ public:
 
 // Typed caches for compute and graphics
 typedef TSharedPipelineStateCache<FComputePipelineStateInitializer, FComputePipelineState*> FComputePipelineCache;
-typedef TSharedPipelineStateCache<FWorkGraphPipelineStateInitializer, FWorkGraphPipelineState*> FWorkGraphPipelineCache;
 typedef TSharedPipelineStateCache<FGraphicsPipelineStateInitializer, FGraphicsPipelineState*> FGraphicsPipelineCache;
 
 // These are the actual caches for both pipelines
 FComputePipelineCache GComputePipelineCache;
-FWorkGraphPipelineCache GWorkGraphPipelineCache;
 FGraphicsPipelineCache GGraphicsPipelineCache;
 TUniquePtr<FPrecacheGraphicsPipelineCache> GPrecacheGraphicsPipelineCache;
 TUniquePtr<FPrecacheComputePipelineCache> GPrecacheComputePipelineCache;
@@ -4232,12 +4164,10 @@ void PipelineStateCache::FlushResources()
 	}
 
 	GComputePipelineCache.FlushResources(bDiscardAndSwap);
-	GWorkGraphPipelineCache.FlushResources(bDiscardAndSwap);
 	GGraphicsPipelineCache.FlushResources(bDiscardAndSwap);
 
 	// Drain PSOs deferred by batched eviction
 	GComputePipelineCache.DrainPendingDeletions();
-	GWorkGraphPipelineCache.DrainPendingDeletions();
 	GGraphicsPipelineCache.DrainPendingDeletions();
 
 	check(GPrecacheGraphicsPipelineCache && GPrecacheComputePipelineCache);
@@ -4248,7 +4178,7 @@ void PipelineStateCache::FlushResources()
 
 	// Surface the batched-deletion backlog (sum across caches) so it can be monitored: it must drain,
 	// not grow unbounded. Set once here rather than per-cache to avoid last-writer-wins.
-	const int32 NumPendingDeletions = GGraphicsPipelineCache.NumPendingDeletions() + GComputePipelineCache.NumPendingDeletions() + GWorkGraphPipelineCache.NumPendingDeletions();
+	const int32 NumPendingDeletions = GGraphicsPipelineCache.NumPendingDeletions() + GComputePipelineCache.NumPendingDeletions();
 	SET_DWORD_STAT(STAT_PSOPendingDeletions, NumPendingDeletions);
 	CSV_CUSTOM_STAT(PSO, PSOPendingDeletions, NumPendingDeletions, ECsvCustomStatOp::Set);
 
@@ -4297,13 +4227,12 @@ void PipelineStateCache::FlushResources()
 
 	int32 ReleasedComputeEntries = GComputePipelineCache.NumReleasedEntries();
 	int32 ReleasedGraphicsEntries = GGraphicsPipelineCache.NumReleasedEntries();
-	int32 ReleasedWorkGraphEntries = GWorkGraphPipelineCache.NumReleasedEntries();
 
-	if (ReleasedComputeEntries > 0 || ReleasedGraphicsEntries > 0 || ReleasedWorkGraphEntries > 0)
+	if (ReleasedComputeEntries > 0 || ReleasedGraphicsEntries > 0)
 	{
-		UE_LOGF(LogRHI, Log, "Cleared state cache in %.02f ms. %d ComputeEntries, %d GraphicsEntries, %d WorkGraphEntries"
+		UE_LOGF(LogRHI, Log, "Cleared state cache in %.02f ms. %d ComputeEntries, %d GraphicsEntries"
 			, (FPlatformTime::Seconds() - CurrentTime) / 1000
-			, ReleasedComputeEntries, ReleasedGraphicsEntries, ReleasedWorkGraphEntries);
+			, ReleasedComputeEntries, ReleasedGraphicsEntries);
 	}
 #endif // PSO_TRACK_CACHE_STATS
 }
@@ -4485,58 +4414,6 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 	}
 
 	// return the state pointer
-	return OutCachedState;
-}
-
-inline void ValidateWorkGraphPipelineStateInitializer(const FWorkGraphPipelineStateInitializer& Initializer)
-{
-	check(Initializer.GetShaderTable().Num() > 0);
-}
-
-uint64 FWorkGraphPipelineStateInitializer::ComputeGraphicsPSOTableHash(const TArrayView<FGraphicsPipelineStateInitializer const*>& InGraphicsPSOTable, uint64 InitialHash)
-{
-	uint64 CombinedHash = InitialHash;
-	for (FGraphicsPipelineStateInitializer const* GraphicsPSO : InGraphicsPSOTable)
-	{
-		uint32 GraphicsPSOHash = 0;
-		if (GraphicsPSO != nullptr)
-		{
-			GraphicsPSOHash = GetTypeHash(GraphicsPSO->BoundShaderState);
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RasterizerState));
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->DepthStencilState));
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->PrimitiveType));
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RenderTargetsEnabled));
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->RenderTargetFormats));
-			GraphicsPSOHash = HashCombineFast(GraphicsPSOHash, GetTypeHash(GraphicsPSO->DepthStencilTargetFormat));
-		}
-
-		// 64 bit hash combination as per boost::hash_combine_impl
-		CombinedHash ^= (uint64)GraphicsPSOHash + 0x9e3779b97f4a7c15ull + (CombinedHash << 12) + (CombinedHash >> 4);
-	}
-	return CombinedHash;
-}
-
-FWorkGraphPipelineState* PipelineStateCache::GetAndOrCreateWorkGraphPipelineState(FRHIComputeCommandList& RHICmdList, const FWorkGraphPipelineStateInitializer& Initializer)
-{
-	LLM_SCOPE(ELLMTag::PSO);
-	ValidateWorkGraphPipelineStateInitializer(Initializer);
-
-	FWorkGraphPipelineState* OutCachedState = nullptr;
-	bool bWasFound = GWorkGraphPipelineCache.Find(Initializer, OutCachedState);
-
-	if (!bWasFound)
-	{
-		OutCachedState = new FWorkGraphPipelineState(Initializer.GetShaderTable()[0]);
-		OutCachedState->RHIPipeline = RHICreateWorkGraphPipelineState(Initializer);
-		GWorkGraphPipelineCache.Add(Initializer, OutCachedState);
-	}
-	else
-	{
-#if PSO_TRACK_CACHE_STATS
-		OutCachedState->AddHit();
-#endif
-	}
-
 	return OutCachedState;
 }
 
@@ -5068,29 +4945,6 @@ FComputePipelineState* PipelineStateCache::FindComputePipelineState(const FCompu
 	}
 }
 
-FWorkGraphPipelineState* PipelineStateCache::FindWorkGraphPipelineState(const FWorkGraphPipelineStateInitializer& Initializer, bool bVerifyUse)
-{
-	LLM_SCOPE(ELLMTag::PSO);
-	ValidateWorkGraphPipelineStateInitializer(Initializer);
-
-	FWorkGraphPipelineState* PipelineState = nullptr;
-	GWorkGraphPipelineCache.Find(Initializer, PipelineState);
-
-	if (PipelineState && PipelineState->IsComplete())
-	{
-		if (bVerifyUse)
-		{
-			PipelineState->Verify_IncUse();
-		}
-
-		return PipelineState;
-	}
-	else
-	{
-		return nullptr;
-	}
-}
-
 FGraphicsPipelineState* PipelineStateCache::FindGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, bool bVerifyUse)
 {
 	LLM_SCOPE(ELLMTag::PSO);
@@ -5463,7 +5317,6 @@ static FCriticalSection GVertexDeclarationLock;
 void PipelineStateCache::WaitForAllTasks()
 {
 	GComputePipelineCache.WaitTasksComplete();
-	GWorkGraphPipelineCache.WaitTasksComplete();
 	GGraphicsPipelineCache.WaitTasksComplete();
 
 	if (GPrecacheGraphicsPipelineCache)
@@ -5496,7 +5349,6 @@ void PipelineStateCache::Shutdown()
 #endif
 
 	GComputePipelineCache.Shutdown();
-	GWorkGraphPipelineCache.Shutdown();
 	GGraphicsPipelineCache.Shutdown();
 
 	FPipelineFileCacheManager::Shutdown();
@@ -5536,7 +5388,6 @@ void PipelineStateCache::GetPipelineStates(TArray<TRefCountPtr<FRHIResource>>& O
 {
 	GComputePipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
 	GGraphicsPipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
-	GWorkGraphPipelineCache.GetResources(Out, bConsolidateCaches, ConsolidationTimeout);
 #if RHI_RAYTRACING
 	GRayTracingPipelineCache.GetResources(Out);
 #endif // RHI_RAYTRACING

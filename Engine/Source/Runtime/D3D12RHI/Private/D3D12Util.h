@@ -84,9 +84,6 @@ enum ERootSignatureType
 	RS_Raster,
 	RS_RayTracingGlobal,
 	RS_RayTracingLocal,
-	RS_WorkGraphGlobal,
-	RS_WorkGraphLocalCompute,
-	RS_WorkGraphLocalRaster,
 };
 
 struct FShaderRegisterCounts

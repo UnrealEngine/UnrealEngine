@@ -464,9 +464,8 @@ GLenum GLFrequencyTable[] =
 	GLenum(0), // SF_RayMiss
 	GLenum(0), // SF_RayHitGroup (closest hit, any hit, intersection)
 	GLenum(0), // SF_RayCallable
-	// Work graph shaders are not supported in OpenGL
-	GLenum(0), // SF_WorkGraphRoot
-	GLenum(0), // SF_WorkGraphComputeNode
+	GLenum(0), // SF_RemovedWorkGraphRoot
+	GLenum(0), // SF_RemovedWorkGraphComputeNode
 };
 
 static_assert(UE_ARRAY_COUNT(GLFrequencyTable) == SF_NumFrequencies, "Frequency table size mismatch.");

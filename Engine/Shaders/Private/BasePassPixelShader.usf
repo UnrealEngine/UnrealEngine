@@ -97,10 +97,6 @@
 #define COMPUTE_SHADED 0
 #endif
 
-#ifndef WORKGRAPH_NODE
-#define WORKGRAPH_NODE 0
-#endif
-
 #if SUBSTRATE_ENABLED && COMPUTE_SHADED
 #define SUBSTRATE_VRS_WRITE 1
 #endif 

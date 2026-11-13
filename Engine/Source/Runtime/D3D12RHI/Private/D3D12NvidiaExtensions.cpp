@@ -3,7 +3,6 @@
 #include "D3D12NvidiaExtensions.h"
 #include "D3D12PipelineState.h"
 #include "D3D12RayTracing.h"
-#include "D3D12WorkGraph.h"
 #include "D3D12RHICommon.h"
 #include "PipelineStateCache.h"
 #include "Async/ParallelFor.h"
@@ -146,25 +145,6 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 					break;
 				}
 #endif // D3D12_RHI_RAYTRACING
-#if D3D12_RHI_WORKGRAPHS
-				case RRT_WorkGraphPipelineState:
-				{
-					auto* Pipeline = static_cast<FD3D12WorkGraphPipelineState*>(Resource);
-						
-					if (IsPipelineUnused(Pipeline->Device->GetParentAdapter(), Pipeline->FrameCounter, FrameLimit))
-					{
-						IgnoredPipelines++;
-						continue;
-					}
-						
-					for (FRHIShader* Shader : Pipeline->Shaders)
-					{
-						auto* ShaderTyped = static_cast<FD3D12WorkGraphShader*>(Shader);
-						ConditionallyAddShader(ShaderTyped, Shaders, ShaderSet);
-					}
-					break;
-				}
-#endif // D3D12_RHI_WORKGRAPHS
 			}
 		}
 
@@ -216,12 +196,6 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 					RegisterShader(static_cast<FD3D12RayTracingShader*>(Shader));
 					break;
 #endif // D3D12_RHI_RAYTRACING
-#if D3D12_RHI_WORKGRAPHS
-				case SF_WorkGraphRoot:
-				case SF_WorkGraphComputeNode:
-					RegisterShader(static_cast<FD3D12WorkGraphShader*>(Shader));
-					break;
-#endif // D3D12_RHI_WORKGRAPHS
 			}
 		});
 		

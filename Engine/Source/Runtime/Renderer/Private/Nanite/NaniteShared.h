@@ -679,10 +679,8 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bSplineMesh					: 1;
 			uint32 bSkinnedMesh					: 1;
 			uint32 bIsDisplacementFallback		: 1;
-			uint32 bUseWorkGraphSW				: 1;
-			uint32 bUseWorkGraphHW				: 1;
 			uint32 bExtinctionSplat				: 1;
-			uint32 Unused						: 10;
+			uint32 Unused						: 12;
 		};
 
 		uint32 Packed = 0;
@@ -898,7 +896,6 @@ struct FNaniteShadingPipeline
 	const FMaterialRenderProxy* MaterialProxy = nullptr;
 	const FMaterial* Material = nullptr;
 	FRHIComputeShader* ComputeShader = nullptr;
-	FRHIWorkGraphShader* WorkGraphShader = nullptr;
 	FRHIUniformBuffer* MaterialUB = nullptr;
 	int32 MaterialUBSerialNumber = 0;
 
@@ -937,7 +934,6 @@ struct FNaniteShadingPipeline
 
 		// Combine with shader and UB pointers so recompiled shaders / recreated UBs create new entries
 		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(ComputeShader) });
-		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(WorkGraphShader) });
 		PipelineHash = CityHash128to64({ PipelineHash, reinterpret_cast<UPTRINT>(MaterialUB) });
 
 		// Combine shader flags hash and material hash
@@ -974,7 +970,6 @@ struct FNaniteShadingEntryKeyFuncs : TDefaultMapHashableKeyFuncs<FNaniteShadingP
 	{
 		return A.MaterialProxy == B.MaterialProxy
 			&& A.ComputeShader == B.ComputeShader
-			&& A.WorkGraphShader == B.WorkGraphShader
 			&& A.MaterialUB == B.MaterialUB
 			&& A.ShadingFlagsHash == B.ShadingFlagsHash
 			&& A.BoundTargetMask == B.BoundTargetMask
@@ -998,18 +993,14 @@ public:
 	uint64 ShaderBindingsHash = 0;
 
 	FRHIComputeShader* ComputeShader = nullptr;
-	FRHIWorkGraphShader* WorkGraphShader = nullptr;
 
 	TSet<TSharedPtr<FNaniteShadingPipeline>> Pipelines;
 	TSet<uint32> PipelineShadingBins;	//TODO: Merge with entry above
 
 	FORCENOINLINE friend uint32 GetTypeHash(const FNaniteShadingPipelineGroup& PipelineGroup)
 	{
-		uint64 Hash = CityHash128to64({ reinterpret_cast<UPTRINT>(PipelineGroup.ComputeShader),
-										reinterpret_cast<UPTRINT>(PipelineGroup.WorkGraphShader) });
+		const uint64 Hash = CityHash128to64({ reinterpret_cast<UPTRINT>(PipelineGroup.ComputeShader), PipelineGroup.ShaderBindingsHash });
 
-		Hash = CityHash128to64({ Hash, PipelineGroup.ShaderBindingsHash });
-		
 		return HashCombineFast(uint32(Hash), uint32(Hash >> 32));
 	}
 };
@@ -1027,7 +1018,6 @@ struct FNaniteShadingGroupEntryKeyFuncs : TDefaultMapHashableKeyFuncs<FNaniteSha
 	{
 		return
 			A.ComputeShader == B.ComputeShader &&
-			A.WorkGraphShader == B.WorkGraphShader &&
 			A.ShaderBindingsHash == B.ShaderBindingsHash &&
 			A.ShaderBindings->MatchesForDynamicInstancing(*B.ShaderBindings);
 	}

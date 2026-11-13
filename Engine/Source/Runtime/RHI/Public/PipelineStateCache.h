@@ -15,7 +15,6 @@
 class FComputePipelineState;
 class FGraphicsPipelineState;
 class FRayTracingPipelineState;
-class FWorkGraphPipelineState;
 
 // Utility flags for modifying render target behavior on a PSO
 enum class EApplyRendertargetOption : int
@@ -175,8 +174,6 @@ namespace PipelineStateCache
 		return GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
 	}
 
-	extern RHI_API FWorkGraphPipelineState* GetAndOrCreateWorkGraphPipelineState(FRHIComputeCommandList& RHICmdList, const FWorkGraphPipelineStateInitializer& Initializer);
-
 	extern RHI_API FGraphicsPipelineState*	GetAndOrCreateGraphicsPipelineState(FRHICommandList& RHICmdList, const FGraphicsPipelineStateInitializer& OriginalInitializer, EApplyRendertargetOption ApplyFlags);
 
 	extern RHI_API FComputePipelineState*	FindComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bVerifyUse = true);
@@ -186,8 +183,6 @@ namespace PipelineStateCache
 	{
 		return PipelineStateCache::FindComputePipelineState(FComputePipelineStateInitializer(ComputeShader), bVerifyUse);
 	}
-
-	extern RHI_API FWorkGraphPipelineState*	FindWorkGraphPipelineState(const FWorkGraphPipelineStateInitializer& Initializer, bool bVerifyUse = true);
 
 	extern RHI_API FGraphicsPipelineState*	FindGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, bool bVerifyUse = true);
 

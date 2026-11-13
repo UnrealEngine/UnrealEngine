@@ -86,10 +86,6 @@ namespace UE::MeshPassUtils
 		{
 			MeshProcessorShaders.ComputeShader = Shader;
 		}
-		else if (Frequency == SF_WorkGraphComputeNode)
-		{
-			MeshProcessorShaders.WorkGraphShader = Shader;
-		}
 
 		ShaderBindings.Initialize(MeshProcessorShaders);
 

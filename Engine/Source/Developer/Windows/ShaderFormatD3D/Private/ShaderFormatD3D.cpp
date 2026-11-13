@@ -121,11 +121,6 @@ public:
 		);
 	}
 
-	static bool IsSM68(const FShaderCompilerInput& Input)
-	{
-		return IsWorkGraphShaderFrequency(Input.Target.GetFrequency());
-	}
-
 	static bool IsSM66(const FShaderCompilerInput& Input)
 	{
 		return Input.ShaderFormat == NAME_PCD3D_SM6 || IsRayTracingShaderFrequency(Input.Target.GetFrequency());
@@ -134,8 +129,7 @@ public:
 	// Do we need any SM6.0 features?
 	static bool RequiresSM6Features(const FShaderCompilerInput& Input)
 	{
-		return IsSM68(Input)
-			|| IsSM66(Input)
+		return IsSM66(Input)
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_WaveOperations)
 			// TODO: Forcing DXC should not change platform flags, this needs to be moved to IsSM60 once existing uses are accounted for.
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_ForceDXC)
@@ -153,11 +147,6 @@ public:
 
 	static ED3DShaderModel DetermineShaderModel(const FShaderCompilerInput& Input)
 	{
-		if (IsSM68(Input))
-		{
-			return ED3DShaderModel::SM6_8;
-		}
-
 		if (IsSM66(Input))
 		{
 			return ED3DShaderModel::SM6_6;
@@ -249,9 +238,6 @@ public:
 			break;
 		case ED3DShaderModel::SM6_6:
 			AddShaderTargetDefines(Input, 6, 6);
-			break;
-		case ED3DShaderModel::SM6_8:
-			AddShaderTargetDefines(Input, 6, 8);
 			break;
 		}
 

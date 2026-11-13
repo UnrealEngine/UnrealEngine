@@ -25,7 +25,6 @@ class FD3D12CommandListManager;
 class FD3D12CommandContext;
 class FD3D12PoolAllocator;
 struct FD3D12ComputePipelineState;
-struct FD3D12WorkGraphPipelineState;
 struct FD3D12GraphicsPipelineState;
 struct FD3D12ResourceDesc;
 namespace UE::LLMPrivate { class FTagData; }
@@ -1140,11 +1139,6 @@ template<>
 struct TD3D12ResourceTraits<FRHIComputePipelineState>
 {
 	typedef FD3D12ComputePipelineState TConcreteType;
-};
-template<>
-struct TD3D12ResourceTraits<FRHIWorkGraphPipelineState>
-{
-	typedef FD3D12WorkGraphPipelineState TConcreteType;
 };
 template<>
 struct TD3D12ResourceTraits<FRHIGPUFence>

@@ -195,8 +195,8 @@ enum EShaderFrequency : uint8
 	SF_RayMiss				= 7,
 	SF_RayHitGroup			= 8,
 	SF_RayCallable			= 9,
-	SF_WorkGraphRoot		= 10,
-	SF_WorkGraphComputeNode	= 11,
+	SF_RemovedWorkGraphRoot			= 10, // Unused. Kept so SF_NumFrequencies, and with it the stable pipeline cache format, stays the same.
+	SF_RemovedWorkGraphComputeNode	= 11,
 
 	SF_NumFrequencies	= 12,
 
@@ -1052,8 +1052,6 @@ enum ERHIResourceType : uint8
 	RRT_CustomPresent,
 	RRT_ShaderLibrary,
 	RRT_ShaderBundle,
-	RRT_WorkGraphShader,
-	RRT_WorkGraphPipelineState,
 	RRT_StreamSourceSlot,
 	RRT_ResourceCollection,
 	RRT_DescriptorRange,
@@ -1699,8 +1697,8 @@ inline bool IsGeometryPipelineShaderFrequency(EShaderFrequency Frequency)
 	case SF_RayMiss:
 	case SF_RayHitGroup:
 	case SF_RayCallable:
-	case SF_WorkGraphRoot:
-	case SF_WorkGraphComputeNode:
+	case SF_RemovedWorkGraphRoot:
+	case SF_RemovedWorkGraphComputeNode:
 	case SF_NumFrequencies:
 	default:
 		return false;
@@ -1722,31 +1720,8 @@ inline bool IsRayTracingShaderFrequency(EShaderFrequency Frequency)
 	case SF_Pixel:
 	case SF_Geometry:
 	case SF_Compute:
-	case SF_WorkGraphRoot:
-	case SF_WorkGraphComputeNode:
-	case SF_NumFrequencies:
-	default:
-		return false;
-	}
-}
-
-inline bool IsWorkGraphShaderFrequency(EShaderFrequency Frequency)
-{
-	switch (Frequency)
-	{
-	case SF_WorkGraphRoot:
-	case SF_WorkGraphComputeNode:
-		return true;
-	case SF_Vertex:
-	case SF_Mesh:
-	case SF_Amplification:
-	case SF_Pixel:
-	case SF_Geometry:
-	case SF_Compute:
-	case SF_RayGen:
-	case SF_RayMiss:
-	case SF_RayHitGroup:
-	case SF_RayCallable:
+	case SF_RemovedWorkGraphRoot:
+	case SF_RemovedWorkGraphComputeNode:
 	case SF_NumFrequencies:
 	default:
 		return false;

@@ -116,15 +116,13 @@ static bool IsLocalRootSignature(ERootSignatureType InRootSignatureType)
 	switch (InRootSignatureType)
 	{
 	case RS_RayTracingLocal:
-	case RS_WorkGraphLocalCompute:
-	case RS_WorkGraphLocalRaster:
 		return true;
 	default:
 		return false;
 	}
 }
 
-static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, bool bInIsPixelShader)
+static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType)
 {
 	switch (InRootSignatureType)
 	{
@@ -132,30 +130,12 @@ static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, bool bInIs
 		return UE_HLSL_SPACE_RAY_TRACING_GLOBAL;
 	case RS_RayTracingLocal:
 		return UE_HLSL_SPACE_RAY_TRACING_LOCAL;
-	case RS_WorkGraphGlobal:
-		return UE_HLSL_SPACE_WORK_GRAPH_GLOBAL;
-	case RS_WorkGraphLocalCompute:
-		return UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
-	case RS_WorkGraphLocalRaster:
-		// We use separate binding spaces for the mesh and pixel stages.
-		// If we add support for work graph vertex shaders then we will need to add a new binding space for the additional stage.
-		return bInIsPixelShader ? UE_HLSL_SPACE_WORK_GRAPH_LOCAL_PIXEL : UE_HLSL_SPACE_WORK_GRAPH_LOCAL;
 	default:
 		break;
 	}
 
 	// Default binding space for D3D 11 & 12 shaders
 	return UE_HLSL_SPACE_DEFAULT;
-}
-
-static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, EShaderVisibility InVisibility)
-{
-	return GetBindingSpace(InRootSignatureType, InVisibility == SV_Pixel);
-}
-
-static uint32 GetBindingSpace(ERootSignatureType InRootSignatureType, EShaderFrequency InFrequency)
-{
-	return GetBindingSpace(InRootSignatureType, InFrequency == SF_Pixel);
 }
 
 
@@ -278,9 +258,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 		{
 			const EShaderVisibility StageVisibility = ShaderVisibilityPriorityOrder[ShaderVisibilityIndex];
 			const FShaderRegisterCounts& Shader = QBSS.RegisterCounts[StageVisibility];
-			// Work graphs must use SV_All and we use the per frequency binding space instead.
-			const EShaderVisibility Visibility = QBSS.RootSignatureType == RS_WorkGraphLocalRaster ? SV_All : StageVisibility;
-			const uint32 BindingSpace = GetBindingSpace(QBSS.RootSignatureType, StageVisibility);
+			const uint32 BindingSpace = GetBindingSpace(QBSS.RootSignatureType);
 
 			switch (RootParameterType)
 			{
@@ -290,7 +268,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 				{
 					check(RootParameterCount < MaxRootParameters);
 					DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, Shader.ShaderResourceCount, 0u, BindingSpace, SRVDescriptorRangeFlags);
-					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(Visibility));
+					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(StageVisibility));
 					RootParameterCount++;
 					RootParametersSize += RootDescriptorTableCost;
 				}
@@ -302,7 +280,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 					// Use a descriptor table for the 'excess' CBVs
 					check(RootParameterCount < MaxRootParameters);
 					DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, Shader.ConstantBufferCount - MAX_ROOT_CBVS, MAX_ROOT_CBVS, BindingSpace, CBVDescriptorRangeFlags);
-					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(Visibility));
+					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(StageVisibility));
 					RootParameterCount++;
 					RootParametersSize += RootDescriptorTableCost;
 				}
@@ -311,7 +289,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 				{
 					check(RootParameterCount < MaxRootParameters);
 					DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, Shader.SamplerCount, 0u, BindingSpace, SamplerDescriptorRangeFlags);
-					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(Visibility));
+					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(StageVisibility));
 					RootParameterCount++;
 					RootParametersSize += RootDescriptorTableCost;
 				}
@@ -320,7 +298,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 				{
 					check(RootParameterCount < MaxRootParameters);
 					DescriptorRanges[RootParameterCount].Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, Shader.UnorderedAccessCount, 0u, BindingSpace, UAVDescriptorRangeFlags);
-					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(Visibility));
+					TableSlots[RootParameterCount].InitAsDescriptorTable(1, &DescriptorRanges[RootParameterCount], GetD3D12ShaderVisibility(StageVisibility));
 					RootParameterCount++;
 					RootParametersSize += RootDescriptorTableCost;
 				}
@@ -332,7 +310,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 				for (uint32 ShaderRegister = 0; (ShaderRegister < Shader.ConstantBufferCount) && (ShaderRegister < MAX_ROOT_CBVS); ShaderRegister++)
 				{
 					check(RootParameterCount < MaxRootParameters);
-					TableSlots[RootParameterCount].InitAsConstantBufferView(ShaderRegister, BindingSpace, CBVRootDescriptorFlags, GetD3D12ShaderVisibility(Visibility));
+					TableSlots[RootParameterCount].InitAsConstantBufferView(ShaderRegister, BindingSpace, CBVRootDescriptorFlags, GetD3D12ShaderVisibility(StageVisibility));
 					RootParameterCount++;
 					RootParametersSize += RootDescriptorCost;
 				}
@@ -694,19 +672,6 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 		switch (CurrentParameter.ShaderVisibility)
 		{
 		case D3D12_SHADER_VISIBILITY_ALL:
-			if (InRootSignatureType == RS_WorkGraphLocalRaster)
-			{
-				// Handle work graph graphics node case where shader visibility will be SV_All.
-				// We need to use the stored parameter binding space to determine which stage this is.
-				if (ParameterBindingSpace == UE_HLSL_SPACE_WORK_GRAPH_LOCAL)
-				{
-					CurrentVisibleSF = SF_Mesh;
-				}
-				else if (ParameterBindingSpace == UE_HLSL_SPACE_WORK_GRAPH_LOCAL_PIXEL)
-				{
-					CurrentVisibleSF = SF_Pixel;
-				}
-			}
 			break;
 
 		case D3D12_SHADER_VISIBILITY_VERTEX:
@@ -733,7 +698,7 @@ void FD3D12RootSignature::InternalAnalyzeSignature(const RootSignatureDescType& 
 			break;
 		}
 
-		const uint32 BindingSpace = GetBindingSpace(InRootSignatureType, CurrentVisibleSF);
+		const uint32 BindingSpace = GetBindingSpace(InRootSignatureType);
 
 		// Track parameters bound to the Static Shader Binding layout slot independent of the regular parameter binding space
 		if (ParameterBindingSpace == UE_HLSL_SPACE_STATIC_SHADER_BINDINGS)

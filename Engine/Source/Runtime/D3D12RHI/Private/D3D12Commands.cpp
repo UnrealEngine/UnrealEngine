@@ -1160,16 +1160,10 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (Method == ERHIShaderBundleMethod::Emulation)
-	{
-		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
-		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
-	}
-	else
-	{
-		check(Method == ERHIShaderBundleMethod::Native);
-		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
-	}
+	checkf(Method == ERHIShaderBundleMethod::Emulation, TEXT("D3D12 has no native shader bundle dispatch (Method %d). Check GRHIGlobals.ShaderBundles.SupportsDispatch."), static_cast<int32>(Method));
+
+	TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
+	UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 }
 
 void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
@@ -1186,16 +1180,10 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (Method == ERHIShaderBundleMethod::Emulation)
-	{
-		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
-		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
-	}
-	else
-	{
-		check(Method == ERHIShaderBundleMethod::Native);
-		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
-	}
+	checkf(Method == ERHIShaderBundleMethod::Emulation, TEXT("D3D12 has no native shader bundle dispatch (Method %d). Check GRHIGlobals.ShaderBundles.SupportsDispatch."), static_cast<int32>(Method));
+
+	TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
+	UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 }
 
 void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimitives /* = 0 */, uint32 NumVertices /* = 0 */)

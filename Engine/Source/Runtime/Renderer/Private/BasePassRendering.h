@@ -547,7 +547,7 @@ public:
 };
 
 /** The concrete base pass compute shader type. */
-template<typename LightMapPolicyType, bool bVoxel, bool bCurve, EShaderFrequency ShaderFrequency>
+template<typename LightMapPolicyType, bool bVoxel, bool bCurve>
 class TBasePassCS : public TBasePassComputeShaderBaseType<LightMapPolicyType>
 {
 	DECLARE_SHADER_TYPE(TBasePassCS,MeshMaterial);
@@ -582,11 +582,6 @@ public:
 		ModifyBasePassCSPSCompilationEnvironment(Parameters, GBL_ForceVelocity, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADED"), 1);
-
-		if (ShaderFrequency == SF_WorkGraphComputeNode)
-		{
-			OutEnvironment.SetDefine(TEXT("WORKGRAPH_NODE"), 1);
-		}
 
 		if (bVoxel)
 		{
@@ -803,47 +798,28 @@ public:
  */
 
 template <typename LightMapPolicyType>
-void AddBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, EShaderFrequency ShaderFrequency, FMaterialShaderTypes& OutShaderTypes)
+void AddBasePassComputeShader(bool bVoxel, bool bCurve, bool bIsDebug, FMaterialShaderTypes& OutShaderTypes)
 {
 	int32 PermutationId = 0;
 	if (bIsDebug)
 	{
-		using FMyShader = TBasePassCS<LightMapPolicyType, true, false, SF_Compute>;
+		using FMyShader = TBasePassCS<LightMapPolicyType, true, false>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
-	if (ShaderFrequency == SF_Compute)
+	if (bCurve)
 	{
-		if (bCurve)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_Compute>>(PermutationId);
-		}
-		else if (bVoxel)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_Compute>>(PermutationId);
-		}
-		else
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_Compute>>(PermutationId);
-		}
-		
+		OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true>>(PermutationId);
 	}
-	else if (ShaderFrequency == SF_WorkGraphComputeNode)
+	else if (bVoxel)
 	{
-		if (bCurve)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, true, SF_WorkGraphComputeNode>>(PermutationId);
-		}
-		else if (bVoxel)
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false, SF_WorkGraphComputeNode>>(PermutationId);
-		}
-		else
-		{
-			OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false, SF_WorkGraphComputeNode>>(PermutationId);
-		}
+		OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, true, false>>(PermutationId);
+	}
+	else
+	{
+		OutShaderTypes.AddShaderType<TBasePassCS<LightMapPolicyType, false, false>>(PermutationId);
 	}
 }
 
@@ -856,7 +832,6 @@ bool GetBasePassShader(
 	bool bVoxel,
 	bool bCurve,
 	bool bIsDebug,
-	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<LightMapPolicyType>>* ComputeShader
 )
 {
@@ -864,7 +839,7 @@ bool GetBasePassShader(
 
 	if (ComputeShader)
 	{
-		AddBasePassComputeShader<LightMapPolicyType>(bVoxel, bCurve, bIsDebug, ShaderFrequency, ShaderTypes);
+		AddBasePassComputeShader<LightMapPolicyType>(bVoxel, bCurve, bIsDebug, ShaderTypes);
 	}
 
 	FMaterialShaders Shaders;
@@ -873,7 +848,7 @@ bool GetBasePassShader(
 		return false;
 	}
 
-	Shaders.TryGetShader(ShaderFrequency, ComputeShader);
+	Shaders.TryGetShader(SF_Compute, ComputeShader);
 	return true;
 }
 
@@ -886,7 +861,6 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	bool bVoxel,
 	bool bCurve,
 	bool bIsDebug,
-	EShaderFrequency ShaderFrequency,
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>>* ComputeShader
 );
 

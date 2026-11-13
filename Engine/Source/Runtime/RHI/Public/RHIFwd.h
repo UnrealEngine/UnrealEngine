@@ -90,8 +90,6 @@ class FRHIVertexDeclaration;
 class FRHIVertexShader;
 class FRHIViewableResource;
 class FRHIViewport;
-class FRHIWorkGraphPipelineState;
-class FRHIWorkGraphShader;
 class FRHIStreamSourceSlot;
 
 struct FRHIUniformBufferLayout;
@@ -136,6 +134,4 @@ using FUnorderedAccessViewRHIRef       = TRefCountPtr<FRHIUnorderedAccessView>;
 using FVertexDeclarationRHIRef         = TRefCountPtr<FRHIVertexDeclaration>;
 using FVertexShaderRHIRef              = TRefCountPtr<FRHIVertexShader>;
 using FViewportRHIRef                  = TRefCountPtr<FRHIViewport>;
-using FWorkGraphPipelineStateRHIRef    = TRefCountPtr<FRHIWorkGraphPipelineState>;
 using FStreamSourceSlotRHIRef          = TRefCountPtr<FRHIStreamSourceSlot>;
-using FWorkGraphShaderRHIRef           = TRefCountPtr<FRHIWorkGraphShader>;

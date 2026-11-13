@@ -18,10 +18,6 @@ DISABLE_TARGET_OCCUPANCY_WARNING
 #include "VariableRateShading/VRSShadingRateCommon.ush"
 #include "Nanite/NaniteShadeCommon.ush"
 
-#if WORKGRAPH_NODE
-#include "ShaderBundleWorkGraphCommon.ush"
-#endif
-
 #include "/Engine/Public/RootConstants.ush"
 
 // Export render-target-major instead of pixel-major (better store coalescing on some hardware).
@@ -367,18 +363,10 @@ FNaniteShadingBinMeta GetShadingBinMeta(uint ShadingBin)
 	return NaniteShading.ShadingBinData.Load<FNaniteShadingBinMeta>(GetShadingBinMetaOffset() + ShadingBin * NANITE_SHADING_BIN_META_BYTES);
 }
 
-#if WORKGRAPH_NODE
-[Shader("node")]
-[NodeLaunch("broadcasting")]
-[NodeMaxDispatchGrid(65535,1,1)]
-#endif
 [numthreads(COMPUTE_MATERIAL_GROUP_SIZE, 1, 1)]
 void MainCS(
-	uint ThreadIndex : SV_GroupIndex, 
+	uint ThreadIndex : SV_GroupIndex,
 	uint GroupID : SV_GroupID
-#if WORKGRAPH_NODE
-	, DispatchNodeInputRecord<FShaderBundleNodeRecord> InputRecord
-#endif
 )
 {
 	
@@ -467,17 +455,6 @@ void MainCS(
 	// Centroid-like sampling. Move the sampling point to the center of the first live pixel.
 	const uint WriteMaskFirstIndex = PixelWriteMask ? firstbitlow(PixelWriteMask) : 0u;	// PixelWriteMask can be 0 in quad mode.
 	const float2 SVPositionXY = PixelPos + int2(WriteMaskFirstIndex & 1, (WriteMaskFirstIndex >> 1) & 1) + 0.5f;
-#endif
-
-#if WORKGRAPH_NODE
-	// Fix for GPU hang. Without this a lack of out of bounds checking in Work Graph shaders causes out of bounds access of VisBuffer.
-	// Note that derivatives can be incorrect on odd edge pixels, and VRS edge pixels may get rejected.
-	// But that's also true in general for the standard compute path.
-	BRANCH
-	if (any(SVPositionXY > float2(View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw)))
-	{
-		return;
-	}
 #endif
 
 	ProcessPixel(ShadingBin, PixelPos, SVPositionXY, ElementIndex, PixelIndex, PixelWriteMask, HelperLaneCount);

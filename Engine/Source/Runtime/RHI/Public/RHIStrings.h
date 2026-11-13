@@ -104,8 +104,8 @@ inline const TCHAR* GetShaderFrequencyString(EShaderFrequency Frequency, bool bI
 	case SF_RayMiss:				String = TEXT("SF_RayMiss"); break;
 	case SF_RayHitGroup:			String = TEXT("SF_RayHitGroup"); break;
 	case SF_RayCallable:			String = TEXT("SF_RayCallable"); break;
-	case SF_WorkGraphRoot:			String = TEXT("SF_WorkGraphRoot"); break;
-	case SF_WorkGraphComputeNode:	String = TEXT("SF_WorkGraphComputeNode"); break;
+	case SF_RemovedWorkGraphRoot:	String = TEXT("SF_RemovedWorkGraphRoot"); break;
+	case SF_RemovedWorkGraphComputeNode:	String = TEXT("SF_RemovedWorkGraphComputeNode"); break;
 
 	default:
 		break;

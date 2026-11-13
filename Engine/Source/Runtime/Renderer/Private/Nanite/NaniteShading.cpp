@@ -255,34 +255,22 @@ inline bool UsingHighPrecisionGBuffer()
 	return bHighPrecisionGBuffer;
 }
 
-bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform)
+static bool UseShadingShaderBundle()
 {
-	static bool bNaniteBundleSupportWorkGraphs = NaniteWorkGraphMaterialsSupported();
-	return bNaniteBundleSupportWorkGraphs && !!GRHISupportsShaderBundleWorkGraphDispatch && RHISupportsWorkGraphs(Platform);
+	return GNaniteBundleShading != 0 && !!GRHISupportsShaderBundleDispatch;
 }
 
-static bool UseShadingShaderBundle(EShaderPlatform Platform)
-{
-	return  GNaniteBundleShading != 0 && (!!GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraph(Platform));
-}
-
-static ERHIShaderBundleMethod GetShadingShaderBundleMethod(EShaderPlatform Platform)
+static ERHIShaderBundleMethod GetShadingShaderBundleMethod()
 {
 	// Enabling emulation always overrides the other cvars/methods.
 	ERHIShaderBundleMethod Method = ERHIShaderBundleMethod::Emulation;
 
-	if (UseShadingShaderBundle(Platform) && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0)
+	if (UseShadingShaderBundle() && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0)
 	{
 		Method = ERHIShaderBundleMethod::Native;
 	}
 
 	return Method;
-}
-
-static bool UseWorkGraphForNaniteShading(EShaderPlatform Platform)
-{
-	const ERHIShaderBundleMethod BundleMethod = GetShadingShaderBundleMethod(Platform);
-	return CanUseShaderBundleWorkGraph(Platform) && BundleMethod == ERHIShaderBundleMethod::Native;
 }
 
 static uint32 GetShadingRateTileSizeBits()
@@ -661,11 +649,9 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommands);
 		const auto& Pipelines = ShadingPipelines.GetShadingPipelineMap();
 		const auto& PipelineGroups = ShadingPipelines.GetShadingPipelineGroupMap();
-		const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
-
 		const bool bBindless = ShadingPipelines.UseBindless();
 
-		ShadingCommands.SetupTask = GraphBuilder.AddSetupTask([&ShadingCommands, &Pipelines, &PipelineGroups, ShaderPlatform, bBindless]
+		ShadingCommands.SetupTask = GraphBuilder.AddSetupTask([&ShadingCommands, &Pipelines, &PipelineGroups, bBindless]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommandsMetadata);
 			ShadingCommands.MaxShadingBin = 0u;
@@ -717,7 +703,7 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 			}
 
 			// Create Shader Bundle
-			if (UseShadingShaderBundle(ShaderPlatform) && ShadingCommands.NumCommands > 0)
+			if (UseShadingShaderBundle() && ShadingCommands.NumCommands > 0)
 			{
 				FShaderBundleCreateInfo CreateInfo;
 				CreateInfo.ArgOffset = 0u;
@@ -1301,7 +1287,6 @@ bool LoadBasePassPipeline(
 		}
 	}
 
-	const bool bUseWorkGraphShaders = UseWorkGraphForNaniteShading(Scene.GetShaderPlatform());
 	TShaderRef<TBasePassComputeShaderPolicyParamType<FUniformLightMapPolicy>> BasePassShader;
 
 	auto LoadShadingMaterial = [&](const FMaterialRenderProxy* MaterialProxyPtr)
@@ -1331,7 +1316,6 @@ bool LoadBasePassPipeline(
 				bVoxel,
 				bCurve,
 				Scene.RequiresDebugMaterials(),
-				bUseWorkGraphShaders ? SF_WorkGraphComputeNode : SF_Compute,
 				&BasePassShader
 				);
 
@@ -1350,8 +1334,7 @@ bool LoadBasePassPipeline(
 		ShadingPipeline.MaterialProxy		= MaterialProxy;
 		ShadingPipeline.Material			= MaterialProxy->GetMaterialNoFallback(FeatureLevel);
 		ShadingPipeline.BoundTargetMask		= BasePassShader->GetBoundTargetMask();
-		ShadingPipeline.ComputeShader		= bUseWorkGraphShaders ? nullptr : BasePassShader.GetComputeShader();
-		ShadingPipeline.WorkGraphShader		= bUseWorkGraphShaders ? BasePassShader.GetWorkGraphShader() : nullptr;
+		ShadingPipeline.ComputeShader		= BasePassShader.GetComputeShader();
 		ShadingPipeline.bIsTwoSided			= !!Section.MaterialRelevance.bTwoSided;
 		ShadingPipeline.bIsMasked			= !!Section.MaterialRelevance.bMasked;
 		ShadingPipeline.bNoDerivativeOps	= HasNoDerivativeOps(ShadingPipeline.ComputeShader);
@@ -1439,7 +1422,7 @@ inline void RecordShadingParameters(
 
 	ShadingCommand.Pipeline->ShaderBindings->SetParameters(BatchedParameters);
 
-	if (ShadingCommand.Pipeline->ComputeShader || ShadingCommand.Pipeline->WorkGraphShader)
+	if (ShadingCommand.Pipeline->ComputeShader)
 	{
 		ShadingCommand.Pipeline->BasePassData->TypedShader->SetPassParameters(	//RUNETODO: Is it safe to use BasePassData from the pipeline?
 			BatchedParameters,
@@ -1651,7 +1634,6 @@ static void DispatchComputeShaderBundle(
 					RecordShadingParameters(*Dispatch.Parameters, ShadingCommand, ShadingConfig, NumShadingBins, NumShadingGroups, Intermediates.ViewRect, Intermediates.ShadingOutputs);
 					Dispatch.Parameters->Finish();
 					Dispatch.Shader				= bBindless ? ShadingCommand.PipelineGroup->ComputeShader : ShadingCommand.Pipeline->ComputeShader;
-					Dispatch.WorkGraphShader	= bBindless ? ShadingCommand.PipelineGroup->WorkGraphShader : ShadingCommand.Pipeline->WorkGraphShader;
 					Dispatch.Constants 			= ShadingCommand.PassData;
 					Dispatch.PipelineState		= Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader, true) : nullptr;
 
@@ -2111,9 +2093,9 @@ void DispatchBasePass(
 	FShadingConfig ShadingConfig{};
 
 	ShadingConfig.bHighPrecision	= UsingHighPrecisionGBuffer();
-	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle(ShaderPlatform);
+	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle();
 	ShadingConfig.bShowDrawEvents	= GShowMaterialDrawEvents != 0;
-	ShadingConfig.BundleMethod		= GetShadingShaderBundleMethod(ShaderPlatform);
+	ShadingConfig.BundleMethod		= GetShadingShaderBundleMethod();
 		
 	static int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteShading"));
 
@@ -2750,7 +2732,6 @@ void CollectBasePassShadingPSOInitializers(
 					bVoxel,
 					bCurve,
 					false, // bIsDebug
-					SF_Compute,
 					&BasePassComputeShader
 				);
 
@@ -3355,7 +3336,6 @@ FNaniteShadingBin FNaniteShadingPipelines::Register(const FNaniteShadingPipeline
 			PipelineGroup.ShaderBindings = InShadingPipeline.ShaderBindings;
 			PipelineGroup.ShaderBindingsHash = InShadingPipeline.ShaderBindingsHash;
 			PipelineGroup.ComputeShader = InShadingPipeline.ComputeShader;
-			PipelineGroup.WorkGraphShader = InShadingPipeline.WorkGraphShader;
 
 			RegisterGroup(PipelineGroup, ShadingEntry.GroupId, ShadingEntry.GroupIndex);
 		}
@@ -3367,12 +3347,10 @@ FNaniteShadingBin FNaniteShadingPipelines::Register(const FNaniteShadingPipeline
 	{
 		FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingEntry.GroupId).Value;
 
-		checkf(ShadingGroupEntry.ShadingPipelineGroup->ComputeShader == InShadingPipeline.ComputeShader
-			&& ShadingGroupEntry.ShadingPipelineGroup->WorkGraphShader == InShadingPipeline.WorkGraphShader,
-			TEXT("Nanite shading pipeline shader mismatch with group for material '%s'. Pipeline CS=%p, Group CS=%p, Pipeline WG=%p, Group WG=%p"),
+		checkf(ShadingGroupEntry.ShadingPipelineGroup->ComputeShader == InShadingPipeline.ComputeShader,
+			TEXT("Nanite shading pipeline shader mismatch with group for material '%s'. Pipeline CS=%p, Group CS=%p"),
 			InShadingPipeline.MaterialProxy ? *InShadingPipeline.MaterialProxy->GetMaterialName() : TEXT("unknown"),
-			InShadingPipeline.ComputeShader, ShadingGroupEntry.ShadingPipelineGroup->ComputeShader,
-			InShadingPipeline.WorkGraphShader, ShadingGroupEntry.ShadingPipelineGroup->WorkGraphShader);
+			InShadingPipeline.ComputeShader, ShadingGroupEntry.ShadingPipelineGroup->ComputeShader);
 
 		ShadingGroupEntry.ShadingPipelineGroup->Pipelines.Add(ShadingEntry.ShadingPipeline);
 		ShadingGroupEntry.ShadingPipelineGroup->PipelineShadingBins.Add(ShadingEntry.BinIndex);

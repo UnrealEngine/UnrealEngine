@@ -414,7 +414,6 @@ struct FRHIShaderBundleComputeDispatch
 	uint32 RecordIndex = ~uint32(0u);
 	class FComputePipelineState* PipelineState = nullptr;
 	FRHIComputeShader* Shader = nullptr;
-	FRHIWorkGraphShader* WorkGraphShader = nullptr;
 	FRHIComputePipelineState* RHIPipeline = nullptr;
 	TOptional<FRHIBatchedShaderParameters> Parameters;
 	FUint32Vector4 Constants;

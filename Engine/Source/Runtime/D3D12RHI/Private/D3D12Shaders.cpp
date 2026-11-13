@@ -15,18 +15,10 @@ constexpr bool CanReadEntryPoint(const TShaderType& InShader) { return false; }
 template <typename TShaderType>
 static void ReadEntryPoint(FBufferReader& InReader, TShaderType& OutShader) {}
 
-// Work graph shaders need to store EntryPoint for state object linking.
-constexpr bool CanReadEntryPoint(const FD3D12WorkGraphShader& InShader) { return true; }
-static void ReadEntryPoint(FBufferReader& InReader, FD3D12WorkGraphShader& OutShader) { InReader << OutShader.EntryPoint; }
-
-// Pixel shaders need to store EntryPoint whenever work graphs or partial programs are supported.
-#if D3D12_RHI_WORKGRAPHS_GRAPHICS || D3D12_SUPPORTS_PARTIAL_PROGRAMS
+// VS, MS and PS need to store EntryPoint for partial program state object creation.
+#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 constexpr bool CanReadEntryPoint(const FD3D12PixelShader& InShader) { return true; }
 static void ReadEntryPoint(FBufferReader& InReader, FD3D12PixelShader& OutShader) { InReader << OutShader.EntryPoint; }
-#endif
-
-// VS and MS need to store EntryPoint for partial program state object creation.
-#if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 constexpr bool CanReadEntryPoint(const FD3D12VertexShader& InShader) { return true; }
 static void ReadEntryPoint(FBufferReader& InReader, FD3D12VertexShader& OutShader) { InReader << OutShader.EntryPoint; }
 constexpr bool CanReadEntryPoint(const FD3D12MeshShader& InShader) { return true; }
@@ -495,18 +487,6 @@ FGeometryShaderRHIRef FD3D12DynamicRHI::RHICreateGeometryShader(const FRHICreate
 FComputeShaderRHIRef FD3D12DynamicRHI::RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc)
 {
 	FD3D12ComputeShader* Shader = InitStandardShader(new FD3D12ComputeShader(), CreateShaderDesc.Code);
-	if (Shader)
-	{
-		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);
-		Shader->SetNoDerivativeOps(EnumHasAnyFlags(Shader->ResourceCounts.UsageFlags, EShaderResourceUsageFlags::NoDerivativeOps));
-	}
-
-	return Shader;
-}
-
-FWorkGraphShaderRHIRef FD3D12DynamicRHI::RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
-{
-	FD3D12WorkGraphShader* Shader = InitStandardShader(new FD3D12WorkGraphShader(ShaderFrequency), CreateShaderDesc.Code);
 	if (Shader)
 	{
 		Shader->RootSignature = GetAdapter().GetRootSignature(Shader);

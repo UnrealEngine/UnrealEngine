@@ -39,14 +39,6 @@
 #include "NaniteDice.ush"
 #endif
 
-#ifndef WORKGRAPH_NODE
-#define WORKGRAPH_NODE 0
-#endif
-
-#if WORKGRAPH_NODE
-#include "../ShaderBundleWorkGraphCommon.ush"
-#endif
-
 #define CONSTANT_DIR_RECT				1
 #define BRICK_TRACE_WORK_REDISTRIBUTION 1
 #define BRICK_TRACE_APPROXIMATE_DIVIDE	1		// Only good up to ~30x30px bricks
@@ -2469,20 +2461,12 @@ void ClusterRasterizeCurves(uint VisibleIndex, uint GroupThreadIndex)
 }
 #endif // NANITE_CURVES
 
-#if WORKGRAPH_NODE
-[Shader("node")]
-[NodeLaunch("broadcasting")]
-[NodeMaxDispatchGrid(65535,1,1)]
-#endif
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void MicropolyRasterize(
 	uint DispatchThreadID	: SV_DispatchThreadID,
 	uint GroupID			: SV_GroupID,
 	uint GroupIndex			: SV_GroupIndex
-#if WORKGRAPH_NODE
-	, DispatchNodeInputRecord<FShaderBundleNodeRecord> InputRecord
-#endif
-	) 
+	)
 {
 #if NANITE_VOXELS
 	ClusterTraceBricks( GroupID, GroupIndex );
@@ -3070,20 +3054,12 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 
 #elif NANITE_MESH_SHADER
 
-#if MESHSHADER || WORKGRAPH_NODE
+#if MESHSHADER
 
-#if WORKGRAPH_NODE
-[Shader("node")]
-[NodeLaunch("mesh")]
-[NodeMaxDispatchGrid(65535,1,1)]
-#endif
 MESH_SHADER_TRIANGLE_ATTRIBUTES(NANITE_MESH_SHADER_TG_SIZE)
 void HWRasterizeMS(
 	uint GroupThreadID : SV_GroupThreadID,
 	uint3 GroupID : SV_GroupID,
-#if WORKGRAPH_NODE
-	DispatchNodeInputRecord<FShaderBundleNodeRecord> InputRecord,
-#endif
 #if NANITE_VERT_REUSE_BATCH
 	MESH_SHADER_VERTEX_EXPORT(VSOut, 32),
 	MESH_SHADER_TRIANGLE_EXPORT(32),
@@ -3211,7 +3187,7 @@ void HWRasterizeMS(
 	}
 }
 
-#endif // MESHSHADER || WORKGRAPH_NODE
+#endif // MESHSHADER
 
 #else // NANITE_MESH_SHADER / NANITE_PRIM_SHADER
 

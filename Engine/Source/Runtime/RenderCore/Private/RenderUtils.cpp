@@ -1570,13 +1570,6 @@ bool NaniteAtomicsSupported()
 	return bAtomicsSupported;
 }
 
-bool NaniteWorkGraphMaterialsSupported()
-{
-	static const auto AllowWorkGraphMaterials = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowWorkGraphMaterials"));
-	static const bool bAllowWorkGraphMaterials = (AllowWorkGraphMaterials && AllowWorkGraphMaterials->GetValueOnAnyThread() != 0);
-	return bAllowWorkGraphMaterials;
-}
-
 bool UseNaniteFastTileClear()
 {
 	static const IConsoleVariable* CVarNaniteFastTileClear = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.FastTileClear"));

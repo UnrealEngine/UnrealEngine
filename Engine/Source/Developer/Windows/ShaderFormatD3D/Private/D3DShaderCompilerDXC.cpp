@@ -754,7 +754,6 @@ bool CompileAndProcessD3DShaderDXC(
 	auto AnsiSourceFile = StringCast<ANSICHAR>(*PreprocessedShaderSource);
 
 	const bool bIsRayTracingShader = Input.IsRayTracingShader();
-	const bool bIsWorkGraphShader = Input.IsWorkGraphShader();
 
 	const uint32 AutoBindingSpace = GetAutoBindingSpace(Input.Target);
 
@@ -883,7 +882,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 		bool bHasNoDerivativeOps = false;
 
-		if ((Input.Target.GetFrequency() == SF_Compute || Input.Target.GetFrequency() == SF_WorkGraphComputeNode) && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
+		if (Input.Target.GetFrequency() == SF_Compute && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
 		{
 			TRefCountPtr<IDxcContainerReflection> ContainerRefl;
 			VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
@@ -969,7 +968,7 @@ bool CompileAndProcessD3DShaderDXC(
 			}
 		}
 
-		if (bIsWorkGraphShader || bIsRayTracingShader)
+		if (bIsRayTracingShader)
 		{
 			TRefCountPtr<ID3D12LibraryReflection> LibraryReflection;
 			VERIFYHRESULT(Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(LibraryReflection.GetInitReference())));
@@ -980,31 +979,21 @@ bool CompileAndProcessD3DShaderDXC(
 			ID3D12FunctionReflection* FunctionReflection = nullptr;
 			D3D12_FUNCTION_DESC FunctionDesc = {};
 
-			bool bEntryPointsAreMangled = false;
+			// EntryPoints contains partial mangled entry point signatures in a the following form:
+			// ?QualifiedName@ (as described here: https://en.wikipedia.org/wiki/Name_mangling)
+			// Entry point parameters are currently not included in the partial mangling.
 			TArray<FString, TInlineAllocator<3>> EntryPoints;
-			if (bIsRayTracingShader)
+			if (!RayEntryPoint.IsEmpty())
 			{
-				// EntryPoints contains partial mangled entry point signatures in a the following form:
-				// ?QualifiedName@ (as described here: https://en.wikipedia.org/wiki/Name_mangling)
-				// Entry point parameters are currently not included in the partial mangling.
-				bEntryPointsAreMangled = true;
-
-				if (!RayEntryPoint.IsEmpty())
-				{
-					EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayEntryPoint));
-				}
-				if (!RayAnyHitEntryPoint.IsEmpty())
-				{
-					EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayAnyHitEntryPoint));
-				}
-				if (!RayIntersectionEntryPoint.IsEmpty())
-				{
-					EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayIntersectionEntryPoint));
-				}
+				EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayEntryPoint));
 			}
-			else
+			if (!RayAnyHitEntryPoint.IsEmpty())
 			{
-				EntryPoints.Add(EntryPointName);
+				EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayAnyHitEntryPoint));
+			}
+			if (!RayIntersectionEntryPoint.IsEmpty())
+			{
+				EntryPoints.Add(FString::Printf(TEXT("?%s@"), *RayIntersectionEntryPoint));
 			}
 
 			uint32 NumFoundEntryPoints = 0;
@@ -1020,12 +1009,7 @@ bool CompileAndProcessD3DShaderDXC(
 				for (const FString& EntryPoint : EntryPoints)
 				{
 					// Entry point parameters are currently not included in the partial mangling, therefore partial substring match is used here.
-					if (bEntryPointsAreMangled && FCStringAnsi::Strstr(FunctionDesc.Name, TCHAR_TO_ANSI(*EntryPoint)))
-					{
-						bAddFunctionEntryPoint = true;
-						break;
-					}
-					else if (!bEntryPointsAreMangled && FunctionDesc.Name == EntryPoint)
+					if (FCStringAnsi::Strstr(FunctionDesc.Name, TCHAR_TO_ANSI(*EntryPoint)))
 					{
 						bAddFunctionEntryPoint = true;
 						break;
@@ -1252,8 +1236,8 @@ bool CompileAndProcessD3DShaderDXC(
 					ShaderCode.AddOptionalData(EShaderOptionalDataKey::ShaderModel6, &IsSM6, 1);
 				}
 
-				// Store EntryPointName for use in work graph and partial program state object creation.
-				if (bIsWorkGraphShader || Input.Target.GetFrequency() == SF_Pixel
+				// Store EntryPointName for use in partial program state object creation.
+				if (Input.Target.GetFrequency() == SF_Pixel
 					|| Input.Target.GetFrequency() == SF_Vertex
 					|| Input.Target.GetFrequency() == SF_Mesh
 					|| Input.Target.GetFrequency() == SF_Amplification

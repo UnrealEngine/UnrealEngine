@@ -277,12 +277,6 @@ public:
 	// FlushType: Wait RHI Thread
 	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& CreateShaderDesc) = 0;
 
-	// FlushType: Wait RHI Thread
-	virtual FWorkGraphShaderRHIRef RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
-	{
-		return FWorkGraphShaderRHIRef();
-	}
-
 	/**
 	 * Attempts to open a shader library for the given shader platform & name within the provided directory.
 	 * @param Platform The shader platform for shaders withing the library.
@@ -403,12 +397,6 @@ public:
 
 	// FlushType: Thread safe
 	virtual FComputePipelineStateRHIRef RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer) = 0;
-
-	virtual FWorkGraphPipelineStateRHIRef RHICreateWorkGraphPipelineState(const FWorkGraphPipelineStateInitializer& Initializer)
-	{
-		checkNoEntry();
-		return nullptr;
-	}
 
 	/**
 	* Creates a uniform buffer.  The contents of the uniform buffer are provided in a parameter, and are immutable.
@@ -1090,12 +1078,6 @@ inline FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& C
 	return GDynamicRHI->RHICreateComputeShader(CreateShaderDesc);
 }
 
-inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency ShaderFrequency)
-{
-	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateWorkGraphShader(CreateShaderDesc, ShaderFrequency);
-}
-
 inline FGPUFenceRHIRef RHICreateGPUFence(const FName& Name)
 {
 	return GDynamicRHI->RHICreateGPUFence(Name);
@@ -1161,12 +1143,6 @@ inline FComputePipelineStateRHIRef RHICreateComputePipelineState(const FComputeP
 {
 	LLM_SCOPE(ELLMTag::Shaders);
 	return GDynamicRHI->RHICreateComputePipelineState(Initializer);
-}
-
-inline TRefCountPtr<FRHIWorkGraphPipelineState> RHICreateWorkGraphPipelineState(const FWorkGraphPipelineStateInitializer& Initializer)
-{
-	LLM_SCOPE(ELLMTag::Shaders);
-	return GDynamicRHI->RHICreateWorkGraphPipelineState(Initializer);
 }
 
 inline FRenderQueryRHIRef RHICreateRenderQuery(ERenderQueryType QueryType)
@@ -1403,11 +1379,6 @@ inline FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Cod
 inline FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateComputeShader(FRHICreateShaderDesc(Code));
-}
-
-inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FShaderHash& Hash, EShaderFrequency ShaderFrequency)
-{
-	return RHICreateWorkGraphShader(FRHICreateShaderDesc(Code), ShaderFrequency);
 }
 
 inline FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FShaderHash& Hash, EShaderFrequency ShaderFrequency)

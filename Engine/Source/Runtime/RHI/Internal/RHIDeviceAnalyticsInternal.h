@@ -28,8 +28,6 @@ static const uint16 RHIDeviceAnalyticsBaseSchemaVersion = 1;
 	M(C, RHIG_, Native16,              SupportsNative16BitOps,                                        11) \
 	M(C, RHIG_, MsT0,                  SupportsMeshShadersTier0,                                      12) \
 	M(C, RHIG_, MsT1,                  SupportsMeshShadersTier1,                                      13) \
-	M(C, RHIG_, WgT1,                  SupportsShaderWorkGraphsTier1,                                 14) \
-	M(C, RHIG_, WgT1_1,                SupportsShaderWorkGraphsTier1_1,                               15) \
 	M(C, RHIG_, Barycentrics,          SupportsBarycentricsSemantic,                                  16) \
 	M(C, RHIG_, Ser,                   SupportsShaderExecutionReordering,                             17) \
 	M(C, RHIG_, ShaderTimestamp,       SupportsShaderTimestamp,                                       18) \
@@ -78,8 +76,6 @@ static const uint16 RHIDeviceAnalyticsBaseSchemaVersion = 1;
 	M(C, RHIG_, ReservedRes,           ReservedResources.Supported,                                   61) \
 	M(C, RHIG_, ReservedVol,           ReservedResources.SupportsVolumeTextures,                      62) \
 	M(C, RHIG_, SbDispatch,            ShaderBundles.SupportsDispatch,                                63) \
-	M(C, RHIG_, SbWgDispatch,          ShaderBundles.SupportsWorkGraphDispatch,                       64) \
-	M(C, RHIG_, SbWgGfx,               ShaderBundles.SupportsWorkGraphGraphicsDispatch,               65) \
 	M(C, RHIG_, SbParallel,            ShaderBundles.SupportsParallel,                                66) \
 	M(C, RHIG_, SbSharedBind,          ShaderBundles.RequiresSharedBindlessParameters,                67) \
 	M(C, RHIG_, FbFetch,               SupportsShaderFramebufferFetch,                                68) \

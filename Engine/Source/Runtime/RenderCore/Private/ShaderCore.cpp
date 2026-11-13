@@ -6161,8 +6161,6 @@ TStatId GetMemoryStatType(EShaderFrequency ShaderFrequency)
 		case SF_RayMiss:				return GET_STATID(STAT_PixelShaderMemory);
 		case SF_RayHitGroup:			return GET_STATID(STAT_PixelShaderMemory);
 		case SF_RayCallable:			return GET_STATID(STAT_PixelShaderMemory);
-		case SF_WorkGraphRoot:			return GET_STATID(STAT_PixelShaderMemory);
-		case SF_WorkGraphComputeNode:	return GET_STATID(STAT_PixelShaderMemory);
 	}
 	return GET_STATID(STAT_VertexShaderMemory);
 }

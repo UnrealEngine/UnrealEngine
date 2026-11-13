@@ -1549,26 +1549,6 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 					UE_LOGF(LogD3D12RHI, Log, "Shader Model 6.6 atomic64 is not supported");
 				}
 
-#if D3D12_MAX_FEATURE_OPTIONS >= 21
-				D3D12_FEATURE_DATA_D3D12_OPTIONS21 D3D12Caps21 = {};
-				RootDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS21, &D3D12Caps21, sizeof(D3D12Caps21));
-
-#if D3D12_RHI_WORKGRAPHS
-				if (D3D12Caps21.WorkGraphsTier != D3D12_WORK_GRAPHS_TIER_NOT_SUPPORTED)
-				{
-					UE_LOGF(LogD3D12RHI, Log, "Work Graphs are supported");
-					GRHIGlobals.SupportsShaderWorkGraphsTier1 = true;
-				}
-#endif // D3D12_RHI_WORKGRAPHS
-#if D3D12_RHI_WORKGRAPHS_GRAPHICS
-				if (D3D12Caps21.WorkGraphsTier >= D3D12_WORK_GRAPHS_TIER_1_1)
-				{
-					UE_LOGF(LogD3D12RHI, Log, "Work Graphs Tier 1.1 is supported");
-					GRHIGlobals.SupportsShaderWorkGraphsTier1_1 = true;
-				}
-#endif // D3D12_RHI_WORKGRAPHS_GRAPHICS
-#endif // D3D12_MAX_FEATURE_OPTIONS
-
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 				{
 					D3D12_FEATURE_DATA_PARTIAL_GRAPHICS_PROGRAMS PartialProgramsData = {};
