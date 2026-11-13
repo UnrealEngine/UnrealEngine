@@ -160,6 +160,27 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     return first, last
 
 
+def accepts_brotli(header: str | None) -> bool:
+    """Match content-coding tokens and weights, including an explicit refusal before a wildcard (RFC 9110, 12.5.3). A coding
+    named twice, or a q given twice, keeps its lowest weight: a refusal is never overridden."""
+    weights: dict[str, float] = {}
+    for item in (header or "").split(","):
+        coding, *parameters = item.split(";")
+        coding = coding.strip().lower()
+        if not coding:
+            continue
+        quality = 1.0
+        for parameter in parameters:
+            name, _, value = parameter.partition("=")
+            if name.strip().lower() == "q":
+                value = value.strip()
+                quality = min(quality, float(value) if re.fullmatch(r"0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?", value) else 0.0)
+        weights[coding] = min(quality, weights.get(coding, quality))
+    return weights.get("br", weights.get("*", 0.0)) > 0.0
+
+
+MAX_ACCEPT_ENCODING = 4096  # the longest Accept-Encoding value (all fields joined) parsed for Brotli; worker.js has the same
+
 HOLD_SECONDS = 30.0  # how long a reused server waits for the page a second launch opens on it to connect
 
 
@@ -711,8 +732,13 @@ class Handler(SimpleHTTPRequestHandler):
         range_header = self.headers.get("Range")
         brotli = path.with_name(path.name + ".br")
         # a .br older than its file is stale (the file was replaced after compression): serve the file
-        if (not range_header and brotli.is_file() and self._body_allowed(brotli) and brotli.stat().st_mtime >= path.stat().st_mtime
-                and "br" in (self.headers.get("Accept-Encoding") or "")):
+        varies = (not range_header and brotli.is_file() and self._body_allowed(brotli)
+                  and brotli.stat().st_mtime >= path.stat().st_mtime)
+        # a browser's field is tens of bytes: a longer one (up to http.server's 100 header lines of 64 KiB) gets the raw file
+        # unparsed, as worker.js does
+        fields = self.headers.get_all("Accept-Encoding", [])
+        if (varies and sum(len(field) + 1 for field in fields) <= MAX_ACCEPT_ENCODING + 1  # the joined length, before joining
+                and accepts_brotli(",".join(fields))):
             body_path, encoding = brotli, "br"
         size = body_path.stat().st_size
         span = parse_range(range_header, size) if encoding is None else None
@@ -730,6 +756,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         if encoding:
             self.send_header("Content-Encoding", encoding)
+        if varies:  # the raw answer depends on Accept-Encoding too: a cache must not reuse it for a request that takes br
             self.send_header("Vary", "Accept-Encoding")
         if span is not None:
             self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
