@@ -11,7 +11,10 @@
   - sw.js (sw.js?isolate=1 for such a page): a JavaScript type, without a redirect (the browser fetches a service worker
     script with redirect mode "error")
   - the game's .wasm: application/wasm; the page fetches it with CORS, so on the page's origin nothing more, on another
-    origin (a redirect) Access-Control-Allow-Origin for the page; whole-file GET with Accept-Encoding br
+    origin (a redirect) Access-Control-Allow-Origin for the page; whole-file GET with Accept-Encoding br. A .wasm listed
+    with "parts" (a host's per-file limit) is hosted only as its parts, which the page's data cache fetches in order and
+    joins (sw.js fetchWhole()): each part answers 200 (with its own size when the listing gives one), on the page's
+    origin or allowing the page, and the parts add up to the .wasm's listed size when it lists one
   - index.html is fetched in the given folder, following redirects as browsers do (308 included). When it ends on that
     folder's origin at <folder>/ or <folder>/index.html (the two paths sw.js isolates), it is judged with its final
     response, and every other URL is taken in the given folder. Any other final URL fails one check that names it, and
@@ -45,6 +48,7 @@ import http.server
 import ipaddress
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -71,12 +75,26 @@ ERROR = '(error)'   # the key request() reports a failed connection under (no he
 JOINED = ('cross-origin-opener-policy', 'cross-origin-embedder-policy', 'access-control-allow-origin')
 
 
+def mixed(page, url):
+    """Would the browser block a fetch of url made by page as mixed content? Yes when the page is on an https origin and
+    url is not potentially trustworthy (http to a host that is not loopback). A top-level navigation is never mixed."""
+    return urllib.parse.urlsplit(page).scheme == 'https' and not secure_context(url)
+
+
 class Redirects(urllib.request.HTTPRedirectHandler):
-    """Follows redirects as browsers do: a 308 like a 307 (urllib follows 308 only from Python 3.11 on)."""
+    """Follows redirects as browsers do: a 308 like a 307 (urllib follows 308 only from Python 3.11 on), and never, for a
+    request made for a page (request(page=...)), to a URL that page could not fetch: mixed() refuses the hop, as the
+    browser does, and the request fails with that reason."""
     http_error_308 = urllib.request.HTTPRedirectHandler.http_error_302
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+        page = getattr(req, 'page', None)
+        if page and mixed(page, newurl):
+            raise urllib.error.URLError(f'redirected to {newurl}, which {page} cannot fetch (mixed content)')
+        new = super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
+        if new is not None:
+            new.page = page
+        return new
 
 
 OPENER = urllib.request.build_opener(Redirects)
@@ -93,15 +111,19 @@ def fields(message):
     return out
 
 
-def request(url, method='GET', headers=None, read=True, final_url=False):
+def request(url, method='GET', headers=None, read=True, final_url=False, page=None):
     """(status, headers as fields() gives them, body), and with final_url a fourth item: the URL that answered, after
-    redirects. read: True for the whole body, False for none, a byte count to read at most
+    redirects. page: the page a subresource request is made for (mixed content is refused, on the first URL and every
+    redirect, as that page's browser refuses it). read: True for the whole body, False for none, a byte count to read at most
     (so a host that answers a range with the whole file costs no more than that), or a function of the status that
     returns one of those, called once the status has arrived. A request that fails sets headers[ERROR] to the reason: with
     status 0 when no response arrived, with the response's status and headers when its body was cut short (the
     connection dropped before Content-Length)."""
     try:
         req = urllib.request.Request(url, method=method, headers=headers or {})
+        req.page = page   # a subresource request made for this page: mixed content is refused on every hop
+        if page and mixed(page, url):
+            raise urllib.error.URLError(f'{page} cannot fetch {url} (mixed content)')
         with OPENER.open(req, timeout=30) as r:
             h = fields(r.headers)
             body = b''
@@ -124,7 +146,7 @@ def request(url, method='GET', headers=None, read=True, final_url=False):
             out = r.status, h, body, r.geturl()
     except urllib.error.HTTPError as e:
         out = e.code, fields(e.headers), b'', e.geturl() or url
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+    except Exception as e:   # no host answer and no listing value stops the report: the request fails with its reason
         out = 0, {ERROR: f'{type(e).__name__}: {getattr(e, "reason", e)}'}, b'', url
     return out if final_url else out[:3]
 
@@ -134,18 +156,28 @@ def isolated(h):
         h.get('cross-origin-embedder-policy', '').strip() in ('require-corp', 'credentialless')
 
 
+def ascii_host(host):
+    """A host name as the browser writes it: lower-cased, a name spelled in Unicode in its ASCII (punycode, IDNA) form.
+    Raises UnicodeError for a name that has none."""
+    host = host.lower()
+    return host if host.isascii() else host.encode('idna').decode('ascii')
+
+
 def origin(url):
     """scheme://host[:port], lower-cased, without the scheme's default port, as the browser serializes an origin: a host
-    spelled in Unicode becomes its ASCII (punycode) form, so it can also be sent as an Origin header."""
+    spelled in Unicode becomes its ASCII (punycode) form (ascii_host()), so it can also be sent as an Origin header."""
     p = urllib.parse.urlsplit(url)
     host = (p.hostname or '').lower()
-    if not host.isascii():
-        try:
-            host = host.encode('idna').decode('ascii')
-        except UnicodeError:
-            pass
+    try:
+        host = ascii_host(host)
+    except UnicodeError:
+        pass
     host = f'[{host}]' if ':' in host else host
-    port = '' if p.port in (None, {'http': 80, 'https': 443}.get(p.scheme)) else f':{p.port}'
+    try:
+        port = p.port
+    except ValueError:   # a port that is not a number from 0 to 65535: the browser rejects the URL, so it has no origin
+        return f'(no origin: invalid port) {url}'
+    port = '' if port in (None, {'http': 80, 'https': 443}.get(p.scheme)) else f':{port}'
     return f'{p.scheme}://{host}{port}'
 
 
@@ -163,6 +195,25 @@ def secure_context(url):
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+# The part urls webdoctor checks: a relative path of plain segments (letters, digits, '_', '~', '-' and dots after the
+# first character), joined by single slashes. The stage folder ends in a slash, so the stage folder + that path is exactly
+# what new URL(part.url, scope).href gives in the page's data cache: no dot segment, escape, query, fragment or host to resolve
+PART_PATH = r'[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*'
+
+
+def part_url(base, part):
+    """(the URL the data cache fetches for a part, '') or (None, why). sw.js fetchWhole() fetches
+    new URL(part.url, scope).href + '?v=' + part.sha1; webdoctor reproduces it only for a url of plain segments and a
+    40-hex sha1, where it is provably the same URL, and names any other part instead of approximating the browser's URL
+    parser."""
+    url, sha1 = part.get('url'), part.get('sha1')
+    if not (isinstance(sha1, str) and re.fullmatch(r'[0-9A-Fa-f]{40}', sha1)):
+        return None, 'its sha1 is not 40 hex digits'
+    if not (isinstance(url, str) and re.fullmatch(PART_PATH, url)):
+        return None, "its url is not a plain relative path (segments of letters, digits, '.', '_', '~', '-')"
+    return base + url + '?v=' + sha1, ''
 
 
 def page_metas(page):
@@ -238,7 +289,7 @@ def doctor(base):
     # The browser fetches a service worker script with redirect mode "error": a redirect fails its registration
     sw_moved = sw_final != sw_url
     sw_js = sw_s == 200 and ERROR not in sw_h and sw_h.get('content-type', '').split(';')[0].strip() in JS_TYPES and not sw_moved
-    list_s, list_h, body = request(base + 'wasm-cache.json')
+    list_s, list_h, body = request(base + 'wasm-cache.json', page=page_url)
     files = []
     try:   # as the page's Response.json() reads it: UTF-8 (bad bytes replaced), one leading BOM dropped
         files = json.loads(body.decode('utf-8-sig', 'replace')) if list_s == 200 else []
@@ -282,9 +333,57 @@ def doctor(base):
     paks = [f for f in files if '/Content/Paks/' in f.get('url', '')]
     probes = usable(ucas) or usable(paks)
     container = next((f for f in probes if f['size'] >= MERGED_BYTES), None) or max(probes, key=lambda f: f['size'], default=None)
-    if wasm:
+    def count(value):
+        """value as a byte count (an int), or None: a whole number of 0 or more, a JSON float with no fractional part (10244.0)
+        included, as sw.js compares a size; a bool, a fraction or anything else is no size."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        if isinstance(value, float) and not value.is_integer():
+            return None
+        return int(value) if value >= 0 else None
+    parts = wasm.get('parts') if wasm else None
+    if isinstance(parts, list) and parts:
+        # A .wasm over a host's per-file limit is listed with its parts and hosted only as them: the page's data cache
+        # fetches each part at new URL(part.url, scope) + '?v=' + part.sha1 (part_url()), in order, and joins their bodies (sw.js
+        # fetchWhole()); the .wasm's own URL is asked for only by the data cache's network fallback, which such a host
+        # cannot answer, so it is not checked. sw.js reads a part's url and sha1 only: a part's own size is compared when
+        # the listing gives one, and the joined length is judged against the .wasm's listed size, as sw.js fill() does.
+        # Each part is read to the bytes the .wasm can still take and one byte
         page_origin = origin(page_url)
-        s, h, body, wasm_url = request(base + wasm['url'], headers={'Accept-Encoding': 'br', 'Origin': page_origin}, read=True, final_url=True)
+        listed = count(wasm.get('size'))
+        problems, foreign, total, failed = [], [], 0, None
+        for i, part in enumerate(parts):
+            part = part if isinstance(part, dict) else {}
+            purl, why = part_url(base, part)
+            if purl is None:   # webdoctor checks only part urls it can build exactly as the page does
+                problems.append(f'part {i}: {part.get("url")!r}: {why}; webdoctor checks only part urls of plain segments with a 40-hex sha1')
+                if failed is None:
+                    failed = (0, {ERROR: f'part {i}: {part.get("url")!r} is not a part webdoctor can check'}, (200,))
+                continue
+            psize = count(part.get('size'))
+            cap = (listed - total + 1) if listed is not None else (psize + 1 if psize is not None else True)
+            s, h, body, final = request(purl, page=page_url, headers={'Origin': page_origin}, read=max(cap, 1) if cap is not True else True,
+                                        final_url=True)
+            if failed is None and (ERROR in h or s != 200):
+                failed = (s, h, (200,))
+            total += len(body)
+            if ERROR in h or s != 200 or (psize is not None and len(body) != psize) or h.get('content-encoding'):
+                problems.append(f'part {i} {part.get("url")}: {s} {len(body)} bytes' + (f', listed {psize}' if psize is not None else '') +
+                                (f' Content-Encoding={h["content-encoding"]}' if h.get('content-encoding') else '') +
+                                (f' ({h[ERROR]})' if ERROR in h else ''))
+            acao = h.get('access-control-allow-origin', '').strip()
+            if origin(final) != page_origin and acao not in ('*', page_origin):
+                foreign.append(f'part {i}: {final}: ' + ('an invalid port, so no origin' if origin(final).startswith('(no origin') else
+                                                          f'Access-Control-Allow-Origin={h.get("access-control-allow-origin")}'))
+        # a part that failed or answered another status fails every check made from the parts, with the reason
+        add(not problems, 'the .wasm\'s parts answer 200 (the data cache joins them)',
+            '; '.join(problems) or f'{len(parts)} parts, {total} bytes', failed)
+        add(not foreign, 'the .wasm\'s parts are on the page\'s origin, or allow the page (CORS)', '; '.join(foreign) or 'same origin', failed)
+        add(listed is None or total == listed, 'the .wasm\'s parts add up to its listed size',
+            f'{total} bytes, listed {listed}' if listed is not None else f'{total} bytes, no size listed', failed)
+    elif wasm:
+        page_origin = origin(page_url)
+        s, h, body, wasm_url = request(base + wasm['url'], page=page_url, headers={'Accept-Encoding': 'br', 'Origin': page_origin}, read=True, final_url=True)
         r = (s, h, (200,))
         add(h.get('content-type', '').split(';')[0].strip() == 'application/wasm', 'the .wasm is served as application/wasm', f'{s} {h.get("content-type")}', r)
         # The page fetches the .wasm with CORS (wasm-loader.js, the Emscripten loader: fetch(url, {credentials:
@@ -310,7 +409,7 @@ def doctor(base):
         # 1) FetchRanges' largest request, a merged 4 MiB read: 206 and that many bytes. Its body is read only on a 206, so
         # a host that ignores Range costs nothing here
         n = min(MERGED_BYTES, size)
-        s, h, body = request(url, headers={'Range': f'bytes=0-{MERGED_BYTES - 1}', **RANGE_HEADERS}, read=lambda status: n + 1 if status == 206 else False)
+        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{MERGED_BYTES - 1}', **RANGE_HEADERS}, read=lambda status: n + 1 if status == 206 else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         add(cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n and not enc,
             'a 4 MiB Range read (the engine\'s merged reads) answers 206 with its range, its bytes and no compression',
@@ -318,7 +417,7 @@ def doctor(base):
         # 2) one 256 KiB block, read to one byte more than the range: enough to see a longer answer, and a whole-file 200
         # costs no more than that
         n = min(BLOCK_BYTES, size)
-        s, h, body = request(url, headers={'Range': f'bytes=0-{BLOCK_BYTES - 1}', **RANGE_HEADERS}, read=n + 1)
+        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{BLOCK_BYTES - 1}', **RANGE_HEADERS}, read=n + 1)
         r = (s, h, (206,))
         cr = h.get('content-range', '')
         add(s == 206, 'a Range read answers 206 (a 200 of the whole file needs the service worker everywhere)',
@@ -329,7 +428,7 @@ def doctor(base):
         block = body if s == 206 and ERROR not in h and cr.strip() == f'bytes 0-{n - 1}/{size}' and len(body) == n and \
             not h.get('content-encoding') else None
         # 3) FirstFetch's size read of a .ucas
-        s, h, body = request(url, headers={'Range': 'bytes=0-0', **RANGE_HEADERS}, read=2)
+        s, h, body = request(url, page=page_url, headers={'Range': 'bytes=0-0', **RANGE_HEADERS}, read=2)
         cr = h.get('content-range', '')
         enc = h.get('content-encoding')
         add(cr.strip() == f'bytes 0-0/{size}' and len(body) == 1 and not enc, 'the size read (bytes=0-0) answers bytes 0-0/<listed size>',
@@ -339,7 +438,7 @@ def doctor(base):
         # which covers them, when that read passed. A host that answers from byte 0 or from the wrong offset fails
         a = UNALIGNED_OFFSET if size > UNALIGNED_OFFSET + 1 else size // 2
         n = min(UNALIGNED_BYTES, size - a)
-        s, h, body = request(url, headers={'Range': f'bytes={a}-{a + n - 1}', **RANGE_HEADERS},
+        s, h, body = request(url, page=page_url, headers={'Range': f'bytes={a}-{a + n - 1}', **RANGE_HEADERS},
                              read=lambda status: n + 1 if status == 206 else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         judged = s == 206 and ERROR not in h and cr.strip() == f'bytes {a}-{a + n - 1}/{size}' and len(body) == n and not enc
@@ -349,12 +448,12 @@ def doctor(base):
             f'{container["url"]}: {s} Content-Range={cr} {len(body)} bytes Content-Encoding={enc}' +
             ('; bytes not compared (the 256 KiB read from byte 0 did not pass)' if judged and block is None else
              '' if same else f'; not the bytes at {a} (the 256 KiB read from byte 0 differs there)'), (s, h, (206,)))
-        s, h, _ = request(url, method='HEAD', read=False)
+        s, h, _ = request(url, page=page_url, method='HEAD', read=False)
         add(h.get('content-length') == str(size), 'HEAD reports the listed size', f'{s} {h.get("content-length")} vs {size}', (s, h, (200,)))
         parts = urllib.parse.urlsplit(url)
         d, name = parts.path.rsplit('/', 1)
         double = urllib.parse.urlunsplit((parts.scheme, parts.netloc, d + '//' + name, '', ''))
-        s, h, _ = request(double, headers={'Range': 'bytes=0-15', **RANGE_HEADERS}, read=False)
+        s, h, _ = request(double, page=page_url, headers={'Range': 'bytes=0-15', **RANGE_HEADERS}, read=False)
         add(s in (200, 206), 'a <dir>//<name> URL answers (the engine\'s fetch backend asks for it)', f'{s}', (s, h, (200, 206)))
     # 5) the fetch backend's first read of a file it serves (FirstFetch): two chunks from byte 0. On a file shorter than
     # that the range runs past its end, which a server answers with the file's bytes up to its end (RFC 9110, 14.1.2);
@@ -366,7 +465,7 @@ def doctor(base):
     if first:
         url, size, chunk = base + first['url'], first['size'], chunk_of(first)
         n = min(2 * chunk, size)
-        s, h, body = request(url, headers={'Range': f'bytes=0-{2 * chunk - 1}', **RANGE_HEADERS},
+        s, h, body = request(url, page=page_url, headers={'Range': f'bytes=0-{2 * chunk - 1}', **RANGE_HEADERS},
                              read=lambda status: n + 1 if status in (200, 206) else False)
         cr, enc = h.get('content-range', ''), h.get('content-encoding')
         whole = len(body) == size if size <= n else (len(body) == n + 1 and h.get('content-length') in (None, str(size)))
@@ -1109,8 +1208,201 @@ def isolation_test():
     return ok
 
 
+def wasm_parts_test():
+    """A .wasm listed with parts, on local hosts: the parts are checked, the .wasm's own URL is not requested."""
+    ok = True
+    kparts, ksum, korigin = 'the .wasm\'s parts answer 200', 'the .wasm\'s parts add up', 'the .wasm\'s parts are on the page'
+    asked = []
+
+    def host(root, drop=None, elsewhere=None):
+        # drop: a part answered 404; elsewhere: a server that part 1 is redirected to (another origin)
+        class P(make_handler(root, True)):
+            def do_GET(self):
+                asked.append(self.path)
+                if drop and self.path.split('?')[0].endswith(drop):
+                    self.send_error(404)
+                    return
+                if elsewhere and self.path.split('?')[0].endswith('G.wasm.1'):
+                    self.send_response(302)
+                    self.send_header('Location', f'http://127.0.0.1:{elsewhere.server_address[1]}{self.path}')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                return super().do_GET()
+        return P
+    body = b'\0asm' + bytes(range(256)) * 40
+    cut = len(body) // 2
+    # (the listing's part sizes (None: no size field, as the page's own listings), the size listed for the .wasm, a part the
+    #  host drops, part 1 on another origin, the checks that must fail, what it shows)
+    cases = (((cut, len(body) - cut), len(body), None, False, [], 'a .wasm listed with two parts passes, its own URL never asked for'),
+             ((None, None), len(body), None, False, [], 'parts listed as {url, sha1} only (no part sizes) pass on the .wasm\'s size'),
+             ((cut, len(body) - cut), len(body), 'G.wasm.1', False, [kparts, ksum, korigin],
+              'a missing part fails every parts check with the reason (answered 404)'),
+             ((cut + 1, len(body) - cut), len(body), None, False, [kparts], 'a part listed one byte longer than it is fails'),
+             ((cut, len(body) - cut), len(body) + 1, None, False, [ksum], 'parts that do not add up to the .wasm\'s listed size fail'),
+             ((cut, len(body) - cut), float(len(body) + 1), None, False, [ksum],
+              'a .wasm size listed as a float with no fractional part is a size: parts that do not add up to it fail'),
+             ((float(cut), len(body) - cut), float(len(body)), None, False, [], 'sizes listed as whole floats that match pass'),
+             ((cut, len(body) - cut), len(body), None, True, [korigin], 'a part redirected to another origin without CORS fails'))
+    for sizes, listed, drop, foreign, want, what in cases:
+        asked.clear()
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, 'G', 'Binaries', 'Wasm'))
+            os.makedirs(os.path.join(d, 'G', 'Content', 'Paks'))
+            with open(os.path.join(d, 'index.html'), 'w') as f:
+                f.write('<html></html>')
+            with open(os.path.join(d, 'sw.js'), 'w') as f:
+                f.write('//')
+            for i, (a, z) in enumerate(((0, cut), (cut, len(body)))):
+                with open(os.path.join(d, 'G', 'Binaries', 'Wasm', f'G.wasm.{i}'), 'wb') as f:
+                    f.write(body[a:z])
+            with open(os.path.join(d, 'G', 'Content', 'Paks', 'p.ucas'), 'wb') as f:
+                f.write(bytes(range(256)) * 20)
+            listing = [{'url': 'G/Binaries/Wasm/G.wasm', 'size': listed, 'sha1': '1' * 40,
+                        'parts': [dict({'url': f'G/Binaries/Wasm/G.wasm.{i}', 'sha1': f'{i}' * 40}, **({} if n is None else {'size': n}))
+                                  for i, n in enumerate(sizes)]},
+                       {'url': 'G/Content/Paks/p.ucas', 'size': 5120}]
+            with open(os.path.join(d, 'wasm-cache.json'), 'w') as f:
+                json.dump(listing, f)
+            srv = other = None
+            try:
+                other = serve(make_handler(d, False)) if foreign else None
+                srv = serve(host(d, drop, other))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'the case raised', 'detail': repr(e)}]}
+            finally:
+                for x in (srv, other):
+                    if x:
+                        x.stop()
+        failed = [c['check'] for c in r['checks'] if not c['pass']]
+        hit = len(failed) == len(want) and all(any(w in f for f in failed) for w in want) and \
+            not any(a.split('?')[0].endswith('/G.wasm') for a in asked) and \
+            any(a == f'/G/Binaries/Wasm/G.wasm.0?v={"0" * 40}' for a in asked)
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in r["checks"] if not c["pass"]]})'))
+    return ok
+
+
+def browser_rules_test():
+    """The part urls webdoctor checks (plain segments) and the ones it names instead, mixed content on redirects (a
+    part's and the whole .wasm's), and a redirect to a port the socket API rejects, on local hosts. A page on 127.0.0.1 is a
+    secure context; http://0.0.0.0 is not trustworthy."""
+    ok = True
+    kparts, korigin, ktype = 'the .wasm\'s parts answer 200', 'the .wasm\'s parts are on the page', 'the .wasm is served as application/wasm'
+    global mixed
+    table = {('https://game.example/', 'http://cdn.example/x'): True, ('https://game.example/', 'http://127.0.0.1/x'): False,
+             ('https://game.example/', 'http://localhost:8/x'): False, ('https://game.example/', 'https://cdn.example/x'): False,
+             ('http://localhost/', 'http://cdn.example/x'): False, ('http://game.example/', 'http://cdn.example/x'): False}
+    wrong = [k for k, want in table.items() if mixed(*k) != want]
+    ok &= not wrong
+    print(('pass' if not wrong else 'FAIL') + ' mixed content: an https page and an http URL that is not loopback' + (f' ({wrong})' if wrong else ''))
+    ksum, kcors, kwhole = 'the .wasm\'s parts add up', 'the .wasm is on the page', 'the whole-file .wasm GET'
+    asked = []
+    body = b'\0asm' + bytes(range(256)) * 40
+    cut = len(body) // 2
+    blocked = 'http://0.0.0.0:9'   # not potentially trustworthy, and refused at once if it were ever asked for
+    stage_tool = 'a part webdoctor can check'
+
+    def host(root, moved=None, location=None):
+        # moved: a path ending that the host redirects to location (the blocked origin unless given)
+        class P(make_handler(root, True)):
+            def do_GET(self):
+                asked.append(self.path)
+                if moved and self.path.split('?')[0].endswith(moved):
+                    self.send_response(302)
+                    self.send_header('Location', (location or blocked) + self.path)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                return super().do_GET()
+        return P
+    # (part 1's url and sha1 in the listing, whether the .wasm is listed with parts, the path the host redirects and where to,
+    #  the checks that must fail: words their details hold, a request the host must have seen, what it shows)
+    plain, hexa = 'G/Binaries/Wasm/G.wasm.1', '1' * 40
+    named = (lambda words: {kparts: words, korigin: stage_tool, ksum: stage_tool})
+    cases = ((plain, hexa, True, None, None, {}, f'/G/Binaries/Wasm/G.wasm.1?v={hexa}',
+              'a part url of plain segments is requested at <stage folder>/<url>?v=<sha1> and passes'),
+             ('../G/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a dot segment fails by name'),
+             ('//cdn.example/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '', 'a scheme-relative part url fails by name'),
+             ('https://\u4f8b\u3048.\u30c6\u30b9\u30c8/G/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+              'a part url on a Unicode host fails by name, without a request'),
+             ('G/Binaries/Wasm/G%20wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+              'a part url with % fails by name'),
+             ('G\\Binaries\\Wasm\\G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+              'a part url with a backslash fails by name'),
+             (plain + '?x=1', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a query fails by name'),
+             (plain + '#f', hexa, True, None, None, named('not a plain relative path'), '', 'a part url with a fragment fails by name'),
+             ('https://127.0.0.1:99999/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+              'a part url with an invalid port fails by name, without a request or a traceback'),
+             ('http://[bad/G/Binaries/Wasm/G.wasm.1', hexa, True, None, None, named('not a plain relative path'), '',
+              'a part url the browser\'s URL parser rejects fails by name, without a request or a traceback'),
+             (plain, 'z' * 40, True, None, None, named('its sha1 is not 40 hex digits'), '', 'a part sha1 that is not 40 hex digits fails by name'),
+             (plain, hexa, True, '.1', None, {kparts: 'mixed content', korigin: 'mixed content', ksum: 'mixed content'}, '',
+              'a part redirected from an https page to an http URL that is not loopback fails (the browser blocks it)'),
+             (plain, hexa, False, 'G.wasm', None, {ktype: 'mixed content', kcors: 'mixed content', kwhole: 'mixed content'}, '',
+              'the whole .wasm redirected from an https page to an http URL that is not loopback fails too'),
+             (plain, hexa, True, '.1', 'http://127.0.0.1:18446744073709551616', {kparts: 'the request failed',
+                                                                                  korigin: 'the request failed', ksum: 'the request failed'}, '',
+              'a part redirected to a port too large for the socket API fails with the reason, not a traceback'))
+    with tempfile.TemporaryDirectory() as d:   # request() itself: a redirect hop and a first URL, for an https page
+        srv = serve(host(d, 'x'))
+        try:
+            hop = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='https://game.example/')
+            same = request(f'http://127.0.0.1:{srv.server_address[1]}/x', page='http://game.example/')
+        finally:
+            srv.stop()
+        first = request('http://192.0.2.1/x', page='https://game.example/')
+    hit = 'mixed content' in hop[1].get(ERROR, '') and 'mixed content' in first[1].get(ERROR, '') and \
+        'mixed content' not in same[1].get(ERROR, '')
+    ok &= hit
+    print(('pass ' if hit else 'FAIL ') + 'request() refuses mixed content for an https page, on a redirect and on the first URL, '
+          'and not for an http page' + ('' if hit else f' ({hop[1].get(ERROR)}; {first[1].get(ERROR)}; {same[1].get(ERROR)})'))
+    real_mixed = mixed
+    for url1, sha1_1, parted, moved, location, want, seen, what in cases:
+        asked.clear()
+        with tempfile.TemporaryDirectory() as d:
+            w = os.path.join(d, 'G', 'Binaries', 'Wasm')
+            os.makedirs(w)
+            os.makedirs(os.path.join(d, 'G', 'Content', 'Paks'))
+            with open(os.path.join(d, 'index.html'), 'w') as f:
+                f.write('<html></html>')
+            with open(os.path.join(d, 'sw.js'), 'w') as f:
+                f.write('//')
+            for name, data in (('G.wasm', body), ('G.wasm.0', body[:cut]), ('G.wasm.1', body[cut:])):
+                with open(os.path.join(w, name), 'wb') as f:
+                    f.write(data)
+            with open(os.path.join(d, 'G', 'Content', 'Paks', 'p.ucas'), 'wb') as f:
+                f.write(bytes(range(256)) * 20)
+            entry = {'url': 'G/Binaries/Wasm/G.wasm', 'size': len(body), 'sha1': '9' * 40}
+            if parted:
+                entry['parts'] = [{'url': 'G/Binaries/Wasm/G.wasm.0', 'sha1': '0' * 40}, {'url': url1, 'sha1': sha1_1}]
+            with open(os.path.join(d, 'wasm-cache.json'), 'w') as f:
+                json.dump([entry, {'url': 'G/Content/Paks/p.ucas', 'size': 5120}], f)
+            srv = None
+            try:
+                # the local page is on http: judge its requests as an https page's, so the doctor's plumbing is what is tested
+                mixed = (lambda page, url: not secure_context(url)) if moved and not location else real_mixed
+                srv = serve(host(d, moved, location))
+                r = doctor(f'http://127.0.0.1:{srv.server_address[1]}/')
+            except Exception as e:
+                r = {'checks': [{'pass': False, 'check': 'the case raised', 'detail': repr(e)}]}
+            finally:
+                mixed = real_mixed
+                if srv:
+                    srv.stop()
+        failed = [c for c in r['checks'] if not c['pass']]
+        hit = len(failed) == len(want) and all(any(k in c['check'] and words in c['detail'] for c in failed) for k, words in want.items()) \
+            and (not seen or seen in asked)
+        ok &= hit
+        print(('pass ' if hit else 'FAIL ') + what + ('' if hit else f' ({[(c["check"], c["detail"]) for c in failed]}; {asked})'))
+    return ok
+
+
 def self_test():
     ok = range_probe_test()
+    ok &= wasm_parts_test()
+    ok &= browser_rules_test()
     ok &= isolation_test()
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, 'G', 'Binaries', 'Wasm'))
