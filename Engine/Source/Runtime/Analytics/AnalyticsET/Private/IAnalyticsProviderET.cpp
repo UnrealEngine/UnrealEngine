@@ -131,6 +131,8 @@ public:
 	// IAnalyticsProvider
 
 	virtual bool StartSession(FString InSessionID, const TArray<FAnalyticsEventAttribute>& Attributes) override;
+	virtual bool ContinueSession(FString InSessionID) override;
+	virtual void AbandonSession() override;
 	virtual void EndSession() override;
 	virtual void FlushEvents() override;
 
@@ -409,6 +411,34 @@ bool FAnalyticsProviderET::StartSession(FString InSessionID, const TArray<FAnaly
 	RecordEvent(TEXT("SessionStart"), AttributesWithPlatform);
 	bSessionInProgress = true;
 	return bSessionInProgress;
+}
+
+bool FAnalyticsProviderET::ContinueSession(FString InSessionID)
+{
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
+	if (bSessionInProgress && SessionID != InSessionID)
+	{
+		EndSession();
+	}
+	SetSessionID(InSessionID);
+	UE_LOGF(LogAnalytics, Display, "[%ls] AnalyticsET::ContinueSession ( SessionID = %ls )", *Config.APIKeyET, *SessionID);
+
+	bSessionInProgress = true;
+	return bSessionInProgress;
+}
+
+void FAnalyticsProviderET::AbandonSession()
+{
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
+	if (bSessionInProgress)
+	{
+		UE_LOGF(LogAnalytics, Display, "[%ls] AnalyticsET::AbandonSession", *Config.APIKeyET);
+	}
+
+	// SetSessionID only flushes when the ID changes; the session's cached events must go out under its ID either way.
+	FlushEvents();
+	SetSessionID(FString());
+	bSessionInProgress = false;
 }
 
 /**

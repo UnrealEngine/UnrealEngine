@@ -108,6 +108,26 @@ public:
 	virtual bool StartSession(FString InSessionID, const TArray<FAnalyticsEventAttribute>& Attributes) = 0;
 
 	/**
+	 * Takes over a session another provider already started, without sending SessionStart.
+	 * The session then ends with EndSession as usual. Pair with AbandonSession on the provider that started it.
+	 * The default implementation only sets the SessionID.
+	 */
+	virtual bool ContinueSession(FString InSessionID)
+	{
+		return SetSessionID(InSessionID);
+	}
+
+	/**
+	 * Flushes and lets go of the current session without sending SessionEnd, for a provider that hands its session
+	 * to another one with ContinueSession. The default implementation flushes and clears the SessionID.
+	 */
+	virtual void AbandonSession()
+	{
+		FlushEvents();
+		SetSessionID(FString());
+	}
+
+	/**
 	* Allows higher level code to abort logic to set up for a RecordEvent call by checking the filter that will be used to send the event first.
 	*
 	* @param EventName The name of the event.
