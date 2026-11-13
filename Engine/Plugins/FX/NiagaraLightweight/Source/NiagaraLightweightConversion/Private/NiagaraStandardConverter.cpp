@@ -22,7 +22,6 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
-#include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -54,14 +53,6 @@ namespace NiagaraStandardConversion::Converter
 		}
 		Notify(FString::Printf(TEXT("Cannot convert lightweight emitter to standard; source and system unchanged.\n%s\nSee Output Log for details."),
 			Errors.IsEmpty() ? TEXT("Invalid source selection.") : *Errors[0]), true);
-	}
-
-	static bool IsSourceSelected(FNiagaraSystemViewModel& ViewModel, const FGuid& Id)
-	{
-		UNiagaraSystemSelectionViewModel* Selection = ViewModel.GetSelectionViewModel();
-		return ViewModel.GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset && Selection &&
-			!Selection->GetSystemIsSelected() && Selection->GetSelectedEmitterHandleIds().Num() == 1 &&
-			Selection->GetSelectedEmitterHandleIds()[0] == Id;
 	}
 
 	static FNiagaraEmitterHandle* FindHandle(UNiagaraSystem& System, const FGuid& Id)
@@ -105,9 +96,9 @@ void FNiagaraLightweightConverter::ConvertToStandard(FNiagaraSystemViewModel& Sy
 	using namespace NiagaraStandardConversion::Converter;
 	TArray<FString> Errors;
 	TArray<FString> Warnings;
-	if (!IsSourceSelected(SystemViewModel, EmitterHandleId))
+	if (SystemViewModel.GetEditMode() != ENiagaraSystemViewModelEditMode::SystemAsset)
 	{
-		Errors.Add(TEXT("Convert to Standard requires exactly one selected lightweight emitter in a system asset editor."));
+		Errors.Add(TEXT("Convert to Standard requires a system asset editor."));
 		ReportFailure(Errors);
 		return;
 	}
@@ -181,10 +172,9 @@ void FNiagaraLightweightConverter::ConvertToStandard(FNiagaraSystemViewModel& Sy
 
 	// Revalidate immediately before publication; no fallible module/renderer construction follows.
 	FNiagaraEmitterHandle* Revalidated = FindHandle(System, EmitterHandleId);
-	if (!IsSourceSelected(SystemViewModel, EmitterHandleId) || !Revalidated ||
-		Revalidated->GetEmitterMode() != ENiagaraEmitterMode::Stateless || Revalidated->GetStatelessEmitter() != Source.Get())
+	if (!Revalidated || Revalidated->GetEmitterMode() != ENiagaraEmitterMode::Stateless || Revalidated->GetStatelessEmitter() != Source.Get())
 	{
-		Errors.Add(TEXT("Source selection changed during preflight; detached result was discarded."));
+		Errors.Add(TEXT("Source emitter changed during preflight; detached result was discarded."));
 		ReportFailure(Errors);
 		return;
 	}
