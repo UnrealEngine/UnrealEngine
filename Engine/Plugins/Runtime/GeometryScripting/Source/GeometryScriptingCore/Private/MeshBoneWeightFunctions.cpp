@@ -679,6 +679,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		return TargetMesh;
 	}
 
+	bool bBindFailed = false;
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 	{
 		FSkinBindingOp SkinBindingOp;
@@ -702,9 +703,15 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		SkinBindingOp.VoxelResolution = FMath::Clamp(Options.VoxelResolution, 1, 256);
 
 		SkinBindingOp.CalculateResult(nullptr);
+		bBindFailed = SkinBindingOp.GetResultInfo().HasFailed();
 
 		EditMesh = MoveTemp(*SkinBindingOp.ExtractResult().Release());
 	}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	if (bBindFailed)
+	{
+		AppendError(Debug, EGeometryScriptErrorType::OperationFailed, LOCTEXT("ComputeSmoothBoneWeights_BindFailed", "ComputeSmoothBoneWeights: could not bind the mesh to the skeleton"));
+	}
 
 	return TargetMesh;
 }

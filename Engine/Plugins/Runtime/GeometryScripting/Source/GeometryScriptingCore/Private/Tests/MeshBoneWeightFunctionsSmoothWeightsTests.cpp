@@ -135,4 +135,29 @@ bool FGeometryScriptSmoothBoneWeightsClampedOptionsTest::RunTest(const FString& 
 	return true;
 }
 
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGeometryScriptSmoothBoneWeightsFailedBindTest,
+	"GeometryScript.BoneWeights.ComputeSmoothBoneWeights.FailedBind",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FGeometryScriptSmoothBoneWeightsFailedBindTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::GeometryScriptTests::SmoothWeightsLocals;
+	using namespace UE::Geometry;
+
+	UGeometryScriptDebug* const Debug = NewObject<UGeometryScriptDebug>();
+	UDynamicMesh* const Mesh = MakeBoxMesh();
+	const FGeometryScriptBoneWeightProfile Profile;
+
+	// A skeleton with no bones passes the up-front checks but cannot be bound
+	AddExpectedMessage(TEXT("no bones to bind to"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedError(TEXT("ComputeSmoothBoneWeights: could not bind"), EAutomationExpectedErrorFlags::Contains, 1);
+	UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneWeights(Mesh, NewObject<USkeleton>(), FGeometryScriptSmoothBoneWeightsOptions(), Profile, Debug);
+
+	UTEST_EQUAL("The failed bind appended one error", Debug->Messages.Num(), 1);
+	UTEST_TRUE("The message is an error (not a warning)", Debug->Messages[0].MessageType == EGeometryScriptDebugMessageType::ErrorMessage);
+	UTEST_NULL("No skin weights were created", Mesh->GetMeshRef().Attributes()->GetSkinWeightsAttribute(Profile.GetProfileName()));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

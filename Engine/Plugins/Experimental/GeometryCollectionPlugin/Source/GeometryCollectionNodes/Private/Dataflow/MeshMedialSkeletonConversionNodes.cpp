@@ -232,7 +232,10 @@ void FBindSkeletonToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 				Context.Warning(LOCTEXT("BindSkeletonEmptySkelError", "BindSkeletonToMesh: Attempted to bind empty skeleton to mesh; creating a single-bone skeleton instead."), this);
 				Bones.Add(SkinBinding::FBonePoseInfo{ .LocalTransform = FTransform::Identity, .Name = FName("Root"), .ParentIndex = INDEX_NONE });
 			}
-			SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings);
+			if (!SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings))
+			{
+				Context.Error(LOCTEXT("BindSkeletonFailed", "BindSkeletonToMesh: Failed to bind the skeleton to the mesh."), this);
+			}
 		}
 		else
 		{
@@ -437,7 +440,10 @@ void FBindSkeletonToMeshDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Contex
 				Context.Warning(LOCTEXT("BindSkeletonEmptySkelError", "BindSkeletonToMesh: Attempted to bind empty skeleton to mesh; creating a single-bone skeleton instead."), this);
 				Bones.Add(SkinBinding::FBonePoseInfo{ .LocalTransform = FTransform::Identity, .Name = FName("Root"), .ParentIndex = INDEX_NONE });
 			}
-			SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings);
+			if (!SkinBinding::CreateSkinWeights(DynMesh, Bones, FSkeletalMeshAttributes::DefaultSkinWeightProfileName, Settings))
+			{
+				Context.Error(LOCTEXT("BindSkeletonFailed", "BindSkeletonToMesh: Failed to bind the skeleton to the mesh."), this);
+			}
 
 			if (TObjectPtr<UDataflowMesh> NewDataflowMesh = NewObject<UDataflowMesh>())
 			{

@@ -48,7 +48,10 @@ void FSkinBindingOp::CalculateResult(FProgressCancel* InProgress)
 		.VoxelResolution = VoxelResolution,
 		.BindType = BindType,
 	};
-	SkinBinding::CreateSkinWeights(*ResultMesh, BoneTransformHierarchy, ProfileName, Settings);
+	if (!SkinBinding::CreateSkinWeights(*ResultMesh, BoneTransformHierarchy, ProfileName, Settings))
+	{
+		ResultInfo.SetFailed(NSLOCTEXT("SkinBindingOp", "BindFailed", "Could not bind the mesh to the skeleton"));
+	}
 }
 
 
