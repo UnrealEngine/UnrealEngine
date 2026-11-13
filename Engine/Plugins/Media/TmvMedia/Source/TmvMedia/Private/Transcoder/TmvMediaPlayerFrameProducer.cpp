@@ -353,8 +353,41 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 
 void UTmvMediaPlayerFrameProducer::RequestStop(UTmvMediaTranscodeJob* InParentJob)
 {
+	if (StoppingResource)
+	{
+		TryFinishStopping(InParentJob);
+		return;
+	}
+
+	if (ProducerResource)
+	{
+		// Render commands queued before the stop can still capture a frame, and frames read back are being converted and
+		// encoded on worker threads, with the job: the stage stops once both are done. Frames still on the GPU are dropped,
+		// after the resource stops capturing.
+		StoppingResource = ProducerResource;
+		Close(InParentJob);
+		ENQUEUE_RENDER_COMMAND(TmvMediaCancelPendingReadbacks)([Resource = StoppingResource](FRHICommandListImmediate& InRHICmdList)
+		{
+			Resource->CancelPendingReadbacks_RenderThread();
+		});
+		StoppingFence.BeginFence();
+		SetStageStatus(ETmvMediaTranscodeStageStatus::Stopping, InParentJob);
+		return;
+	}
+
 	Super::RequestStop(InParentJob);
 	Close(InParentJob);
+}
+
+bool UTmvMediaPlayerFrameProducer::TryFinishStopping(UTmvMediaTranscodeJob* InParentJob)
+{
+	if (StoppingResource && (!StoppingFence.IsFenceComplete() || StoppingResource->GetSubmittedCount() > 0))
+	{
+		return false;
+	}
+	StoppingResource.Reset();
+	Super::RequestStop(InParentJob);
+	return true;
 }
 
 void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime)
@@ -367,7 +400,13 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 		RequestStop(InParentJob);
 		return;
 	}
-	
+
+	if (StoppingResource)
+	{
+		TryFinishStopping(InParentJob);
+		return;
+	}
+
 	if (!MediaPlayer || !MediaTexture || !MediaSource)
 	{
 		// Should technically be closed or errored.

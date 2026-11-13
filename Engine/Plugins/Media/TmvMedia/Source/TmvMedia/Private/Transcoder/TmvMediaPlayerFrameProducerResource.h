@@ -93,7 +93,8 @@ public:
 	 */
 	int32 GetSubmittedCount() const
 	{
-		return SubmittedCount.load(std::memory_order_relaxed);
+		// Acquire: once it reads zero, the work of the frames is done and visible to the caller.
+		return SubmittedCount.load(std::memory_order_acquire);
 	}
 
 	/**
@@ -103,6 +104,9 @@ public:
 	{
 		return ProcessingCount.load(std::memory_order_relaxed);
 	}
+
+	/** Drops the frames still waiting for their readback, for a job that stops before reading them. */
+	void CancelPendingReadbacks_RenderThread();
 
 	/**
 	 * Set the media frame rate to use to compute the frame indices, and the frame rate the frames are output at.
@@ -270,6 +274,9 @@ private:
 	 * causing a cpu-gpu stall. 
 	 */
 	TArray<TSharedPtr<UE::TmvMedia::FFrameReadbackRequest>> PendingRequests;
+
+	/** Set once the pending readbacks are cancelled: no frame is captured after that. */
+	bool bReadbacksCancelled_RenderThread = false;
 
 	/** Critical Section for accessing the AvailableRequests. */
 	FCriticalSection AvailableRequestsLock;

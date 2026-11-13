@@ -205,6 +205,12 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 				OnStopped(InCurrentTime);
 				return false;
 			}
+
+			// A listener of the stage starting can have cancelled the job: the stages after it aren't started.
+			if (!IsRunning())
+			{
+				return false;
+			}
 		}
 	}
 
@@ -249,13 +255,16 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 	else
 	{
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Job for \"%ls\" was already stopping", *Settings.GetInputPath()); 
+
+		// Stopped before it started, by a listener of its start.
+		if (JobStatus == ETmvMediaTranscodeJobStatus::None)
+		{
+			StopReason = InReason;
+		}
 	}
 
 	// Stop the stages anyway.
-	for (UTmvMediaTranscodeStage* Stage : Stages)
-	{
-		Stage->RequestStop(this);	// Requests stop.
-	}
+	RequestStopStages();
 
 	// Check if the stages are actually stopped.
 	if (AreStagesStopped())
@@ -267,6 +276,29 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 		if (PreviousJobStatus != JobStatus)
 		{
 			OnStopped(InCurrentTime);
+		}
+	}
+}
+
+void UTmvMediaTranscodeJob::RequestStopStages()
+{
+	// Every stage is asked, stopped ones included: a stopping stage finishes stopping from there (a failed job doesn't
+	// tick its stages), and one that failed to start releases what it holds.
+	UTmvMediaFrameProducer* FrameProducer = GetStage<UTmvMediaFrameProducer>();
+	if (FrameProducer)
+	{
+		FrameProducer->RequestStop(this);
+		if (FrameProducer->GetStageStatus() != ETmvMediaTranscodeStageStatus::Stopped)
+		{
+			return;
+		}
+	}
+
+	for (UTmvMediaTranscodeStage* Stage : Stages)
+	{
+		if (Stage && Stage != FrameProducer)
+		{
+			Stage->RequestStop(this);
 		}
 	}
 }
@@ -309,9 +341,21 @@ void UTmvMediaTranscodeJob::Tick(const FTmvMediaTranscodeJobTime& InTime)
 		for (UTmvMediaTranscodeStage* Stage : Stages)
 		{
 			Stage->Tick(this, InTime);
+
+			// A listener of a stage stopping can cancel the job, which has then finished.
+			if (JobStatus == ETmvMediaTranscodeJobStatus::Stopped)
+			{
+				return;
+			}
 		}
 
-		if (AreStagesStopped())
+		// A stop request reaches the stages after the producer once it has stopped, those with their own queue included.
+		if (JobStatus == ETmvMediaTranscodeJobStatus::Stopping)
+		{
+			RequestStopStages();
+		}
+
+		if (JobStatus != ETmvMediaTranscodeJobStatus::Stopped && AreStagesStopped())
 		{
 			if (StopReason == ETmvMediaTranscodeJobStopReason::None)
 			{

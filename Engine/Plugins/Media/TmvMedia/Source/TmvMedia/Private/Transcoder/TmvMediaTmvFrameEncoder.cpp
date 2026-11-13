@@ -327,6 +327,12 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		return;
 	}
 
+	// A stopped or stopping job, cancelled or failed, no longer takes frames: its muxer may have closed its output.
+	if (!InParentJob->IsRunning())
+	{
+		return;
+	}
+
 	// Troubleshooting - Dump received frame buffer for inspection. 
 	if (CVarTmvEncoderEnableDumpRawFrame.GetValueOnAnyThread())
 	{
@@ -401,7 +407,13 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 			return;
 		}
 	}
-	
+
+	// A job that stopped during the encode doesn't take the frame either.
+	if (!InParentJob->IsRunning())
+	{
+		return;
+	}
+
 	if (ContainerMuxer && StreamId != INDEX_NONE)
 	{
 		// Every access unit takes the lock, so the track config reaches the muxer before any access unit does.

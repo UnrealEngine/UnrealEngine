@@ -139,6 +139,13 @@ protected:
 	/** CLose the player and associated resources. */
 	void Close(const UTmvMediaTranscodeJob* InParentJob);
 
+	/**
+	 * Stops the stage once the captures queued before the stop have run and the frames it handed to the converter and
+	 * encoder are done, as they use the job.
+	 * @return true if the stage has stopped.
+	 */
+	bool TryFinishStopping(UTmvMediaTranscodeJob* InParentJob);
+
 	/** Queries playback range, frame rate, frame duration, from the player if available. */
 	void TryUpdateMediaInfo();
 
@@ -222,6 +229,12 @@ protected:
 
 	/** Render Resource for the frame producer. */
 	TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource;
+
+	/** The render resource of a stopping stage, until the frames it submitted are done. */
+	TSharedPtr<FTmvMediaPlayerFrameProducerResource> StoppingResource;
+
+	/** Passed once the render thread has run the commands queued before the stop, captures and their cancellation. */
+	FRenderCommandFence StoppingFence;
 
 	/** How long a frame is. */
 	FTimespan MediaFrameDuration;
