@@ -4,6 +4,7 @@
 
 #include "Stateless/CascadeConvDistToStateless.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Converters/Modules/CascadeShapeLocationShared.h"
 #include "Converters/Renderers/CascadeRendererHelpers.h"
 
@@ -1002,6 +1003,12 @@ void CascadeConvStateless::BuildStatelessEmitter(UNiagaraStatelessEmitter* State
 	if (Required != nullptr && Required->EmitterOrigin != FVector::ZeroVector)
 	{
 		Log(FString::Printf(TEXT("Required module Emitter Origin (%s) is not converted; particles spawn relative to the component origin."), *Required->EmitterOrigin.ToString()), ENiagaraMessageSeverity::Error);
+	}
+
+	if (CascadeEmitter != nullptr && CascadeConv::Utils::AddQualityLevelSpawnCountScale(StatelessEmitter->GetScalabilityOverrides(), CascadeEmitter->QualityLevelSpawnRateScale) > 0)
+	{
+		// Stateless bursts round scaled counts down with a minimum of one; Cascade rounds up and skips them at a zero scale.
+		Log(FString::Printf(TEXT("QualityLevelSpawnRateScale (%g) converted to spawn count scale overrides, assuming Niagara quality levels match EffectsQuality and reference level %d; scaled burst counts round down, and never below one."), CascadeEmitter->QualityLevelSpawnRateScale, CascadeConv::Utils::GetQualityLevelSpawnRateScaleReferenceLevel()), CascadeEmitter->QualityLevelSpawnRateScale <= 0.0f ? ENiagaraMessageSeverity::Warning : ENiagaraMessageSeverity::Info);
 	}
 
 	ConfigureEmitterState(StatelessEmitter, Required);

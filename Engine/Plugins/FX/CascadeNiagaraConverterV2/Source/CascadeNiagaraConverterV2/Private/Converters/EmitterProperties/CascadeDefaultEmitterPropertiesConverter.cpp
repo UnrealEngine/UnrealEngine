@@ -5,6 +5,7 @@
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Color/ParticleModuleColor.h"
@@ -43,10 +44,10 @@ public:
 			Emitter->SetPreAllocationCount(CascadeEmitter->InitialAllocationCount);
 		}
 
-		// Scalability fields without a clean per-emitter Niagara equivalent are skipped, but logged so the loss is visible.
-		if (CascadeEmitter->QualityLevelSpawnRateScale != 1.0f)
+		// Event-handler spawns ignore SpawnCountScale, matching Cascade's unscaled ForceSpawn.
+		if (const int32 NumOverrides = Emitter->SetQualityLevelSpawnRateScale(CascadeEmitter->QualityLevelSpawnRateScale); NumOverrides > 0)
 		{
-			Emitter->Log(FString::Printf(TEXT("QualityLevelSpawnRateScale (%g) was not carried over; Niagara spawn-count scale left at default."), CascadeEmitter->QualityLevelSpawnRateScale), ENiagaraMessageSeverity::Warning);
+			Emitter->Log(FString::Printf(TEXT("QualityLevelSpawnRateScale (%g) converted to %d per-quality-level spawn count scale overrides, assuming Niagara quality levels match EffectsQuality and reference level %d."), CascadeEmitter->QualityLevelSpawnRateScale, NumOverrides, Utils::GetQualityLevelSpawnRateScaleReferenceLevel()), ENiagaraMessageSeverity::Info, true);
 		}
 		if (CascadeEmitter->SignificanceLevel != EParticleSignificanceLevel::Critical || CascadeEmitter->bDisableWhenInsignficant)
 		{

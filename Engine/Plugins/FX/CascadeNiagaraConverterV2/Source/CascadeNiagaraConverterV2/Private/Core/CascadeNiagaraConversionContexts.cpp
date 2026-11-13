@@ -4,6 +4,7 @@
 #include "StructUtils/InstancedStruct.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 
 #include "NiagaraClipboard.h"
 #include "NiagaraEditorUtilities.h"
@@ -443,6 +444,16 @@ void UCascadeConvEmitterContext::AddModuleEventScript(FString ScriptNameString, 
 
 void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory)
 {
+	PrivateSetParameterDirectly(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(SetParameterExecutionCategory));
+}
+
+void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction)
+{
+	PrivateSetParameterDirectly(ParameterNameString, ParameterInput, FCascadeConvStackEntryID(EventHandlerAddAction));
+}
+
+void UCascadeConvEmitterContext::PrivateSetParameterDirectly(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID)
+{
 	if (ParameterInput == nullptr || ParameterInput->ClipboardFunctionInput == nullptr)
 	{
 		return;
@@ -455,7 +466,7 @@ void UCascadeConvEmitterContext::SetParameterDirectly(FString ParameterNameStrin
 	UNiagaraClipboardFunction* Assignment = UNiagaraClipboardFunction::CreateAssignmentFunction(this, "SetParameter", InVariables, InVariableDefaults);
 	ParameterInput->ClipboardFunctionInput->InputName = ParameterName;
 	Assignment->Inputs.Add(ParameterInput->ClipboardFunctionInput);
-	StackEntryAddActions.Emplace(Assignment, FCascadeConvStackEntryID(SetParameterExecutionCategory));
+	StackEntryAddActions.Emplace(Assignment, StackEntryID);
 }
 
 void UCascadeConvEmitterContext::AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties)
@@ -505,7 +516,9 @@ void UCascadeConvEmitterContext::InternalFinalizeEvents(UCascadeConvSystemContex
 				{
 					SourceEmitterData->bRequiresPersistentIDs = true;
 				}
-				SourceEmitterConversionContext->FindOrAddModuleScript("EventGenerator", FCascadeConvCreateScriptContextArgs(EventHandlerAddAction.AddEventGeneratorOptions.EventGeneratorScriptAssetData), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+				// One generator per script type, shared by every handler reading it; named by script so DeferredModuleOrder can place it.
+				const FAssetData& GeneratorAssetData = EventHandlerAddAction.AddEventGeneratorOptions.EventGeneratorScriptAssetData;
+				SourceEmitterConversionContext->FindOrAddModuleScript(GeneratorAssetData.AssetName.ToString(), FCascadeConvCreateScriptContextArgs(GeneratorAssetData), ECascadeConvScriptExecutionCategory::ParticleUpdate);
 				EventHandlerAddAction.SourceEmitterID = SourceEmitterConversionContext->GetEmitterHandleId();
 			}
 			else
@@ -753,6 +766,7 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		FName(TEXT("UpdateMeshOrientation")),
 		FName(TEXT("MeshCameraFacingOptionToNiagara")),
 		FName(TEXT("SourceMovement")),
+		FName(TEXT("GenerateDeathEvent")),
 	};
 
 	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
@@ -896,6 +910,12 @@ void UCascadeConvEmitterContext::SetPreAllocationCount(int32 Count)
 
 	VersionedEmitterData->AllocationMode = EParticleAllocationMode::ManualEstimate;
 	VersionedEmitterData->PreAllocationCount = Count;
+}
+
+int32 UCascadeConvEmitterContext::SetQualityLevelSpawnRateScale(float Scale)
+{
+	FVersionedNiagaraEmitterData* VersionedEmitterData = Emitter.GetEmitterData();
+	return VersionedEmitterData != nullptr ? CascadeConv::Utils::AddQualityLevelSpawnCountScale(VersionedEmitterData->ScalabilityOverrides, Scale) : 0;
 }
 
 void UCascadeConvEmitterContext::AddEventHandler(FCascadeConvEventHandlerAddAction EventHandlerAddAction)
@@ -1067,6 +1087,8 @@ void UCascadeConvSystemContext::Finalize()
 	// System-state completion reaction (Cascade bKillOnDeactivate); edits the System State module + warns on mixed mode.
 	ApplyKillOnDeactivate();
 
+	// Emitter data only resolves scalability overrides (e.g. quality level spawn scale) on load or property edit.
+	System->UpdateScalability();
 	System->RequestCompile(false);
 }
 

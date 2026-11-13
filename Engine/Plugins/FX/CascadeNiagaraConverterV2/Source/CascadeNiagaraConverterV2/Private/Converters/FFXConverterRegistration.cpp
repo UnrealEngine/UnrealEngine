@@ -78,4 +78,6 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeVectorFieldLocalConverter());
 	RegisterModule(MakeVectorFieldScaleConverter());
 	RegisterModule(MakeVectorFieldScaleOverLifeConverter());
+	RegisterModule(MakeEventGeneratorConverter());
+	RegisterModule(MakeEventReceiverSpawnConverter());
 }

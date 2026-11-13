@@ -73,6 +73,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_Drag = TEXT("/Niagara/Modules/Update/Forces/Drag.Drag");
 	const TCHAR* const Script_DynamicMaterialParameters = TEXT("/Niagara/Modules/Update/Material/DynamicMaterialParameters.DynamicMaterialParameters");
 	const TCHAR* const Script_EmitterState = TEXT("/Niagara/Modules/Emitter/EmitterState.EmitterState");
+	const TCHAR* const Script_GenerateDeathEvent = TEXT("/Niagara/Modules/Events/GenerateDeathEvent.GenerateDeathEvent");
 	const TCHAR* const Script_GenerateLocationEvent = TEXT("/Niagara/Modules/Events/GenerateLocationEvent.GenerateLocationEvent");
 	const TCHAR* const Script_InheritParentVelocity = TEXT("/Niagara/Modules/Update/Velocity/InheritVelocity.InheritVelocity");
 	const TCHAR* const Script_InitialMeshOrientation = TEXT("/Niagara/Modules/Spawn/Orientation/V3/InitialMeshOrientation.InitialMeshOrientation");
@@ -86,6 +87,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_Orbit = TEXT("/Niagara/Modules/CascadeConversion/CascadeConversion_Orbit.CascadeConversion_Orbit");
 	const TCHAR* const Script_ParticleState = TEXT("/Niagara/Modules/Update/Lifetime/ParticleState.ParticleState");
 	const TCHAR* const Script_PointAttractor = TEXT("/Niagara/Modules/Update/Forces/PointAttractionForce.PointAttractionForce");
+	const TCHAR* const Script_ReceiveDeathEvent = TEXT("/Niagara/Modules/Events/ReceiveDeathEvent.ReceiveDeathEvent");
 	const TCHAR* const Script_ReceiveLocationEvent = TEXT("/Niagara/Modules/Events/ReceiveLocationEvent.ReceiveLocationEvent");
 	const TCHAR* const Script_SampleVectorField = TEXT("/Niagara/VectorFields/SampleVectorField.SampleVectorField");
 	const TCHAR* const Script_ScaleColor = TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor");

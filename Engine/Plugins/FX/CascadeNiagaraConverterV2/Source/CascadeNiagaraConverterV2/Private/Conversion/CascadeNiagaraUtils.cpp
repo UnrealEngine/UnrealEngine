@@ -5,10 +5,51 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
+#include "HAL/IConsoleManager.h"
+#include "NiagaraEmitterScalabilitySettings.h"
+#include "NiagaraSettings.h"
 #include "Particles/ParticleModuleRequired.h"
 
 namespace CascadeConv::Utils
 {
+	int32 GetQualityLevelSpawnRateScaleReferenceLevel()
+	{
+		const IConsoleVariable* ReferenceLevelCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.QualityLevelSpawnRateScaleReferenceLevel"));
+		return ReferenceLevelCVar != nullptr ? ReferenceLevelCVar->GetInt() : 2;
+	}
+
+	int32 AddQualityLevelSpawnCountScale(FNiagaraEmitterScalabilityOverrides& Overrides, float QualityLevelSpawnRateScale)
+	{
+		// Cascade clamps the authored scale to [0, 1] on load.
+		const float Scale = FMath::Clamp(QualityLevelSpawnRateScale, 0.0f, 1.0f);
+		if (Scale == 1.0f)
+		{
+			return 0;
+		}
+
+		// Mirrors UParticleEmitter::GetQualityLevelSpawnRateMult: min(1, Scale^(ReferenceLevel - EffectsQuality)); a zero scale disables spawning entirely.
+		const int32 ReferenceLevel = GetQualityLevelSpawnRateScaleReferenceLevel();
+
+		int32 NumAdded = 0;
+		const int32 NumQualityLevels = GetDefault<UNiagaraSettings>()->QualityLevels.Num();
+		for (int32 QualityLevel = 0; QualityLevel < NumQualityLevels; ++QualityLevel)
+		{
+			const float SpawnCountScale = Scale > 0.0f ? FMath::Min(1.0f, FMath::Pow(Scale, float(ReferenceLevel - QualityLevel))) : 0.0f;
+			if (SpawnCountScale >= 1.0f)
+			{
+				continue;
+			}
+
+			FNiagaraEmitterScalabilityOverride& Override = Overrides.Overrides.AddDefaulted_GetRef();
+			Override.Platforms = FNiagaraPlatformSet(FNiagaraPlatformSet::CreateQualityLevelMask(QualityLevel));
+			Override.bOverrideSpawnCountScale = true;
+			Override.bScaleSpawnCount = true;
+			Override.SpawnCountScale = SpawnCountScale;
+			++NumAdded;
+		}
+		return NumAdded;
+	}
+
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input)
 	{
 		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));

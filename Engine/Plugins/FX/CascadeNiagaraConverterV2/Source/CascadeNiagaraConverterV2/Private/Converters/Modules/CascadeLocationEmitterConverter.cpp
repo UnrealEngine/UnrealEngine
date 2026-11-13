@@ -8,6 +8,10 @@
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "Particles/Location/ParticleModuleLocationEmitter.h"
+#include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 
 #include "NiagaraDataInterfaceParticleRead.h"
 
@@ -29,6 +33,35 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/EmitterInitialLocation.EmitterInitialLocation"))),
 			ECascadeConvScriptExecutionCategory::ParticleSpawn
 		);
+
+		// The Particle Attribute Reader can't read across sim targets, Cascade had no such restriction.
+		UParticleEmitter* SourceEmitter = nullptr;
+		if (const UParticleSystem* ParticleSystem = Module->GetTypedOuter<UParticleSystem>())
+		{
+			for (UParticleEmitter* CascadeEmitter : ParticleSystem->Emitters)
+			{
+				if (CascadeEmitter != nullptr && CascadeEmitter->EmitterName == Module->EmitterName)
+				{
+					SourceEmitter = CascadeEmitter;
+					break;
+				}
+			}
+		}
+
+		if (SourceEmitter == nullptr)
+		{
+			Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" was not found in the particle system."), *Module->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+		}
+		else
+		{
+			const UParticleLODLevel* SourceLod = SourceEmitter->GetLODLevel(0);
+			const bool bSourceGpu = SourceLod != nullptr && SourceLod->TypeDataModule != nullptr && SourceLod->TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+			const bool bReaderGpu = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+			if (bSourceGpu != bReaderGpu)
+			{
+				Emitter->Log(FString::Printf(TEXT("Location Emitter source \"%ls\" is %ls but this emitter is %ls; the Particle Attribute Reader can't read across sim targets. Put both emitters on the same sim target."), *Module->EmitterName.ToString(), bSourceGpu ? TEXT("GPU") : TEXT("CPU"), bReaderGpu ? TEXT("GPU") : TEXT("CPU")), ENiagaraMessageSeverity::Error);
+			}
+		}
 
 		UNiagaraDataInterfaceParticleRead* ParticleReader = NewObject<UNiagaraDataInterfaceParticleRead>();
 		ParticleReader->EmitterBinding.EmitterName = Module->EmitterName;

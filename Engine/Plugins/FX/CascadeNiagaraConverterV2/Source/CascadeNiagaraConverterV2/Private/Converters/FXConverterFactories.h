@@ -84,4 +84,6 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldLocalConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleOverLifeConverter();
+	TUniquePtr<IFXModuleConverter> MakeEventGeneratorConverter();
+	TUniquePtr<IFXModuleConverter> MakeEventReceiverSpawnConverter();
 }

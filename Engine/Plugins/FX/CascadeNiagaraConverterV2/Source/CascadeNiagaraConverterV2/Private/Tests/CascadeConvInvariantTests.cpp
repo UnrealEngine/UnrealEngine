@@ -3,10 +3,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraUtils.h"
 #include "Converters/FFXConverterRegistry.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
+#include "NiagaraEmitterScalabilitySettings.h"
 #include "NiagaraScript.h"
+#include "NiagaraSettings.h"
 #include "Particles/ParticleModule.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "UObject/Package.h"
@@ -19,9 +23,7 @@ namespace CascadeConvInvariantTestsPrivate
 	{
 		TEXT("ParticleModuleAccelerationDragScaleOverLife"),
 		TEXT("ParticleModuleBeamModifier"),
-		TEXT("ParticleModuleEventGenerator"),
 		TEXT("ParticleModuleEventReceiverKillParticles"),
-		TEXT("ParticleModuleEventReceiverSpawn"),
 		TEXT("ParticleModuleLocationEmitterDirect"),
 		TEXT("ParticleModuleLocationPrimitiveBase"),
 		TEXT("ParticleModuleLocationPrimitiveTriangle"),
@@ -156,9 +158,9 @@ bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
 	{
 		Script_AccelerationForce, Script_AddVelocity, Script_AddVelocityFromPoint, Script_ApplyVectorField, Script_BeamEmitterSetup,
 		Script_CameraOffset, Script_Collision, Script_Color, Script_Drag, Script_DynamicMaterialParameters, Script_EmitterState,
-		Script_GenerateLocationEvent, Script_InheritParentVelocity, Script_InitialMeshOrientation, Script_InitializeParticle,
+		Script_GenerateDeathEvent, Script_GenerateLocationEvent, Script_InheritParentVelocity, Script_InitialMeshOrientation, Script_InitializeParticle,
 		Script_KillParticles, Script_KillParticlesInVolume, Script_LightProperties, Script_LineAttractor, Script_LocationShape,
-		Script_MeshCameraFacingOption, Script_Orbit, Script_ParticleState, Script_PointAttractor, Script_ReceiveLocationEvent,
+		Script_MeshCameraFacingOption, Script_Orbit, Script_ParticleState, Script_PointAttractor, Script_ReceiveDeathEvent, Script_ReceiveLocationEvent,
 		Script_SampleVectorField, Script_ScaleColor, Script_ScaleMeshSize, Script_ScaleMeshSizeBySpeed, Script_ScaleRibbonWidth,
 		Script_ScaleSpriteSize, Script_ScaleSpriteSizeBySpeed, Script_ScaleVelocity, Script_SkeletalMeshLocation,
 		Script_SolveForcesAndVelocity, Script_SolveOrbit, Script_SourceMovement, Script_SpawnBeam, Script_SpawnBurst,
@@ -204,6 +206,58 @@ bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
 	}
 
 	TestNotNull(TEXT("Empty emitter template loads"), LoadObject<UObject>(nullptr, *ToObjectPath(Template_CompletelyEmpty)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvQualityLevelSpawnScaleTest, "CascadeConvV2.Invariants.QualityLevelSpawnScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvQualityLevelSpawnScaleTest::RunTest(const FString& Parameters)
+{
+	const IConsoleVariable* ReferenceLevelCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("fx.QualityLevelSpawnRateScaleReferenceLevel"));
+	const int32 ReferenceLevel = ReferenceLevelCVar != nullptr ? ReferenceLevelCVar->GetInt() : 2;
+	const int32 NumQualityLevels = GetDefault<UNiagaraSettings>()->QualityLevels.Num();
+
+	FNiagaraEmitterScalabilityOverrides Unscaled;
+	TestEqual(TEXT("Scale 1 adds no overrides"), CascadeConv::Utils::AddQualityLevelSpawnCountScale(Unscaled, 1.0f), 0);
+
+	// Cascade clamps the scale to [0, 1] on load, so scales above 1 are unscaled.
+	FNiagaraEmitterScalabilityOverrides AboveOne;
+	TestEqual(TEXT("Scale 2 adds no overrides"), CascadeConv::Utils::AddQualityLevelSpawnCountScale(AboveOne, 2.0f), 0);
+
+	FNiagaraEmitterScalabilityOverrides Zero;
+	TestEqual(TEXT("Scale 0 overrides every quality level"), CascadeConv::Utils::AddQualityLevelSpawnCountScale(Zero, 0.0f), NumQualityLevels);
+	for (const FNiagaraEmitterScalabilityOverride& Override : Zero.Overrides)
+	{
+		TestEqual(TEXT("Scale 0 disables spawning"), Override.SpawnCountScale, 0.0f);
+	}
+
+	for (const float Scale : { 0.2f, 0.5f })
+	{
+		FNiagaraEmitterScalabilityOverrides Overrides;
+		const int32 NumAdded = CascadeConv::Utils::AddQualityLevelSpawnCountScale(Overrides, Scale);
+		TestEqual(FString::Printf(TEXT("Scale %g returned count"), Scale), NumAdded, Overrides.Overrides.Num());
+
+		int32 OverrideIndex = 0;
+		for (int32 QualityLevel = 0; QualityLevel < NumQualityLevels; ++QualityLevel)
+		{
+			const float Expected = FMath::Min(1.0f, FMath::Pow(Scale, float(ReferenceLevel - QualityLevel)));
+			if (Expected >= 1.0f)
+			{
+				continue;
+			}
+			if (!TestTrue(FString::Printf(TEXT("Scale %g has an override for QL %d"), Scale, QualityLevel), Overrides.Overrides.IsValidIndex(OverrideIndex)))
+			{
+				break;
+			}
+
+			const FNiagaraEmitterScalabilityOverride& Override = Overrides.Overrides[OverrideIndex++];
+			TestEqual(FString::Printf(TEXT("Scale %g QL %d mask"), Scale, QualityLevel), Override.Platforms.QualityLevelMask, FNiagaraPlatformSet::CreateQualityLevelMask(QualityLevel));
+			TestTrue(FString::Printf(TEXT("Scale %g QL %d enabled"), Scale, QualityLevel), Override.bOverrideSpawnCountScale && Override.bScaleSpawnCount);
+			TestEqual(FString::Printf(TEXT("Scale %g QL %d value"), Scale, QualityLevel), Override.SpawnCountScale, Expected, UE_KINDA_SMALL_NUMBER);
+		}
+		TestEqual(FString::Printf(TEXT("Scale %g has no extra overrides"), Scale), OverrideIndex, Overrides.Overrides.Num());
+	}
 	return true;
 }
 

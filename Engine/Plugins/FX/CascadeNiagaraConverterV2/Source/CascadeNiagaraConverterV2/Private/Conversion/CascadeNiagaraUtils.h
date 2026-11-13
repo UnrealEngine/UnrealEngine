@@ -7,9 +7,16 @@
 
 class UCascadeConvScriptInput;
 class UParticleModuleRequired;
+struct FNiagaraEmitterScalabilityOverrides;
 
 namespace CascadeConv::Utils
 {
+	/** Adds per-quality-level spawn count overrides matching Cascade's QualityLevelSpawnRateScale; returns the number added. */
+	int32 AddQualityLevelSpawnCountScale(FNiagaraEmitterScalabilityOverrides& Overrides, float QualityLevelSpawnRateScale);
+
+	/** fx.QualityLevelSpawnRateScaleReferenceLevel at conversion time; the value is baked into the overrides. */
+	int32 GetQualityLevelSpawnRateScaleReferenceLevel();
+
 	UCascadeConvScriptInput* TransformLocalToSimulation(UCascadeConvScriptInput* Input);
 
 	/** True when the Required module's EmitterRotation is not identity. */

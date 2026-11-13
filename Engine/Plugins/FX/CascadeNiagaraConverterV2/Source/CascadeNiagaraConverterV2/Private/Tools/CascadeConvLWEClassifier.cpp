@@ -2,6 +2,7 @@
 
 #include "Tools/CascadeConvLWEClassifier.h"
 
+#include "Conversion/CascadeNiagaraDistributions.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
@@ -129,10 +130,16 @@ namespace CascadeConvLWE
 		// SpawnModule is always LWE-eligible (maps to stateless spawn info), so it's not scanned here.
 		TArray<UParticleModule*> Modules = Lod->Modules;
 		bool bHasLifetime = false;
+		bool bImmortalLifetime = true;
 		for (UParticleModule* Module : Modules)
 		{
 			if (Module == nullptr || !Module->bEnabled) { continue; }
-			bHasLifetime |= Module->IsA<UParticleModuleLifetime>();
+			if (const UParticleModuleLifetime* LifetimeModule = Cast<UParticleModuleLifetime>(Module))
+			{
+				// Cascade sums lifetime modules, so only all-zero lifetimes are immortal.
+				bHasLifetime = true;
+				bImmortalLifetime &= CascadeConv::DistributionAlwaysEqualsFloat(LifetimeModule->Lifetime.Distribution, 0.0f);
+			}
 			FModuleResult MR;
 			MR.ModuleName = Module->GetClass()->GetName();
 			MR.Verdict = ClassifyModule(MR.ModuleName, MR.Reason);
@@ -145,6 +152,11 @@ namespace CascadeConvLWE
 		{
 			Result.Verdict = Worse(Result.Verdict, EVerdict::Blocked);
 			Result.Modules.Add({ TEXT("[Lifetime] none"), EVerdict::Blocked, TEXT("particles are immortal without a Lifetime module; stateless needs a finite lifetime") });
+		}
+		else if (bImmortalLifetime)
+		{
+			Result.Verdict = Worse(Result.Verdict, EVerdict::Blocked);
+			Result.Modules.Add({ TEXT("[Lifetime] 0"), EVerdict::Blocked, TEXT("a Cascade lifetime of 0 is immortal; stateless needs a finite lifetime") });
 		}
 		return Result;
 	}

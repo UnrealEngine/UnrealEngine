@@ -80,6 +80,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_Drag;
 	extern const TCHAR* const Script_DynamicMaterialParameters;
 	extern const TCHAR* const Script_EmitterState;
+	extern const TCHAR* const Script_GenerateDeathEvent;
 	extern const TCHAR* const Script_GenerateLocationEvent;
 	extern const TCHAR* const Script_InheritParentVelocity;
 	extern const TCHAR* const Script_InitialMeshOrientation;
@@ -93,6 +94,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_Orbit;
 	extern const TCHAR* const Script_ParticleState;
 	extern const TCHAR* const Script_PointAttractor;
+	extern const TCHAR* const Script_ReceiveDeathEvent;
 	extern const TCHAR* const Script_ReceiveLocationEvent;
 	extern const TCHAR* const Script_SampleVectorField;
 	extern const TCHAR* const Script_ScaleColor;

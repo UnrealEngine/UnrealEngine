@@ -154,6 +154,7 @@ public:
 
 	/** Add a set-parameter module to the emitter. */
 	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, ECascadeConvScriptExecutionCategory SetParameterExecutionCategory);
+	void SetParameterDirectly(FString ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvEventHandlerAddAction& EventHandlerAddAction);
 
 	/** Add a renderer to this emitter through renderer properties. */
 	void AddRenderer(FString RendererNameString, UNiagaraRendererProperties* NewRendererProperties);
@@ -195,6 +196,7 @@ public:
 
 	void SetDetailBitMask(int32 BitMask);
 	void SetPreAllocationCount(int32 Count);
+	int32 SetQualityLevelSpawnRateScale(float Scale);
 	void AddEventHandler(FCascadeConvEventHandlerAddAction EventScriptProperties);
 	void SetRendererBinding(UNiagaraRendererProperties* InRendererProperties, FName BindingName, FName VariableToBindName, ENiagaraRendererSourceDataMode SourceDataMode);
 
@@ -225,6 +227,7 @@ private:
 	TArray<TObjectPtr<UCascadeConvPastedModuleHandle>> BatchPastedModuleHandles;
 
 	UCascadeConvScriptContext* PrivateFindOrAddModuleScript(const FString& ScriptNameString, const FCascadeConvCreateScriptContextArgs& CreateScriptContextArgs, const FCascadeConvStackEntryID& StackEntryID);
+	void PrivateSetParameterDirectly(const FString& ParameterNameString, UCascadeConvScriptInput* ParameterInput, const FCascadeConvStackEntryID& StackEntryID);
 };
 
 /** A user (User.*) parameter the conversion needs to create on the system, gathered while modules convert. */

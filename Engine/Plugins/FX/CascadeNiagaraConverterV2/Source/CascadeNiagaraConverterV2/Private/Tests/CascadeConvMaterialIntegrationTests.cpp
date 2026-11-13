@@ -23,6 +23,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 #include "StaticMeshResources.h"
+#include "Distributions/DistributionFloatConstant.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
@@ -36,6 +37,16 @@
 
 namespace
 {
+	// The module's default lifetime is 0, which Cascade treats as immortal and the Lightweight classifier blocks.
+	UParticleModuleLifetime* MakeFiniteLifetime(UParticleSystem* Source)
+	{
+		UParticleModuleLifetime* Lifetime = NewObject<UParticleModuleLifetime>(Source);
+		UDistributionFloatConstant* Value = NewObject<UDistributionFloatConstant>(Lifetime);
+		Value->Constant = 1.0f;
+		Lifetime->Lifetime.Distribution = Value;
+		return Lifetime;
+	}
+
 	UMaterialInterface* FindSpriteMaterial(const UNiagaraSystem* System, bool bStateless)
 	{
 		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
@@ -84,7 +95,7 @@ bool FCascadeConvMaterialBothEmitterPathsTest::RunTest(const FString& Parameters
 	LOD->RequiredModule->Material = Material;
 	LOD->RequiredModule->bUseLocalSpace = true;
 	// Lightweight eligibility needs a finite lifetime
-	LOD->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
+	LOD->Modules.Add(MakeFiniteLifetime(Source));
 	Source->Emitters.Add(Emitter);
 
 	FCascadeConvOptions StatefulOptions;
@@ -271,7 +282,7 @@ bool FCascadeConvMaterialDisabledEmitterTest::RunTest(const FString& Parameters)
 	LOD->RequiredModule->Material = Material;
 	LOD->RequiredModule->bUseLocalSpace = true;
 	// Lightweight eligibility needs a finite lifetime
-	LOD->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
+	LOD->Modules.Add(MakeFiniteLifetime(Source));
 	Source->Emitters.Add(Emitter);
 
 	TArray<UObject*> CreatedAssets;
@@ -422,7 +433,7 @@ bool FCascadeConvMaterialLightweightFailureWithoutReportTest::RunTest(const FStr
 	Emitter->GetLODLevel(0)->RequiredModule->Material = Material;
 	Emitter->GetLODLevel(0)->RequiredModule->bUseLocalSpace = true;
 	// Lightweight eligibility needs a finite lifetime
-	Emitter->GetLODLevel(0)->Modules.Add(NewObject<UParticleModuleLifetime>(Source));
+	Emitter->GetLODLevel(0)->Modules.Add(MakeFiniteLifetime(Source));
 	Source->Emitters.Add(Emitter);
 
 	FCascadeConvOptions Options;

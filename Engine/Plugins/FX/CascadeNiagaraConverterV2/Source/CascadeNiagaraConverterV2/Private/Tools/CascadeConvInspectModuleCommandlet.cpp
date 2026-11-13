@@ -82,6 +82,16 @@ namespace
 			}
 		}
 
+		// Variables the graph writes outside the Module namespace (attributes, Output.*, Transient.*).
+		UE_LOGF(LogFXConverterV2, Display, "  -- Writes --");
+		for (auto It = VarToPinsMap.CreateConstIterator(); It; ++It)
+		{
+			if (It->Value.InputPins.Num() > 0 && !It->Key.GetName().ToString().StartsWith(TEXT("Module.")))
+			{
+				UE_LOGF(LogFXConverterV2, Display, "    \"%ls\" : %ls", *It->Key.GetName().ToString(), *DescribeType(It->Key.GetType()));
+			}
+		}
+
 		// Static switches.
 		const TArray<FNiagaraVariable> StaticSwitchVars = Graph->FindStaticSwitchInputs();
 		if (StaticSwitchVars.Num() > 0)
