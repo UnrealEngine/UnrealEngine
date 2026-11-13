@@ -169,7 +169,7 @@ void UE::PlayCheck::ConvertBgraRowsToI420(TFunctionRef<const FColor*(int32 Row, 
 			for (int32 Half = 0; Half < 2; ++Half)
 			{
 				const FColor* const Row = Rows[Half];
-				uint8* const Luma = OutLuma + static_cast<int64>(BlockRow * 2 + Half) * EncodedWidth;
+				uint8* const Luma = OutLuma + (static_cast<int64>(BlockRow) * 2 + Half) * EncodedWidth;
 				for (int32 Column = 0; Column < ContentWidth; ++Column)
 				{
 					Luma[Column] = static_cast<uint8>(16 + ((YR * Row[Column].R + YG * Row[Column].G + YB * Row[Column].B + 512) >> 10));
