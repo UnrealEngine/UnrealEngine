@@ -229,6 +229,11 @@ namespace verse
 		// Unregister from per-frame physics quantization
 		UpdatePhysicsReplicationQuantizationRegistration(this, /*bShouldBeRegistered*/false);
 
+		// Forget the dynamic setup so the next BeginSimulation redoes it: the gather registration,
+		// the tickable state and the transform replication switch are all torn down above.
+		bSavedDynamic = false;
+		bPendingDisableTransformReplication = false;
+
 		Super::OnEndSimulationInternal();
 	}
 
