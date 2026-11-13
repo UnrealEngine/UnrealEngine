@@ -1029,11 +1029,15 @@ namespace UE::WebGPU
 			}
 			for (int32 Other = 0; Other < Group.Entries.Num(); ++Other)
 			{
+				// The index tests come before Other indexes the arrays (PVS V781): a binding never conflicts with itself, and of two
+				// read-write bindings only the later one reports their pair
+				const bool bSelf = Other == Index;
+				const bool bHeldEarlier = Other < Index;
 				const WGPUBindGroupEntry& Held = Group.Entries[Other];
 				const WGPUBufferBindingType HeldType = Layouts[Other].buffer.type;
-				const bool bConflict = Other != Index && Held.buffer == Entry.buffer
+				const bool bConflict = !bSelf && Held.buffer == Entry.buffer
 					&& (HeldType == WGPUBufferBindingType_ReadOnlyStorage || HeldType == WGPUBufferBindingType_Uniform
-						|| (HeldType == WGPUBufferBindingType_Storage && Other < Index && Held.offset < End(Entry) && Entry.offset < End(Held)));
+						|| (HeldType == WGPUBufferBindingType_Storage && bHeldEarlier && Held.offset < End(Entry) && Entry.offset < End(Held)));
 				if (!bConflict)
 				{
 					continue;
