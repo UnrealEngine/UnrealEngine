@@ -19,6 +19,10 @@
 #include "UbaWorkManager.h"
 #include <span>
 
+#if PLATFORM_LINUX
+#include <limits.h>
+#endif
+
 #if !PLATFORM_WINDOWS
 extern char **environ;
 #endif
@@ -1311,10 +1315,29 @@ namespace uba
 		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
+	#if PLATFORM_LINUX
+	// Release the larger scratch buffer before recursively visiting imports.
+	static UBA_NOINLINE bool ResolveImportDirectory(Logger& logger, StringBufferBase& out, const tchar* path)
+	{
+		StringBuffer<PATH_MAX> real;
+		if (!realpath(path, real.data))
+			return true;
+		u32 length = u32(TStrrchr(real.data, PathSeparator) - real.data) + 1;
+		if (length >= out.capacity)
+			return logger.Error(TC("Canonical directory is too long to resolve imports for %s"), path);
+		out.Append(real.data, length);
+		return true;
+	}
+	#endif
+
 	bool Session::CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint)
 	{
 		// The loader matches dll names case insensitively, and the client writes every module by file name alone
 		StringBuffer<> importKey;
+		#if !PLATFORM_WINDOWS
+		if (TStrlen(library) >= importKey.capacity)
+			return m_logger.Error(TC("Import name is too long for %s"), hint);
+		#endif
 		importKey.Append(library);
 		#if PLATFORM_WINDOWS
 		if (!isLinuxBinary)
@@ -1322,9 +1345,17 @@ namespace uba
 		#endif
 		if (!handledImports.insert(importKey.data).second)
 			return true;
-		TSprintf_s(applicationDirEnd, 512 - (applicationDirEnd - applicationDir), TC("%s"), library);
 		const tchar* applicationName = applicationDir;
-		u32 attr = GetFileAttributesW(applicationName); // TODO: Use attributes table
+		u32 attr = INVALID_FILE_ATTRIBUTES;
+		#if !PLATFORM_WINDOWS
+		if (importKey.count >= 512 - (applicationDirEnd - applicationDir))
+			*applicationDirEnd = 0;
+		else
+		#endif
+		{
+			TSprintf_s(applicationDirEnd, 512 - (applicationDirEnd - applicationDir), TC("%s"), library);
+			attr = GetFileAttributesW(applicationName); // TODO: Use attributes table
+		}
 		tchar temp[512];
 		tchar temp2[512];
 		StringBuffer<512> temp3;
@@ -1341,6 +1372,14 @@ namespace uba
 				{
 					++loaderPathCount;
 					StringBuffer<> absolutePath;
+					u32 loaderLength = TStrlen(loaderPath);
+					bool hasSlash = loaderLength ? loaderPath[loaderLength - 1] == '/' : applicationPath.count && applicationPath.data[applicationPath.count - 1] == '/';
+					u64 length = u64(loaderLength) + (loaderPath[0] == '/' ? 0 : applicationPath.count) + !hasSlash + TStrlen(library);
+					if (length >= absolutePath.capacity)
+					{
+						result = m_logger.Error(TC("Import path is too long for %s requested by %s"), library, hint);
+						return false;
+					}
 					if (loaderPath[0] == '/')
 						absolutePath.Append(loaderPath);
 					else
@@ -1358,18 +1397,20 @@ namespace uba
 			{
 				StringView applicationPath(applicationDir, u32(applicationDirEnd - applicationDir));
 				for (auto it = loaderPaths; *it; ++it)
-					if (handleLoaderPath(applicationPath, *it))
+					if (handleLoaderPath(applicationPath, *it) || !result)
 						break;
 			}
 
 			// TODO: Linux has hard coded paths. should probably parse /etc/ld.so.conf.d/*.conf and get the paths from there instead
 			#if PLATFORM_LINUX
 			const char* hardcodedPaths[] = { "/lib", "/usr/lib", "/lib64", "/usr/lib64", IsHostArm ? "/lib/aarch64-linux-gnu" : "/lib/x86_64-linux-gnu", IsHostArm ? "/usr/lib/aarch64-linux-gnu/" : "/usr/lib/x86_64-linux-gnu/" };
-			if (attr == INVALID_FILE_ATTRIBUTES)
+			if (attr == INVALID_FILE_ATTRIBUTES && result)
 				for (auto hardcodedPath : hardcodedPaths)
-					if (handleLoaderPath({}, hardcodedPath))
+					if (handleLoaderPath({}, hardcodedPath) || !result)
 						break;
 			#endif
+			if (!result)
+				return false;
 
 			if (attr == INVALID_FILE_ATTRIBUTES)
 			{
@@ -1461,20 +1502,12 @@ namespace uba
 		bool parseRes;
 		// $ORIGIN for RUNPATH: realpath the binary so symlinks resolve to lib parent (ld.so semantics).
 		StringView originalDir(applicationDir, u32(applicationDirEnd - applicationDir));
-		StringBuffer<512> realDir;
 		#if PLATFORM_LINUX
-		{
-			char realBin[512];
-			if (realpath(temp3.data, realBin))
-			{
-				if (const tchar* lastSlash = TStrrchr(realBin, PathSeparator))
-				{
-					u32 dirLen = u32((lastSlash - realBin) + 1);
-					realDir.Append(realBin, dirLen);
-					originalDir = StringView(realDir.data, realDir.count);
-				}
-			}
-		}
+		StringBuffer<512> realDir;
+		if (!ResolveImportDirectory(m_logger, realDir, temp3.data))
+			return false;
+		if (realDir.count)
+			originalDir = realDir;
 		#endif
 		#if !PLATFORM_LINUX
 		if (isLinuxBinary)

@@ -2,20 +2,26 @@
 
 #include "UbaTest.h"
 #include "UbaBinaryParser.h"
+#include "UbaSession.h"
+#include "UbaStorageServer.h"
+
+#if PLATFORM_LINUX
+#include <limits.h>
+#endif
 
 UBA_DEFINE_TEST_GROUP(LinuxDependencies, 50)
 
 namespace uba
 {
 #if PLATFORM_LINUX
-	UBA_TEST(LinuxDependencies, IncludeSystemImports)
+	static bool CreateElfImports(StringBufferBase& path, LoggerWithWriter& logger, StringView root, StringView name, std::initializer_list<const char*> imports, const char* searchPath = nullptr)
 	{
 		struct Fixture
 		{
 			Elf64FileHeader header = {};
 			Elf64ProgramHeader segments[2] = {};
-			Elf64Dyn dynamic[6] = {};
-			char strings[40] = "\0libc.so.6\0libstdc++.so.6\0libuba.so";
+			Elf64Dyn dynamic[16] = {};
+			char strings[512] = {};
 		} fixture;
 		memcpy(fixture.header.e_ident, ELFMAG, SELFMAG);
 		fixture.header.e_ident[EI_CLASS] = ELFCLASS64;
@@ -39,12 +45,27 @@ namespace uba
 		fixture.segments[1].p_memsz = sizeof(fixture.dynamic);
 		fixture.dynamic[0] = {DT_STRTAB, {0x400000 + offsetof(Fixture, strings)}};
 		fixture.dynamic[1] = {DT_STRSZ, {sizeof(fixture.strings)}};
-		fixture.dynamic[2] = {DT_NEEDED, {1}};
-		fixture.dynamic[3] = {DT_NEEDED, {1 + sizeof("libc.so.6")}};
-		fixture.dynamic[4] = {DT_NEEDED, {1 + sizeof("libc.so.6") + sizeof("libstdc++.so.6")}};
+		u32 dynamicCount = 2, stringSize = 1;
+		auto add = [&](u64 tag, const char* value)
+		{
+			u32 size = u32(strlen(value)) + 1;
+			CHECK_TRUE(dynamicCount + 1 < sizeof_array(fixture.dynamic) && size <= sizeof(fixture.strings) - stringSize);
+			fixture.dynamic[dynamicCount++] = {s64(tag), {stringSize}};
+			memcpy(fixture.strings + stringSize, value, size);
+			stringSize += size;
+			return true;
+		};
+		for (const char* import : imports)
+			CHECK_TRUE(add(DT_NEEDED, import));
+		if (searchPath)
+			CHECK_TRUE(add(DT_RPATH, searchPath));
+		return CreateTestFile(path, logger, root, name, StringView((const char*)&fixture, sizeof(fixture)));
+	}
 
+	UBA_TEST(LinuxDependencies, IncludeSystemImports)
+	{
 		StringBuffer<> path;
-		CHECK_TRUE(CreateTestFile(path, logger, testRootDir, TCV("runtime-imports.elf"), StringView((const char*)&fixture, sizeof(fixture))));
+		CHECK_TRUE(CreateElfImports(path, logger, testRootDir, TCV("runtime-imports.elf"), {"libc.so.6", "libstdc++.so.6", "libuba.so"}));
 		auto cleanup = MakeGuard([&]() { DeleteFileW(path.data); });
 		BinaryInfo info;
 		StringBuffer<> error;
@@ -63,6 +84,83 @@ namespace uba
 			CHECK_TRUE(count == (includeSystem ? 3u : 1u));
 			CHECK_TRUE(found == (includeSystem ? 7u : 1u) && known == (includeSystem ? 6u : 0u));
 		}
+		return true;
+	}
+
+	UBA_TEST(LinuxDependencies, CanonicalPathBounds)
+	{
+		char temporary[] = "/tmp/uba-import-XXXXXX";
+		CHECK_TRUE(mkdtemp(temporary));
+		auto cleanup = MakeGuard([&]() { DeleteAllFiles(logger, temporary); });
+		StringBuffer<PATH_MAX> root;
+		CHECK_TRUE(realpath(temporary, root.data));
+		root.count = TStrlen(root.data);
+		bool success = true;
+		NetworkServer server(success, {logger.m_writer});
+		CHECK_TRUE(success);
+		StorageCreateInfo storageInfo(testRootDir.data, logger.m_writer, server);
+		StorageImpl storage(storageInfo);
+		SessionCreateInfo sessionInfo(storage, logger.m_writer);
+		sessionInfo.rootDir = root.data;
+		struct ImportSession : Session
+		{
+			ImportSession(const SessionCreateInfo& info, WorkManager& work) : Session(info, TC(""), false, work) {}
+			using Session::BinaryAndDeps;
+			using Session::Create;
+			using Session::GetBinaryModules;
+		} session(sessionInfo, server);
+		CHECK_TRUE(session.Create(sessionInfo));
+
+		StringBuffer<PATH_MAX> directory(root);
+		while (directory.count < 450)
+			directory.Append(TCV("/abcdefghijklmnopqrstuvwxyz0123456789"));
+		CHECK_TRUE(storage.CreateDirectory(directory.data));
+		StringBuffer<256> name;
+		for (u32 i = 0; i != 96; ++i)
+			name.Append('x');
+		StringBuffer<PATH_MAX> target;
+		CHECK_TRUE(CreateElfImports(target, logger, directory, name, {}));
+		CHECK_TRUE(target.count > 512 && directory.count + 1 < 512);
+		StringBuffer<> link(root);
+		link.Append(TCV("/long-file"));
+		CHECK_TRUE(symlink(target.data, link.data) == 0);
+		ImportSession::BinaryAndDeps deps;
+		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(deps.modules.size() == 1 && deps.modules[0].path == link.data);
+
+		StringBuffer<128> importName;
+		for (u32 i = directory.count + 1; i < 511; ++i)
+			importName.Append('l');
+		StringBuffer<PATH_MAX> imported;
+		CHECK_TRUE(CreateElfImports(imported, logger, directory, importName, {}));
+		CHECK_TRUE(imported.count == 511);
+		CHECK_TRUE(CreateElfImports(target, logger, directory, name, {importName.data}, "$ORIGIN/"));
+		deps.modules.clear();
+		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(deps.modules.size() == 2 && deps.modules[1].path == imported.data);
+
+		StringBuffer<PATH_MAX> leaf;
+		CHECK_TRUE(CreateElfImports(leaf, logger, root, name, {}));
+		CHECK_TRUE(CreateElfImports(imported, logger, directory, importName, {name.data}, root.data));
+		StringBuffer<128> truncated;
+		truncated.Append(name.data, importName.count);
+		StringBuffer<PATH_MAX> decoy;
+		CHECK_TRUE(CreateElfImports(decoy, logger, directory, truncated, {}));
+		deps.modules.clear();
+		CHECK_TRUE(session.GetBinaryModules(deps, link.data, true));
+		CHECK_TRUE(deps.modules.size() == 3 && deps.modules[2].path == leaf.data);
+		CHECK_TRUE(CreateElfImports(target, logger, directory, name, {importName.data}, "$ORIGIN/overflow"));
+		deps.modules.clear();
+		CHECK_TRUE(!session.GetBinaryModules(deps, link.data, true));
+
+		while (directory.count < 600)
+			directory.Append(TCV("/abcdefghijklmnopqrstuvwxyz0123456789"));
+		CHECK_TRUE(storage.CreateDirectory(directory.data));
+		CHECK_TRUE(CreateElfImports(target, logger, directory, TCV("long-directory.elf"), {}));
+		link.Clear().Append(root).Append(TCV("/long-directory"));
+		CHECK_TRUE(symlink(target.data, link.data) == 0);
+		deps.modules.clear();
+		CHECK_TRUE(!session.GetBinaryModules(deps, link.data, true));
 		return true;
 	}
 #endif
