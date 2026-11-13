@@ -1881,13 +1881,15 @@ void FOnDemandContentInstaller::ExecuteRequest(FRequest& Request)
 	Visit(Visitor, Request.Variant);
 }
 
-void FOnDemandContentInstaller::PinCachedChunks(
+FResult FOnDemandContentInstaller::PinCachedChunks(
 	FOnDemandContentInstaller::FRequest::FInstall& InstallRequest,
 	TFunctionRef<void(int32, int32, bool)> OnChunkFound) const
 {
 	const TSharedPtr<FOnDemandInternalContentHandle>& ContentHandle = InstallRequest.Args.ContentHandle.Handle;
 
 	const FSharedInstallCache& InstallCacheForWrite = IoStore.GetInstallCacheForWrite();
+
+	InstallCacheForWrite->BeginPinCachedChunks(*InstallRequest.CacheHandle);
 
 	for (int32 ContainerIndex = 0; FOnDemandChunkInfoList& ResolvedChunks : InstallRequest.ResolvedChunks)
 	{
@@ -1901,6 +1903,8 @@ void FOnDemandContentInstaller::PinCachedChunks(
 
 		ContainerIndex++;
 	}
+
+	return InstallCacheForWrite->PinPendingChunks(*InstallRequest.CacheHandle);
 }
 
 void FOnDemandContentInstaller::CompleteInstallRequestWithoutCache(FRequest& Request)
@@ -2190,8 +2194,8 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 
 	// Pin any already cached chunks while waiting for execution. A dry run pins too, so that a purge queued ahead of it
 	// treats its cached content the way it would for the install it predicts.
-	PinCachedChunks(
-		InstallRequest, 
+	FResult PinResult = PinCachedChunks(
+		InstallRequest,
 		[&InstallRequest, &TotalContentSize, &TotalInstallSize, &CountedChunks, bCountIdenticalChunksOnce](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 		{
 			// Chunks with identical content are only downloaded once, so optionally only count the first entry for each chunk hash
@@ -2213,7 +2217,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 			{
 				return;
 			}
-		
+
 			TotalInstallSize += DiskSize;
 		}
 	);
@@ -2221,6 +2225,12 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	InstallRequest.Progress.TotalContentSize	= TotalContentSize;
 	InstallRequest.Progress.TotalInstallSize	= TotalInstallSize;
 	InstallRequest.Progress.CurrentInstallSize	= 0;
+
+	if (PinResult.HasError())
+	{
+		Request.Result = MoveTemp(PinResult);
+		return CompleteInstallRequest(Request);
+	}
 
 	if (UE::IoStore::CVars::bLogInstallRequests)
 	{
@@ -2294,7 +2304,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 		CountedChunks.Reserve(InstallRequest.ResolvedChunks.ChunkCount());
 	}
 
-	PinCachedChunks(
+	FResult PinResult = PinCachedChunks(
 		InstallRequest, [&Request, &TotalContentSize, &TotalInstallSize, &CountedChunks, bCountIdenticalChunksOnce](const int32 ContainerIndex, const int32 EntryIndex, const bool bCached)
 		{
 			FRequest::FInstall& InstallRequest = Request.AsInstall();
@@ -2330,6 +2340,12 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	InstallRequest.Progress.TotalContentSize = TotalContentSize;
 	InstallRequest.Progress.TotalInstallSize = TotalInstallSize;
 	InstallRequest.Progress.CurrentInstallSize = 0;
+
+	if (PinResult.HasError())
+	{
+		Request.Result = MoveTemp(PinResult);
+		return CompleteInstallRequest(Request);
+	}
 
 	if (UE::IoStore::CVars::bLogInstallRequests)
 	{
@@ -2914,7 +2930,14 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 		}
 		else if (CVars::bPinDownloadedChunksImmediately)
 		{
-			Container.AddRef(HttpRequest.EntryIndex);
+			if (CasType == EOnDemandInstallCasType::MMap)
+			{
+				IoStore.GetInstallCacheForWrite()->PinWhenFlushed(*InstallRequest.CacheHandle, Container, HttpRequest.EntryIndex);
+			}
+			else
+			{
+				Container.AddRef(HttpRequest.EntryIndex);
+			}
 		}
 	}
 
@@ -3098,6 +3121,12 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	if (Request.IsOk() && InstallRequest.CacheHandle.IsValid() && InstallRequest.IsDryRun() == false)
 	{
 		Request.Result = IoStore.GetInstallCacheForWrite()->ConditionallyFlushInstall(*InstallRequest.CacheHandle);
+	}
+
+	// The resolved chunk lists are released or moved below. A successful flush has already added any deferred references.
+	if (InstallRequest.CacheHandle.IsValid())
+	{
+		IoStore.GetInstallCacheForWrite()->ReleaseDeferredPins(*InstallRequest.CacheHandle);
 	}
 
 	const uint64 ResolvedChunkCount = InstallRequest.ResolvedChunks.ChunkCount();

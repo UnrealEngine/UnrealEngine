@@ -3316,10 +3316,14 @@ public:
 
 	// IOnDemandInstallCache
 	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() override;
+	virtual void								BeginPinCachedChunks(FInstallCacheHandle& Handle) override;
 	virtual void								PinCachedChunks(
 													FInstallCacheHandle& Handle,
 													FOnDemandChunkInfoList& Chunks,
 													TFunctionRef<void(int32, bool)> OnChunkFound) override;
+	virtual FResult								PinPendingChunks(FInstallCacheHandle& Handle) override;
+	virtual void								PinWhenFlushed(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex) override;
+	virtual void								ReleaseDeferredPins(FInstallCacheHandle& Handle) override;
 	virtual FResult								PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkHash) override;
 	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EOnDemandInstallCasType CasType) override;
 	virtual FInstallCachePurgeHandle			BeginPurge(EOnDemandInstallCasType CasType) override;
@@ -3401,6 +3405,8 @@ private:
 	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int32& OutFlushedChunkCount);
 	FResult										WriteDedicatedCasBlock(FCacheState& CacheState, const FPendingChunks& Chunks, int32 ChunkIdx, FDedicatedBlockWrite& OutWritten);
 	FResult										FlushCas(FCacheState& CacheState);
+	void										AddDeferredPin(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex);
+	void										ApplyDeferredPins(const FCacheState& CacheState);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
@@ -3425,6 +3431,18 @@ private:
 
 	TArray<FCacheState>			CacheStates;
 	FEventRef					ShutdownEvent{EEventMode::ManualReset};
+
+	struct FDeferredPin
+	{
+		FInstallCacheHandle*	Handle = nullptr;
+		// Points into the install request's resolved chunk entries array. Safe only because that array is filled
+		// before pinning and never grows while pins exist; ReleaseDeferredPins must run before it is moved or emptied.
+		FOnDemandChunkInfoList*	Chunks = nullptr;
+		int32					EntryIndex = INDEX_NONE;
+	};
+	// References to MMap chunks that were only in the pending buffer, added once a flush writes them to disk
+	TArray<FDeferredPin>		DeferredPins;
+	FMutex						DeferredPinsMutex;
 
 #if UE_IAD_DEBUG_CONSOLE_CMDS
 	TArray<IConsoleCommand*> ConsoleCommands;
@@ -4513,10 +4531,7 @@ TUniquePtr<FInstallCacheHandle> FOnDemandInstallCache::BeginInstall()
 	return MakeUnique<FInstallCacheHandleImpl>();
 }
 
-void FOnDemandInstallCache::PinCachedChunks(
-	FInstallCacheHandle& InHandle,
-	FOnDemandChunkInfoList& Chunks,
-	TFunctionRef<void(int32, bool)> OnChunkFound)
+void FOnDemandInstallCache::BeginPinCachedChunks(FInstallCacheHandle& InHandle)
 {
 	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
 
@@ -4524,6 +4539,14 @@ void FOnDemandInstallCache::PinCachedChunks(
 	{
 		Handle->EagerDefragCandidateChunks[CasType].Reset();
 	}
+}
+
+void FOnDemandInstallCache::PinCachedChunks(
+	FInstallCacheHandle& InHandle,
+	FOnDemandChunkInfoList& Chunks,
+	TFunctionRef<void(int32, bool)> OnChunkFound)
+{
+	FInstallCacheHandleImpl* Handle = static_cast<FInstallCacheHandleImpl*>(&InHandle);
 
 	TConstArrayView<FSharedInstallCache> AllCachesForRead = IoStore.GetInstallCachesForRead();
 
@@ -4541,6 +4564,7 @@ void FOnDemandInstallCache::PinCachedChunks(
 			const bool bAllowWrite = (ReadCache == this);
 
 			const FCacheState* FoundCacheState = nullptr;
+			bool bFoundOnlyPending = false;
 			for (const FCacheState& CacheState : ReadCache->CacheStates)
 			{
 				// Do not check for EOnDemandInstallCasFlags::AllowReadFromPendingChunks here because if the chunk
@@ -4550,6 +4574,8 @@ void FOnDemandInstallCache::PinCachedChunks(
 				if (CacheState.PendingChunks.ContainsChunk(Hash))
 				{
 					FoundCacheState = &CacheState;
+					// An eager defrag copy is pending while the chunk is still readable at its old location
+					bFoundOnlyPending = !CacheState.Cas.FindChunk(Hash).IsValid();
 					break;
 				}
 
@@ -4577,12 +4603,23 @@ void FOnDemandInstallCache::PinCachedChunks(
 
 			if (FoundCacheState)
 			{
+				const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
 				if (bAllowWrite)
 				{
-					const EOnDemandInstallCasType CasType = FoundCacheState->Cas.GetType();
 					Handle->bUsed[CasType] = true;
 				}
-				Chunks.AddRef(Idx);
+
+				// A referenced chunk is treated as readable, and a memory mapped chunk can't be read from the pending
+				// buffer, so it is referenced once it is flushed to disk
+				if (bAllowWrite && bFoundOnlyPending && CasType == EOnDemandInstallCasType::MMap)
+				{
+					// Checks again under the pending lock, since a flush may have written the chunk since the lookup above
+					PinWhenFlushed(InHandle, Chunks, EntryIndex);
+				}
+				else
+				{
+					Chunks.AddRef(Idx);
+				}
 				bCached = true;
 				break;
 			}
@@ -4590,6 +4627,91 @@ void FOnDemandInstallCache::PinCachedChunks(
 
 		OnChunkFound(EntryIndex, bCached);
 	}
+}
+
+FResult FOnDemandInstallCache::PinPendingChunks(FInstallCacheHandle& Handle)
+{
+	int32 DeferredPinCount = 0;
+	{
+		TUniqueLock Lock(DeferredPinsMutex);
+		for (const FDeferredPin& Pin : DeferredPins)
+		{
+			DeferredPinCount += Pin.Handle == &Handle ? 1 : 0;
+		}
+	}
+
+	if (DeferredPinCount == 0)
+	{
+		return MakeValue();
+	}
+
+	FCacheState* MMapCacheState = GetCacheState(EOnDemandInstallCasType::MMap);
+	checkf(MMapCacheState, TEXT("CAS %s is not configured! How has it been used?"), LexToString(EOnDemandInstallCasType::MMap));
+
+	if (FResult Result = FlushCas(*MMapCacheState); Result.HasError())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush %d pending chunk(s) before pinning them in CAS %ls, reason '%ls'",
+			DeferredPinCount, LexToString(EOnDemandInstallCasType::MMap), *Result.GetError().GetErrorMessage(true).ToString());
+		return Result;
+	}
+
+	// A flush with nothing pending doesn't apply deferred pins, and another flush may have written these chunks already
+	ApplyDeferredPins(*MMapCacheState);
+
+	return MakeValue();
+}
+
+void FOnDemandInstallCache::PinWhenFlushed(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex)
+{
+	if (const FCacheState* MMapCacheState = GetCacheState(EOnDemandInstallCasType::MMap))
+	{
+		const FOnDemandChunkHash& Hash = Chunks.Hash(EntryIndex);
+
+		// Held until the pin is deferred, so a flush either sees it or has already written the chunk
+		TSharedLock SharedLock(MMapCacheState->PendingChunks.SharedMutex);
+		if (MMapCacheState->PendingChunks.ContainsChunk(Hash) && !MMapCacheState->Cas.FindChunk(Hash).IsValid())
+		{
+			AddDeferredPin(Handle, Chunks, EntryIndex);
+			return;
+		}
+	}
+
+	Chunks.AddRef(EntryIndex);
+}
+
+void FOnDemandInstallCache::ReleaseDeferredPins(FInstallCacheHandle& Handle)
+{
+	TUniqueLock Lock(DeferredPinsMutex);
+	DeferredPins.RemoveAllSwap([&Handle](const FDeferredPin& Pin) { return Pin.Handle == &Handle; });
+}
+
+void FOnDemandInstallCache::AddDeferredPin(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex)
+{
+	TUniqueLock Lock(DeferredPinsMutex);
+	DeferredPins.Add(FDeferredPin{ .Handle = &Handle, .Chunks = &Chunks, .EntryIndex = EntryIndex });
+}
+
+void FOnDemandInstallCache::ApplyDeferredPins(const FCacheState& CacheState)
+{
+	if (CacheState.Cas.GetType() != EOnDemandInstallCasType::MMap)
+	{
+		return;
+	}
+
+	// Lock order matches PinWhenFlushed: pending chunks, then deferred pins, then the CAS
+	TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
+	TUniqueLock Lock(DeferredPinsMutex);
+	DeferredPins.RemoveAllSwap([&CacheState](const FDeferredPin& Pin)
+	{
+		const FOnDemandChunkHash& Hash = Pin.Chunks->Hash(Pin.EntryIndex);
+		if (CacheState.PendingChunks.ContainsChunk(Hash) || !CacheState.Cas.FindChunk(Hash).IsValid())
+		{
+			return false;
+		}
+
+		Pin.Chunks->AddRef(Pin.EntryIndex);
+		return true;
+	});
 }
 
 FResult FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
@@ -5208,6 +5330,8 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 	TArray<FDefragChunk, TInlineAllocator<64>> DefragChunks;
 	TArray<FDefragChunkMetadata, TInlineAllocator<64>> DefragChunksMetadata;
+	// Containers can share chunks, and each copy of the same hash would be harvested into the pending buffer
+	TSet<FCasAddr> HarvestedHashes;
 
 	{
 		TUniqueLock Lock(CacheState->Cas);
@@ -5230,6 +5354,13 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 				if (const FCasBlockInfo* OldBlockInfo = IsInOldBlock(CasLoc))
 				{
 					//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag found chunk %ls in block %d", *LexToString(Hash), CasLoc.BlockId.Id);
+
+					bool bAlreadyHarvested = false;
+					HarvestedHashes.Add(Hash, &bAlreadyHarvested);
+					if (bAlreadyHarvested)
+					{
+						continue;
+					}
 
 					DefragChunks.Add(FDefragChunk
 						{
@@ -5439,8 +5570,11 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 			}
 
 			// Remove any already harvested pending chunks from the CAS before purging so they don't pin the block.
-			// Flushed chunks will have already been removed.
-			OutResult = RemovePendingChunksFromCas();
+			// Flushed chunks will have already been removed. Memory mapped chunks keep their location, see below.
+			if (CasType != EOnDemandInstallCasType::MMap)
+			{
+				OutResult = RemovePendingChunksFromCas();
+			}
 			if (!OutResult.HasError())
 			{
 				// A purge or defrag here may invalidate DefragChunksView
@@ -5505,7 +5639,9 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		}
 	}
 
-	if (!OutResult.HasError())
+	// Memory mapped chunks keep their on-disk location until the flush points it at the new copy, since they can't
+	// be read from the pending buffer in between
+	if (!OutResult.HasError() && CasType != EOnDemandInstallCasType::MMap)
 	{
 		// Do this one final time in case a purge happens before the chunks get flushed
 		OutResult = RemovePendingChunksFromCas();
@@ -7179,14 +7315,21 @@ FResult FOnDemandInstallCache::ForceFlushPendingChunks(FCacheState& CacheState, 
 	int32 FlushedChunkCount = 0;
 	FResult Result = FlushPendingChunksImpl(CacheState, Chunks, FlushedChunkCount);
 
-	TUniqueLock Lock(Chunks.SharedMutex);
-	if (!Result.HasError())
 	{
-		Chunks.Reset();
+		TUniqueLock Lock(Chunks.SharedMutex);
+		if (!Result.HasError())
+		{
+			Chunks.Reset();
+		}
+		else
+		{
+			Chunks.Dequeue(FlushedChunkCount);
+		}
 	}
-	else
+
+	if (&Chunks == &CacheState.PendingChunks)
 	{
-		Chunks.Dequeue(FlushedChunkCount);
+		ApplyDeferredPins(CacheState);
 	}
 
 	return Result;
@@ -8841,6 +8984,34 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][Instal
 			CHECK(Entry.Get<1>().RelativeCreationTime == *ExpectedDelta);
 			CHECK(Entry.Get<1>().IsValid());
 		}
+	}
+}
+
+TEST_CASE("IoStore::OnDemand::InstallCache::ParseInstallCacheDiskQuotas", "[IoStoreOnDemand][InstallCache]")
+{
+	SECTION("Empty")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(""));
+		for (int64 DiskQuota : DiskQuotas)
+		{
+			CHECK(DiskQuota == -1);
+		}
+	}
+
+	SECTION("PerCasType")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW(" General=3264MB ; MMap=1344MB ;"));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == (3264ll << 20));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == (1344ll << 20));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == -1);
+	}
+
+	SECTION("InvalidTokensAreSkipped")
+	{
+		const TStaticArray<int64, EOnDemandInstallCasType::Count> DiskQuotas = CVars::ParseInstallCacheDiskQuotas(TEXTVIEW("General;Unknown=1GB;MMap=NotASize;GfpCache=1.5GB"));
+		CHECK(DiskQuotas[EOnDemandInstallCasType::General] == -1);
+		CHECK(DiskQuotas[EOnDemandInstallCasType::MMap] == -1);
+		CHECK(DiskQuotas[EOnDemandInstallCasType::GfpCache] == -1);
 	}
 }
 

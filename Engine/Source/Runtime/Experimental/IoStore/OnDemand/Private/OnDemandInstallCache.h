@@ -55,10 +55,23 @@ class IOnDemandInstallCache
 public:
 	virtual										~IOnDemandInstallCache() = default;
 	virtual TUniquePtr<FInstallCacheHandle>		BeginInstall() = 0;
+	/** Starts a pass of PinCachedChunks over every chunk list of the install, clearing the eager defrag candidates of any previous pass. */
+	virtual void								BeginPinCachedChunks(FInstallCacheHandle& Handle) = 0;
 	virtual void								PinCachedChunks(
 		FInstallCacheHandle& Handle,
 		FOnDemandChunkInfoList& Chunks,
 		TFunctionRef<void(int32, bool)> OnChunkFound) = 0;
+	/**
+	 * Memory mapped chunks can't be read until they are on disk, so a reference to one that is only in the pending buffer
+	 * is deferred and added by the first flush that writes it. PinPendingChunks flushes so the install's deferred
+	 * references from PinCachedChunks are added now. Call it once after PinCachedChunks has run for every chunk list of
+	 * the install, so a purge during the flush can't evict cached chunks that are not pinned yet. Fails if the flush fails.
+	 */
+	virtual FResult								PinPendingChunks(FInstallCacheHandle& Handle) = 0;
+	/** References a chunk put by this install, deferring the reference until it is flushed if it is a pending memory mapped chunk. */
+	virtual void								PinWhenFlushed(FInstallCacheHandle& Handle, FOnDemandChunkInfoList& Chunks, int32 EntryIndex) = 0;
+	/** Drops the install's deferred references. Must be called before the chunk lists passed to PinCachedChunks or PinWhenFlushed are destroyed or moved. */
+	virtual void								ReleaseDeferredPins(FInstallCacheHandle& Handle) = 0;
 	virtual FResult								PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
 	virtual void								PostPutChunk(FInstallCacheHandle& Handle, EOnDemandInstallCasType CasType) = 0;
 	virtual FInstallCachePurgeHandle			BeginPurge(EOnDemandInstallCasType CasType) = 0;

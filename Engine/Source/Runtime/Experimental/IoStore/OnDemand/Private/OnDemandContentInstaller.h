@@ -163,6 +163,9 @@ class FOnDemandContentInstaller
 
 			FOnDemandInstallArgs						Args;
 			TVariant<FDownload, FDryRun>				Mode;
+			// The install cache keeps pointers to these entries for deferred memory mapped pins (see PinCachedChunks
+			// and PinWhenFlushed), so they must not be added to or reallocated after pinning starts, and the cache's
+			// ReleaseDeferredPins must run before they are moved or emptied.
 			FOnDemandResolvedChunkEntries				ResolvedChunks;
 			FOnDemandInstallProgress					Progress;
 			TUniquePtr<FInstallCacheHandle>				CacheHandle;
@@ -353,7 +356,7 @@ private:
 	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
-	void							PinCachedChunks(
+	FResult							PinCachedChunks(
 										FRequest::FInstall& InstallRequest,
 										TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
 	void							ProcessInstallRequest(FRequest& Request);
