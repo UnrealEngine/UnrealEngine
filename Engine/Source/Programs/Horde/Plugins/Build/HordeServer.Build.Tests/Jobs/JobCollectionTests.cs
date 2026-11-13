@@ -19,6 +19,7 @@ using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
+using HordeServer.Auditing;
 using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Projects;
@@ -28,6 +29,7 @@ using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace HordeServer.Tests.Jobs
@@ -2174,6 +2176,100 @@ namespace HordeServer.Tests.Jobs
 			// Download Artifacts should remain Waiting until Upload Artifacts completes.
 			// If this is Ready, the dependency was silently dropped during graph update.
 			Assert.AreEqual(JobStepState.Waiting, job.Batches[1].Steps[1].State);
+		}
+
+		/// <summary>
+		/// Creates a job whose first step has a log attached
+		/// </summary>
+		async Task<(IJob Job, LogId LogId)> CreateJobWithStepLogAsync()
+		{
+			Mock<ITemplate> templateMock = new Mock<ITemplate>(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph graph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.Arguments.Add("-Target=Publish Client");
+
+			JobId jobId = JobIdUtils.GenerateNewId();
+			IJob job = await JobCollection.AddAsync(jobId, _streamId, new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+
+			LogId logId = LogIdUtils.GenerateNewId();
+			await LogCollection.AddAsync(jobId, null, null, LogType.Json, logId);
+
+			IJobStepBatch batch = job.Batches[0];
+			job = (await job.TryUpdateStepAsync(batch.Id, batch.Steps[0].Id, newLogId: logId))!;
+			Assert.AreEqual(logId, job.Batches[0].Steps[0].LogId);
+
+			return (job, logId);
+		}
+
+		async Task<List<string>> GetAuditMessagesAsync(JobId jobId)
+		{
+			IAuditLogChannel<JobId> channel = ServiceProvider.GetRequiredService<IAuditLog<JobId>>()[jobId];
+			await channel.FlushAsync();
+
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in channel.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+			return messages;
+		}
+
+		[TestMethod]
+		public async Task TryDeleteWithStaleUpdateIndexKeepsJobAndLogsAsync()
+		{
+			(IJob staleJob, LogId logId) = await CreateJobWithStepLogAsync();
+
+			// Modify the job so that the copy we hold has a stale UpdateIndex
+			IJobStepBatch batch = staleJob.Batches[0];
+			IJob? updatedJob = await staleJob.TryUpdateStepAsync(batch.Id, batch.Steps[0].Id, newPriority: Priority.High);
+			Assert.IsNotNull(updatedJob);
+			Assert.AreNotEqual(staleJob.UpdateIndex, updatedJob.UpdateIndex);
+
+			Assert.IsFalse(await staleJob.TryDeleteAsync());
+
+			Assert.IsNotNull(await JobCollection.GetAsync(staleJob.Id));
+			Assert.IsNotNull(await LogCollection.GetAsync(logId));
+		}
+
+		[TestMethod]
+		public async Task TryDeleteRemovesJobAndLogsAsync()
+		{
+			(IJob job, LogId logId) = await CreateJobWithStepLogAsync();
+
+			Assert.IsTrue(await job.TryDeleteAsync());
+
+			Assert.IsNull(await JobCollection.GetAsync(job.Id));
+			Assert.IsNull(await LogCollection.GetAsync(logId));
+		}
+
+		[TestMethod]
+		public async Task TryDeleteWritesJobDeletedAuditEntryAsync()
+		{
+			(IJob job, _) = await CreateJobWithStepLogAsync();
+
+			Assert.IsTrue(await job.TryDeleteAsync());
+
+			List<string> messages = await GetAuditMessagesAsync(job.Id);
+			Assert.IsTrue(messages.Any(x => x.Contains("Job {JobId} deleted", StringComparison.Ordinal)));
+		}
+
+		[TestMethod]
+		public async Task TryDeleteWithStaleUpdateIndexWritesNoDeletedAuditEntryAsync()
+		{
+			(IJob staleJob, _) = await CreateJobWithStepLogAsync();
+
+			IJobStepBatch batch = staleJob.Batches[0];
+			Assert.IsNotNull(await staleJob.TryUpdateStepAsync(batch.Id, batch.Steps[0].Id, newPriority: Priority.High));
+
+			Assert.IsFalse(await staleJob.TryDeleteAsync());
+
+			List<string> messages = await GetAuditMessagesAsync(staleJob.Id);
+			Assert.IsFalse(messages.Any(x => x.Contains("Job {JobId} deleted", StringComparison.Ordinal)));
 		}
 	}
 }

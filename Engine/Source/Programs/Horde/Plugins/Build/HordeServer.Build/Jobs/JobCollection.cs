@@ -1022,6 +1022,12 @@ namespace HordeServer.Jobs
 		async Task<bool> TryDeleteAsync(JobDocument job, CancellationToken cancellationToken)
 		{
 			DeleteResult result = await _jobs.DeleteOneAsync(x => x.Id == job.Id && x.UpdateIndex == job.UpdateIndex, null, cancellationToken);
+			if (result.DeletedCount == 0)
+			{
+				// The job was modified or removed concurrently. Leave its logs alone, since the job may still exist.
+				return false;
+			}
+
 			foreach (JobStepDocument step in job.Batches.SelectMany(x => x.Steps))
 			{
 				if (step.LogId.HasValue)
@@ -1034,12 +1040,8 @@ namespace HordeServer.Jobs
 				}
 			}
 
-			if (result.DeletedCount > 1)
-			{
-				JobAudit(job.Id, "Job {JobId} deleted", job.Id);
-			}
-
-			return result.DeletedCount > 0;
+			JobAudit(job.Id, "Job {JobId} deleted", job.Id);
+			return true;
 		}
 
 		/// <inheritdoc/>
