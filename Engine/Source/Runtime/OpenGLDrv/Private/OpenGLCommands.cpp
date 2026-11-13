@@ -532,7 +532,8 @@ inline void FOpenGLDynamicRHI::ApplyTextureStage(GLint TextureIndex, const FText
 			FOpenGL::TexParameter(Target, GL_TEXTURE_MAX_ANISOTROPY_EXT, MaxAnisotropy);
 		}
 
-		if( FOpenGL::SupportsTextureCompare() )
+		// Only reached for external OES textures, which reject comparison parameters
+		if( FOpenGL::SupportsTextureCompare() && Target != GL_TEXTURE_EXTERNAL_OES )
 		{
 			FOpenGL::TexParameter(Target, GL_TEXTURE_COMPARE_MODE, SamplerState->Data.CompareMode);
 			FOpenGL::TexParameter(Target, GL_TEXTURE_COMPARE_FUNC, SamplerState->Data.CompareFunc);

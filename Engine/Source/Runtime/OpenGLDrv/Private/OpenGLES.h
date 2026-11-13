@@ -50,7 +50,7 @@ struct FOpenGLES : public FOpenGLBase
 	static FORCEINLINE bool SupportsMobileMultiView() { return bSupportsMobileMultiView; }
 	static FORCEINLINE bool SupportsImageExternal() { return false; }
 	static FORCEINLINE bool SupportsTextureLODBias() { return false; }
-	static FORCEINLINE bool SupportsTextureCompare() { return false; }
+	static FORCEINLINE bool SupportsTextureCompare() { return true; } 	// GLES 3.0+ supports sampler compare modes which are required for SampleCmp on shadow samplers
 	static FORCEINLINE bool SupportsDrawIndexOffset() { return false; }
 	static FORCEINLINE bool SupportsDiscardFrameBuffer() { return true; }
 	static FORCEINLINE bool SupportsColorBufferFloat() { return bSupportsColorBufferFloat; }

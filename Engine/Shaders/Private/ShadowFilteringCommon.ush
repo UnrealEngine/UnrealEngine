@@ -261,6 +261,28 @@ float Manual3x3PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 	}
 }
 
+// Approximates Manual3x3PCF with four bilinear hardware comparison samples over the same 4x4 texel footprint (not bit-identical)
+float HardwarePCF3x3(float2 ShadowPosition, FPCFSamplerSettings Settings, SamplerComparisonState ComparisonSampler)
+{
+	float2 TexelPosition = ShadowPosition * Settings.ShadowBufferSize.xy - 0.5;
+	float2 Fraction = frac(TexelPosition);
+	float2 Corner = floor(TexelPosition);
+	float2 Weight0 = 2.0 - Fraction;
+	float2 Weight1 = 1.0 + Fraction;
+	float2 UV0 = (Corner - 0.5 + 1.0 / Weight0) * Settings.ShadowBufferSize.zw;
+	float2 UV1 = (Corner + 1.5 + Fraction / Weight1) * Settings.ShadowBufferSize.zw;
+
+	// A binary comparison at the software depth ramp's midpoint approximates its visibility
+	float ReceiverDepth = Settings.SceneDepth - 0.5 / Settings.TransitionScale;
+	// Pair adjacent spatial weights into four bilinear comparison lookups
+	float Shadow = Settings.ShadowDepthTexture.SampleCmpLevelZero(ComparisonSampler, UV0, ReceiverDepth) * Weight0.x * Weight0.y;
+	Shadow += Settings.ShadowDepthTexture.SampleCmpLevelZero(ComparisonSampler, float2(UV1.x, UV0.y), ReceiverDepth) * Weight1.x * Weight0.y;
+	Shadow += Settings.ShadowDepthTexture.SampleCmpLevelZero(ComparisonSampler, float2(UV0.x, UV1.y), ReceiverDepth) * Weight0.x * Weight1.y;
+	Shadow += Settings.ShadowDepthTexture.SampleCmpLevelZero(ComparisonSampler, UV1, ReceiverDepth) * Weight1.x * Weight1.y;
+	// A reference at or below the near plane is clamped to 0 by the hardware, which compares 0 < 0 as shadowed; the software ramp is at least half lit there
+	return ReceiverDepth > 0.0 ? Shadow / 9.0 : 1.0;
+}
+
 float Manual5x5PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 {
 	// high quality, 6x6 samples, using gather4

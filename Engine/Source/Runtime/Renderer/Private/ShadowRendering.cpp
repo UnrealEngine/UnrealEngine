@@ -188,6 +188,14 @@ static TAutoConsoleVariable<int32> CVarShadowStencilCullingArtifactWorkaround(
 	TEXT("Workaround for a seemingly platform specific artifact (tile shaped artifacts) when both Substrate and r.Shadow.StencilCulling are enabled. The workaround forces a dummy pixel shader with late-Z in the stencil masking pass, which seems to fix the bug."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<bool> CVarShadowProjectionUseHardwarePCF3x3(
+	TEXT("r.ShadowProjection.UseHardwarePCF3x3"),
+	false,
+	TEXT("Mobile renderer only. Replaces the manual 3x3 PCF in directional CSM projection with four hardware comparison samples (not bit-identical)\n")
+	TEXT("false: Manual 3x3 PCF (default).\n")
+	TEXT("true: Hardware comparison PCF (Does not affect PCSS/transmission/other shadow types)"),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarFilterMethod(
 	TEXT("r.Shadow.FilterMethod"),
 	0,
@@ -616,6 +624,58 @@ static void BindShaderShaders(FRHICommandList& RHICmdList, FGraphicsPipelineStat
 }
 
 
+// The WebGPU RHI doesn't create comparison samplers yet, so it keeps the manual filter
+static bool SupportsHardwarePCFShadowProjection(EShaderPlatform Platform)
+{
+	static const FName WebGPUShaderFormat(TEXT("SF_WEBGPU_MOBILE"));
+	return IsMobilePlatform(Platform) && FDataDrivenShaderPlatformInfo::GetShaderFormat(Platform) != WebGPUShaderFormat;
+}
+
+template<bool bUseFadePlane>
+class THardwarePCFShadowProjectionPS : public TShadowProjectionPS<2, bUseFadePlane>
+{
+	DECLARE_SHADER_TYPE(THardwarePCFShadowProjectionPS, Global);
+
+public:
+	THardwarePCFShadowProjectionPS() = default;
+	THardwarePCFShadowProjectionPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: TShadowProjectionPS<2, bUseFadePlane>(Initializer)
+	{
+		ShadowComparisonSampler.Bind(Initializer.ParameterMap, TEXT("ShadowDepthComparisonSampler"));
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return SupportsHardwarePCFShadowProjection(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		TShadowProjectionPS<2, bUseFadePlane>::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("USE_HARDWARE_PCF"), 1);
+	}
+
+	void SetParameters(
+		FRHIBatchedShaderParameters& BatchedParameters,
+		int32 ViewIndex,
+		const FViewInfo& View,
+		const FProjectedShadowInfo* ShadowInfo,
+		bool bUseLightFunctionAtlas)
+	{
+		TShadowProjectionPS<2, bUseFadePlane>::SetParameters(BatchedParameters, ViewIndex, View, ShadowInfo, bUseLightFunctionAtlas);
+		SetSamplerParameter(BatchedParameters, ShadowComparisonSampler,
+			TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp, 0, 0, 0, SCF_Less>::GetRHI());
+	}
+
+private:
+	LAYOUT_FIELD(FShaderResourceParameter, ShadowComparisonSampler);
+};
+
+using FHardwarePCFShadowProjectionPS = THardwarePCFShadowProjectionPS<false>;
+using FHardwarePCFShadowProjectionFadePS = THardwarePCFShadowProjectionPS<true>;
+IMPLEMENT_SHADER_TYPE(template<>, FHardwarePCFShadowProjectionPS, TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"), TEXT("Main"), SF_Pixel);
+IMPLEMENT_SHADER_TYPE(template<>, FHardwarePCFShadowProjectionFadePS, TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"), TEXT("Main"), SF_Pixel);
+
 static void BindShadowProjectionShaders(int32 Quality, FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer GraphicsPSOInit, int32 ViewIndex, const FViewInfo& View,
 	const FProjectedShadowInfo* ShadowInfo, uint32 StencilRef, bool bMobileModulatedProjections, FRHIUniformBuffer* HairStrandsUniformBuffer)
 {
@@ -674,6 +734,17 @@ static void BindShadowProjectionShaders(int32 Quality, FRHICommandList& RHICmdLi
 				BindShaderShaders<FShadowProjectionNoTransformVS, TDirectionalPercentageCloserShadowProjectionPS<5, true> >(RHICmdList, GraphicsPSOInit, ViewIndex, View, ShadowInfo, StencilRef);
 			else
 				BindShaderShaders<FShadowProjectionNoTransformVS, TDirectionalPercentageCloserShadowProjectionPS<5, false> >(RHICmdList, GraphicsPSOInit, ViewIndex, View, ShadowInfo, StencilRef);
+		}
+		else if (CVarShadowProjectionUseHardwarePCF3x3.GetValueOnRenderThread() && SupportsHardwarePCFShadowProjection(View.GetShaderPlatform()) && !ShadowInfo->bTransmission)
+		{
+			if (ShadowInfo->CascadeSettings.FadePlaneLength > 0)
+			{
+				BindShaderShaders<FShadowProjectionNoTransformVS, FHardwarePCFShadowProjectionFadePS>(RHICmdList, GraphicsPSOInit, ViewIndex, View, ShadowInfo, StencilRef);
+			}
+			else
+			{
+				BindShaderShaders<FShadowProjectionNoTransformVS, FHardwarePCFShadowProjectionPS>(RHICmdList, GraphicsPSOInit, ViewIndex, View, ShadowInfo, StencilRef);
+			}
 		}
 		else if (ShadowInfo->CascadeSettings.FadePlaneLength > 0)
 		{
