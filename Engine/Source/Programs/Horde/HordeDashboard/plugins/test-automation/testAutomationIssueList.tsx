@@ -10,7 +10,7 @@ import { TrackerFocus } from "./testAutomationTracker";
 import { handleLinkClick } from "./testAutomationLinks";
 import backend from "horde/backend";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { getPhaseOutcomeColor, getStatusColors, TestPhaseOutcomeResult } from "./testAutomationCommon";
+import { getPhaseOutcomeColor, getStatusColors, getStyles, TestPhaseOutcomeResult } from "./testAutomationCommon";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import { CreateExternalIssueResponse, GetExternalIssueProjectResponse, StreamData } from "horde/backend/Api";
@@ -63,7 +63,7 @@ export const onRenderRowFactory = <T extends { key?: string | number } = TestIss
         const highlightColor = isAlt? theme.palette.neutralLighter:theme.palette.themeLight;
         return (
             <div ref={(el) => { registerRow?.(item.key as string, el); }}>
-                <Stack onClick={(ev: React.MouseEvent) => {
+                <Stack className={getStyles().selectableRows} onClick={(ev: React.MouseEvent) => {
                     const el = ev.target as HTMLElement;
                     const plan = planIssueRowClick({
                         onCheckbox: !!el.closest('[data-selection-toggle="true"]'),
@@ -231,6 +231,43 @@ const actionButtonStyles = {
     rootDisabled: { borderColor: "transparent" }
 } satisfies IButtonStyles;
 
+// shown only when the tracker opened on one environment
+const IssueScopeToggle: React.FC<{ statusContext: TestIssueContext }> = observer(({ statusContext }) => {
+    statusContext.subscribeUpdate();
+
+    const focus = statusContext.focus;
+    if (!focus) return null;
+
+    const enabled = statusContext.scopeEnabled;
+    const palette = getHordeTheme().palette;
+    const tooltip = `Scope issues to ${focus.label}`;
+
+    return <Stack verticalAlign="center" style={{ marginLeft: 6 }}>
+        {/* no max width, so the tooltip stays on one line */}
+        <TooltipHost directionalHint={DirectionalHint.bottomCenter} tooltipProps={{ maxWidth: null }}
+            content={<span style={{ whiteSpace: 'nowrap' }}>{tooltip}</span>}>
+            <IconButton
+                toggle checked={enabled}
+                iconProps={{ iconName: "BullseyeTarget" }}
+                styles={{
+                    root: { width: 28, height: 28, borderRadius: 4 },
+                    rootHovered: { backgroundColor: palette.neutralLight },
+                    rootPressed: { backgroundColor: palette.neutralLight },
+                    rootChecked: { backgroundColor: palette.themePrimary },
+                    rootCheckedHovered: { backgroundColor: palette.themeDark },
+                    rootCheckedPressed: { backgroundColor: palette.themeDark },
+                    icon: { fontSize: 16, color: palette.neutralPrimary, opacity: 0.55 },
+                    iconHovered: { color: palette.neutralPrimary, opacity: 1 },
+                    // the dark theme's palette.white is dark
+                    iconChecked: { color: "#FFFFFF", opacity: 1 }
+                }}
+                ariaLabel={tooltip}
+                onClick={() => statusContext.setScopeEnabled(!enabled)}
+            />
+        </TooltipHost>
+    </Stack>;
+});
+
 const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer(({ statusContext }) => {
     statusContext.subscribeUpdate();
 
@@ -238,12 +275,17 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
     const buttonRef = useRef<HTMLDivElement | null>(null);
 
     const loading = testIssueHandler.queryPhaseOutcomesLoading;
+
+    // the Show resolved count is only visible while open, so its outcomes are fetched then
+    useEffect(() => {
+        if (isOpen && !loading) statusContext.ensureResolvedOutcomesLoaded();
+    }, [isOpen, loading, statusContext, statusContext.updated]);
     const externalUpdated = testIssueHandler.externalIssuesUpdated;
     const sidebarMetaKey = Array.from(statusContext.dataHandler.filterState.metadata?.entries() ?? []).map(([k, v]) => `${k}:${v.join(',')}`).sort().join('|');
 
-    // sidebarScopedIssues is a fresh array per call, so key on its inputs
+    // scopedIssues is a fresh array per call, so key on its inputs
     const valuesByDef = useMemo(() => {
-        const issues = statusContext.sidebarScopedIssues;
+        const issues = statusContext.scopedIssues;
         const map = new Map<string, string[]>();
         issueFilterDefs.filter(def => def.kind === 'multiselect').forEach(def => {
             const values = new Set<string>();
@@ -321,7 +363,8 @@ const IssueFilterBar: React.FC<{ statusContext: TestIssueContext }> = observer((
 });
 
 export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, focus?: TrackerFocus, initialIssueKey?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, focus, initialIssueKey, onFilterChange, onDismiss, onSelect, navigateRef}) => {
-    const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
+    // focus is not a dep: a new one re-scopes the context, it does not rebuild it
+    const statusContext = useMemo(() => new TestIssueContext(handler, status, focus), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [disbandableCount, setDisbandableCount] = useState<number>(0);
     const [disbandTargets, setDisbandTargets] = useState<TestIssueType[] | undefined>();
@@ -440,11 +483,15 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
 
     useEffect(() => { statusContext.setFocus(focus) }, [statusContext, focus]);
 
-    // the opener's issue key waits for outcomes before the metadata seed is judged
-    const relaxKeyRef = useRef<string | undefined>(undefined);
+    // a listed opener is only known to be outside the scope once the outcomes are in
+    const openerKeyRef = useRef<string | undefined>(undefined);
     useEffect(() => {
-        if (relaxKeyRef.current && statusContext.relaxFocusForIssue(relaxKeyRef.current)) relaxKeyRef.current = undefined;
-    }, [statusContext, statusContext.updated, statusContext.knownIssues]);
+        const key = openerKeyRef.current;
+        if (!key || statusContext.outcomesPending) return;
+        openerKeyRef.current = undefined;
+        const issue = statusContext.allIssues.find(i => i.key === key);
+        if (issue) statusContext.widenScopeForOpener(issue);
+    }, [statusContext, statusContext.updated, statusContext.outcomesPending]);
 
     // hold the pulse while submitting or a dialog is open
     const listBusy = state.submitting || !!disbandTargets?.length || !!externalAssociationFor;
@@ -457,10 +504,9 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
     useEffect(() => {
         if (!!statusContext.phases) {
             const phases = Array.from(statusContext.phasesWithError);
-            const streams = [handler.stream!, ...statusContext.getAllOtherMainStreams()];
-            testIssueHandler.queryLatestOutcomes(streams, phases);
+            testIssueHandler.queryLatestOutcomes(statusContext.outcomeStreams, phases);
         }
-    }, [statusContext, statusContext.phases, statusContext.phasesWithError, handler]);
+    }, [statusContext, statusContext.phases, statusContext.phasesWithError]);
 
     useEffect(() => {
         if (statusContext.knownIssues !== undefined) {
@@ -480,8 +526,11 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                 const initialKey = initialIssueKey !== consumedInitialKeyRef.current ? initialIssueKey : undefined;
                 const focusKey = initialKey ?? issueNavInfo?.issueKey;
                 const issue = findIssue(focusKey);
+                // retried unscoped when the scope hides the opened issue, the update re-runs this effect
+                const loadable = !!issue && statusContext.isIssueLoadable(issue);
+                if (initialKey && !loadable && statusContext.widenScopeForOpener(issue)) return;
                 // skip hidden stale issues
-                if (!!issue && statusContext.isIssueLoadable(issue)) {
+                if (!!issue && loadable) {
                     // a filtered-out focus has no row yet, select and scroll once it renders
                     const newlyPinned = statusContext.isIssueHidden(issue) && statusContext.pinIssues([issue]);
                     if (newlyPinned || pendingSelectRef.current?.includes(issue)) {
@@ -491,7 +540,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                     scrollToIssue(issue);
                     selection.setKeySelected(focusKey!, true, true);
                     consumedInitialKeyRef.current = initialIssueKey;
-                    if (initialKey) relaxKeyRef.current = initialKey;
+                    if (initialKey) openerKeyRef.current = initialKey;
                 }
                 userStorage.setItem(StoreKey.IssueNavInfo, undefined);
             }
@@ -788,6 +837,7 @@ export const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMe
                     />
                 }
                 <IssueFilterBar statusContext={statusContext} />
+                <IssueScopeToggle statusContext={statusContext} />
                 <Stack grow horizontal horizontalAlign="end" verticalAlign="center">
                     <TestIssueRefreshIndicator statusContext={statusContext} />
                 </Stack>

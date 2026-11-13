@@ -13,7 +13,9 @@ import { EventLevel } from "./testEventsModel";
 import { PollBase } from "horde/backend/PollBase";
 import { getHordeTheme } from "horde/styles/theme";
 import { getHordeStyling } from "horde/styles/Styles";
-import { ISSUE_PARAM, ISSUES_PARAM, focusSeedIds, isFocusedMeta, metaLabelOf, savedFilterValues, TrackerFocus } from "./testAutomationTracker";
+import {
+    ISSUE_PARAM, ISSUES_PARAM, focusScopeKey, isFocusedMeta, isInFocusScope, isSameFocus, metaKeyOf, metaLabelOf, TrackerFocus
+} from "./testAutomationTracker";
 import { planPinSync } from "./issuePins";
 
 export const issueListHeaderHeight = 42;
@@ -211,10 +213,12 @@ export const issueFilterDefs: IssueFilterDef[] = [
 ];
 
 export class TestIssueContext extends PollBase {
-    constructor(handler: TestDataHandler, status: TestMetaStatus) {
+    constructor(handler: TestDataHandler, status: TestMetaStatus, focus?: TrackerFocus) {
         super(testIssueRefreshTime);
         this._dataHandler = handler;
         this.testStatus = status;
+        // before init, so the first gather is scoped
+        this._focus = focus;
         this._unAcknowlegeIssues = [];
         this._cached_summary = new Map();
         this._projectStreamColors = new DomainNameColors();
@@ -269,11 +273,12 @@ export class TestIssueContext extends PollBase {
         this.setRefreshing(true);
         try {
             // let it finish, bailing mid way would leave the history reset
-            await this._dataHandler.refreshTestSessions(this.testStatus.test);
+            const streamId = this.statusStream;
+            await this._dataHandler.refreshTestSessions(this.testStatus.test, streamId);
             if (this._disposed) return;
             // phase outcomes only move when the test ran again, and this has to read before init snapshots it
             const phaseIds = this.sessionsKey !== this._sessionsKey? this.phaseIds : undefined;
-            await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, this.stream);
+            await testIssueHandler.refreshTest(this.testStatus.test, phaseIds, streamId);
             if (this._disposed) return;
             // linked tickets can change status independently of test runs, don't hold the refresh on it
             this.queryExternalIssueStates(true);
@@ -286,15 +291,29 @@ export class TestIssueContext extends PollBase {
     }
 
     init() {
-        this._latestSessions = this.testStatus.getMetadataLastSessions(this._dataHandler.filterState.metadata).map(([, session]) => session);
+        this._latestSessions = this.scopedLastSessions.map(([, session]) => session);
         this._sessionsKey = this.sessionsKey;
         this.gatherFromPhases();
     }
 
+    private get scopedLastSessions(): [MetadataRef, TestSessionResult][] {
+        const focus = this.activeFocus;
+        if (!focus) return this.sidebarLastSessions;
+        return this.allLastSessions.filter(([meta]) => isFocusedMeta(focus, meta.getValues()));
+    }
+
+    // testStatus is the focused stream's when there is a focus, which may not be the sidebar's
+    private get statusStream() { return this._focus?.streamId ?? this.stream }
+    // the sidebar's environment filter over testStatus, the stream stays the focused one
+    private get sidebarLastSessions() { return this.testStatus.getMetadataLastSessions(this._dataHandler.filterState.metadata) }
+    private get allLastSessions() { return this.testStatus.getMetadataLastSessions() }
+
     // latest session per metadata, a re-run at the same commit counts as new
     // match by value, not MetadataRef identity: testStatus may belong to another stream (Health compare swap)
+    // with a focus, runs outside the scope still refresh the outcomes
     private get sessionsKey() {
-        return this.testStatus.getMetadataLastSessions(this._dataHandler.filterState.metadata).map(([, s]) => s.id).sort().join();
+        const sessions = this._focus ? this.allLastSessions : this.scopedLastSessions;
+        return sessions.map(([, s]) => s.id).sort().join();
     }
 
     gatherFromPhases() {
@@ -328,48 +347,62 @@ export class TestIssueContext extends PollBase {
 
     get focus(): TrackerFocus | undefined { return this._focus }
 
+    // a new focus starts scoped
     setFocus(focus?: TrackerFocus) {
-        if (focus === this._focus) return;
+        const same = isSameFocus(focus, this._focus);
+        // kept even when the same, the label may be newer
         this._focus = focus;
-        // seeded ids remember their pre-seed value, restored on clear and saved meanwhile
-        if (focus) {
-            ['metadata', 'stream'].filter(id => !this._seededFilters.has(id)).forEach(id => this._preSeedValues.set(id, this._filterValues.get(id)));
-            this._filterValues.set('metadata', new Set([focus.label]));
-            this._filterValues.set('stream', new Set([focus.streamId]));
-            this._seededFilters = new Set(['metadata', 'stream']);
-        } else {
-            this._seededFilters.forEach(id => {
-                const previous = this._preSeedValues.get(id);
-                if (previous) this._filterValues.set(id, previous); else this._filterValues.delete(id);
-            });
-            this._seededFilters.clear();
-            this._preSeedValues.clear();
-        }
-        this.setUpdated();
+        if (same) return;
+        this._scopeEnabled = true;
+        this._widenedForOpener = false;
+        this.rescope();
     }
 
-    // drops the metadata and stream seeds that hide the issue the tracker opened on, true once decided
-    relaxFocusForIssue(issueKey: string): boolean {
-        if (!this._seededFilters.has('metadata') && !this._seededFilters.has('stream')) return true;
-        const issue = this.sidebarScopedIssues.find(i => i.key === issueKey);
-        if (this.outcomesPending || !issue) return false;
-        const selected = this._filterValues.get('metadata');
-        const selectedStreams = this._filterValues.get('stream');
-        const hidden = {
-            metadata: this._seededFilters.has('metadata') && !!selected && !this.getIssueMetadata(issue).some(m => selected.has(metaLabelOf(m.getValues()))),
-            stream: this._seededFilters.has('stream') && !!selectedStreams && selectedStreams.size > 0 && !this.getIssueStreamIds(issue).some(v => selectedStreams.has(v))
-        };
-        const keep = focusSeedIds(hidden);
-        Array.from(this._seededFilters).filter(id => !keep.includes(id as 'metadata' | 'stream')).forEach(id => {
-            const previous = this._preSeedValues.get(id);
-            if (previous) this._filterValues.set(id, previous); else this._filterValues.delete(id);
-            this._seededFilters.delete(id);
-            this._preSeedValues.delete(id);
-        });
-        this.setUpdated();
+    // widens once per focus so the opened issue is not hidden, true when it did
+    widenScopeForOpener(issue?: TestIssueType): boolean {
+        // no phases yet: a missing issue only means nothing was gathered
+        if (!this.activeFocus || this._widenedForOpener || !this.phases) return false;
+        if (issue && !this.hiddenByFocusOnly(issue)) return false;
+        this._widenedForOpener = true;
+        this.setScopeEnabled(false);
         return true;
     }
 
+    // true when the focus scope hides the issue and the sidebar scope would list it
+    private hiddenByFocusOnly(issue: TestIssueType): boolean {
+        if (!this.isIssueLoadable(issue)) return this.reproducesIn(issue, this.sidebarLastSessions);
+        // undecided until the outcomes are in
+        if (this.outcomesPending || this.inScope(issue)) return false;
+        const sidebarMeta = this._dataHandler.filterState.metadata;
+        return !sidebarMeta || sidebarMeta.size === 0 || this.getIssueMetadata(issue).some(m => m.isMatch(sidebarMeta));
+    }
+
+    private reproducesIn(issue: TestIssueType, sessions: [MetadataRef, TestSessionResult][]): boolean {
+        return sessions.some(([, session]) => issue.errorFingerprints.some(fingerprint =>
+            session.errorFingerprints?.get(fingerprint)?.some(key => {
+                const phase = this.phases?.get(key);
+                return !!phase && issue.matchPhase(phase.id);
+            })));
+    }
+
+    get scopeEnabled() { return this._scopeEnabled }
+
+    // off falls back to the sidebar scope
+    setScopeEnabled(enabled: boolean) {
+        if (!this._focus || enabled === this._scopeEnabled) return;
+        this._scopeEnabled = enabled;
+        this.rescope();
+    }
+
+    private get activeFocus(): TrackerFocus | undefined { return this._scopeEnabled ? this._focus : undefined }
+
+    private rescope() {
+        this.init();
+        // the gather only signals once the phases are in
+        if (!this.phases) this.setUpdated();
+    }
+
+    // ignores the toggle, the details still pre-select the focused environment
     isFocusedPhase(phase: TestPhaseStatus): boolean {
         return !!this._focus && phase.testSession?.streamId === this._focus.streamId && !!phase.testMetadata && isFocusedMeta(this._focus, phase.testMetadata.getValues());
     }
@@ -408,7 +441,7 @@ export class TestIssueContext extends PollBase {
         onResult(matched);
         if (this.getPhaseCount(issue) || !issue.phases?.length) return;
 
-        const streams = [this.stream!, ...this.getAllOtherMainStreams()];
+        const streams = this.outcomeStreams;
         const phases = this.getExpectedPhaseRefs(issue);
         // fetch none failing outcomes
         testIssueHandler.queryLatestOutcomes(streams, phases).then(() => {
@@ -424,7 +457,7 @@ export class TestIssueContext extends PollBase {
                 } else if (entry.outcome === TestPhaseOutcome.Skipped || entry.outcome === TestPhaseOutcome.Success) {
                     sum.add(entry.outcome, chain.meta);
                 }
-            }, phases.map(p => p.id), this.stream);
+            }, phases.map(p => p.id), this.statusStream);
             if (!possiblyReproduced && sum.outcome !== TestPhaseOutcome.Unknown) onResult(sum);
         });
     }
@@ -471,6 +504,20 @@ export class TestIssueContext extends PollBase {
         });
     }
 
+    // the stream and environment pairs the issue reproduced on
+    private getIssueScopeKeys(issue: TestIssueType): string[] {
+        return this.cachedIssueLookup(this._issueScopeCache, issue, () => {
+            const fingerprints = issue.errorFingerprints;
+            const keys = new Set<string>();
+            this.walkAllLatestPhaseOutcomes((chain, entry) => {
+                if (chain.meta && !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)) {
+                    keys.add(focusScopeKey(entry.streamId, metaKeyOf(chain.meta.getValues())));
+                }
+            }, issue.phases?.map(p => p.phaseId) ?? []);
+            return Array.from(keys);
+        });
+    }
+
     // an issue's prefetch identity: its key plus the phases it covers
     private prefetchToken(issue: TestIssueType) { return `${issue.key}|${issue.phases?.map(p => p.phaseId).join() ?? ''}`; }
     // also changes when the test's phases arrive or a failed prefetch is retried, so the prefetch effect re-fires
@@ -495,6 +542,7 @@ export class TestIssueContext extends PollBase {
         if (this.outcomesPending) {
             this._issueMetaCache.clear();
             this._issueStreamCache.clear();
+            this._issueScopeCache.clear();
             return compute();
         }
         const version = testIssueHandler.outcomesVersion;
@@ -507,22 +555,34 @@ export class TestIssueContext extends PollBase {
 
     // walkAllLatestPhaseOutcomes only sees fetched outcomes; prefetch for the whole list so filters are accurate
     ensureIssuePhaseOutcomesLoaded() {
+        this.prefetchOutcomes(this.loadableIssues);
+        // under a focus the list no longer waits on outcomes, so the count can be ready before the filter opens
+        if (this.activeFocus && !this.outcomesPending) this.ensureResolvedOutcomesLoaded();
+    }
+
+    // the Show resolved count needs the outcomes of the issues it would reveal
+    ensureResolvedOutcomesLoaded() {
+        this.prefetchOutcomes(this.allIssues.filter(issue => !this.isIssueLoadable(issue)));
+    }
+
+    private prefetchOutcomes(issues: TestIssueType[]) {
         // wait for known issues and phases: before that an empty phase list isn't "nothing to fetch"
         if (!this.isKnownIssuesLoaded || !this.phases) return;
-        const todo = this.loadableIssues.filter(issue => !this._prefetchedTokens.has(this.prefetchToken(issue)));
+        const todo = issues.filter(issue => !this._prefetchedTokens.has(this.prefetchToken(issue)));
         if (!todo.length) return;
         // marked up front: a failed query isn't retried until the next poll
         const tokens = todo.map(issue => this.prefetchToken(issue));
         tokens.forEach(t => this._prefetchedTokens.add(t));
         // queryLatestOutcomes uses one fetcher per call, so query per data version
-        const byVersion = new Map<number, TestPhaseRef[]>();
+        // a set, issues sharing a phase must not request it twice
+        const byVersion = new Map<number, Set<TestPhaseRef>>();
         todo.flatMap(issue => this.getExpectedPhaseRefs(issue)).forEach(ref => {
-            const group = byVersion.get(ref.version) ?? [];
-            group.push(ref);
+            const group = byVersion.get(ref.version) ?? new Set<TestPhaseRef>();
+            group.add(ref);
             byVersion.set(ref.version, group);
         });
         byVersion.values().forEach(phases => {
-            testIssueHandler.queryLatestOutcomes([this.stream!, ...this.getAllOtherMainStreams()], phases)
+            testIssueHandler.queryLatestOutcomes(this.outcomeStreams, Array.from(phases))
                 .catch(reason => {
                     console.error(`Failed to query latest phase outcomes: ${reason}`);
                     // outcome-based filters stay off for these issues rather than hide them on partial data
@@ -588,7 +648,10 @@ export class TestIssueContext extends PollBase {
         // find a phase that reported the same failure
         fingerprints = !fingerprints? issue.errorFingerprints : fingerprints;
         let phaseKey : string | undefined;
-        const testdataId = this._latestSessions.find(session => {
+        // a pinned issue can sit outside the focus scope, so search the other environments too
+        const sessions = !this.activeFocus ? this._latestSessions
+            : [...this._latestSessions, ...this.allLastSessions.map(([, s]) => s).filter(s => !this._latestSessions.includes(s))];
+        const testdataId = sessions.find(session => {
             if (!session.errorFingerprints) return false;
             phaseKey = session.errorFingerprints.entries()
                         .find(([e,]) => fingerprints.indexOf(e) >= 0)?.[1]
@@ -794,6 +857,11 @@ export class TestIssueContext extends PollBase {
         return asArray;
     }
 
+    // the focused stream may not be the sidebar's
+    get outcomeStreams(): string[] {
+        return Array.from(new Set([this.stream!, ...(this._focus ? [this._focus.streamId] : []), ...this.getAllOtherMainStreams()]));
+    }
+
     getAllOtherMainStreams() {
         const statusProject = projectStore.projectByStreamId(this._dataHandler.stream!);
         return this.getAllProjectsWithResult()
@@ -872,7 +940,7 @@ export class TestIssueContext extends PollBase {
 
     // true when the current filters would drop the issue if it were not pinned
     isIssueHidden(issue: TestIssueType): boolean {
-        return !this.inSidebarScope(issue) || !this.passesIssueFilters(issue);
+        return !this.inScope(issue) || !this.passesIssueFilters(issue);
     }
 
     // pinned issues stay listed while selected, even when filtered out, returns true if any was newly pinned
@@ -895,15 +963,23 @@ export class TestIssueContext extends PollBase {
         plan.dropped.forEach(key => this._pinnedKeys.delete(key));
         if (plan.listChanged) this.setUpdated();
     }
-    get resolvedIssueCount() { return this.knownIssues?.filter(issue => this.getPhaseCount(issue) === 0).length ?? 0 }
+    // a stale issue counts as in scope until its outcomes are requested, when the filter opens
+    get resolvedIssueCount() {
+        return this.knownIssues?.filter(issue => this.getPhaseCount(issue) === 0
+            && (!this._prefetchedTokens.has(this.prefetchToken(issue)) || this.inScope(issue))).length ?? 0;
+    }
     get loadableIssues(): TestIssueType[] { return this.allIssues.filter(issue => this.isIssueLoadable(issue)) }
 
-    // known issues aren't session-derived, so the sidebar platform filter is applied here
-    get sidebarScopedIssues(): TestIssueType[] {
-        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || this.inSidebarScope(i));
+    // known issues aren't session-derived, so the focus or the sidebar platform filter is applied here
+    get scopedIssues(): TestIssueType[] {
+        return this.allIssues.filter(i => this._pinnedKeys.has(i.key) || this.inScope(i));
     }
 
-    private inSidebarScope(issue: TestIssueType): boolean {
+    private inScope(issue: TestIssueType): boolean {
+        // the focus replaces the sidebar filter
+        const focus = this.activeFocus;
+        // the gathered sessions are the focused ones, so a failing issue is in scope without the outcomes
+        if (focus) return this.getPhaseCount(issue) > 0 || this.outcomesPending || isInFocusScope(focus, this.getIssueScopeKeys(issue));
         const sidebarMeta = this._dataHandler.filterState.metadata;
         if (!sidebarMeta || sidebarMeta.size === 0) return true;
         // platform unknown until outcomes are in
@@ -934,7 +1010,7 @@ export class TestIssueContext extends PollBase {
             if (entry.outcome === TestPhaseOutcome.Unknown) { noResult = true; return; }
             seen = true;
             if (entry.outcome !== TestPhaseOutcome.Success || !!entry.errorFingerprint) resolved = false;
-        }, this.getExpectedPhaseRefs(issue).map(p => p.id), this.stream);
+        }, this.getExpectedPhaseRefs(issue).map(p => p.id), this.statusStream);
         return (seen || noResult) && resolved;
     }
 
@@ -968,7 +1044,7 @@ export class TestIssueContext extends PollBase {
     async ensureSummariesForSearch() {
         // the summary lookup needs the outcomes
         if (!this.isKnownIssuesLoaded || this.outcomesPending || !(this._filterText.get('summary') ?? '').trim()) return;
-        const todo = this.sidebarScopedIssues.filter(i => this.isIssueLoadable(i) && !i.summary && !this._cached_summary.has(i.key) && !this._summaryRequested.has(i.key));
+        const todo = this.scopedIssues.filter(i => this.isIssueLoadable(i) && !i.summary && !this._cached_summary.has(i.key) && !this._summaryRequested.has(i.key));
         if (!todo.length) return;
         todo.forEach(i => this._summaryRequested.add(i.key));
         const batchSize = 8;
@@ -986,8 +1062,6 @@ export class TestIssueContext extends PollBase {
 
     setFilterValues(filterId: string, values: string[]) {
         this._filterValues.set(filterId, new Set(values));
-        this._seededFilters.delete(filterId);
-        this._preSeedValues.delete(filterId);
         this.saveFilterState();
         this.setUpdated();
     }
@@ -1008,15 +1082,13 @@ export class TestIssueContext extends PollBase {
         this._filterValues.clear();
         this._filterText.clear();
         this._showResolved = false;
-        this._seededFilters.clear();
-        this._preSeedValues.clear();
         this.saveFilterState();
         this.setUpdated();
     }
 
     // in-memory only: kept across navigation, lost on full refresh
     private saveFilterState() {
-        const values = savedFilterValues(this._filterValues, this._seededFilters, this._preSeedValues);
+        const values = new Map<string, Set<string>>(Array.from(this._filterValues, ([id, selected]) => [id, new Set(selected)]));
         userStorage.setItem(StoreKey.IssueFilterState, { values, text: new Map(this._filterText), showResolved: this._showResolved });
     }
     get hasActiveFilters() {
@@ -1133,8 +1205,8 @@ export class TestIssueContext extends PollBase {
     private _showResolved: boolean;
     private _pinnedKeys = new Set<string>();
     private _focus?: TrackerFocus;
-    private _seededFilters = new Set<string>();
-    private _preSeedValues = new Map<string, Set<string> | undefined>();
+    private _scopeEnabled = true;
+    private _widenedForOpener = false;
     private _summaryRequested = new Set<string>();
     private _summaryAttempts = new Map<string, number>();
     private _prefetchedTokens = new Set<string>();
@@ -1143,6 +1215,7 @@ export class TestIssueContext extends PollBase {
     private _pendingCache?: { key: string, value: boolean };
     private _issueMetaCache = new Map<TestIssueType, { updated: number, version: number, value: MetadataRef[] }>();
     private _issueStreamCache = new Map<TestIssueType, { updated: number, version: number, value: string[] }>();
+    private _issueScopeCache = new Map<TestIssueType, { updated: number, version: number, value: string[] }>();
     private _issueResolvedCache = new Map<TestIssueType, { updated: number, version: number, contextUpdated: number, value: boolean }>();
     private _onFilterChangeCallback?: (testId: string, filters: string[]) => void;
     private _onDismissCallback?: () => void;

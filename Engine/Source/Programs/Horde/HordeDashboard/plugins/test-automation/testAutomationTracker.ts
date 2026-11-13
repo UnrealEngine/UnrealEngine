@@ -71,6 +71,16 @@ export const trackerFocusFromParams = (envKey: string | undefined, envStreamId: 
 
 export const isFocusedMeta = (focus: TrackerFocus, values: string[]): boolean => metaKeyOf(values) === focus.metaKey;
 
+// compared by value, not identity
+export const isSameFocus = (a?: TrackerFocus, b?: TrackerFocus): boolean => a?.streamId === b?.streamId && a?.metaKey === b?.metaKey;
+
+// one environment in one stream
+export const focusScopeKey = (streamId: string, metaKey: string): string => `${streamId}|${metaKey}`;
+
+// true when the issue reproduced on the focused environment in the focused stream
+export const isInFocusScope = (focus: TrackerFocus, reproducedKeys: readonly string[]): boolean =>
+    reproducedKeys.includes(focusScopeKey(focus.streamId, focus.metaKey));
+
 // the session param alone picks the session host, loaded or not, unless loaded data belongs to another test
 export const trackerHostKind = (input: { sessionId?: string, sessionLoaded: boolean, sessionMatchesTest: boolean, grid: boolean }): 'session' | 'grid' | 'summary' => {
     if (input.sessionId && (!input.sessionLoaded || input.sessionMatchesTest)) return 'session';
@@ -89,19 +99,6 @@ export const initialIssueKeyFor = (input: { urlKey?: string, selectedKey?: strin
     if (input.urlKey === undefined || input.urlKey === input.selectedKey) return undefined;
     if (input.staleKey && input.urlKey === input.staleKey.key) return undefined;
     return input.urlKey;
-};
-
-// a seed is kept only when it does not hide the issue the tracker opens on
-export const focusSeedIds = (hidden: { metadata: boolean, stream: boolean }): readonly ('metadata' | 'stream')[] => (['metadata', 'stream'] as const).filter(id => !hidden[id]);
-
-// seeded ids save their pre-seed value, or nothing when there was none
-export const savedFilterValues = (current: ReadonlyMap<string, Set<string>>, seeded: ReadonlySet<string>, preSeed: ReadonlyMap<string, Set<string> | undefined>): Map<string, Set<string>> => {
-    const saved = new Map<string, Set<string>>();
-    current.forEach((values, id) => {
-        const value = seeded.has(id) ? preSeed.get(id) : values;
-        if (value) saved.set(id, new Set(value));
-    });
-    return saved;
 };
 
 // URL wins; the saved key only applies to the session it was saved for

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { getHordeTheme } from "horde/styles/theme";
 import { mergeStyles, mergeStyleSets, Text, ComboBox, IComboBoxOption, SelectableOptionMenuItemType, IContextualMenuProps, IContextualMenuItem, IconButton, IContextualMenuListProps, Stack, Checkbox, FontIcon, Modal, DefaultButton, ScrollablePane, SelectionZone, DetailsList, Selection, DetailsListLayoutMode, SelectionMode, IColumn, PrimaryButton, Label, TextField, MessageBar, MessageBarType, ContextualMenuItemType } from "@fluentui/react";
 import { MetadataRef, PhaseSessionResult, TestDataHandler, TestNameRef, TestPhaseStatus, TestSessionDetails, TestSessionResult } from "./testData";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
@@ -78,13 +79,24 @@ export const styles = {
 
 let _styles: any;
 
-const getStyles = () => {
+export const getStyles = () => {
 
     const border = `1px solid ${dashboard.darktheme ? "#2D2B29" : "#EDEBE9"}`;
     const highlight = dashboard.darktheme ? "brightness(1.2)" : "brightness(0.9)";
     const textEmphasisColor = dashboard.darktheme? "#ffffff57" : "#00000057";
 
     const styles = _styles ?? mergeStyleSets({
+        // the dark theme's row rules hide Fluent's selected background; forced-colors keeps Fluent's Highlight
+        selectableRows: {
+            selectors: dashboard.darktheme ? {
+                '@media screen and (forced-colors: none)': {
+                    selectors: {
+                        '.ms-DetailsRow.is-selected': { background: getHordeTheme().palette.neutralLight },
+                        '.ms-DetailsRow.is-selected:hover': { background: "#565656" }
+                    }
+                }
+            } : undefined
+        },
         list: {
             selectors: {
                 'a': {
