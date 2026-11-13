@@ -24,15 +24,6 @@ static ISourceControlModule* TryGetSourceControlModule()
 	return FModuleManager::GetModulePtr<ISourceControlModule>("SourceControl");
 }
 
-static bool IsAllFilesEnabled()
-{
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(EnableAllFilesCVarName))
-	{
-		return CVar->GetBool();
-	}
-	return false;
-}
-
 }
 
 FLoreSourceControlSubmittable::FLoreSourceControlSubmittable()
@@ -51,6 +42,7 @@ FLoreSourceControlSubmittable::FLoreSourceControlSubmittable()
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(EnableAllFilesCVarName))
 	{
 		CVarChangedHandle = CVar->OnChangedDelegate().AddRaw(this, &FLoreSourceControlSubmittable::OnCVarChanged);
+		bAllFilesEnabled = CVar->GetBool();
 	}
 
 	Refresh();
@@ -156,7 +148,7 @@ void FLoreSourceControlSubmittable::OnContentPathChanged(const FString& InAssetP
 
 void FLoreSourceControlSubmittable::OnCVarChanged(IConsoleVariable* InConsoleVariable)
 {
-	RequestRefresh();
+	bAllFilesEnabled = InConsoleVariable->GetBool();
 }
 
 void FLoreSourceControlSubmittable::RequestRefresh()
@@ -190,6 +182,4 @@ void FLoreSourceControlSubmittable::Refresh()
 		ConfigDir = MoveTemp(NewConfigDir);
 	}
 	Lock.WriteUnlock();
-
-	bAllFilesEnabled = IsAllFilesEnabled();
 }

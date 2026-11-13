@@ -23,7 +23,7 @@ class ISourceControlProvider;
  * - the project file 
  *
  * The roots are built on construction and refreshed on the game thread whenever the engine exits, the provider changes,
- * the custom projects change, a content path gets mounted or dismounted, or the console variable changes.
+ * the custom projects change, or a content path gets mounted or dismounted.
  */
 class FLoreSourceControlSubmittable
 {
