@@ -704,6 +704,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 	ESubpassHint SubpassHint = ESubpassHint::None;
 	uint8 MultiViewCount = 0;
 	FRDGTexture* ShadingRateTexture = nullptr;
+	FIntRect AccessRect = FIntRect(0, 0, 0, 0);
 
 	/** Accessors for regular output to simplify the syntax to:
 	 *
@@ -776,6 +777,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 		}
 
 		if (ResolveRect != Other.ResolveRect ||
+			AccessRect != Other.AccessRect ||
 			(NumOcclusionQueries != Other.NumOcclusionQueries && Other.NumOcclusionQueries != 0) ||
 			SubpassHint != Other.SubpassHint ||
 			MultiViewCount != Other.MultiViewCount ||
@@ -801,7 +803,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FRenderTargetBindingSlots
 	};
 };
 
-static_assert(sizeof(FRenderTargetBindingSlots) == 256, "FRenderTargetBindingSlots needs to be same size on all platforms.");
+static_assert(sizeof(FRenderTargetBindingSlots) == 272, "FRenderTargetBindingSlots needs to be same size on all platforms.");
 
 /** Static array of shader resource shader that is initialized to nullptr. */
 template<typename TElement, uint32 NumElements>

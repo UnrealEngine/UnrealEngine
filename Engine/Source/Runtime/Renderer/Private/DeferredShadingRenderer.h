@@ -948,8 +948,8 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
 		const FLightSceneInfo* LightSceneInfo,
-		FRDGTextureRef ScreenShadowMaskTexture,
-		FRDGTextureRef ScreenShadowMaskSubPixelTexture);
+		FShadowMaskTexture& ScreenShadowMaskTexture,
+		FShadowMaskTexture& ScreenShadowMaskSubPixelTexture);
 
 	void RenderForwardShadowProjections(
 		FRDGBuilder& GraphBuilder,

@@ -1988,7 +1988,13 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 					if (!SharedScreenShadowMaskTexture || !SharedScreenShadowMaskSubPixelTexture)
 					{
-						const FRDGTextureDesc SharedScreenShadowMaskTextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource | GFastVRamConfig.ScreenSpaceShadowMask));
+						ETextureCreateFlags TexFlags = ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | GFastVRamConfig.ScreenSpaceShadowMask;
+						// UAV is needed for VSM DirectWrite to write the shadow mask directly from the projection CS.
+						if (ShadowSceneRenderer.GetVirtualShadowMapArray().HasAnyShadowData())
+						{
+							TexFlags |= ETextureCreateFlags::UAV;
+						}
+						const FRDGTextureDesc SharedScreenShadowMaskTextureDesc(FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_B8G8R8A8, FClearValueBinding::White, TexFlags));
 						
 						if (!SharedScreenShadowMaskTexture && !bElideScreenShadowMask)
 						{
@@ -2384,13 +2390,17 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					}
 					else // (OcclusionType == FOcclusionType::Shadowmap)
 					{					
-						const auto ClearShadowMask = [&](FRDGTextureRef InScreenShadowMaskTexture)
+						FShadowMaskTexture ShadowMask(ScreenShadowMaskTexture);
+						FShadowMaskTexture SubPixelShadowMask(ScreenShadowMaskSubPixelTexture);
+
+						const auto ClearShadowMask = [&](FShadowMaskTexture& InShadowMask)
 						{
 							// Clear light attenuation for local lights with a quad covering their extents
 							const bool bClearLightScreenExtentsOnly = CVarAllowClearLightSceneExtentsOnly.GetValueOnRenderThread() && SortedLightInfo.SortKey.Fields.LightType != LightType_Directional;
 
 							if (bClearLightScreenExtentsOnly)
 							{
+								FRDGTextureRef InScreenShadowMaskTexture = InShadowMask.Get(/*bForWrite*/ false);
 								FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
 								PassParameters->RenderTargets[0] = FRenderTargetBinding(InScreenShadowMaskTexture, ERenderTargetLoadAction::ENoAction);
 
@@ -2425,27 +2435,28 @@ void FDeferredShadingSceneRenderer::RenderLights(
 							}
 							else
 							{
-								AddClearRenderTargetPass(GraphBuilder, InScreenShadowMaskTexture);
+								InShadowMask.Clear(GraphBuilder);
 							}
 						};
 
 						// Skip clearing if it doesn't exist (due to being elided by VSM projection)
-						if (ScreenShadowMaskTexture)
+						if (!ShadowMask.IsNull())
 						{
-							ClearShadowMask(ScreenShadowMaskTexture);
+							ClearShadowMask(ShadowMask);
 						}
-						if (ScreenShadowMaskSubPixelTexture)
+						if (!SubPixelShadowMask.IsNull())
 						{
-							ClearShadowMask(ScreenShadowMaskSubPixelTexture);
+							ClearShadowMask(SubPixelShadowMask);
 						}
 
+						FShadowMaskTexture NullShadowMask {};
 						if (bIsHairPass)
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, nullptr, ScreenShadowMaskSubPixelTexture);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, NullShadowMask, SubPixelShadowMask);
 						}
 						else
 						{
-							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, ScreenShadowMaskTexture, nullptr);
+							RenderDeferredShadowProjections(GraphBuilder, SceneTextures, &LightSceneInfo, ShadowMask, NullShadowMask);
 						}
 					}
 

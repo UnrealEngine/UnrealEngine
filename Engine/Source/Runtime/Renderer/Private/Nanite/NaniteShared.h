@@ -31,6 +31,7 @@
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "PrimitiveViewRelevance.h"
 #include "RenderUtils.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "NaniteDefinitions.h"
 #include "MeshPassProcessor.h"
 #include "ShaderCompilerCore.h"
@@ -442,6 +443,7 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 		
 		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 
@@ -576,6 +578,7 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 
 		// Force shader model 6.0+
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);

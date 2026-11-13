@@ -115,6 +115,7 @@ bool FNaniteTranslucencyFactory::ShouldCompilePermutation(const FVertexFactorySh
 void FNaniteTranslucencyFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 
 	const bool bUseNaniteUniformBuffers = Parameters.ShaderType->GetFrequency() != SF_RayHitGroup;
 

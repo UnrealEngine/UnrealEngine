@@ -141,7 +141,7 @@ void SendStatsMessage()
 		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_SW_CLUSTERS];
 		uint CurClustersTotal = CurClustersHW + CurClustersSW;
 
-		FVirtualShadowMapProjectionShaderData ProjectionData = DecodeVirtualShadowMapProjectionData(PrevProjectionData, FVirtualShadowMapHandle::MakeFromId(BufferIndex));
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(FVirtualShadowMapHandle::MakeFromId(BufferIndex), PrevProjectionData);
 
 		GPUMessageWriteItem(Mw, ProjectionData.LightId);
 		GPUMessageWriteItem(Mw, CurClustersTotal);
@@ -154,7 +154,7 @@ void SendStatsMessage()
 		uint CurClustersSW = NanitePerformanceFeedback[VSM_NPF_SIZEOF_HEADER + VSM_NPF_SIZEOF_ENTRY * BufferIndex + VSM_NPF_ENTRY_SW_CLUSTERS];
 		uint CurClustersTotal = CurClustersHW + CurClustersSW;
 
-		FVirtualShadowMapProjectionShaderData ProjectionData = DecodeVirtualShadowMapProjectionData(PrevProjectionData, FVirtualShadowMapHandle::MakeFromId(BufferIndex));
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(FVirtualShadowMapHandle::MakeFromId(BufferIndex), PrevProjectionData);
 
 		GPUMessageWriteItem(Mw, ProjectionData.LightId);
 		GPUMessageWriteItem(Mw, CurClustersTotal);

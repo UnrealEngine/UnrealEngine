@@ -649,7 +649,10 @@ void FShadowSceneRenderer::AllocateVirtualShadowMapIds()
 		return;
 	}
 
-	// Directional lights allocated first
+	// Each light's VSMs (clipmaps, cube faces) must be allocated back to back: the projection pass may copy them
+	// as one contiguous range into the projection data uniform buffer (see FVSMProjectionDataUniformBuffer).
+
+	// Directional lights allocated first.
 	for (const FDirectionalLightShadowFrameSetup& FrameSetup : DirectionalLights)
 	{
 		for (int32 TypeId = 0; TypeId < EVirtualShadowTypeId::Max; ++TypeId)
@@ -1047,7 +1050,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	const FMinimalSceneTextures& SceneTextures,
 	const FLightSceneInfo* LightSceneInfo,
 	const EVirtualShadowMapProjectionInputType InputType,
-	FRDGTextureRef OutputScreenShadowMaskTexture)
+	FShadowMaskTexture& OutputScreenShadowMask)
 {
 	if (!VirtualShadowMapArray.HasAnyShadowData())
 	{
@@ -1055,7 +1058,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	}
 
 	// Some lights can elide the screen shadow mask entirely, in which case they will be sampled directly in the lighting shader
-	if (!OutputScreenShadowMaskTexture)
+	if (OutputScreenShadowMask.IsNull())
 	{
 		return;
 	}
@@ -1068,6 +1071,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 	{
 		return;
 	}
+
+	const bool bShadowMaskUntouched = OutputScreenShadowMask.IsCleared();
 	
 	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ++ViewIndex)
 	{
@@ -1096,6 +1101,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 
 				INC_DWORD_STAT(STAT_VSMDirectionalProjectionFull);
 
+				const bool bDirectWrite = bShadowMaskUntouched;
+
 				// Project directional light virtual shadow map
 				::RenderVirtualShadowMapProjection(
 					GraphBuilder,
@@ -1107,8 +1114,9 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 					DirSetup.ClipmapInfos[EVirtualShadowTypeId::Regular].Clipmap,
 					false, // bModulateRGB
 					nullptr, // TiledVSMProjection
-					OutputScreenShadowMaskTexture,
-					DirSetup.ClipmapInfos[EVirtualShadowTypeId::FirstPerson].Clipmap);
+					OutputScreenShadowMask.Get(/*bForWrite*/ true),
+					DirSetup.ClipmapInfos[EVirtualShadowTypeId::FirstPerson].Clipmap,
+					bDirectWrite);
 			}
 			else 
 			{
@@ -1128,7 +1136,7 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						InputType,
 						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
 						InputType == EVirtualShadowMapProjectionInputType::HairStrands ? VirtualShadowMapMaskBitsHairStrands : VirtualShadowMapMaskBits,
-						OutputScreenShadowMaskTexture);
+						OutputScreenShadowMask.Get(/*bForWrite*/ true));
 				}
 				else
 				{
@@ -1144,7 +1152,8 @@ void FShadowSceneRenderer::ApplyVirtualShadowMapProjectionForLight(
 						InputType,
 						*LightSceneInfo,
 						LocalLightSetup.PerLightCacheEntry->GetVirtualShadowMapId(),
-						OutputScreenShadowMaskTexture);
+						LocalLightSetup.PerLightCacheEntry->ShadowMapEntries.Num(),
+						OutputScreenShadowMask.Get(/*bForWrite*/ true));
 				}
 			}			
 		}
@@ -1175,6 +1184,8 @@ static FVSMRenderViewInfo GetRenderViewInfo(const FProjectedShadowInfo* Projecte
 		uint32 MinMipLevel = ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry->ShadowMapEntries[0].ProjectionData.MinMipLevel;
 		Info.MaxCullingViews = Info.NumPrimaryViews * (FVirtualShadowMap::MaxMipLevels - MinMipLevel);
 	}
+
+	ensure(Info.MaxCullingViews <= VSM_MAX_VIEWS_PER_GROUP);
 
 	return Info;
 }
@@ -1218,7 +1229,6 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 	// NOTE: We need to assume the worst case in terms of max mip views because of the way we pack the array
 	// In practice almost all view sets will have the max # of mips unless there are no local lights anyways
 	static constexpr uint32 MaxViews = NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS;
-	static constexpr uint32 MaxPrimaryViews = MaxViews / FVirtualShadowMap::MaxMipLevels;
 
 	// Don't want to run this more than once in a given frame.
 	check(NaniteRenderPasses.IsEmpty());
