@@ -69,7 +69,11 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		InputExtent, InputUVBounds, SourceEncoding, DisplayGamma.x, bInvertedAlpha);
 
 	// Average a TapCount x TapCount grid spanning the pixel's source footprint, so reduction to model
-	// resolution covers the whole footprint. A single tap lands on the pixel center.
+	// resolution covers the whole footprint. A single tap lands on the center of the sampled area.
+	// A pixel only partly covered by the letterboxed content samples just the covered part, so its taps
+	// do not clamp to the content edge.
+	const float2 SampleMin = max(PixelMin, ContentMin);
+	const float2 SampleSize = min(PixelMax, ContentMax) - SampleMin;
 	const float TapSpacing = rcp(float(TapCount));
 	float4 Color = 0.0f;
 	LOOP
@@ -78,7 +82,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		LOOP
 		for (uint TapX = 0; TapX < TapCount; ++TapX)
 		{
-			float2 ModelPosition = PixelMin + (float2(TapX, TapY) + 0.5f) * TapSpacing;
+			float2 ModelPosition = SampleMin + (float2(TapX, TapY) + 0.5f) * TapSpacing * SampleSize;
 			Color += CompositeSampleTexture(InputTexture, InputSampler, ModelToTextureUV(ModelPosition), Sampling, ReconstructionMask);
 		}
 	}
