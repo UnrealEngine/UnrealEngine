@@ -698,8 +698,7 @@ namespace Chaos
 			}
 		}
 
-		FMatrix LocalSimSpaceToWorld(FMatrix::Identity);
-		LocalSimSpaceToWorld.SetOrigin(Solver->GetLocalSpaceLocation());
+		const FMatrix LocalSimSpaceToWorld = GetLocalSpaceToWorld(*Solver);
 		MeshBuilder.Draw(Context.PDI, LocalSimSpaceToWorld, FMaterials::GetInstance().GetClothMaterialColor()->GetRenderProxy(), Chaos::Private::GetDepthPriority(), false, false);
 	}
 #endif  // #if WITH_EDITOR
@@ -2547,6 +2546,8 @@ namespace Chaos
 				(Softs::FSolverVec2)(Softs::FPBDSphericalConstraint::GetWeightedFloatMaxDistance(Cloth->GetConfig()->GetProperties(Cloth->GetLODIndex(Solver)), FVector2f(0.f, 1.f))),
 				Cloth->GetWeightMapByProperty(Solver, Softs::FPBDSphericalConstraint::MaxDistanceName),
 				NumParticles);
+			const Softs::FPBDSphericalConstraint* const MaxDistanceConstraint = Solver->GetClothConstraints(ParticleRangeId).GetMaximumDistanceConstraints().Get();
+			const FReal MaxDistanceScale = MaxDistanceConstraint ? (FReal)MaxDistanceConstraint->GetScale() : (FReal)1.;
 
 			const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
 			const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetAnimationPositions(Solver);
@@ -2571,7 +2572,7 @@ namespace Chaos
 					}
 					else
 					{
-						DrawLine(Context.PDI, Position, Position + GetWorldVector(*Solver, Normals[Index]) * MaxDistance, FLinearColor::White);
+						DrawLine(Context.PDI, Position, Position + GetWorldVector(*Solver, Normals[Index]) * MaxDistance * MaxDistanceScale, FLinearColor::White);
 					}
 				}
 			}
