@@ -56,7 +56,7 @@ public:
 	 * @param EffectPattern Only effects whose asset name matches: a case-insensitive substring, or /regex/. Empty for any.
 	 * @return The snapshot.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Classes = "", CPP_Default_Tags = "", CPP_Default_Properties = ""), Category = "PlayCheck")
 	static FPlayCheckSceneSnapshot GetSceneSnapshot(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		TOptional<TArray<FString>> Properties, EPlayCheckSceneDetail Detail = EPlayCheckSceneDetail::Summary, const FString& Subject = TEXT("player"), double Radius = 0.0,
 		const FString& NamePattern = TEXT(""), int32 MaxActors = 0, bool bIncludeEnvironment = false, bool bBearingFromView = false,
@@ -85,7 +85,8 @@ public:
 	 * @param MaxActors Most actors to list, differing first; 1..1000.
 	 * @return The comparison.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Classes = "", CPP_Default_Tags = "", CPP_Default_Properties = "",
+		CPP_Default_Worlds = "", CPP_Default_Collections = ""), Category = "PlayCheck")
 	static FPlayCheckSceneComparison CompareWorlds(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, TOptional<TArray<FString>> Properties,
 		TOptional<TArray<FString>> Worlds, TOptional<TArray<FString>> Collections, const FString& NamePattern = TEXT(""), bool bOnlyDifferences = false,
 		bool bIncludeEffects = true, const FString& EffectPattern = TEXT(""), bool bIncludeEnvironment = false, int32 MaxActors = 100);
@@ -126,7 +127,7 @@ public:
 	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return The hits, and where the trace started and ended.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Direction = ""), Category = "PlayCheck")
 	static FPlayCheckSceneTrace TraceScene(const FString& From, const FString& To, TOptional<FVector> Direction, double Distance = 10000.0, double Radius = 0.0,
 		ECollisionChannel Channel = ECC_Visibility, bool bAllHits = false, bool bTraceComplex = false, int32 MaxHits = 20, const FString& World = TEXT(""));
 
@@ -148,7 +149,7 @@ public:
 	 * @param bIgnoreOtherTargets The other matching actors do not block sight, only the rest of the scene: for cover, where a dummy in front of another is not cover. Off by default (the physical answer).
 	 * @return Each target's visibility, nearest first.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Classes = "", CPP_Default_Tags = ""), Category = "PlayCheck")
 	static FPlayCheckSceneSight CheckLineOfSight(const FString& From, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		const FString& NamePattern = TEXT(""), double Radius = 0.0, int32 MaxTargets = 50, ECollisionChannel Channel = ECC_Visibility, bool bIncludeEnvironment = false,
 		bool bTraceComplex = false, const FString& World = TEXT(""), bool bIgnoreOtherTargets = false);
@@ -170,7 +171,7 @@ public:
 	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return What is under each.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Classes = "", CPP_Default_Tags = ""), Category = "PlayCheck")
 	static FPlayCheckSceneGround ProbeGround(const FString& Subject, TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		const FString& NamePattern = TEXT(""), double MaxDepth = 10000.0, double GroundedTolerance = 5.0, ECollisionChannel Channel = ECC_Visibility, int32 MaxActors = 50,
 		const FString& World = TEXT(""));
@@ -197,7 +198,8 @@ public:
 	 * @param bIgnoreOtherTargets With bCheckLineOfSight, the other listed actors do not block sight, only the rest of the scene: who a blast reaches when only walls and props are cover.
 	 * @return The actors inside the shape.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_Extent = "", CPP_Default_HalfHeight = "0.000000",
+		CPP_Default_Classes = "", CPP_Default_Tags = ""), Category = "PlayCheck")
 	static FPlayCheckSceneOverlap OverlapScene(const FString& Center, EPlayCheckSceneOverlapShape Shape, double Radius, TOptional<FVector> Extent, double HalfHeight,
 		TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags, const FString& NamePattern = TEXT(""), bool bCheckLineOfSight = false,
 		ECollisionChannel SightChannel = ECC_Visibility, bool bIncludeCenterActor = false, bool bIncludeEnvironment = false, int32 MaxActors = 50,
@@ -225,7 +227,7 @@ public:
 	 * @param bRecordEffects Also record each effect (Niagara or Cascade system) that starts or stops playing, for GetRecordedEffects. On by default.
 	 * @return The recording's status.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Classes = "", CPP_Default_Tags = "", CPP_Default_Properties = ""), Category = "PlayCheck")
 	static FPlayCheckSceneRecordingStatus StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
 		TOptional<TArray<FString>> Properties, const FString& NamePattern = TEXT(""), const FString& Subject = TEXT("player"), int32 EveryNFrames = 1, bool bWriteJsonLines = true,
 		bool bIncludeEnvironment = false, const FString& Name = TEXT(""), const FString& World = TEXT(""), bool bCaptureLogs = true,
@@ -261,7 +263,7 @@ public:
 	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return The frames.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_FromFrame = "", CPP_Default_ToFrame = ""), Category = "PlayCheck")
 	static FPlayCheckSceneFrames GetRecordedFrames(TOptional<int64> FromFrame, TOptional<int64> ToFrame, int32 Every = 1,
 		const FString& NamePattern = TEXT(""), int32 MaxFrames = 30, const FString& World = TEXT(""));
 
@@ -283,7 +285,7 @@ public:
 	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return The lines, oldest first.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_FromFrame = "", CPP_Default_ToFrame = ""), Category = "PlayCheck")
 	static FPlayCheckSceneLogs GetRecordedLogs(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& CategoryPattern = TEXT(""),
 		const FString& TextPattern = TEXT(""), EPlayCheckSceneLogVerbosity Verbosity = EPlayCheckSceneLogVerbosity::Log, int32 MaxLines = 200,
 		const FString& World = TEXT(""));
@@ -301,7 +303,7 @@ public:
 	 * @param World Which world, as for GetSceneSnapshot.
 	 * @return The effects and counts.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_FromFrame = "", CPP_Default_ToFrame = ""), Category = "PlayCheck")
 	static FPlayCheckSceneRecordedEffects GetRecordedEffects(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& AssetPattern = TEXT(""),
 		int32 MaxEffects = 200, const FString& World = TEXT(""));
 
@@ -320,7 +322,7 @@ public:
 	 * @param MaxLines Most lines to return, the latest kept when more match; 1..5000.
 	 * @return The merged lines, oldest first, and the recordings they came from.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read", CPP_Default_FromServerTimeMs = "", CPP_Default_ToServerTimeMs = ""), Category = "PlayCheck")
 	static FPlayCheckSceneTimeline GetSceneTimeline(const TArray<FString>& RecordingPaths, TOptional<int64> FromServerTimeMs, TOptional<int64> ToServerTimeMs,
 		const FString& CategoryPattern = TEXT(""), const FString& TextPattern = TEXT(""), EPlayCheckSceneLogVerbosity Verbosity = EPlayCheckSceneLogVerbosity::Log,
 		int32 MaxLines = 200);
