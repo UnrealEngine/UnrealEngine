@@ -221,6 +221,39 @@ void ShowPythonDisabledNotification()
 	MessageLog.Notify(ErrorMessage, EMessageSeverity::Error, true /*bForce*/);
 }
 
+/**
+ * Outside an editor process (a -game run, say), a plugin that declares modules but has none that auto-load in this process has none of the
+ * code its Python startup script was written against, so the script can only fail. Editor-flavored processes (including commandlets
+ * and cooked editors) always run theirs: nothing here changes what they did.
+ * Plugins that declare no modules, or that are unknown to the plugin manager (a project's own content mount), always run theirs.
+ */
+static bool ShouldRunContentModuleStartupScript(const FString& InContentModuleName)
+{
+	if (GIsEditor)
+	{
+		return true;
+	}
+
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(InContentModuleName);
+	// FindPlugin also returns discovered-but-disabled plugins; a content mount sharing such a name is not that plugin's content
+	if (!Plugin || !Plugin->IsEnabled())
+	{
+		return true;
+	}
+
+	const TArray<FModuleDescriptor>& Modules = Plugin->GetDescriptor().Modules;
+	return Modules.IsEmpty() || Modules.ContainsByPredicate([](const FModuleDescriptor& Module)
+	{
+		// LoadingPhase=None modules are never auto-loaded, so being eligible to load here says nothing about being loaded: only
+		// count them if something has explicitly loaded them. Every other phase is loaded by the plugin manager when eligible.
+		if (Module.LoadingPhase == ELoadingPhase::None)
+		{
+			return FModuleManager::Get().IsModuleLoaded(Module.Name);
+		}
+		return Module.IsLoadedInCurrentConfiguration();
+	});
+}
+
 } // namespace UE::Python::Private
 
 /** Util struct to set the sys.argv data for Python when executing a file with arguments */
@@ -3767,6 +3800,11 @@ void FPythonScriptPlugin::CompletePythonContentModuleLoad(const FString& InConte
 		}
 		if (!FPaths::FileExists(StartupScript))
 		{
+			PythonContentModules[ContentModuleIndex].bStartupScriptRun = true;
+		}
+		else if (!UE::Python::Private::ShouldRunContentModuleStartupScript(ContentModuleInfo.Name))
+		{
+			UE_LOGF(LogPython, Log, "Skipping start-up script %ls: none of the modules of plugin '%ls' are auto-loaded in this process", *StartupScript, *ContentModuleInfo.Name);
 			PythonContentModules[ContentModuleIndex].bStartupScriptRun = true;
 		}
 		else
