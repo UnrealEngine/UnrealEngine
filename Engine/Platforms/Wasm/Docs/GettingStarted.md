@@ -402,7 +402,7 @@ Then open `http://127.0.0.1:8900/index.html`.
 
 | Parameter | Effect |
 |---|---|
-| `?args=<UE command line>` | Engine arguments, URL-encoded (`%20` for spaces). A first token without `-` is a map to open. Development and Debug pages accept everything. Test and Shipping accept only a `/Game/...` map, `-culture=`, `-WebQualityPreset=` and `-WebScreenPercentage=`; other arguments are dropped with a `PAGE ARGS` console line. The **Query Args** setting changes this. |
+| `?args=<UE command line>` | Engine arguments, URL-encoded (`%20` for spaces). A first token without `-` is a map to open. Development and Debug pages accept everything. Test and Shipping accept only a `/Game/...` map, `-culture=`, `-WebQualityPreset=` and `-WebScreenPercentage=`; other arguments are dropped with a `PAGE ARGS` console line. Shipping then ignores the map, as it ignores any map on the command line (unless the target defines `UE_ALLOW_MAP_OVERRIDE_IN_SHIPPING=1`): it opens the Game Default Map. The **Query Args** setting changes this. |
 | `?tier=forward` / `?tier=deferred` | Force a renderer tier (section 1). `?tier=mobile` is the same as `forward`; `?tier=desktop` asks for the experimental desktop tier. |
 | `?sw=0` | No service worker: nothing is cached, and an already-registered worker is removed. |
 | `?debug=1` | Overlay with frame rate, load steps, memory, the last engine lines and cache state. Ctrl+Alt+D toggles it. |
@@ -654,8 +654,13 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 - No virtual shadow maps on either web tier: they need Nanite, which the web platform does not support, so shadows render
   with cascaded shadow maps even in a project that sets `r.Shadow.Virtual.Enable=1` (the Third Person and First Person
   templates do).
-- iOS: use a Test or Shipping build for gameplay. With a Development build, compiling the game's code alone holds about
-  913 MiB and Safari closes the tab about 12 s in. A Test build runs a large map but peaks at about 1.8 GiB.
+- iOS: use a Shipping build for gameplay. The installed (Launcher) engine builds games in DebugGame, Development and
+  Shipping only; a source build can also build Test. With a Development build, compiling the game's code alone holds
+  about 913 MiB and Safari closes the tab about 12 s in; a Shipping build's takes about 540 MiB (Lyra). A Test build runs
+  a large map but peaks at about 1.8 GiB. Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in
+  **Project Settings > Maps & Modes**) and the console (unless the target sets `bUseConsoleInShipping`). Logging is off in
+  both Test and Shipping unless the target sets `bUseLoggingInShipping`; the `WebGPU tier:` line prints in every
+  configuration.
 - Safari, under investigation: Safari 26.6 on macOS does not load a large project's Test build (Lyra), because the
   JavaScript engine's memory grows past about 5 GB within 30 s and the tab is closed. On iPhone, Safari draws the 3D
   scene black with no WebGPU errors, while the same build draws it in Chrome on macOS.
