@@ -208,6 +208,26 @@ void SetPropertyBindMode(EBindMode Mode)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Property binder
 
+struct FIndexedEnum
+{
+	FEnumId			Id;
+	const UEnum*	Enum;
+	friend bool operator==(FIndexedEnum, FIndexedEnum) = default;
+	friend uint32 GetTypeHash(FIndexedEnum In) { return GetTypeHash(In.Id); }
+};
+
+class FBindQueue
+{
+public:
+	void					Request(FIndexedEnum Request) { EnumRequests.Add(Request); }
+	void					Request(FIndexedStruct Request) { StructRequests.Add(Request); }
+	TArray<FIndexedStruct>	BindSchemas();
+
+private:
+	TSet<FIndexedEnum, DefaultKeyFuncs<FIndexedEnum>, TInlineSetAllocator<16>>		EnumRequests;
+	TSet<FIndexedStruct, DefaultKeyFuncs<FIndexedStruct>, TInlineSetAllocator<16>>	StructRequests;
+};
+
 static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 {
 	switch (MaskedCastFlags)
@@ -237,12 +257,14 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 class FPropertyBinder
 {
 public:
-	FPropertyBinder(FBindId Id, EMemberPresence InOccupancy)
-	: Owner(Id)
+	FPropertyBinder(FIndexedStruct InOwner, EMemberPresence InOccupancy, FBindQueue& OutQueue)
+	: Owner(InOwner.Id)
+	, bDataDefinedOwner(!InOwner.Struct->IsNative())
+	, Queue(OutQueue)
 	, Occupancy(InOccupancy)
 	{}
 
-	void											BindSuper(FDeclId SuperId);
+	void											BindSuper(const UStruct* SuperStruct);
 	void											BindMember(FProperty* Property);
 	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
@@ -255,6 +277,8 @@ public:
 
 private:
 	const FBindId									Owner;
+	const bool										bDataDefinedOwner;
+	FBindQueue&										Queue;
 	FOptionalDeclId									Super;
 	TOptional<FScopeId>								OwnerScope;
 	const EMemberPresence							Occupancy;
@@ -284,6 +308,28 @@ private:
 		return OwnerScope.GetValue();
 	}
 
+	inline FBindId IndexDependency(const UStruct* Struct)
+	{
+		const FBindId Id = GIds.Indexer.IndexBindId(IndexType(Struct));
+		if (!Struct->IsNative())
+		{
+			checkf(bDataDefinedOwner, TEXT("Native '%s' references data-defined struct '%s'"), *GIds.Debug.Print(Owner), *Struct->GetPathName());
+			Queue.Request({ Id, Struct });
+		}
+		return Id;
+	}
+
+	inline FEnumId IndexDependency(const UEnum* Enum)
+	{
+		const FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
+		if (!Enum->IsNative())
+		{
+			checkf(bDataDefinedOwner, TEXT("Native '%s' references data-defined enum '%s'"), *GIds.Debug.Print(Owner), *Enum->GetPathName());
+			Queue.Request({ Id, Enum });
+		}
+		return Id;
+	}
+
 	inline FMemberBinding BindAsRange(FProperty* Property, FRangeBinding RangeBinding, FMemberBinding Inner)
 	{
 		if (Inner.InnermostType.IsLeaf() && Inner.InnermostType.AsLeaf().Bind.Type == ELeafBindType::BitfieldBool)
@@ -311,9 +357,7 @@ private:
 
 	inline FMemberBinding BindAsStruct(FProperty* Property, UScriptStruct* Struct)
 	{
-		const FType Type = IndexType(GetEffectiveStruct(Struct));
-		const FBindId BindId = GIds.Indexer.IndexBindId(Type);
-		return BindAsStruct(Property, BindId);
+		return BindAsStruct(Property, IndexDependency(GetEffectiveStruct(Struct)));
 	}
 
 	inline static FBitfieldBoolBindType MakeBitfieldBool(uint8 BitIdx)
@@ -335,7 +379,7 @@ private:
 	inline FMemberBinding BindEnum(FEnumProperty* Property)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Property->GetEnum()));
+		FEnumId Id = IndexDependency(Property->GetEnum());
 		Out.InnermostId = FInnerId(Id);
 		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOfEnum(Property->GetEnum())};
 		Out.InnermostType = FMemberBindType(Leaf);
@@ -346,7 +390,7 @@ private:
 	{
 		if (const UEnum* Enum = Property->GetIntPropertyEnum())
 		{
-			OutEnumId = FInnerId(GIds.Indexer.IndexEnum(IndexType(Enum)));
+			OutEnumId = FInnerId(IndexDependency(Enum));
 			return FLeafBindType(ELeafBindType::Enum, ELeafWidth::B8);
 		}
 		return FLeafBindType(ELeafBindType::IntU, ELeafWidth::B8);
@@ -519,10 +563,11 @@ private:
 	}
 };
 
-void FPropertyBinder::BindSuper(FDeclId SuperId)
+void FPropertyBinder::BindSuper(const UStruct* SuperStruct)
 {
 	check(!IsDense());
 
+	const FDeclId SuperId = LowerCast(IndexDependency(SuperStruct));
 	Super = SuperId;
 
 	FMemberBinding Member;
@@ -557,27 +602,30 @@ inline void BindMembers(FPropertyBinder& Out, const UStruct* Struct)
 	}
 }
 
-static void BindMembers(FBindId Id, EMemberPresence Occupancy, FOptionalDeclId SuperId, TConstArrayView<const UStruct*> StructsToWalk)
+static void BindMembers(FIndexedStruct Owner, EMemberPresence Occupancy, const UStruct* SparseSuper, TConstArrayView<const UStruct*> StructsToWalk, FBindQueue& OutQueue)
 {
-	FPropertyBinder Binder(Id, Occupancy);
-	if (SuperId)
+	FPropertyBinder Binder(Owner, Occupancy, OutQueue);
+	if (SparseSuper)
 	{
-		Binder.BindSuper(SuperId.Get());
+		Binder.BindSuper(SparseSuper);
 	}
 	for (const UStruct* Struct : StructsToWalk)
 	{
 		BindMembers(/* out */ Binder, Struct);
 	}
 
-	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
-	GUE.Metadata.BindMetadata(Id, Binder.GetMembersFlags());
+	GUE.Schemas.BindStruct(Owner.Id, Binder.GetMembers(), Binder.Declare());
+	GUE.Metadata.BindMetadata(Owner.Id, Binder.GetMembersFlags());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Schema binding and entry points
 
-static bool BindStructSchema(FBindId Id, const UStruct* Struct)
+static bool BindStructSchema(FIndexedStruct Indexed, FBindQueue& OutQueue)
 {
+	const FBindId Id = Indexed.Id;
+	const UStruct* Struct = Indexed.Struct;
+
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
 		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
@@ -597,7 +645,7 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct)
 	const bool bDense = (Occupancy == EMemberPresence::RequireAll);
 
 	TArray<const UStruct*, TInlineAllocator<8>> StructsToWalk;
-	FOptionalDeclId SuperId;
+	const UStruct* SparseSuper = nullptr;
 	if (const UStruct* Super = GetSuperToBind(Struct))
 	{
 		if (bDense)
@@ -610,12 +658,12 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct)
 		}
 		else
 		{
-			SuperId = GIds.Indexer.IndexDeclId(IndexType(Super));
+			SparseSuper = Super;
 		}
 	}
 	StructsToWalk.Add(Struct);
 
-	BindMembers(Id, Occupancy, SuperId, StructsToWalk);
+	BindMembers(Indexed, Occupancy, SparseSuper, StructsToWalk, OutQueue);
 
 	AddDynamicStruct(Struct, Id);
 
@@ -627,32 +675,53 @@ static bool BindStructSchema(FBindId Id, const UStruct* Struct)
 	return true;
 }
 
-void BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs)
+TArray<FIndexedStruct> FBindQueue::BindSchemas()
 {
-	for (const UStruct* Struct : NewStructs)
+	TArray<FIndexedStruct> Out;
+	for (auto It = StructRequests.CreateConstIterator(); It; ++It)
 	{
-		FType Type = IndexType(Struct);
-		FBindId BindId = GIds.Indexer.IndexBindId(Type);
-
-		// The id can still be held by another live struct with this name, e.g. a class retired by Blueprint compilation.
-		// todo: The native condition could be replaced with a check but the current OnNewCompiledInTypes implementation implies the same package can be processed more than once)
-		if (!Struct->IsNative())
+		const FIndexedStruct Pending = *It;
+		const UStruct* Owner = FindDynamicStructOwner(Pending.Id);
+		if (Owner == Pending.Struct)
 		{
-			if (const UStruct* Owner = FindDynamicStructOwner(BindId))
-			{
-				DropStruct(Owner);
-			}
+			continue; // Already bound as exactly this struct
 		}
 
-		if (BindStructSchema(BindId, Struct))
+		// The id can still be held by another live but retired/renamed (BP compilation) struct that was originally bound with this name
+		if (Owner)
 		{
-			OutBoundStructs.Add(Struct);
+			check(!Pending.Struct->IsNative());
+			DropStruct(Owner);
+		}
+
+		if (BindStructSchema(Pending, *this))
+		{
+			Out.Add(Pending);
 		}
 
 		GUE.Factories->BindScratch.Reset();
 	}
 
 	GUE.Factories->BindScratch.Empty();
+
+	for (FIndexedEnum Pending : EnumRequests)
+	{
+		DeclareEnum(Pending.Id, Pending.Enum);
+	}
+
+	EnumRequests.Reset();
+	StructRequests.Reset();
+	return Out;
+}
+
+void BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndexedStruct>& OutBoundStructs)
+{
+	FBindQueue Queue;
+	for (const UStruct* Struct : NewStructs)
+	{
+		Queue.Request({ GIds.Indexer.IndexBindId(IndexType(Struct)), Struct });
+	}
+	OutBoundStructs.Append(Queue.BindSchemas());
 }
 
 void BindStructDefaults(FBindId Id, const UStruct* Struct)
@@ -666,9 +735,11 @@ void BindStructDefaults(FBindId Id, const UStruct* Struct)
 
 void BindStruct(FBindId Id, const UStruct* Struct)
 {
-	if (BindStructSchema(Id, Struct))
+	FBindQueue Queue;
+	Queue.Request({ Id, Struct });
+	for (FIndexedStruct BoundStruct : Queue.BindSchemas())
 	{
-		BindStructDefaults(Id, Struct);
+		BindStructDefaults(BoundStruct.Id, BoundStruct.Struct);
 	}
 }
 

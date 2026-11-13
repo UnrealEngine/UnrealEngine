@@ -989,8 +989,8 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 
 		const FUObjectLoadStats& Stats = GetUObjectLoadStats();
 		const uint32 NumFreedBefore = Stats.NumFreedBindings.load();
-		TArray<const UStruct*> Bound;
-		BindNewStructs({Current}, Bound);
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Current}, Bound);
 
 		CHECK(Bound.Num() == 1);
 		CHECK(!FindDynamicStruct(Retired));
@@ -1041,6 +1041,142 @@ TEST_CASE_NAMED(FNessUObjectTypeUnregisterTest, "System::Core::Serialization::Ne
 		DropEnum(Current);
 		Retired->MarkAsGarbage();
 		Current->MarkAsGarbage();
+	}
+}
+
+static const UPropertyBag* MakeIntBag(const TCHAR* MemberBase)
+{
+	FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(MemberBase), EPropertyBagPropertyType::Int32);
+	return UPropertyBag::GetOrCreateFromDescs({Desc});
+}
+
+static const UPropertyBag* MakeStructBag(const TCHAR* MemberBase, const UScriptStruct* Member)
+{
+	FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(MemberBase), EPropertyBagPropertyType::Struct, Member);
+	return UPropertyBag::GetOrCreateFromDescs({Desc});
+}
+
+static FIndexedStruct Canonical(const UStruct* Struct)
+{
+	return { GIds.Indexer.IndexBindId(IndexType(Struct)), Struct };
+}
+
+// Data-defined dependencies discovered while binding a struct are bound by the same pass
+TEST_CASE_NAMED(FNessUObjectBindQueueTest, "System::Core::Serialization::Ness::UObject::BindQueue", "[Core][Ness]")
+{
+	SECTION("TransitiveDependencies")
+	{
+		const UPropertyBag* Leaf = MakeIntBag(TEXT("Leaf"));
+		const UPropertyBag* Mid = MakeStructBag(TEXT("Mid"), Leaf);
+		const UPropertyBag* Root = MakeStructBag(TEXT("Root"), Mid);
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Root}, Bound);
+		REQUIRE(Bound.Num() == 3);
+		CHECK(Bound[0] == Canonical(Root));
+		CHECK(Bound[1] == Canonical(Mid));
+		CHECK(Bound[2] == Canonical(Leaf));
+
+		// Schemas are bound by the pass, defaults are bound by the caller under the returned ids
+		for (FIndexedStruct BoundStruct : Bound)
+		{
+			CHECK(FindDynamicStruct(BoundStruct.Struct) == FOptionalBindId(BoundStruct.Id));
+			CHECK(GUE.Schemas.FindStruct(BoundStruct.Id) != nullptr);
+			CHECK(GUE.Defaults.Find(BoundStruct.Id) == nullptr);
+			BindStructDefaults(BoundStruct.Id, BoundStruct.Struct);
+			CHECK(GUE.Defaults.Find(BoundStruct.Id) != nullptr);
+		}
+
+		for (FIndexedStruct BoundStruct : Bound)
+		{
+			DropStruct(BoundStruct.Struct);
+			CHECK(GUE.Schemas.FindStruct(BoundStruct.Id) == nullptr);
+			CHECK(GUE.Defaults.Find(BoundStruct.Id) == nullptr);
+		}
+	}
+
+	SECTION("SharedDependencyBoundOnce")
+	{
+		const UPropertyBag* Leaf = MakeIntBag(TEXT("SharedLeaf"));
+		const UPropertyBag* RootA = MakeStructBag(TEXT("SharedRootA"), Leaf);
+		const UPropertyBag* RootB = MakeStructBag(TEXT("SharedRootB"), Leaf);
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({RootA, RootB}, Bound);
+		CHECK(Bound.Num() == 3);
+		CHECK(Bound.Contains(Canonical(RootA)));
+		CHECK(Bound.Contains(Canonical(RootB)));
+		CHECK(Bound.Contains(Canonical(Leaf)));
+
+		DropStruct(RootA);
+		DropStruct(RootB);
+		DropStruct(Leaf);
+	}
+
+	SECTION("BoundDependencyIsNotRevisited")
+	{
+		const UPropertyBag* Leaf = MakeIntBag(TEXT("BoundLeaf"));
+		const UPropertyBag* Root = MakeStructBag(TEXT("BoundRoot"), Leaf);
+		FBindId LeafId = BindTransientStruct(Leaf);
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Root}, Bound);
+		REQUIRE(Bound.Num() == 1);
+		CHECK(Bound[0] == Canonical(Root));
+		CHECK(FindDynamicStruct(Leaf) == FOptionalBindId(LeafId));
+
+		DropStruct(Root);
+		DropStruct(Leaf);
+	}
+
+	SECTION("DuplicateRequestsBindOnce")
+	{
+		const UPropertyBag* Bag = MakeIntBag(TEXT("Duplicate"));
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Bag, Bag}, Bound);
+		CHECK(Bound.Num() == 1);
+
+		DropStruct(Bag);
+	}
+
+	SECTION("SparseSuperIsBound")
+	{
+		UScriptStruct* Base = NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueMemberName(TEXT("SparseBase")));
+		Base->AddCppProperty(new FIntProperty(Base, MakeUniqueMemberName(TEXT("BaseInt"))));
+		Base->StaticLink(/*bRelinkExistingProperties*/ true);
+		UScriptStruct* Derived = NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueMemberName(TEXT("SparseDerived")));
+		Derived->SetSuperStruct(Base);
+		Derived->AddCppProperty(new FIntProperty(Derived, MakeUniqueMemberName(TEXT("DerivedInt"))));
+		Derived->StaticLink(/*bRelinkExistingProperties*/ true);
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Derived}, Bound);
+		REQUIRE(Bound.Num() == 2);
+		CHECK(Bound[0] == Canonical(Derived));
+		CHECK(Bound[1] == Canonical(Base));
+		CHECK(GUE.Schemas.GetDeclaration(Bound[0].Id).Super == FOptionalDeclId(LowerCast(Bound[1].Id)));
+
+		DropStruct(Derived);
+		DropStruct(Base);
+	}
+
+	SECTION("EnumInContainerIsDeclared")
+	{
+		UEnum* Enum = NewTransientEnum({TEXT("A"), TEXT("B")});
+		FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(TEXT("Enums")), EPropertyBagContainerType::Array, EPropertyBagPropertyType::Enum, Enum);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({Desc});
+		const FEnumId EnumId = GIds.Indexer.IndexEnum(IndexType(Enum));
+		CHECK(GUE.Enums.Find(EnumId) == nullptr);
+
+		FBindId Id = BindTransientStruct(Bag);
+		REQUIRE(FindDynamicEnum(Enum) == FOptionalEnumId(EnumId));
+		CHECK(GUE.Enums.Get(EnumId).GetEnumerators().Num() == 2);
+
+		DropStruct(Bag);
+		DropEnum(Enum);
+		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
+		CHECK(GUE.Enums.Find(EnumId) == nullptr);
 	}
 }
 

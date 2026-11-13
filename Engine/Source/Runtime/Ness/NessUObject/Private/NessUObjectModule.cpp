@@ -112,7 +112,7 @@ private:
 	
 	FDelegateHandle			PostCDODelegateHandle;
 	TSet<TWeakObjectPtr<const UField>>	PendingDataDefinedTypes;
-	TArray<const UStruct*>	PendingDefaultBinds;
+	TArray<FIndexedStruct>	PendingDefaultBinds;
 	TSet<FName>				CompletedCompiledInPackages;
 };
 
@@ -161,6 +161,7 @@ void FNessBindingCapture::OnTypeUnregistered(const UField* Field)
 	}
 
 	// Bindings are found by pointer, drop them before another type reuses this address
+	PendingDefaultBinds.RemoveAll([Field](FIndexedStruct In) { return In.Struct == Field; });
 	if (const UEnum* Enum = Cast<UEnum>(Field))
 	{
 		DropEnum(Enum);
@@ -226,7 +227,7 @@ void FNessBindingCapture::OnNewEnums(TConstArrayView<const UEnum*> NewEnums)
 
 void FNessBindingCapture::OnNewStructs(TConstArrayView<const UStruct*> NewStructs)
 {
-	BindNewStructs(NewStructs, PendingDefaultBinds);
+	BindStructSchemas(NewStructs, PendingDefaultBinds);
 }
 
 void FNessBindingCapture::OnNewCompiledInTypes()
@@ -289,12 +290,11 @@ void FNessBindingCapture::OnNewCompiledInTypes()
 
 void FNessBindingCapture::DispatchDefaultBinds()
 {
-	TArray<const UStruct*> DefaultBinds = MoveTemp(PendingDefaultBinds);
-	for (const UStruct* Struct : DefaultBinds)
+	TArray<FIndexedStruct> DefaultBinds;
+	Swap(DefaultBinds, PendingDefaultBinds);
+	for (FIndexedStruct DefaultBind : DefaultBinds)
 	{
-		FType Type = IndexType(Struct);
-		FBindId Id = GIds.Indexer.IndexBindId(Type);
-		BindStructDefaults(Id, Struct);
+		BindStructDefaults(DefaultBind.Id, DefaultBind.Struct);
 	}
 }
 

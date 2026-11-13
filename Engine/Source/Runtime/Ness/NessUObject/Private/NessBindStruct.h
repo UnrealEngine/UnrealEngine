@@ -18,8 +18,17 @@ enum class EBindMode : uint8;
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Struct binding and removal
 
-// Binds data defined and compiled-in structs, first dropping any other struct holding their name's id
-void			BindNewStructs(TConstArrayView<const UStruct*> NewStructs, TArray<const UStruct*>& OutBoundStructs);
+struct FIndexedStruct
+{
+	FBindId			Id;
+	const UStruct*	Struct;
+	friend bool operator==(FIndexedStruct, FIndexedStruct) = default;
+	friend uint32 GetTypeHash(FIndexedStruct In) { return GetTypeHash(In.Id); }
+};
+
+// Binds the schemas of NewStructs and of the data-defined types they reach, first dropping any other type holding their name's id
+// @param OutBoundStructs appends only the structs it bound, leaving their defaults to the caller
+void			BindStructSchemas(TConstArrayView<const UStruct*> NewStructs, TArray<FIndexedStruct>& OutBoundStructs);
 void			BindStructDefaults(FBindId Id, const UStruct* Struct);
 // Drops what Struct is bound as, looked up by pointer rather than by its current name. No-op if it isn't bound
 void			DropStruct(const UStruct* Struct);

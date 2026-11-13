@@ -85,27 +85,26 @@ void DeclareNewEnums(TConstArrayView<const UEnum*> NewEnums)
 {
 	for (const UEnum* Enum : NewEnums)
 	{
-		FEnumId Id = GIds.Indexer.IndexEnum(IndexType(Enum));
-
-		// The id can still be held by another live enum with this name
-		if (!Enum->IsNative())
-		{
-			if (const UEnum* Owner = FindDynamicEnumOwner(Id))
-			{
-				DropEnum(Owner);
-			}
-		}
-
-		DeclareEnum(Id, Enum);
+		DeclareEnum(GIds.Indexer.IndexEnum(IndexType(Enum)), Enum);
 	}
 }
 
 bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 {
-	if (GUE.Enums.Find(Id))
+	const UEnum* Owner = FindDynamicEnumOwner(Id);
+
+	if (Owner == Enum)
 	{
-		return false;
+		return false; // Already declared as exactly this enum
 	}
+
+	if (Owner)
+	{
+		// The id can still be held by another live but retired/renamed enum that was originally declared with this name
+		check(!Enum->IsNative());
+		DropEnum(Owner);
+	}
+	checkSlow(!GUE.Enums.Find(Id));
 
 	EEnumMode Mode = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? EEnumMode::Flag : EEnumMode::Flat;
 
