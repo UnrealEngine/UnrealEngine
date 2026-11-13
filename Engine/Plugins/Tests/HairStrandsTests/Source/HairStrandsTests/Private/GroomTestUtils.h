@@ -6,6 +6,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "HAL/IConsoleManager.h"
 #include "HairDescription.h"
 #include "Math/Vector2D.h"
 #include "Misc/AutomationTest.h"
@@ -68,6 +69,16 @@ namespace UE::Groom::Test
 
 	/** Builds and waits for completion. NotCompleted if the completion delegate never ran. */
 	EBuildOutcome BuildBinding(UGroomBindingAsset* Binding);
+
+	/** FScopedCVar tag: its default is shared, so a scope ending elsewhere could unset these overrides. */
+	inline constexpr const TCHAR* CVarTag = TEXT("HairStrandsTests");
+
+	/** True if the cvar exists and reads Value: a console setting outranks FScopedCVar's SetByTemp override. */
+	inline bool HasCVarValue(const TCHAR* Name, int32 Value)
+	{
+		const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name);
+		return Var && Var->GetInt() == Value;
+	}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

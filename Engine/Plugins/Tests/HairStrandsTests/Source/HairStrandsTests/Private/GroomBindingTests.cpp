@@ -14,6 +14,8 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopedCVar.h"
 #include "Templates/Function.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -86,46 +88,18 @@ namespace UE::Groom::Test
 	 */
 	TEST_CLASS_WITH_FLAGS(MeshLock, "Editor.Groom", GroomReproTestFlags)
 	{
-		struct FCVarOverride
-		{
-			IConsoleVariable* Var = nullptr;
-			int32 RestoreValue = 0;
-			uint32 RestoreSetBy = 0;
-
-			void Set(const TCHAR* Name, int32 Value)
-			{
-				Var = IConsoleManager::Get().FindConsoleVariable(Name);
-				if (Var)
-				{
-					RestoreValue = Var->GetInt();
-					RestoreSetBy = uint32(Var->GetFlags()) & ECVF_SetByMask;
-					Var->Set(Value, ECVF_SetByCode);
-				}
-			}
-
-			// Restores the priority too, else later lower-priority writers (e.g. editor settings at SetByProjectSetting) are ignored
-			void Restore()
-			{
-				if (Var)
-				{
-					Var->Set(RestoreValue, ECVF_SetByCode);
-					Var->SetFlags(EConsoleVariableFlags((uint32(Var->GetFlags()) & ~uint32(ECVF_SetByMask)) | RestoreSetBy));
-				}
-			}
-		};
-
-		FCVarOverride AsyncMeshCompilation;
-		FCVarOverride AsyncBindingCompilation;
+		TOptional<FScopedCVar<int32>> AsyncMeshCompilation;
+		TOptional<FScopedCVar<int32>> AsyncBindingCompilation;
 		TStrongObjectPtr<UGroomAsset> Groom;
 		TStrongObjectPtr<USkeletalMesh> Mesh;
 		const ITargetPlatform* CookPlatform = nullptr;
 
 		BEFORE_EACH()
 		{
-			AsyncMeshCompilation.Set(TEXT("Editor.AsyncSkinnedAssetCompilation"), 1);
-			AsyncBindingCompilation.Set(TEXT("Editor.AsyncGroomBindingCompilation"), 1);
-			ASSERT_THAT(IsNotNull(AsyncMeshCompilation.Var));
-			ASSERT_THAT(IsNotNull(AsyncBindingCompilation.Var));
+			AsyncMeshCompilation.Emplace(TEXT("Editor.AsyncSkinnedAssetCompilation"), 1, CVarTag);
+			AsyncBindingCompilation.Emplace(TEXT("Editor.AsyncGroomBindingCompilation"), 1, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("Editor.AsyncSkinnedAssetCompilation"), 1)));
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("Editor.AsyncGroomBindingCompilation"), 1)));
 
 			ITargetPlatformManagerModule& PlatformManager = GetTargetPlatformManagerRef();
 			CookPlatform = PlatformManager.FindTargetPlatform(TEXT("Windows"));
@@ -140,8 +114,8 @@ namespace UE::Groom::Test
 
 		AFTER_EACH()
 		{
-			AsyncMeshCompilation.Restore();
-			AsyncBindingCompilation.Restore();
+			AsyncMeshCompilation.Reset();
+			AsyncBindingCompilation.Reset();
 		}
 
 		/** Cook-path lock: lock the mesh, cache its render data for CookPlatform, then run InWhileLocked before unlocking. */

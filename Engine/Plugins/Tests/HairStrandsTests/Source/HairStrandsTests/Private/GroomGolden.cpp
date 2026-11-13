@@ -678,6 +678,32 @@ namespace UE::Groom::Test
 		}
 	}
 
+	bool FingerprintStrandsBuild(const UGroomAsset& Groom, int32 GroupIndex, FString& Out)
+	{
+		using namespace GoldenSummary;
+
+		FGroomGoldenGroupData Data;
+		if (!BuildGroomGoldenData(&Groom, GroupIndex, Data))
+		{
+			return false;
+		}
+		const bool bWithInterpolation = Groom.NeedsInterpolationData(GroupIndex);
+		FObjectRef Summary = MakeShared<FJsonObject>();
+		Summary->SetObjectField(TEXT("StrandsHeader"), Summarize(Data.StrandsHeader));
+		Summary->SetObjectField(TEXT("GuidesHeader"), Summarize(Data.GuidesHeader));
+		// Goldens drop the bit hash of positions (machine dependent); within one process it is exact
+		Summary->SetStringField(TEXT("StrandsPositionHash"), ToHex(Data.StrandsHeader.Hash.PositionHash));
+		Summary->SetStringField(TEXT("GuidesPositionHash"), ToHex(Data.GuidesHeader.Hash.PositionHash));
+		Summary->SetObjectField(TEXT("ClusterHeader"), Summarize(Data.ClusterHeader));
+		if (bWithInterpolation)
+		{
+			Summary->SetObjectField(TEXT("InterpolationHeader"), Summarize(Data.InterpolationHeader));
+		}
+		Summary->SetObjectField(TEXT("Bulk"), Summarize(Data.Bulk, bWithInterpolation));
+		Out = ToString(Summary);
+		return true;
+	}
+
 	void CheckGolden(FAutomationTestBase& Test, const FString& Name, UGroomAsset& Groom, UGroomBindingAsset* Binding)
 	{
 		using namespace GoldenSummary;
