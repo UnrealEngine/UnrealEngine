@@ -116,8 +116,10 @@ function showUnsupported(stop) {
 }
 function fail(message, stop) {
   if (failed || recovering) return;
-  // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name)
-  const kind = stop === 'file' ? null : classifyLine(String(message)) || abortKind(String(message));
+  // a page opened from disk is a setup stop whatever its text holds (a project named OOM puts "OOM" in the launcher name); a
+  // stop the page names (this browser, GPU, device or site) keeps its card whatever the browser's text in it says (a refused
+  // WebGPU adapter's "out of memory" is the GPU's, not the game's memory)
+  const kind = stop === 'file' ? null : classifyLine(String(message)) || (stop ? null : abortKind(String(message)));
   if (kind) { failKind(kind, String(message)); return; }
   // (a stop's own card wins: a page opened from disk fails its fetches too)
   if (!stop && networkLost(String(message))) {
@@ -700,10 +702,16 @@ function classifyLine(t) {
   if (/(?:^(?:HARNESS ABORT )?(?:Fatal error: ){0,2}|^(?:HARNESS ABORT )?(?:Fatal error: ){1,2}\[File:[^\]\n]*\] \[Line: \d+\]\s+|^(?:\[[^\]\n]*\])*Log(?:Memory|Trace): Fatal(?: error)?: )(?:Ran out of memory|OOM allocating \d)|^Cannot enlarge memory|^Aborted\((?:OOM\b|Cannot enlarge memory)/.test(t)) return 'out-of-memory';
   return null;
 }
-// An abort's message (onAbort, the window's error event): any text that names a lost device or running out of memory
+// An abort's message (onAbort, the window's error event, the game module's start failing): any text that names a lost device
+// or running out of memory (in capitals: "Out of memory"; OOM only as a whole word, so "room" is not one), and each engine's
+// refusal of the game's memory as its whole message, alone or after the loader's "The game could not start: " (or the error
+// event's "Uncaught "): WebKit's
+// "RangeError: Out of memory", V8's "RangeError: WebAssembly.Memory(): could not allocate memory" and SpiderMonkey's thrown
+// string "out of memory". Another text that only contains "out of memory" in lower case (a TypeError's) is not one
+const memoryRefusal = /^(?:Uncaught )?(?:The game could not start: )?(?:RangeError: (?:Out of memory|WebAssembly\.Memory\(\): could not allocate memory)|out of memory)$/;
 function abortKind(t) {
   if (/WEBGPU ERROR device lost|WebGPU device lost/.test(t)) return 'device-lost';
-  return /Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t) ? 'out-of-memory' : null;
+  return /Ran out of memory|Out of memory|Cannot enlarge memory|\bOOM\b/.test(t) || memoryRefusal.test(t) ? 'out-of-memory' : null;
 }
 // This page's stops are anchored (PageContract.md, Page hooks): classifyLine and rememberLine take only the engine's own line
 // shapes, so a printed line that quotes a browser's text cannot stop the game or lead its card. The WebGPU bindings may then
@@ -755,7 +763,8 @@ function showToast() {
 // - a lost device: the RHI calls ueOnWebGPUDeviceLost before its fatal error. <meta name="ue-device-lost">: stop (the default:
 //   the error card; after a deferred or desktop start it also keeps this tab on the forward renderer, so the player's reload
 //   starts forward) or reload (the page reloads, on the forward renderer after a deferred or desktop start; a
-//   second loss within a minute, a harness run, or a page that cannot keep the marker stops on the card)
+//   second loss within a minute, a loss after two automatic reloads in this tab's session, a harness run, or a page that
+//   cannot keep the marker stops on the card)
 // - a graphics device out of memory (an uncaptured GPUOutOfMemoryError): the RHI calls ueOnWebGPUOutOfMemory just before its
 //   out-of-memory stop, whose card follows; after a deferred or desktop start the hook keeps this tab on the forward renderer,
 //   as a lost device's stop does (recordGpuFallback), so the player's reload starts forward
@@ -879,11 +888,21 @@ window.ueOnWebGPUDeviceLost = (reason, message) => {
   recordGpuFallback('device-lost', 'device-lost-forward');
   if (pageMeta('ue-device-lost', 'stop') !== 'reload' || harness || failed || recovering || coverState === 'ended') return false;
   const lastKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLostAt';
-  let last = 0;
-  try { last = Number(sessionStorage.getItem(lastKey)) || 0; sessionStorage.setItem(lastKey, String(Date.now())); } catch (e) { return false; }
+  const countKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLostReloads';
+  let last = 0, count = 0;
+  try {
+    last = Number(sessionStorage.getItem(lastKey)) || 0;
+    count = Number(sessionStorage.getItem(countKey)) || 0;
+    sessionStorage.setItem(lastKey, String(Date.now()));
+  } catch (e) { return false; }
   if (Date.now() - last < 60000) return false;   // twice in a minute: the card
-  return restartPage(upper ? 'device-lost-forward' : 'device-lost', upper ? { why: 'device-lost', from, at: Date.now() } : null,
-    'PAGE DEVICE_LOST reload' + (upper ? ' on the forward renderer (from ' + from + ')' : ''));
+  // a loss that comes back on every start, each more than a minute apart: two automatic reloads in this tab, then the card
+  if (count >= 2) { console.log('PAGE DEVICE_LOST no reload: ' + count + ' automatic reloads in this tab'); return false; }
+  try { sessionStorage.setItem(countKey, String(count + 1)); } catch (e) { return false; }   // counted before the reload is set up
+  if (restartPage(upper ? 'device-lost-forward' : 'device-lost', upper ? { why: 'device-lost', from, at: Date.now() } : null,
+    'PAGE DEVICE_LOST reload' + (upper ? ' on the forward renderer (from ' + from + ')' : ''))) return true;
+  try { sessionStorage.setItem(countKey, String(count)); } catch (e) { /* storage off: no reload either way */ }   // no reload: not counted
+  return false;
 };
 // A graphics device out of memory (an uncaptured GPUOutOfMemoryError): the RHI calls this on the browser main thread just before
 // its out-of-memory stop, with device 'page' (the page's device) or 'engine' (a device the engine made). The stop and its card
@@ -1216,11 +1235,69 @@ for (const name of ['ue-ready', 'ue-site-ready', 'ue-interactive']) window.addEv
 // Sound: an AudioContext made before a gesture starts suspended (the autoplay rules). The first click, key or touch anywhere
 // resumes it; the hint says so while it waits. A return visit that the browser trusts plays at once
 function audioContext() { return window.Module && Module.ueAudioContext; }
+let audioHidden = null;     // the context the page suspended while the tab is hidden (below)
+let audioResuming = null;   // { context } of the page's latest resume still in flight (the context still reads 'suspended')
+function resumeContext(context) {
+  const resuming = { context };
+  audioResuming = resuming;
+  context.resume().catch(() => {}).then(() => { if (audioResuming === resuming) audioResuming = null; });
+}
 function resumeAudio() {
   const context = audioContext();
-  if (context && context.state !== 'running') context.resume().catch(() => {});
+  if (context && context.state !== 'running' && document.visibilityState !== 'hidden') resumeContext(context);
 }
 for (const type of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(type, resumeAudio, { capture: true });
+// A hidden tab is silent (WebKit browsers on iOS otherwise play on in the background and show the page as Now Playing): when the
+// tab hides or the page goes, the page suspends a running context, one WebKit holds 'interrupted' (it plays again by itself when
+// the interruption ends), or one the page's own resume is still starting, and on the way back resumes only the one it suspended.
+// A context the game suspended or closed stays as it is; the gesture resume above waits while the tab is hidden
+function mediaState(state) {
+  try { if (navigator.mediaSession) navigator.mediaSession.playbackState = state; } catch (e) { /* no media session */ }
+}
+function hideAudio() {
+  const context = audioContext();
+  if (!context || !(context.state === 'running' || context.state === 'interrupted'
+    || (audioResuming && audioResuming.context === context && context.state !== 'closed'))) return;
+  audioResuming = null;
+  audioHidden = context;
+  context.suspend().catch(() => {});
+  mediaState('paused');
+}
+function showAudio() {
+  const context = audioHidden;
+  if (!context || document.visibilityState === 'hidden') return;
+  audioHidden = null;
+  mediaState('none');
+  // (not only 'suspended': a suspend still in flight reads 'running', and the resume queues behind it)
+  if (context === audioContext() && context.state !== 'closed') resumeContext(context);
+}
+// A context the game makes while the tab is hidden (a tab hidden while the game loads; a return visit the browser trusts plays
+// without a gesture) has no hide event of its own: while the tab is hidden the page looks for one once a second (hidden tabs
+// run timers about that often anyway) and suspends it as above; a context the game leaves suspended stays as it is
+let audioWatch = 0;
+function watchHiddenAudio() {
+  if (audioWatch || document.visibilityState !== 'hidden') return;
+  audioWatch = setInterval(() => {
+    if (document.visibilityState !== 'hidden') { unwatchHiddenAudio(); return; }
+    // (also the context the page suspended, if the game plays it again while the tab is hidden)
+    const context = audioContext();
+    if (context && (context.state === 'running' || context.state === 'interrupted')) hideAudio();
+  }, 1000);
+}
+function unwatchHiddenAudio() {
+  if (audioWatch) clearInterval(audioWatch);
+  audioWatch = 0;
+}
+function hidePage() { hideAudio(); watchHiddenAudio(); }
+function showPage() {
+  if (document.visibilityState === 'hidden') watchHiddenAudio();   // (a pageshow in a hidden tab)
+  else unwatchHiddenAudio();
+  showAudio();
+}
+document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? hidePage() : showPage()));
+window.addEventListener('pagehide', hidePage);
+window.addEventListener('pageshow', showPage);
+watchHiddenAudio();   // a page that starts in a hidden tab (opened in the background) has no hide event
 
 // The key hint from <meta name="ue-hint" content="Esc=Menu;Tab=Controls"> (none by default). A game that installs
 // Module.ueWebPage and sets wanted=false (its menu is open) shows only the first key's entry ("Back to the game" for Esc)
