@@ -472,7 +472,10 @@ public:
 		PassDeclaredPrimaryOutputOverride.Reset();
 	}
 
-	/** Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision. */
+	/**
+	 * Creates a zero-based target. PF_Unknown selects scene color; an explicit format preserves caller precision.
+	 * Scene color always has alpha here: compositing requires r.PostProcessing.PropagateAlpha, which forces FloatRGBA or FP32.
+	 */
 	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
@@ -486,6 +489,18 @@ public:
 	 * initialized for the current view.
 	 */
 	static UE_API EPixelFormat GetSceneColorFormatChecked(EPixelFormat Fallback = PF_FloatRGBA);
+
+	/**
+	 * Format for pass-owned intermediates: FP32 for FP32 input, FP16 otherwise.
+	 * Intermediates may be sampled bilinearly, so FP32 intermediates assume an RHI that
+	 * filters FP32 (D3D12, Vulkan, Metal).
+	 * Decoding can exceed the FP16 range, so shaders that store decoded input in an FP16
+	 * intermediate bound it with CompositeClampToHalf.
+	 */
+	static EPixelFormat GetIntermediateFormat(EPixelFormat InputFormat)
+	{
+		return InputFormat == PF_A32B32G32R32F ? PF_A32B32G32R32F : PF_FloatRGBA;
+	}
 
 protected:
 

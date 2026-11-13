@@ -42,6 +42,7 @@ class FCompositePassBlurShader : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FVector4f, Samples, [UCompositePassBlur::MaxRadius])
 		SHADER_PARAMETER(uint32, WriteEncoding)
 		SHADER_PARAMETER(FVector2f, DisplayGamma)
+		SHADER_PARAMETER(uint32, bClampToHalf)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -205,9 +206,7 @@ namespace UE::Composite::Private
 
 		const EPixelFormat InputFormat = InputTexture.Texture->Desc.Format;
 		const bool bUseFullPrecision = InputFormat == PF_A32B32G32R32F;
-		const EPixelFormat IntermediateFormat = bUseFullPrecision
-			? PF_A32B32G32R32F
-			: PF_FloatRGBA;
+		const EPixelFormat IntermediateFormat = GetIntermediateFormat(InputFormat);
 
 		FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 		if (!Output.IsValid())
@@ -246,6 +245,9 @@ namespace UE::Composite::Private
 				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Source), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 
 			Parameters->WriteEncoding = static_cast<uint32>(WriteEncoding);
+			// Decoding can exceed the FP16 range, so bound it when the result stays linear in FP16.
+			Parameters->bClampToHalf = ReadEncoding != EEncoding::Linear && WriteEncoding == EEncoding::Linear
+				&& Destination.Texture->Desc.Format == PF_FloatRGBA;
 
 			FCompositePassBlurShader::FPermutationDomain AxisPermutation = PermutationVector;
 			AxisPermutation.Set<FCompositePassBlurShader::FReadEncodingDim>(static_cast<int32>(ReadEncoding));

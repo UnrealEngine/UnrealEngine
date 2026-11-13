@@ -35,9 +35,7 @@
 #include "Layers/CompositeLayerPlate.h"
 #include "Materials/MaterialInstance.h"
 #include "Styling/SlateIconFinder.h"
-#include "UI/CompositePlatePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
-#include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Text/STextBlock.h"
@@ -146,31 +144,6 @@ void FCompositeLayerPlateCustomization::CustomizeLayerDetails(IDetailLayoutBuild
 			.OnApplyMaterialToActor(this, &FCompositeLayerPlateCustomization::ApplyMaterialToActor)
 		];
 		
-		IDetailGroup& PassesGroup = PlateCategory.AddGroup("Passes", LOCTEXT("PassesGroupName", "Passes"), false, true);
-
-		PassesGroup.AddWidgetRow()
-		.WholeRowContent()
-		[
-			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositePlatePassListOwner>(Plate))
-			.OnLayoutSizeChanged(FSimpleDelegate::CreateSP(this, &FCompositeLayerCustomization::RequestLayoutRefresh))
-		];
-	}  
-	else
-	{
-		// Can't display plate pass panel if multiple plates are selected, so simply put a "Multiple Values" entry in the property list
-		PlateCategory.AddCustomRow(LOCTEXT("PassesGroupName", "Passes"))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("PassesGroupName", "Passes"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		]
-		.ValueContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("MultipleValues", "Multiple Values"))
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-		];
 	}
 }
 

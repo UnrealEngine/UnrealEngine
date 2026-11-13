@@ -34,6 +34,10 @@
 
 const FLazyName UCompositeLayerPlate::CompositeTextureName = FLazyName(TEXT("CompositeTexture"));
 
+#if WITH_EDITOR
+UCompositeLayerPlate::FOnCompositeMeshesAdded UCompositeLayerPlate::OnCompositeMeshesAdded;
+#endif
+
 #define LOCTEXT_NAMESPACE "Composite"
 
 namespace UE
@@ -366,9 +370,30 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
+#if WITH_EDITOR
+	const TArray<TSoftObjectPtr<AActor>> PreviousMeshes = CompositeMeshes;
+#endif
+
 	SpawnableBindings.CachePreEditState(CompositeMeshes);
 	SetCompositeMeshesInternal(MoveTemp(InCompositeMeshes));
 	SpawnableBindings.SyncOnPropertyChange(CompositeMeshes, GetWorld());
+
+#if WITH_EDITOR
+	TArray<TSoftObjectPtr<AActor>> AddedMeshes;
+	for (const TSoftObjectPtr<AActor>& Mesh : CompositeMeshes)
+	{
+		// Actors rejected as already in use were nulled by RefreshCompositeMeshActors.
+		if (!Mesh.IsNull() && !PreviousMeshes.Contains(Mesh))
+		{
+			AddedMeshes.AddUnique(Mesh);
+		}
+	}
+
+	if (!AddedMeshes.IsEmpty())
+	{
+		OnCompositeMeshesAdded.Broadcast(this, AddedMeshes);
+	}
+#endif
 }
 
 void UCompositeLayerPlate::SetCompositeMeshesInternal(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
@@ -748,45 +773,50 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 		}
 	}
 
-	const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;
-
-	FPassInputDecl PassInput;
-
-	if (bActiveCompositeMeshes)
+	// The plate's own chain does not depend on the layers below it, so additional post-processing locations
+	// (such as the screen-space reflection branch) reuse it instead of running its layer passes again.
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TextureId, &InContext, &InFrameAllocator]()
 	{
-		switch (PlateMode)
+		FPassInputDecl ChainInput;
+
+		const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;
+		if (bActiveCompositeMeshes)
 		{
-		case ECompositePlateMode::Texture:
+			switch (PlateMode)
 			{
-				// For accurate blending through the holdout mask, the built-in custom render pass
-				// for composite meshes already unpremultiplies the alpha and makes it opaque.
-				// 
-				// We replicate this behavior here automatically with an additional alpha transform pass
-				// when composite meshes are in use, and the PlateMode is set to "Texture".
-				FTranslucencyPassProxy* AlphaPassProxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ MakeExternalInput(TextureId) });
-				AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
-				AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
+			case ECompositePlateMode::Texture:
+				{
+					// For accurate blending through the holdout mask, the built-in custom render pass
+					// for composite meshes already unpremultiplies the alpha and makes it opaque.
+					//
+					// We replicate this behavior here automatically with an additional alpha transform pass
+					// when composite meshes are in use, and the PlateMode is set to "Texture".
+					FTranslucencyPassProxy* AlphaPassProxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ MakeExternalInput(TextureId) });
+					AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
+					AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
 
-				PassInput = MakePassInput(AlphaPassProxy);
+					ChainInput = MakePassInput(AlphaPassProxy);
+				}
+				break;
+
+			case ECompositePlateMode::CompositeMesh:
+				// Prioritize the built-in custom render pass when enabled over TextureId
+				ChainInput = MakeExternalInput(ResourceId::BuiltInCRP);
+				break;
+
+			default:
+				checkNoEntry();
+				break;
 			}
-			break;
-		
-		case ECompositePlateMode::CompositeMesh:
-			// Prioritize the built-in custom render pass when enabled over TextureId
-			PassInput = MakeExternalInput(ResourceId::BuiltInCRP);
-			break;
-		
-		default:
-			checkNoEntry();
-			break;
 		}
-	}
-	else
-	{
-		PassInput = MakeExternalInput(TextureId);
-	}
+		else
+		{
+			ChainInput = MakeExternalInput(TextureId);
+		}
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);

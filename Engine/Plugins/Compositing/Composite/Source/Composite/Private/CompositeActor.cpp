@@ -252,7 +252,9 @@ namespace UE
 
 				if (InCompositeActor.bEnableScreenSpaceReflections)
 				{
-					const int32 BranchSourceIndex = Branch.ProxyIndex - 1;
+					// External writes can affect any layer, including the otherwise-shareable prefix.
+					const int32 BranchSourceIndex = Context.bHasPostProcessingExternalWrites ? INDEX_NONE : Branch.ProxyIndex - 1;
+					const int32 BranchLayerIndex = Context.bHasPostProcessingExternalWrites ? 0 : Branch.LayerIndex;
 
 					TArray<FCompositeCorePassProxy*> BranchedLayerProxies;
 
@@ -262,7 +264,7 @@ namespace UE
 						? UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex])
 						: EmptyInput;
 					Context.ResetForAdditionalLocation();
-					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, Branch.LayerIndex);
+					RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, BranchedLayerProxies, BranchInput, BranchLayerIndex);
 					ensureMsgf(!BranchedLayerProxies.IsEmpty(), TEXT("Unexpected empty branch proxy array."));
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
@@ -491,6 +493,41 @@ void ACompositeActor::Tick(float DeltaTime)
 			PropagateCurrentRenderingState();
 		}
 	}
+
+#if WITH_EDITOR
+	// Captures are registered here per pass. A pass that moved to another actor, or that is gone, leaves its captures behind,
+	// so drop them whether or not this actor renders. Passes only change actors through editor moves and their undo, so
+	// game builds skip this.
+	bool bRemovedStaleCaptures = false;
+	for (auto It = SceneCapturesPerPass.CreateIterator(); It; ++It)
+	{
+		const UCompositePassBase* Pass = It.Key().Get();
+		if (Pass && Pass->GetTypedOuter<ACompositeActor>() == this)
+		{
+			continue;
+		}
+
+		for (TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : It.Value().Components)
+		{
+			if (IsValid(SceneCapture))
+			{
+				RemoveInstanceComponent(SceneCapture);
+				SceneCapture->UnregisterComponent();
+				SceneCapture->DestroyComponent();
+				bRemovedStaleCaptures = true;
+			}
+		}
+		It.RemoveCurrent();
+	}
+
+	if (bRemovedStaleCaptures)
+	{
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->BroadcastComponentsEdited();
+		}
+	}
+#endif
 
 	const bool bIsRendering = IsRendering();
 

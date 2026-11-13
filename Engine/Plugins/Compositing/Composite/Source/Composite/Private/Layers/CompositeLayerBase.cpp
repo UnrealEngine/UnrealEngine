@@ -5,7 +5,15 @@
 #include "CompositeActor.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+
+static TAutoConsoleVariable<bool> CVarCompositeShareLayerPassChains(
+	TEXT("Composite.ShareLayerPassChains"),
+	true,
+	TEXT("Share location-independent layer pass chains between post-processing locations.\n")
+	TEXT("0: Rebuild each location's chain. 1: Share eligible chains (default)."),
+	ECVF_Default);
 
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -160,6 +168,75 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 			}
 		}
 	}
+}
+
+namespace UE::Composite::Private
+{
+	/** True when a pass graph reads only frame-wide external resources, so its output is identical at every location. */
+	bool IsLocationIndependent(const UE::CompositeCore::FPassInputDecl& InDecl)
+	{
+		using namespace UE::CompositeCore;
+
+		if (InDecl.IsType<FPassExternalResourceDesc>())
+		{
+			return true;
+		}
+
+		if (InDecl.IsType<const FCompositeCorePassProxy*>())
+		{
+			const FCompositeCorePassProxy* Proxy = InDecl.Get<const FCompositeCorePassProxy*>();
+			// Undeclared inputs fall back to the location's own inputs.
+			if (Proxy == nullptr || Proxy->GetNumDeclaredInputs() == 0)
+			{
+				return false;
+			}
+
+			for (int32 InputIndex = 0; InputIndex < Proxy->GetNumDeclaredInputs(); ++InputIndex)
+			{
+				if (!IsLocationIndependent(Proxy->GetDeclaredInput(InputIndex)))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Internal resources are the location's scene color.
+		return false;
+	}
+}
+
+UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetSharedLayerPassChain(FCompositeTraversalContext& InContext, TFunctionRef<UE::CompositeCore::FPassInputDecl()> BuildChain) const
+{
+	if (!CVarCompositeShareLayerPassChains.GetValueOnAnyThread())
+	{
+		return BuildChain();
+	}
+
+	const TWeakObjectPtr<const UCompositeLayerBase> LayerKey(this);
+
+	if (!InContext.bCollectPreprocessingPasses && !InContext.bHasPostProcessingExternalWrites)
+	{
+		if (const UE::CompositeCore::FPassInputDecl* SharedChain = InContext.SharedLayerPassOutputs.Find(LayerKey))
+		{
+			return *SharedChain;
+		}
+	}
+
+	// Track scene-texture use by this chain alone, since the flag accumulates across layers.
+	const bool bPreviousNeedsSceneTextures = InContext.bNeedsSceneTextures;
+	InContext.bNeedsSceneTextures = false;
+	UE::CompositeCore::FPassInputDecl Chain = BuildChain();
+	const bool bChainNeedsSceneTextures = InContext.bNeedsSceneTextures;
+	InContext.bNeedsSceneTextures = bPreviousNeedsSceneTextures || bChainNeedsSceneTextures;
+
+	if (InContext.bCollectPreprocessingPasses && !InContext.bHasPostProcessingExternalWrites
+		&& !bChainNeedsSceneTextures && UE::Composite::Private::IsLocationIndependent(Chain))
+	{
+		InContext.SharedLayerPassOutputs.Add(LayerKey, Chain);
+	}
+
+	return Chain;
 }
 
 ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FCompositeTraversalContext& InContext) const

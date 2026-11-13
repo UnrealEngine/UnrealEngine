@@ -341,16 +341,14 @@ FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::Co
 		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedSceneDepthCapture.Get(), CachedSceneDepthCapture->TextureTarget, RenderTargetResolution, RTF_R32f);
 	}
 	
-	// Setup child shadow pass proxy
-	FCompositeCorePassProxy* InputProxy;
+	// Scene depth without jitter as an external texture.
+	const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
 
+	// Shadow map texture
+	const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
+
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, SceneDepthId, ShadowMapId, &InContext, &InFrameAllocator]()
 	{
-		// Scene depth without jitter as an external texture.
-		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
-
-		// Shadow map texture
-		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
-
 		// Setup shadow pass inputs
 		FPassInputDeclArray PassInputs;
 		PassInputs.SetNum(2);
@@ -362,14 +360,12 @@ FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::Co
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 		ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
 
-		// Set input proxy as shadow pass
-		InputProxy = ShadowProxy;
-	}
+		FPassInputDecl ChainInput;
+		ChainInput.Set<const FCompositeCorePassProxy*>(ShadowProxy);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<const FCompositeCorePassProxy*>(InputProxy);
-
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);

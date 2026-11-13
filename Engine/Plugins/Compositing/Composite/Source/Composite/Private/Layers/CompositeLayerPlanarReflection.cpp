@@ -316,14 +316,18 @@ FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::Com
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 
-	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ TexId });
+	const FPassInputDecl PassInput = GetSharedLayerPassChain(InContext, [this, TexId, &InContext, &InFrameAllocator]()
+	{
+		FPassInputDecl ChainInput;
+		ChainInput.Set<FPassExternalResourceDesc>({ TexId });
 
-	FPlanarReflectionPassProxy* PlanarReflectionProxy = InFrameAllocator.Create<FPlanarReflectionPassProxy>(FPassInputDeclArray{ PassInput });
-	PlanarReflectionProxy->ReflectionStrength = ReflectionStrength;
-	PassInput.Set<const FCompositeCorePassProxy*>(PlanarReflectionProxy);
+		FPlanarReflectionPassProxy* PlanarReflectionProxy = InFrameAllocator.Create<FPlanarReflectionPassProxy>(FPassInputDeclArray{ ChainInput });
+		PlanarReflectionProxy->ReflectionStrength = ReflectionStrength;
+		ChainInput.Set<const FCompositeCorePassProxy*>(PlanarReflectionProxy);
 
-	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
+		AddChildPasses(ChainInput, InContext, InFrameAllocator, LayerPasses);
+		return ChainInput;
+	});
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);

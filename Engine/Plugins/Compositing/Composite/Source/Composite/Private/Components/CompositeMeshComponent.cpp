@@ -98,6 +98,36 @@ void UCompositeMeshComponent::SetMaterialType(ECompositeMeshMaterialType InMater
 	}
 }
 
+void UCompositeMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Material)
+{
+	Super::SetMaterial(ElementIndex, Material);
+	if (ElementIndex == 0)
+	{
+		UpdateMaterialType();
+	}
+}
+
+void UCompositeMeshComponent::UpdateMaterialType()
+{
+	UMaterialInterface* CurrentMaterial = GetMaterial(0);
+	if (IsValid(CurrentMaterial))
+	{
+		UMaterial* ParentMaterial = CurrentMaterial->GetBaseMaterial();
+		if (ParentMaterial == DefaultLitMaskedMaterial)
+		{
+			MaterialType = ECompositeMeshMaterialType::DefaultLitMasked;
+		}
+		else if (ParentMaterial == DefaultUnlitAlphaCompositeMaterial)
+		{
+			MaterialType = ECompositeMeshMaterialType::DefaultUnlitAlphaComposite;
+		}
+		else
+		{
+			MaterialType = ECompositeMeshMaterialType::Custom;
+		}
+	}
+}
+
 void UCompositeMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
 	Super::CreateRenderState_Concurrent(Context);
@@ -111,23 +141,7 @@ void UCompositeMeshComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 
 			if (CompositeMesh.IsValid())
 			{
-				UMaterialInterface* CurrentMaterial = CompositeMesh->GetMaterial(0);
-				if (IsValid(CurrentMaterial))
-				{
-					UMaterial* ParentMaterial = CurrentMaterial->GetBaseMaterial();
-					if (ParentMaterial == CompositeMesh->DefaultLitMaskedMaterial)
-					{
-						CompositeMesh->MaterialType = ECompositeMeshMaterialType::DefaultLitMasked;
-					}
-					else if (ParentMaterial == CompositeMesh->DefaultUnlitAlphaCompositeMaterial)
-					{
-						CompositeMesh->MaterialType = ECompositeMeshMaterialType::DefaultUnlitAlphaComposite;
-					}
-					else
-					{
-						CompositeMesh->MaterialType = ECompositeMeshMaterialType::Custom;
-					}
-				}
+				CompositeMesh->UpdateMaterialType();
 			}
 		});
 }
@@ -135,13 +149,14 @@ void UCompositeMeshComponent::CreateRenderState_Concurrent(FRegisterComponentCon
 #if WITH_EDITOR
 void UCompositeMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	// Construction scripts rerun by Super can assign a material and change the inferred type.
+	const ECompositeMeshMaterialType SelectedMaterialType = MaterialType;
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MaterialType))
 	{
-		SetMaterialType(MaterialType);
+		SetMaterialType(SelectedMaterialType);
 	}
 }
 #endif

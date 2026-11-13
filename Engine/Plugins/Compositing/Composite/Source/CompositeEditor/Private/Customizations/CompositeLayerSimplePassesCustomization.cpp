@@ -21,6 +21,6 @@ void FCompositeLayerSimplePassesCustomization::CustomizeLayerDetails(IDetailLayo
 
 	AddDefaultLayerProperties(LayerCategory);
 
-	UCompositeLayerBase* Layer = (Objects.Num() == 1 && Objects[0].IsValid()) ? Objects[0].Get() : nullptr;
-	AddPassesGroup(InDetailLayout, LayerCategory, Layer);
+	// Layer passes are managed by the main panel layer tree
+	HideLayerPasses(InDetailLayout);
 }
