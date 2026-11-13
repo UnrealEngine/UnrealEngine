@@ -55,7 +55,7 @@ public:
 /**
  * Minimal descriptor needed to generate a localization target for UGC localization.
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FUserGeneratedContentLocalizationDescriptor
 {
 	GENERATED_BODY()
