@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/SplineComponent.h"
+#include "Async/RecursiveMutex.h"
+#include "Async/UniqueLock.h"
 #include "Curves/Splines/TangentSpline.h"
 #include "Engine/Engine.h"
 #include "SceneView.h"
@@ -635,14 +637,27 @@ ESplinePointType::Type ConvertInterpCurveModeToSplinePointType(EInterpCurveMode 
 	}
 }
 
+namespace UE::SplineComponent::Private
+{
+	/**
+	 * Held while a spline component is saved. Saving assigns LastAuthority for the duration of the write, and the save of
+	 * any spline component reads LastAuthority from its archetype to decide whether to write it. The cooker saves packages
+	 * on several threads, so a save must not see the temporary value of another component's save.
+	 */
+	static UE::FRecursiveMutex SaveMutex;
+}
+
 void USplineComponent::Serialize(FArchive& Ar)
 {
 	// LastAuthority is only read back on load (see Synchronize below), so stamp it for the write and
 	// restore it afterwards. Leaving it assigned makes the component's serialized text depend on whether
 	// anything serialized it earlier in the process, which is not stable across cooks.
-	const ELastAuthority PreSaveLastAuthority = LastAuthority;
+	UE::TDynamicUniqueLock<UE::FRecursiveMutex> SaveLock(UE::SplineComponent::Private::SaveMutex, UE::DeferLock);
+	ELastAuthority PreSaveLastAuthority = LastAuthority;
 	if (Ar.IsSaving())
 	{
+		SaveLock.Lock();
+		PreSaveLastAuthority = LastAuthority;
 		LastAuthority = ShouldUseSplineCurves() ? ELastAuthority::SplineCurves : ELastAuthority::Spline;
 	}
 
