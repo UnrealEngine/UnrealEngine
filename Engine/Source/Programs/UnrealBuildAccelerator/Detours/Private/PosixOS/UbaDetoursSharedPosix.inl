@@ -19,6 +19,7 @@
 #include <sys/stat.h>                   // struct stat for SharedStatPath
 #if PLATFORM_LINUX
 #include "UbaLinuxRawSyscall.h"         // RawSyscallDirect for /proc/self/{uid_map,gid_map,setgroups} userns fakery
+#include "UbaVfsEnvironment.h"
 #include <sys/syscall.h>                // SYS_getuid / SYS_getgid / SYS_write / SYS_close
 #endif
 #include <errno.h>                      // errno (stub has __errno_location via patcher import-slot)
@@ -1815,35 +1816,13 @@ namespace uba
 		if (!env || !*env)
 			return 0;
 
-		auto parseDecimal = [](const char*& p, char terminator) -> u64
-		{
-			u64 v = 0;
-			while (*p >= '0' && *p <= '9') { v = v * 10u + (u64)(*p - '0'); ++p; }
-			if (*p != terminator) return ~u64(0);
-			++p;
-			return v;
-		};
-
 		u32 adopted = 0;
-		const char* p = env;
-		while (*p)
+		StringView input = ToView(env);
+		StringView vfs, local;
+		while (ReadVfsEntry(input, vfs, local))
 		{
-			u64 vfsLen = parseDecimal(p, ':'); if (vfsLen == ~u64(0)) break;
-			const char* vfs = p;
-			u64 i = 0;
-			for (; i < vfsLen && p[i] != 0; ++i) {}
-			if (i != vfsLen || p[vfsLen] != ':') break;
-			p += vfsLen + 1;
-
-			u64 localLen = parseDecimal(p, ':'); if (localLen == ~u64(0)) break;
-			const char* local = p;
-			i = 0;
-			for (; i < localLen && p[i] != 0; ++i) {}
-			if (i != localLen || p[localLen] != ';') break;
-			p += localLen + 1;
-
 			// Parent already deduped; skip dedup loop + defer bucket-index rebuild (372us → 30us @ 140 entries).
-			if (AddVfsEntryBulkNoDedup(StringView(vfs, (u32)vfsLen), StringView(local, (u32)localLen)))
+			if (AddVfsEntryBulkNoDedup(vfs, local))
 				++adopted;
 		}
 		if (adopted)
