@@ -2727,14 +2727,13 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		{
-			if (!IsConnectionContextValid())
+			UObject* Context = nullptr;
+			AVersePredictsClientConnection* Conn = nullptr;
+			if (!IsConnectionContextValid(Context, Conn))
 			{
 				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (world tearing down / connection gone)");
 				return false;
 			}
-
-			UObject* const Context = WorldContext.Get();
-			AVersePredictsClientConnection* const Conn = Connection.Get();
 			TArray<uint8> EmptyManagedID;
 			FVersePredictsManagedObjectClient Info{
 				Context, Conn->GetNetConnection(), Node.NodeID,
@@ -2907,8 +2906,18 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	bool IsConnectionContextValid() const
 	{
+		UObject* Context = nullptr;
+		AVersePredictsClientConnection* Conn = nullptr;
+		return IsConnectionContextValid(Context, Conn);
+	}
+
+	/** Also returns the resolved world context and connection, so a caller does not resolve the weak pointers again. */
+	bool IsConnectionContextValid(UObject*& OutContext, AVersePredictsClientConnection*& OutConn) const
+	{
 		UObject* const Context = WorldContext.Get();
 		AVersePredictsClientConnection* const Conn = Connection.Get();
+		OutContext = Context;
+		OutConn = Conn;
 		/**
 		 * Stopping PIE collects garbage after the client world began tearing down and its player controller, the
 		 * connection's owner, was destroyed: nothing of a dying world is worth keeping alive, and asking the handler
@@ -3370,7 +3379,7 @@ void IVersePredictsModule::SetBlockedForWorld(const UWorld* World, bool bBlocked
 
 bool IVersePredictsModule::IsBlockedForWorld(const UWorld* World) const
 {
-	return World != nullptr && _BlockedWorlds.Contains(TWeakObjectPtr<const UWorld>(World));
+	return World != nullptr && !_BlockedWorlds.IsEmpty() && _BlockedWorlds.Contains(TWeakObjectPtr<const UWorld>(World));
 }
 
 void IVersePredictsModule::ResetAllDataAndCallbacks()
@@ -4002,6 +4011,14 @@ void IVersePredictsModule::ServerAddEventTriggers(const UWorld* World, UObject* 
 
 void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName)
 {
+#if WITH_ENGINE
+	// A client game world never marks a field dirty: the checks below always end at IsServerWorld for it. Every <predicts>
+	// var read on a client reaches this, so it returns here, before IsRunnable and before the field name is converted.
+	if (World != nullptr && World->IsGameWorld() && World->IsNetMode(NM_Client))
+	{
+		return;
+	}
+#endif
 	const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
 	ServerMarkObjectFieldDirty(World, Obj, FieldNameAnsi);
 }
