@@ -57,7 +57,7 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 `-ExecCmds="a b"` are the same argument, which the engine's main quotes again for UE's parser; the same for `ue-args` and
 `UECommandLine.txt`),
 `?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
-worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
+worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?poolfirst=N` (overrides `ue-pool-first`; `0` turns the staged pool load off), `?threads=1|0` (threaded or single-threaded over `ue-threads-*`; `?threads=1` on a single-threaded class turns sound on too unless `?sound=0`), `?threads=all` (the engine's own task-graph worker count instead of the mobile tiers' 2), `?sound=1|0` (over `ue-sound-*`), `?gpucheck=1`, `?compat=1` (a
 compatibility report instead of the game), `?tier=forward|deferred` (`mobile` is an alias of `forward`; `desktop` asks for the experimental desktop tier, not part
 of Preview 1), `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
 `?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
@@ -158,9 +158,12 @@ check's class, deferred on desktop-class GPUs, and desktop only where the stage 
 
 | Tier | Switches |
 | --- | --- |
-| forward | `-WebGPUNoMobileDeferred -WebGPUNoSM5` |
-| deferred | `-WebGPUMobileDeferred -WebGPUNoSM5` |
+| forward | `-WebGPUNoMobileDeferred -WebGPUNoSM5 -WebWorkerThreads=2` |
+| deferred | `-WebGPUMobileDeferred -WebGPUNoSM5 -WebWorkerThreads=2` |
 | desktop | `-WebGPUSM5` (plus `-WebGPUNoMobileDeferred` on a stage with the deferred tier) |
+
+(`-WebWorkerThreads=2`, the task-graph worker count, is left out with `?threads=all` or when the page's own arguments or a
+staged bench name a count: Performance.md, Threads.)
 
 The deferred and desktop tiers' shader libraries, global shader maps and pipeline lists are staged loose, outside the
 containers; after the pick the page asks the data cache for that tier's start-up files (`prefetch-tier`, `deferred` or
