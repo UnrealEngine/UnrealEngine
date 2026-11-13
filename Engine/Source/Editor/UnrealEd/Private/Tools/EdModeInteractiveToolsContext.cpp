@@ -749,22 +749,16 @@ bool UEditorInteractiveToolsContext::ProcessEditDelete()
 		{
 			bSkipDelete = true;
 		}
+	}
 
-		// If any Components of selected Actors implement UToolFrameworkComponent, we disable delete (for now).
-		// (Currently Sculpt and a few other Modeling Tools attach their preview mesh components to the selected Actor)
-		AActor* Actor = Cast<AActor>(SelectedActor);
-		if (Actor != nullptr)
-		{
-			const TSet<UActorComponent*>& Components = Actor->GetComponents();
-			for (const UActorComponent* Component : Components)
-			{
-				if ( Component->Implements<UToolFrameworkComponent>() )
-				{
-					bSkipDelete = true;
-				}
-			}
-		}
-
+	if (bSkipDelete)
+	{
+		const UInteractiveTool* ActiveTool = ToolManager->GetActiveTool(EToolSide::Mouse);
+		const FText ToolName = ActiveTool ? ActiveTool->GetToolInfo().ToolDisplayName : FText::GetEmpty();
+		ToolManager->DisplayMessage(ToolName.IsEmpty()
+			? LOCTEXT("CannotDeleteWhileToolActive", "Cannot delete the selected actors while a Tool is active")
+			: FText::Format(LOCTEXT("CannotDeleteWhileNamedToolActive", "Cannot delete the selected actors while the {0} Tool is active"), ToolName),
+			EToolMessageLevel::UserWarning);
 	}
 
 	return bSkipDelete;
