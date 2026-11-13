@@ -8,9 +8,10 @@
 namespace UE::Doodle
 {
 
-// TODO: Mac support for copy image clipboard 
 struct FMacDoodleClipboard : FGenericDoodleClipboard
 {
+	static bool SupportsImages();
+	static bool CopyImage(FImageView InImage);
 };
 
 using FDoodleClipboard = FMacDoodleClipboard;
