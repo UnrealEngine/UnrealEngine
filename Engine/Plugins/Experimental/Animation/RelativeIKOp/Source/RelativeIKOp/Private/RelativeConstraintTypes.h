@@ -260,6 +260,11 @@ struct FNodeTargetFrameData
 	// Body-body intersect push-out weight modifier (remapped from settings by bone name, same as Weight)
 	double PushOutWeight = 1.0;
 
+	// Index into RuntimeGraphData.Nodes for this node, resolved by bone name when using baked data
+	// (see SetupNodeFrameData). BaseSourceNodeVolumes is only ever built against the runtime graph's
+	// node order (InitializeRuntimeVolumes), so lookups into it must go through this, not NodeIdx directly.
+	int32 RuntimeNodeIdx = INDEX_NONE;
+
 	// Node is fixed (if solve frame will treat node as fixed)
 	uint8 bIsFixed : 1 = true;
 	// Whether to maintain AccumDeltaPos for this node

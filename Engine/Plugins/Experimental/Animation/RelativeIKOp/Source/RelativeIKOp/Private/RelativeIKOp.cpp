@@ -113,6 +113,22 @@ bool FIKRetargetRelativeIKOp::Initialize(
 		SourceRootBoneIndex = FindRootBoneIndex(InSourceSkeleton, SourcePelvisBoneIndex);
 	}
 
+	// Resolve target pelvis + its subtree, used by IntersectPushOut to translate the whole lower
+	// body (rather than just the glued node) for body-floor pushout. Optional: if not found, body-floor
+	// pushout is simply skipped at runtime rather than failing Initialize.
+	const FName TargetPelvisBone = InProcessor.GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::ProcessorOps);
+	TargetPelvisBoneIndex = InTargetSkeleton.FindBoneIndexByName(TargetPelvisBone);
+	TargetPelvisSubtree.Init(false, InTargetSkeleton.BoneNames.Num());
+	if (TargetPelvisBoneIndex != INDEX_NONE)
+	{
+		TArray<int32> TargetPelvisChildIndices;
+		InTargetSkeleton.GetChildrenIndicesRecursive(TargetPelvisBoneIndex, TargetPelvisChildIndices);
+		for (const int32 ChildIdx : TargetPelvisChildIndices)
+		{
+			TargetPelvisSubtree[ChildIdx] = true;
+		}
+	}
+
 	InitializeBoneChainInfo(InProcessor, ParentRigOp);
 	InitializeSkelInfo(InSourceSkeleton, InTargetSkeleton);
 	
@@ -158,17 +174,22 @@ void FIKRetargetRelativeIKOp::Run(
 #if WITH_EDITOR
 	ResetDebugInfo();
 #endif //WITH_EDITOR
-	
+
+	// Reset unconditionally so a disabled/early-returning frame never leaves a stale delta for
+	// RunAfterParent to reapply.
+	PendingBodyFloorPushoutMag = 0.0;
+	PendingBodyFloorDelta = FVector::ZeroVector;
+
 	if (InProcessor.IsIKForcedOff())
 	{
 		return;
 	}
-	
+
 	if (!bIsInitialized)
 	{
 		return;
 	}
-	
+
 	// Initialize pose overlay per-frame
 	TargetPoseOverlay.Reset(OutTargetGlobalPose);
 	// Clear target container
@@ -437,6 +458,17 @@ void FIKRetargetRelativeIKOp::Run(
 	// Update ik goals from pose overlay data (pure copy)
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
+		// Body-Floor PushOut (computed in Run(), via IntersectPushOut)
+		if (TargetPelvisBoneIndex != INDEX_NONE && !FMath::IsNearlyZero(PendingBodyFloorPushoutMag))
+		{
+			const FVector ApplyDelta = PendingBodyFloorDelta * OpBlendAlpha;
+			OutTargetGlobalPose[TargetPelvisBoneIndex].AddToTranslation(ApplyDelta);
+			for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
+			{
+				OutTargetGlobalPose[It.GetIndex()].AddToTranslation(ApplyDelta);
+			}
+		}
+		
 		// Set IK Goals from pose overlay
 		UpdateIKGoalTargets(IKGoals, TargetPoseOverlay, TargetLocs);
 		
@@ -1269,7 +1301,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			// TODO: If we move to hybrid graph, fix this up to direct-index match
 			const FName NodeBone = GraphData.Nodes[NodeIdx].BoneName;
 			const int32 RuntimeNodeIdx = (bUseBakedData) ? RuntimeNodeData.IndexOfByPredicate([NodeBone](const FRelativeBodyNodeData& Node){return Node.BoneName == NodeBone;}) : NodeIdx;
-			
+			NodeFrameData[NodeIdx].RuntimeNodeIdx = RuntimeNodeIdx;
+
 			// Standard bone/mapping handling (get indices in source/target skel)
 			FName SourceBoneName = GraphData.Nodes[NodeIdx].BoneName;
 			int32 SourceBoneIdx = SourceSkel.FindBoneIndexByName(SourceBoneName);
@@ -1784,8 +1817,10 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 	
 	FTransform FloorTfm;
 	FVector FloorNormal;
-	bool bApplyPropFloorPushout = Settings.bEnablePropFloorPushout && GraphFloorNodeIndex!=INDEX_NONE && NodeFrameData[GraphFloorNodeIndex].Weight>0.0;
-	if (bApplyPropFloorPushout)
+	bool bFloorNodeValid = GraphFloorNodeIndex!=INDEX_NONE && NodeFrameData[GraphFloorNodeIndex].Weight>0.0;
+	bool bApplyPropFloorPushout = Settings.bEnablePropFloorPushout && bFloorNodeValid;
+	bool bApplyBodyFloorPushout = TargetPelvisBoneIndex != INDEX_NONE && bFloorNodeValid && !FMath::IsNearlyZero(Settings.BodyFloorIntersectOffsetBlend);
+	if (bApplyPropFloorPushout || bApplyBodyFloorPushout)
 	{
 		FQuat FloorOrient;
 		FVector FloorOffset;
@@ -1793,16 +1828,23 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 		FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, 1.0);
 		FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
 	}
-	
+
 	const float NonFloorOffsetScale = Settings.BodyPropIntersectOffsetScale;
 	const float BodyOffsetBlend = NonFloorOffsetScale * Settings.BodyIntersectOffsetBlend;
 	const float PropOffsetBlend = NonFloorOffsetScale * Settings.PropIntersectOffsetBlend;
-	const float FloorOffsetBlend = Settings.PropFloorIntersectOffsetBlend;
-	
+	const float PropFloorOffsetBlend = Settings.PropFloorIntersectOffsetBlend;
+	const float BodyFloorOffsetBlend = Settings.BodyFloorIntersectOffsetBlend;
+
 	TArray<FVector> GluedBodyDelta;
 	TArray<FVector> TargetBodyDeltas;
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
 	TargetBodyDeltas.SetNumZeroed(NodeTargetContainer.NumTargets());
+
+	// Running total of every body-floor correction applied this call, across all glued targets and
+	// IntersectPushOutIter iterations. Mirrored into PendingBodyFloorDelta (member) below so
+	// RunAfterParent can replicate the same total onto non-goal pelvis-subtree bones, which never
+	// see this function's OutPoseOverlay writes (those only reach goal bones, via UpdateIKGoalTargets).
+	FVector AdjustBodyFloorDelta = FVector::ZeroVector;
 	for (int32 IterCount = 0; IterCount < Settings.IntersectPushOutIter; ++IterCount)
 	{
 		for (int32 OrderIdx=0; OrderIdx < GluedBodiesOrder.Num(); ++OrderIdx)
@@ -1881,7 +1923,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 					}
 					
 					// Prop Floor PushOut
-					if (bApplyPropFloorPushout && !FMath::IsNearlyZero(FloorOffsetBlend))
+					if (bApplyPropFloorPushout && !FMath::IsNearlyZero(PropFloorOffsetBlend))
 					{
 						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta);
 						const FNodeFloorResult& NodeFloor = FloorResults[TargetNodeIdx];
@@ -1923,98 +1965,173 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
 						}
 						
-						if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda) // Keep on ground part
+						if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda*SourceScale) // Keep on ground part
 						{
-							UpdateDelta += FloorOffsetBlend * (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
+							UpdateDelta += PropFloorOffsetBlend * (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
 						}
 						else if (TargetFloorDist > 0.0) // Floor pushout part
 						{
-							UpdateDelta += FloorOffsetBlend * TargetFloorDist * FloorNormal;
+							UpdateDelta += PropFloorOffsetBlend * TargetFloorDist * FloorNormal;
 						}
 					}
 				}
 				else if (TargetShapes.Num() > 0)
 				{
 					const double EffectorPushOutBlend = BodyOffsetBlend * NodeFrameData[TargetNodeIdx].PushOutWeight;
-					if (FMath::IsNearlyZero(EffectorPushOutBlend))
+					if (!FMath::IsNearlyZero(EffectorPushOutBlend))
 					{
-						continue;
-					}
-					
-					for (const FRelativeBodyVolumeShape& TargetVol : TargetShapes)
-					{
-						for (int32 BodyIdx = 0; BodyIdx < Settings.IntersectBodies.Num(); ++BodyIdx)
+						for (const FRelativeBodyVolumeShape& TargetVol : TargetShapes)
 						{
-							int32 BodyPoseIdx = IntersectBodySkelIdx[BodyIdx];
-							if (BodyPoseIdx == INDEX_NONE)
+							for (int32 BodyIdx = 0; BodyIdx < Settings.IntersectBodies.Num(); ++BodyIdx)
 							{
-								continue;
-							}
-							
-							// TODO: Decide if we should re-enable collision check
-							// // Check if body-target/intersect can collide
-							// int32 BodyPhysIdx = TargetIntersectAsset->FindBodyIndex(BodyName);
-							// if (!TargetIntersectAsset->IsCollisionEnabled(TargetCollisionBodyIdx, BodyPhysIdx))
-							// {
-							// 	continue;
-							// }
-							
-							const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
-							
-							// HACK: Accumulate delta first since this now has to run for each volume component
-							FVector Delta = FVector::ZeroVector;
-							const FVector StartPos = CollisionProxyTfm.GetTranslation() + UpdateDelta;
-							for (const FRelativeBodyVolumeShape& BodyVol : TargetIntersectVolumes.GetNodeVolumes(BodyIdx))
-							{
-								const FTransform ApplyTfm = FTransform(CollisionProxyTfm.GetRotation(),  StartPos + Delta);
-								
-								FVector DeltaDir;
-								double LocalDist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(GoalClosestPoint, TargetClosestPoint, DeltaDir, ApplyTfm, TargetVol, BodyTfm, BodyVol);
-								if (LocalDist > 0.0)
+								int32 BodyPoseIdx = IntersectBodySkelIdx[BodyIdx];
+								if (BodyPoseIdx == INDEX_NONE)
 								{
-									Delta += LocalDist * DeltaDir;
+									continue;
 								}
-							}
-							
-							double Dist = Delta.Length();
-							if (Dist > 0.0)
-							{
-								const FVector DeltaDir = Delta.GetSafeNormal();
-								// TODO: Integrate this for pin and target verts, also try to speed lookup (maybe edge-id, similar to merge)
-								if (Settings.PushOutBlendIfSourceHasCollision<1.0)
+								
+								// TODO: Decide if we should re-enable collision check
+								// // Check if body-target/intersect can collide
+								// int32 BodyPhysIdx = TargetIntersectAsset->FindBodyIndex(BodyName);
+								// if (!TargetIntersectAsset->IsCollisionEnabled(TargetCollisionBodyIdx, BodyPhysIdx))
+								// {
+								// 	continue;
+								// }
+								
+								const FTransform BodyTfm = OutPoseOverlay[BodyPoseIdx];
+								
+								// HACK: Accumulate delta first since this now has to run for each volume component
+								FVector Delta = FVector::ZeroVector;
+								const FVector StartPos = CollisionProxyTfm.GetTranslation() + UpdateDelta;
+								for (const FRelativeBodyVolumeShape& BodyVol : TargetIntersectVolumes.GetNodeVolumes(BodyIdx))
 								{
-									const int32 BodyNodeIdx = NodeFrameData.IndexOfByPredicate(
-										[BodyPoseIdx](const FNodeTargetFrameData& FrameNode)
-										{
-											return (FrameNode.TargetSkelIndex == BodyPoseIdx);
-										});
-									const int32 EdgeIndex = (BodyNodeIdx == INDEX_NONE) ? INDEX_NONE : EdgeFrameData.IndexOfByPredicate(
-											[&GraphEdgeNodes, TargetNodeIdx, BodyNodeIdx](const FEdgeTargetFrameData& EdgeFrameData)
-											{
-												return (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==BodyNodeIdx) ||
-													   (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==BodyNodeIdx);
-											});
-										
-									if (EdgeIndex != INDEX_NONE && EdgeFrameData[EdgeIndex].SourceCollisionDelta > 0)
+									const FTransform ApplyTfm = FTransform(CollisionProxyTfm.GetRotation(),  StartPos + Delta);
+									
+									FVector DeltaDir;
+									double LocalDist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(GoalClosestPoint, TargetClosestPoint, DeltaDir, ApplyTfm, TargetVol, BodyTfm, BodyVol);
+									if (LocalDist > 0.0)
 									{
-										// Found the edge
-										FVector SourceRelativeScale = NodeFrameData[TargetNodeIdx].SourceOffsetTfm.GetScale3D()/ NodeFrameData[TargetNodeIdx].TargetOffsetTfm.GetScale3D();
-										Dist = FMath::Max(0, Dist - (1.0-Settings.PushOutBlendIfSourceHasCollision)*(EdgeFrameData[EdgeIndex].SourceCollisionDelta/(SourceRelativeScale*DeltaDir).Length()));
-										// Dist = Settings.PushOutBlendIfSourceHasCollision*Dist;
+										Delta += LocalDist * DeltaDir;
 									}
 								}
 								
-								UpdateDelta += EffectorPushOutBlend * Dist * DeltaDir;
+								double Dist = Delta.Length();
+								if (Dist > 0.0)
+								{
+									const FVector DeltaDir = Delta.GetSafeNormal();
+									// TODO: Integrate this for pin and target verts, also try to speed lookup (maybe edge-id, similar to merge)
+									if (Settings.PushOutBlendIfSourceHasCollision<1.0)
+									{
+										const int32 BodyNodeIdx = NodeFrameData.IndexOfByPredicate(
+											[BodyPoseIdx](const FNodeTargetFrameData& FrameNode)
+											{
+												return (FrameNode.TargetSkelIndex == BodyPoseIdx);
+											});
+										const int32 EdgeIndex = (BodyNodeIdx == INDEX_NONE) ? INDEX_NONE : EdgeFrameData.IndexOfByPredicate(
+												[&GraphEdgeNodes, TargetNodeIdx, BodyNodeIdx](const FEdgeTargetFrameData& EdgeFrameData)
+												{
+													return (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==BodyNodeIdx) ||
+														   (GraphEdgeNodes[2*EdgeFrameData.EdgeIdx+1].NodeIndex==TargetNodeIdx && GraphEdgeNodes[2*EdgeFrameData.EdgeIdx].NodeIndex==BodyNodeIdx);
+												});
+											
+										if (EdgeIndex != INDEX_NONE && EdgeFrameData[EdgeIndex].SourceCollisionDelta > 0)
+										{
+											// Found the edge
+											FVector SourceRelativeScale = NodeFrameData[TargetNodeIdx].SourceOffsetTfm.GetScale3D()/ NodeFrameData[TargetNodeIdx].TargetOffsetTfm.GetScale3D();
+											Dist = FMath::Max(0, Dist - (1.0-Settings.PushOutBlendIfSourceHasCollision)*(EdgeFrameData[EdgeIndex].SourceCollisionDelta/(SourceRelativeScale*DeltaDir).Length()));
+											// Dist = Settings.PushOutBlendIfSourceHasCollision*Dist;
+										}
+									}
+									
+									UpdateDelta += EffectorPushOutBlend * Dist * DeltaDir;
+								}
 							}
 						}
 					}
+
+					// Body-Floor PushOut: don't fold into this node's own UpdateDelta. Floor penetration
+					// is a whole-body event (the ground didn't move under just this one glued target), so
+					// it's applied immediately below as a rigid pelvis+subtree translation instead.
+					if (bApplyBodyFloorPushout)
+					{
+						const FTransform ApplyBoneTfm = FTransform(CollisionProxyTfm.GetRotation(), CollisionProxyTfm.GetTranslation() + UpdateDelta, CollisionProxyTfm.GetScale3D());
+						const FNodeFloorResult& NodeFloor = FloorResults[TargetNodeIdx];
+
+						const double SourceScale = Processor.GetSourceScaleFactor();
+						const int32 SourceBoneIdx = NodeFrameData[TargetNodeIdx].SourceSkelIndex;
+						const FTransform SourceBoneTfm = InSourceGlobalPose.IsValidIndex(SourceBoneIdx) ? InSourceGlobalPose[SourceBoneIdx] : FTransform::Identity;
+						const double FloorRelativeScale = (FloorNormal*ApplyBoneTfm.GetScale3D()/SourceBoneTfm.GetScale3D()).Length();
+
+						double SourceFloorDist = 0.0;
+						double TargetFloorDist = 0.0;
+						if (FMath::IsNearlyZero(NodeFloor.ConstraintWeight))
+						{
+							if (NodeFloor.LocalLowestPoint == FVector3f::ZeroVector)
+							{ // If Floor node is never baked or calculated
+								double DistOffset;
+								FVector SurfaceA;
+								FVector PlanePt;
+								TConstArrayView<FRelativeBodyVolumeShape> SourceShapes = GetSourceRuntimeVolumes(TargetNodeIdx);
+								SourceFloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, SourceBoneTfm, FloorTfm, SourceShapes, Settings.SmoothMinK, SourceScale);
+								TargetFloorDist = FRelativeBodyVolumeHelpers::ComputeClosestFloorWeightedVolumes(DistOffset, SurfaceA, PlanePt, ApplyBoneTfm, FloorTfm, TargetShapes, Settings.SmoothMinK, 1.0);
+							}
+						}
+						else
+						{
+							const FVector LocalLowestPoint(NodeFloor.LocalLowestPoint);
+							FRelativeBodyTransform SourceBodyTfm;
+							FRelativeBodyTransform TargetBodyTfm;
+							const double SourceBodyScale = SourceScale * NodeFrameData[TargetNodeIdx].SourceBoneScale;
+							const double TargetBodyScale = ApplyBoneTfm.GetScale3D().X;
+							ComputeBodyTransform(SourceBodyTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, SourceBodyScale);
+							ComputeBodyTransform(TargetBodyTfm, NodeFrameData[TargetNodeIdx].TargetOffsetTfm, ApplyBoneTfm, NodeFrameData[TargetNodeIdx].TargetDeltaRot, TargetBodyScale);
+							FVector SourceWorldLowestPoint = ApplyBodyTransform(SourceBodyTfm, LocalLowestPoint);
+							FVector TargetWorldLowestPoint = ApplyBodyTransform(TargetBodyTfm, LocalLowestPoint);
+
+							const FVector SourcePlaneVec = FloorTfm.GetTranslation() - SourceWorldLowestPoint;
+							const FVector TargetPlaneVec = FloorTfm.GetTranslation() - TargetWorldLowestPoint;
+							SourceFloorDist = FVector::DotProduct(SourcePlaneVec, FloorNormal);
+							TargetFloorDist = FVector::DotProduct(TargetPlaneVec, FloorNormal);
+						}
+
+						FVector CandidateDelta = FVector::ZeroVector;
+						if (SourceFloorDist>-Settings.FloorThreshold*Settings.DistHalfPointLambda*SourceScale) // Keep on ground part
+						{
+							CandidateDelta = BodyFloorOffsetBlend*NodeFrameData[TargetNodeIdx].PushOutWeight * (TargetFloorDist-SourceFloorDist*FloorRelativeScale) * FloorNormal;
+						}
+						else if (TargetFloorDist > 0.0) // Floor pushout part
+						{
+							CandidateDelta = BodyFloorOffsetBlend*NodeFrameData[TargetNodeIdx].PushOutWeight * TargetFloorDist * FloorNormal;
+						}
+						CandidateDelta *= Settings.IntersectOffsetScale;
+						AdjustBodyFloorDelta += CandidateDelta;
+						
+						const double CandidateMag = CandidateDelta.Length();
+						// Apply immediately (not deferred) so the next glued target processed this pass
+						// reads an already-corrected OutPoseOverlay pelvis/subtree pose, same convergence
+						// pattern as GlueDelta/TargetDelta below. Accumulated into AdjustBodyFloorDelta so
+						// RunAfterParent can replicate the identical running total onto OutTargetGlobalPose's
+						// non-goal subtree bones, which never see this function's OutPoseOverlay writes.
+						if (!FMath::IsNearlyZero(CandidateMag))
+						{
+							FTransform& PelvisPose = OutPoseOverlay.OverlayTransform(TargetPelvisBoneIndex);
+							PelvisPose.SetLocation(PelvisPose.GetLocation() + CandidateDelta);
+							for (TConstSetBitIterator<> It(TargetPelvisSubtree); It; ++It)
+							{
+								FTransform& ChildPose = OutPoseOverlay.OverlayTransform(It.GetIndex());
+								ChildPose.SetLocation(ChildPose.GetLocation() + CandidateDelta);
+							}
+							//UpdateDelta -= CandidateDelta;
+						}
+					}
 				}
-				
 				GlueDelta += UpdateDelta;
 				TargetDelta += UpdateDelta;
 			}
 		}
 	}
+	PendingBodyFloorDelta = AdjustBodyFloorDelta;
+	PendingBodyFloorPushoutMag = AdjustBodyFloorDelta.Length();
 	
 	bool bSetGoals = !Settings.bDebugDraw || !Settings.bDryRun;
 	if (bSetGoals)
@@ -2228,8 +2345,13 @@ TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativeIKOp::GetSourceRunt
 	{
 		return PinNodeVolumes.GetNodeVolumes(NodePinIndex[NodeIdx]);
 	}
-	
-	return BaseSourceNodeVolumes.GetNodeVolumes(NodeIdx);
+
+	// BaseSourceNodeVolumes is only ever built against RuntimeGraphData's node order
+	// (InitializeRuntimeVolumes runs once at Initialize, not per-frame), so remap through the
+	// cached bone-name-resolved RuntimeNodeIdx rather than indexing NodeIdx directly -- NodeIdx may
+	// be in baked-graph order, which can differ from the runtime graph's node order/count.
+	const int32 RuntimeNodeIdx = (NodeFrameData.IsValidIndex(NodeIdx)) ? NodeFrameData[NodeIdx].RuntimeNodeIdx : NodeIdx;
+	return BaseSourceNodeVolumes.GetNodeVolumes(RuntimeNodeIdx);
 }
 
 TConstArrayView<FRelativeBodyVolumeShape> FIKRetargetRelativeIKOp::GetTargetRuntimeVolumes(int32 NodeIdx) const

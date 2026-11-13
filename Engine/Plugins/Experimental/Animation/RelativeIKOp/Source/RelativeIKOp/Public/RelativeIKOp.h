@@ -293,6 +293,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
 	float PropFloorIntersectOffsetBlend = 1;
 	
+	// Blend weight for Body-Floor intersections (0 - no prop-floor intersect offset, 1 - full prop-floor deintersect)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "1"))
+	float BodyFloorIntersectOffsetBlend = 1;
+	
 	// Exponential dead-blend smoothing against prediction
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.05", ClampMax = "1"))
 	double IntersectBlendRate = 0.25;
@@ -660,7 +664,18 @@ private:
 	FQuat PrevSourceRootRot = FQuat::Identity;
 	// Need this in runafterparent (for now)
 	FQuat SourceRootRefDelta = FQuat::Identity;
-	
+
+	// Target pelvis bone index, used to translate the whole pelvis subtree for body-floor pushout
+	int32 TargetPelvisBoneIndex = INDEX_NONE;
+	// Target skeleton bones below the pelvis (pelvis bit clear), moved together with it for body-floor pushout
+	TBitArray<> TargetPelvisSubtree;
+
+	// Deepest-penetrating body-floor pushout, computed in Run() (via IntersectPushOut) but applied
+	// in RunAfterParent(): OutTargetGlobalPose only reflects the parent IK Rig solve by RunAfterParent
+	// time, so writes made to TargetPoseOverlay during Run() never reach it except via IK goals/pins.
+	double PendingBodyFloorPushoutMag = 0.0;
+	FVector PendingBodyFloorDelta = FVector::ZeroVector;
+
 	// Static pin bone data (contains data from initialize for applying pin modes)
 	TArray<FRelativePinBoneData> PinBoneData;
 	
