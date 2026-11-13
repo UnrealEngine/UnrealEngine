@@ -2,6 +2,7 @@
 
 #include "CommonTabListWidgetBase.h"
 
+#include "Algo/AnyOf.h"
 #include "CommonAnimatedSwitcher.h"
 #include "CommonUIPrivate.h"
 #include "Groups/CommonButtonGroupBase.h"
@@ -64,6 +65,12 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	{
 		bAreParametersValid = false;
 		UE_LOGF(LogCommonUI, Warning, "RegisteredTabsByID missing TabButtonGroup [%ls]", *TabNameID.ToString());
+	}
+
+	// A content widget can only belong to one tab.
+	if (!ensureMsgf(!IsContentWidgetRegistered(ContentWidget, TabNameID), TEXT("Content widget [%s] is already registered to another tab. Aborting registration of tab [%s]."), *GetNameSafe(ContentWidget), *TabNameID.ToString()))
+	{
+		bAreParametersValid = false;
 	}
 
 	if (!bAreParametersValid)
@@ -385,6 +392,12 @@ bool UCommonTabListWidgetBase::RegisterTabContentWidget(const FName TabNameId, U
 		return false;
 	}
 
+	// A content widget can only belong to one tab.
+	if (!ensureMsgf(!IsContentWidgetRegistered(ContentWidget, TabNameId), TEXT("Content widget [%s] is already registered to another tab. Aborting content registration for tab [%s]."), *GetNameSafe(ContentWidget), *TabNameId.ToString()))
+	{
+		return false;
+	}
+
 	UWidget* OldContentWidget = FoundTabInfo->ContentInstance;
 	FoundTabInfo->ContentInstance = ContentWidget;
 
@@ -407,6 +420,38 @@ bool UCommonTabListWidgetBase::RegisterTabContentWidget(const FName TabNameId, U
 	}
 
 	return true;
+}
+
+bool UCommonTabListWidgetBase::UnregisterTabContentWidget(const FName TabNameId)
+{
+	FCommonRegisteredTabInfo* FoundTabInfo = RegisteredTabsByID.Find(TabNameId);
+	if (!FoundTabInfo || !FoundTabInfo->ContentInstance)
+	{
+		return false;
+	}
+
+	UWidget* OldContentWidget = FoundTabInfo->ContentInstance;
+	FoundTabInfo->ContentInstance = nullptr;
+
+	if (UCommonAnimatedSwitcher* Switcher = LinkedSwitcher.Get())
+	{
+		Switcher->RemoveChild(OldContentWidget);
+	}
+
+	return true;
+}
+
+bool UCommonTabListWidgetBase::IsContentWidgetRegistered(const UWidget* ContentWidget, const FName IgnoredTabNameID) const
+{
+	if (!ContentWidget)
+	{
+		return false;
+	}
+
+	return Algo::AnyOf(RegisteredTabsByID, [ContentWidget, IgnoredTabNameID](const TPair<FName, FCommonRegisteredTabInfo>& TabPair)
+	{
+		return TabPair.Key != IgnoredTabNameID && TabPair.Value.ContentInstance == ContentWidget;
+	});
 }
 
 void UCommonTabListWidgetBase::SetSelectionRequired(bool bSelectionRequired)

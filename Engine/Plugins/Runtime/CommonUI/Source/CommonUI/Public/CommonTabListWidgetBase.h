@@ -161,6 +161,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tab List")
 	UE_API bool RegisterTabContentWidget(const FName TabNameId, UWidget* ContentWidget);
 
+	/** Releases the content widget of the tab with ID TabNameId, keeping the tab itself registered. Removes it from the linked switcher if one has been setup. Returns true if the tab had content. */
+	UFUNCTION(BlueprintCallable, Category = "Tab List")
+	UE_API bool UnregisterTabContentWidget(const FName TabNameId);
+
 	/** Allows one to temporarily disable the selection-required behavior TabButtonGroup, useful during initialization and destruction of a UCommonTabListWidgetBase */
 	UE_API void SetSelectionRequired(bool bSelectionRequired);
 
@@ -263,6 +267,9 @@ private:
 	UE_API void RebuildTabList();
 
 	UE_API void RemoveTab_Internal(const FName TabNameID, const FCommonRegisteredTabInfo& TabInfo);
+
+	/** Returns true if a registered tab other than IgnoredTabNameID already uses ContentWidget as its content. A content widget belongs to one tab only. */
+	UE_API bool IsContentWidgetRegistered(const UWidget* ContentWidget, const FName IgnoredTabNameID) const;
 
 	/** Info about each of the currently registered tabs organized by a given registration name ID */
 	UPROPERTY(Transient)
