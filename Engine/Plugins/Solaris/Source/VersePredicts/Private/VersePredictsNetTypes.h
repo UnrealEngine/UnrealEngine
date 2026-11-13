@@ -67,6 +67,8 @@ namespace VersePredictsNet
 		Definitions,
 		/** Field-lane records too large for a field packet follow, as in a field packet section from its ServerFrame on. */
 		Fields,
+		/** Fields, LZ4-compressed: the uncompressed size, then one block. */
+		CompressedFields,
 		Count
 	};
 

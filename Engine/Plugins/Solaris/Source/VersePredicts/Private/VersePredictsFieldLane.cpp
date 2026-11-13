@@ -10,6 +10,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsFieldCompression.h"
 #include "VersePredictsFieldLayout.h"
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
@@ -23,10 +24,6 @@ using VersePredictsNet::EFieldRecordFlags;
 
 namespace UE::VersePredicts::Private
 {
-	/** The packet's end-of-sections node ID. */
-	constexpr int32 FieldPacketOverheadBytes = sizeof(int32);
-	/** Node ID, section size, ServerFrame and end-of-records cell. */
-	constexpr int32 FieldSectionOverheadBytes = sizeof(int32) + sizeof(uint32) + sizeof(uint64) + sizeof(uint64);
 	/** Cell, serial, sequence number, flags and field count. */
 	constexpr int32 FieldRecordOverheadBytes = sizeof(uint64) + sizeof(uint32) + sizeof(uint32) + sizeof(uint8) + sizeof(uint16);
 	/** A record part's own server frame and part index. */
@@ -406,8 +403,8 @@ void FVersePredictsReplication::ServerSendOversizeFields(FClientInfo& Lead, FFie
 	using namespace UE::VersePredicts::Private;
 
 	const int32 MaxInlineBytes = Verse::GPredictsFieldLaneMaxInlineValueBytes;
-	TArray64<uint8> Framed;
-	FMemoryWriter64 Writer{Framed};
+	TArray64<uint8> Records;
+	FMemoryWriter64 Writer{Records};
 	for (int32 OrderIndex = 0; OrderIndex < Lane.SendOrder.Num();)
 	{
 		const FVersePredictsID ObjectCellID = Lane.SendOrder[OrderIndex];
@@ -482,13 +479,8 @@ void FVersePredictsReplication::ServerSendOversizeFields(FClientInfo& Lead, FFie
 			Object->FieldLastSeq[Value.Key] = Placeholder.Seq;
 		}
 
-		if (Framed.IsEmpty())
+		if (Records.IsEmpty())
 		{
-			VersePredictsNet::FDefinitionsPayloadHeader Header;
-			Header.Kind = VersePredictsNet::EDefinitionsPayloadKind::Fields;
-			Header.bShared = 1;
-			Header.NodeID = Lane.NodeID;
-			Writer << Header;
 			Writer << Lane.ServerFrame;
 		}
 		EFieldRecordFlags Flags = EFieldRecordFlags::OwnServerFrame | EFieldRecordFlags::OnReliableStream;
@@ -515,10 +507,23 @@ void FVersePredictsReplication::ServerSendOversizeFields(FClientInfo& Lead, FFie
 		}
 	}
 
-	if (!Framed.IsEmpty())
+	if (!Records.IsEmpty())
 	{
 		uint64 EndOfRecords = 0;
 		Writer << EndOfRecords;
+
+		TArray64<uint8> Compressed;
+		// The client holds what it decompresses until the field stream catches up: no more than the stream would have held raw.
+		const bool bCompressed = Verse::GPredictsFieldLaneCompress && Records.Num() <= Verse::GPredictsDefinitionsMaxEnqueuedBytes && VersePredictsNet::CompressFieldPayload(Records, Compressed);
+		VersePredictsNet::FDefinitionsPayloadHeader Header;
+		Header.Kind = bCompressed ? VersePredictsNet::EDefinitionsPayloadKind::CompressedFields : VersePredictsNet::EDefinitionsPayloadKind::Fields;
+		Header.bShared = 1;
+		Header.NodeID = Lane.NodeID;
+		TArray64<uint8> Framed;
+		FMemoryWriter64 FramedWriter{Framed};
+		FramedWriter << Header;
+		TArray64<uint8>& Body = bCompressed ? Compressed : Records;
+		FramedWriter.Serialize(Body.GetData(), Body.Num());
 		ServerEnqueueDefinitionsOrClose(Lead, FVersePredictsNode{Lane.NodeID}, MoveTemp(Framed));
 	}
 }
@@ -585,8 +590,6 @@ bool FVersePredictsReplication::ServerHasFieldData(uint32 ParentConnectionId) co
 
 int32 FVersePredictsReplication::ServerWriteFieldPacket(uint32 ParentConnectionId, int32 MaxBytes, TArray<uint8>& OutBytes)
 {
-	using namespace UE::VersePredicts::Private;
-
 	OutBytes.Reset();
 	FStreamConnection* Connection = StreamConnections.Find(ParentConnectionId);
 	if (!Connection || Connection->Lead.Value == FVersePredictsNode::InvalidID)
@@ -594,54 +597,32 @@ int32 FVersePredictsReplication::ServerWriteFieldPacket(uint32 ParentConnectionI
 		return 0;
 	}
 
-	FMemoryWriter Writer{OutBytes};
-	int32 BytesLeft = MaxBytes - FieldPacketOverheadBytes;
-	int32 NumSections = 0;
 	FFieldLane& Lane = Connection->Lane;
-	if (!Lane.bSkippingPass && Lane.HasDirtyFields() && BytesLeft >= FieldSectionOverheadBytes + FieldRecordOverheadBytes + FieldEntryOverheadBytes)
-	{
-		const int64 SectionStart = Writer.Tell();
-		int32 NodeID = Lane.NodeID;
-		uint32 SectionBytes = 0;
-		Writer << NodeID;
-		Writer << SectionBytes;
-		Writer << Lane.ServerFrame;
-
-		int32 LaneBytesLeft = BytesLeft - FieldSectionOverheadBytes;
-		const int32 NumRecords = ServerWriteLaneRecords(Lane, LaneBytesLeft, Writer);
-		if (NumRecords > 0)
-		{
-			uint64 EndOfRecords = 0;
-			Writer << EndOfRecords;
-			const int64 SectionEnd = Writer.Tell();
-			SectionBytes = static_cast<uint32>(SectionEnd - SectionStart - sizeof(int32) - sizeof(uint32));
-			Writer.Seek(SectionStart + sizeof(int32));
-			Writer << SectionBytes;
-			Writer.Seek(SectionEnd);
-
-			Connection->InFlight.Add(FFieldSection{NumRecords, static_cast<int32>(SectionEnd - SectionStart)});
-			++NumSections;
-		}
-	}
-
-	if (NumSections == 0)
+	VersePredictsNet::FFieldPacketWriter Packet{OutBytes, MaxBytes, Verse::GPredictsFieldLaneCompress};
+	if (Lane.bSkippingPass || !Lane.HasDirtyFields() || !Packet.BeginSection(Lane.NodeID, Lane.ServerFrame))
 	{
 		OutBytes.Reset();
 		return 0;
 	}
-	int32 EndOfSections = FVersePredictsNode::InvalidID;
-	Writer << EndOfSections;
-	return NumSections;
+
+	const int32 NumRecords = ServerWriteLaneRecords(Lane, Packet);
+	if (!Packet.EndSection())
+	{
+		return 0;
+	}
+	check(NumRecords > 0);
+	Connection->InFlight.Add(FFieldSection{NumRecords, OutBytes.Num()});
+	return 1;
 }
 
-int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, int32& BytesLeft, FArchive& Writer)
+int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, VersePredictsNet::FFieldPacketWriter& Packet)
 {
 	using namespace UE::VersePredicts::Private;
 
 	int32 NumRecords = 0;
 	// Queued frames of one object go one per packet: the client hands Cadence one state per object per packet.
 	TSet<FVersePredictsID, DefaultKeyFuncs<FVersePredictsID>, TInlineSetAllocator<16>> FramesWrittenThisPacket;
-	for (int32 OrderIndex = 0; OrderIndex < Lane.SendOrder.Num() && BytesLeft >= FieldRecordOverheadBytes + FieldEntryOverheadBytes;)
+	for (int32 OrderIndex = 0; OrderIndex < Lane.SendOrder.Num() && Packet.CanTakeMore();)
 	{
 		const FVersePredictsID ObjectCellID = Lane.SendOrder[OrderIndex];
 		FFieldLaneObject* Object = Lane.Objects.Find(ObjectCellID);
@@ -701,22 +682,25 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, int32&
 			}
 
 			const bool bFull = Object->bFullHarvested;
-			if (RecordBytes <= BytesLeft)
+			if (Packet.MightFit(RecordBytes))
 			{
-				const uint32 Seq = Object->NextSeq++;
-				ServerWriteFieldRecord(Lane, ObjectCellID, Seq, bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None, 0, 0, Entries, Writer);
-				Lane.InFlight.Add(FFieldLaneRecord{ObjectCellID, Seq});
-				if (bFull)
+				ServerWriteFieldRecord(Lane, ObjectCellID, Object->NextSeq, bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None, 0, 0, Entries, Packet.BeginRecord(), Lane.NextSerial);
+				if (Packet.TryCommitRecord())
 				{
-					Object->ResyncSeq = Seq;
-					Object->bFullHarvested = false;
+					const uint32 Seq = Object->NextSeq++;
+					++Lane.NextSerial;
+					Lane.InFlight.Add(FFieldLaneRecord{ObjectCellID, Seq});
+					if (bFull)
+					{
+						Object->ResyncSeq = Seq;
+						Object->bFullHarvested = false;
+					}
+					Object->DirtyFields.Init(false, Object->DirtyFields.Num());
+					Object->bInSendOrder = false;
+					Lane.SendOrder.RemoveAt(OrderIndex);
+					++NumRecords;
+					continue;
 				}
-				Object->DirtyFields.Init(false, Object->DirtyFields.Num());
-				Object->bInSendOrder = false;
-				Lane.SendOrder.RemoveAt(OrderIndex);
-				BytesLeft -= RecordBytes;
-				++NumRecords;
-				continue;
 			}
 
 			// An object's changes travel in one record: one that doesn't fit what's left waits for a packet of its own.
@@ -744,72 +728,109 @@ int32 FVersePredictsReplication::ServerWriteLaneRecords(FFieldLane& Lane, int32&
 		}
 
 		FFieldLaneGroup& Group = Object->Group;
-		TArray<FFieldRecordEntry, TInlineAllocator<8>> Entries;
-		int32 RecordBytes = FieldRecordOverheadBytes + FieldRecordOwnFrameBytes + (Group.ResendSerial != 0 ? static_cast<int32>(sizeof(uint32)) : 0);
 		const bool bFirstValueContinued = Group.NextValueOffset > 0;
-		bool bLastValueContinues = false;
-		int32 EndValue = Group.NextValue;
-		int32 EndOffset = Group.NextValueOffset;
-		for (; EndValue < Group.Values.Num(); ++EndValue, EndOffset = 0)
+		const int32 FixedRecordBytes = FieldRecordOverheadBytes + FieldRecordOwnFrameBytes + (Group.ResendSerial != 0 ? static_cast<int32>(sizeof(uint32)) : 0);
+		const uint32 GroupSerial = Group.ResendSerial != 0 ? Group.ResendSerial : Group.Serial;
+		uint32 WrittenSerial = GroupSerial;
+		auto TryWritePart = [this, &Lane, &Packet, &Group, ObjectCellID, bFirstValueContinued, GroupSerial, &WrittenSerial](TConstArrayView<FFieldRecordEntry> PartEntries, bool bPartIsLast, bool bPartValueContinues)
 		{
-			const TArray<uint8>& Bytes = Group.Values[EndValue].Value;
-			const int32 Remaining = Bytes.Num() - EndOffset;
-			const int32 Room = BytesLeft - RecordBytes - FieldEntryOverheadBytes;
-			if (Remaining <= Room)
+			EFieldRecordFlags Flags = EFieldRecordFlags::OwnServerFrame;
+			Flags |= Group.bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None;
+			Flags |= bPartIsLast ? EFieldRecordFlags::None : EFieldRecordFlags::MorePartsFollow;
+			Flags |= Group.ResendSerial != 0 ? EFieldRecordFlags::Resend : EFieldRecordFlags::None;
+			Flags |= bFirstValueContinued ? EFieldRecordFlags::FirstValueContinued : EFieldRecordFlags::None;
+			Flags |= bPartValueContinues ? EFieldRecordFlags::LastValueContinues : EFieldRecordFlags::None;
+			Flags |= Group.bOnReliableStream ? EFieldRecordFlags::OnReliableStream : EFieldRecordFlags::None;
+			WrittenSerial = ServerWriteFieldRecord(Lane, ObjectCellID, Group.Seq, Flags, Group.ServerFrame, Group.NextPartIndex, PartEntries, Packet.BeginRecord(), GroupSerial, Group.SupersededSeq);
+			return Packet.TryCommitRecord();
+		};
+
+		TArray<FFieldRecordEntry, TInlineAllocator<8>> Entries;
+		int32 RecordBytes = FixedRecordBytes;
+		for (int32 ValueIndex = Group.NextValue; ValueIndex < Group.Values.Num(); ++ValueIndex)
+		{
+			RecordBytes += FieldEntryOverheadBytes + Group.Values[ValueIndex].Value.Num() - (ValueIndex == Group.NextValue ? Group.NextValueOffset : 0);
+		}
+		bool bLastPart = true;
+		int32 EndValue = Group.Values.Num();
+		int32 EndOffset = 0;
+		bool bCommitted = false;
+		// Compressed, the rest of the record can go as one part where its raw bytes wouldn't fit.
+		if (Packet.MightFit(RecordBytes))
+		{
+			for (int32 ValueIndex = Group.NextValue; ValueIndex < Group.Values.Num(); ++ValueIndex)
 			{
-				Entries.Add({Group.Values[EndValue].Key, MakeArrayView(Bytes).RightChop(EndOffset)});
-				RecordBytes += FieldEntryOverheadBytes + Remaining;
+				Entries.Add({Group.Values[ValueIndex].Key, MakeArrayView(Group.Values[ValueIndex].Value).RightChop(ValueIndex == Group.NextValue ? Group.NextValueOffset : 0)});
+			}
+			bCommitted = TryWritePart(Entries, /*bPartIsLast*/ true, /*bPartValueContinues*/ false);
+		}
+		if (!bCommitted)
+		{
+			const int32 BytesLeft = Packet.MakeRoom();
+			Entries.Reset();
+			RecordBytes = FixedRecordBytes;
+			bool bLastValueContinues = false;
+			EndValue = Group.NextValue;
+			EndOffset = Group.NextValueOffset;
+			for (; EndValue < Group.Values.Num(); ++EndValue, EndOffset = 0)
+			{
+				const TArray<uint8>& Bytes = Group.Values[EndValue].Value;
+				const int32 Remaining = Bytes.Num() - EndOffset;
+				const int32 Room = BytesLeft - RecordBytes - FieldEntryOverheadBytes;
+				if (Remaining <= Room)
+				{
+					Entries.Add({Group.Values[EndValue].Key, MakeArrayView(Bytes).RightChop(EndOffset)});
+					RecordBytes += FieldEntryOverheadBytes + Remaining;
+					continue;
+				}
+				// The client takes a resend whole, so only a record's own parts split a value.
+				if (Group.ResendSerial == 0 && Room >= FMath::Min(Remaining, MinValueSliceBytes))
+				{
+					Entries.Add({Group.Values[EndValue].Key, MakeArrayView(Bytes.GetData() + EndOffset, Room)});
+					RecordBytes += FieldEntryOverheadBytes + Room;
+					EndOffset += Room;
+					bLastValueContinues = true;
+				}
+				break;
+			}
+			bLastPart = EndValue == Group.Values.Num();
+			// The client takes a resend outside the record sequence, so it goes whole; one an empty packet can't hold falls back to a full record.
+			if (Group.ResendSerial != 0 && !bLastPart)
+			{
+				if (NumRecords == 0)
+				{
+					Lane.ObjectsNeedingFullRecord.AddUnique(ObjectCellID);
+					Group = FFieldLaneGroup{};
+				}
+				++OrderIndex;
 				continue;
 			}
-			// The client takes a resend whole, so only a record's own parts split a value.
-			if (Group.ResendSerial == 0 && Room >= FMath::Min(Remaining, MinValueSliceBytes))
+			// A resend whose fields newer frames all carry still goes out empty: the client waits for its sequence number.
+			if (Entries.IsEmpty() && (!Group.Values.IsEmpty() || RecordBytes > BytesLeft))
 			{
-				Entries.Add({Group.Values[EndValue].Key, MakeArrayView(Bytes.GetData() + EndOffset, Room)});
-				RecordBytes += FieldEntryOverheadBytes + Room;
-				EndOffset += Room;
-				bLastValueContinues = true;
+				++OrderIndex;
+				continue;
 			}
-			break;
-		}
-		const bool bLastPart = EndValue == Group.Values.Num();
-		// The client takes a resend outside the record sequence, so it goes whole; one an empty packet can't hold falls back to a full record.
-		if (Group.ResendSerial != 0 && !bLastPart)
-		{
-			if (NumRecords == 0)
+			bCommitted = TryWritePart(Entries, bLastPart, bLastValueContinues);
+			if (!ensureMsgf(bCommitted, TEXT("<predicts> field record part of %d bytes didn't fit the %d bytes the packet had room for"), RecordBytes, BytesLeft))
 			{
-				Lane.ObjectsNeedingFullRecord.AddUnique(ObjectCellID);
-				Group = FFieldLaneGroup{};
+				++OrderIndex;
+				continue;
 			}
-			++OrderIndex;
-			continue;
-		}
-		// A resend whose fields newer frames all carry still goes out empty: the client waits for its sequence number.
-		if (Entries.IsEmpty() && (!Group.Values.IsEmpty() || RecordBytes > BytesLeft))
-		{
-			++OrderIndex;
-			continue;
 		}
 
-		EFieldRecordFlags Flags = EFieldRecordFlags::OwnServerFrame;
-		Flags |= Group.bFull ? EFieldRecordFlags::Full : EFieldRecordFlags::None;
-		Flags |= bLastPart ? EFieldRecordFlags::None : EFieldRecordFlags::MorePartsFollow;
-		Flags |= Group.ResendSerial != 0 ? EFieldRecordFlags::Resend : EFieldRecordFlags::None;
-		Flags |= bFirstValueContinued ? EFieldRecordFlags::FirstValueContinued : EFieldRecordFlags::None;
-		Flags |= bLastValueContinues ? EFieldRecordFlags::LastValueContinues : EFieldRecordFlags::None;
-		Flags |= Group.bOnReliableStream ? EFieldRecordFlags::OnReliableStream : EFieldRecordFlags::None;
 		const bool bWholeRecord = bLastPart && Group.NextPartIndex == 0;
-		const uint32 Serial = ServerWriteFieldRecord(Lane, ObjectCellID, Group.Seq, Flags, Group.ServerFrame, Group.NextPartIndex++, Entries, Writer, Group.ResendSerial != 0 ? Group.ResendSerial : Group.Serial, Group.SupersededSeq);
+		++Group.NextPartIndex;
 		FFieldLaneRecord& Record = Lane.InFlight.Add_GetRef(FFieldLaneRecord{ObjectCellID, Group.Seq});
 		if (bWholeRecord && !Group.bFull && !Verse::GPredictsFieldLaneCoalesceFrames)
 		{
 			Record.bResendable = true;
-			Record.Serial = Serial;
+			Record.Serial = WrittenSerial;
 			Record.ServerFrame = Group.ServerFrame;
 			Record.SupersededSeq = Group.SupersededSeq;
 			Record.bOnReliableStream = Group.bOnReliableStream;
 			Record.Values = MoveTemp(Group.Values);
 		}
-		BytesLeft -= RecordBytes;
 		++NumRecords;
 		FramesWrittenThisPacket.Add(ObjectCellID);
 		Group.NextValue = EndValue;
@@ -968,7 +989,7 @@ void AVersePredictsClientConnection::ClientPruneRemovedObjectCells(double NowSec
 	}
 }
 
-void AVersePredictsClientConnection::ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions)
+void AVersePredictsClientConnection::ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions, int64 WireBytes)
 {
 	if (State == EState::Stale)
 	{
@@ -976,9 +997,9 @@ void AVersePredictsClientConnection::ClientReceiveFields(FArchive& Reader, bool 
 	}
 
 	FVersePredictsClientStats* CountedStats = bCountStats ? ClientStats : nullptr;
-	if (CountedStats != nullptr && Reader.Tell() == 0)
+	if (CountedStats != nullptr)
 	{
-		CountedStats->BytesReceived += Reader.TotalSize();
+		CountedStats->BytesReceived += WireBytes;
 	}
 	ClientPruneRemovedObjectCells(FPlatformTime::Seconds());
 

@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "Templates/Function.h"
+
+class FArchive;
+
+namespace VersePredictsNet
+{
+	/** The first byte of a field packet. */
+	enum class EFieldPacketFormat : uint8
+	{
+		/** Sections as the lane writes them: node ID, section size, server frame, records, end-of-records; then end-of-sections. */
+		Raw,
+		/** One section: node ID and server frame, then LZ4 stream blocks, each a varint size and its bytes, that decode to its records; a zero size ends them. */
+		LZ4,
+		Count
+	};
+
+	/** Most record bytes one compressed field packet decodes to: the LZ4 stream window. */
+	inline constexpr int32 MaxFieldPacketRecordBytes = 64 * 1024;
+
+	/** Most bytes a compressed fields payload decodes to; fixed, so a server and client with different settings agree on it. */
+	inline constexpr int64 MaxFieldPayloadRawBytes = 64 * 1024 * 1024;
+
+	/**
+	 * Builds one field packet of at most MaxBytes with one section. A record written to BeginRecord's archive goes in only when
+	 * TryCommitRecord takes it, so the caller changes lane state for the records that went in and no others.
+	 *
+	 * Compressed, records gather in a pending LZ4 block while the worst case of the whole block still fits; the block is compressed when the
+	 * next record wouldn't, which frees most of its room, and every block matches against the packet's earlier ones. A record that doesn't
+	 * fit by the worst case is tried compressed on its own, until one of those doesn't fit.
+	 */
+	class FFieldPacketWriter
+	{
+	public:
+		FFieldPacketWriter(TArray<uint8>& InOutBytes, int32 InMaxBytes, bool bInCompress);
+
+		/** Starts the section; false when MaxBytes can't hold the smallest record. */
+		bool BeginSection(int32 NodeID, uint64 ServerFrame);
+
+		/** Whether another record may still go in. */
+		bool CanTakeMore() const;
+
+		/** Whether a record of RawBytes may go in: false when TryCommitRecord would surely refuse it, so the caller can skip writing it. */
+		bool MightFit(int32 RawBytes) const;
+
+		/** Raw bytes the next record may take and be sure to go in; compresses the pending block when that leaves more. */
+		int32 MakeRoom();
+
+		/** The archive the next record is written to, empty. */
+		FArchive& BeginRecord();
+
+		/** Takes the record written since BeginRecord when it fits; otherwise drops it and the packet is as before. */
+		bool TryCommitRecord();
+
+		/** Ends the section; false when it has no record, and the packet is left empty. */
+		bool EndSection();
+
+	private:
+		struct FScratch;
+
+		bool FitsCompressed(int32 RawBytes) const;
+		void FlushPending();
+		bool TryCommitAlone(int32 RecordBytes);
+		void AppendBlock(int32 CompressedBytes);
+
+		TArray<uint8>& Bytes;
+		FScratch& Scratch;
+		int32 MaxBytes;
+		int32 SectionStart{0};
+		int32 PendingStart{0};
+		int32 NumRecords{0};
+		bool bCompress;
+		bool bAloneFailed{false};
+	};
+
+	/** Calls OnSection with the node ID and bytes of each section of Packet, laid out as the raw form carries them; false when Packet is malformed. */
+	bool DecodeFieldPacket(TConstArrayView<uint8> Packet, TFunctionRef<void(int32 NodeID, TConstArrayView<uint8> Section)> OnSection);
+
+	/** LZ4-compresses Raw into Out: its size, then one block. False when that isn't smaller or Raw is over MaxFieldPayloadRawBytes, and Out is unchanged. */
+	bool CompressFieldPayload(TConstArrayView64<uint8> Raw, TArray64<uint8>& Out);
+
+	/** Decompresses what CompressFieldPayload wrote; false when it is malformed or decodes to more than MaxFieldPayloadRawBytes. */
+	bool DecompressFieldPayload(TConstArrayView64<uint8> Compressed, TArray64<uint8>& OutRaw);
+}

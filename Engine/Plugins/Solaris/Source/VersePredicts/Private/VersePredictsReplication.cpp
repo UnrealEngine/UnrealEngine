@@ -24,6 +24,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "VerseNativeCVars.h"
+#include "VersePredictsFieldCompression.h"
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsSerialization.h"
@@ -86,36 +87,21 @@ void UE::VersePredicts::ClientReceiveDefinitions(UNetConnection& Connection, TCo
 
 void UE::VersePredicts::ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet)
 {
-	FMemoryReaderView Reader{MakeMemoryView(Packet)};
-	for (;;)
+	int64 WireBytes = Packet.Num();
+	const bool bDecoded = VersePredictsNet::DecodeFieldPacket(Packet, [&Connection, &WireBytes](int32 NodeID, TConstArrayView<uint8> Section)
 	{
-		int32 NodeID = FVersePredictsNode::InvalidID;
-		uint32 SectionBytes = 0;
-		Reader << NodeID;
-		if (Reader.IsError() || NodeID == FVersePredictsNode::InvalidID)
-		{
-			break;
-		}
-		Reader << SectionBytes;
-		const int64 SectionStart = Reader.Tell();
-		if (Reader.IsError() || SectionBytes > static_cast<uint64>(Reader.TotalSize() - SectionStart))
-		{
-			Reader.SetError();
-			break;
-		}
-
 		// A section carries the state of every player on the connection; NodeID is the lead the server wrote it for.
 		bool bCountStats = true;
-		PredictsHooks::ClientForEachStreamConnection(Connection, [&Packet, SectionStart, SectionBytes, &bCountStats](AVersePredictsClientConnection& Target)
+		PredictsHooks::ClientForEachStreamConnection(Connection, [Section, &bCountStats, &WireBytes](AVersePredictsClientConnection& Target)
 		{
-			FMemoryReaderView SectionReader{MakeMemoryView(Packet.GetData() + SectionStart, SectionBytes)};
-			Target.ClientReceiveFields(SectionReader, bCountStats, /*bFromDefinitions*/ false);
+			FMemoryReaderView SectionReader{MakeMemoryView(Section)};
+			Target.ClientReceiveFields(SectionReader, bCountStats, /*bFromDefinitions*/ false, WireBytes);
 			bCountStats = false;
 		});
-		Reader.Seek(SectionStart + SectionBytes);
-	}
+		WireBytes = 0;
+	});
 
-	if (Reader.IsError())
+	if (!bDecoded)
 	{
 		UE_LOGF(LogVersePredicts, Error, "Malformed <predicts> field packet on %ls", *Connection.Describe());
 	}
@@ -1132,6 +1118,23 @@ void AVersePredictsClientConnection::ClientReceiveDefinitions(TConstArrayView64<
 	if (!Reader.IsError() && Header.Kind == VersePredictsNet::EDefinitionsPayloadKind::Fields)
 	{
 		ClientReceiveFields(Reader, bCountStats, /*bFromDefinitions*/ true);
+		return;
+	}
+	if (!Reader.IsError() && Header.Kind == VersePredictsNet::EDefinitionsPayloadKind::CompressedFields)
+	{
+		TArray64<uint8> Records;
+		if (!VersePredictsNet::DecompressFieldPayload(Payload.RightChop(Reader.Tell()), Records))
+		{
+			// Reliable state the client can't read leaves it behind for good, so the connection goes, as when the definitions stream fails.
+			UE_LOGF(LogVersePredicts, Error, "%ls: malformed compressed <predicts> fields payload (%" INT64_FMT " bytes); closing the connection", *DebugStr(NodeID()), Payload.Num());
+			if (UNetConnection* NetConnection = GetNetConnection())
+			{
+				NetConnection->Close();
+			}
+			return;
+		}
+		FMemoryReaderView RecordsReader{MakeMemoryView(Records)};
+		ClientReceiveFields(RecordsReader, bCountStats, /*bFromDefinitions*/ true);
 		return;
 	}
 	// A section that isn't empty ends with its uncompressed size.

@@ -69,6 +69,13 @@ FAutoConsoleVariableRef CVarPredictsFieldLaneMaxInlineValueBytes(
 	TEXT("Server: a <predicts> field value encoded larger than this is sent reliably on the definitions stream, outside the object's frames, instead of on the field stream. ")
 	TEXT("Smaller values go on the field stream, split across packets when they don't fit one."));
 
+bool GPredictsFieldLaneCompress = true;
+FAutoConsoleVariableRef CVarPredictsFieldLaneCompress(
+	TEXT("Verse.Predicts.FieldLane.Compress"),
+	GPredictsFieldLaneCompress,
+	TEXT("Server: LZ4-compress <predicts> field packets and the field records sent on the definitions stream. A compressed packet carries more records in the same bytes. ")
+	TEXT("A client reads either form, so only the server's value matters."));
+
 bool GPredictsFieldLaneCoalesceFrames = false;
 FAutoConsoleVariableRef CVarPredictsFieldLaneCoalesceFrames(
 	TEXT("Verse.Predicts.FieldLane.CoalesceFrames"),

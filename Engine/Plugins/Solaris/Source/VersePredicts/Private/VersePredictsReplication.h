@@ -19,6 +19,11 @@
 
 class FNetAnalyticsAggregator;
 
+namespace VersePredictsNet
+{
+	class FFieldPacketWriter;
+}
+
 class FVersePredictsReplication
 {
  public:
@@ -159,7 +164,7 @@ private:
 		bool HasDirtyFields() const { return !SendOrder.IsEmpty(); }
 	};
 
-	/** One field packet in flight: how many of the lane's records it carried, and the size of its section. */
+	/** One field packet in flight: how many of the lane's records it carried, and the bytes it took on the stream. */
 	struct FFieldSection
 	{
 		int32 RecordCount{0};
@@ -299,8 +304,8 @@ private:
 	void ServerForgetDeadFieldLaneCells(const TSet<FVersePredictsID>& DeadCells);
 	FClientInfo* FindStreamClient(FVersePredictsNode Node);
 
-	/** Writes the waiting records of Lane that fit in BytesLeft, reducing it by what they took; returns how many it wrote. */
-	int32 ServerWriteLaneRecords(FFieldLane& Lane, int32& BytesLeft, FArchive& Writer);
+	/** Writes the waiting records of Lane that fit in Packet; returns how many it wrote. */
+	int32 ServerWriteLaneRecords(FFieldLane& Lane, VersePredictsNet::FFieldPacketWriter& Packet);
 
 	/** The delivery status of the oldest RecordCount records written for Lane. */
 	void ServerOnLaneDelivery(FFieldLane& Lane, int32 RecordCount, bool bLost);
@@ -350,8 +355,8 @@ public:
 	/** Whether a newer server state of the object is on its way: see IVersePredictsModule::ClientIsStateInFlight. */
 	bool ClientIsObjectStateInFlight(FVersePredictsID ObjectCellID) const;
 
-	/** This client's field records, from ServerFrame to the end-of-records cell: applies what resolves and keeps the rest pending. bFromDefinitions for a fields payload of the definitions stream. */
-	void ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions);
+	/** This client's field records, from ServerFrame to the end-of-records cell: applies what resolves and keeps the rest pending. bFromDefinitions for a fields payload of the definitions stream. With bCountStats, WireBytes are the bytes received that the stats count. */
+	void ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions, int64 WireBytes = 0);
 
 	/** Client: the server said this player has everything the connection's shared definitions build on; they apply to it from then on. */
 	bool bJoinedSharedState{false};
