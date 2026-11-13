@@ -9,6 +9,7 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHIResourceUtils.h"
+#include "RHIGPUReadback.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RHIStaticStates.h"
 #include "PipelineStateCache.h"
@@ -1401,7 +1402,8 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		}
 
 		// tex_short_after_long: the same for a CPU-readback texture: two whole-texture copies, each mapped, then a copy of its first
-		// row only. The map returns the extent's size, the row's texels, then zeros, never the earlier copies' texels
+		// row only. The map returns the extent's size: the row's texels, then the rows the copy did not touch as the earlier copies
+		// left them (the texture's contents, as D3D12 keeps them; UE-413060), never zeros or recycled memory
 		GCurrentTest = TEXT("T18Readbacks:tex_short_after_long");
 		{
 			FTextureRHIRef Readback = T18ReadbackTexture(RHICmdList, TEXT("T18Readback"), TexWidth, TexHeight);
@@ -1419,10 +1421,10 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 			const bool bResolved = T18WaitResolved(T18Landing(Readback), 3);
 			const uint8* Texels = Map(Readback);
 			const int32 Bad = T18FirstBadByte(Texels, TexWidth * 4, 0x32);
-			const int32 TailBad = T18FirstBadByte(Texels ? Texels + TexWidth * 4 : nullptr, TexBytes - TexWidth * 4, 0);
+			const int32 TailBad = T18FirstBadByte(Texels ? Texels + TexWidth * 4 : nullptr, TexBytes - TexWidth * 4, 0x31);
 			RHICmdList.UnmapStagingSurface(Readback);
 			Leg(TEXT("tex_short_after_long"), bResolved && Bad == -1 && TailBad == -1,
-				FString::Printf(TEXT("resolved=%d first_bad=%d tail_first_nonzero=%d"), bResolved, Bad, TailBad));
+				FString::Printf(TEXT("resolved=%d first_bad=%d tail_first_not_kept=%d"), bResolved, Bad, TailBad));
 		}
 
 #if !UE_BUILD_SHIPPING
@@ -1935,6 +1937,518 @@ struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @locat
 		}
 
 		Report(TEXT("T18-readback-handover"), bAll, Detail.TrimStart());
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------
+	// T21 (UE-413060): a copy into a CPU-readback texture lands where the copy put it. RHIMapStagingSurface returns the
+	// destination's contents in its own layout (the extent's width and row pitch, in its block layout): the copied region at
+	// DestPosition and every texel outside it as the earlier copies left it, as D3D12's readback textures do. Each leg keeps a
+	// CPU model of the destination, applies every copy to it and compares every mapped byte with it
+
+	/** Byte Channel of block (X, Y, Z) of T21's pattern Salt (a block is a texel of an uncompressed format) */
+	uint8 T21Byte(uint32 X, uint32 Y, uint32 Z, uint32 Channel, uint32 Salt)
+	{
+		return uint8((X * 7u + Y * 29u + Z * 53u + Channel * 61u + Salt * 101u + (X >> 3) * 17u) & 255u);
+	}
+
+	struct FT21Layout
+	{
+		uint32 Columns = 0, Rows = 0, Images = 1, BlockBytes = 0;
+		FT21Layout(EPixelFormat Format, uint32 Width, uint32 Height, uint32 Depth = 1)
+		{
+			const FPixelFormatInfo& Info = GPixelFormats[Format];
+			Columns = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX);
+			Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
+			Images = FMath::Max(Depth, 1u);
+			BlockBytes = Info.BlockBytes;
+		}
+		uint32 Pitch() const { return Columns * BlockBytes; }
+		uint32 Bytes() const { return Pitch() * Rows * Images; }
+	};
+
+	/** A source texture (2D, or 3D when Depth > 1) whose every block is pattern Salt */
+	FTextureRHIRef T21Source(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat Format, uint32 Width, uint32 Height, uint32 Salt, uint32 Depth = 1)
+	{
+		const FT21Layout Layout(Format, Width, Height, Depth);
+		FRHITextureCreateDesc Desc = Depth > 1 ? FRHITextureCreateDesc::Create3D(Name, Width, Height, Depth, Format) : FRHITextureCreateDesc::Create2D(Name, Width, Height, Format);
+		Desc.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::CopySrc);
+		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
+		TArray<uint8> Bytes;
+		Bytes.SetNumUninitialized(Layout.Bytes());
+		for (uint32 Z = 0; Z < Layout.Images; ++Z)
+		{
+			for (uint32 Y = 0; Y < Layout.Rows; ++Y)
+			{
+				for (uint32 X = 0; X < Layout.Columns; ++X)
+				{
+					for (uint32 Channel = 0; Channel < Layout.BlockBytes; ++Channel)
+					{
+						Bytes[(Z * Layout.Rows + Y) * Layout.Pitch() + X * Layout.BlockBytes + Channel] = T21Byte(X, Y, Z, Channel, Salt);
+					}
+				}
+			}
+		}
+		if (Depth > 1)
+		{
+			RHICmdList.UpdateTexture3D(Texture, 0, FUpdateTextureRegion3D(0, 0, 0, 0, 0, 0, Width, Height, Depth), Layout.Pitch(), Layout.Pitch() * Layout.Rows, Bytes.GetData());
+		}
+		else
+		{
+			RHICmdList.UpdateTexture2D(Texture, 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Layout.Pitch(), Bytes.GetData());
+		}
+		return Texture;
+	}
+
+	FTextureRHIRef T21Readback(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat Format, uint32 Width, uint32 Height, uint32 Depth = 1, uint32 ArraySize = 1)
+	{
+		FRHITextureCreateDesc Desc = Depth > 1 ? FRHITextureCreateDesc::Create3D(Name, Width, Height, Depth, Format)
+			: ArraySize > 1 ? FRHITextureCreateDesc::Create2DArray(Name, Width, Height, ArraySize, Format) : FRHITextureCreateDesc::Create2D(Name, Width, Height, Format);
+		return RHICmdList.CreateTexture(Desc.SetFlags(ETextureCreateFlags::CPUReadback).SetInitialState(ERHIAccess::CopyDest));
+	}
+
+	/** Applies a copy of SizeBlocks blocks of pattern Salt from block SourceBlock to block DestBlock of the model */
+	void T21Apply(TArray<uint8>& Model, const FT21Layout& Layout, uint32 Salt, FIntVector SourceBlock, FIntVector DestBlock, FIntVector SizeBlocks)
+	{
+		for (int32 Z = 0; Z < FMath::Max(SizeBlocks.Z, 1); ++Z)
+		{
+			for (int32 Y = 0; Y < SizeBlocks.Y; ++Y)
+			{
+				for (int32 X = 0; X < SizeBlocks.X; ++X)
+				{
+					for (uint32 Channel = 0; Channel < Layout.BlockBytes; ++Channel)
+					{
+						Model[((DestBlock.Z + Z) * Layout.Rows + DestBlock.Y + Y) * Layout.Pitch() + (DestBlock.X + X) * Layout.BlockBytes + Channel]
+							= T21Byte(SourceBlock.X + X, SourceBlock.Y + Y, SourceBlock.Z + Z, Channel, Salt);
+					}
+				}
+			}
+		}
+	}
+
+	/** Mapped against the model: empty when equal, else the number of wrong bytes and the first one's block, got and wanted */
+	FString T21Compare(const void* Mapped, const TArray<uint8>& Model, const FT21Layout& Layout)
+	{
+		if (!Mapped)
+		{
+			return TEXT("null map");
+		}
+		const uint8* Bytes = static_cast<const uint8*>(Mapped);
+		int32 Bad = 0;
+		FString First;
+		for (int32 Index = 0; Index < Model.Num(); ++Index)
+		{
+			if (Bytes[Index] != Model[Index])
+			{
+				if (Bad++ == 0)
+				{
+					const uint32 Image = uint32(Index) / (Layout.Pitch() * Layout.Rows), InImage = uint32(Index) % (Layout.Pitch() * Layout.Rows);
+					First = FString::Printf(TEXT("block(%u,%u,%u)+%u got %02x want %02x"), (InImage % Layout.Pitch()) / Layout.BlockBytes, InImage / Layout.Pitch(), Image,
+						(InImage % Layout.Pitch()) % Layout.BlockBytes, Bytes[Index], Model[Index]);
+				}
+			}
+		}
+		return Bad == 0 ? FString() : FString::Printf(TEXT("%d bad bytes, first %s"), Bad, *First);
+	}
+
+	/** The landed memory a CPU-readback texture holds for copies no map took yet, and in how many entries (0 against an RHI
+	 *  without placement) */
+	uint64 T21LandedBytes(const FWebGPUReadbackLanding& Landing, int32& Copies)
+	{
+		uint64 Bytes = 0;
+		Copies = 0;
+#if defined(WEBGPU_READBACK_PLACEMENT)
+		FScopeLock Lock(&const_cast<FWebGPUReadbackLanding&>(Landing).Lock);
+		for (const FWebGPUReadbackLanding::FLandedCopy& Landed : Landing.Landed)
+		{
+			Bytes += uint64(Landed.Bytes.Max());
+		}
+		Copies = Landing.Landed.Num();
+#endif
+		return Bytes;
+	}
+
+	void T21ReadbackPlacement(FRHICommandListImmediate& RHICmdList)
+	{
+		FString Detail;
+		bool bAll = true;
+		auto Leg = [&Detail, &bAll](const TCHAR* Name, const FString& Bad, const FString& Extra = FString())
+		{
+			Detail += FString::Printf(TEXT(" %s=%s(%s%s%s)"), Name, Bad.IsEmpty() ? TEXT("ok") : TEXT("bad"), *Bad, Bad.IsEmpty() || Extra.IsEmpty() ? TEXT("") : TEXT("; "), *Extra);
+			bAll &= Bad.IsEmpty();
+			FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO T21 leg %s %s %s %s"), Name, Bad.IsEmpty() ? TEXT("ok") : TEXT("bad"), *Bad, *Extra));
+		};
+		auto MapCompare = [&RHICmdList](FRHITexture* Readback, const TArray<uint8>& Model, const FT21Layout& Layout, int32 WantWidth, int32 WantHeight) -> FString
+		{
+			void* Data = nullptr;
+			int32 Width = 0, Height = 0;
+			RHICmdList.MapStagingSurface(Readback, Data, Width, Height);
+			// the bytes are compared only when the map has the size the model has (else they could end before the model's)
+			FString Bad = Width == WantWidth && Height == WantHeight ? T21Compare(Data, Model, Layout)
+				: FString::Printf(TEXT("mapped %dx%d want %dx%d"), Width, Height, WantWidth, WantHeight);
+			RHICmdList.UnmapStagingSurface(Readback);
+			return Bad.TrimStart();
+		};
+		auto Copy = [&RHICmdList](FRHITexture* Source, FRHITexture* Dest, FIntVector Size, FIntVector SourcePosition, FIntVector DestPosition, uint32 DestSlice = 0)
+		{
+			FRHICopyTextureInfo Info;
+			Info.Size = Size;
+			Info.SourcePosition = SourcePosition;
+			Info.DestPosition = DestPosition;
+			Info.DestSliceIndex = DestSlice;
+			RHICmdList.CopyTexture(Source, Dest, Info);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		};
+		constexpr uint32 W = 64, H = 4;
+		const FT21Layout Rgba(PF_R8G8B8A8, W, H);
+		FTextureRHIRef A = T21Source(RHICmdList, TEXT("T21A"), PF_R8G8B8A8, W, H, 1);
+		FTextureRHIRef B = T21Source(RHICmdList, TEXT("T21B"), PF_R8G8B8A8, 16, 2, 2);
+		FTextureRHIRef C = T21Source(RHICmdList, TEXT("T21C"), PF_R8G8B8A8, 32, 4, 3);
+
+		// place: a full copy of A and a map, then a 16x2 copy of B at (8,1) and a map: B in the rectangle, A elsewhere, the extent's pitch
+		GCurrentTest = TEXT("T21ReadbackPlacement:place");
+		TArray<uint8> Model;
+		Model.SetNumZeroed(Rgba.Bytes());
+		FTextureRHIRef Readback = T21Readback(RHICmdList, TEXT("T21Readback"), PF_R8G8B8A8, W, H);
+		Copy(A, Readback, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+		T21Apply(Model, Rgba, 1, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(W, H, 1));
+		Leg(TEXT("full_a"), MapCompare(Readback, Model, Rgba, W, H));
+		Copy(B, Readback, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(8, 1, 0));
+		T21Apply(Model, Rgba, 2, FIntVector::ZeroValue, FIntVector(8, 1, 0), FIntVector(16, 2, 1));
+		Leg(TEXT("place_b_at_8_1"), MapCompare(Readback, Model, Rgba, W, H));
+
+		// two_parts: two copies before one map, one of them from a source offset: both land, in order, over what was there
+		GCurrentTest = TEXT("T21ReadbackPlacement:two_parts");
+		Copy(C, Readback, FIntVector(16, 2, 1), FIntVector(4, 1, 0), FIntVector(40, 2, 0));
+		T21Apply(Model, Rgba, 3, FIntVector(4, 1, 0), FIntVector(40, 2, 0), FIntVector(16, 2, 1));
+		Copy(B, Readback, FIntVector(12, 1, 1), FIntVector(2, 1, 0), FIntVector(44, 3, 0));
+		T21Apply(Model, Rgba, 2, FIntVector(2, 1, 0), FIntVector(44, 3, 0), FIntVector(12, 1, 1));
+		Leg(TEXT("two_parts"), MapCompare(Readback, Model, Rgba, W, H));
+
+		// first_partial: the first copy into a new readback texture is a part: the rest is zeros (nothing was copied there)
+		GCurrentTest = TEXT("T21ReadbackPlacement:first_partial");
+		{
+			FTextureRHIRef Fresh = T21Readback(RHICmdList, TEXT("T21Fresh"), PF_R8G8B8A8, W, H);
+			TArray<uint8> FreshModel;
+			FreshModel.SetNumZeroed(Rgba.Bytes());
+			Copy(B, Fresh, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(24, 2, 0));
+			T21Apply(FreshModel, Rgba, 2, FIntVector::ZeroValue, FIntVector(24, 2, 0), FIntVector(16, 2, 1));
+			Leg(TEXT("first_partial"), MapCompare(Fresh, FreshModel, Rgba, W, H));
+		}
+
+		// many_parts: many parts before one map, the same region again and again, then overlapping ones, then parts after a whole
+		// copy: the map shows them all in copy order, and once they resolved the landing holds none of their memory (each part
+		// is placed into the contents when it resolves in order)
+		GCurrentTest = TEXT("T21ReadbackPlacement:many_parts");
+		{
+			FTextureRHIRef Many = T21Readback(RHICmdList, TEXT("T21Many"), PF_R8G8B8A8, W, H);
+			TArray<uint8> ManyModel;
+			ManyModel.SetNumZeroed(Rgba.Bytes());
+			uint32 Copies = 0;
+			for (uint32 Round = 0; Round < 24; ++Round, ++Copies)
+			{
+				FRHITexture* From = (Round & 1) ? C.GetReference() : B.GetReference();
+				Copy(From, Many, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(8, 1, 0));
+				T21Apply(ManyModel, Rgba, (Round & 1) ? 3 : 2, FIntVector::ZeroValue, FIntVector(8, 1, 0), FIntVector(16, 2, 1));
+			}
+			for (uint32 Round = 0; Round < 24; ++Round, ++Copies)
+			{
+				const FIntVector At(int32((Round * 5) % 48), int32(Round % 3), 0);
+				Copy(B, Many, FIntVector(16, 2, 1), FIntVector::ZeroValue, At);
+				T21Apply(ManyModel, Rgba, 2, FIntVector::ZeroValue, At, FIntVector(16, 2, 1));
+			}
+			FString Bad;
+			const bool bResolved = T18WaitResolved(T18Landing(Many), Copies);
+			int32 HeldCopies = 0;
+			const uint64 Held = T21LandedBytes(T18Landing(Many), HeldCopies);
+			if (!bResolved || Held > 0 || HeldCopies > 0)
+			{
+				Bad = FString::Printf(TEXT("resolved=%d held=%llu bytes in %d copies"), bResolved, (unsigned long long)Held, HeldCopies);
+			}
+			Bad += TEXT(" ") + MapCompare(Many, ManyModel, Rgba, W, H);
+			Copy(A, Many, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+			T21Apply(ManyModel, Rgba, 1, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(W, H, 1));
+			for (uint32 Round = 0; Round < 16; ++Round)
+			{
+				const FIntVector At(int32((Round * 7) % 40), int32(Round % 4 == 3 ? 2 : Round % 3), 0);
+				Copy(C, Many, FIntVector(24, 2, 1), FIntVector(int32(Round % 8), 1, 0), At);
+				T21Apply(ManyModel, Rgba, 3, FIntVector(int32(Round % 8), 1, 0), At, FIntVector(24, 2, 1));
+			}
+			Bad += TEXT(" ") + MapCompare(Many, ManyModel, Rgba, W, H);
+			Leg(TEXT("many_parts"), Bad.TrimStartAndEnd());
+		}
+
+		// gpu_texture_readback: FRHIGPUTextureReadback reuses its staging texture (sized by the first copy) for a narrower copy
+		// at (0,0) (RHIGPUReadback.cpp: one staging texture, whatever the later size); Lock gives the staging texture's pitch
+		GCurrentTest = TEXT("T21ReadbackPlacement:gpu_texture_readback");
+		{
+			FRHIGPUTextureReadback Reader(TEXT("T21GPUTextureReadback"));
+			TArray<uint8> ReaderModel;
+			ReaderModel.SetNumZeroed(Rgba.Bytes());
+			auto LockCompare = [&]() -> FString
+			{
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				int32 PitchInPixels = 0, BufferHeight = 0;
+				const void* Data = Reader.Lock(PitchInPixels, &BufferHeight);
+				FString Bad = T21Compare(Data, ReaderModel, Rgba);
+				Reader.Unlock();
+				if (PitchInPixels != int32(W) || BufferHeight != int32(H))
+				{
+					Bad += FString::Printf(TEXT(" pitch %d height %d want %u %u"), PitchInPixels, BufferHeight, W, H);
+				}
+				return Bad.TrimStart();
+			};
+			Reader.EnqueueCopy(RHICmdList, A, FIntVector::ZeroValue, 0, FIntVector::ZeroValue);
+			T21Apply(ReaderModel, Rgba, 1, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(W, H, 1));
+			Leg(TEXT("gpu_readback_full"), LockCompare());
+			Reader.EnqueueCopy(RHICmdList, C, FIntVector(3, 1, 0), 0, FIntVector(16, 2, 1));
+			T21Apply(ReaderModel, Rgba, 3, FIntVector(3, 1, 0), FIntVector::ZeroValue, FIntVector(16, 2, 1));
+			Leg(TEXT("gpu_readback_narrower"), LockCompare());
+		}
+
+		// bc1: the same in a block-compressed format (whole blocks: 8 bytes a 4x4 block), a 64x16 texture and a 16x8 copy at (8,4)
+		GCurrentTest = TEXT("T21ReadbackPlacement:bc1");
+		if (!GPixelFormats[PF_DXT1].Supported)
+		{
+			Leg(TEXT("bc1"), FString(), TEXT("skipped: no texture-compression-bc"));
+		}
+		else
+		{
+			const FT21Layout Bc(PF_DXT1, 64, 16);
+			FTextureRHIRef BcA = T21Source(RHICmdList, TEXT("T21BcA"), PF_DXT1, 64, 16, 4);
+			FTextureRHIRef BcB = T21Source(RHICmdList, TEXT("T21BcB"), PF_DXT1, 16, 8, 5);
+			FTextureRHIRef BcReadback = T21Readback(RHICmdList, TEXT("T21BcReadback"), PF_DXT1, 64, 16);
+			TArray<uint8> BcModel;
+			BcModel.SetNumZeroed(Bc.Bytes());
+			Copy(BcA, BcReadback, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+			T21Apply(BcModel, Bc, 4, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(16, 4, 1));
+			Leg(TEXT("bc1_full"), MapCompare(BcReadback, BcModel, Bc, 64, 16));
+			Copy(BcB, BcReadback, FIntVector(16, 8, 1), FIntVector::ZeroValue, FIntVector(8, 4, 0));
+			T21Apply(BcModel, Bc, 5, FIntVector::ZeroValue, FIntVector(2, 1, 0), FIntVector(4, 2, 1));
+			Leg(TEXT("bc1_place_at_8_4"), MapCompare(BcReadback, BcModel, Bc, 64, 16));
+		}
+
+		// array_slice: a copy into slice 1 of a two-slice readback texture: the map (slice 0, as D3D12 maps subresource 0) keeps A
+		GCurrentTest = TEXT("T21ReadbackPlacement:array_slice");
+		{
+			FTextureRHIRef ArrayReadback = T21Readback(RHICmdList, TEXT("T21ArrayReadback"), PF_R8G8B8A8, W, H, 1, 2);
+			TArray<uint8> ArrayModel;
+			ArrayModel.SetNumZeroed(Rgba.Bytes());
+			Copy(A, ArrayReadback, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+			T21Apply(ArrayModel, Rgba, 1, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(W, H, 1));
+			Copy(B, ArrayReadback, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(8, 1, 0), 1);
+			Leg(TEXT("array_slice1"), MapCompare(ArrayReadback, ArrayModel, Rgba, W, H));
+		}
+
+		// volume: a 16x4x3 readback texture (the GPU-copy path), a full copy, then an 8x2 copy into depth slice 2 at (4,1): the map
+		// holds every depth slice, BufferHeight rows apart
+		GCurrentTest = TEXT("T21ReadbackPlacement:volume");
+		{
+			const FT21Layout Vol(PF_R8G8B8A8, 16, 4, 3);
+			FTextureRHIRef VolA = T21Source(RHICmdList, TEXT("T21VolA"), PF_R8G8B8A8, 16, 4, 6, 3);
+			FTextureRHIRef VolReadback = T21Readback(RHICmdList, TEXT("T21VolReadback"), PF_R8G8B8A8, 16, 4, 3);
+			TArray<uint8> VolModel;
+			VolModel.SetNumZeroed(Vol.Bytes());
+			Copy(VolA, VolReadback, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+			T21Apply(VolModel, Vol, 6, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(16, 4, 3));
+			Copy(B, VolReadback, FIntVector(8, 2, 1), FIntVector::ZeroValue, FIntVector(4, 1, 2));
+			T21Apply(VolModel, Vol, 2, FIntVector::ZeroValue, FIntVector(4, 1, 2), FIntVector(8, 2, 1));
+			Leg(TEXT("volume_slice2"), MapCompare(VolReadback, VolModel, Vol, 16, 4));
+		}
+
+#if !UE_BUILD_SHIPPING
+		// out_of_order: maps that resolve out of order still apply in copy order. A whole copy (generation 1) is held until the
+		// two overlapping parts after it (2, 3) have handed over; then a part (4) is held until the part after it (5) has. The
+		// map must show 1, then 2, 3 over it; then 4, then 5 over it
+		GCurrentTest = TEXT("T21ReadbackPlacement:out_of_order");
+		{
+			const FT18CVars CVars;
+			FTextureRHIRef Ordered = T21Readback(RHICmdList, TEXT("T21Ordered"), PF_R8G8B8A8, W, H);
+			TArray<uint8> OrderedModel;
+			OrderedModel.SetNumZeroed(Rgba.Bytes());
+			FString Bad = CVars.Found() ? FString() : FString(TEXT("an r.WebGPU.Test cvar is missing"));
+			if (Bad.IsEmpty())
+			{
+				int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				FT18CVars::Set(CVars.Delay, 1);
+				Copy(A, Ordered, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector::ZeroValue);
+				Copy(B, Ordered, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(4, 0, 0));
+				Copy(C, Ordered, FIntVector(16, 2, 1), FIntVector(8, 2, 0), FIntVector(12, 1, 0));
+				const bool bHeldRan = T18WaitHeldRun(HeldBefore) && T18WaitResolved(T18Landing(Ordered), 3);
+				T21Apply(OrderedModel, Rgba, 1, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(W, H, 1));
+				T21Apply(OrderedModel, Rgba, 2, FIntVector::ZeroValue, FIntVector(4, 0, 0), FIntVector(16, 2, 1));
+				T21Apply(OrderedModel, Rgba, 3, FIntVector(8, 2, 0), FIntVector(12, 1, 0), FIntVector(16, 2, 1));
+				Bad = MapCompare(Ordered, OrderedModel, Rgba, W, H) + (bHeldRan ? TEXT("") : TEXT(" held hand-over 1 did not run"));
+				HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				FT18CVars::Set(CVars.Delay, 4);
+				Copy(C, Ordered, FIntVector(20, 3, 1), FIntVector::ZeroValue, FIntVector(30, 1, 0));
+				Copy(B, Ordered, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(40, 2, 0));
+				const bool bHeldRan2 = T18WaitHeldRun(HeldBefore) && T18WaitResolved(T18Landing(Ordered), 5);
+				T21Apply(OrderedModel, Rgba, 3, FIntVector::ZeroValue, FIntVector(30, 1, 0), FIntVector(20, 3, 1));
+				T21Apply(OrderedModel, Rgba, 2, FIntVector::ZeroValue, FIntVector(40, 2, 0), FIntVector(16, 2, 1));
+				Bad += MapCompare(Ordered, OrderedModel, Rgba, W, H) + (bHeldRan2 ? TEXT("") : TEXT(" held hand-over 4 did not run"));
+				CVars.Clear();
+			}
+			Leg(TEXT("out_of_order"), Bad.TrimStartAndEnd());
+		}
+
+		// timeout_parts: a map whose wait runs out while an older part is still held takes no newer part (an older copy can still
+		// land under it); once the held part resolves, the next map shows both, in copy order
+		GCurrentTest = TEXT("T21ReadbackPlacement:timeout_parts");
+		{
+			const FT18CVars CVars;
+			FTextureRHIRef Timed = T21Readback(RHICmdList, TEXT("T21Timed"), PF_R8G8B8A8, W, H);
+			TArray<uint8> TimedModel;
+			TimedModel.SetNumZeroed(Rgba.Bytes());
+			FString Bad = CVars.Found() ? FString() : FString(TEXT("an r.WebGPU.Test cvar is missing"));
+			if (Bad.IsEmpty())
+			{
+				const int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				const int32 HandOversBefore = UE::WebGPU::WebGPUTestHandOversRun();
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				FT18CVars::Set(CVars.TimeoutMs, 50);
+				Copy(B, Timed, FIntVector(16, 2, 1), FIntVector::ZeroValue, FIntVector(8, 1, 0));    // generation 1: held
+				Copy(C, Timed, FIntVector(16, 2, 1), FIntVector(4, 1, 0), FIntVector(16, 2, 0));    // generation 2: overlaps it, lands
+				const bool bHeld = T18WaitHeld() && T18WaitHandOver(HandOversBefore);
+				Bad = MapCompare(Timed, TimedModel, Rgba, W, H);   // timed out: nothing resolved in order, so zeros
+				FT18CVars::Set(CVars.Until, 0);
+				FT18CVars::Set(CVars.TimeoutMs, 0);
+				T18ReleaseHeld();
+				const bool bResolved = T18WaitResolved(T18Landing(Timed), 2) && T18WaitHeldRun(HeldBefore);
+				T21Apply(TimedModel, Rgba, 2, FIntVector::ZeroValue, FIntVector(8, 1, 0), FIntVector(16, 2, 1));
+				T21Apply(TimedModel, Rgba, 3, FIntVector(4, 1, 0), FIntVector(16, 2, 0), FIntVector(16, 2, 1));
+				Bad += TEXT(" ") + MapCompare(Timed, TimedModel, Rgba, W, H);
+				if (!bHeld || !bResolved)
+				{
+					Bad += FString::Printf(TEXT(" held=%d resolved=%d"), bHeld, bResolved);
+				}
+				CVars.Clear();
+			}
+			Leg(TEXT("timeout_parts"), Bad.TrimStartAndEnd());
+		}
+
+		// held_many_parts: while an older part is held, the later parts that land wait behind it (one landing entry each, none
+		// placed yet); once the held part resolves they are placed after it, and the map shows all, in copy order
+		GCurrentTest = TEXT("T21ReadbackPlacement:held_many_parts");
+		{
+			const FT18CVars CVars;
+			FTextureRHIRef Held = T21Readback(RHICmdList, TEXT("T21HeldMany"), PF_R8G8B8A8, W, H);
+			TArray<uint8> HeldModel;
+			HeldModel.SetNumZeroed(Rgba.Bytes());
+			FString Bad = CVars.Found() ? FString() : FString(TEXT("an r.WebGPU.Test cvar is missing"));
+			if (Bad.IsEmpty())
+			{
+				const int32 HeldBefore = UE::WebGPU::WebGPUTestHeldMapsRun();
+				FT18CVars::Set(CVars.Until, 1);
+				FT18CVars::Set(CVars.Delay, 1);
+				Copy(C, Held, FIntVector(24, 3, 1), FIntVector::ZeroValue, FIntVector(20, 0, 0));    // generation 1: held
+				T21Apply(HeldModel, Rgba, 3, FIntVector::ZeroValue, FIntVector(20, 0, 0), FIntVector(24, 3, 1));
+				constexpr uint32 Parts = 32;
+				for (uint32 Round = 0; Round < Parts; ++Round)
+				{
+					const FIntVector At(int32((Round * 11) % 48), int32(Round % 3), 0);
+					Copy(B, Held, FIntVector(16, 2, 1), FIntVector::ZeroValue, At);
+					T21Apply(HeldModel, Rgba, 2, FIntVector::ZeroValue, At, FIntVector(16, 2, 1));
+				}
+				const bool bHeld = T18WaitHeld();
+				const bool bLaterResolved = [&Held]()
+				{
+					const double Until = FPlatformTime::Seconds() + 5.0;
+					while (FPlatformTime::Seconds() < Until)
+					{
+						{
+							FScopeLock Lock(&const_cast<FWebGPUReadbackLanding&>(T18Landing(Held)).Lock);
+							if (T18Landing(Held).ResolvedEarly.Num() == int32(Parts))
+							{
+								return true;   // every later part has handed over (each resolved early, behind the held one)
+							}
+						}
+						FPlatformProcess::SleepNoStats(0.001f);
+					}
+					return false;
+				}();
+				int32 HeldCopies = 0;
+				const uint64 HeldBytes = T21LandedBytes(T18Landing(Held), HeldCopies);
+				if (!bHeld || !bLaterResolved || HeldCopies != int32(Parts) || HeldBytes == 0)
+				{
+					Bad = FString::Printf(TEXT("held=%d later_resolved=%d held %llu bytes in %d copies"), bHeld, bLaterResolved, (unsigned long long)HeldBytes, HeldCopies);
+				}
+				FT18CVars::Set(CVars.Until, 0);
+				T18ReleaseHeld();
+				const bool bResolved = T18WaitResolved(T18Landing(Held), Parts + 1) && T18WaitHeldRun(HeldBefore);
+				const uint64 LeftBytes = T21LandedBytes(T18Landing(Held), HeldCopies);
+				Bad += TEXT(" ") + MapCompare(Held, HeldModel, Rgba, W, H) + (bResolved ? TEXT("") : TEXT(" not resolved"))
+					+ (LeftBytes == 0 && HeldCopies == 0 ? FString() : FString::Printf(TEXT(" %d copies left in the landing"), HeldCopies));
+				CVars.Clear();
+			}
+			Leg(TEXT("held_many_parts"), Bad.TrimStartAndEnd());
+		}
+#endif
+
+		// buffer_readback: FRHIGPUBufferReadback (a staging buffer through the same hand-over) still returns the buffer's bytes
+		GCurrentTest = TEXT("T21ReadbackPlacement:buffer_readback");
+		{
+			constexpr uint32 Words = 256;
+			FBufferRHIRef Buffer = T18Source(RHICmdList, TEXT("T21Buffer"), Words, 0x4444u);
+			FRHIGPUBufferReadback Reader(TEXT("T21BufferReadback"));
+			for (int32 Round = 0; Round < 2; ++Round)
+			{
+				Reader.EnqueueCopy(RHICmdList, Buffer, Words * 4);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				const int32 Bad = T18FirstBadWord(Reader.Lock(Words * 4), Words, 0x4444u);
+				Reader.Unlock();
+				Leg(Round == 0 ? TEXT("buffer_readback") : TEXT("buffer_readback_again"), Bad == -1 ? FString() : FString::Printf(TEXT("first_bad_word=%d"), Bad));
+			}
+		}
+
+		// perf_full: the common path, a full-size copy at (0,0) of a 1024x1024 RGBA8 texture and its map, 8 times: time per
+		// copy+map and the bytes the RHI placed outside the map's own read (none expected on this path)
+		GCurrentTest = TEXT("T21ReadbackPlacement:perf_full");
+		{
+			constexpr uint32 Big = 1024, Rounds = 24;
+			const FT21Layout BigLayout(PF_R8G8B8A8, Big, Big);
+			FTextureRHIRef BigSource = T21Source(RHICmdList, TEXT("T21Big"), PF_R8G8B8A8, Big, Big, 7);
+			FTextureRHIRef BigReadback = T21Readback(RHICmdList, TEXT("T21BigReadback"), PF_R8G8B8A8, Big, Big);
+			TArray<uint8> BigModel;
+			BigModel.SetNumZeroed(BigLayout.Bytes());
+			T21Apply(BigModel, BigLayout, 7, FIntVector::ZeroValue, FIntVector::ZeroValue, FIntVector(Big, Big, 1));
+#if defined(WEBGPU_READBACK_PLACEMENT) && !UE_BUILD_SHIPPING
+			const int64 PlacedBefore = UE::WebGPU::WebGPUTestReadbackPlacedBytes();
+#endif
+			double Seconds = 0.0;
+			TArray<double> RoundMs;
+			FString Bad;
+			for (uint32 Round = 0; Round < Rounds; ++Round)
+			{
+				const double Start = FPlatformTime::Seconds();
+				RHICmdList.CopyTexture(BigSource, BigReadback, FRHICopyTextureInfo());
+				void* Data = nullptr;
+				int32 Width = 0, Height = 0;
+				RHICmdList.MapStagingSurface(BigReadback, Data, Width, Height);
+				Seconds += FPlatformTime::Seconds() - Start;
+				RoundMs.Add((FPlatformTime::Seconds() - Start) * 1000.0);
+				if (Round == 0 || Round + 1 == Rounds)
+				{
+					Bad += T21Compare(Data, BigModel, BigLayout);
+				}
+				RHICmdList.UnmapStagingSurface(BigReadback);
+			}
+#if defined(WEBGPU_READBACK_PLACEMENT) && !UE_BUILD_SHIPPING
+			const int64 PlacedBytes = UE::WebGPU::WebGPUTestReadbackPlacedBytes() - PlacedBefore;
+			const FString Placed = FString::Printf(TEXT("%lld"), (long long)PlacedBytes);
+			if (PlacedBytes != 0)
+			{
+				Bad += FString::Printf(TEXT(" the full-size path placed %lld bytes (want 0: a whole copy moves in)"), (long long)PlacedBytes);
+			}
+#else
+			const FString Placed = TEXT("n/a");
+#endif
+			RoundMs.Sort();
+			Leg(TEXT("perf_full"), Bad.TrimStart(), FString::Printf(TEXT("1024x1024 rgba8 copy+map median %.2f ms min %.2f ms avg %.2f ms over %u, placed_bytes=%s"),
+				RoundMs[RoundMs.Num() / 2], RoundMs[0], Seconds * 1000.0 / Rounds, Rounds, *Placed));
+		}
+
+		Report(TEXT("T21-readback-placement"), bAll, Detail.TrimStart());
 	}
 
 	/**
@@ -2672,6 +3186,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	T16Readbacks(RHICmdList);
 	GCurrentTest = TEXT("T18Readbacks");
 	T18Readbacks(RHICmdList);
+	GCurrentTest = TEXT("T21ReadbackPlacement");
+	T21ReadbackPlacement(RHICmdList);
 	GCurrentTest = TEXT("T19TwinCoherence");
 	T19TwinCoherence(RHICmdList);
 	if (FParse::Param(FCommandLine::Get(), TEXT("present")))

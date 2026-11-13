@@ -50,6 +50,7 @@ namespace
 	std::atomic<int32> GHeldMapsRun{0};
 	std::atomic<int32> GReadbackFrees{0};
 	std::atomic<int32> GReadbackAllocs{0};
+	std::atomic<int64> GReadbackPlacedBytes{0};   // bytes readers copied for copies that were a part of the destination (UE-413060)
 	std::atomic<int32> GReadbackWarnings[3] = {};   // by EWebGPUReadbackWarning
 	std::atomic<int32> GReadbackWarningCounts[3] = {};   // the number the last message of each kind reported
 	std::atomic<int32> GHandOversRun{0};
@@ -74,22 +75,44 @@ namespace
 		}
 	}
 
+	/** Copies a landed part's rows into Image (ImageBytes bytes, the contents' layout) at its place, never past either end (the
+	 *  placement was clipped to the extent when the copy was made). Returns the bytes copied */
+	uint64 WebGPUPlaceRows(uint8* Image, uint64 ImageBytes, const FWebGPUReadbackLanding::FLandedCopy& Part)
+	{
+		const FWebGPUReadbackPlacement& Place = Part.Placement;
+		const uint64 LandedBytes = uint64(Part.Bytes.Num());
+		uint64 Placed = 0;
+		for (uint32 Row = 0; Row < Place.Rows; ++Row)
+		{
+			const uint64 To = Place.DestOffset + uint64(Row) * Place.DestPitch, From = uint64(Row) * Place.TightPitch;
+			if (To + Place.RowBytes > ImageBytes || From + Place.RowBytes > LandedBytes)
+			{
+				break;
+			}
+			FMemory::Memcpy(Image + To, Part.Bytes.GetData() + From, Place.RowBytes);
+			Placed += Place.RowBytes;
+		}
+		return Placed;
+	}
+
 	/**
 	 * The reader side of a readback landing (RHILockStagingBuffer, RHIMapStagingSurface: the locking thread, never the executor,
 	 * which delivers the callbacks this waits for). Waits until every copy issued so far (Wanted) has resolved, landed or failed;
-	 * the 10 s deadline is a safety net, since WebGPU resolves every map. Then one snapshot under the landing's lock moves the
-	 * newest landed bytes into Contents (the bytes they replace become the spare, or are freed here when there is one) and reads
-	 * how far the copies resolved: HandOver changes both under that lock, so a generation resolved in the snapshot has its bytes
-	 * in it. The message comes from that snapshot, against the Wanted the wait used, and each is logged once per destination:
+	 * the 10 s deadline is a safety net, since WebGPU resolves every map. Then one snapshot under the landing's lock takes a
+	 * whole copy that landed into Contents (its bytes move in; the bytes they replace become the spare, or are freed here when
+	 * there is one; the parts that landed after it in order are already in it, and HandOver places the others into Contents,
+	 * UE-413060), gives a CPU-readback texture's map its copy of Contents (CopyOut), and reads how far the copies resolved:
+	 * HandOver changes both under that lock, so a generation resolved in the snapshot has its bytes in it. The message comes
+	 * from that snapshot, against the Wanted the wait used, and each is logged once per destination:
 	 * - "timed out": copies were still unresolved (counting neither those resolved in order nor those resolved early);
 	 * - every copy resolved and none ever landed: "all failed", the reader gets zeros;
 	 * - every copy resolved and the newest that landed is older than Wanted: copies ContentsGeneration+1 to Wanted all failed
-	 *   (one that landed would have raised LandedGeneration, and a stale map is older than ContentsGeneration), the reader gets
-	 *   copy ContentsGeneration.
+	 *   (with every copy resolved, every copy that landed is in Contents or taken here, and a stale map is older than
+	 *   ContentsGeneration), the reader gets copy ContentsGeneration.
 	 * Contents then holds at least ReaderBytes bytes: zeros when nothing landed (never stale memory or a null pointer), and zeros
 	 * past the end of a landed copy smaller than that
 	 */
-	void WebGPUWaitAndTakeNewest(FWebGPUCommandContext* Context, FWebGPUReadbackLanding& Landing, uint32 Wanted, uint64 ReaderBytes, const TCHAR* Kind)
+	void WebGPUWaitAndTakeNewest(FWebGPUCommandContext* Context, FWebGPUReadbackLanding& Landing, uint32 Wanted, uint64 ReaderBytes, const TCHAR* Kind, TArray<uint8>* CopyOut = nullptr)
 	{
 		uint32 TimeoutMs = 10000;
 #if !UE_BUILD_SHIPPING
@@ -112,8 +135,9 @@ namespace
 				FPlatformProcess::SleepNoStats(0.0002f);
 			}
 		}
-		uint32 Resolved = 0, ResolvedEarly = 0;
-		TArray<uint8> Replaced;
+		uint32 Resolved = 0, ResolvedEarly = 0, ContentsGeneration = 0;
+		// memory the snapshot gives up while the spare is full: freed here, on the reading thread, after the lock
+		TArray<TArray<uint8>, TInlineAllocator<2>> Freed;
 		{
 			FScopeLock Lock(&Landing.Lock);
 			Resolved = Landing.ResolvedThrough.load(std::memory_order_relaxed);
@@ -121,21 +145,37 @@ namespace
 			{
 				ResolvedEarly += Early <= Wanted ? 1 : 0;
 			}
-			if (Landing.LandedGeneration > Landing.ContentsGeneration)
+			auto GiveBack = [&Landing, &Freed](TArray<uint8>& Memory)
 			{
-				Replaced = MoveTemp(Landing.Contents);
-				Landing.Contents = MoveTemp(Landing.Landed);
-				Landing.ContentsGeneration = Landing.LandedGeneration;
-				if (Landing.Spare.Max() == 0)
+				if (Landing.KeepAsSpare(Memory))
 				{
-					Landing.Spare = MoveTemp(Replaced);
+					Freed.Add(MoveTemp(Memory));   // the smaller of it and the spare
 				}
-				else if (Replaced.Max() > 0)
+			};
+			// A whole copy that landed replaces the contents: its memory moves in, no copy (the common full-size path); the parts
+			// that landed after it in order are already in it, and those in order with no whole copy before them already in
+			// Contents (HandOver). Taken even while older copies are unresolved: it covers them (they are stale when they land)
+			if (Landing.Landed.Num() > 0 && Landing.Landed[0].Placement.bWhole)
+			{
+				FWebGPUReadbackLanding::FLandedCopy& Whole = Landing.Landed[0];
+				Swap(Landing.Contents, Whole.Bytes);
+				GiveBack(Whole.Bytes);
+				Landing.ContentsGeneration = Whole.Generation;
+				Landing.Landed.RemoveAt(0, 1, EAllowShrinking::No);
+			}
+			ContentsGeneration = Landing.ContentsGeneration;   // HandOver also sets it: the messages below use this snapshot
+			if (CopyOut)
+			{
+				// a CPU-readback texture's map: its copy of the contents, taken under the lock, since HandOver writes the parts
+				// that land into Contents (zeros past the end of what landed)
+				if (uint64(Landing.Contents.Num()) < ReaderBytes)
 				{
-					WebGPUCountReadbackFree();   // the spare is full: the replaced bytes are freed here, on the reading thread
+					Landing.Contents.SetNumZeroed(int32(ReaderBytes));
 				}
+				*CopyOut = Landing.Contents;
 			}
 		}
+		Freed.Empty();
 #if !UE_BUILD_SHIPPING
 		if (CVarWebGPUTestReleaseBetweenWaitAndRead.GetValueOnAnyThread() != 0)
 		{
@@ -152,11 +192,11 @@ namespace
 				GReadbackWarnings[uint8(EWebGPUReadbackWarning::Timeout)].fetch_add(1);
 				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::Timeout)].store(int32(Wanted - Resolved - ResolvedEarly));
 #endif
-				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls stopped waiting after %u ms with %u of %u copies unresolved: it returns the newest copy that landed (zeros if none)",
+				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls stopped waiting after %u ms with %u of %u copies unresolved: it returns the copies that landed before the first unresolved one, or a newer whole copy that landed (zeros if none)",
 					Kind, TimeoutMs, Wanted - Resolved - ResolvedEarly, Wanted);
 			}
 		}
-		else if (Wanted > 0 && Landing.ContentsGeneration == 0)
+		else if (Wanted > 0 && ContentsGeneration == 0)
 		{
 			if (!Landing.bWarnedEmpty)
 			{
@@ -168,22 +208,22 @@ namespace
 				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls found that the maps of all %u of its copies failed: it returns zeros", Kind, Wanted);
 			}
 		}
-		else if (Landing.ContentsGeneration < Wanted)
+		else if (ContentsGeneration < Wanted)
 		{
 			if (!Landing.bWarnedNewestFailed)
 			{
 				Landing.bWarnedNewestFailed = true;
 #if !UE_BUILD_SHIPPING
 				GReadbackWarnings[uint8(EWebGPUReadbackWarning::NewestFailed)].fetch_add(1);
-				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::NewestFailed)].store(int32(Wanted - Landing.ContentsGeneration));
+				GReadbackWarningCounts[uint8(EWebGPUReadbackWarning::NewestFailed)].store(int32(Wanted - ContentsGeneration));
 #endif
 				UE_LOGF(LogWebGPU, Warning, "WebGPU: a %ls found that the maps of the newest %u of its %u copies failed: it returns copy %u",
-					Kind, Wanted - Landing.ContentsGeneration, Wanted, Landing.ContentsGeneration);
+					Kind, Wanted - ContentsGeneration, Wanted, ContentsGeneration);
 			}
 		}
-		if (uint64(Landing.Contents.Num()) < ReaderBytes)
+		if (!CopyOut && uint64(Landing.Contents.Num()) < ReaderBytes)
 		{
-			Landing.Contents.SetNumZeroed(int32(ReaderBytes));   // only the reader's thread writes Contents
+			Landing.Contents.SetNumZeroed(int32(ReaderBytes));   // a staging buffer's: only the reader's thread writes its Contents
 		}
 	}
 }
@@ -289,6 +329,16 @@ void UE::WebGPU::WebGPUCountReadbackAlloc()
 {
 	GReadbackAllocs.fetch_add(1, std::memory_order_relaxed);
 }
+
+void UE::WebGPU::WebGPUCountReadbackPlaced(uint64 Bytes)
+{
+	GReadbackPlacedBytes.fetch_add(int64(Bytes), std::memory_order_relaxed);
+}
+
+int64 UE::WebGPU::WebGPUTestReadbackPlacedBytes()
+{
+	return GReadbackPlacedBytes.load();
+}
 #endif
 
 bool UE::WebGPU::WebGPUTestAllowsDoubleLock()
@@ -315,35 +365,98 @@ TArray<uint8> FWebGPUReadbackLanding::TakeLanding(uint32 Bytes)
 	return Out;
 }
 
-void FWebGPUReadbackLanding::HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes)
+void FWebGPUReadbackLanding::HandOver(uint32 Generation, bool bMapped, TArray<uint8>& Bytes, const FWebGPUReadbackPlacement& Placement)
 {
 	FScopeLock ScopeLock(&Lock);
-	if (bMapped && Generation > LandedGeneration)
+	// the memory this hand-over gives up: the larger of it and the spare is kept as the spare, the other freed here, on the executor
+	auto GiveUp = [this](TArray<uint8>& Memory)
 	{
-		Swap(Landed, Bytes);   // Bytes now holds an older generation no reader took, if any
-		LandedGeneration = Generation;
-	}
-	if (Spare.Max() == 0)
+		if (KeepAsSpare(Memory))
+		{
+			Memory.Empty();
+		}
+	};
+	// A successful map goes into Landed in generation order (maps can resolve out of order), unless it is covered: a reader
+	// took a newer generation (only a whole copy can be newer than an unresolved one there), or a newer whole copy landed.
+	// A whole copy covers every older one still in Landed. So Landed holds at most a whole copy first, then the parts that
+	// landed while an older copy was still unresolved
+	const bool bCovered = !bMapped || Generation <= ContentsGeneration
+		|| (Landed.Num() > 0 && Landed[0].Placement.bWhole && Landed[0].Generation > Generation);
+	if (!bCovered)
 	{
-		Spare = MoveTemp(Bytes);   // kept for the next copy (a failed or stale map's memory too)
-	}
-	else if (Bytes.Max() > 0)
-	{
-		WebGPUCountReadbackFree();   // the spare is full (it got memory back since the last copy took it): freed with its request, on the executor
+		int32 At = Landed.Num();
+		while (At > 0 && Landed[At - 1].Generation > Generation)
+		{
+			--At;
+		}
+		FLandedCopy& Copy = Landed.InsertDefaulted_GetRef(At);
+		Copy.Generation = Generation;
+		Copy.Placement = Placement;
+		Swap(Copy.Bytes, Bytes);   // Bytes is now empty (the copy's request held the only memory)
+		if (Placement.bWhole)
+		{
+			for (int32 Index = 0; Index < At; ++Index)
+			{
+				GiveUp(Landed[Index].Bytes);
+			}
+			Landed.RemoveAt(0, At, EAllowShrinking::No);
+		}
 	}
 	// Resolved, landed or failed: ResolvedThrough advances only over generations that have all resolved
 	uint32 Through = ResolvedThrough.load(std::memory_order_relaxed);
 	if (Generation != Through + 1)
 	{
 		ResolvedEarly.Add(Generation);   // an older copy is still pending (allocates only when maps resolve out of order)
-		return;
 	}
-	++Through;
-	while (ResolvedEarly.Remove(Through + 1) > 0)
+	else
 	{
 		++Through;
+		while (ResolvedEarly.Remove(Through + 1) > 0)
+		{
+			++Through;
+		}
 	}
+	// The parts up to Through (no older copy can still land under them) are placed now, in order (UE-413060): into the whole
+	// copy before them, else into Contents, the texture's persistent contents (its reader copies them under Lock:
+	// RHIMapStagingSurface). Their memory is given up at once, so parts held here are only those behind an unresolved copy
+	const int32 First = Landed.Num() > 0 && Landed[0].Placement.bWhole ? 1 : 0;
+	int32 Placed = First;
+	for (; Placed < Landed.Num() && Landed[Placed].Generation <= Through && Landed[Placed].Placement.ContentsBytes > 0; ++Placed)
+	{
+		FLandedCopy& Part = Landed[Placed];
+		if (First == 1)
+		{
+			WebGPUCountReadbackPlaced(WebGPUPlaceRows(Landed[0].Bytes.GetData(), uint64(Landed[0].Bytes.Num()), Part));
+			Landed[0].Generation = Part.Generation;
+		}
+		else
+		{
+			// Contents has the extent's size from the texture's creation (FWebGPUTexture), and every whole copy that replaces it
+			// has that size too; WebGPUPlaceRows never writes past its end
+			WebGPUCountReadbackPlaced(WebGPUPlaceRows(Contents.GetData(), uint64(Contents.Num()), Part));
+			ContentsGeneration = Part.Generation;
+		}
+		GiveUp(Part.Bytes);
+	}
+	Landed.RemoveAt(First, Placed - First, EAllowShrinking::No);
 	ResolvedThrough.store(Through, std::memory_order_release);
+	// kept for the next copy (a failed or stale map's memory too) when it is larger than the spare; what is left in Bytes (the
+	// spare got memory back since the last copy took it) is freed with its request, on the executor
+	KeepAsSpare(Bytes);
+}
+
+bool FWebGPUReadbackLanding::KeepAsSpare(TArray<uint8>& Memory)
+{
+	if (Memory.Max() > Spare.Max())
+	{
+		Swap(Spare, Memory);
+	}
+	if (Memory.Max() == 0)
+	{
+		return false;
+	}
+	WebGPUCountReadbackFree();
+	return true;
 }
 
 void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
@@ -875,14 +988,14 @@ void FWebGPUDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	if (Texture->Readback && Texture->Readback->Issued.load() > 0)
 	{
 		// Its copies were mapped when submitted (RHICopyTexture): wait until every copy issued so far has resolved, then take
-		// the newest one that landed, at least the extent's size in UE's block layout (zeros when no copy landed, and past the
-		// end of a copy smaller than the extent). Each map gets its own copy of those bytes, freed at its last unmap
+		// the texture's contents with every copy that landed applied in order, each at its DestPosition (UE-413060): the
+		// extent's size in UE's block layout at the extent's pitch, the texels no copy wrote zeros. Each map gets its own copy
+		// of those bytes, freed at its last unmap
 		FWebGPUReadbackLanding& Landing = *Texture->Readback;
 		const FPixelFormatInfo& Info = GPixelFormats[Desc.Format];
 		const uint64 ExtentBytes = uint64(FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.X), Info.BlockSizeX)) * Info.BlockBytes
 			* FMath::DivideAndRoundUp<uint32>(uint32(Desc.Extent.Y), Info.BlockSizeY);
-		WebGPUWaitAndTakeNewest(Context, Landing, Landing.Issued.load(), ExtentBytes, TEXT("CPU-readback texture map"));
-		Bytes = Landing.Contents;
+		WebGPUWaitAndTakeNewest(Context, Landing, Landing.Issued.load(), ExtentBytes, TEXT("CPU-readback texture map"), &Bytes);
 	}
 	else
 	{
