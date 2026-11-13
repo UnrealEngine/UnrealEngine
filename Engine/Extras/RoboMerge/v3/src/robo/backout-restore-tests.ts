@@ -984,8 +984,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// ---------------- one p4 command per step, not per file ----------------
 	// A 361-file backout made about 2900 p4 commands when each step asked about one file at a
 	// time. Each step must ask about all the files at once, and every answer must still land on
-	// its own file. Files by i % 4: 0 and 2 were stomped (restore candidates, except f8, edited
-	// after the stomp); 1 was added by X_orig, and B had only a deleted file before it (normal:
+	// its own file. Files by i % 4: 0 and 2 were stomped (restore candidates, except f8 and f12,
+	// edited after the stomp, f12 by a change numbered after the backout's: any revision after the
+	// stomp blocks); 1 was added by X_orig, and B had only a deleted file before it (normal:
 	// absent before X_orig on both sides; p4 has no file at X_orig-1, so early files of that
 	// query miss records later ones have); 3 matches A.
 	// Digests differ per file, so an answer given to the wrong file changes the outcome.
@@ -1015,7 +1016,10 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 			async filelog(_ws: any, path: string, begin: string) {
 				if (begin === '1') return [{ rev0: '2', change0: YC, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
-				return path.endsWith('/f8') ? [{ rev0: '3', change0: 160, action0: 'edit' }] : []
+				// p4 gives the values as strings
+				if (path.endsWith('/f8')) return [{ rev0: '3', change0: '160', action0: 'edit' }]
+				if (path.endsWith('/f12')) return [{ rev0: '3', change0: String(XB + 50), action0: 'edit' }]
+				return []
 			},
 		}) as any
 		const calls = { fstat: 0, integrated: 0, filelogMany: 0 }
@@ -1026,7 +1030,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			filelogMany: (...a: any[]) => { ++calls.filelogMany; return inner.filelogMany(...a) },
 		} as any as PerforceContext
 		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot: '//d/A/...', tgtRoot: '//d/B/...', xOrig: XO, xBack: XB, maxFiles: 100000, logger, knownStreamRoots: [] })
-		const expected = (i: number) => i === 8 ? 'restore-blocked-by-edits' : i % 2 === 0 ? 'restore-candidate' : 'normal'
+		const expected = (i: number) => i === 8 || i === 12 ? 'restore-blocked-by-edits' : i % 2 === 0 ? 'restore-candidate' : 'normal'
 		const wrong = a.entries.filter((e, i) => e.depotFileTarget !== tgt(i) || e.classification !== expected(i))
 		return { a, calls, wrong }
 	}

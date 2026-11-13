@@ -863,13 +863,14 @@ export async function analyzeBackout(args: {
 		}
 	}
 
-	// Post-stomp-change guard: block if ANYTHING landed on this file between
-	// the stomp (nB) and the backout. Stomp -> other change -> backout needs
-	// a human (see arePostStompEditsAllowed).
+	// Post-stomp-change guard: block if ANY revision of this file came after the
+	// stomp (nB), whatever its change number: restoring pre-stomp content would
+	// silently discard it. The pending backout isn't submitted, so it isn't one.
+	// (A re-processed backout whose restore already landed is handled earlier by
+	// the head==vBpre short-circuit, not here.)
 	const postLogs = await filelogByFile(p4Target, undecided().map(f => `${f.tgtFile}#${f.nB! + 1},head`), logger)
 	for (const f of undecided()) {
-		const postLog = postLogs.get(f.tgtFile)
-		if (!arePostStompEditsAllowed(postLog ? [postLog] : [], xBack)) {
+		if (postLogs.has(f.tgtFile)) {
 			decide(f, {
 				classification: 'restore-blocked-by-edits',
 				nB: f.nB!, vBpreRev: f.vBpreRev!,
@@ -884,55 +885,6 @@ export async function analyzeBackout(args: {
 	}
 
 	return { abortReason: null, originalTargetCl: Y, entries: files.map(f => f.entry!) }
-}
-
-// Returns true only if nothing landed on the file between the stomp (rev nB)
-// and the backout. A stomp -> other change -> backout is ambiguous: restoring
-// pre-stomp content would silently discard the intervening change, so we block
-// on any intervening revision. (A re-processed backout whose restore already
-// landed is handled earlier by the head==vBpre short-circuit, not here.)
-function arePostStompEditsAllowed(
-	postLog: any[],
-	xBack: number
-): boolean {
-	// filelog records can be one-per-file with nested revisions; flatten to a
-	// list of change numbers covering everything above nB.
-	const changes: number[] = []
-	for (const rec of postLog || []) {
-		if (rec && typeof rec.change0 === 'number') {
-			let i = 0
-			while ((rec as any)[`change${i}`] !== undefined) {
-				const ch = (rec as any)[`change${i}`]
-				changes.push(typeof ch === 'number' ? ch : parseInt(String(ch), 10))
-				++i
-			}
-		}
-		else if (rec && rec.revisions) {
-			for (const rev of rec.revisions) {
-				changes.push(typeof rev.change === 'number' ? rev.change : parseInt(String(rev.change), 10))
-			}
-		}
-		else if (rec && typeof rec.change === 'number') {
-			changes.push(rec.change)
-		}
-		else {
-			// Unknown shape -- fail closed (block).
-			return false
-		}
-	}
-
-	for (const change of changes) {
-		// The pending backout itself isn't submitted yet, so it won't appear; any
-		// rev at/after xBack is defensively ignored. Anything strictly between the
-		// stomp and the backout is an intervening change -> block.
-		if (!Number.isFinite(change) || change <= 0) {
-			return false
-		}
-		if (change < xBack) {
-			return false
-		}
-	}
-	return true
 }
 
 // Everything the restore writer needs from the edge. p4Source is where A lives
@@ -965,8 +917,8 @@ export type BackoutRestoreOutcome =
 
 // Fresh probe of the current depot head for a target file. The rewriter plans
 // ops based on what's actually at head, not what was there at the original
-// stomp -- those can differ when allowed downstream robomerge integrations
-// landed in between. includeDigest lets the caller tell whether head already
+// stomp -- those differ for a backout already restored, or when a change was
+// submitted since the analysis. includeDigest lets the caller tell whether head already
 // holds the content we would restore (the redundant-revisit skip).
 async function probeDepotHead(
 	p4: PerforceContext,
@@ -1163,8 +1115,8 @@ async function applyBackoutStompRestoreImpl(params: BackoutRestoreParams): Promi
 	// workspace bytes -- so we revert each file and rebuild it from scratch as
 	// one of four ops keyed on (depot head state, desired vBpre state):
 	// restore-to-edit, restore-to-delete, restore-to-add, or noop (see the switch
-	// below). Depot head is probed fresh (it can differ from vBpost if allowed
-	// downstream integrations landed in between). Files not opened in the CL are
+	// below). Depot head is probed fresh (it differs from vBpost for a backout
+	// already restored, or when a change was submitted since the analysis). Files not opened in the CL are
 	// skipped; a mid-loop failure reverts only what this routine touched and
 	// signals 'failed' so the caller doesn't half-commit.
 	try {
