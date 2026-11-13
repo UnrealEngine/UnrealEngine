@@ -36,6 +36,7 @@
 #include "EngineUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "IAssetViewport.h"
+#include "Misc/App.h"
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Settings/LevelEditorPlaySettings.h"
@@ -1480,6 +1481,16 @@ static void RedrawVisibleEditorViewports()
 
 FToolsetImage UEditorAppToolset::CaptureEditorImage()
 {
+	// Under -nullrhi FSlateNullRenderer returns zero-filled screenshots, which would composite into an all-black image.
+	if (!FApp::CanEverRender())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT(
+			"CaptureEditorImage needs rendering, and this process renders nothing (it runs with -nullrhi, or as a server or commandlet). "
+			"Restart the editor without -nullrhi (add -RenderOffscreen to run without a visible window), "
+			"or use SlateInspectorToolset's Snapshot to read the widget tree."));
+		return FToolsetImage{};
+	}
+
 	RedrawVisibleEditorViewports();
 
 	// Capture every visible Slate window (main window, asset editors, detached panels, etc.)

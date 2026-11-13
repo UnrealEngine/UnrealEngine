@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
 #include "Misc/ScopeExit.h"
 #include "SSlateInspectorToolsetInputRecorder.h"
 #include "SlateInspectorToolsetObserverManager.h"
@@ -681,6 +682,12 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Screenshot_CapturesWidget)
 	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs rendering; Screenshot_WithoutRenderingRaisesError covers -nullrhi."));
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -695,6 +702,12 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Screenshot_CropsWidgetReachingPastItsWindow)
 	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs rendering; Screenshot_WithoutRenderingRaisesError covers -nullrhi."));
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -712,6 +725,12 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 
 	TEST_METHOD(Screenshot_CropsByLayoutPositionUnderRenderTransform)
 	{
+		if (!FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: needs rendering; Screenshot_WithoutRenderingRaisesError covers -nullrhi."));
+			return;
+		}
+
 		TestCommandBuilder
 			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
 			.Then([this]()
@@ -748,6 +767,20 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	TEST_METHOD(Screenshot_UnknownRefReturnsNoImage)
 	{
 		ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(TEXT("b999999")).Data.IsEmpty()));
+	}
+
+	TEST_METHOD(Screenshot_WithoutRenderingRaisesError)
+	{
+		// Covers the -nullrhi refusal; with rendering available, Screenshot_CapturesWidget covers the success path.
+		// Under -nullrhi the null renderer used to return a zero-filled buffer, so this returned a full-size black image.
+		if (FApp::CanEverRender())
+		{
+			TestRunner->AddInfo(TEXT("Skipped: checks the refusal under -nullrhi; this run renders."));
+			return;
+		}
+
+		const FString WindowRef = UE::WidgetHelper::FWidgetRefCache::Get().GetOrAssignRef(TestWindow.ToSharedRef(), FName("w")).ToString();
+		ASSERT_THAT(IsTrue(USlateInspectorToolset::Screenshot(WindowRef).Data.IsEmpty()));
 	}
 
 	// -- Hover tests -------------------------------------------------
