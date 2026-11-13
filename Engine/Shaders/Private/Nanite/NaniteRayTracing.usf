@@ -373,6 +373,20 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 #endif
 
+// Collapse error of a resource (see NaniteRayTracingComputeAssemblyCollapseErrorCS), or 0 when it isn't known: 
+// the entry belongs to another resource that owned the root page before, or the resource never collapses.
+float LoadAssemblyCollapseError(ByteAddressBuffer InCollapseErrors, uint NumCollapseErrorEntries, uint RuntimeResourceID)
+{
+	const uint RootPageIndex = GetRootPageIndex(RuntimeResourceID);
+	if (RootPageIndex >= NumCollapseErrorEntries)
+	{
+		return 0.0f;
+	}
+
+	const uint2 Entry = InCollapseErrors.Load2(RootPageIndex * NANITE_RAYTRACING_COLLAPSE_ERROR_ENTRY_SIZE);
+	return Entry.x == RuntimeResourceID ? asfloat(Entry.y) : 0.0f;
+}
+
 #ifdef CalculateReferenceErrorCS
 
 #include "../InstanceCulling/InstanceCullingLoadBalancer.ush"
@@ -381,6 +395,15 @@ RWStructuredBuffer<uint> RWReferenceErrors;
 
 float ReferenceErrorMinDistance;
 float RcpQualityScale;
+
+// Assembly collapse slot selection (see NANITE_RAYTRACING_COLLAPSE_*).
+uint UseCollapseSlot;
+ByteAddressBuffer CollapseErrors; // See LoadAssemblyCollapseError.
+uint NumCollapseErrors;
+float CollapseErrorScale;
+RWStructuredBuffer<uint> RWInstanceCollapseBits;
+uint NumInstanceCollapseWords;
+RWStructuredBuffer<uint> RWCollapseRequested;	// Per root page: some instance in some view can use the collapse slot.
 
 float CalculateReferenceError(FNaniteView NaniteView, float2 ProjectedEdgeScales, float UniformScale, float InMinCutError)
 {
@@ -454,6 +477,157 @@ void CalculateReferenceErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : 
 		// Also merges views: one thread runs per (view, instance) and all views share the BLAS.
 		InterlockedMin(RWReferenceErrors[RootPageIndex], ErrorUint);
 	}
+
+	BRANCH
+	if (UseCollapseSlot != 0u && PrimitiveData.NaniteAssemblyTransformCount > 0)
+	{
+		const float CollapseError = LoadAssemblyCollapseError(CollapseErrors, NumCollapseErrors, PrimitiveData.NaniteResourceID) * CollapseErrorScale;
+		const uint WordIndex = InstanceId / NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD;
+
+		if (CollapseError > 0.0f && WordIndex < NumInstanceCollapseWords)
+		{
+			// The collapse slot is cut at CollapseError, so it's detailed enough for this view when the instance's error is at least that.
+			const bool bFar = Error >= CollapseError;
+			const uint Shift = (InstanceId % NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD) * 2u;
+			InterlockedOr(RWInstanceCollapseBits[WordIndex], (bFar ? NANITE_RAYTRACING_COLLAPSE_FAR : NANITE_RAYTRACING_COLLAPSE_NEAR) << Shift);
+
+			if (bFar)
+			{
+				// Far in any view requests the slot, but an instance only uses it when it's far in every view (see GetInstanceBLASIndex).
+				// With several views the slot can then be built with no users, which only costs the build. Every writer stores 1, so no atomic is needed.
+				RWCollapseRequested[RootPageIndex] = 1u;
+			}
+		}
+	}
 }
 
 #endif // CalculateReferenceErrorCS
+
+#ifdef ComputeAssemblyCollapseErrorCS
+
+StructuredBuffer<FNaniteRayTracingCollapseErrorScanItem> ScanItems;
+uint NumScanItems;
+RWByteAddressBuffer RWCollapseErrors;
+uint NumCollapseErrors;
+
+groupshared uint GroupMaxEntryErrorBits;
+
+static const uint NonFiniteFloatBits = 0x7F800000u;
+static const float F16SubnormalStep = 1.0f / 16777216.0f;	// 2^-24
+static const float F16Max = 65504.0f;
+
+// One group per assembly. Writes its collapse error: the smallest ray tracing cut error at which its cut has no assembly part instance, 0 if there is none.
+// A part instance is in the cut while CutError < MaxParentLODError * GetAssemblyLODErrorScale of the slice that enters it (see ShouldVisitChild in NaniteClusterRayTracing.usf). 
+// LOD errors are monotonic and the traversal stops at every assembly transition, so entry slices are always tested and the max over them is exact. 
+// Using the traversal's own decode and scale keeps the result consistent with the cut whatever the data holds.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void ComputeAssemblyCollapseErrorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint ItemIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	if (ItemIndex >= NumScanItems)
+	{
+		return;
+	}
+
+	const FNaniteRayTracingCollapseErrorScanItem Item = ScanItems[ItemIndex];
+
+	if (GroupIndex == 0u)
+	{
+		GroupMaxEntryErrorBits = 0u;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	// Max over float bits: non-negative floats order like their bits. Non-finite errors are kept as Inf, so they win and poison the result,
+	// and negative ones (including -0) as 0, so their sign bit can't win.
+	uint MaxEntryErrorBits = 0u;
+
+	const uint NumSlices = Item.NumHierarchyNodes * NANITE_MAX_BVH_NODE_FANOUT;
+	for (uint SliceIndex = GroupIndex; SliceIndex < NumSlices; SliceIndex += THREADGROUP_SIZE)
+	{
+		const uint NodeIndex = SliceIndex >> NANITE_MAX_BVH_NODE_FANOUT_BITS;
+		const uint ChildIndex = SliceIndex & NANITE_MAX_BVH_NODE_FANOUT_MASK;
+		const FHierarchyNodeSlice Slice = GetHierarchyNodeSlice(GetHierarchyNodeOffset(Item.HierarchyOffset, NodeIndex), ChildIndex);
+
+		// Empty slices decode with assembly transform 0, so bEnabled is required.
+		if (Slice.bEnabled && IsValidHierarchyAssemblyTransformIndex(Slice.AssemblyTransformIndex))
+		{
+			// Padded by one f16 subnormal step, see the margin below.
+			const float EntryError = (Slice.MaxParentLODError + F16SubnormalStep) * GetAssemblyLODErrorScale(Item.AssemblyTransformOffset, Slice.AssemblyTransformIndex);
+			const uint EntryErrorBits = asuint(EntryError);
+
+			uint ClampedBits = EntryErrorBits;
+			if ((EntryErrorBits & NonFiniteFloatBits) == NonFiniteFloatBits)
+			{
+				ClampedBits = NonFiniteFloatBits;
+			}
+			else if ((EntryErrorBits >> 31u) != 0u)
+			{
+				ClampedBits = 0u;
+			}
+
+			MaxEntryErrorBits = max(MaxEntryErrorBits, ClampedBits);
+		}
+	}
+
+	MaxEntryErrorBits = WaveActiveMax(MaxEntryErrorBits);
+	if (WaveIsFirstLane())
+	{
+		InterlockedMax(GroupMaxEntryErrorBits, MaxEntryErrorBits);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (GroupIndex == 0u)
+	{
+		const uint RootPageIndex = GetRootPageIndex(Item.RuntimeResourceID);
+		if (RootPageIndex < NumCollapseErrors)
+		{
+			// The entry slice stores f16(ParentLODError / MaxScale), while the merged base mesh clusters that replace the part store f16(ParentLODError)
+			// and are only emitted when CutError > LODError. Without a margin, errors just above the max would drop the part before its replacement is emitted. 
+			// 2^-8 covers the f16 rounding of both (2^-11 relative each) in the normal range. Below it, rounding is absolute (up to half a subnormal step),
+			// which the step added to each entry and to the result covers.
+			// No entry slice (0) or a part that never merges into the base mesh (infinite ParentLODError) means the assembly never collapses.
+			// Neither does an error past the f16 max: the replacement clusters' LODError can be Inf there, so they'd never be emitted.
+			const uint MaxBits = GroupMaxEntryErrorBits;
+			const float CollapseError = (MaxBits > 0u && MaxBits < NonFiniteFloatBits) ? asfloat(MaxBits) * (1.0f + 1.0f / 256.0f) + F16SubnormalStep : 0.0f;
+			const uint CollapseErrorBits = CollapseError <= F16Max ? asuint(CollapseError) : 0u;
+
+			RWCollapseErrors.Store2(RootPageIndex * NANITE_RAYTRACING_COLLAPSE_ERROR_ENTRY_SIZE, uint2(Item.RuntimeResourceID, CollapseErrorBits));
+		}
+	}
+}
+
+#endif // ComputeAssemblyCollapseErrorCS
+
+#ifdef PatchCollapseCutErrorsCS
+
+RWStructuredBuffer<FGeometryClusterCutRequest> RWCutRequests;
+uint NumCutRequests;
+ByteAddressBuffer CollapseErrors;
+uint NumCollapseErrors;
+float CollapseErrorScale;
+
+// Replaces the CPU's "wanted" marker in collapse slot requests (CollapseCutError = 1) with the cut error, or 0 when the collapse error isn't known.
+// Must run before every reader of the cut requests.
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void PatchCollapseCutErrorsCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
+{
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
+
+	if (Index >= NumCutRequests)
+	{
+		return;
+	}
+
+	const FGeometryClusterCutRequest Request = RWCutRequests[Index];
+
+	if (Request.CollapseBLASIndex == 0u || Request.CollapseCutError == 0u)
+	{
+		return;
+	}
+
+	const float CutError = LoadAssemblyCollapseError(CollapseErrors, NumCollapseErrors, Request.RuntimeResourceID) * CollapseErrorScale;
+	RWCutRequests[Index].CollapseCutError = CutError > 0.0f ? asuint(CutError) : 0u;
+}
+
+#endif // PatchCollapseCutErrorsCS

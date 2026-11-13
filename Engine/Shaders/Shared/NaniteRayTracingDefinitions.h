@@ -27,11 +27,16 @@
 #define NANITERT_STAT_CLAS_BUILD_COUNT		6
 #define NANITERT_STAT_APPEND_INSTANCE_PEAK	7
 #define NANITERT_STAT_ASSEMBLY_RUN_PEAK     8
+#define NANITERT_STAT_COLLAPSE_USED_COUNT   9   // Assembly collapse slot BLASes needed this frame (see IsCutRequestUsed).
+#define NANITERT_STAT_COLLAPSE_GUARD_COUNT  10  // Assembly part entry slices a collapse slot cut would have entered. Must stay 0.
 // Assembly instances, summed over every instance buffer build of the frame.
-#define NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT       9   // Visible assembly instances.
-#define NANITERT_STAT_ASSEMBLY_PARTS_COUNT          10  // Appending part instances.
-#define NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS       11  // Largest part slot range (ActiveBLASIndexEnd - 1) of an appending instance.
-#define NANITERT_STAT_NUM                           12
+// Visible = reference (slot 0) + collapsed (collapse slot).
+#define NANITERT_STAT_ASSEMBLY_INSTANCE_COUNT           11  // Visible assembly instances.
+#define NANITERT_STAT_ASSEMBLY_COLLAPSE_COUNT           12  // Using the collapse slot.
+#define NANITERT_STAT_ASSEMBLY_PARTS_COUNT              13  // Using slot 0 and appending part instances.
+#define NANITERT_STAT_ASSEMBLY_MISSED_COLLAPSE_COUNT    14  // Subset of NANITERT_STAT_ASSEMBLY_PARTS_COUNT that wanted the collapse slot, but it had no BLAS this frame.
+#define NANITERT_STAT_ASSEMBLY_MAX_PART_SLOTS           15  // Largest part slot range (ActiveBLASIndexEnd - 1) of an appending instance.
+#define NANITERT_STAT_NUM                               16
 
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 
@@ -141,6 +146,10 @@ struct FNaniteRayTracingResourceData
 	// Highest BLAS slot active in this frame's cut + 1. Slot 0 is the base, slot 1 + T is the assembly part instance of assembly transform T.
 	// Slots below it can still be null, so it bounds the instance's TLAS instances rather than counting them.
 	UINT32_TYPE ActiveBLASIndexEnd;
+
+	// BLAS slot of the assembly collapse slot when its BLAS is available this frame, 0 otherwise.
+	// It is a single BLAS without assembly part instances, so an instance using it is a single TLAS instance.
+	UINT32_TYPE CollapseBLASIndex;
 };
 
 // Run of consecutive assembly part instances of a single ray tracing instance (produced by NaniteRayTracingBuildInstanceBufferCS and
@@ -156,10 +165,18 @@ struct FNaniteRayTracingAssemblyInstanceRun
 
 #define NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET 12u
 #define NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET 0u
+#define NANITE_RAYTRACING_RESOURCE_COLLAPSE_BLAS_INDEX_OFFSET 4u
+
+// Assembly collapse slot selection: 2 bits per GPUScene instance, written by CalculateReferenceErrorCS for every view of the frame.
+// An instance uses the collapse slot when only FAR is set, ie. every view has it at or past the collapse error.
+#define NANITE_RAYTRACING_COLLAPSE_NEAR					1u
+#define NANITE_RAYTRACING_COLLAPSE_FAR					2u
+#define NANITE_RAYTRACING_COLLAPSE_INSTANCES_PER_WORD	16u
 
 #ifdef __cplusplus
 static_assert(offsetof(FNaniteRayTracingASData, AllocationIndex) == NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET, "NANITE_RAYTRACING_ASDATA_ALLOCATION_INDEX_OFFSET needs to be updated");
 static_assert(offsetof(FNaniteRayTracingResourceData, ActiveBLASIndexEnd) == NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET, "NANITE_RAYTRACING_RESOURCE_ACTIVE_BLAS_INDEX_END_OFFSET needs to be updated");
+static_assert(offsetof(FNaniteRayTracingResourceData, CollapseBLASIndex) == NANITE_RAYTRACING_RESOURCE_COLLAPSE_BLAS_INDEX_OFFSET, "NANITE_RAYTRACING_RESOURCE_COLLAPSE_BLAS_INDEX_OFFSET needs to be updated");
 #endif // __cplusplus
 
 struct FClusterStreamOutRequest
@@ -188,6 +205,13 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE AssemblyPartDataOffset;
 	UINT32_TYPE NumAssemblyParts;
 	UINT32_TYPE AssemblyPartIndex;		// NANITE_RAYTRACING_INVALID_OFFSET for the base request.
+
+	// Assembly collapse slot: the last request of an assembly, which cuts the base mesh at the assembly's collapse error.
+	// Its cut has no assembly part instances. It is its own BLAS cache and rebuild unit (BaseBLASDataIndex == BLASDataIndex) and
+	// doesn't take part in assembly part sharing.
+	UINT32_TYPE CollapseBLASIndex;		// BLAS slot of the request relative to the geometry's first BLAS data entry. 0 for every other request.
+	UINT32_TYPE CollapseCutError;		// Float bits of the collapse slot's cut error. 0 when the slot isn't wanted this frame.
+										// The CPU uploads 1 for a wanted slot and NaniteRayTracingPatchCollapseCutErrorsCS replaces it with the GPU computed error.
 };
 
 #define NANITE_RAYTRACING_INVALID_OFFSET (~0U)
@@ -205,6 +229,19 @@ struct FNaniteRayTracingAssemblyGeometry
 	UINT32_TYPE NumAssemblyParts;
 	UINT32_TYPE RuntimeResourceID;
 };
+
+// Assembly whose collapse error NaniteRayTracingComputeAssemblyCollapseErrorCS computes from its hierarchy on the GPU.
+struct FNaniteRayTracingCollapseErrorScanItem
+{
+	UINT32_TYPE HierarchyOffset;
+	UINT32_TYPE NumHierarchyNodes;
+	UINT32_TYPE AssemblyTransformOffset;
+	UINT32_TYPE RuntimeResourceID;
+};
+
+// Collapse errors are stored per root page as the owner's RuntimeResourceID followed by the error's float bits.
+// An entry whose owner isn't the reader's resource reads as 0 (no collapse slot), so entries are never cleared when root pages are reused.
+#define NANITE_RAYTRACING_COLLAPSE_ERROR_ENTRY_SIZE 8u
 
 struct FAllocateClustersRequest
 {
