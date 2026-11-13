@@ -18,11 +18,37 @@
 #include "UbaBase.h"
 #include "UbaHordeAgent.h"
 #include "UbaDefaultConstants.h"
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 
+#if WITH_SSL
+THIRD_PARTY_INCLUDES_START
+#include <openssl/rand.h>
+THIRD_PARTY_INCLUDES_END
+#endif
+
 namespace UbaCoordinatorHordeModule
 {
+#if !defined(UBA_COORDINATOR_HORDE_DLL)
+	// Creates the key UBA expects for -crypto= and AddClient: 16 random bytes as 32 hex characters
+	static bool CreateUbaCryptoKey(FString& OutKey)
+	{
+	#if WITH_SSL
+		uint8 Bytes[16];
+		if (RAND_bytes(Bytes, sizeof(Bytes)) != 1)
+		{
+			return false;
+		}
+		OutKey = BytesToHexLower(Bytes, sizeof(Bytes));
+		FMemory::Memzero(Bytes, sizeof(Bytes));
+		return true;
+	#else
+		return false;
+	#endif
+	}
+#endif
+
 	static bool bHordeForwardAgentLogs = false;
 	static FAutoConsoleVariableRef CVarUbaControllerHordeForwardAgentLogs(
 		TEXT("r.UbaHorde.ForwardAgentLogs"),
@@ -323,6 +349,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 
 	FString UbaAgentIp;
 	FHordeRemoteMachineInfo::FPortInfo UbaPort, UbaProxyPort;
+	FString UbaCryptoKey; // Empty when the UBA connection is not encrypted
 
 	{
 		ON_SCOPE_EXIT{ EstimatedCoreCount -= UbaCoordinatorHordeModule::EstimatedCoreCountPerInstance; };
@@ -591,6 +618,31 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		UbaAgentArgs.AddRaw("-MaxCon=8");
 		UbaAgentArgs.Add(FAnsiString::Printf("-MaxWorkers=%d", Config.HordeMaxWorkers));
 
+#if !defined(UBA_COORDINATOR_HORDE_DLL) // UBA's CoordinatorWrapper drops the key AddClient gets, so the standalone coordinator stays unencrypted
+		if (Agent->GetMachineInfo().Encryption != EUbaHordeEncryption::None)
+		{
+			if (bUseListen)
+			{
+				// The same key goes to UbaAgent here and to AddClient once the agent listens
+				if (!UbaCoordinatorHordeModule::CreateUbaCryptoKey(UbaCryptoKey))
+				{
+					Log(ELogVerbosity::Error, TEXT("Failed to create crypto key for UbaAgent; not starting agent on Horde machine [%ls]"), *UbaAgentIp);
+					return;
+				}
+				UbaAgentArgs.Add(FAnsiString::Printf("-crypto=%s", TCHAR_TO_ANSI(*UbaCryptoKey)));
+			}
+			else
+			{
+				// The agent connects to the shared listener, which also takes unencrypted helpers on the LAN
+				static std::atomic<bool> bWarnedHostModeCrypto = false;
+				if (!bWarnedHostModeCrypto.exchange(true))
+				{
+					Log(ELogVerbosity::Warning, TEXT("Horde encryption is enabled, but agents connect back to host %ls: UBA traffic to Horde agents is not encrypted. Leave the UBA Horde Host setting empty to encrypt it."), *Config.HordeHost);
+				}
+			}
+		}
+#endif
+
 		UbaAgentArgs.Finalize();
 
 		const char* const* EnvVars = nullptr;
@@ -622,7 +674,7 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		for (const char* Arg : UbaAgentArgs.Get())
 		{
 			UbaAgentCmdArgs += TEXT(" ");
-			UbaAgentCmdArgs += ANSI_TO_TCHAR(Arg);
+			UbaAgentCmdArgs += FCStringAnsi::Strncmp(Arg, "-crypto=", 8) == 0 ? TEXT("-crypto=<redacted>") : ANSI_TO_TCHAR(Arg);
 		}
 		Log(ELogVerbosity::Log, TEXT("Remote execution on Horde machine [%ls:%u]: %ls"), *UbaAgentIp, UbaPort.Port, *UbaAgentCmdArgs);
 
@@ -654,24 +706,13 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			continue;
 		}
 
-		FString CryptoNonce16;
-		if (Agent->GetMachineInfo().Encryption != EUbaHordeEncryption::None)
-		{
-			// Generate random crypto nonce for UbaAgent
-			CryptoNonce16.Reserve(16);
-			for (int32 CharacterIndex = 0; CharacterIndex < 16; ++CharacterIndex)
-			{
-				CryptoNonce16.AppendChar(TEXT("0123456789abcdef")[FMath::Rand() % 0xF]);
-			}
-		}
-
-		// Add this machine as client to the remote agent.
+		// Add this machine as client to the remote agent, with the key passed to it as -crypto=.
 		// Use JSON field "port" when adding clients while "agentPort" is used for UbaAgent to listen to on the server side.
 		const bool bAddClientSuccess = AddClientCallback(
 			AddClientUserData,
 			StringCast<uba::tchar>(*UbaAgentIp).Get(),
 			static_cast<uint16>(UbaPort.Port),
-			Agent->GetMachineInfo().Encryption != EUbaHordeEncryption::None ? StringCast<uba::tchar>(*CryptoNonce16).Get() : nullptr
+			UbaCryptoKey.IsEmpty() ? nullptr : StringCast<uba::tchar>(*UbaCryptoKey).Get()
 		);
 
 		if (!bAddClientSuccess)
