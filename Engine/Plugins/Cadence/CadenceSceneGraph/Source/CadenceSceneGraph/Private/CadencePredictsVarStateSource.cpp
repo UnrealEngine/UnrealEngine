@@ -13,6 +13,7 @@
 #include "TransformEntityComponent.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -38,15 +39,23 @@ namespace UE::CadenceSceneGraph::Private
 	/** A capture is bytes the garbage collector never traces and that outlive the frame they were taken on, so an object reference is captured as an FWeakObjectPtr. */
 	static_assert(std::is_trivially_copyable_v<FWeakObjectPtr>, "A captured object reference is copied in and out of a capture's bytes with Memcpy.");
 
-	/** Plain values a capture copies byte for byte, and object references. */
+	/** Plain values a capture copies byte for byte, object references, and options of either. */
 	static bool IsCopyableVar(const FProperty& Property)
 	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			return IsCopyableVar(*OptionalProperty->GetValueProperty());
+		}
 		return Property.IsA<FInt64Property>() || Property.IsA<FDoubleProperty>() || Property.IsA<FBoolProperty>() || Property.IsA<FEnumProperty>() || Property.IsA<FObjectProperty>();
 	}
 
-	/** Bools are copied through their accessors, since a bool property may be a bitfield. Cadence's visual debugger decodes captures with its own copy of this rule (CadenceVDRecords.cpp), which has to match it. */
+	/** Bools are copied through their accessors, since a bool property may be a bitfield. An option is captured as a set byte followed by its value's capture, whichever layout its property gives it. Cadence's visual debugger decodes captures with its own copy of this rule (CadenceVDRecords.cpp), which has to match it. */
 	static int32 GetCapturedSize(const FProperty& Property)
 	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			return 1 + GetCapturedSize(*OptionalProperty->GetValueProperty());
+		}
 		if (Property.IsA<FBoolProperty>())
 		{
 			return 1;
@@ -66,9 +75,29 @@ namespace UE::CadenceSceneGraph::Private
 		return Reference;
 	}
 
+	/** Whether a captured option of a ValueProperty restores as set. A set option of a class type holds an object, so one whose captured object is gone restores as unset. */
+	static bool IsCapturedOptionSet(const FProperty& ValueProperty, const uint8* Captured)
+	{
+		return *Captured != 0 && (!ValueProperty.IsA<FObjectProperty>() || ReadCapturedObject(Captured + 1).Get() != nullptr);
+	}
+
 	static void CaptureValue(const FProperty& Property, const void* Value, uint8* Captured)
 	{
-		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			const FProperty& ValueProperty = *OptionalProperty->GetValueProperty();
+			const bool bSet = OptionalProperty->IsSet(Value);
+			*Captured = bSet ? 1 : 0;
+			if (bSet)
+			{
+				CaptureValue(ValueProperty, OptionalProperty->GetValuePointerForRead(Value), Captured + 1);
+			}
+			else
+			{
+				FMemory::Memzero(Captured + 1, GetCapturedSize(ValueProperty));
+			}
+		}
+		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
 			*Captured = BoolProperty->GetPropertyValue(Value) ? 1 : 0;
 		}
@@ -85,7 +114,19 @@ namespace UE::CadenceSceneGraph::Private
 
 	static void RestoreValue(const FProperty& Property, const uint8* Captured, void* Value)
 	{
-		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			const FProperty& ValueProperty = *OptionalProperty->GetValueProperty();
+			if (IsCapturedOptionSet(ValueProperty, Captured))
+			{
+				RestoreValue(ValueProperty, Captured + 1, OptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(Value));
+			}
+			else
+			{
+				OptionalProperty->MarkUnset(Value);
+			}
+		}
+		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
 			BoolProperty->SetPropertyValue(Value, *Captured != 0);
 		}
@@ -102,6 +143,13 @@ namespace UE::CadenceSceneGraph::Private
 
 	static bool CapturedValuesMatch(const FProperty& Property, const uint8* A, const uint8* B)
 	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			const FProperty& ValueProperty = *OptionalProperty->GetValueProperty();
+			const bool bSetA = IsCapturedOptionSet(ValueProperty, A);
+			const bool bSetB = IsCapturedOptionSet(ValueProperty, B);
+			return bSetA == bSetB && (!bSetA || CapturedValuesMatch(ValueProperty, A + 1, B + 1));
+		}
 		if (Property.IsA<FDoubleProperty>())
 		{
 			double ValueA = 0.0;
@@ -121,6 +169,15 @@ namespace UE::CadenceSceneGraph::Private
 
 	static FString FormatCapturedValue(const FProperty& Property, const uint8* Captured)
 	{
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(&Property))
+		{
+			const FProperty& ValueProperty = *OptionalProperty->GetValueProperty();
+			if (!IsCapturedOptionSet(ValueProperty, Captured))
+			{
+				return TEXT("false");
+			}
+			return FString::Printf(TEXT("option{%s}"), *FormatCapturedValue(ValueProperty, Captured + 1));
+		}
 		if (Property.IsA<FBoolProperty>())
 		{
 			return *Captured != 0 ? TEXT("true") : TEXT("false");
@@ -129,17 +186,26 @@ namespace UE::CadenceSceneGraph::Private
 		{
 			return GetNameSafe(ReadCapturedObject(Captured).Get());
 		}
+
+		/** A capture packs its values back to back, so a captured number is not aligned for its type: the typed reads below get a copy that is. */
+		alignas(8) uint8 AlignedValue[8] = {};
+		if (Property.GetSize() > static_cast<int32>(sizeof(AlignedValue)))
+		{
+			return TEXT("?");
+		}
+		FMemory::Memcpy(AlignedValue, Captured, Property.GetSize());
+
 		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(&Property))
 		{
-			return FString::Printf(TEXT("%f"), DoubleProperty->GetFloatingPointPropertyValue(Captured));
+			return FString::Printf(TEXT("%f"), DoubleProperty->GetFloatingPointPropertyValue(AlignedValue));
 		}
 		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
 		{
-			return FString::Printf(TEXT("%lld"), EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(Captured));
+			return FString::Printf(TEXT("%lld"), EnumProperty->GetUnderlyingProperty()->GetSignedIntPropertyValue(AlignedValue));
 		}
 		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
 		{
-			return FString::Printf(TEXT("%lld"), NumericProperty->GetSignedIntPropertyValue(Captured));
+			return FString::Printf(TEXT("%lld"), NumericProperty->GetSignedIntPropertyValue(AlignedValue));
 		}
 		return TEXT("?");
 	}
@@ -180,7 +246,7 @@ TArray<FProperty*> UE::CadenceSceneGraph::GetCachedPredictsVars(const UVerseClas
 
 			if (!IsCopyableVar(*Property))
 			{
-				UE_LOGF(LogCadencePredictsVarCache, Log, "%ls.%ls is not cached for resimulation: only int, float, logic, enum and object reference <predicts> vars are.",
+				UE_LOGF(LogCadencePredictsVarCache, Log, "%ls.%ls is not cached for resimulation: only int, float, logic, enum and object reference <predicts> vars, and options of those, are.",
 					*Class.GetName(), *Property->GetName());
 				continue;
 			}

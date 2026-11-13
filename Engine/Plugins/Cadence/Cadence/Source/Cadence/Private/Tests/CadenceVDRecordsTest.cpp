@@ -29,7 +29,9 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
@@ -183,6 +185,163 @@ namespace UE::Cadence::VD::Test
 		AppendValue<FWeakObjectPtr>(Blob, FWeakObjectPtr(Target));
 		AppendValue<int64>(Blob, Count);
 		return Blob;
+	}
+
+	/**
+	 * Five option <predicts> vars (of an int, of a logic, of an object reference, of a float and of an enum) followed by an int one, on a transient
+	 * struct that only owns them, in that order: where each is read from shows how many bytes the options before it take in a capture. Held
+	 * strongly, so the properties live as long as the layout.
+	 */
+	struct FPredictsOptionalVarTestLayout
+	{
+		FPredictsOptionalVarTestLayout()
+		{
+			Owner.Reset(NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("CadenceVDPredictsOptionalVarTestStruct")), RF_Transient));
+
+			Enum.Reset(NewObject<UEnum>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UEnum::StaticClass(), TEXT("CadenceVDPredictsOptionalVarTestEnum")), RF_Transient));
+			const FString EnumName = Enum->GetName();
+			TArray<TPair<FName, int64>> Enumerators = {
+				{ FName(*(EnumName + TEXT("::Idle"))), 0 },
+				{ FName(*(EnumName + TEXT("::Charging"))), 1 },
+			};
+			Enum->SetEnums(Enumerators, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::No);
+
+			FOptionalProperty* AmountProperty = new FOptionalProperty(Owner.Get(), TEXT("__verse_0x12345678_Amount"));
+			AmountProperty->AddCppProperty(new FInt64Property(AmountProperty, TEXT("Value")));
+
+			FOptionalProperty* ArmedProperty = new FOptionalProperty(Owner.Get(), TEXT("Armed"));
+			ArmedProperty->AddCppProperty(new FBoolProperty(ArmedProperty, TEXT("Value")));
+
+			FOptionalProperty* TargetProperty = new FOptionalProperty(Owner.Get(), TEXT("Target"));
+			FObjectProperty* TargetValueProperty = new FObjectProperty(TargetProperty, TEXT("Value"));
+			TargetValueProperty->SetPropertyClass(UInputAction::StaticClass());
+			TargetProperty->AddCppProperty(TargetValueProperty);
+
+			FOptionalProperty* RatioProperty = new FOptionalProperty(Owner.Get(), TEXT("Ratio"));
+			RatioProperty->AddCppProperty(new FDoubleProperty(RatioProperty, TEXT("Value")));
+
+			FOptionalProperty* ModeProperty = new FOptionalProperty(Owner.Get(), TEXT("Mode"));
+			FEnumProperty* ModeValueProperty = new FEnumProperty(ModeProperty, TEXT("Value"));
+			ModeValueProperty->AddCppProperty(new FByteProperty(ModeValueProperty, TEXT("UnderlyingType")));
+			ModeValueProperty->SetEnum(Enum.Get());
+			ModeProperty->AddCppProperty(ModeValueProperty);
+
+			Owner->AddCppProperty(AmountProperty);
+			Owner->AddCppProperty(ArmedProperty);
+			Owner->AddCppProperty(TargetProperty);
+			Owner->AddCppProperty(RatioProperty);
+			Owner->AddCppProperty(ModeProperty);
+			Owner->AddCppProperty(new FInt64Property(Owner.Get(), TEXT("Count")));
+			Owner->StaticLink(true);
+
+			Properties = { Owner->FindPropertyByName(TEXT("__verse_0x12345678_Amount")), Owner->FindPropertyByName(TEXT("Armed")), Owner->FindPropertyByName(TEXT("Target")),
+				Owner->FindPropertyByName(TEXT("Ratio")), Owner->FindPropertyByName(TEXT("Mode")), Owner->FindPropertyByName(TEXT("Count")) };
+		}
+
+		/** The property of the value the option var at VarIndex holds. */
+		template<typename ValuePropertyType>
+		const ValuePropertyType* GetOptionValueProperty(int32 VarIndex) const
+		{
+			return CastField<ValuePropertyType>(CastField<FOptionalProperty>(Properties[VarIndex])->GetValueProperty());
+		}
+
+		TStrongObjectPtr<UScriptStruct> Owner;
+		TStrongObjectPtr<UEnum> Enum;
+		TArray<const FProperty*> Properties;
+	};
+
+	/**
+	 * A capture of the option-var layout, written the way FCadencePredictsVarStateSource does: each option as a set byte and then its value's
+	 * capture, zeroed when the option is unset, then the int.
+	 */
+	static TArray<uint8> MakePredictsOptionalVarBlob(TOptional<int64> Amount, TOptional<bool> Armed, TOptional<const UObject*> Target, TOptional<double> Ratio, TOptional<uint8> Mode, int64 Count)
+	{
+		TArray<uint8> Blob;
+		AppendValue<uint8>(Blob, Amount.IsSet() ? 1 : 0);
+		AppendValue<int64>(Blob, Amount.Get(0));
+		AppendValue<uint8>(Blob, Armed.IsSet() ? 1 : 0);
+		AppendValue<uint8>(Blob, Armed.Get(false) ? 1 : 0);
+		AppendValue<uint8>(Blob, Target.IsSet() ? 1 : 0);
+		if (Target.IsSet())
+		{
+			AppendValue<FWeakObjectPtr>(Blob, FWeakObjectPtr(Target.GetValue()));
+		}
+		else
+		{
+			Blob.AddZeroed(sizeof(FWeakObjectPtr));
+		}
+		AppendValue<uint8>(Blob, Ratio.IsSet() ? 1 : 0);
+		AppendValue<double>(Blob, Ratio.Get(0.0));
+		AppendValue<uint8>(Blob, Mode.IsSet() ? 1 : 0);
+		AppendValue<uint8>(Blob, Mode.Get(0));
+		AppendValue<int64>(Blob, Count);
+		return Blob;
+	}
+
+	/**
+	 * Two <predicts> vars that are options of options (an option of an option of an int, and an int inside DeepDepth options) followed by an int
+	 * one, on a transient struct that only owns them, in that order. Held strongly, so the properties live as long as the layout.
+	 */
+	struct FPredictsNestedOptionalVarTestLayout
+	{
+		static constexpr int32 NestedDepth = 2;
+		static constexpr int32 DeepDepth = 12;
+
+		FPredictsNestedOptionalVarTestLayout()
+		{
+			Owner.Reset(NewObject<UScriptStruct>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UScriptStruct::StaticClass(), TEXT("CadenceVDPredictsNestedOptionalVarTestStruct")), RF_Transient));
+
+			Owner->AddCppProperty(MakeNestedOption(TEXT("Nested"), NestedDepth));
+			Owner->AddCppProperty(MakeNestedOption(TEXT("Deep"), DeepDepth));
+			Owner->AddCppProperty(new FInt64Property(Owner.Get(), TEXT("Count")));
+			Owner->StaticLink(true);
+
+			Properties = { Owner->FindPropertyByName(TEXT("Nested")), Owner->FindPropertyByName(TEXT("Deep")), Owner->FindPropertyByName(TEXT("Count")) };
+		}
+
+		TStrongObjectPtr<UScriptStruct> Owner;
+		TArray<const FProperty*> Properties;
+
+	private:
+		/** An option property of Owner named Name: Depth options, one inside the other, around an int. */
+		FOptionalProperty* MakeNestedOption(const TCHAR* Name, int32 Depth) const
+		{
+			TArray<FOptionalProperty*> Options;
+			Options.Add(new FOptionalProperty(Owner.Get(), Name));
+			for (int32 Level = 1; Level < Depth; ++Level)
+			{
+				Options.Add(new FOptionalProperty(Options.Last(), TEXT("Value")));
+			}
+
+			/** Each option is given its value once that value is whole, the innermost first. */
+			Options.Last()->AddCppProperty(new FInt64Property(Options.Last(), TEXT("Value")));
+			for (int32 Level = Depth - 1; Level > 0; --Level)
+			{
+				Options[Level - 1]->AddCppProperty(Options[Level]);
+			}
+			return Options[0];
+		}
+	};
+
+	/**
+	 * Appends a capture of an int inside Depth options, written the way FCadencePredictsVarStateSource does: the outer NumSet options set, the
+	 * int Value when all of them are, and what an unset option holds zeroed.
+	 */
+	static void AppendNestedOptionCapture(TArray<uint8>& Blob, int32 Depth, int32 NumSet, int64 Value)
+	{
+		for (int32 Level = 0; Level < NumSet; ++Level)
+		{
+			AppendValue<uint8>(Blob, 1);
+		}
+
+		if (NumSet == Depth)
+		{
+			AppendValue<int64>(Blob, Value);
+		}
+		else
+		{
+			Blob.AddZeroed(Depth - NumSet + static_cast<int32>(sizeof(int64)));
+		}
 	}
 
 	/** A source that names a fixed set of related objects, as an entity source names its entity and components. It moves no body, so it has no particle of its own. */
@@ -676,6 +835,321 @@ bool FCadenceVDPredictsVarsObjectDecodeTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("a reference to no object reads None"), Vars[0].Value, FString(TEXT("None")));
 		TestEqual(TEXT("and it is still an Object var"), Vars[0].Kind, ECadenceVDPredictsVarKind::Object);
+	}
+	return true;
+}
+
+/**
+ * The decode of a capture that holds options: an option reads as its value's kind, with a ? before its type, option{...} around a set value and
+ * false for an unset one, and each var is read where the option before it ends.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDPredictsVarsOptionalDecodeTest, "Cadence.Unit.VD.PredictsVarsOptionalDecode",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceVDPredictsVarsOptionalDecodeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::VD;
+	using namespace UE::Cadence::VD::Test;
+
+	const FPredictsOptionalVarTestLayout Layout;
+	if (!TestEqual(TEXT("the layout has six vars"), Layout.Properties.Num(), 6) || !TestFalse(TEXT("every var of the layout found"), Layout.Properties.Contains(nullptr)))
+	{
+		return false;
+	}
+
+	const TStrongObjectPtr<UInputAction> Referenced(NewObject<UInputAction>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UInputAction::StaticClass(), TEXT("CadenceVDOptionalReferenced")), RF_Transient));
+	const FString ReferenceType = FString(TEXT("?")) + UInputAction::StaticClass()->GetName();
+	const FString EnumType = FString(TEXT("?")) + Layout.Enum->GetName();
+
+	TArray<FCadenceVDPredictsVar> Vars;
+	const TArray<uint8> SetBlob = MakePredictsOptionalVarBlob(TOptional<int64>(5), TOptional<bool>(false), TOptional<const UObject*>(Referenced.Get()), TOptional<double>(1.5), TOptional<uint8>(1), 42);
+	if (!TestTrue(TEXT("a capture of set options decodes"), DecodePredictsVarsFromList(Layout.Properties, SetBlob, Vars)) || !TestEqual(TEXT("to six vars"), Vars.Num(), 6))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("option of an int: name reads as written in Verse"), Vars[0].Name, FString(TEXT("Amount")));
+	TestEqual(TEXT("option of an int: kind is its value's"), Vars[0].Kind, ECadenceVDPredictsVarKind::Int);
+	TestEqual(TEXT("option of an int: type"), Vars[0].Type, FString(TEXT("?int")));
+	TestEqual(TEXT("option of an int: value text"), Vars[0].Value, FString(TEXT("option{5}")));
+	TestEqual(TEXT("option of an int: exact value"), Vars[0].IntValue, int64(5));
+	TestEqual(TEXT("option of a logic: kind is its value's"), Vars[1].Kind, ECadenceVDPredictsVarKind::Logic);
+	TestEqual(TEXT("option of a logic: type"), Vars[1].Type, FString(TEXT("?logic")));
+	TestEqual(TEXT("option of a logic: a set false reads apart from an unset option"), Vars[1].Value, FString(TEXT("option{false}")));
+	TestEqual(TEXT("option of a logic: exact value"), Vars[1].IntValue, int64(0));
+	TestEqual(TEXT("option of a reference: kind is its value's"), Vars[2].Kind, ECadenceVDPredictsVarKind::Object);
+	TestEqual(TEXT("option of a reference: type"), Vars[2].Type, ReferenceType);
+	TestEqual(TEXT("option of a reference: value text"), Vars[2].Value, FString::Printf(TEXT("option{%s}"), *Referenced->GetName()));
+	TestEqual(TEXT("option of a float: kind is its value's"), Vars[3].Kind, ECadenceVDPredictsVarKind::Float);
+	TestEqual(TEXT("option of a float: type"), Vars[3].Type, FString(TEXT("?float")));
+	TestEqual(TEXT("option of a float: value text"), Vars[3].Value, FString(TEXT("option{1.5}")));
+	TestEqual(TEXT("option of a float: exact value"), Vars[3].FloatValue, 1.5);
+	TestEqual(TEXT("option of an enum: kind is its value's"), Vars[4].Kind, ECadenceVDPredictsVarKind::Enum);
+	TestEqual(TEXT("option of an enum: type"), Vars[4].Type, EnumType);
+	TestEqual(TEXT("option of an enum: value text"), Vars[4].Value, FString(TEXT("option{Charging}")));
+	TestEqual(TEXT("option of an enum: exact value"), Vars[4].IntValue, int64(1));
+	TestEqual(TEXT("the var after the options: kind"), Vars[5].Kind, ECadenceVDPredictsVarKind::Int);
+	TestEqual(TEXT("the var after the options: exact value"), Vars[5].IntValue, int64(42));
+
+	const TArray<uint8> UnsetBlob = MakePredictsOptionalVarBlob(TOptional<int64>(), TOptional<bool>(), TOptional<const UObject*>(), TOptional<double>(), TOptional<uint8>(), 7);
+	if (TestTrue(TEXT("a capture of unset options decodes"), DecodePredictsVarsFromList(Layout.Properties, UnsetBlob, Vars)) && TestEqual(TEXT("to six vars"), Vars.Num(), 6))
+	{
+		TestEqual(TEXT("an unset option of an int reads false"), Vars[0].Value, FString(TEXT("false")));
+		TestEqual(TEXT("and keeps its kind"), Vars[0].Kind, ECadenceVDPredictsVarKind::Int);
+		TestEqual(TEXT("and its type"), Vars[0].Type, FString(TEXT("?int")));
+		TestEqual(TEXT("and has no exact value"), Vars[0].IntValue, int64(0));
+		TestEqual(TEXT("an unset option of a logic reads false"), Vars[1].Value, FString(TEXT("false")));
+		TestEqual(TEXT("and keeps its kind"), Vars[1].Kind, ECadenceVDPredictsVarKind::Logic);
+		TestEqual(TEXT("an unset option of a reference reads false"), Vars[2].Value, FString(TEXT("false")));
+		TestEqual(TEXT("and keeps its kind"), Vars[2].Kind, ECadenceVDPredictsVarKind::Object);
+		TestEqual(TEXT("and its type"), Vars[2].Type, ReferenceType);
+		TestEqual(TEXT("an unset option of a float reads false"), Vars[3].Value, FString(TEXT("false")));
+		TestEqual(TEXT("and keeps its kind"), Vars[3].Kind, ECadenceVDPredictsVarKind::Float);
+		TestEqual(TEXT("and its type"), Vars[3].Type, FString(TEXT("?float")));
+		TestEqual(TEXT("and has no exact value"), Vars[3].FloatValue, 0.0);
+		TestEqual(TEXT("an unset option of an enum reads false"), Vars[4].Value, FString(TEXT("false")));
+		TestEqual(TEXT("and keeps its kind"), Vars[4].Kind, ECadenceVDPredictsVarKind::Enum);
+		TestEqual(TEXT("and its type"), Vars[4].Type, EnumType);
+		TestEqual(TEXT("and the var after the options follows its blob"), Vars[5].IntValue, int64(7));
+	}
+
+	/** A capture outlives the object it references: a rewind restores a set option whose object is gone as unset, and the decode reads it so. */
+	UInputAction* Gone = NewObject<UInputAction>(GetTransientPackage(), NAME_None, RF_Transient);
+	const TArray<uint8> GoneBlob = MakePredictsOptionalVarBlob(TOptional<int64>(5), TOptional<bool>(true), TOptional<const UObject*>(Gone), TOptional<double>(0.0), TOptional<uint8>(0), 9);
+	Gone->MarkAsGarbage();
+	if (TestTrue(TEXT("a capture whose referenced object is garbage decodes"), DecodePredictsVarsFromList(Layout.Properties, GoneBlob, Vars)) && TestEqual(TEXT("to six vars"), Vars.Num(), 6))
+	{
+		TestEqual(TEXT("a set option of a reference to an object that is garbage reads false"), Vars[2].Value, FString(TEXT("false")));
+		TestEqual(TEXT("a set true option of a logic reads option{true}"), Vars[1].Value, FString(TEXT("option{true}")));
+		TestEqual(TEXT("a set zero option of a float reads apart from an unset option"), Vars[3].Value, FString(TEXT("option{0.0}")));
+		TestEqual(TEXT("a set option of an enum's enumerator 0 reads apart from an unset option"), Vars[4].Value, FString(TEXT("option{Idle}")));
+		TestEqual(TEXT("and the var after the options follows its blob"), Vars[5].IntValue, int64(9));
+	}
+
+	TArray<uint8> ShortBlob = SetBlob;
+	ShortBlob.Pop();
+	TestFalse(TEXT("a blob one byte short fails"), DecodePredictsVarsFromList(Layout.Properties, ShortBlob, Vars));
+	TestEqual(TEXT("and leaves the output empty"), Vars.Num(), 0);
+	return true;
+}
+
+/**
+ * The live read of options, which the filing uses for an object the state cache holds no capture of: an option read from its property's own
+ * layout reads as a capture of it decodes.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDPredictsVarsOptionalLiveTest, "Cadence.Unit.VD.PredictsVarsOptionalLive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceVDPredictsVarsOptionalLiveTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::VD;
+	using namespace UE::Cadence::VD::Test;
+
+	const FPredictsOptionalVarTestLayout Layout;
+	if (!TestEqual(TEXT("the layout has six vars"), Layout.Properties.Num(), 6) || !TestFalse(TEXT("every var of the layout found"), Layout.Properties.Contains(nullptr)))
+	{
+		return false;
+	}
+
+	const TStrongObjectPtr<UInputAction> Referenced(NewObject<UInputAction>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UInputAction::StaticClass(), TEXT("CadenceVDOptionalLiveReferenced")), RF_Transient));
+	const FString ReferenceType = FString(TEXT("?")) + UInputAction::StaticClass()->GetName();
+	const FString EnumType = FString(TEXT("?")) + Layout.Enum->GetName();
+
+	/** One instance of the layout's struct, standing in for the object the vars are read from. Its options start unset. */
+	FStructOnScope Instance(Layout.Owner.Get());
+	uint8* Container = Instance.GetStructMemory();
+	CastField<FInt64Property>(Layout.Properties[5])->SetPropertyValue_InContainer(Container, 42);
+
+	auto&& ReadLive = [&Layout, Container](TArray<FCadenceVDPredictsVar>& OutVars)
+	{
+		OutVars.Reset();
+		for (const FProperty* Property : Layout.Properties)
+		{
+			if (!Private::ReadVarValue(*Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, OutVars.AddDefaulted_GetRef()))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	/** Marks the option at VarIndex set and gives where its value is, for the value's property to write. */
+	auto&& SetOption = [&Layout, Container](int32 VarIndex)
+	{
+		const FOptionalProperty* Option = CastField<FOptionalProperty>(Layout.Properties[VarIndex]);
+		return Option->MarkSetAndGetInitializedValuePointerToReplace(Option->ContainerPtrToValuePtr<void>(Container));
+	};
+
+	TArray<FCadenceVDPredictsVar> Vars;
+	const TArray<FString> OptionTypes = { TEXT("?int"), TEXT("?logic"), ReferenceType, TEXT("?float"), EnumType };
+
+	/** Reads the vars live and checks that every option reads unset: false, with its type and no exact value. */
+	auto&& TestOptionsReadUnset = [this, &ReadLive, &Vars, &OptionTypes](const TCHAR* When)
+	{
+		if (!TestTrue(FString::Printf(TEXT("%s read live"), When), ReadLive(Vars)) || !TestEqual(TEXT("as six vars"), Vars.Num(), 6))
+		{
+			return;
+		}
+		for (int32 OptionIndex = 0; OptionIndex < OptionTypes.Num(); ++OptionIndex)
+		{
+			const FCadenceVDPredictsVar& Var = Vars[OptionIndex];
+			TestEqual(FString::Printf(TEXT("%s: %s reads false"), When, *Var.Name), Var.Value, FString(TEXT("false")));
+			TestEqual(FString::Printf(TEXT("%s: %s keeps its type"), When, *Var.Name), Var.Type, OptionTypes[OptionIndex]);
+			TestTrue(FString::Printf(TEXT("%s: %s has no exact value"), When, *Var.Name), Var.IntValue == 0 && Var.FloatValue == 0.0);
+		}
+		TestEqual(FString::Printf(TEXT("%s: the var after the options reads its own value"), When), Vars[5].IntValue, int64(42));
+	};
+
+	TestOptionsReadUnset(TEXT("options never set"));
+
+	Layout.GetOptionValueProperty<FInt64Property>(0)->SetPropertyValue(SetOption(0), 5);
+	Layout.GetOptionValueProperty<FBoolProperty>(1)->SetPropertyValue(SetOption(1), false);
+	Layout.GetOptionValueProperty<FObjectProperty>(2)->SetObjectPropertyValue(SetOption(2), Referenced.Get());
+	Layout.GetOptionValueProperty<FDoubleProperty>(3)->SetPropertyValue(SetOption(3), 1.5);
+	Layout.GetOptionValueProperty<FEnumProperty>(4)->GetUnderlyingProperty()->SetIntPropertyValue(SetOption(4), int64(1));
+	if (TestTrue(TEXT("set options read live"), ReadLive(Vars)) && TestEqual(TEXT("as six vars"), Vars.Num(), 6))
+	{
+		TestEqual(TEXT("a set option of an int: value text"), Vars[0].Value, FString(TEXT("option{5}")));
+		TestEqual(TEXT("a set option of an int: exact value"), Vars[0].IntValue, int64(5));
+		TestEqual(TEXT("a set option of an int: kind is its value's"), Vars[0].Kind, ECadenceVDPredictsVarKind::Int);
+		TestEqual(TEXT("a set false option of a logic reads apart from an unset option"), Vars[1].Value, FString(TEXT("option{false}")));
+		TestEqual(TEXT("a set option of a logic: exact value"), Vars[1].IntValue, int64(0));
+		TestEqual(TEXT("a set option of a reference: value text"), Vars[2].Value, FString::Printf(TEXT("option{%s}"), *Referenced->GetName()));
+		TestEqual(TEXT("a set option of a reference: type"), Vars[2].Type, ReferenceType);
+		TestEqual(TEXT("a set option of a float: value text"), Vars[3].Value, FString(TEXT("option{1.5}")));
+		TestEqual(TEXT("a set option of a float: exact value"), Vars[3].FloatValue, 1.5);
+		TestEqual(TEXT("a set option of an enum: value text"), Vars[4].Value, FString(TEXT("option{Charging}")));
+		TestEqual(TEXT("a set option of an enum: exact value"), Vars[4].IntValue, int64(1));
+		TestEqual(TEXT("a set option of an enum: type"), Vars[4].Type, EnumType);
+		TestEqual(TEXT("the var after the options reads its own value"), Vars[5].IntValue, int64(42));
+	}
+
+	for (const FProperty* Property : Layout.Properties)
+	{
+		if (const FOptionalProperty* Option = CastField<FOptionalProperty>(Property))
+		{
+			Option->MarkUnset(Option->ContainerPtrToValuePtr<void>(Container));
+		}
+	}
+	TestOptionsReadUnset(TEXT("options unset again"));
+	return true;
+}
+
+/**
+ * Options of options, decoded from a capture and read live: each option around the value adds a ? to the type and, when set, an option{...} to
+ * the value, an unset option inside set ones reads false inside theirs, and neither read has a depth it stops at.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCadenceVDPredictsVarsNestedOptionalTest, "Cadence.Unit.VD.PredictsVarsNestedOptional",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FCadenceVDPredictsVarsNestedOptionalTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cadence::VD;
+	using namespace UE::Cadence::VD::Test;
+
+	const FPredictsNestedOptionalVarTestLayout Layout;
+	if (!TestEqual(TEXT("the layout has three vars"), Layout.Properties.Num(), 3) || !TestFalse(TEXT("every var of the layout found"), Layout.Properties.Contains(nullptr)))
+	{
+		return false;
+	}
+
+	constexpr int32 NestedDepth = FPredictsNestedOptionalVarTestLayout::NestedDepth;
+	constexpr int32 DeepDepth = FPredictsNestedOptionalVarTestLayout::DeepDepth;
+	const FString DeepType = FString::ChrN(DeepDepth, TEXT('?')) + TEXT("int");
+
+	/** One instance of the layout's struct, standing in for the object the vars are read live from. */
+	FStructOnScope Instance(Layout.Owner.Get());
+	uint8* Container = Instance.GetStructMemory();
+
+	/** Sets the outer NumSet options of the var Property in Container: with every option set the int inside is Value, else the next option in is unset. */
+	auto&& SetLive = [Container](const FProperty* Property, int32 NumSet, int64 Value)
+	{
+		const FProperty* Current = Property;
+		void* Address = Current->ContainerPtrToValuePtr<void>(Container);
+		for (int32 Level = 0; Level < NumSet; ++Level)
+		{
+			const FOptionalProperty* Option = CastFieldChecked<FOptionalProperty>(Current);
+			Address = Option->MarkSetAndGetInitializedValuePointerToReplace(Address);
+			Current = Option->GetValueProperty();
+		}
+
+		if (const FOptionalProperty* UnsetOption = CastField<FOptionalProperty>(Current))
+		{
+			UnsetOption->MarkUnset(Address);
+		}
+		else
+		{
+			CastFieldChecked<FInt64Property>(Current)->SetPropertyValue(Address, Value);
+		}
+	};
+
+	/** How many of each var's options are set, outermost first, and what the var then reads. Deep's text is its value inside one option{...} per set option. */
+	struct FNestedState
+	{
+		const TCHAR* Name;
+		int32 NumNestedSet;
+		int64 NestedValue;
+		const TCHAR* NestedText;
+		int32 NumDeepSet;
+		int64 DeepValue;
+		const TCHAR* DeepInnerText;
+		int64 Count;
+	};
+	const FNestedState States[] = {
+		{ TEXT("every option set"), NestedDepth, 5, TEXT("option{option{5}}"), DeepDepth, 6, TEXT("6"), 42 },
+		{ TEXT("an unset option inside set ones"), 1, 0, TEXT("option{false}"), 3, 0, TEXT("false"), 7 },
+		{ TEXT("the outermost option unset"), 0, 0, TEXT("false"), 0, 0, TEXT("false"), 9 },
+	};
+
+	for (const FNestedState& State : States)
+	{
+		FString DeepText = State.DeepInnerText;
+		for (int32 Level = 0; Level < State.NumDeepSet; ++Level)
+		{
+			DeepText = FString::Printf(TEXT("option{%s}"), *DeepText);
+		}
+
+		auto&& TestVarsRead = [this, &State, &DeepType, &DeepText](const TCHAR* Read, const TArray<FCadenceVDPredictsVar>& Vars)
+		{
+			if (!TestEqual(FString::Printf(TEXT("%s, %s: three vars"), State.Name, Read), Vars.Num(), 3))
+			{
+				return;
+			}
+			TestEqual(FString::Printf(TEXT("%s, %s: the option of an option of an int has its value's kind"), State.Name, Read), Vars[0].Kind, ECadenceVDPredictsVarKind::Int);
+			TestEqual(FString::Printf(TEXT("%s, %s: and a ? for each option in its type"), State.Name, Read), Vars[0].Type, FString(TEXT("??int")));
+			TestEqual(FString::Printf(TEXT("%s, %s: and its value text"), State.Name, Read), Vars[0].Value, FString(State.NestedText));
+			TestEqual(FString::Printf(TEXT("%s, %s: and its exact value"), State.Name, Read), Vars[0].IntValue, State.NestedValue);
+			TestEqual(FString::Printf(TEXT("%s, %s: the int inside %d options has a ? for each in its type"), State.Name, Read, FPredictsNestedOptionalVarTestLayout::DeepDepth), Vars[1].Type, DeepType);
+			TestEqual(FString::Printf(TEXT("%s, %s: and its value text"), State.Name, Read), Vars[1].Value, DeepText);
+			TestEqual(FString::Printf(TEXT("%s, %s: and its exact value"), State.Name, Read), Vars[1].IntValue, State.DeepValue);
+			TestEqual(FString::Printf(TEXT("%s, %s: the var after the options reads its own value"), State.Name, Read), Vars[2].IntValue, State.Count);
+		};
+
+		TArray<uint8> Blob;
+		AppendNestedOptionCapture(Blob, NestedDepth, State.NumNestedSet, State.NestedValue);
+		AppendNestedOptionCapture(Blob, DeepDepth, State.NumDeepSet, State.DeepValue);
+		AppendValue<int64>(Blob, State.Count);
+
+		TArray<FCadenceVDPredictsVar> Vars;
+		if (TestTrue(FString::Printf(TEXT("%s: a capture decodes"), State.Name), DecodePredictsVarsFromList(Layout.Properties, Blob, Vars)))
+		{
+			TestVarsRead(TEXT("decoded"), Vars);
+		}
+
+		SetLive(Layout.Properties[0], State.NumNestedSet, State.NestedValue);
+		SetLive(Layout.Properties[1], State.NumDeepSet, State.DeepValue);
+		CastField<FInt64Property>(Layout.Properties[2])->SetPropertyValue_InContainer(Container, State.Count);
+
+		Vars.Reset();
+		bool bReadLive = true;
+		for (const FProperty* Property : Layout.Properties)
+		{
+			bReadLive = bReadLive && Private::ReadVarValue(*Property, Property->ContainerPtrToValuePtr<void>(Container), /*bCaptured*/ false, Vars.AddDefaulted_GetRef());
+		}
+		if (TestTrue(FString::Printf(TEXT("%s: the vars read live"), State.Name), bReadLive))
+		{
+			TestVarsRead(TEXT("read live"), Vars);
+		}
 	}
 	return true;
 }
