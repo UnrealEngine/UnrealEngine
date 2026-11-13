@@ -7,7 +7,6 @@
 #include "FabLog.h"
 #include "FabSettings.h"
 #include "FabSettingsWindow.h"
-#include "IWebBrowserPopupFeatures.h"
 #include "IWebBrowserWindow.h"
 #include "JsonObjectConverter.h"
 #include "LevelEditor.h"
@@ -556,6 +555,7 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 
 	// Browser settings
 	FCreateBrowserWindowSettings Settings;
+	Settings.bDisableDevTools = FabPluginSettings && !FabPluginSettings->bEnableDebugOptions;
 	Settings.InitialURL = Url.IsEmpty() ? BuildIndexFileUrl() : Url;
 	// Override the user agent to avoid issues with the project name
 	// If the project name has the word "agent" in it, it'll cause the captcha to fail
@@ -578,7 +578,6 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	}
 
 	IWebBrowserSingleton* Singleton = IWebBrowserModule::Get().GetSingleton();
-	Singleton->SetDevToolsShortcutEnabled(true);
 	Context.WebBrowserWindow = Singleton->CreateBrowserWindow(Settings);
 
 	if (!Context.WebBrowserWindow.IsValid())
@@ -591,7 +590,6 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 
 	PreventBrowserKeyConflictWithEditor(Context);
 	InstallUrlRestrictions(Context);
-	InstallDebugPopup(Context);
 
 	const bool bShowAddressBar = (FabPluginSettings->Environment == EFabEnvironment::Local);
 	SAssignNew(Context.WebBrowserInstance, SWebBrowser, Context.WebBrowserWindow)
@@ -783,35 +781,6 @@ void FFabBrowser::InstallUrlRestrictions(const FFabBrowserTabContext& Context)
 	});
 }
 
-void FFabBrowser::InstallDebugPopup(const FFabBrowserTabContext& Context)
-{
-	if (!FabPluginSettings || !FabPluginSettings->bEnableDebugOptions)
-	{
-		return;
-	}
-
-	Context.WebBrowserWindow->OnCreateWindow().BindLambda(
-		[](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow,
-		   const TWeakPtr<IWebBrowserPopupFeatures>& /*PopupFeatures*/)
-		{
-			const TSharedRef<SWindow> Dialog = SNew(SWindow)
-				.ClientSize(FVector2D(700, 700))
-				.SupportsMaximize(true)
-				.SupportsMinimize(true)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
-					[
-						SNew(SWebBrowser, NewBrowserWindow.Pin())
-					]
-				];
-
-			FSlateApplication::Get().AddWindow(Dialog);
-			return true;
-		}
-	);
-}
-
 void FFabBrowser::HandleTabActivated(TSharedRef<SDockTab> ActivatedTab, ETabActivationCause Cause, FName TabId)
 {
 	if (ActiveFabTabId == TabId)
@@ -876,7 +845,6 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 		Context->WebBrowserWindow->OnBeforeBrowse().Unbind();
 		Context->WebBrowserWindow->OnUnhandledKeyUp().Unbind();
 		Context->WebBrowserWindow->OnUnhandledKeyDown().Unbind();
-		Context->WebBrowserWindow->OnCreateWindow().Unbind();
 	}
 
 	Context->DockTab.Reset();

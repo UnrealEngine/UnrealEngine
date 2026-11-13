@@ -73,6 +73,11 @@ struct FCreateBrowserWindowSettings
 	 * or sandboxed frames. CEF only.
 	 */
 	bool bJSBindingsInMainFrameOnly = false;
+	/**
+	 * Forces off the browser dev tools, which can otherwise be opened in a separate window with CTRL/CMD+SHIFT+I.
+	 * Popups opened from this browser inherit the setting. Dev tools are never available in shipping builds.
+	 */
+	bool bDisableDevTools = false;
 	TOptional<FBrowserContextSettings> Context;
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;
@@ -146,25 +151,16 @@ public:
 	 */
 	virtual bool UnregisterSchemeHandlerFactory(IWebBrowserSchemeHandlerFactory* WebBrowserSchemeHandlerFactory) = 0;
 
-	/**
-	 * Enable or disable CTRL/CMD-SHIFT-I shortcut to show the Chromium Dev tools window.
-	 * The value defaults to true on debug builds, otherwise false.
-	 *
-	 * The relevant handlers for spawning new browser windows have to be set up correctly in addition to this flag being true before anything is shown.
-	 *
-	 * @param Value a boolean value to enable or disable the keyboard shortcut.
-	 */
-	virtual void SetDevToolsShortcutEnabled(bool Value) = 0;
+	UE_DEPRECATED(6.0, "Browser dev tools are now built in and available by default in non-shipping builds. Use FCreateBrowserWindowSettings::bDisableDevTools or SWebBrowser::FArguments::DisableDevTools to force them off per browser.")
+	virtual void SetDevToolsShortcutEnabled(bool Value)
+	{
+	}
 
-
-	/**
-	 * Returns whether the CTRL/CMD-SHIFT-I shortcut to show the Chromium Dev tools window is enabled.
-	 *
-	 * The relevant handlers for spawning new browser windows have to be set up correctly in addition to this flag being true before anything is shown.
-	 *
-	 * @return a boolean value indicating whether the keyboard shortcut is enabled or not.
-	 */
-	virtual bool IsDevToolsShortcutEnabled() = 0;
+	UE_DEPRECATED(6.0, "Browser dev tools are now built in and available by default in non-shipping builds. Use FCreateBrowserWindowSettings::bDisableDevTools or SWebBrowser::FArguments::DisableDevTools to force them off per browser.")
+	virtual bool IsDevToolsShortcutEnabled()
+	{
+		return !UE_BUILD_SHIPPING;
+	}
 
 
 	/**
