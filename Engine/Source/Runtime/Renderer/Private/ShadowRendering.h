@@ -666,7 +666,8 @@ public:
 		const FSceneRenderer* SceneRender,
 		bool bProjectingForForwardShading,
 		bool bMobileModulatedProjections,
-		const FInstanceCullingDrawParams& InstanceCullingDrawParams, 
+		uint32 ShadowQuality,
+		const FInstanceCullingDrawParams& InstanceCullingDrawParams,
 		FRHIUniformBuffer* HairStrandsUniformBuffer) const;
 
 	/**
