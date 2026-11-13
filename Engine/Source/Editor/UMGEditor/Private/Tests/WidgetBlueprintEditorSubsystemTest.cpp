@@ -1467,6 +1467,36 @@ void FWidgetBlueprintEditorSubsystemSpec_WrapWidgets::Define()
 		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 0);
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
 	});
+
+	It("rejects a widget from another blueprint without modifying either blueprint", [this]()
+	{
+		UWidgetBlueprint* Other = OpTest::CreateBlueprint(TEXT("WrapOther"));
+		UWidget* OtherRoot = OpTest::AddNamed(Other, UCanvasPanel::StaticClass(), TEXT("OtherRoot"), nullptr);
+		UWidget* Guest = OpTest::AddNamed(Other, UTextBlock::StaticClass(), TEXT("B"), OtherRoot);
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+		Other->GetPackage()->SetDirtyFlag(false);
+		OpTest::ResetUndo();
+		const OpTest::FUndoProbe Probe;
+
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OpTest::Find(Blueprint, TEXT("A")), Guest }, UBorder::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 0);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("other tree"), OpTest::DescribeTree(Other), TEXT("OtherRoot(B)"));
+		TestFalse(TEXT("blueprint package dirty"), Blueprint->GetPackage()->IsDirty());
+		TestFalse(TEXT("other package dirty"), Other->GetPackage()->IsDirty());
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+
+	It("rejects a null widget", [this]()
+	{
+		const FString Before = OpTest::DescribeTree(Blueprint);
+		const OpTest::FUndoProbe Probe;
+		TArray<UWidget*> Wrappers = OpTest::Wrap(Blueprint, { OpTest::Find(Blueprint, TEXT("A")), nullptr }, UBorder::StaticClass());
+		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 0);
+		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
+		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
 }
 
 // ============================================================================
