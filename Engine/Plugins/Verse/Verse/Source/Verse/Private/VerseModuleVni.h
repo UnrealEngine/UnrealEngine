@@ -178,14 +178,6 @@ public:
 
 	UFUNCTION(Verse = (verse_callable, name = "MakeProxyListenable(:(/Verse.org/Verse:)listenable(payload) where payload)"))
 	static TNonNullPtr<verse::proxy_listenable> MakeProxyListenable(TInterfaceInstance<verse::listenable> L);
-
-
-private:
-	UPROPERTY()
-	UE_VERSE_FIELD(TVal<double>, __VerseOnly_PiFloat, {});
-
-	UPROPERTY()
-	UE_VERSE_FIELD(TVal<TInterfaceInstance<verse::clock>>, __VerseOnly_SecondsSinceEpochClock, { EDefaultConstructNonNullPtr::UnsafeDoNotUse });
 };
 
 } // namespace verse

@@ -12,10 +12,6 @@ UINTERFACE(Verse = (name = "showable", module = "Verse"))
 class Ushowable : public UInterface
 {
 	GENERATED_BODY()
-
-private:
-	UPROPERTY()
-	UE_VERSE_FIELD(bool, __VerseOnly_Show, {});
 };
 
 class Ishowable : public IInterface

@@ -206,7 +206,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read from the module, so that it can become a per-module setting")]
 		[JsonIgnore]
-		public bool ApplyVerseTypes => false;
+		public bool ApplyVerseTypes => !Module.VerseEnableVNI;
 
 		/// <summary>
 		/// If true, compile and verify verse types match the UE type settings
