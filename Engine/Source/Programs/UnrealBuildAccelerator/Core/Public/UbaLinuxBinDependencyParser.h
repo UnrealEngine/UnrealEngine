@@ -120,7 +120,7 @@ namespace uba
 		return false;
 	}
 
-	inline bool ParseBinary(StringView filePath, StringView originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const tchar* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(StringView filePath, StringView originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const tchar* const* loaderPaths)>& func, StringBufferBase& outError, bool includeSystemFiles = false)
 	{
 		#if UBA_FINDIMPORTS_DEBUG
 		printf("FINDIMPORTS: %s\n", filePath.data);
@@ -335,14 +335,15 @@ namespace uba
 #else
 				StringView file = ToView(strtab + needed[i]);
 #endif
-				if (IsKnownSystemFile(file.data))
+				bool isKnown = IsKnownSystemFile(file.data);
+				if (isKnown && !includeSystemFiles)
 					continue;
 
 				#if UBA_FINDIMPORTS_DEBUG
 				printf("  %s\n", strtab + needed[i]);
 				#endif
 
-				func(file.data, false, loaderPaths);
+				func(file.data, isKnown, loaderPaths);
 			}
 			else
 			{
