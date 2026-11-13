@@ -106,7 +106,7 @@ namespace Gauntlet
 	[Help("Merges per-scenario PGO profiles into a platform's profile")]
 	[ParamHelp("Platform=<platform>", "Platform whose toolchain merges the profiles", Required = true)]
 	[ParamHelp("ScenarioDir=<path>", "Directory holding the per-scenario profiles", Required = true)]
-	[ParamHelp("Scenarios=<Name;...>", "Scenarios to merge", Required = true)]
+	[ParamHelp("Scenarios=<Name;...>", "Scenarios to merge; those with no profile are left out, with a warning", Required = true)]
 	[ParamHelp("Output=<path>", "Merged profile to write", Required = true)]
 	[ParamHelp("Job=<id>", "This job; at least one scenario must have been captured by it")]
 	[ParamHelp("MaxAgeDays=<days>", "Warn about reused scenarios captured more than this many days ago (0 disables)")]
@@ -134,7 +134,9 @@ namespace Gauntlet
 				}
 				if (!File.Exists(Profile))
 				{
-					throw new AutomationException("Scenario {0} has no profile at {1}", Scenario, Profile);
+					// A scenario this stream has never captured, and that failed or wasn't profiled this time
+					Log.Warning("Scenario {Scenario} has no profile at {Profile}, so it's left out of the merge", Scenario, Profile);
+					continue;
 				}
 				InputProfiles.Add(Profile);
 
@@ -153,6 +155,10 @@ namespace Gauntlet
 				}
 			}
 
+			if (InputProfiles.Count == 0)
+			{
+				throw new AutomationException("None of the scenarios has a profile in {0}", ScenarioDir);
+			}
 			if (!String.IsNullOrEmpty(Job) && CapturedScenarios.Count == 0)
 			{
 				throw new AutomationException("No scenario was captured by this job, so there is nothing new to merge");
