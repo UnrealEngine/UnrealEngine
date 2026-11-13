@@ -7785,7 +7785,9 @@ private:
             .AllowReturnFromLeadingStatementsAsSubexpressionOfReturn()
             .With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)));      // We don't-yet support suspends effects inside of a profile block
 
-        ProfileBlockAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(*CodeBlockClause, ProfileBlockAst->GetMappedVstNode(), BodyExprCtx));
+        const bool bIsClassBlockClause = false;
+        const bool bResultTypeRequired = true; // Read below, even if the result of the `profile` is ignored.
+        ProfileBlockAst->SetExpr(AnalyzeMacroClauseAsCodeBlock(*CodeBlockClause, ProfileBlockAst->GetMappedVstNode(), BodyExprCtx, bIsClassBlockClause, bResultTypeRequired));
 
         // Code block return type is the type of the last expression
         ProfileBlockAst->SetResultType(ProfileBlockAst->Expr()->GetResultType(*_Program));
@@ -11450,7 +11452,8 @@ private:
         CExprMacroCall::CClause& Clause,
         const Vst::Node* NonReciprocalVstNode,
         const SExprCtx& ExprCtx,
-        const bool bIsClassBlockClause = false)
+        const bool bIsClassBlockClause = false,
+        const bool bResultTypeRequired = false)
     {
         TArray<TSRef<CExpressionBase>> Expressions;
         for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
@@ -11467,12 +11470,24 @@ private:
         }
 
         TSRef<CExprCodeBlock> CodeBlock = WrapExpressionListAsCodeBlock(Move(Expressions), NonReciprocalVstNode);
-        EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, CodeBlock, ExprCtx, bIsClassBlockClause]
+        auto AnalyzeBlock = [this, CodeBlock, ExprCtx, bIsClassBlockClause]
         {
             TGuardValue<const CExprCodeBlock*> ClassBlockClauseGuard(_Context._ClassBlockClause,
                                                                      bIsClassBlockClause ? CodeBlock.Get() : nullptr);
             AnalyzeCodeBlock(*CodeBlock, ExprCtx);
-        });
+        };
+        if (_Context._Scope->IsControlScope() && (bResultTypeRequired || ExprCtx.ResultContext != ResultIsIgnored))
+        {
+            // The code block's result type is read as soon as this returns, so the clause is
+            // analyzed immediately, as an ordinary code block is. A clause whose result is
+            // ignored stays deferred: it may contain expressions that are not yet supported
+            // in the phase that analyzes the body of a function with an elided return type.
+            AnalyzeBlock();
+        }
+        else
+        {
+            EnqueueDeferredTask(Deferred_NonFunctionExpressions, Move(AnalyzeBlock));
+        }
         return CodeBlock;
     }
 
