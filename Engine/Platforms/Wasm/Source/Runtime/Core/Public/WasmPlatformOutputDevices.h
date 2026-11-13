@@ -11,6 +11,13 @@ class FOutputDeviceError;
 
 struct FWasmOutputDevices : public FGenericPlatformOutputDevices
 {
+	/**
+	 * The generic devices, plus the console route -stdout gives on desktop: with -stdout and engine stdio allowed, in a run
+	 * that is not a commandlet (a commandlet gets the engine loop's own FOutputDeviceStdOutput), a device that prints what
+	 * FOutputDeviceStdOutput prints to the browser console.
+	 */
+	static CORE_API void SetupOutputDevices();
+
 	static CORE_API FOutputDeviceError* GetError();
 
 	/**
