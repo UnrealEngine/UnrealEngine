@@ -414,7 +414,7 @@ switch ($Stage) {
         $pkg = Join-Path $WasmOut 'emdawnwebgpu_pkg'
         if (Test-Path $pkg) {
             # UE 5.9: the kit's emdawnwebgpu.port.py carries a UE change (it links the kit archive); keep it, then
-            # rebuild that archive from the new webgpu.cpp: python Build/BuildThirdParty.py --arch wasm64 emdawnwebgpu
+            # rebuild that archive from the new webgpu.cpp: python Build/BuildThirdParty.py emdawnwebgpu
             $port = Join-Path $dst 'emdawnwebgpu.port.py'
             $kept = if (Test-Path $port) { [System.IO.File]::ReadAllBytes($port) } else { $null }
             Copy-Item (Join-Path $pkg '*') $dst -Recurse -Force

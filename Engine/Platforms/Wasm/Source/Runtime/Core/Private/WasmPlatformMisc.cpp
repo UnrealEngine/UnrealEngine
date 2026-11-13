@@ -209,7 +209,7 @@ bool FWasmPlatformMisc::GetUseVirtualJoysticks()
 }
 
 /** Posts a log line to BroadcastChannel 'ue-log', where a page's log overlay can read it from any thread (-WasmLogChannel) */
-// The address as a double, as WasmStartup.cpp does, so the same code serves wasm32 and wasm64 (no BigInt pointer)
+// The address as a double, as WasmStartup.cpp does, so JavaScript gets a Number, not a wasm64 BigInt pointer
 EM_JS(void, WasmPlatformMisc_BroadcastLine, (double Line), {
 	try {
 		if (typeof BroadcastChannel === "undefined") { return; }

@@ -15,7 +15,7 @@
   '<URL>'; loading the map standalone`. Without that the bind failed (NetDriverListenFailure) and the engine travelled to
   `?closed`, back to the default map. `BaseWasmEngine.ini` sets `net.SupportsListenServers=0` for this (UEngine::Browse reads
   it). Host on a native listen or dedicated server and connect to it through the relay.
-- **Voice:** libOpus ships prebuilt for wasm32 and wasm64 (`Build/ThirdParty/libOpus`, linked by
+- **Voice:** libOpus ships prebuilt (`Build/ThirdParty/libOpus`, linked by
   `libOpus_Wasm.Build.cs`), so Voice (through OnlineSubsystemUtils) no longer misses `opus_*` at link. The Voice module has
   no microphone capture on Wasm, so libOpus alone does not give voice chat in the browser. The Opus audio decoder is on:
   a wave set to Opus compression cooks as OPUS and plays.

@@ -18,11 +18,10 @@ public class ICU_Wasm : ICU
 			return;
 		}
 		// wasm64 objects serve both 64-bit memory modes (MEMORY64=2 lowers the pointers at link time); there is no wasm32 build
-		// (UEBuildWasm.cs refuses ICU without bWasm64)
 		string Library = Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "ICU", "wasm64", "libicu.a");
 		if (!File.Exists(Library))
 		{
-			throw new BuildException("ICU for Wasm: {0} is missing. Restore it from source control, or rebuild it with Engine/Platforms/Wasm/Build/BuildThirdParty.py --arch wasm64 ICU", Library);
+			throw new BuildException("ICU for Wasm: {0} is missing. Restore it from source control, or rebuild it with Engine/Platforms/Wasm/Build/BuildThirdParty.py ICU", Library);
 		}
 		PublicAdditionalLibraries.Add(Library);
 	}

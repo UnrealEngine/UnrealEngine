@@ -11,13 +11,6 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class WasmTargetRules
 	{
-		/// <summary>
-		/// Build for wasm64 (Memory64, -m64) instead of wasm32.
-		/// </summary>
-		[CommandLine("-Wasm64")]
-		[RequiresUniqueBuildEnvironment]
-		public bool bWasm64 = true;
-
 		/// <summary>Keep the wasm64 code but lower it to 32-bit memory at link (-sMEMORY64=2), so browsers without Memory64
 		/// (Safari, iOS) run the build. The heap is capped at 4 GB. On by default; -NoWasmLowerMemory64 on the UBT command line
 		/// links real Memory64 (Chrome and Firefox only)</summary>
@@ -113,8 +106,7 @@ namespace UnrealBuildTool
 		/// bidirectional text; ICU's regular expressions. About 0.8 MB more wasm to download (Brotli), plus the ICU data its stage
 		/// carries (Engine/Content/Internationalization, the project's InternationalizationPreset). Off by default: the invariant culture,
 		/// the engine's own formatting and the browser's RegExp, with no ICU code or data in the download. On the web this decides
-		/// bCompileICU, whatever a target or a BuildSettings config sets it to; programs never get ICU. Needs bWasm64 (the default;
-		/// the ICU library is prebuilt for wasm64, which -WasmLowerMemory64 runs on 32-bit browsers too) and an engine built from
+		/// bCompileICU, whatever a target or a BuildSettings config sets it to; programs never get ICU. Needs an engine built from
 		/// source (without -UsePrecompiled): UBT refuses a game whose ICU choice differs from the precompiled Core it links, whatever
 		/// bOverrideBuildEnvironment says (every installed engine so far has no ICU). Pass -WasmICU on the UBT command line, or set
 		/// it in a target's constructor inside a Wasm platform check (unguarded, other platforms' shared builds see a changed
@@ -178,7 +170,6 @@ namespace UnrealBuildTool
 		}
 
 #pragma warning disable CS1591
-		public bool bWasm64 => Inner.bWasm64;
 		public bool bLowerMemory64 => Inner.bLowerMemory64;
 		public int InitialMemoryMB => Inner.InitialMemoryMB;
 		public int MaximumMemoryMB => Inner.MaximumMemoryMB;

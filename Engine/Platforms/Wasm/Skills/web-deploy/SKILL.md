@@ -61,8 +61,8 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    with `AIAssistant` and `ToolsetRegistry` on also cooked for Wasm, and one whose `.uproject` turns `AllToolsets` on stopped
    the cook with "Asset manager settings do not include a rule for assets of type GameFeatureData" (what to do:
    `Docs/GettingStarted.md`, Make a project). Keep `OnlineSubsystemUtils` (enabled by default; its `IpNetDriver` joins a
-   server through the WebSocket relay) on for Wasm. It and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt
-   for wasm32 and wasm64). `--web-ready` is accepted for compatibility and changes no plugin settings; it adds no Wasm deny
+   server through the WebSocket relay) on for Wasm. It and `OnlineSubsystemNull` no longer miss libOpus (it ships
+   prebuilt). `--web-ready` is accepted for compatibility and changes no plugin settings; it adds no Wasm deny
    rules.
 4. A Blueprint-only project that enables a plugin the engine does not enable by default (the stock templates do, for example
    `GameplayStateTree`) cannot run on the engine's prebuilt `UnrealGame`: it needs its own game target, which UnrealBuildTool
