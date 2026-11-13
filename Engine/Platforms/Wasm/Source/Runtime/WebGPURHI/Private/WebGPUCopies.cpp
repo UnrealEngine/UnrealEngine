@@ -159,22 +159,29 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			{
 				FMapRequest* Map = static_cast<FMapRequest*>(User1);
 				FWebGPUTexture* Owner = Map->Keep.GetReference();
+				// Read without the bindings' wasm-heap copy of the mapping (WebGPUReadStoredRows). As before, ReadbackBytes changes only
+				// after a successful map; a read that fails then leaves the whole readback zeroed, rows already read included; no log line
+				bool bRead = false;
 				if (Status == WGPUMapAsyncStatus_Success)
 				{
 					Owner->ReadbackBytes.SetNumUninitialized(int32(Map->TightPitch * Map->Rows));
-					const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
-					for (uint32 Row = 0; Row < Map->Rows; ++Row)
+					bRead = WebGPUReadStoredRows(Map->Staging, Map->Format, Map->Rows, Map->Columns, Map->Pitch, Owner->ReadbackBytes.GetData(),
+						Map->TightPitch);
+					if (!bRead)
 					{
-						WebGPUStoredToTexels(Map->Format, Mapped + uint64(Row) * Map->Pitch, Owner->ReadbackBytes.GetData() + uint64(Row) * Map->TightPitch, Map->Columns);
+						FMemory::Memzero(Owner->ReadbackBytes.GetData(), Owner->ReadbackBytes.Num());
 					}
-					if (Map->bSwapRB)
+				}
+				if (bRead && Map->bSwapRB)
+				{
+					uint8* Bytes = Owner->ReadbackBytes.GetData();
+					for (int32 At = 0; At + 3 < Owner->ReadbackBytes.Num(); At += 4)
 					{
-						uint8* Bytes = Owner->ReadbackBytes.GetData();
-						for (int32 At = 0; At + 3 < Owner->ReadbackBytes.Num(); At += 4)
-						{
-							Swap(Bytes[At], Bytes[At + 2]);
-						}
+						Swap(Bytes[At], Bytes[At + 2]);
 					}
+				}
+				if (Status == WGPUMapAsyncStatus_Success)
+				{
 					wgpuBufferUnmap(Map->Staging);
 				}
 				// destroyed, not only released: a released map-read buffer keeps its mapping memory until a garbage collection
