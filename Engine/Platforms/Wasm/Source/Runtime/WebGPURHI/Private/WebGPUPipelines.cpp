@@ -1173,6 +1173,22 @@ namespace UE::WebGPU
 			bLastValid = true;
 		}
 
+		// WebGPU has no polygon fill mode (the descriptor below has no field for FillMode), so a wireframe fill on triangles is
+		// filled instead. A triangle with no area draws nothing, so debug lines with a depth bias and no thickness, which are
+		// batched as zero-area wireframe triangles (the skeleton's bones are drawn this way), do not show; lines with no depth
+		// bias and no thickness are drawn as a line list, and lines with a thickness (with or without a depth bias) as solid
+		// triangles, and both show.
+		// Said once, at the first draw that asks for it, whoever made its pipeline (a prewarm is not a draw), at Display: a scope
+		// fact, never a test failure. Point fill draws solid on D3D12 and Metal too, and fill mode does not change line and point
+		// lists. Executor only; after the line, one test per draw
+		static bool bLoggedWireframe = false;
+		if (!bLoggedWireframe && Init.RasterizerState && static_cast<FWebGPURasterizerState*>(Init.RasterizerState)->Initializer.FillMode == FM_Wireframe
+			&& !GInRenderPrewarm && Init.PrimitiveType != PT_LineList && Init.PrimitiveType != PT_PointList)
+		{
+			bLoggedWireframe = true;
+			PrintConsoleLine(TEXT("WebGPU: a draw asks for a wireframe fill on triangles; WebGPU has no polygon fill mode, so its triangles are filled instead; a triangle with no area draws nothing (logged once)"));
+		}
+
 		FCachedPipeline* Cached = Pipelines().Find(Key);
 		// A draw that writes depth or stencil is never skipped (r.WebGPU.SyncDepthWrites): its pipeline is made synchronously,
 		// replacing an asynchronous one still compiling (a prewarm's; the callback releases its late result)
