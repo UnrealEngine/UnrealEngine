@@ -179,7 +179,7 @@ bool FPCGPatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InContext) co
 		return true;
 	}
 
-	return ExecuteSlice(Context, [](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
+	const bool bAllTimeSlicesDone = ExecuteSlice(Context, [](ContextType* Context, const ExecStateType& ExecState, IterStateType& IterState, const uint32 IterIndex)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPatchInstanceSpawnerElement::ExecuteSlice);
 
@@ -217,6 +217,17 @@ bool FPCGPatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InContext) co
 			}
 			return true;
 		});
+
+	// Only commit the modifier for later reuse once all instances were added.
+	if (bAllTimeSlicesDone)
+	{
+		if (MeshPartition::UInstancedPatchModifier* Modifier = Context->GetPerExecutionState().Modifier.Get())
+		{
+			MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *Modifier);
+		}
+	}
+
+	return bAllTimeSlicesDone;
 #endif // WITH_EDITOR
 }
 }

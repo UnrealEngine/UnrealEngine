@@ -146,13 +146,14 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 		OutState.bNeedToFillOutputPin = Context->Node && Context->Node->IsOutputPinConnected(PCGPinConstants::DefaultOutputLabel) 
 			&& !OutState.ProjectionTransformInputs.IsEmpty();
 
+		// Set even when there is nothing to do, so that the modifier can be committed once execution completes.
+		OutState.ModifierComponent = ModifierComponent;
+
 		if (!bNeedToAddInstances || OutState.MeshInputs.IsEmpty())
 		{
 			// Nothing more to do if we don't need to modify instances
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
-
-		OutState.ModifierComponent = ModifierComponent;
 
 		return EPCGTimeSliceInitResult::Success;
 	});
@@ -324,6 +325,15 @@ bool FPCGProjectionSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 		//  so return false).
 		return IterState.NextPointIndexInData >= ProjectionData->GetNumPoints();
 	});
+
+	// Only commit the modifier for later reuse once all instances were added.
+	if (bAllTimeSlicesDone)
+	{
+		if (MeshPartition::UInstancedProjectionModifier* ModifierComponent = Context->GetPerExecutionState().ModifierComponent.Get())
+		{
+			UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
+		}
+	}
 
 	return bAllTimeSlicesDone;
 #endif // WITH_EDITOR

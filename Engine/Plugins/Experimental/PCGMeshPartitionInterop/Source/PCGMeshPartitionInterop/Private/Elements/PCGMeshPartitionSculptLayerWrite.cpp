@@ -400,6 +400,8 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 	GatherParams.PointInputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (GatherParams.PointInputs.IsEmpty())
 	{
+		// Nothing to write: the reset modifier is complete as is.
+		UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
 		return true;
 	}
 	
@@ -440,6 +442,8 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (SourcePositions.IsEmpty())
 	{
+		// Nothing to write: the reset modifier is complete as is.
+		UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
 		return true;
 	}
 	if (DestPositionsPtr && DestPositionsPtr->Num() != SourcePositions.Num())
@@ -547,6 +551,8 @@ bool FPCGSculptLayerWriteElement::ExecuteInternal(FPCGContext* InContext) const
 		//  remove/change somehow after running the graph.
 		//ModifierComponent->SetInputBoundsOverride(InputBounds.GetPtrOrNull());
 	}
+
+	UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
 
 	return true;
 

@@ -206,6 +206,7 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		// Failed/empty regeneration must reinitialize the modifier to a clear state
 		ModifierComponent->ReinitializePoints({}, nullptr, {}, {});
+		UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
 		return true;
 	}
 	if (DestPositionsPtr && DestPositionsPtr->Num() != SourcePositions.Num())
@@ -288,6 +289,8 @@ bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		ModifierComponent->ReinitializePoints(SourcePositions, DestPositionsPtr, Weights, UVChannels);
 	}
+
+	UE::MeshPartition::Utils::CommitPCGManagedMegaMeshModifier(*Context, *ModifierComponent);
 
 	return true;
 

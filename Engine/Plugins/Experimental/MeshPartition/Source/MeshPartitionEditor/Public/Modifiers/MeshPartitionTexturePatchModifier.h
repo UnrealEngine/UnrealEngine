@@ -390,6 +390,8 @@ public:
 	UE_API void SetHeightChannel(UTexturePatchHeightEntry* InHeightEntry);
 	UE_API UTexturePatchHeightEntry* GetHeightChannel() const;
 
+	TConstArrayView<TObjectPtr<UTexturePatchWeightEntry>> GetWeightChannels() const { return WeightChannels; }
+
 	UE_API void SetAdaptiveTessellationMode(const ETexturePatchTessellationMode InTessellationMode);
 	UE_API ETexturePatchTessellationMode GetAdaptiveTesselationMode() const;
 

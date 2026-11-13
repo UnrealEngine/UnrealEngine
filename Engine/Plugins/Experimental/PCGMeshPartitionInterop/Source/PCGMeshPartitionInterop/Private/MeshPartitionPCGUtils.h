@@ -44,6 +44,7 @@ struct FGetPCGManagedMegaMeshModifierParams
 *  by a pcg node. If the modifier does not implement IPCGReusableMegaMeshModifier, a new instance will always be created.
 *  If it does implement the interface, then an existing instance will be reused for any given settings CRC, and it will
 *  either be reset or returned as-is depending on whether the inputs CRC changed or didn't change, respectively.
+*  A reset or newly created modifier is only reused by later executions once the node calls CommitPCGManagedMegaMeshModifier.
 */
 template <typename ModifierClass>
 ModifierClass* GetPCGManagedMegaMeshModifier(FGetPCGManagedMegaMeshModifierParams& InParams, bool& bOutModifierWasReset)
@@ -52,6 +53,12 @@ ModifierClass* GetPCGManagedMegaMeshModifier(FGetPCGManagedMegaMeshModifierParam
 }
 MeshPartition::UModifierComponent* GetPCGManagedMegaMeshModifier(TSubclassOf<MeshPartition::UModifierComponent> ModifierClass, 
 	FGetPCGManagedMegaMeshModifierParams& InParams, bool& bOutModifierWasReset);
+
+/**
+* Records the inputs CRC of the current execution on a modifier returned by GetPCGManagedMegaMeshModifier, so that later executions
+*  with unchanged inputs and settings reuse it as is. Call only once the node has fully built the modifier.
+*/
+void CommitPCGManagedMegaMeshModifier(FPCGContext& InContext, const MeshPartition::UModifierComponent& InModifier);
 
 struct FGatherNewVertexDataFromPointDataInputParams
 {

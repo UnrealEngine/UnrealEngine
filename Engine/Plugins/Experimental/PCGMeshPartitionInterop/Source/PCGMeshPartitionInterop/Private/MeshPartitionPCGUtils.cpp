@@ -270,8 +270,6 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 		return nullptr;
 	}
 
-	ResourceToUse->SetCrc(InParams.PCGContext->DependenciesCrc);
-
 	// Make sure our modifier is initialized with the optional parameters that we were passed in
 	if (InParams.Layer.IsSet() && ModifierComponent->GetType() != *InParams.Layer)
 	{
@@ -284,6 +282,25 @@ MeshPartition::UModifierComponent* Utils::GetPCGManagedMegaMeshModifier(TSubclas
 	UpdateAffectedMesh(*ModifierComponent, InParams.MegaMesh);
 
 	return ModifierComponent;
+}
+
+void Utils::CommitPCGManagedMegaMeshModifier(FPCGContext& InContext, const MeshPartition::UModifierComponent& InModifier)
+{
+	// InContext.DependenciesCrc is set by GetPCGManagedMegaMeshModifier.
+	FPCGManagedResourceContainerHelper ContainerHelper(InContext.ExecutionSource.Get());
+	if (!ContainerHelper.IsValid())
+	{
+		return;
+	}
+
+	ContainerHelper.ForEachManagedResource([&InContext, &InModifier](UPCGManagedResource* InResource)
+	{
+		MeshPartition::UPCGManagedModifierResource* CastResource = Cast<MeshPartition::UPCGManagedModifierResource>(InResource);
+		if (CastResource && CastResource->GetComponent<MeshPartition::UModifierComponent>() == &InModifier)
+		{
+			CastResource->SetCrc(InContext.DependenciesCrc);
+		}
+	});
 }
 
 bool Utils::GatherNewVertexDataFromPointData(

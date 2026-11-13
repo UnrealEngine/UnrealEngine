@@ -4,6 +4,7 @@
 
 #include "PCGMeshPartitionInteropEditorSettings.h"
 #include "Data/PCGMeshTerrainSectionData.h"
+#include "Data/PCGTexturePatchChannelData.h"
 #include "Modifiers/MeshPartitionPCGModifierExecutionSource.h"
 #include "Visualizations/PCGMeshTerrainSectionDataVisualization.h"
 
@@ -102,12 +103,17 @@ void FPCGMegaMeshInteropEditorModule::RegisterPinColors()
 	{
 		return GetDefault<UPCGMeshPartitionInteropEditorSettings>()->MeshTerrainSectionDataPinColor;
 	});
+	Registry.RegisterPinColorFunction(UE::MeshPartition::FPCGDataTypeInfoTexturePatchChannel::AsId(), [](const FPCGDataTypeIdentifier&)
+	{
+		return GetDefault<UPCGMeshPartitionInteropEditorSettings>()->TexturePatchChannelDataPinColor;
+	});
 }
 
 void FPCGMegaMeshInteropEditorModule::UnregisterPinColors()
 {
 	FPCGDataTypeRegistry& Registry = FPCGModule::GetMutableDataTypeRegistry();
 	Registry.UnregisterPinColorFunction(UE::MeshPartition::FPCGDataTypeInfoMeshTerrainSection::AsId());
+	Registry.UnregisterPinColorFunction(UE::MeshPartition::FPCGDataTypeInfoTexturePatchChannel::AsId());
 }
 
 void FPCGMegaMeshInteropEditorModule::RegisterDataVisualizations()

@@ -15,4 +15,8 @@ public:
 	/** Color used for data pins of type Mesh Terrain Section */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor MeshTerrainSectionDataPinColor = FLinearColor(0.75f, 0.55f, 0.35f);
+
+	/** Color used for data pins of type Texture Patch Channel */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor TexturePatchChannelDataPinColor = FLinearColor(0.6f, 0.6f, 0.6f);
 };

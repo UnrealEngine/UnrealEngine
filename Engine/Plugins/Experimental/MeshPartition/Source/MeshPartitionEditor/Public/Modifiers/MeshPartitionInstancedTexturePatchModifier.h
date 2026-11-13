@@ -11,6 +11,40 @@
 
 namespace UE::MeshPartition
 {
+struct FTexturePatchChannelConfig
+{
+	UTexture2D* Texture = nullptr;
+	int32 TextureChannelIndex = 0;
+	ETexturePatchAlphaMode AlphaMode = ETexturePatchAlphaMode::SelfMask;
+	int32 AlphaChannelIndex = 3;
+	double SelfMaskTolerance = 0.001;
+	ETexturePatchBlendMode BlendMode = ETexturePatchBlendMode::Set;
+	ETexturePatchFalloffMode FalloffMode = ETexturePatchFalloffMode::Smooth;
+	float FalloffDistance = 0.f;
+	float CornerRadius = 0.f;
+	double EncodingScale = 1.0;
+	double ZeroInEncoding = 0.0;
+	FName WeightChannelName;
+};
+
+struct FInstancedTexturePatchConfig
+{
+	FVector2D UnscaledPatchCoverage = FVector2D(1000, 1000);
+	float VerticalPatchExtentUp = 10000.f;
+	float VerticalPatchExtentDown = 10000.f;
+	FTexturePatchChannelConfig HeightChannel = { .EncodingScale = 1000.0, .ZeroInEncoding = 0.5 };
+	TArray<FTexturePatchChannelConfig> WeightChannels;
+
+	ETexturePatchTessellationMode TessellationMode = ETexturePatchTessellationMode::NonAdaptive;
+	ETexturePatchTessellationErrorMode TessellationErrorMode = ETexturePatchTessellationErrorMode::Absolute;
+	float TessellationError = 50.f;
+	float MinimumEdgeLength = 0.f;
+	float MaximumEdgeLength = 10000.f;
+	float TessellationFeatureSensitivity = 0.75f;
+	bool bTessellationMeshRegularization = false;
+	FName DetailAdjustmentChannelName;
+};
+
 UCLASS(MinimalAPI, PrioritizeCategories = ("Modifier", "HeightDisplacement", "WeightChannels", "AdaptiveTessellation", "Instance"), meta = (BlueprintSpawnableComponent, MegaMeshClassVersion = "1"))
 class UInstancedTexturePatchModifier : public MeshPartition::UTexturePatchModifier
 	, public ICodeReusableModifier
@@ -18,6 +52,10 @@ class UInstancedTexturePatchModifier : public MeshPartition::UTexturePatchModifi
 	GENERATED_BODY()
 public:
 	UE_API UInstancedTexturePatchModifier();
+	
+	// UObject
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	
 	// ICodeReusableModifier
 	UE_API virtual void SetDisabledByCode(bool bDisabledByCode) override;
@@ -33,6 +71,16 @@ public:
 	UE_API virtual void DrawVisualization(const FSceneView* View, FPrimitiveDrawInterface* PDI) const override;
 	// End MeshPartition::UModifierComponent Implementation
 
+	/**
+	 * Sets the patch extent, tessellation and all height/weight channel settings. Entry settings the config doesn't cover are reset:
+	 * there are no curves or alpha texture, so CustomCurve falloff becomes Smooth and OtherAlphaChannel alpha becomes SelfMask.
+	 */
+	UE_API void Configure(const FInstancedTexturePatchConfig& InConfig);
+
+	/**
+	 * Adds one patch instance per location. Locations are world space offsets from the component location, applied after the
+	 * component transform (not rotated or scaled by it).
+	 */
 	UE_API void AddInstances(const TArray<FVector>& InNewInstances);
 	UE_API void ClearInstances();
 	int32 NumInstances() const { return Instances.Num(); }
