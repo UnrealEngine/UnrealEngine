@@ -711,7 +711,10 @@ def main(argv=None):
     if args.list_variants:
         if not args.template:
             ap.error('--list-variants needs --template')
-        defs = template_defs(os.path.join(args.engine_root, 'Templates', args.template, 'Config', 'TemplateDefs.ini'))
+        src = os.path.join(args.engine_root, 'Templates', args.template)
+        if not os.path.isfile(os.path.join(src, 'Config', 'TemplateDefs.ini')):
+            raise SystemExit(f'no template {src}')
+        defs = template_defs(os.path.join(src, 'Config', 'TemplateDefs.ini'))
         for v in defs['Variants']:
             print(f"{v['Name']}: {', '.join(p['MountName'] for p in v['SharedContentPacks'])}")
         return 0
