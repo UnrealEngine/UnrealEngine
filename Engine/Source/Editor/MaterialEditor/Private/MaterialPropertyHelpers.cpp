@@ -461,6 +461,7 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewFunctionInstance(class UMateria
 					const FStaticParameterSet& StaticParameters = EditedInstance->GetStaticParameters();
 					ChildInstance->StaticSwitchParameterValues = StaticParameters.StaticSwitchParameters;
 					ChildInstance->StaticComponentMaskParameterValues = StaticParameters.EditorOnly.StaticComponentMaskParameters;
+					ChildInstance->EnforceFinal();
 				}
 			}
 		}
@@ -556,6 +557,7 @@ FReply FMaterialPropertyHelpers::OnClickedSaveNewLayerInstance(class UMaterialFu
 					const FStaticParameterSet& StaticParameters = EditedInstance->GetStaticParameters();
 					ChildInstance->StaticSwitchParameterValues = StaticParameters.StaticSwitchParameters;
 					ChildInstance->StaticComponentMaskParameterValues = StaticParameters.EditorOnly.StaticComponentMaskParameters;
+					ChildInstance->EnforceFinal();
 				}
 			}
 		}
@@ -632,7 +634,8 @@ void FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(IDetailPropertyR
 
 	PropertyRow.EditCondition(EditConditionValue, OnEditConditionValueChanged);
 
-	// Under a final ancestor a static row stays enabled only while overridden, so a stale override can still be cleared.
+	// Under a final ancestor a static row stays enabled only while overridden. The asset keeps no such override, but the editor
+	// can show one it did not keep, such as after pasting parameters, and it can then be unticked.
 	// Restrictive mode alone keeps the rows enabled, as before.
 	if (Parameter->IsStaticParameter() && FindFinalAncestorOfEditedAsset(MaterialEditorInstance))
 	{
@@ -1285,7 +1288,7 @@ FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Para
 	return GetParameterTooltip(Parameter, MaterialEditorInstance->Parent ? MaterialEditorInstance->Parent->GetMaterial() : nullptr);
 }
 
-TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsIgnoredOverride, FText const& InToolTip)
+TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(TSharedRef<SWidget> InNameWidget, TAttribute<bool> InIsSetAsideOverride, FText const& InToolTip)
 {
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -1295,8 +1298,8 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideW
 		[
 			SNew(SImage)
 			.Image(FAppStyle::GetBrush("Icons.Warning"))
-			.ToolTipText(InToolTip.IsEmpty() ? LOCTEXT("IgnoredOverrideWarning", "An ancestor instance is final, so this override is ignored. Untick it to remove it.") : InToolTip)
-			.Visibility_Lambda([InIsIgnoredOverride]() { return InIsIgnoredOverride.Get() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.ToolTipText(InToolTip.IsEmpty() ? LOCTEXT("SetAsideOverrideWarning", "An ancestor instance is final, so this instance's override is set aside and the inherited value applies. Clear Set Aside Overrides discards it.") : InToolTip)
+			.Visibility_Lambda([InIsSetAsideOverride]() { return InIsSetAsideOverride.Get() ? EVisibility::Visible : EVisibility::Collapsed; })
 		]
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
@@ -1309,13 +1312,28 @@ TSharedRef<SWidget> FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideW
 TSharedRef<SWidget> FMaterialPropertyHelpers::CreateParameterNameWidget(UDEditorParameterValue* InParameter, TSharedPtr<IPropertyHandle> InParameterValueProperty, UMaterialEditorParameters* InMaterialEditorParameters)
 {
 	TSharedRef<SWidget> NameWidget = InParameterValueProperty->CreatePropertyNameWidget();
-	if (!InParameter || !InParameter->IsStaticParameter() || !FindFinalAncestorOfEditedAsset(Cast<UMaterialEditorInstanceConstant>(InMaterialEditorParameters)))
+	UMaterialEditorInstanceConstant* MaterialEditorInstance = Cast<UMaterialEditorInstanceConstant>(InMaterialEditorParameters);
+	if (!InParameter || !InParameter->IsStaticParameter() || !FindFinalAncestorOfEditedAsset(MaterialEditorInstance))
 	{
 		return NameWidget;
 	}
 
-	TWeakObjectPtr<UDEditorParameterValue> WeakParameter(InParameter);
-	return WrapNameWidgetWithIgnoredOverrideWarning(NameWidget, TAttribute<bool>::CreateLambda([WeakParameter]() { return IsOverriddenExpression(WeakParameter); }));
+	// The row shows the inherited value, the override set aside is on the edited asset
+	TWeakObjectPtr<UMaterialEditorInstanceConstant> WeakMaterialEditorInstance(MaterialEditorInstance);
+	const FMaterialParameterInfo ParameterInfo = InParameter->ParameterInfo;
+	return WrapNameWidgetWithSetAsideOverrideWarning(NameWidget, TAttribute<bool>::CreateLambda([WeakMaterialEditorInstance, ParameterInfo]()
+		{
+			UMaterialEditorInstanceConstant const* LocalMaterialEditorInstance = WeakMaterialEditorInstance.Get();
+			if (!LocalMaterialEditorInstance)
+			{
+				return false;
+			}
+			if (LocalMaterialEditorInstance->bIsFunctionPreviewMaterial)
+			{
+				return LocalMaterialEditorInstance->SourceFunction && LocalMaterialEditorInstance->SourceFunction->IsStaticParameterSetAsideForFinal(ParameterInfo.Name);
+			}
+			return LocalMaterialEditorInstance->SourceInstance && LocalMaterialEditorInstance->SourceInstance->IsStaticParameterSetAsideForFinal(ParameterInfo);
+		}));
 }
 
 UObject const* FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(UMaterialEditorInstanceConstant const* InMaterialEditorInstance)
@@ -1345,7 +1363,7 @@ bool FMaterialPropertyHelpers::IsStaticParameterOverrideDisallowed(UMaterialEdit
 
 	if (FindFinalAncestorOfEditedAsset(InMaterialEditorInstance))
 	{
-		OutReason = LOCTEXT("FinalAncestorDisallowsStaticOverride", "An ancestor instance is final, so overrides of this setting are ignored.");
+		OutReason = LOCTEXT("FinalAncestorDisallowsStaticOverride", "An ancestor instance is final, so this setting cannot be overridden.");
 		return true;
 	}
 
@@ -1360,116 +1378,39 @@ bool FMaterialPropertyHelpers::IsStaticParameterOverrideDisallowed(UMaterialEdit
 	return true;
 }
 
-namespace UE::MaterialPropertyHelpers::Private
+bool FMaterialPropertyHelpers::HasSetAsideFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance)
 {
-	/**
-	 * Gets the final ancestor's layer stack when the material instance InMaterialEditorInstance edits overrides its own, different stack.
-	 * OutRemapLayerIndices maps the edited stack's layers to the final ancestor's by guid.
-	 */
-	static bool GetIgnoredLayerStack(UMaterialEditorInstanceConstant const* InMaterialEditorInstance, UDEditorMaterialLayersParameterValue*& OutLayersParameter, FMaterialLayersFunctions& OutFinalLayers, TArray<int32>& OutRemapLayerIndices)
-	{
-		UMaterialInstance const* SourceInstance = InMaterialEditorInstance->SourceInstance;
-		if (InMaterialEditorInstance->bIsFunctionPreviewMaterial || !SourceInstance)
-		{
-			return false;
-		}
-
-		for (FEditorParameterGroup const& Group : InMaterialEditorInstance->ParameterGroups)
-		{
-			for (UDEditorParameterValue* Parameter : Group.Parameters)
-			{
-				UDEditorMaterialLayersParameterValue* LayersParameter = Cast<UDEditorMaterialLayersParameterValue>(Parameter);
-				if (LayersParameter && LayersParameter->bOverride
-					&& SourceInstance->GetFinalAncestorLayers(LayersParameter->ParameterValue, OutFinalLayers, OutRemapLayerIndices)
-					&& LayersParameter->ParameterValue != OutFinalLayers)
-				{
-					OutLayersParameter = LayersParameter;
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-}
-
-bool FMaterialPropertyHelpers::HasIgnoredFinalOverrides(UMaterialEditorInstanceConstant const* InMaterialEditorInstance)
-{
-	if (!FindFinalAncestorOfEditedAsset(InMaterialEditorInstance))
+	if (!InMaterialEditorInstance)
 	{
 		return false;
 	}
 
-	for (FEditorParameterGroup const& Group : InMaterialEditorInstance->ParameterGroups)
-	{
-		for (UDEditorParameterValue const* Parameter : Group.Parameters)
-		{
-			if (Parameter && Parameter->bOverride && Parameter->IsStaticParameter())
-			{
-				return true;
-			}
-		}
-	}
-
+	// The overrides are set aside on the edited asset, the editor instance only holds what the asset renders with
 	if (InMaterialEditorInstance->bIsFunctionPreviewMaterial)
 	{
-		return false;
+		return InMaterialEditorInstance->SourceFunction && InMaterialEditorInstance->SourceFunction->HasSetAsideStaticPermutationOverrides();
 	}
-
-	if (InMaterialEditorInstance->BasePropertyOverrides.HasPermutingOverrides())
-	{
-		return true;
-	}
-
-	UDEditorMaterialLayersParameterValue* LayersParameter = nullptr;
-	FMaterialLayersFunctions FinalLayers;
-	TArray<int32> RemapLayerIndices;
-	return UE::MaterialPropertyHelpers::Private::GetIgnoredLayerStack(InMaterialEditorInstance, LayersParameter, FinalLayers, RemapLayerIndices);
+	return InMaterialEditorInstance->SourceInstance && InMaterialEditorInstance->SourceInstance->HasSetAsideStaticPermutationOverrides();
 }
 
-void FMaterialPropertyHelpers::ClearIgnoredFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance)
+void FMaterialPropertyHelpers::ClearSetAsideFinalOverrides(UMaterialEditorInstanceConstant* InOutMaterialEditorInstance)
 {
-	if (!HasIgnoredFinalOverrides(InOutMaterialEditorInstance))
+	if (!HasSetAsideFinalOverrides(InOutMaterialEditorInstance))
 	{
 		return;
 	}
 
-	// Through the editor instance like any other edit, it is what undo, redo and later edits copy to the source asset
-	const FScopedTransaction Transaction(LOCTEXT("ClearIgnoredFinalOverrides", "Clear Ignored Overrides"));
-	InOutMaterialEditorInstance->Modify();
-
-	// The layer stack goes first, applying it regenerates the parameters from the source instance
-	UDEditorMaterialLayersParameterValue* LayersParameter = nullptr;
-	FMaterialLayersFunctions FinalLayers;
-	TArray<int32> RemapLayerIndices;
-	if (UE::MaterialPropertyHelpers::Private::GetIgnoredLayerStack(InOutMaterialEditorInstance, LayersParameter, FinalLayers, RemapLayerIndices))
+	const FScopedTransaction Transaction(LOCTEXT("ClearSetAsideFinalOverrides", "Clear Set Aside Overrides"));
+	if (InOutMaterialEditorInstance->bIsFunctionPreviewMaterial)
 	{
-		// Layer and blend parameter values are keyed by layer index, so they follow their layer and are dropped with the layers that go
-		InOutMaterialEditorInstance->SourceInstance->Modify();
-		InOutMaterialEditorInstance->SourceInstance->RemapLayerParameterIndices(RemapLayerIndices);
-		LayersParameter->Modify();
-		LayersParameter->ParameterValue = MoveTemp(FinalLayers);
-		InOutMaterialEditorInstance->PostEditChange();
+		InOutMaterialEditorInstance->SourceFunction->ClearSetAsideStaticPermutationOverrides();
+	}
+	else
+	{
+		InOutMaterialEditorInstance->SourceInstance->ClearSetAsideStaticPermutationOverrides();
 	}
 
-	for (FEditorParameterGroup& Group : InOutMaterialEditorInstance->ParameterGroups)
-	{
-		for (UDEditorParameterValue* Parameter : Group.Parameters)
-		{
-			if (Parameter && Parameter->bOverride && Parameter->IsStaticParameter())
-			{
-				Parameter->Modify();
-				Parameter->bOverride = false;
-			}
-		}
-	}
-
-	if (!InOutMaterialEditorInstance->bIsFunctionPreviewMaterial)
-	{
-		InOutMaterialEditorInstance->BasePropertyOverrides.ClearPermutingOverrides();
-	}
-	InOutMaterialEditorInstance->PostEditChange();
-
-	// The rows of the details panel and layer tree can hold parameters the layer reset regenerated
+	// The rows that report the overrides are built from the asset
 	if (InOutMaterialEditorInstance->bIsFunctionPreviewMaterial)
 	{
 		UMaterialFunctionInstance const* SourceFunction = InOutMaterialEditorInstance->SourceFunction;

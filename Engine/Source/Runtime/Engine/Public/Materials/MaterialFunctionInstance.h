@@ -85,7 +85,17 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	UPROPERTY(EditAnywhere, Category=Material)
 	uint8 bFinal : 1;
 
-	/** Returns true if this instance has a static switch or static component mask entry with bOverride set. */
+#if WITH_EDITORONLY_DATA
+	/** Static switch overrides a final ancestor does not allow, moved out of StaticSwitchParameterValues. See EnforceFinal. */
+	UPROPERTY()
+	TArray<struct FStaticSwitchParameter> FinalStashStaticSwitchParameterValues;
+
+	/** Static component mask overrides a final ancestor does not allow, moved out of StaticComponentMaskParameterValues. See EnforceFinal. */
+	UPROPERTY()
+	TArray<struct FStaticComponentMaskParameter> FinalStashStaticComponentMaskParameterValues;
+#endif // WITH_EDITORONLY_DATA
+
+	/** Returns true if this instance stores a static switch or static component mask entry with bOverride set. */
 	ENGINE_API bool HasStaticPermutationOverrides() const;
 
 #if WITH_EDITOR
@@ -98,20 +108,40 @@ class UMaterialFunctionInstance : public UMaterialFunctionInterface
 	/** Returns true if this instance or any function instance in its parent chain is final. */
 	ENGINE_API bool IsFinalOrHasFinalAncestor() const;
 
-	/** Returns the nearest final function instance strictly above this instance, else null. The outermost final ancestor supplies the static state. */
+	/** Returns the nearest final function instance strictly above this instance, else null. */
 	ENGINE_API UMaterialFunctionInstance const* FindFinalAncestor() const;
 
 	/** Returns false when a function instance in the parent chain is final, so this instance may not override static parameters. */
 	ENGINE_API bool IsStaticPermutationAllowed() const;
 
-	/** Returns true if a final ancestor is making this instance ignore static switch or component mask overrides it has authored. */
-	ENGINE_API bool HasIgnoredStaticPermutationOverrides() const;
+	/**
+	 * Keeps the rule that an instance below a final ancestor stores no static switch or component mask override, so every reader
+	 * of them sees what materials compile it with. Overrides that break the rule are moved to the FinalStash arrays, or dropped
+	 * if overrides are already set aside there. Without a final ancestor the overrides set aside are put back.
+	 *
+	 * Called on load, when the parent changes, when the function instance editor applies its values and for loaded descendants
+	 * when bFinal changes. Changes stored data only, the caller recompiles. Does not dirty the package, the result is the same
+	 * every time the instance loads. Returns true if anything changed.
+	 */
+	ENGINE_API bool EnforceFinal();
 
 	/**
-	 * Clears the static switch and component mask overrides a final ancestor makes this instance ignore. Returns false if there
-	 * was nothing to clear. Materials using it compile the same code, these overrides were already ignored.
+	 * Calls EnforceFinal on every loaded function instance below this one, after its bFinal or parent changed. Returns true
+	 * if any changed. The caller recompiles.
 	 */
-	ENGINE_API bool ClearIgnoredStaticPermutationOverrides();
+	ENGINE_API bool EnforceFinalOnDescendants();
+
+	/** Returns true if static overrides of this instance are set aside for a final ancestor, see EnforceFinal. */
+	ENGINE_API bool HasSetAsideStaticPermutationOverrides() const;
+
+	/** Returns true if a static switch or component mask override of the parameter InParameterName is set aside for a final ancestor. */
+	ENGINE_API bool IsStaticParameterSetAsideForFinal(FName InParameterName) const;
+
+	/**
+	 * Discards the static overrides set aside for a final ancestor, so they do not come back if the instance stops having one.
+	 * Returns false if there were none. Materials using it compile the same code.
+	 */
+	ENGINE_API bool ClearSetAsideStaticPermutationOverrides();
 #endif // WITH_EDITOR
 
 	//~ Begin UMaterialFunctionInterface interface

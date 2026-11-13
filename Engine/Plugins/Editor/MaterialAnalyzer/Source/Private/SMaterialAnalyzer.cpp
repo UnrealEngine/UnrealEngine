@@ -983,9 +983,6 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 	UMaterial* CurrentMaterial = Cast<UMaterial>(CurrentMaterialInterface);
 	UMaterialInstance* CurrentMaterialInstance = Cast<UMaterialInstance>(CurrentMaterialInterface);
 
-	// Below a final ancestor the instance's own static overrides are ignored, so it is a copy of its parent node
-	const bool bSuppressedByFinal = CurrentMaterialInstance && CurrentMaterialInstance->IsStaticPermutationSuppressedByFinal();
-
 	bool bCanBeOverriden = CurrentMaterial != nullptr;
 
 	if(CurrentMaterial != nullptr)
@@ -1111,9 +1108,6 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 			}
 		}
 
-		// Every base property listed here needs a permutation, the cached value above is already the parent's
-		bIsOverridden = bIsOverridden && !bSuppressedByFinal;
-
 		// Check the parent for this variable
 		FAnalyzedMaterialNodePtr Parent = CurrentMaterialNode->Parent;
 		if (!bIsOverridden && Parent.IsValid())
@@ -1136,15 +1130,15 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 	}
 
 	FMaterialLayersFunctions MaterialLayers;
-	UMaterialInterface const* MaterialLayersSource = bSuppressedByFinal ? CurrentMaterialInstance->GetStaticParameterSource() : CurrentMaterialInterface;
-	if (MaterialLayersSource->GetMaterialLayers(MaterialLayers))
+	if (CurrentMaterialInterface->GetMaterialLayers(MaterialLayers))
 	{
 		bool bIsOverridden = false;
-		if (CurrentMaterialInstance && !bSuppressedByFinal)
+		if (CurrentMaterialInstance)
 		{
 			FMaterialLayersFunctions ParentMaterialLayers;
 			const bool bParentHasLayers = CurrentMaterialInstance->Parent->GetMaterialLayers(ParentMaterialLayers);
-			bIsOverridden = !bParentHasLayers || MaterialLayers != ParentMaterialLayers;
+			// Only a stack the instance stores can be an override, an inherited one is relinked and compares different
+			bIsOverridden = CurrentMaterialInstance->GetStaticParameters().bHasMaterialLayers && (!bParentHasLayers || MaterialLayers != ParentMaterialLayers);
 		}
 
 		CurrentMaterialNode->MaterialLayerParameters.Add(FStaticMaterialLayerParameterNodeRef(
@@ -1162,7 +1156,7 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 		bool bIsOverridden = false;
 		if (CurrentMaterialInstance)
 		{
-			bIsOverridden = !bSuppressedByFinal && CurrentMaterialInstance->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, StaticSwitchParameterInfo[ParameterIndex], Meta);
+			bIsOverridden = CurrentMaterialInstance->GetParameterOverrideValue(EMaterialParameterType::StaticSwitch, StaticSwitchParameterInfo[ParameterIndex], Meta);
 		}
 		else if(CurrentMaterial)
 		{
@@ -1209,7 +1203,7 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 		bool bIsOverridden = false;
 		if (CurrentMaterialInstance)
 		{
-			bIsOverridden = !bSuppressedByFinal && CurrentMaterialInstance->GetParameterOverrideValue(EMaterialParameterType::StaticComponentMask, StaticMaskParameterInfo[ParameterIndex], Meta);
+			bIsOverridden = CurrentMaterialInstance->GetParameterOverrideValue(EMaterialParameterType::StaticComponentMask, StaticMaskParameterInfo[ParameterIndex], Meta);
 		}
 		else if (CurrentMaterial)
 		{

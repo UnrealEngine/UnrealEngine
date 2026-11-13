@@ -157,6 +157,9 @@ struct FMaterialInstanceBasePropertyOverrides
 	/** Clears the overrides that need a static permutation, including the usage flags. Overrides that only change uniform values are kept. */
 	ENGINE_API void ClearPermutingOverrides();
 
+	/** Takes the overrides that need a static permutation from InOther, flags and values. Overrides that only change uniform values are kept. */
+	ENGINE_API void CopyPermutingOverrides(FMaterialInstanceBasePropertyOverrides const& InOther);
+
 	/** Returns true if any override that needs a static permutation is set, whatever its value. */
 	ENGINE_API bool HasPermutingOverrides() const;
 

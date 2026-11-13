@@ -669,12 +669,12 @@ bool FMaterialStatsUtils::IsAuthoredUsedWithStaticMesh(const FMaterialResource* 
 	// The preview material reports static mesh usage as always on so the preview mesh renders.
 	// Stats report what the asset would cook to, so resolve the authored value instead.
 	// Instances are reparented onto the preview material, so their overrides still apply.
-	// The nearest override wins. Overrides below a final ancestor are ignored, so the walk starts at the outermost final.
+	// The nearest override wins.
 	const uint32 UsageBit = 1u << MATUSAGE_StaticMesh;
-	UMaterialInstance const* FirstInstance = Cast<UMaterialInstance>(MaterialInterface);
-	for (const UMaterialInstance* Instance = FirstInstance ? FirstInstance->GetStaticParameterSource() : nullptr; Instance; Instance = Cast<UMaterialInstance>(Instance->Parent))
+	for (const UMaterialInstance* Instance = Cast<UMaterialInstance>(MaterialInterface); Instance; Instance = Cast<UMaterialInstance>(Instance->Parent))
 	{
-		if ((Instance->BasePropertyOverrides.bOverride_UsageFlags & UsageBit) != 0)
+		// A static mesh usage preview forces the flag on itself, like the preview material
+		if (!Instance->bIsStaticMeshUsagePreview && (Instance->BasePropertyOverrides.bOverride_UsageFlags & UsageBit) != 0)
 		{
 			return (Instance->BasePropertyOverrides.UsageFlags & UsageBit) != 0;
 		}

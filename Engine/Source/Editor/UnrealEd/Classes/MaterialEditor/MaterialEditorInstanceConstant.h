@@ -451,6 +451,16 @@ private:
 
 	UNREALED_API void SetSourceFunction(UMaterialFunctionInstance* MaterialFunction);
 
+	/**
+	 * Returns true if the static parameters of the function preview instance differ from those it had when it was last in sync
+	 * with the source function. Only then are they the user's edits, otherwise they are a copy of the asset's that can be out of date.
+	 */
+	UNREALED_API bool HasEditedFunctionStaticParameters() const;
+
+	/** The static parameters of the function preview instance when it was last in sync with the source function. */
+	TArray<FStaticSwitchParameter> SyncedFunctionStaticSwitchParameters;
+	TArray<FStaticComponentMaskParameter> SyncedFunctionStaticComponentMaskParameters;
+
 	/** 
 	 * Update the source instance parent to match this
 	 */

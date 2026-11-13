@@ -156,8 +156,7 @@ public:
 	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) = 0;
 	virtual void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer, TArray<uint32>& OutNodeIdsContainer) {}
 	virtual void AddRootNodeLayer() {}
-	virtual bool HasIgnoredLayerStackOverride() const { return false; }
-	virtual FReply ResetLayerStackToFinalAncestor() { return FReply::Unhandled(); }
+	virtual bool HasSetAsideLayerStackOverride() const { return false; }
 };
 class SMaterialLayersFunctionsInstanceTree : public SMaterialLayersTree
 {
@@ -211,27 +210,11 @@ public:
 
 	bool IsEditable() const { return Wrapper ? Wrapper->IsEditable() : true; }
 
-	/** True below a final ancestor, which ignores this instance's layer stack, so the stack's structure may not change. */
+	/** True below a final ancestor, where this instance inherits its layer stack, so the stack's structure may not change. */
 	bool IsLayerStackLocked() const;
 
-	/**
-	 * True below a final ancestor while this instance's layer stack differs from the one the final ancestor applies. Cached by
-	 * CreateGroupsWidget, which every change to the stack or the final ancestor goes through, undo and redo included.
-	 */
-	virtual bool HasIgnoredLayerStackOverride() const override;
-
-	/** Sets the layer stack back to the final ancestor's, keeping the parameter values of the layers that remain. */
-	virtual FReply ResetLayerStackToFinalAncestor() override;
-
-	/** See UMaterialInstance::GetFinalAncestorLayers, for the edited layer stack. False when there is no final ancestor. */
-	bool GetFinalAncestorLayers(FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const;
-
-	/** Recomputes the value HasIgnoredLayerStackOverride returns, read every frame by the header widgets. */
-	void UpdateHasIgnoredLayerStackOverride();
-
-	bool bHasIgnoredLayerStackOverride = false;
-
-
+	/** True while a layer stack of the edited instance is set aside for a final ancestor, the tree then shows the stack it inherits. */
+	virtual bool HasSetAsideLayerStackOverride() const override;
 
 	TSharedRef<SWidget> CreateThumbnailWidget(EMaterialParameterAssociation InAssociation, int32 InIndex, float InThumbnailSize);
 	virtual void UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex = false) override;

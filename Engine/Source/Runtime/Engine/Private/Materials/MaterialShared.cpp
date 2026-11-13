@@ -6271,6 +6271,35 @@ void FMaterialInstanceBasePropertyOverrides::ClearPermutingOverrides()
 	bOverride_UsageFlags = 0;
 }
 
+void FMaterialInstanceBasePropertyOverrides::CopyPermutingOverrides(FMaterialInstanceBasePropertyOverrides const& InOther)
+{
+	// The overrides ClearPermutingOverrides clears, with their values
+	bOverride_OpacityMaskClipValue = InOther.bOverride_OpacityMaskClipValue;
+	OpacityMaskClipValue = InOther.OpacityMaskClipValue;
+	bOverride_BlendMode = InOther.bOverride_BlendMode;
+	BlendMode = InOther.BlendMode;
+	bOverride_ShadingModel = InOther.bOverride_ShadingModel;
+	ShadingModel = InOther.ShadingModel;
+	bOverride_TranslucencyLightingMode = InOther.bOverride_TranslucencyLightingMode;
+	TranslucencyLightingMode = InOther.TranslucencyLightingMode;
+	bOverride_DitheredLODTransition = InOther.bOverride_DitheredLODTransition;
+	DitheredLODTransition = InOther.DitheredLODTransition;
+	bOverride_CastDynamicShadowAsMasked = InOther.bOverride_CastDynamicShadowAsMasked;
+	bCastDynamicShadowAsMasked = InOther.bCastDynamicShadowAsMasked;
+	bOverride_TwoSided = InOther.bOverride_TwoSided;
+	TwoSided = InOther.TwoSided;
+	bOverride_bIsThinSurface = InOther.bOverride_bIsThinSurface;
+	bIsThinSurface = InOther.bIsThinSurface;
+	bOverride_OutputTranslucentVelocity = InOther.bOverride_OutputTranslucentVelocity;
+	bOutputTranslucentVelocity = InOther.bOutputTranslucentVelocity;
+	bOverride_bHasPixelAnimation = InOther.bOverride_bHasPixelAnimation;
+	bHasPixelAnimation = InOther.bHasPixelAnimation;
+	bOverride_bEnableTessellation = InOther.bOverride_bEnableTessellation;
+	bEnableTessellation = InOther.bEnableTessellation;
+	bOverride_UsageFlags = InOther.bOverride_UsageFlags;
+	UsageFlags = InOther.UsageFlags;
+}
+
 bool FMaterialInstanceBasePropertyOverrides::HasPermutingOverrides() const
 {
 	FMaterialInstanceBasePropertyOverrides Cleared = *this;

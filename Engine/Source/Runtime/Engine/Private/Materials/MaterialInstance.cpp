@@ -14,6 +14,7 @@
 #include "UObject/Package.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/UObjectThreadContext.h"
 #include "MeshUVChannelInfo.h"
 #include "UObject/LinkerLoad.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -2074,12 +2075,7 @@ void GameThread_InitMIParameters(const UMaterialInstance& Instance)
 		ParamRef.Value = FMaterialCacheFieldParameterValue::GetValue(Parameter);
 	}
 
-	// Below a final ancestor we take switches from the final ancestor. Do this even if they are dynamic on some platforms, so that platforms are consistent.
 	FStaticParameterSet StaticParamSet = Instance.GetStaticParameters();
-	if (Instance.IsStaticPermutationSuppressedByFinal())
-	{
-		StaticParamSet.StaticSwitchParameters.Reset();
-	}
 	ParameterSet.StaticSwitchParameters.Reserve(StaticParamSet.StaticSwitchParameters.Num());
 	for(const FStaticSwitchParameter& Param : StaticParamSet.StaticSwitchParameters)
 	{
@@ -2856,7 +2852,7 @@ bool UMaterialInstance::SetMaterialUsage(EMaterialUsage Usage)
 			bIsGame = bIsGame || (EditorEngine && EditorEngine->IsPlayingSessionInEditor());
 		}
 #endif
-		// Usage flag overrides below a final ancestor are ignored, so the flag goes on the outermost final ancestor and
+		// Usage flag overrides are not allowed below a final ancestor, so the flag goes on the outermost final ancestor and
 		// this instance inherits it. A final instance with no final above it sets its own. A cooked final ancestor, in a
 		// cooked editor, can't be saved with the flag, so the instance takes the missing flag path as it would in game.
 		UMaterialInstance* UsageTarget = const_cast<UMaterialInstance*>(GetStaticParameterSource());
@@ -3416,6 +3412,12 @@ void UMaterialInstance::SetStaticSwitchParameterValueEditorOnly(const FMaterialP
 {
 	check(GIsEditor || IsRunningCommandlet());
 
+	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
+	if (!bIsStaticMeshUsagePreview && FindFinalAncestor())
+	{
+		return;
+	}
+
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
 
@@ -3435,6 +3437,12 @@ void UMaterialInstance::SetStaticSwitchParameterValueEditorOnly(const FMaterialP
 void UMaterialInstance::SetStaticComponentMaskParameterValueEditorOnly(const FMaterialParameterInfo& ParameterInfo, FStaticComponentMaskValue Value)
 {
 	check(GIsEditor || IsRunningCommandlet());
+
+	// A final ancestor does not allow this override. Refused here, like the editor's rows, so no reader sees it before the next permutation update drops it.
+	if (!bIsStaticMeshUsagePreview && FindFinalAncestor())
+	{
+		return;
+	}
 
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
@@ -3464,16 +3472,6 @@ void UMaterialInterface::GetStaticParameterValues(FStaticParameterSet& OutStatic
 		OutStaticParameters = CachedStaticParameterValues.GetValue();
 		return;
 	}
-
-#if WITH_EDITOR
-	// A static mesh usage preview below a final ancestor compiles with the final ancestor's static state, the one its parent renders with
-	UMaterialInstance const* UsagePreviewInstance = Cast<UMaterialInstance>(this);
-	if (UsagePreviewInstance && UsagePreviewInstance->bIsStaticMeshUsagePreview && UsagePreviewInstance->IsStaticPermutationSuppressedByFinal())
-	{
-		const_cast<UMaterialInstance*>(UsagePreviewInstance->GetStaticParameterSource())->GetStaticParameterValues(OutStaticParameters);
-		return;
-	}
-#endif
 
 	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> ParameterValues;
 	for (int32 ParameterTypeIndex = 0; ParameterTypeIndex < NumMaterialParameterTypes; ++ParameterTypeIndex)
@@ -3626,12 +3624,17 @@ void UMaterialInstance::ForceRecompileForRendering(EMaterialShaderPrecompileMode
 
 void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode PrecompileMode)
 {
+#if WITH_EDITOR
+	// The permutation state below is derived from the stored overrides, so the final rule must hold on them whatever path wrote them
+	EnforceFinal();
+#endif
+
 	UpdateOverridableBaseProperties();
 
 #if WITH_EDITORONLY_DATA
 	if (!GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly))
 	{
-		bHasStaticPermutationResource = Parent && (HasStaticParameters() || HasOverridenBaseProperties()) && (!IsStaticPermutationSuppressedByFinal() || IsStaticMeshUsagePreview());
+		bHasStaticPermutationResource = Parent && (HasStaticParameters() || HasOverridenBaseProperties());
 		ValidateStaticPermutationAllowed();
 	}
 #else
@@ -3646,13 +3649,6 @@ void UMaterialInstance::InitStaticPermutation(EMaterialShaderPrecompileMode Prec
 		bHasStaticPermutationResource = false;
 	}
 #endif // WITH_EDITORONLY_DATA
-
-	// Catch unlikely case where cooked content can carry a permutation compiled before an ancestor became final.
-	// Its base properties already fall back to the parent's, so its shader map must come from the parent too.
-	if (bHasStaticPermutationResource && IsStaticPermutationSuppressedByFinal() && !IsStaticMeshUsagePreview())
-	{
-		bHasStaticPermutationResource = false;
-	}
 
 	FMaterialResourceDeferredDeletionArray ResourcesToFree;
 
@@ -3676,26 +3672,6 @@ static void SanitizeBlendMode(TEnumAsByte<EBlendMode>& InBlendMode)
 }
 
 void UMaterialInstance::UpdateOverridableBaseProperties()
-{
-	if (!IsStaticPermutationSuppressedByFinal())
-	{
-		CacheOverridableBaseProperties();
-		return;
-	}
-
-	// Under a final ancestor the overrides that would need a permutation take the parent's values, so the cached properties
-	// match the parent's shader map. The authored overrides are put back so clearing final restores them.
-	const FMaterialInstanceBasePropertyOverrides AuthoredOverrides = BasePropertyOverrides;
-	BasePropertyOverrides.ClearPermutingOverrides();
-	if (IsStaticMeshUsagePreview())
-	{
-		BasePropertyOverrides.bOverride_UsageFlags = AuthoredOverrides.bOverride_UsageFlags & (1u << MATUSAGE_StaticMesh);
-	}
-	CacheOverridableBaseProperties();
-	BasePropertyOverrides = AuthoredOverrides;
-}
-
-void UMaterialInstance::CacheOverridableBaseProperties()
 {
 	//Parents base property overrides have to be cached by now.
 	//This should be done on PostLoad()
@@ -4452,6 +4428,12 @@ bool UMaterialInstance::SetMaterialLayers(const FMaterialLayersFunctions& Layers
 	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 	check(EditorOnly);
 
+	// A final ancestor does not allow the instance its own stack. Refused here, like the editor's layer tree.
+	if (!bIsStaticMeshUsagePreview && FindFinalAncestor())
+	{
+		return false;
+	}
+
 	bool bUpdatedLayers = false;
 	if (!StaticParametersRuntime.bHasMaterialLayers ||
 		StaticParametersRuntime.MaterialLayers != LayersValue.GetRuntime() ||
@@ -5006,6 +4988,8 @@ void UMaterialInstance::PostLoad()
 	}
 
 #if WITH_EDITOR
+	// Before anything below reads the static parameters or layer stack. The parent has enforced its own, so its stack is the one this instance renders with.
+	EnforceFinal();
 	ValidateStaticPermutationAllowed();
 #endif
 
@@ -5258,20 +5242,6 @@ UMaterialInstance const* UMaterialInstance::FindFinalAncestor() const
 	return ParentInstance ? ParentInstance->FindFinalInstance() : nullptr;
 }
 
-bool UMaterialInstance::IsStaticMeshUsagePreview() const
-{
-#if WITH_EDITOR
-	return bIsStaticMeshUsagePreview;
-#else
-	return false;
-#endif
-}
-
-bool UMaterialInstance::IsStaticPermutationSuppressedByFinal() const
-{
-	return FindFinalAncestor() != nullptr;
-}
-
 UMaterialInstance const* UMaterialInstance::GetStaticParameterSource() const
 {
 	// A final instance below another final is suppressed too, so the outermost final applies. Bounded, a corrupt parent chain can loop.
@@ -5297,87 +5267,321 @@ bool UMaterialInstance::HasStaticPermutationOverrides() const
 	return HasStaticParameters() || BasePropertyOverrides.HasPermutingOverrides();
 }
 
-bool UMaterialInstance::HasIgnoredStaticPermutationOverrides() const
+bool UMaterialInstance::HasSetAsideStaticPermutationOverrides() const
 {
-	return IsStaticPermutationSuppressedByFinal() && HasStaticPermutationOverrides();
+	return FinalStash.bValid;
 }
 
-bool UMaterialInstance::ClearIgnoredStaticPermutationOverrides()
+bool UMaterialInstance::ClearSetAsideStaticPermutationOverrides()
 {
-	if (!HasIgnoredStaticPermutationOverrides())
+	if (!HasSetAsideStaticPermutationOverrides())
 	{
 		return false;
 	}
 
 	Modify();
-
-	// Switches and masks are not carried over. Layer and blend parameter values are keyed by layer index, so they follow their layer.
-	FStaticParameterSet NewParameters;
-	FMaterialLayersFunctions Layers;
-	FMaterialLayersFunctions FinalLayers;
-	TArray<int32> RemapLayerIndices;
-	if (StaticParametersRuntime.bHasMaterialLayers && GetMaterialLayers(Layers) && GetFinalAncestorLayers(Layers, FinalLayers, RemapLayerIndices))
-	{
-		RemapLayerParameterIndices(RemapLayerIndices);
-		NewParameters.bHasMaterialLayers = true;
-		NewParameters.MaterialLayers = FinalLayers.GetRuntime();
-		NewParameters.EditorOnly.MaterialLayers = FinalLayers.EditorOnly;
-	}
-
-	FMaterialInstanceBasePropertyOverrides NewBasePropertyOverrides = BasePropertyOverrides;
-	NewBasePropertyOverrides.ClearPermutingOverrides();
-
-	FMaterialUpdateContext UpdateContext;
-	UpdateStaticPermutation(NewParameters, NewBasePropertyOverrides, false, &UpdateContext);
+	FinalStash = FMaterialInstanceFinalStash();
 	return true;
 }
 
-bool UMaterialInstance::GetFinalAncestorLayers(FMaterialLayersFunctions const& InLayers, FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const
+namespace MaterialInstance_Private
 {
-	// The outermost final ancestor supplies the static parameters, an intermediate parent can hold its own ignored stack
-	UMaterialInstance const* StaticParameterSource = GetStaticParameterSource();
-	if (StaticParameterSource == this || !StaticParameterSource->GetMaterialLayers(OutLayers))
+	/** The index of the layer a layer or blend parameter value belongs to, INDEX_NONE for other parameters. A blend belongs to the layer above it. */
+	static int32 GetLayerIndexOfParameter(FMaterialParameterInfo const& InParameterInfo)
+	{
+		if (InParameterInfo.Association == LayerParameter)
+		{
+			return InParameterInfo.Index;
+		}
+		if (InParameterInfo.Association == BlendParameter)
+		{
+			return InParameterInfo.Index + 1;
+		}
+		return INDEX_NONE;
+	}
+
+	/** Points a layer or blend parameter value at the layer InLayerIndex. False if it can't be, the base layer has no blend. */
+	static bool SetLayerIndexOfParameter(FMaterialParameterInfo& InOutParameterInfo, int32 InLayerIndex)
+	{
+		if (InLayerIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		if (InOutParameterInfo.Association == LayerParameter)
+		{
+			InOutParameterInfo.Index = InLayerIndex;
+			return true;
+		}
+		if (InOutParameterInfo.Association == BlendParameter && InLayerIndex > 0)
+		{
+			InOutParameterInfo.Index = InLayerIndex - 1;
+			return true;
+		}
+		return false;
+	}
+
+	static int32 FindLayerByGuid(TArray<FGuid> const& InLayerGuids, FGuid const& InLayerGuid)
+	{
+		return InLayerGuid.IsValid() ? InLayerGuids.Find(InLayerGuid) : INDEX_NONE;
+	}
+
+	/**
+	 * Moves the layer and blend parameter values of InOutParameters from the layers of InFromLayerGuids to the same layers of
+	 * InToLayerGuids. Values of a layer InToLayerGuids lacks become dormant: they move to InOutDormantParameters, keyed by
+	 * InOutDormantLayerGuids, and dormant values of a layer InToLayerGuids has come back unless a value took their place.
+	 */
+	template <typename ParameterType>
+	static void RekeyLayerParameters(
+		TArray<ParameterType>& InOutParameters,
+		TArray<ParameterType>& InOutDormantParameters,
+		TArray<FGuid> const& InFromLayerGuids,
+		TArray<FGuid> const& InToLayerGuids,
+		TArray<FGuid>& InOutDormantLayerGuids)
+	{
+		for (int32 ParameterIndex = InOutParameters.Num() - 1; ParameterIndex >= 0; --ParameterIndex)
+		{
+			ParameterType& Parameter = InOutParameters[ParameterIndex];
+			const int32 LayerIndex = GetLayerIndexOfParameter(Parameter.ParameterInfo);
+			if (LayerIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FGuid LayerGuid = InFromLayerGuids.IsValidIndex(LayerIndex) ? InFromLayerGuids[LayerIndex] : FGuid();
+			if (SetLayerIndexOfParameter(Parameter.ParameterInfo, FindLayerByGuid(InToLayerGuids, LayerGuid)))
+			{
+				continue;
+			}
+
+			if (LayerGuid.IsValid())
+			{
+				// The first entry is never a layer, so a dormant blend value has an index to be keyed by
+				if (InOutDormantLayerGuids.IsEmpty())
+				{
+					InOutDormantLayerGuids.Add(FGuid());
+				}
+				ParameterType DormantParameter = Parameter;
+				if (SetLayerIndexOfParameter(DormantParameter.ParameterInfo, InOutDormantLayerGuids.AddUnique(LayerGuid)))
+				{
+					InOutDormantParameters.RemoveAll([&DormantParameter](ParameterType const& InParameter) { return InParameter.ParameterInfo == DormantParameter.ParameterInfo; });
+					InOutDormantParameters.Add(MoveTemp(DormantParameter));
+				}
+			}
+			InOutParameters.RemoveAt(ParameterIndex);
+		}
+
+		for (int32 ParameterIndex = InOutDormantParameters.Num() - 1; ParameterIndex >= 0; --ParameterIndex)
+		{
+			ParameterType Parameter = InOutDormantParameters[ParameterIndex];
+			const int32 DormantLayerIndex = GetLayerIndexOfParameter(Parameter.ParameterInfo);
+			const FGuid LayerGuid = InOutDormantLayerGuids.IsValidIndex(DormantLayerIndex) ? InOutDormantLayerGuids[DormantLayerIndex] : FGuid();
+			if (!SetLayerIndexOfParameter(Parameter.ParameterInfo, FindLayerByGuid(InToLayerGuids, LayerGuid)))
+			{
+				continue;
+			}
+
+			const bool bHasNewerValue = InOutParameters.ContainsByPredicate([&Parameter](ParameterType const& InParameter) { return InParameter.ParameterInfo == Parameter.ParameterInfo; });
+			if (!bHasNewerValue)
+			{
+				InOutParameters.Add(MoveTemp(Parameter));
+			}
+			InOutDormantParameters.RemoveAt(ParameterIndex);
+		}
+	}
+
+	/**
+	 * Rekeys every layer and blend parameter value of InOutInstance from the stack its values are keyed by to the stack
+	 * InToLayerGuids, which becomes the stack they are keyed by. See FMaterialInstanceLayerValueKeys.
+	 */
+	static void RekeyLayerParameterValues(UMaterialInstance& InOutInstance, TArray<FGuid> const& InFromLayerGuids, TArray<FGuid> const& InToLayerGuids)
+	{
+		FMaterialInstanceLayerValueKeys& Keys = InOutInstance.LayerValueKeys;
+		RekeyLayerParameters(InOutInstance.ScalarParameterValues, Keys.ScalarParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.VectorParameterValues, Keys.VectorParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.DoubleVectorParameterValues, Keys.DoubleVectorParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.TextureParameterValues, Keys.TextureParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.TextureCollectionParameterValues, Keys.TextureCollectionParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.ParameterCollectionParameterValues, Keys.ParameterCollectionParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.RuntimeVirtualTextureParameterValues, Keys.RuntimeVirtualTextureParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.SparseVolumeTextureParameterValues, Keys.SparseVolumeTextureParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.FontParameterValues, Keys.FontParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.ToonProfileParameterValues, Keys.ToonProfileParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		RekeyLayerParameters(InOutInstance.MaterialCacheFieldParameterValues, Keys.MaterialCacheFieldParameterValues, InFromLayerGuids, InToLayerGuids, Keys.DormantLayerGuids);
+		Keys.LayerValueGuids = InToLayerGuids;
+	}
+}
+
+namespace MaterialInstance_Private
+{
+	/**
+	 * The layer guids of the stack InMaterial would have if no instance were final: the nearest stack stored or set aside up the
+	 * parent chain. It is the stack the layer values of an instance that inherits its stack from InMaterial were authored against.
+	 */
+	static TArray<FGuid> GetAuthoredLayerGuids(UMaterialInterface const* InMaterial)
+	{
+		// Bounded walk, a corrupt parent chain can loop
+		TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
+		while (UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial))
+		{
+			if (Visited.Contains(Instance))
+			{
+				return TArray<FGuid>();
+			}
+			Visited.Add(Instance);
+
+			if (Instance->FinalStash.bValid && Instance->FinalStash.StaticParametersRuntime.bHasMaterialLayers)
+			{
+				return Instance->FinalStash.StaticParameters.MaterialLayers.LayerGuids;
+			}
+			if (Instance->GetStaticParameters().bHasMaterialLayers)
+			{
+				break;
+			}
+			InMaterial = Instance->Parent;
+		}
+
+		FMaterialLayersFunctions Layers;
+		if (InMaterial && InMaterial->GetMaterialLayers(Layers))
+		{
+			return Layers.EditorOnly.LayerGuids;
+		}
+		return TArray<FGuid>();
+	}
+}
+
+bool UMaterialInstance::IsStaticParameterSetAsideForFinal(FMaterialParameterInfo const& InParameterInfo) const
+{
+	if (!FinalStash.bValid)
 	{
 		return false;
 	}
 
-	// Link states are relative to the direct parent, which can hold its own ignored stack, so the layers are linked, unlinked or
-	// added against it, and its layers that the final ancestor does not have are marked deleted. Otherwise resolving against the
-	// direct parent would bring its stack back.
-	FMaterialLayersFunctions DirectParentLayers;
-	const bool bDirectParentHasLayers = Parent && Parent->GetMaterialLayers(DirectParentLayers);
-	OutLayers.EditorOnly.DeletedParentLayerGuids.Reset();
-	for (int32 LayerIndex = 0; LayerIndex < OutLayers.EditorOnly.LayerLinkStates.Num(); ++LayerIndex)
+	// The static parameters set aside are keyed by the layer stack set aside with them
+	FMaterialParameterInfo StashedParameterInfo = InParameterInfo;
+	const int32 LayerIndex = MaterialInstance_Private::GetLayerIndexOfParameter(InParameterInfo);
+	if (LayerIndex != INDEX_NONE && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
 	{
-		const int32 ParentLayerIndex = bDirectParentHasLayers ? DirectParentLayers.EditorOnly.LayerGuids.Find(OutLayers.EditorOnly.LayerGuids[LayerIndex]) : INDEX_NONE;
-		if (ParentLayerIndex == INDEX_NONE)
+		const FGuid LayerGuid = LayerValueKeys.LayerValueGuids.IsValidIndex(LayerIndex) ? LayerValueKeys.LayerValueGuids[LayerIndex] : FGuid();
+		if (!MaterialInstance_Private::SetLayerIndexOfParameter(StashedParameterInfo, MaterialInstance_Private::FindLayerByGuid(FinalStash.StaticParameters.MaterialLayers.LayerGuids, LayerGuid)))
 		{
-			OutLayers.EditorOnly.LayerLinkStates[LayerIndex] = EMaterialLayerLinkState::NotFromParent;
-			continue;
+			return false;
+		}
+	}
+
+	return FinalStash.StaticParametersRuntime.StaticSwitchParameters.ContainsByPredicate([&StashedParameterInfo](FStaticSwitchParameter const& InParameter)
+			{
+				return InParameter.bOverride && InParameter.ParameterInfo == StashedParameterInfo;
+			})
+		|| FinalStash.StaticParameters.StaticComponentMaskParameters.ContainsByPredicate([&StashedParameterInfo](FStaticComponentMaskParameter const& InParameter)
+			{
+				return InParameter.bOverride && InParameter.ParameterInfo == StashedParameterInfo;
+			});
+}
+
+bool UMaterialInstance::EnforceFinal()
+{
+	UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
+	if (!EditorOnly || bIsStaticMeshUsagePreview || IsA<UMaterialInstanceDynamic>() || GetPackage()->HasAnyPackageFlags(PKG_FilterEditorOnly))
+	{
+		return false;
+	}
+
+	FMaterialInstanceFinalStash& Stash = FinalStash;
+	const bool bBelowFinal = FindFinalAncestor() != nullptr;
+
+	// The stack this instance inherits once it has none of its own. Its parent has enforced the rule on itself, so below a final
+	// ancestor this is the outermost final ancestor's stack, the one the shader is compiled with. A cooked stack has no guids.
+	FMaterialLayersFunctions ParentLayers;
+	if (Parent)
+	{
+		Parent->GetMaterialLayers(ParentLayers);
+	}
+	const bool bParentHasLayerGuids = ParentLayers.EditorOnly.LayerGuids.Num() == ParentLayers.Layers.Num() && !ParentLayers.Layers.IsEmpty();
+
+	bool bChanged = false;
+
+	if (Stash.bValid && !bBelowFinal)
+	{
+		// Put back what was set aside. The values go back to the layers of the instance's own stack, with the dormant ones.
+		// They are then keyed by the stack they were authored against again.
+		if (Stash.StaticParametersRuntime.bHasMaterialLayers)
+		{
+			MaterialInstance_Private::RekeyLayerParameterValues(*this, LayerValueKeys.LayerValueGuids, Stash.StaticParameters.MaterialLayers.LayerGuids);
+			LayerValueKeys = FMaterialInstanceLayerValueKeys();
 		}
 
-		const bool bSameLayer = DirectParentLayers.Layers[ParentLayerIndex] == OutLayers.Layers[LayerIndex];
-		const bool bSameBlend = LayerIndex == 0 || ParentLayerIndex == 0 || DirectParentLayers.Blends[ParentLayerIndex - 1] == OutLayers.Blends[LayerIndex - 1];
-		OutLayers.EditorOnly.LayerLinkStates[LayerIndex] = (bSameLayer && bSameBlend) ? EMaterialLayerLinkState::LinkedToParent : EMaterialLayerLinkState::UnlinkedFromParent;
-	}
-	if (bDirectParentHasLayers)
-	{
-		for (FGuid const& ParentLayerGuid : DirectParentLayers.EditorOnly.LayerGuids)
+		StaticParametersRuntime = MoveTemp(Stash.StaticParametersRuntime);
+		EditorOnly->StaticParameters = MoveTemp(Stash.StaticParameters);
+		BasePropertyOverrides.CopyPermutingOverrides(Stash.BasePropertyOverrides);
+		Stash = FMaterialInstanceFinalStash();
+		bChanged = true;
+
+		// The overrides put back missed the parameter renames and parent layer changes made while they were set aside. PostLoad does this itself.
+		if (GIsEditor && Parent && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 		{
-			if (!OutLayers.EditorOnly.LayerGuids.Contains(ParentLayerGuid))
+			UpdateParameters();
+		}
+	}
+
+	if (bBelowFinal && HasStaticPermutationOverrides())
+	{
+		// With overrides already set aside these are new ones written past the editor's locks, they are dropped
+		if (!Stash.bValid)
+		{
+			Stash.bValid = true;
+			Stash.StaticParametersRuntime = StaticParametersRuntime;
+			Stash.StaticParameters = EditorOnly->StaticParameters;
+			Stash.BasePropertyOverrides = BasePropertyOverrides;
+
+			if (StaticParametersRuntime.bHasMaterialLayers)
 			{
-				OutLayers.EditorOnly.DeletedParentLayerGuids.Add(ParentLayerGuid);
+				// The values follow their layers to the inherited stack. Against a cooked stack only an identical one can be matched,
+				// its layers are then the instance's own.
+				TArray<FGuid> const& OwnLayerGuids = EditorOnly->StaticParameters.MaterialLayers.LayerGuids;
+				TArray<FGuid> InheritedLayerGuids;
+				if (bParentHasLayerGuids)
+				{
+					InheritedLayerGuids = ParentLayers.EditorOnly.LayerGuids;
+				}
+				else if (StaticParametersRuntime.MaterialLayers == ParentLayers.GetRuntime())
+				{
+					InheritedLayerGuids = OwnLayerGuids;
+				}
+				MaterialInstance_Private::RekeyLayerParameterValues(*this, OwnLayerGuids, InheritedLayerGuids);
 			}
 		}
+
+		StaticParametersRuntime.Empty();
+		EditorOnly->StaticParameters.Empty();
+		BasePropertyOverrides.ClearPermutingOverrides();
+		bChanged = true;
 	}
 
-	TArray<FGuid> const& LayerGuids = InLayers.EditorOnly.LayerGuids;
-	OutRemapLayerIndices.Init(INDEX_NONE, LayerGuids.Num());
-	for (int32 LayerIndex = 0; LayerIndex < LayerGuids.Num(); ++LayerIndex)
+	// An instance that stores no stack keys its layer values by the stack it inherits. Below a final ancestor that stack can change
+	// under it: its own stack was set aside above or earlier, a parent's was set aside or put back, or the final ancestor's changed.
+	// Its values then follow their layers. Until they are first rekeyed they are keyed by the stack its parents authored.
+	if (!StaticParametersRuntime.bHasMaterialLayers && bParentHasLayerGuids && (bBelowFinal || !LayerValueKeys.LayerValueGuids.IsEmpty()))
 	{
-		OutRemapLayerIndices[LayerIndex] = OutLayers.EditorOnly.LayerGuids.Find(LayerGuids[LayerIndex]);
+		const TArray<FGuid> KeyedByLayerGuids = LayerValueKeys.LayerValueGuids.IsEmpty() ? MaterialInstance_Private::GetAuthoredLayerGuids(Parent) : LayerValueKeys.LayerValueGuids;
+		if (!KeyedByLayerGuids.IsEmpty() && KeyedByLayerGuids != ParentLayers.EditorOnly.LayerGuids)
+		{
+			MaterialInstance_Private::RekeyLayerParameterValues(*this, KeyedByLayerGuids, ParentLayers.EditorOnly.LayerGuids);
+			bChanged = true;
+		}
+
+		if (bBelowFinal)
+		{
+			// Recorded even when nothing moved, so a later change of the inherited stack is seen as one
+			LayerValueKeys.LayerValueGuids = ParentLayers.EditorOnly.LayerGuids;
+		}
+		else
+		{
+			// The inherited stack is the authored one again, nothing more to keep track of
+			LayerValueKeys = FMaterialInstanceLayerValueKeys();
+		}
 	}
-	return true;
+
+	return bChanged;
 }
 
 bool UMaterialInstance::CanBeFinal() const
@@ -5411,9 +5615,10 @@ void UMaterialInstance::GetAssetRegistryTags(FAssetRegistryTagsContext Context) 
 		Context.AddTag(FAssetRegistryTag(GET_MEMBER_NAME_CHECKED(UMaterialInstance, bFinal), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
 	}
 
-	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, whether a
-	// final ancestor ignores the overrides depends on other assets and is resolved when queried.
-	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", HasStaticPermutationOverrides() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, overrides
+	// set aside for a final ancestor count, they are still authored on it.
+	const bool bHasOverrides = HasStaticPermutationOverrides() || HasSetAsideStaticPermutationOverrides();
+	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", bHasOverrides ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
 EDataValidationResult UMaterialInstance::IsDataValid(FDataValidationContext& Context) const
@@ -5421,9 +5626,9 @@ EDataValidationResult UMaterialInstance::IsDataValid(FDataValidationContext& Con
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
 	// Only the final rule is reported here. Restrictive mode keeps its load warning, so its content is not newly flagged.
-	if (HasIgnoredStaticPermutationOverrides())
+	if (HasSetAsideStaticPermutationOverrides())
 	{
-		Context.AddError(FText::Format(NSLOCTEXT("MaterialInstance", "StaticPermutationUnderFinal", "{0} derives from final {1}, so its overrides that generate shader permutations are ignored. Remove its static parameter, base property and usage flag overrides."),
+		Context.AddError(FText::Format(NSLOCTEXT("MaterialInstance", "StaticPermutationUnderFinal", "{0} derives from final {1}, so its overrides that generate shader permutations are set aside. Clear them with Clear Set Aside Overrides in the material instance editor."),
 			FText::FromString(GetPathName()), FText::FromString(GetPathNameSafe(FindFinalAncestor()))));
 		Result = EDataValidationResult::Invalid;
 	}
@@ -5517,10 +5722,10 @@ void UMaterialInstance::ValidateStaticPermutationAllowed()
 	// Transient instances (editor previews) can carry overrides under a final parent, they are not authored content
 	if (!bOldDisallowStaticParameterPermutations && bDisallowStaticParameterPermutations && GetPackage() != GetTransientPackage())
 	{
-		if (HasIgnoredStaticPermutationOverrides())
+		if (HasSetAsideStaticPermutationOverrides())
 		{
 			UE_LOGF(LogMaterial, Warning,
-				"Material instance '%ls' derives from final '%ls', so its overrides that generate shader permutations are ignored.",
+				"Material instance '%ls' derives from final '%ls', so its overrides that generate shader permutations are set aside.",
 				*GetPathName(), *GetPathNameSafe(FindFinalAncestor()));
 		}
 		else if (bHasStaticPermutationResource)
@@ -5715,6 +5920,7 @@ namespace MaterialInstance_Private
 bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool RecacheShaders)
 {
 	bool bSetParent = false;
+	bool bEnforcedFinal = false;
 #if WITH_EDITOR
 	// Loaded descendants are refreshed when the final ancestors above them change
 	UMaterialInstance const* const FinalAncestorBefore = FindFinalAncestor();
@@ -5757,6 +5963,14 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 				// post-loaded, so call ConditionalPostLoad() just in case.
 				Parent->ConditionalPostLoad();
 			}
+
+#if WITH_EDITOR
+			// The new chain can add or remove a final ancestor
+			if (IsInGameThread())
+			{
+				bEnforcedFinal = EnforceFinal();
+			}
+#endif
 		}
 
 		// A parent change invalidates the redundancy the elision was decided on: materialize before the wiring below so InitResources runs once with the proxy in place.
@@ -5777,7 +5991,8 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 			bPendingFullRedundancyCheck = true;
 		}
 
-		if (bSetParent && RecacheShaders)
+		// Overrides set aside or put back change whether the instance has a permutation, whatever the caller asked for
+		if (bSetParent && (RecacheShaders || bEnforcedFinal))
 		{
 			// delete all the existing resources that may have previous parent as the owner
 			if (StaticPermutationMaterialResources.Num() > 0)
@@ -5836,7 +6051,7 @@ bool UMaterialInstance::SetParentInternal(UMaterialInterface* NewParent, bool Re
 	// Undo restores Parent without coming through here, PostTransacted covers it. Dynamic and transient instances are skipped, every
 	// new one changes its final ancestor from null here, and none of them has descendants with static permutations to refresh.
 	if (bSetParent && GIsEditor && IsInGameThread() && !IsA<UMaterialInstanceDynamic>() && GetPackage() != GetTransientPackage()
-		&& (FindFinalAncestor() != FinalAncestorBefore || GetStaticParameterSource() != StaticParameterSourceBefore))
+		&& (FindFinalAncestor() != FinalAncestorBefore || GetStaticParameterSource() != StaticParameterSourceBefore || FindFinalInstance() != nullptr))
 	{
 		MaterialInstance_Private::RefreshDescendantStaticPermutationRules(*this);
 	}
@@ -6486,6 +6701,8 @@ void UMaterialInstance::ClearParameterValuesInternal(EMaterialInstanceClearParam
 	{
 		StaticParametersRuntime.Empty();
 #if WITH_EDITORONLY_DATA
+		// Or they come back when the instance stops having a final ancestor
+		FinalStash = FMaterialInstanceFinalStash();
 		UMaterialInstanceEditorOnlyData* EditorOnly = GetEditorOnlyData();
 		if (EditorOnly)
 		{
@@ -6540,28 +6757,51 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	}
 
 	const FStaticParameterSet CurrentParameters = GetStaticParameters();
-	const bool bParamsHaveChanged = CurrentParameters != CompareParameters;
-	const bool bBasePropertyOverridesHaveChanged = BasePropertyOverrides != NewBasePropertyOverrides;
+	const FMaterialInstanceBasePropertyOverrides CurrentBasePropertyOverrides = BasePropertyOverrides;
 
-	BasePropertyOverrides = NewBasePropertyOverrides;
+	// Below a final ancestor, or with overrides set aside for one, the new overrides are stored and go through EnforceFinal like
+	// those found at load. What it leaves is what the instance renders with and is compared from here on.
+	bool bEnforcedFinal = false;
+	if (EditorOnly && !bIsStaticMeshUsagePreview && (FindFinalAncestor() || FinalStash.bValid))
+	{
+		StaticParametersRuntime = CompareParameters.GetRuntime();
+		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
+		BasePropertyOverrides = NewBasePropertyOverrides;
+		bEnforcedFinal = EnforceFinal();
+		CompareParameters = GetStaticParameters();
+	}
+	else
+	{
+		BasePropertyOverrides = NewBasePropertyOverrides;
+	}
+
+	const bool bParamsHaveChanged = CurrentParameters != CompareParameters;
+	const bool bBasePropertyOverridesHaveChanged = CurrentBasePropertyOverrides != BasePropertyOverrides;
 
 	//Ensure our cached base property overrides are up to date.
 	UpdateOverridableBaseProperties();
 
 	const bool bHasBasePropertyOverrides = HasOverridenBaseProperties();
 
-	const bool bSuppressedByFinal = IsStaticPermutationSuppressedByFinal() && !bIsStaticMeshUsagePreview;
-	const bool bWantsStaticPermutationResource = Parent && (!CompareParameters.IsEmpty() || bHasBasePropertyOverrides) && !bSuppressedByFinal;
-	const bool bRecacheShaders = (bHasStaticPermutationResource != bWantsStaticPermutationResource) || bParamsHaveChanged || (bBasePropertyOverridesHaveChanged && bWantsStaticPermutationResource) || bForceStaticPermutationUpdate;
+	const bool bWantsStaticPermutationResource = Parent && (!CompareParameters.IsEmpty() || bHasBasePropertyOverrides);
+	// EnforceFinal can rekey layer parameter values without changing the static parameters
+	const bool bRecacheShaders = (bHasStaticPermutationResource != bWantsStaticPermutationResource) || bParamsHaveChanged || (bBasePropertyOverridesHaveChanged && bWantsStaticPermutationResource) || bForceStaticPermutationUpdate || bEnforcedFinal;
 
 	if (bRecacheShaders)
 	{
 		// This will flush the rendering thread which is necessary before changing bHasStaticPermutationResource, since the RT is reading from that directly
 		FlushRenderingCommands();
 
-		bHasStaticPermutationResource = bWantsStaticPermutationResource || (bForceStaticPermutationUpdate && !bSuppressedByFinal);
+		// A forced update gives the instance a permutation of its own, which a final ancestor does not allow
+		bHasStaticPermutationResource = bWantsStaticPermutationResource || (bForceStaticPermutationUpdate && (bIsStaticMeshUsagePreview || !FindFinalAncestor()));
 		StaticParametersRuntime = CompareParameters.GetRuntime();
 		EditorOnly->StaticParameters = CompareParameters.EditorOnly;
+
+		// An instance that was redundant with its parent has no render proxy, as PostLoad leaves one whose overrides are all set aside
+		if (!GetInstanceRenderProxy() && Parent && !IsRenderRedundant() && InitializeRenderProxy(ERenderProxyInitMode::Deferred))
+		{
+			FlushFallbackProxyDependents();
+		}
 
 		UpdateCachedData();
 		CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
@@ -6687,6 +6927,18 @@ void UMaterialInstance::CleanupTextureOverrides()
 		return;
 	}
 
+	// Static switches set aside for a final ancestor come back when it is cleared, and can reach textures the current ones do not.
+	// The switches of the parents apply to this instance too. Bounded walk, a corrupt parent chain can loop.
+	TArray<UMaterialInstance const*, TInlineAllocator<8>> VisitedInstances;
+	for (UMaterialInstance const* Instance = this; Instance && !VisitedInstances.Contains(Instance); Instance = Cast<UMaterialInstance>(Instance->Parent))
+	{
+		VisitedInstances.Add(Instance);
+		if (Instance->HasSetAsideStaticPermutationOverrides())
+		{
+			return;
+		}
+	}
+
 	bool bHasTextureOverride = false;
 	for (const FTextureParameterValue& Param : TextureParameterValues)
 	{
@@ -6710,20 +6962,6 @@ void UMaterialInstance::CleanupTextureOverrides()
 
 	TArray<FMaterialParameterInfo> ReachableParameters;
 	FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, this, ReachableParameters);
-
-	// Below a final ancestor the shader follows the outermost final's static switches, and clearing finals brings back the state of
-	// the next one down or this instance's own, so a texture reachable under any of them is kept. Bounded, a corrupt chain can loop.
-	TArray<UMaterialInstance const*, TInlineAllocator<8>> VisitedFinals;
-	for (UMaterialInstance const* FinalAncestor = FindFinalAncestor(); FinalAncestor && !VisitedFinals.Contains(FinalAncestor); FinalAncestor = FinalAncestor->FindFinalAncestor())
-	{
-		VisitedFinals.Add(FinalAncestor);
-		TArray<FMaterialParameterInfo> FinalReachableParameters;
-		FMaterialEditorBridge::GetReachableMaterialParameters(BaseMaterial, const_cast<UMaterialInstance*>(FinalAncestor), FinalReachableParameters);
-		for (FMaterialParameterInfo const& ParameterInfo : FinalReachableParameters)
-		{
-			ReachableParameters.AddUnique(ParameterInfo);
-		}
-	}
 
 	TextureParameterValues.RemoveAll([this, &ReachableParameters](const FTextureParameterValue& Param)
 	{
@@ -6774,8 +7012,8 @@ void UMaterialInstance::PreEditChange(FProperty* PropertyAboutToChange)
 namespace MaterialInstance_Private
 {
 	/**
-	 * Recomputes the static permutation of every loaded strict descendant of InInstance after its final flag or parent changed. Final
-	 * drops or restores their own permutations and their permuting base properties, and the load time warning is repeated.
+	 * Enforces the final rule on every loaded strict descendant of InInstance after its final flag or parent changed, then recomputes
+	 * their static permutations. Their overrides are set aside or put back, and the load time warning is repeated.
 	 * Open instance editors are rebuilt so their override rows lock or unlock.
 	 */
 	static void RefreshDescendantStaticPermutationRules(UMaterialInstance& InInstance)
@@ -6822,10 +7060,21 @@ namespace MaterialInstance_Private
 			FMaterialUpdateContext UpdateContext;
 			for (FDescendant const& Descendant : Descendants)
 			{
+				// Parents first matters here too, a descendant inherits the layer stack its parent is left with
+				const bool bEnforcedFinal = Descendant.Instance->EnforceFinal();
+
 				// Not forced, a forced update gives an instance a permutation even when it has no overrides
 				FMaterialInstanceBasePropertyOverrides DescendantOverrides = Descendant.Instance->BasePropertyOverrides;
 				Descendant.Instance->UpdateStaticPermutation(Descendant.Instance->GetStaticParameters(), DescendantOverrides, false, &UpdateContext);
 				Descendant.Instance->ValidateStaticPermutationAllowed();
+
+				// The update above only sees a change of permutation, the layer parameter values can have been rekeyed without one
+				if (bEnforcedFinal)
+				{
+					Descendant.Instance->UpdateCachedData();
+					Descendant.Instance->RecacheUniformExpressions(true);
+					UpdateContext.AddMaterialInstance(Descendant.Instance);
+				}
 			}
 		}
 

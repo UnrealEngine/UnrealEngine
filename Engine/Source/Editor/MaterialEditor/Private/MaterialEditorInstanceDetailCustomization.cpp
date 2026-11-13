@@ -199,7 +199,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		}
 
 		CreateFinalWidgets(DefaultCategory);
-		CreateIgnoredFinalOverridesWidgets(DefaultCategory);
+		CreateSetAsideFinalOverridesWidgets(DefaultCategory);
 
 		DetailLayout.HideProperty("PostProcessOverrides");
 		DetailLayout.HideProperty("PhysMaterial");
@@ -252,7 +252,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			];
 
 		CreateFinalWidgets(DefaultCategory);
-		CreateIgnoredFinalOverridesWidgets(DefaultCategory);
+		CreateSetAsideFinalOverridesWidgets(DefaultCategory);
 
 		{
 			DetailLayout.HideProperty("PhysMaterial");
@@ -678,6 +678,10 @@ void FMaterialInstanceParameterDetails::EnableGroupParameters(const TArray<int32
 		return;
 	}
 
+	// The rows of static parameters refuse a new override when the asset may not permute, the group actions must too
+	FText DisallowedReason;
+	const bool bStaticOverrideDisallowed = FMaterialPropertyHelpers::IsStaticParameterOverrideDisallowed(MaterialEditorInstance, DisallowedReason);
+
 	// loop through each parameter in the group and toggle to enable/disable them all
 	for (const int32 ParameterGroupIndex : ParameterGroupIndices)
 	{
@@ -690,6 +694,10 @@ void FMaterialInstanceParameterDetails::EnableGroupParameters(const TArray<int32
 		for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num(); ++ParamIdx)
 		{
 			UDEditorParameterValue* Parameter = ParameterGroup.Parameters[ParamIdx];
+			if (bShouldEnable && bStaticOverrideDisallowed && Parameter->IsStaticParameter())
+			{
+				continue;
+			}
 			Parameter->bOverride = bShouldEnable;
 		}
 	}
@@ -943,6 +951,10 @@ void FMaterialInstanceParameterDetails::OnPasteParameterValues(const TArray<int3
 
 	FScopedTransaction Transaction(LOCTEXT("PasteMaterialInstanceParameters", "Paste Material Instance Parameters"));
 
+	// The rows of static parameters refuse a new override when the asset may not permute, pasting must too
+	FText DisallowedReason;
+	const bool bStaticOverrideDisallowed = FMaterialPropertyHelpers::IsStaticParameterOverrideDisallowed(MaterialEditorInstance, DisallowedReason);
+
 	bool bIsValidTransaction = false;
 
 	for (const int32 ParameterGroupIndex : ParameterGroupIndices)
@@ -970,6 +982,10 @@ void FMaterialInstanceParameterDetails::OnPasteParameterValues(const TArray<int3
 			bool bParsedOverride = false;
 			if (FParse::Bool(*ClipboardContent, *OverrideKey, bParsedOverride))
 			{
+				if (bParsedOverride && !Parameter->bOverride && bStaticOverrideDisallowed && Parameter->IsStaticParameter())
+				{
+					continue;
+				}
 				Parameter->bOverride = bParsedOverride;
 				if (bParsedOverride)
 				{
@@ -1276,7 +1292,7 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 	TObjectPtr<UMaterialInterface> ParentMat = MaterialEditorInstance->Parent;
 	UMaterialInstance const* FinalAncestor = MaterialEditorInstance->SourceInstance->FindFinalAncestor();
 	const FText ParameterDisabledToolTipString = FinalAncestor
-		? LOCTEXT("DisableParameterOverrideFinal", "An ancestor instance is final, so overrides of this setting are ignored.")
+		? LOCTEXT("DisableParameterOverrideFinal", "An ancestor instance is final, so this setting cannot be overridden.")
 		: LOCTEXT("DisableParameterOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this parameter would result in the generation of additional shader permutations.");
 	const bool bStaticParametersOverrideDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
 
@@ -1307,10 +1323,19 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, OverrideAndVisibleMemberFn, OverrideBoolAttr)))
 			.OverrideResetToDefault(ResetPropertyOverride);
 
-		// Under a final ancestor the row is greyed, enabled only while overridden so a stale override can be cleared. Restrictive mode keeps its look.
+		// Under a final ancestor the row is greyed and shows the inherited value, with a warning while the instance's own override is set aside. Restrictive mode keeps its look.
 		if (bOverrideDisabled && FinalAncestor)
 		{
 			PropertyRow.IsEnabled(OverrideBoolAttr);
+
+			TWeakObjectPtr<UMaterialInstance const> WeakSourceInstance(MaterialEditorInstance->SourceInstance.Get());
+			FBoolProperty const* OverrideFlagProperty = FindFProperty<FBoolProperty>(FMaterialInstanceBasePropertyOverrides::StaticStruct(), FName(ValueProperty->GetMetaData(TEXT("EditCondition"))));
+			TAttribute<bool> IsOverrideSetAside = TAttribute<bool>::CreateLambda([WeakSourceInstance, OverrideFlagProperty]()
+				{
+					UMaterialInstance const* LocalSourceInstance = WeakSourceInstance.Get();
+					return LocalSourceInstance && OverrideFlagProperty && LocalSourceInstance->FinalStash.bValid
+						&& OverrideFlagProperty->GetPropertyValue_InContainer(&LocalSourceInstance->FinalStash.BasePropertyOverrides);
+				});
 
 			TSharedPtr<SWidget> NameWidget;
 			TSharedPtr<SWidget> ValueWidget;
@@ -1318,7 +1343,7 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 			PropertyRow.CustomWidget()
 				.NameContent()
 				[
-					FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(NameWidget.ToSharedRef(), OverrideBoolAttr)
+					FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(NameWidget.ToSharedRef(), IsOverrideSetAside)
 				]
 				.ValueContent()
 				[
@@ -1519,7 +1544,7 @@ IMPLEMENT_OVERRIDE_MEMBER_FUNCS(CompatibleWithLumenCardSharing)
 
 void FMaterialInstanceParameterDetails::CreateFinalWidgets(IDetailCategoryBuilder& InOutCategoryBuilder)
 {
-	const FText FinalToolTip = LOCTEXT("FinalToolTip", "Descendants of this instance may only change values that do not change shader code. Overrides they already have that would change it are ignored, so every descendant renders with this instance's shader code.");
+	const FText FinalToolTip = LOCTEXT("FinalToolTip", "Descendants of this instance may only change values that do not change shader code. Overrides they already have that would change it are set aside until this is unticked, so every descendant renders with this instance's shader code.");
 
 	// The editor instance's copy of bFinal, so the edit is transacted, CopyToSourceInstance and ApplySourceFunctionChanges apply it
 	TSharedRef<IPropertyHandle> FinalHandle = InOutCategoryBuilder.GetParentLayout().GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialEditorInstanceConstant, bFinal));
@@ -1543,7 +1568,7 @@ void FMaterialInstanceParameterDetails::CreateFinalWidgets(IDetailCategoryBuilde
 
 	InOutCategoryBuilder.GetParentLayout().HideProperty(FinalHandle);
 
-	const FText FinalAncestorToolTip = LOCTEXT("FinalAncestorToolTip", "This instance derives from a final instance. Overrides that change shader code are locked, and any this instance already has are ignored.");
+	const FText FinalAncestorToolTip = LOCTEXT("FinalAncestorToolTip", "This instance derives from a final instance. Overrides that change shader code are locked, and any this instance already has are set aside.");
 
 	// Read only, the picker is off and nothing may be dropped onto it, browse still finds the asset
 	TSharedRef<SObjectPropertyEntryBox> FinalAncestorWidget = SNew(SObjectPropertyEntryBox)
@@ -1575,24 +1600,24 @@ void FMaterialInstanceParameterDetails::CreateFinalWidgets(IDetailCategoryBuilde
 	];
 }
 
-void FMaterialInstanceParameterDetails::CreateIgnoredFinalOverridesWidgets(IDetailCategoryBuilder& InOutCategoryBuilder)
+void FMaterialInstanceParameterDetails::CreateSetAsideFinalOverridesWidgets(IDetailCategoryBuilder& InOutCategoryBuilder)
 {
 	if (!FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance))
 	{
 		return;
 	}
 
-	const FText ToolTip = LOCTEXT("ClearIgnoredFinalOverridesToolTip", "Removes the overrides that the final ancestor makes this instance ignore.");
+	const FText ToolTip = LOCTEXT("ClearSetAsideFinalOverridesToolTip", "This instance has overrides set aside for its final ancestor, marked with a warning icon. They come back if the ancestor stops being final, clearing discards them.");
 
 	TWeakObjectPtr<UMaterialEditorInstanceConstant> WeakMaterialEditorInstance = MaterialEditorInstance;
 	InOutCategoryBuilder.AddCustomRow(LOCTEXT("FinalOverridesFilter", "Final Overrides"))
 	.Visibility(TAttribute<EVisibility>::CreateLambda([WeakMaterialEditorInstance]()
 		{
-			return FMaterialPropertyHelpers::HasIgnoredFinalOverrides(WeakMaterialEditorInstance.Get()) ? EVisibility::Visible : EVisibility::Collapsed;
+			return FMaterialPropertyHelpers::HasSetAsideFinalOverrides(WeakMaterialEditorInstance.Get()) ? EVisibility::Visible : EVisibility::Collapsed;
 		}))
 	.NameContent()
 	[
-		FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(
+		FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(
 			SNew(STextBlock)
 			.Text(LOCTEXT("FinalOverridesName", "Final Overrides"))
 			.ToolTipText(ToolTip)
@@ -1602,14 +1627,14 @@ void FMaterialInstanceParameterDetails::CreateIgnoredFinalOverridesWidgets(IDeta
 	.ValueContent()
 	[
 		SNew(SButton)
-		.Text(LOCTEXT("ClearIgnoredFinalOverrides", "Clear Ignored Overrides"))
+		.Text(LOCTEXT("ClearSetAsideFinalOverrides", "Clear Set Aside Overrides"))
 		.ToolTipText(ToolTip)
 		.IsEnabled(this, &FMaterialInstanceParameterDetails::IsPropertyEditingEnabled)
 		.OnClicked_Lambda([WeakMaterialEditorInstance]()
 			{
 				if (UMaterialEditorInstanceConstant* LocalMaterialEditorInstance = WeakMaterialEditorInstance.Get())
 				{
-					FMaterialPropertyHelpers::ClearIgnoredFinalOverrides(LocalMaterialEditorInstance);
+					FMaterialPropertyHelpers::ClearSetAsideFinalOverrides(LocalMaterialEditorInstance);
 				}
 				return FReply::Handled();
 			})
@@ -1654,10 +1679,10 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 	
 	// Disable overrides for case where parent material instance is locked.
 	const bool bIsWidgetDisabled = MaterialEditorInstance->SourceInstance->bDisallowStaticParameterPermutations;
-	// Under a final ancestor an ignored override can still be cleared, the row stays enabled while overridden and shows a warning
+	// Under a final ancestor the row is greyed and shows a warning while the instance's own usage override is set aside
 	const bool bUnderFinalAncestor = MaterialEditorInstance->SourceInstance->FindFinalAncestor() != nullptr;
 	const FText DisabledToolTipText = bUnderFinalAncestor
-		? LOCTEXT("DisableUsageOverrideFinal", "An ancestor instance is final, so overrides of this setting are ignored.")
+		? LOCTEXT("DisableUsageOverrideFinal", "An ancestor instance is final, so this setting cannot be overridden.")
 		: LOCTEXT("DisableUsageOverride", "This material instance parent restricts the creation of new shader permutations. Overriding this usage flag would result in the generation of additional shader permutations.");
 
 	for (int32 UsageIndex = 0; UsageIndex < MATUSAGE_MAX; UsageIndex++)
@@ -1683,7 +1708,13 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 			.ToolTip(SNew(SToolTip).Text(UsageToolTip));
 		if (bUnderFinalAncestor)
 		{
-			UsageNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(UsageNameWidget, IsUsageOverridden);
+			TWeakObjectPtr<UMaterialInstance const> WeakSourceInstance(MaterialEditorInstance->SourceInstance.Get());
+			UsageNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(UsageNameWidget, TAttribute<bool>::CreateLambda([WeakSourceInstance, UsageIndex]()
+				{
+					UMaterialInstance const* LocalSourceInstance = WeakSourceInstance.Get();
+					return LocalSourceInstance && LocalSourceInstance->FinalStash.bValid
+						&& (LocalSourceInstance->FinalStash.BasePropertyOverrides.bOverride_UsageFlags & (1u << UsageIndex)) != 0;
+				}));
 		}
 
 		Group.AddWidgetRow()
@@ -1725,7 +1756,7 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 			FOnBooleanValueChanged::CreateLambda([OverrideProperty, UsageIndex, bIsWidgetDisabled, bUnderFinalAncestor](bool bNewValue)
 			{
 				// Edit condition doesn't have a disabled flag and doesn't respect the row setting. So ignore changes when we are disabled.
-				// Clearing an ignored override under a final ancestor is allowed.
+				// Unticking an override under a final ancestor is allowed, the editor can show one the asset did not keep.
 				if (bIsWidgetDisabled && (bNewValue || !bUnderFinalAncestor))
 				{
 					return;

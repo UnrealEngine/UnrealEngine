@@ -70,40 +70,40 @@ static FStaticPermutationProperties GetStaticPermutationProperties(UMaterialInte
 }
 
 /** Get the relevant static permutation values from a material instance. */
-static FStaticPermutationProperties GetStaticPermutationPropertyOverrides(UMaterialInstance const& InMaterialInstance)
+static FStaticPermutationProperties GetStaticPermutationPropertyOverrides(FMaterialInstanceBasePropertyOverrides const& InBasePropertyOverrides)
 {
 	FStaticPermutationProperties StaticProperties;
-	StaticProperties.OpacityMaskClipValue = InMaterialInstance.BasePropertyOverrides.OpacityMaskClipValue;
-	StaticProperties.BlendMode = InMaterialInstance.BasePropertyOverrides.BlendMode;
-	StaticProperties.ShadingModel = InMaterialInstance.BasePropertyOverrides.ShadingModel;
-	StaticProperties.TranslucencyLightingMode = InMaterialInstance.BasePropertyOverrides.TranslucencyLightingMode;
-	StaticProperties.DitheredLODTransition = InMaterialInstance.BasePropertyOverrides.DitheredLODTransition;
-	StaticProperties.bCastDynamicShadowAsMasked = InMaterialInstance.BasePropertyOverrides.bCastDynamicShadowAsMasked;
-	StaticProperties.TwoSided = InMaterialInstance.BasePropertyOverrides.TwoSided;
-	StaticProperties.bIsThinSurface = InMaterialInstance.BasePropertyOverrides.bIsThinSurface;
-	StaticProperties.bOutputTranslucentVelocity = InMaterialInstance.BasePropertyOverrides.bOutputTranslucentVelocity;
-	StaticProperties.bHasPixelAnimation = InMaterialInstance.BasePropertyOverrides.bHasPixelAnimation;
-	StaticProperties.bEnableTessellation = InMaterialInstance.BasePropertyOverrides.bEnableTessellation;
-	StaticProperties.UsageFlags = InMaterialInstance.BasePropertyOverrides.UsageFlags;
+	StaticProperties.OpacityMaskClipValue = InBasePropertyOverrides.OpacityMaskClipValue;
+	StaticProperties.BlendMode = InBasePropertyOverrides.BlendMode;
+	StaticProperties.ShadingModel = InBasePropertyOverrides.ShadingModel;
+	StaticProperties.TranslucencyLightingMode = InBasePropertyOverrides.TranslucencyLightingMode;
+	StaticProperties.DitheredLODTransition = InBasePropertyOverrides.DitheredLODTransition;
+	StaticProperties.bCastDynamicShadowAsMasked = InBasePropertyOverrides.bCastDynamicShadowAsMasked;
+	StaticProperties.TwoSided = InBasePropertyOverrides.TwoSided;
+	StaticProperties.bIsThinSurface = InBasePropertyOverrides.bIsThinSurface;
+	StaticProperties.bOutputTranslucentVelocity = InBasePropertyOverrides.bOutputTranslucentVelocity;
+	StaticProperties.bHasPixelAnimation = InBasePropertyOverrides.bHasPixelAnimation;
+	StaticProperties.bEnableTessellation = InBasePropertyOverrides.bEnableTessellation;
+	StaticProperties.UsageFlags = InBasePropertyOverrides.UsageFlags;
 	return StaticProperties;
 }
 
 /** Get the relevant static permutation override flags for values are enabled from a material instance. */
-static FStaticPermutationPropertyOverrideFlags GetStaticPermutationPropertyOverrideFlags(UMaterialInstance const& InMaterialInstance)
+static FStaticPermutationPropertyOverrideFlags GetStaticPermutationPropertyOverrideFlags(FMaterialInstanceBasePropertyOverrides const& InBasePropertyOverrides)
 {
 	FStaticPermutationPropertyOverrideFlags OverrideFlags;
-	OverrideFlags.bOverride_OpacityMaskClipValue = InMaterialInstance.BasePropertyOverrides.bOverride_OpacityMaskClipValue;
-	OverrideFlags.bOverride_BlendMode = InMaterialInstance.BasePropertyOverrides.bOverride_BlendMode;
-	OverrideFlags.bOverride_ShadingModel = InMaterialInstance.BasePropertyOverrides.bOverride_ShadingModel;
-	OverrideFlags.bOverride_TranslucencyLightingMode = InMaterialInstance.BasePropertyOverrides.bOverride_TranslucencyLightingMode;
-	OverrideFlags.bOverride_DitheredLODTransition = InMaterialInstance.BasePropertyOverrides.bOverride_DitheredLODTransition;
-	OverrideFlags.bOverride_CastDynamicShadowAsMasked = InMaterialInstance.BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked;
-	OverrideFlags.bOverride_TwoSided = InMaterialInstance.BasePropertyOverrides.bOverride_TwoSided;
-	OverrideFlags.bOverride_bIsThinSurface = InMaterialInstance.BasePropertyOverrides.bOverride_bIsThinSurface;
-	OverrideFlags.bOverride_OutputTranslucentVelocity = InMaterialInstance.BasePropertyOverrides.bOverride_OutputTranslucentVelocity;
-	OverrideFlags.bOverride_bHasPixelAnimation = InMaterialInstance.BasePropertyOverrides.bOverride_bHasPixelAnimation;
-	OverrideFlags.bOverride_bEnableTessellation = InMaterialInstance.BasePropertyOverrides.bOverride_bEnableTessellation;
-	OverrideFlags.Override_UsageFlags = InMaterialInstance.BasePropertyOverrides.bOverride_UsageFlags;
+	OverrideFlags.bOverride_OpacityMaskClipValue = InBasePropertyOverrides.bOverride_OpacityMaskClipValue;
+	OverrideFlags.bOverride_BlendMode = InBasePropertyOverrides.bOverride_BlendMode;
+	OverrideFlags.bOverride_ShadingModel = InBasePropertyOverrides.bOverride_ShadingModel;
+	OverrideFlags.bOverride_TranslucencyLightingMode = InBasePropertyOverrides.bOverride_TranslucencyLightingMode;
+	OverrideFlags.bOverride_DitheredLODTransition = InBasePropertyOverrides.bOverride_DitheredLODTransition;
+	OverrideFlags.bOverride_CastDynamicShadowAsMasked = InBasePropertyOverrides.bOverride_CastDynamicShadowAsMasked;
+	OverrideFlags.bOverride_TwoSided = InBasePropertyOverrides.bOverride_TwoSided;
+	OverrideFlags.bOverride_bIsThinSurface = InBasePropertyOverrides.bOverride_bIsThinSurface;
+	OverrideFlags.bOverride_OutputTranslucentVelocity = InBasePropertyOverrides.bOverride_OutputTranslucentVelocity;
+	OverrideFlags.bOverride_bHasPixelAnimation = InBasePropertyOverrides.bOverride_bHasPixelAnimation;
+	OverrideFlags.bOverride_bEnableTessellation = InBasePropertyOverrides.bOverride_bEnableTessellation;
+	OverrideFlags.Override_UsageFlags = InBasePropertyOverrides.bOverride_UsageFlags;
 	return OverrideFlags;
 }
 
@@ -210,25 +210,140 @@ static void GetAssetData(
 }
 
 /**
- * Extract AssetData from a UMaterialInstance object.
- * bInIgnoreFinalAncestor gathers the instance's own overrides even below a final ancestor, for callers that resolve final
- * ancestors themselves, like the group storage and the hierarchy walks. The PermutationHash of a suppressed instance is then not meaningful.
+ * How GetAssetData reads the static state of a material instance.
+ * Below a final ancestor a loaded instance stores no permutation overrides, they are set aside in its FinalStash, see UMaterialInstance::EnforceFinal.
  */
+enum class EStaticStateView : uint8
+{
+	/** What the instance renders with. */
+	Rendered,
+	/**
+	 * What the instance and its parents authored, as if no instance were final: overrides set aside count as stored. For callers that
+	 * resolve final ancestors themselves, like the group storage and the hierarchy walks, so that clearing a final flag is evaluated
+	 * with the overrides that come back. The PermutationHash gathered this way is not meaningful.
+	 */
+	Authored,
+};
+
+/** Finds the static switch or component mask override set aside for InParameterInfo in InFinalStash. */
+static bool GetSetAsideParameterValue(FMaterialInstanceFinalStash const& InFinalStash, EMaterialParameterType InType, FMaterialParameterInfo const& InParameterInfo, FMaterialParameterMetadata& OutMeta)
+{
+	if (!InFinalStash.bValid)
+	{
+		return false;
+	}
+
+	if (InType == EMaterialParameterType::StaticSwitch)
+	{
+		FStaticSwitchParameter const* Parameter = InFinalStash.StaticParametersRuntime.StaticSwitchParameters.FindByPredicate([&InParameterInfo](FStaticSwitchParameter const& InParameter)
+			{
+				return InParameter.bOverride && InParameter.ParameterInfo == InParameterInfo;
+			});
+		if (Parameter)
+		{
+			Parameter->GetValue(OutMeta);
+			return true;
+		}
+	}
+	else if (InType == EMaterialParameterType::StaticComponentMask)
+	{
+		FStaticComponentMaskParameter const* Parameter = InFinalStash.StaticParameters.StaticComponentMaskParameters.FindByPredicate([&InParameterInfo](FStaticComponentMaskParameter const& InParameter)
+			{
+				return InParameter.bOverride && InParameter.ParameterInfo == InParameterInfo;
+			});
+		if (Parameter)
+		{
+			Parameter->GetValue(OutMeta);
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Returns true if InMaterial or one of its parents has overrides set aside for a final ancestor. Without any, the authored view is the rendered one. */
+static bool HasSetAsideOverridesInChain(UMaterialInterface const* InMaterial)
+{
+	// Bounded walk, a corrupt parent chain can loop
+	TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
+	for (UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial); Instance && !Visited.Contains(Instance); Instance = Cast<UMaterialInstance>(Instance->Parent))
+	{
+		Visited.Add(Instance);
+		if (Instance->FinalStash.bValid)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Gets a static switch or component mask value of InMaterial in the given view. The nearest override up the parent chain wins. */
+static bool GetStaticParameterValue(UMaterialInterface const* InMaterial, EStaticStateView InView, EMaterialParameterType InType, FMaterialParameterInfo const& InParameterInfo, FMaterialParameterMetadata& OutMeta)
+{
+	if (InView == EStaticStateView::Authored && HasSetAsideOverridesInChain(InMaterial))
+	{
+		// Bounded walk, a corrupt parent chain can loop
+		TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
+		while (UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial))
+		{
+			if (Visited.Contains(Instance))
+			{
+				return false;
+			}
+			Visited.Add(Instance);
+
+			if (GetSetAsideParameterValue(Instance->FinalStash, InType, InParameterInfo, OutMeta) || Instance->GetParameterOverrideValue(InType, InParameterInfo, OutMeta))
+			{
+				return true;
+			}
+			InMaterial = Instance->Parent;
+		}
+	}
+	return InMaterial && InMaterial->GetParameterValue(InType, InParameterInfo, OutMeta);
+}
+
+/** Return the layer hash of InMaterial in the given view. In the authored view the nearest stored or set aside stack up the parent chain wins. */
+static uint32 BuildLayerHash(UMaterialInterface const* InMaterial, EStaticStateView InView)
+{
+	if (InView == EStaticStateView::Authored && HasSetAsideOverridesInChain(InMaterial))
+	{
+		// Bounded walk, a corrupt parent chain can loop
+		TArray<UMaterialInterface const*, TInlineAllocator<8>> Visited;
+		while (UMaterialInstance const* Instance = Cast<UMaterialInstance>(InMaterial))
+		{
+			if (Visited.Contains(Instance))
+			{
+				return 0;
+			}
+			Visited.Add(Instance);
+
+			FMaterialInstanceFinalStash const& FinalStash = Instance->FinalStash;
+			if (FinalStash.bValid && FinalStash.StaticParametersRuntime.bHasMaterialLayers)
+			{
+				FMaterialLayersFunctions SetAsideLayers;
+				static_cast<FMaterialLayersFunctionsRuntimeData&>(SetAsideLayers) = FinalStash.StaticParametersRuntime.MaterialLayers;
+				SetAsideLayers.EditorOnly = FinalStash.StaticParameters.MaterialLayers;
+				return GetTypeHash(SetAsideLayers.GetStaticPermutationString());
+			}
+			if (Instance->GetStaticParameters().bHasMaterialLayers)
+			{
+				break;
+			}
+			InMaterial = Instance->Parent;
+		}
+	}
+	return InMaterial ? BuildLayerHash(*InMaterial) : 0;
+}
+
+/** Extract AssetData from a UMaterialInstance object. */
 static void GetAssetData(
-	UMaterialInstance const& InMaterialInstance, 
+	UMaterialInstance const& InMaterialInstance,
 	FMaterialPermutationData const& InPermutationData,
 	FMaterialValidationAssetData_MaterialInstance& OutAssetData,
-	const bool bInIgnoreFinalAncestor = false)
+	const EStaticStateView InView = EStaticStateView::Rendered)
 {
 	OutAssetData = {};
 
 	UMaterialInterface const* ParentMaterial = InMaterialInstance.Parent;
-
-	// Below a final ancestor the instance's own static parameters are ignored and it renders with that ancestor's permutation.
-	// Reading both sides from the ancestor gives the effective values with no overrides.
-	const bool bSuppressedByFinal = !bInIgnoreFinalAncestor && InMaterialInstance.IsStaticPermutationSuppressedByFinal();
-	UMaterialInterface const* ValueSource = bSuppressedByFinal ? InMaterialInstance.GetStaticParameterSource() : &InMaterialInstance;
-	UMaterialInterface const* ParentValueSource = bSuppressedByFinal ? ValueSource : ParentMaterial;
 
 	// We collect the static switch and component mask values to create the
 	// permutation hash but only store the overridden values to the asset data.
@@ -246,11 +361,11 @@ static void GetAssetData(
 		for (uint32 Index = 0; Index < StaticSwitchNum; ++Index)
 		{
 			FMaterialParameterMetadata InstanceMeta;
-			const bool bInstanceValid = ValueSource->GetParameterValue(EMaterialParameterType::StaticSwitch, InPermutationData.StaticSwitchParameterInfo[Index], InstanceMeta);
+			const bool bInstanceValid = GetStaticParameterValue(&InMaterialInstance, InView, EMaterialParameterType::StaticSwitch, InPermutationData.StaticSwitchParameterInfo[Index], InstanceMeta);
 			const bool Value = bInstanceValid && InstanceMeta.Value.AsStaticSwitch();
 
 			FMaterialParameterMetadata ParentMeta;
-			const bool bParentValid = ParentValueSource->GetParameterValue(EMaterialParameterType::StaticSwitch, InPermutationData.StaticSwitchParameterInfo[Index], ParentMeta);
+			const bool bParentValid = GetStaticParameterValue(ParentMaterial, InView, EMaterialParameterType::StaticSwitch, InPermutationData.StaticSwitchParameterInfo[Index], ParentMeta);
 			const bool ParentValue = bParentValid && ParentMeta.Value.AsStaticSwitch();
 
 			const uint32 BitArrayIndex = Index / 32;
@@ -279,12 +394,12 @@ static void GetAssetData(
 		for (uint32 Index = 0; Index < ComponentMaskNum; ++Index)
 		{
 			FMaterialParameterMetadata InstanceMeta;
-			const bool bInstanceValid = ValueSource->GetParameterValue(EMaterialParameterType::StaticComponentMask, InPermutationData.ComponentMaskParameterInfo[Index], InstanceMeta);
+			const bool bInstanceValid = GetStaticParameterValue(&InMaterialInstance, InView, EMaterialParameterType::StaticComponentMask, InPermutationData.ComponentMaskParameterInfo[Index], InstanceMeta);
 			const FStaticComponentMaskValue Value = bInstanceValid ? InstanceMeta.Value.AsStaticComponentMask() : FStaticComponentMaskValue();
 			const uint32 ValueMask = (Value.R ? 1 : 0) | (Value.G ? 2 : 0) | (Value.B ? 4 : 0) | (Value.A ? 8 : 0);
 
 			FMaterialParameterMetadata ParentMeta;
-			const bool bParentValid = ParentValueSource->GetParameterValue(EMaterialParameterType::StaticComponentMask, InPermutationData.ComponentMaskParameterInfo[Index], ParentMeta);
+			const bool bParentValid = GetStaticParameterValue(ParentMaterial, InView, EMaterialParameterType::StaticComponentMask, InPermutationData.ComponentMaskParameterInfo[Index], ParentMeta);
 			const FStaticComponentMaskValue ParentValue = bParentValid ? ParentMeta.Value.AsStaticComponentMask() : FStaticComponentMaskValue();
 
 			const uint32 BitArrayIndex = Index / 8;
@@ -303,20 +418,18 @@ static void GetAssetData(
 	}
 
 	FStaticPermutationProperties StaticProperties = GetStaticPermutationProperties(InMaterialInstance);
-	if (bSuppressedByFinal)
-	{
-		// Permuting base property overrides are ignored below a final ancestor, the cached values are already the inherited ones.
-		OutAssetData.StaticProperties = StaticProperties;
-	}
-	else
-	{
-		OutAssetData.StaticProperties = GetStaticPermutationPropertyOverrides(InMaterialInstance);
-		OutAssetData.StaticPropertyOverrideFlags = GetStaticPermutationPropertyOverrideFlags(InMaterialInstance);
-	}
 
-	OutAssetData.MaterialLayerHash = BuildLayerHash(*ValueSource);
+	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides = InMaterialInstance.BasePropertyOverrides;
+	if (InView == EStaticStateView::Authored && InMaterialInstance.FinalStash.bValid)
+	{
+		BasePropertyOverrides.CopyPermutingOverrides(InMaterialInstance.FinalStash.BasePropertyOverrides);
+	}
+	OutAssetData.StaticProperties = GetStaticPermutationPropertyOverrides(BasePropertyOverrides);
+	OutAssetData.StaticPropertyOverrideFlags = GetStaticPermutationPropertyOverrideFlags(BasePropertyOverrides);
+
+	OutAssetData.MaterialLayerHash = BuildLayerHash(&InMaterialInstance, InView);
 	OutAssetData.bFinal = InMaterialInstance.bFinal;
-	
+
 	OutAssetData.PermutationHash = MaterialValidation::BuildPermutationHash(StaticProperties, StaticSwitchValues, ComponentMaskValues, OutAssetData.MaterialLayerHash);
 }
 
@@ -798,13 +911,13 @@ static void UpdateValidMaterialInstances(UMaterial const& InMaterial, TConstArra
 
 		// Only store the asset data if the child differs from the parent.
 		// Otherwise we can assume the asset data is default and save some asset size by not storing it.
-		// Final instances and ignored overrides below them are stored too, so the hierarchy walks stay right when a final flag changes.
-		const bool bHasIgnoredOverrides = MaterialInstance->HasIgnoredStaticPermutationOverrides();
-		if (Hash != PermutationHashStack[CurrentDepth - 1] || MaterialInstance->bFinal || bHasIgnoredOverrides)
+		// Final instances, and instances with overrides set aside on them or their parents, are stored too, so the hierarchy walks stay right when a final flag changes.
+		const bool bHasSetAsideOverrides = HasSetAsideOverridesInChain(MaterialInstance);
+		if (Hash != PermutationHashStack[CurrentDepth - 1] || MaterialInstance->bFinal || bHasSetAsideOverrides)
 		{
-			if (bHasIgnoredOverrides)
+			if (bHasSetAsideOverrides)
 			{
-				GetAssetData(*MaterialInstance, PermutationData, MaterialInstanceAssetData, true);
+				GetAssetData(*MaterialInstance, PermutationData, MaterialInstanceAssetData, EStaticStateView::Authored);
 				MaterialInstanceAssetData.PermutationHash = Hash;
 			}
 			AssetDataIndex = OutMaterialDesc.MaterialInstanceAssetDatas.Add(MaterialInstanceAssetData);
@@ -840,7 +953,7 @@ static bool GetMaterialInstanceAssetData(
 	// The hierarchy walk applies final ancestors itself, the loaded parents can be in a different state from the one being evaluated.
 	if (InMaterialInstance != nullptr)
 	{
-		GetAssetData(*InMaterialInstance, InMaterialPermutationData, OutAssetData, true);
+		GetAssetData(*InMaterialInstance, InMaterialPermutationData, OutAssetData, EStaticStateView::Authored);
 		return true;
 	}
 

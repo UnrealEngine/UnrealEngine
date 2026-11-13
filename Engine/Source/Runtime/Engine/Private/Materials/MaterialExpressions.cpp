@@ -15486,6 +15486,15 @@ void UMaterialFunctionInstance::SetParent(UMaterialFunctionInterface* NewParent)
 	Parent = NewParent;
 	MaterialFunctionUsage = NewParent->GetMaterialFunctionUsage();
 	Base = GetBaseFunction();
+
+#if WITH_EDITOR
+	// The new chain can add or remove a final ancestor, for this instance and the ones below it
+	EnforceFinal();
+	if (GIsEditor && IsInGameThread())
+	{
+		EnforceFinalOnDescendants();
+	}
+#endif
 }
 
 EMaterialFunctionUsage UMaterialFunctionInstance::GetMaterialFunctionUsage()
@@ -15550,22 +15559,131 @@ UMaterialFunctionInstance const* UMaterialFunctionInstance::FindFinalAncestor() 
 	return ParentInstance ? ParentInstance->FindFinalInstance() : nullptr;
 }
 
-bool UMaterialFunctionInstance::HasIgnoredStaticPermutationOverrides() const
+namespace MaterialFunctionInstance_Private
 {
-	return FindFinalAncestor() != nullptr && HasStaticPermutationOverrides();
+	/** Moves the entries of InOutParameters flagged as overrides to OutStashedParameters, or removes them when it is null. */
+	template <typename ParameterType>
+	static void RemoveStaticOverrides(TArray<ParameterType>& InOutParameters, TArray<ParameterType>* OutStashedParameters)
+	{
+		for (int32 ParameterIndex = InOutParameters.Num() - 1; ParameterIndex >= 0; --ParameterIndex)
+		{
+			if (!InOutParameters[ParameterIndex].bOverride)
+			{
+				continue;
+			}
+			if (OutStashedParameters)
+			{
+				OutStashedParameters->Insert(MoveTemp(InOutParameters[ParameterIndex]), 0);
+			}
+			InOutParameters.RemoveAt(ParameterIndex);
+		}
+	}
+
+	/** Moves InOutStashedParameters back, replacing the entries InOutParameters has for the same parameters. */
+	template <typename ParameterType>
+	static void RestoreStaticOverrides(TArray<ParameterType>& InOutParameters, TArray<ParameterType>& InOutStashedParameters)
+	{
+		for (ParameterType& StashedParameter : InOutStashedParameters)
+		{
+			InOutParameters.RemoveAll([&StashedParameter](ParameterType const& InParameter) { return InParameter.ParameterInfo == StashedParameter.ParameterInfo; });
+			InOutParameters.Add(MoveTemp(StashedParameter));
+		}
+		InOutStashedParameters.Reset();
+	}
 }
 
-bool UMaterialFunctionInstance::ClearIgnoredStaticPermutationOverrides()
+bool UMaterialFunctionInstance::EnforceFinal()
 {
-	if (!HasIgnoredStaticPermutationOverrides())
+	const bool bHasStash = HasSetAsideStaticPermutationOverrides();
+	if (!FindFinalAncestor())
+	{
+		if (!bHasStash)
+		{
+			return false;
+		}
+		MaterialFunctionInstance_Private::RestoreStaticOverrides(StaticSwitchParameterValues, FinalStashStaticSwitchParameterValues);
+		MaterialFunctionInstance_Private::RestoreStaticOverrides(StaticComponentMaskParameterValues, FinalStashStaticComponentMaskParameterValues);
+		return true;
+	}
+
+	if (!HasStaticPermutationOverrides())
 	{
 		return false;
 	}
 
-	// No recompile, the final ancestor already supplies the static state materials compile this instance with
+	// With overrides already set aside these are new ones written past the editor's locks, they are dropped
+	MaterialFunctionInstance_Private::RemoveStaticOverrides(StaticSwitchParameterValues, bHasStash ? nullptr : &FinalStashStaticSwitchParameterValues);
+	MaterialFunctionInstance_Private::RemoveStaticOverrides(StaticComponentMaskParameterValues, bHasStash ? nullptr : &FinalStashStaticComponentMaskParameterValues);
+	return true;
+}
+
+bool UMaterialFunctionInstance::EnforceFinalOnDescendants()
+{
+	bool bChanged = false;
+	for (TObjectIterator<UMaterialFunctionInstance> It(RF_ClassDefaultObject); It; ++It)
+	{
+		UMaterialFunctionInstance* Candidate = *It;
+		if (Candidate == this)
+		{
+			continue;
+		}
+
+		// Bounded walk, a corrupt parent chain can loop
+		bool bBelowThis = false;
+		TArray<UMaterialFunctionInstance const*, TInlineAllocator<8>> Visited;
+		for (UMaterialFunctionInstance const* Ancestor = Cast<UMaterialFunctionInstance>(Candidate->Parent); Ancestor && !bBelowThis && !Visited.Contains(Ancestor); Ancestor = Cast<UMaterialFunctionInstance>(Ancestor->Parent))
+		{
+			Visited.Add(Ancestor);
+			bBelowThis = Ancestor == this;
+		}
+		if (!bBelowThis)
+		{
+			continue;
+		}
+
+		const bool bHadSetAsideOverrides = Candidate->HasSetAsideStaticPermutationOverrides();
+		if (!Candidate->EnforceFinal())
+		{
+			continue;
+		}
+		bChanged = true;
+
+		if (Candidate->HasSetAsideStaticPermutationOverrides())
+		{
+			UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are set aside.",
+				*Candidate->GetPathName(), *GetPathNameSafe(Candidate->FindFinalAncestor()));
+		}
+		else if (bHadSetAsideOverrides)
+		{
+			// Overrides that were put back missed the parameter renames made while they were set aside
+			Candidate->UpdateParameterSet();
+		}
+	}
+	return bChanged;
+}
+
+bool UMaterialFunctionInstance::HasSetAsideStaticPermutationOverrides() const
+{
+	return !FinalStashStaticSwitchParameterValues.IsEmpty() || !FinalStashStaticComponentMaskParameterValues.IsEmpty();
+}
+
+bool UMaterialFunctionInstance::IsStaticParameterSetAsideForFinal(FName InParameterName) const
+{
+	return FinalStashStaticSwitchParameterValues.ContainsByPredicate([InParameterName](FStaticSwitchParameter const& InParameter) { return InParameter.ParameterInfo.Name == InParameterName; })
+		|| FinalStashStaticComponentMaskParameterValues.ContainsByPredicate([InParameterName](FStaticComponentMaskParameter const& InParameter) { return InParameter.ParameterInfo.Name == InParameterName; });
+}
+
+bool UMaterialFunctionInstance::ClearSetAsideStaticPermutationOverrides()
+{
+	if (!HasSetAsideStaticPermutationOverrides())
+	{
+		return false;
+	}
+
+	// No recompile, materials already compile this instance without them
 	Modify();
-	StaticSwitchParameterValues.RemoveAll([](FStaticSwitchParameter const& InParameter) { return InParameter.bOverride; });
-	StaticComponentMaskParameterValues.RemoveAll([](FStaticComponentMaskParameter const& InParameter) { return InParameter.bOverride; });
+	FinalStashStaticSwitchParameterValues.Reset();
+	FinalStashStaticComponentMaskParameterValues.Reset();
 	return true;
 }
 
@@ -15577,44 +15695,17 @@ bool UMaterialFunctionInstance::IsStaticPermutationAllowed() const
 namespace MaterialFunctionInstance_Private
 {
 	/**
-	 * Final changes which static overrides the descendants of InInstance compile with. Recompiling bumps its StateId, which
-	 * is in the shader map id of every material that uses it or a descendant, and recompiles those materials. Descendants
-	 * whose overrides are now ignored are reported, as they are on load and by data validation.
+	 * Final changes which static overrides the descendants of InInstance may store, so the rule is enforced on the loaded ones
+	 * first. Recompiling then bumps its StateId, which is in the shader map id of every material that uses it or a descendant,
+	 * and recompiles those materials. Descendants whose overrides are set aside are reported, as they are on load and by data
+	 * validation.
 	 */
 	static void RecompileAfterFinalChange(UMaterialFunctionInstance& InInstance)
 	{
-		{
-			FMaterialUpdateContext UpdateContext;
-			InInstance.ForceRecompileForRendering(UpdateContext, nullptr);
-		}
+		InInstance.EnforceFinalOnDescendants();
 
-		if (!InInstance.bFinal)
-		{
-			return;
-		}
-
-		for (TObjectIterator<UMaterialFunctionInstance> It(RF_ClassDefaultObject); It; ++It)
-		{
-			UMaterialFunctionInstance const* Candidate = *It;
-			if (Candidate == &InInstance || !Candidate->HasStaticPermutationOverrides())
-			{
-				continue;
-			}
-
-			// Any final ancestor counts, the outermost one supplies the static state. Bounded, a corrupt parent chain can loop.
-			bool bBelowInstance = false;
-			TArray<UMaterialFunctionInstance const*, TInlineAllocator<8>> Visited;
-			for (UMaterialFunctionInstance const* Ancestor = Candidate->FindFinalAncestor(); Ancestor && !bBelowInstance && !Visited.Contains(Ancestor); Ancestor = Ancestor->FindFinalAncestor())
-			{
-				Visited.Add(Ancestor);
-				bBelowInstance = Ancestor == &InInstance;
-			}
-			if (bBelowInstance)
-			{
-				UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are ignored.",
-					*Candidate->GetPathName(), *InInstance.GetPathName());
-			}
-		}
+		FMaterialUpdateContext UpdateContext;
+		InInstance.ForceRecompileForRendering(UpdateContext, nullptr);
 	}
 }
 
@@ -15622,7 +15713,11 @@ void UMaterialFunctionInstance::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal))
+	// The parent and the static parameter arrays are editable properties, an edit of them does not come through SetParent or the editor's apply
+	EnforceFinal();
+
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal) || MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, Parent))
 	{
 		MaterialFunctionInstance_Private::RecompileAfterFinalChange(*this);
 	}
@@ -15632,8 +15727,10 @@ void UMaterialFunctionInstance::PostTransacted(const FTransactionObjectEvent& Tr
 {
 	Super::PostTransacted(TransactionEvent);
 
-	// PostEditUndo gets no property change event naming bFinal, the transaction event does
-	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal)))
+	// PostEditUndo gets no property change event naming bFinal or Parent, the transaction event does
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo
+		&& (TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal))
+			|| TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, Parent))))
 	{
 		MaterialFunctionInstance_Private::RecompileAfterFinalChange(*this);
 	}
@@ -15649,20 +15746,20 @@ void UMaterialFunctionInstance::GetAssetRegistryTags(FAssetRegistryTagsContext C
 		Context.AddTag(FAssetRegistryTag(GET_MEMBER_NAME_CHECKED(UMaterialFunctionInstance, bFinal), TEXT("True"), FAssetRegistryTag::TT_Alphabetical));
 	}
 
-	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, whether a
-	// final ancestor ignores the overrides depends on other assets and is resolved when queried.
-	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", HasStaticPermutationOverrides() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
+	// Always emitted, so a missing tag means the asset was saved before the tag existed. Describes this asset alone, overrides
+	// set aside for a final ancestor count, they are still authored on it.
+	const bool bHasOverrides = HasStaticPermutationOverrides() || HasSetAsideStaticPermutationOverrides();
+	Context.AddTag(FAssetRegistryTag("HasStaticPermutationOverrides", bHasOverrides ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical));
 }
 
 EDataValidationResult UMaterialFunctionInstance::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	UMaterialFunctionInstance const* FinalAncestor = FindFinalAncestor();
-	if (FinalAncestor && HasStaticPermutationOverrides())
+	if (HasSetAsideStaticPermutationOverrides())
 	{
-		Context.AddError(FText::Format(NSLOCTEXT("MaterialFunctionInstance", "StaticOverrideUnderFinal", "{0} derives from final {1}, so its static parameter overrides are ignored. Remove its static switch and static component mask overrides."),
-			FText::FromString(GetPathName()), FText::FromString(FinalAncestor->GetPathName())));
+		Context.AddError(FText::Format(NSLOCTEXT("MaterialFunctionInstance", "StaticOverrideUnderFinal", "{0} derives from final {1}, so its static parameter overrides are set aside. Clear them with Clear Set Aside Overrides in the material function instance editor."),
+			FText::FromString(GetPathName()), FText::FromString(GetPathNameSafe(FindFinalAncestor()))));
 		Result = EDataValidationResult::Invalid;
 	}
 	return Result;
@@ -15946,14 +16043,12 @@ void UMaterialFunctionInstance::PostLoad()
 	}
 
 #if WITH_EDITOR
-	// Same rule as material instances under a final parent, the overrides are ignored and the content is reported
-	if (HasStaticPermutationOverrides())
+	// Same rule as material instances under a final parent, the overrides are set aside and the content is reported
+	EnforceFinal();
+	if (HasSetAsideStaticPermutationOverrides())
 	{
-		if (UMaterialFunctionInstance const* FinalAncestor = FindFinalAncestor())
-		{
-			UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are ignored.",
-				*GetPathName(), *FinalAncestor->GetPathName());
-		}
+		UE_LOGF(LogMaterial, Warning, "Material function instance '%ls' derives from final '%ls', so its static parameter overrides are set aside.",
+			*GetPathName(), *GetPathNameSafe(FindFinalAncestor()));
 	}
 #endif // WITH_EDITOR
 }
@@ -16047,17 +16142,6 @@ bool UMaterialFunctionInstance::HasFlippedCoordinates() const
 
 bool UMaterialFunctionInstance::GetParameterOverrideValue(EMaterialParameterType Type, const FName& ParameterName, FMaterialParameterMetadata& OutResult, FMFRecursionGuard RecursionGuard) const
 {
-	// Both translators and layer stacks read static overrides through here. Below a final ancestor only it and the instances
-	// above it apply, so a descendant compiles with the final ancestor's static state.
-	if (IsStaticMaterialParameter(Type) && !RecursionGuard.Contains(this))
-	{
-		if (UMaterialFunctionInstance const* FinalAncestor = FindFinalAncestor())
-		{
-			RecursionGuard.Set(this);
-			return FinalAncestor->GetParameterOverrideValue(Type, ParameterName, OutResult, RecursionGuard);
-		}
-	}
-
 	const FMemoryImageMaterialParameterInfo ParameterInfo(ParameterName);
 
 	bool bResult = false;

@@ -1934,9 +1934,9 @@ bool UMaterialEditingLibrary::SetMaterialFunctionInstanceFinal(UMaterialFunction
 	return true;
 }
 
-bool UMaterialEditingLibrary::ClearMaterialInstanceIgnoredFinalOverrides(UMaterialInstanceConstant* InInstance)
+bool UMaterialEditingLibrary::ClearMaterialInstanceSetAsideFinalOverrides(UMaterialInstanceConstant* InInstance)
 {
-	if (!InInstance || !InInstance->ClearIgnoredStaticPermutationOverrides())
+	if (!InInstance || !InInstance->ClearSetAsideStaticPermutationOverrides())
 	{
 		return false;
 	}
@@ -1948,9 +1948,9 @@ bool UMaterialEditingLibrary::ClearMaterialInstanceIgnoredFinalOverrides(UMateri
 	return true;
 }
 
-bool UMaterialEditingLibrary::ClearMaterialFunctionInstanceIgnoredFinalOverrides(UMaterialFunctionInstance* InFunctionInstance)
+bool UMaterialEditingLibrary::ClearMaterialFunctionInstanceSetAsideFinalOverrides(UMaterialFunctionInstance* InFunctionInstance)
 {
-	if (!InFunctionInstance || !InFunctionInstance->ClearIgnoredStaticPermutationOverrides())
+	if (!InFunctionInstance || !InFunctionInstance->ClearSetAsideStaticPermutationOverrides())
 	{
 		return false;
 	}

@@ -552,6 +552,10 @@ void FMaterialInstanceEditor::ReInitMaterialFunctionProxies()
 		TArray<FToonProfileParameterValue> ToonProfileParameterValues = FunctionInstanceProxy->ToonProfileParameterValues;
 		TArray<FFontParameterValue> FontParameterValues = FunctionInstanceProxy->FontParameterValues;
 
+		// Static parameters the user did not edit are only a copy of the asset's, which enforcing the final rule can have changed
+		// since. Restoring that copy would write the old ones back to the asset on the next apply.
+		const bool bRestoreStaticParameters = MaterialEditorInstance && MaterialEditorInstance->HasEditedFunctionStaticParameters();
+
 		const FStaticParameterSet& OldStaticParameters = FunctionInstanceProxy->GetStaticParameters();
 		TArray<FStaticSwitchParameter> StaticSwitchParameters = OldStaticParameters.StaticSwitchParameters;
 		TArray<FStaticComponentMaskParameter> StaticComponentMaskParameters = OldStaticParameters.EditorOnly.StaticComponentMaskParameters;
@@ -674,6 +678,8 @@ void FMaterialInstanceEditor::ReInitMaterialFunctionProxies()
 		}
 
 		// Restore static parameters, filtering those that no-longer exist
+		if (bRestoreStaticParameters)
+		{
 		FStaticParameterSet StaticParametersOverride = FunctionInstanceProxy->GetStaticParameters();
 
 		FunctionInstanceProxy->GetAllStaticSwitchParameterInfo(OutParameterInfo, Guids);
@@ -701,6 +707,7 @@ void FMaterialInstanceEditor::ReInitMaterialFunctionProxies()
 		}
 
 		FunctionInstanceProxy->UpdateStaticPermutation(StaticParametersOverride);
+		}
 
 		// Refresh and apply to preview
 		FunctionInstanceProxy->PreEditChange(NULL);

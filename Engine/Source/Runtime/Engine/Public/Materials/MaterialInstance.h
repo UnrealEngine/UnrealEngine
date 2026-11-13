@@ -713,6 +713,90 @@ private:
 };
 #endif // WITH_EDITORONLY_DATA
 
+/**
+ * The overrides of a material instance that a final ancestor does not allow: static parameters, its layer stack, and the base
+ * property and usage flag overrides that need a static permutation. UMaterialInstance::EnforceFinal moves them here, so what the
+ * instance stores is what it renders with, and puts them back when the instance no longer has a final ancestor.
+ */
+USTRUCT()
+struct FMaterialInstanceFinalStash
+{
+	GENERATED_BODY()
+
+	/** False when nothing is set aside, the other members are then empty. */
+	UPROPERTY()
+	bool bValid = false;
+
+	UPROPERTY()
+	FStaticParameterSetRuntimeData StaticParametersRuntime;
+
+	UPROPERTY()
+	FStaticParameterSetEditorOnlyData StaticParameters;
+
+	/** Only the overrides that need a static permutation are read back. */
+	UPROPERTY()
+	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
+
+};
+
+/**
+ * Which stack the layer and blend parameter values of a material instance are keyed by, when it is not the one it authored them
+ * against. Layer values are keyed by position in a stack. Below a final ancestor the stack an instance inherits can change under
+ * it, when its own stack or a parent's is set aside or put back, or the final ancestor's changes, and its values then follow their
+ * layers by guid. See UMaterialInstance::EnforceFinal. Kept apart from FMaterialInstanceFinalStash, the overrides set aside can be
+ * discarded while the values stay keyed as they are.
+ */
+USTRUCT()
+struct FMaterialInstanceLayerValueKeys
+{
+	GENERATED_BODY()
+
+	/** The layer guids of the stack the instance's layer and blend parameter values are keyed by. Empty when that is the stack they were authored against. */
+	UPROPERTY()
+	TArray<FGuid> LayerValueGuids;
+
+	/** The layers of the dormant values below. The first entry is not a layer. */
+	UPROPERTY()
+	TArray<FGuid> DormantLayerGuids;
+
+	/**
+	 * Dormant layer and blend parameter values: those of layers the stack the instance's values are keyed by does not have,
+	 * keyed by DormantLayerGuids. They come back when a stack with their layer is the one the values are keyed by.
+	 */
+	UPROPERTY()
+	TArray<FScalarParameterValue> ScalarParameterValues;
+
+	UPROPERTY()
+	TArray<FVectorParameterValue> VectorParameterValues;
+
+	UPROPERTY()
+	TArray<FDoubleVectorParameterValue> DoubleVectorParameterValues;
+
+	UPROPERTY()
+	TArray<FTextureParameterValue> TextureParameterValues;
+
+	UPROPERTY()
+	TArray<FTextureCollectionParameterValue> TextureCollectionParameterValues;
+
+	UPROPERTY()
+	TArray<FParameterCollectionParameterValue> ParameterCollectionParameterValues;
+
+	UPROPERTY()
+	TArray<FRuntimeVirtualTextureParameterValue> RuntimeVirtualTextureParameterValues;
+
+	UPROPERTY()
+	TArray<FSparseVolumeTextureParameterValue> SparseVolumeTextureParameterValues;
+
+	UPROPERTY()
+	TArray<FFontParameterValue> FontParameterValues;
+
+	UPROPERTY()
+	TArray<FToonProfileParameterValue> ToonProfileParameterValues;
+
+	UPROPERTY()
+	TArray<FMaterialCacheFieldParameterValue> MaterialCacheFieldParameterValues;
+};
+
 UCLASS(MinimalAPI, Optional)
 class UMaterialInstanceEditorOnlyData : public UMaterialInterfaceEditorOnlyData
 {
@@ -947,6 +1031,14 @@ public:
 	/** Array of enumeration objects for use by scalar parameter enumeration indices. */ 
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UObject>> EnumerationObjects;
+
+	/** Overrides set aside for a final ancestor, see EnforceFinal. Kept on the instance, the editor only data object is also cooked for cooked editors. */
+	UPROPERTY()
+	FMaterialInstanceFinalStash FinalStash;
+
+	/** Set while the instance's layer and blend parameter values are keyed by a stack other than the one they were authored against, see EnforceFinal. */
+	UPROPERTY()
+	FMaterialInstanceLayerValueKeys LayerValueKeys;
 #endif
 
 	UPROPERTY(EditAnywhere, Category=MaterialInstance)
@@ -957,9 +1049,8 @@ public:
 	bool bDisallowStaticParameterPermutations;
 
 	/**
-	 * Set on transient instances that only exist to force static mesh usage for editor previews and thumbnails. Below a final
-	 * ancestor such an instance keeps that one usage override, so it gets a permutation, and compiles with the final ancestor's
-	 * static state, so it renders like its parent. Never saved.
+	 * Set on transient instances that only exist to force static mesh usage for editor previews and thumbnails. It is the one
+	 * instance that keeps its overrides, and so its own permutation, below a final ancestor, see EnforceFinal. Never saved.
 	 */
 	bool bIsStaticMeshUsagePreview = false;
 #endif
@@ -1329,21 +1420,33 @@ public:
 	ENGINE_API void ValidateStaticPermutationAllowed();
 
 	/**
-	 * Returns true if this instance has authored static parameter, material layer or permuting base property overrides, whether
-	 * or not a final ancestor makes it ignore them.
+	 * Returns true if this instance stores static parameter, material layer or permuting base property overrides. Below a final
+	 * ancestor it stores none once EnforceFinal has run, see HasSetAsideStaticPermutationOverrides for the ones set aside.
 	 */
 	ENGINE_API bool HasStaticPermutationOverrides() const;
 
-	/** Returns true if a final ancestor is making this instance ignore static parameter or permuting base property overrides it has authored. */
-	ENGINE_API bool HasIgnoredStaticPermutationOverrides() const;
+	/**
+	 * Keeps the rule that an instance below a final ancestor stores no override that needs a static permutation, so every reader
+	 * of its static parameters, layer stack and base property overrides sees what it renders with. Overrides that break the rule
+	 * are moved to FinalStash, or dropped if overrides are already set aside there.
+	 * Returns true if anything changed.
+	 */
+	ENGINE_API bool EnforceFinal();
+
+	/** Returns true if overrides of this instance are set aside for a final ancestor, see EnforceFinal. */
+	ENGINE_API bool HasSetAsideStaticPermutationOverrides() const;
 
 	/**
-	 * Clears the overrides a final ancestor makes this instance ignore: static switches, component masks, permuting base
-	 * properties and usage flags. A layer stack is reset to the outermost final ancestor's, layer parameter values follow
-	 * their layer by guid and are dropped for layers that go. Returns false if there was nothing to clear.
-	 * The rendered result does not change, these overrides were already ignored.
+	 * Returns true if a static switch or component mask override of InParameterInfo is set aside for a final ancestor.
+	 * InParameterInfo is keyed by the layer stack the instance renders with, as the editor lists its parameters.
 	 */
-	ENGINE_API bool ClearIgnoredStaticPermutationOverrides();
+	ENGINE_API bool IsStaticParameterSetAsideForFinal(FMaterialParameterInfo const& InParameterInfo) const;
+
+	/**
+	 * Discards the overrides set aside for a final ancestor, so they do not come back if the instance stops having one.
+	 * Returns false if there were none. The rendered result does not change.
+	 */
+	ENGINE_API bool ClearSetAsideStaticPermutationOverrides();
 
 	/**
 	 * Recomputes the static permutations of the loaded descendants after bFinal changed, and rebuilds their open instance editors.
@@ -1351,13 +1454,6 @@ public:
 	 * the material instance editor applying its copy of the flag, which is also its undo and redo path.
 	 */
 	ENGINE_API void RefreshDescendantsAfterFinalChange();
-
-	/**
-	 * Gets the layer stack of the outermost final ancestor, with link states relative to this instance's direct parent, which
-	 * can hold its own ignored stack. OutRemapLayerIndices maps each layer of InLayers to its index in OutLayers by guid,
-	 * INDEX_NONE for layers OutLayers does not have. Returns false if this instance has no final ancestor or it has no layers.
-	 */
-	ENGINE_API bool GetFinalAncestorLayers(FMaterialLayersFunctions const& InLayers, FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const;
 
 	/**
 	 * Returns false for instances of landscape materials. Landscape builds its layer combinations as child instances with
@@ -1389,18 +1485,9 @@ public:
 	ENGINE_API UMaterialInstance const* FindFinalAncestor() const;
 
 	/**
-	 * Returns true when a final ancestor stops this instance having its own static permutation. Its static parameter and
-	 * permuting base property overrides are then ignored and it renders with the nearest permutation above it.
-	 */
-	ENGINE_API bool IsStaticPermutationSuppressedByFinal() const;
-
-	/** Returns true for a transient static mesh usage preview, see bIsStaticMeshUsagePreview. Always false without editor data. */
-	ENGINE_API bool IsStaticMeshUsagePreview() const;
-
-	/**
 	 * Returns the instance whose static parameters, material layers and permuting base property overrides apply to this one,
-	 * its outermost final ancestor when suppressed, else itself. Values not overridden there resolve from its parents as usual. Tools
-	 * that read static state from an instance use this, the instance's own stored overrides are kept but ignored.
+	 * its outermost final ancestor when suppressed, else itself. Values not overridden there resolve from its parents as usual.
+	 * Usage flags set automatically in the editor go to it.
 	 */
 	ENGINE_API UMaterialInstance const* GetStaticParameterSource() const;
 
@@ -1611,9 +1698,6 @@ private:
 
 	/** Second half of CacheResourceShadersForRendering, finishes caching whichever current static permutation resources were begun, recaches uniform expressions and initializes resources. */
 	void FinishCacheResourceShadersForRendering();
-
-	/** Caches the effective base properties from BasePropertyOverrides and the parent, the body of UpdateOverridableBaseProperties. */
-	void CacheOverridableBaseProperties();
 
 protected:
 

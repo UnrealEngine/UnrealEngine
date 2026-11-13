@@ -43,7 +43,7 @@ namespace MaterialLayersFunctionsTreePrivate
 {
 	FText GetLayerStackLockedToolTip()
 	{
-		return LOCTEXT("LayerStackLockedByFinal", "An ancestor instance is final, so overrides of this setting are ignored.");
+		return LOCTEXT("LayerStackLockedByFinal", "An ancestor instance is final, so this setting cannot be overridden.");
 	}
 }
 
@@ -210,52 +210,16 @@ bool SMaterialLayersFunctionsInstanceTree::IsLayerStackLocked() const
 	return FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(MaterialEditorInstance) != nullptr;
 }
 
-bool SMaterialLayersFunctionsInstanceTree::GetFinalAncestorLayers(FMaterialLayersFunctions& OutLayers, TArray<int32>& OutRemapLayerIndices) const
+bool SMaterialLayersFunctionsInstanceTree::HasSetAsideLayerStackOverride() const
 {
-	// Function instances have no layer stack to reset
-	if (!FunctionInstance || !MaterialEditorInstance || MaterialEditorInstance->bIsFunctionPreviewMaterial || !MaterialEditorInstance->SourceInstance)
+	// Function instances have no layer stack
+	if (!MaterialEditorInstance || MaterialEditorInstance->bIsFunctionPreviewMaterial || !MaterialEditorInstance->SourceInstance)
 	{
 		return false;
 	}
 
-	return MaterialEditorInstance->SourceInstance->GetFinalAncestorLayers(*FunctionInstance, OutLayers, OutRemapLayerIndices);
-}
-
-bool SMaterialLayersFunctionsInstanceTree::HasIgnoredLayerStackOverride() const
-{
-	return bHasIgnoredLayerStackOverride;
-}
-
-void SMaterialLayersFunctionsInstanceTree::UpdateHasIgnoredLayerStackOverride()
-{
-	FMaterialLayersFunctions FinalLayers;
-	TArray<int32> RemapLayerIndices;
-	bHasIgnoredLayerStackOverride = GetFinalAncestorLayers(FinalLayers, RemapLayerIndices) && *FunctionInstance != FinalLayers;
-}
-
-FReply SMaterialLayersFunctionsInstanceTree::ResetLayerStackToFinalAncestor()
-{
-	// Layer and blend parameter values are keyed by layer index, so they follow their layer by guid and are dropped with the layers that go
-	FMaterialLayersFunctions FinalLayers;
-	TArray<int32> RemapLayerIndices;
-	if (!GetFinalAncestorLayers(FinalLayers, RemapLayerIndices))
-	{
-		return FReply::Unhandled();
-	}
-
-	const FScopedTransaction Transaction(LOCTEXT("ResetLayerStackToFinalAncestor", "Reset layer stack to the final ancestor's"));
-	FunctionInstanceHandle->NotifyPreChange();
-	// Applying the stack regenerates the editor instance's parameters, undo must bring back the old ones as they are copied to the source on undo
-	MaterialEditorInstance->Modify();
-	MaterialEditorInstance->SourceInstance->Modify();
-	MaterialEditorInstance->SourceInstance->RemapLayerParameterIndices(RemapLayerIndices);
-	*FunctionInstance = MoveTemp(FinalLayers);
-	FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-	MaterialEditorInstance->RegenerateArrays();
-	CreateGroupsWidget();
-	RequestTreeRefresh();
-
-	return FReply::Handled();
+	FMaterialInstanceFinalStash const& FinalStash = MaterialEditorInstance->SourceInstance->FinalStash;
+	return FinalStash.bValid && FinalStash.StaticParametersRuntime.bHasMaterialLayers;
 }
 
 bool SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression(class UDEditorParameterValue* Parameter, int32 InIndex)
@@ -297,7 +261,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 	EHorizontalAlignment ValueAlignment = HAlign_Left;
 	FMargin RightSidePadding;
 
-	// Layer visibility, names, links and assets are all part of the static layer stack, which a final ancestor makes this instance ignore.
+	// Layer visibility, names, links and assets are all part of the static layer stack, which this instance inherits below a final ancestor.
 	// Parameter values inside the layers stay editable.
 	const bool bLayerStackLocked = Tree->IsLayerStackLocked();
 
@@ -1381,7 +1345,6 @@ void SMaterialLayersFunctionsInstanceTree::CreateGroupsWidget()
 	}
 
 	SetParentsExpansionState();
-	UpdateHasIgnoredLayerStackOverride();
 }
 
 bool SMaterialLayersFunctionsInstanceTree::IsLayerVisible(int32 Index) const
@@ -1581,7 +1544,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 					return NestedTree->RelinkLayersToParent();
 				});
 
-			// Below a final ancestor the instance ignores its layer stack, so no layers may be added and an existing override is flagged
+			// Below a final ancestor the instance inherits its layer stack, so no layers may be added and a stack set aside is flagged
 			const bool bLayerStackLocked = FMaterialPropertyHelpers::FindFinalAncestorOfEditedAsset(Cast<UMaterialEditorInstanceConstant>(MaterialEditorInstance)) != nullptr;
 
 			TSharedRef<SWidget> HeaderNameWidget = SNew(STextBlock)
@@ -1590,10 +1553,10 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 			{
 				TAttribute<bool> HasLayerStackOverride = TAttribute<bool>::CreateSPLambda(this, [this]() -> bool
 					{
-						return NestedTree->HasIgnoredLayerStackOverride();
+						return NestedTree->HasSetAsideLayerStackOverride();
 					});
-				HeaderNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithIgnoredOverrideWarning(HeaderNameWidget, HasLayerStackOverride,
-					LOCTEXT("IgnoredLayerStackOverride", "An ancestor instance is final, so this layer stack override is ignored. Use Reset Layer Stack to remove it."));
+				HeaderNameWidget = FMaterialPropertyHelpers::WrapNameWidgetWithSetAsideOverrideWarning(HeaderNameWidget, HasLayerStackOverride,
+					LOCTEXT("SetAsideLayerStackOverride", "An ancestor instance is final, so this instance's own layer stack is set aside and the inherited one is shown. Clear Set Aside Overrides discards it."));
 			}
 
 			HeaderBox = SNew(SHorizontalBox)
@@ -1641,28 +1604,6 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				[
 					SNullWidget::NullWidget
 				];
-
-			// Below a final ancestor resetting the whole stack is the only structure edit, it supersedes Relink
-			if (IsEditable() && bLayerStackLocked)
-			{
-				HeaderBox->AddSlot()
-					.AutoWidth()
-					.Padding(2.0f)
-					[
-						SNew(SButton)
-							.Text(LOCTEXT("ResetLayerStack", "Reset Layer Stack"))
-							.HAlign(HAlign_Center)
-							.OnClicked_Lambda([this]()
-								{
-									return NestedTree->ResetLayerStackToFinalAncestor();
-								})
-							.ToolTipText(LOCTEXT("ResetLayerStackToolTip", "Resets the layer stack to the final ancestor's. Layer parameter overrides are kept for layers that remain."))
-							.Visibility_Lambda([this]()
-								{
-									return NestedTree->HasIgnoredLayerStackOverride() ? EVisibility::Visible : EVisibility::Collapsed;
-								})
-					];
-			}
 
 			if (IsEditable())
 			{

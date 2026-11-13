@@ -1063,12 +1063,25 @@ void UMaterialEditorInstanceConstant::ApplySourceFunctionChanges()
 		SourceFunction->SparseVolumeTextureParameterValues = SourceInstance->SparseVolumeTextureParameterValues;
 		SourceFunction->FontParameterValues = SourceInstance->FontParameterValues;
 
-		SourceFunction->StaticSwitchParameterValues = SourceInstance->GetStaticParameters().StaticSwitchParameters;
-		const FStaticParameterSetEditorOnlyData& StaticParameters = SourceInstance->GetEditorOnlyStaticParameters();
-		SourceFunction->StaticComponentMaskParameterValues = StaticParameters.StaticComponentMaskParameters;
+		// Static parameters the user did not edit are a copy of the source's, which enforcing the final rule can have changed since
+		if (HasEditedFunctionStaticParameters())
+		{
+			SourceFunction->StaticSwitchParameterValues = SourceInstance->GetStaticParameters().StaticSwitchParameters;
+			SourceFunction->StaticComponentMaskParameterValues = SourceInstance->GetEditorOnlyStaticParameters().StaticComponentMaskParameters;
+		}
+		SyncedFunctionStaticSwitchParameters = SourceInstance->GetStaticParameters().StaticSwitchParameters;
+		SyncedFunctionStaticComponentMaskParameters = SourceInstance->GetEditorOnlyStaticParameters().StaticComponentMaskParameters;
 
 		// Also reached from undo and redo. UpdateMaterialFunction below recompiles the dependents, which bFinal changes.
+		const bool bFinalChanged = static_cast<bool>(SourceFunction->bFinal) != static_cast<bool>(bFinal);
 		SourceFunction->bFinal = bFinal;
+
+		// The static overrides copied above went past the row locks, such as by pasting parameters
+		SourceFunction->EnforceFinal();
+		if (bFinalChanged)
+		{
+			SourceFunction->EnforceFinalOnDescendants();
+		}
 
 		SourceFunction->MarkPackageDirty();
 		bIsFunctionInstanceDirty = false;
@@ -1137,6 +1150,20 @@ void UMaterialEditorInstanceConstant::SetSourceFunction(UMaterialFunctionInstanc
 	{
 		bFinal = SourceFunction->bFinal;
 	}
+
+	// The preview instance was just built from the source function
+	if (SourceFunction && SourceInstance)
+	{
+		SyncedFunctionStaticSwitchParameters = SourceInstance->GetStaticParameters().StaticSwitchParameters;
+		SyncedFunctionStaticComponentMaskParameters = SourceInstance->GetEditorOnlyStaticParameters().StaticComponentMaskParameters;
+	}
+}
+
+bool UMaterialEditorInstanceConstant::HasEditedFunctionStaticParameters() const
+{
+	return bIsFunctionPreviewMaterial && SourceInstance
+		&& (SourceInstance->GetStaticParameters().StaticSwitchParameters != SyncedFunctionStaticSwitchParameters
+			|| SourceInstance->GetEditorOnlyStaticParameters().StaticComponentMaskParameters != SyncedFunctionStaticComponentMaskParameters);
 }
 
 void UMaterialEditorInstanceConstant::UpdateSourceInstanceParent()
