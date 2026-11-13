@@ -1006,10 +1006,18 @@ namespace ObjectTools
 		const FString& PkgName = MoveInfo.FullPackageName;
 		const FString& ObjName = MoveInfo.NewObjName;
 
-		// Make sure the referenced object is deselected before duplicating it.
+		// Make sure the referenced object is deselected before duplicating it, and only reselect it afterwards if it was selected.
+		// Selecting an object nobody selected (e.g. a transient asset duplicated by a script) would leave an element handle
+		// in the global selection that outlives the object once it is garbage collected.
+		bool bWasSelected = false;
 		if (GEditor != nullptr)
 		{
-			GEditor->GetSelectedObjects()->Deselect(Object);
+			USelection* SelectedObjects = GEditor->GetSelectedObjects();
+			bWasSelected = SelectedObjects->IsSelected(Object);
+			if (bWasSelected)
+			{
+				SelectedObjects->Deselect(Object);
+			}
 		}
 
 		// Keep a level copy out of any open transaction (a script's, for instance). Undo can't remove the new asset, it would only
@@ -1114,7 +1122,7 @@ namespace ObjectTools
 			ReturnObject = DupObject;
 		}
 
-		if (GEditor != nullptr)
+		if (GEditor != nullptr && bWasSelected)
 		{
 			GEditor->GetSelectedObjects()->Select(Object);
 		}
