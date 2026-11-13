@@ -525,6 +525,11 @@ FFieldSelectionContext SFunctionParameter::GetSelectedSelectionContext() const
 			const UFunction* Function = FunctionReference.GetFunction(WidgetBlueprintPtr);
 			PinProperty = Function ? Function->FindPropertyByName(ParameterNames.Last()) : nullptr;
 		}
+		else if (FunctionReference.GetType() == EMVVMBlueprintFunctionReferenceType::Node)
+		{
+			// A K2 node argument has no FProperty. Without a target the field list would offer every type.
+			Result.AssignableToPin = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetConversionFunctionArgumentPin(WidgetBlueprintPtr, *Binding, ParameterId, bSourceToDestination);
+		}
 	}
 
 	Result.BindingMode = EMVVMBindingMode::OneWayToDestination;

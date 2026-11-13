@@ -2,16 +2,20 @@
 
 #pragma once
 
+#include "EdGraph/EdGraphPin.h"
+#include "Framework/MVVMConversionHelper.h"
 #include "Framework/PropertyViewer/IFieldExpander.h"
 #include "Framework/PropertyViewer/IFieldIterator.h"
 #include "MVVMBlueprintPin.h"
 #include "MVVMBlueprintFunctionReference.h"
 #include "MVVMPropertyPath.h"
 #include "Types/MVVMConversionFunctionValue.h"
+#include "Types/MVVMFieldVariant.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 
 namespace UE::MVVM { struct FBindingSource; }
 
+class FMVVMConversionFunctionPinFieldFilterTest;
 class UWidgetBlueprint;
 class UWidget;
 
@@ -38,7 +42,7 @@ namespace UE::MVVM
 	public:
 		FFieldIterator_Bindable(const UWidgetBlueprint* WidgetBlueprint, EFieldVisibility InVisibilityFlags, const FProperty* InAssignableTo = nullptr, const bool InIsBindingToEvent = false, const bool bEnableConversion = false);
 		virtual TArray<FFieldVariant> GetFields(const UStruct* Struct, const FName FieldName, const UStruct* Container) const override;
-		/** True when the struct contains a field compatible with AssignableTo, directly or through any chain of traversable object/struct properties. */
+		/** True when the struct contains a field compatible with AssignableTo (or AssignableToPin), directly or through any chain of traversable object/struct properties. */
 		bool HasCompatibleDescendant(const UStruct* Struct) const;
 		EFieldVisibility GetFieldVisibilityFlags() const
 		{
@@ -47,6 +51,29 @@ namespace UE::MVVM
 		const FProperty* GetAssignableTo() const
 		{
 			return AssignableTo;
+		}
+		/**
+		 * Filter readable fields by whether they can be connected to this input pin, for targets that have no FProperty (an argument of a K2 node conversion function).
+		 * Only used when AssignableTo is null.
+		 */
+		void SetAssignableToPin(const FEdGraphPinReference& InAssignableToPin)
+		{
+			AssignableToPin = InAssignableToPin;
+			UnlinkedPinTemplate.Reset();
+			SubtreeCompatibilityCache.Reset();
+			PerQueryNegativeCache.Reset();
+		}
+		/**
+		 * The pin set by SetAssignableToPin as it is once its current link is replaced (see FUnlinkedPinTemplate).
+		 * Null if there is none, AssignableTo is set, or the pin no longer exists.
+		 */
+		const UEdGraphPin* GetAssignableToPin() const;
+		/** Can Field, read from Container, be selected as the value: not only listed as the path to a compatible field. */
+		bool CanSelectAsValue(const UStruct* Container, const FMVVMConstFieldVariant& Field, bool bInEnableConversion) const;
+		/** Does the node owning the pin refuse a value of that type (see FNodeConnectionVeto). */
+		bool IsConnectionDisallowedByNode(const UEdGraphPin& Pin, const FEdGraphPinType& SourcePinType) const
+		{
+			return NodeConnectionVeto.IsDisallowed(Pin, SourcePinType);
 		}
 		bool IsConversionEnabled() const
 		{
@@ -65,9 +92,12 @@ namespace UE::MVVM
 		TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint; 
 		EFieldVisibility FieldVisibilityFlags = EFieldVisibility::All;
 		const FProperty* AssignableTo = nullptr;
+		FEdGraphPinReference AssignableToPin;
+		mutable FNodeConnectionVeto NodeConnectionVeto;
+		mutable FUnlinkedPinTemplate UnlinkedPinTemplate;
 		bool bIsBindingToEvent = false;
 		bool bEnableConversion = false;
-		/** Memoized HasCompatibleDescendant results. Keyed on the struct alone: AssignableTo and the visibility flags are fixed for the iterator's lifetime, and EnableConversion resets the cache. */
+		/** Memoized HasCompatibleDescendant results. Keyed on the struct alone: the assignable target and the visibility flags are fixed for the iterator's lifetime, and EnableConversion and SetAssignableToPin reset the cache. */
 		mutable TMap<const UStruct*, bool> SubtreeCompatibilityCache;
 		/** Structs currently being evaluated by HasCompatibleDescendant, to cut reference cycles. */
 		mutable TSet<const UStruct*> SubtreeQueryInProgress;
@@ -87,7 +117,7 @@ namespace UE::MVVM
 		virtual TOptional<const UStruct*> GetExpandedFunction(const UFunction* Function) const override;
 	};
 
-	/** Genereate the icon for the binding type. */
+	/** Generate the icon for the binding type. */
 	TSharedRef<SWidget> ConstructFieldPreSlot(const UWidgetBlueprint* WidgetBlueprint, UE::PropertyViewer::SPropertyViewer::FHandle Handle, const FFieldVariant FieldPath, const bool bIsForEvent = false);
 
 	struct FMVVMFieldConversion : TSharedFromThis<FMVVMFieldConversion>
@@ -108,6 +138,8 @@ namespace UE::MVVM
 	 */
 	class SSourceBindingList : public SCompoundWidget
 	{
+		friend ::FMVVMConversionFunctionPinFieldFilterTest;
+
 	public:
 		DECLARE_DELEGATE_OneParam(FOnDoubleClicked, const FMVVMBlueprintPropertyPath&);
 	
@@ -123,6 +155,12 @@ namespace UE::MVVM
 			 * Eg. bool -> bool, int32 -> int64, float -> double
 			 */
 			SLATE_ARGUMENT_DEFAULT(const FProperty*, AssignableTo) = nullptr;
+
+			/**
+			 * Show only properties that can be connected to the given input pin.
+			 * For targets that have no FProperty, such as an argument of a K2 node conversion function. Ignored when AssignableTo is set.
+			 */
+			SLATE_ARGUMENT(FEdGraphPinReference, AssignableToPin)
 
 			/**
 			* If enabled, will show properties that can be converted to AssignableTo. 

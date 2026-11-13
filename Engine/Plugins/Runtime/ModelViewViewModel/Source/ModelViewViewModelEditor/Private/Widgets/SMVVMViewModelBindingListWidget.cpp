@@ -7,6 +7,8 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetTree.h"
 #include "BlueprintEditorSettings.h"
+#include "EdGraphSchema_K2.h"
+#include "K2Node.h"
 #include "Editor/EditorEngine.h"
 #include "Extensions/UIComponentContainer.h"
 #include "GraphEditorSettings.h"
@@ -59,6 +61,7 @@ namespace Private
 			, bAllowComponentProperty(bAllowComponentProperty)
 			, bCanConvert(bCanConvert)
 			, FieldIterator(FieldIterator)
+			, AssignableToPin(FieldIterator ? FieldIterator->GetAssignableToPin() : nullptr)
 		{}
 
 		const UWidgetBlueprint* WidgetBlueprint;
@@ -71,6 +74,10 @@ namespace Private
 		bool bCanConvert;
 		/** Enables the HasCompatibleDescendant path-node rescue; null disables it. */
 		const FFieldIterator_Bindable* FieldIterator;
+		/** Input pin the field is assigned to, when the target has no FProperty. Comes from FieldIterator and is null whenever AssignableTo is set. */
+		const UEdGraphPin* AssignableToPin;
+		/** The field is checked as the selected value: being the path to a compatible field is not enough. */
+		bool bIsSelectedValue = false;
 	};
 
 	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs, const FMVVMFieldVariant& FieldVariant);
@@ -79,6 +86,57 @@ namespace Private
 	bool PassFilter_PathNode(const FPassFilterInputs& Inputs, const FProperty* Property, bool bIsFunctionReturn);
 
 	TArray<FMVVMFieldConversion> GetCompatibleSourceConversions(const UWidgetBlueprint* WidgetBlueprint, const FProperty* Source, const FProperty* Destination, bool bReturnFirst);
+
+	bool HasAssignableTarget(const FPassFilterInputs& Inputs)
+	{
+		return Inputs.AssignableTo != nullptr || Inputs.AssignableToPin != nullptr;
+	}
+
+	// Same rules as the conversion graph schema's CanCreateConnection, which is what assigning a path to the pin goes through, so a listed field is one the pin accepts.
+	bool CanConnectToPin(const UWidgetBlueprint* WidgetBlueprint, const FProperty* Source, const UEdGraphPin& Pin, const FFieldIterator_Bindable& FieldIterator)
+	{
+		const UEdGraphSchema_K2* Schema = Cast<const UEdGraphSchema_K2>(Pin.GetSchema());
+		FEdGraphPinType SourcePinType;
+		if (Source == nullptr || Schema == nullptr || Pin.bOrphanedPin || !Schema->ConvertPropertyToPinType(Source, SourcePinType))
+		{
+			return false;
+		}
+
+		// UMVVMConversionFunctionGraphSchema::CanCreateConnection refuses this even though the K2 conversion rules below accept it (ConvertAsset).
+		if (SourcePinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject && Pin.PinType.PinCategory == UEdGraphSchema_K2::PC_Object)
+		{
+			return false;
+		}
+
+		if (FieldIterator.IsConnectionDisallowedByNode(Pin, SourcePinType))
+		{
+			return false;
+		}
+
+		const UClass* CallingContext = nullptr;
+		if (WidgetBlueprint)
+		{
+			CallingContext = WidgetBlueprint->SkeletonGeneratedClass ? WidgetBlueprint->SkeletonGeneratedClass : WidgetBlueprint->GeneratedClass;
+		}
+		return Schema->ArePinTypesCompatible(SourcePinType, Pin.PinType, CallingContext)
+			|| Schema->SearchForAutocastFunction(SourcePinType, Pin.PinType).IsSet()
+			|| Schema->FindSpecializedConversionNode(SourcePinType, Pin, false).IsSet();
+	}
+
+	/** Can a value read from Source be assigned to the target. */
+	bool IsReadableCompatible(const FPassFilterInputs& Inputs, const FProperty* Source)
+	{
+		if (Inputs.AssignableTo)
+		{
+			return BindingHelper::ArePropertiesCompatible(Source, Inputs.AssignableTo);
+		}
+		// AssignableToPin comes from FieldIterator, so it is set only when FieldIterator is.
+		if (Inputs.AssignableToPin)
+		{
+			return CanConnectToPin(Inputs.WidgetBlueprint, Source, *Inputs.AssignableToPin, *Inputs.FieldIterator);
+		}
+		return true;
+	}
 
 	TOptional<FFieldVariant> PassFilter(const FPassFilterInputs& Inputs)
 	{
@@ -115,7 +173,7 @@ namespace Private
 				}
 
 				const FProperty* ReturnProperty = BindingHelper::GetReturnProperty(Function);
-				bool bDoCompatibleTest = ReturnProperty == nullptr || Inputs.AssignableTo != nullptr;
+				bool bDoCompatibleTest = ReturnProperty == nullptr || HasAssignableTarget(Inputs);
 				bool bDoWritableTest = true;
 				// Do we allow walking up the tree
 				if (CastField<FObjectPropertyBase>(ReturnProperty))
@@ -157,7 +215,7 @@ namespace Private
 					}
 					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Readable))
 					{
-						if (Inputs.AssignableTo && !BindingHelper::ArePropertiesCompatible(ReturnProperty, Inputs.AssignableTo))
+						if (HasAssignableTarget(Inputs) && !IsReadableCompatible(Inputs, ReturnProperty))
 						{
 							// A getter returning an object/struct can still lead to a compatible field.
 							if (PassFilter_PathNode(Inputs, ReturnProperty, /*bIsFunctionReturn*/ true))
@@ -192,7 +250,7 @@ namespace Private
 					return TOptional<FFieldVariant>();
 				}
 
-				bool bDoCompatibleTest = Inputs.AssignableTo != nullptr;
+				bool bDoCompatibleTest = HasAssignableTarget(Inputs);
 				bool bDoWritableTest = true;
 				// Do we allow walking up the tree
 				if (CastField<FObjectPropertyBase>(Property))
@@ -217,7 +275,8 @@ namespace Private
 
 				if (bDoCompatibleTest)
 				{
-					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable))
+					// A pin target is always an input, nothing is written to it.
+					if (Inputs.AssignableTo && EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Writable))
 					{
 						if (!BindingHelper::ArePropertiesCompatible(Inputs.AssignableTo, Property))
 						{
@@ -234,7 +293,7 @@ namespace Private
 					}
 					if (EnumHasAllFlags(Inputs.FieldVisibilityFlags, EFieldVisibility::Readable))
 					{
-						if (!BindingHelper::ArePropertiesCompatible(Property, Inputs.AssignableTo))
+						if (!IsReadableCompatible(Inputs, Property))
 						{
 							if (PassFilter_PathNode(Inputs, Property, /*bIsFunctionReturn*/ false))
 							{
@@ -262,7 +321,7 @@ namespace Private
 	// Mirrors FFieldExpander_Bindable: a rescued node must also be expandable in the UI.
 	bool PassFilter_PathNode(const FPassFilterInputs& Inputs, const FProperty* Property, bool bIsFunctionReturn)
 	{
-		if (Inputs.FieldIterator == nullptr)
+		if (Inputs.FieldIterator == nullptr || Inputs.bIsSelectedValue)
 		{
 			return false;
 		}
@@ -387,7 +446,7 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 			TOptional<FFieldVariant> PassResult;
 			if (FilterFlags == EFilterFlag::All)
 			{
-				const bool bDoObjectProperty = AssignableTo != nullptr;
+				const bool bDoObjectProperty = AssignableTo != nullptr || GetAssignableToPin() != nullptr;
 				const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Value, Struct, FieldVisibilityFlags, AssignableTo, bDoObjectProperty, bAllowComponentProperty, bEnableConversion, this);
 				PassResult = Private::PassFilter(Params);
 			}
@@ -482,9 +541,41 @@ TArray<FFieldVariant> FFieldIterator_Bindable::GetFields(const UStruct* Struct, 
 	return Result;
 }
 
+const UEdGraphPin* FFieldIterator_Bindable::GetAssignableToPin() const
+{
+	const UEdGraphPin* Pin = AssignableTo == nullptr ? AssignableToPin.Get() : nullptr;
+	if (Pin == nullptr)
+	{
+		// The graph was rebuilt: do not keep its template, and the old graph through it, alive.
+		UnlinkedPinTemplate.Reset();
+		return nullptr;
+	}
+	return UnlinkedPinTemplate.Get(*Pin);
+}
+
+bool FFieldIterator_Bindable::CanSelectAsValue(const UStruct* Container, const FMVVMConstFieldVariant& Field, bool bInEnableConversion) const
+{
+	const UWidgetBlueprint* WidgetBlueprintPtr = WidgetBlueprint.Get();
+	TSubclassOf<UObject> AccessorClass = nullptr;
+	if (WidgetBlueprintPtr)
+	{
+		AccessorClass = WidgetBlueprintPtr->SkeletonGeneratedClass ? WidgetBlueprintPtr->SkeletonGeneratedClass : WidgetBlueprintPtr->GeneratedClass;
+	}
+
+	const FMVVMAvailableBinding Binding = Private::GetAvailableBinding(Container, Field, AccessorClass, bIsBindingToEvent);
+	if (!Binding.IsValid())
+	{
+		return false;
+	}
+
+	Private::FPassFilterInputs Params(WidgetBlueprintPtr, Binding, Container, FieldVisibilityFlags, AssignableTo, /*bDoObjectProperty*/ true, /*bAllowComponentProperty*/ false, bInEnableConversion, this);
+	Params.bIsSelectedValue = true;
+	return Private::PassFilter(Params).IsSet();
+}
+
 bool FFieldIterator_Bindable::HasCompatibleDescendant(const UStruct* Struct) const
 {
-	if (Struct == nullptr || AssignableTo == nullptr)
+	if (Struct == nullptr || (AssignableTo == nullptr && GetAssignableToPin() == nullptr))
 	{
 		return false;
 	}
@@ -694,6 +785,7 @@ void SSourceBindingList::Construct(const FArguments& InArgs, const UWidgetBluepr
 {
 	WidgetBlueprint = InWidgetBlueprint;
 	FieldIterator = MakeUnique<FFieldIterator_Bindable>(InWidgetBlueprint, InArgs._FieldVisibilityFlags, InArgs._AssignableTo, InArgs._IsBindingToEvent, InArgs._bEnableConversion);
+	FieldIterator->SetAssignableToPin(InArgs._AssignableToPin);
 	FieldExpander = MakeUnique<FFieldExpander_Bindable>();
 
 	bIsBindingToEvent = InArgs._IsBindingToEvent;
@@ -977,8 +1069,7 @@ FMVVMBlueprintPropertyPath SSourceBindingList::CreateBlueprintPropertyPath(SProp
 				const bool bIsLeaf = FieldIndex == FieldPath.Num() - 1;
 				if (bIsLeaf && FilterFlags == EFilterFlag::All)
 				{
-					const Private::FPassFilterInputs Params(WidgetBlueprint.Get(), Binding, CurrentContainer, FieldIterator->GetFieldVisibilityFlags(), FieldIterator->GetAssignableTo(), /*bDoObjectProperty*/ true, false, IsConversionEnabled(), FieldIterator.Get());
-					bPassFilter = Private::PassFilter(Params).IsSet();
+					bPassFilter = FieldIterator->CanSelectAsValue(CurrentContainer, NewField, IsConversionEnabled());
 				}
 				else
 				{
@@ -1094,8 +1185,13 @@ void SSourceBindingList::HandleDoubleClicked(SPropertyViewer::FHandle Handle, TA
 {
 	if (OnDoubleClicked.IsBound())
 	{
+		// A field that cannot be selected as the value (eg. only listed as the path to compatible fields) gives an invalid path:
+		// forwarding it would select an empty path and clear the current value.
 		FMVVMBlueprintPropertyPath ClickedPath = CreateBlueprintPropertyPath(Handle, FieldPath);
-		OnDoubleClicked.Execute(ClickedPath);
+		if (ClickedPath.IsValid())
+		{
+			OnDoubleClicked.Execute(ClickedPath);
+		}
 	}
 }
 

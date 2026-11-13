@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Framework/MVVMConversionHelper.h"
 #include "Types/MVVMConversionFunctionValue.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
@@ -97,6 +98,7 @@ private:
 	};
 	TMap<FObjectKey, FFunctionContainer> ClassOrBlueprintToFunctions;
 	TArray<TObjectPtr<UK2Node>> ConversionFunctionNodes;
+	mutable FNodeConnectionVeto NodeConnectionVeto;
 
 	TSet<FObjectKey> ObjectToRefresh; // can only be GeneratedClass or Blueprint
 	TSet<FName> ModuleToRefresh;

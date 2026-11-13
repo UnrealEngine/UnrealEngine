@@ -1137,6 +1137,7 @@ TSharedRef<SWidget> SFieldSelectorMenu::CreateBindingListPanel(const FArguments&
 		.OnDoubleClicked(this, &SFieldSelectorMenu::SetPropertyPathSelection)
 		.FieldVisibilityFlags(Private::GetFieldVisibilityFlags(SelectionContext.BindingMode, SelectionContext.bReadable, SelectionContext.bWritable))
 		.AssignableTo(AssignableToProperty)
+		.AssignableToPin(SelectionContext.AssignableToPin)
 		.IsBindingToEvent(InArgs._IsBindingToEvent)
 		.bEnableConversion(bCanConvertField);
 

@@ -6,6 +6,7 @@
 #include "Types/MVVMBindingSource.h"
 #include "Types/MVVMLinkedPinValue.h"
 
+#include "EdGraph/EdGraphPin.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
@@ -83,6 +84,8 @@ struct FFieldSelectionContext
 {
 	EMVVMBindingMode BindingMode = EMVVMBindingMode::OneWayToDestination;
 	const FProperty* AssignableTo = nullptr;
+	/** Input pin to filter against when the target has no FProperty (an argument of a K2 node conversion function). Ignored when AssignableTo is set. */
+	FEdGraphPinReference AssignableToPin;
 	TOptional<FBindingSource> FixedBindingSource;
 	bool bAllowWidgets = true;
 	bool bAllowViewModels = true;

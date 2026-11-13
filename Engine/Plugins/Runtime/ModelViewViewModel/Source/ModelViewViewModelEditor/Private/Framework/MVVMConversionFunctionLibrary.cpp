@@ -592,9 +592,8 @@ TArray<::UE::MVVM::FConversionFunctionValue> FCollection::GetFunctions(const UWi
 			{
 				check(FunctionKeyValue.Value.Functions.Num() == 1);
 				const TSharedRef<Private::FFunctionEntry_Node>& FunctionEntry = StaticCastSharedRef<Private::FFunctionEntry_Node>(FunctionKeyValue.Value.Functions[0]);
-				bool bIgnoreArray = true;
-
-				if (ReturnType && !GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(ReturnPinType, FunctionEntry->ReturnValue->PinType, WidgetBlueprintClass, bIgnoreArray))
+				// The node output feeds the destination: eg. the UObject output of K2Node_LoadAsset cannot be linked to a texture.
+				if (ReturnType && !GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(FunctionEntry->ReturnValue->PinType, ReturnPinType, WidgetBlueprintClass, /*bIgnoreArray*/ false))
 				{
 					continue;
 				}
@@ -604,7 +603,9 @@ TArray<::UE::MVVM::FConversionFunctionValue> FCollection::GetFunctions(const UWi
 					bool bFound = false;
 					for (const UEdGraphPin* PropertyPinType : FunctionEntry->Arguments)
 					{
-						if (!GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(ArgumentPinType, PropertyPinType->PinType, WidgetBlueprintClass, bIgnoreArray))
+						// Arrays are not ignored here: CanCreateConnection refuses an array on a single value input, eg. a soft texture array on Set Soft Texture Parameter.
+						if (GetDefault<UEdGraphSchema_K2>()->ArePinTypesCompatible(ArgumentPinType, PropertyPinType->PinType, WidgetBlueprintClass, /*bIgnoreArray*/ false)
+							&& !NodeConnectionVeto.IsDisallowed(*PropertyPinType, ArgumentPinType))
 						{
 							bFound = true;
 							break;

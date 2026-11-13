@@ -14,6 +14,10 @@ class UWidgetBlueprint;
 
 struct FMVVMBlueprintViewBinding;
 
+#if WITH_AUTOMATION_WORKER
+class FMVVMConversionFunctionPinFieldFilterTest;
+#endif
+
 enum class ECheckBoxState : uint8;
 enum class EMVVMBindingMode : uint8;
 
@@ -35,6 +39,10 @@ public:
 	void Construct(const FArguments& InArgs, UWidgetBlueprint* WidgetBlueprint);
 
 private:
+#if WITH_AUTOMATION_WORKER
+	friend ::FMVVMConversionFunctionPinFieldFilterTest;
+#endif
+
 	ECheckBoxState OnGetIsBindArgumentChecked() const;
 	void OnBindArgumentChecked(ECheckBoxState Checked);
 
