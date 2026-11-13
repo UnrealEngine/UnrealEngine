@@ -109,7 +109,7 @@ internal sealed class UhtRegistrations
 }
 
 [UnrealHeaderTool]
-class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? headerFile) : UhtObjectLinker(typeInfo, module, headerFile)
+class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, string fileID) : UhtObjectLinker(typeInfo, module, fileID)
 {
 	#region Public constants
 	public static string HeaderCopyright =
@@ -158,9 +158,10 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 			headerTasks[headerFile.HeaderFileTypeIndex] = factory.CreateTask(prereqs,
 				factory =>
 				{
-					new UhtCodeGenerator(typeInfo, headerFile.Module, headerFile)
-						.GenerateHeaderHFile()
-						.GenerateHeaderCppFile()
+					string fileID = headerFile.Module.GenerateFileID(headerFile);
+					new UhtCodeGenerator(typeInfo, headerFile.Module, fileID)
+						.GenerateHeaderHFile(headerFile)
+						.GenerateHeaderCppFile(headerFile)
 						;
 				});
 		}
@@ -183,7 +184,8 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 				factory =>
 				{
 					List<UhtHeaderFile> moduleSortedHeaders = module.GetSortedHeaderFiles();
-					new UhtCodeGenerator(typeInfo, module, null)
+					string fileID = module.GenerateFileID(null);
+					new UhtCodeGenerator(typeInfo, module, fileID)
 						.GenerateModuleClasses(moduleSortedHeaders)
 						.GenerateModuleInit(moduleSortedHeaders);
 				}));
@@ -674,21 +676,16 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 	/// <summary>
 	/// For a given header file, generated the .generated.h file
 	/// </summary>
-	public UhtCodeGenerator GenerateHeaderHFile()
+	public UhtCodeGenerator GenerateHeaderHFile(UhtHeaderFile headerFile)
 	{
-		if (HeaderFile == null)
-		{
-			throw new UhtIceException("Header file must be set when calling this code generator");
-		}
-
-		ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex];
+		ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[headerFile.HeaderFileTypeIndex];
 		using BorrowStringBuilder borrower = new(StringBuilderCache.Big);
 		StringBuilder builder = borrower.StringBuilder;
 
 		builder.Append(HeaderCopyright);
-		builder.Append("// IWYU pragma: private, include \"").Append(HeaderFile.IncludeFilePath).Append("\"\r\n");
+		builder.Append("// IWYU pragma: private, include \"").Append(headerFile.IncludeFilePath).Append("\"\r\n");
 
-		string strippedName = Path.GetFileNameWithoutExtension(HeaderFile.FilePath);
+		string strippedName = Path.GetFileNameWithoutExtension(headerFile.FilePath);
 		string defineName = $"{Module.ShortName.ToUpperInvariant()}_{strippedName}_generated_h".Replace('.', '_');
 
 		builder.Append("\r\n");
@@ -700,15 +697,15 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 
 		// Append the includes
 		{
-			List<string> includesToAdd = headerInfo.Headers.AddHFileIncludes(Module, HeaderFile.References.ExportTypes, []);
+			List<string> includesToAdd = headerInfo.Headers.AddHFileIncludes(Module, headerFile.References.ExportTypes, []);
 			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
 		}
 
 		builder.Append("\r\n");
 		builder.Append(DisableDeprecationWarnings).Append("\r\n");
 
-		builder.AppendHFileReferences(HeaderFile.References);
-		AppendExports(builder, UhtExportType.HeaderHFile, HeaderFile.References);
+		builder.AppendHFileReferences(headerFile.References);
+		AppendExports(builder, UhtExportType.HeaderHFile, headerFile.References);
 
 		builder.Append("\r\n");
 		builder.Append("#undef CURRENT_FILE_ID\r\n");
@@ -719,7 +716,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 
 		if (SaveExportedHeaders)
 		{
-			string headerFilePath = Factory.MakePath(HeaderFile, ".generated.h");
+			string headerFilePath = Factory.MakePath(headerFile, ".generated.h");
 			Factory.CommitOutput(headerFilePath, builder);
 		}
 		return this;
@@ -728,14 +725,9 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 	/// <summary>
 	/// For a given header file, generated the .gen.cpp file
 	/// </summary>
-	private void GenerateHeaderCppFile()
+	private void GenerateHeaderCppFile(UhtHeaderFile headerFile)
 	{
-		if (HeaderFile == null)
-		{
-			throw new UhtIceException("Header file must be set when calling this code generator");
-		}
-
-		ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex];
+		ref UhtTypeInfo.HeaderInfo headerInfo = ref TypeInfo.Headers[headerFile.HeaderFileTypeIndex];
 		using BorrowStringBuilder borrower = new(StringBuilderCache.Big);
 		StringBuilder builder = borrower.StringBuilder;
 
@@ -745,7 +737,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 		// Append the includes
 		{
 			builder.AppendInclude(headerInfo.IncludePath);
-			List<string> includesToAdd = headerInfo.Headers.AddCppFileIncludes(TypeInfo, HeaderFile, []);
+			List<string> includesToAdd = headerInfo.Headers.AddCppFileIncludes(TypeInfo, headerFile, []);
 			builder.AppendIncludes(includesToAdd, null);
 		}
 
@@ -754,21 +746,21 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 		builder.AppendCompiledInObjectFormatGuard(Session);
 
 		builder.Append("\r\n");
-		builder.Append($"void EmptyLinkFunctionForGeneratedCode{HeaderFile.FileNameWithoutExtension.Replace('.', '_')}() {{}}\r\n");
+		builder.Append($"void EmptyLinkFunctionForGeneratedCode{headerFile.FileNameWithoutExtension.Replace('.', '_')}() {{}}\r\n");
 
-		builder.AppendCppFileReferences(Session, Module, headerInfo.Headers, HeaderFile.References);
+		builder.AppendCppFileReferences(Session, Module, headerInfo.Headers, headerFile.References);
 
 		int generatedBodyStart = builder.Length;
 
-		builder.AppendLinkingMacros(Session, HeaderFile.References.SortedReferenceModules);
+		builder.AppendLinkingMacros(Session, headerFile.References.SortedReferenceModules);
 		builder.AppendLine($$"""
 				#define UHT_STRUCT_BASE(INIT) UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain>(UE::Private::AsStructBaseChain(INIT))
 				""");
 
 		// Generate the code for all the exported types
-		AppendExports(builder, UhtExportType.HeaderCppFile, HeaderFile.References);
+		AppendExports(builder, UhtExportType.HeaderCppFile, headerFile.References);
 
-		builder.AppendLinkingMacrosUndef(Session, HeaderFile.References.SortedReferenceModules);
+		builder.AppendLinkingMacrosUndef(Session, headerFile.References.SortedReferenceModules);
 		builder.AppendLine($$"""
 				#undef UHT_STRUCT_BASE
 				""");
@@ -776,7 +768,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 		if (Session.IncludeDebugOutput)
 		{
 			builder.Append("#if 0\r\n");
-			foreach (UhtObject obj in HeaderFile.References.SortedDeclarations)
+			foreach (UhtObject obj in headerFile.References.SortedDeclarations)
 			{
 				builder.Append($"\t{obj.RegisteredExternalDecl}\r\n");
 			}
@@ -790,7 +782,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 
 		{
 			using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer();
-			string cppFilePath = Factory.MakePath(HeaderFile, ".gen.cpp");
+			string cppFilePath = Factory.MakePath(headerFile, ".gen.cpp");
 			StringView generatedBody = new(borrowBuffer.Buffer.Memory);
 			if (SaveExportedHeaders)
 			{
@@ -798,7 +790,7 @@ class UhtCodeGenerator(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? he
 			}
 
 			// Save the hash of the generated body 
-			TypeInfo.Headers[HeaderFile.HeaderFileTypeIndex].BodyHash = IoHash.Compute(generatedBody.Span[generatedBodyStart..generatedBodyEnd]);
+			TypeInfo.Headers[headerFile.HeaderFileTypeIndex].BodyHash = IoHash.Compute(generatedBody.Span[generatedBodyStart..generatedBodyEnd]);
 		}
 	}
 	#endregion

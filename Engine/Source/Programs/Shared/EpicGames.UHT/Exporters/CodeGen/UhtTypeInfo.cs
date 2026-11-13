@@ -123,8 +123,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// </remarks>
 	/// <param name="typeInfo">Gathered type information about all the types</param>
 	/// <param name="module">Current module being linked</param>
-	/// <param name="headerFile">Optional header being processed</param>
-	internal class UhtObjectLinker(UhtTypeInfo typeInfo, UhtModule module, UhtHeaderFile? headerFile = null) : IUhtObjectLinker
+	/// <param name="fileID">The unique file ID used to generate macro names</param>
+	internal class UhtObjectLinker(UhtTypeInfo typeInfo, UhtModule module, string fileID) : IUhtObjectLinker
 	{
 
 		/// <summary>
@@ -138,14 +138,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public readonly UhtModule Module = module;
 
 		/// <summary>
-		/// The header file being processed
-		/// </summary>
-		public readonly UhtHeaderFile? HeaderFile = headerFile;
-
-		/// <summary>
 		/// FileID associated with the header or with the module if there is no header
 		/// </summary>
-		public readonly string FileID = module.GenerateFileID(headerFile);
+		public readonly string FileID = fileID;
 
 		/// <summary>
 		/// Factory object associated with the code generation
