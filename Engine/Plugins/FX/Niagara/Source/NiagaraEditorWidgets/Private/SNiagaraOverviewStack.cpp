@@ -149,6 +149,10 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 							})
 							.OnClicked_Lambda([this]()
 							{
+								if (StackEntry->IsFinalized())
+								{
+									return FReply::Handled();
+								}
 								const bool bWillBeExpanded = !StackEntry->GetIsExpandedInOverview();
 								FText Message = FText::Format(LOCTEXT("ChangedCollapseState", "{0} {1}"), bWillBeExpanded ?
 									LOCTEXT("ChangedCollapseState_Expanded", "Expanded") : LOCTEXT("ChangedCollapseState_Collapsed", "Collapsed"),
@@ -342,12 +346,17 @@ private:
 
 	const FSlateBrush* GetExpandButtonImage() const
 	{
+		// A rebuild finalizes entries a frame before the overview drops their rows.
+		if (StackEntry->IsFinalized())
+		{
+			return CollapsedImage;
+		}
 		return StackEntry->GetIsExpandedInOverview() ? ExpandedImage : CollapsedImage;
 	}
 
 	EVisibility GetNoteVisibility() const
 	{
-		if(StackEntry->GetStackNote() == nullptr)
+		if (StackEntry->IsFinalized() || StackEntry->GetStackNote() == nullptr)
 		{
 			return EVisibility::Collapsed;
 		}

@@ -178,8 +178,8 @@ public:
 			FScopedTransaction ScopedTransaction(FNiagaraEditorUtilities::MakeEmitterObjectTransactionText(LOCTEXT("AddStatelessModuleTransaction", "Add module"), StatelessModule, FText()));
 			StackEditorData->Modify();
 			StackEditorData->SetStatelessModuleShowWhenDisabled(UNiagaraStackStatelessModuleItem::GenerateStackEditorDataKey(StatelessModule), true);
-			UE::Niagara::AssetOperations::SetModuleEnabled(*StatelessModule, true, false);
-			// Selected here because the edit's notification can rebuild the stack, finalizing the group.
+			// Finished locally by ModuleAdded, since the operation's notification rebuilds every stack under the overview rows still drawing them.
+			UE::Niagara::AssetOperations::SetModuleEnabled(*StatelessModule, true, false, false);
 			if (TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = SystemViewModelWeak.Pin())
 			{
 				SystemViewModel->GetSelectionViewModel()->EmptySelection();
