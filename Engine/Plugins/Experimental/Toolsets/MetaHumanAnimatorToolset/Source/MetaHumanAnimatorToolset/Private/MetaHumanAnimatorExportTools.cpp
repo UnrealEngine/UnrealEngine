@@ -177,10 +177,10 @@ namespace MetaHumanAnimatorExportToolsPrivate
 
 	static bool HasNonEmptyBodyShape(const UMetaHumanPerformance* Performance)
 	{
-		//~ Preflight of the engine's MakeMHSkeletalMesh feasibility leg (ExportUtils.cpp:972-980): the tracker can only build the source mesh when at least one frame carries a solved SMPLX shape.
+		//~ Preflight of the engine's MakeSMPLFNSkeletalMesh feasibility leg in ExportAnimationSequence: the tracker can only build the source mesh when at least one frame carries a solved SMPL-FN shape.
 		for (const FFrameAnimationData& Frame : Performance->AnimationData)
 		{
-			if (!Frame.RawBodyAnimationSMPLXShape.IsEmpty())
+			if (!Frame.SMPLFNShape.IsEmpty())
 			{
 				return true;
 			}
@@ -491,7 +491,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 		{
 			return MakeFailure(
 				EPerformanceAnimationExportErrorCode::MissingTargetSkeleton,
-				TEXT("No usable body source mesh could be resolved: no frame has a non-empty RawBodyAnimationSMPLXShape."),
+				TEXT("No usable body source mesh could be resolved: no frame has a non-empty SMPLFNShape."),
 				TEXT("Escalate; project content may be incomplete. Do not retry unchanged."));
 		}
 
@@ -504,7 +504,7 @@ namespace MetaHumanAnimatorExportToolsPrivate
 			}
 			else
 			{
-				//~ Default BodyRetargeter is BodyTracker.GetMetaHumanRetargeterAssetPath() (/MetaHumanBodyTracker/RTG_MH_IKRig.RTG_MH_IKRig), exactly as the engine factory does (ExportUtils.cpp:828-831). Do not hard-code the path; load through the modular feature so a renamed plugin asset still resolves.
+				//~ Default BodyRetargeter is BodyTracker.GetMetaHumanRetargeterAssetPath() (/MetaHumanBodyTracker/SMPLFN/RTG_SMPLFN_MH.RTG_SMPLFN_MH), exactly as the engine factory does (ExportUtils.cpp:828-831). Do not hard-code the path; load through the modular feature so a renamed plugin asset still resolves.
 				IMetaHumanBodyTrackerInterface* BodyTracker = GetBodyTracker();
 				UIKRetargeter* DefaultRetargeter =
 					(BodyTracker != nullptr)
