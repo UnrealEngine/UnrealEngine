@@ -14,10 +14,15 @@ namespace UE::WebGPU
 	 * into a readback buffer from a small pool; the values are read back with an async map, and a WEBGPU_GPU line every N render
 	 * frames gives GPU ms per frame and the passes that cost most. A submission finding no free readback buffer, or the query
 	 * set not checked yet, goes untimed; a query set the browser cannot back turns pass timing off (and dynamic resolution).
+	 * The GPU ms per frame (gpu_ms) are the time covered by the frame's usable passes (a begin other than 0 and an end after
+	 * it), so time that several passes' spans share counts once. A WEBGPU_SPANS line after each WEBGPU_GPU line gives the same
+	 * frames as the sum of the passes' begin-to-end times (span_ms, the value published before; above gpu_ms where spans
+	 * overlap or a begin was not written) and the part of gpu_ms that lies before the latest pass end kept for the last closed
+	 * frame that had a usable pass (overlap_ms). A frame keeps at most 8,192 usable passes, and one with more is untimed.
 	 */
 	bool TimestampsEnabled();
 
-	/** Any thread: whether -WebGPUTimestamps asked for them (TimestampsEnabled also needs the device's feature, executor only) */
+	/** Any thread: whether -WebGPUTimestamps or a GPU frame time request asked for them (TimestampsEnabled also needs the device's feature and a query set not proven unusable, executor only) */
 	bool TimestampsRequested();
 
 	/** Any thread: whether the WEBGPU_GPU line was asked for (passes are named only then) */
@@ -35,10 +40,14 @@ namespace UE::WebGPU
 	void OnFramePresented(uint64 Frame);
 
 	/**
-	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line, and
-	 * LastGPUFrameMs gives the GPU time of the latest render frame whose submissions have all been read back: the sum of
-	 * its passes' durations (GPU busy time, not the span between them, so a CPU-bound frame's idle gaps do not count).
-	 * Any thread; negative until a frame has been timed or when timing is off. For RHISetGPUFrameCycles at the frame end.
+	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line; it or r.DynamicRes.OperationMode above 0 requests a GPU frame time.
+	 * LastGPUFrameMs gives the value last published: the time covered by the usable passes read back for one frame (overlapping spans count once; 0 if
+	 * sets were read back and none of their passes is usable; the dynamic resolution heuristic's estimate is then infinite, which sends it towards its
+	 * upper limit). A frame publishes when the first readback of a later frame closes it while a GPU frame time is requested, unless one of its
+	 * submissions went untimed, it has more usable passes than MaxFrameSpans, or it began in an ended timing epoch; then, and for a frame without any
+	 * timed pass, the last value stays. Passes whose timestamps are lost unseen (for example a failed readback, a pass past MaxTimedPasses, passes before
+	 * timing was on) are left out: the frame publishes what was read. Any thread; negative until a frame publishes (from the start and after timing
+	 * restarts), while no GPU frame time is requested, and once the query set proves unusable. Read by RHIEndFrame for the GPU profiler (FFrameTime).
 	 */
 	bool GPUFrameTimeRequested();
 	double LastGPUFrameMs();

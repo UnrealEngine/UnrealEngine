@@ -15,7 +15,7 @@ using namespace UE::WebGPU;
 
 namespace
 {
-	constexpr uint32 MaxTimedPasses = 512;   // per submission; passes past it go untimed
+	constexpr uint32 MaxTimedPasses = 512;   // per submission; passes past it get no timestamps, and the frame publishes without them
 	constexpr int32 NumSets = 64;            // submissions in flight with their readback pending (about 5 a frame; 16 ran out on
 	                                         // a desktop whose readbacks lag a few frames, and the untimed submissions read as GPU idle)
 
@@ -41,6 +41,54 @@ namespace
 		bool bBusy = false;             // recording, or its map is pending
 	};
 
+	constexpr int32 MaxFrameSpans = 16 * int32(MaxTimedPasses);   // pass spans kept per frame; a frame with more usable passes is untimed
+
+	/** A pass's begin and end timestamps, in nanoseconds */
+	struct FPassSpan
+	{
+		uint64 Begin = 0;
+		uint64 End = 0;
+	};
+
+	/** What a frame's usable passes cover, in nanoseconds */
+	struct FPassSpanUnion
+	{
+		uint64 BusyNs = 0;      // covered by at least one pass
+		uint64 OverlapNs = 0;   // the part of BusyNs before the PrevFrameEnd given to UnionOfPassSpans
+		uint64 LastEnd = 0;     // the latest pass end; 0 without a pass
+	};
+
+	/**
+	 * The time covered by at least one of Spans (each has a begin other than 0 and an end after it). Sorted by begin and swept
+	 * once, a span counts from the later of its begin and the latest end before it, so time that spans share counts once
+	 */
+	FPassSpanUnion UnionOfPassSpans(TArray<FPassSpan>& Spans, uint64 PrevFrameEnd)
+	{
+		Spans.Sort([](const FPassSpan& A, const FPassSpan& B) { return A.Begin < B.Begin; });
+		FPassSpanUnion Union;
+		for (const FPassSpan& Span : Spans)
+		{
+			const uint64 From = FMath::Max(Span.Begin, Union.LastEnd);
+			if (Span.End > From)
+			{
+				Union.BusyNs += Span.End - From;
+				const uint64 Before = FMath::Min(Span.End, PrevFrameEnd);
+				Union.OverlapNs += Before > From ? Before - From : 0;
+				Union.LastEnd = Span.End;
+			}
+		}
+		return Union;
+	}
+
+	/** A render frame's GPU ms for the log lines */
+	struct FFrameGpuMs
+	{
+		double BusyMs = 0.0;      // the time covered by its usable passes (gpu_ms); known once the frame is closed
+		double SpanMs = 0.0;      // the sum of its passes' begin-to-end times, the value published before the union
+		                          // (span_ms; as then, a pass whose begin was not written counts its end)
+		double OverlapMs = 0.0;   // the part of BusyMs before PrevFrameEnd (overlap_ms)
+	};
+
 	struct FTimestamps
 	{
 		FTimestampSet Sets[NumSets];
@@ -50,24 +98,26 @@ namespace
 		WGPUPassTimestampWrites Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
 		// Accumulated since the last line
 		TMap<FString, double> PassMs;
-		TMap<uint32, double> FrameMs;   // per render frame read back
-		TSet<uint32> UntimedFrames;     // frames with a submission that found no free set or an unchecked query set: left out of gpu_ms
+		TMap<uint32, FFrameGpuMs> FrameMs;   // per render frame read back
+		TSet<uint32> UntimedFrames;     // frames with a submission that found no free set or an unchecked query set, or with more
+		                                // usable passes than MaxFrameSpans: not published, and left out of gpu_ms, span_ms, overlap_ms
 		double TotalMs = 0.0;
 		uint64 Timed = 0, Untimed = 0;
 		bool bNoFreeSet = false;   // this submission had a pass and found every set busy, or the query set not checked yet
 		uint32 LastReportFrame = 0;
 		bool bStarted = false;
-		// The frame being summed; it is published once a later frame's readback arrives
+		// The frame being read back; a later frame's first readback closes it (which frames publish: LastGPUFrameMs, WebGPUQueries.h)
 		uint32 SumFrame = 0;
 		uint32 SumEpoch = 0;   // the epoch of SumFrame's sets
-		double SumMs = 0.0;
+		TArray<FPassSpan> FrameSpans;   // SumFrame's usable passes read back so far (the first MaxFrameSpans of them)
+		uint64 PrevFrameEnd = 0;        // the latest end among the kept passes of the last closed frame that had one, for overlap_ms
 	};
 
 	std::atomic<double> GLastGPUFrameMs { -1.0 };
 	// The frame a timestamp set belongs to: the executor's, the frame of its next present (OnFramePresented). The render thread's
 	// counter runs a frame ahead of the executor's submits when the frame rate is uncapped
 	std::atomic<uint32> GExecutorFrame { 1 };
-	// Counts the times GPU frame timing was turned off, so a frame summed before a stop is never published after a restart
+	// Counts the times GPU frame timing was turned off, so a frame read back before a stop is never published after a restart
 	std::atomic<uint32> GTimingEpoch { 0 };
 	std::atomic<bool> GTimingWasRequested { false };
 
@@ -196,8 +246,9 @@ namespace
 			if (Count++ == 16) { break; }
 			Top += FString::Printf(TEXT(" %s=%.2f"), *Pair.Key.Replace(TEXT(" "), TEXT("_")), Pair.Value / Frames);
 		}
-		// Gpu_ms over the frames whose submissions were all timed, not over every frame of the interval
-		double TimedMs = 0.0;
+		// Gpu_ms over the frames whose submissions were all timed and that stayed within MaxFrameSpans, not over every frame of
+		// the interval
+		double TimedMs = 0.0, SpanMs = 0.0, OverlapMs = 0.0;
 		int32 TimedFrames = 0;
 		for (auto It = T.FrameMs.CreateIterator(); It; ++It)
 		{
@@ -207,13 +258,19 @@ namespace
 			}
 			if (!T.UntimedFrames.Contains(It.Key()))
 			{
-				TimedMs += It.Value();
+				TimedMs += It.Value().BusyMs;
+				SpanMs += It.Value().SpanMs;
+				OverlapMs += It.Value().OverlapMs;
 				++TimedFrames;
 			}
 			It.RemoveCurrent();
 		}
 		UE_LOGF(LogWebGPU, Display, "WEBGPU_GPU frame=%u frames=%u gpu_ms=%.2f timed_frames=%d passes=%d timed_submits=%llu untimed_submits=%llu top (per frame of the interval):%ls",
 			Frame, Frames, TimedFrames ? TimedMs / TimedFrames : 0.0, TimedFrames, T.PassMs.Num(), (unsigned long long)T.Timed, (unsigned long long)T.Untimed, *Top);
+		// The same frames by the sum of their passes' begin-to-end times (span_ms is above gpu_ms where spans overlap or a begin
+		// was not written), and the part of gpu_ms before the latest end kept for the last closed frame that had a usable pass
+		UE_LOGF(LogWebGPU, Display, "WEBGPU_SPANS frame=%u frames=%u span_ms=%.2f overlap_ms=%.2f",
+			Frame, Frames, TimedFrames ? SpanMs / TimedFrames : 0.0, TimedFrames ? OverlapMs / TimedFrames : 0.0);
 		T.PassMs.Reset();
 		T.TotalMs = 0.0;
 		T.Timed = T.Untimed = 0;
@@ -658,7 +715,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 	if (T.Current < 0 && (T.bNoFreeSet || T.QuerySetCheck.load() != uint8(EQuerySetCheck::Usable)))
 	{
 		// the query set's check is not back (about a frame), or an earlier pass of this submission went untimed: the whole
-		// submission stays untimed, so a frame is either timed in full or left out of the GPU frame time
+		// submission stays untimed and its frame is marked untimed, so that frame does not publish (LastGPUFrameMs, WebGPUQueries.h)
 		T.bNoFreeSet = true;
 		return nullptr;
 	}
@@ -766,15 +823,26 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		const int32 Passes = Set.Names.Num();
 		if (Set.Frame != T.SumFrame)
 		{
-			// Readbacks arrive in submission order, so a later frame's first one closes the frame being summed
+			// Readbacks arrive in submission order, so a later frame's first one closes the frame being read back. Its GPU time
+			// is the time covered by its usable passes, not the sum of the passes' spans, which overlap on some GPUs
+			const FPassSpanUnion Union = UnionOfPassSpans(T.FrameSpans, T.PrevFrameEnd);
+			T.FrameSpans.Reset();
+			if (Union.LastEnd != 0)
+			{
+				T.PrevFrameEnd = Union.LastEnd;
+			}
+			if (FFrameGpuMs* Logged = T.FrameMs.Find(T.SumFrame))
+			{
+				Logged->BusyMs += double(Union.BusyNs) / 1.0e6;
+				Logged->OverlapMs += double(Union.OverlapNs) / 1.0e6;
+			}
 			if (T.SumFrame != 0 && Set.Frame > T.SumFrame && !T.UntimedFrames.Contains(T.SumFrame)
 				&& T.SumEpoch == GTimingEpoch.load() && UE::WebGPU::GPUFrameTimeRequested())
 			{
-				GLastGPUFrameMs.store(T.SumMs, std::memory_order_relaxed);
+				GLastGPUFrameMs.store(double(Union.BusyNs) / 1.0e6, std::memory_order_relaxed);
 			}
 			T.SumFrame = Set.Frame;
 			T.SumEpoch = Set.Epoch;
-			T.SumMs = 0.0;
 			for (auto It = T.UntimedFrames.CreateIterator(); It; ++It)
 			{
 				if (*It < T.SumFrame && !T.FrameMs.Contains(*It))
@@ -795,10 +863,23 @@ void UE::WebGPU::OnTimestampsSubmitted()
 					T.PassMs.FindOrAdd(Set.Names[Pass]) += Ms;
 				}
 				T.TotalMs += Ms;
-				T.SumMs += Ms;
+				// An unwritten begin or an end not after it covers no time (for the union; span_ms and the pass list count as
+				// before). The list is bounded because a frame closes only at a present (offscreen there is none); a frame with
+				// more usable passes than the bound has incomplete timing and is marked untimed
+				if (Begin != 0 && End > Begin)
+				{
+					if (T.FrameSpans.Num() < MaxFrameSpans)
+					{
+						T.FrameSpans.Add(FPassSpan{ Begin, End });
+					}
+					else
+					{
+						T.UntimedFrames.Add(Set.Frame);
+					}
+				}
 				if (TimestampInterval() > 0)
 				{
-					T.FrameMs.FindOrAdd(Set.Frame) += Ms;
+					T.FrameMs.FindOrAdd(Set.Frame).SpanMs += Ms;
 				}
 			}
 			wgpuBufferUnmap(Set.Read);
