@@ -98,6 +98,12 @@ namespace
 		TEXT("Enables writing values that range from 0 to 1 in the animation curves for debugging purposes"),
 		ECVF_Default
 	};
+
+	// True while any frame still lacks the body animation an older version made, which loading discarded
+	bool HasDiscardedLegacyBody(const TArray64<FFrameAnimationData>& InAnimationData)
+	{
+		return Algo::AnyOf(InAnimationData, [](const FFrameAnimationData& InFrame) { return InFrame.bDiscardedLegacyBody; });
+	}
 }
 
 namespace UE::Private::CaptureDataUtils
@@ -592,9 +598,9 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		bool bTimecodeAlignmentChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, TimecodeAlignment);
 		const bool bIdentityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Identity);
 		const bool bVisualizeObjectChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationObject);
-		const bool bShowSkeletonChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bShowSkeleton);
-		const bool bSkeletonOffsetChanged = MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonOffset);
-		const bool bSkeletonColorChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, SkeletonColor);
+		const bool bShowBodyChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bShowBody);
+		const bool bBodyOffsetChanged = MemberPropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyOffset);
+		const bool bBodyColorChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, BodyColor);
 		const bool bStartFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, StartFrameToProcess);
 		const bool bEndFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EndFrameToProcess);
 		const bool bRealtimeAudioChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bRealtimeAudio);
@@ -792,9 +798,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		else if (bShowSkeletonChanged || bSkeletonOffsetChanged || bSkeletonColorChanged)
+		else if (bShowBodyChanged || bBodyOffsetChanged || bBodyColorChanged)
 		{
-			OnSkeletonParamsChangedDelegate.Broadcast();
+			OnBodyParamsChangedDelegate.Broadcast();
 		}
 		else if (bStartFrameChanged || bEndFrameChanged)
 		{
@@ -990,6 +996,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
+
+	bNeedsBodyReprocess = HasDiscardedLegacyBody(AnimationData);
+
+	if (bNeedsBodyReprocess)
+	{
+		UE_LOGF(LogMetaHumanPerformance, Warning, "%ls: the body animation was made by an older version of the body tracker and has been discarded. Reprocess the performance from scratch to get it back.", *GetPathName());
+	}
 }
 
 void UMetaHumanPerformance::Serialize(FArchive& Ar)
@@ -3047,7 +3060,14 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 	if (PipelineStage >= 0)
 	{
 		FFrameAnimationData& AnimationFrame = AnimationData[AnimationFrameNumber];
+		const bool bDiscardedLegacyBody = AnimationFrame.bDiscardedLegacyBody;
 		AnimationFrame = InPipelineData->MoveData<FFrameAnimationData>(AnimationResultsPinName);
+
+		// a frame processed without producing body animation still lacks its discarded body animation
+		if (!AnimationFrame.ContainsData(EFrameAnimationDataType::Body))
+		{
+			AnimationFrame.bDiscardedLegacyBody = bDiscardedLegacyBody;
+		}
 
 		if (InputType == EDataInputType::MonoFootage)
 		{
@@ -3181,6 +3201,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		BodyTrackerFinalPipelineStage = 0;
 
 		CurrentlyProcessedPerformance.Reset();
+
+		// processed frames are replaced, so frames outside the processed range keep the flag
+		bNeedsBodyReprocess = HasDiscardedLegacyBody(AnimationData);
+
 		OnProcessingFinishedDelegate.Broadcast(InPipelineData);
 
 		if (!bBlockingProcessing)
@@ -3252,6 +3276,7 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 		AnimationData.Reset();
 		DepthMapDiagnosticResults.Reset();
 		ProcessingExcludedFrames.Reset();
+		bNeedsBodyReprocess = false;
 		return;
 	}
 
@@ -3279,7 +3304,12 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 		for (uint32 AnimationFrameNumber = StartFrameToProcess - ProcessingLimitStartFrame; AnimationFrameNumber < EndFrameToProcess - ProcessingLimitStartFrame; ++AnimationFrameNumber)
 		{
 			ContourTrackingResults[AnimationFrameNumber] = FFrameTrackingContourData();
+
+			// the frame still lacks its discarded body animation until processing replaces the frame
+			const bool bDiscardedLegacyBody = AnimationData[AnimationFrameNumber].bDiscardedLegacyBody;
 			AnimationData[AnimationFrameNumber] = FFrameAnimationData();
+			AnimationData[AnimationFrameNumber].bDiscardedLegacyBody = bDiscardedLegacyBody;
+
 			DepthMapDiagnosticResults[AnimationFrameNumber] = FDepthMapDiagnosticsResult();
 		}
 
@@ -3316,6 +3346,9 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 			}
 		}
 	}
+
+	// reset frames no longer hold discarded body animation
+	bNeedsBodyReprocess = HasDiscardedLegacyBody(AnimationData);
 }
 
 bool UMetaHumanPerformance::ContainsAnimationData() const
@@ -4116,9 +4149,9 @@ int32 UMetaHumanPerformance::Get##PARAM() \
 BLUEPRINT_SETTER_WRAPPER(const FString&, Camera)
 BLUEPRINT_SETTER_WRAPPER(ETimecodeAlignment, TimecodeAlignment)
 BLUEPRINT_SETTER_WRAPPER(UObject*, VisualizationObject)
-BLUEPRINT_SETTER_WRAPPER(bool, bShowSkeleton)
-BLUEPRINT_SETTER_WRAPPER(FVector, SkeletonOffset)
-BLUEPRINT_SETTER_WRAPPER(FColor, SkeletonColor)
+BLUEPRINT_SETTER_WRAPPER(bool, bShowBody)
+BLUEPRINT_SETTER_WRAPPER(FVector, BodyOffset)
+BLUEPRINT_SETTER_WRAPPER(FColor, BodyColor)
 BLUEPRINT_SETTER_WRAPPER(EPerformanceHeadMovementMode, HeadMovementMode)
 BLUEPRINT_SETTER_WRAPPER(bool, bAutoChooseHeadMovementReferenceFrame)
 BLUEPRINT_SETTER_WRAPPER(bool, bNeutralPoseCalibrationEnabled)

@@ -37,22 +37,15 @@ public:
 
 	virtual void Update(const FFrameAnimationData& InAnimationData) { }
 
-	virtual void SetBodyDriverSkeletalMeshComponent(TWeakObjectPtr<USkeletalMeshComponent> InSkeletalMeshComponent) { }
-
 	virtual FVector GetDebugRelativeLocation() const { return FVector::ZeroVector; }
 	virtual FRotator GetDebugRelativeRotation() const { return FRotator::ZeroRotator; }
 	virtual FVector GetCameraRelativeLocation() const { return FVector::ZeroVector; }
 
-	virtual void SetVisualizationSkeletalMeshParams(bool bInVisible, const FVector& InOffset, const FColor& InColor) { }
+	virtual void SetBodyVisualizationParams(bool bInVisible, const FVector& InOffset, const FColor& InColor) { }
 
+	/** The performer's SMPL-FN body, shaped to the solve */
 	UPROPERTY()
-	TObjectPtr<class USkeletalMesh> SMPLXSkeletalMeshSkinned;
-
-	UPROPERTY()
-	TObjectPtr<class USkeletalMesh> MHSkeletalMeshSizedBare;
-
-	UPROPERTY()
-	TObjectPtr<class USkeletalMesh> BodyDriverSkeletalMesh;
+	TObjectPtr<class USkeletalMesh> SMPLFNSkeletalMesh;
 };
 
 class IMetaHumanBodyTrackerInterface : public IModularFeature
@@ -137,11 +130,17 @@ public:
 
 	virtual FString GetBodyControlRigAssetPath() const = 0;
 
+	/** The IK retargeter from the SMPL-FN body onto a MetaHuman body */
 	virtual FString GetMetaHumanRetargeterAssetPath() const = 0;
 
-	virtual USkeletalMesh* MakeMHSkeletalMesh(UObject* InOuter, const TArray<float>& InShape) const = 0;
+	/**
+	 * Local bone transforms of the SMPL-FN skeleton for each frame's SMPL-FN body, Unreal space, centimetres,
+	 * one map per input frame. A frame without body data gets an empty map.
+	 */
+	virtual void GetSMPLFNBoneTransforms(const TArray64<FFrameAnimationData>& InAnimationData, TArray<TMap<FString, FTransform>>& OutBoneTransforms) const = 0;
 
-	virtual USkeletalMesh* MakeSMPLSkeletalMesh(UObject* InOuter, const TArray<float>& InShape) const = 0;
+	/** The SMPL-FN body as a skinned skeletal mesh on the SMPL-FN skeleton, mesh and reference pose shaped to InShape */
+	virtual USkeletalMesh* MakeSMPLFNSkeletalMesh(UObject* InOuter, const TArray<float>& InShape) const = 0;
 
 #if WITH_EDITOR
 	virtual void CustomizePerformanceDetails(IDetailLayoutBuilder& InDetailBuilder) const = 0;
