@@ -102,6 +102,41 @@ namespace UE::WebGPU
 			Texture->AspectCopyDepthWrites = (bDepth || bBothAspects) ? Texture->DepthWrites : 0;
 			Texture->AspectCopyStencilWrites = (!bDepth || bBothAspects) ? Texture->StencilWrites : 0;
 		}
+
+		/** What a forced target's pass needs of its copy, for the pass now being begun: CopyDepthAspectForPass acts on it, and
+		 *  ForcedDepthCopyWouldRefresh asks it without acting */
+		struct FForcedCopyNeed
+		{
+			uint8 Asked = 0;        // the aspects draws asked for (by texture and by name), plus depth: recorded as wanted
+			bool bBoth = false;     // the pass writes no stencil, so the copy may hold both aspects
+			bool bRefresh = false;  // the copy is stale for an aspect the pass wants, and can be made
+		};
+
+		FForcedCopyNeed ForcedCopyNeed(FWebGPUTexture* Forced)
+		{
+			FForcedCopyNeed Need;
+			Need.Asked = Forced->AspectCopiesWanted | DepthAspectBit;
+			if (const uint8* ByName = GAspectCopiesWantedByName.Find(Forced->GetName()))
+			{
+				Need.Asked |= *ByName;
+			}
+			// A pass that also writes stencil leaves only the depth in the copy current (its stencil draws bind the stand-in)
+			Need.bBoth = !Forced->bForcedPassWritesStencil;
+			uint8 Wanted = Need.Asked;
+			if ((GKeptWorkDepth > 0 || GPassMustDraw) && Need.bBoth)
+			{
+				Wanted |= StencilAspectBit;   // render-once work: its stencil too, as it cannot wait for a draw to ask
+			}
+			const bool bStale = !Forced->AspectCopy || ((Wanted & DepthAspectBit) && Forced->AspectCopyDepthWrites != Forced->DepthWrites)
+				|| (Need.bBoth && (Wanted & StencilAspectBit) && Forced->AspectCopyStencilWrites != Forced->StencilWrites);
+			Need.bRefresh = bStale && CanCopyAspects(Forced);
+			return Need;
+		}
+	}
+
+	bool ForcedDepthCopyWouldRefresh(FWebGPUTexture* Texture)
+	{
+		return ForcedCopyNeed(Texture).bRefresh;
 	}
 
 	void NoteDepthStencilWrites(FRHITexture* DepthWritten, FRHITexture* StencilWritten)
@@ -127,23 +162,11 @@ namespace UE::WebGPU
 		FWebGPUTexture* Forced = static_cast<FWebGPUTexture*>(DepthWritten ? DepthWritten : StencilWritten);
 		if (Forced && Forced->bForcedWritableDepth)
 		{
-			uint8 Wanted = Forced->AspectCopiesWanted | DepthAspectBit;
-			if (const uint8* ByName = GAspectCopiesWantedByName.Find(Forced->GetName()))
+			const FForcedCopyNeed Need = ForcedCopyNeed(Forced);
+			Forced->AspectCopiesWanted |= Need.Asked;
+			if (Need.bRefresh)
 			{
-				Wanted |= *ByName;
-			}
-			Forced->AspectCopiesWanted |= Wanted;
-			// A pass that also writes stencil leaves only the depth in the copy current (its stencil draws bind the stand-in)
-			const bool bBoth = !Forced->bForcedPassWritesStencil;
-			if ((GKeptWorkDepth > 0 || GPassMustDraw) && bBoth)
-			{
-				Wanted |= StencilAspectBit;   // render-once work: its stencil too, as it cannot wait for a draw to ask
-			}
-			const bool bStale = !Forced->AspectCopy || ((Wanted & DepthAspectBit) && Forced->AspectCopyDepthWrites != Forced->DepthWrites)
-				|| (bBoth && (Wanted & StencilAspectBit) && Forced->AspectCopyStencilWrites != Forced->StencilWrites);
-			if (Wanted && bStale && CanCopyAspects(Forced))
-			{
-				UpdateAspectCopy(Forced, true, bBoth, true);
+				UpdateAspectCopy(Forced, true, Need.bBoth, true);
 			}
 			return;
 		}

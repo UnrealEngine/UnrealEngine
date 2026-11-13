@@ -11,7 +11,8 @@
 // it writes stencil only when it is DepthRead_StencilWrite (bForcedPassWritesStencil), and those writes still count, so then
 // only the depth in the copy is current. The depth copy is made at every forced pass's begin when it is stale (at most one
 // copy per depth write); the stencil copy once a draw has asked for it, or in kept-work scopes and passes whose draws must
-// not be skipped.
+// not be skipped. RHI passes that continue one WebGPU pass share the copy made at its begin: a forced pass continues the open
+// pass only when its own begin would not refresh the copy (ForcedDepthCopyWouldRefresh).
 //
 // The stand-in binds instead of a copy (WEBGPU_DEPTH_SRV; the one list, which the other comments refer to) when:
 // - the copy refuses the target (CanCopyDepthTarget: multisampled or cube; a forced one is named once by a warning);
@@ -37,6 +38,11 @@ namespace UE::WebGPU
 	 *  usage is tracked for the whole texture: when the pass writes one aspect and draws asked for the other. Targets the copy
 	 *  refuses get none (the file comment's list). Executor */
 	void CopyDepthAspectForPass(FRHITexture* DepthWritten, FRHITexture* StencilWritten);
+
+	/** For a target forced writable whose RHI pass is being begun: whether CopyDepthAspectForPass would refresh its copy for that
+	 *  pass now (the same test, without acting). Such a pass continues an open pass only when this is false, so the copy the
+	 *  open pass's chain samples is the one the pass alone would have made. Executor */
+	bool ForcedDepthCopyWouldRefresh(FWebGPUTexture* Texture);
 
 	/** The view of the copy of the aspect a binding samples (the stencil aspect for a stencil-plane view), when the copy holds
 	 *  that aspect as it is now (both users: the whole-texture aspect copy and a forced target's copy). Otherwise false, and

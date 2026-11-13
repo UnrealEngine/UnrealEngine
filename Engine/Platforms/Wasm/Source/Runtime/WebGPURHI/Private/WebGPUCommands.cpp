@@ -63,6 +63,61 @@ namespace UE::WebGPU
 	using FPassIdentity = TArray<uint64, TInlineAllocator<28>>;
 	FPassIdentity GOpenPassIdentity;
 	bool bOpenPassContinuable = false;   // every attachment of the open pass stores and none resolves
+	TAutoConsoleVariable<int32> CVarMergeForcedDepthPasses(
+		TEXT("r.WebGPU.MergeForcedDepthPasses"), 1,
+		TEXT("1 (default): a render pass whose depth target is attached writable only because read-only depth fails")
+		TEXT(" (r.WebGPU.WritableDepth) continues an open pass forced the same way on the same target, when its own begin would not")
+		TEXT(" refresh the copy its draws sample. 0: each such pass begins a pass of its own. Read at every such pass;")
+		TEXT(" -WebGPUMergeForcedDepthPasses=0|1 (or true/false, on/off, yes/no) wins in every configuration; Shipping drops")
+		TEXT(" -dpcvars, so there it is the only override. On Test stages the switch and -dpcvars, and on Shipping stages the")
+		TEXT(" switch, come only from the page's own arguments, not from a link's ?args="),
+		ECVF_Default);
+
+	/** Whether passes forced writable continue each other: the pass merge lever (-WebGPUSubmit) and r.WebGPU.MergeForcedDepthPasses,
+	 *  or -WebGPUMergeForcedDepthPasses=<bool> when given with a value it recognizes. The decision and what decided it are printed
+	 *  on the browser's console in every configuration, as the tier line is (WebGPUDevice.cpp), at the first forced pass and
+	 *  again whenever they change. Executor */
+	bool MergeForcedDepthPasses()
+	{
+		static FString Ignored;   // a switch value it does not recognize
+		static const TOptional<bool> CommandLine = []()
+		{
+			FString Value;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("WebGPUMergeForcedDepthPasses="), Value))
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUMergeForcedDepthPasses")))
+				{
+					Ignored = TEXT("(no value: use =0 or =1)");
+				}
+				return TOptional<bool>();
+			}
+			const bool bOn = Value == TEXT("1") || Value == TEXT("true") || Value == TEXT("on") || Value == TEXT("yes");
+			const bool bOff = Value == TEXT("0") || Value == TEXT("false") || Value == TEXT("off") || Value == TEXT("no");
+			if (!bOn && !bOff)
+			{
+				Ignored = Value.IsEmpty() ? FString(TEXT("(empty)")) : Value;
+				return TOptional<bool>();
+			}
+			return TOptional<bool>(bOn);
+		}();
+		const bool bLever = SubmitLevers().bMergePasses;
+		const bool bMerge = bLever && (CommandLine.IsSet() ? CommandLine.GetValue() : CVarMergeForcedDepthPasses.GetValueOnAnyThread() != 0);
+		const TCHAR* Source = !bLever ? TEXT("-WebGPUSubmit without merge") : CommandLine.IsSet() ? TEXT("-WebGPUMergeForcedDepthPasses") : TEXT("r.WebGPU.MergeForcedDepthPasses");
+		static int8 Printed = -1;   // the decision last printed
+		if (Printed != int8(bMerge))
+		{
+			Printed = int8(bMerge);
+			const FString Line = FString::Printf(TEXT("WebGPU forced depth pass merge: %ls (%ls)%ls"), bMerge ? TEXT("on") : TEXT("off"), Source,
+				Ignored.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("; -WebGPUMergeForcedDepthPasses %ls ignored: not 0/1, true/false, on/off or yes/no"), *Ignored));
+#if PLATFORM_WASM
+			FPlatformMisc::LocalPrint(*(TEXT("LogWebGPU: Display: ") + Line));
+			UE_LOGF(LogWebGPU, Log, "%ls", *Line);
+#else
+			UE_LOGF(LogWebGPU, Display, "%ls", *Line);
+#endif
+		}
+		return bMerge;
+	}
 
 	// A render pass begins at its first draw. One that ends without a draw only clears (UE's clear passes,
 	// RDG's first use of a target): its clears wait for the next pass that loads the same view and become that pass's load op,
@@ -1632,6 +1687,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		FPassIdentity Identity;
 		bool bMergeable = SubmitLevers().bMergePasses;
 		bool bContinuable = true;   // this pass, once open, could take a later one: it stores everything and resolves nothing
+		bool bCopyRefreshKeepsApart = false;   // a forced pass whose own begin would refresh its depth target's copy
 		for (const WGPURenderPassColorAttachment& Attachment : Attachments)
 		{
 			Identity.Add(uint64(uintptr_t(Attachment.view)));
@@ -1647,16 +1703,30 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		{
 			Identity.Add(uint64(uintptr_t(DepthAttachment.view)));
 			Identity.Add(uint64(DepthAttachment.depthReadOnly) | (uint64(DepthAttachment.stencilReadOnly) << 1));
-			// a pass forced writable begins a pass of its own: the copy its draws sample is made before a pass begins
-			bMergeable &= !Depth->bForcedWritableDepth;
-			bContinuable &= !Depth->bForcedWritableDepth;
+			// A pass forced writable continues only an open pass forced writable on the same target with the same stencil writes
+			// (the key word below), never a pass that really writes depth, and only when its own begin would not refresh the
+			// target's copy: its draws then sample the copy made when the chain's first pass began (CopyDepthAspectForPass),
+			// exactly as they would in a pass of their own. Nothing in the chain makes that copy stale: no pass in it writes
+			// depth (the RHI asked each for read-only depth and no clear, and a forced pass takes no pending depth clear), and
+			// stencil is written by none of them or by all of them (then only the copy's depth is current, and their stencil
+			// draws bind the stand-in, as each pass alone would)
+			Identity.Add(uint64(Depth->bForcedWritableDepth) | (uint64(Depth->bForcedPassWritesStencil) << 1));
+			bCopyRefreshKeepsApart = Depth->bForcedWritableDepth && ForcedDepthCopyWouldRefresh(Depth.GetReference());
+			const bool bForcedStandsAlone = Depth->bForcedWritableDepth && !MergeForcedDepthPasses();
+			bMergeable &= !bForcedStandsAlone;
+			bContinuable &= !bForcedStandsAlone;
 			bMergeable &= DepthAttachment.depthReadOnly || DepthAttachment.depthLoadOp == WGPULoadOp_Load;
 			bMergeable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilLoadOp != WGPULoadOp_Clear;
 			bContinuable &= DepthAttachment.depthReadOnly || DepthAttachment.depthStoreOp == WGPUStoreOp_Store;
 			bContinuable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilStoreOp != WGPUStoreOp_Discard;
 		}
 		Identity.Add(uint64(S.SampleCount) | (uint64(Attachments.Num()) << 8) | (uint64(Depth != nullptr) << 16));
-		if (bMergeable && GPassEndPending && bOpenPassContinuable && S.Pass && Identity == GOpenPassIdentity)
+		const bool bCouldContinue = bMergeable && GPassEndPending && bOpenPassContinuable && S.Pass && Identity == GOpenPassIdentity;
+		if (bCouldContinue && bCopyRefreshKeepsApart)
+		{
+			FSubmitStats::Add(EStat::ForcedMergesRefused);
+		}
+		if (bCouldContinue && !bCopyRefreshKeepsApart)
 		{
 			GPassEndPending = false;
 			FSubmitStats::Add(EStat::PassesMerged);
