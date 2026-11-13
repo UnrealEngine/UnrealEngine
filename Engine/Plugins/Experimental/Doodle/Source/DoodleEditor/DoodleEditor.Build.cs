@@ -9,6 +9,12 @@ public class DoodleEditor : ModuleRules
         PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
         bAllowUETypesInNamespaces = true;
 
+        // MacDoodleClipboard.cpp uses NSPasteboard, which needs the platform SDK headers.
+        if (Target.Platform == UnrealTargetPlatform.Mac)
+        {
+            bRequiresPlatformSDK = true;
+        }
+
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
