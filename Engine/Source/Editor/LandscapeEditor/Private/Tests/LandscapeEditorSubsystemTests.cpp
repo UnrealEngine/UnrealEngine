@@ -59,22 +59,11 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		const FString FilePath = TestFilePath(TEXT("Default.png"));
 		return {
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, CreateEditLayer), [S](ALandscape* L) { S->CreateEditLayer(L, TEXT("New"), nullptr, INDEX_NONE); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerNames), [S](ALandscape* L) { S->GetEditLayerNames(L); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerType), [S, EditLayerName](ALandscape* L) { S->GetEditLayerType(L, EditLayerName); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayers), [S](ALandscape* L) { S->GetEditLayers(L); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerIndex), [S, EditLayerName](ALandscape* L) { S->GetEditLayerIndex(L, EditLayerName); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, RenameEditLayer), [S, EditLayerName](ALandscape* L) { S->RenameEditLayer(L, EditLayerName, TEXT("Renamed")); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, DeleteEditLayer), [S, EditLayerName](ALandscape* L) { S->DeleteEditLayer(L, EditLayerName); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, MoveEditLayer), [S, EditLayerName](ALandscape* L) { S->MoveEditLayer(L, EditLayerName, 0); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, IsEditLayerVisible), [S, EditLayerName](ALandscape* L) { S->IsEditLayerVisible(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetEditLayerVisible), [S, EditLayerName](ALandscape* L) { S->SetEditLayerVisible(L, EditLayerName, false); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, IsEditLayerLocked), [S, EditLayerName](ALandscape* L) { S->IsEditLayerLocked(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetEditLayerLocked), [S, EditLayerName](ALandscape* L) { S->SetEditLayerLocked(L, EditLayerName, true); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SupportsEditLayerHeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->SupportsEditLayerHeightmapAlpha(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerHeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->GetEditLayerHeightmapAlpha(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetEditLayerHeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->SetEditLayerHeightmapAlpha(L, EditLayerName, 0.5f); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SupportsEditLayerWeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->SupportsEditLayerWeightmapAlpha(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerWeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->GetEditLayerWeightmapAlpha(L, EditLayerName); } },
-			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetEditLayerWeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->SetEditLayerWeightmapAlpha(L, EditLayerName, 0.5f); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetActiveEditLayer), [S, EditLayerName](ALandscape* L) { S->SetActiveEditLayer(L, EditLayerName); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetActiveEditLayer), [S](ALandscape* L) { S->GetActiveEditLayer(L); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, DeleteLandscape), [S](ALandscape* L) { S->DeleteLandscape(L); } },
@@ -216,7 +205,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	{
 		// Without a script frame RaiseScriptError reports nothing, so a C++ caller gets the error in the log instead.
 		const TArray<TPair<const TCHAR*, TFunction<void(ALandscape*)>>> Functions = GetAllLandscapeFunctionsWithDefaultParams();
-		Assert.ExpectError(TEXT("LandscapeEditorSubsystem: landscape is None or has been destroyed."), Functions.Num());
+		Assert.ExpectError(TEXT("landscape is None or has been destroyed."), Functions.Num());
 		for (const TPair<const TCHAR*, TFunction<void(ALandscape*)>>& Function : Functions)
 		{
 			Function.Value(nullptr);
@@ -267,26 +256,18 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(IsTrue(EmptyLandscape->GetEditLayersConst().IsEmpty()));
 	}
 
-	TEST_METHOD(GetEditLayerNames_ReturnsNamesBottomToTop)
+	TEST_METHOD(GetEditLayers_ReturnsEditLayersBottomToTop)
 	{
 		CreateEditLayer(TEXT("Top"), nullptr, INDEX_NONE);
 		CreateEditLayer(TEXT("Bottom"), nullptr, 0);
 
-		TArray<FName> Names;
-		ExpectNotRaised([this, &Names] { Names = Subsystem->GetEditLayerNames(Landscape); });
-		ASSERT_THAT(IsTrue(Names == TArray<FName>({ TEXT("Bottom"), TEXT("Layer"), TEXT("Top") })));
-	}
-
-	TEST_METHOD(GetEditLayerType_ReturnsEditLayerClass)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ASSERT_THAT(IsTrue(GetEditLayerType(TEXT("Layer")) == ULandscapeEditLayer::StaticClass()));
-		ASSERT_THAT(IsTrue(GetEditLayerType(TEXT("Splines")) == ULandscapeEditLayerSplines::StaticClass()));
-	}
-
-	TEST_METHOD(GetEditLayerType_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->GetEditLayerType(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
+		TArray<ULandscapeEditLayerBase*> EditLayers;
+		ExpectNotRaised([this, &EditLayers] { EditLayers = Subsystem->GetEditLayers(Landscape); });
+		ASSERT_THAT(IsTrue(EditLayers == Landscape->GetEditLayers(), TEXT("The subsystem returns the landscape's own edit layer objects.")));
+		ASSERT_THAT(AreEqual(3, EditLayers.Num()));
+		ASSERT_THAT(IsTrue(EditLayers[0]->GetLayerName() == TEXT("Bottom")));
+		ASSERT_THAT(IsTrue(EditLayers[1]->GetLayerName() == TEXT("Layer")));
+		ASSERT_THAT(IsTrue(EditLayers[2]->GetLayerName() == TEXT("Top")));
 	}
 
 	TEST_METHOD(GetEditLayerIndex_ReturnsStackPosition)
@@ -311,106 +292,24 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ExpectRaised([this] { Subsystem->GetEditLayerIndex(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
 	}
 
-	TEST_METHOD(IsEditLayerVisible_ReturnsVisibility)
-	{
-		ASSERT_THAT(IsTrue(IsEditLayerVisible(TEXT("Layer"))));
-		SetEditLayerVisible(TEXT("Layer"), false);
-		ASSERT_THAT(IsFalse(IsEditLayerVisible(TEXT("Layer"))));
-	}
-
-	TEST_METHOD(IsEditLayerVisible_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->IsEditLayerVisible(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(IsEditLayerLocked_ReturnsLockState)
-	{
-		ASSERT_THAT(IsFalse(IsEditLayerLocked(TEXT("Layer"))));
-		SetEditLayerLocked(TEXT("Layer"), true);
-		ASSERT_THAT(IsTrue(IsEditLayerLocked(TEXT("Layer"))));
-	}
-
-	TEST_METHOD(IsEditLayerLocked_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->IsEditLayerLocked(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SupportsEditLayerHeightmapAlpha_ReturnsSupportPerEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ASSERT_THAT(IsTrue(GetValue<bool>([this] { return Subsystem->SupportsEditLayerHeightmapAlpha(Landscape, TEXT("Layer")); })));
-		ASSERT_THAT(IsFalse(GetValue<bool>([this] { return Subsystem->SupportsEditLayerHeightmapAlpha(Landscape, TEXT("Splines")); })));
-	}
-
-	TEST_METHOD(SupportsEditLayerHeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SupportsEditLayerHeightmapAlpha(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SupportsEditLayerWeightmapAlpha_ReturnsSupportPerEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ASSERT_THAT(IsTrue(GetValue<bool>([this] { return Subsystem->SupportsEditLayerWeightmapAlpha(Landscape, TEXT("Layer")); })));
-		ASSERT_THAT(IsFalse(GetValue<bool>([this] { return Subsystem->SupportsEditLayerWeightmapAlpha(Landscape, TEXT("Splines")); })));
-	}
-
-	TEST_METHOD(SupportsEditLayerWeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SupportsEditLayerWeightmapAlpha(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(GetEditLayerHeightmapAlpha_ReturnsAlpha)
-	{
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("A new edit layer has full heightmap alpha.")));
-		SetEditLayerHeightmapAlpha(TEXT("Layer"), -0.25f);
-		ASSERT_THAT(IsNear(-0.25f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f));
-	}
-
-	TEST_METHOD(GetEditLayerHeightmapAlpha_RaisesForUnsupportedEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ExpectRaised([this] { Subsystem->GetEditLayerHeightmapAlpha(Landscape, TEXT("Splines")); }, TEXT("does not support heightmap alpha"));
-	}
-
-	TEST_METHOD(GetEditLayerHeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->GetEditLayerHeightmapAlpha(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(GetEditLayerWeightmapAlpha_ReturnsAlpha)
-	{
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("A new edit layer has full weightmap alpha.")));
-		SetEditLayerWeightmapAlpha(TEXT("Layer"), 0.75f);
-		ASSERT_THAT(IsNear(0.75f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f));
-	}
-
-	TEST_METHOD(GetEditLayerWeightmapAlpha_RaisesForUnsupportedEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ExpectRaised([this] { Subsystem->GetEditLayerWeightmapAlpha(Landscape, TEXT("Splines")); }, TEXT("does not support weightmap alpha"));
-	}
-
-	TEST_METHOD(GetEditLayerWeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->GetEditLayerWeightmapAlpha(Landscape, TEXT("Missing")); }, TEXT("no edit layer named 'Missing'"));
-	}
-
 	TEST_METHOD(CreateEditLayer_AddsEditLayerOnTop)
 	{
 		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
-		FName CreatedName = CreateEditLayer(TEXT("Top"), nullptr, INDEX_NONE);
-		ASSERT_THAT(IsTrue(CreatedName == TEXT("Top")));
+		ULandscapeEditLayerBase* Created = CreateEditLayer(TEXT("Top"), nullptr, INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Created));
+		ASSERT_THAT(IsTrue(Created->GetLayerName() == TEXT("Top")));
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Layer"), TEXT("Top") })));
-		ASSERT_THAT(IsTrue(GetEditLayerType(TEXT("Top")) == ULandscapeEditLayer::StaticClass(),
-			TEXT("A None type should create a standard edit layer.")));
+		ASSERT_THAT(IsTrue(Created->GetClass() == ULandscapeEditLayer::StaticClass(), TEXT("A None type should create a standard edit layer.")));
 		ASSERT_THAT(AreEqual(InitialQueueLength + 1, GEditor->Trans->GetQueueLength(), TEXT("Each call is one transaction.")));
 	}
 
 	TEST_METHOD(CreateEditLayer_InsertsAtIndexKeepingActiveEditLayer)
 	{
 		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
-		FName CreatedName = CreateEditLayer(TEXT("Bottom"), nullptr, 0);
-		ASSERT_THAT(IsTrue(CreatedName == TEXT("Bottom"), TEXT("CreateEditLayer should return the name of the edit layer it inserted.")));
+		ULandscapeEditLayerBase* Created = CreateEditLayer(TEXT("Bottom"), nullptr, 0);
+		ASSERT_THAT(IsNotNull(Created));
+		ASSERT_THAT(IsTrue(Created == Landscape->GetEditLayer(0) && Created->GetLayerName() == TEXT("Bottom"),
+			TEXT("CreateEditLayer should return the edit layer it inserted.")));
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Bottom"), TEXT("Layer") })));
 		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("Layer"),
 			TEXT("Inserting below the active edit layer must keep the same edit layer active.")));
@@ -436,13 +335,15 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 
 	TEST_METHOD(CreateEditLayer_NoneNameUsesUniqueDefaultName)
 	{
-		FName CreatedName = CreateEditLayer(NAME_None, nullptr, INDEX_NONE);
-		ASSERT_THAT(IsTrue(CreatedName == TEXT("Layer1") && GetEditLayerNames().Last() == CreatedName,
+		ULandscapeEditLayerBase* Created = CreateEditLayer(NAME_None, nullptr, INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Created));
+		ASSERT_THAT(IsTrue(Created->GetLayerName() == TEXT("Layer1") && GetEditLayerNames().Last() == Created->GetLayerName(),
 			TEXT("The standard default name 'Layer' is taken, so it should be made unique.")));
 
-		CreatedName = CreateEditLayer(NAME_None, ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ASSERT_THAT(IsTrue(CreatedName == TEXT("Splines")));
-		ASSERT_THAT(IsTrue(GetEditLayerType(TEXT("Splines")) == ULandscapeEditLayerSplines::StaticClass()));
+		Created = CreateEditLayer(NAME_None, ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Created));
+		ASSERT_THAT(IsTrue(Created->GetLayerName() == TEXT("Splines")));
+		ASSERT_THAT(IsTrue(Created->GetClass() == ULandscapeEditLayerSplines::StaticClass()));
 	}
 
 	TEST_METHOD(CreateEditLayer_RaisesForDuplicateName)
@@ -481,8 +382,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		const int32 MaxEditLayers = GetDefault<ULandscapeSettings>()->MaxNumberOfLayers;
 		while (GetEditLayerNames().Num() < MaxEditLayers)
 		{
-			ASSERT_THAT(IsFalse(CreateEditLayer(NAME_None, nullptr, INDEX_NONE).IsNone(),
-				TEXT("Filling the stack failed; stopping instead of looping.")));
+			ASSERT_THAT(IsNotNull(CreateEditLayer(NAME_None, nullptr, INDEX_NONE), TEXT("Filling the stack failed; stopping instead of looping.")));
 		}
 		ExpectRaised([this] { Subsystem->CreateEditLayer(Landscape, TEXT("OneTooMany"), nullptr, INDEX_NONE); },
 			TEXT("maximum number of edit layers"));
@@ -500,7 +400,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 
 	TEST_METHOD(RenameEditLayer_SameNameIsNoOpEvenWhenLocked)
 	{
-		SetEditLayerLocked(TEXT("Layer"), true);
+		LockEditLayer(TEXT("Layer"));
 		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
 		RenameEditLayer(TEXT("Layer"), TEXT("Layer"));
 		ASSERT_THAT(AreEqual(InitialQueueLength, GEditor->Trans->GetQueueLength(), TEXT("A no-op must not add a transaction.")));
@@ -535,7 +435,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 
 	TEST_METHOD(RenameEditLayer_RaisesForLockedEditLayer)
 	{
-		SetEditLayerLocked(TEXT("Layer"), true);
+		LockEditLayer(TEXT("Layer"));
 		ExpectRaised([this] { Subsystem->RenameEditLayer(Landscape, TEXT("Layer"), TEXT("X")); }, TEXT("is locked"));
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Layer") })));
 	}
@@ -599,7 +499,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TEST_METHOD(DeleteEditLayer_RaisesForLockedEditLayer)
 	{
 		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
-		SetEditLayerLocked(TEXT("Other"), true);
+		LockEditLayer(TEXT("Other"));
 		ExpectRaised([this] { Subsystem->DeleteEditLayer(Landscape, TEXT("Other")); }, TEXT("is locked"));
 		ASSERT_THAT(AreEqual(2, GetEditLayerNames().Num()));
 	}
@@ -635,7 +535,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TEST_METHOD(MoveEditLayer_SameIndexIsNoOpEvenWhenLocked)
 	{
 		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
-		SetEditLayerLocked(TEXT("Other"), true);
+		LockEditLayer(TEXT("Other"));
 		const int32 InitialQueueLength = GEditor->Trans->GetQueueLength();
 		MoveEditLayer(TEXT("Other"), 1);
 		ASSERT_THAT(AreEqual(InitialQueueLength, GEditor->Trans->GetQueueLength(), TEXT("A no-op must not add a transaction.")));
@@ -657,131 +557,14 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TEST_METHOD(MoveEditLayer_RaisesForLockedEditLayer)
 	{
 		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
-		SetEditLayerLocked(TEXT("Other"), true);
+		LockEditLayer(TEXT("Other"));
 		ExpectRaised([this] { Subsystem->MoveEditLayer(Landscape, TEXT("Other"), 0); }, TEXT("is locked"));
 		ASSERT_THAT(IsTrue(GetEditLayerNames() == TArray<FName>({ TEXT("Layer"), TEXT("Other") })));
 	}
 
-	TEST_METHOD(SetEditLayerVisible_HidesAndUndoes)
-	{
-		SetEditLayerVisible(TEXT("Layer"), false);
-		ASSERT_THAT(IsFalse(IsEditLayerVisible(TEXT("Layer"))));
-
-		GEditor->UndoTransaction();
-		ASSERT_THAT(IsTrue(IsEditLayerVisible(TEXT("Layer")), TEXT("Undo should restore visibility.")));
-	}
-
-	TEST_METHOD(SetEditLayerVisible_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerVisible(Landscape, TEXT("Missing"), false); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SetEditLayerVisible_RaisesForLockedEditLayer)
-	{
-		SetEditLayerLocked(TEXT("Layer"), true);
-		ExpectRaised([this] { Subsystem->SetEditLayerVisible(Landscape, TEXT("Layer"), false); }, TEXT("is locked"));
-		ASSERT_THAT(IsTrue(IsEditLayerVisible(TEXT("Layer"))));
-	}
-
-	TEST_METHOD(SetEditLayerLocked_LocksAndUndoes)
-	{
-		SetEditLayerLocked(TEXT("Layer"), true);
-		ASSERT_THAT(IsTrue(IsEditLayerLocked(TEXT("Layer"))));
-
-		GEditor->UndoTransaction();
-		ASSERT_THAT(IsFalse(IsEditLayerLocked(TEXT("Layer")), TEXT("Undo should restore the lock state.")));
-	}
-
-	TEST_METHOD(SetEditLayerLocked_UnlocksAndUndoes)
-	{
-		SetEditLayerLocked(TEXT("Layer"), true);
-		SetEditLayerLocked(TEXT("Layer"), false);
-		ASSERT_THAT(IsFalse(IsEditLayerLocked(TEXT("Layer"))));
-		ExpectNotRaised([this] { Subsystem->RenameEditLayer(Landscape, TEXT("Layer"), TEXT("Base")); },
-			TEXT("An unlocked edit layer can be edited again."));
-
-		GEditor->UndoTransaction();
-		GEditor->UndoTransaction();
-		ASSERT_THAT(IsTrue(IsEditLayerLocked(TEXT("Layer")), TEXT("Undoing the unlock should lock the edit layer again.")));
-	}
-
-	TEST_METHOD(SetEditLayerLocked_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerLocked(Landscape, TEXT("Missing"), true); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SetEditLayerHeightmapAlpha_SetsAndUndoes)
-	{
-		ExpectNotRaised([this] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, TEXT("Layer"), -1.0f); }, TEXT("-1 is inside the range."));
-		SetEditLayerHeightmapAlpha(TEXT("Layer"), -0.5f);
-		ASSERT_THAT(IsNear(-0.5f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f));
-
-		GEditor->UndoTransaction();
-		ASSERT_THAT(IsNear(-1.0f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("Undo should restore the previous alpha.")));
-	}
-
-	TEST_METHOD(SetEditLayerHeightmapAlpha_RaisesForOutOfRange)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, TEXT("Layer"), 1.5f); }, TEXT("outside the valid range [-1, 1]"));
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("A rejected value must not be clamped and applied.")));
-	}
-
-	TEST_METHOD(SetEditLayerHeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, TEXT("Missing"), 0.5f); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SetEditLayerHeightmapAlpha_RaisesForUnsupportedEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ExpectRaised([this] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, TEXT("Splines"), 0.5f); }, TEXT("does not support heightmap alpha"));
-	}
-
-	TEST_METHOD(SetEditLayerHeightmapAlpha_RaisesForLockedEditLayer)
-	{
-		SetEditLayerLocked(TEXT("Layer"), true);
-		ExpectRaised([this] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, TEXT("Layer"), 0.5f); }, TEXT("is locked"));
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerHeightmapAlpha(TEXT("Layer")), 1e-4f));
-	}
-
-	TEST_METHOD(SetEditLayerWeightmapAlpha_SetsAndUndoes)
-	{
-		ExpectNotRaised([this] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, TEXT("Layer"), 0.0f); }, TEXT("0 is inside the range."));
-		SetEditLayerWeightmapAlpha(TEXT("Layer"), 0.25f);
-		ASSERT_THAT(IsNear(0.25f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f));
-
-		GEditor->UndoTransaction();
-		ASSERT_THAT(IsNear(0.0f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("Undo should restore the previous alpha.")));
-	}
-
-	TEST_METHOD(SetEditLayerWeightmapAlpha_RaisesForOutOfRange)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, TEXT("Layer"), -0.1f); }, TEXT("outside the valid range [0, 1]"));
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f, TEXT("A rejected value must not be clamped and applied.")));
-	}
-
-	TEST_METHOD(SetEditLayerWeightmapAlpha_RaisesForUnknownEditLayer)
-	{
-		ExpectRaised([this] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, TEXT("Missing"), 0.5f); }, TEXT("no edit layer named 'Missing'"));
-	}
-
-	TEST_METHOD(SetEditLayerWeightmapAlpha_RaisesForUnsupportedEditLayerType)
-	{
-		CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
-		ExpectRaised([this] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, TEXT("Splines"), 0.5f); }, TEXT("does not support weightmap alpha"));
-	}
-
-	TEST_METHOD(SetEditLayerWeightmapAlpha_RaisesForLockedEditLayer)
-	{
-		SetEditLayerLocked(TEXT("Layer"), true);
-		ExpectRaised([this] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, TEXT("Layer"), 0.5f); }, TEXT("is locked"));
-		ASSERT_THAT(IsNear(1.0f, GetEditLayerWeightmapAlpha(TEXT("Layer")), 1e-4f));
-	}
-
 	TEST_METHOD(GetActiveEditLayer_ReturnsSelectedEditLayer)
 	{
-		ASSERT_THAT(IsTrue(CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE) == TEXT("Other"),
-			TEXT("SetSelectedEditLayerIndex below needs a second edit layer.")));
+		ASSERT_THAT(IsNotNull(CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE), TEXT("SetSelectedEditLayerIndex below needs a second edit layer.")));
 		Landscape->SetSelectedEditLayerIndex(1);
 		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("Other")));
 	}
@@ -814,13 +597,338 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("Layer")));
 	}
 
+	TEST_METHOD(EditLayerFunctions_AreReflectedForPython)
+	{
+		// An edit layer's own getters and setters are the script surface for its properties.
+		const UClass* EditLayerClass = ULandscapeEditLayerBase::StaticClass();
+		for (const TCHAR* FunctionName : {
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetLayerName),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetLayerName_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetGuid),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, IsVisible), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetVisible_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, IsLocked), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetLocked_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SupportsAlphaForTargetType),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetAlphaForTargetType_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetAlphaRangeForTargetType_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetAlphaForTargetType_Script) })
+		{
+			const UFunction* Function = EditLayerClass->FindFunctionByName(FunctionName);
+			if (Function == nullptr)
+			{
+				Assert.Fail(FString::Printf(TEXT("ULandscapeEditLayerBase::%s is not a UFUNCTION."), FunctionName));
+			}
+			else if (!Function->HasMetaData(TEXT("PythonCallable")) || Function->HasAnyFunctionFlags(FUNC_BlueprintCallable))
+			{
+				Assert.Fail(FString::Printf(TEXT("ULandscapeEditLayerBase::%s must be PythonCallable and not BlueprintCallable."), FunctionName));
+			}
+		}
+
+		// Components key their per-layer data by the Guid and nothing re-keys them, so scripts must not change it.
+		ASSERT_THAT(IsNull(EditLayerClass->FindFunctionByName(TEXT("SetGuid"))));
+	}
+
+	TEST_METHOD(SupportsAlphaForTargetType_ReturnsSupportPerEditLayerType)
+	{
+		ULandscapeEditLayerBase* Splines = CreateEditLayer(TEXT("Splines"), ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Splines));
+		const ULandscapeEditLayerBase* Standard = Landscape->GetEditLayer(0);
+		for (ELandscapeToolTargetType TargetType : { ELandscapeToolTargetType::Heightmap, ELandscapeToolTargetType::Weightmap })
+		{
+			ASSERT_THAT(IsTrue(Standard->SupportsAlphaForTargetType(TargetType)));
+			ASSERT_THAT(IsFalse(Splines->SupportsAlphaForTargetType(TargetType), TEXT("Splines edit layers have no alpha.")));
+		}
+		ASSERT_THAT(IsFalse(Standard->SupportsAlphaForTargetType(ELandscapeToolTargetType::Visibility)));
+	}
+
+	TEST_METHOD(EditLayerSetters_RecordUndoAndRefreshTheLandscape)
+	{
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+		ASSERT_THAT(IsTrue(EditLayer->SupportsAlphaForTargetType(ELandscapeToolTargetType::Heightmap)));
+		Landscape->ForceUpdateLayersContent();
+		ASSERT_THAT(IsTrue(Landscape->IsUpToDate(), TEXT("The landscape must be up to date to observe the update request.")));
+		const float InitialHeightmapAlpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
+
+		{
+			// The script-facing setters open no transaction of their own: they record into whatever transaction is open, as a
+			// Python script run through execute_python has.
+			const FScopedTransaction Transaction(INVTEXT("Set edit layer settings"));
+			EditLayer->SetLayerName_Script(TEXT("Renamed"), /*bInModify = */true);
+			EditLayer->SetVisible_Script(false, /*bInModify = */true);
+			EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap, 0.25f, /*bInModify = */true);
+			EditLayer->SetLocked_Script(true, /*bInModify = */true);
+		}
+		ASSERT_THAT(IsTrue(EditLayer->GetLayerName() == TEXT("Renamed")));
+		ASSERT_THAT(IsFalse(EditLayer->IsVisible()));
+		ASSERT_THAT(IsNear(0.25f, EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap), 1e-4f));
+		ASSERT_THAT(IsTrue(EditLayer->IsLocked()));
+		ASSERT_THAT(IsFalse(Landscape->IsUpToDate(), TEXT("Changing an edit layer property requests a landscape update.")));
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsTrue(EditLayer->GetLayerName() == TEXT("Layer"), TEXT("Undo should restore the name.")));
+		ASSERT_THAT(IsTrue(EditLayer->IsVisible(), TEXT("Undo should restore visibility.")));
+		ASSERT_THAT(IsNear(InitialHeightmapAlpha, EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap), 1e-4f, TEXT("Undo should restore the alpha.")));
+		ASSERT_THAT(IsFalse(EditLayer->IsLocked(), TEXT("Undo should restore the lock state.")));
+	}
+
+	TEST_METHOD(SetAlphaForTargetType_RaisesOutOfRange)
+	{
+		// GetAlphaRangeForTargetType gives the limits. The C++ setter clamps; the script one raises and leaves the alpha unchanged.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+		const FFloatInterval Range = GetValue<FFloatInterval>(
+			[EditLayer] { return EditLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Weightmap); });
+		const float InitialAlpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap);
+
+		ExpectRaised([EditLayer, Range] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Weightmap, Range.Max + 1.0f, /*bInModify = */true); },
+			TEXT("valid range"));
+		ExpectRaised([EditLayer, Range] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Weightmap, Range.Min - 1.0f, /*bInModify = */true); },
+			TEXT("valid range"));
+		ASSERT_THAT(IsNear(InitialAlpha, EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap), 1e-4f));
+
+		const float InitialHeightmapAlpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
+		ExpectRaised([EditLayer] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap, 1.5f, /*bInModify = */true); },
+			TEXT("valid range: [-1.0, 1.0]"));
+		ExpectRaised([EditLayer] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap, -1.5f, /*bInModify = */true); },
+			TEXT("valid range: [-1.0, 1.0]"));
+		ASSERT_THAT(IsNear(InitialHeightmapAlpha, EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap), 1e-4f));
+	}
+
+	TEST_METHOD(SetAlphaForTargetType_RaisesForUnsupportedTargetType)
+	{
+		// The C++ setter asserts on a target type without alpha; a script must get an error instead.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectRaised([EditLayer] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Visibility, 0.5f, /*bInModify = */true); },
+			TEXT("alpha"));
+	}
+
+	TEST_METHOD(SetAlphaForTargetType_AcceptsBounds)
+	{
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		for (const ELandscapeToolTargetType TargetType : { ELandscapeToolTargetType::Heightmap, ELandscapeToolTargetType::Weightmap })
+		{
+			const FFloatInterval Range = GetValue<FFloatInterval>(
+				[EditLayer, TargetType] { return EditLayer->GetAlphaRangeForTargetType_Script(TargetType); });
+			for (const float Bound : { Range.Min, Range.Max })
+			{
+				ExpectNotRaised([EditLayer, TargetType, Bound] { EditLayer->SetAlphaForTargetType_Script(TargetType, Bound, /*bInModify = */true); });
+				ASSERT_THAT(IsNear(Bound, EditLayer->GetAlphaForTargetType_Script(TargetType), 1e-4f));
+			}
+		}
+	}
+
+	TEST_METHOD(SetAlphaForTargetType_RaisesForNonFinite)
+	{
+		// Python passes NaN and infinity through to a float parameter unchanged.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+		const float InitialAlpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
+
+		for (const float NonFinite : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity() })
+		{
+			ExpectRaised([EditLayer, NonFinite] { EditLayer->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap, NonFinite, /*bInModify = */true); },
+				TEXT("is not finite"));
+		}
+		ASSERT_THAT(IsNear(InitialAlpha, EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap), 1e-4f));
+	}
+
+	TEST_METHOD(SetAlphaForTargetType_RaisesForSplinesLayer)
+	{
+		// The splines layer's C++ setter ignores the call; a script must be told the layer has no alpha.
+		ULandscapeEditLayerBase* SplinesLayer = CreateEditLayer(NAME_None, ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
+		ASSERT_THAT(IsNotNull(SplinesLayer));
+
+		for (const ELandscapeToolTargetType TargetType : { ELandscapeToolTargetType::Heightmap, ELandscapeToolTargetType::Weightmap })
+		{
+			ExpectRaised([SplinesLayer, TargetType] { SplinesLayer->SetAlphaForTargetType_Script(TargetType, 0.5f, /*bInModify = */true); }, TEXT("alpha"));
+		}
+	}
+
+	TEST_METHOD(GetAlphaRangeForTargetType_ReturnsRangePerTargetType)
+	{
+		const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		const FFloatInterval HeightmapRange = GetValue<FFloatInterval>(
+			[EditLayer] { return EditLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Heightmap); });
+		ASSERT_THAT(IsTrue(HeightmapRange.Min == -1.0f && HeightmapRange.Max == 1.0f));
+		const FFloatInterval WeightmapRange = GetValue<FFloatInterval>(
+			[EditLayer] { return EditLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Weightmap); });
+		ASSERT_THAT(IsTrue(WeightmapRange.Min == 0.0f && WeightmapRange.Max == 1.0f));
+	}
+
+	TEST_METHOD(SetLayerName_AcceptsNoneName)
+	{
+		// "None" is a valid edit layer name, and like any other name only one layer can have it.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectNotRaised([EditLayer] { EditLayer->SetLayerName_Script(NAME_None, /*bInModify = */true); });
+		ASSERT_THAT(IsTrue(EditLayer->GetLayerName().IsNone()));
+
+		ULandscapeEditLayerBase* Other = CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Other));
+		ExpectRaised([Other] { Other->SetLayerName_Script(NAME_None, /*bInModify = */true); }, TEXT("already has an edit layer named"));
+		ASSERT_THAT(IsTrue(Other->GetLayerName() == TEXT("Other"), TEXT("A rejected name must leave the edit layer unchanged.")));
+	}
+
+	TEST_METHOD(SetLayerName_RaisesForDuplicateNameIgnoringCase)
+	{
+		// FName equality ignores case, so "other" collides with another layer's "Other".
+		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectRaised([EditLayer] { EditLayer->SetLayerName_Script(TEXT("other"), /*bInModify = */true); }, TEXT("already has an edit layer named"));
+		ASSERT_THAT(IsTrue(EditLayer->GetLayerName() == TEXT("Layer")));
+	}
+
+	TEST_METHOD(ScriptFunctions_KeepTheirScriptNames)
+	{
+		// Python names a function by its ScriptName. Without it the _Script suffix would show in the script API.
+		const auto ExpectScriptName = [this](const UClass* Class, const TCHAR* FunctionName, const TCHAR* ExpectedScriptName, bool bExpectModifyDefault)
+		{
+			const UFunction* Function = Class->FindFunctionByName(FunctionName);
+			if (!Assert.IsNotNull(Function, FString::Printf(TEXT("%s::%s is not a UFUNCTION."), *Class->GetName(), FunctionName)))
+			{
+				return;
+			}
+			bool bPassed = Assert.IsTrue(Function->GetMetaData(TEXT("ScriptName")) == ExpectedScriptName,
+				FString::Printf(TEXT("%s::%s must have ScriptName \"%s\"."), *Class->GetName(), FunctionName, ExpectedScriptName));
+			if (bPassed && bExpectModifyDefault)
+			{
+				// Python reads a parameter's C++ default from this metadata
+				bPassed = Assert.IsTrue(Function->GetMetaData(TEXT("CPP_Default_bInModify")) == TEXT("true"),
+					FString::Printf(TEXT("%s::%s must default bInModify to true."), *Class->GetName(), FunctionName));
+			}
+		};
+
+		const UClass* EditLayerClass = ULandscapeEditLayerBase::StaticClass();
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetLayerName_Script), TEXT("SetLayerName"), true);
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetAlphaForTargetType_Script), TEXT("SetAlphaForTargetType"), true);
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetVisible_Script), TEXT("SetVisible"), true);
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, SetLocked_Script), TEXT("SetLocked"), true);
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetAlphaForTargetType_Script), TEXT("GetAlphaForTargetType"), false);
+		ExpectScriptName(EditLayerClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditLayerBase, GetAlphaRangeForTargetType_Script),
+			TEXT("GetAlphaRangeForTargetType"), false);
+
+		const UClass* LayerInfoClass = ULandscapeLayerInfoObject::StaticClass();
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetHardness_Script), TEXT("SetHardness"), true);
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetLayerUsageDebugColor_Script), TEXT("SetLayerUsageDebugColor"), true);
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetMinimumCollisionRelevanceWeight_Script),
+			TEXT("SetMinimumCollisionRelevanceWeight"), true);
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationTiling_Script),
+			TEXT("SetSplineFalloffModulationTiling"), true);
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationBias_Script),
+			TEXT("SetSplineFalloffModulationBias"), true);
+		ExpectScriptName(LayerInfoClass, GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationScale_Script),
+			TEXT("SetSplineFalloffModulationScale"), true);
+	}
+
+	TEST_METHOD(GetAlphaForTargetType_RaisesForUnsupportedTargetType)
+	{
+		// The C++ getter returns a default of 1 for a target type without alpha; a script must be told there is none.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+		ExpectNotRaised([EditLayer] { EditLayer->GetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap); });
+		ExpectRaised([EditLayer] { EditLayer->GetAlphaForTargetType_Script(ELandscapeToolTargetType::Visibility); }, TEXT("alpha"));
+
+		ULandscapeEditLayerBase* SplinesLayer = CreateEditLayer(NAME_None, ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
+		ASSERT_THAT(IsNotNull(SplinesLayer));
+		ExpectRaised([SplinesLayer] { SplinesLayer->GetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap); }, TEXT("alpha"));
+	}
+
+	TEST_METHOD(GetAlphaRangeForTargetType_RaisesForUnsupportedTargetType)
+	{
+		// The C++ getter returns a default interval for a target type without alpha; a script must be told there is none.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+		ExpectNotRaised([EditLayer] { EditLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Weightmap); });
+		ExpectRaised([EditLayer] { EditLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Visibility); }, TEXT("alpha"));
+
+		ULandscapeEditLayerBase* SplinesLayer = CreateEditLayer(NAME_None, ULandscapeEditLayerSplines::StaticClass(), INDEX_NONE);
+		ASSERT_THAT(IsNotNull(SplinesLayer));
+		ExpectRaised([SplinesLayer] { SplinesLayer->GetAlphaRangeForTargetType_Script(ELandscapeToolTargetType::Heightmap); }, TEXT("alpha"));
+	}
+
+	TEST_METHOD(ScriptSetters_RaiseForDeletedEditLayer)
+	{
+		// Deleting a layer leaves its owning landscape set, so a script can still hold a layer the landscape no longer has.
+		ULandscapeEditLayerBase* Deleted = CreateEditLayer(TEXT("Doomed"), nullptr, INDEX_NONE);
+		ASSERT_THAT(IsNotNull(Deleted));
+		const float InitialAlpha = Deleted->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
+		ExpectNotRaised([this] { Subsystem->DeleteEditLayer(Landscape, TEXT("Doomed")); });
+
+		ExpectRaised([Deleted] { Deleted->SetLayerName_Script(TEXT("Renamed")); }, TEXT("was removed from landscape"));
+		ExpectRaised([Deleted] { Deleted->SetVisible_Script(false); }, TEXT("was removed from landscape"));
+		ExpectRaised([Deleted] { Deleted->SetLocked_Script(true); }, TEXT("was removed from landscape"));
+		ExpectRaised([Deleted] { Deleted->SetAlphaForTargetType_Script(ELandscapeToolTargetType::Heightmap, 0.25f); }, TEXT("was removed from landscape"));
+
+		ASSERT_THAT(IsTrue(Deleted->GetLayerName() == TEXT("Doomed") && Deleted->IsVisible() && !Deleted->IsLocked(),
+			TEXT("A rejected call must leave the edit layer unchanged.")));
+		ASSERT_THAT(IsNear(InitialAlpha, Deleted->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap), 1e-4f));
+	}
+
+	TEST_METHOD(ScriptSetters_WorkOnAnEditLayerOfTheLandscape)
+	{
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectNotRaised([EditLayer] { EditLayer->SetVisible_Script(false); });
+		ASSERT_THAT(IsFalse(EditLayer->IsVisible()));
+		ExpectNotRaised([EditLayer] { EditLayer->SetLocked_Script(true); });
+		ASSERT_THAT(IsTrue(EditLayer->IsLocked()));
+	}
+
+	TEST_METHOD(SetLayerName_RaisesForDuplicateName)
+	{
+		CreateEditLayer(TEXT("Other"), nullptr, INDEX_NONE);
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectRaised([EditLayer] { EditLayer->SetLayerName_Script(TEXT("Other"), /*bInModify = */true); }, TEXT("already has an edit layer named 'Other'"));
+		ASSERT_THAT(IsTrue(EditLayer->GetLayerName() == TEXT("Layer"), TEXT("A rejected name must leave the edit layer unchanged.")));
+	}
+
+	TEST_METHOD(SetLayerName_SameNameIsNoOp)
+	{
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectNotRaised([EditLayer] { EditLayer->SetLayerName_Script(TEXT("Layer"), /*bInModify = */true); });
+		ASSERT_THAT(AreEqual(FString(TEXT("Layer")), EditLayer->GetLayerName().ToString()));
+	}
+
+	TEST_METHOD(SetLayerName_CaseOnlyChangeIsNoOp)
+	{
+		// FName equality ignores case, so a case-only change is the same name: no raise, and the original casing is kept.
+		ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(0);
+		ASSERT_THAT(IsNotNull(EditLayer));
+
+		ExpectNotRaised([EditLayer] { EditLayer->SetLayerName_Script(TEXT("LAYER"), /*bInModify = */true); });
+		ASSERT_THAT(AreEqual(FString(TEXT("Layer")), EditLayer->GetLayerName().ToString()));
+	}
+
+	TEST_METHOD(SetLayerName_RaisesWithoutOwningLandscape)
+	{
+		// An edit layer that no landscape owns can't check name uniqueness; a script must get an error rather than an assert.
+		ULandscapeEditLayerBase* Orphan = NewObject<ULandscapeEditLayerBase>(GetTransientPackage(), ULandscapeEditLayer::StaticClass(), NAME_None, RF_Transient);
+		ASSERT_THAT(IsNotNull(Orphan));
+
+		ExpectRaised([Orphan] { Orphan->SetLayerName_Script(TEXT("Anything"), /*bInModify = */false); }, TEXT("does not belong to a landscape"));
+	}
+
 	TEST_METHOD(CreateLandscape_CreatesFlatLandscapeWithTargetLayersFromMaterial)
 	{
 		UMaterial* Material = CreateMaterialWithTargetLayers({ TEXT("Grass"), TEXT("Rock") });
 		ALandscape* Created = CreateLandscapeThroughSubsystem(FVector(1000.0, 2000.0, 300.0), FVector(100.0, 100.0, 50.0), FIntPoint(2, 3), 1, 7, Material);
 		ASSERT_THAT(IsNotNull(Created));
 
-		ASSERT_THAT(IsTrue(Created->GetEditLayersConst().Num() == 1 && Created->GetEditLayersConst()[0]->GetName() == TEXT("Layer"),
+		ASSERT_THAT(IsTrue(Created->GetEditLayersConst().Num() == 1 && Created->GetEditLayersConst()[0]->GetLayerName() == TEXT("Layer"),
 			TEXT("A created landscape has the default edit layer.")));
 		ASSERT_THAT(IsTrue(GetTargetLayerNamesOf(Created) == TArray<FName>({ TEXT("Grass"), TEXT("Rock") })));
 		ASSERT_THAT(IsNull(Created->GetTargetLayers()[TEXT("Grass")].LayerInfoObj.Get(), TEXT("Target layers are created without layer info.")));
@@ -1051,21 +1159,20 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	TEST_METHOD(LayerInfoFunctions_AreReflectedForPython)
 	{
 		// A target layer's settings live on its layer info asset, whose own getters and setters are the script surface for them.
-		// The setters that take an EPropertyChangeType are overloaded, so GET_FUNCTION_NAME_STRING_CHECKED can't name them.
 		const UClass* LayerInfoClass = ULandscapeLayerInfoObject::StaticClass();
 		for (const TCHAR* FunctionName : {
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetLayerName),
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetBlendMethod), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetBlendMethod),
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetBlendGroup), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetBlendGroup),
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetPhysicalMaterial), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetPhysicalMaterial),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetHardness), TEXT("SetHardness"),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetLayerUsageDebugColor), TEXT("SetLayerUsageDebugColor"),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetMinimumCollisionRelevanceWeight), TEXT("SetMinimumCollisionRelevanceWeight"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetHardness), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetHardness_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetLayerUsageDebugColor), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetLayerUsageDebugColor_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetMinimumCollisionRelevanceWeight), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetMinimumCollisionRelevanceWeight_Script),
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationTexture), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationTexture),
 			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationColorMask), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationColorMask),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationTiling), TEXT("SetSplineFalloffModulationTiling"),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationBias), TEXT("SetSplineFalloffModulationBias"),
-			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationScale), TEXT("SetSplineFalloffModulationScale") })
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationTiling), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationTiling_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationBias), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationBias_Script),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationScale), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationScale_Script) })
 		{
 			const UFunction* Function = LayerInfoClass->FindFunctionByName(FunctionName);
 			if (Function == nullptr)
@@ -1095,9 +1202,9 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		{
 			// The script-facing setters record into whatever transaction is open, as a Python script run through execute_python has.
 			const FScopedTransaction Transaction(INVTEXT("Set layer info settings"));
-			LayerInfo->SetHardness(0.75f);
+			LayerInfo->SetHardness_Script(0.75f);
 			LayerInfo->SetBlendMethod(NewBlendMethod);
-			LayerInfo->SetLayerUsageDebugColor(FLinearColor::Red);
+			LayerInfo->SetLayerUsageDebugColor_Script(FLinearColor::Red);
 		}
 		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(LayerInfo->GetHardness(), 0.75f)));
 		ASSERT_THAT(IsTrue(LayerInfo->GetBlendMethod() == NewBlendMethod));
@@ -1251,7 +1358,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ExpectRaised([this] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Layer"), TestFilePath(TEXT("Layer.txt")), false, false); }, TEXT("has no heightmap file format"));
 
 		const FString File = ExportHeightRamp(TEXT("Locked.png"));
-		SetEditLayerLocked(TEXT("Layer"), true);
+		LockEditLayer(TEXT("Layer"));
 		ExpectRaised([this, &File] { Subsystem->ImportHeightmapFromFile(Landscape, TEXT("Layer"), File, false, false); }, TEXT("edit layer 'Layer' is locked"));
 	}
 
@@ -1378,7 +1485,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 
 	TEST_METHOD(SetHeightmapData_RaisesForLockedEditLayer)
 	{
-		SetEditLayerLocked(TEXT("Layer"), true);
+		LockEditLayer(TEXT("Layer"));
 		ExpectRaised([this] { Subsystem->SetHeightmapData(Landscape, TEXT("Layer"), MakeHeightRamp()); }, TEXT("edit layer 'Layer' is locked"));
 	}
 
@@ -1488,7 +1595,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		TArray<FName> Names;
 		for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 		{
-			Names.Add(EditLayer->GetName());
+			Names.Add(EditLayer->GetLayerName());
 		}
 		return Names;
 	}
@@ -1513,34 +1620,6 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		return Value;
 	}
 
-	TSubclassOf<ULandscapeEditLayerBase> GetEditLayerType(FName EditLayerName)
-	{
-		return GetValue<TSubclassOf<ULandscapeEditLayerBase>>([this, EditLayerName]
-			{
-				return Subsystem->GetEditLayerType(Landscape, EditLayerName);
-			});
-	}
-
-	bool IsEditLayerVisible(FName EditLayerName)
-	{
-		return GetValue<bool>([this, EditLayerName] { return Subsystem->IsEditLayerVisible(Landscape, EditLayerName); });
-	}
-
-	bool IsEditLayerLocked(FName EditLayerName)
-	{
-		return GetValue<bool>([this, EditLayerName] { return Subsystem->IsEditLayerLocked(Landscape, EditLayerName); });
-	}
-
-	float GetEditLayerHeightmapAlpha(FName EditLayerName)
-	{
-		return GetValue<float>([this, EditLayerName] { return Subsystem->GetEditLayerHeightmapAlpha(Landscape, EditLayerName); });
-	}
-
-	float GetEditLayerWeightmapAlpha(FName EditLayerName)
-	{
-		return GetValue<float>([this, EditLayerName] { return Subsystem->GetEditLayerWeightmapAlpha(Landscape, EditLayerName); });
-	}
-
 	FName GetActiveEditLayer()
 	{
 		return GetValue<FName>([this] { return Subsystem->GetActiveEditLayer(Landscape); });
@@ -1549,17 +1628,31 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	// Success-path helpers: each checks the call raised nothing and reports whether it did (CreateEditLayer returns None on
 	// failure). Raise paths call the subsystem inline in ExpectRaised.
 
-	FName CreateEditLayer(FName EditLayerName, UClass* EditLayerType, int32 EditLayerStackIndex)
+	ULandscapeEditLayerBase* CreateEditLayer(FName EditLayerName, UClass* EditLayerType, int32 EditLayerStackIndex)
 	{
-		FName CreatedName;
-		if (!ExpectNotRaised([this, EditLayerName, EditLayerType, EditLayerStackIndex, &CreatedName]
+		ULandscapeEditLayerBase* Created = nullptr;
+		if (!ExpectNotRaised([this, EditLayerName, EditLayerType, EditLayerStackIndex, &Created]
 			{
-				CreatedName = Subsystem->CreateEditLayer(Landscape, EditLayerName, EditLayerType, EditLayerStackIndex);
+				Created = Subsystem->CreateEditLayer(Landscape, EditLayerName, EditLayerType, EditLayerStackIndex);
 			}))
 		{
-			return NAME_None;
+			return nullptr;
 		}
-		return CreatedName;
+		return Created;
+	}
+
+	/** Locks an edit layer through the layer's own setter, which is the script path for lock state. Not transacted. */
+	void LockEditLayer(FName EditLayerName)
+	{
+		for (ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayers())
+		{
+			if (EditLayer->GetLayerName() == EditLayerName)
+			{
+				ExpectNotRaised([EditLayer] { EditLayer->SetLocked_Script(true); });
+				return;
+			}
+		}
+		Assert.Fail(FString::Printf(TEXT("No edit layer named '%s' to lock."), *EditLayerName.ToString()));
 	}
 
 	bool RenameEditLayer(FName EditLayerName, FName NewEditLayerName)
@@ -1578,26 +1671,6 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 			{
 				Subsystem->MoveEditLayer(Landscape, EditLayerName, NewEditLayerStackIndex);
 			});
-	}
-
-	bool SetEditLayerVisible(FName EditLayerName, bool bVisible)
-	{
-		return ExpectNotRaised([this, EditLayerName, bVisible] { Subsystem->SetEditLayerVisible(Landscape, EditLayerName, bVisible); });
-	}
-
-	bool SetEditLayerLocked(FName EditLayerName, bool bLocked)
-	{
-		return ExpectNotRaised([this, EditLayerName, bLocked] { Subsystem->SetEditLayerLocked(Landscape, EditLayerName, bLocked); });
-	}
-
-	bool SetEditLayerHeightmapAlpha(FName EditLayerName, float Alpha)
-	{
-		return ExpectNotRaised([this, EditLayerName, Alpha] { Subsystem->SetEditLayerHeightmapAlpha(Landscape, EditLayerName, Alpha); });
-	}
-
-	bool SetEditLayerWeightmapAlpha(FName EditLayerName, float Alpha)
-	{
-		return ExpectNotRaised([this, EditLayerName, Alpha] { Subsystem->SetEditLayerWeightmapAlpha(Landscape, EditLayerName, Alpha); });
 	}
 
 	bool SetActiveEditLayer(FName EditLayerName)

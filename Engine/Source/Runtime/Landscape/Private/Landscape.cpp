@@ -5019,7 +5019,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 		for (int32 i = 0; i < EditorCachedLayerInfos_DEPRECATED.Num(); i++)
 		{
-			TargetLayers.Add(EditorCachedLayerInfos_DEPRECATED[i]->LayerName, FLandscapeTargetLayerSettings(EditorCachedLayerInfos_DEPRECATED[i]));
+			TargetLayers.Add(EditorCachedLayerInfos_DEPRECATED[i]->GetLayerName(), FLandscapeTargetLayerSettings(EditorCachedLayerInfos_DEPRECATED[i]));
 		}
 		EditorCachedLayerInfos_DEPRECATED.Empty();
 	}

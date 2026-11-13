@@ -1,0 +1,70 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LandscapeScriptUtils.h"
+
+#include "Kismet/KismetSystemLibrary.h"
+#include "LandscapePrivate.h"
+#include "UObject/Stack.h"
+#include "UObject/UnrealType.h"
+
+namespace UE::Landscape
+{
+
+void RaiseScriptError(const FString& Message)
+{
+	if (FFrame::GetThreadLocalTopStackFrame() == nullptr)
+	{
+		UE_LOGF(LogLandscape, Error, "%ls", *Message);
+		return;
+	}
+	UKismetSystemLibrary::RaiseScriptError(Message);
+}
+
+namespace Private
+{
+
+FPropertyClampRange GetPropertyClampRange(const FProperty& Property)
+{
+	FPropertyClampRange ClampRange;
+#if WITH_METADATA
+	const auto ReadLimit = [&Property](const TCHAR* Key, TOptional<double>& OutLimit)
+	{
+		double Limit = 0.0;
+		if (const FString* Text = Property.FindMetaData(Key); (Text != nullptr) && LexTryParseString(Limit, **Text))
+		{
+			OutLimit = Limit;
+		}
+	};
+	ReadLimit(TEXT("ClampMin"), ClampRange.Min);
+	ReadLimit(TEXT("ClampMax"), ClampRange.Max);
+#endif // WITH_METADATA
+	return ClampRange;
+}
+
+const FProperty& FindPropertyChecked(const UStruct* OwnerStruct, FName PropertyName)
+{
+	check(OwnerStruct != nullptr);
+	const FProperty* Property = FindFProperty<FProperty>(OwnerStruct, PropertyName);
+	checkf(Property != nullptr, TEXT("%s has no property named %s"), *OwnerStruct->GetName(), *PropertyName.ToString());
+	return *Property;
+}
+
+const FProperty& FindPropertyByOffsetChecked(const UStruct* OwnerStruct, int32 Offset)
+{
+	check(OwnerStruct != nullptr);
+	for (TFieldIterator<FProperty> It(OwnerStruct); It; ++It)
+	{
+		// Bitfield bools share an offset, but a pointer to a bitfield member cannot be formed, so the first match is the only one
+		if (It->GetOffset_ForInternal() == Offset)
+		{
+			return **It;
+		}
+	}
+
+	checkf(false, TEXT("%s has no property at offset %d: the member is not a UPROPERTY"), *OwnerStruct->GetName(), Offset);
+	return *OwnerStruct->PropertyLink;
+}
+
+} // namespace Private
+
+} // namespace UE::Landscape
