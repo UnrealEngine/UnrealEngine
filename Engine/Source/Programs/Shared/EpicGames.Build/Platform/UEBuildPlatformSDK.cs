@@ -745,6 +745,41 @@ namespace EpicGames.Core
 			return SDKInfoValidity.Value;
 		}
 
+		private bool bReportedManualSDKVariable = false;
+
+		/// <summary>
+		/// Logs once which environment variable named a manual SDK that failed validation, and what its folder holds. A platform calls it
+		/// from its manual SDK check: the generic error names neither the variable nor the folder, and a set variable makes AutoSDK skip.
+		/// Information, not a warning, since validation also runs for builds of other platforms.
+		/// </summary>
+		/// <param name="userVariables">The variables that can name the manual SDK, in the order the platform reads them, with the values
+		/// the user set (read before AutoSDK or manual SDK setup changes the environment)</param>
+		/// <param name="toolName">What the SDK folder should hold, such as "emscripten"</param>
+		/// <param name="toolSubfolder">Where in the SDK folder the tool is looked for</param>
+		/// <param name="foundVersion">The version found in the folder, or null if none</param>
+		/// <param name="requiredVersion">The version the platform needs</param>
+		/// <param name="helpReference">Where the user can read more</param>
+		protected void ReportInvalidManualSDKVariable(IReadOnlyList<(string Name, string? Value)> userVariables, string toolName, string toolSubfolder,
+			string? foundVersion, string requiredVersion, string helpReference)
+		{
+			List<(string Name, string? Value)> setVariables = [.. userVariables.Where(variable => !String.IsNullOrWhiteSpace(variable.Value))];
+			// a parent process that set up AutoSDK exported these variables: they are not the user's
+			if (setVariables.Count == 0 || bReportedManualSDKVariable || HasParentProcessSetupAutoSDK(out _))
+			{
+				return;
+			}
+			bReportedManualSDKVariable = true;
+
+			string name = setVariables[0].Name;
+			string folder = setVariables[0].Value!.Trim();
+			string found = !Directory.Exists(folder) ? "the folder does not exist"
+				: foundVersion != null ? $"it holds {toolName} {foundVersion}" : $"it holds no {toolName} ({toolSubfolder})";
+			string unset = String.Join(" and ", setVariables.Select(variable => variable.Name));
+			Logger.LogInformation("{Platform}: {Name} names the SDK at {Folder}, and {Found}; {Tool} {Version} is needed. While it is set, "
+				+ "AutoSDK is not used: point it at an SDK with that version installed and activated, or unset {Unset} to use AutoSDK ({Help}).",
+				PlatformName, name, folder, found, toolName, requiredVersion, unset, helpReference);
+		}
+
 		#endregion
 
 		#region Private/Protected general functionality
