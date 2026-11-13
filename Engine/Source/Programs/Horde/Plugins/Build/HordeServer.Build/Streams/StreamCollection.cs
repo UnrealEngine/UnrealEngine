@@ -13,6 +13,7 @@ using HordeServer.Commits;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
@@ -173,6 +174,12 @@ namespace HordeServer.Streams
 			public DateTime? PausedUntil { get; set; }
 			public string? PauseComment { get; set; }
 
+			/// <summary>
+			/// Last time the stream was recorded in the loaded config. For a stream already removed when recording started, the time it was first noticed missing.
+			/// </summary>
+			[BsonIgnoreIfNull]
+			public DateTime? LastSeenInConfigUtc { get; set; }
+
 			public int UpdateIndex { get; set; }
 
 			[BsonConstructor]
@@ -308,12 +315,14 @@ namespace HordeServer.Streams
 		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly IClock _clock;
+		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StreamCollection(IMongoService mongoService, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock)
+		public StreamCollection(IMongoService mongoService, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock, ILogger<StreamCollection> logger)
 		{
+			_logger = logger;
 			_streams = mongoService.GetCollection<StreamDoc>("Streams");
 			_commitService = commitService;
 			_buildConfig = buildConfig;
@@ -347,6 +356,46 @@ namespace HordeServer.Streams
 					return stream;
 				}
 			}
+		}
+
+		/// <summary>
+		/// Minimum age of a stored last seen time before it is written again.
+		/// </summary>
+		public static readonly TimeSpan ConfigPresenceRefreshAge = TimeSpan.FromMinutes(30.0);
+
+		/// <inheritdoc/>
+		public async Task RecordConfigPresenceAsync(CancellationToken cancellationToken = default)
+		{
+			List<StreamId> configuredIds = _buildConfig.CurrentValue.Streams.Select(x => x.Id).ToList();
+			if (configuredIds.Count == 0)
+			{
+				// An empty config is more likely a mistake than every stream being removed
+				_logger.LogWarning("No streams in config, not recording stream config presence");
+				return;
+			}
+
+			DateTime utcNow = _clock.UtcNow;
+			FilterDefinitionBuilder<StreamDoc> filter = Builders<StreamDoc>.Filter;
+			UpdateDefinitionBuilder<StreamDoc> update = Builders<StreamDoc>.Update;
+
+			UpdateResult seen = await _streams.UpdateManyAsync(
+				filter.In(x => x.Id, configuredIds) & (filter.Eq(x => x.LastSeenInConfigUtc, null) | filter.Lt(x => x.LastSeenInConfigUtc, utcNow - ConfigPresenceRefreshAge)),
+				update.Set(x => x.LastSeenInConfigUtc, utcNow),
+				cancellationToken: cancellationToken);
+
+			UpdateResult firstSighting = await _streams.UpdateManyAsync(
+				filter.Nin(x => x.Id, configuredIds) & filter.Eq(x => x.LastSeenInConfigUtc, null),
+				update.Set(x => x.LastSeenInConfigUtc, utcNow),
+				cancellationToken: cancellationToken);
+
+			_logger.LogDebug("Recorded stream config presence: {Seen} refreshed, {FirstSighting} first sightings of removed streams", seen.ModifiedCount, firstSighting.ModifiedCount);
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<StreamConfigPresence>> FindConfigPresenceAsync(CancellationToken cancellationToken = default)
+		{
+			List<StreamDoc> documents = await _streams.Find(FilterDefinition<StreamDoc>.Empty).ToListAsync(cancellationToken);
+			return documents.ConvertAll(x => new StreamConfigPresence(x.Id, x.LastSeenInConfigUtc));
 		}
 
 		/// <inheritdoc/>

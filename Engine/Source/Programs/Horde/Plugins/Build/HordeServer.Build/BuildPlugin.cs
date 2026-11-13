@@ -219,6 +219,7 @@ namespace HordeServer
 				services.AddHostedService<IssueReportService>();
 				services.AddHostedService<IssueTagService>();
 				services.AddHostedService<JobExpirationService>();
+				services.AddHostedService<StreamService>();
 				services.AddHostedService(provider => provider.GetRequiredService<PerforceLoadBalancer>());
 				services.AddHostedService<PoolUpdateService>();
 				services.AddHostedService<UtilizationDataService>();
