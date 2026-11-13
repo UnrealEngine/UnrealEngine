@@ -26,6 +26,7 @@ class UNiagaraSystem;
  *                             further conversions; remaining assets are listed as skipped in both reports.
  *   -MaterialUsagePolicy=P    CreateCopies (default), UpdateExisting (changes shared assets), or Preserve (report missing usage).
  *                             Preserve and CreateCopies continue reporting subsequent assets after failures.
+ *   -RandomParameterMode=M    IgnoreAndWarn (default), LowWithMarkerValue or LowWithBoolGate (Scalar/Vector Rand parameters).
  *   -Capture                  Render screenshot pairs (REQUIRES -AllowCommandletRendering, no -nullrhi).
  *   -CaptureInterval=N        Capture every N ticks (default 5).
  *   -CaptureFrames=N          Number of ticks to simulate (default 120); or -CaptureSeconds=T.

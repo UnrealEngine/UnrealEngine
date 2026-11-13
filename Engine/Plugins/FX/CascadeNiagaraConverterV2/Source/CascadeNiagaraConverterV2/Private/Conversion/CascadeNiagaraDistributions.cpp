@@ -755,20 +755,77 @@ namespace CascadeConv
 			return Cur;
 		}
 
+		ECascadeConvRandomParameterMode GetRandomParameterMode()
+		{
+			const UCascadeConvSystemContext* Ctx = GetActiveConversion();
+			return Ctx != nullptr ? Ctx->GetRandomParameterMode() : ECascadeConvRandomParameterMode::IgnoreAndWarn;
+		}
+
+		// Cascade Scalar/VectorRand picks between <Name>_Low and <Name>; the CascadeRandom dynamic inputs return <Name> when the range is off.
+		UCascadeConvScriptInput* MakeParameterValue(const FString& UserName, ECascadeConvScriptInputType Type, ECascadeConvRandomParameterMode Mode)
+		{
+			if (Mode == ECascadeConvRandomParameterMode::IgnoreAndWarn)
+			{
+				return CreateScriptInputLinkedParameter(UserName, Type);
+			}
+
+			const bool bGateOnBool = Mode == ECascadeConvRandomParameterMode::LowWithBoolGate;
+			UCascadeConvScriptContext* Random = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(Type == ECascadeConvScriptInputType::Vec3 ? CascadeConvPaths::DI_CascadeRandomVector : CascadeConvPaths::DI_CascadeRandomFloat)));
+			Random->SetParameter(TEXT("Value"), CreateScriptInputLinkedParameter(UserName, Type));
+			Random->SetParameter(TEXT("Low"), CreateScriptInputLinkedParameter(UserName + TEXT("_Low"), Type));
+			Random->SetParameter(TEXT("GateOnBool"), CreateScriptInputBool(bGateOnBool));
+			if (bGateOnBool)
+			{
+				Random->SetParameter(TEXT("UseLow"), CreateScriptInputLinkedParameter(UserName + TEXT("_UseRange"), ECascadeConvScriptInputType::Bool));
+			}
+			else
+			{
+				Random->SetParameter(TEXT("LowUnsetMarker"), CreateScriptInputFloat(RandomParameterUnsetLowValue));
+			}
+			return CreateScriptInputDynamic(Random, Type);
+		}
+
+		// Expose <Name>_Low (and the _UseRange gate) for the selected random parameter mode.
+		void RegisterRandomParameterInputs(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> NameDefault, TConstArrayView<uint8> MarkerDefault)
+		{
+			UCascadeConvSystemContext* Ctx = GetActiveConversion();
+			if (Ctx == nullptr)
+			{
+				return;
+			}
+
+			Ctx->AddRandomParameterUserName(UserName);
+			switch (Ctx->GetRandomParameterMode())
+			{
+			case ECascadeConvRandomParameterMode::LowWithMarkerValue:
+				Ctx->RegisterUserParameter(UserName + TEXT("_Low"), Type, MarkerDefault);
+				break;
+			case ECascadeConvRandomParameterMode::LowWithBoolGate:
+			{
+				const FNiagaraBool UseRange(false);
+				Ctx->RegisterUserParameter(UserName + TEXT("_Low"), Type, NameDefault);
+				Ctx->RegisterUserParameter(UserName + TEXT("_UseRange"), FNiagaraTypeDefinition::GetBoolDef(), MakeArrayView(reinterpret_cast<const uint8*>(&UseRange), sizeof(FNiagaraBool)));
+				break;
+			}
+			default:
+				break;
+			}
+		}
+
 		// Vector remap: per component (ParamModes can differ per axis), extract -> BuildRemappedFloat -> MakeVector.
-		UCascadeConvScriptInput* BuildRemappedVector(const FString& UserName, const FVector& MinIn, const FVector& MaxIn, const FVector& MinOut, const FVector& MaxOut, const TEnumAsByte<DistributionParamMode> Modes[3])
+		UCascadeConvScriptInput* BuildRemappedVector(const FString& UserName, ECascadeConvRandomParameterMode RandomMode, const FVector& MinIn, const FVector& MaxIn, const FVector& MinOut, const FVector& MaxOut, const TEnumAsByte<DistributionParamMode> Modes[3])
 		{
 			if (Modes[0] == DPM_Direct && Modes[1] == DPM_Direct && Modes[2] == DPM_Direct)
 			{
-				return CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Vec3);
+				return MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode);
 			}
 
 			const TCHAR* Channels[3] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
 			auto Component = [&](int32 Idx) -> UCascadeConvScriptInput*
 			{
-				// A fresh linked input per component (SetParameter takes ownership of the input's clipboard data).
+				// A fresh input chain per component (SetParameter takes ownership of the input's clipboard data).
 				UCascadeConvScriptContext* Extract = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_FloatFromVector)));
-				Extract->SetParameter(TEXT("Vector"), CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Vec3));
+				Extract->SetParameter(TEXT("Vector"), MakeParameterValue(UserName, ECascadeConvScriptInputType::Vec3, RandomMode));
 				Extract->SetParameter(TEXT("Channel"), CreateScriptInputEnum(CascadeConvPaths::Enum_Vec3Channel, Channels[Idx]));
 				UCascadeConvScriptInput* Comp = CreateScriptInputDynamic(Extract, ECascadeConvScriptInputType::Float);
 				return BuildRemappedFloat(Comp, (float)MinIn[Idx], (float)MaxIn[Idx], (float)MinOut[Idx], (float)MaxOut[Idx], Modes[Idx]);
@@ -800,10 +857,12 @@ namespace CascadeConv
 
 				const FString UserName = TEXT("User.") + P->ParameterName.ToString();
 				const float Default = P->Constant;
+				const float Marker = RandomParameterUnsetLowValue;
 				Register(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(float)));
+				RegisterRandomParameterInputs(UserName, FNiagaraTypeDefinition::GetFloatDef(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(float)), MakeArrayView(reinterpret_cast<const uint8*>(&Marker), sizeof(float)));
 
-				UCascadeConvScriptInput* Link = CreateScriptInputLinkedParameter(UserName, ECascadeConvScriptInputType::Float);
-				UCascadeConvScriptInput* Result = BuildRemappedFloat(Link, P->MinInput, P->MaxInput, P->MinOutput, P->MaxOutput, P->ParamMode);
+				UCascadeConvScriptInput* Value = MakeParameterValue(UserName, ECascadeConvScriptInputType::Float, GetRandomParameterMode());
+				UCascadeConvScriptInput* Result = BuildRemappedFloat(Value, P->MinInput, P->MaxInput, P->MinOutput, P->MaxOutput, P->ParamMode);
 				return ExpandValueWidth(Result, O.TargetTypeWidth);
 			}
 
@@ -813,9 +872,11 @@ namespace CascadeConv
 
 			const FString UserName = TEXT("User.") + V->ParameterName.ToString();
 			const FVector3f Default(V->Constant);
+			const FVector3f Marker(RandomParameterUnsetLowValue);
 			Register(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(FVector3f)));
+			RegisterRandomParameterInputs(UserName, FNiagaraTypeDefinition::GetVec3Def(), MakeArrayView(reinterpret_cast<const uint8*>(&Default), sizeof(FVector3f)), MakeArrayView(reinterpret_cast<const uint8*>(&Marker), sizeof(FVector3f)));
 
-			UCascadeConvScriptInput* Result = BuildRemappedVector(UserName, V->MinInput, V->MaxInput, V->MinOutput, V->MaxOutput, V->ParamModes);
+			UCascadeConvScriptInput* Result = BuildRemappedVector(UserName, GetRandomParameterMode(), V->MinInput, V->MaxInput, V->MinOutput, V->MaxOutput, V->ParamModes);
 
 			// Honor a requested single-component extraction, consistent with the other distribution cases.
 			if (O.TargetVectorComponent != EComp::None)

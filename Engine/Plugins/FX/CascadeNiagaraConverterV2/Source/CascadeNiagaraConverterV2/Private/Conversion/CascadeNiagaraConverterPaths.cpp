@@ -11,6 +11,8 @@ namespace CascadeConvPaths
 	const TCHAR* const DI_AngleConversion = TEXT("/Niagara/DynamicInputs/Angles/AngleConversion.AngleConversion");
 	const TCHAR* const DI_BreakVec2 = TEXT("/Niagara/DynamicInputs/TypeConversions/BreakVector2D.BreakVector2D");
 	const TCHAR* const DI_BreakVector = TEXT("/Niagara/DynamicInputs/TypeConversions/BreakVector.BreakVector");
+	const TCHAR* const DI_CascadeRandomFloat = TEXT("/CascadeNiagaraConverterV2/DynamicInputs/CascadeRandomFloat.CascadeRandomFloat");
+	const TCHAR* const DI_CascadeRandomVector = TEXT("/CascadeNiagaraConverterV2/DynamicInputs/CascadeRandomVector.CascadeRandomVector");
 	const TCHAR* const DI_ClampFloat = TEXT("/Niagara/DynamicInputs/Clamp/ClampFloat.ClampFloat");
 	const TCHAR* const DI_ColorFromCurve = TEXT("/Niagara/DynamicInputs/ValueFromCurve/ColorFromCurve.ColorFromCurve");
 	const TCHAR* const DI_ColorFromVecAndFloat = TEXT("/Niagara/DynamicInputs/LinearColor/MakeLinearColorFromVectorAndFloat.MakeLinearColorFromVectorAndFloat");

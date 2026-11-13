@@ -170,7 +170,7 @@ bool FCascadeConvAssetPathsTest::RunTest(const FString& Parameters)
 
 	const TCHAR* const DynamicInputs[] =
 	{
-		DI_AddFloats, DI_AddVector, DI_AddVectorToPosition, DI_AngleConversion, DI_BreakVec2, DI_BreakVector, DI_ClampFloat,
+		DI_AddFloats, DI_AddVector, DI_AddVectorToPosition, DI_AngleConversion, DI_BreakVec2, DI_BreakVector, DI_CascadeRandomFloat, DI_CascadeRandomVector, DI_ClampFloat,
 		DI_ColorFromCurve, DI_ColorFromVecAndFloat, DI_DivideFloat, DI_FloatFromCurve, DI_FloatFromInt, DI_FloatFromVec2,
 		DI_FloatFromVector, DI_IntFromFloat, DI_LerpFloat, DI_LerpVec2, DI_LerpVector, DI_MakeQuaternion, DI_MakeVector,
 		DI_MakeVector2D, DI_MakeVector4FromVectorAndFloat, DI_MultiplyFloat, DI_MultiplyInt, DI_MultiplyLinearColor,

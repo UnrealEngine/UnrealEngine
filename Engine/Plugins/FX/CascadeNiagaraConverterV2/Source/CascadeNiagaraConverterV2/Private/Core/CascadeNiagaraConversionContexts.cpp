@@ -4,6 +4,7 @@
 #include "StructUtils/InstancedStruct.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraUtils.h"
 
 #include "NiagaraClipboard.h"
@@ -89,6 +90,29 @@ void UCascadeConvSystemContext::RegisterUserParameter(const FString& UserName, c
 	FCascadeConvUserParam& Param = CollectedUserParams.Add(Key);
 	Param.Type = Type;
 	Param.DefaultData = DefaultData;
+}
+
+void UCascadeConvSystemContext::LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext)
+{
+	if (RandomParameterUserNames.Num() == 0)
+	{
+		return;
+	}
+
+	const FString Names = FString::Join(RandomParameterUserNames, TEXT(", "));
+	RandomParameterUserNames.Reset();
+	switch (RandomParameterMode)
+	{
+	case ECascadeConvRandomParameterMode::LowWithMarkerValue:
+		EmitterContext.Log(FString::Printf(TEXT("Parameter distributions %s also read <Name>_Low: when a Blueprint passes Scalar Rand or Vector Rand, each evaluation picks between <Name>_Low and <Name> like Cascade. While <Name>_Low keeps its %s default it is ignored and <Name> is used. Vector Unit Rand is not reproduced."), *Names, *FString::SanitizeFloat(CascadeConv::RandomParameterUnsetLowValue)), ENiagaraMessageSeverity::Info);
+		break;
+	case ECascadeConvRandomParameterMode::LowWithBoolGate:
+		EmitterContext.Log(FString::Printf(TEXT("Parameter distributions %s also read <Name>_Low and <Name>_UseRange: when <Name>_UseRange is true each evaluation picks between <Name>_Low and <Name> like Cascade's Scalar Rand / Vector Rand. Blueprints passing a Rand type must also set <Name>_UseRange. Vector Unit Rand is not reproduced."), *Names), ENiagaraMessageSeverity::Info);
+		break;
+	default:
+		EmitterContext.Log(FString::Printf(TEXT("Parameter distributions %s only read <Name>. A Blueprint passing Scalar Rand or Vector Rand gets <Name> instead of a random value per particle; pick a random parameter mode in the conversion options to support it."), *Names), ENiagaraMessageSeverity::Warning);
+		break;
+	}
 }
 
 void UCascadeConvSystemContext::SetKillOnDeactivate(bool bKill, bool bMixed)

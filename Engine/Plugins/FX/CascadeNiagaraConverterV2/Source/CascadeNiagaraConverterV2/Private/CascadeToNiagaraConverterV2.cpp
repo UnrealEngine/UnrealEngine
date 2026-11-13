@@ -180,6 +180,7 @@ namespace
 
 			ModuleConverter->Convert(Args);
 		}
+		SystemCtx->LogRandomParameterUsage(*EmitterCtx);
 
 		if (OutReport != nullptr)
 		{
@@ -231,6 +232,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 
 	UCascadeConvSystemContext* SystemCtx = CascadeConv::CreateSystemConversionContext(NewSystem);
 	SystemCtx->SetBindActorParametersToUserParameters(Options.bBindActorParametersToUserParameters);
+	SystemCtx->SetRandomParameterMode(Options.RandomParameterMode);
 
 	// Warmup time (fractional round-up at an assumed 30fps tick).
 	const float WarmupTime = CascadeSystem->WarmupTime;

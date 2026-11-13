@@ -44,5 +44,6 @@ private:
 
 	FCascadeConvOptions Options;
 	TArray<TSharedPtr<ECascadeConvMaterialUsagePolicy>> MaterialUsagePolicies;
+	TArray<TSharedPtr<ECascadeConvRandomParameterMode>> RandomParameterModes;
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel;
 };

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CascadeConvOptions.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraTypes.h"
 #include "Core/CascadeNiagaraConversionTypes.h"
@@ -254,6 +255,12 @@ public:
 	 *  registration for a name wins; a later one with a mismatched type is ignored with a verbose warning. */
 	void RegisterUserParameter(const FString& UserName, const FNiagaraTypeDefinition& Type, TConstArrayView<uint8> DefaultData);
 
+	/** Record a parameter distribution's User.<Name> for the emitter being converted. */
+	void AddRandomParameterUserName(const FString& UserName) { RandomParameterUserNames.AddUnique(UserName); }
+
+	/** Explain how the recorded parameter distributions handle Scalar/Vector Rand on the emitter, then clear the record. */
+	void LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext);
+
 	/** Cascade bKillOnDeactivate -> the System State module's "Inactive Response" (Kill vs the default Complete), applied
 	 *  during Finalize. bMixed==true means emitters disagreed (some kill, some complete); Niagara has one system-wide
 	 *  reaction, so we pick Kill and add a warning to the system stack. */
@@ -283,6 +290,9 @@ public:
 	void SetBindActorParametersToUserParameters(bool bInBind) { bBindActorParametersToUserParameters = bInBind; }
 	bool ShouldBindActorParametersToUserParameters() const { return bBindActorParametersToUserParameters; }
 
+	void SetRandomParameterMode(ECascadeConvRandomParameterMode InMode) { RandomParameterMode = InMode; }
+	ECascadeConvRandomParameterMode GetRandomParameterMode() const { return RandomParameterMode; }
+
 	/** Apply all staged emitter changes and request a compile. */
 	void Finalize();
 
@@ -305,6 +315,10 @@ private:
 
 	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
+
+	TArray<FString> RandomParameterUserNames;
+
+	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
 
 	// When true, Cascade actor parameters selecting a runtime source object become Object user parameters (see setter).
 	bool bBindActorParametersToUserParameters = false;

@@ -15,6 +15,9 @@ struct FRichCurve;
 
 namespace CascadeConv
 {
+	/** Default of User.<Name>_Low in LowWithMarkerValue mode; Blueprints only overwrite it when passing a Rand type. */
+	inline constexpr float RandomParameterUnsetLowValue = 1000000000.0f;
+
 	/** Options controlling how a Cascade distribution is converted to a Niagara script input (port of DistributionConversionOptions). */
 	struct FDistributionConversionOptions
 	{

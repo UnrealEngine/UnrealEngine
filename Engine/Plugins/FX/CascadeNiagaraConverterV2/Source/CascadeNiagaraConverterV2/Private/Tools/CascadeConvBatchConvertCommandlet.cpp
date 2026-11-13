@@ -66,6 +66,8 @@ namespace
 		bool bLWEWorldSpace = false; // -LWEWorldSpace: also convert world-space emitters to Lightweight (motion may differ)
 		ECascadeConvMaterialUsagePolicy MaterialUsagePolicy = ECascadeConvMaterialUsagePolicy::CreateCopies;
 		bool bValidMaterialUsagePolicy = true;
+		ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+		bool bValidRandomParameterMode = true;
 	};
 
 	FBatchArgs ParseArgs(const FString& Params)
@@ -126,6 +128,26 @@ namespace
 			else
 			{
 				Args.bValidMaterialUsagePolicy = false;
+			}
+		}
+		FString RandomParameterMode;
+		if (FParse::Value(*Params, TEXT("RandomParameterMode="), RandomParameterMode))
+		{
+			if (RandomParameterMode.Equals(TEXT("IgnoreAndWarn"), ESearchCase::IgnoreCase))
+			{
+				Args.RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
+			}
+			else if (RandomParameterMode.Equals(TEXT("LowWithMarkerValue"), ESearchCase::IgnoreCase))
+			{
+				Args.RandomParameterMode = ECascadeConvRandomParameterMode::LowWithMarkerValue;
+			}
+			else if (RandomParameterMode.Equals(TEXT("LowWithBoolGate"), ESearchCase::IgnoreCase))
+			{
+				Args.RandomParameterMode = ECascadeConvRandomParameterMode::LowWithBoolGate;
+			}
+			else
+			{
+				Args.bValidRandomParameterMode = false;
 			}
 		}
 		FParse::Value(*Params, TEXT("WarmupFrames="), Args.WarmupFrames);
@@ -649,6 +671,11 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		UE_LOGF(LogFXConverterV2, Error, "Invalid -MaterialUsagePolicy. Expected CreateCopies, UpdateExisting, or Preserve.");
 		return 1;
 	}
+	if (!Args.bValidRandomParameterMode)
+	{
+		UE_LOGF(LogFXConverterV2, Error, "Invalid -RandomParameterMode. Expected IgnoreAndWarn, LowWithMarkerValue, or LowWithBoolGate.");
+		return 1;
+	}
 
 	// -LWEOnly: classify each emitter's lightweight (stateless) eligibility and exit. This only loads + inspects the
 	// Cascade module set, so it needs neither rendering nor a Slate application (skip both).
@@ -757,6 +784,7 @@ int32 UCascadeConvBatchConvertCommandlet::Main(const FString& Params)
 		ConvOptions.bConvertToLightweightEmitters = Args.bLWE;
 		ConvOptions.bConvertWorldSpaceToLightweight = Args.bLWEWorldSpace;
 		ConvOptions.MaterialUsagePolicy = Args.MaterialUsagePolicy;
+		ConvOptions.RandomParameterMode = Args.RandomParameterMode;
 		UNiagaraSystem* NiagaraSystem = FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), &Report, ConvOptions);
 
 		if (NiagaraSystem != nullptr)

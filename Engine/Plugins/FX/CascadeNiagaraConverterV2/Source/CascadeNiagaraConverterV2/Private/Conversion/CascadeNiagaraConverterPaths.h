@@ -18,6 +18,8 @@ namespace CascadeConvPaths
 	extern const TCHAR* const DI_AngleConversion;
 	extern const TCHAR* const DI_BreakVec2;
 	extern const TCHAR* const DI_BreakVector;
+	extern const TCHAR* const DI_CascadeRandomFloat;
+	extern const TCHAR* const DI_CascadeRandomVector;
 	extern const TCHAR* const DI_ClampFloat;
 	extern const TCHAR* const DI_ColorFromCurve;
 	extern const TCHAR* const DI_ColorFromVecAndFloat;
