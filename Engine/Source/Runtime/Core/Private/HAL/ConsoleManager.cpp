@@ -53,7 +53,7 @@ namespace UE::ConsoleManager::Private
 {
 	// this tracks the cvars that were added dynamically with a tag (via plugin or similar)
 	// we use this structure to unset the cvars and update the value when the plugin unloads
-	TMap<FName, TSet<IConsoleVariable*>*> TaggedCVars;
+	TMap<FName, TSet<IConsoleVariable*>> TaggedCVars;
 
 	/**
 	 * Setup a locale for a given scope, the previous locale is restored on scope end.
@@ -1044,12 +1044,10 @@ public:
 		if (PriorityHistory != nullptr && PriorityHistory->bHasTaggedArrayData)
 		{
 			// make sure we are pulled out of the global list of tagged cvars
-			for (auto Pair : UE::ConsoleManager::Private::TaggedCVars)
+			for (TPair<FName, TSet<IConsoleVariable*>>& Pair : UE::ConsoleManager::Private::TaggedCVars)
 			{
-				Pair.Value->Remove(this);
+				Pair.Value.Remove(this);
 			}
-			
-			delete PriorityHistory;
 		}
 	}
 	
@@ -1067,7 +1065,7 @@ public:
 		{
 			if (PriorityHistory == nullptr)
 			{
-				PriorityHistory = new FConsoleVariableHistory<T>();
+				PriorityHistory = MakeUnique<FConsoleVariableHistory<T>>();
 				PriorityHistory->Track(*GetString(), ECVF_SetByConstructor, NAME_None);
 			}
 
@@ -1164,7 +1162,7 @@ public:
 
 protected:
 	// A history object will be created and set here the first time Set() is called to change the value
-	FConsoleVariableHistory<T>* PriorityHistory = nullptr;
+	TUniquePtr<FConsoleVariableHistory<T>> PriorityHistory;
 	friend class FConsoleManager;
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
@@ -1203,7 +1201,7 @@ protected:
 		// make a history if we want to
 		if (PriorityHistory == nullptr)
 		{
-			PriorityHistory = new FConsoleVariableHistory<T>();
+			PriorityHistory = MakeUnique<FConsoleVariableHistory<T>>();
 			PriorityHistory->Track(*GetString(), ECVF_SetByConstructor, NAME_None);
 		}
 
@@ -1220,12 +1218,7 @@ protected:
 		// this cvar so we can remove ourself later; registered before the handoff below runs callbacks that may look it up by tag
 		if (Tag != NAME_None)
 		{
-			TSet<IConsoleVariable*>* TaggedSet = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
-			if (TaggedSet == nullptr)
-			{
-				TaggedSet = UE::ConsoleManager::Private::TaggedCVars.Add(Tag, new TSet<IConsoleVariable*>());
-			}
-			TaggedSet->Add(this);
+			UE::ConsoleManager::Private::TaggedCVars.FindOrAdd(Tag).Add(this);
 			
 			// set a flag to remember we need to remove ourself from TaggedCVars in destructor
 			PriorityHistory->bHasTaggedArrayData = true;
@@ -3404,9 +3397,9 @@ void FConsoleManager::RetireReplacedConsoleObject(IConsoleObject* ReplacedObject
 	// name. Only tag-tracked variables are ever in there, so this is a no-op for everything else.
 	if (IConsoleVariable* Var = ReplacedObject->AsVariable())
 	{
-		for (TPair<FName, TSet<IConsoleVariable*>*>& Pair : UE::ConsoleManager::Private::TaggedCVars)
+		for (TPair<FName, TSet<IConsoleVariable*>>& Pair : UE::ConsoleManager::Private::TaggedCVars)
 		{
-			Pair.Value->Remove(Var);
+			Pair.Value.Remove(Var);
 		}
 	}
 
@@ -3751,30 +3744,18 @@ FConsoleObjectWithNameMulticastDelegate& FConsoleManager::OnConsoleObjectUnregis
 
 void FConsoleManager::UnsetAllConsoleVariablesWithTag(FName Tag, EConsoleVariableFlags Priority)
 {
-	TSet<IConsoleVariable*>* TaggedSet = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
-	if (TaggedSet == nullptr)
-	{
-		return;
-	}
-	
-	for (IConsoleVariable* Var : *TaggedSet)
+	TSet<IConsoleVariable*> TaggedSet;
+	UE::ConsoleManager::Private::TaggedCVars.RemoveAndCopyValue(Tag, TaggedSet);
+
+	for (IConsoleVariable* Var : TaggedSet)
 	{
 		Var->Unset(Priority, Tag);
 	}
-	
-	delete UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
-	UE::ConsoleManager::Private::TaggedCVars.Remove(Tag);
 }
 
 void FConsoleManager::BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVarsAndValues)
 {
-	// cache the tagged cvars 
-	TSet<IConsoleVariable*>* TaggedCVarsPtr = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
-	TSet<IConsoleVariable*> TaggedCVars;
-	if (TaggedCVarsPtr != nullptr)
-	{
-		TaggedCVars = *TaggedCVarsPtr;
-	}
+	TSet<IConsoleVariable*> TaggedCVars = UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
 
 	for (auto& Pair : CVarsAndValues)
 	{
@@ -3799,7 +3780,6 @@ void FConsoleManager::BatchUpdateTag(FName Tag, const TMap<FName, FString>& CVar
 	}
 
 	// remove it from the set, so we can add back cleanly
-	delete UE::ConsoleManager::Private::TaggedCVars.FindRef(Tag);
 	UE::ConsoleManager::Private::TaggedCVars.Remove(Tag);
 
 	// now set everything, without reordering the array types
