@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/AnsiString.h"
+#include "Containers/Array.h"
+#include "Containers/Map.h"
+#include "CoreTypes.h"
+
+class FArchive;
+class UClass;
+class UVerseClass;
+
+namespace VersePredictsNet
+{
+	/**
+	 * The replicated <predicts> vars of one Verse class in a fixed order: the root class's vars first, each class's vars sorted
+	 * by name, extern vars left out, then the native fields registered for the class (RegisterNativeReplicatedField) sorted by name.
+	 * A var's wire index is its position + 1; 0 is never a valid index.
+	 */
+	struct FClassFieldLayout
+	{
+		static constexpr uint32 InvalidIndex = 0;
+
+		TArray<FAnsiString> FieldNames;
+		/** A hash of each var's property type, in FieldNames order, so an end whose var changed type can tell. */
+		TArray<uint32> FieldTypeHashes;
+		TMap<FAnsiString, uint32> IndexByName;
+		/** The <predicts> vars lead FieldNames; the native fields after them travel only when their owner marks them, never as part of the object's whole state. */
+		int32 NumPredictsVars = 0;
+
+		TConstArrayView<FAnsiString> PredictsVarNames() const
+		{
+			return MakeArrayView(FieldNames.GetData(), NumPredictsVars);
+		}
+
+		/** The wire index of VarKey, or InvalidIndex if the class has no such replicated var. */
+		uint32 FindIndex(const FAnsiString& VarKey) const
+		{
+			const uint32* Index = IndexByName.Find(VarKey);
+			return Index ? *Index : InvalidIndex;
+		}
+
+		/** The var at a wire index, or nullptr for InvalidIndex and indices past the layout. */
+		const FAnsiString* FindName(uint32 Index) const
+		{
+			return (Index != InvalidIndex && Index <= static_cast<uint32>(FieldNames.Num())) ? &FieldNames[Index - 1] : nullptr;
+		}
+	};
+
+	/**
+	 * Client: a class's layout as the server sent it, matched by name and type against this client's class.
+	 * The layouts differ when the two ends run different versions of the class, such as during a live edit.
+	 */
+	struct FReceivedFieldLayout
+	{
+		/** This client's var for each server wire index (position + 1); empty where the client has no var of that name and type. */
+		TArray<FAnsiString> FieldNames;
+
+		/** The client var a server wire index names, or nullptr when the client can't take that field. */
+		const FAnsiString* FindName(uint32 Index) const
+		{
+			const FAnsiString* Name = (Index != FClassFieldLayout::InvalidIndex && Index <= static_cast<uint32>(FieldNames.Num())) ? &FieldNames[Index - 1] : nullptr;
+			return (Name && !Name->IsEmpty()) ? Name : nullptr;
+		}
+	};
+
+	/** The cached layout of Class. Game thread only. */
+	const FClassFieldLayout& GetClassFieldLayout(const UVerseClass& Class);
+
+	/** The layout the server indexes Class's fields by on the wire: GetClassFieldLayout, unless Verse.Predicts.Debug.FieldLayoutSkew reorders it (not in Shipping). Game thread only. */
+	const FClassFieldLayout& GetServerWireFieldLayout(const UVerseClass& Class);
+
+	/** Server: writes Class's wire layout, for the client to match against its own. A null Class writes an empty layout. */
+	void SaveFieldLayout(FArchive& Ar, const UVerseClass* Class);
+
+	/** Client: reads a layout SaveFieldLayout wrote and matches it against ClientClass, logging a warning for each field this client can't take. */
+	FReceivedFieldLayout LoadFieldLayout(FArchive& Ar, const UClass* ClientClass);
+
+	/** Drops every cached layout, for classes that were reinstanced or unloaded. Game thread only. */
+	void ResetClassFieldLayouts();
+
+	/** Drops the cached layouts of classes that no longer exist, after a garbage collection. Game thread only. */
+	void PruneClassFieldLayouts();
+}

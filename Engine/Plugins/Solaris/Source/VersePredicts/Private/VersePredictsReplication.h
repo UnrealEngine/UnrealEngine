@@ -6,9 +6,11 @@
 
 #include "VersePredictsTypes.h"
 #include "VersePredictsNetTypes.h"
+#include "VersePredictsSeqRanges.h"
 
 #if WITH_ENGINE
 #include "Net/DataReplication.h"
+#include "VersePredictsFieldLayout.h"
 #else
 #include "VersePredictsTesting.h"
 #endif
@@ -33,7 +35,9 @@ class FVersePredictsReplication
 
 	VERSEPREDICTS_API APlayerController* GetClientPlayer(FVersePredictsNode ClientNode);
 	VERSEPREDICTS_API UNetConnection* GetClientConnection(FVersePredictsNode ClientNode);
-	const TMap<uint32, FVersePredictsNode>& GetNodesByConnectionID() const { return NodeByConnectionID; }
+	/** The client nodes of each parent connection: splitscreen players share theirs. */
+	using FConnectionNodes = TArray<FVersePredictsNode, TInlineAllocator<2>>;
+	const TMap<uint32, FConnectionNodes>& GetNodesByConnectionID() const { return NodesByConnectionID; }
 	VERSEPREDICTS_API bool HasClients();
 
 	template <typename FuncType>
@@ -54,7 +58,131 @@ class FVersePredictsReplication
 	void AddReferencedObjects(FReferenceCollector& Collector);
 #endif
 
+#if WITH_ENGINE
+	/** Server, during the connection's send (any thread): whether the field lane of a client on ParentConnectionId has fields to send. */
+	bool ServerHasFieldData(uint32 ParentConnectionId) const;
+
+	/**
+	 * Server, during the connection's send (any thread): writes as many waiting fields of the connection's clients as fit in MaxBytes
+	 * into OutBytes, one section per client, and returns the number of sections written.
+	 */
+	int32 ServerWriteFieldPacket(uint32 ParentConnectionId, int32 MaxBytes, TArray<uint8>& OutBytes);
+
+	/** Server, game thread: the delivery status of the oldest SectionCount field packet sections written for ParentConnectionId. */
+	void ServerOnFieldPacketDelivery(uint32 ParentConnectionId, int32 SectionCount, bool bLost);
+#endif
+
 private:
+	/** A record too large for one packet, written as parts over several packets from a copy of its values taken at one frame. */
+	struct FFieldLaneGroup
+	{
+		uint32 Seq{0};
+		uint64 ServerFrame{0};
+		bool bFull{false};
+		TArray<TPair<uint16, TArray<uint8>>> Values;
+		int32 NextValue{0};
+		/** Bytes of Values[NextValue] earlier parts carried: the next part continues the value from there. */
+		int32 NextValueOffset{0};
+		uint8 NextPartIndex{0};
+		/** Nonzero when this is a lost record sent again: its original serial. Seq is then the lost record's. */
+		uint32 ResendSerial{0};
+		/** A queued frame's serial, taken when its values were: a value captured later always has the higher one. 0 takes one when written. */
+		uint32 Serial{0};
+		/** With ResendSerial: the newest record sent after the lost one that carries a field this one leaves out. */
+		uint32 SupersededSeq{0};
+		/** The field-stream copy of a record sent on the definitions stream: Seq and Serial were taken when it was, and it carries no values. */
+		bool bOnReliableStream{false};
+
+		bool IsActive() const { return Seq != 0; }
+	};
+
+	/** One object's fields in a client's field lane, indexed by FClassFieldLayout wire index. */
+	struct FFieldLaneObject
+	{
+		TBitArray<> DirtyFields;
+		/** The sequence number of the object's next record: the client tells a lost record by a gap. */
+		uint32 NextSeq{1};
+		/** A lost record with a lower sequence number needs no re-send: the client has a whole state sent after it. */
+		uint32 ResyncSeq{0};
+		/** A record was lost and every field was marked dirty again for this client; the record that carries them goes out full. */
+		bool bFullRequested{false};
+		/** The fields marked for the requested full record are in DirtyFields. */
+		bool bFullHarvested{false};
+		FFieldLaneGroup Group;
+		/**
+		 * Each replication pass's changes of the object, oldest first, each waiting to become Group (with Verse.Predicts.FieldLane.CoalesceFrames off).
+		 * Seq is assigned then, except for resends and the field-stream copies of records sent on the definitions stream, which lead the queue.
+		 */
+		TArray<FFieldLaneGroup> QueuedFrames;
+		/** Per wire index: the sequence number of the newest frame taken for sending that carries the field. */
+		TArray<uint32> FieldLastSeq;
+		bool bInSendOrder{false};
+	};
+
+	/** One written record of an object; kept until its packet is acknowledged or lost. */
+	struct FFieldLaneRecord
+	{
+		FVersePredictsID ObjectCellID;
+		uint32 Seq{0};
+		/** With Verse.Predicts.FieldLane.CoalesceFrames off: a record written whole keeps what it carried, to be sent again if its packet is lost. */
+		bool bResendable{false};
+		uint32 Serial{0};
+		uint64 ServerFrame{0};
+		uint32 SupersededSeq{0};
+		bool bOnReliableStream{false};
+		TArray<TPair<uint16, TArray<uint8>>> Values;
+	};
+
+	/**
+	 * Latest-value field state of every stream client on one parent connection, harvested from its lead's dirty fields: written on the game
+	 * thread by the replication pass and delivery callbacks, read and written by that connection's send.
+	 */
+	struct FFieldLane
+	{
+		TMap<FVersePredictsID, FFieldLaneObject> Objects;
+		TArray<FVersePredictsID> SendOrder;
+		TArray<FFieldLaneRecord> InFlight;
+		int32 InFlightHead{0};
+		uint32 NextSerial{1};
+		/** The ServerFrame of the latest replication pass: every cached value is current as of it. */
+		uint64 ServerFrame{0};
+		/** The connection's lead, whose dirty fields the lane harvests. */
+		int32 NodeID{FVersePredictsNode::InvalidID};
+		/** Replication passes so far, and whether the latest one sends nothing to this client (Verse.Predicts.FieldLane.Debug.SkipPass*). */
+		uint32 PassIndex{0};
+		bool bSkippingPass{false};
+		/** Objects whose lost record the send couldn't send again; the next replication pass asks for a full record of each. */
+		TArray<FVersePredictsID> ObjectsNeedingFullRecord;
+		FRandomStream SkipPassRandom{0x5EED};
+
+		void MarkFieldDirty(FVersePredictsID ObjectCellID, uint32 FieldIndex);
+		bool HasDirtyFields() const { return !SendOrder.IsEmpty(); }
+	};
+
+	/** One field packet in flight: how many of the lane's records it carried, and the size of its section. */
+	struct FFieldSection
+	{
+		int32 RecordCount{0};
+		int32 Bytes{0};
+	};
+
+	/**
+	 * The stream clients of one parent connection: splitscreen players share one copy of the state. Each player's first state is its own;
+	 * after it, the lead's payloads and field lane carry the state of every player on the connection. Written and delivered like FFieldLane.
+	 */
+	struct FStreamConnection
+	{
+		/** The parent connection the entry was made for: Iris reuses connection IDs, so a new connection on a dead one's ID starts afresh. */
+		TWeakObjectPtr<UNetConnection> NetConnection;
+		FConnectionNodes Nodes;
+		/** The earliest ready player still on the connection; invalid while none is ready. */
+		FVersePredictsNode Lead{FVersePredictsNode::InvalidID};
+		FFieldLane Lane;
+		/** Every field packet in flight, oldest first. */
+		TArray<FFieldSection> InFlight;
+		int32 InFlightHead{0};
+	};
+
 	struct FClientInfo
 	{
 		enum class EState
@@ -67,6 +195,16 @@ private:
 		TWeakObjectPtr<APlayerController> Player;
 		TWeakObjectPtr<AVersePredictsClientConnection> Connection;
 		EState State;
+		/** Replicated over the VersePredicts data streams instead of Client_ReceiveDataFromServer, on the streams of this parent connection. */
+		bool bUsesStreams{false};
+		uint32 ParentConnectionId{0};
+		/** On the data streams: a payload of this client's own went out. */
+		bool bSentOwnStreamState{false};
+		/**
+		 * On the data streams: the client had everything its connection's shared payloads build on, so they carry its state from then on.
+		 * A client joins once nothing is left to send it that isn't left to send its lead.
+		 */
+		bool bJoinedSharedStreamState{false};
 
 		bool IsValid() const { return Player.IsValid() && Connection.IsValid(); }
 	};
@@ -76,6 +214,8 @@ private:
 		FVersePredictsNode Node;
 		VersePredictsNet::FChunk Chunk;
 		VersePredictsNet::FChunk OOBChunk;
+		/** On the data streams: for this client only, until it joins its connection's shared state; every other payload reaches each player on the connection. */
+		bool bAddressed{false};
 		bool IsEmpty() const { return Chunk.Data.IsEmpty() && OOBChunk.Data.IsEmpty(); }
 	};
 
@@ -86,7 +226,7 @@ private:
 	bool bReplicating{false};
 	bool bAllClientsHadInitialSync{true};
 	TMap<FVersePredictsNode, FClientInfo> AllClients;
-	TMap<uint32, FVersePredictsNode> NodeByConnectionID;
+	TMap<uint32, FConnectionNodes> NodesByConnectionID;
 	VersePredictsNet::FNodeSet FreeClientIDs = [] {
 		VersePredictsNet::FNodeSet S;
 		S.SetAll(true);
@@ -104,6 +244,76 @@ private:
 	void ServerReplicateToClients();
 	void ServerWriteOneOutgoingPayloadChunk(FArchive&, FOutgoingPayload&);
 	void ServerMakeOutgoingPayload(FOutgoingPayload&, VersePredictsNet::FReplicationContext&);
+#if WITH_ENGINE
+	/** Queues the whole payload on the client's definitions stream; true if there was anything to send. */
+	bool ServerSendToStreams(FOutgoingPayload&);
+
+	/** The streams Client replicates over, and their field lane; null for an RPC client. */
+	FStreamConnection* FindStreamConnection(const FClientInfo& Client);
+	FFieldLane* FindFieldLane(const FClientInfo& Client);
+
+	/** Gives every stream connection without a ready lead the earliest ready player on it. */
+	void ServerAssignStreamLeads();
+
+	/** A stream client that joined its connection's shared state and isn't its lead: the lead's payloads carry its state. */
+	bool IsStreamFollower(FVersePredictsNode Node, const FClientInfo& Client);
+
+	/** After the pass: each follower is left with what its lead still has to send, so it can take over as lead with nothing missed. */
+	void ServerMatchFollowersToLeads(VersePredictsNet::FReplicationContext& RepContext);
+	void ServerEnqueueDefinitionsOrClose(FClientInfo& Client, FVersePredictsNode Node, TArray64<uint8>&& Framed);
+
+	/** Moves the lane's dirty fields whose encoded value is above Verse.Predicts.FieldLane.MaxInlineValueBytes onto the lead's definitions stream. */
+	void ServerSendOversizeFields(FClientInfo& Lead, FFieldLane& Lane);
+
+	/** With Verse.Predicts.FieldLane.CoalesceFrames off: moves the lane's dirty fields, with their values as of this pass, into a new queued frame of each object. */
+	void ServerQueueFieldFrames(FFieldLane& Lane);
+
+	/** One field of a record: its wire index and encoded value, or the slice of it this part carries. */
+	using FFieldRecordEntry = TPair<uint16, TConstArrayView<uint8>>;
+
+	/**
+	 * Writes one record of ObjectCellID's Entries under GivenSerial, or a new serial of Lane when it is 0, and returns the serial written.
+	 * ServerFrame and PartIndex are written only with EFieldRecordFlags::OwnServerFrame.
+	 */
+	uint32 ServerWriteFieldRecord(FFieldLane& Lane, FVersePredictsID ObjectCellID, uint32 Seq, VersePredictsNet::EFieldRecordFlags Flags, uint64 ServerFrame, uint8 PartIndex, TConstArrayView<FFieldRecordEntry> Entries, FArchive& Writer, uint32 GivenSerial = 0, uint32 SupersededSeq = 0);
+
+	/**
+	 * Writes the field-lane section of a stream client's definitions payload and fills OutObjectsWithHeader: every object whose header the
+	 * payload carries gets its whole state on the field lane next, and the section tells the client the field-lane record it follows on from.
+	 * For a follower's first state the lane's next record of each object is full, as the connection's other players lose the frames it drops.
+	 */
+	void ServerWriteObjectsWithHeader(FClientInfo& Client, VersePredictsNet::FReplicationContext& RepContext, UE::Net::FNetBitArray& OutObjectsWithHeader, FArchive& Writer);
+
+	/** A record of the object was lost: marks every field dirty again for the client, so the next record carries them all and the client's state is whole again. */
+	void ServerRequestFullRecord(FFieldLane& Lane, FVersePredictsID ObjectCellID, FFieldLaneObject& Object);
+
+	/** A resendable record was lost: queues what it carried ahead of the object's newer frames, under its own sequence number and serial. */
+	void ServerQueueResend(FFieldLane& Lane, FFieldLaneObject& Object, FFieldLaneRecord&& Record);
+
+	/** Moves the lead RepContext.ClientNode's sendable dirty object fields into its connection's field lane, and adds the ones whose value must be encoded this pass to OutToEncode. */
+	void ServerHarvestFieldLane(FClientInfo& Client, VersePredictsNet::FReplicationContext& RepContext, TSet<TPair<FVersePredictsID, uint32>>& OutToEncode);
+
+	/** Encodes the current value of each (object, field index) into FieldValueCache. */
+	void ServerEncodeFieldValues(VersePredictsNet::FReplicationContext& RepContext, const TSet<TPair<FVersePredictsID, uint32>>& ToEncode);
+
+	void ServerForgetDeadFieldLaneCells(const TSet<FVersePredictsID>& DeadCells);
+	FClientInfo* FindStreamClient(FVersePredictsNode Node);
+
+	/** Writes the waiting records of Lane that fit in BytesLeft, reducing it by what they took; returns how many it wrote. */
+	int32 ServerWriteLaneRecords(FFieldLane& Lane, int32& BytesLeft, FArchive& Writer);
+
+	/** The delivery status of the oldest RecordCount records written for Lane. */
+	void ServerOnLaneDelivery(FFieldLane& Lane, int32 RecordCount, bool bLost);
+
+	/** Takes Node off its connection; a lead leaving hands the connection to the next ready player on the next pass. */
+	void ServerForgetStreamNode(FVersePredictsNode Node);
+
+	/** Server: the stream clients of each parent connection. */
+	TMap<uint32, FStreamConnection> StreamConnections;
+
+	/** Server: the encoded current value of each <predicts> field the field lane sends, per object cell and wire index. Read-only during connection sends. */
+	TMap<FVersePredictsID, TMap<uint32, TArray<uint8>>> FieldValueCache;
+#endif
 	void ServerRemoveStaleClients();
 	int AllocClientID()
 	{
@@ -130,6 +340,23 @@ public:
 
 	void Client_SendRuntimeErrorReport(VersePredictsNet::FClientErrorReport&& Report);
 
+#if WITH_ENGINE
+	/**
+	 * One payload from the predicts definitions stream: applies a definitions payload's OOB section now and queues its main section, or takes a
+	 * fields payload's records. A payload every player on the connection gets counts in the stats of one of them only.
+	 */
+	void ClientReceiveDefinitions(TConstArrayView64<uint8> Payload, bool bCountStats);
+
+	/** Whether a newer server state of the object is on its way: see IVersePredictsModule::ClientIsStateInFlight. */
+	bool ClientIsObjectStateInFlight(FVersePredictsID ObjectCellID) const;
+
+	/** This client's field records, from ServerFrame to the end-of-records cell: applies what resolves and keeps the rest pending. bFromDefinitions for a fields payload of the definitions stream. */
+	void ClientReceiveFields(FArchive& Reader, bool bCountStats, bool bFromDefinitions);
+
+	/** Client: the server said this player has everything the connection's shared definitions build on; they apply to it from then on. */
+	bool bJoinedSharedState{false};
+#endif
+
 	virtual void OnRep_Owner() override;
 
 	void Server_SetNodeID(FVersePredictsNode NodeID);
@@ -141,6 +368,8 @@ public:
 
 	UFUNCTION()
 	void OnRep_NodeID();
+
+	bool IsStale() const { return State == EState::Stale; }
 
 	void MarkStale()
 	{
@@ -189,15 +418,160 @@ private:
 	// or doesn't fit in the packet; the pending buffer is then left as it was.
 	static bool ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk, bool& bOutIsComplete);
 
+#if WITH_ENGINE
+	/** A received field value that can't be applied yet. */
+	struct FPendingField
+	{
+		uint64 ServerFrame{0};
+		uint32 Serial{0};
+		TArray<uint8> Bytes;
+	};
+
+	/**
+	 * The received, unapplied records of one object merged into one: each field's newest value, and which records they came from.
+	 * Records that follow each other with no gap merge into the server's state at the newest one's frame.
+	 */
+	struct FPendingRecords
+	{
+		TMap<uint32, FPendingField> Fields;
+		uint64 ServerFrame{0};
+		/** 0 while only records outside the sequence (large values on the definitions stream, resends) are merged. */
+		uint32 FirstSeq{0};
+		uint32 LastSeq{0};
+		/** The newest record is a part of one too large for a packet, and its other parts haven't arrived yet. */
+		bool bWaitingForParts{false};
+		uint8 NextPartIndex{0};
+		/** When the records started waiting for a missing record or a full one to make the object's state whole; 0 while not waiting. */
+		double HeldSinceSeconds{0.0};
+		/** The newest full record merged: no record before it can be missing. */
+		uint32 LastFullSeq{0};
+		/** The field whose value the newest part split, INDEX_NONE if none, and the bytes received of it so far. */
+		int32 PartialFieldIndex{INDEX_NONE};
+		uint32 PartialSerial{0};
+		TArray<uint8> PartialBytes;
+		/** Records whose field-stream copy arrived while their values, sent on the definitions stream, haven't: the state isn't whole until they do. */
+		TArray<uint32, TInlineAllocator<2>> AwaitingReliableSeqs;
+
+		void ForgetPartialValue()
+		{
+			PartialFieldIndex = INDEX_NONE;
+			PartialBytes.Reset();
+		}
+	};
+
+	/** Client: the unapplied records of each object, until the object, its first state and all parts of its newest record are here. */
+	TMap<FVersePredictsID, FPendingRecords> PendingRecords;
+
+	/** A record received on the definitions stream (EFieldRecordFlags::OnReliableStream) whose field-stream copy hasn't been merged yet. */
+	struct FReliableRecord
+	{
+		uint64 ServerFrame{0};
+		uint32 Serial{0};
+		TMap<uint32, TArray<uint8>> Fields;
+	};
+	/** Client: per object, such records by sequence number. */
+	TMap<FVersePredictsID, TMap<uint32, FReliableRecord>> ReliableRecords;
+	/** Client: per object, the newest reliable record received; they arrive in sequence order. */
+	TMap<FVersePredictsID, uint32> LastReliableSeqs;
+
+	/** Merges the values of the object's reliable record Seq into its pending records, a value at a time by serial, and stops waiting for it. */
+	void ClientMergeReliableRecord(FVersePredictsID ObjectCellID, uint32 Seq);
+	/** Merges the object's reliable records up to Seq: a full record or a whole state at Seq leaves nothing to wait for before it. */
+	void ClientMergeReliableRecordsUpTo(FVersePredictsID ObjectCellID, uint32 Seq);
+
+	/** Client: the newest applied record of an object, and the server frame it is a state of. */
+	struct FObjectSequence
+	{
+		uint32 LastSeq{0};
+		uint64 ServerFrame{0};
+	};
+
+	/** Client: per object cell, from the definitions payload that carried the object's state with its header. */
+	TMap<FVersePredictsID, FObjectSequence> ObjectSequences;
+
+	/** Client: record sequence numbers an object skipped and the server may still send again; the object's state is incomplete until none are left. */
+	TMap<FVersePredictsID, UE::VersePredicts::FSeqRanges> MissingRecordSeqs;
+
+	/** Client: per object, the newest record number received or known to be missing; every number up to it is received or in MissingRecordSeqs. */
+	TMap<FVersePredictsID, uint32> HighestKnownRecordSeqs;
+
+	/** Client: every record number up to LastSeq is accounted for; the ones neither received nor already known go missing. */
+	void ClientAccountRecordsUpTo(FVersePredictsID ObjectCellID, uint32 LastSeq, bool bLastReceived);
+
+	/** Client: a retry of the held records is scheduled for when the longest hold runs out, in case no packet arrives before. */
+	bool bHeldRecordsRetryScheduled{false};
+
+	/** Client: objects a part of whose record was lost, with the newest such record; only a full record makes their state whole again. */
+	TMap<FVersePredictsID, uint32> ObjectsAwaitingFullRecord;
+
+	/**
+	 * Client: per object whose state was incomplete, the values applied since without a server frame.
+	 * Listeners keep the server's state from framed values only, so the frame that makes the state whole again hands these over with it.
+	 */
+	TMap<FVersePredictsID, TMap<uint32, FPendingField>> UnframedFields;
+	void ClientNoteSkippedRecords(FVersePredictsID ObjectCellID, uint32 FirstSkipped, uint32 LastSkipped);
+	void ClientForgetMissingRecords(FVersePredictsID ObjectCellID);
+
+	/** Client: values that reference an object this client can't resolve yet, per object cell and wire index. */
+	TMap<FVersePredictsID, TMap<uint32, FPendingField>> PendingFields;
+
+	/** Client: the field-lane section of the current definitions payload, applied with it. */
+	uint32 CurrentPayloadFieldSerial{0};
+	TArray<TPair<FVersePredictsID, uint32>> CurrentPayloadObjectBases;
+
+	/** Client: the record serial of the value last applied to each field, per object cell and wire index. */
+	TMap<FVersePredictsID, TMap<uint32, uint32>> AppliedFieldSerials;
+
+	/**
+	 * Client: applied field values holding a null reference to an irrelevant object, applied again once an object becomes relevant.
+	 * The definitions stream that says so can arrive after the server's re-send of the value.
+	 */
+	TMap<FVersePredictsID, TMap<uint32, FPendingField>> IrrelevantRefFields;
+
+	/**
+	 * Client: object cells the server removed, with when the removal was applied; a field packet sent before the removal can arrive after it.
+	 * Packets are processed in order, so an entry is forgotten once it is older than any packet still in flight could be.
+	 */
+	TMap<FVersePredictsID, double> RemovedObjectCells;
+	double NextRemovedObjectCellsPruneSeconds{0.0};
+	void ClientPruneRemovedObjectCells(double NowSeconds);
+
+	/** Client: the server's field layout of each class, per Class cell; filled when definitions come over the data stream. */
+	TMap<FVersePredictsID, VersePredictsNet::FReceivedFieldLayout> ReceivedFieldLayouts;
+	bool bDefinitionsOverStreams{false};
+
+	/** Applies the fields of one object that resolve now and removes them from Fields. */
+	void ClientApplyFields(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID, TMap<uint32, FPendingField>& Fields);
+	void ClientRetryPendingFields();
+
+	/** Merges one received record's sequence into the object's pending records; false when the record is older than what the client has, and is skipped. */
+	bool ClientMergeRecord(FVersePredictsID ObjectCellID, uint32 Seq, VersePredictsNet::EFieldRecordFlags Flags, uint64 ServerFrame, uint8 PartIndex, uint32 SupersededSeq);
+
+	/** Applies an object's pending records once the object's state is whole, with their frame; true when applied. */
+	bool ClientApplyPendingRecords(VersePredictsNet::FReplicationContext& RepContext, FVersePredictsID ObjectCellID, FPendingRecords& Pending);
+
+	/** Drops staged values of the current definitions payload's objects that a newer field record already applied. */
+	void ClientDropSupersededObjectState(VersePredictsNet::FReplicationContext& RepContext);
+
+	/** After the current definitions payload applied: its objects' state is whole at the record each follows on from. */
+	void ClientApplyObjectBases(VersePredictsNet::FReplicationContext& RepContext);
+#endif
+
 	// stops reading the server's data stream after data that doesn't continue it or doesn't decompress, and trips
 	// the client's circuit breaker.
 	void ClientHandleDataStreamDesync();
 
 	void ClientHandleNetUpdate(FArchive* Ar);
+	/** Applies a relevancy section; false when it doesn't decompress. */
+	bool ClientApplyOOBData(VersePredictsNet::FChunk& CompressedOOB);
+	void ClientQueuePayload(TArray<uint8>&& CompressedPayload);
 	void TryAdvancePayloadQueue();
 	void ApplyPendingClientUpdateTo(VersePredictsNet::FReplicationContext&);
 	// frees the field values staged for a payload that will never be applied.
 	void DiscardPendingClientUpdate();
+
+	/** Hands one object's staged field values to the fields-received listeners with ServerFrame, writes the fields they didn't claim, and frees the staged values. Returns whether any field was written or claimed. */
+	bool ApplyStagedFields(VersePredictsNet::FReplicationContext&, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& StagedVars, uint64 ServerFrame);
 	virtual void BeginDestroy() override;
 
 #if WITH_ENGINE

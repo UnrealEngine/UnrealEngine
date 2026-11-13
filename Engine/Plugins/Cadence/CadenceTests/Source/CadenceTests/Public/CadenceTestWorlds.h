@@ -214,6 +214,16 @@ public:
 	/** Ticks until Cadence is active on the server and, when there is one, on the client and the observer; false after MaxTicks. */
 	CADENCETESTS_API bool TickUntilEngaged(int32 MaxTicks = 300);
 
+	/**
+	 * Loses every packet of chosen server frames, with nothing left to chance: Indices count the server frames that send anything, from this
+	 * call on, so {0, 1} loses the next two. Replaces any earlier request. Needs DO_ENABLE_NET_TEST; without it the spec fails.
+	 */
+	CADENCETESTS_API void DropServerSends(TConstArrayView<uint32> Indices);
+
+	/** Server frames DropServerSends has lost since its last call, and whether some it asked for are still to come. */
+	uint32 GetServerSendsDropped() const { return ServerSendsDropped; }
+	bool HasServerSendsToDrop() const { return !ServerSendsToDrop.IsEmpty(); }
+
 	FScopedCVars CVars;
 	TSharedPtr<UE::Net::FTestWorlds> TestWorld;
 	UE::Net::FTestWorldInstance::FContext ServerContext;
@@ -224,6 +234,9 @@ public:
 	int32 ObserverId = INDEX_NONE;
 	/** Frames each side holds back the packets it sends, in both directions. 0 = none. */
 	uint32 LagFrames = 0;
+	/** Chance that a tick's packets from the server are all lost, drawn from ServerDropStream in every frame-time mode. 0 = none. */
+	float ServerDropChance = 0.0f;
+	FRandomStream ServerDropStream{0x5EED};
 	FFrameTimes FrameTimes;
 	/** The frame times of the most recent tick. */
 	FFrameTimes::FFrameSet LastFrameSet;
@@ -237,6 +250,11 @@ private:
 	void TickServerWorld(float Seconds, const FFrameTimes::FNetworkTick& Network);
 	/** One client's frame under its own GWorld, with its own time and the frame's drop or delay. */
 	void TickClientWorld(const UE::Net::FTestWorldInstance::FContext& Context, int32 Id, float Seconds, const FFrameTimes::FNetworkTick& Network);
+	uint64 CountServerPacketsSent() const;
+
+	TArray<uint32> ServerSendsToDrop;
+	uint32 ServerSendIndex = 0;
+	uint32 ServerSendsDropped = 0;
 
 	FAutomationTestBase* Test = nullptr;
 	TOptional<TSubclassOf<UPlayerInput>> SavedPlayerInputClass;

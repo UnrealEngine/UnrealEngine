@@ -7,8 +7,10 @@
 #include "VerseVM/VVMVerseStruct.h"
 
 #include "VerseNativeCVars.h"
+#include "VersePredictsFieldLayout.h"
 #include "VersePredictsLogging.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMVerseClass.h"
 
 using FValueRef = VersePredictsNet::FValueRef;
 using FRepContext = VersePredictsNet::FReplicationContext;
@@ -116,8 +118,10 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 
 		for (int32 KindIdx = 0; KindIdx < FVersePredictsID::NumKinds; ++KindIdx)
 		{
-			const UE::Net::FNetBitArray* SendBits = RepContext.Sendable[ClientIdx][KindIdx];
-			if (!SendBits)
+			const bool bKindMasked = (RepContext.KindMask & (1u << KindIdx)) == 0;
+			const bool bObjectsWithHeaderOnly = bKindMasked && KindIdx == static_cast<int32>(EPredictsKind::Object) && RepContext.ServerObjectsWithHeader;
+			const UE::Net::FNetBitArray* SendBits = bObjectsWithHeaderOnly ? RepContext.ServerObjectsWithHeader : RepContext.Sendable[ClientIdx][KindIdx];
+			if (!SendBits || (bKindMasked && !bObjectsWithHeaderOnly))
 			{
 				continue;
 			}
@@ -145,6 +149,10 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 					check(Cell);
 					PredictsSerialize(CellID, RepContext);
 					PredictsSerialize(Cell->Class.PathStringID, RepContext);
+					if (RepContext.bServerWriteFieldLayouts)
+					{
+						VersePredictsNet::SaveFieldLayout(Ar, Cast<UVerseClass>(Cell->Class.Ptr.Get()));
+					}
 				}
 				break;
 
@@ -181,6 +189,15 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 					FPatch<uint32> SkipFieldsOffset{Ar, 0};
 					FPatch<uint32> NumFields{Ar, 0};
 
+					// A client that matches fields by layout gets each by wire index, with where it ends so a field it can't take is skipped.
+					const VersePredictsNet::FClassFieldLayout* WireLayout = nullptr;
+					if (RepContext.bServerWriteFieldLayouts)
+					{
+						const UVerseClass* VerseClass = Cast<UVerseClass>(Obj->GetClass());
+						check(VerseClass);
+						WireLayout = &VersePredictsNet::GetServerWireFieldLayout(*VerseClass);
+					}
+
 					for (auto& [VarKey, Nodes] : *Fields)
 					{
 						if (!Nodes.Remove(RepContext.ClientNode))
@@ -188,22 +205,30 @@ void PredictsSerializeTopLevelSave(FRepContext& RepContext)
 							continue;
 						}
 
+						if (WireLayout)
+						{
+							const uint32 WireIndex = WireLayout->FindIndex(VarKey);
+							if (WireIndex == VersePredictsNet::FClassFieldLayout::InvalidIndex)
+							{
+								continue;
+							}
+							++(*NumFields);
+							uint16 Index = static_cast<uint16>(WireIndex);
+							Ar << Index;
+							FPatch<uint32> FieldEndOffset{Ar, 0};
+							PredictsSaveFieldValue(CellID, VarKey, RepContext);
+							*FieldEndOffset = Ar.Tell();
+							FieldEndOffset.Commit();
+							continue;
+						}
+
 						++(*NumFields);
 
 						Ar << VarKey;
-						FValueRef Ref;
-						RepContext.GetObjectField(CellID, VarKey, Ref);
-						check(Ref.IsValid());
-						PredictsSerializeValue(Ref, RepContext);
-
-						for (UObject* Referenced : RepContext.ServerCurrentFieldDependencies)
-						{
-							RepContext.NetRelevancyState->Dependents.FindOrAdd(Referenced).FindOrAdd(Obj).Add(VarKey);
-						}
-						RepContext.ServerCurrentFieldDependencies.Empty();
+						PredictsSaveFieldValue(CellID, VarKey, RepContext);
 					}
 
-					check(*NumFields > 0);
+					check(*NumFields > 0 || WireLayout);
 					NumFields.Commit();
 					*SkipFieldsOffset = Ar.Tell();
 					SkipFieldsOffset.Commit();
@@ -276,6 +301,11 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 					*DebugStr(CellID), *ClassPath);
 				Ar.Seek(CellStartPos);
 				return;
+			}
+
+			if (RepContext.ClientReceivedFieldLayouts)
+			{
+				RepContext.ClientReceivedFieldLayouts->Add(CellID, VersePredictsNet::LoadFieldLayout(Ar, LoadedClass));
 			}
 
 			FPredictsCell Cell{FPredictsCell::FClass{LoadedClass, PathStringID}};
@@ -353,16 +383,32 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 
 			uint32 NumKeys;
 			Ar << NumKeys;
+			if (RepContext.ClientReceivedFieldLayouts)
+			{
+				const FVersePredictsID ClassCellID = RepContext.Cells->FindChecked(HeaderCellIDFrom(CellID)).ObjectHeader.ClassCellID;
+				const VersePredictsNet::FReceivedFieldLayout* Layout = RepContext.ClientReceivedFieldLayouts->Find(ClassCellID);
+				for (uint32 J = 0; J < NumKeys && !Ar.IsError(); ++J)
+				{
+					uint16 WireIndex = 0;
+					uint32 FieldEndOffset = 0;
+					Ar << WireIndex;
+					Ar << FieldEndOffset;
+					const FAnsiString* VarKey = Layout ? Layout->FindName(WireIndex) : nullptr;
+					if (!VarKey)
+					{
+						PREDICTS_LOG(Verbose, RepContext.CallerNode, "%ls: field index %u has no matching var on this client; dropped", *DebugStr(CellID), WireIndex);
+						Ar.Seek(FieldEndOffset);
+						continue;
+					}
+					PredictsLoadFieldValue(CellID, *VarKey, RepContext);
+				}
+				break;
+			}
 			for (uint32 J = 0; J < NumKeys; ++J)
 			{
 				FAnsiString VarKey;
 				Ar << VarKey;
-
-				FValueRef VarRef;
-				RepContext.GetObjectField(CellID, VarKey, VarRef);
-				check(VarRef.IsValid());
-
-				PredictsSerializeValue(VarRef, RepContext);
+				PredictsLoadFieldValue(CellID, VarKey, RepContext);
 			}
 		}
 		break;
@@ -383,6 +429,36 @@ void PredictsSerializeTopLevelLoad(FRepContext& RepContext)
 			break;
 		}
 	}
+}
+
+void PredictsSaveFieldValue(FVersePredictsID ObjectCellID, const FAnsiString& VarKey, FRepContext& RepContext)
+{
+	check(RepContext.Ar->IsSaving());
+
+	FValueRef Ref;
+	RepContext.GetObjectField(ObjectCellID, VarKey, Ref);
+	check(Ref.IsValid());
+	PredictsSerializeValue(Ref, RepContext);
+
+	const FPredictsCell* ObjectCell = RepContext.Cells->Find(ObjectCellID);
+	check(ObjectCell);
+	UObject* Obj = ObjectCell->Object.Obj.Get();
+	check(Obj);
+	for (UObject* Referenced : RepContext.ServerCurrentFieldDependencies)
+	{
+		RepContext.NetRelevancyState->Dependents.FindOrAdd(Referenced).FindOrAdd(Obj).Add(VarKey);
+	}
+	RepContext.ServerCurrentFieldDependencies.Empty();
+}
+
+void PredictsLoadFieldValue(FVersePredictsID ObjectCellID, const FAnsiString& VarKey, FRepContext& RepContext)
+{
+	check(RepContext.Ar->IsLoading());
+
+	FValueRef VarRef;
+	RepContext.GetObjectField(ObjectCellID, VarKey, VarRef);
+	check(VarRef.IsValid());
+	PredictsSerializeValue(VarRef, RepContext);
 }
 
 static void PredictsSerializeValue(FValueRef& Value, FRepContext& RepContext)
@@ -733,6 +809,18 @@ static void PredictsSerializeObjectRefLoad(FValueRef& Value, FRepContext& RepCon
 	if (Obj)
 	{
 		*reinterpret_cast<TObjectPtr<UObject>*>(Value.Data) = Obj;
+	}
+	else if (ObjectCellID.IsValid())
+	{
+		const bool* bRelevant = RepContext.ClientObjectRelevancy ? RepContext.ClientObjectRelevancy->Find(ObjectCellID) : nullptr;
+		if (bRelevant && !*bRelevant)
+		{
+			RepContext.bClientIrrelevantRef = true;
+		}
+		else
+		{
+			RepContext.bClientUnresolvedRef = true;
+		}
 	}
 }
 

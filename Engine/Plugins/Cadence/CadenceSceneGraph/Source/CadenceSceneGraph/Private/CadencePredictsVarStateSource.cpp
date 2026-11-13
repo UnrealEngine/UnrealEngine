@@ -366,6 +366,12 @@ bool FCadencePredictsVarStateSource::IsValid_GameThread() const
 	return Object.IsValid();
 }
 
+bool FCadencePredictsVarStateSource::IsServerStateInFlight_GameThread() const
+{
+	const UObject* Live = Object.Get();
+	return Live != nullptr && VersePredicts().ClientIsStateInFlight(*Live);
+}
+
 ECadenceStateFields FCadencePredictsVarStateSource::GetComparedFields() const
 {
 	return ECadenceStateFields::None;

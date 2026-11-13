@@ -14,6 +14,8 @@
 #include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/SharedPointer.h"
@@ -33,6 +35,7 @@
 #include "VerseContentScope.h"
 #include "VerseNativeCVars.h"
 #include "VersePredictsContext.h"
+#include "VersePredictsFieldLayout.h"
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsReplication.h"
@@ -44,6 +47,7 @@
 
 #if WITH_ENGINE
 #include "AnalyticsEventAttribute.h"
+#include "Engine/ChildConnection.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -66,6 +70,10 @@ namespace TestEnv = Verse::Predicts::Testing;
 #endif
 
 static IVersePredictsModule* GVersePredictsModule;
+
+CSV_DEFINE_CATEGORY(VersePredicts, true);
+TRACE_DECLARE_FLOAT_COUNTER(VersePredictsClientExecutionMs, TEXT("VersePredicts/ClientExecutionMs"));
+TRACE_DECLARE_INT_COUNTER(VersePredictsClientBytesReceived, TEXT("VersePredicts/ClientBytesReceived"));
 
 FServerOnPredictsClientRuntimeErrorReport IVersePredictsModule::ServerOnPredictsClientRuntimeErrorReport;
 FClientOnPredictsFieldsReceived IVersePredictsModule::ClientOnFieldsReceived;
@@ -563,12 +571,15 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		UReplicationSystem* RepSystem = IrisRepSystem.Get();
 		check(RepSystem);
 
-		for (const auto& [ConnectionId, ClientNode] : Rep()->GetNodesByConnectionID())
+		for (const auto& [ConnectionId, ClientNodes] : Rep()->GetNodesByConnectionID())
 		{
-			if (Clients.Contains(ClientNode) && RepSystem->IsRelevantForConnection(
-				Handle, ConnectionId, UE::Net::ERelevancyQueryFlags::Scope))
+			for (FVersePredictsNode ClientNode : ClientNodes)
 			{
-				ClientsInScope.Add(ClientNode);
+				if (Clients.Contains(ClientNode) && RepSystem->IsRelevantForConnection(
+					Handle, ConnectionId, UE::Net::ERelevancyQueryFlags::Scope))
+				{
+					ClientsInScope.Add(ClientNode);
+				}
 			}
 		}
 #else
@@ -1513,19 +1524,23 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		UE::Net::FReplicationSystemDelegates::FResolveObjectFromIndex ResolveObject)
 	{
 		uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
-		const FVersePredictsNode* ClientNodePtr = Rep()->GetNodesByConnectionID().Find(ConnectionId);
-		if (!ClientNodePtr)
+		const FVersePredictsReplication::FConnectionNodes* ClientNodes = Rep()->GetNodesByConnectionID().Find(ConnectionId);
+		if (!ClientNodes)
 		{
 			return;
 		}
-		FVersePredictsNode ClientNode = *ClientNodePtr;
 
+		// Iris scopes the parent connection, so splitscreen players on it gain and lose relevancy together.
+		const FVersePredictsReplication::FConnectionNodes Nodes = *ClientNodes;
 		NewlyOutOfScope.ForAllSetBits([&](uint32 Index)
 		{
 			const UE::Net::FReplicationSystemDelegates::FResolvedObject Resolved = ResolveObject(Index);
 			if (Resolved.Object)
 			{
-				OnRelevancyScopeChanged(Resolved.Object, Resolved.Handle, ClientNode, false);
+				for (FVersePredictsNode ClientNode : Nodes)
+				{
+					OnRelevancyScopeChanged(Resolved.Object, Resolved.Handle, ClientNode, false);
+				}
 			}
 			else
 			{
@@ -1540,7 +1555,10 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 			const UE::Net::FReplicationSystemDelegates::FResolvedObject Resolved = ResolveObject(Index);
 			if (Resolved.Object)
 			{
-				OnRelevancyScopeChanged(Resolved.Object, Resolved.Handle, ClientNode, true);
+				for (FVersePredictsNode ClientNode : Nodes)
+				{
+					OnRelevancyScopeChanged(Resolved.Object, Resolved.Handle, ClientNode, true);
+				}
 			}
 		});
 	}
@@ -2297,6 +2315,7 @@ struct FClientCircuitBreaker
 {
 	bool IsTripped() const { return bTripped; }
 	void Reset() { *this = {}; }
+	double GetExecutionTimeThisFrame() const { return ExecutionTimeThisFrame; }
 
 	/** The breaker as it stands now, the bucket leaked to this moment; reads only. */
 	void GetState(verse::FClientCircuitBreakerState& Out) const
@@ -2524,6 +2543,7 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 	FClientCircuitBreaker CircuitBreaker;
 	FVersePredictsClientStats Stats;
+	uint64 BytesReceivedAtFrameStart = 0;
 	FDelegateHandle _OnScriptExceptionHandle;
 
 	/** Set once the connection stops reading the server's data stream; the breaker then stays tripped, because the stream can't be resumed. A replacement connection gets a new client state and a full resync. */
@@ -3312,6 +3332,24 @@ bool IVersePredictsModule::DebugIsNativeFieldRoot(const UObject* Obj) const
 	return ObjectCellID != nullptr && _Server->NativeFieldRoots.Contains(*ObjectCellID);
 }
 
+bool IVersePredictsModule::ClientIsStateInFlight(const UObject& Obj) const
+{
+#if WITH_ENGINE
+	const FVersePredictsNode* Node = _NodeFromObject.Find(const_cast<UObject*>(&Obj));
+	if (Node == nullptr || Node->IsServer())
+	{
+		return false;
+	}
+	FClientState* const* ClientSlot = _Clients.Nodes.Find(Node->Value);
+	const FClientState* Client = ClientSlot ? *ClientSlot : nullptr;
+	const AVersePredictsClientConnection* Connection = Client ? Client->Connection.Get() : nullptr;
+	const FVersePredictsID* ObjectCellID = Client ? Client->Node.IDFromObject.Find(const_cast<UObject*>(&Obj)) : nullptr;
+	return Connection != nullptr && ObjectCellID != nullptr && Connection->ClientIsObjectStateInFlight(*ObjectCellID);
+#else
+	return false;
+#endif
+}
+
 void IVersePredictsModule::SetBlockedForWorld(const UWorld* World, bool bBlocked)
 {
 	check(IsInGameThread());
@@ -3337,6 +3375,7 @@ bool IVersePredictsModule::IsBlockedForWorld(const UWorld* World) const
 
 void IVersePredictsModule::ResetAllDataAndCallbacks()
 {
+	VersePredictsNet::ResetClassFieldLayouts();
 	if (_Server)
 	{
 		PREDICTS_LOG(Verbose, FVersePredictsNode::Server(), "!!! ResetAllDataAndCallbacks");
@@ -3368,12 +3407,26 @@ void IVersePredictsModule::ResetAllDataAndCallbacks()
 
 void IVersePredictsModule::ResetClientExecutionBudgets()
 {
+	double ExecutionMs = 0.0;
+	uint64 BytesReceived = 0;
 	for (auto&& [NodeID, Client] : _Clients.Nodes)
 	{
 		if (Client)
 		{
+			ExecutionMs += Client->CircuitBreaker.GetExecutionTimeThisFrame() * 1000.0;
+			BytesReceived += Client->Stats.BytesReceived - Client->BytesReceivedAtFrameStart;
+			Client->BytesReceivedAtFrameStart = Client->Stats.BytesReceived;
 			Client->CircuitBreaker.ResetExecutionBudget();
 		}
+	}
+
+	if (!_Clients.Nodes.IsEmpty())
+	{
+		// Recorded at the start of the next frame, so each value belongs to the frame before the one it is logged in.
+		CSV_CUSTOM_STAT(VersePredicts, ClientExecutionMs, static_cast<float>(ExecutionMs), ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(VersePredicts, ClientBytesReceived, static_cast<int32>(BytesReceived), ECsvCustomStatOp::Set);
+		TRACE_COUNTER_SET(VersePredictsClientExecutionMs, ExecutionMs);
+		TRACE_COUNTER_SET(VersePredictsClientBytesReceived, BytesReceived);
 	}
 }
 
@@ -3457,6 +3510,7 @@ void IVersePredictsModule::StartupModule()
 	_PostGCDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([this]
 	{
 		check(IsInGameThread());
+		VersePredictsNet::PruneClassFieldLayouts();
 		RETURN_UNLESS(_Server);
 		_Server->bGCRan = true;
 		if (_Server->_CachedRep)
@@ -3641,6 +3695,7 @@ FVersePredictsClientStats IVersePredictsModule::ConsumeLocalClientStats()
 		{
 			Result.Accumulate(Client->Stats);
 			Client->Stats = FVersePredictsClientStats{};
+			Client->BytesReceivedAtFrameStart = 0;
 		}
 	}
 	return Result;
@@ -4472,6 +4527,91 @@ void PredictsHooks::PreReplication(VersePredictsNet::FReplicationContext& RepCon
 		Module.GetOrCreateClient(RepContext.CallerNode)->SetupReplicationContext(RepContext);
 	}
 }
+
+void PredictsHooks::ForEachNativeReplicatedField(const UClass& Class, TFunctionRef<void(const FAnsiString& FieldName, FName PropertyName)> Func)
+{
+	if (!GVersePredictsModule)
+	{
+		return;
+	}
+	for (const UClass* Current = &Class; Current != nullptr; Current = Current->GetSuperClass())
+	{
+		if (const TMap<FAnsiString, FName>* Fields = GVersePredictsModule->_NativeReplicatedFields.Find(Current))
+		{
+			for (const TPair<FAnsiString, FName>& Field : *Fields)
+			{
+				Func(Field.Key, Field.Value);
+			}
+		}
+	}
+}
+
+void PredictsHooks::ServerMarkAllFieldsDirty(FVersePredictsNode ClientNode, FVersePredictsID ObjectCellID)
+{
+	if (!GVersePredictsModule || !GVersePredictsModule->_Server)
+	{
+		return;
+	}
+	IVersePredictsModule::FServerState& Server = *GVersePredictsModule->_Server;
+	UObject* Object = Server.Node.FindObjectWithID(ObjectCellID);
+	const UVerseClass* VerseClass = Object ? Cast<UVerseClass>(Object->GetClass()) : nullptr;
+	if (!VerseClass)
+	{
+		return;
+	}
+	for (const FAnsiString& VarKey : VersePredictsNet::GetClassFieldLayout(*VerseClass).PredictsVarNames())
+	{
+		Server.DirtyCells.MarkFieldDirty(ObjectCellID, VarKey, ClientNode);
+	}
+}
+
+const VersePredictsNet::FDirtyCells* PredictsHooks::ServerDirtyCells()
+{
+	return (GVersePredictsModule && GVersePredictsModule->_Server) ? &GVersePredictsModule->_Server->DirtyCells : nullptr;
+}
+
+const VersePredictsNet::FNetRelevancyState* PredictsHooks::ServerNetRelevancy()
+{
+	return (GVersePredictsModule && GVersePredictsModule->_Server) ? &GVersePredictsModule->_Server->NetRelevancy : nullptr;
+}
+
+FVersePredictsReplication* PredictsHooks::GetServerReplication()
+{
+	return (GVersePredictsModule && GVersePredictsModule->_Server) ? GVersePredictsModule->_Server->_CachedRep.Get() : nullptr;
+}
+
+#if WITH_ENGINE
+AVersePredictsClientConnection* PredictsHooks::ClientFindStreamConnection(const UNetConnection& ParentConnection, int32 NodeID)
+{
+	IVersePredictsModule::FClientState* const* Client = GVersePredictsModule ? GVersePredictsModule->_Clients.Nodes.Find(NodeID) : nullptr;
+	AVersePredictsClientConnection* Connection = (Client && *Client) ? (*Client)->Connection.Get() : nullptr;
+	if (!Connection || Connection->IsStale())
+	{
+		return nullptr;
+	}
+	UNetConnection* NetConn = Connection->GetNetConnection();
+	UChildConnection* ChildConn = NetConn ? NetConn->GetUChildConnection() : nullptr;
+	const UNetConnection* ParentOfNode = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+	return ParentOfNode == &ParentConnection ? Connection : nullptr;
+}
+
+void PredictsHooks::ClientForEachStreamConnection(const UNetConnection& ParentConnection, TFunctionRef<void(AVersePredictsClientConnection&)> Func)
+{
+	if (!GVersePredictsModule)
+	{
+		return;
+	}
+	TArray<int32, TInlineAllocator<4>> NodeIDs;
+	GVersePredictsModule->_Clients.Nodes.GetKeys(NodeIDs);
+	for (const int32 NodeID : NodeIDs)
+	{
+		if (AVersePredictsClientConnection* Connection = ClientFindStreamConnection(ParentConnection, NodeID))
+		{
+			Func(*Connection);
+		}
+	}
+}
+#endif
 
 void PredictsHooks::PostReplication(VersePredictsNet::FReplicationContext& RepContext)
 {

@@ -181,6 +181,9 @@ public:
 		return LastPredictedWriteFrame != TNumericLimits<uint64>::Max() && LastPredictedWriteFrame >= Frame;
 	}
 
+	/** A transform written in a <predicts> handler travels with the <predicts> payload, whose transport knows when a newer one is on its way. */
+	virtual bool IsServerStateInFlight_GameThread() const override;
+
 	virtual int32 GetAttachmentDepth_GameThread() const override
 	{
 		int32 Depth = 0;

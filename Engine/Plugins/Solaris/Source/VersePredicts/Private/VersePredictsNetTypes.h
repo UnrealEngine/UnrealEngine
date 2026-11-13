@@ -4,9 +4,12 @@
 
 #include "Containers/Utf8String.h"
 #include "Containers/BitArray.h"
+#include "Misc/EnumClassFlags.h"
 #include "Net/Core/NetBitArray.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "VersePredictsTypes.h"
+
+class UWorld;
 
 namespace VersePredictsNet
 {
@@ -29,6 +32,8 @@ namespace VersePredictsNet
 	using TWeakObjSet = TSet<TWeakObjectPtr<KeyType>,
 							 TWeakObjectPtrSetKeyFuncs<TWeakObjectPtr<KeyType>, /* allow duplicate keys = */ false>,
 							 FDefaultSetAllocator>;
+
+	struct FReceivedFieldLayout;
 
 	struct FChunk
 	{
@@ -56,12 +61,86 @@ namespace VersePredictsNet
 		int16 ChunkSize{0};
 	};
 
+	enum class EDefinitionsPayloadKind : uint8
+	{
+		/** The OOB section (OOBBytes) then the main section follow, each in FChunk data form. */
+		Definitions,
+		/** Field-lane records too large for a field packet follow, as in a field packet section from its ServerFrame on. */
+		Fields,
+		Count
+	};
+
+	/**
+	 * How one field record relates to the others of its object. Each record of an object carries the next sequence number, so a client
+	 * that sees a gap knows a record was lost and that the object's state is incomplete until a full record arrives.
+	 */
+	enum class EFieldRecordFlags : uint8
+	{
+		None = 0,
+		/** The record carries every field of its object sent on the field stream. */
+		Full = 1 << 0,
+		/** One part of a record too large for one packet: the parts that follow carry the same sequence number, the last one without this flag. A value can span parts. */
+		MorePartsFollow = 1 << 1,
+		/** A part of a record too large for one packet: its own server frame and its part index follow the flags. */
+		OwnServerFrame = 1 << 2,
+		/**
+		 * A lost record sent again under its own sequence number and serial, with only the fields no record sent after it carries.
+		 * It is followed by the newest such record's sequence number, which the client must have before its state is whole again.
+		 */
+		Resend = 1 << 3,
+		/** A part whose first entry continues the value the previous part's last entry split. */
+		FirstValueContinued = 1 << 4,
+		/** A part whose last entry carries only the start of its value: the next part's first entry continues it. */
+		LastValueContinues = 1 << 5,
+		/**
+		 * A record whose values go reliably on the definitions stream, because one is above Verse.Predicts.FieldLane.MaxInlineValueBytes.
+		 * Its field-stream copy carries no values and holds its place in the object's sequence; the client holds the object until both arrive.
+		 */
+		OnReliableStream = 1 << 6,
+	};
+	ENUM_CLASS_FLAGS(EFieldRecordFlags);
+
+	/** Leads every payload on the predicts definitions data stream. */
+	struct FDefinitionsPayloadHeader
+	{
+		/**
+		 * 'V'. Iris hands a data stream the bytes of the stream registered at the same index on the other end, so if the server's and
+		 * client's stream definitions ever differ, another stream's data arrives here; the client then closes the connection instead of
+		 * reading it as <predicts> state.
+		 */
+		static constexpr uint8 ExpectedMagic = 0x56;
+
+		uint8 Magic{ExpectedMagic};
+		EDefinitionsPayloadKind Kind{EDefinitionsPayloadKind::Definitions};
+		/** Set: for every player on the connection that has joined the shared state; NodeID is the lead's. Clear: for NodeID only. */
+		uint8 bShared{0};
+		/** On a payload for NodeID only: NodeID has everything the shared payloads build on and takes them from now on. */
+		uint8 bJoinsShared{0};
+		int32 NodeID{FVersePredictsNode::InvalidID};
+		int32 OOBBytes{0};
+
+		friend FArchive& operator<<(FArchive& Ar, FDefinitionsPayloadHeader& Header)
+		{
+			Ar << Header.Magic << Header.Kind << Header.bShared << Header.bJoinsShared << Header.NodeID << Header.OOBBytes;
+			if (Ar.IsLoading() && (Header.Magic != ExpectedMagic || Header.Kind >= EDefinitionsPayloadKind::Count || Header.OOBBytes < 0))
+			{
+				Ar.SetError();
+			}
+			return Ar;
+		}
+	};
+
 	struct FClientErrorReport
 	{
 		Verse::ERuntimeDiagnostic Diagnostic{};
 		FUtf8String Message;
 		FUtf8String Callstack;
 	};
+
+#if WITH_ENGINE
+	/** The server frame a payload built now carries: the world tick driver's simulation frame + 1, or 0 when nothing drives the world's frames. */
+	uint64 GetServerFrameStamp(const UWorld* World);
+#endif
 
 	inline void EnsureNumBits(UE::Net::FNetBitArray& Bits, uint32 RequiredSlot)
 	{
@@ -434,6 +513,64 @@ namespace VersePredictsNet
 			});
 		}
 
+		/** Whether Follower is dirty exactly where Leader is. */
+		bool IsSameAsNode(FVersePredictsNode Leader, FVersePredictsNode Follower) const
+		{
+			auto Covers = [](const UE::Net::FNetBitArray& Bits, const UE::Net::FNetBitArray& Other)
+			{
+				bool bCovers = true;
+				Bits.ForAllSetBits([&Other, &bCovers](uint32 Bit)
+				{
+					bCovers &= Bit < Other.GetNumBits() && Other.GetBit(Bit);
+				});
+				return bCovers;
+			};
+			for (int32 KindIdx = 0; KindIdx < NumKinds; ++KindIdx)
+			{
+				const UE::Net::FNetBitArray& LeaderBits = DirtyBits[Leader.Value][KindIdx];
+				const UE::Net::FNetBitArray& FollowerBits = DirtyBits[Follower.Value][KindIdx];
+				if (!Covers(LeaderBits, FollowerBits) || !Covers(FollowerBits, LeaderBits))
+				{
+					return false;
+				}
+			}
+			for (const TPair<FVersePredictsID, TMap<FAnsiString, FNodeSet>>& Field : DirtyFields)
+			{
+				for (const TPair<FAnsiString, FNodeSet>& Var : Field.Value)
+				{
+					if (Var.Value.Contains(Leader) != Var.Value.Contains(Follower))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		/** Leaves Follower dirty exactly where Leader is. */
+		void CopyNode(FVersePredictsNode Leader, FVersePredictsNode Follower)
+		{
+			for (int32 KindIdx = 0; KindIdx < NumKinds; ++KindIdx)
+			{
+				DirtyBits[Follower.Value][KindIdx] = DirtyBits[Leader.Value][KindIdx];
+			}
+			for (auto FieldIt = DirtyFields.CreateIterator(); FieldIt; ++FieldIt)
+			{
+				for (auto VarIt = FieldIt->Value.CreateIterator(); VarIt; ++VarIt)
+				{
+					VarIt->Value.Set(Follower, VarIt->Value.Contains(Leader));
+					if (VarIt->Value.IsEmpty())
+					{
+						VarIt.RemoveCurrent();
+					}
+				}
+				if (FieldIt->Value.IsEmpty())
+				{
+					FieldIt.RemoveCurrent();
+				}
+			}
+		}
+
 		void ClearForAllClients(FVersePredictsID CellID)
 		{
 			uint32 Slot = CellID.Seq();
@@ -559,6 +696,27 @@ namespace VersePredictsNet
 			InitializedRelevancy[ClientNode.Value].ClearAllBits();
 		}
 
+		bool HasSamePendingChanges(FVersePredictsNode Leader, FVersePredictsNode Follower) const
+		{
+			for (const TPair<FVersePredictsID, FNodeSet>& Change : Changes)
+			{
+				if (Change.Value.Contains(Leader) != Change.Value.Contains(Follower))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/** Leaves Follower with exactly the relevancy changes Leader still has to send. */
+		void CopyPendingChanges(FVersePredictsNode Leader, FVersePredictsNode Follower)
+		{
+			for (TPair<FVersePredictsID, FNodeSet>& Change : Changes)
+			{
+				Change.Value.Set(Follower, Change.Value.Contains(Leader));
+			}
+		}
+
 		FNodeSet GetRelevantClients(uint32 Slot, const FNodeSet& Candidates) const
 		{
 			FNodeSet Result;
@@ -608,6 +766,21 @@ namespace VersePredictsNet
 		FVersePredictsNode CallerNode;
 		FVersePredictsNode ClientNode;
 
+		/** Server: the cell kinds PredictsSerializeTopLevelSave writes, one bit per EPredictsKind; kinds left out keep their dirty bits. */
+		uint8 KindMask = 0xFF;
+
+		/** Server: each Class cell carries the class's field layout, for a client whose object fields arrive by wire index. */
+		bool bServerWriteFieldLayouts = false;
+
+		/** Client: where Class cells' field layouts go; null when the server doesn't send them. */
+		TMap<FVersePredictsID, FReceivedFieldLayout>* ClientReceivedFieldLayouts = nullptr;
+
+		/**
+		 * Server: the Object slots whose cell a stream client's definitions payload carries although KindMask leaves Object cells to the
+		 * field stream: objects sent with their header, so the client gets an object's state together with the object.
+		 */
+		const UE::Net::FNetBitArray* ServerObjectsWithHeader = nullptr;
+
 		// shared data
 		FDirtyCells* DirtyCells = {};
 		TSet<FVersePredictsID>* DeadCells = {};
@@ -638,6 +811,12 @@ namespace VersePredictsNet
 		TMap<FVersePredictsID, bool>* ClientObjectRelevancy = {};
 		TArray<TPair<FVersePredictsID, FPredictsCell::FFunc>>* ClientPendingFuncCells = {};
 		TMap<FVersePredictsID, TArray<FVersePredictsID>>* ClientFuncIDsByContext = {};
+
+		// client-only scratch
+		/** Set by a field load that read a reference to an object the client doesn't know yet; the value then holds null for that reference. */
+		bool bClientUnresolvedRef = {};
+		/** Set by a field load that read a reference to an object irrelevant to this client; the value then holds null for that reference until the object is relevant again. */
+		bool bClientIrrelevantRef = {};
 
 		// client-only callbacks
 		TFunction<UClass*(const FString&)> ClientTryLoadClass;

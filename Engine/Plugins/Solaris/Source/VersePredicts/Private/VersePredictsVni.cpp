@@ -351,6 +351,14 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 	ResetCVarToDefault(Verse::CVarPredictsCircuitBreakerLeakRate.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxUncompressedSize.AsVariable());
 	ResetCVarToDefault(Verse::CVarPredictsClientErrorReportMaxTextSize.AsVariable());
+	ResetCVarToDefault(&*Verse::CVarPredictsTransportUseDataStreams);
+	ResetCVarToDefault(&*Verse::CVarPredictsDefinitionsMaxEnqueuedBytes);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneMaxInlineValueBytes);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneCoalesceFrames);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneMaxQueuedFrames);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassPeriod);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassCount);
+	ResetCVarToDefault(&*Verse::CVarPredictsFieldLaneDebugSkipPassChance);
 }
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)

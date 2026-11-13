@@ -8,6 +8,8 @@
 #include "Cadence/CadenceSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
+#include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/World.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerInput.h"
@@ -417,7 +419,9 @@ void FFixture::Tick(int32 NumTicks)
 	{
 		const FFrameTimes::FFrameSet Times = FrameTimes.NextSet();
 		LastFrameSet = Times;
-		TickOnce(Times.Server, Times.Client, Times.Observer, FrameTimes.NextNetwork(LagFrames));
+		FFrameTimes::FNetworkTick Network = FrameTimes.NextNetwork(LagFrames);
+		Network.bServerDrop |= ServerDropChance > 0.0f && ServerDropStream.FRand() < ServerDropChance;
+		TickOnce(Times.Server, Times.Client, Times.Observer, Network);
 	}
 }
 
@@ -456,13 +460,24 @@ void FFixture::TickServerWorld(float Seconds, const FFrameTimes::FNetworkTick& N
 	FScopedGWorld ServerGWorld(ServerContext.World);
 	TestWorld->SetTickInSeconds(Seconds);
 #if DO_ENABLE_NET_TEST
-	if (Network.bServerDrop)
+	const bool bDropThisSend = ServerSendsToDrop.Contains(ServerSendIndex);
+	const uint64 PacketsBefore = ServerSendsToDrop.IsEmpty() ? 0 : CountServerPacketsSent();
+	if (Network.bServerDrop || bDropThisSend)
 	{
 		TestWorld->TickServerAndDrop();
 	}
 	else
 	{
 		Network.ServerDelayFrames > 0 ? TestWorld->TickServerAndDelay(Network.ServerDelayFrames) : TestWorld->TickServer();
+	}
+	if (!ServerSendsToDrop.IsEmpty() && CountServerPacketsSent() != PacketsBefore)
+	{
+		if (bDropThisSend)
+		{
+			ServerSendsToDrop.Remove(ServerSendIndex);
+			++ServerSendsDropped;
+		}
+		++ServerSendIndex;
 	}
 #else
 	TestWorld->TickServer();
@@ -578,8 +593,36 @@ bool FFixture::TickUntilEngaged(int32 MaxTicks)
 	}, MaxTicks);
 }
 
+void FFixture::DropServerSends(TConstArrayView<uint32> Indices)
+{
+#if DO_ENABLE_NET_TEST
+	ServerSendsToDrop = TArray<uint32>(Indices);
+	ServerSendIndex = 0;
+	ServerSendsDropped = 0;
+#else
+	Fail(TEXT("DropServerSends needs DO_ENABLE_NET_TEST"));
+#endif
+}
+
+uint64 FFixture::CountServerPacketsSent() const
+{
+	const UNetDriver* Driver = ServerContext.World ? ServerContext.World->GetNetDriver() : nullptr;
+	uint64 Count = 0;
+	if (Driver != nullptr)
+	{
+		for (const UNetConnection* Connection : Driver->ClientConnections)
+		{
+			Count += Connection ? Connection->OutTotalPackets : 0;
+		}
+	}
+	return Count;
+}
+
 void FFixture::TearDown()
 {
+	ServerSendsToDrop.Reset();
+	ServerSendIndex = 0;
+	ServerSendsDropped = 0;
 	BeforeFastClientFrame = nullptr;
 	if (TestWorld.IsValid() && ServerContext.World)
 	{
@@ -592,6 +635,7 @@ void FFixture::TearDown()
 	ClientId = 0;
 	ObserverId = INDEX_NONE;
 	LagFrames = 0;
+	ServerDropChance = 0.0f;
 	if (SavedPlayerInputClass.IsSet())
 	{
 		UInputSettings::SetDefaultPlayerInputClass(SavedPlayerInputClass.GetValue());

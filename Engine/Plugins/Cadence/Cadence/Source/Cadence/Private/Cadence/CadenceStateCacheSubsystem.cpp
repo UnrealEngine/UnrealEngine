@@ -2214,7 +2214,7 @@ int32 UCadenceStateCacheSubsystem::CorrectTimedOutPredictions(uint64 HeadFrame)
 	for (const int32 SourceId : SourceIds)
 	{
 		FRegisteredSource* Reg = Sources.Find(SourceId);
-		if (Reg == nullptr || !Reg->Source.IsValid())
+		if (Reg == nullptr || !Reg->Source.IsValid() || Reg->Source->IsServerStateInFlight_GameThread())
 		{
 			continue;
 		}

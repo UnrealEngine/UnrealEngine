@@ -1,0 +1,299 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VersePredictsFieldLayout.h"
+
+#include "Algo/Reverse.h"
+#include "Algo/Sort.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/Crc.h"
+#if WITH_ENGINE && UE_WITH_IRIS
+#include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
+#endif
+#include "Serialization/Archive.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/PropertyOptional.h"
+#include "UObject/UnrealType.h"
+#include "VersePredictsLogging.h"
+#include "VersePredictsModuleHooks.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseStruct.h"
+
+namespace VersePredictsNet
+{
+#if !UE_BUILD_SHIPPING
+	static int32 GFieldLayoutSkew = 0;
+	static FAutoConsoleVariableRef CVarFieldLayoutSkew(
+		TEXT("Verse.Predicts.Debug.FieldLayoutSkew"),
+		GFieldLayoutSkew,
+		TEXT("Server, for tests: make the field layout the server sends differ from the client's, as two versions of a class would. ")
+		TEXT("0 = off; 1 = index fields in reverse order; 2 = as 1, and send the first wire field under a name no client has; 3 = as 1, and send the first wire field with another type."),
+		ECVF_Cheat);
+
+	static TMap<TObjectKey<UVerseClass>, FClassFieldLayout> GSkewedFieldLayouts;
+#endif
+
+	static TMap<TObjectKey<UVerseClass>, FClassFieldLayout> GClassFieldLayouts;
+
+#if WITH_ENGINE && UE_WITH_IRIS
+	static uint32 GetEnumValuesHash(const UEnum* Enum)
+	{
+		uint32 Hash = 0;
+		for (int32 Index = 0; Enum && Index < Enum->NumEnums(); ++Index)
+		{
+			Hash = HashCombine(Hash, HashCombine(FCrc::StrCrc32(*Enum->GetNameStringByIndex(Index)), ::GetTypeHash(Enum->GetValueByIndex(Index))));
+		}
+		return Hash;
+	}
+#endif
+
+	/** A hash of Property's type, the types it contains and, for structs, their members' names and types; the same in every process. */
+	static uint32 GetPropertyTypeHash(const FProperty* Property, int32 Depth = 0)
+	{
+#if WITH_ENGINE && UE_WITH_IRIS
+		constexpr int32 MaxDepth = 16;
+		if (!Property || Depth > MaxDepth)
+		{
+			return 0;
+		}
+		// <predicts> vars aren't replicated by the engine, so the RepSkip filter meant for engine replication must not drop them.
+		const uint64 Checksum = UE::Net::ComputeReplicatedPropertiesChecksum(MakeArrayView(&Property, 1), UE::Net::EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties);
+		uint32 Hash = static_cast<uint32>(Checksum);
+
+		// Iris replication has no maps or sets and names enums only, so its checksum leaves out their element types and enumerators.
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
+		{
+			Hash = HashCombine(Hash, HashCombine(GetPropertyTypeHash(MapProperty->KeyProp, Depth + 1), GetPropertyTypeHash(MapProperty->ValueProp, Depth + 1)));
+		}
+		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
+		{
+			Hash = HashCombine(Hash, GetPropertyTypeHash(SetProperty->ElementProp, Depth + 1));
+		}
+		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			Hash = HashCombine(Hash, GetPropertyTypeHash(ArrayProperty->Inner, Depth + 1));
+		}
+		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			Hash = HashCombine(Hash, GetPropertyTypeHash(OptionalProperty->GetValueProperty(), Depth + 1));
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
+			{
+				Hash = HashCombine(Hash, GetPropertyTypeHash(*It, Depth + 1));
+			}
+			// The <predicts> serializer writes a Verse struct's <predicts> members by name, or its native value, not its reflected members.
+			if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
+			{
+				Hash = HashCombine(Hash, VerseStruct->PredictsAsNativeValue() ? 1U : 0U);
+				TArray<FAnsiString> PredictsNames;
+				VerseStruct->PredictsVars.GetKeys(PredictsNames);
+				PredictsNames.Sort();
+				for (const FAnsiString& Name : PredictsNames)
+				{
+					Hash = HashCombine(Hash, FCrc::StrCrc32(*Name));
+				}
+			}
+		}
+		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			Hash = HashCombine(Hash, GetEnumValuesHash(EnumProperty->GetEnum()));
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+		{
+			Hash = HashCombine(Hash, GetEnumValuesHash(ByteProperty->Enum));
+		}
+		return Hash;
+#else
+		return 0;
+#endif
+	}
+
+	static void AddField(FClassFieldLayout& Layout, FAnsiString&& Name, uint32 TypeHash)
+	{
+		Layout.IndexByName.Add(Name, static_cast<uint32>(Layout.FieldNames.Num()) + 1);
+		Layout.FieldNames.Add(MoveTemp(Name));
+		Layout.FieldTypeHashes.Add(TypeHash);
+	}
+
+	static FClassFieldLayout BuildClassFieldLayout(const UVerseClass& Class)
+	{
+		TArray<const UVerseClass*, TInlineAllocator<8>> Hierarchy;
+		Class.ForEachClassInHierarchy([&Hierarchy](const UVerseClass* Declaring)
+		{
+			Hierarchy.Add(Declaring);
+			return true;
+		});
+		Algo::Reverse(Hierarchy);
+
+		FClassFieldLayout Layout;
+		for (const UVerseClass* Declaring : Hierarchy)
+		{
+			TArray<TPair<FAnsiString, FName>, TInlineAllocator<16>> Vars;
+			for (const TPair<FAnsiString, FPredictsVarInfo>& Var : Declaring->PredictsVars)
+			{
+				if (!Var.Value.bExtern && !Layout.IndexByName.Contains(Var.Key))
+				{
+					Vars.Emplace(Var.Key, Var.Value.PropertyName);
+				}
+			}
+			Algo::SortBy(Vars, &TPair<FAnsiString, FName>::Key);
+			for (TPair<FAnsiString, FName>& Var : Vars)
+			{
+				AddField(Layout, MoveTemp(Var.Key), GetPropertyTypeHash(Class.FindPropertyByName(Var.Value)));
+			}
+		}
+
+		Layout.NumPredictsVars = Layout.FieldNames.Num();
+		TArray<TPair<FAnsiString, FName>, TInlineAllocator<4>> NativeFields;
+		PredictsHooks::ForEachNativeReplicatedField(Class, [&Layout, &NativeFields](const FAnsiString& FieldName, FName PropertyName)
+		{
+			if (!Layout.IndexByName.Contains(FieldName) && !NativeFields.ContainsByPredicate([&FieldName](const TPair<FAnsiString, FName>& Field) { return Field.Key == FieldName; }))
+			{
+				NativeFields.Emplace(FieldName, PropertyName);
+			}
+		});
+		Algo::SortBy(NativeFields, &TPair<FAnsiString, FName>::Key);
+		for (TPair<FAnsiString, FName>& Field : NativeFields)
+		{
+			AddField(Layout, MoveTemp(Field.Key), GetPropertyTypeHash(Class.FindPropertyByName(Field.Value)));
+		}
+		return Layout;
+	}
+
+#if !UE_BUILD_SHIPPING
+	static FClassFieldLayout BuildSkewedFieldLayout(const FClassFieldLayout& Layout)
+	{
+		FClassFieldLayout Skewed;
+		for (int32 Position = Layout.FieldNames.Num() - 1; Position >= 0; --Position)
+		{
+			AddField(Skewed, FAnsiString(Layout.FieldNames[Position]), Layout.FieldTypeHashes[Position]);
+		}
+		return Skewed;
+	}
+#endif
+
+	const FClassFieldLayout& GetClassFieldLayout(const UVerseClass& Class)
+	{
+		check(IsInGameThread());
+		if (const FClassFieldLayout* Cached = GClassFieldLayouts.Find(&Class))
+		{
+			return *Cached;
+		}
+		return GClassFieldLayouts.Add(&Class, BuildClassFieldLayout(Class));
+	}
+
+	const FClassFieldLayout& GetServerWireFieldLayout(const UVerseClass& Class)
+	{
+#if !UE_BUILD_SHIPPING
+		if (GFieldLayoutSkew != 0)
+		{
+			if (const FClassFieldLayout* Cached = GSkewedFieldLayouts.Find(&Class))
+			{
+				return *Cached;
+			}
+			return GSkewedFieldLayouts.Add(&Class, BuildSkewedFieldLayout(GetClassFieldLayout(Class)));
+		}
+#endif
+		return GetClassFieldLayout(Class);
+	}
+
+	void SaveFieldLayout(FArchive& Ar, const UVerseClass* Class)
+	{
+		check(Ar.IsSaving());
+		if (!Class)
+		{
+			uint16 NoFields = 0;
+			Ar << NoFields;
+			return;
+		}
+
+		const FClassFieldLayout& Layout = GetServerWireFieldLayout(*Class);
+		uint16 NumFields = static_cast<uint16>(Layout.FieldNames.Num());
+		Ar << NumFields;
+		for (uint16 Position = 0; Position < NumFields; ++Position)
+		{
+			FAnsiString Name = Layout.FieldNames[Position];
+			uint32 TypeHash = Layout.FieldTypeHashes[Position];
+#if !UE_BUILD_SHIPPING
+			if (GFieldLayoutSkew == 2 && Position == 0)
+			{
+				Name += "_SkewedAway";
+			}
+			if (GFieldLayoutSkew == 3 && Position == 0)
+			{
+				TypeHash = ~TypeHash;
+			}
+#endif
+			Ar << Name;
+			Ar << TypeHash;
+		}
+	}
+
+	FReceivedFieldLayout LoadFieldLayout(FArchive& Ar, const UClass* ClientClass)
+	{
+		check(Ar.IsLoading());
+		const UVerseClass* ClientVerseClass = Cast<UVerseClass>(ClientClass);
+		const FClassFieldLayout* ClientLayout = ClientVerseClass ? &GetClassFieldLayout(*ClientVerseClass) : nullptr;
+
+		FReceivedFieldLayout Received;
+		uint16 NumFields = 0;
+		Ar << NumFields;
+		for (uint16 Position = 0; Position < NumFields && !Ar.IsError(); ++Position)
+		{
+			FAnsiString Name;
+			uint32 TypeHash = 0;
+			Ar << Name;
+			Ar << TypeHash;
+
+			const uint32 ClientIndex = ClientLayout ? ClientLayout->FindIndex(Name) : FClassFieldLayout::InvalidIndex;
+			if (ClientIndex == FClassFieldLayout::InvalidIndex)
+			{
+				UE_LOGF(LogVersePredicts, Warning, "%ls.%s: the server replicates a <predicts> var this client's class doesn't have; its values are dropped",
+					*GetNameSafe(ClientClass), *Name);
+				Received.FieldNames.AddDefaulted();
+			}
+			else if (!ClientLayout || ClientLayout->FieldTypeHashes[ClientIndex - 1] != TypeHash)
+			{
+				UE_LOGF(LogVersePredicts, Warning, "%ls.%s: the server's <predicts> var has another type than this client's; its values are dropped",
+					*GetNameSafe(ClientClass), *Name);
+				Received.FieldNames.AddDefaulted();
+			}
+			else
+			{
+				Received.FieldNames.Add(MoveTemp(Name));
+			}
+		}
+		return Received;
+	}
+
+	void ResetClassFieldLayouts()
+	{
+		check(IsInGameThread());
+		GClassFieldLayouts.Reset();
+#if !UE_BUILD_SHIPPING
+		GSkewedFieldLayouts.Reset();
+#endif
+	}
+
+	static void RemoveLayoutsOfDeadClasses(TMap<TObjectKey<UVerseClass>, FClassFieldLayout>& Layouts)
+	{
+		for (TMap<TObjectKey<UVerseClass>, FClassFieldLayout>::TIterator It = Layouts.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	void PruneClassFieldLayouts()
+	{
+		check(IsInGameThread());
+		RemoveLayoutsOfDeadClasses(GClassFieldLayouts);
+#if !UE_BUILD_SHIPPING
+		RemoveLayoutsOfDeadClasses(GSkewedFieldLayouts);
+#endif
+	}
+}

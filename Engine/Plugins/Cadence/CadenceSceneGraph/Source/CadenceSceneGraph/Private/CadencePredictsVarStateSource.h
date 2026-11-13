@@ -34,6 +34,7 @@ public:
 	virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override;
 	virtual void LoadOpaqueState_GameThread(TConstArrayView<uint8> Bytes) override;
 	virtual bool OpaqueStatesMatch_GameThread(TConstArrayView<uint8> Predicted, TConstArrayView<uint8> Authoritative) const override;
+	virtual bool IsServerStateInFlight_GameThread() const override;
 	virtual const APlayerState* GetDrivingPlayer_GameThread() const override;
 	virtual void GetDrivingPlayers_GameThread(TArray<const APlayerState*>& OutPlayers) const override;
 	virtual const FBodyInstance* FindRecordsPhysicsBodyForVD() const override;

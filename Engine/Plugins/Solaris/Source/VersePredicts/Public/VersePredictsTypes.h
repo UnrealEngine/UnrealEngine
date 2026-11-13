@@ -322,7 +322,7 @@ struct FVersePredictsServerStats
 	uint64 NumObjectsRegistered = 0;
 	/** Times a `<predicts>` field was marked dirty for replication; BPVM marks on reads through PredictsGetVar as well as on writes. */
 	uint64 NumFieldDirtyMarks = 0;
-	/** Per-client payloads that carried state, relevancy changes or dead objects, and the packet bytes handed to the client RPC (compressed payload and OOB chunks with their framing, what the client's BytesReceived counts). */
+	/** Per-client payloads that carried state, relevancy changes or dead objects, and the bytes handed to the transport: the client RPC's packets (compressed payload and OOB chunks with their framing), or over data streams the definitions payloads plus the field sections of packets sent. The client's BytesReceived counts the same bytes. */
 	uint64 NumPayloads = 0;
 	uint64 BytesSent = 0;
 	uint64 NumClientErrorReports = 0;
@@ -338,6 +338,9 @@ struct FVersePredictsClientStats
 	uint64 NumAborts = 0;
 	uint64 NumCircuitBreakerTrips = 0;
 	uint64 BytesReceived = 0;
+	/** Field records received over the data streams that carry every field of their object, and ones the server sent again after their packet was lost. */
+	uint64 NumFullFieldRecordsReceived = 0;
+	uint64 NumResentFieldRecordsReceived = 0;
 
 	bool operator==(const FVersePredictsClientStats&) const = default;
 
@@ -352,6 +355,8 @@ struct FVersePredictsClientStats
 		NumAborts += Other.NumAborts;
 		NumCircuitBreakerTrips += Other.NumCircuitBreakerTrips;
 		BytesReceived += Other.BytesReceived;
+		NumFullFieldRecordsReceived += Other.NumFullFieldRecordsReceived;
+		NumResentFieldRecordsReceived += Other.NumResentFieldRecordsReceived;
 	}
 };
 

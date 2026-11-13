@@ -160,6 +160,13 @@ public:
 	/** The property RegisterNativeReplicatedField registered under FieldName for Class or one of its super classes, or null. */
 	UE_API FProperty* FindNativeReplicatedField(const UClass* Class, const FAnsiString& FieldName) const;
 
+	/**
+	 * Client: whether a newer server state of Obj is known to be on its way over the <predicts> data streams: a lost record the server sends again
+	 * or replaces with a full record, a record whose values travel on the definitions stream, or a record whose other parts haven't arrived.
+	 * A state cache waits for it rather than take the wait for a change the server never made. False over the RPC.
+	 */
+	UE_API bool ClientIsStateInFlight(const UObject& Obj) const;
+
 	struct FServerState;
 	struct FClientState;
 	friend struct FNodeState;

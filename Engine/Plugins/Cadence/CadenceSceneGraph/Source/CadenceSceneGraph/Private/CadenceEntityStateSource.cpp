@@ -6,6 +6,7 @@
 #include "Cadence/CadenceSubsystem.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
+#include "IVersePredictsModule.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -220,6 +221,12 @@ void FCadenceEntityTransformStateSource::ResolveMovement() const
 		Movement->PhaseHandlersBeginHandle = PredictsTick->OnPhaseHandlersBegin().AddRaw(this, &FCadenceEntityTransformStateSource::HandlePhaseHandlersBegin);
 		Movement->PhaseHandlersEndHandle = PredictsTick->OnPhaseHandlersEnd().AddRaw(this, &FCadenceEntityTransformStateSource::HandlePhaseHandlersEnd);
 	}
+}
+
+bool FCadenceEntityTransformStateSource::IsServerStateInFlight_GameThread() const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	return TransformComponent != nullptr && VersePredicts().ClientIsStateInFlight(*TransformComponent);
 }
 
 bool FCadenceEntityTransformStateSource::IsRecordingMovement() const

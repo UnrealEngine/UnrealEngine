@@ -3,6 +3,7 @@
 #include "VersePredictsReplication.h"
 
 #if WITH_ENGINE
+#include "Engine/ChildConnection.h"
 #include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
@@ -11,9 +12,12 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "VersePredictsNetAnalytics.h"
 #include "WorldTickDriver.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #endif
 
 #include "Algo/AnyOf.h"
+#include "Algo/StableSort.h"
 #include "Compression/lz4.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ScopeExit.h"
@@ -24,6 +28,7 @@
 #include "VersePredictsModuleHooks.h"
 #include "VersePredictsSerialization.h"
 #include "VersePredictsTestHooks.h"
+#include "VersePredictsTransport.h"
 
 #if !WITH_ENGINE
 #include "VersePredictsTesting.h"
@@ -39,6 +44,100 @@ static FAutoConsoleVariableRef CVarPredictsReplicationDelaySeconds(
 	TEXT("Seconds from the first dirty mark to the replication pass that sends it. 0 sends on the next tick."));
 
 using FRepContext = VersePredictsNet::FReplicationContext;
+
+#if WITH_ENGINE
+
+void UE::VersePredicts::ClientReceiveDefinitions(UNetConnection& Connection, TConstArrayView64<uint8> Payload)
+{
+	FMemoryReaderView Reader{MakeMemoryView(Payload)};
+	VersePredictsNet::FDefinitionsPayloadHeader Header;
+	Reader << Header;
+	if (Reader.IsError())
+	{
+		UE_LOGF(LogVersePredicts, Error, "Malformed <predicts> definitions payload on %ls; closing the connection", *Connection.Describe());
+		Connection.Close();
+		return;
+	}
+
+	if (Header.bShared)
+	{
+		// A player's own first state holds the definitions shared before it; field records older than it are dropped against it.
+		const bool bDefinitions = Header.Kind == VersePredictsNet::EDefinitionsPayloadKind::Definitions;
+		bool bCountStats = true;
+		PredictsHooks::ClientForEachStreamConnection(Connection, [Payload, bDefinitions, &bCountStats](AVersePredictsClientConnection& Client)
+		{
+			if (Client.bJoinedSharedState || !bDefinitions)
+			{
+				Client.ClientReceiveDefinitions(Payload, bCountStats);
+				bCountStats = false;
+			}
+		});
+		return;
+	}
+	if (AVersePredictsClientConnection* Client = PredictsHooks::ClientFindStreamConnection(Connection, Header.NodeID))
+	{
+		Client->ClientReceiveDefinitions(Payload, /*bCountStats*/ true);
+		Client->bJoinedSharedState |= Header.bJoinsShared != 0;
+		return;
+	}
+	// A node is registered before it asks for its initial sync, so this is a splitscreen player that has since left; the connection's other players keep theirs.
+	UE_LOGF(LogVersePredicts, Warning, "<predicts> definitions for unregistered node %d on %ls; dropped", Header.NodeID, *Connection.Describe());
+}
+
+void UE::VersePredicts::ClientReceiveFields(UNetConnection& Connection, TConstArrayView<uint8> Packet)
+{
+	FMemoryReaderView Reader{MakeMemoryView(Packet)};
+	for (;;)
+	{
+		int32 NodeID = FVersePredictsNode::InvalidID;
+		uint32 SectionBytes = 0;
+		Reader << NodeID;
+		if (Reader.IsError() || NodeID == FVersePredictsNode::InvalidID)
+		{
+			break;
+		}
+		Reader << SectionBytes;
+		const int64 SectionStart = Reader.Tell();
+		if (Reader.IsError() || SectionBytes > static_cast<uint64>(Reader.TotalSize() - SectionStart))
+		{
+			Reader.SetError();
+			break;
+		}
+
+		// A section carries the state of every player on the connection; NodeID is the lead the server wrote it for.
+		bool bCountStats = true;
+		PredictsHooks::ClientForEachStreamConnection(Connection, [&Packet, SectionStart, SectionBytes, &bCountStats](AVersePredictsClientConnection& Target)
+		{
+			FMemoryReaderView SectionReader{MakeMemoryView(Packet.GetData() + SectionStart, SectionBytes)};
+			Target.ClientReceiveFields(SectionReader, bCountStats, /*bFromDefinitions*/ false);
+			bCountStats = false;
+		});
+		Reader.Seek(SectionStart + SectionBytes);
+	}
+
+	if (Reader.IsError())
+	{
+		UE_LOGF(LogVersePredicts, Error, "Malformed <predicts> field packet on %ls", *Connection.Describe());
+	}
+}
+
+uint64 VersePredictsNet::GetServerFrameStamp(const UWorld* World)
+{
+	if (World == nullptr)
+	{
+		return 0;
+	}
+	const IWorldTickDriver* Driver = World->GetWorldTickDriver();
+	if (Driver == nullptr || !Driver->WantsToDriveWorld(World))
+	{
+		return 0;
+	}
+	const TOptional<UE::WorldTickDriver::FSimFrameType> SimulationFrame = Driver->GetSimulationFrame(World);
+	/** The state at the end of this frame is applied by the client at the start of the next, so it is stamped frame + 1. */
+	return SimulationFrame.IsSet() ? SimulationFrame.GetValue() + 1 : 0;
+}
+#endif
+
 #if !WITH_ENGINE
 namespace TestEnv = Verse::Predicts::Testing;
 #endif
@@ -111,6 +210,51 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 
 	Info.Connection = Conn;
 
+#if WITH_ENGINE
+	// Opened now so the create handshake round trip overlaps the connection actor's replication and the initial sync request.
+	IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+	UNetConnection* NetConn = Player->GetNetConnection();
+	UChildConnection* ChildConn = NetConn ? NetConn->GetUChildConnection() : nullptr;
+	UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+
+	// Players on one connection share its transport: the client hands each copy of the shared state to every one of them.
+	bool bWantsStreams = Verse::GPredictsTransportUseDataStreams;
+	for (const TPair<FVersePredictsNode, FClientInfo>& Other : AllClients)
+	{
+		const APlayerController* OtherPlayer = Other.Value.Player.Get();
+		UNetConnection* OtherConn = OtherPlayer ? OtherPlayer->GetNetConnection() : nullptr;
+		UChildConnection* OtherChild = OtherConn ? OtherConn->GetUChildConnection() : nullptr;
+		if (OtherConn && ParentConn && (OtherChild ? OtherChild->GetParentConnection() : OtherConn) == ParentConn)
+		{
+			bWantsStreams = Other.Value.bUsesStreams;
+			break;
+		}
+	}
+
+	if (NetConn && bWantsStreams && Transport)
+	{
+		Info.bUsesStreams = Transport->ServerOpenStreams(*NetConn);
+		if (Info.bUsesStreams)
+		{
+			Info.ParentConnectionId = NetConn->GetConnectionHandle().GetParentConnectionId();
+			FStreamConnection& StreamConnection = StreamConnections.FindOrAdd(Info.ParentConnectionId);
+			if (StreamConnection.NetConnection.Get() != ParentConn)
+			{
+				StreamConnection = FStreamConnection{};
+				StreamConnection.NetConnection = ParentConn;
+			}
+			StreamConnection.Nodes.AddUnique(Conn->NodeID());
+		}
+		PREDICTS_LOG(Log, FVersePredictsNode::Server(), "%ls replicates over %ls",
+			*DebugStr(Conn->NodeID()), Info.bUsesStreams ? TEXT("data streams") : TEXT("the reliable RPC (data streams unavailable)"));
+	}
+	else if (NetConn && bWantsStreams)
+	{
+		PREDICTS_LOG(Warning, FVersePredictsNode::Server(), "%ls replicates over the reliable RPC: Verse.Predicts.Transport.UseDataStreams is set but the VersePredictsIris module isn't loaded",
+			*DebugStr(Conn->NodeID()));
+	}
+#endif
+
 	AllClients.Add(Info.Connection->NodeID(), Info);
 
 	/** A client that left stays in AllClients until the next replication pass prunes it. */
@@ -158,8 +302,14 @@ void FVersePredictsReplication::OnClientConnectionReady(AVersePredictsClientConn
 #if WITH_ENGINE
 	if (UNetConnection* NetConn = Connection->GetNetConnection())
 	{
-		NodeByConnectionID.Add(
-			NetConn->GetConnectionHandle().GetParentConnectionId(), Connection->NodeID());
+		// Iris reuses connection IDs: a node whose client is gone belongs to an earlier connection on this ID.
+		FConnectionNodes& Nodes = NodesByConnectionID.FindOrAdd(NetConn->GetConnectionHandle().GetParentConnectionId());
+		Nodes.RemoveAll([this](FVersePredictsNode Node)
+		{
+			const FClientInfo* Other = AllClients.Find(Node);
+			return !Other || !Other->IsValid();
+		});
+		Nodes.AddUnique(Connection->NodeID());
 	}
 #endif
 }
@@ -246,29 +396,27 @@ void FVersePredictsReplication::ServerMakeOutgoingPayload(FOutgoingPayload& Payl
 		{
 			if (const APlayerController* Player = Client->Player.Get())
 			{
-				if (const UWorld* World = Player->GetWorld())
-				{
-					if (const IWorldTickDriver* Driver = World->GetWorldTickDriver())
-					{
-						if (Driver->WantsToDriveWorld(World))
-						{
-							const TOptional<UE::WorldTickDriver::FSimFrameType> SimulationFrame = Driver->GetSimulationFrame(World);
-							if (SimulationFrame.IsSet())
-							{
-								/** The payload is the state at the end of this frame, which the client applies at the start of the next, so it is stamped frame + 1. */
-								ServerFrame = SimulationFrame.GetValue() + 1;
-							}
-						}
-					}
-				}
+				ServerFrame = VersePredictsNet::GetServerFrameStamp(Player->GetWorld());
 			}
 		}
 #endif
 		Writer << ServerFrame;
 
+#if WITH_ENGINE
+		UE::Net::FNetBitArray ObjectsWithHeader;
+		if (FClientInfo* StreamClient = FindStreamClient(Payload.Node); StreamClient && FindFieldLane(*StreamClient))
+		{
+			ServerWriteObjectsWithHeader(*StreamClient, RepContext, ObjectsWithHeader, Writer);
+			RepContext.ServerObjectsWithHeader = &ObjectsWithHeader;
+		}
+#endif
+
 		RepContext.Ar = &Writer;
 		RepContext.bServerSerializedAnything = false;
 		PredictsSerializeTopLevelSave(RepContext);
+#if WITH_ENGINE
+		RepContext.ServerObjectsWithHeader = nullptr;
+#endif
 
 		if (RepContext.bServerSerializedAnything)
 		{
@@ -367,14 +515,16 @@ void FVersePredictsReplication::ServerRemoveStaleClients()
 		PREDICTS_LOG(VeryVerbose, FVersePredictsNode::Server(), "apparently disconnected: %ls", *DebugStr(Node));
 
 		DeadNodes.Add(Node);
-		for (auto MapIt = NodeByConnectionID.CreateIterator(); MapIt; ++MapIt)
+		for (auto MapIt = NodesByConnectionID.CreateIterator(); MapIt; ++MapIt)
 		{
-			if (MapIt->Value == Node)
+			if (MapIt->Value.Remove(Node) > 0 && MapIt->Value.IsEmpty())
 			{
 				MapIt.RemoveCurrent();
-				break;
 			}
 		}
+#if WITH_ENGINE
+		ServerForgetStreamNode(Node);
+#endif
 		It.RemoveCurrent();
 	}
 
@@ -431,6 +581,9 @@ void FVersePredictsReplication::ServerReplicateToClients()
 	if (OutgoingPayloads.IsEmpty())
 	{
 		bAllClientsHadInitialSync = true;
+#if WITH_ENGINE
+		ServerAssignStreamLeads();
+#endif
 		for (auto& [Node, Client] : AllClients)
 		{
 			switch (Client.State)
@@ -442,10 +595,18 @@ void FVersePredictsReplication::ServerReplicateToClients()
 				Client.State = FClientInfo::EState::HadInitialSync;
 				[[fallthrough]];
 			case FClientInfo::EState::HadInitialSync:
-				OutgoingPayloads.Add(FOutgoingPayload{Node});
+#if WITH_ENGINE
+				if (IsStreamFollower(Node, Client))
+				{
+					break;
+				}
+#endif
+				OutgoingPayloads.Add(FOutgoingPayload{.Node = Node, .bAddressed = Client.bUsesStreams && !Client.bJoinedSharedStreamState});
 				break;
 			}
 		}
+		// A player's own payload already holds what its connection's shared payload of the same pass carries, so it must arrive after it.
+		Algo::StableSortBy(OutgoingPayloads, &FOutgoingPayload::bAddressed);
 
 		if (!OutgoingPayloads.IsEmpty())
 		{
@@ -453,10 +614,32 @@ void FVersePredictsReplication::ServerReplicateToClients()
 			RepContext.Ar = nullptr;
 			RepContext.CallerNode = FVersePredictsNode::Server();
 			PredictsHooks::PreReplication(RepContext);
+#if WITH_ENGINE
+			ServerForgetDeadFieldLaneCells(*RepContext.DeadCells);
+			TSet<TPair<FVersePredictsID, uint32>> FieldsToEncode;
+#endif
 			for (FOutgoingPayload& Payload : OutgoingPayloads)
 			{
+#if WITH_ENGINE
+				FClientInfo& Client = AllClients.FindChecked(Payload.Node);
+				RepContext.KindMask = Client.bUsesStreams ? static_cast<uint8>(~(1u << static_cast<uint32>(EPredictsKind::Object))) : 0xFF;
+				RepContext.bServerWriteFieldLayouts = Client.bUsesStreams;
 				ServerMakeOutgoingPayload(Payload, RepContext);
+				const FStreamConnection* StreamConnection = FindStreamConnection(Client);
+				if (StreamConnection && StreamConnection->Lead == Payload.Node)
+				{
+					ServerHarvestFieldLane(Client, RepContext, FieldsToEncode);
+				}
+#else
+				ServerMakeOutgoingPayload(Payload, RepContext);
+#endif
 			}
+#if WITH_ENGINE
+			ServerMatchFollowersToLeads(RepContext);
+			RepContext.KindMask = 0xFF;
+			RepContext.bServerWriteFieldLayouts = false;
+			ServerEncodeFieldValues(RepContext, FieldsToEncode);
+#endif
 			PredictsHooks::PostReplication(RepContext);
 		}
 	}
@@ -499,10 +682,38 @@ void FVersePredictsReplication::ServerReplicateToClients()
 	bool bSentAnything{false};
 	for (TArray<FOutgoingPayload>::TIterator PayloadIt{OutgoingPayloads.CreateIterator()}; PayloadIt; ++PayloadIt)
 	{
+#if WITH_ENGINE
+		FClientInfo* Client = AllClients.Find(PayloadIt->Node);
+		if (Client && Client->bUsesStreams)
+		{
+			bSentAnything |= ServerSendToStreams(*PayloadIt);
+			FStreamConnection* StreamConnection = FindStreamConnection(*Client);
+			if (StreamConnection && StreamConnection->Lead == PayloadIt->Node)
+			{
+				FFieldLane& Lane = StreamConnection->Lane;
+				if (!Lane.bSkippingPass)
+				{
+					ServerSendOversizeFields(*Client, Lane);
+					if (!Verse::GPredictsFieldLaneCoalesceFrames)
+					{
+						ServerQueueFieldFrames(Lane);
+					}
+				}
+				// Field values go out on the field stream, so a pass that only harvested them, or skipped them, still needs the next tick's pass.
+				bSentAnything |= Lane.HasDirtyFields() || Lane.bSkippingPass;
+			}
+		}
+		else
+		{
+			bSentAnything |= SendChunk(*PayloadIt);
+		}
+#else
 		bSentAnything |= SendChunk(*PayloadIt);
+#endif
+		// Kept in order: a player's first state must reach it after its connection's shared payload.
 		if (PayloadIt->IsEmpty())
 		{
-			PayloadIt.RemoveCurrentSwap(EAllowShrinking::No);
+			PayloadIt.RemoveCurrent();
 		}
 	}
 
@@ -524,6 +735,70 @@ void FVersePredictsReplication::ServerReplicateToClients()
 
 	MarkDirty();
 }
+
+#if WITH_ENGINE
+bool FVersePredictsReplication::ServerSendToStreams(FOutgoingPayload& Payload)
+{
+	if (Payload.IsEmpty())
+	{
+		return false;
+	}
+
+	FClientInfo& Client = AllClients.FindChecked(Payload.Node);
+
+	if (Payload.bAddressed && !Client.bJoinedSharedStreamState)
+	{
+		const FStreamConnection* StreamConnection = FindStreamConnection(Client);
+		const FClientInfo* Lead = StreamConnection ? AllClients.Find(StreamConnection->Lead) : nullptr;
+		const VersePredictsNet::FDirtyCells* DirtyCells = PredictsHooks::ServerDirtyCells();
+		const VersePredictsNet::FNetRelevancyState* Relevancy = PredictsHooks::ServerNetRelevancy();
+		Client.bJoinedSharedStreamState = StreamConnection && (StreamConnection->Lead == Payload.Node
+			|| (Lead && Lead->bJoinedSharedStreamState && DirtyCells && Relevancy
+				&& DirtyCells->IsSameAsNode(StreamConnection->Lead, Payload.Node) && Relevancy->HasSamePendingChanges(StreamConnection->Lead, Payload.Node)));
+	}
+
+	VersePredictsNet::FDefinitionsPayloadHeader Header;
+	Header.bShared = Payload.bAddressed ? 0 : 1;
+	Header.bJoinsShared = (Payload.bAddressed && Client.bJoinedSharedStreamState) ? 1 : 0;
+	Header.NodeID = Payload.Node.Value;
+	Header.OOBBytes = Payload.OOBChunk.Data.Num();
+
+	TArray64<uint8> Framed;
+	FMemoryWriter64 Writer{Framed};
+	Writer << Header;
+	Writer.Serialize(Payload.OOBChunk.Data.GetData(), Payload.OOBChunk.Data.Num());
+	Writer.Serialize(Payload.Chunk.Data.GetData(), Payload.Chunk.Data.Num());
+	Payload.Chunk = {};
+	Payload.OOBChunk = {};
+
+	Client.bSentOwnStreamState = true;
+	ServerEnqueueDefinitionsOrClose(Client, Payload.Node, MoveTemp(Framed));
+	return true;
+}
+
+void FVersePredictsReplication::ServerEnqueueDefinitionsOrClose(FClientInfo& Client, FVersePredictsNode Node, TArray64<uint8>&& Framed)
+{
+	UNetConnection* NetConn = Client.Connection.IsValid() ? Client.Connection->GetNetConnection() : nullptr;
+	// The streams belong to the parent connection, shared by its splitscreen players: closing a child's would leave them broken.
+	UChildConnection* ChildConn = NetConn ? NetConn->GetUChildConnection() : nullptr;
+	UNetConnection* ParentConn = ChildConn ? ChildConn->GetParentConnection() : NetConn;
+	const int64 FramedBytes = Framed.Num();
+	IVersePredictsStreamTransport* Transport = UE::VersePredicts::GetStreamTransport();
+	if (NetConn && Transport && Transport->ServerEnqueueDefinitions(*NetConn, MoveTemp(Framed)))
+	{
+		Stats.BytesSent += FramedBytes;
+	}
+	else
+	{
+		// A lost definition can't be recovered: the client would hold cells the server considers delivered.
+		UE_LOGF(LogVersePredicts, Error, "%ls: <predicts> definitions stream can't take more data; closing the connection", *DebugStr(Node));
+		if (ParentConn)
+		{
+			ParentConn->Close();
+		}
+	}
+}
+#endif
 
 static void WriteOneChunk(FArchive& NetAr, VersePredictsNet::FChunk& Chunk, int32 Budget)
 {
@@ -753,26 +1028,12 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 
 	if (bHaveCompleteOOB)
 	{
-		PREDICTS_LOG(VeryVerbose, NodeID(), "apply OOB data");
-
-		TArray<uint8> OOBData;
-		if (!DecompressPayload(PendingOOBPayload, OOBData))
+		if (!ClientApplyOOBData(PendingOOBPayload))
 		{
 			ClientHandleDataStreamDesync();
 			return;
 		}
 		PendingOOBPayload = {};
-
-		check(ClientObjectRelevancy);
-		FMemoryReader OOBReader{OOBData};
-		while (!OOBReader.AtEnd())
-		{
-			FVersePredictsID CellID;
-			OOBReader << CellID.Value;
-			bool bRelevant = !CellID.IsDead();
-			CellID = CellID.ClearDead();
-			ClientObjectRelevancy->Add(CellID, bRelevant);
-		}
 	}
 
 	if (!bHaveCompletePayload)
@@ -780,10 +1041,135 @@ void AVersePredictsClientConnection::Client_ReceiveDataFromServer_Implementation
 		return;
 	}
 
-	QueuedCompressedPayloads.Add(new TArray<uint8>{MoveTemp(PendingPayload.Data)});
+	ClientQueuePayload(MoveTemp(PendingPayload.Data));
 	PendingPayload = {};
+}
+
+bool AVersePredictsClientConnection::ClientApplyOOBData(VersePredictsNet::FChunk& CompressedOOB)
+{
+	PREDICTS_LOG(VeryVerbose, NodeID(), "apply OOB data");
+
+	TArray<uint8> OOBData;
+	if (!DecompressPayload(CompressedOOB, OOBData))
+	{
+		return false;
+	}
+
+	check(ClientObjectRelevancy);
+	FMemoryReader OOBReader{OOBData};
+	bool bAnyBecameRelevant = false;
+	while (!OOBReader.AtEnd())
+	{
+		FVersePredictsID CellID;
+		OOBReader << CellID.Value;
+		bool bRelevant = !CellID.IsDead();
+		CellID = CellID.ClearDead();
+		ClientObjectRelevancy->Add(CellID, bRelevant);
+		bAnyBecameRelevant |= bRelevant;
+#if WITH_ENGINE
+		// Its field records wait for the state the server sends with its header when it is relevant again.
+		if (!bRelevant)
+		{
+			ObjectSequences.Remove(CellID);
+			ClientForgetMissingRecords(CellID);
+			UnframedFields.Remove(CellID);
+		}
+#endif
+	}
+
+#if WITH_ENGINE
+	if (bAnyBecameRelevant)
+	{
+		for (TPair<FVersePredictsID, TMap<uint32, FPendingField>>& Object : IrrelevantRefFields)
+		{
+			const TMap<uint32, uint32>* AppliedSerials = AppliedFieldSerials.Find(Object.Key);
+			for (TPair<uint32, FPendingField>& Field : Object.Value)
+			{
+				const uint32* AppliedSerial = AppliedSerials ? AppliedSerials->Find(Field.Key) : nullptr;
+				TMap<uint32, FPendingField>& Pending = PendingFields.FindOrAdd(Object.Key);
+				const FPendingField* Waiting = Pending.Find(Field.Key);
+				if (AppliedSerial && *AppliedSerial == Field.Value.Serial && (!Waiting || Waiting->Serial < Field.Value.Serial))
+				{
+					Pending.Add(Field.Key, MoveTemp(Field.Value));
+				}
+				if (Pending.IsEmpty())
+				{
+					PendingFields.Remove(Object.Key);
+				}
+			}
+		}
+		IrrelevantRefFields.Reset();
+	}
+#endif
+
+	return true;
+}
+
+void AVersePredictsClientConnection::ClientQueuePayload(TArray<uint8>&& CompressedPayload)
+{
+	QueuedCompressedPayloads.Add(new TArray<uint8>{MoveTemp(CompressedPayload)});
 	TryAdvancePayloadQueue();
 }
+
+#if WITH_ENGINE
+void AVersePredictsClientConnection::ClientReceiveDefinitions(TConstArrayView64<uint8> Payload, bool bCountStats)
+{
+	if (State == EState::Stale)
+	{
+		PREDICTS_LOG(VeryVerbose, NodeID(), "ignore server definitions (stale connection)");
+		return;
+	}
+
+	if (ClientStats != nullptr && bCountStats)
+	{
+		ClientStats->BytesReceived += Payload.Num();
+	}
+
+	FMemoryReaderView Reader{MakeMemoryView(Payload)};
+	VersePredictsNet::FDefinitionsPayloadHeader Header;
+	Reader << Header;
+	bDefinitionsOverStreams = true;
+	if (!Reader.IsError() && Header.Kind == VersePredictsNet::EDefinitionsPayloadKind::Fields)
+	{
+		ClientReceiveFields(Reader, bCountStats, /*bFromDefinitions*/ true);
+		return;
+	}
+	// A section that isn't empty ends with its uncompressed size.
+	const int64 MainBytes = Reader.TotalSize() - Reader.Tell() - Header.OOBBytes;
+	if (Reader.IsError() || Header.OOBBytes > Reader.TotalSize() - Reader.Tell()
+		|| (Header.OOBBytes > 0 && Header.OOBBytes < static_cast<int32>(sizeof(int32))) || (MainBytes > 0 && MainBytes < static_cast<int64>(sizeof(int32))))
+	{
+		UE_LOGF(LogVersePredicts, Error, "%ls: malformed <predicts> definitions payload (%" INT64_FMT " bytes)", *DebugStr(NodeID()), Payload.Num());
+		return;
+	}
+	VersePredictsNet::FChunk OOB;
+	OOB.Data.SetNumUninitialized(Header.OOBBytes);
+	Reader.Serialize(OOB.Data.GetData(), Header.OOBBytes);
+	TArray<uint8> Main;
+	Main.SetNumUninitialized(static_cast<int32>(Reader.TotalSize() - Reader.Tell()));
+	Reader.Serialize(Main.GetData(), Main.Num());
+	if (Reader.IsError())
+	{
+		UE_LOGF(LogVersePredicts, Error, "%ls: malformed <predicts> definitions payload (%" INT64_FMT " bytes)", *DebugStr(NodeID()), Payload.Num());
+		return;
+	}
+
+	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "got definitions from server (OOB %d bytes, main %d bytes)", OOB.Data.Num(), Main.Num());
+	if (!OOB.Data.IsEmpty())
+	{
+		if (!ClientApplyOOBData(OOB))
+		{
+			ClientHandleDataStreamDesync();
+			return;
+		}
+		ClientRetryPendingFields();
+	}
+	if (!Main.IsEmpty())
+	{
+		ClientQueuePayload(MoveTemp(Main));
+	}
+}
+#endif
 
 bool AVersePredictsClientConnection::ReadOnePayloadChunk(FArchive& NetAr, VersePredictsNet::FChunk& PendingChunk, bool& bOutIsComplete)
 {
@@ -867,10 +1253,30 @@ void AVersePredictsClientConnection::TryAdvancePayloadQueue()
 
 			/** Each payload starts with the server frame it was serialized at; 0 when it carries nothing. */
 			CurrentPayloadServerFrame = 0;
+#if WITH_ENGINE
+			CurrentPayloadFieldSerial = 0;
+			CurrentPayloadObjectBases.Reset();
+#endif
 			if (!CurrentPayload.Data.IsEmpty())
 			{
 				FMemoryReader FrameReader{CurrentPayload.Data};
 				FrameReader << CurrentPayloadServerFrame;
+#if WITH_ENGINE
+				if (bDefinitionsOverStreams)
+				{
+					uint32 NumObjectBases = 0;
+					FrameReader << CurrentPayloadFieldSerial;
+					FrameReader << NumObjectBases;
+					for (uint32 Index = 0; Index < NumObjectBases && !FrameReader.IsError(); ++Index)
+					{
+						uint64 CellValue = 0;
+						uint32 BaseSeq = 0;
+						FrameReader << CellValue;
+						FrameReader << BaseSeq;
+						CurrentPayloadObjectBases.Add({FVersePredictsID{CellValue}, BaseSeq});
+					}
+				}
+#endif
 				CurrentPayload.Pos = FrameReader.Tell();
 			}
 		}
@@ -921,6 +1327,9 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 
 	ClientRepContext.DeadCells = &PendingClientUpdate.DeadCells;
 	ClientRepContext.ClientPendingFuncCells = &PendingClientUpdate.PendingFuncCells;
+#if WITH_ENGINE
+	ClientRepContext.ClientReceivedFieldLayouts = bDefinitionsOverStreams ? &ReceivedFieldLayouts : nullptr;
+#endif
 
 	if (Ar)
 	{
@@ -946,10 +1355,79 @@ void AVersePredictsClientConnection::ClientHandleNetUpdate(FArchive* Ar)
 		return;
 	}
 
+#if WITH_ENGINE
+	if (bDefinitionsOverStreams)
+	{
+		ClientDropSupersededObjectState(RepContext);
+	}
+#endif
 	ApplyPendingClientUpdateTo(RepContext);
 	RepContext.ClientReleaseClassPins();
+#if WITH_ENGINE
+	ClientApplyObjectBases(RepContext);
+	ClientRetryPendingFields();
+#endif
 	PendingClientUpdate = {};
 	CurrentPayload = {};
+}
+
+bool AVersePredictsClientConnection::ApplyStagedFields(FRepContext& RepContext, FVersePredictsID SelfID, TMap<FAnsiString, VersePredictsNet::FValueRef>& StagedVars, uint64 ServerFrame)
+{
+	PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
+
+	/** Listeners may apply fields themselves, for example by the frame they belong to. Built in StagedVars order, which the write loop below relies on. */
+	TArray<FPredictsReceivedField, TInlineAllocator<8>> ReceivedFields;
+	if (PredictsHooks::ClientHasFieldsReceivedListener())
+	{
+		if (UObject* Object = RepContext.FindObjectWithID(SelfID))
+		{
+			for (auto& [FieldName, SrcRef] : StagedVars)
+			{
+				ReceivedFields.Add(FPredictsReceivedField{SrcRef.Prop, SrcRef.Data});
+			}
+			PredictsHooks::ClientOnFieldsReceived(this, *Object, ReceivedFields, ServerFrame);
+		}
+	}
+
+	int32 FieldIndex = 0;
+	bool bWroteAnyField = false;
+	for (auto& [FieldName, SrcRef] : StagedVars)
+	{
+		check(SrcRef.IsValid());
+
+		const bool bClaimed = ReceivedFields.IsValidIndex(FieldIndex) && ReceivedFields[FieldIndex].bClaimed;
+		++FieldIndex;
+		if (bClaimed)
+		{
+			PREDICTS_LOG(VeryVerbose, NodeID(), "`%s` applied by a listener", *FieldName);
+			continue;
+		}
+
+		VersePredictsNet::FValueRef DestRef;
+		RepContext.GetObjectField(SelfID, FieldName, DestRef);
+		if (!DestRef.IsValid())
+		{
+			// `DestRef` can be invalid here if the object in question was successfully loaded
+			// during `ClientTryFixupMissingManagedObjectsInPendingUpdate` but then marked as
+			// garbage (eg. became irrelevant) before `ApplyPendingClientUpdate` had a chance to run.
+			PREDICTS_LOG(Verbose, NodeID(), "object was destroyed; skip writing fields");
+			break;
+		}
+
+		PREDICTS_LOG(VeryVerbose, NodeID(), "commit `%s`", *FieldName);
+		DestRef.Prop->CopyCompleteValue(DestRef.Data, SrcRef.Data);
+		bWroteAnyField = true;
+	}
+
+	for (auto& [_, SrcRef] : StagedVars)
+	{
+		SrcRef.Prop->DestroyValue(SrcRef.Data);
+		FMemory::Free(SrcRef.Data);
+		SrcRef.Data = nullptr;
+	}
+
+	// A field a listener claimed was received too; the listener writes it itself.
+	return bWroteAnyField || Algo::AnyOf(ReceivedFields, [](const FPredictsReceivedField& Field) { return Field.bClaimed; });
 }
 
 void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& RepContext)
@@ -963,68 +1441,13 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 
 	for (auto& [SelfID, PendingVars] : PendingClientUpdate.AllPredictsVars)
 	{
-		PREDICTS_LOG_SCOPE(VeryVerbose, NodeID(), "commit fields of %ls", *DebugStr(SelfID));
-
-		/** Listeners may apply fields themselves, for example by the frame they belong to. Built in PendingVars order, which the write loop below relies on. */
-		TArray<FPredictsReceivedField, TInlineAllocator<8>> ReceivedFields;
-		if (PredictsHooks::ClientHasFieldsReceivedListener())
-		{
-			if (UObject* Object = RepContext.FindObjectWithID(SelfID))
-			{
-				for (auto& [FieldName, SrcRef] : PendingVars)
-				{
-					ReceivedFields.Add(FPredictsReceivedField{SrcRef.Prop, SrcRef.Data});
-				}
-				PredictsHooks::ClientOnFieldsReceived(this, *Object, ReceivedFields, CurrentPayloadServerFrame);
-			}
-		}
-
-		int32 FieldIndex = 0;
-		[[maybe_unused]] bool bWroteAnyField = false;
-		for (auto& [FieldName, SrcRef] : PendingVars)
-		{
-			check(SrcRef.IsValid());
-
-			const bool bClaimed = ReceivedFields.IsValidIndex(FieldIndex) && ReceivedFields[FieldIndex].bClaimed;
-			++FieldIndex;
-			if (bClaimed)
-			{
-				PREDICTS_LOG(VeryVerbose, NodeID(), "`%s` applied by a listener", *FieldName);
-				continue;
-			}
-
-			VersePredictsNet::FValueRef DestRef;
-			RepContext.GetObjectField(SelfID, FieldName, DestRef);
-			if (!DestRef.IsValid())
-			{
-				// `DestRef` can be invalid here if the object in question was successfully loaded
-				// during `ClientTryFixupMissingManagedObjectsInPendingUpdate` but then marked as
-				// garbage (eg. became irrelevant) before `ApplyPendingClientUpdate` (this function)
-				// had a chance to run.
-				PREDICTS_LOG(Verbose, NodeID(), "object was destroyed; skip writing fields");
-				break;
-			}
-
-			PREDICTS_LOG(VeryVerbose, NodeID(), "commit `%s`", *FieldName);
-			DestRef.Prop->CopyCompleteValue(DestRef.Data, SrcRef.Data);
-			bWroteAnyField = true;
-		}
-
+		[[maybe_unused]] const bool bAppliedAny = ApplyStagedFields(RepContext, SelfID, PendingVars, CurrentPayloadServerFrame);
 #if !UE_BUILD_SHIPPING
-		// A field a listener claimed was received too; the listener writes it itself.
-		const bool bAnyClaimed = Algo::AnyOf(ReceivedFields, [](const FPredictsReceivedField& Field) { return Field.bClaimed; });
-		if (bWroteAnyField || bAnyClaimed)
+		if (bAppliedAny)
 		{
 			AppliedObjects.Add(SelfID);
 		}
 #endif
-
-		for (auto& [_, SrcRef] : PendingVars)
-		{
-			SrcRef.Prop->DestroyValue(SrcRef.Data);
-			FMemory::Free(SrcRef.Data);
-			SrcRef.Data = nullptr;
-		}
 	}
 
 	for (const auto& [FuncID, FuncVal] : PendingClientUpdate.PendingFuncCells)
@@ -1045,6 +1468,22 @@ void AVersePredictsClientConnection::ApplyPendingClientUpdateTo(FRepContext& Rep
 	for (FVersePredictsID DeadCellID : PendingClientUpdate.DeadCells)
 	{
 		RepContext.ClientUnlinkCell(DeadCellID);
+#if WITH_ENGINE
+		PendingFields.Remove(DeadCellID);
+		PendingRecords.Remove(DeadCellID);
+		ReliableRecords.Remove(DeadCellID);
+		LastReliableSeqs.Remove(DeadCellID);
+		ObjectSequences.Remove(DeadCellID);
+		ClientForgetMissingRecords(DeadCellID);
+		UnframedFields.Remove(DeadCellID);
+		AppliedFieldSerials.Remove(DeadCellID);
+		ReceivedFieldLayouts.Remove(DeadCellID);
+		IrrelevantRefFields.Remove(DeadCellID);
+		if (bDefinitionsOverStreams && DeadCellID.Kind() == EPredictsKind::Object)
+		{
+			RemovedObjectCells.Add(DeadCellID, FPlatformTime::Seconds());
+		}
+#endif
 	}
 
 	{

@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Iris/DataStream/DataStream.h"
+#include "Iris/ReplicationSystem/ChunkedDataStream/ChunkedDataStream.h"
+#include "UObject/NameTypes.h"
+
+#include "VersePredictsDataStreams.generated.h"
+
+class UNetConnection;
+
+namespace UE::VersePredicts
+{
+	inline constexpr FLazyName DefinitionsDataStreamName("VersePredictsDefs");
+	inline constexpr FLazyName FieldsDataStreamName("VersePredictsFields");
+
+	/** The net connection a data stream runs on, or nullptr once it is gone. */
+	UNetConnection* GetDataStreamNetConnection(const UDataStream::FInitParameters& Params);
+}
+
+/** Reliable, ordered <predicts> definitions (strings, classes, object headers, functions, dead cells, relevancy) for one connection. */
+UCLASS()
+class UVersePredictsDefinitionsDataStream final : public UChunkedDataStream
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void Init(const UDataStream::FInitParameters& Params) override;
+	virtual void Update(const FUpdateParameters& Params) override;
+	virtual void ReadData(UE::Net::FNetSerializationContext& Context) override;
+
+private:
+	void DispatchReceivedDefinitions();
+
+	bool bIsServer = false;
+};
+
+/** Latest-value <predicts> field state for one connection: a lost packet's fields are sent again with their current value, never queued behind newer ones. */
+UCLASS()
+class UVersePredictsFieldDataStream final : public UDataStream
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void Init(const UDataStream::FInitParameters& Params) override;
+	virtual EWriteResult BeginWrite(const FBeginWriteParameters& Params) override;
+	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) override;
+	virtual void ReadData(UE::Net::FNetSerializationContext& Context) override;
+	virtual void ProcessPacketDeliveryStatus(UE::Net::EPacketDeliveryStatus Status, FDataStreamRecord const* Record) override;
+	virtual bool HasAcknowledgedAllReliableData() const override;
+
+private:
+	static constexpr uint32 PacketByteCountBits = 16U;
+
+	TArray<uint8> PacketBytes;
+	TArray<uint32> PacketWords;
+	uint32 MaxPacketsThisBatch = 1U;
+	uint32 PacketsWrittenThisBatch = 0U;
+	/** Fields go in the other streams' packets (Full) and in the independent streams' own packets, not in PostTickDispatch or debug packets. */
+	bool bWritesThisBatch = false;
+	bool bIsServer = false;
+};

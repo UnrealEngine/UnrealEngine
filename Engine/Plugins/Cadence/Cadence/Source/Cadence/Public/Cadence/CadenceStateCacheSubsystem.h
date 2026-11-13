@@ -304,6 +304,15 @@ public:
 		return true;
 	}
 
+	/**
+	 * True while a newer server state of the source is known to be on its way, such as a lost update its transport sends again:
+	 * the misprediction timeout doesn't take that wait for a change the server never made.
+	 */
+	virtual bool IsServerStateInFlight_GameThread() const
+	{
+		return false;
+	}
+
 	/** The world pose of what this source draws, read before and after a correction to measure what the eye would see jump; false when it draws nothing. */
 	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const
 	{
