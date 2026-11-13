@@ -163,16 +163,30 @@ public:
  * ASTC instead of BC, for browsers whose WebGPU adapter exposes texture-compression-astc and not texture-compression-bc. A
  * project cooks and stages it as its own stage (BuildCookRun -platform=Wasm -cookflavor=ASTC); the Wasm cook is unchanged.
  *
- * WebGPU takes a compressed texture only in whole blocks, so only the 4x4 and 8x8 block sizes are used: TextureFormatASTC's
- * "by size" values 4 and 2 (CookerSettings DefaultASTCQualityBySize / -astcqualitybysize, DefaultASTCQualityBySizeHQ /
- * -astcqualitybysizehq; UAT sets them for the flavor, see WasmPlatformASTC). A block size is used only where every size the GPU
- * texture can start at is whole blocks of it (WholeBlocks below): 8x8 for the default size, else the HQ size (4x4, as before;
- * a project HQ size other than 4x4 or 8x8 cooks those textures uncompressed). What the BC set cooks as
- * DXT1, DXT5 or BC4 takes the default size where it fits, else the HQ size; BC7 and the normal maps (BC5) take the HQ size as
- * ASTC_RGBA_HQ (x and y in red and green, which the normal unpack reads as from BC5; TextureFormatASTC's normal-map names are
- * 6x6). A texture for which neither size fits cooks uncompressed, such as a long, streamed, mipped texture whose first
- * resident mip is narrower than 4 texels. Volume textures stay uncompressed (an ASTC volume needs
- * texture-compression-astc-sliced-3d).
+ * WebGPU takes a compressed texture only in whole blocks, so the flavor uses two of TextureFormatASTC's block sizes, its
+ * default size and its HQ size ("by size" values: CookerSettings DefaultASTCQualityBySize / -astcqualitybysize and
+ * DefaultASTCQualityBySizeHQ / -astcqualitybysizehq; UAT sets 2 (8x8) and 4 (4x4) for the flavor, see WasmPlatformASTC), and
+ * 6x6 only for a DXT5n normal map (below). A block size is used only where WholeBlocks (below) finds whole blocks of it at the
+ * sizes the GPU texture can start at; its comment says which sizes those are. This is the one statement of the rule:
+ * - what the BC set cooks as DXT1, DXT5, AutoDXT or BC4 takes the default size where it fits, else the HQ size;
+ * - of those, an alpha texture (BC4, which the BC set gives TC_Alpha) or a UI texture (TEXTUREGROUP_UI) takes the HQ size
+ *   instead where the HQ size fits and is finer than the default size, so the preference never makes it coarser or
+ *   uncompressed; a virtual texture keeps its name, since it is built at 4x4 whatever the name;
+ * - BC7 and the normal maps (BC5) take the HQ size as ASTC_RGBA_HQ (x and y in red and green, which the normal unpack reads as
+ *   from BC5; TextureFormatASTC's normal-map names are 6x6);
+ * - HDR (BC6H) takes the platform's fallback (cook.FallbackForASTCHDRProfile): RGBA16F, or ASTC_RGB at the default size where
+ *   it fits, else the HQ size; UI textures included;
+ * - a DXT5n normal map (Compat.UseDXT5NormalMaps) cooks as ASTC_NormalAG, whose blocks are always 6x6, where its built size is
+ *   whole 6x6 blocks, else uncompressed (BGRA8) with an error;
+ * - a texture's own ASTC Compression Quality, where set, is the block size TextureFormatASTC builds for its ASTC name
+ *   (GetQualityFormat; a virtual texture is 4x4 whatever it names). It can only demote a name: where that size does not fit,
+ *   the texture cooks uncompressed (BGRA8), with a warning; it never compresses a texture that the default or HQ size check
+ *   sent to BGRA8, even where its own size would fit;
+ * - a texture that takes the HQ size cooks uncompressed (BGRA8) where the HQ size does not fit: with an HQ size of 8x8 where
+ *   only 4x4 fits, with an HQ size other than 4x4 or 8x8 unless it is virtual; one that neither size fits cooks uncompressed
+ *   too: not whole 4x4 blocks at its built size or at the first resident mip it streams down to;
+ * - grayscale textures are uncompressed in the BC set and stay so, and volume textures stay uncompressed (an ASTC volume needs
+ *   texture-compression-astc-sliced-3d).
  */
 class FWasmASTCTargetPlatformControls : public FWasmTargetPlatformControls
 {
@@ -182,6 +196,16 @@ public:
 	{
 	}
 
+	/**
+	 * The version of this flavor's cooked-texture rules in code. An incremental cook compares it (the cook artifact
+	 * WasmASTCTextureRules, WasmTargetPlatformControlsModule.cpp) and cooks a stage made with another value again in full,
+	 * because a texture's package records its own data and the config it reads, not this code. Bump it with every change that
+	 * can change what a texture cooks to for this flavor: GetTextureFormats, WholeBlocks, Streams, BlockSizeFits and how
+	 * QualityBySize reads its values, the flavor's cooking device profile, and any texture size limit in code. A change of a
+	 * config value the choice reads (QualityBySize's CookerSettings keys) needs no bump: each texture's package records it.
+	 */
+	static constexpr int32 CookedTextureRulesVersion = 1;
+
 #if WITH_ENGINE
 	virtual void GetTextureFormats(const UTexture* InTexture, TArray<TArray<FName>>& OutFormats) const override
 	{
@@ -189,15 +213,23 @@ public:
 		{
 			return;
 		}
-		// The BC set's names first (with its uncompressed choices: sizes that are not whole 4x4 blocks, UI, HDR, the LUTs)
+		// The BC set's names first (with its uncompressed choices: sizes that are not whole 4x4 blocks, UserInterface2D
+		// (TC_EditorIcon), HDR, the LUTs)
 		TArray<FName>& LayerFormats = OutFormats.AddDefaulted_GetRef();
 		GetDefaultTextureFormatNamePerLayer(LayerFormats, this->GetTargetPlatformSettings(), this, InTexture, false, 4, true);
 
 		int32 SizeX = 0, SizeY = 0;
 		InTexture->GetBuiltTextureSize(this->GetTargetPlatformSettings(), this, SizeX, SizeY);
 		const int32 Fit = WholeBlocks(InTexture, SizeX, SizeY);
-		const bool bDefaultFits = BlockSizeFits(QualityBySize(0), Fit);
-		const bool bHQFits = BlockSizeFits(QualityBySize(1), Fit);
+		const int32 DefaultSize = QualityBySize(0), HQSize = QualityBySize(1);
+		const bool bDefaultFits = BlockSizeFits(DefaultSize, Fit);
+		const bool bHQFits = BlockSizeFits(HQSize, Fit);
+		// Alpha and UI textures prefer the HQ size where it fits and is finer than the default size (a higher "by size" value is
+		// a smaller block): at 8x8 their alpha or single channel (UI edges, alpha-tested shapes) visibly bleeds across block
+		// edges. Only the DXT1, DXT5, AutoDXT and BC4 names below take the preference, and not on a virtual texture, which is
+		// built at 4x4 whatever its name; every other name keeps its own decision
+		const bool bHQFiner = Fit != 2 && bHQFits && HQSize > DefaultSize;
+		const bool bUI = InTexture->LODGroup == TEXTUREGROUP_UI;
 
 		static const FName NameDXT1(TEXT("DXT1")), NameDXT5(TEXT("DXT5")), NameAutoDXT(TEXT("AutoDXT"));
 		static const FName NameBC4(TEXT("BC4")), NameBC5(TEXT("BC5")), NameBC6H(TEXT("BC6H")), NameBC7(TEXT("BC7")), NameDXT5n(TEXT("DXT5n"));
@@ -206,22 +238,23 @@ public:
 		static const FName NameASTC_RGB(TEXT("ASTC_RGB")), NameASTC_RGBA(TEXT("ASTC_RGBA")), NameASTC_RGBAuto(TEXT("ASTC_RGBAuto"));
 		static const FName NameASTC_RGBA_HQ(TEXT("ASTC_RGBA_HQ"));
 		const FName HQOrUncompressed = bHQFits ? NameASTC_RGBA_HQ : NameBGRA8;
-		bool bUncompressedForFit = false;
+		bool bUncompressedForFit = false, bUncompressedForHQSize = false, bUncompressedDXT5n = false;
 		for (FName& Name : LayerFormats)
 		{
 			const FName BCName = Name;
 			if (Name == NameDXT1 || Name == NameBC4)
 			{
-				// (BC4 is one channel, replicated to RGB by the build; ASTC has no single-channel format)
-				Name = bDefaultFits ? NameASTC_RGB : HQOrUncompressed;
+				// (BC4 is one channel, replicated to RGB by the build; ASTC has no single-channel format. The BC set gives BC4 to a
+				// TC_Alpha layer only, so the alpha preference follows each layer's own setting)
+				Name = bDefaultFits && !(bHQFiner && (bUI || BCName == NameBC4)) ? NameASTC_RGB : HQOrUncompressed;
 			}
 			else if (Name == NameDXT5)
 			{
-				Name = bDefaultFits ? NameASTC_RGBA : HQOrUncompressed;
+				Name = bDefaultFits && !(bHQFiner && bUI) ? NameASTC_RGBA : HQOrUncompressed;
 			}
 			else if (Name == NameAutoDXT)
 			{
-				Name = bDefaultFits ? NameASTC_RGBAuto : HQOrUncompressed;
+				Name = bDefaultFits && !(bHQFiner && bUI) ? NameASTC_RGBAuto : HQOrUncompressed;
 			}
 			else if (Name == NameBC7 || Name == NameBC5)
 			{
@@ -233,81 +266,116 @@ public:
 				// TextureFormatASTC writes that layout only as ASTC_NormalAG, whose blocks are always 6x6: WebGPU takes it for a
 				// built size of whole 6x6 blocks. Any other size has no ASTC or uncompressed format in that layout here, so it
 				// cooks uncompressed with an error naming the texture (its normals would unpack wrongly).
-				if (SizeX % 6 == 0 && SizeY % 6 == 0)
-				{
-					Name = NameASTC_NormalAG;
-				}
-				else
-				{
-					UE_LOG(LogTexture, Error, TEXT("Wasm_ASTC: %s is a DXT5n normal map (Compat.UseDXT5NormalMaps) of %dx%d, which no ASTC format the web GPU API takes can hold in that layout (whole 6x6 blocks only): cooked as BGRA8, its normals will unpack wrongly; turn Compat.UseDXT5NormalMaps off for this flavor"),
-						*InTexture->GetPathName(), SizeX, SizeY);
-					Name = NameBGRA8;
-				}
+				const bool bWhole6x6 = SizeX % 6 == 0 && SizeY % 6 == 0;
+				Name = bWhole6x6 ? NameASTC_NormalAG : NameBGRA8;
+				bUncompressedDXT5n |= !bWhole6x6;
 			}
 			else if (Name == NameBC6H)
 			{
-				// WebGPU has no ASTC HDR: the platform's fallback (cook.FallbackForASTCHDRProfile: ASTC_RGB, or RGBA16F)
+				// WebGPU has no ASTC HDR: the platform's fallback (cook.FallbackForASTCHDRProfile: ASTC_RGB, or RGBA16F). Where the
+				// default size does not fit, ASTC_RGB's place is taken by ASTC_RGBA_HQ, which keeps a transparent source alpha that
+				// BC6H drops (TextureFormatASTC has no RGB name at the HQ size)
 				const FName Fallback = this->GetTargetPlatformSettings()->GetFallbackASTCHDR();
 				Name = Fallback == NameASTC_RGB && !bDefaultFits ? HQOrUncompressed : Fallback;
 			}
-			bUncompressedForFit |= Fit < 0 && Name == NameBGRA8 && BCName != NameBGRA8 && BCName != NameDXT5n;
+			// A compressed name made uncompressed: no block size fits where the texture can start, else the HQ size does not fit
+			if (Name == NameBGRA8 && BCName != NameBGRA8 && BCName != NameDXT5n)
+			{
+				bUncompressedForFit |= Fit < 0;
+				bUncompressedForHQSize |= Fit >= 0;
+			}
 		}
-		if (bUncompressedForFit)
+		// Each once per texture and cook session (the cook asks for a texture's formats several times)
+		if (bUncompressedDXT5n && FirstReportThisCook(InTexture, TEXT("DXT5n")))
 		{
-			// Once per texture (the cook asks for a texture's formats several times)
-			static FCriticalSection LoggedLock;
-			static TSet<FString> Logged;
-			bool bAlreadyLogged = false;
-			{
-				FScopeLock Lock(&LoggedLock);
-				Logged.Add(InTexture->GetPathName(), &bAlreadyLogged);
-			}
-			if (!bAlreadyLogged)
-			{
-				UE_LOG(LogTexture, Display, TEXT("Wasm_ASTC: %s (built %dx%d) can start at a size that is not whole 4x4 blocks (the first resident mip it streams down to, or its built size): cooked as BGRA8"),
-					*InTexture->GetPathName(), SizeX, SizeY);
-			}
+			UE_LOG(LogTexture, Error, TEXT("Wasm_ASTC: %s is a DXT5n normal map (Compat.UseDXT5NormalMaps) of %dx%d, which no ASTC format the web GPU API takes can hold in that layout (whole 6x6 blocks only): cooked as BGRA8, its normals will unpack wrongly; turn Compat.UseDXT5NormalMaps off for this flavor"),
+				*InTexture->GetPathName(), SizeX, SizeY);
+		}
+		if (bUncompressedForFit && FirstReportThisCook(InTexture, TEXT("Fit")))
+		{
+			UE_LOG(LogTexture, Display, TEXT("Wasm_ASTC: %s (built %dx%d) is not whole 4x4 blocks at its built size or at the first resident mip it streams down to: cooked as BGRA8"),
+				*InTexture->GetPathName(), SizeX, SizeY);
+		}
+		if (bUncompressedForHQSize && FirstReportThisCook(InTexture, TEXT("HQSize")))
+		{
+			UE_LOG(LogTexture, Display, TEXT("Wasm_ASTC: %s (built %dx%d) takes the HQ ASTC size, \"by size\" value %d, which WebGPU cannot take for it (%s): cooked as BGRA8"),
+				*InTexture->GetPathName(), SizeX, SizeY, HQSize, FitText(Fit));
 		}
 
 #if WITH_EDITORONLY_DATA
-		// A texture's own ASTC Compression Quality picks its block size over the defaults above (TextureFormatASTC
-		// GetQualityFormat): one WebGPU cannot take cooks uncompressed, with a warning.
+		// A texture's own ASTC Compression Quality is the block size TextureFormatASTC builds for the ASTC names above
+		// (GetQualityFormat). It can only demote a name: one whose size WebGPU cannot take cooks uncompressed, with a warning; a
+		// name the checks above already sent to BGRA8 stays BGRA8, even where this size would fit.
 		const bool bQualityFits = InTexture->CompressionQuality == TCQ_Default || BlockSizeFits(int32(InTexture->CompressionQuality) - 1, Fit);
 		if (!bQualityFits)
 		{
+			bool bUncompressedForQuality = false;
 			for (FName& Name : LayerFormats)
 			{
 				if (Name == NameASTC_RGB || Name == NameASTC_RGBA || Name == NameASTC_RGBAuto || Name == NameASTC_RGBA_HQ)
 				{
-					UE_LOG(LogTexture, Warning, TEXT("Wasm_ASTC: %s (built %dx%d) has an ASTC Compression Quality whose block size WebGPU cannot take at every size its GPU texture can start at (whole blocks only): cooked as BGRA8"),
-						*InTexture->GetPathName(), SizeX, SizeY);
 					Name = NameBGRA8;
+					bUncompressedForQuality = true;
 				}
+			}
+			if (bUncompressedForQuality && FirstReportThisCook(InTexture, TEXT("Quality")))
+			{
+				UE_LOG(LogTexture, Warning, TEXT("Wasm_ASTC: %s (built %dx%d) has an ASTC Compression Quality whose block size WebGPU cannot take for it (%s): cooked as BGRA8"),
+					*InTexture->GetPathName(), SizeX, SizeY, FitText(Fit));
 			}
 		}
 #endif
 	}
 
+	/** A new cook session reports each texture's fallbacks again (FirstReportThisCook) */
+	virtual void InitializeForCook() override
+	{
+		FWasmTargetPlatformControls::InitializeForCook();
+		FScopeLock Lock(&ReportedLock);
+		Reported.Reset();
+	}
+
 private:
+	/** Whether this is the first report of Reason for this texture since the cook session started (InitializeForCook) */
+	bool FirstReportThisCook(const UTexture* InTexture, const TCHAR* Reason) const
+	{
+		bool bReported = false;
+		FScopeLock Lock(&ReportedLock);
+		Reported.Add(FString::Printf(TEXT("%s %s"), Reason, *InTexture->GetPathName()), &bReported);
+		return !bReported;
+	}
+	mutable FCriticalSection ReportedLock;
+	mutable TSet<FString> Reported;
+
+	/** Which block sizes fit a texture, for a log line (WholeBlocks' result; a virtual texture's is never logged) */
+	static const TCHAR* FitText(int32 Fit)
+	{
+		return Fit < 0 ? TEXT("no block size fits") : (Fit == 0 ? TEXT("only 4x4 fits") : TEXT("8x8 and 4x4 fit"));
+	}
+
 	/**
-	 * Which block sizes are whole blocks at every size this texture's GPU texture can start at (WebGPU checks the size a texture
-	 * is created at; its smaller mips may be partial blocks). Returns 2 for a virtual texture (any size), 1 where 8x8 and 4x4
-	 * fit, 0 where only 4x4 fits, -1 where neither does:
+	 * Which block sizes are whole blocks at the sizes this texture's GPU texture can start at (WebGPU checks the size a texture is
+	 * created at; its smaller mips may be partial blocks). Returns 2 for a virtual texture (any size), 1 where 8x8 and 4x4 fit, 0
+	 * where only 4x4 fits, -1 where neither does (the class comment says what each result cooks as):
 	 * - a CPU-available 2D texture (the LTC and energy tables GEngine reads) gets a 4x4 placeholder in its cooked format: 4x4;
 	 * - a virtual texture (as the texture build decides it) always fits: TextureFormatASTC builds it at 4x4 whatever the name's
 	 *   size, so no size test applies to it;
-	 * - a texture that cannot start below its built size (CanStartBelowBuiltSize) starts at that size: 4x4 where it is whole 4x4
-	 *   blocks (the BC set already holds compressed names to that, except a CPU-available texture's); 8x8 where it is a power of
-	 *   two of at least 8 on both sides, unless a one-mip 2D texture has a Downscale, which keeps only multiples of 4, and for a
-	 *   texture with mips only where the longer side is at most 8 times the shorter, as for a streamed one;
-	 * - a texture that streams can start at any mip down to its first resident mip: the cooker writes the last
-	 *   UTexture::GetStaticMinTextureResidentMipCount() mips inline (7 by default; SerializePlatformData) and the run time keeps
-	 *   those resident, and the engine aligns the first of them to 4x4 blocks only for DXT (GetNumNonStreamingMipsDirect). Its
-	 *   size is a power of two, so a block size fits when that mip's shorter side is at least one block: with 7 mips, 8x8 when
-	 *   the longer side is at most 8 times the shorter, 4x4 when it is at most 16 times the shorter or at most 64.
-	 * A texture without 8x8 takes the HQ size, 4x4 as before the 8x8 default (an HQ size the project sets to anything but 4x4
-	 * cooks them as BGRA8; a texture whose own Compression Quality names a size that does not fit cooks as BGRA8, with a
-	 * warning); one without 4x4 cooks as BGRA8, with a Display line.
+	 * - a texture that streams (Streams) can start at any mip down to its first resident mip: the cooker writes the last
+	 *   UTexture::GetStaticMinTextureResidentMipCount() mips inline (7 by default; SerializePlatformData), the run time never
+	 *   creates it below them (UTexture::GetResourcePostInitState), and the engine aligns the first of them to 4x4 blocks only for
+	 *   DXT (GetNumNonStreamingMipsDirect). Its size is a power of two, so a block size fits when that mip's shorter side is at
+	 *   least one block: with 7 mips, 8x8 when the longer side is at most 8 times the shorter, 4x4 when it is at most 16 times
+	 *   the shorter or at most 64;
+	 * - a texture that does not stream is judged at its built size: 4x4 where it is whole 4x4 blocks (the BC set already holds
+	 *   compressed names to that, except a CPU-available texture's); 8x8 where it is a power of two of at least 8 on both sides,
+	 *   unless a one-mip 2D texture has a Downscale, which keeps only multiples of 4, and, for a texture with mips, only where the
+	 *   longer side is at most 8 times the shorter. A one-mip texture always starts at its built size. One with mips starts lower
+	 *   where the device profile a browser gets (not the cooking one, Wasm) gives its texture group a MaxLODSize below its built
+	 *   size, or where it is a UI texture and r.UITextureLODBias is set (UTextureLODSettings::CalculateLODBias,
+	 *   UTexture::GetResourcePostInitState); the cook cannot tell which profile that is. The 8:1 limit keeps 8x8 whole while such
+	 *   a start keeps a longer side of 64 texels or more. The 4x4 result has no such guard (a size that is not a power of two, a
+	 *   side under 8, or a longer shape), the same as the BC set's DXT formats, which also need whole 4x4 blocks; the engine's
+	 *   Wasm device profiles set no texture LOD groups.
 	 */
 	int32 WholeBlocks(const UTexture* InTexture, int32 SizeX, int32 SizeY) const
 	{
@@ -341,7 +409,7 @@ private:
 		uint32 KernelSize = 0;
 		bool bDownsampleWithAverage = false, bSharpenWithoutColorShift = false, bBorderColorBlack = false;
 		LODSettings.GetMipGenSettings(*InTexture, MipGen, Sharpen, KernelSize, bDownsampleWithAverage, bSharpenWithoutColorShift, bBorderColorBlack);
-		if (!CanStartBelowBuiltSize(InTexture, MipGen, bPowerOfTwo))
+		if (!Streams(InTexture, MipGen, bPowerOfTwo))
 		{
 			if (!bPowerOfTwo || SizeX < 8 || SizeY < 8)
 			{
@@ -349,8 +417,8 @@ private:
 			}
 			if (MipGen != TMGS_NoMipmaps)
 			{
-				// A texture with mips that does not stream keeps the 8x8 rule of a streamed one (a device profile's LOD bias can
-				// start it below its built size): the longer side at most 8 times the shorter
+				// A texture with mips that does not stream can still start below its built size (see above): 8x8 only where the
+				// longer side is at most 8 times the shorter, which keeps a start with a longer side of 64 texels whole
 				return FMath::Max(SizeX, SizeY) <= 8 * FMath::Min(SizeX, SizeY) ? 1 : 0;
 			}
 			if (InTexture->GetTextureClass() != ETextureClass::TwoD)
@@ -377,18 +445,19 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * Whether this texture's GPU texture can start below its built size. That needs more than one built mip (TMGS_NoMipmaps
-	 * builds one, and so does TMGS_LeaveExistingMips with a one-mip source, as the texture compressor decides it), a cook that
-	 * writes it with streamed mips, and a run time that streams it. The cook's decision is GetTextureIsStreamableOnPlatform
-	 * (TextureStreamingBuild.cpp, called by UTexture::SerializeCookedPlatformData), mirrored here because the UTexture members it
-	 * calls are not exported: a platform with texture streaming; a 2D texture, or a 2D array while
+	 * Whether this texture streams: the cook writes it with streamed mips and the run time streams them, so its GPU texture can
+	 * start at any mip down to its first resident mip (WholeBlocks). That needs more than one built mip (TMGS_NoMipmaps builds
+	 * one, and so does TMGS_LeaveExistingMips with a one-mip source, as the texture compressor decides it), the cook's decision
+	 * to write streamed mips, and a power-of-two built size. The cook's decision is GetTextureIsStreamableOnPlatform
+	 * (TextureStreamingBuild.cpp, called by UTexture::SerializeCookedPlatformData), mirrored here because it takes the merged
+	 * ITargetPlatform, which these controls do not hold: a platform with texture streaming; a 2D texture, or a 2D array while
 	 * r.SupportsTexture2DArrayStreaming is on; and UTexture::IsPossibleToStream's cook branch: not NeverStream, not
 	 * TEXTUREGROUP_UI, not its own TMGS_NoMipmaps, and a power-of-two source unless a power-of-two mode resizes it (or a
 	 * long-lat cubemap). That branch counts every power-of-two mode as a power of two, a resize to a size that is not one too;
 	 * the run time does not stream such a texture (UTexture::IsPossibleToStream refuses cooked data whose size is not a power of
-	 * two), so the built size must be a power of two as well. A virtual texture was decided before this.
+	 * two), hence the built-size test. A virtual texture was decided before this.
 	 */
-	bool CanStartBelowBuiltSize(const UTexture* InTexture, TextureMipGenSettings MipGen, bool bPowerOfTwo) const
+	bool Streams(const UTexture* InTexture, TextureMipGenSettings MipGen, bool bPowerOfTwo) const
 	{
 		const FTextureSource& Source = InTexture->Source;
 		if (!bPowerOfTwo || MipGen == TMGS_NoMipmaps || (MipGen == TMGS_LeaveExistingMips && Source.GetNumMips() == 1))
@@ -416,9 +485,26 @@ private:
 	{
 		int32 Value = bHQ ? 4 : 3;
 		GConfig->GetInt(TEXT("/Script/UnrealEd.CookerSettings"), bHQ ? TEXT("DefaultASTCQualityBySizeHQ") : TEXT("DefaultASTCQualityBySize"), Value, GEngineIni);
-		FParse::Value(FCommandLine::Get(), bHQ ? TEXT("-astcqualitybysizehq=") : TEXT("-astcqualitybysize="), Value);
+		return CommandLineQualityBySize(bHQ).Get(int32(FMath::Min<uint32>(uint32(Value), 4u)));
+	}
+
+public:
+	/**
+	 * The -astcqualitybysize= (bHQ 0) or -astcqualitybysizehq= (1) option, parsed as QualityBySize and TextureFormatASTC parse
+	 * it (an integer, so an empty value is 0, then at most 4), or unset where the option is not given. The cook artifact
+	 * WasmASTCTextureRules stores it through this, so two options that cook alike store the same value
+	 */
+	static TOptional<int32> CommandLineQualityBySize(int32 bHQ)
+	{
+		int32 Value = 0;
+		if (!FParse::Value(FCommandLine::Get(), bHQ ? TEXT("-astcqualitybysizehq=") : TEXT("-astcqualitybysize="), Value))
+		{
+			return {};
+		}
 		return int32(FMath::Min<uint32>(uint32(Value), 4u));
 	}
+
+private:
 
 	/** WebGPU takes a compressed texture in whole blocks only: 4x4 and 8x8 only where WholeBlocks says so, other block sizes
 	 *  never; any for a virtual texture, which the encoder builds at 4x4 */
