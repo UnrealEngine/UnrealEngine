@@ -5375,6 +5375,11 @@ namespace AutomationScripts
 
 				if (UploadArgs.Length > 0)
 				{
+					if (IsBuildMachine)
+					{
+						UploadArgs.Append(" -BuildMachine");
+					}
+
 					string Args = UploadArgs.ToString();
 					Logger.LogInformation("Running IasTool with arguments: {CommandletParams}", Args);
 
