@@ -2419,7 +2419,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>
 		/// Lists every module linked into the executable except precompiled ones, whose output directories belong to the
-		/// installed build. As for a directory's .uclasses, a module whose .classes.json can't be read is left out of the
+		/// installed build, and bSkipCompilation ones, which compile no types. As for a directory's .uclasses, a module whose .classes.json can't be read is left out of the
 		/// manifest, which then has no answer for it.
 		/// </remarks>
 		Dictionary<FileReference, Dictionary<string, FileReference?>> PrepareMonolithicClassManifestInputs()
@@ -2451,7 +2451,7 @@ namespace UnrealBuildTool
 				}
 
 				Dictionary<string, FileReference?> ModuleToClassesJson = new Dictionary<string, FileReference?>();
-				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bUsePrecompiled))
+				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bUsePrecompiled && !x.Rules.bSkipCompilation))
 				{
 					ModuleToClassesJson[Module.Name] = GetClassesJson(Module);
 				}
@@ -2470,8 +2470,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <remarks>
 		/// Lists public and private dependencies only: a module that is only on an include path can't call into the other's
-		/// types, and a dynamically loaded module is loaded by name like any other. A binary without Projects, or with a
-		/// precompiled one, gets no table, and the program then registers every type at startup.
+		/// types, and a dynamically loaded module is loaded by name like any other. A bSkipCompilation module compiles nothing
+		/// and isn't listed; a dependency on one is replaced by its own, so the chain through it stays. A binary without
+		/// Projects, or with a precompiled one, gets no table, and the program then registers every type at startup.
 		/// </remarks>
 		void AddCompiledInModuleDependencies(ILogger Logger)
 		{
@@ -2501,13 +2502,9 @@ namespace UnrealBuildTool
 					"{",
 				};
 				List<string> Entries = new List<string>();
-				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().OrderBy(x => x.Name, StringComparer.Ordinal))
+				foreach (UEBuildModuleCPP Module in Binary.Modules.OfType<UEBuildModuleCPP>().Where(x => !x.Rules.bSkipCompilation).OrderBy(x => x.Name, StringComparer.Ordinal))
 				{
-					List<string> DependencyNames = Module.GetDependencies(bWithIncludePathModules: false, bWithDynamicallyLoadedModules: false)
-						.OfType<UEBuildModuleCPP>()
-						.Select(x => x.Name)
-						.OrderBy(x => x, StringComparer.Ordinal)
-						.ToList();
+					SortedSet<string> DependencyNames = GetCompiledInDependencyNames(Module);
 					if (DependencyNames.Count > 0)
 					{
 						Content.Add($"\tstatic constexpr const TCHAR* GDependenciesOf{Module.Name}[] = {{ {String.Join(", ", DependencyNames.Select(x => $"TEXT(\"{x}\")"))} }};");
@@ -2529,6 +2526,35 @@ namespace UnrealBuildTool
 
 				ProjectsModule.Rules.FilesToGenerate["CompiledInModuleDependencies.gen.cpp"] = Content;
 			}
+		}
+
+		static IEnumerable<UEBuildModuleCPP> GetLinkDependencies(UEBuildModuleCPP Module)
+		{
+			return Module.GetDependencies(bWithIncludePathModules: false, bWithDynamicallyLoadedModules: false).OfType<UEBuildModuleCPP>();
+		}
+
+		static SortedSet<string> GetCompiledInDependencyNames(UEBuildModuleCPP Module)
+		{
+			SortedSet<string> DependencyNames = new SortedSet<string>(StringComparer.Ordinal);
+			HashSet<UEBuildModuleCPP> Visited = new HashSet<UEBuildModuleCPP> { Module };
+			Stack<UEBuildModuleCPP> Pending = new Stack<UEBuildModuleCPP>(GetLinkDependencies(Module));
+			while (Pending.TryPop(out UEBuildModuleCPP? Dependency))
+			{
+				if (!Visited.Add(Dependency))
+				{
+					continue;
+				}
+				if (!Dependency.Rules.bSkipCompilation)
+				{
+					DependencyNames.Add(Dependency.Name);
+					continue;
+				}
+				foreach (UEBuildModuleCPP Next in GetLinkDependencies(Dependency))
+				{
+					Pending.Push(Next);
+				}
+			}
+			return DependencyNames;
 		}
 
 		/// <summary>
