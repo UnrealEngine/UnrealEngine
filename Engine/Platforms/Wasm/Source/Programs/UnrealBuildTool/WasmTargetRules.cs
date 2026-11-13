@@ -96,19 +96,21 @@ namespace UnrealBuildTool
 		public bool bWritePsym = UnrealBuildBase.Unreal.IsBuildMachine();
 
 		/// <summary>UE 5.9: line records in the crash backend's Breakpad symbols (&lt;Game&gt;.wasm.psym, which it also writes:
-		/// Docs/CrashReporting.md). Off by default, on build machines too. Without it the .psym names the functions
+		/// Docs/CrashReporting.md). Default: on build machines only (IsBuildMachine=1, Unreal.IsBuildMachine), as bWritePsym, so a
+		/// build machine's crash symbols name lines; off for local builds. Without it the .psym names the functions
 		/// only, from the symbol map, and the build is as without crash symbols. With it, the compiles add -gline-tables-only
 		/// (DWARF 4, no code change), the link writes the DWARF to &lt;Game&gt;.wasm.debug.wasm (em++ -gseparate-dwarf) and then gives
 		/// the shipped .wasm the code bytes the link without DWARF writes (Build/Link/dwarf_post_link.py); Lyra Development's link
 		/// goes from 29 s to 199 s. Only in a link that runs
 		/// no Binaryen optimizer (-O1, with or without -WasmDFE: Development, DebugGame and Debug by default), where Binaryen keeps
 		/// the DWARF valid at no cost to the code; an optimizing link (Shipping and Test, -O3) ignores it, since Binaryen would
-		/// then optimize less. -WasmPsymLines on the UBT command line, bPsymLines in [WasmCrashSymbols], or WasmPlatform.bPsymLines
-		/// in the Target.cs</summary>
-		[CommandLine("-WasmPsymLines")]
+		/// then optimize less. -WasmPsymLines or -NoWasmPsymLines on the UBT command line, bPsymLines in [WasmCrashSymbols], or
+		/// WasmPlatform.bPsymLines in the Target.cs, each over the default</summary>
+		[CommandLine("-WasmPsymLines", Value = "true")]
+		[CommandLine("-NoWasmPsymLines", Value = "false")]
 		[ConfigFile(ConfigHierarchyType.Engine, "WasmCrashSymbols", "bPsymLines")]
 		[RequiresUniqueBuildEnvironment]
-		public bool bPsymLines = false;
+		public bool bPsymLines = UnrealBuildBase.Unreal.IsBuildMachine();
 
 		/// <summary>UE 5.9: keep the wasm name section (em++ --profiling-funcs), so a trap's or an abort's stack in the browser
 		/// and in Node names its functions in every configuration. Code is unchanged; the wasm grows by the names (WasmRuntimeTest
