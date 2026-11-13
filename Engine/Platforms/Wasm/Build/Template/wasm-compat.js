@@ -688,12 +688,19 @@ window.ueCompat = (() => {
   // ("@nodesktop", startArgs), and forward only for a "@mobile" set
   let setNoDesktop = false;
   let setMobileOnly = false;
-  // No desktop tier in a Linux browser (the WebGPU RHI refuses it there too): Chrome on Linux (NVIDIA L4, Vulkan) spent about
-  // 1.3 ms of its GPU process on each indirect compute dispatch, which halved the tier's frame rate in Lyra
+  // No desktop tier in a Linux browser (the WebGPU RHI runs it there only with -WebGPUSM5 and no -WebGPUNoSM5): Chrome on Linux
+  // (NVIDIA L4, Vulkan) spent about 1.3 ms of its GPU process on each indirect compute dispatch, which halved the tier's frame
+  // rate in Lyra. -WebGPUSM5 in the link's ?args= (for test runs, such as the farm's desktop-tier runs in Linux Chrome) lifts
+  // that, on a stage whose links pass every argument (ue-query-args all, Development): the loader passes the link's -WebGPUSM5
+  // to the engine first, so the RHI runs the tier. The switch is read as the engine reads it (FParse::Param: any case, - or /;
+  // the loader's splitArgs removes double quotes), or the RHI would run a tier the page did not pick
+  const linuxDesktopAllowed = () => setting('ue-query-args', 'safe') === 'all'
+    && String(query.get('args') || '').replace(/"/g, '').split(/\s+/).some((a) => /^[-\/]webgpusm5$/i.test(a));
+  const noLinuxDesktop = () => onLinux() && !linuxDesktopAllowed();
   function stageHas(stage) {
     const platforms = stage && Array.isArray(stage.shaderPlatforms) ? stage.shaderPlatforms : [];
     return {
-      sm5: !setNoDesktop && !setMobileOnly && !onLinux() && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
+      sm5: !setNoDesktop && !setMobileOnly && !noLinuxDesktop() && !!stage && (stage.sm5 === true || platforms.includes('SM5')),
       deferred: !setMobileOnly && !!stage && (stage.deferred === true || platforms.includes('ES3_1_DEFERRED')),
     };
   }
@@ -717,17 +724,20 @@ window.ueCompat = (() => {
   // The renderer a start runs, from its tier switches (tierArgs). A start without them (?compat=1, a harness run without ?tier=)
   // runs the project's own tier, which the engine starts by itself: desktop or deferred when the stage has it, else forward.
   // -WebGPUNoSM5 alone says forward only on a stage without the deferred tier (an older page's forward start). The switches are
-  // read in the WebGPU RHI's order (WebGPUDevice.cpp, FParse::Param: any case): the desktop tier first (-WebGPUSM5, else the
+  // read in the WebGPU RHI's order (WebGPUDevice.cpp, FParse::Param: any case, - or /): the desktop tier first (-WebGPUSM5, else the
   // project's desktop tier unless -WebGPUNoSM5), then -WebGPUNoMobileDeferred over -WebGPUMobileDeferred. As in the RHI, a tier
   // runs only where the stage has it (once wasm-tiers.json is read) and the adapter meets its requirements (tierShortfall);
   // a desktop tier that does not run leaves the choice to the deferred switches, a deferred tier that does not run gives forward
   function runningTier(args) {
-    const given = new Set((args || []).map((x) => String(x).toLowerCase()));
+    const given = new Set((args || []).map((x) => String(x).toLowerCase().replace(/^\//, '-')));
     const has = stageHas(stageNow);
     const known = !!stageNow && !stageNow.unread;
+    // (a Linux browser, as in the RHI: the desktop tier only for the link's -WebGPUSM5, and not once the start passes
+    // -WebGPUNoSM5, which wins there: the page's mobile pick holds against the link's switch)
+    const linuxNoDesktop = noLinuxDesktop() || (onLinux() && given.has('-webgpunosm5'));
     // (a texture set's restriction holds even with the tiers unknown: "@nodesktop" never runs the desktop tier, "@mobile" only
     // forward; stageHas, startArgs)
-    const runs = (tier) => !setMobileOnly && !(tier === 'desktop' && setNoDesktop) &&(!known || has[tier === 'desktop' ? 'sm5' : 'deferred'])
+    const runs = (tier) => !setMobileOnly && !(tier === 'desktop' && (setNoDesktop || linuxNoDesktop)) && (!known || has[tier === 'desktop' ? 'sm5' : 'deferred'])
       && !tierShortfall(tier, adapterNow, stageNow).length;
     if ((given.has('-webgpusm5') || (has.sm5 && !given.has('-webgpunosm5'))) && runs('desktop')) return 'desktop';
     if (given.has('-webgpunomobiledeferred')) return 'forward';
@@ -760,7 +770,8 @@ window.ueCompat = (() => {
   // (desktopMissing: the page's features and the RHI's requirements for a pick, the RHI's requirements alone for a harness start);
   // Firefox, which falls from desktop to forward, not deferred; the deferred tier missing from the stage, or the GPU short of
   // its requirements (tierShortfall), where the RHI runs forward. With the stage's tiers unknown (unread), a harness start
-  // keeps a desktop ask (a "@nodesktop" set's runs forward) and a deferred ask runs forward, as before. Returns { tier, why }; label is the reason when nothing lowers it
+  // keeps a desktop ask (a "@nodesktop" set's runs forward, as does one in a Linux browser without the link's -WebGPUSM5, which
+  // the RHI would take for the test's ask) and a deferred ask runs forward, as before. Returns { tier, why }; label is the reason when nothing lowers it
   function resolveChoice(choice, { adapter, stage, desktopMissing, label, keepUnknown }) {
     const { sm5, deferred } = stageHas(stage);
     const unknown = keepUnknown && !!stage && !!stage.unread;
@@ -768,12 +779,15 @@ window.ueCompat = (() => {
     if (choice !== 'forward' && fell) return { tier: 'forward', why: fallbackWhy(fell) };
     if (choice === 'forward') return { tier: 'forward', why: label };
     // (as before this rule set: an unknown stage keeps a desktop ask, the RHI deciding, and reads as having no deferred tier)
-    if (unknown && choice === 'desktop') return setNoDesktop ? { tier: 'forward', why: 'this texture set has no desktop renderer, and the stage\'s tiers are unknown' } : { tier: choice, why: label };
+    if (unknown && choice === 'desktop') {
+      const refused = setNoDesktop ? 'this texture set has no desktop renderer' : noLinuxDesktop() ? 'the desktop renderer does not run in a Linux browser' : '';
+      return refused ? { tier: 'forward', why: refused + ', and the stage\'s tiers are unknown' } : { tier: choice, why: label };
+    }
     if (unknown) return { tier: 'forward', why: 'the stage\'s tiers are unknown (wasm-tiers.json could not be read)' };
     const causes = [];
     let want = choice;
     if (want === 'desktop') {
-      if (!sm5) causes.push(onLinux() ? 'the desktop renderer does not run in a Linux browser' : 'this build has no desktop renderer' + (setNoDesktop ? ' for this texture set' : ''));
+      if (!sm5) causes.push(noLinuxDesktop() ? 'the desktop renderer does not run in a Linux browser' : 'this build has no desktop renderer' + (setNoDesktop ? ' for this texture set' : ''));
       else if (desktopMissing.length) causes.push('the GPU lacks the desktop renderer\'s ' + desktopMissing.join(', '));
       if (!causes.length) return { tier: 'desktop', why: label };
       if (browser().name === 'Firefox') {

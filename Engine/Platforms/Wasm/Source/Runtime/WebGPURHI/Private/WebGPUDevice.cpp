@@ -1605,16 +1605,28 @@ void FWebGPUDynamicRHI::Init()
 
 	// Why the running tier runs, for the tier line below
 	FString TierReason;
-	// The desktop tier, when asked for (WebGPUWantsDesktopTier), outside a Linux browser and the device has it; otherwise the
-	// mobile tier as before. Not in a Linux browser: Chrome on Linux (NVIDIA L4, Vulkan) spent about 1.3 ms of its GPU process on
-	// each indirect compute dispatch, which halved the desktop tier's frame rate in Lyra, against about 9 us on Windows
-	if (WebGPUWantsDesktopTier() && WebGPUIsLinuxBrowser() != 0)
+	// The desktop tier, when asked for (WebGPUWantsDesktopTier) and the device has it; otherwise the mobile tier as before. In a
+	// Linux browser only with -WebGPUSM5 itself, not from the project setting alone: Chrome on Linux (NVIDIA L4, Vulkan) spent
+	// about 1.3 ms of its GPU process on each indirect compute dispatch, which halved the desktop tier's frame rate in Lyra, against
+	// about 9 us on Windows. The page never passes -WebGPUSM5 there by itself (wasm-compat.js), so there it comes from a test run
+	// that asks for the tier (the link's ?args= in Development, or a harness). -WebGPUNoSM5 withdraws the ask there: the page
+	// passes it with every mobile pick (a texture set without the desktop tier, a tab after its GPU fallback, a GPU short of
+	// the tier), and -WebGPUSM5 wins over it elsewhere (WebGPUWantsDesktopTier), so the link's switch would override that pick
+	const bool bLinuxBrowser = WebGPUIsLinuxBrowser() != 0;
+	const bool bAskedDesktopOnLinux = bLinuxBrowser
+		&& FParse::Param(FCommandLine::Get(), TEXT("WebGPUSM5"))
+		&& !FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoSM5"));
+	if (WebGPUWantsDesktopTier() && bLinuxBrowser && !bAskedDesktopOnLinux)
 	{
-		UE_LOGF(LogWebGPU, Warning, "-WebGPUSM5: the desktop tier does not run in a Linux browser, so the mobile tier (SP_WEBGPU_ES3_1) runs");
-		TierReason = TEXT("no desktop tier in a Linux browser");
+		UE_LOGF(LogWebGPU, Warning, "The desktop tier runs in a Linux browser only with -WebGPUSM5 (and no -WebGPUNoSM5), so the mobile tier (SP_WEBGPU_ES3_1) runs");
+		TierReason = TEXT("no desktop tier in a Linux browser without -WebGPUSM5 alone");
 	}
 	else if (WebGPUWantsDesktopTier())
 	{
+		if (bAskedDesktopOnLinux)
+		{
+			UE_LOGF(LogWebGPU, Warning, "-WebGPUSM5 in a Linux browser: the desktop tier may run here (each indirect dispatch costs the browser's GPU process about 1.3 ms here)");
+		}
 		const EShaderPlatform SM5Platform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_SM5")));
 		FString Missing;
 		if (SM5Platform == SP_NumPlatforms) { Missing += TEXT(" SP_WEBGPU_SM5 not registered;"); }
