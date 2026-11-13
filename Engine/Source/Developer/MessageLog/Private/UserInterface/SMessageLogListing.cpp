@@ -397,18 +397,24 @@ void SMessageLogListing::ContextMenuSelectByMessage(const TCHAR* FormatKey) cons
 
 TSharedPtr<SWidget> SMessageLogListing::ContextMenuOpening()
 {
-	// Only show actor selection context menu for map check message log
+	TArray<TSharedRef<FTokenizedMessage>> SelectedMessages = GetSelectedMessages();
+	if (SelectedMessages.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	FMenuBuilder MenuBuilder(true, UICommandList);
+
+	// Only show actor selection entries for map check message log
 	if (MessageLogListingViewModel->GetLabel().BuildSourceString() == TEXT("Map Check"))
 	{
 		// Search for a message with an actor, object, or asset token
-		TArray<TSharedRef<FTokenizedMessage>> SelectedMessages = GetSelectedMessages();
 		for (TSharedRef<FTokenizedMessage>& Message : SelectedMessages)
 		{
 			const TArray<TSharedRef<IMessageToken>>& MessageTokens = Message->GetMessageTokens();
 			if (MessageTokens.ContainsByPredicate([](const TSharedRef<IMessageToken>& Token) { return CanMessageTokenBeActor(Token->GetType()); }))
 			{
-				// Found a relevant message, start building the context menu
-				FMenuBuilder MenuBuilder(true, nullptr);
+				MenuBuilder.BeginSection(TEXT("MapCheck"), LOCTEXT("MapCheckSection", "Map Check"));
 
 				// Batch selection by message type or mesh name is only supported for single selection, for simplicity and clarity
 				if (SelectedMessages.Num() == 1)
@@ -442,12 +448,28 @@ TSharedPtr<SWidget> SMessageLogListing::ContextMenuOpening()
 						FUIAction(FExecuteAction::CreateRaw(this, &SMessageLogListing::ContextMenuSelect)));
 				}
 
-				return MenuBuilder.MakeWidget();
+				MenuBuilder.EndSection();
+				break;
 			}
 		}
 	}
 
-	return nullptr;
+	MenuBuilder.BeginSection(TEXT("Edit"), LOCTEXT("EditSection", "Edit"));
+	if (FGenericCommands::IsRegistered())
+	{
+		// Bound to CopySelectedToClipboard in Construct; going through the command shows the Ctrl+C shortcut
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy, NAME_None,
+			LOCTEXT("CopyMessages", "Copy"),
+			LOCTEXT("CopyMessagesTooltip", "Copy the selected messages to the clipboard"));
+	}
+	else
+	{
+		MenuBuilder.AddMenuEntry(LOCTEXT("CopyMessages", "Copy"), LOCTEXT("CopyMessagesTooltip", "Copy the selected messages to the clipboard"), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(this, &SMessageLogListing::CopySelectedToClipboard)));
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 void SMessageLogListing::OnLineSelectionChanged( TSharedPtr< FTokenizedMessage > Selection, ESelectInfo::Type /*SelectInfo*/ )
