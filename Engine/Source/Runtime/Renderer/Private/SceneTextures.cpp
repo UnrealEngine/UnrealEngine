@@ -63,7 +63,8 @@ static TAutoConsoleVariable<int32> CVarGBufferFormat(
 	1,
 	TEXT("Defines the memory layout used for the GBuffer.\n")
 	TEXT("(affects performance, mostly through bandwidth, quality of normals and material attributes).\n")
-	TEXT(" 0: lower precision (8bit per component, for profiling)\n")
+	TEXT(" 0: lower precision (8bit per component, for profiling; mobile deferred with GBuffer custom data and without the extended\n")
+	TEXT("    GBuffer keeps GBufferA at 10:10:10:2, as it packs the shading model ID at 10 bits)\n")
 	TEXT(" 1: low precision (default)\n")
 	TEXT(" 3: high precision normals encoding\n")
 	TEXT(" 5: high precision"),
