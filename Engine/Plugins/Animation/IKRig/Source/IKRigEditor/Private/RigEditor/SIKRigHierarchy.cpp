@@ -1820,7 +1820,8 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create all "Bone Setting" tree elements for this bone
 		for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 		{
-			if (!Solvers[SolverIndex]->HasSettingsOnBone(BoneName))
+			// an entry whose solver type is missing has no solver
+			if (!Solvers[SolverIndex] || !Solvers[SolverIndex]->HasSettingsOnBone(BoneName))
 			{
 				continue;
 			}
@@ -1851,7 +1852,8 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create all "Goal" and "Effector" tree elements for this bone
 		for (const UIKRigEffectorGoal* Goal : Goals)
 		{
-			if (Goal->BoneName != BoneName)
+			// an undo can leave a goal entry that garbage collection then nulls
+			if (!Goal || Goal->BoneName != BoneName)
 			{
 				continue;
 			}

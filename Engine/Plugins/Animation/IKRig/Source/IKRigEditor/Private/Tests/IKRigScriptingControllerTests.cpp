@@ -2,11 +2,17 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/Count.h"
 #include "Algo/IsSorted.h"
+#include "Editor.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
+#include "Retargeter/IKRetargetChainMapping.h"
+#include "Retargeter/IKRetargetOps.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/Solvers/IKRigFullBodyIK.h"
 #include "Rig/Solvers/IKRigLimbSolver.h"
@@ -290,8 +296,22 @@ bool FIKRigControllerRetargetDefinitionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The definition has the root motion bone"), Definition.RootBone, FName(TEXT("Root")));
 	TestEqual(TEXT("The definition has both chains"), Definition.BoneChains.Num(), 2);
 
+	// the target is told about the chains it gains and loses, as it is when chains are added or removed one at a time, so an open IK Retargeter
+	// cleans its chain maps
+	int32 NumChainsAddedEvents = 0;
+	TArray<FName> RemovedChains;
+	const FDelegateHandle AddedHandle = Target.Controller->OnRetargetChainAdded().AddLambda([&NumChainsAddedEvents](UIKRigDefinition*) { ++NumChainsAddedEvents; });
+	const FDelegateHandle RemovedHandle = Target.Controller->OnRetargetChainRemoved().AddLambda([&RemovedChains](UIKRigDefinition*, const FName InChainName) { RemovedChains.Add(InChainName); });
+	ON_SCOPE_EXIT
+	{
+		Target.Controller->OnRetargetChainAdded().Remove(AddedHandle);
+		Target.Controller->OnRetargetChainRemoved().Remove(RemovedHandle);
+	};
+
 	Raised = CaptureScriptErrors([&]() { Target.Controller->ApplyRetargetDefinition(Definition); });
 	TestRaisedNothing(*this, TEXT("Applying a valid definition raises nothing"), Raised);
+	TestEqual(TEXT("Applying a definition with new chains says chains were added"), NumChainsAddedEvents, 1);
+	TestTrue(TEXT("Applying a definition to a rig with no chains removes none"), RemovedChains.IsEmpty());
 	TestEqual(TEXT("The target has the pelvis"), Target.Controller->GetRetargetRoot(), FName(TEXT("Pelvis")));
 	TestEqual(TEXT("The target has the root motion bone"), Target.Controller->GetRootMotionBone(), FName(TEXT("Root")));
 	TestEqual(TEXT("The target has both chains"), Target.Controller->GetRetargetChains().Num(), 2);
@@ -331,6 +351,8 @@ bool FIKRigControllerRetargetDefinitionTest::RunTest(const FString& Parameters)
 	Raised = CaptureScriptErrors([&]() { Target.Controller->ApplyRetargetDefinition(FRetargetDefinition()); });
 	TestRaisedNothing(*this, TEXT("An empty definition raises nothing"), Raised);
 	TestTrue(TEXT("An empty definition clears the chains"), Target.Controller->GetRetargetChains().IsEmpty());
+	TestEqual(TEXT("Refused and emptying definitions add no chains"), NumChainsAddedEvents, 1);
+	TestTrue(TEXT("An empty definition says both chains were removed"), RemovedChains.Num() == 2 && RemovedChains.Contains(FName(TEXT("Spine"))) && RemovedChains.Contains(FName(TEXT("LeftLeg"))));
 
 	return true;
 }
@@ -668,6 +690,128 @@ bool FIKRigControllerValidateTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("With no mesh, the missing mesh is still an error"), HasLine(Report.Errors, TEXT("no skeletal mesh"), TEXT("SetSkeletalMesh")));
 		TestTrue(TEXT("With no mesh, the empty solver entry is still an error"), HasLine(Report.Errors, TEXT("no longer exists"), TEXT("index 0")));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerRemovedSourceChainTest, "Animation.IKRig.Scripting.Controller.RemovingASourceChainUnmapsItInEveryOp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigControllerRemovedSourceChainTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+
+	FAlignableRetargeter Fixture;
+	if (!TestNotNull(TEXT("Retargeter controller"), Fixture.Controller) || !TestNotNull(TEXT("Source IK Rig controller"), Fixture.Source.RigController))
+	{
+		return false;
+	}
+
+	// the chain pairs, in all the ops, that map from a source chain
+	auto CountPairsFrom = [&Fixture](const FName InSourceChain)
+	{
+		int32 NumPairs = 0;
+		for (int32 OpIndex = 0; OpIndex < Fixture.Controller->GetNumRetargetOps(); ++OpIndex)
+		{
+			const FIKRetargetOpBase* Op = Fixture.Controller->GetRetargetOpByIndex(OpIndex);
+			if (const FRetargetChainMapping* ChainMapping = Op ? Op->GetChainMapping() : nullptr)
+			{
+				NumPairs += IntCastChecked<int32>(Algo::CountIf(ChainMapping->GetChainPairs(), [InSourceChain](const FRetargetChainPair& InPair) { return InPair.SourceChainName == InSourceChain; }));
+			}
+		}
+		return NumPairs;
+	};
+
+	// the default op stack maps the spine in more than one op
+	const FName Spine(TEXT("Spine"));
+	const FName Leg(TEXT("Leg"));
+	const int32 NumLegPairs = CountPairsFrom(Leg);
+	if (!TestTrue(TEXT("More than one op maps from the source spine"), CountPairsFrom(Spine) > 1))
+	{
+		return false;
+	}
+
+	// remove the chain from the source IK Rig, and tell the retargeter, as an open IK Retargeter does
+	TestTrue(TEXT("The source spine chain was removed"), Fixture.Source.RigController->RemoveRetargetChain(Spine));
+	Fixture.Controller->HandleRetargetChainRemoved(Fixture.Source.IKRig.Get(), Spine);
+
+	TestEqual(TEXT("No op still maps from the removed chain"), CountPairsFrom(Spine), 0);
+	TestEqual(TEXT("The other chain keeps its mappings"), CountPairsFrom(Leg), NumLegPairs);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigControllerAddedTargetChainUndoTest, "Animation.IKRig.Scripting.Controller.AddingATargetChainIsUndoneInTheRetargeter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, TEXT("[Retargeting]"))
+
+bool FIKRigControllerAddedTargetChainUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("There is no transaction buffer, so undo cannot be tested."));
+		return true;
+	}
+
+	// the target IK Rig and the retargeter each in their own package and transactional, like assets, so undo restores them
+	// and each one's dirty flag shows whether it was marked as modified
+	FTestCharacter Source;
+	FTestCharacter Target;
+	UPackage* RigPackage = CreatePackage(*FString::Printf(TEXT("/Temp/IKRigAddedChainTest_Rig_%s"), *FGuid::NewGuid().ToString()));
+	UPackage* RetargeterPackage = CreatePackage(*FString::Printf(TEXT("/Temp/IKRigAddedChainTest_Retargeter_%s"), *FGuid::NewGuid().ToString()));
+	TStrongObjectPtr<UIKRigDefinition> TargetRig(NewObject<UIKRigDefinition>(RigPackage, TEXT("IK_Target"), RF_Public | RF_Transactional));
+	TStrongObjectPtr<UIKRetargeter> Retargeter(NewObject<UIKRetargeter>(RetargeterPackage, TEXT("RTG_Test"), RF_Public | RF_Transactional));
+	UIKRigController* TargetRigController = UIKRigController::GetController(TargetRig.Get());
+	UIKRetargeterController* Controller = UIKRetargeterController::GetController(Retargeter.Get());
+	if (!TestNotNull(TEXT("Target IK Rig controller"), TargetRigController) || !TestNotNull(TEXT("Retargeter controller"), Controller) || !TestNotNull(TEXT("Source IK Rig controller"), Source.RigController))
+	{
+		return false;
+	}
+
+	const FName Spine(TEXT("Spine"));
+	const FName Leg(TEXT("Leg"));
+	Source.RigController->AddRetargetChain(Spine, TEXT("Spine"), TEXT("Head"), NAME_None);
+	Source.RigController->AddRetargetChain(Leg, TEXT("Thigh"), TEXT("Foot"), NAME_None);
+	TargetRigController->SetSkeletalMesh(Target.Mesh.Get());
+	TargetRigController->SetRetargetRoot(TEXT("Pelvis"));
+	TargetRigController->AddRetargetChain(Spine, TEXT("Spine"), TEXT("Head"), NAME_None);
+	Controller->SetIKRig(ERetargetSourceOrTarget::Source, Source.IKRig.Get());
+	Controller->SetIKRig(ERetargetSourceOrTarget::Target, TargetRig.Get());
+	Controller->AddDefaultOps();
+
+	// the chain pairs, in all the ops, for a target chain
+	auto CountPairsTo = [Controller](const FName InTargetChain)
+	{
+		int32 NumPairs = 0;
+		for (int32 OpIndex = 0; OpIndex < Controller->GetNumRetargetOps(); ++OpIndex)
+		{
+			const FIKRetargetOpBase* Op = Controller->GetRetargetOpByIndex(OpIndex);
+			if (const FRetargetChainMapping* ChainMapping = Op ? Op->GetChainMapping() : nullptr)
+			{
+				NumPairs += IntCastChecked<int32>(Algo::CountIf(ChainMapping->GetChainPairs(), [InTargetChain](const FRetargetChainPair& InPair) { return InPair.TargetChainName == InTargetChain; }));
+			}
+		}
+		return NumPairs;
+	};
+
+	if (!TestTrue(TEXT("Some op maps the target spine"), CountPairsTo(Spine) > 0) || !TestEqual(TEXT("No op maps a target leg yet"), CountPairsTo(Leg), 0))
+	{
+		return false;
+	}
+
+	// add a chain to the target IK Rig and tell the retargeter in the same undo step, as an open IK Retargeter does when the rig broadcasts the added chain
+	RetargeterPackage->SetDirtyFlag(false);
+	{
+		FScopedTransaction Transaction(NSLOCTEXT("IKRigControllerTests", "AddTargetChain", "Add Target Chain"));
+		TargetRigController->AddRetargetChain(Leg, TEXT("Thigh"), TEXT("Foot"), NAME_None);
+		Controller->HandleRetargetChainAdded(TargetRig.Get());
+	}
+	TestTrue(TEXT("The added chain is mapped in the retargeter's ops"), CountPairsTo(Leg) > 0);
+	TestTrue(TEXT("Mapping the added chain marks the retargeter as modified"), RetargeterPackage->IsDirty());
+
+	GEditor->UndoTransaction();
+	TestFalse(TEXT("Undo removes the chain from the target IK Rig"), TargetRig->GetRetargetChainNames().Contains(Leg));
+	TestEqual(TEXT("Undo removes the added chain from the retargeter's ops"), CountPairsTo(Leg), 0);
+	TestTrue(TEXT("Undo keeps the spine mapped"), CountPairsTo(Spine) > 0);
 
 	return true;
 }

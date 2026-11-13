@@ -71,8 +71,11 @@ void FIKRigProcessor::Initialize(
 	TSet<FName> AllRequiredGoals;
 	for (const FInstancedStruct& AssetSolverStruct : AssetSolverStructs)
 	{
-		const FIKRigSolverBase& AssetSolver = AssetSolverStruct.Get<FIKRigSolverBase>();
-		AssetSolver.GetRequiredGoals(AllRequiredGoals);
+		// an entry whose solver type is missing has no solver (it is reported below)
+		if (const FIKRigSolverBase* AssetSolver = AssetSolverStruct.GetPtr<FIKRigSolverBase>())
+		{
+			AssetSolver->GetRequiredGoals(AllRequiredGoals);
+		}
 	}
 
 	// generate list of excluded goals
@@ -169,6 +172,8 @@ void FIKRigProcessor::Initialize(
 			Log.LogWarning(FText::Format(
 				LOCTEXT("UnknownSolver", "IK Rig, '{0}' has null/unknown solver in it. Please remove it."),
 				FText::FromString(InRigAsset->GetName())));
+			// keep an empty entry in its place, so the processor's solvers stay at the same indices as the asset's (CopyAllSettingsFromAsset pairs them by index)
+			Solvers.Emplace();
 			continue;
 		}
 
@@ -221,8 +226,11 @@ bool FIKRigProcessor::IsIKRigCompatibleWithSkeleton(
 	const TArray<FInstancedStruct>& AssetSolverStructs = InRigAsset->GetSolverStructs();
 	for (const FInstancedStruct& AssetSolverStruct : AssetSolverStructs)
 	{
-		const FIKRigSolverBase& AssetSolver = AssetSolverStruct.Get<FIKRigSolverBase>();
-		AssetSolver.GetRequiredBones(RequiredBones);
+		// an entry whose solver type is missing has no solver (Initialize reports it)
+		if (const FIKRigSolverBase* AssetSolver = AssetSolverStruct.GetPtr<FIKRigSolverBase>())
+		{
+			AssetSolver->GetRequiredBones(RequiredBones);
+		}
 	}
 
 	const TArray<UIKRigEffectorGoal*>& Goals = InRigAsset->GetGoalArray();
@@ -403,7 +411,7 @@ void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 	for (FInstancedStruct& SolverStruct : Solvers)
 	{
 		FIKRigSolverBase* Solver = SolverStruct.GetMutablePtr<FIKRigSolverBase>();
-		if (Solver->IsEnabled())
+		if (Solver && Solver->IsEnabled())
 		{
 			Solver->Solve(Skeleton, GoalContainer);
 		}
@@ -465,9 +473,12 @@ void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAss
 	check(Solvers.Num() == AssetSolverStructs.Num()); // if number of solvers has been changed, processor should have been reinitialized
 	for (int32 SolverIndex=0; SolverIndex<Solvers.Num(); ++SolverIndex)
 	{
-		const FIKRigSolverBase& AssetSolver = AssetSolverStructs[SolverIndex].Get<FIKRigSolverBase>();
-		FIKRigSolverBase& RunningSolver = Solvers[SolverIndex].GetMutable<FIKRigSolverBase>();
-		RunningSolver.UpdateSettingsFromAsset(AssetSolver);
+		const FIKRigSolverBase* AssetSolver = AssetSolverStructs[SolverIndex].GetPtr<FIKRigSolverBase>();
+		FIKRigSolverBase* RunningSolver = Solvers[SolverIndex].GetMutablePtr<FIKRigSolverBase>();
+		if (AssetSolver && RunningSolver)
+		{
+			RunningSolver->UpdateSettingsFromAsset(*AssetSolver);
+		}
 	}
 }
 

@@ -184,11 +184,22 @@ FName FIKRigLimbSolver::GetStartBone() const
 
 FIKRigLimbSolverSettings UIKRigLimbSolverController::GetSolverSettings()
 {
+	if (!HasSolver(TEXT("GetSolverSettings")))
+	{
+		return FIKRigLimbSolverSettings();
+	}
+
 	return *static_cast<FIKRigLimbSolverSettings*>(SolverToControl->GetSolverSettings());
 }
 
 void UIKRigLimbSolverController::SetSolverSettings(FIKRigLimbSolverSettings InSettings)
 {
+	if (!HasSolver(TEXT("SetSolverSettings")))
+	{
+		return;
+	}
+
+	FScopedSolverEdit Edit(*this);
 	SolverToControl->SetSolverSettings(&InSettings);
 }
 
