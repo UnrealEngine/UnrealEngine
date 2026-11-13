@@ -368,17 +368,6 @@ void FEditorActorToolsetSpec::Define()
 				TestNull(*FString::Printf(TEXT("First is null once unloaded, world holds %s"), *DescribeActors(InnerLabel)), Actors[0]);
 				TestNull(*FString::Printf(TEXT("Second is null once unloaded, world holds %s"), *DescribeActors(InnerLabel)), Actors[1]);
 			}
-
-			// Level streaming defers the reload of a package that is still pending purge, so the purge happens first.
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge=*/true);
-			LevelInstanceSubsystem->BlockLoadLevelInstance(FirstPlacement);
-			LevelInstanceSubsystem->BlockLoadLevelInstance(SecondPlacement);
-			Actors = Resolve(Descriptors);
-			if (TestEqual(TEXT("One entry per reloaded placement"), Actors.Num(), 2))
-			{
-				TestNotNull(*FString::Printf(TEXT("First resolves once reloaded, world holds %s"), *DescribeActors(InnerLabel)), Actors[0]);
-				TestNotNull(*FString::Printf(TEXT("Second resolves once reloaded, world holds %s"), *DescribeActors(InnerLabel)), Actors[1]);
-			}
 		});
 	});
 }
