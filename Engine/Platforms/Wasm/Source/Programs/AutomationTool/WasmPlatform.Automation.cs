@@ -3534,7 +3534,7 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>A <name>.br sibling of each staged file that Brotli shrinks below 90 %, served with
+	/// <summary>A <name>.br sibling of each staged file that Brotli shrinks below 75 %, served with
 	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Build/Tools/web/serve.py).
 	/// IoStore containers (.ucas, and their pieces) get no sibling: their chunks are Oodle-compressed (the web default), and Brotli
 	/// takes 2-3 % more off them (Lyra Shipping: 243 MB of .ucas to 239 MB of .br), which nearly doubles what a host stores and
@@ -3583,7 +3583,10 @@ public class WasmPlatform : Platform
 			string Temporary = Target + ".tmp";
 			CompressBrotli(Info.FullName, Temporary, Quality, Window);
 			long Size = new FileInfo(Temporary).Length;
-			if (Size < Info.Length * 9 / 10 || Size < Info.Length - 65536)   // The pak saves 0.26 MB at 93 %
+			// A host stores every sibling beside its file, and some limit a stage's total size (itch.io: 500 MB). Above 75 % the
+			// saving is small for what it stores (Lyra Shipping: the mostly Oodle-compressed paks at 86-93 %, 127 MB stored to
+			// save 11 MB of transfer)
+			if (Size * 4 < Info.Length * 3)
 			{
 				System.IO.File.Move(Temporary, Target);
 				Interlocked.Add(ref Raw, Info.Length);
