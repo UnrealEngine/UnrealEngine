@@ -179,6 +179,14 @@ static FAutoConsoleVariableRef CVarTmvUseSharedTilePool(
 	TEXT("for that frame. Set to 0 to keep each clip's buffer private (legacy)."),
 	ECVF_Default);
 
+// Read by the TMV reader's worker threads, so read through GetValueOnAnyThread.
+static TAutoConsoleVariable<int32> CVarTmvVirtualizeFullMipReads(
+	TEXT("r.TmvMedia.VirtualizeFullMipReads"),
+	0,
+	TEXT("If 1, a mip buffer is virtualized even when the read that allocates it asks for every tile of the mip, as ")
+	TEXT("every read of a TMV player with no tile visibility provider does. Default 0: such a buffer holds every tile."),
+	ECVF_Default);
+
 // Sparse output media texture (D3D12 reserved-resource per-mip residency).
 // Cuts per-clip output media-texture VRAM by holding the large mips in a
 // reserved (tiled) resource. Physical backing is committed/decommitted per-mip
@@ -309,6 +317,11 @@ namespace UE::TmvMedia
 	bool IsSharedTilePoolEnabled()
 	{
 		return GTmvUseSharedTilePool != 0;
+	}
+
+	bool ShouldVirtualizeFullMipReads()
+	{
+		return CVarTmvVirtualizeFullMipReads.GetValueOnAnyThread() != 0;
 	}
 
 	bool IsSparseOutputMipEnabled()
