@@ -96,10 +96,10 @@ window.ueCompat = (() => {
   // "none" for no line)
   const setting = (name, fallback) => { const v = document.querySelector('meta[name=' + name + ']')?.content; return v === undefined || v === '' ? fallback : v; };
   // The engine's own lowest GPU limits, for every project and tier: the mobile renderer, which every tier falls back to, binds
-  // 10 storage buffers in one stage for GPU scene culling and light grid injection (InstanceCullBuildInstanceIdBufferCS,
-  // LightGridInjectionCS; the RHI's "short of the mobile tier" line, WebGPUDevice.cpp). Below that the RHI skips those passes and
-  // most of the scene never draws, so the page stops with the GPU card instead (UE-411844)
-  function engineMinLimits() { return [['maxStorageBuffersPerShaderStage', 10]]; }
+  // 9 storage buffers in one stage for light grid injection (LightGridInjectionCS; GPU scene culling's gathered variant fits in 8;
+  // the RHI's "short of the mobile tier" line, WebGPUDevice.cpp). Below that the RHI skips that pass and the lights go missing, so
+  // the page stops with the GPU card instead (UE-411844, UE-411886)
+  function engineMinLimits() { return [['maxStorageBuffersPerShaderStage', 9]]; }
   const policy = {
     minCpus: Number(setting('ue-min-cpus', '4')) || 0,
     minMemoryGb: Number(setting('ue-min-memory-gb', '8')) || 0,

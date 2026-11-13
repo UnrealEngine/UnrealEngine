@@ -1410,8 +1410,8 @@ void FWebGPUDynamicRHI::Init()
 						Short += FString::Printf(TEXT(" %s %u < %u;"), What, Have, Want);
 					}
 				};
-				// The mobile tier's compute shaders over 10 carry a gathered variant (ShaderFormatWGSL), so 10 is enough
-				Need(L.maxStorageBuffersPerShaderStage, 10, TEXT("storage buffers (InstanceCullBuildInstanceIdBufferCS, LightGridInjectionCS)"));
+				// The mobile tier's compute shaders over 8 or 10 carry a gathered variant (ShaderFormatWGSL); LightGridInjectionCS binds 9
+				Need(L.maxStorageBuffersPerShaderStage, 9, TEXT("storage buffers (LightGridInjectionCS)"));
 				Need(L.maxSampledTexturesPerShaderStage, 20, TEXT("sampled textures (mobile base pass of materials with many textures)"));
 				Need(L.maxComputeWorkgroupStorageSize, 32768, TEXT("workgroup storage (Histogram_MainCS)"));
 				Need(L.maxComputeInvocationsPerWorkgroup, 512, TEXT("invocations (ClearCS on large buffers, BitonicSort)"));
