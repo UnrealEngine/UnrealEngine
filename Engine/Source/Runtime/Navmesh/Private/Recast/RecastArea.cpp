@@ -25,6 +25,40 @@
 #include "Recast/RecastAlloc.h"
 #include "Recast/RecastAssert.h"
 
+//@UE BEGIN
+// Returns true when a span at distance 0 (boundary) is one step away from the span: through one of the four
+// connections, or diagonally through the same connection pairs that the two chamfer passes of rcErodeWalkableArea use.
+// Reads dist only, never chf.areas, so the caller may clear areas while it walks the spans.
+static bool isNextToBoundary(const rcCompactHeightfield& chf, const int x, const int y, const rcCompactSpan& s, const unsigned char* dist)
+{
+	const int w = chf.width;
+	for (int dir = 0; dir < 4; ++dir)
+	{
+		if (rcGetCon(s, dir) == RC_NOT_CONNECTED)
+			continue;
+		const int ax = x + rcGetDirOffsetX(dir);
+		const int ay = y + rcGetDirOffsetY(dir);
+		const int ai = (int)chf.cells[ax + ay*w].index + rcGetCon(s, dir);
+		if (dist[ai] == 0)
+			return true;
+
+		// Diagonal: (-1,0)->(-1,-1), (0,-1)->(1,-1), (1,0)->(1,1), (0,1)->(-1,1).
+		const rcCompactSpan& as = chf.spans[ai];
+		const int dir2 = (dir + 3) & 0x3;
+		if (rcGetCon(as, dir2) != RC_NOT_CONNECTED)
+		{
+			const int aax = ax + rcGetDirOffsetX(dir2);
+			const int aay = ay + rcGetDirOffsetY(dir2);
+			const int aai = (int)chf.cells[aax + aay*w].index + rcGetCon(as, dir2);
+			if (dist[aai] == 0)
+				return true;
+		}
+	}
+
+	return false;
+}
+//@UE END
+
 /// @par 
 /// 
 /// Basically, any spans that are closer to a boundary or obstruction than the specified radius 
@@ -88,6 +122,30 @@ bool rcErodeWalkableArea(rcContext* ctx, int radius, rcCompactHeightfield& chf)
 			}
 		}
 	}
+
+//@UE BEGIN
+	// Radius 1 or 2 gives a threshold of 2 or 4. The chamfer passes below give 0 to boundary spans, 2 or 3 to
+	// spans one step from a boundary and at least 4 to the others, so one pass over the boundary marks gives the same areas.
+	if (radius == 1 || radius == 2)
+	{
+		for (int y = 0; y < h; ++y)
+		{
+			for (int x = 0; x < w; ++x)
+			{
+				const rcCompactCell& c = chf.cells[x+y*w];
+				for (int i = (int)c.index, ni = (int)(c.index+c.count); i < ni; ++i)
+				{
+					if (dist[i] == 0 || (radius == 2 && isNextToBoundary(chf, x, y, chf.spans[i], dist)))
+						chf.areas[i] = RC_NULL_AREA;
+				}
+			}
+		}
+
+		rcFree(dist);
+		ctx->stopTimer(RC_TIMER_ERODE_AREA);
+		return true;
+	}
+//@UE END
 	
 	unsigned char nd;
 
