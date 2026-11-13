@@ -24,6 +24,7 @@ namespace UBACloud.Tests.EndToEnd
 	/// The whole chain on one machine: the Horde client code UBT uses, the broker on Kestrel, two agents with real worker processes.
 	/// </summary>
 	[TestClass]
+	[OSCondition(OperatingSystems.Linux, IgnoreMessage = "The helper agent runs on the Linux helper VMs only.")]
 	public class ContractTests
 	{
 		static readonly TimeSpan s_timeout = TimeSpan.FromSeconds(90);
