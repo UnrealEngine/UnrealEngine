@@ -123,20 +123,6 @@ public sealed class ImageUtilsTests
 	}
 
 	[TestMethod]
-	public void ResizeImageToMaxWidthOnlyShrinksWiderImages()
-	{
-		string path = GetPath("image.png");
-		TestImages.WritePattern(path, 200, 100);
-
-		Assert.IsFalse(ImageUtils.ResizeImageToMaxWidth(path, 300));
-		Assert.IsTrue(ImageUtils.ResizeImageToMaxWidth(path, 50));
-
-		using SKBitmap resized = TestImages.Read(path);
-		Assert.AreEqual(50, resized.Width);
-		Assert.AreEqual(25, resized.Height);
-	}
-
-	[TestMethod]
 	public void SaveImagesAsAnimatedWebPWritesOneLoopingFramePerImage()
 	{
 		// Each frame differs, since the encoder merges identical consecutive frames into one longer frame.

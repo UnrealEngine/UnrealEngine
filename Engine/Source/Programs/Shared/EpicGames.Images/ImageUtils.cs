@@ -59,24 +59,6 @@ public static class ImageUtils
 	}
 
 	/// <summary>
-	/// Shrinks an image in place to the given width, keeping its aspect ratio and format, if it's wider than that.
-	/// </summary>
-	/// <returns>True if the image was resized</returns>
-	/// <exception cref="NotSupportedException">The image's extension isn't .jpg, .jpeg, .png or .webp.</exception>
-	public static bool ResizeImageToMaxWidth(string imagePath, int maxWidth)
-	{
-		SKEncodedImageFormat format = DecodedImage.GetFormatFromExtension(imagePath);
-		using DecodedImage image = DecodedImage.Load(imagePath);
-		if (image.Width <= maxWidth)
-		{
-			return false;
-		}
-		image.Resize(maxWidth, image.HeightForWidth(maxWidth));
-		image.Save(imagePath, format, null);
-		return true;
-	}
-
-	/// <summary>
 	/// Writes a lossy animated WebP that loops forever, one frame per image in order, each resized to the given width.
 	/// Frames whose aspect ratio differs from the first are fitted inside its size on black.
 	/// </summary>
