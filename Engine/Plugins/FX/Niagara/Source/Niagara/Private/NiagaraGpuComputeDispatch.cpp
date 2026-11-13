@@ -1601,6 +1601,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 
 	// Setup our RDG UAV pool access
 	FNiagaraEmptyRDGUAVPoolScopedAccess RDGUAVPoolAccessScope(GetEmptyUAVPool());
+	FNiagaraEmptyUAVPoolScopedAccess UAVPoolAccessScope(GetEmptyUAVPool());
 
 	// Set Parameters
 	const FNiagaraShaderScriptParametersMetadata& NiagaraShaderParametersMetadata = InstanceData.Context->GPUScript_RT->GetScriptParametersMetadata_RT();
@@ -1696,21 +1697,28 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 	}
 
 	// Set Particle Output Buffer
-	if (SimStageData.Destination != nullptr)
 	{
-		DispatchParameters->RWOutputFloat = SimStageData.Destination->GetGPUBufferFloat().UAV;
-		DispatchParameters->RWOutputHalf = SimStageData.Destination->GetGPUBufferHalf().UAV;
-		DispatchParameters->RWOutputInt = SimStageData.Destination->GetGPUBufferInt().UAV;
-		DispatchParameters->RWIDToIndexTable = SimStageData.Destination->GetGPUIDToIndexTable().UAV;
-		DispatchParameters->ComponentBufferSizeWrite = SimStageData.Destination->GetFloatStride() / sizeof(float);
-	}
-	else
-	{
-		DispatchParameters->RWOutputFloat = nullptr;
-		DispatchParameters->RWOutputHalf = nullptr;
-		DispatchParameters->RWOutputInt = nullptr;
-		DispatchParameters->RWIDToIndexTable = nullptr;
-		DispatchParameters->ComponentBufferSizeWrite = 0;
+		FRHIUnorderedAccessView* OutputFloatUAV = nullptr;
+		FRHIUnorderedAccessView* OutputHalfUAV = nullptr;
+		FRHIUnorderedAccessView* OutputIntUAV = nullptr;
+		FRHIUnorderedAccessView* IDToIndexTableUAV = nullptr;
+		if (SimStageData.Destination != nullptr)
+		{
+			OutputFloatUAV = SimStageData.Destination->GetGPUBufferFloat().UAV.GetReference();
+			OutputHalfUAV = SimStageData.Destination->GetGPUBufferHalf().UAV.GetReference();
+			OutputIntUAV = SimStageData.Destination->GetGPUBufferInt().UAV.GetReference();
+			IDToIndexTableUAV = SimStageData.Destination->GetGPUIDToIndexTable().UAV.GetReference();
+			DispatchParameters->ComponentBufferSizeWrite = SimStageData.Destination->GetFloatStride() / sizeof(float);
+		}
+		else
+		{
+			DispatchParameters->ComponentBufferSizeWrite = 0;
+		}
+
+		DispatchParameters->RWOutputFloat = OutputFloatUAV ? OutputFloatUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_FLOAT, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWOutputHalf = OutputHalfUAV ? OutputHalfUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R16F, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWOutputInt = OutputIntUAV ? OutputIntUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
+		DispatchParameters->RWIDToIndexTable = IDToIndexTableUAV ? IDToIndexTableUAV : GetEmptyUAVFromPool(GraphBuilder.RHICmdList, PF_R32_SINT, ENiagaraEmptyUAVType::Buffer);
 	}
 
 	// Set Compute Shader
