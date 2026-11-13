@@ -300,6 +300,7 @@ type GraphBotError = {
 export interface GraphBotState {
 	isRunningBots: boolean
 	lastBranchspecCl?: number
+	pendingBranchspec?: {cl: number, swarmURL?: string} // a newer branchmap, not loaded yet
 	lastError?: GraphBotError
 	aliases?: string[]
 }

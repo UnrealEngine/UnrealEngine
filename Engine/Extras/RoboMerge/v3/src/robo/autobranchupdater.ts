@@ -32,6 +32,51 @@ type MirrorPaths = {
 	mirrorFilepath: string
 }
 
+// One p4 answer, shared: an answer no older than the caller's maxAgeMs (counted from when it was asked for) is
+// reused, and a caller that asks while the query runs waits for it rather than running its own
+export class SharedAnswer<T> {
+	private answer: {value: T, at: number} | null = null
+	private running: Promise<T> | null = null
+
+	constructor(private readonly query: () => Promise<T>, private readonly now: () => number = Date.now) {}
+
+	// The last answer, without asking
+	get latest(): T | null {
+		return this.answer ? this.answer.value : null
+	}
+
+	get(maxAgeMs: number): Promise<T> {
+		if (this.answer && this.now() - this.answer.at <= maxAgeMs) {
+			return Promise.resolve(this.answer.value)
+		}
+		if (!this.running) {
+			const asked = this.now()
+			this.running = this.query()
+				.then(value => {
+					this.answer = {value, at: asked}
+					return value
+				})
+				.finally(() => {
+					this.running = null
+				})
+		}
+		return this.running
+	}
+}
+
+// The head change of every branchmap in rootPath, by lower-case file name: one fstat for all the bots
+export async function branchmapHeads(p4: PerforceContext, rootPath: string): Promise<Map<string, number>> {
+	const heads = new Map<string, number>()
+	for (const record of await p4.fstat(null, `${rootPath}/*.branchmap.json`, {quiet: true}) as any[]) {
+		const depotFile = String(record.depotFile || '')
+		const headChange = parseInt(String(record.headChange), 10)
+		if (depotFile && !isNaN(headChange) && !String(record.headAction || '').includes('delete')) {
+			heads.set(depotFile.substring(depotFile.lastIndexOf('/') + 1).toLowerCase(), headChange)
+		}
+	}
+	return heads
+}
+
 export class AutoBranchUpdater implements Bot {
 
 	private p4: PerforceContext
@@ -50,6 +95,8 @@ export class AutoBranchUpdater implements Bot {
 
 	static config: AutoBranchUpdaterConfig
 	static initialCl: number
+	// Every bot's branchmap is in the one directory, so one query tells every bot whether its own changed
+	static branchmapHeads: SharedAnswer<Map<string, number>> | null = null
 
 	tickCount = 0
 
@@ -92,6 +139,7 @@ export class AutoBranchUpdater implements Bot {
 			throw new Error(`Unable to query for most recent branch specs CL`)
 
 		this.initialCl = change.change
+		this.branchmapHeads = new SharedAnswer(() => branchmapHeads(p4, config.rootPath))
 
 		if (DISABLE) {
 			logger.warn('Auto branch update disabled!');
@@ -127,15 +175,18 @@ export class AutoBranchUpdater implements Bot {
 
 		let reloadBranchDefs = false;
 		try {
-			const change = await this.p4.latestChange(this.filePath);
-			if (change !== null && change.change > this.lastCl) {
-				await this.p4.sync(this.workspace, `${this.filePath}@${change.change}`);
-
-				// set this to be the last changelist regardless of success - if it failed due to a broken
-				// .json file, the file will have to be recommitted anyway
-				this.prevLastCl = this.lastCl;
-				this.lastCl = change.change;
-				reloadBranchDefs = true;
+			const heads = AutoBranchUpdater.branchmapHeads
+				&& await AutoBranchUpdater.branchmapHeads.get(this.graphBot.branchGraph.config.checkIntervalSecs * 1000)
+			const head = heads && heads.get(this.graphBot.filename.toLowerCase())
+			if (head && head > this.lastCl) {
+				const syncedCl = await this.syncToHead()
+				if (syncedCl > this.lastCl) {
+					// set this to be the last changelist regardless of success - if it failed due to a broken
+					// .json file, the file will have to be recommitted anyway
+					this.prevLastCl = this.lastCl;
+					this.lastCl = syncedCl;
+					reloadBranchDefs = true;
+				}
 			}
 		}
 		catch (err) {
@@ -159,6 +210,35 @@ export class AutoBranchUpdater implements Bot {
 			await this._tryReloadBranchDefs();
 		}
 		return true
+	}
+
+	// Syncs our branchmap to head, which a submit may have moved past the head the shared fstat saw, and
+	// returns the CL now synced
+	private async syncToHead(): Promise<number> {
+		let synced: any[] = []
+		try {
+			synced = await this.p4.sync(this.workspace, this.filePath) as any[]
+		}
+		catch (err) {
+			// we already had head, e.g. a reload being retried
+			if (!String(err).includes('up-to-date')) {
+				throw err
+			}
+		}
+		const change = synced.length > 0 ? parseInt(String(synced[0].change), 10) : NaN
+		return isNaN(change) ? (await this.p4.latestChange(`${this.filePath}#have`, this.workspace)).change : change
+	}
+
+	// Swarm for the server the branchmaps are on
+	get swarmURL() {
+		return this.p4.swarmURL
+	}
+
+	// A newer branchmap than the one loaded, as the shared heads last saw it: it loads at this bot's next tick
+	get pendingCl(): number | null {
+		const heads = AutoBranchUpdater.branchmapHeads && AutoBranchUpdater.branchmapHeads.latest
+		const head = heads && heads.get(this.graphBot.filename.toLowerCase())
+		return head && head > this.lastCl ? head : null
 	}
 
 	/** 'Possibly @user (CL 123)' for the authors of the branchmap changes since the last check,

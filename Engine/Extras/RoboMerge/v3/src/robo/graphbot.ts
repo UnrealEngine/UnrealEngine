@@ -888,6 +888,10 @@ export class GraphBot implements BotEventHandler {
 		}
 		if (this.autoUpdater) {
 			status.lastBranchspecCl = this.autoUpdater.lastCl
+			const pendingCl = this.autoUpdater.pendingCl
+			if (pendingCl) {
+				status.pendingBranchspec = {cl: pendingCl, swarmURL: this.autoUpdater.swarmURL}
+			}
 		}
 		if (this.lastError) {
 			status.lastError = this.lastError

@@ -438,7 +438,7 @@
 		branches,
 		botStates: [
 			['TEST',  { isRunningBots: true,  lastBranchspecCl: 51_700_000, aliases: ['T1'] }],
-			['TEST2', { isRunningBots: true,  lastBranchspecCl: 51_900_000, aliases: ['T2'] }],
+			['TEST2', { isRunningBots: true,  lastBranchspecCl: 51_900_000, pendingBranchspec: { cl: 51_950_000, swarmURL: SWARM }, aliases: ['T2'] }],
 			['TEST3', { isRunningBots: false, lastError: {
 				nodeBot: 'TEST3',
 				error: 'Bot crashed during graph compilation:\n  TypeError: Cannot read property "edges" of undefined\n  at NodeBot.tick (src/robo/nodebot.ts:512:18)'

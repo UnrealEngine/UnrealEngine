@@ -88,6 +88,13 @@ function renderBranchList(data) {
 
 		botPips.createElements(branchLink);
 
+		const pending = botState.pendingBranchspec;
+		if (pending) {
+			$('<div class="alert alert-info" role="alert">')
+				.html(`Branchmap change CL ${makeClLink(pending.cl, pending.swarmURL)} has not loaded yet.`)
+				.appendTo(branchRoot);
+		}
+
 		// Create table and headers
 		const graphTable = createGraphTableDiv(botName).appendTo(branchRoot);
 		graphTable.append(createGraphTableHeaders(true))

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger } from '../common/logger';
+import { runTests as autoBranchUpdater_runTests } from './autobranchupdater-tests';
 import { runTests as backout_restore_runTests } from './backout-restore-tests';
 import { runTests as backout_runTests } from './backout-tests';
 import { runTests as blockage_ops_runTests } from './blockage-ops-tests';
@@ -66,7 +67,8 @@ const tests = [
 	perforceGroupFilter_runTests,
 	statusViews_runTests,
 	caller_runTests,
-	callerTimeouts_runTests
+	callerTimeouts_runTests,
+	autoBranchUpdater_runTests
 ]
 
 async function run() {
