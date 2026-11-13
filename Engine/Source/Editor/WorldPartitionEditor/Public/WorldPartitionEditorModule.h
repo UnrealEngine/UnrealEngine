@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 
 class FTabManager;
@@ -184,6 +185,8 @@ private:
 	TWeakPtr<SDockTab> ContentBundleTab;
 
 	TWeakPtr<SContentBundleBrowser> ContentBundleBrowser;
+
+	TOptional<UE::Toolset::FToolsetRegistration> BlueprintLibraryToolsetRegistration;
 
 	FWorldPartitionCreated WorldPartitionCreatedEvent;
 

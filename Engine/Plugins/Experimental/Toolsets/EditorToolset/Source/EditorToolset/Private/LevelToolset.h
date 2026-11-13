@@ -148,21 +148,6 @@ public:
 	static TArray<FActorDesc> FindActors(const FActorSearchFilter& Filter = FActorSearchFilter());
 
 	/**
-	 * Loads the actors described by the given descriptors into the editor and returns them.
-	 * @param Actors The actor descriptors to load.
-	 * @return The loaded actors, in the order their descriptors were given.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static TArray<AActor*> LoadActors(const TArray<FActorDesc>& Actors);
-
-	/**
-	 * Unloads previously loaded World Partition actors from the editor.
-	 * @param Actors The actor descriptors to unload.
-	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static void UnloadActors(const TArray<FActorDesc>& Actors);
-
-	/**
 	 * Creates a new instance of the specified Actor class at the specified transform. A class the project's class filter hides is refused.
 	 * An actor of that class may still be placeable through an asset the project exposes that spawns it, with AddToSceneFromAsset,
 	 * and a project toolset may offer the lookup from the class to that asset.

@@ -51,6 +51,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorContainerID.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -277,7 +278,7 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		{
 			return nullptr;
 		}
-		const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+		const TArray<AActor*> Loaded = LoadActors(Found);
 		return Loaded.IsEmpty() ? nullptr : Loaded[0];
 	}
 
@@ -445,23 +446,56 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		return nullptr;
 	}
 
+	AActor* FindActorByInstanceGuid(const FGuid& InstanceGuid)
+	{
+		FActorDesc Desc;
+		Desc.InstanceGuid = InstanceGuid;
+		const TArray<AActor*> Actors = GEditor->GetEditorSubsystem<UEditorActorSubsystem>()->GetActorsForActorDescs({ Desc });
+		return Actors.IsEmpty() ? nullptr : Actors[0];
+	}
+
 	bool IsActorLoaded(const FGuid& InstanceGuid)
 	{
-		for (TActorIterator<AActor> It(EditorWorld()); It; ++It)
+		return FindActorByInstanceGuid(InstanceGuid) != nullptr;
+	}
+
+	// Pins the descriptors whose actors are not resident through the World Partition library, which raises when one
+	// cannot be loaded, then returns every descriptor's actor in order. Empty when an actor is still missing afterwards.
+	TArray<AActor*> LoadActors(const TArray<FActorDesc>& Descs)
+	{
+		UEditorActorSubsystem* ActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>();
+		TArray<AActor*> Actors = ActorSubsystem->GetActorsForActorDescs(Descs);
+		TArray<FGuid> ToLoad;
+		for (int32 Index = 0; Index < Descs.Num(); ++Index)
 		{
-			if (It->GetActorInstanceGuid() == InstanceGuid)
+			if (!Actors[Index])
 			{
-				return true;
+				ToLoad.Add(Descs[Index].Guid);
 			}
 		}
-		return false;
+		if (!ToLoad.IsEmpty())
+		{
+			UWorldPartitionBlueprintLibrary::PinActors(ToLoad);
+			Actors = ActorSubsystem->GetActorsForActorDescs(Descs);
+		}
+		return Actors.Contains(nullptr) ? TArray<AActor*>() : Actors;
+	}
+
+	void UnloadActors(const TArray<FActorDesc>& Descs)
+	{
+		TArray<FGuid> Guids;
+		for (const FActorDesc& Desc : Descs)
+		{
+			Guids.Add(Desc.Guid);
+		}
+		UWorldPartitionBlueprintLibrary::UnpinActors(Guids);
 	}
 
 	// Works out which level instances hold each descriptor's actor, from the levels they have loaded. That doesn't
 	// depend on any descriptor's parent guid, so it is the answer every later state is checked against.
 	bool RecordParents(const FParentCase& Case, const TArray<FActorDesc>& Found, TMap<FGuid, FParentExpectation>& OutExpected)
 	{
-		const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+		const TArray<AActor*> Loaded = LoadActors(Found);
 		if (!TestEqual(TEXT("Every copy is loaded"), Loaded.Num(), Found.Num()))
 		{
 			return false;
@@ -1462,36 +1496,6 @@ void FLevelToolsetSpec::Define()
 					}
 				});
 		});
-
-		It(TEXT("LoadActors resolves a descriptor FindActors returned for a game-world actor"), [this]()
-		{
-			FPIESessionOptions Options;
-			Options.WarmupSeconds = 0.1f;
-			UE::EditorToolset::Testing::RunPlaySessionTest(*this,
-				[Options]() { return UEditorAppToolset::StartPIE(Options); },
-				[this]()
-				{
-					UWorld* GameWorld = ULevelToolset::Ues() ? ULevelToolset::Ues()->GetGameWorld() : nullptr;
-					AActor* GameOnlyActor = GameWorld ? GameWorld->SpawnActor<AActor>() : nullptr;
-					if (!TestNotNull(TEXT("Actor spawned directly into the game world"), GameOnlyActor))
-					{
-						return;
-					}
-					GameOnlyActor->SetActorLabel(TEXT("PieOnlyLoadTarget"));
-					FActorSearchFilter Filter;
-					Filter.Name = TEXT("PieOnlyLoadTarget");
-					const TArray<FActorDesc> Found = ULevelToolset::FindActors(Filter);
-					if (!TestEqual(TEXT("Found the game-world actor"), Found.Num(), 1))
-					{
-						return;
-					}
-					const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
-					if (TestEqual(TEXT("Resolved to one actor"), Loaded.Num(), 1))
-					{
-						TestEqual(TEXT("It is the game-world actor"), Loaded[0], GameOnlyActor);
-					}
-				});
-		});
 	});
 
 	Describe(TEXT("Folders and loading in PIE"), [this]()
@@ -1548,7 +1552,7 @@ void FLevelToolsetSpec::Define()
 				});
 		});
 
-		It(TEXT("LoadActors, UnloadActors and GetParentLevelInstance raise for a descriptor that is not resident"), [this]()
+		It(TEXT("GetParentLevelInstance raises for a descriptor that is not resident"), [this]()
 		{
 			FPIESessionOptions Options;
 			Options.WarmupSeconds = 0.1f;
@@ -1560,10 +1564,6 @@ void FLevelToolsetSpec::Define()
 					Unloaded.Guid = FGuid::NewGuid();
 					Unloaded.InstanceGuid = Unloaded.Guid;
 					Unloaded.ParentInstanceGuid = FGuid::NewGuid();
-					TestTrue(TEXT("LoadActors raises during PIE"),
-						CaptureError([&Unloaded]() { ULevelToolset::LoadActors({Unloaded}); }).Contains(TEXT("PIE")));
-					TestTrue(TEXT("UnloadActors raises during PIE"),
-						CaptureError([&Unloaded]() { ULevelToolset::UnloadActors({Unloaded}); }).Contains(TEXT("PIE")));
 					TestTrue(TEXT("GetParentLevelInstance names PIE for an actor that isn't loaded"),
 						CaptureError([&Unloaded]() { ULevelToolset::GetParentLevelInstance(Unloaded); }).Contains(TEXT("PIE")));
 				});
@@ -1915,7 +1915,7 @@ void FLevelToolsetSpec::Define()
 			{
 				return;
 			}
-			const TArray<AActor*> Loaded = ULevelToolset::LoadActors(InFolder);
+			const TArray<AActor*> Loaded = LoadActors(InFolder);
 			if (TestEqual(TEXT("Resolves to the loaded actor"), Loaded.Num(), 1))
 			{
 				const FString Error = CaptureError([&]() { ULevelToolset::SetActorFolder(Loaded[0], TEXT("Elsewhere")); });
@@ -2868,7 +2868,7 @@ void FLevelToolsetSpec::Define()
 			}
 			TestNotEqual(TEXT("Placements have distinct instance guids"), Found[0].InstanceGuid, Found[1].InstanceGuid);
 
-			const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+			const TArray<AActor*> Loaded = LoadActors(Found);
 			if (TestEqual(TEXT("Both placements resolve to loaded actors"), Loaded.Num(), 2))
 			{
 				TestNotEqual(TEXT("Distinct actors"), Loaded[0], Loaded[1]);
@@ -2984,37 +2984,7 @@ void FLevelToolsetSpec::Define()
 			}
 		});
 
-		It(TEXT("LoadActors raises for an actor inside an unloaded level instance instead of loading the wrong placement"), [this]()
-		{
-			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("RepeatLoadSub"));
-			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("RepeatLoadWorking"));
-			const TCHAR* Name = TEXT("RepeatedLoadInnerActor");
-			if (!TestTrue(TEXT("Sub-level created"), CreateSavedWPLevelWithActor(SubLevelPath, Name))
-				|| !TestTrue(TEXT("Two placements created"), PlaceLevelInstances(SubLevelPath, WorkingLevelPath, 2)))
-			{
-				return;
-			}
-
-			UnloadLevelInstancesThen([this, Name]()
-			{
-				FActorSearchFilter Filter;
-				Filter.Name = Name;
-				const TArray<FActorDesc> Before = ULevelToolset::FindActors(Filter);
-				if (!TestEqual(TEXT("One descriptor per placement"), Before.Num(), 2))
-				{
-					return;
-				}
-
-				// An actor in an unloaded level instance cannot be loaded on its own.
-				const FString Error = CaptureError([&]() { ULevelToolset::LoadActors({Before[0]}); });
-				TestTrue(TEXT("Raises for an actor inside an unloaded level instance"), Error.Contains(TEXT("cannot be loaded individually")));
-				TestTrue(TEXT("Points at the containing level instance"), Error.Contains(TEXT("containing level instance")));
-				ULevelToolset::UnloadActors(Before);
-				TestEqual(TEXT("Both placements still found after the rejected load and unload"), ULevelToolset::FindActors(Filter).Num(), 2);
-			});
-		});
-
-		It(TEXT("FindActors and LoadActors treat an actor in a hidden level instance level as loaded"), [this]()
+		It(TEXT("FindActors and the actor resolver treat an actor in a hidden level instance level as loaded"), [this]()
 		{
 			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("HiddenLevelSub"));
 			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("HiddenLevelWorking"));
@@ -3050,102 +3020,11 @@ void FLevelToolsetSpec::Define()
 			{
 				TestEqual(TEXT("Same placement"), FoundHidden[0].InstanceGuid, Found[0].InstanceGuid);
 			}
-			const TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+			const TArray<AActor*> Loaded = LoadActors(Found);
 			if (TestEqual(TEXT("Resolves to the loaded actor"), Loaded.Num(), 1))
 			{
 				TestEqual(TEXT("Same actor"), Loaded[0]->GetActorInstanceGuid(), Found[0].InstanceGuid);
 			}
-		});
-
-		It(TEXT("LoadActors reports a plain load failure, not a level instance, for a descriptor that matches nothing"), [this]()
-		{
-			FActorDesc Ghost;
-			Ghost.Guid = FGuid::NewGuid();
-			Ghost.InstanceGuid = FGuid::NewGuid();
-			Ghost.Label = FName(TEXT("GhostActor"));
-
-			auto ExpectPlainFailure = [this, &Ghost](const TCHAR* Context)
-			{
-				const FString Error = CaptureError([&]() { ULevelToolset::LoadActors({Ghost}); });
-				TestTrue(FString::Printf(TEXT("%s: raises a load failure"), Context), Error.Contains(TEXT("Failed to load actor")));
-				TestFalse(FString::Printf(TEXT("%s: does not blame a level instance"), Context), Error.Contains(TEXT("level instance")));
-			};
-
-			MakeWPLevel(*FTestAssetSandbox::UniqueName(TEXT("GhostWP")));
-			ExpectPlainFailure(TEXT("World Partition level"));
-
-			Les()->NewLevel(Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("GhostPlain")));
-			ExpectPlainFailure(TEXT("non-partitioned level"));
-
-			// A descriptor with no guid matches no actor, even with loaded actors present.
-			TestNotNull(TEXT("Actor spawned"), SpawnTestActor());
-			FActorDesc NoGuid;
-			NoGuid.Label = FName(TEXT("NoGuidActor"));
-			const FString NoGuidError = CaptureError([&]() { ULevelToolset::LoadActors({NoGuid}); });
-			TestTrue(TEXT("A descriptor with no guid raises a load failure"), NoGuidError.Contains(TEXT("Failed to load actor")));
-		});
-
-		It(TEXT("LoadActors loads an actor once its containing level instance has been loaded"), [this]()
-		{
-			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("ContainerLoadSub"));
-			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("ContainerLoadWorking"));
-			const TCHAR* Name = TEXT("ContainerLoadInnerActor");
-			if (!TestTrue(TEXT("Sub-level created"), CreateSavedWPLevelWithActor(SubLevelPath, Name))
-				|| !TestTrue(TEXT("Two placements created"), PlaceLevelInstances(SubLevelPath, WorkingLevelPath, 2)))
-			{
-				return;
-			}
-
-			UnloadLevelInstancesThen([this, Name]()
-			{
-				FActorSearchFilter Filter;
-				Filter.Name = Name;
-				const TArray<FActorDesc> Unloaded = ULevelToolset::FindActors(Filter);
-				if (!TestEqual(TEXT("One descriptor per placement"), Unloaded.Num(), 2))
-				{
-					return;
-				}
-
-				AActor* FirstPlacement = nullptr;
-				for (TActorIterator<ALevelInstance> It(EditorWorld()); It; ++It)
-				{
-					if (It->GetActorLabel() == TEXT("PlacedLI0"))
-					{
-						FirstPlacement = *It;
-					}
-				}
-				if (!TestNotNull(TEXT("First placement"), FirstPlacement))
-				{
-					return;
-				}
-
-				LoadLevelInstanceThen(FirstPlacement, [this, Filter]()
-				{
-					// Only the placement that was loaded can now be loaded actor by actor.
-					const TArray<FActorDesc> Found = ULevelToolset::FindActors(Filter);
-					if (!TestEqual(TEXT("Both placements still found"), Found.Num(), 2))
-					{
-						return;
-					}
-					for (const FActorDesc& Desc : Found)
-					{
-						const bool bInFirstPlacement = ULevelToolset::GetParentLevelInstance(Desc).Label.ToString() == TEXT("PlacedLI0");
-						if (bInFirstPlacement)
-						{
-							const TArray<AActor*> Loaded = ULevelToolset::LoadActors({Desc});
-							if (TestEqual(TEXT("Actor in the loaded level instance loads"), Loaded.Num(), 1))
-							{
-								TestEqual(TEXT("Loaded the requested placement"), Loaded[0]->GetActorInstanceGuid(), Desc.InstanceGuid);
-							}
-						}
-						else
-						{
-							const FString Error = CaptureError([&]() { ULevelToolset::LoadActors({Desc}); });
-							TestTrue(TEXT("Actor in the unloaded level instance still raises"), Error.Contains(TEXT("cannot be loaded individually")));
-						}
-					}
-				});
-			});
 		});
 
 		It(TEXT("FindActors keeps a nested level instance's placements distinct when its parent level is instanced twice"), [this]()
@@ -3462,7 +3341,7 @@ void FLevelToolsetSpec::Define()
 
 			FActorSearchFilter FindByName;
 			FindByName.Name = Name;
-			ULevelToolset::UnloadActors(ULevelToolset::FindActors(FindByName));
+			UnloadActors(ULevelToolset::FindActors(FindByName));
 			if (FindObject<AActor>(nullptr, *Path) != nullptr)
 			{
 				AddInfo(TEXT("Skipped: WP editor streaming kept the actor loaded; cannot exercise the unloaded path."));
@@ -3518,7 +3397,7 @@ void FLevelToolsetSpec::Define()
 
 			FActorSearchFilter FindByName;
 			FindByName.Name = TEXT("UnloadedTestActor");
-			ULevelToolset::UnloadActors(ULevelToolset::FindActors(FindByName));
+			UnloadActors(ULevelToolset::FindActors(FindByName));
 			if (FindObject<AActor>(nullptr, *Path) != nullptr)
 			{
 				AddInfo(TEXT("Skipped: WP editor streaming kept the actor loaded; cannot exercise the unloaded path."));
@@ -3584,46 +3463,14 @@ void FLevelToolsetSpec::Define()
 			for (const FActorDesc& Desc : ULevelToolset::GetActorsInFolder(TEXT("Unloaded/Folder"))) { FolderPaths.Add(Desc.ActorPath.ToString()); }
 			TestTrue(TEXT("Found in its folder while unloaded"), FolderPaths.Contains(Path));
 
-			TArray<AActor*> Loaded = ULevelToolset::LoadActors(Found);
+			TArray<AActor*> Loaded = LoadActors(Found);
 			if (TestEqual(TEXT("Loaded one actor"), Loaded.Num(), 1))
 			{
 				TestEqual(TEXT("Label matches"), Loaded[0]->GetActorLabel(), FString(TEXT("UnloadedTestActor")));
 			}
 			TestNotNull(TEXT("Resolvable after load"), FindObject<AActor>(nullptr, *Path));
-			ULevelToolset::UnloadActors(Found);
+			UnloadActors(Found);
 			TestNull(TEXT("Gone again after unload"), FindObject<AActor>(nullptr, *Path));
-		});
-
-		It(TEXT("LoadActors loads nothing when one of the descriptors cannot be loaded"), [this]()
-		{
-			AddExpectedErrorPlain(TEXT("Failed to open database"), EAutomationExpectedErrorFlags::Contains, -1);
-			const FString LevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("WPAtomicLoad"));
-			if (!TestTrue(TEXT("Level created"), CreateSavedWPLevelWithActor(LevelPath, TEXT("AtomicLoadActor"), nullptr, FVector(5000000, 5000000, 0))))
-			{
-				return;
-			}
-			FActorSearchFilter Filter;
-			Filter.Name = TEXT("AtomicLoadActor");
-			const TArray<FActorDesc> Found = ULevelToolset::FindActors(Filter);
-			if (!TestEqual(TEXT("Actor found"), Found.Num(), 1))
-			{
-				return;
-			}
-			const FString Path = Found[0].ActorPath.ToString();
-			ULevelToolset::UnloadActors(Found);
-			if (FindObject<AActor>(nullptr, *Path) != nullptr)
-			{
-				AddInfo(TEXT("Skipped: WP editor streaming kept the actor loaded; cannot exercise the unloaded path."));
-				return;
-			}
-
-			FActorDesc Ghost;
-			Ghost.Guid = FGuid::NewGuid();
-			Ghost.InstanceGuid = Ghost.Guid;
-			Ghost.Label = FName(TEXT("GhostActor"));
-			const FString Error = CaptureError([&]() { ULevelToolset::LoadActors({Found[0], Ghost}); });
-			TestTrue(TEXT("Raises a load failure"), Error.Contains(TEXT("Failed to load actor")));
-			TestNull(TEXT("The loadable actor was not loaded either"), FindObject<AActor>(nullptr, *Path));
 		});
 
 		It(TEXT("an actor destroyed earlier in the session is not reported as unloaded"), [this]()

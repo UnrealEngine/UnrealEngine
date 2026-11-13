@@ -108,7 +108,8 @@ public class Engine : ModuleRules
 				"DeveloperSettings",
 				"AudioLinkCore",
 				"CookOnTheFly",
-				"IoStoreOnDemandCore"
+				"IoStoreOnDemandCore",
+				"ToolsetCore"
 		]);
 
 		if (Target.bCompileAgainstApplicationCore)
