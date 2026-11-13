@@ -266,6 +266,13 @@ async function swKilled() {
     let pool = null;
     try { pool = window.ueProfile.poolSize || null; } catch (e) { pool = null; }
     console.log('WEB_THREADS ' + JSON.stringify({ ...threading, pool }));
+    // UE-411514: ?threads=1 refused on iOS (wasm-compat.js threading()): the page says why, under the bar and on the playing page
+    if (threading.refused) {
+      console.log('PAGE THREADS ?threads=1 refused on ios: the threaded engine starts about 22 Workers, each with its own instance of the module, more than an iPhone or iPad tab may hold; single-threaded (?threads=force starts it threaded)');
+      const text = T('This game runs single-threaded on iPhone and iPad: the threaded version needs more memory than Safari gives a tab.');
+      notice(text);
+      if (!harness) toast(text);
+    }
   } else if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
     // wasm-compat.js did not load (or has no threading()): keep the template's iOS defaults, single-threaded without sound,
     // which an iPhone or iPad tab needs to start at all
