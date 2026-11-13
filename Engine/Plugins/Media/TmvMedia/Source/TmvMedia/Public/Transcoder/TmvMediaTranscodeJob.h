@@ -482,8 +482,8 @@ public:
 
 	/**
 	 * Request Stop (cancel) the job.
-	 * This will request a stop for all stages and return immediately.
-	 * The async tasks will not stop immediately. The job should keep ticking until then.
+	 * This requests a stop of the frame producer, and of the stages after it once the producer has stopped, and returns
+	 * immediately. The async tasks will not stop immediately. The job should keep ticking until then.
 	 * 
 	 * @param InCurrentTime Absolute application time
 	 * @param InReason Indicate the reason for stopping (completed, cancelled, etc)
@@ -625,6 +625,12 @@ public:
 private:
 	/** Called when the job stopped (all stages have stopped). */
 	void OnStopped(double InCurrentTime);
+
+	/**
+	 * Requests a stop of the frame producer, then of the other stages once it has stopped: frames it already handed on
+	 * can still be on their way to the encoder and the muxer.
+	 */
+	void RequestStopStages();
 
 	/** Keeps the first non-empty error message (thread safe). */
 	UE_API void RecordErrorMessage(const FText& InErrorMessage);
