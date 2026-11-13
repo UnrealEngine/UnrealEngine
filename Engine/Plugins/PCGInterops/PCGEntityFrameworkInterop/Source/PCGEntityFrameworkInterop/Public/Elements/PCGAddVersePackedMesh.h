@@ -12,6 +12,23 @@
 #include "PCGAddVersePackedMesh.generated.h"
 
 /**
+ * Mesh descriptor for the Add Packed Mesh Entities node.
+ * Same as the static mesh descriptor, except Use Default Collision is on by default, so each mesh collides using the
+ * settings from its own asset. The static mesh descriptor defaults to NoCollision, which would leave a packed mesh made
+ * with default settings without any collision.
+ */
+USTRUCT(DisplayName = "Packed Mesh")
+struct FPCGPackedMeshDescriptorWrapper : public FPCGStaticMeshDescriptorWrapper
+{
+	GENERATED_BODY()
+
+	FPCGPackedMeshDescriptorWrapper()
+	{
+		Descriptor.bUseDefaultCollision = true;
+	}
+};
+
+/**
  * Bakes the input points into one packed mesh: a single child entity, centered on the points' bounds, with a
  * transform_component and a mesh_component holding the inlined packed mesh. The node does not split its output; a
  * partitioned PCG component gets one packed mesh per partition. Meshes, descriptors, material overrides and per-instance
@@ -49,7 +66,7 @@ protected:
 	//~End UPCGSettings interface
 
 	//~Begin UPCGMeshSpawnerSettingsBase interface
-	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGStaticMeshDescriptorWrapper::StaticStruct(); }
+	virtual UScriptStruct* GetMeshDescriptorWrapperStruct() const override { return FPCGPackedMeshDescriptorWrapper::StaticStruct(); }
 	//~End UPCGMeshSpawnerSettingsBase interface
 
 public:

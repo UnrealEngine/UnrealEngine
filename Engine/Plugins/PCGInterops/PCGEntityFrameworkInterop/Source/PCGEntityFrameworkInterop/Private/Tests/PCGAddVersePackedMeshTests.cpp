@@ -6,7 +6,7 @@
 // Executes the Add Packed Mesh Entities PCG element directly on cube point data and inspects the generated packed mesh entities.
 // Fixture: a fresh Editor world per test as the generation target; some tests add a Game world as parent.
 //
-// Tests (28):
+// Tests (32):
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | Group | Test                                                                                             | What it verifies                                         | World         | Packed mesh       |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
@@ -51,6 +51,12 @@
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 // | 13    | Loading.WaitsForAMeshThatIsNotInMemoryInsteadOfLoadingItSynchronously                            | Unloaded mesh -> element pauses, then bakes it           | Editor        | PCG node, inlined |
 // +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 14    | Collision.ANodeLeftAtItsDefaultsBlocksAPawnSweep                                                 | New node, mesh list only -> pawn sweep is blocked        | Editor        | PCG node, inlined |
+// | 14    | Collision.ANodeSwitchedToAnotherSelectorBlocksAPawnSweep                                         | By-attribute selector, defaults -> pawn sweep is blocked | Editor        | PCG node, inlined |
+// | 14    | Collision.ATemplateDescriptorWithoutCollisionLetsAPawnSweepThrough                               | NoCollision descriptor -> pawn sweep goes through        | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
+// | 15    | Defaults.ANodeLeftAtItsDefaultsRendersTheWayAddStaticMeshEntitiesDoes                            | Default node -> flags of a default static mesh node      | Editor        | PCG node, inlined |
+// +-------+--------------------------------------------------------------------------------------------------+----------------------------------------------------------+---------------+-------------------+
 //
 // ===========================================================================================================================================================================================================
 
@@ -59,6 +65,8 @@
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
 
 #include "Assets/AssetTypes.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/ComponentInterfaces.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Array.h"
@@ -67,8 +75,11 @@
 #include "Data/PCGPointArrayData.h"
 #include "Editor.h"
 #include "Elements/PCGAddVersePackedMesh.h"
+#include "Elements/PCGAddVerseStaticMeshComponents.h"
 #include "Elements/PCGMeshSpawnerSettingsBase.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
@@ -84,6 +95,7 @@
 #include "Math/Vector.h"
 #include "PackedMesh.h"
 #include "PackedMeshBuilder.h"
+#include "PackedMeshEffectiveDescriptor.h"
 #include "MeshEntityComponent.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
 #include "MeshSelectors/PCGMeshDescriptorWrapper.h"
@@ -120,6 +132,7 @@
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "SceneInterface.h"
+#include "StaticMeshCompiler.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/PCGTestsCommon.h"
 #include "TransformEntityComponent.h"
@@ -216,8 +229,8 @@ namespace FPCGAddVersePackedMeshTests
 			return UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(ParentingTestWorld).SetEntityName(EntityName));
 		}
 
-		/** One point per location, all carrying the same mesh attribute, the cube unless MeshPath names another mesh. Returns the points so a spec can add attributes. */
-		UPCGBasePointData* AddCubePoints(TConstArrayView<FVector> Locations, const FSoftObjectPath& MeshPath = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")))
+		/** Adds one point per location to the input pin. Does not change the mesh selector. */
+		UPCGBasePointData* AddPoints(TConstArrayView<FVector> Locations)
 		{
 			UPCGBasePointData* Points = PCGTestsCommon::CreateRandomPointData<UPCGPointArrayData>(Locations.Num(), TestData->Seed);
 			TPCGValueRange<FTransform> Transforms = Points->GetTransformValueRange();
@@ -225,13 +238,31 @@ namespace FPCGAddVersePackedMeshTests
 			{
 				Transforms[Index] = FTransform(FQuat::Identity, Locations[Index]);
 			}
-			Points->Metadata->CreateAttribute<FSoftObjectPath>(FName("Mesh"), MeshPath, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
 
 			FPCGTaggedData& Tagged = TestData->InputData.TaggedData.Emplace_GetRef();
 			Tagged.Data = Points;
 			Tagged.Pin = PCGPinConstants::DefaultInputLabel;
+			return Points;
+		}
+
+		/** One point per location, all carrying the same mesh attribute, the cube unless MeshPath names another mesh. Returns the points so a spec can add attributes. */
+		UPCGBasePointData* AddCubePoints(TConstArrayView<FVector> Locations, const FSoftObjectPath& MeshPath = FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			UPCGBasePointData* Points = AddPoints(Locations);
+			Points->Metadata->CreateAttribute<FSoftObjectPath>(FName("Mesh"), MeshPath, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false);
 			SelectMeshByAttribute();
 			return Points;
+		}
+
+		/** Sweeps a small sphere down onto the origin on the Pawn channel, and returns true if something blocks it. The collision tests put their first cube there. */
+		bool IsPawnSweepBlockedAtTheOrigin()
+		{
+			// Bodies are only created once the mesh is done compiling.
+			FStaticMeshCompilingManager::Get().FinishAllCompilation();
+
+			FHitResult Hit;
+			const FCollisionQueryParams Params(SCENE_QUERY_STAT(PCGAddVersePackedMeshTests), /*bInTraceComplex=*/false);
+			return GenerationWorld->SweepSingleByChannel(Hit, FVector(0.0, 0.0, 500.0), FVector(0.0, 0.0, -500.0), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(10.f), Params);
 		}
 
 		/** Cube points whose even indices cast shadows and odd indices do not, wired as a descriptor override on bCastShadow. */
@@ -1382,6 +1413,96 @@ namespace FPCGAddVersePackedMeshTests
 				}
 				TestEqual(TEXT("Every point placed"), PackedMesh->GetNumInstances(), 2);
 				TestTrue(TEXT("The batch draws the loaded mesh"), PackedMesh->Batches.Num() == 1 && FSoftObjectPath(PackedMesh->Batches[0].Mesh) == MeshPath);
+			});
+		});
+
+		// A packed mesh made with default node settings must have collision, like Add Static Mesh Entities.
+		Describe("Collision", [this]()
+		{
+			It("ANodeLeftAtItsDefaultsBlocksAPawnSweep", [this]()
+			{
+				// Use the selector a new node starts with, and only set its mesh.
+				FPCGMeshSelectorSimpleStruct* Selector = Settings->MeshSelector.GetMutablePtr<FPCGMeshSelectorSimpleStruct>();
+				TestNotNull(TEXT("A new node selects its meshes with the simple selector"), Selector);
+				if (Selector == nullptr)
+				{
+					return;
+				}
+				Selector->Meshes.Add(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+				AddPoints({ FVector(0.0), FVector(400.0, 0.0, 0.0) });
+				Execute();
+
+				TestEqual(TEXT("One child"), GeneratedEntities().Num(), 1);
+				TestTrue(TEXT("A pawn sweep onto the first cube is blocked"), IsPawnSweepBlockedAtTheOrigin());
+			});
+
+			// Changing the selector creates a new descriptor, which must have collision by default too.
+			It("ANodeSwitchedToAnotherSelectorBlocksAPawnSweep", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(400.0, 0.0, 0.0) });
+				Execute();
+
+				TestEqual(TEXT("One child"), GeneratedEntities().Num(), 1);
+				TestTrue(TEXT("A pawn sweep onto the first cube is blocked"), IsPawnSweepBlockedAtTheOrigin());
+			});
+
+			It("ATemplateDescriptorWithoutCollisionLetsAPawnSweepThrough", [this]()
+			{
+				AddCubePoints({ FVector(0.0), FVector(400.0, 0.0, 0.0) });
+				TemplateDescriptor().bUseDefaultCollision = false;
+				TemplateDescriptor().BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+				Execute();
+
+				TestEqual(TEXT("One child"), GeneratedEntities().Num(), 1);
+				TestFalse(TEXT("A pawn sweep onto the first cube goes through"), IsPawnSweepBlockedAtTheOrigin());
+			});
+		});
+
+		// Add Static Mesh Entities has one setting per flag. This node reads most of them from the mesh selector's descriptor.
+		// With default settings, both nodes must give the same result.
+		Describe("Defaults", [this]()
+		{
+			It("ANodeLeftAtItsDefaultsRendersTheWayAddStaticMeshEntitiesDoes", [this]()
+			{
+				FPCGMeshSelectorSimpleStruct* Selector = Settings->MeshSelector.GetMutablePtr<FPCGMeshSelectorSimpleStruct>();
+				TestNotNull(TEXT("A new node selects its meshes with the simple selector"), Selector);
+				if (Selector == nullptr)
+				{
+					return;
+				}
+				Selector->Meshes.Add(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+				AddPoints({ FVector(0.0) });
+				Execute();
+
+				TArray<verse::entity*> Children = GeneratedEntities();
+				const verse::mesh_component* MeshComponent = Children.Num() == 1 ? Children[0]->GetComponentByType<verse::mesh_component>() : nullptr;
+				const UPackedMesh* PackedMesh = Children.Num() == 1 ? PackedMeshOf(Children[0]) : nullptr;
+				TestTrue(TEXT("One child with a packed mesh of one batch"), MeshComponent != nullptr && PackedMesh != nullptr && PackedMesh->Batches.Num() == 1);
+				if (MeshComponent == nullptr || PackedMesh == nullptr || PackedMesh->Batches.Num() != 1)
+				{
+					return;
+				}
+
+				// The final settings of the batch, after the component's own settings are applied.
+				FSoftISMComponentDescriptor Effective;
+				UE::SceneGraph::PackedMesh::ComputeEffectiveDescriptor(*MeshComponent, PackedMesh->Batches[0].Descriptor, Effective);
+
+				const UPCGAddVerseStaticMeshComponent* StaticMeshNode = GetDefault<UPCGAddVerseStaticMeshComponent>();
+				TestEqual(TEXT("Collidable"), MeshComponent->IsCollidable(), StaticMeshNode->bCollidable);
+				TestEqual(TEXT("Queryable"), MeshComponent->IsQueryable(Eaccessor{}), StaticMeshNode->bQueryable);
+				TestEqual(TEXT("Visible"), static_cast<bool>(Effective.bVisible), StaticMeshNode->bVisible);
+				TestEqual(TEXT("Hidden in game"), static_cast<bool>(Effective.bHiddenInGame), StaticMeshNode->bHiddenInGame);
+				TestEqual(TEXT("Cast shadow"), static_cast<bool>(Effective.bCastShadow), StaticMeshNode->bCastShadow);
+				TestEqual(TEXT("Cast shadow as two sided"), static_cast<bool>(Effective.bCastShadowAsTwoSided), StaticMeshNode->bCastShadowAsTwoSided);
+				TestEqual(TEXT("Cast hidden shadow"), static_cast<bool>(Effective.bCastHiddenShadow), StaticMeshNode->bCastHiddenShadow);
+				TestEqual(TEXT("Affect dynamic indirect lighting"), static_cast<bool>(Effective.bAffectDynamicIndirectLighting), StaticMeshNode->bAffectDynamicIndirectLighting);
+				TestEqual(TEXT("Affect indirect lighting while hidden"), static_cast<bool>(Effective.bAffectDynamicIndirectLightingWhileHidden), StaticMeshNode->bAffectIndirectLightingWhileHidden);
+				TestEqual(TEXT("Receives decals"), static_cast<bool>(Effective.bReceivesDecals), StaticMeshNode->bReceivesDecals);
+				TestEqual(TEXT("Translucency sort priority"), static_cast<int64>(Effective.TranslucencySortPriority), StaticMeshNode->TranslucencySortPriority);
+
+				// There is no per-batch flag for this one. Check the component flag, and that the descriptor sets no cull distance.
+				TestEqual(TEXT("Never distance cull"), MeshComponent->GetNeverDistanceCull(), StaticMeshNode->bNeverDistanceCull);
+				TestTrue(TEXT("No instance cull distance"), Effective.InstanceStartCullDistance == 0 && Effective.InstanceEndCullDistance == 0);
 			});
 		});
 	}
