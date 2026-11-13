@@ -7,7 +7,9 @@
 #include "AnimGenOfflineCharacterFavoriteAsset.h"
 #include "AnimGenOfflineCharacterFavoriteStore.h"
 #include "AnimGenOfflineCharacterRigSelection.h"
+#include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflinePoseGenerator.h"
+#include "ISequencer.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineRetargeting.h"
 #include "Animation/Skeleton.h"
@@ -490,6 +492,10 @@ namespace UE::AnimGenOffline
 			RetargeterValidationTask.Reset();
 			return true;
 		};
+		if (!HasCharacterSourceSelection())
+		{
+			return Finish(ECharacterValidationState::NotApplicable, LOCTEXT("RetargetWaitingForCharacter", "Select a character source to validate retargeting."));
+		}
 		if (!Generator || GenerationPath.IsNull())
 		{
 			return Finish(bHasOverrides ? ECharacterValidationState::Unverified : ECharacterValidationState::NotApplicable,
@@ -959,7 +965,7 @@ namespace UE::AnimGenOffline
 			}
 			TArray<FAssetData> Assets;
 			Registry.GetAssetsByPath(FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath(), Assets, true);
-			Registry.GetAssetsByPath(FName("/Game/AnimGenOffline/CharacterPresets"), Assets, true);
+			Registry.GetAssetsByPath(FAnimGenOfflineCharacterFavoriteStore::GetLegacyProjectFavoritePackagePath(), Assets, true);
 			TArray<FSoftObjectPath> Paths;
 			Paths.Reserve(Assets.Num());
 			for (const FAssetData& Asset : Assets)
@@ -1005,6 +1011,7 @@ namespace UE::AnimGenOffline
 					}
 				}
 			}
+			const bool bHasInitialGenerator = NormalizePoseGeneratorSettings(InitialCharacterSettings).IsValid();
 			TArray<FSoftObjectPath> Paths;
 			Paths.Reserve(4);
 			if (InitialCharacterSettings.Source != EAnimGenOfflineCharacterSource::SkeletalMesh)
@@ -1015,7 +1022,10 @@ namespace UE::AnimGenOffline
 			{
 				Paths.Add(InitialCharacterSettings.SkeletalMeshPath);
 			}
-			Paths.Add(InitialCharacterSettings.PoseGeneratorClass);
+			if (bHasInitialGenerator)
+			{
+				Paths.Add(InitialCharacterSettings.PoseGeneratorClass);
+			}
 			RequiredInitializationPaths = Paths;
 			InitializationStage = EInitializationStage::ApplyCharacter;
 			RequestInitializationAssets(MoveTemp(Paths));
@@ -1166,6 +1176,8 @@ namespace UE::AnimGenOffline
 					? LOCTEXT("AutomaticFKFallback", "No compatible character Control Rig was found. Auto will use FK bone controls. FK supports Backwards Solve. Select Manual Asset for a character rig with IK controls.")
 					: LOCTEXT("ExplicitFKControls", "FK bone controls support Backwards Solve. Select Manual Asset for a character rig with IK controls.");
 			}
+			const TSharedPtr<ISequencer> Sequencer = FAnimGenOfflineEditorHelpers::GetLevelEditorSequencer();
+			ApplyControlRigReferenceRules(Sequencer.IsValid() ? Sequencer->GetFocusedMovieSceneSequence() : nullptr);
 			InitializationStage = EInitializationStage::LoadRetargeters;
 			break;
 		}

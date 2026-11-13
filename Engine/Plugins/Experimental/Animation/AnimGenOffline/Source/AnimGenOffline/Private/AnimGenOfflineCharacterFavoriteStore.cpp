@@ -374,6 +374,11 @@ namespace UE::AnimGenOffline
 		return ProjectFavoritePackagePath;
 	}
 
+	FName FAnimGenOfflineCharacterFavoriteStore::GetLegacyProjectFavoritePackagePath()
+	{
+		return LegacyProjectFavoritePackagePath;
+	}
+
 	bool FAnimGenOfflineCharacterFavoriteStore::Load(FText& OutError, bool bAllowSynchronousLoads)
 	{
 		OutError = FText::GetEmpty();

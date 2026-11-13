@@ -283,6 +283,18 @@ namespace UE::AnimGenOffline
 		                                         const TArray<FFrameNumber>& FrameNumbers,
 		                                         TArray<FTransform>& OutTransforms);
 
+		// Setting bMuteGeneratorTracks false preserves the caller's pose source while sampling the actor frames.
+		// OutTransforms comes back empty when no actor is bound at one of the frames, such as a despawned spawnable.
+		UE_API static void SampleActorTransforms(AActor* Actor,
+		                                         ISequencer& Sequencer,
+		                                         const FFrameRate& FrameRate,
+		                                         const TArray<FFrameNumber>& FrameNumbers,
+		                                         TArray<FTransform>& OutTransforms,
+		                                         bool bMuteGeneratorTracks);
+
+		/** Ticks the spline rails the actor is attached to, outermost first, since a rail only moves its attached actor when it ticks. */
+		UE_API static void UpdateAttachParentRails(const AActor& Actor);
+
 		// World-space bone transforms for MeshComp at each frame. OutBoneTransforms is flat, sized
 		// Frames*NumBones, indexed [Frame*NumBones + Bone]. Names in OutBoneNames. Muting the generator
 		// track excludes the generated animation from the pose. Keep it unmuted when a layered Control Rig

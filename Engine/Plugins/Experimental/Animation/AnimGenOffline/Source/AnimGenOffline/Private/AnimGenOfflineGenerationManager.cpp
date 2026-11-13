@@ -242,6 +242,7 @@ namespace UE::AnimGenOffline
 		{
 			if (State == SNotificationItem::CS_Success)
 			{
+				SetShowCurrentProgress(true);
 				SetProgress(1.0f, 1.0f);
 			}
 		}
@@ -1584,6 +1585,7 @@ namespace UE::AnimGenOffline
 			return;
 		}
 
+		Batch->bHadSupersededJobs = true;
 		Batch->NumTotal--;
 		Batch->NumRemaining--;
 
@@ -1668,7 +1670,8 @@ namespace UE::AnimGenOffline
 	{
 		if (Batch.ProgressNotification.IsValid())
 		{
-			Batch.ProgressNotification->SetCompletionState(SNotificationItem::CS_None);
+			const bool bSucceeded = !Batch.bHadSupersededJobs && Batch.NumTotal > 0 && Batch.NumSucceeded == Batch.NumTotal;
+			Batch.ProgressNotification->SetCompletionState(bSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_None);
 			Batch.ProgressNotification->ExpireAndFadeout();
 			Batch.ProgressNotification.Reset();
 			Batch.ProgressContent.Reset();

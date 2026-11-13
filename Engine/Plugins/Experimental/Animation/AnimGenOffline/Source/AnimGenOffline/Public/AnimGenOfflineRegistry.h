@@ -73,6 +73,9 @@ namespace UE::AnimGenOffline
 		 */
 		UE_API void UnregisterPoseGenerator(UClass* PoseGeneratorClass);
 
+		/** Whether the generator class or a superclass has a registered editor factory. */
+		UE_API bool HasPoseGeneratorFactory(const UClass* PoseGeneratorClass) const;
+
 		/** Whether the script package contains a currently registered generator class. */
 		UE_API bool IsPoseGeneratorModule(FName ScriptPackageName) const;
 

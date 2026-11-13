@@ -50,6 +50,8 @@ namespace UE::AnimGenOffline
 		// (the level viewport and the World Outliner share that selection), or a selected sequencer folder.
 		static bool CanDeleteSelected();
 		static void OnOpenAnimGenOfflineSettings();
+		// Cancels deferred settings selection before module shutdown or editor teardown.
+		static void CancelPendingSettingsSelection();
 
 		// The level editor sequencer, or null after logging and showing a dialog when there is none.
 		static TSharedPtr<ISequencer> GetLevelEditorSequencerChecked();

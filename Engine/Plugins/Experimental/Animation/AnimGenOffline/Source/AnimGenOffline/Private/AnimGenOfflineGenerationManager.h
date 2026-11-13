@@ -144,6 +144,7 @@ namespace UE::AnimGenOffline
 			int32 NumTotal = 0;
 			int32 NumSucceeded = 0;
 			int32 NumFailed = 0;
+			bool bHadSupersededJobs = false;
 
 			// Jobs still queued or running. The batch report fires when this reaches zero.
 			int32 NumRemaining = 0;
