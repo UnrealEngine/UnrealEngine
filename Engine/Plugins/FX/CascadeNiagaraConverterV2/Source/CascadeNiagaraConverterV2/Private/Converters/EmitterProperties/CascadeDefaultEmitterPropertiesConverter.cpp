@@ -123,10 +123,14 @@ public:
 
 		// Always seed Particles.Position: location modules (including Shape Location) add on top of it, as in Cascade.
 		InitializeScript->SetParameter(TEXT("Position Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_PositionInitializationMode, TEXT("Simulation Position")));
-		if (Required->EmitterOrigin != FVector::ZeroVector)
+		// Cascade ribbon and anim trail spawning seed particles at the component location, ignoring EmitterOrigin.
+		const UParticleLODLevel* OriginLod = CascadeEmitter->GetLODLevel(0);
+		const UParticleModuleTypeDataBase* OriginTypeData = OriginLod != nullptr ? OriginLod->TypeDataModule.Get() : nullptr;
+		const bool bTrailTypeData = OriginTypeData != nullptr && (OriginTypeData->IsA<UParticleModuleTypeDataRibbon>() || OriginTypeData->IsA<UParticleModuleTypeDataAnimTrail>());
+		if (Required->EmitterOrigin != FVector::ZeroVector && !bTrailTypeData)
 		{
-			InitializeScript->SetParameter(TEXT("UsePositionOffset"), CreateScriptInputBool(true));
-			InitializeScript->SetParameter(TEXT("Position Offset"), CreateScriptInputVector(Required->EmitterOrigin));
+			// UsePositionOffset is Position Offset's inline edit condition; setting the switch directly doesn't enable it.
+			InitializeScript->SetParameter(TEXT("Position Offset"), CreateScriptInputVector(Required->EmitterOrigin), true, true);
 			InitializeScript->SetParameter(TEXT("Position Offset Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
 		}
 
