@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "InputCoreTypes.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "CollisionQueryParams.h"
 #include "Components/MeshComponent.h"
@@ -1739,6 +1740,15 @@ public:
 		}
 	}
 
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+	{
+		if (SplineSelection && (World == EdMode->GetWorld()))
+		{
+			SplineSelection->ResetNavigationPath();
+			SplineSelection->ClearSelection();
+		}
+	}
+
 	virtual void EnterTool() override
 	{
 		GEditor->SelectNone(true, true, false);
@@ -1754,10 +1764,14 @@ public:
 				}
 			});
 		}
+
+		FWorldDelegates::OnWorldCleanup.AddRaw(this, &FLandscapeToolSplines::OnWorldCleanup);
 	}
 
 	virtual void ExitTool() override
 	{
+		FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 		SplineSelection->UpdatePropertiesWindows();
 
 		for (const FLandscapeListInfo& Info : EdMode->GetLandscapeList())
