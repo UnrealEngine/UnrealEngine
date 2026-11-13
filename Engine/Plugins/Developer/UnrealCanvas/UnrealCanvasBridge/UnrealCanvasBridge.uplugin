@@ -42,6 +42,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ElectraCodecs",
+			"Enabled": true
+		},
+		{
+			"Name": "ElectraUtil",
+			"Enabled": true
+		},
+		{
 			"Name": "AppleProResDecoderElectra",
 			"Enabled": true,
 			"PlatformAllowList": [ "Win64", "Mac" ]

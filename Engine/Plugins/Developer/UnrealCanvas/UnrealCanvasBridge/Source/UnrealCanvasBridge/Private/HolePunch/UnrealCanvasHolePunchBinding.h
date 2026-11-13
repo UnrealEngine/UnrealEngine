@@ -291,6 +291,13 @@ public:
 	UFUNCTION()
 	FString GetViewExtensions();
 
+	/** JS-callable capability handshake for video codecs: JSON array of the
+	 *  codecs Electra can decode for the punch's video tier ("h264"), or `null`
+	 *  when Electra's decoder registry is not loaded and the answer is unknown.
+	 */
+	UFUNCTION()
+	FString GetVideoDecoders();
+
 	/** JS-callable capability handshake for punch features: JSON array with
 	 *  "meshWipe" (a mesh marker's second artifact, drawn right of the divider),
 	 *  "surfaces" (the rect's "extra" list, one 3D viewport each), "videoSurfaces"
