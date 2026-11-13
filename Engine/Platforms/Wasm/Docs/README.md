@@ -72,8 +72,9 @@ python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py -
 
 The project it makes cooks both mobile tiers (the script's default, as the engine's); `--forward-only` sets
 `bTargetMobileDeferredTier=False` to cook the forward tier alone,
-and `--desktop-tier` adds the experimental desktop tier. `--web-ready` denies `OnlineSubsystemUtils` and
-`OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser ([Networking.md](Networking.md)). libOpus
+and `--desktop-tier` adds the experimental desktop tier. `--web-ready` is accepted for compatibility and changes no
+plugin settings, so the project keeps `OnlineSubsystemUtils`, whose `IpNetDriver` joins native servers through the
+WebSocket relay ([Networking.md](Networking.md)). libOpus
 ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
 
 **Renderer tiers.** Every Wasm build cooks two tiers by default: forward (`SP_WEBGPU_ES3_1`, "WebGPU Mobile Forward":
