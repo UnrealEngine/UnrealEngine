@@ -214,6 +214,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	FToolsetLibraryTestStruct StructProp;
 
+	/** Overridden as a whole on any object that tracks overrides, as a prefab component's always-overridden properties are. */
+	UPROPERTY(BlueprintReadWrite, ExperimentalAlwaysOverriden, Category="ToolsetTest")
+	FToolsetLibraryTestStruct AlwaysOverriddenStruct;
+
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	TArray<FToolsetLibraryInnerStruct> OuterArray;
 

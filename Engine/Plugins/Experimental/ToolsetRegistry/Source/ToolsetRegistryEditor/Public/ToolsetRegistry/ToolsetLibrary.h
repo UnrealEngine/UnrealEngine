@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Misc/EnumClassFlags.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -11,17 +12,25 @@
 
 #define UE_API TOOLSETREGISTRYEDITOR_API
 
-/// Selects whether SetObjectProperties performs container diff-and-recurse logic or
-/// emits a single ValueSet for the whole property. Named (rather than bool) so call
-/// sites read clearly at the point of use.
-UENUM(BlueprintType)
-enum class EBypassContainerCheck : uint8
+/// Options of SetObjectProperties, combined with | (a Python caller passes one value, the binding has no |).
+UENUM(BlueprintType, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class ESetObjectPropertiesFlags : uint8
 {
-	/// Default. Compare incoming JSON against the live container and emit precise
-	/// ArrayAdd / ArrayRemove / ArrayClear / ValueSet notifications with element indices.
-	No,
+	/// Compare incoming JSON against the live container and emit precise ArrayAdd / ArrayRemove / ArrayClear / ValueSet
+	/// notifications with element indices, and record an override only for a value that changes.
+	None = 0,
 	/// Skip container diff logic and emit a single ValueSet for the property, except for a value whose type holds instanced sub-objects,
 	/// which is still walked. Use when the receiving object handles a top-level ValueSet instead of per-element events.
+	BypassContainerCheck = 1 << 0,
+	/// On an object that tracks property overrides, record an override on a value equal to the one the property already holds
+	/// too, so the property keeps it when the archetype's changes, as the Override action of the editor's property menu does.
+	OverrideUnchangedValues = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ESetObjectPropertiesFlags);
+
+enum class UE_DEPRECATED(6.0, "Use ESetObjectPropertiesFlags: No is None, Yes is BypassContainerCheck.") EBypassContainerCheck : uint8
+{
+	No,
 	Yes,
 };
 
@@ -117,10 +126,7 @@ public:
 	 *
 	 * @param Object The object to modify.
 	 * @param PropertiesJson The property names and values in a JSON formatted string.
-	 * @param BypassContainerCheck When Yes, container-size change detection is skipped and every property emits a plain
-	 *        ValueSet, except a value whose type holds instanced sub-objects.
-	 *        Only use this when you know your object can handle top-level ValueSet changes
-	 *        instead of expecting individual ArrayAdd/ArrayRemove/ArrayClear change events when resizing containers.
+	 * @param Flags Options of the write, see ESetObjectPropertiesFlags.
 	 * @param PropertyListHint Caller-supplied hint naming the tool that lists valid properties for
 	 *        this object, appended to a truncated "(+N more; <hint>)" suggestion when an unknown
 	 *        property name is reported. Pass the tool the caller's own clients invoke (e.g.
@@ -129,7 +135,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
-		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,
+		ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None,
 		const FString& PropertyListHint = TEXT(""));
 
 	/**
@@ -140,8 +146,27 @@ public:
 	 */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 		TArray<FName>& OutSetPropertyNames,
-		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,
+		ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None,
 		const FString& PropertyListHint = TEXT(""));
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(6.0, "Pass ESetObjectPropertiesFlags instead of EBypassContainerCheck.")
+	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson, EBypassContainerCheck BypassContainerCheck,
+		const FString& PropertyListHint = TEXT(""));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/*
+	 * Resets properties to their archetype's values: the parent class's or Blueprint's defaults, or the prefab's for an object
+	 * a prefab instance inherited. An override recorded on the property is cleared with it, so it follows the archetype again.
+	 * The whole call is one undo transaction.
+	 * @param Object The object to reset.
+	 * @param PropertyNames The names or dotted paths of the properties to reset. On an object that tracks overrides, a subscript
+	 *        is refused since an override covers its container whole, and so is a path whose override is recorded on a property
+	 *        above it: reset that property instead.
+	 * @return True when every property was reset, false when at least one was refused while the others still were.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool ResetObjectProperties(UObject* Object, const TArray<FName>& PropertyNames);
 
 	/*
 	 * Returns the list of subclasses that derive from a class.

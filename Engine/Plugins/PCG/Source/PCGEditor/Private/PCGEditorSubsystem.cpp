@@ -355,7 +355,7 @@ void UPCGEditorSubsystem::SetGraphParams(UPCGGraph* Graph, const TArray<FPCGPara
 	{
 		// Wrap as {"UserParameters": {...}} so SetObjectProperties descends into the graph's bag.
 		const FString FullJson = FString::Printf(TEXT("{\"UserParameters\":{%s}}"), *DefaultValueFields);
-		bSuccess = UToolsetLibrary::SetObjectProperties(Graph, FullJson, EBypassContainerCheck::Yes);
+		bSuccess = UToolsetLibrary::SetObjectProperties(Graph, FullJson, ESetObjectPropertiesFlags::BypassContainerCheck);
 	}
 
 	Graph->OnGraphParametersChanged(EPCGGraphParameterEvent::MultiplePropertiesAdded, NAME_None);
@@ -878,7 +878,7 @@ UPCGNode* UPCGEditorSubsystem::AddNode(
 
 	if (!JsonParams.IsEmpty())
 	{
-		if (!UToolsetLibrary::SetObjectProperties(CreatedNode->GetSettings(), JsonParams, EBypassContainerCheck::Yes))
+		if (!UToolsetLibrary::SetObjectProperties(CreatedNode->GetSettings(), JsonParams, ESetObjectPropertiesFlags::BypassContainerCheck))
 		{
 			OnErrorCleanup();
 			UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to set graph params. Node not added."));
@@ -1035,7 +1035,7 @@ void UPCGEditorSubsystem::UpdateNode(UPCGNode* Node, const FString& JsonParams, 
 				return;
 			}
 		}
-		else if (!UToolsetLibrary::SetObjectProperties(Node->GetSettings(), JsonParams, EBypassContainerCheck::Yes))
+		else if (!UToolsetLibrary::SetObjectProperties(Node->GetSettings(), JsonParams, ESetObjectPropertiesFlags::BypassContainerCheck))
 		{
 			Graph::RaiseScopedErrors(ScopedCall);
 			Transaction.Cancel();

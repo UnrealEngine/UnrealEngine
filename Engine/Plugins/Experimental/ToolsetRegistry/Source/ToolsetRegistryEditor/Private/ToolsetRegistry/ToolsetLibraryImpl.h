@@ -4,9 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
+#include "UObject/UnrealType.h"
+
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 class FJsonValue;
 class FProperty;
+struct FPropertyAccessChangeNotify;
 class UStruct;
 
 namespace UE::ToolsetRegistry::Internal
@@ -55,11 +59,8 @@ struct FPropertyImportContext
 	 */
 	FString PropertyPath;
 	UObject* Object = nullptr;
-	/**
-	 * When true, ImportPropertyWithNotify skips container-diff logic and writes each value as one
-	 * ValueSet, except for a value whose declared type holds instanced sub-objects, which is still walked.
-	 */
-	bool bBypassContainerChecking = false;
+	/** The options of the SetObjectProperties call this import serves. */
+	ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None;
 	/** Set while editing the fields of an instanced sub-object: the owner's notification, pre-sent on the first field that changes. */
 	FDeferredOwnerNotifyScope* OwnerNotify = nullptr;
 	/**
@@ -82,8 +83,9 @@ struct FPropertyImportContext
  * Recurses into structs and same-size containers to find nested container changes.
  * FObjectProperty and special struct types (FInstancedStruct, IJsonObjectStructConverter implementors)
  * fall through to ValueSet. A value that fails to convert or leaves its property unchanged is skipped without a notification,
- * an existing instanced sub-object is edited field by field, a "refPath" naming another sub-object is its own value,
- * landing even when that sub-object's fields are refused, and a write that would edit one any other way is refused before converting.
+ * an unchanged one recorded as an override on an object that tracks them when the context asks for it, an existing instanced sub-object
+ * is edited field by field, a "refPath" naming another sub-object is its own value, landing even when that sub-object's fields
+ * are refused, and a write that would edit one any other way is refused before converting.
  * TODO: Update JsonObjectConverter to track property and subobject chains and pass
  * this information to its ImportCb. We can then move this logic to the JsonObjectConverter
  * and our ImportCb overrides, making it more tractable to handle notifies within FObjectProperty, 
@@ -94,6 +96,10 @@ bool ImportPropertyWithNotify(
 	FProperty* Property,
 	void* PropertyMemory,
 	FPropertyImportContext Ctx);
+
+/** The change notification for the context's object and property chain, carrying ElementIndices for its containers. */
+TUniquePtr<FPropertyAccessChangeNotify> BuildNotify(const FPropertyImportContext& Context, EPropertyChangeType::Type ChangeType,
+	const TMap<FString, int32>& ElementIndices);
 
 /**
  * True when Object is a child actor instance, or a component owned by one, while per-instance

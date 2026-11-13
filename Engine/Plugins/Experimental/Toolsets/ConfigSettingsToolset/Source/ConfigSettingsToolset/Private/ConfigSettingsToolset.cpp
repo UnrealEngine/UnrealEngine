@@ -462,7 +462,7 @@ bool UConfigSettingsToolset::SetSectionProperties(
 	const FGuid PreviousUndoTransactionId = UE::ConfigSettingsToolset::Private::GetNewestUndoTransactionId();
 	TArray<FName> SetPropertyNames;
 	const bool bSetSuccess = UToolsetLibrary::SetObjectProperties(
-		SettingsObject, PropertiesJson, SetPropertyNames, EBypassContainerCheck::No,
+		SettingsObject, PropertiesJson, SetPropertyNames, ESetObjectPropertiesFlags::None,
 		TEXT("call GetSectionSchema for the full list"));
 	if (!bSetSuccess)
 	{
