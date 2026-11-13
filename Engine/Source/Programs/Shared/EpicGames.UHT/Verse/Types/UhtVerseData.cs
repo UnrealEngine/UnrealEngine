@@ -66,6 +66,16 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 	public override UhtVerseTypeKind TypeKind => IsVar ? UhtVerseTypeKind.Var : UhtVerseTypeKind.Data;
 
 	/// <summary>
+	/// Return the C++ source name with the verse only prefix
+	/// </summary>
+	public string CppVerseOnlySourceName => $"{UhtNames.VerseNotNativePrefix}{Name}";
+
+	/// <summary>
+	/// Return the C++ source name for the data (i.e. the property name)
+	/// </summary>
+	public string CppSourceName => this.IsNative ? Name : CppVerseOnlySourceName;
+
+	/// <summary>
 	/// True if VNI exports the data to C++, so it needs a property that matches the C++ declaration.  VNI exports every
 	/// data member of a native class, struct, or interface (FNativeInterfaceWriter::WriteClassDataMember, which uses the
 	/// __VerseOnly_ prefix for members that aren't native).  If VNI generates a class for a module, the class has every
@@ -140,7 +150,7 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 
 		if (properties.Count == 0 && !this.IsNative)
 		{
-			properties = resolvables.FindCppType($"{UhtNames.VerseNotNativePrefix}{Name}");
+			properties = resolvables.FindCppType(CppSourceName);
 		}
 		return properties.Count == 1 ? properties[0] : null;
 	}
@@ -258,7 +268,7 @@ public sealed class UhtVerseData(UhtVerseType outer, string name, int lineNumber
 		string cppType = Property != null ? $"{Property.WrappedCppType}" : $"/* C++ type of the Verse type \"{(Type != null ? Type.Value.Text.ToString().Trim() : "unknown")}\" */";
 
 		// Like VNI (GetDataMemberCppName), data that isn't native has a prefix so the name doesn't collide with native code
-		string name = this.IsNative ? Name : $"{UhtNames.VerseNotNativePrefix}{Name}";
+		string name = CppSourceName;
 		string? initializer = Property?.GetDefaultMemberPropertyInitializer();
 
 		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);

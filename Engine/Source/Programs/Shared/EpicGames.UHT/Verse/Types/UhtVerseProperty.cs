@@ -272,11 +272,20 @@ public abstract class UhtVerseProperty(UhtVerseType outerType)
 		// Strip the "__VerseOnly_" prefix off the name
 		string strippedSourceName = sourceName.StartsWith(UhtNames.VerseNotNativePrefix, StringComparison.Ordinal) ?
 			sourceName[(UhtNames.VerseNotNativePrefix.Length)..] : sourceName;
+		(bool WasMangled, string Result) mangledName = VerseNameMangling.MangleCasedName(outer, strippedSourceName);
 
 		UhtPropertySettings settings = new();
 		settings.Reset(outer, outer.LineNumber, UhtPropertyCategory.Member, EPropertyFlags.None);
 		settings.SourceName = sourceName;
-		settings.EngineName = VerseNameMangling.MangleCasedName(outer, strippedSourceName).Result;
+		settings.EngineName = mangledName.Result;
+
+		if (outer is UhtClass || outer is UhtScriptStruct)
+		{
+			if (mangledName.WasMangled && !settings.MetaData.ContainsKey(UhtNames.DisplayName))
+			{
+				settings.MetaData.Add(UhtNames.DisplayName, strippedSourceName);
+			}
+		}
 
 		defaultValue ??= ["{", "}"];
 		settings.DefaultValueTokens = [];

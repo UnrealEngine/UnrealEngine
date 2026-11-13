@@ -133,11 +133,6 @@ namespace EpicGames.UHT.Types
 		/// This property is wrapped by UE_VERSE_FIELD
 		/// </summary>
 		IsWrappedInRestValue = 1 << 20,
-
-		/// <summary>
-		/// Internally cloned property that will need to be output as part of the class's definition
-		/// </summary>
-		Cloned = 1 << 21,
 	};
 
 	/// <summary>

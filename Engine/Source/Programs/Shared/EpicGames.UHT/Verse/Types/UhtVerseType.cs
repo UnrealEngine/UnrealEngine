@@ -861,7 +861,13 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		}
 	}
 
-	private string GetVerseTypeEngineName(UhtField fieldObj)
+	/// <summary>
+	/// Return the engine name of the UE type bound to this Verse type.  The root module is "_Root", enumerations have an E
+	/// prefix, and the name is prefixed with the module path of the UE type.
+	/// </summary>
+	/// <param name="fieldObj">UE type bound to this Verse type</param>
+	/// <returns>Engine name</returns>
+	protected string GetVerseTypeEngineName(UhtField fieldObj)
 	{
 		if (TypeKind == UhtVerseTypeKind.RootModule)
 		{
