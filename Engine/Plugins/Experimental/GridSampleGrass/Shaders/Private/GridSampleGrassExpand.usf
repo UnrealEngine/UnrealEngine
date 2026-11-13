@@ -34,6 +34,7 @@ float MaxDrawDistanceCm;
 float4 RingEndsCm;
 float4 RingJitterSpansCm;
 float4 RingPassRateScales;
+float4 RingCardWidthScales;
 uint4 RingContents;
 uint4 RingBinBases;
 float4 FrustumPlanes[4]; // Left, right, top, bottom.
@@ -46,6 +47,8 @@ float4 GeoParams;
 float4 CardDensityParams;
 float4 CardRampParams;
 float3 CardShapeParams;
+float3 OrthographicToView;
+float4 CardSizeParams;
 
 #ifndef GRIDSAMPLEGRASS_HEIGHT
 #define GRIDSAMPLEGRASS_HEIGHT 0
@@ -135,6 +138,8 @@ bool SampleChunkHeight(float2 XY, int2 Texel, out float RootZ)
 
 #define GRIDSAMPLEGRASS_FLAG_SPLINE_MASK 1u
 #define GRIDSAMPLEGRASS_FLAG_DEFORMATION 2u
+#define GRIDSAMPLEGRASS_FLAG_CARD_DISTANCE_SCALE 4u
+#define GRIDSAMPLEGRASS_FLAG_ORTHOGRAPHIC_VIEW 8u
 
 // Ring content codes, matching EGridSampleGrassRingContent.
 #define GRIDSAMPLEGRASS_RING_CLUMP  0u
@@ -203,7 +208,7 @@ uint4 PackInstanceData(float2 PosNorm, half RotationNorm, half Scale, half Heigh
 		| (PackUnorm8(Scale) << 8u)
 		| (PackUnorm8(HeightScale) << 16u)
 		| (PackUnorm8(Tint) << 24u);
-	// z: bend x, bend y, unused, shrink.
+	// z: bend x/card width, bend y/card pitch, card size growth, shrink.
 	Record.z = PackUnorm8(Bend.x * half(0.5) + half(0.5))
 		| (PackUnorm8(Bend.y * half(0.5) + half(0.5)) << 8u)
 		| (PackUnorm8(Shrink) << 24u);
@@ -356,7 +361,7 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 	else
 	{
-		const half NearRamp = half(saturate((Dist - DistanceParams.z) * CardRampParams.x));
+		const half NearRamp = half(saturate((Dist - CardSizeParams.w) * CardRampParams.x));
 		const half FarRamp = half(saturate((Dist - DistanceParams.w) * CardRampParams.y));
 		PassRate = half(saturate((FadeEnd - Dist) * CardDensityParams.w));
 		PassRate *= lerp(half(CardDensityParams.x), half(CardDensityParams.y), NearRamp);
@@ -425,6 +430,8 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	InvShrinkFade = MaxDrawDistanceCm > 0.0 ? max(InvShrinkFade, rcp(max(FadeEnd, 1.0))) : InvShrinkFade;
 	const half Shrink = half(saturate((FadeEnd - Dist) * InvShrinkFade)) * EdgeScale;
 
+	// Orthographic views look along one direction, so every card there faces that direction instead of the camera position.
+	const bool bOrthographicView = (BinParams.w & GRIDSAMPLEGRASS_FLAG_ORTHOGRAPHIC_VIEW) != 0u;
 	uint Bin;
 	half RotationNorm = half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 11u));
 	half2 BendOut = Bend;
@@ -435,17 +442,38 @@ void ExpandMainCS(uint3 ThreadId : SV_DispatchThreadID)
 	}
 	else
 	{
-		const float2 ToInstance = WorldPosCm - ViewParams.xy;
+		const float2 ToInstance = bOrthographicView ? -OrthographicToView.xy : WorldPosCm - ViewParams.xy;
 		const float ViewAzimuthNorm = frac(atan2(ToInstance.y, ToInstance.x) / (2.0 * PI) + 1.0);
 		const half AzimuthDither = half((GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 23u) - 0.5) * CardShapeParams.y);
 		const uint NumAzimuths = BinParams.y;
-		const uint Azimuth = min((uint)(frac(ViewAzimuthNorm + float(AzimuthDither)) * (float)NumAzimuths), NumAzimuths - 1u);
+		// Match the captured view to the rotation used by the geometry clump.
+		const float ClumpViewAzimuthNorm = ViewAzimuthNorm - float(PackUnorm8(RotationNorm)) / 255.0;
+		const uint Azimuth = min((uint)(frac(ClumpViewAzimuthNorm + 0.5 / (float)NumAzimuths + float(AzimuthDither)) * (float)NumAzimuths), NumAzimuths - 1u);
 		Bin = RingBinBase + TypeId * NumAzimuths + Azimuth;
 		RotationNorm = half(frac(ViewAzimuthNorm + 0.25 + (GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 29u) - 0.5) * CardShapeParams.z));
 		BendOut = half2(0.0, 0.0);
 	}
 
-	const uint4 Record = PackInstanceData(PosNorm, RotationNorm, saturate(half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 13u)) + ScaleBoost), Seed.z, Seed.w, BendOut, Shrink);
+	uint4 Record = PackInstanceData(PosNorm, RotationNorm, saturate(half(GridSampleGrassSlotRand(Cell, Slot, GridParams.z, 13u)) + ScaleBoost), Seed.z, Seed.w, BendOut, Shrink);
+	if (bIsCardRing)
+	{
+		// Cards do not bend, so the two bend bytes carry width and viewing pitch, and the spare byte carries distance growth.
+#if GRIDSAMPLEGRASS_HEIGHT
+		const float ToViewZ = ViewParams.z - RootZ;
+#else
+		const float ToViewZ = ViewParams.z;
+#endif
+		const uint WidthByte = PackUnorm8((GridSampleGrassSelectFloat4(RingCardWidthScales, Ring) - 1.0) * 0.2);
+		// Pitch toward the view origin, or the one shared pitch of an orthographic view.
+		const uint PitchByte = PackUnorm8((bOrthographicView ? OrthographicToView.z : ToViewZ / max(Dist, 1.0)) * 0.5 + 0.5);
+		// Growth is as fresh as the last expansion, which reruns once the camera has moved 10 cm. The growth range is at least a metre, so that lag is a small step.
+		uint GrowthByte = 0u;
+		if ((BinParams.w & GRIDSAMPLEGRASS_FLAG_CARD_DISTANCE_SCALE) != 0u)
+		{
+			GrowthByte = PackUnorm8(saturate((Dist - CardSizeParams.x) * CardSizeParams.y) * CardSizeParams.z);
+		}
+		Record.z = (Record.z & 0xff000000u) | WidthByte | (PitchByte << 8u) | (GrowthByte << 16u);
+	}
 	uint WriteIndex;
 	InterlockedAdd(BinCounts[Bin], 1u, WriteIndex);
 	if (WriteIndex < BinTable[Bin].Capacity)

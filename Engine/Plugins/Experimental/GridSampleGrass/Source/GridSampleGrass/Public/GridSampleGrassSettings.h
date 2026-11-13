@@ -237,6 +237,19 @@ struct FGridSampleGrassRingDensitySettings
 	}
 };
 
+/** Largest card width and distance growth. A packed byte in the instance record spans 1 to each of these. */
+inline constexpr float GridSampleGrassMaxCardWidthScale = 6.0f;
+inline constexpr float GridSampleGrassMaxCardDistanceScale = 3.0f;
+/** Shortest distance over which cards may grow to their full distance scale. */
+inline constexpr float GridSampleGrassMinCardDistanceScaleRangeCm = 100.0f;
+
+/** Rounds a card scale up to the next step its packed byte can hold, so bounds never undershoot the drawn size. */
+inline float GridSampleGrassRoundUpCardScale(float Scale, float MaxScale)
+{
+	const float Steps = 255.0f / (MaxScale - 1.0f);
+	return 1.0f + FMath::CeilToFloat((Scale - 1.0f) * Steps) / Steps;
+}
+
 /** One LOD ring: how far it reaches and what it draws. */
 USTRUCT(BlueprintType)
 struct FGridSampleGrassRing
@@ -281,6 +294,10 @@ struct FGridSampleGrassRing
 	 *  the type's). Try 1.5 in the middle distance, 4 or more far away where blades are a pixel wide. */
 	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 0.0, ClampMax = 8.0, EditCondition = "Content == EGridSampleGrassRingContent::MergedClump"))
 	float MergedFootprintScale = 0.0f;
+
+	/** Widens cards without changing their height. Larger cards cover more pixels and can overlap. */
+	UPROPERTY(EditAnywhere, Category = "Ring", meta = (ClampMin = 1.0, ClampMax = 6.0, EditCondition = "Content == EGridSampleGrassRingContent::ImpostorCards"))
+	float CardWidthScale = 1.0f;
 
 	/** Use a separate density for this ring instead of the field density. */
 	UPROPERTY(EditAnywhere, Category = "Ring", meta = (InlineEditConditionToggle))
@@ -540,6 +557,10 @@ struct FGridSampleGrassImpostorTuning
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Density", AdvancedDisplay, meta = (ClampMin = 1.0))
 	float NearRampCm = 300.0f;
 
+	/** Start of the near-density ramp in cm from the camera. -1 uses the first card ring's start. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Density", AdvancedDisplay, meta = (ClampMin = -1.0))
+	float NearRampStartCm = -1.0f;
+
 	/** Thins out the outermost card band, eased in over Far Ramp Cm. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Density", AdvancedDisplay, meta = (ClampMin = 0.05, ClampMax = 1.0))
 	float FarFactor = 0.5f;
@@ -561,6 +582,22 @@ struct FGridSampleGrassImpostorTuning
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Density", AdvancedDisplay, meta = (ClampMin = 1.0))
 	float ShrinkFadeCm = 300.0f;
 
+	/** Maximum card width and height multiplier with distance. 1 disables growth. Larger cards cost more pixels. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Size", meta = (ClampMin = 1.0, ClampMax = 3.0))
+	float DistanceScale = 1.0f;
+
+	/** Camera distance where cards start growing from their original size. Roots stay fixed. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Size", meta = (ClampMin = 0.0, EditCondition = "DistanceScale > 1.0"))
+	float DistanceScaleStartCm = 0.0f;
+
+	/** Camera distance where linear growth reaches Distance Scale. Kept at least 1 m past the start so cards never jump in size. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Size", meta = (ClampMin = 100.0, EditCondition = "DistanceScale > 1.0"))
+	float DistanceScaleEndCm = 4000.0f;
+
+	/** Two triangles preserve the filtered silhouette. The fitted six-triangle hull can reject more empty pixels. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Geometry")
+	bool bUseQuadCards = true;
+
 	/** How many directions around the clump get captured. More is smoother as you walk around it, at the cost of a bigger texture and more draw calls. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", meta = (ClampMin = 4, ClampMax = 16))
 	int32 AzimuthCount = 8;
@@ -572,6 +609,14 @@ struct FGridSampleGrassImpostorTuning
 	/** Multiplies blade widths only in the LOD0 clump photographed for the atlas. Real blade rings are unchanged. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", meta = (ClampMin = 0.01, UIMin = 0.1, UIMax = 4.0))
 	float CaptureBladeWidthScale = 1.0f;
+
+	/** Capture the platform's full blade detail even when the active quality tier simplifies live blades. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture")
+	bool bCaptureFullDetail = true;
+
+	/** Blades in each captured clump. Lower counts open the silhouette without changing live blade rings. */
+	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", meta = (ClampMin = 1, ClampMax = 16))
+	int32 CaptureBladesPerClump = 16;
 
 	/** How far above the horizon the photo is taken from. It matches the shallow angle cards are normally seen at, so the photo shows lit blade tips rather than dark roots. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 60.0))
@@ -585,8 +630,8 @@ struct FGridSampleGrassImpostorTuning
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 4.0))
 	float CaptureClumpSpread = 1.5f;
 
-	/** Tint applied while photographing. Use it to match the cards to the live grass. */
-	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Capture", AdvancedDisplay)
+	/** Retained for loading older assets. Card colour now comes from the material. */
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Set card colour in the impostor material."))
 	FLinearColor CaptureAlbedoTint = FLinearColor::White;
 
 	/** Lets a card use a photo taken from a slightly different direction, so a crowd of cards is not the same picture repeated. The card itself still faces the camera. */
@@ -596,6 +641,8 @@ struct FGridSampleGrassImpostorTuning
 	/** Small random twist per card, so highlights do not line up in rows. */
 	UPROPERTY(EditAnywhere, Category = "Impostor Cards|Variation", AdvancedDisplay, meta = (ClampMin = 0.0, ClampMax = 0.25))
 	float CardYawJitter = 0.03f;
+
+	GRIDSAMPLEGRASS_API void Sanitize();
 };
 
 /** Thins both blades and cards as the view moves faster.*/
@@ -723,7 +770,7 @@ struct FGridSampleGrassTuning
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> BladeMaterial;
 
-	/** Material for the cut-out cards. It must be Masked and sample the GrassAtlas texture parameter with the texture-asset sampler, so atlas mips stay inside their padded tiles. */
+	/** Masked card material. GrassAtlas RGB holds capture-space normals and alpha holds coverage. Vertex colour alpha is the height up the clump, 0 at the root. */
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	TObjectPtr<UMaterialInterface> ImpostorMaterial;
 

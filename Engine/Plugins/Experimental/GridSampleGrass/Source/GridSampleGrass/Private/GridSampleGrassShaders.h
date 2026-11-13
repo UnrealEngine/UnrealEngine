@@ -213,6 +213,7 @@ public:
 		SHADER_PARAMETER(float, MaxDrawDistanceCm)
 		SHADER_PARAMETER(FVector4f, RingEndsCm)
 		SHADER_PARAMETER(FVector4f, RingJitterSpansCm)
+		SHADER_PARAMETER(FVector4f, RingCardWidthScales)
 		/** Ring density and footprint thinning. Non-card rings also include global and dynamic density. */
 		SHADER_PARAMETER(FVector4f, RingPassRateScales)
 		/** Per-ring content code (EGridSampleGrassRingContent) and the first bin index each ring owns. */
@@ -231,6 +232,8 @@ public:
 		SHADER_PARAMETER(FVector4f, CardDensityParams)	// x: density at handoff, y: base density, z: far ring factor, w: 1/outer fade
 		SHADER_PARAMETER(FVector4f, CardRampParams)		// x: 1/near ramp, y: 1/far ramp, z: near scale boost, w: far scale boost
 		SHADER_PARAMETER(FVector3f, CardShapeParams)		// x: 1/card shrink fade, y: azimuth dither step, z: yaw jitter
+		SHADER_PARAMETER(FVector3f, OrthographicToView)	// xy: ground direction toward an orthographic camera, never zero, z: pitch sine
+		SHADER_PARAMETER(FVector4f, CardSizeParams)		// x: growth start cm, y: inverse growth range, z: half maximum growth, w: near-density ramp start cm
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -326,8 +329,6 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FGridSampleGrassCapturePS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		/** Multiplies the captured albedo; the card is lit by its material at runtime, not here. */
-		SHADER_PARAMETER(FVector3f, CaptureAlbedoTint)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
@@ -413,6 +414,7 @@ public:
 		SHADER_PARAMETER(FIntPoint, HullTileSize)
 		SHADER_PARAMETER(FVector2f, HullLocalHalfSizeCm)
 		SHADER_PARAMETER(uint32, HullVertexBase)
+		SHADER_PARAMETER(uint32, HullUseQuad)
 	END_SHADER_PARAMETER_STRUCT()
 };
 

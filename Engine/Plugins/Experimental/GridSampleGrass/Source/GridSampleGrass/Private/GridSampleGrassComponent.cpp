@@ -1020,6 +1020,9 @@ bool FGridSampleGrassRingSet::Sanitize()
 		const float Jitter = FMath::IsFinite(Ring.BoundaryJitterCm) && Ring.BoundaryJitterCm >= 0.0f ? Ring.BoundaryJitterCm : -1.0f;
 		bChanged |= Jitter != Ring.BoundaryJitterCm;
 		Ring.BoundaryJitterCm = Jitter;
+		const float CardWidth = FMath::IsFinite(Ring.CardWidthScale) ? FMath::Clamp(Ring.CardWidthScale, 1.0f, GridSampleGrassMaxCardWidthScale) : 1.0f;
+		bChanged |= CardWidth != Ring.CardWidthScale;
+		Ring.CardWidthScale = CardWidth;
 		for (int32 Quality = 0; Quality < GridSampleGrassNumQualityLevels; ++Quality)
 		{
 			float& Density = Ring.DensityScaleByQuality.GetLevel(Quality);
@@ -1157,6 +1160,15 @@ bool FGridSampleGrassPerPlatformRings::SanitizeAll()
 		bChanged |= Pair.Value.Sanitize();
 	}
 	return bChanged;
+}
+
+void FGridSampleGrassImpostorTuning::Sanitize()
+{
+	CaptureBladesPerClump = FMath::Clamp(CaptureBladesPerClump, 1, GridSampleGrassBladesPerClumpLod0);
+	NearRampStartCm = FMath::IsFinite(NearRampStartCm) ? FMath::Max(NearRampStartCm, -1.0f) : -1.0f;
+	DistanceScale = FMath::IsFinite(DistanceScale) ? FMath::Clamp(DistanceScale, 1.0f, GridSampleGrassMaxCardDistanceScale) : 1.0f;
+	DistanceScaleStartCm = FMath::IsFinite(DistanceScaleStartCm) ? FMath::Clamp(DistanceScaleStartCm, 0.0f, 1000000.0f) : 0.0f;
+	DistanceScaleEndCm = FMath::Clamp(FMath::IsFinite(DistanceScaleEndCm) ? DistanceScaleEndCm : DistanceScaleStartCm + 4000.0f, DistanceScaleStartCm + GridSampleGrassMinCardDistanceScaleRangeCm, 1000000.0f + GridSampleGrassMinCardDistanceScaleRangeCm);
 }
 
 void FGridSampleGrassDynamicDensityTuning::Sanitize()
@@ -2232,6 +2244,7 @@ void UGridSampleGrassComponent::OnRegister()
 void GridSampleGrassEditing::SanitizeTuning(FGridSampleGrassTuning& Tuning)
 {
 	Tuning.DynamicDensity.Sanitize();
+	Tuning.Impostor.Sanitize();
 	// Fix an illegal ring list in place, so the panel shows what will actually render.
 	Tuning.Lod.Rings.SanitizeAll();
 	Tuning.Lod.MaxTrianglesPerBlade.Default = GridSampleGrassBladeTopology::SnapToPowerOfTwo(Tuning.Lod.MaxTrianglesPerBlade.Default);
@@ -2418,6 +2431,10 @@ void GridSampleGrassEditing::RefreshResolvedSummaries(FGridSampleGrassTuning& Tu
 			DemandArgs.StartJitterCm = RingIndex > 0 ? RingJitterCm[RingIndex - 1] : 0.0f;
 			DemandArgs.EndJitterCm = RingJitterCm[RingIndex];
 			const bool bCardRing = Ring.Content == EGridSampleGrassRingContent::ImpostorCards;
+			if (bCardRing && Ring.CardWidthScale > 1.0f)
+			{
+				Line += FString::Printf(TEXT(", card width %.2fx"), Ring.CardWidthScale);
+			}
 			const uint32 BinCapacity = bCardRing ? GridSampleGrassBinSizing::CardBinCapacity(DemandArgs) : GridSampleGrassBinSizing::GeoBinCapacity(DemandArgs);
 			const int32 RingBins = NumBudgetTypes * (bCardRing ? (int32)DemandArgs.NumAzimuths : 1);
 			Line += FString::Printf(TEXT(", jitter %.0f cm, %.1f MB GPU"), RingJitterCm[RingIndex], (double)BinCapacity * (double)RingBins * (double)GridSampleGrassInstanceRecordBytes / (1024.0 * 1024.0));
@@ -3261,6 +3278,8 @@ float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 		TypeFootprint = FMath::Max(TypeFootprint, Type.Advanced.MergedFootprintScale);
 	}
 	float Footprint = 1.0f;
+	float CardWidthScale = 1.0f;
+	bool bAnyCardRing = false;
 	int32 MinBlades = GridSampleGrassBladesPerClumpCheap;
 	for (const FGridSampleGrassRing& Ring : DrawTuning.Lod.Rings.GetRuntimeValue().Rings)
 	{
@@ -3268,14 +3287,27 @@ float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 		{
 			Footprint = FMath::Max(Footprint, Ring.MergedFootprintScale > 0.0f ? Ring.MergedFootprintScale : TypeFootprint);
 		}
+		// Rings after the first card ring are drawn as cards too, whatever they were authored as.
+		bAnyCardRing |= Ring.Content == EGridSampleGrassRingContent::ImpostorCards;
+		if (bAnyCardRing && FMath::IsFinite(Ring.CardWidthScale))
+		{
+			CardWidthScale = FMath::Max(CardWidthScale, FMath::Clamp(Ring.CardWidthScale, 1.0f, GridSampleGrassMaxCardWidthScale));
+		}
 		if (Ring.Content != EGridSampleGrassRingContent::ImpostorCards && Ring.BladesPerClump > 0)
 		{
 			MinBlades = FMath::Min(MinBlades, Ring.BladesPerClump);
 		}
 	}
+	// A captured clump with fewer blades draws them wider by each type's width compensation, and the capture can widen them again.
+	const float CaptureBladeRatio = (float)GridSampleGrassBladesPerClumpLod0 / FMath::Clamp(DrawTuning.Impostor.CaptureBladesPerClump, 1, GridSampleGrassBladesPerClumpLod0);
+	const float CaptureWidthScale = FMath::IsFinite(DrawTuning.Impostor.CaptureBladeWidthScale) ? FMath::Max(DrawTuning.Impostor.CaptureBladeWidthScale, 1.0f) : 1.0f;
 	const float MaxScale = FMath::Max3(DrawTuning.Lod.InstanceScaleRange.X, DrawTuning.Lod.InstanceScaleRange.Y, 1.0f);
 	const float MaxHeightScale = FMath::Max3(DrawTuning.Lod.InstanceHeightScaleRange.X, DrawTuning.Lod.InstanceHeightScaleRange.Y, 1.0f);
+	// A negative scale only flips a card, so cards are sized by how large the scale is either way. Lifted corners stay on the same pixel, so they need no extra room.
+	const float CardMaxScale = FMath::Max3(FMath::Abs(DrawTuning.Lod.InstanceScaleRange.X), FMath::Abs(DrawTuning.Lod.InstanceScaleRange.Y), 1.0f);
+	const float CardMaxHeightScale = FMath::Max3(FMath::Abs(DrawTuning.Lod.InstanceHeightScaleRange.X), FMath::Abs(DrawTuning.Lod.InstanceHeightScaleRange.Y), 1.0f);
 	float Radius = 0.0f;
+	float CardRadius = 0.0f;
 	for (const FGridSampleGrassTypeDesc& Type : DrawTuning.GrassTypes)
 	{
 		const float Height = FMath::Max(Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
@@ -3287,6 +3319,14 @@ float UGridSampleGrassComponent::GetHeightPlacementRadiusCm() const
 		constexpr float CapturePaddingCm = 11.0f;
 		const float LocalRadius = Type.ClumpRadiusCm * Footprint + CurveReach + WidthReach + CapturePaddingCm;
 		Radius = FMath::Max(Radius, LocalRadius * MaxScale * MaxHeightScale + UE_SQRT_2 * Height * FMath::Max(DrawTuning.Deformation.BendReach, 0.0f));
+		// A card captures one unmerged clump, so its own size controls must not multiply the merged footprint.
+		const float CardBladeWidth = Width * (1.0f + (CaptureBladeRatio - 1.0f) * FMath::Clamp(Type.Advanced.WidthCompensation, 0.0f, 1.0f)) * CaptureWidthScale;
+		CardRadius = FMath::Max(CardRadius, (Type.ClumpRadiusCm + CurveReach + CardBladeWidth + CapturePaddingCm) * CardMaxScale * CardMaxHeightScale);
+	}
+	if (bAnyCardRing)
+	{
+		const float DistanceScale = FMath::IsFinite(DrawTuning.Impostor.DistanceScale) ? FMath::Clamp(DrawTuning.Impostor.DistanceScale, 1.0f, GridSampleGrassMaxCardDistanceScale) : 1.0f;
+		Radius = FMath::Max(Radius, CardRadius * GridSampleGrassRoundUpCardScale(CardWidthScale, GridSampleGrassMaxCardWidthScale) * GridSampleGrassRoundUpCardScale(DistanceScale, GridSampleGrassMaxCardDistanceScale));
 	}
 	return Radius;
 }
@@ -3312,7 +3352,16 @@ FBoxSphereBounds UGridSampleGrassComponent::CalcBounds(const FTransform& LocalTo
 		// Max of both components: the pair is authored freely, and an inverted pair must not shrink the bounds.
 		MaxBladeHeightCm = FMath::Max3(MaxBladeHeightCm, Type.BladeHeightCm.X, Type.BladeHeightCm.Y);
 	}
-	const float ReachCm = MaxBladeHeightCm * FMath::Max3(DrawTuning.Lod.InstanceScaleRange.X, DrawTuning.Lod.InstanceScaleRange.Y, 1.0f) * FMath::Max3(DrawTuning.Lod.InstanceHeightScaleRange.X, DrawTuning.Lod.InstanceHeightScaleRange.Y, 1.0f) + 10.0f;
+	float ReachCm = MaxBladeHeightCm * FMath::Max3(DrawTuning.Lod.InstanceScaleRange.X, DrawTuning.Lod.InstanceScaleRange.Y, 1.0f) * FMath::Max3(DrawTuning.Lod.InstanceHeightScaleRange.X, DrawTuning.Lod.InstanceHeightScaleRange.Y, 1.0f) + 10.0f;
+	for (const FGridSampleGrassRing& Ring : DrawTuning.Lod.Rings.GetRuntimeValue().Rings)
+	{
+		if (Ring.Content == EGridSampleGrassRingContent::ImpostorCards)
+		{
+			// A card reaches past its root, so it can remain visible after the root leaves the view.
+			ReachCm = FMath::Max(ReachCm, GetHeightPlacementRadiusCm());
+			break;
+		}
+	}
 	const FVector BoxExtent(PlaneHalfExtentCm.X + ReachCm, PlaneHalfExtentCm.Y + ReachCm, FMath::Max(100.0f, ReachCm));
 	// Placement is a world-axis rect in absolute cm that ignores rotation and scale, so the bounds must too or a scaled component culls visible grass.
 	const FVector Center = LocalToWorld.GetLocation();

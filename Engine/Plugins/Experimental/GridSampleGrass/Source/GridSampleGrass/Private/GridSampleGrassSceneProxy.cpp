@@ -260,10 +260,19 @@ uint32 CardBinCapacity(const FRingDemandArgs& Args)
 {
 	const double DemandInstances = JitteredRingAreaCmSqr(Args) * Args.SlotsPerCmSqr * CardPassRateMax(Args);
 	const float WedgeShare = (1.0f + Args.AzimuthDitherFraction) / (float)FMath::Max(Args.NumAzimuths, 1u);
-	return (uint32)FMath::CeilToInt64(FMath::Min(DemandInstances * WedgeShare, (double)Args.MaxCandidateInstances));
+	// Cards pick their view from the clump rotation, so a bin holds a random share and needs headroom above the average.
+	const double BinInstances = DemandInstances * WedgeShare;
+	return (uint32)FMath::CeilToInt64(FMath::Min(BinInstances + 4.0 * FMath::Sqrt(BinInstances), (double)Args.MaxCandidateInstances));
 }
 
 } // namespace GridSampleGrassBinSizing
+
+// How far past its tip a bowed blade curve reaches, as a fraction of the tip offset. Zero for a gentle bow.
+static float GetBowOvershoot(float BowFraction)
+{
+	const float Control = 2.0f * BowFraction - 0.5f;
+	return Control > 1.0f ? Control * Control / (2.0f * Control - 1.0f) - 1.0f : 0.0f;
+}
 
 // Without the usage flag the vertex factory compiles no permutation for the material, so the pass gets no shaders.
 static UMaterialInterface* ValidateGrassMaterial(UMaterialInterface* Material, const TCHAR* SlotName, bool bRequireMasked = false, bool bRequireGrassAtlasSampler = false)
@@ -328,6 +337,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 
 	DebugName = Component->GetDebugFieldName();
 	Config.Tuning = Tuning;
+	Config.Tuning.Impostor.Sanitize();
 	bChunkField = Component->UsesChunkShapes();
 	bChunkPlanes = bChunkField && !Component->IsLandscapeHeightEnabled();
 	bUseHeight = Component->IsLandscapeHeightEnabled() || bChunkPlanes;
@@ -355,6 +365,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 			const bool bValid = RingIndex < Config.NumRings;
 			const FGridSampleGrassRing& Ring = SafeRings.Rings[bValid ? (int32)RingIndex : SafeRings.Rings.Num() - 1];
 			Config.RingContents[RingIndex] = Ring.Content;
+			Config.RingCardWidthScales[RingIndex] = bValid && Ring.Content == EGridSampleGrassRingContent::ImpostorCards ? Ring.CardWidthScale : 1.0f;
 			Config.RingMergedFootprintOverrides[RingIndex] = bValid ? Ring.MergedFootprintScale : 0.0f;
 			RingClumpLods[RingIndex] = bValid ? Ring.ClumpLod : 0;
 			RingAuthoredBlades[RingIndex] = bValid ? Ring.BladesPerClump : 0;
@@ -412,8 +423,9 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 		const int32 PlatformMaxTris = GridSampleGrassBladeTopology::SnapToPowerOfTwo(GridSampleGrassPlatform::ResolvePerPlatformInt(Tuning.Lod.MaxTrianglesPerBlade));
 		const int32 EffectiveMaxTris = FMath::Max(1, FMath::FloorToInt32((float)PlatformMaxTris * QualityLevel.BladeTriangleScale));
 		const int32 SimplifyRate = (PlatformMaxTris > 1) ? FMath::Min(GridSampleGrassBladeTopology::SnapToPowerOfTwo(FMath::Clamp(Tuning.Lod.LodSimplifyRate, 2, GridSampleGrassBladeTopology::MaxTrianglesPerBlade)), PlatformMaxTris) : 2;
-		// Step 0 of the chain is the full budget, and the capture always draws it.
-		Config.CaptureTrianglesPerBlade = EffectiveMaxTris;
+		// Full-detail capture can keep curved blades when the quality tier simplifies them.
+		Config.CaptureTrianglesPerBlade = Config.bAnyCardRing && Config.Tuning.Impostor.bCaptureFullDetail ? PlatformMaxTris : EffectiveMaxTris;
+		Config.CaptureBladesPerClump = Config.bAnyCardRing ? Config.Tuning.Impostor.CaptureBladesPerClump : GridSampleGrassBladesPerClumpLod0;
 		const int32 LastBladeLod = GridSampleGrassBladeTopology::NumBladeLodLevels(EffectiveMaxTris, SimplifyRate) - 1;
 		int32 PreviousRingTriangles = GridSampleGrassBladeTopology::MaxTrianglesPerBlade;
 		for (uint32 RingIndex = 0; RingIndex < Config.NumRings; ++RingIndex)
@@ -445,6 +457,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	float MaxBladeHeightCm = 0.0f;
 	float MaxClumpExtentCm = 0.0f;
 	float CaptureWidthPaddingCm = 0.0f;
+	FVector2f CaptureBowReachCm = FVector2f::ZeroVector;
 	for (uint32 TypeIndex = 0; TypeIndex < Config.NumTypes; ++TypeIndex)
 	{
 		FGridSampleGrassTypeDesc Type = Tuning.GrassTypes[TypeIndex];
@@ -459,13 +472,19 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 		// Leaning tips reach past the clump radius; both the capture volume and the cull margin need it.
 		MaxClumpExtentCm = FMath::Max(MaxClumpExtentCm, Type.ClumpRadiusCm + Type.BladeLeanFraction * Type.BladeHeightCm.Y);
 		const float TipWidthScale = Config.CaptureTrianglesPerBlade == 1 ? 1.0f + FMath::Clamp(Type.Advanced.TipWidthFraction, 0.0f, 1.0f) : 1.0f;
-		CaptureWidthPaddingCm = FMath::Max(CaptureWidthPaddingCm, 0.5f * Type.BladeWidthCm.Y * TipWidthScale * (Config.Tuning.Impostor.CaptureBladeWidthScale - 1.0f));
+		const float CaptureCountScale = 1.0f + (float(GridSampleGrassBladesPerClumpLod0) / Config.CaptureBladesPerClump - 1.0f) * FMath::Clamp(Type.Advanced.WidthCompensation, 0.0f, 1.0f);
+		CaptureWidthPaddingCm = FMath::Max(CaptureWidthPaddingCm, 0.5f * Type.BladeWidthCm.Y * TipWidthScale * (Config.Tuning.Impostor.CaptureBladeWidthScale * CaptureCountScale - 1.0f));
+		if (Config.bAnyCardRing && Config.CaptureTrianglesPerBlade > 1)
+		{
+			// A strongly bowed blade swings past its tip part way up, so the capture needs that extra room.
+			CaptureBowReachCm = FVector2f::Max(CaptureBowReachCm, FVector2f(GetBowOvershoot(Type.Advanced.BowLeanFraction) * FMath::Abs(Type.BladeLeanFraction), GetBowOvershoot(Type.Advanced.BowHeightFraction)) * Type.BladeHeightCm.Y);
+		}
 	}
 	Config.MaxBladeHeightCm = MaxBladeHeightCm;
 	Config.MaxClumpExtentCm = MaxClumpExtentCm;
 	// Wider blades need more image height when the capture camera is tilted, with up to a quarter of that height also needed to spread clumps apart.
 	const float CaptureHeightPaddingCm = CaptureWidthPaddingCm * FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Tuning.Impostor.CapturePitchDegrees))) * (4.0f / 3.0f);
-	Config.CaptureHalfSizeCm = FVector2f(MaxClumpExtentCm + 3.0f + CaptureWidthPaddingCm, MaxBladeHeightCm + 8.0f + CaptureHeightPaddingCm);
+	Config.CaptureHalfSizeCm = FVector2f(MaxClumpExtentCm + 3.0f + CaptureWidthPaddingCm, MaxBladeHeightCm + 8.0f + CaptureHeightPaddingCm) + CaptureBowReachCm;
 	Config.MaxBladeRadiusCm = MaxBladeHeightCm + MaxClumpExtentCm;
 	// One aggregate covers FootprintScale^2 clumps, so emit that many fewer.
 	{
@@ -507,6 +526,18 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	}
 
 	Config.MaxBladeRadiusCm += CaptureWidthPaddingCm + CaptureHeightPaddingCm;
+	const float MaxCardWidthScale = FMath::Max(FMath::Max(Config.RingCardWidthScales.X, Config.RingCardWidthScales.Y), FMath::Max(Config.RingCardWidthScales.Z, Config.RingCardWidthScales.W));
+	if (Config.bAnyCardRing)
+	{
+		// Round the bound up to the packed scale step so enlarged tips survive screen-edge culling.
+		const float CardScale = GridSampleGrassRoundUpCardScale(Config.Tuning.Impostor.DistanceScale, GridSampleGrassMaxCardDistanceScale);
+		const float MaxScale = FMath::Max(FMath::Abs(Tuning.Lod.InstanceScaleRange.X), FMath::Abs(Tuning.Lod.InstanceScaleRange.Y));
+		const float MaxHeightScale = FMath::Max(FMath::Abs(Tuning.Lod.InstanceHeightScaleRange.X), FMath::Abs(Tuning.Lod.InstanceHeightScaleRange.Y));
+		const float WidthScale = GridSampleGrassRoundUpCardScale(MaxCardWidthScale, GridSampleGrassMaxCardWidthScale);
+		// The card frame reaches half a width above the capture height, and a steep view shows it at full height whatever the height scale.
+		const float CardRadiusCm = (Config.CaptureHalfSizeCm.X * WidthScale + (Config.CaptureHalfSizeCm.Y + Config.CaptureHalfSizeCm.X) * FMath::Max(MaxHeightScale, 1.0f)) * MaxScale * CardScale;
+		Config.MaxBladeRadiusCm = FMath::Max(Config.MaxBladeRadiusCm, CardRadiusCm + 1.0f);
+	}
 	for (uint32 RingIndex = 0; RingIndex < Config.NumRings; ++RingIndex)
 	{
 		const EGridSampleGrassRingContent Content = Config.RingContents[RingIndex];
@@ -514,7 +545,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 		const int32 Blades = Config.RingBladesPerClump[RingIndex];
 		const float Footprint = Config.RingFootprintScales[RingIndex];
 		// Cards use slot 0's hull. Matching full-detail clumps share its capture mesh only when blade widths are unchanged.
-		if (Content == EGridSampleGrassRingContent::ImpostorCards || (Content == EGridSampleGrassRingContent::Clump && Triangles == Config.CaptureTrianglesPerBlade && Blades == GridSampleGrassBladesPerClumpLod0 && Config.Tuning.Impostor.CaptureBladeWidthScale == 1.0f))
+		if (Content == EGridSampleGrassRingContent::ImpostorCards || (Content == EGridSampleGrassRingContent::Clump && Triangles == Config.CaptureTrianglesPerBlade && Blades == GridSampleGrassBladesPerClumpLod0 && Config.CaptureBladesPerClump == GridSampleGrassBladesPerClumpLod0 && Config.Tuning.Impostor.CaptureBladeWidthScale == 1.0f))
 		{
 			RingMeshSlots[RingIndex] = GridSampleGrassMeshSlotCapture;
 			continue;
@@ -671,7 +702,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 				}
 				if (bIsCard)
 				{
-					Bin.IndexCount = (uint32)((GridSampleGrassImpostor::NumHullVertices - 2) * 3);
+					Bin.IndexCount = (uint32)(GridSampleGrassImpostor::NumCardTriangles(Config.Tuning.Impostor.bUseQuadCards) * 3);
 					Bin.StartIndex = 0;
 					Bin.BaseVertex = (TypeIndex * Config.NumAzimuths + Azimuth) * (uint32)GridSampleGrassImpostor::NumHullVertices;
 				}
@@ -842,7 +873,9 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		FGridSampleGrassClumpGeometry Geometry;
 		FGridSampleGrassTypeDesc CaptureType = Config.Types[TypeIndex];
 		CaptureType.BladeWidthCm *= Config.Tuning.Impostor.CaptureBladeWidthScale;
-		GridSampleGrassClumpMesh::Build(CaptureType, 0, 1.0f, Config.PlacementSeed, Config.CaptureTrianglesPerBlade, GridSampleGrassBladesPerClumpLod0, Geometry);
+		// Match the random layout used by live clumps with the same blade count.
+		const int32 CaptureLod = Config.CaptureBladesPerClump == GridSampleGrassBladesPerClumpLod0 ? 0 : 1;
+		GridSampleGrassClumpMesh::Build(CaptureType, CaptureLod, 1.0f, Config.PlacementSeed, Config.CaptureTrianglesPerBlade, Config.CaptureBladesPerClump, Geometry);
 		ClumpBuffers[TypeBase + GridSampleGrassMeshSlotCapture].Create(RHICmdList, TEXT("GridSampleGrass.ClumpCapture"), Geometry, bManualVertexFetch);
 		for (uint32 RingIndex = 0; RingIndex < Config.NumRings; ++RingIndex)
 		{
@@ -867,7 +900,8 @@ void FGridSampleGrassSceneProxy::CreateRenderThreadResources(FRHICommandListBase
 		TArray<FColor> Colors;
 		Colors.Init(FColor::White, NumHullVerts);
 		TArray<uint16> FanIndices;
-		for (uint16 Triangle = 0; Triangle < (uint16)(GridSampleGrassImpostor::NumHullVertices - 2); ++Triangle)
+		const uint16 NumTriangles = (uint16)GridSampleGrassImpostor::NumCardTriangles(Config.Tuning.Impostor.bUseQuadCards);
+		for (uint16 Triangle = 0; Triangle < NumTriangles; ++Triangle)
 		{
 			FanIndices.Add(0);
 			FanIndices.Add(Triangle + 2);
@@ -1513,8 +1547,8 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 		CaptureArgs.CapturePitchDegrees = Config.Tuning.Impostor.CapturePitchDegrees;
 		CaptureArgs.LocalHalfSizeCm = Config.CaptureHalfSizeCm;
 		CaptureArgs.NumCaptureClumps = Config.Tuning.Impostor.CaptureClumpsPerTile;
+		CaptureArgs.bUseQuadCards = Config.Tuning.Impostor.bUseQuadCards;
 		CaptureArgs.ClumpSpreadCm = Config.Tuning.Impostor.CaptureClumpSpread * Config.MaxClumpExtentCm;
-		CaptureArgs.AlbedoTint = FVector3f(Config.Tuning.Impostor.CaptureAlbedoTint.R, Config.Tuning.Impostor.CaptureAlbedoTint.G, Config.Tuning.Impostor.CaptureAlbedoTint.B);
 		CaptureArgs.TileSizePx = AtlasTileSizePx;
 		CaptureArgs.OpacityMaskClipValue = AtlasOpacityMaskClipValue;
 		GridSampleGrassImpostor::AddCapturePasses(GraphBuilder, ImpostorState, CaptureArgs, Atlas);
@@ -1540,6 +1574,10 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.ImpostorNearRampCm = Config.Tuning.Impostor.NearRampCm;
 	ExpandConfig.ImpostorFarFactor = Config.Tuning.Impostor.FarFactor;
 	ExpandConfig.ImpostorFarRampCm = Config.Tuning.Impostor.FarRampCm;
+	ExpandConfig.CardNearRampStartCm = Config.Tuning.Impostor.NearRampStartCm;
+	ExpandConfig.CardDistanceScale = Config.Tuning.Impostor.DistanceScale;
+	ExpandConfig.CardDistanceScaleStartCm = Config.Tuning.Impostor.DistanceScaleStartCm;
+	ExpandConfig.CardDistanceScaleEndCm = Config.Tuning.Impostor.DistanceScaleEndCm;
 	ExpandConfig.ImpostorNearScaleBoost = Config.Tuning.Impostor.NearScaleBoost;
 	ExpandConfig.ImpostorFarScaleBoost = Config.Tuning.Impostor.FarScaleBoost;
 	ExpandConfig.ImpostorOuterFadeCm = Config.Tuning.Impostor.OuterFadeCm;
@@ -1557,6 +1595,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.NumTotalRings = ResolveNumTotalRings();
 	// Keep geometry dense when the distance cap removes cards or their atlas is not ready.
 	ExpandConfig.GeoHandoffMinPassRate = Config.bAnyCardRing && ExpandConfig.NumTotalRings > Config.FirstCardRing ? Config.Tuning.Lod.GeoHandoffMinPassRate : 1.0f;
+	ExpandConfig.RingCardWidthScales = Config.RingCardWidthScales;
 	ExpandConfig.RingPassRateScales = FVector4f(Config.RingPassRateScales[0], Config.RingPassRateScales[1], Config.RingPassRateScales[2], Config.RingPassRateScales[3]);
 	ExpandConfig.NumAzimuths = Config.NumAzimuths;
 	ExpandConfig.ForceRing = ForceRing;
@@ -1564,7 +1603,11 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.ImpostorDensityScale = Config.ImpostorDensityScale;
 	ExpandConfig.RingEndsCm = Config.RingEndsCm;
 	ExpandConfig.ViewPositionCm = FVector2f((float)ViewOrigin.X, (float)ViewOrigin.Y);
-	ExpandConfig.ViewHeightCm = bUseHeight ? (float)ViewOrigin.Z : FMath::Abs((float)ViewOrigin.Z - Config.PlaneZCm);
+	ExpandConfig.ViewHeightCm = bUseHeight ? (float)ViewOrigin.Z : (float)ViewOrigin.Z - Config.PlaneZCm;
+	ExpandConfig.bOrthographicView = !View.IsPerspectiveProjection();
+	const FVector3f ToView = -FVector3f(View.GetViewDirection());
+	// Looking straight down leaves no ground direction, any fixed one keeps the cards consistent.
+	ExpandConfig.OrthographicToView = FVector3f(FMath::Abs(ToView.X) + FMath::Abs(ToView.Y) > UE_KINDA_SMALL_NUMBER ? ToView.X : 1.0f, ToView.Y, ToView.Z);
 	ExpandConfig.PlaneCenterCm = Config.PlaneCenterCm;
 	ExpandConfig.PlaneHalfExtentCm = Config.PlaneHalfExtentCm;
 	ExpandConfig.PlaneZCm = Config.PlaneZCm;
@@ -2194,6 +2237,8 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		uint32 Flags = 0u;
 		Flags |= Config.SplineMask ? GridSampleGrassExpansion::Flag_SplineMask : 0u;
 		Flags |= Config.bUseDeformationMap ? GridSampleGrassExpansion::Flag_Deformation : 0u;
+		Flags |= Config.CardDistanceScale > 1.0f ? GridSampleGrassExpansion::Flag_CardDistanceScale : 0u;
+		Flags |= Config.bOrthographicView ? GridSampleGrassExpansion::Flag_OrthographicView : 0u;
 		const uint32 SlotsPerCellAxis = FMath::Max(Config.SlotsPerCellAxis, 1u);
 		Parameters->GridParams = FUintVector4((uint32)Config.GridResolution, SlotsPerCellAxis, Config.PlacementSeed, Config.NumTypes);
 		Parameters->BinParams = FUintVector4(Config.NumTotalRings, Config.NumAzimuths, ForcedRing | (ForcedType << 16u), Flags);
@@ -2221,6 +2266,7 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 		const float CardDensity = Config.ImpostorDensityScale * Config.DensityScale;
 		Parameters->CardDensityParams = FVector4f(CardDensity * Config.ImpostorNearBoost, CardDensity, Config.ImpostorFarFactor, SafeInverse(Config.ImpostorOuterFadeCm));
 		Parameters->CardRampParams = FVector4f(SafeInverse(Config.ImpostorNearRampCm), SafeInverse(Config.ImpostorFarRampCm), Config.ImpostorNearScaleBoost, Config.ImpostorFarScaleBoost);
+		Parameters->RingCardWidthScales = Config.RingCardWidthScales;
 		Parameters->RingPassRateScales = Config.RingPassRateScales;
 		for (uint32 RingIndex = 0; RingIndex < Config.NumTotalRings; ++RingIndex)
 		{
@@ -2231,6 +2277,9 @@ FOutputs AddExpansionPasses(FRDGBuilder& GraphBuilder, FRDGTextureRef SeedTextur
 			}
 		}
 		Parameters->CardShapeParams = FVector3f(SafeInverse(Config.ImpostorShrinkFadeCm), Config.AzimuthDitherFraction / (float)FMath::Max(Config.NumAzimuths, 1u), Config.CardYawJitter);
+		Parameters->OrthographicToView = Config.OrthographicToView;
+		const float NearRampStartCm = Config.CardNearRampStartCm >= 0.0f ? Config.CardNearRampStartCm : Config.CardBandStartCm;
+		Parameters->CardSizeParams = FVector4f(Config.CardDistanceScaleStartCm, SafeInverse(Config.CardDistanceScaleEndCm - Config.CardDistanceScaleStartCm), (Config.CardDistanceScale - 1.0f) * 0.5f, NearRampStartCm);
 		Parameters->DistanceParams = FVector4f(Config.CellSizeCm, Config.MaxBladeRadiusCm, Config.CardBandStartCm, Config.CardBandFarStartCm);
 		Parameters->MaxDrawDistanceCm = Config.MaxDrawDistanceCm;
 		// An unused plane gets a huge W so it can never reject, keeping the shader's loop a fixed four.
@@ -2339,14 +2388,13 @@ namespace GridSampleGrassImpostor
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCapturePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FGridSampleGrassCaptureVS::FParameters, VS)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FGridSampleGrassCapturePS::FParameters, PS)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
 /** AngleRad is the view azimuth, a copy varies its silhouette by offsetting it, which is the same as yawing the clump. RecedeCm pushes the copy away along the view forward axis. */
-static FMatrix44f MakeCaptureMatrix(float AngleRad, float PitchDegrees, const FVector2f& LocalHalfSizeCm, float RecedeCm)
+static FMatrix44f MakeCaptureMatrix(float AngleRad, float PitchDegrees, const FVector2f& LocalHalfSizeCm, float RecedeCm, float DepthExtentCm)
 {
-	// Right vector across the capture view; up is +Z; flat ortho projection, depth constant.
+	// Right vector across the capture view, up is +Z.
 	const FVector2f Right(-FMath::Sin(AngleRad), FMath::Cos(AngleRad));
 	// The downward pitch matches the grazing angle cards are seen at, showing tips rather than roots.
 	const float PitchRad = FMath::DegreesToRadians(PitchDegrees);
@@ -2360,7 +2408,12 @@ static FMatrix44f MakeCaptureMatrix(float AngleRad, float PitchDegrees, const FV
 	Matrix.M[1][1] = Forward.Y * RisePerCm;
 	Matrix.M[2][1] = FMath::Cos(PitchRad) * 2.0f / LocalHalfSizeCm.Y;
 	Matrix.M[3][1] = -1.0f + RecedeCm * RisePerCm;
-	Matrix.M[3][2] = 0.5f;
+	// Real depth, so the nearest blade surface wins where curved blades overlap.
+	const float DepthScale = 0.5f / DepthExtentCm;
+	Matrix.M[0][2] = -Forward.X * FMath::Cos(PitchRad) * DepthScale;
+	Matrix.M[1][2] = -Forward.Y * FMath::Cos(PitchRad) * DepthScale;
+	Matrix.M[2][2] = FMath::Sin(PitchRad) * DepthScale;
+	Matrix.M[3][2] = 0.5f - RecedeCm * FMath::Cos(PitchRad) * DepthScale;
 	Matrix.M[3][3] = 1.0f;
 	return Matrix;
 }
@@ -2379,12 +2432,14 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 	// Use single-mip intermediates: OpenGL cannot expose atlas mip zero and coverage cannot sample what it writes.
 	const FRDGTextureDesc CaptureDesc = FRDGTextureDesc::Create2D(AtlasSize, Atlas->Desc.Format, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable);
 	FRDGTextureRef CaptureAtlas = GraphBuilder.CreateTexture(CaptureDesc, TEXT("GridSampleGrass.AtlasCapture"));
+	const FRDGTextureDesc DepthDesc = FRDGTextureDesc::Create2D(AtlasSize, PF_DepthStencil, FClearValueBinding::DepthFar, TexCreate_DepthStencilTargetable);
+	FRDGTextureRef CaptureDepth = GraphBuilder.CreateTexture(DepthDesc, TEXT("GridSampleGrass.AtlasCaptureDepth"));
 	AddClearRenderTargetPass(GraphBuilder, CaptureAtlas, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
 
 	{
 		FCapturePassParameters* PassParameters = GraphBuilder.AllocParameters<FCapturePassParameters>();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(CaptureAtlas, ERenderTargetLoadAction::ELoad);
-		PassParameters->PS.CaptureAlbedoTint = Args.AlbedoTint;
+		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(CaptureDepth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 
 		// Copy what the lambda needs. Views into Args stay valid because the proxy owns the meshes.
 		TArray<const FGridSampleGrassClumpBuffers*, TInlineAllocator<8>> TypeMeshes(Args.TypeMeshes);
@@ -2398,39 +2453,36 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 		// Capped at a quarter tile, or the spread clips and cards outgrow the clumps they replace.
 		const float RisePerCm = FMath::Sin(FMath::DegreesToRadians(CapturePitch)) * 2.0f / LocalHalfSizeCm.Y;
 		const float SpreadCm = (RisePerCm > UE_SMALL_NUMBER) ? FMath::Min(Args.ClumpSpreadCm, 0.5f / RisePerCm) : 0.0f;
-		const FGridSampleGrassCapturePS::FParameters PSParameters = PassParameters->PS;
 		const EShaderPlatform ShaderPlatform = Args.ShaderPlatform;
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("GridSampleGrass.ImpostorCapture %d tiles x %d clumps", NumTypes * NumAzimuths, NumCopies), PassParameters, ERDGPassFlags::Raster,
-			[TypeMeshes, LocalHalfSizeCm, TilePx, TileStride, TilePadding, NumAz, CapturePitch, NumCopies, SpreadCm, PSParameters, ShaderPlatform](FRHICommandList& RHICmdList)
+			[TypeMeshes, LocalHalfSizeCm, TilePx, TileStride, TilePadding, NumAz, CapturePitch, NumCopies, SpreadCm, ShaderPlatform](FRHICommandList& RHICmdList)
 		{
 			TShaderMapRef<FGridSampleGrassCaptureVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
 			TShaderMapRef<FGridSampleGrassCapturePS> PixelShader(GetGlobalShaderMap(ShaderPlatform));
 
-			// Albedo capture needs only position and color, so it packs its own compact layout instead of the clump's four slots.
+			// Capture the same curved surface normals used by the geometry.
 			FVertexDeclarationElementList Elements;
 			Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
-			Elements.Add(FVertexElement(1, 0, VET_Color, 1, sizeof(FColor)));
+			Elements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal)));
 			FVertexDeclarationRHIRef VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
-
 			for (int32 TypeIndex = 0; TypeIndex < TypeMeshes.Num(); ++TypeIndex)
 			{
 				const FGridSampleGrassClumpBuffers* Mesh = TypeMeshes[TypeIndex];
 				RHICmdList.SetStreamSource(0, Mesh->PositionBuffer.VertexBufferRHI, 0);
-				RHICmdList.SetStreamSource(1, Mesh->ColorBuffer.VertexBufferRHI, 0);
+				RHICmdList.SetStreamSource(1, Mesh->NormalBuffer.VertexBufferRHI, 0);
 
 				for (int32 AzimuthIndex = 0; AzimuthIndex < NumAz; ++AzimuthIndex)
 				{
@@ -2440,7 +2492,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 
 					const float BaseAngle = (float)AzimuthIndex * 2.0f * UE_PI / (float)NumAz;
 
-					// Back to front: no depth test, so the nearest copy has to be drawn last to win.
+					// Every copy in a tile shares one depth range, so the depth test sorts them.
 					for (int32 CopyIndex = NumCopies - 1; CopyIndex >= 0; --CopyIndex)
 					{
 						const float CopyFraction = (NumCopies > 1) ? (float)CopyIndex / (float)(NumCopies - 1) : 0.0f;
@@ -2448,7 +2500,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 						const float YawRad = (float)CopyIndex * 2.39996323f;
 
 						FGridSampleGrassCaptureVS::FParameters VSParameters;
-						VSParameters.CaptureLocalToClip = MakeCaptureMatrix(BaseAngle + YawRad, CapturePitch, LocalHalfSizeCm, CopyFraction * SpreadCm);
+						VSParameters.CaptureLocalToClip = MakeCaptureMatrix(BaseAngle + YawRad, CapturePitch, LocalHalfSizeCm, CopyFraction * SpreadCm, LocalHalfSizeCm.X + LocalHalfSizeCm.Y + SpreadCm);
 						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
 
 						RHICmdList.DrawIndexedPrimitive(Mesh->IndexBuffer.IndexBufferRHI, 0, 0, Mesh->NumVertices, 0, Mesh->NumIndices / 3, 1);
@@ -2552,6 +2604,7 @@ void AddCapturePasses(FRDGBuilder& GraphBuilder, FGridSampleGrassImpostorState& 
 				Parameters->HullTileSize = FIntPoint(Args.TileSizePx, Args.TileSizePx);
 				Parameters->HullLocalHalfSizeCm = Args.LocalHalfSizeCm;
 				Parameters->HullVertexBase = (uint32)((TypeIndex * NumAzimuths + AzimuthIndex) * NumHullVertices);
+				Parameters->HullUseQuad = Args.bUseQuadCards ? 1u : 0u;
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("GridSampleGrass.HullFit t%d a%d", TypeIndex, AzimuthIndex), ERDGPassFlags::Compute, Shader, Parameters, FIntVector(1, 1, 1));
 			}
 		}

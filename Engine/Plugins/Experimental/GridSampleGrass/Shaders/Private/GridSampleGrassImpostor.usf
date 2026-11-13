@@ -3,25 +3,34 @@
 #include "/Engine/Private/Common.ush"
 
 float4x4 CaptureLocalToClip;
-float3 CaptureAlbedoTint;
 
 void CaptureMainVS(
 	in float3 InPosition : ATTRIBUTE0,
-	in half4 InColor : ATTRIBUTE1,
+	in float4 InNormal : ATTRIBUTE1,
 	out float4 OutPosition : SV_POSITION,
-	out half4 OutColor : TEXCOORD0)
+	out float3 OutCaptureNormal : TEXCOORD1)
 {
 	OutPosition = mul(float4(InPosition, 1.0), CaptureLocalToClip);
-	// It needs the same platform swizzle.
-	OutColor = InColor FCOLOR_COMPONENT_SWIZZLE;
+	// Squeeze the image vertically so the footprint below the root fits, using the same frame as the hull.
+	const float2 RightAxis = float2(CaptureLocalToClip[0][0], CaptureLocalToClip[1][0]);
+	const float HalfWidth = rcp(length(RightAxis));
+	const float Height = 2.0 / length(float3(CaptureLocalToClip[0][1], CaptureLocalToClip[1][1], CaptureLocalToClip[2][1]));
+	OutPosition.y *= Height / (Height + 2.0 * HalfWidth);
+	// Turn the blade normal into the capture basis here. Back faces keep their built normal, so a blade material that flips them will light slightly differently.
+	const float2 Right = RightAxis * HalfWidth;
+	const float3 Normal = TangentBias(InNormal.xyz);
+	OutCaptureNormal = float3(dot(Normal.xy, Right), dot(Normal.xy, float2(Right.y, -Right.x)), Normal.z);
 }
 
 void CaptureMainPS(
 	in float4 InPosition : SV_POSITION,
-	in half4 InColor : TEXCOORD0,
+	in float3 InCaptureNormal : TEXCOORD1,
 	out half4 OutColor : SV_Target0)
 {
-	OutColor = half4(InColor.rgb * (half3)CaptureAlbedoTint, 1.0);
+	// RGB stores the blade normal in the capture basis, alpha stores coverage.
+	// Opposite normals can cancel out between two rows of a sharply bent blade, so fall back to straight up there.
+	const float NormalLength = length(InCaptureNormal);
+	OutColor = half4((NormalLength > 0.001 ? InCaptureNormal / NormalLength : float3(0.0, 0.0, 1.0)) * 0.5 + 0.5, 1.0);
 }
 
 Texture2D<float4> DilateSource;
@@ -128,16 +137,76 @@ float GridSampleGrassQuantizeAtlasAlpha(float Alpha)
 	return floor(saturate(Alpha) * 255.0 + 0.5) / 255.0;
 }
 
-uint GridSampleGrassCountFilteredCoverage(Texture2D<float4> Source, int2 Texel, int2 TileMin, int2 TileMax, float Scale)
+float GridSampleGrassFavourThinAlpha(float Alpha, float LocalMean)
+{
+	// Give sparse branches more weight before matching the tile's original covered area.
+	return Alpha * clamp(0.5 / (LocalMean + 0.1), 0.5, 4.0);
+}
+
+float GridSampleGrassGetCoverageAlpha(Texture2D<float4> Source, int2 Texel, int2 TileMin, int2 TileMax, bool bFavourBranches)
+{
+	const float Alpha = Source.Load(int3(Texel, 0)).a;
+	if (!bFavourBranches)
+	{
+		return Alpha;
+	}
+	float Sum = 0.0;
+	UNROLL
+	for (int Y = -1; Y <= 1; ++Y)
+	{
+		UNROLL
+		for (int X = -1; X <= 1; ++X)
+		{
+			Sum += Source.Load(int3(clamp(Texel + int2(X, Y), TileMin, TileMax), 0)).a;
+		}
+	}
+	return GridSampleGrassFavourThinAlpha(Alpha, Sum / 9.0);
+}
+
+uint GridSampleGrassCountFilteredCoverage(Texture2D<float4> Source, int2 Texel, int2 TileMin, int2 TileMax, float Scale, bool bFavourBranches)
 {
 	float Alpha[9];
+	float Neighborhood[25];
+	if (bFavourBranches)
+	{
+		// Reuse the overlapping neighborhoods across the nine bilinear input texels.
+		UNROLL
+		for (int Y = 0; Y < 5; ++Y)
+		{
+			UNROLL
+			for (int X = 0; X < 5; ++X)
+			{
+				Neighborhood[Y * 5 + X] = Source.Load(int3(clamp(Texel + int2(X - 2, Y - 2), TileMin, TileMax), 0)).a;
+			}
+		}
+	}
 	UNROLL
 	for (int Y = 0; Y < 3; ++Y)
 	{
 		UNROLL
 		for (int X = 0; X < 3; ++X)
 		{
-			Alpha[Y * 3 + X] = GridSampleGrassQuantizeAtlasAlpha(Source.Load(int3(clamp(Texel + int2(X - 1, Y - 1), TileMin, TileMax), 0)).a * Scale);
+			float Value;
+			if (bFavourBranches)
+			{
+				const int2 Center = clamp(Texel + int2(X - 1, Y - 1), TileMin, TileMax) - Texel + 2;
+				float Sum = 0.0;
+				UNROLL
+				for (int DY = 0; DY < 3; ++DY)
+				{
+					UNROLL
+					for (int DX = 0; DX < 3; ++DX)
+					{
+						Sum += Neighborhood[(Center.y + DY - 1) * 5 + Center.x + DX - 1];
+					}
+				}
+				Value = GridSampleGrassFavourThinAlpha(Neighborhood[Center.y * 5 + Center.x], Sum / 9.0);
+			}
+			else
+			{
+				Value = Source.Load(int3(clamp(Texel + int2(X - 1, Y - 1), TileMin, TileMax), 0)).a;
+			}
+			Alpha[Y * 3 + X] = GridSampleGrassQuantizeAtlasAlpha(Value * Scale);
 		}
 	}
 	// Four bilinear coverage samples per texel catch thin filtered edges that texel-center counts can miss.
@@ -174,7 +243,7 @@ void BaseCoverageMainCS(uint3 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupI
 	for (uint Index = ThreadIndex; Index < BasePixels; Index += uint(COVERAGE_THREADS))
 	{
 		const int2 Texel = BaseOrigin + int2(Index % uint(CoverageBaseTile.z), Index / uint(CoverageBaseTile.z));
-		BaseCount += GridSampleGrassCountFilteredCoverage(CoverageBase, Texel, BaseOrigin, BaseOrigin + CoverageBaseTile.z - 1, 1.0);
+		BaseCount += GridSampleGrassCountFilteredCoverage(CoverageBase, Texel, BaseOrigin, BaseOrigin + CoverageBaseTile.z - 1, 1.0, false);
 	}
 	BaseCount = GridSampleGrassReduceCoverage(ThreadIndex, BaseCount);
 	if (ThreadIndex == 0u)
@@ -193,11 +262,13 @@ void MipCoverageMainCS(uint3 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIn
 	const uint BaseCount = CoverageBaseCounts[GroupId.y * uint(CoverageTileCount.x) + GroupId.x];
 	const uint BasePixels = uint(CoverageBaseTile.z * CoverageBaseTile.z);
 	const uint MipPixels = uint(CoverageMipTile.z * CoverageMipTile.z);
+	// A tile with nothing visible at full size stays empty in its mips.
+	const bool bFavourBranches = CoverageMipTile.z <= 32 && BaseCount > 0u;
 	float MinAlpha = 1.0;
 	for (uint Index = ThreadIndex; Index < MipPixels; Index += uint(COVERAGE_THREADS))
 	{
 		const int2 Texel = MipOrigin + CoverageMipTile.y + int2(Index % uint(CoverageMipTile.z), Index / uint(CoverageMipTile.z));
-		const float Alpha = CoverageSource.Load(int3(Texel, 0)).a;
+		const float Alpha = GridSampleGrassGetCoverageAlpha(CoverageSource, Texel, MipMin, MipMax, bFavourBranches);
 		MinAlpha = Alpha > 0.0 ? min(MinAlpha, Alpha) : MinAlpha;
 	}
 	CoverageMinAlpha[ThreadIndex] = MinAlpha;
@@ -229,7 +300,7 @@ void MipCoverageMainCS(uint3 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIn
 			for (uint Index = ThreadIndex; Index < MipPixels; Index += uint(COVERAGE_THREADS))
 			{
 				const int2 Texel = MipOrigin + CoverageMipTile.y + int2(Index % uint(CoverageMipTile.z), Index / uint(CoverageMipTile.z));
-				Count += GridSampleGrassCountFilteredCoverage(CoverageSource, Texel, MipMin, MipMax, CoverageTestScale);
+				Count += GridSampleGrassCountFilteredCoverage(CoverageSource, Texel, MipMin, MipMax, CoverageTestScale, bFavourBranches);
 			}
 		}
 		Count = GridSampleGrassReduceCoverage(ThreadIndex, Count);
@@ -259,7 +330,8 @@ void MipCoverageMainCS(uint3 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIn
 		const int2 Texel = MipOrigin + int2(Index % uint(CoverageMipTile.x), Index / uint(CoverageMipTile.x));
 		const float4 Sample = CoverageSource.Load(int3(Texel, 0));
 		const bool bInsideInterior = all(Texel >= MipMin) && all(Texel <= MipMax);
-		CoverageTarget[Texel] = float4(Sample.rgb, bInsideInterior ? GridSampleGrassQuantizeAtlasAlpha(Sample.a * CoverageBestScale) : 0.0);
+		const float Alpha = bInsideInterior ? GridSampleGrassGetCoverageAlpha(CoverageSource, Texel, MipMin, MipMax, bFavourBranches) : 0.0;
+		CoverageTarget[Texel] = float4(Sample.rgb, GridSampleGrassQuantizeAtlasAlpha(Alpha * CoverageBestScale));
 	}
 }
 
@@ -270,6 +342,7 @@ int2 HullTileOrigin;
 int2 HullTileSize;
 float2 HullLocalHalfSizeCm;		// x: half width, y: full height of the capture volume
 uint HullVertexBase;			// first output vertex index for this tile
+uint HullUseQuad;
 
 #define HULL_SUPPORT_DIRECTION_COUNT 8 // Octagon support directions. Must match GridSampleGrassImpostor::NumHullVertices.
 #define HULL_FIT_THREADS 64
@@ -346,16 +419,31 @@ void HullFitMainCS(uint3 GroupThreadId : SV_GroupThreadID)
 	{
 		const float2 TileCenter = float2(HullTileSize) * HullTileCenterFraction;
 		float2 Texel = GroupMaxTexel[ThreadIndex];
-		Texel += normalize(TileCenter - Texel + HullNormalizeEpsilon);
+		if (HullUseQuad != 0u)
+		{
+			// Pad by one texel so filtering keeps thin tips inside the quad. Coarse mips can spill a little further, a wider pad would cost pixels on every card.
+			const float2 MinTexel = max(float2(GroupMaxTexel[4].x, GroupMaxTexel[6].y) - 1.0, 0.0);
+			// A texel is named by its low corner, so the high side needs two to get the same one texel pad.
+			const float2 MaxTexel = min(float2(GroupMaxTexel[0].x, GroupMaxTexel[2].y) + 2.0, float2(HullTileSize));
+			const uint Corner = ThreadIndex & 3u;
+			Texel = float2(Corner < 2u ? MaxTexel.x : MinTexel.x, Corner == 0u || Corner == 3u ? MinTexel.y : MaxTexel.y);
+		}
+		else
+		{
+			Texel += normalize(TileCenter - Texel + HullNormalizeEpsilon);
+		}
 
-		// Tile space: x across [0..TileSize.x] -> local [-HalfWidth..+HalfWidth]; y down [0..TileSize.y] -> local z [Height..0].
+		// Match the expanded capture frame, including the footprint below the root.
 		const float LocalX = (Texel.x / (float)HullTileSize.x) * 2.0 * HullLocalHalfSizeCm.x - HullLocalHalfSizeCm.x;
-		const float LocalZ = (1.0 - Texel.y / (float)HullTileSize.y) * HullLocalHalfSizeCm.y;
+		const float FrameHeightCm = HullLocalHalfSizeCm.y + 2.0 * HullLocalHalfSizeCm.x;
+		const float LocalZ = (1.0 - Texel.y / (float)HullTileSize.y) * FrameHeightCm - HullLocalHalfSizeCm.x;
+		// Cards have no depth, so the spare middle value holds the height of this tile's tallest tip for the card shader.
+		const float TipZ = (1.0 - GroupMaxTexel[6].y / (float)HullTileSize.y) * FrameHeightCm - HullLocalHalfSizeCm.x;
 
 		const uint VertexIndex = HullVertexBase + ThreadIndex;
 		const uint PositionBase = VertexIndex * HullPositionFloatCount;
 		HullPositions[PositionBase + 0u] = LocalX;
-		HullPositions[PositionBase + 1u] = 0.0;
+		HullPositions[PositionBase + 1u] = TipZ;
 		HullPositions[PositionBase + 2u] = LocalZ;
 
 		float2 AtlasSize;

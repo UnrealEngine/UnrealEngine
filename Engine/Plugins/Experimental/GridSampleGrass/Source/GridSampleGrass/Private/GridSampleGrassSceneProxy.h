@@ -37,9 +37,11 @@ struct FGridSampleGrassBinInfo
 
 namespace GridSampleGrassExpansion
 {
-	/** Bits of the shader's BinParams.w, so the two dispatch-uniform branches cost no uniform each. */
+	/** Uniform flags shared with the expansion shader. */
 	inline constexpr uint32 Flag_SplineMask = 1u;
 	inline constexpr uint32 Flag_Deformation = 2u;
+	inline constexpr uint32 Flag_CardDistanceScale = 4u;
+	inline constexpr uint32 Flag_OrthographicView = 8u;
 
 	struct FConfig
 	{
@@ -65,6 +67,7 @@ namespace GridSampleGrassExpansion
 		int32 ForceType = -1;
 		/** Resolved ring density with merged footprint thinning applied. */
 		FVector4f RingPassRateScales = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+		FVector4f RingCardWidthScales = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		float ImpostorDensityScale = 0.4f;
 		/** Slots along one cell axis; the slot count per cell is its square, derived where it is dispatched. */
 		uint32 SlotsPerCellAxis = 4;
@@ -105,6 +108,10 @@ namespace GridSampleGrassExpansion
 		float ImpostorNearRampCm = 300.0f;
 		float ImpostorFarFactor = 0.5f;
 		float ImpostorFarRampCm = 400.0f;
+		float CardNearRampStartCm = -1.0f;
+		float CardDistanceScale = 1.0f;
+		float CardDistanceScaleStartCm = 0.0f;
+		float CardDistanceScaleEndCm = 4000.0f;
 		float ImpostorNearScaleBoost = 0.15f;
 		float ImpostorFarScaleBoost = 0.55f;
 		float ImpostorOuterFadeCm = 450.0f;
@@ -113,8 +120,12 @@ namespace GridSampleGrassExpansion
 		float CardYawJitter = 0.03f;
 		FVector4f RingEndsCm = FVector4f(400.0f, 900.0f, 1400.0f, 1800.0f);
 		FVector2f ViewPositionCm = FVector2f::ZeroVector;
-		/** Camera height above the plane, or absolute world Z when bUseHeight is enabled. */
+		/** Signed camera height relative to the plane, negative below it, or absolute world Z when bUseHeight is enabled. */
 		float ViewHeightCm = 0.0f;
+		/** Orthographic views look along one direction, so cards there share one facing instead of each turning to the camera position. */
+		bool bOrthographicView = false;
+		/** xy: ground direction toward the orthographic camera, never zero. z: pitch sine. */
+		FVector3f OrthographicToView = FVector3f(1.0f, 0.0f, 0.0f);
 		FVector2f PlaneCenterCm = FVector2f::ZeroVector;
 		FVector2f PlaneHalfExtentCm = FVector2f(1000.0f, 1000.0f);
 		float PlaneZCm = 0.0f;
@@ -205,6 +216,8 @@ namespace GridSampleGrassImpostor
 {
 	/** Octagon hull: fixed, the hull-fit shader's groupshared arrays are sized for 8 support directions. */
 	constexpr int32 NumHullVertices = 8;
+	/** Two triangles for a quad card, otherwise a fan over the fitted outline. */
+	constexpr int32 NumCardTriangles(bool bQuadCards) { return bQuadCards ? 2 : NumHullVertices - 2; }
 
 	struct FCaptureArgs
 	{
@@ -222,10 +235,9 @@ namespace GridSampleGrassImpostor
 		FVector2f LocalHalfSizeCm = FVector2f(40.0f, 40.0f);
 		/** Clump copies per tile, rotated and receding so a tile reads as a patch instead of one clump. */
 		int32 NumCaptureClumps = 4;
+		bool bUseQuadCards = false;
 		/** Recession of the furthest copy in cm, capped internally so the silhouette stays in the tile. */
 		float ClumpSpreadCm = 30.0f;
-		/** Multiplies the captured albedo. The capture bakes no lighting, so there is no sun here. */
-		FVector3f AlbedoTint = FVector3f(1.0f, 1.0f, 1.0f);
 	};
 
 	/** Captures all (type x azimuth) tiles into Atlas (registered by the caller) and fits hulls. Fills State. */
@@ -434,12 +446,14 @@ public:
 		float CardBandFarStartCm = 0.0f;
 		/** Resolved ring density, divided by the merged footprint area where applicable. */
 		float RingPassRateScales[GridSampleGrassMaxRings] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		FVector4f RingCardWidthScales = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		/** Per-ring merged footprint, 1 when the ring is not merged. Drives the mesh and the cull margin. */
 		float RingFootprintScales[GridSampleGrassMaxRings] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		/** Authored per-ring override before defaulting; 0 means inherit the grass type's. */
 		float RingMergedFootprintOverrides[GridSampleGrassMaxRings] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		/** Triangle budget of the capture mesh. */
 		int32 CaptureTrianglesPerBlade = 1;
+		int32 CaptureBladesPerClump = GridSampleGrassBladesPerClumpLod0;
 		/** Per-ring triangle budget. */
 		int32 RingTrianglesPerBlade[GridSampleGrassMaxRings] = { 1, 1, 1, 1 };
 		/** Per-ring blade count after the unset fallback. 0 for card rings. */

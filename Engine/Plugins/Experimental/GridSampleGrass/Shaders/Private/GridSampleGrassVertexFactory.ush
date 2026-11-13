@@ -28,7 +28,7 @@ struct FGridSampleGrassVertexData
 
 	float2 InstancePosNorm : ATTRIBUTE8;	// unorm16x2: position inside clipmap
 	HALF4_TYPE InstanceParams0 : ATTRIBUTE9;	// unorm8x4: rotation, scale, height scale, color variation
-	HALF4_TYPE InstanceParams1 : ATTRIBUTE10;	// unorm8x4: bend x, bend y (biased), unused, shrink
+	HALF4_TYPE InstanceParams1 : ATTRIBUTE10;	// unorm8x4: bend x/card width, bend y/card pitch, card size growth, shrink
 	float InstanceRootZ : ATTRIBUTE11;	// float: added to the plane Z, 0 on planar fields
 
 	uint InstanceId : SV_InstanceID;
@@ -84,7 +84,8 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if GRIDSAMPLEGRASS_IMPOSTOR
-	nointerpolation half InstanceTint : COLOR0;
+	// x: tint, y: card UV scale, z: height up the clump times the UV scale. Keep them in one varying, a separate one read back wrong on Switch.
+	float3 CardValues : COLOR0;
 #elif INTERPOLATE_VERTEX_COLOR
 	half4 VertexColor : COLOR0;
 #endif
@@ -102,6 +103,10 @@ struct FVertexFactoryIntermediates
 	float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
 #endif
 	float3 WorldPosition;
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	float CardUVScale;
+	float CardHeight;
+#endif
 	half3 WorldNormal;
 	half3x3 TangentToWorld;
 	FSceneDataIntermediates SceneData;
@@ -126,6 +131,17 @@ float3 GridSampleGrassComputeWorldPosition(FGridSampleGrassVertexData Input, out
 	const half3 Local = half3(Input.Position.xyz);
 	const half2 Rotated = half2(Local.x * CosRot - Local.y * SinRot, Local.x * SinRot + Local.y * CosRot);
 	half3 Offset = half3(Rotated * Scale * Shrink, Local.z * Scale * HeightScale * Shrink);
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	// Scale the card by how tall the clump looks from this pitch. The baked ground footprint scales with it, a known approximation.
+	const half SinPitch = half(Input.InstanceParams1.y) * half(2.0) - half(1.0);
+	const half CosPitch = sqrt(saturate(half(1.0) - SinPitch * SinPitch));
+	const half ProjectedScale = sqrt(SinPitch * SinPitch + HeightScale * HeightScale * CosPitch * CosPitch);
+	const half CardScale = Scale * Shrink * (half(1.0) + half(2.0) * half(Input.InstanceParams1.z));
+	const half CardX = Local.x * CardScale * (half(1.0) + half(5.0) * half(Input.InstanceParams1.x));
+	const half CardY = Local.z * CardScale * ProjectedScale;
+	Offset.xy = half2(CosRot, SinRot) * CardX + half2(SinRot, -CosRot) * CardY * SinPitch;
+	Offset.z = CardY * CosPitch;
+#else
 
 	const half MaxBladeHeight = max(half(GridSampleGrassVF.BladeParams.x), half(1.0));
 	const half HeightFrac = saturate(Local.z / MaxBladeHeight);
@@ -134,6 +150,7 @@ float3 GridSampleGrassComputeWorldPosition(FGridSampleGrassVertexData Input, out
 	const half2 Bend = half2(Input.InstanceParams1.xy * 2.0 - 1.0);
 	Offset.xy += Bend * TipWeight * MaxBladeHeight * half(GridSampleGrassVF.BladeParams.y);
 	Offset.z *= half(1.0) - half(GridSampleGrassVF.BladeParams.z) * length(Bend) * TipWeight;
+#endif
 
 	return float3(InstanceXY, InstanceZ) + Offset;
 }
@@ -218,7 +235,8 @@ half3 GridSampleGrassGetPixelWorldNormalCenter(FVertexFactoryInterpolantsVSToPS 
 half4 GridSampleGrassGetPixelVertexColor(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 #if GRIDSAMPLEGRASS_IMPOSTOR
-	half4 VertexColor = half4(Interpolants.InstanceTint.xxx, 1.0);
+	// Alpha tells the card material how far up the clump this pixel is, 0 at the root and 1 at the tallest tip.
+	half4 VertexColor = half4(half(Interpolants.CardValues.x).xxx, half(saturate(Interpolants.CardValues.z / max(Interpolants.CardValues.y, 0.0001))));
 	if (GridSampleGrassVF.DebugParams.x > 0.5)
 	{
 		VertexColor.rgb = half3(GridSampleGrassVF.DebugParams.yzw);
@@ -246,7 +264,7 @@ void GridSampleGrassStoreModeInterpolants(FVertexFactoryIntermediates Intermedia
 #endif
 
 #if GRIDSAMPLEGRASS_IMPOSTOR
-	Interpolants.InstanceTint = GridSampleGrassGetInstanceTint(Intermediates.VertexData);
+	Interpolants.CardValues = float3(GridSampleGrassGetInstanceTint(Intermediates.VertexData), Intermediates.CardUVScale, Intermediates.CardHeight * Intermediates.CardUVScale);
 #elif INTERPOLATE_VERTEX_COLOR
 	Interpolants.VertexColor = Intermediates.VertexColor;
 #endif
@@ -280,6 +298,27 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	half SinRot;
 	half CosRot;
 	Intermediates.WorldPosition = GridSampleGrassComputeWorldPosition(Intermediates.VertexData, SinRot, CosRot);
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	Intermediates.CardUVScale = 1.0;
+	// Card vertices carry the height of their own tile's tallest tip in y, so a short grass type still reaches 1 at its tips.
+	Intermediates.CardHeight = Intermediates.VertexData.Position.z / max(Intermediates.VertexData.Position.y, 0.01);
+	Intermediates.VertexColor.a = half(saturate(Intermediates.CardHeight));
+	const float RootZ = GridSampleGrassVF.ClipmapOriginExtent.w + Intermediates.VertexData.InstanceRootZ;
+	const float3 TranslatedPosition = LWCToFloat(LWCAdd(LWCPromote(Intermediates.WorldPosition), ResolvedView.TileOffset.PreViewTranslation));
+	// Orthographic rays are parallel, so every corner follows the view direction there and needs no UV correction.
+	const bool bOrthographic = IsOrthoProjection(ResolvedView);
+	const float3 ToCamera = bOrthographic ? -ResolvedView.ViewForward : ResolvedView.TranslatedWorldCameraOrigin - TranslatedPosition;
+	// The ground is taken as flat at the root height, a slope under the card is not followed.
+	const float BelowGround = RootZ + 0.05 - Intermediates.WorldPosition.z;
+	// A shallow orthographic view would slide the corner a long way, so only views that look down by 15 degrees or more lift.
+	if (BelowGround > 0.0 && ToCamera.z > (bOrthographic ? 0.26 : BelowGround + 1.0))
+	{
+		// Lift only buried corners along their camera rays to preserve the screen outline. In perspective stop at a quarter of the way, so a low camera cannot pull a far card in front of nearer things.
+		const float LiftFraction = bOrthographic ? BelowGround / ToCamera.z : min(BelowGround / ToCamera.z, 0.25);
+		Intermediates.WorldPosition += ToCamera * LiftFraction;
+		Intermediates.CardUVScale = bOrthographic ? 1.0 : 1.0 - LiftFraction;
+	}
+#endif
 
 	// Keep vertex material inputs and the reference-axis selection based on a unit normal.
 	const half3 WorldNormal = GridSampleGrassGetWorldNormal(Intermediates.VertexData, SinRot, CosRot);
@@ -341,6 +380,16 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	#if NUM_TEX_COORD_INTERPOLATORS & 1
 		Result.TexCoords[NUM_TEX_COORD_INTERPOLATORS - 1] = Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy;
 	#endif
+#endif
+
+#if GRIDSAMPLEGRASS_IMPOSTOR && NUM_TEX_COORD_INTERPOLATORS
+	// Undo the depth change so lifting the bottom corners cannot warp the atlas.
+	const float UVScale = rcp(max(Interpolants.CardValues.y, 0.0001));
+	UNROLL
+	for (int CardUVIndex = 0; CardUVIndex < NUM_TEX_COORD_INTERPOLATORS; ++CardUVIndex)
+	{
+		Result.TexCoords[CardUVIndex] *= UVScale;
+	}
 #endif
 
 	const half3 WorldNormal = GridSampleGrassGetPixelWorldNormal(Interpolants);
@@ -413,6 +462,13 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
 	GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
 	GetCustomInterpolators(VertexParameters, CustomizedUVs);
+#if GRIDSAMPLEGRASS_IMPOSTOR
+	UNROLL
+	for (int CardUVIndex = 0; CardUVIndex < NUM_TEX_COORD_INTERPOLATORS; ++CardUVIndex)
+	{
+		CustomizedUVs[CardUVIndex] *= Intermediates.CardUVScale;
+	}
+#endif
 
 	UNROLL
 	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
@@ -432,6 +488,7 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
+	// Cards are static. The corner lift is not replayed for the previous camera, which is a small fraction of an already small move.
 	const float3 PrevTranslatedWorldPosition = LWCToFloat(LWCAdd(LWCPromote(Intermediates.WorldPosition), ResolvedView.TileOffset.PrevPreViewTranslation));
 	return float4(PrevTranslatedWorldPosition, 1.0);
 }
