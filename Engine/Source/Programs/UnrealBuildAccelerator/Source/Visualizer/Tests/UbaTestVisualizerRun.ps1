@@ -6,19 +6,27 @@ param(
     [string[]]$TestArguments = @()
 )
 $ErrorActionPreference = 'Stop'
-$engine = (Resolve-Path "$PSScriptRoot/../../../../..").Path
+$project = (Resolve-Path "$PSScriptRoot/../../..").Path
+$engine = Join-Path $project '../../..'
+if (Test-Path (Join-Path $engine 'Build/BatchFiles/RunUBT.bat')) {
+    $engine = (Resolve-Path $engine).Path
+} elseif ($env:UBA_ENGINE_ROOT) {
+    $engine = (Resolve-Path (Join-Path $env:UBA_ENGINE_ROOT 'Engine')).Path
+} else {
+    throw 'UBA_ENGINE_ROOT must be set to the directory that contains Engine/'
+}
 $source = Join-Path $engine 'Source'
-$intermediate = Join-Path $engine 'Intermediate/Build/Win64/x64/UbaVisualizer/Development'
+$intermediate = Join-Path $project 'Intermediate/Build/Win64/x64/UbaVisualizer/Development'
 # -DisableUnity uses the NU intermediate directory in UBT. Prefer its response
 # files when newer, so tests exercise the binary just built, not stale unity objects.
-$nonUnity = Join-Path $engine 'Intermediate/Build/Win64/x64/UbaVisualizerNU/Development'
+$nonUnity = Join-Path $project 'Intermediate/Build/Win64/x64/UbaVisualizerNU/Development'
 if ((Test-Path "$nonUnity/UbaVisualizer.exe.rsp") -and
     (!(Test-Path "$intermediate/UbaVisualizer.exe.rsp") -or
      (Get-Item "$nonUnity/UbaVisualizer.exe.rsp").LastWriteTime -gt (Get-Item "$intermediate/UbaVisualizer.exe.rsp").LastWriteTime)) {
     $intermediate = $nonUnity
 }
 $testName = [IO.Path]::GetFileNameWithoutExtension($TestSource)
-$resultDir = Join-Path $engine "Source/Programs/UnrealBuildAccelerator/Saved/Visualizer/$testName"
+$resultDir = Join-Path $project "Saved/Visualizer/$testName"
 [void](New-Item -ItemType Directory -Force -Path $resultDir)
 $object = Join-Path $resultDir "$testName.obj"
 $exe = Join-Path $resultDir "$testName.exe"

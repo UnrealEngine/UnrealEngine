@@ -4,7 +4,11 @@
 # the user's normal settings or source-tree fixture configs.
 set -euo pipefail
 uba="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
+binaries="$uba/../Binaries"
+if [[ -f "$uba/../../../../Build/BatchFiles/RunUBT.sh" ]]; then
+	binaries="$uba/../../../../Binaries"
+fi
+binary="${1:-$binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
 out="${2:-$uba/Codex/visualizer-settings-tests}"
 mkdir -p "$out"
 out="$(cd -- "$out" && pwd)"

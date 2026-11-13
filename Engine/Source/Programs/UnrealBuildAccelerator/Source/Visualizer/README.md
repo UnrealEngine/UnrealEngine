@@ -9,12 +9,20 @@ by default; this is not a web UI or a new rendering framework.
 
 ## Build and run
 
-From the engine checkout root:
+Inside an engine, from the engine checkout root:
 
 ```powershell
 Engine/Build/BatchFiles/Build.bat UbaVisualizer Win64 Development -NoVFS -NoUBA -WaitMutex
 Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -listen
 Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -file="D:/traces/build.uba"
+```
+
+Outside an engine, from the project root, with `UBA_ENGINE_ROOT` set to the directory that contains `Engine/`:
+
+```powershell
+& "$env:UBA_ENGINE_ROOT/Engine/Build/BatchFiles/Build.bat" UbaVisualizer Win64 Development -Project="$PWD/Uba.uproject" -NoVFS -NoUBA -WaitMutex
+Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -listen
+Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe -file="D:/traces/build.uba"
 ```
 
 `-NoVFS` avoids requiring a virtual filesystem/cache service on this workstation.
@@ -230,13 +238,16 @@ that process. `-Exercise` additionally captures collapse/reopen and report views
 it temporarily moves and restores the mouse pointer. `-Replay` and `-GDI` exercise
 the other paths. Screenshots require an interactive Windows desktop.
 
-Example (PowerShell, from checkout root):
+Example (PowerShell, from the project root). Outside an engine, use the commented values for `$engine` and `$bin`:
 
 ```powershell
-$v2 = 'Engine/Source/Programs/UnrealBuildAccelerator/Visualizer'
-$outDir = 'D:/devel/fn/Engine/Source/Programs/UnrealBuildAccelerator/Saved/Visualizer'
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/fleet.uba"
-& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/UbaTestVisualizerConfigOverview.toml" -Output "$outDir/overview.png" -Frames 240
+$v2 = 'Source/Visualizer'
+$outDir = "$PWD/Saved/Visualizer"
+$engine = (Resolve-Path ../../..).Path   # "$env:UBA_ENGINE_ROOT/Engine"
+$bin = "$engine/Binaries"                # "$PWD/Binaries"
+$python = "$engine/Binaries/ThirdParty/Python3/Win64/python.exe"
+& $python "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/fleet.uba"
+& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe "$bin/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe" -Trace "$outDir/fleet.uba" -Config "$v2/Tests/UbaTestVisualizerConfigOverview.toml" -Output "$outDir/overview.png" -Frames 240
 ```
 
 Windows D2D/GDI rendering, replay, manual collapse/reopen, automatic collapse and
@@ -293,7 +304,7 @@ hold state, EOF, and 2,400 incremental reader updates against a generated fixtur
 No sleeps or live services are required. The Windows build must already exist:
 
 ```powershell
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
+& $python "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
 & "$v2/Tests/UbaTestVisualizerRun.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe'
 ```
 
@@ -351,8 +362,8 @@ passes its 2,400 incremental updates.
 
 ```powershell
 & "$v2/Tests/UbaTestVisualizerRun.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource UbaTestVisualizerPanel.cpp
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
-& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/UbaTestVisualizerConfigPanel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
+& $python "$v2/Tests/UbaTestVisualizerGenerateTrace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
+& "$v2/Tests/UbaTestVisualizerSmoke.ps1" -Exe "$bin/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe" -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/UbaTestVisualizerConfigPanel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
 ```
 
 The native drain captures show dense bars, expanding labelled rows, completion,

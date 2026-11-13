@@ -5,7 +5,11 @@
 # window system the session provides; the failure tests force one explicitly.
 set -euo pipefail
 uba="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-binary="${1:-$uba/../../../Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
+binaries="$uba/../Binaries"
+if [[ -f "$uba/../../../../Build/BatchFiles/RunUBT.sh" ]]; then
+	binaries="$uba/../../../../Binaries"
+fi
+binary="${1:-$binaries/Linux/UnrealBuildAccelerator/UbaVisualizer}"
 out="${2:-$uba/Codex/visualizer-linux-tests}"
 mkdir -p "$out"
 "$binary" --help > "$out/help.txt"

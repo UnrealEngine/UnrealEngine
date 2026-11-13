@@ -298,7 +298,7 @@ chmod 644 "$DESKTOP_DIR/$DESKTOP_ID.desktop"
 #   UbaVisualizer  Sets app_id com.epicgames.UbaVisualizer on Wayland, WM_CLASS UbaVisualizer on X11.
 #   SubmitTool     SDL uses the executable name: SubmitTool. Launched from P4V after UGS installs it.
 ZEN_ICON_SRC="$WORKSPACE_ROOT/Engine/Source/Programs/ZenDashboard/Resources/Linux/ZenDashboard.png"
-UBA_ICON_SRC="$WORKSPACE_ROOT/Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico"
+UBA_ICON_SRC="$WORKSPACE_ROOT/Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Resources/Windows/UbaVisualizer.ico"
 SUBMIT_ICON_DIR="$WORKSPACE_ROOT/Engine/Source/Programs/SubmitTool/Private/Platforms/Windows/Resources/SubmitTool"
 
 ZEN_ICON_SRC="$ZEN_ICON_SRC" UBA_ICON_SRC="$UBA_ICON_SRC" SUBMIT_ICON_DIR="$SUBMIT_ICON_DIR" PREFIX="$PREFIX" python3 - <<'PYTHON'

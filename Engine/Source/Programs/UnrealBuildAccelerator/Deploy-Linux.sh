@@ -1,7 +1,23 @@
 #!/bin/bash -f
 
-ws_root=`dirname $0`/../../../..
-ws_root=`realpath ${ws_root}`
+project_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+
+engine_root=$(cd -- "${project_dir}/../../../.." && pwd)
+project_argument=()
+if [[ ! -f "${engine_root}/Engine/Build/BatchFiles/RunUBT.sh" ]]; then
+	if [[ -z "${UBA_ENGINE_ROOT:-}" ]]; then
+		echo "UBA_ENGINE_ROOT must be set to the directory that contains Engine/" >&2
+		exit 1
+	fi
+	engine_root=${UBA_ENGINE_ROOT}
+	project_argument=(-Project="${project_dir}/Uba.uproject")
+fi
+
+run_ubt="${engine_root}/Engine/Build/BatchFiles/RunUBT.sh"
+if [[ ! -f "${run_ubt}" ]]; then
+	echo "${run_ubt} not found" >&2
+	exit 1
+fi
 
 config=${1:-Shipping}
 options=""
@@ -12,7 +28,7 @@ fi
 
 echo "=== Building Targets ==="
 
-(cd $ws_root && ./RunUBT.sh -NoUba -NoUbaLocal -NoSNDBS -NoXGE \
+bash "${run_ubt}" "${project_argument[@]}" -NoUba -NoUbaLocal -NoSNDBS -NoXGE \
 	-Target="UbaAgent Linux $config $options" \
 	-Target="UbaCli Linux $config $options" \
 	-Target="UbaDetours Linux $config" \
@@ -20,10 +36,12 @@ echo "=== Building Targets ==="
 	-Target="UbaTest Linux $config $options" \
 	-Target="UbaTestApp Linux $config" \
 	-Target="UbaCacheService Linux $config" \
-	-Target="UbaCoordinatorHorde Linux $config $options")
+	-Target="UbaCoordinatorHorde Linux $config $options" || exit $?
 
-echo "=== Reconciling artifacts ==="
-p4 reconcile ${ws_root}/Engine/Binaries/Linux/UnrealBuildAccelerator/...
+if [[ ${#project_argument[@]} -eq 0 ]]; then
+	echo "=== Reconciling artifacts ==="
+	(cd "${engine_root}" && p4 reconcile Engine/Binaries/Linux/UnrealBuildAccelerator/...)
+fi
 
 echo "=== Done ==="
 

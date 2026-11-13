@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using System.IO;
 
@@ -12,6 +14,7 @@ public class UbaCoordinatorHordeTarget : TargetRules
 		bShouldCompileAsDLL = true;
 
 		Type = TargetType.Program;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		bDeterministic = true;
@@ -41,6 +44,12 @@ public class UbaCoordinatorHordeTarget : TargetRules
 		SolutionDirectory = "Programs/UnrealBuildAccelerator";
 
 		var BinariesFolder = Path.Combine("Binaries", Target.Platform.ToString(), "UnrealBuildAccelerator");
+
+		// Inside the engine UBT builds this target against Uba.uproject, which would put the binary in this folder instead of Engine/Binaries
+		if (Target.ProjectFile != null && Target.ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
+		{
+			BinariesFolder = Path.Combine(Unreal.EngineDirectory.FullName, BinariesFolder);
+		}
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{

@@ -11,7 +11,15 @@ public class UbaVisualizerTarget : TargetRules
 		LaunchModuleName = "UbaVisualizer";
 		UbaAgentTarget.CommonUbaSettings(this, Target);
 		bIsBuildingConsoleApplication = false;
-		WindowsPlatform.ApplicationIcon = "Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico";
+		WindowsPlatform.ApplicationIcon = "Programs/UnrealBuildAccelerator/Source/Visualizer/Resources/Windows/UbaVisualizer.ico";
+		if (ProjectFile != null)
+		{
+			FileReference ProjectIcon = FileReference.Combine(ProjectFile.Directory, "Source", "Visualizer", "Resources", "Windows", "UbaVisualizer.ico");
+			if (FileReference.Exists(ProjectIcon))
+			{
+				WindowsPlatform.ApplicationIcon = ProjectIcon.FullName;
+			}
+		}
 
 		if (Target.Platform == UnrealTargetPlatform.Linux)
 		{

@@ -1,32 +1,50 @@
-# UBA
+# Unreal Build Accelerator
 
-WIP
+Unreal Build Accelerator (UBA). In the engine this folder is `Engine/Source/Programs/UnrealBuildAccelerator`. The same folder is also a foreign Unreal Engine project, `Uba.uproject`, that builds against an engine source checkout. UnrealBuildTool (UBT) builds the targets in `Source/`.
 
-## Building on Windows
+## Requirements
 
-Windows is our primary development platform and is generally the easiest to debug and profile on. For
-debugging we recommend Visual Studio 2022 or later, and for profiling you may want to use a high 
-frequency sampling profiler such as Superluminal Performance.
+- An Unreal Engine source checkout. Outside an engine, set `UBA_ENGINE_ROOT` to the directory that contains `Engine/`.
+- The toolchain UBT needs for the target platform: Visual Studio 2022 or later on Windows, Xcode on Mac, the Unreal Linux toolchain for Linux.
 
-### Windows Setup
+## Building
 
-To build the code you will need Visual Studio 2022 (we use c++20 features), git and vcpkg.
+The scripts find the engine that contains this folder. Inside an engine they use that engine, binaries go to `Engine/Binaries/<Platform>/UnrealBuildAccelerator/`, and the Deploy scripts reconcile them in Perforce. Outside an engine they use `UBA_ENGINE_ROOT` and `-Project=Uba.uproject`, and binaries go to `Binaries/<Platform>/UnrealBuildAccelerator/` in this folder. On Windows the binaries are in an `x64` or `arm64` subfolder.
 
-* Install Visual Studio 2022
-* Install [git](https://git-scm.com/download/win)
-  * You can also use `winget install git` if you have winget installed
-  * You may want to install the github CLI to manage credentials etc - `winget install github.cli`
-* Install vcpkg (see below)
+Windows, all shipped targets for x64 and arm64. The `set` line is necessary only outside an engine:
 
-#### Installing vcpkg
+```bat
+set UBA_ENGINE_ROOT=D:\devel\fn
+Deploy-Windows.bat [Shipping|Development|Debug]
+```
 
-We use vcpkg to manage some libraries. Right now it's not set up on a project local
-basis and requires manual bootstrap so you will need to do the following at least once:
+Linux, from Linux with `Deploy-Linux.sh` or cross-compiled from Windows with `Deploy-Linux.bat`. Both take the same configuration argument.
 
-* open up a command line window
-  * create a `git`/`github` directory somewhere for you to clone repos into
-  * issue `git clone https://github.com/microsoft/vcpkg.git` and build it using the `bootstrap-vcpkg.bat` script
-  * run `vcpkg integrate install` to make sure Visual Studio can locate the vcpkg install
-* optional: add the `vcpkg` directory you cloned to your PATH to allow invoking vcpkg on the command line
+A single target on any platform, inside an engine from the engine checkout root:
 
-Now you are ready to start building!
+```sh
+Engine/Build/BatchFiles/RunUBT.sh UbaCli Mac Development
+```
+
+Outside an engine, from this folder:
+
+```sh
+"$UBA_ENGINE_ROOT/Engine/Build/BatchFiles/RunUBT.sh" -Project="$PWD/Uba.uproject" UbaCli Mac Development -NoVFS
+```
+
+Inside an engine, UBT builds the targets against `Uba.uproject` with or without `-Project`. The target rules then write the binaries to `Engine/Binaries`. Intermediate files and receipts go to `Intermediate/` and `Binaries/` in this folder.
+
+Outside an engine on Mac, pass `-NoVFS`. With the virtual file system the UBA local executor cannot find the response files UBT writes for the project.
+
+Targets: UbaAgent, UbaCli, UbaDetours, UbaHost, UbaCacheService, UbaVisualizer, UbaObjTool, UbaNinja, UbaTest, UbaTestApp, UbaCommon, UbaCore, UbaCoordinatorHorde.
+
+`Build-StaticAnalysis.bat` runs the clang static analyzer over the Windows targets. `Build-StaticAnalysis2.bat` runs the default analyzer without PCHs or unity files.
+
+## Tests
+
+`UbaTest` in the binaries folder runs all tests. A filter can be passed as the first argument.
+
+## Components not built by UBT
+
+- `Source/Wine`: `UbaWine.dll.so` and `UbaWineServerAffinity.so` for running under Wine. Build with `Source/Wine/Build.sh` and `Source/Wine/BuildWineServerAffinity.sh`, see `Source/Wine/Readme.txt`.
+- `DetoursStatic`: `UbaStaticStub.bin`, injected into statically linked Linux binaries. Build with `DetoursStatic/Build.sh`, see `DetoursStatic/Readme.txt`.

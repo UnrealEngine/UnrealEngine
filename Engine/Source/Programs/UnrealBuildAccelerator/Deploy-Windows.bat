@@ -1,5 +1,5 @@
 @echo off
-setlocal 
+setlocal
 
 set config=Shipping
 
@@ -9,10 +9,24 @@ set config=%1
 
 :blank
 
+for %%I in ("%~dp0..\..\..\..") do set EngineRoot=%%~fI
+set ProjectArgument=
+if exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" goto foundengine
+if not defined UBA_ENGINE_ROOT (
+	echo UBA_ENGINE_ROOT must be set to the directory that contains Engine\
+	exit /b 1
+)
+set EngineRoot=%UBA_ENGINE_ROOT%
+set ProjectArgument=-Project="%~dp0Uba.uproject"
+if not exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" (
+	echo "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" not found
+	exit /b 1
+)
+:foundengine
+
 echo.
 echo === Building Targets ===
-pushd "%~dp0../../../.."
-call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novfs -Architecture=x64+arm64 ^
+call "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" %ProjectArgument% -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novfs -Architecture=x64+arm64 ^
 	-Target="UbaAgent Win64 %config%" ^
 	-Target="UbaCli Win64 %config%" ^
 	-Target="UbaDetours Win64 %config%" ^
@@ -22,14 +36,16 @@ call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novf
 	-Target="UbaCacheService Win64 %config%"
 
 if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-popd
+
+if defined ProjectArgument goto end
 
 echo.
 echo === Reconciling artifacts ===
-pushd "%~dp0"
-p4 reconcile ../../../Binaries/Win64/UnrealBuildAccelerator/...
+pushd "%EngineRoot%"
+p4 reconcile Engine/Binaries/Win64/UnrealBuildAccelerator/...
 popd
 
+:end
 endlocal
 
 exit /b 0

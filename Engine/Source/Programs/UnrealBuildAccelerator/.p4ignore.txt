@@ -11,3 +11,12 @@ Bin/
 **/*.slnx
 **/*.unrealvs
 **/published/
+
+/Binaries/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/*.sln
+/*.xcworkspace/
+.vsconfig
+All-Verse.code-workspace

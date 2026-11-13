@@ -21,7 +21,7 @@ public class UbaController : ModuleRules
 			"Json"
 		});
 
-		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator");
+		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator", "Source");
 
 		PublicIncludePaths.Add(UbaSourcePath);
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Core", "Public"));

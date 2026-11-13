@@ -75,12 +75,12 @@ All under `Engine/Source/Programs/UnrealBuildAccelerator/`:
 | `DetoursStatic/UbaStaticStubCore.cpp` | The C++ core — envp parse, shm attach, hook install, Init RPC, shared-code init, the `uba_syscall_log` dispatch, `uba_exit_core`. |
 | `DetoursStatic/UbaStaticStub.ld` | Linker script. Packs `.text + .rodata + .data + .bss` into a single `.text` so `objcopy -O binary` captures everything. Note: `.tbss`, `.dynamic`, `.got`, `.rela.dyn` still land outside `.text` — see §8. |
 | `DetoursStatic/Build.sh` | Full build pipeline. Supports `STUB_KEEP_TMP=1` to keep the intermediate `stub.elf` for inspection. |
-| `Common/Private/UbaStaticPatcher.cpp` | ELF patcher — finds the sentinel in the blob, bakes `StubSyscall6Sentinel`/`StubExitSentinel` to the real addresses it found via `FindSymbolValue`, inserts a new `PT_LOAD`, rewrites `e_entry`. |
-| `Common/Private/UbaProcess.cpp` | Spawns detoured processes. Previously had `if (m_startInfo.isStaticDetoured) return false;` guarding UBA-side cleanup — **removed** now that the stub sends `MessageType_Exit`. |
-| `Core/Public/UbaProtocol.h` | `UBA_DEBUG_LOG_ENABLED` is **overridable** (via `-DUBA_DEBUG_LOG_ENABLED=1` at stub build time). |
-| `Detours/Private/UbaDetoursShared.cpp` | The VARIABLE_MEM macro uses stub-specific accessor functions under `UBA_STUB_BUILD=1` to avoid `R_X86_64_RELATIVE` relocations (which `objcopy -O binary` drops). |
-| `Detours/Private/UbaDetoursFileMappingTable.cpp` | Source of `Rpc_CreateFileW`. Compiled into the stub. |
-| `Core/Private/UbaEvent.cpp` + `UbaEventFutex.inl` | On Linux, both `SharedEvent` and `LocalEvent` default to `EventFutex`. No `kTag` stamping — the `EventFutex` ctor writes tag 3 directly. |
+| `Source/Common/Private/UbaStaticPatcher.cpp` | ELF patcher — finds the sentinel in the blob, bakes `StubSyscall6Sentinel`/`StubExitSentinel` to the real addresses it found via `FindSymbolValue`, inserts a new `PT_LOAD`, rewrites `e_entry`. |
+| `Source/Common/Private/UbaProcess.cpp` | Spawns detoured processes. Previously had `if (m_startInfo.isStaticDetoured) return false;` guarding UBA-side cleanup — **removed** now that the stub sends `MessageType_Exit`. |
+| `Source/Core/Public/UbaProtocol.h` | `UBA_DEBUG_LOG_ENABLED` is **overridable** (via `-DUBA_DEBUG_LOG_ENABLED=1` at stub build time). |
+| `Source/Detours/Private/UbaDetoursShared.cpp` | The VARIABLE_MEM macro uses stub-specific accessor functions under `UBA_STUB_BUILD=1` to avoid `R_X86_64_RELATIVE` relocations (which `objcopy -O binary` drops). |
+| `Source/Detours/Private/UbaDetoursFileMappingTable.cpp` | Source of `Rpc_CreateFileW`. Compiled into the stub. |
+| `Source/Core/Private/UbaEvent.cpp` + `UbaEventFutex.inl` | On Linux, both `SharedEvent` and `LocalEvent` default to `EventFutex`. No `kTag` stamping — the `EventFutex` ctor writes tag 3 directly. |
 
 ### Test artifacts
 

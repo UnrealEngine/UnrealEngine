@@ -2,13 +2,21 @@
 
 ## Build
 
-Use the existing UBT target from Windows:
+Use the existing UBT target from Windows. Inside an engine, from the engine checkout root:
 
 ```bat
 Engine\Build\BatchFiles\RunUBT.bat UbaVisualizer linux development
 ```
 
 Output: `Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer`.
+
+Outside an engine, from the project root with `UBA_ENGINE_ROOT` set to the directory that contains `Engine\`:
+
+```bat
+"%UBA_ENGINE_ROOT%\Engine\Build\BatchFiles\RunUBT.bat" -Project="%CD%\Uba.uproject" UbaVisualizer linux development
+```
+
+Output: `Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer` under the project root.
 Windows builds still use the existing Win32/D2D implementation.
 
 Only the normal Unreal Linux cross-toolchain and engine dependencies are required
@@ -50,10 +58,10 @@ Linux x64; a native Linux UBT build likewise only needs its normal Unreal SDK.
 ## Run in Linux, X11 or WSLg
 
 ```sh
-/path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba
-/path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -listen
-/path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -named=trace-name
-/path/to/Engine/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba -replay=2
+/path/to/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba
+/path/to/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -listen
+/path/to/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -named=trace-name
+/path/to/Binaries/Linux/UnrealBuildAccelerator/UbaVisualizer -file=/path/to/build.uba -replay=2
 ```
 
 The window is a native Wayland or X11 client; it does not use Wine or Win32.
@@ -224,10 +232,10 @@ tab characters as glyphs. Session names reserve room for the link button, whose
 idle/hover treatment matches Info. The timeline hover readout follows the ruler
 font size and reuses its font on ordinary repaints.
 
-After the UBT build, run in a Linux, X11 or WSLg session:
+After the UBT build, run from the project root in a Linux, X11 or WSLg session:
 
 ```sh
-bash Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerLinuxSmoke.sh
+bash Source/Visualizer/Tests/UbaTestVisualizerLinuxSmoke.sh
 ```
 
 The script checks runtime loading and asserts that desktop libraries are not ELF

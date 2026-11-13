@@ -29,7 +29,7 @@ public class UbaCoordinatorHorde : ModuleRules
 			"HTTPServer",
 		});
 
-		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator");
+		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator", "Source");
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Core", "Public"));
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Common", "Public"));
 	}

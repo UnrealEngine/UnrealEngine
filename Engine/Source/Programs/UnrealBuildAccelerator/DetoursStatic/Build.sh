@@ -3,19 +3,22 @@
 # Compile UbaStaticStub.S and produce the raw blob binary.
 #
 # Output lands at:
-#   Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin
+#   Engine/Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin inside an engine
+#   Binaries/Linux/UnrealBuildAccelerator/UbaStaticStub.bin under the project root otherwise
 #
 # UbaStaticPatcher reads this file at runtime, finds the sentinel
 # 0xDEADBEEFCAFEBABE in it, and embeds the bytes into the target ELF
 # after patching the sentinel to the target's original e_entry.
 #
-# Run manually whenever the .S source changes. The .bin is checked in
-# to p4 alongside the other UBA Linux binaries.
+# Run manually whenever the .S source changes. Inside an engine the .bin is
+# checked in to p4 alongside the other UBA Linux binaries.
 #
 # Invoke from Linux (or WSL):
 #   bash Build.sh
+#   UBA_ENGINE_ROOT=/path/to/engine bash Build.sh   (outside an engine)
 #
 # Environment overrides:
+#   UBA_ENGINE_ROOT - the directory that contains Engine/, required outside an engine. BLAKE3 and the AutoSDK toolchain are found through it.
 #   UBA_STUB_OUTPUT_DIR — optional isolated output directory for regression testing.
 #   UBA_STUB_TEST=1 — also build and run the freestanding last-error regression.
 #   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM, LLVMREADELF  — toolchain paths.
@@ -26,15 +29,26 @@
 set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-engine_root=$(cd -- "$script_dir/../../../../.." && pwd)
+project_dir=$(cd -- "$script_dir/.." && pwd)
+
+engine_root=$(cd -- "$project_dir/../../../.." && pwd)
+binaries_dir="$engine_root/Engine/Binaries"
+if [[ ! -f "$engine_root/Engine/Build/BatchFiles/RunUBT.sh" ]]; then
+    if [[ -z "${UBA_ENGINE_ROOT:-}" ]]; then
+        echo "UBA_ENGINE_ROOT must be set to the directory that contains Engine/" >&2
+        exit 1
+    fi
+    engine_root=$(cd -- "$UBA_ENGINE_ROOT" && pwd)
+    binaries_dir="$project_dir/Binaries"
+fi
 
 src_s="$script_dir/UbaStaticStub.S"
 src_cpp="$script_dir/UbaStaticStubCore.cpp"
 src_filemap="$script_dir/UbaStubFileMapping.cpp"
 # Linker script routes GlibcHandlerTable into .text.uba_handlers; patcher locates it via kGlibcHandlerTableMagic.
 src_glibc="$script_dir/UbaGlibc.cpp"
-core_private="$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Core/Private"
-detours_private="$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Detours/Private"
+core_private="$project_dir/Source/Core/Private"
+detours_private="$project_dir/Source/Detours/Private"
 src_hash="$core_private/UbaHash.cpp"
 src_shared_core=(
     "$core_private/UbaMemory.cpp"
@@ -62,7 +76,7 @@ BLAKE3_NO_SIMD=(
     -DBLAKE3_NO_SSE2
     -DBLAKE3_USE_NEON=0
 )
-out_dir="${UBA_STUB_OUTPUT_DIR:-$engine_root/Engine/Binaries/Linux/UnrealBuildAccelerator}"
+out_dir="${UBA_STUB_OUTPUT_DIR:-$binaries_dir/Linux/UnrealBuildAccelerator}"
 out_bin="$out_dir/UbaStaticStub.bin"
 
 # Toolchain discovery. Any recent clang with lld plus objcopy/nm/readelf works; no specific vendor toolchain is required.
@@ -170,8 +184,8 @@ echo "=== assemble entry ==="
 echo "=== compile core (c++) ==="
 UBA_INCLUDES=(
     -DPLATFORM_LINUX=1 -DPLATFORM_WINDOWS=0 -DPLATFORM_MAC=0
-    -I"$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Core/Public"
-    -I"$engine_root/Engine/Source/Programs/UnrealBuildAccelerator/Detours/Private"
+    -I"$project_dir/Source/Core/Public"
+    -I"$project_dir/Source/Detours/Private"
     -I"$blake3_inc"
 )
 "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror -c "$src_cpp" -o "$obj_cpp"
@@ -395,7 +409,7 @@ echo "=== done ==="
 if [[ "${UBA_STUB_TEST:-0}" == "1" ]]; then
     echo "=== test static-stub last-error storage ==="
     "$CLANGXX" "${CFLAGS_COMMON[@]}" "${CXXFLAGS_STUB[@]}" "${UBA_INCLUDES[@]}" -Wall -Werror \
-        -c "$script_dir/../Test/StaticStub/LastError.cpp" -o "$tmp/stub_test.o"
+        -c "$project_dir/Source/Test/StaticStub/LastError.cpp" -o "$tmp/stub_test.o"
     "$LD" -static -z noexecstack -e UbaStaticStubTestStart -o "$out_dir/UbaStaticStubTest" \
         "$tmp/stub_test.o" "$obj_s" "$obj_cpp" "$obj_filemap" "$obj_hash" "$obj_glibc" \
         "${shared_core_objs[@]}" "${blake3_objs[@]}"

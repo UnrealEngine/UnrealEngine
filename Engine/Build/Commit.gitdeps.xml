@@ -111347,38 +111347,35 @@
     <File Name="Engine/Source/Programs/UnrealAndroidFileTool/Properties/PublishProfiles/UAFT-osx-x64.pubxml" Hash="8ac6c076e47a4322ac9576c1683089518d9b9d1f" />
     <File Name="Engine/Source/Programs/UnrealAndroidFileTool/Properties/PublishProfiles/UAFT-win-x64.pubxml" Hash="b6f256c0e9e8803e63b4f44bbf7993065d3d2393" />
     <File Name="Engine/Source/Programs/UnrealAndroidFileTool/UnrealAndroidFileTool.uprogram" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Core/Uba.natvis" Hash="b1ba7dd42bc8017d5ea5c4749089979403eb7a5e" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Detours/Lib/UbaAsmX64.asm" Hash="7327ae8911cd9940b9acc86de6cfde18c2ecef36" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Detours/Lib/UbaAsmX64.obj" Hash="1da079e411a5daae07f5fac25aa5f790a508c62b" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/DetoursStatic/UbaStaticStub.S" Hash="846c0e4ff7dcff3f3ebe1850d4c8b8f874dfb1ff" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/DetoursStatic/UbaStaticStub.ld" Hash="ccd6d9bddd3c8dc930cd86687e4e4fa44613f1f1" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba.slnf" Hash="2a1f46082b983eac1cf9d2d02fc35d84022c4917" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Project/Uba_Linux.slnf" Hash="ec5ae07e331b01094b1b81bee85e34955c68f7fb" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/Go/SymlinkCreate.go" Hash="c73f6e526b5b1cb90ce215a31a33652c280918fd" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/Private/Mac/UbaTest.entitlements" Hash="1b5fc59226423cca5c779aefa1c3c3a6096b6dca" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/StaticStub/GoClone.go" Hash="4564967d7f19fbd8f593d3e3c0e1b425a5d68b25" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/StaticStub/ReadlinkAt.go" Hash="bf9c737bafcbc87b5b7dab97be0f12d938c0cfce" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/StaticStub/SessionTag.go" Hash="1bc72fafe41fabd6a419ba755a5ae915f9169496" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/StaticStub/SymlinkCreate.go" Hash="8063bb0034f85ebbd1e0d412af098f0c01e0a5c1" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Test/StaticStub/SymlinkFlags.go" Hash="6706962c69da39dace304049661f733ed27969d3" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Core/Uba.natvis" Hash="b1ba7dd42bc8017d5ea5c4749089979403eb7a5e" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Detours/Lib/UbaAsmX64.asm" Hash="7327ae8911cd9940b9acc86de6cfde18c2ecef36" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Detours/Lib/UbaAsmX64.obj" Hash="1da079e411a5daae07f5fac25aa5f790a508c62b" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/Go/SymlinkCreate.go" Hash="c73f6e526b5b1cb90ce215a31a33652c280918fd" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/Private/Mac/UbaTest.entitlements" Hash="1b5fc59226423cca5c779aefa1c3c3a6096b6dca" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/StaticStub/GoClone.go" Hash="4564967d7f19fbd8f593d3e3c0e1b425a5d68b25" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/StaticStub/ReadlinkAt.go" Hash="bf9c737bafcbc87b5b7dab97be0f12d938c0cfce" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/StaticStub/SessionTag.go" Hash="1bc72fafe41fabd6a419ba755a5ae915f9169496" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/StaticStub/SymlinkCreate.go" Hash="8063bb0034f85ebbd1e0d412af098f0c01e0a5c1" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Test/StaticStub/SymlinkFlags.go" Hash="6706962c69da39dace304049661f733ed27969d3" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Resources/Mac/Info.Template.plist" Hash="f3f9b659c9076ca46b64b7f3e212378906ba0626" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigComparison.toml" Hash="cbaa118a61ea96a97bf402af9488759b5d4c26f2" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigDetail.toml" Hash="fb24a190f6ca349a60d77e957409715eb92d2796" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideDark.toml" Hash="9c7136f3006f738a9b39b5741b416db2593ba1d7" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideLight.toml" Hash="15143e5472ccadc6b6674029f612cb1bbd2477ec" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigLabels.toml" Hash="aac5fc68d2a115ceea6ca7c75c94cc4c43fc9969" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigLabels18.toml" Hash="fb74a9a1875178c9a8d3f4235a973e3734afb0d3" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigLabelsLight.toml" Hash="552596c09d6b3690a434619103bd54d2cdf3ae8b" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigNarrow.toml" Hash="5f7627f20f9ff2cc2014515dc334e5613ca4b2d2" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigOverview.toml" Hash="6ff53215707a4dcd975840a6234b537d365e19ef" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigPanel.toml" Hash="bccb586dbd6f150699e29c3bb2c65a04c70f2e31" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigPanelLight.toml" Hash="4dad43ab4e1672ad7946af9dd1453195ba440dec" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigPanelSmallLabels.toml" Hash="0867e775e5a234f7722963b6d327450c53aa7e63" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigSummaryDark.toml" Hash="0e99b213cfe7a5879216fd416a1cc66dad1764f1" />
+    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Source/Visualizer/Tests/UbaTestVisualizerConfigSummaryLight.toml" Hash="d75eb5cf57d0aa0204e01ef15fca5175b208d9d0" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaExampleConfig.toml" Hash="2c75ec892a7796173d001b0ce1f95195d5cf6efe" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Mac/Info.Template.plist" Hash="f3f9b659c9076ca46b64b7f3e212378906ba0626" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigComparison.toml" Hash="cbaa118a61ea96a97bf402af9488759b5d4c26f2" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigDetail.toml" Hash="fb24a190f6ca349a60d77e957409715eb92d2796" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideDark.toml" Hash="9c7136f3006f738a9b39b5741b416db2593ba1d7" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigErrorsWideLight.toml" Hash="15143e5472ccadc6b6674029f612cb1bbd2477ec" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabels.toml" Hash="aac5fc68d2a115ceea6ca7c75c94cc4c43fc9969" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabels18.toml" Hash="fb74a9a1875178c9a8d3f4235a973e3734afb0d3" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigLabelsLight.toml" Hash="552596c09d6b3690a434619103bd54d2cdf3ae8b" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigNarrow.toml" Hash="5f7627f20f9ff2cc2014515dc334e5613ca4b2d2" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigOverview.toml" Hash="6ff53215707a4dcd975840a6234b537d365e19ef" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanel.toml" Hash="bccb586dbd6f150699e29c3bb2c65a04c70f2e31" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanelLight.toml" Hash="4dad43ab4e1672ad7946af9dd1453195ba440dec" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigPanelSmallLabels.toml" Hash="0867e775e5a234f7722963b6d327450c53aa7e63" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigSummaryDark.toml" Hash="0e99b213cfe7a5879216fd416a1cc66dad1764f1" />
-    <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Tests/UbaTestVisualizerConfigSummaryLight.toml" Hash="d75eb5cf57d0aa0204e01ef15fca5175b208d9d0" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/cpp.hint" Hash="8e881d3b2d282a15255f61856f835e169cb7de6e" />
     <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStub.Target.ubttest" Hash="11b8bdd61c45b2ccbbaf0263892416677712861c" />
     <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UBT/TargetStubs/TestStubEditor.Target.ubttest" Hash="55b41990d2c449233285c40ca449308f4ccd904e" />
@@ -150835,7 +150832,6 @@
     <Blob Hash="2a1db7b99c60f9d1675224b9c23d9fb68c9d9784" Size="5559" PackHash="4e814fff7f09a30f073087415b2181d413fdfb31" PackOffset="869928" />
     <Blob Hash="2a1def57889e4b94021e48c9683d8d9a1e434921" Size="339" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="398261" />
     <Blob Hash="2a1e4326e0932514d9ae687fc2004dfa4980736e" Size="1507" PackHash="3ebc22883bf3005d5b81417ba20fed8653bec565" PackOffset="7528" />
-    <Blob Hash="2a1f46082b983eac1cf9d2d02fc35d84022c4917" Size="1821" PackHash="ae244d23349310b7f67e9d74485276fe335d755c" PackOffset="8" />
     <Blob Hash="2a1fa996c70a38ee98448e3d93adb1f9984a8d50" Size="296415" PackHash="9b855b7942d4c43eced50391c966c9a4f8e7a5e6" PackOffset="1557835" />
     <Blob Hash="2a1fc105dbf58773cbccf7a1be07322e76abc4ed" Size="12221" PackHash="82d529bf17c6afbe389c350881adaeea98e84086" PackOffset="1782126" />
     <Blob Hash="2a1feba44054b81335a123e1c6664415b8a07231" Size="7331" PackHash="ab3d993f79975671cc4d365c43c1ad5a27c71c15" PackOffset="612387" />
@@ -218951,7 +218947,6 @@
     <Blob Hash="ec575664172d85edada92d2cb0a2d18a0403bc0e" Size="9229" PackHash="82e4a126c34a1e1c63f469dae32f78a14ff1904c" PackOffset="1903763" />
     <Blob Hash="ec585dc5b1f5621c14cc6fc9d8bc330e2c78c149" Size="27541" PackHash="477fb9bb79fb376281f40db45fa72b7a2aa1ceb2" PackOffset="45587" />
     <Blob Hash="ec5aad7ebd1658113b1eee9447085beed43bdcbd" Size="346" PackHash="87b1687656cf567d5dd91dd5c14faa4ca57d12e7" PackOffset="1786022" />
-    <Blob Hash="ec5ae07e331b01094b1b81bee85e34955c68f7fb" Size="1662" PackHash="ae244d23349310b7f67e9d74485276fe335d755c" PackOffset="1829" />
     <Blob Hash="ec5b2de5362e2b9d99b8ecc8d8a994dfb18d2cfa" Size="22460" PackHash="0ccd492cfbb896cad3c6f4a248652badfd7a1c7c" PackOffset="1895892" />
     <Blob Hash="ec5bc4702f039764eec2cccc473b4805c041de06" Size="9256" PackHash="8a5989fd9e8aa8e6d59cb922aaaac809f7f5eb65" PackOffset="1227334" />
     <Blob Hash="ec5cde23cee9b7c6f3e3bf23b3b6db8dd56710cd" Size="3723" PackHash="580b0d38cd1ff7f753e155e9475c0f840065bab9" PackOffset="544641" />
@@ -234138,7 +234133,6 @@
     <Pack Hash="ae0bd1c412651d950e690d1a68e3e17362c29714" Size="7080774" CompressedSize="1514710" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ae18463c3a6364a6f17848f53e8ae0d8f889d6fa" Size="1094664" CompressedSize="786214" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ae1f6a76e12d9bf84311dddeee235d510f4dfc3d" Size="2580" CompressedSize="918" RemotePath="UnrealEngine-45565599" />
-    <Pack Hash="ae244d23349310b7f67e9d74485276fe335d755c" Size="3491" CompressedSize="419" RemotePath="UnrealEngine-32770047" />
     <Pack Hash="ae2b43b53215d66e546912774f1a9a282cdea46d" Size="2094160" CompressedSize="842066" RemotePath="UnrealEngine-53565776" />
     <Pack Hash="ae2c978722bb5cb4de5671778ebef043b54976c0" Size="23779" CompressedSize="9589" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="ae31d30df6d52b72ccf419e9353ab2b177bf16cd" Size="2097134" CompressedSize="312480" RemotePath="UnrealEngine-60033123" />

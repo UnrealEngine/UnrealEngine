@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using UnrealBuildBase;
 using UnrealBuildTool;
 using System.IO;
 
@@ -11,6 +13,7 @@ public class UbaAgentTarget : TargetRules
 	public static void CommonUbaSettings(TargetRules Rules, TargetInfo Target, bool ShouldExport = false)
 	{
 		Rules.Type = TargetType.Program;
+		Rules.DefaultBuildSettings = BuildSettingsVersion.Latest;
 		Rules.IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		Rules.LinkType = TargetLinkType.Monolithic;
 		Rules.bDeterministic = true;
@@ -52,6 +55,14 @@ public class UbaAgentTarget : TargetRules
 		Rules.SolutionDirectory = "Programs/UnrealBuildAccelerator";
 
 		var BinariesFolder = Path.Combine("Binaries", Target.Platform.ToString(), "UnrealBuildAccelerator");
+		string ExeBinariesSubFolder = "UnrealBuildAccelerator";
+
+		// Inside the engine UBT builds these targets against Uba.uproject, which would put the binaries in this folder instead of Engine/Binaries
+		if (Target.ProjectFile != null && Target.ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
+		{
+			BinariesFolder = Path.Combine(Unreal.EngineDirectory.FullName, BinariesFolder);
+			ExeBinariesSubFolder = BinariesFolder;
+		}
 
 		string BinaryName = null;
 		bool usingSanitizer = false;
@@ -125,7 +136,7 @@ public class UbaAgentTarget : TargetRules
 			}
 			else
 			{
-				Rules.ExeBinariesSubFolder = "UnrealBuildAccelerator";
+				Rules.ExeBinariesSubFolder = ExeBinariesSubFolder;
 				//Rules.OutputFile = Path.Combine(BinariesFolder, "UbaVisualizer");
 			}
 			Rules.GlobalDefinitions.AddRange(new string[] {

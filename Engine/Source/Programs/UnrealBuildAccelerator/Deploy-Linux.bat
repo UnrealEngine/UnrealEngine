@@ -1,7 +1,5 @@
 @echo off
-setlocal 
-
-pushd "%~dp0"
+setlocal
 
 set config=Shipping
 
@@ -14,11 +12,24 @@ if /I not "%config%"=="debug" goto nooptions
 set options="-enabletsan"
 :nooptions
 
+for %%I in ("%~dp0..\..\..\..") do set EngineRoot=%%~fI
+set ProjectArgument=
+if exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" goto foundengine
+if not defined UBA_ENGINE_ROOT (
+	echo UBA_ENGINE_ROOT must be set to the directory that contains Engine\
+	exit /b 1
+)
+set EngineRoot=%UBA_ENGINE_ROOT%
+set ProjectArgument=-Project="%~dp0Uba.uproject"
+if not exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" (
+	echo "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" not found
+	exit /b 1
+)
+:foundengine
 
 echo.
 echo === Building Targets ===
-pushd "../../../.."
-call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE ^
+call "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" %ProjectArgument% -NoUba -NoUbaLocal -NoSNDBS -NoXGE ^
 	-Target="UbaAgent Linux %config% %options%" ^
 	-Target="UbaCli Linux %config% %options%" ^
 	-Target="UbaDetours Linux %config%" ^
@@ -29,14 +40,16 @@ call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE ^
 	-Target="UbaCoordinatorHorde Linux %config% %options%"
 
 if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
-popd
+
+if defined ProjectArgument goto end
 
 echo.
 echo === Reconciling artifacts ===
-p4 reconcile ../../../Binaries/Linux/UnrealBuildAccelerator/...
-
+pushd "%EngineRoot%"
+p4 reconcile Engine/Binaries/Linux/UnrealBuildAccelerator/...
 popd
 
+:end
 endlocal
 
 exit /b 0

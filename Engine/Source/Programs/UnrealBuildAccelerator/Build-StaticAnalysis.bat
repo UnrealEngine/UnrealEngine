@@ -1,7 +1,5 @@
 @echo off
-setlocal 
-
-pushd "%~dp0"
+setlocal
 
 set config=Development
 
@@ -11,10 +9,24 @@ set config=%1
 
 :blank
 
+for %%I in ("%~dp0..\..\..\..") do set EngineRoot=%%~fI
+set ProjectArgument=
+if exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" goto foundengine
+if not defined UBA_ENGINE_ROOT (
+	echo UBA_ENGINE_ROOT must be set to the directory that contains Engine\
+	exit /b 1
+)
+set EngineRoot=%UBA_ENGINE_ROOT%
+set ProjectArgument=-Project="%~dp0Uba.uproject"
+if not exist "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" (
+	echo "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" not found
+	exit /b 1
+)
+:foundengine
+
 echo.
 echo === Building Targets ===
-pushd "../../../.."
-call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -NoVFS -Architectures=x64 ^
+call "%EngineRoot%\Engine\Build\BatchFiles\RunUBT.bat" %ProjectArgument% -NoUba -NoUbaLocal -NoSNDBS -NoXGE -NoVFS -Architectures=x64 ^
 	-Target="UbaAgent Win64 %config%" ^
 	-Target="UbaCli Win64 %config%" ^
 	-Target="UbaDetours Win64 %config%" ^
@@ -24,10 +36,6 @@ call Engine/Build/BatchFiles/RunUBT.bat -NoUba -NoUbaLocal -NoSNDBS -NoXGE -NoVF
 	-Target="UbaObjTool Win64 %config%" ^
 	-Target="UbaTest Win64 %config%" ^
 	-StaticAnalyzer=Clang
-
-popd
-
-popd
 
 if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
 

@@ -21,6 +21,6 @@ public class UbaCoordinatorHordeTests : TestModuleRules
 		string CoordinatorPath = Path.Combine(EngineDirectory, "Source", "Developer", "UbaCoordinatorHorde");
 		PrivateIncludePaths.Add(Path.Combine(CoordinatorPath, "Private"));
 		PrivateIncludePaths.Add(Path.Combine(CoordinatorPath, "Public"));
-		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator", "Core", "Public"));
+		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator", "Source", "Core", "Public"));
 	}
 }
