@@ -1993,8 +1993,9 @@ void FWebGPUDynamicRHI::Init()
 	}
 	GRHISupportsFirstInstance = true;
 	GRHISupportsDynamicResolution = true;
-	// The GPU frame time the RHI reports (UE::WebGPU::LastGPUFrameMs, given to the GPU profiler at RHIEndFrame) is the sum of the
-	// frame's pass durations: busy time, with the gaps between passes left out, as the dynamic resolution heuristic expects
+	// The GPU frame time the RHI reports (UE::WebGPU::LastGPUFrameMs, given to the GPU profiler at RHIEndFrame) is the time
+	// covered by the frame's usable passes (a begin other than 0 and an end after it): busy time, with the gaps between
+	// passes left out and time that overlapping passes share counted once, as the dynamic resolution heuristic expects
 	GRHISupportsFrameCyclesBubblesRemoval = true;
 	GSupportsShaderFramebufferFetch = false;
 	GSupportsDepthBoundsTest = false;
@@ -2119,11 +2120,11 @@ void FWebGPUDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
 	static constexpr UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
 	UE::RHI::GPUProfiler::FEventStream EventStream(Queue);
-	// The GPU frame time (stat unit's GPU, dynamic resolution): the queue emits no timestamps to the profiler, so the latest
-	// read-back frame's timestamp sum (negative while GPU timing is off) goes in as the queue's frame time, ahead of the frame
-	// boundary. Pushed into GRHIGPUFrameTimeHistory beside the profiler, it alternated with the profiler's own entry for the
-	// boundary, the union of the queue's timestamps, 0 here: every other history entry read 0 ms, so the dynamic resolution
-	// heuristic never saw two over-budget frames in a row and kept the maximum resolution
+	// The GPU frame time (stat unit's GPU, dynamic resolution): the queue emits no timestamps to the profiler, so the GPU time
+	// last published (LastGPUFrameMs in WebGPUQueries.h says which frames publish and when it is negative) goes in as the
+	// queue's frame time, ahead of the frame boundary. Pushed into GRHIGPUFrameTimeHistory beside the profiler, it alternated
+	// with the profiler's own entry for the boundary, the union of the queue's timestamps, 0 here: every other history entry
+	// read 0 ms, so the dynamic resolution heuristic never saw two over-budget frames in a row and kept the maximum resolution
 	const double GPUFrameMs = UE::WebGPU::LastGPUFrameMs();
 	if (GPUFrameMs >= 0.0)
 	{
