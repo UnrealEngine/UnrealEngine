@@ -575,20 +575,16 @@ static void BuildMaterialAttributeLayers(UMaterialExpressionMaterialAttributeLay
 		}
 	}
 
-	// Pick the terminal expression that produces the final material attributes:
-	// the last blend caller with a non-null function, or the last active layer if none.
+	// The top active layer decides the final material attributes: its blend when it has one,
+	// else the layer itself, which is then opaque and hides every layer below it.
 	UMaterialExpressionMaterialFunctionCall* TerminalCaller = nullptr;
-	for (int32 i = NumLocalActiveBlendCallers - 1; i >= 0; --i)
+	if (NumLocalActiveBlendCallers > 0 && State->BlendCallers.Last()->MaterialFunction)
 	{
-		if (State->BlendCallers[i]->MaterialFunction)
-		{
-			TerminalCaller = State->BlendCallers[i].Get();
-			break;
-		}
+		TerminalCaller = State->BlendCallers.Last().Get();
 	}
-	if (!TerminalCaller && NumLocalActiveLayerCallers > 0)
+	else if (NumLocalActiveLayerCallers > 0)
 	{
-		TerminalCaller = State->LayerCallers[NumLocalActiveLayerCallers - 1].Get();
+		TerminalCaller = State->LayerCallers.Last().Get();
 	}
 
 	if (!TerminalCaller)
