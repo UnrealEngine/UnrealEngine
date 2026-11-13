@@ -55,7 +55,7 @@ gate scripts.
 | "Disabled plugins win": `bDisabledPluginsOverrideDependencies` (UBT `-DisabledPluginsOverrideDependencies`); UBT's warning "Module 'X' of plugin 'Y' is built, but the target ignores that plugin as a dependency" | `TargetRules` property |
 | Trim profiles: `ApplyTrimProfile("WebMinimal" \| "DesktopMinimal")` | `Engine/Config/TrimProfiles/*.json` |
 | Size-report outputs: `bWriteSizeReport` (UBT `-WriteSizeReport`): Windows linker map; Wasm `<Target>.wasm-ld.map` and `.js.symbols` | `TargetRules` property |
-| Wasm size options: `-Oz`/`-Os` for `OptimizeForSizeModules` with `.bHonorSizeOptimization` (`-WasmSizeOpt`), `WasmPlatform.LinkOptimization` (`-WasmLinkOpt=`), `.LTO` (`-WASMLTO=`), `.bDuplicateFunctionElimination` (`-WASMDFE`) | `WasmTargetRules` fields |
+| Wasm size options: `-Oz`/`-Os` for `OptimizeForSizeModules` with `.bHonorSizeOptimization` (`-WasmSizeOpt`), `WasmPlatform.LinkOptimization` (`-WasmLinkOpt=`), `.LTO` (`-WASMLTO=`), `.bDuplicateFunctionElimination` (`-WASMDFE`); an installed engine refuses `.bHonorSizeOptimization` and `.LTO` in a Target.cs: use their UBT options there, which reach only the project's own modules (snippets.md, section 1) | `WasmTargetRules` fields |
 | UHT class deny and thunk strip lists | `TargetRules` properties for the list files |
 | Global shader request record and reach mask | `-RecordGlobalShaderRequests`, `r.Shaders.ProjectReachableGlobalPermutations` |
 | Engine feature switches (`UE_TRIM_*`) | the switch table in the code sub-skill's section 7 |
