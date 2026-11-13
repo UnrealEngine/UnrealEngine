@@ -16,6 +16,7 @@
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PerQualityLevelProperties.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "Rendering/NaniteResources.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshCompiler.h"
@@ -90,6 +91,21 @@ namespace StaticMeshToolsetTest
 			*FPaths::ProjectIntermediateDir(), TEXT("StaticMeshToolsetSpec-"), TEXT(".obj"));
 		// Faces carry UVs: Interchange's OBJ translator ensures on a face without them.
 		const FString Content = TEXT("v 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nvt 0.0 0.0\nvt 1.0 0.0\nvt 0.0 1.0\nf 1/1 2/2 3/3\n");
+		FFileHelper::SaveStringToFile(Content, *Path);
+		return Path;
+	}
+
+	// Writes a Wavefront OBJ of a one-unit cube to disk and returns its path. It has a closed volume,
+	// so the pipeline can generate collision for it.
+	FString WriteCubeObjFile()
+	{
+		const FString Path = FPaths::CreateTempFilename(
+			*FPaths::ProjectIntermediateDir(), TEXT("StaticMeshToolsetSpec-"), TEXT(".obj"));
+		const FString Content = TEXT(
+			"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\n"
+			"vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+			"f 1/1 4/4 3/3 2/2\nf 5/1 6/2 7/3 8/4\nf 1/1 2/2 6/3 5/4\n"
+			"f 3/1 4/2 8/3 7/4\nf 1/1 5/2 8/3 4/4\nf 2/1 3/2 7/3 6/4\n");
 		FFileHelper::SaveStringToFile(Content, *Path);
 		return Path;
 	}
@@ -302,6 +318,88 @@ void FStaticMeshToolsetSpec::Define()
 			{
 				TestTrue(TEXT("Unsupported extension raises"), Result->Error.Contains(TEXT("does not support")));
 			});
+		});
+
+		It(TEXT("scales the geometry by ImportUniformScale"), [this]()
+		{
+			const FString Path = WriteObjFile();
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unscaled")), Path),
+				[this, Path](UAsyncImportResult* Unscaled)
+				{
+					UStaticMesh* Plain = FindStaticMesh(Unscaled);
+					if (!TestNotNull(TEXT("Unscaled import succeeds"), Plain))
+					{
+						return;
+					}
+					const double PlainWidth = UStaticMeshToolset::GetBounds(Plain).GetSize().X;
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Scaled")), Path,
+						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+						/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/2.0f),
+						[this, PlainWidth](UAsyncImportResult* Scaled)
+						{
+							UStaticMesh* Mesh = FindStaticMesh(Scaled);
+							if (TestNotNull(TEXT("Scaled import succeeds"), Mesh))
+							{
+								TestEqual(TEXT("Width doubles"), UStaticMeshToolset::GetBounds(Mesh).GetSize().X, PlainWidth * 2.0, 0.01);
+							}
+						});
+				});
+		});
+
+		It(TEXT("rejects an ImportUniformScale that is not above zero"), [this]()
+		{
+			const FString Path = WriteObjFile();
+			for (const float BadScale : {0.0f, -1.0f})
+			{
+				UAsyncImportResult* Result = UStaticMeshToolset::ImportFile(
+					Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("BadScale")), Path,
+					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+					/*bReplaceExisting=*/false, /*bSave=*/false, BadScale);
+				TestTrue(TEXT("Names the option"), Result->Error.Contains(TEXT("ImportUniformScale")));
+			}
+		});
+
+		It(TEXT("applies bRecomputeNormals to the mesh's build settings"), [this]()
+		{
+			const FString Path = WriteObjFile();
+			for (const bool bRecompute : {true, false})
+			{
+				WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Normals")), Path,
+					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+					/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/1.0f, bRecompute),
+					[this, bRecompute](UAsyncImportResult* Result)
+					{
+						UStaticMesh* Mesh = FindStaticMesh(Result);
+						if (TestNotNull(TEXT("Import succeeds"), Mesh))
+						{
+							TestEqual(TEXT("Recompute normals follows the option"),
+								Mesh->GetSourceModel(0).BuildSettings.bRecomputeNormals, bRecompute);
+						}
+					});
+			}
+		});
+
+		It(TEXT("generates collision unless bImportCollision is false"), [this]()
+		{
+			const FString Path = WriteCubeObjFile();
+			for (const bool bCollision : {true, false})
+			{
+				WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Collision")), Path,
+					/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+					/*bReplaceExisting=*/false, /*bSave=*/false, /*ImportUniformScale=*/1.0f,
+					/*bRecomputeNormals=*/true, bCollision),
+					[this, bCollision](UAsyncImportResult* Result)
+					{
+						UStaticMesh* Mesh = FindStaticMesh(Result);
+						if (TestNotNull(TEXT("Import succeeds"), Mesh))
+						{
+							const UBodySetup* BodySetup = Mesh->GetBodySetup();
+							const int32 ShapeCount = BodySetup ? BodySetup->AggGeom.GetElementCount() : 0;
+							TestEqual(TEXT("Has collision shapes only when asked"), ShapeCount > 0, bCollision);
+						}
+					});
+			}
 		});
 
 		It(TEXT("raises for a source file that does not exist"), [this]()
