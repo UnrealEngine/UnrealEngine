@@ -22,6 +22,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "ObjectChooser_Asset.h"
+#include "ObjectTools.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumn.h"
 #include "PoseSearch/Chooser/PoseSearchChooserColumnMapping.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
@@ -38,6 +39,7 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchIndexingTests"
@@ -900,6 +902,64 @@ bool FPoseSearchIndexingChooserStripColumnTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("Columns after the strip"), Layout.RootChooser->ColumnsStructs.Num(), 1);
 	TestEqual(TEXT("Entries after the strip"), Layout.Database->GetNumAnimationAssets(), 2);
 	TestTrue(TEXT("Index entries resolve to the same animations after the strip"), ResolveEntries(*Layout.Database, CookedEntries) == ExpectedAnimations);
+	return true;
+}
+
+// ObjectTools::ForceDeleteObjects refuses to delete an asset still referenced once the references to it are replaced, its subobjects included: an
+// index task in flight keeps its database alive, so the pre delete has to cancel the task of every database nested in the chooser, not just one
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPoseSearchIndexingChooserForceDeleteTest, "Animation.PoseSearch.Indexing.Chooser.ForceDeleteCancelsEveryNestedDatabaseTask", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FPoseSearchIndexingChooserForceDeleteTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::PoseSearch;
+	using namespace UE::PoseSearch::Private;
+
+	TSharedRef<FIndexingTestFixture> Fixture = MakeShared<FIndexingTestFixture>();
+	if (!TestNotNull(TEXT("SkeletalCube skeleton"), Fixture->Skeleton))
+	{
+		return false;
+	}
+
+	UAnimSequence* Sequences[] = { Fixture->MakeSequence(TEXT("Seq_Row0")), Fixture->MakeSequence(TEXT("Seq_Row1")) };
+	const UPoseSearchSchema* Schema = Fixture->MakeSchema();
+
+	// an asset in a package of its own, not kept by the fixture: a strong reference would count as a referencer of it
+	UPackage* Package = CreatePackage(*FString::Printf(TEXT("/Temp/PoseSearchIndexingForceDelete_%s"), *FGuid::NewGuid().ToString()));
+	UChooserTable* RootChooser = NewObject<UChooserTable>(Package, TEXT("CHT_ForceDelete"), RF_Public | RF_Standalone | RF_Transactional);
+	for (UAnimSequence* Sequence : Sequences)
+	{
+		FInstancedStruct& Result = RootChooser->ResultsStructs.AddDefaulted_GetRef();
+		Result.InitializeAs<FAssetChooser>();
+		Result.GetMutable<FAssetChooser>().Asset = Sequence;
+	}
+	RootChooser->DisabledRows.SetNumZeroed(UE_ARRAY_COUNT(Sequences));
+
+	TArray<TWeakObjectPtr<UPoseSearchDatabase>> WeakDatabases;
+	for (const TCHAR* DatabaseName : { TEXT("PSD_A"), TEXT("PSD_B") })
+	{
+		UPoseSearchDatabase* Database = NewObject<UPoseSearchDatabase>(RootChooser, DatabaseName, RF_Transactional);
+		Database->Schema = Schema;
+		Database->PoseSearchMode = EPoseSearchMode::BruteForce;
+		RootChooser->AddNestedObject(Database);
+		AddColumnReferencing(*RootChooser, *Database, Sequences, false);
+		WeakDatabases.Add(Database);
+	}
+	RootChooser->PostEditChange();
+
+	// the state of a chooser that was just loaded: its database requests are in flight until Tick completes them
+	for (const TWeakObjectPtr<UPoseSearchDatabase>& Database : WeakDatabases)
+	{
+		TestEqual(*FString::Printf(TEXT("Request of %s"), *Database->GetName()), LexToString(ContinueRequest(Database.Get())), LexToString(EAsyncBuildIndexResult::InProgress));
+	}
+
+	const TWeakObjectPtr<UChooserTable> WeakRootChooser = RootChooser;
+	TArray<UObject*> ObjectsToDelete = { RootChooser };
+	RootChooser = nullptr;
+	TestEqual(TEXT("Deleted assets"), ObjectTools::ForceDeleteObjects(ObjectsToDelete, false), 1);
+	TestFalse(TEXT("Root chooser after the delete"), WeakRootChooser.IsValid());
+	for (const TWeakObjectPtr<UPoseSearchDatabase>& Database : WeakDatabases)
+	{
+		TestFalse(TEXT("Nested database after the delete"), Database.IsValid());
+	}
 	return true;
 }
 
